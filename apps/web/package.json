@@ -20,6 +20,7 @@
     "@spur/grammar": "workspace:*",
     "@spur/ui": "workspace:*",
     "@tanstack/react-query": "catalog:",
+    "@tanstack/react-table": "catalog:",
     "iron-session": "catalog:",
     "monaco-editor": "catalog:",
     "monaco-yaml": "catalog:",
