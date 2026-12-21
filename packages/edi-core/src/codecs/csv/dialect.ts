@@ -48,10 +48,19 @@ export function csvDialect(grammar: GrammarDocument): CsvDialect {
       { details: { messageType: grammar.messageType, records: ids.length } },
     );
   }
+  const delimiter = syntax.delimiter ?? ',';
+  const quote = syntax.quote ?? '"';
+  if (delimiter === quote || [delimiter, quote].some((c) => c === '\r' || c === '\n')) {
+    throw new SpurError(
+      'GRAMMAR_INVALID',
+      `CSV grammar ${grammar.messageType} needs a delimiter and quote that differ and are not CR or LF`,
+      { details: { messageType: grammar.messageType } },
+    );
+  }
   const separators = syntax.separators ?? {};
   return {
-    delimiter: syntax.delimiter ?? ',',
-    quote: syntax.quote ?? '"',
+    delimiter,
+    quote,
     header: syntax.header ?? false,
     ...(recordIdColumn === undefined ? { singleRecord: ids[0] } : { recordIdColumn }),
     ...(ids[0] === undefined ? {} : { headerRecord: ids[0] }),

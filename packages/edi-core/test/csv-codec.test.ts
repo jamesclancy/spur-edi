@@ -579,6 +579,27 @@ describe('CSV codec (WP-104)', () => {
     });
   });
 
+  describe('dialect checks', () => {
+    it.each([
+      ['a delimiter equal to the quote', { delimiter: "'", quote: "'" }],
+      ['an LF delimiter', { delimiter: '\n' }],
+      ['a CR delimiter', { delimiter: '\r' }],
+      ['an LF quote', { quote: '\n' }],
+    ])('section-9 a dialect with %s is GRAMMAR_INVALID', (_name, syntax) => {
+      expect(() =>
+        csvDialect({
+          grammar: 1,
+          editype: 'csv',
+          messageType: 'bad',
+          version: 1,
+          syntax,
+          structure: [{ record: 'R' }],
+          records: { R: {} },
+        }),
+      ).toThrow(expect.objectContaining({ code: 'GRAMMAR_INVALID' }));
+    });
+  });
+
   describe('REQ-GRM-005 streaming', () => {
     it('REQ-GRM-005 records are produced lazily, one line at a time', () => {
       const grammar = csvItemsGrammar();
