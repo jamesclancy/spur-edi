@@ -1,0 +1,12 @@
+[
+  {
+    "code": "ENVELOPE_INVALID",
+    "severity": "error",
+    "kind": "envelope.countMismatch",
+    "message": "The count in trailer UNT does not match the segments counted",
+    "recordId": "UNT",
+    "nodePath": "UNT[1]",
+    "segment": 12,
+    "offset": 231
+  }
+]
