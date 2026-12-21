@@ -122,7 +122,24 @@ interface Scanned {
   problem?: string;
 }
 
-/** Scans one segment from `pos`. Past a limit it stops building values but still finds the end. */
+const unescapers = new Map<string, RegExp>();
+
+/** Matches a release character and the character it releases, for one-pass unescaping. */
+function unescaper(release: string): RegExp {
+  let re = unescapers.get(release);
+  if (re === undefined) {
+    re = new RegExp(`${release.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')}([\\s\\S])`, 'g');
+    unescapers.set(release, re);
+  }
+  return re;
+}
+
+/**
+ * Scans one segment from `pos`. Past a limit, the segment size included and checked on every
+ * character, released ones too, it stops building values but still finds the end. A value is one
+ * slice of the input, unescaped in one pass when it holds a release character, so building it
+ * costs no more than its length (REQ-GRM-005).
+ */
 function scanOne(text: string, pos: number, seps: EdifactSeparators): Scanned {
   const comp = code(seps.component);
   const elem = code(seps.element);
@@ -132,8 +149,8 @@ function scanOne(text: string, pos: number, seps: EdifactSeparators): Scanned {
   const out: Scanned = { elements: [], next: text.length, terminated: false };
   let reps: string[][] = [];
   let comps: string[] = [];
-  let value = '';
   let chunk = pos;
+  let released = false;
   let building = true;
   const fail = (problem: string): void => {
     out.problem ??= problem;
@@ -141,8 +158,9 @@ function scanOne(text: string, pos: number, seps: EdifactSeparators): Scanned {
   };
   const endComponent = (i: number): void => {
     if (!building) return;
-    comps.push(value + text.slice(chunk, i));
-    value = '';
+    const raw = text.slice(chunk, i);
+    comps.push(released ? raw.replace(unescaper(seps.release as string), '$1') : raw);
+    released = false;
     if (comps.length > EDIFACT_LIMITS.maxComponents) fail('has too many components');
   };
   const endRepetition = (): void => {
@@ -160,18 +178,17 @@ function scanOne(text: string, pos: number, seps: EdifactSeparators): Scanned {
   };
   let i = pos;
   for (; i < text.length; i++) {
+    if (building && i - pos > EDIFACT_LIMITS.maxSegmentBytes) building = false;
     const c = text.charCodeAt(i);
     if (c === rel) {
       if (i + 1 >= text.length) {
         fail('ends with a release character');
         break;
       }
-      if (building) value += text.slice(chunk, i);
+      released = true;
       i++;
-      chunk = i;
       continue;
     }
-    if (building && i - pos > EDIFACT_LIMITS.maxSegmentBytes) building = false;
     if (c === seg) {
       endComponent(i);
       endRepetition();

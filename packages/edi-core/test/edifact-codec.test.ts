@@ -1,3 +1,5 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
@@ -829,5 +831,55 @@ describe('untrusted input: issue and boundary caps', () => {
     const result = tokenize(`${UNB}${"UNG'".repeat(max + 10)}`);
     expect(result.interchanges?.[0]?.groups.length).toBeLessThanOrEqual(max);
     expect(result.interchanges?.[0]?.edifact.groups.length).toBeLessThanOrEqual(max);
+  });
+});
+
+describe('untrusted input: release characters', () => {
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void;
+
+  it('untrusted input: REQ-GRM-004 an oversized segment of release pairs is PARSE_SYNTAX and skipped', () => {
+    const big = `FTX+${'??'.repeat(EDIFACT_LIMITS.maxSegmentBytes)}'`;
+    const result = edifactCodec.tokenize(
+      latin1(message().replace("UNS+S'", `${big}UNS+S'`)),
+      grammar,
+    );
+    const ids = [...result.records].map((r) => r.id);
+    expect(ids).not.toContain('FTX');
+    const syntax = result.issues.filter((i) => i.code === 'PARSE_SYNTAX');
+    expect(syntax).toHaveLength(1);
+    expect(syntax[0]?.message).toMatch(/longer than/);
+  });
+
+  it('untrusted input: REQ-GRM-005 a legal large released value keeps memory near the input size', () => {
+    const pairs = 400_000;
+    const input = latin1(`UNH+1+ORDERS'FTX+AAI+++${'?+'.repeat(pairs)}'UNT+3+1'`);
+    gc();
+    const before = process.memoryUsage().heapUsed;
+    const records = [...edifactCodec.tokenize(input, grammar).records];
+    gc();
+    const retained = process.memoryUsage().heapUsed - before;
+    const ftx = records.find((r) => r.id === 'FTX');
+    expect(JSON.stringify(ftx?.fields)).toContain('+'.repeat(1000));
+    // A flat value is `pairs` one-byte characters; one rope node per character is ~30x that.
+    expect(retained).toBeLessThan(4 * input.length);
+  });
+
+  it('untrusted input: REQ-GRM-005 tokenize time grows linearly on release pairs', () => {
+    const time = (pairs: number): number => {
+      const input = latin1(`UNH+1+ORDERS'FTX+AAI+++${'?+'.repeat(pairs)}'UNT+3+1'`);
+      const started = performance.now();
+      for (const _ of edifactCodec.tokenize(input, grammar).records);
+      return performance.now() - started;
+    };
+    // Eight times the input: linear takes about 8x as long. Best of three of each, alternating,
+    // so both sizes see the same load on a shared machine.
+    let small = Number.POSITIVE_INFINITY;
+    let large = Number.POSITIVE_INFINITY;
+    for (let run = 0; run < 3; run++) {
+      small = Math.min(small, time(50_000));
+      large = Math.min(large, time(400_000));
+    }
+    expect(large / small).toBeLessThan(24);
   });
 });
