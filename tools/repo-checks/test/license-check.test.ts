@@ -101,7 +101,11 @@ describe('license-check', () => {
     const exceptions = parseLicenseExceptions(raw);
     expect(
       exceptions.map(({ package: name, version, license }) => ({ name, version, license })),
-    ).toEqual([{ name: 'caniuse-lite', version: undefined, license: 'CC-BY-4.0' }]);
+    ).toEqual([
+      { name: 'caniuse-lite', version: undefined, license: 'CC-BY-4.0' },
+      // SPEC-Q-130: nodemailer (MIT-0), pending the spec owner's decision.
+      { name: 'nodemailer', version: undefined, license: 'MIT-0' },
+    ]);
     for (const exception of exceptions) {
       expect(exception.reason.trim()).not.toBe('');
     }
