@@ -14,6 +14,14 @@ export type GrammarFormat = 'yaml' | 'json';
 export const RECORD_EXISTS_KEYWORD = 'recordExists';
 /** Keyword reported when `max` is less than `min` (structure nodes and field lengths). */
 export const MAX_AT_LEAST_MIN_KEYWORD = 'maxAtLeastMin';
+/** Keyword reported when the document nests objects and arrays deeper than MAX_NESTING_DEPTH. */
+export const MAX_DEPTH_KEYWORD = 'maxDepth';
+/**
+ * Deepest object or array nesting a grammar may use, the root being depth 0. Real grammars
+ * stay well under 20; the cap keeps hostile input from overflowing the stack in Ajv or in the
+ * recursive structure checks, so it fails with a stable issue instead of a RangeError.
+ */
+export const MAX_NESTING_DEPTH = 128;
 
 // Absolute URI per RFC 3986: a scheme, a colon, then no whitespace.
 const URI = /^[A-Za-z][A-Za-z0-9+.-]*:\S+$/;
@@ -129,11 +137,33 @@ function invalid(issues: GrammarIssue[]): SpurError {
   );
 }
 
+/** Iterative, so it cannot overflow itself. Returns the first value nested too deep. */
+function depthIssue(value: unknown): GrammarIssue | undefined {
+  const stack: [unknown, string, number][] = [[value, '', 0]];
+  for (let entry = stack.pop(); entry !== undefined; entry = stack.pop()) {
+    const [node, path, depth] = entry;
+    if (typeof node !== 'object' || node === null) continue;
+    if (depth > MAX_NESTING_DEPTH) {
+      return {
+        path,
+        message: `must not nest objects and arrays deeper than ${MAX_NESTING_DEPTH} levels`,
+        keyword: MAX_DEPTH_KEYWORD,
+      };
+    }
+    for (const [key, child] of Object.entries(node)) {
+      stack.push([child, `${path}/${escapePointer(key)}`, depth + 1]);
+    }
+  }
+  return undefined;
+}
+
 /**
  * Validates an already-parsed value against grammar.v1.json only. Returns it typed, or throws
  * SpurError GRAMMAR_INVALID with `details.issues`. Loaders use parseGrammar or validateGrammar.
  */
 export function validateGrammarSchema(value: unknown): GrammarDocument {
+  const tooDeep = depthIssue(value);
+  if (tooDeep !== undefined) throw invalid([tooDeep]);
   if (!validateSchema(value)) throw invalid(schemaIssues(validateSchema.errors ?? []));
   return value as unknown as GrammarDocument;
 }
@@ -160,7 +190,19 @@ function parseText(text: string, format: GrammarFormat): unknown {
       });
     }
   }
-  const doc = parseDocument(text, { uniqueKeys: true, prettyErrors: true });
+  let doc: ReturnType<typeof parseDocument>;
+  let value: unknown;
+  try {
+    doc = parseDocument(text, { uniqueKeys: true, prettyErrors: true });
+    // toJS throws on alias exhaustion ("billion laughs"); a RangeError is possible on
+    // pathological nesting. Both are input faults, so they become GRAMMAR_INVALID.
+    value = doc.errors.length > 0 ? undefined : doc.toJS({ maxAliasCount: 100 });
+  } catch (cause) {
+    throw new SpurError('GRAMMAR_INVALID', 'Grammar document is not valid YAML', {
+      cause,
+      details: { issues: [{ path: '', message: String(cause), keyword: 'yaml' }] },
+    });
+  }
   if (doc.errors.length > 0) {
     const issues: GrammarIssue[] = doc.errors.map((e) => ({
       path: '',
@@ -171,13 +213,16 @@ function parseText(text: string, format: GrammarFormat): unknown {
       details: { issues },
     });
   }
-  return doc.toJS({ maxAliasCount: 100 });
+  return value;
 }
 
 /**
  * Parses a grammar document from YAML or JSON text and validates it (REQ-GRM-001).
  * Throws SpurError GRAMMAR_INVALID whose `details.issues` lists `{ path, message, keyword }`,
- * `path` being a JSON Pointer into the document.
+ * `path` being a JSON Pointer into the document. Checks run in stages: syntax, nesting depth
+ * (MAX_NESTING_DEPTH), the JSON Schema, then the rules the schema cannot express
+ * (`maxAtLeastMin`, `recordExists`). A stage runs only if the earlier ones passed, so a
+ * document with both schema and semantic faults reports only the schema issues.
  */
 export function parseGrammar(text: string, format: GrammarFormat): GrammarDocument {
   return validateGrammar(parseText(text, format));
