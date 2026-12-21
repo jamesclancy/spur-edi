@@ -1,0 +1,175 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+import { apiRequests, JWT, manifest, signIn } from './helpers.ts';
+
+test('REQ-WEB-002 an unauthenticated visit to /t/<slug>/ signs in with PKCE and returns to the page', async ({
+  page,
+}) => {
+  const authorize = await signIn(page, '/t/acme/runs');
+  expect(authorize.searchParams.get('code_challenge_method')).toBe('S256');
+  expect(authorize.searchParams.get('state')).toBeTruthy();
+  expect(authorize.searchParams.get('nonce')).toBeTruthy();
+  await expect(page).toHaveURL(/\/t\/acme\/runs$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Runs' })).toBeVisible();
+});
+
+test('REQ-WEB-001 client JavaScript cannot read any token', async ({ page, context }) => {
+  const bodies: string[] = [];
+  page.on('response', async (res) => {
+    if (res.url().startsWith(process.env.E2E_BASE_URL ?? '-') && res.status() < 300) {
+      bodies.push(await res.text().catch(() => ''));
+    }
+  });
+  await signIn(page);
+  await page.getByRole('button', { name: /Switch tenant/ }).waitFor();
+  await page.waitForLoadState('networkidle');
+  const cookie = (await context.cookies()).find((c) => c.name === 'spur_session');
+  expect(cookie).toMatchObject({ httpOnly: true, sameSite: 'Lax' });
+  expect(cookie?.value).not.toMatch(JWT);
+  expect(await page.evaluate(() => document.cookie)).not.toContain('spur_session');
+  // The API did receive JWT bearer tokens, so the pattern is meaningful; the browser never did.
+  expect((await apiRequests()).some((r) => JWT.test(r.authorization ?? ''))).toBe(true);
+  expect(bodies.length).toBeGreaterThan(3);
+  for (const body of bodies) expect(body).not.toMatch(JWT);
+});
+
+test('REQ-WEB-002 an access token near expiry is refreshed server-side for the next render', async ({
+  page,
+  context,
+}) => {
+  await signIn(page);
+  const before = (await apiRequests()).at(-1)?.authorization;
+  const cookieBefore = (await context.cookies()).find((c) => c.name === 'spur_session')?.value;
+  // e2e/run.ts makes tokens older than 10 s due for refresh.
+  await page.waitForTimeout(11_000);
+  const count = (await apiRequests()).length;
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+  const after = (await apiRequests()).slice(count).find((r) => r.operationName === 'ShellMe');
+  expect(after?.authorization).toMatch(/^Bearer /);
+  expect(after?.authorization).not.toBe(before);
+  const cookieAfter = (await context.cookies()).find((c) => c.name === 'spur_session')?.value;
+  expect(cookieAfter).not.toBe(cookieBefore);
+});
+
+test('REQ-WEB-003 tenant switcher changes the URL, and a slug without membership is refused', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.getByRole('button', { name: /Switch tenant/ }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Globex Inc' }).waitFor();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Globex Inc' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/t\/globex$/);
+  // Globex membership is Viewer: Operator and Developer screens are not offered (REQ-WEB-004).
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  await expect(nav.getByRole('link', { name: 'Runs' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Errors' })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: 'Partners' })).toHaveCount(0);
+  await page.goto('/t/initech/');
+  await expect(page.getByRole('heading', { name: 'Not authorized' })).toBeVisible();
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: 'Acme Corp' })).toBeVisible();
+});
+
+test('REQ-WEB-001 server and client components send the same typed document with the bearer token', async ({
+  page,
+}) => {
+  const browserCalls: { body: string; authorization?: string }[] = [];
+  page.on('request', (req) => {
+    if (req.url().includes('/graphql')) {
+      browserCalls.push({ body: req.postData() ?? '', authorization: req.headers().authorization });
+    }
+  });
+  const start = (await apiRequests()).length;
+  await signIn(page);
+  await page.waitForLoadState('networkidle');
+  // The browser only ever calls the same-origin handler, without a token.
+  expect(browserCalls.length).toBeGreaterThan(0);
+  for (const call of browserCalls) expect(call.authorization).toBeUndefined();
+  expect(browserCalls.map((c) => JSON.parse(c.body).operationName)).toContain('ShellMe');
+  const shellMe = (await apiRequests()).slice(start).filter((r) => r.operationName === 'ShellMe');
+  // One from the server layout, one from the client switcher through /api/graphql.
+  expect(shellMe.length).toBeGreaterThanOrEqual(2);
+  for (const r of shellMe) expect(r.authorization).toMatch(/^Bearer /);
+  expect(new Set(shellMe.map((r) => r.documentId)).size).toBe(1);
+  expect(shellMe.some((r) => r.tenant === 'acme')).toBe(true);
+});
+
+test('REQ-API-006 every operation the production build sends goes by hash', async ({ page }) => {
+  await signIn(page);
+  await page.waitForLoadState('networkidle');
+  const known = manifest();
+  const seen = await apiRequests();
+  expect(seen.length).toBeGreaterThan(0);
+  for (const r of seen) {
+    expect(r.hasQuery).toBe(false);
+    expect(known[r.documentId ?? '']).toBeDefined();
+  }
+});
+
+const PAGES = ['/t/acme/', '/t/acme/config/partners', '/t/acme/admin/audit', '/', '/t/initech/'];
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`REQ-WEB-007 shell pages pass axe in the ${scheme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page);
+    for (const path of PAGES) {
+      await page.goto(path);
+      await page.waitForLoadState('networkidle');
+      expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(
+        scheme === 'dark',
+      );
+      const result = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze();
+      const blocking = result.violations.filter(
+        (v) => v.impact === 'serious' || v.impact === 'critical',
+      );
+      expect(blocking.map((v) => `${path}: ${v.id} ${v.help}`)).toEqual([]);
+    }
+  });
+}
+
+test('REQ-WEB-007 every navigation entry and the tenant switcher work by keyboard with visible focus', async ({
+  page,
+}) => {
+  await signIn(page);
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  const titles = await nav.getByRole('link').allTextContents();
+  expect(titles).toHaveLength(19);
+  const reached = new Set<string>();
+  let switcher = false;
+  for (let i = 0; i < 40 && reached.size < titles.length; i++) {
+    await page.keyboard.press('Tab');
+    const focused = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el) return null;
+      const style = getComputedStyle(el);
+      return {
+        text: el.textContent?.trim() ?? '',
+        inNav: Boolean(el.closest('nav[aria-label="Main"]')),
+        label: el.getAttribute('aria-label') ?? '',
+        visible: style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) >= 2,
+      };
+    });
+    if (!focused) continue;
+    if (focused.label.includes('Switch tenant')) switcher = focused.visible;
+    if (focused.inNav) {
+      expect(focused.visible, `focus ring on ${focused.text}`).toBe(true);
+      reached.add(focused.text);
+    }
+  }
+  expect(switcher).toBe(true);
+  expect([...reached].sort()).toEqual([...titles].sort());
+  await nav.getByRole('link', { name: 'Audit log' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/t\/acme\/admin\/audit$/);
+  await expect(page.getByRole('link', { name: 'Audit log' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+});
