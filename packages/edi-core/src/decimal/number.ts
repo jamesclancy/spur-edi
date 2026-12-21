@@ -25,8 +25,11 @@ export type Decimal = InstanceType<typeof Decimal>;
  * Most digits (integer and fraction together, sign and mark not counted) an `N` or `R` value may
  * have when read or written. It sits well below `Decimal`'s precision, so every value that passes
  * is held exactly, and it bounds the work before any digit string is built: a value past it is
- * `FIELD_INVALID`, never rounded or truncated. Real EDI numeric fields are far shorter.
+ * `FIELD_INVALID`, never rounded or truncated. A grammar `decimals` or `min` above it is
+ * `GRAMMAR_INVALID`. Real EDI numeric fields are far shorter. The spec sets no ceiling; 512 is the
+ * conservative reading recorded in specs/questions/Q-155.md.
  */
+// SPEC-Q-155
 export const MAX_NUMERIC_DIGITS = 512;
 
 const N_TEXT = /^([+-]?)(\d+)$/;
@@ -38,10 +41,17 @@ function invalid(type: EdiNumericType, reason: string, details: Record<string, u
   });
 }
 
+/**
+ * Validates the grammar's `decimals` before it sizes any string: a non-integer, a negative value or
+ * one above `MAX_NUMERIC_DIGITS` is `GRAMMAR_INVALID` (SPEC-Q-155).
+ */
 function checkDecimals(decimals: number | undefined): number {
   const d = decimals ?? 0;
-  if (!Number.isInteger(d) || d < 0) {
-    throw new SpurError('GRAMMAR_INVALID', 'Field decimals must be a non-negative integer');
+  if (!Number.isInteger(d) || d < 0 || d > MAX_NUMERIC_DIGITS) {
+    throw new SpurError(
+      'GRAMMAR_INVALID',
+      `Field decimals must be an integer from 0 to ${MAX_NUMERIC_DIGITS}`,
+    );
   }
   return d;
 }
@@ -80,6 +90,8 @@ const R_TEXT: Readonly<Record<DecimalMark, RegExp>> = { '.': rPattern('.'), ',':
 
 /** Reads an `R` field written with the grammar's decimal mark and an optional sign. */
 export function parseR(text: string, spec: NumericFieldSpec = {}): Decimal {
+  // R does not scale by decimals, but a grammar value past the bound is refused here too.
+  if (spec.decimals !== undefined) checkDecimals(spec.decimals);
   const mark = spec.decimalMark ?? '.';
   const match = R_TEXT[mark].exec(text);
   if (!match) throw invalid('R', `expected a decimal number with decimal mark "${mark}"`);

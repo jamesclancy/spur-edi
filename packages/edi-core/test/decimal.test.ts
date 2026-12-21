@@ -191,11 +191,9 @@ describe('bounded, never-rounding number conversion (WP-103 AC5)', () => {
     expect(() => formatN(huge)).toThrow(fieldInvalid);
     expect(() => formatN(new Decimal(huge), { decimals: 2 })).toThrow(fieldInvalid);
     expect(() => formatN(tiny, { decimals: 2 })).toThrow(fieldInvalid);
-    expect(() => formatN('1', { decimals: 600_000_000 })).toThrow(fieldInvalid);
     expect(() => formatR(huge, { max: 15 })).toThrow(fieldInvalid);
     expect(() => formatR(huge)).toThrow(fieldInvalid);
     expect(() => formatR(new Decimal(tiny))).toThrow(fieldInvalid);
-    expect(() => formatR('1', { decimals: 600_000_000 })).toThrow(fieldInvalid);
     expect(() => formatNumeric('N', huge)).toThrow(fieldInvalid);
     expect(performance.now() - start).toBeLessThan(1000);
   });
@@ -217,7 +215,6 @@ describe('bounded, never-rounding number conversion (WP-103 AC5)', () => {
     expect(formatN(`-${withPoint}`, { decimals: 1 })).toBe(`-${most}`);
     expect(formatR(withPoint)).toBe(withPoint);
     expect(formatR(withPoint, { decimals: 1 })).toBe(withPoint);
-    expect(formatN('0', { decimals: 600_000_000 })).toBe('0');
     expect(formatN('-0.00', { decimals: 2, min: 3 })).toBe('000');
     expect(formatN('0.05', { decimals: 2, max: 1 })).toBe('5');
     expect(formatR('0.05', { max: 3 })).toBe('0.05');
@@ -239,6 +236,52 @@ describe('bounded, never-rounding number conversion (WP-103 AC5)', () => {
     const grammarInvalid = expect.objectContaining({ code: 'GRAMMAR_INVALID' });
     expect(() => formatN('1', { min: 600_000_000 })).toThrow(grammarInvalid);
     expect(() => formatR('1', { min: 600_000_000 })).toThrow(grammarInvalid);
+  });
+});
+
+describe('bounded grammar decimals (WP-103 AC5, SPEC-Q-155)', () => {
+  const grammarInvalid = expect.objectContaining({ code: 'GRAMMAR_INVALID' });
+
+  it.each([1e8, 1e9, MAX_NUMERIC_DIGITS + 1])(
+    `REQ-GRM-010 decimals %d above ${MAX_NUMERIC_DIGITS} is GRAMMAR_INVALID before any allocation`,
+    (decimals) => {
+      const start = performance.now();
+      expect(() => parseN('1', { decimals })).toThrow(grammarInvalid);
+      expect(() => parseR('1', { decimals })).toThrow(grammarInvalid);
+      expect(() => parseNumeric('N', '1', { decimals })).toThrow(grammarInvalid);
+      expect(() => formatN('1', { decimals })).toThrow(grammarInvalid);
+      expect(() => formatN('0', { decimals })).toThrow(grammarInvalid);
+      expect(() => formatR('1', { decimals })).toThrow(grammarInvalid);
+      expect(() => formatNumeric('R', '1', { decimals })).toThrow(grammarInvalid);
+      expect(performance.now() - start).toBeLessThan(1000);
+    },
+  );
+
+  it('REQ-GRM-010 a huge decimals value never escapes as a raw RangeError', () => {
+    for (const decimals of [1e9, 2 ** 31, Number.MAX_SAFE_INTEGER]) {
+      for (const run of [
+        () => parseN('1', { decimals }),
+        () => formatN('1', { decimals }),
+        () => formatR('1', { decimals }),
+      ]) {
+        let caught: unknown;
+        try {
+          run();
+        } catch (error) {
+          caught = error;
+        }
+        expect(caught).not.toBeInstanceOf(RangeError);
+        expect(caught).toEqual(grammarInvalid);
+      }
+    }
+  });
+
+  it(`REQ-GRM-010 decimals of exactly ${MAX_NUMERIC_DIGITS} is accepted`, () => {
+    const decimals = MAX_NUMERIC_DIGITS;
+    expect(parseN('5', { decimals }).equals(new Decimal(`1e-${decimals}`).times(5))).toBe(true);
+    expect(formatN('0', { decimals })).toBe('0');
+    // Valid grammar, but 513 digits written: the per-value limit still applies.
+    expect(() => formatR('0', { decimals })).toThrow(fieldInvalid);
   });
 });
 
