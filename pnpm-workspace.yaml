@@ -10,10 +10,14 @@ catalog:
   "@commitlint/config-conventional": 21.3.0
   "@commitlint/lint": 21.3.0
   "@commitlint/load": 21.3.0
+  "@testcontainers/postgresql": 12.2.3
   "@types/node": 24.19.5
   "@types/pg": 8.23.1
   "@vitest/coverage-v8": 5.1.2
+  drizzle-kit: 0.31.11
+  drizzle-orm: 0.45.4
   pg: 8.23.1
+  testcontainers: 12.2.3
   turbo: 2.11.17
   typescript: 5.9.3
   uuid: 14.0.3
@@ -27,3 +31,6 @@ catalog:
 # instead of adding a license exception.
 overrides:
   js-yaml>argparse: "-"
+  # graceful-fs 4.2.12 changed its license to BlueOak-1.0.0, outside the section 17 allowlist.
+  # testcontainers reaches it only through proper-lockfile (^4.2.4); 4.2.11 is ISC.
+  graceful-fs: 4.2.11
