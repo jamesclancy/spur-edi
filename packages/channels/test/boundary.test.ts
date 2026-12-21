@@ -24,3 +24,52 @@ describe('packages/channels/src boundaries', () => {
     }
   });
 });
+
+const repoRoot = join(import.meta.dirname, '..', '..', '..');
+const AWS_SDK_IMPORT = /(?:from\s+|import\(\s*|require\(\s*)['"]@aws-sdk\//;
+// Lint fixtures hold deliberate violations that prove the biome rule fires.
+const SKIP_DIRS = new Set([
+  'node_modules',
+  'dist',
+  'coverage',
+  '.turbo',
+  'fixtures',
+  'lint-fixtures',
+]);
+
+function sourceFiles(dir: string): string[] {
+  let entries: import('node:fs').Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries.flatMap((e) => {
+    if (e.isDirectory()) return SKIP_DIRS.has(e.name) ? [] : sourceFiles(join(dir, e.name));
+    return /\.(?:ts|tsx|js|mjs)$/.test(e.name) ? [join(dir, e.name)] : [];
+  });
+}
+
+describe('workspace AWS SDK boundary (WP-402 AC8)', () => {
+  it('REQ-ARC-001 no AWS SDK import or dependency outside packages/adapters-aws and infra', () => {
+    const workspaces = ['packages', 'apps', 'tools'].flatMap((group) =>
+      readdirSync(join(repoRoot, group), { withFileTypes: true })
+        .filter((e) => e.isDirectory())
+        .map((e) => `${group}/${e.name}`),
+    );
+    const checked = workspaces.filter((w) => w !== 'packages/adapters-aws');
+    expect(checked).toContain('packages/channels');
+    for (const workspace of checked) {
+      for (const file of sourceFiles(join(repoRoot, workspace))) {
+        expect(readFileSync(file, 'utf8'), file).not.toMatch(AWS_SDK_IMPORT);
+      }
+      let manifest = '';
+      try {
+        manifest = readFileSync(join(repoRoot, workspace, 'package.json'), 'utf8');
+      } catch {
+        continue;
+      }
+      expect(manifest, `${workspace}/package.json`).not.toMatch(/"@aws-sdk\//);
+    }
+  });
+});

@@ -242,3 +242,8 @@ export function createCounterAllocator(
 export function tempName(finalName: string): string {
   return `.${finalName}.spur-tmp`;
 }
+
+/** True for a name `tempName` made: an upload still in progress, never picked up inbound. */
+export function isTempName(name: string): boolean {
+  return name.startsWith('.') && name.endsWith('.spur-tmp') && name.length > '..spur-tmp'.length;
+}

@@ -3,4 +3,5 @@
 export * from './contract.ts';
 export * from './fake-adapters.ts';
 export * from './fake-remote.ts';
+export * from './memory-s3.ts';
 export * from './reference-sink.ts';
