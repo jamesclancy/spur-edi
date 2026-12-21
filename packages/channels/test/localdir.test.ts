@@ -264,6 +264,45 @@ describe('localdir test connection (WP-402 AC7)', () => {
   });
 });
 
+describe('localdir moveTo validation (WP-402 review)', () => {
+  const move = (folder: string, moveTo: string) =>
+    localdirInboundSettingsSchema.safeParse({ folder, postAction: 'move', moveTo });
+
+  it.each(['.', './', '/data/in', '/data/in/', 'sub/..', '../in'])(
+    'REQ-CH-002 moveTo that resolves to the inbound folder is refused (%s)',
+    (moveTo) => {
+      const result = move('/data/in', moveTo);
+      expect(result.success).toBe(false);
+      expect(result.error?.issues.map((i) => i.path.join('.'))).toContain('moveTo');
+    },
+  );
+
+  it('REQ-CH-002 moveTo with a NUL character is refused', () => {
+    expect(move('/data/in', 'do\0ne').success).toBe(false);
+  });
+
+  it.each(['done', '/data/archive', '../archive'])(
+    'REQ-CH-002 moveTo outside the inbound folder is accepted (%s)',
+    (moveTo) => {
+      expect(move('/data/in', moveTo).success).toBe(true);
+    },
+  );
+
+  it('REQ-CH-002 a test with moveTo equal to the folder is CONFIG_INVALID and leaves the file', async () => {
+    const folder = tempFolder();
+    await writeFile(join(folder, 'a.edi'), CONTRACT_BYTES);
+    const registry = createChannelRegistry(createChannelSettingsRegistry());
+    registerLocaldirChannel(registry);
+    const result = await testChannel(channelOf('in', { folder, postAction: 'move', moveTo: '.' }), {
+      registry,
+      secrets: createStaticSecretStore(),
+      clock: nearNow(),
+    });
+    expect(result).toMatchObject({ ok: false, errorCode: 'CONFIG_INVALID' });
+    expect(await readdir(folder)).toEqual(['a.edi']);
+  });
+});
+
 describe('localdir inbound, event path (WP-402 AC4)', () => {
   const watchers: { close(): void }[] = [];
   afterEach(() => {

@@ -389,3 +389,61 @@ describe('s3 connection settings (WP-402)', () => {
     ]);
   });
 });
+
+describe('s3 moveTo validation (WP-402 review)', () => {
+  const move = (prefix: string, moveTo: string) =>
+    s3InboundSettingsSchema.safeParse({ bucket: BUCKET, prefix, postAction: 'move', moveTo });
+
+  it.each([
+    ['in', 'in'],
+    ['in', 'in/'],
+    ['in/', 'in'],
+    ['in/', 'in/'],
+    ['a/b', 'a/b/'],
+  ])(
+    'REQ-CH-002 moveTo that normalises to the inbound prefix is refused (prefix %s, moveTo %s)',
+    (prefix, moveTo) => {
+      const result = move(prefix, moveTo);
+      expect(result.success).toBe(false);
+      expect(result.error?.issues.map((i) => i.path.join('.'))).toContain('moveTo');
+    },
+  );
+
+  it.each(['/archive', 'in/../archive', '..', 'archive/..'])(
+    'REQ-CH-002 moveTo follows the key prefix rules: %s is refused',
+    (moveTo) => {
+      expect(move('in', moveTo).success).toBe(false);
+    },
+  );
+
+  it.each([
+    ['in', 'in/done'],
+    ['in', 'archive'],
+    ['', 'done'],
+    ['in/done', 'in'],
+  ])(
+    'REQ-CH-002 moveTo outside the listed prefix is accepted (prefix %s, moveTo %s)',
+    (prefix, moveTo) => {
+      expect(move(prefix, moveTo).success).toBe(true);
+    },
+  );
+
+  it('REQ-CH-002 a test with moveTo equal to the prefix is CONFIG_INVALID and leaves the object', async () => {
+    const { clock, s3 } = server();
+    s3.putObject(BUCKET, 'in/a.edi', CONTRACT_BYTES);
+    const registry = createChannelRegistry(createChannelSettingsRegistry());
+    registerS3Channel(registry, { clientFactory: s3.factory, allowEndpointOverride: true });
+    const result = await testChannel(
+      channelOf('in', {
+        bucket: BUCKET,
+        prefix: 'in',
+        postAction: 'move',
+        moveTo: 'in/',
+        ...LOCAL,
+      }),
+      { registry, secrets: createStaticSecretStore({ 'channel/s3': KEYS }), clock },
+    );
+    expect(result).toMatchObject({ ok: false, errorCode: 'CONFIG_INVALID' });
+    expect(s3.keys(BUCKET)).toEqual(['in/a.edi']);
+  });
+});

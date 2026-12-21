@@ -1,4 +1,4 @@
-import { isAbsolute } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { z } from 'zod';
 import { inboundSettingsSchema } from '../common-settings.ts';
 
@@ -14,6 +14,22 @@ const folderSchema = z
 export const localdirInboundSettingsSchema = inboundSettingsSchema({
   /** Folder watched and listed; `moveTo` is resolved against it. */
   folder: folderSchema,
+  /** Folder received files are moved to for `postAction: move`, relative to `folder`. */
+  moveTo: z
+    .string()
+    .min(1)
+    .max(1024)
+    .refine((p) => !p.includes('\0'), 'moveTo has a NUL character')
+    .optional(),
+}).superRefine((value, ctx) => {
+  // Moving into the watched folder renames the file onto itself, so every poll finds it again.
+  if (value.moveTo !== undefined && resolve(value.folder, value.moveTo) === resolve(value.folder)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['moveTo'],
+      message: 'moveTo must differ from the inbound folder',
+    });
+  }
 });
 export type LocaldirInboundSettings = z.infer<typeof localdirInboundSettingsSchema>;
 

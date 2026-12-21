@@ -34,6 +34,20 @@ export const s3InboundSettingsSchema = inboundSettingsSchema({
   ...connectionShape,
   /** Prefix the poll lists; only objects directly under it are picked up. */
   prefix: prefixSchema.default(''),
+  /** Prefix received objects are copied under for `postAction: move`; same rules as `prefix`. */
+  moveTo: prefixSchema.min(1).optional(),
+}).superRefine((value, ctx) => {
+  // Moving onto the listed prefix would copy an object onto itself and then delete it.
+  if (
+    value.moveTo !== undefined &&
+    normalizePrefix(value.moveTo) === normalizePrefix(value.prefix)
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['moveTo'],
+      message: 'moveTo must differ from the inbound prefix',
+    });
+  }
 });
 export type S3InboundSettings = z.infer<typeof s3InboundSettingsSchema>;
 
