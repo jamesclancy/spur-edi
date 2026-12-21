@@ -101,7 +101,11 @@ describe('EditypeCodec façade (AC7)', () => {
       validateFields,
     });
     expect(written.issues).toEqual([hookIssue]);
-    expect(validateFields).toHaveBeenCalledWith(parsed.tree, grammar);
+    expect(validateFields).toHaveBeenCalledWith(parsed.tree, grammar, {
+      mode: 'parse',
+      positions: expect.any(WeakMap),
+    });
+    expect(validateFields).toHaveBeenCalledWith(parsed.tree, grammar, { mode: 'serialize' });
   });
 
   it('REQ-GRM-014 picks the codec by the grammar editype and omits absent interchanges', () => {
