@@ -1,35 +1,32 @@
 ---
 name: spur-factory
-description: Runs the Spur software factory loop. Shows work-package status, starts builder, reviewer and fixer agents in parallel worktrees, merges approved PRs in dependency order, and writes gate reports. Use when asked to build, review, fix or merge Spur work packages, or to advance a phase.
-argument-hint: "status | build [WP-nnn ...|ready] [--max N] | review [PR ...|pending] | fix [PR ...|pending] | cycle [WP-nnn ...|ready] [--max N] [--rounds R] | merge | gate G<n>"
+description: Runs the Spur software factory loop. Shows work-package status; starts planner, builder, reviewer and fixer agents in parallel worktrees; merges approved PRs in dependency order; writes gate reports; and can run all of it unattended, stopping only when a human is needed. Use when asked to plan, build, review, fix or merge Spur work packages, or to advance a phase.
+argument-hint: "auto [--max N] [--rounds R] | status | plan P<n> ... | build [WP-nnn ...|ready] [--max N] | review [PR ...|pending] | fix [PR ...|pending] | cycle [WP-nnn ...|ready] [--max N] [--rounds R] | merge | gate G<n>"
 disable-model-invocation: true
-allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/status.mjs" *), Bash(gh pr list *), Bash(gh pr view *), Bash(gh pr checks *), Bash(gh label create *), Bash(gh auth status *)
+allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/status.mjs" *), Bash(gh pr list *), Bash(gh pr view *), Bash(gh pr checks *), Bash(gh pr edit *), Bash(gh pr merge *), Bash(gh label create *), Bash(gh auth status *)
 ---
 
 # Spur factory
 
 Arguments: $ARGUMENTS
 
-You are the orchestrator. Subagents write, review and fix code; you choose the work, launch them, read their results, and report. You never write product code yourself.
+You are the orchestrator. Subagents plan, write, review and fix; you choose the work, launch them, read their results, merge what is approved, and report. You never write product code yourself.
 
 ## Ground rules
 
 - Each subagent runs with the Agent tool: `subagent_type` general-purpose, `isolation` worktree, and a prompt made from one file in `${CLAUDE_SKILL_DIR}/roles/` with its `{{placeholders}}` filled. Give it nothing else: a fresh context keeps reviewers independent of builders.
 - Launch a batch as several Agent calls in the same message so they run in parallel, then wait for every result before the next step.
-- Run at most 3 subagents at once unless the arguments say `--max N`.
-- Every role prompt ends with a `RESULT:` line. Read that line to decide the next step. A subagent that ends without one counts as FAILED.
-- Never merge outside `merge` mode, never approve a gate, never edit frozen contracts, never force-push.
-- If a subagent reports BLOCKED (a change request), stop work on that package and tell the user which CR file needs a decision.
+- Launch every eligible item in one batch. `--max N` is optional and caps a batch at N.
+- Every role prompt ends with a `RESULT:` line. Read it to decide the next step. A subagent that ends without one counts as FAILED.
+- Merge only work-package PRs: title ending `(WP-nnn)`, label `factory:approved`, checks passing. Never merge plan PRs (`factory:plan`), gate reports (`factory:gate`), change requests, or anything else: those are the human's to merge.
+- Never approve a gate, never edit frozen contracts, never force-push.
+- A subagent that reports BLOCKED has raised a change request. Stop work on that package and list its CR file for the human.
 
 ## Every run: preflight
 
 1. `gh auth status`. If it fails, stop and ask the user to run `gh auth login`.
-2. Make sure the labels exist (safe to repeat):
-   - `gh label create factory:needs-review --color FBCA04 --force`
-   - `gh label create factory:approved --color 0E8A16 --force`
-   - `gh label create factory:changes-requested --color D93F0B --force`
-   - `gh label create factory:blocked --color B60205 --force`
-3. Run `node "${CLAUDE_SKILL_DIR}/scripts/status.mjs" --json` from the repository root and keep the result. It lists every work package with its status (`done`, `ready`, `waiting`, `needs-review`, `changes-requested`, `approved`, `blocked`), its PR number, and dependency order. Show any warnings it prints.
+2. Make sure the labels exist (safe to repeat), each with `gh label create <name> --color <hex> --force`: `factory:needs-review` FBCA04, `factory:approved` 0E8A16, `factory:changes-requested` D93F0B, `factory:blocked` B60205, `factory:plan` 5319E7, `factory:gate` 1D76DB.
+3. Run `node "${CLAUDE_SKILL_DIR}/scripts/status.mjs" --json` from the repository root and keep the result. It lists each work package with its status (`done`, `ready`, `waiting`, `needs-review`, `changes-requested`, `approved`, `blocked`), PR number and dependency order, plus phase completion, merged gate reports, and open plan and gate PRs. Show any warnings.
 
 ## Placeholders
 
@@ -37,65 +34,95 @@ You are the orchestrator. Subagents write, review and fix code; you choose the w
 | --- | --- |
 | `{{WP}}` | Work package id, for example `WP-005` |
 | `{{WP_FILE}}` | Its file from the status output, for example `specs/wp/WP-005-config-db.md` |
-| `{{BRANCH}}` | `wp-<nnn>-<slug>`, the slug taken from the file name, for example `wp-005-config-db` |
+| `{{BRANCH}}` | `wp-<nnn>-<slug>`, the slug from the file name, for example `wp-005-config-db` |
 | `{{PR}}` | PR number |
 | `{{GATE}}`, `{{GATE_LOWER}}` | For example `G0` and `g0` |
-| `{{HOLDOUT}}` | Holdout results the user pastes, or `none` |
+| `{{HOLDOUT}}` | Holdout results the user gave, or `none` |
+| `{{PHASE}}`, `{{PHASE_LOWER}}`, `{{WP_RANGE}}`, `{{SECTIONS}}`, `{{EXTRA}}` | From the planning table below; `{{EXTRA}}` is empty when the table has none |
+
+## Planning table
+
+| Phase | Work packages | Spec sections | Extra instruction |
+| --- | --- | --- | --- |
+| P1 | WP-101 to WP-113 | 1, 3, 6, 9, 17, 18, 19 | |
+| P2 | WP-201 to WP-207 | 1, 6, 9, 10, 12, 15, 17, 18, 19 | |
+| P3 | WP-301 to WP-313 | 1, 4, 7, 8, 11, 12, 16, 17, 18, 19 | WP-313 builds tools/holdout-runner, which reads scenarios from a path outside this repo in the format defined in specs/holdout-format.md. |
+| P4 | WP-401 to WP-408 | 1, 4, 11, 15, 17, 18, 19 | |
+| P5 | WP-501 to WP-512 | 1, 3, 13, 14, 15, 17, 18, 19 | |
+| P6 | WP-601 to WP-609 | 1, 4, 5, 7, 15, 16, 17, 18, 19, 20 | |
+| P7 | as the spec's P7 scope needs | 2, 9, 11, 18, 20 | |
+
+Which merged gates unlock which phases for planning: G0 unlocks P1, P4 and P5; G1 unlocks P2; G2 unlocks P3; G3, G4 and G5 together unlock P6; G6 unlocks P7 (ask the user before planning P7). A phase counts as planned once any work-package file names it.
 
 ## Modes
 
 ### status
 
-Show the status table (run the script without `--json`), then suggest the next command, such as `cycle ready` when packages are ready or `merge` when PRs are approved.
+Show the status table (run the script without `--json`) and suggest the next command.
+
+### plan P<n> ...
+
+For each phase given, fill `roles/planner.md` from the planning table and launch a planner. All in one message. Report each phase's PR and question count, and remind the user to answer the questions and merge the plan PRs.
 
 ### build [WP-nnn ... | ready] [--max N]
 
-1. Targets: the ids given, or every `ready` package when the argument is `ready` or empty. Skip any target that is not `ready` and say why (waiting on which packages, or already has a PR).
-2. Take at most N targets, in dependency order.
-3. For each, fill `roles/builder.md` and launch a builder. All in one message.
+1. Targets: the ids given, or every `ready` package when the argument is `ready` or empty. Skip any target that is not `ready` and say why.
+2. Order them by dependency; if `--max N` was given, take only the first N.
+3. Fill `roles/builder.md` for each and launch the builders in one message.
 4. Report a table: WP, result, PR, note.
 
 ### review [PR ... | pending]
 
-1. Targets: the PR numbers given, or every PR with status `needs-review`.
-2. For each, find its work package in the status output, fill `roles/reviewer.md`, and launch a reviewer. All in one message, at most N.
-3. Report a table: PR, WP, verdict, number of required changes.
+Targets: the PR numbers given, or every PR with status `needs-review`. Fill `roles/reviewer.md` for each (find the work package in the status output) and launch them all in one message (only the first N if `--max N` was given). Report PR, WP, verdict, number of required changes.
 
 ### fix [PR ... | pending]
 
-Same as review, using `roles/fixer.md` for PRs with status `changes-requested`.
+Same as review, using `roles/fixer.md`, for PRs with status `changes-requested`.
 
 ### cycle [WP-nnn ... | ready] [--max N] [--rounds R]
 
-Runs build, then review, then up to R rounds (default 2) of fix followed by review, for the same set of packages:
-
-1. build the targets;
-2. review every PR the builders opened;
-3. while any of those PRs has changes requested and rounds remain: fix them, then review them again;
-4. stop and report every package's final state. PRs still not approved after R rounds are left for the user. Do not merge: end by suggesting `merge` if anything is approved.
+Build the targets; review every PR the builders opened; then, while any of those PRs has changes requested and rounds remain (default 2), fix them and review them again. Stop and report each package's final state. Do not merge.
 
 ### merge
 
-Merging changes `main` for everyone, so confirm first.
-
-1. Re-run the status script. Candidates: PRs with status `approved`, in dependency order, whose dependencies are all `done` or merged earlier in this run.
-2. For each candidate run `gh pr checks <n>`; drop any with failing or pending checks and say so.
-3. Show the list (PR, WP, title) and ask the user for a yes before the first merge.
-4. Merge one at a time: `gh pr merge <n> --squash --delete-branch`. The PR title becomes the commit message, which is how the status script knows the package is done.
-5. After each merge, verify `main` in a separate integration worktree so the user's own checkout is untouched:
-   - first time: `git worktree add --detach ../$(basename "$PWD")-integration origin/main`
-   - each time: `git -C ../<repo>-integration fetch origin`, `git -C ../<repo>-integration checkout --detach origin/main`, then `pnpm -C ../<repo>-integration install --frozen-lockfile` and `pnpm -C ../<repo>-integration verify` (skip if there is no package.json yet).
-   - If verify fails, stop merging and report which merge broke `main`.
-6. Report what was merged and what is now `ready`.
+1. Candidates: PRs with status `approved`, in dependency order, whose dependencies are all `done` or merged earlier in this run.
+2. Run `gh pr checks <n>` on each and drop any with failing or pending checks.
+3. Show the list and ask the user for a yes before the first merge.
+4. Merge one at a time with `gh pr merge <n> --squash --delete-branch` (the PR title becomes the commit message, which marks the package done).
+5. After each merge, verify `main` in an integration worktree so the user's checkout is untouched. First time: `git worktree add --detach ../$(basename "$PWD")-integration origin/main`. Each time: `git -C <that path> fetch origin`, `git -C <that path> checkout --detach origin/main`, `pnpm -C <that path> install --frozen-lockfile`, `pnpm -C <that path> verify` (skip while there is no package.json). If verify fails, stop merging and report which merge broke `main`.
 
 ### gate G<n>
 
-1. Gates G3 to G6 use holdout results. If the user has not pasted them in the arguments or the conversation, ask for them first.
-2. Fill `roles/gate-report.md` and launch one subagent.
-3. Report its PR and recommendation. Remind the user that the go or no-go call is theirs.
+Gates G3 to G6 need holdout results; if the user has not given them, ask first. Fill `roles/gate-report.md`, launch one subagent, and report its PR and recommendation. The go or no-go call, made by merging the report PR, belongs to the user.
+
+### auto [--max N] [--rounds R]
+
+Runs the factory unattended and stops only when the human is needed. Invoking `auto` is the user's standing go-ahead to merge work-package PRs that meet the merge rule above, without asking each time. Nothing else gets merged.
+
+Repeat these passes:
+
+1. Preflight and status.
+2. Merge every candidate as in merge mode, steps 1, 2, 4 and 5, without asking. If `main` breaks, stop.
+3. Re-run status and assemble one batch of every eligible item (capped at N only if `--max N` was given), in this order:
+   - fixers for PRs with status `changes-requested`, unless the PR already has more than R comments starting `Review verdict: CHANGES REQUESTED` (default R is 2; check with `gh pr view <n> --json comments`). Such a PR is stuck: leave it for the human;
+   - reviewers for PRs with status `needs-review`;
+   - builders for `ready` packages, in dependency order.
+4. If the batch is not empty, launch it, wait, note every BLOCKED or FAILED result, and start the next pass.
+5. If the batch is empty, decide why and stop:
+   - plan or gate PRs are open: the human must review them;
+   - a phase is complete and has neither a merged gate report nor an open gate PR: write it with gate mode (for G3 to G6 without holdout results, ask for them instead), then stop;
+   - merged gates unlock phases that are not planned yet: plan them with plan mode, then stop;
+   - otherwise: nothing can move; explain what each remaining package waits on, then stop.
+
+Do not relaunch, in the same run, a package whose builder returned FAILED or a PR whose reviewer or fixer returned ERROR or FAILED: list it for the human instead. Also stop after 100 subagent launches in one run, or after two passes in a row that changed nothing.
+
+When you stop, notify the human. If you have a push-notification tool, send one line: `Spur factory needs you: <reason>`. Then end with a short report:
+- what was merged and which PRs were opened in this run;
+- what needs the human, each with its link: plan PRs to review and questions to answer, gate reports to approve, change requests to decide, stuck or failed PRs, holdout results to supply;
+- the command to run once that is done, usually `/spur-factory auto` again.
 
 ## Notes
 
-- Builders run integration tests at the same time, so those tests must use Testcontainers or random ports. If a package needs the shared Docker Compose stack, build it alone with `--max 1`.
-- Worktrees that subagents left behind live under `.claude/worktrees/`. After merging, `git worktree prune` and deleting merged worktrees keeps the folder small.
-- Work packages must keep a `Depends on:` line, as in specs/wp/TEMPLATE.md; the status script reads dependencies from it.
+- Everything ready runs at once, so many worktrees install dependencies and run tests together. Integration tests must use Testcontainers or random ports. If the machine or usage limits struggle, pass `--max N`; build a package that needs the shared Docker Compose stack alone with `build WP-nnn`.
+- Worktrees that subagents left behind live under `.claude/worktrees/`. Run `git worktree prune` and delete merged ones now and then.
+- Work packages must keep the `Depends on:` header line; the status script reads dependencies from it.

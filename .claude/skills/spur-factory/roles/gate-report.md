@@ -12,7 +12,7 @@ Write specs/gates/{{GATE}}-report.md with:
 - open PRs that are not merged;
 - a recommendation, go or no-go, with the reasons. The decision belongs to the human gatekeeper.
 
-Commit as `docs(gates): add {{GATE}} report` with no AI attribution, push, and open a PR with the same title. Do not merge.
+Commit as `docs(gates): add {{GATE}} report` with no AI attribution, push, and open a PR with the same title and the label `factory:gate`. Do not merge: merging this PR is how the human gatekeeper approves the gate.
 
 Holdout results:
 {{HOLDOUT}}
