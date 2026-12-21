@@ -1,0 +1,168 @@
+import type { Readable, Writable } from 'node:stream';
+import { type ConnectionOptions, checkServerIdentity, type PeerCertificate } from 'node:tls';
+import { isSpurError, type SpurError } from '@spur/domain';
+import { Client } from 'basic-ftp';
+import { ChannelFailure, toChannelError } from '../errors.ts';
+import type { Secrets } from '../types.ts';
+import { controlPort, type FtpConnectionSettings, normalizeFingerprint } from './settings.ts';
+
+/** One entry of a remote listing. basic-ftp's `FileInfo` has this shape. */
+export interface FtpListEntry {
+  name: string;
+  size: number;
+  modifiedAt?: Date | undefined;
+  readonly isFile: boolean;
+}
+
+/**
+ * The part of basic-ftp's `Client` the channels use. basic-ftp only opens data connections in
+ * passive mode (EPSV, then PASV to the control host), which is the only mode section 11 names.
+ * Unit tests replace it with a stub.
+ */
+export interface FtpClient {
+  connect(host: string, port: number): Promise<unknown>;
+  connectImplicitTLS(host: string, port: number, tls: ConnectionOptions): Promise<unknown>;
+  useTLS(tls: ConnectionOptions): Promise<unknown>;
+  sendIgnoringError(command: string): Promise<unknown>;
+  login(user: string, password: string): Promise<unknown>;
+  useDefaultSettings(): Promise<void>;
+  list(path: string): Promise<FtpListEntry[]>;
+  size(path: string): Promise<number>;
+  downloadTo(destination: Writable, path: string): Promise<unknown>;
+  uploadFrom(source: Readable, path: string): Promise<unknown>;
+  rename(from: string, to: string): Promise<unknown>;
+  remove(path: string): Promise<unknown>;
+  close(): void;
+}
+
+export type FtpClientFactory = (timeoutMs: number) => FtpClient;
+
+/** Real clients: basic-ftp with the channel's timeout. */
+export const basicFtpClientFactory: FtpClientFactory = (timeoutMs) => new Client(timeoutMs);
+
+/** Node error code given to a certificate that passed chain validation but matches no pin. */
+export const CERT_PIN_MISMATCH = 'ERR_SPUR_CERT_PIN_MISMATCH';
+
+/**
+ * TLS options for `ftps` (REQ-CH-006, REQ-SEC-004): chain validation against the system roots
+ * or `caCertificate`, the standard host name check, then the pin check when fingerprints are
+ * set. basic-ftp reuses these options for every data connection, so the pin applies there too.
+ */
+export function ftpsTlsOptions(s: FtpConnectionSettings): ConnectionOptions {
+  const pins = s.certificateFingerprints?.map(normalizeFingerprint);
+  return {
+    host: s.host,
+    rejectUnauthorized: true,
+    minVersion: s.minTlsVersion ?? 'TLSv1.2',
+    ...(s.caCertificate === undefined ? {} : { ca: s.caCertificate }),
+    checkServerIdentity(hostname: string, cert: PeerCertificate): Error | undefined {
+      const error = checkServerIdentity(hostname, cert);
+      if (error !== undefined) return error;
+      if (pins === undefined || pins.includes(normalizeFingerprint(cert.fingerprint256))) {
+        return undefined;
+      }
+      return Object.assign(new Error('Certificate fingerprint matches no pin'), {
+        code: CERT_PIN_MISMATCH,
+      });
+    },
+  };
+}
+
+/** The step of a session a failure happened in; FTP replies mean different things per step. */
+export type FtpStep = 'connect' | 'tls' | 'login' | 'command';
+
+const TIMEOUT_MESSAGE = /\bTimeout\b/;
+const RESET_MESSAGE = /Server sent FIN packet unexpectedly|Socket closed due to transmission error/;
+
+function classify(error: unknown, step: FtpStep): ChannelFailure | undefined {
+  if (error instanceof ChannelFailure || !(error instanceof Error)) return undefined;
+  const code = (error as { code?: unknown }).code;
+  if (code === CERT_PIN_MISMATCH) return new ChannelFailure('certificate');
+  if (typeof code === 'number') {
+    // An FTP reply (basic-ftp FTPError): 530 is "not logged in" in every step.
+    if (code === 530 || step === 'login') return new ChannelFailure('auth');
+    if (step === 'tls') return new ChannelFailure('tls');
+    if (code === 421 || step === 'connect') return new ChannelFailure('connect');
+    return new ChannelFailure('rejected');
+  }
+  // Node and OpenSSL codes are classified by toChannelError. basic-ftp reports its own timeouts
+  // and closed sockets without a code (or with "0"), so those are told apart by message.
+  if (typeof code === 'string' && code !== '0') return undefined;
+  if (TIMEOUT_MESSAGE.test(error.message)) return new ChannelFailure('timeout');
+  if (RESET_MESSAGE.test(error.message)) return new ChannelFailure('reset');
+  return undefined;
+}
+
+/**
+ * Maps an FTP failure to a catalogue error (REQ-CH-005, REQ-CON-004): refused login and bad
+ * or unpinned certificates to CHANNEL_AUTH; DNS, connect, TLS, timeout and reset to
+ * CHANNEL_UNREACHABLE; a refused command, such as STOR in a read-only folder, to
+ * CHANNEL_REJECTED. Messages are the fixed safe ones of `toChannelError`.
+ */
+export function toFtpChannelError(error: unknown, step: FtpStep = 'command'): SpurError {
+  if (isSpurError(error)) return error;
+  return toChannelError(classify(error, step) ?? error);
+}
+
+/** Runs one remote command, mapping its failure. */
+export async function ftpCommand<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    throw toFtpChannelError(error, 'command');
+  }
+}
+
+/**
+ * Opens a logged-in session: connect (TLS first for implicit), `AUTH TLS` for explicit, log
+ * in, then binary mode and, under TLS, `PBSZ 0` and `PROT P` so data connections are TLS too.
+ * The caller closes the client. Failures are catalogue errors.
+ */
+export async function openFtpSession(
+  s: FtpConnectionSettings,
+  secrets: Secrets,
+  factory: FtpClientFactory,
+): Promise<FtpClient> {
+  const client = factory(s.timeoutMs);
+  const port = controlPort(s);
+  let step: FtpStep = 'connect';
+  try {
+    // SPEC-Q-102: implicit TLS is proven with a stubbed client only; the pinned twin lacks it.
+    if (s.tlsMode === 'implicit') await client.connectImplicitTLS(s.host, port, ftpsTlsOptions(s));
+    else await client.connect(s.host, port);
+    if (s.tlsMode === 'explicit') {
+      step = 'tls';
+      await client.useTLS(ftpsTlsOptions(s));
+    }
+    step = 'command';
+    await client.sendIgnoringError('OPTS UTF8 ON');
+    step = 'login';
+    await client.login(s.username, secrets.password ?? '');
+    step = 'command';
+    await client.useDefaultSettings();
+    return client;
+  } catch (error) {
+    client.close();
+    throw toFtpChannelError(error, step);
+  }
+}
+
+/** Opens a session, runs `work` and always closes the session. */
+export async function withFtpSession<T>(
+  s: FtpConnectionSettings,
+  secrets: Secrets,
+  factory: FtpClientFactory,
+  work: (client: FtpClient) => Promise<T>,
+): Promise<T> {
+  const client = await openFtpSession(s, secrets, factory);
+  try {
+    return await ftpCommand(() => work(client));
+  } finally {
+    client.close();
+  }
+}
+
+/** Joins a remote folder and a name with exactly one `/`. */
+export function remoteJoin(folder: string, name: string): string {
+  return folder.endsWith('/') ? `${folder}${name}` : `${folder}/${name}`;
+}
