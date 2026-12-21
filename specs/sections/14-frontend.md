@@ -1,0 +1,49 @@
+# 14. Frontend
+
+The console is a Next.js 16 App Router app that talks only to the GraphQL API. It serves two audiences: operators who watch and fix flows, and developers who configure partners, grammars and mappings.
+
+## Rules
+
+- REQ-WEB-001 Server components fetch with the user’s access token from an encrypted, httpOnly session cookie. Client components use TanStack Query with the same typed documents from GraphQL Codegen.
+- REQ-WEB-002 Sign-in is OIDC authorization code with PKCE in route handlers (`openid-client`), refresh handled server-side. Route protection runs in `proxy.ts`, the Next.js 16 successor to middleware.
+- REQ-WEB-003 Tenant scope in the URL: `/t/[tenant]/...`, with a tenant switcher for users in several tenants.
+- REQ-WEB-004 The UI hides or disables actions the role cannot perform. The API still enforces every check.
+- REQ-WEB-005 Tables paginate on the server. Filters and sort live in URL search params so links can be shared.
+- REQ-WEB-006 Monitoring lists refresh every 5 seconds while the tab is visible.
+- REQ-WEB-007 WCAG 2.2 AA, full keyboard use, light and dark themes.
+- REQ-WEB-008 Times show in the user’s time zone, with UTC on hover.
+- REQ-WEB-009 Channel and envelope forms are generated from the Zod settings schemas (converted to JSON Schema), so a new channel type needs no new form code.
+- REQ-WEB-010 A command palette (Cmd/Ctrl-K) searches artifacts by business reference, control number and filename, and jumps to any config item.
+
+## Screens
+
+| Screen | Path under `/t/[tenant]` | Purpose | Key actions | Minimum role |
+| --- | --- | --- | --- | --- |
+| Dashboard | `/` | Volumes in and out by partner, errors, overdue acks, channel health, recent runs | Drill into any number | Viewer |
+| Errors | `/errors` | Work queue grouped by error code and partner | Bulk retry, discard with reason, open mapping at the failing line | Operator |
+| Inbound | `/inbound` | Files received | Download, reprocess, open trace | Viewer (download: Operator) |
+| Documents | `/documents` | Parsed and translated documents | Tree, raw and output views; retry; discard | Viewer |
+| Outbound | `/outbound` | Files sent, acknowledgement state | Resend, resend to another channel | Viewer (resend: Operator) |
+| Trace | `/trace/[artifactId]` | Lineage graph from inbound bytes to outbound files, with event timeline | Open any node | Viewer |
+| Runs | `/runs` | Runs with counts and duration | Run route now | Viewer (run: Operator) |
+| Partners | `/config/partners` | Partners, identifiers, groups, envelope profiles, ack SLA | CRUD | Developer |
+| Channels | `/config/channels` | Endpoints by type | CRUD, set secret, test connection, show egress IPs | Developer (secrets: Admin) |
+| Routes | `/config/routes` | Inbound legs, outbound legs, merge policy, schedule | CRUD, dry run with a sample file | Developer |
+| Translations | `/config/translations` | Translation rules | CRUD, which-rule-fires tester | Developer |
+| Grammars | `/config/grammars` | Packs and tenant grammars | YAML editor with schema validation, tree preview, parse sample, publish | Developer |
+| Mapping studio | `/config/mappings/[id]` | Write and test mappings | Monaco with SDK and grammar types, test cases, run tests, diff to published, history, publish | Developer |
+| Code lists | `/config/code-lists` | Lookup tables | Grid edit, CSV import and export | Developer |
+| Counters and state | `/config/counters` | Current values | Reset counter (Admin) | Developer |
+| Users and keys | `/admin/users`, `/admin/api-keys` | Access | Invite, change role, create and revoke keys | Admin |
+| Config bundles | `/admin/bundles` | Promotion between environments | Export, upload, preview diff, apply | Admin |
+| Audit log | `/admin/audit` | Who changed what | Filter, export | Admin |
+
+## Mapping studio behaviour
+
+- Three panes: input tree with grammar field names, code editor, output tree or rendered output.
+- Test cases run on save against the draft. Failing cases show a structural diff, and runtime errors highlight the source line.
+- Path and field completion come from the grammar-generated types (REQ-GRM-013).
+- Publishing shows the diff from the current published version and requires all test cases to pass (REQ-SCR-011).
+
+* Grammar hints: hovering a node in the input or output tree, or a path or field in the code, shows its title, usage, description, example, code meanings and partner notes (REQ-GRM-015 to 018). Completion lists show the same text.
+* The test bench warns when the mapping never sets an output field marked `usage: required`, and when it reads an input field marked `not-used`.
