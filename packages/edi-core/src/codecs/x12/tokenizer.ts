@@ -1,0 +1,453 @@
+// X12 tokenizer (REQ-GRM-008): finds each interchange by its fixed-width ISA, splits segments on
+// the separators the ISA declares, and checks the ISA/IEA, GS/GE and ST/SE envelope: counts and
+// control number matches. Documents are the ST..SE byte ranges.
+import type { GrammarDocument } from '@spur/grammar';
+import { decode } from '../../charset/codec.ts';
+import { type Charset, resolveCharset } from '../../charset/table.ts';
+import type {
+  DocumentBoundary,
+  FunctionalGroupInfo,
+  InterchangeInfo,
+  TokenizeResult,
+} from '../../codec.ts';
+import { createIssue, type Issue } from '../../issues/index.ts';
+import type { RecordToken } from '../../structure/tree-builder.ts';
+import { MAX_TREE_NODES } from '../../tree/schema.ts';
+import type { FieldValue } from '../../tree/types.ts';
+import {
+  elementValue,
+  fieldIdAt,
+  positionalId,
+  type RecordDefs,
+  recordDefs,
+  setOwn,
+  structureRecordIds,
+} from './fields.ts';
+import { ISA_LENGTH, readIsa, type X12Separators } from './isa.ts';
+
+/**
+ * Most bytes one segment may have, terminator excluded. X12 segments are far shorter; the bound
+ * keeps untrusted input from building one huge string (SPEC-Q-175).
+ */
+export const MAX_X12_SEGMENT_BYTES = 65_536;
+
+/** Most characters one element may have (SPEC-Q-175). */
+export const MAX_X12_ELEMENT_LENGTH = 16_384;
+
+/** Envelope segment tags; everything else is document content. */
+export const X12_ENVELOPE_TAGS: ReadonlySet<string> = new Set([
+  'ISA',
+  'GS',
+  'ST',
+  'SE',
+  'GE',
+  'IEA',
+]);
+
+const TAG = /^[A-Z0-9]{2,3}$/;
+const DIGITS = /^\d+$/;
+const CR = 0x0d;
+const LF = 0x0a;
+
+/** One segment as split: tag, raw element texts, and where it sits. */
+interface Segment {
+  readonly tag: string;
+  readonly elements: readonly string[];
+  /** 1-based segment number in the input. */
+  readonly number: number;
+  readonly offset: number;
+  /** Offset just past the terminator. */
+  readonly end: number;
+}
+
+interface OpenGroup {
+  readonly header: Segment;
+  readonly token: RecordToken;
+  documents: number;
+}
+
+interface OpenDocument {
+  readonly header: Segment;
+  segments: number;
+}
+
+/** Numeric control values match by value, so `0001` equals `1`. */
+const sameNumber = (a: string, b: string): boolean =>
+  DIGITS.test(a) && DIGITS.test(b)
+    ? a.replace(/^0+(?=\d)/, '') === b.replace(/^0+(?=\d)/, '')
+    : a === b;
+
+/** Removes the ISA padding: trailing spaces. */
+const unpad = (text: string): string => text.replace(/ +$/, '');
+
+export interface X12TokenizeResult extends TokenizeResult {
+  readonly records: RecordToken[];
+  readonly interchanges: InterchangeInfo[];
+}
+
+/** Tokenizes an X12 input with one or more interchanges. Never throws on bad input. */
+export function tokenizeX12(input: Uint8Array, grammar: GrammarDocument): X12TokenizeResult {
+  return new X12Tokenizer(input, grammar).run();
+}
+
+class X12Tokenizer {
+  readonly #input: Uint8Array;
+  readonly #grammar: GrammarDocument;
+  readonly #defs: RecordDefs;
+  /**
+   * Envelope records go into the token stream only when the grammar's structure names them
+   * (SPEC-Q-175); ISA11 and ISA16 keep the separators the input used.
+   */
+  readonly #inTree: ReadonlySet<string>;
+  readonly #charset: Charset;
+  /** The whole input as text when it is pure ASCII, so text offsets equal byte offsets. */
+  readonly #text: string | undefined;
+  readonly records: RecordToken[] = [];
+  readonly interchanges: InterchangeInfo[] = [];
+  readonly issues: Issue[] = [];
+  #segments = 0;
+  #pos = 0;
+  #stopped = false;
+  /** Per-tag counters for envelope node paths (SPEC-Q-175). */
+  readonly #seen = new Map<string, number>();
+
+  constructor(input: Uint8Array, grammar: GrammarDocument) {
+    this.#input = input;
+    this.#grammar = grammar;
+    this.#defs = recordDefs(grammar);
+    this.#inTree = structureRecordIds(grammar);
+    this.#charset = resolveCharset(grammar.syntax?.charset);
+    this.#text = input.every((b) => b < 0x80) ? decode(input, 'ISO-8859-1') : undefined;
+  }
+
+  run(): X12TokenizeResult {
+    const input = this.#input;
+    if (input[0] === 0xef && input[1] === 0xbb && input[2] === 0xbf) this.#pos = 3;
+    this.#skipWhitespace();
+    if (this.#pos >= input.length) {
+      this.#syntax('The input holds no X12 interchange', this.#pos);
+    }
+    while (this.#pos < input.length && !this.#stopped) {
+      this.#interchange();
+      this.#skipWhitespace();
+    }
+    return { records: this.records, interchanges: this.interchanges, issues: this.issues };
+  }
+
+  #skipWhitespace(): void {
+    const input = this.#input;
+    while (this.#pos < input.length) {
+      const b = input[this.#pos];
+      if (b !== CR && b !== LF && b !== 0x20 && b !== 0x09) break;
+      this.#pos++;
+    }
+  }
+
+  #interchange(): void {
+    const start = this.#pos;
+    const isa = readIsa(this.#input, start);
+    if (!isa.ok) {
+      this.#envelope(isa.reason, 'ISA', this.#segments + 1, start);
+      this.#stopped = true;
+      return;
+    }
+    const seps = isa.separators;
+    const isaSegment: Segment = {
+      tag: 'ISA',
+      elements: isa.elements,
+      number: ++this.#segments,
+      offset: start,
+      end: start + ISA_LENGTH,
+    };
+    this.#pos = isaSegment.end;
+    const header = this.#envelopeToken(isaSegment, isa.elements.map(unpad));
+    this.#emit(isaSegment, seps, isa.elements.map(unpad), true);
+    const groups: FunctionalGroupInfo[] = [];
+    const documents: DocumentBoundary[] = [];
+    let group: OpenGroup | undefined;
+    let doc: OpenDocument | undefined;
+    let trailer: RecordToken | undefined;
+    let end = isaSegment.end;
+
+    const closeDocument = (at: Segment, missing: boolean): void => {
+      if (doc === undefined) return;
+      if (missing) this.#envelope('Transaction set has no SE trailer', 'SE', at.number, at.offset);
+      doc = undefined;
+    };
+    const closeGroup = (at: Segment): void => {
+      if (group === undefined) return;
+      closeDocument(at, true);
+      this.#envelope('Functional group has no GE trailer', 'GE', at.number, at.offset);
+      groups.push({ range: { start: group.header.offset, end: at.offset }, header: group.token });
+      group = undefined;
+    };
+
+    while (!this.#stopped) {
+      const segment = this.#nextSegment(seps);
+      if (segment === undefined) break;
+      if (segment.tag === 'ISA') {
+        // A new interchange before IEA: report, and let the caller start over at this ISA.
+        this.#pos = segment.offset;
+        this.#segments--;
+        break;
+      }
+      end = segment.end;
+      if (doc !== undefined) doc.segments++;
+      this.#emit(segment, seps);
+      if (this.#stopped) break;
+      switch (segment.tag) {
+        case 'GS': {
+          closeGroup(segment);
+          const token = this.#envelopeToken(segment, segment.elements);
+          group = { header: segment, token, documents: 0 };
+          break;
+        }
+        case 'ST': {
+          closeDocument(segment, true);
+          if (group === undefined) {
+            this.#envelope(
+              'Transaction set is outside a functional group',
+              'ST',
+              segment.number,
+              segment.offset,
+            );
+          } else {
+            group.documents++;
+          }
+          doc = { header: segment, segments: 1 };
+          break;
+        }
+        case 'SE': {
+          if (doc === undefined) {
+            this.#envelope('SE without a matching ST', 'SE', segment.number, segment.offset);
+            break;
+          }
+          this.#checkCount(segment, 'segments', doc.segments, 'SE');
+          this.#checkReference(segment, doc.header, 'SE', 'ST', false);
+          documents.push({
+            range: { start: doc.header.offset, end: segment.end },
+            ...this.#documentIds(doc.header),
+            ...(group === undefined ? {} : { group: groups.length }),
+          });
+          doc = undefined;
+          break;
+        }
+        case 'GE': {
+          if (group === undefined) {
+            this.#envelope('GE without a matching GS', 'GE', segment.number, segment.offset);
+            break;
+          }
+          closeDocument(segment, true);
+          this.#checkCount(segment, 'transaction sets', group.documents, 'GE');
+          this.#checkReference(segment, group.header, 'GE', 'GS', true);
+          groups.push({
+            range: { start: group.header.offset, end: segment.end },
+            header: group.token,
+            trailer: this.#envelopeToken(segment, segment.elements),
+          });
+          group = undefined;
+          break;
+        }
+        case 'IEA': {
+          closeGroup(segment);
+          this.#checkCount(segment, 'functional groups', groups.length, 'IEA');
+          this.#checkReference(segment, isaSegment, 'IEA', 'ISA', true);
+          trailer = this.#envelopeToken(segment, segment.elements);
+          break;
+        }
+        default:
+          if (doc === undefined) {
+            this.#envelope(
+              `Segment ${segment.tag} is outside a transaction set`,
+              segment.tag,
+              segment.number,
+              segment.offset,
+            );
+          }
+      }
+      if (trailer !== undefined) break;
+    }
+    if (trailer === undefined && !this.#stopped) {
+      const at = this.#segments + 1;
+      if (group !== undefined) {
+        if (doc !== undefined) this.#envelope('Transaction set has no SE trailer', 'SE', at, end);
+        this.#envelope('Functional group has no GE trailer', 'GE', at, end);
+        groups.push({ range: { start: group.header.offset, end }, header: group.token });
+      } else if (doc !== undefined) {
+        this.#envelope('Transaction set has no SE trailer', 'SE', at, end);
+      }
+      this.#envelope('Interchange has no IEA trailer', 'IEA', at, end);
+    }
+    this.interchanges.push({
+      range: { start, end },
+      header,
+      ...(trailer === undefined ? {} : { trailer }),
+      groups,
+      documents,
+    });
+  }
+
+  /** The next segment, or undefined at the end of the input or after a fatal problem. */
+  #nextSegment(seps: X12Separators): Segment | undefined {
+    const input = this.#input;
+    const terminator = seps.segment.charCodeAt(0);
+    // Line breaks after terminators are tolerated (unless a line break is the terminator).
+    while (this.#pos < input.length) {
+      const b = input[this.#pos];
+      if (b === terminator || (b !== CR && b !== LF)) break;
+      this.#pos++;
+    }
+    const start = this.#pos;
+    if (start >= input.length) return undefined;
+    let stop = input.indexOf(terminator, start);
+    const missing = stop === -1;
+    if (missing) stop = input.length;
+    const number = ++this.#segments;
+    if (stop - start > MAX_X12_SEGMENT_BYTES) {
+      this.#syntax(
+        `Segment ${number} is longer than ${MAX_X12_SEGMENT_BYTES} bytes`,
+        start,
+        number,
+      );
+      this.#stopped = true;
+      return undefined;
+    }
+    this.#pos = missing ? stop : stop + 1;
+    let bodyEnd = stop;
+    if (terminator === LF && bodyEnd > start && input[bodyEnd - 1] === CR) bodyEnd--;
+    let text: string;
+    try {
+      text =
+        this.#text?.slice(start, bodyEnd) ?? decode(input.subarray(start, bodyEnd), this.#charset);
+    } catch {
+      this.#syntax(`Segment ${number} is not valid ${this.#charset.id}`, start, number);
+      return this.#nextSegment(seps);
+    }
+    if (missing) {
+      if (text.trim() === '') return undefined;
+      this.#syntax(`Segment ${number} has no segment terminator`, start, number);
+    }
+    const elements = text.split(seps.element);
+    const tag = elements[0] as string;
+    if (!TAG.test(tag)) {
+      this.#syntax(`Segment ${number} does not start with a valid segment id`, start, number);
+      return this.#nextSegment(seps);
+    }
+    if (elements.some((e) => e.length > MAX_X12_ELEMENT_LENGTH)) {
+      this.#syntax(
+        `Segment ${number} has an element longer than ${MAX_X12_ELEMENT_LENGTH} characters`,
+        start,
+        number,
+      );
+      return this.#nextSegment(seps);
+    }
+    return { tag, elements: elements.slice(1), number, offset: start, end: this.#pos };
+  }
+
+  /**
+   * Adds the record token when the segment belongs in the tree. ISA elements are `raw`: ISA11 and
+   * ISA16 hold separators, which must not split them.
+   */
+  #emit(segment: Segment, seps: X12Separators, values = segment.elements, raw = false): void {
+    this.#seen.set(segment.tag, (this.#seen.get(segment.tag) ?? 0) + 1);
+    if (X12_ENVELOPE_TAGS.has(segment.tag) && !this.#inTree.has(segment.tag)) return;
+    if (this.records.length >= MAX_TREE_NODES) {
+      this.#syntax(
+        `The input has more than ${MAX_TREE_NODES} segments`,
+        segment.offset,
+        segment.number,
+      );
+      this.#stopped = true;
+      return;
+    }
+    const defs = this.#defs.get(segment.tag);
+    const fields: Record<string, FieldValue> = {};
+    values.forEach((text, i) => {
+      const value = raw ? text || undefined : elementValue(text, defs?.[i], seps);
+      if (value !== undefined) setOwn(fields, fieldIdAt(defs, segment.tag, i + 1), value);
+    });
+    this.records.push({ id: segment.tag, fields, segment: segment.number, offset: segment.offset });
+  }
+
+  /**
+   * Envelope headers and trailers in `InterchangeInfo` are keyed by position (`ISA06`, `GS02`)
+   * whatever the grammar calls the fields, so `x12EnvelopeInfo` can read them.
+   */
+  #envelopeToken(segment: Segment, values: readonly string[]): RecordToken {
+    const fields: Record<string, FieldValue> = {};
+    values.forEach((text, i) => {
+      if (text !== '') setOwn(fields, positionalId(segment.tag, i + 1), text);
+    });
+    return { id: segment.tag, fields, segment: segment.number, offset: segment.offset };
+  }
+
+  #documentIds(header: Segment): { messageType?: string; reference?: string } {
+    const [type, reference] = header.elements;
+    return {
+      ...(type === undefined || type === '' ? {} : { messageType: type }),
+      ...(reference === undefined || reference === '' ? {} : { reference }),
+    };
+  }
+
+  /** Node path of the latest `tag` segment, counted over the input (SPEC-Q-175). */
+  #path(tag: string): string {
+    return `${tag}[${this.#seen.get(tag) ?? 1}]`;
+  }
+
+  #checkCount(trailer: Segment, counted: string, actual: number, tag: string): void {
+    const stated = trailer.elements[0] ?? '';
+    if (DIGITS.test(stated) && sameNumber(stated, String(actual))) return;
+    this.issues.push(
+      createIssue(
+        'envelope.countMismatch',
+        { recordId: tag, counted },
+        { nodePath: this.#path(tag), segment: trailer.number, offset: trailer.offset },
+        { grammar: this.#grammar },
+      ),
+    );
+  }
+
+  /** Compares the trailer's control number (element 2) with the header's. */
+  #checkReference(
+    trailer: Segment,
+    header: Segment,
+    tag: string,
+    headerTag: string,
+    numeric: boolean,
+  ): void {
+    const stated = trailer.elements[1] ?? '';
+    const index = headerTag === 'ISA' ? 12 : headerTag === 'GS' ? 5 : 1;
+    const expected = unpad(header.elements[index] ?? '');
+    const same = numeric ? sameNumber(stated, expected) : stated === expected;
+    if (same && stated !== '') return;
+    this.issues.push(
+      createIssue(
+        'envelope.referenceMismatch',
+        { recordId: tag, header: headerTag },
+        { nodePath: this.#path(tag), segment: trailer.number, offset: trailer.offset },
+        { grammar: this.#grammar },
+      ),
+    );
+  }
+
+  #envelope(message: string, recordId: string, segment: number, offset: number): void {
+    this.issues.push({
+      code: 'ENVELOPE_INVALID',
+      severity: 'error',
+      message,
+      recordId,
+      segment,
+      offset,
+    });
+  }
+
+  #syntax(message: string, offset: number, segment?: number): void {
+    this.issues.push({
+      code: 'PARSE_SYNTAX',
+      severity: 'error',
+      message,
+      ...(segment === undefined ? {} : { segment }),
+      offset,
+    });
+  }
+}
