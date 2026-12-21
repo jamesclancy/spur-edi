@@ -32,6 +32,12 @@
     "test:contract": {
       "dependsOn": ["^build"],
       "outputs": []
+    },
+    "test:int": {
+      "dependsOn": ["^build"],
+      "cache": false,
+      "outputs": [],
+      "passThroughEnv": ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "XDG_RUNTIME_DIR"]
     }
   }
 }
