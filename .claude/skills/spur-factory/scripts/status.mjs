@@ -54,9 +54,14 @@ else for (const line of log.split("\n")) for (const m of line.matchAll(/\(WP-(\d
 // 3. Open PRs
 const prJson = run("gh", ["pr", "list", "--state", "open", "--limit", "200", "--json", "number,title,headRefName,labels,isDraft,url"]);
 const openByWp = new Map();
+const openPlanPRs = [];
+const openGatePRs = [];
 if (prJson === null) warnings.push("gh pr list failed (is gh installed and logged in?); open PRs are not shown.");
 else {
   for (const pr of JSON.parse(prJson)) {
+    const labels = pr.labels.map((l) => l.name);
+    if (labels.includes("factory:plan")) openPlanPRs.push({ number: pr.number, title: pr.title, url: pr.url });
+    if (labels.includes("factory:gate")) openGatePRs.push({ number: pr.number, title: pr.title, url: pr.url });
     const id = pr.title.match(/\((WP-\d{3})\)/)?.[1] ?? (pr.headRefName.match(/^wp-(\d{3})/i) ? `WP-${pr.headRefName.match(/^wp-(\d{3})/i)[1]}` : null);
     if (!id) continue;
     openByWp.set(id, { number: pr.number, branch: pr.headRefName, labels: pr.labels.map((l) => l.name), draft: pr.isDraft, url: pr.url });
@@ -97,6 +102,17 @@ function visit(id, stack = new Set()) {
 for (const id of [...wps.keys()].sort()) visit(id);
 
 const list = order.map((id) => wps.get(id));
+
+// Gate reports merged on main (specs/gates/G<n>-report.md) and phase completion
+const gateFiles = run("git", ["ls-tree", "--name-only", ref, "specs/gates/"]) ?? "";
+const gatesMerged = [...gateFiles.matchAll(/G(\d+)-report\.md/g)].map((m) => `G${m[1]}`).sort();
+const phases = {};
+for (const w of list) {
+  const p = (phases[w.phase] ??= { phase: w.phase, total: 0, done: 0 });
+  p.total += 1;
+  if (w.status === "done") p.done += 1;
+}
+for (const p of Object.values(phases)) p.complete = p.total > 0 && p.done === p.total;
 const summary = {
   ready: list.filter((w) => w.status === "ready").map((w) => w.id),
   needsReview: list.filter((w) => w.status === "needs-review").map((w) => ({ wp: w.id, pr: w.pr })),
@@ -104,6 +120,10 @@ const summary = {
   approved: list.filter((w) => w.status === "approved").map((w) => ({ wp: w.id, pr: w.pr })),
   blocked: list.filter((w) => w.status === "blocked").map((w) => ({ wp: w.id, pr: w.pr })),
   done: list.filter((w) => w.status === "done").map((w) => w.id),
+  phases: Object.values(phases).sort((a, b) => Number(a.phase.slice(1)) - Number(b.phase.slice(1))),
+  gatesMerged,
+  openPlanPRs,
+  openGatePRs,
 };
 
 if (asJson) {
@@ -122,5 +142,8 @@ if (asJson) {
   console.log(`changes requested: ${summary.changesRequested.map((x) => `#${x.pr}`).join(" ") || "none"}`);
   console.log(`approved: ${summary.approved.map((x) => `#${x.pr}`).join(" ") || "none"}`);
   console.log(`blocked: ${summary.blocked.map((x) => `#${x.pr}`).join(" ") || "none"}`);
+  console.log(`phases: ${summary.phases.map((p) => `${p.phase} ${p.done}/${p.total}${p.complete ? " complete" : ""}`).join(", ") || "none planned"}`);
+  console.log(`gates merged: ${gatesMerged.join(" ") || "none"}`);
+  console.log(`open plan PRs: ${openPlanPRs.map((x) => `#${x.number}`).join(" ") || "none"}; open gate PRs: ${openGatePRs.map((x) => `#${x.number}`).join(" ") || "none"}`);
   for (const w of warnings) console.log(`warning: ${w}`);
 }
