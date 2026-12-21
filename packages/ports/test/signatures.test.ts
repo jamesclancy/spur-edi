@@ -1,0 +1,174 @@
+import type { Readable } from 'node:stream';
+import type { JobMessage, Stage } from '@spur/domain';
+import { describe, expectTypeOf, it } from 'vitest';
+import type {
+  Artifact,
+  ArtifactFilter,
+  ArtifactIndexDoc,
+  BlobMeta,
+  BlobRef,
+  BlobStore,
+  Clock,
+  CompiledConfig,
+  ConfigSnapshots,
+  Job,
+  JobConsumer,
+  JobHandler,
+  JobQueue,
+  Mailer,
+  MailMessage,
+  NewArtifact,
+  Page,
+  PageRequest,
+  Principal,
+  QueueName,
+  ScheduleStore,
+  ScriptBundle,
+  ScriptHost,
+  ScriptInput,
+  ScriptLimits,
+  ScriptResult,
+  ScriptRuntime,
+  ScriptSession,
+  SearchIndex,
+  SecretStore,
+  StageResult,
+  StatsResult,
+  StatsSpec,
+  TokenVerifier,
+  TrackingStore,
+} from '../src/index.ts';
+
+// AC1: every section 4 signature, with identical names, parameter order and return types.
+describe('REQ-ARC-001 section 4 port signatures', () => {
+  it('REQ-ARC-001 BlobStore', () => {
+    expectTypeOf<BlobStore['put']>().toEqualTypeOf<
+      (key: string, body: Readable | Uint8Array, meta: BlobMeta) => Promise<BlobRef>
+    >();
+    expectTypeOf<BlobStore['get']>().toEqualTypeOf<
+      (key: string, range?: { offset: number; length: number }) => Promise<Readable>
+    >();
+    expectTypeOf<BlobStore['presignGet']>().toEqualTypeOf<
+      (key: string, ttlSeconds: number) => Promise<string>
+    >();
+    expectTypeOf<BlobStore['presignPut']>().toEqualTypeOf<
+      (key: string, ttlSeconds: number) => Promise<string>
+    >();
+    expectTypeOf<BlobStore['delete']>().toEqualTypeOf<(key: string) => Promise<void>>();
+    expectTypeOf<keyof BlobStore>().toEqualTypeOf<
+      'put' | 'get' | 'presignGet' | 'presignPut' | 'delete'
+    >();
+  });
+
+  it('REQ-ARC-001 JobQueue and JobConsumer', () => {
+    expectTypeOf<JobQueue['send']>().toEqualTypeOf<
+      (queue: QueueName, jobs: Job[], opts?: { delaySeconds?: number }) => Promise<void>
+    >();
+    expectTypeOf<JobConsumer['start']>().toEqualTypeOf<
+      (handlers: Record<QueueName, JobHandler>) => Promise<() => Promise<void>>
+    >();
+    expectTypeOf<QueueName>().toEqualTypeOf<'ingest' | 'process' | 'flush' | 'deliver'>();
+    expectTypeOf<Job>().toEqualTypeOf<JobMessage>();
+    expectTypeOf<ReturnType<JobHandler>>().toEqualTypeOf<Promise<string[]>>();
+  });
+
+  it('REQ-ARC-001 TrackingStore section 4 methods', () => {
+    expectTypeOf<TrackingStore['getArtifact']>().toEqualTypeOf<
+      (tenantId: string, id: string) => Promise<Artifact | null>
+    >();
+    expectTypeOf<TrackingStore['takeLease']>().toEqualTypeOf<
+      (
+        tenantId: string,
+        id: string,
+        expect: { stage: Stage },
+        leaseSeconds: number,
+      ) => Promise<Artifact | null>
+    >();
+    expectTypeOf<TrackingStore['writeChildren']>().toEqualTypeOf<
+      (tenantId: string, parentId: string, children: NewArtifact[]) => Promise<void>
+    >();
+    expectTypeOf<TrackingStore['completeStage']>().toEqualTypeOf<
+      (tenantId: string, id: string, result: StageResult) => Promise<void>
+    >();
+    expectTypeOf<TrackingStore['allocateCounter']>().toEqualTypeOf<
+      (
+        tenantId: string,
+        key: string,
+        owner: { artifactId: string; callIndex: number },
+      ) => Promise<bigint>
+    >();
+  });
+
+  it('REQ-ARC-001 SearchIndex', () => {
+    expectTypeOf<SearchIndex['upsert']>().toEqualTypeOf<
+      (docs: ArtifactIndexDoc[]) => Promise<void>
+    >();
+    expectTypeOf<SearchIndex['query']>().toEqualTypeOf<
+      (
+        tenantId: string,
+        filter: ArtifactFilter,
+        page: PageRequest,
+      ) => Promise<Page<ArtifactIndexDoc>>
+    >();
+    expectTypeOf<SearchIndex['aggregate']>().toEqualTypeOf<
+      (tenantId: string, spec: StatsSpec) => Promise<StatsResult>
+    >();
+  });
+
+  it('REQ-ARC-001 ConfigSnapshots, ScheduleStore and SecretStore', () => {
+    expectTypeOf<ConfigSnapshots['current']>().toEqualTypeOf<
+      (tenantId: string) => Promise<CompiledConfig>
+    >();
+    expectTypeOf<ConfigSnapshots['publish']>().toEqualTypeOf<
+      (tenantId: string, config: CompiledConfig) => Promise<number>
+    >();
+    expectTypeOf<ScheduleStore['upsert']>().toEqualTypeOf<
+      (id: string, cron: string, timezone: string, target: Job) => Promise<void>
+    >();
+    expectTypeOf<ScheduleStore['remove']>().toEqualTypeOf<(id: string) => Promise<void>>();
+    expectTypeOf<SecretStore['get']>().toEqualTypeOf<
+      (ref: string) => Promise<Record<string, string>>
+    >();
+    expectTypeOf<SecretStore['put']>().toEqualTypeOf<
+      (ref: string, value: Record<string, string>) => Promise<string>
+    >();
+  });
+
+  it('REQ-ARC-001 Clock, Mailer and TokenVerifier', () => {
+    expectTypeOf<Clock['now']>().toEqualTypeOf<() => Date>();
+    expectTypeOf<Mailer['send']>().toEqualTypeOf<(msg: MailMessage) => Promise<void>>();
+    expectTypeOf<TokenVerifier['verify']>().toEqualTypeOf<(bearer: string) => Promise<Principal>>();
+  });
+
+  it('REQ-SCR-014 ScriptRuntime and ScriptSession', () => {
+    expectTypeOf<ScriptRuntime['open']>().toEqualTypeOf<
+      (limits: ScriptLimits) => Promise<ScriptSession>
+    >();
+    expectTypeOf<ScriptSession['run']>().toEqualTypeOf<
+      (bundle: ScriptBundle, input: ScriptInput, host: ScriptHost) => Promise<ScriptResult>
+    >();
+    expectTypeOf<ScriptSession['close']>().toEqualTypeOf<() => Promise<void>>();
+    expectTypeOf<keyof ScriptRuntime>().toEqualTypeOf<'open'>();
+    expectTypeOf<keyof ScriptSession>().toEqualTypeOf<'run' | 'close'>();
+  });
+
+  it('REQ-ARC-001 CompiledConfig carries the REQ-ARC-006 sections (Q-006)', () => {
+    expectTypeOf<keyof CompiledConfig>().toEqualTypeOf<
+      | 'tenantId'
+      | 'version'
+      | 'checksum'
+      | 'builtAt'
+      | 'routes'
+      | 'translationRules'
+      | 'grammars'
+      | 'mappingBundles'
+      | 'codeLists'
+      | 'envelopeProfiles'
+      | 'partners'
+      | 'partnerGroups'
+      | 'channels'
+    >();
+    expectTypeOf<CompiledConfig['channels'][number]>().toHaveProperty('secretRef');
+    expectTypeOf<CompiledConfig['channels'][number]>().not.toHaveProperty('secret');
+  });
+});
