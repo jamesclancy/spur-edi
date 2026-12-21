@@ -1,5 +1,5 @@
 # WP-502: Config resolvers and snapshot publish on change
-Phase: P5 · Packages: packages/graphql (partners, channels, routes, rules areas), packages/db (repositories), apps/api (source wiring) · Depends on: WP-501, WP-012, WP-304, WP-401
+Phase: P5 · Packages: packages/graphql (partners, channels, routes, rules areas), packages/db (repositories), apps/api (source wiring) · Depends on: WP-501, WP-513, WP-012, WP-304, WP-401
 Requirements: REQ-API-002, REQ-API-004, REQ-API-008, REQ-ARC-004, REQ-ARC-006, REQ-DB-001, REQ-DB-004, REQ-DB-006, REQ-CH-004, REQ-CH-005, REQ-PRT-010, REQ-PRT-011, REQ-ENV-005, REQ-SEC-001, REQ-SEC-003, REQ-SEC-008, REQ-CON-003; Q-027 decision; section 15 role matrix
 
 ## Goal
@@ -7,7 +7,7 @@ Developers manage partners, partner groups, envelope profiles, channels, routes 
 
 ## Inputs
 - Section 7 configuration tables, section 12 (REQ-PRT-010, REQ-PRT-011, REQ-ENV-005), section 11 (REQ-CH-004, REQ-CH-005), section 13, section 15.
-- WP-501: `SpurContext`, `sources` seam, DataLoaders, `ctx.audit`, scope-auth, error mapping.
+- WP-501: `SpurContext`, scope-auth, error mapping. WP-513: `sources` sub-interfaces for every area, DataLoaders, `ctx.audit`.
 - WP-005: Drizzle schema, `withTenant`, RLS. WP-004: Zod config schemas.
 - WP-012: `publishTenantConfig(deps, tenantId)`.
 - WP-304: translation rule resolver and save-time ambiguity check.
@@ -17,7 +17,7 @@ Developers manage partners, partner groups, envelope profiles, channels, routes 
 - Decided: Q-074 (no new delete mutations; 'delete' means deactivate, other entities are not deletable in v1, and `deletePartner` refuses while referenced). Q-078 (channel last success is recorded on the P4 channel poll state through the WP-504 CR; until that CR is approved and implemented, `Channel.lastSuccessAt` returns null).
 
 ## Deliverables
-- Repositories in `packages/db/src/repositories/`: `partners.ts` (partners, identifiers, groups and members, envelope profiles), `channels.ts`, `routes.ts` (route with inbound and outbound legs, replaced as one unit per upsert), `rules.ts`. Each runs inside `withTenant`, validates `jsonb` with the WP-004 or WP-401 schemas before insert (REQ-DB-004), and exposes batch `getMany(ids)` for the WP-501 loaders.
+- Repositories in `packages/db/src/repositories/`: `partners.ts` (partners, identifiers, groups and members, envelope profiles), `channels.ts`, `routes.ts` (route with inbound and outbound legs, replaced as one unit per upsert), `rules.ts`. Each runs inside `withTenant`, validates `jsonb` with the WP-004 or WP-401 schemas before insert (REQ-DB-004), and exposes batch `getMany(ids)` for the WP-513 loaders.
 - Postgres-backed sources for these areas in `apps/api/src/sources/`, and the matching resolvers in `packages/graphql/src/schema/{partners,channels,routes,rules}.ts` moved from `ctx.data` to `ctx.sources`. The mock sources keep serving `pnpm api:mock`.
 - Queries: `partners` (Relay connection, filter by search, active, isSelf, groupId), `partner`, `channels(direction)`, `routes`, `translationRules(filter)`, `resolveTranslation(input)`, `egressAddresses` (from deployment configuration: NAT Elastic IPs in AWS, a configured list or empty locally; REQ-ARC-004).
 - Mutations: `upsertPartner`, `deletePartner`, `upsertPartnerGroup`, `upsertEnvelopeProfile`, `upsertChannel`, `setChannelSecret`, `testChannel`, `upsertRoute`, `upsertTranslationRule`.

@@ -1,5 +1,5 @@
 # WP-504: Monitoring resolvers and actions
-Phase: P5 · Packages: specs/cr (step 1); packages/graphql (artifacts, runs, stats areas), apps/api (source wiring), and after CR approval the tracking and search adapters the CR names · Depends on: WP-501, WP-011, WP-303, WP-309, WP-312
+Phase: P5 · Packages: specs/cr (step 1); packages/graphql (artifacts, runs, stats areas), apps/api (source wiring), and after CR approval the tracking and search adapters the CR names · Depends on: WP-501, WP-513, WP-011, WP-303, WP-309, WP-312
 Requirements: REQ-API-002, REQ-API-005, REQ-API-008, REQ-API-009, REQ-API-011, REQ-TRK-005, REQ-SRCH-002, REQ-ENG-001, REQ-SEC-001, REQ-SEC-008, REQ-BLOB-004, REQ-BLOB-005; section 8 "Run modes" and status table; CR-001; section 15 role matrix
 
 ## Goal
@@ -7,7 +7,7 @@ Operators watch and fix flows through the real API. Lists, filters and dashboard
 
 ## Inputs
 - Section 8 (run modes, status table, error codes), section 7 (tracking items, search index, object layout, REQ-BLOB-004, REQ-BLOB-005), section 13 (REQ-API-005, 009, 011), section 15.
-- WP-501: context, `sources` seam, loaders, `ctx.audit`, `resolveUploadKey`, scope-auth.
+- WP-501: context, scope-auth. WP-513: `sources` sub-interfaces for every area, loaders, `ctx.audit`, `resolveUploadKey`.
 - WP-011: `SearchIndex` query builder and adapters (`query`, `aggregate`, `errorsByCode` per CR-001). WP-312: indexer.
 - WP-010 and WP-003: `TrackingStore` (`getArtifact`, `listChildren`, `listEvents`, `getRun`, `getRunCounts`, `transitionStatus`).
 - WP-303: `.cdx` chunk reader, for `Artifact.tree`. WP-309: run functions for manual, retry, reprocess and resend runs.
@@ -22,7 +22,7 @@ Operators watch and fix flows through the real API. Lists, filters and dashboard
   The CR states that it closes the CR-001 follow-up (`byKindDirection`, `ackOverdue`) and names the adapters and contract suites to update. Open the PR with only the CR, label it `factory:blocked`, and stop. Work resumes on the same package once the spec owner approves the CR and the frozen contracts are updated.
 - **After approval**, the deliverables below. The new port methods and fields are implemented in the memory, local and AWS adapters of `TrackingStore` and `SearchIndex`, and pass the extended contract suites.
 - Sources in `apps/api/src/sources/` and resolvers in `packages/graphql/src/schema/{runs,stats}.ts` moved onto `ctx.sources`. Mock sources keep serving `pnpm api:mock`.
-- `artifacts(filter, first, after)`: maps the GraphQL `ArtifactFilter` to the port filter and pages through `SearchIndex.query` (REQ-API-011, REQ-API-002). Relations (`fromPartner`, `toPartner`, `route`, `channel`, `run`, `mappingVersion`) go through the WP-501 loaders.
+- `artifacts(filter, first, after)`: maps the GraphQL `ArtifactFilter` to the port filter and pages through `SearchIndex.query` (REQ-API-011, REQ-API-002). Relations (`fromPartner`, `toPartner`, `route`, `channel`, `run`, `mappingVersion`) go through the WP-513 loaders.
 - `artifact(id)`, `Artifact.events`, `Artifact.parents`, `Artifact.children`: read the tracking store only (REQ-TRK-005).
 - `trace(artifactId)`: walks to the root inbound file through `parentIds`, then breadth-first through `listChildren`, returning `root`, `nodes` and `edges` from the tracking store. The walk is bounded (configurable node cap) and reports truncation through the GraphQL error `extensions` or a documented limit.
 - `Artifact.tree`: documents only. Reads the document's record from its chunk object with one ranged GET (REQ-BLOB-005). Needs the operator role.
