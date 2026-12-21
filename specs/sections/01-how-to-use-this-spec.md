@@ -17,7 +17,7 @@ Agents build Spur in fixed stations, each with one input and one output. Contrac
 ## Rules of the line
 
 1. Contracts first. Phase 0 freezes the ports, database schema, grammar schema, mapping SDK and GraphQL schema. Builders never edit a frozen contract; they file a change request in `specs/cr/CR-xxx.md` and stop.
-2. One work package, one PR, ideally one package. A work package fits one agent session: target under 1,500 changed lines.
+2. One work package, one PR, ideally one package. A work package fits one agent session: target under 1,500 changed lines, not counting committed generated files (emitted SDL, API reports, lockfile).
 3. Tests come from acceptance criteria, written before or alongside the code, never derived from the implementation.
 4. Holdout scenarios are end-to-end cases kept in a separate repository that builders cannot read. The integrator runs them to judge real behaviour, not test-fitting (section 17).
 5. Digital twins stand in for trading partners and servers (SFTP, FTP, SMTP, IMAP, HTTP, AS2 stub), so complete flows run without real partners.
