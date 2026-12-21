@@ -4,11 +4,6 @@
       "package": "caniuse-lite",
       "license": "CC-BY-4.0",
       "reason": "Browser support data (not code) that next@16 requires through browserslist; Next.js is mandated by section 5 and ADR-009. Attribution is kept in the package. Approved by the spec owner as a one-off exception in specs/questions/Q-089.md on 2026-12-21 (WP-506)."
-    },
-    {
-      "package": "nodemailer",
-      "license": "MIT-0",
-      "reason": "SMTP client that ADR-011 names for the smtp channel and that mailparser (Q-050) depends on; MIT-0 is MIT without the attribution clause. Proposed as a one-off exception in specs/questions/Q-130.md (WP-406); pending the spec owner's decision."
     }
   ]
 }
