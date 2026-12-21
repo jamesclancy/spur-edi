@@ -1,0 +1,135 @@
+import { SpurError } from '@spur/domain';
+import type { Clock } from '@spur/ports';
+import { createRemoteJWKSet, errors, type JWTPayload, type JWTVerifyGetKey, jwtVerify } from 'jose';
+import { z } from 'zod';
+import { SystemClock } from './clock.ts';
+
+/** Who the bearer is, as the identity provider says; the API adds tenant and role (Q-070). */
+export interface VerifiedIdentity {
+  subject: string;
+  email?: string;
+  name?: string;
+}
+
+/**
+ * Verifies an OIDC access token. The frozen `TokenVerifier` port returns a tenant-scoped
+ * `Principal`, but an OIDC token names no tenant: per Q-070 the verifier checks identity and
+ * the API layer completes the principal from the membership table.
+ */
+export interface IdentityVerifier {
+  /** Rejects with SpurError NOT_FOUND (SPEC-Q-022) for a bad token, INTERNAL when JWKS fails. */
+  verifyIdentity(bearer: string): Promise<VerifiedIdentity>;
+}
+
+export const oidcVerifierConfigSchema = z.object({
+  /** Issuer URL exactly as in the token's `iss`, for example `http://localhost:8080/spur-local`. */
+  issuer: z.url(),
+  /** Expected `aud`, or `client_id` for Cognito access tokens (ADR-010). */
+  audience: z.string().min(1),
+  /** JWKS URL; default from the issuer's OpenID discovery document. */
+  jwksUri: z.url().optional(),
+});
+export type OidcVerifierConfig = z.infer<typeof oidcVerifierConfigSchema>;
+
+export interface OidcVerifierOptions extends OidcVerifierConfig {
+  /** Key source for tests (jose `createLocalJWKSet`); default the remote JWKS, cached. */
+  keys?: JWTVerifyGetKey;
+  clock?: Clock;
+}
+
+/** Asymmetric algorithms only: a shared-secret token can never pass. */
+const ALGORITHMS = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384'];
+
+const claimsSchema = z.object({
+  sub: z.string().min(1),
+  aud: z.union([z.string(), z.array(z.string())]).optional(),
+  client_id: z.string().optional(),
+  token_use: z.string().optional(),
+  email: z.string().optional(),
+  name: z.string().optional(),
+});
+
+const discoverySchema = z.object({ jwks_uri: z.url() });
+
+const invalid = (reason: string, cause?: unknown) =>
+  // SPEC-Q-022: no authentication code in the catalogue yet; the API maps this to UNAUTHENTICATED.
+  new SpurError('NOT_FOUND', 'Invalid bearer token', { details: { reason }, cause });
+
+/**
+ * Generic OIDC JWT verification (ADR-010): signature against the issuer's JWKS, `iss`,
+ * `aud` or `client_id`, `exp`, `nbf`, and `token_use` when present. The same code serves the
+ * local mock-oauth2-server and Cognito. No AWS SDK.
+ */
+export class OidcTokenVerifier implements IdentityVerifier {
+  readonly #config: OidcVerifierConfig;
+  readonly #clock: Clock;
+  #keys: Promise<JWTVerifyGetKey> | undefined;
+
+  constructor(options: OidcVerifierOptions) {
+    const parsed = oidcVerifierConfigSchema.safeParse(options);
+    if (!parsed.success) {
+      throw new SpurError('CONFIG_INVALID', 'Invalid OIDC verifier config', {
+        details: { paths: parsed.error.issues.map((i) => i.path.join('.')) },
+      });
+    }
+    this.#config = parsed.data;
+    this.#clock = options.clock ?? new SystemClock();
+    if (options.keys) this.#keys = Promise.resolve(options.keys);
+  }
+
+  async verifyIdentity(bearer: string): Promise<VerifiedIdentity> {
+    const keys = await this.#keySource();
+    let payload: JWTPayload;
+    try {
+      ({ payload } = await jwtVerify(bearer, keys, {
+        issuer: this.#config.issuer,
+        algorithms: ALGORITHMS,
+        currentDate: this.#clock.now(),
+        requiredClaims: ['exp', 'sub'],
+      }));
+    } catch (error) {
+      if (error instanceof errors.JWKSTimeout || !(error instanceof errors.JOSEError)) {
+        throw new SpurError('INTERNAL', 'The identity provider keys could not be read', {
+          cause: error,
+        });
+      }
+      throw invalid(error.code, error);
+    }
+    const claims = claimsSchema.safeParse(payload);
+    if (!claims.success) throw invalid('claims');
+    const { sub, aud, client_id: clientId, token_use: tokenUse, email, name } = claims.data;
+    const audiences = aud === undefined ? [] : [aud].flat();
+    const audienceOk =
+      audiences.length > 0
+        ? audiences.includes(this.#config.audience)
+        : clientId === this.#config.audience;
+    if (!audienceOk) throw invalid('audience');
+    // Cognito ID tokens carry token_use "id"; the API takes access tokens only (REQ-WEB-002).
+    if (tokenUse !== undefined && tokenUse !== 'access') throw invalid('token_use');
+    return {
+      subject: sub,
+      ...(email === undefined ? {} : { email }),
+      ...(name === undefined ? {} : { name }),
+    };
+  }
+
+  #keySource(): Promise<JWTVerifyGetKey> {
+    this.#keys ??= this.#discover().catch((error: unknown) => {
+      this.#keys = undefined;
+      throw new SpurError('INTERNAL', 'OIDC discovery failed', { cause: error });
+    });
+    return this.#keys;
+  }
+
+  async #discover(): Promise<JWTVerifyGetKey> {
+    let uri = this.#config.jwksUri;
+    if (uri === undefined) {
+      const base = this.#config.issuer.replace(/\/$/, '');
+      const response = await fetch(`${base}/.well-known/openid-configuration`);
+      if (!response.ok) throw new Error(`discovery returned ${response.status}`);
+      uri = discoverySchema.parse(await response.json()).jwks_uri;
+    }
+    // jose caches the key set and refetches on an unknown kid, at most every 30 s.
+    return createRemoteJWKSet(new URL(uri));
+  }
+}

@@ -3,6 +3,7 @@ import { editypeSchema, mappingTestCaseCtxFixtureSchema, newId } from '@spur/dom
 import { z } from 'zod';
 import { builder } from '../builder.ts';
 import type { MappingRec, MappingTestCaseRec, MappingVersionRec } from '../records.ts';
+import { userOrNull } from '../sources/index.ts';
 import { User } from './admin.ts';
 import {
   byId,
@@ -38,7 +39,7 @@ export const MappingVersion = builder.objectRef<MappingVersionRec>('MappingVersi
     createdBy: t.field({
       type: User,
       nullable: true,
-      resolve: (v, _, ctx) => byId(ctx.world.users, v.createdById),
+      resolve: (v, _, ctx) => userOrNull(ctx, v.createdById),
     }),
     createdAt: t.expose('createdAt', { type: 'DateTime' }),
   }),
@@ -171,6 +172,7 @@ builder.queryFields((t) => ({
 
 builder.mutationFields((t) => ({
   saveMappingDraft: t.field({
+    authScopes: { developer: true },
     type: MappingPayload,
     args: { input: t.arg({ type: MappingDraftInput, required: true }) },
     resolve: (_, { input }, ctx) => {
@@ -205,6 +207,7 @@ builder.mutationFields((t) => ({
     },
   }),
   upsertMappingTestCase: t.field({
+    authScopes: { developer: true },
     type: MappingTestCasePayload,
     args: { input: t.arg({ type: MappingTestCaseInput, required: true }) },
     resolve: (_, { input }, ctx) => {
@@ -221,6 +224,7 @@ builder.mutationFields((t) => ({
     },
   }),
   testMapping: t.field({
+    authScopes: { developer: true },
     type: MappingTestReport,
     args: { mappingId: t.arg.id({ required: true }), draft: t.arg.boolean({ required: true }) },
     resolve: (_, { mappingId }, ctx) => {
@@ -235,6 +239,7 @@ builder.mutationFields((t) => ({
     },
   }),
   publishMapping: t.field({
+    authScopes: { developer: true },
     type: MappingPayload,
     args: {
       mappingId: t.arg.id({ required: true }),
