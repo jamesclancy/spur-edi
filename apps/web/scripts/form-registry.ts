@@ -2,6 +2,7 @@ import {
   type ChannelRegistry,
   createChannelRegistry,
   registerAs2Channel,
+  registerFtpChannels,
   registerHttpChannels,
   registerLocaldirChannel,
   registerS3Channel,
@@ -23,6 +24,7 @@ export function createFormRegistry(): ChannelRegistry {
   registerLocaldirChannel(registry);
   registerS3Channel(registry, { clientFactory: unused });
   registerSftpChannel(registry);
+  registerFtpChannels(registry);
   registerAs2Channel(registry, { transport: unused as never, resolveObjectKey: unused });
   return registry;
 }

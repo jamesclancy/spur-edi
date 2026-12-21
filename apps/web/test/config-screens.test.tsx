@@ -92,7 +92,7 @@ describe('REQ-WEB-009 forms generated from settings schemas (AC1)', () => {
     const registry = createFormRegistry();
     const expected = registry.types().flatMap((t) => t.directions.map((d) => `${t.type}:${d}`));
     expect(schemas.channels.map((c) => `${c.type}:${c.direction.toLowerCase()}`)).toEqual(expected);
-    expect(expected.length).toBeGreaterThanOrEqual(10);
+    expect(expected.length).toBeGreaterThanOrEqual(14);
     for (const c of schemas.channels) {
       render(<SchemaForm schema={channelFormSchema(c.settings, c.direction)} label={c.type} />);
       const form = screen.getByRole('form', { name: c.type });
