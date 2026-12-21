@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "extends": ["@spur/biome/base.json"],
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": [
+      "**",
+      "!.claude/skills",
+      "!tools/repo-checks/test/fixtures",
+      "!tools/repo-checks/test/lint-fixtures"
+    ]
+  }
+}

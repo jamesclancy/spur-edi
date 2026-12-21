@@ -1,0 +1,15 @@
+{
+  "name": "@spur/biome",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Shared Biome configuration and lint plugins for Spur",
+  "files": [
+    "base.json",
+    "plugins"
+  ],
+  "exports": {
+    "./base.json": "./base.json"
+  }
+}

@@ -1,0 +1,5 @@
+feat(engine): add merge batch flush
+
+Flush merge batches when the window closes.
+
+Refs: WP-305

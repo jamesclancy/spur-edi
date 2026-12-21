@@ -1,0 +1,5 @@
+{
+  "extends": "@spur/tsconfig/base.json",
+  "compilerOptions": { "noEmit": true },
+  "files": ["index.ts"]
+}

@@ -1,0 +1,6 @@
+{
+  "name": "@spur/valid",
+  "private": true,
+  "type": "module",
+  "license": "MIT"
+}

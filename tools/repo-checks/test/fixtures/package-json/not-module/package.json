@@ -1,0 +1,6 @@
+{
+  "name": "@spur/not-module",
+  "private": true,
+  "type": "commonjs",
+  "license": "MIT"
+}
