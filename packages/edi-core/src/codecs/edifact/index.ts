@@ -132,40 +132,64 @@ export interface EdifactParseResult {
   readonly issues: Issue[];
 }
 
+/** An interchange whose message trees are built one at a time, as they are read. */
+export interface EdifactParseStream {
+  readonly interchanges: readonly EdifactInterchangeInfo[];
+  /** One document per message, built lazily; reading it completes `issues`. */
+  readonly documents: Generator<EdifactParsedDocument>;
+  /** Tokenizer and envelope issues: `PARSE_SYNTAX`, `PARSE_STRUCTURE`, `ENVELOPE_INVALID`. */
+  readonly issues: Issue[];
+}
+
 /**
- * Parses an interchange into one tree per message (section 8 parse stage): the input is
- * tokenized once and a new tree starts at every document start record (UNH).
+ * Parses an interchange into one tree per message (section 8 parse stage), yielding each document
+ * as soon as its tree is built, so only one message tree is held at a time. The envelope pass
+ * runs first: `interchanges` and envelope issues are ready on return.
  */
+export function streamEdifactInterchange(
+  input: Uint8Array,
+  grammar: EffectiveGrammar,
+): EdifactParseStream {
+  const tokens = tokenizeEdifact(input, grammar);
+  const start = grammar.grammar.envelope?.documentStart ?? 'UNH';
+  function* documents(): Generator<EdifactParsedDocument> {
+    let builder: TreeBuilder | undefined;
+    let boundary: DocumentBoundary | undefined;
+    let started = 0;
+    const done = (b: TreeBuilder): EdifactParsedDocument => {
+      const built = b.finish();
+      return {
+        tree: built.tree,
+        issues: built.issues,
+        positions: built.positions,
+        ...(boundary === undefined ? {} : { boundary }),
+      };
+    };
+    for (const record of tokens.records) {
+      if (record.id === start || builder === undefined) {
+        if (builder !== undefined) yield done(builder);
+        builder = new TreeBuilder(grammar);
+        boundary = record.id === start ? tokens.messages[started++] : undefined;
+      }
+      builder.push(record);
+    }
+    if (builder !== undefined) yield done(builder);
+  }
+  return {
+    interchanges: tokens.interchanges ?? [],
+    documents: documents(),
+    issues: tokens.issues,
+  };
+}
+
+/** Parses an interchange into an array of message trees; see `streamEdifactInterchange`. */
 export function parseEdifactInterchange(
   input: Uint8Array,
   grammar: EffectiveGrammar,
 ): EdifactParseResult {
-  const tokens = tokenizeEdifact(input, grammar);
-  const start = grammar.grammar.envelope?.documentStart ?? 'UNH';
-  const documents: EdifactParsedDocument[] = [];
-  let builder: TreeBuilder | undefined;
-  let boundary: DocumentBoundary | undefined;
-  let started = 0;
-  const flush = (): void => {
-    if (builder === undefined) return;
-    const built = builder.finish();
-    documents.push({
-      tree: built.tree,
-      issues: built.issues,
-      positions: built.positions,
-      ...(boundary === undefined ? {} : { boundary }),
-    });
-  };
-  for (const record of tokens.records) {
-    if (record.id === start || builder === undefined) {
-      flush();
-      builder = new TreeBuilder(grammar);
-      boundary = record.id === start ? tokens.messages[started++] : undefined;
-    }
-    builder.push(record);
-  }
-  flush();
-  return { interchanges: tokens.interchanges ?? [], documents, issues: tokens.issues };
+  const stream = streamEdifactInterchange(input, grammar);
+  const documents = [...stream.documents];
+  return { interchanges: stream.interchanges, documents, issues: stream.issues };
 }
 
 /** A resolved EDIFACT envelope profile (REQ-ENV-002). */

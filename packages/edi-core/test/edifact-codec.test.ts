@@ -17,6 +17,7 @@ import {
   parseDocument,
   parseEdifactInterchange,
   serializeDocument,
+  streamEdifactInterchange,
   tokenizeEdifact,
   treeEquals,
   writeEdifactInterchange,
@@ -762,6 +763,20 @@ describe('edge cases', () => {
       edifactHeaderFrom(info(input)),
     );
     expect(text(out.bytes)).toBe(input);
+  });
+});
+
+describe('streaming parse', () => {
+  it('REQ-GRM-005 streamEdifactInterchange yields one document at a time with its boundary', () => {
+    const input = interchange(message('1') + message('2', 'PO-2'), 2);
+    const stream = streamEdifactInterchange(latin1(input), grammar);
+    expect(stream.interchanges).toHaveLength(1);
+    const first = stream.documents.next();
+    expect(first.done).toBe(false);
+    expect(first.value?.boundary?.reference).toBe('1');
+    const rest = [...stream.documents];
+    expect(rest.map((d) => d.boundary?.reference)).toEqual(['2']);
+    expect(stream.issues).toEqual([]);
   });
 });
 
