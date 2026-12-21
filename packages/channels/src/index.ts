@@ -2,6 +2,7 @@ export * from './as2/index.ts';
 export * from './common-settings.ts';
 export * from './errors.ts';
 export * from './filename.ts';
+export * from './ftp/index.ts';
 export * from './http-channels.ts';
 export * from './http-in/adapter.ts';
 export * from './http-in/auth.ts';

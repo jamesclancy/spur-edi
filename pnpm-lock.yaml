@@ -114,6 +114,9 @@ catalogs:
     ajv:
       specifier: 8.20.0
       version: 8.20.0
+    basic-ftp:
+      specifier: 6.2.6
+      version: 6.2.6
     clsx:
       specifier: 2.1.1
       version: 2.1.1
@@ -454,6 +457,9 @@ importers:
       '@spur/ports':
         specifier: workspace:*
         version: link:../ports
+      basic-ftp:
+        specifier: 'catalog:'
+        version: 6.2.6
       ssh2-sftp-client:
         specifier: 'catalog:'
         version: 13.0.1
@@ -3841,6 +3847,10 @@ packages:
     resolution: {integrity: sha512-Jk24mGVzPSBapc3c6BQYCfVl0utM/TSF2m45rv7N751py9N6Xyfu+gDyAXEUxxREstjLmpCgHq4ucYuQaP9BQQ==}
     engines: {node: '>=6.0.0'}
     hasBin: true
+
+  basic-ftp@6.2.6:
+    resolution: {integrity: sha512-0EjZCaodOz6yiokv2JA1VyKGNdGxULZ+GGlPgG9tm4d+T/bHtX1hUch8CumDneBfpIbiSdn7TaCGwpM+gwsOlw==}
+    engines: {node: '>=10.0.0'}
 
   bcrypt-pbkdf@1.0.2:
     resolution: {integrity: sha512-qeFIXtP4MSoi6NLqO12WfqARWWuCKi2Rn/9hJLEmtB5yTNr9DqFWkJRCf2qShWzPeAMRnOgCrq0sg/KLv5ES9w==}
@@ -8360,6 +8370,8 @@ snapshots:
   base64-js@1.5.1: {}
 
   baseline-browser-mapping@2.11.46: {}
+
+  basic-ftp@6.2.6: {}
 
   bcrypt-pbkdf@1.0.2:
     dependencies:

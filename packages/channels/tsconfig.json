@@ -6,5 +6,5 @@
     "erasableSyntaxOnly": true,
     "types": ["node"]
   },
-  "include": ["src", "testing", "test", "vitest.config.ts"]
+  "include": ["src", "testing", "test", "vitest.config.ts", "vitest.int.config.ts"]
 }

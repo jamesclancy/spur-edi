@@ -27,6 +27,7 @@
   "dependencies": {
     "@spur/domain": "workspace:*",
     "@spur/ports": "workspace:*",
+    "basic-ftp": "catalog:",
     "ssh2-sftp-client": "catalog:",
     "undici": "catalog:",
     "uuid": "catalog:",
