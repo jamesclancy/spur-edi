@@ -864,6 +864,13 @@ describe('untrusted input: issue and boundary caps', () => {
     });
   });
 
+  it('untrusted input: REQ-GRM-005 UNB without UNZ stop at the envelope budget', () => {
+    const n = 2_000;
+    const result = tokenize(UNB.repeat(n));
+    expect(result.interchanges?.length).toBeLessThan(n);
+    expect(result.issues.filter((i) => budgetIssue.test(i.message))).toHaveLength(1);
+  });
+
   it('untrusted input: REQ-GRM-007 counts are still checked after the envelope budget runs out', () => {
     const n = 3_000;
     const group = "UNG+ORDERS+G:14+R:ZZ+261221:1200+1'UNE+0+1'";
