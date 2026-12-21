@@ -21,11 +21,15 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:int": "vitest run --config vitest.int.config.ts"
   },
   "dependencies": {
     "@spur/domain": "workspace:*",
     "@spur/ports": "workspace:*",
+    "ssh2-sftp-client": "catalog:",
+    "undici": "catalog:",
+    "uuid": "catalog:",
     "zod": "catalog:"
   },
   "peerDependencies": {
@@ -40,9 +44,13 @@
     "@spur/adapters-local": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@types/node": "catalog:",
+    "@types/ssh2": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "fast-check": "catalog:",
+    "ssh2": "catalog:",
+    "testcontainers": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "yaml": "catalog:"
   }
 }

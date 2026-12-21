@@ -31,3 +31,10 @@ export function file(files: Record<string, string>, name: string): string {
   if (entry === undefined) throw new Error(`missing fixture ${name}`);
   return entry[1];
 }
+
+/** The sample grammars of packages/grammar-packs (AC4). */
+export const sampleFiles = import.meta.glob('../../grammar-packs/samples/**/*.sample.{yaml,json}', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});

@@ -35,8 +35,8 @@ export interface InboundChannelHarness {
   /** Settings for a reachable channel; the suite overrides the common inbound fields. */
   settings: Record<string, unknown>;
   secrets: Secrets;
-  /** Secrets the remote refuses. */
-  wrongSecrets: Secrets;
+  /** Secrets the remote refuses; the refused-credentials test is skipped without it (no auth). */
+  wrongSecrets?: Secrets;
   /** Settings for a host that does not answer; the typed-failure test is skipped without it. */
   unreachableSettings?: Record<string, unknown>;
   /** Folder for `postAction: move`, as the settings spell it. */
@@ -59,8 +59,15 @@ export interface OutboundChannelHarness {
   adapter: AnyOutboundAdapter;
   settings: Record<string, unknown>;
   secrets: Secrets;
-  wrongSecrets: Secrets;
+  /** Secrets the remote refuses; the refused-credentials test is skipped without it (no auth). */
+  wrongSecrets?: Secrets;
   unreachableSettings?: Record<string, unknown>;
+  /**
+   * False when the protocol cannot see whether a final name already exists (`http-out` posts
+   * to a URL), so the repeat-skip check of REQ-ENG-006 ("where the protocol allows") is
+   * skipped. Default true.
+   */
+  checksExisting?: boolean;
   /** Drives the remote outside the adapter. Names are relative to the target folder. */
   remote: {
     put(name: string, bytes: Uint8Array): Promise<void>;
@@ -149,14 +156,16 @@ export function describeInboundChannel(
       expect(result.latencyMs).toBeGreaterThanOrEqual(0);
     });
 
-    it('REQ-CH-005 test connection with refused credentials returns CHANNEL_AUTH', async () => {
+    it('REQ-CH-005 test connection with refused credentials returns CHANNEL_AUTH', async (ctx) => {
+      if (h.wrongSecrets === undefined) ctx.skip();
+      const wrong = h.wrongSecrets ?? {};
       const result = await testChannel(channelOf(h.adapter.type, 'in', h.settings), {
         registry,
-        secrets: secretsFor(h.wrongSecrets),
+        secrets: secretsFor(wrong),
         clock: h.clock,
       });
       expect(result).toMatchObject({ ok: false, errorCode: 'CHANNEL_AUTH' });
-      for (const value of Object.values(h.wrongSecrets)) {
+      for (const value of Object.values(wrong)) {
         expect(result.message ?? '').not.toContain(value);
       }
     });
@@ -273,10 +282,11 @@ export function describeOutboundChannel(
       expect(result).toMatchObject({ ok: true, errorCode: null });
     });
 
-    it('REQ-CH-005 test connection with refused credentials returns CHANNEL_AUTH', async () => {
+    it('REQ-CH-005 test connection with refused credentials returns CHANNEL_AUTH', async (ctx) => {
+      if (h.wrongSecrets === undefined) ctx.skip();
       const result = await testChannel(channelOf(h.adapter.type, 'out', h.settings), {
         registry,
-        secrets: secretsFor(h.wrongSecrets),
+        secrets: secretsFor(h.wrongSecrets ?? {}),
         clock: h.clock,
       });
       expect(result).toMatchObject({ ok: false, errorCode: 'CHANNEL_AUTH' });
@@ -312,7 +322,8 @@ export function describeOutboundChannel(
       );
     });
 
-    it('REQ-ENG-006 a repeat send to an existing final name of the same size is skipped', async () => {
+    it('REQ-ENG-006 a repeat send to an existing final name of the same size is skipped', async (ctx) => {
+      if (h.checksExisting === false) ctx.skip();
       const original = CONTRACT_BYTES.map((b) => 255 - b);
       await h.remote.put('ORDRSP_1.edi', original);
       const receipt = await send(outgoing('ORDRSP_1.edi', CONTRACT_BYTES));
