@@ -10,10 +10,12 @@ import {
   edifactCodec,
   edifactHeaderFrom,
   type Issue,
+  MAX_EDIFACT_ISSUES,
   type Node,
   parseDocument,
   parseEdifactInterchange,
   serializeDocument,
+  tokenizeEdifact,
   treeEquals,
   writeEdifactInterchange,
 } from '../src/index.ts';
@@ -758,5 +760,74 @@ describe('edge cases', () => {
       edifactHeaderFrom(info(input)),
     );
     expect(text(out.bytes)).toBe(input);
+  });
+});
+
+describe('untrusted input: issue and boundary caps', () => {
+  const tokenize = (input: string) => tokenizeEdifact(latin1(input), grammar);
+  /** Issues of `input` once every record has been read, so record mapper issues count too. */
+  const allIssues = (input: string): Issue[] => {
+    const result = tokenize(input);
+    for (const _ of result.records);
+    return result.issues;
+  };
+  const expectCapped = (issues: readonly Issue[], severity: 'error' | 'warning' = 'error') => {
+    expect(issues).toHaveLength(MAX_EDIFACT_ISSUES + 1);
+    const summary = issues.at(-1);
+    expect(summary?.severity).toBe(severity);
+    expect(summary?.message).toMatch(/further issues were suppressed after the first 1000/);
+  };
+  const many = 200_000;
+
+  it('untrusted input: REQ-GRM-005 many empty segments report at most 1,000 issues, then one summary', () => {
+    expectCapped(allIssues(`${UNB}${"'".repeat(many)}`));
+  });
+
+  it('untrusted input: REQ-GRM-005 many segments outside a message report at most 1,000 issues', () => {
+    expectCapped(allIssues(`${UNB}${"BGM'".repeat(many)}UNZ+0+REF1'`));
+  });
+
+  it('untrusted input: REQ-GRM-005 many UNG report at most 1,000 issues', () => {
+    expectCapped(allIssues(`${UNB}${"UNG'".repeat(many)}`));
+  });
+
+  it('untrusted input: REQ-GRM-005 many undefined elements report at most 1,000 issues', () => {
+    const qty = `QTY+21:1${'+X'.repeat(EDIFACT_LIMITS.maxElements - 1)}'`;
+    const issues = allIssues(`UNH+1+ORDERS'${qty.repeat(50)}UNT+52+1'`);
+    expectCapped(issues);
+    expect(issues.slice(0, -1).every((i) => i.code === 'PARSE_STRUCTURE')).toBe(true);
+  });
+
+  it('untrusted input: REQ-GRM-004 the summary carries the worst suppressed severity', () => {
+    const g = ordersGrammar({ syntax: { strictness: { unknownRecord: 'warn' } } });
+    const qty = `QTY+21:1${'+X'.repeat(EDIFACT_LIMITS.maxElements - 1)}'`;
+    const warnings = (body: string) => {
+      const result = edifactCodec.tokenize(latin1(`UNH+1+ORDERS'${body}UNT+3+1'`), g);
+      for (const _ of result.records);
+      return result.issues;
+    };
+    expectCapped(warnings(qty.repeat(2)), 'warning');
+    // A simple field with components is an error whatever the strictness.
+    expectCapped(warnings(`${qty.repeat(2)}BGM+220+A:B'`), 'error');
+  });
+
+  it('untrusted input: REQ-GRM-004 message boundaries stop at the record cap', () => {
+    const max = EDIFACT_LIMITS.maxRecords(grammar);
+    const result = tokenize(`${UNB}${"UNH'".repeat(max + 10)}`);
+    expect(result.messages.length).toBeLessThanOrEqual(max);
+    expect(result.interchanges?.[0]?.documents.length).toBeLessThanOrEqual(max);
+    expect(result.issues.length).toBeLessThanOrEqual(MAX_EDIFACT_ISSUES + 1);
+    let n = 0;
+    for (const _ of result.records) n++;
+    // The UNB header counts against the cap too.
+    expect(n).toBe(max - 1);
+    expect(result.messages).toHaveLength(max - 1);
+  });
+
+  it('untrusted input: REQ-GRM-004 functional groups stop at the record cap', () => {
+    const max = EDIFACT_LIMITS.maxRecords(grammar);
+    const result = tokenize(`${UNB}${"UNG'".repeat(max + 10)}`);
+    expect(result.interchanges?.[0]?.groups.length).toBeLessThanOrEqual(max);
+    expect(result.interchanges?.[0]?.edifact.groups.length).toBeLessThanOrEqual(max);
   });
 });

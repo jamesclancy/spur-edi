@@ -3,8 +3,8 @@
 // callers stream (REQ-GRM-005). A UNA changes the separators from that point on; a UNZ restores
 // the defaults for the next interchange; a UNB without a UNA before it applies the defaults of
 // its syntax version.
-import type { Issue } from '../../issues/index.ts';
 import type { DecodedInput } from './input.ts';
+import type { IssueLog } from './issue-log.ts';
 import {
   defaultSeparators,
   EDIFACT_DEFAULT_SEPARATORS,
@@ -40,13 +40,13 @@ const LF = 10;
 const code = (char: string | undefined): number => (char === undefined ? -1 : char.charCodeAt(0));
 
 /**
- * Yields the segments of `input`. Problems are `PARSE_SYNTAX` issues pushed to `issues` (pass a
- * throwaway array on a second pass); a segment with a problem is not yielded.
+ * Yields the segments of `input`. Problems are `PARSE_SYNTAX` issues pushed to `log` (leave it out
+ * on a second pass); a segment with a problem is not yielded.
  */
 export function* scanSegments(
   input: DecodedInput,
   initial: EdifactSeparators,
-  issues: Issue[],
+  log?: IssueLog,
 ): Generator<RawSegment> {
   const { text } = input;
   const offsetAt = input.counter();
@@ -55,7 +55,7 @@ export function* scanSegments(
   let number = 0;
   let pos = 0;
   const syntax = (message: string, segment: number, offset: number): void => {
-    issues.push({ code: 'PARSE_SYNTAX', severity: 'error', message, segment, offset });
+    log?.push({ code: 'PARSE_SYNTAX', severity: 'error', message, segment, offset });
   };
   while (pos < text.length) {
     const c = text.charCodeAt(pos);

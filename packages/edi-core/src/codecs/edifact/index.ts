@@ -28,6 +28,7 @@ import {
   EnvelopeChecker,
 } from './envelope.ts';
 import { decodeInput, syntaxCharset } from './input.ts';
+import { IssueLog } from './issue-log.ts';
 import { RecordMapper } from './records.ts';
 import { scanSegments } from './scanner.ts';
 import {
@@ -50,6 +51,7 @@ export type {
   EdifactInterchangeInfo,
   EdifactParty,
 } from './envelope.ts';
+export { MAX_EDIFACT_ISSUES } from './issue-log.ts';
 export {
   EDIFACT_DEFAULT_SEPARATORS,
   EDIFACT_LIMITS,
@@ -72,37 +74,42 @@ export interface EdifactTokenizeResult extends TokenizeResult {
  * envelope pass runs first, so `interchanges` and envelope issues are ready on return.
  */
 export function tokenizeEdifact(input: Uint8Array, grammar: CodecGrammar): EdifactTokenizeResult {
-  const issues: Issue[] = [];
-  const decoded = decodeInput(input, grammar, issues);
+  const log = new IssueLog();
+  const decoded = decodeInput(input, grammar, log.issues);
   const initial = decoded.interchange ? EDIFACT_DEFAULT_SEPARATORS : grammarSeparators(grammar);
-  const checker = new EnvelopeChecker(grammar.grammar, issues, decoded.syntaxId);
+  const checker = new EnvelopeChecker(grammar.grammar, log, decoded.syntaxId);
   const max = EDIFACT_LIMITS.maxRecords(grammar);
   let count = 0;
-  for (const seg of scanSegments(decoded, initial, issues)) {
+  // Records and the interchange and group headers count against the record cap. Past it, the
+  // envelope checks go on but nothing more is collected and no further record is read.
+  let stop = Number.POSITIVE_INFINITY;
+  for (const seg of scanSegments(decoded, initial, log)) {
+    const counted = !ENVELOPE_TAGS.has(seg.tag) || seg.tag === 'UNB' || seg.tag === 'UNG';
+    if (counted && ++count === max + 1) {
+      stop = seg.number;
+      checker.collecting = false;
+      log.push({
+        code: 'PARSE_SYNTAX',
+        severity: 'error',
+        message: `The input has more than ${max} records; the rest is not read`,
+        segment: seg.number,
+        offset: seg.offset,
+      });
+    }
     checker.push(seg);
-    if (ENVELOPE_TAGS.has(seg.tag) || ++count !== max + 1) continue;
-    issues.push({
-      code: 'PARSE_SYNTAX',
-      severity: 'error',
-      message: `The input has more than ${max} records; the rest is not read`,
-      segment: seg.number,
-      offset: seg.offset,
-    });
   }
   checker.finish();
-  const mapper = new RecordMapper(grammar.grammar, issues, grammarMark(grammar));
+  const mapper = new RecordMapper(grammar.grammar, log, grammarMark(grammar));
   function* records(): Generator<RecordToken> {
-    let n = 0;
     // Syntax issues were reported by the envelope pass.
-    for (const seg of scanSegments(decoded, initial, [])) {
-      if (ENVELOPE_TAGS.has(seg.tag)) continue;
-      if (++n > max) return;
-      yield mapper.map(seg);
+    for (const seg of scanSegments(decoded, initial)) {
+      if (seg.number >= stop) return;
+      if (!ENVELOPE_TAGS.has(seg.tag)) yield mapper.map(seg);
     }
   }
   return {
     records: records(),
-    issues,
+    issues: log.issues,
     messages: checker.messages,
     ...(decoded.interchange ? { interchanges: checker.interchanges } : {}),
   };

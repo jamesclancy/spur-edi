@@ -8,10 +8,10 @@
 import type { ErrorSeverity } from '@spur/domain';
 import type { Field, GrammarDocument, RecordDef } from '@spur/grammar';
 import { parseR } from '../../decimal/index.ts';
-import type { Issue } from '../../issues/index.ts';
 import type { RecordToken } from '../../structure/tree-builder.ts';
 import type { FieldValue } from '../../tree/types.ts';
 import { setField } from '../json/grammar-mode.ts';
+import type { IssueLog } from './issue-log.ts';
 import type { RawElement, RawSegment } from './scanner.ts';
 import type { EdifactDecimalMark } from './syntax.ts';
 
@@ -45,7 +45,7 @@ const isEmpty = (element: RawElement): boolean =>
 
 export class RecordMapper {
   readonly #records: Readonly<Record<string, RecordDef>>;
-  readonly #issues: Issue[];
+  readonly #issues: IssueLog | undefined;
   readonly #unknown: ErrorSeverity;
   readonly #to: EdifactDecimalMark;
 
@@ -55,7 +55,7 @@ export class RecordMapper {
    */
   constructor(
     grammar: Pick<GrammarDocument, 'records' | 'syntax'>,
-    issues: Issue[],
+    issues: IssueLog | undefined,
     to: EdifactDecimalMark,
   ) {
     this.#records = grammar.records ?? {};
@@ -145,7 +145,7 @@ export class RecordMapper {
     segment: RawSegment,
     field: string,
   ): void {
-    this.#issues.push({
+    this.#issues?.push({
       code,
       severity,
       message: `Field ${field} of record ${segment.tag} ${problem}`,

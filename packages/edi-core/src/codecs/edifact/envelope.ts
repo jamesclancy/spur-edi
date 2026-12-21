@@ -8,9 +8,10 @@ import type {
   FunctionalGroupInfo,
   InterchangeInfo,
 } from '../../codec.ts';
-import { createIssue, type Issue } from '../../issues/index.ts';
+import { createIssue } from '../../issues/index.ts';
 import type { RecordToken } from '../../structure/tree-builder.ts';
 import { syntaxCharset } from './input.ts';
+import type { IssueLog } from './issue-log.ts';
 import { RecordMapper } from './records.ts';
 import type { RawElement, RawSegment } from './scanner.ts';
 import type { EdifactSeparators } from './syntax.ts';
@@ -123,14 +124,19 @@ interface OpenInterchange {
   readonly groups: FunctionalGroupInfo[];
   readonly groupEnvelopes: EdifactGroupEnvelope[];
   readonly documents: DocumentBoundary[];
+  /** False when it opened after `collecting` was turned off. */
+  readonly keep: boolean;
   messages: number;
+  /** Functional groups seen, kept in `groups` or not. */
+  groupCount: number;
   end: number;
 }
 
 interface OpenGroup {
   readonly seg: RawSegment;
   readonly header: RecordToken;
-  readonly index: number;
+  /** Its index in the interchange's `groups`; absent when it was not kept. */
+  readonly index: number | undefined;
   messages: number;
 }
 
@@ -140,12 +146,17 @@ interface OpenMessage {
   count: number;
 }
 
-/** Runs over the segments in order; `finish` closes what is still open. */
+/**
+ * Runs over the segments in order; `finish` closes what is still open. Once `collecting` is off
+ * (the tokenizer's record cap was reached), checks go on but no further interchange, group or
+ * message boundary is kept, so a hostile file cannot grow these lists without bound.
+ */
 export class EnvelopeChecker {
   readonly interchanges: EdifactInterchangeInfo[] = [];
   /** Every message from its UNH, in input order, inside an interchange or not. */
   readonly messages: DocumentBoundary[] = [];
-  readonly #issues: Issue[];
+  collecting = true;
+  readonly #issues: IssueLog;
   readonly #grammar: Pick<GrammarDocument, 'syntax'>;
   readonly #mapper: RecordMapper;
   readonly #charset: string | undefined;
@@ -156,11 +167,11 @@ export class EnvelopeChecker {
   #last: RawSegment | undefined;
 
   /** `charset` is the id the input was decoded with, when it came from a UNB. */
-  constructor(grammar: Pick<GrammarDocument, 'syntax'>, issues: Issue[], charset?: string) {
+  constructor(grammar: Pick<GrammarDocument, 'syntax'>, issues: IssueLog, charset?: string) {
     this.#grammar = grammar;
     this.#issues = issues;
     this.#charset = charset;
-    this.#mapper = new RecordMapper({ records: ENVELOPE_RECORDS }, [], '.');
+    this.#mapper = new RecordMapper({ records: ENVELOPE_RECORDS }, undefined, '.');
   }
 
   push(seg: RawSegment): void {
@@ -244,7 +255,9 @@ export class EnvelopeChecker {
       groups,
       groupEnvelopes,
       documents,
+      keep: this.collecting,
       messages: 0,
+      groupCount: 0,
       end: seg.end,
     };
     this.#una = undefined;
@@ -255,24 +268,27 @@ export class EnvelopeChecker {
     this.#closeGroup();
     const ic = this.#interchange;
     if (ic === undefined) this.#problem('UNG is outside an interchange', seg);
+    if (ic !== undefined) ic.groupCount++;
+    const keep = ic !== undefined && this.collecting;
     this.#group = {
       seg,
       header: this.#mapper.map(seg),
-      index: ic?.groups.length ?? 0,
+      index: keep ? ic.groups.length : undefined,
       messages: 0,
     };
+    this.#extend(seg);
+    if (!keep) return;
     const sender = party(seg.elements[1]);
     const recipient = party(seg.elements[2]);
     const messageGroupId = component(seg, 1);
-    ic?.groupEnvelopes.push({
+    ic.groupEnvelopes.push({
       reference: component(seg, 5),
       ...(messageGroupId === '' ? {} : { messageGroupId }),
       ...(sender.id === '' ? {} : { sender }),
       ...(recipient.id === '' ? {} : { recipient }),
     });
     // The group info is completed when its UNE arrives; a placeholder keeps the index stable.
-    ic?.groups.push({ range: { start: seg.offset, end: seg.end }, header: this.#group.header });
-    this.#extend(seg);
+    ic.groups.push({ range: { start: seg.offset, end: seg.end }, header: this.#group.header });
   }
 
   #unh(seg: RawSegment): void {
@@ -283,11 +299,12 @@ export class EnvelopeChecker {
       range: { start: seg.offset, end: seg.end },
       ...(messageType === '' ? {} : { messageType }),
       ...(reference === '' ? {} : { reference }),
-      ...(this.#group === undefined || this.#interchange === undefined
+      ...(this.#group?.index === undefined || this.#interchange === undefined
         ? {}
         : { group: this.#group.index }),
     };
     this.#message = { seg, boundary, count: 1 };
+    if (!this.collecting) return;
     this.messages.push(boundary);
     this.#interchange?.documents.push(boundary);
   }
@@ -329,11 +346,11 @@ export class EnvelopeChecker {
       this.#problem('UNZ has no matching UNB', seg);
       return;
     }
-    const grouped = ic.groups.length > 0;
+    const grouped = ic.groupCount > 0;
     this.#count(
       seg,
       component(seg, 1),
-      grouped ? ic.groups.length : ic.messages,
+      grouped ? ic.groupCount : ic.messages,
       grouped ? 'groups' : 'messages',
     );
     this.#reference(seg, component(seg, 2), component(ic.seg, 5), 'UNB');
@@ -349,14 +366,14 @@ export class EnvelopeChecker {
   #completeGroup(group: OpenGroup, trailer: RawSegment | undefined): void {
     const ic = this.#interchange;
     const end = trailer?.end ?? this.#last?.end ?? group.seg.end;
-    if (ic !== undefined) {
-      ic.groups[group.index] = {
-        range: { start: group.seg.offset, end },
-        header: group.header,
-        ...(trailer === undefined ? {} : { trailer: this.#mapper.map(trailer) }),
-      };
-      ic.end = Math.max(ic.end, end);
-    }
+    if (ic === undefined) return;
+    ic.end = Math.max(ic.end, end);
+    if (group.index === undefined) return;
+    ic.groups[group.index] = {
+      range: { start: group.seg.offset, end },
+      header: group.header,
+      ...(trailer === undefined ? {} : { trailer: this.#mapper.map(trailer) }),
+    };
   }
 
   #closeMessage(): void {
@@ -380,7 +397,7 @@ export class EnvelopeChecker {
     if (ic === undefined) return;
     if (ic.info.trailer === undefined) this.#problem('UNB has no matching UNZ', ic.seg);
     ic.info.range = { start: ic.start, end: ic.end };
-    this.interchanges.push(ic.info);
+    if (ic.keep) this.interchanges.push(ic.info);
     this.#interchange = undefined;
   }
 
