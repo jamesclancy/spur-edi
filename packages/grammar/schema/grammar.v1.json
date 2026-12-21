@@ -1,0 +1,392 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:spur:grammar:v1",
+  "title": "Spur grammar document, format version 1",
+  "description": "A declarative grammar: syntax (how bytes are split), structure (which records may appear, how often, in which groups) and records (the fields in each record). Section 9. Frozen contract (REQ-GRM-001); change only through specs/cr/.",
+  "type": "object",
+  "properties": {
+    "grammar": {
+      "description": "Schema version of this document format.",
+      "const": 1
+    },
+    "editype": { "$ref": "#/$defs/editype" },
+    "messageType": { "$ref": "#/$defs/messageType" },
+    "version": {
+      "description": "Version of this grammar.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "extends": {
+      "description": "Null, or a ref to the base grammar this overlay extends (REQ-GRM-002).",
+      "anyOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/grammarRefString" },
+        { "$ref": "#/$defs/grammarRefObject" }
+      ]
+    },
+    "syntax": { "$ref": "#/$defs/syntax" },
+    "envelope": { "$ref": "#/$defs/envelope" },
+    "structure": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/structureNode" }
+    },
+    "records": {
+      "description": "Record definitions by record id.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/recordId" },
+      "additionalProperties": { "$ref": "#/$defs/record" }
+    },
+    "title": { "$ref": "#/$defs/title" },
+    "description": { "$ref": "#/$defs/description" },
+    "usage": { "$ref": "#/$defs/usage" },
+    "example": { "$ref": "#/$defs/example" },
+    "notes": { "$ref": "#/$defs/notes" },
+    "seeAlso": { "$ref": "#/$defs/seeAlso" },
+    "deprecated": { "$ref": "#/$defs/deprecated" }
+  },
+  "required": ["grammar", "editype", "messageType", "version"],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "$comment": "A base grammar (extends absent or null) needs syntax, structure and records, and every record needs fields. An overlay may omit them, and its records may carry documentation only (REQ-GRM-002, REQ-GRM-017).",
+      "if": { "properties": { "extends": { "type": "null" } } },
+      "then": {
+        "required": ["syntax", "structure", "records"],
+        "properties": {
+          "records": { "additionalProperties": { "required": ["fields"] } }
+        }
+      }
+    },
+    {
+      "$comment": "Fixed-width: every simple field and every composite sub-field needs start and length (section 9).",
+      "if": { "properties": { "editype": { "const": "fixed" } }, "required": ["editype"] },
+      "then": {
+        "properties": {
+          "records": {
+            "additionalProperties": {
+              "properties": {
+                "fields": {
+                  "items": {
+                    "if": { "required": ["composite"] },
+                    "then": {
+                      "properties": {
+                        "composite": { "items": { "required": ["start", "length"] } }
+                      }
+                    },
+                    "else": { "required": ["start", "length"] }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "editype": {
+      "enum": ["edifact", "x12", "xml", "json", "csv", "fixed", "raw"]
+    },
+    "messageType": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+    },
+    "grammarRefString": {
+      "description": "\"<editype>/<messageType>@<version>\"; the @<version> part is optional.",
+      "type": "string",
+      "pattern": "^(edifact|x12|xml|json|csv|fixed|raw)/[A-Za-z0-9][A-Za-z0-9_.-]*(@[1-9][0-9]*)?$"
+    },
+    "grammarRefObject": {
+      "type": "object",
+      "properties": {
+        "editype": { "$ref": "#/$defs/editype" },
+        "messageType": { "$ref": "#/$defs/messageType" },
+        "version": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["editype", "messageType"],
+      "additionalProperties": false
+    },
+    "recordId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "singleChar": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1
+    },
+    "strictnessLevel": {
+      "enum": ["error", "warn"]
+    },
+    "syntax": {
+      "type": "object",
+      "properties": {
+        "charset": { "type": "string", "minLength": 1 },
+        "separators": {
+          "type": "object",
+          "properties": {
+            "segment": { "$ref": "#/$defs/singleChar" },
+            "element": { "$ref": "#/$defs/singleChar" },
+            "component": { "$ref": "#/$defs/singleChar" },
+            "repetition": { "$ref": "#/$defs/singleChar" },
+            "release": { "$ref": "#/$defs/singleChar" }
+          },
+          "additionalProperties": false
+        },
+        "decimalMark": { "enum": [".", ","] },
+        "strictness": {
+          "type": "object",
+          "properties": {
+            "unknownRecord": { "$ref": "#/$defs/strictnessLevel" },
+            "length": { "$ref": "#/$defs/strictnessLevel" },
+            "mandatory": { "$ref": "#/$defs/strictnessLevel" },
+            "codes": { "$ref": "#/$defs/strictnessLevel" }
+          },
+          "additionalProperties": false
+        },
+        "recordIdColumn": {
+          "description": "CSV: 1-based column that holds the record id.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "header": {
+          "description": "CSV: the first line is a header row.",
+          "type": "boolean"
+        },
+        "quote": {
+          "description": "CSV: quote character.",
+          "$ref": "#/$defs/singleChar"
+        },
+        "delimiter": {
+          "description": "CSV: column delimiter.",
+          "$ref": "#/$defs/singleChar"
+        },
+        "recordId": {
+          "description": "Fixed-width: where the record id sits in each line (1-based start).",
+          "type": "object",
+          "properties": {
+            "start": { "type": "integer", "minimum": 1 },
+            "length": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["start", "length"],
+          "additionalProperties": false
+        },
+        "root": {
+          "description": "XML: name of the root element.",
+          "type": "string",
+          "minLength": 1
+        },
+        "namespaces": {
+          "description": "XML: namespace URI by prefix.",
+          "type": "object",
+          "additionalProperties": { "type": "string", "format": "uri" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "envelope": {
+      "type": "object",
+      "properties": {
+        "kind": { "enum": ["edifact", "x12"] },
+        "documentStart": { "$ref": "#/$defs/recordId" },
+        "documentEnd": { "$ref": "#/$defs/recordId" }
+      },
+      "required": ["kind", "documentStart", "documentEnd"],
+      "additionalProperties": false
+    },
+    "structureNode": {
+      "description": "Either { record, min?, max? } or { group, min?, max?, children }. min defaults to 0, max to 1. The first child of a group identifies the group.",
+      "type": "object",
+      "properties": {
+        "record": { "$ref": "#/$defs/recordId" },
+        "group": { "type": "string", "minLength": 1 },
+        "min": { "type": "integer", "minimum": 0, "default": 0 },
+        "max": { "type": "integer", "minimum": 1, "default": 1 },
+        "children": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/structureNode" }
+        },
+        "title": { "$ref": "#/$defs/title" },
+        "description": { "$ref": "#/$defs/description" },
+        "usage": { "$ref": "#/$defs/usage" },
+        "example": { "$ref": "#/$defs/example" },
+        "notes": { "$ref": "#/$defs/notes" },
+        "seeAlso": { "$ref": "#/$defs/seeAlso" },
+        "deprecated": { "$ref": "#/$defs/deprecated" }
+      },
+      "additionalProperties": false,
+      "if": { "required": ["record"] },
+      "then": { "properties": { "group": false, "children": false } },
+      "else": { "required": ["group", "children"] }
+    },
+    "record": {
+      "type": "object",
+      "properties": {
+        "fields": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/field" }
+        },
+        "recordId": {
+          "description": "Fixed-width: the value at syntax.recordId that identifies this record.",
+          "type": "string",
+          "minLength": 1
+        },
+        "title": { "$ref": "#/$defs/title" },
+        "description": { "$ref": "#/$defs/description" },
+        "usage": { "$ref": "#/$defs/usage" },
+        "example": { "$ref": "#/$defs/example" },
+        "notes": { "$ref": "#/$defs/notes" },
+        "seeAlso": { "$ref": "#/$defs/seeAlso" },
+        "deprecated": { "$ref": "#/$defs/deprecated" }
+      },
+      "additionalProperties": false
+    },
+    "fieldType": {
+      "description": "AN text, A letters, N integer with implied decimals, R decimal, ID code, DT date, TM time, B binary.",
+      "enum": ["AN", "A", "N", "R", "ID", "DT", "TM", "B"]
+    },
+    "field": {
+      "description": "A simple field (with type) or a composite (with composite sub-fields), never both.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/fieldId" },
+        "name": { "$ref": "#/$defs/fieldName" },
+        "type": { "$ref": "#/$defs/fieldType" },
+        "req": { "type": "boolean" },
+        "min": { "$ref": "#/$defs/lengthMin" },
+        "max": { "$ref": "#/$defs/lengthMax" },
+        "decimals": { "$ref": "#/$defs/decimals" },
+        "format": { "$ref": "#/$defs/format" },
+        "codes": { "$ref": "#/$defs/codes" },
+        "repeat": { "$ref": "#/$defs/repeat" },
+        "composite": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/subField" }
+        },
+        "start": { "$ref": "#/$defs/start" },
+        "length": { "$ref": "#/$defs/length" },
+        "pad": { "$ref": "#/$defs/singleChar" },
+        "align": { "$ref": "#/$defs/align" },
+        "title": { "$ref": "#/$defs/title" },
+        "description": { "$ref": "#/$defs/description" },
+        "usage": { "$ref": "#/$defs/usage" },
+        "example": { "$ref": "#/$defs/example" },
+        "notes": { "$ref": "#/$defs/notes" },
+        "seeAlso": { "$ref": "#/$defs/seeAlso" },
+        "deprecated": { "$ref": "#/$defs/deprecated" }
+      },
+      "required": ["id"],
+      "additionalProperties": false,
+      "if": { "required": ["composite"] },
+      "then": { "properties": { "type": false } },
+      "else": { "required": ["type"] }
+    },
+    "subField": {
+      "description": "A composite sub-field. Composites nest one level only.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/fieldId" },
+        "name": { "$ref": "#/$defs/fieldName" },
+        "type": { "$ref": "#/$defs/fieldType" },
+        "req": { "type": "boolean" },
+        "min": { "$ref": "#/$defs/lengthMin" },
+        "max": { "$ref": "#/$defs/lengthMax" },
+        "decimals": { "$ref": "#/$defs/decimals" },
+        "format": { "$ref": "#/$defs/format" },
+        "codes": { "$ref": "#/$defs/codes" },
+        "repeat": { "$ref": "#/$defs/repeat" },
+        "start": { "$ref": "#/$defs/start" },
+        "length": { "$ref": "#/$defs/length" },
+        "pad": { "$ref": "#/$defs/singleChar" },
+        "align": { "$ref": "#/$defs/align" },
+        "title": { "$ref": "#/$defs/title" },
+        "description": { "$ref": "#/$defs/description" },
+        "usage": { "$ref": "#/$defs/usage" },
+        "example": { "$ref": "#/$defs/example" },
+        "notes": { "$ref": "#/$defs/notes" },
+        "seeAlso": { "$ref": "#/$defs/seeAlso" },
+        "deprecated": { "$ref": "#/$defs/deprecated" }
+      },
+      "required": ["id", "type"],
+      "additionalProperties": false
+    },
+    "fieldId": {
+      "description": "Field id. XML attribute fields use \"@name\".",
+      "type": "string",
+      "minLength": 1
+    },
+    "fieldName": {
+      "description": "Optional machine name. No effect on parsing or output in v1.",
+      "type": "string",
+      "minLength": 1
+    },
+    "lengthMin": { "type": "integer", "minimum": 0 },
+    "lengthMax": { "type": "integer", "minimum": 1 },
+    "decimals": { "type": "integer", "minimum": 0 },
+    "format": {
+      "description": "Date or time format.",
+      "type": "string",
+      "minLength": 1
+    },
+    "codes": {
+      "description": "Code list id used for validation (REQ-CL-002).",
+      "type": "string",
+      "minLength": 1
+    },
+    "repeat": {
+      "description": "Maximum repetitions.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "start": {
+      "description": "Fixed-width: 1-based start column.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "length": {
+      "description": "Fixed-width: width in characters.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "align": { "enum": ["left", "right"] },
+    "title": {
+      "description": "Documentation: short name.",
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "description": "Documentation: Markdown, rendered sanitised (REQ-GRM-015).",
+      "type": "string",
+      "maxLength": 4000
+    },
+    "usage": {
+      "description": "Documentation: implementation-guide guidance, separate from req and min.",
+      "enum": ["required", "recommended", "optional", "not-used"]
+    },
+    "example": {
+      "description": "Documentation: an example value.",
+      "type": "string"
+    },
+    "notes": {
+      "description": "Documentation: implementation notes.",
+      "type": "string"
+    },
+    "seeAlso": {
+      "description": "Documentation: links.",
+      "type": "array",
+      "items": { "type": "string", "format": "uri" }
+    },
+    "deprecated": {
+      "description": "Documentation: marks the node deprecated.",
+      "type": "object",
+      "properties": {
+        "reason": { "type": "string", "minLength": 1 }
+      },
+      "required": ["reason"],
+      "additionalProperties": false
+    }
+  }
+}

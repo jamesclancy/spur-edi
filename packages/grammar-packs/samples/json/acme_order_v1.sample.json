@@ -1,0 +1,129 @@
+{
+  "grammar": 1,
+  "editype": "json",
+  "messageType": "acme_order_v1",
+  "version": 1,
+  "extends": null,
+  "title": "ACME order (JSON)",
+  "description": "Invented, generic JSON order. Field ids are the JSON keys; `header` is an object and `lines` an array of objects.\n\nOriginal work.",
+  "usage": "optional",
+  "example": "{\"header\":{\"orderNumber\":\"PO-1\"},\"lines\":[{\"lineNumber\":1,\"item\":\"WIDGET-9\",\"quantity\":4}]}",
+  "notes": "Shows a JSON grammar written in JSON rather than YAML.",
+  "seeAlso": ["urn:spur:wp:006"],
+  "syntax": {
+    "charset": "UTF-8",
+    "decimalMark": ".",
+    "strictness": {
+      "unknownRecord": "error",
+      "length": "error",
+      "mandatory": "error",
+      "codes": "warn"
+    }
+  },
+  "structure": [
+    { "record": "header", "min": 1, "max": 1 },
+    {
+      "group": "lines",
+      "title": "Order lines",
+      "description": "The `lines` array, one object per ordered item.",
+      "usage": "required",
+      "example": "[{\"lineNumber\":1,\"item\":\"WIDGET-9\",\"quantity\":4}]",
+      "min": 1,
+      "max": 9999,
+      "children": [{ "record": "line", "min": 1, "max": 1 }]
+    }
+  ],
+  "records": {
+    "header": {
+      "title": "Order header",
+      "description": "The `header` object: order number, date and buyer.",
+      "usage": "required",
+      "example": "{\"orderNumber\":\"PO-1\",\"orderDate\":\"2026-12-21\"}",
+      "fields": [
+        {
+          "id": "orderNumber",
+          "title": "Order number",
+          "description": "The buyer's order number.",
+          "type": "AN",
+          "max": 35,
+          "req": true,
+          "usage": "required",
+          "example": "PO-1"
+        },
+        {
+          "id": "orderDate",
+          "title": "Order date",
+          "type": "DT",
+          "format": "CCYY-MM-DD",
+          "req": true,
+          "example": "2026-12-21"
+        },
+        {
+          "id": "buyer",
+          "title": "Buyer",
+          "description": "The `buyer` object.",
+          "usage": "recommended",
+          "example": "{\"id\":\"B-7\",\"name\":\"ACME Buyer\"}",
+          "composite": [
+            {
+              "id": "id",
+              "title": "Buyer id",
+              "type": "AN",
+              "max": 35,
+              "req": true,
+              "example": "B-7"
+            },
+            {
+              "id": "name",
+              "title": "Buyer name",
+              "type": "AN",
+              "max": 70,
+              "example": "ACME Buyer"
+            }
+          ]
+        },
+        {
+          "id": "fax",
+          "title": "Buyer fax",
+          "type": "AN",
+          "max": 20,
+          "usage": "not-used",
+          "deprecated": { "reason": "No longer read." }
+        }
+      ]
+    },
+    "line": {
+      "title": "Order line",
+      "description": "One object in the `lines` array.",
+      "usage": "required",
+      "example": "{\"lineNumber\":1,\"item\":\"WIDGET-9\",\"quantity\":4}",
+      "fields": [
+        {
+          "id": "lineNumber",
+          "title": "Line number",
+          "type": "N",
+          "decimals": 0,
+          "max": 6,
+          "req": true,
+          "example": "1"
+        },
+        {
+          "id": "item",
+          "title": "Item code",
+          "type": "AN",
+          "max": 35,
+          "req": true,
+          "example": "WIDGET-9"
+        },
+        {
+          "id": "quantity",
+          "title": "Quantity",
+          "type": "R",
+          "max": 15,
+          "req": true,
+          "example": "4"
+        }
+      ]
+    }
+  }
+}
