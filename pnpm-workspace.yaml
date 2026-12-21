@@ -1,0 +1,25 @@
+packages:
+  - apps/*
+  - packages/*
+  - tools/*
+
+# Shared versions for workspace packages; Renovate updates them in one place.
+catalog:
+  "@biomejs/biome": 2.6.11
+  "@commitlint/cli": 21.3.0
+  "@commitlint/config-conventional": 21.3.0
+  "@commitlint/lint": 21.3.0
+  "@commitlint/load": 21.3.0
+  "@types/node": 24.19.5
+  "@vitest/coverage-v8": 5.1.2
+  turbo: 2.11.17
+  typescript: 5.9.3
+  vitest: 5.1.2
+  zod: 4.6.7
+
+# SPEC-Q-015: argparse (Python-2.0, outside the section 17 allowlist) is required only by
+# the js-yaml command-line binary, which nothing here runs. cosmiconfig (via commitlint)
+# uses the js-yaml library, which never imports argparse, so the dependency is dropped
+# instead of adding a license exception.
+overrides:
+  js-yaml>argparse: "-"
