@@ -1,0 +1,10 @@
+[
+  {
+    "code": "PARSE_SYNTAX",
+    "severity": "warning",
+    "message": "Line 2 of record LIN has 20 characters, shorter than its layout of 30",
+    "recordId": "LIN",
+    "segment": 2,
+    "offset": 93
+  }
+]

@@ -1,0 +1,48 @@
+{
+  "rec": "acme_order_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "HDR",
+      "f": {
+        "recordType": "HDR",
+        "orderNumber": "PO-1",
+        "orderDate": "20261221",
+        "shipTo": {
+          "street": "1 Main Street",
+          "city": "Springfield"
+        }
+      }
+    },
+    {
+      "rec": "LINES",
+      "f": {},
+      "c": [
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "1",
+            "item": "WIDGET-9",
+            "quantity": "4"
+          }
+        }
+      ]
+    },
+    {
+      "rec": "LINES",
+      "f": {},
+      "c": [
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "2",
+            "item": "GADGET-3",
+            "quantity": "12"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+HDRA         20261221                                   Oslo                                
+LIN000001X           000000000
+LIN999999ITEM-TWELVE1999999999
+LIN000003 LEADING    000000100

@@ -1,0 +1,33 @@
+{
+  "rec": "acme_order_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "HDR",
+      "f": {
+        "recordType": "HDR",
+        "orderNumber": "MÜLLER-7",
+        "orderDate": "20261221",
+        "shipTo": {
+          "street": "Große Straße 5",
+          "city": "Zürich"
+        }
+      }
+    },
+    {
+      "rec": "LINES",
+      "f": {},
+      "c": [
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "1",
+            "item": "CAFÉ-CRÈME",
+            "quantity": "2"
+          }
+        }
+      ]
+    }
+  ]
+}
