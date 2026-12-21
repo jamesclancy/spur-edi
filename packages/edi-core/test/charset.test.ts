@@ -195,6 +195,37 @@ describe('byte order marks and the UTF-8 default (WP-103 AC3)', () => {
     // A replacement character that is really in the input survives.
     expect(decode(bytes(0xef, 0xbf, 0xbd))).toBe('\uFFFD');
   });
+
+  it('REQ-GRM-009 truncated UTF-16 LE input is PARSE_SYNTAX, never silently shortened', () => {
+    const syntax = expect.objectContaining({ code: 'PARSE_SYNTAX' });
+    expect(() => decode(bytes(0xff, 0xfe, 0x41, 0x00, 0x42))).toThrow(syntax);
+    expect(() => decode(bytes(0xff, 0xfe, 0x41))).toThrow(syntax);
+    expect(() => decode(bytes(0x41, 0x00, 0x42), 'UTF-16LE')).toThrow(syntax);
+    expect(decode(bytes(0xff, 0xfe, 0x41, 0x00))).toBe('A');
+  });
+
+  it('REQ-GRM-009 truncated UTF-16 BE input is PARSE_SYNTAX, never silently shortened', () => {
+    const syntax = expect.objectContaining({ code: 'PARSE_SYNTAX' });
+    expect(() => decode(bytes(0xfe, 0xff, 0x00, 0x41, 0x00))).toThrow(syntax);
+    expect(() => decode(bytes(0x00, 0x41, 0x00), 'UTF-16BE')).toThrow(syntax);
+    expect(decode(bytes(0xfe, 0xff, 0x00, 0x41))).toBe('A');
+  });
+
+  it('REQ-GRM-009 truncated UNOY (UCS-4) input is PARSE_SYNTAX, never silently shortened', () => {
+    const syntax = expect.objectContaining({ code: 'PARSE_SYNTAX' });
+    for (const extra of [1, 2, 3]) {
+      const input = bytes(0, 0, 0, 0x41, ...new Array<number>(extra).fill(0));
+      expect(() => decode(input, 'UNOY')).toThrow(syntax);
+    }
+  });
+
+  it('REQ-GRM-009 a lone surrogate code point is PARSE_SYNTAX in UNOY and UTF-16', () => {
+    const syntax = expect.objectContaining({ code: 'PARSE_SYNTAX' });
+    expect(() => decode(bytes(0, 0, 0xd8, 0), 'UNOY')).toThrow(syntax);
+    expect(() => decode(bytes(0x41, 0x00, 0x00, 0xd8), 'UTF-16LE')).toThrow(syntax);
+    // A proper surrogate pair still decodes.
+    expect(decode(bytes(0x3d, 0xd8, 0x00, 0xde), 'UTF-16LE')).toBe('😀');
+  });
 });
 
 describe('XML prolog encoding (WP-103 AC4)', () => {

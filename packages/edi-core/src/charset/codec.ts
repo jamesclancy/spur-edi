@@ -106,25 +106,50 @@ export function encodeOrThrow(
   });
 }
 
+/** Bytes per code unit for fixed-width Unicode encodings; 1 for every other encoding. */
+function codeUnitSize(encoding: string): number {
+  if (/^(utf-?16|ucs-?2)/i.test(encoding)) return 2;
+  if (/^(utf-?32|ucs-?4)/i.test(encoding)) return 4;
+  return 1;
+}
+
+function syntaxError(cs: Charset, reason: string, position: number): SpurError {
+  return new SpurError('PARSE_SYNTAX', `Input is not valid ${cs.id}: ${reason}`, {
+    details: { charset: cs.id, position },
+  });
+}
+
 /**
  * Decodes bytes. A UTF-8 or UTF-16 byte order mark is stripped and decides the encoding;
  * otherwise the charset is used, and UTF-8 when none is given (REQ-GRM-009). Bytes the charset
- * does not define fail with `PARSE_SYNTAX` instead of becoming replacement characters.
+ * does not define, a truncated trailing code unit and lone surrogates fail with `PARSE_SYNTAX`
+ * instead of becoming replacement characters or being dropped.
  */
 export function decode(bytes: Uint8Array, charset?: string | Charset): string {
   const bom = detectBom(bytes);
   const cs = bom ? resolveCharset(bom.bom) : resolveCharset(charset);
   const body = bom ? bytes.subarray(bom.length) : bytes;
+  const unit = codeUnitSize(cs.encoding);
+  const whole = body.length - (body.length % unit);
+  if (whole !== body.length) {
+    throw syntaxError(cs, `truncated ${unit}-byte code unit at byte ${whole}`, whole);
+  }
   const text = iconv.decode(body, cs.encoding, { stripBOM: false });
   const replacement = text.indexOf('\uFFFD');
   if (replacement !== -1 && !sameBytes(iconv.encode(text, cs.encoding), body)) {
-    throw new SpurError(
-      'PARSE_SYNTAX',
-      `Input is not valid ${cs.id}: undefined byte sequence near character ${replacement}`,
-      { details: { charset: cs.id, position: replacement } },
-    );
+    throw syntaxError(cs, `undefined byte sequence near character ${replacement}`, replacement);
+  }
+  if (!text.isWellFormed()) {
+    const lone = firstLoneSurrogate(text);
+    throw syntaxError(cs, `lone surrogate code point at character ${lone}`, lone);
   }
   return text;
+}
+
+/** 0-based UTF-16 index of the first unpaired surrogate; call only on ill-formed text. */
+function firstLoneSurrogate(text: string): number {
+  const match = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.exec(text);
+  return (match as RegExpExecArray).index;
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
