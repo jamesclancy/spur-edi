@@ -27,6 +27,9 @@
   "dependencies": {
     "@spur/domain": "workspace:*",
     "@spur/ports": "workspace:*",
+    "imapflow": "catalog:",
+    "mailparser": "catalog:",
+    "nodemailer": "catalog:",
     "ssh2-sftp-client": "catalog:",
     "undici": "catalog:",
     "uuid": "catalog:",
