@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Memory and local adapters for the ports (no AWS SDK): folder blob store, memory queue, node-cron, env secrets.",
+  "description": "Memory and local adapters for the ports (no AWS SDK): folder blob store, memory queue, memory search index, node-cron, env secrets.",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -23,6 +23,7 @@
   "dependencies": {
     "@spur/domain": "workspace:*",
     "@spur/ports": "workspace:*",
+    "@spur/search": "workspace:*",
     "@spur/tracking": "workspace:*",
     "node-cron": "catalog:",
     "zod": "catalog:"
