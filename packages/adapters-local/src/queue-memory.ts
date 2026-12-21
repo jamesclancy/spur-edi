@@ -12,7 +12,7 @@ import {
 } from '@spur/ports';
 import { z } from 'zod';
 import { SystemClock } from './clock.ts';
-import { type Logger, silentLogger } from './logger.ts';
+import { errorSummary, type Logger, silentLogger } from './logger.ts';
 
 /** Section 4 AWS topology rules, reproduced locally. */
 export const MAX_BATCH = 10;
@@ -99,7 +99,7 @@ export class MemoryJobQueue implements JobQueue, JobConsumer {
       if (!running) return;
       inFlight = this.pump(handlers)
         .catch((error: unknown) => {
-          this.#logger.error('queue.pump_failed', { error: String(error) });
+          this.#logger.error('queue.pump_failed', { error: errorSummary(error) });
         })
         .then(() => {
           if (running) timer = setTimeout(tick, this.#pollIntervalMs);
@@ -143,7 +143,7 @@ export class MemoryJobQueue implements JobQueue, JobConsumer {
     try {
       failed = new Set(await handler(batch));
     } catch (error) {
-      this.#logger.warn('queue.handler_failed', { queue, error: String(error) });
+      this.#logger.warn('queue.handler_failed', { queue, error: errorSummary(error) });
       failed = new Set(batch.map((j) => j.messageId));
     }
     for (const received of batch) {

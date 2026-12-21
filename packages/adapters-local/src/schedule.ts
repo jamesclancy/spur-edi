@@ -2,7 +2,7 @@ import { jobMessageSchema, SpurError } from '@spur/domain';
 import type { Job, JobQueue, QueueName, ScheduleStore } from '@spur/ports';
 import cron, { type ScheduledTask } from 'node-cron';
 import { z } from 'zod';
-import { type Logger, silentLogger } from './logger.ts';
+import { errorSummary, type Logger, silentLogger } from './logger.ts';
 
 export interface ScheduleEntry {
   id: string;
@@ -111,7 +111,10 @@ export class CronScheduleStore implements ScheduleStore {
       await this.#queue.send(this.#queueName, [entry.target]);
       this.#logger.info('schedule.fired', { scheduleId: entry.id, queue: this.#queueName });
     } catch (error) {
-      this.#logger.error('schedule.send_failed', { scheduleId: entry.id, error: String(error) });
+      this.#logger.error('schedule.send_failed', {
+        scheduleId: entry.id,
+        error: errorSummary(error),
+      });
     }
   }
 }
