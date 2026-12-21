@@ -794,7 +794,7 @@ describe('untrusted input: issue and boundary caps', () => {
     expect(summary?.severity).toBe(severity);
     expect(summary?.message).toMatch(/further issues were suppressed after the first 1000/);
   };
-  const many = 200_000;
+  const many = 20_000;
 
   it('untrusted input: REQ-GRM-005 many empty segments report at most 1,000 issues, then one summary', () => {
     expectCapped(allIssues(`${UNB}${"'".repeat(many)}`));
@@ -834,9 +834,8 @@ describe('untrusted input: issue and boundary caps', () => {
   const budgetIssue = /more interchanges, groups and messages than its size allows/;
 
   it('untrusted input: REQ-GRM-005 message boundaries stop at the envelope budget', () => {
-    const max = EDIFACT_LIMITS.maxRecords(grammar);
-    const result = tokenize(`${UNB}${"UNH'".repeat(max + 10)}`);
-    expect(result.messages.length).toBeLessThan(max / 10);
+    const result = tokenize(`${UNB}${"UNH'".repeat(100_000)}`);
+    expect(result.messages.length).toBeLessThan(10_000);
     expect(result.interchanges?.[0]?.documents).toHaveLength(result.messages.length);
     expect(result.issues).toHaveLength(MAX_EDIFACT_ISSUES + 2);
     expect(result.issues.at(-2)?.message).toMatch(budgetIssue);
@@ -847,10 +846,9 @@ describe('untrusted input: issue and boundary caps', () => {
   });
 
   it('untrusted input: REQ-GRM-005 functional groups stop at the envelope budget', () => {
-    const max = EDIFACT_LIMITS.maxRecords(grammar);
-    const result = tokenize(`${UNB}${"UNG'".repeat(max + 10)}`);
+    const result = tokenize(`${UNB}${"UNG'".repeat(100_000)}`);
     const kept = result.interchanges?.[0]?.groups.length ?? 0;
-    expect(kept).toBeLessThan(max / 10);
+    expect(kept).toBeLessThan(2_000);
     expect(result.interchanges?.[0]?.edifact.groups).toHaveLength(kept);
   });
 

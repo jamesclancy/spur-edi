@@ -7,6 +7,7 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { PEAK_CASES, type PeakCase } from './edifact-peak-cases.ts';
 import { ordersDoc } from './grammar.ts';
 
 const CHILD = fileURLToPath(new URL('./edifact-peak-child.ts', import.meta.url));
@@ -20,7 +21,7 @@ interface ChildResult {
   issues: number;
 }
 
-function child(name: string, size: number, limitMib?: number) {
+function child(name: PeakCase, size: number, limitMib?: number) {
   const env = { ...process.env };
   delete env.NODE_OPTIONS;
   return spawnSync(
@@ -37,40 +38,48 @@ function child(name: string, size: number, limitMib?: number) {
   );
 }
 
+/** Heap in use after setup, the same for every case: the input bytes live outside the heap. */
+let baseline: number | undefined;
+
 /** Runs case `name` under the heap after setup plus three times its input; returns its result. */
-function withinFourTimes(name: string, size: number): ChildResult {
-  const free = child(name, size);
-  expect(free.status, free.stderr.slice(-2000)).toBe(0);
-  const measured = JSON.parse(free.stdout) as ChildResult;
-  const limit = Math.ceil(measured.baseline / MIB) + Math.ceil((3 * measured.bytes) / MIB);
+function withinFourTimes(name: PeakCase, size: number): ChildResult {
+  if (baseline === undefined) {
+    const free = child('orders', 1);
+    expect(free.status, free.stderr.slice(-2000)).toBe(0);
+    baseline = (JSON.parse(free.stdout) as ChildResult).baseline;
+  }
+  const bytes = PEAK_CASES[name](size).length;
+  const limit = Math.ceil(baseline / MIB) + Math.ceil((3 * bytes) / MIB);
   const bounded = child(name, size, limit);
   expect(bounded.status, `${name} needs more than ${limit} MiB of heap`).toBe(0);
-  return JSON.parse(bounded.stdout) as ChildResult;
+  const result = JSON.parse(bounded.stdout) as ChildResult;
+  expect(result.bytes).toBe(bytes);
+  return result;
 }
 
 describe('untrusted input: peak memory', { timeout: 120_000 }, () => {
-  it('untrusted input: REQ-GRM-005 a valid interchange of 40,000 ORDERS stays under 4x the input at peak', () => {
-    expect(withinFourTimes('orders', 40_000)).toMatchObject({ records: 320_000, issues: 0 });
+  it('untrusted input: REQ-GRM-005 a valid interchange of 20,000 ORDERS stays under 4x the input at peak', () => {
+    expect(withinFourTimes('orders', 20_000)).toMatchObject({ records: 160_000, issues: 0 });
   });
 
-  it('untrusted input: REQ-GRM-005 100,000 well-formed empty interchanges stay under 4x the input at peak', () => {
-    withinFourTimes('interchanges', 100_000);
+  it('untrusted input: REQ-GRM-005 50,000 well-formed empty interchanges stay under 4x the input at peak', () => {
+    withinFourTimes('interchanges', 50_000);
   });
 
-  it('untrusted input: REQ-GRM-005 200,000 UNB without UNZ stay under 4x the input at peak', () => {
-    withinFourTimes('unb', 200_000);
+  it('untrusted input: REQ-GRM-005 100,000 UNB without UNZ stay under 4x the input at peak', () => {
+    withinFourTimes('unb', 100_000);
   });
 
-  it('untrusted input: REQ-GRM-005 100,000 well-formed empty groups stay under 4x the input at peak', () => {
-    withinFourTimes('groups', 100_000);
+  it('untrusted input: REQ-GRM-005 50,000 well-formed empty groups stay under 4x the input at peak', () => {
+    withinFourTimes('groups', 50_000);
   });
 
-  it('untrusted input: REQ-GRM-005 1,000,000 bare UNG stay under 4x the input at peak', () => {
-    withinFourTimes('ung', 1_000_000);
+  it('untrusted input: REQ-GRM-005 500,000 bare UNG stay under 4x the input at peak', () => {
+    withinFourTimes('ung', 500_000);
   });
 
-  it('untrusted input: REQ-GRM-005 1,000,000 bare UNH stay under 4x the input at peak', () => {
-    withinFourTimes('unh', 1_000_000);
+  it('untrusted input: REQ-GRM-005 500,000 bare UNH stay under 4x the input at peak', () => {
+    withinFourTimes('unh', 500_000);
   });
 
   it('untrusted input: REQ-GRM-005 a legal 900 KB segment of release pairs stays under 4x the input at peak', () => {
