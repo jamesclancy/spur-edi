@@ -150,3 +150,82 @@ test('REQ-WEB-007 the channel form is usable by keyboard with labelled fields an
   await page.keyboard.press('Tab');
   await expect(dialog.getByLabel(/^Name/)).toBeFocused();
 });
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`REQ-WEB-007 the partner Groups and Envelope profiles tabs and the delete dialog pass axe in the ${scheme} theme`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, '/t/acme/config/partners');
+    await page.getByRole('button', { name: 'Edit GLOBEX' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('tab', { name: 'Groups' }).click();
+    await expect(dialog.getByRole('form', { name: 'Groups of GLOBEX' })).toBeVisible();
+    await axe(page, 'partner groups tab');
+
+    await dialog.getByRole('tab', { name: 'Envelope profiles' }).click();
+    await expect(dialog.getByRole('form', { name: 'EDIFACT envelope profile' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Add envelope profile' }).click();
+    await expect(dialog.getByRole('form', { name: 'New X12 envelope profile' })).toBeVisible();
+    await axe(page, 'partner envelope profiles tab');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    await page.getByRole('button', { name: 'Delete GLOBEX' }).click();
+    await expect(page.getByRole('dialog', { name: 'Delete partner GLOBEX' })).toBeVisible();
+    await axe(page, 'delete partner dialog');
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+  });
+}
+
+test('REQ-WEB-007 an envelope profile is added by keyboard with labelled fields and announced errors', async ({
+  page,
+}) => {
+  await signIn(page, '/t/acme/config/partners');
+  const code = `KBD-${RUN}`;
+  await page.getByRole('button', { name: 'New partner' }).click();
+  await page.getByRole('dialog').getByLabel(/^Code/).fill(code);
+  await page.getByRole('dialog').getByLabel(/^Name/).fill('Keyboard partner');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+
+  await page.getByRole('button', { name: `Edit ${code}` }).focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog');
+  // Tabs follow the WAI-ARIA pattern: arrow keys move between them and select.
+  await dialog.getByRole('tab', { name: 'Partner' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(dialog.getByRole('tab', { name: 'Groups' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.keyboard.press('ArrowRight');
+  await expect(dialog.getByRole('tab', { name: 'Envelope profiles' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByLabel('Editype')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('button', { name: 'Add envelope profile' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  const form = dialog.getByRole('form', { name: /^New \w+ envelope profile$/ });
+  await expect(form).toBeVisible();
+  const editype = (await form.getAttribute('aria-label'))?.split(' ')[1];
+  const field = editype === 'X12' ? /^Sender qualifier/ : /^Syntax identifier/;
+  await form.getByLabel(field).focus();
+  await page.keyboard.type('x');
+  await form.getByRole('button', { name: 'Save' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(form.getByRole('alert').first()).toHaveText('Does not match the expected format');
+  await expect(form.getByLabel(field)).toBeFocused();
+  await expect(form.getByLabel(field)).toHaveAttribute('aria-invalid', 'true');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type(editype === 'X12' ? 'ZZ' : 'UNOC');
+  await form.getByRole('button', { name: 'Save' }).focus();
+  await page.keyboard.press('Enter');
+  // The saved profile shows in the open dialog after the refresh.
+  await expect(dialog.getByRole('form', { name: `${editype} envelope profile` })).toBeVisible();
+});
