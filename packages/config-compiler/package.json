@@ -1,0 +1,46 @@
+{
+  "name": "@spur/config-compiler",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Per-tenant config snapshots: compiles the configuration database into a canonical, versioned snapshot, publishes it through the BlobStore and TrackingStore ports and loads it in workers (REQ-ARC-006).",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:contract": "vitest run --coverage.enabled=false test/contract.test.ts",
+    "test:int": "vitest run --config vitest.int.config.ts",
+    "publish": "node src/cli/publish.ts"
+  },
+  "dependencies": {
+    "@spur/adapters-local": "workspace:*",
+    "@spur/db": "workspace:*",
+    "@spur/domain": "workspace:*",
+    "@spur/ports": "workspace:*",
+    "drizzle-orm": "catalog:",
+    "uuid": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@spur/tsconfig": "workspace:*",
+    "@testcontainers/postgresql": "catalog:",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "pg": "catalog:",
+    "testcontainers": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "yaml": "catalog:"
+  }
+}
