@@ -1,8 +1,8 @@
 # ADR-008: Infrastructure as code
 
-Status: Proposed
+Status: Accepted (Gate G0, 2026-12-21)
 Date: 2026-12-21
-Deciders: (gatekeeper to fill in)
+Deciders: Clancy (gatekeeper), Gate G0
 Spec refs: D-07; section 5 row Infrastructure as code; section 4 AWS topology; REQ-SEC-011
 
 ## Context

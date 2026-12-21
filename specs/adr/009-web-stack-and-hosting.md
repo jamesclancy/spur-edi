@@ -1,8 +1,8 @@
 # ADR-009: Web stack and hosting
 
-Status: Proposed
+Status: Accepted (Gate G0, 2026-12-21)
 Date: 2026-12-21
-Deciders: (gatekeeper to fill in)
+Deciders: Clancy (gatekeeper), Gate G0
 Spec refs: D-08; section 5 rows Frontend, UI kit, GraphQL client; section 4; section 14
 
 ## Context

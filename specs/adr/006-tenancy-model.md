@@ -1,8 +1,8 @@
 # ADR-006: Tenancy model
 
-Status: Proposed
+Status: Accepted (Gate G0, 2026-12-21)
 Date: 2026-12-21
-Deciders: (gatekeeper to fill in)
+Deciders: Clancy (gatekeeper), Gate G0
 Spec refs: D-06; section 15 tenant isolation; REQ-SEC-001; REQ-DB-001
 
 ## Context

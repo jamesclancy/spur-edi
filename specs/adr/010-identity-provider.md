@@ -1,8 +1,8 @@
 # ADR-010: Identity provider
 
-Status: Proposed
+Status: Accepted (Gate G0, 2026-12-21)
 Date: 2026-12-21
-Deciders: (gatekeeper to fill in)
+Deciders: Clancy (gatekeeper), Gate G0
 Spec refs: D-09; section 15 REQ-SEC-002; REQ-API-003; section 4
 
 ## Context

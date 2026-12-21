@@ -5,31 +5,25 @@ Spec refs: section 17 "Phase gates" and "Test layers", section 18 P0 (WP-001 to 
 
 The gatekeeper decides. You approve Gate G0 by merging this PR.
 
-## Recommendation: NO-GO (for now)
+## Recommendation: GO
 
-Every automated check is green, and the local stack boots in under 2 minutes. The gate is held back by approval steps only a human can take:
+Every automated check is green, and the local stack boots in under 2 minutes. The first version of this report recommended NO-GO only because approval steps were outstanding. The gatekeeper took them on 2026-12-21, and they are recorded in this PR:
 
-1. **The ADRs are not approved.** All twelve ADRs still read `Status: Proposed`. Per `specs/adr/README.md`, the gatekeeper sets `Accepted` at G0 for the ADRs due at G0 (ADR-003, 005, 006, 008, 009, 010 and 011). Merging this report does not change those files.
-2. **Q-018 asks for a decision before the grammar schema freezes at G0.** It contains four readings for `packages/grammar/schema`, which is a frozen contract.
-3. **Three open questions affect frozen contracts and have no decision yet:**
-   - Q-023: `StageResult` in `packages/ports/src/tracking.ts`.
-   - Q-025: `packages/tracking/src/keys.ts`. Its reading notes that tightening after G0 would be a breaking change.
-   - Q-027: `CompiledOutboundLeg.testIndicator` in `packages/ports/src/config.ts`.
+1. **ADRs accepted.** ADR-003, 005, 006, 008, 009, 010 and 011 now read `Status: Accepted (Gate G0, 2026-12-21)`, and the index in `specs/adr/README.md` matches. ADR-001, 004, 007 and 012 stay `Proposed` until G1, G2 or G6, and ADR-002 until the first external release.
+2. **Contract questions answered.** None needs a code change before the freeze:
+   - Q-018: all four grammar schema readings confirmed. WP-006 AC4 and section 9 now say the section 9 example is valid against `grammar.v1.json`.
+   - Q-023: `processing -> discarded` for `ctx.skip()` added to the section 8 table. The P3 work package that adds `ctx.skip()` implements it in `packages/domain` and `packages/tracking`.
+   - Q-025: `#` will be allowed in the three whole-sort-key inputs through a change request approved before WP-302. `keys.ts` freezes strict, which can be relaxed later without breaking callers.
+   - Q-027: `test_indicator` stores `'T'`, `'P'` or null (section 7). WP-502 validates it and rejects unresolvable rules on write. The compiler keeps failing the compile as a backstop.
 
-To reach GO:
-
-1. Set `Accepted` on the G0 ADRs.
-2. Answer Q-018, Q-023, Q-025 and Q-027, or record that their conservative readings stand.
-3. Then merge this PR, or ask for the report to be re-run.
-
-None of these steps needs code changes. The conservative readings already shipped, so confirming them changes nothing.
+Merging this PR approves Gate G0 and these decisions.
 
 ## Pass conditions (section 17, G0)
 
 | Condition | Status | Evidence |
 | --- | --- | --- |
-| Contracts approved by a human | **Partly met** | All frozen contracts are merged to `main` by the human account (`jamesclancy`). The PRs have no formal GitHub reviews: approval was given by merging. <br>- Ports: #9 (WP-003) <br>- Grammar schema: #10 (WP-006) <br>- DB schema: #11 (WP-005) <br>- GraphQL SDL: #12 (WP-008) <br>- Mapping SDK d.ts and API report: #14 (WP-007) <br>- Tracking keys: #17 (WP-010) <br>CR-001 (`errorsByCode`) is approved and merged in #16. <br>Still open: Q-018 (grammar schema) and Q-023, Q-025 and Q-027 (ports and keys). |
-| ADRs approved by a human | **Not met** | ADR-001 to ADR-012 were merged in #4 (WP-009), and every one reads `Status: Proposed`. The WP-009 acceptance criterion says "Human approval: Gate G0". ADR-001, 004, 007 and 012 are not due until G1, G2 or G6. ADR-002 is due before the first external release. |
+| Contracts approved by a human | **Met** | All frozen contracts are merged to `main` by the human account (`jamesclancy`). The PRs have no formal GitHub reviews: approval was given by merging. <br>- Ports: #9 (WP-003) <br>- Grammar schema: #10 (WP-006) <br>- DB schema: #11 (WP-005) <br>- GraphQL SDL: #12 (WP-008) <br>- Mapping SDK d.ts and API report: #14 (WP-007) <br>- Tracking keys: #17 (WP-010) <br>CR-001 (`errorsByCode`) is approved and merged in #16. <br>Q-018, Q-023, Q-025 and Q-027 were answered by the gatekeeper on 2026-12-21; none changes a frozen contract before the freeze. |
+| ADRs approved by a human | **Met** | ADR-001 to ADR-012 were merged in #4 (WP-009). The gatekeeper accepted the seven due at G0 (ADR-003, 005, 006, 008, 009, 010 and 011) on 2026-12-21, in this PR. ADR-001, 004, 007 and 012 are not due until G1, G2 or G6. ADR-002 is due before the first external release. |
 | Local stack boots | **Met** | `pnpm stack:up` then `pnpm stack:health`: all 10 services were healthy 19 s after `up` started, against a 120 s budget. <br>Run on rootless Podman 5.7.0 through its Docker socket, with images already cached. <br>`SPUR_POSTGRES_PORT=15432` and `SPUR_OIDC_PORT=18080` were set because another project on this host holds ports 5432 and 8080. The stack was torn down afterwards. |
 
 ## Automated checks on this commit
@@ -80,22 +74,22 @@ None. CR-001 (`StatsResult.errorsByCode`) is `approved` and was merged in #16.
 
 ## Open questions
 
-Q-021 is answered. These are open, each waiting on the spec owner, and each with a conservative reading already in the code:
+Q-021 is answered. Q-018, Q-023, Q-025 and Q-027 were answered at G0 and are marked below. The rest are open, each waiting on the spec owner, and each with a conservative reading already in the code:
 
 | Question | Subject | Touches a frozen contract or G0 |
 | --- | --- | --- |
 | Q-015 | Python-2.0 `argparse` under commitlint; Renovate bot commits fail gate 7 | No |
 | Q-016 | Schemas for `grammar.body` and `mapping_test_case.ctx_fixture` | No (domain) |
 | Q-017 | `atmoz/sftp` has no version tag (pinned by digest); Podman `AUDIT_WRITE` for ftp | No |
-| Q-018 | Grammar schema v1: four readings | **Yes. Asks for a decision before the schema freezes at G0.** |
+| Q-018 | Grammar schema v1: four readings | **Answered at G0**: all four readings confirmed; AC4 and section 9 reworded |
 | Q-019 | No non-retryable code for invalid caller input; proposes `INPUT_INVALID` before WP-313 | No (error catalogue; pinned in contract suites) |
 | Q-020 | Configuration schema details: nullability, unique keys, cross-tenant `extends_id` | Already merged in `packages/db/schema` |
 | Q-022 | No error code for unauthenticated or unauthorized callers | No |
-| Q-023 | `discarded` from `processing` (`StageResult`, `ctx.skip()`) | **Yes** (`packages/ports/src/tracking.ts`) |
+| Q-023 | `discarded` from `processing` (`StageResult`, `ctx.skip()`) | **Answered at G0**: transition added to section 8; implement in P3 |
 | Q-024 | `listCounters(prefix)` has no key or index; uses an admin-only Scan | Yes (`keys.ts`; the reading needs no change) |
-| Q-025 | `#` in filenames, control numbers and state keys is rejected | **Yes** (`keys.ts`; tightening after G0 would break callers) |
+| Q-025 | `#` in filenames, control numbers and state keys is rejected | **Answered at G0**: allow `#` in whole-sort-key inputs via a CR before WP-302 |
 | Q-026 | `businessRef` and `controlRef` match mode; error code for invalid search input | No (affects section 13 docs) |
-| Q-027 | `testIndicator` text to boolean; rules with no published mapping version | **Yes** (`packages/ports/src/config.ts`) |
+| Q-027 | `testIndicator` text to boolean; rules with no published mapping version | **Answered at G0**: `'T'`/`'P'`/null; WP-502 validates on write |
 | Q-028 | Snapshot references to inactive partners and channels; read consistency of the compile | No |
 
 ## Open PRs not merged
