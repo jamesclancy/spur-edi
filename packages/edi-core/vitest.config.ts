@@ -1,0 +1,18 @@
+import { mergeConfig } from 'vitest/config';
+import { spurTestConfig } from '../../vitest.shared.ts';
+
+const full = { lines: 100, branches: 100, functions: 100, statements: 100 };
+
+// Section 17: edi-core needs 90% lines and branches. Section 18 (WP-101 AC3): the path and
+// field-address parsers (and their shared scanner) need 100% coverage, enforced per file.
+export default mergeConfig(spurTestConfig({ coverageThreshold: 90 }), {
+  test: {
+    coverage: {
+      thresholds: {
+        'src/path/parse.ts': full,
+        'src/path/field-address.ts': full,
+        'src/path/scanner.ts': full,
+      },
+    },
+  },
+});
