@@ -10,7 +10,13 @@ export default mergeConfig(
       include: ['test/**/*.test.ts', 'test/**/*.test.tsx'],
       env: { TZ: 'America/New_York' },
       coverage: {
-        include: ['src/proxy.ts', 'src/lib/**/*.ts', 'src/server/**/*.ts', 'src/app/**/route.ts'],
+        include: [
+          'src/proxy.ts',
+          'src/lib/**/*.ts',
+          'src/components/grammars/grammar-tree.tsx',
+          'src/server/**/*.ts',
+          'src/app/**/route.ts',
+        ],
         exclude: ['src/gql/**'],
       },
     },
