@@ -39,7 +39,8 @@ export const ConfigPartnersQuery = graphql(`
   }
 `);
 
-// The schema has no partner group list; groups are collected from the partners they contain.
+// CR-024: the schema has no partner group list; groups are collected from the partners they
+// contain, so a group with no members cannot be found (the screen never saves one).
 export const ConfigPartnerGroupsQuery = graphql(`
   query ConfigPartnerGroups {
     partners(first: 200) {

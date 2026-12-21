@@ -251,6 +251,17 @@ function PartnerDialog({
   );
 }
 
+// CR-024: the schema has no partner group list, so groups are found through their members. A
+// group with no members could not be listed or edited again; until a `partnerGroups` query
+// exists, the console never saves one.
+const EMPTY_GROUP_MESSAGE =
+  'A group needs at least one member. A group with no members cannot be listed or edited ' +
+  'again until the API can list partner groups (CR-024).';
+
+const lastMemberMessage = (g: PartnerGroupSummary) =>
+  `${g.name} (${g.code}) would have no members. Add another member to the group before ` +
+  'removing this one: a group with no members cannot be listed or edited again (CR-024).';
+
 /** Group membership of one partner; each changed group is saved with `upsertPartnerGroup`. */
 function MembershipForm({
   partner,
@@ -266,13 +277,23 @@ function MembershipForm({
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const chosen = new FormData(event.currentTarget).getAll('group').map(String);
-    const problems: string[] = [];
-    for (const g of groups) {
+    const changes = groups.flatMap((g) => {
       const member = g.memberIds.includes(partner.id);
-      if (member === chosen.includes(g.id)) continue;
+      if (member === chosen.includes(g.id)) return [];
       const memberIds = member
         ? g.memberIds.filter((id) => id !== partner.id)
         : [...g.memberIds, partner.id];
+      return [{ g, memberIds }];
+    });
+    // CR-024: a group with no members drops out of the group list, so its last member stays.
+    const emptied = changes.filter((c) => c.memberIds.length === 0);
+    if (emptied.length > 0) {
+      setSaved(false);
+      setErrors(emptied.map((c) => lastMemberMessage(c.g)));
+      return;
+    }
+    const problems: string[] = [];
+    for (const { g, memberIds } of changes) {
       const result = await send(UpsertPartnerGroupMutation, {
         input: { id: g.id, code: g.code, name: g.name, memberIds },
       });
@@ -423,12 +444,18 @@ function GroupDialog({
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
+    const memberIds = data.getAll('member').map(String);
+    // CR-024: a group with no members could not be listed again; refuse it here.
+    if (memberIds.length === 0) {
+      setErrors([{ field: ['memberIds'], code: 'CONFIG_INVALID', message: EMPTY_GROUP_MESSAGE }]);
+      return;
+    }
     const result = await send(UpsertPartnerGroupMutation, {
       input: {
         id: group?.id,
         code: String(data.get('code') ?? ''),
         name: String(data.get('name') ?? ''),
-        memberIds: data.getAll('member').map(String),
+        memberIds,
       },
     });
     const problems = formErrors(result.upsertPartnerGroup.errors);
@@ -462,7 +489,9 @@ function GroupDialog({
       </div>
     );
   };
-  const other = errors.filter((e) => e.field?.[0] !== 'code' && e.field?.[0] !== 'name');
+  const inline = new Set(['code', 'name', 'memberIds']);
+  const other = errors.filter((e) => !inline.has(String(e.field?.[0])));
+  const membersError = errorFor('memberIds');
   return (
     <ConfigDialog
       title={group ? `Edit group ${group.code}` : 'New group'}
@@ -479,8 +508,17 @@ function GroupDialog({
         )}
         {text('code', 'Code')}
         {text('name', 'Name')}
-        <fieldset className="flex flex-col gap-1 text-sm">
+        <fieldset
+          className="flex flex-col gap-1 text-sm"
+          aria-invalid={membersError ? true : undefined}
+          aria-describedby={membersError ? `${id}-members-error` : undefined}
+        >
           <legend className="mb-1 font-medium">Members</legend>
+          {membersError && (
+            <p id={`${id}-members-error`} role="alert" className="text-xs text-danger">
+              {membersError}
+            </p>
+          )}
           {allPartners.map((p) => (
             <label key={p.id} className="flex items-center gap-2">
               <input
