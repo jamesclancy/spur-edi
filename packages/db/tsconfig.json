@@ -1,0 +1,17 @@
+{
+  "extends": "@spur/tsconfig/base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "types": ["node"]
+  },
+  "include": [
+    "schema",
+    "src",
+    "test",
+    "vitest.config.ts",
+    "vitest.int.config.ts",
+    "drizzle.config.ts"
+  ]
+}

@@ -1,0 +1,347 @@
+{
+  "$comment": "Expected configuration schema, written from section 7 (WP-005 AC1). Nullable columns: section 7 'null' plus Q-020. tenantScopeKeys: unique (tenant_id, id) on parents of composite tenant foreign keys (Q-004).",
+  "tables": {
+    "tenant": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "slug": { "type": "text", "nullable": false, "default": null },
+        "name": { "type": "text", "nullable": false, "default": null },
+        "settings": { "type": "jsonb", "nullable": false, "default": null },
+        "created_at": { "type": "timestamptz", "nullable": false, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [["slug"]],
+      "checks": {}
+    },
+    "app_user": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "oidc_subject": { "type": "text", "nullable": false, "default": null },
+        "email": { "type": "text", "nullable": false, "default": null },
+        "name": { "type": "text", "nullable": false, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [["oidc_subject"]],
+      "checks": {}
+    },
+    "membership": {
+      "columns": {
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "user_id": { "type": "uuid", "nullable": false, "default": null },
+        "role": { "type": "text", "nullable": false, "default": null }
+      },
+      "primaryKey": ["tenant_id", "user_id"],
+      "unique": [],
+      "checks": { "role": ["admin", "developer", "operator", "viewer"] }
+    },
+    "api_key": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "name": { "type": "text", "nullable": false, "default": null },
+        "key_hash": { "type": "text", "nullable": false, "default": null },
+        "scopes": { "type": "text[]", "nullable": false, "default": null },
+        "created_by": { "type": "uuid", "nullable": false, "default": null },
+        "last_used_at": { "type": "timestamptz", "nullable": true, "default": null },
+        "revoked_at": { "type": "timestamptz", "nullable": true, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [],
+      "checks": {}
+    },
+    "partner": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "code": { "type": "text", "nullable": false, "default": null },
+        "name": { "type": "text", "nullable": false, "default": null },
+        "is_self": { "type": "bool", "nullable": false, "default": null },
+        "active": { "type": "bool", "nullable": false, "default": null },
+        "ack_sla_minutes": { "type": "int", "nullable": false, "default": null },
+        "attributes": { "type": "jsonb", "nullable": false, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [["tenant_id", "code"]],
+      "checks": {}
+    },
+    "partner_identifier": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "partner_id": { "type": "uuid", "nullable": false, "default": null },
+        "standard": { "type": "text", "nullable": false, "default": null },
+        "qualifier": { "type": "text", "nullable": false, "default": null },
+        "value": { "type": "text", "nullable": false, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [["tenant_id", "standard", "qualifier", "value"]],
+      "checks": {}
+    },
+    "partner_group": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "code": { "type": "text", "nullable": false, "default": null },
+        "name": { "type": "text", "nullable": false, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [],
+      "checks": {}
+    },
+    "partner_group_member": {
+      "columns": {
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "group_id": { "type": "uuid", "nullable": false, "default": null },
+        "partner_id": { "type": "uuid", "nullable": false, "default": null }
+      },
+      "primaryKey": ["group_id", "partner_id"],
+      "unique": [],
+      "checks": {}
+    },
+    "envelope_profile": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "partner_id": { "type": "uuid", "nullable": true, "default": null },
+        "editype": { "type": "text", "nullable": false, "default": null },
+        "settings": { "type": "jsonb", "nullable": false, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [],
+      "checks": {}
+    },
+    "grammar": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": true, "default": null },
+        "editype": { "type": "text", "nullable": false, "default": null },
+        "message_type": { "type": "text", "nullable": false, "default": null },
+        "version": { "type": "int", "nullable": false, "default": null },
+        "status": { "type": "text", "nullable": false, "default": null },
+        "extends_id": { "type": "uuid", "nullable": true, "default": null },
+        "body": { "type": "jsonb", "nullable": false, "default": null },
+        "checksum": { "type": "text", "nullable": false, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [["tenant_id", "editype", "message_type", "version"]],
+      "checks": { "status": ["draft", "published", "retired"] }
+    },
+    "mapping": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "code": { "type": "text", "nullable": false, "default": null },
+        "name": { "type": "text", "nullable": false, "default": null },
+        "from_editype": { "type": "text", "nullable": false, "default": null },
+        "from_message_type": { "type": "text", "nullable": false, "default": null },
+        "to_editype": { "type": "text", "nullable": false, "default": null },
+        "to_message_type": { "type": "text", "nullable": false, "default": null },
+        "current_version_id": { "type": "uuid", "nullable": true, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [],
+      "checks": {}
+    },
+    "mapping_version": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "mapping_id": { "type": "uuid", "nullable": false, "default": null },
+        "version": { "type": "int", "nullable": false, "default": null },
+        "source": { "type": "text", "nullable": false, "default": null },
+        "compiled_js": { "type": "text", "nullable": true, "default": null },
+        "source_map": { "type": "text", "nullable": true, "default": null },
+        "sdk_version": { "type": "text", "nullable": false, "default": null },
+        "source_hash": { "type": "text", "nullable": false, "default": null },
+        "status": { "type": "text", "nullable": false, "default": null },
+        "notes": { "type": "text", "nullable": true, "default": null },
+        "created_by": { "type": "uuid", "nullable": false, "default": null },
+        "created_at": { "type": "timestamptz", "nullable": false, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [],
+      "checks": { "status": ["draft", "published"] }
+    },
+    "mapping_test_case": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "mapping_id": { "type": "uuid", "nullable": false, "default": null },
+        "name": { "type": "text", "nullable": false, "default": null },
+        "input_blob_key": { "type": "text", "nullable": false, "default": null },
+        "ctx_fixture": { "type": "jsonb", "nullable": false, "default": null },
+        "expected_blob_key": { "type": "text", "nullable": false, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [],
+      "checks": {}
+    },
+    "translation_rule": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "from_editype": { "type": "text", "nullable": false, "default": null },
+        "from_message_type": { "type": "text", "nullable": false, "default": null },
+        "alt": { "type": "text", "nullable": false, "default": "''" },
+        "from_partner_id": { "type": "uuid", "nullable": true, "default": null },
+        "from_group_id": { "type": "uuid", "nullable": true, "default": null },
+        "to_partner_id": { "type": "uuid", "nullable": true, "default": null },
+        "to_group_id": { "type": "uuid", "nullable": true, "default": null },
+        "mapping_id": { "type": "uuid", "nullable": false, "default": null },
+        "pinned_version_id": { "type": "uuid", "nullable": true, "default": null },
+        "priority": { "type": "int", "nullable": false, "default": "0" },
+        "active": { "type": "bool", "nullable": false, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [],
+      "checks": {}
+    },
+    "code_list": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "code": { "type": "text", "nullable": false, "default": null },
+        "name": { "type": "text", "nullable": false, "default": null },
+        "columns": { "type": "text[]", "nullable": false, "default": null },
+        "updated_at": { "type": "timestamptz", "nullable": false, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [],
+      "checks": {}
+    },
+    "code_list_entry": {
+      "columns": {
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "list_id": { "type": "uuid", "nullable": false, "default": null },
+        "key": { "type": "text", "nullable": false, "default": null },
+        "values": { "type": "jsonb", "nullable": false, "default": null }
+      },
+      "primaryKey": null,
+      "unique": [["list_id", "key"]],
+      "checks": {}
+    },
+    "channel": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "code": { "type": "text", "nullable": false, "default": null },
+        "name": { "type": "text", "nullable": false, "default": null },
+        "direction": { "type": "text", "nullable": false, "default": null },
+        "type": { "type": "text", "nullable": false, "default": null },
+        "settings": { "type": "jsonb", "nullable": false, "default": null },
+        "secret_ref": { "type": "text", "nullable": true, "default": null },
+        "schedule_cron": { "type": "text", "nullable": true, "default": null },
+        "timezone": { "type": "text", "nullable": false, "default": null },
+        "filename_template": { "type": "text", "nullable": true, "default": null },
+        "archive": { "type": "bool", "nullable": false, "default": null },
+        "active": { "type": "bool", "nullable": false, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [],
+      "checks": { "direction": ["in", "out"] }
+    },
+    "route": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "code": { "type": "text", "nullable": false, "default": null },
+        "name": { "type": "text", "nullable": false, "default": null },
+        "mode": { "type": "text", "nullable": false, "default": null },
+        "active": { "type": "bool", "nullable": false, "default": null },
+        "settings": { "type": "jsonb", "nullable": false, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [],
+      "checks": { "mode": ["translate", "passthrough"] }
+    },
+    "route_inbound": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "route_id": { "type": "uuid", "nullable": false, "default": null },
+        "channel_id": { "type": "uuid", "nullable": false, "default": null },
+        "editype": { "type": "text", "nullable": false, "default": null },
+        "message_type": { "type": "text", "nullable": true, "default": null },
+        "fixed_from_partner_id": { "type": "uuid", "nullable": true, "default": null },
+        "fixed_to_partner_id": { "type": "uuid", "nullable": true, "default": null },
+        "unknown_partner_policy": { "type": "text", "nullable": false, "default": null },
+        "seq": { "type": "int", "nullable": false, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [],
+      "checks": {}
+    },
+    "route_outbound": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "route_id": { "type": "uuid", "nullable": false, "default": null },
+        "channel_id": { "type": "uuid", "nullable": false, "default": null },
+        "editype": { "type": "text", "nullable": true, "default": null },
+        "message_type": { "type": "text", "nullable": true, "default": null },
+        "to_partner_id": { "type": "uuid", "nullable": true, "default": null },
+        "to_group_id": { "type": "uuid", "nullable": true, "default": null },
+        "test_indicator": { "type": "text", "nullable": true, "default": null },
+        "envelope_profile_id": { "type": "uuid", "nullable": true, "default": null },
+        "merge_policy": { "type": "jsonb", "nullable": false, "default": null },
+        "seq": { "type": "int", "nullable": false, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [],
+      "checks": {}
+    },
+    "audit_event": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "actor_id": { "type": "uuid", "nullable": false, "default": null },
+        "action": { "type": "text", "nullable": false, "default": null },
+        "entity_type": { "type": "text", "nullable": false, "default": null },
+        "entity_id": { "type": "uuid", "nullable": false, "default": null },
+        "before": { "type": "jsonb", "nullable": true, "default": null },
+        "after": { "type": "jsonb", "nullable": true, "default": null },
+        "at": { "type": "timestamptz", "nullable": false, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [],
+      "checks": {}
+    },
+    "config_bundle": {
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "version": { "type": "int", "nullable": false, "default": null },
+        "manifest": { "type": "jsonb", "nullable": false, "default": null },
+        "blob_key": { "type": "text", "nullable": false, "default": null },
+        "source_env": { "type": "text", "nullable": false, "default": null },
+        "created_by": { "type": "uuid", "nullable": false, "default": null },
+        "created_at": { "type": "timestamptz", "nullable": false, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [],
+      "checks": {}
+    },
+    "config_snapshot": {
+      "columns": {
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "version": { "type": "int", "nullable": false, "default": null },
+        "blob_key": { "type": "text", "nullable": false, "default": null },
+        "checksum": { "type": "text", "nullable": false, "default": null },
+        "created_at": { "type": "timestamptz", "nullable": false, "default": null }
+      },
+      "primaryKey": ["tenant_id", "version"],
+      "unique": [],
+      "checks": {}
+    }
+  },
+  "tenantScopeKeys": [
+    "partner",
+    "partner_group",
+    "envelope_profile",
+    "mapping",
+    "mapping_version",
+    "code_list",
+    "channel",
+    "route"
+  ]
+}
