@@ -1,6 +1,7 @@
 import { mkdir, open, readFile, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { Readable } from 'node:stream';
+import { SpurError } from '@spur/domain';
 import type { BlobMeta, BlobRef, BlobStore, Clock } from '@spur/ports';
 import {
   assertKey,
@@ -9,6 +10,7 @@ import {
   prepare,
   presign,
   readVerified,
+  type StoredMeta,
   storedMetaSchema,
 } from './blob-common.ts';
 import { SystemClock } from './clock.ts';
@@ -89,7 +91,7 @@ export class FolderBlobStore implements BlobStore {
       throw error;
     }
     if (metaText === '') throw notFound(key); // put still in progress
-    return readVerified(key, bytes, storedMetaSchema.parse(JSON.parse(metaText)), range);
+    return readVerified(key, bytes, parseStoredMeta(key, metaText), range);
   }
 
   async presignGet(key: string, ttlSeconds: number): Promise<string> {
@@ -105,4 +107,23 @@ export class FolderBlobStore implements BlobStore {
     await rm(this.#metaPath(key), { force: true });
     await rm(objectPath, { force: true });
   }
+}
+
+/** A corrupt or truncated metadata file is a real fault, reported as a SpurError. */
+function parseStoredMeta(key: string, metaText: string): StoredMeta {
+  let json: unknown;
+  try {
+    json = JSON.parse(metaText);
+  } catch {
+    throw corruptMeta(key, 'not valid JSON');
+  }
+  const parsed = storedMetaSchema.safeParse(json);
+  if (!parsed.success) throw corruptMeta(key, 'does not match the stored metadata schema');
+  return parsed.data;
+}
+
+function corruptMeta(key: string, reason: string): SpurError {
+  return new SpurError('INTERNAL', `Blob metadata file is corrupt: ${reason}`, {
+    details: { key },
+  });
 }

@@ -19,7 +19,7 @@ describe('REQ-BLOB-001 local blob stores', () => {
     const store = new MemoryBlobStore();
     await expect(
       store.put('k', new Uint8Array([1]), { ...meta, tenantId: '' }),
-    ).rejects.toMatchObject({ name: 'SpurError' });
+    ).rejects.toMatchObject({ name: 'SpurError', code: 'CONFIG_INVALID' });
   });
 
   it('REQ-BLOB-001 presigned URLs carry the operation and an expiry from the clock', async () => {
@@ -39,6 +39,25 @@ describe('REQ-BLOB-001 local blob stores', () => {
       await store.put('t/x/1', new Uint8Array([1, 2]), meta);
       await writeFile(join(root, 'meta', 't', 'x', '1.json'), '');
       await expect(store.get('t/x/1')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('REQ-BLOB-002 a corrupt or truncated folder metadata file fails with SpurError INTERNAL', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'spur-blob-'));
+    try {
+      const store = new FolderBlobStore({ root });
+      await store.put('t/x/2', new Uint8Array([1, 2]), meta);
+      const metaFile = join(root, 'meta', 't', 'x', '2.json');
+      for (const text of ['{"tenantId":"0190a', '{"tenantId":"t"}', 'null']) {
+        await writeFile(metaFile, text);
+        await expect(store.get('t/x/2')).rejects.toMatchObject({
+          name: 'SpurError',
+          code: 'INTERNAL',
+          details: { key: 't/x/2' },
+        });
+      }
     } finally {
       await rm(root, { recursive: true, force: true });
     }
