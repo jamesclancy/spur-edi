@@ -1,0 +1,12 @@
+[
+  {
+    "code": "PARSE_STRUCTURE",
+    "severity": "error",
+    "kind": "record.missing",
+    "message": "Mandatory record header occurs 0 times, at least 1 required",
+    "recordId": "header",
+    "nodePath": "header[1]",
+    "segment": 1,
+    "offset": 10
+  }
+]

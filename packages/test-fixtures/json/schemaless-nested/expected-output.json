@@ -1,0 +1,1 @@
+{"id":"A-1","count":3,"ok":true,"none":null,"tags":["x","y"],"mixed":[1,"two",false,null],"empty":[],"customer":{"name":"C","address":{"city":"Z","geo":{"lat":51.5,"lon":-0.12}}},"items":[{"sku":"S1","qty":2},{"sku":"S2","qty":1}],"single":[{"sku":"S3"}],"obj":{}}

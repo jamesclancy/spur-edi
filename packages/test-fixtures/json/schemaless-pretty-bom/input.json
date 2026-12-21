@@ -1,0 +1,6 @@
+﻿{
+  "#types": "clash",
+  "__proto__": {"x": "y"},
+  "name": "Ünïcödé \u00e9 \ud83d\ude00",
+  "big": 1e400
+}

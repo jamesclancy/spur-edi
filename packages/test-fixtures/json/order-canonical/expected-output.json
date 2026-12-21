@@ -1,0 +1,1 @@
+{"header":{"orderNumber":"PO-1","orderDate":"2026-12-21","buyer":{"id":"B-7","name":"ACME Buyer"}},"lines":[{"lineNumber":1,"item":"WIDGET-9","quantity":4},{"lineNumber":2,"item":"GADGET-3","quantity":12.5},{"lineNumber":3,"item":"DOOHICKEY-1","quantity":0.25}]}

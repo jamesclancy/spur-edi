@@ -1,0 +1,87 @@
+{
+  "rec": "json",
+  "f": {
+    "id": "A-1",
+    "count": "3",
+    "ok": "true",
+    "none": "",
+    "tags": [
+      "x",
+      "y"
+    ],
+    "mixed": [
+      "1",
+      "two",
+      "false",
+      ""
+    ],
+    "empty": [],
+    "#types": {
+      "count": "number",
+      "ok": "boolean",
+      "none": "null",
+      "mixed": "[nsbz]",
+      "items": "array",
+      "single": "array"
+    }
+  },
+  "c": [
+    {
+      "rec": "customer",
+      "f": {
+        "name": "C"
+      },
+      "c": [
+        {
+          "rec": "address",
+          "f": {
+            "city": "Z"
+          },
+          "c": [
+            {
+              "rec": "geo",
+              "f": {
+                "lat": "51.5",
+                "lon": "-0.12",
+                "#types": {
+                  "lat": "number",
+                  "lon": "number"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "rec": "items",
+      "f": {
+        "sku": "S1",
+        "qty": "2",
+        "#types": {
+          "qty": "number"
+        }
+      }
+    },
+    {
+      "rec": "items",
+      "f": {
+        "sku": "S2",
+        "qty": "1",
+        "#types": {
+          "qty": "number"
+        }
+      }
+    },
+    {
+      "rec": "single",
+      "f": {
+        "sku": "S3"
+      }
+    },
+    {
+      "rec": "obj",
+      "f": {}
+    }
+  ]
+}

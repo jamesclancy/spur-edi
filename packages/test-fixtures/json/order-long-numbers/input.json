@@ -1,0 +1,1 @@
+{"header":{"orderNumber":"PO-2","orderDate":"2026-12-21"},"lines":[{"lineNumber":1,"item":"BULK","quantity":12345678901234567890.123456789},{"lineNumber":2,"item":"TINY","quantity":1E-30},{"lineNumber":3,"item":"NEG","quantity":-0.000000000000000000001}]}
