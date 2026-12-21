@@ -14,8 +14,8 @@ The rest of the grammar screens. Developers publish a grammar draft after a conf
   - `packages/ui/src/markdown.tsx`: `parseMarkdown` (sanitised model: only http, https and mailto links, cut at 4,000 characters) and its React renderer;
   - test fixtures `apps/web/test/fixtures/grammars.ts` (overlay fixtures on the `packages/grammar-packs` ORDERS D.96A sample, `ORDERS_GLOBEX` over `ORDERS_D96A`) and the e2e pattern in `apps/web/e2e/grammars.spec.ts`, which answers the grammar operations with `page.route` because the WP-008 mock grammar bodies are placeholders.
 - WP-506: shell, typed documents, `RoleGate`, Playwright and axe setup.
-- Open: Q-151 (who may open the grammar screens; follow the reading PR #47 takes: routes open to every member, read-only below Developer). Q-170 (publish with unsaved editor changes; take its conservative reading).
-- Decided: Q-030 point 3 (REQ-GRM-019 belongs to the grammar screens).
+- Open: Q-151 (who may open the grammar screens; follow the reading PR #47 takes: routes open to every member, read-only below Developer).
+- Decided: Q-030 point 3 (REQ-GRM-019 belongs to the grammar screens), Q-170 (Publish is disabled while the editor has unsaved changes, with a hint to save first; nothing is saved implicitly).
 - No new dependency.
 
 ## Deliverables
