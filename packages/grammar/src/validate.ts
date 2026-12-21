@@ -1,0 +1,184 @@
+// Grammar loader front door (REQ-GRM-001): every grammar, YAML or JSON, is checked
+// against schema/grammar.v1.json here. Pure: no I/O (REQ-CON-002).
+import { SpurError } from '@spur/domain';
+import { Ajv2020, type ErrorObject } from 'ajv/dist/2020.js';
+import { parseDocument } from 'yaml';
+import grammarSchema from '../schema/grammar.v1.json' with { type: 'json' };
+import type { GrammarDocument, GrammarIssue, StructureNode } from './types.ts';
+
+export { grammarSchema };
+
+export type GrammarFormat = 'yaml' | 'json';
+
+/** Keyword reported when a structure node references a record missing from `records`. */
+export const RECORD_EXISTS_KEYWORD = 'recordExists';
+/** Keyword reported when `max` is less than `min` (structure nodes and field lengths). */
+export const MAX_AT_LEAST_MIN_KEYWORD = 'maxAtLeastMin';
+
+// Absolute URI per RFC 3986: a scheme, a colon, then no whitespace.
+const URI = /^[A-Za-z][A-Za-z0-9+.-]*:\S+$/;
+const isUri = (value: string): boolean => URI.test(value);
+
+const ajv = new Ajv2020({
+  allErrors: true,
+  strict: true,
+  strictTypes: false,
+  strictRequired: false,
+});
+ajv.addFormat('uri', { type: 'string', validate: isUri });
+const validateSchema = ajv.compile(grammarSchema);
+
+const escapePointer = (token: string): string => token.replace(/~/g, '~0').replace(/\//g, '~1');
+
+function toIssue(error: ErrorObject): GrammarIssue {
+  let path = error.instancePath;
+  const params = error.params as Record<string, unknown>;
+  // Point at the offending key itself, not at its parent object.
+  if (error.keyword === 'required' && typeof params.missingProperty === 'string') {
+    path = `${path}/${escapePointer(params.missingProperty)}`;
+  } else if (
+    error.keyword === 'additionalProperties' &&
+    typeof params.additionalProperty === 'string'
+  ) {
+    path = `${path}/${escapePointer(params.additionalProperty)}`;
+  }
+  return { path, message: error.message ?? 'is invalid', keyword: error.keyword };
+}
+
+function schemaIssues(errors: readonly ErrorObject[]): GrammarIssue[] {
+  const seen = new Set<string>();
+  const issues: GrammarIssue[] = [];
+  for (const error of errors) {
+    // `if` only reports that a `then`/`else` branch failed; the branch error says why.
+    if (error.keyword === 'if') continue;
+    const issue = toIssue(error);
+    const key = `${issue.path}\u0000${issue.keyword}\u0000${issue.message}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    issues.push(issue);
+  }
+  return issues;
+}
+
+function checkMinMax(
+  min: number | undefined,
+  max: number | undefined,
+  path: string,
+  issues: GrammarIssue[],
+): void {
+  if (max !== undefined && max < (min ?? 0)) {
+    issues.push({
+      path: `${path}/max`,
+      message: 'must be greater than or equal to min',
+      keyword: MAX_AT_LEAST_MIN_KEYWORD,
+    });
+  }
+}
+
+const isBase = (doc: GrammarDocument): boolean => doc.extends === undefined || doc.extends === null;
+
+function checkStructure(
+  nodes: readonly StructureNode[],
+  base: string,
+  doc: GrammarDocument,
+  issues: GrammarIssue[],
+): void {
+  nodes.forEach((node, index) => {
+    const path = `${base}/${index}`;
+    // Structure min defaults to 0 and max to 1, so { min: 2 } alone is also invalid.
+    checkMinMax(node.min, node.max ?? 1, path, issues);
+    if (node.children !== undefined) {
+      checkStructure(node.children, `${path}/children`, doc, issues);
+    } else if (
+      // SPEC-Q-018: section 9's own example omits most records; this Q-007 rule still applies.
+      node.record !== undefined &&
+      doc.records !== undefined &&
+      !Object.hasOwn(doc.records, node.record) &&
+      isBase(doc)
+    ) {
+      issues.push({
+        path: `${path}/record`,
+        message: `must name a record defined in records (missing "${node.record}")`,
+        keyword: RECORD_EXISTS_KEYWORD,
+      });
+    }
+  });
+}
+
+/** Rules JSON Schema cannot express: max at least min, structure records defined (Q-007). */
+function semanticIssues(doc: GrammarDocument): GrammarIssue[] {
+  const issues: GrammarIssue[] = [];
+  if (doc.structure !== undefined) checkStructure(doc.structure, '/structure', doc, issues);
+  for (const [id, record] of Object.entries(doc.records ?? {})) {
+    (record.fields ?? []).forEach((field, i) => {
+      const fieldPath = `/records/${escapePointer(id)}/fields/${i}`;
+      checkMinMax(field.min, field.max, fieldPath, issues);
+      (field.composite ?? []).forEach((sub, j) => {
+        checkMinMax(sub.min, sub.max, `${fieldPath}/composite/${j}`, issues);
+      });
+    });
+  }
+  return issues;
+}
+
+function invalid(issues: GrammarIssue[]): SpurError {
+  return new SpurError(
+    'GRAMMAR_INVALID',
+    `Grammar document is invalid: ${issues.length} issue${issues.length === 1 ? '' : 's'}`,
+    { details: { issues } },
+  );
+}
+
+/**
+ * Validates an already-parsed value against grammar.v1.json only. Returns it typed, or throws
+ * SpurError GRAMMAR_INVALID with `details.issues`. Loaders use parseGrammar or validateGrammar.
+ */
+export function validateGrammarSchema(value: unknown): GrammarDocument {
+  if (!validateSchema(value)) throw invalid(schemaIssues(validateSchema.errors ?? []));
+  return value as unknown as GrammarDocument;
+}
+
+/**
+ * Validates an already-parsed value against grammar.v1.json and the rules the schema cannot
+ * express. Returns it typed, or throws SpurError GRAMMAR_INVALID with `details.issues`.
+ */
+export function validateGrammar(value: unknown): GrammarDocument {
+  const doc = validateGrammarSchema(value);
+  const issues = semanticIssues(doc);
+  if (issues.length > 0) throw invalid(issues);
+  return doc;
+}
+
+function parseText(text: string, format: GrammarFormat): unknown {
+  if (format === 'json') {
+    try {
+      return JSON.parse(text);
+    } catch (cause) {
+      throw new SpurError('GRAMMAR_INVALID', 'Grammar document is not valid JSON', {
+        cause,
+        details: { issues: [{ path: '', message: String(cause), keyword: 'json' }] },
+      });
+    }
+  }
+  const doc = parseDocument(text, { uniqueKeys: true, prettyErrors: true });
+  if (doc.errors.length > 0) {
+    const issues: GrammarIssue[] = doc.errors.map((e) => ({
+      path: '',
+      message: e.message,
+      keyword: 'yaml',
+    }));
+    throw new SpurError('GRAMMAR_INVALID', 'Grammar document is not valid YAML', {
+      details: { issues },
+    });
+  }
+  return doc.toJS({ maxAliasCount: 100 });
+}
+
+/**
+ * Parses a grammar document from YAML or JSON text and validates it (REQ-GRM-001).
+ * Throws SpurError GRAMMAR_INVALID whose `details.issues` lists `{ path, message, keyword }`,
+ * `path` being a JSON Pointer into the document.
+ */
+export function parseGrammar(text: string, format: GrammarFormat): GrammarDocument {
+  return validateGrammar(parseText(text, format));
+}
