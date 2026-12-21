@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { newId, type Role } from '@spur/domain';
 import { z } from 'zod';
 import { builder } from '../builder.ts';
+import { tenantIdOf } from '../context.ts';
 import type {
   ApiKeyRec,
   AuditEventRec,
@@ -10,13 +11,14 @@ import type {
   TenantRec,
   UserRec,
 } from '../records.ts';
+import { userOrNull } from '../sources/index.ts';
 import {
-  byId,
   connectionOf,
   DeletePayload,
   done,
   failed,
   mustGet,
+  notFound,
   page,
   pageArgs,
   payloadOf,
@@ -27,6 +29,10 @@ import {
   vocabEnum,
 } from './common.ts';
 import { presign, RunPayload, startRun } from './runs.ts';
+
+const throwNotFound = (what: string, id: string): never => {
+  throw notFound(what, id);
+};
 
 const ConfigChangeActionEnum = vocabEnum('ConfigChangeAction', ['create', 'update', 'delete']);
 
@@ -50,11 +56,13 @@ const Membership = builder.objectRef<MembershipRec>('Membership').implement({
   fields: (t) => ({
     tenant: t.field({
       type: Tenant,
-      resolve: (m, _, ctx) => mustGet(ctx.world.tenants, m.tenantId, 'Tenant'),
+      resolve: async (m, _, ctx) =>
+        (await ctx.loaders.tenant.load(m.tenantId)) ?? throwNotFound('Tenant', m.tenantId),
     }),
     user: t.field({
       type: User,
-      resolve: (m, _, ctx) => mustGet(ctx.world.users, m.userId, 'User'),
+      resolve: async (m, _, ctx) =>
+        (await ctx.loaders.user.load(m.userId)) ?? throwNotFound('User', m.userId),
     }),
     role: t.expose('role', { type: RoleEnum }),
   }),
@@ -64,11 +72,13 @@ const Me = builder.objectRef<{ userId: string }>('Me').implement({
   fields: (t) => ({
     user: t.field({
       type: User,
-      resolve: (m, _, ctx) => mustGet(ctx.world.users, m.userId, 'User'),
+      resolve: async (m, _, ctx) =>
+        (await ctx.loaders.user.load(m.userId)) ?? throwNotFound('User', m.userId),
     }),
     memberships: t.field({
       type: [Membership],
-      resolve: (m, _, ctx) => ctx.world.memberships.filter((x) => x.userId === m.userId),
+      // Q-070: every tenant of the caller, read before a tenant is chosen.
+      resolve: (m, _, ctx) => ctx.sources.identity.membershipsOfUser(m.userId),
     }),
   }),
 });
@@ -81,7 +91,7 @@ const ApiKey = builder.objectRef<ApiKeyRec>('ApiKey').implement({
     createdBy: t.field({
       type: User,
       nullable: true,
-      resolve: (k, _, ctx) => byId(ctx.world.users, k.createdById),
+      resolve: (k, _, ctx) => userOrNull(ctx, k.createdById),
     }),
     lastUsedAt: t.expose('lastUsedAt', { type: 'DateTime', nullable: true }),
     revokedAt: t.expose('revokedAt', { type: 'DateTime', nullable: true }),
@@ -107,7 +117,7 @@ const AuditEvent = builder.objectRef<AuditEventRec>('AuditEvent').implement({
     actor: t.field({
       type: User,
       nullable: true,
-      resolve: (e, _, ctx) => byId(ctx.world.users, e.actorId),
+      resolve: (e, _, ctx) => userOrNull(ctx, e.actorId),
     }),
     action: t.exposeString('action'),
     entityType: t.exposeString('entityType'),
@@ -138,10 +148,13 @@ const ConfigBundle = builder.objectRef<ConfigBundleRec>('ConfigBundle').implemen
     createdBy: t.field({
       type: User,
       nullable: true,
-      resolve: (b, _, ctx) => byId(ctx.world.users, b.createdById),
+      resolve: (b, _, ctx) => userOrNull(ctx, b.createdById),
     }),
     createdAt: t.expose('createdAt', { type: 'DateTime' }),
-    downloadUrl: t.string({ resolve: (b, _, ctx) => presign(ctx, `bundles/${b.id}`).url }),
+    downloadUrl: t.string({
+      authScopes: { admin: true },
+      resolve: (b, _, ctx) => presign(ctx, `bundles/${b.id}`).url,
+    }),
   }),
 });
 
@@ -209,8 +222,15 @@ const uploadKeyError = (key: string): UserErrorShape[] =>
     : [];
 
 builder.queryFields((t) => ({
-  me: t.field({ type: Me, resolve: (_, __, ctx) => ({ userId: ctx.principal.userId }) }),
+  me: t.field({
+    type: Me,
+    // Q-070: `me` works before a tenant is chosen, so it skips the Query type's viewer scope.
+    skipTypeScopes: true,
+    authScopes: { authenticated: true },
+    resolve: (_, __, ctx) => ({ userId: ctx.principal.userId }),
+  }),
   auditEvents: t.field({
+    authScopes: { admin: true },
     type: connectionOf(AuditEvent),
     args: { filter: t.arg({ type: AuditFilter }), ...pageArgs() },
     resolve: (_, { filter: f, ...args }, ctx) => {
@@ -227,21 +247,31 @@ builder.queryFields((t) => ({
     },
   }),
   members: t.field({
+    authScopes: { admin: true },
     type: connectionOf(Membership),
     description: "Members of the caller's tenant.",
     args: pageArgs(),
     resolve: (_, args, ctx) =>
       page(
         args,
-        ctx.world.memberships.filter((m) => m.tenantId === ctx.principal.tenantId),
+        ctx.world.memberships.filter((m) => m.tenantId === tenantIdOf(ctx)),
       ),
   }),
-  apiKeys: t.field({ type: [ApiKey], resolve: (_, __, ctx) => ctx.data.apiKeys }),
-  configBundles: t.field({ type: [ConfigBundle], resolve: (_, __, ctx) => ctx.data.configBundles }),
+  apiKeys: t.field({
+    authScopes: { admin: true },
+    type: [ApiKey],
+    resolve: (_, __, ctx) => ctx.data.apiKeys,
+  }),
+  configBundles: t.field({
+    authScopes: { admin: true },
+    type: [ConfigBundle],
+    resolve: (_, __, ctx) => ctx.data.configBundles,
+  }),
 }));
 
 builder.mutationFields((t) => ({
   exportConfig: t.field({
+    authScopes: { admin: true },
     type: ConfigBundlePayload,
     args: { scope: t.arg({ type: ConfigScopeInput, required: true }) },
     resolve: (_, { scope }, ctx) => {
@@ -270,11 +300,13 @@ builder.mutationFields((t) => ({
     },
   }),
   previewConfigImport: t.field({
+    authScopes: { admin: true },
     type: ConfigDiff,
     args: { uploadKey: t.arg.string({ required: true }) },
     resolve: (_, { uploadKey }) => previewImport(uploadKey),
   }),
   applyConfigImport: t.field({
+    authScopes: { admin: true },
     type: RunPayload,
     args: {
       uploadKey: t.arg.string({ required: true }),
@@ -294,6 +326,7 @@ builder.mutationFields((t) => ({
     },
   }),
   inviteUser: t.field({
+    authScopes: { admin: true },
     type: MembershipPayload,
     args: {
       email: t.arg.string({ required: true }),
@@ -309,22 +342,24 @@ builder.mutationFields((t) => ({
       }
       return done(
         'membership',
-        setMembership(ctx.world.memberships, ctx.principal.tenantId, user.id, role),
+        setMembership(ctx.world.memberships, tenantIdOf(ctx), user.id, role),
       );
     },
   }),
   setRole: t.field({
+    authScopes: { admin: true },
     type: MembershipPayload,
     args: { userId: t.arg.id({ required: true }), role: t.arg({ type: RoleEnum, required: true }) },
     resolve: (_, { userId, role }, ctx) => {
       mustGet(ctx.world.users, userId, 'User');
       return done(
         'membership',
-        setMembership(ctx.world.memberships, ctx.principal.tenantId, userId, role),
+        setMembership(ctx.world.memberships, tenantIdOf(ctx), userId, role),
       );
     },
   }),
   createApiKey: t.field({
+    authScopes: { admin: true },
     type: ApiKeySecret,
     args: { name: t.arg.string({ required: true }), scopes: t.arg.stringList({ required: true }) },
     resolve: (_, { name, scopes }, ctx) => {
@@ -349,6 +384,7 @@ builder.mutationFields((t) => ({
     },
   }),
   revokeApiKey: t.field({
+    authScopes: { admin: true },
     type: DeletePayload,
     args: { id: t.arg.id({ required: true }) },
     resolve: (_, { id }, ctx) => {

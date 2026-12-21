@@ -24,6 +24,7 @@ builder.queryFields((t) => ({
 
 builder.mutationFields((t) => ({
   resetCounter: t.field({
+    authScopes: { admin: true },
     type: CounterPayload,
     args: {
       key: t.arg.string({ required: true }),

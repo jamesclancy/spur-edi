@@ -205,6 +205,7 @@ builder.queryFields((t) => ({
 
 builder.mutationFields((t) => ({
   upsertPartner: t.field({
+    authScopes: { developer: true },
     type: PartnerPayload,
     args: { input: t.arg({ type: PartnerInput, required: true }) },
     resolve: (_, { input }, ctx) => {
@@ -229,6 +230,7 @@ builder.mutationFields((t) => ({
     },
   }),
   deletePartner: t.field({
+    authScopes: { developer: true },
     type: DeletePayload,
     args: { id: t.arg.id({ required: true }) },
     resolve: (_, { id }, ctx) => {
@@ -238,6 +240,7 @@ builder.mutationFields((t) => ({
     },
   }),
   upsertPartnerGroup: t.field({
+    authScopes: { developer: true },
     type: PartnerGroupPayload,
     args: { input: t.arg({ type: PartnerGroupInput, required: true }) },
     resolve: (_, { input }, ctx) => {
@@ -251,6 +254,7 @@ builder.mutationFields((t) => ({
     },
   }),
   upsertEnvelopeProfile: t.field({
+    authScopes: { developer: true },
     type: EnvelopeProfilePayload,
     args: { input: t.arg({ type: EnvelopeProfileInput, required: true }) },
     resolve: (_, { input }, ctx) => {

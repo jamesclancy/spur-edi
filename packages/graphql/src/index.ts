@@ -1,7 +1,19 @@
-export { type AuthScopes, builder, type Principal, type SpurContext } from './builder.ts';
+export {
+  type AuthScopes,
+  builder,
+  hasRole,
+  type Principal,
+  ROLE_RANK,
+  type SpurContext,
+} from './builder.ts';
+export { type ContextInput, createContext, emptyTenantData, tenantIdOf } from './context.ts';
+export * from './errors.ts';
 export { createMockWorld, FIXTURE_IDS, FIXTURE_NOW } from './mocks/fixtures.ts';
 export { type MockOperation, mockOperations } from './mocks/operations.ts';
 export type * from './records.ts';
 export { schema } from './schema/index.ts';
+export { uploadRole } from './schema/uploads.ts';
 export { emitSdl } from './sdl.ts';
-export { createStubContext, fixedClock } from './stub-context.ts';
+export * from './sources/index.ts';
+export { createMockSources } from './sources/mock.ts';
+export { createStubContext, fixedClock, STUB_PRINCIPAL } from './stub-context.ts';

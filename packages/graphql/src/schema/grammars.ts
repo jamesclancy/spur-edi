@@ -96,6 +96,7 @@ builder.queryFields((t) => ({
 
 builder.mutationFields((t) => ({
   saveGrammarDraft: t.field({
+    authScopes: { developer: true },
     type: GrammarPayload,
     args: { input: t.arg({ type: GrammarInput, required: true }) },
     resolve: (_, { input }, ctx) => {
@@ -120,6 +121,7 @@ builder.mutationFields((t) => ({
     },
   }),
   publishGrammar: t.field({
+    authScopes: { developer: true },
     type: GrammarPayload,
     args: { id: t.arg.id({ required: true }) },
     resolve: (_, { id }, ctx) => {
@@ -129,6 +131,7 @@ builder.mutationFields((t) => ({
     },
   }),
   parseSample: t.field({
+    authScopes: { developer: true },
     type: ParseResult,
     args: { grammarId: t.arg.id({ required: true }), uploadKey: t.arg.string({ required: true }) },
     resolve: (_, { grammarId }, ctx) => {

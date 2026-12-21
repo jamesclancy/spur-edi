@@ -205,6 +205,7 @@ builder.queryFields((t) => ({
 
 builder.mutationFields((t) => ({
   upsertTranslationRule: t.field({
+    authScopes: { developer: true },
     type: TranslationRulePayload,
     args: { input: t.arg({ type: TranslationRuleInput, required: true }) },
     resolve: (_, { input }, ctx) => {

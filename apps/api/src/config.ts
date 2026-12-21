@@ -1,0 +1,30 @@
+import { SpurError } from '@spur/domain';
+import { z } from 'zod';
+
+/** Environment of the API entry points, validated at the boundary (REQ-CON-003). */
+export const apiEnvSchema = z.object({
+  /** `production` turns GraphiQL off (REQ-API-006). */
+  SPUR_ENV: z.enum(['development', 'production']).default('development'),
+  /** Adapter set (REQ-ARC-002); `local` and `aws` need their adapters to have landed. */
+  SPUR_RUNTIME: z.enum(['aws', 'local', 'memory']).default('memory'),
+  PORT: z.coerce.number().int().min(0).max(65_535).default(4000),
+  HOST: z.string().min(1).default('127.0.0.1'),
+  /** Connection as spur_app, for example `postgres://spur_app:...@127.0.0.1:5432/spur`. */
+  SPUR_DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'A postgres:// URL'),
+  SPUR_OIDC_ISSUER: z.url().default('http://localhost:8080/spur-local'),
+  SPUR_OIDC_AUDIENCE: z.string().min(1).default('spur-api'),
+  SPUR_OIDC_JWKS_URI: z.url().optional(),
+});
+export type ApiEnv = z.infer<typeof apiEnvSchema>;
+
+export function parseApiEnv(env: Record<string, string | undefined>): ApiEnv {
+  const parsed = apiEnvSchema.safeParse(env);
+  if (!parsed.success) {
+    // Paths and messages only: an env value can hold a password.
+    const problems = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+    throw new SpurError('CONFIG_INVALID', `Invalid API environment: ${problems.join('; ')}`, {
+      details: { problems },
+    });
+  }
+  return parsed.data;
+}

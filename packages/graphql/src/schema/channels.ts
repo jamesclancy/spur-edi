@@ -99,6 +99,7 @@ builder.queryFields((t) => ({
 
 builder.mutationFields((t) => ({
   upsertChannel: t.field({
+    authScopes: { developer: true },
     type: ChannelPayload,
     args: { input: t.arg({ type: ChannelInput, required: true }) },
     resolve: (_, { input }, ctx) => {
@@ -121,6 +122,7 @@ builder.mutationFields((t) => ({
     },
   }),
   setChannelSecret: t.field({
+    authScopes: { admin: true },
     type: ChannelPayload,
     args: {
       channelId: t.arg.id({ required: true }),
@@ -136,6 +138,7 @@ builder.mutationFields((t) => ({
     },
   }),
   testChannel: t.field({
+    authScopes: { developer: true },
     type: ChannelTestResult,
     args: { id: t.arg.id({ required: true }) },
     resolve: (_, { id }, ctx) => {

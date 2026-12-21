@@ -103,6 +103,7 @@ builder.queryFields((t) => ({
 
 builder.mutationFields((t) => ({
   upsertCodeList: t.field({
+    authScopes: { developer: true },
     type: CodeListPayload,
     args: { input: t.arg({ type: CodeListInput, required: true }) },
     resolve: (_, { input }, ctx) => {
@@ -122,6 +123,7 @@ builder.mutationFields((t) => ({
     },
   }),
   importCodeListCsv: t.field({
+    authScopes: { developer: true },
     type: CodeListPayload,
     args: {
       codeListId: t.arg.id({ required: true }),

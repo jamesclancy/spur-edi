@@ -33,3 +33,23 @@ export function verifyApiKey(rawKey: string, keyHash: string): boolean {
   const actual = scryptSync(rawKey, salt, expected.length, { N: n, r, p });
   return timingSafeEqual(actual, expected);
 }
+
+const KEY_WITH_ID = /^spur_([0-9a-f]{32})([A-Za-z0-9_-]{43})$/;
+
+/**
+ * A new raw API key that names its row: `spur_<row id, 32 hex><32 random bytes, base64url>`.
+ * Hashes are salted, so a key cannot be found by its hash; the id finds the row, and the
+ * salted hash of the whole key proves it (REQ-SEC-005). SPEC-Q-118
+ */
+export function generateApiKeyFor(id: string): string {
+  const hex = id.replaceAll('-', '').toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(hex)) throw new TypeError('API key id must be a UUID');
+  return `${PREFIX}${hex}${randomBytes(32).toString('base64url')}`;
+}
+
+/** The row id named by a raw key from `generateApiKeyFor`, or null for any other string. */
+export function apiKeyIdOf(rawKey: string): string | null {
+  const hex = KEY_WITH_ID.exec(rawKey)?.[1];
+  if (hex === undefined) return null;
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
