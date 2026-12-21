@@ -1,9 +1,10 @@
 import type { GrammarDocument } from '@spur/grammar';
 import * as fc from 'fast-check';
 import iconv from 'iconv-lite';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fixedLayout, type Slot } from '../src/codecs/fixed/layout.ts';
 import { fillValue, stripValue } from '../src/codecs/fixed/pad.ts';
+import { headOf, tokenizeFixed } from '../src/codecs/fixed/reader.ts';
 import {
   CodecRegistry,
   createCodecRegistry,
@@ -15,6 +16,8 @@ import {
   serializeDocument,
   treeEquals,
 } from '../src/index.ts';
+import { buildTree } from '../src/structure/tree-builder.ts';
+import { MAX_TREE_NODES } from '../src/tree/schema.ts';
 import { fixedDoc, fixedGrammar } from './fixed-grammar.ts';
 
 const registry = new CodecRegistry().register(fixedCodec);
@@ -192,6 +195,90 @@ describe('fixed-width codec (WP-105)', () => {
       ['PARSE_SYNTAX', 'error', 2],
     ]);
     expect(parsed.issues[0]?.message).toContain('longer');
+  });
+
+  it('REQ-GRM-005 a line far longer than its layout is reported without splitting the whole line', () => {
+    const extra = 2_000_000;
+    const input = `${hdr()}${'A'.repeat(extra)}\n${lin(1, 'WIDGET-9', '4')}\n`;
+    const from = vi.spyOn(Array, 'from');
+    try {
+      const parsed = parse(input);
+      // Only as many characters as the widest record layout are ever split out of a line.
+      const widest = Math.max(
+        ...from.mock.calls.map(([arg]) => (typeof arg === 'string' ? arg.length : 0)),
+        0,
+      );
+      expect(widest).toBeLessThanOrEqual(92);
+      expect(parsed.issues.map((i) => [i.code, i.severity, i.segment, i.offset])).toEqual([
+        ['PARSE_SYNTAX', 'error', 1, 0],
+      ]);
+      expect(parsed.issues[0]?.message).toContain(`has ${92 + extra} characters, longer`);
+      expect(parsed.tree.c?.[0]?.f).toMatchObject({
+        orderNumber: 'PO-1',
+        shipTo: { city: 'Springfield' },
+      });
+    } finally {
+      from.mockRestore();
+    }
+  });
+
+  it('REQ-GRM-005 headOf splits only the first code points and counts the rest', () => {
+    const text = `a\u{1F600}b${'c'.repeat(1_000_000)}`;
+    const head = headOf(text, 3);
+    expect(head.chars).toEqual(['a', '\u{1F600}', 'b']);
+    expect(head.length).toBe(1_000_003);
+    // A lone surrogate counts as one code point, as Array.from counts it.
+    expect(headOf('\uD800x\uDC00', 5)).toEqual({ chars: ['\uD800', 'x', '\uDC00'], length: 3 });
+  });
+
+  it('REQ-CON-003 SPEC-Q-122 input whose tree would pass the node cap stops with line and offset', () => {
+    const grammar = fixedGrammar();
+    const lines = [hdr(), ...Array.from({ length: 10 }, (_, i) => lin(i + 1, 'X', '1'))];
+    const input = latin1(`${lines.join('\n')}\n`);
+    // Root, HDR, then two nodes (LINES group and LIN) per line: a cap of 9 takes three lines.
+    const tokens = tokenizeFixed(input, fixedLayout(grammar.grammar), {
+      maxNodes: 9,
+      maxIssues: 100,
+    });
+    const built = buildTree(grammar, tokens.records);
+    expect(built.tree.c).toHaveLength(4);
+    expect(tokens.issues).toEqual([
+      expect.objectContaining({
+        code: 'PARSE_STRUCTURE',
+        severity: 'error',
+        segment: 5,
+        offset: 92 + 1 + 3 * 31,
+      }),
+    ]);
+    expect(tokens.issues[0]?.message).toContain('more than 9 nodes');
+  });
+
+  it('REQ-CON-003 SPEC-Q-183 codec issues are bounded and stop tokenizing with line and offset', () => {
+    const grammar = withLength('warn');
+    const lines = [hdr(), ...Array.from({ length: 10 }, (_, i) => `${lin(i + 1, 'X', '1')}XX`)];
+    const input = latin1(`${lines.join('\n')}\n`);
+    const tokens = tokenizeFixed(input, fixedLayout(grammar.grammar), {
+      maxNodes: 1000,
+      maxIssues: 3,
+    });
+    const built = buildTree(grammar, tokens.records);
+    expect(built.tree.c).toHaveLength(4);
+    expect(tokens.issues.map((i) => [i.code, i.severity, i.segment])).toEqual([
+      ['PARSE_SYNTAX', 'warning', 2],
+      ['PARSE_SYNTAX', 'warning', 3],
+      ['PARSE_SYNTAX', 'warning', 4],
+      ['PARSE_STRUCTURE', 'error', 5],
+    ]);
+    expect(tokens.issues[3]?.offset).toBe(92 + 1 + 3 * 33);
+    expect(tokens.issues[3]?.message).toContain('more than 3 issues');
+  });
+
+  it('REQ-CON-003 SPEC-Q-122 the default node cap is the tree contract cap', () => {
+    const grammar = fixedGrammar();
+    const tokens = tokenizeFixed(latin1(ORDER), fixedLayout(grammar.grammar));
+    expect([...tokens.records]).toHaveLength(3);
+    expect(tokens.issues).toEqual([]);
+    expect(MAX_TREE_NODES).toBe(1_000_000);
   });
 
   it('AC4 REQ-GRM-010 a value longer than its field is SERIALIZE_INVALID naming the record and field', () => {
@@ -483,6 +570,27 @@ describe('fixed-width layout (WP-105)', () => {
     expect(() => fixedLayout(doc((d) => ({ ...d, records })))).toThrow(
       expect.objectContaining({ code: 'GRAMMAR_INVALID' }),
     );
+  });
+
+  it('REQ-CON-003 SPEC-Q-183 node bounds count the groups a record opens as their first record', () => {
+    const records = {
+      AAA: { fields: [{ id: 'a', type: 'AN' as const, start: 4, length: 2 }] },
+      BBB: { fields: [{ id: 'b', type: 'AN' as const, start: 4, length: 9 }] },
+      CCC: { fields: [] },
+    };
+    const structure = [
+      { record: 'AAA' },
+      {
+        group: 'G1',
+        children: [
+          { group: 'G2', children: [{ record: 'BBB' }, { record: 'AAA' }] },
+          { group: 'G3', children: [{ record: 'CCC' }] },
+        ],
+      },
+    ];
+    const layout = fixedLayout(doc((d) => ({ ...d, records, structure })));
+    expect(Object.fromEntries(layout.nodeBound)).toEqual({ AAA: 1, BBB: 3, CCC: 2 });
+    expect(layout.maxWidth).toBe(12);
   });
 
   it('SPEC-Q-162 defaults: pad space, left aligned, record id from the record key; cached per grammar', () => {
