@@ -1,0 +1,16 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<acme:Order xmlns:acme="urn:example:acme:order:v1">
+  <acme:Header id="PO-4">
+    <acme:Date>2026-12-24</acme:Date>
+    <acme:Buyer gln="5412345000013">
+      <acme:Name>ACME Buyer</acme:Name>
+    </acme:Buyer>
+  </acme:Header>
+  <acme:Line number="1">
+    <acme:Item>WIDGET-9</acme:Item>
+    <acme:Quantity>3</acme:Quantity>
+  </acme:Line>
+  <acme:Note>
+    <acme:Text>  keeps its spaces  </acme:Text>
+  </acme:Note>
+</acme:Order>

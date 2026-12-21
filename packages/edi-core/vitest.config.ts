@@ -20,6 +20,8 @@ export default mergeConfig(spurTestConfig({ coverageThreshold: 90 }), {
         'src/codecs/fixed/**': { lines: 90, branches: 90 },
         // Section 18 (WP-109 AC9): 90% lines and branches for the X12 codec module.
         'src/codecs/x12/**': { lines: 90, branches: 90 },
+        // Section 18 (WP-107 AC8): 90% lines and branches for the XML codec module.
+        'src/codecs/xml/**': { lines: 90, branches: 90 },
       },
     },
   },
