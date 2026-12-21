@@ -1,0 +1,114 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "semicolons": "always"
+    }
+  },
+  "markdown": {
+    "formatter": { "enabled": false },
+    "linter": { "enabled": false }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "suspicious": {
+        "noExplicitAny": "error"
+      },
+      "style": {
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "patterns": [
+              {
+                "group": ["@aws-sdk/*", "@aws-sdk/**"],
+                "message": "AWS SDK imports live only in packages/adapters-aws and infra/ (AGENTS.md)."
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "plugins": [
+    {
+      "path": "./plugins/no-date-now.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "**",
+        "!packages/adapters-*/**",
+        "!**/*.test.*",
+        "!**/*.spec.*",
+        "!**/test/**",
+        "!**/__tests__/**"
+      ]
+    }
+  ],
+  "overrides": [
+    {
+      "includes": [
+        "packages/domain/**",
+        "packages/edi-core/**",
+        "packages/grammar/**",
+        "packages/mapping-sdk/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "node:fs": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "node:fs/promises": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "node:net": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "node:http": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "node:https": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "node:child_process": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "node:dgram": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "node:dns": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "node:tls": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "node:worker_threads": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "fs": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "fs/promises": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "net": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "http": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "https": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "child_process": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "dgram": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "dns": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "tls": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002).",
+                  "worker_threads": "No I/O in domain, edi-core, grammar or mapping-sdk (REQ-CON-002)."
+                },
+                "patterns": [
+                  {
+                    "group": ["@aws-sdk/*", "@aws-sdk/**"],
+                    "message": "AWS SDK imports live only in packages/adapters-aws and infra/ (AGENTS.md)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/adapters-aws/**", "infra/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": "off"
+          }
+        }
+      }
+    }
+  ]
+}
