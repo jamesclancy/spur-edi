@@ -175,9 +175,7 @@ describe('REQ-CH-004 write-only secret fields', () => {
   ]);
 
   it('REQ-CH-004 a secret input never shows a stored value', () => {
-    render(
-      <SchemaForm schema={secrets} label="Secret" value={{ password: 'stored-value' }} />,
-    );
+    render(<SchemaForm schema={secrets} label="Secret" value={{ password: 'stored-value' }} />);
     const input = screen.getByLabelText(/^Password/) as HTMLInputElement;
     expect(input.type).toBe('password');
     expect(input.value).toBe('');
@@ -200,9 +198,9 @@ describe('REQ-WEB-009 JSON Schema helpers', () => {
   it('REQ-WEB-009 classifies nodes', () => {
     expect(kindOf({ anyOf: [{ type: 'string' }, { type: 'null' }] })).toBe('string');
     expect(kindOf({ type: 'object' })).toBe('json');
-    expect(kindOf({ type: 'array', items: { anyOf: [{ type: 'string' }, { type: 'number' }] } })).toBe(
-      'json',
-    );
+    expect(
+      kindOf({ type: 'array', items: { anyOf: [{ type: 'string' }, { type: 'number' }] } }),
+    ).toBe('json');
     expect(kindOf({})).toBe('json');
     expect(humanize('connectTimeoutMs')).toBe('Connect timeout ms');
     expect(humanize('key_prefix')).toBe('Key prefix');
