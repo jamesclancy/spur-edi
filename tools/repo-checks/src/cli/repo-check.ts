@@ -1,8 +1,9 @@
 // Usage: node tools/repo-checks/src/cli/repo-check.ts
-// Runs package-json-check, todo-check and the verify pipeline and CI workflow checks
+// Runs package-json-check, todo-check, adr-check and the verify pipeline and CI workflow checks
 // against the repository that contains the current directory.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { checkAdrDirectory } from '../adr-check.ts';
 import { git } from '../git.ts';
 import { checkWorkspacePackageJsons } from '../package-json-check.ts';
 import { checkCiWorkflow, checkVerifyPipeline } from '../pipeline.ts';
@@ -16,6 +17,9 @@ const problems = [
   ...checkWorkspaceTodos(root).map(
     (f) => `todo-check: ${f.path}:${f.line}: marker without a WP-xxx or Q-xxx id: ${f.text}`,
   ),
+  ...checkAdrDirectory(join(root, 'specs/adr')).map(
+    (p) => `adr-check: specs/adr/${p.path}: ${p.problem}`,
+  ),
   ...checkVerifyPipeline(JSON.parse(read('package.json')), JSON.parse(read('turbo.json'))).map(
     (p) => `pipeline-check: ${p}`,
   ),
@@ -27,6 +31,6 @@ if (problems.length > 0) {
   process.exitCode = 1;
 } else {
   process.stdout.write(
-    'Repository checks passed: package.json files, markers, verify pipeline, CI workflow.\n',
+    'Repository checks passed: package.json files, markers, ADRs, verify pipeline, CI workflow.\n',
   );
 }
