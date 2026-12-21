@@ -34,6 +34,19 @@ export interface ChannelCtx {
   clock: Clock;
   logger: ChannelLogger;
   signal: AbortSignal;
+  /** Set by `pollChannel` for the poll's duration; absent outside a poll. */
+  poll?: PollScope;
+}
+
+/**
+ * Poll memory for adapters that list whole mail messages and yield their parts (WP-406): they
+ * remember messages they skip or leave, so a later poll does not download them again (Q-049).
+ */
+export interface PollScope {
+  isRemembered(remoteId: string, size?: number, modifiedAt?: Date): Promise<boolean>;
+  remember(remoteId: string, size?: number, modifiedAt?: Date): Promise<void>;
+  /** Counts a listed message skipped by the adapter in the poll summary. */
+  skipped(reason: 'empty' | 'sender' | 'filtered' | 'remembered'): void;
 }
 
 /** A file listed on a pull channel (section 11). */
@@ -49,8 +62,20 @@ export interface IncomingFile {
 /** A file handed to an outbound adapter by the deliver stage. */
 export interface OutgoingFile {
   artifactId: string;
+  /**
+   * Values of the REQ-CH-001 placeholders that the deliver stage knows, for templates an
+   * adapter renders at send time (the `smtp` subject, WP-406). SPEC-Q-131
+   */
+  templateValues?: {
+    partner?: string | undefined;
+    messageType?: string | undefined;
+    controlRef?: string | undefined;
+    businessRef?: string | undefined;
+  };
   /** Final remote name, already rendered from the filename template. */
   filename: string;
+  /** Media type of the bytes, when the deliver stage knows it (the `smtp` attachment). */
+  contentType?: string;
   size: number;
   /** Lower-case hex SHA-256 of the bytes. */
   sha256: string;

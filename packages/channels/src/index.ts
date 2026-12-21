@@ -10,6 +10,7 @@ export * from './http-in/settings.ts';
 export * from './http-out/adapter.ts';
 export * from './http-out/settings.ts';
 export * from './localdir/index.ts';
+export * from './mail/index.ts';
 export * from './poll.ts';
 export * from './registry.ts';
 export * from './s3/index.ts';
