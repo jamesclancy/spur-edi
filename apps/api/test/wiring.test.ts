@@ -13,6 +13,13 @@ describe('REQ-ARC-002 REQ-CON-003 API environment', () => {
       SPUR_RUNTIME: 'memory',
       PORT: 4000,
       SPUR_OIDC_AUDIENCE: 'spur-api',
+      SPUR_API_MAX_COST: 10_000,
+    });
+  });
+
+  it('REQ-API-007 the cost limit is configurable', () => {
+    expect(parseApiEnv({ SPUR_DATABASE_URL: DOWN, SPUR_API_MAX_COST: '2500' })).toMatchObject({
+      SPUR_API_MAX_COST: 2500,
     });
   });
 
