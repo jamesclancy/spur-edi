@@ -15,7 +15,9 @@
       "!packages/grammar/test/fixtures/valid/orders-section9.yaml",
       "!tools/repo-checks/test/lint-fixtures",
       "!apps/api/schema.graphql",
-      "!packages/graphql/test/*.graphql"
+      "!packages/graphql/test/*.graphql",
+      "!packages/test-fixtures/*/*/input.*",
+      "!packages/test-fixtures/*/*/expected-*"
     ]
   }
 }
