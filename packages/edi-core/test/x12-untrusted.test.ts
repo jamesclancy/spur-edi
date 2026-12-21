@@ -145,28 +145,40 @@ describe('X12 codec: streaming (WP-109)', () => {
     expect(result.interchanges[0]?.documents).toHaveLength(2);
     expect(iterator.next().value).toMatchObject({ id: 'ST', segment: 3 });
     expect(drain({ [Symbol.iterator]: () => iterator })).toBe(2 * 7 + 2 - 1);
+    // Single pass: a second loop shares the drained cursor.
+    expect(drain(result.records)).toBe(0);
   });
 
-  it('REQ-GRM-005 tokenizing holds less than four times the input at its peak', () => {
-    const gc = collector();
-    // About 6.5 MB; the source text is dropped so only the bytes stay alive.
-    const input = enc.encode(bigInterchange(4_000, 40));
-    gc();
-    const before = live();
-    const result = tokenizeX12(input, demoDoc);
-    // Live memory added by the tokenizer, sampled after a collection every 20,000 records.
-    let added = 0;
-    let count = 0;
-    for (const _ of result.records) {
-      if (++count % 20_000 === 0) {
-        gc();
+  it.each([
+    { sets: 2_000, lines: 40, shape: '44-segment sets, about 3.3 MB' },
+    { sets: 25_000, lines: 1, shape: '5-segment sets, about 1.9 MB' },
+  ])(
+    'REQ-GRM-005 tokenizing holds less than four times the input from the start ($shape)',
+    ({ sets, lines }) => {
+      const gc = collector();
+      // The source text is dropped so only the bytes stay alive.
+      const input = enc.encode(bigInterchange(sets, lines));
+      gc();
+      const before = live();
+      let added = 0;
+      const sample = (collect: boolean): void => {
+        if (collect) gc();
         added = Math.max(added, live() - before);
+      };
+      const result = tokenizeX12(input, demoDoc);
+      // Right after construction, then after the first record without and with a collection, then
+      // after a collection every 1,000 records.
+      sample(true);
+      let count = 0;
+      for (const _ of result.records) {
+        count++;
+        if (count === 1) sample(false);
+        if (count % 1_000 === 1) sample(true);
       }
-    }
-    gc();
-    added = Math.max(added, live() - before);
-    expect(result.issues).toEqual([]);
-    expect(count).toBe(4_000 * 44 + 4);
-    expect((input.length + added) / input.length).toBeLessThan(4);
-  });
+      sample(true);
+      expect(result.issues).toEqual([]);
+      expect(count).toBe(sets * (lines + 4) + 4);
+      expect((input.length + added) / input.length).toBeLessThan(4);
+    },
+  );
 });

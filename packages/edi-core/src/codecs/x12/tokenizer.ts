@@ -58,6 +58,14 @@ export const X12_ENVELOPE_TAGS: ReadonlySet<string> = new Set([
 ]);
 
 const TAG = /^[A-Z0-9]{2,3}$/;
+
+// The WHATWG TextDecoder is a global in Node 24; edi-core compiles without DOM or Node types.
+// ASCII bytes decode the same in UTF-8, into one-byte strings.
+const asciiDecoder = new (
+  globalThis as unknown as {
+    TextDecoder: new (label: 'utf-8') => { decode(b: Uint8Array): string };
+  }
+).TextDecoder('utf-8');
 const DIGITS = /^\d+$/;
 const CR = 0x0d;
 const LF = 0x0a;
@@ -102,8 +110,12 @@ export interface X12TokenizeResult extends TokenizeResult {
  *
  * `records` is a single-pass lazy iterable: segments are split as it is pulled, so tokenizing holds
  * the input and one segment at a time (REQ-GRM-005; the tree built from them is not counted,
- * SPEC-Q-191). Reading `issues` or `interchanges` before the
- * records are exhausted tokenizes the rest at once and keeps those records for the iterable.
+ * SPEC-Q-191).
+ *
+ * The iterable is single-pass: every iterator shares one cursor, so a second loop continues where
+ * the first stopped and yields nothing once the records are drained. Copy them into an array to
+ * read them twice. Reading `issues` or `interchanges` before the records are exhausted tokenizes
+ * the rest at once and keeps those records for the iterable.
  */
 export function tokenizeX12(
   input: Uint8Array,
@@ -176,8 +188,11 @@ class X12Tokenizer {
    */
   readonly #inTree: ReadonlySet<string>;
   readonly #charset: Charset;
-  /** The whole input as text when it is pure ASCII, so text offsets equal byte offsets. */
-  readonly #text: string | undefined;
+  /**
+   * True when the whole input is ASCII: segments are then decoded on their own by the fast
+   * decoder, and no text copy of the whole input is ever made (REQ-GRM-005, SPEC-Q-191).
+   */
+  readonly #ascii: boolean;
   readonly interchanges: InterchangeInfo[] = [];
   readonly issues: Issue[] = [];
   readonly #maxSegmentBytes: number;
@@ -207,7 +222,7 @@ class X12Tokenizer {
     this.#defs = recordDefs(grammar);
     this.#inTree = structureRecordIds(grammar);
     this.#charset = resolveCharset(grammar.syntax?.charset);
-    this.#text = input.every((b) => b < 0x80) ? decode(input, 'ISO-8859-1') : undefined;
+    this.#ascii = input.every((b) => b < 0x80);
   }
 
   /** Yields the record tokens in input order; issues and interchanges are complete at the end. */
@@ -420,9 +435,8 @@ class X12Tokenizer {
       if (terminator === LF && bodyEnd > start && input[bodyEnd - 1] === CR) bodyEnd--;
       let text: string;
       try {
-        text =
-          this.#text?.slice(start, bodyEnd) ??
-          decode(input.subarray(start, bodyEnd), this.#charset);
+        const body = input.subarray(start, bodyEnd);
+        text = this.#ascii ? asciiDecoder.decode(body) : decode(body, this.#charset);
       } catch {
         this.#syntax(`Segment ${number} is not valid ${this.#charset.id}`, start, number);
         continue;
