@@ -259,7 +259,7 @@ class X12Tokenizer {
     const start = this.#pos;
     const isa = readIsa(this.#input, start);
     if (!isa.ok) {
-      this.#envelope(isa.reason, 'ISA', this.#segments + 1, start);
+      this.#envelope(isa.reason, 'ISA', this.#segments + 1, start, true);
       this.#stopped = true;
       return;
     }
@@ -426,6 +426,7 @@ class X12Tokenizer {
           `Segment ${number} is longer than ${this.#maxSegmentBytes} bytes`,
           start,
           number,
+          true,
         );
         this.#stopped = true;
         return undefined;
@@ -480,6 +481,7 @@ class X12Tokenizer {
         `The input has more than ${MAX_TREE_NODES} segments`,
         segment.offset,
         segment.number,
+        true,
       );
       this.#stopped = true;
       return undefined;
@@ -530,6 +532,7 @@ class X12Tokenizer {
         { grammar: this.#grammar },
       ),
       trailer,
+      false,
     );
   }
 
@@ -554,12 +557,18 @@ class X12Tokenizer {
         { grammar: this.#grammar },
       ),
       trailer,
+      false,
     );
   }
 
   /** Keeps `issue`, or counts it into the summary once MAX_X12_ISSUES are kept (SPEC-Q-175). */
-  #report(issue: Issue, at: { readonly number: number; readonly offset: number }): void {
-    if (this.issues.length < MAX_X12_ISSUES) {
+  #report(
+    issue: Issue,
+    at: { readonly number: number; readonly offset: number },
+    stops: boolean,
+  ): void {
+    // The issue that stops reading is always kept, so the reason the rest was not read shows.
+    if (stops || this.issues.length < MAX_X12_ISSUES) {
       this.issues.push(issue);
       return;
     }
@@ -587,17 +596,25 @@ class X12Tokenizer {
     });
   }
 
-  #envelope(message: string, recordId: string, segment: number, offset: number): void {
+  #envelope(
+    message: string,
+    recordId: string,
+    segment: number,
+    offset: number,
+    stops = false,
+  ): void {
     this.#report(
       { code: 'ENVELOPE_INVALID', severity: 'error', message, recordId, segment, offset },
       { number: segment, offset },
+      stops,
     );
   }
 
-  #syntax(message: string, offset: number, segment: number): void {
+  #syntax(message: string, offset: number, segment: number, stops = false): void {
     this.#report(
       { code: 'PARSE_SYNTAX', severity: 'error', message, segment, offset },
       { number: segment, offset },
+      stops,
     );
   }
 }

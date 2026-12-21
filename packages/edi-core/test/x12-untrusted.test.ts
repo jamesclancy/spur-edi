@@ -91,6 +91,19 @@ describe('X12 codec: untrusted input (WP-109)', () => {
     });
   });
 
+  it('untrusted input: REQ-GRM-004 the reason reading stopped is kept past the issue limit', () => {
+    const tooLong = `ZLN*${'9'.repeat(70_000)}~`;
+    const input = enc.encode(`${HEAD}${'!!~'.repeat(MAX_X12_ISSUES + 5)}${tooLong}`);
+    const result = tokenizeX12(input, demoDoc);
+    drain(result.records);
+    expect(result.issues).toHaveLength(MAX_X12_ISSUES + 2);
+    expect(result.issues.at(-2)).toMatchObject({
+      code: 'PARSE_SYNTAX',
+      message: `Segment ${MAX_X12_ISSUES + 9} is longer than 65536 bytes`,
+    });
+    expect(result.issues.at(-1)?.message).toMatch(/^5 further issues were suppressed/);
+  });
+
   it('untrusted input: REQ-GRM-004 exactly the issue limit adds no summary', () => {
     // HEAD has no SE, GE or IEA, so the tokenizer adds three envelope issues at the end.
     const input = enc.encode(`${HEAD}${'!!~'.repeat(MAX_X12_ISSUES - 3)}`);
