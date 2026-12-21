@@ -1,0 +1,12 @@
+[
+  {
+    "code": "ENVELOPE_INVALID",
+    "severity": "error",
+    "kind": "envelope.countMismatch",
+    "message": "The count in trailer UNZ does not match the messages counted",
+    "recordId": "UNZ",
+    "nodePath": "UNZ[1]",
+    "segment": 13,
+    "offset": 240
+  }
+]

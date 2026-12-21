@@ -1,0 +1,12 @@
+[
+  {
+    "code": "ENVELOPE_INVALID",
+    "severity": "error",
+    "kind": "envelope.referenceMismatch",
+    "message": "The control reference in trailer UNZ does not match header UNB",
+    "recordId": "UNZ",
+    "nodePath": "UNZ[1]",
+    "segment": 13,
+    "offset": 240
+  }
+]

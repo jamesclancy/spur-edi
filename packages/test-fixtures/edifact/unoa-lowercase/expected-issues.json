@@ -1,0 +1,10 @@
+[
+  {
+    "code": "FIELD_INVALID",
+    "severity": "error",
+    "message": "Field 1004 of record BGM holds a character outside UNOA",
+    "recordId": "BGM",
+    "nodePath": "BGM[1]",
+    "field": "1004"
+  }
+]

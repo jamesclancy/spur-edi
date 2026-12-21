@@ -1,0 +1,10 @@
+[
+  {
+    "code": "ENVELOPE_INVALID",
+    "severity": "error",
+    "message": "UNB has no matching UNZ",
+    "recordId": "UNB",
+    "segment": 1,
+    "offset": 0
+  }
+]
