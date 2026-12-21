@@ -1,7 +1,9 @@
-import { type ClockLike, SpurError } from '@spur/domain';
-import type { SpurContext } from './builder.ts';
+import type { ClockLike } from '@spur/domain';
+import type { Principal, SpurContext } from './builder.ts';
+import { createContext } from './context.ts';
 import { createMockWorld, FIXTURE_IDS, FIXTURE_NOW } from './mocks/fixtures.ts';
 import type { World } from './records.ts';
+import { createMockSources } from './sources/mock.ts';
 
 /** A clock that always reads the same instant, so stub output is deterministic. */
 export function fixedClock(iso: string = FIXTURE_NOW): ClockLike {
@@ -9,21 +11,22 @@ export function fixedClock(iso: string = FIXTURE_NOW): ClockLike {
   return { now: () => new Date(millis) };
 }
 
+/** The first fixture user as admin of the first tenant. */
+export const STUB_PRINCIPAL: Readonly<Principal> = {
+  kind: 'user',
+  userId: FIXTURE_IDS.user[0],
+  tenantId: FIXTURE_IDS.tenant[0],
+  role: 'admin',
+};
+
 /**
- * A context with a fixed principal (the first fixture user, admin of the first tenant),
- * so the stub resolvers run without authentication (WP-501 replaces it).
+ * A context over the mock world with a fixed principal (admin of the first tenant unless
+ * another is given), so the stub resolvers run without authentication (`pnpm api:mock`).
  */
 export function createStubContext(
   world: World = createMockWorld(),
   clock: ClockLike = fixedClock(),
+  principal: Principal = { ...STUB_PRINCIPAL },
 ): SpurContext {
-  const tenantId = FIXTURE_IDS.tenant[0];
-  const data = world.data[tenantId];
-  if (data === undefined) throw new SpurError('INTERNAL', 'No mock data for the stub tenant');
-  return {
-    principal: { userId: FIXTURE_IDS.user[0], tenantId, role: 'admin' },
-    clock,
-    world,
-    data,
-  };
+  return createContext({ principal, clock, sources: createMockSources(world), world });
 }
