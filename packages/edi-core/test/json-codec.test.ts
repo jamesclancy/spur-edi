@@ -574,8 +574,7 @@ describe('JSON codec, schemaless (WP-106)', () => {
   });
 
   it('REQ-GRM-004 SPEC-Q-122 schemaless nesting is bound by MAX_TREE_DEPTH at the codec', () => {
-    const nested = (levels: number) =>
-      bytes(`${'{"a":'.repeat(levels)}1${'}'.repeat(levels)}`);
+    const nested = (levels: number) => bytes(`${'{"a":'.repeat(levels)}1${'}'.repeat(levels)}`);
     // MAX_TREE_DEPTH object members below the root: the deepest tree the contract accepts.
     const atLimit = parseJsonSchemaless(nested(MAX_TREE_DEPTH + 1));
     expect(atLimit.issues).toEqual([]);
