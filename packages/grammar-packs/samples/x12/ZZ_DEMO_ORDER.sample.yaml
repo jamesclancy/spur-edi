@@ -1,0 +1,257 @@
+# Sample grammar: the X12 envelope (ISA, GS, ST, SE, GE, IEA) around an invented,
+# fictional transaction set. Original work (REQ-GRM-012, D-10, ADR-012).
+# The body segments ZHD, ZLN and ZTT, their elements and their values are invented.
+# Nothing here is taken from an ASC X12 transaction set, segment or element dictionary,
+# or code list.
+grammar: 1
+editype: x12
+messageType: ZZ_DEMO_ORDER
+version: 1
+extends: null
+title: Demo order (fictional X12 transaction set)
+description: |
+  **Fictional** transaction set for samples and tests only. It is not an ASC X12
+  transaction set. The envelope (ISA, GS, ST, SE, GE, IEA) follows the X12 syntax; the
+  body segments `ZHD` (header), `ZLN` (line) and `ZTT` (totals) are invented.
+usage: optional
+example: "ST*ZZ1*0001~ZHD*DEMO-1*20261221~ZLN*1*SKU:ACME-42*3~ZTT*1~SE*5*0001~"
+notes: Spur ships X12 envelope grammars only; customers import their own transaction sets (ADR-012).
+seeAlso:
+  - urn:spur:adr:012
+syntax:
+  separators: { segment: "~", element: "*", component: ":", repetition: "^" }
+  decimalMark: "."
+  strictness: { unknownRecord: error, length: error, mandatory: error, codes: warn }
+envelope: { kind: x12, documentStart: ST, documentEnd: SE }
+structure:
+  - { record: ISA, min: 1, max: 1 }
+  - group: FUNCTIONAL_GROUP
+    title: Functional group
+    description: One GS..GE group of transaction sets.
+    min: 1
+    max: 99999
+    children:
+      - { record: GS, min: 1, max: 1 }
+      - group: TRANSACTION_SET
+        title: Transaction set
+        description: One ST..SE transaction set holding one fictional demo order.
+        usage: required
+        example: "ST*ZZ1*0001~ ... ~SE*5*0001~"
+        min: 1
+        max: 999999
+        children:
+          - { record: ST, min: 1, max: 1 }
+          - { record: ZHD, min: 1, max: 1 }
+          - group: ZLN_LOOP
+            title: Order lines
+            description: One invented ZLN line per ordered item.
+            min: 1
+            max: 9999
+            children:
+              - { record: ZLN, min: 1, max: 1 }
+          - { record: ZTT, min: 1, max: 1 }
+          - { record: SE, min: 1, max: 1 }
+      - { record: GE, min: 1, max: 1 }
+  - { record: IEA, min: 1, max: 1 }
+records:
+  ISA:
+    title: Interchange header
+    description: Fixed-width interchange header. Its element widths define the separators.
+    fields:
+      - { id: ISA01, title: Authorization qualifier, type: ID, min: 2, max: 2, req: true }
+      - { id: ISA02, title: Authorization value, type: AN, min: 10, max: 10, req: true }
+      - { id: ISA03, title: Security qualifier, type: ID, min: 2, max: 2, req: true }
+      - { id: ISA04, title: Security value, type: AN, min: 10, max: 10, req: true }
+      - { id: ISA05, title: Sender id qualifier, type: ID, min: 2, max: 2, req: true }
+      - { id: ISA06, title: Sender id, type: AN, min: 15, max: 15, req: true }
+      - { id: ISA07, title: Receiver id qualifier, type: ID, min: 2, max: 2, req: true }
+      - { id: ISA08, title: Receiver id, type: AN, min: 15, max: 15, req: true }
+      - { id: ISA09, title: Interchange date, type: DT, min: 6, max: 6, format: YYMMDD, req: true }
+      - { id: ISA10, title: Interchange time, type: TM, min: 4, max: 4, format: HHMM, req: true }
+      - { id: ISA11, title: Repetition separator, type: AN, min: 1, max: 1, req: true }
+      - { id: ISA12, title: Interchange version, type: ID, min: 5, max: 5, req: true }
+      - {
+          id: ISA13,
+          title: Interchange control number,
+          type: N,
+          min: 9,
+          max: 9,
+          decimals: 0,
+          req: true,
+        }
+      - { id: ISA14, title: Acknowledgement requested, type: ID, min: 1, max: 1, req: true }
+      - { id: ISA15, title: Test or production flag, type: ID, min: 1, max: 1, req: true }
+      - { id: ISA16, title: Component separator, type: AN, min: 1, max: 1, req: true }
+  GS:
+    title: Functional group header
+    fields:
+      - { id: GS01, title: Functional group code, type: ID, min: 2, max: 2, req: true }
+      - { id: GS02, title: Application sender code, type: AN, min: 2, max: 15, req: true }
+      - { id: GS03, title: Application receiver code, type: AN, min: 2, max: 15, req: true }
+      - { id: GS04, title: Group date, type: DT, min: 8, max: 8, format: CCYYMMDD, req: true }
+      - { id: GS05, title: Group time, type: TM, min: 4, max: 8, format: HHMM, req: true }
+      - { id: GS06, title: Group control number, type: N, min: 1, max: 9, decimals: 0, req: true }
+      - { id: GS07, title: Responsible agency, type: ID, min: 1, max: 2, req: true }
+      - { id: GS08, title: Version, type: AN, min: 1, max: 12, req: true }
+  ST:
+    title: Transaction set header
+    fields:
+      - {
+          id: ST01,
+          title: Transaction set id,
+          type: ID,
+          min: 3,
+          max: 3,
+          req: true,
+          example: ZZ1,
+          notes: ZZ1 is the invented id of the demo set.,
+        }
+      - {
+          id: ST02,
+          title: Transaction set control number,
+          type: AN,
+          min: 4,
+          max: 9,
+          req: true,
+          example: "0001",
+        }
+  ZHD:
+    title: Demo order header (invented)
+    description: Invented segment. Carries the order number and order date of the fictional demo order.
+    usage: required
+    example: "ZHD*DEMO-1*20261221~"
+    fields:
+      - id: ZHD01
+        title: Demo order number
+        description: The buyer's number for the demo order. Invented element.
+        type: AN
+        min: 1
+        max: 22
+        req: true
+        usage: required
+        example: DEMO-1
+      - {
+          id: ZHD02,
+          title: Demo order date,
+          type: DT,
+          min: 8,
+          max: 8,
+          format: CCYYMMDD,
+          req: true,
+          usage: required,
+          example: "20261221",
+        }
+      - id: ZHD03
+        title: Old demo channel code
+        type: AN
+        max: 3
+        usage: not-used
+        deprecated: { reason: Kept to show the deprecated property; send nothing here. }
+  ZLN:
+    title: Demo order line (invented)
+    description: Invented segment. One ordered item of the demo order.
+    usage: required
+    example: "ZLN*1*SKU:ACME-42*3~"
+    fields:
+      - {
+          id: ZLN01,
+          title: Demo line number,
+          type: N,
+          min: 1,
+          max: 6,
+          decimals: 0,
+          req: true,
+          usage: required,
+          example: "1",
+        }
+      - id: ZLN02
+        title: Demo product reference
+        description: Invented composite. A reference kind, then the reference itself.
+        usage: required
+        example: "SKU:ACME-42"
+        req: true
+        composite:
+          - {
+              id: ZLN02-01,
+              title: Demo reference kind,
+              type: ID,
+              min: 1,
+              max: 3,
+              req: true,
+              example: SKU,
+              notes: "Invented values: SKU (seller item), BUY (buyer item).",
+            }
+          - {
+              id: ZLN02-02,
+              title: Demo reference,
+              type: AN,
+              min: 1,
+              max: 35,
+              req: true,
+              example: ACME-42,
+            }
+      - {
+          id: ZLN03,
+          title: Demo quantity,
+          type: R,
+          min: 1,
+          max: 15,
+          req: true,
+          usage: required,
+          example: "3",
+        }
+  ZTT:
+    title: Demo order totals (invented)
+    description: Invented segment. Number of ZLN lines in the demo order.
+    usage: required
+    example: "ZTT*1~"
+    fields:
+      - {
+          id: ZTT01,
+          title: Demo line count,
+          type: N,
+          min: 1,
+          max: 6,
+          decimals: 0,
+          req: true,
+          example: "1",
+        }
+  SE:
+    title: Transaction set trailer
+    fields:
+      - {
+          id: SE01,
+          title: Included segment count,
+          type: N,
+          min: 1,
+          max: 10,
+          decimals: 0,
+          req: true,
+        }
+      - { id: SE02, title: Transaction set control number, type: AN, min: 4, max: 9, req: true }
+  GE:
+    title: Functional group trailer
+    fields:
+      - {
+          id: GE01,
+          title: Included transaction set count,
+          type: N,
+          min: 1,
+          max: 6,
+          decimals: 0,
+          req: true,
+        }
+      - { id: GE02, title: Group control number, type: N, min: 1, max: 9, decimals: 0, req: true }
+  IEA:
+    title: Interchange trailer
+    fields:
+      - { id: IEA01, title: Included group count, type: N, min: 1, max: 5, decimals: 0, req: true }
+      - {
+          id: IEA02,
+          title: Interchange control number,
+          type: N,
+          min: 9,
+          max: 9,
+          decimals: 0,
+          req: true,
+        }

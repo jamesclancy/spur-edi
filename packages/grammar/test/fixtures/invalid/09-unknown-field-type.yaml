@@ -1,0 +1,16 @@
+grammar: 1
+editype: edifact
+messageType: TEST
+version: 1
+syntax:
+  separators: { segment: "'", element: "+" }
+  strictness: { codes: warn }
+structure:
+  - { record: BGM, min: 1, max: 1 }
+records:
+  BGM:
+    fields:
+      - { id: "1004", type: AN, max: 35 }
+      - id: C002
+        composite:
+          - { id: "1001", type: XX, max: 3 }

@@ -1,0 +1,117 @@
+# Sample grammar: an invented, generic fixed-width order. Original work.
+grammar: 1
+editype: fixed
+messageType: acme_order_v1
+version: 1
+extends: null
+title: ACME order (fixed width)
+description: |
+  Invented, generic fixed-width order file. Columns 1 to 3 hold the record id:
+  `HDR` for the order header, `LIN` for each item.
+usage: optional
+example: "HDRPO-1      20261221"
+notes: Shows the fixed-width extras recordId, start, length, pad and align. Columns are 1-based.
+seeAlso:
+  - urn:spur:wp:006
+syntax:
+  charset: ISO-8859-1
+  recordId: { start: 1, length: 3 }
+  decimalMark: "."
+  strictness: { unknownRecord: error, length: error, mandatory: error, codes: warn }
+structure:
+  - { record: HDR, min: 1, max: 1 }
+  - group: LINES
+    title: Order lines
+    description: One LIN record per ordered item.
+    usage: required
+    example: "LIN000001WIDGET-9    000000004"
+    min: 1
+    max: 9999
+    children:
+      - { record: LIN, min: 1, max: 1 }
+records:
+  HDR:
+    recordId: HDR
+    title: Order header
+    description: The first record of the file.
+    usage: required
+    example: "HDRPO-1      20261221"
+    fields:
+      - { id: recordType, title: Record id, type: ID, start: 1, length: 3, req: true }
+      - id: orderNumber
+        title: Order number
+        description: The buyer's order number, left aligned and padded with spaces.
+        type: AN
+        start: 4
+        length: 10
+        pad: " "
+        align: left
+        req: true
+        usage: required
+        example: PO-1
+      - {
+          id: orderDate,
+          title: Order date,
+          type: DT,
+          format: CCYYMMDD,
+          start: 14,
+          length: 8,
+          req: true,
+          usage: required,
+          example: "20261221",
+        }
+      - id: shipTo
+        title: Ship-to address
+        description: Street and city of the delivery address.
+        usage: recommended
+        example: "1 Main Street    Springfield"
+        composite:
+          - { id: street, title: Street, type: AN, start: 22, length: 35, pad: " ", align: left }
+          - { id: city, title: City, type: AN, start: 57, length: 35, pad: " ", align: left }
+      - id: legacyFlag
+        title: Legacy flag
+        type: AN
+        start: 92
+        length: 1
+        usage: not-used
+        deprecated: { reason: Kept for old files; always blank. }
+  LIN:
+    recordId: LIN
+    title: Order line
+    description: One ordered item.
+    usage: required
+    example: "LIN000001WIDGET-9    000000004"
+    fields:
+      - { id: recordType, title: Record id, type: ID, start: 1, length: 3, req: true }
+      - {
+          id: lineNumber,
+          title: Line number,
+          type: N,
+          decimals: 0,
+          start: 4,
+          length: 6,
+          pad: "0",
+          align: right,
+          req: true,
+        }
+      - {
+          id: item,
+          title: Item code,
+          type: AN,
+          start: 10,
+          length: 12,
+          pad: " ",
+          align: left,
+          req: true,
+        }
+      - {
+          id: quantity,
+          title: Quantity,
+          type: N,
+          decimals: 0,
+          start: 22,
+          length: 9,
+          pad: "0",
+          align: right,
+          req: true,
+        }

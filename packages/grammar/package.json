@@ -1,0 +1,36 @@
+{
+  "name": "@spur/grammar",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Grammar document schema (grammar.v1.json), TypeScript types and validator. No I/O.",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    },
+    "./schema/grammar.v1.json": "./schema/grammar.v1.json"
+  },
+  "files": [
+    "dist",
+    "schema"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:contract": "vitest run --config vitest.contract.config.ts"
+  },
+  "dependencies": {
+    "@spur/domain": "workspace:*",
+    "ajv": "catalog:",
+    "yaml": "catalog:"
+  },
+  "devDependencies": {
+    "@spur/tsconfig": "workspace:*",
+    "@vitest/coverage-v8": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

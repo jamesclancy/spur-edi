@@ -1,0 +1,94 @@
+# Sample grammar: an invented, generic CSV order. Original work.
+grammar: 1
+editype: csv
+messageType: acme_order_v1
+version: 1
+extends: null
+title: ACME order (CSV)
+description: |
+  Invented, generic order file. One `HDR` line per order, then one `LIN` line per item.
+  Column 1 holds the record id.
+usage: optional
+example: "HDR,PO-1,20261221,ACME Buyer|Springfield\nLIN,1,WIDGET-9,4,12.50"
+notes: Shows the CSV extras recordIdColumn, header, quote and delimiter.
+seeAlso:
+  - urn:spur:wp:006
+syntax:
+  charset: UTF-8
+  delimiter: ","
+  quote: '"'
+  header: false
+  recordIdColumn: 1
+  separators: { component: "|" }
+  decimalMark: "."
+  strictness: { unknownRecord: error, length: error, mandatory: error, codes: warn }
+structure:
+  - group: ORDER
+    title: Order
+    description: One order, its header line followed by its item lines.
+    usage: required
+    example: "HDR,PO-1,20261221,ACME Buyer|Springfield"
+    min: 1
+    max: 100000
+    children:
+      - { record: HDR, min: 1, max: 1 }
+      - { record: LIN, min: 1, max: 9999 }
+records:
+  HDR:
+    title: Order header
+    description: One per order. Starts a new order.
+    usage: required
+    example: "HDR,PO-1,20261221,ACME Buyer|Springfield"
+    fields:
+      - { id: recordType, title: Record id, type: ID, min: 3, max: 3, req: true, example: HDR }
+      - id: orderNumber
+        name: order_number
+        title: Order number
+        description: The buyer's order number.
+        type: AN
+        max: 35
+        req: true
+        usage: required
+        example: PO-1
+      - {
+          id: orderDate,
+          title: Order date,
+          type: DT,
+          format: CCYYMMDD,
+          req: true,
+          usage: required,
+          example: "20261221",
+        }
+      - id: buyer
+        title: Buyer
+        description: Buyer name and city, separated by `|`.
+        usage: recommended
+        example: "ACME Buyer|Springfield"
+        composite:
+          - { id: name, title: Buyer name, type: AN, max: 70, req: true, example: ACME Buyer }
+          - { id: city, title: Buyer city, type: AN, max: 35, example: Springfield }
+      - id: fax
+        title: Buyer fax number
+        type: AN
+        max: 20
+        usage: not-used
+        deprecated: { reason: Not read since version 1; leave empty. }
+  LIN:
+    title: Order line
+    description: One ordered item.
+    usage: required
+    example: "LIN,1,WIDGET-9,4,12.50"
+    fields:
+      - { id: recordType, title: Record id, type: ID, min: 3, max: 3, req: true, example: LIN }
+      - {
+          id: lineNumber,
+          title: Line number,
+          type: N,
+          decimals: 0,
+          max: 6,
+          req: true,
+          example: "1",
+        }
+      - { id: item, title: Item code, type: AN, max: 35, req: true, example: WIDGET-9 }
+      - { id: quantity, title: Quantity, type: R, max: 15, req: true, example: "4" }
+      - { id: unitPrice, title: Unit price, type: R, max: 15, decimals: 2, example: "12.50" }

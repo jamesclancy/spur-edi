@@ -1,0 +1,79 @@
+# Sample grammar: an invented, generic XML order. Original work.
+grammar: 1
+editype: xml
+messageType: acme_order_v1
+version: 1
+extends: null
+title: ACME order (XML)
+description: |
+  Invented, generic XML order. The `Order` root holds one `Header` and one `Line`
+  element per item. Attribute fields use `@name` ids.
+usage: optional
+example: '<acme:Order xmlns:acme="urn:example:acme:order:v1"><acme:Header id="PO-1"/></acme:Order>'
+notes: Shows the XML extras root, namespaces and attribute fields.
+seeAlso:
+  - urn:spur:wp:006
+syntax:
+  charset: UTF-8
+  root: Order
+  namespaces: { acme: "urn:example:acme:order:v1" }
+  decimalMark: "."
+  strictness: { unknownRecord: error, length: error, mandatory: error, codes: warn }
+structure:
+  - { record: Header, min: 1, max: 1 }
+  - group: Lines
+    title: Order lines
+    description: One Line element per ordered item.
+    usage: required
+    example: '<acme:Line number="1"><acme:Item>WIDGET-9</acme:Item></acme:Line>'
+    min: 1
+    max: 9999
+    children:
+      - { record: Line, min: 1, max: 1 }
+records:
+  Header:
+    title: Order header
+    description: Order number, date and buyer.
+    usage: required
+    example: '<acme:Header id="PO-1"><acme:Date>2026-12-21</acme:Date></acme:Header>'
+    fields:
+      - id: "@id"
+        title: Order number
+        description: The buyer's order number, as the `id` attribute.
+        type: AN
+        max: 35
+        req: true
+        usage: required
+        example: PO-1
+      - {
+          id: Date,
+          title: Order date,
+          type: DT,
+          format: CCYY-MM-DD,
+          req: true,
+          usage: required,
+          example: "2026-12-21",
+        }
+      - id: Buyer
+        title: Buyer
+        description: The buyer element, with a `gln` attribute and a `Name` child.
+        usage: recommended
+        example: '<acme:Buyer gln="5412345000013"><acme:Name>ACME Buyer</acme:Name></acme:Buyer>'
+        composite:
+          - { id: "@gln", title: Buyer GLN, type: AN, min: 13, max: 13, example: "5412345000013" }
+          - { id: Name, title: Buyer name, type: AN, max: 70, example: ACME Buyer }
+      - id: Fax
+        title: Buyer fax
+        type: AN
+        max: 20
+        usage: not-used
+        deprecated: { reason: No longer read. }
+  Line:
+    title: Order line
+    description: One ordered item.
+    usage: required
+    example: '<acme:Line number="1"><acme:Item>WIDGET-9</acme:Item><acme:Quantity>4</acme:Quantity></acme:Line>'
+    fields:
+      - { id: "@number", title: Line number, type: N, decimals: 0, max: 6, req: true, example: "1" }
+      - { id: Item, title: Item code, type: AN, max: 35, req: true, example: WIDGET-9 }
+      - { id: Quantity, title: Quantity, type: R, max: 15, req: true, example: "4" }

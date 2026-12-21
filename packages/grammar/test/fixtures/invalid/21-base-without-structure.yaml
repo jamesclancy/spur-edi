@@ -1,0 +1,11 @@
+grammar: 1
+editype: edifact
+messageType: TEST
+version: 1
+syntax:
+  separators: { segment: "'", element: "+" }
+  strictness: { codes: warn }
+records:
+  AAA:
+    fields:
+      - { id: "1", type: AN, max: 3 }

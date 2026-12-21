@@ -1,0 +1,27 @@
+{
+  "name": "@spur/grammar-packs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Grammar packs. For now one sample grammar per v1 editype, with a manifest of sources and checksums.",
+  "files": [
+    "samples"
+  ],
+  "exports": {
+    "./samples/*": "./samples/*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@spur/domain": "workspace:*",
+    "@spur/grammar": "workspace:*",
+    "@spur/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
