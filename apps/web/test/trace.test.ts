@@ -18,7 +18,7 @@ import {
 import { MOCK_TRACE, node } from './trace-fixture.ts';
 
 describe('WP-508 AC1 Lineage graph layout', () => {
-  it('REQ-WEB-007 AC1 Lineage graph places every trace node, laid out left to right by stage', () => {
+  it('REQ-API-011 AC1 Lineage graph places every trace node, laid out left to right by stage', () => {
     const visible = visibleLineage(MOCK_TRACE, new Set());
     expect(visible.nodes.map((n) => n.id).sort()).toEqual(MOCK_TRACE.nodes.map((n) => n.id).sort());
     expect(visible.edges).toEqual(MOCK_TRACE.edges);
