@@ -662,6 +662,9 @@ importers:
       '@spur/edi-core':
         specifier: workspace:*
         version: link:../edi-core
+      '@spur/grammar':
+        specifier: workspace:*
+        version: link:../grammar
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig

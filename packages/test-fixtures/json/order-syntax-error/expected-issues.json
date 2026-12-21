@@ -1,0 +1,23 @@
+[
+  {
+    "code": "PARSE_SYNTAX",
+    "severity": "error",
+    "message": "Invalid JSON at line 4, byte 46: expected ',' or '}'",
+    "segment": 4,
+    "offset": 46
+  },
+  {
+    "code": "PARSE_STRUCTURE",
+    "severity": "error",
+    "message": "Mandatory record header occurs 0 times, at least 1 required",
+    "recordId": "header",
+    "nodePath": "header[1]"
+  },
+  {
+    "code": "PARSE_STRUCTURE",
+    "severity": "error",
+    "message": "Mandatory group lines occurs 0 times, at least 1 required",
+    "recordId": "line",
+    "nodePath": "lines[1]"
+  }
+]
