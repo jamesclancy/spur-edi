@@ -41,6 +41,8 @@ export interface InboundChannelHarness {
   unreachableSettings?: Record<string, unknown>;
   /** Folder for `postAction: move`, as the settings spell it. */
   moveTo: string;
+  /** False when the type has no `move` post-action (`pop3`, `ses-in`); that test is skipped. */
+  supportsMove?: boolean;
   /** Drives the remote outside the adapter. Names are relative to the polled folder. */
   remote: {
     put(name: string, bytes: Uint8Array): Promise<void>;
@@ -194,7 +196,8 @@ export function describeInboundChannel(
       expect(await h.remote.names()).not.toContain('delete-me.edi');
     });
 
-    it('REQ-CH-002 post-action move moves the file after the store', async () => {
+    it('REQ-CH-002 post-action move moves the file after the store', async (ctx) => {
+      if (h.supportsMove === false) ctx.skip();
       await h.remote.put('move-me.edi', CONTRACT_BYTES);
       const { result } = await poll({ minAgeSeconds: 0, postAction: 'move', moveTo: h.moveTo });
       expect(result.received).toBe(1);
