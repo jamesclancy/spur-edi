@@ -8,6 +8,8 @@ declare module 'vitest' {
   export interface ProvidedContext {
     dynamoEndpoint: string;
     opensearchUrl: string;
+    s3Endpoint: string;
+    s3Credentials: { accessKeyId: string; secretAccessKey: string };
   }
 }
 
@@ -43,6 +45,35 @@ export function composeOpenSearch(): { image: string; environment: Record<string
   return { image: service.image, environment };
 }
 
+/** The local S3-compatible server of docker/compose.yaml: pinned image and command (WP-002). */
+export function composeS3(): { image: string; command: string[] } {
+  const service = composeServices().s3 as (ComposeService & { command?: unknown }) | undefined;
+  if (typeof service?.image !== 'string') throw new Error('docker/compose.yaml has no s3 image');
+  const command = Array.isArray(service.command) ? service.command.map(String) : [];
+  return { image: service.image, command };
+}
+
+// Placeholders for a throwaway container, not secrets.
+const S3_CREDENTIALS = { accessKeyId: 'testaccesskey', secretAccessKey: 'test-secret-key-1234' };
+
+function startS3(): Promise<StartedTestContainer> {
+  const { image, command } = composeS3();
+  return new GenericContainer(image)
+    .withEnvironment({
+      ROOT_ACCESS_KEY_ID: S3_CREDENTIALS.accessKeyId,
+      ROOT_SECRET_ACCESS_KEY: S3_CREDENTIALS.secretAccessKey,
+      VGW_REGION: 'us-east-1',
+      VGW_PORT: ':7070',
+      VGW_HEALTH: '/health',
+      VGW_QUIET: 'true',
+    })
+    .withCommand(command)
+    .withTmpFs({ '/data': 'rw' })
+    .withExposedPorts(7070)
+    .withWaitStrategy(Wait.forHttp('/health', 7070).forStatusCode(200))
+    .start();
+}
+
 function startDynamo(): Promise<StartedTestContainer> {
   return new GenericContainer(composeDynamoImage())
     .withCommand(['-jar', 'DynamoDBLocal.jar', '-inMemory', '-sharedDb'])
@@ -65,22 +96,28 @@ function startOpenSearch(): Promise<StartedTestContainer> {
 
 const containers: StartedTestContainer[] = [];
 
-// One DynamoDB Local (in memory) and one OpenSearch per run, started in parallel, each on a
-// random host port and configured as the local stack configures it.
+// One DynamoDB Local (in memory), one OpenSearch and one local S3 server per run, started in
+// parallel, each on a random host port and configured as the local stack configures it.
 export async function setup(project: TestProject): Promise<void> {
-  const results = await Promise.allSettled([startDynamo(), startOpenSearch()]);
+  const results = await Promise.allSettled([startDynamo(), startOpenSearch(), startS3()]);
   for (const r of results) if (r.status === 'fulfilled') containers.push(r.value);
   const failed = results.find((r) => r.status === 'rejected');
   if (failed) {
     await teardown();
     throw failed.reason;
   }
-  const [dynamo, opensearch] = containers as [StartedTestContainer, StartedTestContainer];
+  const [dynamo, opensearch, s3] = containers as [
+    StartedTestContainer,
+    StartedTestContainer,
+    StartedTestContainer,
+  ];
   project.provide('dynamoEndpoint', `http://${dynamo.getHost()}:${dynamo.getMappedPort(8000)}`);
   project.provide(
     'opensearchUrl',
     `http://${opensearch.getHost()}:${opensearch.getMappedPort(9200)}`,
   );
+  project.provide('s3Endpoint', `http://${s3.getHost()}:${s3.getMappedPort(7070)}`);
+  project.provide('s3Credentials', S3_CREDENTIALS);
 }
 
 export async function teardown(): Promise<void> {
