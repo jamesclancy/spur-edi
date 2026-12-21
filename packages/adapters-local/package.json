@@ -1,0 +1,36 @@
+{
+  "name": "@spur/adapters-local",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Memory and local adapters for the ports (no AWS SDK): folder blob store, memory queue, node-cron, env secrets.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:contract": "vitest run --coverage.enabled=false test/contract.test.ts"
+  },
+  "dependencies": {
+    "@spur/domain": "workspace:*",
+    "@spur/ports": "workspace:*",
+    "node-cron": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@spur/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -16,6 +16,7 @@ catalog:
   "@vitest/coverage-v8": 5.1.2
   drizzle-kit: 0.31.11
   drizzle-orm: 0.45.4
+  node-cron: 4.6.0
   pg: 8.23.1
   testcontainers: 12.2.3
   turbo: 2.11.17
