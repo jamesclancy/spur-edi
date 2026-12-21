@@ -27,6 +27,7 @@
     },
     "test": {
       "dependsOn": ["^build"],
+      "env": ["SPUR_GOLDEN_UPDATE"],
       "outputs": ["coverage/**"]
     },
     "test:contract": {
