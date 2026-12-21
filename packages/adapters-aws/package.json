@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "AWS adapters for the ports. The only package (with infra/) that imports the AWS SDK.",
+  "description": "AWS adapters for the ports: DynamoDB tracking store and OpenSearch search index. The only package (with infra/) that imports the AWS SDK.",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -23,9 +23,12 @@
   "dependencies": {
     "@aws-sdk/client-dynamodb": "catalog:",
     "@aws-sdk/lib-dynamodb": "catalog:",
+    "@opensearch-project/opensearch": "catalog:",
     "@spur/domain": "workspace:*",
     "@spur/ports": "workspace:*",
-    "@spur/tracking": "workspace:*"
+    "@spur/search": "workspace:*",
+    "@spur/tracking": "workspace:*",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@spur/adapters-local": "workspace:*",

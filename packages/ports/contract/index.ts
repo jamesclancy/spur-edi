@@ -8,5 +8,6 @@ export * from './helpers.ts';
 export * from './mail.ts';
 export * from './queue.ts';
 export * from './schedule.ts';
+export * from './search.ts';
 export * from './secrets.ts';
 export * from './tracking.ts';

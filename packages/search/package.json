@@ -1,0 +1,34 @@
+{
+  "name": "@spur/search",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "OpenSearch index template, monthly index naming, artifact document mapping and the tenant-scoped query builder (section 7).",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@spur/domain": "workspace:*",
+    "@spur/ports": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@spur/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

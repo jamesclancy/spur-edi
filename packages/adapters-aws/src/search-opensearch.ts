@@ -1,0 +1,231 @@
+import { Client } from '@opensearch-project/opensearch';
+import { SpurError } from '@spur/domain';
+import type {
+  ArtifactFilter,
+  ArtifactIndexDoc,
+  Page,
+  PageRequest,
+  SearchIndex,
+  StatsResult,
+  StatsSpec,
+} from '@spur/ports';
+import {
+  buildBulkUpsert,
+  buildIndexTemplate,
+  buildIsmPolicy,
+  buildQuery,
+  buildStats,
+  DEFAULT_METADATA_RETENTION_DAYS,
+  INDEX_TEMPLATE_NAME,
+  ISM_POLICY_ID,
+  normalizePage,
+  parseSearchResponse,
+  parseStatsResponse,
+  type SearchRequest,
+} from '@spur/search';
+import { z } from 'zod';
+
+/** The part of the OpenSearch client this adapter uses; a test can pass a fake. */
+export interface OpenSearchTransport {
+  request(
+    params: {
+      method: string;
+      path: string;
+      body?: Record<string, unknown>;
+      bulkBody?: Record<string, unknown>[];
+      querystring?: Record<string, string | number | boolean>;
+    },
+    options?: { ignore?: number[] },
+  ): Promise<{ body: unknown; statusCode: number | null }>;
+}
+
+export interface OpenSearchIndexOptions {
+  /** Endpoint, for example `http://127.0.0.1:9200`; ignored when `transport` is given. */
+  node?: string;
+  transport?: OpenSearchTransport;
+  /**
+   * Refresh after each bulk write so the documents are searchable when `upsert` resolves.
+   * Tests and the local runner turn it on; the indexer leaves it off (section 7 lag budget).
+   */
+  refresh?: boolean | 'wait_for';
+}
+
+const optionsSchema = z.object({
+  node: z.url().optional(),
+  refresh: z.union([z.boolean(), z.literal('wait_for')]).optional(),
+});
+
+/** Builds the client transport for an endpoint. SigV4 signing for the managed domain is WP-601. */
+export function openSearchTransport(node: string): OpenSearchTransport {
+  return new Client({ node }).transport as unknown as OpenSearchTransport;
+}
+
+const bulkResponseSchema = z.object({
+  errors: z.boolean(),
+  items: z.array(
+    z.record(
+      z.string(),
+      z.object({ status: z.number().int(), error: z.object({ type: z.string() }).optional() }),
+    ),
+  ),
+});
+
+/** HTTP 409 on an external-version write: the index already holds this or a newer version. */
+const VERSION_CONFLICT = 409;
+
+function failure(operation: string, error: unknown): SpurError {
+  if (error instanceof SpurError) return error;
+  // Status and error type only: messages can echo request bodies.
+  const meta = error as { name?: unknown; meta?: { statusCode?: unknown } };
+  return new SpurError('INTERNAL', `OpenSearch ${operation} failed`, {
+    details: {
+      operation,
+      errorName: typeof meta.name === 'string' ? meta.name : 'unknown',
+      statusCode: typeof meta.meta?.statusCode === 'number' ? meta.meta.statusCode : null,
+    },
+  });
+}
+
+/**
+ * SearchIndex on OpenSearch (section 7). Requests come from the @spur/search builders, which add
+ * the tenant filter and routing (REQ-SRCH-002); writes use external versioning from the item's
+ * `version` and land in the monthly index for `createdAt`.
+ */
+export class OpenSearchIndex implements SearchIndex {
+  readonly #transport: OpenSearchTransport;
+  readonly #refresh: boolean | 'wait_for';
+
+  constructor(options: OpenSearchIndexOptions) {
+    const parsed = optionsSchema.safeParse({ node: options.node, refresh: options.refresh });
+    if (!parsed.success || (options.transport === undefined && parsed.data.node === undefined)) {
+      throw new SpurError('CONFIG_INVALID', 'OpenSearchIndex needs a node URL or a transport', {
+        details: {
+          problems: parsed.success
+            ? ['node: required']
+            : parsed.error.issues.map((i) => i.path.join('.')),
+        },
+      });
+    }
+    this.#transport = options.transport ?? openSearchTransport(parsed.data.node as string);
+    this.#refresh = parsed.data.refresh ?? false;
+  }
+
+  async upsert(docs: ArtifactIndexDoc[]): Promise<void> {
+    if (docs.length === 0) return;
+    const bulkBody = buildBulkUpsert(docs);
+    let body: unknown;
+    try {
+      const querystring: Record<string, string | boolean> = {};
+      if (this.#refresh !== false) querystring.refresh = this.#refresh;
+      ({ body } = await this.#transport.request({
+        method: 'POST',
+        path: '/_bulk',
+        bulkBody,
+        querystring,
+      }));
+    } catch (error) {
+      throw failure('bulk', error);
+    }
+    const parsed = bulkResponseSchema.safeParse(body);
+    if (!parsed.success) throw failure('bulk', new Error('unexpected bulk response'));
+    if (!parsed.data.errors) return;
+    const failed = parsed.data.items
+      .flatMap((item) => Object.values(item))
+      .filter((r) => r.status >= 300 && r.status !== VERSION_CONFLICT);
+    if (failed.length > 0) {
+      throw new SpurError(
+        'INTERNAL',
+        `OpenSearch rejected ${failed.length} of ${docs.length} documents`,
+        {
+          details: {
+            operation: 'bulk',
+            failures: failed
+              .slice(0, 10)
+              .map((r) => ({ status: r.status, type: r.error?.type ?? 'unknown' })),
+          },
+        },
+      );
+    }
+  }
+
+  async query(
+    tenantId: string,
+    filter: ArtifactFilter,
+    page: PageRequest,
+  ): Promise<Page<ArtifactIndexDoc>> {
+    const request = buildQuery(tenantId, filter, page);
+    const body = await this.#search('search', request);
+    return parseSearchResponse(body, normalizePage(page).first);
+  }
+
+  async aggregate(tenantId: string, spec: StatsSpec): Promise<StatsResult> {
+    const body = await this.#search('aggregate', buildStats(tenantId, spec));
+    return parseStatsResponse(body);
+  }
+
+  async #search(operation: string, request: SearchRequest): Promise<unknown> {
+    try {
+      const response = await this.#transport.request({
+        method: 'POST',
+        path: `/${request.index}/_search`,
+        body: request.body,
+        querystring: {
+          routing: request.routing,
+          ignore_unavailable: true,
+          allow_no_indices: true,
+        },
+      });
+      return response.body;
+    } catch (error) {
+      throw failure(operation, error);
+    }
+  }
+}
+
+export interface SearchBootstrapOptions {
+  /** REQ-BLOB-003 metadata retention in days; default 400. */
+  retentionDays?: number;
+  shards?: number;
+  replicas?: number;
+}
+
+const policyStateSchema = z.object({ _seq_no: z.number().int(), _primary_term: z.number().int() });
+
+/**
+ * Installs the artifact index template and the ISM retention policy (local stack and tests;
+ * the managed domain is provisioned by WP-604). Safe to run repeatedly: both are replaced.
+ */
+export async function bootstrapSearchIndex(
+  transport: OpenSearchTransport,
+  options: SearchBootstrapOptions = {},
+): Promise<void> {
+  const template = buildIndexTemplate({
+    ...(options.shards === undefined ? {} : { shards: options.shards }),
+    ...(options.replicas === undefined ? {} : { replicas: options.replicas }),
+  });
+  const policy = buildIsmPolicy(options.retentionDays ?? DEFAULT_METADATA_RETENTION_DAYS);
+  const policyPath = `/_plugins/_ism/policies/${ISM_POLICY_ID}`;
+  try {
+    await transport.request({
+      method: 'PUT',
+      path: `/_index_template/${INDEX_TEMPLATE_NAME}`,
+      body: template,
+    });
+    const existing = await transport.request(
+      { method: 'GET', path: policyPath },
+      { ignore: [404] },
+    );
+    const state = policyStateSchema.safeParse(existing.body);
+    const querystring = state.success
+      ? { if_seq_no: state.data._seq_no, if_primary_term: state.data._primary_term }
+      : undefined;
+    await transport.request({
+      method: 'PUT',
+      path: policyPath,
+      body: policy,
+      ...(querystring === undefined ? {} : { querystring }),
+    });
+  } catch (error) {
+    throw failure('bootstrap', error);
+  }
+}

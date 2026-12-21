@@ -1,7 +1,8 @@
 import { defineConfig } from 'vitest/config';
 
-// Integration tests against a Testcontainers DynamoDB Local on a random host port (section 17).
-// One container per run (test/global-setup.ts); each test file creates its own table.
+// Integration tests against Testcontainers DynamoDB Local and OpenSearch on random host ports
+// (section 17). One of each per run (test/global-setup.ts); each tracking test file creates its
+// own table, and search tests isolate by random tenant ids.
 export default defineConfig({
   test: {
     include: ['test/**/*.int.test.ts'],
