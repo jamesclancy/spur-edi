@@ -168,7 +168,15 @@ export function PartnersScreen(props: PartnersScreenProps) {
         </div>
       </section>
       {dialog?.kind === 'partner' && (
-        <PartnerDialog {...props} partner={dialog.partner} onClose={close} />
+        <PartnerDialog
+          {...props}
+          // The dialog stays open across saves on its Groups and Envelope profiles tabs; read
+          // the partner from the refreshed list so new profiles show and are not added twice.
+          partner={
+            dialog.partner && (partners.find((p) => p.id === dialog.partner?.id) ?? dialog.partner)
+          }
+          onClose={close}
+        />
       )}
       {dialog?.kind === 'group' && (
         <GroupDialog group={dialog.group} allPartners={props.allPartners} onClose={close} />
