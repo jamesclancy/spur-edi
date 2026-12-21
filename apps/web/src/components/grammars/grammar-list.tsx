@@ -1,0 +1,81 @@
+'use client';
+import { cn, focusRing } from '@spur/ui';
+import { useQuery } from '@tanstack/react-query';
+import type { ColumnDef } from '@tanstack/react-table';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import type { Editype, GrammarListQuery as GrammarListResult } from '../../gql/graphql';
+import { GrammarListQuery } from '../../lib/grammars/documents';
+import { clientQuery } from '../client-graphql';
+import { useTenant } from '../providers';
+import { UrlDataTable } from '../url-data-table';
+
+type Row = GrammarListResult['grammars'][number];
+
+const EDITYPES: readonly Editype[] = ['EDIFACT', 'X12', 'XML', 'JSON', 'CSV', 'FIXED', 'RAW'];
+
+/** Grammars screen list: shared packs and tenant grammars (WP-510). Filters live in the URL. */
+export function GrammarList() {
+  const tenant = useTenant();
+  const params = useSearchParams();
+  const rawEditype = params.get('editype')?.trim().toUpperCase();
+  const editype = EDITYPES.find((e) => e === rawEditype);
+  const search = params.get('search')?.trim() || undefined;
+  const query = useQuery({
+    queryKey: ['grammars', tenant, editype ?? null, search ?? null],
+    queryFn: () => clientQuery(GrammarListQuery, tenant, { editype, search }),
+  });
+  const columns: ColumnDef<Row, unknown>[] = [
+    {
+      id: 'messageType',
+      header: 'Message type',
+      cell: ({ row }) => (
+        <Link
+          href={`/t/${tenant}/config/grammars/${row.original.id}`}
+          className={cn('font-medium underline', focusRing)}
+        >
+          {row.original.messageType}
+        </Link>
+      ),
+    },
+    { id: 'title', header: 'Title', cell: ({ row }) => row.original.title ?? '' },
+    { id: 'editype', header: 'Editype', cell: ({ row }) => row.original.editype.toLowerCase() },
+    { id: 'version', header: 'Version', cell: ({ row }) => row.original.version },
+    { id: 'status', header: 'Status', cell: ({ row }) => row.original.status.toLowerCase() },
+    {
+      id: 'shared',
+      header: 'Shared',
+      cell: ({ row }) => (row.original.shared ? 'Shared pack (read-only)' : 'Tenant'),
+    },
+    {
+      id: 'extends',
+      header: 'Extends',
+      cell: ({ row }) =>
+        row.original.extends
+          ? `${row.original.extends.messageType} v${row.original.extends.version}`
+          : '',
+    },
+  ];
+  return (
+    <>
+      <h1 className="text-2xl font-semibold">Grammars</h1>
+      {query.isError && (
+        <p role="alert" className="mt-2">
+          Grammars could not be loaded: {query.error.message}
+        </p>
+      )}
+      <div className="mt-4">
+        <UrlDataTable
+          caption="Grammars"
+          columns={columns}
+          rows={query.data?.grammars ?? []}
+          pageInfo={{ hasNextPage: false }}
+          filters={[
+            { id: 'editype', label: 'Editype (edifact, x12, …)' },
+            { id: 'search', label: 'Search' },
+          ]}
+        />
+      </div>
+    </>
+  );
+}
