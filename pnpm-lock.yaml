@@ -461,6 +461,9 @@ importers:
       '@spur/domain':
         specifier: workspace:*
         version: link:../domain
+      '@spur/grammar':
+        specifier: workspace:*
+        version: link:../grammar
       zod:
         specifier: 'catalog:'
         version: 4.6.7
