@@ -1,0 +1,28 @@
+{
+  "rec": "acme_order_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "header",
+      "f": {
+        "orderNumber": "PO-3",
+        "orderDate": "2026-12-21",
+        "colour": "red"
+      }
+    },
+    {
+      "rec": "lines",
+      "f": {},
+      "c": [
+        {
+          "rec": "line",
+          "f": {
+            "lineNumber": "1",
+            "item": "WIDGET-9",
+            "quantity": "4"
+          }
+        }
+      ]
+    }
+  ]
+}

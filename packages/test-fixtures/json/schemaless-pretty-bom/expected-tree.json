@@ -1,0 +1,19 @@
+{
+  "rec": "json",
+  "f": {
+    "##types": "clash",
+    "name": "Ünïcödé é 😀",
+    "big": "1e400",
+    "#types": {
+      "big": "number"
+    }
+  },
+  "c": [
+    {
+      "rec": "#__proto__",
+      "f": {
+        "x": "y"
+      }
+    }
+  ]
+}

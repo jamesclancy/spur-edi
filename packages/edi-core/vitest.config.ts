@@ -12,6 +12,8 @@ export default mergeConfig(spurTestConfig({ coverageThreshold: 90 }), {
         'src/path/parse.ts': full,
         'src/path/field-address.ts': full,
         'src/path/scanner.ts': full,
+        // Section 18 (WP-106 AC7): 90% lines and branches for the JSON codec module.
+        'src/codecs/json/**': { lines: 90, branches: 90 },
       },
     },
   },
