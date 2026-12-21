@@ -21,6 +21,14 @@ export const Decimal = DecimalJs.clone({
 });
 export type Decimal = InstanceType<typeof Decimal>;
 
+/**
+ * Most digits (integer and fraction together, sign and mark not counted) an `N` or `R` value may
+ * have when read or written. It sits well below `Decimal`'s precision, so every value that passes
+ * is held exactly, and it bounds the work before any digit string is built: a value past it is
+ * `FIELD_INVALID`, never rounded or truncated. Real EDI numeric fields are far shorter.
+ */
+export const MAX_NUMERIC_DIGITS = 512;
+
 const N_TEXT = /^([+-]?)(\d+)$/;
 
 function invalid(type: EdiNumericType, reason: string, details: Record<string, unknown> = {}) {
@@ -38,12 +46,26 @@ function checkDecimals(decimals: number | undefined): number {
   return d;
 }
 
+function checkMin(min: number | undefined): void {
+  if (min !== undefined && (!Number.isInteger(min) || min < 0 || min > MAX_NUMERIC_DIGITS)) {
+    throw new SpurError(
+      'GRAMMAR_INVALID',
+      `Field min must be an integer from 0 to ${MAX_NUMERIC_DIGITS}`,
+    );
+  }
+}
+
+function tooManyDigits(type: EdiNumericType) {
+  return invalid(type, `more than ${MAX_NUMERIC_DIGITS} digits`, { max: MAX_NUMERIC_DIGITS });
+}
+
 /** Reads an `N` field: digits with an optional sign, `decimals` of them implied after the mark. */
 export function parseN(text: string, spec: NumericFieldSpec = {}): Decimal {
   const decimals = checkDecimals(spec.decimals);
   const match = N_TEXT.exec(text);
   if (!match) throw invalid('N', 'expected digits with an optional sign');
   const [, sign, digits] = match as unknown as [string, string, string];
+  if (digits.length > MAX_NUMERIC_DIGITS) throw tooManyDigits('N');
   const padded = digits.padStart(decimals + 1, '0');
   const point = padded.length - decimals;
   const plain = decimals === 0 ? padded : `${padded.slice(0, point)}.${padded.slice(point)}`;
@@ -62,6 +84,9 @@ export function parseR(text: string, spec: NumericFieldSpec = {}): Decimal {
   const match = R_TEXT[mark].exec(text);
   if (!match) throw invalid('R', `expected a decimal number with decimal mark "${mark}"`);
   const [, sign, int, frac, onlyFrac] = match;
+  if ((int?.length ?? 0) + (frac ?? onlyFrac ?? '').length > MAX_NUMERIC_DIGITS) {
+    throw tooManyDigits('R');
+  }
   const plain = onlyFrac === undefined ? `${int}.${frac || '0'}` : `0.${onlyFrac}`;
   return new Decimal(`${sign === '-' ? '-' : ''}${plain}`);
 }
@@ -84,25 +109,49 @@ function toDecimal(value: Decimal | string, type: EdiNumericType): Decimal {
   return d;
 }
 
-function padDigits(digits: string, spec: NumericFieldSpec, type: EdiNumericType, extra = 0) {
-  if (spec.max !== undefined && digits.length + extra > spec.max) {
+/**
+ * Integer digits `d` needs in plain notation, from its exponent alone (no digits are built):
+ * at least one, for the `0` before a fraction.
+ */
+function integerDigits(d: Decimal): number {
+  return d.isZero() ? 1 : Math.max(1, d.e + 1);
+}
+
+/**
+ * Checks the digit count of a value before it is written: against the field's `max`, then against
+ * `MAX_NUMERIC_DIGITS`. `extra` is the fraction digits written after the integer part.
+ */
+function checkLength(type: EdiNumericType, spec: NumericFieldSpec, int: number, extra: number) {
+  checkMin(spec.min);
+  const total = int + extra;
+  if (spec.max !== undefined && total > spec.max) {
     throw invalid(type, `more than ${spec.max} digits`, { max: spec.max });
   }
+  if (total > MAX_NUMERIC_DIGITS) throw tooManyDigits(type);
+}
+
+function padDigits(digits: string, spec: NumericFieldSpec, extra = 0) {
   return spec.min === undefined ? digits : digits.padStart(spec.min - extra, '0');
 }
 
 /**
  * Writes an `N` field: the value scaled by `decimals`, digits only, with a leading `-` when
  * negative and leading zeros up to `min` (the sign is not counted). A value with more decimal
- * places than the field holds is `FIELD_INVALID`, never rounded.
+ * places than the field holds, or more digits than `max` or `MAX_NUMERIC_DIGITS`, is
+ * `FIELD_INVALID`, never rounded.
  */
 export function formatN(value: Decimal | string, spec: NumericFieldSpec = {}): EdiInteger {
   const decimals = checkDecimals(spec.decimals);
-  const scaled = toDecimal(value, 'N').times(new Decimal(10).pow(decimals));
-  if (!scaled.isInteger()) {
+  const d = toDecimal(value, 'N');
+  // Both checks read only the exponent and digit count, so they are cheap for any magnitude.
+  if (d.decimalPlaces() > decimals) {
     throw invalid('N', `more than ${decimals} decimal places`, { decimals });
   }
-  const digits = padDigits(scaled.abs().toFixed(0), spec, 'N');
+  // Scaled by 10^decimals, a non-zero value is an integer whose leading digit sits at d.e + decimals.
+  checkLength('N', spec, d.isZero() ? 1 : d.e + decimals + 1, 0);
+  // At most MAX_NUMERIC_DIGITS significant digits, below the precision: the shift is exact.
+  const scaled = d.isZero() ? d : d.times(new Decimal(10).pow(decimals));
+  const digits = padDigits(scaled.abs().toFixed(0), spec);
   return `${scaled.isNegative() && !scaled.isZero() ? '-' : ''}${digits}` as EdiInteger;
 }
 
@@ -110,21 +159,23 @@ export function formatN(value: Decimal | string, spec: NumericFieldSpec = {}): E
  * Writes an `R` field with the grammar's decimal mark: exactly `decimals` places when set (a value
  * with more places is `FIELD_INVALID`), otherwise as few as needed; leading zeros are added until
  * the integer and fraction digits together reach `min` (sign and decimal mark are not counted).
+ * More digits than `max` or `MAX_NUMERIC_DIGITS` is `FIELD_INVALID`, never rounded.
  */
 export function formatR(value: Decimal | string, spec: NumericFieldSpec = {}): EdiDecimal {
   const d = toDecimal(value, 'R');
-  let fixed: string;
-  if (spec.decimals === undefined) {
-    fixed = d.abs().toFixed();
-  } else {
+  const places = d.decimalPlaces();
+  let fractionDigits = places;
+  if (spec.decimals !== undefined) {
     const decimals = checkDecimals(spec.decimals);
-    if (d.decimalPlaces() > decimals) {
+    if (places > decimals) {
       throw invalid('R', `more than ${decimals} decimal places`, { decimals });
     }
-    fixed = d.abs().toFixed(decimals);
+    fractionDigits = decimals;
   }
+  checkLength('R', spec, integerDigits(d), fractionDigits);
+  const fixed = d.abs().toFixed(fractionDigits);
   const [int = '', frac] = fixed.split('.');
-  const paddedInt = padDigits(int, spec, 'R', frac?.length ?? 0);
+  const paddedInt = padDigits(int, spec, frac?.length ?? 0);
   const mark = spec.decimalMark ?? '.';
   const body = frac === undefined ? paddedInt : `${paddedInt}${mark}${frac}`;
   return `${d.isNegative() && !d.isZero() ? '-' : ''}${body}` as EdiDecimal;

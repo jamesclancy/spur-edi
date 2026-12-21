@@ -8,6 +8,7 @@ import {
   formatN,
   formatNumeric,
   formatR,
+  MAX_NUMERIC_DIGITS,
   parseN,
   parseNumeric,
   parseR,
@@ -177,6 +178,67 @@ describe('exact decimal arithmetic (WP-103 AC5)', () => {
         },
       ),
     );
+  });
+});
+
+describe('bounded, never-rounding number conversion (WP-103 AC5)', () => {
+  const huge = '1e600000000';
+  const tiny = '1e-600000000';
+
+  it('REQ-GRM-010 a huge exponent is FIELD_INVALID before any digit is built, not out of memory', () => {
+    const start = performance.now();
+    expect(() => formatN(huge, { max: 15 })).toThrow(fieldInvalid);
+    expect(() => formatN(huge)).toThrow(fieldInvalid);
+    expect(() => formatN(new Decimal(huge), { decimals: 2 })).toThrow(fieldInvalid);
+    expect(() => formatN(tiny, { decimals: 2 })).toThrow(fieldInvalid);
+    expect(() => formatN('1', { decimals: 600_000_000 })).toThrow(fieldInvalid);
+    expect(() => formatR(huge, { max: 15 })).toThrow(fieldInvalid);
+    expect(() => formatR(huge)).toThrow(fieldInvalid);
+    expect(() => formatR(new Decimal(tiny))).toThrow(fieldInvalid);
+    expect(() => formatR('1', { decimals: 600_000_000 })).toThrow(fieldInvalid);
+    expect(() => formatNumeric('N', huge)).toThrow(fieldInvalid);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it('REQ-CON-005 formatN never rounds: a value past the digit limit is FIELD_INVALID, not truncated', () => {
+    const value = `1${'0'.repeat(1000)}.01`;
+    expect(() => formatN(value, { decimals: 2 })).toThrow(fieldInvalid);
+    expect(() => formatN(new Decimal(value), { decimals: 2 })).toThrow(fieldInvalid);
+    expect(() => formatR(value)).toThrow(fieldInvalid);
+    expect(() => formatR(value, { decimals: 2 })).toThrow(fieldInvalid);
+  });
+
+  it(`REQ-CON-005 ${MAX_NUMERIC_DIGITS} digits are written exactly and one more is FIELD_INVALID`, () => {
+    expect(MAX_NUMERIC_DIGITS).toBeLessThan(Decimal.precision);
+    const most = '9'.repeat(MAX_NUMERIC_DIGITS);
+    const withPoint = `${most.slice(1)}.9`;
+    expect(formatN(most)).toBe(most);
+    expect(formatN(withPoint, { decimals: 1 })).toBe(most);
+    expect(formatN(`-${withPoint}`, { decimals: 1 })).toBe(`-${most}`);
+    expect(formatR(withPoint)).toBe(withPoint);
+    expect(formatR(withPoint, { decimals: 1 })).toBe(withPoint);
+    expect(formatN('0', { decimals: 600_000_000 })).toBe('0');
+    expect(formatN('-0.00', { decimals: 2, min: 3 })).toBe('000');
+    expect(formatN('0.05', { decimals: 2, max: 1 })).toBe('5');
+    expect(formatR('0.05', { max: 3 })).toBe('0.05');
+    expect(() => formatN(`${most}9`)).toThrow(fieldInvalid);
+    expect(() => formatN(withPoint, { decimals: 2 })).toThrow(fieldInvalid);
+    expect(() => formatR(`${withPoint}9`)).toThrow(fieldInvalid);
+    expect(() => formatR(most, { decimals: 1 })).toThrow(fieldInvalid);
+  });
+
+  it(`REQ-CON-005 parsing more than ${MAX_NUMERIC_DIGITS} digits is FIELD_INVALID`, () => {
+    const most = '1'.repeat(MAX_NUMERIC_DIGITS);
+    expect(parseN(most, { decimals: 2 }).equals(new Decimal(`${most.slice(0, -2)}.11`))).toBe(true);
+    expect(parseR(`${most.slice(1)}.1`).toFixed()).toBe(`${most.slice(1)}.1`);
+    expect(() => parseN(`${most}1`)).toThrow(fieldInvalid);
+    expect(() => parseR(`${most}.1`)).toThrow(fieldInvalid);
+  });
+
+  it(`REQ-GRM-010 min above ${MAX_NUMERIC_DIGITS} digits is GRAMMAR_INVALID, not a huge pad`, () => {
+    const grammarInvalid = expect.objectContaining({ code: 'GRAMMAR_INVALID' });
+    expect(() => formatN('1', { min: 600_000_000 })).toThrow(grammarInvalid);
+    expect(() => formatR('1', { min: 600_000_000 })).toThrow(grammarInvalid);
   });
 });
 
