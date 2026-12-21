@@ -51,7 +51,7 @@ builder.mutationFields((t) => ({
       filename: t.arg.string({ required: true, validate: { schema: filenameSchema } }),
     },
     resolve: (_, { purpose, filename }, ctx) => {
-      // A stub key only: the storage prefixes are chosen by the real resolver (WP-503).
+      // A stub key only: the Q-073 staging layout and resolveUploadKey are WP-513.
       const stamp = ctx.clock.now().getTime();
       const uploadKey = `uploads/${tenantIdOf(ctx)}/${purpose}/${stamp}-${filename}`;
       const { url, expiresAt } = presign(ctx, uploadKey);

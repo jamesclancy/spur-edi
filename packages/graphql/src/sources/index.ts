@@ -13,9 +13,10 @@ export interface IdentitySource {
 }
 
 /**
- * The data-source seam: one sub-interface per area. WP-501 moves identity; WP-502 to WP-505
- * add partners, channels, routes, rules, grammars, mappings, code lists, counters, artifacts
- * and runs, stats, admin and uploads, and move their resolvers off `ctx.data`.
+ * The data-source seam: one sub-interface per area. WP-501 moves identity; WP-513 adds the
+ * other areas (partners, channels, routes, rules, grammars, mappings, code lists, counters,
+ * artifacts and runs, stats, admin, uploads), and WP-502 to WP-505 move their resolvers off
+ * `ctx.data`.
  */
 export interface Sources {
   identity: IdentitySource;
