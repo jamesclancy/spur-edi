@@ -356,7 +356,8 @@ describe('localdir inbound, event path (WP-402 AC4)', () => {
       clock,
       logger,
       newRunId: () => `0190a8f0-0000-7000-8000-${(++run).toString(16).padStart(12, '0')}`,
-      stableMs: 40,
+      // Ten times the 25 ms append gap, so a stalled runner does not receive a partial file.
+      stableMs: 250,
       rescanMs: options.rescanMs ?? 60_000,
       ...(options.watch === undefined ? {} : { watch: options.watch }),
     });
