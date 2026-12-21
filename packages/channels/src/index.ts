@@ -12,6 +12,7 @@ export * from './http-out/settings.ts';
 export * from './poll.ts';
 export * from './registry.ts';
 export * from './secrets.ts';
+export * from './sftp/index.ts';
 export type * from './sink.ts';
 export * from './state.ts';
 export * from './test-connection.ts';
