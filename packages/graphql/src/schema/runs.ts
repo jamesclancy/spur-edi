@@ -1,6 +1,7 @@
 import { canTransition, newId, type RunTrigger } from '@spur/domain';
 import { builder, type SpurContext } from '../builder.ts';
 import type { ArtifactEventRec, ArtifactRec, RunRec } from '../records.ts';
+import { loadOrNull } from '../sources/index.ts';
 import { Channel } from './channels.ts';
 import {
   AckStateEnum,
@@ -11,6 +12,7 @@ import {
   connectionOf,
   DirectionEnum,
   EditypeEnum,
+  loadOrThrow,
   mustGet,
   page,
   pageArgs,
@@ -44,7 +46,7 @@ export const Run = builder.objectRef<RunRec>('Run').implement({
     route: t.field({
       type: Route,
       nullable: true,
-      resolve: (r, _, ctx) => byId(ctx.data.routes, r.routeId),
+      resolve: (r, _, ctx) => loadOrNull(ctx.loaders.route, r.routeId),
     }),
     startedAt: t.expose('startedAt', { type: 'DateTime' }),
     endedAt: t.expose('endedAt', { type: 'DateTime', nullable: true }),
@@ -81,12 +83,12 @@ Artifact.implement({
     fromPartner: t.field({
       type: Partner,
       nullable: true,
-      resolve: (a, _, ctx) => byId(ctx.data.partners, a.fromPartnerId),
+      resolve: (a, _, ctx) => loadOrNull(ctx.loaders.partner, a.fromPartnerId),
     }),
     toPartner: t.field({
       type: Partner,
       nullable: true,
-      resolve: (a, _, ctx) => byId(ctx.data.partners, a.toPartnerId),
+      resolve: (a, _, ctx) => loadOrNull(ctx.loaders.partner, a.toPartnerId),
     }),
     businessRef: t.exposeString('businessRef', { nullable: true }),
     controlRef: t.exposeString('controlRef', { nullable: true }),
@@ -96,14 +98,17 @@ Artifact.implement({
     route: t.field({
       type: Route,
       nullable: true,
-      resolve: (a, _, ctx) => byId(ctx.data.routes, a.routeId),
+      resolve: (a, _, ctx) => loadOrNull(ctx.loaders.route, a.routeId),
     }),
     channel: t.field({
       type: Channel,
       nullable: true,
-      resolve: (a, _, ctx) => byId(ctx.data.channels, a.channelId),
+      resolve: (a, _, ctx) => loadOrNull(ctx.loaders.channel, a.channelId),
     }),
-    run: t.field({ type: Run, resolve: (a, _, ctx) => mustGet(ctx.data.runs, a.runId, 'Run') }),
+    run: t.field({
+      type: Run,
+      resolve: (a, _, ctx) => loadOrThrow(ctx.loaders.run, a.runId, 'Run'),
+    }),
     mappingVersion: t.field({
       type: MappingVersion,
       nullable: true,

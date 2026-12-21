@@ -19,6 +19,8 @@ catalog:
   "@graphql-codegen/client-preset": 7.0.1
   "@graphql-inspector/core": 9.1.0
   "@graphql-typed-document-node/core": 3.3.0
+  # WP-513: trusted documents in production (Q-069 point 2, ADR-011).
+  "@graphql-yoga/plugin-persisted-operations": 3.24.6
   # 7.56.2 and later depend on minimatch 10.1+, licensed BlueOak-1.0.0 (outside the section 17
   # allowlist); 7.56.1 pins minimatch 10.0.3 (ISC). Its minimatch and lodash are overridden below
   # to clear osv advisories. Renovate must not move past it without review.

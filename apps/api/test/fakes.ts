@@ -1,4 +1,4 @@
-import { OidcTokenVerifier } from '@spur/adapters-local';
+import { MemoryBlobStore, OidcTokenVerifier } from '@spur/adapters-local';
 import {
   type ApiKeyAuthRow,
   type AppUserRow,
@@ -8,9 +8,15 @@ import {
   type UserMembershipRow,
 } from '@spur/db';
 import type { Role } from '@spur/domain';
-import { createMockWorld, FIXTURE_IDS } from '@spur/graphql';
+import {
+  type AuditWriter,
+  createMockWorld,
+  FIXTURE_IDS,
+  type OperationLimits,
+} from '@spur/graphql';
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose';
 import { type Authenticator, createAuthenticator } from '../src/auth.ts';
+import { loadPersistedDocuments } from '../src/persisted-documents.ts';
 import { createApiServer } from '../src/server.ts';
 
 export const NOW = new Date('2026-12-21T09:00:00Z');
@@ -148,8 +154,17 @@ export function captureLogger() {
  * A Yoga instance over the fake repository. The mock world's two fixture tenants are keyed by
  * the fake tenant ids, so tenant-scoped reads have data.
  */
+export const MANIFEST = new URL('./fixtures/persisted-documents.json', import.meta.url).pathname;
+export const PRESIGN_BASE = 'http://blobs.test/presigned';
+
 export function testServer(
-  options: { repo?: FakeRepo; production?: boolean; authenticator?: Authenticator } = {},
+  options: {
+    repo?: FakeRepo;
+    production?: boolean;
+    authenticator?: Authenticator;
+    limits?: Partial<OperationLimits>;
+    auditWriter?: AuditWriter;
+  } = {},
 ) {
   const repo = options.repo ?? new FakeRepo();
   const logger = captureLogger();
@@ -163,6 +178,10 @@ export function testServer(
     authenticator: options.authenticator ?? createAuthenticator({ verifier, repo, clock }),
     clock,
     production: options.production ?? false,
+    persistedDocuments: loadPersistedDocuments([MANIFEST]),
+    blobs: new MemoryBlobStore({ clock, presignBaseUrl: PRESIGN_BASE }),
+    ...(options.limits ? { limits: options.limits } : {}),
+    ...(options.auditWriter ? { auditWriter: options.auditWriter } : {}),
     logger,
     world,
     ready: async () => {
@@ -176,14 +195,15 @@ export function testServer(
 /** POSTs one GraphQL operation to the Yoga instance in process. */
 export async function gql(
   yoga: ReturnType<typeof createApiServer>,
-  query: string,
+  query: string | { documentId: string; operationName?: string },
   headers: Record<string, string> = {},
   variables: Record<string, unknown> = {},
 ) {
+  const document = typeof query === 'string' ? { query } : query;
   const response = await yoga.fetch('http://api.test/graphql', {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers },
-    body: JSON.stringify({ query, variables }),
+    body: JSON.stringify({ ...document, variables }),
   });
   // biome-ignore lint/suspicious/noExplicitAny: results are read dynamically in tests
   return { status: response.status, body: (await response.json()) as any };
