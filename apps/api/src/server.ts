@@ -1,13 +1,18 @@
 import type { Logger } from '@spur/adapters-local';
 import {
+  type AuditWriter,
   createContext,
+  createContextLogger,
+  createLimitsRule,
   createMockWorld,
   maskError,
+  type OperationLimits,
   type SpurContext,
   schema,
+  type UploadsSource,
   type World,
 } from '@spur/graphql';
-import type { Clock } from '@spur/ports';
+import type { BlobStore, Clock } from '@spur/ports';
 import { getOperationAST } from 'graphql';
 import { createYoga, type Plugin, useReadinessCheck } from 'graphql-yoga';
 import type { Authenticator } from './auth.ts';
@@ -20,6 +25,12 @@ export interface ApiServerDeps {
   /** Postgres reachable and adapters constructed (`/readyz`); a throw counts as not ready. */
   ready: () => Promise<boolean>;
   logger: Logger;
+  /** Presigns upload URLs for the Q-073 staging keys (REQ-API-005). */
+  blobs: Pick<BlobStore, 'presignPut'>;
+  /** Depth 10 and cost 10,000 unless overridden (REQ-API-007, Q-075 point 3). */
+  limits?: Partial<OperationLimits>;
+  /** Where `ctx.audit` writes; the mock world's audit events when absent. */
+  auditWriter?: AuditWriter;
   /** Mock records for the areas WP-502 to WP-505 have not moved onto sources yet. */
   world?: World;
 }
@@ -33,17 +44,21 @@ const errorCodeOf = (result: unknown): string | null => {
 
 /**
  * One structured line per operation (REQ-CON-008): tenant, operation name, duration and error
- * code. Never variables, payloads, tokens or secrets.
+ * code. Never variables, payloads, tokens or secrets. It also gives `ctx.log` the operation name
+ * from the parsed document.
  */
 function useOperationLog(logger: Logger, clock: Clock): Plugin<SpurContext> {
   return {
     onExecute({ args }) {
       const started = clock.now().getTime();
+      const ctx = args.contextValue;
+      const operationName = getOperationAST(args.document, args.operationName)?.name?.value ?? null;
+      ctx.log = createContextLogger(logger, { tenantId: ctx.principal.tenantId, operationName });
       return {
         onExecuteDone({ result }) {
           logger.info('graphql operation', {
-            tenantId: args.contextValue.principal.tenantId,
-            operationName: getOperationAST(args.document, args.operationName)?.name?.value ?? null,
+            tenantId: ctx.principal.tenantId,
+            operationName,
             durationMs: clock.now().getTime() - started,
             errorCode: errorCodeOf(result),
           });
@@ -53,12 +68,30 @@ function useOperationLog(logger: Logger, clock: Clock): Plugin<SpurContext> {
   };
 }
 
+/** The depth and cost rule runs with the standard validation rules, before execution. */
+function useOperationLimits(limits: Partial<OperationLimits>): Plugin {
+  const rule = createLimitsRule(limits);
+  return {
+    onValidate({ addValidationRule }) {
+      addValidationRule(rule);
+    },
+  };
+}
+
+/** Upload staging over the BlobStore port (REQ-API-005, Q-073). */
+function blobUploadsSource(blobs: Pick<BlobStore, 'presignPut'>): UploadsSource {
+  // SPEC-Q-180: presignPut takes no metadata, so the filename is not attached to the object.
+  return { presignPut: (key, ttlSeconds) => blobs.presignPut(key, ttlSeconds) };
+}
+
 /**
  * The GraphQL Yoga instance every entry point serves (REQ-ARC-005): authentication and tenant
- * scope per request, scope-auth, error masking (REQ-API-004), `/healthz` and `/readyz`.
+ * scope per request, depth and cost limits, scope-auth, error masking
+ * (REQ-API-004), `/healthz` and `/readyz`.
  */
 export function createApiServer(deps: ApiServerDeps) {
   const world = deps.world ?? createMockWorld();
+  const uploads = blobUploadsSource(deps.blobs);
   return createYoga<Record<string, unknown>, SpurContext>({
     schema,
     graphqlEndpoint: '/graphql',
@@ -66,16 +99,20 @@ export function createApiServer(deps: ApiServerDeps) {
     graphiql: !deps.production,
     landingPage: false,
     maskedErrors: { maskError: (error) => maskError(error) },
-    context: async ({ request }) => {
+    context: async ({ request, params }) => {
       const session = await deps.authenticator.authenticate(request.headers);
       return createContext({
         principal: session.principal,
         clock: deps.clock,
-        sources: { identity: session.identity },
+        sources: { identity: session.identity, uploads },
         world,
+        logger: deps.logger,
+        operationName: params.operationName ?? null,
+        ...(deps.auditWriter ? { auditWriter: deps.auditWriter } : {}),
       });
     },
     plugins: [
+      useOperationLimits(deps.limits ?? {}),
       useReadinessCheck({
         endpoint: '/readyz',
         check: async () => {
