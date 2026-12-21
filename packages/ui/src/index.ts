@@ -4,6 +4,7 @@ export { MARKDOWN_MAX_LENGTH, Markdown, parseMarkdown, safeHref } from './markdo
 export * from './primitives.tsx';
 export { RoleGate, type RoleGateProps, RoleProvider, useCan, useRole } from './role-gate.tsx';
 export { CAPABILITIES, type Capability, can, ROLES, type Role, roleAtLeast } from './roles.ts';
+export { StatusBadge, type StatusBadgeProps, type StatusTone } from './status-badge.tsx';
 export { readTableState, type TableState, writeTableState } from './table-state.ts';
 export { applyTheme, type ThemeChoice, ThemeToggle, useTheme } from './theme.tsx';
 export { themeScript } from './theme-script.ts';

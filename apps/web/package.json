@@ -21,6 +21,7 @@
     "@spur/ui": "workspace:*",
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-table": "catalog:",
+    "@xyflow/react": "catalog:",
     "iron-session": "catalog:",
     "monaco-editor": "catalog:",
     "monaco-yaml": "catalog:",
