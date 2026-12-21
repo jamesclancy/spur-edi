@@ -73,12 +73,9 @@ export class MemoryJobQueue implements JobQueue, JobConsumer {
     }
     const bodies = jobs.map((job, index) => JSON.stringify(parseJob(job, { queue, index })));
     const visibleAt = this.#clock.now().getTime() + delay.data * 1000;
-    // Sends of more than 10 jobs are split into transport batches of 10 (REQ-ENG-009).
-    for (let start = 0; start < bodies.length; start += MAX_BATCH) {
-      for (const body of bodies.slice(start, start + MAX_BATCH)) {
-        this.#enqueue(queue, body, visibleAt);
-      }
-    }
+    // Sends of any size are accepted; the consumer receives at most 10 per batch in pump
+    // (REQ-ENG-009), so there are no transport batches to split in memory.
+    for (const body of bodies) this.#enqueue(queue, body, visibleAt);
   }
 
   /** Test hook: enqueues a raw body without validation. */

@@ -27,7 +27,7 @@ export const adapterEnvSchema = z.object({
   SPUR_SECRETS_FILE: z.string().min(1).default('.env.local'),
   SPUR_PRESIGN_BASE_URL: z.url().default('http://localhost:4000/blobs'),
   SPUR_QUEUE_VISIBILITY_SECONDS: positiveInt.max(43_200).default(30),
-  SPUR_QUEUE_POLL_MS: positiveInt.max(60_000).default(50),
+  SPUR_QUEUE_POLL_MS: positiveInt.max(60_000).default(10),
   /** JSON object of bearer token to principal, for StaticTokenVerifier. */
   SPUR_STATIC_TOKENS: z
     .string()
