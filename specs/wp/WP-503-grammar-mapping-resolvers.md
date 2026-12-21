@@ -12,7 +12,8 @@ Developers edit grammars, mappings, mapping test cases and code lists through th
 - WP-102: grammar loader and overlay resolver. WP-110: validation error model. WP-112: all v1 codecs merged and passing golden suites.
 - WP-201: script compiler with import allowlist, source maps, 1 MB limit (REQ-SEC-007).
 - WP-205: mapping test bench library (runs cases, returns diffs and errors).
-- Open: Q-016 (`ctx_fixture` schema), Q-073 (upload staging and final test keys), Q-074 (deletes), Q-077 (studio data the schema does not expose).
+- Open: Q-016 (`ctx_fixture` schema).
+- Decided: Q-073 (upload staging and final test keys), Q-074 (no new delete mutations), Q-077 (approved in principle: WP-511 raises a CR adding `MappingTestCase.inputDownloadUrl` and `expectedDownloadUrl`, `MappingTestCaseResult.output` and `MappingTestReport.warnings`).
 
 ## Deliverables
 - Repositories in `packages/db/src/repositories/`: `grammars.ts`, `mappings.ts` (mapping, versions, test cases), `code-lists.ts` (list and entries).
@@ -45,7 +46,7 @@ Developers edit grammars, mappings, mapping test cases and code lists through th
 
 ## Out of scope
 - Grammar-generated TypeScript types for the editor (WP-206, consumed by WP-511).
-- New schema fields for the studio (Q-077 would need a CR).
+- The Q-077 schema fields. WP-511 raises their CR. Their real resolvers are planned once the spec owner approves it, and are not part of this package.
 - Code list CSV export (client-side in WP-509 from the `entries` connection).
 - Config bundles (WP-505).
 

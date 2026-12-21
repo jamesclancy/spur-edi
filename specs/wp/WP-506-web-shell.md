@@ -8,21 +8,21 @@ The console exists as a Next.js 16 App Router app that a user can sign into and 
 ## Inputs
 - Section 14 (rules, screens table), section 15 (role matrix), section 13 (REQ-API-006), section 5 frontend and UI kit rows, ADR-009 (Next.js 16, React 19.2, Tailwind 4, shadcn/ui on Radix, TanStack Table, GraphQL Codegen client preset, trusted documents, TanStack Query), ADR-010 (Cognito, generic OIDC).
 - WP-008: committed `apps/api/schema.graphql` and `pnpm api:mock` on port 4000. WP-002: `mock-oauth2-server` in Docker Compose.
-- Open: Q-069 (web dependencies), Q-070 (how the API learns the selected tenant).
+- Decided: Q-069 (web dependencies: `iron-session` for the encrypted session cookie, `@axe-core/playwright` for accessibility checks, each subject to the section 17 license gate), Q-070 (the selected tenant reaches the API in the `x-spur-tenant` header).
 
 ## Deliverables
 - `apps/web`: Next.js 16 App Router, React 19.2, TypeScript strict, Tailwind CSS 4. `next dev` on port 3000 (section 4). Root script `pnpm dev:web`.
 - Auth (REQ-WEB-002, REQ-SEC-002): route handlers `/auth/login`, `/auth/callback`, `/auth/logout` using `openid-client` with PKCE and state and nonce checks. Generic OIDC configured by issuer, client id and redirect URL, so `mock-oauth2-server` works locally and Cognito works in AWS. Refresh happens server-side before expiry. Logout clears the session and calls the issuer's end-session endpoint when it has one.
-- Session (REQ-WEB-001): an encrypted, httpOnly, `Secure` (outside localhost), `SameSite=Lax` cookie holding the tokens. Tokens never reach client JavaScript.
+- Session (REQ-WEB-001): with `iron-session` (Q-069), an encrypted, httpOnly, `Secure` (outside localhost), `SameSite=Lax` cookie holding the tokens. Tokens never reach client JavaScript.
 - `proxy.ts` (REQ-WEB-002): redirects unauthenticated requests under `/t/` to login with a return URL. Public paths are login, callback and static assets.
-- Tenant routing (REQ-WEB-003): `/t/[tenant]/...` by tenant slug. `/` redirects to the user's tenant or a chooser. The tenant switcher lists `me.memberships`. A slug the user is not a member of shows a not-authorized page. The selected tenant reaches the API as Q-070 decides.
+- Tenant routing (REQ-WEB-003): `/t/[tenant]/...` by tenant slug. `/` redirects to the user's tenant or a chooser. The tenant switcher lists `me.memberships`. A slug the user is not a member of shows a not-authorized page. The selected tenant reaches the API in the `x-spur-tenant` header on every request, server-side and through the route handler (Q-070).
 - GraphQL client (REQ-WEB-001, REQ-API-006): GraphQL Codegen client preset over `apps/api/schema.graphql`, typed documents co-located with screens, persisted documents enabled. The build writes a manifest of operation hashes for the API. A server-side fetch helper attaches the session's access token. A client-side TanStack Query setup goes through a same-origin route handler that adds the token, so the token stays server-side. Generated files are written at build time and not committed, or, if committed, count as generated files.
 - Layout: app shell with a navigation entry for every section 14 screen, grouped as Monitoring, Config and Admin. Entries for screens above the user's role are hidden (REQ-WEB-004). Pages for later packages are placeholders that render the screen title.
 - `packages/ui`: design tokens, light and dark themes with a toggle that follows the system preference by default (REQ-WEB-007), shadcn/ui-style primitives on Radix (button, dialog, dropdown, input, select, tabs, toast, tooltip), and:
   - `DataTable`: TanStack Table with server pagination; filters, sort and cursor kept in URL search params so links can be shared (REQ-WEB-005).
   - `Time`: shows times in the user's time zone, with UTC on hover (REQ-WEB-008).
   - `RoleGate` and a `useCan(capability)` hook keyed to the section 15 matrix, which hides or disables controls (REQ-WEB-004).
-- Playwright setup in `apps/web/e2e/` against the mock API and `mock-oauth2-server`, with `@axe-core/playwright` (or the Q-069 choice) checks on every page (REQ-WEB-007). Root script `pnpm test:e2e` runs it.
+- Playwright setup in `apps/web/e2e/` against the mock API and `mock-oauth2-server`, with `@axe-core/playwright` (Q-069) checks on every page (REQ-WEB-007). Root script `pnpm test:e2e` runs it.
 
 ## Acceptance criteria
 - [ ] AC1 An unauthenticated visit to `/t/<slug>/` redirects to login. After sign-in against `mock-oauth2-server` with PKCE, the user lands back on the requested page (REQ-WEB-002).

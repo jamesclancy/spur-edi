@@ -13,7 +13,8 @@ Developers manage partners, partner groups, envelope profiles, channels, routes 
 - WP-304: translation rule resolver and save-time ambiguity check.
 - WP-401: channel settings schema registry, `ChannelAdapter.test`, secret handling.
 - Q-027 (decided): `test_indicator` is `'T'`, `'P'` or null; rules that cannot resolve to a published mapping version are rejected on write.
-- Open: Q-028 (deactivating referenced partners or channels), Q-074 (delete operations), Q-078 point 4 (`Channel.lastSuccessAt`).
+- Open: Q-028 (deactivating referenced partners or channels).
+- Decided: Q-074 (no new delete mutations; 'delete' means deactivate, other entities are not deletable in v1, and `deletePartner` refuses while referenced). Q-078 (channel last success is recorded on the P4 channel poll state through the WP-504 CR; until that CR is approved and implemented, `Channel.lastSuccessAt` returns null).
 
 ## Deliverables
 - Repositories in `packages/db/src/repositories/`: `partners.ts` (partners, identifiers, groups and members, envelope profiles), `channels.ts`, `routes.ts` (route with inbound and outbound legs, replaced as one unit per upsert), `rules.ts`. Each runs inside `withTenant`, validates `jsonb` with the WP-004 or WP-401 schemas before insert (REQ-DB-004), and exposes batch `getMany(ids)` for the WP-501 loaders.

@@ -9,7 +9,8 @@ Admins manage access and promotion in the console. They invite users and change 
 - Section 14 (Users and keys, Config bundles, Audit log rows), section 13 (`members`, `inviteUser`, `setRole`, `apiKeys`, `createApiKey`, `revokeApiKey`, `auditEvents`, `configBundles`, `exportConfig`, `previewConfigImport`, `applyConfigImport`, `createUpload`), section 15, section 17 (end-to-end journeys, Gate G5).
 - WP-506: shell, `DataTable`, `Time`, `RoleGate`, Playwright and axe setup. WP-507 to WP-511: every other screen, for the e2e journeys and the audit.
 - WP-502 to WP-505: real resolvers, so the journeys run against the real API. WP-310: `pnpm dev` processes a dropped file end to end on the local stack.
-- Open: Q-072 (`inviteUser`), Q-076 (bundle diff and the apply run).
+- Decided: Q-072 (`inviteUser` for v1: only users who have signed in once; no email), Q-076 (bundle diff and the apply run).
+- Q-069: `@axe-core/playwright` (set up in WP-506) for the accessibility audit.
 
 ## Deliverables
 Routes under `apps/web/app/t/[tenant]/admin/`:
@@ -22,7 +23,7 @@ Routes under `apps/web/app/t/[tenant]/admin/`:
 - Accessibility audit: an axe pass over every section 14 screen in light and dark themes, in one report (`apps/web/e2e/a11y-report.json`) for the gate review (Gate G5).
 
 ## Acceptance criteria
-- [ ] AC1 An admin invites a user with a role, and the members list shows the result as Q-072 decides. Changing a role calls `setRole` after confirmation and updates the list.
+- [ ] AC1 An admin invites a user who has signed in once with a role, and the members list shows the new membership. Inviting an unknown email shows the `USER_NOT_FOUND` message telling the admin to have the person sign in first (Q-072). Changing a role calls `setRole` after confirmation and updates the list.
 - [ ] AC2 Creating an API key shows the secret exactly once. After the dialog closes, the secret appears nowhere in the DOM, the client cache or `localStorage`. Revoke marks the key revoked (REQ-SEC-005).
 - [ ] AC3 Bundle export with a scope calls `exportConfig` with that scope, and the new bundle appears with a download link.
 - [ ] AC4 Uploading a bundle shows the `previewConfigImport` diff grouped by entity type. Apply sends the same `diffHash`, shows the run until it ends, and handles a stale-hash `UserError` by asking for a new preview (REQ-API-009).

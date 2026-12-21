@@ -10,12 +10,14 @@ Admins manage access and promotion through the real API. They list members, invi
 - WP-501: context, seam, `ctx.audit`, `resolveUploadKey`, API key hashing, identity functions.
 - WP-010: `TrackingStore.listCounters`, `getCounter`, `resetCounter` (Q-024: admin-only scan).
 - WP-012: `publishTenantConfig` (after an applied import).
-- Open: Q-024 (counter listing), Q-070 (identity), Q-071 (API key scopes), Q-072 (`inviteUser`), Q-073 (upload staging), Q-075 (typed confirmation), Q-076 (bundle format and the `applyConfigImport` run).
+- Open: Q-024 (counter listing).
+- Decided: Q-070 (identity), Q-071 (API key scopes are the four role names, capped at the creator's role), Q-072 (`inviteUser`, v1), Q-073 (upload staging), Q-075 (typed confirmation), Q-076 (bundle format and the `applyConfigImport` run).
+- Q-069: `fflate` is allowed for the bundle zip archive, subject to the section 17 license gate.
 
 ## Deliverables
 - Repositories in `packages/db/src/repositories/`: `members.ts`, `api-keys.ts`, `audit.ts` (read side, filtered and paged by `at` then `id`), `bundles.ts`.
 - Sources in `apps/api/src/sources/` and resolvers in `packages/graphql/src/schema/{admin,counters}.ts` moved onto `ctx.sources`. Mock sources keep serving `pnpm api:mock`.
-- Members: `members(first, after)`, `inviteUser(email, role)` per Q-072, `setRole(userId, role)`.
+- Members: `members(first, after)`, `inviteUser(email, role)` per Q-072 for v1 (an email with an existing `app_user` row gets the membership added or updated; an unknown email returns a `UserError` with code `USER_NOT_FOUND` telling the admin to have the person sign in first; no email is sent), `setRole(userId, role)`.
 - API keys: `apiKeys`, `createApiKey(name, scopes)` (random 32-byte key, salted hash stored, raw key returned once in `ApiKeySecret.secret`, scopes validated per Q-071, REQ-SEC-005), `revokeApiKey(id)` (sets `revoked_at`; the key fails authentication from then on).
 - Audit: `auditEvents(filter, first, after)` with every `AuditFilter` field.
 - Counters: `counters(prefix)` via `listCounters` (values as decimal digit strings), `resetCounter(key, value, confirm)`. `confirm` must equal `key` exactly (reading of "typed confirmation", Q-075), or it returns a `UserError`. The reset is audited with old and new values (REQ-CNT-002).
@@ -28,7 +30,7 @@ Admins manage access and promotion through the real API. They list members, invi
 
 ## Acceptance criteria
 - [ ] AC1 `members` pages with default 50 and maximum 200 and lists only the caller's tenant (REQ-API-002, REQ-SEC-001).
-- [ ] AC2 `setRole` changes a member's role, and the change takes effect on that member's next request. `inviteUser` behaves as Q-072 decides.
+- [ ] AC2 `setRole` changes a member's role, and the change takes effect on that member's next request. `inviteUser` for a user who has signed in once adds the membership; for an unknown email it returns `USER_NOT_FOUND` and writes nothing (Q-072).
 - [ ] AC3 `createApiKey` returns a secret once. The database holds only a salted hash. A second read through `apiKeys` shows no secret. The key authenticates until `revokeApiKey`, then fails with `UNAUTHENTICATED` (REQ-SEC-005).
 - [ ] AC4 `auditEvents` filters by entity type, entity id, actor, action and time range, and pages in a stable order. Tenant A never sees tenant B's events (REQ-SEC-008, REQ-SEC-001).
 - [ ] AC5 `resetCounter` with a wrong `confirm` returns a `UserError` and leaves the counter unchanged. With the right `confirm` it sets the value and writes an audit event with old and new values. A developer gets `FORBIDDEN` (REQ-CNT-002, section 15).
@@ -46,7 +48,7 @@ Admins manage access and promotion through the real API. They list members, invi
 
 ## Out of scope
 - CLI push and pull of bundles, and promotion between AWS accounts (WP-607).
-- Identity provider administration beyond what Q-072 decides.
+- Identity provider administration, invitation tables and invitation emails (Q-072, v1; revisit before the first external release).
 - Admin screens (WP-512).
 
 ## Size

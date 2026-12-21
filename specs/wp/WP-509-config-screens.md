@@ -10,7 +10,8 @@ Developers configure flows in the console. They manage partners with identifiers
 - WP-506: shell, typed documents, `DataTable`, `RoleGate`, Playwright and axe setup.
 - WP-004: envelope profile settings Zod schemas in `packages/domain`. WP-401: per-type channel settings and secret schemas in `packages/channels`.
 - Zod 4 JSON Schema conversion (ADR-011), react-hook-form (ADR-009).
-- Open: Q-026 (search hint), Q-073 (uploads), Q-074 (delete operations), Q-075 (typed confirmation).
+- Open: Q-026 (search hint).
+- Decided: Q-073 (uploads), Q-074 (no new delete mutations; 'delete' means deactivate), Q-075 (typed confirmation: the user types the counter key).
 
 ## Deliverables
 Routes under `apps/web/app/t/[tenant]/config/`:
