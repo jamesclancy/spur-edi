@@ -8,9 +8,12 @@ import {
   JSON_TYPES_FIELD,
   jsonCodec,
   MAX_JSON_DEPTH,
+  MAX_TREE_DEPTH,
+  MAX_TREE_NODES,
   type Node,
   parseDocument,
   parseJsonSchemaless,
+  parseTree,
   serializeDocument,
   treeEquals,
   writeJsonSchemaless,
@@ -115,10 +118,43 @@ describe('JSON codec, grammar-driven (WP-106)', () => {
     ]);
     const object = parse(ORDER.replace('{"header"', '{"extra":{"a":"1"},"header"'));
     expect(object.issues).toEqual([
-      expect.objectContaining({ code: 'PARSE_STRUCTURE', severity: 'error', recordId: 'extra' }),
+      expect.objectContaining({
+        code: 'PARSE_STRUCTURE',
+        severity: 'error',
+        recordId: 'extra',
+        nodePath: 'extra[1]',
+      }),
     ]);
-    // The structure engine keeps it in the innermost open container.
-    expect(object.tree.c?.at(-1)?.c?.at(-1)).toEqual({ rec: 'extra', f: { a: '1' } });
+    // The unknown object stays in the root, the object it came from.
+    expect(object.tree.c?.[0]).toEqual({ rec: 'extra', f: { a: '1' } });
+    expect(object.tree.c?.filter((n) => n.rec === 'extra')).toHaveLength(1);
+    for (const group of object.tree.c?.filter((n) => n.rec === 'lines') ?? []) {
+      expect(group.c?.map((n) => n.rec)).toEqual(['line']);
+    }
+  });
+
+  it('AC5 REQ-GRM-006 REQ-GRM-004 an unknown root object stays at the root through a round trip', () => {
+    const warn = acmeGrammar((doc) => {
+      doc.syntax = { ...doc.syntax, strictness: { unknownRecord: 'warn' } };
+      return doc;
+    });
+    const input = ORDER.replace('{"header"', '{"extra":{"a":"1"},"header"');
+    const first = parse(input, warn);
+    expect(first.issues).toEqual([
+      expect.objectContaining({
+        code: 'PARSE_STRUCTURE',
+        severity: 'warning',
+        recordId: 'extra',
+        nodePath: 'extra[1]',
+      }),
+    ]);
+    const written = dec.decode(serializeDocument(first.tree, warn, { registry }).bytes);
+    expect(written).toBe(`${ORDER.slice(0, -1)},"extra":{"a":"1"}}`);
+    const second = parse(written, warn);
+    expect(second.issues).toEqual(first.issues.map((i) => ({ ...i, offset: expect.any(Number) })));
+    expect(treeEquals(second.tree, first.tree)).toBe(true);
+    // Canonical output (unknown members after the known ones) is byte-equal after a round trip.
+    expect(dec.decode(serializeDocument(second.tree, warn, { registry }).bytes)).toBe(written);
   });
 
   it('AC4 REQ-GRM-004 unknownRecord: warn downgrades unknown keys to warnings', () => {
@@ -237,12 +273,14 @@ describe('JSON codec, grammar-driven (WP-106)', () => {
         '{"many":[{"a":[1]},{"b":{"c":"d"},"__proto__":"e","x":[[1]]}],"header"',
       ),
     );
-    const header = parsed.tree.c?.[0] as Node;
+    const header = parsed.tree.c?.find((n) => n.rec === 'header') as Node;
     expect(header.f.list).toEqual(['1', '', 'a']);
     expect(header.f.flat).toEqual({ k: 'true' });
     expect(Object.hasOwn(header.f, 'deep')).toBe(false);
     expect(Object.hasOwn(header.f, '__proto__')).toBe(false);
-    const many = parsed.tree.c?.at(-1)?.c?.filter((n) => n.rec === 'many');
+    // Unknown root objects stay in the root.
+    expect(parsed.tree.c?.map((n) => n.rec)).toEqual(['many', 'many', 'header', 'lines', 'lines']);
+    const many = parsed.tree.c?.filter((n) => n.rec === 'many');
     expect(many).toEqual([
       { rec: 'many', f: { a: ['1'] } },
       { rec: 'many', f: { b: { c: 'd' } } },
@@ -392,12 +430,17 @@ describe('JSON reader (WP-106)', () => {
     expect(syntaxIssue('{\r\n"a":\n\n  x}')).toMatchObject({ segment: 4, offset: 11 });
   });
 
-  it('WP-106 rejects nesting deeper than the limit', () => {
-    const deep = `${'['.repeat(MAX_JSON_DEPTH + 1)}${']'.repeat(MAX_JSON_DEPTH + 1)}`;
+  it('REQ-GRM-004 SPEC-Q-122 rejects nesting deeper than MAX_TREE_DEPTH tree levels', () => {
+    // The root container is tree level 0, so MAX_JSON_DEPTH levels below it means
+    // MAX_JSON_DEPTH + 1 nested containers.
+    expect(MAX_JSON_DEPTH).toBe(MAX_TREE_DEPTH);
+    const levels = MAX_JSON_DEPTH + 1;
+    const deep = `${'['.repeat(levels + 1)}${']'.repeat(levels + 1)}`;
+    expect(syntaxIssue(deep)).toMatchObject({ code: 'PARSE_SYNTAX', segment: 1, offset: levels });
     expect(syntaxIssue(deep)?.message).toContain('nesting too deep');
-    const deepObj = `${'{"a":'.repeat(MAX_JSON_DEPTH + 1)}1${'}'.repeat(MAX_JSON_DEPTH + 1)}`;
+    const deepObj = `${'{"a":'.repeat(levels + 1)}1${'}'.repeat(levels + 1)}`;
     expect(syntaxIssue(deepObj)?.message).toContain('nesting too deep');
-    const ok = `${'['.repeat(MAX_JSON_DEPTH)}${']'.repeat(MAX_JSON_DEPTH)}`;
+    const ok = `${'['.repeat(levels)}${']'.repeat(levels)}`;
     expect(parseJsonSchemaless(bytes(ok)).issues).toEqual([]);
   });
 
@@ -529,6 +572,46 @@ describe('JSON codec, schemaless (WP-106)', () => {
         '  "e": [\n    {\n      "f": "g"\n    }\n  ]\n}',
     );
   });
+
+  it('REQ-GRM-004 SPEC-Q-122 schemaless nesting is bound by MAX_TREE_DEPTH at the codec', () => {
+    const nested = (levels: number) =>
+      bytes(`${'{"a":'.repeat(levels)}1${'}'.repeat(levels)}`);
+    // MAX_TREE_DEPTH object members below the root: the deepest tree the contract accepts.
+    const atLimit = parseJsonSchemaless(nested(MAX_TREE_DEPTH + 1));
+    expect(atLimit.issues).toEqual([]);
+    expect(() => parseTree(atLimit.tree)).not.toThrow();
+    const over = parseJsonSchemaless(bytes(`\n${'{"a":'.repeat(400)}1${'}'.repeat(400)}`));
+    expect(over.tree).toEqual({ rec: 'json', f: {} });
+    expect(over.issues).toEqual([
+      expect.objectContaining({ code: 'PARSE_SYNTAX', severity: 'error', segment: 2 }),
+    ]);
+    expect(over.issues[0]?.offset).toBe(1 + 5 * (MAX_TREE_DEPTH + 1));
+    // Arrays of arrays add wrapper nodes, still within the tree contract's depth.
+    const arrays = parseJsonSchemaless(
+      bytes(`${'['.repeat(MAX_TREE_DEPTH + 1)}${']'.repeat(MAX_TREE_DEPTH + 1)}`),
+    );
+    expect(arrays.issues).toEqual([]);
+    expect(() => parseTree(arrays.tree)).not.toThrow();
+  });
+
+  it('REQ-GRM-004 SPEC-Q-122 schemaless trees are bound by MAX_TREE_NODES at the codec', () => {
+    const elements = (count: number) => bytes(`[\n${new Array(count).fill('{}').join(',')}]`);
+    // The root wrapper plus MAX_TREE_NODES - 1 children: exactly the cap.
+    const atCap = parseJsonSchemaless(elements(MAX_TREE_NODES - 1));
+    expect(atCap.issues).toEqual([]);
+    expect(atCap.tree.c).toHaveLength(MAX_TREE_NODES - 1);
+    const over = parseJsonSchemaless(elements(MAX_TREE_NODES));
+    expect(over.tree).toEqual({ rec: 'json', f: {} });
+    expect(over.issues).toEqual([
+      expect.objectContaining({
+        code: 'PARSE_STRUCTURE',
+        severity: 'error',
+        segment: 2,
+        offset: 2 + 3 * (MAX_TREE_NODES - 1),
+      }),
+    ]);
+    expect(over.issues[0]?.message).toContain(`${MAX_TREE_NODES}`);
+  }, 30_000);
 
   it('WP-106 invalid JSON gives an empty root and the syntax issue', () => {
     expect(parseJsonSchemaless(bytes('{'))).toMatchObject({

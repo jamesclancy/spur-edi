@@ -94,6 +94,14 @@ export class GrammarTokenizer {
     claimed: Set<string>,
   ): void {
     const reserved = new Set([...exclude, ...seq.map(idOf)]);
+    if (!merged) {
+      // Unknown members of the root go out first, while the root is still the innermost open
+      // container, so the structure engine keeps them in the root and not in the last group
+      // instance (REQ-GRM-006). The writer puts them back after the known members.
+      for (const [key, value] of obj.members) {
+        if (!reserved.has(key)) this.#unknownMember(key, value, ctx);
+      }
+    }
     const head = seq[0];
     if (merged && head !== undefined) {
       if (head.group === undefined) this.#record(head.record, obj, ctx, reserved, claimed);
@@ -108,10 +116,6 @@ export class GrammarTokenizer {
         if (position.group === undefined) this.#record(position.record, item, ctx);
         else this.#group(position, item, ctx);
       }
-    }
-    if (merged) return;
-    for (const [key, value] of obj.members) {
-      if (!claimed.has(key)) this.#unknownMember(key, value, ctx);
     }
   }
 

@@ -2,6 +2,7 @@
 // carry exact byte offsets (REQ-GRM-004), and it keeps number text as written, never converting
 // to a float (REQ-CON-005, REQ-GRM-006).
 import type { Issue } from '../../issues.ts';
+import { MAX_TREE_DEPTH } from '../../tree/schema.ts';
 import { strictUtf8Decoder as decoder } from './utf8.ts';
 
 interface Located {
@@ -38,10 +39,13 @@ export interface ReadResult {
 }
 
 /**
- * Deepest array and object nesting read. The reader recurses once per level, so a deeper input
- * would overflow the stack; no business document nests anywhere near this deep (SPEC-Q-122).
+ * Deepest array and object nesting read, counted in tree levels: the root container is level 0,
+ * as the root node is in the tree contract. It equals `MAX_TREE_DEPTH` (SPEC-Q-122, decided), and a
+ * schemaless tree is never deeper than the JSON it came from, so input the reader accepts never
+ * breaks the tree contract's depth limit. The reader recurses once per level, so the limit also
+ * keeps the stack bounded.
  */
-export const MAX_JSON_DEPTH = 512;
+export const MAX_JSON_DEPTH = MAX_TREE_DEPTH;
 
 /** RFC 8259 number syntax. */
 export const JSON_NUMBER = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/;
@@ -207,8 +211,9 @@ class Reader {
     }
   }
 
+  /** `depth` is the 1-based container count; its tree level is one less. */
   array(depth: number, at: Located): JsonArray {
-    if (depth > MAX_JSON_DEPTH) this.fail('nesting too deep');
+    if (depth - 1 > MAX_JSON_DEPTH) this.fail('nesting too deep');
     this.pos++;
     const items: JsonValue[] = [];
     this.skipWhitespace();
@@ -227,7 +232,7 @@ class Reader {
   }
 
   object(depth: number, at: Located): JsonObject {
-    if (depth > MAX_JSON_DEPTH) this.fail('nesting too deep');
+    if (depth - 1 > MAX_JSON_DEPTH) this.fail('nesting too deep');
     this.pos++;
     const members = new Map<string, JsonValue>();
     this.skipWhitespace();

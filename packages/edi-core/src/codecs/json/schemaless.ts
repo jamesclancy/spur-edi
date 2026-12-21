@@ -15,7 +15,11 @@
 // `#`, and `__proto__` (SPEC-Q-079), are stored with one more leading `#`. Path syntax cannot name
 // `#` names, so mappings never meet them by accident. Output lists scalar members before object
 // and array members, each in input order.
+//
+// SPEC-Q-122 (decided): a schemaless tree holds at most `MAX_TREE_NODES` nodes, and the reader
+// bounds its depth by `MAX_TREE_DEPTH`, so the codec rejects input the tree contract would.
 import type { Issue } from '../../issues.ts';
+import { MAX_TREE_NODES } from '../../tree/schema.ts';
 import type { FieldValue, Node } from '../../tree/types.ts';
 import { setField } from './grammar-mode.ts';
 import { JSON_NUMBER, type JsonObject, type JsonValue, readJson } from './reader.ts';
@@ -60,11 +64,34 @@ function scalar(value: JsonValue): { text: string; kind: ScalarKind } | undefine
   }
 }
 
+/** Thrown when a tree would hold more than `MAX_TREE_NODES` nodes. */
+class NodeLimit extends Error {
+  readonly at: JsonValue;
+  constructor(at: JsonValue) {
+    super('too many nodes');
+    this.at = at;
+  }
+}
+
+/** Counts the nodes of one tree under construction. */
+class NodeBudget {
+  #nodes = 0;
+
+  /** Takes one node for `at`; throws `NodeLimit` past the cap. */
+  take(at: JsonValue): void {
+    this.#nodes += 1;
+    if (this.#nodes > MAX_TREE_NODES) throw new NodeLimit(at);
+  }
+}
+
 class NodeBuilder {
   readonly node: Node & { c: Node[] };
   readonly #types: Record<string, string> = {};
+  readonly #budget: NodeBudget;
 
-  constructor(rec: string) {
+  constructor(rec: string, at: JsonValue, budget: NodeBudget) {
+    budget.take(at);
+    this.#budget = budget;
     this.node = { rec, f: {}, c: [] };
   }
 
@@ -76,7 +103,7 @@ class NodeBuilder {
       return;
     }
     if (value.kind === 'object') {
-      this.node.c.push(objectNode(name, value));
+      this.node.c.push(objectNode(name, value, this.#budget));
       return;
     }
     if (value.kind !== 'array') return;
@@ -94,7 +121,11 @@ class NodeBuilder {
     }
     setField(this.#types, name, 'array');
     for (const item of value.items) {
-      this.node.c.push(item.kind === 'object' ? objectNode(name, item) : wrapperNode(name, item));
+      this.node.c.push(
+        item.kind === 'object'
+          ? objectNode(name, item, this.#budget)
+          : wrapperNode(name, item, this.#budget),
+      );
     }
   }
 
@@ -105,19 +136,22 @@ class NodeBuilder {
   }
 }
 
-function objectNode(rec: string, value: JsonObject): Node {
-  const builder = new NodeBuilder(rec);
+function objectNode(rec: string, value: JsonObject, budget: NodeBudget): Node {
+  const builder = new NodeBuilder(rec, value, budget);
   for (const [name, member] of value.members) builder.member(escapeName(name), member);
   return builder.finish();
 }
 
-function wrapperNode(rec: string, value: JsonValue): Node {
-  const builder = new NodeBuilder(rec);
+function wrapperNode(rec: string, value: JsonValue, budget: NodeBudget): Node {
+  const builder = new NodeBuilder(rec, value, budget);
   builder.member(JSON_ITEM, value);
   return builder.finish();
 }
 
-/** Parses JSON without a grammar into a Q-029 tree. Invalid JSON gives an empty root. */
+/**
+ * Parses JSON without a grammar into a Q-029 tree. Invalid JSON, and JSON whose tree would hold
+ * more than `MAX_TREE_NODES` nodes, gives an empty root and an issue with line and byte offset.
+ */
 export function parseJsonSchemaless(
   input: Uint8Array,
   options: SchemalessParseOptions = {},
@@ -125,9 +159,24 @@ export function parseJsonSchemaless(
   const root = options.root ?? SCHEMALESS_ROOT;
   const read = readJson(input);
   if (read.value === undefined) return { tree: { rec: root, f: {} }, issues: read.issues };
-  const tree =
-    read.value.kind === 'object' ? objectNode(root, read.value) : wrapperNode(root, read.value);
-  return { tree, issues: read.issues };
+  const budget = new NodeBudget();
+  try {
+    const tree =
+      read.value.kind === 'object'
+        ? objectNode(root, read.value, budget)
+        : wrapperNode(root, read.value, budget);
+    return { tree, issues: read.issues };
+  } catch (error) {
+    if (!(error instanceof NodeLimit)) throw error;
+    const issue: Issue = {
+      code: 'PARSE_STRUCTURE',
+      severity: 'error',
+      message: `JSON at line ${error.at.line}, byte ${error.at.offset} makes the tree hold more than ${MAX_TREE_NODES} nodes`,
+      segment: error.at.line,
+      offset: error.at.offset,
+    };
+    return { tree: { rec: root, f: {} }, issues: [...read.issues, issue] };
+  }
 }
 
 /** A string typed by its `#types` kind; text that does not fit the kind stays a string. */
