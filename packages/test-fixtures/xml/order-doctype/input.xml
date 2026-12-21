@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE acme:Order [ <!ENTITY boom "boom"> ]>
+<acme:Order xmlns:acme="urn:example:acme:order:v1">&boom;</acme:Order>
