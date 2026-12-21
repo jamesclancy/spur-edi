@@ -104,6 +104,41 @@ function toEntry(entry: {
   };
 }
 
+/** The part of the sftp client that a rename uses. */
+export interface SftpRenameClient {
+  posixRename(from: string, to: string): Promise<unknown>;
+  rename(from: string, to: string): Promise<unknown>;
+  delete(path: string, notFoundOK?: boolean): Promise<unknown>;
+}
+
+/** ssh2 throws this when the server did not advertise the extension. */
+const EXTENSION_UNSUPPORTED = /does not support this extended request/i;
+
+/**
+ * Renames a remote path. With `overwrite`, an existing target is replaced atomically through
+ * posix-rename@openssh.com. Only a server that lacks that extension falls back to deleting the
+ * target and renaming; any other failure (source gone, permission denied, dropped connection)
+ * is rethrown and leaves the target in place.
+ */
+export async function renameRemote(
+  client: SftpRenameClient,
+  from: string,
+  to: string,
+  overwrite: boolean,
+): Promise<void> {
+  // SPEC-Q-098: `overwrite` replaces an existing target (post-action move, re-send).
+  if (overwrite) {
+    try {
+      await client.posixRename(from, to);
+      return;
+    } catch (error) {
+      if (!EXTENSION_UNSUPPORTED.test(messageOf(error))) throw toSftpOperationError(error);
+    }
+    await client.delete(to, true);
+  }
+  await client.rename(from, to);
+}
+
 /** A timer that fires once unless kicked again within `ms`. */
 function watchdog(ms: number, expire: () => void) {
   let timer: NodeJS.Timeout | undefined;
@@ -245,20 +280,7 @@ function createSession(client: SftpClient, timeoutMs: number, destroy: () => voi
         })
         .finally(dog.stop);
     },
-    rename: (from, to, overwrite) =>
-      op(async () => {
-        // SPEC-Q-098: `overwrite` replaces an existing target (post-action move, re-send).
-        if (overwrite) {
-          try {
-            await client.posixRename(from, to);
-            return;
-          } catch {
-            // The server lacks posix-rename@openssh.com: replace by delete and rename.
-            await client.delete(to, true);
-          }
-        }
-        await client.rename(from, to);
-      }),
+    rename: (from, to, overwrite) => op(() => renameRemote(client, from, to, overwrite)),
     delete: (path) =>
       op(async () => {
         await client.delete(path);

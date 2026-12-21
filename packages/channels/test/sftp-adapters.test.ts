@@ -14,6 +14,8 @@ import {
   createSftpInboundAdapter,
   createSftpOutboundAdapter,
   registerSftpChannel,
+  renameRemote,
+  type SftpRenameClient,
   type SftpSession,
   sftpConnectConfig,
   toSftpConnectError,
@@ -347,6 +349,81 @@ describe('sftp error mapping', () => {
     );
     expect(toSftpOperationError(new ChannelFailure('timeout')).code).toBe('CHANNEL_UNREACHABLE');
     expect(toSftpOperationError(new Error('No such file')).code).toBe('INTERNAL');
+  });
+});
+
+/** A rename client whose posixRename fails as given; records every call. */
+function renameClient(posixFailure?: Error) {
+  const calls: string[] = [];
+  const client: SftpRenameClient = {
+    posixRename: async (from, to) => {
+      calls.push(`posixRename:${from}->${to}`);
+      if (posixFailure !== undefined) throw posixFailure;
+    },
+    rename: async (from, to) => {
+      calls.push(`rename:${from}->${to}`);
+    },
+    delete: async (path) => {
+      calls.push(`delete:${path}`);
+    },
+  };
+  return { client, calls };
+}
+
+describe('sftp rename with overwrite', () => {
+  it('REQ-CH-002 REQ-ENG-006 replaces the target atomically through posix-rename', async () => {
+    const { client, calls } = renameClient();
+    await renameRemote(client, '/in/a.edi', '/done/a.edi', true);
+    expect(calls).toEqual(['posixRename:/in/a.edi->/done/a.edi']);
+  });
+
+  it('REQ-CH-002 REQ-ENG-006 falls back to delete then rename only when posix-rename is unsupported', async () => {
+    const { client, calls } = renameClient(
+      new Error('Server does not support this extended request'),
+    );
+    await renameRemote(client, '/in/a.edi', '/done/a.edi', true);
+    expect(calls).toEqual([
+      'posixRename:/in/a.edi->/done/a.edi',
+      'delete:/done/a.edi',
+      'rename:/in/a.edi->/done/a.edi',
+    ]);
+  });
+
+  it('REQ-CH-002 REQ-ENG-006 a missing source leaves the target in place and throws', async () => {
+    // ssh2-sftp-client reports SFTP status NO_SUCH_FILE (2) with the status as code.
+    const gone = Object.assign(new Error('_posixRename: No such file From: /in/a.edi'), {
+      code: 2,
+    });
+    const { client, calls } = renameClient(gone);
+    const error = await renameRemote(client, '/in/a.edi', '/done/a.edi', true).catch(
+      (e: unknown) => e,
+    );
+    expect(isSpurError(error)).toBe(true);
+    expect((error as SpurError).message).not.toContain('/in/a.edi');
+    expect(calls).toEqual(['posixRename:/in/a.edi->/done/a.edi']);
+  });
+
+  it('REQ-CH-002 REQ-ENG-006 permission denied leaves the target in place and throws CHANNEL_REJECTED', async () => {
+    const denied = Object.assign(new Error('_posixRename: Permission denied'), { code: 3 });
+    const { client, calls } = renameClient(denied);
+    await expect(renameRemote(client, '/in/a.edi', '/done/a.edi', true)).rejects.toMatchObject({
+      code: 'CHANNEL_REJECTED',
+    });
+    expect(calls).toEqual(['posixRename:/in/a.edi->/done/a.edi']);
+  });
+
+  it('REQ-CH-002 a dropped connection leaves the target in place and throws CHANNEL_UNREACHABLE', async () => {
+    const { client, calls } = renameClient(new Error('posixRename: No SFTP connection available'));
+    await expect(renameRemote(client, '/in/a.edi', '/done/a.edi', true)).rejects.toMatchObject({
+      code: 'CHANNEL_UNREACHABLE',
+    });
+    expect(calls).toEqual(['posixRename:/in/a.edi->/done/a.edi']);
+  });
+
+  it('REQ-CH-002 without overwrite renames plainly', async () => {
+    const { client, calls } = renameClient();
+    await renameRemote(client, '/in/a.edi', '/done/a.edi', false);
+    expect(calls).toEqual(['rename:/in/a.edi->/done/a.edi']);
   });
 });
 
