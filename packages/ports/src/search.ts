@@ -1,4 +1,4 @@
-import type { AckState, ArtifactKind, Direction, Stage, Status } from '@spur/domain';
+import type { AckState, ArtifactKind, Direction, ErrorCode, Stage, Status } from '@spur/domain';
 import type { Artifact } from './tracking.ts';
 
 /** The artifact item without payload refs or lease, as indexed (section 7 search index). */
@@ -51,6 +51,8 @@ export interface StatsBucket {
 
 export interface StatsResult {
   buckets: StatsBucket[];
+  /** Artifacts created in [from, to) that carry an error, counted by `error.code` (CR-001). */
+  errorsByCode: Partial<Record<ErrorCode, number>>;
 }
 
 export interface SearchIndex {
