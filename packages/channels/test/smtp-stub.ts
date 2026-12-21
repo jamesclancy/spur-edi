@@ -15,6 +15,8 @@ export interface SmtpStubOptions {
   rcptReply?: string;
   /** Reply after the DATA terminator, default `250 queued`. */
   dataReply?: string;
+  /** Plaintext sent right after the STARTTLS reply, as a man in the middle would inject it. */
+  startTlsInjection?: string;
 }
 
 export interface SmtpStub {
@@ -72,7 +74,7 @@ export async function startSmtpStub(options: SmtpStubOptions): Promise<SmtpStub>
         caps.push('250 AUTH PLAIN LOGIN');
         socket.write(`${caps.join('\r\n')}\r\n`);
       } else if (verb === 'STARTTLS' && !secure && !options.noStartTls) {
-        send('220 go ahead');
+        socket.write(`220 go ahead\r\n${options.startTlsInjection ?? ''}`, 'latin1');
         socket.removeAllListeners('data');
         socket = new TLSSocket(socket, { isServer: true, secureContext: context });
         secure = true;

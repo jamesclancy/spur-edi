@@ -134,6 +134,20 @@ describe('smtp adapter against the scripted relay (WP-406)', () => {
     expect(stub.messages).toEqual([]);
   });
 
+  it('REQ-SEC-004 plaintext injected after the STARTTLS reply is discarded, not read over TLS', async () => {
+    // nodemailer drops bytes buffered before the handshake (RFC 3207 section 6). Were they
+    // kept, the forged `250` would answer the EHLO sent over TLS and the session would desync.
+    const { stub, settings } = await setup({
+      security: 'starttls',
+      startTlsInjection: '250 forged-without-auth\r\n535 forged\r\n',
+    });
+    const receipt = await send(settings, file());
+    expect(receipt).toMatchObject({ remoteName: 'INVOIC_42.edi', bytes: BYTES.length });
+    expect(stub.commands.filter((c) => c.startsWith('EHLO'))).toHaveLength(2);
+    expect(stub.commands).toEqual(expect.arrayContaining(['STARTTLS', 'AUTH PLAIN']));
+    expect(stub.messages).toHaveLength(1);
+  });
+
   it('REQ-CH-005 wrong credentials give CHANNEL_AUTH and never show the secret (REQ-CH-004)', async () => {
     const { settings } = await setup({ security: 'tls' });
     const error = await failure(
