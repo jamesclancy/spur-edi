@@ -4,6 +4,7 @@ import {
   resolveUploadKey,
   STUB_PRINCIPAL,
 } from '@spur/graphql';
+import { getIntrospectionQuery } from 'graphql';
 import { describe, expect, it } from 'vitest';
 import { gql, NOW, PRESIGN_BASE, sign, T, testServer } from './fakes.ts';
 
@@ -42,6 +43,42 @@ describe('AC6 REQ-API-007 limits in the API server', () => {
     const { body } = await gql(yoga, '{ partners { edges { node { id } } } }', await acme());
     expect(body.errors).toBeUndefined();
     expect(executed(logger.lines)).toHaveLength(1);
+  });
+});
+
+describe('AC6 REQ-API-007 introspection under the limits', () => {
+  const DEEP_INTROSPECTION = `{ __schema { types { ${'fields { type { '.repeat(5)}name${' } }'.repeat(5)} } } }`;
+  const SMALL_INTROSPECTION = '{ __schema { queryType { name } } }';
+
+  it('REQ-API-007 REQ-API-006 production rejects introspection before execution', async () => {
+    const { yoga, logger } = testServer({ production: true });
+    const { body } = await gql(yoga, SMALL_INTROSPECTION, await acme());
+    expect(body.data).toBeUndefined();
+    expect(body.errors[0].message).toMatch(/introspection/i);
+    expect(executed(logger.lines)).toEqual([]);
+  });
+
+  it('REQ-API-007 production counts aliased __typename toward the cost limit', async () => {
+    const { yoga, logger } = testServer({ production: true, limits: { maxCost: 10 } });
+    const aliases = Array.from({ length: 11 }, (_, i) => `t${i}: __typename`).join(' ');
+    const { body } = await gql(yoga, `{ ${aliases} }`, await acme());
+    expect(body.errors[0].message).toBe('Query cost 11 exceeds the limit of 10');
+    expect(executed(logger.lines)).toEqual([]);
+  });
+
+  it('REQ-API-007 development runs the standard introspection query', async () => {
+    const { yoga } = testServer();
+    const { body } = await gql(yoga, getIntrospectionQuery(), await acme());
+    expect(body.errors).toBeUndefined();
+    expect(body.data.__schema.queryType.name).toBe('Query');
+  });
+
+  it('REQ-API-007 development rejects deep introspection before execution', async () => {
+    const { yoga, logger } = testServer();
+    const { body } = await gql(yoga, DEEP_INTROSPECTION, await acme());
+    expect(body.data).toBeUndefined();
+    expect(body.errors[0].message).toMatch(/^Introspection cost \d+ exceeds the limit of 5000000$/);
+    expect(executed(logger.lines)).toEqual([]);
   });
 });
 

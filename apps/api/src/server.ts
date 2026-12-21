@@ -5,6 +5,7 @@ import {
   createContextLogger,
   createLimitsRule,
   createMockWorld,
+  DEFAULT_INTROSPECTION_LIMITS,
   maskError,
   type OperationLimits,
   type SpurContext,
@@ -13,14 +14,14 @@ import {
   type World,
 } from '@spur/graphql';
 import type { BlobStore, Clock } from '@spur/ports';
-import { getOperationAST } from 'graphql';
+import { getOperationAST, NoSchemaIntrospectionCustomRule } from 'graphql';
 import { createYoga, type Plugin, useReadinessCheck } from 'graphql-yoga';
 import type { Authenticator } from './auth.ts';
 
 export interface ApiServerDeps {
   authenticator: Authenticator;
   clock: Clock;
-  /** `SPUR_ENV=production` turns GraphiQL off (REQ-API-006). */
+  /** `SPUR_ENV=production` turns GraphiQL and schema introspection off (REQ-API-006, -007). */
   production: boolean;
   /** Postgres reachable and adapters constructed (`/readyz`); a throw counts as not ready. */
   ready: () => Promise<boolean>;
@@ -68,11 +69,20 @@ function useOperationLog(logger: Logger, clock: Clock): Plugin<SpurContext> {
   };
 }
 
-/** The depth and cost rule runs with the standard validation rules, before execution. */
-function useOperationLimits(limits: Partial<OperationLimits>): Plugin {
-  const rule = createLimitsRule(limits);
+/**
+ * The depth and cost rule runs with the standard validation rules, before execution
+ * (REQ-API-007). Production turns schema introspection off and counts every field, `__typename`
+ * included, against the ordinary limits. Development gives `__schema` and `__type` their own
+ * bounded allowance, so GraphiQL loads but nested or aliased introspection is still rejected.
+ */
+function useOperationLimits(limits: Partial<OperationLimits>, production: boolean): Plugin {
+  const { introspection: _ignored, ...ordinary } = limits;
+  const rule = production
+    ? createLimitsRule(ordinary)
+    : createLimitsRule({ introspection: DEFAULT_INTROSPECTION_LIMITS, ...limits });
   return {
     onValidate({ addValidationRule }) {
+      if (production) addValidationRule(NoSchemaIntrospectionCustomRule);
       addValidationRule(rule);
     },
   };
@@ -112,7 +122,7 @@ export function createApiServer(deps: ApiServerDeps) {
       });
     },
     plugins: [
-      useOperationLimits(deps.limits ?? {}),
+      useOperationLimits(deps.limits ?? {}, deps.production),
       useReadinessCheck({
         endpoint: '/readyz',
         check: async () => {
