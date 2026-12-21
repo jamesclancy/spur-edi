@@ -1,8 +1,10 @@
 export * from './common-settings.ts';
 export * from './errors.ts';
 export * from './filename.ts';
+export * from './localdir/index.ts';
 export * from './poll.ts';
 export * from './registry.ts';
+export * from './s3/index.ts';
 export * from './secrets.ts';
 export type * from './sink.ts';
 export * from './state.ts';

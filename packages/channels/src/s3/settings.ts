@@ -1,0 +1,58 @@
+import { z } from 'zod';
+import { inboundSettingsSchema } from '../common-settings.ts';
+import type { SecretField } from '../types.ts';
+
+// Section 11 row `s3`: a bucket prefix, read by S3 event or by polling, written by put.
+
+/** S3 bucket names (the general purpose bucket rules, without the deprecated forms). */
+const bucketSchema = z
+  .string()
+  .min(3)
+  .max(63)
+  .regex(/^[a-z0-9][a-z0-9.-]*[a-z0-9]$/, 'Not a valid bucket name');
+
+/** A key prefix: no leading `/`, normalised to end in `/` unless empty. */
+const prefixSchema = z
+  .string()
+  .max(1024)
+  .refine((p) => !p.startsWith('/'), 'A key prefix does not start with /')
+  .refine((p) => !p.split('/').includes('..'), 'A key prefix has no .. segment');
+
+const connectionShape = {
+  bucket: bucketSchema,
+  region: z
+    .string()
+    .regex(/^[a-z]{2}(-[a-z]+)+-\d+$/, 'Not a valid region')
+    .default('us-east-1'),
+  /** Endpoint override for the local S3-compatible server (Q-012); refused unless allowed. */
+  endpoint: z.url({ protocol: /^https?$/ }).optional(),
+  /** Path-style addressing; defaults to true when `endpoint` is set. */
+  forcePathStyle: z.boolean().optional(),
+};
+
+export const s3InboundSettingsSchema = inboundSettingsSchema({
+  ...connectionShape,
+  /** Prefix the poll lists; only objects directly under it are picked up. */
+  prefix: prefixSchema.default(''),
+});
+export type S3InboundSettings = z.infer<typeof s3InboundSettingsSchema>;
+
+export const s3OutboundSettingsSchema = z.strictObject({
+  ...connectionShape,
+  /** Prefix the final key is written under. */
+  keyPrefix: prefixSchema.default(''),
+  /** Put under a temporary key, then copy to the final key (REQ-CH-001). */
+  rename: z.boolean().default(true),
+});
+export type S3OutboundSettings = z.infer<typeof s3OutboundSettingsSchema>;
+
+/** Static credentials, optional: without them the runtime's own role is used. */
+export const S3_SECRET_FIELDS: readonly SecretField[] = [
+  { name: 'accessKeyId', required: false, description: 'Access key id' },
+  { name: 'secretAccessKey', required: false, description: 'Secret access key' },
+];
+
+/** `in/` for `in`, `in/` for `in/`, empty for empty. */
+export function normalizePrefix(prefix: string): string {
+  return prefix === '' || prefix.endsWith('/') ? prefix : `${prefix}/`;
+}
