@@ -20,7 +20,7 @@
 
 ## Scope
 - Do only your work package. Touch only the packages it names.
-- Never edit frozen contracts: packages/ports, packages/grammar/schema, packages/mapping-sdk/index.d.ts,
+- Never edit frozen contracts: packages/ports/src, packages/grammar/schema, packages/mapping-sdk/index.d.ts,
   apps/api/schema.graphql, packages/db/schema, packages/tracking/src/keys.ts.
   Write specs/cr/CR-xxx.md and stop instead.
 - No new runtime dependency unless the work package or an ADR allows it; it must pass the license gate.
@@ -52,7 +52,8 @@
 - One logical change per commit. commitlint rejects anything else in CI.
 
 ## Pull requests
-- One work package per PR, under about 1,500 changed lines.
+- One work package per PR, under about 1,500 changed lines, not counting committed generated files
+  (emitted SDL, API reports, lockfile).
 - The PR title uses the commit format and ends with the work package id: `feat(engine): add translate job (WP-305)`.
   Squash merges use it as the commit message.
 - Description: what changed, each acceptance criterion with the test that proves it, sources consulted, follow-ups.

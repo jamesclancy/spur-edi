@@ -1,6 +1,6 @@
 # 18. Factory work breakdown
 
-Seven phases and 73 work packages take Spur from empty repo to v1.0. After Gate G0, three lanes run in parallel: EDI core and scripting, channels, and the console against mocked GraphQL. They converge at G5, then harden on AWS.
+Seven phases and 74 work packages take Spur from empty repo to v1.0. After Gate G0, three lanes run in parallel: EDI core and scripting, channels, and the console against mocked GraphQL. They converge at G5, then harden on AWS.
 
 ```mermaid
 flowchart TB
@@ -22,16 +22,16 @@ The planner expands each row into `specs/wp/WP-xxx.md` using the template in sec
 | **P0** | **Foundations and contracts** |  |  |
 | WP-001 | Monorepo scaffold, CI, Biome, Vitest, license and osv gates | none | `pnpm verify` green; CI on PR; a GPL test dependency fails the gate; MIT LICENSE file and MIT license field in every package.json |
 | WP-002 | Docker Compose local stack and health script | 001 | All services healthy in under 2 minutes; ports documented |
-| WP-003 | Ports package, memory and local adapters, port contract suites | 001 | Interfaces from section 4; every adapter passes its suite |
+| WP-003 | Ports package, memory and local adapters, port contract suites | 001, 004 | Interfaces from section 4; every adapter passes its suite |
 | WP-004 | Domain package: ids, error catalogue, state machine, Zod config schemas | 001 | Table-driven tests reject every illegal transition |
-| WP-005 | Configuration database schema, migrations, RLS, seed data | 002, 004 | Migrate up and down; tenant A cannot read or write tenant B |
+| WP-005 | Configuration database schema, migrations, RLS, seed data | 002, 004 | Migrate up from empty, re-run is a no-op; tenant A cannot read or write tenant B |
 | WP-006 | Grammar JSON Schema v1, types, one sample grammar per editype | 004 | Samples validate, documentation fields included; 20 invalid fixtures rejected with paths |
 | WP-007 | Mapping SDK contract and API Extractor report | 006 | Report committed; section 10 example type-checks |
 | WP-008 | GraphQL schema v1 with stub resolvers and a mock server | 004 | SDL committed; every query answers from mocks |
 | WP-009 | ADRs 001 to 012 from sections 5 and 20 | 001 | Human approval: Gate G0 |
 | WP-010 | Tracking store: key design, item codecs, DynamoDB and memory adapters | 003, 004 | Keys of section 7 frozen; adapters pass the TrackingStore suite against DynamoDB Local |
 | WP-011 | Search index: template, tenant-scoped query builder, OpenSearch and memory adapters | 003, 004 | Every filter in `ArtifactFilter` served; tenant filter test (REQ-SRCH-002) |
-| WP-012 | Config snapshot compiler and loader | 005 | Snapshot rebuilt on every config change; workers load by version |
+| WP-012 | Config snapshot compiler and loader | 003, 005, 010 | Snapshot rebuilt on every config change; workers load by version |
 | **P1** | **EDI core** |  |  |
 | WP-101 | Tree model and path engine | 004 | Grammar of section 9 parsed; 100% branch coverage on path parser |
 | WP-102 | Grammar loader: overlays, compiled structure automaton, cache | 006, 101 | Overlay rules of REQ-GRM-002; linear matching benchmark |
@@ -64,9 +64,10 @@ The planner expands each row into `specs/wp/WP-xxx.md` using the template in sec
 | WP-307 | Deliver job, backoff, receipts | 301, 401 | Backoff schedule; temp-name upload; ack expectation set |
 | WP-308 | Acknowledgement generation and matching, overdue sweep | 306 | 997, 999, CONTRL generated and matched via GSI1 |
 | WP-309 | Runs and modes: schedule, manual, retry, reprocess, resend | 302 to 308 | Every mode in section 8 |
-| WP-310 | Local runner and `spur run` | 309 | `pnpm dev` processes a dropped file end to end |
+| WP-310 | Local runner and `spur run` | 309, 313 | `pnpm dev` processes a dropped file end to end |
 | WP-311 | Housekeeping and sweeps | 309 | Stuck leases, overdue acks, lost sends |
 | WP-312 | Indexer: in-process and Streams entry points | 011, 301 | Out-of-order records never regress state; lag metric emitted |
+| WP-313 | S3 and SQS adapters for the local stack (adapters-aws, endpoint overrides) | 003 | BlobStore and JobQueue suites pass against the local S3 server and ElasticMQ |
 | **P4** | **Channels** |  |  |
 | WP-401 | Channel framework, settings schemas, secrets, test connection | 003 | REQ-CH-004, 005, 007 |
 | WP-402 | `s3` and `localdir` | 401 | Event and poll paths |

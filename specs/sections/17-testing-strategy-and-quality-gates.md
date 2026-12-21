@@ -10,7 +10,7 @@ Correctness is judged by tests the builders did not write for themselves: golden
 | Property | fast-check | Generate trees from grammars, serialize, parse, compare | 1,000 cases per grammar in CI, 100,000 nightly |
 | Golden | Vitest snapshots of files | `packages/test-fixtures/<editype>/<case>/` with input, expected tree, expected output | Changes only via `pnpm golden:update`, explained in the PR |
 | Contract | graphql-inspector, API Extractor, JSON Schema | GraphQL schema, mapping SDK d.ts, grammar schema, port contract suites | No unapproved breaking change |
-| Integration | Vitest, Testcontainers | Job handlers with Postgres, DynamoDB Local, OpenSearch, MinIO, ElasticMQ; cross-tenant tests | All stages, all channel adapters against twins |
+| Integration | Vitest, Testcontainers | Job handlers with Postgres, DynamoDB Local, OpenSearch, the local S3 server, ElasticMQ; cross-tenant tests | All stages, all channel adapters against twins |
 | Sandbox | Vitest | Escape and resource-limit suite (REQ-SCR-015) | 100% contained |
 | End to end | Playwright | Key journeys on the local stack | Sign in, configure a route, drop a file, see it sent, retry an error, publish a mapping |
 | Holdout | `tools/holdout-runner` | Scenarios in a separate repo | Gate thresholds below |
