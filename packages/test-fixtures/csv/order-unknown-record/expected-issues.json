@@ -1,0 +1,12 @@
+[
+  {
+    "code": "PARSE_STRUCTURE",
+    "severity": "error",
+    "kind": "record.unknown",
+    "message": "Record XYZ is not defined in the grammar structure",
+    "recordId": "XYZ",
+    "nodePath": "ORDER[1]/XYZ[1]",
+    "segment": 3,
+    "offset": 37
+  }
+]
