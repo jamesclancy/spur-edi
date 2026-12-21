@@ -1,0 +1,8 @@
+{
+  "MIT-0": [
+    {"name":"mailer-fixture","versions":["10.0.0"],"license":"MIT-0","paths":["/repo/node_modules/.pnpm/mailer-fixture@10.0.0/node_modules/mailer-fixture"]}
+  ],
+  "MIT": [
+    {"name":"left-pad-fixture","versions":["1.3.0"],"license":"MIT","paths":["/repo/node_modules/.pnpm/left-pad-fixture@1.3.0/node_modules/left-pad-fixture"]}
+  ]
+}

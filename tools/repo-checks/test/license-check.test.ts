@@ -46,6 +46,11 @@ describe('license-check', () => {
     ]);
   });
 
+  // Q-130: MIT-0 is on the section 17 allowlist, so nodemailer needs no exception.
+  it('REQ-SEC-010 license gate passes an MIT-0 package without an exception', () => {
+    expect(run('mit-0.json')).toEqual([]);
+  });
+
   it('REQ-SEC-010 license gate passes MIT OR GPL-3.0', () => {
     expect(run('mit-or-gpl.json')).toEqual([]);
   });
@@ -121,6 +126,7 @@ describe('license-check', () => {
         'CC0-1.0',
         'ISC',
         'MIT',
+        'MIT-0',
         'MPL-2.0',
         'Unlicense',
       ].sort(),

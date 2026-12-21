@@ -13,6 +13,8 @@ export type IncludeFilter = z.infer<typeof includeFilterSchema>;
 
 export const POST_ACTIONS = ['delete', 'move', 'leave'] as const;
 export type PostAction = (typeof POST_ACTIONS)[number];
+/** Post-actions a type may add to its own schema: `markSeen` for `imap` (WP-406). */
+export type InboundPostAction = PostAction | 'markSeen';
 
 /** Defaults: conservative choices that never remove a partner's file unless asked. */
 export const COMMON_INBOUND_DEFAULTS = {
@@ -52,7 +54,7 @@ export const commonInboundShape = {
 export interface CommonInboundSettings {
   include?: IncludeFilter | undefined;
   minAgeSeconds: number;
-  postAction: PostAction;
+  postAction: InboundPostAction;
   moveTo?: string | undefined;
   maxFilesPerPoll: number;
   maxConcurrency: number;
@@ -77,12 +79,18 @@ function refineCommon(input: object, ctx: z.RefinementCtx): void {
 
 /** A strict inbound settings schema: the common fields plus the type's own fields. */
 export function inboundSettingsSchema<T extends z.ZodRawShape>(shape: T) {
-  return z.strictObject({ ...commonInboundShape, ...shape }).superRefine(refineCommon);
+  // A type's own field replaces the common one of the same name (e.g. a narrower postAction).
+  const merged = { ...commonInboundShape, ...shape } as Omit<typeof commonInboundShape, keyof T> &
+    T;
+  return z.strictObject(merged).superRefine(refineCommon);
 }
 
 /** The common fields alone, for reading them back from parsed settings of any inbound type. */
 export const commonInboundSettingsSchema = z
-  .object(commonInboundShape)
+  .object({
+    ...commonInboundShape,
+    postAction: z.enum([...POST_ACTIONS, 'markSeen']).default(COMMON_INBOUND_DEFAULTS.postAction),
+  })
   .superRefine(refineCommon) as unknown as z.ZodType<CommonInboundSettings>;
 
 /** Reads the common inbound fields from a channel's settings. Fails with CONFIG_INVALID. */
