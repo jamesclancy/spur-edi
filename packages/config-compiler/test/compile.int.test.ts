@@ -684,6 +684,22 @@ describe('WP-012 AC2 snapshot rebuilt on every config change', () => {
     );
     expect(c.partners.map((p) => p.code)).toEqual(['BIGBOX', 'RETAILCO']);
     expect(c.partnerGroups[0]?.partnerIds).not.toContain(SEED_IDS.partners.acme.self);
+    // SPEC-Q-028: the inbound leg's fixed receiver was SELF, so the leg is dropped.
+    expect(c.routes[0]?.inbound).toEqual([]);
+    expect(canonicalJson(c)).not.toContain(SEED_IDS.partners.acme.self);
+  });
+
+  it('REQ-ARC-006 WP-012 AC2 snapshot rebuilt when a channel used by an outbound leg is deactivated', async () => {
+    const c = await changeAndPublish((db) =>
+      db
+        .update(channel)
+        .set({ active: false })
+        .where(eq(channel.id, A(G.channelOut))),
+    );
+    expect(c.channels.map((ch) => ch.code)).toEqual(['SFTP-IN']);
+    // SPEC-Q-028: the leg would point at a channel the snapshot lacks, so it is dropped.
+    expect(c.routes[0]?.outbound).toEqual([]);
+    expect(canonicalJson(c)).not.toContain(A(G.channelOut));
   });
 
   it('REQ-ARC-006 WP-012 AC2 every published version has its own object and globex is untouched', async () => {
@@ -693,5 +709,56 @@ describe('WP-012 AC2 snapshot rebuilt on every config change', () => {
     const keys = Array.from({ length: version }, (_, i) => snapshotKey(ACME, i + 1));
     expect(blobs.puts.filter((k) => k.startsWith(`t/${ACME}/`))).toEqual(keys);
     expect(await tracking.getConfigPointer(GLOBEX)).toBeNull();
+  });
+});
+
+describe('WP-012 publishTenantConfig serializes compile and publish per tenant', () => {
+  it('REQ-ARC-006 WP-012 AC2 interleaved publishes leave the highest version holding the latest configuration', async () => {
+    // Publish A compiles, then stalls before `publish`. Mutation B commits and publish B starts.
+    // Without per-tenant serialization B would publish N+1 and the stalled A would then
+    // publish its older configuration as N+2, which workers would keep.
+    let reachedGate!: () => void;
+    const atGate = new Promise<void>((resolve) => {
+      reachedGate = resolve;
+    });
+    let openGate!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    const stalled = {
+      publish: async (tenantId: string, config: CompiledConfig) => {
+        reachedGate();
+        await gate;
+        return snapshots.publish(tenantId, config);
+      },
+      current: (tenantId: string) => snapshots.current(tenantId),
+    };
+    const before = (await tracking.getConfigPointer(ACME))?.version ?? 0;
+
+    const publishA = publishTenantConfig({ db: app.db, snapshots: stalled, clock }, ACME);
+    await atGate;
+    await withTenant(app.db, ACME, (tx) =>
+      tx
+        .update(route)
+        .set({ name: 'Orders latest' })
+        .where(eq(route.id, gid('acme', G.route))),
+    );
+    let bDone = false;
+    const publishB = publishTenantConfig(deps(), ACME).finally(() => {
+      bDone = true;
+    });
+    // Give B time to finish if nothing holds it back, then let A go on.
+    for (let i = 0; i < 20 && !bDone; i++) await new Promise((r) => setTimeout(r, 25));
+    openGate();
+    const [a, b] = await Promise.all([publishA, publishB]);
+
+    expect([a.version, b.version].sort()).toEqual([before + 1, before + 2]);
+    const latest = await snapshots.current(ACME);
+    expect(latest.version).toBe(before + 2);
+    expect(latest.routes[0]?.name).toBe('Orders latest');
+    const fresh = await compileTenantConfig(app.db, ACME, clock);
+    expect(latest.checksum).toBe(fresh.checksum);
+    expect((await snapshotRow('acme', before + 2))?.checksum).toBe(fresh.checksum);
+    expect((await snapshotRow('acme', before + 1))?.version).toBe(before + 1);
   });
 });
