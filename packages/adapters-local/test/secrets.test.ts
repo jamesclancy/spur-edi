@@ -35,6 +35,16 @@ describe('REQ-DB-006 .env.local SecretStore', () => {
     expect(await store.get('channel/quote')).toEqual({ password: "o'neil" });
   });
 
+  it('REQ-DB-006 concurrent puts in one process keep every ref', async () => {
+    const path = join(dir, '.env.local');
+    const store = new EnvFileSecretStore({ path });
+    const refs = Array.from({ length: 8 }, (_, i) => `channel/c${i}`);
+    await Promise.all(refs.map((ref, i) => store.put(ref, { password: `p${i}` })));
+    for (const [i, ref] of refs.entries()) {
+      expect(await store.get(ref)).toEqual({ password: `p${i}` });
+    }
+  });
+
   it('REQ-CH-004 reads a hand-written file and rejects a malformed line without echoing it', async () => {
     const path = join(dir, '.env.local');
     await writeFile(

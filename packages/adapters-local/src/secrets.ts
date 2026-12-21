@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
@@ -73,6 +74,8 @@ export function secretEnvName(ref: string): string {
 export class EnvFileSecretStore implements SecretStore {
   readonly path: string;
   readonly #logger: Logger;
+  /** Puts run one at a time so concurrent read-modify-write cycles never lose a line. */
+  #writes: Promise<unknown> = Promise.resolve();
 
   constructor(options: { path?: string; logger?: Logger } = {}) {
     this.path = resolve(options.path ?? '.env.local');
@@ -102,13 +105,19 @@ export class EnvFileSecretStore implements SecretStore {
   async put(ref: string, value: Record<string, string>): Promise<string> {
     const name = secretEnvName(ref);
     const parsed = parseValue(ref, value);
+    const write = this.#writes.then(() => this.#write(ref, name, parsed));
+    this.#writes = write.catch(() => undefined);
+    return write;
+  }
+
+  async #write(ref: string, name: string, parsed: Record<string, string>): Promise<string> {
     // JSON escapes keep the value on one line; `'` becomes \u0027 so single quotes stay balanced.
     const line = `${name}='${JSON.stringify(parsed).replaceAll("'", '\\u0027')}'`;
     const lines = (await this.#read()).split('\n').filter((l) => !l.startsWith(`${name}=`));
     while (lines.length > 0 && lines.at(-1) === '') lines.pop();
     lines.push(line, '');
     await mkdir(dirname(this.path), { recursive: true });
-    const temporary = `${this.path}.${process.pid}.tmp`;
+    const temporary = `${this.path}.${process.pid}.${randomUUID()}.tmp`;
     await writeFile(temporary, lines.join('\n'), { mode: 0o600 });
     await rename(temporary, this.path);
     this.#logger.info('secret.written', { ref });
