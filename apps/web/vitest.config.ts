@@ -1,11 +1,14 @@
 import { defineConfig, mergeConfig } from 'vitest/config';
 import { spurTestConfig } from '../../vitest.shared.ts';
 
-// Unit tests for the server-side shell logic; screens are covered by Playwright (e2e/).
+// Unit tests for the server-side shell logic and pure screen logic; component tests (.tsx) set
+// `@vitest-environment happy-dom` themselves. Screens are covered end to end by Playwright (e2e/).
 export default mergeConfig(
   spurTestConfig({ coverageThreshold: 80 }),
   defineConfig({
     test: {
+      include: ['test/**/*.test.ts', 'test/**/*.test.tsx'],
+      env: { TZ: 'America/New_York' },
       coverage: {
         include: ['src/proxy.ts', 'src/lib/**/*.ts', 'src/server/**/*.ts', 'src/app/**/route.ts'],
         exclude: ['src/gql/**'],
