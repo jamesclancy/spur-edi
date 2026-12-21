@@ -22,6 +22,7 @@ catalog:
   # allowlist); 7.56.1 pins minimatch 10.0.3 (ISC). Its minimatch and lodash are overridden below
   # to clear osv advisories. Renovate must not move past it without review.
   "@microsoft/api-extractor": 7.56.1
+  "@monaco-editor/react": 4.7.0
   "@opensearch-project/opensearch": 3.10.0
   "@playwright/test": 1.66.1
   "@pothos/core": 4.18.1
@@ -52,6 +53,8 @@ catalog:
   graphql-yoga: 5.24.6
   happy-dom: 21.0.4
   iron-session: 9.1.1
+  monaco-editor: 0.58.0
+  monaco-yaml: 5.5.1
   next: 16.5.3
   node-cron: 4.6.0
   openid-client: 6.9.1
