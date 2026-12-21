@@ -14,6 +14,8 @@ export default mergeConfig(spurTestConfig({ coverageThreshold: 90 }), {
         'src/path/scanner.ts': full,
         // Section 18 (WP-106 AC7): 90% lines and branches for the JSON codec module.
         'src/codecs/json/**': { lines: 90, branches: 90 },
+        // Section 18 (WP-104 AC7): 90% lines and branches for the CSV codec module.
+        'src/codecs/csv/**': { lines: 90, branches: 90 },
         // Section 18 (WP-108 AC9): 90% lines and branches for the EDIFACT codec module.
         'src/codecs/edifact/**': { lines: 90, branches: 90 },
       },
