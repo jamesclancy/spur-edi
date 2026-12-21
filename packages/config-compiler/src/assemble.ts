@@ -60,7 +60,7 @@ export interface ConfigRows {
 /** Inbound legs store `auto` for "detect the editype" (section 8 parse, Q-011). */
 export const AUTO_EDITYPE = 'auto';
 
-// SPEC-Q-026: `route_outbound.test_indicator` is text in section 7 and a boolean in
+// SPEC-Q-027: `route_outbound.test_indicator` is text in section 7 and a boolean in
 // `CompiledOutboundLeg`; the spec names no stored values. These spellings are read, and any
 // other value fails the compile with CONFIG_INVALID rather than guessing.
 const TEST_INDICATOR_VALUES: Record<string, boolean> = {
@@ -122,7 +122,7 @@ function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
  * Resolves each rule's mapping version (REQ-SCR-010): the pinned version when pinned, else the
  * latest published version. Only published versions are candidates, so a draft never resolves.
  */
-// SPEC-Q-026: an active rule that resolves to no published version (its pin names a draft or
+// SPEC-Q-027: an active rule that resolves to no published version (its pin names a draft or
 // another mapping's version, or its mapping has none published) fails the compile with
 // CONFIG_INVALID. Dropping the rule could let a lower-priority rule match in its place.
 export function resolveRuleVersions(

@@ -415,7 +415,7 @@ describe('WP-012 assembleConfig', () => {
   });
 });
 
-describe('WP-012 test indicator (SPEC-Q-026)', () => {
+describe('WP-012 test indicator (SPEC-Q-027)', () => {
   it('WP-012 known spellings map to booleans and null to absent', () => {
     expect(parseTestIndicator(null, 'l')).toBeUndefined();
     for (const v of ['true', 'T', 'test', '1', ' TRUE '])
