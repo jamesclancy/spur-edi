@@ -8,6 +8,7 @@ export {
 } from './builder.ts';
 export { type ContextInput, createContext, emptyTenantData, tenantIdOf } from './context.ts';
 export * from './errors.ts';
+export * from './limits.ts';
 export { createMockWorld, FIXTURE_IDS, FIXTURE_NOW } from './mocks/fixtures.ts';
 export { type MockOperation, mockOperations } from './mocks/operations.ts';
 export type * from './records.ts';
