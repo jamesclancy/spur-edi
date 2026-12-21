@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Work-package status for the Spur factory.
-// Reads specs/wp/WP-*.md, merged work packages from origin/main commit subjects,
+// Reads specs/wp/WP-*.md, merged work packages from origin/main commit subjects and merged PR titles,
 // and open PRs from the GitHub CLI. Prints a table, or JSON with --json.
 // Usage: node status.mjs [--json] [--no-fetch]
 import { readdirSync, readFileSync, existsSync } from "node:fs";
@@ -50,6 +50,18 @@ const log = run("git", ["log", ref, "--format=%s"]);
 const done = new Set();
 if (log === null) warnings.push(`could not read git log for ${ref}.`);
 else for (const line of log.split("\n")) for (const m of line.matchAll(/\(WP-(\d{3})\)/g)) done.add(`WP-${m[1]}`);
+// A squash merge can take the commit message instead of the PR title, so also count
+// merged PRs into main whose title ends with "(WP-nnn)".
+const mergedJson = run("gh", ["pr", "list", "--state", "merged", "--base", "main", "--limit", "500", "--json", "number,title"]);
+if (mergedJson === null) warnings.push("gh pr list --state merged failed; done is read from commit subjects only.");
+else
+  for (const pr of JSON.parse(mergedJson)) {
+    const id = pr.title.match(/\((WP-\d{3})\)\s*$/)?.[1];
+    if (id && !done.has(id)) {
+      done.add(id);
+      warnings.push(`${id} is done by merged PR #${pr.number}, but its squash commit subject on ${ref} lacks "(${id})".`);
+    }
+  }
 
 // 3. Open PRs
 const prJson = run("gh", ["pr", "list", "--state", "open", "--limit", "200", "--json", "number,title,headRefName,labels,isDraft,url"]);
