@@ -53,7 +53,11 @@ export type S3InboundSettings = z.infer<typeof s3InboundSettingsSchema>;
 
 export const s3OutboundSettingsSchema = z.strictObject({
   ...connectionShape,
-  /** Prefix the final key is written under. */
+  /**
+   * Prefix the final key is written under. Each send first reads the final key's metadata
+   * (REQ-ENG-006), so the role needs `s3:GetObject` and `s3:ListBucket` on it: without
+   * ListBucket, S3 answers a missing key with 403, and every send fails with CHANNEL_AUTH.
+   */
   keyPrefix: prefixSchema.default(''),
   /** Put under a temporary key, then copy to the final key (REQ-CH-001). */
   rename: z.boolean().default(true),
