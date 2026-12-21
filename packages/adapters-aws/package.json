@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "AWS adapters for the ports: DynamoDB tracking store, OpenSearch search index and the s3 channel client. The only package (with infra/) that imports the AWS SDK.",
+  "description": "AWS adapters for the ports: DynamoDB tracking store, OpenSearch search index, the s3 channel client and the Transfer Family AS2 transport. The only package (with infra/) that imports the AWS SDK.",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -23,6 +23,7 @@
   "dependencies": {
     "@aws-sdk/client-dynamodb": "catalog:",
     "@aws-sdk/client-s3": "catalog:",
+    "@aws-sdk/client-transfer": "catalog:",
     "@aws-sdk/lib-dynamodb": "catalog:",
     "@opensearch-project/opensearch": "catalog:",
     "@spur/channels": "workspace:*",
