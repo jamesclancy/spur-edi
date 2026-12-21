@@ -1,4 +1,4 @@
-import { OidcTokenVerifier } from '@spur/adapters-local';
+import { MemoryBlobStore, OidcTokenVerifier } from '@spur/adapters-local';
 import {
   type ApiKeyAuthRow,
   type AppUserRow,
@@ -8,7 +8,12 @@ import {
   type UserMembershipRow,
 } from '@spur/db';
 import type { Role } from '@spur/domain';
-import { createMockWorld, FIXTURE_IDS } from '@spur/graphql';
+import {
+  type AuditWriter,
+  createMockWorld,
+  FIXTURE_IDS,
+  type OperationLimits,
+} from '@spur/graphql';
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose';
 import { type Authenticator, createAuthenticator } from '../src/auth.ts';
 import { createApiServer } from '../src/server.ts';
@@ -144,12 +149,21 @@ export function captureLogger() {
   return { lines, info: at, warn: at, error: at };
 }
 
+/** Base URL of the memory BlobStore's presigned URLs in tests. */
+export const PRESIGN_BASE = 'http://blobs.test/presigned';
+
 /**
  * A Yoga instance over the fake repository. The mock world's two fixture tenants are keyed by
  * the fake tenant ids, so tenant-scoped reads have data.
  */
 export function testServer(
-  options: { repo?: FakeRepo; production?: boolean; authenticator?: Authenticator } = {},
+  options: {
+    repo?: FakeRepo;
+    production?: boolean;
+    authenticator?: Authenticator;
+    limits?: Partial<OperationLimits>;
+    auditWriter?: AuditWriter;
+  } = {},
 ) {
   const repo = options.repo ?? new FakeRepo();
   const logger = captureLogger();
@@ -163,6 +177,9 @@ export function testServer(
     authenticator: options.authenticator ?? createAuthenticator({ verifier, repo, clock }),
     clock,
     production: options.production ?? false,
+    blobs: new MemoryBlobStore({ clock, presignBaseUrl: PRESIGN_BASE }),
+    ...(options.limits ? { limits: options.limits } : {}),
+    ...(options.auditWriter ? { auditWriter: options.auditWriter } : {}),
     logger,
     world,
     ready: async () => {

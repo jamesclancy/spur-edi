@@ -6,7 +6,8 @@ import {
 } from '@spur/adapters-local';
 import { createHttpInHandler, type HttpInHandler } from '@spur/channels';
 import { createReferenceSink } from '@spur/channels/testing';
-import { createDbClient, createIdentityRepository } from '@spur/db';
+import { createAuditRepository, createDbClient, createIdentityRepository } from '@spur/db';
+import { dbAuditWriter } from './audit.ts';
 import { createAuthenticator } from './auth.ts';
 import { type ApiEnv, parseApiEnv } from './config.ts';
 import { type ApiServer, createApiServer } from './server.ts';
@@ -31,7 +32,7 @@ function write(level: string, message: string, data?: Record<string, unknown>) {
 
 /**
  * Builds the API from the environment: adapters by `SPUR_RUNTIME` (REQ-ARC-002), the database
- * identity repository, the OIDC verifier and the Yoga instance.
+ * identity and audit repositories, the OIDC verifier and the Yoga instance.
  */
 export function buildApi(
   source: Record<string, string | undefined>,
@@ -54,6 +55,9 @@ export function buildApi(
     authenticator: createAuthenticator({ verifier, repo, clock: adapters.clock }),
     clock: adapters.clock,
     production: env.SPUR_ENV === 'production',
+    limits: { maxCost: env.SPUR_API_MAX_COST },
+    blobs: adapters.blobs,
+    auditWriter: dbAuditWriter(createAuditRepository(db.db)),
     logger,
     // Adapters were constructed above, so readiness is the database answering.
     ready: async () => {

@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { OidcTokenVerifier } from '@spur/adapters-local';
+import { MemoryBlobStore, OidcTokenVerifier } from '@spur/adapters-local';
 import {
   createDbClient,
   createIdentityRepository,
@@ -91,6 +91,7 @@ beforeAll(async () => {
     authenticator: createAuthenticator({ verifier, repo, clock }),
     clock,
     production: false,
+    blobs: new MemoryBlobStore({ clock }),
     logger,
     ready: async () => {
       await repo.ping();
