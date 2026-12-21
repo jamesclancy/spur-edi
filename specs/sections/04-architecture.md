@@ -42,9 +42,9 @@ People change configuration through the API, and a compiled snapshot is all the 
 | Scheduler | Starts polling runs on cron | EventBridge Scheduler sending to SQS | `node-cron` inside the worker process |
 | Inbound edge | Accepts pushed files | API Gateway route, S3 events, Transfer Family (SFTP, AS2), SES inbound | HTTP route on the API server, folder watcher, SFTP container |
 | Script runtime | Runs mapping and hook scripts | QuickJS WASM inside the process worker | Same |
-| Object store | Payload bytes, one object per file or per chunk of documents | S3 with SSE-KMS | MinIO |
+| Object store | Payload bytes, one object per file or per chunk of documents | S3 with SSE-KMS | S3-compatible container under a permissive license |
 | Configuration database | Partners, channels, routes, rules, grammars, mappings, code lists, users, audit | Aurora PostgreSQL Serverless v2 through RDS Proxy | PostgreSQL 17 container |
-| Config snapshots | Compiled, versioned configuration per tenant for the hot path | S3 objects plus a version pointer in DynamoDB | MinIO, or memory |
+| Config snapshots | Compiled, versioned configuration per tenant for the hot path | S3 objects plus a version pointer in DynamoDB | Local S3 container, or memory |
 | Tracking store | Artifacts, lineage, leases, runs, merge batches, counters, dedupe, control numbers, state | DynamoDB on-demand with Streams and TTL | DynamoDB Local container, or memory |
 | Search index | Console lists, filters, search, dashboard aggregations | Amazon OpenSearch Service, fed by a Streams indexer Lambda | OpenSearch container fed in-process, or memory |
 | Analytics | Long-term reporting | Streams to Firehose to S3 (Apache Iceberg), queried with Athena | Not run locally |
@@ -98,13 +98,20 @@ export interface SecretStore {
 export interface Clock { now(): Date }
 export interface Mailer { send(msg: MailMessage): Promise<void> }
 export interface TokenVerifier { verify(bearer: string): Promise<Principal> }
+export interface ScriptRuntime { // QuickJS WASM by default; isolated-vm fallback (ADR-004)
+  open(limits: ScriptLimits): Promise<ScriptSession>; // one per translate job, reused across a chunk
+}
+export interface ScriptSession {
+  run(bundle: ScriptBundle, input: ScriptInput, host: ScriptHost): Promise<ScriptResult>; // fresh context per document; side effects buffered in the result
+  close(): Promise<void>;
+}
 ```
 
 `SPUR_RUNTIME=aws|local|memory` selects the adapter set at process start (REQ-ARC-002). A shared contract test suite per port MUST pass against every adapter (REQ-ARC-003).
 
 ## AWS topology
 
-- REQ-ARC-006 Workers never query Aurora on the hot path. Every configuration change publishes a compiled snapshot per tenant to S3 (routes, rules, grammars, published mapping bundles, code lists, envelope profiles) and bumps a version pointer in DynamoDB. Workers cache snapshots by version.
+- REQ-ARC-006 Workers never query Aurora on the hot path. Every configuration change publishes a compiled snapshot per tenant to S3 (routes, rules, grammars, published mapping bundles, code lists, envelope profiles, partners with identifiers and groups, and channels with `secret_ref` only, never secret values) and bumps a version pointer in DynamoDB. Workers cache snapshots by version.
 - One VPC per environment. Only the API, `poll-channel`, `job-deliver` and `migrate` functions run inside it: the API reaches Aurora through RDS Proxy, and channel traffic leaves through a NAT gateway with Elastic IPs so partners can allowlist fixed source addresses. The UI shows these IPs (REQ-ARC-004).
 - Ingest, process, flush and indexer functions run outside the VPC and use DynamoDB, S3, SQS and OpenSearch over IAM-authenticated endpoints.
 - Lambda functions: `api`, `job-ingest`, `job-process`, `job-flush`, `job-deliver`, `poll-channel`, `inbound-http`, `indexer`, `housekeeping`, `migrate`.
@@ -113,7 +120,7 @@ export interface TokenVerifier { verify(bearer: string): Promise<Principal> }
 
 ## Local topology
 
-- `pnpm dev` starts Docker Compose (postgres, dynamodb-local, opensearch, minio, elasticmq, mock-oauth2-server, mailpit, greenmail, sftp, ftp, partner-simulator) and three processes: api, worker with scheduler, web.
+- `pnpm dev` starts Docker Compose (postgres, dynamodb-local, opensearch, s3, elasticmq, mock-oauth2-server, mailpit, greenmail, sftp, ftp, partner-simulator) and three processes: api, worker with scheduler, web.
 - Locally the tracking adapter hands changes to the indexer in-process; in AWS, DynamoDB Streams triggers the indexer Lambda. Both call the same indexer function.
 - `pnpm dev:lite` needs only Postgres: memory tracking store, memory search index, memory queue, and a local folder as blob store.
 - Lambda handlers are thin wrappers. Local entry points call the same functions, so no Lambda emulator is needed (REQ-ARC-005).

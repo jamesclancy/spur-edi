@@ -55,6 +55,8 @@ type Query {
   stats(from: DateTime!, to: DateTime!, bucket: StatsBucket!): Stats!
   egressAddresses: [String!]!
   auditEvents(filter: AuditFilter, first: Int, after: String): AuditEventConnection!
+  members(first: Int, after: String): MembershipConnection!
+  apiKeys: [ApiKey!]!
   configBundles: [ConfigBundle!]!
 }
 

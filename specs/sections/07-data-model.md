@@ -15,23 +15,23 @@ api_key (id, tenant_id, name, key_hash, scopes text[], created_by, last_used_at,
 partner (id, tenant_id, code, name, is_self bool, active bool, ack_sla_minutes int, attributes jsonb, unique (tenant_id, code))
 partner_identifier (id, tenant_id, partner_id, standard text, qualifier text, value text, unique (tenant_id, standard, qualifier, value))
 partner_group (id, tenant_id, code, name)
-partner_group_member (group_id, partner_id, pk (group_id, partner_id))
+partner_group_member (tenant_id, group_id, partner_id, pk (group_id, partner_id))
 envelope_profile (id, tenant_id, partner_id null, editype, settings jsonb)
 
 -- formats and mappings
 grammar (id, tenant_id null /* null = shared pack */, editype, message_type, version int, status text /* draft|published|retired */, extends_id null, body jsonb, checksum, unique (tenant_id, editype, message_type, version))
 mapping (id, tenant_id, code, name, from_editype, from_message_type, to_editype, to_message_type, current_version_id)
-mapping_version (id, mapping_id, version int, source text, compiled_js text, source_map text, sdk_version, source_hash, status /* draft|published */, notes, created_by, created_at)
-mapping_test_case (id, mapping_id, name, input_blob_key, ctx_fixture jsonb, expected_blob_key)
+mapping_version (id, tenant_id, mapping_id, version int, source text, compiled_js text, source_map text, sdk_version, source_hash, status /* draft|published */, notes, created_by, created_at)
+mapping_test_case (id, tenant_id, mapping_id, name, input_blob_key, ctx_fixture jsonb, expected_blob_key)
 translation_rule (id, tenant_id, from_editype, from_message_type, alt text default '', from_partner_id null, from_group_id null, to_partner_id null, to_group_id null, mapping_id, pinned_version_id null, priority int default 0, active bool)
 code_list (id, tenant_id, code, name, columns text[], updated_at)
-code_list_entry (list_id, key text, values jsonb, unique (list_id, key))
+code_list_entry (tenant_id, list_id, key text, values jsonb, unique (list_id, key))
 
 -- flow configuration
 channel (id, tenant_id, code, name, direction /* in|out */, type, settings jsonb, secret_ref null, schedule_cron null, timezone, filename_template null, archive bool, active bool)
 route (id, tenant_id, code, name, mode /* translate|passthrough */, active bool, settings jsonb)
-route_inbound (id, route_id, channel_id, editype, message_type null, fixed_from_partner_id null, fixed_to_partner_id null, unknown_partner_policy, seq)
-route_outbound (id, route_id, channel_id, editype null, message_type null, to_partner_id null, to_group_id null, test_indicator null, envelope_profile_id null, merge_policy jsonb, seq)
+route_inbound (id, tenant_id, route_id, channel_id, editype, message_type null, fixed_from_partner_id null, fixed_to_partner_id null, unknown_partner_policy, seq)
+route_outbound (id, tenant_id, route_id, channel_id, editype null, message_type null, to_partner_id null, to_group_id null, test_indicator null, envelope_profile_id null, merge_policy jsonb, seq)
 
 -- governance and snapshots
 audit_event (id, tenant_id, actor_id, action, entity_type, entity_id, before jsonb, after jsonb, at)
@@ -78,10 +78,11 @@ Streams feed Amazon Data Firehose, which writes Apache Iceberg tables `artifacts
 
 ## Rules
 
-- REQ-DB-001 Every configuration table carries `tenant_id` and row-level security: `tenant_id = current_setting('app.tenant_id')::uuid`. The application role cannot bypass RLS. Repositories set `app.tenant_id` in each transaction.
-- REQ-DB-004 Every `jsonb` column has a Zod schema in `packages/domain`; writes validate before insert.
+- REQ-DB-001 Every configuration table carries `tenant_id` and row-level security: `tenant_id = current_setting('app.tenant_id')::uuid`. The application role cannot bypass RLS. Repositories set `app.tenant_id` in each transaction. Child tables carry `tenant_id` too, with a composite foreign key to the parent's `(tenant_id, id)`. Shared grammar rows (`tenant_id` null) are readable by every tenant and writable by none. `app_user` is global and reached only through controlled lookups by OIDC subject or by membership in the current tenant.
+- REQ-DB-004 Every `jsonb` column has a Zod schema in `packages/domain`; writes validate before insert. Per-type channel settings schemas live in `packages/channels` and register with the write helper; `packages/domain` holds the base channel schema.
 - REQ-DB-005 Migrations are expand-then-contract: a release never needs old and new code to disagree about a column.
 - REQ-DB-006 Secrets never appear in any store. `channel.secret_ref` points to the SecretStore.
+- REQ-DB-007 Migrations are forward-only: drizzle-kit output plus hand-written SQL for RLS and roles. Re-running is a no-op. There are no down migrations; a bad release is fixed forward.
 - REQ-TRK-001 Only `packages/tracking` builds keys. Every tenant item’s partition key starts with `T#<tenantId>#`. System sweep indexes (GSI2, GSI3) carry `tenantId` as an attribute.
 - REQ-TRK-002 Write budget: at most 12 write units per document on the happy path, all stages included. An integration test counts writes per scenario and fails above budget.
 - REQ-TRK-003 Any key that can exceed 500 updates a second is sharded. Run counters use 16 shards summed on read.

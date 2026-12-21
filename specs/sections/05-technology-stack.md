@@ -27,6 +27,6 @@ One language end to end: TypeScript on Node.js 24 LTS, with Next.js 16 in front 
 | Observability | Powertools for AWS Lambda (TypeScript), OpenTelemetry via ADOT | Latest | Structured logs, EMF metrics, traces |
 | Tests | Vitest, fast-check, Playwright, Testcontainers, k6 | Latest | Unit, property, end-to-end, integration, load |
 | Lint and format | Biome | Latest 2.x | One fast tool, little config |
-| Local services | Docker Compose: postgres, dynamodb-local, opensearch, minio, elasticmq, mock-oauth2-server, mailpit, greenmail, atmoz/sftp, pure-ftpd | Pinned image tags | Offline parity with AWS services |
+| Local services | Docker Compose: postgres, dynamodb-local, opensearch, an S3-compatible server under Apache-2.0 or MIT (chosen in WP-002), elasticmq, mock-oauth2-server, mailpit, greenmail, atmoz/sftp, pure-ftpd | Pinned image tags | Offline parity with AWS services |
 
 AWS services used: Lambda, API Gateway HTTP API, SQS, S3, DynamoDB, OpenSearch Service, Data Firehose, Athena, EventBridge Scheduler, Aurora Serverless v2, RDS Proxy, Secrets Manager, KMS, Cognito, Transfer Family (SFTP and AS2), SES, CloudFront, WAF, CloudWatch, X-Ray.

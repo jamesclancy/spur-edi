@@ -56,8 +56,9 @@ records:
       - { id: "1225", title: Message function code, type: AN, max: 3, codes: edifact_1225, notes: "9 = original, 5 = replacement" }
 ```
 
+- `extends` is null or a grammar ref: a string `"<editype>/<messageType>@<version>"` (the `@<version>` part optional) or an object `{ editype, messageType, version? }`.
 - `structure` nodes: `record` (a record id) or `group` (a named list of `children`). `min` defaults to 0, `max` to 1. The first child of a group identifies the group.
-- Field properties: `id`, `name`, `type`, `req` (bool), `min`, `max`, `decimals`, `format` (dates and times), `codes` (code list for validation), `repeat` (max repetitions), `composite` (sub-fields).
+- Field properties: `id`, `name` (optional machine name; no effect on parsing or output in v1), `type`, `req` (bool), `min`, `max`, `decimals`, `format` (dates and times), `codes` (code list for validation), `repeat` (max repetitions), `composite` (sub-fields).
 - Field types: `AN` text, `A` letters, `N` integer with implied decimals (X12 `N2` style), `R` decimal, `ID` code, `DT` date, `TM` time, `B` binary.
 - Per-editype extras: CSV `recordIdColumn`, `header`, `quote`, `delimiter`; fixed `recordId: { start, length }` and field `start`/`length`, `pad`, `align`; XML `root`, `namespaces`, attribute fields as `@name`; JSON field names as keys, records as objects or arrays.
 
@@ -65,7 +66,7 @@ records:
 
 Grammars carry their own help text, so whoever writes a mapping sees what each record and field means, whether it is needed, and what a value looks like, right where they work.
 
-- Any grammar, group, record, composite or field MAY carry `title` (short name), `description` (Markdown), `usage` (`required`, `recommended`, `optional`, `not-used`), `example`, `notes`, `seeAlso` (links) and `deprecated` (with a reason).
+- Any grammar, group, record, composite or field MAY carry `title` (short name), `description` (Markdown), `usage` (`required`, `recommended`, `optional`, `not-used`), `example`, `notes`, `seeAlso` (links) and `deprecated` (`{ reason }`).
 - `usage` is implementation-guide guidance, separate from `req` and `min`, which the validator enforces. A field can be optional in the standard yet `required` for one partner.
 - Code lists hold a meaning per code, so any field with `codes` can show each allowed value with its meaning.
 - Validation ignores documentation properties. Changing them never changes parsing or output.
@@ -105,7 +106,7 @@ examples: BGM   SG25/LIN   SG25/LIN[1082=10]/QTY[C186.6063=21]   DTM[C507.2005=1
 - REQ-GRM-009 Charsets: EDIFACT UNOA to UNOY, X12 basic and extended, XML prolog encoding, UTF-8 default, BOM handling. Characters outside the charset are a `FIELD_INVALID` error on write.
 - REQ-GRM-010 Serialization fills counts (`UNT`, `SE`), formats numbers per field type and decimal mark, escapes separators with the release character, and omits trailing empty fields and components.
 - REQ-GRM-011 `tools/edifact-importer` reads UNECE UN/EDIFACT directory files (message, segment, composite, element and code lists) and generates one grammar per message, plus code lists. D96A first, then D01B. Output is reproducible and committed with a manifest naming the source release.
-- REQ-GRM-012 X12: Spur ships envelope grammars only until licensing is settled (section 20). An importer accepts customer-supplied definitions in a documented CSV or JSON template.
+- REQ-GRM-012 X12: Spur ships envelope grammars only until licensing is settled (section 20). An importer accepts customer-supplied definitions in a documented CSV or JSON template. The X12 syntax (separators, ISA layout, envelope nesting, counts) is not the licensed part; ASC X12's transaction-set definitions, segment and element dictionaries and code lists are. Samples and tests may wrap an invented, clearly fictional transaction set with invented segment ids in a real envelope.
 - REQ-GRM-013 Grammars generate TypeScript types (`Paths<'ORDERS_D96A'>`, field unions) used by the mapping editor for completion and type checks. SHOULD for v1.
 
 * REQ-GRM-014 Codecs sit behind the `EditypeCodec` interface so a Rust implementation can replace them without touching callers. WP-113 benchmarks each codec on a 1,024 MB arm64 Lambda (MB per second, peak memory, documents per second for 5 KB ORDERS messages). Gate G1 uses the result to settle decision D-01.
