@@ -64,34 +64,35 @@ export function parseS3Event(event: unknown): ParsedS3Object[] {
   const objects: ParsedS3Object[] = [];
   for (const record of parsed.data.Records) {
     if (!record.eventName.startsWith('ObjectCreated:')) continue;
-    const key = decodeKey(record.s3.object.key);
-    const match = INBOX_KEY.exec(key);
-    const [, tenantId, channelId, uploadId] = match ?? [];
-    if (
-      tenantId === undefined ||
-      channelId === undefined ||
-      uploadId === undefined ||
-      !uuid.safeParse(tenantId).success ||
-      !uuid.safeParse(channelId).success ||
-      uploadId === '.' ||
-      uploadId === '..'
-    ) {
-      // The key is not logged or returned: it can carry a partner's file name.
-      throw new SpurError('CONFIG_INVALID', 'S3 event key is outside the inbox layout', {
-        details: { bucket: record.s3.bucket.name },
-      });
-    }
-    const size = record.s3.object.size;
-    objects.push({
-      tenantId,
-      channelId,
-      bucket: record.s3.bucket.name,
-      key,
-      uploadId,
-      ...(size === undefined ? {} : { size }),
-    });
+    objects.push(
+      parseInboxKey(record.s3.bucket.name, decodeKey(record.s3.object.key), record.s3.object.size),
+    );
   }
   return objects;
+}
+
+/**
+ * One inbox object from its bucket and decoded key; CONFIG_INVALID when the key is outside
+ * `t/<tenantId>/inbox/<channelId>/<uploadId>`. Shared with the `as2` event path (WP-407).
+ */
+export function parseInboxKey(bucket: string, key: string, size?: number): ParsedS3Object {
+  const match = INBOX_KEY.exec(key);
+  const [, tenantId, channelId, uploadId] = match ?? [];
+  if (
+    tenantId === undefined ||
+    channelId === undefined ||
+    uploadId === undefined ||
+    !uuid.safeParse(tenantId).success ||
+    !uuid.safeParse(channelId).success ||
+    uploadId === '.' ||
+    uploadId === '..'
+  ) {
+    // The key is not logged or returned: it can carry a partner's file name.
+    throw new SpurError('CONFIG_INVALID', 'S3 event key is outside the inbox layout', {
+      details: { bucket },
+    });
+  }
+  return { tenantId, channelId, bucket, key, uploadId, ...(size === undefined ? {} : { size }) };
 }
 
 export interface ReceiveS3ObjectDeps {
