@@ -1,0 +1,31 @@
+{
+  "rec": "acme_order_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "header",
+      "f": {
+        "buyer": {
+          "name": "ACME Buyer",
+          "id": "B-7"
+        },
+        "orderDate": "2026-12-21",
+        "orderNumber": "PO-1"
+      }
+    },
+    {
+      "rec": "lines",
+      "f": {},
+      "c": [
+        {
+          "rec": "line",
+          "f": {
+            "quantity": "4",
+            "item": "WIDGET-9",
+            "lineNumber": "1"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -227,6 +227,7 @@ builder.queryFields((t) => ({
 
 builder.mutationFields((t) => ({
   upsertRoute: t.field({
+    authScopes: { developer: true },
     type: RoutePayload,
     args: { input: t.arg({ type: RouteInput, required: true }) },
     resolve: (_, { input }, ctx) => {
@@ -249,6 +250,7 @@ builder.mutationFields((t) => ({
     },
   }),
   dryRunRoute: t.field({
+    authScopes: { developer: true },
     type: DryRunResult,
     args: { routeId: t.arg.id({ required: true }), uploadKey: t.arg.string({ required: true }) },
     resolve: (_, { routeId }, ctx) => {

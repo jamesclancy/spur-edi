@@ -147,6 +147,9 @@ catalogs:
     iron-session:
       specifier: 9.1.1
       version: 9.1.1
+    jose:
+      specifier: 6.3.1
+      version: 6.3.1
     next:
       specifier: 16.5.3
       version: 16.5.3
@@ -244,31 +247,70 @@ importers:
 
   apps/api:
     dependencies:
+      '@spur/adapters-local':
+        specifier: workspace:*
+        version: link:../../packages/adapters-local
+      '@spur/channels':
+        specifier: workspace:*
+        version: link:../../packages/channels
+      '@spur/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@spur/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@spur/graphql':
         specifier: workspace:*
         version: link:../../packages/graphql
+      '@spur/ports':
+        specifier: workspace:*
+        version: link:../../packages/ports
       graphql:
         specifier: 'catalog:'
         version: 16.15.0
       graphql-yoga:
         specifier: 'catalog:'
         version: 5.24.6(graphql@16.15.0)
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
+      '@testcontainers/postgresql':
+        specifier: 'catalog:'
+        version: 12.2.3(bare-buffer@3.7.4)
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.5
+      '@types/pg':
+        specifier: 'catalog:'
+        version: 8.23.1
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.1.2(vitest@5.1.2)
+      drizzle-orm:
+        specifier: 'catalog:'
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      jose:
+        specifier: 'catalog:'
+        version: 6.3.1
+      pg:
+        specifier: 'catalog:'
+        version: 8.23.1
+      testcontainers:
+        specifier: 'catalog:'
+        version: 12.2.3(bare-buffer@3.7.4)
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@24.19.5)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.4.5(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
 
   apps/web:
     dependencies:
@@ -439,6 +481,9 @@ importers:
       '@spur/tracking':
         specifier: workspace:*
         version: link:../tracking
+      jose:
+        specifier: 'catalog:'
+        version: 6.3.1
       node-cron:
         specifier: 'catalog:'
         version: 4.6.0
@@ -851,6 +896,9 @@ importers:
       '@spur/edi-core':
         specifier: workspace:*
         version: link:../edi-core
+      '@spur/grammar':
+        specifier: workspace:*
+        version: link:../grammar
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
