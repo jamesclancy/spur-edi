@@ -9,6 +9,9 @@ catalogs:
     '@aws-sdk/client-dynamodb':
       specifier: 3.1194.0
       version: 3.1194.0
+    '@aws-sdk/client-s3':
+      specifier: 3.1194.0
+      version: 3.1194.0
     '@aws-sdk/lib-dynamodb':
       specifier: 3.1194.0
       version: 3.1194.0
@@ -345,12 +348,18 @@ importers:
       '@aws-sdk/client-dynamodb':
         specifier: 'catalog:'
         version: 3.1194.0
+      '@aws-sdk/client-s3':
+        specifier: 'catalog:'
+        version: 3.1194.0
       '@aws-sdk/lib-dynamodb':
         specifier: 'catalog:'
         version: 3.1194.0
       '@opensearch-project/opensearch':
         specifier: 'catalog:'
         version: 3.10.0
+      '@spur/channels':
+        specifier: workspace:*
+        version: link:../channels
       '@spur/domain':
         specifier: workspace:*
         version: link:../domain
@@ -614,6 +623,9 @@ importers:
       '@spur/domain':
         specifier: workspace:*
         version: link:../domain
+      '@spur/grammar':
+        specifier: workspace:*
+        version: link:../grammar
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -986,8 +998,16 @@ packages:
     peerDependencies:
       graphql: '*'
 
+  '@aws-sdk/checksums@3.1003.0':
+    resolution: {integrity: sha512-W8qHobioYECJiH7Z6VvkFhkvpFKvN0Uup4MMYvSdWypZvHyd2bmeRwjpI/UWPHOUbYgU6RzoW39pr5YTkloj5Q==}
+    engines: {node: '>=20.0.0'}
+
   '@aws-sdk/client-dynamodb@3.1194.0':
     resolution: {integrity: sha512-fklGaWJA+4ULQxx5pwayXWNY986Au8boCCEocWwyKYGYtbs0LdAiEOiyxWqpk/TAICl/LL77AAg3c0iXRRyQeA==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/client-s3@3.1194.0':
+    resolution: {integrity: sha512-scABXLy7luUoFY8c7hDxul38lhfheavePbECFINiLfPQENA22aThyR8dAE5KL6P+p6XrlsO1Tu4uWRCuWsgY/Q==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/core@3.982.2':
@@ -1040,6 +1060,10 @@ packages:
 
   '@aws-sdk/middleware-endpoint-discovery@3.972.43':
     resolution: {integrity: sha512-tLJFH8KSA6WZ8HAldpGh/KZWzn9klYu8s0/Swl0w6zx9z77f02uIA9keybBT0TqPe0InRO8AGInKYEaS16LAOQ==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/middleware-sdk-s3@3.972.98':
+    resolution: {integrity: sha512-EQoNB4sJF5Wst/fPVLP3yct/p/DjpAi2VuqiNTT++XaXT+B1qRRnmx8xHvqaE7pWNnMe/mOnsVCxBhnBevJlZA==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/nested-clients@3.998.10':
@@ -5460,12 +5484,34 @@ snapshots:
       immutable: 5.2.1
       invariant: 2.2.4
 
+  '@aws-sdk/checksums@3.1003.0':
+    dependencies:
+      '@aws-sdk/core': 3.982.2
+      '@aws-sdk/types': 3.975.2
+      '@smithy/core': 3.43.3
+      '@smithy/types': 4.21.0
+      tslib: 2.9.1
+
   '@aws-sdk/client-dynamodb@3.1194.0':
     dependencies:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/credential-provider-node': 3.973.2
       '@aws-sdk/dynamodb-codec': 3.973.67
       '@aws-sdk/middleware-endpoint-discovery': 3.972.43
+      '@aws-sdk/types': 3.975.2
+      '@smithy/core': 3.43.3
+      '@smithy/fetch-http-handler': 5.8.1
+      '@smithy/node-http-handler': 4.14.2
+      '@smithy/types': 4.21.0
+      tslib: 2.9.1
+
+  '@aws-sdk/client-s3@3.1194.0':
+    dependencies:
+      '@aws-sdk/checksums': 3.1003.0
+      '@aws-sdk/core': 3.982.2
+      '@aws-sdk/credential-provider-node': 3.973.2
+      '@aws-sdk/middleware-sdk-s3': 3.972.98
+      '@aws-sdk/signature-v4-multi-region': 3.996.53
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.43.3
       '@smithy/fetch-http-handler': 5.8.1
@@ -5593,6 +5639,15 @@ snapshots:
   '@aws-sdk/middleware-endpoint-discovery@3.972.43':
     dependencies:
       '@aws-sdk/endpoint-cache': 3.972.11
+      '@aws-sdk/types': 3.975.2
+      '@smithy/core': 3.43.3
+      '@smithy/types': 4.21.0
+      tslib: 2.9.1
+
+  '@aws-sdk/middleware-sdk-s3@3.972.98':
+    dependencies:
+      '@aws-sdk/core': 3.982.2
+      '@aws-sdk/signature-v4-multi-region': 3.996.53
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.43.3
       '@smithy/types': 4.21.0

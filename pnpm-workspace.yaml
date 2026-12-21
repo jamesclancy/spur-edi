@@ -6,6 +6,7 @@ packages:
 # Shared versions for workspace packages; Renovate updates them in one place.
 catalog:
   "@aws-sdk/client-dynamodb": 3.1194.0
+  "@aws-sdk/client-s3": 3.1194.0
   "@aws-sdk/lib-dynamodb": 3.1194.0
   "@axe-core/playwright": 4.14.1
   "@biomejs/biome": 2.6.11
