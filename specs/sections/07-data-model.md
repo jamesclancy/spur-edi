@@ -31,7 +31,7 @@ code_list_entry (tenant_id, list_id, key text, values jsonb, unique (list_id, ke
 channel (id, tenant_id, code, name, direction /* in|out */, type, settings jsonb, secret_ref null, schedule_cron null, timezone, filename_template null, archive bool, active bool)
 route (id, tenant_id, code, name, mode /* translate|passthrough */, active bool, settings jsonb)
 route_inbound (id, tenant_id, route_id, channel_id, editype, message_type null, fixed_from_partner_id null, fixed_to_partner_id null, unknown_partner_policy, seq)
-route_outbound (id, tenant_id, route_id, channel_id, editype null, message_type null, to_partner_id null, to_group_id null, test_indicator null, envelope_profile_id null, merge_policy jsonb, seq)
+route_outbound (id, tenant_id, route_id, channel_id, editype null, message_type null, to_partner_id null, to_group_id null, test_indicator null /* 'T'|'P', Q-027 */, envelope_profile_id null, merge_policy jsonb, seq)
 
 -- governance and snapshots
 audit_event (id, tenant_id, actor_id, action, entity_type, entity_id, before jsonb, after jsonb, at)

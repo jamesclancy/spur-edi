@@ -60,7 +60,8 @@ Status is one of `queued`, `processing`, `ok`, `error`, `discarded`, `superseded
 | processing | queued | Lease expired (crash recovery) |
 | error | queued | Operator retry |
 | error, ok | superseded | Operator reprocess creates a fresh lineage branch |
-| queued, error | discarded | Operator discard, or `ctx.skip()` |
+| queued, error | discarded | Operator discard |
+| processing | discarded | `ctx.skip()` during the stage (Q-023) |
 
 ## Idempotency and leases
 

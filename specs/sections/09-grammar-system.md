@@ -61,6 +61,10 @@ records:
 - Field properties: `id`, `name` (optional machine name; no effect on parsing or output in v1), `type`, `req` (bool), `min`, `max`, `decimals`, `format` (dates and times), `codes` (code list for validation), `repeat` (max repetitions), `composite` (sub-fields).
 - Field types: `AN` text, `A` letters, `N` integer with implied decimals (X12 `N2` style), `R` decimal, `ID` code, `DT` date, `TM` time, `B` binary.
 - Per-editype extras: CSV `recordIdColumn`, `header`, `quote`, `delimiter`; fixed `recordId: { start, length }` and field `start`/`length`, `pad`, `align`; XML `root`, `namespaces`, attribute fields as `@name`; JSON field names as keys, records as objects or arrays.
+- The example above shows the document shape and is valid against `grammar.v1.json`. It defines only `BGM` in `records`, so the loader (`parseGrammar`), which requires every record named in `structure` of a base grammar to exist in `records`, rejects it as written (Q-018).
+- Positions count from 1: fixed `recordId.start` and field `start`, and CSV `recordIdColumn` (Q-018).
+- `envelope` is optional; CSV, fixed, XML and JSON grammars have none. When present it needs `kind` (`edifact` or `x12`), `documentStart` and `documentEnd` (Q-018).
+- `example` is a string; quote numeric examples in YAML, as in `example: "220"` (Q-018).
 
 ## Documentation in grammars
 
