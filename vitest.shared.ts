@@ -13,6 +13,9 @@ export function spurTestConfig(options: SpurTestOptions = {}): ViteUserConfig {
   const threshold = options.coverageThreshold ?? 80;
   return defineConfig({
     test: {
+      // Tests that start the TypeScript compiler or spawn pnpm take 2-3 s alone and pass 5 s on a
+      // shared CI runner while turbo runs the Next.js production build beside them (WP-506).
+      testTimeout: 20_000,
       include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
       exclude: ['**/node_modules/**', '**/dist/**', '**/fixtures/**', '**/lint-fixtures/**'],
       coverage: {

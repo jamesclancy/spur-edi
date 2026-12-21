@@ -1,0 +1,12 @@
+{
+  "extends": "@spur/tsconfig/base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "types": []
+  },
+  "include": ["src", "test", "vitest.config.ts"]
+}

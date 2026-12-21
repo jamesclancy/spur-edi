@@ -1,0 +1,48 @@
+/*
+ * Spur design tokens (WP-506). Import after `tailwindcss` in the app stylesheet.
+ * Light values sit on :root, dark values on .dark (set by themeScript and applyTheme).
+ * Text and accent pairs meet WCAG 2.2 AA contrast (4.5:1) in both themes (REQ-WEB-007).
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --spur-bg: #f8fafc;
+  --spur-surface: #ffffff;
+  --spur-muted: #e2e8f0;
+  --spur-fg: #0f172a;
+  --spur-fg-muted: #475569;
+  --spur-border: #94a3b8;
+  --spur-accent: #1d4ed8;
+  --spur-accent-fg: #ffffff;
+  --spur-danger: #b91c1c;
+  --spur-danger-fg: #ffffff;
+  --spur-focus: #1d4ed8;
+}
+
+.dark {
+  --spur-bg: #020617;
+  --spur-surface: #0f172a;
+  --spur-muted: #1e293b;
+  --spur-fg: #f1f5f9;
+  --spur-fg-muted: #cbd5e1;
+  --spur-border: #64748b;
+  --spur-accent: #93c5fd;
+  --spur-accent-fg: #0f172a;
+  --spur-danger: #fca5a5;
+  --spur-danger-fg: #0f172a;
+  --spur-focus: #93c5fd;
+}
+
+@theme inline {
+  --color-bg: var(--spur-bg);
+  --color-surface: var(--spur-surface);
+  --color-muted: var(--spur-muted);
+  --color-fg: var(--spur-fg);
+  --color-fg-muted: var(--spur-fg-muted);
+  --color-border: var(--spur-border);
+  --color-accent: var(--spur-accent);
+  --color-accent-fg: var(--spur-accent-fg);
+  --color-danger: var(--spur-danger);
+  --color-danger-fg: var(--spur-danger-fg);
+  --color-focus: var(--spur-focus);
+}
