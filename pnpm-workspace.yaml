@@ -47,12 +47,14 @@ catalog:
   basic-ftp: 6.2.6
   clsx: 2.1.1
   dataloader: 2.2.3
+  decimal.js: 10.6.0
   drizzle-kit: 0.31.11
   drizzle-orm: 0.45.4
   fast-check: 5.0.1
   graphql: 16.15.0
   graphql-yoga: 5.24.6
   happy-dom: 21.0.4
+  iconv-lite: 0.7.3
   imapflow: 2.15.1
   iron-session: 9.1.1
   jose: 6.3.1
