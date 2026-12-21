@@ -1,0 +1,9 @@
+{
+  "extends": "@spur/tsconfig/library.json",
+  "compilerOptions": {
+    "rewriteRelativeImportExtensions": true,
+    "erasableSyntaxOnly": true,
+    "types": ["node"]
+  },
+  "exclude": ["${configDir}/src/cli"]
+}
