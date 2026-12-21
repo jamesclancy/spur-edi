@@ -1,0 +1,228 @@
+import {
+  ackStateSchema,
+  artifactKindSchema,
+  directionSchema,
+  ERROR_CODES,
+  type ErrorCode,
+  editypeSchema,
+  stageSchema,
+  statusSchema,
+} from '@spur/domain';
+import type { Artifact, ArtifactError, ChildLink, NewArtifact } from '@spur/ports';
+import { z } from 'zod';
+import type { Item } from '../item-table.ts';
+import { indexKeys, keys } from '../keys.ts';
+import {
+  blobRefSchema,
+  compact,
+  decodeWith,
+  idSchema,
+  intSchema,
+  isoSchema,
+  jsonAttribute,
+  textSchema,
+} from './common.ts';
+import { assertInline, assertItemSize } from './size.ts';
+import { type Retention, ttlAfterDays } from './ttl.ts';
+
+const errorCodeSchema = z.enum(ERROR_CODES as [ErrorCode, ...ErrorCode[]]);
+
+export const artifactErrorSchema = z.object({
+  code: errorCodeSchema,
+  message: z.string(),
+  tenantCode: z.string().optional(),
+  details: z.record(z.string(), z.unknown()).optional(),
+});
+
+const fieldsShape = {
+  editype: editypeSchema.optional(),
+  messageType: textSchema.optional(),
+  fromPartnerId: textSchema.optional(),
+  toPartnerId: textSchema.optional(),
+  businessRef: z.string().optional(),
+  controlRef: textSchema.optional(),
+  test: z.boolean().optional(),
+  filename: textSchema.optional(),
+  blob: blobRefSchema.optional(),
+  tree: blobRefSchema.optional(),
+  routeId: textSchema.optional(),
+  channelId: textSchema.optional(),
+  mappingVersionId: textSchema.optional(),
+  ackState: ackStateSchema.optional(),
+  ackDueAt: isoSchema.optional(),
+};
+
+export const artifactFieldsSchema = z.object(fieldsShape);
+
+/** Port input: a new artifact (createArtifact, writeChildren). */
+export const newArtifactSchema = z.object({
+  ...fieldsShape,
+  id: idSchema,
+  kind: artifactKindSchema,
+  direction: directionSchema,
+  stage: stageSchema,
+  runId: idSchema,
+  status: statusSchema.optional(),
+});
+
+/** Port input: a stage outcome (completeStage). */
+export const stageResultSchema = z.object({
+  status: z.enum(['ok', 'error', 'discarded']),
+  expectVersion: z.number().int().nonnegative(),
+  stage: stageSchema.optional(),
+  error: artifactErrorSchema.optional(),
+  fields: artifactFieldsSchema.optional(),
+});
+
+/** Port input: a guarded status change (transitionStatus). */
+export const statusChangeSchema = z.object({
+  from: statusSchema,
+  to: statusSchema,
+  expectVersion: z.number().int().nonnegative().optional(),
+  stage: stageSchema.optional(),
+});
+
+const artifactItemSchema = z.object({
+  ...fieldsShape,
+  tenantId: idSchema,
+  id: idSchema,
+  kind: artifactKindSchema,
+  direction: directionSchema,
+  stage: stageSchema,
+  status: statusSchema,
+  test: z.boolean(),
+  runId: idSchema,
+  parentIds: z.array(idSchema),
+  attempt: intSchema,
+  leaseUntil: isoSchema.optional(),
+  error: artifactErrorSchema.optional(),
+  ackState: ackStateSchema,
+  version: intSchema,
+  createdAt: isoSchema,
+  updatedAt: isoSchema,
+});
+
+/** A full artifact from a new-artifact input, at version 1. */
+export function buildArtifact(
+  tenantId: string,
+  input: NewArtifact,
+  now: string,
+  parentIds: string[] = [],
+): Artifact {
+  const { status, ...rest } = input;
+  return {
+    ...rest,
+    tenantId,
+    status: status ?? 'queued',
+    test: input.test ?? false,
+    ackState: input.ackState ?? 'none',
+    parentIds,
+    attempt: 0,
+    version: 1,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function errorAttribute(error: ArtifactError | undefined): Item | undefined {
+  if (error === undefined) return undefined;
+  assertInline('error.details', error.details);
+  return jsonAttribute(error, 'error') as Item;
+}
+
+/**
+ * Artifact item with its sparse index keys: GSI1 for outbound artifacts with a partner and a
+ * control reference, GSI2 while `ackState = expected`, GSI3 while `processing` under a lease.
+ * The item always carries `tenantId`, which the system sweeps over GSI2 and GSI3 need.
+ */
+export function encodeArtifact(artifact: Artifact, retention: Retention): Item {
+  assertInline('tree', artifact.tree);
+  const a = artifact;
+  const gsi1 =
+    a.direction === 'out' && a.controlRef !== undefined && a.toPartnerId !== undefined
+      ? indexKeys.gsi1(a.tenantId, a.toPartnerId, a.controlRef, a.createdAt)
+      : undefined;
+  const gsi2 =
+    a.ackState === 'expected' && a.ackDueAt !== undefined
+      ? indexKeys.gsi2(a.id, a.ackDueAt)
+      : undefined;
+  const gsi3 =
+    a.status === 'processing' && a.leaseUntil !== undefined
+      ? indexKeys.gsi3(a.id, a.leaseUntil)
+      : undefined;
+  return assertItemSize(
+    compact({
+      ...keys.artifact(a.tenantId, a.id),
+      type: 'artifact',
+      tenantId: a.tenantId,
+      id: a.id,
+      kind: a.kind,
+      direction: a.direction,
+      stage: a.stage,
+      status: a.status,
+      editype: a.editype,
+      messageType: a.messageType,
+      fromPartnerId: a.fromPartnerId,
+      toPartnerId: a.toPartnerId,
+      businessRef: a.businessRef,
+      controlRef: a.controlRef,
+      test: a.test,
+      filename: a.filename,
+      blob: a.blob === undefined ? undefined : (jsonAttribute(a.blob, 'blob') as Item),
+      tree: a.tree === undefined ? undefined : (jsonAttribute(a.tree, 'tree') as Item),
+      runId: a.runId,
+      routeId: a.routeId,
+      channelId: a.channelId,
+      parentIds: [...a.parentIds],
+      mappingVersionId: a.mappingVersionId,
+      attempt: a.attempt,
+      leaseUntil: a.leaseUntil,
+      error: errorAttribute(a.error),
+      ackState: a.ackState,
+      ackDueAt: a.ackDueAt,
+      version: a.version,
+      createdAt: a.createdAt,
+      updatedAt: a.updatedAt,
+      ...gsi1,
+      ...gsi2,
+      ...gsi3,
+      ttl: ttlAfterDays(a.createdAt, retention.metadataDays),
+    }),
+  );
+}
+
+export function decodeArtifact(item: Item): Artifact {
+  return decodeWith(artifactItemSchema, item, 'artifact') as Artifact;
+}
+
+const childLinkItemSchema = z.object({
+  parentId: idSchema,
+  childId: idSchema,
+  kind: artifactKindSchema,
+  stage: stageSchema,
+  status: statusSchema,
+});
+
+/** Child link item; it expires with its parent (same retention, counted from `now`). */
+export function encodeChildLink(
+  tenantId: string,
+  link: ChildLink,
+  now: string,
+  retention: Retention,
+): Item {
+  return assertItemSize({
+    ...keys.childLink(tenantId, link.parentId, link.childId),
+    type: 'childLink',
+    tenantId,
+    parentId: link.parentId,
+    childId: link.childId,
+    kind: link.kind,
+    stage: link.stage,
+    status: link.status,
+    ttl: ttlAfterDays(now, retention.metadataDays),
+  });
+}
+
+export function decodeChildLink(item: Item): ChildLink {
+  return decodeWith(childLinkItemSchema, item, 'childLink');
+}
