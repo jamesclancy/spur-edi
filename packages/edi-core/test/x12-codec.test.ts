@@ -124,12 +124,14 @@ describe('X12 codec: separators (WP-109)', () => {
 
   it('AC1 REQ-GRM-008 reads ISA11 as the repetition separator from 00402 on only', () => {
     const repeated = (version: string, isa11: string) =>
-      tokenizeX12(
-        bytes(
-          `${isa({ version, isa11 })}GS*ZZ*A*B*20261221*1200*1*X*004010~ST*ZZ1*0001~ZHD*A^B*20261221~`,
-        ),
-        demoDoc,
-      ).records.find((r) => r.id === 'ZHD')?.fields.ZHD01;
+      [
+        ...tokenizeX12(
+          bytes(
+            `${isa({ version, isa11 })}GS*ZZ*A*B*20261221*1200*1*X*004010~ST*ZZ1*0001~ZHD*A^B*20261221~`,
+          ),
+          demoDoc,
+        ).records,
+      ].find((r) => r.id === 'ZHD')?.fields.ZHD01;
     expect(repeated('00501', '^')).toEqual(['A', 'B']);
     expect(repeated('00401', 'U')).toBe('A^B');
   });
@@ -333,7 +335,7 @@ describe('X12 codec: envelope checks (WP-109)', () => {
       ],
     }));
     const result = tokenizeX12(bytes(demoInterchange()), bodyOnly.grammar);
-    expect(result.records.map((r) => r.id)).toEqual(['ST', 'ZHD', 'ZLN', 'ZTT', 'SE']);
+    expect([...result.records].map((r) => r.id)).toEqual(['ST', 'ZHD', 'ZLN', 'ZTT', 'SE']);
     expect(parse(demoInterchange(), bodyOnly).issues).toEqual([]);
   });
 });
@@ -371,7 +373,7 @@ describe('X12 codec: syntax and limits (WP-109)', () => {
     const text = demoInterchange().replace('DEMO-1', 'D\u00c9MO-1');
     const input = Uint8Array.from([...text].map((c) => c.charCodeAt(0)));
     expect(
-      tokenizeX12(input, latin.grammar).records.find((r) => r.id === 'ZHD')?.fields.ZHD01,
+      [...tokenizeX12(input, latin.grammar).records].find((r) => r.id === 'ZHD')?.fields.ZHD01,
     ).toBe('D\u00c9MO-1');
     const basic = tokenizeX12(
       input,
@@ -404,7 +406,9 @@ describe('X12 codec: syntax and limits (WP-109)', () => {
       bytes(`${isa()}GS*ZZ*A*B*20261221*1200*1*X*005010~ST*ZZ1*0001~${body}`),
       { ...demoDoc, structure: [{ record: 'ST' }, { record: 'ZZZ', max: 2_000_000 }] },
     );
-    expect(result.records).toHaveLength(1_000_000);
+    let count = 0;
+    for (const _ of result.records) count++;
+    expect(count).toBe(1_000_000);
     expect(result.issues).toEqual([
       expect.objectContaining({
         code: 'PARSE_SYNTAX',
@@ -415,7 +419,7 @@ describe('X12 codec: syntax and limits (WP-109)', () => {
 
   it('REQ-GRM-004 keys undefined elements and components by position', () => {
     const text = demoInterchange().replace('ZTT*1~', 'ZTT*1*A:B*X~ZXX*1*P::Q~');
-    const records = tokenizeX12(bytes(text), demoDoc).records;
+    const records = [...tokenizeX12(bytes(text), demoDoc).records];
     expect(records.find((r) => r.id === 'ZTT')?.fields).toEqual({
       ZTT01: '1',
       ZTT02: { '01': 'A', '02': 'B' },

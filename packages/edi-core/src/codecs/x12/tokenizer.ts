@@ -94,17 +94,76 @@ const sameNumber = (a: string, b: string): boolean =>
 const unpad = (text: string): string => text.replace(/ +$/, '');
 
 export interface X12TokenizeResult extends TokenizeResult {
-  readonly records: RecordToken[];
   readonly interchanges: InterchangeInfo[];
 }
 
-/** Tokenizes an X12 input with one or more interchanges. Never throws on bad input. */
+/**
+ * Tokenizes an X12 input with one or more interchanges. Never throws on bad input.
+ *
+ * `records` is a single-pass lazy iterable: segments are split as it is pulled, so tokenizing holds
+ * the input and one segment at a time (REQ-GRM-005; the tree built from them is not counted,
+ * SPEC-Q-191). Reading `issues` or `interchanges` before the
+ * records are exhausted tokenizes the rest at once and keeps those records for the iterable.
+ */
 export function tokenizeX12(
   input: Uint8Array,
   grammar: GrammarDocument,
   limits: X12Limits = {},
 ): X12TokenizeResult {
-  return new X12Tokenizer(input, grammar, limits).run();
+  return new LazyResult(new X12Tokenizer(input, grammar, limits));
+}
+
+/** Pulls records from the tokenizer on demand; see `tokenizeX12`. */
+class LazyResult implements X12TokenizeResult {
+  readonly #tokenizer: X12Tokenizer;
+  readonly #source: Iterator<RecordToken>;
+  /** Records tokenized early because `issues` or `interchanges` was read first. */
+  #buffer: RecordToken[] = [];
+  #next = 0;
+  #done = false;
+  readonly records: Iterable<RecordToken>;
+
+  constructor(tokenizer: X12Tokenizer) {
+    this.#tokenizer = tokenizer;
+    this.#source = tokenizer.run();
+    this.records = { [Symbol.iterator]: () => this.#pull() };
+  }
+
+  get issues(): Issue[] {
+    this.#finish();
+    return this.#tokenizer.issues;
+  }
+
+  get interchanges(): InterchangeInfo[] {
+    this.#finish();
+    return this.#tokenizer.interchanges;
+  }
+
+  *#pull(): Generator<RecordToken, void, undefined> {
+    for (;;) {
+      if (this.#next < this.#buffer.length) {
+        yield this.#buffer[this.#next++] as RecordToken;
+        continue;
+      }
+      this.#buffer = [];
+      this.#next = 0;
+      if (this.#done) return;
+      const step = this.#source.next();
+      if (step.done === true) {
+        this.#done = true;
+        return;
+      }
+      yield step.value;
+    }
+  }
+
+  #finish(): void {
+    if (this.#done) return;
+    for (let step = this.#source.next(); step.done !== true; step = this.#source.next()) {
+      this.#buffer.push(step.value);
+    }
+    this.#done = true;
+  }
 }
 
 class X12Tokenizer {
@@ -119,14 +178,22 @@ class X12Tokenizer {
   readonly #charset: Charset;
   /** The whole input as text when it is pure ASCII, so text offsets equal byte offsets. */
   readonly #text: string | undefined;
-  readonly records: RecordToken[] = [];
   readonly interchanges: InterchangeInfo[] = [];
   readonly issues: Issue[] = [];
   readonly #maxSegmentBytes: number;
   readonly #maxElementLength: number;
   /** Issues past MAX_X12_ISSUES: how many, the first one, and the worst severity. */
-  #suppressed: { count: number; first: Issue; severity: Issue['severity'] } | undefined;
+  #suppressed:
+    | {
+        count: number;
+        first: Issue;
+        at: { readonly number: number; readonly offset: number };
+        severity: Issue['severity'];
+      }
+    | undefined;
   #segments = 0;
+  /** Record tokens produced so far, for the tree contract node limit. */
+  #records = 0;
   #pos = 0;
   #stopped = false;
   /** Per-tag counters for envelope node paths (SPEC-Q-175). */
@@ -143,19 +210,25 @@ class X12Tokenizer {
     this.#text = input.every((b) => b < 0x80) ? decode(input, 'ISO-8859-1') : undefined;
   }
 
-  run(): X12TokenizeResult {
+  /** Yields the record tokens in input order; issues and interchanges are complete at the end. */
+  *run(): Generator<RecordToken, void, undefined> {
     const input = this.#input;
     if (input[0] === 0xef && input[1] === 0xbb && input[2] === 0xbf) this.#pos = 3;
     this.#skipWhitespace();
     if (this.#pos >= input.length) {
-      this.#syntax('The input holds no X12 interchange', this.#pos);
+      // The first issue, so it never counts against MAX_X12_ISSUES.
+      this.issues.push({
+        code: 'PARSE_SYNTAX',
+        severity: 'error',
+        message: 'The input holds no X12 interchange',
+        offset: this.#pos,
+      });
     }
     while (this.#pos < input.length && !this.#stopped) {
-      this.#interchange();
+      yield* this.#interchange();
       this.#skipWhitespace();
     }
     this.#flushSuppressed();
-    return { records: this.records, interchanges: this.interchanges, issues: this.issues };
   }
 
   #skipWhitespace(): void {
@@ -167,7 +240,7 @@ class X12Tokenizer {
     }
   }
 
-  #interchange(): void {
+  *#interchange(): Generator<RecordToken, void, undefined> {
     const start = this.#pos;
     const isa = readIsa(this.#input, start);
     if (!isa.ok) {
@@ -185,7 +258,8 @@ class X12Tokenizer {
     };
     this.#pos = isaSegment.end;
     const header = this.#envelopeToken(isaSegment, isa.elements.map(unpad));
-    this.#emit(isaSegment, seps, isa.elements.map(unpad), true);
+    const isaToken = this.#emit(isaSegment, seps, isa.elements.map(unpad), true);
+    if (isaToken !== undefined) yield isaToken;
     const groups: FunctionalGroupInfo[] = [];
     const documents: DocumentBoundary[] = [];
     let group: OpenGroup | undefined;
@@ -217,7 +291,8 @@ class X12Tokenizer {
       }
       end = segment.end;
       if (doc !== undefined) doc.segments++;
-      this.#emit(segment, seps);
+      const record = this.#emit(segment, seps);
+      if (record !== undefined) yield record;
       if (this.#stopped) break;
       switch (segment.tag) {
         case 'GS': {
@@ -378,25 +453,31 @@ class X12Tokenizer {
    * Adds the record token when the segment belongs in the tree. ISA elements are `raw`: ISA11 and
    * ISA16 hold separators, which must not split them.
    */
-  #emit(segment: Segment, seps: X12Separators, values = segment.elements, raw = false): void {
+  #emit(
+    segment: Segment,
+    seps: X12Separators,
+    values = segment.elements,
+    raw = false,
+  ): RecordToken | undefined {
     this.#seen.set(segment.tag, (this.#seen.get(segment.tag) ?? 0) + 1);
-    if (X12_ENVELOPE_TAGS.has(segment.tag) && !this.#inTree.has(segment.tag)) return;
-    if (this.records.length >= MAX_TREE_NODES) {
+    if (X12_ENVELOPE_TAGS.has(segment.tag) && !this.#inTree.has(segment.tag)) return undefined;
+    if (this.#records >= MAX_TREE_NODES) {
       this.#syntax(
         `The input has more than ${MAX_TREE_NODES} segments`,
         segment.offset,
         segment.number,
       );
       this.#stopped = true;
-      return;
+      return undefined;
     }
+    this.#records++;
     const defs = this.#defs.get(segment.tag);
     const fields: Record<string, FieldValue> = {};
     values.forEach((text, i) => {
       const value = raw ? text || undefined : elementValue(text, defs?.[i], seps);
       if (value !== undefined) setOwn(fields, fieldIdAt(defs, segment.tag, i + 1), value);
     });
-    this.records.push({ id: segment.tag, fields, segment: segment.number, offset: segment.offset });
+    return { id: segment.tag, fields, segment: segment.number, offset: segment.offset };
   }
 
   /**
@@ -434,6 +515,7 @@ class X12Tokenizer {
         { nodePath: this.#path(tag), segment: trailer.number, offset: trailer.offset },
         { grammar: this.#grammar },
       ),
+      trailer,
     );
   }
 
@@ -457,18 +539,19 @@ class X12Tokenizer {
         { nodePath: this.#path(tag), segment: trailer.number, offset: trailer.offset },
         { grammar: this.#grammar },
       ),
+      trailer,
     );
   }
 
   /** Keeps `issue`, or counts it into the summary once MAX_X12_ISSUES are kept (SPEC-Q-175). */
-  #report(issue: Issue): void {
+  #report(issue: Issue, at: { readonly number: number; readonly offset: number }): void {
     if (this.issues.length < MAX_X12_ISSUES) {
       this.issues.push(issue);
       return;
     }
     const suppressed = this.#suppressed;
     if (suppressed === undefined) {
-      this.#suppressed = { count: 1, first: issue, severity: issue.severity };
+      this.#suppressed = { count: 1, first: issue, at, severity: issue.severity };
       return;
     }
     suppressed.count++;
@@ -480,38 +563,27 @@ class X12Tokenizer {
     const suppressed = this.#suppressed;
     if (suppressed === undefined) return;
     this.#suppressed = undefined;
-    const { first } = suppressed;
-    const at = [
-      ...(first.segment === undefined ? [] : [`segment ${first.segment}`]),
-      ...(first.offset === undefined ? [] : [`byte ${first.offset}`]),
-    ];
+    const { at } = suppressed;
     this.issues.push({
-      code: first.code,
+      code: suppressed.first.code,
       severity: suppressed.severity,
-      message: `${suppressed.count} further issues were suppressed after the first ${MAX_X12_ISSUES}${at.length === 0 ? '' : `, from ${at.join(', ')}`}`,
-      ...(first.segment === undefined ? {} : { segment: first.segment }),
-      ...(first.offset === undefined ? {} : { offset: first.offset }),
+      message: `${suppressed.count} further issues were suppressed after the first ${MAX_X12_ISSUES}, from segment ${at.number}, byte ${at.offset}`,
+      segment: at.number,
+      offset: at.offset,
     });
   }
 
   #envelope(message: string, recordId: string, segment: number, offset: number): void {
-    this.#report({
-      code: 'ENVELOPE_INVALID',
-      severity: 'error',
-      message,
-      recordId,
-      segment,
-      offset,
-    });
+    this.#report(
+      { code: 'ENVELOPE_INVALID', severity: 'error', message, recordId, segment, offset },
+      { number: segment, offset },
+    );
   }
 
-  #syntax(message: string, offset: number, segment?: number): void {
-    this.#report({
-      code: 'PARSE_SYNTAX',
-      severity: 'error',
-      message,
-      ...(segment === undefined ? {} : { segment }),
-      offset,
-    });
+  #syntax(message: string, offset: number, segment: number): void {
+    this.#report(
+      { code: 'PARSE_SYNTAX', severity: 'error', message, segment, offset },
+      { number: segment, offset },
+    );
   }
 }
