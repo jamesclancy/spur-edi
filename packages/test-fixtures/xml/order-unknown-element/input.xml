@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<acme:Order xmlns:acme="urn:example:acme:order:v1">
+  <acme:Header id="PO-8"><acme:Date>2026-12-29</acme:Date><acme:Fax>555</acme:Fax></acme:Header>
+  <acme:Surprise kind="x"/>
+  <acme:Line number="1"><acme:Item>WIDGET-9</acme:Item><acme:Quantity>1</acme:Quantity></acme:Line>
+</acme:Order>

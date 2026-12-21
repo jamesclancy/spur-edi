@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="UTF-8"?><acme:Order xmlns:acme="urn:example:acme:order:v1"><acme:Header id="A&amp;B &quot;1&quot; &apos;x&apos;"><acme:Date>2026-12-26</acme:Date></acme:Header><acme:Line number="1"><acme:Item>&lt;tag&gt; é€ a&lt;b&amp;c</acme:Item><acme:Quantity>1</acme:Quantity></acme:Line></acme:Order>
