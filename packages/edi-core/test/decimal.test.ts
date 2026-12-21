@@ -1,0 +1,159 @@
+import * as fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import {
+  Decimal,
+  type DecimalMark,
+  formatN,
+  formatNumeric,
+  formatR,
+  parseN,
+  parseNumeric,
+  parseR,
+} from '../src/index.ts';
+
+const fieldInvalid = expect.objectContaining({ code: 'FIELD_INVALID' });
+
+describe('N fields with implied decimals (WP-103 AC5)', () => {
+  it('REQ-GRM-010 N with decimals 2 reads 12345 as 123.45 and formats it back', () => {
+    const value = parseN('12345', { decimals: 2 });
+    expect(value.equals(new Decimal('123.45'))).toBe(true);
+    expect(formatN(new Decimal('123.45'), { decimals: 2 })).toBe('12345');
+  });
+
+  it('REQ-GRM-010 N reads short values, signs and zero decimals', () => {
+    expect(parseN('5', { decimals: 2 }).toString()).toBe('0.05');
+    expect(parseN('-150', { decimals: 2 }).toString()).toBe('-1.5');
+    expect(parseN('+7').toString()).toBe('7');
+    expect(parseN('007').toString()).toBe('7');
+  });
+
+  it('REQ-GRM-010 N formats with leading zeros up to min, a leading minus and no negative zero', () => {
+    expect(formatN('1.5', { decimals: 2, min: 6 })).toBe('000150');
+    expect(formatN('-1.5', { decimals: 2, min: 6 })).toBe('-000150');
+    expect(formatN(new Decimal('-0'), { decimals: 1 })).toBe('0');
+    expect(formatN('42')).toBe('42');
+  });
+
+  it('REQ-GRM-010 N refuses to round or overflow instead of writing a wrong value', () => {
+    expect(() => formatN('1.234', { decimals: 2 })).toThrow(fieldInvalid);
+    expect(() => formatN('12345', { max: 4 })).toThrow(fieldInvalid);
+    expect(() => formatN('Infinity')).toThrow(fieldInvalid);
+    expect(() => formatN(new Decimal(Number.NaN))).toThrow(fieldInvalid);
+  });
+
+  it('REQ-GRM-010 non-numeric N input fails with FIELD_INVALID', () => {
+    for (const bad of ['', '12.5', '1 2', 'abc', '--1', '1e3', '١٢']) {
+      expect(() => parseN(bad, { decimals: 2 })).toThrow(fieldInvalid);
+    }
+  });
+
+  it('REQ-GRM-010 FIELD_INVALID messages never carry the value', () => {
+    expect(() => parseN('SECRET')).toThrow(expect.not.objectContaining({ message: /SECRET/ }));
+  });
+
+  it('REQ-GRM-010 invalid decimals in the grammar are GRAMMAR_INVALID', () => {
+    expect(() => parseN('1', { decimals: -1 })).toThrow(
+      expect.objectContaining({ code: 'GRAMMAR_INVALID' }),
+    );
+    expect(() => formatR('1', { decimals: 1.5 })).toThrow(
+      expect.objectContaining({ code: 'GRAMMAR_INVALID' }),
+    );
+  });
+});
+
+describe('R fields with the decimal mark (WP-103 AC5)', () => {
+  it('REQ-GRM-010 R with decimal mark "," reads 1234,5 and formats with ","', () => {
+    const value = parseR('1234,5', { decimalMark: ',' });
+    expect(value.equals(new Decimal('1234.5'))).toBe(true);
+    expect(formatR(value, { decimalMark: ',' })).toBe('1234,5');
+  });
+
+  it('REQ-GRM-010 R reads an optional sign and short forms', () => {
+    expect(parseR('-12.50').toString()).toBe('-12.5');
+    expect(parseR('+3').toString()).toBe('3');
+    expect(parseR('.5').toString()).toBe('0.5');
+    expect(parseR('5.').toString()).toBe('5');
+    expect(parseR(',25', { decimalMark: ',' }).toString()).toBe('0.25');
+  });
+
+  it('REQ-GRM-010 R formats fixed decimals, min digits and signs', () => {
+    expect(formatR('3.1', { decimals: 3 })).toBe('3.100');
+    expect(formatR('3.1', { decimals: 3, decimalMark: ',', min: 6 })).toBe('003,100');
+    expect(formatR('-0.5')).toBe('-0.5');
+    expect(formatR(new Decimal('-0'))).toBe('0');
+    expect(formatR('1e-7')).toBe('0.0000001');
+    expect(formatR('12', { min: 4 })).toBe('0012');
+  });
+
+  it('REQ-GRM-010 R refuses to round or overflow', () => {
+    expect(() => formatR('1.25', { decimals: 1 })).toThrow(fieldInvalid);
+    expect(() => formatR('123.45', { max: 4 })).toThrow(fieldInvalid);
+  });
+
+  it('REQ-GRM-010 non-numeric R input fails with FIELD_INVALID, including the wrong decimal mark', () => {
+    for (const bad of ['', '1.2.3', 'abc', '1,5', '.', '-', '1e3', ' 1']) {
+      expect(() => parseR(bad)).toThrow(fieldInvalid);
+    }
+    expect(() => parseR('1.5', { decimalMark: ',' })).toThrow(fieldInvalid);
+    expect(() => formatR('twelve')).toThrow(fieldInvalid);
+  });
+
+  it('REQ-GRM-010 parseNumeric and formatNumeric dispatch on the field type', () => {
+    expect(parseNumeric('N', '150', { decimals: 2 }).toString()).toBe('1.5');
+    expect(parseNumeric('R', '1,5', { decimalMark: ',' }).toString()).toBe('1.5');
+    expect(formatNumeric('N', '1.5', { decimals: 2 })).toBe('150');
+    expect(formatNumeric('R', '1.5', { decimalMark: ',' })).toBe('1,5');
+  });
+});
+
+describe('exact decimal arithmetic (WP-103 AC5)', () => {
+  it('REQ-CON-005 0.1 + 0.2 is exactly 0.3', () => {
+    const sum = parseR('0.1').plus(parseR('0.2'));
+    expect(formatR(sum)).toBe('0.3');
+    expect(sum.equals(new Decimal('0.3'))).toBe(true);
+  });
+
+  it('REQ-CON-005 large quantities keep every digit', () => {
+    const big = parseN('123456789012345678901234567890', { decimals: 4 });
+    expect(formatN(big.times(3), { decimals: 4 })).toBe('370370367037037036703703703670');
+    expect(formatR(parseR('0.000000000000000000000001').plus(1))).toBe(
+      '1.000000000000000000000001',
+    );
+  });
+
+  const decimalWith = (places: number) =>
+    fc
+      .tuple(
+        fc.bigInt({ min: -(10n ** 30n), max: 10n ** 30n }),
+        fc.integer({ min: 0, max: places }),
+      )
+      .map(([units, scale]) => new Decimal(units.toString()).div(new Decimal(10).pow(scale)));
+
+  it('REQ-GRM-010 property: any Decimal with at most `decimals` places round-trips through N', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 6 }).chain((d) => fc.tuple(fc.constant(d), decimalWith(d))),
+        fc.integer({ min: 0, max: 40 }),
+        ([d, value], min) => {
+          const spec = { decimals: d, min };
+          expect(parseN(formatN(value, spec), spec).equals(value)).toBe(true);
+        },
+      ),
+    );
+  });
+
+  it('REQ-GRM-010 property: any Decimal with at most `decimals` places round-trips through R', () => {
+    const mark = fc.constantFrom<DecimalMark>('.', ',');
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 6 }).chain((d) => fc.tuple(fc.constant(d), decimalWith(d))),
+        mark,
+        fc.boolean(),
+        ([d, value], decimalMark, fixed) => {
+          const spec = fixed ? { decimals: d, decimalMark } : { decimalMark };
+          expect(parseR(formatR(value, spec), spec).equals(value)).toBe(true);
+        },
+      ),
+    );
+  });
+});
