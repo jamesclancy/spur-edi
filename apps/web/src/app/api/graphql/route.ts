@@ -12,13 +12,11 @@ const bodySchema = z.strictObject({
   documentId: z.string().max(200).optional(),
 });
 
+const DEFAULT_CODE: Record<number, string> = { 401: 'UNAUTHENTICATED', 502: 'INTERNAL' };
+
 const json = (status: number, message: string) =>
   Response.json(
-    {
-      errors: [
-        { message, extensions: { code: status === 401 ? 'UNAUTHENTICATED' : 'BAD_USER_INPUT' } },
-      ],
-    },
+    { errors: [{ message, extensions: { code: DEFAULT_CODE[status] ?? 'BAD_USER_INPUT' } }] },
     { status },
   );
 
@@ -40,12 +38,18 @@ export async function POST(request: Request): Promise<Response> {
     if (!TENANT_SLUG.test(tenant)) return json(400, 'Invalid tenant');
     headers['x-spur-tenant'] = tenant;
   }
-  const upstream = await fetch(webEnv().SPUR_API_URL, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body.data),
-    cache: 'no-store',
-  });
+  let upstream: Response;
+  try {
+    upstream = await fetch(webEnv().SPUR_API_URL, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body.data),
+      cache: 'no-store',
+    });
+  } catch {
+    // The API is down or unreachable: answer in GraphQL shape rather than Next's generic 500.
+    return json(502, 'The Spur API could not be reached');
+  }
   return new Response(upstream.body, {
     status: upstream.status,
     headers: { 'content-type': upstream.headers.get('content-type') ?? 'application/json' },

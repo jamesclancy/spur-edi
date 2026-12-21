@@ -170,4 +170,16 @@ describe('REQ-WEB-001 bearer token stays on the server', () => {
     expect((await post('{"extra":1}')).status).toBe(400);
     expect((await post('{}', { 'x-spur-tenant': '../x' })).status).toBe(400);
   });
+
+  it('REQ-WEB-001 the same-origin handler answers 502 in GraphQL shape when the API is down', async () => {
+    await signIn();
+    fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'));
+    const res = await graphqlRoute.POST(
+      new Request('http://localhost:3000/api/graphql', { method: 'POST', body: '{}' }),
+    );
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({
+      errors: [{ message: 'The Spur API could not be reached', extensions: { code: 'INTERNAL' } }],
+    });
+  });
 });
