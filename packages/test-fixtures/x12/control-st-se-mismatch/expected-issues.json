@@ -1,0 +1,12 @@
+[
+  {
+    "code": "ENVELOPE_INVALID",
+    "severity": "error",
+    "kind": "envelope.referenceMismatch",
+    "message": "The control reference in trailer SE does not match header ST",
+    "recordId": "SE",
+    "nodePath": "SE[1]",
+    "segment": 8,
+    "offset": 232
+  }
+]
