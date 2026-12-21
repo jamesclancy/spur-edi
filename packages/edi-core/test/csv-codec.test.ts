@@ -2,6 +2,7 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { ByteCounter } from '../src/codecs/csv/bytes.ts';
 import { csvDialect } from '../src/codecs/csv/dialect.ts';
+import { tokenizeCsv } from '../src/codecs/csv/tokenizer.ts';
 import { CsvWriter } from '../src/codecs/csv/writer.ts';
 import {
   CodecRegistry,
@@ -588,6 +589,42 @@ describe('CSV codec (WP-104)', () => {
       expect(iterator.next().value).toMatchObject({ id: 'ITEM', segment: 3 });
       iterator.next();
       expect(result.issues).toHaveLength(1);
+    });
+
+    /** Milliseconds to tokenize `text` once, which must hold one line. */
+    function tokenizeTime(text: string): number {
+      const started = performance.now();
+      let lines = 0;
+      for (const _ of tokenizeCsv(
+        text,
+        { delimiter: ',', quote: '"' },
+        new ByteCounter(text, 'utf-8', 0),
+        [],
+      )) {
+        lines++;
+      }
+      const elapsed = performance.now() - started;
+      expect(lines).toBe(1);
+      return elapsed;
+    }
+
+    it('REQ-GRM-005 tokenize time grows linearly on one long line of quoted cells and doubled quotes', () => {
+      // Eight times the input: quadratic scanning takes about 64x as long, linear about 8x. Runs
+      // alternate between the sizes and keep the best of each, so both see the same load; the
+      // limit of 24x leaves room for noise on a shared machine.
+      const cells = (count: number) => `${'"a",'.repeat(count)}"a"`;
+      const quotes = (count: number) => `"${'""'.repeat(count)}"`;
+      for (const make of [cells, quotes]) {
+        const smallText = make(100_000);
+        const largeText = make(800_000);
+        let small = Number.POSITIVE_INFINITY;
+        let large = Number.POSITIVE_INFINITY;
+        for (let run = 0; run < 5; run++) {
+          small = Math.min(small, tokenizeTime(smallText));
+          large = Math.min(large, tokenizeTime(largeText));
+        }
+        expect(large / Math.max(small, 1)).toBeLessThan(24);
+      }
     });
   });
 

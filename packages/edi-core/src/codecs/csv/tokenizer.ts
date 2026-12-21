@@ -27,10 +27,13 @@ function breakAt(text: string, i: number): number {
   return 0;
 }
 
-/** LF count of `text[from, to)`, for line numbers inside quoted fields. */
+/**
+ * LF count of `text[from, to)`, for line numbers inside quoted fields. The scan stops at `to`, so
+ * the calls for one quoted field cost time linear in its length (REQ-GRM-005).
+ */
 function countLines(text: string, from: number, to: number): number {
   let n = 0;
-  for (let i = text.indexOf('\n', from); i !== -1 && i < to; i = text.indexOf('\n', i + 1)) n++;
+  for (let i = from; i < to; i++) if (text.charCodeAt(i) === 10) n++;
   return n;
 }
 
