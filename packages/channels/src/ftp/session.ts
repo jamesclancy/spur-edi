@@ -127,7 +127,7 @@ export async function openFtpSession(
   const port = controlPort(s);
   let step: FtpStep = 'connect';
   try {
-    // SPEC-Q-102: implicit TLS is proven with a stubbed client only; the pinned twin lacks it.
+    // SPEC-Q-102 (answered, option 2): implicit TLS is proven by stubbed-client unit tests in v1.
     if (s.tlsMode === 'implicit') await client.connectImplicitTLS(s.host, port, ftpsTlsOptions(s));
     else await client.connect(s.host, port);
     if (s.tlsMode === 'explicit') {

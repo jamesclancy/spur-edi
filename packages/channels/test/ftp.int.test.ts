@@ -331,15 +331,13 @@ describe('ftp and ftps against the pure-ftpd twin (WP-404)', () => {
     });
   }
 
-  // SPEC-Q-102: the pinned image is built without implicit TLS, so AC3 cannot run against the
-  // twin. This records the evidence: a TLS handshake on the control port fails, because the
-  // server greets in plain text.
+  // SPEC-Q-102 (answered, option 2, see specs/questions/Q-102.md): the pinned image is built
+  // without implicit TLS. AC3 is proven by the stubbed-client unit tests in ftp-session.test.ts
+  // and its integration part is dropped for v1. This evidence test stays so that a future image
+  // change is noticed: a TLS handshake on the control port fails, because the server greets in
+  // plain text.
   it('Q-102 the pinned pure-ftpd image does not serve implicit TLS', async () => {
     const result = await testFtps({ tlsMode: 'implicit', caCertificate: twin.certificatePem });
     expect(result).toMatchObject({ ok: false, errorCode: 'CHANNEL_UNREACHABLE' });
   });
-
-  it.todo(
-    'REQ-SEC-004 ftps implicit TLS connects, logs in, lists, downloads and uploads (AC3, blocked by Q-102)',
-  );
 });
