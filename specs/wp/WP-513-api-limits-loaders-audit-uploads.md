@@ -14,7 +14,7 @@ Split on 2026-12-21 after PR #54, per this package's Size rule: the area sources
 - WP-005: `audit_event` table, `withTenant`. WP-003: `BlobStore.presignPut`, `Clock`.
 - ADR-011 (Yoga 5, Pothos, Powertools).
 - Decided questions this package follows: Q-069 point 3 (in-house depth and cost rule, no `graphql-depth-limit`), Q-073 (upload staging keys), Q-075 point 3 (cost model and limit). Q-069 point 2 (persisted operations) now belongs to WP-517.
-- Open: Q-138 (how `resolveUploadKey` reports a rejected key; take its conservative reading). Q-179 (cost of a `first` from a variable) and Q-180 (where the upload filename lives), raised in PR #54. Q-193 (AC7's example query exceeds the cost limit; it does not change this package's limit or model).
+- Open: Q-138 (how `resolveUploadKey` reports a rejected key; take its conservative reading). Q-179 (cost of a `first` from a variable) and Q-180 (where the upload filename lives), raised in PR #54. Q-193 (decided after PR #54: plain lists multiply cost by 10, not 50; WP-517 changes the rule built here).
 
 ## Deliverables
 - **Limits** (REQ-API-007, Q-069, Q-075 point 3): an in-house validation rule in `packages/graphql` with depth limit 10 and a cost limit per operation. Each field costs 1. A list or connection field multiplies its subtree by `first` (default 50), or by 50 for plain lists. The limit is 10,000 per operation, configurable by environment variable. Breaches are rejected before execution. `apps/api/src/server.ts` installs the rule.
