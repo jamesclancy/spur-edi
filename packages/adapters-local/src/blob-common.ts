@@ -6,6 +6,10 @@ import { z } from 'zod';
 
 const SHA256 = /^[0-9a-f]{64}$/;
 
+// SPEC-Q-019: caller input that can never succeed on retry (bad key, metadata, hash,
+// range or TTL) uses the non-retryable CONFIG_INVALID until the catalogue has an
+// input code. INTERNAL stays for real faults, such as a failed SHA-256 check on read.
+
 const metaSchema = z.strictObject({
   tenantId: z.string().min(1),
   artifactId: z.string().min(1),
@@ -39,7 +43,7 @@ export function assertKey(key: string): void {
     !key.includes('\\') &&
     !key.includes('\0') &&
     segments.every((s) => s !== '' && s !== '.' && s !== '..');
-  if (!ok) throw new SpurError('INTERNAL', 'Invalid blob key', { details: { key } });
+  if (!ok) throw new SpurError('CONFIG_INVALID', 'Invalid blob key', { details: { key } });
 }
 
 export function sha256Hex(data: Uint8Array): string {
@@ -64,12 +68,15 @@ export async function prepare(
   assertKey(key);
   const parsed = metaSchema.safeParse(meta);
   if (!parsed.success) {
-    throw new SpurError('INTERNAL', `Invalid blob metadata: ${z.prettifyError(parsed.error)}`);
+    throw new SpurError(
+      'CONFIG_INVALID',
+      `Invalid blob metadata: ${z.prettifyError(parsed.error)}`,
+    );
   }
   const bytes = await toBytes(body);
   const sha256 = sha256Hex(bytes);
   if (parsed.data.sha256 !== undefined && parsed.data.sha256 !== sha256) {
-    throw new SpurError('INTERNAL', 'Blob body does not match the given SHA-256', {
+    throw new SpurError('CONFIG_INVALID', 'Blob body does not match the given SHA-256', {
       details: { key },
     });
   }
@@ -108,7 +115,7 @@ export function readVerified(
     length < 1 ||
     offset + length > bytes.length
   ) {
-    throw new SpurError('INTERNAL', 'Byte range outside the object', {
+    throw new SpurError('CONFIG_INVALID', 'Byte range outside the object', {
       details: { key, offset, length, size: bytes.length },
     });
   }
@@ -125,7 +132,7 @@ export function presign(
 ): string {
   assertKey(key);
   if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > 7 * 86_400) {
-    throw new SpurError('INTERNAL', 'Presign TTL must be 1 second to 7 days', {
+    throw new SpurError('CONFIG_INVALID', 'Presign TTL must be 1 second to 7 days', {
       details: { ttlSeconds },
     });
   }

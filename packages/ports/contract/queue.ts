@@ -129,8 +129,14 @@ export function describeJobQueue(
     });
 
     it('section 4 rejects delaySeconds outside 0 to 900', async () => {
-      await expectSpurError(h.queue.send('deliver', [makeJob(1)], { delaySeconds: 901 }));
-      await expectSpurError(h.queue.send('deliver', [makeJob(1)], { delaySeconds: -1 }));
+      await expectSpurError(
+        h.queue.send('deliver', [makeJob(1)], { delaySeconds: 901 }),
+        'CONFIG_INVALID',
+      );
+      await expectSpurError(
+        h.queue.send('deliver', [makeJob(1)], { delaySeconds: -1 }),
+        'CONFIG_INVALID',
+      );
     });
 
     it('REQ-ENG-009 redelivers only the jobs a handler reports as failed', async () => {
@@ -186,9 +192,9 @@ export function describeJobQueue(
       await start(r);
       const bad = { ...makeJob(1), stage: 'nowhere' } as unknown as Job;
       const extra = { ...makeJob(2), payload: 'x' } as unknown as Job;
-      await expectSpurError(h.queue.send('ingest', [makeJob(3), bad]));
-      await expectSpurError(h.queue.send('ingest', [extra]));
-      await expectSpurError(h.queue.send('nowhere' as QueueName, [makeJob(4)]));
+      await expectSpurError(h.queue.send('ingest', [makeJob(3), bad]), 'CONFIG_INVALID');
+      await expectSpurError(h.queue.send('ingest', [extra]), 'CONFIG_INVALID');
+      await expectSpurError(h.queue.send('nowhere' as QueueName, [makeJob(4)]), 'CONFIG_INVALID');
       await sleep(50);
       expect(r.received()).toHaveLength(0);
     });

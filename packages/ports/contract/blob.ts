@@ -55,7 +55,10 @@ export function describeBlobStore(
     });
 
     it('REQ-BLOB-002 put rejects a body that does not match the given SHA-256', async () => {
-      await expectSpurError(h.store.put('t/a/in/4', BODY, { ...meta, sha256: sha256(bytes('x')) }));
+      await expectSpurError(
+        h.store.put('t/a/in/4', BODY, { ...meta, sha256: sha256(bytes('x')) }),
+        'CONFIG_INVALID',
+      );
       await expectSpurError(h.store.get('t/a/in/4'), 'NOT_FOUND');
     });
 
@@ -63,8 +66,8 @@ export function describeBlobStore(
       if (h.tamper === undefined) ctx.skip();
       await h.store.put('t/a/in/5', BODY, meta);
       await h.tamper?.('t/a/in/5');
-      await expectSpurError(h.store.get('t/a/in/5'));
-      await expectSpurError(h.store.get('t/a/in/5', { offset: 0, length: 3 }));
+      await expectSpurError(h.store.get('t/a/in/5'), 'INTERNAL');
+      await expectSpurError(h.store.get('t/a/in/5', { offset: 0, length: 3 }), 'INTERNAL');
     });
 
     it('REQ-BLOB-004 a ranged read returns exactly length bytes from offset', async () => {
@@ -75,9 +78,12 @@ export function describeBlobStore(
       expect(
         await readAll(await h.store.get('t/a/in/6', { offset: 0, length: BODY.length })),
       ).toEqual(BODY);
-      await expectSpurError(h.store.get('t/a/in/6', { offset: BODY.length - 2, length: 5 }));
-      await expectSpurError(h.store.get('t/a/in/6', { offset: -1, length: 2 }));
-      await expectSpurError(h.store.get('t/a/in/6', { offset: 0, length: 0 }));
+      await expectSpurError(
+        h.store.get('t/a/in/6', { offset: BODY.length - 2, length: 5 }),
+        'CONFIG_INVALID',
+      );
+      await expectSpurError(h.store.get('t/a/in/6', { offset: -1, length: 2 }), 'CONFIG_INVALID');
+      await expectSpurError(h.store.get('t/a/in/6', { offset: 0, length: 0 }), 'CONFIG_INVALID');
     });
 
     it('REQ-BLOB-002 get of a missing key fails with NOT_FOUND', async () => {
@@ -101,13 +107,13 @@ export function describeBlobStore(
         expect(decodeURIComponent(parsed.pathname + parsed.search)).toMatch(/t\/a\/in\/[89]/);
         expect(parsed.searchParams.get('expires')).toMatch(/^\d+$/);
       }
-      await expectSpurError(h.store.presignGet('t/a/in/8', 0));
+      await expectSpurError(h.store.presignGet('t/a/in/8', 0), 'CONFIG_INVALID');
     });
 
     it('REQ-BLOB-001 rejects keys that escape the store', async () => {
-      await expectSpurError(h.store.put('../escape', BODY, meta));
-      await expectSpurError(h.store.put('/abs', BODY, meta));
-      await expectSpurError(h.store.put('', BODY, meta));
+      await expectSpurError(h.store.put('../escape', BODY, meta), 'CONFIG_INVALID');
+      await expectSpurError(h.store.put('/abs', BODY, meta), 'CONFIG_INVALID');
+      await expectSpurError(h.store.put('', BODY, meta), 'CONFIG_INVALID');
     });
   });
 }

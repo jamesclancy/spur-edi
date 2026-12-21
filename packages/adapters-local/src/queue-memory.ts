@@ -62,8 +62,9 @@ export class MemoryJobQueue implements JobQueue, JobConsumer {
     this.#assertQueue(queue);
     const delay = delaySchema.safeParse(opts.delaySeconds ?? 0);
     if (!delay.success) {
+      // SPEC-Q-019: caller input errors are not retryable.
       throw new SpurError(
-        'INTERNAL',
+        'CONFIG_INVALID',
         `delaySeconds must be an integer from 0 to ${MAX_DELAY_SECONDS}`,
         {
           details: { delaySeconds: opts.delaySeconds },
@@ -176,7 +177,8 @@ export class MemoryJobQueue implements JobQueue, JobConsumer {
 
   #assertQueue(queue: QueueName): void {
     if (!isQueueName(queue)) {
-      throw new SpurError('INTERNAL', 'Unknown queue', { details: { queue } });
+      // SPEC-Q-019
+      throw new SpurError('CONFIG_INVALID', 'Unknown queue', { details: { queue } });
     }
   }
 }
@@ -184,7 +186,8 @@ export class MemoryJobQueue implements JobQueue, JobConsumer {
 function parseJob(job: unknown, details: Record<string, unknown>): JobMessage {
   const parsed = jobMessageSchema.safeParse(job);
   if (!parsed.success) {
-    throw new SpurError('INTERNAL', `Invalid job message: ${z.prettifyError(parsed.error)}`, {
+    // SPEC-Q-019
+    throw new SpurError('CONFIG_INVALID', `Invalid job message: ${z.prettifyError(parsed.error)}`, {
       details,
     });
   }

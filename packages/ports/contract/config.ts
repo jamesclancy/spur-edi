@@ -69,7 +69,10 @@ export function describeConfigSnapshots(
     });
 
     it('REQ-ARC-006 rejects a snapshot whose tenant id differs from the target tenant', async () => {
-      await expectSpurError(h.snapshots.publish(TENANT_A, makeConfig(TENANT_B, 'x')));
+      await expectSpurError(
+        h.snapshots.publish(TENANT_A, makeConfig(TENANT_B, 'x')),
+        'CONFIG_INVALID',
+      );
       await expectSpurError(h.snapshots.current(TENANT_A), 'NOT_FOUND');
     });
 
