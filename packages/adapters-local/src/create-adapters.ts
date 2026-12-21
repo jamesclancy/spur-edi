@@ -9,11 +9,12 @@ import { type Logger, silentLogger } from './logger.ts';
 import { MemoryMailer } from './mail-memory.ts';
 import { MemoryJobQueue } from './queue-memory.ts';
 import { MemoryScheduleStore } from './schedule.ts';
+import { MemorySearchIndex } from './search-memory.ts';
 import { EnvFileSecretStore, MemorySecretStore } from './secrets.ts';
 import { StaticTokenVerifier, staticTokensSchema } from './token-static.ts';
 
 /** Ports that later work packages add adapters for. */
-export type DeferredPort = 'tracking' | 'search' | 'scripts';
+export type DeferredPort = 'tracking' | 'scripts';
 
 /** Every port this package covers (REQ-ARC-002). */
 export type LocalAdapterSet = Omit<AdapterSet, DeferredPort>;
@@ -59,7 +60,7 @@ export function parseAdapterEnv(env: Record<string, string | undefined>): Adapte
 const MISSING: Record<Exclude<Runtime, 'memory'>, string[]> = {
   local: [
     'TrackingStore (WP-010)',
-    'SearchIndex (WP-011)',
+    'SearchIndex for the OpenSearch container (OpenSearchIndex in adapters-aws, not wired here)',
     'ScriptRuntime (WP-202)',
     'BlobStore and JobQueue for the local S3 and SQS containers (WP-313)',
   ],
@@ -109,6 +110,7 @@ export function createAdapters(
     queue,
     consumer: queue,
     configSnapshots: new MemoryConfigSnapshots(),
+    search: new MemorySearchIndex(),
     schedules: new MemoryScheduleStore(),
     secrets: new MemorySecretStore({ logger }),
     clock,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAdapters, parseAdapterEnv } from '../src/index.ts';
+import { createAdapters, MemorySearchIndex, parseAdapterEnv } from '../src/index.ts';
 
 describe('REQ-ARC-002 createAdapters', () => {
   it('REQ-ARC-002 memory returns an instance for every port in this package', async () => {
@@ -13,12 +13,14 @@ describe('REQ-ARC-002 createAdapters', () => {
         'mailer',
         'queue',
         'schedules',
+        'search',
         'secrets',
         'tokens',
       ].sort(),
     );
     for (const adapter of Object.values(set)) expect(adapter).toBeTypeOf('object');
     expect(set.consumer).toBe(set.queue);
+    expect(set.search).toBeInstanceOf(MemorySearchIndex);
     expect(set.clock.now()).toBeInstanceOf(Date);
   });
 
@@ -56,7 +58,9 @@ describe('REQ-ARC-002 createAdapters', () => {
     expect(() => createAdapters('local', {})).toThrow(
       expect.objectContaining({
         code: 'CONFIG_INVALID',
-        message: expect.stringMatching(/TrackingStore \(WP-010\).*SearchIndex \(WP-011\).*WP-313/),
+        message: expect.stringMatching(
+          /TrackingStore \(WP-010\).*SearchIndex for the OpenSearch container.*WP-313/,
+        ),
       }),
     );
     expect(() => createAdapters('aws', {})).toThrow(/WP-604/);

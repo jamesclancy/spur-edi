@@ -8,6 +8,7 @@ import {
   describeJobQueue,
   describeMailer,
   describeScheduleStore,
+  describeSearchIndex,
   describeSecretStore,
   describeTokenVerifier,
 } from '@spur/ports/contract';
@@ -21,6 +22,7 @@ import {
   MemoryJobQueue,
   MemoryMailer,
   MemoryScheduleStore,
+  MemorySearchIndex,
   MemorySecretStore,
   StaticTokenVerifier,
   SystemClock,
@@ -133,3 +135,5 @@ describeTokenVerifier('static adapter', async () => {
   const validToken = 'test-token-alice-0001';
   return { verifier: new StaticTokenVerifier({ [validToken]: expected }), validToken, expected };
 });
+
+describeSearchIndex('memory adapter', async () => ({ index: new MemorySearchIndex() }));
