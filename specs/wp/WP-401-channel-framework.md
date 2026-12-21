@@ -11,7 +11,7 @@ Requirements: REQ-CH-001 (placeholder templates), REQ-CH-002 (generic poll loop)
 - `packages/ports`: `SecretStore` (unknown ref is `NOT_FOUND`), `TrackingStore` state methods (`getState`, `putState` with `expectVersion` and `ttlSeconds`, `deleteState`) and `allocateCounter`, `Clock`, `CompiledChannel` (`secretRef`, `filenameTemplate`, `settings`).
 - `packages/domain/src/errors.ts`: `CHANNEL_AUTH`, `CHANNEL_UNREACHABLE`, `CHANNEL_REJECTED`, `CONFIG_INVALID`, `CONFLICT`.
 - GraphQL `ChannelTestResult { ok, latencyMs, errorCode, message }` in `apps/api/schema.graphql` (frozen).
-- Q-003 (adapter interfaces live in `packages/channels`), Q-009 (settings schemas live here), Q-025 (`keys.ts` rejects `#`), Q-049, Q-051 (open; take their conservative readings).
+- Q-003 (adapter interfaces live in `packages/channels`), Q-009 (settings schemas live here), Q-025 (`keys.ts` rejects `#`), Q-049, Q-051 (answered: the readings stand).
 - ADR-011 (no new runtime dependency in this package beyond `zod` and workspace packages).
 
 ## Deliverables
@@ -53,7 +53,7 @@ Requirements: REQ-CH-001 (placeholder templates), REQ-CH-002 (generic poll loop)
 ## Out of scope
 - Any real protocol (WP-402 to WP-407).
 - Hook-script filenames (REQ-CH-001 "or a hook script", REQ-SCR-012): they need the script runtime (P2) and belong with deliver (WP-307).
-- The receive stage itself, duplicate policy (REQ-CH-003) and archive copies (REQ-CH-012): WP-302 implements `ReceiveSink` (Q-051).
+- The receive stage itself and `ReceiveSink`'s implementation: WP-302 (Q-051). REQ-CH-003 (duplicate policy) and REQ-CH-012 (archive copy) belong to WP-302 by the Q-051 decision.
 - GraphQL resolvers `upsertChannel`, `setChannelSecret`, `testChannel` (WP-502) and channel forms (WP-509).
 - Scheduling polls and fanning them out into runs (WP-309); alarms (WP-605); the AWS `SecretStore` adapter (WP-604).
 - Editing any frozen contract. If the Q-049 reading cannot be built on the existing `TrackingStore` state methods, raise a change request and stop.

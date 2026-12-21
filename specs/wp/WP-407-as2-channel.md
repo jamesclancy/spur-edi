@@ -10,7 +10,7 @@ The `as2` channel sends and receives AS2 messages without Spur implementing AS2 
 - WP-401: adapter interfaces, registry, error mapping, `ReceiveSink`, contract suites. WP-402: the inbox event path (`parseS3Event`, `receiveS3Object`) and the folder watcher, reused for inbound AS2 files.
 - `packages/ports`: `TrackingStore.getArtifact` and `appendEvents` (WP-010).
 - Public RFC 4130 (AS2) for vocabulary only; AWS Transfer Family documentation for the API.
-- Q-050 (`@aws-sdk/client-transfer` in `adapters-aws`, no OpenAS2), Q-053 (MDN recording; open, take its conservative reading), Q-051.
+- Q-050 (`@aws-sdk/client-transfer` in `adapters-aws` only, recorded in the ADR-011 P4 table; no OpenAS2), Q-053 (MDN recording; answered: the reading stands), Q-051.
 
 ## Deliverables
 - `packages/channels/src/as2/settings.ts`: `connectorId` (outbound), `agreementId` and `serverId` (inbound), `localProfileId`, `partnerProfileId`, optional `mdnExpected` (default true). Ids are validated for shape only. No secret fields: certificates live in Transfer Family.

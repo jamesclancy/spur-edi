@@ -9,7 +9,7 @@ Two channel types work in both directions and on both inbound paths. `s3` reads 
 - Section 11 (`s3`, `localdir` rows, REQ-CH-001, REQ-CH-002); section 7 object layout (`t/<tenantId>/inbox/<channelId>/<uploadId>` push drop zone); section 8 run modes (Event: "Receives exactly that file").
 - WP-401: adapter interfaces, registry, `pollChannel`, `ReceiveSink`, contract suites, common inbound settings.
 - WP-002 compose file: the local S3-compatible server and its pinned image (`versity/versitygw`), bucket bootstrap.
-- Q-012 (local S3 server may lack bucket events, then the twin polls); Q-050 (S3 client lives in `adapters-aws`); Q-051.
+- Q-012 (local S3 server may lack bucket events, then the twin polls); Q-050 (`@aws-sdk/client-s3` lives in `adapters-aws` only, recorded in the ADR-011 P4 table); Q-051.
 
 ## Deliverables
 - `packages/channels/src/s3/`: settings schema (bucket, prefix, region, optional endpoint override for local, inbound `include` and post-action, outbound key prefix), inbound adapter (`poll` lists the prefix; `afterStore` deletes, moves to a prefix, or leaves and remembers), outbound adapter (put under a temporary key, then copy to the final key and delete the temporary one, or a single put when the settings say rename is not wanted), `test` (list one key or head the bucket).
