@@ -4,6 +4,11 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { fixture, repoRoot } from './helpers.ts';
 
+// Each call builds a full TypeScript program. On a busy CI runner that can take well over
+// vitest's 5 s default (seen 5.2 to 11.9 s while turbo runs other packages' tasks), so the
+// typecheck tests get their own limit.
+const TYPECHECK_TIMEOUT_MS = 60_000;
+
 function typecheck(project: string): string[] {
   const configPath = fixture('typecheck', project, 'tsconfig.json');
   const read = ts.readConfigFile(configPath, (p) => readFileSync(p, 'utf8'));
@@ -41,15 +46,23 @@ describe('TypeScript base config', () => {
     expect(library.extends).toBe('./base.json');
   });
 
-  it('REQ-CON-001 indexing an array without a check fails typecheck', () => {
-    const errors = typecheck('unchecked-index');
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatch(
-      /^TS2322: Type 'number \| undefined' is not assignable to type 'number'/,
-    );
-  });
+  it(
+    'REQ-CON-001 indexing an array without a check fails typecheck',
+    () => {
+      const errors = typecheck('unchecked-index');
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatch(
+        /^TS2322: Type 'number \| undefined' is not assignable to type 'number'/,
+      );
+    },
+    TYPECHECK_TIMEOUT_MS,
+  );
 
-  it('REQ-CON-001 indexing an array with a fallback passes typecheck', () => {
-    expect(typecheck('checked-index')).toEqual([]);
-  });
+  it(
+    'REQ-CON-001 indexing an array with a fallback passes typecheck',
+    () => {
+      expect(typecheck('checked-index')).toEqual([]);
+    },
+    TYPECHECK_TIMEOUT_MS,
+  );
 });
