@@ -41,10 +41,17 @@ type CollapsedNodeData = Shared & { collapsed: CollapsedBranch };
 type ArtifactFlowNode = Node<ArtifactNodeData, 'artifact'>;
 type CollapsedFlowNode = Node<CollapsedNodeData, 'collapsed'>;
 
-// 36 px targets, and the view never zooms below 0.7, so targets stay at least 24 px (WCAG 2.5.8).
-const MIN_ZOOM = 0.7;
-/** Opens at the received column, top left; Controls pan, zoom and fit the rest. */
-const START_ZOOM = 0.8;
+/**
+ * Low enough that fit view shows a whole lineage on a laptop-width pane. Card targets may then be
+ * under 24 px; WCAG 2.5.8 is met because the List tab offers every card action at full size.
+ */
+const MIN_ZOOM = 0.1;
+/**
+ * Card controls are out of the tab order: the canvas does not pan to follow focus, so focus could
+ * land off-screen (WCAG 2.4.11, 2.4.3). Keyboard users use the List tab, which offers every action.
+ */
+const NOT_TABBABLE = -1;
+const HINT_ID = 'lineage-graph-hint';
 const small = cn(
   'inline-flex min-h-9 min-w-9 items-center rounded px-2 text-sm underline',
   focusRing,
@@ -54,6 +61,7 @@ function ArtifactCard({ data }: NodeProps<ArtifactFlowNode>) {
   const { node, tenant, currentId, selectedId, onSelect, onToggleBranch, branchHead } = data;
   const superseded = node.status === 'SUPERSEDED';
   const current = node.id === currentId;
+  const title = nodeTitle(node);
   return (
     <article
       data-testid="trace-node"
@@ -69,21 +77,38 @@ function ArtifactCard({ data }: NodeProps<ArtifactFlowNode>) {
     >
       <Handle type="target" position={Position.Left} isConnectable={false} />
       <header className="mb-1 flex items-start justify-between gap-1">
-        <h3 className="text-sm font-semibold break-all">{nodeTitle(node)}</h3>
+        <h3 className="text-sm font-semibold break-all">{title}</h3>
         {current && <span className="shrink-0 text-xs font-medium text-accent">This artifact</span>}
       </header>
       <NodeFacts node={node} />
       <div className="nodrag mt-1 flex flex-wrap gap-1">
-        <button type="button" className={small} onClick={() => onSelect(node.id)}>
+        <button
+          type="button"
+          className={small}
+          tabIndex={NOT_TABBABLE}
+          aria-label={`Details of ${title}`}
+          onClick={() => onSelect(node.id)}
+        >
           Details
         </button>
         {!current && (
-          <Link className={small} href={traceHref(tenant, node.id)}>
+          <Link
+            className={small}
+            href={traceHref(tenant, node.id)}
+            tabIndex={NOT_TABBABLE}
+            aria-label={`Open trace of ${title}`}
+          >
             Open
           </Link>
         )}
         {branchHead && (
-          <button type="button" className={small} onClick={() => onToggleBranch(node.id)}>
+          <button
+            type="button"
+            className={small}
+            tabIndex={NOT_TABBABLE}
+            aria-label={`Collapse branch of ${title}`}
+            onClick={() => onToggleBranch(node.id)}
+          >
             Collapse branch
           </button>
         )}
@@ -108,6 +133,7 @@ function CollapsedCard({ data }: NodeProps<CollapsedFlowNode>) {
       <button
         type="button"
         className={cn('nodrag', small)}
+        tabIndex={NOT_TABBABLE}
         onClick={() => onToggleBranch(collapsed.branch.headId)}
       >
         Expand branch
@@ -168,10 +194,15 @@ export function LineageGraph({ visible, branches, ...shared }: LineageGraphProps
       <p className="text-xs text-fg-muted">
         Stages left to right: {STAGES.map((s) => STAGE_LABEL[s]).join(', ')}
       </p>
+      <p id={HINT_ID} className="text-xs text-fg-muted">
+        For keyboard or screen reader use, open the List tab: it has every node and action. The
+        graph's node controls are mouse only.
+      </p>
       <section
         data-testid="lineage-graph"
         className="h-[560px] rounded-md border border-border bg-bg"
         aria-label="Lineage graph"
+        aria-describedby={HINT_ID}
       >
         <ReactFlow
           nodes={nodes}
@@ -185,8 +216,8 @@ export function LineageGraph({ visible, branches, ...shared }: LineageGraphProps
           onNodeClick={(_, n) => {
             if (n.type === 'artifact') shared.onSelect(n.id);
           }}
-          defaultViewport={{ x: 16, y: 16, zoom: START_ZOOM }}
-          fitViewOptions={{ minZoom: MIN_ZOOM }}
+          fitView
+          fitViewOptions={{ minZoom: MIN_ZOOM, padding: 0.05 }}
           minZoom={MIN_ZOOM}
         >
           <Background />

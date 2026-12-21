@@ -121,6 +121,55 @@ test('REQ-WEB-007 AC6 trace list view keyboard navigation reaches, selects and o
   await expect(page).toHaveURL(new RegExp(`/t/acme/trace/${art(5)}$`));
 });
 
+test('REQ-WEB-007 AC6 keyboard focus on the graph tab never lands outside the visible graph pane', async ({
+  page,
+}) => {
+  // WCAG 2.2 SC 2.4.11 and 2.4.3: canvas card controls are out of the tab order (keyboard users
+  // use the List tab), so every focused element in the canvas is inside the graph pane.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await signIn(page, ACME);
+  const graph = page.getByTestId('lineage-graph');
+  await expect(graph.getByTestId('trace-node')).toHaveCount(TRACED.length);
+  await expect(graph).toHaveAccessibleDescription(/List tab/);
+  await page.getByRole('tab', { name: 'Graph' }).focus();
+  let inCanvas = 0;
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press('Tab');
+    const focused = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      const pane = document.querySelector('[data-testid="lineage-graph"]');
+      if (!el || !pane?.contains(el)) return null;
+      const r = el.getBoundingClientRect();
+      const p = pane.getBoundingClientRect();
+      return {
+        label: el.getAttribute('aria-label') ?? el.textContent ?? el.tagName,
+        onCard: el.closest('[data-testid="trace-node"], [data-testid="trace-collapsed"]') !== null,
+        inside:
+          r.width > 0 &&
+          r.left >= p.left &&
+          r.right <= p.right &&
+          r.top >= p.top &&
+          r.bottom <= p.bottom &&
+          r.top >= 0 &&
+          r.bottom <= window.innerHeight,
+      };
+    });
+    if (!focused) continue;
+    inCanvas++;
+    expect(focused.onCard, `card control ${focused.label} is in the tab order`).toBe(false);
+    expect(focused.inside, `${focused.label} lies inside the graph pane`).toBe(true);
+  }
+  // The pan and zoom controls are still reachable.
+  expect(inCanvas).toBeGreaterThan(0);
+  // Fit view shows the whole lineage inside the pane.
+  await graph.getByRole('button', { name: /fit view/i }).click();
+  const pane = await graph.boundingBox();
+  for (const id of TRACED) {
+    const box = await graphNode(page, id).boundingBox();
+    expect(box && pane && box.x >= pane.x && box.x + box.width <= pane.x + pane.width).toBe(true);
+  }
+});
+
 for (const scheme of ['light', 'dark'] as const) {
   test(`REQ-WEB-007 AC6 trace page passes axe in the ${scheme} theme`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
