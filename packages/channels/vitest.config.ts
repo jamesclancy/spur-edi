@@ -1,0 +1,21 @@
+import { spurTestConfig } from '../../vitest.shared.ts';
+
+// Section 17: 80% lines and branches for packages/channels (WP-401 AC13).
+const config = spurTestConfig({ coverageThreshold: 80 });
+
+// index.ts only re-exports; types.ts and sink.ts hold interfaces only.
+export default {
+  ...config,
+  test: {
+    ...config.test,
+    coverage: {
+      ...config.test?.coverage,
+      exclude: [
+        ...(config.test?.coverage?.exclude ?? []),
+        'src/index.ts',
+        'src/types.ts',
+        'src/sink.ts',
+      ],
+    },
+  },
+};
