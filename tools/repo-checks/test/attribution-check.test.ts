@@ -73,6 +73,70 @@ describe('attribution-check', () => {
     },
   );
 
+  it.each([
+    ['author', { authorName: 'Devin Cody', authorEmail: 'devin@example.com' }],
+    ['committer', { committerName: 'Jules Verne', committerEmail: 'jules@example.com' }],
+    ['author', { authorName: 'Cody Smith', authorEmail: 'cody.smith@example.com' }],
+    ['committer', { committerName: 'Gemini Ortiz', committerEmail: 'gemini@example.com' }],
+    ['author', { authorName: 'Claude Shannon', authorEmail: 'claude.shannon@example.com' }],
+  ] as const)(
+    'REQ-CON-009 attribution-check passes a human named like an AI product as %s (%j)',
+    (_position, identity) => {
+      expect(checkCommit(commit('feat: add thing', identity))).toEqual([]);
+    },
+  );
+
+  it.each([
+    'Co-authored-by: Cody Smith <cody@example.com>',
+    'Co-authored-by: Devin Jones <devin@example.com>',
+    'Co-authored-by: Jules Martin <jules@example.com>',
+  ])(
+    'REQ-CON-009 attribution-check passes a human co-author named like an AI product: %s',
+    (trailer) => {
+      expect(checkCommit(commit(`docs: describe the gates\n\n${trailer}`))).toEqual([]);
+    },
+  );
+
+  it('REQ-CON-009 attribution-check passes prose that mentions a model after "generated with"', () => {
+    expect(
+      checkCommit(commit('docs: note that ids are generated with gpt4 style counters')),
+    ).toEqual([]);
+  });
+
+  it.each([
+    'Co-authored-by: Claude <noreply@anthropic.com>',
+    'Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>',
+    'Co-authored-by: devin-ai-integration[bot] <158243242+devin-ai-integration[bot]@users.noreply.github.com>',
+    'Co-authored-by: Cursor Agent <cursoragent@cursor.com>',
+    'Co-authored-by: Paul Gauthier (aider) <paul@example.com>',
+    'Co-authored-by: Gemini Code Assist <noreply@google.com>',
+  ])('REQ-CON-009 attribution-check fails an AI or bot co-author: %s', (trailer) => {
+    expect(checkCommit(commit(`feat: add thing\n\n${trailer}`))).toHaveLength(1);
+  });
+
+  it.each([
+    'Generated with Cursor',
+    'Written by Devin',
+    '🤖 Generated with [Claude Code](https://claude.com/claude-code)',
+    'Created using GitHub Copilot.',
+    'Generated with Jules',
+    'This change was generated with Claude Code.',
+  ])('REQ-CON-009 attribution-check fails an AI attribution line: %s', (line) => {
+    expect(checkCommit(commit(`feat: add thing\n\n${line}`))).toHaveLength(1);
+  });
+
+  it.each([
+    ['authorEmail', 'cursoragent@cursor.com'],
+    ['authorName', 'devin-ai-integration[bot]'],
+    ['committerEmail', '175728472+Copilot@users.noreply.github.com'],
+    ['authorName', 'Copilot'],
+  ] as const)(
+    'REQ-CON-009 attribution-check fails a known AI identity in %s (%s)',
+    (field, value) => {
+      expect(checkCommit(commit('feat: add thing', { [field]: value }))).toHaveLength(1);
+    },
+  );
+
   it('REQ-CON-009 attribution-check allows the GitHub web-flow committer', () => {
     expect(
       checkCommit(
