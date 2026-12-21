@@ -1,0 +1,25 @@
+{
+  "name": "@spur/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "GraphQL Yoga server. schema.graphql is emitted by @spur/graphql and committed.",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "mock": "node src/mock.ts"
+  },
+  "dependencies": {
+    "@spur/graphql": "workspace:*",
+    "graphql": "catalog:",
+    "graphql-yoga": "catalog:"
+  },
+  "devDependencies": {
+    "@spur/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
