@@ -7,11 +7,14 @@ import {
   escapeAttribute,
   escapeText,
   MAX_XML_DEPTH,
+  MAX_XML_ELEMENTS,
+  MAX_XML_ISSUES,
   type Node,
   parseDocument,
   serializeDocument,
   tokenizeXml,
   treeEquals,
+  XmlTokenizer,
   xmlCodec,
 } from '../src/index.ts';
 import { xmlDoc, xmlGrammar } from './xml-grammar.ts';
@@ -401,6 +404,76 @@ describe('XML codec (WP-107)', () => {
     );
   });
 
+  it('untrusted input: REQ-GRM-004 Q-122 deep skipped elements count against the element cap', () => {
+    // The reviewer's case, at a lowered cap: <x/> at depth 4 used to cost one issue each, unbounded.
+    const cap = 10_000;
+    const head = `<acme:Order xmlns:acme="${NS}"><acme:Header id="1"><f><s>`;
+    // Header, f and s are three elements, so this <x/> is the first past the cap.
+    const crossing = head.length + (cap - 3) * 4;
+    const input = `${head}${'<x/>'.repeat(2 * cap)}</s></f></acme:Header></acme:Order>`;
+    const tokenizer = tokenizeXml(bytes(input), xmlDoc, 4096, { maxElements: cap });
+    expect(tokenizer.failed).toBe(true);
+    expect(tokenizer.issues.length).toBeLessThanOrEqual(MAX_XML_ISSUES + 2);
+    expect(tokenizer.issues.at(-2)).toEqual({
+      code: 'PARSE_SYNTAX',
+      severity: 'error',
+      message: `Invalid XML at line 1, byte ${crossing}: the document holds more than ${cap} elements`,
+      segment: 1,
+      offset: crossing,
+    });
+    expect(tokenizer.issues.at(-1)?.message).toContain('further issues were suppressed');
+    // A cap above the tree contract's is not honoured.
+    const raised = new XmlTokenizer(xmlDoc, { maxElements: MAX_XML_ELEMENTS + 10 });
+    raised.write(bytes(`<acme:Order xmlns:acme="${NS}"><a/>`));
+    expect(raised.failed).toBe(false);
+  });
+
+  it('untrusted input: REQ-GRM-004 Q-122 elements past MAX_TREE_NODES are PARSE_SYNTAX with line and byte offset', () => {
+    // Many repeated field elements in one record, at the real cap, through the codec, which
+    // drops the records of a document that failed.
+    const head = `<acme:Order xmlns:acme="${NS}">\n<acme:Header id="1">\n`;
+    const crossing = head.length + (MAX_XML_ELEMENTS - 1) * 4;
+    const input = `${head}${'<z/>'.repeat(MAX_XML_ELEMENTS)}</acme:Header></acme:Order>`;
+    const result = xmlCodec.tokenize(bytes(input), { grammar: xmlDoc, checksum: '' });
+    expect(result.records).toEqual([]);
+    expect(result.issues.length).toBeLessThanOrEqual(MAX_XML_ISSUES + 2);
+    expect(result.issues.find((i) => i.code === 'PARSE_SYNTAX')).toMatchObject({
+      message: `Invalid XML at line 3, byte ${crossing}: the document holds more than ${MAX_XML_ELEMENTS} elements`,
+      segment: 3,
+      offset: crossing,
+    });
+  });
+
+  it('untrusted input: REQ-GRM-004 unknown and repeated fields report at most MAX_XML_ISSUES issues, then one summary', () => {
+    const extra = 5000;
+    const input = ORDER.replace(
+      '</acme:Header>',
+      `${'<z>1</z>'.repeat(extra)}${'<acme:Buyer/>'.repeat(extra)}</acme:Header>`,
+    );
+    const tokenizer = tokenizeXml(bytes(input), xmlDoc);
+    expect(tokenizer.failed).toBe(false);
+    expect(tokenizer.issues).toHaveLength(MAX_XML_ISSUES + 1);
+    expect(tokenizer.issues[0]?.message).toBe('Field z is not defined in the grammar');
+    const summary = tokenizer.issues.at(-1);
+    expect(summary).toMatchObject({ code: 'PARSE_STRUCTURE', severity: 'error', segment: 1 });
+    expect(summary?.message).toContain(
+      `${2 * extra - MAX_XML_ISSUES} further issues were suppressed`,
+    );
+    // The values are kept: their number is bounded by the element cap, not by the issue cap.
+    expect(tokenizer.records[0]?.fields.z).toHaveLength(extra);
+
+    const warn = xmlGrammar((doc) => ({
+      ...doc,
+      syntax: {
+        ...doc.syntax,
+        strictness: { unknownRecord: 'warn', length: 'error', mandatory: 'error', codes: 'warn' },
+      },
+    }));
+    const warned = tokenizeXml(bytes(input), warn.grammar);
+    expect(warned.issues).toHaveLength(MAX_XML_ISSUES + 1);
+    expect(warned.issues.at(-1)?.severity).toBe('warning');
+  });
+
   it('AC6 REQ-GRM-005 a large document fed in small chunks gives the single-buffer tree', () => {
     const lines = Array.from(
       { length: 2000 },
@@ -654,7 +727,7 @@ describe('XML codec (WP-107)', () => {
           expect(back.tree).toEqual(tree);
         }
       }),
-      { numRuns: 200 },
+      { numRuns: 1000 },
     );
   });
 });

@@ -5,7 +5,14 @@ import type { Node } from '../../tree/types.ts';
 import { tokenizeXml } from './tokenizer.ts';
 import { type XmlWriteOptions, XmlWriter } from './writer.ts';
 
-export { MAX_XML_DEPTH, MAX_XML_RECORDS, tokenizeXml, XmlTokenizer } from './tokenizer.ts';
+export {
+  MAX_XML_DEPTH,
+  MAX_XML_ELEMENTS,
+  MAX_XML_ISSUES,
+  tokenizeXml,
+  type XmlLimits,
+  XmlTokenizer,
+} from './tokenizer.ts';
 export { escapeAttribute, escapeText, type XmlWriteOptions } from './writer.ts';
 
 export type XmlCodecOptions = XmlWriteOptions;

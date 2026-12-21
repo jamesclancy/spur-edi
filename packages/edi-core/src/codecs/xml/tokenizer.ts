@@ -1,6 +1,7 @@
 // Streaming XML tokenizer (WP-107): `saxes` events become record tokens for the shared structure
 // engine (REQ-GRM-014). Untrusted input: no DTD is accepted (so no entity expansion and no
-// external entities), and nesting depth and record count stop at the tree contract's limits.
+// external entities), nesting depth and element count stop at the tree contract's limits, and
+// tokenizer issues stop at MAX_XML_ISSUES, so work and memory stay proportional to the input.
 import type { ErrorSeverity } from '@spur/domain';
 import type { Field, GrammarDocument } from '@spur/grammar';
 import { type SaxesAttributeNS, SaxesParser, type SaxesTagNS } from 'saxes';
@@ -19,8 +20,25 @@ import { NamespaceTable, XMLNS_URI } from './names.ts';
  */
 export const MAX_XML_DEPTH = MAX_TREE_DEPTH;
 
-/** Most records (children of the root element) one document may hold, as `MAX_TREE_NODES`. */
-export const MAX_XML_RECORDS = MAX_TREE_NODES;
+/**
+ * Most elements below the root one document may hold, as `MAX_TREE_NODES` (Q-122 point 6). Every
+ * element counts, records, fields, sub-fields and skipped deeper elements alike, since each may
+ * become a node or a field value or cost an issue. More is `PARSE_SYNTAX` with line and byte offset.
+ */
+export const MAX_XML_ELEMENTS = MAX_TREE_NODES;
+
+/**
+ * Most `PARSE_STRUCTURE` issues one document reports one by one. Further issues are counted and
+ * reported as one closing issue with the worst suppressed severity, so a document cannot grow the
+ * issue list without bound and an error is never hidden.
+ */
+export const MAX_XML_ISSUES = 1000;
+
+/** Limits of one tokenizer. Callers may only lower them: they default to the tree contract's. */
+export interface XmlLimits {
+  /** Most elements below the root, at most and by default `MAX_XML_ELEMENTS`. */
+  readonly maxElements?: number;
+}
 
 /** `Node.f` keys that would reach `Object.prototype` (SPEC-Q-079). */
 const RESERVED_KEY = '__proto__';
@@ -71,8 +89,15 @@ export class XmlTokenizer {
   readonly #stack: Open[] = [];
   #depth = -1;
   #failed = false;
+  /** Elements below the root seen so far. */
+  #elements = 0;
+  /** Issues past MAX_XML_ISSUES: how many, the worst severity and where the first one was. */
+  #suppressed: { count: number; severity: ErrorSeverity; at: InputLocation } | undefined;
 
-  constructor(grammar: GrammarDocument) {
+  readonly #maxElements: number;
+
+  constructor(grammar: GrammarDocument, limits: XmlLimits = {}) {
+    this.#maxElements = Math.min(limits.maxElements ?? MAX_XML_ELEMENTS, MAX_XML_ELEMENTS);
     this.#names = new NamespaceTable(grammar);
     this.#root = grammar.syntax?.root;
     this.#unknown = grammar.syntax?.strictness?.unknownRecord === 'warn' ? 'warning' : 'error';
@@ -105,10 +130,25 @@ export class XmlTokenizer {
 
   /** Ends the document; records and issues are complete afterwards. */
   end(): void {
-    if (this.#failed) return;
-    this.#guard(() => {
-      this.#feed(this.#input.end());
-      this.#parser.close();
+    if (!this.#failed) {
+      this.#guard(() => {
+        this.#feed(this.#input.end());
+        this.#parser.close();
+      });
+    }
+    this.#flushSuppressed();
+  }
+
+  #flushSuppressed(): void {
+    const suppressed = this.#suppressed;
+    if (suppressed === undefined) return;
+    this.#suppressed = undefined;
+    this.issues.push({
+      code: 'PARSE_STRUCTURE',
+      severity: suppressed.severity,
+      message: `${suppressed.count} further issues were suppressed after the first ${MAX_XML_ISSUES}, from line ${suppressed.at.line}, byte ${suppressed.at.offset}`,
+      segment: suppressed.at.line,
+      offset: suppressed.at.offset,
     });
   }
 
@@ -158,7 +198,11 @@ export class XmlTokenizer {
       throw new SyntaxFailure(`elements nest deeper than ${MAX_XML_DEPTH} levels`);
     }
     // The parser has read `<`, the name and one delimiter.
-    this.#pending = this.#input.locate(this.#parser.position - qname.length - 2);
+    const start = this.#parser.position - qname.length - 2;
+    if (this.#depth > 0 && ++this.#elements > this.#maxElements) {
+      throw new SyntaxFailure(`the document holds more than ${this.#maxElements} elements`, start);
+    }
+    this.#pending = this.#input.locate(start);
   }
 
   #open(tag: SaxesTagNS): void {
@@ -181,9 +225,6 @@ export class XmlTokenizer {
     }
     const parent = this.#stack.at(-1);
     if (parent !== undefined) parent.hasChildren = true;
-    if (this.#depth === 1 && this.records.length >= MAX_XML_RECORDS) {
-      throw new SyntaxFailure(`the document holds more than ${MAX_XML_RECORDS} records`);
-    }
     if (this.#depth === 4) {
       this.#structure(this.#unknown, `Element ${name} nests too deep to be a field; not kept`, at);
     }
@@ -399,6 +440,15 @@ export class XmlTokenizer {
     at: InputLocation,
     location: { recordId?: string; field?: string } = {},
   ): void {
+    if (this.issues.length >= MAX_XML_ISSUES) {
+      const suppressed = this.#suppressed;
+      if (suppressed === undefined) this.#suppressed = { count: 1, severity, at };
+      else {
+        suppressed.count++;
+        if (severity === 'error') suppressed.severity = 'error';
+      }
+      return;
+    }
     this.issues.push({
       code: 'PARSE_STRUCTURE',
       severity,
@@ -417,8 +467,9 @@ export function tokenizeXml(
   input: Uint8Array,
   grammar: GrammarDocument,
   chunkSize = input.length,
+  limits: XmlLimits = {},
 ): XmlTokenizer {
-  const tokenizer = new XmlTokenizer(grammar);
+  const tokenizer = new XmlTokenizer(grammar, limits);
   const size = Math.max(1, chunkSize);
   for (let at = 0; at < input.length; at += size) {
     tokenizer.write(input.subarray(at, at + size));
