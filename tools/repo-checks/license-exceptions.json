@@ -1,3 +1,9 @@
 {
-  "exceptions": []
+  "exceptions": [
+    {
+      "package": "caniuse-lite",
+      "license": "CC-BY-4.0",
+      "reason": "Browser support data (not code) that next@16 requires through browserslist; Next.js is mandated by section 5 and ADR-009. Attribution is kept in the package. Pending gatekeeper decision: specs/questions/Q-089.md (WP-506)."
+    }
+  ]
 }
