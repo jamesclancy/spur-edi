@@ -1,0 +1,111 @@
+# 7. Data model
+
+Three stores, each sized for its load: PostgreSQL for configuration (small, relational, edited by people), DynamoDB for pipeline tracking (about 100 million writes a day at the design point), and OpenSearch for console queries. S3 holds every payload byte immutably, in one object per file or per chunk of documents, never one per document.
+
+## Configuration database (PostgreSQL)
+
+```sql
+-- tenancy and identity
+tenant (id uuid pk, slug text unique, name text, settings jsonb, created_at timestamptz)
+app_user (id uuid pk, oidc_subject text unique, email text, name text)
+membership (tenant_id, user_id, role text check (role in ('admin','developer','operator','viewer')), pk (tenant_id, user_id))
+api_key (id, tenant_id, name, key_hash, scopes text[], created_by, last_used_at, revoked_at)
+
+-- partners
+partner (id, tenant_id, code, name, is_self bool, active bool, ack_sla_minutes int, attributes jsonb, unique (tenant_id, code))
+partner_identifier (id, tenant_id, partner_id, standard text, qualifier text, value text, unique (tenant_id, standard, qualifier, value))
+partner_group (id, tenant_id, code, name)
+partner_group_member (group_id, partner_id, pk (group_id, partner_id))
+envelope_profile (id, tenant_id, partner_id null, editype, settings jsonb)
+
+-- formats and mappings
+grammar (id, tenant_id null /* null = shared pack */, editype, message_type, version int, status text /* draft|published|retired */, extends_id null, body jsonb, checksum, unique (tenant_id, editype, message_type, version))
+mapping (id, tenant_id, code, name, from_editype, from_message_type, to_editype, to_message_type, current_version_id)
+mapping_version (id, mapping_id, version int, source text, compiled_js text, source_map text, sdk_version, source_hash, status /* draft|published */, notes, created_by, created_at)
+mapping_test_case (id, mapping_id, name, input_blob_key, ctx_fixture jsonb, expected_blob_key)
+translation_rule (id, tenant_id, from_editype, from_message_type, alt text default '', from_partner_id null, from_group_id null, to_partner_id null, to_group_id null, mapping_id, pinned_version_id null, priority int default 0, active bool)
+code_list (id, tenant_id, code, name, columns text[], updated_at)
+code_list_entry (list_id, key text, values jsonb, unique (list_id, key))
+
+-- flow configuration
+channel (id, tenant_id, code, name, direction /* in|out */, type, settings jsonb, secret_ref null, schedule_cron null, timezone, filename_template null, archive bool, active bool)
+route (id, tenant_id, code, name, mode /* translate|passthrough */, active bool, settings jsonb)
+route_inbound (id, route_id, channel_id, editype, message_type null, fixed_from_partner_id null, fixed_to_partner_id null, unknown_partner_policy, seq)
+route_outbound (id, route_id, channel_id, editype null, message_type null, to_partner_id null, to_group_id null, test_indicator null, envelope_profile_id null, merge_policy jsonb, seq)
+
+-- governance and snapshots
+audit_event (id, tenant_id, actor_id, action, entity_type, entity_id, before jsonb, after jsonb, at)
+config_bundle (id, tenant_id, version, manifest jsonb, blob_key, source_env, created_by, created_at)
+config_snapshot (tenant_id, version int, blob_key, checksum, created_at, pk (tenant_id, version))
+```
+
+## Tracking store (DynamoDB)
+
+One table per environment, on-demand capacity, point-in-time recovery, TTL attribute `ttl`, Streams with new and old images. Keys are defined once in `packages/tracking/src/keys.ts`.
+
+| Item | PK | SK | Main attributes | Expires |
+| --- | --- | --- | --- | --- |
+| Artifact | `T#<t>#A#<artifactId>` | `META` | kind, direction, stage, status, editype, messageType, partners, businessRef, controlRef, test, filename, blob ref (key, offset, length), tree ref, runId, routeId, channelId, parentIds, mappingVersionId, attempt, leaseUntil, error, ackState, ackDueAt, version, timestamps | Metadata retention |
+| Child link | `T#<t>#A#<parentId>` | `C#<childId>` | child kind, stage, status | With parent |
+| Event | `T#<t>#A#<artifactId>` | `E#<isoTime>#<seq>` | level, code, message, data (state changes and errors only) | 90 days |
+| Run | `T#<t>#R#<runId>` | `META` | trigger, routeId, status, start and end | Metadata retention |
+| Run counter shard | `T#<t>#R#<runId>` | `N#<00..15>` | pending, ok, error (atomic `ADD`) | Metadata retention |
+| Merge batch | `T#<t>#MB#<mergeKey>` | `B#<batchId>` | status, flushAt, memberCount | 30 days |
+| Merge member | `T#<t>#MB#<mergeKey>` | `M#<batchId>#<artifactId>` | ref to the serialized document | 30 days |
+| Counter | `T#<t>#CTR#<key>` | `META` | value (atomic `ADD`) | Never |
+| Counter allocation | `T#<t>#A#<artifactId>` | `CTR#<key>#<callIndex>` | value | With artifact |
+| Inbound seen | `T#<t>#SEEN#<channelId>#<sha256>` | `<filename>` | firstArtifactId, seenAt | Duplicate window |
+| Control number | `T#<t>#CN#<partnerId>#<standard>#<level>#<direction>` | `<value>` | artifactId | Metadata retention |
+| State entry | `T#<t>#ST#<namespace>` | `<key>` | value, version | Optional TTL |
+| Config pointer | `T#<t>#CFG` | `META` | snapshot version, blob key | Never |
+
+| Index | PK | SK | Purpose |
+| --- | --- | --- | --- |
+| GSI1 ack match (sparse) | `T#<t>#CTL#<partnerId>#<controlRef>` | createdAt | Match inbound acknowledgements to outbound interchanges |
+| GSI2 ack due (sparse) | `ACKDUE#<yyyymmddhh>#<0..7>` | ackDueAt | Overdue sweep over items with `ackState = expected` |
+| GSI3 stuck leases (sparse) | `PROC#<0..15>` | leaseUntil | Crash-recovery sweep over items in `processing` |
+
+## Search index (OpenSearch)
+
+- Monthly indices `artifacts-YYYY.MM` from one index template; an index lifecycle policy deletes them after metadata retention.
+- Each document is the artifact item without payload: every filter field, filename as text and keyword, business and control references as lowercase keywords, timestamps.
+- Documents are routed by tenant id. The indexer writes with external versioning from the item’s `version`, so a late stream record never overwrites newer state.
+- Dashboard numbers are date-histogram aggregations on the index.
+
+## Analytics
+
+Streams feed Amazon Data Firehose, which writes Apache Iceberg tables `artifacts` and `artifact_events` to S3, partitioned by tenant and day. Athena queries them for long-range reports and exports.
+
+## Rules
+
+- REQ-DB-001 Every configuration table carries `tenant_id` and row-level security: `tenant_id = current_setting('app.tenant_id')::uuid`. The application role cannot bypass RLS. Repositories set `app.tenant_id` in each transaction.
+- REQ-DB-004 Every `jsonb` column has a Zod schema in `packages/domain`; writes validate before insert.
+- REQ-DB-005 Migrations are expand-then-contract: a release never needs old and new code to disagree about a column.
+- REQ-DB-006 Secrets never appear in any store. `channel.secret_ref` points to the SecretStore.
+- REQ-TRK-001 Only `packages/tracking` builds keys. Every tenant item’s partition key starts with `T#<tenantId>#`. System sweep indexes (GSI2, GSI3) carry `tenantId` as an attribute.
+- REQ-TRK-002 Write budget: at most 12 write units per document on the happy path, all stages included. An integration test counts writes per scenario and fails above budget.
+- REQ-TRK-003 Any key that can exceed 500 updates a second is sharded. Run counters use 16 shards summed on read.
+- REQ-TRK-004 Items stay under 100 KB. Trees and error details over 4 KB go to S3 with a pointer.
+- REQ-TRK-005 `artifact(id)` and `trace` read DynamoDB; lists, search and stats read OpenSearch.
+- REQ-SRCH-001 Index lag p99 under 5 seconds at design load. Alarm when the Streams iterator age passes 60 seconds.
+- REQ-SRCH-002 The query builder always adds the tenant filter. A test walks every query path and fails if one lacks it.
+
+## Object storage layout
+
+```text
+s3://spur-<env>-payloads/
+  t/<tenantId>/in/<yyyy>/<mm>/<dd>/<fileArtifactId>                       inbound bytes as received
+  t/<tenantId>/proc/<yyyy>/<mm>/<dd>/<fileArtifactId>/<chunkNo>.cdx         trees and outputs for one chunk
+  t/<tenantId>/out/<yyyy>/<mm>/<dd>/<fileArtifactId>                      outbound bytes as sent
+  t/<tenantId>/inbox/<channelId>/<uploadId>                               push drop zone; S3 event triggers ingest
+  t/<tenantId>/tests/<mappingId>/<caseId>/{input,expected}
+  t/<tenantId>/config/<version>.json.zst                                  config snapshot
+  t/<tenantId>/bundles/<bundleId>.zip
+  t/<tenantId>/archive/<channelId>/<yyyy>/<mm>/<filename>                 optional long-term channel archive
+```
+
+- REQ-BLOB-001 Objects are written once. A new stage writes new objects.
+- REQ-BLOB-002 Object metadata carries tenant id, artifact id and SHA-256; reads verify the hash.
+- REQ-BLOB-003 Retention: payloads 90 days and metadata 400 days by default, configurable per tenant; the archive prefix has its own lifecycle.
+- REQ-BLOB-004 Never one object per document. A document’s raw bytes are a byte range of its inbound file. Its tree and translated output are records in its chunk object (`.cdx`), addressed by offset and length. A chunk holds up to 500 documents or 16 MB.
+- REQ-BLOB-005 A `.cdx` object starts with an index header of record offsets, and each record is an independent zstd frame, so one ranged GET returns one document’s tree or output.

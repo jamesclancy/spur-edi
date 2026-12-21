@@ -1,0 +1,86 @@
+# 8. Processing pipeline
+
+Every file moves through six logical stages that run as four physical jobs: ingest, process, flush and deliver. Stages write new artifacts rather than changing old ones, and leases plus deterministic ids make every job safe to repeat.
+
+```mermaid
+flowchart LR
+  subgraph ING["ingest job"]
+    R["Receive<br/>store first"]
+  end
+  subgraph PROC["process job, one pass"]
+    PA["Parse<br/>validate"] -.-> TR["Translate<br/>sandboxed"] -.-> EN["Envelope<br/>number, wrap"]
+  end
+  subgraph DEL["deliver job"]
+    DE["Deliver<br/>send, retry"]
+  end
+  R -->|SQS| PA
+  EN -->|SQS| DE
+  EN -.->|if merging| MB["Merge batch<br/>per-run, window"]
+  MB -->|flush job| DE
+  DE -.-> AK["Acknowledge<br/>match, sweep"]
+  TR -->|fails after retries| ERR["Error with a code<br/>operators retry, reprocess or discard"]
+  ERR -->|retry at failed stage| PA
+```
+
+Solid arrows are SQS queues between jobs; dotted arrows are hand-offs without a queue.
+
+Only job boundaries cross a queue; inside the process job, parse, translate and envelope run in one pass. A stage that still fails after automatic retries lands in the Errors queue, and a retry restarts exactly that stage.
+
+## Stages
+
+1. **Receive** (REQ-ENG-010..014). A channel adapter fetches or accepts bytes. The bytes are stored under `in/` before anything else, then a `file` artifact is created (direction `in`, stage `received`). The duplicate check against inbound-seen items applies the channel’s policy. One process job is sent, or several chunk jobs for a large file.
+2. **Parse** (REQ-ENG-020..027). Editype comes from the route’s inbound leg; `auto` sniffs the first bytes (`UNA` or `UNB` means EDIFACT, `ISA` means X12, `<` means XML, `{` or `[` means JSON). Decode charset, parse and validate the envelope, split into documents. Resolve partners from envelope identifiers using the config snapshot. Each document becomes a `document` artifact pointing at its byte range in the inbound file; its tree is a record in the chunk object. If the partner’s profile asks for it, an acknowledgement is produced. Passthrough routes skip translation.
+3. **Translate** (REQ-ENG-030..038). Resolve the translation rule (section 12), load the mapping bundle from the snapshot, run it in the sandbox. Each output tree becomes an outbound `document` artifact at stage `translated`, stored as a record in the same chunk object. A mapping may chain an output into another translation, up to depth 5. Zero outputs plus `ctx.skip()` marks the input `discarded`.
+4. **Envelope** (REQ-ENG-040..047). Pick the outbound leg whose filters match (partner, editype, message type, test flag; first match by `seq`) and serialize the tree with its grammar. Merge policy `none` writes one outbound file per document in the same job. `per-run` and `window` add the serialized document to a merge batch; a flush job later joins the batch once the run’s pending count reaches zero or the window’s delayed message arrives. Control numbers come from counters. The file artifact reaches stage `enveloped` and a deliver job is sent.
+5. **Deliver** (REQ-ENG-050..055). The outbound channel adapter sends the file using a deterministic name. Success moves it to `sent` and, if an acknowledgement is expected, sets `ackState = expected` and `ackDueAt`. Failure retries on the backoff schedule 1, 5, 15, 60, 240 minutes, then `error` with the channel’s error code.
+6. **Acknowledge** (REQ-ENG-060..064). Inbound 997, 999 and CONTRL documents are matched to outbound interchanges through GSI1 by partner and control numbers; `ackState` becomes accepted, partial or rejected. The overdue sweep runs every 15 minutes over GSI2.
+
+## Physical jobs
+
+| Job | Runs stages | Unit of work | Character |
+| --- | --- | --- | --- |
+| `ingest` | Receive | One pushed file, or one poll of a channel that fans out one ingest per remote file | I/O bound |
+| `process` | Parse, translate, envelope for merge `none`, acknowledgement matching | One file, or one chunk of up to 500 documents | CPU bound; one QuickJS runtime reused across the chunk |
+| `flush` | Envelope for merged batches | One merge batch | Short, triggered by run completion or a delayed message |
+| `deliver` | Deliver | One outbound file | I/O bound; backoff through SQS delays |
+
+- REQ-ENG-008 Chunking: a file whose envelope scan finds more than 500 documents is split into chunk jobs by byte range. The scan is a tokenizer pass that builds no trees.
+- REQ-ENG-009 SQS batching: event source batch size 10 with partial batch responses; senders use batch sends of up to 10 messages.
+- REQ-ENG-015 Fast path: a single-document file with merge policy `none` goes from arrival to delivery with at most three queue messages.
+
+## Artifact status
+
+Status is one of `queued`, `processing`, `ok`, `error`, `discarded`, `superseded`. Stage says where the artifact is. Allowed transitions live in one table in `packages/domain`, and illegal transitions throw (REQ-ENG-001).
+
+| From | To | Trigger |
+| --- | --- | --- |
+| queued | processing | Stage handler takes the lease |
+| processing | ok | Stage committed; children created |
+| processing | error | Stage failed after its retries |
+| processing | queued | Lease expired (crash recovery) |
+| error | queued | Operator retry |
+| error, ok | superseded | Operator reprocess creates a fresh lineage branch |
+| queued, error | discarded | Operator discard, or `ctx.skip()` |
+
+## Idempotency and leases
+
+- REQ-ENG-002 A job message is `{ tenantId, artifactId, stage, attempt, runId, traceparent, chunk? }`, where `chunk` holds index, offset and length. Handlers load everything else from the tracking store and the config snapshot.
+- REQ-ENG-003 A handler takes a lease with one DynamoDB conditional update on the artifact item: set `status = processing`, `leaseUntil = now + 5 minutes` where the stage matches and status is `queued`, or the lease has expired. A failed condition means a duplicate delivery: acknowledge and stop.
+- REQ-ENG-004 Child artifact ids are UUIDv5 of parent id, stage and index, written with a conditional put on non-existence, so a repeated job creates no duplicates.
+- REQ-ENG-005 Commit order: write payload objects; write child items and links in batches; apply each document’s side effects (counter allocations, state writes) in one transaction of at most 100 items; flip the parent to `ok` with a conditional update on its version; send next jobs. A crash at any step is repaired by re-running the job, which repeats each step idempotently. The stuck-lease sweep over GSI3 re-sends jobs whose lease expired.
+- REQ-ENG-006 Outbound delivery is at least once. Where the protocol allows, adapters upload to a temporary name and rename, and skip if the final name already exists with the same size.
+
+## Run modes
+
+| Mode | Starts from | What happens |
+| --- | --- | --- |
+| Scheduled | EventBridge Scheduler or node-cron | Polls the route’s inbound channels; one run per route per tick, skipped if the previous run still holds the channel lease |
+| Event | S3 inbox object, http-in POST, Transfer Family upload, SES inbound | Receives exactly that file |
+| Manual | UI or CLI `runRoute`, `submitInbound` | Same as scheduled, or one uploaded file |
+| Retry | Selected `error` artifacts | Requeues each at its failed stage with current configuration |
+| Reprocess | Selected inbound files | Marks old descendants `superseded`, restarts at parse with current configuration |
+| Resend | Selected sent files | Delivers the same bytes again, optionally to another channel; recorded as a new delivery event |
+
+## Error codes
+
+`PARSE_SYNTAX`, `PARSE_STRUCTURE`, `FIELD_INVALID`, `ENVELOPE_INVALID`, `PARTNER_UNKNOWN`, `NO_TRANSLATION`, `AMBIGUOUS_TRANSLATION`, `MAPPING_ERROR`, `MAPPING_TIMEOUT`, `MAPPING_MEMORY`, `MAPPING_FAILED` (raised by `ctx.fail`, carries the tenant’s own code), `SERIALIZE_INVALID`, `NO_OUTBOUND_LEG`, `CHANNEL_AUTH`, `CHANNEL_UNREACHABLE`, `CHANNEL_REJECTED`, `DUPLICATE_FILE`, `DUPLICATE_CONTROL_NUMBER`, `FILE_TOO_LARGE`, `ACK_REJECTED`, `ACK_OVERDUE`, `INTERNAL`. Each code has a default severity, a retryable flag and a help text shown in the UI (REQ-ENG-007).
