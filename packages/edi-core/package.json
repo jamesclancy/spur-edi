@@ -23,6 +23,8 @@
   "dependencies": {
     "@spur/domain": "workspace:*",
     "@spur/grammar": "workspace:*",
+    "decimal.js": "catalog:",
+    "iconv-lite": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

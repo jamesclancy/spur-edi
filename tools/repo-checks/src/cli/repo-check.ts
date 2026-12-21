@@ -1,9 +1,11 @@
 // Usage: node tools/repo-checks/src/cli/repo-check.ts
-// Runs package-json-check, todo-check, adr-check and the verify pipeline and CI workflow checks
+// Runs package-json-check, todo-check, adr-check, the verify pipeline and CI workflow checks and
+// the REQ-CON-005 edi-arithmetic check
 // against the repository that contains the current directory.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkAdrDirectory } from '../adr-check.ts';
+import { checkEdiArithmetic } from '../edi-arithmetic-check.ts';
 import { git } from '../git.ts';
 import { checkWorkspacePackageJsons } from '../package-json-check.ts';
 import { checkCiWorkflow, checkVerifyPipeline } from '../pipeline.ts';
@@ -24,6 +26,10 @@ const problems = [
     (p) => `pipeline-check: ${p}`,
   ),
   ...checkCiWorkflow(read('.github/workflows/ci.yml')).map((p) => `pipeline-check: ${p}`),
+  ...checkEdiArithmetic(root).map(
+    (f) =>
+      `edi-arithmetic-check: ${f.path}:${f.line}:${f.column}: "${f.operator}" on a branded EDI value; use Decimal methods (REQ-CON-005)`,
+  ),
 ];
 
 if (problems.length > 0) {
@@ -31,6 +37,6 @@ if (problems.length > 0) {
   process.exitCode = 1;
 } else {
   process.stdout.write(
-    'Repository checks passed: package.json files, markers, ADRs, verify pipeline, CI workflow.\n',
+    'Repository checks passed: package.json files, markers, ADRs, verify pipeline, CI workflow, EDI arithmetic.\n',
   );
 }
