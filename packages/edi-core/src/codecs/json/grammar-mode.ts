@@ -2,7 +2,7 @@
 // grammar's structure decides which members are records and groups, its records which are fields.
 import type { ErrorSeverity } from '@spur/domain';
 import type { Field, GrammarDocument, RecordDef, StructureNode } from '@spur/grammar';
-import type { Issue } from '../../issues.ts';
+import type { Issue } from '../../issues/index.ts';
 import type { RecordToken } from '../../structure/tree-builder.ts';
 import type { FieldValue, Node } from '../../tree/types.ts';
 import { JSON_NUMBER, type JsonObject, type JsonValue } from './reader.ts';

@@ -1,7 +1,7 @@
 // A byte-level JSON reader (RFC 8259) for the JSON codec. It works on the UTF-8 bytes so issues
 // carry exact byte offsets (REQ-GRM-004), and it keeps number text as written, never converting
 // to a float (REQ-CON-005, REQ-GRM-006).
-import type { Issue } from '../../issues.ts';
+import type { Issue } from '../../issues/index.ts';
 import { MAX_TREE_DEPTH } from '../../tree/schema.ts';
 import { strictUtf8Decoder as decoder } from './utf8.ts';
 

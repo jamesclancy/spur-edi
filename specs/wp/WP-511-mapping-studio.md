@@ -1,5 +1,5 @@
 # WP-511: Mapping studio
-Phase: P5 · Packages: specs/cr (step 1); apps/web (mapping routes), packages/ui, and after CR approval packages/graphql (mock sources for the Q-077 fields only) · Depends on: WP-506, WP-510, WP-007, WP-206
+Phase: P5 · Packages: specs/cr (step 1); apps/web (mapping routes), packages/ui, and after CR approval packages/graphql (mock sources for the Q-077 fields only) · Depends on: WP-506, WP-510, WP-513, WP-007, WP-206
 Requirements: REQ-SCR-001, REQ-SCR-008, REQ-SCR-010, REQ-SCR-011, REQ-GRM-013, REQ-GRM-015, REQ-GRM-016, REQ-GRM-017, REQ-GRM-018, REQ-WEB-004, REQ-WEB-007, REQ-API-005; section 14 "Mapping studio behaviour" and screen Mapping studio; section 15 role matrix
 
 ## Goal
@@ -19,7 +19,7 @@ Developers write and test mappings in the console. The studio has three panes: t
   - `MappingTestCaseResult.output: JSON`: the output the mapping produced for the case;
   - `MappingTestReport.warnings: [ValidationIssue!]!`: the section 14 usage warnings (an output field marked `usage: required` never set, an input field marked `not-used` read).
   Open the PR with only the CR, label it `factory:blocked`, and stop. Work resumes on the same package once the spec owner approves the CR and the schema is updated. The CR notes that the real resolvers for these fields belong in the WP-503 area and need a follow-up package.
-- **After approval**, the deliverables below. The WP-008 mock sources serve the new fields (fixture URLs, outputs and warnings) so the studio runs against `pnpm api:mock`.
+- **After approval**, the deliverables below. The mock sources (`createMockSources` over the WP-008 world, mapping area from WP-513) serve the new fields (fixture URLs, outputs and warnings) so the studio runs against `pnpm api:mock`.
 Routes under `apps/web/app/t/[tenant]/config/mappings/`:
 - List of mappings with from and to message types, current version and draft state. "New mapping" opens the studio with a `defineMapping` skeleton for the chosen from and to types.
 - Studio `/config/mappings/[id]`, three resizable panes:

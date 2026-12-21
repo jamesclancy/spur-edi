@@ -18,7 +18,7 @@
 //
 // SPEC-Q-122 (decided): a schemaless tree holds at most `MAX_TREE_NODES` nodes, and the reader
 // bounds its depth by `MAX_TREE_DEPTH`, so the codec rejects input the tree contract would.
-import type { Issue } from '../../issues.ts';
+import type { Issue } from '../../issues/index.ts';
 import { MAX_TREE_NODES } from '../../tree/schema.ts';
 import type { FieldValue, Node } from '../../tree/types.ts';
 import { setField } from './grammar-mode.ts';
