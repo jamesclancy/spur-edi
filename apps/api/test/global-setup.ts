@@ -38,21 +38,24 @@ const image = (service: string) => {
 };
 
 /**
- * The local mock-oauth2-server config with an `aud` claim added to every user, because the
- * compose config issues tokens without one. SPEC-Q-119
+ * The local mock-oauth2-server config, which gives every user `aud: spur-api` (Q-119), plus a
+ * user the seed does not know, for the first sign-in test.
  */
-function oidcConfigWithAudience(): string {
+function oidcConfigWithNewcomer(): string {
   const config = JSON.parse(readFileSync(`${dockerDir}mock-oauth2-server/config.json`, 'utf8')) as {
-    tokenCallbacks: { requestMappings: { claims: Record<string, unknown> }[] }[];
+    tokenCallbacks: { requestMappings: unknown[] }[];
   };
   for (const callback of config.tokenCallbacks) {
-    // A user the seed does not know, for the first sign-in test.
     callback.requestMappings.push({
       requestParam: 'username',
       match: 'newcomer@spur.local',
-      claims: { sub: randomUUID(), email: 'newcomer@spur.local', name: 'Newcomer' },
-    } as never);
-    for (const mapping of callback.requestMappings) mapping.claims.aud = 'spur-api';
+      claims: {
+        sub: randomUUID(),
+        email: 'newcomer@spur.local',
+        name: 'Newcomer',
+        aud: 'spur-api',
+      },
+    });
   }
   const path = join(tmpdir(), `spur-oidc-${randomBytes(6).toString('hex')}.json`);
   writeFileSync(path, JSON.stringify(config));
@@ -85,7 +88,7 @@ export async function setup(project: TestProject): Promise<void> {
     new GenericContainer(image('mock-oauth2-server'))
       .withEnvironment({ SERVER_PORT: '8080', JSON_CONFIG_PATH: '/config/config.json' })
       .withCopyFilesToContainer([
-        { source: oidcConfigWithAudience(), target: '/config/config.json' },
+        { source: oidcConfigWithNewcomer(), target: '/config/config.json' },
       ])
       .withExposedPorts(8080)
       .withWaitStrategy(Wait.forHttp('/spur-local/.well-known/openid-configuration', 8080))
