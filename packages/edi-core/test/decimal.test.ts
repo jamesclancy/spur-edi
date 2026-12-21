@@ -1,8 +1,10 @@
 import * as fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   Decimal,
   type DecimalMark,
+  type EdiDecimal,
+  type EdiInteger,
   formatN,
   formatNumeric,
   formatR,
@@ -175,5 +177,14 @@ describe('exact decimal arithmetic (WP-103 AC5)', () => {
         },
       ),
     );
+  });
+});
+
+describe('EDI value brands (WP-103 AC6)', () => {
+  it('REQ-CON-005 EdiInteger and EdiDecimal carry the __ediValue brand the arithmetic check matches', () => {
+    // tools/repo-checks matches the brand by property name; a rename here would blind that check.
+    expectTypeOf<EdiInteger>().toHaveProperty('__ediValue').toEqualTypeOf<'N'>();
+    expectTypeOf<EdiDecimal>().toHaveProperty('__ediValue').toEqualTypeOf<'R'>();
+    expect(formatN('1')).toBe('1');
   });
 });
