@@ -18,9 +18,11 @@ export {
 export { ISA_LENGTH, ISA_WIDTHS, readIsa, type X12Separators } from './isa.ts';
 export {
   MAX_X12_ELEMENT_LENGTH,
+  MAX_X12_ISSUES,
   MAX_X12_SEGMENT_BYTES,
   tokenizeX12,
   X12_ENVELOPE_TAGS,
+  type X12Limits,
 } from './tokenizer.ts';
 
 export interface X12CodecOptions {

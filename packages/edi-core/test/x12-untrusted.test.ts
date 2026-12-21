@@ -1,0 +1,106 @@
+// Hostile X12 input (WP-109 review): bad segments must be skipped without recursion and issues
+// must stay bounded.
+import type { GrammarDocument } from '@spur/grammar';
+import { describe, expect, it } from 'vitest';
+import {
+  createCodecRegistry,
+  type Issue,
+  MAX_X12_ISSUES,
+  parseDocument,
+  tokenizeX12,
+} from '../src/index.ts';
+import { demoDoc, demoGrammar } from './x12-grammar.ts';
+import { isa } from './x12-interchange.ts';
+
+const enc = new TextEncoder();
+const HEAD = `${isa()}GS*ZZ*DEMOAPP*PARTNERAPP*20261221*1200*1*X*005010~ST*ZZ1*0001~`;
+const BAD = 100_000;
+
+/** Latin-1 bytes of `text`, so a character above U+007F is one byte that X12-BASIC rejects. */
+const latin1 = (text: string): Uint8Array => Uint8Array.from([...text].map((c) => c.charCodeAt(0)));
+
+const basicDoc: GrammarDocument = {
+  ...demoDoc,
+  syntax: { ...demoDoc.syntax, charset: 'X12-BASIC' },
+};
+
+/** Counts records by draining the lazy iterable without keeping them. */
+function drain(records: Iterable<unknown>): number {
+  let count = 0;
+  for (const _ of records) count++;
+  return count;
+}
+
+function expectBounded(issues: readonly Issue[], message: RegExp): void {
+  expect(issues.length).toBeLessThanOrEqual(MAX_X12_ISSUES + 1);
+  expect(issues[0]).toMatchObject({
+    code: 'PARSE_SYNTAX',
+    message: expect.stringMatching(message),
+  });
+  expect(issues.at(-1)).toMatchObject({
+    severity: 'error',
+    message: expect.stringMatching(/further issues were suppressed/),
+  });
+}
+
+describe('X12 codec: untrusted input (WP-109)', () => {
+  it(`untrusted input: REQ-GRM-004 ${BAD} consecutive segments with a bad id do not throw`, () => {
+    const input = enc.encode(`${HEAD}${'!!~'.repeat(BAD)}`);
+    const result = tokenizeX12(input, demoDoc);
+    expect(() => drain(result.records)).not.toThrow();
+    expectBounded(result.issues, /does not start with a valid segment id/);
+  });
+
+  it(`untrusted input: REQ-GRM-004 ${BAD} consecutive segments that fail to decode do not throw`, () => {
+    const input = latin1(`${HEAD}${'Z\u00c9~'.repeat(BAD)}`);
+    const result = tokenizeX12(input, basicDoc);
+    expect(() => drain(result.records)).not.toThrow();
+    expectBounded(result.issues, /is not valid X12-BASIC/);
+  });
+
+  it(`untrusted input: REQ-GRM-004 ${BAD} consecutive segments with an over-long element do not throw`, () => {
+    // A lowered element limit keeps the input small; the skip path is the same as at the default.
+    const input = enc.encode(`${HEAD}${'ZLN*123456789~'.repeat(BAD)}`);
+    const result = tokenizeX12(input, demoDoc, { maxElementLength: 8 });
+    expect(() => drain(result.records)).not.toThrow();
+    expectBounded(result.issues, /has an element longer than 8 characters/);
+  });
+
+  it('untrusted input: REQ-GRM-004 limits can only be lowered', () => {
+    const input = enc.encode(`${HEAD}ZLN*${'9'.repeat(20_000)}~`);
+    const result = tokenizeX12(input, demoDoc, { maxElementLength: 1_000_000 });
+    drain(result.records);
+    expect(result.issues[0]?.message).toMatch(/longer than 16384 characters/);
+  });
+
+  it(`untrusted input: REQ-GRM-004 keeps ${MAX_X12_ISSUES} issues plus one summary with the worst severity and first position`, () => {
+    const input = enc.encode(`${HEAD}${'!!~'.repeat(MAX_X12_ISSUES + 5)}`);
+    const result = tokenizeX12(input, demoDoc);
+    drain(result.records);
+    expect(result.issues).toHaveLength(MAX_X12_ISSUES + 1);
+    // 1,005 bad segments plus three envelope issues (no SE, GE or IEA): eight past the limit.
+    const firstSuppressed = HEAD.length + 3 * MAX_X12_ISSUES;
+    expect(result.issues.at(-1)).toEqual({
+      code: 'PARSE_SYNTAX',
+      severity: 'error',
+      message: `8 further issues were suppressed after the first ${MAX_X12_ISSUES}, from segment ${MAX_X12_ISSUES + 4}, byte ${firstSuppressed}`,
+      segment: MAX_X12_ISSUES + 4,
+      offset: firstSuppressed,
+    });
+  });
+
+  it('untrusted input: REQ-GRM-004 exactly the issue limit adds no summary', () => {
+    // HEAD has no SE, GE or IEA, so the tokenizer adds three envelope issues at the end.
+    const input = enc.encode(`${HEAD}${'!!~'.repeat(MAX_X12_ISSUES - 3)}`);
+    const result = tokenizeX12(input, demoDoc);
+    drain(result.records);
+    expect(result.issues).toHaveLength(MAX_X12_ISSUES);
+    expect(result.issues.at(-1)?.message).toBe('Interchange has no IEA trailer');
+  });
+
+  it('untrusted input: REQ-GRM-004 parseDocument survives 100,000 bad segments', () => {
+    const input = enc.encode(`${HEAD}${'!!~'.repeat(BAD)}`);
+    const parsed = parseDocument(input, demoGrammar(), { registry: createCodecRegistry() });
+    expect(parsed.issues.length).toBeLessThan(MAX_X12_ISSUES + 50);
+  });
+});

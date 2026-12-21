@@ -380,7 +380,7 @@ describe('X12 codec: syntax and limits (WP-109)', () => {
     expect(basic.issues[0]).toMatchObject({ code: 'PARSE_SYNTAX', segment: 4 });
   });
 
-  it('REQ-GRM-005 bounds segment and element sizes', () => {
+  it('untrusted input: REQ-GRM-004 bounds segment and element sizes', () => {
     const long = demoInterchange().replace('ZTT*1', `ZTT*${'9'.repeat(MAX_X12_SEGMENT_BYTES + 1)}`);
     expect(tokenizeX12(bytes(long), demoDoc).issues).toEqual([
       expect.objectContaining({
@@ -398,7 +398,7 @@ describe('X12 codec: syntax and limits (WP-109)', () => {
     });
   });
 
-  it('REQ-GRM-005 stops at the tree contract node limit', () => {
+  it('untrusted input: REQ-GRM-004 stops at the tree contract node limit', () => {
     const body = 'ZZZ~'.repeat(1_000_001);
     const result = tokenizeX12(
       bytes(`${isa()}GS*ZZ*A*B*20261221*1200*1*X*005010~ST*ZZ1*0001~${body}`),

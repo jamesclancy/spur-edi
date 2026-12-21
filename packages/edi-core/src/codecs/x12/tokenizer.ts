@@ -34,6 +34,19 @@ export const MAX_X12_SEGMENT_BYTES = 65_536;
 /** Most characters one element may have (SPEC-Q-175). */
 export const MAX_X12_ELEMENT_LENGTH = 16_384;
 
+/**
+ * Most issues the tokenizer keeps; later ones are counted into one summary issue carrying the
+ * worst severity and the first suppressed position, so hostile input cannot grow the list without
+ * bound (SPEC-Q-175).
+ */
+export const MAX_X12_ISSUES = 1000;
+
+/** Lower limits for one tokenize call; values above the defaults are ignored. */
+export interface X12Limits {
+  readonly maxSegmentBytes?: number;
+  readonly maxElementLength?: number;
+}
+
 /** Envelope segment tags; everything else is document content. */
 export const X12_ENVELOPE_TAGS: ReadonlySet<string> = new Set([
   'ISA',
@@ -86,8 +99,12 @@ export interface X12TokenizeResult extends TokenizeResult {
 }
 
 /** Tokenizes an X12 input with one or more interchanges. Never throws on bad input. */
-export function tokenizeX12(input: Uint8Array, grammar: GrammarDocument): X12TokenizeResult {
-  return new X12Tokenizer(input, grammar).run();
+export function tokenizeX12(
+  input: Uint8Array,
+  grammar: GrammarDocument,
+  limits: X12Limits = {},
+): X12TokenizeResult {
+  return new X12Tokenizer(input, grammar, limits).run();
 }
 
 class X12Tokenizer {
@@ -105,13 +122,19 @@ class X12Tokenizer {
   readonly records: RecordToken[] = [];
   readonly interchanges: InterchangeInfo[] = [];
   readonly issues: Issue[] = [];
+  readonly #maxSegmentBytes: number;
+  readonly #maxElementLength: number;
+  /** Issues past MAX_X12_ISSUES: how many, the first one, and the worst severity. */
+  #suppressed: { count: number; first: Issue; severity: Issue['severity'] } | undefined;
   #segments = 0;
   #pos = 0;
   #stopped = false;
   /** Per-tag counters for envelope node paths (SPEC-Q-175). */
   readonly #seen = new Map<string, number>();
 
-  constructor(input: Uint8Array, grammar: GrammarDocument) {
+  constructor(input: Uint8Array, grammar: GrammarDocument, limits: X12Limits) {
+    this.#maxSegmentBytes = Math.min(limits.maxSegmentBytes ?? Infinity, MAX_X12_SEGMENT_BYTES);
+    this.#maxElementLength = Math.min(limits.maxElementLength ?? Infinity, MAX_X12_ELEMENT_LENGTH);
     this.#input = input;
     this.#grammar = grammar;
     this.#defs = recordDefs(grammar);
@@ -131,6 +154,7 @@ class X12Tokenizer {
       this.#interchange();
       this.#skipWhitespace();
     }
+    this.#flushSuppressed();
     return { records: this.records, interchanges: this.interchanges, issues: this.issues };
   }
 
@@ -287,61 +311,67 @@ class X12Tokenizer {
     });
   }
 
-  /** The next segment, or undefined at the end of the input or after a fatal problem. */
+  /**
+   * The next segment, or undefined at the end of the input or after a fatal problem. Bad segments
+   * are reported and skipped in a loop, so any number of them in a row costs no stack.
+   */
   #nextSegment(seps: X12Separators): Segment | undefined {
     const input = this.#input;
     const terminator = seps.segment.charCodeAt(0);
-    // Line breaks after terminators are tolerated (unless a line break is the terminator).
-    while (this.#pos < input.length) {
-      const b = input[this.#pos];
-      if (b === terminator || (b !== CR && b !== LF)) break;
-      this.#pos++;
+    for (;;) {
+      // Line breaks after terminators are tolerated (unless a line break is the terminator).
+      while (this.#pos < input.length) {
+        const b = input[this.#pos];
+        if (b === terminator || (b !== CR && b !== LF)) break;
+        this.#pos++;
+      }
+      const start = this.#pos;
+      if (start >= input.length) return undefined;
+      let stop = input.indexOf(terminator, start);
+      const missing = stop === -1;
+      if (missing) stop = input.length;
+      const number = ++this.#segments;
+      if (stop - start > this.#maxSegmentBytes) {
+        this.#syntax(
+          `Segment ${number} is longer than ${this.#maxSegmentBytes} bytes`,
+          start,
+          number,
+        );
+        this.#stopped = true;
+        return undefined;
+      }
+      this.#pos = missing ? stop : stop + 1;
+      let bodyEnd = stop;
+      if (terminator === LF && bodyEnd > start && input[bodyEnd - 1] === CR) bodyEnd--;
+      let text: string;
+      try {
+        text =
+          this.#text?.slice(start, bodyEnd) ??
+          decode(input.subarray(start, bodyEnd), this.#charset);
+      } catch {
+        this.#syntax(`Segment ${number} is not valid ${this.#charset.id}`, start, number);
+        continue;
+      }
+      if (missing) {
+        if (text.trim() === '') return undefined;
+        this.#syntax(`Segment ${number} has no segment terminator`, start, number);
+      }
+      const elements = text.split(seps.element);
+      const tag = elements[0] as string;
+      if (!TAG.test(tag)) {
+        this.#syntax(`Segment ${number} does not start with a valid segment id`, start, number);
+        continue;
+      }
+      if (elements.some((e) => e.length > this.#maxElementLength)) {
+        this.#syntax(
+          `Segment ${number} has an element longer than ${this.#maxElementLength} characters`,
+          start,
+          number,
+        );
+        continue;
+      }
+      return { tag, elements: elements.slice(1), number, offset: start, end: this.#pos };
     }
-    const start = this.#pos;
-    if (start >= input.length) return undefined;
-    let stop = input.indexOf(terminator, start);
-    const missing = stop === -1;
-    if (missing) stop = input.length;
-    const number = ++this.#segments;
-    if (stop - start > MAX_X12_SEGMENT_BYTES) {
-      this.#syntax(
-        `Segment ${number} is longer than ${MAX_X12_SEGMENT_BYTES} bytes`,
-        start,
-        number,
-      );
-      this.#stopped = true;
-      return undefined;
-    }
-    this.#pos = missing ? stop : stop + 1;
-    let bodyEnd = stop;
-    if (terminator === LF && bodyEnd > start && input[bodyEnd - 1] === CR) bodyEnd--;
-    let text: string;
-    try {
-      text =
-        this.#text?.slice(start, bodyEnd) ?? decode(input.subarray(start, bodyEnd), this.#charset);
-    } catch {
-      this.#syntax(`Segment ${number} is not valid ${this.#charset.id}`, start, number);
-      return this.#nextSegment(seps);
-    }
-    if (missing) {
-      if (text.trim() === '') return undefined;
-      this.#syntax(`Segment ${number} has no segment terminator`, start, number);
-    }
-    const elements = text.split(seps.element);
-    const tag = elements[0] as string;
-    if (!TAG.test(tag)) {
-      this.#syntax(`Segment ${number} does not start with a valid segment id`, start, number);
-      return this.#nextSegment(seps);
-    }
-    if (elements.some((e) => e.length > MAX_X12_ELEMENT_LENGTH)) {
-      this.#syntax(
-        `Segment ${number} has an element longer than ${MAX_X12_ELEMENT_LENGTH} characters`,
-        start,
-        number,
-      );
-      return this.#nextSegment(seps);
-    }
-    return { tag, elements: elements.slice(1), number, offset: start, end: this.#pos };
   }
 
   /**
@@ -397,7 +427,7 @@ class X12Tokenizer {
   #checkCount(trailer: Segment, counted: string, actual: number, tag: string): void {
     const stated = trailer.elements[0] ?? '';
     if (DIGITS.test(stated) && sameNumber(stated, String(actual))) return;
-    this.issues.push(
+    this.#report(
       createIssue(
         'envelope.countMismatch',
         { recordId: tag, counted },
@@ -420,7 +450,7 @@ class X12Tokenizer {
     const expected = unpad(header.elements[index] ?? '');
     const same = numeric ? sameNumber(stated, expected) : stated === expected;
     if (same && stated !== '') return;
-    this.issues.push(
+    this.#report(
       createIssue(
         'envelope.referenceMismatch',
         { recordId: tag, header: headerTag },
@@ -430,8 +460,42 @@ class X12Tokenizer {
     );
   }
 
-  #envelope(message: string, recordId: string, segment: number, offset: number): void {
+  /** Keeps `issue`, or counts it into the summary once MAX_X12_ISSUES are kept (SPEC-Q-175). */
+  #report(issue: Issue): void {
+    if (this.issues.length < MAX_X12_ISSUES) {
+      this.issues.push(issue);
+      return;
+    }
+    const suppressed = this.#suppressed;
+    if (suppressed === undefined) {
+      this.#suppressed = { count: 1, first: issue, severity: issue.severity };
+      return;
+    }
+    suppressed.count++;
+    if (issue.severity === 'error') suppressed.severity = 'error';
+  }
+
+  /** Adds the summary of suppressed issues, if any, as the last issue. */
+  #flushSuppressed(): void {
+    const suppressed = this.#suppressed;
+    if (suppressed === undefined) return;
+    this.#suppressed = undefined;
+    const { first } = suppressed;
+    const at = [
+      ...(first.segment === undefined ? [] : [`segment ${first.segment}`]),
+      ...(first.offset === undefined ? [] : [`byte ${first.offset}`]),
+    ];
     this.issues.push({
+      code: first.code,
+      severity: suppressed.severity,
+      message: `${suppressed.count} further issues were suppressed after the first ${MAX_X12_ISSUES}${at.length === 0 ? '' : `, from ${at.join(', ')}`}`,
+      ...(first.segment === undefined ? {} : { segment: first.segment }),
+      ...(first.offset === undefined ? {} : { offset: first.offset }),
+    });
+  }
+
+  #envelope(message: string, recordId: string, segment: number, offset: number): void {
+    this.#report({
       code: 'ENVELOPE_INVALID',
       severity: 'error',
       message,
@@ -442,7 +506,7 @@ class X12Tokenizer {
   }
 
   #syntax(message: string, offset: number, segment?: number): void {
-    this.issues.push({
+    this.#report({
       code: 'PARSE_SYNTAX',
       severity: 'error',
       message,
