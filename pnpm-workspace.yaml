@@ -11,6 +11,9 @@ catalog:
   "@commitlint/lint": 21.3.0
   "@commitlint/load": 21.3.0
   "@graphql-inspector/core": 9.1.0
+  # 7.56.2 and later depend on minimatch 10.1+, licensed BlueOak-1.0.0 (outside the section 17
+  # allowlist); 7.56.1 uses minimatch 10.0.3 (ISC). Renovate must not move past it without review.
+  "@microsoft/api-extractor": 7.56.1
   "@pothos/core": 4.18.1
   "@pothos/plugin-dataloader": 4.5.0
   "@pothos/plugin-relay": 4.9.1
