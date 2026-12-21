@@ -21,7 +21,7 @@ export interface IncomingFile { remoteId: string; name: string; size?: number; m
 
 | Type | Direction | Mode | AWS implementation | Local twin |
 | --- | --- | --- | --- | --- |
-| `s3` | in, out | Push via S3 events; put | S3 bucket prefix | MinIO |
+| `s3` | in, out | Push via S3 events; put | S3 bucket prefix | Local S3-compatible server (polling if it lacks bucket events) |
 | `localdir` | in, out | Folder watch; write | Not deployed (dev only) | Local folder |
 | `sftp` | in, out | Poll a partner server; upload | ssh2-sftp-client in VPC Lambda, egress via NAT EIP | atmoz/sftp |
 | `sftp-server` | in | Partner pushes to us | Transfer Family SFTP server landing in the tenant inbox prefix | atmoz/sftp with shared volume watch |

@@ -89,6 +89,8 @@ export interface MapContext {
 }
 ```
 
+Typed paths: `index.d.ts` also exports an empty `interface MessageTypes {}`. `Doc` and `DocNode` take an optional message-type parameter that defaults to `string`, and `MappingDef` passes its `from` and `to` message types to `map`. Grammar-generated types (REQ-GRM-013) augment `MessageTypes`, so wrong paths and fields fail type-checking. Without augmentation every signature is exactly as written above.
+
 ## Runtime requirements
 
 - REQ-SCR-001 Compile: `publishMapping` and `testMapping` compile TypeScript with esbuild to one ES2023 script plus a source map. Allowed imports: `@spur/mapping-sdk` (provided by the host) and the tenant’s shared modules under `@lib/*`, bundled at compile time. Any other import fails compilation.
@@ -97,7 +99,7 @@ export interface MapContext {
 - REQ-SCR-004 The context exposes only SDK globals. No `fetch`, timers, `process`, file system, `WebAssembly` or environment. `Date` and `Math.random` are replaced with run-clock and seeded versions.
 - REQ-SCR-005 `Doc` and `DocNode` run inside the sandbox as plain JavaScript shipped with the SDK runtime. The input tree is passed in as JSON once; outputs come back as JSON once.
 - REQ-SCR-006 Side effects are buffered. State writes and counter allocations commit in the translate stage’s transaction and roll back if the mapping fails.
-- REQ-SCR-007 Counters are idempotent per artifact: allocations are keyed by artifact id, counter key and call index in `counter_allocation`, so a retried document gets the same numbers.
+- REQ-SCR-007 Counters are idempotent per artifact: allocations are keyed by artifact id, counter key and call index as counter allocation items in the tracking store (section 7), so a retried document gets the same numbers.
 - REQ-SCR-008 Errors thrown in scripts map back to TypeScript file, line and column through the source map, shown in the UI.
 - REQ-SCR-009 Determinism: the same input, configuration versions and clock produce byte-identical output.
 - REQ-SCR-010 Published mapping versions are immutable. Rules use the latest published version unless pinned. Each translated artifact records the mapping version id.

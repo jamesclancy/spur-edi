@@ -12,7 +12,7 @@ spur/
     cli/                  `spur` CLI: run routes, test mappings, push and pull config
   packages/
     domain/               ids, error codes, artifact state machine, Zod config schemas. No I/O.
-    ports/                interfaces from section 4. FROZEN after Phase 0.
+    ports/                interfaces from section 4 in src/ (FROZEN after Phase 0); shared contract suites in contract/
     edi-core/             tree model, path engine, codecs per editype (parse and serialize)
     grammar/              grammar JSON Schema (FROZEN), types, loader, overlay resolver, validator
     grammar-packs/        generated EDIFACT directories and sample grammars, with manifests
@@ -25,8 +25,8 @@ spur/
     tracking/             tracking key design src/keys.ts (FROZEN), item codecs, write budgets
     search/               OpenSearch index templates, indexer, tenant-scoped query builder
     graphql/              Pothos builder, types, resolvers, auth scopes
-    adapters-aws/         S3, SQS, DynamoDB, OpenSearch, EventBridge Scheduler, Secrets Manager, SES, Cognito
-    adapters-local/       MinIO or folder, ElasticMQ or memory queue, memory tracking and search, node-cron, env secrets
+    adapters-aws/         S3, SQS, DynamoDB, OpenSearch, EventBridge Scheduler, Secrets Manager, SES, Cognito; endpoint overrides point S3, SQS and DynamoDB at the local containers
+    adapters-local/       folder blob store, memory queue, memory tracking and search, node-cron, env secrets (no AWS SDK)
     ui/                   shared React components and design tokens
     test-fixtures/        sample payloads, golden trees and outputs
     tsconfig/ biome/      shared configs
@@ -48,7 +48,7 @@ spur/
 - REQ-CON-002 Package boundaries are enforced by a lint rule: `domain`, `edi-core`, `grammar` and `mapping-sdk` import nothing with I/O.
 - REQ-CON-003 Every external input is parsed with Zod at the boundary: GraphQL input, channel settings, grammar files, job messages.
 - REQ-CON-004 Errors are typed `SpurError` with a code from `packages/domain/errors.ts` and a safe message. No bare `throw new Error` in engine code.
-- REQ-CON-005 Quantities and amounts use `Decimal`. Native number arithmetic on EDI values is a lint error in `edi-core` and `engine`.
+- REQ-CON-005 Quantities and amounts use `Decimal`. Native number arithmetic on EDI values is a lint error in `edi-core` and `engine`, enforced by a type-aware check on branded EDI value types chosen by Gate G1.
 - REQ-CON-006 Time comes from the `Clock` port; `Date.now()` is banned outside adapters.
 - REQ-CON-007 Ids are UUIDv7 for stored rows; derived child artifacts use UUIDv5 of parent id, stage and index, so re-runs produce the same ids.
 - REQ-CON-008 Logs are structured JSON with `tenantId`, `runId`, `artifactId`, `stage`, `traceId`. Never log payload content or secrets.
