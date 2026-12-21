@@ -18,5 +18,6 @@ export { schema } from './schema/index.ts';
 export { uploadRole } from './schema/uploads.ts';
 export { emitSdl } from './sdl.ts';
 export * from './sources/index.ts';
-export { createMockSources } from './sources/mock.ts';
+export { createMockSources, mockUploadsSource, type StagedUploads } from './sources/mock.ts';
 export { createStubContext, fixedClock, STUB_PRINCIPAL } from './stub-context.ts';
+export * from './uploads.ts';
