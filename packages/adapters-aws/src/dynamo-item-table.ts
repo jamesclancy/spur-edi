@@ -1,0 +1,324 @@
+import {
+  ConditionalCheckFailedException,
+  DynamoDBClient,
+  type DynamoDBClientConfig,
+  TransactionCanceledException,
+} from '@aws-sdk/client-dynamodb';
+import {
+  BatchWriteCommand,
+  DeleteCommand,
+  DynamoDBDocumentClient,
+  GetCommand,
+  PutCommand,
+  QueryCommand,
+  ScanCommand,
+  TransactWriteCommand,
+  type TransactWriteCommandInput,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
+import { SpurError } from '@spur/domain';
+import type { Clock, TrackingStore } from '@spur/ports';
+import {
+  type CancellationReason,
+  type Condition,
+  conditionFailed,
+  createTrackingStore,
+  type IndexQueryRequest,
+  type Item,
+  type ItemKey,
+  type ItemTable,
+  indexDefinition,
+  MAX_BATCH_ITEMS,
+  MAX_TRANSACT_ITEMS,
+  type Page,
+  type QueryRequest,
+  type Retention,
+  type ScanPrefixRequest,
+  type TransactOp,
+  tooManyItems,
+  transactionCanceled,
+  type Update,
+} from '@spur/tracking';
+import {
+  conditionExpression,
+  Placeholders,
+  placeholderInput,
+  unwrapNumber,
+  updateExpression,
+} from './expressions.ts';
+
+type TransactItem = NonNullable<TransactWriteCommandInput['TransactItems']>[number];
+
+export interface DynamoItemTableOptions {
+  tableName: string;
+  /** A document client; built from `clientConfig` when absent. */
+  client?: DynamoDBDocumentClient;
+  /** Region, endpoint (for DynamoDB Local) and credentials. */
+  clientConfig?: DynamoDBClientConfig;
+}
+
+/** A document client that keeps large integers exact and drops undefined attributes. */
+export function createDocumentClient(config: DynamoDBClientConfig = {}): DynamoDBDocumentClient {
+  return DynamoDBDocumentClient.from(new DynamoDBClient(config), {
+    marshallOptions: { removeUndefinedValues: true },
+    unmarshallOptions: { wrapNumbers: unwrapNumber },
+  });
+}
+
+const BATCH_RETRIES = 8;
+
+function mapError(error: unknown): unknown {
+  if (error instanceof ConditionalCheckFailedException) return conditionFailed();
+  if (error instanceof TransactionCanceledException) {
+    const reasons: CancellationReason[] = (error.CancellationReasons ?? []).map(
+      (r) => r.Code ?? 'None',
+    );
+    return transactionCanceled(reasons);
+  }
+  return error;
+}
+
+/** ItemTable over one DynamoDB table (AWS or DynamoDB Local) with the AWS SDK v3. */
+export class DynamoItemTable implements ItemTable {
+  readonly #client: DynamoDBDocumentClient;
+  readonly #table: string;
+
+  constructor(options: DynamoItemTableOptions) {
+    this.#table = options.tableName;
+    this.#client = options.client ?? createDocumentClient(options.clientConfig);
+  }
+
+  async #send<T>(run: () => Promise<T>): Promise<T> {
+    try {
+      return await run();
+    } catch (error) {
+      throw mapError(error);
+    }
+  }
+
+  #condition(condition: Condition | undefined, p: Placeholders): { ConditionExpression?: string } {
+    return condition === undefined
+      ? {}
+      : { ConditionExpression: conditionExpression(condition, p) };
+  }
+
+  async get(key: ItemKey): Promise<Item | null> {
+    const out = await this.#send(() =>
+      this.#client.send(
+        new GetCommand({
+          TableName: this.#table,
+          Key: { PK: key.PK, SK: key.SK },
+          ConsistentRead: true,
+        }),
+      ),
+    );
+    return (out.Item as Item | undefined) ?? null;
+  }
+
+  async put(item: Item, condition?: Condition): Promise<void> {
+    const p = new Placeholders();
+    const cond = this.#condition(condition, p);
+    await this.#send(() =>
+      this.#client.send(
+        new PutCommand({ TableName: this.#table, Item: item, ...cond, ...placeholderInput(p) }),
+      ),
+    );
+  }
+
+  async update(key: ItemKey, changes: Update, condition?: Condition): Promise<Item> {
+    const p = new Placeholders();
+    const update = updateExpression(changes, p);
+    const cond = this.#condition(condition, p);
+    const out = await this.#send(() =>
+      this.#client.send(
+        new UpdateCommand({
+          TableName: this.#table,
+          Key: { PK: key.PK, SK: key.SK },
+          ...(update === undefined ? {} : { UpdateExpression: update }),
+          ...cond,
+          ...placeholderInput(p),
+          ReturnValues: 'ALL_NEW',
+        }),
+      ),
+    );
+    return (out.Attributes as Item | undefined) ?? { PK: key.PK, SK: key.SK };
+  }
+
+  async delete(key: ItemKey, condition?: Condition): Promise<void> {
+    const p = new Placeholders();
+    const cond = this.#condition(condition, p);
+    await this.#send(() =>
+      this.#client.send(
+        new DeleteCommand({
+          TableName: this.#table,
+          Key: { PK: key.PK, SK: key.SK },
+          ...cond,
+          ...placeholderInput(p),
+        }),
+      ),
+    );
+  }
+
+  async query(request: QueryRequest): Promise<Page<Item>> {
+    const p = new Placeholders();
+    let expression = `${p.name('PK')} = ${p.value(request.pk)}`;
+    if (request.skPrefix !== undefined && request.skPrefix !== '') {
+      expression += ` AND begins_with(${p.name('SK')}, ${p.value(request.skPrefix)})`;
+    }
+    const out = await this.#send(() =>
+      this.#client.send(
+        new QueryCommand({
+          TableName: this.#table,
+          KeyConditionExpression: expression,
+          ...placeholderInput(p),
+          Limit: request.limit,
+          ConsistentRead: true,
+          ...(request.startKey === undefined ? {} : { ExclusiveStartKey: request.startKey }),
+        }),
+      ),
+    );
+    return this.#page(out.Items, out.LastEvaluatedKey);
+  }
+
+  async queryIndex(request: IndexQueryRequest): Promise<Page<Item>> {
+    const index = indexDefinition(request.index);
+    const p = new Placeholders();
+    let expression = `${p.name(index.partitionKey)} = ${p.value(request.pk)}`;
+    if (request.skBelow !== undefined) {
+      expression += ` AND ${p.name(index.sortKey)} < ${p.value(request.skBelow)}`;
+    }
+    const out = await this.#send(() =>
+      this.#client.send(
+        new QueryCommand({
+          TableName: this.#table,
+          IndexName: index.name,
+          KeyConditionExpression: expression,
+          ...placeholderInput(p),
+          Limit: request.limit,
+          ...(request.startKey === undefined ? {} : { ExclusiveStartKey: request.startKey }),
+        }),
+      ),
+    );
+    return this.#page(out.Items, out.LastEvaluatedKey);
+  }
+
+  /** Scan with a filter; Limit counts items read before the filter, so keep reading. */
+  async scanPrefix(request: ScanPrefixRequest): Promise<Page<Item>> {
+    const items: Item[] = [];
+    let startKey = request.startKey;
+    do {
+      const p = new Placeholders();
+      const filter = `begins_with(${p.name('PK')}, ${p.value(request.pkPrefix)}) AND ${p.name('SK')} = ${p.value(request.sk)}`;
+      const out = await this.#send(() =>
+        this.#client.send(
+          new ScanCommand({
+            TableName: this.#table,
+            FilterExpression: filter,
+            ...placeholderInput(p),
+            Limit: Math.max(request.limit - items.length, 1) * 10,
+            ConsistentRead: true,
+            ...(startKey === undefined ? {} : { ExclusiveStartKey: startKey }),
+          }),
+        ),
+      );
+      for (const item of (out.Items ?? []) as Item[]) {
+        if (items.length < request.limit) items.push(item);
+      }
+      startKey = out.LastEvaluatedKey as Item | undefined;
+      if (items.length >= request.limit) {
+        const last = items.at(-1) as Item;
+        return startKey === undefined
+          ? { items }
+          : { items, lastKey: { PK: last.PK as string, SK: last.SK as string } };
+      }
+    } while (startKey !== undefined);
+    return { items };
+  }
+
+  #page(
+    items: Record<string, unknown>[] | undefined,
+    lastKey: Record<string, unknown> | undefined,
+  ): Page<Item> {
+    const page: Page<Item> = { items: (items ?? []) as Item[] };
+    if (lastKey !== undefined) page.lastKey = lastKey as Item;
+    return page;
+  }
+
+  async batchWrite(items: Item[]): Promise<void> {
+    if (items.length > MAX_BATCH_ITEMS)
+      throw tooManyItems('batch write', items.length, MAX_BATCH_ITEMS);
+    if (items.length === 0) return;
+    let pending = items.map((Item) => ({ PutRequest: { Item } }));
+    for (let attempt = 0; pending.length > 0; attempt++) {
+      if (attempt > BATCH_RETRIES) {
+        throw new SpurError('INTERNAL', 'Batch write left unprocessed items', {
+          details: { unprocessed: pending.length },
+        });
+      }
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 2 ** attempt * 10));
+      const out = await this.#send(() =>
+        this.#client.send(new BatchWriteCommand({ RequestItems: { [this.#table]: pending } })),
+      );
+      pending = (out.UnprocessedItems?.[this.#table] ?? []) as typeof pending;
+    }
+  }
+
+  async transact(ops: TransactOp[]): Promise<void> {
+    if (ops.length > MAX_TRANSACT_ITEMS)
+      throw tooManyItems('transaction', ops.length, MAX_TRANSACT_ITEMS);
+    const TransactItems = ops.map((op): TransactItem => {
+      const p = new Placeholders();
+      if ('put' in op) {
+        const cond = this.#condition(op.condition, p);
+        return { Put: { TableName: this.#table, Item: op.put, ...cond, ...placeholderInput(p) } };
+      }
+      if ('update' in op) {
+        const update = updateExpression(op.changes, p);
+        const cond = this.#condition(op.condition, p);
+        return {
+          Update: {
+            TableName: this.#table,
+            Key: { PK: op.update.PK, SK: op.update.SK },
+            UpdateExpression: update ?? `SET ${p.name('PK')} = ${p.value(op.update.PK)}`,
+            ...cond,
+            ...placeholderInput(p),
+          },
+        };
+      }
+      if ('delete' in op) {
+        const cond = this.#condition(op.condition, p);
+        return {
+          Delete: {
+            TableName: this.#table,
+            Key: { PK: op.delete.PK, SK: op.delete.SK },
+            ...cond,
+            ...placeholderInput(p),
+          },
+        };
+      }
+      return {
+        ConditionCheck: {
+          TableName: this.#table,
+          Key: { PK: op.check.PK, SK: op.check.SK },
+          ConditionExpression: conditionExpression(op.condition, p),
+          ...placeholderInput(p),
+        },
+      };
+    });
+    await this.#send(() => this.#client.send(new TransactWriteCommand({ TransactItems })));
+  }
+}
+
+export interface DynamoTrackingStoreOptions extends DynamoItemTableOptions {
+  clock: Clock;
+  retention?: Partial<Retention>;
+}
+
+/** TrackingStore over DynamoDB; `clientConfig.endpoint` points it at DynamoDB Local. */
+export function createDynamoTrackingStore(options: DynamoTrackingStoreOptions): TrackingStore {
+  return createTrackingStore({
+    table: new DynamoItemTable(options),
+    clock: options.clock,
+    ...(options.retention === undefined ? {} : { retention: options.retention }),
+  });
+}

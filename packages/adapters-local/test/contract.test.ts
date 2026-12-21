@@ -10,9 +10,11 @@ import {
   describeScheduleStore,
   describeSecretStore,
   describeTokenVerifier,
+  describeTrackingStore,
 } from '@spur/ports/contract';
 import {
   CronScheduleStore,
+  createMemoryTrackingStore,
   EnvFileSecretStore,
   FolderBlobStore,
   type Logger,
@@ -132,4 +134,13 @@ describeTokenVerifier('static adapter', async () => {
   };
   const validToken = 'test-token-alice-0001';
   return { verifier: new StaticTokenVerifier({ [validToken]: expected }), validToken, expected };
+});
+
+describeTrackingStore('memory adapter', async () => {
+  const clock = new TestClock();
+  return {
+    store: createMemoryTrackingStore({ clock }),
+    now: () => clock.now(),
+    advanceSeconds: async (s) => clock.advanceSeconds(s),
+  };
 });
