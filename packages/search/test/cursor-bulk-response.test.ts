@@ -32,7 +32,7 @@ describe('section 7 cursors', () => {
 });
 
 describe('section 7 filter normalization', () => {
-  it('SPEC-Q-023 refs are exact unless they end with *', () => {
+  it('SPEC-Q-026 refs are exact unless they end with *', () => {
     expect(parseRef('PO-1')).toEqual({ value: 'po-1', prefix: false });
     expect(parseRef('PO-1*')).toEqual({ value: 'po-1', prefix: true });
     expect(refMatches(parseRef('po-1'), 'PO-1')).toBe(true);

@@ -11,9 +11,11 @@ import {
   describeSearchIndex,
   describeSecretStore,
   describeTokenVerifier,
+  describeTrackingStore,
 } from '@spur/ports/contract';
 import {
   CronScheduleStore,
+  createMemoryTrackingStore,
   EnvFileSecretStore,
   FolderBlobStore,
   type Logger,
@@ -137,3 +139,12 @@ describeTokenVerifier('static adapter', async () => {
 });
 
 describeSearchIndex('memory adapter', async () => ({ index: new MemorySearchIndex() }));
+
+describeTrackingStore('memory adapter', async () => {
+  const clock = new TestClock();
+  return {
+    store: createMemoryTrackingStore({ clock }),
+    now: () => clock.now(),
+    advanceSeconds: async (s) => clock.advanceSeconds(s),
+  };
+});

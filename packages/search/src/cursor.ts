@@ -34,7 +34,7 @@ export function decodeCursor(cursor: string): SortKey {
   }
   const parsed = sortKeySchema.safeParse(value);
   if (!parsed.success) {
-    // SPEC-Q-023: no catalogue code for an invalid API argument; FIELD_INVALID is the closest.
+    // SPEC-Q-026: no catalogue code for an invalid API argument; FIELD_INVALID is the closest.
     throw new SpurError('FIELD_INVALID', 'Invalid page cursor', { details: { field: 'after' } });
   }
   return parsed.data;

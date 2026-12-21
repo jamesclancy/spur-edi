@@ -16,6 +16,7 @@ describe('REQ-ARC-002 createAdapters', () => {
         'search',
         'secrets',
         'tokens',
+        'tracking',
       ].sort(),
     );
     for (const adapter of Object.values(set)) expect(adapter).toBeTypeOf('object');
@@ -59,7 +60,7 @@ describe('REQ-ARC-002 createAdapters', () => {
       expect.objectContaining({
         code: 'CONFIG_INVALID',
         message: expect.stringMatching(
-          /TrackingStore \(WP-010\).*SearchIndex for the OpenSearch container.*WP-313/,
+          /TrackingStore on DynamoDB Local.*SearchIndex for the OpenSearch container.*WP-313/,
         ),
       }),
     );

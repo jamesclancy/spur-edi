@@ -34,7 +34,7 @@ export interface RefMatch {
   prefix: boolean;
 }
 
-// SPEC-Q-023: "case-insensitive exact or prefix match" read as exact by default and prefix
+// SPEC-Q-026: "case-insensitive exact or prefix match" read as exact by default and prefix
 // only when the value ends with `*`, the narrower reading.
 export function parseRef(raw: string): RefMatch {
   const prefix = raw.endsWith('*');
@@ -121,7 +121,7 @@ export interface NormalizedPage {
 function invalid(what: string, error: z.ZodError): SpurError {
   // Paths and messages only: filter values can carry business references.
   const problems = error.issues.map((i) => `${i.path.join('.') || what}: ${i.message}`);
-  // SPEC-Q-023: the catalogue has no code for an invalid API argument; FIELD_INVALID is the
+  // SPEC-Q-026: the catalogue has no code for an invalid API argument; FIELD_INVALID is the
   // closest existing code.
   return new SpurError('FIELD_INVALID', `Invalid ${what}: ${problems.join('; ')}`, {
     details: { problems },
