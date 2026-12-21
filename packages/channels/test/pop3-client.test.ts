@@ -92,6 +92,23 @@ describe('pop3 client (WP-406, RFC 1939)', () => {
     expect(stub.commands).toEqual(['STLS']);
   });
 
+  it('REQ-SEC-004 bytes after the STLS reply fail the connection before TLS and credentials', async () => {
+    const injected = '+OK injected-user\r\n+OK injected-pass\r\n+OK\r\n1 FORGED\r\n.\r\n';
+    const { stub, client } = await start({ security: 'starttls', stlsInjection: injected });
+    let failure: unknown;
+    try {
+      const session = await connectPop3(client, 'spur', 'pw');
+      session.close();
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBeDefined();
+    const error = toChannelError(failure);
+    expect(error.code).toBe('CHANNEL_UNREACHABLE');
+    expect(error.details).toEqual({ failure: 'tls' });
+    expect(stub.commands).toEqual(['STLS']);
+  });
+
   it('REQ-SEC-004 an untrusted certificate fails with CHANNEL_AUTH', async () => {
     const { client } = await start({ security: 'tls' });
     const untrusted = { ...client, tls: { host: '127.0.0.1', minVersion: 'TLSv1.2' as const } };

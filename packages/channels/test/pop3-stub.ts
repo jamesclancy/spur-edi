@@ -12,6 +12,8 @@ export interface Pop3StubOptions {
   password?: string;
   /** Never sends the greeting, to test timeouts. */
   silent?: boolean;
+  /** Plaintext sent right after the STLS reply, as a man in the middle would inject it. */
+  stlsInjection?: string;
 }
 
 export interface Pop3Stub {
@@ -47,7 +49,7 @@ export async function startPop3Stub(options: Pop3StubOptions): Promise<Pop3Stub>
       const command = verb.toUpperCase();
       commands.push(command === 'PASS' ? 'PASS' : line);
       if (command === 'STLS' && options.security === 'starttls' && !options.noStls) {
-        send('+OK begin TLS');
+        socket.write(`+OK begin TLS\r\n${options.stlsInjection ?? ''}`, 'latin1');
         socket.removeAllListeners('data');
         socket = new TLSSocket(socket, { isServer: true, secureContext: context });
         socket.on('data', onData);

@@ -156,6 +156,15 @@ class Pop3Connection {
   async startTls(): Promise<void> {
     const plain = this.socket;
     plain.removeAllListeners('data');
+    // REQ-SEC-004: any byte after the STLS reply came before the handshake, in clear text,
+    // and could be forged by a man in the middle (RFC 2595 section 4, like CVE-2011-0411).
+    // It must never be read as a reply on the TLS session, so the connection fails instead.
+    // Bytes that reach the socket from here on go to the TLS layer, never to `buffer`.
+    if (this.buffer.length > 0 || this.body !== undefined) {
+      this.buffer = Buffer.alloc(0);
+      this.fail(new ChannelFailure('tls'));
+      throw this.failure as Error;
+    }
     plain.removeAllListeners('timeout');
     plain.removeAllListeners('close');
     plain.removeAllListeners('error');
