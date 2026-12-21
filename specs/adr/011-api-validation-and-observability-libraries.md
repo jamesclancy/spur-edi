@@ -1,8 +1,8 @@
 # ADR-011: API, validation and observability libraries
 
-Status: Proposed
+Status: Accepted (Gate G0, 2026-12-21)
 Date: 2026-12-21
-Deciders: (gatekeeper to fill in)
+Deciders: Clancy (gatekeeper), Gate G0
 Spec refs: section 5 rows GraphQL server, Schema, Validation, EDI codecs, Channel clients, Observability; Q-007; Q-012; section 16 observability; section 17 PR gate 5
 
 ## Context

@@ -1,8 +1,8 @@
 # ADR-005: Search engine
 
-Status: Proposed
+Status: Accepted (Gate G0, 2026-12-21)
 Date: 2026-12-21
-Deciders: (gatekeeper to fill in)
+Deciders: Clancy (gatekeeper), Gate G0
 Spec refs: D-03; section 5 row Search index; section 4; NFR-04, NFR-05; REQ-SEC-001; Q-012
 
 ## Context

@@ -1,8 +1,8 @@
 # ADR-003: Data stores
 
-Status: Proposed
+Status: Accepted (Gate G0, 2026-12-21)
 Date: 2026-12-21
-Deciders: (gatekeeper to fill in)
+Deciders: Clancy (gatekeeper), Gate G0
 Spec refs: D-02; section 5 rows Configuration database, Tracking store, Analytics, ORM and migrations, Compression; section 4; REQ-ARC-006; REQ-DB-001; NFR-01, NFR-04, NFR-05, NFR-12
 
 ## Context
