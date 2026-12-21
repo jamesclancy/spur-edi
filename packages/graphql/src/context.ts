@@ -1,6 +1,8 @@
 import type { ClockLike } from '@spur/domain';
+import { type AuditWriter, createAuditLog, memoryAuditWriter } from './audit.ts';
 import type { Principal, SpurContext } from './builder.ts';
 import { forbidden } from './errors.ts';
+import { type BaseLogger, createContextLogger, silentLogger } from './log.ts';
 import type { TenantData, World } from './records.ts';
 import { createLoaders, type Sources } from './sources/index.ts';
 
@@ -10,6 +12,12 @@ export interface ContextInput {
   sources: Sources;
   /** Mock records for the areas not yet on `sources`. */
   world: World;
+  /** Where `ctx.audit` writes; defaults to the mock world's audit events. */
+  auditWriter?: AuditWriter;
+  /** Base of `ctx.log`; defaults to a silent logger. */
+  logger?: BaseLogger;
+  /** Operation name the client sent, for `ctx.log` until the document is parsed. */
+  operationName?: string | null;
 }
 
 /** A tenant with no records, for a tenant the mock world does not know. */
@@ -51,7 +59,8 @@ const noTenantData = (): TenantData =>
  * The per-request context (WP-501): fresh loaders every time. A plain object (no getters), so
  * Yoga can merge it into its own context.
  */
-export function createContext({ principal, clock, sources, world }: ContextInput): SpurContext {
+export function createContext(input: ContextInput): SpurContext {
+  const { principal, clock, sources, world } = input;
   const tenantId = principal.tenantId;
   if (tenantId !== null) world.data[tenantId] ??= emptyTenantData();
   return {
@@ -59,6 +68,15 @@ export function createContext({ principal, clock, sources, world }: ContextInput
     clock,
     sources,
     loaders: createLoaders(sources),
+    audit: createAuditLog({
+      principal,
+      clock,
+      writer: input.auditWriter ?? memoryAuditWriter(world),
+    }),
+    log: createContextLogger(input.logger ?? silentLogger, {
+      tenantId,
+      operationName: input.operationName ?? null,
+    }),
     world,
     data: tenantId === null ? noTenantData() : (world.data[tenantId] as TenantData),
   };

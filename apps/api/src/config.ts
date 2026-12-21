@@ -14,6 +14,8 @@ export const apiEnvSchema = z.object({
   SPUR_OIDC_ISSUER: z.url().default('http://localhost:8080/spur-local'),
   SPUR_OIDC_AUDIENCE: z.string().min(1).default('spur-api'),
   SPUR_OIDC_JWKS_URI: z.url().optional(),
+  /** Cost limit per operation (REQ-API-007, Q-075 point 3). */
+  SPUR_API_MAX_COST: z.coerce.number().int().positive().default(10_000),
 });
 export type ApiEnv = z.infer<typeof apiEnvSchema>;
 
