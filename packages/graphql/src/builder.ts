@@ -5,30 +5,62 @@ import ScopeAuthPlugin from '@pothos/plugin-scope-auth';
 import ZodPlugin from '@pothos/plugin-zod';
 import type { ClockLike, Role } from '@spur/domain';
 import { GraphQLError } from 'graphql';
+import { forbidden } from './errors.ts';
 import type { TenantData, World } from './records.ts';
+import type { Loaders, Sources } from './sources/index.ts';
 
-/** The authenticated caller. WP-501 fills it from OIDC or an API key; stubs use a fixed one. */
+/**
+ * The authenticated caller (WP-501), built by the API from a verified OIDC token or API key
+ * and the membership table, never from client input alone (REQ-SEC-001, Q-070).
+ */
 export interface Principal {
+  kind: 'user' | 'api-key';
+  /** app_user id; for an API key, the user who created it. */
   userId: string;
-  tenantId: string;
-  role: Role;
+  /** Null until a tenant is chosen (Q-070): only `me` resolves then. */
+  tenantId: string | null;
+  /** Effective role in the tenant; for an API key, capped by its scopes (Q-071). */
+  role: Role | null;
+  apiKeyId?: string;
 }
 
 export interface SpurContext {
   principal: Principal;
   clock: ClockLike;
-  /** Shared identity records (users, tenants, memberships). */
+  /** The data-source seam: one sub-interface per area (WP-501). */
+  sources: Sources;
+  /** Per-request DataLoaders over the sources' batch methods (REQ-API-007). */
+  loaders: Loaders;
+  /**
+   * Mock records for the areas not yet on `sources` (WP-502 to WP-505 move them).
+   * `world.users`, `world.tenants` and `world.memberships` back the admin mutations only.
+   */
   world: World;
-  /** Records of the principal's tenant. */
-  data: TenantData;
+  /** Mock records of the principal's tenant; throws FORBIDDEN before a tenant is chosen. */
+  readonly data: TenantData;
 }
 
-/** Section 15 roles as scope-auth scopes. No field enforces them yet (WP-501). */
+/** Section 15 roles as scope-auth scopes, hierarchical: admin ⊇ developer ⊇ operator ⊇ viewer. */
 export interface AuthScopes {
+  /** Any verified caller, with or without a tenant (`me`, Q-070). */
+  authenticated: boolean;
   admin: boolean;
   developer: boolean;
   operator: boolean;
   viewer: boolean;
+}
+
+/** Higher rank includes every lower role (section 15). */
+export const ROLE_RANK: Readonly<Record<Role, number>> = {
+  viewer: 0,
+  operator: 1,
+  developer: 2,
+  admin: 3,
+};
+
+/** True when `role` meets the minimum role `min`. */
+export function hasRole(role: Role | null, min: Role): boolean {
+  return role !== null && ROLE_RANK[role] >= ROLE_RANK[min];
 }
 
 export const builder = new SchemaBuilder<{
@@ -47,12 +79,18 @@ export const builder = new SchemaBuilder<{
   plugins: [ScopeAuthPlugin, RelayPlugin, ZodPlugin, DataloaderPlugin],
   defaultFieldNullability: false,
   scopeAuth: {
-    authScopes: (ctx) => ({
-      admin: ctx.principal.role === 'admin',
-      developer: ctx.principal.role === 'developer',
-      operator: ctx.principal.role === 'operator',
-      viewer: ctx.principal.role === 'viewer',
-    }),
+    authScopes: ({ principal: p }) => {
+      const role = p.tenantId === null ? null : p.role;
+      return {
+        authenticated: true,
+        admin: hasRole(role, 'admin'),
+        developer: hasRole(role, 'developer'),
+        operator: hasRole(role, 'operator'),
+        viewer: hasRole(role, 'viewer'),
+      };
+    },
+    // REQ-API-004: a role failure is a GraphQL error with extensions.code FORBIDDEN.
+    unauthorizedError: () => forbidden(),
   },
   relay: {
     // IDs are raw UUIDs, not Relay global ids (Q-011), so no Node interface or node queries.
@@ -69,5 +107,7 @@ export const builder = new SchemaBuilder<{
   },
 });
 
-builder.queryType({});
-builder.mutationType({});
+// Every field needs a tenant role unless it opts out (`me`); mutation fields add their own
+// minimum role from the section 15 matrix (WP-501).
+builder.queryType({ authScopes: { viewer: true } });
+builder.mutationType({ authScopes: { viewer: true } });

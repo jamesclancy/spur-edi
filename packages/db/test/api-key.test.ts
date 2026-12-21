@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { generateApiKey, hashApiKey, verifyApiKey } from '../src/api-key.ts';
+import {
+  apiKeyIdOf,
+  generateApiKey,
+  generateApiKeyFor,
+  hashApiKey,
+  verifyApiKey,
+} from '../src/api-key.ts';
 
 describe('API key hashing (WP-005)', () => {
   it('REQ-SEC-005 keys are random 32-byte values', () => {
@@ -31,5 +37,25 @@ describe('API key hashing (WP-005)', () => {
     ]) {
       expect(verifyApiKey('k', bad)).toBe(false);
     }
+  });
+});
+
+describe('API keys that name their row (WP-501)', () => {
+  const id = '0194aaaa-0000-7000-8000-00000000abcd';
+
+  it('REQ-SEC-005 SPEC-Q-118 a key carries its row id and 32 random bytes', () => {
+    const key = generateApiKeyFor(id);
+    expect(key).toMatch(/^spur_0194aaaa00007000800000000000abcd[\w-]{43}$/);
+    expect(Buffer.from(key.slice(37), 'base64url')).toHaveLength(32);
+    expect(generateApiKeyFor(id)).not.toBe(key);
+    expect(apiKeyIdOf(key)).toBe(id);
+    expect(verifyApiKey(key, hashApiKey(key))).toBe(true);
+  });
+
+  it('REQ-SEC-005 any other string names no row', () => {
+    expect(apiKeyIdOf(generateApiKey())).toBeNull();
+    expect(apiKeyIdOf('spur_xyz')).toBeNull();
+    expect(apiKeyIdOf('')).toBeNull();
+    expect(() => generateApiKeyFor('nope')).toThrow(TypeError);
   });
 });

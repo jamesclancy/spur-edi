@@ -27,6 +27,7 @@
   "dependencies": {
     "@spur/domain": "workspace:*",
     "@spur/ports": "workspace:*",
+    "basic-ftp": "catalog:",
     "imapflow": "catalog:",
     "mailparser": "catalog:",
     "nodemailer": "catalog:",
