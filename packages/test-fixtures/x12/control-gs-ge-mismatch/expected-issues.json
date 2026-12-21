@@ -1,0 +1,12 @@
+[
+  {
+    "code": "ENVELOPE_INVALID",
+    "severity": "error",
+    "kind": "envelope.referenceMismatch",
+    "message": "The control reference in trailer GE does not match header GS",
+    "recordId": "GE",
+    "nodePath": "GE[1]",
+    "segment": 9,
+    "offset": 242
+  }
+]

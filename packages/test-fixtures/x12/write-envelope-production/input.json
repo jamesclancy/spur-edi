@@ -1,0 +1,136 @@
+{
+  "settings": {
+    "editype": "x12",
+    "authorizationQualifier": "00",
+    "authorizationInformation": "NONE",
+    "securityQualifier": "00",
+    "securityInformation": "NONE",
+    "senderQualifier": "ZZ",
+    "senderId": "DEMOSENDER",
+    "receiverQualifier": "ZZ",
+    "receiverId": "DEMORECEIVER",
+    "repetitionSeparator": "^",
+    "version": "00501",
+    "acknowledgementRequested": false,
+    "separators": {
+      "element": "*",
+      "component": ":",
+      "segment": "~"
+    },
+    "applicationSenderCode": "DEMOAPP",
+    "applicationReceiverCode": "PARTNERAPP",
+    "gsVersion": "005010"
+  },
+  "test": false,
+  "controlNumber": "42",
+  "date": "20261221",
+  "time": "0930",
+  "groups": [
+    {
+      "functionalId": "ZZ",
+      "controlNumber": "7",
+      "documents": [
+        {
+          "tree": {
+            "rec": "TRANSACTION_SET",
+            "f": {},
+            "c": [
+              {
+                "rec": "ST",
+                "f": {
+                  "ST01": "ZZ1",
+                  "ST02": "PLACEHOLDER"
+                }
+              },
+              {
+                "rec": "ZHD",
+                "f": {
+                  "ZHD01": "DEMO-1",
+                  "ZHD02": "20261221"
+                }
+              },
+              {
+                "rec": "ZLN_LOOP",
+                "f": {},
+                "c": [
+                  {
+                    "rec": "ZLN",
+                    "f": {
+                      "ZLN01": "1",
+                      "ZLN02": {
+                        "ZLN02-01": "SKU",
+                        "ZLN02-02": "ACME-1"
+                      },
+                      "ZLN03": "3"
+                    }
+                  }
+                ]
+              },
+              {
+                "rec": "ZTT",
+                "f": {
+                  "ZTT01": "1"
+                }
+              },
+              {
+                "rec": "SE",
+                "f": {}
+              }
+            ]
+          },
+          "controlNumber": "0001"
+        },
+        {
+          "tree": {
+            "rec": "TRANSACTION_SET",
+            "f": {},
+            "c": [
+              {
+                "rec": "ST",
+                "f": {
+                  "ST01": "ZZ1",
+                  "ST02": "PLACEHOLDER"
+                }
+              },
+              {
+                "rec": "ZHD",
+                "f": {
+                  "ZHD01": "DEMO-2",
+                  "ZHD02": "20261221"
+                }
+              },
+              {
+                "rec": "ZLN_LOOP",
+                "f": {},
+                "c": [
+                  {
+                    "rec": "ZLN",
+                    "f": {
+                      "ZLN01": "1",
+                      "ZLN02": {
+                        "ZLN02-01": "SKU",
+                        "ZLN02-02": "ACME-2"
+                      },
+                      "ZLN03": "3"
+                    }
+                  }
+                ]
+              },
+              {
+                "rec": "ZTT",
+                "f": {
+                  "ZTT01": "1"
+                }
+              },
+              {
+                "rec": "SE",
+                "f": {}
+              }
+            ]
+          },
+          "controlNumber": "0002"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+[
+  {
+    "code": "ENVELOPE_INVALID",
+    "severity": "error",
+    "message": "ISA element 6 has the wrong length or a non-ASCII byte",
+    "recordId": "ISA",
+    "segment": 1,
+    "offset": 0
+  },
+  {
+    "code": "PARSE_STRUCTURE",
+    "severity": "error",
+    "kind": "record.missing",
+    "message": "Mandatory record ISA occurs 0 times, at least 1 required",
+    "recordId": "ISA",
+    "nodePath": "ISA[1]"
+  },
+  {
+    "code": "PARSE_STRUCTURE",
+    "severity": "error",
+    "kind": "group.missing",
+    "message": "Mandatory group FUNCTIONAL_GROUP occurs 0 times, at least 1 required",
+    "recordId": "GS",
+    "nodePath": "FUNCTIONAL_GROUP[1]"
+  },
+  {
+    "code": "PARSE_STRUCTURE",
+    "severity": "error",
+    "kind": "record.missing",
+    "message": "Mandatory record IEA occurs 0 times, at least 1 required",
+    "recordId": "IEA",
+    "nodePath": "IEA[1]"
+  }
+]

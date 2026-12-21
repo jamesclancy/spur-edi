@@ -1,0 +1,12 @@
+[
+  {
+    "code": "ENVELOPE_INVALID",
+    "severity": "error",
+    "kind": "envelope.countMismatch",
+    "message": "The count in trailer GE does not match the transaction sets counted",
+    "recordId": "GE",
+    "nodePath": "GE[1]",
+    "segment": 15,
+    "offset": 328
+  }
+]
