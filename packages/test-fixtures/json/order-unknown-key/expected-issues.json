@@ -2,20 +2,20 @@
   {
     "code": "PARSE_STRUCTURE",
     "severity": "error",
+    "message": "Member note is not defined in the grammar structure",
+    "recordId": "note",
+    "nodePath": "note[1]",
+    "segment": 1,
+    "offset": 138
+  },
+  {
+    "code": "PARSE_STRUCTURE",
+    "severity": "error",
     "message": "Field colour is not defined in the grammar",
     "recordId": "header",
     "nodePath": "header[1]",
     "field": "colour",
     "segment": 1,
     "offset": 66
-  },
-  {
-    "code": "PARSE_STRUCTURE",
-    "severity": "error",
-    "message": "Member note is not defined in the grammar structure",
-    "recordId": "note",
-    "nodePath": "note[1]",
-    "segment": 1,
-    "offset": 138
   }
 ]
