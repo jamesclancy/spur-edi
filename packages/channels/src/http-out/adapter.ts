@@ -1,0 +1,422 @@
+import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { isSpurError, SPUR_ID_NAMESPACE, SpurError } from '@spur/domain';
+import type { Clock, CompiledChannel, ConfigSnapshots } from '@spur/ports';
+import { type Dispatcher, request } from 'undici';
+import { v5 as uuidv5 } from 'uuid';
+import { z } from 'zod';
+import { ChannelFailure, toChannelError } from '../errors.ts';
+import type { ReceiveSink } from '../sink.ts';
+import type {
+  ChannelCtx,
+  ChannelTestResult,
+  OutboundChannelAdapter,
+  OutgoingFile,
+  Secrets,
+  SendReceipt,
+} from '../types.ts';
+import {
+  HTTP_OUT_TYPE,
+  type HttpOutAuth,
+  type HttpOutSettings,
+  httpOutSecretFields,
+  httpOutSettingsSchema,
+  isSuccess,
+  REQUIRED_SECRETS,
+} from './settings.ts';
+
+/** A cached token is renewed this long before it expires. */
+export const TOKEN_EXPIRY_MARGIN_SECONDS = 60;
+/** Largest response body read for `storeResponse`; the 50 MB file cap of section 4. */
+export const MAX_RESPONSE_BYTES = 50 * 1024 * 1024;
+
+export interface HttpOutDeps {
+  /** Time for the token cache (REQ-CON-006). */
+  clock: Clock;
+  /** Needed only for `storeResponse`. */
+  sink?: ReceiveSink;
+  /** Needed only for `storeResponse`: finds the inbound channel by `responseChannelId`. */
+  config?: Pick<ConfigSnapshots, 'current'>;
+  /** undici dispatcher; default the global one. */
+  dispatcher?: Dispatcher;
+  /** Waits between retries; tests pass a fake. */
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}
+
+const tokenResponseSchema = z.object({
+  access_token: z.string().min(1),
+  token_type: z.string().optional(),
+  expires_in: z.coerce.number().nonnegative().optional(),
+});
+
+/** Node and undici error codes that are worth another attempt within one send. */
+const RETRYABLE_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EPIPE',
+  'EAI_AGAIN',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_CLOSED',
+]);
+const TIMEOUT_CODES = new Set([
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+const codeOf = (error: unknown): string | undefined => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' ? code : undefined;
+};
+
+/** Classifies an undici failure, keeping only its kind (never its message). */
+function transportError(error: unknown): unknown {
+  const code = codeOf(error);
+  if (code !== undefined && TIMEOUT_CODES.has(code)) return new ChannelFailure('timeout');
+  if (code === 'UND_ERR_SOCKET' || code === 'UND_ERR_CLOSED') return new ChannelFailure('reset');
+  return error;
+}
+
+const defaultSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      },
+      { once: true },
+    );
+  });
+
+/** A safe summary of a refusal: status, content type and size, never body content. */
+function refusal(status: number, headers: Record<string, unknown>, bytes: number): SpurError {
+  const contentType = String(headers['content-type'] ?? '').slice(0, 100);
+  return new SpurError('CHANNEL_REJECTED', 'The remote refused the file', {
+    details: { status, contentType, responseBytes: bytes },
+  });
+}
+
+async function readCapped(body: Dispatcher.ResponseData['body'], max: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of body) {
+    size += (chunk as Buffer).length;
+    if (size > max) {
+      body.destroy();
+      throw new SpurError('FILE_TOO_LARGE', 'The response body is larger than the size cap');
+    }
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function drain(body: Dispatcher.ResponseData['body']): Promise<number> {
+  let size = 0;
+  for await (const chunk of body) size += (chunk as Buffer).length;
+  return size;
+}
+
+function requireSecrets(auth: HttpOutAuth, secrets: Secrets): void {
+  const missing = REQUIRED_SECRETS[auth.kind].filter((f) => !secrets[f]);
+  if (missing.length > 0) {
+    throw new SpurError('CONFIG_INVALID', 'Channel secret is missing fields for its auth kind', {
+      details: { auth: auth.kind, missing },
+    });
+  }
+}
+
+/** The response artifact id, derived from the outbound artifact (REQ-CON-007). */
+export const responseArtifactId = (artifactId: string): string =>
+  uuidv5(`${HTTP_OUT_TYPE}|response|${artifactId.toLowerCase()}`, SPUR_ID_NAMESPACE);
+
+/**
+ * `http-out` (REQ-CH-009): POST or PUT of a file to a partner URL with undici. Basic, bearer or
+ * OAuth2 client-credentials auth; configurable success codes, timeout and retries; optional
+ * storage of the response body as an inbound artifact through the ReceiveSink.
+ */
+export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<HttpOutSettings> {
+  const sleep = deps.sleep ?? defaultSleep;
+  /** Token cache by endpoint, client and scopes; values never leave this closure. */
+  const tokens = new Map<string, { token: string; expiresAt: number }>();
+
+  const cacheKey = (auth: Extract<HttpOutAuth, { kind: 'oauth2ClientCredentials' }>, s: Secrets) =>
+    createHash('sha256')
+      .update([auth.authUrl, s.clientId, s.clientSecret, auth.scopes.join(' ')].join('\n'))
+      .digest('hex');
+
+  async function fetchToken(
+    auth: Extract<HttpOutAuth, { kind: 'oauth2ClientCredentials' }>,
+    secrets: Secrets,
+    timeoutMs: number,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    // RFC 6749 section 4.4 with client_secret_basic (section 2.3.1): form-encoded id and secret.
+    const basic = Buffer.from(
+      `${encodeURIComponent(secrets.clientId ?? '')}:${encodeURIComponent(secrets.clientSecret ?? '')}`,
+    ).toString('base64');
+    const form = new URLSearchParams({ grant_type: 'client_credentials' });
+    if (auth.scopes.length > 0) form.set('scope', auth.scopes.join(' '));
+    let response: Dispatcher.ResponseData;
+    try {
+      response = await request(auth.authUrl, {
+        method: 'POST',
+        headers: {
+          authorization: `Basic ${basic}`,
+          'content-type': 'application/x-www-form-urlencoded',
+          accept: 'application/json',
+        },
+        body: form.toString(),
+        headersTimeout: timeoutMs,
+        bodyTimeout: timeoutMs,
+        ...(deps.dispatcher === undefined ? {} : { dispatcher: deps.dispatcher }),
+        ...(signal === undefined ? {} : { signal }),
+      });
+    } catch (error) {
+      throw toChannelError(transportError(error));
+    }
+    const { statusCode } = response;
+    if (statusCode >= 500 || statusCode === 429) {
+      await drain(response.body);
+      throw new ChannelFailure('connect');
+    }
+    if (statusCode < 200 || statusCode > 299) {
+      await drain(response.body);
+      throw new SpurError('CHANNEL_AUTH', 'The token endpoint refused the client credentials', {
+        details: { status: statusCode },
+      });
+    }
+    let parsed: z.infer<typeof tokenResponseSchema>;
+    try {
+      parsed = tokenResponseSchema.parse(await response.body.json());
+    } catch {
+      throw new SpurError('CHANNEL_AUTH', 'The token endpoint returned no usable access token');
+    }
+    const now = deps.clock.now().getTime();
+    const lifetime = (parsed.expires_in ?? 0) - TOKEN_EXPIRY_MARGIN_SECONDS;
+    if (lifetime > 0) {
+      tokens.set(cacheKey(auth, secrets), {
+        token: parsed.access_token,
+        expiresAt: now + lifetime * 1000,
+      });
+    }
+    return parsed.access_token;
+  }
+
+  /** The Authorization header; `cached` reports whether an OAuth2 token came from the cache. */
+  async function authorization(
+    settings: HttpOutSettings,
+    secrets: Secrets,
+    signal?: AbortSignal,
+  ): Promise<{ header?: string; cached: boolean }> {
+    const auth = settings.auth;
+    switch (auth.kind) {
+      case 'none':
+        return { cached: false };
+      case 'basic':
+        return {
+          header: `Basic ${Buffer.from(`${secrets.username}:${secrets.password}`).toString('base64')}`,
+          cached: false,
+        };
+      case 'bearer':
+        return { header: `Bearer ${secrets.token}`, cached: false };
+      case 'oauth2ClientCredentials': {
+        const hit = tokens.get(cacheKey(auth, secrets));
+        if (hit !== undefined && hit.expiresAt > deps.clock.now().getTime()) {
+          return { header: `Bearer ${hit.token}`, cached: true };
+        }
+        const token = await fetchToken(auth, secrets, settings.timeoutSeconds * 1000, signal);
+        return { header: `Bearer ${token}`, cached: false };
+      }
+    }
+  }
+
+  const forget = (settings: HttpOutSettings, secrets: Secrets) => {
+    if (settings.auth.kind === 'oauth2ClientCredentials') {
+      tokens.delete(cacheKey(settings.auth, secrets));
+    }
+  };
+
+  async function inboundChannel(tenantId: string, id: string): Promise<CompiledChannel> {
+    if (deps.sink === undefined || deps.config === undefined) {
+      throw new SpurError('CONFIG_INVALID', 'storeResponse needs a receive sink and config');
+    }
+    const channel = (await deps.config.current(tenantId)).channels.find((c) => c.id === id);
+    if (channel === undefined || channel.direction !== 'in') {
+      throw new SpurError('CONFIG_INVALID', 'responseChannelId is not an inbound channel', {
+        details: { responseChannelId: id },
+      });
+    }
+    return channel;
+  }
+
+  async function store(
+    ctx: ChannelCtx,
+    file: OutgoingFile,
+    settings: HttpOutSettings,
+    body: Buffer,
+  ): Promise<string> {
+    const channel = await inboundChannel(ctx.tenantId, settings.responseChannelId as string);
+    const artifactId = responseArtifactId(file.artifactId);
+    try {
+      const result = await (deps.sink as ReceiveSink).receive(
+        ctx.tenantId,
+        channel,
+        {
+          remoteId: artifactId,
+          name: `${file.filename}.response`,
+          size: body.length,
+          open: async () => Readable.from([body]),
+        },
+        { runId: ctx.runId, artifactId, signal: ctx.signal },
+      );
+      return result.artifactId;
+    } catch (error) {
+      // A repeat delivery (REQ-ENG-006): the first stored response is kept.
+      if (isSpurError(error) && error.code === 'CONFLICT') return artifactId;
+      throw error;
+    }
+  }
+
+  async function send(
+    ctx: ChannelCtx,
+    file: OutgoingFile,
+    settings: HttpOutSettings,
+    secrets: Secrets,
+  ): Promise<SendReceipt> {
+    requireSecrets(settings.auth, secrets);
+    const startedAt = ctx.clock.now();
+    const timeoutMs = settings.timeoutSeconds * 1000;
+    let refetched = false;
+    let attempt = 0;
+    for (;;) {
+      attempt += 1;
+      const auth = await authorization(settings, secrets, ctx.signal);
+      let response: Dispatcher.ResponseData;
+      try {
+        response = await request(settings.url, {
+          method: settings.method,
+          headers: {
+            ...settings.headers,
+            'content-type': settings.contentType,
+            'content-length': String(file.size),
+            'content-disposition': `attachment; filename="${file.filename.replace(/["\\\r\n]/g, '_')}"`,
+            ...(auth.header === undefined ? {} : { authorization: auth.header }),
+          },
+          body: await file.open(),
+          headersTimeout: timeoutMs,
+          bodyTimeout: timeoutMs,
+          signal: ctx.signal,
+          ...(deps.dispatcher === undefined ? {} : { dispatcher: deps.dispatcher }),
+        });
+      } catch (error) {
+        const code = codeOf(error);
+        const retry =
+          code !== undefined && RETRYABLE_CODES.has(code) && attempt <= settings.maxRetries;
+        ctx.logger.warn('http-out.attempt-failed', {
+          channelId: ctx.channel.id,
+          artifactId: file.artifactId,
+          attempt,
+          errorCode: code ?? 'unknown',
+          retry,
+        });
+        if (retry) {
+          await sleep(settings.retryDelaySeconds * 1000, ctx.signal);
+          continue;
+        }
+        throw toChannelError(transportError(error));
+      }
+
+      const status = response.statusCode;
+      const logData = { channelId: ctx.channel.id, artifactId: file.artifactId, attempt, status };
+      if (isSuccess(settings, status)) {
+        let body: Buffer | undefined;
+        if (settings.storeResponse) body = await readCapped(response.body, MAX_RESPONSE_BYTES);
+        else await drain(response.body);
+        const receipt: SendReceipt = {
+          remoteName: file.filename,
+          bytes: file.size,
+          startedAt,
+          completedAt: ctx.clock.now(),
+        };
+        if (body !== undefined) receipt.responseArtifactId = await store(ctx, file, settings, body);
+        ctx.logger.info('http-out.sent', logData);
+        return receipt;
+      }
+      const bytes = await drain(response.body);
+      ctx.logger.warn('http-out.refused', logData);
+      if (status === 401 && auth.cached && !refetched) {
+        refetched = true;
+        forget(settings, secrets);
+        continue;
+      }
+      if (status === 401 || status === 403) {
+        forget(settings, secrets);
+        throw new SpurError('CHANNEL_AUTH', 'The remote refused the credentials', {
+          details: { status },
+        });
+      }
+      if (status === 429 || status >= 500) {
+        if (attempt <= settings.maxRetries) {
+          await sleep(settings.retryDelaySeconds * 1000, ctx.signal);
+          continue;
+        }
+        throw new SpurError('CHANNEL_UNREACHABLE', 'The remote kept failing; retries exhausted', {
+          details: { status, attempts: attempt },
+        });
+      }
+      throw refusal(status, response.headers, bytes);
+    }
+  }
+
+  async function test(settings: HttpOutSettings, secrets: Secrets): Promise<ChannelTestResult> {
+    requireSecrets(settings.auth, secrets);
+    const timeoutMs = settings.timeoutSeconds * 1000;
+    if (settings.testProbe === 'token' && settings.auth.kind === 'oauth2ClientCredentials') {
+      await fetchToken(settings.auth, secrets, timeoutMs);
+    } else {
+      const auth = await authorization(settings, secrets);
+      let response: Dispatcher.ResponseData;
+      try {
+        response = await request(settings.url, {
+          method: settings.testProbe === 'OPTIONS' ? 'OPTIONS' : 'HEAD',
+          headers: {
+            ...settings.headers,
+            ...(auth.header === undefined ? {} : { authorization: auth.header }),
+          },
+          headersTimeout: timeoutMs,
+          bodyTimeout: timeoutMs,
+          ...(deps.dispatcher === undefined ? {} : { dispatcher: deps.dispatcher }),
+        });
+      } catch (error) {
+        throw toChannelError(transportError(error));
+      }
+      await drain(response.body);
+      const status = response.statusCode;
+      if (status === 401 || status === 403) {
+        forget(settings, secrets);
+        throw new SpurError('CHANNEL_AUTH', 'The remote refused the credentials', {
+          details: { status },
+        });
+      }
+      // Any other answer below 500 proves the endpoint is reachable (a HEAD may be 405).
+      if (status >= 500) {
+        throw new SpurError('CHANNEL_UNREACHABLE', 'The remote answered the probe with an error', {
+          details: { status },
+        });
+      }
+    }
+    return { ok: true, latencyMs: null, errorCode: null, message: null };
+  }
+
+  return {
+    type: HTTP_OUT_TYPE,
+    settings: httpOutSettingsSchema,
+    secretFields: httpOutSecretFields,
+    supportsRename: false,
+    send,
+    test,
+  };
+}

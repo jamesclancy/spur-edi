@@ -69,6 +69,8 @@ export interface SendReceipt {
    * (REQ-ENG-006: delivery is at least once, a repeat is skipped).
    */
   alreadyPresent?: boolean;
+  /** Artifact id of the stored response body (`http-out` with `storeResponse`, REQ-CH-009). */
+  responseArtifactId?: string;
 }
 
 /** Matches GraphQL `ChannelTestResult` in apps/api/schema.graphql. */

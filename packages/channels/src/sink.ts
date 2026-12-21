@@ -7,6 +7,12 @@ import type { IncomingFile } from './types.ts';
 
 export interface ReceiveOptions {
   runId: string;
+  /**
+   * Artifact id chosen by the caller, for example the UUIDv5 of an `http-in` Idempotency-Key
+   * (Q-052). The sink uses it for the file artifact; when an artifact with this id already
+   * exists the sink rejects with CONFLICT. Absent: the sink picks a new id. SPEC-Q-106
+   */
+  artifactId?: string;
   signal?: AbortSignal;
 }
 

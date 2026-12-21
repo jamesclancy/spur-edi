@@ -99,6 +99,9 @@ catalogs:
     typescript:
       specifier: 5.9.3
       version: 5.9.3
+    undici:
+      specifier: 8.14.1
+      version: 8.14.1
     uuid:
       specifier: 14.0.3
       version: 14.0.3
@@ -274,6 +277,12 @@ importers:
       '@spur/ports':
         specifier: workspace:*
         version: link:../ports
+      undici:
+        specifier: 'catalog:'
+        version: 8.14.1
+      uuid:
+        specifier: 'catalog:'
+        version: 14.0.3
       zod:
         specifier: 'catalog:'
         version: 4.6.7

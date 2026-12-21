@@ -26,6 +26,8 @@
   "dependencies": {
     "@spur/domain": "workspace:*",
     "@spur/ports": "workspace:*",
+    "undici": "catalog:",
+    "uuid": "catalog:",
     "zod": "catalog:"
   },
   "peerDependencies": {

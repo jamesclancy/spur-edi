@@ -61,6 +61,12 @@ export interface OutboundChannelHarness {
   secrets: Secrets;
   wrongSecrets: Secrets;
   unreachableSettings?: Record<string, unknown>;
+  /**
+   * False when the protocol cannot see whether a final name already exists (`http-out` posts
+   * to a URL), so the repeat-skip check of REQ-ENG-006 ("where the protocol allows") is
+   * skipped. Default true.
+   */
+  checksExisting?: boolean;
   /** Drives the remote outside the adapter. Names are relative to the target folder. */
   remote: {
     put(name: string, bytes: Uint8Array): Promise<void>;
@@ -312,7 +318,8 @@ export function describeOutboundChannel(
       );
     });
 
-    it('REQ-ENG-006 a repeat send to an existing final name of the same size is skipped', async () => {
+    it('REQ-ENG-006 a repeat send to an existing final name of the same size is skipped', async (ctx) => {
+      if (h.checksExisting === false) ctx.skip();
       const original = CONTRACT_BYTES.map((b) => 255 - b);
       await h.remote.put('ORDRSP_1.edi', original);
       const receipt = await send(outgoing('ORDRSP_1.edi', CONTRACT_BYTES));

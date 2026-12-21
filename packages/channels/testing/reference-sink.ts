@@ -45,7 +45,10 @@ export function createReferenceSink(deps: ReferenceSinkDeps): ReferenceSink {
         throw failure;
       }
       const now = deps.clock.now();
-      const id = newId(deps.clock);
+      const id = opts.artifactId ?? newId(deps.clock);
+      if (opts.artifactId !== undefined && (await deps.tracking.getArtifact(tenantId, id))) {
+        throw new SpurError('CONFLICT', 'Artifact already exists', { details: { artifactId: id } });
+      }
       const key = `t/${tenantId}/in/${now.getUTCFullYear()}/${pad(now.getUTCMonth() + 1)}/${pad(now.getUTCDate())}/${id}`;
       const ref = await deps.blobs.put(key, await file.open(), {
         tenantId,
