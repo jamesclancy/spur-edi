@@ -1,0 +1,12 @@
+[
+  {
+    "code": "ENVELOPE_INVALID",
+    "severity": "error",
+    "kind": "envelope.countMismatch",
+    "message": "The count in trailer IEA does not match the functional groups counted",
+    "recordId": "IEA",
+    "nodePath": "IEA[1]",
+    "segment": 18,
+    "offset": 392
+  }
+]

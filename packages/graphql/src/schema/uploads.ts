@@ -1,18 +1,11 @@
 import type { Role } from '@spur/domain';
 import { z } from 'zod';
 import { builder } from '../builder.ts';
-import { tenantIdOf } from '../context.ts';
+import { createStagedUpload, UPLOAD_PURPOSES } from '../uploads.ts';
 import { failed, mustGet, type UserErrorShape, vocabEnum } from './common.ts';
-import { presign, RunPayload, startRun } from './runs.ts';
+import { RunPayload, startRun } from './runs.ts';
 
-const UploadPurposeEnum = vocabEnum('UploadPurpose', [
-  'inbound',
-  'sample',
-  'mapping_test_input',
-  'mapping_test_expected',
-  'code_list_csv',
-  'config_bundle',
-]);
+const UploadPurposeEnum = vocabEnum('UploadPurpose', UPLOAD_PURPOSES);
 
 const PresignedUpload = builder
   .objectRef<{ uploadKey: string; url: string; expiresAt: string; headers: unknown }>(
@@ -50,13 +43,8 @@ builder.mutationFields((t) => ({
       purpose: t.arg({ type: UploadPurposeEnum, required: true }),
       filename: t.arg.string({ required: true, validate: { schema: filenameSchema } }),
     },
-    resolve: (_, { purpose, filename }, ctx) => {
-      // A stub key only: the Q-073 staging layout and resolveUploadKey are WP-513.
-      const stamp = ctx.clock.now().getTime();
-      const uploadKey = `uploads/${tenantIdOf(ctx)}/${purpose}/${stamp}-${filename}`;
-      const { url, expiresAt } = presign(ctx, uploadKey);
-      return { uploadKey, url, expiresAt, headers: { 'content-type': 'application/octet-stream' } };
-    },
+    // Q-073: a staging key in the caller's tenant; the filename is metadata only.
+    resolve: (_, { purpose, filename }, ctx) => createStagedUpload(ctx, purpose, filename),
   }),
   submitInbound: t.field({
     authScopes: { operator: true },

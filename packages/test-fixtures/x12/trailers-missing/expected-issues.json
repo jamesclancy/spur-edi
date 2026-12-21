@@ -1,0 +1,56 @@
+[
+  {
+    "code": "ENVELOPE_INVALID",
+    "severity": "error",
+    "message": "Transaction set has no SE trailer",
+    "recordId": "SE",
+    "segment": 8,
+    "offset": 232
+  },
+  {
+    "code": "ENVELOPE_INVALID",
+    "severity": "error",
+    "message": "Functional group has no GE trailer",
+    "recordId": "GE",
+    "segment": 8,
+    "offset": 232
+  },
+  {
+    "code": "ENVELOPE_INVALID",
+    "severity": "error",
+    "message": "Interchange has no IEA trailer",
+    "recordId": "IEA",
+    "segment": 8,
+    "offset": 232
+  },
+  {
+    "code": "PARSE_STRUCTURE",
+    "severity": "error",
+    "kind": "record.missing",
+    "message": "Mandatory record SE occurs 0 times, at least 1 required",
+    "recordId": "SE",
+    "nodePath": "FUNCTIONAL_GROUP[1]/TRANSACTION_SET[1]/SE[1]",
+    "segment": 7,
+    "offset": 226
+  },
+  {
+    "code": "PARSE_STRUCTURE",
+    "severity": "error",
+    "kind": "record.missing",
+    "message": "Mandatory record GE occurs 0 times, at least 1 required",
+    "recordId": "GE",
+    "nodePath": "FUNCTIONAL_GROUP[1]/GE[1]",
+    "segment": 7,
+    "offset": 226
+  },
+  {
+    "code": "PARSE_STRUCTURE",
+    "severity": "error",
+    "kind": "record.missing",
+    "message": "Mandatory record IEA occurs 0 times, at least 1 required",
+    "recordId": "IEA",
+    "nodePath": "IEA[1]",
+    "segment": 7,
+    "offset": 226
+  }
+]
