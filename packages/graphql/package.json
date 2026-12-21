@@ -1,0 +1,43 @@
+{
+  "name": "@spur/graphql",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Pothos schema builder, GraphQL types, stub resolvers and mock fixtures.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:contract": "node src/cli/schema-contract.ts",
+    "emit": "node src/cli/emit.ts"
+  },
+  "dependencies": {
+    "@pothos/core": "catalog:",
+    "@pothos/plugin-dataloader": "catalog:",
+    "@pothos/plugin-relay": "catalog:",
+    "@pothos/plugin-scope-auth": "catalog:",
+    "@pothos/plugin-zod": "catalog:",
+    "@spur/domain": "workspace:*",
+    "dataloader": "catalog:",
+    "graphql": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@graphql-inspector/core": "catalog:",
+    "@spur/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

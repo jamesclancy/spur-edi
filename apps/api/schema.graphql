@@ -1,0 +1,1010 @@
+"""ISO 8601 date and time in UTC, for example 2026-12-21T09:30:00Z."""
+scalar DateTime
+
+"""Any JSON value."""
+scalar JSON
+
+enum Role {
+  ADMIN
+  DEVELOPER
+  OPERATOR
+  VIEWER
+}
+
+enum Editype {
+  EDIFACT
+  X12
+  XML
+  JSON
+  CSV
+  FIXED
+  RAW
+}
+
+enum Direction {
+  IN
+  OUT
+}
+
+enum ArtifactKind {
+  FILE
+  DOCUMENT
+}
+
+enum ArtifactStage {
+  RECEIVED
+  PARSED
+  TRANSLATED
+  ENVELOPED
+  SENT
+}
+
+enum ArtifactStatus {
+  QUEUED
+  PROCESSING
+  OK
+  ERROR
+  DISCARDED
+  SUPERSEDED
+}
+
+enum AckState {
+  NONE
+  EXPECTED
+  ACCEPTED
+  PARTIAL
+  REJECTED
+  OVERDUE
+}
+
+enum RunTrigger {
+  SCHEDULE
+  EVENT
+  MANUAL
+  RETRY
+  REPROCESS
+  RESEND
+}
+
+enum Severity {
+  ERROR
+  WARNING
+}
+
+enum MappingVersionStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum RouteMode {
+  TRANSLATE
+  PASSTHROUGH
+}
+
+enum UnknownPartnerPolicy {
+  ERROR
+  ACCEPT
+}
+
+enum RunStatus {
+  RUNNING
+  OK
+  ERROR
+}
+
+enum EventLevel {
+  INFO
+  WARN
+  ERROR
+}
+
+enum ConfigChangeAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+enum GrammarStatus {
+  DRAFT
+  PUBLISHED
+  RETIRED
+}
+
+enum ImportMode {
+  MERGE
+  REPLACE
+}
+
+enum StatsBucket {
+  HOUR
+  DAY
+}
+
+enum UploadPurpose {
+  INBOUND
+  SAMPLE
+  MAPPING_TEST_INPUT
+  MAPPING_TEST_EXPECTED
+  CODE_LIST_CSV
+  CONFIG_BUNDLE
+}
+
+input ChannelInput {
+  id: ID
+  code: String!
+  name: String!
+  direction: Direction!
+  type: String!
+  settings: JSON!
+  scheduleCron: String
+  timezone: String
+  filenameTemplate: String
+  archive: Boolean
+  active: Boolean
+}
+
+input MappingDraftInput {
+  mappingId: ID
+  code: String!
+  name: String!
+  fromEditype: Editype!
+  fromMessageType: String!
+  toEditype: Editype!
+  toMessageType: String!
+  source: String!
+}
+
+input MappingTestCaseInput {
+  id: ID
+  mappingId: ID!
+  name: String!
+  inputUploadKey: String
+  expectedUploadKey: String
+  ctxFixture: JSON
+}
+
+input PartnerFilter {
+  search: String
+  active: Boolean
+  isSelf: Boolean
+  groupId: ID
+}
+
+input PartnerIdentifierInput {
+  standard: String!
+  qualifier: String!
+  value: String!
+}
+
+input PartnerInput {
+  id: ID
+  code: String!
+  name: String!
+  isSelf: Boolean
+  active: Boolean
+  ackSlaMinutes: Int
+  attributes: JSON
+  identifiers: [PartnerIdentifierInput!]
+}
+
+input PartnerGroupInput {
+  id: ID
+  code: String!
+  name: String!
+  memberIds: [ID!]!
+}
+
+input EnvelopeProfileInput {
+  id: ID
+  partnerId: ID
+  editype: Editype!
+  settings: JSON!
+}
+
+input RouteInboundInput {
+  channelId: ID!
+  editype: Editype
+  messageType: String
+  fixedFromPartnerId: ID
+  fixedToPartnerId: ID
+  unknownPartnerPolicy: UnknownPartnerPolicy!
+  seq: Int!
+}
+
+input RouteOutboundInput {
+  channelId: ID!
+  editype: Editype
+  messageType: String
+  toPartnerId: ID
+  toGroupId: ID
+  testIndicator: Boolean
+  envelopeProfileId: ID
+  mergePolicy: JSON!
+  seq: Int!
+}
+
+input RouteInput {
+  id: ID
+  code: String!
+  name: String!
+  mode: RouteMode!
+  active: Boolean
+  settings: JSON
+  inbound: [RouteInboundInput!]!
+  outbound: [RouteOutboundInput!]!
+}
+
+input ArtifactFilter {
+  kind: ArtifactKind
+  direction: Direction
+  stage: [ArtifactStage!]
+  status: [ArtifactStatus!]
+  partnerId: ID
+  routeId: ID
+  channelId: ID
+  messageType: String
+  businessRef: String
+  controlRef: String
+  filename: String
+  test: Boolean
+  ackState: [AckState!]
+  from: DateTime!
+  to: DateTime!
+}
+
+input RunFilter {
+  trigger: [RunTrigger!]
+  status: [RunStatus!]
+  routeId: ID
+  from: DateTime
+  to: DateTime
+}
+
+input AuditFilter {
+  entityType: String
+  entityId: ID
+  actorId: ID
+  action: String
+  from: DateTime
+  to: DateTime
+}
+
+input ConfigScopeInput {
+  all: Boolean
+  partnerIds: [ID!]
+  channelIds: [ID!]
+  routeIds: [ID!]
+  ruleIds: [ID!]
+  grammarIds: [ID!]
+  mappingIds: [ID!]
+  codeListIds: [ID!]
+}
+
+input RuleFilter {
+  fromEditype: Editype
+  fromMessageType: String
+  mappingId: ID
+  partnerId: ID
+  active: Boolean
+}
+
+input TranslationRuleInput {
+  id: ID
+  fromEditype: Editype!
+  fromMessageType: String!
+  alt: String
+  fromPartnerId: ID
+  fromGroupId: ID
+  toPartnerId: ID
+  toGroupId: ID
+  mappingId: ID!
+  pinnedVersionId: ID
+  priority: Int
+  active: Boolean
+}
+
+input ResolveTranslationInput {
+  fromEditype: Editype!
+  fromMessageType: String!
+  alt: String
+  fromPartnerId: ID
+  toPartnerId: ID
+}
+
+input GrammarInput {
+  id: ID
+  editype: Editype!
+  messageType: String!
+  extendsId: ID
+  body: JSON!
+}
+
+input CodeListEntryInput {
+  key: String!
+  values: JSON!
+}
+
+input CodeListInput {
+  id: ID
+  code: String!
+  name: String!
+  columns: [String!]!
+  entries: [CodeListEntryInput!]
+}
+
+"""A validation problem with mutation input (REQ-API-004)."""
+type UserError {
+  field: [String!]
+  code: String!
+  message: String!
+}
+
+type DeletePayload {
+  deletedId: ID
+  errors: [UserError!]!
+}
+
+type Channel {
+  id: ID!
+  code: String!
+  name: String!
+  direction: Direction!
+  type: String!
+  settings: JSON!
+
+  """Whether a secret is stored. Secrets are never returned (REQ-CH-004)."""
+  hasSecret: Boolean!
+  scheduleCron: String
+  timezone: String
+  filenameTemplate: String
+  archive: Boolean!
+  active: Boolean!
+  lastSuccessAt: DateTime
+}
+
+type ChannelPayload {
+  channel: Channel
+  errors: [UserError!]!
+}
+
+"""Outcome of a connection test (REQ-CH-005)."""
+type ChannelTestResult {
+  ok: Boolean!
+  latencyMs: Int
+  errorCode: String
+  message: String
+}
+
+type ValidationIssue {
+  code: String!
+  severity: Severity!
+  message: String!
+  recordId: String
+  path: String
+  fieldAddr: String
+  line: Int
+  byteOffset: Int
+}
+
+type ArtifactError {
+  code: String!
+  message: String!
+  severity: Severity!
+  retryable: Boolean!
+  help: String
+  tenantCode: String
+  details: JSON
+}
+
+type ScriptError {
+  code: String!
+  message: String!
+  file: String
+  line: Int
+  column: Int
+}
+
+type MappingVersion {
+  id: ID!
+  version: Int!
+  status: MappingVersionStatus!
+  source: String!
+  sdkVersion: String!
+  sourceHash: String!
+  notes: String
+  createdBy: User
+  createdAt: DateTime!
+}
+
+type MappingTestCase {
+  id: ID!
+  name: String!
+  ctxFixture: JSON!
+}
+
+type Mapping {
+  id: ID!
+  code: String!
+  name: String!
+  fromEditype: Editype!
+  fromMessageType: String!
+  toEditype: Editype!
+  toMessageType: String!
+  currentVersion: MappingVersion
+  draft: MappingVersion
+  versions: [MappingVersion!]!
+  testCases: [MappingTestCase!]!
+}
+
+type MappingPayload {
+  mapping: Mapping
+  errors: [UserError!]!
+}
+
+type MappingTestCasePayload {
+  testCase: MappingTestCase
+  errors: [UserError!]!
+}
+
+type MappingTestCaseResult {
+  testCase: MappingTestCase!
+  passed: Boolean!
+  diff: String
+  error: ScriptError
+}
+
+"""Results of running a mapping against its test cases (REQ-SCR-011)."""
+type MappingTestReport {
+  passed: Int!
+  failed: Int!
+  cases: [MappingTestCaseResult!]!
+}
+
+type PartnerIdentifier {
+  id: ID!
+  standard: String!
+  qualifier: String!
+  value: String!
+}
+
+type Partner {
+  id: ID!
+  code: String!
+  name: String!
+  isSelf: Boolean!
+  active: Boolean!
+  ackSlaMinutes: Int
+  attributes: JSON!
+  identifiers: [PartnerIdentifier!]!
+  groups: [PartnerGroup!]!
+  envelopeProfiles: [EnvelopeProfile!]!
+}
+
+type PartnerGroup {
+  id: ID!
+  code: String!
+  name: String!
+  members: [Partner!]!
+}
+
+type EnvelopeProfile {
+  id: ID!
+  partner: Partner
+  editype: Editype!
+  settings: JSON!
+}
+
+type PartnerEdge {
+  node: Partner!
+  cursor: String!
+}
+
+type PartnerConnection {
+  pageInfo: PageInfo!
+  edges: [PartnerEdge!]!
+}
+
+type PartnerPayload {
+  partner: Partner
+  errors: [UserError!]!
+}
+
+type PartnerGroupPayload {
+  partnerGroup: PartnerGroup
+  errors: [UserError!]!
+}
+
+type EnvelopeProfilePayload {
+  envelopeProfile: EnvelopeProfile
+  errors: [UserError!]!
+}
+
+type Route {
+  id: ID!
+  code: String!
+  name: String!
+  mode: RouteMode!
+  active: Boolean!
+  settings: JSON!
+  inbound: [RouteInbound!]!
+  outbound: [RouteOutbound!]!
+}
+
+type RouteInbound {
+  id: ID!
+  channel: Channel!
+
+  """Null means auto-detect (section 8, Q-011)."""
+  editype: Editype
+  messageType: String
+  fixedFromPartner: Partner
+  fixedToPartner: Partner
+  unknownPartnerPolicy: UnknownPartnerPolicy!
+  seq: Int!
+}
+
+type RouteOutbound {
+  id: ID!
+  channel: Channel!
+  editype: Editype
+  messageType: String
+  toPartner: Partner
+  toGroup: PartnerGroup
+  testIndicator: Boolean
+  envelopeProfile: EnvelopeProfile
+  mergePolicy: JSON!
+  seq: Int!
+}
+
+type RoutePayload {
+  route: Route
+  errors: [UserError!]!
+}
+
+type DryRunOutput {
+  editype: Editype!
+  messageType: String
+  toPartner: Partner
+  channel: Channel
+  filename: String
+  preview: String
+}
+
+type DryRunResult {
+  ok: Boolean!
+  documents: Int!
+  outputs: [DryRunOutput!]!
+  issues: [ValidationIssue!]!
+  error: ArtifactError
+}
+
+type RunCounts {
+  pending: Int!
+  ok: Int!
+  error: Int!
+}
+
+type Run {
+  id: ID!
+  trigger: RunTrigger!
+  status: RunStatus!
+  route: Route
+  startedAt: DateTime!
+  endedAt: DateTime
+  counts: RunCounts!
+}
+
+type ArtifactEvent {
+  at: DateTime!
+  level: EventLevel!
+  code: String
+  message: String!
+  data: JSON
+}
+
+type Artifact {
+  id: ID!
+  kind: ArtifactKind!
+  direction: Direction!
+  stage: ArtifactStage!
+  status: ArtifactStatus!
+  editype: Editype
+  messageType: String
+  fromPartner: Partner
+  toPartner: Partner
+  businessRef: String
+  controlRef: String
+  test: Boolean!
+  filename: String
+  byteSize: Int
+  route: Route
+  channel: Channel
+  run: Run!
+  mappingVersion: MappingVersion
+  error: ArtifactError
+  ackState: AckState!
+  ackDueAt: DateTime
+  parents: [Artifact!]!
+  children: [Artifact!]!
+  events: [ArtifactEvent!]!
+
+  """Presigned for 5 minutes; every call is audited (REQ-API-005)."""
+  downloadUrl: String!
+
+  """Documents only."""
+  tree: JSON
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type TraceEdge {
+  parentId: ID!
+  childId: ID!
+}
+
+type Trace {
+  root: Artifact!
+  nodes: [Artifact!]!
+  edges: [TraceEdge!]!
+}
+
+type RunPayload {
+  run: Run
+  errors: [UserError!]!
+}
+
+type BulkPayload {
+  affected: Int!
+  errors: [UserError!]!
+}
+
+type User {
+  id: ID!
+  email: String!
+  name: String
+}
+
+type Tenant {
+  id: ID!
+  slug: String!
+  name: String!
+}
+
+type Membership {
+  tenant: Tenant!
+  user: User!
+  role: Role!
+}
+
+type Me {
+  user: User!
+  memberships: [Membership!]!
+}
+
+type ApiKey {
+  id: ID!
+  name: String!
+  scopes: [String!]!
+  createdBy: User
+  lastUsedAt: DateTime
+  revokedAt: DateTime
+}
+
+"""
+A new API key. The secret is shown only in this response (REQ-SEC-005).
+"""
+type ApiKeySecret {
+  apiKey: ApiKey
+  secret: String
+  errors: [UserError!]!
+}
+
+type AuditEvent {
+  id: ID!
+  actor: User
+  action: String!
+  entityType: String!
+  entityId: ID
+  before: JSON
+  after: JSON
+  at: DateTime!
+}
+
+type ConfigBundle {
+  id: ID!
+  version: Int!
+  manifest: JSON!
+  sourceEnv: String
+  createdBy: User
+  createdAt: DateTime!
+  downloadUrl: String!
+}
+
+type ConfigChange {
+  entityType: String!
+  code: String!
+  action: ConfigChangeAction!
+  before: JSON
+  after: JSON
+}
+
+type ConfigDiff {
+  diffHash: String!
+  changes: [ConfigChange!]!
+}
+
+type MembershipPayload {
+  membership: Membership
+  errors: [UserError!]!
+}
+
+type ConfigBundlePayload {
+  bundle: ConfigBundle
+  errors: [UserError!]!
+}
+
+type TranslationRule {
+  id: ID!
+  fromEditype: Editype!
+  fromMessageType: String!
+  alt: String!
+  fromPartner: Partner
+  fromGroup: PartnerGroup
+  toPartner: Partner
+  toGroup: PartnerGroup
+  mapping: Mapping!
+  pinnedVersion: MappingVersion
+  priority: Int!
+  active: Boolean!
+}
+
+type TranslationRulePayload {
+  translationRule: TranslationRule
+  errors: [UserError!]!
+}
+
+type TranslationCandidate {
+  rule: TranslationRule!
+  score: Int!
+}
+
+"""
+Which translation rule fires for the given inputs, and why (REQ-PRT-011).
+"""
+type TranslationResolution {
+  rule: TranslationRule
+  score: Int
+  candidates: [TranslationCandidate!]!
+  errorCode: String
+}
+
+type Grammar {
+  id: ID!
+  editype: Editype!
+  messageType: String!
+  version: Int!
+  status: GrammarStatus!
+
+  """True for a shared grammar pack."""
+  shared: Boolean!
+  extends: Grammar
+  title: String
+  description: String
+  body: JSON!
+  checksum: String!
+}
+
+type GrammarPayload {
+  grammar: Grammar
+  errors: [UserError!]!
+}
+
+type ParseResult {
+  ok: Boolean!
+  documents: Int!
+  tree: JSON
+  issues: [ValidationIssue!]!
+}
+
+type CodeListEntry {
+  key: String!
+  values: JSON!
+}
+
+type CodeListEntryEdge {
+  node: CodeListEntry!
+  cursor: String!
+}
+
+type CodeListEntryConnection {
+  pageInfo: PageInfo!
+  edges: [CodeListEntryEdge!]!
+}
+
+type CodeList {
+  id: ID!
+  code: String!
+  name: String!
+  columns: [String!]!
+  updatedAt: DateTime!
+  entries(search: String, first: Int, after: String): CodeListEntryConnection!
+}
+
+type CodeListPayload {
+  codeList: CodeList
+  errors: [UserError!]!
+}
+
+type Counter {
+  key: String!
+
+  """Decimal digits; a counter may exceed the 32-bit Int range (Q-011)."""
+  value: String!
+}
+
+type CounterPayload {
+  counter: Counter
+  errors: [UserError!]!
+}
+
+type StatsTotals {
+  filesReceived: Int!
+  documents: Int!
+  filesSent: Int!
+  errors: Int!
+  ackOverdue: Int!
+}
+
+type StatsPoint {
+  at: DateTime!
+  filesReceived: Int!
+  documents: Int!
+  filesSent: Int!
+  errors: Int!
+}
+
+type StatsCount {
+  key: String!
+  count: Int!
+}
+
+type Stats {
+  from: DateTime!
+  to: DateTime!
+  bucket: StatsBucket!
+  totals: StatsTotals!
+  series: [StatsPoint!]!
+  errorsByCode: [StatsCount!]!
+}
+
+"""A presigned upload URL valid for 5 minutes (REQ-API-005)."""
+type PresignedUpload {
+  uploadKey: String!
+  url: String!
+  expiresAt: DateTime!
+  headers: JSON!
+}
+
+type ArtifactEdge {
+  node: Artifact!
+  cursor: String!
+}
+
+type PageInfo {
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+  endCursor: String
+}
+
+type ArtifactConnection {
+  pageInfo: PageInfo!
+  edges: [ArtifactEdge!]!
+}
+
+type RunEdge {
+  node: Run!
+  cursor: String!
+}
+
+type RunConnection {
+  pageInfo: PageInfo!
+  edges: [RunEdge!]!
+}
+
+type AuditEventEdge {
+  node: AuditEvent!
+  cursor: String!
+}
+
+type AuditEventConnection {
+  pageInfo: PageInfo!
+  edges: [AuditEventEdge!]!
+}
+
+type MembershipEdge {
+  node: Membership!
+  cursor: String!
+}
+
+type MembershipConnection {
+  pageInfo: PageInfo!
+  edges: [MembershipEdge!]!
+}
+
+type Query {
+  channels(direction: Direction): [Channel!]!
+
+  """Fixed outbound IP addresses partners can allow-list."""
+  egressAddresses: [String!]!
+  mappings(search: String): [Mapping!]!
+  mapping(id: ID!): Mapping
+  partners(filter: PartnerFilter, first: Int, after: String): PartnerConnection!
+  partner(id: ID!): Partner
+  routes: [Route!]!
+
+  """Reads the search index (REQ-API-011)."""
+  artifacts(filter: ArtifactFilter!, first: Int, after: String): ArtifactConnection!
+
+  """Reads the tracking store (REQ-API-011)."""
+  artifact(id: ID!): Artifact
+
+  """The lineage of an artifact from the tracking store (REQ-API-011)."""
+  trace(artifactId: ID!): Trace!
+  runs(filter: RunFilter, first: Int, after: String): RunConnection!
+  run(id: ID!): Run
+  me: Me!
+  auditEvents(filter: AuditFilter, first: Int, after: String): AuditEventConnection!
+
+  """Members of the caller's tenant."""
+  members(first: Int, after: String): MembershipConnection!
+  apiKeys: [ApiKey!]!
+  configBundles: [ConfigBundle!]!
+  translationRules(filter: RuleFilter): [TranslationRule!]!
+  resolveTranslation(input: ResolveTranslationInput!): TranslationResolution!
+  grammars(editype: Editype, search: String): [Grammar!]!
+  grammar(id: ID!): Grammar
+  codeLists: [CodeList!]!
+  codeList(id: ID!): CodeList
+  counters(prefix: String): [Counter!]!
+
+  """Counts from the search index (REQ-API-011)."""
+  stats(from: DateTime!, to: DateTime!, bucket: StatsBucket!): Stats!
+}
+
+type Mutation {
+  upsertChannel(input: ChannelInput!): ChannelPayload!
+  setChannelSecret(channelId: ID!, secret: JSON!): ChannelPayload!
+  testChannel(id: ID!): ChannelTestResult!
+  saveMappingDraft(input: MappingDraftInput!): MappingPayload!
+  upsertMappingTestCase(input: MappingTestCaseInput!): MappingTestCasePayload!
+  testMapping(mappingId: ID!, draft: Boolean!): MappingTestReport!
+  publishMapping(mappingId: ID!, notes: String, overrideReason: String): MappingPayload!
+  upsertPartner(input: PartnerInput!): PartnerPayload!
+  deletePartner(id: ID!): DeletePayload!
+  upsertPartnerGroup(input: PartnerGroupInput!): PartnerGroupPayload!
+  upsertEnvelopeProfile(input: EnvelopeProfileInput!): EnvelopeProfilePayload!
+  upsertRoute(input: RouteInput!): RoutePayload!
+  dryRunRoute(routeId: ID!, uploadKey: String!): DryRunResult!
+  runRoute(routeId: ID!): RunPayload!
+  retryArtifacts(ids: [ID!]!): RunPayload!
+  reprocessArtifacts(ids: [ID!]!): RunPayload!
+  resendArtifacts(ids: [ID!]!, channelId: ID): RunPayload!
+  discardArtifacts(ids: [ID!]!, reason: String!): BulkPayload!
+  exportConfig(scope: ConfigScopeInput!): ConfigBundlePayload!
+  previewConfigImport(uploadKey: String!): ConfigDiff!
+  applyConfigImport(uploadKey: String!, expectedDiffHash: String!): RunPayload!
+  inviteUser(email: String!, role: Role!): MembershipPayload!
+  setRole(userId: ID!, role: Role!): MembershipPayload!
+  createApiKey(name: String!, scopes: [String!]!): ApiKeySecret!
+  revokeApiKey(id: ID!): DeletePayload!
+  upsertTranslationRule(input: TranslationRuleInput!): TranslationRulePayload!
+  saveGrammarDraft(input: GrammarInput!): GrammarPayload!
+  publishGrammar(id: ID!): GrammarPayload!
+  parseSample(grammarId: ID!, uploadKey: String!): ParseResult!
+  upsertCodeList(input: CodeListInput!): CodeListPayload!
+  importCodeListCsv(codeListId: ID!, uploadKey: String!, mode: ImportMode!): CodeListPayload!
+  resetCounter(key: String!, value: Int!, confirm: String!): CounterPayload!
+  createUpload(purpose: UploadPurpose!, filename: String!): PresignedUpload!
+  submitInbound(channelId: ID!, uploadKey: String!): RunPayload!
+}
