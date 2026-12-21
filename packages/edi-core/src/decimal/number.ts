@@ -66,18 +66,22 @@ export function parseR(text: string, spec: NumericFieldSpec = {}): Decimal {
   return new Decimal(`${sign === '-' ? '-' : ''}${plain}`);
 }
 
+/**
+ * A plain decimal string: optional sign, digits with an optional `.` fraction, optional exponent.
+ * decimal.js would also read `0x`, `0b` and `0o` prefixes, `Infinity` and `NaN`; those are refused.
+ */
+const DECIMAL_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
 function toDecimal(value: Decimal | string, type: EdiNumericType): Decimal {
   if (typeof value !== 'string') {
     if (!value.isFinite()) throw invalid(type, 'not a finite number');
     return value;
   }
-  try {
-    const d = new Decimal(value);
-    if (d.isFinite()) return d;
-  } catch {
-    // Fall through to the FIELD_INVALID below.
-  }
-  throw invalid(type, 'not a number');
+  if (!DECIMAL_TEXT.test(value)) throw invalid(type, 'not a decimal number');
+  const d = new Decimal(value);
+  // An exponent past decimal.js's range overflows to Infinity.
+  if (!d.isFinite()) throw invalid(type, 'not a finite number');
+  return d;
 }
 
 function padDigits(digits: string, spec: NumericFieldSpec, type: EdiNumericType, extra = 0) {
@@ -104,8 +108,8 @@ export function formatN(value: Decimal | string, spec: NumericFieldSpec = {}): E
 
 /**
  * Writes an `R` field with the grammar's decimal mark: exactly `decimals` places when set (a value
- * with more places is `FIELD_INVALID`), otherwise as few as needed; leading zeros pad the integer
- * part up to `min` digits (sign and decimal mark are not counted).
+ * with more places is `FIELD_INVALID`), otherwise as few as needed; leading zeros are added until
+ * the integer and fraction digits together reach `min` (sign and decimal mark are not counted).
  */
 export function formatR(value: Decimal | string, spec: NumericFieldSpec = {}): EdiDecimal {
   const d = toDecimal(value, 'R');

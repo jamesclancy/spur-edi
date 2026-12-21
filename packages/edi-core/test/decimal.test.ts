@@ -98,6 +98,26 @@ describe('R fields with the decimal mark (WP-103 AC5)', () => {
     expect(() => formatR('twelve')).toThrow(fieldInvalid);
   });
 
+  it('REQ-GRM-010 hex, binary and octal strings are FIELD_INVALID when formatting, not converted', () => {
+    for (const bad of ['0x10', '0X10', '0b101', '0B101', '0o17', '0O17', '-0x10', '0x1.8p1']) {
+      expect(() => formatN(bad)).toThrow(fieldInvalid);
+      expect(() => formatR(bad)).toThrow(fieldInvalid);
+      expect(() => formatNumeric('N', bad)).toThrow(fieldInvalid);
+      expect(() => formatNumeric('R', bad)).toThrow(fieldInvalid);
+    }
+  });
+
+  it('REQ-GRM-010 formatting accepts only plain decimal strings, with an optional exponent', () => {
+    for (const bad of [' 1', '1 ', '1_000', '+-1', 'e5', '1e', '.', '-', 'NaN', '-Infinity']) {
+      expect(() => formatR(bad)).toThrow(fieldInvalid);
+    }
+    expect(formatR('+1.50')).toBe('1.5');
+    expect(formatR('-.5')).toBe('-0.5');
+    expect(formatR('5.')).toBe('5');
+    expect(formatN('1.5E+2')).toBe('150');
+    expect(() => formatR('1e9000000000000001')).toThrow(fieldInvalid);
+  });
+
   it('REQ-GRM-010 parseNumeric and formatNumeric dispatch on the field type', () => {
     expect(parseNumeric('N', '150', { decimals: 2 }).toString()).toBe('1.5');
     expect(parseNumeric('R', '1,5', { decimalMark: ',' }).toString()).toBe('1.5');
