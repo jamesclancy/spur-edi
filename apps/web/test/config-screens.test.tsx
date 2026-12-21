@@ -251,6 +251,31 @@ describe('REQ-CH-005 test connection (AC5)', () => {
     expect(await screen.findByText('CHANNEL_AUTH: No secret is set')).toBeTruthy();
   });
 
+  it('REQ-CH-005 a refresh of the list does not erase a test result', async () => {
+    responses.TestChannel = {
+      testChannel: { ok: true, latencyMs: 42, errorCode: null, message: null },
+    };
+    const admin: Role = 'ADMIN';
+    const view = (channels: ChannelRow[]) => (
+      <TenantProviders tenant="acme" role={admin}>
+        <ChannelsScreen
+          channels={channels}
+          egressAddresses={['203.0.113.10']}
+          schemas={schemas.channels}
+        />
+      </TenantProviders>
+    );
+    const { rerender } = render(view([sftp]));
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Test connection for GLOBEX-SFTP' }));
+    expect(await screen.findByText('Connected in 42 ms')).toBeTruthy();
+    // router.refresh() delivers new props: the row now has a secret.
+    rerender(view([{ ...sftp, hasSecret: true }]));
+    expect(screen.getByText('Set')).toBeTruthy();
+    expect(screen.getByText('Connected in 42 ms')).toBeTruthy();
+  });
+
   it('REQ-ARC-004 shows the egress IP addresses', () => {
     renderChannels('VIEWER');
     expect(screen.getByRole('region', { name: 'Egress IP addresses' }).textContent).toContain(

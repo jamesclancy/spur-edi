@@ -36,6 +36,11 @@ type Dialog =
 export function ChannelsScreen({ channels, egressAddresses, schemas }: ChannelsScreenProps) {
   const canEdit = useCan('editConfig');
   const [dialog, setDialog] = useState<Dialog>(null);
+  // Test results live here, keyed by channel id, not in the row: the table re-creates its cells on
+  // every render (a router.refresh() after a save, a dialog opening), which would drop row state
+  // and lose a result the user is still waiting for.
+  const [tests, setTests] = useState<Record<string, TestState>>({});
+  const setTest = (id: string, state: TestState) => setTests((prev) => ({ ...prev, [id]: state }));
   const close = () => setDialog(null);
   const types = [...new Set(schemas.map((s) => s.type))];
   return (
@@ -104,7 +109,11 @@ export function ChannelsScreen({ channels, egressAddresses, schemas }: ChannelsS
                     </RoleGate>
                   )}
                   <RoleGate capability="editConfig">
-                    <TestConnection channel={channel} />
+                    <TestConnection
+                      channel={channel}
+                      state={tests[channel.id] ?? null}
+                      onChange={(state) => setTest(channel.id, state)}
+                    />
                   </RoleGate>
                 </div>
               );
@@ -286,15 +295,27 @@ type TestResult = {
   message: string | null;
 };
 
-/** `testChannel` (REQ-CH-005): latency on success, the typed error code and message otherwise. */
-function TestConnection({ channel, disabled }: { channel: ChannelRow; disabled?: boolean }) {
+type TestState = TestResult | 'running';
+
+/**
+ * `testChannel` (REQ-CH-005): latency on success, the typed error code and message otherwise. The
+ * state is owned by the screen so a re-render of the row cannot erase it.
+ */
+function TestConnection({
+  channel,
+  state,
+  onChange: setState,
+}: {
+  channel: ChannelRow;
+  state: TestState | null;
+  onChange(state: TestState): void;
+}) {
   const { send } = useConfigClient();
-  const [state, setState] = useState<TestResult | 'running' | null>(null);
   return (
     <span className="inline-flex items-center gap-2">
       <Button
         variant="secondary"
-        disabled={disabled || state === 'running'}
+        disabled={state === 'running'}
         aria-label={`Test connection for ${channel.code}`}
         onClick={async () => {
           setState('running');

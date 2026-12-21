@@ -87,6 +87,8 @@ test('REQ-CH-005 test connection shows the typed error, then latency once a secr
   await password.fill('e2e-secret');
   await page.getByRole('dialog').getByRole('button', { name: 'Set secret' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
+  // Wait for the refresh after the save, so the test hits the channel with its secret stored.
+  await expect(sftp.getByRole('cell', { name: 'Set', exact: true })).toBeVisible();
   await sftp.getByRole('button', { name: 'Test connection for SFTP-IN' }).click();
   await expect(sftp.getByRole('status')).toHaveText('Connected in 42 ms');
   await expect(page.getByRole('region', { name: 'Egress IP addresses' })).toContainText(
