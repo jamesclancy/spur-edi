@@ -1,2 +1,5 @@
+export * from './codec.ts';
+export * from './issues.ts';
 export * from './path/index.ts';
+export * from './structure/index.ts';
 export * from './tree/index.ts';
