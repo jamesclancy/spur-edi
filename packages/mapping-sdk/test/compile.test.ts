@@ -31,21 +31,8 @@ function compile(files: string[]): { options: ts.CompilerOptions; errors: string
 }
 
 describe('mapping SDK type tests', () => {
-  // SPEC-Q-021: TypeScript narrows after a `never` call only when the callee's identifiers carry
-  // explicit type annotations; the example's `ctx` is contextually typed, so `qty` stays nullable
-  // on the two lines after `ctx.fail`. Those two diagnostics are pinned; any other error fails.
-  it('section-10 AC2 verbatim example compiles against SDK except the Q-021 narrowing gap', () => {
+  it('section-10 AC2 AC5 verbatim example compiles against SDK with no errors', () => {
     const { options, errors } = compile(['test/examples/orders-to-json.ts']);
-    expect(options.strict).toBe(true);
-    expect(options.noUncheckedIndexedAccess).toBe(true);
-    expect(errors.map((e) => e.replace(/^.*\/test\//, 'test/'))).toEqual([
-      "test/examples/orders-to-json.ts:21 'qty' is possibly 'null'.",
-      "test/examples/orders-to-json.ts:22 'qty' is possibly 'null'.",
-    ]);
-  });
-
-  it('section-10 AC2 example with the Q-021 edit compiles with no errors', () => {
-    const { options, errors } = compile(['test/examples/orders-to-json.q021.ts']);
     expect(options.strict).toBe(true);
     expect(options.noUncheckedIndexedAccess).toBe(true);
     expect(errors).toEqual([]);

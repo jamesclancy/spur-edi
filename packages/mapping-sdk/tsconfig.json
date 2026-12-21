@@ -8,5 +8,5 @@
     "types": []
   },
   "include": ["index.d.ts", "test", "vitest.config.ts", "vitest.contract.config.ts"],
-  "exclude": ["test/contract/fixtures", "test/examples/orders-to-json.ts"]
+  "exclude": ["test/contract/fixtures"]
 }
