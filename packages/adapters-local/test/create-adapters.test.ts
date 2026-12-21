@@ -15,6 +15,7 @@ describe('REQ-ARC-002 createAdapters', () => {
         'schedules',
         'secrets',
         'tokens',
+        'tracking',
       ].sort(),
     );
     for (const adapter of Object.values(set)) expect(adapter).toBeTypeOf('object');
@@ -56,7 +57,9 @@ describe('REQ-ARC-002 createAdapters', () => {
     expect(() => createAdapters('local', {})).toThrow(
       expect.objectContaining({
         code: 'CONFIG_INVALID',
-        message: expect.stringMatching(/TrackingStore \(WP-010\).*SearchIndex \(WP-011\).*WP-313/),
+        message: expect.stringMatching(
+          /TrackingStore on DynamoDB Local.*SearchIndex \(WP-011\).*WP-313/,
+        ),
       }),
     );
     expect(() => createAdapters('aws', {})).toThrow(/WP-604/);

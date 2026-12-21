@@ -11,9 +11,10 @@ import { MemoryJobQueue } from './queue-memory.ts';
 import { MemoryScheduleStore } from './schedule.ts';
 import { EnvFileSecretStore, MemorySecretStore } from './secrets.ts';
 import { StaticTokenVerifier, staticTokensSchema } from './token-static.ts';
+import { createMemoryTrackingStore } from './tracking-memory.ts';
 
 /** Ports that later work packages add adapters for. */
-export type DeferredPort = 'tracking' | 'search' | 'scripts';
+export type DeferredPort = 'search' | 'scripts';
 
 /** Every port this package covers (REQ-ARC-002). */
 export type LocalAdapterSet = Omit<AdapterSet, DeferredPort>;
@@ -58,7 +59,7 @@ export function parseAdapterEnv(env: Record<string, string | undefined>): Adapte
 
 const MISSING: Record<Exclude<Runtime, 'memory'>, string[]> = {
   local: [
-    'TrackingStore (WP-010)',
+    'TrackingStore on DynamoDB Local (adapters-aws, wiring with WP-313)',
     'SearchIndex (WP-011)',
     'ScriptRuntime (WP-202)',
     'BlobStore and JobQueue for the local S3 and SQS containers (WP-313)',
@@ -108,6 +109,7 @@ export function createAdapters(
     blobs: new MemoryBlobStore({ clock, presignBaseUrl: config.SPUR_PRESIGN_BASE_URL }),
     queue,
     consumer: queue,
+    tracking: createMemoryTrackingStore({ clock }),
     configSnapshots: new MemoryConfigSnapshots(),
     schedules: new MemoryScheduleStore(),
     secrets: new MemorySecretStore({ logger }),

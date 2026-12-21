@@ -1,0 +1,273 @@
+import * as fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_RETENTION, encodeArtifact } from '../src/codecs/index.ts';
+import {
+  ackDueBucket,
+  ackDueShard,
+  INDEX_NAMES,
+  ITEM_TYPES,
+  indexKeys,
+  indexPk,
+  keys,
+  leaseShard,
+  parseIndexPk,
+  parseItemKey,
+  prefixes,
+  stableHash,
+  tenantPrefix,
+} from '../src/keys.ts';
+
+const T = '0190a000-0000-7000-8000-000000000001';
+const A = '0190a000-0000-7000-8000-0000000000a1';
+const C = '0190a000-0000-7000-8000-0000000000c1';
+const R = '0190a000-0000-7000-8000-0000000000f1';
+const B = '0190a000-0000-7000-8000-0000000000b1';
+const SHA = 'ab'.repeat(32);
+
+// Expected keys copied from the section 7 tables, with the placeholders filled in.
+const GOLDEN_ITEMS = {
+  artifact: [keys.artifact(T, A), { PK: `T#${T}#A#${A}`, SK: 'META' }],
+  childLink: [keys.childLink(T, A, C), { PK: `T#${T}#A#${A}`, SK: `C#${C}` }],
+  event: [
+    keys.event(T, A, '2026-12-21T12:00:00.000Z', 3),
+    { PK: `T#${T}#A#${A}`, SK: 'E#2026-12-21T12:00:00.000Z#000003' },
+  ],
+  run: [keys.run(T, R), { PK: `T#${T}#R#${R}`, SK: 'META' }],
+  runCounterShard: [keys.runCounterShard(T, R, 7), { PK: `T#${T}#R#${R}`, SK: 'N#07' }],
+  mergeBatch: [keys.mergeBatch(T, 'mk1', B), { PK: `T#${T}#MB#mk1`, SK: `B#${B}` }],
+  mergeMember: [keys.mergeMember(T, 'mk1', B, A), { PK: `T#${T}#MB#mk1`, SK: `M#${B}#${A}` }],
+  counter: [keys.counter(T, 'invoice-2026'), { PK: `T#${T}#CTR#invoice-2026`, SK: 'META' }],
+  counterAllocation: [
+    keys.counterAllocation(T, A, 'invoice-2026', 2),
+    { PK: `T#${T}#A#${A}`, SK: 'CTR#invoice-2026#2' },
+  ],
+  inboundSeen: [
+    keys.inboundSeen(T, 'ch1', SHA, 'orders.edi'),
+    { PK: `T#${T}#SEEN#ch1#${SHA}`, SK: 'orders.edi' },
+  ],
+  controlNumber: [
+    keys.controlNumber(T, {
+      partnerId: 'p1',
+      standard: 'x12',
+      level: 'interchange',
+      direction: 'in',
+      value: '000000001',
+    }),
+    { PK: `T#${T}#CN#p1#x12#interchange#in`, SK: '000000001' },
+  ],
+  stateEntry: [keys.stateEntry(T, 'orders', 'PO-1'), { PK: `T#${T}#ST#orders`, SK: 'PO-1' }],
+  configPointer: [keys.configPointer(T), { PK: `T#${T}#CFG`, SK: 'META' }],
+} as const;
+
+describe('REQ-TRK-001 keys of section 7 frozen', () => {
+  it('REQ-TRK-001 golden key for each of the 13 item types', () => {
+    expect(Object.keys(GOLDEN_ITEMS).sort()).toEqual([...ITEM_TYPES].sort());
+    for (const [type, [actual, expected]] of Object.entries(GOLDEN_ITEMS)) {
+      expect(actual, type).toEqual(expected);
+      expect(parseItemKey(actual).type, type).toBe(type);
+    }
+  });
+
+  it('REQ-TRK-001 golden key for each of the 3 indexes', () => {
+    const shardOfA = stableHash(A);
+    const golden = {
+      GSI1: [
+        indexKeys.gsi1(T, 'p1', '000000042', '2026-12-21T12:00:00.000Z'),
+        { GSI1PK: `T#${T}#CTL#p1#000000042`, GSI1SK: '2026-12-21T12:00:00.000Z' },
+      ],
+      GSI2: [
+        indexKeys.gsi2(A, '2026-12-21T13:45:00.000Z'),
+        { GSI2PK: `ACKDUE#2026122113#${shardOfA % 8}`, GSI2SK: '2026-12-21T13:45:00.000Z' },
+      ],
+      GSI3: [
+        indexKeys.gsi3(A, '2026-12-21T12:05:00.000Z'),
+        { GSI3PK: `PROC#${shardOfA % 16}`, GSI3SK: '2026-12-21T12:05:00.000Z' },
+      ],
+    };
+    expect(Object.keys(golden)).toEqual([...INDEX_NAMES]);
+    for (const [, [actual, expected]] of Object.entries(golden)) expect(actual).toEqual(expected);
+    expect(indexPk.gsi2('2026122113', 0)).toBe('ACKDUE#2026122113#0');
+    expect(indexPk.gsi3(15)).toBe('PROC#15');
+  });
+
+  it('REQ-TRK-003 run counter shards are N#00 to N#15', () => {
+    const sks = Array.from({ length: 16 }, (_, i) => keys.runCounterShard(T, R, i).SK);
+    expect(sks[0]).toBe('N#00');
+    expect(sks[15]).toBe('N#15');
+    expect(new Set(sks).size).toBe(16);
+    expect(() => keys.runCounterShard(T, R, 16)).toThrow(/shard/);
+    expect(() => keys.runCounterShard(T, R, 1.5)).toThrow(/shard/);
+  });
+
+  it('REQ-TRK-001 shard choice is a stable hash of the artifact id', () => {
+    // FNV-1a 32-bit reference values: never change, or GSI2 and GSI3 items move shards.
+    expect(stableHash('')).toBe(0x811c9dc5);
+    expect(stableHash('a')).toBe(0xe40c292c);
+    expect(stableHash(A)).toBe(stableHash(A));
+    expect(ackDueShard(A)).toBe(stableHash(A) % 8);
+    expect(leaseShard(A)).toBe(stableHash(A) % 16);
+    expect(ackDueBucket('2026-01-02T03:04:05.678Z')).toBe('2026010203');
+    expect(() => ackDueBucket('2026-01-02 03:04')).toThrow(/ISO 8601/);
+  });
+
+  it('REQ-TRK-001 inputs containing # or empty inputs are rejected with SpurError', () => {
+    const bad = [
+      () => keys.artifact('a#b', A),
+      () => keys.artifact(T, ''),
+      () => keys.counter(T, 'x#y'),
+      () => keys.inboundSeen(T, 'ch', SHA, 'a#b.edi'),
+      () => keys.stateEntry(T, 'ns', 'k#1'),
+      () => keys.event(T, A, '2026-12-21T12:00:00.000Z', -1),
+      () => keys.counterAllocation(T, A, 'k', 0.5),
+      () => indexKeys.gsi1(T, 'p#1', 'c', '2026-12-21T12:00:00.000Z'),
+      () => indexPk.gsi2('20261221', 0),
+      () => indexPk.gsi2('2026122112', 8),
+      () => indexPk.gsi3(16),
+      () => prefixes.counterPartitions(T, 'a#'),
+      () => tenantPrefix(undefined as unknown as string),
+    ];
+    for (const build of bad) {
+      expect(build).toThrow(expect.objectContaining({ name: 'SpurError', code: 'CONFIG_INVALID' }));
+    }
+  });
+
+  it('REQ-TRK-001 query prefixes', () => {
+    expect(prefixes.childLinks).toBe('C#');
+    expect(prefixes.events).toBe('E#');
+    expect(prefixes.runCounterShards).toBe('N#');
+    expect(prefixes.mergeBatches).toBe('B#');
+    expect(prefixes.mergeMembers(B)).toBe(`M#${B}#`);
+    expect(prefixes.counterAllocations).toBe('CTR#');
+    expect(prefixes.counterPartitions(T, '')).toBe(`T#${T}#CTR#`);
+    expect(prefixes.counterPartitions(T, 'po-')).toBe(`T#${T}#CTR#po-`);
+  });
+
+  it('REQ-TRK-001 parsers return the inputs and reject foreign keys', () => {
+    expect(parseItemKey(keys.event(T, A, '2026-12-21T12:00:00.000Z', 12))).toEqual({
+      type: 'event',
+      tenantId: T,
+      artifactId: A,
+      at: '2026-12-21T12:00:00.000Z',
+      seq: 12,
+    });
+    expect(parseItemKey(keys.counterAllocation(T, A, 'k', 4))).toMatchObject({
+      key: 'k',
+      callIndex: 4,
+    });
+    expect(parseItemKey(keys.mergeMember(T, 'm', B, A))).toMatchObject({
+      batchId: B,
+      artifactId: A,
+    });
+    for (const k of [
+      { PK: 'X#1', SK: 'META' },
+      { PK: `T#${T}#A#${A}`, SK: 'Z#1' },
+      { PK: `T#${T}#R#${R}`, SK: 'N#16' },
+      { PK: `T#${T}#Q#1`, SK: 'META' },
+      { PK: `T#${T}##`, SK: 'META' },
+    ]) {
+      expect(() => parseItemKey(k)).toThrow(expect.objectContaining({ code: 'INTERNAL' }));
+    }
+    expect(parseIndexPk(`T#${T}#CTL#p1#42`)).toEqual({
+      index: 'GSI1',
+      tenantId: T,
+      partnerId: 'p1',
+      controlRef: '42',
+    });
+    expect(parseIndexPk('ACKDUE#2026122113#7')).toEqual({
+      index: 'GSI2',
+      bucket: '2026122113',
+      shard: 7,
+    });
+    expect(parseIndexPk('PROC#12')).toEqual({ index: 'GSI3', shard: 12 });
+    for (const pk of ['PROC#16', 'ACKDUE#2026122113#8', 'ACKDUE#20261221#1', 'X']) {
+      expect(() => parseIndexPk(pk)).toThrow(expect.objectContaining({ code: 'INTERNAL' }));
+    }
+  });
+});
+
+const keyPart = fc.stringMatching(/^[A-Za-z0-9._:-]{1,24}$/);
+
+describe('REQ-TRK-001 property: tenant prefix and sweep tenantId', () => {
+  it('REQ-TRK-001 every tenant item key starts with T#<tenantId># and parses back', () => {
+    fc.assert(
+      fc.property(fc.uuid(), fc.uuid(), keyPart, keyPart, fc.nat({ max: 15 }), (t, id, a, b, n) => {
+        const built = [
+          keys.artifact(t, id),
+          keys.childLink(t, id, a),
+          keys.event(t, id, '2026-12-21T12:00:00.000Z', n),
+          keys.run(t, id),
+          keys.runCounterShard(t, id, n),
+          keys.mergeBatch(t, a, b),
+          keys.mergeMember(t, a, b, id),
+          keys.counter(t, a),
+          keys.counterAllocation(t, id, a, n),
+          keys.inboundSeen(t, a, b, `${a}.edi`),
+          keys.controlNumber(t, {
+            partnerId: a,
+            standard: 'x12',
+            level: 'group',
+            direction: 'out',
+            value: b,
+          }),
+          keys.stateEntry(t, a, b),
+          keys.configPointer(t),
+        ];
+        expect(built).toHaveLength(ITEM_TYPES.length);
+        for (const k of built) {
+          expect(k.PK.startsWith(`T#${t}#`)).toBe(true);
+          expect(parseItemKey(k).tenantId).toBe(t);
+        }
+        expect(
+          indexKeys.gsi1(t, a, b, '2026-12-21T12:00:00.000Z').GSI1PK.startsWith(`T#${t}#`),
+        ).toBe(true);
+      }),
+    );
+  });
+
+  it('REQ-TRK-001 artifacts in GSI2 and GSI3 carry tenantId as an attribute', () => {
+    const iso = fc
+      .integer({ min: Date.UTC(2020, 0, 1), max: Date.UTC(2040, 0, 1) })
+      .map((ms) => new Date(ms).toISOString());
+    fc.assert(
+      fc.property(
+        fc.uuid(),
+        fc.uuid(),
+        fc.uuid(),
+        iso,
+        iso,
+        fc.boolean(),
+        (t, id, run, due, lease, out) => {
+          const item = encodeArtifact(
+            {
+              tenantId: t,
+              id,
+              kind: 'file',
+              direction: out ? 'out' : 'in',
+              stage: 'sent',
+              status: 'processing',
+              test: false,
+              runId: run,
+              parentIds: [],
+              attempt: 0,
+              leaseUntil: lease,
+              ackState: 'expected',
+              ackDueAt: due,
+              toPartnerId: 'p1',
+              controlRef: '42',
+              version: 1,
+              createdAt: due,
+              updatedAt: due,
+            },
+            DEFAULT_RETENTION,
+          );
+          expect((item.PK as string).startsWith(`T#${t}#`)).toBe(true);
+          expect(item.GSI2PK).toMatch(/^ACKDUE#\d{10}#[0-7]$/);
+          expect(item.GSI3PK).toMatch(/^PROC#(\d|1[0-5])$/);
+          expect(item.tenantId).toBe(t);
+          if (out) expect((item.GSI1PK as string).startsWith(`T#${t}#CTL#`)).toBe(true);
+          else expect(item.GSI1PK).toBeUndefined();
+        },
+      ),
+    );
+  });
+});

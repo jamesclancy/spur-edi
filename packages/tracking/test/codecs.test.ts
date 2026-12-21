@@ -1,0 +1,239 @@
+import type { Artifact } from '@spur/ports';
+import { describe, expect, it } from 'vitest';
+import {
+  attributeSize,
+  buildArtifact,
+  DEFAULT_RETENTION,
+  decodeArtifact,
+  decodeChildLink,
+  decodeConfigPointer,
+  decodeControlNumber,
+  decodeCounter,
+  decodeCounterAllocation,
+  decodeEvent,
+  decodeInboundSeen,
+  decodeMergeBatch,
+  decodeMergeMember,
+  decodeRun,
+  decodeRunCounts,
+  decodeStateEntry,
+  encodeArtifact,
+  encodeChildLink,
+  encodeConfigPointer,
+  encodeControlNumber,
+  encodeCounter,
+  encodeCounterAllocation,
+  encodeEvent,
+  encodeInboundSeen,
+  encodeMergeBatch,
+  encodeMergeMember,
+  encodeRun,
+  encodeStateEntry,
+  INLINE_LIMIT_BYTES,
+  ITEM_LIMIT_BYTES,
+  itemSize,
+  jsonAttribute,
+  parseInput,
+  stageResultSchema,
+  ttlAfterDays,
+} from '../src/codecs/index.ts';
+
+const T = '0190a000-0000-7000-8000-000000000001';
+const A = '0190a000-0000-7000-8000-0000000000a1';
+const R = '0190a000-0000-7000-8000-0000000000f1';
+const NOW = '2026-12-21T12:00:00.000Z';
+
+function artifact(overrides: Partial<Artifact> = {}): Artifact {
+  return {
+    ...buildArtifact(
+      T,
+      { id: A, kind: 'document', direction: 'out', stage: 'translated', runId: R },
+      NOW,
+    ),
+    ...overrides,
+  };
+}
+
+describe('REQ-TRK-004 item size caps', () => {
+  it('REQ-TRK-004 the codec rejects an inline tree over 4 KB', () => {
+    const tree = { key: 'x'.repeat(INLINE_LIMIT_BYTES), offset: 0, length: 1 };
+    expect(() => encodeArtifact(artifact({ tree }), DEFAULT_RETENTION)).toThrow(
+      expect.objectContaining({
+        code: 'CONFIG_INVALID',
+        message: expect.stringMatching(/tree .* S3 pointer/),
+      }),
+    );
+    expect(() =>
+      encodeArtifact(
+        artifact({ tree: { key: 't/1/proc/a.cdx', offset: 0, length: 9 } }),
+        DEFAULT_RETENTION,
+      ),
+    ).not.toThrow();
+  });
+
+  it('REQ-TRK-004 the codec rejects an inline error detail over 4 KB', () => {
+    const error = {
+      code: 'MAPPING_ERROR' as const,
+      message: 'm',
+      details: { stack: 'x'.repeat(5000) },
+    };
+    expect(() => encodeArtifact(artifact({ status: 'error', error }), DEFAULT_RETENTION)).toThrow(
+      expect.objectContaining({
+        code: 'CONFIG_INVALID',
+        message: expect.stringMatching(/error.details/),
+      }),
+    );
+    const small = { ...error, details: { stack: 'x'.repeat(4000) } };
+    expect(
+      decodeArtifact(encodeArtifact(artifact({ status: 'error', error: small }), DEFAULT_RETENTION))
+        .error,
+    ).toEqual(small);
+  });
+
+  it('REQ-TRK-004 the codec rejects any item over 100 KB', () => {
+    const event = {
+      artifactId: A,
+      at: NOW,
+      seq: 0,
+      level: 'info' as const,
+      message: 'x'.repeat(ITEM_LIMIT_BYTES),
+    };
+    expect(() => encodeEvent(T, event, DEFAULT_RETENTION)).toThrow(
+      expect.objectContaining({ code: 'CONFIG_INVALID', message: expect.stringMatching(/100 KB/) }),
+    );
+    expect(() =>
+      encodeEvent(T, { ...event, message: 'x'.repeat(90_000) }, DEFAULT_RETENTION),
+    ).not.toThrow();
+  });
+
+  it('REQ-TRK-004 sizes follow DynamoDB item-size rules', () => {
+    expect(attributeSize('abc')).toBe(3);
+    expect(attributeSize('é')).toBe(2);
+    expect(attributeSize(true)).toBe(1);
+    expect(attributeSize(null)).toBe(1);
+    expect(attributeSize(12345)).toBe(4);
+    expect(attributeSize(0)).toBe(2);
+    expect(attributeSize(10n ** 30n)).toBe(17);
+    expect(attributeSize(['a', 1])).toBe(3 + 2 + 3);
+    expect(attributeSize({ k: 'v' })).toBe(3 + 1 + 1 + 1);
+    expect(itemSize({ PK: 'ab', n: 1 })).toBe(2 + 2 + 1 + 2);
+  });
+});
+
+describe('REQ-TRK-001 item codecs round-trip and set ttl', () => {
+  it('REQ-TRK-001 artifact', () => {
+    const a = artifact({ blob: { key: 'b', offset: 1, length: 2 }, businessRef: '' });
+    const item = encodeArtifact(a, DEFAULT_RETENTION);
+    expect(item).toMatchObject({ PK: `T#${T}#A#${A}`, SK: 'META', type: 'artifact', tenantId: T });
+    expect(item.ttl).toBe(ttlAfterDays(NOW, 400));
+    expect(item.GSI1PK).toBeUndefined();
+    expect(decodeArtifact(item)).toEqual(a);
+    expect(() => decodeArtifact({ PK: 'x', SK: 'y', id: 'nope' })).toThrow(
+      expect.objectContaining({ code: 'INTERNAL' }),
+    );
+  });
+
+  it('REQ-TRK-001 every other item type', () => {
+    const r = DEFAULT_RETENTION;
+    const link = {
+      parentId: A,
+      childId: R,
+      kind: 'document' as const,
+      stage: 'parsed' as const,
+      status: 'queued' as const,
+    };
+    expect(decodeChildLink(encodeChildLink(T, link, NOW, r))).toEqual(link);
+    const event = {
+      artifactId: A,
+      at: NOW,
+      seq: 2,
+      level: 'warn' as const,
+      message: 'm',
+      code: 'X',
+      data: { a: 1 },
+    };
+    const eventItem = encodeEvent(T, event, r);
+    expect(eventItem.ttl).toBe(ttlAfterDays(NOW, 90));
+    expect(decodeEvent(eventItem)).toEqual(event);
+    const run = {
+      tenantId: T,
+      id: R,
+      trigger: 'manual' as const,
+      status: 'running' as const,
+      startedAt: NOW,
+    };
+    expect(decodeRun(encodeRun(run, r))).toEqual(run);
+    expect(decodeRunCounts({ PK: 'p', SK: 's', ok: 3, error: 1n })).toEqual({
+      pending: 0,
+      ok: 3,
+      error: 1,
+    });
+    const batch = { mergeKey: 'm', batchId: 'b', status: 'open' as const, memberCount: 0 };
+    const batchItem = encodeMergeBatch(T, batch, NOW, r);
+    expect(batchItem.ttl).toBe(ttlAfterDays(NOW, 30));
+    expect(decodeMergeBatch(batchItem)).toEqual(batch);
+    const member = { mergeKey: 'm', batchId: 'b', artifactId: A, ref: { key: 'k' } };
+    expect(decodeMergeMember(encodeMergeMember(T, member, NOW, r))).toEqual(member);
+    const counterItem = encodeCounter(T, 'c', 2n ** 60n);
+    expect(counterItem.ttl).toBeUndefined();
+    expect(decodeCounter(counterItem)).toEqual({ key: 'c', value: 2n ** 60n });
+    expect(decodeCounter({ ...counterItem, value: 5 })).toEqual({ key: 'c', value: 5n });
+    const allocation = { artifactId: A, key: 'c', callIndex: 1, value: 9n };
+    expect(decodeCounterAllocation(encodeCounterAllocation(T, allocation, NOW, r))).toEqual(
+      allocation,
+    );
+    const seen = {
+      channelId: 'ch',
+      sha256: 'a'.repeat(64),
+      filename: 'f',
+      seenAt: NOW,
+      artifactId: A,
+      ttlSeconds: 60,
+    };
+    const seenItem = encodeInboundSeen(T, seen);
+    expect(seenItem.ttl).toBe(Date.parse(NOW) / 1000 + 60);
+    expect(decodeInboundSeen(seenItem)).toEqual({
+      channelId: 'ch',
+      sha256: seen.sha256,
+      filename: 'f',
+      firstArtifactId: A,
+      seenAt: NOW,
+    });
+    const cn = {
+      partnerId: 'p',
+      standard: 'edifact' as const,
+      level: 'interchange',
+      direction: 'in' as const,
+      value: '1',
+      artifactId: A,
+    };
+    expect(decodeControlNumber(encodeControlNumber(T, cn, NOW, r))).toEqual(cn);
+    const state = encodeStateEntry(
+      T,
+      { namespace: 'n', key: 'k', value: { a: [1] }, ttlSeconds: 10 },
+      3,
+      NOW,
+    );
+    expect(decodeStateEntry(state)).toEqual({
+      namespace: 'n',
+      key: 'k',
+      value: { a: [1] },
+      version: 3,
+      expiresAt: '2026-12-21T12:00:10.000Z',
+    });
+    expect(() =>
+      encodeStateEntry(T, { namespace: 'n', key: 'k', value: undefined }, 1, NOW),
+    ).toThrow(expect.objectContaining({ code: 'CONFIG_INVALID' }));
+    const pointer = { version: 4, blobKey: 'k' };
+    expect(decodeConfigPointer(encodeConfigPointer(T, pointer))).toEqual(pointer);
+  });
+
+  it('REQ-CON-003 inputs are validated at the boundary with readable messages', () => {
+    expect(() =>
+      parseInput(stageResultSchema, { status: 'done', expectVersion: 1 }, 'stage result'),
+    ).toThrow(/Invalid stage result: status: /);
+    expect(() => jsonAttribute({ n: 1n }, 'details')).toThrow(
+      expect.objectContaining({ code: 'CONFIG_INVALID' }),
+    );
+  });
+});
