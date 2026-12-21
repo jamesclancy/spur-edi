@@ -4,22 +4,37 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "GraphQL Yoga server. schema.graphql is emitted by @spur/graphql and committed.",
+  "description": "GraphQL Yoga server: local and Lambda entry points. schema.graphql is emitted by @spur/graphql and committed.",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
+    "test:int": "vitest run --config vitest.int.config.ts",
+    "dev": "node src/local.ts",
     "mock": "node src/mock.ts"
   },
   "dependencies": {
+    "@spur/adapters-local": "workspace:*",
+    "@spur/channels": "workspace:*",
+    "@spur/db": "workspace:*",
+    "@spur/domain": "workspace:*",
     "@spur/graphql": "workspace:*",
+    "@spur/ports": "workspace:*",
     "graphql": "catalog:",
-    "graphql-yoga": "catalog:"
+    "graphql-yoga": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@spur/tsconfig": "workspace:*",
+    "@testcontainers/postgresql": "catalog:",
     "@types/node": "catalog:",
+    "@types/pg": "catalog:",
     "@vitest/coverage-v8": "catalog:",
+    "drizzle-orm": "catalog:",
+    "jose": "catalog:",
+    "pg": "catalog:",
+    "testcontainers": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "yaml": "catalog:"
   }
 }
