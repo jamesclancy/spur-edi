@@ -13,7 +13,8 @@
             "sub": "00000000-0000-4000-8000-00000000a001",
             "email": "admin@spur.local",
             "email_verified": true,
-            "name": "Local Admin"
+            "name": "Local Admin",
+            "aud": "spur-api"
           }
         },
         {
@@ -23,7 +24,8 @@
             "sub": "00000000-0000-4000-8000-00000000a002",
             "email": "developer@spur.local",
             "email_verified": true,
-            "name": "Local Developer"
+            "name": "Local Developer",
+            "aud": "spur-api"
           }
         },
         {
@@ -33,7 +35,8 @@
             "sub": "00000000-0000-4000-8000-00000000a003",
             "email": "operator@spur.local",
             "email_verified": true,
-            "name": "Local Operator"
+            "name": "Local Operator",
+            "aud": "spur-api"
           }
         },
         {
@@ -43,7 +46,8 @@
             "sub": "00000000-0000-4000-8000-00000000a004",
             "email": "viewer@spur.local",
             "email_verified": true,
-            "name": "Local Viewer"
+            "name": "Local Viewer",
+            "aud": "spur-api"
           }
         }
       ]
