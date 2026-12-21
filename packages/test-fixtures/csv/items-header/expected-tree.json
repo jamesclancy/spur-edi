@@ -1,0 +1,31 @@
+{
+  "rec": "acme_items_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "ITEM",
+      "f": {
+        "sku": "A-1",
+        "description": "Bolt",
+        "quantity": "4",
+        "price": "1.50"
+      }
+    },
+    {
+      "rec": "ITEM",
+      "f": {
+        "sku": "A-2",
+        "description": "Nut, M8",
+        "quantity": "100",
+        "price": "0.05"
+      }
+    },
+    {
+      "rec": "ITEM",
+      "f": {
+        "sku": "A-3",
+        "description": "Washer"
+      }
+    }
+  ]
+}

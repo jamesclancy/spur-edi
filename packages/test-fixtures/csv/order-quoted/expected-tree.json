@@ -1,0 +1,43 @@
+{
+  "rec": "acme_order_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "ORDER",
+      "f": {},
+      "c": [
+        {
+          "rec": "HDR",
+          "f": {
+            "recordType": "HDR",
+            "orderNumber": "PO-4",
+            "orderDate": "20261221",
+            "buyer": {
+              "name": "Smith, Jones & Co",
+              "city": "Springfield"
+            }
+          }
+        },
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "1",
+            "item": "WIDGET \"XL\"",
+            "quantity": "4",
+            "unitPrice": "12.50"
+          }
+        },
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "2",
+            "item": "two\r\nline item",
+            "quantity": "1"
+          }
+        }
+      ]
+    }
+  ]
+}
