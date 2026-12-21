@@ -3,13 +3,13 @@ Phase: P1 · Packages: packages/test-fixtures, packages/edi-core (tests only), .
 Requirements: REQ-GRM-004, REQ-GRM-006, REQ-GRM-010, REQ-GRM-014; section 17 Property and Golden layers and Gate G1
 
 ## Goal
-The evidence for Gate G1 exists: a golden suite across every v1 editype that has a codec, run through the full parse pipeline (codec, structure, field validation), and fast-check property suites that generate trees from grammars, serialize, parse and compare, at 1,000 cases per grammar on every PR and 100,000 cases nightly. Cross-codec conformance tests prove that every registered codec honours the `EditypeCodec` contract the same way.
+The evidence for Gate G1 exists: a golden suite across the six v1 editypes that have grammars (`edifact`, `x12`, `xml`, `json`, `csv`, `fixed`), run through the full parse pipeline (codec, structure, field validation), and fast-check property suites that generate trees from grammars, serialize, parse and compare, at 1,000 cases per grammar on every PR and 100,000 cases nightly. Cross-codec conformance tests prove that every registered codec honours the `EditypeCodec` contract the same way.
 
 ## Inputs
 - Section 17 (Property: "Generate trees from grammars, serialize, parse, compare", 1,000 cases per grammar in CI, 100,000 nightly; Golden: changes only via `pnpm golden:update`; G1 conditions).
 - WP-104 to WP-109 codecs and their golden cases; WP-110 validator; WP-101 golden harness; WP-102 façade and registry.
 - Sample grammars in `packages/grammar-packs/samples` (WP-006).
-- Q-030 (the `raw` editype) and Q-035 (which grammars the property suite covers, and the added dependency on WP-110). Follow their readings until answered.
+- Q-030 (decided): no `raw` codec in P1; the golden suite covers the six editypes that have grammars, and passthrough of `raw` files belongs to the P3 parse stage. Q-035 (decided): the property suite covers the sample grammars plus schemaless JSON, and this package depends on WP-110.
 
 ## Deliverables
 - `packages/test-fixtures/src/arbitraries/`: a fast-check arbitrary `treeFromGrammar(compiledGrammar)` that generates valid trees respecting structure `min`/`max` (with a cap on repeats), field types, lengths, decimals, code lists from an injected fixture, and the grammar's charset and separators (values that need escaping included).
@@ -20,7 +20,7 @@ The evidence for Gate G1 exists: a golden suite across every v1 editype that has
 - Conformance tests: every codec in the registry declares its editype, rejects input of another editype with a `PARSE_SYNTAX` issue rather than a throw, returns byte ranges that slice the input exactly for each document, and never throws a non-`SpurError` on fuzzed bytes (fast-check byte arrays).
 
 ## Acceptance criteria
-- [ ] AC1 Golden suite green for `edifact`, `x12`, `xml`, `json`, `csv` and `fixed`, each with at least twelve cases including at least three invalid cases with expected issues (section 17 G1 "Golden suite green for all v1 editypes"; `raw` per Q-030).
+- [ ] AC1 Golden suite green for `edifact`, `x12`, `xml`, `json`, `csv` and `fixed`, each with at least twelve cases including at least three invalid cases with expected issues (section 17 G1 "Golden suite green for all v1 editypes"; per Q-030 the suite covers the six editypes with grammars, and `raw` passthrough belongs to P3).
 - [ ] AC2 Property round trip passes with 1,000 generated trees per sample grammar in the PR test run (section 17 Property, REQ-GRM-006).
 - [ ] AC3 The nightly workflow runs the same suites with 100,000 cases per grammar and fails the job on any failure (section 17 Property, G1 "property tests green nightly").
 - [ ] AC4 A failing property prints its seed, and rerunning with that seed reproduces the failure (tested with a deliberately broken codec stub).
@@ -33,6 +33,7 @@ The evidence for Gate G1 exists: a golden suite across every v1 editype that has
 
 ## Out of scope
 - Fixing codec bugs found here beyond small fixes; larger defects become follow-up bug-fix PRs, each starting with a failing test (AGENTS.md).
+- A `raw` codec or `raw` golden cases: passthrough of `raw` files belongs to the P3 parse stage (Q-030).
 - Benchmarks and the envelope scan (WP-113). Property tests over the full D96A pack (Q-035).
 
 ## Definition of done

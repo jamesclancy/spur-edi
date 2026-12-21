@@ -6,7 +6,7 @@ Requirements: REQ-GRM-004, REQ-GRM-006, REQ-GRM-009 (UTF-8 default, BOM), REQ-GR
 JSON documents parse into section 9 trees and serialize back through the `EditypeCodec` interface in two modes: grammar-driven, where the grammar's records and fields decide the tree, and schemaless, where no grammar is given and the JSON shape alone builds the tree. Output is deterministic, so the same tree always yields the same bytes.
 
 ## Inputs
-- Section 9 JSON extras; Q-029 (tree shape, including how schemaless JSON maps to a tree). Follow its conservative reading until answered.
+- Section 9 JSON extras; Q-029 (decided: tree shape, including how schemaless JSON maps to a tree). Follow its decision, which confirms the conservative reading.
 - WP-102 `EditypeCodec`, `TreeBuilder`, issue type.
 - Sample grammar `packages/grammar-packs/samples/json/acme_order_v1.sample.json` (WP-006).
 - WP-101 golden harness.
@@ -14,7 +14,7 @@ JSON documents parse into section 9 trees and serialize back through the `Edityp
 ## Deliverables
 - `src/codecs/json/`: tokenizer and writer implementing `EditypeCodec` for `json`, registered in the codec registry.
 - Grammar-driven mode: object keys map to field ids; nested objects and arrays map to records and repeated records as the grammar's structure says; unknown keys follow `strictness.unknownRecord`; JSON numbers keep their exact text in the tree (no float conversion, REQ-CON-005) and are written as JSON numbers for `N` and `R` fields.
-- Schemaless mode: a tree built from the JSON shape alone per Q-029, and written back to the same JSON shape.
+- Schemaless mode: a tree built from the JSON shape alone per Q-029 (an object becomes a node; scalar members become fields keyed by member name; object members become child nodes with `rec` = member name; arrays become repeated child nodes with the array's member name; a top-level array becomes repeated children of the root), and written back to the same JSON shape.
 - UTF-8 decode with BOM removal (a JSON-specific subset of REQ-GRM-009; no dependency on WP-103, matching the section 18 dependency list).
 - Output: compact by default, key order taken from the grammar (grammar-driven) or the input order (schemaless); a pretty option.
 - Golden cases in `packages/test-fixtures/json/<case>/` for both modes.

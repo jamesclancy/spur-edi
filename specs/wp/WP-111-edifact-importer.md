@@ -9,13 +9,13 @@ Requirements: REQ-GRM-011, REQ-GRM-015, REQ-GRM-016, REQ-CL-002, REQ-GRM-001; se
 - REQ-GRM-011, REQ-GRM-015 (descriptions are Markdown up to 4,000 characters), REQ-GRM-016, REQ-CL-002; section 9 field types (EDIFACT `a`, `n`, `an` representations map to `A`, `R`, `AN`; `n` is a decimal with an explicit decimal mark, so `R`, not the X12-style `N`).
 - WP-006 `grammar.v1.json`, `parseGrammar`, and the hand-written ORDERS sample for comparison.
 - WP-108 EDIFACT codec, used to prove generated grammars parse real-shaped interchanges.
-- The UNECE D.96A directory files (allowed source, section 1). Where they live and how they are committed follows Q-031's reading until answered.
+- The UNECE D.96A directory files (allowed source, section 1). Q-031 (decided): the unmodified files are committed under `tools/edifact-importer/sources/D96A/` with their SHA-256 in the manifest, and the PR states the UNECE source URL.
 - Q-018 (decided): the section 9 example is a shape, not a complete grammar; generated grammars must pass `parseGrammar`, including the rule that every structure record exists in `records`.
 
 ## Deliverables
 - `tools/edifact-importer/`: a CLI (`pnpm --filter @spur/edifact-importer import -- --release D96A --source <dir> --out <dir>`) and library with parsers for the directory's message structure, segment, composite, data element and code list files; a generator that maps segment groups to `group` nodes (the trigger segment first), status M/C and repeats to `min`/`max`, element representations to field types and lengths, and coded elements to `codes` references.
-- Service segments `UNH` and `UNT` included in every message grammar, from the source named in Q-031's reading.
-- Generated grammars as JSON in `packages/grammar-packs/edifact/D96A/` and code lists in a documented file format next to them, with `envelope: { kind: edifact, documentStart: UNH, documentEnd: UNT }` and directory `title` and `description` on messages, groups, segments, composites and elements (REQ-GRM-016).
+- Service segments `UNH` and `UNT` included in every message grammar, from the UNECE syntax service directory for syntax version 3, recorded in the manifest (Q-031).
+- Generated grammars as JSON in `packages/grammar-packs/edifact/D96A/` and code lists next to them, one JSON file per list in the Q-031 format `{ code, name, columns: ["meaning"], entries: { "<code>": { "meaning": "..." } } }`, with `envelope: { kind: edifact, documentStart: UNH, documentEnd: UNT }` and directory `title` and `description` on messages, groups, segments, composites and elements (REQ-GRM-016).
 - `packages/grammar-packs/edifact/D96A/manifest.json`: source release, source file names and SHA-256 checksums, importer version, and the SHA-256 of every generated file.
 - A check (`test:contract` in grammar-packs) that regenerates the pack into a temporary folder and fails if any byte differs from the committed files.
 
@@ -30,12 +30,13 @@ Requirements: REQ-GRM-011, REQ-GRM-015, REQ-GRM-016, REQ-CL-002, REQ-GRM-001; se
 - [ ] AC8 The importer's own code (not the generated pack) has 80% lines and branches (section 17).
 
 ## Test plan
+- PR size (Q-031): the generated pack and the vendored UNECE files count as committed generated files and are excluded from the roughly 1,500 changed lines; the importer code and tests must fit the limit.
 - Unit tests for each directory file parser on small excerpts; snapshot tests of one generated grammar; the regeneration contract check; the spot-check suite.
 
 ## Out of scope
 - D01B and other releases (REQ-GRM-011 says D96A first; later work).
 - Loading generated code lists into tenants' `code_list` tables or the config snapshot (P3 and P5 work).
-- X12 definition import (Q-030).
+- X12 definition import (WP-114, per Q-030).
 
 ## Definition of done
 PR gates in section 17 pass; reviewer verdict is approve; no open SPEC-Q markers without a question file.

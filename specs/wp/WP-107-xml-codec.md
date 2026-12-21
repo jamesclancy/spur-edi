@@ -6,7 +6,7 @@ Requirements: REQ-GRM-004, REQ-GRM-006, REQ-GRM-009 (XML prolog encoding), REQ-G
 XML documents parse into section 9 trees with a streaming parser and serialize back through the `EditypeCodec` interface. Namespaces are resolved through the grammar's prefix table, attributes are fields named `@name`, and output is available pretty-printed or compact. Encoding comes from the XML prolog.
 
 ## Inputs
-- Section 9 XML extras; Q-029 (how elements map to records and fields, and how namespaced names appear in the tree).
+- Section 9 XML extras; Q-029 (decided: how elements map to records and fields, and how namespaced names appear in the tree as `prefix:local` resolved through `syntax.namespaces`).
 - ADR-011 (accepted): `saxes` is the chosen streaming XML parser, subject to the license gate.
 - WP-102 `EditypeCodec`, `TreeBuilder`, issue type; WP-103 charset (prolog encoding, BOM) and decimal helpers.
 - Sample grammar `packages/grammar-packs/samples/xml/acme_order_v1.sample.yaml` (WP-006).
@@ -19,7 +19,7 @@ XML documents parse into section 9 trees with a streaming parser and serialize b
 - Golden cases in `packages/test-fixtures/xml/<case>/`.
 
 ## Acceptance criteria
-- [ ] AC1 Namespaces: a document using prefix `a:` and one using a default namespace for the same URI parse into the same tree; output uses the grammar's prefixes (section 9, section 18 minimum).
+- [ ] AC1 Namespaces: a document using prefix `a:` and one using a default namespace for the same URI parse into the same tree, with `rec` holding the grammar's `prefix:local` name; output uses the grammar's prefixes (section 9, section 18 minimum, Q-029).
 - [ ] AC2 Attributes: attributes appear as `@name` fields on read and are written as attributes, not elements (section 9, section 18 minimum).
 - [ ] AC3 Pretty and compact output of the same tree are both valid XML and parse back into equal trees (section 18 minimum).
 - [ ] AC4 An ISO-8859-1 prolog decodes correctly; a UTF-8 BOM is accepted (REQ-GRM-009).

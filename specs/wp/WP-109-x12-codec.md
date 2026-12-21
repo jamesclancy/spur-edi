@@ -35,7 +35,7 @@ X12 interchanges parse and serialize through the `EditypeCodec` interface. The c
 - Unit tests for ISA parsing, envelope checks and writer; golden cases on the `ZZ_DEMO_ORDER` sample; a fast-check property over generated separator sets.
 
 ## Out of scope
-- Importing customer-supplied X12 definitions (Q-030); 997, 999 and TA1 generation and matching (WP-308); control number allocation (WP-306).
+- Importing customer-supplied X12 definitions and the template (WP-114, per Q-030); 997, 999 and TA1 generation and matching (WP-308); control number allocation (WP-306).
 - The envelope scan fast path and benchmarks (WP-113); field validation (WP-110).
 
 ## Definition of done

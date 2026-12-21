@@ -1,5 +1,5 @@
 # WP-103: Charset and decimal utilities
-Phase: P1 · Packages: packages/edi-core · Depends on: WP-001, WP-101
+Phase: P1 · Packages: packages/edi-core, tools/repo-checks · Depends on: WP-001, WP-101
 Requirements: REQ-GRM-009, REQ-GRM-010 (number formatting per field type and decimal mark), REQ-CON-005; section 9 field types (`N` integer with implied decimals, `R` decimal) and `syntax.decimalMark`, `syntax.charset`
 
 ## Goal
@@ -8,7 +8,7 @@ Every codec decodes and encodes bytes through one charset module and converts ED
 ## Inputs
 - Section 9 (field types, `decimalMark`, `charset`; the section 9 example maps `UNOC` to ISO-8859-1), REQ-GRM-009, REQ-GRM-010, REQ-CON-005.
 - ADR-011 (accepted): `iconv-lite` and `decimal.js` are the chosen libraries for EDI codecs, subject to the section 17 license gate.
-- Q-013 (decided): REQ-CON-005 gets a type-aware check that bans arithmetic on branded EDI value types, mechanism decided by G1 before codecs land. Q-033 asks whether this work package builds it; follow its reading until answered.
+- Q-013 (decided): REQ-CON-005 gets a type-aware check that bans arithmetic on branded EDI value types, mechanism decided by G1 before codecs land. Q-033 (decided): this work package builds it, as a TypeScript compiler-API script under `tools/repo-checks`.
 - UNECE public documentation of the UN/EDIFACT syntax identifiers (allowed source) for the UNOA to UNOY repertoires.
 - WP-101 creates `packages/edi-core`; this package adds modules to it.
 
@@ -16,7 +16,7 @@ Every codec decodes and encodes bytes through one charset module and converts ED
 - `src/charset/`: a table from EDIFACT syntax identifier (UNOA, UNOB, UNOC, UNOD, UNOE, UNOF, UNOG, UNOH, UNOI, UNOJ, UNOK, UNOW, UNOX, UNOY) to an encoding, with explicit repertoire checks for the restricted sets (UNOA, UNOB); X12 basic and extended character set checks; `decode(bytes, charset)` and `encode(text, charset)` built on `iconv-lite`; BOM detection and removal for UTF-8 and UTF-16 (LE and BE); XML prolog `encoding` detection; UTF-8 when no charset is given. Encoding a character outside the charset returns a `FIELD_INVALID` issue with the character position instead of substituting a replacement character.
 - If `iconv-lite` cannot provide one of the listed charsets (for example the ISO 2022 based UNOX), the builder raises a question instead of adding another dependency.
 - `src/decimal/`: helpers on `decimal.js`: parse `N` with implied decimals (`decimals` from the grammar field), parse `R` with the grammar's decimal mark and an optional sign, format a `Decimal` back for `N` and `R` (decimal mark, decimals, minimum length with leading zeros where `min` asks for it), and reject values that are not numbers with `FIELD_INVALID`.
-- Branded types for EDI numeric values and the REQ-CON-005 check, per Q-033's reading.
+- Branded types for EDI numeric values and the REQ-CON-005 check, per Q-033's decision: a TypeScript compiler-API script in `tools/repo-checks` (already part of `pnpm verify`) that reports any arithmetic operator (`+`, `-`, `*`, `/`, `%`, `**` and compound assignments) with a branded EDI value operand in `packages/edi-core` and `packages/engine`. It uses the `typescript` package already in the workspace; no new dependency.
 
 ## Acceptance criteria
 - [ ] AC1 For each listed charset, a string covering its repertoire round-trips `encode` then `decode` unchanged; a table-driven test lists every syntax identifier from UNOA to UNOY and the X12 basic and extended sets (REQ-GRM-009, section 18 minimum "All REQ-GRM-009 charsets round trip").
