@@ -1,0 +1,405 @@
+import type {
+  AckState,
+  ArtifactKind,
+  Direction,
+  Editype,
+  ErrorCode,
+  RunTrigger,
+  Stage,
+  Status,
+} from '@spur/domain';
+
+// Every method here reaches one or more item types of the section 7 tracking table. Keys are
+// built only in packages/tracking (REQ-TRK-001); callers pass ids, never keys. Timestamps are
+// ISO 8601 UTC strings from the Clock port.
+
+/** A byte range inside a file object or a record inside a chunk object (REQ-BLOB-004). */
+export interface ArtifactBlobRef {
+  key: string;
+  offset?: number;
+  length?: number;
+}
+
+export interface ArtifactError {
+  code: ErrorCode;
+  message: string;
+  /** For MAPPING_FAILED: the tenant's own code from ctx.fail. */
+  tenantCode?: string;
+  details?: Record<string, unknown>;
+}
+
+/** Artifact item, `T#<t>#A#<id>` / `META`. */
+export interface Artifact {
+  tenantId: string;
+  id: string;
+  kind: ArtifactKind;
+  direction: Direction;
+  stage: Stage;
+  status: Status;
+  editype?: Editype;
+  messageType?: string;
+  fromPartnerId?: string;
+  toPartnerId?: string;
+  businessRef?: string;
+  controlRef?: string;
+  test: boolean;
+  filename?: string;
+  blob?: ArtifactBlobRef;
+  tree?: ArtifactBlobRef;
+  runId: string;
+  routeId?: string;
+  channelId?: string;
+  parentIds: string[];
+  mappingVersionId?: string;
+  attempt: number;
+  leaseUntil?: string;
+  error?: ArtifactError;
+  ackState: AckState;
+  ackDueAt?: string;
+  /** Optimistic version; every write increments it. The indexer uses it as external version. */
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Fields an artifact can carry beyond the identity fields; set at creation or on stage completion. */
+export type ArtifactFields = Partial<
+  Pick<
+    Artifact,
+    | 'editype'
+    | 'messageType'
+    | 'fromPartnerId'
+    | 'toPartnerId'
+    | 'businessRef'
+    | 'controlRef'
+    | 'test'
+    | 'filename'
+    | 'blob'
+    | 'tree'
+    | 'routeId'
+    | 'channelId'
+    | 'mappingVersionId'
+    | 'ackState'
+    | 'ackDueAt'
+  >
+>;
+
+/** A new artifact. Status defaults to `queued`, attempt to 0, ackState to `none`, test to false. */
+export type NewArtifact = Pick<Artifact, 'id' | 'kind' | 'direction' | 'stage' | 'runId'> &
+  ArtifactFields & { status?: Status };
+
+/** Outcome of a stage, applied with a condition on `expectVersion` (REQ-ENG-005). */
+export interface StageResult {
+  status: 'ok' | 'error' | 'discarded';
+  expectVersion: number;
+  /** New stage when the artifact itself advances (for example a file reaching `enveloped`). */
+  stage?: Stage;
+  error?: ArtifactError;
+  fields?: ArtifactFields;
+}
+
+/** Guarded status change for operator actions and crash recovery (section 8 table). */
+export interface StatusChange {
+  from: Status;
+  to: Status;
+  expectVersion?: number;
+  /** Stage to restart at, for operator retry. */
+  stage?: Stage;
+}
+
+/** Child link item, `T#<t>#A#<parentId>` / `C#<childId>`. */
+export interface ChildLink {
+  parentId: string;
+  childId: string;
+  kind: ArtifactKind;
+  stage: Stage;
+  status: Status;
+}
+
+/** Event item, `T#<t>#A#<id>` / `E#<isoTime>#<seq>`. State changes and errors only. */
+export interface ArtifactEvent {
+  artifactId: string;
+  at: string;
+  seq: number;
+  level: 'info' | 'warn' | 'error';
+  code?: string;
+  message: string;
+  data?: Record<string, unknown>;
+}
+export type NewArtifactEvent = Omit<ArtifactEvent, 'artifactId' | 'seq'>;
+
+/** Cursor paging for key-ordered reads. */
+export interface KeyPageRequest {
+  limit?: number;
+  cursor?: string;
+}
+export interface KeyPage<T> {
+  items: T[];
+  /** Absent on the last page. */
+  cursor?: string;
+}
+
+/** Run item, `T#<t>#R#<runId>` / `META`. */
+export interface Run {
+  tenantId: string;
+  id: string;
+  trigger: RunTrigger;
+  routeId?: string;
+  status: 'running' | 'ok' | 'error';
+  startedAt: string;
+  endedAt?: string;
+}
+export type NewRun = Pick<Run, 'id' | 'trigger' | 'routeId' | 'startedAt'>;
+
+/** Run counter shard item, `T#<t>#R#<runId>` / `N#<00..15>` (REQ-TRK-003). */
+export type RunCounterShard = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15;
+export interface RunCounts {
+  pending: number;
+  ok: number;
+  error: number;
+}
+
+/** Merge batch item, `T#<t>#MB#<mergeKey>` / `B#<batchId>`. */
+export interface MergeBatch {
+  mergeKey: string;
+  batchId: string;
+  status: 'open' | 'flushing' | 'flushed';
+  flushAt?: string;
+  memberCount: number;
+}
+
+/** Merge member item, `T#<t>#MB#<mergeKey>` / `M#<batchId>#<artifactId>`. */
+export interface MergeMember {
+  mergeKey: string;
+  batchId: string;
+  artifactId: string;
+  ref: ArtifactBlobRef;
+}
+
+/** Counter item, `T#<t>#CTR#<key>` / `META`. */
+export interface CounterValue {
+  key: string;
+  value: bigint;
+}
+
+/** Counter allocation item, `T#<t>#A#<artifactId>` / `CTR#<key>#<callIndex>` (REQ-SCR-007). */
+export interface CounterAllocation {
+  artifactId: string;
+  key: string;
+  callIndex: number;
+  value: bigint;
+}
+
+/** Inbound seen item, `T#<t>#SEEN#<channelId>#<sha256>` / `<filename>` (REQ-CH-003). */
+export interface InboundSeen {
+  channelId: string;
+  sha256: string;
+  filename: string;
+  firstArtifactId: string;
+  seenAt: string;
+}
+export interface NewInboundSeen extends Omit<InboundSeen, 'firstArtifactId'> {
+  artifactId: string;
+  /** Duplicate window; the item expires after it. */
+  ttlSeconds: number;
+}
+
+/** Control number item, `T#<t>#CN#<partnerId>#<standard>#<level>#<direction>` / `<value>`. */
+export interface ControlNumberKey {
+  partnerId: string;
+  standard: 'x12' | 'edifact';
+  /** For example `interchange`, `group`, `message`. */
+  level: string;
+  direction: Direction;
+  value: string;
+}
+export interface ControlNumber extends ControlNumberKey {
+  artifactId: string;
+}
+
+/** Result of a conditional put that may hit an existing item. */
+export interface FirstWrite {
+  /** The artifact id stored by the first write; equals the caller's id when `duplicate` is false. */
+  artifactId: string;
+  duplicate: boolean;
+}
+
+/** State entry item, `T#<t>#ST#<namespace>` / `<key>` (REQ-ST-001). */
+export interface StateEntry {
+  namespace: string;
+  key: string;
+  /** JSON value, at most 64 KB serialized. */
+  value: unknown;
+  version: number;
+  expiresAt?: string;
+}
+
+/** One buffered `ctx.counters.next` call (REQ-SCR-006, REQ-SCR-007). */
+export interface CounterCall {
+  key: string;
+  callIndex: number;
+  /** Value the script saw; committing fails with CONFLICT if the counter moved meanwhile. */
+  value: bigint;
+}
+
+/** One buffered `ctx.state.set` or `ctx.state.delete` call. */
+export type StateWrite =
+  | {
+      op: 'set';
+      namespace: string;
+      key: string;
+      value: unknown;
+      ttlSeconds?: number;
+      expectVersion: number | null;
+    }
+  | { op: 'delete'; namespace: string; key: string; expectVersion: number | null };
+
+/** A document's buffered side effects, committed in one transaction of at most 100 items. */
+export interface SideEffects {
+  counters: CounterCall[];
+  state: StateWrite[];
+}
+
+/** Config pointer item, `T#<t>#CFG` / `META` (REQ-ARC-006). */
+export interface ConfigPointer {
+  version: number;
+  blobKey: string;
+}
+
+/** GSI2 shard, `ACKDUE#<yyyymmddhh>#<0..7>`. */
+export type AckDueShard = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+export interface TrackingStore {
+  // DynamoDB in AWS and locally; memory for unit tests
+
+  // Artifacts and lineage
+  getArtifact(tenantId: string, id: string): Promise<Artifact | null>;
+  /** Root artifact (an inbound file); conditional put, returns the existing item on a repeat. */
+  createArtifact(tenantId: string, artifact: NewArtifact): Promise<Artifact>;
+  takeLease(
+    tenantId: string,
+    id: string,
+    expect: { stage: Stage },
+    leaseSeconds: number,
+  ): Promise<Artifact | null>;
+  writeChildren(tenantId: string, parentId: string, children: NewArtifact[]): Promise<void>; // idempotent, batched
+  completeStage(tenantId: string, id: string, result: StageResult): Promise<void>;
+  /** Throws ILLEGAL_TRANSITION for moves outside the section 8 table, CONFLICT on a stale version. */
+  transitionStatus(tenantId: string, id: string, change: StatusChange): Promise<Artifact>;
+  listChildren(
+    tenantId: string,
+    parentId: string,
+    page?: KeyPageRequest,
+  ): Promise<KeyPage<ChildLink>>;
+  appendEvents(tenantId: string, artifactId: string, events: NewArtifactEvent[]): Promise<void>;
+  listEvents(
+    tenantId: string,
+    artifactId: string,
+    page?: KeyPageRequest,
+  ): Promise<KeyPage<ArtifactEvent>>;
+
+  // Runs
+  createRun(tenantId: string, run: NewRun): Promise<Run>;
+  getRun(tenantId: string, runId: string): Promise<Run | null>;
+  addRunCounts(
+    tenantId: string,
+    runId: string,
+    shard: RunCounterShard,
+    delta: Partial<RunCounts>,
+  ): Promise<void>;
+  /** Sums all 16 shards. */
+  getRunCounts(tenantId: string, runId: string): Promise<RunCounts>;
+  completeRun(
+    tenantId: string,
+    runId: string,
+    result: { status: 'ok' | 'error'; endedAt: string },
+  ): Promise<Run>;
+
+  // Merge batches
+  /** Returns the open batch for the key, or creates one with `init.batchId`. */
+  openMergeBatch(
+    tenantId: string,
+    mergeKey: string,
+    init: { batchId: string; flushAt?: string },
+  ): Promise<MergeBatch>;
+  getMergeBatch(tenantId: string, mergeKey: string, batchId: string): Promise<MergeBatch | null>;
+  /** Idempotent per artifact id. */
+  addMergeMember(tenantId: string, member: MergeMember): Promise<void>;
+  listMergeMembers(
+    tenantId: string,
+    mergeKey: string,
+    batchId: string,
+    page?: KeyPageRequest,
+  ): Promise<KeyPage<MergeMember>>;
+  /** Moves open to flushing, or flushing to flushed; CONFLICT otherwise. */
+  closeMergeBatch(
+    tenantId: string,
+    mergeKey: string,
+    batchId: string,
+    to: 'flushing' | 'flushed',
+  ): Promise<MergeBatch>;
+
+  // Counters
+  allocateCounter(
+    tenantId: string,
+    key: string,
+    owner: { artifactId: string; callIndex: number },
+  ): Promise<bigint>;
+  getCounter(tenantId: string, key: string): Promise<bigint | null>;
+  listCounters(
+    tenantId: string,
+    prefix: string,
+    page?: KeyPageRequest,
+  ): Promise<KeyPage<CounterValue>>;
+  resetCounter(tenantId: string, key: string, value: bigint): Promise<void>;
+  listCounterAllocations(tenantId: string, artifactId: string): Promise<CounterAllocation[]>;
+
+  // Inbound seen (REQ-CH-003) and control numbers (REQ-ENV-004)
+  recordInboundSeen(tenantId: string, entry: NewInboundSeen): Promise<FirstWrite>;
+  getInboundSeen(
+    tenantId: string,
+    key: Pick<InboundSeen, 'channelId' | 'sha256' | 'filename'>,
+  ): Promise<InboundSeen | null>;
+  recordControlNumber(tenantId: string, entry: ControlNumber): Promise<FirstWrite>;
+  getControlNumber(tenantId: string, key: ControlNumberKey): Promise<ControlNumber | null>;
+
+  // Acknowledgement and sweep queries
+  /** GSI1: outbound artifacts by partner and control reference, oldest first. */
+  findByControlRef(tenantId: string, partnerId: string, controlRef: string): Promise<Artifact[]>;
+  /** GSI2: items with `ackState = expected` due in the hour bucket (`yyyymmddhh`), all tenants. */
+  listAckDue(bucket: string, shard: AckDueShard, page?: KeyPageRequest): Promise<KeyPage<Artifact>>;
+  /** GSI3: `processing` items whose lease ended before `before`, all tenants. */
+  listExpiredLeases(
+    shard: RunCounterShard,
+    before: string,
+    page?: KeyPageRequest,
+  ): Promise<KeyPage<Artifact>>;
+
+  // State entries (REQ-ST-001)
+  getState(tenantId: string, namespace: string, key: string): Promise<StateEntry | null>;
+  /** `expectVersion` null means the entry must not exist. CONFLICT on mismatch. */
+  putState(
+    tenantId: string,
+    entry: { namespace: string; key: string; value: unknown; ttlSeconds?: number },
+    expectVersion: number | null,
+  ): Promise<StateEntry>;
+  deleteState(
+    tenantId: string,
+    namespace: string,
+    key: string,
+    expectVersion?: number,
+  ): Promise<void>;
+
+  // Side-effect commit (REQ-ENG-005, REQ-SCR-006)
+  /** Applies counter allocations and state writes in one transaction; all or nothing. */
+  commitSideEffects(tenantId: string, artifactId: string, effects: SideEffects): Promise<void>;
+
+  // Config pointer (REQ-ARC-006)
+  getConfigPointer(tenantId: string): Promise<ConfigPointer | null>;
+  /** `expectPrevious` null means no pointer may exist yet. CONFLICT on mismatch. */
+  setConfigPointer(
+    tenantId: string,
+    pointer: ConfigPointer,
+    expectPrevious: number | null,
+  ): Promise<void>;
+}
