@@ -39,6 +39,10 @@ export interface PollSkips {
   unstable: number;
   /** Over `maxFilesPerPoll`; picked up by a later poll. */
   limit: number;
+  /** Mail messages without an attachment, remembered and not fetched again (WP-406). */
+  empty: number;
+  /** Mail messages from a sender outside the channel's allowed list (WP-406). */
+  sender: number;
 }
 
 export interface PollResult {
@@ -61,7 +65,7 @@ const emptyResult = (): PollResult => ({
   status: 'ran',
   received: 0,
   duplicates: 0,
-  skipped: { filtered: 0, remembered: 0, unstable: 0, limit: 0 },
+  skipped: { filtered: 0, remembered: 0, unstable: 0, limit: 0, empty: 0, sender: 0 },
   failed: 0,
 });
 
@@ -150,6 +154,15 @@ async function runPoll(
       clock,
       logger,
       signal: deps.signal ?? new AbortController().signal,
+      poll: {
+        isRemembered: (remoteId, size, modifiedAt) =>
+          state.isRemembered(channel.id, remoteId, size, modifiedAt),
+        remember: (remoteId, size, modifiedAt) =>
+          state.remember(channel.id, remoteId, size, modifiedAt),
+        skipped: (reason) => {
+          result.skipped[reason]++;
+        },
+      },
     };
     listing = [];
     for await (const file of adapter.poll(ctx, settings, secrets)) listing.push(file);
