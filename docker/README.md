@@ -1,0 +1,67 @@
+# Local stack
+
+Docker Compose runs every backing service that Phase 0 to Phase 3 need (section 4, local runtime column). Everything here is for development only: every credential is a dev-only placeholder, and every host port is bound to `127.0.0.1`.
+
+```sh
+pnpm stack:up       # docker compose up -d
+pnpm stack:health   # waits until every service answers a protocol-level probe (120 s timeout)
+pnpm stack:down     # stop and remove containers, keep volumes
+pnpm stack:reset    # stop and remove containers and volumes (all local data)
+```
+
+Settings come from `docker/.env.example`. To change a port or a credential, copy it to `docker/.env` (git-ignored) and edit the copy; the defaults in `compose.yaml` equal the values in `.env.example`. Never put a real secret in either file.
+
+The stack works with Docker, and with rootless Podman through its Docker-compatible socket (`DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock`).
+
+## Services
+
+| Service | Host port | Container port | Credentials source | Used by |
+| --- | --- | --- | --- | --- |
+| `postgres` | 5432 (`SPUR_POSTGRES_PORT`) | 5432 | `SPUR_POSTGRES_SUPERUSER_PASSWORD` (user `postgres`), `SPUR_DB_OWNER_PASSWORD` (`spur_owner`), `SPUR_DB_APP_PASSWORD` (`spur_app`) | Configuration database (section 7); migrations and seed data (WP-005); API |
+| `dynamodb-local` | 8000 (`SPUR_DYNAMODB_PORT`) | 8000 | `SPUR_AWS_ACCESS_KEY_ID`, `SPUR_AWS_SECRET_ACCESS_KEY` (any values are accepted; letters and digits only in the key id) | Tracking store (WP-010) |
+| `opensearch` | 9200 (`SPUR_OPENSEARCH_PORT`) | 9200 | None: security plugin disabled for local use only | Search index (WP-011) |
+| `s3` | 7070 (`SPUR_S3_PORT`) | 7070 | `SPUR_AWS_ACCESS_KEY_ID`, `SPUR_AWS_SECRET_ACCESS_KEY` (root user) | Object store: payloads, snapshots (WP-313) |
+| `elasticmq` | 9324 (`SPUR_ELASTICMQ_PORT`) | 9324 | `SPUR_AWS_ACCESS_KEY_ID`, `SPUR_AWS_SECRET_ACCESS_KEY` (not checked) | Job queues (WP-313) |
+| `mock-oauth2-server` | 8080 (`SPUR_OIDC_PORT`) | 8080 | Test users below; any client id and secret | Identity (OIDC) for the API and console |
+| `mailpit` | 1025 (`SPUR_MAILPIT_SMTP_PORT`) | 1025 | None: accepts any SMTP login | SMTP twin for the email channel |
+| `mailpit` | 8025 (`SPUR_MAILPIT_UI_PORT`) | 8025 | None | Mailpit web UI and API |
+| `greenmail` | 3143 (`SPUR_GREENMAIL_IMAP_PORT`) | 3143 | `SPUR_GREENMAIL_USER`, `SPUR_GREENMAIL_PASSWORD` (mailbox `spur@spur.local`) | IMAP twin for the email channel |
+| `greenmail` | 3110 (`SPUR_GREENMAIL_POP3_PORT`) | 3110 | Same as IMAP | POP3 twin for the email channel |
+| `sftp` | 2222 (`SPUR_SFTP_PORT`) | 22 | `SPUR_SFTP_USER`, `SPUR_SFTP_PASSWORD`; writable folder `upload`; host keys in `sftp/dev-only-host-keys/` | SFTP twin (WP-403) |
+| `ftp` | 2121 (`SPUR_FTP_PORT`) | 21 | `SPUR_FTP_USER`, `SPUR_FTP_PASSWORD`; plain FTP or explicit FTPS with a dev-only self-signed certificate | FTP and FTPS twin |
+| `ftp` | 30000 (`SPUR_FTP_PASSIVE_PORT_MIN`) | 30000 | None | First FTP passive data port |
+| `ftp` | 30009 (`SPUR_FTP_PASSIVE_PORT_MAX`) | 30009 | None | Last FTP passive data port; the whole range is published |
+
+`s3-init` is a one-shot container that creates the bucket `spur-local-payloads` and exits. `partner-simulator` joins this file in WP-408 (Q-013).
+
+## Bootstrap
+
+- **postgres**: `postgres/init/10-spur-roles.sh` runs on first start (an empty volume). It creates the database `spur`, owned by `spur_owner`, and the application role `spur_app` with `NOBYPASSRLS` that does not own the database (REQ-DB-001). WP-005 grants privileges and runs migrations as `spur_owner`.
+- **elasticmq**: `elasticmq/elasticmq.conf` creates `spur-local-ingest`, `spur-local-process`, `spur-local-flush` and `spur-local-deliver`, each with a `-dlq` queue and `maxReceiveCount` 5.
+- **s3**: `s3-init` creates `spur-local-payloads` (a 409 on later starts means it already exists).
+- **mock-oauth2-server**: `mock-oauth2-server/config.json` defines the issuer `spur-local` (discovery at `http://127.0.0.1:8080/spur-local/.well-known/openid-configuration`). Interactive login is on; the fixed users below get fixed subjects. Roles are not token claims: they come from tenant membership, which WP-005 seed data assigns to these subjects (section 15).
+- **sftp**: `sftp/install-host-keys.sh` installs the committed ed25519 and RSA host keys from `sftp/dev-only-host-keys/` at start, so clients can pin them (WP-403). They are dev-only keys; never use them anywhere else.
+- DynamoDB tables (WP-010) and OpenSearch index templates (WP-011) are not created here.
+
+### Test users (issuer `spur-local`)
+
+Log in with the username below; any password works.
+
+| Username | Subject | Role it is seeded with (WP-005) |
+| --- | --- | --- |
+| `admin@spur.local` | `00000000-0000-4000-8000-00000000a001` | Admin |
+| `developer@spur.local` | `00000000-0000-4000-8000-00000000a002` | Developer |
+| `operator@spur.local` | `00000000-0000-4000-8000-00000000a003` | Operator |
+| `viewer@spur.local` | `00000000-0000-4000-8000-00000000a004` | Viewer |
+
+## S3-compatible server (Q-012)
+
+The object store is the [Versity S3 Gateway](https://github.com/versity/versitygw) (`versity/versitygw`), licensed **Apache-2.0**, on its POSIX backend. MinIO is not used (AGPL-3.0). It signs and checks AWS Signature Version 4, and supports presigned GET and PUT, ranged GET and user metadata; `stack:health` proves all four on every run. It can send bucket event notifications, but only to Kafka, NATS, RabbitMQ or a webhook, none of which runs in this stack, so the `s3` channel's local twin polls.
+
+## Images
+
+Every image has a pinned version tag, checked by a test in `tools/stack-health`. `atmoz/sftp` publishes no version tags, so it is pinned to the digest of its `alpine` tag (SPEC-Q-017). Renovate proposes updates.
+
+## Reset
+
+`pnpm stack:reset` removes the containers and the named volumes (`postgres-data`, `dynamodb-data`, `opensearch-data`, `s3-data`, `mailpit-data`, `sftp-data`, `ftp-data`), so the next `pnpm stack:up` runs every bootstrap step again. To reset one service, for example postgres: `docker compose -f docker/compose.yaml rm -sf postgres && docker volume rm spur-local_postgres-data`.

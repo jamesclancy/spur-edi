@@ -1,0 +1,242 @@
+# Spur local stack (WP-002): every backing service Phase 0 to Phase 3 need.
+# DEVELOPMENT ONLY. Every credential default is a dev-only placeholder from docker/.env.example,
+# and every host port is bound to 127.0.0.1. Image tags are pinned (section 5); Renovate bumps them.
+# Start with `pnpm stack:up`, check with `pnpm stack:health`. Ports and credentials: docker/README.md.
+name: ${COMPOSE_PROJECT_NAME:-spur-local}
+
+services:
+  postgres:
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${SPUR_POSTGRES_SUPERUSER_PASSWORD:-dev-only-postgres-superuser}
+      POSTGRES_DB: postgres
+      SPUR_DB_OWNER_PASSWORD: ${SPUR_DB_OWNER_PASSWORD:-dev-only-spur-owner}
+      SPUR_DB_APP_PASSWORD: ${SPUR_DB_APP_PASSWORD:-dev-only-spur-app}
+    ports:
+      - "127.0.0.1:${SPUR_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # TCP, not the socket: the init-time server listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "spur"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  dynamodb-local:
+    image: amazon/dynamodb-local:3.3.2
+    # Root only so the process can write the named volume, which Docker creates owned by root.
+    user: root
+    working_dir: /home/dynamodblocal
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "/home/dynamodblocal/data"]
+    ports:
+      - "127.0.0.1:${SPUR_DYNAMODB_PORT:-8000}:8000"
+    volumes:
+      - dynamodb-data:/home/dynamodblocal/data
+    healthcheck:
+      # Any HTTP answer means the server is up; ListTables is checked by stack:health.
+      test: ["CMD", "curl", "-s", "-o", "/dev/null", "http://127.0.0.1:8000/"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  opensearch:
+    image: opensearchproject/opensearch:3.10.1
+    environment:
+      discovery.type: single-node
+      # Local use only: the security plugin is disabled so the index needs no credentials.
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:${SPUR_OPENSEARCH_PORT:-9200}:9200"
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'curl -fs http://127.0.0.1:9200/_cluster/health | grep -qE ''"status":"(green|yellow)"''',
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  s3:
+    # Versity S3 Gateway, Apache-2.0 (Q-012), on its POSIX backend.
+    image: versity/versitygw:v1.12.0
+    environment:
+      ROOT_ACCESS_KEY_ID: ${SPUR_AWS_ACCESS_KEY_ID:-devonlyaccesskey}
+      ROOT_SECRET_ACCESS_KEY: ${SPUR_AWS_SECRET_ACCESS_KEY:-dev-only-secret-key}
+      VGW_REGION: ${SPUR_AWS_REGION:-us-east-1}
+      VGW_PORT: ":7070"
+      VGW_HEALTH: /health
+      VGW_QUIET: "true"
+    command: ["posix", "/data"]
+    ports:
+      - "127.0.0.1:${SPUR_S3_PORT:-7070}:7070"
+    volumes:
+      - s3-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7070/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  # One-shot: creates the payload bucket (section 7), then exits. A 409 means it already exists.
+  s3-init:
+    image: curlimages/curl:8.24.0
+    depends_on:
+      s3:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: ${SPUR_AWS_ACCESS_KEY_ID:-devonlyaccesskey}
+      AWS_SECRET_ACCESS_KEY: ${SPUR_AWS_SECRET_ACCESS_KEY:-dev-only-secret-key}
+      AWS_REGION: ${SPUR_AWS_REGION:-us-east-1}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        code=$$(curl -s -o /dev/null -w '%{http_code}' -X PUT
+        --aws-sigv4 "aws:amz:$$AWS_REGION:s3" --user "$$AWS_ACCESS_KEY_ID:$$AWS_SECRET_ACCESS_KEY"
+        http://s3:7070/spur-local-payloads);
+        echo "create bucket spur-local-payloads: HTTP $$code";
+        [ "$$code" = 200 ] || [ "$$code" = 409 ]
+    restart: "no"
+
+  elasticmq:
+    image: softwaremill/elasticmq-native:1.7.1
+    ports:
+      - "127.0.0.1:${SPUR_ELASTICMQ_PORT:-9324}:9324"
+    volumes:
+      - ./elasticmq/elasticmq.conf:/opt/elasticmq.conf:ro
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "9324"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  mock-oauth2-server:
+    image: ghcr.io/navikt/mock-oauth2-server:8.1.0
+    environment:
+      SERVER_PORT: "8080"
+      JSON_CONFIG_PATH: /config/config.json
+    ports:
+      - "127.0.0.1:${SPUR_OIDC_PORT:-8080}:8080"
+    volumes:
+      - ./mock-oauth2-server/config.json:/config/config.json:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:8080/spur-local/.well-known/openid-configuration",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+      MP_DATABASE: /data/mailpit.db
+    ports:
+      - "127.0.0.1:${SPUR_MAILPIT_SMTP_PORT:-1025}:1025"
+      - "127.0.0.1:${SPUR_MAILPIT_UI_PORT:-8025}:8025"
+    volumes:
+      - mailpit-data:/data
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  greenmail:
+    image: greenmail/standalone:2.1.18
+    environment:
+      GREENMAIL_OPTS: >-
+        -Dgreenmail.setup.test.imap -Dgreenmail.setup.test.pop3 -Dgreenmail.hostname=0.0.0.0
+        -Dgreenmail.users=${SPUR_GREENMAIL_USER:-spur}:${SPUR_GREENMAIL_PASSWORD:-dev-only-greenmail}@spur.local
+    ports:
+      - "127.0.0.1:${SPUR_GREENMAIL_IMAP_PORT:-3143}:3143"
+      - "127.0.0.1:${SPUR_GREENMAIL_POP3_PORT:-3110}:3110"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "exec 3<>/dev/tcp/127.0.0.1/3143 && read -t 2 -r line <&3 && [[ $$line == '* OK'* ]]",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  sftp:
+    image: atmoz/sftp:alpine@sha256:4cb76cde79548347a17f4ff6c047c434bd138df9800376a93b374fd06c211005
+    command: ["${SPUR_SFTP_USER:-spur}:${SPUR_SFTP_PASSWORD:-dev-only-sftp}:1001::upload"]
+    ports:
+      - "127.0.0.1:${SPUR_SFTP_PORT:-2222}:22"
+    volumes:
+      - sftp-data:/home
+      - ./sftp/dev-only-host-keys:/spur-host-keys:ro
+      - ./sftp/install-host-keys.sh:/etc/sftp.d/10-install-host-keys.sh:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "exec 3<>/dev/tcp/127.0.0.1/22 && read -t 2 -r line <&3 && [[ $$line == SSH-2.0-* ]]",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  ftp:
+    image: stilliard/pure-ftpd:trixie-1.0.50
+    # pure-ftpd exits at start without AUDIT_WRITE. Docker grants it by default; Podman does not.
+    cap_add: [AUDIT_WRITE]
+    environment:
+      PUBLICHOST: 127.0.0.1
+      FTP_USER_NAME: ${SPUR_FTP_USER:-spur}
+      FTP_USER_PASS: ${SPUR_FTP_PASSWORD:-dev-only-ftp}
+      FTP_USER_HOME: /home/ftpusers/spur
+      FTP_PASSIVE_PORTS: ${SPUR_FTP_PASSIVE_PORT_MIN:-30000}:${SPUR_FTP_PASSIVE_PORT_MAX:-30009}
+      # --tls=1 accepts plain FTP and explicit FTPS; the image generates a dev-only self-signed cert.
+      ADDED_FLAGS: --tls=1
+      TLS_CN: localhost
+      TLS_ORG: spur-local-dev-only
+      TLS_C: US
+      TLS_USE_DSAPRAM: "true"
+    ports:
+      - "127.0.0.1:${SPUR_FTP_PORT:-2121}:21"
+      - "127.0.0.1:${SPUR_FTP_PASSIVE_PORT_MIN:-30000}-${SPUR_FTP_PASSIVE_PORT_MAX:-30009}:${SPUR_FTP_PASSIVE_PORT_MIN:-30000}-${SPUR_FTP_PASSIVE_PORT_MAX:-30009}"
+    volumes:
+      - ftp-data:/home/ftpusers
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "exec 3<>/dev/tcp/127.0.0.1/21 && read -t 2 -r line <&3 && [[ $$line == 220* ]]",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+volumes:
+  postgres-data:
+  dynamodb-data:
+  opensearch-data:
+  s3-data:
+  mailpit-data:
+  sftp-data:
+  ftp-data:
