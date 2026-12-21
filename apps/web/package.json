@@ -15,15 +15,22 @@
     "test:e2e": "node e2e/run.ts"
   },
   "dependencies": {
+    "@monaco-editor/react": "catalog:",
     "@spur/domain": "workspace:*",
+    "@spur/grammar": "workspace:*",
     "@spur/ui": "workspace:*",
     "@tanstack/react-query": "catalog:",
+    "@tanstack/react-table": "catalog:",
+    "@xyflow/react": "catalog:",
     "iron-session": "catalog:",
+    "monaco-editor": "catalog:",
+    "monaco-yaml": "catalog:",
     "next": "catalog:",
     "openid-client": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-hook-form": "catalog:",
+    "yaml": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
