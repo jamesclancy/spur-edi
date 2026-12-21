@@ -17,6 +17,7 @@
     "license:check": "node tools/repo-checks/src/cli/license-check.ts",
     "repo:check": "node tools/repo-checks/src/cli/repo-check.ts",
     "test:int": "turbo run test:int",
+    "golden:update": "SPUR_GOLDEN_UPDATE=1 turbo run test --force",
     "stack:up": "docker compose -f docker/compose.yaml up --detach",
     "stack:down": "docker compose -f docker/compose.yaml down",
     "stack:reset": "docker compose -f docker/compose.yaml down --volumes --remove-orphans",

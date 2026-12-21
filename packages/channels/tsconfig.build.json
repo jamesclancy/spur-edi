@@ -1,0 +1,10 @@
+{
+  "extends": "@spur/tsconfig/library.json",
+  "compilerOptions": {
+    "rootDir": "${configDir}",
+    "rewriteRelativeImportExtensions": true,
+    "erasableSyntaxOnly": true,
+    "types": ["node"]
+  },
+  "include": ["${configDir}/src", "${configDir}/testing"]
+}
