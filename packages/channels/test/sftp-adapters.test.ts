@@ -1,0 +1,420 @@
+import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { createMemoryTrackingStore, MemoryBlobStore, TestClock } from '@spur/adapters-local';
+import { createChannelSettingsRegistry, isSpurError, SpurError } from '@spur/domain';
+import type { CompiledChannel } from '@spur/ports';
+import { describe, expect, it } from 'vitest';
+import { ChannelFailure } from '../src/errors.ts';
+import { tempName } from '../src/filename.ts';
+import { pollChannel } from '../src/poll.ts';
+import { createChannelRegistry } from '../src/registry.ts';
+import { createHostKeyVerifier } from '../src/sftp/host-key.ts';
+import {
+  createSessionHolder,
+  createSftpInboundAdapter,
+  createSftpOutboundAdapter,
+  registerSftpChannel,
+  type SftpSession,
+  sftpConnectConfig,
+  toSftpConnectError,
+  toSftpOperationError,
+} from '../src/sftp/index.ts';
+import { createChannelStateStore } from '../src/state.ts';
+import { testChannel } from '../src/test-connection.ts';
+import type { OutgoingFile } from '../src/types.ts';
+import { createReferenceSink, createStaticSecretStore, FakeRemote } from '../testing/index.ts';
+import { captureLogger, TENANT } from './helpers.ts';
+import { MEMORY_FINGERPRINT, memorySftp } from './sftp-memory.ts';
+
+const PASSWORD = 'sftp-unit-secret-password';
+const OTHER_PIN = `SHA256:${Buffer.alloc(32, 7).toString('base64').replace(/=+$/, '')}`;
+const SECRET_REF = 'channel/sftp';
+const CHANNEL_ID = '0190a8f0-0000-7000-8000-0000000000d1';
+
+const connection = { host: 'sftp.invalid', username: 'spur', hostKeys: [MEMORY_FINGERPRINT] };
+
+function setup(password = PASSWORD) {
+  const clock = new TestClock('2026-06-01T10:00:00.000Z');
+  const remote = new FakeRemote({ clock, password });
+  const { connect, stats } = memorySftp(remote);
+  return { clock, remote, connect, stats };
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+function channel(direction: 'in' | 'out', settings: Record<string, unknown>): CompiledChannel {
+  return {
+    id: CHANNEL_ID,
+    code: `sftp-${direction}`,
+    name: 'SFTP',
+    direction,
+    type: 'sftp',
+    settings: settings as CompiledChannel['settings'],
+    secretRef: SECRET_REF,
+    timezone: 'UTC',
+    archive: false,
+  };
+}
+
+function outgoing(filename: string, bytes: Uint8Array): OutgoingFile {
+  return {
+    artifactId: '0190a8f0-0000-7000-8000-0000000000a9',
+    filename,
+    size: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    open: async () => Readable.from([Buffer.from(bytes)]),
+  };
+}
+
+describe('sftp settings', () => {
+  const registry = createChannelRegistry(createChannelSettingsRegistry());
+  registerSftpChannel(registry);
+
+  it('REQ-CH-006 settings without hostKeys are rejected with CONFIG_INVALID', () => {
+    for (const direction of ['in', 'out'] as const) {
+      const path = direction === 'in' ? { inboundPath: '/in' } : { outboundPath: '/out' };
+      expect(() =>
+        registry.parseSettings('sftp', direction, { host: 'h', username: 'u', ...path }),
+      ).toThrow(expect.objectContaining({ code: 'CONFIG_INVALID' }));
+      expect(() =>
+        registry.parseSettings('sftp', direction, {
+          host: 'h',
+          username: 'u',
+          hostKeys: [],
+          ...path,
+        }),
+      ).toThrow(expect.objectContaining({ code: 'CONFIG_INVALID' }));
+    }
+  });
+
+  it('REQ-CH-006 a host key that is not an OpenSSH SHA256 fingerprint is rejected', () => {
+    expect(() =>
+      registry.parseSettings('sftp', 'in', {
+        ...connection,
+        hostKeys: ['MD5:12:34'],
+        inboundPath: '/in',
+      }),
+    ).toThrow(expect.objectContaining({ code: 'CONFIG_INVALID' }));
+  });
+
+  it('REQ-CH-004 a secret in the settings is rejected', () => {
+    expect(() =>
+      registry.parseSettings('sftp', 'out', { ...connection, outboundPath: '/o', password: 'x' }),
+    ).toThrow(expect.objectContaining({ code: 'CONFIG_INVALID' }));
+  });
+
+  it('section 11 sftp registers in both directions with defaults', () => {
+    expect(registry.types()).toEqual([{ type: 'sftp', directions: ['in', 'out'] }]);
+    expect(registry.parseSettings('sftp', 'out', { ...connection, outboundPath: '/o' })).toEqual({
+      ...connection,
+      outboundPath: '/o',
+      port: 22,
+      connectTimeoutMs: 20_000,
+      operationTimeoutMs: 60_000,
+      supportsRename: true,
+    });
+    expect(
+      registry.parseSettings('sftp', 'in', { ...connection, inboundPath: '/i' }),
+    ).toMatchObject({ port: 22, postAction: 'leave', minAgeSeconds: 60 });
+    expect(registry.secretFields('sftp').map((f) => [f.name, f.required])).toEqual([
+      ['password', false],
+      ['privateKey', false],
+      ['passphrase', false],
+    ]);
+  });
+
+  it('REQ-CH-004 connecting without a password or private key fails with CONFIG_INVALID', () => {
+    const settings = { ...connection, port: 22, connectTimeoutMs: 1000, operationTimeoutMs: 1000 };
+    const verifier = createHostKeyVerifier(settings.hostKeys);
+    expect(() => sftpConnectConfig(settings, {}, verifier)).toThrow(
+      expect.objectContaining({ code: 'CONFIG_INVALID' }),
+    );
+    const config = sftpConnectConfig(settings, { privateKey: 'k', passphrase: 'p' }, verifier);
+    expect(config).toMatchObject({ privateKey: 'k', passphrase: 'p', readyTimeout: 1000 });
+    expect(config).not.toHaveProperty('password');
+  });
+});
+
+describe('sftp adapters over a memory session', () => {
+  function inbound(settings: Record<string, unknown> = {}, idleCloseMs = 0) {
+    const env = setup();
+    const registry = createChannelRegistry(createChannelSettingsRegistry());
+    registerSftpChannel(registry, { connect: env.connect, idleCloseMs });
+    const tracking = createMemoryTrackingStore({ clock: env.clock });
+    const blobs = new MemoryBlobStore({ clock: env.clock });
+    const logger = captureLogger();
+    const ch = channel('in', { ...connection, inboundPath: 'in', minAgeSeconds: 0, ...settings });
+    const poll = (sink = createReferenceSink({ blobs, tracking, clock: env.clock })) =>
+      pollChannel(ch, {
+        tenantId: TENANT,
+        registry,
+        secrets: createStaticSecretStore({ [SECRET_REF]: { password: PASSWORD } }),
+        state: createChannelStateStore(tracking, env.clock, TENANT),
+        sink,
+        clock: env.clock,
+        logger,
+        runId: '0190a8f0-0000-7000-8000-0000000000e1',
+      });
+    return { ...env, registry, logger, ch, poll };
+  }
+
+  it('REQ-CH-006 an unknown host key fails test and poll with CHANNEL_AUTH before authenticating', async () => {
+    const env = inbound({ hostKeys: [OTHER_PIN] });
+    const tested = await testChannel(env.ch, {
+      registry: env.registry,
+      secrets: createStaticSecretStore({ [SECRET_REF]: { password: PASSWORD } }),
+      clock: env.clock,
+    });
+    expect(tested).toMatchObject({ ok: false, errorCode: 'CHANNEL_AUTH' });
+    env.remote.put('in/a.edi', new Uint8Array([1]));
+    const polled = await env.poll();
+    expect(polled.errorCode).toBe('CHANNEL_AUTH');
+    expect(env.stats.authAttempts).toBe(0);
+    expect(env.remote.connections).toBe(0);
+
+    const adapter = createSftpInboundAdapter({ connect: env.connect });
+    const settings = env.registry.parseSettings('sftp', 'in', env.ch.settings);
+    const error = await adapter.test(settings as never, { password: PASSWORD }).catch((e) => e);
+    expect(error).toBeInstanceOf(SpurError);
+    expect(error.details).toEqual({ failure: 'host-key', offeredFingerprint: MEMORY_FINGERPRINT });
+  });
+
+  it('REQ-CH-002 one poll lists, downloads and deletes over one connection and closes it', async () => {
+    const env = inbound({ postAction: 'delete' }, 50);
+    for (const name of ['a.edi', 'b.edi', 'c.edi'])
+      env.remote.put(`in/${name}`, new Uint8Array([1]));
+    env.remote.put('in/sub/nested.edi', new Uint8Array([2]));
+    const result = await env.poll();
+    expect(result).toMatchObject({ received: 3, failed: 0 });
+    expect(env.stats.connects).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(env.stats.open).toBe(0);
+    expect(env.remote.list('in')).toEqual([]);
+    expect(env.remote.list('in/sub')).toEqual(['in/sub/nested.edi']);
+  });
+
+  it('REQ-CH-002 the remote file is untouched when the sink rejects', async () => {
+    const env = inbound({ postAction: 'delete' });
+    env.remote.put('in/keep.edi', new Uint8Array([1, 2, 3]));
+    const result = await env.poll({
+      received: [],
+      receive: async () => {
+        throw new SpurError('INTERNAL', 'sink down');
+      },
+    } as never);
+    expect(result).toMatchObject({ received: 0, failed: 1 });
+    expect(env.remote.read('in/keep.edi')).toEqual(new Uint8Array([1, 2, 3]));
+    expect(env.remote.log).toEqual([]);
+    await tick();
+    expect(env.stats.open).toBe(0);
+  });
+
+  it('REQ-CH-002 afterStore for a file from elsewhere opens and closes its own connection', async () => {
+    const env = setup();
+    env.remote.put('in/x.edi', new Uint8Array([1]));
+    const adapter = createSftpInboundAdapter({ connect: env.connect });
+    const s = createChannelRegistry(createChannelSettingsRegistry());
+    s.registerInbound(adapter);
+    const settings = s.parseSettings('sftp', 'in', {
+      ...connection,
+      inboundPath: 'in',
+      postAction: 'move',
+      moveTo: 'done',
+    });
+    const file = { remoteId: 'in/x.edi', name: 'x.edi', open: async () => Readable.from([]) };
+    await adapter.afterStore?.(file, settings as never, { password: PASSWORD });
+    await adapter.afterStore?.(file, { ...settings, postAction: 'leave' } as never, {});
+    expect(env.remote.list('done')).toEqual(['done/x.edi']);
+    expect(env.stats.connects).toBe(1);
+    await tick();
+    expect(env.stats.open).toBe(0);
+  });
+
+  it('REQ-CH-005 a dropped connection during the poll gives CHANNEL_UNREACHABLE', async () => {
+    const env = inbound();
+    env.stats.beforeOp = () => {
+      throw Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+    };
+    const result = await env.poll();
+    expect(result.errorCode).toBe('CHANNEL_UNREACHABLE');
+    await tick();
+    expect(env.stats.open).toBe(0);
+  });
+
+  describe('outbound', () => {
+    function outbound(settings: Record<string, unknown> = {}) {
+      const env = setup();
+      const adapter = createSftpOutboundAdapter({ connect: env.connect });
+      const registry = createChannelRegistry(createChannelSettingsRegistry());
+      registry.registerOutbound(adapter);
+      const ch = channel('out', { ...connection, outboundPath: 'out', ...settings });
+      const parsed = registry.parseSettings('sftp', 'out', ch.settings);
+      const logger = captureLogger();
+      const send = (file: OutgoingFile) =>
+        adapter.send(
+          {
+            tenantId: TENANT,
+            channel: ch,
+            runId: 'r',
+            clock: env.clock,
+            logger,
+            signal: new AbortController().signal,
+          },
+          file,
+          parsed as never,
+          { password: PASSWORD },
+        );
+      return { ...env, send, logger };
+    }
+
+    it('REQ-CH-001 supportsRename false writes the final name directly', async () => {
+      const env = outbound({ supportsRename: false });
+      const receipt = await env.send(outgoing('A.edi', new Uint8Array([1, 2])));
+      expect(receipt).toMatchObject({ remoteName: 'A.edi', remoteId: 'out/A.edi', bytes: 2 });
+      expect(env.remote.log).toEqual([{ op: 'write', path: 'out/A.edi' }]);
+      expect(env.stats.open).toBe(0);
+    });
+
+    it('REQ-ENG-006 an existing final name of another size is replaced through the temporary name', async () => {
+      const env = outbound();
+      env.remote.put('out/B.edi', new Uint8Array([9]));
+      const receipt = await env.send(outgoing('B.edi', new Uint8Array([1, 2, 3])));
+      expect(receipt.alreadyPresent).toBeUndefined();
+      expect(env.remote.read('out/B.edi')).toEqual(new Uint8Array([1, 2, 3]));
+      expect(env.remote.read(`out/${tempName('B.edi')}`)).toBeUndefined();
+    });
+
+    it('REQ-ENG-006 a repeat send is skipped, logged without payload and the connection closed', async () => {
+      const env = outbound();
+      const bytes = new Uint8Array([5, 6, 7]);
+      await env.send(outgoing('C.edi', bytes));
+      const second = await env.send(outgoing('C.edi', bytes));
+      expect(second).toMatchObject({ alreadyPresent: true, bytes: 0 });
+      expect(env.stats.connects).toBe(2);
+      expect(env.stats.open).toBe(0);
+      expect(env.logger.lines.map((l) => l.message)).toEqual(['channel.send.already_present']);
+    });
+
+    it('REQ-CH-005 a refused write gives CHANNEL_REJECTED and still closes the connection', async () => {
+      const env = outbound();
+      env.remote.failure = null;
+      env.stats.beforeOp = (op) => {
+        if (op === 'write') throw toSftpOperationError(Object.assign(new Error('x'), { code: 3 }));
+      };
+      await expect(env.send(outgoing('D.edi', new Uint8Array([1])))).rejects.toMatchObject({
+        code: 'CHANNEL_REJECTED',
+      });
+      expect(env.stats.open).toBe(0);
+    });
+  });
+});
+
+describe('sftp error mapping', () => {
+  it('REQ-CH-005 classifies connect failures with fixed messages', () => {
+    const cases: [unknown, string][] = [
+      [new Error('All configured authentication methods failed'), 'CHANNEL_AUTH'],
+      [Object.assign(new Error('x'), { code: 'ERR_BAD_AUTH' }), 'CHANNEL_AUTH'],
+      [new Error('Timed out while waiting for handshake'), 'CHANNEL_UNREACHABLE'],
+      [
+        Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
+        'CHANNEL_UNREACHABLE',
+      ],
+      [new Error('Cannot parse privateKey: Unsupported key format'), 'CONFIG_INVALID'],
+      [new Error('something odd at host secret.example'), 'INTERNAL'],
+    ];
+    for (const [error, code] of cases) {
+      const mapped = toSftpConnectError(error);
+      expect(mapped.code).toBe(code);
+      expect(mapped.message).not.toContain('secret.example');
+    }
+    const passthrough = new SpurError('CONFIG_INVALID', 'x');
+    expect(toSftpConnectError(passthrough)).toBe(passthrough);
+  });
+
+  it('REQ-CH-006 a refused host key wins over the error ssh2 reports', () => {
+    const verifier = createHostKeyVerifier([OTHER_PIN]);
+    expect(verifier.verify(Buffer.from('k'))).toBe(false);
+    const mapped = toSftpConnectError(new Error('Host denied (verification failed)'), verifier);
+    expect(mapped).toMatchObject({ code: 'CHANNEL_AUTH', details: { failure: 'host-key' } });
+  });
+
+  it('REQ-CH-005 classifies operation failures', () => {
+    expect(toSftpOperationError(Object.assign(new Error('p'), { code: 'EACCES' })).code).toBe(
+      'CHANNEL_REJECTED',
+    );
+    expect(toSftpOperationError(new Error('list: Unexpected close event')).code).toBe(
+      'CHANNEL_UNREACHABLE',
+    );
+    expect(toSftpOperationError(new ChannelFailure('timeout')).code).toBe('CHANNEL_UNREACHABLE');
+    expect(toSftpOperationError(new Error('No such file')).code).toBe('INTERNAL');
+  });
+});
+
+describe('sftp session holder', () => {
+  function sessions() {
+    const made: { ended: boolean }[] = [];
+    const open = async (): Promise<SftpSession> => {
+      const state = { ended: false };
+      made.push(state);
+      return {
+        list: async () => [],
+        stat: async () => undefined,
+        read: () => Readable.from([Buffer.from('x')]),
+        write: async () => {},
+        rename: async () => {},
+        delete: async () => {},
+        end: async () => {
+          state.ended = true;
+        },
+      };
+    };
+    return { made, open };
+  }
+
+  it('REQ-CH-002 shares one connection between uses and closes it when idle', async () => {
+    const { made, open } = sessions();
+    const holder = createSessionHolder(open, 0);
+    await Promise.all([holder.use(async () => 1), holder.use(async () => 2)]);
+    const stream = await holder.read('/a');
+    await tick();
+    expect(made).toEqual([{ ended: false }]);
+    stream.resume();
+    await new Promise((resolve) => stream.once('close', resolve));
+    await tick();
+    expect(made).toEqual([{ ended: true }]);
+  });
+
+  it('REQ-CH-005 a transport failure closes the connection; a refused file does not', async () => {
+    const { made, open } = sessions();
+    const holder = createSessionHolder(open, 60_000);
+    await expect(
+      holder.use(async () => {
+        throw new SpurError('CHANNEL_REJECTED', 'no');
+      }),
+    ).rejects.toThrow();
+    expect(made).toEqual([{ ended: false }]);
+    await expect(
+      holder.use(async () => {
+        throw new SpurError('CHANNEL_UNREACHABLE', 'gone');
+      }),
+    ).rejects.toThrow();
+    await tick();
+    expect(made).toEqual([{ ended: true }]);
+    await holder.use(async () => 3);
+    expect(made).toHaveLength(2);
+    holder.close();
+    await tick();
+    expect(made[1]?.ended).toBe(true);
+  });
+
+  it('REQ-CH-005 a failed connect is not cached', async () => {
+    let calls = 0;
+    const holder = createSessionHolder(async () => {
+      calls++;
+      throw new SpurError('CHANNEL_UNREACHABLE', 'down');
+    }, 0);
+    await expect(holder.read('/a')).rejects.toSatisfy(isSpurError);
+    await expect(holder.use(async () => 1)).rejects.toSatisfy(isSpurError);
+    expect(calls).toBe(2);
+  });
+});

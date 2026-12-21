@@ -1,0 +1,354 @@
+import { type Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { isSpurError, SpurError } from '@spur/domain';
+import SftpClient, { type SftpConnectConfig } from 'ssh2-sftp-client';
+import { ChannelFailure, toChannelError } from '../errors.ts';
+import { withTimeout } from '../test-connection.ts';
+import type { Secrets } from '../types.ts';
+import { createHostKeyVerifier, type HostKeyVerifier, hostKeyMismatchError } from './host-key.ts';
+import type { SftpConnectionSettings } from './settings.ts';
+
+/** One entry of a remote folder listing. */
+export interface SftpEntry {
+  name: string;
+  type: 'file' | 'directory' | 'other';
+  size: number;
+  modifiedAt: Date;
+}
+
+/**
+ * One authenticated SFTP connection. Every method fails with a catalogue `SpurError` whose
+ * message is fixed and safe (never the library's text, which can name paths or hosts).
+ */
+export interface SftpSession {
+  /** Entries of one folder, not recursive. */
+  list(path: string): Promise<SftpEntry[]>;
+  /** Size of a path, or undefined when it does not exist. */
+  stat(path: string): Promise<{ size: number } | undefined>;
+  /** A lazy download stream; it fails with CHANNEL_UNREACHABLE when the transfer stalls. */
+  read(path: string): Readable;
+  /** Writes the stream to a path, replacing it; fails when the transfer stalls. */
+  write(path: string, source: Readable): Promise<void>;
+  /** Renames a path; `overwrite` replaces an existing target where the server allows it. */
+  rename(from: string, to: string, overwrite: boolean): Promise<void>;
+  delete(path: string): Promise<void>;
+  /** Closes the connection. Never throws. */
+  end(): Promise<void>;
+}
+
+export type SftpConnect = (s: SftpConnectionSettings, secrets: Secrets) => Promise<SftpSession>;
+
+const AUTH_FAILED = /authentication methods failed/i;
+const HANDSHAKE_TIMEOUT = /timed out while waiting for handshake/i;
+const KEY_UNREADABLE =
+  /cannot parse privatekey|unsupported key format|no passphrase given|bad passphrase|malformed/i;
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : '');
+
+/** Maps a failure while connecting: host key, authentication, key format, then transport. */
+export function toSftpConnectError(error: unknown, verifier?: HostKeyVerifier): SpurError {
+  if (verifier?.refused !== undefined) return hostKeyMismatchError(verifier.refused);
+  if (isSpurError(error)) return error;
+  const message = messageOf(error);
+  const code = (error as { code?: unknown } | undefined)?.code;
+  if (AUTH_FAILED.test(message) || code === 'ERR_BAD_AUTH') {
+    return toChannelError(new ChannelFailure('auth'));
+  }
+  if (HANDSHAKE_TIMEOUT.test(message)) return toChannelError(new ChannelFailure('timeout'));
+  if (KEY_UNREADABLE.test(message)) {
+    return new SpurError('CONFIG_INVALID', 'The private key could not be read', {
+      details: { field: 'privateKey' },
+    });
+  }
+  return toSftpOperationError(error);
+}
+
+/** SFTP status codes (draft-ietf-secsh-filexfer-02 section 7) that this adapter tells apart. */
+const SFTP_PERMISSION_DENIED = 3;
+
+/** Maps a failure of an operation on an open connection. */
+export function toSftpOperationError(error: unknown): SpurError {
+  if (isSpurError(error)) return error;
+  const code = (error as { code?: unknown } | undefined)?.code;
+  if (code === 'EACCES' || code === SFTP_PERMISSION_DENIED) {
+    return toChannelError(new ChannelFailure('rejected'));
+  }
+  if (/unexpected (end|close) event|no sftp connection/i.test(messageOf(error))) {
+    return toChannelError(new ChannelFailure('reset'));
+  }
+  return toChannelError(error);
+}
+
+const S_IFMT = 0o170000;
+const S_IFREG = 0o100000;
+const S_IFDIR = 0o040000;
+
+/** File type from the mode bits; servers that omit them get the `ls -l` type letter. */
+export function entryType(mode: number | undefined, longname: string): SftpEntry['type'] {
+  const bits = mode === undefined ? undefined : mode & S_IFMT;
+  if (bits === S_IFREG || (bits === undefined && longname.startsWith('-'))) return 'file';
+  if (bits === S_IFDIR || (bits === undefined && longname.startsWith('d'))) return 'directory';
+  return 'other';
+}
+
+function toEntry(entry: {
+  filename: string;
+  longname: string;
+  attrs: { mode?: number; size?: number; mtime?: number };
+}): SftpEntry {
+  return {
+    name: entry.filename,
+    type: entryType(entry.attrs.mode || undefined, entry.longname),
+    size: entry.attrs.size ?? 0,
+    modifiedAt: new Date((entry.attrs.mtime ?? 0) * 1000),
+  };
+}
+
+/** A timer that fires once unless kicked again within `ms`. */
+function watchdog(ms: number, expire: () => void) {
+  let timer: NodeJS.Timeout | undefined;
+  const kick = (): void => {
+    clearTimeout(timer);
+    timer = setTimeout(expire, ms);
+    timer.unref();
+  };
+  return { kick, stop: () => clearTimeout(timer) };
+}
+
+/** Connection options for ssh2; secrets go only here, never into logs or errors. */
+export function sftpConnectConfig(
+  s: SftpConnectionSettings,
+  secrets: Secrets,
+  verifier: HostKeyVerifier,
+): SftpConnectConfig {
+  const { password, privateKey, passphrase } = secrets;
+  if (password === undefined && privateKey === undefined) {
+    throw new SpurError('CONFIG_INVALID', 'The sftp channel needs a password or a private key', {
+      details: { missing: ['password', 'privateKey'] },
+    });
+  }
+  return {
+    host: s.host,
+    port: s.port,
+    username: s.username,
+    ...(password === undefined ? {} : { password }),
+    ...(privateKey === undefined ? {} : { privateKey }),
+    ...(passphrase === undefined ? {} : { passphrase }),
+    tryKeyboard: false,
+    readyTimeout: s.connectTimeoutMs,
+    hostVerifier: (key: Buffer) => verifier.verify(key),
+  };
+}
+
+/** Opens one SFTP connection with the host key pinned (REQ-CH-006). */
+export const connectSftp: SftpConnect = async (s, secrets) => {
+  const verifier = createHostKeyVerifier(s.hostKeys);
+  const config = sftpConnectConfig(s, secrets, verifier);
+  // Errors after connect (a dropped connection) surface through the pending operation.
+  const client = new SftpClient('spur', { error: () => {} });
+  const destroy = (): void => {
+    try {
+      client.client.destroy();
+    } catch {
+      // Already closed.
+    }
+  };
+  try {
+    // The ssh2 ready timeout covers the handshake; this one also covers a stuck subsystem.
+    await withTimeout(client.connect(config), s.connectTimeoutMs + 1_000);
+  } catch (error) {
+    destroy();
+    throw toSftpConnectError(error, verifier);
+  }
+  return createSession(client, s.operationTimeoutMs, destroy);
+};
+
+function createSession(client: SftpClient, timeoutMs: number, destroy: () => void): SftpSession {
+  const op = async <T>(work: () => Promise<T>): Promise<T> => {
+    try {
+      return await withTimeout(work(), timeoutMs);
+    } catch (error) {
+      if (error instanceof ChannelFailure && error.kind === 'timeout') destroy();
+      throw toSftpOperationError(error);
+    }
+  };
+  const sftp = () => {
+    if (client.sftp === undefined) throw new ChannelFailure('reset');
+    return client.sftp;
+  };
+
+  return {
+    list: (path) =>
+      op(
+        () =>
+          new Promise<SftpEntry[]>((resolve, reject) => {
+            sftp().readdir(path, (error, entries) => {
+              if (error) reject(error);
+              else resolve(entries.map(toEntry));
+            });
+          }),
+      ),
+    stat: (path) =>
+      op(async () => {
+        try {
+          return { size: (await client.stat(path)).size };
+        } catch (error) {
+          if ((error as { code?: unknown }).code === 'ENOENT') return undefined;
+          throw error;
+        }
+      }),
+    read(path) {
+      const source = sftp().createReadStream(path);
+      const dog = watchdog(timeoutMs, () => {
+        // Stalled only when the consumer has read everything and no data arrives.
+        if (out.readableLength > 0 || out.writableLength > 0) dog.kick();
+        else {
+          destroy();
+          out.destroy(toSftpOperationError(new ChannelFailure('timeout')));
+        }
+      });
+      // A pass-through, not a 'data' listener on the source, keeps the source paused
+      // until the caller reads.
+      const out = new Transform({
+        transform(chunk, _encoding, done) {
+          dog.kick();
+          done(null, chunk);
+        },
+      });
+      source.on('error', (error: Error) => out.destroy(toSftpOperationError(error)));
+      source.once('end', dog.stop);
+      out.once('close', () => {
+        dog.stop();
+        source.destroy();
+      });
+      source.pipe(out);
+      dog.kick();
+      return out;
+    },
+    write: (path, source) => {
+      const target = sftp().createWriteStream(path, { flags: 'w' });
+      const controller = new AbortController();
+      const dog = watchdog(timeoutMs, () => {
+        destroy();
+        controller.abort(new ChannelFailure('timeout'));
+      });
+      const progress = new Transform({
+        transform(chunk, _encoding, done) {
+          dog.kick();
+          done(null, chunk);
+        },
+      });
+      dog.kick();
+      return pipeline(source, progress, target, { signal: controller.signal })
+        .catch((error: unknown) => {
+          throw toSftpOperationError(controller.signal.aborted ? controller.signal.reason : error);
+        })
+        .finally(dog.stop);
+    },
+    rename: (from, to, overwrite) =>
+      op(async () => {
+        // SPEC-Q-098: `overwrite` replaces an existing target (post-action move, re-send).
+        if (overwrite) {
+          try {
+            await client.posixRename(from, to);
+            return;
+          } catch {
+            // The server lacks posix-rename@openssh.com: replace by delete and rename.
+            await client.delete(to, true);
+          }
+        }
+        await client.rename(from, to);
+      }),
+    delete: (path) =>
+      op(async () => {
+        await client.delete(path);
+      }),
+    async end() {
+      try {
+        await withTimeout(client.end(), timeoutMs);
+      } catch {
+        destroy();
+      }
+    },
+  };
+}
+
+// SPEC-Q-098: section 11 gives the adapter no end-of-poll call, so the connection closes
+// once idle rather than in one `finally` around the poll.
+/**
+ * One lazily opened connection shared by the listing, downloads and post-actions of one poll.
+ * Each use holds it; when the last use finishes, it is closed after `idleMs` unless another
+ * use starts first. A transport failure closes it, so the next use reconnects.
+ */
+export interface SftpSessionHolder {
+  use<T>(work: (session: SftpSession) => Promise<T>): Promise<T>;
+  /** A download stream that holds the connection until the stream closes. */
+  read(path: string): Promise<Readable>;
+  close(): void;
+}
+
+export function createSessionHolder(
+  open: () => Promise<SftpSession>,
+  idleMs: number,
+): SftpSessionHolder {
+  let session: Promise<SftpSession> | undefined;
+  let holds = 0;
+  let idle: NodeJS.Timeout | undefined;
+
+  const close = (): void => {
+    clearTimeout(idle);
+    const current = session;
+    session = undefined;
+    void current?.then((s) => s.end()).catch(() => {});
+  };
+  const acquire = (): Promise<SftpSession> => {
+    holds++;
+    clearTimeout(idle);
+    if (session === undefined) {
+      const opening = open();
+      session = opening;
+      opening.catch(() => {
+        if (session === opening) session = undefined;
+      });
+    }
+    return session;
+  };
+  // Only a transport failure closes the shared connection; a refused file does not.
+  const closeIfBroken = (error: unknown): void => {
+    if (!isSpurError(error) || error.code === 'CHANNEL_UNREACHABLE') close();
+  };
+  const release = (): void => {
+    holds--;
+    if (holds === 0) {
+      idle = setTimeout(close, idleMs);
+      idle.unref();
+    }
+  };
+
+  return {
+    async use(work) {
+      try {
+        return await work(await acquire());
+      } catch (error) {
+        closeIfBroken(error);
+        throw error;
+      } finally {
+        release();
+      }
+    },
+    async read(path) {
+      let stream: Readable;
+      try {
+        stream = (await acquire()).read(path);
+      } catch (error) {
+        release();
+        closeIfBroken(error);
+        throw error;
+      }
+      stream.once('error', (error) => closeIfBroken(toSftpOperationError(error)));
+      stream.once('close', release);
+      return stream;
+    },
+    close,
+  };
+}
