@@ -1,5 +1,5 @@
 import { constants, createReadStream, createWriteStream } from 'node:fs';
-import { access, copyFile, mkdir, readdir, rename, stat, unlink } from 'node:fs/promises';
+import { access, copyFile, mkdir, readdir, rename, rm, stat, unlink } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { SpurError } from '@spur/domain';
@@ -167,8 +167,14 @@ export function createLocaldirOutboundAdapter(
       }
       const temporary = join(s.folder, tempName(file.filename));
       await guarded(async () => {
-        await pipeline(await file.open(), createWriteStream(temporary));
-        await fs.rename(temporary, finalPath);
+        try {
+          await pipeline(await file.open(), createWriteStream(temporary));
+          await fs.rename(temporary, finalPath);
+        } catch (error) {
+          // Inbound skips temporary names, but do not leave one behind.
+          await rm(temporary, { force: true }).catch(() => undefined);
+          throw error;
+        }
       });
       return { ...receipt, bytes: file.size, completedAt: ctx.clock.now() };
     },

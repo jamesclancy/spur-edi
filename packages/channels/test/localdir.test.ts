@@ -177,6 +177,33 @@ describe('localdir outbound (WP-402 AC5)', () => {
     expect(await names(folder)).toEqual(['INVOIC_1.edi']);
   });
 
+  it('REQ-ENG-006 a failed write removes the temporary file', async () => {
+    const folder = tempFolder();
+    const adapter = createLocaldirOutboundAdapter({
+      fs: {
+        rename: async () => {
+          throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+        },
+      },
+    });
+    await expect(
+      adapter.send(
+        {
+          tenantId: TENANT,
+          channel: channelOf('out', { folder }),
+          runId: 'run',
+          clock: nearNow(),
+          logger: captureLogger(),
+          signal: new AbortController().signal,
+        },
+        outgoing('INVOIC_1.edi', CONTRACT_BYTES),
+        localdirOutboundSettingsSchema.parse({ folder }),
+        {},
+      ),
+    ).rejects.toBeDefined();
+    expect(await readdir(folder)).toEqual([]);
+  });
+
   it.each(['../escape.edi', 'sub/file.edi', '.hidden.edi'])(
     'REQ-CH-001 an outbound filename %s that is not a plain name is CONFIG_INVALID',
     async (filename) => {
