@@ -1,3 +1,4 @@
+import { SpurError } from '@spur/domain';
 import { z } from 'zod';
 
 const DEV_SESSION_SECRET = 'dev-only-session-secret-change-me-0123456789';
@@ -20,7 +21,11 @@ const envSchema = z
   })
   .transform((env) => {
     if (env.NODE_ENV === 'production' && env.SESSION_SECRET === undefined) {
-      throw new Error('SESSION_SECRET (32 characters or more) is required in production');
+      throw new SpurError(
+        'CONFIG_INVALID',
+        'SESSION_SECRET (32 characters or more) is required in production',
+        { details: { fields: ['SESSION_SECRET'] } },
+      );
     }
     const app = new URL(env.APP_URL);
     return {

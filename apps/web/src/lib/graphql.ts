@@ -1,3 +1,4 @@
+import { type ErrorCode, isErrorCode, SpurError } from '@spur/domain';
 import type { TypedDocumentString } from '../gql/graphql';
 
 export type Document<R, V> = TypedDocumentString<R, V>;
@@ -21,7 +22,11 @@ export function requestBody<R, V>(
   const base = { operationName: operationName(doc), variables: variables ?? {} };
   if (!persisted) return { ...base, query: doc.toString() };
   const hash: unknown = doc.__meta__?.hash;
-  if (typeof hash !== 'string') throw new Error(`No persisted hash for ${base.operationName}`);
+  if (typeof hash !== 'string') {
+    throw new SpurError('INTERNAL', `No persisted hash for ${base.operationName}`, {
+      details: { operationName: base.operationName },
+    });
+  }
   return { ...base, documentId: hash };
 }
 
@@ -30,13 +35,31 @@ export interface GraphQLErrorShape {
   extensions?: { code?: string };
 }
 
-export class GraphQLRequestError extends Error {
+/**
+ * A failed GraphQL request as a SpurError. The code is the first catalogue code the API
+ * returned in `extensions.code`, or INTERNAL; the errors and HTTP status stay in the details.
+ */
+export class GraphQLRequestError extends SpurError {
   constructor(
     readonly errors: GraphQLErrorShape[],
     readonly status: number,
   ) {
-    super(errors.map((e) => e.message).join('; ') || `GraphQL request failed with ${status}`);
+    super(
+      requestErrorCode(errors),
+      errors.map((e) => e.message).join('; ') || `GraphQL request failed with ${status}`,
+      {
+        details: {
+          status,
+          errors: errors.map((e) => ({ message: e.message, code: e.extensions?.code })),
+        },
+      },
+    );
   }
+}
+
+function requestErrorCode(errors: GraphQLErrorShape[]): ErrorCode {
+  const code = errors.map((e) => e.extensions?.code).find(isErrorCode);
+  return code ?? 'INTERNAL';
 }
 
 /** Reads a GraphQL response: data on success, GraphQLRequestError on errors or a bad status. */

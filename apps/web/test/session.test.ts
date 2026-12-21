@@ -75,6 +75,9 @@ describe('REQ-WEB-001 session cookie', () => {
 
   it('REQ-WEB-001 production refuses to start without a session secret', () => {
     expect(() => parseWebEnv({ NODE_ENV: 'production' })).toThrow(/SESSION_SECRET/);
+    expect(() => parseWebEnv({ NODE_ENV: 'production' })).toThrow(
+      expect.objectContaining({ name: 'SpurError', code: 'CONFIG_INVALID' }),
+    );
     const env = parseWebEnv({
       NODE_ENV: 'production',
       SESSION_SECRET: 'x'.repeat(32),
