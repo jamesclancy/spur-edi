@@ -154,12 +154,73 @@ export function resolveRuleVersions(
 }
 
 /**
+ * Drops the rows that reference a partner or channel the snapshot leaves out, so no id in the
+ * snapshot points at nothing. The reader keeps active partners and channels only, and foreign
+ * keys guarantee the row exists, so a missing id is an inactive one. Groups are never left
+ * out, so a group id that is missing means the rows are inconsistent: CONFIG_INVALID.
+ */
+// SPEC-Q-028: rows that reference an inactive partner or channel are dropped: envelope profiles
+// of an inactive partner, inbound legs on an inactive channel or with an inactive fixed
+// partner, outbound legs to an inactive channel or partner or with a dropped envelope profile,
+// and rules scoped to an inactive partner. None of them can take effect while the partner or
+// channel is inactive, and failing instead would block every publish of the tenant.
+export function dropDanglingReferences(rows: ConfigRows): ConfigRows {
+  const partnerIds = new Set(rows.partners.map((p) => p.id));
+  const channelIds = new Set(rows.channels.map((c) => c.id));
+  const groupIds = new Set(rows.groups.map((g) => g.id));
+  const known = (ids: Set<string>, value: string | null) => value === null || ids.has(value);
+
+  const missingGroup = (
+    [
+      ...rows.groupMembers.map((m) => ({ table: 'groupMembers', id: m.groupId })),
+      ...rows.rules.flatMap((r) => [
+        { table: 'rules', id: r.fromGroupId },
+        { table: 'rules', id: r.toGroupId },
+      ]),
+      ...rows.outbound.map((l) => ({ table: 'outbound', id: l.toGroupId })),
+    ] as { table: string; id: string | null }[]
+  ).filter((ref) => !known(groupIds, ref.id));
+  if (missingGroup.length > 0) {
+    throw new SpurError(
+      'CONFIG_INVALID',
+      'Configuration references a partner group that is missing',
+      {
+        details: { tables: [...new Set(missingGroup.map((ref) => ref.table))].sort() },
+      },
+    );
+  }
+
+  const envelopeProfiles = rows.envelopeProfiles.filter((e) => known(partnerIds, e.partnerId));
+  const profileIds = new Set(envelopeProfiles.map((e) => e.id));
+  return {
+    ...rows,
+    envelopeProfiles,
+    inbound: rows.inbound.filter(
+      (l) =>
+        channelIds.has(l.channelId) &&
+        known(partnerIds, l.fixedFromPartnerId) &&
+        known(partnerIds, l.fixedToPartnerId),
+    ),
+    outbound: rows.outbound.filter(
+      (l) =>
+        channelIds.has(l.channelId) &&
+        known(partnerIds, l.toPartnerId) &&
+        known(profileIds, l.envelopeProfileId),
+    ),
+    rules: rows.rules.filter(
+      (r) => known(partnerIds, r.fromPartnerId) && known(partnerIds, r.toPartnerId),
+    ),
+  };
+}
+
+/**
  * Builds the canonical `CompiledConfig` from one tenant's rows (REQ-ARC-006): every array is
  * sorted by stable keys, the checksum covers the content, and the result is validated with its
- * Zod schema (REQ-CON-003). `version` is 0 until `ConfigSnapshots.publish` assigns one.
+ * Zod schema (REQ-CON-003). Rows that reference a left-out partner or channel are dropped
+ * first (`dropDanglingReferences`). `version` is 0 until `ConfigSnapshots.publish` assigns one.
  */
-export function assembleConfig(tenantId: string, rows: ConfigRows, clock: Clock): CompiledConfig {
-  const foreign = Object.entries(rows).flatMap(([table, list]) =>
+export function assembleConfig(tenantId: string, input: ConfigRows, clock: Clock): CompiledConfig {
+  const foreign = Object.entries(input).flatMap(([table, list]) =>
     (list as { tenantId: string | null }[])
       .filter((row) => row.tenantId !== null && row.tenantId !== tenantId)
       .map(() => table),
@@ -171,6 +232,7 @@ export function assembleConfig(tenantId: string, rows: ConfigRows, clock: Clock)
     });
   }
 
+  const rows = dropDanglingReferences(input);
   const activePartnerIds = new Set(rows.partners.map((p) => p.id));
   const members = rows.groupMembers.filter((m) => activePartnerIds.has(m.partnerId));
   const groupsByPartner = groupBy(members, (m) => m.partnerId);

@@ -1,9 +1,11 @@
 import { TestClock } from '@spur/adapters-local';
 import { findSecretKeys, SpurError } from '@spur/domain';
+import type { CompiledConfig } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
 import {
   assembleConfig,
   type ConfigRows,
+  dropDanglingReferences,
   parseTestIndicator,
   resolveRuleVersions,
 } from '../src/assemble.ts';
@@ -412,6 +414,103 @@ describe('WP-012 assembleConfig', () => {
     const [leg] = r.inbound;
     if (leg) leg.editype = 'fax';
     expect(spurError(() => assembleConfig(T, r, clock())).code).toBe('CONFIG_INVALID');
+  });
+});
+
+/** Every partner, channel, group and envelope profile id the snapshot references but lacks. */
+function danglingIds(c: CompiledConfig): string[] {
+  const has = new Set([
+    ...c.partners.map((p) => p.id),
+    ...c.channels.map((ch) => ch.id),
+    ...c.partnerGroups.map((g) => g.id),
+    ...c.envelopeProfiles.map((e) => e.id),
+  ]);
+  const refs = [
+    ...c.routes.flatMap((r) => [
+      ...r.inbound.flatMap((l) => [l.channelId, l.fixedFromPartnerId, l.fixedToPartnerId]),
+      ...r.outbound.flatMap((l) => [l.channelId, l.toPartnerId, l.toGroupId, l.envelopeProfileId]),
+    ]),
+    ...c.translationRules.flatMap((r) => [
+      r.fromPartnerId,
+      r.toPartnerId,
+      r.fromGroupId,
+      r.toGroupId,
+    ]),
+    ...c.envelopeProfiles.map((e) => e.partnerId),
+    ...c.partners.flatMap((p) => p.groupIds),
+    ...c.partnerGroups.flatMap((g) => g.partnerIds),
+  ];
+  return refs.filter((ref): ref is string => ref !== undefined && !has.has(ref));
+}
+
+describe('WP-012 references to left-out rows (SPEC-Q-028)', () => {
+  it('REQ-ARC-006 WP-012 the full fixture has no dangling reference', () => {
+    expect(danglingIds(assembleConfig(T, rows(), clock()))).toEqual([]);
+  });
+
+  it('REQ-ARC-006 WP-012 inbound legs on an inactive channel are dropped', () => {
+    const r = rows();
+    r.channels = r.channels.filter((ch) => ch.id !== id(80));
+    const c = assembleConfig(T, r, clock());
+    expect(c.routes[0]?.inbound).toEqual([]);
+    expect(c.routes[0]?.outbound.map((l) => l.id)).toEqual([id(93), id(94)]);
+    expect(danglingIds(c)).toEqual([]);
+  });
+
+  it('REQ-ARC-006 WP-012 outbound legs to an inactive channel are dropped', () => {
+    const r = rows();
+    r.channels = r.channels.filter((ch) => ch.id !== id(81));
+    const c = assembleConfig(T, r, clock());
+    expect(c.routes[0]?.outbound).toEqual([]);
+    expect(c.routes[0]?.inbound.map((l) => l.id)).toEqual([id(91), id(92)]);
+    expect(danglingIds(c)).toEqual([]);
+  });
+
+  it('REQ-ARC-006 WP-012 legs, rules and envelope profiles that reference an inactive partner are dropped', () => {
+    const r = rows();
+    r.partners = r.partners.filter((p) => p.id !== id(2));
+    const c = assembleConfig(T, r, clock());
+    // Inbound leg 91 has fixed partner 2; outbound leg 93 goes to partner 2; outbound leg 94
+    // uses envelope profile 30 of partner 2; rule 61 is scoped to partner 2.
+    expect(c.routes[0]?.inbound.map((l) => l.id)).toEqual([id(92)]);
+    expect(c.routes[0]?.outbound).toEqual([]);
+    expect(c.envelopeProfiles.map((e) => e.id)).toEqual([id(31)]);
+    expect(c.translationRules.map((t) => t.id)).toEqual([id(60)]);
+    expect(c.mappingBundles.map((b) => b.mappingVersionId)).toEqual([id(53)]);
+    expect(danglingIds(c)).toEqual([]);
+  });
+
+  it('REQ-SCR-010 WP-012 a dropped rule does not fail the compile for its mapping version', () => {
+    const r = rows();
+    r.partners = r.partners.filter((p) => p.id !== id(2));
+    const [pinned] = r.rules;
+    if (pinned) pinned.pinnedVersionId = id(59); // rule 61, scoped to the inactive partner
+    expect(assembleConfig(T, r, clock()).translationRules.map((t) => t.id)).toEqual([id(60)]);
+  });
+
+  it('REQ-ARC-006 WP-012 a rule or leg to an inactive destination partner is dropped', () => {
+    const r = rows();
+    const [pinned] = r.rules;
+    if (pinned) pinned.toPartnerId = id(3);
+    const [leg] = r.inbound;
+    if (leg) leg.fixedToPartnerId = id(3);
+    const kept = dropDanglingReferences(r);
+    expect(kept.rules.map((t) => t.id)).toEqual([id(60)]);
+    expect(kept.inbound.map((l) => l.id)).toEqual([id(91)]);
+  });
+
+  it('WP-012 a reference to a partner group that is missing fails with CONFIG_INVALID', () => {
+    const r = rows();
+    const [, leg] = r.outbound;
+    if (leg) leg.toGroupId = id(21);
+    const error = spurError(() => assembleConfig(T, r, clock()));
+    expect(error.code).toBe('CONFIG_INVALID');
+    expect(error.details).toEqual({ tables: ['outbound'] });
+    const s = rows();
+    s.groups = [];
+    expect(spurError(() => assembleConfig(T, s, clock())).details).toEqual({
+      tables: ['groupMembers', 'outbound', 'rules'],
+    });
   });
 });
 
