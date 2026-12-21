@@ -1,0 +1,49 @@
+{
+ "results": [
+  {
+   "source": {
+    "path": "/repo/pnpm-lock.yaml",
+    "type": "lockfile"
+   },
+   "packages": [
+    {
+     "package": {
+      "name": "fixture-http",
+      "version": "1.0.0",
+      "ecosystem": "npm"
+     },
+     "vulnerabilities": [
+      {
+       "id": "GHSA-aaaa-bbbb-cccc",
+       "aliases": [
+        "CVE-2026-0001"
+       ],
+       "summary": "fixture advisory",
+       "severity": [
+        {
+         "type": "CVSS_V3",
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+        }
+       ],
+       "database_specific": {
+        "severity": "CRITICAL"
+       }
+      }
+     ],
+     "groups": [
+      {
+       "ids": [
+        "GHSA-aaaa-bbbb-cccc"
+       ],
+       "aliases": [
+        "GHSA-aaaa-bbbb-cccc",
+        "CVE-2026-0001"
+       ],
+       "max_severity": "9.8"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

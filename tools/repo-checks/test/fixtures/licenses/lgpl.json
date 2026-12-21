@@ -1,0 +1,11 @@
+{
+  "MIT": [
+    {"name":"left-pad-fixture","versions":["1.3.0"],"license":"MIT","paths":["/repo/node_modules/.pnpm/left-pad-fixture@1.3.0/node_modules/left-pad-fixture"]}
+  ],
+  "Apache-2.0": [
+    {"name":"typescript-fixture","versions":["5.9.3"],"license":"Apache-2.0","paths":["/repo/node_modules/.pnpm/typescript-fixture@5.9.3/node_modules/typescript-fixture"]}
+  ],
+  "LGPL-2.1": [
+    {"name":"dev-tool-fixture","versions":["2.0.0"],"license":"LGPL-2.1","paths":["/repo/node_modules/.pnpm/dev-tool-fixture@2.0.0/node_modules/dev-tool-fixture"]}
+  ]
+}

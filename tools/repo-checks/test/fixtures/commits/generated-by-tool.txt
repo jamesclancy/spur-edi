@@ -1,0 +1,3 @@
+chore(api): regenerate schema.graphql
+
+Generated with graphql-codegen from the Pothos builder.

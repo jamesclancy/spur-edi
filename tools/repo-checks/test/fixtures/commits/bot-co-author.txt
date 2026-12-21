@@ -1,0 +1,3 @@
+chore: bump dependencies
+
+Co-authored-by: some-helper[bot] <12345+some-helper[bot]@users.noreply.github.com>
