@@ -21,6 +21,8 @@
   },
   "dependencies": {
     "@spur/domain": "workspace:*",
+    "decimal.js": "catalog:",
+    "iconv-lite": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
