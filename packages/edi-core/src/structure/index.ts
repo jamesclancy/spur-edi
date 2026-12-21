@@ -1,1 +1,8 @@
-export { type BuiltTree, buildTree, type RecordToken, TreeBuilder } from './tree-builder.ts';
+export {
+  type BuiltTree,
+  buildTree,
+  type RecordToken,
+  type SourcePosition,
+  type SourcePositions,
+  TreeBuilder,
+} from './tree-builder.ts';
