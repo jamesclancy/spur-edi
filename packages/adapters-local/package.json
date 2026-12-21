@@ -25,6 +25,7 @@
     "@spur/ports": "workspace:*",
     "@spur/search": "workspace:*",
     "@spur/tracking": "workspace:*",
+    "jose": "catalog:",
     "node-cron": "catalog:",
     "zod": "catalog:"
   },
