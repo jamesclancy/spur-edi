@@ -1,0 +1,10 @@
+[
+  {
+    "code": "SERIALIZE_INVALID",
+    "severity": "error",
+    "message": "Field orderNumber of record HDR is longer than its 10 characters",
+    "recordId": "HDR",
+    "nodePath": "HDR[1]",
+    "field": "orderNumber"
+  }
+]
