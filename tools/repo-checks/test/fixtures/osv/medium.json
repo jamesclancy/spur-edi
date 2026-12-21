@@ -1,0 +1,46 @@
+{
+ "results": [
+  {
+   "source": {
+    "path": "/repo/pnpm-lock.yaml",
+    "type": "lockfile"
+   },
+   "packages": [
+    {
+     "package": {
+      "name": "fixture-glob",
+      "version": "3.0.0",
+      "ecosystem": "npm"
+     },
+     "vulnerabilities": [
+      {
+       "id": "GHSA-mmmm-nnnn-oooo",
+       "aliases": [],
+       "summary": "fixture advisory",
+       "severity": [
+        {
+         "type": "CVSS_V3",
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+        }
+       ],
+       "database_specific": {
+        "severity": "MODERATE"
+       }
+      }
+     ],
+     "groups": [
+      {
+       "ids": [
+        "GHSA-mmmm-nnnn-oooo"
+       ],
+       "aliases": [
+        "GHSA-mmmm-nnnn-oooo"
+       ],
+       "max_severity": "5.3"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

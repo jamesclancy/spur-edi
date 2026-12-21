@@ -1,0 +1,8 @@
+{
+  "name": "@spur/published",
+  "type": "module",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

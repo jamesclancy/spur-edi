@@ -1,0 +1,10 @@
+// REQ-CON-006: time comes from the Clock port. Reading the wall clock directly is
+// allowed only in packages/adapters-* and in tests (see includes in base.json).
+language js
+
+or {
+  `Date.now`,
+  `new Date()`
+} as $clock where {
+  register_diagnostic(span=$clock, message="Read time from the Clock port (REQ-CON-006); Date.now() and new Date() are allowed only in packages/adapters-* and tests.", severity="error")
+}

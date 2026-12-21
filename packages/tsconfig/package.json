@@ -1,0 +1,16 @@
+{
+  "name": "@spur/tsconfig",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Shared TypeScript configuration for Spur packages",
+  "files": [
+    "base.json",
+    "library.json"
+  ],
+  "exports": {
+    "./base.json": "./base.json",
+    "./library.json": "./library.json"
+  }
+}

@@ -1,0 +1,37 @@
+{
+ "results": [
+  {
+   "source": {
+    "path": "/repo/pnpm-lock.yaml",
+    "type": "lockfile"
+   },
+   "packages": [
+    {
+     "package": {
+      "name": "fixture-old",
+      "version": "0.1.0",
+      "ecosystem": "npm"
+     },
+     "vulnerabilities": [
+      {
+       "id": "OSV-2026-1",
+       "aliases": [],
+       "summary": "fixture advisory"
+      }
+     ],
+     "groups": [
+      {
+       "ids": [
+        "OSV-2026-1"
+       ],
+       "aliases": [
+        "OSV-2026-1"
+       ],
+       "max_severity": ""
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
