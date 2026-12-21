@@ -124,6 +124,21 @@ describe('REQ-WEB-009 SchemaForm', () => {
     });
   });
 
+  it('REQ-WEB-009 submits a fixed const property, such as the envelope settings tag', async () => {
+    const tagged: JsonSchema = {
+      type: 'object',
+      properties: { editype: { type: 'string', const: 'x12' }, senderId: { type: 'string' } },
+      required: ['editype'],
+    };
+    const onSubmit = renderForm({ schema: tagged });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ editype: 'x12' }));
+    expect(fromFormValue(tagged, { senderId: 'ACME' })).toEqual({
+      editype: 'x12',
+      senderId: 'ACME',
+    });
+  });
+
   it('REQ-WEB-007 client validation errors are inline, linked and announced', async () => {
     const onSubmit = renderForm();
     const user = userEvent.setup();

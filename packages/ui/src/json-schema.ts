@@ -198,7 +198,10 @@ export function fromFormValue(raw: JsonSchema, form: unknown): unknown {
       if (!isRecord(form)) return undefined;
       const out: Record<string, unknown> = {};
       for (const [key, child] of Object.entries(s.properties ?? {})) {
-        const v = fromFormValue(child, form[key]);
+        // A fixed `const` property renders no field, so the form (which unregisters fields it
+        // does not render) drops it; an object always carries it, such as an envelope's editype.
+        const fixed = kindOf(child) === 'const';
+        const v = fixed ? unwrap(child).const : fromFormValue(child, form[key]);
         if (v !== undefined) out[key] = v;
       }
       return out;
