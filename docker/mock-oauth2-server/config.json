@@ -1,0 +1,52 @@
+{
+  "interactiveLogin": true,
+  "httpServer": "NettyWrapper",
+  "tokenCallbacks": [
+    {
+      "issuerId": "spur-local",
+      "tokenExpiry": 3600,
+      "requestMappings": [
+        {
+          "requestParam": "username",
+          "match": "admin@spur.local",
+          "claims": {
+            "sub": "00000000-0000-4000-8000-00000000a001",
+            "email": "admin@spur.local",
+            "email_verified": true,
+            "name": "Local Admin"
+          }
+        },
+        {
+          "requestParam": "username",
+          "match": "developer@spur.local",
+          "claims": {
+            "sub": "00000000-0000-4000-8000-00000000a002",
+            "email": "developer@spur.local",
+            "email_verified": true,
+            "name": "Local Developer"
+          }
+        },
+        {
+          "requestParam": "username",
+          "match": "operator@spur.local",
+          "claims": {
+            "sub": "00000000-0000-4000-8000-00000000a003",
+            "email": "operator@spur.local",
+            "email_verified": true,
+            "name": "Local Operator"
+          }
+        },
+        {
+          "requestParam": "username",
+          "match": "viewer@spur.local",
+          "claims": {
+            "sub": "00000000-0000-4000-8000-00000000a004",
+            "email": "viewer@spur.local",
+            "email_verified": true,
+            "name": "Local Viewer"
+          }
+        }
+      ]
+    }
+  ]
+}
