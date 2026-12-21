@@ -1,0 +1,126 @@
+#!/usr/bin/env node
+// Work-package status for the Spur factory.
+// Reads specs/wp/WP-*.md, merged work packages from origin/main commit subjects,
+// and open PRs from the GitHub CLI. Prints a table, or JSON with --json.
+// Usage: node status.mjs [--json] [--no-fetch]
+import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+
+const args = new Set(process.argv.slice(2));
+const asJson = args.has("--json");
+const root = process.cwd();
+const wpDir = join(root, "specs", "wp");
+const warnings = [];
+
+function run(cmd, cmdArgs) {
+  try {
+    return execFileSync(cmd, cmdArgs, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  } catch (err) {
+    return null;
+  }
+}
+
+// 1. Work packages
+const wps = new Map();
+if (!existsSync(wpDir)) {
+  warnings.push("specs/wp not found: run this from the repository root.");
+} else {
+  for (const file of readdirSync(wpDir).sort()) {
+    const m = file.match(/^WP-(\d{3})/);
+    if (!m) continue;
+    const id = `WP-${m[1]}`;
+    const text = readFileSync(join(wpDir, file), "utf8");
+    const title = (text.match(/^#\s+(.+)$/m)?.[1] ?? file).trim();
+    const phase = text.match(/Phase:\s*(P\d+)/)?.[1] ?? "?";
+    const depMatch = text.match(/Depends on:\s*([^\n]*)/);
+    if (!depMatch) warnings.push(`${id} has no "Depends on:" line; treating it as having no dependencies.`);
+    const depLine = depMatch?.[1] ?? "";
+    const deps = [...depLine.matchAll(/WP-(\d{3})/g)].map((d) => `WP-${d[1]}`).filter((d) => d !== id);
+    wps.set(id, { id, file: `specs/wp/${file}`, title, phase, deps, status: "waiting", pr: null, branch: null });
+  }
+}
+
+// 2. Merged work packages: squash-merge subjects end with "(WP-nnn)"
+if (!args.has("--no-fetch")) {
+  if (run("git", ["fetch", "--quiet", "origin"]) === null) warnings.push("git fetch failed; using local refs.");
+}
+const ref = run("git", ["rev-parse", "--verify", "--quiet", "origin/main"]) ? "origin/main" : "main";
+const log = run("git", ["log", ref, "--format=%s"]);
+const done = new Set();
+if (log === null) warnings.push(`could not read git log for ${ref}.`);
+else for (const line of log.split("\n")) for (const m of line.matchAll(/\(WP-(\d{3})\)/g)) done.add(`WP-${m[1]}`);
+
+// 3. Open PRs
+const prJson = run("gh", ["pr", "list", "--state", "open", "--limit", "200", "--json", "number,title,headRefName,labels,isDraft,url"]);
+const openByWp = new Map();
+if (prJson === null) warnings.push("gh pr list failed (is gh installed and logged in?); open PRs are not shown.");
+else {
+  for (const pr of JSON.parse(prJson)) {
+    const id = pr.title.match(/\((WP-\d{3})\)/)?.[1] ?? (pr.headRefName.match(/^wp-(\d{3})/i) ? `WP-${pr.headRefName.match(/^wp-(\d{3})/i)[1]}` : null);
+    if (!id) continue;
+    openByWp.set(id, { number: pr.number, branch: pr.headRefName, labels: pr.labels.map((l) => l.name), draft: pr.isDraft, url: pr.url });
+  }
+}
+
+// 4. Status per work package
+const label = (pr, name) => pr.labels.includes(name);
+for (const wp of wps.values()) {
+  const pr = openByWp.get(wp.id);
+  if (done.has(wp.id)) wp.status = "done";
+  else if (pr) {
+    wp.pr = pr.number;
+    wp.branch = pr.branch;
+    if (label(pr, "factory:blocked")) wp.status = "blocked";
+    else if (label(pr, "factory:approved")) wp.status = "approved";
+    else if (label(pr, "factory:changes-requested")) wp.status = "changes-requested";
+    else wp.status = "needs-review";
+  } else {
+    const missing = wp.deps.filter((d) => !done.has(d));
+    wp.status = missing.length === 0 ? "ready" : "waiting";
+    wp.waitingOn = missing;
+  }
+}
+
+// Dependency order (topological, stable by id) for merging and display
+const order = [];
+const seen = new Set();
+function visit(id, stack = new Set()) {
+  if (seen.has(id) || !wps.has(id)) return;
+  if (stack.has(id)) { warnings.push(`dependency cycle at ${id}`); return; }
+  stack.add(id);
+  for (const d of wps.get(id).deps) visit(d, stack);
+  stack.delete(id);
+  seen.add(id);
+  order.push(id);
+}
+for (const id of [...wps.keys()].sort()) visit(id);
+
+const list = order.map((id) => wps.get(id));
+const summary = {
+  ready: list.filter((w) => w.status === "ready").map((w) => w.id),
+  needsReview: list.filter((w) => w.status === "needs-review").map((w) => ({ wp: w.id, pr: w.pr })),
+  changesRequested: list.filter((w) => w.status === "changes-requested").map((w) => ({ wp: w.id, pr: w.pr })),
+  approved: list.filter((w) => w.status === "approved").map((w) => ({ wp: w.id, pr: w.pr })),
+  blocked: list.filter((w) => w.status === "blocked").map((w) => ({ wp: w.id, pr: w.pr })),
+  done: list.filter((w) => w.status === "done").map((w) => w.id),
+};
+
+if (asJson) {
+  console.log(JSON.stringify({ ref, workPackages: list, summary, warnings }, null, 2));
+} else {
+  const rows = list.map((w) => [w.id, w.phase, w.status, w.pr ? `#${w.pr}` : "", w.status === "waiting" ? w.waitingOn.join(", ") : "", w.title]);
+  const head = ["WP", "Phase", "Status", "PR", "Waiting on", "Title"];
+  const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => String(r[i]).length)));
+  const fmt = (r) => r.map((c, i) => String(c).padEnd(widths[i])).join("  ").trimEnd();
+  console.log(fmt(head));
+  console.log(widths.map((w) => "-".repeat(w)).join("  "));
+  for (const r of rows) console.log(fmt(r));
+  console.log("");
+  console.log(`ready: ${summary.ready.join(" ") || "none"}`);
+  console.log(`needs review: ${summary.needsReview.map((x) => `#${x.pr}`).join(" ") || "none"}`);
+  console.log(`changes requested: ${summary.changesRequested.map((x) => `#${x.pr}`).join(" ") || "none"}`);
+  console.log(`approved: ${summary.approved.map((x) => `#${x.pr}`).join(" ") || "none"}`);
+  console.log(`blocked: ${summary.blocked.map((x) => `#${x.pr}`).join(" ") || "none"}`);
+  for (const w of warnings) console.log(`warning: ${w}`);
+}
