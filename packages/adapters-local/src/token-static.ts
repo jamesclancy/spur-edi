@@ -31,7 +31,7 @@ export class StaticTokenVerifier implements TokenVerifier {
   async verify(bearer: string): Promise<Principal> {
     const principal = this.#tokens.get(bearer);
     if (principal === undefined) {
-      // SPEC-Q-018: the catalogue has no authentication code; NOT_FOUND reveals nothing.
+      // SPEC-Q-022: the catalogue has no authentication code; NOT_FOUND reveals nothing.
       throw new SpurError('NOT_FOUND', 'Unknown bearer token');
     }
     return structuredClone(principal);

@@ -10,12 +10,22 @@ catalog:
   "@commitlint/config-conventional": 21.3.0
   "@commitlint/lint": 21.3.0
   "@commitlint/load": 21.3.0
+  "@graphql-inspector/core": 9.1.0
+  "@pothos/core": 4.18.1
+  "@pothos/plugin-dataloader": 4.5.0
+  "@pothos/plugin-relay": 4.9.1
+  "@pothos/plugin-scope-auth": 4.6.0
+  "@pothos/plugin-zod": 4.3.2
   "@testcontainers/postgresql": 12.2.3
   "@types/node": 24.19.5
   "@types/pg": 8.23.1
   "@vitest/coverage-v8": 5.1.2
+  ajv: 8.20.0
+  dataloader: 2.2.3
   drizzle-kit: 0.31.11
   drizzle-orm: 0.45.4
+  graphql: 16.15.0
+  graphql-yoga: 5.24.6
   node-cron: 4.6.0
   pg: 8.23.1
   testcontainers: 12.2.3
