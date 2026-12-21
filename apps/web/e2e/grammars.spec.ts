@@ -1,0 +1,314 @@
+// WP-510 grammar screens. The list runs against the WP-008 mock API as it is; the editor specs
+// answer grammar operations in the browser (page.route) with the packages/grammar-packs overlay
+// fixtures, since the mock API's grammar bodies are placeholders and its parseSample has no issues.
+import AxeBuilder from '@axe-core/playwright';
+import { expect, type Page, test } from '@playwright/test';
+import {
+  globexOverlay,
+  OVERLAY_ID,
+  overlayGrammar,
+  PACK_ID,
+  PUBLISHED_ID,
+  packGrammar,
+  publishedGrammar,
+} from '../test/fixtures/grammars.ts';
+import { signIn } from './helpers.ts';
+
+interface Seen {
+  operations: { operationName: string; variables: Record<string, unknown> }[];
+  uploads: { method: string; body: string; contentType: string | undefined }[];
+}
+
+const BY_ID: Record<string, unknown> = {
+  [PACK_ID]: packGrammar,
+  [OVERLAY_ID]: overlayGrammar,
+  [PUBLISHED_ID]: publishedGrammar,
+};
+
+const ISSUE = {
+  code: 'FIELD_INVALID',
+  severity: 'ERROR',
+  message: 'Quantity is not a number',
+  recordId: 'QTY',
+  path: 'SG25[3]/QTY[1]',
+  fieldAddr: 'C186.6060',
+  line: 14,
+  byteOffset: 412,
+};
+
+async function mockGrammarApi(
+  page: Page,
+  saveErrors: { field: string[] | null; code: string; message: string }[] = [],
+): Promise<Seen> {
+  const seen: Seen = { operations: [], uploads: [] };
+  await page.route('**/__e2e_upload/**', async (route) => {
+    const request = route.request();
+    seen.uploads.push({
+      method: request.method(),
+      body: request.postData() ?? '',
+      contentType: request.headers()['content-type'],
+    });
+    await route.fulfill({ status: 200, body: '' });
+  });
+  await page.route('**/api/graphql', async (route) => {
+    const body = route.request().postDataJSON() as {
+      operationName: string;
+      variables: Record<string, unknown>;
+    };
+    const data = ((): unknown => {
+      switch (body.operationName) {
+        case 'GrammarEditor':
+          return { grammar: BY_ID[String(body.variables.id)] ?? null };
+        case 'SaveGrammarDraft':
+          return {
+            saveGrammarDraft: {
+              grammar: saveErrors.length ? null : { id: OVERLAY_ID, version: 2, status: 'DRAFT' },
+              errors: saveErrors,
+            },
+          };
+        case 'CreateSampleUpload':
+          return {
+            createUpload: {
+              uploadKey: 't/acme/uploads/sample/e2e-1',
+              url: new URL('/__e2e_upload/e2e-1?sig=x', page.url()).toString(),
+              headers: { 'content-type': 'application/octet-stream' },
+            },
+          };
+        case 'ParseSample':
+          return {
+            parseSample: { ok: false, documents: 1, tree: { rec: 'UNH' }, issues: [ISSUE] },
+          };
+        default:
+          return undefined;
+      }
+    })();
+    if (data === undefined) return route.continue();
+    seen.operations.push(body);
+    return route.fulfill({ json: { data } });
+  });
+  return seen;
+}
+
+const editorPath = (id: string, tenant = 'acme') => `/t/${tenant}/config/grammars/${id}`;
+
+async function openEditor(page: Page, id: string, tenant = 'acme') {
+  await page.goto(editorPath(id, tenant));
+  await page.locator('.monaco-editor').first().waitFor();
+}
+
+const markers = async (page: Page) =>
+  JSON.parse((await page.getByTestId('grammar-yaml').getAttribute('data-markers')) ?? '[]') as {
+    startLine: number;
+    path: string;
+    message: string;
+  }[];
+
+test.beforeEach(async ({ page }) => {
+  await signIn(page);
+});
+
+test('REQ-GRM-001 the list shows shared packs and tenant grammars, filtered by search', async ({
+  page,
+}) => {
+  await page.goto('/t/acme/config/grammars');
+  const table = page.getByRole('table', { name: 'Grammars' });
+  await expect(table.getByRole('row', { name: /ORDERS D\.96A.*Shared pack/ })).toBeVisible();
+  await expect(table.getByRole('row', { name: /Globex ORDERS.*Tenant/ })).toBeVisible();
+  await page.getByLabel('Search').fill('globex');
+  await page.getByRole('button', { name: 'Apply filters' }).click();
+  await expect(page).toHaveURL(/search=globex/);
+  await expect(table.getByRole('row', { name: /Globex ORDERS/ })).toBeVisible();
+  await expect(table.getByRole('row', { name: /ORDERS D\.96A/ })).toHaveCount(0);
+});
+
+test('REQ-GRM-001 invalid YAML shows a marker with the schema path; fixing it clears it; completion offers schema keys', async ({
+  page,
+}) => {
+  await mockGrammarApi(page);
+  await openEditor(page, OVERLAY_ID);
+  await expect(page.getByText('No schema problems.')).toBeVisible();
+  await page.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('colour: blue');
+  await expect.poll(async () => (await markers(page)).map((m) => m.path)).toEqual(['/colour']);
+  const [marker] = await markers(page);
+  const lines = await page.locator('.monaco-editor .view-line').count();
+  expect(marker?.startLine).toBeGreaterThan(1);
+  expect(lines).toBeGreaterThan(0);
+  await expect(page.locator('.monaco-editor .squiggly-error').first()).toBeAttached();
+  await expect(
+    page.getByText(/line \d+ \/colour: must NOT have additional properties/),
+  ).toBeVisible();
+  // Fix: remove the line again.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.press('Delete');
+  await expect(page.getByText('No schema problems.')).toBeVisible();
+  // Completion from grammar.v1.json at a top-level key position.
+  await page.keyboard.type('exa');
+  await page.keyboard.press('Control+Space');
+  await expect(page.locator('.suggest-widget').getByText('example')).toBeVisible();
+});
+
+test('REQ-API-004 save sends the parsed body, and a UserError body path becomes a marker on its node', async ({
+  page,
+}) => {
+  const seen = await mockGrammarApi(page, [
+    {
+      field: ['input', 'body', 'records', 'NAD', 'fields', '0', 'max'],
+      code: 'CONFIG_INVALID',
+      message: 'Too long for Globex',
+    },
+  ]);
+  await openEditor(page, OVERLAY_ID);
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'The draft was not saved' }),
+  ).toContainText('Too long for Globex');
+  const save = seen.operations.find((o) => o.operationName === 'SaveGrammarDraft');
+  expect(save?.variables.input).toEqual({
+    id: OVERLAY_ID,
+    editype: 'EDIFACT',
+    messageType: 'ORDERS_GLOBEX',
+    extendsId: PACK_ID,
+    body: globexOverlay,
+  });
+  const server = (await markers(page)).find((m) => m.path === '/records/NAD/fields/0/max');
+  expect(server?.message).toContain('CONFIG_INVALID: Too long for Globex');
+  expect(server?.startLine).toBeGreaterThan(1);
+});
+
+test('REQ-GRM-017 the tree preview shows the merged structure and each note’s layer, with descriptions sanitised', async ({
+  page,
+}) => {
+  await mockGrammarApi(page);
+  await openEditor(page, OVERLAY_ID);
+  const tree = page.getByRole('tree', { name: 'Grammar structure' });
+  const uns = tree.getByRole('treeitem', { name: /^UNS/ });
+  await expect(uns.getByText('description, notes · Overlay ORDERS_GLOBEX v2')).toBeVisible();
+  // The record's own badge comes first; its field 0081 has one of the same text.
+  await expect(
+    uns.getByText('title, usage, example · Base pack ORDERS_D96A v1').first(),
+  ).toBeVisible();
+  await expect(uns).toContainText('<script>');
+  const sg2 = tree.getByRole('treeitem', { name: /^SG2 Parties/ });
+  await sg2.click();
+  await expect(sg2.getByRole('treeitem')).toHaveCount(1);
+  expect(await page.evaluate(() => (window as { __pwned?: number }).__pwned)).toBeUndefined();
+  const hrefs = await page
+    .locator('main a[href]')
+    .evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? ''));
+  for (const href of hrefs) expect(href).not.toMatch(/^\s*javascript:/i);
+});
+
+test('REQ-GRM-004 parse sample uploads to the presigned URL, lists every issue field, and selecting one highlights its node', async ({
+  page,
+}) => {
+  const seen = await mockGrammarApi(page);
+  await openEditor(page, OVERLAY_ID);
+  await page.getByLabel('Sample file').setInputFiles({
+    name: 'orders.edi',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from("UNH+1+ORDERS:D:96A:UN'"),
+  });
+  await page.getByRole('button', { name: 'Upload and parse' }).click();
+  await expect(page.getByText(/Parsed with errors: 1 document, 1 issue/)).toBeVisible();
+  expect(seen.uploads).toEqual([
+    { method: 'PUT', body: "UNH+1+ORDERS:D:96A:UN'", contentType: 'application/octet-stream' },
+  ]);
+  const parse = seen.operations.find((o) => o.operationName === 'ParseSample');
+  expect(parse?.variables).toEqual({
+    grammarId: OVERLAY_ID,
+    uploadKey: 't/acme/uploads/sample/e2e-1',
+  });
+  const row = page.getByRole('table', { name: 'Parse issues' }).getByRole('row').nth(1);
+  for (const cell of [
+    'FIELD_INVALID',
+    'error',
+    'Quantity is not a number',
+    'QTY',
+    'SG25[3]/QTY[1]',
+    'C186.6060',
+    '14',
+    '412',
+  ]) {
+    await expect(row.getByRole('cell', { name: cell, exact: true })).toBeVisible();
+  }
+  await row.getByRole('button', { name: 'Show in tree' }).click();
+  await expect(page.getByRole('treeitem', { name: /^QTY/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+});
+
+test('REQ-WEB-004 shared packs and published versions open read-only; viewers see no edit controls', async ({
+  page,
+}) => {
+  await mockGrammarApi(page);
+  await openEditor(page, PACK_ID);
+  await expect(page.getByText('Shared pack: read-only.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save draft' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Extend' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: /\(read-only\)/ })).toBeAttached();
+
+  await openEditor(page, PUBLISHED_ID);
+  await expect(page.getByText('Published version: read-only.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save draft' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New draft' })).toBeVisible();
+
+  // The mock API makes the signed-in user a Viewer in globex.
+  await openEditor(page, OVERLAY_ID, 'globex');
+  await expect(page.getByText('Your role can view this grammar but not edit it.')).toBeVisible();
+  for (const name of ['Save draft', 'New draft', 'Extend', 'Upload and parse', 'Publish']) {
+    await expect(page.getByRole('button', { name })).toHaveCount(0);
+  }
+  await expect(page.getByRole('textbox', { name: /\(read-only\)/ })).toBeAttached();
+  await openEditor(page, PACK_ID, 'globex');
+  await expect(page.getByRole('button', { name: 'Extend' })).toHaveCount(0);
+});
+
+test('REQ-WEB-007 the grammar tree is navigable by keyboard', async ({ page }) => {
+  await mockGrammarApi(page);
+  await openEditor(page, OVERLAY_ID);
+  const tree = page.getByRole('tree', { name: 'Grammar structure' });
+  await tree.getByRole('treeitem', { name: /^UNH/ }).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(tree.getByRole('treeitem', { name: /^BGM/ })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  const sg2 = tree.getByRole('treeitem', { name: /^SG2 Parties/ });
+  await expect(sg2).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(sg2).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('ArrowRight');
+  await expect(tree.getByRole('treeitem', { name: /^NAD/ })).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(tree.getByRole('treeitem', { name: /^UNT/ })).toBeFocused();
+});
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`REQ-WEB-007 grammar list, editor and tree pass axe in the ${scheme} theme`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await mockGrammarApi(page);
+    const check = async (label: string) => {
+      const result = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze();
+      const blocking = result.violations.filter(
+        (v) => v.impact === 'serious' || v.impact === 'critical',
+      );
+      expect(blocking.map((v) => `${label}: ${v.id} ${v.help} ${v.nodes[0]?.target}`)).toEqual([]);
+    };
+    await page.goto('/t/acme/config/grammars');
+    await page.getByRole('table', { name: 'Grammars' }).getByRole('link').first().waitFor();
+    await check('list');
+    await openEditor(page, OVERLAY_ID);
+    await page.getByRole('treeitem', { name: /^SG25/ }).click();
+    await page.waitForLoadState('networkidle');
+    await check('editor and tree');
+    await openEditor(page, PACK_ID);
+    await check('shared pack');
+  });
+}
