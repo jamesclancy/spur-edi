@@ -1,0 +1,139 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { isSpurError } from '@spur/domain';
+import {
+  createLocalJWKSet,
+  exportJWK,
+  generateKeyPair,
+  type JWK,
+  type JWTPayload,
+  SignJWT,
+} from 'jose';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { OidcTokenVerifier } from '../src/token-oidc.ts';
+
+const ISSUER = 'http://issuer.test/spur-local';
+const AUDIENCE = 'spur-api';
+const NOW = new Date('2026-12-21T09:00:00Z');
+const clock = { now: () => NOW };
+const seconds = (d: Date) => Math.floor(d.getTime() / 1000);
+
+const good = await generateKeyPair('RS256');
+const other = await generateKeyPair('RS256');
+const jwk: JWK = { ...(await exportJWK(good.publicKey)), kid: 'k1', alg: 'RS256' };
+const keys = createLocalJWKSet({ keys: [jwk] });
+
+async function token(claims: JWTPayload = {}, key = good.privateKey) {
+  const defaults = { sub: 'user-1', email: 'ada@spur.local', name: 'Ada', iss: ISSUER };
+  const times = { iat: seconds(NOW) - 60, exp: seconds(NOW) + 3600 };
+  return new SignJWT({ ...defaults, ...times, ...claims })
+    .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+    .sign(key);
+}
+
+const verifier = new OidcTokenVerifier({ issuer: ISSUER, audience: AUDIENCE, keys, clock });
+
+async function rejection(bearer: string, v = verifier) {
+  try {
+    await v.verifyIdentity(bearer);
+  } catch (error) {
+    return isSpurError(error) ? error.code : 'not a SpurError';
+  }
+  return 'accepted';
+}
+
+describe('REQ-API-003 REQ-SEC-002 OidcTokenVerifier', () => {
+  it('REQ-SEC-002 accepts a valid token and returns the identity', async () => {
+    await expect(verifier.verifyIdentity(await token({ aud: AUDIENCE }))).resolves.toEqual({
+      subject: 'user-1',
+      email: 'ada@spur.local',
+      name: 'Ada',
+    });
+  });
+
+  it('REQ-SEC-002 accepts a Cognito access token with client_id and token_use access', async () => {
+    const bearer = await token({ client_id: AUDIENCE, token_use: 'access', email: undefined });
+    await expect(verifier.verifyIdentity(bearer)).resolves.toEqual({
+      subject: 'user-1',
+      name: 'Ada',
+    });
+  });
+
+  it.each([
+    ['expired', () => token({ aud: AUDIENCE, exp: seconds(NOW) - 1 })],
+    ['not yet valid', () => token({ aud: AUDIENCE, nbf: seconds(NOW) + 600 })],
+    ['wrongly signed', () => token({ aud: AUDIENCE }, other.privateKey)],
+    ['wrong audience', () => token({ aud: 'someone-else' })],
+    ['no audience', () => token({})],
+    ['wrong client_id', () => token({ client_id: 'someone-else' })],
+    ['an ID token', () => token({ aud: AUDIENCE, token_use: 'id' })],
+    ['wrong issuer', () => token({ aud: AUDIENCE, iss: 'http://evil.test' })],
+    ['malformed', async () => 'not.a.jwt'],
+    ['empty', async () => ''],
+  ])('REQ-API-003 rejects a token that is %s', async (_, make) => {
+    // SPEC-Q-022: NOT_FOUND until the catalogue has an authentication code.
+    expect(await rejection(await make())).toBe('NOT_FOUND');
+  });
+
+  it('REQ-SEC-002 rejects an HS256 token even when it names a known kid', async () => {
+    const secret = new TextEncoder().encode('a-shared-secret-of-enough-length!');
+    const bearer = await new SignJWT({ sub: 'x', aud: AUDIENCE })
+      .setProtectedHeader({ alg: 'HS256', kid: 'k1' })
+      .setIssuer(ISSUER)
+      .setExpirationTime(seconds(NOW) + 60)
+      .sign(secret);
+    expect(await rejection(bearer)).toBe('NOT_FOUND');
+  });
+
+  it('REQ-CON-003 rejects an invalid config', () => {
+    expect(() => new OidcTokenVerifier({ issuer: 'not a url', audience: AUDIENCE })).toThrow(
+      'Invalid OIDC verifier config',
+    );
+  });
+});
+
+describe('REQ-SEC-002 discovery and JWKS over HTTP (local server, random port)', () => {
+  let server: Server;
+  let issuer: string;
+  let jwksHits = 0;
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      res.setHeader('content-type', 'application/json');
+      if (req.url === '/spur-local/.well-known/openid-configuration') {
+        res.end(JSON.stringify({ issuer, jwks_uri: `${issuer}/jwks` }));
+      } else if (req.url === '/spur-local/jwks') {
+        jwksHits += 1;
+        res.end(JSON.stringify({ keys: [jwk] }));
+      } else {
+        res.statusCode = 404;
+        res.end('{}');
+      }
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    issuer = `http://127.0.0.1:${(server.address() as AddressInfo).port}/spur-local`;
+  });
+  afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+  it('REQ-SEC-002 finds the JWKS through discovery and caches it', async () => {
+    const remote = new OidcTokenVerifier({ issuer, audience: AUDIENCE, clock });
+    const sign = () =>
+      new SignJWT({ sub: 'user-2', aud: AUDIENCE })
+        .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+        .setIssuer(issuer)
+        .setExpirationTime(seconds(NOW) + 60)
+        .sign(good.privateKey);
+    await expect(remote.verifyIdentity(await sign())).resolves.toEqual({ subject: 'user-2' });
+    await expect(remote.verifyIdentity(await sign())).resolves.toEqual({ subject: 'user-2' });
+    expect(jwksHits).toBe(1);
+  });
+
+  it('REQ-SEC-002 a discovery failure is INTERNAL, not an authentication failure', async () => {
+    const broken = new OidcTokenVerifier({
+      issuer: `${issuer}/missing`,
+      audience: AUDIENCE,
+      clock,
+    });
+    expect(await rejection(await token({ aud: AUDIENCE }), broken)).toBe('INTERNAL');
+  });
+});

@@ -126,10 +126,16 @@ Artifact.implement({
     }),
     events: t.expose('events', { type: [ArtifactEvent] }),
     downloadUrl: t.string({
+      authScopes: { operator: true },
       description: 'Presigned for 5 minutes; every call is audited (REQ-API-005).',
       resolve: (a, _, ctx) => presign(ctx, `artifacts/${a.id}`).url,
     }),
-    tree: t.expose('tree', { type: 'JSON', nullable: true, description: 'Documents only.' }),
+    tree: t.expose('tree', {
+      authScopes: { operator: true },
+      type: 'JSON',
+      nullable: true,
+      description: 'Documents only.',
+    }),
     createdAt: t.expose('createdAt', { type: 'DateTime' }),
     updatedAt: t.expose('updatedAt', { type: 'DateTime' }),
   }),
@@ -312,6 +318,7 @@ const artifactsFor = (ctx: SpurContext, ids: readonly string[]) =>
 
 builder.mutationFields((t) => ({
   runRoute: t.field({
+    authScopes: { operator: true },
     type: RunPayload,
     args: { routeId: t.arg.id({ required: true }) },
     resolve: (_, { routeId }, ctx) => {
@@ -320,16 +327,19 @@ builder.mutationFields((t) => ({
     },
   }),
   retryArtifacts: t.field({
+    authScopes: { operator: true },
     type: RunPayload,
     args: { ids: t.arg.idList({ required: true }) },
     resolve: (_, { ids }, ctx) => startRun(ctx, 'retry', null, artifactsFor(ctx, ids).length),
   }),
   reprocessArtifacts: t.field({
+    authScopes: { operator: true },
     type: RunPayload,
     args: { ids: t.arg.idList({ required: true }) },
     resolve: (_, { ids }, ctx) => startRun(ctx, 'reprocess', null, artifactsFor(ctx, ids).length),
   }),
   resendArtifacts: t.field({
+    authScopes: { operator: true },
     type: RunPayload,
     args: { ids: t.arg.idList({ required: true }), channelId: t.arg.id() },
     resolve: (_, { ids, channelId }, ctx) => {
@@ -338,6 +348,7 @@ builder.mutationFields((t) => ({
     },
   }),
   discardArtifacts: t.field({
+    authScopes: { operator: true },
     type: BulkPayload,
     args: { ids: t.arg.idList({ required: true }), reason: t.arg.string({ required: true }) },
     resolve: (_, { ids, reason }, ctx) => {

@@ -1,0 +1,190 @@
+import { OidcTokenVerifier } from '@spur/adapters-local';
+import {
+  type ApiKeyAuthRow,
+  type AppUserRow,
+  generateApiKeyFor,
+  hashApiKey,
+  type IdentityRepository,
+  type UserMembershipRow,
+} from '@spur/db';
+import type { Role } from '@spur/domain';
+import { createMockWorld, FIXTURE_IDS } from '@spur/graphql';
+import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose';
+import { type Authenticator, createAuthenticator } from '../src/auth.ts';
+import { createApiServer } from '../src/server.ts';
+
+export const NOW = new Date('2026-12-21T09:00:00Z');
+export const clock = { now: () => NOW };
+export const ISSUER = 'http://issuer.test/spur-local';
+export const AUDIENCE = 'spur-api';
+
+export const T = {
+  acme: '01940000-0000-7000-8000-000000000001',
+  globex: '01940000-0000-7000-8000-000000000002',
+} as const;
+export const U = {
+  ada: '01940000-0000-7000-8000-000000000101',
+  bob: '01940000-0000-7000-8000-000000000102',
+} as const;
+export const KEY_IDS = {
+  viewerByAdmin: '01940000-0000-7000-8000-000000001301',
+  revoked: '01940000-0000-7000-8000-000000001302',
+  adminByAdmin: '01940000-0000-7000-8000-000000001303',
+} as const;
+
+const seconds = (d: Date) => Math.floor(d.getTime() / 1000);
+const keyPair = await generateKeyPair('RS256');
+const keys = createLocalJWKSet({
+  keys: [{ ...(await exportJWK(keyPair.publicKey)), kid: 'k1', alg: 'RS256' }],
+});
+
+/** A token signed by the test issuer; claims override the defaults. */
+export function sign(claims: JWTPayload = {}, key = keyPair.privateKey): Promise<string> {
+  return new SignJWT({
+    sub: 'sub-ada',
+    email: 'ada@acme.test',
+    name: 'Ada',
+    iss: ISSUER,
+    aud: AUDIENCE,
+    exp: seconds(NOW) + 3600,
+    ...claims,
+  })
+    .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+    .sign(key);
+}
+
+export const verifier = new OidcTokenVerifier({ issuer: ISSUER, audience: AUDIENCE, keys, clock });
+
+/** An in-memory IdentityRepository: Ada is admin of acme and viewer of globex. */
+export class FakeRepo implements IdentityRepository {
+  users: AppUserRow[] = [
+    { id: U.ada, oidcSubject: 'sub-ada', email: 'ada@acme.test', name: 'Ada' },
+    { id: U.bob, oidcSubject: 'sub-bob', email: 'bob@acme.test', name: 'Bob' },
+  ];
+  memberships: { tenantId: string; userId: string; role: Role }[] = [
+    { tenantId: T.acme, userId: U.ada, role: 'admin' },
+    { tenantId: T.globex, userId: U.ada, role: 'viewer' },
+    { tenantId: T.acme, userId: U.bob, role: 'operator' },
+  ];
+  rawKeys: Record<keyof typeof KEY_IDS, string>;
+  keys: (ApiKeyAuthRow & { lastUsedAt: Date | null })[];
+  pingFails = false;
+
+  constructor() {
+    this.rawKeys = {
+      viewerByAdmin: generateApiKeyFor(KEY_IDS.viewerByAdmin),
+      revoked: generateApiKeyFor(KEY_IDS.revoked),
+      adminByAdmin: generateApiKeyFor(KEY_IDS.adminByAdmin),
+    };
+    const key = (name: keyof typeof KEY_IDS, scopes: string[], revokedAt: Date | null = null) => ({
+      id: KEY_IDS[name],
+      tenantId: T.acme,
+      keyHash: hashApiKey(this.rawKeys[name]),
+      scopes,
+      createdBy: U.ada,
+      revokedAt,
+      lastUsedAt: null,
+    });
+    this.keys = [
+      key('viewerByAdmin', ['viewer']),
+      key('revoked', ['admin'], NOW),
+      key('adminByAdmin', ['admin', 'viewer']),
+    ];
+  }
+
+  async ensureUser(user: AppUserRow) {
+    const found = this.users.find((u) => u.oidcSubject === user.oidcSubject);
+    if (found) return found;
+    this.users.push(user);
+    return user;
+  }
+  async membershipsOfUser(userId: string): Promise<UserMembershipRow[]> {
+    return this.memberships
+      .filter((m) => m.userId === userId)
+      .map((m) => ({
+        tenantId: m.tenantId,
+        tenantSlug: m.tenantId === T.acme ? 'acme' : 'globex',
+        tenantName: m.tenantId === T.acme ? 'Acme' : 'Globex',
+        role: m.role,
+      }));
+  }
+  async apiKeyById(id: string) {
+    return this.keys.find((k) => k.id === id) ?? null;
+  }
+  async roleOf(tenantId: string, userId: string) {
+    return (
+      this.memberships.find((m) => m.tenantId === tenantId && m.userId === userId)?.role ?? null
+    );
+  }
+  async touchApiKey(_: string, id: string, at: Date) {
+    const key = this.keys.find((k) => k.id === id);
+    if (key) key.lastUsedAt = at;
+  }
+  async usersByIds(tenantId: string, ids: readonly string[]) {
+    const members = new Set(
+      this.memberships.filter((m) => m.tenantId === tenantId).map((m) => m.userId),
+    );
+    return this.users.filter((u) => ids.includes(u.id) && members.has(u.id));
+  }
+  async ping() {
+    if (this.pingFails) throw new Error('connection refused to 10.0.0.1 password=x');
+  }
+}
+
+export interface LogLine {
+  message: string;
+  data?: Record<string, unknown>;
+}
+
+export function captureLogger() {
+  const lines: LogLine[] = [];
+  const at = (message: string, data?: Record<string, unknown>) => {
+    lines.push({ message, ...(data ? { data } : {}) });
+  };
+  return { lines, info: at, warn: at, error: at };
+}
+
+/**
+ * A Yoga instance over the fake repository. The mock world's two fixture tenants are keyed by
+ * the fake tenant ids, so tenant-scoped reads have data.
+ */
+export function testServer(
+  options: { repo?: FakeRepo; production?: boolean; authenticator?: Authenticator } = {},
+) {
+  const repo = options.repo ?? new FakeRepo();
+  const logger = captureLogger();
+  const world = createMockWorld();
+  const [a, b] = FIXTURE_IDS.tenant;
+  world.data = {
+    [T.acme]: world.data[a as string],
+    [T.globex]: world.data[b as string],
+  } as typeof world.data;
+  const yoga = createApiServer({
+    authenticator: options.authenticator ?? createAuthenticator({ verifier, repo, clock }),
+    clock,
+    production: options.production ?? false,
+    logger,
+    world,
+    ready: async () => {
+      await repo.ping();
+      return true;
+    },
+  });
+  return { yoga, repo, logger, world };
+}
+
+/** POSTs one GraphQL operation to the Yoga instance in process. */
+export async function gql(
+  yoga: ReturnType<typeof createApiServer>,
+  query: string,
+  headers: Record<string, string> = {},
+  variables: Record<string, unknown> = {},
+) {
+  const response = await yoga.fetch('http://api.test/graphql', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify({ query, variables }),
+  });
+  // biome-ignore lint/suspicious/noExplicitAny: results are read dynamically in tests
+  return { status: response.status, body: (await response.json()) as any };
+}

@@ -24,6 +24,7 @@
   },
   "devDependencies": {
     "@spur/edi-core": "workspace:*",
+    "@spur/grammar": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
