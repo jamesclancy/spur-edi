@@ -1,6 +1,14 @@
 import { SpurError } from '@spur/domain';
 import { describe, expect, it } from 'vitest';
-import { cloneTree, fieldValueEquals, type Node, parseTree, treeEquals } from '../src/index.ts';
+import {
+  cloneTree,
+  fieldValueEquals,
+  MAX_TREE_DEPTH,
+  MAX_TREE_NODES,
+  type Node,
+  parseTree,
+  treeEquals,
+} from '../src/index.ts';
 import { ordersTree } from './orders.ts';
 
 describe('REQ-CON-003 parseTree (AC8)', () => {
@@ -42,6 +50,73 @@ describe('REQ-CON-003 parseTree (AC8)', () => {
     );
     expect(() => parseTree({ rec: 'A', f: { x: 12345 } })).not.toThrow(/12345/);
   });
+});
+
+function nested(depth: number): Node {
+  let tree: Node = { rec: 'LEAF', f: {} };
+  for (let i = 0; i < depth; i += 1) tree = { rec: 'G', f: {}, c: [tree] };
+  return tree;
+}
+
+function caughtBy(fn: () => unknown): SpurError {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeInstanceOf(SpurError);
+  return caught as SpurError;
+}
+
+describe('REQ-CON-003 parseTree fails safely on hostile input (REQ-CON-004)', () => {
+  it('REQ-CON-003 parseTree accepts a tree nested exactly MAX_TREE_DEPTH levels', () => {
+    const tree = nested(MAX_TREE_DEPTH);
+    expect(parseTree(tree)).toEqual(tree);
+  });
+
+  it('REQ-CON-003 parseTree rejects a tree one level deeper than MAX_TREE_DEPTH, naming the node', () => {
+    const error = caughtBy(() => parseTree(nested(MAX_TREE_DEPTH + 1)));
+    expect(error.code).toBe('MAPPING_ERROR');
+    const at = `$${'.c[0]'.repeat(MAX_TREE_DEPTH + 1)}`;
+    expect(error.message).toBe(
+      `Invalid document tree at ${at} (too_deep: nests deeper than ${MAX_TREE_DEPTH} levels)`,
+    );
+  });
+
+  it('REQ-CON-003 parseTree rejects a 20,000-level tree with SpurError, not a stack overflow', () => {
+    const error = caughtBy(() => parseTree(nested(20_000), { code: 'SERIALIZE_INVALID' }));
+    expect(error.code).toBe('SERIALIZE_INVALID');
+    expect(error.details).toEqual({ issues: [{ at: expect.any(String), code: 'too_deep' }] });
+  });
+
+  it('REQ-CON-003 parseTree rejects a tree with more than MAX_TREE_NODES nodes', () => {
+    const wide = { rec: 'ROOT', f: {}, c: Array.from({ length: MAX_TREE_NODES }, () => ({})) };
+    const error = caughtBy(() => parseTree(wide));
+    expect(error.code).toBe('MAPPING_ERROR');
+    expect(error.message).toContain('(too_many_nodes:');
+    expect(error.message).toContain(`at $.c[${MAX_TREE_NODES - 1}]`);
+  });
+
+  it.each<[string, string, string]>([
+    ['as a field id', '{"rec":"A","f":{"__proto__":"x"}}', '$.f.__proto__'],
+    ['as a sub-field id', '{"rec":"A","f":{"C1":{"__proto__":"x"}}}', '$.f.C1.__proto__'],
+    [
+      'in a child',
+      '{"rec":"A","f":{},"c":[{"rec":"B","f":{}},{"rec":"C","f":{"__proto__":["x"]}}]}',
+      '$.c[1].f.__proto__',
+    ],
+  ])(
+    'REQ-CON-003 parseTree rejects the reserved key __proto__ %s (SPEC-Q-079)',
+    (_label, text, at) => {
+      const error = caughtBy(() => parseTree(JSON.parse(text)));
+      expect(error.code).toBe('MAPPING_ERROR');
+      expect(error.message).toBe(
+        `Invalid document tree at ${at} (reserved_key: uses a reserved key)`,
+      );
+      expect(error.message).not.toContain('"x"');
+    },
+  );
 });
 
 describe('section-9 tree helpers', () => {

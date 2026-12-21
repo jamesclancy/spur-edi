@@ -128,6 +128,10 @@ describe('section-9 paths rejects malformed paths (AC2, REQ-CON-004, Q-029)', ()
     ['invalid field address: unclosed repeat', 'X[C516[1.5025=1]', 9],
     ['unexpected character after step', 'BGM x', 4],
     ['unexpected character after filter', 'LIN[1082=10]x', 13],
+    ['reserved step name (SPEC-Q-079)', 'SG25/__proto__', 6],
+    ['reserved field id in a filter (SPEC-Q-079)', 'LIN[__proto__=1]', 5],
+    ['reserved sub-field id in a filter (SPEC-Q-079)', 'QTY[C186.__proto__=1]', 10],
+    ['index above the safe integer range', 'A[99999999999999999999]', 3],
   ];
   it.each(cases)('section-9 paths rejects %s', (_label, text, column) => {
     expectMappingError(() => parsePath(text), column);
@@ -158,6 +162,10 @@ describe('section-9 field addresses (AC2, AC5)', () => {
     ['unclosed repeat', 'C516[1', 7],
     ['trailing text', 'C002.1001.x', 10],
     ['bad character', '10 04', 3],
+    ['reserved field id (SPEC-Q-079)', '__proto__', 1],
+    ['reserved field id with a sub-field (SPEC-Q-079)', '__proto__.x', 1],
+    ['reserved sub-field id (SPEC-Q-079)', 'C1.__proto__', 4],
+    ['repeat above the safe integer range', 'C516[9007199254740993]', 6],
   ])('section-9 field addresses rejects %s', (_label, text, column) => {
     expectMappingError(() => parseFieldAddress(text), column);
   });

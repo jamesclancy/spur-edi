@@ -29,10 +29,17 @@ export function syntaxError(s: Scanner, reason: string): SpurError {
 const NAME = /[A-Za-z0-9_:@-]+/y;
 const DIGITS = /[0-9]+/y;
 
+/**
+ * SPEC-Q-079: names that would reach `Object.prototype` when used as a key of `Node.f` or of a
+ * composite. Writes to them are lost or replace a prototype, so they are rejected outright.
+ */
+export const RESERVED_NAMES: ReadonlySet<string> = new Set(['__proto__']);
+
 export function readName(s: Scanner, what: string): string {
   NAME.lastIndex = s.pos;
   const match = NAME.exec(s.text);
   if (match === null) throw syntaxError(s, `expected ${what}`);
+  if (RESERVED_NAMES.has(match[0])) throw syntaxError(s, `'${match[0]}' is a reserved name`);
   s.pos = NAME.lastIndex;
   return match[0];
 }
@@ -44,8 +51,10 @@ export function readPositiveInt(s: Scanner, what: string): number {
   if (match === null || match[0].startsWith('0')) {
     throw syntaxError(s, `expected ${what} (a positive integer)`);
   }
+  const value = Number(match[0]);
+  if (!Number.isSafeInteger(value)) throw syntaxError(s, `${what} is too large`);
   s.pos = DIGITS.lastIndex;
-  return Number(match[0]);
+  return value;
 }
 
 export function expect(s: Scanner, char: string): void {

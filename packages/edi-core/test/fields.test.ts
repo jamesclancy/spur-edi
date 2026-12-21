@@ -124,3 +124,18 @@ describe('section-9 field addresses write values (AC5)', () => {
     );
   });
 });
+
+describe('section-9 field addresses reject reserved names (SPEC-Q-079)', () => {
+  it.each(['__proto__', '__proto__.x', 'C1.__proto__'])(
+    'section-9 field addresses setField(%s) throws MAPPING_ERROR and changes nothing',
+    (address) => {
+      const n = node({});
+      expect(() => setField(n, address, 'v')).toThrow(
+        expect.objectContaining({ code: 'MAPPING_ERROR' }),
+      );
+      expect(Object.getPrototypeOf(n.f)).toBe(Object.prototype);
+      expect(n.f).toEqual({});
+      expect(() => getField(n, address)).toThrow(SpurError);
+    },
+  );
+});
