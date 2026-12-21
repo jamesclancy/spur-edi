@@ -5,5 +5,6 @@ export { RoleGate, type RoleGateProps, RoleProvider, useCan, useRole } from './r
 export { CAPABILITIES, type Capability, can, ROLES, type Role, roleAtLeast } from './roles.ts';
 export { readTableState, type TableState, writeTableState } from './table-state.ts';
 export { applyTheme, type ThemeChoice, ThemeToggle, useTheme } from './theme.tsx';
+export { StatusBadge, type StatusBadgeProps, type StatusTone } from './status-badge.tsx';
 export { themeScript } from './theme-script.ts';
 export { formatLocal, formatUtc, Time, type TimeProps } from './time.tsx';
