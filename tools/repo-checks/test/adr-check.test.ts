@@ -77,9 +77,11 @@ describe('ADR-001 to ADR-012 in specs/adr', () => {
     expect(checkAdrDirectory(adrDir)).toEqual([]);
   });
 
-  it('REQ-CON-009 WP-009 AC1 every ADR is Proposed and has Date, Deciders and Spec refs lines', () => {
+  // The gatekeeper accepted ADR-003, 005, 006, 008, 009, 010 and 011 at Gate G0; the rest stay
+  // Proposed until their gates (specs/adr/README.md).
+  it('REQ-CON-009 WP-009 AC1 every ADR is Proposed or Accepted and has Date, Deciders and Spec refs lines', () => {
     for (const a of allAdrs()) {
-      expect(a.meta.Status, a.file).toMatch(/^Proposed/);
+      expect(a.meta.Status, a.file).toMatch(/^(Proposed|Accepted)\b/);
       expect(a.meta.Date, a.file).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(a.meta.Deciders, a.file).toBeDefined();
       expect(a.meta['Spec refs'], a.file).toBeDefined();
