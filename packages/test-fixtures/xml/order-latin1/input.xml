@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<acme:Order xmlns:acme="urn:example:acme:order:v1"><acme:Header id="PO-5"><acme:Date>2026-12-25</acme:Date><acme:Buyer gln="5412345000013"><acme:Name>Müller Café</acme:Name></acme:Buyer></acme:Header><acme:Line number="1"><acme:Item>ÉCLAIR</acme:Item><acme:Quantity>12</acme:Quantity></acme:Line></acme:Order>

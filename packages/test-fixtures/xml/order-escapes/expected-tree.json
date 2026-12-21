@@ -1,0 +1,27 @@
+{
+  "rec": "acme_order_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "acme:Header",
+      "f": {
+        "@id": "A&B \"1\" 'x'",
+        "acme:Date": "2026-12-26"
+      }
+    },
+    {
+      "rec": "Lines",
+      "f": {},
+      "c": [
+        {
+          "rec": "acme:Line",
+          "f": {
+            "@number": "1",
+            "acme:Item": "<tag> é€ a<b&c",
+            "acme:Quantity": "1"
+          }
+        }
+      ]
+    }
+  ]
+}

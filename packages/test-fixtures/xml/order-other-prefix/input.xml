@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<po:Order xmlns:po="urn:example:acme:order:v1" xmlns:x="urn:example:unused">
+  <po:Header id='PO-3'><po:Date>2026-12-23</po:Date><po:Buyer gln='5412345000013'/></po:Header>
+  <po:Line number='1'><po:Item>GADGET-3</po:Item><po:Quantity>2</po:Quantity></po:Line>
+  <po:Line number='2'><po:Item>GIZMO-1</po:Item><po:Quantity>0.25</po:Quantity></po:Line>
+</po:Order>

@@ -25,6 +25,7 @@
     "@spur/grammar": "workspace:*",
     "decimal.js": "catalog:",
     "iconv-lite": "catalog:",
+    "saxes": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<acme:Order xmlns:acme="urn:example:acme:order:v1">
+  <acme:Header id="PO-6">
+    <acme:Date>2026-12-27</acme:Date>
+  </acme:Line>
+</acme:Order>

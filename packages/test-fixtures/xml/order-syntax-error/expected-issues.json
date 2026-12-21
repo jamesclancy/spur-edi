@@ -1,0 +1,25 @@
+[
+  {
+    "code": "PARSE_SYNTAX",
+    "severity": "error",
+    "message": "Invalid XML at line 5, byte 169: unexpected close tag.",
+    "segment": 5,
+    "offset": 169
+  },
+  {
+    "code": "PARSE_STRUCTURE",
+    "severity": "error",
+    "kind": "record.missing",
+    "message": "Mandatory record acme:Header occurs 0 times, at least 1 required",
+    "recordId": "acme:Header",
+    "nodePath": "acme:Header[1]"
+  },
+  {
+    "code": "PARSE_STRUCTURE",
+    "severity": "error",
+    "kind": "group.missing",
+    "message": "Mandatory group Lines occurs 0 times, at least 1 required",
+    "recordId": "acme:Line",
+    "nodePath": "Lines[1]"
+  }
+]

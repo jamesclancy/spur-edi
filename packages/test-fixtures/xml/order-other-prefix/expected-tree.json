@@ -1,0 +1,44 @@
+{
+  "rec": "acme_order_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "acme:Header",
+      "f": {
+        "@id": "PO-3",
+        "acme:Date": "2026-12-23",
+        "acme:Buyer": {
+          "@gln": "5412345000013"
+        }
+      }
+    },
+    {
+      "rec": "Lines",
+      "f": {},
+      "c": [
+        {
+          "rec": "acme:Line",
+          "f": {
+            "@number": "1",
+            "acme:Item": "GADGET-3",
+            "acme:Quantity": "2"
+          }
+        }
+      ]
+    },
+    {
+      "rec": "Lines",
+      "f": {},
+      "c": [
+        {
+          "rec": "acme:Line",
+          "f": {
+            "@number": "2",
+            "acme:Item": "GIZMO-1",
+            "acme:Quantity": "0.25"
+          }
+        }
+      ]
+    }
+  ]
+}

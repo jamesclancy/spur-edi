@@ -1,0 +1,21 @@
+[
+  {
+    "code": "PARSE_STRUCTURE",
+    "severity": "error",
+    "message": "Field acme:Fax is not defined in the grammar",
+    "recordId": "acme:Header",
+    "field": "acme:Fax",
+    "segment": 3,
+    "offset": 93
+  },
+  {
+    "code": "PARSE_STRUCTURE",
+    "severity": "error",
+    "kind": "record.unknown",
+    "message": "Record acme:Surprise is not defined in the grammar structure",
+    "recordId": "acme:Surprise",
+    "nodePath": "acme:Surprise[1]",
+    "segment": 4,
+    "offset": 190
+  }
+]

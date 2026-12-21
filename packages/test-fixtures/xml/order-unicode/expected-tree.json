@@ -1,0 +1,35 @@
+{
+  "rec": "acme_order_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "acme:Header",
+      "f": {
+        "@id": "PO-Ü7",
+        "acme:Date": "2026-12-21",
+        "acme:Buyer": {
+          "@gln": "5412345000013",
+          "acme:Name": "Grüße & Söhne 東京 😀"
+        },
+        "acme:Ref": [
+          "R-1",
+          "R-2"
+        ]
+      }
+    },
+    {
+      "rec": "Lines",
+      "f": {},
+      "c": [
+        {
+          "rec": "acme:Line",
+          "f": {
+            "@number": "1",
+            "acme:Item": "Ärmel <XL>",
+            "acme:Quantity": "1"
+          }
+        }
+      ]
+    }
+  ]
+}

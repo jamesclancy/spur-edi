@@ -1,0 +1,9 @@
+[
+  {
+    "code": "PARSE_STRUCTURE",
+    "severity": "error",
+    "message": "The root element is acme:Invoice, expected acme:Order",
+    "segment": 2,
+    "offset": 39
+  }
+]

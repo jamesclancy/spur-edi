@@ -1,0 +1,34 @@
+{
+  "rec": "acme_order_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "acme:Header",
+      "f": {
+        "@id": "PO-8",
+        "acme:Date": "2026-12-29",
+        "acme:Fax": "555"
+      }
+    },
+    {
+      "rec": "acme:Surprise",
+      "f": {
+        "@kind": "x"
+      }
+    },
+    {
+      "rec": "Lines",
+      "f": {},
+      "c": [
+        {
+          "rec": "acme:Line",
+          "f": {
+            "@number": "1",
+            "acme:Item": "WIDGET-9",
+            "acme:Quantity": "1"
+          }
+        }
+      ]
+    }
+  ]
+}
