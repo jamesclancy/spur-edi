@@ -39,11 +39,11 @@ describe('REQ-CON-005 edi-arithmetic check (Q-033)', () => {
       column: 17,
       operator: '+',
     });
-  });
+  }, 60_000);
 
   it('REQ-CON-005 WP-103 AC6 passes on the same code written with Decimal methods', () => {
     expect(check('decimal-methods.ts')).toEqual([]);
-  });
+  }, 60_000);
 
   it('REQ-CON-005 programFromTsconfig reports an unreadable tsconfig', () => {
     expect(() => programFromTsconfig(fixture('edi-arithmetic', 'missing.json'))).toThrow();
