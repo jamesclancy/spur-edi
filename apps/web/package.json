@@ -1,0 +1,47 @@
+{
+  "name": "@spur/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Spur console: Next.js App Router shell over the GraphQL API.",
+  "scripts": {
+    "codegen": "graphql-codegen --config codegen.ts",
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "next typegen && tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:e2e": "node e2e/run.ts"
+  },
+  "dependencies": {
+    "@spur/domain": "workspace:*",
+    "@spur/ui": "workspace:*",
+    "@tanstack/react-query": "catalog:",
+    "iron-session": "catalog:",
+    "next": "catalog:",
+    "openid-client": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "catalog:",
+    "@graphql-codegen/cli": "catalog:",
+    "@graphql-codegen/client-preset": "catalog:",
+    "@graphql-typed-document-node/core": "catalog:",
+    "@playwright/test": "catalog:",
+    "@spur/api": "workspace:*",
+    "@spur/tsconfig": "workspace:*",
+    "@tailwindcss/postcss": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "graphql": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "tailwindcss": "catalog:",
+    "testcontainers": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

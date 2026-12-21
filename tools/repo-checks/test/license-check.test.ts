@@ -94,10 +94,17 @@ describe('license-check', () => {
     ).toThrow();
   });
 
-  it('REQ-SEC-010 committed license exceptions file starts empty', async () => {
+  // Q-089: only approved exceptions may be committed. A new entry needs a decision and a change here.
+  it('REQ-SEC-010 committed license exceptions file holds exactly the approved entries', async () => {
     const { readFile } = await import('node:fs/promises');
     const raw = JSON.parse(await readFile(join(packageRoot, 'license-exceptions.json'), 'utf8'));
-    expect(parseLicenseExceptions(raw)).toEqual([]);
+    const exceptions = parseLicenseExceptions(raw);
+    expect(
+      exceptions.map(({ package: name, version, license }) => ({ name, version, license })),
+    ).toEqual([{ name: 'caniuse-lite', version: undefined, license: 'CC-BY-4.0' }]);
+    for (const exception of exceptions) {
+      expect(exception.reason.trim()).not.toBe('');
+    }
   });
 
   it('REQ-SEC-010 license gate rejects malformed pnpm output', () => {

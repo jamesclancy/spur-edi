@@ -1,0 +1,84 @@
+import { sealData, unsealData } from 'iron-session';
+import { NextRequest } from 'next/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SessionData } from '../src/server/session';
+
+const refreshTokens = vi.fn();
+vi.mock('../src/server/oidc', () => ({ refreshTokens }));
+const nowSeconds = 1_000_000;
+vi.mock('../src/server/clock', () => ({ systemClock: { now: () => new Date(nowSeconds * 1000) } }));
+
+const { proxy, config } = await import('../src/proxy');
+const { sessionOptions, SESSION_COOKIE } = await import('../src/server/session');
+
+const password = () => String(sessionOptions().password);
+const request = async (path: string, session?: SessionData) => {
+  const req = new NextRequest(new URL(path, 'http://localhost:3000'));
+  if (session) req.cookies.set(SESSION_COOKIE, await sealData(session, { password: password() }));
+  return req;
+};
+
+beforeEach(() => {
+  refreshTokens.mockReset();
+});
+
+describe('REQ-WEB-002 proxy.ts route protection', () => {
+  it('REQ-WEB-002 an unauthenticated visit to /t/<slug>/ redirects to login with a return URL', async () => {
+    const res = await proxy(await request('/t/acme/runs?x=1'));
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe(
+      'http://localhost:3000/auth/login?returnTo=%2Ft%2Facme%2Fruns%3Fx%3D1',
+    );
+  });
+
+  it('REQ-WEB-002 an unauthenticated GraphQL call gets 401, not a redirect', async () => {
+    const res = await proxy(await request('/api/graphql'));
+    expect(res.status).toBe(401);
+  });
+
+  it('REQ-WEB-002 a cookie that does not decrypt counts as signed out', async () => {
+    const req = await request('/t/acme/');
+    req.cookies.set(SESSION_COOKIE, 'garbage');
+    expect((await proxy(req)).status).toBe(307);
+  });
+
+  it('REQ-WEB-002 a valid session passes through untouched', async () => {
+    const res = await proxy(
+      await request('/t/acme/', { accessToken: 'a1', expiresAt: nowSeconds + 3600 }),
+    );
+    expect(res.headers.get('x-middleware-next')).toBe('1');
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(refreshTokens).not.toHaveBeenCalled();
+  });
+
+  it('REQ-WEB-002 a token near expiry is refreshed and the same request renders with the new token', async () => {
+    refreshTokens.mockResolvedValue({ access_token: 'a2', expiresIn: () => 3600 });
+    const res = await proxy(
+      await request('/t/acme/', {
+        accessToken: 'a1',
+        refreshToken: 'r1',
+        expiresAt: nowSeconds + 30,
+      }),
+    );
+    expect(refreshTokens).toHaveBeenCalledWith('r1');
+    const setCookie = res.cookies.get(SESSION_COOKIE);
+    expect(setCookie?.httpOnly).toBe(true);
+    const stored = await unsealData<SessionData>(setCookie?.value ?? '', { password: password() });
+    expect(stored).toMatchObject({ accessToken: 'a2', refreshToken: 'r1' });
+    // The rewritten request cookie is what server components read in this request.
+    expect(res.headers.get('x-middleware-request-cookie')).toContain(setCookie?.value);
+  });
+
+  it('REQ-WEB-002 a failed refresh signs the user out', async () => {
+    refreshTokens.mockImplementation(() => Promise.reject(new Error('invalid_grant')));
+    const res = await proxy(
+      await request('/t/acme/', { accessToken: 'a1', refreshToken: 'r1', expiresAt: nowSeconds }),
+    );
+    expect(res.status).toBe(307);
+    expect(res.cookies.get(SESSION_COOKIE)?.value).toBe('');
+  });
+
+  it('REQ-WEB-002 login, callback and static assets are public', () => {
+    expect(config.matcher).toEqual(['/', '/t/:path*', '/api/graphql']);
+  });
+});
