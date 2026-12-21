@@ -132,6 +132,70 @@ describe('imap adapter (WP-406)', () => {
     expect(third).toMatchObject({ received: 0, skipped: { remembered: 1 } });
   });
 
+  const attachments = (prefix: string, count: number) =>
+    mailWithAttachments(
+      Array.from({ length: count }, (_, i) => ({
+        filename: `${prefix}-${i + 1}.edi`,
+        bytes: Uint8Array.from([i + 1, i + 1, i + 1]),
+      })),
+    );
+
+  for (const postAction of ['delete', 'move', 'markSeen', 'leave'] as const) {
+    it(`REQ-CH-002 a message with more attachments than maxFilesPerPoll is rejected, not stalled (${postAction})`, async () => {
+      const { server, h } = setup();
+      const big = server.add(attachments('big', 3));
+      const next = server.add(attachments('next', 1));
+      const extra = postAction === 'move' ? { moveTo: 'Done' } : {};
+      const settings = { ...SETTINGS, postAction, ...extra, maxFilesPerPoll: 2 };
+      for (let poll = 1; poll <= 3; poll++) {
+        const result = await h.poll(settings);
+        expect(result).toMatchObject({
+          received: poll === 1 ? 1 : 0,
+          duplicates: 0,
+          failed: 1,
+          errorCode: 'CHANNEL_REJECTED',
+        });
+      }
+      expect((await h.received()).map((r) => r.name)).toEqual(['next-1.edi']);
+      expect(server.messages.get(big)).toMatchObject({ mailbox: 'INBOX', seen: false });
+      expect(server.ops.filter((op) => !op.startsWith('download'))).toEqual(
+        postAction === 'leave'
+          ? []
+          : [
+              { delete: `delete:${next}`, move: `move:${next}:Done`, markSeen: `seen:${next}` }[
+                postAction
+              ],
+            ],
+      );
+      expect(serialized(h.logger.lines)).not.toContain('AQEB');
+    });
+  }
+
+  it('REQ-CH-002 maxFilesPerPoll counts whole messages, so a started message finishes in its poll', async () => {
+    const { server, h } = setup();
+    const first = server.add(attachments('first', 2));
+    const second = server.add(attachments('second', 2));
+    const settings = { ...SETTINGS, postAction: 'delete', maxFilesPerPoll: 3 };
+    expect(await h.poll(settings)).toMatchObject({
+      received: 2,
+      duplicates: 0,
+      failed: 0,
+      skipped: { limit: 2 },
+    });
+    expect(server.ops.filter((op) => op.startsWith('delete'))).toEqual([`delete:${first}`]);
+    expect(await h.poll(settings)).toMatchObject({ received: 2, duplicates: 0, failed: 0 });
+    expect(server.ops.filter((op) => op.startsWith('delete'))).toEqual([
+      `delete:${first}`,
+      `delete:${second}`,
+    ]);
+    expect((await h.received()).map((r) => r.name)).toEqual([
+      'first-1.edi',
+      'first-2.edi',
+      'second-1.edi',
+      'second-2.edi',
+    ]);
+  });
+
   it('REQ-CH-002 the include filter counts the message as filtered when nothing matches', async () => {
     const { server, h } = setup();
     server.add(twoAttachments());

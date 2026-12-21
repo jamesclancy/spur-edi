@@ -120,6 +120,32 @@ export async function* mailFiles<M extends ListedMessage>(
       await forget(filtered > 0 ? 'filtered' : 'remembered');
       continue;
     }
+    // SPEC-Q-156: `maxFilesPerPoll` counts whole messages, so a started message always
+    // finishes in its poll and its post-action can run. A message with more attachments than
+    // one poll may take can never finish: it is refused with CHANNEL_REJECTED, stays where it
+    // is with nothing stored, and later messages are still received. The stand-in carries the
+    // first attachment's name so an `include` filter does not hide the failure.
+    if (parts.length > s.maxFilesPerPoll) {
+      const error = mailMessageRejected('too-many-attachments');
+      ctx.logger.warn('channel.mail.message_rejected', {
+        channelId: ctx.channel.id,
+        reason: 'too-many-attachments',
+        attachments: parts.length,
+        maxFilesPerPoll: s.maxFilesPerPoll,
+      });
+      files++;
+      yield {
+        remoteId: source.remoteId(message, -1),
+        name: (parts[0] as IncomingFile).name,
+        modifiedAt,
+        open: () => Promise.reject(error),
+      };
+      continue;
+    }
+    if (files + parts.length > s.maxFilesPerPoll) {
+      for (const _ of parts) memory?.skipped('limit');
+      break;
+    }
     const state = {
       remaining: parts.length,
       complete: async () => {

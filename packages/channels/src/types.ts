@@ -46,7 +46,7 @@ export interface PollScope {
   isRemembered(remoteId: string, size?: number, modifiedAt?: Date): Promise<boolean>;
   remember(remoteId: string, size?: number, modifiedAt?: Date): Promise<void>;
   /** Counts a listed message skipped by the adapter in the poll summary. */
-  skipped(reason: 'empty' | 'sender' | 'filtered' | 'remembered'): void;
+  skipped(reason: 'empty' | 'sender' | 'filtered' | 'remembered' | 'limit'): void;
 }
 
 /** A file listed on a pull channel (section 11). */

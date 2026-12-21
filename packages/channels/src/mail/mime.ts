@@ -25,7 +25,9 @@ export interface MailMessage {
 }
 
 /** The CHANNEL_REJECTED error for one message; it never carries content. */
-export const mailMessageRejected = (reason: 'too-large' | 'unparseable'): SpurError =>
+export const mailMessageRejected = (
+  reason: 'too-large' | 'unparseable' | 'too-many-attachments',
+): SpurError =>
   new SpurError('CHANNEL_REJECTED', 'The mail message could not be read', {
     details: { reason },
   });
