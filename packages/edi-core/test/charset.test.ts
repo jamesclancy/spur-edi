@@ -196,6 +196,31 @@ describe('byte order marks and the UTF-8 default (WP-103 AC3)', () => {
     expect(decode(bytes(0xef, 0xbf, 0xbd))).toBe('\uFFFD');
   });
 
+  // iconv-lite encodes U+FFFD back to an undefined byte (0xFF in ascii), so a re-encode
+  // comparison alone would accept that byte as a real replacement character.
+  it.each(['UNOA', 'UNOB', 'X12-BASIC', 'X12-EXTENDED', 'US-ASCII'])(
+    'REQ-GRM-009 byte 0xFF in %s is PARSE_SYNTAX, not a replacement character',
+    (id) => {
+      expect(() => decode(bytes(0x41, 0xff), id)).toThrow(
+        expect.objectContaining({ code: 'PARSE_SYNTAX', details: { charset: id, position: 1 } }),
+      );
+    },
+  );
+
+  it.each([
+    ['UNOF', 0xff],
+    ['UNOG', 0xf0],
+    ['UNOI', 0xff],
+    ['UNOJ', 0xff],
+  ])(
+    'REQ-GRM-009 an undefined byte in %s is PARSE_SYNTAX even where U+FFFD encodes to it',
+    (id, b) => {
+      expect(() => decode(bytes(0x41, b), id)).toThrow(
+        expect.objectContaining({ code: 'PARSE_SYNTAX', details: { charset: id, position: 1 } }),
+      );
+    },
+  );
+
   it('REQ-GRM-009 truncated UTF-16 LE input is PARSE_SYNTAX, never silently shortened', () => {
     const syntax = expect.objectContaining({ code: 'PARSE_SYNTAX' });
     expect(() => decode(bytes(0xff, 0xfe, 0x41, 0x00, 0x42))).toThrow(syntax);

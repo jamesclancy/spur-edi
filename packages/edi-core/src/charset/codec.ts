@@ -113,6 +113,11 @@ function codeUnitSize(encoding: string): number {
   return 1;
 }
 
+/** Unicode encodings, the only ones that can carry a real U+FFFD. */
+function carriesReplacement(encoding: string): boolean {
+  return /^(utf|ucs|cesu|gb-?18030)/i.test(encoding);
+}
+
 function syntaxError(cs: Charset, reason: string, position: number): SpurError {
   return new SpurError('PARSE_SYNTAX', `Input is not valid ${cs.id}: ${reason}`, {
     details: { charset: cs.id, position },
@@ -136,6 +141,11 @@ export function decode(bytes: Uint8Array, charset?: string | Charset): string {
   }
   const text = iconv.decode(body, cs.encoding, { stripBOM: false });
   const replacement = text.indexOf('\uFFFD');
+  // Outside Unicode a U+FFFD can only come from an undefined byte. The re-encode comparison
+  // cannot tell: iconv-lite encodes U+FFFD back to an undefined byte (0xFF in ascii).
+  if (replacement !== -1 && !carriesReplacement(cs.encoding)) {
+    throw syntaxError(cs, `undefined byte near character ${replacement}`, replacement);
+  }
   if (replacement !== -1 && !sameBytes(iconv.encode(text, cs.encoding), body)) {
     throw syntaxError(cs, `undefined byte sequence near character ${replacement}`, replacement);
   }
