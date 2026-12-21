@@ -1,0 +1,62 @@
+{
+  "rec": "acme_order_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "HDR",
+      "f": {
+        "recordType": "HDR",
+        "orderNumber": "A",
+        "orderDate": "20261221",
+        "shipTo": {
+          "city": "Oslo"
+        }
+      }
+    },
+    {
+      "rec": "LINES",
+      "f": {},
+      "c": [
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "1",
+            "item": "X",
+            "quantity": "0"
+          }
+        }
+      ]
+    },
+    {
+      "rec": "LINES",
+      "f": {},
+      "c": [
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "999999",
+            "item": "ITEM-TWELVE1",
+            "quantity": "999999999"
+          }
+        }
+      ]
+    },
+    {
+      "rec": "LINES",
+      "f": {},
+      "c": [
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "3",
+            "item": " LEADING",
+            "quantity": "100"
+          }
+        }
+      ]
+    }
+  ]
+}
