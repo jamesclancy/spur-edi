@@ -134,7 +134,11 @@ export function createAuthenticator({ verifier, repo, clock }: AuthDeps): Authen
       role,
       apiKeyId: row.id,
     };
-    const memberships = once(() => repo.membershipsOfUser(row.createdBy));
+    // REQ-SEC-001: a key belongs to one tenant, so its session sees only that tenant, never the
+    // creator's other memberships.
+    const memberships = once(async () =>
+      (await repo.membershipsOfUser(row.createdBy)).filter((m) => m.tenantId === row.tenantId),
+    );
     return { principal, identity: databaseIdentity(repo, principal, null, memberships) };
   }
 

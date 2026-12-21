@@ -3,8 +3,8 @@ import { SpurError } from '@spur/domain';
 import { FIXTURE_IDS } from '@spur/graphql';
 import { generateKeyPair } from 'jose';
 import { describe, expect, it } from 'vitest';
-import { effectiveKeyRole } from '../src/auth.ts';
-import { FakeRepo, gql, KEY_IDS, NOW, sign, T, testServer, U } from './fakes.ts';
+import { createAuthenticator, effectiveKeyRole } from '../src/auth.ts';
+import { clock, FakeRepo, gql, KEY_IDS, NOW, sign, T, testServer, U, verifier } from './fakes.ts';
 
 const ME = '{ me { user { id email } memberships { role tenant { id slug name } } } }';
 const PARTNERS = '{ partners { edges { node { id code } } } }';
@@ -176,6 +176,31 @@ describe('AC2 AC5 REQ-SEC-005 Q-071 API keys', () => {
     expect(effectiveKeyRole(['viewer', 'developer'], 'admin')).toBe('developer');
     expect(effectiveKeyRole(['artifacts:read'], 'admin')).toBeNull();
     expect(effectiveKeyRole([], 'admin')).toBeNull();
+  });
+
+  it("REQ-SEC-001 an API key's me lists only the key's tenant", async () => {
+    const { yoga, repo } = testServer();
+    const { body } = await gql(yoga, ME, { 'x-api-key': repo.rawKeys.adminByAdmin });
+    expect(body.errors).toBeUndefined();
+    expect(body.data.me.memberships).toEqual([
+      { role: 'ADMIN', tenant: { id: T.acme, slug: 'acme', name: 'Acme' } },
+    ]);
+    expect(JSON.stringify(body)).not.toContain('globex');
+  });
+
+  it("REQ-SEC-001 an API key session resolves no tenant but the key's own", async () => {
+    const repo = new FakeRepo();
+    const auth = createAuthenticator({ verifier, repo, clock });
+    const session = await auth.authenticate(
+      new Headers({ 'x-api-key': repo.rawKeys.adminByAdmin }),
+    );
+    expect(await session.identity.getTenants([T.acme, T.globex])).toEqual([
+      { id: T.acme, slug: 'acme', name: 'Acme' },
+      null,
+    ]);
+    expect((await session.identity.membershipsOfUser(U.ada)).map((m) => m.tenantId)).toEqual([
+      T.acme,
+    ]);
   });
 
   it('REQ-SEC-005 REQ-CON-008 no raw key reaches the log', async () => {
