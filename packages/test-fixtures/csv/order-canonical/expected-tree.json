@@ -1,0 +1,70 @@
+{
+  "rec": "acme_order_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "ORDER",
+      "f": {},
+      "c": [
+        {
+          "rec": "HDR",
+          "f": {
+            "recordType": "HDR",
+            "orderNumber": "PO-1",
+            "orderDate": "20261221",
+            "buyer": {
+              "name": "ACME Buyer",
+              "city": "Springfield"
+            }
+          }
+        },
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "1",
+            "item": "WIDGET-9",
+            "quantity": "4",
+            "unitPrice": "12.50"
+          }
+        },
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "2",
+            "item": "GADGET-3",
+            "quantity": "12.5"
+          }
+        }
+      ]
+    },
+    {
+      "rec": "ORDER",
+      "f": {},
+      "c": [
+        {
+          "rec": "HDR",
+          "f": {
+            "recordType": "HDR",
+            "orderNumber": "PO-2",
+            "orderDate": "20261222",
+            "buyer": {
+              "name": "Other Buyer"
+            }
+          }
+        },
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "1",
+            "item": "BOLT-1",
+            "quantity": "100",
+            "unitPrice": "0.05"
+          }
+        }
+      ]
+    }
+  ]
+}

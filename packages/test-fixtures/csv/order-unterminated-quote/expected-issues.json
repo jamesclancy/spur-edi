@@ -1,0 +1,9 @@
+[
+  {
+    "code": "PARSE_SYNTAX",
+    "severity": "error",
+    "message": "Unterminated quoted field at line 2",
+    "segment": 2,
+    "offset": 25
+  }
+]

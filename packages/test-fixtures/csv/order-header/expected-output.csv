@@ -1,0 +1,3 @@
+recordType,orderNumber,orderDate,buyer,fax
+HDR,PO-6,20261221,ACME Buyer
+LIN,1,WIDGET-9,4

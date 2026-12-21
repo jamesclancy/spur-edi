@@ -1,0 +1,32 @@
+{
+  "rec": "acme_order_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "ORDER",
+      "f": {},
+      "c": [
+        {
+          "rec": "HDR",
+          "f": {
+            "recordType": "HDR",
+            "orderNumber": "PO-6",
+            "orderDate": "20261221",
+            "buyer": {
+              "name": "ACME Buyer"
+            }
+          }
+        },
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "1",
+            "item": "WIDGET-9",
+            "quantity": "4"
+          }
+        }
+      ]
+    }
+  ]
+}

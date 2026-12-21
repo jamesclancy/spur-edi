@@ -1,0 +1,34 @@
+{
+  "rec": "acme_order_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "ORDER",
+      "f": {},
+      "c": [
+        {
+          "rec": "HDR",
+          "f": {
+            "recordType": "HDR",
+            "orderNumber": "PO-5",
+            "orderDate": "20261221",
+            "buyer": {
+              "name": "Buyer; Ltd",
+              "city": "O'Fallon"
+            }
+          }
+        },
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "1",
+            "item": "WIDGET,9",
+            "quantity": "4",
+            "unitPrice": "12.50"
+          }
+        }
+      ]
+    }
+  ]
+}
