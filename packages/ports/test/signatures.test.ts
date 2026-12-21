@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream';
-import type { JobMessage, Stage } from '@spur/domain';
+import type { ErrorCode, JobMessage, Stage } from '@spur/domain';
 import { describe, expectTypeOf, it } from 'vitest';
 import type {
   Artifact,
@@ -113,6 +113,10 @@ describe('REQ-ARC-001 section 4 port signatures', () => {
     expectTypeOf<SearchIndex['aggregate']>().toEqualTypeOf<
       (tenantId: string, spec: StatsSpec) => Promise<StatsResult>
     >();
+  });
+
+  it('REQ-ARC-001 CR-001 StatsResult carries error-code counts for the whole window', () => {
+    expectTypeOf<StatsResult['errorsByCode']>().toEqualTypeOf<Partial<Record<ErrorCode, number>>>();
   });
 
   it('REQ-ARC-001 ConfigSnapshots, ScheduleStore and SecretStore', () => {
