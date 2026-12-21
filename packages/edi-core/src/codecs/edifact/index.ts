@@ -112,7 +112,7 @@ export function tokenizeEdifact(input: Uint8Array, grammar: CodecGrammar): Edifa
       offset: seg.offset,
     });
   };
-  for (const seg of scanSegments(decoded, initial, log)) {
+  for (const seg of scanSegments(decoded, initial, log, true)) {
     const counted = !ENVELOPE_TAGS.has(seg.tag) || seg.tag === 'UNB' || seg.tag === 'UNG';
     if (counted && ++count === max + 1 && stop === Number.POSITIVE_INFINITY) {
       halt(seg, `The input has more than ${max} records; the rest is not read`);

@@ -72,4 +72,8 @@ describe('untrusted input: peak memory', { timeout: 120_000 }, () => {
   it('untrusted input: REQ-GRM-005 1,000,000 bare UNH stay under 4x the input at peak', () => {
     withinFourTimes('unh', 1_000_000);
   });
+
+  it('untrusted input: REQ-GRM-005 a legal 900 KB segment of release pairs stays under 4x the input at peak', () => {
+    expect(withinFourTimes('release', 450_000)).toMatchObject({ records: 3, issues: 0 });
+  });
 });

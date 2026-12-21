@@ -39,14 +39,20 @@ const LF = 10;
 
 const code = (char: string | undefined): number => (char === undefined ? -1 : char.charCodeAt(0));
 
+/** Service segments whose values the envelope pass reads; it needs only the tag of the rest. */
+const ENVELOPE_VALUES: ReadonlySet<string> = new Set(['UNB', 'UNZ', 'UNG', 'UNE', 'UNH', 'UNT']);
+
 /**
  * Yields the segments of `input`. Problems are `PARSE_SYNTAX` issues pushed to `log` (leave it out
- * on a second pass); a segment with a problem is not yielded.
+ * on a second pass); a segment with a problem is not yielded. With `tagsOnly`, a segment that is
+ * not an envelope segment (UNB, UNZ, UNG, UNE, UNH, UNT) is checked against every limit but
+ * yielded with its tag alone, so the envelope pass builds no message values.
  */
 export function* scanSegments(
   input: DecodedInput,
   initial: EdifactSeparators,
   log?: IssueLog,
+  tagsOnly = false,
 ): Generator<RawSegment> {
   const { text } = input;
   const offsetAt = input.counter();
@@ -79,7 +85,7 @@ export function* scanSegments(
     number++;
     const start = pos;
     const offset = offsetAt(start);
-    const scanned = scanOne(text, pos, seps);
+    const scanned = scanOne(text, pos, seps, tagsOnly);
     pos = scanned.next;
     const end = offsetAt(pos);
     if (scanned.problem === undefined && end - offset > EDIFACT_LIMITS.maxSegmentBytes) {
@@ -122,25 +128,39 @@ interface Scanned {
   problem?: string;
 }
 
-const unescapers = new Map<string, RegExp>();
+/** Parts joined at a time while unescaping, so the part list stays small. */
+const UNESCAPE_BATCH = 1024;
 
-/** Matches a release character and the character it releases, for one-pass unescaping. */
-function unescaper(release: string): RegExp {
-  let re = unescapers.get(release);
-  if (re === undefined) {
-    re = new RegExp(`${release.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')}([\\s\\S])`, 'g');
-    unescapers.set(release, re);
+/**
+ * `raw` without its release characters, each released character kept. One `indexOf` scan; the
+ * pieces are joined in batches, so even a value made only of release pairs costs about twice its
+ * length at peak and never one object per character (REQ-GRM-005).
+ */
+function unescapeValue(raw: string, release: string): string {
+  const batches: string[] = [];
+  let parts: string[] = [];
+  let from = 0;
+  for (let at = raw.indexOf(release); at !== -1; at = raw.indexOf(release, at + 2)) {
+    parts.push(raw.slice(from, at));
+    // The released character starts the next piece.
+    from = at + 1;
+    if (parts.length === UNESCAPE_BATCH) {
+      batches.push(parts.join(''));
+      parts = [];
+    }
   }
-  return re;
+  parts.push(raw.slice(from));
+  batches.push(parts.join(''));
+  return batches.length === 1 ? (batches[0] as string) : batches.join('');
 }
 
 /**
  * Scans one segment from `pos`. Past a limit, the segment size included and checked on every
  * character, released ones too, it stops building values but still finds the end. A value is one
- * slice of the input, unescaped in one pass when it holds a release character, so building it
- * costs no more than its length (REQ-GRM-005).
+ * slice of the input, unescaped once when it holds a release character. With `tagsOnly`, values
+ * after the tag of a non-envelope segment are only counted against the limits.
  */
-function scanOne(text: string, pos: number, seps: EdifactSeparators): Scanned {
+function scanOne(text: string, pos: number, seps: EdifactSeparators, tagsOnly: boolean): Scanned {
   const comp = code(seps.component);
   const elem = code(seps.element);
   const seg = code(seps.segment);
@@ -149,32 +169,47 @@ function scanOne(text: string, pos: number, seps: EdifactSeparators): Scanned {
   const out: Scanned = { elements: [], next: text.length, terminated: false };
   let reps: string[][] = [];
   let comps: string[] = [];
+  let components = 0;
+  let repetitions = 0;
+  let elements = 0;
   let chunk = pos;
   let released = false;
   let building = true;
+  let values = true;
   const fail = (problem: string): void => {
     out.problem ??= problem;
     building = false;
   };
   const endComponent = (i: number): void => {
     if (!building) return;
-    const raw = text.slice(chunk, i);
-    comps.push(released ? raw.replace(unescaper(seps.release as string), '$1') : raw);
+    if (values) {
+      const raw = text.slice(chunk, i);
+      comps.push(released ? unescapeValue(raw, seps.release as string) : raw);
+    }
     released = false;
-    if (comps.length > EDIFACT_LIMITS.maxComponents) fail('has too many components');
+    if (++components > EDIFACT_LIMITS.maxComponents) fail('has too many components');
   };
   const endRepetition = (): void => {
     if (!building) return;
-    reps.push(comps);
-    comps = [];
-    if (reps.length > EDIFACT_LIMITS.maxRepetitions) fail('has too many repetitions');
+    if (values) {
+      reps.push(comps);
+      comps = [];
+    }
+    components = 0;
+    if (++repetitions > EDIFACT_LIMITS.maxRepetitions) fail('has too many repetitions');
   };
   const endElement = (): void => {
     if (!building) return;
-    out.elements.push(reps);
-    reps = [];
+    if (values) {
+      out.elements.push(reps);
+      reps = [];
+    }
+    repetitions = 0;
     // The tag is element 0.
-    if (out.elements.length > EDIFACT_LIMITS.maxElements + 1) fail('has too many data elements');
+    if (++elements > EDIFACT_LIMITS.maxElements + 1) fail('has too many data elements');
+    if (elements === 1 && tagsOnly && !ENVELOPE_VALUES.has(out.elements[0]?.[0]?.[0] ?? '')) {
+      values = false;
+    }
   };
   let i = pos;
   for (; i < text.length; i++) {
