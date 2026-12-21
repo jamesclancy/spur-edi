@@ -3,8 +3,8 @@
 // codec written in another language can sit behind a thin wrapper (decision D-01).
 import { SpurError } from '@spur/domain';
 import type { EffectiveGrammar, GrammarDocument } from '@spur/grammar';
-import type { Issue } from './issues.ts';
-import { buildTree, type RecordToken } from './structure/tree-builder.ts';
+import type { Issue } from './issues/index.ts';
+import { buildTree, type RecordToken, type SourcePositions } from './structure/tree-builder.ts';
 import type { Node } from './tree/types.ts';
 
 /** What a codec sees of the effective grammar: the JSON document and its checksum. */
@@ -104,8 +104,20 @@ export class CodecRegistry {
   }
 }
 
-/** Field-level validation run on every tree (filled in by WP-110). */
-export type FieldValidator = (tree: Node, grammar: EffectiveGrammar) => readonly Issue[];
+/** What a field validator knows besides the tree: why it runs and where records came from. */
+export interface FieldValidationContext {
+  /** `parse` for trees built from input, `serialize` for output trees about to be written. */
+  readonly mode: 'parse' | 'serialize';
+  /** Source positions of the parsed records (parse mode only). */
+  readonly positions?: SourcePositions;
+}
+
+/** Field-level validation run on every tree; `createFieldValidator` builds the WP-110 one. */
+export type FieldValidator = (
+  tree: Node,
+  grammar: EffectiveGrammar,
+  context?: FieldValidationContext,
+) => readonly Issue[];
 
 export interface CodecOptions {
   registry: CodecRegistry;
@@ -131,7 +143,9 @@ export function parseDocument(
   const built = buildTree(grammar, tokens.records);
   const issues = [...tokens.issues, ...built.issues];
   if (options.validateFields !== undefined) {
-    issues.push(...options.validateFields(built.tree, grammar));
+    issues.push(
+      ...options.validateFields(built.tree, grammar, { mode: 'parse', positions: built.positions }),
+    );
   }
   return {
     tree: built.tree,
@@ -147,7 +161,7 @@ export function serializeDocument(
   options: CodecOptions,
 ): WriteResult {
   const codec = options.registry.get(options.editype ?? grammar.grammar.editype);
-  const issues = [...(options.validateFields?.(tree, grammar) ?? [])];
+  const issues = [...(options.validateFields?.(tree, grammar, { mode: 'serialize' }) ?? [])];
   const written = codec.write(tree, grammar);
   return { bytes: written.bytes, issues: [...issues, ...written.issues] };
 }

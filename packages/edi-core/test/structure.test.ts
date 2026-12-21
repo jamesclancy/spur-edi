@@ -59,6 +59,7 @@ describe('TreeBuilder (AC6)', () => {
     expect(only(issues)).toEqual({
       code: 'PARSE_STRUCTURE',
       severity: 'error',
+      kind: 'record.missing',
       recordId: 'BGM',
       nodePath: 'BGM[1]',
       segment: 2,
@@ -132,6 +133,7 @@ describe('TreeBuilder (AC6)', () => {
     expect(only(issues)).toEqual({
       code: 'PARSE_STRUCTURE',
       severity: 'error',
+      kind: 'record.unknown',
       recordId: 'FTX',
       nodePath: 'SG25[2]/FTX[1]',
       segment: 11,

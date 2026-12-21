@@ -1,6 +1,6 @@
 import { SpurError } from '@spur/domain';
 import type { EffectiveGrammar, StructurePosition, StructureSequence } from '@spur/grammar';
-import type { Issue } from '../issues.ts';
+import { createIssue, type Issue, type IssueKind, type IssueParams } from '../issues/index.ts';
 import type { FieldValue, Node } from '../tree/types.ts';
 
 /** One record as a codec tokenized it. */
@@ -14,9 +14,20 @@ export interface RecordToken {
   readonly offset?: number;
 }
 
+/** Where a record came from in the source. */
+export interface SourcePosition {
+  readonly segment?: number;
+  readonly offset?: number;
+}
+
+/** Source positions of the record nodes of a parsed tree, so later checks can locate issues. */
+export type SourcePositions = WeakMap<Node, SourcePosition>;
+
 export interface BuiltTree {
   readonly tree: Node;
   readonly issues: Issue[];
+  /** Segment or line number and byte offset of each record node built from a token. */
+  readonly positions: SourcePositions;
 }
 
 /** A container being filled: the root or a group instance, with its place in its sequence. */
@@ -52,6 +63,7 @@ export class TreeBuilder {
   readonly #root: Node & { c: Node[] };
   readonly #frames: Frame[];
   readonly #issues: Issue[] = [];
+  readonly #positions: SourcePositions = new WeakMap();
   #last: RecordToken | undefined;
   #finished = false;
   #transitions = 0;
@@ -89,28 +101,29 @@ export class TreeBuilder {
     if (overflow !== undefined) {
       const frame = this.#frames[overflow.depth] as Frame;
       const position = frame.seq.positions[overflow.index] as StructurePosition;
-      this.#report(
-        'error',
-        token.id,
-        this.#childPath(frame, position.id),
-        `${position.kind === 'group' ? 'Group' : 'Record'} ${position.id} repeats more than ${position.max} times`,
-        token,
-      );
+      const path = this.#childPath(frame, position.id);
+      if (position.kind === 'group') {
+        this.#report(
+          'group.tooMany',
+          { recordId: token.id, group: position.id, max: position.max },
+          path,
+          token,
+        );
+      } else {
+        this.#report('record.tooMany', { recordId: token.id, max: position.max }, path, token);
+      }
       this.#commit(overflow, token);
       return;
     }
     const frame = this.#frames.at(-1) as Frame;
     const known = this.#grammar.structureRecords.has(token.id);
     this.#report(
-      known || this.#grammar.unknownRecord === 'error' ? 'error' : 'warning',
-      token.id,
+      known ? 'record.outOfOrder' : 'record.unknown',
+      { recordId: token.id },
       this.#childPath(frame, token.id),
-      known
-        ? `Record ${token.id} is out of order`
-        : `Record ${token.id} is not defined in the grammar structure`,
       token,
     );
-    this.#append(frame, { rec: token.id, f: token.fields });
+    this.#appendRecord(frame, token);
   }
 
   /** Closes every open container, reporting what is still missing, and returns the tree. */
@@ -119,7 +132,7 @@ export class TreeBuilder {
       this.#finished = true;
       while (this.#frames.length > 0) this.#close(this.#frames.pop() as Frame, this.#last);
     }
-    return { tree: this.#root, issues: this.#issues };
+    return { tree: this.#root, issues: this.#issues, positions: this.#positions };
   }
 
   #frame(seq: StructureSequence, node: Node & { c: Node[] }, path: string): Frame {
@@ -148,7 +161,7 @@ export class TreeBuilder {
       this.#frames.push(frame);
       position = position.children.positions[0] as StructurePosition;
     }
-    this.#append(frame, { rec: token.id, f: token.fields });
+    this.#appendRecord(frame, token);
   }
 
   /** Reports mandatory positions in `[from, to)` of `frame` that have not matched often enough. */
@@ -158,19 +171,33 @@ export class TreeBuilder {
       const position = frame.seq.positions[index] as StructurePosition;
       const count = index === frame.pos ? frame.count : 0;
       if (count >= position.min) continue;
-      const kind = position.kind === 'group' ? 'group' : 'record';
-      this.#report(
-        'error',
-        position.trigger,
-        this.#childPath(frame, position.id),
-        `Mandatory ${kind} ${position.id} occurs ${count} times, at least ${position.min} required`,
-        at,
-      );
+      const path = this.#childPath(frame, position.id);
+      const bounds = { count, min: position.min };
+      if (position.kind === 'group') {
+        this.#report(
+          'group.missing',
+          { recordId: position.trigger, group: position.id, ...bounds },
+          path,
+          at,
+        );
+      } else {
+        this.#report('record.missing', { recordId: position.id, ...bounds }, path, at);
+      }
     }
   }
 
   #close(frame: Frame, at: RecordToken | undefined): void {
     this.#missing(frame, frame.pos, frame.seq.positions.length, at);
+  }
+
+  /** Appends the record node for `token` and remembers where it came from. */
+  #appendRecord(frame: Frame, token: RecordToken): void {
+    const node: Node = { rec: token.id, f: token.fields };
+    this.#positions.set(node, {
+      ...(token.segment === undefined ? {} : { segment: token.segment }),
+      ...(token.offset === undefined ? {} : { offset: token.offset }),
+    });
+    this.#append(frame, node);
   }
 
   /** Appends `node` to `frame`'s container and returns its node path. */
@@ -187,22 +214,24 @@ export class TreeBuilder {
     return frame.path === '' ? step : `${frame.path}/${step}`;
   }
 
-  #report(
-    severity: Issue['severity'],
-    recordId: string,
+  #report<K extends IssueKind>(
+    kind: K,
+    params: IssueParams<K>,
     nodePath: string,
-    message: string,
     at: RecordToken | undefined,
   ): void {
-    this.#issues.push({
-      code: 'PARSE_STRUCTURE',
-      severity,
-      message,
-      recordId,
-      nodePath,
-      ...(at?.segment === undefined ? {} : { segment: at.segment }),
-      ...(at?.offset === undefined ? {} : { offset: at.offset }),
-    });
+    this.#issues.push(
+      createIssue(
+        kind,
+        params,
+        {
+          nodePath,
+          ...(at?.segment === undefined ? {} : { segment: at.segment }),
+          ...(at?.offset === undefined ? {} : { offset: at.offset }),
+        },
+        { grammar: this.#grammar.grammar },
+      ),
+    );
   }
 }
 

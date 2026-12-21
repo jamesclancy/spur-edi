@@ -1,4 +1,5 @@
 import type { ErrorCode, ErrorSeverity } from '@spur/domain';
+import type { IssueKind } from './catalogue.ts';
 
 /**
  * One problem found while parsing, validating or serializing a document (REQ-GRM-004). Locations
@@ -10,6 +11,8 @@ export interface Issue {
   readonly code: ErrorCode;
   /** Strictness settings decide error versus warning. */
   readonly severity: ErrorSeverity;
+  /** The catalogue entry the issue was built from, when it came from one (WP-110). */
+  readonly kind?: IssueKind;
   readonly message: string;
   /** The record id the issue is about. */
   readonly recordId?: string;
