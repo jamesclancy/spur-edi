@@ -146,16 +146,28 @@ interface OpenMessage {
   count: number;
 }
 
+// SPEC-Q-198
 /**
- * Runs over the segments in order; `finish` closes what is still open. Once `collecting` is off
- * (the tokenizer's record cap was reached), checks go on but no further interchange, group or
- * message boundary is kept, so a hostile file cannot grow these lists without bound.
+ * Heap bytes one kept entry costs, measured on V8 with its header token, envelope values and
+ * list slots: an interchange about 1,170, a group about 780, a message boundary about 125.
+ */
+export const ENVELOPE_COSTS = Object.freeze({ interchange: 1200, group: 800, message: 128 });
+
+/**
+ * Runs over the segments in order; `finish` closes what is still open. What it keeps is charged
+ * against `budget` heap bytes (ENVELOPE_COSTS). Once `collecting` is off, because the budget ran
+ * out (`full` names the segment) or the tokenizer's record cap was reached, checks go on with
+ * counters but no further interchange, group or message boundary is kept, so a hostile file
+ * cannot grow these lists past a fixed share of its size (REQ-GRM-005).
  */
 export class EnvelopeChecker {
   readonly interchanges: EdifactInterchangeInfo[] = [];
   /** Every message from its UNH, in input order, inside an interchange or not. */
   readonly messages: DocumentBoundary[] = [];
   collecting = true;
+  /** The segment whose entry did not fit the budget, once one did not. */
+  full: RawSegment | undefined;
+  #budget: number;
   readonly #issues: IssueLog;
   readonly #grammar: Pick<GrammarDocument, 'syntax'>;
   readonly #mapper: RecordMapper;
@@ -167,7 +179,13 @@ export class EnvelopeChecker {
   #last: RawSegment | undefined;
 
   /** `charset` is the id the input was decoded with, when it came from a UNB. */
-  constructor(grammar: Pick<GrammarDocument, 'syntax'>, issues: IssueLog, charset?: string) {
+  constructor(
+    grammar: Pick<GrammarDocument, 'syntax'>,
+    issues: IssueLog,
+    charset?: string,
+    budget = Number.POSITIVE_INFINITY,
+  ) {
+    this.#budget = budget;
     this.#grammar = grammar;
     this.#issues = issues;
     this.#charset = charset;
@@ -255,7 +273,7 @@ export class EnvelopeChecker {
       groups,
       groupEnvelopes,
       documents,
-      keep: this.collecting,
+      keep: this.#keep(ENVELOPE_COSTS.interchange, seg),
       messages: 0,
       groupCount: 0,
       end: seg.end,
@@ -269,7 +287,7 @@ export class EnvelopeChecker {
     const ic = this.#interchange;
     if (ic === undefined) this.#problem('UNG is outside an interchange', seg);
     if (ic !== undefined) ic.groupCount++;
-    const keep = ic !== undefined && this.collecting;
+    const keep = ic !== undefined && this.#keep(ENVELOPE_COSTS.group, seg);
     this.#group = {
       seg,
       header: this.#mapper.map(seg),
@@ -304,7 +322,7 @@ export class EnvelopeChecker {
         : { group: this.#group.index }),
     };
     this.#message = { seg, boundary, count: 1 };
-    if (!this.collecting) return;
+    if (!this.#keep(ENVELOPE_COSTS.message, seg)) return;
     this.messages.push(boundary);
     this.#interchange?.documents.push(boundary);
   }
@@ -357,6 +375,18 @@ export class EnvelopeChecker {
     ic.info.trailer = this.#mapper.map(seg);
     ic.end = seg.end;
     this.#closeInterchange();
+  }
+
+  /** Charges `cost` to the budget; false when nothing more is kept. */
+  #keep(cost: number, seg: RawSegment): boolean {
+    if (!this.collecting) return false;
+    if (cost > this.#budget) {
+      this.collecting = false;
+      this.full = seg;
+      return false;
+    }
+    this.#budget -= cost;
+    return true;
   }
 
   #extend(seg: RawSegment): void {

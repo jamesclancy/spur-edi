@@ -30,7 +30,7 @@ import {
 import { decodeInput, syntaxCharset } from './input.ts';
 import { IssueLog } from './issue-log.ts';
 import { RecordMapper } from './records.ts';
-import { scanSegments } from './scanner.ts';
+import { type RawSegment, scanSegments } from './scanner.ts';
 import {
   defaultSeparators,
   EDIFACT_DEFAULT_SEPARATORS,
@@ -66,6 +66,18 @@ export interface EdifactTokenizeResult extends TokenizeResult {
   readonly messages: readonly DocumentBoundary[];
 }
 
+// SPEC-Q-198
+/**
+ * Heap bytes the envelope checker may keep for an input of `bytes`: as much again as the input,
+ * and at least 1 MiB, so with the decoded text peak memory stays under four times the input
+ * (REQ-GRM-005) while ordinary messages of 128 bytes or more always fit.
+ */
+function envelopeBudget(bytes: number): number {
+  return Math.max(EDIFACT_ENVELOPE_FLOOR, bytes);
+}
+
+const EDIFACT_ENVELOPE_FLOOR = 1_048_576;
+
 /**
  * Tokenizes EDIFACT bytes. Input starting with UNA or UNB is an interchange: the separators come
  * from the UNA or the syntax defaults and the charset from the UNB syntax identifier. Anything
@@ -77,26 +89,41 @@ export function tokenizeEdifact(input: Uint8Array, grammar: CodecGrammar): Edifa
   const log = new IssueLog();
   const decoded = decodeInput(input, grammar, log.issues);
   const initial = decoded.interchange ? EDIFACT_DEFAULT_SEPARATORS : grammarSeparators(grammar);
-  const checker = new EnvelopeChecker(grammar.grammar, log, decoded.syntaxId);
+  const checker = new EnvelopeChecker(
+    grammar.grammar,
+    log,
+    decoded.syntaxId,
+    envelopeBudget(input.length),
+  );
   const max = EDIFACT_LIMITS.maxRecords(grammar);
   let count = 0;
-  // Records and the interchange and group headers count against the record cap. Past it, the
-  // envelope checks go on but nothing more is collected and no further record is read.
+  // Records and the interchange and group headers count against the record cap, and what the
+  // envelope checker keeps against its budget. Past either, the envelope checks go on but nothing
+  // more is collected and no further record is read.
   let stop = Number.POSITIVE_INFINITY;
+  const halt = (seg: RawSegment, message: string): void => {
+    stop = seg.number;
+    checker.collecting = false;
+    log.keep({
+      code: 'PARSE_SYNTAX',
+      severity: 'error',
+      message,
+      segment: seg.number,
+      offset: seg.offset,
+    });
+  };
   for (const seg of scanSegments(decoded, initial, log)) {
     const counted = !ENVELOPE_TAGS.has(seg.tag) || seg.tag === 'UNB' || seg.tag === 'UNG';
-    if (counted && ++count === max + 1) {
-      stop = seg.number;
-      checker.collecting = false;
-      log.push({
-        code: 'PARSE_SYNTAX',
-        severity: 'error',
-        message: `The input has more than ${max} records; the rest is not read`,
-        segment: seg.number,
-        offset: seg.offset,
-      });
+    if (counted && ++count === max + 1 && stop === Number.POSITIVE_INFINITY) {
+      halt(seg, `The input has more than ${max} records; the rest is not read`);
     }
     checker.push(seg);
+    if (checker.full === seg && stop === Number.POSITIVE_INFINITY) {
+      halt(
+        seg,
+        'The input has more interchanges, groups and messages than its size allows; the rest is not read',
+      );
+    }
   }
   checker.finish();
   const mapper = new RecordMapper(grammar.grammar, log, grammarMark(grammar));

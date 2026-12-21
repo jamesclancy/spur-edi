@@ -28,6 +28,15 @@ export class IssueLog {
     this.#max = max;
   }
 
+  /**
+   * Keeps `issue` even past the limit, before the summary: for the one issue that says why reading
+   * stopped, which must never be suppressed.
+   */
+  keep(issue: Issue): void {
+    if (this.#summary === undefined) this.issues.push(issue);
+    else this.issues.splice(this.issues.length - 1, 0, issue);
+  }
+
   push(issue: Issue): void {
     if (this.#summary === undefined && this.issues.length < this.#max) {
       this.issues.push(issue);
