@@ -1,0 +1,47 @@
+{
+  "namespace": "8e31e0c7-f452-4862-90fd-98819c971fcf",
+  "cases": [
+    {
+      "parentId": "0193f5c0-7d2a-7b3e-9c41-5a6b7c8d9e0f",
+      "stage": "received",
+      "index": 0,
+      "name": "0193f5c0-7d2a-7b3e-9c41-5a6b7c8d9e0f|received|0",
+      "id": "5600af09-0079-57a0-a0c1-266c24ce90b8"
+    },
+    {
+      "parentId": "0193f5c0-7d2a-7b3e-9c41-5a6b7c8d9e0f",
+      "stage": "parsed",
+      "index": 0,
+      "name": "0193f5c0-7d2a-7b3e-9c41-5a6b7c8d9e0f|parsed|0",
+      "id": "52d82f31-c223-5740-b25f-49b6934197a3"
+    },
+    {
+      "parentId": "0193f5c0-7d2a-7b3e-9c41-5a6b7c8d9e0f",
+      "stage": "parsed",
+      "index": 1,
+      "name": "0193f5c0-7d2a-7b3e-9c41-5a6b7c8d9e0f|parsed|1",
+      "id": "831c8cad-7832-5939-a04b-d1ed7178fb27"
+    },
+    {
+      "parentId": "0193f5c0-7d2a-7b3e-9c41-5a6b7c8d9e0f",
+      "stage": "translated",
+      "index": 499,
+      "name": "0193f5c0-7d2a-7b3e-9c41-5a6b7c8d9e0f|translated|499",
+      "id": "cec7ad01-6bed-5a33-8fde-b7736acdf706"
+    },
+    {
+      "parentId": "0193F5C0-7D2A-7B3E-9C41-5A6B7C8D9E0F",
+      "stage": "enveloped",
+      "index": 2,
+      "name": "0193f5c0-7d2a-7b3e-9c41-5a6b7c8d9e0f|enveloped|2",
+      "id": "73085235-4a77-5dae-9a9a-a5e0ea73260f"
+    },
+    {
+      "parentId": "3f2b8c1e-4a5d-5e6f-8a7b-9c0d1e2f3a4b",
+      "stage": "sent",
+      "index": 0,
+      "name": "3f2b8c1e-4a5d-5e6f-8a7b-9c0d1e2f3a4b|sent|0",
+      "id": "4e62e8c2-1e2b-5fbb-a95f-8b64da2e2c80"
+    }
+  ]
+}
