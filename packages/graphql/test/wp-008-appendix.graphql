@@ -1,0 +1,181 @@
+# WP-008 appendix "Full type definitions" (specs/wp/WP-008.md), copied verbatim.
+# WP-008 AC2: test/outline.test.ts checks every element against apps/api/schema.graphql.
+# ---- enums beyond the outline ----
+enum RunStatus { RUNNING OK ERROR }
+enum GrammarStatus { DRAFT PUBLISHED RETIRED }
+enum MappingVersionStatus { DRAFT PUBLISHED }
+enum RouteMode { TRANSLATE PASSTHROUGH }
+enum UnknownPartnerPolicy { ERROR ACCEPT }
+enum StatsBucket { HOUR DAY }
+enum ImportMode { MERGE REPLACE }
+enum UploadPurpose { INBOUND SAMPLE MAPPING_TEST_INPUT MAPPING_TEST_EXPECTED CODE_LIST_CSV CONFIG_BUNDLE }
+enum EventLevel { INFO WARN ERROR }
+enum Severity { ERROR WARNING }
+enum ConfigChangeAction { CREATE UPDATE DELETE }
+
+# ---- identity ----
+type Me { user: User!, memberships: [Membership!]! }
+type User { id: ID!, email: String!, name: String }
+type Tenant { id: ID!, slug: String!, name: String! }
+type Membership { tenant: Tenant!, user: User!, role: Role! }
+# Query.members(first: Int, after: String): MembershipConnection!   (current tenant; section 13)
+# Query.apiKeys: [ApiKey!]!                                          (current tenant; section 13)
+type MembershipPayload { membership: Membership, errors: [UserError!]! }
+type ApiKey { id: ID!, name: String!, scopes: [String!]!, createdBy: User, lastUsedAt: DateTime, revokedAt: DateTime }
+type ApiKeySecret { apiKey: ApiKey, secret: String, errors: [UserError!]! }   # secret shown once (REQ-SEC-005)
+
+# ---- partners ----
+type Partner {
+  id: ID!, code: String!, name: String!, isSelf: Boolean!, active: Boolean!, ackSlaMinutes: Int
+  attributes: JSON!, identifiers: [PartnerIdentifier!]!, groups: [PartnerGroup!]!, envelopeProfiles: [EnvelopeProfile!]!
+}
+type PartnerIdentifier { id: ID!, standard: String!, qualifier: String!, value: String! }
+type PartnerGroup { id: ID!, code: String!, name: String!, members: [Partner!]! }
+input PartnerFilter { search: String, active: Boolean, isSelf: Boolean, groupId: ID }
+input PartnerInput {
+  id: ID, code: String!, name: String!, isSelf: Boolean, active: Boolean, ackSlaMinutes: Int
+  attributes: JSON, identifiers: [PartnerIdentifierInput!]
+}
+input PartnerIdentifierInput { standard: String!, qualifier: String!, value: String! }
+type PartnerPayload { partner: Partner, errors: [UserError!]! }
+input PartnerGroupInput { id: ID, code: String!, name: String!, memberIds: [ID!]! }
+type PartnerGroupPayload { partnerGroup: PartnerGroup, errors: [UserError!]! }
+type EnvelopeProfile { id: ID!, partner: Partner, editype: Editype!, settings: JSON! }
+input EnvelopeProfileInput { id: ID, partnerId: ID, editype: Editype!, settings: JSON! }
+type EnvelopeProfilePayload { envelopeProfile: EnvelopeProfile, errors: [UserError!]! }
+type DeletePayload { deletedId: ID, errors: [UserError!]! }
+
+# ---- channels ----
+type Channel {
+  id: ID!, code: String!, name: String!, direction: Direction!, type: String!, settings: JSON!
+  hasSecret: Boolean!            # secrets are never returned (REQ-CH-004)
+  scheduleCron: String, timezone: String, filenameTemplate: String, archive: Boolean!, active: Boolean!
+  lastSuccessAt: DateTime        # REQ-CH-011
+}
+input ChannelInput {
+  id: ID, code: String!, name: String!, direction: Direction!, type: String!, settings: JSON!
+  scheduleCron: String, timezone: String, filenameTemplate: String, archive: Boolean, active: Boolean
+}
+type ChannelPayload { channel: Channel, errors: [UserError!]! }
+type ChannelTestResult { ok: Boolean!, latencyMs: Int, errorCode: String, message: String }   # REQ-CH-005
+
+# ---- routes ----
+type Route {
+  id: ID!, code: String!, name: String!, mode: RouteMode!, active: Boolean!, settings: JSON!
+  inbound: [RouteInbound!]!, outbound: [RouteOutbound!]!
+}
+type RouteInbound {
+  id: ID!, channel: Channel!, editype: Editype   # null = auto-detect (section 8; Q-011)
+  messageType: String, fixedFromPartner: Partner, fixedToPartner: Partner
+  unknownPartnerPolicy: UnknownPartnerPolicy!, seq: Int!
+}
+type RouteOutbound {
+  id: ID!, channel: Channel!, editype: Editype, messageType: String, toPartner: Partner, toGroup: PartnerGroup
+  testIndicator: Boolean, envelopeProfile: EnvelopeProfile, mergePolicy: JSON!, seq: Int!
+}
+input RouteInput {
+  id: ID, code: String!, name: String!, mode: RouteMode!, active: Boolean, settings: JSON
+  inbound: [RouteInboundInput!]!, outbound: [RouteOutboundInput!]!
+}
+input RouteInboundInput {
+  channelId: ID!, editype: Editype, messageType: String, fixedFromPartnerId: ID, fixedToPartnerId: ID
+  unknownPartnerPolicy: UnknownPartnerPolicy!, seq: Int!
+}
+input RouteOutboundInput {
+  channelId: ID!, editype: Editype, messageType: String, toPartnerId: ID, toGroupId: ID
+  testIndicator: Boolean, envelopeProfileId: ID, mergePolicy: JSON!, seq: Int!
+}
+type RoutePayload { route: Route, errors: [UserError!]! }
+type DryRunResult { ok: Boolean!, documents: Int!, outputs: [DryRunOutput!]!, issues: [ValidationIssue!]!, error: ArtifactError }
+type DryRunOutput { editype: Editype!, messageType: String, toPartner: Partner, channel: Channel, filename: String, preview: String }
+
+# ---- translation rules ----
+type TranslationRule {
+  id: ID!, fromEditype: Editype!, fromMessageType: String!, alt: String!
+  fromPartner: Partner, fromGroup: PartnerGroup, toPartner: Partner, toGroup: PartnerGroup
+  mapping: Mapping!, pinnedVersion: MappingVersion, priority: Int!, active: Boolean!
+}
+input RuleFilter { fromEditype: Editype, fromMessageType: String, mappingId: ID, partnerId: ID, active: Boolean }
+input TranslationRuleInput {
+  id: ID, fromEditype: Editype!, fromMessageType: String!, alt: String
+  fromPartnerId: ID, fromGroupId: ID, toPartnerId: ID, toGroupId: ID
+  mappingId: ID!, pinnedVersionId: ID, priority: Int, active: Boolean
+}
+type TranslationRulePayload { translationRule: TranslationRule, errors: [UserError!]! }
+input ResolveTranslationInput { fromEditype: Editype!, fromMessageType: String!, alt: String, fromPartnerId: ID, toPartnerId: ID }
+type TranslationResolution { rule: TranslationRule, score: Int, candidates: [TranslationCandidate!]!, errorCode: String }  # REQ-PRT-011
+type TranslationCandidate { rule: TranslationRule!, score: Int! }
+
+# ---- grammars ----
+type Grammar {
+  id: ID!, editype: Editype!, messageType: String!, version: Int!, status: GrammarStatus!
+  shared: Boolean!               # tenant_id null = shared pack
+  extends: Grammar, title: String, description: String, body: JSON!, checksum: String!
+}
+input GrammarInput { id: ID, editype: Editype!, messageType: String!, extendsId: ID, body: JSON! }
+type GrammarPayload { grammar: Grammar, errors: [UserError!]! }
+type ParseResult { ok: Boolean!, documents: Int!, tree: JSON, issues: [ValidationIssue!]! }
+type ValidationIssue {           # REQ-GRM-004
+  code: String!, severity: Severity!, message: String!, recordId: String, path: String
+  fieldAddr: String, line: Int, byteOffset: Int
+}
+
+# ---- mappings ----
+type Mapping {
+  id: ID!, code: String!, name: String!, fromEditype: Editype!, fromMessageType: String!
+  toEditype: Editype!, toMessageType: String!, currentVersion: MappingVersion, draft: MappingVersion
+  versions: [MappingVersion!]!, testCases: [MappingTestCase!]!
+}
+type MappingVersion {
+  id: ID!, version: Int!, status: MappingVersionStatus!, source: String!, sdkVersion: String!
+  sourceHash: String!, notes: String, createdBy: User, createdAt: DateTime!
+}
+input MappingDraftInput {
+  mappingId: ID, code: String!, name: String!, fromEditype: Editype!, fromMessageType: String!
+  toEditype: Editype!, toMessageType: String!, source: String!
+}
+type MappingPayload { mapping: Mapping, errors: [UserError!]! }
+type MappingTestCase { id: ID!, name: String!, ctxFixture: JSON! }
+input MappingTestCaseInput { id: ID, mappingId: ID!, name: String!, inputUploadKey: String, expectedUploadKey: String, ctxFixture: JSON }
+type MappingTestCasePayload { testCase: MappingTestCase, errors: [UserError!]! }
+type MappingTestReport { passed: Int!, failed: Int!, cases: [MappingTestCaseResult!]! }   # REQ-SCR-011
+type MappingTestCaseResult { testCase: MappingTestCase!, passed: Boolean!, diff: String, error: ScriptError }
+type ScriptError { code: String!, message: String!, file: String, line: Int, column: Int }  # REQ-SCR-008
+
+# ---- code lists and counters ----
+type CodeList {
+  id: ID!, code: String!, name: String!, columns: [String!]!, updatedAt: DateTime!
+  entries(search: String, first: Int, after: String): CodeListEntryConnection!
+}
+type CodeListEntry { key: String!, values: JSON! }
+input CodeListInput { id: ID, code: String!, name: String!, columns: [String!]!, entries: [CodeListEntryInput!] }
+input CodeListEntryInput { key: String!, values: JSON! }
+type CodeListPayload { codeList: CodeList, errors: [UserError!]! }
+type Counter { key: String!, value: String! }   # decimal digits; may exceed Int (Q-011)
+type CounterPayload { counter: Counter, errors: [UserError!]! }
+
+# ---- uploads, runs, artifacts ----
+type PresignedUpload { uploadKey: String!, url: String!, expiresAt: DateTime!, headers: JSON! }  # REQ-API-005
+type RunPayload { run: Run, errors: [UserError!]! }
+type BulkPayload { affected: Int!, errors: [UserError!]! }
+type Run { id: ID!, trigger: RunTrigger!, status: RunStatus!, route: Route, startedAt: DateTime!, endedAt: DateTime, counts: RunCounts! }
+type RunCounts { pending: Int!, ok: Int!, error: Int! }
+input RunFilter { trigger: [RunTrigger!], status: [RunStatus!], routeId: ID, from: DateTime, to: DateTime }
+type ArtifactError { code: String!, message: String!, severity: Severity!, retryable: Boolean!, help: String, tenantCode: String, details: JSON }
+type ArtifactEvent { at: DateTime!, level: EventLevel!, code: String, message: String!, data: JSON }
+type TraceEdge { parentId: ID!, childId: ID! }
+
+# ---- stats ----
+type Stats { from: DateTime!, to: DateTime!, bucket: StatsBucket!, totals: StatsTotals!, series: [StatsPoint!]!, errorsByCode: [StatsCount!]! }
+type StatsTotals { filesReceived: Int!, documents: Int!, filesSent: Int!, errors: Int!, ackOverdue: Int! }
+type StatsPoint { at: DateTime!, filesReceived: Int!, documents: Int!, filesSent: Int!, errors: Int! }
+type StatsCount { key: String!, count: Int! }
+
+# ---- governance ----
+type AuditEvent { id: ID!, actor: User, action: String!, entityType: String!, entityId: ID, before: JSON, after: JSON, at: DateTime! }
+input AuditFilter { entityType: String, entityId: ID, actorId: ID, action: String, from: DateTime, to: DateTime }
+type ConfigBundle { id: ID!, version: Int!, manifest: JSON!, sourceEnv: String, createdBy: User, createdAt: DateTime!, downloadUrl: String! }
+input ConfigScopeInput { all: Boolean, partnerIds: [ID!], channelIds: [ID!], routeIds: [ID!], ruleIds: [ID!], grammarIds: [ID!], mappingIds: [ID!], codeListIds: [ID!] }
+type ConfigBundlePayload { bundle: ConfigBundle, errors: [UserError!]! }
+type ConfigDiff { diffHash: String!, changes: [ConfigChange!]! }
+type ConfigChange { entityType: String!, code: String!, action: ConfigChangeAction!, before: JSON, after: JSON }

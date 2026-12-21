@@ -1,0 +1,4 @@
+{
+  "description": "Breaking GraphQL schema changes allowed by approved change requests (REQ-API-001). Each entry: cr (specs/cr/CR-xxx.md with Status: approved), type (graphql-inspector change type) and path.",
+  "changes": []
+}
