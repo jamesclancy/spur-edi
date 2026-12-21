@@ -638,7 +638,7 @@ describe('X12 codec: round trip and registry (WP-109)', () => {
 
   it('REQ-GRM-014 createCodecRegistry keeps every edi-core codec next to x12', () => {
     const registry = createCodecRegistry();
-    for (const editype of ['json', 'csv', 'fixed', 'x12']) {
+    for (const editype of ['json', 'csv', 'fixed', 'x12', 'xml']) {
       expect(registry.get(editype).editype).toBe(editype);
     }
   });
