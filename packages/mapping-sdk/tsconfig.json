@@ -1,0 +1,12 @@
+{
+  "extends": "@spur/tsconfig/base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "allowJs": false,
+    "types": []
+  },
+  "include": ["index.d.ts", "test", "vitest.config.ts", "vitest.contract.config.ts"],
+  "exclude": ["test/contract/fixtures"]
+}
