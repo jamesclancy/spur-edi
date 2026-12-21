@@ -1,0 +1,300 @@
+import type {
+  AckState,
+  ArtifactKind,
+  Direction,
+  Editype,
+  Role,
+  RunTrigger,
+  Stage,
+  Status,
+  UnknownPartnerPolicy,
+} from '@spur/domain';
+
+// Record shapes the stub resolvers read. They mirror the section 7 tables: relations are
+// held as ids and resolved by field resolvers. Enum values use the WP-004 lower-case
+// vocabulary; the GraphQL enums map them to upper case. Times are ISO 8601 UTC strings.
+
+type Id = string;
+type Time = string;
+type Json = unknown;
+
+export interface UserRec {
+  id: Id;
+  email: string;
+  name: string | null;
+}
+export interface TenantRec {
+  id: Id;
+  slug: string;
+  name: string;
+}
+export interface MembershipRec {
+  tenantId: Id;
+  userId: Id;
+  role: Role;
+}
+export interface ApiKeyRec {
+  id: Id;
+  name: string;
+  scopes: string[];
+  createdById: Id | null;
+  lastUsedAt: Time | null;
+  revokedAt: Time | null;
+}
+
+export interface PartnerIdentifierRec {
+  id: Id;
+  standard: string;
+  qualifier: string;
+  value: string;
+}
+export interface PartnerRec {
+  id: Id;
+  code: string;
+  name: string;
+  isSelf: boolean;
+  active: boolean;
+  ackSlaMinutes: number | null;
+  attributes: Json;
+  identifiers: PartnerIdentifierRec[];
+}
+export interface PartnerGroupRec {
+  id: Id;
+  code: string;
+  name: string;
+  memberIds: Id[];
+}
+export interface EnvelopeProfileRec {
+  id: Id;
+  partnerId: Id | null;
+  editype: Editype;
+  settings: Json;
+}
+
+export interface ChannelRec {
+  id: Id;
+  code: string;
+  name: string;
+  direction: Direction;
+  type: string;
+  settings: Json;
+  hasSecret: boolean;
+  scheduleCron: string | null;
+  timezone: string | null;
+  filenameTemplate: string | null;
+  archive: boolean;
+  active: boolean;
+  lastSuccessAt: Time | null;
+}
+
+export type RouteMode = 'translate' | 'passthrough';
+export interface RouteInboundRec {
+  id: Id;
+  channelId: Id;
+  editype: Editype | null;
+  messageType: string | null;
+  fixedFromPartnerId: Id | null;
+  fixedToPartnerId: Id | null;
+  unknownPartnerPolicy: UnknownPartnerPolicy;
+  seq: number;
+}
+export interface RouteOutboundRec {
+  id: Id;
+  channelId: Id;
+  editype: Editype | null;
+  messageType: string | null;
+  toPartnerId: Id | null;
+  toGroupId: Id | null;
+  testIndicator: boolean | null;
+  envelopeProfileId: Id | null;
+  mergePolicy: Json;
+  seq: number;
+}
+export interface RouteRec {
+  id: Id;
+  code: string;
+  name: string;
+  mode: RouteMode;
+  active: boolean;
+  settings: Json;
+  inbound: RouteInboundRec[];
+  outbound: RouteOutboundRec[];
+}
+
+export interface RuleRec {
+  id: Id;
+  fromEditype: Editype;
+  fromMessageType: string;
+  alt: string;
+  fromPartnerId: Id | null;
+  fromGroupId: Id | null;
+  toPartnerId: Id | null;
+  toGroupId: Id | null;
+  mappingId: Id;
+  pinnedVersionId: Id | null;
+  priority: number;
+  active: boolean;
+}
+
+export type GrammarStatus = 'draft' | 'published' | 'retired';
+export interface GrammarRec {
+  id: Id;
+  editype: Editype;
+  messageType: string;
+  version: number;
+  status: GrammarStatus;
+  shared: boolean;
+  extendsId: Id | null;
+  title: string | null;
+  description: string | null;
+  body: Json;
+  checksum: string;
+}
+
+export interface MappingVersionRec {
+  id: Id;
+  version: number;
+  status: 'draft' | 'published';
+  source: string;
+  sdkVersion: string;
+  sourceHash: string;
+  notes: string | null;
+  createdById: Id | null;
+  createdAt: Time;
+}
+export interface MappingTestCaseRec {
+  id: Id;
+  name: string;
+  ctxFixture: Json;
+}
+export interface MappingRec {
+  id: Id;
+  code: string;
+  name: string;
+  fromEditype: Editype;
+  fromMessageType: string;
+  toEditype: Editype;
+  toMessageType: string;
+  currentVersionId: Id | null;
+  draftVersionId: Id | null;
+  versions: MappingVersionRec[];
+  testCases: MappingTestCaseRec[];
+}
+
+export interface CodeListEntryRec {
+  key: string;
+  values: Json;
+}
+export interface CodeListRec {
+  id: Id;
+  code: string;
+  name: string;
+  columns: string[];
+  updatedAt: Time;
+  entries: CodeListEntryRec[];
+}
+export interface CounterRec {
+  key: string;
+  /** Decimal digits; may exceed 32-bit Int (Q-011). */
+  value: string;
+}
+
+export type RunStatus = 'running' | 'ok' | 'error';
+export interface RunRec {
+  id: Id;
+  trigger: RunTrigger;
+  status: RunStatus;
+  routeId: Id | null;
+  startedAt: Time;
+  endedAt: Time | null;
+  counts: { pending: number; ok: number; error: number };
+}
+export interface ArtifactErrorRec {
+  code: string;
+  message: string;
+  severity: 'error' | 'warning';
+  retryable: boolean;
+  help: string | null;
+  tenantCode: string | null;
+  details: Json;
+}
+export interface ArtifactEventRec {
+  at: Time;
+  level: 'info' | 'warn' | 'error';
+  code: string | null;
+  message: string;
+  data: Json;
+}
+export interface ArtifactRec {
+  id: Id;
+  kind: ArtifactKind;
+  direction: Direction;
+  stage: Stage;
+  status: Status;
+  editype: Editype | null;
+  messageType: string | null;
+  fromPartnerId: Id | null;
+  toPartnerId: Id | null;
+  businessRef: string | null;
+  controlRef: string | null;
+  test: boolean;
+  filename: string | null;
+  byteSize: number | null;
+  routeId: Id | null;
+  channelId: Id | null;
+  runId: Id;
+  mappingVersionId: Id | null;
+  error: ArtifactErrorRec | null;
+  ackState: AckState;
+  ackDueAt: Time | null;
+  parentIds: Id[];
+  events: ArtifactEventRec[];
+  tree: Json;
+  createdAt: Time;
+  updatedAt: Time;
+}
+
+export interface AuditEventRec {
+  id: Id;
+  actorId: Id | null;
+  action: string;
+  entityType: string;
+  entityId: Id | null;
+  before: Json;
+  after: Json;
+  at: Time;
+}
+export interface ConfigBundleRec {
+  id: Id;
+  version: number;
+  manifest: Json;
+  sourceEnv: string | null;
+  createdById: Id | null;
+  createdAt: Time;
+}
+
+/** One tenant's records. */
+export interface TenantData {
+  partners: PartnerRec[];
+  partnerGroups: PartnerGroupRec[];
+  envelopeProfiles: EnvelopeProfileRec[];
+  channels: ChannelRec[];
+  routes: RouteRec[];
+  rules: RuleRec[];
+  grammars: GrammarRec[];
+  mappings: MappingRec[];
+  codeLists: CodeListRec[];
+  counters: CounterRec[];
+  runs: RunRec[];
+  artifacts: ArtifactRec[];
+  apiKeys: ApiKeyRec[];
+  auditEvents: AuditEventRec[];
+  configBundles: ConfigBundleRec[];
+}
+
+export interface World {
+  users: UserRec[];
+  tenants: TenantRec[];
+  memberships: MembershipRec[];
+  data: Record<Id, TenantData>;
+}

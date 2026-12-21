@@ -11,7 +11,9 @@
       "**",
       "!.claude/skills",
       "!tools/repo-checks/test/fixtures",
-      "!tools/repo-checks/test/lint-fixtures"
+      "!tools/repo-checks/test/lint-fixtures",
+      "!apps/api/schema.graphql",
+      "!packages/graphql/test/*.graphql"
     ]
   }
 }

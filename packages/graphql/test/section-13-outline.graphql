@@ -1,0 +1,100 @@
+# Section 13 "Schema outline" (specs/sections/13-graphql-api.md), copied verbatim. Names here are binding.
+# WP-008 AC1: test/outline.test.ts checks every element against apps/api/schema.graphql.
+scalar DateTime
+scalar JSON
+
+enum Role { ADMIN DEVELOPER OPERATOR VIEWER }
+enum Editype { EDIFACT X12 XML JSON CSV FIXED RAW }
+enum Direction { IN OUT }
+enum ArtifactKind { FILE DOCUMENT }
+enum ArtifactStage { RECEIVED PARSED TRANSLATED ENVELOPED SENT }
+enum ArtifactStatus { QUEUED PROCESSING OK ERROR DISCARDED SUPERSEDED }
+enum AckState { NONE EXPECTED ACCEPTED PARTIAL REJECTED OVERDUE }
+enum RunTrigger { SCHEDULE EVENT MANUAL RETRY REPROCESS RESEND }
+
+type Query {
+  me: Me!
+  partners(filter: PartnerFilter, first: Int, after: String): PartnerConnection!
+  partner(id: ID!): Partner
+  channels(direction: Direction): [Channel!]!
+  routes: [Route!]!
+  translationRules(filter: RuleFilter): [TranslationRule!]!
+  resolveTranslation(input: ResolveTranslationInput!): TranslationResolution!
+  grammars(editype: Editype, search: String): [Grammar!]!
+  grammar(id: ID!): Grammar
+  mappings(search: String): [Mapping!]!
+  mapping(id: ID!): Mapping
+  codeLists: [CodeList!]!
+  codeList(id: ID!): CodeList
+  counters(prefix: String): [Counter!]!
+  artifacts(filter: ArtifactFilter!, first: Int, after: String): ArtifactConnection!
+  artifact(id: ID!): Artifact
+  trace(artifactId: ID!): Trace!
+  runs(filter: RunFilter, first: Int, after: String): RunConnection!
+  run(id: ID!): Run
+  stats(from: DateTime!, to: DateTime!, bucket: StatsBucket!): Stats!
+  egressAddresses: [String!]!
+  auditEvents(filter: AuditFilter, first: Int, after: String): AuditEventConnection!
+  members(first: Int, after: String): MembershipConnection!
+  apiKeys: [ApiKey!]!
+  configBundles: [ConfigBundle!]!
+}
+
+type Mutation {
+  upsertPartner(input: PartnerInput!): PartnerPayload!
+  deletePartner(id: ID!): DeletePayload!
+  upsertPartnerGroup(input: PartnerGroupInput!): PartnerGroupPayload!
+  upsertEnvelopeProfile(input: EnvelopeProfileInput!): EnvelopeProfilePayload!
+  upsertChannel(input: ChannelInput!): ChannelPayload!
+  setChannelSecret(channelId: ID!, secret: JSON!): ChannelPayload!
+  testChannel(id: ID!): ChannelTestResult!
+  upsertRoute(input: RouteInput!): RoutePayload!
+  dryRunRoute(routeId: ID!, uploadKey: String!): DryRunResult!
+  upsertTranslationRule(input: TranslationRuleInput!): TranslationRulePayload!
+  saveGrammarDraft(input: GrammarInput!): GrammarPayload!
+  publishGrammar(id: ID!): GrammarPayload!
+  parseSample(grammarId: ID!, uploadKey: String!): ParseResult!
+  saveMappingDraft(input: MappingDraftInput!): MappingPayload!
+  upsertMappingTestCase(input: MappingTestCaseInput!): MappingTestCasePayload!
+  testMapping(mappingId: ID!, draft: Boolean!): MappingTestReport!
+  publishMapping(mappingId: ID!, notes: String, overrideReason: String): MappingPayload!
+  upsertCodeList(input: CodeListInput!): CodeListPayload!
+  importCodeListCsv(codeListId: ID!, uploadKey: String!, mode: ImportMode!): CodeListPayload!
+  resetCounter(key: String!, value: Int!, confirm: String!): CounterPayload!
+  createUpload(purpose: UploadPurpose!, filename: String!): PresignedUpload!
+  submitInbound(channelId: ID!, uploadKey: String!): RunPayload!
+  runRoute(routeId: ID!): RunPayload!
+  retryArtifacts(ids: [ID!]!): RunPayload!
+  reprocessArtifacts(ids: [ID!]!): RunPayload!
+  resendArtifacts(ids: [ID!]!, channelId: ID): RunPayload!
+  discardArtifacts(ids: [ID!]!, reason: String!): BulkPayload!
+  exportConfig(scope: ConfigScopeInput!): ConfigBundlePayload!
+  previewConfigImport(uploadKey: String!): ConfigDiff!
+  applyConfigImport(uploadKey: String!, expectedDiffHash: String!): RunPayload!
+  inviteUser(email: String!, role: Role!): MembershipPayload!
+  setRole(userId: ID!, role: Role!): MembershipPayload!
+  createApiKey(name: String!, scopes: [String!]!): ApiKeySecret!
+  revokeApiKey(id: ID!): DeletePayload!
+}
+
+type Artifact {
+  id: ID!, kind: ArtifactKind!, direction: Direction!, stage: ArtifactStage!, status: ArtifactStatus!
+  editype: Editype, messageType: String, fromPartner: Partner, toPartner: Partner
+  businessRef: String, controlRef: String, test: Boolean!, filename: String, byteSize: Int
+  route: Route, channel: Channel, run: Run!, mappingVersion: MappingVersion
+  error: ArtifactError, ackState: AckState!, ackDueAt: DateTime
+  parents: [Artifact!]!, children: [Artifact!]!, events: [ArtifactEvent!]!
+  downloadUrl: String!         # presigned, audited
+  tree: JSON                   # documents only
+  createdAt: DateTime!, updatedAt: DateTime!
+}
+
+input ArtifactFilter {
+  kind: ArtifactKind, direction: Direction, stage: [ArtifactStage!], status: [ArtifactStatus!]
+  partnerId: ID, routeId: ID, channelId: ID, messageType: String
+  businessRef: String, controlRef: String, filename: String, test: Boolean
+  ackState: [AckState!], from: DateTime!, to: DateTime!
+}
+
+type Trace { root: Artifact!, nodes: [Artifact!]!, edges: [TraceEdge!]! }
+type UserError { field: [String!], code: String!, message: String! }
