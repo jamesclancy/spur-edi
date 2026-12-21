@@ -1,0 +1,49 @@
+grammar: 1                   # schema version of this document format
+editype: edifact
+messageType: ORDERS_D96A
+version: 3
+extends: null                # or a grammar ref; see overlays below
+title: Purchase order (UN/EDIFACT ORDERS, D.96A)
+description: Buyer to seller order for goods or services.
+syntax:
+  charset: UNOC               # EDIFACT syntax id, mapped to ISO-8859-1
+  separators: { segment: "'", element: "+", component: ":", repetition: "*", release: "?" }
+  decimalMark: "."
+  strictness: { unknownRecord: error, length: error, mandatory: error, codes: warn }
+envelope: { kind: edifact, documentStart: UNH, documentEnd: UNT }
+structure:
+  - { record: UNH, min: 1, max: 1 }
+  - { record: BGM, min: 1, max: 1 }
+  - { record: DTM, min: 1, max: 35 }
+  - group: SG2
+    title: Parties
+    description: Buyer, supplier, delivery and invoice parties. One NAD per party.
+    max: 99
+    children:
+      - { record: NAD, min: 1, max: 1 }
+      - { record: LOC, max: 25 }
+  - group: SG25
+    title: Order lines
+    max: 200000
+    children:
+      - { record: LIN, min: 1, max: 1 }
+      - { record: QTY, max: 99 }
+  - { record: UNT, min: 1, max: 1 }
+records:
+  BGM:
+    title: Beginning of message
+    description: Identifies the document type and the order number.
+    fields:
+      - id: C002
+        title: Document name
+        composite:
+          - { id: "1001", title: Document name code, type: AN, max: 3, codes: edifact_1001, usage: required, example: "220" }
+          - { id: "1131", type: AN, max: 3, usage: not-used }
+      - id: "1004"
+        title: Document number
+        type: AN
+        max: 35
+        usage: required
+        description: The buyer's order number. Most mappings use it as the business reference.
+        example: PO-2026-00042
+      - { id: "1225", title: Message function code, type: AN, max: 3, codes: edifact_1225, notes: "9 = original, 5 = replacement" }

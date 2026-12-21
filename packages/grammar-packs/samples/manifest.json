@@ -1,0 +1,53 @@
+{
+  "description": "One sample grammar per v1 editype with a grammar (raw has none, Q-007). sha256 is of the file bytes.",
+  "samples": [
+    {
+      "path": "edifact/ORDERS_D96A.sample.yaml",
+      "editype": "edifact",
+      "messageType": "ORDERS_D96A",
+      "format": "yaml",
+      "source": "UNECE UN/EDIFACT D.96A directory",
+      "sha256": "852cc0f779fef247056314ae1056a7f535403480eb17d3ec4a6af41772d5cbfe"
+    },
+    {
+      "path": "x12/ZZ_DEMO_ORDER.sample.yaml",
+      "editype": "x12",
+      "messageType": "ZZ_DEMO_ORDER",
+      "format": "yaml",
+      "source": "original (fictional)",
+      "sha256": "f46b8effc21f81809daf5302f7bd2b10f9e339e2e8dbbe525ed579bcd7093245"
+    },
+    {
+      "path": "csv/acme_order_v1.sample.yaml",
+      "editype": "csv",
+      "messageType": "acme_order_v1",
+      "format": "yaml",
+      "source": "original",
+      "sha256": "bfdeb19b1669222f863a988bc045e736dc33521cb5507e77cc9fabe7a7a4ec00"
+    },
+    {
+      "path": "fixed/acme_order_v1.sample.yaml",
+      "editype": "fixed",
+      "messageType": "acme_order_v1",
+      "format": "yaml",
+      "source": "original",
+      "sha256": "8797636f8c1062f870d157fbe7537183325bc2903253586c63e1413ea5700b68"
+    },
+    {
+      "path": "xml/acme_order_v1.sample.yaml",
+      "editype": "xml",
+      "messageType": "acme_order_v1",
+      "format": "yaml",
+      "source": "original",
+      "sha256": "d424706cbd114b736f3a483d30dfc004a013288e235416143f857acb6b39cb74"
+    },
+    {
+      "path": "json/acme_order_v1.sample.json",
+      "editype": "json",
+      "messageType": "acme_order_v1",
+      "format": "json",
+      "source": "original",
+      "sha256": "b8dbe887d8a0c8adc97165f9c84c4404fd5cbb3b1cf8ad3c90168250ae70f7da"
+    }
+  ]
+}

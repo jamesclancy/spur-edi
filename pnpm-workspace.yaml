@@ -20,6 +20,7 @@ catalog:
   "@types/node": 24.19.5
   "@types/pg": 8.23.1
   "@vitest/coverage-v8": 5.1.2
+  ajv: 8.20.0
   dataloader: 2.2.3
   drizzle-kit: 0.31.11
   drizzle-orm: 0.45.4

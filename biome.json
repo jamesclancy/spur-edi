@@ -11,6 +11,8 @@
       "**",
       "!.claude/skills",
       "!tools/repo-checks/test/fixtures",
+      "!packages/grammar/test/fixtures/invalid",
+      "!packages/grammar/test/fixtures/valid/orders-section9.yaml",
       "!tools/repo-checks/test/lint-fixtures",
       "!apps/api/schema.graphql",
       "!packages/graphql/test/*.graphql"
