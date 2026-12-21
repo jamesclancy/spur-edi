@@ -3,6 +3,7 @@ import { editypeSchema, grammarBodyBaseSchema, newId } from '@spur/domain';
 import { z } from 'zod';
 import { builder } from '../builder.ts';
 import type { GrammarRec } from '../records.ts';
+import { loadOrNull } from '../sources/index.ts';
 import {
   byId,
   compact,
@@ -32,7 +33,7 @@ Grammar.implement({
     extends: t.field({
       type: Grammar,
       nullable: true,
-      resolve: (g, _, ctx) => byId(ctx.data.grammars, g.extendsId),
+      resolve: (g, _, ctx) => loadOrNull(ctx.loaders.grammar, g.extendsId),
     }),
     title: t.exposeString('title', { nullable: true }),
     description: t.exposeString('description', { nullable: true }),

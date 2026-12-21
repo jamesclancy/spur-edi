@@ -28,5 +28,10 @@ export function createStubContext(
   clock: ClockLike = fixedClock(),
   principal: Principal = { ...STUB_PRINCIPAL },
 ): SpurContext {
-  return createContext({ principal, clock, sources: createMockSources(world), world });
+  return createContext({
+    principal,
+    clock,
+    sources: createMockSources(world, principal.tenantId, clock),
+    world,
+  });
 }

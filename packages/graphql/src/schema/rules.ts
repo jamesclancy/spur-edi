@@ -2,6 +2,7 @@ import { editypeSchema, newId } from '@spur/domain';
 import { z } from 'zod';
 import { builder } from '../builder.ts';
 import type { RuleRec, TenantData } from '../records.ts';
+import { loadOrNull } from '../sources/index.ts';
 import {
   byId,
   compact,
@@ -9,6 +10,7 @@ import {
   EditypeEnum,
   failed,
   idSchema,
+  loadOrThrow,
   mustGet,
   payloadOf,
   upsert,
@@ -26,35 +28,31 @@ export const TranslationRule = builder.objectRef<RuleRec>('TranslationRule').imp
     fromPartner: t.field({
       type: Partner,
       nullable: true,
-      resolve: (r, _, ctx) => byId(ctx.data.partners, r.fromPartnerId),
+      resolve: (r, _, ctx) => loadOrNull(ctx.loaders.partner, r.fromPartnerId),
     }),
     fromGroup: t.field({
       type: PartnerGroup,
       nullable: true,
-      resolve: (r, _, ctx) => byId(ctx.data.partnerGroups, r.fromGroupId),
+      resolve: (r, _, ctx) => loadOrNull(ctx.loaders.partnerGroup, r.fromGroupId),
     }),
     toPartner: t.field({
       type: Partner,
       nullable: true,
-      resolve: (r, _, ctx) => byId(ctx.data.partners, r.toPartnerId),
+      resolve: (r, _, ctx) => loadOrNull(ctx.loaders.partner, r.toPartnerId),
     }),
     toGroup: t.field({
       type: PartnerGroup,
       nullable: true,
-      resolve: (r, _, ctx) => byId(ctx.data.partnerGroups, r.toGroupId),
+      resolve: (r, _, ctx) => loadOrNull(ctx.loaders.partnerGroup, r.toGroupId),
     }),
     mapping: t.field({
       type: Mapping,
-      resolve: (r, _, ctx) => mustGet(ctx.data.mappings, r.mappingId, 'Mapping'),
+      resolve: (r, _, ctx) => loadOrThrow(ctx.loaders.mapping, r.mappingId, 'Mapping'),
     }),
     pinnedVersion: t.field({
       type: MappingVersion,
       nullable: true,
-      resolve: (r, _, ctx) =>
-        byId(
-          ctx.data.mappings.flatMap((m) => m.versions),
-          r.pinnedVersionId,
-        ),
+      resolve: (r, _, ctx) => loadOrNull(ctx.loaders.mappingVersion, r.pinnedVersionId),
     }),
     priority: t.exposeInt('priority'),
     active: t.exposeBoolean('active'),

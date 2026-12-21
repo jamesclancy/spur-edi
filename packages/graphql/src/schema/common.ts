@@ -11,6 +11,7 @@ import {
   STAGES,
   STATUSES,
 } from '@spur/domain';
+import type DataLoader from 'dataloader';
 import { GraphQLError, Kind, valueFromASTUntyped } from 'graphql';
 import { z } from 'zod';
 import { builder } from '../builder.ts';
@@ -143,6 +144,17 @@ export function notFound(what: string, id: string): GraphQLError {
 }
 
 /** The record with this id, or null. */
+/** A required relation through a loader; NOT_FOUND when the record is missing. */
+export async function loadOrThrow<T>(
+  loader: DataLoader<string, T | null>,
+  id: string,
+  what: string,
+): Promise<T> {
+  const found = await loader.load(id);
+  if (found === null) throw notFound(what, id);
+  return found;
+}
+
 export function byId<T extends { id: string }>(list: readonly T[], id: string | null): T | null {
   return id === null ? null : (list.find((r) => r.id === id) ?? null);
 }

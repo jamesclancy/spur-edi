@@ -5,7 +5,9 @@ import ScopeAuthPlugin from '@pothos/plugin-scope-auth';
 import ZodPlugin from '@pothos/plugin-zod';
 import type { ClockLike, Role } from '@spur/domain';
 import { GraphQLError } from 'graphql';
+import type { AuditLog } from './audit.ts';
 import { forbidden } from './errors.ts';
+import type { ContextLogger } from './log.ts';
 import type { TenantData, World } from './records.ts';
 import type { Loaders, Sources } from './sources/index.ts';
 
@@ -27,10 +29,14 @@ export interface Principal {
 export interface SpurContext {
   principal: Principal;
   clock: ClockLike;
-  /** The data-source seam: one sub-interface per area (WP-501). */
+  /** The data-source seam: one sub-interface per area (WP-501, WP-513). */
   sources: Sources;
   /** Per-request DataLoaders over the sources' batch methods (REQ-API-007). */
   loaders: Loaders;
+  /** Writes one redacted `audit_event` per change (REQ-API-008); every mutation calls it. */
+  audit: AuditLog;
+  /** Structured logger with `tenantId` and operation name; never logs content (REQ-CON-008). */
+  log: ContextLogger;
   /**
    * Mock records for the areas not yet on `sources` (WP-502 to WP-505 move them).
    * `world.users`, `world.tenants` and `world.memberships` back the admin mutations only.

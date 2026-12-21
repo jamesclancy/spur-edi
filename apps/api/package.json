@@ -13,6 +13,7 @@
     "mock": "node src/mock.ts"
   },
   "dependencies": {
+    "@graphql-yoga/plugin-persisted-operations": "catalog:",
     "@spur/adapters-local": "workspace:*",
     "@spur/channels": "workspace:*",
     "@spur/db": "workspace:*",

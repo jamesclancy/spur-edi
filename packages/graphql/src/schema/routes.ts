@@ -8,15 +8,16 @@ import {
 import { z } from 'zod';
 import { builder } from '../builder.ts';
 import type { RouteInboundRec, RouteOutboundRec, RouteRec } from '../records.ts';
+import { loadOrNull } from '../sources/index.ts';
 import { Channel } from './channels.ts';
 import {
-  byId,
   codeSchema,
   compact,
   done,
   EditypeEnum,
   failed,
   idSchema,
+  loadOrThrow,
   mustGet,
   nameSchema,
   payloadOf,
@@ -52,7 +53,7 @@ RouteInbound.implement({
     id: t.exposeID('id'),
     channel: t.field({
       type: Channel,
-      resolve: (r, _, ctx) => mustGet(ctx.data.channels, r.channelId, 'Channel'),
+      resolve: (r, _, ctx) => loadOrThrow(ctx.loaders.channel, r.channelId, 'Channel'),
     }),
     editype: t.expose('editype', {
       type: EditypeEnum,
@@ -63,12 +64,12 @@ RouteInbound.implement({
     fixedFromPartner: t.field({
       type: Partner,
       nullable: true,
-      resolve: (r, _, ctx) => byId(ctx.data.partners, r.fixedFromPartnerId),
+      resolve: (r, _, ctx) => loadOrNull(ctx.loaders.partner, r.fixedFromPartnerId),
     }),
     fixedToPartner: t.field({
       type: Partner,
       nullable: true,
-      resolve: (r, _, ctx) => byId(ctx.data.partners, r.fixedToPartnerId),
+      resolve: (r, _, ctx) => loadOrNull(ctx.loaders.partner, r.fixedToPartnerId),
     }),
     unknownPartnerPolicy: t.expose('unknownPartnerPolicy', { type: UnknownPartnerPolicyEnum }),
     seq: t.exposeInt('seq'),
@@ -80,25 +81,25 @@ RouteOutbound.implement({
     id: t.exposeID('id'),
     channel: t.field({
       type: Channel,
-      resolve: (r, _, ctx) => mustGet(ctx.data.channels, r.channelId, 'Channel'),
+      resolve: (r, _, ctx) => loadOrThrow(ctx.loaders.channel, r.channelId, 'Channel'),
     }),
     editype: t.expose('editype', { type: EditypeEnum, nullable: true }),
     messageType: t.exposeString('messageType', { nullable: true }),
     toPartner: t.field({
       type: Partner,
       nullable: true,
-      resolve: (r, _, ctx) => byId(ctx.data.partners, r.toPartnerId),
+      resolve: (r, _, ctx) => loadOrNull(ctx.loaders.partner, r.toPartnerId),
     }),
     toGroup: t.field({
       type: PartnerGroup,
       nullable: true,
-      resolve: (r, _, ctx) => byId(ctx.data.partnerGroups, r.toGroupId),
+      resolve: (r, _, ctx) => loadOrNull(ctx.loaders.partnerGroup, r.toGroupId),
     }),
     testIndicator: t.exposeBoolean('testIndicator', { nullable: true }),
     envelopeProfile: t.field({
       type: EnvelopeProfile,
       nullable: true,
-      resolve: (r, _, ctx) => byId(ctx.data.envelopeProfiles, r.envelopeProfileId),
+      resolve: (r, _, ctx) => loadOrNull(ctx.loaders.envelopeProfile, r.envelopeProfileId),
     }),
     mergePolicy: t.expose('mergePolicy', { type: 'JSON' }),
     seq: t.exposeInt('seq'),
@@ -197,12 +198,12 @@ const DryRunOutput = builder.objectRef<DryRunOutputShape>('DryRunOutput').implem
     toPartner: t.field({
       type: Partner,
       nullable: true,
-      resolve: (o, _, ctx) => byId(ctx.data.partners, o.toPartnerId),
+      resolve: (o, _, ctx) => loadOrNull(ctx.loaders.partner, o.toPartnerId),
     }),
     channel: t.field({
       type: Channel,
       nullable: true,
-      resolve: (o, _, ctx) => byId(ctx.data.channels, o.channelId),
+      resolve: (o, _, ctx) => loadOrNull(ctx.loaders.channel, o.channelId),
     }),
     filename: t.exposeString('filename', { nullable: true }),
     preview: t.exposeString('preview', { nullable: true }),
