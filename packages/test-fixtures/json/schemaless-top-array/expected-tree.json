@@ -1,0 +1,83 @@
+{
+  "rec": "json",
+  "f": {
+    "#types": {
+      "#item": "array"
+    }
+  },
+  "c": [
+    {
+      "rec": "#item",
+      "f": {
+        "a": "1",
+        "b": [
+          "1",
+          "2"
+        ],
+        "#types": {
+          "b": "[nn]"
+        }
+      }
+    },
+    {
+      "rec": "#item",
+      "f": {
+        "a": "2",
+        "#types": {
+          "nested": "array"
+        }
+      },
+      "c": [
+        {
+          "rec": "nested",
+          "f": {
+            "#item": [
+              "1",
+              "x"
+            ],
+            "#types": {
+              "#item": "[ns]"
+            }
+          }
+        },
+        {
+          "rec": "nested",
+          "f": {
+            "#types": {
+              "#item": "array"
+            }
+          },
+          "c": [
+            {
+              "rec": "#item",
+              "f": {
+                "k": "v"
+              }
+            }
+          ]
+        },
+        {
+          "rec": "nested",
+          "f": {
+            "#item": []
+          }
+        }
+      ]
+    },
+    {
+      "rec": "#item",
+      "f": {
+        "#item": "loose"
+      }
+    },
+    {
+      "rec": "#item",
+      "f": {
+        "#item": "7",
+        "#types": {
+          "#item": "number"
+        }
+      }
+    }
+  ]
+}
