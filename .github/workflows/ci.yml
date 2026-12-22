@@ -14,7 +14,7 @@ permissions:
 
 # TEMPORARY, remove before merge: bypass the Turborepo cache to time cold runs.
 env:
-  TURBO_FORCE: 'true'
+  TURBO_FORCE: "true"
 
 concurrency:
   group: ci-${{ github.ref }}
