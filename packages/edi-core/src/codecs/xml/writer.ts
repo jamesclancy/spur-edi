@@ -7,6 +7,7 @@ import { type CharsetIssue, encode, encodeOrThrow, findUnencodable } from '../..
 import { CHARSET_TABLE, type Charset, resolveCharset } from '../../charset/table.ts';
 import type { Issue } from '../../issues/index.ts';
 import type { FieldValue, Node } from '../../tree/types.ts';
+import { IssueLog } from '../issue-log.ts';
 import { isQName, NamespaceTable } from './names.ts';
 
 export interface XmlWriteOptions {
@@ -50,7 +51,13 @@ function prologEncoding(cs: Charset): string {
 }
 
 export class XmlWriter {
-  readonly issues: Issue[] = [];
+  /** At most 1,000 issues, then one summary (Q-183). */
+  readonly #log = new IssueLog();
+
+  get issues(): Issue[] {
+    return this.#log.issues;
+  }
+
   readonly #grammar: GrammarDocument;
   readonly #names: NamespaceTable;
   readonly #groups: ReadonlySet<string>;
@@ -85,7 +92,7 @@ export class XmlWriter {
     // Every value was checked above; only names outside a restricted repertoire (UNOA, X12
     // basic), which no XML grammar should choose, can still fail here.
     for (const issue of result.issues) {
-      this.issues.push({ code: 'FIELD_INVALID', severity: 'error', message: issue.message });
+      this.#log.push({ code: 'FIELD_INVALID', severity: 'error', message: issue.message });
     }
     return encodeOrThrow(withReferences(text, result.issues), this.#charset);
   }
@@ -202,7 +209,7 @@ export class XmlWriter {
   }
 
   #issue(message: string, at: Location): void {
-    this.issues.push({ code: 'FIELD_INVALID', severity: 'error', message, ...at });
+    this.#log.push({ code: 'FIELD_INVALID', severity: 'error', message, ...at });
   }
 
   /** Appends an element; text and attribute values are already escaped. */

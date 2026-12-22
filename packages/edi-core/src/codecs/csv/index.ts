@@ -4,8 +4,8 @@
 import { SpurError } from '@spur/domain';
 import { decode, detectBom, resolveCharset } from '../../charset/index.ts';
 import type { CodecGrammar, EditypeCodec, TokenizeResult, WriteResult } from '../../codec.ts';
-import type { Issue } from '../../issues/index.ts';
 import type { Node } from '../../tree/types.ts';
+import { IssueLog } from '../issue-log.ts';
 import { ByteCounter } from './bytes.ts';
 import { csvDialect } from './dialect.ts';
 import { CsvRecordReader } from './reader.ts';
@@ -24,21 +24,21 @@ export function createCsvCodec(): EditypeCodec {
     editype: 'csv',
     tokenize(input: Uint8Array, grammar: CodecGrammar): TokenizeResult {
       const dialect = csvDialect(grammar.grammar);
-      const issues: Issue[] = [];
+      const log = new IssueLog();
       const bom = detectBom(input);
       let text: string;
       try {
         text = decode(input, dialect.charset);
       } catch (error) {
         if (!(error instanceof SpurError) || error.code !== 'PARSE_SYNTAX') throw error;
-        issues.push({ code: 'PARSE_SYNTAX', severity: 'error', message: error.message });
-        return { records: [], issues };
+        log.keep({ code: 'PARSE_SYNTAX', severity: 'error', message: error.message });
+        return { records: [], issues: log.issues };
       }
       const encoding =
         bom === undefined ? dialect.charset.encoding : resolveCharset(bom.bom).encoding;
       const bytes = new ByteCounter(text, encoding, bom?.length ?? 0);
-      const lines = tokenizeCsv(text, dialect, bytes, issues);
-      return { records: new CsvRecordReader(dialect, issues).records(lines), issues };
+      const lines = tokenizeCsv(text, dialect, bytes, log);
+      return { records: new CsvRecordReader(dialect, log).records(lines), issues: log.issues };
     },
     write(tree: Node, grammar: CodecGrammar): WriteResult {
       const writer = new CsvWriter(csvDialect(grammar.grammar));

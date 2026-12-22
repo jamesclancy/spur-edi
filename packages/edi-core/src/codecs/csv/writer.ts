@@ -8,6 +8,7 @@ import { encode, findUnencodable } from '../../charset/index.ts';
 import { formatNumeric, parseNumeric } from '../../decimal/index.ts';
 import type { Issue } from '../../issues/index.ts';
 import type { FieldValue, Node } from '../../tree/types.ts';
+import { IssueLog } from '../issue-log.ts';
 import { CSV_EXTRA_PREFIX, type CsvDialect } from './dialect.ts';
 import { lastPresent } from './reader.ts';
 
@@ -28,7 +29,13 @@ function own<T>(record: Readonly<Record<string, T>>, key: string): T | undefined
 
 /** Writes a tree as CSV text, then encodes it in the grammar's charset (REQ-GRM-009). */
 export class CsvWriter {
-  readonly issues: Issue[] = [];
+  /** At most 1,000 issues, then one summary (Q-183). */
+  readonly #log = new IssueLog();
+
+  get issues(): Issue[] {
+    return this.#log.issues;
+  }
+
   readonly #dialect: CsvDialect;
   readonly #lines: string[] = [];
   #charsetProblem = false;
@@ -53,7 +60,7 @@ export class CsvWriter {
     if (!this.#charsetProblem) {
       // Only the delimiter, quote or a header field id can be left: report the first one.
       const first = encoded.issues[0];
-      this.issues.push({ code: 'FIELD_INVALID', severity: 'error', message: first?.message ?? '' });
+      this.#log.push({ code: 'FIELD_INVALID', severity: 'error', message: first?.message ?? '' });
     }
     // Characters outside the charset are reported, never replaced (REQ-GRM-009).
     return new Uint8Array(0);
@@ -87,7 +94,7 @@ export class CsvWriter {
         cells[column] = value;
         continue;
       }
-      this.issues.push({
+      this.#log.push({
         code: 'SERIALIZE_INVALID',
         severity: 'error',
         message: `Field ${key} is not defined for record ${node.rec} and has no CSV column; not written`,
@@ -128,7 +135,7 @@ export class CsvWriter {
     if (problems.length === 0) return;
     this.#charsetProblem = true;
     for (const problem of problems) {
-      this.issues.push({
+      this.#log.push({
         code: 'FIELD_INVALID',
         severity: 'error',
         message: `${problem.message} in column ${at.field} of record ${at.recordId}`,
@@ -194,7 +201,7 @@ export class CsvWriter {
         parts[k] = text;
         continue;
       }
-      this.issues.push({
+      this.#log.push({
         code: 'SERIALIZE_INVALID',
         severity: 'error',
         message: `Component ${at.field}.${key} is not defined; not written`,
@@ -225,7 +232,7 @@ export class CsvWriter {
     const used = items.slice(0, lastPresent(items) + 1);
     if (separator === undefined) {
       if (used.length > 1) {
-        this.issues.push({
+        this.#log.push({
           code: 'FIELD_INVALID',
           severity: 'error',
           message: `Field ${at.field} has more than one ${what} but the grammar sets no ${what} separator; only the first is written`,
@@ -235,7 +242,7 @@ export class CsvWriter {
       return used[0] ?? '';
     }
     if (used.some((item) => item.includes(separator))) {
-      this.issues.push({
+      this.#log.push({
         code: 'FIELD_INVALID',
         severity: 'error',
         message: `Field ${at.field} holds the ${what} separator, which CSV cannot escape`,
@@ -246,7 +253,7 @@ export class CsvWriter {
   }
 
   #badShape(at: Location, expected: string): string {
-    this.issues.push({
+    this.#log.push({
       code: 'SERIALIZE_INVALID',
       severity: 'error',
       message: `Field ${at.field} of record ${at.recordId} must be ${expected}; not written`,
@@ -267,7 +274,7 @@ export class CsvWriter {
       return formatNumeric(def.type, parseNumeric(def.type, text, spec), spec);
     } catch (error) {
       if (!(error instanceof SpurError) || error.code !== 'FIELD_INVALID') throw error;
-      this.issues.push({
+      this.#log.push({
         code: 'FIELD_INVALID',
         severity: 'error',
         message: `Field ${at.field} of type ${def.type} is not a valid number; written unchanged`,
