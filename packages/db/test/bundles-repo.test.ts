@@ -1,10 +1,12 @@
 import { getTableColumns, type Table } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import * as schema from '../schema/index.ts';
+import { parseBundleEntities } from '../src/repositories/bundle-import.ts';
 import {
   type BundleScope,
   createBundlesRepository,
   settingsImage,
+  withStoredSecrets,
 } from '../src/repositories/bundles.ts';
 import { withTenant } from '../src/tenant.ts';
 import { fakeDb } from './fake-db.ts';
@@ -416,5 +418,81 @@ describe('WP-522 settingsImage', () => {
     expect(result.entities.codeLists[0]?.entries).toEqual([
       { key: 'KG', values: { token: 'kg', unitRef: 'u' } },
     ]);
+  });
+});
+
+const emptyBundle = () => ({
+  partners: [],
+  partnerGroups: [],
+  envelopeProfiles: [],
+  channels: [],
+  routes: [],
+  rules: [],
+  grammars: [],
+  mappings: [],
+  codeLists: [],
+});
+const exportedChannel = {
+  code: 'AS2-IN',
+  name: 'AS2 in',
+  direction: 'in',
+  type: 'as2',
+  settings: { url: 'https://example.invalid' },
+  scheduleCron: null,
+  timezone: 'UTC',
+  filenameTemplate: null,
+  archive: false,
+  active: true,
+};
+
+describe('WP-522 bundle import', () => {
+  it('Q-076 REQ-SEC-003 import keeps the target secret keys and treats absent ones as unchanged', () => {
+    const stored = {
+      url: 'https://old.example',
+      password: 'p',
+      recipientReferenceRef: 'arn:old',
+      groups: { applicationPasswordRef: 'arn:group', sender: { id: 'OLD' } },
+    };
+    const imported = { url: 'https://new.example', groups: { sender: { id: 'NEW' } } };
+    expect(withStoredSecrets(imported, stored)).toEqual({
+      url: 'https://new.example',
+      password: 'p',
+      recipientReferenceRef: 'arn:old',
+      groups: { applicationPasswordRef: 'arn:group', sender: { id: 'NEW' } },
+    });
+    expect(withStoredSecrets(imported, undefined)).toEqual(imported);
+  });
+
+  it('REQ-SEC-003 parseBundleEntities strips secret keys from settings and refuses a secretRef', () => {
+    const parsed = parseBundleEntities({
+      ...emptyBundle(),
+      channels: [{ ...exportedChannel, settings: { url: 'u', password: 'x', tokenRef: 'arn:x' } }],
+    });
+    expect(parsed.channels[0]?.settings).toEqual({ url: 'u' });
+    expect(() =>
+      parseBundleEntities({
+        ...emptyBundle(),
+        channels: [{ ...exportedChannel, secretRef: 'arn:x' }],
+      }),
+    ).toThrow(/Invalid channels entry/);
+  });
+
+  it('SPEC-Q-215 parseBundleEntities refuses a derived code that does not match its fields', () => {
+    const profile = { code: 'ACME/x12', partner: 'ACME', editype: 'x12', settings: {} };
+    expect(
+      parseBundleEntities({ ...emptyBundle(), envelopeProfiles: [profile] }).envelopeProfiles,
+    ).toHaveLength(1);
+    expect(
+      parseBundleEntities({
+        ...emptyBundle(),
+        envelopeProfiles: [{ ...profile, code: 'ACME/x12~2' }],
+      }).envelopeProfiles,
+    ).toHaveLength(1);
+    expect(() =>
+      parseBundleEntities({
+        ...emptyBundle(),
+        envelopeProfiles: [{ ...profile, code: 'OTHER/x12' }],
+      }),
+    ).toThrow(/wrong code/);
   });
 });
