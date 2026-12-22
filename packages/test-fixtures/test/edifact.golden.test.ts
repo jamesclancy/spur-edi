@@ -24,6 +24,8 @@ const grammar = loadGrammar(
 
 /** Cases whose input is already canonical, so output must be byte-equal (REQ-GRM-006). */
 const CANONICAL = new Set([
+  'envelope-optional-elements',
+  'envelope-optional-elements-groups',
   'groups-canonical',
   'orders-default',
   'release-custom',

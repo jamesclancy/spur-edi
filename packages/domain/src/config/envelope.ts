@@ -49,6 +49,15 @@ const edifactParty = z.strictObject({
   qualifier: z.string().min(1).max(4).optional(),
 });
 
+/** A UNB party (S002, S003): a UNG party plus the routing address. */
+const edifactUnbParty = edifactParty.extend({
+  /** S002 0008 (sender reverse routing address) or S003 0014 (recipient routing address) */
+  routing: z.string().min(1).max(14).optional(),
+});
+
+// SPEC-Q-199: passwords are SecretStore references here; the writer takes resolved values.
+const secretRef = z.string().min(1).max(256);
+
 /** REQ-ENV-002 */
 const edifactFields = {
   editype: z.literal('edifact'),
@@ -58,14 +67,36 @@ const edifactFields = {
   syntaxIdentifier: z.string().regex(/^UNO[A-Z]$/, 'For example UNOA, UNOB or UNOC'),
   /** Syntax version number, for example 3 in UNOC:3 */
   syntaxVersion: z.enum(['1', '2', '3', '4']),
-  sender: edifactParty,
-  recipient: edifactParty,
+  sender: edifactUnbParty,
+  recipient: edifactUnbParty,
+  /** UNB S005 0022 recipient reference/password: a SecretStore reference (Q-199) */
+  recipientReferenceRef: secretRef.optional(),
+  /** UNB S005 0025 recipient reference/password qualifier */
+  recipientReferenceQualifier: z.string().min(1).max(2).optional(),
   /** UNB application reference */
   applicationReference: z.string().min(1).max(14).optional(),
+  /** UNB 0029 processing priority code, one letter */
+  processingPriority: z
+    .string()
+    .regex(/^[A-Za-z]$/, 'One letter')
+    .optional(),
+  /** UNB 0031 acknowledgement request: true is written as `1` */
+  acknowledgementRequest: z.boolean().optional(),
+  /** UNB 0032 interchange agreement identifier */
+  agreementId: z.string().min(1).max(35).optional(),
   /** UNB test indicator */
   testIndicator: z.boolean(),
-  /** Present means each message group is wrapped in UNG..UNE. */
-  groups: z.strictObject({ sender: edifactParty, recipient: edifactParty }).optional(),
+  /** Present means each run of messages of one type is wrapped in UNG..UNE (Q-173). */
+  groups: z
+    .strictObject({
+      sender: edifactParty,
+      recipient: edifactParty,
+      /** UNG 0058 application password: a SecretStore reference (Q-199) */
+      applicationPasswordRef: secretRef.optional(),
+    })
+    .optional(),
+  /** Repetition separator in place of the syntax version default; version 4 only (Q-172). */
+  repetitionSeparator: char.optional(),
   /** UNA service characters; unset means the syntax defaults. */
   separators: z
     .strictObject({
@@ -83,7 +114,16 @@ export const x12EnvelopeSettingsSchema = z.strictObject(x12Fields);
 /** A complete EDIFACT profile, as resolved for serialization. */
 export const edifactEnvelopeSettingsSchema = z.strictObject(edifactFields);
 
-export const completeEnvelopeSettingsSchema = withoutSecretKeys(
+/**
+ * Runs the REQ-DB-006 secret-key check on the raw input, then `schema`. The strict schemas
+ * refuse an unknown key before a refinement could run and drop it from the parsed value, so a
+ * password-named key would only be reported as unrecognized. Checked first, it is refused as a
+ * secret and the strict parse does not run.
+ */
+const secretKeysFirst = <T extends z.ZodType>(schema: T) =>
+  withoutSecretKeys(z.unknown()).pipe(schema);
+
+export const completeEnvelopeSettingsSchema = secretKeysFirst(
   z.discriminatedUnion('editype', [x12EnvelopeSettingsSchema, edifactEnvelopeSettingsSchema]),
 );
 export type CompleteEnvelopeSettings = z.infer<typeof completeEnvelopeSettingsSchema>;
@@ -92,7 +132,7 @@ export type CompleteEnvelopeSettings = z.infer<typeof completeEnvelopeSettingsSc
  * `envelope_profile.settings`: one inheritance layer (REQ-ENV-005). Every field but
  * `editype` may be left out and is then inherited from the layer below.
  */
-export const envelopeProfileSettingsSchema = withoutSecretKeys(
+export const envelopeProfileSettingsSchema = secretKeysFirst(
   z.discriminatedUnion('editype', [
     x12EnvelopeSettingsSchema.partial().required({ editype: true }),
     edifactEnvelopeSettingsSchema.partial().required({ editype: true }),
