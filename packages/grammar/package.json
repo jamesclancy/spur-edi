@@ -10,6 +10,10 @@
       "types": "./dist/src/index.d.ts",
       "default": "./dist/src/index.js"
     },
+    "./typegen": {
+      "types": "./dist/src/typegen/index.d.ts",
+      "default": "./dist/src/typegen/index.js"
+    },
     "./schema/grammar.v1.json": "./schema/grammar.v1.json"
   },
   "files": [
@@ -29,8 +33,10 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@spur/mapping-sdk": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@vitest/coverage-v8": "catalog:",
+    "esbuild": "catalog:",
     "fast-check": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
