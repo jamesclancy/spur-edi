@@ -97,10 +97,10 @@ jobs:
       - name: Fail on high or critical findings without an exception
         run: node tools/repo-checks/src/cli/osv-gate.ts osv-results.json
 
-  # Pulling about 3 GB of images is too slow for every PR, so the local stack and the
-  # integration tests run on pushes to main and on PRs that change the stack, its health
-  # tool, or the lockfile. This job decides that once and lists the packages that have
-  # integration tests, so each one gets its own runner.
+  # Pulling about 3 GB of images is too slow for every PR, so the local stack job runs on
+  # pushes to main and on PRs that change the stack, its health tool, or the lockfile.
+  # The integration tests run on every PR. This job decides the first and lists the
+  # packages that have integration tests, so each one gets its own runner.
   stack-plan:
     name: stack plan
     runs-on: ubuntu-latest
@@ -177,7 +177,7 @@ jobs:
   integration:
     name: integration (${{ matrix.package }})
     needs: stack-plan
-    if: needs.stack-plan.outputs.run == 'true' && needs.stack-plan.outputs.packages != '[]'
+    if: needs.stack-plan.outputs.packages != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -208,12 +208,14 @@ jobs:
   integration-result:
     name: integration tests
     needs: [stack-plan, integration]
-    if: always() && needs.stack-plan.outputs.run == 'true'
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Check the integration matrix
         env:
+          PLAN: ${{ needs.stack-plan.result }}
           RESULT: ${{ needs.integration.result }}
         run: |
-          echo "integration matrix: $RESULT"
+          echo "stack plan: $PLAN; integration matrix: $RESULT"
+          [ "$PLAN" = "success" ] || exit 1
           [ "$RESULT" = "success" ] || [ "$RESULT" = "skipped" ]
