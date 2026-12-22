@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import {
   createMemoryTrackingStore,
   MemoryBlobStore,
+  MemoryConfigSnapshots,
   OidcTokenVerifier,
 } from '@spur/adapters-local';
 import {
@@ -92,7 +93,13 @@ beforeAll(async () => {
     production: false,
     blobs: new MemoryBlobStore({ clock }),
     auditWriter: dbAuditWriter(createAuditRepository(app.db)),
-    sources: realSources({ db: app.db, tracking, blobs: new MemoryBlobStore({ clock }), clock }),
+    sources: realSources({
+      db: app.db,
+      tracking,
+      blobs: new MemoryBlobStore({ clock }),
+      snapshots: new MemoryConfigSnapshots(),
+      clock,
+    }),
     logger,
     ready: async () => true,
   });

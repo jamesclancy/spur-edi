@@ -2,10 +2,12 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import {
   createMemoryTrackingStore,
   MemoryBlobStore,
+  MemoryConfigSnapshots,
   OidcTokenVerifier,
 } from '@spur/adapters-local';
 import {
   createAuditRepository,
+  createBundlesRepository,
   createDbClient,
   createIdentityRepository,
   type DbClient,
@@ -30,6 +32,7 @@ import {
   route,
   routeInbound,
   routeOutbound,
+  tenant,
   translationRule,
 } from '@spur/db/schema';
 import { sql } from 'drizzle-orm';
@@ -39,7 +42,6 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { dbAuditWriter } from '../src/audit.ts';
 import { createAuthenticator } from '../src/auth.ts';
 import { createApiServer } from '../src/server.ts';
-import { IMPORT_NOT_IMPLEMENTED } from '../src/sources/bundles.ts';
 import { realSources } from '../src/sources/index.ts';
 import { captureLogger, gql } from './fakes.ts';
 
@@ -56,6 +58,9 @@ let owner: DbClient;
 let app: DbClient;
 let blobs: MemoryBlobStore;
 let yoga: ReturnType<typeof createApiServer>;
+const tracking = createMemoryTrackingStore({ clock });
+/** An empty tenant to import into (AC2). */
+const TARGET = randomUUID();
 const globexAdminKeyId = randomUUID();
 const globexAdminKey = generateApiKeyFor(globexAdminKeyId);
 const SECRET_REF = `arn:aws:secretsmanager:eu-west-1:000000000000:secret:spur/${randomUUID()}`;
@@ -114,7 +119,7 @@ async function seedAcmeConfig(db: DbClient['db']) {
       tenantId: t,
       partnerId: P.retailco,
       editype: 'x12',
-      settings: { isa: { senderQualifier: 'ZZ' } },
+      settings: { editype: 'x12', senderQualifier: 'ZZ' },
     });
     // Q-199: EDIFACT profiles hold SecretStore references for UNB and UNG passwords.
     await tx.insert(envelopeProfile).values({
@@ -123,10 +128,15 @@ async function seedAcmeConfig(db: DbClient['db']) {
       partnerId: P.bigbox,
       editype: 'edifact',
       settings: {
+        editype: 'edifact',
         syntaxIdentifier: 'UNOC',
         recipientReferenceRef: RECIPIENT_REF,
         recipientReferenceQualifier: 'AA',
-        groups: { sender: { id: 'ACME' }, applicationPasswordRef: GROUP_PASSWORD_REF },
+        groups: {
+          sender: { id: 'ACME' },
+          recipient: { id: 'BIGBOX' },
+          applicationPasswordRef: GROUP_PASSWORD_REF,
+        },
       },
     });
     await tx.insert(grammar).values({
@@ -235,7 +245,7 @@ async function seedAcmeConfig(db: DbClient['db']) {
       channelId: ids.channelOut,
       toPartnerId: P.retailco,
       envelopeProfileId: ids.profile,
-      mergePolicy: {},
+      mergePolicy: { kind: 'none' },
       seq: 1,
     });
   });
@@ -270,6 +280,12 @@ beforeAll(async () => {
       createdBy: U.admin,
     });
   });
+  await withTenant(owner.db, TARGET, async (tx) => {
+    await tx
+      .insert(tenant)
+      .values({ id: TARGET, slug: 'target', name: 'Target', settings: {}, createdAt: new Date() });
+    await tx.insert(membership).values({ tenantId: TARGET, userId: U.admin, role: 'admin' });
+  });
   app = createDbClient({ ...base, database, user: 'spur_app', password: env.pg.appPassword });
   blobs = new MemoryBlobStore({ clock });
   yoga = createApiServer({
@@ -284,8 +300,9 @@ beforeAll(async () => {
     auditWriter: dbAuditWriter(createAuditRepository(app.db)),
     sources: realSources({
       db: app.db,
-      tracking: createMemoryTrackingStore({ clock }),
+      tracking,
       blobs,
+      snapshots: new MemoryConfigSnapshots(),
       clock,
     }),
     logger: captureLogger(),
@@ -511,50 +528,316 @@ describe('AC1 REQ-SEC-003 envelope profile secret references', () => {
         partner: 'BIGBOX',
         editype: 'edifact',
         settings: {
+          editype: 'edifact',
           syntaxIdentifier: 'UNOC',
           recipientReferenceQualifier: 'AA',
-          groups: { sender: { id: 'ACME' } },
+          groups: { sender: { id: 'ACME' }, recipient: { id: 'BIGBOX' } },
         },
       },
     ]);
   });
 });
 
-describe('WP-522 import is not available on the real API yet', () => {
-  it('WP-522 previewConfigImport and applyConfigImport refuse and write nothing', async () => {
-    const admin = await asUser('admin');
-    const uploadKey = `t/${T.acme}/uploads/config_bundle/${randomUUID()}`;
-    const count = () =>
-      rows(
-        T.acme,
-        sql`SELECT (SELECT count(*)::int FROM audit_event) AS audit,
-                   (SELECT count(*)::int FROM config_snapshot) AS snapshots`,
+const asTarget = async () => ({ ...(await asUser('admin')), 'x-spur-tenant': 'target' });
+const PREVIEW = `mutation ($k: String!) {
+  previewConfigImport(uploadKey: $k) { diffHash changes { entityType code action before after } }
+}`;
+const APPLY = `mutation ($k: String!, $h: String!) {
+  applyConfigImport(uploadKey: $k, expectedDiffHash: $h) {
+    run { id trigger status counts { ok error } endedAt }
+    errors { field code message }
+  }
+}`;
+
+async function rawBundle(tenantId: string, bundleId: string): Promise<Uint8Array> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of await blobs.get(`t/${tenantId}/bundles/${bundleId}.zip`)) {
+    chunks.push(Buffer.from(chunk as Uint8Array));
+  }
+  return new Uint8Array(Buffer.concat(chunks));
+}
+
+/** Exports Acme in full and stages the archive as an upload of `tenantId` (Q-073). */
+async function stageAcmeExport(tenantId: string): Promise<string> {
+  const exported = await gql(yoga, EXPORT, await asUser('admin'), { scope: { all: true } });
+  const bytes = await rawBundle(T.acme, exported.body.data.exportConfig.bundle.id);
+  return stage(tenantId, bytes);
+}
+async function stage(tenantId: string, bytes: Uint8Array): Promise<string> {
+  const uploadId = randomUUID();
+  const key = `t/${tenantId}/uploads/config_bundle/${uploadId}`;
+  await blobs.put(key, bytes, { tenantId, artifactId: uploadId, contentType: 'application/zip' });
+  return key;
+}
+
+/** The tenant's whole configuration as bundle records, read under RLS. */
+async function configOf(tenantId: string) {
+  const read = await withTenant(app.db, tenantId, (tx) =>
+    createBundlesRepository().readConfig(tx, tenantId, {
+      all: true,
+      partnerIds: [],
+      channelIds: [],
+      routeIds: [],
+      ruleIds: [],
+      grammarIds: [],
+      mappingIds: [],
+      codeListIds: [],
+    }),
+  );
+  if (!read.ok) throw new Error('expected ok');
+  // Test cases travel as metadata only and are never imported (SPEC-Q-217).
+  return {
+    ...read.entities,
+    mappings: read.entities.mappings.map(({ testCases: _t, ...m }) => m),
+  };
+}
+const counts = (tenantId: string) =>
+  rows(
+    tenantId,
+    sql`SELECT (SELECT count(*)::int FROM audit_event WHERE action = 'applyConfigImport') AS audit,
+               (SELECT coalesce(max(version), 0)::int FROM config_snapshot) AS snapshot,
+               (SELECT count(*)::int FROM config_snapshot) AS snapshots`,
+  ).then(([row]) => row as { audit: number; snapshot: number; snapshots: number });
+
+describe('AC2 AC4 config import round trip into an empty tenant', () => {
+  let key: string;
+  let preview: { diffHash: string; changes: { entityType: string; action: string }[] };
+
+  beforeAll(async () => {
+    key = await stageAcmeExport(TARGET);
+    const result = await gql(yoga, PREVIEW, await asTarget(), { k: key });
+    expect(result.body.errors).toBeUndefined();
+    preview = result.body.data.previewConfigImport;
+  }, 20_000);
+
+  it('AC2 the preview of an export into an empty tenant creates every entity and writes nothing', async () => {
+    expect(preview.diffHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(new Set(preview.changes.map((c) => c.action))).toEqual(new Set(['CREATE']));
+    const source = await configOf(T.acme);
+    expect(preview.changes).toHaveLength(Object.values(source).flat().length);
+    expect(Object.values(await configOf(TARGET)).flat()).toEqual([]);
+    expect(await counts(TARGET)).toEqual({ audit: 0, snapshot: 0, snapshots: 0 });
+  });
+
+  it('AC2 AC4 apply returns a completed run, audits, publishes once and matches the source', async () => {
+    const result = await gql(yoga, APPLY, await asTarget(), { k: key, h: preview.diffHash });
+    expect(result.body.errors).toBeUndefined();
+    const { run, errors } = result.body.data.applyConfigImport;
+    expect(errors).toEqual([]);
+    // REQ-API-009, Q-076 point 3: the run is MANUAL and already complete.
+    expect(run).toMatchObject({
+      trigger: 'MANUAL',
+      status: 'OK',
+      counts: { ok: preview.changes.length, error: 0 },
+    });
+    expect(run.endedAt).not.toBeNull();
+    expect(await tracking.getRun(TARGET, run.id)).toMatchObject({ status: 'ok' });
+    // REQ-API-008: one event per applied change and one for the import; one snapshot version.
+    expect(await counts(TARGET)).toEqual({
+      audit: preview.changes.length + 1,
+      snapshot: 1,
+      snapshots: 1,
+    });
+    expect(await configOf(TARGET)).toEqual(await configOf(T.acme));
+    // REQ-SEC-003: imported channels have no secret in the target.
+    expect(
+      await rows(TARGET, sql`SELECT count(*)::int AS n FROM channel WHERE secret_ref IS NOT NULL`),
+    ).toEqual([{ n: 0 }]);
+  });
+
+  it('AC2 a second preview of the same bundle shows no changes', async () => {
+    const again = await gql(yoga, PREVIEW, await asTarget(), { k: key });
+    expect(again.body.data.previewConfigImport.changes).toEqual([]);
+  });
+});
+
+describe('AC3 AC4 Q-076 updates keep target secrets and refuse a stale preview', () => {
+  const CHANNEL_SECRET = `${SECRET_REF}-target`;
+  const TARGET_RECIPIENT = `${RECIPIENT_REF}-target`;
+  let key: string;
+  let diffHash: string;
+
+  beforeAll(async () => {
+    // The target sets its own secrets, and gains a channel the source does not have.
+    await withTenant(owner.db, TARGET, async (tx) => {
+      await tx.execute(
+        sql`UPDATE channel SET secret_ref = ${CHANNEL_SECRET} WHERE code = 'AS2-IN'`,
       );
-    const RUNS = '{ runs(first: 200) { edges { node { id } } } }';
-    const runsBefore = (await gql(yoga, RUNS, admin)).body.data.runs.edges;
-    const before = await count();
-    const preview = await gql(
-      yoga,
-      'mutation ($k: String!) { previewConfigImport(uploadKey: $k) { diffHash changes { code } } }',
-      admin,
-      { k: uploadKey },
+      await tx.execute(
+        sql`UPDATE envelope_profile SET settings = settings || ${JSON.stringify({ recipientReferenceRef: TARGET_RECIPIENT })}::jsonb WHERE editype = 'edifact'`,
+      );
+      await tx.insert(channel).values({
+        id: randomUUID(),
+        tenantId: TARGET,
+        code: 'TARGET-ONLY',
+        name: 'Target only',
+        direction: 'in',
+        type: 'as2',
+        settings: { url: 'https://target.example/as2' },
+        timezone: 'UTC',
+        archive: false,
+        active: true,
+      });
+    });
+    // The source changes a channel and the EDIFACT profile.
+    await withTenant(owner.db, T.acme, async (tx) => {
+      await tx.execute(
+        sql`UPDATE channel SET settings = ${JSON.stringify({ url: 'https://acme.example/as2/v2' })}::jsonb WHERE id = ${ids.channelIn}`,
+      );
+      await tx.execute(
+        sql`UPDATE envelope_profile SET settings = settings || '{"syntaxIdentifier":"UNOB"}'::jsonb WHERE id = ${ids.edifactProfile}`,
+      );
+    });
+    key = await stageAcmeExport(TARGET);
+    const result = await gql(yoga, PREVIEW, await asTarget(), { k: key });
+    expect(result.body.errors).toBeUndefined();
+    diffHash = result.body.data.previewConfigImport.diffHash;
+    expect(
+      result.body.data.previewConfigImport.changes.map(
+        (c: { entityType: string; code: string; action: string }) =>
+          `${c.action} ${c.entityType} ${c.code}`,
+      ),
+    ).toEqual([
+      'UPDATE envelopeProfile BIGBOX/edifact',
+      'UPDATE channel AS2-IN',
+      'DELETE channel TARGET-ONLY',
+    ]);
+    // The diff shows no secret reference on either side.
+    expect(JSON.stringify(result.body.data)).not.toContain(TARGET_RECIPIENT);
+  }, 20_000);
+
+  it('AC3 apply with a stale diff hash is a UserError and applies nothing', async () => {
+    await withTenant(owner.db, TARGET, (tx) =>
+      tx.execute(sql`UPDATE partner SET name = 'Changed after preview' WHERE code = 'BIGBOX'`),
     );
-    expect(preview.body.data).toBeNull();
+    const before = await counts(TARGET);
+    const result = await gql(yoga, APPLY, await asTarget(), { k: key, h: diffHash });
+    expect(result.body.data.applyConfigImport).toEqual({
+      run: null,
+      errors: [
+        {
+          field: ['expectedDiffHash'],
+          code: 'CONFLICT',
+          message: 'The configuration changed since the preview; preview again',
+        },
+      ],
+    });
+    expect(await counts(TARGET)).toEqual(before);
+    expect(
+      await rows(
+        TARGET,
+        sql`SELECT settings->>'syntaxIdentifier' AS s FROM envelope_profile WHERE editype = 'edifact'`,
+      ),
+    ).toEqual([{ s: 'UNOC' }]);
+  });
+
+  it('Q-076 Q-074 a fresh apply updates, deactivates and keeps the target secrets', async () => {
+    const fresh = await gql(yoga, PREVIEW, await asTarget(), { k: key });
+    const before = await counts(TARGET);
+    const result = await gql(yoga, APPLY, await asTarget(), {
+      k: key,
+      h: fresh.body.data.previewConfigImport.diffHash,
+    });
+    expect(result.body.data.applyConfigImport.errors).toEqual([]);
+    expect(await counts(TARGET)).toEqual({
+      audit: before.audit + fresh.body.data.previewConfigImport.changes.length + 1,
+      snapshot: before.snapshot + 1,
+      snapshots: before.snapshots + 1,
+    });
+    const [ch] = await rows(
+      TARGET,
+      sql`SELECT secret_ref, settings FROM channel WHERE code = 'AS2-IN'`,
+    );
+    expect(ch).toEqual({
+      secret_ref: CHANNEL_SECRET,
+      settings: { url: 'https://acme.example/as2/v2' },
+    });
+    const [profile] = await rows(
+      TARGET,
+      sql`SELECT settings FROM envelope_profile WHERE editype = 'edifact'`,
+    );
+    expect(profile?.settings).toMatchObject({
+      syntaxIdentifier: 'UNOB',
+      recipientReferenceRef: TARGET_RECIPIENT,
+    });
+    // Absent from the bundle: the reference the target never had stays absent.
+    expect(profile?.settings).not.toHaveProperty('groups.applicationPasswordRef');
+    expect(await rows(TARGET, sql`SELECT active FROM channel WHERE code = 'TARGET-ONLY'`)).toEqual([
+      { active: false },
+    ]);
+    const again = await gql(yoga, PREVIEW, await asTarget(), { k: key });
+    expect(again.body.data.previewConfigImport.changes).toEqual([]);
+  });
+});
+
+describe('AC6 REQ-SEC-001 import upload keys', () => {
+  it('REQ-SEC-001 an upload key under another tenant prefix is rejected and nothing is written', async () => {
+    const key = await stageAcmeExport(T.acme);
+    const before = await counts(T.globex);
+    const preview = await gql(yoga, PREVIEW, globex, { k: key });
     expect(preview.body.errors).toMatchObject([
-      { message: IMPORT_NOT_IMPLEMENTED, extensions: { code: 'BAD_USER_INPUT' } },
+      {
+        message: 'Not an upload key of this tenant and purpose',
+        extensions: { code: 'BAD_USER_INPUT' },
+      },
     ]);
-    const apply = await gql(
-      yoga,
-      'mutation ($k: String!) { applyConfigImport(uploadKey: $k, expectedDiffHash: "h") { run { id } errors { code } } }',
-      admin,
-      { k: uploadKey },
-    );
-    expect(apply.body.data).toBeNull();
-    expect(apply.body.errors).toMatchObject([
-      { message: IMPORT_NOT_IMPLEMENTED, extensions: { code: 'BAD_USER_INPUT' } },
+    const apply = await gql(yoga, APPLY, globex, { k: key, h: 'h' });
+    expect(apply.body.data.applyConfigImport).toEqual({
+      run: null,
+      errors: [
+        {
+          field: ['uploadKey'],
+          code: 'FIELD_INVALID',
+          message: 'Not an upload key of this tenant and purpose',
+        },
+      ],
+    });
+    expect(await counts(T.globex)).toEqual(before);
+    expect(await rows(T.globex, sql`SELECT count(*)::int AS n FROM channel`)).toEqual([{ n: 0 }]);
+  });
+
+  it('Q-076 a missing or damaged upload is a clear error and changes nothing', async () => {
+    const admin = await asUser('admin');
+    const missing = `t/${T.acme}/uploads/config_bundle/${randomUUID()}`;
+    const none = await gql(yoga, PREVIEW, admin, { k: missing });
+    expect(none.body.errors).toMatchObject([
+      { message: 'Nothing was uploaded at this key', extensions: { code: 'BAD_USER_INPUT' } },
     ]);
-    expect((await gql(yoga, RUNS, admin)).body.data.runs.edges).toEqual(runsBefore);
-    expect(await count()).toEqual(before);
+    const damaged = await stage(T.acme, new Uint8Array(Buffer.from('not a zip')));
+    const before = await counts(T.acme);
+    const apply = await gql(yoga, APPLY, admin, { k: damaged, h: 'h' });
+    expect(apply.body.data.applyConfigImport).toEqual({
+      run: null,
+      errors: [
+        {
+          field: ['uploadKey'],
+          code: 'CONFIG_INVALID',
+          message: 'The upload is not a zip archive',
+        },
+      ],
+    });
+    expect(await counts(T.acme)).toEqual(before);
+  });
+});
+
+describe('Q-076 a selected bundle resolves references in the target', () => {
+  it('Q-076 the preview refuses a reference that is neither in the bundle nor in the target', async () => {
+    const exported = await gql(yoga, EXPORT, await asUser('admin'), {
+      scope: { routeIds: [ids.route] },
+    });
+    const bytes = await rawBundle(T.acme, exported.body.data.exportConfig.bundle.id);
+    const key = await stage(T.globex, bytes);
+    const before = await counts(T.globex);
+    const preview = await gql(yoga, PREVIEW, globex, { k: key });
+    expect(preview.body.errors).toMatchObject([
+      {
+        message:
+          'routes ORDERS names channel AS2-IN, which is neither in the bundle nor in this tenant',
+        extensions: { code: 'BAD_USER_INPUT' },
+      },
+    ]);
+    expect(await counts(T.globex)).toEqual(before);
+    expect(await rows(T.globex, sql`SELECT count(*)::int AS n FROM route`)).toEqual([{ n: 0 }]);
   });
 });
 

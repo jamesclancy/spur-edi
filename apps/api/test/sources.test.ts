@@ -1,4 +1,8 @@
-import { createMemoryTrackingStore, MemoryBlobStore } from '@spur/adapters-local';
+import {
+  createMemoryTrackingStore,
+  MemoryBlobStore,
+  MemoryConfigSnapshots,
+} from '@spur/adapters-local';
 import {
   type ApiKeyRow,
   type ApiKeysRepository,
@@ -222,7 +226,13 @@ describe('WP-505 tracking counters source', () => {
   it('WP-522 realSources builds the admin, bundles and counters areas', () => {
     const tracking = createMemoryTrackingStore({ clock });
     const blobs = new MemoryBlobStore({ clock });
-    const sources = realSources({ db, tracking, blobs, clock })({
+    const sources = realSources({
+      db,
+      tracking,
+      blobs,
+      snapshots: new MemoryConfigSnapshots(),
+      clock,
+    })({
       kind: 'user',
       userId: U.ada,
       tenantId: T.acme,
