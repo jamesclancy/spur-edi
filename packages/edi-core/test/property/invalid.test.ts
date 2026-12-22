@@ -81,7 +81,7 @@ describe('WP-112 invalid mutations carry every REQ-GRM-004 field', () => {
     const trees = treeFromGrammar(grammar, {
       codeLists,
       ...(m.records === undefined ? {} : { records: m.records }),
-      ...(m.editype === 'fixed' ? { edgeSpaces: false } : {}),
+      ...(m.editype === 'fixed' ? { edgeSpaces: false, signed: false } : {}),
     }).map((t) => (m.fill ?? ((x: Node) => x))(asNode(t)));
     const [recordId, field, max] = m.tooLong;
 
@@ -100,6 +100,7 @@ describe('WP-112 invalid mutations carry every REQ-GRM-004 field', () => {
               (i) => i.field === field && i.code === 'SERIALIZE_INVALID',
             );
             expectFields(out, ['field']);
+            for (const other of written.issues) expect(missingIssueFields(other)).toEqual([]);
             // Fixed-width columns cannot hold the longer value, so only output trees are checked.
             if (m.editype === 'fixed') return;
             const parsed = parseDocument(written.bytes, grammar, options);
@@ -107,6 +108,7 @@ describe('WP-112 invalid mutations carry every REQ-GRM-004 field', () => {
             expect(issue?.code).toBe('FIELD_INVALID');
             expect(issue?.field).toBe(field);
             expectFields(issue, ['field', 'segment', 'offset']);
+            for (const other of parsed.issues) expect(missingIssueFields(other)).toEqual([]);
           }),
           params,
         );

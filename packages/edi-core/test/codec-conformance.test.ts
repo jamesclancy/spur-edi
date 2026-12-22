@@ -151,11 +151,16 @@ describe('WP-112 codec conformance', () => {
         );
         await fc.assert(
           fc.property(bytes, (input) => {
+            let issues: Issue[];
             try {
-              parse(codec, input, editype);
+              issues = parse(codec, input, editype);
             } catch (e) {
               expect(e).toBeInstanceOf(SpurError);
+              return;
             }
+            // AC6: every issue of a fuzzed parse carries the REQ-GRM-004 fields.
+            for (const issue of issues)
+              expect(missingIssueFields(issue), issue.message).toEqual([]);
           }),
           params,
         );
