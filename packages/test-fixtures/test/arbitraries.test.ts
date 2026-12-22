@@ -48,22 +48,18 @@ function values(node: GeneratedNode): string[] {
 
 const codeLists = codeListLookup(sampleCodeListSources());
 
-/** Field-level issues only: envelope header values are not generated meaningfully. */
-const issuesOf = (tree: GeneratedNode, grammar: EffectiveGrammar, skip: Set<string>) =>
-  validateTree(tree as Node, grammar, { codeLists, mode: 'serialize' }).filter(
-    (issue) => !skip.has(issue.recordId ?? ''),
-  );
+/** Every WP-110 issue of a generated tree, the X12 envelope header included (Q-216). */
+const issuesOf = (tree: GeneratedNode, grammar: EffectiveGrammar) =>
+  validateTree(tree as Node, grammar, { codeLists, mode: 'serialize' });
 
 describe('WP-112 treeFromGrammar', () => {
   for (const editype of Object.keys(SAMPLES)) {
     it(`REQ-GRM-006 generates trees the WP-110 validator accepts for the ${editype} sample grammar`, async () => {
       const grammar = compile(sample(editype));
-      // The X12 envelope header (ISA, GS) has fixed-width rules the suites supply; see Q-216.
-      const skip = new Set(editype === 'x12' ? ['ISA', 'GS'] : []);
       await fc.assert(
         fc.property(treeFromGrammar(grammar, { codeLists: SAMPLE_CODE_LISTS }), (tree) => {
           expect(tree.rec).toBe(grammar.grammar.messageType);
-          expect(issuesOf(tree, grammar, skip)).toEqual([]);
+          expect(issuesOf(tree, grammar)).toEqual([]);
         }),
         { numRuns: 200 },
       );
@@ -182,7 +178,7 @@ describe('WP-112 treeFromGrammar', () => {
         expect(f.day).toMatch(/^(19[5-9]\d|20\d\d)(0[1-9]|1[0-2])(0[1-9]|1\d|2[0-8])$/);
         expect(f.code).toMatch(/^[A-Z0-9]{2}$/);
         expect(String(f.one)).toHaveLength(1);
-        expect(issuesOf(tree, grammar, new Set())).toEqual([]);
+        expect(issuesOf(tree, grammar)).toEqual([]);
       }),
       { numRuns: 200 },
     );

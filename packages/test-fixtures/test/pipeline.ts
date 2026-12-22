@@ -11,26 +11,10 @@ import {
 import { expect } from 'vitest';
 import { sampleCodeListSources } from '../src/index.ts';
 
-const fieldValidator = createFieldValidator({
+/** The WP-110 validator with the sample code list fixture. */
+export const validateFields: FieldValidator = createFieldValidator({
   codeLists: codeListLookup(sampleCodeListSources()),
 });
-
-// SPEC-Q-216: the X12 sample grammar declares ISA02/ISA04 as required, ISA06/ISA08 with 15
-// characters and ISA10/GS05 with format HHMM (hour, month), while the X12 codec reads the
-// fixed-width ISA values trimmed (blank ones absent). Until Q-216 is answered, field issues on the
-// ISA and GS envelope segments are left out; every other record is validated.
-const X12_ENVELOPE_FIELD_EXEMPT = new Set(['ISA', 'GS']);
-
-/** The WP-110 validator with the sample code list fixture (and the Q-216 exemption). */
-export const validateFields: FieldValidator = (tree, grammar, context) =>
-  fieldValidator(tree, grammar, context).filter(
-    (issue) =>
-      !(
-        grammar.grammar.editype === 'x12' &&
-        X12_ENVELOPE_FIELD_EXEMPT.has(issue.recordId ?? '') &&
-        issue.kind?.startsWith('field.')
-      ),
-  );
 
 /**
  * REQ-GRM-004 under WP-110's rules: every issue has a code, severity and message, and says where

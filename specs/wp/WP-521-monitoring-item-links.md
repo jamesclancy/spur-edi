@@ -19,7 +19,7 @@ The command palette and the Errors screen, which WP-507 delivers (open PR #41), 
 ## Acceptance criteria
 - [ ] AC1 Choosing a partner, channel, route, translation rule, code list, grammar or mapping in the palette navigates to that item's per-item path (REQ-WEB-010, Q-140).
 - [ ] AC2 A `MAPPING_ERROR` whose artifact has mapping version 3 of mapping `m1` and `details.line` 12 links to `/t/<slug>/config/mappings/m1?version=3&line=12`. Without a mapping version the link is `/t/<slug>/config/mappings/m1?line=12` (CR-020, Q-139).
-- [ ] AC3 A Viewer sees the palette's config results and the "open mapping" link, since config screens open for every role (REQ-WEB-004, Q-151).
+- [ ] AC3 A Viewer sees the palette's config results, since config screens open for every role (REQ-WEB-004, Q-151). The "open mapping" link carries no role check of its own; the Errors screen it sits on keeps its section 14 minimum role of Operator (Q-222, decided 2026-12-22).
 - [ ] AC4 The palette and Errors screen still pass axe with no serious or critical violations in both themes (REQ-WEB-007).
 
 ## Test plan
