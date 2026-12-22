@@ -34,6 +34,33 @@ describe('AC9 input validation', () => {
     expect(error.message).toContain('libModules');
   });
 
+  for (const key of [
+    '@lib/',
+    '@lib/../x',
+    '@lib/./x',
+    '@lib//x',
+    '@lib/a/../../x',
+    '@lib/.hidden',
+  ]) {
+    it(`REQ-CON-003 rejects the unsafe libModules key ${key}`, async () => {
+      const error = await rejection({
+        entry: { path: 'm.ts', source: '' },
+        libModules: { [key]: 'export default 1;' },
+      });
+      expect(error.code).toBe('CONFIG_INVALID');
+      expect(error.message).toContain('libModules');
+    });
+  }
+
+  it('REQ-CON-003 accepts nested lib keys with dots inside a segment', async () => {
+    await expect(
+      compileMapping({
+        entry: { path: 'm.ts', source: "import x from '@lib/dates/v1.2';\nexport default x;\n" },
+        libModules: { '@lib/dates/v1.2': 'export default 1;\n' },
+      }),
+    ).resolves.toMatchObject({ ok: true });
+  });
+
   it('REQ-CON-003 rejects an empty entry path and unknown fields', async () => {
     expect((await rejection({ entry: { path: '', source: '' } })).message).toContain('entry.path');
     expect((await rejection({ entry: { path: 'm.ts', source: '' }, extra: 1 })).code).toBe(

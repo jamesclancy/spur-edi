@@ -92,7 +92,8 @@ describe('AC2 @lib modules', () => {
 });
 
 describe('AC3 disallowed imports', () => {
-  const cases: Array<[string, string, string]> = [
+  // [name, source, specifier, text at the reported position]
+  const cases: Array<[string, string, string, string?]> = [
     ['a bare package', "import _ from 'lodash';\nexport default _;\n", 'lodash'],
     [
       'node:fs',
@@ -107,12 +108,12 @@ describe('AC3 disallowed imports', () => {
       'https://example.com/x.js',
     ],
     ['a dynamic import', "export default async () => import('x');\n", 'x'],
-    ['require', "export default () => require('x');\n", 'x'],
+    ['require', "export default () => require('x');\n", 'x', "require('x')"],
     ['an unused import', "import 'lodash';\nexport default 1;\n", 'lodash'],
     ['a re-export', "export * from 'node:child_process';\n", 'node:child_process'],
   ];
 
-  for (const [name, source, specifier] of cases) {
+  for (const [name, source, specifier, at = `'${specifier}'`] of cases) {
     it(`REQ-SCR-001 rejects ${name} (${specifier}) with line and column`, async () => {
       const diagnostics = await compileFails({ entry: { path: 'm.ts', source } });
       expect(diagnostics).toEqual([
@@ -120,32 +121,120 @@ describe('AC3 disallowed imports', () => {
           code: 'MAPPING_ERROR',
           message: expect.stringContaining(`"${specifier}"`),
           file: 'm.ts',
-          ...positionOf(source, `'${specifier}'`),
+          ...positionOf(source, at),
         },
       ]);
     });
   }
 
-  it('REQ-SCR-001 counts columns in characters, not UTF-8 bytes', async () => {
+  const freeRequires: Array<[string, string]> = [
+    ['an optional call', "export default require?.('lodash');\n"],
+    ['an alias', "const r = require;\nexport default r('fs');\n"],
+    ['typeof', 'export default typeof require;\n'],
+    ['require.resolve', "export default require.resolve('fs');\n"],
+    ['a value in an array', 'const é = 1;\nexport default [é, require];\n'],
+  ];
+
+  for (const [name, source] of freeRequires) {
+    it(`REQ-SCR-001 rejects a free require reference (${name}) with line and column`, async () => {
+      const diagnostics = await compileFails({ entry: { path: 'm.ts', source } });
+      expect(diagnostics).toEqual([
+        {
+          code: 'MAPPING_ERROR',
+          message: expect.stringContaining('require'),
+          file: 'm.ts',
+          ...positionOf(source, 'require'),
+        },
+      ]);
+    });
+  }
+
+  it('REQ-SCR-001 rejects a free require reference inside a lib module at its position', async () => {
+    const lib = "export const load = () => require?.('fs');\n";
+    const diagnostics = await compileFails({
+      entry: { path: 'm.ts', source: "import { load } from '@lib/a';\nexport default load;\n" },
+      libModules: { '@lib/a': lib },
+    });
+    expect(diagnostics).toEqual([
+      expect.objectContaining({ file: '@lib/a', ...positionOf(lib, 'require') }),
+    ]);
+  });
+
+  it('REQ-SCR-001 fails closed when the source spells the internal require marker', async () => {
+    const source = 'export default "__spur_free_require__";\n';
+    const [diagnostic] = await compileFails({ entry: { path: 'm.ts', source } });
+    expect(diagnostic).toMatchObject({ code: 'MAPPING_ERROR', file: 'm.ts', line: 1 });
+  });
+
+  it('REQ-SCR-001 allows a local binding named require', async () => {
+    const source = 'export default (require: (s: string) => string) => require("x");\n';
+    await compileOk({ entry: { path: 'm.ts', source } });
+  });
+
+  it('REQ-SCR-001 counts columns in UTF-16 code units, not UTF-8 bytes', async () => {
     const source = "const é = 'ü'; import x from 'lodash';\nexport default [é, x];\n";
     const [diagnostic] = await compileFails({ entry: { path: 'm.ts', source } });
     expect(diagnostic).toMatchObject(positionOf(source, "'lodash'"));
   });
 
-  it('REQ-SCR-001 rejects a non-literal dynamic import and require', async () => {
+  it('REQ-SCR-001 rejects a non-literal dynamic import', async () => {
+    const source = 'const n = String(1);\nexport const a = import(n);\n';
+    const diagnostics = await compileFails({ entry: { path: 'm.ts', source } });
+    expect(diagnostics).toEqual([expect.objectContaining(positionOf(source, 'import('))]);
+  });
+
+  it('REQ-SCR-001 rejects non-literal require calls, each at its position', async () => {
     const source =
-      'const n = String(1);\nexport const a = import(n);\nexport const b = require(n);\n';
+      'const n = String(1);\nexport const a = require(n);\nexport const b = require(n + 1);\n';
     const diagnostics = await compileFails({ entry: { path: 'm.ts', source } });
     expect(diagnostics.map((d) => [d.line, d.column])).toEqual([
-      [2, positionOf(source, 'import(').column],
+      [2, positionOf(source, 'require(').column],
       [3, positionOf(source, 'require(').column],
     ]);
+    expect(diagnostics[0]?.message).toContain('require is not available');
   });
 
   it('REQ-SCR-001 rejects a sub-path of the SDK', async () => {
     const source = "import x from '@spur/mapping-sdk/internal';\nexport default x;\n";
     const [diagnostic] = await compileFails({ entry: { path: 'm.ts', source } });
     expect(diagnostic?.message).toContain('@spur/mapping-sdk/internal');
+  });
+});
+
+describe('entry and lib modules stay separate', () => {
+  it('REQ-SCR-001 Q-217 hashes exactly the entry source when lib modules are supplied', async () => {
+    const result = await compileOk({ entry: { path: 'uses-lib.ts', source: usesLib }, libModules });
+    expect(result.sourceHash).toBe(createHash('sha256').update(usesLib, 'utf8').digest('hex'));
+  });
+
+  it('REQ-SCR-001 an entry path equal to a libModules key is CONFIG_INVALID, not compiled', async () => {
+    const input = {
+      entry: { path: '@lib/a', source: 'export default "ENTRY";\n' },
+      libModules: { '@lib/a': 'export default "LIB";\n' },
+    };
+    await expect(compileMapping(input)).rejects.toMatchObject({
+      code: 'CONFIG_INVALID',
+      message: expect.stringContaining('entry.path'),
+    });
+  });
+
+  it('REQ-SEC-007 a colliding 2 MB entry cannot bypass the size limit', async () => {
+    const input = {
+      entry: { path: '@lib/a', source: `export default 1;\n//${'x'.repeat(2_000_000)}` },
+      libModules: { '@lib/a': 'export default 2;\n' },
+    };
+    await expect(compileMapping(input)).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
+  });
+
+  it('REQ-SCR-001 an entry under an @lib/ path compiles its own source, not a lib module', async () => {
+    const result = await compileOk({
+      entry: {
+        path: '@lib/main',
+        source: "import b from '@lib/b';\nexport default ['ENTRY', b];\n",
+      },
+      libModules: { '@lib/b': 'export default "LIB";\n' },
+    });
+    expect(evaluate(result.compiledJs)).toEqual(['ENTRY', 'LIB']);
   });
 });
 

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
+import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import { SpurError } from '@spur/domain';
 import { type BuildFailure, build, type Message, type Plugin } from 'esbuild';
 import {
@@ -46,9 +47,19 @@ export interface CompileFailure {
 
 export type CompileResult = CompileSuccess | CompileFailure;
 
-// esbuild namespaces for the virtual files; nothing is read from disk.
-const SOURCE_NS = 'spur-source';
+// esbuild namespaces for the virtual files; nothing is read from disk. The entry and the lib
+// modules live in separate namespaces, so neither can stand in for the other.
+const ENTRY_NS = 'spur-entry';
+const LIB_NS = 'spur-lib';
 const SDK_NS = 'spur-sdk';
+const NAMESPACES = [ENTRY_NS, LIB_NS, SDK_NS];
+
+/**
+ * esbuild resolves only literal `require("x")` calls; `require?.("x")`, `const r = require` or
+ * `typeof require` pass through untouched. Every free `require` is therefore replaced by this
+ * marker and each marker in the output is reported at its source position.
+ */
+const FREE_REQUIRE_MARKER = '__spur_free_require__';
 
 /** The SDK module as the script sees it: the host binding, read from the ABI global. */
 const SDK_MODULE = `module.exports = globalThis.${SDK_BINDING_GLOBAL};\n`;
@@ -65,12 +76,12 @@ export function sourceHash(source: string): string {
  */
 export async function compileMapping(input: unknown): Promise<CompileResult> {
   const { entry, libModules = {} } = parseCompileInput(input);
-  const files = new Map<string, string>([[entry.path, entry.source]]);
-  for (const [specifier, source] of Object.entries(libModules)) files.set(specifier, source);
+  const libs = new Map<string, string>(Object.entries(libModules));
 
   // REQ-SEC-007: oversize files are rejected before esbuild sees them.
   const oversize: CompileDiagnostic[] = [];
-  for (const [file, source] of files) {
+  const all: Array<[string, string]> = [[entry.path, entry.source], ...libs];
+  for (const [file, source] of all) {
     const bytes = Buffer.byteLength(source, 'utf8');
     if (bytes > MAX_SOURCE_BYTES) {
       oversize.push(
@@ -99,13 +110,10 @@ export async function compileMapping(input: unknown): Promise<CompileResult> {
       logLevel: 'silent',
       // Imports that are kept for their side effects still go through the allowlist.
       tsconfigRaw: { compilerOptions: { verbatimModuleSyntax: true } },
-      // A non-literal `import(x)` or `require(x)` cannot be checked, so it is an error.
-      logOverride: {
-        'unsupported-dynamic-import': 'error',
-        'unsupported-require-call': 'error',
-        'unsupported-require-resolve': 'error',
-      },
-      plugins: [allowlistPlugin(entry.path, files)],
+      // A non-literal `import(x)` cannot be checked, so it is an error.
+      logOverride: { 'unsupported-dynamic-import': 'error' },
+      define: { require: FREE_REQUIRE_MARKER },
+      plugins: [allowlistPlugin(entry, libs)],
     });
   } catch (error) {
     if (isBuildFailure(error)) {
@@ -120,6 +128,8 @@ export async function compileMapping(input: unknown): Promise<CompileResult> {
   if (js === undefined || map === undefined) {
     throw new SpurError('INTERNAL', 'The mapping compiler produced no script or source map');
   }
+  const requires = freeRequireDiagnostics(js.text, map.text, entry, libs);
+  if (requires.length > 0) return { ok: false, diagnostics: requires };
   return {
     ok: true,
     compiledJs: js.text,
@@ -130,31 +140,32 @@ export async function compileMapping(input: unknown): Promise<CompileResult> {
   };
 }
 
-function allowlistPlugin(entryPath: string, files: ReadonlyMap<string, string>): Plugin {
+function allowlistPlugin(entry: MappingFile, libs: ReadonlyMap<string, string>): Plugin {
   return {
     name: 'spur-import-allowlist',
     setup(b) {
       b.onResolve({ filter: /.*/ }, (args) => {
-        if (args.kind === 'entry-point') return { path: entryPath, namespace: SOURCE_NS };
+        if (args.kind === 'entry-point') return { path: entry.path, namespace: ENTRY_NS };
         const specifier = args.path;
         if (args.kind === 'dynamic-import') {
           return refuse(`Dynamic import("${specifier}") is not allowed in a mapping`);
         }
-        if (args.kind === 'require-call' || args.kind === 'require-resolve') {
-          return refuse(`require("${specifier}") is not allowed in a mapping`);
-        }
-        const lib = resolveLibSpecifier(specifier, args.importer);
         if (specifier === SDK_SPECIFIER) return { path: SDK_SPECIFIER, namespace: SDK_NS };
+        const lib = resolveLibSpecifier(specifier, args.importer, args.namespace);
         if (lib !== undefined) {
-          if (files.has(lib) && lib !== entryPath) return { path: lib, namespace: SOURCE_NS };
+          if (libs.has(lib)) return { path: lib, namespace: LIB_NS };
           return refuse(`Module "${lib}" is not among the supplied ${LIB_PREFIX}* modules`);
         }
         return refuse(
           `Import of "${specifier}" is not allowed; a mapping may import only ${SDK_SPECIFIER} and ${LIB_PREFIX}* modules`,
         );
       });
-      b.onLoad({ filter: /.*/, namespace: SOURCE_NS }, (args) => ({
-        contents: files.get(args.path) ?? '',
+      b.onLoad({ filter: /.*/, namespace: ENTRY_NS }, () => ({
+        contents: entry.source,
+        loader: 'ts',
+      }));
+      b.onLoad({ filter: /.*/, namespace: LIB_NS }, (args) => ({
+        contents: libs.get(args.path) ?? '',
         loader: 'ts',
       }));
       b.onLoad({ filter: /.*/, namespace: SDK_NS }, () => ({ contents: SDK_MODULE, loader: 'js' }));
@@ -162,16 +173,59 @@ function allowlistPlugin(entryPath: string, files: ReadonlyMap<string, string>):
   };
 }
 
+interface MappingFile {
+  path: string;
+  source: string;
+}
+
 /**
  * The `@lib/*` module a specifier names: an `@lib/` specifier itself, or a relative path from
  * inside a lib module that stays under `@lib/`. Anything else is undefined.
  */
-function resolveLibSpecifier(specifier: string, importer: string): string | undefined {
+function resolveLibSpecifier(
+  specifier: string,
+  importer: string,
+  namespace: string,
+): string | undefined {
   if (specifier.startsWith(LIB_PREFIX)) return specifier;
   const relative = specifier.startsWith('./') || specifier.startsWith('../');
-  if (!relative || !importer.startsWith(LIB_PREFIX)) return undefined;
+  if (!relative || namespace !== LIB_NS) return undefined;
   const joined = posix.join(posix.dirname(importer), specifier).replace(/\.(ts|js)$/, '');
   return joined.startsWith(LIB_PREFIX) ? joined : undefined;
+}
+
+const LITERAL_REQUIRE = /^require\s*\(\s*(['"`])([^'"`]*)\1\s*\)/;
+
+/**
+ * One diagnostic per free `require` reference, found through the marker in the output and mapped
+ * back through the source map. A marker that cannot be placed is still reported (fail closed).
+ */
+function freeRequireDiagnostics(
+  js: string,
+  sourceMap: string,
+  entry: MappingFile,
+  libs: ReadonlyMap<string, string>,
+): CompileDiagnostic[] {
+  const diagnostics: CompileDiagnostic[] = [];
+  const map = new TraceMap(sourceMap);
+  js.split('\n').forEach((text, index) => {
+    for (let at = text.indexOf(FREE_REQUIRE_MARKER); at >= 0; ) {
+      const original = originalPositionFor(map, { line: index + 1, column: at });
+      const file = original.source === null ? entry.path : stripNamespace(original.source);
+      const line = original.line ?? 1;
+      const column = original.column ?? 0;
+      const source = file === entry.path ? entry.source : (libs.get(file) ?? '');
+      const rest = (source.split('\n')[line - 1] ?? '').slice(column);
+      const literal = LITERAL_REQUIRE.exec(rest);
+      const message =
+        literal === null
+          ? 'require is not available in a mapping; import @lib/* modules instead'
+          : `require("${literal[2]}") is not allowed in a mapping`;
+      diagnostics.push(diagnostic(file, line, column + 1, message));
+      at = text.indexOf(FREE_REQUIRE_MARKER, at + FREE_REQUIRE_MARKER.length);
+    }
+  });
+  return diagnostics;
 }
 
 const refuse = (text: string) => ({ errors: [{ text }] });
@@ -190,13 +244,13 @@ function diagnostic(file: string, line: number, column: number, message: string)
 
 /** esbuild file names carry the namespace: `spur-source:mapping.ts`. */
 function stripNamespace(file: string): string {
-  for (const ns of [SOURCE_NS, SDK_NS]) {
+  for (const ns of NAMESPACES) {
     if (file.startsWith(`${ns}:`)) return file.slice(ns.length + 1);
   }
   return file;
 }
 
-/** esbuild columns are 0-based UTF-8 byte offsets; diagnostics use 1-based characters. */
+/** esbuild columns are 0-based UTF-8 byte offsets; diagnostics use 1-based UTF-16 code units. */
 function characterColumn(lineText: string, byteColumn: number): number {
   const prefix = Buffer.from(lineText, 'utf8').subarray(0, byteColumn).toString('utf8');
   return prefix.length + 1;

@@ -16,7 +16,8 @@ const result = await compileMapping({
 if (result.ok) {
   // result.compiledJs, result.sourceMap, result.sdkVersion, result.sourceHash, result.warnings
 } else {
-  // result.diagnostics: [{ code: 'MAPPING_ERROR', message, file, line, column }], 1-based
+  // result.diagnostics: [{ code: 'MAPPING_ERROR', message, file, line, column }], 1-based,
+  // columns in UTF-16 code units
 }
 ```
 
@@ -36,7 +37,12 @@ if (result.ok) {
 | `@lib/<name>` | Bundled from `libModules`; a missing module is a diagnostic at the import. |
 | Relative path inside a lib module that stays under `@lib/` | Bundled, as the `@lib/` module it names. |
 | Anything else: bare packages, `node:` and Node built-ins, relative paths from the entry, URLs | Diagnostic at the import. |
-| `import(...)`, `require(...)` (literal or not) | Diagnostic at the call. |
+| `import(...)` (literal or not) | Diagnostic at the call. |
+| Any free reference to `require`: calls, `require?.()`, `require.resolve`, `typeof require`, aliases | Diagnostic at the reference. A local binding named `require` is fine. |
+
+`libModules` keys are `@lib/` followed by one or more segments of letters, digits, `_`, `-` and
+`.`, none starting with `.` (so no `.` or `..` segments). The entry `path` must not equal a
+`libModules` key; the entry and the lib modules are kept apart either way.
 
 Imports are kept as written (`verbatimModuleSyntax`), so an unused or side-effect import is still
 checked. Use `import type` for SDK types. Only `MAX_SOURCE_BYTES` (1,048,576 UTF-8 bytes) per file
@@ -66,3 +72,5 @@ The compiled script is a classic script (not a module) with no runtime requireme
   `location`.
 
 File names in diagnostics and source maps are the entry `path` and the `@lib/<name>` specifiers.
+Lines and columns, in diagnostics and in mapped locations, are 1-based; columns count UTF-16 code
+units (as JavaScript strings and Monaco do), not bytes or code points.
