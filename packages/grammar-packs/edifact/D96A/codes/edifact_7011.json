@@ -1,0 +1,40 @@
+{
+  "code": "edifact_7011",
+  "name": "Article availability, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "New, announcement only"
+    },
+    "2": {
+      "meaning": "New, available"
+    },
+    "3": {
+      "meaning": "Obsolete"
+    },
+    "4": {
+      "meaning": "Prototype"
+    },
+    "5": {
+      "meaning": "Commodity"
+    },
+    "6": {
+      "meaning": "Special"
+    },
+    "7": {
+      "meaning": "Temporarily out"
+    },
+    "8": {
+      "meaning": "Manufacture out"
+    },
+    "9": {
+      "meaning": "Discontinued"
+    },
+    "10": {
+      "meaning": "Seasonally available only"
+    },
+    "11": {
+      "meaning": "Deletion, announcement only"
+    }
+  }
+}

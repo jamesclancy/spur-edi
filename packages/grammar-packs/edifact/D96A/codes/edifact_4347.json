@@ -1,0 +1,31 @@
+{
+  "code": "edifact_4347",
+  "name": "Product id. function qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Additional identification"
+    },
+    "2": {
+      "meaning": "Identification for potential substitution"
+    },
+    "3": {
+      "meaning": "Substituted by"
+    },
+    "4": {
+      "meaning": "Substituted for"
+    },
+    "5": {
+      "meaning": "Product identification"
+    },
+    "6": {
+      "meaning": "Successor product id"
+    },
+    "7": {
+      "meaning": "Predecessor product id"
+    },
+    "8": {
+      "meaning": "Expired/out of production"
+    }
+  }
+}

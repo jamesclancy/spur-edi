@@ -1,0 +1,100 @@
+{
+  "code": "edifact_6069",
+  "name": "Control qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Algebraic total of the quantity values in line items in a message"
+    },
+    "2": {
+      "meaning": "Number of line items in message"
+    },
+    "3": {
+      "meaning": "Number of line and sub items in message"
+    },
+    "4": {
+      "meaning": "Number of invoice lines"
+    },
+    "5": {
+      "meaning": "Number of Customs item detail lines"
+    },
+    "6": {
+      "meaning": "Number of Customs entries"
+    },
+    "7": {
+      "meaning": "Total gross weight"
+    },
+    "8": {
+      "meaning": "Total pieces"
+    },
+    "9": {
+      "meaning": "Total number of ULD (Unit Load Device)"
+    },
+    "10": {
+      "meaning": "Total number of consignments"
+    },
+    "11": {
+      "meaning": "Total number of packages"
+    },
+    "12": {
+      "meaning": "Invoice total amount"
+    },
+    "13": {
+      "meaning": "Number of loading lists"
+    },
+    "14": {
+      "meaning": "Number of Customs commercial detail lines"
+    },
+    "15": {
+      "meaning": "Total consignment, cube"
+    },
+    "16": {
+      "meaning": "Total number of equipment"
+    },
+    "17": {
+      "meaning": "Declared total Customs value"
+    },
+    "18": {
+      "meaning": "Total reported quantity in net weight"
+    },
+    "19": {
+      "meaning": "Total reported quantity in supplementary units"
+    },
+    "20": {
+      "meaning": "Total reported invoice(s) value"
+    },
+    "21": {
+      "meaning": "Total reported ancillary costs"
+    },
+    "22": {
+      "meaning": "Total reported statistical value"
+    },
+    "23": {
+      "meaning": "Total ordered quantity"
+    },
+    "24": {
+      "meaning": "Number of orders referenced in this message"
+    },
+    "25": {
+      "meaning": "Number of rejected order lines"
+    },
+    "26": {
+      "meaning": "Total gross measurement/cube"
+    },
+    "27": {
+      "meaning": "Total number of credit items given for control purposes"
+    },
+    "28": {
+      "meaning": "Total number of debit items given for control purposes"
+    },
+    "29": {
+      "meaning": "Total net weight of consignment"
+    },
+    "30": {
+      "meaning": "Total number of empty containers"
+    },
+    "31": {
+      "meaning": "Number of messages"
+    }
+  }
+}

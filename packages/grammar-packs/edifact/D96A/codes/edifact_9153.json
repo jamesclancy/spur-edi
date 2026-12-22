@@ -1,0 +1,16 @@
+{
+  "code": "edifact_9153",
+  "name": "Simple data element character representation, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Alphabetic"
+    },
+    "2": {
+      "meaning": "Alphanumeric"
+    },
+    "3": {
+      "meaning": "Numeric"
+    }
+  }
+}

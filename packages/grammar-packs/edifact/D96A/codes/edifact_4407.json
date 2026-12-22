@@ -1,0 +1,13 @@
+{
+  "code": "edifact_4407",
+  "name": "Sample process status, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "In process specimen"
+    },
+    "2": {
+      "meaning": "Finished product specimen"
+    }
+  }
+}

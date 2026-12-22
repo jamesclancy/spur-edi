@@ -1,0 +1,10 @@
+{
+  "code": "edifact_4463",
+  "name": "Intra-company payment, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Intra-company payment"
+    }
+  }
+}

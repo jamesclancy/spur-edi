@@ -1,0 +1,259 @@
+{
+  "code": "edifact_5387",
+  "name": "Price type qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "AAA": {
+      "meaning": "Reference price"
+    },
+    "AAB": {
+      "meaning": "Price includes tax"
+    },
+    "AAC": {
+      "meaning": "Buyer suggested retail price"
+    },
+    "AAD": {
+      "meaning": "Ocean charges rate"
+    },
+    "AAE": {
+      "meaning": "Not subject to fluctuation"
+    },
+    "AAF": {
+      "meaning": "Subject to escalation"
+    },
+    "AAG": {
+      "meaning": "Subject to price adjustment"
+    },
+    "AAH": {
+      "meaning": "Subject to escalation and price adjustment"
+    },
+    "AAI": {
+      "meaning": "Fluctuation conditions not specified"
+    },
+    "AAJ": {
+      "meaning": "All in price"
+    },
+    "AAK": {
+      "meaning": "New price"
+    },
+    "AAL": {
+      "meaning": "Old price"
+    },
+    "AAM": {
+      "meaning": "Per week"
+    },
+    "AAN": {
+      "meaning": "Price on application"
+    },
+    "AAO": {
+      "meaning": "Unpacked price"
+    },
+    "AAP": {
+      "meaning": "Trade price"
+    },
+    "AAQ": {
+      "meaning": "Firm price"
+    },
+    "AAR": {
+      "meaning": "Material share of item price"
+    },
+    "AAS": {
+      "meaning": "Labour share of item price"
+    },
+    "AAT": {
+      "meaning": "Transport share of item price"
+    },
+    "AAU": {
+      "meaning": "Packing share of item price"
+    },
+    "AAV": {
+      "meaning": "Tooling share of item price"
+    },
+    "AAW": {
+      "meaning": "Temporary vehicle charge"
+    },
+    "AAX": {
+      "meaning": "Price component due to interest"
+    },
+    "AAY": {
+      "meaning": "Price component due to management services"
+    },
+    "AAZ": {
+      "meaning": "Price component due to maintenance"
+    },
+    "ABA": {
+      "meaning": "Individual buyer price"
+    },
+    "ABB": {
+      "meaning": "Group buying price"
+    },
+    "ABC": {
+      "meaning": "Group member buying price"
+    },
+    "ABD": {
+      "meaning": "Pre-payment price"
+    },
+    "ABE": {
+      "meaning": "Retail price - excluding taxes"
+    },
+    "ABF": {
+      "meaning": "Suggested retail price - excluding taxes"
+    },
+    "AI": {
+      "meaning": "Active ingredient"
+    },
+    "ALT": {
+      "meaning": "Alternate price"
+    },
+    "AP": {
+      "meaning": "Advice price"
+    },
+    "BR": {
+      "meaning": "Broker price"
+    },
+    "CAT": {
+      "meaning": "Catalogue price"
+    },
+    "CDV": {
+      "meaning": "Current domestic value"
+    },
+    "CON": {
+      "meaning": "Contract price"
+    },
+    "CP": {
+      "meaning": "Current price"
+    },
+    "CU": {
+      "meaning": "Consumer unit"
+    },
+    "CUP": {
+      "meaning": "Confirmed unit price"
+    },
+    "CUS": {
+      "meaning": "Declared customs unit value"
+    },
+    "DAP": {
+      "meaning": "Dealer adjusted price"
+    },
+    "DIS": {
+      "meaning": "Distributor price"
+    },
+    "DPR": {
+      "meaning": "Discount price"
+    },
+    "DR": {
+      "meaning": "Dealer price"
+    },
+    "DSC": {
+      "meaning": "Discount amount allowed"
+    },
+    "EC": {
+      "meaning": "ECSC price"
+    },
+    "ES": {
+      "meaning": "Estimated price"
+    },
+    "EUP": {
+      "meaning": "Expected unit price"
+    },
+    "FCR": {
+      "meaning": "Freight/charge rate"
+    },
+    "GRP": {
+      "meaning": "Gross unit price"
+    },
+    "INV": {
+      "meaning": "Invoice price"
+    },
+    "LBL": {
+      "meaning": "Labelling price"
+    },
+    "MAX": {
+      "meaning": "Maximum order quantity price"
+    },
+    "MIN": {
+      "meaning": "Minimum order quantity price"
+    },
+    "MNR": {
+      "meaning": "Minimum release quantity price"
+    },
+    "MSR": {
+      "meaning": "Manufacturer's suggested retail"
+    },
+    "MXR": {
+      "meaning": "Maximum release quantity price"
+    },
+    "NE": {
+      "meaning": "Not-to-exceed price"
+    },
+    "NQT": {
+      "meaning": "No quote"
+    },
+    "NTP": {
+      "meaning": "Net unit price"
+    },
+    "NW": {
+      "meaning": "Net weight"
+    },
+    "OCR": {
+      "meaning": "Ocean charges rate"
+    },
+    "OFR": {
+      "meaning": "Ocean freight rate"
+    },
+    "PAQ": {
+      "meaning": "Price break quantity(s)"
+    },
+    "PBQ": {
+      "meaning": "Unit price beginning quantity"
+    },
+    "PPD": {
+      "meaning": "Prepaid freight charges"
+    },
+    "PPR": {
+      "meaning": "Provisional price"
+    },
+    "PRO": {
+      "meaning": "Producer's price"
+    },
+    "PRP": {
+      "meaning": "Promotional price"
+    },
+    "PW": {
+      "meaning": "Gross weight"
+    },
+    "QTE": {
+      "meaning": "Quote price"
+    },
+    "RES": {
+      "meaning": "Resale price"
+    },
+    "RTP": {
+      "meaning": "Retail price"
+    },
+    "SHD": {
+      "meaning": "Ship and debit"
+    },
+    "SRP": {
+      "meaning": "Suggested retail price"
+    },
+    "SW": {
+      "meaning": "Gross weight without wooden pallets"
+    },
+    "TB": {
+      "meaning": "To be negotiated"
+    },
+    "TRF": {
+      "meaning": "Transfer"
+    },
+    "TU": {
+      "meaning": "Traded unit"
+    },
+    "TW": {
+      "meaning": "Theoretical weight"
+    },
+    "WH": {
+      "meaning": "Wholesale price"
+    }
+  }
+}

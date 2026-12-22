@@ -1,0 +1,142 @@
+{
+  "code": "edifact_4295",
+  "name": "Change reason, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "AA": {
+      "meaning": "Member attribute change"
+    },
+    "AB": {
+      "meaning": "Abroad"
+    },
+    "AC": {
+      "meaning": "Member category change"
+    },
+    "AD": {
+      "meaning": "Death"
+    },
+    "AE": {
+      "meaning": "Disability"
+    },
+    "AF": {
+      "meaning": "Early retirement"
+    },
+    "AG": {
+      "meaning": "Hardship"
+    },
+    "AH": {
+      "meaning": "Ill health"
+    },
+    "AI": {
+      "meaning": "Leaving employer"
+    },
+    "AJ": {
+      "meaning": "Leaving industry"
+    },
+    "AK": {
+      "meaning": "Level/rate table change"
+    },
+    "AL": {
+      "meaning": "Normal retirement"
+    },
+    "AM": {
+      "meaning": "Other"
+    },
+    "AN": {
+      "meaning": "Retrenchment"
+    },
+    "AO": {
+      "meaning": "Resignation"
+    },
+    "AP": {
+      "meaning": "Member status change"
+    },
+    "AQ": {
+      "meaning": "Alternate quantity and unit of measurement"
+    },
+    "AR": {
+      "meaning": "Article out of assortment for particular company"
+    },
+    "AS": {
+      "meaning": "Article out of assortment"
+    },
+    "AT": {
+      "meaning": "Item not ordered"
+    },
+    "AU": {
+      "meaning": "No delivery due to outstanding payments"
+    },
+    "AV": {
+      "meaning": "Out of inventory"
+    },
+    "BD": {
+      "meaning": "Blueprint deviation"
+    },
+    "BQ": {
+      "meaning": "Balancing quantity"
+    },
+    "DC": {
+      "meaning": "Date change"
+    },
+    "EV": {
+      "meaning": "Estimated quantity"
+    },
+    "GU": {
+      "meaning": "Gross volume per pack and unit of measure"
+    },
+    "GW": {
+      "meaning": "Gross weight per pack"
+    },
+    "LD": {
+      "meaning": "Length difference"
+    },
+    "MC": {
+      "meaning": "Pack/size measure difference"
+    },
+    "PC": {
+      "meaning": "Pack difference"
+    },
+    "PD": {
+      "meaning": "Pack dimension difference"
+    },
+    "PQ": {
+      "meaning": "Pack quantity"
+    },
+    "PS": {
+      "meaning": "Product/services ID change"
+    },
+    "PW": {
+      "meaning": "Pack weight difference"
+    },
+    "PZ": {
+      "meaning": "Pack size difference"
+    },
+    "QO": {
+      "meaning": "Quantity ordered"
+    },
+    "QP": {
+      "meaning": "Quantity based on price qualifier"
+    },
+    "QT": {
+      "meaning": "Quantity price break"
+    },
+    "SC": {
+      "meaning": "Size difference"
+    },
+    "UM": {
+      "meaning": "Unit of measure difference"
+    },
+    "UP": {
+      "meaning": "Unit price"
+    },
+    "WD": {
+      "meaning": "Width difference"
+    },
+    "WO": {
+      "meaning": "Weight qualifier/gross weight per package"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "code": "edifact_5013",
+  "name": "Index qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Project"
+    },
+    "2": {
+      "meaning": "Group"
+    },
+    "3": {
+      "meaning": "Alternative"
+    }
+  }
+}

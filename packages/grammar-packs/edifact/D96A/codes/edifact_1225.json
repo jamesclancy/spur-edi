@@ -1,0 +1,169 @@
+{
+  "code": "edifact_1225",
+  "name": "Message function, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Cancellation"
+    },
+    "2": {
+      "meaning": "Addition"
+    },
+    "3": {
+      "meaning": "Deletion"
+    },
+    "4": {
+      "meaning": "Change"
+    },
+    "5": {
+      "meaning": "Replace"
+    },
+    "6": {
+      "meaning": "Confirmation"
+    },
+    "7": {
+      "meaning": "Duplicate"
+    },
+    "8": {
+      "meaning": "Status"
+    },
+    "9": {
+      "meaning": "Original"
+    },
+    "10": {
+      "meaning": "Not found"
+    },
+    "11": {
+      "meaning": "Response"
+    },
+    "12": {
+      "meaning": "Not processed"
+    },
+    "13": {
+      "meaning": "Request"
+    },
+    "14": {
+      "meaning": "Advance notification"
+    },
+    "15": {
+      "meaning": "Reminder"
+    },
+    "16": {
+      "meaning": "Proposal"
+    },
+    "17": {
+      "meaning": "Cancel, to be reissued"
+    },
+    "18": {
+      "meaning": "Reissue"
+    },
+    "19": {
+      "meaning": "Seller initiated change"
+    },
+    "20": {
+      "meaning": "Replace heading section only"
+    },
+    "21": {
+      "meaning": "Replace item detail and summary only"
+    },
+    "22": {
+      "meaning": "Final transmission"
+    },
+    "23": {
+      "meaning": "Transaction on hold"
+    },
+    "24": {
+      "meaning": "Delivery instruction"
+    },
+    "25": {
+      "meaning": "Forecast"
+    },
+    "26": {
+      "meaning": "Delivery instruction and forecast"
+    },
+    "27": {
+      "meaning": "Not accepted"
+    },
+    "28": {
+      "meaning": "Accepted, with amendment in heading section"
+    },
+    "29": {
+      "meaning": "Accepted without amendment"
+    },
+    "30": {
+      "meaning": "Accepted, with amendment in detail section"
+    },
+    "31": {
+      "meaning": "Copy"
+    },
+    "32": {
+      "meaning": "Approval"
+    },
+    "33": {
+      "meaning": "Change in heading section"
+    },
+    "34": {
+      "meaning": "Accepted with amendment"
+    },
+    "35": {
+      "meaning": "Retransmission"
+    },
+    "36": {
+      "meaning": "Change in detail section"
+    },
+    "37": {
+      "meaning": "Reversal of a debit"
+    },
+    "38": {
+      "meaning": "Reversal of a credit"
+    },
+    "39": {
+      "meaning": "Reversal for cancellation"
+    },
+    "40": {
+      "meaning": "Request for deletion"
+    },
+    "41": {
+      "meaning": "Finishing/closing order"
+    },
+    "42": {
+      "meaning": "Confirmation via specific means"
+    },
+    "43": {
+      "meaning": "Additional transmission"
+    },
+    "44": {
+      "meaning": "Accepted without reserves"
+    },
+    "45": {
+      "meaning": "Accepted with reserves"
+    },
+    "46": {
+      "meaning": "Provisional"
+    },
+    "47": {
+      "meaning": "Definitive"
+    },
+    "48": {
+      "meaning": "Accepted, contents rejected"
+    },
+    "49": {
+      "meaning": "Settled dispute"
+    },
+    "50": {
+      "meaning": "Withdraw"
+    },
+    "51": {
+      "meaning": "Authorisation"
+    },
+    "52": {
+      "meaning": "Proposed amendment"
+    },
+    "53": {
+      "meaning": "Test"
+    },
+    "54": {
+      "meaning": "Extract"
+    }
+  }
+}

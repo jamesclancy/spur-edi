@@ -1,0 +1,115 @@
+{
+  "code": "edifact_4401",
+  "name": "Instruction, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "AA": {
+      "meaning": "Send credit note"
+    },
+    "AB": {
+      "meaning": "Change invoice"
+    },
+    "AD": {
+      "meaning": "Advise"
+    },
+    "AE": {
+      "meaning": "Change invoice"
+    },
+    "AF": {
+      "meaning": "Stop delivery process"
+    },
+    "AG": {
+      "meaning": "Send replacement"
+    },
+    "AH": {
+      "meaning": "Pick-up"
+    },
+    "AI": {
+      "meaning": "Advise by telecommunication"
+    },
+    "AJ": {
+      "meaning": "Advise by fax"
+    },
+    "AK": {
+      "meaning": "By registered airmail"
+    },
+    "AL": {
+      "meaning": "By registered airmail in one set"
+    },
+    "AM": {
+      "meaning": "By registered airmail in two sets"
+    },
+    "AP": {
+      "meaning": "Advise by phone"
+    },
+    "AT": {
+      "meaning": "Advise by telex"
+    },
+    "CO": {
+      "meaning": "Convert"
+    },
+    "DA": {
+      "meaning": "Without"
+    },
+    "DB": {
+      "meaning": "May add"
+    },
+    "DC": {
+      "meaning": "Confirm"
+    },
+    "DD": {
+      "meaning": "By registered mail"
+    },
+    "DE": {
+      "meaning": "By courier service"
+    },
+    "DF": {
+      "meaning": "By teletransmission"
+    },
+    "DG": {
+      "meaning": "Preadvice by teletransmission"
+    },
+    "DH": {
+      "meaning": "By courier service in one set"
+    },
+    "DI": {
+      "meaning": "By courier service in two sets"
+    },
+    "DJ": {
+      "meaning": "By registered mail in one set"
+    },
+    "DK": {
+      "meaning": "By registered mail in two sets"
+    },
+    "DN": {
+      "meaning": "Per teletransmission"
+    },
+    "DO": {
+      "meaning": "Advise beneficiary by phone"
+    },
+    "DP": {
+      "meaning": "Late presentation of documents within D/C validity acceptable"
+    },
+    "EI": {
+      "meaning": "EDI"
+    },
+    "EM": {
+      "meaning": "Electronic mail"
+    },
+    "EX": {
+      "meaning": "Expedite"
+    },
+    "QC": {
+      "meaning": "Quality control held"
+    },
+    "QE": {
+      "meaning": "Quality control embargo"
+    },
+    "RL": {
+      "meaning": "Released"
+    },
+    "SW": {
+      "meaning": "S.W.I.F.T."
+    }
+  }
+}

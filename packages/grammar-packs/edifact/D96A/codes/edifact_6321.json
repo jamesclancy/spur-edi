@@ -1,0 +1,40 @@
+{
+  "code": "edifact_6321",
+  "name": "Measurement significance, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "3": {
+      "meaning": "Approximately"
+    },
+    "4": {
+      "meaning": "Equal to"
+    },
+    "5": {
+      "meaning": "Greater than or equal to"
+    },
+    "6": {
+      "meaning": "Greater than"
+    },
+    "7": {
+      "meaning": "Less than"
+    },
+    "8": {
+      "meaning": "Less than or equal to"
+    },
+    "10": {
+      "meaning": "Not equal to"
+    },
+    "11": {
+      "meaning": "Trace"
+    },
+    "12": {
+      "meaning": "True value"
+    },
+    "13": {
+      "meaning": "Observed value"
+    },
+    "15": {
+      "meaning": "Out of range"
+    }
+  }
+}

@@ -1,0 +1,202 @@
+{
+  "code": "edifact_4461",
+  "name": "Payment means, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Instrument not defined"
+    },
+    "2": {
+      "meaning": "Automated clearing house credit"
+    },
+    "3": {
+      "meaning": "Automated clearing house debit"
+    },
+    "4": {
+      "meaning": "ACH demand debit reversal"
+    },
+    "5": {
+      "meaning": "ACH demand credit reversal"
+    },
+    "6": {
+      "meaning": "ACH demand credit"
+    },
+    "7": {
+      "meaning": "ACH demand debit"
+    },
+    "8": {
+      "meaning": "Hold"
+    },
+    "9": {
+      "meaning": "National or regional clearing"
+    },
+    "10": {
+      "meaning": "In cash"
+    },
+    "11": {
+      "meaning": "ACH savings credit reversal"
+    },
+    "12": {
+      "meaning": "ACH savings debit reversal"
+    },
+    "13": {
+      "meaning": "ACH savings credit"
+    },
+    "14": {
+      "meaning": "ACH savings debit"
+    },
+    "15": {
+      "meaning": "Bookentry credit"
+    },
+    "16": {
+      "meaning": "Bookentry debit"
+    },
+    "17": {
+      "meaning": "ACH demand cash concentration/disbursement (CCD) credit"
+    },
+    "18": {
+      "meaning": "ACH demand cash concentration/disbursement (CCD) debit"
+    },
+    "19": {
+      "meaning": "ACH demand corporate trade payment (CTP) credit"
+    },
+    "20": {
+      "meaning": "Cheque"
+    },
+    "21": {
+      "meaning": "Banker's draft"
+    },
+    "22": {
+      "meaning": "Certified banker's draft"
+    },
+    "23": {
+      "meaning": "Bank cheque (issued by a banking or similar establishment)"
+    },
+    "25": {
+      "meaning": "Certified cheque"
+    },
+    "26": {
+      "meaning": "Local cheque"
+    },
+    "27": {
+      "meaning": "ACH demand corporate trade payment (CTP) debit"
+    },
+    "28": {
+      "meaning": "ACH demand corporate trade exchange (CTX) credit"
+    },
+    "29": {
+      "meaning": "ACH demand corporate trade exchange (CTX) debit"
+    },
+    "30": {
+      "meaning": "Credit transfer"
+    },
+    "31": {
+      "meaning": "Debit transfer"
+    },
+    "32": {
+      "meaning": "ACH demand cash concentration/disbursement plus (CCD+) credit"
+    },
+    "33": {
+      "meaning": "ACH demand cash concentration/disbursement plus (CCD+) debit"
+    },
+    "34": {
+      "meaning": "ACH prearranged payment and deposit (PPD)"
+    },
+    "35": {
+      "meaning": "ACH savings cash concentration/disbursement (CCD) credit"
+    },
+    "36": {
+      "meaning": "ACH savings cash concentration/disbursement (CCD) debit"
+    },
+    "37": {
+      "meaning": "ACH savings corporate trade payment (CTP) credit"
+    },
+    "38": {
+      "meaning": "ACH savings corporate trade payment (CTP) debit"
+    },
+    "39": {
+      "meaning": "ACH savings corporate trade exchange (CTX) credit"
+    },
+    "40": {
+      "meaning": "ACH savings corporate trade exchange (CTX) debit"
+    },
+    "41": {
+      "meaning": "ACH savings cash concentration/disbursement plus (CCD+) credit"
+    },
+    "42": {
+      "meaning": "Payment to bank account"
+    },
+    "43": {
+      "meaning": "ACH savings cash concentration/disbursement plus (CCD+) debit"
+    },
+    "50": {
+      "meaning": "Payment by postgiro"
+    },
+    "60": {
+      "meaning": "Promissory note"
+    },
+    "61": {
+      "meaning": "Promissory note signed by the debtor"
+    },
+    "62": {
+      "meaning": "Promissory note signed by the debtor and endorsed by a bank"
+    },
+    "63": {
+      "meaning": "Promissory note signed by the debtor and endorsed by a third party"
+    },
+    "64": {
+      "meaning": "Promissory note signed by a bank"
+    },
+    "65": {
+      "meaning": "Promissory note signed by a bank and endorsed by another bank"
+    },
+    "66": {
+      "meaning": "Promissory note signed by a third party"
+    },
+    "67": {
+      "meaning": "Promissory note signed by a third party and endorsed by a bank"
+    },
+    "70": {
+      "meaning": "Bill drawn by the creditor on the debtor"
+    },
+    "74": {
+      "meaning": "Bill drawn by the creditor on a bank"
+    },
+    "75": {
+      "meaning": "Bill drawn by the creditor, endorsed by another bank"
+    },
+    "76": {
+      "meaning": "Bill drawn by the creditor on a bank and endorsed by a third party"
+    },
+    "77": {
+      "meaning": "Bill drawn by the creditor on a third party"
+    },
+    "78": {
+      "meaning": "Bill drawn by creditor on third party, accepted and endorsed by bank"
+    },
+    "91": {
+      "meaning": "Not transferable banker's draft"
+    },
+    "92": {
+      "meaning": "Not transferable local cheque"
+    },
+    "93": {
+      "meaning": "Reference giro"
+    },
+    "94": {
+      "meaning": "Urgent giro"
+    },
+    "95": {
+      "meaning": "Free format giro"
+    },
+    "96": {
+      "meaning": "Requested method for payment was not used"
+    },
+    "97": {
+      "meaning": "Clearing between partners"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

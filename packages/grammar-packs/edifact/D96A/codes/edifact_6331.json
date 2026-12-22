@@ -1,0 +1,40 @@
+{
+  "code": "edifact_6331",
+  "name": "Statistic type, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Mean average"
+    },
+    "2": {
+      "meaning": "Median"
+    },
+    "3": {
+      "meaning": "Estimate"
+    },
+    "4": {
+      "meaning": "Efficiency performance"
+    },
+    "5": {
+      "meaning": "Process capability upper"
+    },
+    "6": {
+      "meaning": "Process capability lower"
+    },
+    "7": {
+      "meaning": "Process capability CPK"
+    },
+    "8": {
+      "meaning": "Range average"
+    },
+    "9": {
+      "meaning": "Standard deviation"
+    },
+    "10": {
+      "meaning": "In limits"
+    },
+    "11": {
+      "meaning": "On gauge"
+    }
+  }
+}

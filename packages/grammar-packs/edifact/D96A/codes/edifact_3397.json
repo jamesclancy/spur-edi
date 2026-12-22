@@ -1,0 +1,22 @@
+{
+  "code": "edifact_3397",
+  "name": "Name status, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Name given at birth"
+    },
+    "2": {
+      "meaning": "Current name"
+    },
+    "3": {
+      "meaning": "Previous name"
+    },
+    "5": {
+      "meaning": "Checked"
+    },
+    "6": {
+      "meaning": "Not checked"
+    }
+  }
+}

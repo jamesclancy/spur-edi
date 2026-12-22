@@ -1,0 +1,205 @@
+{
+  "code": "edifact_4465",
+  "name": "Adjustment reason, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Agreed settlement"
+    },
+    "2": {
+      "meaning": "Below specification goods"
+    },
+    "3": {
+      "meaning": "Damaged goods"
+    },
+    "4": {
+      "meaning": "Short delivery"
+    },
+    "5": {
+      "meaning": "Price query"
+    },
+    "6": {
+      "meaning": "Proof of delivery required"
+    },
+    "7": {
+      "meaning": "Payment on account"
+    },
+    "8": {
+      "meaning": "Returnable container charge included"
+    },
+    "9": {
+      "meaning": "Invoice error"
+    },
+    "10": {
+      "meaning": "Costs for draft"
+    },
+    "11": {
+      "meaning": "Bank charges"
+    },
+    "12": {
+      "meaning": "Agent commission"
+    },
+    "13": {
+      "meaning": "Counter claim"
+    },
+    "14": {
+      "meaning": "Wrong delivery"
+    },
+    "15": {
+      "meaning": "Goods returned to agent"
+    },
+    "16": {
+      "meaning": "Goods partly returned"
+    },
+    "17": {
+      "meaning": "Transport damage"
+    },
+    "18": {
+      "meaning": "Goods on consignment"
+    },
+    "19": {
+      "meaning": "Trade discount"
+    },
+    "20": {
+      "meaning": "Discount for late delivery"
+    },
+    "21": {
+      "meaning": "Advertising costs"
+    },
+    "22": {
+      "meaning": "Customs duties"
+    },
+    "23": {
+      "meaning": "Telephone and postal costs"
+    },
+    "24": {
+      "meaning": "Repair costs"
+    },
+    "25": {
+      "meaning": "Attorney fees"
+    },
+    "26": {
+      "meaning": "Taxes"
+    },
+    "27": {
+      "meaning": "Reclaimed deduction"
+    },
+    "28": {
+      "meaning": "See separate advice"
+    },
+    "29": {
+      "meaning": "Buyer refused to take delivery"
+    },
+    "30": {
+      "meaning": "Direct payment to seller"
+    },
+    "31": {
+      "meaning": "Buyer disagrees with due date"
+    },
+    "32": {
+      "meaning": "Goods not delivered"
+    },
+    "33": {
+      "meaning": "Late delivery"
+    },
+    "34": {
+      "meaning": "Quoted as paid to you"
+    },
+    "35": {
+      "meaning": "Goods returned"
+    },
+    "36": {
+      "meaning": "Invoice not received"
+    },
+    "37": {
+      "meaning": "Credit note to debtor/not to us"
+    },
+    "38": {
+      "meaning": "Deducted bonus"
+    },
+    "39": {
+      "meaning": "Deducted discount"
+    },
+    "40": {
+      "meaning": "Deducted freight costs"
+    },
+    "41": {
+      "meaning": "Deduction against other invoices"
+    },
+    "42": {
+      "meaning": "Credit balance(s)"
+    },
+    "43": {
+      "meaning": "Reason unknown"
+    },
+    "44": {
+      "meaning": "Awaiting message from seller"
+    },
+    "45": {
+      "meaning": "Debit note to seller"
+    },
+    "46": {
+      "meaning": "Discount beyond terms"
+    },
+    "47": {
+      "meaning": "See buyer's letter"
+    },
+    "48": {
+      "meaning": "Allowance/charge error"
+    },
+    "49": {
+      "meaning": "Substitute product"
+    },
+    "50": {
+      "meaning": "Terms of sale error"
+    },
+    "51": {
+      "meaning": "Required data missing"
+    },
+    "52": {
+      "meaning": "Wrong invoice"
+    },
+    "53": {
+      "meaning": "Duplicate invoice"
+    },
+    "54": {
+      "meaning": "Weight error"
+    },
+    "55": {
+      "meaning": "Additional charge not authorized"
+    },
+    "56": {
+      "meaning": "Incorrect discount"
+    },
+    "57": {
+      "meaning": "Price change"
+    },
+    "58": {
+      "meaning": "Variation"
+    },
+    "59": {
+      "meaning": "Chargeback"
+    },
+    "60": {
+      "meaning": "Offset"
+    },
+    "61": {
+      "meaning": "Indirect payment"
+    },
+    "62": {
+      "meaning": "Financial reassignment"
+    },
+    "63": {
+      "meaning": "Reinstatement of chargeback/offset"
+    },
+    "64": {
+      "meaning": "Expecting new terms"
+    },
+    "65": {
+      "meaning": "Settlement to agent"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

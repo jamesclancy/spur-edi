@@ -1,0 +1,19 @@
+{
+  "code": "edifact_3477",
+  "name": "Address format, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Street name followed by number"
+    },
+    "2": {
+      "meaning": "Number, road type, road name in this sequence"
+    },
+    "3": {
+      "meaning": "Road type, road name, number in this sequence"
+    },
+    "4": {
+      "meaning": "Post office box"
+    }
+  }
+}
