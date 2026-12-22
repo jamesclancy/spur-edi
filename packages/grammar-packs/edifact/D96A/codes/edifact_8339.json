@@ -1,0 +1,16 @@
+{
+  "code": "edifact_8339",
+  "name": "Packing group, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Great danger"
+    },
+    "2": {
+      "meaning": "Medium danger"
+    },
+    "3": {
+      "meaning": "Minor danger"
+    }
+  }
+}

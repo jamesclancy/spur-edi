@@ -1,0 +1,25 @@
+{
+  "code": "edifact_4277",
+  "name": "Terms of payment identification",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Draft(s) drawn on issuing bank"
+    },
+    "2": {
+      "meaning": "Draft(s) drawn on advising bank"
+    },
+    "3": {
+      "meaning": "Draft(s) drawn on reimbursing bank"
+    },
+    "4": {
+      "meaning": "Draft(s) drawn on applicant"
+    },
+    "5": {
+      "meaning": "Draft(s) drawn on any other drawee"
+    },
+    "6": {
+      "meaning": "No drafts"
+    }
+  }
+}

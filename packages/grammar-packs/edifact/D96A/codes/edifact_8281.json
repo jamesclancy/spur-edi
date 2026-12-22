@@ -1,0 +1,13 @@
+{
+  "code": "edifact_8281",
+  "name": "Transport ownership, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Transport for the owner's account"
+    },
+    "2": {
+      "meaning": "Transport for another account"
+    }
+  }
+}

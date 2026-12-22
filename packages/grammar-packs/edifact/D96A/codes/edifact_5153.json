@@ -1,0 +1,139 @@
+{
+  "code": "edifact_5153",
+  "name": "Duty/tax/fee type, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "AAA": {
+      "meaning": "Petroleum tax"
+    },
+    "AAB": {
+      "meaning": "Provisional countervailing duty cash"
+    },
+    "AAC": {
+      "meaning": "Provisional countervailing duty bond"
+    },
+    "ADD": {
+      "meaning": "Anti-dumping duty"
+    },
+    "BOL": {
+      "meaning": "Stamp duty (Imposta di Bollo)"
+    },
+    "CAP": {
+      "meaning": "Agricultural levy"
+    },
+    "CAR": {
+      "meaning": "Car tax"
+    },
+    "COC": {
+      "meaning": "Paper consortium tax (Italy)"
+    },
+    "CST": {
+      "meaning": "Commodity specific tax"
+    },
+    "CUD": {
+      "meaning": "Customs duty"
+    },
+    "CVD": {
+      "meaning": "Countervailing duty"
+    },
+    "ENV": {
+      "meaning": "Environmental tax"
+    },
+    "EXC": {
+      "meaning": "Excise duty"
+    },
+    "EXP": {
+      "meaning": "Agricultural export rebate"
+    },
+    "FET": {
+      "meaning": "Federal excise tax"
+    },
+    "FRE": {
+      "meaning": "Free"
+    },
+    "GCN": {
+      "meaning": "General construction tax"
+    },
+    "GST": {
+      "meaning": "Goods and services tax"
+    },
+    "ILL": {
+      "meaning": "Illuminants tax"
+    },
+    "IMP": {
+      "meaning": "Import tax"
+    },
+    "IND": {
+      "meaning": "Individual tax"
+    },
+    "LAC": {
+      "meaning": "Business license fee"
+    },
+    "LCN": {
+      "meaning": "Local construction tax"
+    },
+    "LDP": {
+      "meaning": "Light dues payable"
+    },
+    "LOC": {
+      "meaning": "Local sales taxes"
+    },
+    "LST": {
+      "meaning": "Lust tax"
+    },
+    "MCA": {
+      "meaning": "Monetary compensatory amount"
+    },
+    "MCD": {
+      "meaning": "Miscellaneous cash deposit"
+    },
+    "OTH": {
+      "meaning": "Other taxes"
+    },
+    "PDB": {
+      "meaning": "Provisional duty bond"
+    },
+    "PDC": {
+      "meaning": "Provisional duty cash"
+    },
+    "PRF": {
+      "meaning": "Preference duty"
+    },
+    "SCN": {
+      "meaning": "Special construction tax"
+    },
+    "SSS": {
+      "meaning": "Shifted social securities"
+    },
+    "STT": {
+      "meaning": "State/provincial sales tax"
+    },
+    "SUP": {
+      "meaning": "Suspended duty"
+    },
+    "SUR": {
+      "meaning": "Surtax"
+    },
+    "SWT": {
+      "meaning": "Shifted wage tax"
+    },
+    "TAC": {
+      "meaning": "Alcohol mark tax"
+    },
+    "TOT": {
+      "meaning": "Total"
+    },
+    "TOX": {
+      "meaning": "Turnover tax"
+    },
+    "TTA": {
+      "meaning": "Tonnage taxes"
+    },
+    "VAD": {
+      "meaning": "Valuation deposit"
+    },
+    "VAT": {
+      "meaning": "Value added tax"
+    }
+  }
+}

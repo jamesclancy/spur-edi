@@ -1,0 +1,37 @@
+{
+  "code": "edifact_8393",
+  "name": "Returnable package load contents, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Loaded with empty 4-block for blocking purposes"
+    },
+    "2": {
+      "meaning": "Empty container with dunnage"
+    },
+    "3": {
+      "meaning": "Empty container"
+    },
+    "4": {
+      "meaning": "Loaded with production material"
+    },
+    "5": {
+      "meaning": "Mixed empty and loaded"
+    },
+    "6": {
+      "meaning": "Obsolete material"
+    },
+    "7": {
+      "meaning": "Loaded with excess returned production material"
+    },
+    "8": {
+      "meaning": "Loaded with rejected material"
+    },
+    "9": {
+      "meaning": "Service part obsolete container"
+    },
+    "10": {
+      "meaning": "Loaded with returned processed material"
+    }
+  }
+}

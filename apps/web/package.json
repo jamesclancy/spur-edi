@@ -6,7 +6,7 @@
   "license": "MIT",
   "description": "Spur console: Next.js App Router shell over the GraphQL API.",
   "scripts": {
-    "codegen": "graphql-codegen --config codegen.ts",
+    "codegen": "graphql-codegen --config codegen.ts && node scripts/emit-form-schemas.ts",
     "dev": "next dev --port 3000",
     "build": "next build",
     "start": "next start",
@@ -22,6 +22,7 @@
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-table": "catalog:",
     "@xyflow/react": "catalog:",
+    "cmdk": "catalog:",
     "iron-session": "catalog:",
     "monaco-editor": "catalog:",
     "monaco-yaml": "catalog:",
@@ -29,6 +30,7 @@
     "openid-client": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
+    "react-hook-form": "catalog:",
     "yaml": "catalog:",
     "zod": "catalog:"
   },
@@ -39,6 +41,7 @@
     "@graphql-typed-document-node/core": "catalog:",
     "@playwright/test": "catalog:",
     "@spur/api": "workspace:*",
+    "@spur/channels": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@tailwindcss/postcss": "catalog:",
     "@testing-library/dom": "catalog:",

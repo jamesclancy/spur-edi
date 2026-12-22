@@ -63,8 +63,14 @@ export function buildApi(
     limits: { maxCost: env.SPUR_API_MAX_COST },
     blobs: adapters.blobs,
     auditWriter: dbAuditWriter(audit),
-    // WP-505: members, keys, audit and counters read and write the real stores.
-    sources: realSources({ db: db.db, tracking: adapters.tracking, clock: adapters.clock }),
+    // WP-505: members, keys, audit and counters; WP-522: config bundles.
+    sources: realSources({
+      db: db.db,
+      tracking: adapters.tracking,
+      blobs: adapters.blobs,
+      clock: adapters.clock,
+      sourceEnv: env.SPUR_ENV,
+    }),
     logger,
     // Adapters were constructed above, so readiness is the database answering.
     ready: async () => {

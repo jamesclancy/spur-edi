@@ -1,0 +1,19 @@
+{
+  "code": "edifact_7491",
+  "name": "Type of inventory affected, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Accepted product inventory"
+    },
+    "2": {
+      "meaning": "Damaged product inventory"
+    },
+    "3": {
+      "meaning": "Bonded inventory"
+    },
+    "4": {
+      "meaning": "Reserved inventory"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "code": "edifact_0035",
+  "name": "Test indicator",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Interchange is a test"
+    }
+  }
+}

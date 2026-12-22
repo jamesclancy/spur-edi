@@ -1,0 +1,214 @@
+{
+  "code": "edifact_7143",
+  "name": "Item number type, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "AA": {
+      "meaning": "Product version number"
+    },
+    "AB": {
+      "meaning": "Assembly"
+    },
+    "AC": {
+      "meaning": "HIBC (Health Industry Bar Code)"
+    },
+    "AD": {
+      "meaning": "Cold roll number"
+    },
+    "AE": {
+      "meaning": "Hot roll number"
+    },
+    "AF": {
+      "meaning": "Slab number"
+    },
+    "AG": {
+      "meaning": "Software revision number"
+    },
+    "AH": {
+      "meaning": "UPC (Universal Product Code) Consumer package code (1-5-5)"
+    },
+    "AI": {
+      "meaning": "UPC (Universal Product Code) Consumer package code (1-5-5-1)"
+    },
+    "AJ": {
+      "meaning": "Sample number"
+    },
+    "AK": {
+      "meaning": "Pack number"
+    },
+    "AL": {
+      "meaning": "UPC (Universal Product Code) Shipping container code (1-2-5- 5)"
+    },
+    "AM": {
+      "meaning": "UPC (Universal Product Code)/EAN (European article number) Shipping container code (1-2-5-5-1)"
+    },
+    "AN": {
+      "meaning": "UPC (Universal Product Code) suffix"
+    },
+    "AO": {
+      "meaning": "State label code"
+    },
+    "AP": {
+      "meaning": "Heat number"
+    },
+    "AT": {
+      "meaning": "Price look up number"
+    },
+    "AU": {
+      "meaning": "NSN (North Atlantic Treaty Organization Stock Number)"
+    },
+    "BO": {
+      "meaning": "Buyers color"
+    },
+    "BP": {
+      "meaning": "Buyer's part number"
+    },
+    "CC": {
+      "meaning": "Industry commodity code"
+    },
+    "CG": {
+      "meaning": "Commodity grouping"
+    },
+    "CL": {
+      "meaning": "Color number"
+    },
+    "CR": {
+      "meaning": "Contract number"
+    },
+    "CV": {
+      "meaning": "Customs article number"
+    },
+    "DR": {
+      "meaning": "Drawing revision number"
+    },
+    "DW": {
+      "meaning": "Drawing"
+    },
+    "EC": {
+      "meaning": "Engineering change level"
+    },
+    "EF": {
+      "meaning": "Material code"
+    },
+    "EN": {
+      "meaning": "International Article Numbering Association (EAN)"
+    },
+    "GB": {
+      "meaning": "Buyer's internal product group code"
+    },
+    "GN": {
+      "meaning": "National product group code"
+    },
+    "GS": {
+      "meaning": "General specification number"
+    },
+    "HS": {
+      "meaning": "Harmonised system"
+    },
+    "IB": {
+      "meaning": "ISBN (International Standard Book Number)"
+    },
+    "IN": {
+      "meaning": "Buyer's item number"
+    },
+    "IS": {
+      "meaning": "ISSN (International Standard Serial Number)"
+    },
+    "IT": {
+      "meaning": "Buyer's style number"
+    },
+    "IZ": {
+      "meaning": "Buyer's size code"
+    },
+    "MA": {
+      "meaning": "Machine number"
+    },
+    "MF": {
+      "meaning": "Manufacturer's (producer's) article number"
+    },
+    "MN": {
+      "meaning": "Model number"
+    },
+    "MP": {
+      "meaning": "Product/service identification number"
+    },
+    "NB": {
+      "meaning": "Batch number"
+    },
+    "ON": {
+      "meaning": "Customer order number"
+    },
+    "PD": {
+      "meaning": "Part number description"
+    },
+    "PL": {
+      "meaning": "Purchaser's order line number"
+    },
+    "PO": {
+      "meaning": "Purchase order number"
+    },
+    "PV": {
+      "meaning": "Promotional variant number"
+    },
+    "QS": {
+      "meaning": "Buyer's qualifier for size"
+    },
+    "RC": {
+      "meaning": "Returnable container number"
+    },
+    "RN": {
+      "meaning": "Release number"
+    },
+    "RU": {
+      "meaning": "Run number"
+    },
+    "RY": {
+      "meaning": "Record keeping of model year"
+    },
+    "SA": {
+      "meaning": "Supplier's article number"
+    },
+    "SG": {
+      "meaning": "Standard group of products (mixed assortment)"
+    },
+    "SK": {
+      "meaning": "SKU (Stock keeping unit)"
+    },
+    "SN": {
+      "meaning": "Serial number"
+    },
+    "SRS": {
+      "meaning": "RSK number"
+    },
+    "SS": {
+      "meaning": "Supplier's supplier article number"
+    },
+    "ST": {
+      "meaning": "Style number"
+    },
+    "TG": {
+      "meaning": "Transport group number"
+    },
+    "UA": {
+      "meaning": "Ultimate customer's article number"
+    },
+    "UP": {
+      "meaning": "UPC (Universal product code)"
+    },
+    "VN": {
+      "meaning": "Vendor item number"
+    },
+    "VP": {
+      "meaning": "Vendor's (seller's) part number"
+    },
+    "VS": {
+      "meaning": "Vendor's supplemental item number"
+    },
+    "VX": {
+      "meaning": "Vendor specification number"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

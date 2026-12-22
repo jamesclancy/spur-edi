@@ -1,0 +1,13 @@
+{
+  "code": "edifact_3131",
+  "name": "Address type, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Postal address"
+    },
+    "2": {
+      "meaning": "Fiscal address"
+    }
+  }
+}

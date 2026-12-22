@@ -1,0 +1,16 @@
+{
+  "code": "edifact_5273",
+  "name": "Duty/tax/fee rate basis identification",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Value"
+    },
+    "2": {
+      "meaning": "Weight"
+    },
+    "3": {
+      "meaning": "Quantity"
+    }
+  }
+}

@@ -288,6 +288,12 @@ describe('AC4 and AC5 reproducible pack with a manifest', () => {
     });
     const empty = tempDir('empty');
     expect(regenerateAndCompare(out, empty, config).status).toBe('skipped');
+    expect(() => regenerateAndCompare(out, empty, config, { requireSources: true })).toThrow(
+      /source folder .* holds none of the D96A files/,
+    );
+    expect(regenerateAndCompare(out, sources, config, { requireSources: true }).status).toBe(
+      'compared',
+    );
   });
 
   it('WP-111 AC4 the checks report changed, missing, unlisted and stale files', () => {

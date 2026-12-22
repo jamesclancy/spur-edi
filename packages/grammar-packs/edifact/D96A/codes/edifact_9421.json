@@ -1,0 +1,10 @@
+{
+  "code": "edifact_9421",
+  "name": "Stages qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Amortization"
+    }
+  }
+}

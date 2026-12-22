@@ -1,0 +1,133 @@
+{
+  "code": "edifact_8155",
+  "name": "Equipment size and type identification",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Dime coated tank"
+    },
+    "2": {
+      "meaning": "Epoxy coated tank"
+    },
+    "3": {
+      "meaning": "IMO1"
+    },
+    "4": {
+      "meaning": "IMO2"
+    },
+    "5": {
+      "meaning": "IMO3"
+    },
+    "6": {
+      "meaning": "Pressurized tank"
+    },
+    "7": {
+      "meaning": "Refrigerated tank"
+    },
+    "8": {
+      "meaning": "Semi-refrigerated"
+    },
+    "9": {
+      "meaning": "Stainless steel tank"
+    },
+    "10": {
+      "meaning": "Nonworking reefer container 40 ft"
+    },
+    "11": {
+      "meaning": "Box pallet"
+    },
+    "12": {
+      "meaning": "Europallet"
+    },
+    "13": {
+      "meaning": "Scandinavian pallet"
+    },
+    "14": {
+      "meaning": "Trailer"
+    },
+    "15": {
+      "meaning": "Nonworking reefer container 20 ft"
+    },
+    "16": {
+      "meaning": "Exchangeable pallet"
+    },
+    "17": {
+      "meaning": "Semi-trailer"
+    },
+    "18": {
+      "meaning": "Tank container 20 ft."
+    },
+    "19": {
+      "meaning": "Tank container 30 ft."
+    },
+    "20": {
+      "meaning": "Tank container 40 ft."
+    },
+    "21": {
+      "meaning": "Container IC 20 ft."
+    },
+    "22": {
+      "meaning": "Container IC 30 ft."
+    },
+    "23": {
+      "meaning": "Container IC 40 ft."
+    },
+    "24": {
+      "meaning": "Refrigerator tank 20 ft."
+    },
+    "25": {
+      "meaning": "Refrigerator tank 30 ft."
+    },
+    "26": {
+      "meaning": "Refrigerator tank 40 ft."
+    },
+    "27": {
+      "meaning": "Tank container IC 20 ft."
+    },
+    "28": {
+      "meaning": "Tank container IC 30 ft."
+    },
+    "29": {
+      "meaning": "Tank container IC 40 ft."
+    },
+    "30": {
+      "meaning": "Refrigerator tank IC 20 ft."
+    },
+    "31": {
+      "meaning": "Temperature controlled container 30 ft."
+    },
+    "32": {
+      "meaning": "Refrigerator tank IC 40 ft."
+    },
+    "33": {
+      "meaning": "Movable case: L < 6,15m"
+    },
+    "34": {
+      "meaning": "Movable case: 6,15m < L < 7,82m"
+    },
+    "35": {
+      "meaning": "Movable case: 7,82m < L < 9,15m"
+    },
+    "36": {
+      "meaning": "Movable case: 9,15m < L < 10,90m"
+    },
+    "37": {
+      "meaning": "Movable case: 10,90m < L < 13,75m"
+    },
+    "38": {
+      "meaning": "Totebin"
+    },
+    "39": {
+      "meaning": "Temperature controlled container 20 ft"
+    },
+    "40": {
+      "meaning": "Temperature controlled container 40 ft"
+    },
+    "41": {
+      "meaning": "Non working refrigerated (reefer) container 30ft."
+    },
+    "42": {
+      "meaning": "Dual trailers"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "code": "edifact_3493",
+  "name": "Nationality qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Nationality at birth"
+    },
+    "2": {
+      "meaning": "Current nationality"
+    },
+    "3": {
+      "meaning": "Previous nationality"
+    }
+  }
+}

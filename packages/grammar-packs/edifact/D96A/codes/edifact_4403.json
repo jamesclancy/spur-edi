@@ -1,0 +1,34 @@
+{
+  "code": "edifact_4403",
+  "name": "Instruction qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Action required"
+    },
+    "2": {
+      "meaning": "Party instructions"
+    },
+    "3": {
+      "meaning": "Maximum value exceeded instructions"
+    },
+    "4": {
+      "meaning": "Confirmation instructions"
+    },
+    "5": {
+      "meaning": "Method of issuance"
+    },
+    "6": {
+      "meaning": "Pre-advice instructions"
+    },
+    "7": {
+      "meaning": "Documents delivery instruction"
+    },
+    "8": {
+      "meaning": "Additional terms and/or conditions documentary credit"
+    },
+    "9": {
+      "meaning": "Investment instruction"
+    }
+  }
+}

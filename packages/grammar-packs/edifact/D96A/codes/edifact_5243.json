@@ -1,0 +1,43 @@
+{
+  "code": "edifact_5243",
+  "name": "Rate/tariff class identification",
+  "columns": ["meaning"],
+  "entries": {
+    "A": {
+      "meaning": "Senior person rate"
+    },
+    "B": {
+      "meaning": "Basic"
+    },
+    "C": {
+      "meaning": "Specific commodity rate"
+    },
+    "D": {
+      "meaning": "Teenager rate"
+    },
+    "E": {
+      "meaning": "Child rate"
+    },
+    "F": {
+      "meaning": "Adult rate"
+    },
+    "K": {
+      "meaning": "Rate per kilogram"
+    },
+    "M": {
+      "meaning": "Minimum charge rate"
+    },
+    "N": {
+      "meaning": "Normal rate"
+    },
+    "Q": {
+      "meaning": "Quantity rate"
+    },
+    "R": {
+      "meaning": "Class rate (Reduction on normal rate)"
+    },
+    "S": {
+      "meaning": "Class rate (Surcharge on normal rate)"
+    }
+  }
+}

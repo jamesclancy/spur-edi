@@ -1,0 +1,16 @@
+{
+  "code": "edifact_3401",
+  "name": "Name component status, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Verified"
+    },
+    "2": {
+      "meaning": "Used name component"
+    },
+    "3": {
+      "meaning": "Abbreviated name"
+    }
+  }
+}

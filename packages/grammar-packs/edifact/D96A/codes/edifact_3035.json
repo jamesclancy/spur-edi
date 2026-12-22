@@ -1,0 +1,901 @@
+{
+  "code": "edifact_3035",
+  "name": "Party qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "AA": {
+      "meaning": "Party to be billed (AAR Accounting rule 11)"
+    },
+    "AB": {
+      "meaning": "Buyer's agent/representative"
+    },
+    "AE": {
+      "meaning": "Declarant's agent/representative"
+    },
+    "AF": {
+      "meaning": "Transit principal"
+    },
+    "AG": {
+      "meaning": "Agent/representative"
+    },
+    "AH": {
+      "meaning": "Transit principal's agent/representative"
+    },
+    "AI": {
+      "meaning": "Successful job applicant"
+    },
+    "AJ": {
+      "meaning": "Party issuing mutually agreed codes"
+    },
+    "AK": {
+      "meaning": "Acknowledgement recipient"
+    },
+    "AL": {
+      "meaning": "Principal"
+    },
+    "AM": {
+      "meaning": "Authorized official"
+    },
+    "AN": {
+      "meaning": "Approved importer"
+    },
+    "AO": {
+      "meaning": "Account of"
+    },
+    "AP": {
+      "meaning": "Accepting party"
+    },
+    "AQ": {
+      "meaning": "Approved consignor"
+    },
+    "AR": {
+      "meaning": "Authorized exporter"
+    },
+    "AT": {
+      "meaning": "Authorized importer"
+    },
+    "AU": {
+      "meaning": "Authorized trader (transit)"
+    },
+    "AV": {
+      "meaning": "Authorizing official"
+    },
+    "AW": {
+      "meaning": "Applicant's bank"
+    },
+    "AX": {
+      "meaning": "Authenticating party"
+    },
+    "AZ": {
+      "meaning": "Issuing bank"
+    },
+    "B1": {
+      "meaning": "Contact bank 1"
+    },
+    "B2": {
+      "meaning": "Contact bank 2"
+    },
+    "BA": {
+      "meaning": "Booking agent"
+    },
+    "BB": {
+      "meaning": "Buyer's bank"
+    },
+    "BC": {
+      "meaning": "Negotiating bank"
+    },
+    "BD": {
+      "meaning": "Documentary credit reimbursing bank"
+    },
+    "BE": {
+      "meaning": "Beneficiary"
+    },
+    "BF": {
+      "meaning": "Beneficiary's bank"
+    },
+    "BG": {
+      "meaning": "Employer"
+    },
+    "BH": {
+      "meaning": "Previous employer"
+    },
+    "BI": {
+      "meaning": "Buyer's financial institution"
+    },
+    "BK": {
+      "meaning": "Financial institution"
+    },
+    "BL": {
+      "meaning": "Bill of lading recipient"
+    },
+    "BM": {
+      "meaning": "Insured"
+    },
+    "BN": {
+      "meaning": "Insurance beneficiary"
+    },
+    "BO": {
+      "meaning": "Broker or sales office"
+    },
+    "BP": {
+      "meaning": "Building site purchaser"
+    },
+    "BQ": {
+      "meaning": "Cheque drawn bank"
+    },
+    "BS": {
+      "meaning": "Bill and ship to"
+    },
+    "BT": {
+      "meaning": "Party to be billed for other than freight (bill to)"
+    },
+    "BU": {
+      "meaning": "Service bureau"
+    },
+    "BV": {
+      "meaning": "Member"
+    },
+    "BW": {
+      "meaning": "Borrower"
+    },
+    "BX": {
+      "meaning": "Building site engineer"
+    },
+    "BY": {
+      "meaning": "Buyer"
+    },
+    "BZ": {
+      "meaning": "Building site forwarder"
+    },
+    "C1": {
+      "meaning": "In care of party no. 1"
+    },
+    "C2": {
+      "meaning": "In care of party no. 2"
+    },
+    "CA": {
+      "meaning": "Carrier"
+    },
+    "CB": {
+      "meaning": "Customs broker"
+    },
+    "CC": {
+      "meaning": "Claimant"
+    },
+    "CD": {
+      "meaning": "Agent's bank"
+    },
+    "CE": {
+      "meaning": "Ceding company"
+    },
+    "CF": {
+      "meaning": "Container operator/lessee"
+    },
+    "CG": {
+      "meaning": "Carrier's agent"
+    },
+    "CH": {
+      "meaning": "Connecting carrier"
+    },
+    "CI": {
+      "meaning": "Commission processor"
+    },
+    "CJ": {
+      "meaning": "Previous member"
+    },
+    "CK": {
+      "meaning": "Empty equipment despatch party"
+    },
+    "CL": {
+      "meaning": "Container location party"
+    },
+    "CM": {
+      "meaning": "Customs"
+    },
+    "CN": {
+      "meaning": "Consignee"
+    },
+    "CO": {
+      "meaning": "Corporate office"
+    },
+    "COP": {
+      "meaning": "Convoying party"
+    },
+    "CP": {
+      "meaning": "Party to receive certificate of compliance"
+    },
+    "CPD": {
+      "meaning": "Charges payer at destination"
+    },
+    "CQ": {
+      "meaning": "Cheque order"
+    },
+    "CR": {
+      "meaning": "Empty equipment return party"
+    },
+    "CS": {
+      "meaning": "Consolidator"
+    },
+    "CT": {
+      "meaning": "Consignee to be specified"
+    },
+    "CU": {
+      "meaning": "Container return company"
+    },
+    "CV": {
+      "meaning": "Consignee of vessel"
+    },
+    "CW": {
+      "meaning": "Equipment owner"
+    },
+    "CX": {
+      "meaning": "Consignee's agent"
+    },
+    "CY": {
+      "meaning": "Commissionable agent"
+    },
+    "CZ": {
+      "meaning": "Consignor"
+    },
+    "DA": {
+      "meaning": "Available with bank (documentary credits)"
+    },
+    "DB": {
+      "meaning": "Distributor branch"
+    },
+    "DC": {
+      "meaning": "Deconsolidator"
+    },
+    "DCP": {
+      "meaning": "Despatch charge payer"
+    },
+    "DD": {
+      "meaning": "Documentary credit account party's bank"
+    },
+    "DE": {
+      "meaning": "Depositor"
+    },
+    "DF": {
+      "meaning": "Documentary credit applicant"
+    },
+    "DG": {
+      "meaning": "Documentary credit beneficiary"
+    },
+    "DH": {
+      "meaning": "Documentary credit account party"
+    },
+    "DI": {
+      "meaning": "Documentary credit second beneficiary"
+    },
+    "DJ": {
+      "meaning": "Party according to documentary credit transaction"
+    },
+    "DK": {
+      "meaning": "Documentary credit beneficiary's bank"
+    },
+    "DL": {
+      "meaning": "Factor"
+    },
+    "DM": {
+      "meaning": "Party to whom documents are to be presented"
+    },
+    "DN": {
+      "meaning": "Owner of operation"
+    },
+    "DO": {
+      "meaning": "Document recipient"
+    },
+    "DP": {
+      "meaning": "Delivery party"
+    },
+    "DQ": {
+      "meaning": "Owner's agent"
+    },
+    "DR": {
+      "meaning": "Driver"
+    },
+    "DS": {
+      "meaning": "Distributor"
+    },
+    "DT": {
+      "meaning": "Declarant"
+    },
+    "DU": {
+      "meaning": "Owner's representative"
+    },
+    "DV": {
+      "meaning": "Project management office"
+    },
+    "DW": {
+      "meaning": "Drawee"
+    },
+    "DX": {
+      "meaning": "Engineer (construction)"
+    },
+    "DY": {
+      "meaning": "Engineer, resident (construction)"
+    },
+    "DZ": {
+      "meaning": "Architect"
+    },
+    "EA": {
+      "meaning": "Architect-designer"
+    },
+    "EB": {
+      "meaning": "Building inspectorate"
+    },
+    "EC": {
+      "meaning": "Exchanger"
+    },
+    "ED": {
+      "meaning": "Engineer, consultant"
+    },
+    "EE": {
+      "meaning": "Location of goods for customs examination before clearance"
+    },
+    "EF": {
+      "meaning": "Project coordination office"
+    },
+    "EG": {
+      "meaning": "Surveyor, topographical"
+    },
+    "EH": {
+      "meaning": "Engineer, measurement"
+    },
+    "EI": {
+      "meaning": "Controller, quality"
+    },
+    "EJ": {
+      "meaning": "Surveyor, quantity"
+    },
+    "EK": {
+      "meaning": "Surveyor (professional), quantity"
+    },
+    "EL": {
+      "meaning": "Project"
+    },
+    "EM": {
+      "meaning": "Party to receive electronic memo of invoice"
+    },
+    "EN": {
+      "meaning": "Tenderer"
+    },
+    "EO": {
+      "meaning": "Owner of equipment"
+    },
+    "EP": {
+      "meaning": "Equipment drop-off party"
+    },
+    "EQ": {
+      "meaning": "Empty container responsible party"
+    },
+    "ER": {
+      "meaning": "Empty container return agent"
+    },
+    "ES": {
+      "meaning": "Contractor, lead"
+    },
+    "ET": {
+      "meaning": "Co-contractor"
+    },
+    "EU": {
+      "meaning": "Contractor, general"
+    },
+    "EV": {
+      "meaning": "Subcontractor"
+    },
+    "EW": {
+      "meaning": "Subcontractor with direct payment"
+    },
+    "EX": {
+      "meaning": "Exporter"
+    },
+    "EY": {
+      "meaning": "Subcontractor, nominated"
+    },
+    "EZ": {
+      "meaning": "Operator, essential services"
+    },
+    "FA": {
+      "meaning": "Operator, communication channel"
+    },
+    "FB": {
+      "meaning": "Nominated freight company"
+    },
+    "FC": {
+      "meaning": "Contractor, main"
+    },
+    "FD": {
+      "meaning": "Buyer's parent company"
+    },
+    "FE": {
+      "meaning": "Credit rating agency"
+    },
+    "FF": {
+      "meaning": "Factor, correspondent"
+    },
+    "FG": {
+      "meaning": "Buyer as officially registered"
+    },
+    "FH": {
+      "meaning": "Seller as officially registered"
+    },
+    "FJ": {
+      "meaning": "Trade Union"
+    },
+    "FK": {
+      "meaning": "Previous Trade Union"
+    },
+    "FL": {
+      "meaning": "Passenger"
+    },
+    "FM": {
+      "meaning": "Crew member"
+    },
+    "FN": {
+      "meaning": "Tariff issuer"
+    },
+    "FO": {
+      "meaning": "Party performing inspection"
+    },
+    "FP": {
+      "meaning": "Freight/charges payer"
+    },
+    "FR": {
+      "meaning": "Message from"
+    },
+    "FT": {
+      "meaning": "Party responsible for financial settlement"
+    },
+    "FW": {
+      "meaning": "Freight forwarder"
+    },
+    "FX": {
+      "meaning": "Current receiver"
+    },
+    "FY": {
+      "meaning": "Current sender"
+    },
+    "FZ": {
+      "meaning": "Grouping centre"
+    },
+    "GA": {
+      "meaning": "Road carrier"
+    },
+    "GB": {
+      "meaning": "Chamber of commerce"
+    },
+    "GC": {
+      "meaning": "Goods custodian"
+    },
+    "GD": {
+      "meaning": "Producer"
+    },
+    "GE": {
+      "meaning": "Registration tribunal"
+    },
+    "GF": {
+      "meaning": "Slot charter party"
+    },
+    "GG": {
+      "meaning": "Warehouse"
+    },
+    "GH": {
+      "meaning": "Applicant for job"
+    },
+    "GI": {
+      "meaning": "Spouse"
+    },
+    "GJ": {
+      "meaning": "Mother"
+    },
+    "GK": {
+      "meaning": "Father"
+    },
+    "GL": {
+      "meaning": "Socially insured person"
+    },
+    "GM": {
+      "meaning": "Inventory controller"
+    },
+    "GN": {
+      "meaning": "Processor"
+    },
+    "GO": {
+      "meaning": "Goods owner"
+    },
+    "GP": {
+      "meaning": "Packer"
+    },
+    "GQ": {
+      "meaning": "Slaughterer"
+    },
+    "GR": {
+      "meaning": "Goods releaser"
+    },
+    "GS": {
+      "meaning": "Consignor's representative"
+    },
+    "GT": {
+      "meaning": "Rail carrier"
+    },
+    "GU": {
+      "meaning": "Originator of article number"
+    },
+    "GV": {
+      "meaning": "Procurement responsibility for order"
+    },
+    "GW": {
+      "meaning": "Party fulfilling all operations"
+    },
+    "GX": {
+      "meaning": "Central catalogue party"
+    },
+    "GY": {
+      "meaning": "Inventory reporting party"
+    },
+    "GZ": {
+      "meaning": "Substitute supplier"
+    },
+    "I1": {
+      "meaning": "Intermediary bank 1"
+    },
+    "I2": {
+      "meaning": "Intermediary bank 2"
+    },
+    "IB": {
+      "meaning": "Intermediary/broker"
+    },
+    "IC": {
+      "meaning": "Intermediate consignee"
+    },
+    "ID": {
+      "meaning": "Replacing manufacturer"
+    },
+    "IE": {
+      "meaning": "Non-resident third party company with whom financial account is held"
+    },
+    "IF": {
+      "meaning": "Non-resident group company with whom financial account is held"
+    },
+    "IG": {
+      "meaning": "Non-resident beneficiary"
+    },
+    "IH": {
+      "meaning": "Resident beneficiary"
+    },
+    "II": {
+      "meaning": "Issuer of invoice"
+    },
+    "IJ": {
+      "meaning": "Non-resident instructing party"
+    },
+    "IL": {
+      "meaning": "Resident instructing party"
+    },
+    "IM": {
+      "meaning": "Importer"
+    },
+    "IN": {
+      "meaning": "Insurer"
+    },
+    "IO": {
+      "meaning": "Insurance company"
+    },
+    "IP": {
+      "meaning": "Insurance claim adjuster"
+    },
+    "IQ": {
+      "meaning": "Domestic financial institution"
+    },
+    "IR": {
+      "meaning": "Non-domestic financial institution"
+    },
+    "IS": {
+      "meaning": "Party to receive certified inspection report"
+    },
+    "IT": {
+      "meaning": "Installation on site"
+    },
+    "IU": {
+      "meaning": "Non-resident debtor"
+    },
+    "IV": {
+      "meaning": "Invoicee"
+    },
+    "IW": {
+      "meaning": "Non-resident creditor"
+    },
+    "LA": {
+      "meaning": "Party designated to provide living animal care"
+    },
+    "LB": {
+      "meaning": "Coproducer"
+    },
+    "LN": {
+      "meaning": "Lender"
+    },
+    "LP": {
+      "meaning": "Loading party"
+    },
+    "MA": {
+      "meaning": "Party for whom item is ultimately intended"
+    },
+    "MF": {
+      "meaning": "Manufacturer of goods"
+    },
+    "MG": {
+      "meaning": "Party designated to execute re-icing"
+    },
+    "MI": {
+      "meaning": "Planning schedule/material release issuer"
+    },
+    "MP": {
+      "meaning": "Manufacturing plant"
+    },
+    "MR": {
+      "meaning": "Message recipient"
+    },
+    "MS": {
+      "meaning": "Document/message issuer/sender"
+    },
+    "MT": {
+      "meaning": "Party designated to execute sanitary procedures"
+    },
+    "N1": {
+      "meaning": "Notify party no. 1"
+    },
+    "N2": {
+      "meaning": "Notify party no. 2"
+    },
+    "NI": {
+      "meaning": "Notify party"
+    },
+    "OA": {
+      "meaning": "Break bulk berth operator"
+    },
+    "OB": {
+      "meaning": "Ordered by"
+    },
+    "OF": {
+      "meaning": "On behalf of"
+    },
+    "OI": {
+      "meaning": "Outside inspection agency"
+    },
+    "OO": {
+      "meaning": "Order of shipper"
+    },
+    "OP": {
+      "meaning": "Operator of property or unit"
+    },
+    "OR": {
+      "meaning": "Ordered bank"
+    },
+    "OS": {
+      "meaning": "Original shipper"
+    },
+    "OT": {
+      "meaning": "Outside test agency"
+    },
+    "OV": {
+      "meaning": "Owner of means of transport"
+    },
+    "OY": {
+      "meaning": "Ordering customer"
+    },
+    "P1": {
+      "meaning": "Contact party 1"
+    },
+    "P2": {
+      "meaning": "Contact party 2"
+    },
+    "P3": {
+      "meaning": "Contact party 3"
+    },
+    "P4": {
+      "meaning": "Contact party 4"
+    },
+    "PA": {
+      "meaning": "Party to receive inspection report"
+    },
+    "PB": {
+      "meaning": "Paying financial institution"
+    },
+    "PC": {
+      "meaning": "Actual purchaser's customer"
+    },
+    "PD": {
+      "meaning": "Purchaser's department buyer"
+    },
+    "PE": {
+      "meaning": "Payee"
+    },
+    "PF": {
+      "meaning": "Party to receive freight bill"
+    },
+    "PG": {
+      "meaning": "Prime contractor"
+    },
+    "PH": {
+      "meaning": "Payer's financial institution"
+    },
+    "PI": {
+      "meaning": "Payee's company name/ID"
+    },
+    "PJ": {
+      "meaning": "Party to receive correspondence"
+    },
+    "PK": {
+      "meaning": "Contact party"
+    },
+    "PL": {
+      "meaning": "Payor"
+    },
+    "PM": {
+      "meaning": "Party to receive paper memo of invoice"
+    },
+    "PN": {
+      "meaning": "Party to receive shipping notice"
+    },
+    "PO": {
+      "meaning": "Ordering party"
+    },
+    "PQ": {
+      "meaning": "Certifying party"
+    },
+    "PR": {
+      "meaning": "Payer"
+    },
+    "PS": {
+      "meaning": "Payer's company name/ID (Check, Draft or Wire)"
+    },
+    "PT": {
+      "meaning": "Party to receive test report"
+    },
+    "PW": {
+      "meaning": "Despatch party"
+    },
+    "PX": {
+      "meaning": "Party to receive all documents"
+    },
+    "PY": {
+      "meaning": "Checking party"
+    },
+    "PZ": {
+      "meaning": "Party to print some document"
+    },
+    "RA": {
+      "meaning": "Central bank or regulatory authority"
+    },
+    "RB": {
+      "meaning": "Receiving financial institution"
+    },
+    "RE": {
+      "meaning": "Party to receive commercial invoice remittance"
+    },
+    "RF": {
+      "meaning": "Received from"
+    },
+    "RH": {
+      "meaning": "Seller's financial institution"
+    },
+    "RI": {
+      "meaning": "Reinsurance intermediary/broker"
+    },
+    "RL": {
+      "meaning": "Reporting carrier (Customs)"
+    },
+    "RM": {
+      "meaning": "Reporting carrier's nominated agent/representative (Customs)"
+    },
+    "RP": {
+      "meaning": "Routing party"
+    },
+    "RS": {
+      "meaning": "Party to receive statement of account"
+    },
+    "RV": {
+      "meaning": "Receiver of cheque"
+    },
+    "RW": {
+      "meaning": "Issuer of waybill"
+    },
+    "SB": {
+      "meaning": "Sales responsibility"
+    },
+    "SE": {
+      "meaning": "Seller"
+    },
+    "SF": {
+      "meaning": "Ship from"
+    },
+    "SG": {
+      "meaning": "Store group"
+    },
+    "SI": {
+      "meaning": "Shipping schedule issuer"
+    },
+    "SK": {
+      "meaning": "Plant"
+    },
+    "SN": {
+      "meaning": "Store keeper"
+    },
+    "SO": {
+      "meaning": "Sold to if different than bill to"
+    },
+    "SR": {
+      "meaning": "Seller's agent/representative"
+    },
+    "SS": {
+      "meaning": "Social securities collector's office"
+    },
+    "ST": {
+      "meaning": "Ship to"
+    },
+    "SU": {
+      "meaning": "Supplier"
+    },
+    "SX": {
+      "meaning": "Surety for additions"
+    },
+    "SY": {
+      "meaning": "Surety"
+    },
+    "SZ": {
+      "meaning": "Surety for antidumping/countervailing duty"
+    },
+    "TC": {
+      "meaning": "Tax collector's office"
+    },
+    "TCP": {
+      "meaning": "Transit charge payer"
+    },
+    "TD": {
+      "meaning": "Party to receive technical documentation"
+    },
+    "TR": {
+      "meaning": "Terminal operator"
+    },
+    "TS": {
+      "meaning": "Party to receive certified test results"
+    },
+    "TT": {
+      "meaning": "Transfer to"
+    },
+    "UC": {
+      "meaning": "Ultimate consignee"
+    },
+    "UD": {
+      "meaning": "Ultimate customer"
+    },
+    "UHP": {
+      "meaning": "Unexpected handling party"
+    },
+    "UP": {
+      "meaning": "Unloading party"
+    },
+    "VN": {
+      "meaning": "Vendor"
+    },
+    "WD": {
+      "meaning": "Warehouse depositor"
+    },
+    "WH": {
+      "meaning": "Warehouse keeper"
+    },
+    "WM": {
+      "meaning": "Works manager"
+    },
+    "WPA": {
+      "meaning": "Weighting party"
+    },
+    "WS": {
+      "meaning": "Wholesaler"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

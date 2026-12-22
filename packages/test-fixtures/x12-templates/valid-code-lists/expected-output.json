@@ -1,0 +1,549 @@
+{
+  "grammar": {
+    "grammar": 1,
+    "editype": "x12",
+    "messageType": "ZZ_DEMO_INVOICE",
+    "version": 2,
+    "extends": null,
+    "title": "Demo invoice (fictional X12 transaction set)",
+    "description": "Invented, fictional transaction set for Spur tests. Nothing here comes from an ASC X12 guide.",
+    "syntax": {
+      "separators": {
+        "segment": "~",
+        "element": "*",
+        "component": ":",
+        "repetition": "^"
+      },
+      "decimalMark": ".",
+      "strictness": {
+        "unknownRecord": "error",
+        "length": "error",
+        "mandatory": "error",
+        "codes": "warn"
+      }
+    },
+    "envelope": {
+      "kind": "x12",
+      "documentStart": "ST",
+      "documentEnd": "SE"
+    },
+    "structure": [
+      {
+        "record": "ISA",
+        "min": 1,
+        "max": 1
+      },
+      {
+        "group": "FUNCTIONAL_GROUP",
+        "title": "Functional group",
+        "description": "One GS..GE group of transaction sets.",
+        "min": 1,
+        "max": 99999,
+        "children": [
+          {
+            "record": "GS",
+            "min": 1,
+            "max": 1
+          },
+          {
+            "group": "TRANSACTION_SET",
+            "title": "Transaction set",
+            "description": "One ST..SE transaction set with ST01 ZZ4.",
+            "notes": "Imported from a customer-supplied X12 definition (template version 1, X12 version 00401).",
+            "min": 1,
+            "max": 999999,
+            "children": [
+              {
+                "record": "ST",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "record": "ZIH",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "group": "ZIL_LOOP",
+                "title": "Demo invoice lines",
+                "min": 1,
+                "max": 9999,
+                "children": [
+                  {
+                    "record": "ZIL",
+                    "min": 1,
+                    "max": 1
+                  }
+                ]
+              },
+              {
+                "record": "ZIS",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "record": "SE",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          {
+            "record": "GE",
+            "min": 1,
+            "max": 1
+          }
+        ]
+      },
+      {
+        "record": "IEA",
+        "min": 1,
+        "max": 1
+      }
+    ],
+    "records": {
+      "ISA": {
+        "title": "Interchange header",
+        "description": "Fixed-width interchange header. Its element widths define the separators.",
+        "fields": [
+          {
+            "id": "ISA01",
+            "title": "Authorization qualifier",
+            "type": "ID",
+            "min": 2,
+            "max": 2,
+            "req": true
+          },
+          {
+            "id": "ISA02",
+            "title": "Authorization value",
+            "type": "AN",
+            "min": 10,
+            "max": 10,
+            "req": true
+          },
+          {
+            "id": "ISA03",
+            "title": "Security qualifier",
+            "type": "ID",
+            "min": 2,
+            "max": 2,
+            "req": true
+          },
+          {
+            "id": "ISA04",
+            "title": "Security value",
+            "type": "AN",
+            "min": 10,
+            "max": 10,
+            "req": true
+          },
+          {
+            "id": "ISA05",
+            "title": "Sender id qualifier",
+            "type": "ID",
+            "min": 2,
+            "max": 2,
+            "req": true
+          },
+          {
+            "id": "ISA06",
+            "title": "Sender id",
+            "type": "AN",
+            "min": 15,
+            "max": 15,
+            "req": true
+          },
+          {
+            "id": "ISA07",
+            "title": "Receiver id qualifier",
+            "type": "ID",
+            "min": 2,
+            "max": 2,
+            "req": true
+          },
+          {
+            "id": "ISA08",
+            "title": "Receiver id",
+            "type": "AN",
+            "min": 15,
+            "max": 15,
+            "req": true
+          },
+          {
+            "id": "ISA09",
+            "title": "Interchange date",
+            "type": "DT",
+            "min": 6,
+            "max": 6,
+            "format": "YYMMDD",
+            "req": true
+          },
+          {
+            "id": "ISA10",
+            "title": "Interchange time",
+            "type": "TM",
+            "min": 4,
+            "max": 4,
+            "format": "HHMM",
+            "req": true
+          },
+          {
+            "id": "ISA11",
+            "title": "Repetition separator",
+            "type": "AN",
+            "min": 1,
+            "max": 1,
+            "req": true
+          },
+          {
+            "id": "ISA12",
+            "title": "Interchange version",
+            "type": "ID",
+            "min": 5,
+            "max": 5,
+            "req": true
+          },
+          {
+            "id": "ISA13",
+            "title": "Interchange control number",
+            "type": "N",
+            "min": 9,
+            "max": 9,
+            "decimals": 0,
+            "req": true
+          },
+          {
+            "id": "ISA14",
+            "title": "Acknowledgement requested",
+            "type": "ID",
+            "min": 1,
+            "max": 1,
+            "req": true
+          },
+          {
+            "id": "ISA15",
+            "title": "Test or production flag",
+            "type": "ID",
+            "min": 1,
+            "max": 1,
+            "req": true
+          },
+          {
+            "id": "ISA16",
+            "title": "Component separator",
+            "type": "AN",
+            "min": 1,
+            "max": 1,
+            "req": true
+          }
+        ]
+      },
+      "GS": {
+        "title": "Functional group header",
+        "fields": [
+          {
+            "id": "GS01",
+            "title": "Functional group code",
+            "type": "ID",
+            "min": 2,
+            "max": 2,
+            "req": true
+          },
+          {
+            "id": "GS02",
+            "title": "Application sender code",
+            "type": "AN",
+            "min": 2,
+            "max": 15,
+            "req": true
+          },
+          {
+            "id": "GS03",
+            "title": "Application receiver code",
+            "type": "AN",
+            "min": 2,
+            "max": 15,
+            "req": true
+          },
+          {
+            "id": "GS04",
+            "title": "Group date",
+            "type": "DT",
+            "min": 8,
+            "max": 8,
+            "format": "CCYYMMDD",
+            "req": true
+          },
+          {
+            "id": "GS05",
+            "title": "Group time",
+            "type": "TM",
+            "min": 4,
+            "max": 8,
+            "format": "HHMM",
+            "req": true
+          },
+          {
+            "id": "GS06",
+            "title": "Group control number",
+            "type": "N",
+            "min": 1,
+            "max": 9,
+            "decimals": 0,
+            "req": true
+          },
+          {
+            "id": "GS07",
+            "title": "Responsible agency",
+            "type": "ID",
+            "min": 1,
+            "max": 2,
+            "req": true
+          },
+          {
+            "id": "GS08",
+            "title": "Version",
+            "type": "AN",
+            "min": 1,
+            "max": 12,
+            "req": true
+          }
+        ]
+      },
+      "ST": {
+        "title": "Transaction set header",
+        "fields": [
+          {
+            "id": "ST01",
+            "title": "Transaction set id",
+            "type": "ID",
+            "min": 3,
+            "max": 3,
+            "req": true,
+            "example": "ZZ1",
+            "notes": "ZZ1 is the invented id of the demo set."
+          },
+          {
+            "id": "ST02",
+            "title": "Transaction set control number",
+            "type": "AN",
+            "min": 4,
+            "max": 9,
+            "req": true,
+            "example": "0001"
+          }
+        ]
+      },
+      "ZIH": {
+        "title": "Demo invoice header (invented)",
+        "fields": [
+          {
+            "id": "ZIH01",
+            "title": "Demo invoice number",
+            "type": "AN",
+            "req": true,
+            "min": 1,
+            "max": 22
+          },
+          {
+            "id": "ZIH02",
+            "title": "Demo invoice date",
+            "example": "20261221",
+            "type": "DT",
+            "req": true,
+            "min": 8,
+            "max": 8,
+            "format": "CCYYMMDD"
+          },
+          {
+            "id": "ZIH03",
+            "title": "Demo invoice time",
+            "example": "1530",
+            "type": "TM",
+            "min": 4,
+            "max": 4,
+            "format": "HHmm"
+          },
+          {
+            "id": "ZIH04",
+            "title": "Demo currency",
+            "type": "ID",
+            "req": true,
+            "min": 3,
+            "max": 3,
+            "codes": "zz_demo_currency"
+          }
+        ]
+      },
+      "ZIL": {
+        "title": "Demo invoice line (invented)",
+        "fields": [
+          {
+            "id": "ZIL01",
+            "title": "Demo line number",
+            "type": "N",
+            "decimals": 0,
+            "req": true,
+            "min": 1,
+            "max": 6
+          },
+          {
+            "id": "ZIL02",
+            "title": "Demo line kind",
+            "type": "ID",
+            "req": true,
+            "min": 1,
+            "max": 1,
+            "codes": "zz_demo_line_kind"
+          },
+          {
+            "id": "ZIL03",
+            "title": "Demo line amount",
+            "description": "Two implied decimals: 1250 means 12.50.",
+            "type": "N",
+            "decimals": 2,
+            "req": true,
+            "min": 1,
+            "max": 10
+          },
+          {
+            "id": "ZIL04",
+            "title": "Demo line weight",
+            "type": "N",
+            "decimals": 3,
+            "max": 9
+          },
+          {
+            "id": "ZIL05",
+            "title": "Demo line quantity",
+            "type": "R",
+            "max": 10
+          }
+        ]
+      },
+      "ZIS": {
+        "title": "Demo invoice summary (invented)",
+        "fields": [
+          {
+            "id": "ZIS01",
+            "title": "Demo invoice total",
+            "type": "N",
+            "decimals": 2,
+            "req": true,
+            "min": 1,
+            "max": 12
+          },
+          {
+            "id": "ZIS02",
+            "title": "Demo due date",
+            "type": "DT",
+            "min": 6,
+            "max": 6,
+            "format": "YYMMDD"
+          }
+        ]
+      },
+      "SE": {
+        "title": "Transaction set trailer",
+        "fields": [
+          {
+            "id": "SE01",
+            "title": "Included segment count",
+            "type": "N",
+            "min": 1,
+            "max": 10,
+            "decimals": 0,
+            "req": true
+          },
+          {
+            "id": "SE02",
+            "title": "Transaction set control number",
+            "type": "AN",
+            "min": 4,
+            "max": 9,
+            "req": true
+          }
+        ]
+      },
+      "GE": {
+        "title": "Functional group trailer",
+        "fields": [
+          {
+            "id": "GE01",
+            "title": "Included transaction set count",
+            "type": "N",
+            "min": 1,
+            "max": 6,
+            "decimals": 0,
+            "req": true
+          },
+          {
+            "id": "GE02",
+            "title": "Group control number",
+            "type": "N",
+            "min": 1,
+            "max": 9,
+            "decimals": 0,
+            "req": true
+          }
+        ]
+      },
+      "IEA": {
+        "title": "Interchange trailer",
+        "fields": [
+          {
+            "id": "IEA01",
+            "title": "Included group count",
+            "type": "N",
+            "min": 1,
+            "max": 5,
+            "decimals": 0,
+            "req": true
+          },
+          {
+            "id": "IEA02",
+            "title": "Interchange control number",
+            "type": "N",
+            "min": 9,
+            "max": 9,
+            "decimals": 0,
+            "req": true
+          }
+        ]
+      }
+    }
+  },
+  "codeLists": [
+    {
+      "code": "zz_demo_currency",
+      "name": "Demo currency (invented)",
+      "columns": [
+        "meaning"
+      ],
+      "entries": {
+        "ZUD": {
+          "meaning": "Demo unit dollar"
+        },
+        "ZEU": {
+          "meaning": "Demo unit euro"
+        }
+      }
+    },
+    {
+      "code": "zz_demo_line_kind",
+      "name": "Demo line kind (invented)",
+      "columns": [
+        "meaning"
+      ],
+      "entries": {
+        "G": {
+          "meaning": "Demo goods"
+        },
+        "S": {
+          "meaning": "Demo service"
+        }
+      }
+    }
+  ]
+}

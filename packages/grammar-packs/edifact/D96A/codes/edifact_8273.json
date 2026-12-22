@@ -1,0 +1,28 @@
+{
+  "code": "edifact_8273",
+  "name": "Dangerous goods regulations, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "ADR": {
+      "meaning": "European agreement regarding the total carriage of dangerous goods"
+    },
+    "CFR": {
+      "meaning": "49 code of federal regulations"
+    },
+    "ICA": {
+      "meaning": "IATA ICAO"
+    },
+    "IMD": {
+      "meaning": "IMO IMDG code"
+    },
+    "RID": {
+      "meaning": "Rail/road dangerous goods book (RID)"
+    },
+    "TEC": {
+      "meaning": "Transport emergency trem card"
+    },
+    "UI": {
+      "meaning": "UK IMO book"
+    }
+  }
+}

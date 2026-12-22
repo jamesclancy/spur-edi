@@ -1,0 +1,61 @@
+{
+  "code": "edifact_8335",
+  "name": "Movement type, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Breakbulk"
+    },
+    "2": {
+      "meaning": "LCL/LCL"
+    },
+    "3": {
+      "meaning": "FCL/FCL"
+    },
+    "4": {
+      "meaning": "FCL/LCL"
+    },
+    "5": {
+      "meaning": "LCL/FCL"
+    },
+    "11": {
+      "meaning": "House to house"
+    },
+    "12": {
+      "meaning": "House to terminal"
+    },
+    "13": {
+      "meaning": "House to pier"
+    },
+    "21": {
+      "meaning": "Terminal to house"
+    },
+    "22": {
+      "meaning": "Terminal to terminal"
+    },
+    "23": {
+      "meaning": "Terminal to pier"
+    },
+    "31": {
+      "meaning": "Pier to house"
+    },
+    "32": {
+      "meaning": "Pier to terminal"
+    },
+    "33": {
+      "meaning": "Pier to pier"
+    },
+    "41": {
+      "meaning": "Station to station"
+    },
+    "42": {
+      "meaning": "House to warehouse"
+    },
+    "43": {
+      "meaning": "Warehouse to house"
+    },
+    "44": {
+      "meaning": "Station to house"
+    }
+  }
+}

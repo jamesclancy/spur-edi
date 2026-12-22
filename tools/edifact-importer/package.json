@@ -17,7 +17,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "import": "turbo run build --filter=@spur/edifact-importer^... --output-logs=errors-only && node src/cli/import.ts",
+    "fetch-import": "turbo run build --filter=@spur/edifact-importer^... --output-logs=errors-only && node src/cli/fetch-import.ts"
   },
   "dependencies": {
     "@spur/domain": "workspace:*",

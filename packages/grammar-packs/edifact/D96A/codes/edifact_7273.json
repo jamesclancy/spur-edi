@@ -1,0 +1,61 @@
+{
+  "code": "edifact_7273",
+  "name": "Service requirement, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Carrier loads"
+    },
+    "2": {
+      "meaning": "Full loads"
+    },
+    "3": {
+      "meaning": "Less than full loads"
+    },
+    "4": {
+      "meaning": "Shipper loads"
+    },
+    "5": {
+      "meaning": "To be delivered"
+    },
+    "6": {
+      "meaning": "To be kept"
+    },
+    "7": {
+      "meaning": "Transhipment allowed"
+    },
+    "8": {
+      "meaning": "Transhipment not allowed"
+    },
+    "9": {
+      "meaning": "Partial shipment allowed"
+    },
+    "10": {
+      "meaning": "Partial shipment not allowed"
+    },
+    "11": {
+      "meaning": "Partial shipment and/or drawing allowed"
+    },
+    "12": {
+      "meaning": "Partial shipment and/or drawing not allowed"
+    },
+    "13": {
+      "meaning": "Carrier unloads"
+    },
+    "14": {
+      "meaning": "Shipper unloads"
+    },
+    "15": {
+      "meaning": "Consignee unloads"
+    },
+    "16": {
+      "meaning": "Consignee loads"
+    },
+    "17": {
+      "meaning": "Exclusive usage of equipment"
+    },
+    "18": {
+      "meaning": "Non exclusive usage of equipment"
+    }
+  }
+}

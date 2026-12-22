@@ -1,0 +1,136 @@
+{
+  "code": "edifact_8053",
+  "name": "Equipment qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "AA": {
+      "meaning": "Ground equipment"
+    },
+    "AB": {
+      "meaning": "Chain"
+    },
+    "AD": {
+      "meaning": "Temperature recorder"
+    },
+    "AE": {
+      "meaning": "Body trailer"
+    },
+    "BL": {
+      "meaning": "Blocks"
+    },
+    "BPN": {
+      "meaning": "Box pallet non exchangeable"
+    },
+    "BPY": {
+      "meaning": "Box pallet EUR Y non exchangeable"
+    },
+    "BR": {
+      "meaning": "Barge"
+    },
+    "BX": {
+      "meaning": "Boxcar"
+    },
+    "CH": {
+      "meaning": "Chassis"
+    },
+    "CN": {
+      "meaning": "Container"
+    },
+    "DPA": {
+      "meaning": "Deadlight (panel)"
+    },
+    "EFP": {
+      "meaning": "Exchangeable EUR flat pallet"
+    },
+    "EYP": {
+      "meaning": "Exchangeable EUR Y box pallet"
+    },
+    "FPN": {
+      "meaning": "Flat pallet EUR non exchangeable"
+    },
+    "FPR": {
+      "meaning": "Flat pallet (railway property) non exchangeable"
+    },
+    "FSU": {
+      "meaning": "Forked support"
+    },
+    "LAR": {
+      "meaning": "Lashing rope"
+    },
+    "LU": {
+      "meaning": "Load/unload device on equipment"
+    },
+    "MPA": {
+      "meaning": "Movable panel"
+    },
+    "PA": {
+      "meaning": "Pallet"
+    },
+    "PBP": {
+      "meaning": "Identified private box pallet"
+    },
+    "PFP": {
+      "meaning": "Identified private flat pallet"
+    },
+    "PL": {
+      "meaning": "Platform"
+    },
+    "PPA": {
+      "meaning": "Protecting panel"
+    },
+    "PST": {
+      "meaning": "Portable stove"
+    },
+    "RF": {
+      "meaning": "Flat car"
+    },
+    "RG": {
+      "meaning": "Reefer generator"
+    },
+    "RGF": {
+      "meaning": "Ground facility"
+    },
+    "RO": {
+      "meaning": "Rope"
+    },
+    "RR": {
+      "meaning": "Rail car"
+    },
+    "SCA": {
+      "meaning": "Small container category A"
+    },
+    "SCB": {
+      "meaning": "Small container category B"
+    },
+    "SCC": {
+      "meaning": "Small container category C"
+    },
+    "SFA": {
+      "meaning": "Stiffening ring of frame"
+    },
+    "SPP": {
+      "meaning": "Identified special pallet"
+    },
+    "STR": {
+      "meaning": "Strap"
+    },
+    "SW": {
+      "meaning": "Swap body"
+    },
+    "TE": {
+      "meaning": "Trailer"
+    },
+    "TP": {
+      "meaning": "Tarpaulin"
+    },
+    "TS": {
+      "meaning": "Tackles"
+    },
+    "TSU": {
+      "meaning": "Tarpaulin support"
+    },
+    "UL": {
+      "meaning": "ULD (Unit load device)"
+    }
+  }
+}
