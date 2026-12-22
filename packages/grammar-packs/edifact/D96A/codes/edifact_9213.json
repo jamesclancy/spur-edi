@@ -1,0 +1,22 @@
+{
+  "code": "edifact_9213",
+  "name": "Type of duty regime, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Origin subject to EC/EFTA preference"
+    },
+    "2": {
+      "meaning": "Origin subject to other preference agreement"
+    },
+    "3": {
+      "meaning": "No preference origin"
+    },
+    "8": {
+      "meaning": "Excluded origin"
+    },
+    "9": {
+      "meaning": "Imposed origin"
+    }
+  }
+}

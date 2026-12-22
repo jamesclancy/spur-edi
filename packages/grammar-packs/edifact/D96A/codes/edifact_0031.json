@@ -1,0 +1,10 @@
+{
+  "code": "edifact_0031",
+  "name": "Acknowledgement request",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Requested"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "code": "edifact_7077",
+  "name": "Item description type, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "A": {
+      "meaning": "Free-form long description"
+    },
+    "B": {
+      "meaning": "Code and text"
+    },
+    "C": {
+      "meaning": "Code (from industry code list)"
+    },
+    "D": {
+      "meaning": "Free-form price look up"
+    },
+    "E": {
+      "meaning": "Free-form short description"
+    },
+    "F": {
+      "meaning": "Free-form"
+    },
+    "S": {
+      "meaning": "Structured (from industry code list)"
+    }
+  }
+}

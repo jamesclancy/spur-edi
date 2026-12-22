@@ -1,0 +1,16 @@
+{
+  "code": "edifact_4035",
+  "name": "Priority qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Location priority"
+    },
+    "2": {
+      "meaning": "Salary priority"
+    },
+    "3": {
+      "meaning": "Occupation priority"
+    }
+  }
+}

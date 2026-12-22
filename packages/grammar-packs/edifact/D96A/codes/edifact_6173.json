@@ -1,0 +1,16 @@
+{
+  "code": "edifact_6173",
+  "name": "Size qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Population size"
+    },
+    "2": {
+      "meaning": "Sample size"
+    },
+    "3": {
+      "meaning": "Subgroup size"
+    }
+  }
+}

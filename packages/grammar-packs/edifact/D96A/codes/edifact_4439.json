@@ -1,0 +1,172 @@
+{
+  "code": "edifact_4439",
+  "name": "Payment conditions, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Direct payment"
+    },
+    "2": {
+      "meaning": "Automatic clearing house credit"
+    },
+    "3": {
+      "meaning": "Automatic clearing house debit"
+    },
+    "4": {
+      "meaning": "Automatic clearing house credit-savings account"
+    },
+    "5": {
+      "meaning": "Automatic clearing house debit-demand account"
+    },
+    "6": {
+      "meaning": "Bank book transfer (credit)"
+    },
+    "7": {
+      "meaning": "Bank book transfer (debit)"
+    },
+    "8": {
+      "meaning": "Doc collection via 3rd party with bill of EX"
+    },
+    "9": {
+      "meaning": "Doc collection via 3rd party no bill of EX"
+    },
+    "10": {
+      "meaning": "Irrevocable documentary credit"
+    },
+    "11": {
+      "meaning": "Transferable irrevocable documentary credit"
+    },
+    "12": {
+      "meaning": "Confirmed irrevocable documentary credit"
+    },
+    "13": {
+      "meaning": "Transferable confirmed irrevocable documentary credit"
+    },
+    "14": {
+      "meaning": "Revocable documentary credit"
+    },
+    "15": {
+      "meaning": "Irrevocable letter of credit-confirmed"
+    },
+    "16": {
+      "meaning": "Letter of guarantee"
+    },
+    "17": {
+      "meaning": "Revocable letter of credit"
+    },
+    "18": {
+      "meaning": "Standby letter of credit"
+    },
+    "19": {
+      "meaning": "Irrevocable letter of credit unconfirmed"
+    },
+    "20": {
+      "meaning": "Clean collection (ICC)"
+    },
+    "21": {
+      "meaning": "Documentary collection (ICC)"
+    },
+    "22": {
+      "meaning": "Documentary sight collection (ICC)"
+    },
+    "23": {
+      "meaning": "Documentary collection with date of expiry (ICC)"
+    },
+    "24": {
+      "meaning": "Documentary collection: bill of exchange against acceptance"
+    },
+    "25": {
+      "meaning": "Documentary collection: bill of exchange against payment"
+    },
+    "26": {
+      "meaning": "Collection subject to buyer's approval (ICC)"
+    },
+    "27": {
+      "meaning": "Collection by a bank consignee for the goods (ICC)"
+    },
+    "28": {
+      "meaning": "Collection under CMEA rules with immediate payment and subsequent AC"
+    },
+    "29": {
+      "meaning": "Collection under CMEA rules with prior acceptance"
+    },
+    "30": {
+      "meaning": "Other collection"
+    },
+    "31": {
+      "meaning": "Open account against payment in advance"
+    },
+    "32": {
+      "meaning": "Open account for contra"
+    },
+    "33": {
+      "meaning": "Open account for payment"
+    },
+    "34": {
+      "meaning": "Seller to advise buyer"
+    },
+    "35": {
+      "meaning": "Documents through banks"
+    },
+    "36": {
+      "meaning": "Charging (to account)"
+    },
+    "37": {
+      "meaning": "Available with issuing bank"
+    },
+    "38": {
+      "meaning": "Available with advising bank"
+    },
+    "39": {
+      "meaning": "Available with named bank"
+    },
+    "40": {
+      "meaning": "Available with any bank"
+    },
+    "41": {
+      "meaning": "Available with any bank in ..."
+    },
+    "42": {
+      "meaning": "Indirect payment"
+    },
+    "43": {
+      "meaning": "Reassignment"
+    },
+    "44": {
+      "meaning": "Offset"
+    },
+    "45": {
+      "meaning": "Special entries"
+    },
+    "46": {
+      "meaning": "Instalment payment"
+    },
+    "47": {
+      "meaning": "Instalment payment with draft"
+    },
+    "61": {
+      "meaning": "Set-off by exchange of documents"
+    },
+    "62": {
+      "meaning": "Set-off by reciprocal credits"
+    },
+    "63": {
+      "meaning": "Set-off by \"linkage\" (against reciprocal benefits)"
+    },
+    "64": {
+      "meaning": "Set-off by exchange of goods"
+    },
+    "69": {
+      "meaning": "Other set-off"
+    },
+    "70": {
+      "meaning": "Supplier to invoice"
+    },
+    "71": {
+      "meaning": "Recipient to self bill"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

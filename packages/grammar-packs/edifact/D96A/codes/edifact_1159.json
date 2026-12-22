@@ -1,0 +1,19 @@
+{
+  "code": "edifact_1159",
+  "name": "Sequence number source, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Broadcast 1"
+    },
+    "2": {
+      "meaning": "Broadcast 2"
+    },
+    "3": {
+      "meaning": "Manufacturer sequence number"
+    },
+    "4": {
+      "meaning": "Manufacturer production sequence number"
+    }
+  }
+}

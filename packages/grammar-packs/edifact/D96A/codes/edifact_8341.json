@@ -1,0 +1,13 @@
+{
+  "code": "edifact_8341",
+  "name": "Haulage arrangements, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Carrier"
+    },
+    "2": {
+      "meaning": "Merchant"
+    }
+  }
+}

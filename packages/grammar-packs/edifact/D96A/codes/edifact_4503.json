@@ -1,0 +1,16 @@
+{
+  "code": "edifact_4503",
+  "name": "Inventory balance method, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Book-keeping inventory balance"
+    },
+    "2": {
+      "meaning": "Formal inventory balance"
+    },
+    "3": {
+      "meaning": "Interim inventory balance"
+    }
+  }
+}

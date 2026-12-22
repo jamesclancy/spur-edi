@@ -1,0 +1,13 @@
+{
+  "code": "edifact_5027",
+  "name": "Index type, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Definition"
+    },
+    "2": {
+      "meaning": "Contents"
+    }
+  }
+}

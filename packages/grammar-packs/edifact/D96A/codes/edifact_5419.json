@@ -1,0 +1,16 @@
+{
+  "code": "edifact_5419",
+  "name": "Rate type qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Allowance rate"
+    },
+    "2": {
+      "meaning": "Charge rate"
+    },
+    "3": {
+      "meaning": "Actual versus calculated price difference rate"
+    }
+  }
+}

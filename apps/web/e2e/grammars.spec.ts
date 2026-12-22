@@ -1,6 +1,8 @@
 // WP-510 grammar screens. The list runs against the WP-008 mock API as it is; the editor specs
 // answer grammar operations in the browser (page.route) with the packages/grammar-packs overlay
 // fixtures, since the mock API's grammar bodies are placeholders and its parseSample has no issues.
+// WP-516 adds publish and the reference page on the same fixtures.
+import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 import {
@@ -72,6 +74,13 @@ async function mockGrammarApi(
               uploadKey: 't/acme/uploads/sample/e2e-1',
               url: new URL('/__e2e_upload/e2e-1?sig=x', page.url()).toString(),
               headers: { 'content-type': 'application/octet-stream' },
+            },
+          };
+        case 'PublishGrammar':
+          return {
+            publishGrammar: {
+              grammar: { id: String(body.variables.id), version: 2, status: 'PUBLISHED' },
+              errors: [],
             },
           };
         case 'ParseSample':
@@ -248,12 +257,14 @@ test('REQ-WEB-004 shared packs and published versions open read-only; viewers se
   await openEditor(page, PACK_ID);
   await expect(page.getByText('Shared pack: read-only.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save draft' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Publish' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Extend' })).toBeVisible();
   await expect(page.getByRole('textbox', { name: /\(read-only\)/ })).toBeAttached();
 
   await openEditor(page, PUBLISHED_ID);
   await expect(page.getByText('Published version: read-only.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save draft' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Publish' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'New draft' })).toBeVisible();
 
   // The mock API makes the signed-in user a Viewer in globex.
@@ -310,5 +321,115 @@ for (const scheme of ['light', 'dark'] as const) {
     await check('editor and tree');
     await openEditor(page, PACK_ID);
     await check('shared pack');
+  });
+}
+
+async function blockingAxe(page: Page, label: string) {
+  const result = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  const blocking = result.violations.filter(
+    (v) => v.impact === 'serious' || v.impact === 'critical',
+  );
+  expect(blocking.map((v) => `${label}: ${v.id} ${v.help} ${v.nodes[0]?.target}`)).toEqual([]);
+}
+
+test('REQ-WEB-004 publish asks for confirmation, calls publishGrammar, and the version opens read-only', async ({
+  page,
+}) => {
+  const seen = await mockGrammarApi(page);
+  await openEditor(page, OVERLAY_ID);
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Publish ORDERS_GLOBEX v2?' });
+  await expect(dialog).toBeVisible();
+  expect(seen.operations.some((o) => o.operationName === 'PublishGrammar')).toBe(false);
+  await dialog.getByRole('button', { name: 'Publish version 2' }).click();
+  await expect(page.getByText('Published version: read-only.')).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  expect(
+    seen.operations.filter((o) => o.operationName === 'PublishGrammar').map((o) => o.variables),
+  ).toEqual([{ id: OVERLAY_ID }]);
+  for (const name of ['Publish', 'Save draft']) {
+    await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+  }
+  await expect(page.getByRole('button', { name: 'New draft' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: /\(read-only\)/ })).toBeAttached();
+});
+
+test('REQ-GRM-019 the reference page lists the merged structure with layers and downloads one self-contained file', async ({
+  page,
+  context,
+}) => {
+  await mockGrammarApi(page);
+  await openEditor(page, OVERLAY_ID);
+  await page.getByRole('link', { name: 'Reference page' }).click();
+  await expect(page).toHaveURL(new RegExp(`/config/grammars/${OVERLAY_ID}/reference$`));
+  const ref = page.getByTestId('grammar-reference');
+  await expect(ref.getByRole('heading', { level: 1, name: 'Globex purchase order' })).toBeVisible();
+  const top = await ref.locator('article > section > h2 code').allTextContents();
+  expect(top).toEqual(['UNH', 'BGM', 'DTM', 'SG2', 'SG25', 'UNS', 'UNT']);
+  const nad = ref.locator('section[data-key="structure:SG2/NAD"]');
+  await expect(nad.getByRole('heading', { name: 'NAD Party (Globex)' })).toBeVisible();
+  await expect(nad.getByRole('table', { name: 'Fields of NAD' })).toContainText('edifact_3035');
+  const uns = ref.locator('section[data-key="structure:UNS"]');
+  await expect(uns.getByText('description, notes · Overlay ORDERS_GLOBEX v2')).toBeVisible();
+  await expect(uns).toContainText('<script>');
+  expect(await page.evaluate(() => (window as { __pwned?: number }).__pwned)).toBeUndefined();
+  const hrefs = await ref
+    .locator('a[href]')
+    .evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? ''));
+  for (const href of hrefs) expect(href).toMatch(/^(https?:|mailto:)/);
+  // Print hides the console around the reference.
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByRole('button', { name: 'Download' })).toBeHidden();
+  await expect(ref.locator('h1')).toBeVisible();
+  await page.emulateMedia({ media: 'screen' });
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe('ORDERS_GLOBEX-v2-reference.html');
+  const file = await readFile((await download.path()) as string, 'utf8');
+  expect(file).not.toMatch(/<script|<link|<img|<iframe|\ssrc=|@import|url\(/i);
+  // Opened on its own, the file makes no requests and shows the same content.
+  const offline = await context.newPage();
+  const requests: string[] = [];
+  offline.on('request', (r) => requests.push(r.url()));
+  await offline.setContent(file);
+  expect(await offline.locator('article > section > h2 code').allTextContents()).toEqual(top);
+  expect(await offline.locator('article').textContent()).toBe(
+    await ref.locator('article').textContent(),
+  );
+  expect(requests).toEqual([]);
+  await offline.close();
+});
+
+test('REQ-GRM-019 shared packs and viewers can open the reference page', async ({ page }) => {
+  await mockGrammarApi(page);
+  await page.goto(`${editorPath(PACK_ID)}/reference`);
+  await expect(page.getByTestId('grammar-reference').getByRole('heading', { level: 1 })).toHaveText(
+    'Purchase order (UN/EDIFACT ORDERS, D.96A)',
+  );
+  await page.goto(`${editorPath(OVERLAY_ID, 'globex')}/reference`);
+  await expect(page.getByRole('button', { name: 'Download' })).toBeVisible();
+});
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`REQ-WEB-007 the reference page and publish dialog pass axe in the ${scheme} theme`, async ({
+    page,
+  }) => {
+    // Two axe runs; CI is several times slower than a workstation.
+    test.slow();
+    await page.emulateMedia({ colorScheme: scheme });
+    await mockGrammarApi(page);
+    await page.goto(`${editorPath(OVERLAY_ID)}/reference`);
+    await page.getByTestId('grammar-reference').locator('h1').waitFor();
+    await page.waitForLoadState('networkidle');
+    await blockingAxe(page, 'reference page');
+    await openEditor(page, OVERLAY_ID);
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await page.getByRole('dialog').waitFor();
+    await blockingAxe(page, 'publish dialog');
   });
 }

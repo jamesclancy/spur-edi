@@ -1,0 +1,25 @@
+{
+  "code": "edifact_3479",
+  "name": "Marital status, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Unmarried and never been married"
+    },
+    "2": {
+      "meaning": "Married"
+    },
+    "3": {
+      "meaning": "Unmarried and been married before"
+    },
+    "4": {
+      "meaning": "Separated"
+    },
+    "5": {
+      "meaning": "Widow or widower"
+    },
+    "6": {
+      "meaning": "Unknown"
+    }
+  }
+}

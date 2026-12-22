@@ -1,0 +1,34 @@
+{
+  "code": "edifact_3237",
+  "name": "Sample location, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Bore"
+    },
+    "2": {
+      "meaning": "Rim"
+    },
+    "3": {
+      "meaning": "Web"
+    },
+    "4": {
+      "meaning": "Centre"
+    },
+    "5": {
+      "meaning": "Core"
+    },
+    "6": {
+      "meaning": "Surface"
+    },
+    "7": {
+      "meaning": "Beginning"
+    },
+    "8": {
+      "meaning": "End"
+    },
+    "9": {
+      "meaning": "Middle"
+    }
+  }
+}

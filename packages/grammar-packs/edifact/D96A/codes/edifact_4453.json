@@ -1,0 +1,19 @@
+{
+  "code": "edifact_4453",
+  "name": "Text function, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Text for subsequent use"
+    },
+    "2": {
+      "meaning": "Text replacing missing code"
+    },
+    "3": {
+      "meaning": "Text for immediate use"
+    },
+    "4": {
+      "meaning": "No action required"
+    }
+  }
+}

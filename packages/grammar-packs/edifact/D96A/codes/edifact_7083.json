@@ -1,0 +1,16 @@
+{
+  "code": "edifact_7083",
+  "name": "Configuration, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "A": {
+      "meaning": "Added to the configuration"
+    },
+    "D": {
+      "meaning": "Deleted from the configuration"
+    },
+    "I": {
+      "meaning": "Included in the configuration"
+    }
+  }
+}

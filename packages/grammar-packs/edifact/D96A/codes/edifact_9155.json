@@ -1,0 +1,13 @@
+{
+  "code": "edifact_9155",
+  "name": "Simple data element length type, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Fixed"
+    },
+    "2": {
+      "meaning": "Variable"
+    }
+  }
+}
