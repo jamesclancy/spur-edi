@@ -1,0 +1,22 @@
+[
+  {
+    "path": "/segments/ZAA/elements/1/id",
+    "message": "duplicate element id \"ZAA01\"",
+    "keyword": "duplicate"
+  },
+  {
+    "path": "/segments/ZAB/elements/0/composite/1/id",
+    "message": "duplicate element id \"ZAB01-01\"",
+    "keyword": "duplicate"
+  },
+  {
+    "path": "/structure/1/loop",
+    "message": "duplicate loop name \"ZAA_LOOP\"",
+    "keyword": "duplicate"
+  },
+  {
+    "path": "/structure/2/loop",
+    "message": "loop name ZAA is taken by a segment or an envelope group",
+    "keyword": "envelope"
+  }
+]

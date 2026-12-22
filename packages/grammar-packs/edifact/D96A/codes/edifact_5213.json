@@ -1,0 +1,16 @@
+{
+  "code": "edifact_5213",
+  "name": "Sub-line price change, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "A": {
+      "meaning": "Added to the baseline item unit price"
+    },
+    "I": {
+      "meaning": "Included in the baseline item unit price"
+    },
+    "S": {
+      "meaning": "Subtracted from the baseline item unit price"
+    }
+  }
+}

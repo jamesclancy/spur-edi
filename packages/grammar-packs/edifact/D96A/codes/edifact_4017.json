@@ -1,0 +1,76 @@
+{
+  "code": "edifact_4017",
+  "name": "Delivery plan status indicator, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Firm"
+    },
+    "2": {
+      "meaning": "Commitment for manufacturing and material"
+    },
+    "3": {
+      "meaning": "Commitment for material"
+    },
+    "4": {
+      "meaning": "Planning/forecast"
+    },
+    "5": {
+      "meaning": "Short delivered on previous delivery"
+    },
+    "9": {
+      "meaning": "User defined"
+    },
+    "10": {
+      "meaning": "Immediate"
+    },
+    "11": {
+      "meaning": "Pilot/Pre-volume"
+    },
+    "12": {
+      "meaning": "Planning"
+    },
+    "13": {
+      "meaning": "Potential order increase"
+    },
+    "14": {
+      "meaning": "Average plant usage"
+    },
+    "15": {
+      "meaning": "First time reported firm"
+    },
+    "16": {
+      "meaning": "Maximum"
+    },
+    "17": {
+      "meaning": "Tooling capacity"
+    },
+    "18": {
+      "meaning": "Normal tooling capacity"
+    },
+    "19": {
+      "meaning": "Prototype"
+    },
+    "20": {
+      "meaning": "Strike protection"
+    },
+    "21": {
+      "meaning": "Required tooling capacity"
+    },
+    "22": {
+      "meaning": "Deliver to schedule"
+    },
+    "23": {
+      "meaning": "Await manual pull"
+    },
+    "24": {
+      "meaning": "Reference to commercial agreement between partners"
+    },
+    "25": {
+      "meaning": "Reference to commercial agreement between partners"
+    },
+    "26": {
+      "meaning": "Proposed"
+    }
+  }
+}

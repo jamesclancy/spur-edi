@@ -1,0 +1,202 @@
+{
+  "code": "edifact_9013",
+  "name": "Status reason, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Address ex delivery area"
+    },
+    "2": {
+      "meaning": "After transport departed"
+    },
+    "3": {
+      "meaning": "Agent refusal"
+    },
+    "4": {
+      "meaning": "Altered seals"
+    },
+    "5": {
+      "meaning": "Appointment scheduled"
+    },
+    "6": {
+      "meaning": "Attempt unsuccessful"
+    },
+    "7": {
+      "meaning": "Business closed"
+    },
+    "8": {
+      "meaning": "Changed schedule"
+    },
+    "9": {
+      "meaning": "Complementary address needed"
+    },
+    "10": {
+      "meaning": "Computer system down"
+    },
+    "11": {
+      "meaning": "Credit approval requested"
+    },
+    "12": {
+      "meaning": "Customer arrangements"
+    },
+    "13": {
+      "meaning": "Customs refusal"
+    },
+    "14": {
+      "meaning": "Damaged"
+    },
+    "15": {
+      "meaning": "Delivery at specific requested dates/times/periods"
+    },
+    "16": {
+      "meaning": "Destination incorrect"
+    },
+    "17": {
+      "meaning": "Departure delay"
+    },
+    "18": {
+      "meaning": "Derailment"
+    },
+    "19": {
+      "meaning": "Discrepancy"
+    },
+    "20": {
+      "meaning": "Dock strike"
+    },
+    "21": {
+      "meaning": "Due to customer"
+    },
+    "22": {
+      "meaning": "Empty"
+    },
+    "23": {
+      "meaning": "Equipment failure"
+    },
+    "24": {
+      "meaning": "Examination required by relevant authority"
+    },
+    "25": {
+      "meaning": "Export restrictions"
+    },
+    "26": {
+      "meaning": "Frustrated export"
+    },
+    "27": {
+      "meaning": "Goods units missing"
+    },
+    "28": {
+      "meaning": "Import restrictions"
+    },
+    "29": {
+      "meaning": "Incorrect pick information"
+    },
+    "30": {
+      "meaning": "Incorrect address"
+    },
+    "31": {
+      "meaning": "Industrial dispute"
+    },
+    "32": {
+      "meaning": "Instructions awaited"
+    },
+    "33": {
+      "meaning": "Lost goods/consignments/equipment"
+    },
+    "34": {
+      "meaning": "Means of transport damaged"
+    },
+    "35": {
+      "meaning": "Mechanical breakdown"
+    },
+    "36": {
+      "meaning": "Mechanical inspection"
+    },
+    "37": {
+      "meaning": "Missing and/or incorrect documents"
+    },
+    "38": {
+      "meaning": "New delivery arrangements"
+    },
+    "39": {
+      "meaning": "No recipient contact information"
+    },
+    "40": {
+      "meaning": "Not identified"
+    },
+    "41": {
+      "meaning": "Not loaded"
+    },
+    "42": {
+      "meaning": "On deck"
+    },
+    "43": {
+      "meaning": "Package not ready"
+    },
+    "44": {
+      "meaning": "Package tracking number unknown"
+    },
+    "45": {
+      "meaning": "Partly missing"
+    },
+    "46": {
+      "meaning": "Payment not received"
+    },
+    "47": {
+      "meaning": "Payment refused"
+    },
+    "48": {
+      "meaning": "Plundered"
+    },
+    "49": {
+      "meaning": "Refused without reason given"
+    },
+    "50": {
+      "meaning": "Scheduled past cut-off"
+    },
+    "51": {
+      "meaning": "Shunted to siding"
+    },
+    "52": {
+      "meaning": "Signature not required"
+    },
+    "53": {
+      "meaning": "Sorted wrong route"
+    },
+    "54": {
+      "meaning": "Special service required"
+    },
+    "55": {
+      "meaning": "Split"
+    },
+    "56": {
+      "meaning": "Totally missing"
+    },
+    "57": {
+      "meaning": "Tracking information unavailable"
+    },
+    "58": {
+      "meaning": "Transit delay"
+    },
+    "59": {
+      "meaning": "Unable to locate"
+    },
+    "60": {
+      "meaning": "Unacceptable condition"
+    },
+    "61": {
+      "meaning": "Under deck"
+    },
+    "62": {
+      "meaning": "Unknown"
+    },
+    "63": {
+      "meaning": "Weather conditions"
+    },
+    "64": {
+      "meaning": "Expired free time"
+    },
+    "65": {
+      "meaning": "Outstanding claims settled"
+    }
+  }
+}

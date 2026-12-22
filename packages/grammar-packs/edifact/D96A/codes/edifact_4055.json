@@ -1,0 +1,25 @@
+{
+  "code": "edifact_4055",
+  "name": "Terms of delivery or transport function, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Price condition"
+    },
+    "2": {
+      "meaning": "Despatch condition"
+    },
+    "3": {
+      "meaning": "Price and despatch condition"
+    },
+    "4": {
+      "meaning": "Collected by customer"
+    },
+    "5": {
+      "meaning": "Transport condition"
+    },
+    "6": {
+      "meaning": "Delivery condition"
+    }
+  }
+}

@@ -1,0 +1,262 @@
+{
+  "code": "edifact_3139",
+  "name": "Contact function, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "AA": {
+      "meaning": "Insurance contact"
+    },
+    "AB": {
+      "meaning": "Workshop contact"
+    },
+    "AC": {
+      "meaning": "Accepting contact"
+    },
+    "AD": {
+      "meaning": "Accounting contact"
+    },
+    "AE": {
+      "meaning": "Contract contact"
+    },
+    "AF": {
+      "meaning": "Land registry contact"
+    },
+    "AG": {
+      "meaning": "Agent"
+    },
+    "AH": {
+      "meaning": "Coordination contact"
+    },
+    "AI": {
+      "meaning": "Project management contact"
+    },
+    "AJ": {
+      "meaning": "Investment contact"
+    },
+    "AK": {
+      "meaning": "Works management contact"
+    },
+    "AL": {
+      "meaning": "Personnel contact"
+    },
+    "AM": {
+      "meaning": "Claims contact"
+    },
+    "AN": {
+      "meaning": "Laboratory contact"
+    },
+    "AO": {
+      "meaning": "Plant/equipment contact"
+    },
+    "AP": {
+      "meaning": "Accounts payable contact"
+    },
+    "AQ": {
+      "meaning": "Quantity surveyor contact"
+    },
+    "AR": {
+      "meaning": "Accounts receivable contact"
+    },
+    "AS": {
+      "meaning": "Public relations contact"
+    },
+    "AT": {
+      "meaning": "Technical contact"
+    },
+    "AU": {
+      "meaning": "City works authority contact"
+    },
+    "AV": {
+      "meaning": "Maintenance contact"
+    },
+    "AW": {
+      "meaning": "Town planning contact"
+    },
+    "AX": {
+      "meaning": "Traffic authority contact"
+    },
+    "AY": {
+      "meaning": "Electricity supply contact"
+    },
+    "AZ": {
+      "meaning": "Gas supply contact"
+    },
+    "BA": {
+      "meaning": "Water supply contact"
+    },
+    "BB": {
+      "meaning": "Telecommunications network contact"
+    },
+    "BC": {
+      "meaning": "Banking contact"
+    },
+    "BD": {
+      "meaning": "New developments contact"
+    },
+    "BE": {
+      "meaning": "Transport infrastructure authority"
+    },
+    "BF": {
+      "meaning": "Service contact"
+    },
+    "BU": {
+      "meaning": "Ultimate consignee"
+    },
+    "CA": {
+      "meaning": "Carrier"
+    },
+    "CB": {
+      "meaning": "Changed by"
+    },
+    "CC": {
+      "meaning": "Responsible person for information production"
+    },
+    "CD": {
+      "meaning": "Responsible person for information dissemination"
+    },
+    "CE": {
+      "meaning": "Head of unit for computer data processing"
+    },
+    "CF": {
+      "meaning": "Head of unit for information production"
+    },
+    "CG": {
+      "meaning": "Head of unit for information dissemination"
+    },
+    "CN": {
+      "meaning": "Consignee"
+    },
+    "CO": {
+      "meaning": "Consignor"
+    },
+    "CP": {
+      "meaning": "Responsible person for computer data processing"
+    },
+    "CR": {
+      "meaning": "Customer relations"
+    },
+    "CW": {
+      "meaning": "Confirmed with"
+    },
+    "DE": {
+      "meaning": "Department/employee to execute export procedures"
+    },
+    "DI": {
+      "meaning": "Department/employee to execute import procedures"
+    },
+    "DL": {
+      "meaning": "Delivery contact"
+    },
+    "EB": {
+      "meaning": "Entered by"
+    },
+    "EC": {
+      "meaning": "Education coordinator"
+    },
+    "ED": {
+      "meaning": "Engineering contact"
+    },
+    "EX": {
+      "meaning": "Expeditor"
+    },
+    "GR": {
+      "meaning": "Goods receiving contact"
+    },
+    "HE": {
+      "meaning": "Emergency dangerous goods contact"
+    },
+    "HG": {
+      "meaning": "Dangerous goods contact"
+    },
+    "HM": {
+      "meaning": "Hazardous material contact"
+    },
+    "IC": {
+      "meaning": "Information contact"
+    },
+    "IN": {
+      "meaning": "Insurer contact"
+    },
+    "LB": {
+      "meaning": "Place of delivery contact"
+    },
+    "LO": {
+      "meaning": "Place of collection contact"
+    },
+    "MC": {
+      "meaning": "Material control contact"
+    },
+    "MD": {
+      "meaning": "Material disposition contact"
+    },
+    "MH": {
+      "meaning": "Material handling contact"
+    },
+    "MR": {
+      "meaning": "Message recipient contact"
+    },
+    "MS": {
+      "meaning": "Message sender contact"
+    },
+    "NT": {
+      "meaning": "Notification contact"
+    },
+    "OC": {
+      "meaning": "Order contact"
+    },
+    "PA": {
+      "meaning": "Prototype coordinator"
+    },
+    "PD": {
+      "meaning": "Purchasing contact"
+    },
+    "PE": {
+      "meaning": "Payee contact"
+    },
+    "PM": {
+      "meaning": "Product management contact"
+    },
+    "QA": {
+      "meaning": "Quality assurance contact"
+    },
+    "QC": {
+      "meaning": "Quality coordinator contact"
+    },
+    "RD": {
+      "meaning": "Receiving dock contact"
+    },
+    "SA": {
+      "meaning": "Sales administration"
+    },
+    "SC": {
+      "meaning": "Schedule contact"
+    },
+    "SD": {
+      "meaning": "Shipping contact"
+    },
+    "SR": {
+      "meaning": "Sales representative or department"
+    },
+    "SU": {
+      "meaning": "Supplier contact"
+    },
+    "TA": {
+      "meaning": "Traffic administrator"
+    },
+    "TD": {
+      "meaning": "Test contact"
+    },
+    "TI": {
+      "meaning": "Technical documentation recipient"
+    },
+    "TR": {
+      "meaning": "Transport contact"
+    },
+    "WH": {
+      "meaning": "Warehouse"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "code": "edifact_5125",
+  "name": "Price qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "AAA": {
+      "meaning": "Calculation net"
+    },
+    "AAB": {
+      "meaning": "Calculation gross"
+    },
+    "AAC": {
+      "meaning": "Allowances and charges not included, tax included"
+    },
+    "AAD": {
+      "meaning": "Average selling price"
+    },
+    "AAE": {
+      "meaning": "Information price, excluding allowances or charges, including taxes"
+    },
+    "AAF": {
+      "meaning": "Information price, excluding allowances or charges, and taxes"
+    },
+    "CAL": {
+      "meaning": "Calculation price"
+    },
+    "INF": {
+      "meaning": "Information"
+    },
+    "INV": {
+      "meaning": "Invoice price"
+    }
+  }
+}

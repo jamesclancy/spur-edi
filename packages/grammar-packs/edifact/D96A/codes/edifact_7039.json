@@ -1,0 +1,13 @@
+{
+  "code": "edifact_7039",
+  "name": "Sample selection method, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Random selection"
+    },
+    "2": {
+      "meaning": "Sequential specimen"
+    }
+  }
+}

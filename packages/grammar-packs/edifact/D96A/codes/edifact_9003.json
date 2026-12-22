@@ -1,0 +1,19 @@
+{
+  "code": "edifact_9003",
+  "name": "Employment qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Primary"
+    },
+    "2": {
+      "meaning": "Secondary"
+    },
+    "3": {
+      "meaning": "Tertiary"
+    },
+    "4": {
+      "meaning": "Profession"
+    }
+  }
+}

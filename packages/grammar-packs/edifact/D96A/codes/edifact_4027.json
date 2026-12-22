@@ -1,0 +1,10 @@
+{
+  "code": "edifact_4027",
+  "name": "Business function qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Underlying business function"
+    }
+  }
+}

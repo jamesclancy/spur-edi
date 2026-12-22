@@ -1,0 +1,31 @@
+{
+  "code": "edifact_0083",
+  "name": "Action, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Acknowledged (this level and all lower levels)"
+    },
+    "2": {
+      "meaning": "Acknowledged - errors detected and reported"
+    },
+    "3": {
+      "meaning": "One or more rejected - next lower level"
+    },
+    "4": {
+      "meaning": "This level and all lower levels rejected"
+    },
+    "5": {
+      "meaning": "UNB/UNZ accepted"
+    },
+    "6": {
+      "meaning": "UNB/UNZ rejected"
+    },
+    "7": {
+      "meaning": "This level acknowledged, next lower level acknowledged if not explicitly rejected"
+    },
+    "8": {
+      "meaning": "Interchange received"
+    }
+  }
+}

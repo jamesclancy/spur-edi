@@ -1,0 +1,37 @@
+{
+  "code": "edifact_7085",
+  "name": "Nature of cargo, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Documents"
+    },
+    "2": {
+      "meaning": "Low value non-dutiable consignments"
+    },
+    "3": {
+      "meaning": "Low value dutiable consignments"
+    },
+    "4": {
+      "meaning": "High value consignments"
+    },
+    "5": {
+      "meaning": "Other non-containerized"
+    },
+    "6": {
+      "meaning": "Vehicles"
+    },
+    "7": {
+      "meaning": "Roll-on roll-off"
+    },
+    "8": {
+      "meaning": "Palletized"
+    },
+    "9": {
+      "meaning": "Containerized"
+    },
+    "10": {
+      "meaning": "Breakbulk"
+    }
+  }
+}

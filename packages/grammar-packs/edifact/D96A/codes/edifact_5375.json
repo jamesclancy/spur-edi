@@ -1,0 +1,88 @@
+{
+  "code": "edifact_5375",
+  "name": "Price type, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "AA": {
+      "meaning": "Cancellation price"
+    },
+    "AB": {
+      "meaning": "Per ton"
+    },
+    "AC": {
+      "meaning": "Minimum order price"
+    },
+    "AD": {
+      "meaning": "Export price"
+    },
+    "AE": {
+      "meaning": "Range dependent price"
+    },
+    "AI": {
+      "meaning": "Active ingredient"
+    },
+    "AQ": {
+      "meaning": "As is quantity"
+    },
+    "CA": {
+      "meaning": "Catalogue"
+    },
+    "CT": {
+      "meaning": "Contract"
+    },
+    "CU": {
+      "meaning": "Consumer unit"
+    },
+    "DI": {
+      "meaning": "Distributor"
+    },
+    "EC": {
+      "meaning": "ECSC price"
+    },
+    "NW": {
+      "meaning": "Net weight"
+    },
+    "PC": {
+      "meaning": "Price catalogue"
+    },
+    "PE": {
+      "meaning": "Per each"
+    },
+    "PK": {
+      "meaning": "Per kilogram"
+    },
+    "PL": {
+      "meaning": "Per litre"
+    },
+    "PT": {
+      "meaning": "Per tonne"
+    },
+    "PU": {
+      "meaning": "Specified unit"
+    },
+    "PV": {
+      "meaning": "Provisional price"
+    },
+    "PW": {
+      "meaning": "Gross weight"
+    },
+    "QT": {
+      "meaning": "Quoted"
+    },
+    "SR": {
+      "meaning": "Suggested retail"
+    },
+    "TB": {
+      "meaning": "To be negotiated"
+    },
+    "TU": {
+      "meaning": "Traded unit"
+    },
+    "TW": {
+      "meaning": "Theoretical weight"
+    },
+    "WH": {
+      "meaning": "Wholesale"
+    }
+  }
+}

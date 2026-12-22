@@ -1,0 +1,34 @@
+{
+  "code": "edifact_7297",
+  "name": "Set identification qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Product"
+    },
+    "2": {
+      "meaning": "Licence"
+    },
+    "3": {
+      "meaning": "Package"
+    },
+    "4": {
+      "meaning": "Vehicle reference set"
+    },
+    "5": {
+      "meaning": "Source database"
+    },
+    "6": {
+      "meaning": "Target database"
+    },
+    "7": {
+      "meaning": "Value list"
+    },
+    "8": {
+      "meaning": "Contract"
+    },
+    "9": {
+      "meaning": "Financial security"
+    }
+  }
+}

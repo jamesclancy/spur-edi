@@ -1,0 +1,28 @@
+{
+  "code": "edifact_6347",
+  "name": "Currency details qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Charge payment currency"
+    },
+    "2": {
+      "meaning": "Reference currency"
+    },
+    "3": {
+      "meaning": "Target currency"
+    },
+    "4": {
+      "meaning": "Transport document currency"
+    },
+    "5": {
+      "meaning": "Calculation base currency"
+    },
+    "6": {
+      "meaning": "Information Currency"
+    },
+    "7": {
+      "meaning": "Currency of the account"
+    }
+  }
+}

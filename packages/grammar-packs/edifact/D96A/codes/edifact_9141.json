@@ -1,0 +1,10 @@
+{
+  "code": "edifact_9141",
+  "name": "Relationship qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Beneficiary"
+    }
+  }
+}

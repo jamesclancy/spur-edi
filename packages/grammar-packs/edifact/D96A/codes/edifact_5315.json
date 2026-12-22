@@ -1,0 +1,16 @@
+{
+  "code": "edifact_5315",
+  "name": "Remuneration type, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Minimum guaranteed wages"
+    },
+    "2": {
+      "meaning": "Basic remuneration"
+    },
+    "3": {
+      "meaning": "Net wages"
+    }
+  }
+}

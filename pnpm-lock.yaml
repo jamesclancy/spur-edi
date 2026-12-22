@@ -807,6 +807,9 @@ importers:
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
       '@spur/tsconfig':
         specifier: workspace:*
@@ -814,6 +817,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.1.2(vitest@5.1.2)
+      fast-check:
+        specifier: 'catalog:'
+        version: 5.0.1
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
@@ -829,6 +835,9 @@ importers:
       '@spur/edi-core':
         specifier: workspace:*
         version: link:../edi-core
+      '@spur/edifact-importer':
+        specifier: workspace:*
+        version: link:../../tools/edifact-importer
       '@spur/grammar':
         specifier: workspace:*
         version: link:../grammar
@@ -1083,7 +1092,16 @@ importers:
       '@spur/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
+      '@spur/edi-core':
+        specifier: workspace:*
+        version: link:../../packages/edi-core
+      '@spur/grammar':
+        specifier: workspace:*
+        version: link:../../packages/grammar
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig

@@ -1,0 +1,22 @@
+{
+  "code": "edifact_9417",
+  "name": "Government action, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Clearance"
+    },
+    "2": {
+      "meaning": "Detention"
+    },
+    "3": {
+      "meaning": "Fumigation"
+    },
+    "4": {
+      "meaning": "Inspection"
+    },
+    "5": {
+      "meaning": "Security"
+    }
+  }
+}

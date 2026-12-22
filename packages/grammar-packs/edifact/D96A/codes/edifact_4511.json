@@ -1,0 +1,64 @@
+{
+  "code": "edifact_4511",
+  "name": "Requested information, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Article price composition"
+    },
+    "2": {
+      "meaning": "Article price"
+    },
+    "3": {
+      "meaning": "Constituent material"
+    },
+    "4": {
+      "meaning": "Carrier"
+    },
+    "5": {
+      "meaning": "Conditions of sale"
+    },
+    "6": {
+      "meaning": "Delivery party"
+    },
+    "7": {
+      "meaning": "Economics dates"
+    },
+    "8": {
+      "meaning": "Lead time"
+    },
+    "9": {
+      "meaning": "Packaging price composition"
+    },
+    "10": {
+      "meaning": "Packaging details"
+    },
+    "11": {
+      "meaning": "Production location"
+    },
+    "12": {
+      "meaning": "Packaging price"
+    },
+    "13": {
+      "meaning": "Payment terms"
+    },
+    "14": {
+      "meaning": "Shipment from location"
+    },
+    "15": {
+      "meaning": "Tooling price composition"
+    },
+    "16": {
+      "meaning": "Tooling items details"
+    },
+    "17": {
+      "meaning": "Tooling total details"
+    },
+    "18": {
+      "meaning": "Validity dates"
+    },
+    "19": {
+      "meaning": "Working pattern"
+    }
+  }
+}

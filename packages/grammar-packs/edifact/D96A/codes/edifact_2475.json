@@ -1,0 +1,193 @@
+{
+  "code": "edifact_2475",
+  "name": "Payment time reference, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Date of order"
+    },
+    "2": {
+      "meaning": "Date of confirmation"
+    },
+    "3": {
+      "meaning": "Date of contract"
+    },
+    "4": {
+      "meaning": "Date of signature of contract"
+    },
+    "5": {
+      "meaning": "Date of invoice"
+    },
+    "6": {
+      "meaning": "Date of credit note"
+    },
+    "7": {
+      "meaning": "Date of present document"
+    },
+    "8": {
+      "meaning": "Date of confirmation of order received"
+    },
+    "9": {
+      "meaning": "Date invoice received"
+    },
+    "11": {
+      "meaning": "Date credit note received"
+    },
+    "12": {
+      "meaning": "Date present document received"
+    },
+    "13": {
+      "meaning": "Date of resale by buyer"
+    },
+    "14": {
+      "meaning": "Date proceeds of resale collected by buyer"
+    },
+    "21": {
+      "meaning": "Date goods received by buyer"
+    },
+    "22": {
+      "meaning": "Date goods received by buyer's agent"
+    },
+    "23": {
+      "meaning": "Date goods received by carrier"
+    },
+    "24": {
+      "meaning": "Date ex-works"
+    },
+    "25": {
+      "meaning": "Date goods handed over for shipment by seller or agent"
+    },
+    "26": {
+      "meaning": "Date of arrival of transport"
+    },
+    "27": {
+      "meaning": "Date of outward frontier crossing"
+    },
+    "28": {
+      "meaning": "Date of inward frontier crossing"
+    },
+    "29": {
+      "meaning": "Date of delivery of goods to establishments/domicile/site"
+    },
+    "31": {
+      "meaning": "Stipulated date for payment of documentary credit"
+    },
+    "32": {
+      "meaning": "Stipulated date for acceptance of documentary credit"
+    },
+    "33": {
+      "meaning": "Stipulated date for negotiation of documentary credit"
+    },
+    "41": {
+      "meaning": "Date of delivery to buyer of documents representing goods"
+    },
+    "42": {
+      "meaning": "Date of delivery to buyer's agent of documents representing goods"
+    },
+    "43": {
+      "meaning": "Date of delivery to carrier of documents representing goods"
+    },
+    "44": {
+      "meaning": "Date of delivery to intermediary bank of documents representing good"
+    },
+    "45": {
+      "meaning": "Date of bill of lading, consignment note or other transport document"
+    },
+    "46": {
+      "meaning": "Date of receipt for loading (mate's receipt)"
+    },
+    "47": {
+      "meaning": "Date of negotiable instrument (draft, promissory note, bank)"
+    },
+    "48": {
+      "meaning": "Date of receipt of tool dependent initial samples plus unlimited absolute bank guarantee plus value added tax"
+    },
+    "52": {
+      "meaning": "Due date of negotiable instrument"
+    },
+    "53": {
+      "meaning": "Date of presentation of negotiable instrument"
+    },
+    "54": {
+      "meaning": "Date of acceptance of negotiable instrument"
+    },
+    "55": {
+      "meaning": "Date of acceptance of tooling"
+    },
+    "56": {
+      "meaning": "Date of receipt of tooling"
+    },
+    "57": {
+      "meaning": "Date of acceptance of first samples produced under production conditions"
+    },
+    "60": {
+      "meaning": "Date of start of work"
+    },
+    "61": {
+      "meaning": "Date of end of work"
+    },
+    "62": {
+      "meaning": "Date of provisional reception of work"
+    },
+    "63": {
+      "meaning": "Date of final acceptance of work"
+    },
+    "64": {
+      "meaning": "Date of certificate of preliminary acceptance"
+    },
+    "65": {
+      "meaning": "Date of certificate of final acceptance"
+    },
+    "66": {
+      "meaning": "Specified date"
+    },
+    "67": {
+      "meaning": "Anticipated delivery date"
+    },
+    "68": {
+      "meaning": "Effective date"
+    },
+    "69": {
+      "meaning": "Invoice transmission date"
+    },
+    "70": {
+      "meaning": "Date of issue of transport document(s)"
+    },
+    "71": {
+      "meaning": "Date of presentation of documents"
+    },
+    "72": {
+      "meaning": "Payment date"
+    },
+    "73": {
+      "meaning": "Draft(s) at ... days sight"
+    },
+    "74": {
+      "meaning": "Draft(s) at ... days date"
+    },
+    "75": {
+      "meaning": "Draft(s) at ... days after date of issuance of transport document(s)"
+    },
+    "76": {
+      "meaning": "Draft(s) at ... days after date of presentation of documents"
+    },
+    "77": {
+      "meaning": "Specified draft date"
+    },
+    "78": {
+      "meaning": "Customs clearance date (import)"
+    },
+    "79": {
+      "meaning": "Customs clearance date (export)"
+    },
+    "80": {
+      "meaning": "Date of salary payment"
+    },
+    "81": {
+      "meaning": "Date of shipment as evidenced by the transport document(s)"
+    },
+    "ZZZ": {
+      "meaning": "Other reference date agreed upon between the parties"
+    }
+  }
+}

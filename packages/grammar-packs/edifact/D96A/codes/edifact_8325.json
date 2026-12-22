@@ -1,0 +1,34 @@
+{
+  "code": "edifact_8325",
+  "name": "Category of means of transport, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "ADNR code, OS"
+    },
+    "2": {
+      "meaning": "ADNR code, 1N"
+    },
+    "3": {
+      "meaning": "ADNR code, 1S"
+    },
+    "4": {
+      "meaning": "ADNR code, 2"
+    },
+    "5": {
+      "meaning": "ADNR code, 3"
+    },
+    "6": {
+      "meaning": "ADNR code, F"
+    },
+    "7": {
+      "meaning": "ADNR code, NF"
+    },
+    "8": {
+      "meaning": "ADNR code, ON"
+    },
+    "9": {
+      "meaning": "ADNR code, X"
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "code": "edifact_4431",
+  "name": "Payment guarantee, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Factor guarantee"
+    },
+    "10": {
+      "meaning": "Bank guarantee"
+    },
+    "11": {
+      "meaning": "Public authority guarantee"
+    },
+    "12": {
+      "meaning": "Third party guarantee"
+    },
+    "13": {
+      "meaning": "Standby letter of credit"
+    },
+    "14": {
+      "meaning": "No guarantee"
+    },
+    "20": {
+      "meaning": "Goods as security"
+    },
+    "21": {
+      "meaning": "Business as security"
+    },
+    "23": {
+      "meaning": "Warrant or similar (warehouse receipts)"
+    },
+    "24": {
+      "meaning": "Mortgage"
+    },
+    "41": {
+      "meaning": "Book guarantee/book bond"
+    },
+    "44": {
+      "meaning": "Group guarantee"
+    },
+    "45": {
+      "meaning": "Insurance certificate"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

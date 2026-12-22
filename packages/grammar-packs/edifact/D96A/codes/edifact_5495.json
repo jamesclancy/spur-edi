@@ -1,0 +1,10 @@
+{
+  "code": "edifact_5495",
+  "name": "Sub-line indicator, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Sub-line information"
+    }
+  }
+}
