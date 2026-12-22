@@ -2,17 +2,18 @@
 import { Button, cn, focusRing, useCan } from '@spur/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import sdk from '../../generated/mapping-sdk.json' with { type: 'json' };
 import type {
   MappingDraftInput,
   MappingStudioQuery as MappingStudioResult,
   TestMappingMutation as TestMappingResult,
 } from '../../gql/graphql';
-import type { StudioGrammars } from '../../lib/mappings/docs';
+import type { SideGrammar, StudioGrammars } from '../../lib/mappings/docs';
 import {
   MappingGrammarsQuery,
   MappingStudioQuery,
+  MappingTestFilesQuery,
   SaveMappingDraftMutation,
   TestMappingMutation,
 } from '../../lib/mappings/documents';
@@ -33,8 +34,12 @@ import { mappingSkeleton, studioLibs } from '../../lib/mappings/types';
 import { clientQuery } from '../client-graphql';
 import { fetchCodeMeanings } from '../grammars/grammar-reference';
 import { useTenant } from '../providers';
+import { DataTreeView } from './data-tree';
+import { type CaseInput, InputPane } from './input-pane';
 import type { GoTo } from './mapping-editor';
+import { MappingHistory } from './mapping-history';
 import { type PublishedMapping, PublishMapping } from './publish-mapping';
+import { TestCaseDialog } from './test-case-dialog';
 
 // Monaco touches `window`, so it loads in the browser only.
 const MappingEditor = dynamic(() => import('./mapping-editor'), {
@@ -53,7 +58,10 @@ const nextNonce = () => {
   return nonces;
 };
 
-/** Mapping studio (WP-511): code with SDK and grammar types, test cases on save, publish. */
+/**
+ * Mapping studio (WP-511, WP-528): input tree, code with SDK and grammar types, output tree,
+ * test cases on save, history and publish.
+ */
 export function MappingStudio({ id }: { id: string }) {
   const tenant = useTenant();
   const query = useQuery({
@@ -124,7 +132,12 @@ function useStudioTypes(mapping: Mapping) {
     const resolved = [grammars.from?.resolved, grammars.to?.resolved].filter(
       (g) => g !== undefined,
     );
-    return { grammars, libs: studioLibs(sdk.indexDts, resolved), notes };
+    return {
+      grammars,
+      libs: studioLibs(sdk.indexDts, resolved),
+      notes,
+      fromGrammarId: layers?.from?.id ?? null,
+    };
   }, [layers, codes.data, mapping.fromMessageType, mapping.toMessageType]);
 }
 
@@ -158,7 +171,22 @@ function Loaded({ mapping: initial }: { mapping: Mapping }) {
   const [view, setView] = useState<'output' | 'diff'>('diff');
   const [goTo, setGoTo] = useState<GoTo | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const { grammars, libs, notes } = useStudioTypes(mapping);
+  // History opens a version other than the draft read-only (REQ-SCR-010).
+  const [viewing, setViewing] = useState<number | null>(null);
+  // Opening a version from history moves focus to "Back to the draft" (REQ-WEB-007).
+  const backRef = useRef<HTMLButtonElement>(null);
+  const [focusBack, setFocusBack] = useState(false);
+  const { grammars, libs, notes, fromGrammarId } = useStudioTypes(mapping);
+  const files = useQuery({
+    queryKey: ['mapping-files', tenant, mapping.id, selected],
+    queryFn: () => clientQuery(MappingTestFilesQuery, tenant, { id: mapping.id }),
+    // Presigned for 5 minutes and audited on each resolution: asked for per selection only.
+    enabled: canEdit && selected !== null,
+    staleTime: 0,
+    gcTime: 0,
+    // No silent second audited request: a failure is shown with "Try again" instead.
+    retry: false,
+  });
 
   const save = useMutation({
     mutationFn: (input: MappingDraftInput) =>
@@ -197,7 +225,7 @@ function Loaded({ mapping: initial }: { mapping: Mapping }) {
     setSaveErrors(errors);
     setCompileMarkers(compileErrorMarkers(source, errors));
     if (errors.length > 0 || !saved) return;
-    setMapping((m) => ({ ...m, draft: saved.draft }));
+    setMapping((m) => ({ ...m, draft: saved.draft, versions: saved.versions }));
     setSavedText(source);
     setStatus('Draft saved. Running test cases…');
     await queryClient.invalidateQueries({ queryKey: ['mappings', tenant] });
@@ -206,7 +234,12 @@ function Loaded({ mapping: initial }: { mapping: Mapping }) {
   };
 
   const onPublished = (published: PublishedMapping) => {
-    setMapping((m) => ({ ...m, currentVersion: published.currentVersion, draft: published.draft }));
+    setMapping((m) => ({
+      ...m,
+      currentVersion: published.currentVersion,
+      draft: published.draft,
+      versions: published.versions,
+    }));
     setSavedText(null);
     setStatus(`Published version ${published.currentVersion?.version ?? ''}.`);
     void queryClient.invalidateQueries({ queryKey: ['mappings', tenant] });
@@ -222,9 +255,15 @@ function Loaded({ mapping: initial }: { mapping: Mapping }) {
         : [],
     [report],
   );
+  const viewed = mapping.versions.find((v) => v.version === viewing) ?? null;
+  useEffect(() => {
+    if (!focusBack || !viewed) return;
+    backRef.current?.focus();
+    setFocusBack(false);
+  }, [focusBack, viewed]);
   const markers = useMemo(
-    () => [...compileMarkers, ...runtimeMarkers],
-    [compileMarkers, runtimeMarkers],
+    () => (viewed ? [] : [...compileMarkers, ...runtimeMarkers]),
+    [viewed, compileMarkers, runtimeMarkers],
   );
 
   const results = new Map(report?.report.cases.map((c) => [c.testCase.id, c]) ?? []);
@@ -240,6 +279,36 @@ function Loaded({ mapping: initial }: { mapping: Mapping }) {
 
   const dirty = savedText === null || text !== savedText;
   const draft = mapping.draft;
+  const readOnly = !canEdit || viewed !== null;
+  const selectedCase = cases.find((c) => c.id === selected);
+  const caseFiles = files.data?.mapping?.testCases.find((c) => c.id === selected);
+  const caseInput: CaseInput | null =
+    selectedCase && caseFiles
+      ? {
+          caseId: selectedCase.id,
+          name: selectedCase.name,
+          url: caseFiles.inputDownloadUrl ?? null,
+        }
+      : null;
+  // The audited download URLs failed or did not cover the case: say so in both panes.
+  const filesProblem =
+    !canEdit || selected === null
+      ? null
+      : files.isError
+        ? `The case's files could not be loaded: ${files.error.message}`
+        : files.data && !caseFiles
+          ? "The case's files could not be found."
+          : null;
+  const onCaseSaved = (saved: Mapping['testCases'][number]) => {
+    setMapping((m) => ({
+      ...m,
+      testCases: m.testCases.some((c) => c.id === saved.id)
+        ? m.testCases.map((c) => (c.id === saved.id ? saved : c))
+        : [...m.testCases, saved],
+    }));
+    setStatus(`Test case ${saved.name} saved.`);
+    void queryClient.invalidateQueries({ queryKey: ['mapping-files', tenant, mapping.id] });
+  };
 
   return (
     <>
@@ -257,7 +326,7 @@ function Loaded({ mapping: initial }: { mapping: Mapping }) {
       {!canEdit && <p className="mt-1 text-sm">Your role can view this mapping but not edit it.</p>}
       {canEdit && (
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button onClick={onSave} disabled={save.isPending || test.isPending}>
+          <Button onClick={onSave} disabled={save.isPending || test.isPending || viewed !== null}>
             Save draft
           </Button>
           <Button
@@ -277,6 +346,19 @@ function Loaded({ mapping: initial }: { mapping: Mapping }) {
               onPublished={onPublished}
             />
           )}
+        </div>
+      )}
+      {viewed && (
+        <div
+          className="mt-2 flex flex-wrap items-center gap-2 text-sm"
+          data-testid="version-notice"
+        >
+          <p>
+            Viewing version {viewed.version} ({viewed.status.toLowerCase()}), read-only.
+          </p>
+          <Button ref={backRef} variant="secondary" onClick={() => setViewing(null)}>
+            Back to the {draft ? 'draft' : 'current source'}
+          </Button>
         </div>
       )}
       <div aria-live="polite" className="mt-2 text-sm">
@@ -309,6 +391,11 @@ function Loaded({ mapping: initial }: { mapping: Mapping }) {
               {report.report.passed} passed, {report.report.failed} failed
             </p>
           )}
+          {canEdit && (
+            <div className="mt-2">
+              <TestCaseDialog mappingId={mapping.id} onSaved={onCaseSaved} />
+            </div>
+          )}
           {cases.length === 0 ? (
             <p className="text-sm">No test cases yet.</p>
           ) : (
@@ -316,7 +403,7 @@ function Loaded({ mapping: initial }: { mapping: Mapping }) {
               {cases.map((c) => {
                 const s = caseStatus(results.get(c.id));
                 return (
-                  <li key={c.id}>
+                  <li key={c.id} className="flex items-center gap-1">
                     <button
                       type="button"
                       aria-pressed={selected === c.id}
@@ -329,27 +416,42 @@ function Loaded({ mapping: initial }: { mapping: Mapping }) {
                     >
                       {c.name} <span className="text-fg-muted">({s})</span>
                     </button>
+                    {canEdit && (
+                      <TestCaseDialog mappingId={mapping.id} existing={c} onSaved={onCaseSaved} />
+                    )}
                   </li>
                 );
               })}
             </ul>
           )}
+          <h2 id="mapping-input-h" className="mt-4 text-lg font-semibold">
+            Input
+          </h2>
+          <InputPane
+            grammarId={fromGrammarId}
+            grammar={grammars.from}
+            caseInput={caseInput}
+            canParse={canEdit}
+            filesProblem={filesProblem}
+            onRetryFiles={() => void files.refetch()}
+          />
         </section>
         <section aria-labelledby="mapping-code-h" className="flex min-w-0 flex-col gap-2">
           <h2 id="mapping-code-h" className="text-lg font-semibold">
             Code
           </h2>
           <MappingEditor
-            value={text}
+            value={viewed ? viewed.source : text}
             onChange={(v) => {
+              if (readOnly) return;
               setText(v);
               setCompileMarkers([]);
             }}
-            readOnly={!canEdit}
+            readOnly={readOnly}
             markers={markers}
             libs={libs}
             grammars={grammars}
-            label={`Mapping ${mapping.code} source${canEdit ? '' : ' (read-only)'}`}
+            label={`Mapping ${mapping.code} ${viewed ? `version ${viewed.version}` : 'source'}${readOnly ? ' (read-only)' : ''}`}
             goTo={goTo}
           />
         </section>
@@ -357,9 +459,31 @@ function Loaded({ mapping: initial }: { mapping: Mapping }) {
           <h2 id="mapping-output-h" className="text-lg font-semibold">
             Output
           </h2>
-          <CaseOutput result={current} view={view} onView={setView} onGoTo={setGoTo} />
+          <CaseOutput
+            result={current}
+            view={view}
+            onView={setView}
+            onGoTo={setGoTo}
+            grammar={grammars.to}
+            expectedUrl={caseFiles?.expectedDownloadUrl ?? null}
+            filesProblem={filesProblem}
+          />
         </section>
       </div>
+      <section aria-labelledby="mapping-history-h" className="mt-6">
+        <h2 id="mapping-history-h" className="text-lg font-semibold">
+          History
+        </h2>
+        <MappingHistory
+          versions={mapping.versions}
+          draft={{ version: draft?.version ?? null, source: text }}
+          viewing={viewing}
+          onOpen={(version) => {
+            setViewing(version);
+            setFocusBack(version !== null);
+          }}
+        />
+      </section>
     </>
   );
 }
@@ -369,12 +493,32 @@ function CaseOutput({
   view,
   onView,
   onGoTo,
+  grammar,
+  expectedUrl,
+  filesProblem,
 }: {
   result: CaseResult | undefined;
   view: 'output' | 'diff';
   onView: (v: 'output' | 'diff') => void;
   onGoTo: (g: GoTo) => void;
+  grammar: SideGrammar | undefined;
+  expectedUrl: string | null;
+  filesProblem: string | null;
 }) {
+  const expected = filesProblem ? (
+    <p className="mt-2" data-testid="expected-file-problem">
+      The expected file is not available. {filesProblem}
+    </p>
+  ) : expectedUrl ? (
+    <a
+      href={expectedUrl}
+      target="_blank"
+      rel="noreferrer"
+      className={cn('mt-2 inline-block underline', focusRing)}
+    >
+      Open the expected file
+    </a>
+  ) : null;
   if (!result) return <p className="text-sm">Run the tests and select a case to see its output.</p>;
   const { error } = result;
   if (error) {
@@ -418,15 +562,24 @@ function CaseOutput({
           </Button>
         </div>
       )}
-      {/* A focusable region, so the scrolled output is reachable by keyboard (REQ-WEB-007). */}
-      <section
-        aria-label={showDiff ? 'Structural diff against the expected output' : 'Produced output'}
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable regions must be focusable
-        tabIndex={0}
-        className="mt-2 max-h-[60vh] overflow-auto rounded border border-border p-2 text-xs"
-      >
-        <pre>{showDiff ? result.diff : JSON.stringify(result.output ?? null, null, 2)}</pre>
-      </section>
+      {expected}
+      {showDiff ? (
+        // A focusable region, so the scrolled diff is reachable by keyboard (REQ-WEB-007).
+        <section
+          aria-label="Structural diff against the expected output"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable regions must be focusable
+          tabIndex={0}
+          className="mt-2 max-h-[60vh] overflow-auto rounded border border-border p-2 text-xs"
+        >
+          <pre>{result.diff}</pre>
+        </section>
+      ) : result.output == null ? (
+        <p className="mt-2">The case produced no output.</p>
+      ) : (
+        <div className="mt-2">
+          <DataTreeView value={result.output} grammar={grammar} label="Produced output" />
+        </div>
+      )}
     </div>
   );
 }
