@@ -4,6 +4,7 @@ import { ByteCounter } from '../src/codecs/csv/bytes.ts';
 import { csvDialect } from '../src/codecs/csv/dialect.ts';
 import { tokenizeCsv } from '../src/codecs/csv/tokenizer.ts';
 import { CsvWriter } from '../src/codecs/csv/writer.ts';
+import { IssueLog } from '../src/codecs/issue-log.ts';
 import {
   CodecRegistry,
   createCodecRegistry,
@@ -620,7 +621,7 @@ describe('CSV codec (WP-104)', () => {
         text,
         { delimiter: ',', quote: '"' },
         new ByteCounter(text, 'utf-8', 0),
-        [],
+        new IssueLog(),
       )) {
         lines++;
       }

@@ -6,6 +6,7 @@ import iconv from 'iconv-lite';
 import { type Charset, findUnencodable } from '../../charset/index.ts';
 import type { Issue } from '../../issues/index.ts';
 import type { FieldValue, Node } from '../../tree/types.ts';
+import { IssueLog } from '../issue-log.ts';
 import { convertMark } from './records.ts';
 import {
   EDIFACT_LIMITS,
@@ -28,7 +29,13 @@ const REPEATED = /^(.+)\[([1-9]\d*)\]$/;
 
 /** Joins escaped values into segments with one set of separators and one charset. */
 export class SegmentWriter {
-  readonly issues: Issue[] = [];
+  /** At most 1,000 issues, then one summary (Q-183). */
+  readonly #log = new IssueLog();
+
+  get issues(): Issue[] {
+    return this.#log.issues;
+  }
+
   readonly #seps: EdifactSeparators;
   readonly #charset: Charset;
   readonly #special: ReadonlySet<string>;
@@ -102,7 +109,7 @@ export class SegmentWriter {
   }
 
   #issue(at: Location, field: string, problem: string): void {
-    this.issues.push({
+    this.#log.push({
       code: 'FIELD_INVALID',
       severity: 'error',
       message: `Field ${field} of record ${at.recordId} ${problem}`,
@@ -114,7 +121,7 @@ export class SegmentWriter {
 
   /** An issue about a field the grammar does not define, so it cannot be placed. */
   undefinedField(at: Location, field: string): void {
-    this.issues.push({
+    this.#log.push({
       code: 'SERIALIZE_INVALID',
       severity: 'error',
       message: `Field ${field} of record ${at.recordId} has no position in the grammar and is not written`,

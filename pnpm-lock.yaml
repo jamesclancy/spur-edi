@@ -820,6 +820,9 @@ importers:
       '@spur/domain':
         specifier: workspace:*
         version: link:../domain
+      '@spur/edi-core':
+        specifier: workspace:*
+        version: link:../edi-core
       '@spur/grammar':
         specifier: workspace:*
         version: link:../grammar

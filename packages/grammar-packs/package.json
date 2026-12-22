@@ -17,6 +17,7 @@
   },
   "devDependencies": {
     "@spur/domain": "workspace:*",
+    "@spur/edi-core": "workspace:*",
     "@spur/grammar": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@types/node": "catalog:",

@@ -2,7 +2,7 @@
 // character, UNB/UNZ and optional UNG/UNE envelopes, UNH..UNT documents with byte ranges, count
 // and reference checks (REQ-GRM-007), and a writer that fills counts and escapes separators
 // (REQ-GRM-010). Built from the UNECE UN/EDIFACT syntax rules (ISO 9735) only.
-import { edifactEnvelopeSettingsSchema, SpurError } from '@spur/domain';
+import { type ErrorCode, edifactEnvelopeSettingsSchema, SpurError } from '@spur/domain';
 import type { EffectiveGrammar } from '@spur/grammar';
 import { z } from 'zod';
 import { resolveCharset } from '../../charset/index.ts';
@@ -20,6 +20,7 @@ import {
   TreeBuilder,
 } from '../../structure/tree-builder.ts';
 import type { FieldValue, Node } from '../../tree/types.ts';
+import { IssueLog } from '../issue-log.ts';
 import {
   type EdifactInterchangeInfo,
   type EdifactParty,
@@ -28,7 +29,6 @@ import {
   EnvelopeChecker,
 } from './envelope.ts';
 import { decodeInput, syntaxCharset } from './input.ts';
-import { IssueLog } from './issue-log.ts';
 import { RecordMapper } from './records.ts';
 import { type RawSegment, scanSegments } from './scanner.ts';
 import {
@@ -45,13 +45,14 @@ import {
 } from './syntax.ts';
 import { type Elements, MessageWriter, SegmentWriter } from './writer.ts';
 
+/** Most issues one EDIFACT tokenize keeps before the summary: the shared codec cap. */
+export { MAX_CODEC_ISSUES as MAX_EDIFACT_ISSUES } from '../issue-log.ts';
 export type {
   EdifactEnvelope,
   EdifactGroupEnvelope,
   EdifactInterchangeInfo,
   EdifactParty,
 } from './envelope.ts';
-export { MAX_EDIFACT_ISSUES } from './issue-log.ts';
 export {
   EDIFACT_DEFAULT_SEPARATORS,
   EDIFACT_LIMITS,
@@ -101,11 +102,11 @@ export function tokenizeEdifact(input: Uint8Array, grammar: CodecGrammar): Edifa
   // envelope checker keeps against its budget. Past either, the envelope checks go on but nothing
   // more is collected and no further record is read.
   let stop = Number.POSITIVE_INFINITY;
-  const halt = (seg: RawSegment, message: string): void => {
+  const halt = (seg: RawSegment, message: string, code: ErrorCode = 'PARSE_SYNTAX'): void => {
     stop = seg.number;
     checker.collecting = false;
     log.keep({
-      code: 'PARSE_SYNTAX',
+      code,
       severity: 'error',
       message,
       segment: seg.number,
@@ -115,7 +116,12 @@ export function tokenizeEdifact(input: Uint8Array, grammar: CodecGrammar): Edifa
   for (const seg of scanSegments(decoded, initial, log, true)) {
     const counted = !ENVELOPE_TAGS.has(seg.tag) || seg.tag === 'UNB' || seg.tag === 'UNG';
     if (counted && ++count === max + 1 && stop === Number.POSITIVE_INFINITY) {
-      halt(seg, `The input has more than ${max} records; the rest is not read`);
+      // The node bound is a structure limit, as in every streaming codec (REQ-GRM-004, Q-183).
+      halt(
+        seg,
+        `Segment ${seg.number}, byte ${seg.offset}: the input has more than ${max} records; the rest is not read`,
+        'PARSE_STRUCTURE',
+      );
     }
     checker.push(seg);
     if (checker.full === seg && stop === Number.POSITIVE_INFINITY) {
