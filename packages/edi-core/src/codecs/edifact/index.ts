@@ -67,11 +67,12 @@ export interface EdifactTokenizeResult extends TokenizeResult {
   readonly messages: readonly DocumentBoundary[];
 }
 
-// SPEC-Q-198
+// SPEC-Q-198 (decided 2026-12-21: keep the budget as a backstop, with lighter details; WP-117)
 /**
- * Heap bytes the envelope checker may keep for an input of `bytes`: as much again as the input,
- * and at least 1 MiB, so with the decoded text peak memory stays under four times the input
- * (REQ-GRM-005) while ordinary messages of 128 bytes or more always fit.
+ * Bytes the envelope store may keep for an input of `bytes`: as much again as the input, and at
+ * least 1 MiB, so with the decoded text peak memory stays under four times the input
+ * (REQ-GRM-005). With the compact store (WP-117) only input that is almost all envelope, such as
+ * empty interchanges, reaches it.
  */
 function envelopeBudget(bytes: number): number {
   return Math.max(EDIFACT_ENVELOPE_FLOOR, bytes);
@@ -93,6 +94,8 @@ export function tokenizeEdifact(input: Uint8Array, grammar: CodecGrammar): Edifa
   const checker = new EnvelopeChecker(
     grammar.grammar,
     log,
+    input,
+    decoded.charset,
     decoded.syntaxId,
     envelopeBudget(input.length),
   );

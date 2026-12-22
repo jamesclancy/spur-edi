@@ -805,7 +805,8 @@ describe('untrusted input: issue and boundary caps', () => {
   });
 
   it('untrusted input: REQ-GRM-005 many UNG report at most 1,000 issues, plus why reading stopped', () => {
-    const issues = allIssues(`${UNB}${"UNG'".repeat(many)}`);
+    // An empty group costs more than its 4 bytes: past the 1 MiB floor the budget runs out.
+    const issues = allIssues(`${UNB}${"UNG'".repeat(40_000)}`);
     // The issue that says why reading stopped is kept past the limit, before the summary.
     expect(issues.at(-2)?.message).toMatch(/than its size allows; the rest is not read/);
     expectCapped([...issues.slice(0, -2), issues.at(-1) as Issue]);
@@ -832,10 +833,12 @@ describe('untrusted input: issue and boundary caps', () => {
   });
 
   const budgetIssue = /more interchanges, groups and messages than its size allows/;
+  /** The shortest UNB the envelope pass accepts without an issue: 22 bytes. */
+  const TINY_UNB = "UNB+UNOC:3+S+R+1:1+1'";
 
   it('untrusted input: REQ-GRM-005 message boundaries stop at the envelope budget', () => {
     const result = tokenize(`${UNB}${"UNH'".repeat(100_000)}`);
-    expect(result.messages.length).toBeLessThan(10_000);
+    expect(result.messages.length).toBeLessThan(40_000);
     expect(result.interchanges?.[0]?.documents).toHaveLength(result.messages.length);
     expect(result.issues).toHaveLength(MAX_EDIFACT_ISSUES + 2);
     expect(result.issues.at(-2)?.message).toMatch(budgetIssue);
@@ -848,13 +851,13 @@ describe('untrusted input: issue and boundary caps', () => {
   it('untrusted input: REQ-GRM-005 functional groups stop at the envelope budget', () => {
     const result = tokenize(`${UNB}${"UNG'".repeat(100_000)}`);
     const kept = result.interchanges?.[0]?.groups.length ?? 0;
-    expect(kept).toBeLessThan(2_000);
+    expect(kept).toBeLessThan(30_000);
     expect(result.interchanges?.[0]?.edifact.groups).toHaveLength(kept);
   });
 
   it('untrusted input: REQ-GRM-005 interchanges stop at the envelope budget, reported once', () => {
-    const n = 2_000;
-    const result = tokenize(`${UNB}UNZ+0+REF1'`.repeat(n));
+    const n = 60_000;
+    const result = tokenize(`${TINY_UNB}UNZ+0+1'`.repeat(n));
     expect(result.interchanges?.length).toBeGreaterThan(0);
     expect(result.interchanges?.length).toBeLessThan(n);
     expect(result.issues).toHaveLength(1);
@@ -865,15 +868,15 @@ describe('untrusted input: issue and boundary caps', () => {
   });
 
   it('untrusted input: REQ-GRM-005 UNB without UNZ stop at the envelope budget', () => {
-    const n = 2_000;
-    const result = tokenize(UNB.repeat(n));
+    const n = 60_000;
+    const result = tokenize(TINY_UNB.repeat(n));
     expect(result.interchanges?.length).toBeLessThan(n);
     expect(result.issues.filter((i) => budgetIssue.test(i.message))).toHaveLength(1);
   });
 
   it('untrusted input: REQ-GRM-007 counts are still checked after the envelope budget runs out', () => {
-    const n = 3_000;
-    const group = "UNG+ORDERS+G:14+R:ZZ+261221:1200+1'UNE+0+1'";
+    const n = 40_000;
+    const group = "UNG+O+G+R+1:1+1'UNE+0+1'";
     const right = tokenize(`${UNB}${group.repeat(n)}UNZ+${n}+REF1'`);
     expect(right.issues).toHaveLength(1);
     expect(right.issues[0]?.message).toMatch(budgetIssue);
