@@ -39,7 +39,7 @@ The dependency on WP-203 is added to section 18's list (WP-010, WP-202) because 
 - [ ] AC9 `log.info` and `log.warn` entries appear in `ScriptResult.logs` and in the host logger with tenant and artifact ids, and the logger output contains no input field values (REQ-CON-008).
 - [ ] AC10 `fmt.date('20261222', 'CCYYMMDD', 'ISO')` gives `2026-12-22`; `fmt.date(null, ...)` gives `null`; `fmt.decimal('2.345', 2)` gives `2.35`; `fmt.pad('7', 3, '0')` gives `007` (Q-231).
 - [ ] AC11 A hook bundle can call `codes.lookup`, `state.get` and `now`, and gets `MAPPING_ERROR` from `counters.next`, `state.set` and `state.delete` (REQ-SCR-012).
-- [ ] AC12 The full section 10 example mapping, including `ctx.codes.lookup` and `ctx.fmt.date`, runs in the sandbox on the ORDERS golden input with a host over a memory tracking store and a snapshot holding the `uom` code list, and produces the expected `acme_order_v1` tree (section 10).
+- [ ] AC12 The full section 10 example mapping, including `ctx.fmt.date`, runs (Q-241) in the sandbox on the ORDERS golden input with a host over a memory tracking store and a snapshot holding the `uom` code list, and produces the expected `acme_order_v1` tree (section 10).
 - [ ] AC13 The `ScriptHost` built by `createScriptHost` exposes no method that writes to the tracking store, checked by a test using a tracking store whose write methods throw (REQ-SCR-006).
 
 ## Test plan
