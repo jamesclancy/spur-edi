@@ -1,0 +1,45 @@
+# Section 17 Property and Gate G1 ("property tests green nightly", WP-112): the fast-check
+# property suites with 100,000 cases per grammar. PRs run the same suites with 1,000 cases in
+# `pnpm verify`. Any failing case fails the job; its log prints the seed and path, and
+# `SPUR_PROPERTY_SEED=<seed> SPUR_PROPERTY_PATH=<path>` replays it locally.
+name: nightly
+
+on:
+  schedule:
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  property:
+    name: property (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - test/property/roundtrip.test.ts
+          - test/property/invalid.test.ts
+          - test/property/schemaless.test.ts
+          - test/codec-conformance.test.ts
+    env:
+      SPUR_PROPERTY_RUNS: "100000"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the packages edi-core depends on
+        run: pnpm turbo run build --filter=@spur/edi-core^...
+      - name: Property suite with 100,000 cases per grammar
+        run: pnpm --filter @spur/edi-core run test:property ${{ matrix.suite }}

@@ -1,3 +1,8 @@
+export {
+  apiKeyCreatedAudit,
+  apiKeyRevokedAudit,
+  membershipAudit,
+} from './admin-helpers.ts';
 export * from './audit.ts';
 export {
   type AuthScopes,
@@ -7,6 +12,7 @@ export {
   ROLE_RANK,
   type SpurContext,
 } from './builder.ts';
+export * from './bundles.ts';
 export { type ContextInput, createContext, emptyTenantData, tenantIdOf } from './context.ts';
 export * from './errors.ts';
 export * from './limits.ts';

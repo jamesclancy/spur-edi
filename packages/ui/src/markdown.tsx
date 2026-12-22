@@ -168,6 +168,60 @@ export function parseMarkdown(source: string): Block[] {
   return blocks;
 }
 
+const HTML_ESCAPES: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+/** Escapes text for HTML element content and quoted attribute values. */
+export function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (ch) => HTML_ESCAPES[ch] as string);
+}
+
+function inlineHtml(nodes: Inline[]): string {
+  return nodes
+    .map((n) => {
+      switch (n.t) {
+        case 'text':
+          return escapeHtml(n.v);
+        case 'code':
+          return `<code>${escapeHtml(n.v)}</code>`;
+        case 'strong':
+          return `<strong>${inlineHtml(n.c)}</strong>`;
+        case 'em':
+          return `<em>${inlineHtml(n.c)}</em>`;
+        case 'link':
+          return `<a href="${escapeHtml(n.href)}" rel="noopener noreferrer nofollow">${inlineHtml(n.c)}</a>`;
+      }
+      return '';
+    })
+    .join('');
+}
+
+/**
+ * The same sanitised model as `Markdown`, as an HTML string for generated pages such as the
+ * grammar reference page (REQ-GRM-019). Every text is escaped, so no HTML in the source survives.
+ */
+export function markdownToHtml(source: string): string {
+  return parseMarkdown(source)
+    .map((b) => {
+      switch (b.t) {
+        case 'p':
+          return `<p>${inlineHtml(b.c)}</p>`;
+        case 'heading':
+          return `<p class="md-heading">${inlineHtml(b.c)}</p>`;
+        case 'pre':
+          return `<pre>${escapeHtml(b.v)}</pre>`;
+        default:
+          return `<${b.t}>${b.items.map((item) => `<li>${inlineHtml(item)}</li>`).join('')}</${b.t}>`;
+      }
+    })
+    .join('');
+}
+
 function renderInline(nodes: Inline[]): ReactNode[] {
   return nodes.map((n, i) => {
     switch (n.t) {

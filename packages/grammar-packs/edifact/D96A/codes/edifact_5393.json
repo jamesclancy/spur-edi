@@ -1,0 +1,28 @@
+{
+  "code": "edifact_5393",
+  "name": "Price multiplier qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "A": {
+      "meaning": "Price adjustment coefficient"
+    },
+    "B": {
+      "meaning": "Escalation coefficient"
+    },
+    "C": {
+      "meaning": "Timesing factor"
+    },
+    "CSD": {
+      "meaning": "Cost markup multiplier - original cost"
+    },
+    "CSR": {
+      "meaning": "Cost markup multiplier - retail cost"
+    },
+    "DIS": {
+      "meaning": "Discount multiplier"
+    },
+    "SEL": {
+      "meaning": "Selling multiplier"
+    }
+  }
+}

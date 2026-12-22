@@ -1,0 +1,34 @@
+{
+  "code": "edifact_5305",
+  "name": "Duty/tax/fee category, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "A": {
+      "meaning": "Mixed tax rate"
+    },
+    "B": {
+      "meaning": "Transferred (VAT)"
+    },
+    "C": {
+      "meaning": "Duty paid by supplier"
+    },
+    "E": {
+      "meaning": "Exempt from tax"
+    },
+    "G": {
+      "meaning": "Free export item, tax not charged"
+    },
+    "H": {
+      "meaning": "Higher rate"
+    },
+    "O": {
+      "meaning": "Services outside scope of tax"
+    },
+    "S": {
+      "meaning": "Standard rate"
+    },
+    "Z": {
+      "meaning": "Zero rated goods"
+    }
+  }
+}

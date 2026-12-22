@@ -1,0 +1,76 @@
+{
+  "code": "edifact_8179",
+  "name": "Type of means of transport identification",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Barge chemical tanker"
+    },
+    "2": {
+      "meaning": "Coaster chemical tanker"
+    },
+    "3": {
+      "meaning": "Dry bulk carrier"
+    },
+    "4": {
+      "meaning": "Deep sea chemical tanker"
+    },
+    "5": {
+      "meaning": "Gas tanker"
+    },
+    "6": {
+      "meaning": "Aircraft"
+    },
+    "7": {
+      "meaning": "Car with caravan"
+    },
+    "9": {
+      "meaning": "Exceptional transport"
+    },
+    "11": {
+      "meaning": "Ship"
+    },
+    "12": {
+      "meaning": "Ship tanker"
+    },
+    "13": {
+      "meaning": "Ocean vessel"
+    },
+    "21": {
+      "meaning": "Rail tanker"
+    },
+    "22": {
+      "meaning": "Rail silo tanker"
+    },
+    "23": {
+      "meaning": "Rail bulk car"
+    },
+    "24": {
+      "meaning": "Customer rail tanker"
+    },
+    "25": {
+      "meaning": "Rail express"
+    },
+    "31": {
+      "meaning": "Truck"
+    },
+    "32": {
+      "meaning": "Road tanker"
+    },
+    "33": {
+      "meaning": "Road silo tanker"
+    },
+    "35": {
+      "meaning": "Truck/trailer with tilt"
+    },
+    "36": {
+      "meaning": "Pipeline"
+    },
+    "37": {
+      "meaning": "Hydrant cart"
+    },
+    "38": {
+      "meaning": "Car"
+    }
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "code": "edifact_5237",
+  "name": "Charge category, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "All charges"
+    },
+    "2": {
+      "meaning": "Additional charges"
+    },
+    "3": {
+      "meaning": "Transport charges + additional charges"
+    },
+    "4": {
+      "meaning": "Basic freight"
+    },
+    "5": {
+      "meaning": "Destination haulage charges"
+    },
+    "6": {
+      "meaning": "Disbursement"
+    },
+    "7": {
+      "meaning": "Destination port charges"
+    },
+    "8": {
+      "meaning": "Miscellaneous charges"
+    },
+    "9": {
+      "meaning": "Transport charges up to a specified location"
+    },
+    "10": {
+      "meaning": "Origin port charges"
+    },
+    "11": {
+      "meaning": "Origin haulage charges"
+    },
+    "12": {
+      "meaning": "Other charges"
+    },
+    "13": {
+      "meaning": "Specific amount payable"
+    },
+    "14": {
+      "meaning": "Transport costs (carriage charges)"
+    },
+    "15": {
+      "meaning": "All costs up to a specified location"
+    },
+    "16": {
+      "meaning": "Weight/valuation charge"
+    },
+    "17": {
+      "meaning": "All costs"
+    },
+    "18": {
+      "meaning": "Transport costs and supplementary costs"
+    }
+  }
+}

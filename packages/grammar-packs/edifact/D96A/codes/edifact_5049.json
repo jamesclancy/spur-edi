@@ -1,0 +1,43 @@
+{
+  "code": "edifact_5049",
+  "name": "Contribution type, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Company"
+    },
+    "2": {
+      "meaning": "Company award"
+    },
+    "3": {
+      "meaning": "Company over-award"
+    },
+    "4": {
+      "meaning": "Lump sum"
+    },
+    "5": {
+      "meaning": "Company additional"
+    },
+    "6": {
+      "meaning": "Company voluntary"
+    },
+    "7": {
+      "meaning": "Member voluntary"
+    },
+    "8": {
+      "meaning": "Member additional"
+    },
+    "9": {
+      "meaning": "Member individual"
+    },
+    "10": {
+      "meaning": "Group"
+    },
+    "11": {
+      "meaning": "Other"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

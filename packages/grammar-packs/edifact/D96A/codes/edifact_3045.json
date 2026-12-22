@@ -1,0 +1,10 @@
+{
+  "code": "edifact_3045",
+  "name": "Party name format, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Name components in sequence as defined in description below"
+    }
+  }
+}

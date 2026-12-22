@@ -1,0 +1,32 @@
+[
+  {
+    "code": "FIELD_INVALID",
+    "severity": "error",
+    "kind": "field.badFormat",
+    "message": "Field orderDate of record HDR does not match the format CCYYMMDD",
+    "recordId": "HDR",
+    "nodePath": "ORDER[1]/HDR[1]",
+    "field": "orderDate",
+    "segment": 1,
+    "offset": 0
+  },
+  {
+    "code": "FIELD_INVALID",
+    "severity": "error",
+    "kind": "field.badType",
+    "message": "Field quantity of record LIN is not a valid R (decimal) value",
+    "recordId": "LIN",
+    "nodePath": "ORDER[1]/LIN[2]",
+    "field": "quantity",
+    "segment": 3,
+    "offset": 54
+  },
+  {
+    "code": "FIELD_INVALID",
+    "severity": "error",
+    "message": "Field quantity of type R is not a valid number; written unchanged",
+    "recordId": "LIN",
+    "nodePath": "ORDER[1]/LIN[2]",
+    "field": "quantity"
+  }
+]

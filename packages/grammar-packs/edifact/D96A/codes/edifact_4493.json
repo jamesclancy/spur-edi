@@ -1,0 +1,40 @@
+{
+  "code": "edifact_4493",
+  "name": "Delivery requirements, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "BK": {
+      "meaning": "Ship partial - balance back order"
+    },
+    "CD": {
+      "meaning": "Cancel if not delivered by date"
+    },
+    "DA": {
+      "meaning": "Do not deliver after"
+    },
+    "DB": {
+      "meaning": "Do not deliver before"
+    },
+    "DD": {
+      "meaning": "Deliver on date"
+    },
+    "IS": {
+      "meaning": "Substitute item"
+    },
+    "P1": {
+      "meaning": "No schedule established"
+    },
+    "P2": {
+      "meaning": "Ship as soon as possible"
+    },
+    "SC": {
+      "meaning": "Ship complete order"
+    },
+    "SF": {
+      "meaning": "Ship partial, if no freight rate increase"
+    },
+    "SP": {
+      "meaning": "Ship partial - balance cancel"
+    }
+  }
+}

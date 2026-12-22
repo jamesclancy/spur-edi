@@ -1,0 +1,12 @@
+[
+  {
+    "code": "PARSE_STRUCTURE",
+    "severity": "error",
+    "kind": "record.missing",
+    "message": "Mandatory record HDR occurs 0 times, at least 1 required",
+    "recordId": "HDR",
+    "nodePath": "HDR[1]",
+    "segment": 1,
+    "offset": 0
+  }
+]

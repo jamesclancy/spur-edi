@@ -1,0 +1,13 @@
+[
+  {
+    "code": "FIELD_INVALID",
+    "severity": "error",
+    "kind": "field.tooManyRepeats",
+    "message": "Field C082 of record NAD repeats more than 1 times",
+    "recordId": "NAD",
+    "nodePath": "SG2[1]/NAD[1]",
+    "field": "C082",
+    "segment": 5,
+    "offset": 122
+  }
+]

@@ -1,0 +1,40 @@
+{
+  "code": "edifact_4499",
+  "name": "Reason for inventory movement, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Reception"
+    },
+    "2": {
+      "meaning": "Delivery"
+    },
+    "3": {
+      "meaning": "Scrapped parts"
+    },
+    "4": {
+      "meaning": "Difference"
+    },
+    "5": {
+      "meaning": "Property transfer within warehouse"
+    },
+    "6": {
+      "meaning": "Inventory recycling"
+    },
+    "7": {
+      "meaning": "Reversal of previous movement"
+    },
+    "8": {
+      "meaning": "Defects (technical)"
+    },
+    "9": {
+      "meaning": "Commercial"
+    },
+    "10": {
+      "meaning": "Conversion"
+    },
+    "11": {
+      "meaning": "Consumption"
+    }
+  }
+}

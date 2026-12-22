@@ -1,0 +1,22 @@
+{
+  "code": "edifact_3279",
+  "name": "Geographic environment, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "DO": {
+      "meaning": "Domestic"
+    },
+    "DR": {
+      "meaning": "Domestic with regulatory information required"
+    },
+    "EA": {
+      "meaning": "Economic area"
+    },
+    "IN": {
+      "meaning": "International"
+    },
+    "IR": {
+      "meaning": "International with regulatory information required"
+    }
+  }
+}

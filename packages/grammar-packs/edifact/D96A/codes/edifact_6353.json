@@ -1,0 +1,19 @@
+{
+  "code": "edifact_6353",
+  "name": "Number of units qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Number of pricing units"
+    },
+    "2": {
+      "meaning": "Transportable unit"
+    },
+    "3": {
+      "meaning": "Number of debit units"
+    },
+    "4": {
+      "meaning": "Number of received units"
+    }
+  }
+}

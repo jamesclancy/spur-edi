@@ -1,0 +1,28 @@
+{
+  "code": "edifact_4513",
+  "name": "Maintenance operation, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "New"
+    },
+    "2": {
+      "meaning": "Add and replace"
+    },
+    "3": {
+      "meaning": "Replace"
+    },
+    "4": {
+      "meaning": "Delete"
+    },
+    "5": {
+      "meaning": "None"
+    },
+    "6": {
+      "meaning": "Addition"
+    },
+    "7": {
+      "meaning": "Change"
+    }
+  }
+}

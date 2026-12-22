@@ -5,5 +5,16 @@
     "message": "Unterminated quoted field at line 2",
     "segment": 2,
     "offset": 25
+  },
+  {
+    "code": "FIELD_INVALID",
+    "severity": "error",
+    "kind": "field.missing",
+    "message": "Mandatory field quantity of record LIN is missing",
+    "recordId": "LIN",
+    "nodePath": "ORDER[1]/LIN[1]",
+    "field": "quantity",
+    "segment": 2,
+    "offset": 19
   }
 ]

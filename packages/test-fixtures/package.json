@@ -20,6 +20,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "fast-check": "catalog:",
     "vitest": "catalog:"
   },
   "devDependencies": {

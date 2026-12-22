@@ -1,0 +1,19 @@
+{
+  "code": "edifact_7075",
+  "name": "Packaging level, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Inner"
+    },
+    "2": {
+      "meaning": "Intermediate"
+    },
+    "3": {
+      "meaning": "Outer"
+    },
+    "4": {
+      "meaning": "No packaging hierarchy"
+    }
+  }
+}

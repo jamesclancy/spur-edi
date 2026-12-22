@@ -1,0 +1,484 @@
+{
+  "code": "edifact_3227",
+  "name": "Place/location qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Place of terms of delivery"
+    },
+    "2": {
+      "meaning": "Payment place"
+    },
+    "4": {
+      "meaning": "Goods receipt place"
+    },
+    "5": {
+      "meaning": "Place of departure"
+    },
+    "7": {
+      "meaning": "Place of delivery"
+    },
+    "8": {
+      "meaning": "Place of destination"
+    },
+    "9": {
+      "meaning": "Place/port of loading"
+    },
+    "10": {
+      "meaning": "Place of acceptance"
+    },
+    "11": {
+      "meaning": "Place/port of discharge"
+    },
+    "12": {
+      "meaning": "Port of discharge"
+    },
+    "13": {
+      "meaning": "Place of transhipment"
+    },
+    "14": {
+      "meaning": "Location of goods"
+    },
+    "15": {
+      "meaning": "Place of transfer responsibility"
+    },
+    "16": {
+      "meaning": "Place of transfer of ownership"
+    },
+    "17": {
+      "meaning": "Border crossing place"
+    },
+    "18": {
+      "meaning": "Warehouse"
+    },
+    "19": {
+      "meaning": "Factory/plant"
+    },
+    "20": {
+      "meaning": "Place of ultimate destination of goods"
+    },
+    "21": {
+      "meaning": "Terms of sale place"
+    },
+    "22": {
+      "meaning": "Customs office of clearance"
+    },
+    "23": {
+      "meaning": "Port of release"
+    },
+    "24": {
+      "meaning": "Port of entry"
+    },
+    "25": {
+      "meaning": "Country"
+    },
+    "26": {
+      "meaning": "City"
+    },
+    "27": {
+      "meaning": "Country of origin"
+    },
+    "28": {
+      "meaning": "Country of destination of goods"
+    },
+    "29": {
+      "meaning": "Railway station"
+    },
+    "30": {
+      "meaning": "Country of source"
+    },
+    "31": {
+      "meaning": "Building"
+    },
+    "32": {
+      "meaning": "Beginning of chargeable section"
+    },
+    "33": {
+      "meaning": "Baseport of discharge"
+    },
+    "34": {
+      "meaning": "Baseport of loading"
+    },
+    "35": {
+      "meaning": "Country of exportation/despatch"
+    },
+    "36": {
+      "meaning": "Country of ultimate destination"
+    },
+    "37": {
+      "meaning": "Country of last consignment"
+    },
+    "38": {
+      "meaning": "Country of first destination"
+    },
+    "39": {
+      "meaning": "Country of production"
+    },
+    "40": {
+      "meaning": "Country of trading"
+    },
+    "41": {
+      "meaning": "Customs office of entry"
+    },
+    "42": {
+      "meaning": "Customs office of exit"
+    },
+    "43": {
+      "meaning": "Place of Customs examination"
+    },
+    "44": {
+      "meaning": "Place of authentication of document"
+    },
+    "45": {
+      "meaning": "Customs office of destination (transit)"
+    },
+    "46": {
+      "meaning": "Region of despatch"
+    },
+    "47": {
+      "meaning": "Region of destination"
+    },
+    "48": {
+      "meaning": "Region of production"
+    },
+    "49": {
+      "meaning": "Country of transit"
+    },
+    "50": {
+      "meaning": "Customs office of transit"
+    },
+    "51": {
+      "meaning": "Country of invalid transit guarantee"
+    },
+    "52": {
+      "meaning": "Country of destination (transit)"
+    },
+    "53": {
+      "meaning": "Charge and freight due from"
+    },
+    "54": {
+      "meaning": "Manufacturing department"
+    },
+    "55": {
+      "meaning": "Charges and freight payable to"
+    },
+    "56": {
+      "meaning": "End of chargeable section"
+    },
+    "57": {
+      "meaning": "Place of payment"
+    },
+    "58": {
+      "meaning": "Full track loading or unloading"
+    },
+    "60": {
+      "meaning": "Place of arrival"
+    },
+    "61": {
+      "meaning": "Next port of call"
+    },
+    "62": {
+      "meaning": "On-carriage port"
+    },
+    "64": {
+      "meaning": "First optional place of discharge"
+    },
+    "66": {
+      "meaning": "Express railway station"
+    },
+    "67": {
+      "meaning": "Mixed cargo railway station"
+    },
+    "68": {
+      "meaning": "Second optional place of discharge"
+    },
+    "69": {
+      "meaning": "Next non-discharge port of call"
+    },
+    "70": {
+      "meaning": "Third optional place of discharge"
+    },
+    "71": {
+      "meaning": "Reconsolidation point"
+    },
+    "72": {
+      "meaning": "Fourth optional place of discharge"
+    },
+    "73": {
+      "meaning": "Bill of lading release office"
+    },
+    "74": {
+      "meaning": "Transhipment excluding this place"
+    },
+    "75": {
+      "meaning": "Transhipment limited to this place"
+    },
+    "76": {
+      "meaning": "Original port of loading"
+    },
+    "77": {
+      "meaning": "First port of call - non-discharging"
+    },
+    "78": {
+      "meaning": "First port of call - discharging"
+    },
+    "79": {
+      "meaning": "Place/port of first entry"
+    },
+    "80": {
+      "meaning": "Place of despatch"
+    },
+    "81": {
+      "meaning": "Fifth optional place of discharge"
+    },
+    "82": {
+      "meaning": "Pre-carriage port"
+    },
+    "83": {
+      "meaning": "Place of delivery (by on carriage)"
+    },
+    "84": {
+      "meaning": "Transport contract place of acceptance"
+    },
+    "85": {
+      "meaning": "Transport contract place of destination"
+    },
+    "86": {
+      "meaning": "Country of valid transit guarantee"
+    },
+    "87": {
+      "meaning": "Place/port of conveyance initial arrival"
+    },
+    "88": {
+      "meaning": "Place of receipt"
+    },
+    "89": {
+      "meaning": "Place of registration"
+    },
+    "90": {
+      "meaning": "Place/location where special treatments have happened or must happen"
+    },
+    "91": {
+      "meaning": "Place of document issue"
+    },
+    "92": {
+      "meaning": "Routing"
+    },
+    "93": {
+      "meaning": "Station of application of additional costs"
+    },
+    "96": {
+      "meaning": "Place of lodgement of documents"
+    },
+    "97": {
+      "meaning": "Optional place of discharge"
+    },
+    "98": {
+      "meaning": "Place of empty equipment despatch"
+    },
+    "99": {
+      "meaning": "Place of empty equipment return"
+    },
+    "100": {
+      "meaning": "Place/port of warehouse entry"
+    },
+    "101": {
+      "meaning": "Country of first sale"
+    },
+    "102": {
+      "meaning": "Country of purchase"
+    },
+    "103": {
+      "meaning": "Place of transfer"
+    },
+    "104": {
+      "meaning": "Place of deconsolidation"
+    },
+    "105": {
+      "meaning": "Place of consumption"
+    },
+    "106": {
+      "meaning": "Region of origin"
+    },
+    "107": {
+      "meaning": "Place of consolidation"
+    },
+    "108": {
+      "meaning": "Rate combination point"
+    },
+    "109": {
+      "meaning": "Place of prolongation decision of delivery delay"
+    },
+    "110": {
+      "meaning": "Recharging place/location"
+    },
+    "111": {
+      "meaning": "Customs office of despatch"
+    },
+    "113": {
+      "meaning": "Country of despatch"
+    },
+    "114": {
+      "meaning": "Customs office of export"
+    },
+    "115": {
+      "meaning": "Free zone of export"
+    },
+    "116": {
+      "meaning": "Region of export/despatch"
+    },
+    "118": {
+      "meaning": "Customs office of departure"
+    },
+    "119": {
+      "meaning": "Customs office of transit guarantee"
+    },
+    "120": {
+      "meaning": "Country of transhipment"
+    },
+    "121": {
+      "meaning": "Country of sale"
+    },
+    "122": {
+      "meaning": "Customs office of destination"
+    },
+    "123": {
+      "meaning": "Wagon-load railway station"
+    },
+    "124": {
+      "meaning": "Siding"
+    },
+    "125": {
+      "meaning": "Last place/port of call of conveyance"
+    },
+    "126": {
+      "meaning": "Country of previous Customs procedure"
+    },
+    "127": {
+      "meaning": "Customs office of registration of previous Customs declaration"
+    },
+    "128": {
+      "meaning": "Participant sender location"
+    },
+    "129": {
+      "meaning": "Wage negotiation district"
+    },
+    "130": {
+      "meaning": "Place of ultimate destination of conveyance"
+    },
+    "131": {
+      "meaning": "Place of loading of empty equipment"
+    },
+    "132": {
+      "meaning": "Place of discharge of empty equipment"
+    },
+    "133": {
+      "meaning": "Region of delivery"
+    },
+    "134": {
+      "meaning": "Petroleum warehouse"
+    },
+    "135": {
+      "meaning": "Place of entry (Customs)"
+    },
+    "136": {
+      "meaning": "Living animals care place"
+    },
+    "137": {
+      "meaning": "Re-icing place"
+    },
+    "138": {
+      "meaning": "Weighting place"
+    },
+    "139": {
+      "meaning": "Marshalling yard"
+    },
+    "140": {
+      "meaning": "Shopping station"
+    },
+    "141": {
+      "meaning": "Loading dock"
+    },
+    "142": {
+      "meaning": "Port connection"
+    },
+    "143": {
+      "meaning": "Place of expiry"
+    },
+    "144": {
+      "meaning": "Place of negotiation"
+    },
+    "145": {
+      "meaning": "Claims payable place"
+    },
+    "146": {
+      "meaning": "Documentary credit available in"
+    },
+    "147": {
+      "meaning": "Stowage cell"
+    },
+    "148": {
+      "meaning": "For transportation to"
+    },
+    "149": {
+      "meaning": "Loading on board/despatch/taking in charge at/from"
+    },
+    "151": {
+      "meaning": "Private box"
+    },
+    "152": {
+      "meaning": "Next port of discharge"
+    },
+    "153": {
+      "meaning": "Port of call"
+    },
+    "154": {
+      "meaning": "Place/location of on-hire"
+    },
+    "155": {
+      "meaning": "Place/location of off-hire"
+    },
+    "156": {
+      "meaning": "Other carriers terminal"
+    },
+    "157": {
+      "meaning": "Country of Value Added Tax (VAT) jurisdiction"
+    },
+    "158": {
+      "meaning": "Contact location"
+    },
+    "159": {
+      "meaning": "Additional internal destination"
+    },
+    "160": {
+      "meaning": "Foreign port of call"
+    },
+    "161": {
+      "meaning": "Maintenance location"
+    },
+    "162": {
+      "meaning": "Place or location of sale"
+    },
+    "163": {
+      "meaning": "Direct investment country"
+    },
+    "164": {
+      "meaning": "Berth"
+    },
+    "165": {
+      "meaning": "Construction country"
+    },
+    "166": {
+      "meaning": "Donation acting country"
+    },
+    "167": {
+      "meaning": "Payment transaction country"
+    },
+    "168": {
+      "meaning": "Physical place of return of item"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

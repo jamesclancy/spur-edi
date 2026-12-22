@@ -1,0 +1,268 @@
+{
+  "code": "edifact_6311",
+  "name": "Measurement application qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "AAA": {
+      "meaning": "Line item measurement"
+    },
+    "AAB": {
+      "meaning": "Retail container dimension"
+    },
+    "AAC": {
+      "meaning": "Retail container size"
+    },
+    "AAD": {
+      "meaning": "Other US Government agency application"
+    },
+    "AAE": {
+      "meaning": "Measurement"
+    },
+    "AAF": {
+      "meaning": "Customs line item measurement"
+    },
+    "AAG": {
+      "meaning": "Percentage of alcohol (by volume)"
+    },
+    "AAH": {
+      "meaning": "Dimensions total weight"
+    },
+    "AAI": {
+      "meaning": "Item weight"
+    },
+    "AAJ": {
+      "meaning": "Visa quantity"
+    },
+    "AAK": {
+      "meaning": "Licence (quantity deducted)"
+    },
+    "AAL": {
+      "meaning": "Cargo loaded"
+    },
+    "AAM": {
+      "meaning": "Cargo discharged"
+    },
+    "AAN": {
+      "meaning": "Weight of conveyance"
+    },
+    "AAO": {
+      "meaning": "Conveyance summer dead weight"
+    },
+    "AAP": {
+      "meaning": "Containerized cargo on vessel's weight"
+    },
+    "AAQ": {
+      "meaning": "Non-containerized cargo on vessel's weight"
+    },
+    "AAR": {
+      "meaning": "1st specified tariff quantity"
+    },
+    "AAS": {
+      "meaning": "2nd specified tariff quantity"
+    },
+    "AAT": {
+      "meaning": "3rd specified tariff quantity"
+    },
+    "AAU": {
+      "meaning": "Package"
+    },
+    "AAV": {
+      "meaning": "Person"
+    },
+    "AAW": {
+      "meaning": "Accuracy"
+    },
+    "AAX": {
+      "meaning": "Consignment measurement"
+    },
+    "AAY": {
+      "meaning": "Package measurement"
+    },
+    "AAZ": {
+      "meaning": "Handling unit measurement"
+    },
+    "ABA": {
+      "meaning": "Unit of measure used for ordered quantities"
+    },
+    "ABB": {
+      "meaning": "Colour"
+    },
+    "ABC": {
+      "meaning": "Size"
+    },
+    "ABD": {
+      "meaning": "Length"
+    },
+    "ABE": {
+      "meaning": "Height"
+    },
+    "ABF": {
+      "meaning": "Width"
+    },
+    "ABG": {
+      "meaning": "Diameter"
+    },
+    "ABH": {
+      "meaning": "Depth"
+    },
+    "ABI": {
+      "meaning": "Ventilation"
+    },
+    "ABJ": {
+      "meaning": "Original unit of issue"
+    },
+    "ABK": {
+      "meaning": "External dimension"
+    },
+    "ABL": {
+      "meaning": "Internal dimension"
+    },
+    "ABM": {
+      "meaning": "Test piece dimensions"
+    },
+    "ABN": {
+      "meaning": "Average reading"
+    },
+    "ASW": {
+      "meaning": "Weight ascertained"
+    },
+    "CH": {
+      "meaning": "Chemistry"
+    },
+    "CHW": {
+      "meaning": "Chargeable weight"
+    },
+    "CN": {
+      "meaning": "Core notch dimensions"
+    },
+    "CS": {
+      "meaning": "Core size"
+    },
+    "CT": {
+      "meaning": "Counts"
+    },
+    "DEN": {
+      "meaning": "Density"
+    },
+    "DR": {
+      "meaning": "Decision result value"
+    },
+    "DT": {
+      "meaning": "Dimensional tolerance"
+    },
+    "DV": {
+      "meaning": "Discrete measurement value"
+    },
+    "DX": {
+      "meaning": "Dimension used in price extension"
+    },
+    "EGW": {
+      "meaning": "Estimated gross weight"
+    },
+    "EN": {
+      "meaning": "Environmental conditions"
+    },
+    "EVO": {
+      "meaning": "Estimated volume"
+    },
+    "FO": {
+      "meaning": "Footage"
+    },
+    "IV": {
+      "meaning": "Interpolated value"
+    },
+    "LAO": {
+      "meaning": "Vessel overall length"
+    },
+    "LC": {
+      "meaning": "Limited weight/size coils"
+    },
+    "LGL": {
+      "meaning": "Length limitations"
+    },
+    "LL": {
+      "meaning": "Lift limitation"
+    },
+    "LMT": {
+      "meaning": "Loading meters"
+    },
+    "NAX": {
+      "meaning": "Number of axles"
+    },
+    "PAL": {
+      "meaning": "Payload"
+    },
+    "PC": {
+      "meaning": "Parting cut (sawcut)"
+    },
+    "PD": {
+      "meaning": "Physical dimensions (product ordered)"
+    },
+    "PL": {
+      "meaning": "Package limitations"
+    },
+    "PLL": {
+      "meaning": "Platform limitation"
+    },
+    "RL": {
+      "meaning": "Receiving facility limitations"
+    },
+    "RN": {
+      "meaning": "Length limitations"
+    },
+    "SE": {
+      "meaning": "Property specification"
+    },
+    "SH": {
+      "meaning": "Shipping tolerance"
+    },
+    "SM": {
+      "meaning": "Shade"
+    },
+    "SO": {
+      "meaning": "Storage limitation"
+    },
+    "SPG": {
+      "meaning": "Specific gravity"
+    },
+    "SR": {
+      "meaning": "Surface roughness"
+    },
+    "ST": {
+      "meaning": "Surface treatment"
+    },
+    "SU": {
+      "meaning": "Surface"
+    },
+    "SV": {
+      "meaning": "Specification value"
+    },
+    "TE": {
+      "meaning": "Temperature"
+    },
+    "TL": {
+      "meaning": "Transportation equipment limitations"
+    },
+    "TR": {
+      "meaning": "Test result"
+    },
+    "TX": {
+      "meaning": "Time used in price extension"
+    },
+    "VO": {
+      "meaning": "Observed value"
+    },
+    "VOL": {
+      "meaning": "Volume"
+    },
+    "VT": {
+      "meaning": "True value"
+    },
+    "WT": {
+      "meaning": "Weights"
+    },
+    "WX": {
+      "meaning": "Weight used in price extension"
+    }
+  }
+}

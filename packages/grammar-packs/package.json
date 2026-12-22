@@ -4,20 +4,24 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Grammar packs. For now one sample grammar per v1 editype, with a manifest of sources and checksums.",
+  "description": "Grammar packs: one sample grammar per v1 editype, and the generated UN/EDIFACT D.96A pack (WP-111), each with a manifest of sources and checksums.",
   "files": [
-    "samples"
+    "samples",
+    "edifact"
   ],
   "exports": {
-    "./samples/*": "./samples/*"
+    "./samples/*": "./samples/*",
+    "./edifact/*": "./edifact/*"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:contract": "vitest run --config vitest.contract.config.ts"
   },
   "devDependencies": {
     "@spur/domain": "workspace:*",
     "@spur/edi-core": "workspace:*",
+    "@spur/edifact-importer": "workspace:*",
     "@spur/grammar": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@types/node": "catalog:",

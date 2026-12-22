@@ -1,0 +1,1936 @@
+{
+  "grammar": 1,
+  "editype": "edifact",
+  "messageType": "MEDPID_D96A",
+  "version": 1,
+  "extends": null,
+  "title": "Person identification message (UN/EDIFACT MEDPID, D.96A)",
+  "description": "The message is used to pass detailed information on persons from, for instance, health insurance agencies to local government in order to verify, add, change or delete person related data in information systems. The message may also be used to transfer person information between various application systems within one organisation (i.e hospital).\n\nUsually detailed person related information for one or more persons is sent from one organisation to another who will acknowledge the message that is sent and proceed with changing, adding or deleting person data in their own files or use the transferred information to check their own registers and send a verification message back.",
+  "syntax": {
+    "charset": "UNOC",
+    "separators": {
+      "segment": "'",
+      "element": "+",
+      "component": ":",
+      "repetition": "*",
+      "release": "?"
+    },
+    "decimalMark": ".",
+    "strictness": {
+      "unknownRecord": "error",
+      "length": "error",
+      "mandatory": "error",
+      "codes": "warn"
+    }
+  },
+  "envelope": {
+    "kind": "edifact",
+    "documentStart": "UNH",
+    "documentEnd": "UNT"
+  },
+  "structure": [
+    {
+      "record": "UNH",
+      "min": 1,
+      "max": 1,
+      "description": "A service segment starting and uniquely identifying a message. The message type code for the Person identification message is MEDPID.\n\nNote: Person identification messages conforming to this document must contain the following data in segment UNH, composite S009:\n\nData element 0065 MEDPID 0052 D 0054 96A 0051 UN"
+    },
+    {
+      "record": "BGM",
+      "min": 1,
+      "max": 1,
+      "description": "A segment for specifying message name and function."
+    },
+    {
+      "record": "DTM",
+      "min": 0,
+      "max": 9,
+      "description": "This segment is used to specify the date and time for generation of the message."
+    },
+    {
+      "record": "RFF",
+      "min": 0,
+      "max": 9,
+      "description": "This segment contains references to other related messages or documents concerning the whole message."
+    },
+    {
+      "record": "FTX",
+      "min": 0,
+      "max": 99,
+      "description": "This segment is used to transfer textual information concerning the message itself."
+    },
+    {
+      "group": "SG1",
+      "title": "Segment group 1",
+      "description": "This segment group is used to transfer information about the parties involved in the actual data interchange. Also information about parties to receive copies may be specified.",
+      "min": 1,
+      "max": 99,
+      "children": [
+        {
+          "record": "PNA",
+          "min": 1,
+          "max": 1,
+          "description": "A segment identifying name and identification of a communication party (i.e. sender and receiver), and other parties associated with the message."
+        },
+        {
+          "record": "ADR",
+          "min": 0,
+          "max": 9,
+          "description": "A segment to specify the addresses of the actual communication party."
+        },
+        {
+          "record": "CTA",
+          "min": 0,
+          "max": 9,
+          "description": "A segment identifying a contact person or department for the actual communication party to whom communication should be directed."
+        },
+        {
+          "record": "COM",
+          "min": 0,
+          "max": 9,
+          "description": "A segment identifying communication type(s) and number(s) of the actual communication party or contact person or department."
+        },
+        {
+          "record": "RFF",
+          "min": 0,
+          "max": 99,
+          "description": "A segment specifying other identification numbers of the actual communication party."
+        },
+        {
+          "record": "LAN",
+          "min": 0,
+          "max": 9,
+          "description": "A segment specifying languages used by the actual communication party."
+        }
+      ]
+    },
+    {
+      "group": "SG2",
+      "title": "Segment group 2",
+      "description": "This segment group contains information about a person.",
+      "min": 1,
+      "max": 9999,
+      "children": [
+        {
+          "record": "GIS",
+          "min": 1,
+          "max": 1,
+          "description": "The segment is used to specify the type of data transferred and the subsequent action assumed to be taken by the receiver such as: - new data to be added (i.e. birth) - old data to be deleted (i.e. death) - modified data (i.e. marriage, address changes) - data to be verified."
+        },
+        {
+          "record": "PNA",
+          "min": 0,
+          "max": 1,
+          "description": "A segment identifying a person."
+        },
+        {
+          "record": "ADR",
+          "min": 0,
+          "max": 9,
+          "description": "A segment specifying the addresses of the actual person. One person may have more addresses."
+        },
+        {
+          "record": "RFF",
+          "min": 0,
+          "max": 99,
+          "description": "A segment to specify alternate identification numbers of the actual person."
+        },
+        {
+          "record": "DTM",
+          "min": 0,
+          "max": 9,
+          "description": "A segment identifying the date and time of birth and/or death of the actual person as well as the date to perform the requested action (add, delete, change, verify)."
+        },
+        {
+          "record": "IHC",
+          "min": 0,
+          "max": 9,
+          "description": "A segment for specifying person inherited characteristics such as ethnic origin, hair colour, etc. of the actual person."
+        },
+        {
+          "record": "NAT",
+          "min": 0,
+          "max": 9,
+          "description": "A segment for specifying the nationality of the actual person."
+        },
+        {
+          "record": "FTX",
+          "min": 0,
+          "max": 9,
+          "description": "A segment for free text information concerning the actual person such as further unstructured person information."
+        },
+        {
+          "record": "LAN",
+          "min": 0,
+          "max": 9,
+          "description": "A segment for specifying the languages used by the actual person."
+        },
+        {
+          "record": "HAN",
+          "min": 0,
+          "max": 9,
+          "description": "A segment for specifying confidentiality constraints concerning the data of the actual person."
+        },
+        {
+          "record": "LOC",
+          "min": 0,
+          "max": 9,
+          "description": "A segment specifying place of birth and/or death of the actual person."
+        },
+        {
+          "record": "FII",
+          "min": 0,
+          "max": 9,
+          "description": "A segment identifying the financial institution(s) and bank account number(s) associated with the actual person."
+        },
+        {
+          "record": "CTA",
+          "min": 0,
+          "max": 9,
+          "description": "A segment identifying a person that serves as a contact for the actual person."
+        },
+        {
+          "group": "SG3",
+          "title": "Segment group 3",
+          "description": "A segment group for specifying person demographic information valid at a specific date/time/period.",
+          "min": 0,
+          "max": 9,
+          "children": [
+            {
+              "record": "PDI",
+              "min": 1,
+              "max": 1,
+              "description": "A segment to specify the sex, marital status and religion of the actual person."
+            },
+            {
+              "record": "DTM",
+              "min": 0,
+              "max": 9,
+              "description": "A segment for specifying the valid date/time/period for the person demographic information."
+            }
+          ]
+        },
+        {
+          "group": "SG4",
+          "title": "Segment group 4",
+          "description": "A segment group for specifying communication numbers and contacts of the actual person.",
+          "min": 0,
+          "max": 9,
+          "children": [
+            {
+              "record": "COM",
+              "min": 1,
+              "max": 1,
+              "description": "A segment identifying communication type(s) and number(s) of the actual person."
+            },
+            {
+              "record": "CTA",
+              "min": 0,
+              "max": 9,
+              "description": "A segment identifying a contact person or department at the specified communication number."
+            }
+          ]
+        },
+        {
+          "group": "SG5",
+          "title": "Segment group 5",
+          "description": "A segment group identifying any related person or additional names of the actual person.",
+          "min": 0,
+          "max": 99,
+          "children": [
+            {
+              "record": "REL",
+              "min": 1,
+              "max": 1,
+              "description": "A segment identifying the type of relationship of the related person or name to the actual person."
+            },
+            {
+              "record": "PNA",
+              "min": 0,
+              "max": 1,
+              "description": "A segment identifying the related person or specifying related name(s)."
+            },
+            {
+              "record": "ADR",
+              "min": 0,
+              "max": 9,
+              "description": "A segment for specifying address information of the related person."
+            },
+            {
+              "record": "RFF",
+              "min": 0,
+              "max": 9,
+              "description": "A segment identifying additional identification numbers of the related person."
+            },
+            {
+              "record": "DTM",
+              "min": 0,
+              "max": 9,
+              "description": "A segment identifying the time of birth and/or death of the related person."
+            },
+            {
+              "record": "PDI",
+              "min": 0,
+              "max": 1,
+              "description": "A segment to specify the sex, marital status and religion of the related person."
+            },
+            {
+              "record": "IHC",
+              "min": 0,
+              "max": 9,
+              "description": "A segment for specifying person inherited characteristics such as ethnic origin, hair colour, etc. of the related person."
+            },
+            {
+              "record": "NAT",
+              "min": 0,
+              "max": 9,
+              "description": "A segment for specifying the nationality of the related person."
+            },
+            {
+              "record": "LAN",
+              "min": 0,
+              "max": 9,
+              "description": "A segment for specifying the languages used by the related person."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "group": "SG6",
+      "title": "Segment group 6",
+      "description": "A segment group specifying the authentication procedure applied.",
+      "min": 0,
+      "max": 9,
+      "children": [
+        {
+          "record": "AUT",
+          "min": 1,
+          "max": 1,
+          "description": "A segment specifying details of any authentication (validation) procedure applied to the message."
+        },
+        {
+          "record": "DTM",
+          "min": 0,
+          "max": 9,
+          "description": "A segment for specifying the date/time of an authentication procedure."
+        }
+      ]
+    },
+    {
+      "record": "UNT",
+      "min": 1,
+      "max": 1,
+      "description": "A service segment ending a message, giving the total number of segments in the message and the control reference number of the message."
+    }
+  ],
+  "records": {
+    "UNH": {
+      "title": "Message Header",
+      "description": "To head, identify and specify a Message",
+      "fields": [
+        {
+          "id": "0062",
+          "title": "Message reference number",
+          "description": "A sender's unique message reference",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        },
+        {
+          "id": "S009",
+          "title": "Message identifier",
+          "req": true,
+          "composite": [
+            {
+              "id": "0065",
+              "title": "Message type identifier",
+              "description": "Code identifying a type of message and assigned by its controlling agency.",
+              "req": true,
+              "type": "AN",
+              "max": 6,
+              "codes": "edifact_0065"
+            },
+            {
+              "id": "0052",
+              "title": "Message version number",
+              "description": "Version number of the message type. If UNG is used, 0052 shall be identical",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "0054",
+              "title": "Message release number",
+              "description": "Release number within current version number",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "0051",
+              "title": "Controlling agency",
+              "description": "Code identifying the agency controlling the specification, maintenance and publication of the message type.",
+              "req": true,
+              "type": "AN",
+              "max": 2,
+              "codes": "edifact_0051"
+            },
+            {
+              "id": "0057",
+              "title": "Association assigned code",
+              "description": "Code, assigned by the association responsible for the design and maintenance of the message type concerned, which further identifies the message.",
+              "type": "AN",
+              "max": 6,
+              "codes": "edifact_0057"
+            }
+          ]
+        },
+        {
+          "id": "0068",
+          "title": "Common access reference",
+          "description": "Key to relate all subsequent transfers of data to the same business case of file. Within the 35 characters the IA may specify component elements",
+          "type": "AN",
+          "max": 35
+        },
+        {
+          "id": "S010",
+          "title": "Status of the transfer",
+          "composite": [
+            {
+              "id": "0070",
+              "title": "Sequence of transfers",
+              "description": "Starts at 1 and is incremented by 1 for each transfer",
+              "req": true,
+              "type": "R",
+              "max": 2
+            },
+            {
+              "id": "0073",
+              "title": "First/last sequence message transfer indication",
+              "description": "Indication used for the first and last message in a sequence of the same type of message relating to the same topic.",
+              "type": "A",
+              "min": 1,
+              "max": 1,
+              "codes": "edifact_0073"
+            }
+          ]
+        }
+      ]
+    },
+    "BGM": {
+      "title": "Beginning of message",
+      "description": "To indicate the type and function of a message and to transmit the identifying number.",
+      "fields": [
+        {
+          "id": "C002",
+          "title": "Document/message name",
+          "description": "Identification of a type of document/message by code or name. Code preferred.",
+          "composite": [
+            {
+              "id": "1001",
+              "title": "Document/message name, coded",
+              "description": "Document/message identifier expressed in code.",
+              "notes": "Users should note that code values marked as additions or changes are included pending approval by the 1001 Maintenance Agency and may be disapproved or changed. The results of this review will be reflected in a future version of the draft directory.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1001"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "1000",
+              "title": "Document/message name",
+              "description": "Plain language identifier specifying the function of a document/message.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "1004",
+          "title": "Document/message number",
+          "description": "Reference number assigned to the document/message by the issuer.",
+          "type": "AN",
+          "max": 35
+        },
+        {
+          "id": "1225",
+          "title": "Message function, coded",
+          "description": "Code indicating the function of the message.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_1225"
+        },
+        {
+          "id": "4343",
+          "title": "Response type, coded",
+          "description": "Code specifying the type of acknowledgement required or transmitted.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4343"
+        }
+      ]
+    },
+    "DTM": {
+      "title": "Date/time/period",
+      "description": "To specify date, and/or time, or period.",
+      "fields": [
+        {
+          "id": "C507",
+          "title": "Date/time/period",
+          "description": "Date and/or time, or period relevant to the specified date/time/period type.",
+          "req": true,
+          "composite": [
+            {
+              "id": "2005",
+              "title": "Date/time/period qualifier",
+              "description": "Code giving specific meaning to a date, time or period.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_2005"
+            },
+            {
+              "id": "2380",
+              "title": "Date/time/period",
+              "description": "The value of a date, a date and time, a time or of a period in a specified representation.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "2379",
+              "title": "Date/time/period format qualifier",
+              "description": "Specification of the representation of a date, a date and time or of a period.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_2379"
+            }
+          ]
+        }
+      ]
+    },
+    "RFF": {
+      "title": "Reference",
+      "description": "To specify a reference.",
+      "fields": [
+        {
+          "id": "C506",
+          "title": "Reference",
+          "description": "Identification of a reference.",
+          "req": true,
+          "composite": [
+            {
+              "id": "1153",
+              "title": "Reference qualifier",
+              "description": "Code giving specific meaning to a reference segment or a reference number.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1153"
+            },
+            {
+              "id": "1154",
+              "title": "Reference number",
+              "description": "Identification number the nature and function of which can be qualified by an entry in data element 1153 Reference qualifier.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "1156",
+              "title": "Line number",
+              "description": "Number of the line in the document/message referenced in 1154 Reference number.",
+              "type": "AN",
+              "max": 6
+            },
+            {
+              "id": "4000",
+              "title": "Reference version number",
+              "description": "To uniquely identify a reference by its revision number.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "FTX": {
+      "title": "Free text",
+      "description": "To provide free form or coded text information.",
+      "fields": [
+        {
+          "id": "4451",
+          "title": "Text subject qualifier",
+          "description": "Code specifying subject of a free text.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4451"
+        },
+        {
+          "id": "4453",
+          "title": "Text function, coded",
+          "description": "Code specifying how to handle the text.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4453"
+        },
+        {
+          "id": "C107",
+          "title": "Text reference",
+          "description": "Coded reference to a standard text and its source.",
+          "composite": [
+            {
+              "id": "4441",
+              "title": "Free text, coded",
+              "description": "Free text in coded form.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        },
+        {
+          "id": "C108",
+          "title": "Text literal",
+          "description": "Free text; one to five lines.",
+          "composite": [
+            {
+              "id": "4440",
+              "title": "Free text",
+              "description": "Free text field available to the message sender for information.",
+              "req": true,
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "4440_2",
+              "title": "Free text",
+              "description": "Free text field available to the message sender for information.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "4440_3",
+              "title": "Free text",
+              "description": "Free text field available to the message sender for information.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "4440_4",
+              "title": "Free text",
+              "description": "Free text field available to the message sender for information.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "4440_5",
+              "title": "Free text",
+              "description": "Free text field available to the message sender for information.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "3453",
+          "title": "Language, coded",
+          "description": "Code of language (ISO 639-1988).",
+          "notes": "Use ISO 639-1988.",
+          "type": "AN",
+          "max": 3
+        }
+      ]
+    },
+    "PNA": {
+      "title": "Party name",
+      "description": "To specify information necessary to establish the identity of a party.",
+      "fields": [
+        {
+          "id": "3035",
+          "title": "Party qualifier",
+          "description": "Code giving specific meaning to a party.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3035"
+        },
+        {
+          "id": "C206",
+          "title": "Identification number",
+          "description": "The identification of an object.",
+          "composite": [
+            {
+              "id": "7402",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7405",
+              "title": "Identity number qualifier",
+              "description": "Code specifying the type/source of identity number.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7405"
+            },
+            {
+              "id": "4405",
+              "title": "Status, coded",
+              "description": "Provides information regarding a status.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_4405"
+            }
+          ]
+        },
+        {
+          "id": "C082",
+          "title": "Party identification details",
+          "description": "Identification of a transaction party by code.",
+          "composite": [
+            {
+              "id": "3039",
+              "title": "Party id. identification",
+              "description": "Code identifying a party involved in a transaction.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        },
+        {
+          "id": "3403",
+          "title": "Name type, coded",
+          "description": "Code for type of name such as official name, alias.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3403"
+        },
+        {
+          "id": "3397",
+          "title": "Name status, coded",
+          "description": "To specify the status of a name (such as current name).",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3397"
+        },
+        {
+          "id": "C816",
+          "title": "Name component details",
+          "description": "To specify a name component.",
+          "composite": [
+            {
+              "id": "3405",
+              "title": "Name component qualifier",
+              "description": "To indicate a part of the name such as family name or given name.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3405"
+            },
+            {
+              "id": "3398",
+              "title": "Name component",
+              "description": "Part of party name such as family name or given name.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "3401",
+              "title": "Name component status, coded",
+              "description": "To specify the status of a name component.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3401"
+            },
+            {
+              "id": "3295",
+              "title": "Name component original representation, coded",
+              "description": "To specify the alphabet originally used to represent the name.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3295"
+            }
+          ]
+        },
+        {
+          "id": "C816_2",
+          "title": "Name component details",
+          "description": "To specify a name component.",
+          "composite": [
+            {
+              "id": "3405",
+              "title": "Name component qualifier",
+              "description": "To indicate a part of the name such as family name or given name.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3405"
+            },
+            {
+              "id": "3398",
+              "title": "Name component",
+              "description": "Part of party name such as family name or given name.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "3401",
+              "title": "Name component status, coded",
+              "description": "To specify the status of a name component.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3401"
+            },
+            {
+              "id": "3295",
+              "title": "Name component original representation, coded",
+              "description": "To specify the alphabet originally used to represent the name.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3295"
+            }
+          ]
+        },
+        {
+          "id": "C816_3",
+          "title": "Name component details",
+          "description": "To specify a name component.",
+          "composite": [
+            {
+              "id": "3405",
+              "title": "Name component qualifier",
+              "description": "To indicate a part of the name such as family name or given name.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3405"
+            },
+            {
+              "id": "3398",
+              "title": "Name component",
+              "description": "Part of party name such as family name or given name.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "3401",
+              "title": "Name component status, coded",
+              "description": "To specify the status of a name component.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3401"
+            },
+            {
+              "id": "3295",
+              "title": "Name component original representation, coded",
+              "description": "To specify the alphabet originally used to represent the name.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3295"
+            }
+          ]
+        },
+        {
+          "id": "C816_4",
+          "title": "Name component details",
+          "description": "To specify a name component.",
+          "composite": [
+            {
+              "id": "3405",
+              "title": "Name component qualifier",
+              "description": "To indicate a part of the name such as family name or given name.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3405"
+            },
+            {
+              "id": "3398",
+              "title": "Name component",
+              "description": "Part of party name such as family name or given name.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "3401",
+              "title": "Name component status, coded",
+              "description": "To specify the status of a name component.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3401"
+            },
+            {
+              "id": "3295",
+              "title": "Name component original representation, coded",
+              "description": "To specify the alphabet originally used to represent the name.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3295"
+            }
+          ]
+        },
+        {
+          "id": "C816_5",
+          "title": "Name component details",
+          "description": "To specify a name component.",
+          "composite": [
+            {
+              "id": "3405",
+              "title": "Name component qualifier",
+              "description": "To indicate a part of the name such as family name or given name.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3405"
+            },
+            {
+              "id": "3398",
+              "title": "Name component",
+              "description": "Part of party name such as family name or given name.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "3401",
+              "title": "Name component status, coded",
+              "description": "To specify the status of a name component.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3401"
+            },
+            {
+              "id": "3295",
+              "title": "Name component original representation, coded",
+              "description": "To specify the alphabet originally used to represent the name.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3295"
+            }
+          ]
+        }
+      ]
+    },
+    "ADR": {
+      "title": "Address",
+      "description": "To specify an address.",
+      "fields": [
+        {
+          "id": "C817",
+          "title": "Address usage",
+          "description": "To describe the usage of an address.",
+          "composite": [
+            {
+              "id": "3299",
+              "title": "Address purpose, coded",
+              "description": "To specify the purpose of the address.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3299"
+            },
+            {
+              "id": "3131",
+              "title": "Address type, coded",
+              "description": "To specify the type of address.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3131"
+            },
+            {
+              "id": "3475",
+              "title": "Address status, coded",
+              "description": "To specify the status of the address.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3475"
+            }
+          ]
+        },
+        {
+          "id": "C090",
+          "title": "Address details",
+          "description": "To specify the details of an address.",
+          "composite": [
+            {
+              "id": "3477",
+              "title": "Address format, coded",
+              "description": "To specify the content of the various address components.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3477"
+            },
+            {
+              "id": "3286",
+              "title": "Address component",
+              "description": "To specify a component of an address.",
+              "req": true,
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "3286_2",
+              "title": "Address component",
+              "description": "To specify a component of an address.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "3286_3",
+              "title": "Address component",
+              "description": "To specify a component of an address.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "3286_4",
+              "title": "Address component",
+              "description": "To specify a component of an address.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "3286_5",
+              "title": "Address component",
+              "description": "To specify a component of an address.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "3164",
+          "title": "City name",
+          "description": "Name of a city (a town, a village) for addressing purposes.",
+          "type": "AN",
+          "max": 35
+        },
+        {
+          "id": "3251",
+          "title": "Postcode identification",
+          "description": "Code defining postal zones or addresses.",
+          "notes": "Use code defined by appropriate national authority.",
+          "type": "AN",
+          "max": 9
+        },
+        {
+          "id": "3207",
+          "title": "Country, coded",
+          "description": "Identification of the name of a country or other geographical entity as specified in ISO 3166.",
+          "notes": "Use ISO 3166 two alpha country code.",
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "C819",
+          "title": "Country sub-entity details",
+          "description": "To specify a part of a country (eg county or part of a city).",
+          "composite": [
+            {
+              "id": "3229",
+              "title": "Country sub-entity identification",
+              "description": "Identification of the name of sub-entities (state, province) defined by appropriate governmental agencies.",
+              "notes": "Use code defined by appropriate national authority.",
+              "type": "AN",
+              "max": 9
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3228",
+              "title": "Country sub-entity",
+              "description": "Name of sub-entities (state, province) defined by appropriate governmental agencies.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C517",
+          "title": "Location identification",
+          "description": "Identification of a location by code or name.",
+          "composite": [
+            {
+              "id": "3225",
+              "title": "Place/location identification",
+              "description": "Identification of the name of place/location, other than 3164 City name.",
+              "notes": "Use UN/ECE Recommendation No. 16: UNLOCODE. If not applicable, use appropriate code set in combination with 1131/3055.",
+              "type": "AN",
+              "max": 25
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3224",
+              "title": "Place/location",
+              "description": "Name of place/location, other than 3164 City name.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        }
+      ]
+    },
+    "CTA": {
+      "title": "Contact information",
+      "description": "To identify a person or a department to whom communication should be directed.",
+      "fields": [
+        {
+          "id": "3139",
+          "title": "Contact function, coded",
+          "description": "Code specifying the function of a contact (e.g. department or person).",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3139"
+        },
+        {
+          "id": "C056",
+          "title": "Department or employee details",
+          "description": "Code and/or name of a department or employee. Code preferred.",
+          "composite": [
+            {
+              "id": "3413",
+              "title": "Department or employee identification",
+              "description": "Internal identification code.",
+              "notes": "Code specified by organisation concerned.",
+              "type": "AN",
+              "max": 17
+            },
+            {
+              "id": "3412",
+              "title": "Department or employee",
+              "description": "The department or person within an organizational entity.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "COM": {
+      "title": "Communication contact",
+      "description": "To identify a communication number of a department or a person to whom communication should be directed.",
+      "fields": [
+        {
+          "id": "C076",
+          "title": "Communication contact",
+          "description": "Communication number of a department or employee in a specified channel.",
+          "req": true,
+          "composite": [
+            {
+              "id": "3148",
+              "title": "Communication number",
+              "description": "The communication number.",
+              "req": true,
+              "type": "AN",
+              "max": 512
+            },
+            {
+              "id": "3155",
+              "title": "Communication channel qualifier",
+              "description": "Code identifying the type of communication channel being used.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3155"
+            }
+          ]
+        }
+      ]
+    },
+    "LAN": {
+      "title": "Language",
+      "description": "To specify a language.",
+      "fields": [
+        {
+          "id": "3455",
+          "title": "Language qualifier",
+          "description": "Type of language.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3455"
+        },
+        {
+          "id": "C508",
+          "title": "Language details",
+          "description": "To identify a language.",
+          "composite": [
+            {
+              "id": "3453",
+              "title": "Language, coded",
+              "description": "Code of language (ISO 639-1988).",
+              "notes": "Use ISO 639-1988.",
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "3452",
+              "title": "Language",
+              "description": "Language as text (ISO 639-1988).",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "GIS": {
+      "title": "General indicator",
+      "description": "To transmit a processing indicator.",
+      "fields": [
+        {
+          "id": "C529",
+          "title": "Processing indicator",
+          "description": "Type of process indication.",
+          "req": true,
+          "composite": [
+            {
+              "id": "7365",
+              "title": "Processing indicator, coded",
+              "description": "Identifies the value to be attributed to indicators required by the processing system.",
+              "notes": "If national codes needed, use 1131 and 3055.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7365"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "7187",
+              "title": "Process type identification",
+              "description": "Specification of a process or subprocess.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 17,
+              "codes": "edifact_7187"
+            }
+          ]
+        }
+      ]
+    },
+    "IHC": {
+      "title": "Person characteristic",
+      "description": "To specify characteristics of a person such as ethnic origin.",
+      "fields": [
+        {
+          "id": "3289",
+          "title": "Person characteristic qualifier",
+          "description": "To specify the type of specific person characteristic.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3289"
+        },
+        {
+          "id": "C818",
+          "title": "Person inherited characteristic details",
+          "description": "To specify an inherited characteristic of a person.",
+          "composite": [
+            {
+              "id": "3311",
+              "title": "Person inherited characteristic identification",
+              "description": "To specify a person inherited characteristic using a code value.",
+              "type": "AN",
+              "max": 8
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3310",
+              "title": "Person inherited characteristic",
+              "description": "To specify a person inherited characteristic as free text.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        }
+      ]
+    },
+    "NAT": {
+      "title": "Nationality",
+      "description": "To specify a nationality.",
+      "fields": [
+        {
+          "id": "3493",
+          "title": "Nationality qualifier",
+          "description": "To qualify a nationality.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3493"
+        },
+        {
+          "id": "C042",
+          "title": "Nationality details",
+          "description": "To specify a nationality.",
+          "composite": [
+            {
+              "id": "3293",
+              "title": "Nationality, coded",
+              "description": "Code for country of which an entity is the subject.",
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3292",
+              "title": "Nationality",
+              "description": "Name of country of which an entity is the subject.",
+              "type": "A",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "HAN": {
+      "title": "Handling instructions",
+      "description": "To specify handling and where necessary, notify hazards.",
+      "fields": [
+        {
+          "id": "C524",
+          "title": "Handling instructions",
+          "description": "Instruction for the handling of goods, products or articles in shipment, storage etc.",
+          "composite": [
+            {
+              "id": "4079",
+              "title": "Handling instructions, coded",
+              "description": "Identification of the instructions on how specified goods, packages or containers should be handled.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055. See also UNTDED 5.9 p.2 CIMP.",
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "4078",
+              "title": "Handling instructions",
+              "description": "Instructions on how specified goods, packages or containers should be handled.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "C218",
+          "title": "Hazardous material",
+          "description": "Hazardous material code from a specified source.",
+          "composite": [
+            {
+              "id": "7419",
+              "title": "Hazardous material class code, identification",
+              "description": "Code specifying the kind of hazard for a material.",
+              "notes": "Association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 4
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        }
+      ]
+    },
+    "LOC": {
+      "title": "Place/location identification",
+      "description": "To identify a country/place/location/related location one/related location two.",
+      "fields": [
+        {
+          "id": "3227",
+          "title": "Place/location qualifier",
+          "description": "Code identifying the function of a location.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3227"
+        },
+        {
+          "id": "C517",
+          "title": "Location identification",
+          "description": "Identification of a location by code or name.",
+          "composite": [
+            {
+              "id": "3225",
+              "title": "Place/location identification",
+              "description": "Identification of the name of place/location, other than 3164 City name.",
+              "notes": "Use UN/ECE Recommendation No. 16: UNLOCODE. If not applicable, use appropriate code set in combination with 1131/3055.",
+              "type": "AN",
+              "max": 25
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3224",
+              "title": "Place/location",
+              "description": "Name of place/location, other than 3164 City name.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "C519",
+          "title": "Related location one identification",
+          "description": "Identification the first related location by code or name.",
+          "composite": [
+            {
+              "id": "3223",
+              "title": "Related place/location one identification",
+              "description": "Specification of the first related place/location by code.",
+              "notes": "Use UN/ECE Recommendation No. 16: UNLOCODE. If not applicable, use appropriate code set in combination with 1131/3055.",
+              "type": "AN",
+              "max": 25
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3222",
+              "title": "Related place/location one",
+              "description": "Specification of the first related place/location by name.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "C553",
+          "title": "Related location two identification",
+          "description": "Identification of second related location by code or name.",
+          "composite": [
+            {
+              "id": "3233",
+              "title": "Related place/location two identification",
+              "description": "Specification of a second related place/location by code.",
+              "notes": "Use UN/ECE Recommendation No. 16: UNLOCODE. If not applicable, use appropriate code set in combination with 1131/3055.",
+              "type": "AN",
+              "max": 25
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3232",
+              "title": "Related place/location two",
+              "description": "Specification of a second related place/location by name.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "5479",
+          "title": "Relation, coded",
+          "description": "To specify the relationship between two or more items.",
+          "notes": "Code values to be provided.",
+          "type": "AN",
+          "max": 3
+        }
+      ]
+    },
+    "FII": {
+      "title": "Financial institution information",
+      "description": "To identify an account and a related financial institution.",
+      "fields": [
+        {
+          "id": "3035",
+          "title": "Party qualifier",
+          "description": "Code giving specific meaning to a party.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3035"
+        },
+        {
+          "id": "C078",
+          "title": "Account identification",
+          "description": "Identification of an account holder by account number and/or account holder name in one or two lines. Number preferred.",
+          "composite": [
+            {
+              "id": "3194",
+              "title": "Account holder number",
+              "description": "Account number of the holder of the account.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3192",
+              "title": "Account holder name",
+              "description": "Name of the holder of the account.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3192_2",
+              "title": "Account holder name",
+              "description": "Name of the holder of the account.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "6345",
+              "title": "Currency, coded",
+              "description": "Identification of the name or symbol of the monetary unit involved in the transaction.",
+              "notes": "Use ISO 4217 three alpha code.",
+              "type": "AN",
+              "max": 3
+            }
+          ]
+        },
+        {
+          "id": "C088",
+          "title": "Institution identification",
+          "description": "Identification of a financial institution by code branch number, or name and name of place. Code or branch number preferred.",
+          "composite": [
+            {
+              "id": "3433",
+              "title": "Institution name identification",
+              "description": "Code identifying an institution.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 11
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3434",
+              "title": "Institution branch number",
+              "description": "Number identifying a branch of an institution.",
+              "type": "AN",
+              "max": 17
+            },
+            {
+              "id": "1131_2",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055_2",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3432",
+              "title": "Institution name",
+              "description": "Name of an institution.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "3436",
+              "title": "Institution branch place",
+              "description": "Official name of the place where the institution branch is situated.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "3207",
+          "title": "Country, coded",
+          "description": "Identification of the name of a country or other geographical entity as specified in ISO 3166.",
+          "notes": "Use ISO 3166 two alpha country code.",
+          "type": "AN",
+          "max": 3
+        }
+      ]
+    },
+    "PDI": {
+      "title": "Person demographic information",
+      "description": "To specify items of person demographic information.",
+      "fields": [
+        {
+          "id": "3499",
+          "title": "Sex, coded",
+          "description": "Code giving the gender of a person, animal or plant.",
+          "notes": "Use ISO 5218 Representation of human sexes",
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "C085",
+          "title": "Marital status details",
+          "description": "To specify the marital status of a person.",
+          "composite": [
+            {
+              "id": "3479",
+              "title": "Marital status, coded",
+              "description": "Code giving the marital status of a person.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3479"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3478",
+              "title": "Marital status",
+              "description": "Marital status of a person.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C101",
+          "title": "Religion details",
+          "description": "To specify the religion of a person.",
+          "composite": [
+            {
+              "id": "3483",
+              "title": "Religion, coded",
+              "description": "To specify the religion of a person in a coded form.",
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3482",
+              "title": "Religion",
+              "description": "To specify the religion of a person.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "REL": {
+      "title": "Relationship",
+      "description": "To identify the direct relationship between the data/information contained in one segment and the data/information contained in one or more other segments.",
+      "fields": [
+        {
+          "id": "9141",
+          "title": "Relationship qualifier",
+          "description": "Specification of the meaning of a relationship.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_9141"
+        },
+        {
+          "id": "C941",
+          "title": "Relationship",
+          "description": "Identification and/or description of a relationship.",
+          "composite": [
+            {
+              "id": "9143",
+              "title": "Relationship, coded",
+              "description": "Identification of a relationship.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "9142",
+              "title": "Relationship",
+              "description": "Description of a relationship.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "AUT": {
+      "title": "Authentication result",
+      "description": "To specify results of the application of an authentification procedure.",
+      "fields": [
+        {
+          "id": "9280",
+          "title": "Validation result",
+          "description": "The result of the application of an algorithm to the content of data element in a message.",
+          "req": true,
+          "type": "AN",
+          "max": 35
+        },
+        {
+          "id": "9282",
+          "title": "Validation key identification",
+          "description": "Identifies the cryptographic key used to calculate the validation result.",
+          "type": "AN",
+          "max": 35
+        }
+      ]
+    },
+    "UNT": {
+      "title": "Message Trailer",
+      "description": "To end and check the completeness of a Message",
+      "fields": [
+        {
+          "id": "0074",
+          "title": "Number of segments in the message",
+          "description": "Control count including UNH and UNT",
+          "req": true,
+          "type": "R",
+          "max": 6
+        },
+        {
+          "id": "0062",
+          "title": "Message reference number",
+          "description": "Shall be identical to 0062 in UNH",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        }
+      ]
+    }
+  }
+}

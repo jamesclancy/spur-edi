@@ -39,7 +39,9 @@ function canEncode(charset: Charset, char: string): boolean {
   let ok = cache.get(char);
   if (ok === undefined) {
     // An unmappable character comes back as a substitute, so a lossless round trip is the test.
-    ok = iconv.decode(iconv.encode(char, charset.encoding), charset.encoding) === char;
+    // No BOM either way: a stripped BOM would make U+FEFF itself look unencodable.
+    const bytes = iconv.encode(char, charset.encoding, { addBOM: false });
+    ok = iconv.decode(bytes, charset.encoding, { stripBOM: false }) === char;
     cache.set(char, ok);
   }
   return ok;
@@ -75,6 +77,38 @@ export function findUnencodable(
     position += char.length;
   }
   return issues;
+}
+
+const bomLike = new Map<string, boolean>();
+
+/**
+ * The issue for a U+FEFF that would be the first character of a written document, when the
+ * charset writes it as bytes that our readers take for a byte order mark and strip (UTF-8 and the
+ * UTF-16 family). Such a character would be lost on read without a trace, so it is reported as
+ * `FIELD_INVALID` rather than written. SPEC-Q-209: the conservative reading; the writers never
+ * add a BOM of their own in front of it.
+ */
+export function leadingBomIssue(
+  text: string,
+  charset?: string | Charset,
+): CharsetIssue | undefined {
+  if (!text.startsWith('\uFEFF')) return undefined;
+  const cs = resolveCharset(charset);
+  let readsAsBom = bomLike.get(cs.encoding);
+  if (readsAsBom === undefined) {
+    const bytes = Uint8Array.from(iconv.encode('\uFEFF', cs.encoding, { addBOM: false }));
+    readsAsBom = detectBom(bytes) !== undefined;
+    bomLike.set(cs.encoding, readsAsBom);
+  }
+  if (!readsAsBom) return undefined;
+  return {
+    code: 'FIELD_INVALID',
+    message: `Character U+FEFF at position 0 starts the document and would be read back as a byte order mark in charset ${cs.id}`,
+    position: 0,
+    character: '\uFEFF',
+    codePoint: 'U+FEFF',
+    charset: cs.id,
+  };
 }
 
 /**
@@ -118,9 +152,10 @@ function carriesReplacement(encoding: string): boolean {
   return /^(utf|ucs|cesu|gb-?18030)/i.test(encoding);
 }
 
-function syntaxError(cs: Charset, reason: string, position: number): SpurError {
+/** `position` as the message counts it; `offset` is the 0-based byte offset in the input. */
+function syntaxError(cs: Charset, reason: string, position: number, offset: number): SpurError {
   return new SpurError('PARSE_SYNTAX', `Input is not valid ${cs.id}: ${reason}`, {
-    details: { charset: cs.id, position },
+    details: { charset: cs.id, position, offset },
   });
 }
 
@@ -133,25 +168,44 @@ function syntaxError(cs: Charset, reason: string, position: number): SpurError {
 export function decode(bytes: Uint8Array, charset?: string | Charset): string {
   const bom = detectBom(bytes);
   const cs = bom ? resolveCharset(bom.bom) : resolveCharset(charset);
-  const body = bom ? bytes.subarray(bom.length) : bytes;
+  const start = bom?.length ?? 0;
+  const body = bytes.subarray(start);
   const unit = codeUnitSize(cs.encoding);
   const whole = body.length - (body.length % unit);
   if (whole !== body.length) {
-    throw syntaxError(cs, `truncated ${unit}-byte code unit at byte ${whole}`, whole);
+    throw syntaxError(
+      cs,
+      `truncated ${unit}-byte code unit at byte ${whole}`,
+      whole,
+      start + whole,
+    );
   }
   const text = iconv.decode(body, cs.encoding, { stripBOM: false });
+  // The text before the first bad character decoded cleanly, so its encoded length is its bytes.
+  const offsetOf = (index: number): number =>
+    start + iconv.encode(text.slice(0, index), cs.encoding).length;
   const replacement = text.indexOf('\uFFFD');
   // Outside Unicode a U+FFFD can only come from an undefined byte. The re-encode comparison
   // cannot tell: iconv-lite encodes U+FFFD back to an undefined byte (0xFF in ascii).
   if (replacement !== -1 && !carriesReplacement(cs.encoding)) {
-    throw syntaxError(cs, `undefined byte near character ${replacement}`, replacement);
+    throw syntaxError(
+      cs,
+      `undefined byte near character ${replacement}`,
+      replacement,
+      offsetOf(replacement),
+    );
   }
   if (replacement !== -1 && !sameBytes(iconv.encode(text, cs.encoding), body)) {
-    throw syntaxError(cs, `undefined byte sequence near character ${replacement}`, replacement);
+    throw syntaxError(
+      cs,
+      `undefined byte sequence near character ${replacement}`,
+      replacement,
+      offsetOf(replacement),
+    );
   }
   if (!text.isWellFormed()) {
     const lone = firstLoneSurrogate(text);
-    throw syntaxError(cs, `lone surrogate code point at character ${lone}`, lone);
+    throw syntaxError(cs, `lone surrogate code point at character ${lone}`, lone, offsetOf(lone));
   }
   return text;
 }

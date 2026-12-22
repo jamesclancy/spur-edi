@@ -1,0 +1,25 @@
+{
+  "code": "edifact_4455",
+  "name": "Back order, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "B": {
+      "meaning": "Back order only if new item (book industry - not yet published only)"
+    },
+    "F": {
+      "meaning": "Factory ship"
+    },
+    "N": {
+      "meaning": "No back order"
+    },
+    "W": {
+      "meaning": "Warehouse ship"
+    },
+    "Y": {
+      "meaning": "Back order if out of stock"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

@@ -1,9 +1,14 @@
-import type { PresignPutMetaLike } from '@spur/domain';
+import type { PresignPutMetaLike, Role } from '@spur/domain';
 import DataLoader from 'dataloader';
+import type { AuditEntry } from '../audit.ts';
 import type {
   ApiKeyRec,
+  AuditEventRec,
   ChannelRec,
   CodeListRec,
+  ConfigBundleRec,
+  ConfigDiffRec,
+  CounterRec,
   EnvelopeProfileRec,
   GrammarRec,
   MappingRec,
@@ -64,8 +69,17 @@ export interface CodeListsSource {
   getCodeLists(ids: readonly string[]): Promise<(CodeListRec | null)[]>;
 }
 
-/** Counters (WP-502 adds the tracking-store reads and resets); no relation needs a batch yet. */
-export type CountersSource = Record<never, never>;
+/** Counters over the tracking store (WP-505, REQ-CNT-002, Q-024): admin and developer reads. */
+export interface CountersSource {
+  /**
+   * The counters of the tenant whose key starts with `prefix`, values as decimal digits.
+   * `truncated` is true when a read limit stopped the listing before the end (SPEC-Q-213).
+   */
+  list(prefix: string): Promise<{ counters: CounterRec[]; truncated: boolean }>;
+  /** One counter, or null when it does not exist. */
+  get(key: string): Promise<CounterRec | null>;
+  reset(key: string, value: bigint): Promise<void>;
+}
 
 /** Artifacts and runs (WP-504 adds artifact reads from the tracking store and search index). */
 export interface RunsSource {
@@ -75,8 +89,113 @@ export interface RunsSource {
 /** Dashboard statistics (WP-505 adds the search-index reads); no relation needs a batch. */
 export type StatsSource = Record<never, never>;
 
+/**
+ * Writes the audit row of a change inside the source's transaction (REQ-API-008): the resolver
+ * passes `(entry, tx) => ctx.audit.record(entry, { tx })`. `tx` is opaque to this package.
+ */
+export type RecordAudit = (entry: AuditEntry, tx?: unknown) => Promise<void>;
+
+/** One keyset page: the items and whether more follow. */
+export interface KeysetPage<T> {
+  items: T[];
+  hasNextPage: boolean;
+}
+
+/** `AuditFilter` with times as ISO strings; ids are UUIDs (the resolver checks). */
+export interface AuditEventFilter {
+  entityType?: string | null;
+  entityId?: string | null;
+  actorId?: string | null;
+  action?: string | null;
+  from?: string | null;
+  to?: string | null;
+}
+
+/** A new API key as created: the record and its raw secret, shown once (REQ-SEC-005). */
+export interface CreatedApiKey {
+  apiKey: ApiKeyRec;
+  secret: string;
+}
+
+/**
+ * Members, API keys and the audit log of the request's tenant (WP-505). Every method sees only
+ * that tenant (REQ-SEC-001); mutations audit through `record` in their own transaction.
+ */
 export interface AdminSource {
   getApiKeys(ids: readonly string[]): Promise<(ApiKeyRec | null)[]>;
+  /** Members by user id, `first` of them after the user id `after`. */
+  members(first: number, after: string | null): Promise<KeysetPage<MembershipRec>>;
+  /**
+   * Adds the membership or changes its role (Q-072). `userId` names a user who exists;
+   * `requireMember` makes it change only an existing membership (`setRole`). Returns null when
+   * `requireMember` is set and there is none.
+   */
+  setMembership(
+    userId: string,
+    role: Role,
+    options: { requireMember: boolean; action: string },
+    record: RecordAudit,
+  ): Promise<MembershipRec | null>;
+  /** Ids of the users with this email who have signed in once, across tenants (Q-072). */
+  userIdsByEmail(email: string): Promise<string[]>;
+  apiKeys(): Promise<ApiKeyRec[]>;
+  /** Stores a random 32-byte key as a salted hash and returns the raw key once (REQ-SEC-005). */
+  createApiKey(
+    input: { name: string; scopes: string[]; createdById: string },
+    record: RecordAudit,
+  ): Promise<CreatedApiKey>;
+  /** Sets `revokedAt` (once); null when the key does not exist in the tenant. */
+  revokeApiKey(id: string, record: RecordAudit): Promise<ApiKeyRec | null>;
+  /** Newest first, by `at` then `id`; `first` events after the event `after`. */
+  auditEvents(
+    filter: AuditEventFilter,
+    first: number,
+    after: { at: string; id: string } | null,
+  ): Promise<KeysetPage<AuditEventRec>>;
+}
+
+/** `ConfigScopeInput` with absent lists as empty ones; ids are UUIDs (the resolver checks). */
+export interface ExportScope {
+  all: boolean;
+  partnerIds: readonly string[];
+  channelIds: readonly string[];
+  routeIds: readonly string[];
+  ruleIds: readonly string[];
+  grammarIds: readonly string[];
+  mappingIds: readonly string[];
+  codeListIds: readonly string[];
+}
+export type ExportScopeField = Exclude<keyof ExportScope, 'all'>;
+
+/** An export: the new bundle, or the scope ids that are not entities of the tenant. */
+export type ExportResult =
+  { bundle: ConfigBundleRec } | { missing: { field: ExportScopeField; ids: string[] }[] };
+
+/**
+ * Config bundles of the request's tenant (WP-522, Q-076). Every method sees only that tenant
+ * (REQ-SEC-001).
+ */
+export interface BundlesSource {
+  /** The tenant's bundles, newest version first. */
+  list(): Promise<ConfigBundleRec[]>;
+  /**
+   * Serializes the scoped configuration into a bundle archive, writes it once under
+   * `t/<tenantId>/bundles/<bundleId>.zip` (REQ-BLOB-001), records the `config_bundle` row with the
+   * next version and audits it through `record` in the same transaction.
+   */
+  exportConfig(scope: ExportScope, createdById: string, record: RecordAudit): Promise<ExportResult>;
+  /** A GET URL for the bundle's archive, presigned for `ttlSeconds`. */
+  downloadUrl(bundle: ConfigBundleRec, ttlSeconds: number): Promise<string>;
+  /** The diff that importing the staged bundle would apply (`previewConfigImport`). */
+  previewImport(uploadKey: string): Promise<ConfigDiffRec>;
+  /**
+   * Applies the staged bundle when its diff still hashes to `expectedDiffHash` and returns the
+   * completed run (Q-076 point 3); `stale` when the diff changed since the preview.
+   */
+  applyImport(
+    uploadKey: string,
+    expectedDiffHash: string,
+  ): Promise<{ run: RunRec } | { stale: true }>;
 }
 
 /** Upload staging (REQ-API-005, Q-073). */
@@ -108,6 +227,7 @@ export interface Sources {
   runs: RunsSource;
   stats: StatsSource;
   admin: AdminSource;
+  bundles: BundlesSource;
   uploads: UploadsSource;
 }
 

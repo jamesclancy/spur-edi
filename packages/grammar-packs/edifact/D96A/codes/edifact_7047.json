@@ -1,0 +1,25 @@
+{
+  "code": "edifact_7047",
+  "name": "Sample direction, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Longitudinal"
+    },
+    "2": {
+      "meaning": "Transverse"
+    },
+    "3": {
+      "meaning": "Radial"
+    },
+    "4": {
+      "meaning": "Axial"
+    },
+    "5": {
+      "meaning": "Thickness"
+    },
+    "6": {
+      "meaning": "Diagonal"
+    }
+  }
+}

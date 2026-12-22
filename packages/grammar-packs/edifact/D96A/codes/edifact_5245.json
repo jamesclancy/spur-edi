@@ -1,0 +1,139 @@
+{
+  "code": "edifact_5245",
+  "name": "Percentage qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Allowance"
+    },
+    "2": {
+      "meaning": "Charge"
+    },
+    "3": {
+      "meaning": "Allowance or charge"
+    },
+    "4": {
+      "meaning": "Reinsurer's share"
+    },
+    "5": {
+      "meaning": "Entry percentage"
+    },
+    "6": {
+      "meaning": "Quality/yield"
+    },
+    "7": {
+      "meaning": "Percentage of invoice"
+    },
+    "8": {
+      "meaning": "Reduction/surcharge percentage"
+    },
+    "9": {
+      "meaning": "Adjustment"
+    },
+    "10": {
+      "meaning": "Bureau share"
+    },
+    "11": {
+      "meaning": "Buffer stock requirement"
+    },
+    "12": {
+      "meaning": "Discount"
+    },
+    "13": {
+      "meaning": "Amount tolerance"
+    },
+    "14": {
+      "meaning": "Percentage of note"
+    },
+    "15": {
+      "meaning": "Penalty percentage"
+    },
+    "16": {
+      "meaning": "Interest percentage"
+    },
+    "17": {
+      "meaning": "Part of documentary credit amount"
+    },
+    "18": {
+      "meaning": "Percentage credit note"
+    },
+    "19": {
+      "meaning": "Percentage debit note"
+    },
+    "20": {
+      "meaning": "Percentage of insurance"
+    },
+    "21": {
+      "meaning": "Own risk percentage"
+    },
+    "22": {
+      "meaning": "Transferred VAT percentage"
+    },
+    "23": {
+      "meaning": "Part time employment"
+    },
+    "24": {
+      "meaning": "Voluntary contribution"
+    },
+    "25": {
+      "meaning": "Attribute factor"
+    },
+    "26": {
+      "meaning": "Additional contribution"
+    },
+    "27": {
+      "meaning": "Benefits allocation"
+    },
+    "28": {
+      "meaning": "Attribute classification"
+    },
+    "29": {
+      "meaning": "Renegotiation trigger upper limit"
+    },
+    "30": {
+      "meaning": "Renegotiation trigger lower limit"
+    },
+    "31": {
+      "meaning": "Material reduction factor"
+    },
+    "32": {
+      "meaning": "Acceptable price difference"
+    },
+    "33": {
+      "meaning": "Share of buyer's total requirement"
+    },
+    "34": {
+      "meaning": "Price increase"
+    },
+    "35": {
+      "meaning": "Share of tool cost paid by buyer"
+    },
+    "36": {
+      "meaning": "Volume capacity usage"
+    },
+    "37": {
+      "meaning": "Weight capacity usage"
+    },
+    "38": {
+      "meaning": "Loading length capacity usage"
+    },
+    "39": {
+      "meaning": "Share of packaging cost paid by vendor"
+    },
+    "40": {
+      "meaning": "Reduction percentage"
+    },
+    "41": {
+      "meaning": "Surcharge percentage"
+    },
+    "42": {
+      "meaning": "Local content"
+    },
+    "43": {
+      "meaning": "Chargeback"
+    },
+    "44": {
+      "meaning": "Gross turnover commission"
+    }
+  }
+}

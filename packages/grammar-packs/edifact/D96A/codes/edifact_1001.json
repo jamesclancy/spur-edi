@@ -1,0 +1,1012 @@
+{
+  "code": "edifact_1001",
+  "name": "Document/message name, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Certificate of analysis"
+    },
+    "2": {
+      "meaning": "Certificate of conformity"
+    },
+    "3": {
+      "meaning": "Certificate of quality"
+    },
+    "4": {
+      "meaning": "Test report"
+    },
+    "5": {
+      "meaning": "Product performance report"
+    },
+    "6": {
+      "meaning": "Product specification report"
+    },
+    "7": {
+      "meaning": "Process data report"
+    },
+    "8": {
+      "meaning": "First sample test report"
+    },
+    "9": {
+      "meaning": "Price/sales catalogue"
+    },
+    "10": {
+      "meaning": "Party information"
+    },
+    "11": {
+      "meaning": "Federal label approval"
+    },
+    "12": {
+      "meaning": "Mill certificate"
+    },
+    "13": {
+      "meaning": "Post receipt"
+    },
+    "14": {
+      "meaning": "Weight certificate"
+    },
+    "15": {
+      "meaning": "Weight list"
+    },
+    "16": {
+      "meaning": "Certificate"
+    },
+    "17": {
+      "meaning": "Combined certificate of value and origin"
+    },
+    "18": {
+      "meaning": "Movement certificate A.TR.1"
+    },
+    "19": {
+      "meaning": "Certificate of quantity"
+    },
+    "20": {
+      "meaning": "Quality data  message"
+    },
+    "21": {
+      "meaning": "Query"
+    },
+    "22": {
+      "meaning": "Response to query"
+    },
+    "23": {
+      "meaning": "Status information"
+    },
+    "24": {
+      "meaning": "Restow"
+    },
+    "25": {
+      "meaning": "Container discharger list"
+    },
+    "26": {
+      "meaning": "Corporate superannuation contributions advice"
+    },
+    "27": {
+      "meaning": "Industry superannuation contributions advice"
+    },
+    "28": {
+      "meaning": "Corporate superannuation member maintenance message"
+    },
+    "29": {
+      "meaning": "Industry superannuation member maintenance message"
+    },
+    "30": {
+      "meaning": "Life insurance payroll deductions advice"
+    },
+    "31": {
+      "meaning": "Underbond request"
+    },
+    "32": {
+      "meaning": "Underbond approval"
+    },
+    "33": {
+      "meaning": "Certificate of sealing of export meat lockers"
+    },
+    "34": {
+      "meaning": "Cargo status"
+    },
+    "35": {
+      "meaning": "Inventory report"
+    },
+    "36": {
+      "meaning": "Identity card"
+    },
+    "37": {
+      "meaning": "Response to a trade statistics message"
+    },
+    "38": {
+      "meaning": "Vaccination certificate"
+    },
+    "39": {
+      "meaning": "Passport"
+    },
+    "40": {
+      "meaning": "Driving licence (national)"
+    },
+    "41": {
+      "meaning": "Driving licence (international)"
+    },
+    "42": {
+      "meaning": "Free pass"
+    },
+    "43": {
+      "meaning": "Season ticket"
+    },
+    "59": {
+      "meaning": "Treatment - nil outturn"
+    },
+    "60": {
+      "meaning": "Treatment - time-up underbond"
+    },
+    "61": {
+      "meaning": "Treatment - underbond by sea"
+    },
+    "62": {
+      "meaning": "Treatment - personal effect"
+    },
+    "63": {
+      "meaning": "Treatment - timber"
+    },
+    "64": {
+      "meaning": "Preliminary credit assessment"
+    },
+    "65": {
+      "meaning": "Credit cover"
+    },
+    "66": {
+      "meaning": "Current account"
+    },
+    "67": {
+      "meaning": "Commercial dispute"
+    },
+    "68": {
+      "meaning": "Chargeback"
+    },
+    "69": {
+      "meaning": "Reassignment"
+    },
+    "70": {
+      "meaning": "Collateral account"
+    },
+    "71": {
+      "meaning": "Request for payment"
+    },
+    "72": {
+      "meaning": "Unship permit"
+    },
+    "73": {
+      "meaning": "Statistical definitions"
+    },
+    "74": {
+      "meaning": "Statistical data"
+    },
+    "75": {
+      "meaning": "Request for statistical data"
+    },
+    "76": {
+      "meaning": "Call-off delivery"
+    },
+    "77": {
+      "meaning": "Status report"
+    },
+    "78": {
+      "meaning": "Inventory movement advice"
+    },
+    "79": {
+      "meaning": "Inventory status advice"
+    },
+    "80": {
+      "meaning": "Debit note related to goods or services"
+    },
+    "81": {
+      "meaning": "Credit note related to goods or services"
+    },
+    "82": {
+      "meaning": "Metered services invoice"
+    },
+    "83": {
+      "meaning": "Credit note related to financial adjustments"
+    },
+    "84": {
+      "meaning": "Debit note related to financial adjustments"
+    },
+    "85": {
+      "meaning": "Customs manifest"
+    },
+    "86": {
+      "meaning": "Vessel unpack report"
+    },
+    "87": {
+      "meaning": "General cargo summary manifest report"
+    },
+    "88": {
+      "meaning": "Consignment unpack report"
+    },
+    "89": {
+      "meaning": "Meat and meat by-products sanitary certificate"
+    },
+    "90": {
+      "meaning": "Meat food products sanitary certificate"
+    },
+    "91": {
+      "meaning": "Poultry sanitary certificate"
+    },
+    "92": {
+      "meaning": "Horsemeat sanitary certificate"
+    },
+    "93": {
+      "meaning": "Casing sanitary certificate"
+    },
+    "94": {
+      "meaning": "Pharmaceutical sanitary certificate"
+    },
+    "95": {
+      "meaning": "Inedible sanitary certificate"
+    },
+    "96": {
+      "meaning": "Impending arrival"
+    },
+    "97": {
+      "meaning": "Means of transport advice"
+    },
+    "98": {
+      "meaning": "Arrival information"
+    },
+    "99": {
+      "meaning": "Cargo release notification"
+    },
+    "100": {
+      "meaning": "Excise certificate"
+    },
+    "101": {
+      "meaning": "Registration document"
+    },
+    "105": {
+      "meaning": "Purchase order"
+    },
+    "110": {
+      "meaning": "Manufacturing instructions"
+    },
+    "120": {
+      "meaning": "Stores requisition"
+    },
+    "130": {
+      "meaning": "Invoicing data sheet"
+    },
+    "140": {
+      "meaning": "Packing instructions"
+    },
+    "150": {
+      "meaning": "Internal transport order"
+    },
+    "190": {
+      "meaning": "Statistical and other administrative internal documents"
+    },
+    "201": {
+      "meaning": "Direct payment valuation request"
+    },
+    "202": {
+      "meaning": "Direct payment valuation"
+    },
+    "203": {
+      "meaning": "Provisional payment valuation"
+    },
+    "204": {
+      "meaning": "Payment valuation"
+    },
+    "205": {
+      "meaning": "Quantity valuation"
+    },
+    "206": {
+      "meaning": "Quantity valuation request"
+    },
+    "207": {
+      "meaning": "Contract bill of quantities - BOQ"
+    },
+    "208": {
+      "meaning": "Unpriced tender BOQ"
+    },
+    "209": {
+      "meaning": "Priced tender BOQ"
+    },
+    "210": {
+      "meaning": "Enquiry"
+    },
+    "211": {
+      "meaning": "Interim application for payment"
+    },
+    "212": {
+      "meaning": "Agreement to pay"
+    },
+    "215": {
+      "meaning": "Letter of intent"
+    },
+    "220": {
+      "meaning": "Order"
+    },
+    "221": {
+      "meaning": "Blanket order"
+    },
+    "222": {
+      "meaning": "Spot order"
+    },
+    "223": {
+      "meaning": "Lease order"
+    },
+    "224": {
+      "meaning": "Rush order"
+    },
+    "225": {
+      "meaning": "Repair order"
+    },
+    "226": {
+      "meaning": "Call off order"
+    },
+    "227": {
+      "meaning": "Consignment order"
+    },
+    "228": {
+      "meaning": "Sample order"
+    },
+    "229": {
+      "meaning": "Swap order"
+    },
+    "230": {
+      "meaning": "Purchase order change request"
+    },
+    "231": {
+      "meaning": "Purchase order response"
+    },
+    "232": {
+      "meaning": "Hire order"
+    },
+    "233": {
+      "meaning": "Spare parts order"
+    },
+    "240": {
+      "meaning": "Delivery instructions"
+    },
+    "241": {
+      "meaning": "Delivery schedule"
+    },
+    "242": {
+      "meaning": "Delivery just-in-time"
+    },
+    "245": {
+      "meaning": "Delivery release"
+    },
+    "270": {
+      "meaning": "Delivery note"
+    },
+    "271": {
+      "meaning": "Packing list"
+    },
+    "310": {
+      "meaning": "Offer/quotation"
+    },
+    "311": {
+      "meaning": "Request for quote"
+    },
+    "315": {
+      "meaning": "Contract"
+    },
+    "320": {
+      "meaning": "Acknowledgement of order"
+    },
+    "325": {
+      "meaning": "Proforma invoice"
+    },
+    "326": {
+      "meaning": "Partial invoice"
+    },
+    "327": {
+      "meaning": "Operating instructions"
+    },
+    "328": {
+      "meaning": "Name/product plate"
+    },
+    "330": {
+      "meaning": "Request for delivery instructions"
+    },
+    "335": {
+      "meaning": "Booking request"
+    },
+    "340": {
+      "meaning": "Shipping instructions"
+    },
+    "341": {
+      "meaning": "Shipper's letter of instructions (air)"
+    },
+    "343": {
+      "meaning": "Cartage order (local transport)"
+    },
+    "345": {
+      "meaning": "Ready for despatch advice"
+    },
+    "350": {
+      "meaning": "Despatch order"
+    },
+    "351": {
+      "meaning": "Despatch advice"
+    },
+    "370": {
+      "meaning": "Advice of distribution of documents"
+    },
+    "380": {
+      "meaning": "Commercial invoice"
+    },
+    "381": {
+      "meaning": "Credit note"
+    },
+    "382": {
+      "meaning": "Commission note"
+    },
+    "383": {
+      "meaning": "Debit note"
+    },
+    "384": {
+      "meaning": "Corrected invoice"
+    },
+    "385": {
+      "meaning": "Consolidated invoice"
+    },
+    "386": {
+      "meaning": "Prepayment invoice"
+    },
+    "387": {
+      "meaning": "Hire invoice"
+    },
+    "388": {
+      "meaning": "Tax invoice"
+    },
+    "389": {
+      "meaning": "Self-billed invoice"
+    },
+    "390": {
+      "meaning": "Delcredere invoice"
+    },
+    "393": {
+      "meaning": "Factored invoice"
+    },
+    "394": {
+      "meaning": "Lease invoice"
+    },
+    "395": {
+      "meaning": "Consignment invoice"
+    },
+    "396": {
+      "meaning": "Factored credit note"
+    },
+    "409": {
+      "meaning": "Instructions for bank transfer"
+    },
+    "412": {
+      "meaning": "Application for banker's draft"
+    },
+    "425": {
+      "meaning": "Collection payment advice"
+    },
+    "426": {
+      "meaning": "Documentary credit payment advice"
+    },
+    "427": {
+      "meaning": "Documentary credit acceptance advice"
+    },
+    "428": {
+      "meaning": "Documentary credit negotiation advice"
+    },
+    "429": {
+      "meaning": "Application for banker's guarantee"
+    },
+    "430": {
+      "meaning": "Banker's guarantee"
+    },
+    "431": {
+      "meaning": "Documentary credit letter of indemnity"
+    },
+    "435": {
+      "meaning": "Preadvice of a credit"
+    },
+    "447": {
+      "meaning": "Collection order"
+    },
+    "448": {
+      "meaning": "Documents presentation form"
+    },
+    "450": {
+      "meaning": "Payment order"
+    },
+    "451": {
+      "meaning": "Extended payment order"
+    },
+    "452": {
+      "meaning": "Multiple payment order"
+    },
+    "454": {
+      "meaning": "Credit advice"
+    },
+    "455": {
+      "meaning": "Extended credit advice"
+    },
+    "456": {
+      "meaning": "Debit advice"
+    },
+    "457": {
+      "meaning": "Reversal of debit"
+    },
+    "458": {
+      "meaning": "Reversal of credit"
+    },
+    "460": {
+      "meaning": "Documentary credit application"
+    },
+    "465": {
+      "meaning": "Documentary credit"
+    },
+    "466": {
+      "meaning": "Documentary credit notification"
+    },
+    "467": {
+      "meaning": "Documentary credit transfer advice"
+    },
+    "468": {
+      "meaning": "Documentary credit amendment notification"
+    },
+    "469": {
+      "meaning": "Documentary credit amendment"
+    },
+    "481": {
+      "meaning": "Remittance advice"
+    },
+    "485": {
+      "meaning": "Banker's draft"
+    },
+    "490": {
+      "meaning": "Bill of exchange"
+    },
+    "491": {
+      "meaning": "Promissory note"
+    },
+    "492": {
+      "meaning": "Financial statement of account"
+    },
+    "493": {
+      "meaning": "Statement of account message"
+    },
+    "520": {
+      "meaning": "Insurance certificate"
+    },
+    "530": {
+      "meaning": "Insurance policy"
+    },
+    "550": {
+      "meaning": "Insurance declaration sheet (bordereau)"
+    },
+    "575": {
+      "meaning": "Insurer's invoice"
+    },
+    "580": {
+      "meaning": "Cover note"
+    },
+    "610": {
+      "meaning": "Forwarding instructions"
+    },
+    "621": {
+      "meaning": "Forwarder's advice to import agent"
+    },
+    "622": {
+      "meaning": "Forwarder's advice to exporter"
+    },
+    "623": {
+      "meaning": "Forwarder's invoice"
+    },
+    "624": {
+      "meaning": "Forwarder's certificate of receipt"
+    },
+    "630": {
+      "meaning": "Shipping note"
+    },
+    "631": {
+      "meaning": "Forwarder's warehouse receipt"
+    },
+    "632": {
+      "meaning": "Goods receipt"
+    },
+    "633": {
+      "meaning": "Port charges documents"
+    },
+    "635": {
+      "meaning": "Warehouse warrant"
+    },
+    "640": {
+      "meaning": "Delivery order"
+    },
+    "650": {
+      "meaning": "Handling order"
+    },
+    "655": {
+      "meaning": "Gate pass"
+    },
+    "700": {
+      "meaning": "Waybill"
+    },
+    "701": {
+      "meaning": "Universal (multipurpose) transport document"
+    },
+    "702": {
+      "meaning": "Goods receipt, carriage"
+    },
+    "703": {
+      "meaning": "House waybill"
+    },
+    "704": {
+      "meaning": "Master bill of lading"
+    },
+    "705": {
+      "meaning": "Bill of lading"
+    },
+    "706": {
+      "meaning": "Bill of lading original"
+    },
+    "707": {
+      "meaning": "Bill of lading copy"
+    },
+    "708": {
+      "meaning": "Empty container bill"
+    },
+    "709": {
+      "meaning": "Tanker bill of lading"
+    },
+    "710": {
+      "meaning": "Sea waybill"
+    },
+    "711": {
+      "meaning": "Inland waterway bill of lading"
+    },
+    "712": {
+      "meaning": "Non-negotiable maritime transport document (generic)"
+    },
+    "713": {
+      "meaning": "Mate's receipt"
+    },
+    "714": {
+      "meaning": "House bill of lading"
+    },
+    "715": {
+      "meaning": "Letter of indemnity for non-surrender of bill of lading"
+    },
+    "716": {
+      "meaning": "Forwarder's bill of lading"
+    },
+    "720": {
+      "meaning": "Rail consignment note (generic term)"
+    },
+    "722": {
+      "meaning": "Road list-SMGS"
+    },
+    "723": {
+      "meaning": "Escort official recognition"
+    },
+    "724": {
+      "meaning": "Recharging document"
+    },
+    "730": {
+      "meaning": "Road consignment note"
+    },
+    "740": {
+      "meaning": "Air waybill"
+    },
+    "741": {
+      "meaning": "Master air waybill"
+    },
+    "743": {
+      "meaning": "Substitute air waybill"
+    },
+    "744": {
+      "meaning": "Crew's effects declaration"
+    },
+    "745": {
+      "meaning": "Passenger list"
+    },
+    "746": {
+      "meaning": "Delivery notice (rail transport)"
+    },
+    "750": {
+      "meaning": "Despatch note (post parcels)"
+    },
+    "760": {
+      "meaning": "Multimodal/combined transport document (generic)"
+    },
+    "761": {
+      "meaning": "Through bill of lading"
+    },
+    "763": {
+      "meaning": "Forwarder's certificate of transport"
+    },
+    "764": {
+      "meaning": "Combined transport document (generic)"
+    },
+    "765": {
+      "meaning": "Multimodal transport document (generic)"
+    },
+    "766": {
+      "meaning": "Combined transport bill of lading/multimodal bill of lading"
+    },
+    "770": {
+      "meaning": "Booking confirmation"
+    },
+    "775": {
+      "meaning": "Calling forward notice"
+    },
+    "780": {
+      "meaning": "Freight invoice"
+    },
+    "781": {
+      "meaning": "Arrival notice (goods)"
+    },
+    "782": {
+      "meaning": "Notice of circumstances preventing delivery (goods)"
+    },
+    "783": {
+      "meaning": "Notice of circumstances preventing transport (goods)"
+    },
+    "784": {
+      "meaning": "Delivery notice (goods)"
+    },
+    "785": {
+      "meaning": "Cargo manifest"
+    },
+    "786": {
+      "meaning": "Freight manifest"
+    },
+    "787": {
+      "meaning": "Bordereau"
+    },
+    "788": {
+      "meaning": "Container manifest (unit packing list)"
+    },
+    "789": {
+      "meaning": "Charges note"
+    },
+    "790": {
+      "meaning": "Advice of collection"
+    },
+    "791": {
+      "meaning": "Safety of ship certificate"
+    },
+    "792": {
+      "meaning": "Safety of radio certificate"
+    },
+    "793": {
+      "meaning": "Safety of equipment certificate"
+    },
+    "794": {
+      "meaning": "Civil liability for oil certificate"
+    },
+    "795": {
+      "meaning": "Loadline document"
+    },
+    "796": {
+      "meaning": "Derat document"
+    },
+    "797": {
+      "meaning": "Maritime declaration of health"
+    },
+    "798": {
+      "meaning": "Certificate of registry"
+    },
+    "799": {
+      "meaning": "Ship's stores declaration"
+    },
+    "810": {
+      "meaning": "Export licence, application for"
+    },
+    "811": {
+      "meaning": "Export licence"
+    },
+    "812": {
+      "meaning": "Exchange control declaration, export"
+    },
+    "820": {
+      "meaning": "Despatch note model T"
+    },
+    "821": {
+      "meaning": "Despatch note model T1"
+    },
+    "822": {
+      "meaning": "Despatch note model T2"
+    },
+    "823": {
+      "meaning": "Control document T5"
+    },
+    "824": {
+      "meaning": "Re-sending consignment note"
+    },
+    "825": {
+      "meaning": "Despatch note model T2L"
+    },
+    "830": {
+      "meaning": "Goods declaration for exportation"
+    },
+    "833": {
+      "meaning": "Cargo declaration (departure)"
+    },
+    "840": {
+      "meaning": "Application for goods control certificate"
+    },
+    "841": {
+      "meaning": "Goods control certificate"
+    },
+    "850": {
+      "meaning": "Application for phytosanitary certificate"
+    },
+    "851": {
+      "meaning": "Phytosanitary certificate"
+    },
+    "852": {
+      "meaning": "Sanitary certificate"
+    },
+    "853": {
+      "meaning": "Veterinary certificate"
+    },
+    "855": {
+      "meaning": "Application for inspection certificate"
+    },
+    "856": {
+      "meaning": "Inspection certificate"
+    },
+    "860": {
+      "meaning": "Certificate of origin, application for"
+    },
+    "861": {
+      "meaning": "Certificate of origin"
+    },
+    "862": {
+      "meaning": "Declaration of origin"
+    },
+    "863": {
+      "meaning": "Regional appellation certificate"
+    },
+    "864": {
+      "meaning": "Preference certificate of origin"
+    },
+    "865": {
+      "meaning": "Certificate of origin form GSP"
+    },
+    "870": {
+      "meaning": "Consular invoice"
+    },
+    "890": {
+      "meaning": "Dangerous goods declaration"
+    },
+    "895": {
+      "meaning": "Statistical document, export"
+    },
+    "896": {
+      "meaning": "INTRASTAT declaration"
+    },
+    "901": {
+      "meaning": "Delivery verification certificate"
+    },
+    "910": {
+      "meaning": "Import licence, application for"
+    },
+    "911": {
+      "meaning": "Import licence"
+    },
+    "913": {
+      "meaning": "Customs declaration without commercial detail"
+    },
+    "914": {
+      "meaning": "Customs declaration with commercial and item detail"
+    },
+    "915": {
+      "meaning": "Customs declaration without item detail"
+    },
+    "916": {
+      "meaning": "Related document"
+    },
+    "917": {
+      "meaning": "Receipt (Customs)"
+    },
+    "925": {
+      "meaning": "Application for exchange allocation"
+    },
+    "926": {
+      "meaning": "Foreign exchange permit"
+    },
+    "927": {
+      "meaning": "Exchange control declaration (import)"
+    },
+    "929": {
+      "meaning": "Goods declaration for importation"
+    },
+    "930": {
+      "meaning": "Goods declaration for home use"
+    },
+    "931": {
+      "meaning": "Customs immediate release declaration"
+    },
+    "932": {
+      "meaning": "Customs delivery note"
+    },
+    "933": {
+      "meaning": "Cargo declaration (arrival)"
+    },
+    "934": {
+      "meaning": "Value declaration"
+    },
+    "935": {
+      "meaning": "Customs invoice"
+    },
+    "936": {
+      "meaning": "Customs declaration (post parcels)"
+    },
+    "937": {
+      "meaning": "Tax declaration (value added tax)"
+    },
+    "938": {
+      "meaning": "Tax declaration (general)"
+    },
+    "940": {
+      "meaning": "Tax demand"
+    },
+    "941": {
+      "meaning": "Embargo permit"
+    },
+    "950": {
+      "meaning": "Goods declaration for Customs transit"
+    },
+    "951": {
+      "meaning": "TIF form"
+    },
+    "952": {
+      "meaning": "TIR carnet"
+    },
+    "953": {
+      "meaning": "EC carnet"
+    },
+    "954": {
+      "meaning": "EUR 1 certificate of origin"
+    },
+    "955": {
+      "meaning": "ATA carnet"
+    },
+    "960": {
+      "meaning": "Single administrative document"
+    },
+    "961": {
+      "meaning": "General response (Customs)"
+    },
+    "962": {
+      "meaning": "Document response (Customs)"
+    },
+    "963": {
+      "meaning": "Error response (Customs)"
+    },
+    "964": {
+      "meaning": "Package response (Customs)"
+    },
+    "965": {
+      "meaning": "Tax calculation/confirmation response (Customs)"
+    },
+    "966": {
+      "meaning": "Quota prior allocation certificate"
+    },
+    "990": {
+      "meaning": "End use authorization"
+    },
+    "991": {
+      "meaning": "Government contract"
+    },
+    "995": {
+      "meaning": "Statistical document, import"
+    },
+    "996": {
+      "meaning": "Application for documentary credit"
+    },
+    "998": {
+      "meaning": "Previous Customs document/message"
+    }
+  }
+}

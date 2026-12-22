@@ -1,0 +1,1818 @@
+{
+  "format": 1,
+  "release": "D96A",
+  "source": {
+    "label": "UN/EDIFACT D.96A directory",
+    "page": "https://service.unece.org/trade/untdid/d96a/",
+    "downloads": [
+      {
+        "url": "https://service.unece.org/trade/untdid/d96a/d96a.zip",
+        "name": "d96a.zip"
+      }
+    ],
+    "serviceSegments": "UNH, UNT and UNS from PART4_D.ZIP D422 (ISO 9735 annex B); syntax version 3 per Amendment 1 (D4232A)",
+    "files": [
+      {
+        "name": "AUDIT-D.96A",
+        "sha256": "d8c2d5d0afd8406e3557c9a9c5c5f51aa755d94367e55c14851ea03cfc84eea8",
+        "required": false
+      },
+      {
+        "name": "CONTENTD.96A",
+        "sha256": "7ef1cf07ba8735780d9e601ae6dc1d382ce31fff24e420a3db1cff6a1dde4d39",
+        "required": false
+      },
+      {
+        "name": "D100_D.96A",
+        "sha256": "af2d9c6735ef8ff7f653a22ff09fdad60e6c9ef300645f8ca1db341e7ef6e383",
+        "required": false
+      },
+      {
+        "name": "PART2_D.ZIP",
+        "sha256": "87e065590bc16c4a8f0b2572f60d10616954d802bd850cc6c4f08173db8d02d8",
+        "required": false
+      },
+      {
+        "name": "PART3_D.ZIP",
+        "sha256": "07a2e5e133907e9401e8a8e9e0f379f37ceecc6d4d15d57cd9a1457564f1662f",
+        "required": false
+      },
+      {
+        "name": "PART4_D.ZIP",
+        "sha256": "2cf7d135f2c19d5c6b09cf0c061d3c1edad6069f3bc5dbf70141f9552fc6db71",
+        "required": true
+      },
+      {
+        "name": "README.TXT",
+        "sha256": "77ada609c90eb288883cae6f990b80c88fdb9aff791e14422db47f5405e1e91c",
+        "required": false
+      },
+      {
+        "name": "TRCD.ZIP",
+        "sha256": "e28ef5a68a990a6c904d01f3524c871c800b1707f41bc03e088c451344fa21fd",
+        "required": true
+      },
+      {
+        "name": "TRED.ZIP",
+        "sha256": "68c86ea6c289429fe180dbac41fa1fbdbfa314eae42b1e51fd786bf971ad3b2e",
+        "required": true
+      },
+      {
+        "name": "TRMD.ZIP",
+        "sha256": "9db62a5debd3ca3b9b5e8f86e711767b1ef3dbdfbd0cf117d46013ea87291339",
+        "required": true
+      },
+      {
+        "name": "TRSD.ZIP",
+        "sha256": "75ad28bfb8a10491024d1d349c67708b10bbfac52af4be2e7331df63ec3d1df7",
+        "required": true
+      },
+      {
+        "name": "UNCL.ZIP",
+        "sha256": "e8d5c7905a1ee6c3e07ab9c55ca5f07f61c9ff35ee419b751b6d29bf7499c4d9",
+        "required": true
+      },
+      {
+        "name": "UNSL.ZIP",
+        "sha256": "98a16775b87896bf2a5f0e23aaf7b8716ab1c840134375b446f3f391bdb30dd4",
+        "required": true
+      }
+    ]
+  },
+  "importer": {
+    "name": "@spur/edifact-importer",
+    "version": "1.0.0"
+  },
+  "messages": [
+    "APERAK_D96A",
+    "AUTHOR_D96A",
+    "BANSTA_D96A",
+    "BAPLIE_D96A",
+    "BAPLTE_D96A",
+    "BOPBNK_D96A",
+    "BOPCUS_D96A",
+    "BOPDIR_D96A",
+    "BOPINF_D96A",
+    "CALINF_D96A",
+    "COARRI_D96A",
+    "CODECO_D96A",
+    "CODENO_D96A",
+    "COEDOR_D96A",
+    "COHAOR_D96A",
+    "COMDIS_D96A",
+    "CONAPW_D96A",
+    "CONDPV_D96A",
+    "CONDRA_D96A",
+    "CONDRO_D96A",
+    "CONEST_D96A",
+    "CONITT_D96A",
+    "CONPVA_D96A",
+    "CONQVA_D96A",
+    "CONRPW_D96A",
+    "CONTEN_D96A",
+    "CONWQD_D96A",
+    "COPARN_D96A",
+    "COPINO_D96A",
+    "COPRAR_D96A",
+    "COREOR_D96A",
+    "COSTCO_D96A",
+    "COSTOR_D96A",
+    "CREADV_D96A",
+    "CREEXT_D96A",
+    "CREMUL_D96A",
+    "CUSCAR_D96A",
+    "CUSDEC_D96A",
+    "CUSEXP_D96A",
+    "CUSREP_D96A",
+    "CUSRES_D96A",
+    "DEBADV_D96A",
+    "DEBMUL_D96A",
+    "DELFOR_D96A",
+    "DELJIT_D96A",
+    "DESADV_D96A",
+    "DIRDEB_D96A",
+    "DIRDEF_D96A",
+    "DOCADV_D96A",
+    "DOCAMA_D96A",
+    "DOCAMI_D96A",
+    "DOCAMR_D96A",
+    "DOCAPP_D96A",
+    "DOCARE_D96A",
+    "DOCINF_D96A",
+    "FINCAN_D96A",
+    "FINSTA_D96A",
+    "GENRAL_D96A",
+    "GESMES_D96A",
+    "HANMOV_D96A",
+    "IFCSUM_D96A",
+    "IFTCCA_D96A",
+    "IFTDGN_D96A",
+    "IFTFCC_D96A",
+    "IFTIAG_D96A",
+    "IFTMAN_D96A",
+    "IFTMBC_D96A",
+    "IFTMBF_D96A",
+    "IFTMBP_D96A",
+    "IFTMCS_D96A",
+    "IFTMIN_D96A",
+    "IFTRIN_D96A",
+    "IFTSAI_D96A",
+    "IFTSTA_D96A",
+    "IFTSTQ_D96A",
+    "INSPRE_D96A",
+    "INVOIC_D96A",
+    "INVRPT_D96A",
+    "JAPRES_D96A",
+    "JINFDE_D96A",
+    "JOBAPP_D96A",
+    "JOBCON_D96A",
+    "JOBMOD_D96A",
+    "JOBOFF_D96A",
+    "MEDPID_D96A",
+    "MOVINS_D96A",
+    "ORDCHG_D96A",
+    "ORDERS_D96A",
+    "ORDRSP_D96A",
+    "PARTIN_D96A",
+    "PAXLST_D96A",
+    "PAYDUC_D96A",
+    "PAYEXT_D96A",
+    "PAYMUL_D96A",
+    "PAYORD_D96A",
+    "PRICAT_D96A",
+    "PRODEX_D96A",
+    "PRPAID_D96A",
+    "QALITY_D96A",
+    "QUOTES_D96A",
+    "RDRMES_D96A",
+    "RECADV_D96A",
+    "RECECO_D96A",
+    "RECLAM_D96A",
+    "REMADV_D96A",
+    "REQDOC_D96A",
+    "REQOTE_D96A",
+    "RESETT_D96A",
+    "RESMSG_D96A",
+    "RETACC_D96A",
+    "SAFHAZ_D96A",
+    "SANCRT_D96A",
+    "SLSFCT_D96A",
+    "SLSRPT_D96A",
+    "SSIMOD_D96A",
+    "SSRECH_D96A",
+    "SSREGW_D96A",
+    "STATAC_D96A",
+    "SUPCOT_D96A",
+    "SUPMAN_D96A",
+    "SUPRES_D96A",
+    "TANSTA_D96A",
+    "VESDEP_D96A",
+    "WKGRDC_D96A",
+    "WKGRRE_D96A"
+  ],
+  "codeLists": [
+    "edifact_0001",
+    "edifact_0007",
+    "edifact_0025",
+    "edifact_0029",
+    "edifact_0031",
+    "edifact_0035",
+    "edifact_0051",
+    "edifact_0057",
+    "edifact_0065",
+    "edifact_0073",
+    "edifact_0081",
+    "edifact_0083",
+    "edifact_0085",
+    "edifact_1001",
+    "edifact_1049",
+    "edifact_1073",
+    "edifact_1131",
+    "edifact_1153",
+    "edifact_1159",
+    "edifact_1225",
+    "edifact_1227",
+    "edifact_1229",
+    "edifact_1245",
+    "edifact_1373",
+    "edifact_1501",
+    "edifact_1503",
+    "edifact_1505",
+    "edifact_1507",
+    "edifact_2005",
+    "edifact_2009",
+    "edifact_2013",
+    "edifact_2015",
+    "edifact_2017",
+    "edifact_2151",
+    "edifact_2379",
+    "edifact_2475",
+    "edifact_3035",
+    "edifact_3045",
+    "edifact_3055",
+    "edifact_3077",
+    "edifact_3131",
+    "edifact_3139",
+    "edifact_3153",
+    "edifact_3155",
+    "edifact_3227",
+    "edifact_3237",
+    "edifact_3279",
+    "edifact_3285",
+    "edifact_3289",
+    "edifact_3295",
+    "edifact_3299",
+    "edifact_3301",
+    "edifact_3397",
+    "edifact_3401",
+    "edifact_3403",
+    "edifact_3405",
+    "edifact_3455",
+    "edifact_3475",
+    "edifact_3477",
+    "edifact_3479",
+    "edifact_3493",
+    "edifact_4017",
+    "edifact_4025",
+    "edifact_4027",
+    "edifact_4035",
+    "edifact_4043",
+    "edifact_4055",
+    "edifact_4065",
+    "edifact_4183",
+    "edifact_4215",
+    "edifact_4219",
+    "edifact_4221",
+    "edifact_4233",
+    "edifact_4237",
+    "edifact_4277",
+    "edifact_4279",
+    "edifact_4295",
+    "edifact_4343",
+    "edifact_4347",
+    "edifact_4383",
+    "edifact_4401",
+    "edifact_4403",
+    "edifact_4405",
+    "edifact_4407",
+    "edifact_4419",
+    "edifact_4431",
+    "edifact_4435",
+    "edifact_4439",
+    "edifact_4451",
+    "edifact_4453",
+    "edifact_4455",
+    "edifact_4457",
+    "edifact_4461",
+    "edifact_4463",
+    "edifact_4465",
+    "edifact_4471",
+    "edifact_4487",
+    "edifact_4493",
+    "edifact_4499",
+    "edifact_4501",
+    "edifact_4503",
+    "edifact_4505",
+    "edifact_4507",
+    "edifact_4509",
+    "edifact_4511",
+    "edifact_4513",
+    "edifact_4517",
+    "edifact_5007",
+    "edifact_5013",
+    "edifact_5025",
+    "edifact_5027",
+    "edifact_5039",
+    "edifact_5047",
+    "edifact_5049",
+    "edifact_5125",
+    "edifact_5153",
+    "edifact_5189",
+    "edifact_5213",
+    "edifact_5237",
+    "edifact_5243",
+    "edifact_5245",
+    "edifact_5249",
+    "edifact_5273",
+    "edifact_5283",
+    "edifact_5305",
+    "edifact_5315",
+    "edifact_5375",
+    "edifact_5379",
+    "edifact_5387",
+    "edifact_5393",
+    "edifact_5419",
+    "edifact_5463",
+    "edifact_5495",
+    "edifact_6063",
+    "edifact_6069",
+    "edifact_6071",
+    "edifact_6145",
+    "edifact_6155",
+    "edifact_6167",
+    "edifact_6173",
+    "edifact_6245",
+    "edifact_6311",
+    "edifact_6313",
+    "edifact_6321",
+    "edifact_6331",
+    "edifact_6341",
+    "edifact_6343",
+    "edifact_6347",
+    "edifact_6353",
+    "edifact_7001",
+    "edifact_7007",
+    "edifact_7011",
+    "edifact_7039",
+    "edifact_7045",
+    "edifact_7047",
+    "edifact_7059",
+    "edifact_7073",
+    "edifact_7075",
+    "edifact_7077",
+    "edifact_7081",
+    "edifact_7083",
+    "edifact_7085",
+    "edifact_7143",
+    "edifact_7161",
+    "edifact_7187",
+    "edifact_7233",
+    "edifact_7273",
+    "edifact_7293",
+    "edifact_7297",
+    "edifact_7299",
+    "edifact_7365",
+    "edifact_7383",
+    "edifact_7405",
+    "edifact_7429",
+    "edifact_7431",
+    "edifact_7433",
+    "edifact_7449",
+    "edifact_7451",
+    "edifact_7455",
+    "edifact_7491",
+    "edifact_7493",
+    "edifact_7495",
+    "edifact_7497",
+    "edifact_8051",
+    "edifact_8053",
+    "edifact_8077",
+    "edifact_8101",
+    "edifact_8155",
+    "edifact_8169",
+    "edifact_8179",
+    "edifact_8249",
+    "edifact_8273",
+    "edifact_8275",
+    "edifact_8281",
+    "edifact_8323",
+    "edifact_8325",
+    "edifact_8335",
+    "edifact_8339",
+    "edifact_8341",
+    "edifact_8393",
+    "edifact_8395",
+    "edifact_8457",
+    "edifact_8459",
+    "edifact_9003",
+    "edifact_9011",
+    "edifact_9013",
+    "edifact_9015",
+    "edifact_9017",
+    "edifact_9035",
+    "edifact_9141",
+    "edifact_9153",
+    "edifact_9155",
+    "edifact_9161",
+    "edifact_9213",
+    "edifact_9303",
+    "edifact_9353",
+    "edifact_9411",
+    "edifact_9415",
+    "edifact_9417",
+    "edifact_9421"
+  ],
+  "cut": [],
+  "files": [
+    {
+      "path": "APERAK_D96A.json",
+      "sha256": "35a6a7adda9e41c16ba65afb71edb81fa021a6041968de0688286fb3d0c83c9d"
+    },
+    {
+      "path": "AUTHOR_D96A.json",
+      "sha256": "a94e0dc2425c08a2f34bec7705706e5bdcd7c2e264d38df412d342b0f9d06aed"
+    },
+    {
+      "path": "BANSTA_D96A.json",
+      "sha256": "08d16aa53c9b44dcefd684f54a52bbef6dc8c7d6325611e04166a4e088e5623f"
+    },
+    {
+      "path": "BAPLIE_D96A.json",
+      "sha256": "6763cbdd1390c6bcc1e17e7606316c3a83f4f3850c67989cf9d1d3057da61b7c"
+    },
+    {
+      "path": "BAPLTE_D96A.json",
+      "sha256": "8db4f6897dbd52a7a99007047489b1fc549bbc82cfcd0572914793bf4aface07"
+    },
+    {
+      "path": "BOPBNK_D96A.json",
+      "sha256": "d5358d2bd8627f88f05e75046f118689eedaaaf81beff85b39cd8b2a25022b0d"
+    },
+    {
+      "path": "BOPCUS_D96A.json",
+      "sha256": "4bb26e264ccdc5d9b17882779cc242e859c3c6af1ede81a42a6e96399ebdbe49"
+    },
+    {
+      "path": "BOPDIR_D96A.json",
+      "sha256": "72e78aa75e00b82ead68f1aa250df0a78aa1bc643079fedb7fb15e2b86aa9812"
+    },
+    {
+      "path": "BOPINF_D96A.json",
+      "sha256": "112ecd0337b9266fb917567d87362fc9ea397249438d1d6d5584d55dc6c9407b"
+    },
+    {
+      "path": "CALINF_D96A.json",
+      "sha256": "398a0a6bf8b9ecadbdddf4a673739cc3e3895c381367cdb477c37b18d88798b9"
+    },
+    {
+      "path": "COARRI_D96A.json",
+      "sha256": "4543f8aaf2419807b43148f8ca36273293d297fb206f93c4718eb781aaf0268c"
+    },
+    {
+      "path": "CODECO_D96A.json",
+      "sha256": "d30b1fbc65246d1bc6162a6ded78bda53bc930aa828eccd8c6e332d0d7b10b9e"
+    },
+    {
+      "path": "CODENO_D96A.json",
+      "sha256": "e147cdd6825d2a533d9c567c913170ece65bb53013ee8fa4ce7edd7a56139cae"
+    },
+    {
+      "path": "COEDOR_D96A.json",
+      "sha256": "3b162d546d26a78eae6943e1b0b0d0845c371016d917de312227db74eaf33e9a"
+    },
+    {
+      "path": "COHAOR_D96A.json",
+      "sha256": "b1370ac9d4fd96c0f13c21aedf7e291f5e4fa5ec6304663ef70b6e0b758b0e9b"
+    },
+    {
+      "path": "COMDIS_D96A.json",
+      "sha256": "dc6fcd9aa371e3e88be5f9dfc7670e322bfbce48c5ed0bfcd196163602e0587c"
+    },
+    {
+      "path": "CONAPW_D96A.json",
+      "sha256": "bc553b0763cb5220fe49ffeca4e8732343a6b0b63210a700c0fc2a9108a190da"
+    },
+    {
+      "path": "CONDPV_D96A.json",
+      "sha256": "1bcdd20fcd733b6073c00b317a7ade8336d2e7f0735ed329bc30cad1e5aeebec"
+    },
+    {
+      "path": "CONDRA_D96A.json",
+      "sha256": "56ce42736900072cac2359182265ba56866554edeedbcae27fdde587a8f77f86"
+    },
+    {
+      "path": "CONDRO_D96A.json",
+      "sha256": "d99c2e4e38cde8d28570d853accae2e1ade20e63ba63ba178f99627fb1e54fbe"
+    },
+    {
+      "path": "CONEST_D96A.json",
+      "sha256": "8871a0b51451b31b3ef42f4445db76abdf56700b071e6a14dccbdb9751a93d34"
+    },
+    {
+      "path": "CONITT_D96A.json",
+      "sha256": "b5bfe7cb244ceb08d5d8635bbe6ae10186a40a8572e6f2b9c47cb70cbcb17e7e"
+    },
+    {
+      "path": "CONPVA_D96A.json",
+      "sha256": "9e31789ba9dd01a10c1c3e69028ec4287aa7d59758d1e8e9bd1386b49ad475bf"
+    },
+    {
+      "path": "CONQVA_D96A.json",
+      "sha256": "85f4e9e0ff38013cecf4ec0fd43020727dc904b75f416a404c5c240a05fcf8a2"
+    },
+    {
+      "path": "CONRPW_D96A.json",
+      "sha256": "0d636bd2184440ca332bc9c970c23a7a9d34d0d0a6ba58df3d593765111c7c93"
+    },
+    {
+      "path": "CONTEN_D96A.json",
+      "sha256": "8c5591cd816ef5f1369cfff3b7dd1195a55f8c09f1ffa04ddd91feabb1367c9b"
+    },
+    {
+      "path": "CONWQD_D96A.json",
+      "sha256": "6b85b7dcab5f2f5064b980ea180e9e8e11cda15f937a29d9f33a989c8533f544"
+    },
+    {
+      "path": "COPARN_D96A.json",
+      "sha256": "2e14749c6341eafae0d41adf9af711ec5996ac67f34ccdb179611e46a73297c3"
+    },
+    {
+      "path": "COPINO_D96A.json",
+      "sha256": "302727197857330f70f00e5af40d2a4c23b3ffff044c7607c60814b70f68e462"
+    },
+    {
+      "path": "COPRAR_D96A.json",
+      "sha256": "d107f851cbbfcce52cea86cc14ce3bb1a89bea2a109ce061bae23061b22a232c"
+    },
+    {
+      "path": "COREOR_D96A.json",
+      "sha256": "4255a34aa019b2ea9491db638764754f696ea7cf948653eb6c9c4047b3a82b82"
+    },
+    {
+      "path": "COSTCO_D96A.json",
+      "sha256": "ae55fcba03534e32bf3f724ad35b83b4c6775479fab2ec21f8106f702c8cfef2"
+    },
+    {
+      "path": "COSTOR_D96A.json",
+      "sha256": "26c19cb45630c12755eeff73ff06cc25456d74adc123e876175653315e56d466"
+    },
+    {
+      "path": "CREADV_D96A.json",
+      "sha256": "22ebedf4c81fc00c57efd5bd857b9c3e71a08f7b841e482098079da811b13930"
+    },
+    {
+      "path": "CREEXT_D96A.json",
+      "sha256": "fd8e6516cd77e90baee5ab62f072102ca1f300d8d34287eab75e378ef01ae06e"
+    },
+    {
+      "path": "CREMUL_D96A.json",
+      "sha256": "513e3fcdf80d5732b4d189f352d80217e02d4cc307eb6f5db24a572ebfd78e7d"
+    },
+    {
+      "path": "CUSCAR_D96A.json",
+      "sha256": "bc24d92a9c7798e52bbdff459b7a5a1ced0310a275c195c692acc0f3219201ba"
+    },
+    {
+      "path": "CUSDEC_D96A.json",
+      "sha256": "d8b15eff471d2464e48da1e51d43f29fbb18a06a0e232e09ba24caf02748c412"
+    },
+    {
+      "path": "CUSEXP_D96A.json",
+      "sha256": "29ae72d10ff7eb6fb28cda4fa594ab2b1c0c26cdbefd3f2a13c4387578395d2f"
+    },
+    {
+      "path": "CUSREP_D96A.json",
+      "sha256": "fe378e996b7d944bfd6a0429df64f97551def0d7b2061c2955aecf62b5dfd72d"
+    },
+    {
+      "path": "CUSRES_D96A.json",
+      "sha256": "b7fe4f984ed9a3d55c91fc5b209c170a4c489d210665ca96ebfbf7032879accb"
+    },
+    {
+      "path": "DEBADV_D96A.json",
+      "sha256": "1ad22a0f197be3c6340ee80c442313c03f202995981762ceea8a5296cd770682"
+    },
+    {
+      "path": "DEBMUL_D96A.json",
+      "sha256": "4901be1c49596f1ca735d8941c96533f7e1dbc3e87baad009969b5482544bc59"
+    },
+    {
+      "path": "DELFOR_D96A.json",
+      "sha256": "6c859f9558f3212021b8f347cea49de444378ad8fee4901d9c8db42bcf517cdc"
+    },
+    {
+      "path": "DELJIT_D96A.json",
+      "sha256": "d0bc2ebc270eaa6cd5b0cf0e6eb86e56fc7ebd33c651b97dbe7d4b9ab1ca46e9"
+    },
+    {
+      "path": "DESADV_D96A.json",
+      "sha256": "31e6e0b53d7ced0718352ba2be49c12ead8340b3cc79572f8044221ec2a3d167"
+    },
+    {
+      "path": "DIRDEB_D96A.json",
+      "sha256": "9e18e2f22447d8cf52688cc89ccb073ef83b7bd8c61503474df63a5ed9129b92"
+    },
+    {
+      "path": "DIRDEF_D96A.json",
+      "sha256": "4cc296e53eeb5bbfd1144a23e3fb7bcde28420d945aa835140ee948009757d27"
+    },
+    {
+      "path": "DOCADV_D96A.json",
+      "sha256": "263b880d9355c97f50c65eea1e370c8edc36e92bd5a5fd6f375639363b817613"
+    },
+    {
+      "path": "DOCAMA_D96A.json",
+      "sha256": "143557cc9a7130aeee0cdb32961851c863f7a25273189ac27aa8e187650fb36c"
+    },
+    {
+      "path": "DOCAMI_D96A.json",
+      "sha256": "6484b77d8432fe83a366d9f62771ade8a386338b70bd3488cedb31a45e5cb706"
+    },
+    {
+      "path": "DOCAMR_D96A.json",
+      "sha256": "9ead5bdbce414c1efe52a916fa4e06f47799074f72cf7cc30e91fb4c86e78118"
+    },
+    {
+      "path": "DOCAPP_D96A.json",
+      "sha256": "fcde784095c1541434ae4b09a6018786a41d82d7215d6907de9ff65d9c2864c2"
+    },
+    {
+      "path": "DOCARE_D96A.json",
+      "sha256": "0f4e51894c2f515decb7f04cb23004534f3249907551e38c28e3a7ce9a111eaf"
+    },
+    {
+      "path": "DOCINF_D96A.json",
+      "sha256": "f09d33358e88f1c750b42898543ad095f53fe7c4c6a15dda8ae59d376ff054c6"
+    },
+    {
+      "path": "FINCAN_D96A.json",
+      "sha256": "8517c11fcdb0824836b61fb2397139aa8b4d9258876aeba40ae8230759517b25"
+    },
+    {
+      "path": "FINSTA_D96A.json",
+      "sha256": "4be071baa14d25d5f20f71d676de763c2c3653010ec1fe1cad18bbdd8b9f53a9"
+    },
+    {
+      "path": "GENRAL_D96A.json",
+      "sha256": "c1c347c2daaae177a9981f9ba5f8cc8a31d6863d674d8c17dca6f9348ecc5296"
+    },
+    {
+      "path": "GESMES_D96A.json",
+      "sha256": "d0d8e9cd99c83fa34c623688aea4b6d1a2943024c83cc439719fc94366aff727"
+    },
+    {
+      "path": "HANMOV_D96A.json",
+      "sha256": "4e9f7d2f6ebc307fb73896556b074b977c612990009be02537a50e776a9e7850"
+    },
+    {
+      "path": "IFCSUM_D96A.json",
+      "sha256": "6f15ebac462c9d96a38e8e801f0cbeb54cd5fc5a3619f02c20e93a48dc618cc0"
+    },
+    {
+      "path": "IFTCCA_D96A.json",
+      "sha256": "10c18e490cae7700b57dbe0f3bc352769c7a43125b2beebd0cbe9413db23553a"
+    },
+    {
+      "path": "IFTDGN_D96A.json",
+      "sha256": "64d94196470822a4c52d77c61653b23d9369931447695c227f95056b3bc98eeb"
+    },
+    {
+      "path": "IFTFCC_D96A.json",
+      "sha256": "2f3850710f64bf98d9f0edbfc76818cc202007ffb74a167383abbe8cf20a8f25"
+    },
+    {
+      "path": "IFTIAG_D96A.json",
+      "sha256": "1b12a8607bc704f927feef93905d2499089df2bf57e2c12377dac3eb03a6714e"
+    },
+    {
+      "path": "IFTMAN_D96A.json",
+      "sha256": "ff1ed2e33223ffd179dc7fdd7da9851d6840b11e229275f23de7f0a7b7455ed2"
+    },
+    {
+      "path": "IFTMBC_D96A.json",
+      "sha256": "041d93fca11e6e920f62f664c9104fafaacfef801a5806835f18608e8b3c2888"
+    },
+    {
+      "path": "IFTMBF_D96A.json",
+      "sha256": "92093b652d3c64872bbfed6be38b4762573df9a5c9074fda0530ad53e9d4ebe4"
+    },
+    {
+      "path": "IFTMBP_D96A.json",
+      "sha256": "36e641086203bd89a51d3dd2179f8ffce71846a4e572acad3e87d77327e87621"
+    },
+    {
+      "path": "IFTMCS_D96A.json",
+      "sha256": "59bd3bc3f7bff2fea7d6ac0189157be8c3fc76e07975ea85aad56f45ec5804f6"
+    },
+    {
+      "path": "IFTMIN_D96A.json",
+      "sha256": "12b8a6492ddf836edf240de465761421b541b242dd9b3a2ca0213fcae0ff59e1"
+    },
+    {
+      "path": "IFTRIN_D96A.json",
+      "sha256": "7fa4244ec7452ba1ed91cb45896ac913b3a5ded7bbeb20de6d29c72f1df67946"
+    },
+    {
+      "path": "IFTSAI_D96A.json",
+      "sha256": "cfdfd5eb5a24b57991b84951dc6a1a216ad8fc88cd98714a7c5c884da8ef78d1"
+    },
+    {
+      "path": "IFTSTA_D96A.json",
+      "sha256": "462740a2e57045fd699b8e7b0c21b0fee42a913e4591c1bfabeac13e495118a8"
+    },
+    {
+      "path": "IFTSTQ_D96A.json",
+      "sha256": "e38d16ab6e9e40ed623a12907d00e407d4c8bfc47fe5e5202b861fff8d328689"
+    },
+    {
+      "path": "INSPRE_D96A.json",
+      "sha256": "70d08b66f7e26df939b43ad6862e7cf1850de4c5f8be27542f64453458aa3882"
+    },
+    {
+      "path": "INVOIC_D96A.json",
+      "sha256": "a0d56f90cc4d2ef360958c70762c57301c2cf4ec3ff0b13b7e0799c65fb11a89"
+    },
+    {
+      "path": "INVRPT_D96A.json",
+      "sha256": "0f04580aee49ab927914645758821e9aa18265b74b8759c2e51ba22fb9974c7d"
+    },
+    {
+      "path": "JAPRES_D96A.json",
+      "sha256": "f9f5a28652f9f9b25e28bf9126b8c5a4a7e0ea1e44018284a90362692879a1c3"
+    },
+    {
+      "path": "JINFDE_D96A.json",
+      "sha256": "299878df769559b1e385c0b2f92b9a415b51d8707f54e7477a0ef80b4d07b962"
+    },
+    {
+      "path": "JOBAPP_D96A.json",
+      "sha256": "a66866390adbb7f02e7ba427d5553e5886e49cfcc3adba94cd0775ecb69054ba"
+    },
+    {
+      "path": "JOBCON_D96A.json",
+      "sha256": "7fd6d4f45ab3e6062708accea9dcc789ee83ff4617fa361b8af22dff3fcd25c0"
+    },
+    {
+      "path": "JOBMOD_D96A.json",
+      "sha256": "ff6f9932a39c77ab9005230662eaaecabd559483290bda2cb841204986edf917"
+    },
+    {
+      "path": "JOBOFF_D96A.json",
+      "sha256": "94b9797c6c4bd01ef3f8d1d6354b5a55c65aa436c26a3f97f5370e5edb979901"
+    },
+    {
+      "path": "MEDPID_D96A.json",
+      "sha256": "59675fb84b5698c2cec2fe07b9450586dced5b911a839fc9bcdf4601da16919d"
+    },
+    {
+      "path": "MOVINS_D96A.json",
+      "sha256": "3df708122b2487e8de5d36bcde0f08dcb452df82cb02141785fc7599ceb8e790"
+    },
+    {
+      "path": "ORDCHG_D96A.json",
+      "sha256": "4663a8f7eb3ff2db5d1cf8e73e938b2fedc6f2c4fabf310f25f60d2777ee40cf"
+    },
+    {
+      "path": "ORDERS_D96A.json",
+      "sha256": "9a3371abc1f24e9b35efe7027ced04bbdb1ae655d836590b9838dc0a8e019f29"
+    },
+    {
+      "path": "ORDRSP_D96A.json",
+      "sha256": "9ff0d5ac3b9156343cb4dda9ff7501b778cdb1cbd6c3434854da811184e0368b"
+    },
+    {
+      "path": "PARTIN_D96A.json",
+      "sha256": "0a8a10600e24f896c72535b90390514bee7fbf037215368d1dcc86b7b3922386"
+    },
+    {
+      "path": "PAXLST_D96A.json",
+      "sha256": "edefa309567a469bfd181b7f67b7b5f8d51d8c788fe830c0f263767ad20a42ef"
+    },
+    {
+      "path": "PAYDUC_D96A.json",
+      "sha256": "5843a0f56f1db40adb8a863bac393248e73b6c18ed518da71abb1435b69e7270"
+    },
+    {
+      "path": "PAYEXT_D96A.json",
+      "sha256": "f717c94c0df24cc76ff4c68c26771478ac31aeb6e962fa214af42a2936af8c65"
+    },
+    {
+      "path": "PAYMUL_D96A.json",
+      "sha256": "246daa41fa77c51b50bcbcaf4b66ec0eac7fe26c9619c5f5bcbb5875f5b076eb"
+    },
+    {
+      "path": "PAYORD_D96A.json",
+      "sha256": "c28d3ca5e14272e9a1e254aaa89f848effd74fff4284af7c7f09d425ffda8fb3"
+    },
+    {
+      "path": "PRICAT_D96A.json",
+      "sha256": "fb84e741b9b90916f14f536c5d08727728ef40fa8ab5b7f082aaca457ece3fd6"
+    },
+    {
+      "path": "PRODEX_D96A.json",
+      "sha256": "0d644524d4461260a664f4522d0e90fb541f0bcb33a3e901cffb9bff4e199dee"
+    },
+    {
+      "path": "PRPAID_D96A.json",
+      "sha256": "74a81446709c3299b8347c44f428ab9e0a0024a802d6a94ca9ab509292a4f5b6"
+    },
+    {
+      "path": "QALITY_D96A.json",
+      "sha256": "43891af972d9686e55b8d37552f6e427cd81a7725d24143626db1de726f38e86"
+    },
+    {
+      "path": "QUOTES_D96A.json",
+      "sha256": "57ff45b195ec36d9db911b9bf57458cd4466ac8a95c930a347805d9389674972"
+    },
+    {
+      "path": "RDRMES_D96A.json",
+      "sha256": "207dada92bb0676431fcb2593d18245d0e8ab01f3efa0b4b27fd9163eb35d078"
+    },
+    {
+      "path": "RECADV_D96A.json",
+      "sha256": "69da4dc23cd3fcbb594ec017beab06c5af6c1ea697135e868db49d2356200fb4"
+    },
+    {
+      "path": "RECECO_D96A.json",
+      "sha256": "85700cbc21bb0b6cb6e1aca624b5f37703f1867bd6e1d4ff33552feedc395df3"
+    },
+    {
+      "path": "RECLAM_D96A.json",
+      "sha256": "90badbde9264d321ccdd431743027fd66c0f19a898ef74a628d34197b1be882b"
+    },
+    {
+      "path": "REMADV_D96A.json",
+      "sha256": "d72ee6d5b55889a51b2e5c7b1266a77533f5884a79b702a3abdf2bb1e7a79106"
+    },
+    {
+      "path": "REQDOC_D96A.json",
+      "sha256": "68b1c3d7a3996a1244a7a68540838444a455bfd2a2933b0408b4269fc1c73427"
+    },
+    {
+      "path": "REQOTE_D96A.json",
+      "sha256": "7ccf28881680151e7e93f773577a5b87358c0d8cce18d1c98e83d072e51d43c7"
+    },
+    {
+      "path": "RESETT_D96A.json",
+      "sha256": "65d882a8cba162237ab27e609176e7aeea67e7849486adb59d32d8f88a5cedf8"
+    },
+    {
+      "path": "RESMSG_D96A.json",
+      "sha256": "31021545fc76134da35bc6ae7274fa33594cb3ba4f09f72bcc62fec06ce431b0"
+    },
+    {
+      "path": "RETACC_D96A.json",
+      "sha256": "5fc299033fd6147bb39ca20c1c4b5a3bfdf7500e8714965fa69dbb694cf9ebb7"
+    },
+    {
+      "path": "SAFHAZ_D96A.json",
+      "sha256": "6411ed077f473c7fe84d93ed7f4677da26cf52b29fb731a3a1662c678cd7e2d9"
+    },
+    {
+      "path": "SANCRT_D96A.json",
+      "sha256": "cc0b24ae3158a0b52c32310db0ac6503cef11cf4f370ec75f1dfabcf1fa61d95"
+    },
+    {
+      "path": "SLSFCT_D96A.json",
+      "sha256": "618e548afca6873ef30288b02976e32c8e6ff64912ce758233d28e4a970a603b"
+    },
+    {
+      "path": "SLSRPT_D96A.json",
+      "sha256": "8a5079dfe7d488e5dd676b8c5cf4c08aa053de544566fa71ed1fec69b78bc0a5"
+    },
+    {
+      "path": "SSIMOD_D96A.json",
+      "sha256": "eb66526faee9a870b5a86f658adda6fe3321db69decc9ff321acc30463d9c2c6"
+    },
+    {
+      "path": "SSRECH_D96A.json",
+      "sha256": "6c8cb9caf46f5da817cd34ad1c31f53d917faf96ae5e215e146e2c82c5e9726c"
+    },
+    {
+      "path": "SSREGW_D96A.json",
+      "sha256": "ff0808cf29f47f9443e7a42b5bdc5788cf78880bb046cdbae86076ea524bf664"
+    },
+    {
+      "path": "STATAC_D96A.json",
+      "sha256": "33404084009b39e29cb6d152423212a31d4d7246e1293909af888c588538b7d1"
+    },
+    {
+      "path": "SUPCOT_D96A.json",
+      "sha256": "c2a3f9a867f10ee92bd061f16bfb5cc59e704895b75bac20c71c4d93380f5c84"
+    },
+    {
+      "path": "SUPMAN_D96A.json",
+      "sha256": "1048f8e46dfd4ef0126ebf56ba45101a1086e60d77c7aab3ac821a1551f79018"
+    },
+    {
+      "path": "SUPRES_D96A.json",
+      "sha256": "4511c714f189430ecc98a068d8b455a586e02289393c1464a55548e391d6e915"
+    },
+    {
+      "path": "TANSTA_D96A.json",
+      "sha256": "dbc9e9a6b9f366bd169878547f147b8ec42c60f6cdad250e18c6ae3f2da0fab9"
+    },
+    {
+      "path": "VESDEP_D96A.json",
+      "sha256": "0ad1d9cf4f1d1fafc9a65c85d6d9abd5d4571ef5c010e943169572b29ba7a0c1"
+    },
+    {
+      "path": "WKGRDC_D96A.json",
+      "sha256": "b77cafb49d6219770246a241ce1ae97e9973cfebd5d9c8d722f8a70c85027da7"
+    },
+    {
+      "path": "WKGRRE_D96A.json",
+      "sha256": "96e375516918d2f8f0e1a79a67c270c4ef437c1ea3bc2a29492867fd20cb604e"
+    },
+    {
+      "path": "codes/edifact_0001.json",
+      "sha256": "c3aced47ae9ca45f955e65827001794986d906acf819ceb2c434e1ad50fea837"
+    },
+    {
+      "path": "codes/edifact_0007.json",
+      "sha256": "fe3150aa249dbe18f51fc85968a39b86b0325b49413af7decdf1858a0f4a84e1"
+    },
+    {
+      "path": "codes/edifact_0025.json",
+      "sha256": "d3c0186ad7bd2c4c369540bddce2534a0ae394a692bebcdf1351b9b9f34213af"
+    },
+    {
+      "path": "codes/edifact_0029.json",
+      "sha256": "50207dd3ff874d1634ac44691d9095e343d9cce315c10022d436efec2a69d7e3"
+    },
+    {
+      "path": "codes/edifact_0031.json",
+      "sha256": "a927676ce58529b79cc7b24e8d89e9435bc2c53cb537f2ba29fea892164037cc"
+    },
+    {
+      "path": "codes/edifact_0035.json",
+      "sha256": "784a8791aae2e78e329a50a371fa26183bc608bd9b18a972cb478a7f5cee831a"
+    },
+    {
+      "path": "codes/edifact_0051.json",
+      "sha256": "0277f60963083f6b40af96909097a86b540d701e4598aa84dbb3524596515d1d"
+    },
+    {
+      "path": "codes/edifact_0057.json",
+      "sha256": "d47285801957f358a4ec35cd0956f9fb5aa3d83da86ae632c3649ee7524ebcca"
+    },
+    {
+      "path": "codes/edifact_0065.json",
+      "sha256": "8f3de43b7c56da71c8a569f98ea401660c8aac309a2cbce2158915e5d43800a8"
+    },
+    {
+      "path": "codes/edifact_0073.json",
+      "sha256": "2793a68470c2c7ff5dacf3dcd80ed3b6619b707dbdb17a8da998ff42b42453af"
+    },
+    {
+      "path": "codes/edifact_0081.json",
+      "sha256": "b5bec679c261a6cc2c1a3b906fea28d64210e7129ad75149f6e782c139982570"
+    },
+    {
+      "path": "codes/edifact_0083.json",
+      "sha256": "35ed6385a9b64217656a8a0855dfbb452de87d5b96e5d757269406fd87427c60"
+    },
+    {
+      "path": "codes/edifact_0085.json",
+      "sha256": "a5e129856f095447f55bcbacd36ff82b77fee73a43bf17911e92e9979836a49c"
+    },
+    {
+      "path": "codes/edifact_1001.json",
+      "sha256": "d1eca8c94e16a0d1d1afa49e81a741db0234ce3254bf8d69a4ba715d564fee58"
+    },
+    {
+      "path": "codes/edifact_1049.json",
+      "sha256": "5b9886b7d136822ec1a37eb956b7749a357fdeadc73b7c7f0cb01beb6dd97eac"
+    },
+    {
+      "path": "codes/edifact_1073.json",
+      "sha256": "a03060789336e56100e0aad09fc15ad01806e464e81ea8b3cbda1bbbb29df792"
+    },
+    {
+      "path": "codes/edifact_1131.json",
+      "sha256": "7293d8a6f0bc3b46c98cfc508048731e2c1b66acfb8ae92e7a098f1849eebe1c"
+    },
+    {
+      "path": "codes/edifact_1153.json",
+      "sha256": "2942b025bf37619c62fc053c4f9d784ce0422555e830fa0b4124c7a82aace8a0"
+    },
+    {
+      "path": "codes/edifact_1159.json",
+      "sha256": "e0400d6f46abf91959315416f45915197008d75fe1a67d7d9019da2de8359ff6"
+    },
+    {
+      "path": "codes/edifact_1225.json",
+      "sha256": "0d8b59f4d941537853c056920f5633837d3887175ac536c00f72bff2829e869a"
+    },
+    {
+      "path": "codes/edifact_1227.json",
+      "sha256": "81686d706516e0e74fb7741fe58ee83748180627b6abeaa3e80f6c8e26ce2a1f"
+    },
+    {
+      "path": "codes/edifact_1229.json",
+      "sha256": "f5339a4d539b4750994ff294300cc3d2a9263ad37314593fdd37a5e9fcef2b7b"
+    },
+    {
+      "path": "codes/edifact_1245.json",
+      "sha256": "459003b10c60503a3f5cf885cbe3c7bfd6d4a52c25d96ab30da008ed770213b1"
+    },
+    {
+      "path": "codes/edifact_1373.json",
+      "sha256": "449530eeb71fa2b6ad18e11b30b293616d0e882e7022edf4415761fcfee1da33"
+    },
+    {
+      "path": "codes/edifact_1501.json",
+      "sha256": "1a1ccda1cf16c92e7bb9aa488f3cf5cf6f31528d7f9099fee484bf159d5c068d"
+    },
+    {
+      "path": "codes/edifact_1503.json",
+      "sha256": "d9a276883fbda76baab3354fb680512514420a793c9c196bf9f255f3bbf155c4"
+    },
+    {
+      "path": "codes/edifact_1505.json",
+      "sha256": "e8884a8cf96c78c502fab5b783c236c99e057ed6a073480ccdff12ca20f56426"
+    },
+    {
+      "path": "codes/edifact_1507.json",
+      "sha256": "750c840a2a9f56a90972a96005814277686971c09384841da9b604a6f403cc5d"
+    },
+    {
+      "path": "codes/edifact_2005.json",
+      "sha256": "4fef53052372aae34abf1c9d5db3ece3884ac64ed3face591cffdbb20981dbd7"
+    },
+    {
+      "path": "codes/edifact_2009.json",
+      "sha256": "d22cd2fc750c545d2565a7223ee805f4276989cff07dc2ebee134bc2e3c2af44"
+    },
+    {
+      "path": "codes/edifact_2013.json",
+      "sha256": "f9f16e734b5609f870822d4d22121068fcce80ced05b3ebeaac1efc8b592cae8"
+    },
+    {
+      "path": "codes/edifact_2015.json",
+      "sha256": "695c0079698603e79f573341c73925261bf3394db8352c583d45c003c745c047"
+    },
+    {
+      "path": "codes/edifact_2017.json",
+      "sha256": "02ffabcf8d6ae11aa8e373fd285436dfa90a8472e2e2b62ea51bb599116a1500"
+    },
+    {
+      "path": "codes/edifact_2151.json",
+      "sha256": "2da821e05664df4cfd3efbacba44e671382603095f4bd31b08ce9273c73cd897"
+    },
+    {
+      "path": "codes/edifact_2379.json",
+      "sha256": "395a8b7cd2ffc95cf023ae17751cd8a04f9a7f385350bc77099cf3ba88b492fb"
+    },
+    {
+      "path": "codes/edifact_2475.json",
+      "sha256": "d3842af55b9a50a576b464d0373b265d7a1c7cb611262ea899587154cc4df10f"
+    },
+    {
+      "path": "codes/edifact_3035.json",
+      "sha256": "e62d774ed239281c807f60f2b55a5143fa46e1636aa81751899e76f4bd3c318d"
+    },
+    {
+      "path": "codes/edifact_3045.json",
+      "sha256": "ad28a323a53aaca958522d1389f48dd295f737a5e84ea3e82b31567c8bd54215"
+    },
+    {
+      "path": "codes/edifact_3055.json",
+      "sha256": "4c2dac7d0141efc2bad099cbc9e360e9f0eb0051975f09eb64881419cf410937"
+    },
+    {
+      "path": "codes/edifact_3077.json",
+      "sha256": "798bfee54792117ea9a833eb5362da91a696dfe1bddcd86323c77caf5444d3ce"
+    },
+    {
+      "path": "codes/edifact_3131.json",
+      "sha256": "0f1f745bbe98601f8c829c20c200d3dc663811d70f2852e7c82fd6b65050ad45"
+    },
+    {
+      "path": "codes/edifact_3139.json",
+      "sha256": "999e81572ecef5debeb6898e5d31a01c1991231a53a4a16d7b9dde6a4abc46e6"
+    },
+    {
+      "path": "codes/edifact_3153.json",
+      "sha256": "12464a7722d3988c3353ca84d57449fd255eadc1a16f6e4a7780fa4f622e76a5"
+    },
+    {
+      "path": "codes/edifact_3155.json",
+      "sha256": "001d457fb48293ea1d7179676afaa308f9627ae883cc455d1fcf3d83e231e7d8"
+    },
+    {
+      "path": "codes/edifact_3227.json",
+      "sha256": "2d4bbdc60e8007f742fce055fb137dbefb9516f2b95ef3f50a1450be72676318"
+    },
+    {
+      "path": "codes/edifact_3237.json",
+      "sha256": "bc3f9e3216a7f014e32836bc0eec108a4853db45b5220f3de66e5352a211c0c3"
+    },
+    {
+      "path": "codes/edifact_3279.json",
+      "sha256": "1ff8684cb76b8e1866c1f3634af2e64df8a63069388617f49029ab02f33c600a"
+    },
+    {
+      "path": "codes/edifact_3285.json",
+      "sha256": "f50441b942c3caab0717e6fc91d96d5fe537d1c9999d766c78315c382b5de275"
+    },
+    {
+      "path": "codes/edifact_3289.json",
+      "sha256": "98b5e34fa919b57268fa11992b5e25eda06f4b05607343f73ca51ebca4f7a372"
+    },
+    {
+      "path": "codes/edifact_3295.json",
+      "sha256": "879668c7da73488a93d122ccfdec0fd39769cede1858b87b4379e28d640fed0e"
+    },
+    {
+      "path": "codes/edifact_3299.json",
+      "sha256": "52e12e0562754602bfef432b7100e1d8ae93872a131f72daf91f1f5b4c5fc2bc"
+    },
+    {
+      "path": "codes/edifact_3301.json",
+      "sha256": "a89a5236e4a0e16e6f43001d52aea9ec4cc62bcc734bbfb6bbbce48563dd093e"
+    },
+    {
+      "path": "codes/edifact_3397.json",
+      "sha256": "5ac55a1a4dc0fd6132e030b9c17b2ba17fe812bfdfb5950951fcee3f6a916acf"
+    },
+    {
+      "path": "codes/edifact_3401.json",
+      "sha256": "435086896d5e30123fc1f0ac89a869af5c103092469ebf41bb09ecf0507e8b80"
+    },
+    {
+      "path": "codes/edifact_3403.json",
+      "sha256": "8d1cc7402af1479ff0976d68803d4bc7a702c6e845c77af1b71e2e389a50d538"
+    },
+    {
+      "path": "codes/edifact_3405.json",
+      "sha256": "c9d208cd7ae971a5569a4bc605c4363dda029cd7ec60a904b508f89496b6784b"
+    },
+    {
+      "path": "codes/edifact_3455.json",
+      "sha256": "7b98579de2c339acba8ff700cb7d32de6939a40fe93ba1ddffb8e012061000e3"
+    },
+    {
+      "path": "codes/edifact_3475.json",
+      "sha256": "cc56355a4d7de4083696b53bccb6ca603eaffa66c05e3402067254cf1e0b4cfc"
+    },
+    {
+      "path": "codes/edifact_3477.json",
+      "sha256": "8119f862a43c11613ec80d1932c6d7dbfd7477f6d33c377a1e8e123c335fdaac"
+    },
+    {
+      "path": "codes/edifact_3479.json",
+      "sha256": "9becfc3303fbdcf74c8e8e3693e1b505288dcc80e5f38d7faa1e0844790657b4"
+    },
+    {
+      "path": "codes/edifact_3493.json",
+      "sha256": "ff612cffc6c8943e1866411865125bb27ab28b2f529dfa0182e04588d6a29986"
+    },
+    {
+      "path": "codes/edifact_4017.json",
+      "sha256": "c31dbb9f1a222e34cd53a6869cae958b643a78b8d23eb52b18d345b956ba6fc9"
+    },
+    {
+      "path": "codes/edifact_4025.json",
+      "sha256": "7f6749b52bdef89417584e6c72e9a59fb2deb57cba8cc7fe909e02b18145c79c"
+    },
+    {
+      "path": "codes/edifact_4027.json",
+      "sha256": "19b98d3a83bc16f12eda863441a95ab582028ecc8b982fee35dfdbafb7967f3d"
+    },
+    {
+      "path": "codes/edifact_4035.json",
+      "sha256": "de5749aa30ff8c62667cb89e45556134fa690d3b2f04f5b443fdb3f64c1a9ad3"
+    },
+    {
+      "path": "codes/edifact_4043.json",
+      "sha256": "e62bc5d57bf53275cb46c959e6efd35f972d226a0582c56bc55988489b71d8ff"
+    },
+    {
+      "path": "codes/edifact_4055.json",
+      "sha256": "721334660c755c6538c9183c66911669436cfd1c1bde3640129015858fd39c49"
+    },
+    {
+      "path": "codes/edifact_4065.json",
+      "sha256": "22d060be36d12724d203f8eb9e6de7c23334412d1bbe265dce7849976b7d5c75"
+    },
+    {
+      "path": "codes/edifact_4183.json",
+      "sha256": "4d5895a88a54ebd061e8d43ea91ad418c4d5d4f5da62304c93e6896a21ebbff0"
+    },
+    {
+      "path": "codes/edifact_4215.json",
+      "sha256": "47f9c94b2d849dec4290652d8f14d2af7308189641275f1492c6c9e10ab46bd3"
+    },
+    {
+      "path": "codes/edifact_4219.json",
+      "sha256": "df7939baf137b4184aa7ada12ad29db1d6b92c262b09d1fb4017e05e18d1bed2"
+    },
+    {
+      "path": "codes/edifact_4221.json",
+      "sha256": "099a1d1a3200545d8a392cc555265a027376a87758f78b5a57d6207ff07266e0"
+    },
+    {
+      "path": "codes/edifact_4233.json",
+      "sha256": "cb61020ce6579d2416de3816f85fa1d75cfa3118307a4cdc3b5a5c2b83ab5e14"
+    },
+    {
+      "path": "codes/edifact_4237.json",
+      "sha256": "dafc817582b484833190c2d9e4a4662072409b6facf540fdda3e1eea6d2b1e30"
+    },
+    {
+      "path": "codes/edifact_4277.json",
+      "sha256": "99dd66cedc03007c8a027a160717c9c03ebeda25c6679291a754ca357f431393"
+    },
+    {
+      "path": "codes/edifact_4279.json",
+      "sha256": "90075f54d603db276f9cfadf13bb5b753ce0f2808c6d468628c19c8c10e12aea"
+    },
+    {
+      "path": "codes/edifact_4295.json",
+      "sha256": "c4125cfa0f60e9bf00e9b3e7bd5134bedc000ca09d2dc735d211b60d3b1575b2"
+    },
+    {
+      "path": "codes/edifact_4343.json",
+      "sha256": "6428ad664de160f20d17d4a39cb59a37894069bcde504f485d1fa256fe2dbccd"
+    },
+    {
+      "path": "codes/edifact_4347.json",
+      "sha256": "3eec55c777f809ccb017c3bdb559064b7e2b2f05deba5b8ba61327149495349e"
+    },
+    {
+      "path": "codes/edifact_4383.json",
+      "sha256": "47ee6de19c06d3569f1dcd926d72c73d052136a32b702c9da704e58b2742add3"
+    },
+    {
+      "path": "codes/edifact_4401.json",
+      "sha256": "10fc1435d5df81a9258e9c749d5b8a0367c582fcf2c3e484b69e8c31a97a8441"
+    },
+    {
+      "path": "codes/edifact_4403.json",
+      "sha256": "79a58fb414ab89f2007b7c11b70f46c6041ebfca729abaa90d05716eedccc1e9"
+    },
+    {
+      "path": "codes/edifact_4405.json",
+      "sha256": "67c71957dfeefb21738e7b1c19c1ae2cc412281a227b4f15a883f4df30af711d"
+    },
+    {
+      "path": "codes/edifact_4407.json",
+      "sha256": "54ed8cbc3a5a87a41d760ff4df537794f91ac928044b90e161e151c270ef5814"
+    },
+    {
+      "path": "codes/edifact_4419.json",
+      "sha256": "3627ebe0ed4724e23f1a65b6aa6a2c6615443c264cbe64ec5d09f13fc734a0af"
+    },
+    {
+      "path": "codes/edifact_4431.json",
+      "sha256": "8abfa789b95c2aee3102d30db99825da630c1f533bb6888cfb20005992f0392a"
+    },
+    {
+      "path": "codes/edifact_4435.json",
+      "sha256": "6d4aaf8eb09c5aeec434f3bd99a4426a16f577e30ce8cde80d06e31569db81e6"
+    },
+    {
+      "path": "codes/edifact_4439.json",
+      "sha256": "72eb377c5ed6aa4c986ddf7d9d958980060d074c35ce4697b16cc657e0627124"
+    },
+    {
+      "path": "codes/edifact_4451.json",
+      "sha256": "117a5e338d1fa2f27330ba65445c0514b59892c337946a0f0059bc3a5b050b93"
+    },
+    {
+      "path": "codes/edifact_4453.json",
+      "sha256": "1c2ba1e4dafc483d97991520871ccaff9063f69eb3ed6e49fe2f896b2f7bb607"
+    },
+    {
+      "path": "codes/edifact_4455.json",
+      "sha256": "08b6f074dc574facd8756e5493e049726a1e40224dedba146390f5c99c0fc0a3"
+    },
+    {
+      "path": "codes/edifact_4457.json",
+      "sha256": "32c6ec124485787f11651302732c09eed4068615698f59151a0b133b22688e4e"
+    },
+    {
+      "path": "codes/edifact_4461.json",
+      "sha256": "24651094423e4e2d12cb801b0de1a76a1a6adb71873df2121667915c73037f02"
+    },
+    {
+      "path": "codes/edifact_4463.json",
+      "sha256": "40d898084b4dde6411dca6af61ada37a09f74c17f66cb152edae551b9c19d108"
+    },
+    {
+      "path": "codes/edifact_4465.json",
+      "sha256": "31681f6c7d795108db71608ec4e5ee2aa86cff290706df98d3919a67d7a24758"
+    },
+    {
+      "path": "codes/edifact_4471.json",
+      "sha256": "a0d3dd05ea58f18d02e3143ed14fb47138551bb7b9376379e0d83af6e37f2dee"
+    },
+    {
+      "path": "codes/edifact_4487.json",
+      "sha256": "2fbfe37ea44a9b2488001c05e3a538e9791fa814fc8e486af077d108093d9540"
+    },
+    {
+      "path": "codes/edifact_4493.json",
+      "sha256": "6f8b4dfbea0ec9a178a6a1db3006d767854b174a77619547cea3e5b883065362"
+    },
+    {
+      "path": "codes/edifact_4499.json",
+      "sha256": "a7139871031c67a97898e2a20d8f76f40274cbf67118d705c27915b347ced9ce"
+    },
+    {
+      "path": "codes/edifact_4501.json",
+      "sha256": "4df5b6bf7fa3c858eb63198421c979a929bf3235bb4d5cbaabd00d75a41a5ed6"
+    },
+    {
+      "path": "codes/edifact_4503.json",
+      "sha256": "e6257b3ac933b373afd73ff715669677ff76a53d3b85c0e2fe5dc84daef1b473"
+    },
+    {
+      "path": "codes/edifact_4505.json",
+      "sha256": "3f27cf62ebcd52992d3261a2aedc3950f9de1990a3515e472e336a807e4565a7"
+    },
+    {
+      "path": "codes/edifact_4507.json",
+      "sha256": "e90177fbb2d52e1b1a5ce4616d661fc733367d61d8b4f43845093d229600ad07"
+    },
+    {
+      "path": "codes/edifact_4509.json",
+      "sha256": "80f32618cd654efb082ef69f6b7602fb5720da73e8efd2ecb4696d61639b5a75"
+    },
+    {
+      "path": "codes/edifact_4511.json",
+      "sha256": "cf275ccf0645735a87780a467c8748927cef71d617580fb3e198298413167f38"
+    },
+    {
+      "path": "codes/edifact_4513.json",
+      "sha256": "37f97d8ae5b4654fe7786beaab107b2622af0df40882e28fc8c48386803b95cf"
+    },
+    {
+      "path": "codes/edifact_4517.json",
+      "sha256": "d1c9527286e55804f6b1c14fbe24abc24480dcb224b2c730f2943c35e618bb2d"
+    },
+    {
+      "path": "codes/edifact_5007.json",
+      "sha256": "2d2462911034b5540fae30d75d275ba0ff7d702b28632189414d8e59c45a7c51"
+    },
+    {
+      "path": "codes/edifact_5013.json",
+      "sha256": "c0ce231b92a05bed8dfc39fcbcb0e1a889d29c6970650fc4f8e5c371da93ac75"
+    },
+    {
+      "path": "codes/edifact_5025.json",
+      "sha256": "358962f288bb13676fc9fb915b964d309b2e8229c6a6c3e1f2823069d8086e9b"
+    },
+    {
+      "path": "codes/edifact_5027.json",
+      "sha256": "78283d0e11eb9a3d5b92da1ab23ac91fe5f86cf976b9dc679f42fc11bf6ca0cc"
+    },
+    {
+      "path": "codes/edifact_5039.json",
+      "sha256": "594b3e93fa395a8aeb89b5fe1dea560aaa96b52b776e14de9d79aee3ce10bdc5"
+    },
+    {
+      "path": "codes/edifact_5047.json",
+      "sha256": "b4b4faabfd9f9b9ccb38821415fdfb92b88e2a6c1c532ac3116054f5d389a54b"
+    },
+    {
+      "path": "codes/edifact_5049.json",
+      "sha256": "6d7823adc2d05400a907511627d51a2104f5fb2bff7b4f15777f8416e213418f"
+    },
+    {
+      "path": "codes/edifact_5125.json",
+      "sha256": "7232af675dcabfad4e9c759de204190f32087a619d4c3cec8dd7128e8045b534"
+    },
+    {
+      "path": "codes/edifact_5153.json",
+      "sha256": "b804c1e9e5053504c8fd11be54405206d3c28e3911af3186ff5256bc9109811d"
+    },
+    {
+      "path": "codes/edifact_5189.json",
+      "sha256": "3b1dda36abdf96a44d99348d49c85388583319538559c7803003652b7877d0df"
+    },
+    {
+      "path": "codes/edifact_5213.json",
+      "sha256": "f545dfb362453a29860816a8df3bf74faaf729b8f1b17719cdd95062b7e39407"
+    },
+    {
+      "path": "codes/edifact_5237.json",
+      "sha256": "4471e6a24a20640ae11f7620b405cbdd7f5d60607b0ccc95b321f7102023450f"
+    },
+    {
+      "path": "codes/edifact_5243.json",
+      "sha256": "41175b805a6cd39b8cb8a31b3c73fe3dffe9df9245563425a0a088ad34e03a4c"
+    },
+    {
+      "path": "codes/edifact_5245.json",
+      "sha256": "c79219b15d2a2cdd0a6d3b256576ece15cf663782574dde908424f94802fc7f2"
+    },
+    {
+      "path": "codes/edifact_5249.json",
+      "sha256": "7b14ded064f36d0bd0d416f9349fef1a797e9cf857569bdc47cb9c1483784ea4"
+    },
+    {
+      "path": "codes/edifact_5273.json",
+      "sha256": "3937629e996f303cc9f3533dee547bb7765c1b63db6b2b75e3b8193163aa7864"
+    },
+    {
+      "path": "codes/edifact_5283.json",
+      "sha256": "f72c982a53bfa8bab4203039d1756e339e9b1b39fcbe6330389f5e311b95eebd"
+    },
+    {
+      "path": "codes/edifact_5305.json",
+      "sha256": "1a599e8254711922b396474f3b776b7040fd49110b4442604d8b71ae6ad5583f"
+    },
+    {
+      "path": "codes/edifact_5315.json",
+      "sha256": "e6b6faba1a76fd95b17b61baca51cd0b8655d75b44812a1ef27f8959176e4ec8"
+    },
+    {
+      "path": "codes/edifact_5375.json",
+      "sha256": "192f965f193d72932fe4515fb5ce34feb70ea44f148fb0e68652fbfe99b145d1"
+    },
+    {
+      "path": "codes/edifact_5379.json",
+      "sha256": "f81709bafe871abcc573dad79d7fba3240b9c9557c82f40fd44e60e331909516"
+    },
+    {
+      "path": "codes/edifact_5387.json",
+      "sha256": "fdc0181981312a21b3ae650434f27059e348a4e78ef2dfeef5e3cbffa1162c7d"
+    },
+    {
+      "path": "codes/edifact_5393.json",
+      "sha256": "71c01dca4b426aa47b7b1eb7726fd29b990a8d537698b0f828747e7dfa6b0999"
+    },
+    {
+      "path": "codes/edifact_5419.json",
+      "sha256": "8dd8ee8fa847512eaae7bbc3facf9e9528afa459a1c86fcd3eaf2d2fe54872f7"
+    },
+    {
+      "path": "codes/edifact_5463.json",
+      "sha256": "812bbbe2cfb8e9c1236fab0d943481cae2923c60d76f7459879e581b7f21bef7"
+    },
+    {
+      "path": "codes/edifact_5495.json",
+      "sha256": "abed33209d286aad52ee8f205ee23828043ff5cca100bf414c192b4c5dce6af0"
+    },
+    {
+      "path": "codes/edifact_6063.json",
+      "sha256": "e36fffff0c3d57c16214b9502c14f2ffd113ce25e981a888db39541e676c21fe"
+    },
+    {
+      "path": "codes/edifact_6069.json",
+      "sha256": "3defe167ec2ef4aaa9aac573eb475a72fed4738d88ae06c6a961efb110857b56"
+    },
+    {
+      "path": "codes/edifact_6071.json",
+      "sha256": "9de3492f0627c35b71abe0271f9b286891564e23ae5a4eb10e227e35382d5e6b"
+    },
+    {
+      "path": "codes/edifact_6145.json",
+      "sha256": "8c8a25a21cfe68a376aa9c417ee1c84f52306c3cb9e59093781a42d2908b7caa"
+    },
+    {
+      "path": "codes/edifact_6155.json",
+      "sha256": "2adc99574260c248d4ad17d3f6b360c9f45720b5f4ac2ba7c525c3477774e9b6"
+    },
+    {
+      "path": "codes/edifact_6167.json",
+      "sha256": "274f3e8354d5b6272e884f3b79683a2c765f3189181a92d428ae1a3dd33012cc"
+    },
+    {
+      "path": "codes/edifact_6173.json",
+      "sha256": "fefa7979434e3a71079db1f076aacbcc2c43502b196038712171485ee5fbcf00"
+    },
+    {
+      "path": "codes/edifact_6245.json",
+      "sha256": "5fd0e38ae94648cfae244039417d4b6a63e4d92539b49411d2c3f4178c90f662"
+    },
+    {
+      "path": "codes/edifact_6311.json",
+      "sha256": "a144941ba997bf657d214d9e5c0f2e8a1bd1f8279cde4d203ccaee747988a1c5"
+    },
+    {
+      "path": "codes/edifact_6313.json",
+      "sha256": "fe0d4ad0e66092b0c062bde1816de965b1cd1f969c799998f48dd5f1f6ed67ef"
+    },
+    {
+      "path": "codes/edifact_6321.json",
+      "sha256": "06f1b3ccf3589e1d1ea6350483223b9272436db955c77ba0a0ec51eb1c99fd14"
+    },
+    {
+      "path": "codes/edifact_6331.json",
+      "sha256": "644bbe6f806bef45fb23b89df9cc204adcd9134c9cd0e52e6ad09be0b5b1975a"
+    },
+    {
+      "path": "codes/edifact_6341.json",
+      "sha256": "6ee8e7f80950b8c13c49a3082acc273a2e1d8d7e8a50d296b78f5b6f49d213c4"
+    },
+    {
+      "path": "codes/edifact_6343.json",
+      "sha256": "0914a65a426a1791db9c892ab321020d5982e2a50ec1362e8876d97b48d658be"
+    },
+    {
+      "path": "codes/edifact_6347.json",
+      "sha256": "720ff300ff72e849acc83440e982dbe530c813c961367b68c86c68fc98d8b334"
+    },
+    {
+      "path": "codes/edifact_6353.json",
+      "sha256": "046ba795a632cb4745cc084149622d457aa58f729359de9ac9a4f0281abad360"
+    },
+    {
+      "path": "codes/edifact_7001.json",
+      "sha256": "515543c226e99e29d78b57491e8f45d1ea8fb13e3e6db9b85f5905f2dd4ce243"
+    },
+    {
+      "path": "codes/edifact_7007.json",
+      "sha256": "755f691ba6b0bd77b9b85c4db04499259fbe793c272a28b305a634aef1ba2305"
+    },
+    {
+      "path": "codes/edifact_7011.json",
+      "sha256": "9a1b0175c735c8ea681a01a7d6a0b67298d928673d61e1c504dd756f85903ed1"
+    },
+    {
+      "path": "codes/edifact_7039.json",
+      "sha256": "b3a68578bef7991ddff9b755c21e6b5dc304248c60fbf2e19feda39c81c241ca"
+    },
+    {
+      "path": "codes/edifact_7045.json",
+      "sha256": "b4a50bc8fc3773d7341689be255a42d332945c52b022f25ea96502d4c7dd3ab5"
+    },
+    {
+      "path": "codes/edifact_7047.json",
+      "sha256": "842dabc18a3b58e2acc058ff1357b3e12e32f1390e57fa39f725f4e6104ae79d"
+    },
+    {
+      "path": "codes/edifact_7059.json",
+      "sha256": "0ed11f7780ca73f3f4eda87d2356497a38519cf5c2d51ff7baee295075b5b2c0"
+    },
+    {
+      "path": "codes/edifact_7073.json",
+      "sha256": "86a67388b08ecbd0be28289f369adf2fb00b183c1c900b0133869c253c684fb0"
+    },
+    {
+      "path": "codes/edifact_7075.json",
+      "sha256": "87db12849526da361b21cb7ac90e3c1dd369b318dd98af4f43d8d4ad064918bc"
+    },
+    {
+      "path": "codes/edifact_7077.json",
+      "sha256": "81dcea4ffd7ba15117f1602e34f433a1c557b8e1ed1098269c218abd4bae27cc"
+    },
+    {
+      "path": "codes/edifact_7081.json",
+      "sha256": "885cfd1d7d9eb592ae2d857f11e5958a6b53e19cb7cba4b7921c452cd9b297cb"
+    },
+    {
+      "path": "codes/edifact_7083.json",
+      "sha256": "ce2a6d7226fbab8b0e315f3e831f92f161bc00d9b03cccae12f54f6fba7ed22b"
+    },
+    {
+      "path": "codes/edifact_7085.json",
+      "sha256": "b1951451517aec66a1538e671fdbdc47f199d03c9040bfc58ee575157d02939b"
+    },
+    {
+      "path": "codes/edifact_7143.json",
+      "sha256": "700b9579f904864a9f9be73895d06301041f00b81eae78b64e0911f8b2b6e55c"
+    },
+    {
+      "path": "codes/edifact_7161.json",
+      "sha256": "f95ad4512e2d8cf68b19adb91968594b70301ea6fd703c375fb0b452c8a33ab4"
+    },
+    {
+      "path": "codes/edifact_7187.json",
+      "sha256": "b528c21cbd04279bf7531355b170a44ba139a6597edee723d21162bfe1020b97"
+    },
+    {
+      "path": "codes/edifact_7233.json",
+      "sha256": "a90be087561881a851f1826ecb5f4eb764d8c959214227540491c09910f21b05"
+    },
+    {
+      "path": "codes/edifact_7273.json",
+      "sha256": "190b5e974f9604c325ba337d07936bc8461593dfd3cc8d6f6f4428e6b5aba7fe"
+    },
+    {
+      "path": "codes/edifact_7293.json",
+      "sha256": "db6d44298636d62455c3db67fdca54b98e6e079a7477c04ffd6ee83a60a85072"
+    },
+    {
+      "path": "codes/edifact_7297.json",
+      "sha256": "fd19bbd0d668fcb30733a146025ddadf1df913f4103660a92c15f92063f1bff0"
+    },
+    {
+      "path": "codes/edifact_7299.json",
+      "sha256": "ebfa0ef68c055c2e12a580c4fae2427f0186b5fb3a1305d98adcead930ac1892"
+    },
+    {
+      "path": "codes/edifact_7365.json",
+      "sha256": "98c03dfc5eefe68f2ffb5fb70527a76403799279b61ba3d16c957fa2db8686cc"
+    },
+    {
+      "path": "codes/edifact_7383.json",
+      "sha256": "b5b2b1db6160045a654a71f5ac9ff8342b5a03f98a99d6d900e395f20fcfe3ad"
+    },
+    {
+      "path": "codes/edifact_7405.json",
+      "sha256": "84bc56b92743d09d90b7d516ffb82ad12b02d8237e56e7ed8e303c12378b9d9e"
+    },
+    {
+      "path": "codes/edifact_7429.json",
+      "sha256": "fd08e95df66b36fd7050a11746cede8e1d75db694cd3c5f6aaa771b68d055e31"
+    },
+    {
+      "path": "codes/edifact_7431.json",
+      "sha256": "cd101bc2d38cd0e2236fece46e1bae4ff9f59b37280463b9a19039e5fc5445ab"
+    },
+    {
+      "path": "codes/edifact_7433.json",
+      "sha256": "9d929be8a93f61890af9506068ac18e5566902c16f680f835a45ce5163d984a9"
+    },
+    {
+      "path": "codes/edifact_7449.json",
+      "sha256": "12002387c82e624aff0bfe65bea93e3e938cc5042cc7888a254282b9fdc840bf"
+    },
+    {
+      "path": "codes/edifact_7451.json",
+      "sha256": "1b5cb55e21140687a93206e487740f642eced1c4966df8bbb2405c5066680088"
+    },
+    {
+      "path": "codes/edifact_7455.json",
+      "sha256": "c27ecf886b0ad792d3da631a435fdcc3193aa2bd13d6497adf8ac97acc77ff6d"
+    },
+    {
+      "path": "codes/edifact_7491.json",
+      "sha256": "694fcc3c1840c9037e995ea0a8b35b1ad7b28ecd54d8fbe58bd0112349e57b86"
+    },
+    {
+      "path": "codes/edifact_7493.json",
+      "sha256": "6f37f9c6a2692521dd09813fae0bc979cd0fd49966e81f0a745603540badefb4"
+    },
+    {
+      "path": "codes/edifact_7495.json",
+      "sha256": "a167dd0c73f9004e863c98828a23cd7e50d373abe19c145f3eefba3c56fb52f2"
+    },
+    {
+      "path": "codes/edifact_7497.json",
+      "sha256": "9f3385f6eb58adbd42bc27d99603f475ccb9ca941ba951ae5440138d4314d9cc"
+    },
+    {
+      "path": "codes/edifact_8051.json",
+      "sha256": "d518c405142c530a10f72ad2fb203d68b536011fb64101415bd4e4b14abc3d32"
+    },
+    {
+      "path": "codes/edifact_8053.json",
+      "sha256": "a771f96623128a1f9125dbc1071e25b2d2b66a0a927d0fa1ade073fda6a39f81"
+    },
+    {
+      "path": "codes/edifact_8077.json",
+      "sha256": "f0729c4c3b3c42e694976152370bf1d916d0a72f521c629ac218ebd5365125eb"
+    },
+    {
+      "path": "codes/edifact_8101.json",
+      "sha256": "d0c1d909edc95a71f0439d8a8a1fe501fb1fae7642d68ddac1359abb8b476461"
+    },
+    {
+      "path": "codes/edifact_8155.json",
+      "sha256": "a3e490820510ef6eaa8528eb35bfece2255c93892a9318268dc86b42f9da788b"
+    },
+    {
+      "path": "codes/edifact_8169.json",
+      "sha256": "6e570b03d2b2ec6d8f6acc048ea1c560ef9f573a494a9d22c3967c9c3e1da74b"
+    },
+    {
+      "path": "codes/edifact_8179.json",
+      "sha256": "41c6d1e3424ed5a5d915f79a007d0b0587a52cfbc53f441ea5ab573751ed1928"
+    },
+    {
+      "path": "codes/edifact_8249.json",
+      "sha256": "ecf40e2dbd42df5736d48d7dc5df8c121ddeec3f1d169277fbddaf4bd2bfc9f7"
+    },
+    {
+      "path": "codes/edifact_8273.json",
+      "sha256": "93b5e09f564121a1e471ec64669d6314cec06d15a302d1d1569031aa34d28c02"
+    },
+    {
+      "path": "codes/edifact_8275.json",
+      "sha256": "b56d47b6ae4fd0395cd5abf49f1688acfb3da80ea07f81580a90a90f4322c626"
+    },
+    {
+      "path": "codes/edifact_8281.json",
+      "sha256": "e6a5672aea749f228059db58f375ea0b29e81e975ddcfbad3f502e7a6aa6f72a"
+    },
+    {
+      "path": "codes/edifact_8323.json",
+      "sha256": "0c51b35e5241f1a659ba323537f36ae60f11c585b4c00aed00d7d0499859b8df"
+    },
+    {
+      "path": "codes/edifact_8325.json",
+      "sha256": "bd0333cb9e5bb3b949b8d6ff02973375ede59979bcb1fd6616b4e62e1276b79a"
+    },
+    {
+      "path": "codes/edifact_8335.json",
+      "sha256": "e0743ff5e8c34c01cc115640317cee3396f3886fcb4510b4898310e498dcf98d"
+    },
+    {
+      "path": "codes/edifact_8339.json",
+      "sha256": "de179a43ffdd377a788fb270485a6ae868e5dd5003435e44b196dbf3523e81fc"
+    },
+    {
+      "path": "codes/edifact_8341.json",
+      "sha256": "5dd941dc989058c663183e22f7eecec30b3905a2d8c991c01d3b3063f867a92d"
+    },
+    {
+      "path": "codes/edifact_8393.json",
+      "sha256": "0f23dec8478ede33bbc157009f3dc8572e311e5e6ae439e721d69afb6b7e9a72"
+    },
+    {
+      "path": "codes/edifact_8395.json",
+      "sha256": "bd7c20901400b0e3572821ed3737dad42fbbe002838ae47e545fafadb651d6f1"
+    },
+    {
+      "path": "codes/edifact_8457.json",
+      "sha256": "5c4e4e1e5ced18af6b91e286ead624c0f91766d375cc81bdd7aace822afd37b8"
+    },
+    {
+      "path": "codes/edifact_8459.json",
+      "sha256": "862632c4f2e629f3eb7995ddd03bf2414a9370421ff708647a27dfa8b30c191d"
+    },
+    {
+      "path": "codes/edifact_9003.json",
+      "sha256": "a21fbb71b6b40e54de97b620c427758c3195ce3ea70b03af62661c0f2ab47ff5"
+    },
+    {
+      "path": "codes/edifact_9011.json",
+      "sha256": "26292354a948dce494f129072839b815cd7cfd0d0c1cf4e2be58ee5a133f5d1f"
+    },
+    {
+      "path": "codes/edifact_9013.json",
+      "sha256": "8fa67e200903973454491ca67f513c13d8da088d223719fe9a2a80b3cc29e80b"
+    },
+    {
+      "path": "codes/edifact_9015.json",
+      "sha256": "5e456f99eefde4ba7c15691a01483eb37ffab67a52a2bd4f399f9cad79fd7d3e"
+    },
+    {
+      "path": "codes/edifact_9017.json",
+      "sha256": "1997e80586b0f6db55c305cb6c34a81a14a8e186b415cde9627d6267e9ca5dbd"
+    },
+    {
+      "path": "codes/edifact_9035.json",
+      "sha256": "6fb7090c0551d79126d12976025a189d4026ab99f08f3ef94e0c54c68e72041f"
+    },
+    {
+      "path": "codes/edifact_9141.json",
+      "sha256": "bc10c3020c514c924a7963fc5c1082025c89def40bd0f43bf17b5cbea3ce65a5"
+    },
+    {
+      "path": "codes/edifact_9153.json",
+      "sha256": "815d7543be93004864c73704b23f27ae7093c8b2afb2aa5594d0a2c153199f4e"
+    },
+    {
+      "path": "codes/edifact_9155.json",
+      "sha256": "dd9f2dd691f8b50481c41df2a682e1b82d10c153d8717ded9d444d221676ce4e"
+    },
+    {
+      "path": "codes/edifact_9161.json",
+      "sha256": "839443e700f6f582b16b35655cd25193b3b32fe70f78de58095f63432a5c886c"
+    },
+    {
+      "path": "codes/edifact_9213.json",
+      "sha256": "b8419516071baf908299bf64cd162941f891a647035988e0c5c3cfc68e4e831f"
+    },
+    {
+      "path": "codes/edifact_9303.json",
+      "sha256": "f2963c2701d40b648b4f8d1b43e46751ea7587514d864f91e56d6292230bfec3"
+    },
+    {
+      "path": "codes/edifact_9353.json",
+      "sha256": "db537b757a706c2648b8c4e11d6cdf64ddf61c289c54f8254b8028fdbe27f770"
+    },
+    {
+      "path": "codes/edifact_9411.json",
+      "sha256": "362b4d415078da356fcf410d7938dc450d1fe1bc1c94769d976946ec9dca75bb"
+    },
+    {
+      "path": "codes/edifact_9415.json",
+      "sha256": "6539a4596583ce4466741c9688697d52146eb49c74120188ba8275f1db9d7227"
+    },
+    {
+      "path": "codes/edifact_9417.json",
+      "sha256": "824b7489077500365e70b105c24cf7fd0d454a1a7da43d4c88e53383d3ed2eba"
+    },
+    {
+      "path": "codes/edifact_9421.json",
+      "sha256": "4a0d8b34556b8129364d9131f917b12a8b5380dec3ff2b2bd7e0687becb5702a"
+    }
+  ]
+}

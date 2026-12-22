@@ -1,0 +1,367 @@
+{
+  "code": "edifact_1131",
+  "name": "Code list qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "12": {
+      "meaning": "Telephone directory"
+    },
+    "16": {
+      "meaning": "Postcode directory"
+    },
+    "23": {
+      "meaning": "Clearing house automated payment"
+    },
+    "25": {
+      "meaning": "Bank identification"
+    },
+    "35": {
+      "meaning": "Rail additional charges"
+    },
+    "36": {
+      "meaning": "Railways networks"
+    },
+    "37": {
+      "meaning": "Railway locations"
+    },
+    "38": {
+      "meaning": "Rail customers"
+    },
+    "39": {
+      "meaning": "Rail unified nomenclature of goods"
+    },
+    "42": {
+      "meaning": "Business function"
+    },
+    "43": {
+      "meaning": "Clearing House Interbank Payment System Participants ID"
+    },
+    "44": {
+      "meaning": "Clearing House Interbank Payment System Universal ID"
+    },
+    "52": {
+      "meaning": "Value added tax identification"
+    },
+    "53": {
+      "meaning": "Passport number"
+    },
+    "54": {
+      "meaning": "Statistical object"
+    },
+    "55": {
+      "meaning": "Quality conformance"
+    },
+    "56": {
+      "meaning": "Safety regulation"
+    },
+    "57": {
+      "meaning": "Product code"
+    },
+    "58": {
+      "meaning": "Business account number"
+    },
+    "59": {
+      "meaning": "Railway services harmonized code"
+    },
+    "60": {
+      "meaning": "Type of financial account"
+    },
+    "61": {
+      "meaning": "Type of assets and liabilities"
+    },
+    "62": {
+      "meaning": "Requirements indicator"
+    },
+    "63": {
+      "meaning": "Handling action"
+    },
+    "64": {
+      "meaning": "Freight forwarder"
+    },
+    "65": {
+      "meaning": "Shipping agent"
+    },
+    "67": {
+      "meaning": "Type of package"
+    },
+    "68": {
+      "meaning": "Type of industrial activity"
+    },
+    "69": {
+      "meaning": "Type of survey question"
+    },
+    "70": {
+      "meaning": "Customs inspection type"
+    },
+    "71": {
+      "meaning": "Nature of transaction"
+    },
+    "100": {
+      "meaning": "Enhanced party identification"
+    },
+    "101": {
+      "meaning": "Air carrier"
+    },
+    "102": {
+      "meaning": "Size and type"
+    },
+    "103": {
+      "meaning": "Call sign directory"
+    },
+    "104": {
+      "meaning": "Customs area of transaction"
+    },
+    "105": {
+      "meaning": "Customs declaration type"
+    },
+    "106": {
+      "meaning": "Incoterms 1980"
+    },
+    "107": {
+      "meaning": "Excise duty"
+    },
+    "108": {
+      "meaning": "Tariff schedule"
+    },
+    "109": {
+      "meaning": "Customs indicator"
+    },
+    "110": {
+      "meaning": "Customs special codes"
+    },
+    "112": {
+      "meaning": "Statistical nature of transaction"
+    },
+    "113": {
+      "meaning": "Customs office"
+    },
+    "114": {
+      "meaning": "Railcar letter marking"
+    },
+    "115": {
+      "meaning": "Examination facility"
+    },
+    "116": {
+      "meaning": "Customs preference"
+    },
+    "117": {
+      "meaning": "Customs procedure"
+    },
+    "118": {
+      "meaning": "Government agency procedure"
+    },
+    "119": {
+      "meaning": "Customs simplified procedure"
+    },
+    "120": {
+      "meaning": "Customs status of goods"
+    },
+    "121": {
+      "meaning": "Shipment description"
+    },
+    "122": {
+      "meaning": "Commodity"
+    },
+    "123": {
+      "meaning": "Entitlement"
+    },
+    "125": {
+      "meaning": "Customs transit guarantee"
+    },
+    "126": {
+      "meaning": "Accounting information identifier"
+    },
+    "127": {
+      "meaning": "Customs valuation method"
+    },
+    "128": {
+      "meaning": "Service"
+    },
+    "129": {
+      "meaning": "Customs warehouse"
+    },
+    "130": {
+      "meaning": "Special handling"
+    },
+    "131": {
+      "meaning": "Free zone"
+    },
+    "132": {
+      "meaning": "Charge"
+    },
+    "133": {
+      "meaning": "Financial regime"
+    },
+    "134": {
+      "meaning": "Duty, tax or fee payment method"
+    },
+    "135": {
+      "meaning": "Rate class"
+    },
+    "136": {
+      "meaning": "Restrictions/prohibitions on re-use of certain wagons"
+    },
+    "137": {
+      "meaning": "Rail harmonized codification of tariffs"
+    },
+    "139": {
+      "meaning": "Port"
+    },
+    "140": {
+      "meaning": "Area"
+    },
+    "141": {
+      "meaning": "Forwarding restrictions"
+    },
+    "142": {
+      "meaning": "Train identification"
+    },
+    "143": {
+      "meaning": "Removable accessories and special equipment on railcars"
+    },
+    "144": {
+      "meaning": "Rail routes"
+    },
+    "145": {
+      "meaning": "Airport/city"
+    },
+    "146": {
+      "meaning": "Means of transport identification"
+    },
+    "147": {
+      "meaning": "Document requested by Customs"
+    },
+    "148": {
+      "meaning": "Customs release notification"
+    },
+    "149": {
+      "meaning": "Customs transit type"
+    },
+    "150": {
+      "meaning": "Financial routing"
+    },
+    "151": {
+      "meaning": "Locations for tariff calculation"
+    },
+    "152": {
+      "meaning": "Materials"
+    },
+    "153": {
+      "meaning": "Methods of payment"
+    },
+    "154": {
+      "meaning": "Bank branch sorting identification"
+    },
+    "155": {
+      "meaning": "Automated clearing house"
+    },
+    "156": {
+      "meaning": "Location of goods"
+    },
+    "157": {
+      "meaning": "Clearing code"
+    },
+    "158": {
+      "meaning": "Terms of delivery"
+    },
+    "160": {
+      "meaning": "Party identification"
+    },
+    "161": {
+      "meaning": "Goods description"
+    },
+    "162": {
+      "meaning": "Country"
+    },
+    "163": {
+      "meaning": "Country sub-entity"
+    },
+    "164": {
+      "meaning": "Member organizations"
+    },
+    "165": {
+      "meaning": "Amendment code (Customs)"
+    },
+    "166": {
+      "meaning": "Social security identification"
+    },
+    "167": {
+      "meaning": "Tax party identification"
+    },
+    "168": {
+      "meaning": "Rail document names"
+    },
+    "169": {
+      "meaning": "Harmonized system"
+    },
+    "170": {
+      "meaning": "Bank securities code"
+    },
+    "172": {
+      "meaning": "Carrier code"
+    },
+    "173": {
+      "meaning": "Export requirements"
+    },
+    "174": {
+      "meaning": "Citizen identification"
+    },
+    "175": {
+      "meaning": "Account analysis codes"
+    },
+    "176": {
+      "meaning": "Flow of the goods"
+    },
+    "177": {
+      "meaning": "Statistical procedures"
+    },
+    "178": {
+      "meaning": "Standard text according US embargo regulations"
+    },
+    "179": {
+      "meaning": "Standard text for export according national prescriptions"
+    },
+    "180": {
+      "meaning": "Airport terminal"
+    },
+    "181": {
+      "meaning": "Activity"
+    },
+    "182": {
+      "meaning": "Combiterms 1990"
+    },
+    "183": {
+      "meaning": "Dangerous goods packing type"
+    },
+    "184": {
+      "meaning": "Tax assessment method"
+    },
+    "185": {
+      "meaning": "Item type"
+    },
+    "186": {
+      "meaning": "Product supply condition"
+    },
+    "187": {
+      "meaning": "Supplier's stock turnover"
+    },
+    "188": {
+      "meaning": "Article status"
+    },
+    "189": {
+      "meaning": "Quality control code"
+    },
+    "190": {
+      "meaning": "Item sourcing category"
+    },
+    "191": {
+      "meaning": "Dumping or countervailing assessment method"
+    },
+    "192": {
+      "meaning": "Dumping specification"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}
