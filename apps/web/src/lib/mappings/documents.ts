@@ -46,9 +46,57 @@ export const MappingStudioQuery = graphql(`
         status
         source
       }
+      versions {
+        id
+        version
+        status
+        source
+        notes
+        createdAt
+        createdBy {
+          id
+          name
+          email
+        }
+      }
       testCases {
         id
         name
+        ctxFixture
+      }
+    }
+  }
+`);
+
+/**
+ * Presigned GETs for the test cases' files (CR-027): valid for 5 minutes and audited on every
+ * resolution (REQ-API-005), so the studio asks for them only when a case is selected.
+ */
+export const MappingTestFilesQuery = graphql(`
+  query MappingTestFiles($id: ID!) {
+    mapping(id: $id) {
+      id
+      testCases {
+        id
+        inputDownloadUrl
+        expectedDownloadUrl
+      }
+    }
+  }
+`);
+
+export const UpsertMappingTestCaseMutation = graphql(`
+  mutation UpsertMappingTestCase($input: MappingTestCaseInput!) {
+    upsertMappingTestCase(input: $input) {
+      testCase {
+        id
+        name
+        ctxFixture
+      }
+      errors {
+        field
+        code
+        message
       }
     }
   }
@@ -151,6 +199,19 @@ export const SaveMappingDraftMutation = graphql(`
           status
           source
         }
+        versions {
+          id
+          version
+          status
+          source
+          notes
+          createdAt
+          createdBy {
+            id
+            name
+            email
+          }
+        }
       }
       errors {
         field
@@ -183,6 +244,13 @@ export const TestMappingMutation = graphql(`
           column
         }
       }
+      warnings {
+        code
+        severity
+        message
+        path
+        fieldAddr
+      }
     }
   }
 `);
@@ -203,6 +271,19 @@ export const PublishMappingMutation = graphql(`
           version
           status
           source
+        }
+        versions {
+          id
+          version
+          status
+          source
+          notes
+          createdAt
+          createdBy {
+            id
+            name
+            email
+          }
         }
       }
       errors {

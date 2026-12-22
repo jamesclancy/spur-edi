@@ -5,13 +5,57 @@
 // draft. Everything else reaches the mock API. Role-specific behaviour is in the component tests,
 // since the mock API runs every request as an admin.
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import {
+  MOCK_TEST_FILE_KEYS,
+  MOCK_TEST_FILES,
+} from '../../../packages/graphql/src/mocks/mapping-tests.ts';
 import { jsonOrderGrammar, packGrammar, SECTION_10_MAPPING } from '../test/fixtures/grammars.ts';
 import { signIn } from './helpers.ts';
 
 /** MOCK_TEST_IDS.mapping in packages/graphql/src/mocks/mapping-tests.ts. */
 const MAPPING_ID = 'f1000000-0000-4000-8000-000000000002';
 const studioPath = `/t/acme/config/mappings/${MAPPING_ID}`;
+/** FIXTURE_IDS.mapping[0]: ORDERS-850, published v1 and draft v2. */
+const HISTORY_ID = 'f1000000-0000-4000-8000-000000000001';
+const historyPath = `/t/acme/config/mappings/${HISTORY_ID}`;
+const RUN = Date.now().toString(36);
+
+/** A section 9 tree of the seeded ORDERS input: the mock's parseSample returns a placeholder. */
+const INPUT_TREE = {
+  rec: 'UNH',
+  f: { '0062': '1' },
+  c: [
+    { rec: 'BGM', f: { '1004': 'PO-1001' } },
+    { rec: 'SG25', f: {}, c: [{ rec: 'LIN', f: { '1082': '1' } }] },
+  ],
+};
+
+const CORS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'GET, PUT',
+  'access-control-allow-headers': '*',
+};
+
+/**
+ * The mock API's presigned URLs point at payloads.mock.invalid, which nothing serves: GETs are
+ * answered from MOCK_TEST_FILES (WP-525), PUTs are recorded.
+ */
+async function servePayloads(page: Page): Promise<{ method: string; key: string; body: string }[]> {
+  const seen: { method: string; key: string; body: string }[] = [];
+  await page.route('https://payloads.mock.invalid/**', async (route) => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    const key = decodeURIComponent(new URL(request.url()).pathname.slice(1));
+    seen.push({ method: request.method(), key, body: request.postData() ?? '' });
+    if (request.method() === 'PUT') return route.fulfill({ status: 200, headers: CORS, body: '' });
+    const text = MOCK_TEST_FILES[key];
+    return text === undefined
+      ? route.fulfill({ status: 404, headers: CORS, body: '' })
+      : route.fulfill({ status: 200, headers: CORS, body: text });
+  });
+  return seen;
+}
 
 interface Op {
   operationName: string;
@@ -28,6 +72,11 @@ async function mockStudio(
     seen.push(body);
     if (body.operationName === 'MappingGrammars') {
       return route.fulfill({ json: { data: { from: [packGrammar], to: [jsonOrderGrammar] } } });
+    }
+    if (body.operationName === 'ParseSample') {
+      return route.fulfill({
+        json: { data: { parseSample: { ok: true, documents: 1, tree: INPUT_TREE, issues: [] } } },
+      });
     }
     if (body.operationName === 'SaveMappingDraft' && opts.saveErrors) {
       return route.fulfill({
@@ -254,6 +303,304 @@ test('REQ-WEB-007 test cases and the publish dialog work by keyboard', async ({ 
   await expect(dialog).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
+});
+
+test('REQ-API-005 REQ-GRM-015 selecting a case shows its input tree and its output tree', async ({
+  page,
+}) => {
+  const payloads = await servePayloads(page);
+  const seen = await mockStudio(page);
+  await openStudio(page);
+  await page.getByRole('button', { name: 'Two-line order (not run)' }).click();
+  const input = page.getByRole('region', { name: 'Input tree' });
+  await expect(input.getByRole('button', { name: /^LIN Line item/ })).toBeVisible();
+  // The case's input came through inputDownloadUrl and was staged with createUpload(SAMPLE).
+  expect(payloads[0]).toMatchObject({ method: 'GET', key: MOCK_TEST_FILE_KEYS.ordersInput });
+  expect(payloads[1]).toMatchObject({
+    method: 'PUT',
+    body: MOCK_TEST_FILES[MOCK_TEST_FILE_KEYS.ordersInput],
+  });
+  const parse = seen.find((o) => o.operationName === 'ParseSample');
+  expect(parse?.variables.uploadKey).toEqual(expect.stringContaining('/uploads/sample/'));
+
+  await input.getByRole('button', { name: /^LIN Line item/ }).hover();
+  const hint = page.getByTestId('tree-hint').first();
+  await expect(hint).toContainText('SG25/LIN Line item');
+  await expect(hint).toContainText('Usage: required');
+
+  await page.getByRole('button', { name: 'Run tests' }).click();
+  await page.getByRole('button', { name: 'Two-line order (passed)' }).click();
+  const output = page.getByRole('region', { name: 'Produced output' });
+  await expect(
+    output.getByRole('button', { name: /^orderNumber Order number: PO-1001/ }),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open the expected file' })).toHaveAttribute(
+    'href',
+    new RegExp(`^https://payloads\\.mock\\.invalid/${MOCK_TEST_FILE_KEYS.ordersExpected}\\?`),
+  );
+
+  await page.getByRole('button', { name: 'Two-line order, unit codes (failed)' }).click();
+  await expect(
+    page.getByRole('region', { name: 'Structural diff against the expected output' }),
+  ).toContainText('+EA');
+  await page.getByRole('button', { name: 'Output', exact: true }).click();
+  await expect(output.getByRole('button', { name: /^unit: EA/ }).first()).toBeVisible();
+});
+
+test('REQ-SCR-011 both usage warnings appear with their paths after a run', async ({ page }) => {
+  await mockStudio(page);
+  await openStudio(page);
+  await expect(page.getByTestId('usage-warnings')).toBeHidden();
+  await page.getByRole('button', { name: 'Run tests' }).click();
+  const warnings = page.getByTestId('usage-warnings');
+  await expect(warnings).toContainText('header/currency');
+  await expect(warnings).toContainText('USAGE_REQUIRED_NOT_SET');
+  await expect(warnings).toContainText('SG2/NAD[3035=SU]/C082.1131');
+  await expect(warnings).toContainText('USAGE_NOT_USED_READ');
+});
+
+test('REQ-GRM-018 completion inside a field literal lists the record fields with titles', async ({
+  page,
+}) => {
+  const source = SECTION_10_MAPPING.replace(
+    '    const out = ctx.newDoc();',
+    "    const out = ctx.newDoc();\n    for (const lin of inn.all('SG25/LIN')) lin.get('');",
+  );
+  await mockStudio(page, { source });
+  await openStudio(page);
+  await codeLine(page, "lin.get('');").click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft', { delay: 10 });
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Control+Space');
+  const suggest = page.locator('.suggest-widget');
+  await expect(suggest).toBeVisible();
+  await expect(suggest).toContainText('1082');
+  await expect(suggest).toContainText('Line item number');
+  await expect(suggest).toContainText('C212.7140');
+});
+
+test('REQ-SCR-010 history lists every version, diffs one against the draft, and opens it read-only', async ({
+  page,
+}) => {
+  await page.goto(historyPath);
+  await page.locator('.monaco-editor').first().waitFor();
+  const table = page.getByRole('table', { name: 'Mapping versions' });
+  await expect(table.getByRole('row')).toHaveCount(3);
+  await expect(table.getByRole('row').nth(1)).toContainText('v2draft');
+  await expect(table.getByRole('row').nth(2)).toContainText('v1publishedFirst release');
+  await page.getByRole('button', { name: 'Compare version 1 with the draft' }).click();
+  const diff = page.getByRole('region', { name: 'Diff between version 1 and the draft' });
+  await expect(diff.locator('del')).toContainText('export default () => {};');
+  await expect(diff.locator('ins')).toContainText('export default (doc) => doc;');
+  await page.getByRole('button', { name: 'Open version 1' }).click();
+  await expect(page.getByText('Viewing version 1 (published), read-only.')).toBeVisible();
+  await expect(codeLine(page, 'export default () => {};')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+});
+
+test('CR-020 ?version opens that version read-only at ?line, and an unknown one falls back', async ({
+  page,
+}) => {
+  await page.goto(`${historyPath}?version=1&line=1`);
+  await page.locator('.monaco-editor').first().waitFor();
+  await expect(page.getByText('Viewing version 1 (published), read-only.')).toBeVisible();
+  await expect(page.locator('.monaco-editor .line-numbers.active-line-number')).toHaveText('1');
+  await page.goto(`${historyPath}?version=7`);
+  await page.locator('.monaco-editor').first().waitFor();
+  await expect(page.getByTestId('version-notice')).toContainText(
+    'Version 7 does not exist; showing the draft.',
+  );
+  await expect(codeLine(page, 'export default (doc) => doc;')).toBeVisible();
+});
+
+test('CR-020 ?line=12 puts the cursor on line 12', async ({ page }) => {
+  await mockStudio(page);
+  await page.goto(`${studioPath}?line=12`);
+  await page.locator('.monaco-editor').first().waitFor();
+  await expect(page.locator('.monaco-editor .line-numbers.active-line-number')).toHaveText('12');
+});
+
+test('REQ-API-005 adding a test case uploads both files and saves it with their keys', async ({
+  page,
+}) => {
+  const payloads = await servePayloads(page);
+  const seen: Op[] = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/graphql') && r.method() === 'POST') seen.push(r.postDataJSON());
+  });
+  await page.goto(historyPath);
+  await page.getByRole('button', { name: 'Add test case' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add test case' });
+  await dialog.getByLabel('Name').fill(`Case ${RUN}`);
+  await dialog.getByLabel('Input file').setInputFiles({
+    name: 'in.edi',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from("UNH+1+ORDERS:D:96A:UN'"),
+  });
+  await dialog.getByLabel('Expected output file').setInputFiles({
+    name: 'out.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{}'),
+  });
+  await dialog.getByLabel('Context fixture (JSON)').fill('{"partners": ');
+  await dialog.getByRole('button', { name: 'Save test case' }).click();
+  await expect(dialog.getByTestId('test-case-problem')).toContainText('not valid JSON');
+  expect(payloads).toEqual([]);
+  await dialog.getByLabel('Context fixture (JSON)').fill('{"partners": {"from": "GLOBEX"}}');
+  await dialog.getByRole('button', { name: 'Save test case' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: `Case ${RUN} (not run)` })).toBeVisible();
+  expect(payloads.map((p) => [p.method, p.body])).toEqual([
+    ['PUT', "UNH+1+ORDERS:D:96A:UN'"],
+    ['PUT', '{}'],
+  ]);
+  const upsert = seen.find((o) => o.operationName === 'UpsertMappingTestCase');
+  expect(upsert?.variables.input).toEqual({
+    mappingId: HISTORY_ID,
+    name: `Case ${RUN}`,
+    ctxFixture: { partners: { from: 'GLOBEX' } },
+    inputUploadKey: payloads[0]?.key,
+    expectedUploadKey: payloads[1]?.key,
+  });
+});
+
+test('REQ-GRM-018 New mapping creates a draft from the skeleton for the chosen types', async ({
+  page,
+}) => {
+  await page.goto('/t/acme/config/mappings');
+  await page.getByRole('button', { name: 'New mapping' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New mapping' });
+  await dialog.getByLabel('Code').fill(`NEW-${RUN}`);
+  await dialog.getByLabel('Name').fill('New e2e mapping');
+  await dialog.getByLabel('From editype').selectOption('X12');
+  await dialog.getByLabel('From message type').fill('850');
+  await dialog.getByLabel('To message type').fill('acme_order_v1');
+  await dialog.getByRole('button', { name: 'Create draft' }).click();
+  await page.waitForURL(/\/config\/mappings\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'New e2e mapping' })).toBeVisible();
+  await expect(codeLine(page, "from: { editype: 'x12', messageType: '850' }")).toBeVisible();
+  await expect(page.getByText(/draft v1/)).toBeVisible();
+});
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`REQ-WEB-007 trees, warnings, history and the test case dialog pass axe in the ${scheme} theme`, async ({
+    page,
+  }) => {
+    test.slow();
+    await page.emulateMedia({ colorScheme: scheme });
+    await servePayloads(page);
+    await mockStudio(page);
+    await openStudio(page);
+    await page.getByRole('button', { name: 'Run tests' }).click();
+    await page.getByRole('button', { name: 'Two-line order (passed)' }).click();
+    await page.getByRole('region', { name: 'Input tree' }).waitFor();
+    await page.getByRole('region', { name: 'Produced output' }).waitFor();
+    await page.getByRole('button', { name: /^LIN Line item/ }).hover();
+    await page.waitForLoadState('networkidle');
+    await blockingAxe(page, 'trees and warnings');
+    await page.goto(historyPath);
+    await page.getByRole('button', { name: 'Compare version 1 with the draft' }).click();
+    await blockingAxe(page, 'history');
+    await page.getByRole('button', { name: 'Add test case' }).click();
+    await page.getByRole('dialog', { name: 'Add test case' }).waitFor();
+    await blockingAxe(page, 'test case dialog');
+    await page.keyboard.press('Escape');
+    await page.goto('/t/acme/config/mappings');
+    await page.getByRole('button', { name: 'New mapping' }).click();
+    await page.getByRole('dialog', { name: 'New mapping' }).waitFor();
+    await blockingAxe(page, 'new mapping dialog');
+  });
+}
+
+/** Presses Tab (or Shift+Tab) until `target` has focus; fails after `max` presses. */
+async function tabTo(page: Page, target: Locator, opts: { back?: boolean; max?: number } = {}) {
+  for (let i = 0; i < (opts.max ?? 40); i += 1) {
+    if (await target.evaluate((el) => el === document.activeElement)) return;
+    await page.keyboard.press(opts.back ? 'Shift+Tab' : 'Tab');
+  }
+  await expect(target).toBeFocused();
+}
+
+test('REQ-WEB-007 tree hints and the test case dialog work by keyboard', async ({ page }) => {
+  await servePayloads(page);
+  await mockStudio(page);
+  await openStudio(page);
+  await page.getByRole('button', { name: 'Two-line order (not run)' }).focus();
+  await page.keyboard.press('Enter');
+  const lin = page.getByRole('region', { name: 'Input tree' }).getByRole('button', {
+    name: /^LIN Line item/,
+  });
+  await lin.waitFor();
+  // Reached with Tab from the case list, so the node is in the tab order.
+  await tabTo(page, lin);
+  await expect(page.getByTestId('tree-hint').first()).toContainText('SG25/LIN Line item');
+  await page.getByRole('button', { name: 'Add test case' }).focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Add test case' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Name')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
+
+test('REQ-WEB-007 the history pane works by keyboard only', async ({ page }) => {
+  await page.goto(historyPath);
+  await page.locator('.monaco-editor').first().waitFor();
+  // From the end of the page, Shift+Tab walks back into the history table.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const compare = page.getByRole('button', { name: 'Compare version 1 with the draft' });
+  await tabTo(page, compare, { back: true });
+  await page.keyboard.press('Enter');
+  await expect(compare).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    page.getByRole('region', { name: 'Diff between version 1 and the draft' }),
+  ).toBeVisible();
+  const open = page.getByRole('button', { name: 'Open version 1' });
+  await tabTo(page, open, { back: true, max: 3 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Viewing version 1 (published), read-only.')).toBeVisible();
+  const back = page.getByRole('button', { name: 'Back to the draft' });
+  await expect(back).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Viewing version 1 (published), read-only.')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Save draft' })).toBeEnabled();
+});
+
+test('REQ-WEB-007 the New mapping dialog works by keyboard only', async ({ page }) => {
+  await page.goto('/t/acme/config/mappings');
+  const trigger = page.getByRole('button', { name: 'New mapping' });
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'New mapping' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Code')).toBeFocused();
+  // Escape closes it and gives focus back to the trigger.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByLabel('Code')).toBeFocused();
+  await page.keyboard.type(`KEY-${RUN}`);
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByLabel('Name')).toBeFocused();
+  await page.keyboard.type('Keyboard mapping');
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByLabel('From editype')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByLabel('From message type')).toBeFocused();
+  await page.keyboard.type('ORDERS_D96A');
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByLabel('To editype')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByLabel('To message type')).toBeFocused();
+  await page.keyboard.type('acme_order_v1');
+  // Enter in a field submits the form.
+  await page.keyboard.press('Enter');
+  await page.waitForURL(/\/config\/mappings\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Keyboard mapping' })).toBeVisible();
 });
 
 // Last: publishing removes the mock mapping's draft (later saves create a new one).

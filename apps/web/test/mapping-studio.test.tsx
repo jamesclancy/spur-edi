@@ -40,6 +40,9 @@ const version = (n: number, status: string, source: string) => ({
   version: n,
   status,
   source,
+  notes: null,
+  createdAt: '2026-12-01T10:00:00Z',
+  createdBy: null,
 });
 const PUBLISHED_SOURCE = SECTION_10_MAPPING.replace("'1082'", "'1229'");
 const mapping = {
@@ -52,6 +55,7 @@ const mapping = {
   toMessageType: 'acme_order_v1',
   currentVersion: version(1, 'PUBLISHED', PUBLISHED_SOURCE),
   draft: version(2, 'DRAFT', SECTION_10_MAPPING),
+  versions: [],
   testCases: [
     { id: 'c-pass', name: 'Two-line order' },
     { id: 'c-fail', name: 'Unit codes' },
@@ -107,7 +111,9 @@ beforeEach(() => {
           case 'SaveMappingDraft':
             return {
               saveMappingDraft: {
-                mapping: saveErrors.length ? null : { id: MAPPING_ID, draft: mapping.draft },
+                mapping: saveErrors.length
+                  ? null
+                  : { id: MAPPING_ID, draft: mapping.draft, versions: [mapping.draft] },
                 errors: saveErrors,
               },
             };
@@ -120,6 +126,7 @@ beforeEach(() => {
                   id: MAPPING_ID,
                   currentVersion: { ...mapping.draft, status: 'PUBLISHED' },
                   draft: null,
+                  versions: [{ ...mapping.draft, status: 'PUBLISHED' }],
                 },
                 errors: [],
               },
