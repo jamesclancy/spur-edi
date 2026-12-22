@@ -192,7 +192,8 @@ export interface EdifactParseResult {
 /**
  * An interchange whose message trees are built one at a time, as they are read. `interchanges`
  * is an envelope list: see `EdifactTokenizeResult` (the input must stay unchanged while it and
- * `documents` are read; copy with `snapshotEdifactEnvelope` before `structuredClone`).
+ * `documents` are read). To copy, snapshot `stream.interchanges` with `snapshotEdifactEnvelope`:
+ * `documents` is a generator and stays the live one in a snapshot.
  */
 export interface EdifactParseStream {
   readonly interchanges: readonly EdifactInterchangeInfo[];
@@ -258,10 +259,14 @@ export function parseEdifactInterchange(
 }
 
 /**
- * A plain copy of an envelope list or entry (WP-117): `interchanges`, `messages`, an entry, or a
- * result that holds them. Lists become plain arrays and entries plain objects, nested lists and
- * lazily read values included, so the copy can be structured-cloned, posted to a worker or kept
- * after the input is changed or released. Equal to its source under deep equality and JSON.
+ * A plain copy of envelope data (WP-117): `interchanges`, `messages`, an entry, or a value that
+ * holds them, such as an `EdifactParseResult`. It copies arrays, the envelope lists and plain
+ * objects (prototype `Object.prototype` or `null`), lazily read values included, into plain arrays
+ * and objects that can be structured-cloned, posted to a worker or kept after the input is changed
+ * or released. Anything else is returned as it is, not copied: generators such as a tokenize
+ * result's `records` or a stream's `documents`, typed arrays, maps, sets and class instances keep
+ * their identity and type, so a generator in the copy is still the original, live one. Equal to
+ * its source under deep equality and JSON.
  */
 export function snapshotEdifactEnvelope<T>(value: T): T {
   return plain(value) as T;
@@ -270,6 +275,8 @@ export function snapshotEdifactEnvelope<T>(value: T): T {
 function plain(value: unknown): unknown {
   if (Array.isArray(value)) return Array.from(value, plain);
   if (value === null || typeof value !== 'object') return value;
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return value;
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(value)) out[key] = plain((value as Record<string, unknown>)[key]);
   return out;

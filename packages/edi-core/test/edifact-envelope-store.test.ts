@@ -10,6 +10,7 @@ import {
   MAX_EDIFACT_ISSUES,
   parseEdifactInterchange,
   snapshotEdifactEnvelope,
+  streamEdifactInterchange,
   tokenizeEdifact,
 } from '../src/index.ts';
 import { TINY_BYTES, tinyIds, tinyInterchanges } from './edifact-peak-cases.ts';
@@ -274,5 +275,48 @@ describe('WP-117 copying envelope lists', () => {
       id: 'SENDER1',
       qualifier: '14',
     });
+  });
+
+  it('REQ-GRM-007 WP-117 a snapshot of a whole tokenize result keeps its records generator', () => {
+    const result = tokenizeEdifact(input(), grammar);
+    const copy = snapshotEdifactEnvelope(result);
+    // Envelope data is copied; the records generator is the same, live object, not `{}`.
+    expect(copy.records).toBe(result.records);
+    expect(copy.interchanges).toEqual(result.interchanges);
+    expect(copy.messages).toEqual(result.messages);
+    expect(copy.issues).toEqual(result.issues);
+    expect(() => structuredClone(copy.interchanges)).not.toThrow();
+    const expected = [...tokenizeEdifact(input(), grammar).records];
+    expect([...copy.records]).toEqual(expected);
+    expect(expected.map((r) => r.id)).toEqual(['UNH', 'BGM', 'UNT']);
+  });
+
+  it('REQ-GRM-007 WP-117 a snapshot of a stream keeps its documents generator', () => {
+    const stream = streamEdifactInterchange(input(), grammar);
+    const copy = snapshotEdifactEnvelope(stream);
+    expect(copy.documents).toBe(stream.documents);
+    expect(copy.interchanges).toEqual(stream.interchanges);
+    const documents = [...copy.documents];
+    expect(documents).toHaveLength(1);
+    expect(documents[0]?.boundary).toMatchObject({ reference: '1', group: 0 });
+  });
+
+  it('REQ-GRM-007 WP-117 a snapshot leaves values that are not plain data as they are', () => {
+    const bytes = new Uint8Array([1, 2]);
+    const map = new Map([['a', 1]]);
+    const set = new Set([1]);
+    class Box {
+      readonly v = 1;
+    }
+    const box = new Box();
+    const nullProto = Object.assign(Object.create(null) as Record<string, unknown>, { a: [1] });
+    const copy = snapshotEdifactEnvelope({ bytes, map, set, box, nullProto, list: [{ a: 1 }] });
+    expect(copy.bytes).toBe(bytes);
+    expect(copy.map).toBe(map);
+    expect(copy.set).toBe(set);
+    expect(copy.box).toBe(box);
+    expect(copy.nullProto).not.toBe(nullProto);
+    expect(copy.nullProto).toEqual({ a: [1] });
+    expect(copy.list).toEqual([{ a: 1 }]);
   });
 });
