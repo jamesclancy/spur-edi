@@ -215,6 +215,25 @@ test('WP-520 AC4 REQ-API-011 REQ-WEB-004 CR-020 a viewer follows node details to
   await expect(page.getByRole('heading', { name: 'Not authorized' })).toHaveCount(0);
 });
 
+test('WP-523 AC12 REQ-WEB-004 trace node links to a partner and a channel land on their item pages', async ({
+  page,
+}) => {
+  await signIn(page, GLOBEX);
+  const details = page.getByTestId('node-details');
+  await details.getByRole('link', { name: 'Globex Buyer (GLOBEX)', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/t/globex/config/partners/${fixture('b1', 2)}$`));
+  // The mock API answers with the first tenant's data whatever the tenant header says.
+  await expect(page.getByRole('heading', { level: 1, name: 'Partner GLOBEX' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Partner not found' })).toHaveCount(0);
+
+  await page.goto(GLOBEX);
+  await graphNode(page, art(5)).getByRole('button', { name: 'Details' }).click();
+  await details.getByRole('link', { name: 'Globex AS2 (AS2-OUT)', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/t/globex/config/channels/${fixture('c1', 3)}$`));
+  await expect(page.getByRole('heading', { level: 1, name: 'Channel AS2-OUT' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Channel not found' })).toHaveCount(0);
+});
+
 for (const scheme of ['light', 'dark'] as const) {
   test(`REQ-WEB-007 AC6 trace page passes axe in the ${scheme} theme`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });

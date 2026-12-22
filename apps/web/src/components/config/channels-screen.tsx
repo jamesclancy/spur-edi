@@ -1,5 +1,6 @@
 'use client';
-import { Button, RoleGate, SchemaForm, secretFieldsSchema, useCan } from '@spur/ui';
+import { Button, cn, focusRing, RoleGate, SchemaForm, secretFieldsSchema, useCan } from '@spur/ui';
+import Link from 'next/link';
 import { useId, useState } from 'react';
 import type { ConfigChannelsQuery } from '../../gql/graphql';
 import {
@@ -8,7 +9,9 @@ import {
   UpsertChannelMutation,
 } from '../../lib/config-documents';
 import { channelFormSchema, channelFormValues, formErrors } from '../../lib/config-forms';
+import { configItemHref } from '../../lib/config-paths';
 import type { ChannelFormSchema } from '../../lib/form-schemas';
+import { useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
 import { ConfigDialog } from './config-dialog';
 import { useConfigClient } from './use-config-client';
@@ -34,6 +37,7 @@ type Dialog =
 
 /** Channels by direction and type, with settings, secrets, tests and egress IPs (section 14). */
 export function ChannelsScreen({ channels, egressAddresses, schemas }: ChannelsScreenProps) {
+  const tenant = useTenant();
   const canEdit = useCan('editConfig');
   const [dialog, setDialog] = useState<Dialog>(null);
   // Test results live here, keyed by channel id, not in the row: the table re-creates its cells on
@@ -67,7 +71,18 @@ export function ChannelsScreen({ channels, egressAddresses, schemas }: ChannelsS
           </RoleGate>
         }
         columns={[
-          { accessorKey: 'code', header: 'Code', enableSorting: false },
+          {
+            id: 'code',
+            header: 'Code',
+            cell: ({ row }) => (
+              <Link
+                className={cn('underline', focusRing)}
+                href={configItemHref(tenant, 'channel', row.original.id)}
+              >
+                {row.original.code}
+              </Link>
+            ),
+          },
           { accessorKey: 'name', header: 'Name', enableSorting: false },
           { accessorKey: 'direction', header: 'Direction', enableSorting: false },
           { accessorKey: 'type', header: 'Type', enableSorting: false },
@@ -217,7 +232,7 @@ function ChannelForm({
   type: string;
   direction: Direction;
   channel?: ChannelRow;
-  onSaved(): void;
+  onSaved?: () => void;
 }) {
   const canEdit = useCan('editConfig');
   const { send, done } = useConfigClient();
@@ -243,11 +258,35 @@ function ChannelForm({
         const errors = formErrors(result.upsertChannel.errors);
         if (errors.length === 0) {
           done();
-          onSaved();
+          onSaved?.();
         }
         return errors;
       }}
     />
+  );
+}
+
+/** The channel item page (Q-140): the dialog's form; read-only below Developer. */
+export function ChannelItem({
+  channel,
+  schemas,
+}: {
+  channel: ChannelRow;
+  schemas: ChannelFormSchema[];
+}) {
+  return (
+    <div className="flex flex-col gap-6">
+      <h1 className="text-2xl font-semibold">Channel {channel.code}</h1>
+      <p className="text-sm text-fg-muted">
+        {channel.direction === 'IN' ? 'Inbound' : 'Outbound'} {channel.type} channel
+      </p>
+      <ChannelForm
+        schemas={schemas}
+        type={channel.type}
+        direction={channel.direction}
+        channel={channel}
+      />
+    </div>
   );
 }
 

@@ -1,8 +1,8 @@
-import type { PartnerGroupSummary } from '../../../../../components/config/partners-screen';
 import { PartnersScreen } from '../../../../../components/config/partners-screen';
-import { ConfigPartnerGroupsQuery, ConfigPartnersQuery } from '../../../../../lib/config-documents';
+import { ConfigPartnersQuery } from '../../../../../lib/config-documents';
 import { FORM_SCHEMAS } from '../../../../../lib/generated-forms';
 import { serverQuery } from '../../../../../server/graphql';
+import { loadPartnerGroups } from '../../../../../server/partner-groups';
 import { membershipFor } from '../../membership';
 
 export const metadata = { title: 'Partners' };
@@ -22,7 +22,7 @@ export default async function PartnersPage({ params, searchParams }: Props) {
   const { membership } = await membershipFor(tenant);
   if (!membership) return null; // the tenant layout shows the not-authorized page
   const active = one(query.active);
-  const [page, all] = await Promise.all([
+  const [page, { groups, allPartners }] = await Promise.all([
     serverQuery(
       ConfigPartnersQuery,
       {
@@ -36,29 +36,14 @@ export default async function PartnersPage({ params, searchParams }: Props) {
       },
       { tenant },
     ),
-    serverQuery(ConfigPartnerGroupsQuery, undefined, { tenant }),
+    loadPartnerGroups(tenant),
   ]);
-  const groups = new Map<string, PartnerGroupSummary>();
-  for (const { node } of all.partners.edges) {
-    for (const g of node.groups) {
-      groups.set(g.id, {
-        id: g.id,
-        code: g.code,
-        name: g.name,
-        memberIds: g.members.map((m) => m.id),
-      });
-    }
-  }
   return (
     <PartnersScreen
       partners={page.partners.edges.map((e) => e.node)}
       pageInfo={page.partners.pageInfo}
-      groups={[...groups.values()].sort((a, b) => a.code.localeCompare(b.code))}
-      allPartners={all.partners.edges.map(({ node }) => ({
-        id: node.id,
-        code: node.code,
-        name: node.name,
-      }))}
+      groups={groups}
+      allPartners={allPartners}
       partnerSchema={FORM_SCHEMAS.partner}
       envelopeSchemas={FORM_SCHEMAS.envelope}
     />
