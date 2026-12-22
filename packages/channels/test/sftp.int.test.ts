@@ -32,6 +32,7 @@ import {
   readAll,
 } from '../testing/index.ts';
 import { captureLogger, TENANT } from './helpers.ts';
+import { ed25519KeyPair } from './ssh-keys.ts';
 
 // WP-403 against the atmoz/sftp twin pinned in docker/compose.yaml (WP-002, Q-017), on a
 // random host port. The test reads the twin's host key fingerprints at start-up and pins them.
@@ -40,8 +41,8 @@ const USER = 'spur';
 const PASSWORD = 'int-test-sftp-password';
 const UID = 1001;
 const HOME = `/home/${USER}`;
-const clientKey = ssh2.utils.generateKeyPairSync('ed25519');
-const strangerKey = ssh2.utils.generateKeyPairSync('ed25519');
+const clientKey = ed25519KeyPair();
+const strangerKey = ed25519KeyPair();
 
 function composeSftpImage(): string {
   const file = fileURLToPath(new URL('../../../docker/compose.yaml', import.meta.url));
