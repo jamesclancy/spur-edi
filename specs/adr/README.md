@@ -4,13 +4,13 @@ One file per decision: `NNN-kebab-title.md` (REQ-CON-009). ADR-001 to ADR-012 co
 
 Each ADR starts with `# ADR-NNN: <title>`, then the lines `Status:`, `Date:`, `Deciders:` and `Spec refs:`, then these headings in order: `## Context`, `## Decision`, `## Alternatives`, `## Consequences`, `## Revisit when`. `pnpm verify` checks this through `tools/repo-checks` (adr-check).
 
-Status is `Proposed` until the gatekeeper sets `Accepted` at Gate G0. ADR-003, 005, 006, 008, 009, 010 and 011 were accepted at Gate G0 on 2026-12-21. D-01, D-04, D-05 and D-10 stay `Proposed — decide by G1/G2/G6` until their gates.
+Status is `Proposed` until the gatekeeper sets `Accepted` at Gate G0. ADR-003, 005, 006, 008, 009, 010 and 011 were accepted at Gate G0 on 2026-12-21. ADR-001 and ADR-012 (D-01, D-10) were accepted at Gate G1 on 2026-12-22. D-04 and D-05 stay `Proposed — decide by G2/G6` until their gates.
 
 ## Index
 
 | ADR | Title | Status | Decide by |
 | --- | --- | --- | --- |
-| [ADR-001](001-language-runtime-and-monorepo-toolchain.md) | Language, runtime and monorepo toolchain | Proposed — decide by G1 | G1 |
+| [ADR-001](001-language-runtime-and-monorepo-toolchain.md) | Language, runtime and monorepo toolchain | Accepted | G1 |
 | [ADR-002](002-product-name-mit-license-and-clean-room-build.md) | Product name, MIT license and clean-room build | Proposed | Before first external release |
 | [ADR-003](003-data-stores.md) | Data stores | Accepted | G0 |
 | [ADR-004](004-script-engine.md) | Script engine | Proposed — decide by G2 | G2 |
@@ -21,7 +21,7 @@ Status is `Proposed` until the gatekeeper sets `Accepted` at Gate G0. ADR-003, 0
 | [ADR-009](009-web-stack-and-hosting.md) | Web stack and hosting | Accepted | G0 |
 | [ADR-010](010-identity-provider.md) | Identity provider | Accepted | G0 |
 | [ADR-011](011-api-validation-and-observability-libraries.md) | API, validation and observability libraries | Accepted | G0 |
-| [ADR-012](012-x12-definitions.md) | X12 definitions | Proposed — decide by G1 | G1 |
+| [ADR-012](012-x12-definitions.md) | X12 definitions | Accepted | G1 |
 
 ## Section 20 decisions
 

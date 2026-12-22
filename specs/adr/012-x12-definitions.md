@@ -1,8 +1,8 @@
 # ADR-012: X12 definitions
 
-Status: Proposed — decide by G1
+Status: Accepted (Gate G1, 2026-12-22)
 Date: 2026-12-21
-Deciders: (gatekeeper to fill in)
+Deciders: Clancy (gatekeeper), Gate G1
 Spec refs: D-10; REQ-GRM-012; section 20 X12 licensing risk; Q-007
 
 ## Context
@@ -13,6 +13,8 @@ Spec refs: D-10; REQ-GRM-012; section 20 X12 licensing risk; Q-007
 
 ## Decision
 Working decision until G1 (the spec's default): X12 definitions are customer-supplied and imported. Spur ships the X12 envelope grammars (ISA, GS, ST, SE, GE, IEA) only.
+
+Decided at Gate G1 (2026-12-22): X12 definitions are customer-supplied and imported, as the working decision above. Spur ships the envelope grammars only; the WP-114 importer and template deliver the rest.
 
 ## Alternatives
 - License from ASC X12 or an authorised data partner. Not the default: licensing is not settled (REQ-GRM-012), and section 20 calls for legal review before bundling anything beyond envelopes. The spec gives no other reason.
