@@ -1,4 +1,4 @@
-// Loads the XML golden grammar (the ACME XML order sample with prefixed ids, SPEC-Q-166) through
+// Loads the ACME XML order sample grammar (WP-006, prefixed ids per Q-166) through
 // Vite's import.meta.glob, so tests need no Node I/O.
 import {
   type EffectiveGrammar,
@@ -9,7 +9,7 @@ import {
   parseGrammar,
 } from '@spur/grammar';
 
-const files = import.meta.glob('../../test-fixtures/xml/acme_order_v1.grammar.yaml', {
+const files = import.meta.glob('../../grammar-packs/samples/xml/acme_order_v1.sample.yaml', {
   query: '?raw',
   import: 'default',
   eager: true,
@@ -19,7 +19,7 @@ export const xmlDoc: GrammarDocument = parseGrammar(Object.values(files)[0] ?? '
 
 const cache = new GrammarCache();
 
-/** The XML golden grammar, optionally changed for syntax and strictness variants. */
+/** The XML sample grammar, optionally changed for syntax and strictness variants. */
 export function xmlGrammar(change?: (doc: GrammarDocument) => GrammarDocument): EffectiveGrammar {
   const doc = change === undefined ? xmlDoc : change(structuredClone(xmlDoc));
   return loadGrammar('xml/acme_order_v1@1', grammarSource([doc]), cache).compiled;

@@ -3,8 +3,9 @@
 // callers stream (REQ-GRM-005). A UNA changes the separators from that point on; a UNZ restores
 // the defaults for the next interchange; a UNB without a UNA before it applies the defaults of
 // its syntax version.
+
+import type { IssueLog } from '../issue-log.ts';
 import type { DecodedInput } from './input.ts';
-import type { IssueLog } from './issue-log.ts';
 import {
   defaultSeparators,
   EDIFACT_DEFAULT_SEPARATORS,

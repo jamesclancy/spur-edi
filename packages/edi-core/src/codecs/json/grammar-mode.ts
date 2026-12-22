@@ -4,7 +4,10 @@ import type { ErrorSeverity } from '@spur/domain';
 import type { Field, GrammarDocument, RecordDef, StructureNode } from '@spur/grammar';
 import type { Issue } from '../../issues/index.ts';
 import type { RecordToken } from '../../structure/tree-builder.ts';
+import { MAX_TREE_NODES } from '../../tree/schema.ts';
 import type { FieldValue, Node } from '../../tree/types.ts';
+import { IssueLog } from '../issue-log.ts';
+import { NodeBound, nodeBounds } from '../node-bound.ts';
 import { JSON_NUMBER, type JsonObject, type JsonValue } from './reader.ts';
 import type { OutValue } from './writer.ts';
 
@@ -60,15 +63,43 @@ const isScalar = (value: JsonValue): boolean => value.kind !== 'object' && value
  */
 export class GrammarTokenizer {
   readonly records: RecordToken[] = [];
-  readonly issues: Issue[] = [];
+  readonly #log: IssueLog;
   readonly #records: Readonly<Record<string, RecordDef>>;
   readonly #structure: readonly StructureNode[];
   readonly #unknown: ErrorSeverity;
+  /** SPEC-Q-183: the conservative node bound; past it no further record or issue is taken. */
+  readonly #nodes: NodeBound;
+  #stopped = false;
 
-  constructor(grammar: GrammarDocument) {
+  /** `log` takes the issues, shared with the reader; `maxNodes` may only lower the tree cap. */
+  constructor(grammar: GrammarDocument, log = new IssueLog(), maxNodes = MAX_TREE_NODES) {
+    this.#log = log;
     this.#records = grammar.records ?? {};
     this.#structure = grammar.structure ?? [];
     this.#unknown = grammar.syntax?.strictness?.unknownRecord === 'warn' ? 'warning' : 'error';
+    this.#nodes = new NodeBound(nodeBounds(this.#structure), maxNodes);
+  }
+
+  /** At most 1,000 issues, then the one that stopped reading, then one summary (Q-183). */
+  get issues(): Issue[] {
+    return this.#log.issues;
+  }
+
+  /** Adds a record token unless the tree it builds could pass the node cap (Q-122, Q-183). */
+  #emit(token: RecordToken & { segment: number; offset: number }): void {
+    if (this.#stopped) return;
+    if (this.#nodes.take(token.id)) {
+      this.records.push(token);
+      return;
+    }
+    this.#stopped = true;
+    this.#log.keep({
+      code: 'PARSE_STRUCTURE',
+      severity: 'error',
+      message: `JSON at line ${token.segment}, byte ${token.offset} makes the tree hold more than ${this.#nodes.max} nodes; the rest is not read`,
+      segment: token.segment,
+      offset: token.offset,
+    });
   }
 
   root(value: JsonValue): void {
@@ -163,7 +194,7 @@ export class GrammarTokenizer {
         def === undefined ? this.#unknownField(key, member, at) : this.#field(def, member, at);
       if (converted !== undefined) setField(fields, key, converted);
     }
-    this.records.push({ id, fields, segment: value.line, offset: value.offset });
+    this.#emit({ id, fields, segment: value.line, offset: value.offset });
   }
 
   #field(def: Field, value: JsonValue, at: Location): FieldValue | undefined {
@@ -230,7 +261,7 @@ export class GrammarTokenizer {
           if (converted === undefined) continue;
           setField(fields, name, converted);
         }
-        this.records.push({ id: key, fields, segment: item.line, offset: item.offset });
+        this.#emit({ id: key, fields, segment: item.line, offset: item.offset });
       }
       return;
     }
@@ -241,7 +272,8 @@ export class GrammarTokenizer {
   }
 
   #issue(severity: ErrorSeverity, message: string, at: JsonValue, location: Location = {}): void {
-    this.issues.push({
+    if (this.#stopped) return;
+    this.#log.push({
       code: 'PARSE_STRUCTURE',
       severity,
       message,
@@ -288,13 +320,18 @@ export function setField<T>(target: Record<string, T>, key: string, value: T): v
 
 /** Writes a grammar-driven tree as an output value: grammar order, typed numbers (REQ-CON-005). */
 export class GrammarWriter {
-  readonly issues: Issue[] = [];
+  /** At most 1,000 issues, then one summary (Q-183). */
+  readonly #log = new IssueLog();
   readonly #records: Readonly<Record<string, RecordDef>>;
   readonly #structure: readonly StructureNode[];
 
   constructor(grammar: GrammarDocument) {
     this.#records = grammar.records ?? {};
     this.#structure = grammar.structure ?? [];
+  }
+
+  get issues(): Issue[] {
+    return this.#log.issues;
   }
 
   root(tree: Node): OutValue {
@@ -380,7 +417,7 @@ export class GrammarWriter {
   #typed(def: { type?: string }, text: string, at: Location): OutValue {
     if (def.type !== 'N' && def.type !== 'R') return text;
     if (JSON_NUMBER.test(text)) return { raw: text };
-    this.issues.push({
+    this.#log.push({
       code: 'FIELD_INVALID',
       severity: 'error',
       message: `Field ${at.field} of type ${def.type} is not a JSON number; written as a string`,

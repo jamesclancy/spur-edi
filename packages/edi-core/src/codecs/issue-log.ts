@@ -1,12 +1,12 @@
-// Bounds the issue list on untrusted input (REQ-GRM-004, REQ-GRM-005): the scanner, envelope
-// checker and record mapper report through one log that keeps the first MAX_EDIFACT_ISSUES issues
-// and folds the rest into one closing summary with the worst suppressed severity, as the XML
-// tokenizer does, so a hostile file cannot grow the list without bound and an error is never hidden.
+// Bounds the issue list of every codec (REQ-GRM-004 as amended by Q-183, REQ-GRM-005): a parse or
+// write keeps the first MAX_CODEC_ISSUES issues and folds the rest into one closing summary with
+// the worst suppressed severity, so a hostile file cannot grow the list without bound and an
+// error is never hidden. The issue that stops reading is always kept, past the limit too.
 import type { ErrorCode, ErrorSeverity } from '@spur/domain';
-import type { Issue } from '../../issues/index.ts';
+import type { Issue } from '../issues/index.ts';
 
-/** Most issues one tokenize keeps before the summary. */
-export const MAX_EDIFACT_ISSUES = 1000;
+/** Most issues one tokenize or write keeps before the summary (Q-183). */
+export const MAX_CODEC_ISSUES = 1000;
 
 interface Summary {
   code: ErrorCode;
@@ -23,7 +23,7 @@ export class IssueLog {
   #suppressed = 0;
   #summary: Summary | undefined;
 
-  constructor(issues: Issue[] = [], max = MAX_EDIFACT_ISSUES) {
+  constructor(issues: Issue[] = [], max = MAX_CODEC_ISSUES) {
     this.issues = issues;
     this.#max = max;
   }

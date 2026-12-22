@@ -10,8 +10,8 @@ import type { Field, GrammarDocument, RecordDef } from '@spur/grammar';
 import { parseR } from '../../decimal/index.ts';
 import type { RecordToken } from '../../structure/tree-builder.ts';
 import type { FieldValue } from '../../tree/types.ts';
+import type { IssueLog } from '../issue-log.ts';
 import { setField } from '../json/grammar-mode.ts';
-import type { IssueLog } from './issue-log.ts';
 import type { RawElement, RawSegment } from './scanner.ts';
 import type { EdifactDecimalMark } from './syntax.ts';
 

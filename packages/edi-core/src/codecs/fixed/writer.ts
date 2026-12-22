@@ -5,6 +5,7 @@ import type { ErrorCode } from '@spur/domain';
 import { encodeOrThrow, findUnencodable } from '../../charset/index.ts';
 import type { Issue } from '../../issues/index.ts';
 import type { FieldValue, Node } from '../../tree/types.ts';
+import { IssueLog } from '../issue-log.ts';
 import type { FixedLayout, LayoutField, Slot } from './layout.ts';
 import { fillValue } from './pad.ts';
 import { FIXED_LINE_FIELD } from './reader.ts';
@@ -20,7 +21,13 @@ interface Where {
 
 /** Writes a tree as fixed-width lines, each ended by `lineEnding`, in the grammar's charset. */
 export class FixedWriter {
-  readonly issues: Issue[] = [];
+  /** At most 1,000 issues, then one summary (Q-183). */
+  readonly #log = new IssueLog();
+
+  get issues(): Issue[] {
+    return this.#log.issues;
+  }
+
   readonly #layout: FixedLayout;
   readonly #lines: string[] = [];
 
@@ -210,7 +217,7 @@ export class FixedWriter {
   }
 
   #issue(code: ErrorCode, message: string, where: Where, field?: string): void {
-    this.issues.push({
+    this.#log.push({
       code,
       severity: 'error',
       message,

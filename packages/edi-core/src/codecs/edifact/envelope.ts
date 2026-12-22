@@ -10,8 +10,8 @@ import type {
 } from '../../codec.ts';
 import { createIssue } from '../../issues/index.ts';
 import type { RecordToken } from '../../structure/tree-builder.ts';
+import type { IssueLog } from '../issue-log.ts';
 import { syntaxCharset } from './input.ts';
-import type { IssueLog } from './issue-log.ts';
 import { RecordMapper } from './records.ts';
 import type { RawElement, RawSegment } from './scanner.ts';
 import type { EdifactSeparators } from './syntax.ts';

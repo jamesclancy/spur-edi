@@ -408,11 +408,12 @@ describe('X12 codec: syntax and limits (WP-109)', () => {
     );
     let count = 0;
     for (const _ of result.records) count++;
-    expect(count).toBe(1_000_000);
+    // The root and 999,999 records (ST and ZZZ, no groups) fill the tree contract cap exactly.
+    expect(count).toBe(999_999);
     expect(result.issues).toEqual([
       expect.objectContaining({
-        code: 'PARSE_SYNTAX',
-        message: 'The input has more than 1000000 segments',
+        code: 'PARSE_STRUCTURE',
+        message: expect.stringContaining('makes the tree hold more than 1000000 nodes'),
       }),
     ]);
   });

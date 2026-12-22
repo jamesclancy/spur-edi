@@ -4,7 +4,9 @@ import type { Issue } from '../../issues/index.ts';
 import type { RecordToken } from '../../structure/tree-builder.ts';
 import { MAX_TREE_NODES } from '../../tree/schema.ts';
 import type { FieldValue } from '../../tree/types.ts';
+import { IssueLog } from '../issue-log.ts';
 import { setField } from '../json/grammar-mode.ts';
+import { NodeBound } from '../node-bound.ts';
 import type { FixedLayout, RecordLayout } from './layout.ts';
 import { type Line, readLines } from './lines.ts';
 import { stripValue } from './pad.ts';
@@ -19,14 +21,12 @@ export const FIXED_LINE_FIELD = '$line';
 export interface FixedLimits {
   /** Most nodes the tree built from the tokens may hold, root included. */
   readonly maxNodes: number;
-  /** Most issues the tokenizer itself reports, besides the one that stops it. */
-  readonly maxIssues: number;
 }
 
 // SPEC-Q-122 (decided): the codec rejects input whose tree would hold more than `MAX_TREE_NODES`
 // nodes, with line and byte offset, so it never feeds the tree builder a tree `parseTree` would
-// reject. SPEC-Q-183: the tokenizer's own issues are bound by the same number.
-export const FIXED_LIMITS: FixedLimits = { maxNodes: MAX_TREE_NODES, maxIssues: MAX_TREE_NODES };
+// reject. Issues go through the shared log: 1,000 kept, then one summary (Q-183).
+export const FIXED_LIMITS: FixedLimits = { maxNodes: MAX_TREE_NODES };
 
 /**
  * Record tokens of `input`, read lazily; `issues` fills as the records are iterated. Reading stops
@@ -37,39 +37,27 @@ export function tokenizeFixed(
   layout: FixedLayout,
   limits: FixedLimits = FIXED_LIMITS,
 ): { records: Iterable<RecordToken>; issues: Issue[] } {
-  const issues: Issue[] = [];
-  const stop = (line: Line, what: string): void => {
-    issues.push({
-      code: 'PARSE_STRUCTURE',
-      severity: 'error',
-      message: `Line ${line.number}, byte ${line.offset} ${what}; the rest of the input is not read`,
-      segment: line.number,
-      offset: line.offset,
-    });
-  };
+  const log = new IssueLog();
   function* records(): Generator<RecordToken> {
     // SPEC-Q-183: each token counts the most nodes it can add, so the tree stays within the cap
     // whatever the tree builder makes of it.
-    let nodes = 1;
+    const nodes = new NodeBound(layout.nodeBound, limits.maxNodes);
     for (const line of readLines(input, layout.charset)) {
-      const found: Issue[] = [];
-      const token = tokenOf(line, layout, found);
-      if (issues.length + found.length > limits.maxIssues) {
-        stop(line, `makes the input report more than ${limits.maxIssues} issues`);
+      const token = tokenOf(line, layout, log);
+      if (token !== undefined && !nodes.take(token.id)) {
+        log.keep({
+          code: 'PARSE_STRUCTURE',
+          severity: 'error',
+          message: `Line ${line.number}, byte ${line.offset} makes the tree hold more than ${nodes.max} nodes; the rest of the input is not read`,
+          segment: line.number,
+          offset: line.offset,
+        });
         return;
       }
-      if (token !== undefined) {
-        nodes += layout.nodeBound.get(token.id) ?? 1;
-        if (nodes > limits.maxNodes) {
-          stop(line, `makes the tree hold more than ${limits.maxNodes} nodes`);
-          return;
-        }
-      }
-      issues.push(...found);
       if (token !== undefined) yield token;
     }
   }
-  return { records: records(), issues };
+  return { records: records(), issues: log.issues };
 }
 
 /**
@@ -90,7 +78,7 @@ export function headOf(text: string, limit: number): { chars: string[]; length: 
   return { chars, length };
 }
 
-function tokenOf(line: Line, layout: FixedLayout, issues: Issue[]): RecordToken | undefined {
+function tokenOf(line: Line, layout: FixedLayout, issues: IssueLog): RecordToken | undefined {
   const at = { segment: line.number, offset: line.offset };
   if (line.text === undefined) {
     issues.push({

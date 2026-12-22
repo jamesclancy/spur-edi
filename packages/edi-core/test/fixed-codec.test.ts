@@ -11,6 +11,7 @@ import {
   createFixedCodec,
   FIXED_LINE_FIELD,
   fixedCodec,
+  MAX_CODEC_ISSUES,
   type Node,
   parseDocument,
   serializeDocument,
@@ -236,10 +237,7 @@ describe('fixed-width codec (WP-105)', () => {
     const lines = [hdr(), ...Array.from({ length: 10 }, (_, i) => lin(i + 1, 'X', '1'))];
     const input = latin1(`${lines.join('\n')}\n`);
     // Root, HDR, then two nodes (LINES group and LIN) per line: a cap of 9 takes three lines.
-    const tokens = tokenizeFixed(input, fixedLayout(grammar.grammar), {
-      maxNodes: 9,
-      maxIssues: 100,
-    });
+    const tokens = tokenizeFixed(input, fixedLayout(grammar.grammar), { maxNodes: 9 });
     const built = buildTree(grammar, tokens.records);
     expect(built.tree.c).toHaveLength(4);
     expect(tokens.issues).toEqual([
@@ -253,24 +251,19 @@ describe('fixed-width codec (WP-105)', () => {
     expect(tokens.issues[0]?.message).toContain('more than 9 nodes');
   });
 
-  it('REQ-CON-003 SPEC-Q-183 codec issues are bounded and stop tokenizing with line and offset', () => {
+  it('AC3 REQ-GRM-004 REQ-CON-003 Q-183 issues past the cap no longer stop tokenizing', () => {
     const grammar = withLength('warn');
-    const lines = [hdr(), ...Array.from({ length: 10 }, (_, i) => `${lin(i + 1, 'X', '1')}XX`)];
-    const input = latin1(`${lines.join('\n')}\n`);
-    const tokens = tokenizeFixed(input, fixedLayout(grammar.grammar), {
-      maxNodes: 1000,
-      maxIssues: 3,
-    });
+    const count = MAX_CODEC_ISSUES + 5;
+    const lines = [hdr(), ...Array.from({ length: count }, (_, i) => `${lin(i + 1, 'X', '1')}XX`)];
+    const tokens = tokenizeFixed(latin1(`${lines.join('\n')}\n`), fixedLayout(grammar.grammar));
     const built = buildTree(grammar, tokens.records);
-    expect(built.tree.c).toHaveLength(4);
-    expect(tokens.issues.map((i) => [i.code, i.severity, i.segment])).toEqual([
-      ['PARSE_SYNTAX', 'warning', 2],
-      ['PARSE_SYNTAX', 'warning', 3],
-      ['PARSE_SYNTAX', 'warning', 4],
-      ['PARSE_STRUCTURE', 'error', 5],
-    ]);
-    expect(tokens.issues[3]?.offset).toBe(92 + 1 + 3 * 33);
-    expect(tokens.issues[3]?.message).toContain('more than 3 issues');
+    // Every line is read: HDR plus one LINES group per LIN line.
+    expect(built.tree.c).toHaveLength(1 + count);
+    expect(tokens.issues).toHaveLength(MAX_CODEC_ISSUES + 1);
+    expect(tokens.issues.some((i) => i.code === 'PARSE_STRUCTURE')).toBe(false);
+    expect(tokens.issues.at(-1)?.message).toBe(
+      `5 further issues were suppressed after the first ${MAX_CODEC_ISSUES}`,
+    );
   });
 
   it('REQ-CON-003 SPEC-Q-122 the default node cap is the tree contract cap', () => {

@@ -7,10 +7,10 @@ import type {
   FieldType,
   GrammarDocument,
   SimpleField,
-  StructureNode,
   SubField,
 } from '@spur/grammar';
 import { type Charset, resolveCharset } from '../../charset/index.ts';
+import { nodeBounds } from '../node-bound.ts';
 
 /** One column range of a record: a simple field or one composite sub-field. */
 export interface Slot {
@@ -53,6 +53,7 @@ export interface FixedLayout {
   readonly byRec: ReadonlyMap<string, RecordLayout>;
   /** Characters of a line any layout reads: the end of the record id or the widest record. */
   readonly maxWidth: number;
+  // SPEC-Q-183: an upper bound per record, so the codec can keep the tree within the node cap.
   /**
    * Most tree nodes one record token can add, by grammar record id: its own node plus the group
    * instances it may open as their first record. A record not listed adds one node.
@@ -87,28 +88,6 @@ function slotOf(def: SubField | SimpleField, address: string): Slot {
     ...(def.type === undefined ? {} : { type: def.type }),
     ...(def.decimals === undefined ? {} : { decimals: def.decimals }),
   };
-}
-
-// SPEC-Q-183: an upper bound per record, so the codec can keep the tree within the node cap.
-/**
- * Most nodes each record adds to the tree: one for itself and one for every group nested in the
- * structure that it opens as the group's first record (Q-029 builds a node per group instance).
- */
-function nodeBounds(structure: readonly StructureNode[]): Map<string, number> {
-  const bounds = new Map<string, number>();
-  const visit = (nodes: readonly StructureNode[], opened: number): void => {
-    nodes.forEach((node, index) => {
-      // Only the first child of a group is entered together with the groups around it.
-      const groups = index === 0 ? opened : 0;
-      if (node.children === undefined) {
-        bounds.set(node.record, Math.max(bounds.get(node.record) ?? 1, 1 + groups));
-      } else {
-        visit(node.children, groups + 1);
-      }
-    });
-  };
-  visit(structure, 0);
-  return bounds;
 }
 
 const layouts = new WeakMap<GrammarDocument, FixedLayout>();

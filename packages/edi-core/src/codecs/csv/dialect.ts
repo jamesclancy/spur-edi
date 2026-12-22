@@ -4,6 +4,7 @@ import type { ErrorSeverity } from '@spur/domain';
 import { SpurError } from '@spur/domain';
 import type { DecimalMark, GrammarDocument, RecordDef, StructureNode } from '@spur/grammar';
 import { type Charset, resolveCharset } from '../../charset/index.ts';
+import { nodeBounds } from '../node-bound.ts';
 
 /** Prefix of the field key that keeps a column or component the grammar does not define. */
 export const CSV_EXTRA_PREFIX = '_';
@@ -25,6 +26,8 @@ export interface CsvDialect {
   readonly records: Readonly<Record<string, RecordDef>>;
   /** Severity of columns and components the grammar does not define (SPEC-Q-158 point 4). */
   readonly unknown: ErrorSeverity;
+  /** Most tree nodes one record token can add, by record id (Q-183). */
+  readonly nodeBound: ReadonlyMap<string, number>;
 }
 
 /** Record ids of the structure, depth-first, each once. */
@@ -70,5 +73,6 @@ export function csvDialect(grammar: GrammarDocument): CsvDialect {
     decimalMark: syntax.decimalMark ?? '.',
     records: grammar.records ?? {},
     unknown: syntax.strictness?.unknownRecord === 'warn' ? 'warning' : 'error',
+    nodeBound: nodeBounds(grammar.structure ?? []),
   };
 }

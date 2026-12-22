@@ -10,6 +10,7 @@ import type { RecordToken } from '../../structure/tree-builder.ts';
 import { MAX_TREE_DEPTH, MAX_TREE_NODES } from '../../tree/schema.ts';
 import type { FieldValue } from '../../tree/types.ts';
 import { setField } from '../json/grammar-mode.ts';
+import { NodeBound, nodeBounds } from '../node-bound.ts';
 import { InputFailure, type InputLocation, XmlInput } from './input.ts';
 import { NamespaceTable, XMLNS_URI } from './names.ts';
 
@@ -38,6 +39,8 @@ export const MAX_XML_ISSUES = 1000;
 export interface XmlLimits {
   /** Most elements below the root, at most and by default `MAX_XML_ELEMENTS`. */
   readonly maxElements?: number;
+  /** Most nodes the tree built from the records may hold, root included; `MAX_TREE_NODES` at most. */
+  readonly maxNodes?: number;
 }
 
 /** `Node.f` keys that would reach `Object.prototype` (SPEC-Q-079). */
@@ -95,9 +98,16 @@ export class XmlTokenizer {
   #suppressed: { count: number; severity: ErrorSeverity; at: InputLocation } | undefined;
 
   readonly #maxElements: number;
+  /**
+   * SPEC-Q-183: the most nodes the records so far can add, groups they open included. Past it no
+   * further record or structure issue is kept (Q-122).
+   */
+  readonly #nodes: NodeBound;
+  #full = false;
 
   constructor(grammar: GrammarDocument, limits: XmlLimits = {}) {
     this.#maxElements = Math.min(limits.maxElements ?? MAX_XML_ELEMENTS, MAX_XML_ELEMENTS);
+    this.#nodes = new NodeBound(nodeBounds(grammar.structure ?? []), limits.maxNodes);
     this.#names = new NamespaceTable(grammar);
     this.#root = grammar.syntax?.root;
     this.#unknown = grammar.syntax?.strictness?.unknownRecord === 'warn' ? 'warning' : 'error';
@@ -285,6 +295,20 @@ export class XmlTokenizer {
   }
 
   #closeRecord(element: Open): void {
+    if (this.#full) return;
+    if (!this.#nodes.take(element.name)) {
+      this.#full = true;
+      // The issue that stops reading is kept past MAX_XML_ISSUES, before the summary (Q-183).
+      this.issues.push({
+        code: 'PARSE_STRUCTURE',
+        severity: 'error',
+        message: `Record ${element.name} at line ${element.at.line}, byte ${element.at.offset} makes the tree hold more than ${this.#nodes.max} nodes; later records are not kept`,
+        recordId: element.name,
+        segment: element.at.line,
+        offset: element.at.offset,
+      });
+      return;
+    }
     const fields = element.fields as Record<string, FieldValue>;
     const defs = this.#fields.get(element.name);
     if (!isBlank(element.text)) {
@@ -440,6 +464,7 @@ export class XmlTokenizer {
     at: InputLocation,
     location: { recordId?: string; field?: string } = {},
   ): void {
+    if (this.#full) return;
     if (this.issues.length >= MAX_XML_ISSUES) {
       const suppressed = this.#suppressed;
       if (suppressed === undefined) this.#suppressed = { count: 1, severity, at };

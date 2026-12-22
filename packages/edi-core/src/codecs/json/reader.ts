@@ -3,6 +3,7 @@
 // to a float (REQ-CON-005, REQ-GRM-006).
 import type { Issue } from '../../issues/index.ts';
 import { MAX_TREE_DEPTH } from '../../tree/schema.ts';
+import { IssueLog } from '../issue-log.ts';
 import { strictUtf8Decoder as decoder } from './utf8.ts';
 
 interface Located {
@@ -83,13 +84,14 @@ const ESCAPES: Readonly<Record<number, string>> = {
 class Reader {
   pos: number;
   line = 1;
-  readonly issues: Issue[] = [];
+  readonly log: IssueLog;
 
   readonly bytes: Uint8Array;
 
-  constructor(bytes: Uint8Array, start: number) {
+  constructor(bytes: Uint8Array, start: number, log: IssueLog) {
     this.bytes = bytes;
     this.pos = start;
+    this.log = log;
   }
 
   fail(reason: string, offset = this.pos): never {
@@ -251,7 +253,7 @@ class Reader {
       const value = this.value(depth);
       if (members.has(key)) {
         // SPEC-Q-122: RFC 8259 leaves repeated names unpredictable; the last value wins, flagged.
-        this.issues.push({
+        this.log.push({
           code: 'PARSE_SYNTAX',
           severity: 'error',
           message: 'Repeated member name in a JSON object; the last value is kept',
@@ -279,24 +281,25 @@ function hexValue(b: number | undefined): number {
 
 /**
  * Reads one JSON document: a single root value (section 3), UTF-8 with an optional BOM
- * (REQ-GRM-009). Invalid input yields one `PARSE_SYNTAX` issue with line and byte offset.
+ * (REQ-GRM-009). Invalid input yields one `PARSE_SYNTAX` issue with line and byte offset, kept
+ * past the issue cap since it stops reading; other issues go through `log` (Q-183).
  */
-export function readJson(input: Uint8Array): ReadResult {
-  const reader = new Reader(input, bomLength(input));
+export function readJson(input: Uint8Array, log = new IssueLog()): ReadResult {
+  const reader = new Reader(input, bomLength(input), log);
   try {
     const value = reader.value(0);
     reader.skipWhitespace();
     if (reader.pos < input.length) reader.fail('unexpected content after the JSON value');
-    return { value, issues: reader.issues };
+    return { value, issues: log.issues };
   } catch (error) {
     if (!(error instanceof SyntaxFailure)) throw error;
-    reader.issues.push({
+    log.keep({
       code: 'PARSE_SYNTAX',
       severity: 'error',
       message: `Invalid JSON at line ${error.line}, byte ${error.offset}: ${error.reason}`,
       segment: error.line,
       offset: error.offset,
     });
-    return { issues: reader.issues };
+    return { issues: log.issues };
   }
 }

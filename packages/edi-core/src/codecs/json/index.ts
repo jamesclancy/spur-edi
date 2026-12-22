@@ -2,6 +2,7 @@
 // mode for JSON without a grammar (Q-029).
 import type { CodecGrammar, EditypeCodec, TokenizeResult, WriteResult } from '../../codec.ts';
 import type { Node } from '../../tree/types.ts';
+import { IssueLog } from '../issue-log.ts';
 import { GrammarTokenizer, GrammarWriter } from './grammar-mode.ts';
 import { readJson } from './reader.ts';
 import { encodeJson, type JsonWriteOptions } from './writer.ts';
@@ -28,10 +29,12 @@ export function createJsonCodec(options: JsonCodecOptions = {}): EditypeCodec {
   return {
     editype: 'json',
     tokenize(input: Uint8Array, grammar: CodecGrammar): TokenizeResult {
-      const read = readJson(input);
-      const tokenizer = new GrammarTokenizer(grammar.grammar);
+      // The reader and the tokenizer share one issue log, so the cap counts both (Q-183).
+      const log = new IssueLog();
+      const read = readJson(input, log);
+      const tokenizer = new GrammarTokenizer(grammar.grammar, log);
       if (read.value !== undefined) tokenizer.root(read.value);
-      return { records: tokenizer.records, issues: [...read.issues, ...tokenizer.issues] };
+      return { records: tokenizer.records, issues: log.issues };
     },
     write(tree: Node, grammar: CodecGrammar): WriteResult {
       const writer = new GrammarWriter(grammar.grammar);

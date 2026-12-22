@@ -1,10 +1,12 @@
 // Lines of cells to record tokens: the record id comes from `recordIdColumn` or is the grammar's
 // single record, and cells map to the record's fields by column order (section 9 CSV extras).
 import type { Field, SubField } from '@spur/grammar';
-import type { Issue } from '../../issues/index.ts';
 import type { RecordToken } from '../../structure/tree-builder.ts';
+import { MAX_TREE_NODES } from '../../tree/schema.ts';
 import type { FieldValue } from '../../tree/types.ts';
+import type { IssueLog } from '../issue-log.ts';
 import { setField } from '../json/grammar-mode.ts';
+import { NodeBound } from '../node-bound.ts';
 import { CSV_EXTRA_PREFIX, type CsvDialect } from './dialect.ts';
 import type { CsvLine } from './tokenizer.ts';
 
@@ -14,17 +16,25 @@ interface At {
   readonly recordId: string;
 }
 
-/** Turns tokenized lines into record tokens, reporting what does not fit the grammar. */
+/**
+ * Turns tokenized lines into record tokens, reporting what does not fit the grammar. Reading stops
+ * with a `PARSE_STRUCTURE` error at the line whose record could make the tree pass `maxNodes`
+ * (Q-122, Q-183); the records before it stay.
+ */
 export class CsvRecordReader {
   readonly #dialect: CsvDialect;
-  readonly #issues: Issue[];
+  readonly #issues: IssueLog;
+  readonly #maxNodes: number;
 
-  constructor(dialect: CsvDialect, issues: Issue[]) {
+  constructor(dialect: CsvDialect, issues: IssueLog, maxNodes = MAX_TREE_NODES) {
     this.#dialect = dialect;
     this.#issues = issues;
+    this.#maxNodes = maxNodes;
   }
 
   *records(lines: Iterable<CsvLine>): Generator<RecordToken> {
+    // SPEC-Q-183: each token counts the most nodes it can add, groups it opens included.
+    const nodes = new NodeBound(this.#dialect.nodeBound, this.#maxNodes);
     let first = true;
     for (const line of lines) {
       if (first && this.#dialect.header) {
@@ -34,7 +44,18 @@ export class CsvRecordReader {
       }
       first = false;
       const token = this.#record(line);
-      if (token !== undefined) yield token;
+      if (token === undefined) continue;
+      if (!nodes.take(token.id)) {
+        this.#issues.keep({
+          code: 'PARSE_STRUCTURE',
+          severity: 'error',
+          message: `Line ${line.line}, byte ${line.offset} makes the tree hold more than ${nodes.max} nodes; the rest of the input is not read`,
+          segment: line.line,
+          offset: line.offset,
+        });
+        return;
+      }
+      yield token;
     }
   }
 

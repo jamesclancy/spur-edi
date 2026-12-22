@@ -9,6 +9,7 @@ import { xmlCodec } from './xml/index.ts';
 export * from './csv/index.ts';
 export * from './edifact/index.ts';
 export * from './fixed/index.ts';
+export { IssueLog, MAX_CODEC_ISSUES } from './issue-log.ts';
 export * from './json/index.ts';
 export * from './x12/index.ts';
 export * from './xml/index.ts';

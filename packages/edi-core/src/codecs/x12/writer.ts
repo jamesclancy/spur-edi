@@ -9,6 +9,7 @@ import { type Charset, resolveCharset } from '../../charset/table.ts';
 import type { WriteResult } from '../../codec.ts';
 import type { Issue } from '../../issues/index.ts';
 import type { FieldValue, Node } from '../../tree/types.ts';
+import { IssueLog } from '../issue-log.ts';
 import { fieldIdAt, positionOf, type RecordDefs, recordDefs } from './fields.ts';
 import {
   DEFAULT_X12_SEPARATORS,
@@ -63,7 +64,13 @@ function flatten(root: Node): Array<{ node: Node; path: string }> {
 const text = (value: FieldValue | undefined): string => (typeof value === 'string' ? value : '');
 
 export class X12Writer {
-  readonly issues: Issue[] = [];
+  /** At most 1,000 issues, then one summary (Q-183). */
+  readonly #log = new IssueLog();
+
+  get issues(): Issue[] {
+    return this.#log.issues;
+  }
+
   readonly #defs: RecordDefs;
   readonly #seps: Required<X12Separators>;
   readonly #charset: Charset;
@@ -267,7 +274,7 @@ export class X12Writer {
   }
 
   #invalid(message: string, recordId: string, nodePath: string, field: string): void {
-    this.issues.push({
+    this.#log.push({
       code: 'FIELD_INVALID',
       severity: 'error',
       message,
