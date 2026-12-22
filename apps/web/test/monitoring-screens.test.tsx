@@ -45,6 +45,7 @@ const artifact = (n: number, extra: Record<string, unknown> = {}) => ({
   toPartner: null,
   channel: { id: 'c1', code: 'SFTP-IN' },
   error: { code: 'PARSE_SYNTAX', message: 'Unexpected end of file', details: { line: 3 } },
+  mappingVersion: null,
   ...extra,
 });
 const page = (...nodes: unknown[]) => ({
@@ -191,6 +192,25 @@ describe('role gating', () => {
     renderAs('VIEWER', <ErrorsScreen />);
     await screen.findByText('file-1.edi');
     expect(screen.queryByRole('button', { name: /Retry|Discard/ })).toBeNull();
+  });
+
+  it('REQ-WEB-004 Q-151 CR-020 a viewer sees the open mapping link to the mapping version', async () => {
+    answers.ArtifactList = () =>
+      page(
+        artifact(3, {
+          error: {
+            code: 'MAPPING_ERROR',
+            message: 'boom',
+            details: { mappingId: 'm1', versionId: 'mv3', line: 12, column: 5 },
+          },
+          mappingVersion: { id: 'mv3', version: 3, mapping: { id: 'm1' } },
+        }),
+      );
+    renderAs('VIEWER', <ErrorsScreen />);
+    await screen.findByText('file-3.edi');
+    expect(screen.getByRole('link', { name: 'Open mapping' }).getAttribute('href')).toBe(
+      '/t/acme/config/mappings/m1?version=3&line=12',
+    );
   });
 });
 
@@ -347,12 +367,22 @@ describe('command palette', () => {
     const input = await screen.findByRole('combobox');
     await user.type(input, 'PO-4711');
     await screen.findByRole('option', { name: /PO-4711/ });
-    expect(count('PaletteConfig')).toBe(0); // config screens are above the viewer role
     await user.keyboard('{Enter}');
     expect(nav.push).toHaveBeenCalledWith('/t/acme/trace/a9');
   });
 
-  it('REQ-WEB-010 a partner code lists the partner and Enter opens its config page', async () => {
+  it('REQ-WEB-004 Q-151 a viewer sees config results and Enter opens the partner item path', async () => {
+    const user = userEvent.setup();
+    renderAs('VIEWER', <CommandPalette />);
+    await user.keyboard('{Control>}k{/Control}');
+    await user.type(await screen.findByRole('combobox'), 'GLOBEX');
+    await screen.findByRole('option', { name: /GLOBEX · Globex Buyer/ });
+    expect(count('PaletteConfig')).toBe(1);
+    await user.keyboard('{Enter}');
+    expect(nav.push).toHaveBeenCalledWith('/t/acme/config/partners/p1');
+  });
+
+  it('REQ-WEB-010 Q-140 a partner code lists the partner and Enter opens its item path', async () => {
     const user = userEvent.setup();
     renderAs('DEVELOPER', <CommandPalette />);
     await act(async () => {
@@ -361,6 +391,6 @@ describe('command palette', () => {
     await user.type(await screen.findByRole('combobox'), 'GLOBEX');
     await screen.findByRole('option', { name: /GLOBEX · Globex Buyer/ });
     await user.keyboard('{Enter}');
-    expect(nav.push).toHaveBeenCalledWith('/t/acme/config/partners?id=p1');
+    expect(nav.push).toHaveBeenCalledWith('/t/acme/config/partners/p1');
   });
 });

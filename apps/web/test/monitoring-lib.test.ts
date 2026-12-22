@@ -99,18 +99,53 @@ describe('artifact filter in the URL', () => {
 });
 
 describe('Errors screen links and bulk results', () => {
-  it('section 14 MAPPING_* errors open the mapping at the failing line', () => {
+  const mappingError = (details: unknown, mappingVersion: unknown = null) => ({
+    error: { code: 'MAPPING_ERROR', details },
+    mappingVersion: mappingVersion as { version: number; mapping: { id: string } } | null,
+  });
+  const v3 = { version: 3, mapping: { id: 'm1' } };
+
+  it('CR-020 Q-139 a MAPPING_ERROR with mapping version 3 of m1 at line 12 opens that version at the line', () => {
     expect(
-      mappingHref('acme', { code: 'MAPPING_ERROR', details: { mappingId: 'm1', line: 12 } }),
-    ).toBe('/t/acme/config/mappings/m1?line=12');
-    expect(mappingHref('acme', { code: 'MAPPING_TIMEOUT', details: { mappingId: 'm1' } })).toBe(
-      '/t/acme/config/mappings/m1',
+      mappingHref('acme', mappingError({ mappingId: 'm1', versionId: 'mv3', line: 12 }, v3)),
+    ).toBe('/t/acme/config/mappings/m1?version=3&line=12');
+  });
+
+  it('CR-020 Q-139 without a mapping version the link falls back to details.mappingId', () => {
+    expect(mappingHref('acme', mappingError({ mappingId: 'm1', line: 12 }))).toBe(
+      '/t/acme/config/mappings/m1?line=12',
     );
-    expect(mappingHref('acme', { code: 'MAPPING_ERROR', details: { line: 3 } })).toBeUndefined();
-    expect(mappingHref('acme', { code: 'PARSE_SYNTAX', details: { mappingId: 'm1' } })).toBe(
-      undefined,
+    expect(
+      mappingHref('acme', {
+        error: { code: 'MAPPING_TIMEOUT', details: { mappingId: 'm1' } },
+        mappingVersion: null,
+      }),
+    ).toBe('/t/acme/config/mappings/m1');
+  });
+
+  it('CR-020 Q-139 the mapping version wins over details and line is optional', () => {
+    const other = { version: 4, mapping: { id: 'm 2' } };
+    expect(mappingHref('acme', mappingError({ mappingId: 'm1' }, other))).toBe(
+      '/t/acme/config/mappings/m%202?version=4',
     );
-    expect(mappingHref('acme', null)).toBeUndefined();
+    expect(mappingHref('acme', mappingError(null, v3))).toBe(
+      '/t/acme/config/mappings/m1?version=3',
+    );
+    expect(mappingHref('acme', mappingError({ line: 3, column: 2 }, v3))).toBe(
+      '/t/acme/config/mappings/m1?version=3&line=3',
+    );
+  });
+
+  it('CR-020 Q-139 no link without a mapping, or for errors outside MAPPING_*', () => {
+    expect(mappingHref('acme', mappingError({ line: 3 }))).toBeUndefined();
+    expect(mappingHref('acme', mappingError({ mappingId: '', line: 3 }))).toBeUndefined();
+    expect(
+      mappingHref('acme', {
+        error: { code: 'PARSE_SYNTAX', details: { mappingId: 'm1' } },
+        mappingVersion: v3,
+      }),
+    ).toBeUndefined();
+    expect(mappingHref('acme', { error: null, mappingVersion: v3 })).toBeUndefined();
   });
 
   it('section 14 per-id UserErrors are matched to their rows', () => {
@@ -156,26 +191,57 @@ describe('command palette items', () => {
     ]);
   });
 
-  it('REQ-WEB-010 config items match by code or name and open their config page', () => {
-    const coded = (id: string, code: string, name: string) => ({ id, code, name });
-    const data = {
-      partners: { edges: [{ node: coded('p1', 'GLOBEX', 'Globex Buyer') }] },
-      channels: [coded('c1', 'SFTP-IN', 'Globex SFTP inbox')],
-      routes: [coded('r1', 'GLOBEX-ORDERS', 'Globex orders')],
-      translationRules: [{ id: 't1', fromEditype: 'EDIFACT' as const, fromMessageType: 'ORDERS' }],
-      grammars: [{ id: 'g1', editype: 'EDIFACT' as const, messageType: 'ORDERS', title: null }],
-      mappings: [coded('m1', 'ORDERS-850', 'ORDERS to 850')],
-      codeLists: [coded('l1', 'UOM', 'Units of measure')],
-    };
+  const coded = (id: string, code: string, name: string) => ({ id, code, name });
+  const data = {
+    partners: { edges: [{ node: coded('p1', 'GLOBEX', 'Globex Buyer') }] },
+    channels: [coded('c1', 'SFTP-IN', 'Globex SFTP inbox')],
+    routes: [coded('r1', 'GLOBEX-ORDERS', 'Globex orders')],
+    translationRules: [{ id: 't1', fromEditype: 'EDIFACT' as const, fromMessageType: 'ORDERS' }],
+    grammars: [{ id: 'g1', editype: 'EDIFACT' as const, messageType: 'ORDERS', title: null }],
+    mappings: [coded('m1', 'ORDERS-850', 'ORDERS to 850')],
+    codeLists: [coded('l/1', 'UOM', 'Units of measure')],
+  };
+  const hrefOf = (text: string, group: string) =>
+    configItems('acme', data, text).find((i) => i.group === group)?.href;
+
+  it('REQ-WEB-010 Q-140 palette opens a partner at its item path', () => {
+    expect(hrefOf('globex', 'Partners')).toBe('/t/acme/config/partners/p1');
+  });
+
+  it('REQ-WEB-010 Q-140 palette opens a channel at its item path', () => {
+    expect(hrefOf('sftp', 'Channels')).toBe('/t/acme/config/channels/c1');
+  });
+
+  it('REQ-WEB-010 Q-140 palette opens a route at its item path', () => {
+    expect(hrefOf('globex-orders', 'Routes')).toBe('/t/acme/config/routes/r1');
+  });
+
+  it('REQ-WEB-010 Q-140 palette opens a translation rule at its item path', () => {
+    expect(hrefOf('edifact orders', 'Translation rules')).toBe('/t/acme/config/translations/t1');
+  });
+
+  it('REQ-WEB-010 Q-140 palette opens a code list at its item path, id encoded', () => {
+    expect(hrefOf('uom', 'Code lists')).toBe('/t/acme/config/code-lists/l%2F1');
+  });
+
+  it('REQ-WEB-010 Q-140 palette opens a grammar at its item path', () => {
+    expect(hrefOf('orders', 'Grammars')).toBe('/t/acme/config/grammars/g1');
+  });
+
+  it('REQ-WEB-010 Q-140 palette opens a mapping at its item path', () => {
+    expect(hrefOf('orders-850', 'Mappings')).toBe('/t/acme/config/mappings/m1');
+  });
+
+  it('REQ-WEB-010 config items match by code or name, at item paths', () => {
     expect(configItems('acme', data, 'globex').map((i) => i.href)).toEqual([
-      '/t/acme/config/partners?id=p1',
-      '/t/acme/config/channels?id=c1',
-      '/t/acme/config/routes?id=r1',
+      '/t/acme/config/partners/p1',
+      '/t/acme/config/channels/c1',
+      '/t/acme/config/routes/r1',
     ]);
     expect(configItems('acme', data, 'orders').map((i) => i.href)).toEqual([
-      '/t/acme/config/routes?id=r1',
-      '/t/acme/config/translations?id=t1',
-      '/t/acme/config/grammars?id=g1',
+      '/t/acme/config/routes/r1',
+      '/t/acme/config/translations/t1',
+      '/t/acme/config/grammars/g1',
       '/t/acme/config/mappings/m1',
     ]);
     expect(configItems('acme', data, 'uom')[0]?.label).toBe('UOM · Units of measure');

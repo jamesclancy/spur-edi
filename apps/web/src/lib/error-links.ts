@@ -1,23 +1,37 @@
 import { z } from 'zod';
+import { configItemHref, mappingVersionHref } from './config-paths';
 
-// SPEC-Q-139: section 8 does not name the `ArtifactError.details` keys of MAPPING_* errors, nor
-// how a bulk action's `UserError.field` names the failing id. Read `details.mappingId` and
-// `details.line`, and take a field entry that is one of the ids, or `ids.<index>`.
+// Section 8 (Q-139, decided): MAPPING_* errors carry `details { mappingId, versionId, line,
+// column }`. The artifact's `mappingVersion { version mapping { id } }` names the version
+// (CR-020); without one the link falls back to `details.mappingId`. Bulk actions name a failing
+// id by `UserError.field = ["ids", "<index>"]` (REQ-API-004, Q-139); an id or `ids.<index>` in
+// the field is accepted too.
 const mappingDetails = z.object({
-  mappingId: z.string().min(1),
+  mappingId: z.string().min(1).optional(),
   line: z.number().int().positive().optional(),
 });
 
-/** "Open mapping" for a MAPPING_* error: `/config/mappings/[id]?line=<n>` where details allow. */
-export function mappingHref(
-  tenant: string,
-  error: { code: string; details?: unknown } | null | undefined,
-): string | undefined {
+export interface MappingErrorArtifact {
+  error?: { code: string; details?: unknown } | null;
+  mappingVersion?: { version: number; mapping: { id: string } } | null;
+}
+
+/**
+ * "Open mapping" for a MAPPING_* error: `/config/mappings/[mappingId]?version=<n>&line=<n>`,
+ * leaving out `version` without a mapping version and `line` when details have none.
+ */
+export function mappingHref(tenant: string, artifact: MappingErrorArtifact): string | undefined {
+  const { error, mappingVersion } = artifact;
   if (!error?.code.startsWith('MAPPING_')) return undefined;
-  const details = mappingDetails.safeParse(error.details);
-  if (!details.success) return undefined;
-  const base = `/t/${tenant}/config/mappings/${encodeURIComponent(details.data.mappingId)}`;
-  return details.data.line === undefined ? base : `${base}?line=${details.data.line}`;
+  const parsed = mappingDetails.safeParse(error.details);
+  const details = parsed.success ? parsed.data : {};
+  const base = mappingVersion
+    ? mappingVersionHref(tenant, mappingVersion.mapping.id, mappingVersion.version)
+    : details.mappingId === undefined
+      ? undefined
+      : configItemHref(tenant, 'mapping', details.mappingId);
+  if (base === undefined || details.line === undefined) return base;
+  return `${base}${base.includes('?') ? '&' : '?'}line=${details.line}`;
 }
 
 export interface UserErrorLike {

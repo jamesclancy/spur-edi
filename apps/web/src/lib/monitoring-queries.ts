@@ -40,6 +40,13 @@ export const ArtifactListQuery = graphql(`
             message
             details
           }
+          mappingVersion {
+            id
+            version
+            mapping {
+              id
+            }
+          }
         }
       }
     }
