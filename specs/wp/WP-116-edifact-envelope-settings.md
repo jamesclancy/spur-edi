@@ -1,6 +1,6 @@
 # WP-116: EDIFACT envelope settings: repetition separator and optional UNB/UNG elements
 Phase: P1 · Packages: packages/domain (`config/envelope.ts`), packages/edi-core (EDIFACT writer), packages/test-fixtures · Depends on: WP-108
-Requirements: REQ-ENV-002 (as amended by Q-172 and Q-173), REQ-ENV-005, REQ-DB-006, REQ-GRM-006, REQ-GRM-007, REQ-GRM-010; Q-172, Q-173 (decided); Q-199 (open)
+Requirements: REQ-ENV-002 (as amended by Q-172 and Q-173), REQ-ENV-005, REQ-DB-006, REQ-GRM-006, REQ-GRM-007, REQ-GRM-010; Q-172, Q-173 (decided); Q-199 (decided)
 
 ## Goal
 Partner envelope profiles can set every optional UNB and UNG element REQ-ENV-002 now names, and an EDIFACT repetition separator. `edifactEnvelopeSettingsSchema` gains the fields, profiles inherit them key by key (REQ-ENV-005), and `writeEdifactInterchange` emits each one when set and leaves it empty otherwise. `edifactHeaderFrom` carries them when it rewrites a parsed interchange, so a passthrough keeps routing addresses, priority, acknowledgement request and agreement id. Passwords never enter stored configuration (REQ-DB-006, Q-199).
@@ -8,7 +8,7 @@ Partner envelope profiles can set every optional UNB and UNG element REQ-ENV-002
 ## Inputs
 - Section 12 REQ-ENV-002 as amended on the `docs-question-decisions` branch (PR #56), REQ-ENV-005; section 7 `envelope_profile.settings`; REQ-DB-006.
 - Q-172 decision: the settings gain an optional repetition separator, used by the writer in place of the version default. Q-173 decision: S002 0008, S003 0014, S005, 0029, 0031, 0032 and UNG 0058 become optional settings; grouping per run of one message type is confirmed.
-- Q-199 (open): passwords are SecretStore references in settings and resolved values in the header; take its conservative reading.
+- Q-199 (decided 2026-12-22): passwords are SecretStore references in settings and resolved values in the header.
 - `packages/domain/src/config/envelope.ts` (`edifactFields`, `edifactParty`), `packages/domain/src/config/secrets.ts` (`withoutSecretKeys`), `packages/edi-core/src/codecs/edifact/index.ts` (`headerSchema`, `writeEdifactInterchange`, `edifactHeaderFrom`, `SPEC-Q-172` and `SPEC-Q-173` markers), the EDIFACT reader's `EdifactParty.routing`.
 
 ## Deliverables
