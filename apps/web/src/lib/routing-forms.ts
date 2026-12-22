@@ -1,0 +1,254 @@
+import type { JsonSchema } from '@spur/ui';
+import type { ConfigRoutesQuery, Editype, RouteInput, RoutingOptionsQuery } from '../gql/graphql';
+
+// Route forms (WP-515, section 13 `RouteInput`) as JSON Schema for SchemaForm. The translation
+// rule forms build on the same choices. Channels, partners, groups, profiles and mappings are chosen by
+// code; the form keys match the input fields so a `UserError.field` path lands on its field
+// (REQ-API-004). Leg order in the form is the leg `seq`.
+
+export type RouteRow = ConfigRoutesQuery['routes'][number];
+
+export interface Choice {
+  id: string;
+  label: string;
+}
+
+/** The choices the route and rule forms offer, each an id with a unique label. */
+export interface RoutingChoices {
+  inChannels: (Choice & { scheduleCron: string | null; timezone: string | null })[];
+  outChannels: Choice[];
+  partners: Choice[];
+  groups: Choice[];
+  envelopeProfiles: Choice[];
+  mappings: Choice[];
+  mappingVersions: Choice[];
+}
+
+export const EDITYPES: readonly Editype[] = [
+  'EDIFACT',
+  'X12',
+  'XML',
+  'JSON',
+  'CSV',
+  'FIXED',
+  'RAW',
+];
+
+/** The `RoutingOptions` query result as form choices; groups come from their members. */
+export function routingChoices(data: RoutingOptionsQuery): RoutingChoices {
+  const partners = data.partners.edges.map((e) => e.node);
+  const groups = new Map<string, Choice>();
+  for (const p of partners) for (const g of p.groups) groups.set(g.id, { id: g.id, label: g.code });
+  const byCode = (a: Choice, b: Choice) => a.label.localeCompare(b.label);
+  return {
+    inChannels: data.channels
+      .filter((c) => c.direction === 'IN')
+      .map((c) => ({
+        id: c.id,
+        label: c.code,
+        scheduleCron: c.scheduleCron ?? null,
+        timezone: c.timezone ?? null,
+      })),
+    outChannels: data.channels
+      .filter((c) => c.direction === 'OUT')
+      .map((c) => ({ id: c.id, label: c.code })),
+    partners: partners.map((p) => ({ id: p.id, label: p.code })),
+    groups: [...groups.values()].sort(byCode),
+    envelopeProfiles: partners.flatMap((p) =>
+      p.envelopeProfiles.map((e) => ({ id: e.id, label: `${p.code} ${e.editype}` })),
+    ),
+    mappings: data.mappings.map((m) => ({ id: m.id, label: m.code })),
+    mappingVersions: data.mappings.flatMap((m) =>
+      m.versions.map((v) => ({ id: v.id, label: `${m.code} v${v.version}` })),
+    ),
+  };
+}
+
+export const text = (title: string, extra: Partial<JsonSchema> = {}): JsonSchema => ({
+  type: 'string',
+  minLength: 1,
+  title,
+  ...extra,
+});
+export const pick = (title: string, choices: Choice[], description?: string): JsonSchema => ({
+  enum: choices.map((c) => c.label),
+  title,
+  description,
+});
+export const editype = (description?: string): JsonSchema => ({
+  enum: [...EDITYPES],
+  title: 'Editype',
+  description,
+});
+
+const MERGE_POLICY: JsonSchema = {
+  title: 'Merge policy',
+  description: 'How documents for the same partner are merged into one outbound file.',
+  oneOf: [
+    { type: 'object', properties: { kind: { const: 'none' } }, required: ['kind'] },
+    { type: 'object', properties: { kind: { const: 'per-run' } }, required: ['kind'] },
+    {
+      type: 'object',
+      properties: {
+        kind: { const: 'window' },
+        windowSeconds: { type: 'integer', minimum: 1, maximum: 86_400, title: 'Window seconds' },
+      },
+      required: ['kind', 'windowSeconds'],
+    },
+  ],
+};
+
+/** Section 13 `RouteInput` with ordered inbound and outbound legs. */
+export function routeFormSchema(c: RoutingChoices): JsonSchema {
+  return {
+    type: 'object',
+    properties: {
+      code: text('Code', { maxLength: 64 }),
+      name: text('Name', { maxLength: 200 }),
+      mode: { enum: ['TRANSLATE', 'PASSTHROUGH'], default: 'TRANSLATE', title: 'Mode' },
+      active: { type: 'boolean', default: true, title: 'Active' },
+      inbound: {
+        type: 'array',
+        title: 'Inbound legs',
+        description: 'Tried in order; the schedule comes from the inbound channel.',
+        items: {
+          type: 'object',
+          properties: {
+            channelId: pick('Channel', c.inChannels),
+            editype: editype('Not set means auto-detect.'),
+            messageType: text('Message type'),
+            fixedFromPartnerId: pick('Fixed from partner', c.partners),
+            fixedToPartnerId: pick('Fixed to partner', c.partners),
+            unknownPartnerPolicy: {
+              enum: ['ERROR', 'ACCEPT'],
+              default: 'ERROR',
+              title: 'Unknown partner policy',
+            },
+          },
+          required: ['channelId', 'unknownPartnerPolicy'],
+        },
+      },
+      outbound: {
+        type: 'array',
+        title: 'Outbound legs',
+        items: {
+          type: 'object',
+          properties: {
+            channelId: pick('Channel', c.outChannels),
+            editype: editype(),
+            messageType: text('Message type'),
+            toPartnerId: pick('To partner', c.partners),
+            toGroupId: pick('To group', c.groups),
+            testIndicator: { type: 'boolean', title: 'Test indicator' },
+            envelopeProfileId: pick('Envelope profile', c.envelopeProfiles),
+            mergePolicy: MERGE_POLICY,
+          },
+          required: ['channelId', 'mergePolicy'],
+        },
+      },
+      settings: {
+        type: 'object',
+        title: 'Settings',
+        description: 'Route settings as JSON.',
+      },
+    },
+    required: ['code', 'name', 'mode', 'inbound', 'outbound'],
+  };
+}
+
+export const labelOf = (choices: Choice[], id: string | null | undefined) =>
+  id ? choices.find((c) => c.id === id)?.label : undefined;
+export const idOf = (choices: Choice[], label: unknown) =>
+  typeof label === 'string' ? (choices.find((c) => c.label === label)?.id ?? null) : null;
+export const defined = (o: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null));
+
+/** A stored route as values for `routeFormSchema`. */
+export function routeFormValues(r: RouteRow, c: RoutingChoices): Record<string, unknown> {
+  const byId = <T extends { seq: number }>(legs: readonly T[]) =>
+    [...legs].sort((a, b) => a.seq - b.seq);
+  return defined({
+    code: r.code,
+    name: r.name,
+    mode: r.mode,
+    active: r.active,
+    settings: r.settings,
+    inbound: byId(r.inbound).map((l) =>
+      defined({
+        channelId: labelOf(c.inChannels, l.channel.id),
+        editype: l.editype,
+        messageType: l.messageType,
+        fixedFromPartnerId: labelOf(c.partners, l.fixedFromPartner?.id),
+        fixedToPartnerId: labelOf(c.partners, l.fixedToPartner?.id),
+        unknownPartnerPolicy: l.unknownPartnerPolicy,
+      }),
+    ),
+    outbound: byId(r.outbound).map((l) =>
+      defined({
+        channelId: labelOf(c.outChannels, l.channel.id),
+        editype: l.editype,
+        messageType: l.messageType,
+        toPartnerId: labelOf(c.partners, l.toPartner?.id),
+        toGroupId: labelOf(c.groups, l.toGroup?.id),
+        testIndicator: l.testIndicator,
+        envelopeProfileId: labelOf(c.envelopeProfiles, l.envelopeProfile?.id),
+        mergePolicy: l.mergePolicy,
+      }),
+    ),
+  });
+}
+
+export type Values = Record<string, unknown>;
+const rows = (v: unknown): Values[] => (Array.isArray(v) ? (v as Values[]) : []);
+export const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null);
+
+/** Form values as a `RouteInput`; codes become ids and each leg's position its `seq`. */
+export function routeInput(values: Values, c: RoutingChoices, id?: string): RouteInput {
+  return {
+    id,
+    code: String(values.code ?? ''),
+    name: String(values.name ?? ''),
+    mode: values.mode === 'PASSTHROUGH' ? 'PASSTHROUGH' : 'TRANSLATE',
+    active: values.active !== false,
+    settings: values.settings ?? {},
+    inbound: rows(values.inbound).map((l, seq) => ({
+      channelId: idOf(c.inChannels, l.channelId) ?? '',
+      editype: (str(l.editype) as Editype | null) ?? null,
+      messageType: str(l.messageType),
+      fixedFromPartnerId: idOf(c.partners, l.fixedFromPartnerId),
+      fixedToPartnerId: idOf(c.partners, l.fixedToPartnerId),
+      unknownPartnerPolicy: l.unknownPartnerPolicy === 'ACCEPT' ? 'ACCEPT' : 'ERROR',
+      seq,
+    })),
+    outbound: rows(values.outbound).map((l, seq) => ({
+      channelId: idOf(c.outChannels, l.channelId) ?? '',
+      editype: (str(l.editype) as Editype | null) ?? null,
+      messageType: str(l.messageType),
+      toPartnerId: idOf(c.partners, l.toPartnerId),
+      toGroupId: idOf(c.groups, l.toGroupId),
+      testIndicator: typeof l.testIndicator === 'boolean' ? l.testIndicator : null,
+      envelopeProfileId: idOf(c.envelopeProfiles, l.envelopeProfileId),
+      mergePolicy: l.mergePolicy ?? { kind: 'none' },
+      seq,
+    })),
+  };
+}
+
+/** A merge policy as one line: `none`, `per-run` or `window 300 s`. */
+export function mergePolicyText(policy: unknown): string {
+  const p = policy as { kind?: unknown; windowSeconds?: unknown } | null;
+  if (p?.kind === 'window') return `window ${String(p.windowSeconds)} s`;
+  return typeof p?.kind === 'string' ? p.kind : '';
+}
+
+/** The schedule of a route's inbound channels: cron and time zone, or event-driven. */
+export function routeSchedule(r: RouteRow): string {
+  const legs = [...r.inbound].sort((a, b) => a.seq - b.seq);
+  return legs
+    .map((l) =>
+      l.channel.scheduleCron
+        ? `${l.channel.code}: ${l.channel.scheduleCron} (${l.channel.timezone ?? 'UTC'})`
+        : `${l.channel.code}: on arrival`,
+    )
+    .join('; ');
+}
