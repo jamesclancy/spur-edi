@@ -25,13 +25,18 @@ const limitErrors = new Map(
  * Operations still over the default limit, each with its follow-up. An entry fails the test once
  * its operation fits, so it is removed when it is fixed.
  */
-const KNOWN_OVER: Record<string, string> = {
-  RoutingOptions: 'Routes screen choices: plain lists under partners(first: 200)',
-};
+const KNOWN_OVER: Record<string, string> = {};
 
 describe('REQ-API-007 console operations fit the default depth and cost limits', () => {
   it.each(['ConfigPartners', 'ConfigPartnerGroups'])(
     'REQ-API-007 Q-179 Q-193 the Partners screen operation %s is within the limits',
+    (name) => {
+      expect(limitErrors.get(name)).toEqual([]);
+    },
+  );
+
+  it.each(['RoutingOptions', 'RoutingPartners'])(
+    'REQ-API-007 Q-193 the route and rule form choices operation %s is within the limits',
     (name) => {
       expect(limitErrors.get(name)).toEqual([]);
     },
