@@ -10,7 +10,7 @@ A pure generator turns a resolved grammar into TypeScript declarations that augm
 - Section 9 (paths, field addresses, documentation properties), REQ-GRM-013, 015 to 018.
 - WP-102: `resolveGrammar`, `grammarSource`, `ResolvedGrammar` with `DocProvenance` (the layer each documentation key came from). WP-111: the D96A pack in `packages/grammar-packs/edifact/D96A`.
 - WP-007 test `packages/mapping-sdk/test/typed-paths/augmented.ts`: the hand-written stand-in this generator replaces; it lists relative paths (`QTY`) in `paths`.
-- WP-511 relies on: a pure generator runnable in the browser on grammar bodies, with JSDoc. Open: Q-230 (hover and completion documentation).
+- WP-511 relies on: a pure generator runnable in the browser on grammar bodies, with JSDoc. Decided (2026-12-22): Q-230. Hover and completion text comes from the exported lookup, which WP-511's Monaco providers use; the WP-206 minimum "hover shows grammar documentation" is met through it.
 
 ## Deliverables
 - `packages/grammar/src/typegen/` (no I/O, no Node built-ins; REQ-CON-002), exported from `@spur/grammar`:

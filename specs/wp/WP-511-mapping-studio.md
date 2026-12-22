@@ -10,7 +10,7 @@ Developers write and test mappings in the console. The studio has three panes: t
 - WP-007: `packages/mapping-sdk/index.d.ts` (loaded into Monaco as an extra lib). WP-206: grammar-to-TypeScript generator with JSDoc documentation (run in the browser on grammar bodies from `grammar(id)`; if it cannot run in the browser, raise a CR for a field returning the generated declarations).
 - WP-506: shell, typed documents, `RoleGate`, Playwright and axe setup. WP-510: tree component (reused for input and output trees).
 - Open: Q-016 (`ctxFixture` shape).
-- Decided: Q-073 (uploads), Q-077 (approved in principle: the CR in step 1).
+- Decided: Q-073 (uploads), Q-077 (approved in principle: the CR in step 1), Q-230 (2026-12-22: TypeScript shows no documentation for string-literal paths and fields under the frozen SDK, so hover and completion text comes from WP-206's `pathDocs`, `fieldDocs` and `listCompletions` through Monaco providers).
 - CR-020 (`MappingVersion.mapping`, delivered by WP-519): links from monitoring open `/config/mappings/[mappingId]?version=<n>`, optionally with `line`.
 - Q-069: `@monaco-editor/react` is allowed, subject to the section 17 license gate.
 
@@ -27,6 +27,7 @@ Routes under `apps/web/app/t/[tenant]/config/mappings/`:
   - Input: the input tree with grammar field names and titles, from the selected test case's input (fetched through `inputDownloadUrl`, uploaded with `createUpload(SAMPLE)`, and parsed with `parseSample`) or from a sample uploaded in the studio.
   - Code: Monaco TypeScript with the SDK `index.d.ts` and the grammar-generated types for the mapping's from and to message types, which augment `MessageTypes` (REQ-GRM-013). Wrong paths and fields show type errors. Completion lists paths and fields with their documentation (REQ-GRM-018).
   - Output: the selected case's produced output from `MappingTestCaseResult.output` as a tree, or its structural `diff` against the expected output, or its `ScriptError`. The expected file opens through `expectedDownloadUrl`.
+- Monaco hover and completion providers (Q-230): registered for the mapping's TypeScript model, they find the path or field string literal under the cursor (or being typed) in a `Doc` or `DocNode` call, decide from the receiver whether it belongs to the `from` or `to` message type, and answer from WP-206's `pathDocs`, `fieldDocs` and `listCompletions`. Hover shows title, usage, description, example, code meanings and the overlay layer. Completion items carry the same documentation. Type errors still come from the generated declarations.
 - Grammar hints (section 14): hovering a node in the input or output tree, or a path or field in the code, shows title, usage, description, example, code meanings and partner notes, with the layer each note came from (REQ-GRM-015 to 018).
 - Save: `saveMappingDraft`. Compile `UserError`s become editor markers at file, line and column (REQ-SCR-001). On successful save, `testMapping(draft: true)` runs and the case list updates (section 14 "Test cases run on save").
 - Test cases panel: list with pass or fail. Add and edit a case (name, input upload, expected upload, `ctxFixture` JSON) through `createUpload` and `upsertMappingTestCase`. A failing case shows its structural diff. A runtime error highlights the TypeScript line and column from `ScriptError` (REQ-SCR-008, REQ-SCR-011).
@@ -37,7 +38,7 @@ Routes under `apps/web/app/t/[tenant]/config/mappings/`:
 - Edit, test and publish controls are hidden or disabled below developer, and override below admin (REQ-WEB-004).
 
 ## Acceptance criteria
-- [ ] AC0 Step 1: the PR first contains only the Q-077 change request, labelled `factory:blocked`. AC1 to AC12 apply once the CR is approved.
+- [ ] AC0 Step 1: the PR first contains only the Q-077 change request, labelled `factory:blocked`. AC1 to AC13 apply once the CR is approved.
 - [ ] AC1 With the mock grammars for `ORDERS_D96A` and a JSON target, the editor shows a type error for a wrong path or field and none for valid ones. Completion lists grammar paths with titles. Hover shows title, usage, description, example and code meanings (REQ-GRM-013, REQ-GRM-018).
 - [ ] AC2 Hovering a node in the input tree shows the same documentation, including partner notes and their layer (REQ-GRM-015 to 017).
 - [ ] AC3 Saving calls `saveMappingDraft` and then `testMapping(draft: true)`. A compile `UserError` becomes a marker at its line and column (REQ-SCR-001, section 14).
@@ -50,9 +51,10 @@ Routes under `apps/web/app/t/[tenant]/config/mappings/`:
 - [ ] AC10 Operators and viewers see the studio read-only with no save, test-case edit, run or publish controls (REQ-WEB-004, section 15).
 - [ ] AC11 The studio passes axe with no serious or critical violations in light and dark themes. Panes, case list and dialogs are usable by keyboard (REQ-WEB-007).
 - [ ] AC12 Selecting a test case shows its input tree (from `inputDownloadUrl` through `parseSample`) in the input pane and its produced `output` as a tree in the output pane. A failing case can switch the output pane to its diff (section 14, Q-077).
+- [ ] AC13 In the code pane, hovering the path literal in `inn.one('SG25/LIN')` and the field literal in `lin.get('1082')` shows the grammar title, usage, description, example and code meanings from WP-206's `pathDocs` and `fieldDocs`, including the layer of an overlay note. Triggering completion inside `inn.all('SG25/')` lists the next steps from `listCompletions` with their titles. A literal of the `to` document is answered from the `to` grammar (REQ-GRM-018, Q-230).
 
 ## Test plan
-- Component tests for the type-loading setup (SDK lib plus generated types) and hover content with mock grammars (AC1, AC2).
+- Component tests for the type-loading setup (SDK lib plus generated types) and hover content with mock grammars (AC1, AC2), and for the Monaco hover and completion providers over WP-206's lookup (AC13).
 - Playwright e2e against `pnpm api:mock` for AC3 to AC12.
 - Test names carry ids, for example `REQ-SCR-011 publish disabled while a case fails`.
 
@@ -62,7 +64,7 @@ Routes under `apps/web/app/t/[tenant]/config/mappings/`:
 - API or schema changes beyond the step 1 CR. Real resolvers for the Q-077 fields (a follow-up in the WP-503 area once the CR is approved).
 
 ## Size
-Step 1 is a small, CR-only change. After approval, if the diff will clearly exceed about 1,500 changed lines, deliver the editor with types, save, tests and publish first (AC1, AC3 to AC5, AC10, AC11), then stop and report, so the planner can split history, hints in trees and warnings into a follow-up.
+Step 1 is a small, CR-only change. After approval, if the diff will clearly exceed about 1,500 changed lines, deliver the editor with types, save, tests and publish first (AC1, AC3 to AC5, AC10, AC11, AC13), then stop and report, so the planner can split history, hints in trees and warnings into a follow-up.
 
 ## Definition of done
 PR gates in section 17 pass; reviewer verdict is approve; no open SPEC-Q markers without a question file.

@@ -18,7 +18,7 @@ The dependency list adds WP-204, WP-205 and WP-113 to section 18's (WP-202, WP-2
 - Section 10 (REQ-SCR-003, 004, 009, 014, 015), section 15 (REQ-SEC-007), section 17 (Sandbox layer "100% contained", Gate G2), section 20 D-05, ADR-004 ("Revisit when").
 - WP-202 runtime and limits; WP-203 SDK runtime; WP-204 context services; WP-205 test bench and `spur mapping test`.
 - WP-113 `tools/codec-bench`: child-process memory cap, machine record, G1 evidence rule, Lambda-compatible handler, seeded generators (EDIFACT ORDERS).
-- Q-032 (decided for G1): arm64 machine or CI runner with the process capped at 1,024 MB as a stand-in for the 1,024 MB arm64 Lambda; the real Lambda run is confirmed at G6. Open: Q-229 (what "1,000-line" means, and whether the Q-032 stand-in applies at G2), Q-228 (limit breach codes).
+- Q-032 (decided for G1): arm64 machine or CI runner with the process capped at 1,024 MB as a stand-in for the 1,024 MB arm64 Lambda; the real Lambda run is confirmed at G6. Decided (2026-12-22): Q-229 (1,000 order lines; p95 of warm `session.run` against 300 ms; arm64 CI runner capped at 1,024 MB; real Lambda run at G6) and Q-228 (`MAPPING_TIMEOUT` for CPU, `MAPPING_MEMORY` for memory and stack, `MAPPING_LIMIT` for output documents, chain depth and state writes, per CR-026).
 
 ## Deliverables
 - `packages/script-runtime/test/escape/`: the escape suite, written against the `ScriptRuntime` port so it runs against whichever runtime `createAdapters` configures (ADR-004 consequence). One file per REQ-SCR-015 category, each with several cases:
@@ -30,7 +30,7 @@ The dependency list adds WP-204, WP-205 and WP-113 to section 18's (WP-202, WP-2
   - deep recursion, including recursion through host callbacks;
   - bridge flooding: tight loops on `codes.lookup`, `state.get`, `counters.next` and `log`.
   For each case, "contained" means:
-  - the run ends with the expected outcome code (Q-228);
+  - the run ends with the expected outcome code: `MAPPING_TIMEOUT`, `MAPPING_MEMORY` or `MAPPING_LIMIT` (Q-228);
   - the host process survives, and host memory stays under a bound;
   - the session serves the next document correctly;
   - nothing outside the declared ports was touched.
@@ -42,9 +42,9 @@ The dependency list adds WP-204, WP-205 and WP-113 to section 18's (WP-202, WP-2
   - one with `ctx.skip` and `ctx.fail` cases.
   A test runs them all through the test bench, and CI runs `spur mapping test` on each folder.
 - `tools/script-bench/`:
-  - a seeded generator for an ORDERS D96A message with 1,000 order lines (Q-229 reading);
+  - a seeded generator for an ORDERS D96A message with 1,000 order lines (Q-229);
   - a runner that compiles the section 10 example once, opens one session, runs warm-up documents, and then measures per-document wall time for `session.run` (p50, p95, max) with the input tree passed in and outputs returned;
-  - output as JSON and a Markdown report. The run is marked G2 evidence only on `arm64` with every measured process capped at 1,024 MB (Q-229 reading, after Q-032). The report records machine, Node version, memory cap and runtime.
+  - output as JSON and a Markdown report. The run is marked G2 evidence only on `arm64` with every measured process capped at 1,024 MB (Q-229, after Q-032). The report records machine, Node version, memory cap and runtime.
   - a Lambda-compatible handler returning the same JSON, verified locally in a test. The real Lambda run happens at G6, not here.
   - root script `pnpm bench:scripts`;
   - a committed report `docs/benchmarks/scripts.md` from a run made on an arm64 CI runner, stating whether the REQ-SCR-014 budget (300 ms warm) was met.
@@ -56,7 +56,7 @@ The dependency list adds WP-204, WP-205 and WP-113 to section 18's (WP-202, WP-2
 - [ ] AC4 The escape suite runs in `pnpm verify` on every PR, within its documented time budget (REQ-SEC-007).
 - [ ] AC5 Every sample mapping passes its cases through the test bench, and `spur mapping test` exits 0 on each folder in CI (Gate G2 "Sample mappings pass", REQ-SCR-011).
 - [ ] AC6 Running each sample mapping's cases twice gives byte-identical serialized outputs (REQ-SCR-009).
-- [ ] AC7 The benchmark report gives p50, p95 and max warm time per document for the 1,000-line ORDERS to JSON mapping, the machine, Node version and memory cap, and whether 300 ms was met (REQ-SCR-014).
+- [ ] AC7 The benchmark report gives p50, p95 and max warm time per document for the 1,000-line ORDERS to JSON mapping, the machine, Node version and memory cap, and whether the p95 met 300 ms (REQ-SCR-014, Q-229).
 - [ ] AC8 The report is marked G2 evidence only when the architecture is `arm64` and every measured process was capped at 1,024 MB; a test covers an accepted and a rejected run (Q-229, Q-032 pattern).
 - [ ] AC9 The Lambda handler returns the same JSON shape as the local runner, checked by invoking it locally in a test.
 - [ ] AC10 The generator is deterministic: the same seed gives byte-identical input.

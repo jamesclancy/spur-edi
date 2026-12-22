@@ -11,7 +11,7 @@ Requirements: REQ-SCR-001, REQ-SCR-008 (source-map resolution), REQ-SEC-007 (1 M
 - `packages/mapping-sdk/index.d.ts` (frozen, WP-007) and its package version.
 - WP-004: `SpurError`, codes `MAPPING_ERROR`, `CONFIG_INVALID` and `INTERNAL` in `packages/domain/src/errors.ts`.
 - Q-217 point 8: `sourceHash` is the SHA-256 of the mapping source.
-- Open: Q-226 (where `@lib/*` modules come from).
+- Decided: Q-226 (2026-12-22): `@lib/*` modules are an in-memory map the caller passes; the CLI supplies them from `lib/`, the API passes none, and storage waits for a later CR.
 
 ## Deliverables
 - `packages/script-runtime/` scaffold: `package.json` (`@spur/script-runtime`, MIT, ESM), `tsconfig`, `vitest.config.ts` at the 80% threshold (section 17), README.
