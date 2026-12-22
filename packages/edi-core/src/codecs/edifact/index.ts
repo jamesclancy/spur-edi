@@ -1,0 +1,449 @@
+// The UN/EDIFACT codec (WP-108) behind `EditypeCodec` (REQ-GRM-014): UNA detection, release
+// character, UNB/UNZ and optional UNG/UNE envelopes, UNH..UNT documents with byte ranges, count
+// and reference checks (REQ-GRM-007), and a writer that fills counts and escapes separators
+// (REQ-GRM-010). Built from the UNECE UN/EDIFACT syntax rules (ISO 9735) only.
+import { edifactEnvelopeSettingsSchema, SpurError } from '@spur/domain';
+import type { EffectiveGrammar } from '@spur/grammar';
+import { z } from 'zod';
+import { resolveCharset } from '../../charset/index.ts';
+import type {
+  CodecGrammar,
+  DocumentBoundary,
+  EditypeCodec,
+  TokenizeResult,
+  WriteResult,
+} from '../../codec.ts';
+import type { Issue } from '../../issues/index.ts';
+import {
+  type RecordToken,
+  type SourcePositions,
+  TreeBuilder,
+} from '../../structure/tree-builder.ts';
+import type { Node } from '../../tree/types.ts';
+import {
+  type EdifactInterchangeInfo,
+  type EdifactParty,
+  ENVELOPE_RECORDS,
+  ENVELOPE_TAGS,
+  EnvelopeChecker,
+} from './envelope.ts';
+import { decodeInput, syntaxCharset } from './input.ts';
+import { IssueLog } from './issue-log.ts';
+import { RecordMapper } from './records.ts';
+import { type RawSegment, scanSegments } from './scanner.ts';
+import {
+  defaultSeparators,
+  EDIFACT_DEFAULT_SEPARATORS,
+  EDIFACT_LIMITS,
+  formatUna,
+  grammarMark,
+  grammarSeparators,
+  parseUna,
+  sameSeparators,
+  used,
+  withOptional,
+} from './syntax.ts';
+import { type Elements, MessageWriter, SegmentWriter } from './writer.ts';
+
+export type {
+  EdifactEnvelope,
+  EdifactGroupEnvelope,
+  EdifactInterchangeInfo,
+  EdifactParty,
+} from './envelope.ts';
+export { MAX_EDIFACT_ISSUES } from './issue-log.ts';
+export {
+  EDIFACT_DEFAULT_SEPARATORS,
+  EDIFACT_LIMITS,
+  type EdifactDecimalMark,
+  type EdifactSeparators,
+} from './syntax.ts';
+
+/** What the EDIFACT tokenizer returns: the contract's result plus every message boundary. */
+export interface EdifactTokenizeResult extends TokenizeResult {
+  readonly interchanges?: readonly EdifactInterchangeInfo[];
+  /** Every message from its UNH in input order, whether or not it sits in an interchange. */
+  readonly messages: readonly DocumentBoundary[];
+}
+
+// SPEC-Q-198
+/**
+ * Heap bytes the envelope checker may keep for an input of `bytes`: as much again as the input,
+ * and at least 1 MiB, so with the decoded text peak memory stays under four times the input
+ * (REQ-GRM-005) while ordinary messages of 128 bytes or more always fit.
+ */
+function envelopeBudget(bytes: number): number {
+  return Math.max(EDIFACT_ENVELOPE_FLOOR, bytes);
+}
+
+const EDIFACT_ENVELOPE_FLOOR = 1_048_576;
+
+/**
+ * Tokenizes EDIFACT bytes. Input starting with UNA or UNB is an interchange: the separators come
+ * from the UNA or the syntax defaults and the charset from the UNB syntax identifier. Anything
+ * else is a bare message (one `document` artifact's byte range), read with the grammar's
+ * separators and charset. Records are the message segments (UNH..UNT), produced lazily; the
+ * envelope pass runs first, so `interchanges` and envelope issues are ready on return.
+ */
+export function tokenizeEdifact(input: Uint8Array, grammar: CodecGrammar): EdifactTokenizeResult {
+  const log = new IssueLog();
+  const decoded = decodeInput(input, grammar, log.issues);
+  const initial = decoded.interchange ? EDIFACT_DEFAULT_SEPARATORS : grammarSeparators(grammar);
+  const checker = new EnvelopeChecker(
+    grammar.grammar,
+    log,
+    decoded.syntaxId,
+    envelopeBudget(input.length),
+  );
+  const max = EDIFACT_LIMITS.maxRecords(grammar);
+  let count = 0;
+  // Records and the interchange and group headers count against the record cap, and what the
+  // envelope checker keeps against its budget. Past either, the envelope checks go on but nothing
+  // more is collected and no further record is read.
+  let stop = Number.POSITIVE_INFINITY;
+  const halt = (seg: RawSegment, message: string): void => {
+    stop = seg.number;
+    checker.collecting = false;
+    log.keep({
+      code: 'PARSE_SYNTAX',
+      severity: 'error',
+      message,
+      segment: seg.number,
+      offset: seg.offset,
+    });
+  };
+  for (const seg of scanSegments(decoded, initial, log, true)) {
+    const counted = !ENVELOPE_TAGS.has(seg.tag) || seg.tag === 'UNB' || seg.tag === 'UNG';
+    if (counted && ++count === max + 1 && stop === Number.POSITIVE_INFINITY) {
+      halt(seg, `The input has more than ${max} records; the rest is not read`);
+    }
+    checker.push(seg);
+    if (checker.full === seg && stop === Number.POSITIVE_INFINITY) {
+      halt(
+        seg,
+        'The input has more interchanges, groups and messages than its size allows; the rest is not read',
+      );
+    }
+  }
+  checker.finish();
+  const mapper = new RecordMapper(grammar.grammar, log, grammarMark(grammar));
+  function* records(): Generator<RecordToken> {
+    // Syntax issues were reported by the envelope pass.
+    for (const seg of scanSegments(decoded, initial)) {
+      if (seg.number >= stop) return;
+      if (!ENVELOPE_TAGS.has(seg.tag)) yield mapper.map(seg);
+    }
+  }
+  return {
+    records: records(),
+    issues: log.issues,
+    messages: checker.messages,
+    ...(decoded.interchange ? { interchanges: checker.interchanges } : {}),
+  };
+}
+
+/** One message of an interchange, with its tree built by the shared structure engine. */
+export interface EdifactParsedDocument {
+  readonly tree: Node;
+  /** Structure issues of this message (`PARSE_STRUCTURE`). */
+  readonly issues: Issue[];
+  readonly positions: SourcePositions;
+  /** The message's byte range, type and reference; absent for records before any UNH. */
+  readonly boundary?: DocumentBoundary;
+}
+
+export interface EdifactParseResult {
+  readonly interchanges: readonly EdifactInterchangeInfo[];
+  readonly documents: readonly EdifactParsedDocument[];
+  /** Tokenizer and envelope issues: `PARSE_SYNTAX`, `PARSE_STRUCTURE`, `ENVELOPE_INVALID`. */
+  readonly issues: Issue[];
+}
+
+/** An interchange whose message trees are built one at a time, as they are read. */
+export interface EdifactParseStream {
+  readonly interchanges: readonly EdifactInterchangeInfo[];
+  /** One document per message, built lazily; reading it completes `issues`. */
+  readonly documents: Generator<EdifactParsedDocument>;
+  /** Tokenizer and envelope issues: `PARSE_SYNTAX`, `PARSE_STRUCTURE`, `ENVELOPE_INVALID`. */
+  readonly issues: Issue[];
+}
+
+/**
+ * Parses an interchange into one tree per message (section 8 parse stage), yielding each document
+ * as soon as its tree is built, so only one message tree is held at a time. The envelope pass
+ * runs first: `interchanges` and envelope issues are ready on return.
+ */
+export function streamEdifactInterchange(
+  input: Uint8Array,
+  grammar: EffectiveGrammar,
+): EdifactParseStream {
+  const tokens = tokenizeEdifact(input, grammar);
+  const start = grammar.grammar.envelope?.documentStart ?? 'UNH';
+  function* documents(): Generator<EdifactParsedDocument> {
+    let builder: TreeBuilder | undefined;
+    let boundary: DocumentBoundary | undefined;
+    let started = 0;
+    const done = (b: TreeBuilder): EdifactParsedDocument => {
+      const built = b.finish();
+      return {
+        tree: built.tree,
+        issues: built.issues,
+        positions: built.positions,
+        ...(boundary === undefined ? {} : { boundary }),
+      };
+    };
+    for (const record of tokens.records) {
+      if (record.id === start || builder === undefined) {
+        if (builder !== undefined) yield done(builder);
+        builder = new TreeBuilder(grammar);
+        boundary = record.id === start ? tokens.messages[started++] : undefined;
+      }
+      builder.push(record);
+    }
+    if (builder !== undefined) yield done(builder);
+  }
+  return {
+    interchanges: tokens.interchanges ?? [],
+    documents: documents(),
+    issues: tokens.issues,
+  };
+}
+
+/** Parses an interchange into an array of message trees; see `streamEdifactInterchange`. */
+export function parseEdifactInterchange(
+  input: Uint8Array,
+  grammar: EffectiveGrammar,
+): EdifactParseResult {
+  const stream = streamEdifactInterchange(input, grammar);
+  const documents = [...stream.documents];
+  return { interchanges: stream.interchanges, documents, issues: stream.issues };
+}
+
+/** A resolved EDIFACT envelope profile (REQ-ENV-002). */
+export type EdifactEnvelopeSettings = z.infer<typeof edifactEnvelopeSettingsSchema>;
+
+const reference = z.string().min(1).max(14);
+
+const headerSchema = z.strictObject({
+  settings: edifactEnvelopeSettingsSchema,
+  /** Interchange control reference (UNB/UNZ 0020), allocated by WP-306. */
+  reference,
+  /** S004 0017: YYMMDD, or CCYYMMDD for syntax version 4, from the Clock port. */
+  date: z.string().regex(/^(?:\d{2})?\d{6}$/),
+  /** S004 0019: HHMM. */
+  time: z.string().regex(/^\d{4}$/),
+  /** Repetition separator; defaults to `*` for syntax version 4 and none before. */
+  repetition: z.string().length(1).optional(),
+  /** UNG/UNE 0048 per group, in order; defaults to 1, 2, ... */
+  groupReferences: z.array(reference).optional(),
+});
+
+/** Envelope header values for writing an interchange. */
+export type EdifactInterchangeHeader = z.infer<typeof headerSchema>;
+
+export interface EdifactDocumentInput {
+  readonly tree: Node;
+  readonly grammar: CodecGrammar;
+}
+
+const UNB_FIELDS = (ENVELOPE_RECORDS.UNB?.fields ?? []).map((f) => f.id);
+const UNG_FIELDS = (ENVELOPE_RECORDS.UNG?.fields ?? []).map((f) => f.id);
+
+function configError(message: string, details: Record<string, unknown> = {}): SpurError {
+  return new SpurError('CONFIG_INVALID', message, { details });
+}
+
+const partyComponents = (p: { id: string; qualifier?: string | undefined }): string[] => [
+  p.id,
+  p.qualifier ?? '',
+];
+
+/**
+ * Writes documents as one interchange from envelope header values (REQ-ENV-002): UNA per the
+ * emission option, UNB, optional UNG/UNE around each run of messages of one type, the messages
+ * with UNT counts, and UNZ. Counts are filled (REQ-GRM-010); the charset is the syntax
+ * identifier's, and characters outside it are `FIELD_INVALID` (REQ-GRM-009). An invalid header
+ * throws `CONFIG_INVALID`.
+ */
+export function writeEdifactInterchange(
+  documents: readonly EdifactDocumentInput[],
+  header: EdifactInterchangeHeader,
+): WriteResult {
+  const parsed = headerSchema.safeParse(header);
+  if (!parsed.success) {
+    throw configError('Invalid EDIFACT interchange header', {
+      issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), code: i.code })),
+    });
+  }
+  const h = parsed.data;
+  const s = h.settings;
+  const d = defaultSeparators(s.syntaxVersion);
+  const seps = withOptional(
+    {
+      component: s.separators?.component ?? d.component,
+      element: s.separators?.element ?? d.element,
+      decimal: s.separators?.decimal ?? d.decimal,
+      segment: s.separators?.segment ?? d.segment,
+    },
+    s.separators === undefined ? d.release : used(s.separators.release),
+    h.repetition ?? d.repetition,
+  );
+  if (parseUna(formatUna(seps).slice(3)) === undefined) {
+    throw configError('EDIFACT separators must be distinct');
+  }
+  const nonDefault = !sameSeparators(seps, d);
+  if (s.unaEmission === 'never' && nonDefault) {
+    throw configError('UNA emission never needs the default separators of the syntax version');
+  }
+  const charset = syntaxCharset(s.syntaxIdentifier);
+  if (charset === undefined) {
+    throw configError('Unsupported EDIFACT syntax identifier', {
+      syntaxIdentifier: s.syntaxIdentifier,
+    });
+  }
+  const writer = new SegmentWriter(seps, charset);
+  const emit = s.unaEmission === 'always' || (s.unaEmission === 'when-non-default' && nonDefault);
+  let text = emit ? formatUna(seps) : '';
+  const unb: Elements = [
+    [[s.syntaxIdentifier, s.syntaxVersion]],
+    [partyComponents(s.sender)],
+    [partyComponents(s.recipient)],
+    [[h.date, h.time]],
+    [[h.reference]],
+    [],
+    [[s.applicationReference ?? '']],
+    [],
+    [],
+    [],
+    [[s.testIndicator ? '1' : '']],
+  ];
+  text += writer.segment('UNB', unb, { recordId: 'UNB', nodePath: 'UNB[1]' }, UNB_FIELDS);
+  const runs = s.groups === undefined ? [documents] : runsByType(documents);
+  runs.forEach((run, i) => {
+    const ref = h.groupReferences?.[i] ?? String(i + 1);
+    const at = (rec: string) => ({ recordId: rec, nodePath: `${rec}[${i + 1}]` });
+    if (s.groups !== undefined) {
+      const id = messageId(run[0]?.tree);
+      const ung: Elements = [
+        [[id['0065'] ?? '']],
+        [partyComponents(s.groups.sender)],
+        [partyComponents(s.groups.recipient)],
+        [[h.date, h.time]],
+        [[ref]],
+        [[id['0051'] ?? '']],
+        [[id['0052'] ?? '', id['0054'] ?? '', id['0057'] ?? '']],
+      ];
+      text += writer.segment('UNG', ung, at('UNG'), UNG_FIELDS);
+    }
+    for (const doc of run)
+      text += new MessageWriter(doc.grammar.grammar, writer).message(doc.tree).text;
+    if (s.groups !== undefined) {
+      text += writer.segment('UNE', [[[String(run.length)]], [[ref]]], at('UNE'), ['0060', '0048']);
+    }
+  });
+  const count = s.groups === undefined ? documents.length : runs.length;
+  text += writer.segment(
+    'UNZ',
+    [[[String(count)]], [[h.reference]]],
+    { recordId: 'UNZ', nodePath: 'UNZ[1]' },
+    ['0036', '0020'],
+  );
+  return { bytes: writer.encode(text), issues: writer.issues };
+}
+
+/** The UNH S009 message identifier of a tree. */
+function messageId(tree: Node | undefined): Readonly<Record<string, string>> {
+  const value = tree?.c?.find((n) => n.rec === 'UNH')?.f.S009;
+  return typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
+
+// SPEC-Q-173
+/** Consecutive documents of one message type, each run becoming a functional group. */
+function runsByType(documents: readonly EdifactDocumentInput[]): EdifactDocumentInput[][] {
+  const runs: EdifactDocumentInput[][] = [];
+  let last: string | undefined;
+  for (const doc of documents) {
+    const type = messageId(doc.tree)['0065'] ?? '';
+    if (runs.length === 0 || type !== last) runs.push([]);
+    (runs.at(-1) as EdifactDocumentInput[]).push(doc);
+    last = type;
+  }
+  return runs;
+}
+
+const settingsParty = (p: EdifactParty): { id: string; qualifier?: string } => ({
+  id: p.id,
+  ...(p.qualifier === undefined ? {} : { qualifier: p.qualifier }),
+});
+
+// SPEC-Q-173
+/**
+ * Header values that rewrite a parsed interchange as it came: UNA emitted when it had one, the
+ * same separators, parties, references and test indicator. Routing addresses and UNB elements
+ * outside REQ-ENV-002 (S005, 0029, 0031, 0032) are not carried (SPEC-Q-173).
+ */
+export function edifactHeaderFrom(info: EdifactInterchangeInfo): EdifactInterchangeHeader {
+  const e = info.edifact;
+  const group = e.groups[0];
+  const seps = e.separators;
+  return {
+    settings: {
+      editype: 'edifact',
+      unaEmission: e.una ? 'always' : 'never',
+      syntaxIdentifier: e.syntaxIdentifier,
+      // Parsed text, not yet the enum: writeEdifactInterchange validates the header with Zod.
+      syntaxVersion: e.syntaxVersion as EdifactEnvelopeSettings['syntaxVersion'],
+      sender: settingsParty(e.sender),
+      recipient: settingsParty(e.recipient),
+      ...(e.applicationReference === undefined
+        ? {}
+        : { applicationReference: e.applicationReference }),
+      testIndicator: e.testIndicator,
+      ...(group === undefined
+        ? {}
+        : {
+            groups: {
+              sender: settingsParty(group.sender ?? { id: '' }),
+              recipient: settingsParty(group.recipient ?? { id: '' }),
+            },
+          }),
+      ...(e.una
+        ? {
+            separators: {
+              component: seps.component,
+              element: seps.element,
+              decimal: seps.decimal,
+              release: seps.release ?? ' ',
+              segment: seps.segment,
+            },
+          }
+        : {}),
+    },
+    reference: e.reference,
+    date: e.date,
+    time: e.time,
+    ...(seps.repetition === undefined ? {} : { repetition: seps.repetition }),
+    ...(e.groups.length === 0 ? {} : { groupReferences: e.groups.map((g) => g.reference) }),
+  };
+}
+
+/**
+ * The EDIFACT codec. `write` produces one message (UNH..UNT) with the grammar's separators and
+ * charset and the UNT count filled; `writeEdifactInterchange` wraps messages in an envelope.
+ */
+export function createEdifactCodec(): EditypeCodec {
+  return {
+    editype: 'edifact',
+    tokenize: tokenizeEdifact,
+    write(tree: Node, grammar: CodecGrammar): WriteResult {
+      const writer = new SegmentWriter(
+        grammarSeparators(grammar),
+        resolveCharset(grammar.grammar.syntax?.charset),
+      );
+      const text = new MessageWriter(grammar.grammar, writer).message(tree).text;
+      return { bytes: writer.encode(text), issues: writer.issues };
+    },
+  };
+}
+
+export const edifactCodec: EditypeCodec = createEdifactCodec();

@@ -16,6 +16,10 @@ const sources = import.meta.glob('../src/**/*.ts', {
   eager: true,
 });
 
+// WP-103 adds iconv-lite (charsets) and decimal.js (exact decimals), WP-107 saxes (streaming XML),
+// all allowed by ADR-011.
+const ALLOWED = ['@spur/domain', '@spur/grammar', 'decimal.js', 'iconv-lite', 'saxes', 'zod'];
+
 const IMPORT =
   /(?:import|export)\s[^'"]*?from\s+['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
 
@@ -26,14 +30,14 @@ describe('package boundary (AC8)', () => {
       for (const m of source.matchAll(IMPORT)) {
         const specifier = m[1] ?? m[2] ?? '';
         expect(
-          specifier.startsWith('.') || ['@spur/domain', '@spur/grammar', 'zod'].includes(specifier),
+          specifier.startsWith('.') || ALLOWED.includes(specifier),
           `${file} imports ${specifier}`,
         ).toBe(true);
       }
     }
   });
 
-  it('REQ-CON-002 depends only on domain, grammar and zod at runtime', () => {
-    expect(Object.keys(pkg.dependencies).sort()).toEqual(['@spur/domain', '@spur/grammar', 'zod']);
+  it('REQ-CON-002 depends only on domain, grammar, zod, decimal.js, iconv-lite and saxes at runtime', () => {
+    expect(Object.keys(pkg.dependencies).sort()).toEqual(ALLOWED);
   });
 });
