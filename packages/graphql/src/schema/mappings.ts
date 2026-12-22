@@ -13,6 +13,7 @@ import {
   EditypeEnum,
   failed,
   idSchema,
+  loadOrThrow,
   mustGet,
   nameSchema,
   payloadOf,
@@ -27,7 +28,11 @@ const SDK_VERSION = '0.0.0';
 
 const MappingVersionStatusEnum = vocabEnum('MappingVersionStatus', ['draft', 'published']);
 
-export const MappingVersion = builder.objectRef<MappingVersionRec>('MappingVersion').implement({
+export const MappingVersion = builder.objectRef<MappingVersionRec>('MappingVersion');
+// Declared before either is implemented: each type refers to the other.
+export const Mapping = builder.objectRef<MappingRec>('Mapping');
+
+MappingVersion.implement({
   fields: (t) => ({
     id: t.exposeID('id'),
     version: t.exposeInt('version'),
@@ -42,6 +47,11 @@ export const MappingVersion = builder.objectRef<MappingVersionRec>('MappingVersi
       resolve: (v, _, ctx) => userOrNull(ctx, v.createdById),
     }),
     createdAt: t.expose('createdAt', { type: 'DateTime' }),
+    mapping: t.field({
+      type: Mapping,
+      description: 'The mapping this version belongs to.',
+      resolve: (v, _, ctx) => loadOrThrow(ctx.loaders.mapping, v.mappingId, 'Mapping'),
+    }),
   }),
 });
 
@@ -53,7 +63,7 @@ const MappingTestCase = builder.objectRef<MappingTestCaseRec>('MappingTestCase')
   }),
 });
 
-export const Mapping = builder.objectRef<MappingRec>('Mapping').implement({
+Mapping.implement({
   fields: (t) => ({
     id: t.exposeID('id'),
     code: t.exposeString('code'),
@@ -191,6 +201,7 @@ builder.mutationFields((t) => ({
       Object.assign(mapping, rest);
       const draft: MappingVersionRec = {
         id: mapping.draftVersionId ?? newId(ctx.clock),
+        mappingId: mapping.id,
         version:
           Math.max(0, ...mapping.versions.map((x) => x.version)) + (mapping.draftVersionId ? 0 : 1),
         status: 'draft',

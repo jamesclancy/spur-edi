@@ -414,6 +414,9 @@ type MappingVersion {
   notes: String
   createdBy: User
   createdAt: DateTime!
+
+  """The mapping this version belongs to."""
+  mapping: Mapping!
 }
 
 type MappingTestCase {
