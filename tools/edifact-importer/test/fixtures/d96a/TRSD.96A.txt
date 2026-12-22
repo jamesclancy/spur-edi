@@ -1,0 +1,38 @@
+2.   Segment specifications
+
+     Change indicators
+
+     a plus sign (+)    for an addition
+
+──────────────────────────────────────────────────────────────────────
+
+      WGT    WIDGET DETAILS
+
+      Function: To give the details of one widget in an invented
+                fixture message.
+
+010   Z901  WIDGET IDENTIFICATION                          M
+      9001   Widget kind, coded                            M  an..3
+      9002   Widget name                                   C  an..35
+
+020   9003  WIDGET COUNT                                   C  n..6
+
+030   9004  WIDGET COLOUR, CODED                           C  a3
+
+──────────────────────────────────────────────────────────────────────
+
+    | NTE    NOTE
+
+    | Function: To carry free notes.
+
+010   9001  WIDGET KIND, CODED                             C  an..3
+
+020 + Z902  NOTE TEXT                                      C
+      9005   Free note                                     M  an..70
+      9005   Free note                                     C  an..70
+      9005   Free note with an unusually long name that
+             wraps                                         C  an..70
+
+030   9001  WIDGET KIND, CODED                             C  an..3
+
+──────────────────────────────────────────────────────────────────────
