@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { type NavGroup, visibleScreens } from '../lib/nav';
+import { CommandPalette } from './command-palette';
 import { TenantSwitcher } from './tenant-switcher';
 
 const GROUPS: NavGroup[] = ['Monitoring', 'Config', 'Admin'];
@@ -31,6 +32,7 @@ export function AppShell({ tenant, role, userName, tenants, children }: AppShell
       <header className="flex items-center gap-4 border-b border-border bg-surface px-4 py-2">
         <span className="font-semibold">Spur</span>
         <TenantSwitcher initial={tenants} />
+        <CommandPalette />
         <span className="ml-auto text-sm text-fg-muted">
           {userName} · {role.toLowerCase()}
         </span>

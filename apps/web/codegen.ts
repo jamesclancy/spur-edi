@@ -11,7 +11,13 @@ const config: CodegenConfig = {
   generates: {
     './src/gql/': {
       preset: 'client',
-      config: { documentMode: 'string', enumsAsTypes: true, useTypeImports: true },
+      config: {
+        documentMode: 'string',
+        enumsAsTypes: true,
+        useTypeImports: true,
+        // DateTime is an ISO 8601 string on the wire; JSON stays unknown until validated.
+        scalars: { DateTime: 'string', JSON: 'unknown' },
+      },
       presetConfig: {
         fragmentMasking: false,
         persistedDocuments: { hashAlgorithm: 'sha256', mode: 'embedHashInDocument' },
