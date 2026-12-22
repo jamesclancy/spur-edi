@@ -1,0 +1,17 @@
+[
+  {
+    "path": "/codeLists/zz_empty/entries",
+    "message": "must hold at least one code",
+    "keyword": "custom"
+  },
+  {
+    "path": "/segments/ZAA/elements/0/codes",
+    "message": "names code list \"zz_missing\", which codeLists does not define",
+    "keyword": "codeListExists"
+  },
+  {
+    "path": "/segments/ZAA/elements/1/composite/0/codes",
+    "message": "names code list \"zz_also_missing\", which codeLists does not define",
+    "keyword": "codeListExists"
+  }
+]
