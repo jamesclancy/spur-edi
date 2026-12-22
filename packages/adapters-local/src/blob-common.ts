@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { SpurError } from '@spur/domain';
-import type { BlobMeta, BlobRef, Clock } from '@spur/ports';
+import type { BlobMeta, BlobRef, Clock, PresignPutMeta } from '@spur/ports';
 import { z } from 'zod';
 
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -139,4 +139,27 @@ export function presign(
   const expires = Math.floor(clock.now().getTime() / 1000) + ttlSeconds;
   const path = key.split('/').map(encodeURIComponent).join('/');
   return `${baseUrl.replace(/\/$/, '')}/${path}?op=${op}&expires=${expires}`;
+}
+
+/** Metadata of a presigned PUT (CR-025), as passed in and as the folder sidecar stores it. */
+export const presignPutMetaSchema = z.strictObject({
+  filename: z.string().optional(),
+  contentType: z.string().optional(),
+});
+
+/** Validates the metadata of a presigned PUT (CR-025); undefined stays undefined. */
+export function parsePresignPutMeta(meta: PresignPutMeta | undefined): PresignPutMeta | undefined {
+  if (meta === undefined) return undefined;
+  const parsed = presignPutMetaSchema.safeParse(meta);
+  if (!parsed.success) {
+    throw new SpurError(
+      'CONFIG_INVALID',
+      `Invalid presigned PUT metadata: ${z.prettifyError(parsed.error)}`,
+    );
+  }
+  const { filename, contentType } = parsed.data;
+  return {
+    ...(filename !== undefined ? { filename } : {}),
+    ...(contentType !== undefined ? { contentType } : {}),
+  };
 }

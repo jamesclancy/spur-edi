@@ -1,4 +1,4 @@
-import { newId, SpurError } from '@spur/domain';
+import { newId, type PresignPutMetaLike, presignPutHeaders, SpurError } from '@spur/domain';
 import type { SpurContext } from './builder.ts';
 import { tenantIdOf } from './context.ts';
 
@@ -30,7 +30,14 @@ export interface StagedUpload {
   headers: Record<string, string>;
 }
 
-/** Mints a presigned PUT for a new staging key in the caller's tenant (REQ-API-005, Q-073). */
+/** Content type every staged upload is signed with and the client sends. */
+export const UPLOAD_CONTENT_TYPE = 'application/octet-stream';
+
+/**
+ * Mints a presigned PUT for a new staging key in the caller's tenant (REQ-API-005, Q-073). The
+ * filename goes to the BlobStore as metadata (CR-025), and `headers` are exactly the headers the
+ * URL is signed with, which the client must send.
+ */
 export async function createStagedUpload(
   ctx: Pick<SpurContext, 'principal' | 'clock' | 'sources'>,
   purpose: UploadPurpose,
@@ -38,12 +45,13 @@ export async function createStagedUpload(
 ): Promise<StagedUpload> {
   const uploadKey = stagingKey(tenantIdOf(ctx), purpose, newId(ctx.clock));
   const expiresAt = new Date(ctx.clock.now().getTime() + UPLOAD_TTL_SECONDS * 1000);
-  const url = await ctx.sources.uploads.presignPut(uploadKey, UPLOAD_TTL_SECONDS, { filename });
+  const meta: PresignPutMetaLike = { filename, contentType: UPLOAD_CONTENT_TYPE };
+  const url = await ctx.sources.uploads.presignPut(uploadKey, UPLOAD_TTL_SECONDS, meta);
   return {
     uploadKey,
     url,
     expiresAt: expiresAt.toISOString(),
-    headers: { 'content-type': 'application/octet-stream' },
+    headers: presignPutHeaders(meta),
   };
 }
 

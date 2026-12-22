@@ -20,6 +20,7 @@ import type {
   NewArtifact,
   Page,
   PageRequest,
+  PresignPutMeta,
   Principal,
   QueueName,
   ScheduleStore,
@@ -52,8 +53,10 @@ describe('REQ-ARC-001 section 4 port signatures', () => {
       (key: string, ttlSeconds: number) => Promise<string>
     >();
     expectTypeOf<BlobStore['presignPut']>().toEqualTypeOf<
-      (key: string, ttlSeconds: number) => Promise<string>
+      (key: string, ttlSeconds: number, meta?: PresignPutMeta) => Promise<string>
     >();
+    // CR-025: the only addition to the blob port.
+    expectTypeOf<PresignPutMeta>().toEqualTypeOf<{ filename?: string; contentType?: string }>();
     expectTypeOf<BlobStore['delete']>().toEqualTypeOf<(key: string) => Promise<void>>();
     expectTypeOf<keyof BlobStore>().toEqualTypeOf<
       'put' | 'get' | 'presignGet' | 'presignPut' | 'delete'

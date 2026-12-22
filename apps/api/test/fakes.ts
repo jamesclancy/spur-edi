@@ -16,6 +16,7 @@ import {
   FIXTURE_IDS,
   type OperationLimits,
 } from '@spur/graphql';
+import type { BlobStore } from '@spur/ports';
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose';
 import { type Authenticator, createAuthenticator } from '../src/auth.ts';
 import { loadPersistedDocuments } from '../src/persisted-documents.ts';
@@ -174,6 +175,7 @@ export function testServer(
     authenticator?: Authenticator;
     limits?: Partial<OperationLimits>;
     auditWriter?: AuditWriter;
+    blobs?: Pick<BlobStore, 'presignPut'>;
     /** Documents trusted beside the fixture manifest, for production-mode tests. */
     documents?: readonly string[];
   } = {},
@@ -193,7 +195,7 @@ export function testServer(
     clock,
     production: options.production ?? false,
     persistedDocuments,
-    blobs: new MemoryBlobStore({ clock, presignBaseUrl: PRESIGN_BASE }),
+    blobs: options.blobs ?? new MemoryBlobStore({ clock, presignBaseUrl: PRESIGN_BASE }),
     ...(options.limits ? { limits: options.limits } : {}),
     ...(options.auditWriter ? { auditWriter: options.auditWriter } : {}),
     logger,
