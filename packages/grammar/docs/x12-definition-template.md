@@ -104,7 +104,7 @@ A simple element:
 | `type` | yes | An X12 data type; see the type mapping below. |
 | `req` | no | Presence: `true` makes the element mandatory. |
 | `min`, `max` | no | Length in characters; `max` must be at least `min`. |
-| `format` | no | `DT` and `TM` only: a pattern of `CCYY`, `YY`, `MM`, `DD`, `HH`, `mm` (minutes), `SS` (seconds), `dd` (hundredths of a second) and literal characters, each token once. Brackets mark an optional part that is present whole or left out, and may nest: `HHmm[SS[dd]]` accepts `1253`, `125301` and `12530199` (Q-223). |
+| `format` | no | `DT` and `TM` only: a pattern of `CCYY`, `YY`, `MM`, `DD`, `HH`, `mm` (minutes), `SS` (seconds), `dd` (hundredths of a second) and literal characters, each token once. Brackets mark an optional part that is present whole or left out, and may nest: `HHmm[SS[dd]]` accepts `1253`, `125301` and `12530199` (Q-223). Limits: at most 64 characters, at most 4 optional parts, nested at most 2 deep, and every optional part holds a token (`[:]` alone is an error). |
 | `codes` | no | The code of a list in `codeLists`. |
 | `repeat` | no | Maximum repetitions, from 1. |
 
@@ -151,7 +151,7 @@ example `/segments/ZDL/elements/2/type`). A pointer may name a property that is 
 | `codes` names an undefined list | `codeListExists` | `names code list "zz_missing", which codeLists does not define` |
 | Duplicate element, sub-element or loop name | `duplicate` | `duplicate element id "ZDL01"` |
 | `max` below `min` | `maxAtLeastMin` | `must be greater than or equal to min` |
-| `format` on a type other than `DT` or `TM`, or outside the token language | `format` | `applies to DT and TM elements only` |
+| `format` on a type other than `DT` or `TM`, outside the token language, or over its limits | `format` | `applies to DT and TM elements only` |
 | Element with neither `type` nor `composite` | `required` | `is required on an element without composite` |
 | Composite with `type`, `min`, `max`, `format` or `codes` | `composite` | `must not be set on a composite element` |
 | Entry with both or neither of `segment` and `loop`, or a segment with children | `structureNode` | `must name a segment or a loop, not both` |

@@ -1,55 +1,26 @@
-// Date and time `format` checks in the Q-034 token language: CCYY, YY, MM, DD, HH, mm (minutes),
-// SS and literal characters, plus the Q-223 additions: dd (hundredths of a second) and optional
-// parts in brackets, which may nest (`HHmm[SS[dd]]`). The grammar loader has already rejected any
-// other letter and any unbalanced or empty bracket.
+// Date and time `format` checks in the Q-034 token language with the Q-223 additions (dd for
+// hundredths, optional parts in brackets). The format is parsed by the grammar package's
+// `parseFormat`, the same parser the loader uses, so the two checks stay in step.
+//
+// Formats come from untrusted grammars. The loader limits their size (FORMAT_MAX_*), but this
+// matcher stays cheap without those limits: it runs the parsed steps as a nondeterministic
+// automaton over the value, one position at a time, and keeps each (step, position) state once.
+// Only MM, CCYY and DD take part in the state, for the day-of-month check, so the work is bounded
+// by steps x (value length + 1) x the few ways those three tokens can be read, never by 2^parts.
+import { FORMAT_TOKEN_WIDTH, type FormatStep, type FormatToken, parseFormat } from '@spur/grammar';
 
-type Token = 'CCYY' | 'YY' | 'MM' | 'DD' | 'HH' | 'mm' | 'SS' | 'dd';
-
-type Part = { readonly token: Token } | { readonly literal: string };
-
-const TOKEN_PATTERN = /CCYY|YY|MM|DD|HH|mm|SS|dd|\[|\]|[^A-Za-z[\]]+|[A-Za-z]/g;
-const WIDTH: Record<Token, number> = {
-  CCYY: 4,
-  YY: 2,
-  MM: 2,
-  DD: 2,
-  HH: 2,
-  mm: 2,
-  SS: 2,
-  dd: 2,
-};
-const TOKENS = new Set<string>(Object.keys(WIDTH));
 const DIGITS = /^\d+$/;
 const DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
-/** Every way to read `format`: each optional part present or left out (Q-223). */
-const compiled = new Map<string, readonly (readonly Part[])[]>();
+/** Parsed steps per format; `undefined` for a format outside the language (it matches nothing). */
+const compiled = new Map<string, readonly FormatStep[] | undefined>();
 
-function compile(format: string): readonly (readonly Part[])[] {
-  let forms = compiled.get(format);
-  if (forms === undefined) {
-    const texts = [...format.matchAll(TOKEN_PATTERN)].map(([text]) => text);
-    let pos = 0;
-    // Reads a sequence up to the matching `]` (or the end) and returns its forms.
-    const sequence = (): Part[][] => {
-      let out: Part[][] = [[]];
-      while (pos < texts.length && texts[pos] !== ']') {
-        const text = texts[pos++] as string;
-        if (text === '[') {
-          const inner = sequence();
-          pos++; // the closing bracket
-          out = out.flatMap((form) => [form, ...inner.map((tail) => [...form, ...tail])]);
-        } else {
-          const part: Part = TOKENS.has(text) ? { token: text as Token } : { literal: text };
-          for (const form of out) form.push(part);
-        }
-      }
-      return out;
-    };
-    forms = sequence();
-    compiled.set(format, forms);
+function stepsOf(format: string): readonly FormatStep[] | undefined {
+  if (!compiled.has(format)) {
+    const parsed = parseFormat(format);
+    compiled.set(format, 'problem' in parsed ? undefined : parsed.steps);
   }
-  return forms;
+  return compiled.get(format);
 }
 
 const isLeap = (year: number): boolean => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
@@ -61,39 +32,93 @@ function maxDay(month: number | undefined, year: number | undefined): number {
   return DAYS[month - 1] as number;
 }
 
-/** True when `value` matches `format` exactly, in one of its forms, with every token in range. */
-export function matchesFormat(value: string, format: string): boolean {
-  return compile(format).some((parts) => matchesParts(value, parts));
+/** True when one token's digits are in range on their own. */
+function tokenInRange(token: FormatToken, n: number): boolean {
+  switch (token) {
+    case 'MM':
+      return n >= 1 && n <= 12;
+    case 'DD':
+      return n >= 1 && n <= 31;
+    case 'HH':
+      return n <= 23;
+    case 'mm':
+    case 'SS':
+      return n <= 59;
+    default:
+      return true;
+  }
 }
 
-function matchesParts(value: string, parts: readonly Part[]): boolean {
-  const read = new Map<Token, number>();
-  let pos = 0;
-  for (const part of parts) {
-    if ('literal' in part) {
-      if (!value.startsWith(part.literal, pos)) return false;
-      pos += part.literal.length;
-      continue;
+/** A matcher thread: the next step, and the MM, CCYY and DD values read on its way. */
+interface Thread {
+  readonly step: number;
+  readonly month?: number;
+  readonly year?: number;
+  readonly day?: number;
+}
+
+export interface FormatMatch {
+  readonly matched: boolean;
+  /** Threads the matcher processed: the measure of its work, for the complexity tests. */
+  readonly steps: number;
+}
+
+/** Matches `value` against `format` and reports the work done. */
+export function matchFormat(value: string, format: string): FormatMatch {
+  const program = stepsOf(format);
+  if (program === undefined) return { matched: false, steps: 0 };
+  // Threads waiting at each value position, deduplicated by step and the values they carry.
+  const pending: Map<string, Thread>[] = Array.from({ length: value.length + 1 }, () => new Map());
+  const add = (pos: number, thread: Thread): void => {
+    const bucket = pending[pos];
+    if (bucket === undefined) return;
+    const key = `${thread.step}|${thread.month}|${thread.year}|${thread.day}`;
+    if (!bucket.has(key)) bucket.set(key, thread);
+  };
+  add(0, { step: 0 });
+  let work = 0;
+  for (let pos = 0; pos <= value.length; pos++) {
+    const bucket = pending[pos] as Map<string, Thread>;
+    // Optional steps add threads at the same position, so the bucket grows while it is walked.
+    for (const thread of bucket.values()) {
+      work++;
+      const step = program[thread.step];
+      if (step === undefined) {
+        const ok =
+          pos === value.length &&
+          (thread.day === undefined || thread.day <= maxDay(thread.month, thread.year));
+        if (ok) return { matched: true, steps: work };
+        continue;
+      }
+      const next = thread.step + 1;
+      if (step.op === 'optional') {
+        add(pos, { ...thread, step: next });
+        add(pos, { ...thread, step: step.skip });
+      } else if (step.op === 'literal') {
+        if (value.startsWith(step.text, pos))
+          add(pos + step.text.length, { ...thread, step: next });
+      } else {
+        const width = FORMAT_TOKEN_WIDTH[step.token];
+        const text = value.slice(pos, pos + width);
+        if (text.length !== width || !DIGITS.test(text)) continue;
+        const n = Number(text);
+        if (!tokenInRange(step.token, n)) continue;
+        const read =
+          step.token === 'MM'
+            ? { month: n }
+            : step.token === 'CCYY'
+              ? { year: n }
+              : step.token === 'DD'
+                ? { day: n }
+                : {};
+        add(pos + width, { ...thread, ...read, step: next });
+      }
     }
-    const text = value.slice(pos, pos + WIDTH[part.token]);
-    if (text.length !== WIDTH[part.token] || !DIGITS.test(text)) return false;
-    read.set(part.token, Number(text));
-    pos += text.length;
   }
-  if (pos !== value.length) return false;
-  return inRange(read);
+  return { matched: false, steps: work };
 }
 
-function inRange(read: ReadonlyMap<Token, number>): boolean {
-  const month = read.get('MM');
-  if (month !== undefined && (month < 1 || month > 12)) return false;
-  const day = read.get('DD');
-  if (day !== undefined && (day < 1 || day > maxDay(month, read.get('CCYY')))) return false;
-  const hour = read.get('HH');
-  if (hour !== undefined && hour > 23) return false;
-  for (const token of ['mm', 'SS'] as const) {
-    const n = read.get(token);
-    if (n !== undefined && n > 59) return false;
-  }
-  return true;
+/** True when `value` matches `format` exactly, with every token in range. */
+export function matchesFormat(value: string, format: string): boolean {
+  return matchFormat(value, format).matched;
 }

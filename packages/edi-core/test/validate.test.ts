@@ -1,4 +1,5 @@
 import { ERROR_CODES } from '@spur/domain';
+import { parseFormat } from '@spur/grammar';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
@@ -25,6 +26,7 @@ import {
   serializeDocument,
   validateTree,
 } from '../src/index.ts';
+import { matchFormat } from '../src/validate/date-format.ts';
 import { LENIENT, STRICT, VALID_HDR, validationGrammar, vtree } from './validation-grammar.ts';
 
 const codeLists = codeListLookup([
@@ -619,6 +621,39 @@ describe('date and time formats (AC8)', () => {
     ['9A', 'dd', false],
   ])('Q-223 %s against %s (optional parts, hundredths) is %s', (value, format, ok) => {
     expect(matchesFormat(value, format)).toBe(ok);
+  });
+
+  /** Steps of the parsed format, for the work bound of the matcher. */
+  const programLength = (format: string): number => {
+    const parsed = parseFormat(format);
+    if ('problem' in parsed) throw new Error(`format ${format} does not parse`);
+    return parsed.steps.length;
+  };
+
+  it('Q-223 the matcher work is bounded by steps x value length, not 2^optional parts', () => {
+    // Eight optional parts side by side: listing every form up front would need 2^8 forms. A
+    // (step, position) state can be held once per distinct MM, CCYY and DD read on the way there,
+    // hence the small constant factor.
+    const format = '[CCYY][YY][MM][DD][HH][mm][SS][dd]';
+    for (const value of ['1212121212121212', '12121212121212121', '20240229']) {
+      const { steps } = matchFormat(value, format);
+      expect(steps).toBeLessThanOrEqual(2 * (programLength(format) + 1) * (value.length + 1));
+    }
+  });
+
+  it('Q-223 optional parts nested 500 deep, past the loader limits, stay cheap', () => {
+    const format = `HHmm${'[:'.repeat(500)}SS${']'.repeat(500)}`;
+    const value = `1253${':'.repeat(500)}01`;
+    const bound = (programLength(format) + 1) * (value.length + 1);
+    expect(matchFormat(value, format)).toMatchObject({ matched: true });
+    expect(matchFormat(value, format).steps).toBeLessThanOrEqual(bound);
+    expect(matchFormat(`${value}9`, format)).toMatchObject({ matched: false });
+    expect(matchFormat(`${value}9`, format).steps).toBeLessThanOrEqual(bound);
+  });
+
+  it('Q-223 a format outside the language matches nothing and does no work', () => {
+    expect(matchFormat('1253', `HHmm${'[:]'.repeat(22)}`)).toEqual({ matched: false, steps: 0 });
+    expect(matchFormat('12', 'HH[')).toEqual({ matched: false, steps: 0 });
   });
 
   it('Q-034 validateTree applies format to DT and TM fields', () => {

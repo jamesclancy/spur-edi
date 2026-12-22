@@ -4,7 +4,7 @@
 // same template always gives the same output.
 import { SpurError } from '@spur/domain';
 import type { z } from 'zod';
-import { FORMAT_LANGUAGE, isValidFormat } from '../../compile.ts';
+import { FORMAT_LANGUAGE, formatProblem } from '../../format.ts';
 import type {
   Documentation,
   Field,
@@ -170,12 +170,17 @@ class CrossChecks {
       if (typeof element.format === 'string') {
         if (element.type !== 'DT' && element.type !== 'TM') {
           this.#add(`${path}/format`, 'applies to DT and TM elements only', 'format');
-        } else if (!isValidFormat(element.format)) {
-          this.#add(
-            `${path}/format`,
-            `"${element.format}" is outside ${FORMAT_LANGUAGE}`,
-            'format',
-          );
+        } else {
+          const problem = formatProblem(element.format);
+          if (problem !== undefined) {
+            this.#add(
+              `${path}/format`,
+              problem.kind === 'language'
+                ? `"${element.format}" is outside ${FORMAT_LANGUAGE}`
+                : `"${element.format}" ${problem.text}`,
+              'format',
+            );
+          }
         }
       }
       if (typeof element.codes === 'string' && !Object.hasOwn(this.#lists, element.codes)) {

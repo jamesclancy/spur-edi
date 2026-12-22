@@ -501,3 +501,24 @@ describe('WP-118 envelope field rules match what the X12 codec reads (Q-216)', (
     }
   });
 });
+
+describe('WP-118 Q-223 format limits in X12 templates', () => {
+  it('Q-223 a template element format over the limits is a template error', () => {
+    const issues = problems(() =>
+      importElement({ id: 'ZAA01', type: 'TM', format: 'CCYY[MM][DD][HH][mm][SS]' }),
+    );
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        path: '/segments/ZAA/elements/0/format',
+        message: '"CCYY[MM][DD][HH][mm][SS]" has more than 4 optional parts',
+      }),
+    );
+  });
+
+  it('Q-223 a punctuation-only optional part is a template error', () => {
+    const issues = problems(() => importElement({ id: 'ZAA01', type: 'TM', format: 'HHmm[:]' }));
+    expect(issues.map((i) => i.message)).toContain(
+      '"HHmm[:]" has an optional part without a token',
+    );
+  });
+});
