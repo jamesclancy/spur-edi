@@ -159,6 +159,17 @@ export const ERROR_CATALOGUE = {
     retryable: true,
     help: 'An unexpected internal error occurred. Retry; if it persists, report the trace id.',
   },
+  // CR-027: mapping test bench usage warnings (section 14); they never fail a test run.
+  USAGE_REQUIRED_NOT_SET: {
+    severity: 'warning',
+    retryable: false,
+    help: 'The mapping never sets an output field the grammar marks as required usage.',
+  },
+  USAGE_NOT_USED_READ: {
+    severity: 'warning',
+    retryable: false,
+    help: 'The mapping reads an input field the grammar marks as not used.',
+  },
 } as const satisfies Record<string, ErrorCatalogueEntry>;
 
 export type ErrorCode = keyof typeof ERROR_CATALOGUE;

@@ -423,6 +423,18 @@ type MappingTestCase {
   id: ID!
   name: String!
   ctxFixture: JSON!
+
+  """
+  Presigned GET for the case's input file, valid for 5 minutes; every call is audited
+  (REQ-API-005). Null when the case has no input file.
+  """
+  inputDownloadUrl: String
+
+  """
+  Presigned GET for the case's expected output file, valid for 5 minutes; every call is
+  audited (REQ-API-005). Null when the case has no expected file.
+  """
+  expectedDownloadUrl: String
 }
 
 type Mapping {
@@ -454,6 +466,12 @@ type MappingTestCaseResult {
   passed: Boolean!
   diff: String
   error: ScriptError
+
+  """
+  The output the mapping produced for this case, as a tree. Null when the run raised a
+  ScriptError or produced nothing.
+  """
+  output: JSON
 }
 
 """Results of running a mapping against its test cases (REQ-SCR-011)."""
@@ -461,6 +479,12 @@ type MappingTestReport {
   passed: Int!
   failed: Int!
   cases: [MappingTestCaseResult!]!
+
+  """
+  Test bench usage warnings (section 14): an output field marked `usage: required` that the
+  mapping never sets, and an input field marked `not-used` that it reads. Empty when none.
+  """
+  warnings: [ValidationIssue!]!
 }
 
 type PartnerIdentifier {

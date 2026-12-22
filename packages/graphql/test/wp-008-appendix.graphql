@@ -136,11 +136,20 @@ input MappingDraftInput {
   toEditype: Editype!, toMessageType: String!, source: String!
 }
 type MappingPayload { mapping: Mapping, errors: [UserError!]! }
-type MappingTestCase { id: ID!, name: String!, ctxFixture: JSON! }
+type MappingTestCase {
+  id: ID!, name: String!, ctxFixture: JSON!
+  inputDownloadUrl: String, expectedDownloadUrl: String   # CR-027
+}
 input MappingTestCaseInput { id: ID, mappingId: ID!, name: String!, inputUploadKey: String, expectedUploadKey: String, ctxFixture: JSON }
 type MappingTestCasePayload { testCase: MappingTestCase, errors: [UserError!]! }
-type MappingTestReport { passed: Int!, failed: Int!, cases: [MappingTestCaseResult!]! }   # REQ-SCR-011
-type MappingTestCaseResult { testCase: MappingTestCase!, passed: Boolean!, diff: String, error: ScriptError }
+type MappingTestReport {   # REQ-SCR-011
+  passed: Int!, failed: Int!, cases: [MappingTestCaseResult!]!
+  warnings: [ValidationIssue!]!   # CR-027
+}
+type MappingTestCaseResult {
+  testCase: MappingTestCase!, passed: Boolean!, diff: String, error: ScriptError
+  output: JSON   # CR-027
+}
 type ScriptError { code: String!, message: String!, file: String, line: Int, column: Int }  # REQ-SCR-008
 
 # ---- code lists and counters ----

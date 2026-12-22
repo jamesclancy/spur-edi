@@ -1,4 +1,5 @@
 import type { ArtifactRec, TenantData, World } from '../records.ts';
+import { MOCK_TEST_FILE_KEYS, MOCK_TEST_IDS } from './mapping-tests.ts';
 
 // Deterministic mock data: two tenants, one to three records per type, artifacts in every
 // stage and status with lineage. Ids are fixed UUIDs whose first group names the kind.
@@ -15,9 +16,9 @@ export const FIXTURE_IDS = {
   channel: [id('c1', 1), id('c1', 2), id('c1', 3), id('c1', 4)],
   route: [id('d1', 1)],
   grammar: [id('e1', 1), id('e1', 2)],
-  mapping: [id('f1', 1)],
-  mappingVersion: [id('f2', 1), id('f2', 2)],
-  testCase: [id('f3', 1)],
+  mapping: [id('f1', 1), id('f1', 2)],
+  mappingVersion: [id('f2', 1), id('f2', 2), id('f2', 3)],
+  testCase: [id('f3', 1), id('f3', 2), id('f3', 3), id('f3', 4)],
   rule: [id('f4', 1), id('f4', 2)],
   codeList: [id('f5', 1)],
   run: [id('f6', 1), id('f6', 2), id('f6', 3)],
@@ -317,6 +318,54 @@ function acmeData(): TenantData {
           },
         ],
         testCases: [{ id: I.testCase[0], name: 'Basic order', ctxFixture: { partner: 'GLOBEX' } }],
+      },
+      {
+        // CR-027: the test bench mapping, with a passing, a failing and an error case.
+        id: MOCK_TEST_IDS.mapping,
+        code: 'ACME-ORDER-JSON',
+        name: 'Purchase order to Acme JSON',
+        fromEditype: 'edifact',
+        fromMessageType: 'ORDERS',
+        toEditype: 'json',
+        toMessageType: 'acme_order_v1',
+        currentVersionId: null,
+        draftVersionId: MOCK_TEST_IDS.version,
+        versions: [
+          {
+            id: MOCK_TEST_IDS.version,
+            mappingId: MOCK_TEST_IDS.mapping,
+            version: 1,
+            status: 'draft',
+            source: 'export default (doc) => doc;',
+            sdkVersion: '0.0.0',
+            sourceHash: 'e'.repeat(64),
+            notes: null,
+            createdById: I.user[0],
+            createdAt: at(8),
+          },
+        ],
+        testCases: [
+          {
+            id: MOCK_TEST_IDS.passing,
+            name: 'Two-line order',
+            ctxFixture: { partner: 'GLOBEX' },
+            inputKey: MOCK_TEST_FILE_KEYS.ordersInput,
+            expectedKey: MOCK_TEST_FILE_KEYS.ordersExpected,
+          },
+          {
+            id: MOCK_TEST_IDS.failing,
+            name: 'Two-line order, unit codes',
+            ctxFixture: { partner: 'GLOBEX' },
+            inputKey: MOCK_TEST_FILE_KEYS.ordersInput,
+            expectedKey: MOCK_TEST_FILE_KEYS.ordersExpected,
+          },
+          {
+            id: MOCK_TEST_IDS.error,
+            name: 'Order for an unknown partner',
+            ctxFixture: { partner: 'UNKNOWN' },
+            inputKey: MOCK_TEST_FILE_KEYS.ordersInput,
+          },
+        ],
       },
     ],
     codeLists: [

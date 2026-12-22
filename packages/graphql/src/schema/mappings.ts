@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
-import { editypeSchema, mappingTestCaseCtxFixtureSchema, newId } from '@spur/domain';
+import { editypeSchema, isSpurError, mappingTestCaseCtxFixtureSchema, newId } from '@spur/domain';
 import { z } from 'zod';
-import { builder } from '../builder.ts';
+import type { AuditEntry } from '../audit.ts';
+import { builder, type SpurContext } from '../builder.ts';
 import type { MappingRec, MappingTestCaseRec, MappingVersionRec } from '../records.ts';
-import { userOrNull } from '../sources/index.ts';
+import { type MappingCaseRun, type MappingTestRun, userOrNull } from '../sources/index.ts';
+import { resolveUploadKey, UPLOAD_TTL_SECONDS, type UploadPurpose } from '../uploads.ts';
 import { User } from './admin.ts';
 import {
   byId,
@@ -17,11 +19,12 @@ import {
   mustGet,
   nameSchema,
   payloadOf,
+  type UserErrorShape,
   upsert,
   validate,
   vocabEnum,
 } from './common.ts';
-import { ScriptError, type ScriptErrorShape } from './issues.ts';
+import { ScriptError, ValidationIssue } from './issues.ts';
 
 /** The mapping SDK version stub drafts are saved against (WP-007 defines the SDK). */
 const SDK_VERSION = '0.0.0';
@@ -55,11 +58,50 @@ MappingVersion.implement({
   }),
 });
 
+type TestFile = 'input' | 'expected';
+
+/** The audit entry of a presigned test-case file download (REQ-API-005, REQ-SEC-008, CR-027). */
+export function testFileDownloadAudit(testCase: MappingTestCaseRec, file: TestFile): AuditEntry {
+  return {
+    action: 'downloadMappingTestFile',
+    entityType: 'mapping_test_case',
+    entityId: testCase.id,
+    after: { file },
+  };
+}
+
+/** A test-case file presigned for 5 minutes and audited; null when the case has no such file. */
+async function testFileUrl(
+  ctx: SpurContext,
+  testCase: MappingTestCaseRec,
+  file: TestFile,
+): Promise<string | null> {
+  const key = file === 'input' ? testCase.inputKey : testCase.expectedKey;
+  if (key === undefined) return null;
+  const url = await ctx.sources.mappingTests.fileUrl(key, UPLOAD_TTL_SECONDS);
+  if (url !== null) await ctx.audit.record(testFileDownloadAudit(testCase, file));
+  return url;
+}
+
 const MappingTestCase = builder.objectRef<MappingTestCaseRec>('MappingTestCase').implement({
   fields: (t) => ({
     id: t.exposeID('id'),
     name: t.exposeString('name'),
     ctxFixture: t.expose('ctxFixture', { type: 'JSON' }),
+    inputDownloadUrl: t.string({
+      authScopes: { operator: true },
+      nullable: true,
+      description:
+        "Presigned GET for the case's input file, valid for 5 minutes; every call is audited\n(REQ-API-005). Null when the case has no input file.",
+      resolve: (c, _, ctx) => testFileUrl(ctx, c, 'input'),
+    }),
+    expectedDownloadUrl: t.string({
+      authScopes: { operator: true },
+      nullable: true,
+      description:
+        "Presigned GET for the case's expected output file, valid for 5 minutes; every call is\naudited (REQ-API-005). Null when the case has no expected file.",
+      resolve: (c, _, ctx) => testFileUrl(ctx, c, 'expected'),
+    }),
   }),
 });
 
@@ -135,33 +177,65 @@ const mappingTestCaseInputSchema = z.object({
 const MappingPayload = payloadOf('MappingPayload', 'mapping', Mapping);
 const MappingTestCasePayload = payloadOf('MappingTestCasePayload', 'testCase', MappingTestCase);
 
-interface CaseResultShape {
-  testCase: MappingTestCaseRec;
-  passed: boolean;
-  diff: string | null;
-  error: ScriptErrorShape | null;
-}
-const MappingTestCaseResult = builder
-  .objectRef<CaseResultShape>('MappingTestCaseResult')
-  .implement({
-    fields: (t) => ({
-      testCase: t.expose('testCase', { type: MappingTestCase }),
-      passed: t.exposeBoolean('passed'),
-      diff: t.exposeString('diff', { nullable: true }),
-      error: t.expose('error', { type: ScriptError, nullable: true }),
+const MappingTestCaseResult = builder.objectRef<MappingCaseRun>('MappingTestCaseResult').implement({
+  fields: (t) => ({
+    testCase: t.expose('testCase', { type: MappingTestCase }),
+    passed: t.exposeBoolean('passed'),
+    diff: t.exposeString('diff', { nullable: true }),
+    error: t.expose('error', { type: ScriptError, nullable: true }),
+    output: t.field({
+      // Derived from payload data: the same capability as Artifact.tree (CR-027).
+      authScopes: { operator: true },
+      type: 'JSON',
+      nullable: true,
+      description:
+        'The output the mapping produced for this case, as a tree. Null when the run raised a\nScriptError or produced nothing.',
+      resolve: (r) => r.output ?? null,
     }),
-  });
+  }),
+});
 
-const MappingTestReport = builder
-  .objectRef<{ passed: number; failed: number; cases: CaseResultShape[] }>('MappingTestReport')
-  .implement({
-    description: 'Results of running a mapping against its test cases (REQ-SCR-011).',
-    fields: (t) => ({
-      passed: t.exposeInt('passed'),
-      failed: t.exposeInt('failed'),
-      cases: t.expose('cases', { type: [MappingTestCaseResult] }),
+type MappingTestReportShape = Pick<MappingTestRun, 'cases' | 'warnings'> & {
+  passed: number;
+  failed: number;
+};
+const MappingTestReport = builder.objectRef<MappingTestReportShape>('MappingTestReport').implement({
+  description: 'Results of running a mapping against its test cases (REQ-SCR-011).',
+  fields: (t) => ({
+    passed: t.exposeInt('passed'),
+    failed: t.exposeInt('failed'),
+    cases: t.expose('cases', { type: [MappingTestCaseResult] }),
+    warnings: t.expose('warnings', {
+      type: [ValidationIssue],
+      description:
+        'Test bench usage warnings (section 14): an output field marked `usage: required` that the\nmapping never sets, and an input field marked `not-used` that it reads. Empty when none.',
     }),
-  });
+  }),
+});
+
+/**
+ * The staging key a test case names, checked against the tenant and the purpose (REQ-SEC-001,
+ * SPEC-Q-138: one answer for every failed check); null when absent, a user error when invalid.
+ */
+function testUploadKey(
+  ctx: Pick<SpurContext, 'principal'>,
+  field: 'inputUploadKey' | 'expectedUploadKey',
+  key: string | undefined,
+): { key: string | undefined } | UserErrorShape {
+  if (key === undefined) return { key };
+  const purpose: UploadPurpose =
+    field === 'inputUploadKey' ? 'mapping_test_input' : 'mapping_test_expected';
+  try {
+    return { key: resolveUploadKey(ctx, key, purpose) };
+  } catch (error) {
+    if (!isSpurError(error) || error.code !== 'FIELD_INVALID') throw error;
+    return {
+      field: ['input', field],
+      code: 'FIELD_INVALID',
+      message: 'Not an upload key of this tenant and purpose',
+    };
+  }
+}
 
 builder.queryFields((t) => ({
   mappings: t.field({
@@ -224,12 +298,24 @@ builder.mutationFields((t) => ({
     resolve: (_, { input }, ctx) => {
       const v = validate(mappingTestCaseInputSchema, compact(input), ['input']);
       if (!v.ok) return failed('testCase', v.errors);
+      const inputFile = testUploadKey(ctx, 'inputUploadKey', v.value.inputUploadKey);
+      const expectedFile = testUploadKey(ctx, 'expectedUploadKey', v.value.expectedUploadKey);
+      const keyErrors = [inputFile, expectedFile].filter((r): r is UserErrorShape => !('key' in r));
+      if (keyErrors.length > 0) return failed('testCase', keyErrors);
       const mapping = mustGet(ctx.data.mappings, v.value.mappingId, 'Mapping');
-      if (v.value.id) mustGet(mapping.testCases, v.value.id, 'MappingTestCase');
-      const testCase = {
+      const existing = v.value.id
+        ? mustGet(mapping.testCases, v.value.id, 'MappingTestCase')
+        : null;
+      // An update without a new upload keeps the case's file (CR-027 mock source).
+      const inputKey = ('key' in inputFile ? inputFile.key : undefined) ?? existing?.inputKey;
+      const expectedKey =
+        ('key' in expectedFile ? expectedFile.key : undefined) ?? existing?.expectedKey;
+      const testCase: MappingTestCaseRec = {
         id: v.value.id ?? newId(ctx.clock),
         name: v.value.name,
         ctxFixture: v.value.ctxFixture ?? {},
+        ...(inputKey === undefined ? {} : { inputKey }),
+        ...(expectedKey === undefined ? {} : { expectedKey }),
       };
       return done('testCase', upsert(mapping.testCases, testCase));
     },
@@ -238,15 +324,12 @@ builder.mutationFields((t) => ({
     authScopes: { developer: true },
     type: MappingTestReport,
     args: { mappingId: t.arg.id({ required: true }), draft: t.arg.boolean({ required: true }) },
-    resolve: (_, { mappingId }, ctx) => {
+    resolve: async (_, { mappingId, draft }, ctx) => {
       const mapping = mustGet(ctx.data.mappings, mappingId, 'Mapping');
-      const cases = mapping.testCases.map((testCase) => ({
-        testCase,
-        passed: true,
-        diff: null,
-        error: null,
-      }));
-      return { passed: cases.length, failed: 0, cases };
+      const { cases, warnings } = await ctx.sources.mappingTests.run(mapping, draft);
+      const passed = cases.filter((c) => c.passed).length;
+      // Warnings never change passed or failed (REQ-SCR-011).
+      return { passed, failed: cases.length - passed, cases, warnings };
     },
   }),
   publishMapping: t.field({

@@ -12,6 +12,7 @@ import type {
   EnvelopeProfileRec,
   GrammarRec,
   MappingRec,
+  MappingTestCaseRec,
   MappingVersionRec,
   MembershipRec,
   PartnerGroupRec,
@@ -22,6 +23,7 @@ import type {
   TenantRec,
   UserRec,
 } from '../records.ts';
+import type { ScriptErrorShape, ValidationIssueShape } from '../schema/issues.ts';
 
 // Batch methods return one entry per id, in order, with null for an id that is missing or not
 // visible in the request's tenant. List relations return one (possibly empty) list per id.
@@ -63,6 +65,34 @@ export interface GrammarsSource {
 export interface MappingsSource {
   getMappings(ids: readonly string[]): Promise<(MappingRec | null)[]>;
   getMappingVersions(ids: readonly string[]): Promise<(MappingVersionRec | null)[]>;
+}
+
+/** One test case of a mapping test run (REQ-SCR-011, CR-027). */
+export interface MappingCaseRun {
+  testCase: MappingTestCaseRec;
+  passed: boolean;
+  diff: string | null;
+  error: ScriptErrorShape | null;
+  /** The produced output tree, an array of trees for several documents; null on an error. */
+  output: unknown;
+}
+
+/** A mapping test run: one result per case and the run's usage warnings (section 14). */
+export interface MappingTestRun {
+  cases: MappingCaseRun[];
+  /** Each (code, path) pair once; warnings never change `passed` or `failed`. */
+  warnings: ValidationIssueShape[];
+}
+
+/**
+ * The mapping studio's test bench (CR-027). The mock world serves seeded files and outcomes; the
+ * API server returns interim values until the WP-503 area adds the blob store and script runtime.
+ */
+export interface MappingTestsSource {
+  /** A GET URL for a test-case file, presigned for `ttlSeconds`; null when none can be given. */
+  fileUrl(key: string, ttlSeconds: number): Promise<string | null>;
+  /** Runs the mapping's draft (or current version) against its test cases. */
+  run(mapping: MappingRec, draft: boolean): Promise<MappingTestRun>;
 }
 
 export interface CodeListsSource {
@@ -236,6 +266,7 @@ export interface Sources {
   rules: RulesSource;
   grammars: GrammarsSource;
   mappings: MappingsSource;
+  mappingTests: MappingTestsSource;
   codeLists: CodeListsSource;
   counters: CountersSource;
   runs: RunsSource;
