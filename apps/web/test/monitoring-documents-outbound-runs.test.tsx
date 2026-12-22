@@ -21,7 +21,9 @@ vi.mock('next/link', () => ({
 
 const { DocumentsScreen } = await import('../src/components/documents-screen');
 const { OutboundScreen } = await import('../src/components/outbound-screen');
-const { RunsScreen } = await import('../src/components/runs-screen');
+const { RunsScreen, RUN_POLL_MAX_CHECKS, RUN_POLL_MS } = await import(
+  '../src/components/runs-screen'
+);
 const { TenantProviders } = await import('../src/components/providers');
 
 type Call = { operationName: string; variables: Record<string, unknown> };
@@ -345,22 +347,19 @@ describe('role gating', () => {
 });
 
 describe('Outbound resend to another channel', () => {
-  it('AC6 lists only outbound channels and passes the chosen channelId to resendArtifacts', async () => {
+  it('AC6 lists only outbound channels other than the current one and passes the chosen channelId to resendArtifacts', async () => {
     const user = userEvent.setup();
     renderAs('OPERATOR', <OutboundScreen />);
     await user.click(
       await screen.findByRole('button', { name: 'Resend out-1.edi to another channel' }),
     );
     const dialog = await screen.findByRole('dialog');
-    await within(dialog).findByRole('option', { name: /AS2-OUT/ });
+    await within(dialog).findByRole('option', { name: /SFTP-OUT/ });
     const options = within(dialog)
       .getAllByRole('option')
       .map((o) => o.textContent);
-    expect(options).toEqual([
-      'Choose a channel',
-      'AS2-OUT · Globex AS2',
-      'SFTP-OUT · Initech SFTP',
-    ]);
+    // out-1.edi went out on AS2-OUT, and SFTP-IN is inbound: only SFTP-OUT is offered.
+    expect(options).toEqual(['Choose a channel', 'SFTP-OUT · Initech SFTP']);
     const confirm = within(dialog).getByRole('button', { name: 'Resend' });
     expect((confirm as HTMLButtonElement).disabled).toBe(true);
     await user.selectOptions(within(dialog).getByLabelText('Channel'), 'c4');
@@ -407,5 +406,92 @@ describe('Run route now', () => {
     expect(last('RunStatus')).toEqual({ id: 'run-new' });
     await vi.advanceTimersByTimeAsync(3_000);
     expect(count('RunStatus')).toBe(3); // polling stopped
+  });
+
+  const running = (id: unknown) => ({
+    run: {
+      id,
+      trigger: 'MANUAL',
+      status: 'RUNNING',
+      endedAt: null,
+      counts: { pending: 1, ok: 0, error: 0 },
+    },
+  });
+
+  async function startRun() {
+    const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const view = renderAs('OPERATOR', <RunsScreen />);
+    await screen.findByRole('option', { name: /GLOBEX-ORDERS/ });
+    await user.selectOptions(screen.getByLabelText('Route'), 'r1');
+    await user.click(screen.getByRole('button', { name: 'Run route now' }));
+    await screen.findByText(/Run route now started run run-new/);
+    await vi.advanceTimersByTimeAsync(100);
+    return view;
+  }
+  const button = () => screen.getByRole('button', { name: 'Run route now' }) as HTMLButtonElement;
+
+  it('REQ-API-009 run route now stops polling at the limit, says so and re-enables the button', async () => {
+    answers.RunStatus = ({ id }) => running(id);
+    await startRun();
+    expect(button().disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(RUN_POLL_MS * RUN_POLL_MAX_CHECKS + 1_000);
+    expect(
+      await screen.findByText(
+        `Run run-new is still running after ${RUN_POLL_MAX_CHECKS} checks; stopped checking. Follow it in the Runs list`,
+      ),
+    ).toBeTruthy();
+    expect(count('RunStatus')).toBe(RUN_POLL_MAX_CHECKS);
+    expect(button().disabled).toBe(false);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(count('RunStatus')).toBe(RUN_POLL_MAX_CHECKS);
+  });
+
+  it('REQ-API-009 a failed run check shows an error and re-enables run route now', async () => {
+    answers.RunStatus = () => {
+      throw new Error('network down');
+    };
+    await startRun();
+    await vi.advanceTimersByTimeAsync(5_000); // the query's one retry
+    expect(await screen.findByText('Checking run run-new failed: network down')).toBeTruthy();
+    expect(button().disabled).toBe(false);
+    const checks = count('RunStatus');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(count('RunStatus')).toBe(checks);
+  });
+
+  it('REQ-API-009 an empty run check shows a message and re-enables run route now', async () => {
+    answers.RunStatus = () => ({ run: null });
+    await startRun();
+    expect(await screen.findByText('Run run-new was not found; check the Runs list')).toBeTruthy();
+    expect(button().disabled).toBe(false);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(count('RunStatus')).toBe(1);
+  });
+
+  it('REQ-API-009 run route now stops polling when the screen unmounts', async () => {
+    answers.RunStatus = ({ id }) => running(id);
+    const view = await startRun();
+    await vi.advanceTimersByTimeAsync(RUN_POLL_MS * 2);
+    const checks = count('RunStatus');
+    expect(checks).toBeGreaterThanOrEqual(2);
+    view.unmount();
+    await vi.advanceTimersByTimeAsync(RUN_POLL_MS * 10);
+    expect(count('RunStatus')).toBe(checks);
+  });
+
+  it('REQ-API-009 run route now pauses polling while the tab is hidden', async () => {
+    answers.RunStatus = ({ id }) => running(id);
+    await startRun();
+    await vi.advanceTimersByTimeAsync(RUN_POLL_MS);
+    const checks = count('RunStatus');
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(RUN_POLL_MS * 10);
+    expect(count('RunStatus')).toBe(checks);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(RUN_POLL_MS * 2 + 100);
+    expect(count('RunStatus')).toBeGreaterThan(checks);
   });
 });

@@ -118,8 +118,11 @@ test('section 14 Outbound resend to another channel and Documents views by keybo
   page,
 }) => {
   await signIn(page, `/t/acme/outbound?${WINDOW}`);
+  // The first outbound file has no channel yet, so AS2-OUT is offered; GLOBEX-000000017.edi
+  // already went out on AS2-OUT, the only outbound channel, so its list is empty.
   await page
-    .getByRole('button', { name: 'Resend GLOBEX-000000017.edi to another channel' })
+    .getByRole('button', { name: /to another channel/ })
+    .first()
     .focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog');

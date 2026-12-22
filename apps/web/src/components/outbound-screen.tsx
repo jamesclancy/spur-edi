@@ -137,6 +137,7 @@ export function OutboundScreen() {
       {moving && (
         <ResendDialog
           name={nameOf(moving)}
+          currentChannelId={moving.channel?.id ?? null}
           onClose={() => setMoving(null)}
           onConfirm={(channelId) => resend(moving, channelId)}
         />
@@ -148,6 +149,8 @@ export function OutboundScreen() {
 /** Picks another outbound channel from `channels(direction: OUT)` for `resendArtifacts`. */
 function ResendDialog(props: {
   name: string;
+  /** The channel the file went out on; resending "to another channel" leaves it out. */
+  currentChannelId: string | null;
   onClose: () => void;
   onConfirm: (channelId: string) => Promise<void>;
 }) {
@@ -158,7 +161,9 @@ function ResendDialog(props: {
     queryKey: ['OutboundChannels', tenant],
     queryFn: () => clientQuery(OutboundChannelsQuery, tenant),
   });
-  const outbound = (channels.data?.channels ?? []).filter((c) => c.direction === 'OUT');
+  const outbound = (channels.data?.channels ?? []).filter(
+    (c) => c.direction === 'OUT' && c.id !== props.currentChannelId,
+  );
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (channelId) void props.onConfirm(channelId);

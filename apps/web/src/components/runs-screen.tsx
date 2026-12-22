@@ -3,7 +3,7 @@ import { Button, focusRing, RoleGate, Time } from '@spur/ui';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { RunListQuery as RunListData } from '../gql/graphql';
 import { RunListQuery, RunQuery, RunRouteMutation, RunRouteRoutesQuery } from '../lib/run-queries';
 import { formatDuration, RUN_STATUSES, RUN_TRIGGERS, runFilterFrom } from '../lib/runs';
@@ -24,6 +24,8 @@ import { UrlDataTable } from './url-data-table';
 
 /** How often "Run route now" polls `run(id)` until the run ends (REQ-API-009). */
 export const RUN_POLL_MS = 1_000;
+/** "Run route now" stops polling after this many `run(id)` checks (about two minutes). */
+export const RUN_POLL_MAX_CHECKS = 120;
 
 export const RUN_FILTERS = [
   { id: 'status', label: 'Status', options: optionsOf(RUN_STATUSES) },
@@ -101,36 +103,56 @@ export function RunsScreen() {
 }
 
 /** Calls `runRoute`, then polls `run(id)` until its status is not `RUNNING` (REQ-API-009). */
-export function RunRouteNow({ onEnded }: { onEnded: () => void; disabled?: boolean }) {
+export function RunRouteNow({ onEnded }: { onEnded: () => void }) {
   const tenant = useTenant();
   const id = useId();
   const [routeId, setRouteId] = useState('');
   const [runId, setRunId] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
+  const checks = useRef(0);
   const routes = useQuery({
     queryKey: ['RunRouteRoutes', tenant],
     queryFn: () => clientQuery(RunRouteRoutesQuery, tenant),
   });
   const polled = useQuery({
     queryKey: ['RunStatus', tenant, runId],
-    queryFn: () => clientQuery(RunQuery, tenant, { id: runId ?? '' }),
+    queryFn: async () => {
+      checks.current += 1;
+      const data = await clientQuery(RunQuery, tenant, { id: runId ?? '' });
+      return { run: data.run, checks: checks.current };
+    },
     enabled: runId !== null,
-    refetchInterval: (q) => (q.state.data?.run?.status === 'RUNNING' ? RUN_POLL_MS : false),
+    refetchInterval: (q) =>
+      q.state.data?.run?.status === 'RUNNING' && q.state.data.checks < RUN_POLL_MAX_CHECKS
+        ? RUN_POLL_MS
+        : false,
     refetchIntervalInBackground: false,
   });
-  const run = polled.data?.run;
+  const { data, error: pollError } = polled;
   useEffect(() => {
-    if (!run || run.status === 'RUNNING') return;
-    const { pending, ok, error } = run.counts;
-    setResult(`Run ${run.id} ended ${run.status}: ${pending} pending, ${ok} ok, ${error} error`);
+    if (runId === null) return;
+    let text: string | null = null;
+    if (pollError) {
+      text = failedMessage(`Checking run ${runId}`, pollError);
+    } else if (data && !data.run) {
+      text = `Run ${runId} was not found; check the Runs list`;
+    } else if (data?.run && data.run.status !== 'RUNNING') {
+      const { pending, ok, error } = data.run.counts;
+      text = `Run ${data.run.id} ended ${data.run.status}: ${pending} pending, ${ok} ok, ${error} error`;
+    } else if (data?.run && data.checks >= RUN_POLL_MAX_CHECKS) {
+      text = `Run ${runId} is still running after ${RUN_POLL_MAX_CHECKS} checks; stopped checking. Follow it in the Runs list`;
+    }
+    if (text === null) return;
+    setResult(text);
     setRunId(null);
     onEnded();
-  }, [run, onEnded]);
+  }, [runId, data, pollError, onEnded]);
   const start = async () => {
     try {
       const { runRoute: p } = await clientQuery(RunRouteMutation, tenant, { routeId });
       const errors = p.errors.map((e) => e.message).join('; ');
       setResult(errors || describeRun('Run route now', p.run));
+      checks.current = 0;
       if (p.run) setRunId(p.run.id);
     } catch (error) {
       setResult(failedMessage('Run route now', error));
