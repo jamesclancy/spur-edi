@@ -1,13 +1,12 @@
 'use client';
-import { Button, cn, focusRing, RoleGate, StatusBadge, Time, useCan } from '@spur/ui';
+import { Button, cn, focusRing, RoleGate, StatusBadge, Time } from '@spur/ui';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { type ReactNode, useState } from 'react';
+import { type ConfigItemKind, configItemHref, mappingVersionHref } from '../../lib/config-paths';
 import {
   ackLabel,
   asIso,
-  type ConfigScreen,
-  configHref,
   kindLabel,
   nodeTitle,
   STAGE_LABEL,
@@ -31,24 +30,30 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** A config item name, linked for roles that can open config screens (REQ-WEB-004). */
+/** A config item name linked to its own path; config screens open for every role (Q-151). */
 function ConfigLink({
-  screen,
+  kind,
   item,
 }: {
-  screen: ConfigScreen;
+  kind: ConfigItemKind;
   item: { id: string; code: string; name: string } | null;
 }) {
   const tenant = useTenant();
-  const canOpen = useCan('editConfig');
   if (!item) return <>–</>;
-  const text = `${item.name} (${item.code})`;
-  return canOpen ? (
-    <Link className={link} href={configHref(tenant, screen, item.id)}>
-      {text}
+  return (
+    <Link className={link} href={configItemHref(tenant, kind, item.id)}>
+      {`${item.name} (${item.code})`}
     </Link>
-  ) : (
-    text
+  );
+}
+
+/** A mapping version linked to the Mapping studio at that version (CR-020). */
+function MappingVersionLink({ mv }: { mv: NonNullable<TraceNode['mappingVersion']> }) {
+  const tenant = useTenant();
+  return (
+    <Link className={link} href={mappingVersionHref(tenant, mv.mapping.id, mv.version)}>
+      {`${mv.mapping.name} version ${mv.version} (${mv.status.toLowerCase()})`}
+    </Link>
   );
 }
 
@@ -132,27 +137,20 @@ export function NodeDetails({ node, currentId }: { node: TraceNode; currentId: s
         <Row label="Filename">{node.filename}</Row>
         <Row label="Size">{node.byteSize == null ? null : `${node.byteSize} bytes`}</Row>
         <Row label="From partner">
-          <ConfigLink screen="partners" item={node.fromPartner} />
+          <ConfigLink kind="partner" item={node.fromPartner} />
         </Row>
         <Row label="To partner">
-          <ConfigLink screen="partners" item={node.toPartner} />
+          <ConfigLink kind="partner" item={node.toPartner} />
         </Row>
         <Row label="Business ref">{node.businessRef}</Row>
         <Row label="Control ref">{node.controlRef}</Row>
         <Row label="Route">
-          <ConfigLink screen="routes" item={node.route} />
+          <ConfigLink kind="route" item={node.route} />
         </Row>
         <Row label="Channel">
-          <ConfigLink screen="channels" item={node.channel} />
+          <ConfigLink kind="channel" item={node.channel} />
         </Row>
-        <Row label="Mapping version">
-          {mv ? (
-            <ConfigLink
-              screen="mappings"
-              item={{ id: mv.id, code: mv.status.toLowerCase(), name: `Version ${mv.version}` }}
-            />
-          ) : null}
-        </Row>
+        <Row label="Mapping version">{mv ? <MappingVersionLink mv={mv} /> : null}</Row>
         <Row label="Run">{`${node.run.id} (${node.run.trigger.toLowerCase()}, ${node.run.status.toLowerCase()})`}</Row>
         {ackLabel(node) && <Row label="Ack state">{ackLabel(node)}</Row>}
         {node.ackDueAt != null && (
