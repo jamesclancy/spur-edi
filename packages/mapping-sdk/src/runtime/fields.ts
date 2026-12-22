@@ -4,7 +4,7 @@ import { fieldText, mappingError } from './values.ts';
 // `Fields` objects for `add` and `set` (section 10, Q-014), turned into tree writes over the
 // section 9 field model: a field holds a string, a list of repeats or one composite.
 //
-// SPEC-Q-238: the nested shapes the tree model can hold, and only those:
+// SPEC-Q-238 (decided): the nested shapes the tree model can hold, and only those:
 // - `{ f: scalar }` writes field address `f` (`1004`, `C507.2005`, `C516[2].5025`, `qty[2]`);
 // - `{ f: { sub: scalar } }` writes the composite sub-fields `f.sub`;
 // - `{ f: [scalar, ...] }` replaces simple field `f` with that list of repeats;

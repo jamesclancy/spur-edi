@@ -119,8 +119,9 @@ export function runMapping(mapping: MappingDef, inputJson: string, host: SdkHost
   let businessRef: string | undefined;
   let stopped: RunOutcome | undefined;
 
-  // SPEC-Q-238: after `skip` or `fail` the run is over. A script that catches the stop gets it
-  // again from every SDK call that would change the result, and its return value is ignored.
+  // SPEC-Q-238 (decided): after `skip` or `fail` the run is over. A script that catches the stop
+  // gets it again from every SDK call that would change the result, and its return value is
+  // ignored.
   const live = () => {
     if (stopped !== undefined) throw new Stop();
   };
