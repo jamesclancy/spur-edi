@@ -11,6 +11,8 @@ import {
   DEFAULT_INTROSPECTION_LIMITS,
   maskError,
   type OperationLimits,
+  type Principal,
+  type Sources,
   type SpurContext,
   schema,
   type UploadsSource,
@@ -43,6 +45,11 @@ export interface ApiServerDeps {
   auditWriter?: AuditWriter;
   /** Mock records for the areas WP-502 to WP-505 have not moved onto sources yet. */
   world?: World;
+  /**
+   * The real sources of the areas that have moved off the mock world, for one request's
+   * principal (WP-505: admin and counters). Areas it leaves out stay on the mock world.
+   */
+  sources?: (principal: Principal) => Partial<Sources>;
 }
 
 /** First `extensions.code` of a result, for the operation log line. */
@@ -163,6 +170,7 @@ export function createApiServer(deps: ApiServerDeps) {
         // WP-502 to WP-505 replace the mock areas with their Postgres and tracking sources.
         sources: {
           ...createMockSources(world, session.principal.tenantId, deps.clock),
+          ...deps.sources?.(session.principal),
           identity: session.identity,
           uploads,
         },
