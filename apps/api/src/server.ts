@@ -1,9 +1,12 @@
+import { usePersistedOperations } from '@graphql-yoga/plugin-persisted-operations';
 import type { Logger } from '@spur/adapters-local';
 import {
   type AuditWriter,
+  apiError,
   createContext,
   createContextLogger,
   createLimitsRule,
+  createMockSources,
   createMockWorld,
   DEFAULT_INTROSPECTION_LIMITS,
   maskError,
@@ -15,14 +18,20 @@ import {
 } from '@spur/graphql';
 import type { BlobStore, Clock } from '@spur/ports';
 import { getOperationAST, NoSchemaIntrospectionCustomRule } from 'graphql';
-import { createYoga, type Plugin, useReadinessCheck } from 'graphql-yoga';
+import { createYoga, type GraphQLParams, type Plugin, useReadinessCheck } from 'graphql-yoga';
 import type { Authenticator } from './auth.ts';
+import type { PersistedDocuments } from './persisted-documents.ts';
 
 export interface ApiServerDeps {
   authenticator: Authenticator;
   clock: Clock;
-  /** `SPUR_ENV=production` turns GraphiQL and schema introspection off (REQ-API-006, -007). */
+  /**
+   * `SPUR_ENV=production`: only operations from the persisted-document manifests run, and
+   * GraphiQL and schema introspection are off (REQ-API-006, -007).
+   */
   production: boolean;
+  /** Hash to document text, from the web and CLI builds' manifests (REQ-API-006). */
+  persistedDocuments?: PersistedDocuments;
   /** Postgres reachable and adapters constructed (`/readyz`); a throw counts as not ready. */
   ready: () => Promise<boolean>;
   logger: Logger;
@@ -88,6 +97,41 @@ function useOperationLimits(limits: Partial<OperationLimits>, production: boolea
   };
 }
 
+/**
+ * The manifest key of a persisted operation: `documentId` as the web client sends it (GraphQL
+ * Codegen client preset, WP-506), or an APQ-style `extensions.persistedQuery.sha256Hash`.
+ */
+function persistedId(params: GraphQLParams): string | null {
+  const documentId = (params as { documentId?: unknown }).documentId;
+  if (typeof documentId === 'string') return documentId;
+  const pq = (params.extensions as { persistedQuery?: { sha256Hash?: unknown } } | undefined)
+    ?.persistedQuery;
+  return typeof pq?.sha256Hash === 'string' ? pq.sha256Hash : null;
+}
+
+const badRequest = (message: string) => () => {
+  const error = apiError('BAD_USER_INPUT', message);
+  error.extensions.http = { status: 400 };
+  return error;
+};
+
+/**
+ * REQ-API-006: production runs only operations whose hash is in the manifests and rejects
+ * ad-hoc documents; development also accepts ad-hoc documents (and GraphiQL).
+ */
+function useTrustedDocuments(production: boolean, documents: PersistedDocuments): Plugin {
+  return usePersistedOperations({
+    allowArbitraryOperations: !production,
+    extractPersistedOperationId: persistedId,
+    getPersistedOperation: (key) => documents.get(key) ?? null,
+    customErrors: {
+      notFound: badRequest('Unknown persisted document'),
+      keyNotFound: badRequest('A persisted document id is required'),
+      persistedQueryOnly: badRequest('Only persisted documents are accepted'),
+    },
+  });
+}
+
 /** Upload staging over the BlobStore port (REQ-API-005, Q-073). */
 function blobUploadsSource(blobs: Pick<BlobStore, 'presignPut'>): UploadsSource {
   // SPEC-Q-180: presignPut takes no metadata, so the filename is not attached to the object.
@@ -96,7 +140,7 @@ function blobUploadsSource(blobs: Pick<BlobStore, 'presignPut'>): UploadsSource 
 
 /**
  * The GraphQL Yoga instance every entry point serves (REQ-ARC-005): authentication and tenant
- * scope per request, depth and cost limits, scope-auth, error masking
+ * scope per request, trusted documents, depth and cost limits, scope-auth, error masking
  * (REQ-API-004), `/healthz` and `/readyz`.
  */
 export function createApiServer(deps: ApiServerDeps) {
@@ -114,7 +158,12 @@ export function createApiServer(deps: ApiServerDeps) {
       return createContext({
         principal: session.principal,
         clock: deps.clock,
-        sources: { identity: session.identity, uploads },
+        // WP-502 to WP-505 replace the mock areas with their Postgres and tracking sources.
+        sources: {
+          ...createMockSources(world, session.principal.tenantId, deps.clock),
+          identity: session.identity,
+          uploads,
+        },
         world,
         logger: deps.logger,
         operationName: params.operationName ?? null,
@@ -122,6 +171,7 @@ export function createApiServer(deps: ApiServerDeps) {
       });
     },
     plugins: [
+      useTrustedDocuments(deps.production, deps.persistedDocuments ?? new Map()),
       useOperationLimits(deps.limits ?? {}, deps.production),
       useReadinessCheck({
         endpoint: '/readyz',
