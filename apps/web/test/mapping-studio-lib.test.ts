@@ -237,14 +237,17 @@ describe('WP-511 AC13 hover and completion content (Q-230)', () => {
     expect(items[0]).toMatchObject({ start, end: start });
   });
 
-  it('REQ-GRM-018 completion filters by the partial step and is empty for fields', () => {
+  // WP-528 AC7: field literals now complete with the record's fields.
+  it('REQ-GRM-018 completion filters by the partial step, and for fields by the typed prefix', () => {
     const source =
       "map(inn, ctx) {\n  inn.all('SG2');\n  for (const l of inn.all('SG25/LIN')) l.get('10');\n}";
     expect(completionsAt(source, at(source, "'SG2'", 4), grammars).map((i) => i.label)).toEqual([
       'SG2',
       'SG25',
     ]);
-    expect(completionsAt(source, at(source, "'10'", 3), grammars)).toEqual([]);
+    expect(completionsAt(source, at(source, "'10'", 3), grammars).map((i) => i.label)).toEqual([
+      '1082',
+    ]);
   });
 
   it('REQ-GRM-018 unknown paths and missing grammars give no hover', () => {

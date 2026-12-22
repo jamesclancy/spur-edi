@@ -1,5 +1,5 @@
 'use client';
-import { cn, focusRing } from '@spur/ui';
+import { cn, focusRing, useCan } from '@spur/ui';
 import { useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import Link from 'next/link';
@@ -9,6 +9,7 @@ import { MappingListQuery } from '../../lib/mappings/documents';
 import { clientQuery } from '../client-graphql';
 import { useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
+import { NewMapping } from './new-mapping';
 
 type Row = MappingListResult['mappings'][number];
 
@@ -17,6 +18,7 @@ const messageType = (editype: string, type: string) => `${editype.toLowerCase()}
 /** Mappings with their from and to message types, published version and draft (WP-511). */
 export function MappingList() {
   const tenant = useTenant();
+  const canEdit = useCan('editMapping');
   const search = useSearchParams().get('search')?.trim() || undefined;
   const query = useQuery({
     queryKey: ['mappings', tenant, search ?? null],
@@ -60,7 +62,10 @@ export function MappingList() {
   ];
   return (
     <>
-      <h1 className="text-2xl font-semibold">Mappings</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-semibold">Mappings</h1>
+        {canEdit && <NewMapping />}
+      </div>
       {query.isError && (
         <p role="alert" className="mt-2">
           Mappings could not be loaded: {query.error.message}

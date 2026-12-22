@@ -35,7 +35,7 @@ export interface CompletionContent {
   insertText: string;
   detail: string;
   documentation: string;
-  kind: Completion['kind'];
+  kind: Completion['kind'] | 'field';
   /** Offsets of the text the item replaces. */
   start: number;
   end: number;
@@ -97,7 +97,26 @@ export function hoverAt(
   return { contents: [docMarkdown(found.heading, found.doc, g)], start: ctx.start, end: ctx.end };
 }
 
-/** Completion items for a path literal being typed at `offset`: the next steps (Q-230). */
+/**
+ * The fields of the record `recordPath` selects, with their documentation from WP-206's
+ * `fieldDocs` (REQ-GRM-018). Composite sub-fields are addressed `C212.7140`.
+ */
+export function recordFields(g: SideGrammar, recordPath: string): FieldDoc[] {
+  const record = recordPath ? pathDocs(g.resolved, recordPath)?.record : undefined;
+  const fields = record ? (g.resolved.grammar.records?.[record]?.fields ?? []) : [];
+  const addresses = fields.flatMap((f) =>
+    f.composite ? f.composite.map((sub) => `${f.id}.${sub.id}`) : [f.id],
+  );
+  return addresses.flatMap((address) => {
+    const doc = fieldDocs(g.resolved, recordPath, address, { codeLists: g.codeLists });
+    return doc ? [doc] : [];
+  });
+}
+
+/**
+ * Completion items for the literal being typed at `offset`: the next path steps, or for a field
+ * literal (`lin.get('')`) the fields of the receiver's record (Q-230, REQ-GRM-018).
+ */
 export function completionsAt(
   source: string,
   offset: number,
@@ -105,7 +124,20 @@ export function completionsAt(
 ): CompletionContent[] {
   const ctx = literalAt(source, offset);
   const g = ctx ? grammars[ctx.side] : undefined;
-  if (!ctx || !g || ctx.kind !== 'path') return [];
+  if (!ctx || !g) return [];
+  if (ctx.kind === 'field') {
+    return recordFields(g, ctx.recordPath)
+      .filter((f) => f.field.startsWith(ctx.prefix))
+      .map((f) => ({
+        label: f.field,
+        insertText: f.field,
+        detail: `field${f.title ? ` · ${f.title}` : ''}`,
+        documentation: docMarkdown(`${f.record} ${f.field}`, f, g),
+        kind: 'field' as const,
+        start: ctx.start,
+        end: offset,
+      }));
+  }
   const cut = ctx.prefix.lastIndexOf('/');
   const start = ctx.start + cut + 1;
   return listCompletions(g.resolved, ctx.prefix).map((c) => ({
