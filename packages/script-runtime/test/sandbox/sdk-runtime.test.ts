@@ -26,10 +26,12 @@ const ORDERS_TREE = (
   }
 ).documents[0];
 
-/** The section 10 example without `ctx.fmt.date` (WP-204 adds it back with `orderDate`). */
-const VERBATIM = fixture('orders-to-json.ts').replace(/^\s*orderDate: ctx\.fmt\.date\(.*\n/m, '');
-/** The same, reading each line from its SG25 group (SPEC-Q-239). */
-const EXAMPLE = fixture('section10-groups.ts');
+/**
+ * The section 10 example (copied exactly in fixtures/mappings/orders-to-json.ts) without its
+ * `orderDate` line, which calls `ctx.fmt.date`. Waiting for WP-204: once `fmt` exists, AC8 runs
+ * the example unchanged.
+ */
+const EXAMPLE = fixture('orders-to-json.ts').replace(/^\s*orderDate: ctx\.fmt\.date\(.*\n/m, '');
 
 const sessions: ScriptSession[] = [];
 async function open(limits: Partial<ScriptLimits> = {}) {
@@ -45,22 +47,6 @@ const ordersInput = () =>
   scriptInput({ document: { editype: 'edifact', messageType: 'ORDERS_D96A', tree: ORDERS_TREE } });
 
 describe('WP-203 SDK runtime in the sandbox', () => {
-  it('AC8 SPEC-Q-239 the verbatim example finds no QTY under LIN, as Q-029 paths select children', async () => {
-    expect(VERBATIM).not.toContain('ctx.fmt.date(');
-    expect(VERBATIM).toContain("lin.one('QTY[C186.6063=21]')");
-    const session = await open();
-    const result = await session.run(
-      await compileBundle(VERBATIM),
-      ordersInput(),
-      fakeScriptHost(),
-    );
-    expect(result.outcome).toEqual({
-      kind: 'fail',
-      tenantCode: 'NO_ORDER_QTY',
-      message: 'line 1 has no ordered quantity',
-    });
-  });
-
   it('AC8 the section 10 example maps the ORDERS golden input to an acme_order_v1 tree', async () => {
     expect(EXAMPLE).not.toContain('ctx.fmt.date(');
     const session = await open();
