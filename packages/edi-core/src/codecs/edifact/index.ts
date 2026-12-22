@@ -19,7 +19,7 @@ import {
   type SourcePositions,
   TreeBuilder,
 } from '../../structure/tree-builder.ts';
-import type { Node } from '../../tree/types.ts';
+import type { FieldValue, Node } from '../../tree/types.ts';
 import {
   type EdifactInterchangeInfo,
   type EdifactParty,
@@ -232,10 +232,26 @@ const headerSchema = z.strictObject({
   date: z.string().regex(/^(?:\d{2})?\d{6}$/),
   /** S004 0019: HHMM. */
   time: z.string().regex(/^\d{4}$/),
-  /** Repetition separator; defaults to `*` for syntax version 4 and none before. */
+  /**
+   * Repetition separator; overrides `settings.repetitionSeparator`, which overrides the default:
+   * `*` for syntax version 4 and none before (Q-172).
+   */
   repetition: z.string().length(1).optional(),
   /** UNG/UNE 0048 per group, in order; defaults to 1, 2, ... */
   groupReferences: z.array(reference).optional(),
+  // SPEC-Q-199
+  /**
+   * Resolved passwords, kept outside `settings` because they are never stored (REQ-DB-006).
+   * The envelope stage resolves the settings' `...Ref` SecretStore references into them.
+   */
+  passwords: z
+    .strictObject({
+      /** UNB S005 0022 recipient reference/password */
+      recipient: z.string().min(1).max(14).optional(),
+      /** UNG 0058 application password */
+      application: z.string().min(1).max(14).optional(),
+    })
+    .optional(),
 });
 
 /** Envelope header values for writing an interchange. */
@@ -253,10 +269,45 @@ function configError(message: string, details: Record<string, unknown> = {}): Sp
   return new SpurError('CONFIG_INVALID', message, { details });
 }
 
-const partyComponents = (p: { id: string; qualifier?: string | undefined }): string[] => [
-  p.id,
-  p.qualifier ?? '',
-];
+const partyComponents = (p: {
+  id: string;
+  qualifier?: string | undefined;
+  routing?: string | undefined;
+}): string[] => [p.id, p.qualifier ?? '', p.routing ?? ''];
+
+/**
+ * The repetition separator: the header's, else the settings', else the version default (Q-172).
+ * One set explicitly needs syntax version 4.
+ */
+function repetitionOf(h: EdifactInterchangeHeader): string | undefined {
+  const s = h.settings;
+  const explicit = h.repetition ?? s.repetitionSeparator;
+  if (explicit === undefined) return defaultSeparators(s.syntaxVersion).repetition;
+  if (s.syntaxVersion !== '4') {
+    throw configError('A repetition separator needs EDIFACT syntax version 4', {
+      syntaxVersion: s.syntaxVersion,
+    });
+  }
+  return explicit;
+}
+
+// SPEC-Q-199
+/** A SecretStore reference set without its resolved value is refused, never written empty. */
+function checkPasswords(h: EdifactInterchangeHeader): void {
+  const missing: string[] = [];
+  if (h.settings.recipientReferenceRef !== undefined && h.passwords?.recipient === undefined) {
+    missing.push('passwords.recipient');
+  }
+  if (
+    h.settings.groups?.applicationPasswordRef !== undefined &&
+    h.passwords?.application === undefined
+  ) {
+    missing.push('passwords.application');
+  }
+  if (missing.length > 0) {
+    throw configError('An EDIFACT password reference has no resolved value', { missing });
+  }
+}
 
 /**
  * Writes documents as one interchange from envelope header values (REQ-ENV-002): UNA per the
@@ -277,6 +328,7 @@ export function writeEdifactInterchange(
   }
   const h = parsed.data;
   const s = h.settings;
+  checkPasswords(h);
   const d = defaultSeparators(s.syntaxVersion);
   const seps = withOptional(
     {
@@ -286,7 +338,7 @@ export function writeEdifactInterchange(
       segment: s.separators?.segment ?? d.segment,
     },
     s.separators === undefined ? d.release : used(s.separators.release),
-    h.repetition ?? d.repetition,
+    repetitionOf(h),
   );
   if (parseUna(formatUna(seps).slice(3)) === undefined) {
     throw configError('EDIFACT separators must be distinct');
@@ -310,11 +362,11 @@ export function writeEdifactInterchange(
     [partyComponents(s.recipient)],
     [[h.date, h.time]],
     [[h.reference]],
-    [],
+    [[h.passwords?.recipient ?? '', s.recipientReferenceQualifier ?? '']],
     [[s.applicationReference ?? '']],
-    [],
-    [],
-    [],
+    [[s.processingPriority ?? '']],
+    [[s.acknowledgementRequest === true ? '1' : '']],
+    [[s.agreementId ?? '']],
     [[s.testIndicator ? '1' : '']],
   ];
   text += writer.segment('UNB', unb, { recordId: 'UNB', nodePath: 'UNB[1]' }, UNB_FIELDS);
@@ -332,6 +384,7 @@ export function writeEdifactInterchange(
         [[ref]],
         [[id['0051'] ?? '']],
         [[id['0052'] ?? '', id['0054'] ?? '', id['0057'] ?? '']],
+        [[h.passwords?.application ?? '']],
       ];
       text += writer.segment('UNG', ung, at('UNG'), UNG_FIELDS);
     }
@@ -357,7 +410,7 @@ function messageId(tree: Node | undefined): Readonly<Record<string, string>> {
   return typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 
-// SPEC-Q-173
+// SPEC-Q-173 (decided 2026-12-21): grouping per run of one message type is confirmed.
 /** Consecutive documents of one message type, each run becoming a functional group. */
 function runsByType(documents: readonly EdifactDocumentInput[]): EdifactDocumentInput[][] {
   const runs: EdifactDocumentInput[][] = [];
@@ -371,21 +424,48 @@ function runsByType(documents: readonly EdifactDocumentInput[]): EdifactDocument
   return runs;
 }
 
-const settingsParty = (p: EdifactParty): { id: string; qualifier?: string } => ({
+const groupParty = (p: EdifactParty): { id: string; qualifier?: string } => ({
   id: p.id,
   ...(p.qualifier === undefined ? {} : { qualifier: p.qualifier }),
 });
 
-// SPEC-Q-173
+const unbParty = (p: EdifactParty): { id: string; qualifier?: string; routing?: string } => ({
+  ...groupParty(p),
+  ...(p.routing === undefined ? {} : { routing: p.routing }),
+});
+
+/** A simple element, or component `sub` of a composite, of a header token. */
+function headerValue(
+  fields: Readonly<Record<string, FieldValue>> | undefined,
+  id: string,
+  sub?: string,
+): string | undefined {
+  const value = fields?.[id];
+  if (sub === undefined) return typeof value === 'string' ? value : undefined;
+  return typeof value === 'object' && !Array.isArray(value) ? value[sub] : undefined;
+}
+
+const optional = <K extends string>(key: K, value: string | undefined) =>
+  (value === undefined ? {} : { [key]: value }) as Partial<Record<K, string>>;
+
+// SPEC-Q-173 (decided 2026-12-21), SPEC-Q-199
 /**
  * Header values that rewrite a parsed interchange as it came: UNA emitted when it had one, the
- * same separators, parties, references and test indicator. Routing addresses and UNB elements
- * outside REQ-ENV-002 (S005, 0029, 0031, 0032) are not carried (SPEC-Q-173).
+ * same separators (repetition included), parties with routing addresses, references, S005
+ * qualifier, processing priority, acknowledgement request, agreement id and test indicator
+ * (Q-173). The S005 0022 and first UNG 0058 values go into `passwords`, in memory only (Q-199).
  */
 export function edifactHeaderFrom(info: EdifactInterchangeInfo): EdifactInterchangeHeader {
   const e = info.edifact;
   const group = e.groups[0];
   const seps = e.separators;
+  const unb = info.header.fields;
+  const recipientPassword = headerValue(unb, 'S005', '0022');
+  const applicationPassword = headerValue(info.groups[0]?.header.fields, '0058');
+  const passwords = {
+    ...optional('recipient', recipientPassword),
+    ...optional('application', applicationPassword),
+  };
   return {
     settings: {
       editype: 'edifact',
@@ -393,18 +473,22 @@ export function edifactHeaderFrom(info: EdifactInterchangeInfo): EdifactIntercha
       syntaxIdentifier: e.syntaxIdentifier,
       // Parsed text, not yet the enum: writeEdifactInterchange validates the header with Zod.
       syntaxVersion: e.syntaxVersion as EdifactEnvelopeSettings['syntaxVersion'],
-      sender: settingsParty(e.sender),
-      recipient: settingsParty(e.recipient),
+      sender: unbParty(e.sender),
+      recipient: unbParty(e.recipient),
+      ...optional('recipientReferenceQualifier', headerValue(unb, 'S005', '0025')),
       ...(e.applicationReference === undefined
         ? {}
         : { applicationReference: e.applicationReference }),
+      ...optional('processingPriority', headerValue(unb, '0029')),
+      ...(headerValue(unb, '0031') === '1' ? { acknowledgementRequest: true } : {}),
+      ...optional('agreementId', headerValue(unb, '0032')),
       testIndicator: e.testIndicator,
       ...(group === undefined
         ? {}
         : {
             groups: {
-              sender: settingsParty(group.sender ?? { id: '' }),
-              recipient: settingsParty(group.recipient ?? { id: '' }),
+              sender: groupParty(group.sender ?? { id: '' }),
+              recipient: groupParty(group.recipient ?? { id: '' }),
             },
           }),
       ...(e.una
@@ -416,14 +500,15 @@ export function edifactHeaderFrom(info: EdifactInterchangeInfo): EdifactIntercha
               release: seps.release ?? ' ',
               segment: seps.segment,
             },
+            ...optional('repetitionSeparator', seps.repetition),
           }
         : {}),
     },
     reference: e.reference,
     date: e.date,
     time: e.time,
-    ...(seps.repetition === undefined ? {} : { repetition: seps.repetition }),
     ...(e.groups.length === 0 ? {} : { groupReferences: e.groups.map((g) => g.reference) }),
+    ...(Object.keys(passwords).length === 0 ? {} : { passwords }),
   };
 }
 
