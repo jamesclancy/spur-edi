@@ -163,6 +163,60 @@ export const idOf = (choices: Choice[], label: unknown) =>
 export const defined = (o: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null));
 
+/** The label for a stored reference the choices do not list. */
+export const unlistedLabel = (id: string) => `Unlisted (id ${id})`;
+
+/**
+ * The choices plus every item the route already refers to that they do not list, such as a
+ * tenant-default envelope profile, a group with no listed member or a partner past the first
+ * page. Each shows as "Unlisted (id …)", so saving the route keeps the reference.
+ */
+export function withRouteReferences(c: RoutingChoices, r: RouteRow): RoutingChoices {
+  const add = <T extends Choice>(
+    list: T[],
+    ids: (string | undefined)[],
+    extra: Omit<T, keyof Choice>,
+  ) => {
+    const out = [...list];
+    for (const id of ids) {
+      if (id && !out.some((x) => x.id === id))
+        out.push({ ...extra, id, label: unlistedLabel(id) } as T);
+    }
+    return out;
+  };
+  const partnerIds = [
+    ...r.inbound.flatMap((l) => [l.fixedFromPartner?.id, l.fixedToPartner?.id]),
+    ...r.outbound.map((l) => l.toPartner?.id),
+  ];
+  return {
+    ...c,
+    inChannels: add(
+      c.inChannels,
+      r.inbound.map((l) => l.channel.id),
+      {
+        scheduleCron: null,
+        timezone: null,
+      },
+    ),
+    outChannels: add(
+      c.outChannels,
+      r.outbound.map((l) => l.channel.id),
+      {},
+    ),
+    partners: add(c.partners, partnerIds, {}),
+    groups: add(
+      c.groups,
+      r.outbound.map((l) => l.toGroup?.id),
+      {},
+    ),
+    envelopeProfiles: add(
+      c.envelopeProfiles,
+      r.outbound.map((l) => l.envelopeProfile?.id),
+      {},
+    ),
+  };
+}
+
 /** A stored route as values for `routeFormSchema`. */
 export function routeFormValues(r: RouteRow, c: RoutingChoices): Record<string, unknown> {
   const byId = <T extends { seq: number }>(legs: readonly T[]) =>

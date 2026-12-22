@@ -19,6 +19,7 @@ import {
   routeFormValues,
   routeInput,
   routeSchedule,
+  withRouteReferences,
 } from '../../lib/routing-forms';
 import { stageUpload } from '../../lib/uploads';
 import { useTenant } from '../providers';
@@ -142,7 +143,7 @@ const routeTitle = (route: RouteRow | undefined, canEdit: boolean) =>
 /** The route form of the list dialog and the item page; read-only below Developer. */
 export function RouteForm({
   route,
-  choices,
+  choices: listed,
   onSaved,
 }: {
   route?: RouteRow;
@@ -151,6 +152,8 @@ export function RouteForm({
 }) {
   const canEdit = useCan('editConfig');
   const { send, done } = useConfigClient();
+  // Stored references the choices cannot list stay selectable, so a save never drops them.
+  const choices = route ? withRouteReferences(listed, route) : listed;
   return (
     <SchemaForm
       schema={routeFormSchema(choices)}
