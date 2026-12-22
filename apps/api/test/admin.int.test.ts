@@ -187,17 +187,19 @@ describe('AC2 Q-072 setRole and inviteUser', () => {
   const SET_ROLE = `mutation ($id: ID!, $role: Role!) {
     setRole(userId: $id, role: $role) { membership { role } errors { code } }
   }`;
-  const COUNTERS = '{ counters { key } }';
+  // A developer-only operation (section 15); counters are read by every role since Q-225.
+  const SAMPLE_UPLOAD =
+    'mutation { createUpload(purpose: SAMPLE, filename: "probe.edi") { uploadKey } }';
 
   it('Q-070 setRole takes effect on the member next request, and is audited', async () => {
     const dev = await asUser('developer');
-    expect((await gql(yoga, COUNTERS, dev)).body.errors).toBeUndefined();
+    expect((await gql(yoga, SAMPLE_UPLOAD, dev)).body.errors).toBeUndefined();
     const r = await gql(yoga, SET_ROLE, await asUser('admin'), {
       id: U.developer,
       role: 'OPERATOR',
     });
     expect(r.body.data.setRole.membership).toEqual({ role: 'OPERATOR' });
-    expect(codes((await gql(yoga, COUNTERS, dev)).body)).toEqual(['FORBIDDEN']);
+    expect(codes((await gql(yoga, SAMPLE_UPLOAD, dev)).body)).toEqual(['FORBIDDEN']);
     const rows = await auditRows(T.acme, 'setRole');
     expect(rows.at(-1)).toMatchObject({
       entity_type: 'membership',
@@ -207,7 +209,7 @@ describe('AC2 Q-072 setRole and inviteUser', () => {
       after: { userId: U.developer, role: 'operator' },
     });
     await gql(yoga, SET_ROLE, await asUser('admin'), { id: U.developer, role: 'DEVELOPER' });
-    expect((await gql(yoga, COUNTERS, dev)).body.errors).toBeUndefined();
+    expect((await gql(yoga, SAMPLE_UPLOAD, dev)).body.errors).toBeUndefined();
   });
 
   it('Q-072 inviteUser for an unknown email returns USER_NOT_FOUND and writes nothing', async () => {
@@ -428,14 +430,30 @@ describe('AC5 REQ-CNT-002 counters', () => {
     expect(await tracking.getCounter(T.acme, COUNTER)).toBe(3n);
   });
 
-  it('REQ-CNT-002 a developer gets FORBIDDEN', async () => {
-    const { body } = await gql(yoga, RESET, await asUser('developer'), {
-      key: COUNTER,
-      confirm: COUNTER,
-    });
-    expect(codes(body)).toEqual(['FORBIDDEN']);
-    expect(await tracking.getCounter(T.acme, COUNTER)).toBe(3n);
-  });
+  it.each(['viewer', 'operator'] as const)(
+    'REQ-CNT-002 Q-225 a %s reads counters',
+    async (role) => {
+      const { body } = await gql(
+        yoga,
+        '{ counters(prefix: "ctl:x12") { key value } }',
+        await asUser(role),
+      );
+      expect(body.errors).toBeUndefined();
+      expect(body.data.counters).toEqual([{ key: COUNTER, value: '3' }]);
+    },
+  );
+
+  it.each(['viewer', 'operator', 'developer'] as const)(
+    'REQ-CNT-002 Q-225 resetCounter as %s is FORBIDDEN',
+    async (role) => {
+      const { body } = await gql(yoga, RESET, await asUser(role), {
+        key: COUNTER,
+        confirm: COUNTER,
+      });
+      expect(codes(body)).toEqual(['FORBIDDEN']);
+      expect(await tracking.getCounter(T.acme, COUNTER)).toBe(3n);
+    },
+  );
 
   it('REQ-CNT-002 the right confirm sets the value and audits old and new', async () => {
     const { body } = await gql(yoga, RESET, await asUser('admin'), {
@@ -476,14 +494,6 @@ describe('AC10 section 15 admin-only against Postgres', () => {
   );
   it.each(cases)('section 15 as %s: %s is FORBIDDEN', async (role, doc) => {
     expect(codes((await gql(yoga, doc, await asUser(role))).body)).toEqual(['FORBIDDEN']);
-  });
-
-  it('section 14 operators and viewers cannot read counters', async () => {
-    for (const role of ['operator', 'viewer'] as const) {
-      expect(codes((await gql(yoga, '{ counters { key } }', await asUser(role))).body)).toEqual([
-        'FORBIDDEN',
-      ]);
-    }
   });
 });
 

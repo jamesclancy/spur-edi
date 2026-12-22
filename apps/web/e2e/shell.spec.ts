@@ -64,13 +64,13 @@ test('REQ-WEB-003 tenant switcher changes the URL, and a slug without membership
   await expect(page.getByRole('menuitem', { name: 'Globex Inc' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/t\/globex$/);
-  // Globex membership is Viewer: config screens are offered read-only, Operator-only and
-  // Developer-only screens are not (REQ-WEB-004, Q-151).
+  // Globex membership is Viewer: config screens and Counters and state are offered read-only,
+  // Operator-only screens are not (REQ-WEB-004, Q-151, Q-225).
   const nav = page.getByRole('navigation', { name: 'Main' });
   await expect(nav.getByRole('link', { name: 'Runs' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Errors' })).toHaveCount(0);
   await expect(nav.getByRole('link', { name: 'Partners' })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Counters and state' })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: 'Counters and state' })).toBeVisible();
   await page.goto('/t/initech/');
   await expect(page.getByRole('heading', { name: 'Not authorized' })).toBeVisible();
   await page.goto('/');
@@ -139,8 +139,10 @@ test('WP-520 AC5 REQ-WEB-004 Q-151 a viewer sees Partners in navigation and can 
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Not authorized' })).toHaveCount(0);
   }
+  // Q-225: Counters and state opens read-only for a Viewer.
   await page.goto('/t/globex/config/counters');
-  await expect(page.getByRole('heading', { name: 'Not authorized' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Counters and state' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Not authorized' })).toHaveCount(0);
 });
 
 const PAGES = [
