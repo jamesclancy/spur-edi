@@ -2,7 +2,7 @@
 // issues, then one summary with the worst suppressed severity; the issue that stops reading is
 // kept after the 1,000 and before the summary; every streaming codec bounds the tree node count
 // itself, conservatively, so the tree it feeds the structure engine passes `parseTree` (Q-122).
-import type { EffectiveGrammar } from '@spur/grammar';
+import type { EffectiveGrammar, StructureNode } from '@spur/grammar';
 import { describe, expect, it } from 'vitest';
 import { ByteCounter } from '../src/codecs/csv/bytes.ts';
 import { csvDialect } from '../src/codecs/csv/dialect.ts';
@@ -353,8 +353,15 @@ describe('streaming codec node bounds (WP-115 AC4)', () => {
   });
 
   it('REQ-GRM-004 REQ-CON-003 Q-122 AC4 edifact stops before the tree passes the node cap', () => {
-    const grammar = ordersGrammar();
+    // Order lines nested 40 groups deep: the record limit is MAX_TREE_NODES over 41, about 24,000
+    // records, so the test runs at the real cap without tokenizing about 500,000 segments.
+    const nest = (depth: number): StructureNode =>
+      depth === 0
+        ? { group: 'SG25', max: 200000, children: [{ record: 'LIN', min: 1 }] }
+        : { group: `SGX${depth}`, children: [nest(depth - 1)] };
+    const grammar = ordersGrammar({ structure: [{ record: 'UNH', min: 1 }, nest(39)] });
     const max = EDIFACT_LIMITS.maxRecords(grammar);
+    expect(max).toBe(Math.floor((MAX_TREE_NODES - 1) / 41));
     const input = latin1(`UNH+1+ORDERS'${"FTX'".repeat(max + 1)}`);
     const result = edifactCodec.tokenize(input, grammar);
     const records = [...result.records];
