@@ -16,6 +16,7 @@ export const REQUIRED_ROOT_SCRIPTS = [
   'test:contract',
   'license:check',
   'repo:check',
+  'verify:shard',
 ] as const;
 
 /** Turborepo tasks that `pnpm verify` must run across the workspace. */
@@ -88,7 +89,8 @@ export function checkVerifyPipeline(rootPackageJson: unknown, turboJson: unknown
 const CI_REQUIREMENTS: readonly (readonly [RegExp, string])[] = [
   [/^\s{2}pull_request:/m, 'runs on pull_request'],
   [/--frozen-lockfile/, 'installs with --frozen-lockfile'],
-  [/run: pnpm verify\b/, 'runs pnpm verify'],
+  [/shard: \[codecs, rest\]/, 'runs both verify shards'],
+  [/run: pnpm run verify:shard /, 'runs pnpm run verify:shard'],
   [/uses: google\/osv-scanner-action\//, 'runs osv-scanner (google/osv-scanner-action)'],
   [/osv-gate\.ts/, 'applies the osv severity gate'],
   [/pnpm exec commitlint --from/, 'runs commitlint over the PR commits'],

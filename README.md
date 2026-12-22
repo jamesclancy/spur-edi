@@ -35,13 +35,13 @@ Gates (spec section 17) and where they run:
 
 | Gate | Local | CI (`.github/workflows/ci.yml`) |
 | --- | --- | --- |
-| 1 Typecheck and lint | `pnpm verify` | `verify` job |
-| 2, 3 Unit tests and coverage thresholds | `pnpm verify` | `verify` job |
-| 4 Contract checks | `pnpm verify` | `verify` job |
-| 5 License allowlist: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, CC0-1.0, Unlicense, MPL-2.0 | `pnpm license:check` | `verify` job |
+| 1 Typecheck and lint | `pnpm verify` | `verify (rest)` job |
+| 2, 3 Unit tests and coverage thresholds | `pnpm verify` | `verify (codecs)` and `verify (rest)` jobs |
+| 4 Contract checks | `pnpm verify` | `verify (rest)` job |
+| 5 License allowlist: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, CC0-1.0, Unlicense, MPL-2.0 | `pnpm license:check` | `verify (rest)` job |
 | 6 osv-scanner: no high or critical findings without a recorded exception | | `osv-scanner` job |
 | 7 Commit checks: commitlint on every commit and the PR title, no AI or bot attribution | | `commit checks` job |
-| 9 Marker comments name a work package or question id | `pnpm repo:check` | `verify` job |
+| 9 Marker comments name a work package or question id | `pnpm repo:check` | `verify (rest)` job |
 
 Exceptions need a reason per entry: licenses in `tools/repo-checks/license-exceptions.json`, osv findings in `tools/repo-checks/osv-exceptions.json`. Shared configuration lives in `packages/tsconfig` (TypeScript) and `packages/biome` (Biome and its GritQL plugin). Dependency updates come from Renovate (`renovate.json`).
 
