@@ -1,0 +1,142 @@
+import {
+  type ApiKeyRow,
+  type ApiKeysRepository,
+  type AuditRepository,
+  type Database,
+  generateApiKeyFor,
+  hashApiKey,
+  type MembersRepository,
+  withTenant,
+} from '@spur/db';
+import { newId } from '@spur/domain';
+import {
+  type AdminSource,
+  type ApiKeyRec,
+  apiKeyCreatedAudit,
+  apiKeyRevokedAudit,
+  forbidden,
+  type MembershipRec,
+  membershipAudit,
+} from '@spur/graphql';
+import type { Clock } from '@spur/ports';
+
+export interface AdminRepositories {
+  db: Database;
+  members: MembersRepository;
+  apiKeys: ApiKeysRepository;
+  audit: AuditRepository;
+}
+
+const toKey = (row: ApiKeyRow): ApiKeyRec => ({
+  id: row.id,
+  name: row.name,
+  scopes: row.scopes,
+  createdById: row.createdBy,
+  lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+  revokedAt: row.revokedAt?.toISOString() ?? null,
+});
+
+/**
+ * The admin area over Postgres for one request's tenant (WP-505). Every call runs in a
+ * `withTenant` transaction, so row-level security keeps it to that tenant (REQ-SEC-001); each
+ * mutation writes its audit row in the same transaction (REQ-API-008).
+ */
+export function databaseAdminSource(
+  repos: AdminRepositories,
+  tenantId: string | null,
+  clock: Clock,
+): AdminSource {
+  const { db, members, apiKeys, audit } = repos;
+  const tenant = () => {
+    if (tenantId === null) throw forbidden('Choose a tenant first');
+    return tenantId;
+  };
+  const inTenant = async <T>(fn: Parameters<typeof withTenant<T>>[2]) =>
+    withTenant(db, tenant(), fn);
+  const membership = (userId: string, role: MembershipRec['role']): MembershipRec => ({
+    tenantId: tenant(),
+    userId,
+    role,
+  });
+
+  return {
+    getApiKeys: (ids) =>
+      inTenant(async (tx) => {
+        const found = new Map((await apiKeys.list(tx)).map((k) => [k.id, toKey(k)]));
+        return ids.map((id) => found.get(id) ?? null);
+      }),
+    members: (first, after) =>
+      inTenant(async (tx) => {
+        const page = await members.list(tx, first, after);
+        return {
+          items: page.items.map((m) => membership(m.userId, m.role)),
+          hasNextPage: page.hasNextPage,
+        };
+      }),
+    setMembership: (userId, role, { requireMember, action }, record) =>
+      inTenant(async (tx) => {
+        const before = await members.get(tx, userId);
+        if (before === null && requireMember) return null;
+        await members.upsert(tx, tenant(), { userId, role });
+        await record(membershipAudit(action, userId, before?.role ?? null, role), tx);
+        return membership(userId, role);
+      }),
+    userIdsByEmail: (email) => members.userIdsByEmail(email),
+    apiKeys: () => inTenant(async (tx) => (await apiKeys.list(tx)).map(toKey)),
+    createApiKey: ({ name, scopes, createdById }, record) =>
+      inTenant(async (tx) => {
+        const id = newId(clock);
+        // REQ-SEC-005: a random 32-byte key; only its salted hash is stored.
+        const secret = generateApiKeyFor(id);
+        const row = await apiKeys.insert(tx, {
+          id,
+          tenantId: tenant(),
+          name,
+          keyHash: hashApiKey(secret),
+          scopes,
+          createdBy: createdById,
+        });
+        const apiKey = toKey(row);
+        await record(apiKeyCreatedAudit(apiKey), tx);
+        return { apiKey, secret };
+      }),
+    revokeApiKey: (id, record) =>
+      inTenant(async (tx) => {
+        const before = await apiKeys.get(tx, id);
+        if (before === null) return null;
+        if (before.revokedAt !== null) return toKey(before);
+        const after = await apiKeys.revoke(tx, id, clock.now());
+        if (after === null) return null;
+        await record(apiKeyRevokedAudit(toKey(before), toKey(after)), tx);
+        return toKey(after);
+      }),
+    async auditEvents(filter, first, after) {
+      const page = await audit.list(
+        tenant(),
+        {
+          entityType: filter.entityType ?? null,
+          entityId: filter.entityId ?? null,
+          actorId: filter.actorId ?? null,
+          action: filter.action ?? null,
+          from: filter.from == null ? null : new Date(filter.from),
+          to: filter.to == null ? null : new Date(filter.to),
+        },
+        first,
+        after === null ? null : { at: new Date(after.at), id: after.id },
+      );
+      return {
+        items: page.items.map((e) => ({
+          id: e.id,
+          actorId: e.actorId,
+          action: e.action,
+          entityType: e.entityType,
+          entityId: e.entityId,
+          before: e.before,
+          after: e.after,
+          at: e.at.toISOString(),
+        })),
+        hasNextPage: page.hasNextPage,
+      };
+    },
+  };
+}
