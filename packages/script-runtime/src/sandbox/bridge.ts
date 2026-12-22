@@ -41,6 +41,9 @@ const stateSetArgs = z.tuple([
 const logArgs = z.tuple([z.enum(['info', 'warn']), z.string(), z.string().optional()]);
 const logData = z.record(z.string(), z.unknown());
 
+/** The only text a script sees when a host method fails. */
+export const HOST_FAILED = 'A host service failed; the document will be retried';
+
 /** Rejected bridge input: thrown into the sandbox as a TypeError. */
 export class BridgeArgumentError extends TypeError {}
 
@@ -56,6 +59,7 @@ export interface BridgeOptions {
   host: ScriptHost;
   limits: ScriptLimits;
   artifactId: string;
+  chainDepth: number;
   /** Hook bundles: no counter allocations or state writes (REQ-SCR-012). */
   readOnly: boolean;
   timer: () => number;
@@ -74,6 +78,10 @@ interface CachedState {
  */
 export class RunBridge {
   fatal: Fatal | undefined;
+  /** A `ScriptHost` method threw or rejected; the run ends with SpurError INTERNAL. */
+  hostFailure: { error: unknown } | undefined;
+  /** The host's own stack overflowed in a bridge call (Q-235): the instance must be dropped. */
+  hostStackOverflow = false;
   /** Milliseconds spent awaiting async host reads, not charged to the CPU budget. */
   hostWaitMs = 0;
   readonly counters: CounterCall[] = [];
@@ -94,16 +102,16 @@ export class RunBridge {
 
   lookup(args: BridgeValue[]): string | null {
     const [list, key, column] = parse(lookupArgs, args, 'codes.lookup');
-    return this.options.host.codes.lookup(list, key, column);
+    return this.call(() => this.options.host.codes.lookup(list, key, column));
   }
 
   reverse(args: BridgeValue[]): string | null {
     const [list, value, column] = parse(lookupArgs, args, 'codes.reverse');
-    return this.options.host.codes.reverse(list, value, column);
+    return this.call(() => this.options.host.codes.reverse(list, value, column));
   }
 
   now(): string {
-    return this.options.host.now();
+    return this.call(() => this.options.host.now());
   }
 
   /** `ctx.counters.next`: an idempotent allocation per artifact, key and call index (REQ-SCR-007). */
@@ -169,6 +177,20 @@ export class RunBridge {
     cached.json = null;
   }
 
+  /**
+   * `ctx.chain` reports each call here first, so the limit holds even if the script catches the
+   * error (Q-228, CR-026).
+   */
+  chain(): void {
+    const { chainDepth, limits } = this.options;
+    if (chainDepth < limits.maxChainDepth) return;
+    this.fatal ??= {
+      code: 'MAPPING_LIMIT',
+      message: `ctx.chain at chain depth ${chainDepth} exceeds the limit of ${limits.maxChainDepth} (limit maxChainDepth)`,
+    };
+    throw new Error(this.fatal.message);
+  }
+
   /** Keeps entries up to the Q-228 caps; later ones are only counted. */
   log(args: BridgeValue[]): void {
     const [level, message, dataJson] = parse(logArgs, args, 'log');
@@ -204,7 +226,7 @@ export class RunBridge {
 
   private keepLog(entry: ScriptLogEntry): void {
     this.logs.push(entry);
-    this.options.host.log(entry);
+    this.call(() => this.options.host.log(entry));
   }
 
   private refuseInHook(what: string): void {
@@ -240,12 +262,32 @@ export class RunBridge {
     return cached;
   }
 
+  /**
+   * Runs a `ScriptHost` method. A host failure (a store outage, a bug) is not the script's error:
+   * it is recorded, the run is interrupted, and `run` throws SpurError INTERNAL with it as the
+   * cause. The script sees only a generic message, never the host's text.
+   */
+  private call<T>(fn: () => T): T {
+    try {
+      return fn();
+    } catch (error) {
+      throw this.hostFailed(error);
+    }
+  }
+
   private async wait<T>(read: () => Promise<T>): Promise<T> {
     const started = this.options.timer();
     try {
       return await read();
+    } catch (error) {
+      throw this.hostFailed(error);
     } finally {
       this.hostWaitMs += this.options.timer() - started;
     }
+  }
+
+  private hostFailed(error: unknown): Error {
+    if (this.hostFailure === undefined) this.hostFailure = { error };
+    return new Error(HOST_FAILED);
   }
 }

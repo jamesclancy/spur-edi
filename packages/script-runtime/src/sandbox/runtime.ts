@@ -34,6 +34,7 @@ import { instantiateQuickJs } from './wasm.ts';
 const BOOTSTRAP_FILE = 'spur-bootstrap.js';
 const PRELUDE_FILE = 'spur-prelude.js';
 const INVOKE_FILE = 'spur-invoke.js';
+const DESCRIBE_FILE = 'spur-describe.js';
 
 export interface QuickJsRuntimeOptions {
   /**
@@ -157,10 +158,14 @@ class QuickJsSession implements ScriptSession {
   private shouldInterrupt(): boolean {
     const run = this.current;
     if (run === undefined) return false;
-    if (run.bridge.fatal !== undefined || run.timedOut) return true;
-    const used = this.timer() - run.startedAt - run.bridge.hostWaitMs;
-    if (used > this.limits.cpuMillis) run.timedOut = true;
+    const { bridge } = run;
+    if (bridge.fatal || bridge.hostFailure || bridge.hostStackOverflow || run.timedOut) return true;
+    if (this.cpuUsed(run) > this.limits.cpuMillis) run.timedOut = true;
     return run.timedOut;
+  }
+
+  private cpuUsed(run: RunState): number {
+    return this.timer() - run.startedAt - run.bridge.hostWaitMs;
   }
 
   private async runOne(
@@ -171,7 +176,12 @@ class QuickJsSession implements ScriptSession {
     if (this.closed) throw new SpurError('INTERNAL', 'The script session is closed');
     check(bundleSchema, bundle, 'script bundle');
     check(inputSchema, input, 'script input');
-    const nowIso = host.now();
+    let nowIso: string;
+    try {
+      nowIso = host.now();
+    } catch (error) {
+      throw new SpurError('INTERNAL', 'ScriptHost.now() failed', { cause: error });
+    }
     const nowMs = Date.parse(nowIso);
     if (!Number.isFinite(nowMs)) {
       throw new SpurError('INTERNAL', 'ScriptHost.now() did not return an ISO instant');
@@ -182,6 +192,7 @@ class QuickJsSession implements ScriptSession {
       host,
       limits: this.limits,
       artifactId: input.artifactId,
+      chainDepth: input.chainDepth,
       readOnly: bundle.kind === 'hook',
       timer: this.timer,
     });
@@ -204,9 +215,10 @@ class QuickJsSession implements ScriptSession {
         thrown =
           (await this.evaluate(ctx, this.prelude, PRELUDE_FILE)) ??
           (await this.evaluate(ctx, SEAL_SOURCE, PRELUDE_FILE));
-        if (thrown !== undefined && memoryBreach(thrown) === undefined) {
-          throw new SpurError('INTERNAL', 'The SDK prelude failed to load');
-        }
+      }
+      // The host's own scripts and the prelude are trusted: only a limit may stop them.
+      if (thrown !== undefined && memoryBreach(thrown) === undefined && !bridge.hostStackOverflow) {
+        throw new SpurError('INTERNAL', 'The sandbox bootstrap or SDK prelude failed to load');
       }
       thrown ??= await this.evaluate(ctx, bundle.compiledJs, SCRIPT_FILENAME);
       if (thrown === undefined) {
@@ -219,22 +231,41 @@ class QuickJsSession implements ScriptSession {
         }
       }
     } catch (error) {
-      if (!(error instanceof HostFault)) throw error;
+      if (!(error instanceof HostFault)) {
+        ctx.dispose();
+        throw error;
+      }
       fault = error.error;
     } finally {
+      // SPEC-Q-237: QuickJS polls the interrupt handler only between bytecode steps, so one long
+      // native call (JSON.parse, Array.join) can run past cpuMillis unseen. The budget is
+      // checked again here: an over-budget run is a timeout whatever it returned.
+      if (this.cpuUsed(run) > this.limits.cpuMillis) run.timedOut = true;
       this.current = undefined;
-      if (fault === undefined) ctx.dispose();
+    }
+    // SPEC-Q-235: the host's own stack overflowed, in the WASM, in a bridge call or while reading
+    // the error. The instance may be inconsistent: drop it, the next document gets a new one.
+    const stackBreach =
+      (fault !== undefined && isHostStackOverflow(fault)) ||
+      bridge.hostStackOverflow ||
+      (thrown !== undefined && isHostStackOverflow(thrown));
+    if (fault !== undefined || stackBreach) {
+      this.runtime = undefined;
+      this.module = undefined;
+    } else {
+      ctx.dispose();
+    }
+    if (bridge.hostFailure !== undefined) {
+      throw new SpurError('INTERNAL', 'A script host service failed during the run', {
+        cause: bridge.hostFailure.error,
+      });
+    }
+    if (fault !== undefined && !stackBreach) {
+      throw new SpurError('INTERNAL', 'The script sandbox failed', { cause: fault });
     }
 
     let outcome: ScriptResult['outcome'];
-    if (fault !== undefined) {
-      // SPEC-Q-235: a host stack overflow inside the WASM leaves the instance inconsistent: drop
-      // it and start a fresh one for the next document (REQ-SCR-003, Q-228).
-      this.runtime = undefined;
-      this.module = undefined;
-      if (!isHostStackOverflow(fault)) {
-        throw new SpurError('INTERNAL', 'The script sandbox failed', { cause: fault });
-      }
+    if (stackBreach) {
       outcome = memoryOutcome('stack', this.limits.stackBytes);
     } else if (bridge.fatal !== undefined) {
       outcome = { kind: 'error', ...bridge.fatal };
@@ -288,7 +319,34 @@ class QuickJsSession implements ScriptSession {
       result.value.dispose();
       return undefined;
     }
-    return readError(ctx, result.error);
+    return this.readError(ctx, result.error);
+  }
+
+  /**
+   * What a thrown value says about itself. Reading `name` or `message` may run script code
+   * (getters, Proxy traps), so it is read inside the sandbox by the bootstrap's `__spurDescribe`,
+   * under the same limits as the script. A host fault while doing so drops the instance.
+   */
+  private async readError(ctx: QuickJSAsyncContext, handle: QuickJSHandle): Promise<ThrownError> {
+    try {
+      // `__spurError` is a non-configurable data property, so this write runs no script code.
+      ctx.setProp(ctx.global, '__spurError', handle);
+    } finally {
+      handle.dispose();
+    }
+    const result = await guard(() =>
+      ctx.evalCodeAsync('__spurDescribe(__spurError)', DESCRIBE_FILE),
+    );
+    if (result.error !== undefined) {
+      // Interrupted or out of memory again: the outcome comes from the run state.
+      result.error.dispose();
+      return {};
+    }
+    try {
+      return ctx.typeof(result.value) === 'string' ? parseThrown(ctx.getString(result.value)) : {};
+    } finally {
+      result.value.dispose();
+    }
   }
 
   /** Calls the sealed entry with the input as JSON, once (REQ-SCR-005). */
@@ -311,7 +369,9 @@ class QuickJsSession implements ScriptSession {
     ctx.setProp(ctx.global, '__spurInput', text);
     text.dispose();
     const result = await guard(() => ctx.evalCodeAsync('__spurInvoke(__spurInput)', INVOKE_FILE));
-    if (result.error !== undefined) return { kind: 'thrown', thrown: readError(ctx, result.error) };
+    if (result.error !== undefined) {
+      return { kind: 'thrown', thrown: await this.readError(ctx, result.error) };
+    }
     const reply = result.value;
     try {
       const kind = readString(ctx, reply, 'kind');
@@ -333,8 +393,11 @@ async function guard<T>(call: () => Promise<T>): Promise<T> {
   }
 }
 
+/** V8's own stack overflow, as a host error or as reported from inside the sandbox. */
 function isHostStackOverflow(error: unknown): boolean {
-  return error instanceof RangeError && /call stack/i.test(error.message);
+  if (error instanceof RangeError) return /call stack/i.test(error.message);
+  const thrown = error as ThrownError;
+  return thrown.name === 'RangeError' && thrown.message === 'Maximum call stack size exceeded';
 }
 
 function readString(
@@ -371,23 +434,6 @@ function parseThrown(payload: string): ThrownError {
   return {};
 }
 
-/** Reads an error handle without running script code: own data properties only. */
-function readError(ctx: QuickJSAsyncContext, handle: QuickJSHandle): ThrownError {
-  try {
-    if (ctx.typeof(handle) !== 'object') return {};
-    return {
-      name: readString(ctx, handle, 'name'),
-      message: readString(ctx, handle, 'message'),
-      stack: readString(ctx, handle, 'stack'),
-      code: readString(ctx, handle, 'code'),
-    };
-  } catch {
-    return {};
-  } finally {
-    handle.dispose();
-  }
-}
-
 function toPrimitive(ctx: QuickJSAsyncContext, handle: QuickJSHandle): BridgeValue {
   switch (ctx.typeof(handle)) {
     case 'string':
@@ -413,24 +459,46 @@ function toHandle(ctx: QuickJSAsyncContext, value: string | null | undefined): Q
 /** Defines `__spurHost`, the bridge object, with one function per host capability. */
 function installBridge(ctx: QuickJSAsyncContext, bridge: RunBridge): void {
   const host = ctx.newObject();
+  // SPEC-Q-235: a host stack overflow in a callback must not become a catchable script error.
+  const watch = <T>(fn: () => T): T => {
+    try {
+      const value = fn();
+      if (value instanceof Promise) {
+        return value.catch((error: unknown) => {
+          if (isHostStackOverflow(error)) bridge.hostStackOverflow = true;
+          throw error;
+        }) as T;
+      }
+      return value;
+    } catch (error) {
+      if (isHostStackOverflow(error)) bridge.hostStackOverflow = true;
+      throw error;
+    }
+  };
   const sync = (name: string, fn: (args: BridgeValue[]) => string | null | undefined) => {
     const f = ctx.newFunction(name, (...args) =>
-      toHandle(ctx, fn(args.map((h) => toPrimitive(ctx, h)))),
+      watch(() => toHandle(ctx, fn(args.map((h) => toPrimitive(ctx, h))))),
     );
     ctx.setProp(host, name, f);
     f.dispose();
   };
   const async = (name: string, fn: (args: BridgeValue[]) => Promise<string | null | undefined>) => {
-    const f = ctx.newAsyncifiedFunction(name, async (...args) => {
-      const values = args.map((h) => toPrimitive(ctx, h));
-      return toHandle(ctx, await fn(values));
-    });
+    const f = ctx.newAsyncifiedFunction(name, (...args) =>
+      watch(async () => {
+        const values = args.map((h) => toPrimitive(ctx, h));
+        return toHandle(ctx, await fn(values));
+      }),
+    );
     ctx.setProp(host, name, f);
     f.dispose();
   };
   sync('lookup', (args) => bridge.lookup(args));
   sync('reverse', (args) => bridge.reverse(args));
   sync('now', () => bridge.now());
+  sync('chain', () => {
+    bridge.chain();
+    return undefined;
+  });
   sync('log', (args) => {
     bridge.log(args);
     return undefined;
