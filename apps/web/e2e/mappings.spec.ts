@@ -6,12 +6,56 @@
 // since the mock API runs every request as an admin.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
+import {
+  MOCK_TEST_FILE_KEYS,
+  MOCK_TEST_FILES,
+} from '../../../packages/graphql/src/mocks/mapping-tests.ts';
 import { jsonOrderGrammar, packGrammar, SECTION_10_MAPPING } from '../test/fixtures/grammars.ts';
 import { signIn } from './helpers.ts';
 
 /** MOCK_TEST_IDS.mapping in packages/graphql/src/mocks/mapping-tests.ts. */
 const MAPPING_ID = 'f1000000-0000-4000-8000-000000000002';
 const studioPath = `/t/acme/config/mappings/${MAPPING_ID}`;
+/** FIXTURE_IDS.mapping[0]: ORDERS-850, published v1 and draft v2. */
+const HISTORY_ID = 'f1000000-0000-4000-8000-000000000001';
+const historyPath = `/t/acme/config/mappings/${HISTORY_ID}`;
+const RUN = Date.now().toString(36);
+
+/** A section 9 tree of the seeded ORDERS input: the mock's parseSample returns a placeholder. */
+const INPUT_TREE = {
+  rec: 'UNH',
+  f: { '0062': '1' },
+  c: [
+    { rec: 'BGM', f: { '1004': 'PO-1001' } },
+    { rec: 'SG25', f: {}, c: [{ rec: 'LIN', f: { '1082': '1' } }] },
+  ],
+};
+
+const CORS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'GET, PUT',
+  'access-control-allow-headers': '*',
+};
+
+/**
+ * The mock API's presigned URLs point at payloads.mock.invalid, which nothing serves: GETs are
+ * answered from MOCK_TEST_FILES (WP-525), PUTs are recorded.
+ */
+async function servePayloads(page: Page): Promise<{ method: string; key: string; body: string }[]> {
+  const seen: { method: string; key: string; body: string }[] = [];
+  await page.route('https://payloads.mock.invalid/**', async (route) => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    const key = decodeURIComponent(new URL(request.url()).pathname.slice(1));
+    seen.push({ method: request.method(), key, body: request.postData() ?? '' });
+    if (request.method() === 'PUT') return route.fulfill({ status: 200, headers: CORS, body: '' });
+    const text = MOCK_TEST_FILES[key];
+    return text === undefined
+      ? route.fulfill({ status: 404, headers: CORS, body: '' })
+      : route.fulfill({ status: 200, headers: CORS, body: text });
+  });
+  return seen;
+}
 
 interface Op {
   operationName: string;
@@ -28,6 +72,11 @@ async function mockStudio(
     seen.push(body);
     if (body.operationName === 'MappingGrammars') {
       return route.fulfill({ json: { data: { from: [packGrammar], to: [jsonOrderGrammar] } } });
+    }
+    if (body.operationName === 'ParseSample') {
+      return route.fulfill({
+        json: { data: { parseSample: { ok: true, documents: 1, tree: INPUT_TREE, issues: [] } } },
+      });
     }
     if (body.operationName === 'SaveMappingDraft' && opts.saveErrors) {
       return route.fulfill({
@@ -252,6 +301,150 @@ test('REQ-WEB-007 test cases and the publish dialog work by keyboard', async ({ 
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
+
+test('REQ-API-005 REQ-GRM-015 selecting a case shows its input tree and its output tree', async ({
+  page,
+}) => {
+  const payloads = await servePayloads(page);
+  const seen = await mockStudio(page);
+  await openStudio(page);
+  await page.getByRole('button', { name: 'Two-line order (not run)' }).click();
+  const input = page.getByRole('region', { name: 'Input tree' });
+  await expect(input.getByRole('button', { name: /^LIN Line item/ })).toBeVisible();
+  // The case's input came through inputDownloadUrl and was staged with createUpload(SAMPLE).
+  expect(payloads[0]).toMatchObject({ method: 'GET', key: MOCK_TEST_FILE_KEYS.ordersInput });
+  expect(payloads[1]).toMatchObject({
+    method: 'PUT',
+    body: MOCK_TEST_FILES[MOCK_TEST_FILE_KEYS.ordersInput],
+  });
+  const parse = seen.find((o) => o.operationName === 'ParseSample');
+  expect(parse?.variables.uploadKey).toEqual(expect.stringContaining('/uploads/sample/'));
+
+  await page.getByRole('button', { name: 'Run tests' }).click();
+  await page.getByRole('button', { name: 'Two-line order (passed)' }).click();
+  const output = page.getByRole('region', { name: 'Produced output' });
+  await expect(
+    output.getByRole('button', { name: /^orderNumber Order number: PO-1001/ }),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open the expected file' })).toHaveAttribute(
+    'href',
+    new RegExp(`^https://payloads\\.mock\\.invalid/${MOCK_TEST_FILE_KEYS.ordersExpected}\\?`),
+  );
+
+  await page.getByRole('button', { name: 'Two-line order, unit codes (failed)' }).click();
+  await expect(
+    page.getByRole('region', { name: 'Structural diff against the expected output' }),
+  ).toContainText('+EA');
+  await page.getByRole('button', { name: 'Output', exact: true }).click();
+  await expect(output.getByRole('button', { name: /^unit: EA/ }).first()).toBeVisible();
+});
+
+test('REQ-SCR-010 history lists every version, diffs one against the draft, and opens it read-only', async ({
+  page,
+}) => {
+  await page.goto(historyPath);
+  await page.locator('.monaco-editor').first().waitFor();
+  const table = page.getByRole('table', { name: 'Mapping versions' });
+  await expect(table.getByRole('row')).toHaveCount(3);
+  await expect(table.getByRole('row').nth(1)).toContainText('v2draft');
+  await expect(table.getByRole('row').nth(2)).toContainText('v1publishedFirst release');
+  await page.getByRole('button', { name: 'Compare version 1 with the draft' }).click();
+  const diff = page.getByRole('region', { name: 'Diff between version 1 and the draft' });
+  await expect(diff.locator('del')).toContainText('export default () => {};');
+  await expect(diff.locator('ins')).toContainText('export default (doc) => doc;');
+  await page.getByRole('button', { name: 'Open version 1' }).click();
+  await expect(page.getByText('Viewing version 1 (published), read-only.')).toBeVisible();
+  await expect(codeLine(page, 'export default () => {};')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+});
+
+test('REQ-API-005 adding a test case uploads both files and saves it with their keys', async ({
+  page,
+}) => {
+  const payloads = await servePayloads(page);
+  const seen: Op[] = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/graphql') && r.method() === 'POST') seen.push(r.postDataJSON());
+  });
+  await page.goto(historyPath);
+  await page.getByRole('button', { name: 'Add test case' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add test case' });
+  await dialog.getByLabel('Name').fill(`Case ${RUN}`);
+  await dialog.getByLabel('Input file').setInputFiles({
+    name: 'in.edi',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from("UNH+1+ORDERS:D:96A:UN'"),
+  });
+  await dialog.getByLabel('Expected output file').setInputFiles({
+    name: 'out.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{}'),
+  });
+  await dialog.getByLabel('Context fixture (JSON)').fill('{"partners": ');
+  await dialog.getByRole('button', { name: 'Save test case' }).click();
+  await expect(dialog.getByTestId('test-case-problem')).toContainText('not valid JSON');
+  expect(payloads).toEqual([]);
+  await dialog.getByLabel('Context fixture (JSON)').fill('{"partners": {"from": "GLOBEX"}}');
+  await dialog.getByRole('button', { name: 'Save test case' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: `Case ${RUN} (not run)` })).toBeVisible();
+  expect(payloads.map((p) => [p.method, p.body])).toEqual([
+    ['PUT', "UNH+1+ORDERS:D:96A:UN'"],
+    ['PUT', '{}'],
+  ]);
+  const upsert = seen.find((o) => o.operationName === 'UpsertMappingTestCase');
+  expect(upsert?.variables.input).toEqual({
+    mappingId: HISTORY_ID,
+    name: `Case ${RUN}`,
+    ctxFixture: { partners: { from: 'GLOBEX' } },
+    inputUploadKey: payloads[0]?.key,
+    expectedUploadKey: payloads[1]?.key,
+  });
+});
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`REQ-WEB-007 trees, history and the test case dialog pass axe in the ${scheme} theme`, async ({
+    page,
+  }) => {
+    test.slow();
+    await page.emulateMedia({ colorScheme: scheme });
+    await servePayloads(page);
+    await mockStudio(page);
+    await openStudio(page);
+    await page.getByRole('button', { name: 'Run tests' }).click();
+    await page.getByRole('button', { name: 'Two-line order (passed)' }).click();
+    await page.getByRole('region', { name: 'Input tree' }).waitFor();
+    await page.getByRole('region', { name: 'Produced output' }).waitFor();
+    await page.waitForLoadState('networkidle');
+    await blockingAxe(page, 'trees');
+    await page.goto(historyPath);
+    await page.getByRole('button', { name: 'Compare version 1 with the draft' }).click();
+    await blockingAxe(page, 'history');
+    await page.getByRole('button', { name: 'Add test case' }).click();
+    await page.getByRole('dialog', { name: 'Add test case' }).waitFor();
+    await blockingAxe(page, 'test case dialog');
+  });
+}
+
+test('REQ-WEB-007 trees and the test case dialog work by keyboard', async ({ page }) => {
+  await servePayloads(page);
+  await mockStudio(page);
+  await openStudio(page);
+  await page.getByRole('button', { name: 'Two-line order (not run)' }).focus();
+  await page.keyboard.press('Enter');
+  const lin = page.getByRole('region', { name: 'Input tree' }).getByRole('button', {
+    name: /^LIN Line item/,
+  });
+  await lin.focus();
+  await expect(lin).toBeFocused();
+  await page.getByRole('button', { name: 'Add test case' }).focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Add test case' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Name')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
 });
