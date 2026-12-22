@@ -225,17 +225,25 @@ export function describeScriptRuntime(
     it('REQ-SCR-003 AC2 an infinite loop stops with MAPPING_TIMEOUT and the session stays usable', async () => {
       const cpuMillis = 200;
       const session = await open({ cpuMillis });
-      const started = performance.now();
-      const result = await session.run(
-        await h.compile(mapping('    for (;;) {}')),
-        scriptInput(),
-        fakeScriptHost(),
-      );
-      const elapsed = performance.now() - started;
-      expect(result.outcome).toMatchObject({ kind: 'error', code: 'MAPPING_TIMEOUT' });
-      expect(elapsed).toBeLessThan(cpuMillis + h.cpuToleranceMs);
-      const next = await session.run(await h.compile(ECHO), scriptInput(), fakeScriptHost());
-      expect(next.outcome).toEqual({ kind: 'ok' });
+      const looping = await h.compile(mapping('    for (;;) {}'));
+      const echo = await h.compile(ECHO);
+      // cpuMillis is the mapping's own budget: a run's setup (fresh context, SDK prelude) is not
+      // charged to it. A trivial run on the same session measures that setup, so the loop's
+      // wall time less the setup is what the budget bounds.
+      const timed = async (bundle: ScriptBundle) => {
+        const started = performance.now();
+        const result = await session.run(bundle, scriptInput(), fakeScriptHost());
+        return { result, elapsed: performance.now() - started };
+      };
+      const before = await timed(echo);
+      expect(before.result.outcome).toEqual({ kind: 'ok' });
+      const loop = await timed(looping);
+      expect(loop.result.outcome).toMatchObject({ kind: 'error', code: 'MAPPING_TIMEOUT' });
+      const after = await timed(echo);
+      expect(after.result.outcome).toEqual({ kind: 'ok' });
+      const setup = Math.max(before.elapsed, after.elapsed);
+      expect(loop.elapsed).toBeGreaterThanOrEqual(cpuMillis);
+      expect(loop.elapsed - setup).toBeLessThan(cpuMillis + h.cpuToleranceMs);
     });
 
     it('REQ-SCR-003 AC3 allocating past memoryBytes gives MAPPING_MEMORY and the session stays usable', async () => {
