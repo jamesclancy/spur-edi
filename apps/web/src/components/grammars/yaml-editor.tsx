@@ -12,16 +12,7 @@ import 'monaco-editor/esm/vs/basic-languages/yaml/yaml.contribution';
 import { configureMonacoYaml, type JSONSchema } from 'monaco-yaml';
 import { useEffect, useRef } from 'react';
 import type { EditorMarker } from '../../lib/grammars/yaml';
-
-// Monaco reads its worker factory from this global.
-self.MonacoEnvironment = {
-  getWorker(_id: string, label: string) {
-    if (label === 'yaml') {
-      return new Worker(new URL('./yaml.worker.ts', import.meta.url), { type: 'module' });
-    }
-    return new Worker(new URL('./editor.worker.ts', import.meta.url), { type: 'module' });
-  },
-};
+import '../monaco-env';
 
 loader.config({ monaco });
 

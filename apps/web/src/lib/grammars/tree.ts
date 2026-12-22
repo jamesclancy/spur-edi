@@ -12,6 +12,7 @@ import {
   grammarSource,
   type LayerId,
   type RecordDef,
+  type ResolvedGrammar,
   resolveGrammar,
   type StructureNode,
   type SubField,
@@ -33,6 +34,8 @@ export type ResolveResult =
       ok: true;
       grammar: GrammarDocument;
       provenance: DocProvenance;
+      /** The resolver's result, for the typegen documentation lookup (WP-511). */
+      resolved: ResolvedGrammar;
       /** Display label per layer id, such as `Base pack ORDERS_D96A v1`. */
       labels: ReadonlyMap<LayerId, string>;
     }
@@ -78,7 +81,13 @@ export function resolveLayers(layers: readonly ApiGrammarLayer[], draft?: unknow
       layerOf(top as unknown as Record<string, unknown>) as never,
       grammarSource(docs),
     );
-    return { ok: true, grammar: resolved.grammar, provenance: resolved.provenance, labels };
+    return {
+      ok: true,
+      grammar: resolved.grammar,
+      provenance: resolved.provenance,
+      resolved,
+      labels,
+    };
   } catch (error) {
     if (!isSpurError(error)) throw error;
     const issues = (error.details as { issues?: { path: string; message: string }[] } | undefined)
