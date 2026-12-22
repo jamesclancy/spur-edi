@@ -8,6 +8,11 @@ import {
 } from '../admin-helpers.ts';
 import { buildBundleArchive, bundleExportedAudit, mockImportPreview } from '../bundles.ts';
 import { emptyTenantData } from '../context.ts';
+import {
+  MOCK_CASE_OUTCOMES,
+  MOCK_TEST_FILES,
+  MOCK_USAGE_WARNINGS,
+} from '../mocks/mapping-tests.ts';
 import type {
   ApiKeyRec,
   AuditEventRec,
@@ -21,6 +26,7 @@ import type {
   BundlesSource,
   CountersSource,
   ExportScopeField,
+  MappingTestsSource,
   Sources,
   UploadsSource,
 } from './index.ts';
@@ -236,6 +242,42 @@ function mockBundlesSource(
   };
 }
 
+/** A seeded JSON file as a tree; null for any other key. */
+function fixtureTree(key: string | undefined): unknown {
+  const text = key === undefined ? undefined : MOCK_TEST_FILES[key];
+  if (text === undefined) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The mock test bench (CR-027): URLs in the `presign` format, the seeded outcome of each seeded
+ * case, and any other case passing with its expected fixture tree (or null) as output.
+ */
+export function mockMappingTestsSource(clock: ClockLike): MappingTestsSource {
+  return {
+    fileUrl: async (key, ttlSeconds) => {
+      const expires = new Date(clock.now().getTime() + ttlSeconds * 1000).toISOString();
+      return `https://payloads.mock.invalid/${key}?expires=${expires}`;
+    },
+    run: async (mapping) => ({
+      cases: mapping.testCases.map((testCase) => ({
+        testCase,
+        ...(MOCK_CASE_OUTCOMES[testCase.id] ?? {
+          passed: true,
+          diff: null,
+          error: null,
+          output: fixtureTree(testCase.expectedKey),
+        }),
+      })),
+      warnings: [...(MOCK_USAGE_WARNINGS[mapping.id] ?? [])],
+    }),
+  };
+}
+
 /**
  * Every area of the seam over the WP-008 mock world (`pnpm api:mock`, unit tests), bound to one
  * tenant: tenant areas read that tenant's records live, so mutations show up at once. With no
@@ -276,6 +318,7 @@ export function createMockSources(
           ids,
         ),
     },
+    mappingTests: mockMappingTestsSource(clock),
     codeLists: { getCodeLists: async (ids) => pick(data().codeLists, ids) },
     counters: mockCountersSource(data),
     runs: { getRuns: async (ids) => pick(data().runs, ids) },

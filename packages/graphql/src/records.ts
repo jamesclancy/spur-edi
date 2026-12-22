@@ -168,6 +168,10 @@ export interface MappingTestCaseRec {
   id: Id;
   name: string;
   ctxFixture: Json;
+  /** Blob key of the case's input file (CR-027); absent when the case has none. */
+  inputKey?: string;
+  /** Blob key of the case's expected output file (CR-027); absent when the case has none. */
+  expectedKey?: string;
 }
 export interface MappingRec {
   id: Id;

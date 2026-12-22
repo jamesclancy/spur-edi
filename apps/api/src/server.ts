@@ -23,6 +23,7 @@ import { getOperationAST, NoSchemaIntrospectionCustomRule } from 'graphql';
 import { createYoga, type GraphQLParams, type Plugin, useReadinessCheck } from 'graphql-yoga';
 import type { Authenticator } from './auth.ts';
 import type { PersistedDocuments } from './persisted-documents.ts';
+import { interimMappingTestsSource } from './sources/mapping-tests.ts';
 
 export interface ApiServerDeps {
   authenticator: Authenticator;
@@ -170,6 +171,7 @@ export function createApiServer(deps: ApiServerDeps) {
         // WP-502 to WP-505 replace the mock areas with their Postgres and tracking sources.
         sources: {
           ...createMockSources(world, session.principal.tenantId, deps.clock),
+          mappingTests: interimMappingTestsSource,
           ...deps.sources?.(session.principal),
           identity: session.identity,
           uploads,

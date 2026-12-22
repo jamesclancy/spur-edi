@@ -18,12 +18,23 @@ export * from './errors.ts';
 export * from './limits.ts';
 export * from './log.ts';
 export { createMockWorld, FIXTURE_IDS, FIXTURE_NOW } from './mocks/fixtures.ts';
+export {
+  MOCK_EXPECTED_ORDER,
+  MOCK_TEST_FILE_KEYS,
+  MOCK_TEST_FILES,
+  MOCK_TEST_IDS,
+} from './mocks/mapping-tests.ts';
 export { type MockOperation, mockOperations } from './mocks/operations.ts';
 export type * from './records.ts';
 export { schema } from './schema/index.ts';
 export { uploadRole } from './schema/uploads.ts';
 export { emitSdl } from './sdl.ts';
 export * from './sources/index.ts';
-export { createMockSources, mockUploadsSource, type StagedUploads } from './sources/mock.ts';
+export {
+  createMockSources,
+  mockMappingTestsSource,
+  mockUploadsSource,
+  type StagedUploads,
+} from './sources/mock.ts';
 export { createStubContext, fixedClock, STUB_PRINCIPAL } from './stub-context.ts';
 export * from './uploads.ts';
