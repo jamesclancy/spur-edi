@@ -1,5 +1,5 @@
 # WP-113: Codec benchmark and envelope-scan fast path
-Phase: P1 · Packages: packages/edi-core, tools/codec-bench · Depends on: WP-104, WP-105, WP-106, WP-107, WP-108, WP-109
+Phase: P1 · Packages: packages/edi-core, tools/codec-bench · Depends on: WP-104, WP-105, WP-106, WP-107, WP-108, WP-109, WP-117
 Requirements: REQ-GRM-005, REQ-GRM-014, REQ-ENG-008; NFR-06 (50 MB file cap); decision D-01 (ADR-001)
 
 ## Goal
