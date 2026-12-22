@@ -235,13 +235,17 @@ export function describeScriptRuntime(
         const result = await session.run(bundle, scriptInput(), fakeScriptHost());
         return { result, elapsed: performance.now() - started };
       };
+      // The session's first run also starts the engine, work the loop run never pays: untimed.
+      await session.run(echo, scriptInput(), fakeScriptHost());
       const before = await timed(echo);
       expect(before.result.outcome).toEqual({ kind: 'ok' });
       const loop = await timed(looping);
       expect(loop.result.outcome).toMatchObject({ kind: 'error', code: 'MAPPING_TIMEOUT' });
       const after = await timed(echo);
       expect(after.result.outcome).toEqual({ kind: 'ok' });
-      const setup = Math.max(before.elapsed, after.elapsed);
+      // The smaller sample: a slow sample (load, a cold cache) only overstates the setup, and an
+      // overstated setup loosens the bound and could hide a late stop.
+      const setup = Math.min(before.elapsed, after.elapsed);
       expect(loop.elapsed).toBeGreaterThanOrEqual(cpuMillis);
       expect(loop.elapsed - setup).toBeLessThan(cpuMillis + h.cpuToleranceMs);
     });
