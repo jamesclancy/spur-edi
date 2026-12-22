@@ -1,13 +1,15 @@
-import { createHash } from 'node:crypto';
-import { newId, ROLES, type Role } from '@spur/domain';
+import { ROLES, type Role } from '@spur/domain';
 import { z } from 'zod';
 import { decodeCursor, encodeCursor, keysetConnection } from '../admin-helpers.ts';
 import { builder, hasRole, type SpurContext } from '../builder.ts';
+import { BUNDLE_DOWNLOAD_TTL_SECONDS, bundleDownloadAudit } from '../bundles.ts';
 import { apiError } from '../errors.ts';
 import type {
   ApiKeyRec,
   AuditEventRec,
   ConfigBundleRec,
+  ConfigChangeRec,
+  ConfigDiffRec,
   MembershipRec,
   TenantRec,
   UserRec,
@@ -30,7 +32,7 @@ import {
   validate,
   vocabEnum,
 } from './common.ts';
-import { presign, RunPayload, startRun } from './runs.ts';
+import { RunPayload } from './runs.ts';
 
 const throwNotFound = (what: string, id: string): never => {
   throw notFound(what, id);
@@ -155,7 +157,12 @@ const ConfigBundle = builder.objectRef<ConfigBundleRec>('ConfigBundle').implemen
     createdAt: t.expose('createdAt', { type: 'DateTime' }),
     downloadUrl: t.string({
       authScopes: { admin: true },
-      resolve: (b, _, ctx) => presign(ctx, `bundles/${b.id}`).url,
+      // Presigned for 300 seconds; every call is audited (REQ-API-005, REQ-SEC-008).
+      resolve: async (b, _, ctx) => {
+        const url = await ctx.sources.bundles.downloadUrl(b, BUNDLE_DOWNLOAD_TTL_SECONDS);
+        await ctx.audit.record(bundleDownloadAudit(b));
+        return url;
+      },
     }),
   }),
 });
@@ -173,14 +180,7 @@ const ConfigScopeInput = builder.inputType('ConfigScopeInput', {
   }),
 });
 
-interface ConfigChangeShape {
-  entityType: string;
-  code: string;
-  action: 'create' | 'update' | 'delete';
-  before: unknown;
-  after: unknown;
-}
-const ConfigChange = builder.objectRef<ConfigChangeShape>('ConfigChange').implement({
+const ConfigChange = builder.objectRef<ConfigChangeRec>('ConfigChange').implement({
   fields: (t) => ({
     entityType: t.exposeString('entityType'),
     code: t.exposeString('code'),
@@ -190,32 +190,38 @@ const ConfigChange = builder.objectRef<ConfigChangeShape>('ConfigChange').implem
   }),
 });
 
-const ConfigDiff = builder
-  .objectRef<{ diffHash: string; changes: ConfigChangeShape[] }>('ConfigDiff')
-  .implement({
-    fields: (t) => ({
-      diffHash: t.exposeString('diffHash'),
-      changes: t.expose('changes', { type: [ConfigChange] }),
-    }),
-  });
+const ConfigDiff = builder.objectRef<ConfigDiffRec>('ConfigDiff').implement({
+  fields: (t) => ({
+    diffHash: t.exposeString('diffHash'),
+    changes: t.expose('changes', { type: [ConfigChange] }),
+  }),
+});
 
 const MembershipPayload = payloadOf('MembershipPayload', 'membership', Membership);
 const ConfigBundlePayload = payloadOf('ConfigBundlePayload', 'bundle', ConfigBundle);
 
-/** The stub's import preview: the same fixed change for every upload key. */
-export function previewImport(uploadKey: string) {
-  const changes: ConfigChangeShape[] = [
-    {
-      entityType: 'partner',
-      code: 'IMPORTED',
-      action: 'create',
-      before: null,
-      after: { uploadKey },
-    },
-  ];
-  const diffHash = createHash('sha256').update(JSON.stringify(changes)).digest('hex');
-  return { diffHash, changes };
-}
+const scopeIds = z
+  .array(idSchema)
+  .nullish()
+  .transform((ids) => [...new Set(ids ?? [])]);
+/** `ConfigScopeInput`: `all`, or at least one id; lists are UUIDs, deduplicated. */
+const exportScopeInput = z
+  .object({
+    all: z
+      .boolean()
+      .nullish()
+      .transform((all) => all === true),
+    partnerIds: scopeIds,
+    channelIds: scopeIds,
+    routeIds: scopeIds,
+    ruleIds: scopeIds,
+    grammarIds: scopeIds,
+    mappingIds: scopeIds,
+    codeListIds: scopeIds,
+  })
+  .refine((s) => s.all || Object.values(s).some((v) => Array.isArray(v) && v.length > 0), {
+    error: 'Choose all or at least one entity',
+  });
 
 const emailSchema = z.email();
 const uploadKeyError = (key: string): UserErrorShape[] =>
@@ -274,7 +280,7 @@ builder.queryFields((t) => ({
   configBundles: t.field({
     authScopes: { admin: true },
     type: [ConfigBundle],
-    resolve: (_, __, ctx) => ctx.data.configBundles,
+    resolve: (_, __, ctx) => ctx.sources.bundles.list(),
   }),
 }));
 
@@ -283,36 +289,33 @@ builder.mutationFields((t) => ({
     authScopes: { admin: true },
     type: ConfigBundlePayload,
     args: { scope: t.arg({ type: ConfigScopeInput, required: true }) },
-    resolve: (_, { scope }, ctx) => {
-      const ids = Object.entries(scope).filter(
-        ([k, v]) => k !== 'all' && Array.isArray(v) && v.length > 0,
+    resolve: async (_, { scope }, ctx) => {
+      const v = validate(exportScopeInput, scope, ['scope']);
+      if (!v.ok) return failed('bundle', v.errors);
+      const result = await ctx.sources.bundles.exportConfig(
+        v.value,
+        ctx.principal.userId,
+        auditIn(ctx),
       );
-      if (!scope.all && ids.length === 0) {
-        return failed('bundle', [
-          {
-            field: ['scope'],
-            code: 'CONFIG_INVALID',
-            message: 'Choose all or at least one entity',
-          },
-        ]);
+      if ('missing' in result) {
+        // REQ-SEC-001: an id of another tenant is reported like one that does not exist.
+        return failed(
+          'bundle',
+          result.missing.map(({ field, ids }) => ({
+            field: ['scope', field],
+            code: 'NOT_FOUND',
+            message: `Not found: ${ids.join(', ')}`,
+          })),
+        );
       }
-      const bundle: ConfigBundleRec = {
-        id: newId(ctx.clock),
-        version: ctx.data.configBundles.length + 1,
-        manifest: { formatVersion: 1, entries: [] },
-        sourceEnv: 'local',
-        createdById: ctx.principal.userId,
-        createdAt: ctx.clock.now().toISOString(),
-      };
-      ctx.data.configBundles.push(bundle);
-      return done('bundle', bundle);
+      return done('bundle', result.bundle);
     },
   }),
   previewConfigImport: t.field({
     authScopes: { admin: true },
     type: ConfigDiff,
     args: { uploadKey: t.arg.string({ required: true }) },
-    resolve: (_, { uploadKey }) => previewImport(uploadKey),
+    resolve: (_, { uploadKey }, ctx) => ctx.sources.bundles.previewImport(uploadKey),
   }),
   applyConfigImport: t.field({
     authScopes: { admin: true },
@@ -321,17 +324,20 @@ builder.mutationFields((t) => ({
       uploadKey: t.arg.string({ required: true }),
       expectedDiffHash: t.arg.string({ required: true }),
     },
-    resolve: (_, { uploadKey, expectedDiffHash }, ctx) => {
+    resolve: async (_, { uploadKey, expectedDiffHash }, ctx) => {
       const errors = uploadKeyError(uploadKey);
-      if (errors.length === 0 && previewImport(uploadKey).diffHash !== expectedDiffHash) {
-        errors.push({
-          field: ['expectedDiffHash'],
-          code: 'CONFLICT',
-          message: 'The configuration changed since the preview; preview again',
-        });
-      }
       if (errors.length > 0) return failed('run', errors);
-      return startRun(ctx, 'manual', null);
+      const result = await ctx.sources.bundles.applyImport(uploadKey, expectedDiffHash);
+      if ('stale' in result) {
+        return failed('run', [
+          {
+            field: ['expectedDiffHash'],
+            code: 'CONFLICT',
+            message: 'The configuration changed since the preview; preview again',
+          },
+        ]);
+      }
+      return done('run', result.run);
     },
   }),
   inviteUser: t.field({

@@ -147,6 +147,9 @@ catalogs:
     fast-check:
       specifier: 5.0.1
       version: 5.0.1
+    fflate:
+      specifier: 0.8.3
+      version: 0.8.3
     graphql:
       specifier: 16.15.0
       version: 16.15.0
@@ -332,6 +335,9 @@ importers:
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      fflate:
+        specifier: 'catalog:'
+        version: 0.8.3
       jose:
         specifier: 'catalog:'
         version: 6.3.1
@@ -889,6 +895,9 @@ importers:
       dataloader:
         specifier: 'catalog:'
         version: 2.2.3
+      fflate:
+        specifier: 'catalog:'
+        version: 0.8.3
       graphql:
         specifier: 'catalog:'
         version: 16.15.0
@@ -4624,6 +4633,9 @@ packages:
   fetch-blob@3.2.0:
     resolution: {integrity: sha512-7yAQpD2UMJzLi1Dqv7qFYnPbaPx7ZfFK6PiIxQ4PfkGPyNyl2Ugx+a/umUonmKqjhM4DnfbMvdX6otXq83soQQ==}
     engines: {node: ^12.20 || >= 14.13}
+
+  fflate@0.8.3:
+    resolution: {integrity: sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==}
 
   fill-range@7.1.1:
     resolution: {integrity: sha512-YsGpe3WHLK8ZYi4tWDg2Jy3ebRz2rXowDxnld4bkQB00cc/1Zw9AWnC0i9ztDJitivtQvaI9KaLyKrc+hBW0yg==}
@@ -9459,6 +9471,8 @@ snapshots:
     dependencies:
       node-domexception: 1.0.0
       web-streams-polyfill: 3.3.3
+
+  fflate@0.8.3: {}
 
   fill-range@7.1.1:
     dependencies:

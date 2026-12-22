@@ -31,6 +31,7 @@
     "@types/pg": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "drizzle-orm": "catalog:",
+    "fflate": "catalog:",
     "jose": "catalog:",
     "pg": "catalog:",
     "testcontainers": "catalog:",
