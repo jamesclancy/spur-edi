@@ -159,6 +159,44 @@ function syntaxError(cs: Charset, reason: string, position: number, offset: numb
   });
 }
 
+// The Node `Buffer`, reached through the global object: edi-core compiles without Node types and
+// may run where there is none, and then iconv-lite alone decodes.
+const NodeBuffer = (
+  globalThis as unknown as {
+    Buffer?: { from(buffer: ArrayBufferLike, offset: number, length: number): Uint8Array };
+  }
+).Buffer;
+
+/**
+ * `bytes` as a Node Buffer over the same memory. iconv-lite copies any input that is not a Buffer,
+ * which for a 50 MB file is one more copy of it at peak (REQ-GRM-005).
+ */
+function view(bytes: Uint8Array): Uint8Array {
+  return NodeBuffer === undefined
+    ? bytes
+    : NodeBuffer.from(bytes.buffer, bytes.byteOffset, bytes.length);
+}
+
+/** Encodings whose every byte is the code point of the same value. */
+const LATIN1 = /^(latin1|iso-?8859-1|iso88591|binary)$/i;
+const ASCII = /^(ascii|us-?ascii)$/i;
+const NON_ASCII = /[\u0080-\u00ff]/;
+
+/**
+ * ISO-8859-1 and ASCII text decoded by Node directly, as a one-byte string the size of the input.
+ * iconv-lite decodes them through a UTF-16 buffer twice the input's size into a two-byte string as
+ * large again: five times the input at peak, past the REQ-GRM-005 bound (found by WP-113). ASCII
+ * input with a byte over 0x7F is left to iconv-lite, so the error reports it as before. Undefined
+ * when Node's Buffer is not there or the encoding is another one.
+ */
+function decodeDirect(bytes: Uint8Array, encoding: string): string | undefined {
+  const ascii = ASCII.test(encoding);
+  if (NodeBuffer === undefined || !(ascii || LATIN1.test(encoding))) return undefined;
+  const buffer = view(bytes) as unknown as { toString(encoding: 'latin1'): string };
+  const text = buffer.toString('latin1');
+  return ascii && NON_ASCII.test(text) ? undefined : text;
+}
+
 /**
  * Decodes bytes. A UTF-8 or UTF-16 byte order mark is stripped and decides the encoding;
  * otherwise the charset is used, and UTF-8 when none is given (REQ-GRM-009). Bytes the charset
@@ -180,7 +218,8 @@ export function decode(bytes: Uint8Array, charset?: string | Charset): string {
       start + whole,
     );
   }
-  const text = iconv.decode(body, cs.encoding, { stripBOM: false });
+  const text =
+    decodeDirect(body, cs.encoding) ?? iconv.decode(view(body), cs.encoding, { stripBOM: false });
   // The text before the first bad character decoded cleanly, so its encoded length is its bytes.
   const offsetOf = (index: number): number =>
     start + iconv.encode(text.slice(0, index), cs.encoding).length;

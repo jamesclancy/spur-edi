@@ -27,9 +27,11 @@ import {
   ENVELOPE_RECORDS,
   ENVELOPE_TAGS,
   EnvelopeChecker,
+  envelopeBudget,
 } from './envelope.ts';
 import { decodeInput, syntaxCharset } from './input.ts';
 import { RecordMapper } from './records.ts';
+import { scanEdifactEnvelope } from './scan.ts';
 import { type RawSegment, scanSegments } from './scanner.ts';
 import {
   defaultSeparators,
@@ -53,6 +55,7 @@ export type {
   EdifactInterchangeInfo,
   EdifactParty,
 } from './envelope.ts';
+export { scanEdifactEnvelope } from './scan.ts';
 export {
   EDIFACT_DEFAULT_SEPARATORS,
   EDIFACT_LIMITS,
@@ -80,19 +83,6 @@ export interface EdifactTokenizeResult extends TokenizeResult {
   /** Every message from its UNH in input order, whether or not it sits in an interchange. */
   readonly messages: readonly DocumentBoundary[];
 }
-
-// SPEC-Q-198 (decided 2026-12-21: keep the budget as a backstop, with lighter details; WP-117)
-/**
- * Bytes the envelope store may keep for an input of `bytes`: as much again as the input, and at
- * least 1 MiB, so with the decoded text peak memory stays under four times the input
- * (REQ-GRM-005). With the compact store (WP-117) only input that is almost all envelope, such as
- * empty interchanges, reaches it.
- */
-function envelopeBudget(bytes: number): number {
-  return Math.max(EDIFACT_ENVELOPE_FLOOR, bytes);
-}
-
-const EDIFACT_ENVELOPE_FLOOR = 1_048_576;
 
 /**
  * Tokenizes EDIFACT bytes. Input starting with UNA or UNB is an interchange: the separators come
@@ -581,13 +571,15 @@ export function edifactHeaderFrom(info: EdifactInterchangeInfo): EdifactIntercha
 }
 
 /**
- * The EDIFACT codec. `write` produces one message (UNH..UNT) with the grammar's separators and
- * charset and the UNT count filled; `writeEdifactInterchange` wraps messages in an envelope.
+ * The EDIFACT codec. `scanEnvelope` is `scanEdifactEnvelope` (WP-113). `write` produces one
+ * message (UNH..UNT) with the grammar's separators and charset and the UNT count filled;
+ * `writeEdifactInterchange` wraps messages in an envelope.
  */
 export function createEdifactCodec(): EditypeCodec {
   return {
     editype: 'edifact',
     tokenize: tokenizeEdifact,
+    scanEnvelope: scanEdifactEnvelope,
     write(tree: Node, grammar: CodecGrammar): WriteResult {
       const writer = new SegmentWriter(
         grammarSeparators(grammar),
