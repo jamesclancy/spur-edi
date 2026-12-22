@@ -34,6 +34,8 @@ const PORT_VARIABLES = [
   'SPUR_GREENMAIL_POP3_PORT',
   'SPUR_SFTP_PORT',
   'SPUR_FTP_PORT',
+  // SPEC-Q-208: partner-simulator (WP-408) publishes a host port too.
+  'SPUR_PARTNER_SIMULATOR_PORT',
 ];
 
 const isFree = (port: number): Promise<boolean> =>
