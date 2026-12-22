@@ -43,6 +43,8 @@ describe('operations', () => {
       });
       expect(serialized.bytes).toBeGreaterThan(generated.bytes.length * 0.5);
       expect(serialized.complete).toBe(true);
+      // Serialize counts the documents it writes, as parse counts those it reads.
+      expect(serialized.documents).toBe(generated.documents);
     },
   );
 

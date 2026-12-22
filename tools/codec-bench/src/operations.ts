@@ -37,6 +37,8 @@ export const isComplete = (issues: readonly Issue[]): boolean =>
 /** Trees parsed once before `serialize` is measured. */
 export interface Prepared {
   readonly trees: readonly Node[];
+  /** EDIFACT messages or X12 transaction sets in the trees; 1 for the single-document codecs. */
+  readonly documents: number;
   readonly header?: ReturnType<typeof edifactHeaderFrom>;
 }
 
@@ -119,9 +121,11 @@ export function prepare(codec: Codec, input: Uint8Array, grammar: EffectiveGramm
     );
     const [interchange] = stream.interchanges;
     if (interchange === undefined) throw new Error('The EDIFACT input has no interchange');
-    return { trees, header: edifactHeaderFrom(interchange) };
+    return { trees, documents: trees.length, header: edifactHeaderFrom(interchange) };
   }
-  return { trees: [parseDocument(input, grammar, { registry: codecs() }).tree] };
+  const parsed = parseDocument(input, grammar, { registry: codecs() });
+  const documents = parsed.interchanges?.reduce((n, ic) => n + ic.documents.length, 0) ?? 1;
+  return { trees: [parsed.tree], documents };
 }
 
 function serialize(codec: Codec, prepared: Prepared, grammar: EffectiveGrammar) {
@@ -132,7 +136,7 @@ function serialize(codec: Codec, prepared: Prepared, grammar: EffectiveGrammar) 
     );
     return {
       bytes: written.bytes.length,
-      documents: prepared.trees.length,
+      documents: prepared.documents,
       records: null,
       issues: written.issues.length,
       complete: true,
@@ -142,7 +146,7 @@ function serialize(codec: Codec, prepared: Prepared, grammar: EffectiveGrammar) 
   const written = serializeDocument(tree, grammar, { registry: codecs() });
   return {
     bytes: written.bytes.length,
-    documents: null,
+    documents: prepared.documents,
     records: null,
     issues: written.issues.length,
     complete: true,
