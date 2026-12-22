@@ -676,6 +676,32 @@ describe('XML codec (WP-107)', () => {
     );
   });
 
+  it('AC3 AC7 REQ-GRM-009 a U+FEFF in text and attribute values round trips in both modes', () => {
+    // Regression for the property below, fast-check seed 483216960, shrunk to item "\uFEFF".
+    const tree: Node = {
+      rec: 'acme_order_v1',
+      f: {},
+      c: [
+        {
+          rec: 'acme:Header',
+          f: { '@id': '\uFEFF', 'acme:Date': '\uFEFF', 'acme:Buyer': { 'acme:Name': 'a\uFEFFb' } },
+        },
+        {
+          rec: 'Lines',
+          f: {},
+          c: [{ rec: 'acme:Line', f: { '@number': '\uFEFF', 'acme:Item': '\uFEFF' } }],
+        },
+      ],
+    };
+    for (const pretty of [false, true]) {
+      const written = write(tree, xmlGrammar(), pretty);
+      expect(written.issues).toEqual([]);
+      const back = parse(written.bytes);
+      expect(back.issues).toEqual([]);
+      expect(back.tree).toEqual(tree);
+    }
+  });
+
   it('AC3 AC7 property: generated text and attribute values round trip in both modes', () => {
     // Any XML character, including markup, quotes, CR, tabs and astral characters.
     const xmlChar = fc
