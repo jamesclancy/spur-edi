@@ -28,6 +28,9 @@ ts.typescriptDefaults.setCompilerOptions({
   lib: ['es2023'],
 });
 
+/** The extra libs last given to TypeScript, so equal libs are not set again. */
+let libsKey = '';
+
 // The providers are registered once and read the open studio's grammars from here.
 let grammarsNow: StudioGrammars = {};
 const isMappingModel = (model: monaco.editor.ITextModel) =>
@@ -110,6 +113,12 @@ export default function MappingEditor(props: MappingEditorProps) {
     grammarsNow = grammars;
   }, [grammars]);
   useEffect(() => {
+    // Setting extra libs restarts the TypeScript worker, and diagnostics for edits made during
+    // the restart can be lost; re-renders that rebuild equal libs (code meanings arriving later)
+    // must not restart it.
+    const key = JSON.stringify(libs);
+    if (key === libsKey) return;
+    libsKey = key;
     ts.typescriptDefaults.setExtraLibs(libs.map((l) => ({ ...l })));
   }, [libs]);
 
