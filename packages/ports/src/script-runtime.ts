@@ -119,7 +119,12 @@ export type ScriptOutcome =
   | { kind: 'fail'; tenantCode: string; message: string }
   | {
       kind: 'error';
-      code: 'MAPPING_ERROR' | 'MAPPING_TIMEOUT' | 'MAPPING_MEMORY' | 'FIELD_MISSING';
+      code:
+        | 'MAPPING_ERROR'
+        | 'MAPPING_TIMEOUT'
+        | 'MAPPING_MEMORY'
+        | 'MAPPING_LIMIT'
+        | 'FIELD_MISSING';
       message: string;
       location?: ScriptSourceLocation;
     };
