@@ -45,7 +45,8 @@ The stack works with Docker, and with rootless Podman through its Docker-compati
 
 ### Test users (issuer `spur-local`)
 
-Log in with the username below; any password works.
+- **Console (browser sign-in)**: on the mock login page, type the user's **subject** in the user field and leave the claims box empty. The authorization code exchange carries no username, so the server cannot pick the user's mapping; the subject you type becomes `sub`, and a `grant_type` mapping adds `aud` `spur-web` and `spur-api` (Q-119). Typing the username signs you in as a new user with no tenant.
+- **Password grant** (scripts, `curl`): send the username below with any password; the per-user mapping sets the subject, email and name.
 
 | Username | Subject | Role it is seeded with (WP-005) |
 | --- | --- | --- |

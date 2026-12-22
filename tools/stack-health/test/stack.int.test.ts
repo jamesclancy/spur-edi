@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -162,6 +162,58 @@ describe('local stack', () => {
       expect(owner.rows).toEqual([{ owner: 'spur_owner' }]);
     } finally {
       await client.end();
+    }
+  });
+
+  it('Q-119 a browser sign-in token carries aud spur-api, aud spur-web and the typed subject', async () => {
+    // The console signs in with the authorization code flow and PKCE. The code exchange carries
+    // no username, so the per-user mappings never match it; a grant_type mapping must.
+    const issuer = `http://127.0.0.1:${env.SPUR_OIDC_PORT}/spur-local`;
+    const verifier = randomBytes(32).toString('base64url');
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const redirectUri = 'http://localhost:3000/auth/callback';
+    const subject = '00000000-0000-4000-8000-00000000a001';
+    const authorize = new URL(`${issuer}/authorize`);
+    for (const [k, v] of Object.entries({
+      client_id: 'spur-web',
+      response_type: 'code',
+      redirect_uri: redirectUri,
+      scope: 'openid',
+      state: 'state',
+      nonce: 'nonce',
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+    })) {
+      authorize.searchParams.set(k, v);
+    }
+    const login = await fetch(authorize, {
+      method: 'POST',
+      body: new URLSearchParams({ username: subject, claims: '' }),
+      redirect: 'manual',
+    });
+    const code = new URL(login.headers.get('location') ?? '').searchParams.get('code');
+    expect(code).toBeTruthy();
+    const token = await fetch(`${issuer}/token`, {
+      method: 'POST',
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: code ?? '',
+        redirect_uri: redirectUri,
+        client_id: 'spur-web',
+        code_verifier: verifier,
+      }),
+    });
+    expect(token.status).toBe(200);
+    const body = (await token.json()) as { access_token: string; id_token: string };
+    const claims = (jwt: string) =>
+      JSON.parse(Buffer.from(jwt.split('.')[1] ?? '', 'base64url').toString('utf8')) as {
+        sub: string;
+        aud: string | string[];
+      };
+    for (const jwt of [body.access_token, body.id_token]) {
+      const { sub, aud } = claims(jwt);
+      expect(sub).toBe(subject);
+      expect([aud].flat()).toEqual(expect.arrayContaining(['spur-api', 'spur-web']));
     }
   });
 
