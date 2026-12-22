@@ -118,9 +118,9 @@ const MUTATION_ARGS: Record<string, Record<string, unknown>> = {
   exportConfig: { scope: { all: true } },
   previewConfigImport: { uploadKey },
   applyConfigImport: { uploadKey, expectedDiffHash: previewImport(uploadKey).diffHash },
-  inviteUser: { email: 'new@acme.example', role: 'VIEWER' },
+  inviteUser: { email: 'otto@acme.example', role: 'VIEWER' },
   setRole: { userId: I.user[1], role: 'DEVELOPER' },
-  createApiKey: { name: 'CLI', scopes: ['read'] },
+  createApiKey: { name: 'CLI', scopes: ['viewer'] },
   revokeApiKey: { id: I.apiKey[0] },
 };
 

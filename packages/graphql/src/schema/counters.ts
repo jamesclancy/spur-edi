@@ -1,4 +1,6 @@
+import { counterEntityId } from '../admin-helpers.ts';
 import { builder } from '../builder.ts';
+import { tenantIdOf } from '../context.ts';
 import type { CounterRec } from '../records.ts';
 import { done, failed, notFound, payloadOf, type UserErrorShape } from './common.ts';
 
@@ -15,10 +17,23 @@ const CounterPayload = payloadOf('CounterPayload', 'counter', Counter);
 
 builder.queryFields((t) => ({
   counters: t.field({
+    // Section 14 "Counters and state" is a developer screen; resets stay admin-only.
+    authScopes: { developer: true },
     type: [Counter],
     args: { prefix: t.arg.string() },
-    resolve: (_, { prefix }, ctx) =>
-      ctx.data.counters.filter((c) => !prefix || c.key.startsWith(prefix)),
+    // SPEC-Q-024: the tracking store scans for counters; admin and developer reads only.
+    resolve: async (_, { prefix }, ctx) => {
+      const { counters, truncated } = await ctx.sources.counters.list(prefix ?? '');
+      // SPEC-Q-213: `[Counter!]!` has no room for a truncation flag without a contract change,
+      // so a capped listing is logged (key prefix length only, never values).
+      if (truncated) {
+        ctx.log.warn('counters listing truncated', {
+          returned: counters.length,
+          prefixLength: (prefix ?? '').length,
+        });
+      }
+      return counters;
+    },
   }),
 }));
 
@@ -31,10 +46,9 @@ builder.mutationFields((t) => ({
       value: t.arg.int({ required: true }),
       confirm: t.arg.string({ required: true }),
     },
-    resolve: (_, { key, value, confirm }, ctx) => {
-      const counter = ctx.data.counters.find((c) => c.key === key);
-      if (counter === undefined) throw notFound('Counter', key);
+    resolve: async (_, { key, value, confirm }, ctx) => {
       const errors: UserErrorShape[] = [];
+      // Q-075 point 4: the typed confirmation is the counter key, exactly.
       if (confirm !== key) {
         errors.push({
           field: ['confirm'],
@@ -46,8 +60,19 @@ builder.mutationFields((t) => ({
         errors.push({ field: ['value'], code: 'CONFIG_INVALID', message: 'Must not be negative' });
       }
       if (errors.length > 0) return failed('counter', errors);
-      counter.value = String(value);
-      return done('counter', counter);
+      const before = await ctx.sources.counters.get(key);
+      if (before === null) throw notFound('Counter', key);
+      await ctx.sources.counters.reset(key, BigInt(value));
+      const after: CounterRec = { key, value: String(value) };
+      // REQ-CNT-002: the reset is audited with the old and new values.
+      await ctx.audit.record({
+        action: 'resetCounter',
+        entityType: 'counter',
+        entityId: counterEntityId(tenantIdOf(ctx), key),
+        before: { key, value: before.value },
+        after: { key, value: after.value },
+      });
+      return done('counter', after);
     },
   }),
 }));

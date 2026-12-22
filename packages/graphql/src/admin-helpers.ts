@@ -1,0 +1,109 @@
+import { createHash } from 'node:crypto';
+import { type Role, SPUR_ID_NAMESPACE } from '@spur/domain';
+import type { AuditEntry } from './audit.ts';
+import type { ApiKeyRec } from './records.ts';
+import type { KeysetPage } from './sources/index.ts';
+
+// Shared by the admin resolvers and every AdminSource implementation (WP-505), so the mock and
+// the database sources page and audit the same way.
+
+/** The audit entry of a membership change (REQ-SEC-008 "role changes"). */
+export function membershipAudit(
+  action: string,
+  userId: string,
+  before: Role | null,
+  after: Role,
+): AuditEntry {
+  return {
+    action,
+    entityType: 'membership',
+    entityId: userId,
+    before: before === null ? null : { userId, role: before },
+    after: { userId, role: after },
+  };
+}
+
+/** What an audit image keeps of an API key: never the secret or its hash (REQ-SEC-005). */
+const keyImage = (k: ApiKeyRec) => ({
+  name: k.name,
+  scopes: k.scopes,
+  revokedAt: k.revokedAt,
+});
+
+export function apiKeyCreatedAudit(key: ApiKeyRec): AuditEntry {
+  return { action: 'createApiKey', entityType: 'api_key', entityId: key.id, after: keyImage(key) };
+}
+
+export function apiKeyRevokedAudit(before: ApiKeyRec, after: ApiKeyRec): AuditEntry {
+  return {
+    action: 'revokeApiKey',
+    entityType: 'api_key',
+    entityId: after.id,
+    before: keyImage(before),
+    after: keyImage(after),
+  };
+}
+
+/** RFC 4122 UUIDv5 of `name` in `namespace`. */
+function uuidV5(name: string, namespace: string): string {
+  const ns = Buffer.from(namespace.replaceAll('-', ''), 'hex');
+  const bytes = createHash('sha1').update(ns).update(name, 'utf8').digest().subarray(0, 16);
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x50;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/**
+ * The audit entity id of a counter: counters are keyed by string, `audit_event.entity_id` is a
+ * UUID, so it is the UUIDv5 of tenant and key (deterministic, REQ-CON-007).
+ */
+export function counterEntityId(tenantId: string, key: string): string {
+  return uuidV5(`counter|${tenantId.toLowerCase()}|${key}`, SPUR_ID_NAMESPACE);
+}
+
+/** Opaque cursor text for a keyset position (REQ-API-002). */
+export const encodeCursor = (parts: readonly string[]): string =>
+  Buffer.from(JSON.stringify(parts), 'utf8').toString('base64url');
+
+/** The parts of a cursor from `encodeCursor`, or null when it is not one of `size` strings. */
+export function decodeCursor(cursor: string, size: number): string[] | null {
+  try {
+    const parts: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    return Array.isArray(parts) &&
+      parts.length === size &&
+      parts.every((p) => typeof p === 'string')
+      ? parts
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A Relay connection over one keyset page; there is no backward paging. */
+export function keysetConnection<T>(page: KeysetPage<T>, cursorOf: (item: T) => string) {
+  const edges = page.items.map((node) => ({ cursor: cursorOf(node), node }));
+  return {
+    edges,
+    pageInfo: {
+      hasNextPage: page.hasNextPage,
+      hasPreviousPage: false,
+      startCursor: edges[0]?.cursor ?? null,
+      endCursor: edges.at(-1)?.cursor ?? null,
+    },
+  };
+}
+
+/**
+ * A keyset page of an in-memory list for the mock sources: sorted by `compare`, the items
+ * strictly after `isAfter`, at most `first`.
+ */
+export function keysetSlice<T>(
+  items: readonly T[],
+  compare: (a: T, b: T) => number,
+  first: number,
+  isAfter: ((item: T) => boolean) | null,
+): KeysetPage<T> {
+  const rest = [...items].sort(compare).filter((item) => isAfter === null || isAfter(item));
+  return { items: rest.slice(0, first), hasNextPage: rest.length > first };
+}

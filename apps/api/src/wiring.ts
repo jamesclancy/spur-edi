@@ -12,6 +12,7 @@ import { createAuthenticator } from './auth.ts';
 import { type ApiEnv, parseApiEnv } from './config.ts';
 import { loadPersistedDocuments } from './persisted-documents.ts';
 import { type ApiServer, createApiServer } from './server.ts';
+import { realSources } from './sources/index.ts';
 
 export interface Api {
   env: ApiEnv;
@@ -33,8 +34,8 @@ function write(level: string, message: string, data?: Record<string, unknown>) {
 
 /**
  * Builds the API from the environment: adapters by `SPUR_RUNTIME` (REQ-ARC-002), the database
- * identity and audit repositories, the OIDC verifier, the persisted-document manifests and the
- * Yoga instance.
+ * identity, audit and admin repositories, the OIDC verifier, the persisted-document manifests
+ * and the Yoga instance.
  */
 export function buildApi(
   source: Record<string, string | undefined>,
@@ -47,6 +48,7 @@ export function buildApi(
     applicationName: 'spur-api',
   });
   const repo = createIdentityRepository(db.db);
+  const audit = createAuditRepository(db.db);
   const verifier = new OidcTokenVerifier({
     issuer: env.SPUR_OIDC_ISSUER,
     audience: env.SPUR_OIDC_AUDIENCE,
@@ -60,7 +62,9 @@ export function buildApi(
     persistedDocuments: loadPersistedDocuments(env.SPUR_PERSISTED_DOCUMENTS),
     limits: { maxCost: env.SPUR_API_MAX_COST },
     blobs: adapters.blobs,
-    auditWriter: dbAuditWriter(createAuditRepository(db.db)),
+    auditWriter: dbAuditWriter(audit),
+    // WP-505: members, keys, audit and counters read and write the real stores.
+    sources: realSources({ db: db.db, tracking: adapters.tracking, clock: adapters.clock }),
     logger,
     // Adapters were constructed above, so readiness is the database answering.
     ready: async () => {
