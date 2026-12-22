@@ -1,12 +1,16 @@
 // @vitest-environment happy-dom
 // WP-528 studio screens with explicit roles (the mock API always runs as an admin): input and
-// output trees (AC6), history (AC2), adding and editing test cases (AC3) and roles (AC8).
+// output trees with grammar hints (AC1, AC6), history (AC2), adding test cases (AC3), usage
+// warnings (AC4), `?line` and `?version` links (AC5), "New mapping" (AC7) and roles (AC8).
 import type { Role } from '@spur/ui';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MappingList } from '../src/components/mappings/mapping-list';
 import { MappingStudio } from '../src/components/mappings/mapping-studio';
+import { NewMapping } from '../src/components/mappings/new-mapping';
 import { TenantProviders } from '../src/components/providers';
+import type { StudioLink } from '../src/lib/mappings/links';
 import {
   jsonOrderGrammar,
   OVERLAY_ID,
@@ -35,7 +39,15 @@ vi.mock('next/dynamic', () => ({
     },
 }));
 
+const push = vi.fn();
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push, replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => '/t/acme/config/mappings',
+}));
+
 const MAPPING_ID = '018f0000-0000-7000-8000-00000000b001';
+const developer: Role = 'DEVELOPER';
 const PUBLISHED_SOURCE = SECTION_10_MAPPING.replace("'1082'", "'1229'");
 const user1 = { id: 'u1', name: 'Dana Developer', email: 'dana@acme.test' };
 const version = (n: number, status: string, source: string, notes: string | null) => ({
@@ -77,6 +89,22 @@ const INPUT_TREE = {
   ],
 };
 const OUTPUT = { header: { orderNumber: 'PO-1001' } };
+const WARNINGS = [
+  {
+    code: 'USAGE_REQUIRED_NOT_SET',
+    severity: 'WARNING',
+    message: 'The output field is marked usage: required, and the mapping never sets it',
+    path: 'header/currency',
+    fieldAddr: 'currency',
+  },
+  {
+    code: 'USAGE_NOT_USED_READ',
+    severity: 'WARNING',
+    message: 'The input field is marked not-used, and the mapping reads it',
+    path: 'SG2/NAD[3035=SU]/C082.1131',
+    fieldAddr: 'C082.1131',
+  },
+];
 const result = (id: string, name: string, over: Record<string, unknown>) => ({
   testCase: { id, name },
   passed: false,
@@ -85,22 +113,26 @@ const result = (id: string, name: string, over: Record<string, unknown>) => ({
   error: null,
   ...over,
 });
-const report = () => ({
+const report = (warnings: unknown[]) => ({
   passed: 1,
   failed: 1,
   cases: [
     result('c-pass', 'Two-line order', { passed: true, output: OUTPUT }),
     result('c-fail', 'Unit codes', { diff: '@@ lines/line[1]/unit @@\n-PCE\n+EA', output: OUTPUT }),
   ],
+  warnings,
 });
 
 type Op = { operationName: string; variables: Record<string, unknown> };
 let calls: Op[] = [];
 let requests: { method: string; url: string }[] = [];
+let reports: unknown[] = [];
 
 beforeEach(() => {
   calls = [];
   requests = [];
+  reports = [report(WARNINGS), report([])];
+  push.mockReset();
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -145,7 +177,7 @@ beforeEach(() => {
           case 'ParseSample':
             return { parseSample: { ok: true, documents: 1, tree: INPUT_TREE, issues: [] } };
           case 'TestMapping':
-            return { testMapping: report() };
+            return { testMapping: reports.shift() ?? report([]) };
           case 'UpsertMappingTestCase':
             return {
               upsertMappingTestCase: {
@@ -157,6 +189,15 @@ beforeEach(() => {
                 errors: [],
               },
             };
+          case 'SaveMappingDraft':
+            return {
+              saveMappingDraft: {
+                mapping: { id: 'm-new', draft: mapping.draft, versions: [mapping.draft] },
+                errors: [],
+              },
+            };
+          case 'MappingList':
+            return { mappings: [] };
           default:
             return {};
         }
@@ -173,10 +214,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function renderStudio(role: Role = 'DEVELOPER') {
+async function renderStudio(role: Role = 'DEVELOPER', link: StudioLink = {}) {
   render(
     <TenantProviders tenant="acme" role={role}>
-      <MappingStudio id={MAPPING_ID} />
+      <MappingStudio id={MAPPING_ID} link={link} />
     </TenantProviders>,
   );
   await screen.findByRole('heading', { level: 1, name: mapping.name });
@@ -189,7 +230,7 @@ const treeNode = (region: string, label: string) =>
     name: new RegExp(`^${label.replace(/[[\]]/g, '\\$&')}\\b`),
   });
 
-describe('WP-528 input and output trees (AC6)', () => {
+describe('WP-528 input and output trees (AC6, AC1)', () => {
   it('REQ-API-005 selecting a case parses its input through inputDownloadUrl and parseSample', async () => {
     const user = userEvent.setup();
     await renderStudio();
@@ -204,6 +245,30 @@ describe('WP-528 input and output trees (AC6)', () => {
       uploadKey: 't/acme/uploads/sample/1',
     });
     expect(treeNode('Input tree', 'LIN').textContent).toContain('Line item');
+  });
+
+  it('REQ-GRM-017 hovering an input tree node shows partner notes with their layer', async () => {
+    const user = userEvent.setup();
+    await renderStudio();
+    await user.click(screen.getByRole('button', { name: 'Two-line order (not run)' }));
+    await screen.findByRole('region', { name: 'Input tree' });
+    await user.hover(treeNode('Input tree', 'UNS'));
+    const hint = screen.getAllByTestId('tree-hint')[0] as HTMLElement;
+    expect(hint.textContent).toContain('Notes (Overlay ORDERS_GLOBEX v2): Globex always sends S.');
+    await user.hover(treeNode('Input tree', 'LIN'));
+    expect(hint.textContent).toContain('SG25/LIN Line item');
+    expect(hint.textContent).toContain('Usage: required');
+    expect(hint.textContent).toContain('To identify a line item and configuration.');
+    expect(hint.textContent).toContain("Example: LIN+1++4000862141404:EN'");
+  });
+
+  it('REQ-WEB-007 tree hints follow keyboard focus', async () => {
+    const user = userEvent.setup();
+    await renderStudio();
+    await user.click(screen.getByRole('button', { name: 'Two-line order (not run)' }));
+    await screen.findByRole('region', { name: 'Input tree' });
+    fireEvent.focus(treeNode('Input tree', 'UNS'));
+    expect(screen.getAllByTestId('tree-hint')[0]?.textContent).toContain('Globex always sends S.');
   });
 
   it('REQ-SCR-011 the output pane shows the output tree, and a failing case switches to its diff', async () => {
@@ -317,6 +382,83 @@ describe('WP-528 test cases (AC3)', () => {
   });
 });
 
+describe('WP-528 usage warnings (AC4)', () => {
+  it('REQ-SCR-011 both warnings appear with their paths and disappear when the next report has none', async () => {
+    const user = userEvent.setup();
+    await renderStudio();
+    expect(screen.queryByTestId('usage-warnings')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Run tests' }));
+    const warnings = await screen.findByTestId('usage-warnings');
+    expect(warnings.textContent).toContain('header/currency');
+    expect(warnings.textContent).toContain('USAGE_REQUIRED_NOT_SET');
+    expect(warnings.textContent).toContain('SG2/NAD[3035=SU]/C082.1131');
+    expect(warnings.textContent).toContain('USAGE_NOT_USED_READ');
+    // Warnings never change the counts (REQ-SCR-011).
+    expect(screen.getByText('1 passed, 1 failed')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Run tests' }));
+    await waitFor(() => expect(screen.queryByTestId('usage-warnings')).toBeNull());
+  });
+});
+
+describe('WP-528 links (AC5)', () => {
+  it('CR-020 ?line=12 puts the cursor on line 12 of the draft', async () => {
+    await renderStudio('DEVELOPER', { line: 12 });
+    expect(editor().getAttribute('data-goto')).toBe('12');
+    expect(editor().hasAttribute('readonly')).toBe(false);
+  });
+
+  it('CR-020 ?version=1&line=5 opens the published version read-only at line 5', async () => {
+    await renderStudio('DEVELOPER', { version: 1, line: 5 });
+    expect((editor() as HTMLTextAreaElement).value).toBe(PUBLISHED_SOURCE);
+    expect(editor().hasAttribute('readonly')).toBe(true);
+    expect(editor().getAttribute('data-goto')).toBe('5');
+  });
+
+  it('CR-020 an unknown version falls back to the draft with a notice', async () => {
+    await renderStudio('DEVELOPER', { version: 9 });
+    expect(screen.getByTestId('version-notice').textContent).toContain(
+      'Version 9 does not exist; showing the draft.',
+    );
+    expect((editor() as HTMLTextAreaElement).value).toBe(SECTION_10_MAPPING);
+    expect(editor().hasAttribute('readonly')).toBe(false);
+  });
+});
+
+describe('WP-528 new mapping (AC7)', () => {
+  it('REQ-GRM-018 New mapping saves a draft from the skeleton for the chosen types and opens it', async () => {
+    const user = userEvent.setup();
+    render(
+      <TenantProviders tenant="acme" role={developer}>
+        <NewMapping />
+      </TenantProviders>,
+    );
+    await user.click(screen.getByRole('button', { name: 'New mapping' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New mapping' });
+    await user.type(within(dialog).getByLabelText('Code'), 'X12-850-JSON');
+    await user.type(within(dialog).getByLabelText('Name'), '850 to JSON');
+    await user.selectOptions(within(dialog).getByLabelText('From editype'), 'X12');
+    await user.type(within(dialog).getByLabelText('From message type'), '850');
+    await user.type(within(dialog).getByLabelText('To message type'), 'acme_order_v1');
+    await user.click(within(dialog).getByRole('button', { name: 'Create draft' }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/t/acme/config/mappings/m-new'));
+    const input = calls.find((c) => c.operationName === 'SaveMappingDraft')?.variables.input as {
+      source: string;
+      mappingId?: string;
+    };
+    expect(input).toMatchObject({
+      code: 'X12-850-JSON',
+      name: '850 to JSON',
+      fromEditype: 'X12',
+      fromMessageType: '850',
+      toEditype: 'JSON',
+      toMessageType: 'acme_order_v1',
+    });
+    expect(input.mappingId).toBeUndefined();
+    expect(input.source).toContain("from: { editype: 'x12', messageType: '850' }");
+    expect(input.source).toContain("to: { editype: 'json', messageType: 'acme_order_v1' }");
+  });
+});
+
 describe('WP-528 roles (AC8)', () => {
   for (const role of ['OPERATOR', 'VIEWER'] as const) {
     it(`REQ-WEB-004 ${role} sees none of the new edit controls`, async () => {
@@ -333,5 +475,24 @@ describe('WP-528 roles (AC8)', () => {
       // No audited download URL is asked for without the parse capability.
       expect(opNames()).not.toContain('MappingTestFiles');
     });
+
+    it(`REQ-WEB-004 ${role} sees no New mapping button`, async () => {
+      render(
+        <TenantProviders tenant="acme" role={role}>
+          <MappingList />
+        </TenantProviders>,
+      );
+      await screen.findByRole('heading', { level: 1, name: 'Mappings' });
+      expect(screen.queryByRole('button', { name: 'New mapping' })).toBeNull();
+    });
   }
+
+  it('REQ-WEB-004 a developer sees New mapping on the list', async () => {
+    render(
+      <TenantProviders tenant="acme" role={developer}>
+        <MappingList />
+      </TenantProviders>,
+    );
+    expect(await screen.findByRole('button', { name: 'New mapping' })).toBeTruthy();
+  });
 });

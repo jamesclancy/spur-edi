@@ -1,12 +1,20 @@
-// WP-528 pure studio logic: grammar names and titles on tree nodes (AC6), the side-by-side history
-// diff (AC2), and the test-case fixture check and uploads (AC3).
+// WP-528 pure studio logic: grammar hints on tree nodes (AC1, AC6), the side-by-side history diff
+// (AC2), the test-case fixture check and uploads (AC3), `?line` and `?version` links (AC5) and
+// field completion with documentation (AC7).
 import { describe, expect, it, vi } from 'vitest';
 import { sideBySide } from '../src/lib/mappings/diff';
-import type { StudioGrammars } from '../src/lib/mappings/docs';
+import { completionsAt, type StudioGrammars } from '../src/lib/mappings/docs';
 import { type CandidateGrammar, resolveSide } from '../src/lib/mappings/grammars';
+import { openVersion, readStudioLink } from '../src/lib/mappings/links';
 import { parseCtxFixture, saveTestCase } from '../src/lib/mappings/test-cases';
 import { buildDataTree, type DataNode } from '../src/lib/mappings/tree';
-import { jsonOrderGrammar, packGrammar } from './fixtures/grammars';
+import { mappingSkeleton } from '../src/lib/mappings/types';
+import {
+  jsonOrderGrammar,
+  overlayGrammar,
+  packGrammar,
+  SECTION_10_MAPPING,
+} from './fixtures/grammars';
 
 const side = (layer: unknown) => {
   const r = resolveSide(layer as CandidateGrammar);
@@ -14,6 +22,7 @@ const side = (layer: unknown) => {
   return r.side;
 };
 const grammars: StudioGrammars = { from: side(packGrammar), to: side(jsonOrderGrammar) };
+const overlay = side(overlayGrammar);
 
 /** The first node, depth first, whose label is `label`. */
 function find(nodes: readonly DataNode[], label: string): DataNode | undefined {
@@ -44,7 +53,7 @@ const INPUT_TREE = {
   ],
 };
 
-describe('WP-528 trees (AC6)', () => {
+describe('WP-528 tree hints (AC1, AC6)', () => {
   it('REQ-GRM-015 output tree nodes carry grammar titles and documentation', () => {
     const tree = buildDataTree(EXPECTED, grammars.to);
     expect(tree.truncated).toBe(false);
@@ -69,6 +78,14 @@ describe('WP-528 trees (AC6)', () => {
       value: '5410000000017',
       title: 'Item number',
     });
+  });
+
+  it('REQ-GRM-017 a partner overlay note keeps the layer it came from', () => {
+    const tree = buildDataTree(INPUT_TREE, overlay);
+    const uns = find(tree.nodes, 'UNS');
+    expect(uns?.hint?.doc.notes).toBe('Globex always sends S.');
+    const layer = uns?.hint?.doc.layers.notes;
+    expect(layer && overlay.labels.get(layer)).toBe('Overlay ORDERS_GLOBEX v2');
   });
 
   it('REQ-GRM-015 a tree without a grammar still shows its nodes, without hints', () => {
@@ -162,5 +179,60 @@ describe('WP-528 test cases (AC3)', () => {
       name: 'Case',
       ctxFixture: {},
     });
+  });
+});
+
+describe('WP-528 links (AC5)', () => {
+  const versions = [{ version: 1 }, { version: 2 }, { version: 3 }];
+
+  it('CR-020 line and version are read as positive integers only', () => {
+    expect(readStudioLink({ line: '12', version: '3' })).toEqual({ line: 12, version: 3 });
+    expect(readStudioLink({ line: '0', version: 'x' })).toEqual({});
+    expect(readStudioLink({ line: ['7', '8'] })).toEqual({ line: 7 });
+  });
+
+  it('CR-020 a known version opens read-only, the draft number opens the draft', () => {
+    expect(openVersion({ version: 2 }, versions, 3)).toEqual({ version: 2, notice: null });
+    expect(openVersion({ version: 3 }, versions, 3)).toEqual({ version: null, notice: null });
+    expect(openVersion({}, versions, 3)).toEqual({ version: null, notice: null });
+  });
+
+  it('CR-020 an unknown version falls back to the draft with a notice', () => {
+    expect(openVersion({ version: 9 }, versions, 3)).toEqual({
+      version: null,
+      notice: 'Version 9 does not exist; showing the draft.',
+    });
+  });
+});
+
+describe('WP-528 field completion (AC7)', () => {
+  it("REQ-GRM-018 completion inside lin.get('') lists the record fields with titles", () => {
+    const source = SECTION_10_MAPPING.replace("lin.get('1082')", "lin.get('')");
+    const offset = source.indexOf("lin.get('')") + "lin.get('".length;
+    const items = completionsAt(source, offset, grammars);
+    expect(items.map((i) => i.label)).toEqual(
+      expect.arrayContaining(['1082', '1229', 'C212.7140', 'C212.7143']),
+    );
+    const first = items.find((i) => i.label === '1082');
+    expect(first).toMatchObject({ kind: 'field', detail: 'field · Line item number' });
+    expect(first?.documentation).toContain('Usage: required');
+    expect(first?.start).toBe(offset);
+  });
+
+  it('REQ-GRM-018 field completion filters by the typed prefix', () => {
+    const source = SECTION_10_MAPPING.replace("lin.get('1082')", "lin.get('C2')");
+    const offset = source.indexOf("lin.get('C2')") + "lin.get('C2".length;
+    const labels = completionsAt(source, offset, grammars).map((i) => i.label);
+    expect(labels.length).toBeGreaterThan(0);
+    expect(labels.every((l) => l.startsWith('C2'))).toBe(true);
+  });
+
+  it('REQ-GRM-018 the new-mapping skeleton names the chosen types', () => {
+    const text = mappingSkeleton(
+      { editype: 'x12', messageType: '850' },
+      { editype: 'json', messageType: 'acme_order_v1' },
+    );
+    expect(text).toContain("from: { editype: 'x12', messageType: '850' }");
+    expect(text).toContain("to: { editype: 'json', messageType: 'acme_order_v1' }");
   });
 });

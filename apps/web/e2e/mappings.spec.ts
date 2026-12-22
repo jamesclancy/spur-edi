@@ -323,6 +323,11 @@ test('REQ-API-005 REQ-GRM-015 selecting a case shows its input tree and its outp
   const parse = seen.find((o) => o.operationName === 'ParseSample');
   expect(parse?.variables.uploadKey).toEqual(expect.stringContaining('/uploads/sample/'));
 
+  await input.getByRole('button', { name: /^LIN Line item/ }).hover();
+  const hint = page.getByTestId('tree-hint').first();
+  await expect(hint).toContainText('SG25/LIN Line item');
+  await expect(hint).toContainText('Usage: required');
+
   await page.getByRole('button', { name: 'Run tests' }).click();
   await page.getByRole('button', { name: 'Two-line order (passed)' }).click();
   const output = page.getByRole('region', { name: 'Produced output' });
@@ -342,6 +347,40 @@ test('REQ-API-005 REQ-GRM-015 selecting a case shows its input tree and its outp
   await expect(output.getByRole('button', { name: /^unit: EA/ }).first()).toBeVisible();
 });
 
+test('REQ-SCR-011 both usage warnings appear with their paths after a run', async ({ page }) => {
+  await mockStudio(page);
+  await openStudio(page);
+  await expect(page.getByTestId('usage-warnings')).toBeHidden();
+  await page.getByRole('button', { name: 'Run tests' }).click();
+  const warnings = page.getByTestId('usage-warnings');
+  await expect(warnings).toContainText('header/currency');
+  await expect(warnings).toContainText('USAGE_REQUIRED_NOT_SET');
+  await expect(warnings).toContainText('SG2/NAD[3035=SU]/C082.1131');
+  await expect(warnings).toContainText('USAGE_NOT_USED_READ');
+});
+
+test('REQ-GRM-018 completion inside a field literal lists the record fields with titles', async ({
+  page,
+}) => {
+  const source = SECTION_10_MAPPING.replace(
+    '    const out = ctx.newDoc();',
+    "    const out = ctx.newDoc();\n    for (const lin of inn.all('SG25/LIN')) lin.get('');",
+  );
+  await mockStudio(page, { source });
+  await openStudio(page);
+  await codeLine(page, "lin.get('');").click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft', { delay: 10 });
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Control+Space');
+  const suggest = page.locator('.suggest-widget');
+  await expect(suggest).toBeVisible();
+  await expect(suggest).toContainText('1082');
+  await expect(suggest).toContainText('Line item number');
+  await expect(suggest).toContainText('C212.7140');
+});
+
 test('REQ-SCR-010 history lists every version, diffs one against the draft, and opens it read-only', async ({
   page,
 }) => {
@@ -359,6 +398,28 @@ test('REQ-SCR-010 history lists every version, diffs one against the draft, and 
   await expect(page.getByText('Viewing version 1 (published), read-only.')).toBeVisible();
   await expect(codeLine(page, 'export default () => {};')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+});
+
+test('CR-020 ?version opens that version read-only at ?line, and an unknown one falls back', async ({
+  page,
+}) => {
+  await page.goto(`${historyPath}?version=1&line=1`);
+  await page.locator('.monaco-editor').first().waitFor();
+  await expect(page.getByText('Viewing version 1 (published), read-only.')).toBeVisible();
+  await expect(page.locator('.monaco-editor .line-numbers.active-line-number')).toHaveText('1');
+  await page.goto(`${historyPath}?version=7`);
+  await page.locator('.monaco-editor').first().waitFor();
+  await expect(page.getByTestId('version-notice')).toContainText(
+    'Version 7 does not exist; showing the draft.',
+  );
+  await expect(codeLine(page, 'export default (doc) => doc;')).toBeVisible();
+});
+
+test('CR-020 ?line=12 puts the cursor on line 12', async ({ page }) => {
+  await mockStudio(page);
+  await page.goto(`${studioPath}?line=12`);
+  await page.locator('.monaco-editor').first().waitFor();
+  await expect(page.locator('.monaco-editor .line-numbers.active-line-number')).toHaveText('12');
 });
 
 test('REQ-API-005 adding a test case uploads both files and saves it with their keys', async ({
@@ -405,8 +466,26 @@ test('REQ-API-005 adding a test case uploads both files and saves it with their 
   });
 });
 
+test('REQ-GRM-018 New mapping creates a draft from the skeleton for the chosen types', async ({
+  page,
+}) => {
+  await page.goto('/t/acme/config/mappings');
+  await page.getByRole('button', { name: 'New mapping' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New mapping' });
+  await dialog.getByLabel('Code').fill(`NEW-${RUN}`);
+  await dialog.getByLabel('Name').fill('New e2e mapping');
+  await dialog.getByLabel('From editype').selectOption('X12');
+  await dialog.getByLabel('From message type').fill('850');
+  await dialog.getByLabel('To message type').fill('acme_order_v1');
+  await dialog.getByRole('button', { name: 'Create draft' }).click();
+  await page.waitForURL(/\/config\/mappings\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'New e2e mapping' })).toBeVisible();
+  await expect(codeLine(page, "from: { editype: 'x12', messageType: '850' }")).toBeVisible();
+  await expect(page.getByText(/draft v1/)).toBeVisible();
+});
+
 for (const scheme of ['light', 'dark'] as const) {
-  test(`REQ-WEB-007 trees, history and the test case dialog pass axe in the ${scheme} theme`, async ({
+  test(`REQ-WEB-007 trees, warnings, history and the test case dialog pass axe in the ${scheme} theme`, async ({
     page,
   }) => {
     test.slow();
@@ -418,18 +497,26 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Two-line order (passed)' }).click();
     await page.getByRole('region', { name: 'Input tree' }).waitFor();
     await page.getByRole('region', { name: 'Produced output' }).waitFor();
+    await page.getByRole('button', { name: /^LIN Line item/ }).hover();
     await page.waitForLoadState('networkidle');
-    await blockingAxe(page, 'trees');
+    await blockingAxe(page, 'trees and warnings');
     await page.goto(historyPath);
     await page.getByRole('button', { name: 'Compare version 1 with the draft' }).click();
     await blockingAxe(page, 'history');
     await page.getByRole('button', { name: 'Add test case' }).click();
     await page.getByRole('dialog', { name: 'Add test case' }).waitFor();
     await blockingAxe(page, 'test case dialog');
+    await page.keyboard.press('Escape');
+    await page.goto('/t/acme/config/mappings');
+    await page.getByRole('button', { name: 'New mapping' }).click();
+    await page.getByRole('dialog', { name: 'New mapping' }).waitFor();
+    await blockingAxe(page, 'new mapping dialog');
   });
 }
 
-test('REQ-WEB-007 trees and the test case dialog work by keyboard', async ({ page }) => {
+test('REQ-WEB-007 tree hints, history and the test case dialog work by keyboard', async ({
+  page,
+}) => {
   await servePayloads(page);
   await mockStudio(page);
   await openStudio(page);
@@ -439,7 +526,7 @@ test('REQ-WEB-007 trees and the test case dialog work by keyboard', async ({ pag
     name: /^LIN Line item/,
   });
   await lin.focus();
-  await expect(lin).toBeFocused();
+  await expect(page.getByTestId('tree-hint').first()).toContainText('SG25/LIN Line item');
   await page.getByRole('button', { name: 'Add test case' }).focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Add test case' });
