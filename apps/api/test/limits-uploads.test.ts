@@ -6,7 +6,7 @@ import {
 } from '@spur/graphql';
 import { getIntrospectionQuery } from 'graphql';
 import { describe, expect, it } from 'vitest';
-import { gql, NOW, PRESIGN_BASE, sign, T, testServer } from './fakes.ts';
+import { gql, hashOf, NOW, PRESIGN_BASE, sign, T, testServer } from './fakes.ts';
 
 const bearer = async (claims = {}) => ({ authorization: `Bearer ${await sign(claims)}` });
 const acme = async () => ({ ...(await bearer()), 'x-spur-tenant': 'acme' });
@@ -51,17 +51,23 @@ describe('AC6 REQ-API-007 introspection under the limits', () => {
   const SMALL_INTROSPECTION = '{ __schema { queryType { name } } }';
 
   it('REQ-API-007 REQ-API-006 production rejects introspection before execution', async () => {
-    const { yoga, logger } = testServer({ production: true });
-    const { body } = await gql(yoga, SMALL_INTROSPECTION, await acme());
+    // Even a trusted document may not introspect in production.
+    const { yoga, logger } = testServer({ production: true, documents: [SMALL_INTROSPECTION] });
+    const { body } = await gql(yoga, { documentId: hashOf(SMALL_INTROSPECTION) }, await acme());
     expect(body.data).toBeUndefined();
     expect(body.errors[0].message).toMatch(/introspection/i);
     expect(executed(logger.lines)).toEqual([]);
   });
 
   it('REQ-API-007 production counts aliased __typename toward the cost limit', async () => {
-    const { yoga, logger } = testServer({ production: true, limits: { maxCost: 10 } });
     const aliases = Array.from({ length: 11 }, (_, i) => `t${i}: __typename`).join(' ');
-    const { body } = await gql(yoga, `{ ${aliases} }`, await acme());
+    const source = `{ ${aliases} }`;
+    const { yoga, logger } = testServer({
+      production: true,
+      limits: { maxCost: 10 },
+      documents: [source],
+    });
+    const { body } = await gql(yoga, { documentId: hashOf(source) }, await acme());
     expect(body.errors[0].message).toBe('Query cost 11 exceeds the limit of 10');
     expect(executed(logger.lines)).toEqual([]);
   });
