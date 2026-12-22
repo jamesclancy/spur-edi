@@ -1,0 +1,194 @@
+// Source files of one directory release: where they come from, how they are checked, and how
+// the directory texts are found inside them. The D.96A directory is a set of PKZIP archives
+// (TRMD.ZIP holds one file per message, TRSD.ZIP the segments, and so on) plus a few plain
+// files; `--source <dir>` points at a folder holding those files as UNECE publishes them.
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { SpurError } from '@spur/domain';
+import { decodeCp437 } from './text.ts';
+import { readZip } from './zip.ts';
+
+export interface ReleaseConfig {
+  /** Release id used in paths and message types, e.g. `D96A`. */
+  id: string;
+  label: string;
+  /** Directory version and release, as in UNH S009 (`D`, `96A`). */
+  version: string;
+  release: string;
+  /** UNECE page for the release. */
+  page: string;
+  /** Archives the fetch script downloads; each unpacks to the source files. */
+  downloads: { url: string; name: string }[];
+  /** Top-level source files the import reads. */
+  required: string[];
+  /** Other files UNECE ships with the release; checked when present, never needed. */
+  optional: string[];
+}
+
+export const RELEASES: Record<string, ReleaseConfig> = {
+  D96A: {
+    id: 'D96A',
+    label: 'UN/EDIFACT D.96A directory',
+    version: 'D',
+    release: '96A',
+    // SPEC-Q-209: the page and archive URLs are UNECE's published layout, not yet confirmed by
+    // a successful automated download (unece.org challenges automated clients).
+    page: 'https://service.unece.org/trade/untdid/d96a/',
+    downloads: [{ url: 'https://service.unece.org/trade/untdid/d96a/d96a.zip', name: 'd96a.zip' }],
+    required: [
+      'PART4_D.ZIP',
+      'TRCD.ZIP',
+      'TRED.ZIP',
+      'TRMD.ZIP',
+      'TRSD.ZIP',
+      'UNCL.ZIP',
+      'UNSL.ZIP',
+    ],
+    optional: [
+      'AUDIT-D.96A',
+      'CONTENTD.96A',
+      'D100_D.96A',
+      'PART2_D.ZIP',
+      'PART3_D.ZIP',
+      'README.TXT',
+    ],
+  },
+};
+
+export function releaseConfig(id: string): ReleaseConfig {
+  const config = RELEASES[id.toUpperCase()];
+  if (config === undefined) {
+    throw new SpurError(
+      'CONFIG_INVALID',
+      `unknown release "${id}"; known: ${Object.keys(RELEASES).join(', ')}`,
+    );
+  }
+  return config;
+}
+
+export const sha256 = (bytes: Uint8Array): string =>
+  createHash('sha256').update(bytes).digest('hex');
+
+export interface SourceFile {
+  name: string;
+  sha256: string;
+  bytes: Uint8Array;
+}
+
+/** Reads the release's source files from `dir` (names matched without regard to case). */
+export function readSourceFiles(dir: string, config: ReleaseConfig): SourceFile[] {
+  let names: string[];
+  try {
+    names = readdirSync(dir).filter((n) => statSync(join(dir, n)).isFile());
+  } catch (cause) {
+    throw new SpurError('NOT_FOUND', `source folder ${dir} cannot be read`, { cause });
+  }
+  const byUpper = new Map(names.map((n) => [n.toUpperCase(), n]));
+  const files: SourceFile[] = [];
+  const missing: string[] = [];
+  for (const wanted of [...config.required, ...config.optional]) {
+    const actual = byUpper.get(wanted.toUpperCase());
+    if (actual === undefined) {
+      if (config.required.includes(wanted)) missing.push(wanted);
+      continue;
+    }
+    const bytes = new Uint8Array(readFileSync(join(dir, actual)));
+    files.push({ name: wanted, sha256: sha256(bytes), bytes });
+  }
+  if (missing.length > 0) {
+    throw new SpurError('NOT_FOUND', `source folder ${dir} lacks ${missing.join(', ')}`, {
+      details: { missing },
+    });
+  }
+  return files;
+}
+
+export interface ExpectedSource {
+  name: string;
+  sha256: string;
+  required: boolean;
+}
+
+/** Fails when a present file's SHA-256 differs from the manifest or a required one is absent. */
+export function verifySources(
+  files: readonly SourceFile[],
+  expected: readonly ExpectedSource[],
+): void {
+  const problems: string[] = [];
+  for (const want of expected) {
+    const file = files.find((f) => f.name === want.name);
+    if (file === undefined) {
+      if (want.required) problems.push(`${want.name} is missing`);
+    } else if (file.sha256 !== want.sha256) {
+      problems.push(`${want.name} has SHA-256 ${file.sha256}, the manifest expects ${want.sha256}`);
+    }
+  }
+  for (const file of files) {
+    if (!expected.some((e) => e.name === file.name))
+      problems.push(`${file.name} is not in the manifest`);
+  }
+  if (problems.length > 0) {
+    throw new SpurError(
+      'CONFLICT',
+      `source files do not match the manifest: ${problems.join('; ')}`,
+      {
+        details: { problems },
+      },
+    );
+  }
+}
+
+/** The directory texts the parsers read, decoded, with the member each came from. */
+export interface DirectoryTexts {
+  messages: Map<string, string>;
+  segments: string;
+  composites: string;
+  elements: string;
+  codes: string[];
+  serviceCodes: string;
+  syntaxRules: string;
+}
+
+/** Unpacks the archives and picks the directory files by their UNECE names. */
+export function directoryTexts(
+  files: readonly SourceFile[],
+  config: ReleaseConfig,
+): DirectoryTexts {
+  const members = new Map<string, Uint8Array>();
+  for (const file of files) {
+    if (file.name.toUpperCase().endsWith('.ZIP')) {
+      for (const entry of readZip(file.bytes, file.name)) {
+        members.set(entry.name.split('/').pop()?.toUpperCase() ?? entry.name, entry.data);
+      }
+    } else {
+      members.set(file.name.toUpperCase(), file.bytes);
+    }
+  }
+  const suffix = `.${config.release}`;
+  const take = (name: string): string => {
+    const bytes = members.get(name);
+    if (bytes === undefined) throw new SpurError('NOT_FOUND', `the directory has no ${name}`);
+    return decodeCp437(bytes);
+  };
+  const message = new RegExp(`^([A-Z]{6})_${config.version}\\.${config.release}$`);
+  const codeFile = new RegExp(`^UNCL(?:-\\d+)?\\.${config.release}$`);
+  const messages = new Map<string, string>();
+  const codes: string[] = [];
+  for (const name of [...members.keys()].sort()) {
+    const type = message.exec(name)?.[1];
+    if (type !== undefined) messages.set(type, take(name));
+    if (codeFile.test(name)) codes.push(take(name));
+  }
+  if (messages.size === 0) throw new SpurError('NOT_FOUND', 'the directory has no message files');
+  if (codes.length === 0) throw new SpurError('NOT_FOUND', `the directory has no UNCL${suffix}`);
+  return {
+    messages,
+    segments: take(`TRSD${suffix}`),
+    composites: take(`TRCD${suffix}`),
+    elements: take(`TRED${suffix}`),
+    codes,
+    serviceCodes: take(`UNSL${suffix}`),
+    syntaxRules: take(`D422_${config.version}${suffix}`),
+  };
+}

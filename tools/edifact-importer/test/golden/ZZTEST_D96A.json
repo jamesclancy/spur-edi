@@ -1,0 +1,317 @@
+{
+  "grammar": 1,
+  "editype": "edifact",
+  "messageType": "ZZTEST_D96A",
+  "version": 1,
+  "extends": null,
+  "title": "Invented test message (UN/EDIFACT ZZTEST, D.96A)",
+  "description": "A message for counting widgets between two invented parties.\n\nIt has a second paragraph.",
+  "syntax": {
+    "charset": "UNOC",
+    "separators": {
+      "segment": "'",
+      "element": "+",
+      "component": ":",
+      "repetition": "*",
+      "release": "?"
+    },
+    "decimalMark": ".",
+    "strictness": {
+      "unknownRecord": "error",
+      "length": "error",
+      "mandatory": "error",
+      "codes": "warn"
+    }
+  },
+  "envelope": {
+    "kind": "edifact",
+    "documentStart": "UNH",
+    "documentEnd": "UNT"
+  },
+  "structure": [
+    {
+      "record": "UNH",
+      "min": 1,
+      "max": 1,
+      "description": "A service segment starting the message."
+    },
+    {
+      "group": "SG1",
+      "title": "Segment group 1",
+      "description": "A group of segments describing one widget.",
+      "min": 1,
+      "max": 99,
+      "children": [
+        {
+          "record": "WGT",
+          "min": 1,
+          "max": 1,
+          "description": "A segment naming the widget."
+        },
+        {
+          "record": "NTE",
+          "min": 0,
+          "max": 9
+        },
+        {
+          "group": "SG2",
+          "title": "Segment group 2",
+          "description": "Notes on the widget.",
+          "min": 0,
+          "max": 5,
+          "children": [
+            {
+              "record": "NTE",
+              "min": 1,
+              "max": 1
+            }
+          ]
+        },
+        {
+          "group": "SG3",
+          "title": "Segment group 3",
+          "min": 0,
+          "max": 2,
+          "children": [
+            {
+              "record": "WGT",
+              "min": 1,
+              "max": 1
+            },
+            {
+              "group": "SG4",
+              "title": "Segment group 4",
+              "min": 0,
+              "max": 3,
+              "children": [
+                {
+                  "record": "NTE",
+                  "min": 1,
+                  "max": 1
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "record": "UNS",
+      "min": 1,
+      "max": 1,
+      "description": "Splits detail and summary."
+    },
+    {
+      "record": "UNT",
+      "min": 1,
+      "max": 1
+    }
+  ],
+  "records": {
+    "UNH": {
+      "title": "Message Header",
+      "description": "To start a message (fixture wording)",
+      "fields": [
+        {
+          "id": "0062",
+          "title": "Message reference number",
+          "description": "Reference the sender gives the message",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        },
+        {
+          "id": "S009",
+          "title": "Message identifier",
+          "req": true,
+          "composite": [
+            {
+              "id": "0065",
+              "title": "Message type identifier",
+              "description": "Code naming a type of message.",
+              "req": true,
+              "type": "AN",
+              "max": 6,
+              "codes": "edifact_0065"
+            },
+            {
+              "id": "0052",
+              "title": "Message version number",
+              "description": "Version of the message type",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "0054",
+              "title": "Message release number",
+              "description": "Release of the version",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "0051",
+              "title": "Controlling agency",
+              "description": "Code naming the agency in charge of a message type.",
+              "req": true,
+              "type": "AN",
+              "max": 2,
+              "codes": "edifact_0051"
+            },
+            {
+              "id": "0057",
+              "title": "Association assigned code",
+              "description": "Code of an association",
+              "type": "AN",
+              "max": 6
+            }
+          ]
+        },
+        {
+          "id": "0068",
+          "title": "Common access reference",
+          "description": "Links transfers",
+          "type": "AN",
+          "max": 35
+        }
+      ]
+    },
+    "WGT": {
+      "title": "Widget details",
+      "description": "To give the details of one widget in an invented fixture message.",
+      "fields": [
+        {
+          "id": "Z901",
+          "title": "Widget identification",
+          "description": "Identification of a widget by code and name, code preferred.",
+          "req": true,
+          "composite": [
+            {
+              "id": "9001",
+              "title": "Widget kind, coded",
+              "description": "Code telling which kind of widget is meant.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_9001"
+            },
+            {
+              "id": "9002",
+              "title": "Widget name",
+              "description": "Name of the widget in plain language, as the maker spells it.",
+              "notes": "Invented fixture element for the importer tests. A second sentence of the note.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "9003",
+          "title": "Widget count",
+          "description": "Number of widgets.",
+          "type": "R",
+          "max": 6
+        },
+        {
+          "id": "9004",
+          "title": "Widget colour, coded",
+          "description": "Colour of the widget, as a code.",
+          "type": "A",
+          "min": 3,
+          "max": 3,
+          "codes": "edifact_9004"
+        }
+      ]
+    },
+    "NTE": {
+      "title": "Note",
+      "description": "To carry free notes.",
+      "fields": [
+        {
+          "id": "9001",
+          "title": "Widget kind, coded",
+          "description": "Code telling which kind of widget is meant.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_9001"
+        },
+        {
+          "id": "Z902",
+          "title": "Note text",
+          "description": "Up to three lines of free note.",
+          "composite": [
+            {
+              "id": "9005",
+              "title": "Free note",
+              "description": "Text that goes with a widget.\n\nA second paragraph of the description.",
+              "req": true,
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "9005_2",
+              "title": "Free note",
+              "description": "Text that goes with a widget.\n\nA second paragraph of the description.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "9005_3",
+              "title": "Free note",
+              "description": "Text that goes with a widget.\n\nA second paragraph of the description.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "9001_2",
+          "title": "Widget kind, coded",
+          "description": "Code telling which kind of widget is meant.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_9001"
+        }
+      ]
+    },
+    "UNS": {
+      "title": "Section Control",
+      "description": "To split the sections of a message",
+      "fields": [
+        {
+          "id": "0081",
+          "title": "Section identification",
+          "description": "Code naming a section of a message.",
+          "req": true,
+          "type": "A",
+          "min": 1,
+          "max": 1,
+          "codes": "edifact_0081"
+        }
+      ]
+    },
+    "UNT": {
+      "title": "Message Trailer",
+      "description": "To end a message (fixture wording)",
+      "fields": [
+        {
+          "id": "0074",
+          "title": "Number of segments in the message",
+          "description": "Count of segments from UNH to UNT",
+          "req": true,
+          "type": "R",
+          "max": 6
+        },
+        {
+          "id": "0062",
+          "title": "Message reference number",
+          "description": "Same as in UNH",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        }
+      ]
+    }
+  }
+}
