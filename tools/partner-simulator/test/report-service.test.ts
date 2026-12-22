@@ -1,3 +1,4 @@
+import { request } from 'node:http';
 import { describe, expect, it } from 'vitest';
 import { chaosDocuments } from '../src/personas/chaos.ts';
 import { retailcoDocument } from '../src/personas/retailco.ts';
@@ -9,7 +10,9 @@ import {
   SYMPTOMS,
 } from '../src/report.ts';
 import { runPersona, runPersonas } from '../src/runner.ts';
-import { bigbox, chaos, logged, retailco, tempDir, testContext } from './helpers.ts';
+import { MAX_BODY_BYTES, startSimulatorService } from '../src/service.ts';
+import { WebhookInbox } from '../src/webhook.ts';
+import { bigbox, chaos, logged, onCleanup, retailco, tempDir, testContext } from './helpers.ts';
 
 describe('run report (AC9)', () => {
   it('AC9 names failures by persona, scenario and symptom only, never by payload content', async () => {
@@ -136,5 +139,95 @@ describe('run report (AC9)', () => {
       { level: 'error', msg: 'persona failed to run', persona: 'bigbox', errorClass: 'string' },
     ]);
     expect(JSON.stringify(logged)).not.toContain('secret');
+  });
+});
+
+function post(
+  url: string,
+  path: string,
+  body: string | Buffer,
+  method = 'POST',
+): Promise<{ status: number; json: unknown }> {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      new URL(path, url),
+      { method, headers: { 'content-type': 'application/json' } },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString();
+          resolve({ status: res.statusCode ?? 0, json: text ? JSON.parse(text) : undefined });
+        });
+      },
+    );
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+describe('simulator service', () => {
+  async function service(slow = false) {
+    const root = await tempDir();
+    const webhooks = new WebhookInbox(2);
+    const p = bigbox({
+      timing: { responseTimeoutSeconds: slow ? 0.5 : 0, pollIntervalMs: 10, settleMs: 0 },
+    });
+    const s = await startSimulatorService({
+      host: '127.0.0.1',
+      port: 0,
+      personas: [p, { ...(await import('./helpers.ts')).flatfile() }],
+      webhooks,
+      context: (seed) => testContext(root, { seed, webhooks }),
+      defaultSeed: () => 'default-seed',
+      now: () => 1000,
+    });
+    onCleanup(() => s.close());
+    return { s, webhooks };
+  }
+
+  it('AC7 answers the health check, records webhooks and runs personas', async () => {
+    const { s, webhooks } = await service();
+    expect(await post(s.url, '/health', '', 'GET')).toEqual({
+      status: 200,
+      json: { status: 'ok' },
+    });
+    expect(await post(s.url, '/webhooks/flatfile', '{"orderNumber":"1"}')).toEqual({
+      status: 200,
+      json: { received: true },
+    });
+    await post(s.url, '/webhooks/flatfile', '2');
+    await post(s.url, '/webhooks/flatfile', '3');
+    expect(webhooks.since('/webhooks/flatfile', 0).map((d) => d.body.toString())).toEqual([
+      '2',
+      '3',
+    ]);
+    expect(webhooks.since('/webhooks/flatfile', 1001)).toEqual([]);
+    const run = await post(s.url, '/runs', JSON.stringify({ personas: ['bigbox'] }));
+    expect(run.status).toBe(200);
+    expect(runReportSchema.parse(run.json)).toMatchObject({ seed: 'default-seed', ok: false });
+    const named = await post(s.url, '/runs', JSON.stringify({ personas: ['bigbox'], seed: 'x1' }));
+    expect(named.json).toMatchObject({ seed: 'x1' });
+  });
+
+  it('rejects bad requests, unknown paths, oversized bodies and a second concurrent run', async () => {
+    const { s } = await service(true);
+    expect((await post(s.url, '/runs', 'not json')).status).toBe(400);
+    expect((await post(s.url, '/runs', JSON.stringify({ seed: 'bad seed!' }))).status).toBe(400);
+    expect((await post(s.url, '/runs', JSON.stringify({ personas: ['retailco'] }))).status).toBe(
+      400,
+    );
+    expect((await post(s.url, '/runs', '')).json).toMatchObject({
+      personas: [{ persona: 'bigbox' }, { persona: 'flatfile' }],
+    });
+    expect((await post(s.url, '/nothing', '{}')).status).toBe(404);
+    expect((await post(s.url, '/health', '', 'PUT')).status).toBe(404);
+    expect((await post(s.url, '/webhooks/flatfile', Buffer.alloc(MAX_BODY_BYTES + 1))).status).toBe(
+      413,
+    );
+    const first = post(s.url, '/runs', JSON.stringify({ personas: ['bigbox'] }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect((await post(s.url, '/runs', JSON.stringify({ personas: ['bigbox'] }))).status).toBe(409);
+    expect((await first).status).toBe(200);
   });
 });
