@@ -6,8 +6,10 @@ import {
   parseCodeListDirectory,
   parseCompositeDirectory,
   parseElementDirectory,
+  parseMessageFile,
   parseRepresentation,
   parseSegmentDirectory,
+  parseServiceSegments,
   sentenceCase,
   stripIndicator,
 } from '../src/index.ts';
@@ -190,5 +192,136 @@ describe('UNCL and UNSL code list parser', () => {
   it('WP-111 REQ-GRM-011 rejects lines that are neither codes nor descriptions', () => {
     const bad = `p\n${SEP}\n  9001  X\n\n  Repr: an..3\n\n        A Code\n   stray\n`;
     expect(() => parseCodeListDirectory(bad)).toThrow(/unexpected line "stray"/);
+  });
+});
+
+describe('syntax rules service segments (annex B)', () => {
+  const service = parseServiceSegments(fixtureText('D422_D.96A'));
+
+  it('WP-111 REQ-GRM-016 reads UNH with its composite, wrapped names and remarks', () => {
+    expect([...service.segments.keys()]).toEqual(['UNH', 'UNT', 'UNS']);
+    const unh = service.segments.get('UNH');
+    expect(unh?.name).toBe('Message Header');
+    expect(unh?.description).toBe('To start a message (fixture wording)');
+    expect(unh?.elements.map((e) => e.id)).toEqual(['0062', 'S009', '0068']);
+    expect(unh?.elements[1]?.components?.map((c) => `${c.id}${c.status}${c.repr}`)).toEqual([
+      '0065Man..6',
+      '0052Man..3',
+      '0054Man..3',
+      '0051Man..2',
+      '0057Can..6',
+    ]);
+    expect(unh?.elements[1]?.components?.[4]?.name).toBe('Association assigned code');
+    expect(unh?.elements[2]).toEqual({
+      id: '0068',
+      name: 'Common access reference',
+      status: 'C',
+      repr: 'an..35',
+    });
+    expect(service.remarks.get('UNH/0052')).toBe('Version of the message type');
+    expect(service.remarks.get('UNH/0068')).toBe('Links transfers');
+  });
+
+  it('WP-111 REQ-GRM-016 reads UNT names wrapped onto a second line', () => {
+    const unt = service.segments.get('UNT');
+    expect(unt?.elements[0]).toEqual({
+      id: '0074',
+      name: 'Number of segments in the message',
+      status: 'M',
+      repr: 'n..6',
+    });
+    expect(service.remarks.get('UNT/0074')).toBe('Count of segments from UNH to UNT');
+  });
+
+  it('WP-111 REQ-GRM-011 rejects a service segment without data elements', () => {
+    expect(() => parseServiceSegments(' Segment: UNX, Empty\n Function: none\n')).toThrow(
+      /UNX has no data elements/,
+    );
+  });
+});
+
+describe('message file parser', () => {
+  const message = parseMessageFile(fixtureText('ZZTEST_D.96A'), 'ZZTEST');
+
+  it('WP-111 REQ-GRM-016 reads identification, name and functional definition', () => {
+    expect(message).toMatchObject({
+      type: 'ZZTEST',
+      version: 'D',
+      release: '96A',
+      agency: 'UN',
+      name: 'Invented test message',
+      description:
+        'A message for counting widgets between two invented parties.\n\nIt has a second paragraph.',
+    });
+  });
+
+  it('WP-111 REQ-GRM-011 reads nested groups, closings and change indicators', () => {
+    const summary = (nodes: typeof message.structure): unknown[] =>
+      nodes.map((n) =>
+        n.kind === 'group'
+          ? { sg: n.number, status: n.status, repeat: n.repeat, children: summary(n.children) }
+          : `${n.tag}${n.status}${n.repeat}`,
+      );
+    expect(summary(message.structure)).toEqual([
+      'UNHM1',
+      {
+        sg: 1,
+        status: 'M',
+        repeat: 99,
+        children: [
+          'WGTM1',
+          'NTEC9',
+          { sg: 2, status: 'C', repeat: 5, children: ['NTEM1'] },
+          {
+            sg: 3,
+            status: 'C',
+            repeat: 2,
+            children: ['WGTM1', { sg: 4, status: 'C', repeat: 3, children: ['NTEM1'] }],
+          },
+        ],
+      },
+      'UNSM1',
+      'UNTM1',
+    ]);
+  });
+
+  it('WP-111 REQ-GRM-016 reads segment and group clarifications by position', () => {
+    expect(message.clarifications.get('0010')).toBe('A service segment starting the message.');
+    expect(message.clarifications.get('0020')).toBe('A group of segments describing one widget.');
+    expect(message.clarifications.get('0050')).toBe('Notes on the widget.');
+    expect(message.clarifications.get('0080')).toBe('Splits detail and summary.');
+    expect(message.clarifications.has('0040')).toBe(false);
+  });
+
+  it('WP-111 REQ-GRM-011 parses a message with no clarification or functional definition', () => {
+    const mini = parseMessageFile(fixtureText('ZZMINI_D.96A'));
+    expect(mini.description).toBeUndefined();
+    expect(mini.clarifications.size).toBe(0);
+    expect(mini.agency).toBe('UN');
+  });
+
+  it('WP-111 REQ-GRM-011 rejects broken segment tables', () => {
+    const head =
+      '   CONTENTS\n\n  Bad\n\n    Message Type : ZZBAD\n    Version      : D\n    Release      : 96A\n';
+    const table = '4.3.1  Segment table\n\n';
+    expect(() => parseMessageFile(`${head}${table}0010   UNH Header  M   1──┘\n`)).toThrow(
+      /not open/,
+    );
+    expect(() =>
+      parseMessageFile(
+        `${head}${table}0010       ───── Segment group 1  ── C   1──┐\n0020   UNH Header  M   1\n`,
+      ),
+    ).toThrow(/group 1 open/);
+    expect(() => parseMessageFile(`${head}${table}0010   unh lower case  M   1 x\n`)).toThrow(
+      /cannot read segment table line/,
+    );
+    expect(() => parseMessageFile(`${head}${table}`)).toThrow(/empty segment table/);
+    expect(() => parseMessageFile(`${head}`)).toThrow(/no 4.3.1 Segment table/);
+    expect(() => parseMessageFile(`   CONTENTS\n${table}`)).toThrow(/no Message Type/);
+    expect(() =>
+      parseMessageFile(
+        `    Message Type : ZZBAD\n    Version      : D\n    Release      : 96A\n${table}`,
+      ),
+    ).toThrow(/no CONTENTS block/);
   });
 });
