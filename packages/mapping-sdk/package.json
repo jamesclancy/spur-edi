@@ -4,30 +4,45 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Public type contract for tenant mappings (index.d.ts, frozen). The runtime is supplied by the sandbox.",
+  "description": "Public type contract for tenant mappings (index.d.ts, frozen) and the SDK runtime the sandbox loads as its prelude (Doc, DocNode, Decimal, context core).",
   "types": "index.d.ts",
   "exports": {
     ".": {
       "types": "./index.d.ts",
       "default": "./index.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime/index.d.ts",
+      "default": "./dist/runtime/index.js"
+    },
+    "./sandbox-prelude": {
+      "types": "./dist/sandbox-prelude.d.ts",
+      "default": "./dist/sandbox-prelude.js"
     }
   },
   "files": [
     "index.d.ts",
     "index.js",
+    "dist",
     "README.md"
   ],
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json && node scripts/build-prelude.ts",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.scripts.json",
     "test": "vitest run",
     "test:contract": "vitest run --config vitest.contract.config.ts",
     "api:update": "api-extractor run --local"
   },
+  "dependencies": {
+    "@spur/domain": "workspace:*",
+    "@spur/edi-core": "workspace:*"
+  },
   "devDependencies": {
     "@microsoft/api-extractor": "catalog:",
-    "@spur/domain": "workspace:*",
     "@spur/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
+    "esbuild": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

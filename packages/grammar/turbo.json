@@ -2,6 +2,9 @@
   "$schema": "../../node_modules/turbo/schema.json",
   "extends": ["//"],
   "tasks": {
+    "build": {
+      "dependsOn": ["@spur/domain#build"]
+    },
     "test": {
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/specs/sections/10-mapping-scripts.md"]
     }
