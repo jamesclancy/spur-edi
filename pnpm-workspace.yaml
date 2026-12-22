@@ -78,6 +78,8 @@ catalog:
   nodemailer: 10.6.10
   openid-client: 6.9.1
   pg: 8.23.1
+  # ADR-004, WP-202: mapping sandbox (QuickJS WASM, asyncify release variant).
+  quickjs-emscripten: 0.32.0
   radix-ui: 1.9.1
   react: 19.2.9
   react-dom: 19.2.9

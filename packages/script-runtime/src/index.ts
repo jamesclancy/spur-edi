@@ -16,6 +16,17 @@ export {
   compileMapping,
   sourceHash,
 } from './compile.ts';
+export {
+  MAX_LOG_BYTES,
+  MAX_LOG_ENTRIES,
+  MAX_STATE_VALUE_BYTES,
+} from './sandbox/bridge.ts';
+export { MINIMAL_PRELUDE } from './sandbox/minimal-prelude.ts';
+export {
+  createQuickJsRuntime,
+  type QuickJsRuntimeOptions,
+  scriptLimitsSchema,
+} from './sandbox/runtime.ts';
 export { type CompileInput, compileInputSchema, parseCompileInput } from './schema.ts';
 export {
   type GeneratedPosition,
