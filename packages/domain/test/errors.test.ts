@@ -21,6 +21,7 @@ const SECTION_8_CODES = [
   'MAPPING_ERROR',
   'MAPPING_TIMEOUT',
   'MAPPING_MEMORY',
+  'MAPPING_LIMIT',
   'MAPPING_FAILED',
   'SERIALIZE_INVALID',
   'NO_OUTBOUND_LEG',
@@ -65,6 +66,15 @@ describe('error catalogue', () => {
       expect(entry.help.trim().length).toBeGreaterThan(10);
     },
   );
+
+  it('REQ-SCR-003 MAPPING_LIMIT is a non-retryable error naming the three limits (Q-228)', () => {
+    const entry = ERROR_CATALOGUE.MAPPING_LIMIT;
+    expect(entry.severity).toBe('error');
+    expect(entry.retryable).toBe(false);
+    expect(entry.help).toMatch(/output documents/);
+    expect(entry.help).toMatch(/chain depth/);
+    expect(entry.help).toMatch(/state writes/);
+  });
 
   it('REQ-ENG-007 isErrorCode accepts catalogue codes only', () => {
     expect(isErrorCode('INTERNAL')).toBe(true);
