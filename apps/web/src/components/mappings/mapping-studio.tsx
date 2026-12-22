@@ -2,7 +2,7 @@
 import { Button, cn, focusRing, useCan } from '@spur/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import sdk from '../../generated/mapping-sdk.json' with { type: 'json' };
 import type {
   MappingDraftInput,
@@ -179,6 +179,9 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
     openVersion(link, initial.versions, initial.draft?.version ?? null),
   );
   const [viewing, setViewing] = useState<number | null>(opened.version);
+  // Opening a version from history moves focus to "Back to the draft" (REQ-WEB-007).
+  const backRef = useRef<HTMLButtonElement>(null);
+  const [focusBack, setFocusBack] = useState(false);
   const { grammars, libs, notes, fromGrammarId } = useStudioTypes(mapping);
   const files = useQuery({
     queryKey: ['mapping-files', tenant, mapping.id, selected],
@@ -187,6 +190,8 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
     enabled: canEdit && selected !== null,
     staleTime: 0,
     gcTime: 0,
+    // No silent second audited request: a failure is shown with "Try again" instead.
+    retry: false,
   });
 
   const save = useMutation({
@@ -257,6 +262,11 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
     [report],
   );
   const viewed = mapping.versions.find((v) => v.version === viewing) ?? null;
+  useEffect(() => {
+    if (!focusBack || !viewed) return;
+    backRef.current?.focus();
+    setFocusBack(false);
+  }, [focusBack, viewed]);
   const markers = useMemo(
     () => (viewed ? [] : [...compileMarkers, ...runtimeMarkers]),
     [viewed, compileMarkers, runtimeMarkers],
@@ -287,6 +297,15 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
         }
       : null;
   const warnings = report?.report.warnings ?? [];
+  // The audited download URLs failed or did not cover the case: say so in both panes.
+  const filesProblem =
+    !canEdit || selected === null
+      ? null
+      : files.isError
+        ? `The case's files could not be loaded: ${files.error.message}`
+        : files.data && !caseFiles
+          ? "The case's files could not be found."
+          : null;
   const onCaseSaved = (saved: Mapping['testCases'][number]) => {
     setMapping((m) => ({
       ...m,
@@ -347,7 +366,7 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
               <p>
                 Viewing version {viewed.version} ({viewed.status.toLowerCase()}), read-only.
               </p>
-              <Button variant="secondary" onClick={() => setViewing(null)}>
+              <Button ref={backRef} variant="secondary" onClick={() => setViewing(null)}>
                 Back to the {draft ? 'draft' : 'current source'}
               </Button>
             </>
@@ -444,6 +463,8 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
             grammar={grammars.from}
             caseInput={caseInput}
             canParse={canEdit}
+            filesProblem={filesProblem}
+            onRetryFiles={() => void files.refetch()}
           />
         </section>
         <section aria-labelledby="mapping-code-h" className="flex min-w-0 flex-col gap-2">
@@ -476,6 +497,7 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
             onGoTo={setGoTo}
             grammar={grammars.to}
             expectedUrl={caseFiles?.expectedDownloadUrl ?? null}
+            filesProblem={filesProblem}
           />
         </section>
       </div>
@@ -487,7 +509,10 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
           versions={mapping.versions}
           draft={{ version: draft?.version ?? null, source: text }}
           viewing={viewing}
-          onOpen={setViewing}
+          onOpen={(version) => {
+            setViewing(version);
+            setFocusBack(version !== null);
+          }}
         />
       </section>
     </>
@@ -501,6 +526,7 @@ function CaseOutput({
   onGoTo,
   grammar,
   expectedUrl,
+  filesProblem,
 }: {
   result: CaseResult | undefined;
   view: 'output' | 'diff';
@@ -508,8 +534,13 @@ function CaseOutput({
   onGoTo: (g: GoTo) => void;
   grammar: SideGrammar | undefined;
   expectedUrl: string | null;
+  filesProblem: string | null;
 }) {
-  const expected = expectedUrl ? (
+  const expected = filesProblem ? (
+    <p className="mt-2" data-testid="expected-file-problem">
+      The expected file is not available. {filesProblem}
+    </p>
+  ) : expectedUrl ? (
     <a
       href={expectedUrl}
       target="_blank"

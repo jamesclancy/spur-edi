@@ -127,23 +127,36 @@ type Op = { operationName: string; variables: Record<string, unknown> };
 let calls: Op[] = [];
 let requests: { method: string; url: string }[] = [];
 let reports: unknown[] = [];
+let filesFail = false;
+let downloadFails = false;
 
 beforeEach(() => {
   calls = [];
   requests = [];
   reports = [report(WARNINGS), report([])];
   push.mockReset();
+  filesFail = false;
+  downloadFails = false;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       if (url !== '/api/graphql') {
         requests.push({ method: init?.method ?? 'GET', url });
+        if (downloadFails && (init?.method ?? 'GET') === 'GET') {
+          return new Response('gone', { status: 500 });
+        }
         return new Response(init?.method === 'PUT' ? null : "UNH+1+ORDERS:D:96A:UN'", {
           status: 200,
         });
       }
       const body = JSON.parse(String(init?.body)) as Op;
       calls.push(body);
+      if (filesFail && body.operationName === 'MappingTestFiles') {
+        return new Response(
+          JSON.stringify({ data: null, errors: [{ message: 'presigning is unavailable' }] }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+      }
       const data = ((): unknown => {
         switch (body.operationName) {
           case 'MappingStudio':
@@ -292,6 +305,58 @@ describe('WP-528 input and output trees (AC6, AC1)', () => {
   });
 });
 
+describe('WP-528 case files (AC6, review of #130)', () => {
+  it('REQ-API-005 a developer requests the audited download URLs only after selecting a case', async () => {
+    const user = userEvent.setup();
+    await renderStudio('DEVELOPER');
+    expect(opNames()).not.toContain('MappingTestFiles');
+    await user.click(screen.getByRole('button', { name: 'Run tests' }));
+    await screen.findByRole('button', { name: 'Two-line order (passed)' });
+    expect(opNames()).not.toContain('MappingTestFiles');
+    await user.click(screen.getByRole('button', { name: 'Two-line order (passed)' }));
+    await waitFor(() => expect(opNames()).toContain('MappingTestFiles'));
+    expect(opNames().filter((n) => n === 'MappingTestFiles')).toHaveLength(1);
+  });
+
+  it('REQ-API-005 a failed MappingTestFiles shows an error in the input pane and for the expected file, and can be retried', async () => {
+    filesFail = true;
+    const user = userEvent.setup();
+    await renderStudio();
+    await user.click(screen.getByRole('button', { name: 'Run tests' }));
+    await user.click(await screen.findByRole('button', { name: 'Two-line order (passed)' }));
+    const problem = await screen.findByTestId('case-files-problem');
+    expect(problem.textContent).toBe(
+      "The case's files could not be loaded: presigning is unavailable",
+    );
+    expect(screen.getByTestId('expected-file-problem').textContent).toContain(
+      "The case's files could not be loaded",
+    );
+    expect(screen.queryByRole('link', { name: 'Open the expected file' })).toBeNull();
+    expect(requests).toEqual([]);
+    filesFail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('region', { name: 'Input tree' });
+    expect(screen.queryByTestId('case-files-problem')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open the expected file' })).toBeTruthy();
+  });
+
+  it('REQ-API-005 after a failed download the same case can be retried', async () => {
+    downloadFails = true;
+    const user = userEvent.setup();
+    await renderStudio();
+    await user.click(screen.getByRole('button', { name: 'Two-line order (not run)' }));
+    expect(
+      await screen.findByText(
+        'The input could not be parsed: the input file could not be downloaded (HTTP 500)',
+      ),
+    ).toBeTruthy();
+    downloadFails = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('region', { name: 'Input tree' });
+    expect(requests.filter((r) => r.method === 'GET')).toHaveLength(2);
+  });
+});
+
 describe('WP-528 history (AC2)', () => {
   it('REQ-SCR-010 history lists every version with status, notes, author and time', async () => {
     await renderStudio();
@@ -323,6 +388,7 @@ describe('WP-528 history (AC2)', () => {
     expect(editor().getAttribute('aria-label')).toContain('version 1 (read-only)');
     expect((editor() as HTMLTextAreaElement).value).toBe(PUBLISHED_SOURCE);
     expect(screen.getByText('Viewing version 1 (published), read-only.')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back to the draft' }));
     expect(screen.getByRole('button', { name: 'Save draft' }).hasAttribute('disabled')).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Back to the draft' }));
     expect(editor().hasAttribute('readonly')).toBe(false);
