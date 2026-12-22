@@ -1,0 +1,34 @@
+{
+  "code": "edifact_1049",
+  "name": "Message section, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Heading section"
+    },
+    "2": {
+      "meaning": "Detail section of a message"
+    },
+    "5": {
+      "meaning": "Multiple sections"
+    },
+    "6": {
+      "meaning": "Summary section"
+    },
+    "7": {
+      "meaning": "Sub-line item"
+    },
+    "8": {
+      "meaning": "Commercial heading section of CUSDEC"
+    },
+    "9": {
+      "meaning": "Commercial line detail section of CUSDEC"
+    },
+    "10": {
+      "meaning": "Customs item detail section of CUSDEC"
+    },
+    "11": {
+      "meaning": "Customs sub-item detail section of CUSDEC"
+    }
+  }
+}

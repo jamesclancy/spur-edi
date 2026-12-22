@@ -1,0 +1,70 @@
+{
+  "code": "edifact_1373",
+  "name": "Document/message status, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Accepted"
+    },
+    "2": {
+      "meaning": "Accompanying goods"
+    },
+    "3": {
+      "meaning": "Conditionally accepted"
+    },
+    "4": {
+      "meaning": "To arrive by separate EDI message"
+    },
+    "5": {
+      "meaning": "Information only"
+    },
+    "6": {
+      "meaning": "To arrive by manual means"
+    },
+    "7": {
+      "meaning": "To be raised and sent"
+    },
+    "8": {
+      "meaning": "Rejected"
+    },
+    "9": {
+      "meaning": "To be printed"
+    },
+    "10": {
+      "meaning": "Document currently valid"
+    },
+    "11": {
+      "meaning": "Document not available"
+    },
+    "12": {
+      "meaning": "Document exhausted by declaration and attached"
+    },
+    "13": {
+      "meaning": "Document not exhausted by declaration and attached"
+    },
+    "14": {
+      "meaning": "Document exhausted by declaration and previously lodged"
+    },
+    "15": {
+      "meaning": "Document not exhausted by declaration and previously lodged"
+    },
+    "16": {
+      "meaning": "Document not attached"
+    },
+    "17": {
+      "meaning": "Document with the goods"
+    },
+    "18": {
+      "meaning": "Document attached, to be returned after endorsement"
+    },
+    "19": {
+      "meaning": "Document applied for"
+    },
+    "20": {
+      "meaning": "Received for shipment"
+    },
+    "21": {
+      "meaning": "Shipped on board"
+    }
+  }
+}

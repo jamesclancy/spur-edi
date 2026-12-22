@@ -1,0 +1,760 @@
+{
+  "code": "edifact_7161",
+  "name": "Special services, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "AA": {
+      "meaning": "Advertising allowance"
+    },
+    "AAA": {
+      "meaning": "Telecommunication charges"
+    },
+    "AAB": {
+      "meaning": "Returned goods charges"
+    },
+    "AAC": {
+      "meaning": "Modification costs"
+    },
+    "AAD": {
+      "meaning": "Job-order production"
+    },
+    "AAE": {
+      "meaning": "Outlays"
+    },
+    "AAF": {
+      "meaning": "Off-premises surcharge"
+    },
+    "AAG": {
+      "meaning": "Gold surcharge"
+    },
+    "AAH": {
+      "meaning": "Processing surcharge"
+    },
+    "AAI": {
+      "meaning": "Attestation fee"
+    },
+    "AAJ": {
+      "meaning": "Copper surcharge"
+    },
+    "AAK": {
+      "meaning": "Energy surcharge"
+    },
+    "AAL": {
+      "meaning": "Deduction for missing parts"
+    },
+    "AAM": {
+      "meaning": "Rubber surcharge"
+    },
+    "AAN": {
+      "meaning": "Brass surcharge"
+    },
+    "AAO": {
+      "meaning": "Material surcharge/deduction"
+    },
+    "AAP": {
+      "meaning": "Lead surcharge"
+    },
+    "AAQ": {
+      "meaning": "Price index surcharge"
+    },
+    "AAR": {
+      "meaning": "Platinum surcharge"
+    },
+    "AAS": {
+      "meaning": "Acceptance cost"
+    },
+    "AAT": {
+      "meaning": "Rush delivery"
+    },
+    "AAU": {
+      "meaning": "Selenium surcharge"
+    },
+    "AAV": {
+      "meaning": "Special construction charge"
+    },
+    "AAW": {
+      "meaning": "Deduction for delayed return"
+    },
+    "AAX": {
+      "meaning": "Wolfram surcharge"
+    },
+    "AAY": {
+      "meaning": "Airport fee"
+    },
+    "AAZ": {
+      "meaning": "Concession fee"
+    },
+    "ABA": {
+      "meaning": "Compulsory storage fee"
+    },
+    "ABB": {
+      "meaning": "Defuel"
+    },
+    "ABC": {
+      "meaning": "Into plane fee"
+    },
+    "ABD": {
+      "meaning": "Overtime"
+    },
+    "ABE": {
+      "meaning": "Reservicing charge"
+    },
+    "ABF": {
+      "meaning": "Tooling cost"
+    },
+    "ABG": {
+      "meaning": "Tooling charge"
+    },
+    "ABH": {
+      "meaning": "Throughput allowance"
+    },
+    "ABI": {
+      "meaning": "Superfund fee"
+    },
+    "ABJ": {
+      "meaning": "Airport system fee"
+    },
+    "ABK": {
+      "meaning": "Miscellaneous"
+    },
+    "ABL": {
+      "meaning": "Packaging surcharge"
+    },
+    "ABM": {
+      "meaning": "Scrap surcharge"
+    },
+    "ABN": {
+      "meaning": "Dunnage charge"
+    },
+    "ABO": {
+      "meaning": "Air freight transportation"
+    },
+    "ABP": {
+      "meaning": "Carriage charge"
+    },
+    "ABQ": {
+      "meaning": "Tonnage rebate"
+    },
+    "ABR": {
+      "meaning": "Containerisation"
+    },
+    "ABS": {
+      "meaning": "Carton packing"
+    },
+    "ABT": {
+      "meaning": "Hessian wrapped"
+    },
+    "ABU": {
+      "meaning": "Polyethylene wrap packing"
+    },
+    "ABV": {
+      "meaning": "Miscellaneous customs charge"
+    },
+    "ABW": {
+      "meaning": "Customs duty charge"
+    },
+    "ABX": {
+      "meaning": "Miscellaneous special tooling charge"
+    },
+    "ABY": {
+      "meaning": "Tooling amortisation"
+    },
+    "ABZ": {
+      "meaning": "Miscellaneous rebate or discount"
+    },
+    "ACA": {
+      "meaning": "Allowance"
+    },
+    "ACB": {
+      "meaning": "Future discount off retail"
+    },
+    "ACC": {
+      "meaning": "Miscellaneous setting costs (tooling)"
+    },
+    "ACD": {
+      "meaning": "Minimum amount costs for quantity based surcharges"
+    },
+    "ACE": {
+      "meaning": "Below schedule quantity after quantity-based surcharge"
+    },
+    "ACF": {
+      "meaning": "Miscellaneous treatment"
+    },
+    "ACG": {
+      "meaning": "Enamelling treatment"
+    },
+    "ACH": {
+      "meaning": "Heat treatment"
+    },
+    "ACI": {
+      "meaning": "Plating treatment"
+    },
+    "ACJ": {
+      "meaning": "Painting"
+    },
+    "ACK": {
+      "meaning": "Polishing"
+    },
+    "ACL": {
+      "meaning": "Priming"
+    },
+    "ACM": {
+      "meaning": "Preservation treatment"
+    },
+    "ACN": {
+      "meaning": "Miscellaneous other surcharges"
+    },
+    "ACO": {
+      "meaning": "Alloy surcharge"
+    },
+    "ACP": {
+      "meaning": "Coke surcharge"
+    },
+    "ACQ": {
+      "meaning": "Royalty surcharge"
+    },
+    "ACR": {
+      "meaning": "Wheel handling charge"
+    },
+    "ACS": {
+      "meaning": "Fitting surcharge"
+    },
+    "ACT": {
+      "meaning": "Non-standard surcharge"
+    },
+    "ACU": {
+      "meaning": "Standard surcharge"
+    },
+    "ACV": {
+      "meaning": "Wheel surcharge"
+    },
+    "ACW": {
+      "meaning": "Washer surcharge"
+    },
+    "ACX": {
+      "meaning": "Ocean freight charge"
+    },
+    "ACY": {
+      "meaning": "Container deposit charge"
+    },
+    "ACZ": {
+      "meaning": "Damaged merchandise"
+    },
+    "ADA": {
+      "meaning": "Bopsheet charge"
+    },
+    "ADB": {
+      "meaning": "Drum deposit"
+    },
+    "ADC": {
+      "meaning": "Consolidation"
+    },
+    "ADD": {
+      "meaning": "Inland transportation"
+    },
+    "ADE": {
+      "meaning": "Bill of lading charge"
+    },
+    "ADF": {
+      "meaning": "Excise tax-destination"
+    },
+    "ADG": {
+      "meaning": "Customs bond charge"
+    },
+    "ADH": {
+      "meaning": "Per pound charge"
+    },
+    "ADI": {
+      "meaning": "Royalties"
+    },
+    "ADJ": {
+      "meaning": "Airbag charge"
+    },
+    "ADK": {
+      "meaning": "Transfer charge"
+    },
+    "ADL": {
+      "meaning": "Slipsheet charge"
+    },
+    "ADM": {
+      "meaning": "Binding services"
+    },
+    "ADN": {
+      "meaning": "Repair or replacement of broken returnable package"
+    },
+    "ADO": {
+      "meaning": "Efficient logistics"
+    },
+    "ADP": {
+      "meaning": "Merchandising"
+    },
+    "ADQ": {
+      "meaning": "Product mix"
+    },
+    "ADR": {
+      "meaning": "Other services"
+    },
+    "ADS": {
+      "meaning": "Full pallet ordering"
+    },
+    "ADT": {
+      "meaning": "Pick-up"
+    },
+    "AG": {
+      "meaning": "Silver surcharge"
+    },
+    "AJ": {
+      "meaning": "Adjustments"
+    },
+    "AL": {
+      "meaning": "Aluminium surcharge"
+    },
+    "AM": {
+      "meaning": "Additional material"
+    },
+    "AU": {
+      "meaning": "Authentication charge"
+    },
+    "CA": {
+      "meaning": "Cataloguing services"
+    },
+    "CAA": {
+      "meaning": "Cancellation charge"
+    },
+    "CAB": {
+      "meaning": "Cartage"
+    },
+    "CAC": {
+      "meaning": "Cash discount"
+    },
+    "CAD": {
+      "meaning": "Certification fee"
+    },
+    "CAE": {
+      "meaning": "Certificate of conformance"
+    },
+    "CAF": {
+      "meaning": "Certificate of origin"
+    },
+    "CAG": {
+      "meaning": "Competitive allowance"
+    },
+    "CAH": {
+      "meaning": "Competitive auto allowance"
+    },
+    "CAI": {
+      "meaning": "Cutting charge"
+    },
+    "CAJ": {
+      "meaning": "Consular costs"
+    },
+    "CAK": {
+      "meaning": "Customer collection rebate"
+    },
+    "CB": {
+      "meaning": "Commission"
+    },
+    "CD": {
+      "meaning": "Car loading"
+    },
+    "CG": {
+      "meaning": "Cleaning charge"
+    },
+    "CK": {
+      "meaning": "COD charge"
+    },
+    "CL": {
+      "meaning": "Contract allowance"
+    },
+    "CO": {
+      "meaning": "Cents off"
+    },
+    "CP": {
+      "meaning": "Competitive price"
+    },
+    "CS": {
+      "meaning": "Cigarette stamping"
+    },
+    "CT": {
+      "meaning": "Count and recount"
+    },
+    "CW": {
+      "meaning": "Container allowance"
+    },
+    "DA": {
+      "meaning": "Defective allowance"
+    },
+    "DAA": {
+      "meaning": "Deficit freight"
+    },
+    "DAB": {
+      "meaning": "Layout/design"
+    },
+    "DAD": {
+      "meaning": "Driver assigned unloading"
+    },
+    "DAE": {
+      "meaning": "Distributor discount/allowance"
+    },
+    "DI": {
+      "meaning": "Discount"
+    },
+    "DL": {
+      "meaning": "Delivery"
+    },
+    "DM": {
+      "meaning": "Demurrage"
+    },
+    "EAA": {
+      "meaning": "Early buy allowance"
+    },
+    "EAB": {
+      "meaning": "Early payment allowance"
+    },
+    "EG": {
+      "meaning": "Engraving"
+    },
+    "EP": {
+      "meaning": "Expediting premium"
+    },
+    "ER": {
+      "meaning": "Exchange rate guarantee charge"
+    },
+    "EX": {
+      "meaning": "Export shipping charge"
+    },
+    "FA": {
+      "meaning": "Freight allowance"
+    },
+    "FAA": {
+      "meaning": "Fabrication charge"
+    },
+    "FAB": {
+      "meaning": "Freight equalization"
+    },
+    "FAC": {
+      "meaning": "Freight surcharge"
+    },
+    "FC": {
+      "meaning": "Freight charge"
+    },
+    "FG": {
+      "meaning": "Free goods"
+    },
+    "FH": {
+      "meaning": "Filling/handling charge"
+    },
+    "FI": {
+      "meaning": "Finance charge"
+    },
+    "FN": {
+      "meaning": "Special finish charge"
+    },
+    "FR": {
+      "meaning": "Flat rate"
+    },
+    "GAA": {
+      "meaning": "Grinding"
+    },
+    "HAA": {
+      "meaning": "Hose charge"
+    },
+    "HD": {
+      "meaning": "Handling"
+    },
+    "HH": {
+      "meaning": "Hoisting and hauling"
+    },
+    "IA": {
+      "meaning": "Invoice adjustment"
+    },
+    "IAA": {
+      "meaning": "Installation"
+    },
+    "IAB": {
+      "meaning": "Installation and warranty"
+    },
+    "ID": {
+      "meaning": "Inside delivery charge"
+    },
+    "IF": {
+      "meaning": "Inspection fee"
+    },
+    "IN": {
+      "meaning": "Insurance"
+    },
+    "IR": {
+      "meaning": "Installation and training"
+    },
+    "IS": {
+      "meaning": "Invoice services"
+    },
+    "KO": {
+      "meaning": "Koshering"
+    },
+    "L1": {
+      "meaning": "Shipper load, carrier count"
+    },
+    "LA": {
+      "meaning": "Labelling"
+    },
+    "LAA": {
+      "meaning": "Labour charge"
+    },
+    "LAB": {
+      "meaning": "Labor (repair and return orders)"
+    },
+    "LAC": {
+      "meaning": "License fee"
+    },
+    "LF": {
+      "meaning": "Legalisation fee"
+    },
+    "LS": {
+      "meaning": "Local sales tax"
+    },
+    "MA": {
+      "meaning": "Material allowance (special materials)"
+    },
+    "MAA": {
+      "meaning": "Mileage or travel"
+    },
+    "MAB": {
+      "meaning": "Mileage fee (for repair and return)"
+    },
+    "MAC": {
+      "meaning": "Minimum order/minimum billing charge"
+    },
+    "MAD": {
+      "meaning": "Monthly rental"
+    },
+    "MAE": {
+      "meaning": "Mounting"
+    },
+    "MC": {
+      "meaning": "Material surcharge (special materials)"
+    },
+    "MI": {
+      "meaning": "Mail invoice"
+    },
+    "ML": {
+      "meaning": "Mail invoice to each location"
+    },
+    "NAA": {
+      "meaning": "Non-returnable containers"
+    },
+    "OA": {
+      "meaning": "Outside cable connectors"
+    },
+    "OAA": {
+      "meaning": "Overtime loading"
+    },
+    "PA": {
+      "meaning": "Pack invoice with shipment"
+    },
+    "PAA": {
+      "meaning": "Phosphatizing (steel treatment)"
+    },
+    "PAB": {
+      "meaning": "Postage charge"
+    },
+    "PAC": {
+      "meaning": "Premium charge"
+    },
+    "PAD": {
+      "meaning": "Promotional allowance"
+    },
+    "PAE": {
+      "meaning": "Promotional discount"
+    },
+    "PC": {
+      "meaning": "Packing"
+    },
+    "PD": {
+      "meaning": "Palladium surcharge"
+    },
+    "PI": {
+      "meaning": "Pick-up allowance"
+    },
+    "PL": {
+      "meaning": "Palletizing"
+    },
+    "PN": {
+      "meaning": "Pallet charge"
+    },
+    "PO": {
+      "meaning": "Per order charge"
+    },
+    "QAA": {
+      "meaning": "Quantity surcharge"
+    },
+    "QD": {
+      "meaning": "Quantity discount"
+    },
+    "RAA": {
+      "meaning": "Rebate"
+    },
+    "RAB": {
+      "meaning": "Repack charge"
+    },
+    "RAC": {
+      "meaning": "Repair"
+    },
+    "RAD": {
+      "meaning": "Returnable container"
+    },
+    "RAE": {
+      "meaning": "Resellers discount"
+    },
+    "RAF": {
+      "meaning": "Restocking charge"
+    },
+    "RAG": {
+      "meaning": "Roll rebate"
+    },
+    "RAH": {
+      "meaning": "Road/rail tanker rebate"
+    },
+    "RE": {
+      "meaning": "Re-delivery charge"
+    },
+    "RF": {
+      "meaning": "Refurbishing charge"
+    },
+    "RH": {
+      "meaning": "Rail wagon hire"
+    },
+    "RO": {
+      "meaning": "Roe allowance/charge"
+    },
+    "RP": {
+      "meaning": "Repair charge"
+    },
+    "RV": {
+      "meaning": "Freight charge/costs of loading"
+    },
+    "SA": {
+      "meaning": "Salvage"
+    },
+    "SAA": {
+      "meaning": "Shipping and handling"
+    },
+    "SAB": {
+      "meaning": "Special allowance"
+    },
+    "SAC": {
+      "meaning": "Special credit"
+    },
+    "SAD": {
+      "meaning": "Special packaging"
+    },
+    "SAE": {
+      "meaning": "Stamping"
+    },
+    "SAF": {
+      "meaning": "Supplemental items"
+    },
+    "SAG": {
+      "meaning": "Surcharge (dollar value)"
+    },
+    "SAH": {
+      "meaning": "Surcharge (percentage)"
+    },
+    "SAI": {
+      "meaning": "Shipper load, consignee unload"
+    },
+    "SAJ": {
+      "meaning": "Small packages charge"
+    },
+    "SC": {
+      "meaning": "Surcharge"
+    },
+    "SD": {
+      "meaning": "Shrinkage allowance"
+    },
+    "SF": {
+      "meaning": "Special rebate"
+    },
+    "SG": {
+      "meaning": "Shrink-wrap charge"
+    },
+    "SH": {
+      "meaning": "Special handling service"
+    },
+    "SM": {
+      "meaning": "Special finish"
+    },
+    "ST": {
+      "meaning": "Stamp duties"
+    },
+    "SU": {
+      "meaning": "Set-up"
+    },
+    "SZ": {
+      "meaning": "Steel surcharge"
+    },
+    "TAA": {
+      "meaning": "Telephone charge"
+    },
+    "TAB": {
+      "meaning": "Tank rental"
+    },
+    "TAC": {
+      "meaning": "Testing charge"
+    },
+    "TAD": {
+      "meaning": "Testing allowance"
+    },
+    "TAE": {
+      "meaning": "Truckload discount"
+    },
+    "TD": {
+      "meaning": "Trade discount"
+    },
+    "TS": {
+      "meaning": "State tax"
+    },
+    "TT": {
+      "meaning": "Transportation - third party billing"
+    },
+    "TV": {
+      "meaning": "Transportation - vendor provided"
+    },
+    "TX": {
+      "meaning": "Tax"
+    },
+    "TZ": {
+      "meaning": "Temporary allowance"
+    },
+    "UM": {
+      "meaning": "Unsaleable merchandise allowance"
+    },
+    "V1": {
+      "meaning": "Drop yard"
+    },
+    "V2": {
+      "meaning": "Drop dock"
+    },
+    "VAA": {
+      "meaning": "Vendor freight"
+    },
+    "VAB": {
+      "meaning": "Volume discount"
+    },
+    "VL": {
+      "meaning": "Vehicle load allowance"
+    },
+    "WH": {
+      "meaning": "Warehousing"
+    },
+    "XAA": {
+      "meaning": "Combine all same day shipment"
+    },
+    "YY": {
+      "meaning": "Split pickup"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

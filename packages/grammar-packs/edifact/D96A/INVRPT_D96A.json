@@ -1,0 +1,2734 @@
+{
+  "grammar": 1,
+  "editype": "edifact",
+  "messageType": "INVRPT_D96A",
+  "version": 1,
+  "extends": null,
+  "title": "Inventory report message (UN/EDIFACT INVRPT, D.96A)",
+  "description": "A message specifying information relating to held inventories. The Inventory report message is intended to be used in either direction between trading partners.",
+  "syntax": {
+    "charset": "UNOC",
+    "separators": {
+      "segment": "'",
+      "element": "+",
+      "component": ":",
+      "repetition": "*",
+      "release": "?"
+    },
+    "decimalMark": ".",
+    "strictness": {
+      "unknownRecord": "error",
+      "length": "error",
+      "mandatory": "error",
+      "codes": "warn"
+    }
+  },
+  "envelope": {
+    "kind": "edifact",
+    "documentStart": "UNH",
+    "documentEnd": "UNT"
+  },
+  "structure": [
+    {
+      "record": "UNH",
+      "min": 1,
+      "max": 1,
+      "description": "A service segment starting and uniquely identifying a message. The message type code for the Inventory report message is INVRPT.\n\nNote: Inventory report messages conforming to this document must contain the following data in segment UNH, composite S009:\n\nData element 0065 INVRPT 0052 D 0054 96A 0051 UN"
+    },
+    {
+      "record": "BGM",
+      "min": 1,
+      "max": 1,
+      "description": "A segment for unique identification of the Inventory Report document, name and its number."
+    },
+    {
+      "record": "DTM",
+      "min": 1,
+      "max": 10,
+      "description": "Date/time/period related to the whole message. The segment must be specified at least once to identify the date at which the inventory report was issued."
+    },
+    {
+      "group": "SG1",
+      "title": "Segment group 1",
+      "description": "A group of segments giving references and where necessary, their dates relating to the whole message, e.g., a contract, dispatch advice number, etc.",
+      "min": 0,
+      "max": 10,
+      "children": [
+        {
+          "record": "RFF",
+          "min": 1,
+          "max": 1,
+          "description": "A segment for referencing documents relating to the whole inventory report message, e.g., a contract, dispatch advice number, etc."
+        },
+        {
+          "record": "DTM",
+          "min": 0,
+          "max": 1,
+          "description": "Date/time/period as applied to the referred document."
+        }
+      ]
+    },
+    {
+      "group": "SG2",
+      "title": "Segment group 2",
+      "description": "A group of segments identifying names, addresses and locations relevant to the whole message.",
+      "min": 0,
+      "max": 20,
+      "children": [
+        {
+          "record": "NAD",
+          "min": 1,
+          "max": 1,
+          "description": "A segment for identifying names and addresses and their functions relevant for the whole Inventory Report. Indications of the parties involved is recommended for the Inventory Report message. They are to be given in the NAD segment. It is recommended that where possible only the coded form of the party ID should be specified."
+        },
+        {
+          "record": "LOC",
+          "min": 0,
+          "max": 5,
+          "description": "A segment giving more specific location information in addition to the address specified in the NAD segment."
+        },
+        {
+          "group": "SG3",
+          "title": "Segment group 3",
+          "description": "A group of segments giving references only relating to the specified party, rather than the whole message.",
+          "min": 0,
+          "max": 10,
+          "children": [
+            {
+              "record": "RFF",
+              "min": 1,
+              "max": 1,
+              "description": "A segment for referencing documents and other numbers pertinent to the party identified in the NAD segment."
+            },
+            {
+              "record": "DTM",
+              "min": 0,
+              "max": 1,
+              "description": "Date/time/period as applied to the referred document."
+            }
+          ]
+        },
+        {
+          "group": "SG4",
+          "title": "Segment group 4",
+          "description": "A group of segments to identify person, function, department, and where appropriate numbers to which the communications should be directed.",
+          "min": 0,
+          "max": 10,
+          "children": [
+            {
+              "record": "CTA",
+              "min": 1,
+              "max": 1,
+              "description": "A segment to identify person, function, department, to whom communications should be directed."
+            },
+            {
+              "record": "COM",
+              "min": 0,
+              "max": 5,
+              "description": "Identifying communication types and numbers for the entities specified in CTA, e.g., FAX, TELEX, telephone, etc."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "group": "SG5",
+      "title": "Segment group 5",
+      "description": "A group of segments to indicate currencies used for financial evaluation.",
+      "min": 0,
+      "max": 5,
+      "children": [
+        {
+          "record": "CUX",
+          "min": 1,
+          "max": 1,
+          "description": "A segment specifying currencies, and, if required, rates of exchange for the whole message, e.g., evaluation currency."
+        },
+        {
+          "record": "DTM",
+          "min": 0,
+          "max": 1,
+          "description": "Date/time/period as applied to the currencies."
+        }
+      ]
+    },
+    {
+      "group": "SG6",
+      "title": "Segment group 6",
+      "description": "A group of segments providing details of all package levels of the inventory report. This segment group provides the capability to give the hierarchical relationship. The group defines a local top-down packaging structure.",
+      "min": 0,
+      "max": 9999,
+      "children": [
+        {
+          "record": "CPS",
+          "min": 1,
+          "max": 1,
+          "description": "A segment identifying the sequence in which packing has been done, e.g. handling unit (pallet), package (box)."
+        },
+        {
+          "group": "SG7",
+          "title": "Segment group 7",
+          "description": "A group of segments identifying packaging, marks and numbers, date and time information.",
+          "min": 0,
+          "max": 999,
+          "children": [
+            {
+              "record": "PAC",
+              "min": 1,
+              "max": 1,
+              "description": "A segment specifying the number and type of packages. DE7224, number of packages must not be used."
+            },
+            {
+              "record": "PCI",
+              "min": 0,
+              "max": 1000,
+              "description": "A segment specifying markings and labels used on individual physical units (packages) described in the PAC Segment."
+            },
+            {
+              "group": "SG8",
+              "title": "Segment group 8",
+              "description": "A group of segments providing package quantities with package identification and relevant date/time information.",
+              "min": 0,
+              "max": 9999,
+              "children": [
+                {
+                  "record": "QTY",
+                  "min": 1,
+                  "max": 1,
+                  "description": "A segment to provide quantity information suitably qualified for the packages referred to in the PAC Segment, e.g., opening quantity, closing quantity, adjustment quantity. This quantity segment may contain any number of packages."
+                },
+                {
+                  "record": "GIN",
+                  "min": 0,
+                  "max": 9999,
+                  "description": "A segment to provide serial-, batch-, label- or packaging number. These may be simple numbers or ranges of numbers."
+                },
+                {
+                  "record": "DTM",
+                  "min": 0,
+                  "max": 5,
+                  "description": "Date/time period relevant to the package, e.g. production date, expiration date, etc."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "group": "SG9",
+      "title": "Segment group 9",
+      "description": "A group of segments providing detailed information on each line of the inventory report.",
+      "min": 0,
+      "max": 9999,
+      "children": [
+        {
+          "record": "LIN",
+          "min": 1,
+          "max": 1,
+          "description": "A segment identifying a specific line item in the inventory report. All other segments in the detail section refer to the line item."
+        },
+        {
+          "record": "PIA",
+          "min": 0,
+          "max": 10,
+          "description": "A segment to allow the transmission of additional product identification."
+        },
+        {
+          "record": "IMD",
+          "min": 0,
+          "max": 10,
+          "description": "A segment for describing the item."
+        },
+        {
+          "record": "MEA",
+          "min": 0,
+          "max": 10,
+          "description": "A segment specifying physical measurements of the inventory item, either in original or packaged form."
+        },
+        {
+          "record": "ALI",
+          "min": 0,
+          "max": 10,
+          "description": "A segment indicating that the line item is subject to special conditions due to origin custom preference or commercial factors."
+        },
+        {
+          "record": "LOC",
+          "min": 0,
+          "max": 5,
+          "description": "A segment indicating details regarding specific place or location of the specified line item."
+        },
+        {
+          "record": "DTM",
+          "min": 0,
+          "max": 5,
+          "description": "Date/time/period as applied to the line item."
+        },
+        {
+          "group": "SG10",
+          "title": "Segment group 10",
+          "description": "A group of segments giving references only relating to the specified line item.",
+          "min": 0,
+          "max": 10,
+          "children": [
+            {
+              "record": "RFF",
+              "min": 1,
+              "max": 1,
+              "description": "A segment for referencing documents and other numbers pertinent to the line item."
+            },
+            {
+              "record": "DTM",
+              "min": 0,
+              "max": 1,
+              "description": "Date/time/period as applied to the referred document."
+            }
+          ]
+        },
+        {
+          "group": "SG11",
+          "title": "Segment group 11",
+          "description": "A group of segments providing quantity, and optionally package details, line item currencies and references.",
+          "min": 0,
+          "max": 9999,
+          "children": [
+            {
+              "record": "QTY",
+              "min": 1,
+              "max": 1,
+              "description": "A segment to provide quantity information, suitably qualified for the product referred to by the LIN segment, e.g., opening quantity, closing quantity, etc."
+            },
+            {
+              "record": "INV",
+              "min": 0,
+              "max": 1,
+              "description": "A segment identifying all the parameters required for a full stock activity report."
+            },
+            {
+              "record": "GIN",
+              "min": 0,
+              "max": 9999,
+              "description": "A segment to provide specific serial, batch or packaging numbers to which the specific quantity relates. These may be single numbers or ranges of numbers."
+            },
+            {
+              "record": "LOC",
+              "min": 0,
+              "max": 5,
+              "description": "A segment indicating details regarding specific place or location of the quantity referred to in QTY."
+            },
+            {
+              "record": "DTM",
+              "min": 0,
+              "max": 5,
+              "description": "Date/time/period as applied to the quantity."
+            },
+            {
+              "record": "STS",
+              "min": 0,
+              "max": 9,
+              "description": "A segment giving transport status report, e.g., damaged, customs refusal and totally missing."
+            },
+            {
+              "group": "SG12",
+              "title": "Segment group 12",
+              "description": "A segment group to identify the owner of the inventory.",
+              "min": 0,
+              "max": 5,
+              "children": [
+                {
+                  "record": "NAD",
+                  "min": 1,
+                  "max": 1,
+                  "description": "A segment to identify the owner of the stock."
+                },
+                {
+                  "record": "LOC",
+                  "min": 0,
+                  "max": 1,
+                  "description": "To identify a country/place/location/related location one/related location two."
+                }
+              ]
+            },
+            {
+              "group": "SG13",
+              "title": "Segment group 13",
+              "description": "A group of segments to provide price/cost/value information.",
+              "min": 0,
+              "max": 5,
+              "children": [
+                {
+                  "record": "PRI",
+                  "min": 1,
+                  "max": 1,
+                  "description": "A segment to provide the price/cost/value, suitable qualified."
+                },
+                {
+                  "record": "CUX",
+                  "min": 0,
+                  "max": 1,
+                  "description": "A segment specifying currencies, and if required, rates of exchange, e.g., evaluation currency."
+                },
+                {
+                  "record": "DTM",
+                  "min": 0,
+                  "max": 1,
+                  "description": "Date/time/period as applied to the currencies."
+                }
+              ]
+            },
+            {
+              "group": "SG14",
+              "title": "Segment group 14",
+              "description": "A group of segments giving references only relating to the specified quantity.",
+              "min": 0,
+              "max": 10,
+              "children": [
+                {
+                  "record": "RFF",
+                  "min": 1,
+                  "max": 1,
+                  "description": "A segment for referencing documents and other numbers pertinent to the quantity."
+                },
+                {
+                  "record": "DTM",
+                  "min": 0,
+                  "max": 1,
+                  "description": "Date/time/period as applied to the referred document."
+                }
+              ]
+            },
+            {
+              "group": "SG15",
+              "title": "Segment group 15",
+              "description": "A group of segments providing details of all package levels item or quantity. This segment group provides the capability to give the hierarchical relationship. The group defines a logical top-down packaging structure.",
+              "min": 0,
+              "max": 9999,
+              "children": [
+                {
+                  "record": "CPS",
+                  "min": 1,
+                  "max": 1,
+                  "description": "A segment identifying the sequence in which packing has been done, e.g., handling unit (pallet), package (box)."
+                },
+                {
+                  "group": "SG16",
+                  "title": "Segment group 16",
+                  "description": "A group of segments specifying the number and type of packages, identification of the packages and date/time information.",
+                  "min": 0,
+                  "max": 9999,
+                  "children": [
+                    {
+                      "record": "PAC",
+                      "min": 1,
+                      "max": 1,
+                      "description": "A segment specifying the number and type of packages (physical units and the physical type of packaging)."
+                    },
+                    {
+                      "record": "MEA",
+                      "min": 0,
+                      "max": 10,
+                      "description": "A segment specifying physical measurement of packages / physical units described in the PAC segment."
+                    },
+                    {
+                      "record": "QTY",
+                      "min": 0,
+                      "max": 10,
+                      "description": "A segment to specify the quantity per package described in the PAC segment.\n\nIf the QTY segment of Segment Group 16 is used, and if and only if, the next segment to be used is the QTY tigger of Segment Group 11 (i.e. with no intervening segments being used), then Segment Group 17 must be used before returning to Segment Group 11, in order to prevent segment collision."
+                    },
+                    {
+                      "group": "SG17",
+                      "title": "Segment group 17",
+                      "description": "A segment group specifying markings, labels and packing.",
+                      "min": 0,
+                      "max": 9999,
+                      "children": [
+                        {
+                          "record": "PCI",
+                          "min": 1,
+                          "max": 1,
+                          "description": "A segment specifying markings and / or labels used on individual physical units (packages) described in the PAC segment."
+                        },
+                        {
+                          "record": "RFF",
+                          "min": 0,
+                          "max": 1,
+                          "description": "A segment for referencing the package identification e.g. master label number."
+                        },
+                        {
+                          "record": "DTM",
+                          "min": 0,
+                          "max": 5,
+                          "description": "Date/time/period relevant to the package, e.g., production date, expiration date, etc."
+                        },
+                        {
+                          "record": "GIN",
+                          "min": 0,
+                          "max": 9999,
+                          "description": "A segment to provide serial, batch, label or packaging number. These may be simple numbers or ranges of numbers."
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "record": "UNT",
+      "min": 1,
+      "max": 1,
+      "description": "A service segment ending a message, giving the total number of segments in the message and the control reference number of the message."
+    }
+  ],
+  "records": {
+    "UNH": {
+      "title": "Message Header",
+      "description": "To head, identify and specify a Message",
+      "fields": [
+        {
+          "id": "0062",
+          "title": "Message reference number",
+          "description": "A sender's unique message reference",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        },
+        {
+          "id": "S009",
+          "title": "Message identifier",
+          "req": true,
+          "composite": [
+            {
+              "id": "0065",
+              "title": "Message type identifier",
+              "description": "Code identifying a type of message and assigned by its controlling agency.",
+              "req": true,
+              "type": "AN",
+              "max": 6,
+              "codes": "edifact_0065"
+            },
+            {
+              "id": "0052",
+              "title": "Message version number",
+              "description": "Version number of the message type. If UNG is used, 0052 shall be identical",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "0054",
+              "title": "Message release number",
+              "description": "Release number within current version number",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "0051",
+              "title": "Controlling agency",
+              "description": "Code identifying the agency controlling the specification, maintenance and publication of the message type.",
+              "req": true,
+              "type": "AN",
+              "max": 2,
+              "codes": "edifact_0051"
+            },
+            {
+              "id": "0057",
+              "title": "Association assigned code",
+              "description": "Code, assigned by the association responsible for the design and maintenance of the message type concerned, which further identifies the message.",
+              "type": "AN",
+              "max": 6,
+              "codes": "edifact_0057"
+            }
+          ]
+        },
+        {
+          "id": "0068",
+          "title": "Common access reference",
+          "description": "Key to relate all subsequent transfers of data to the same business case of file. Within the 35 characters the IA may specify component elements",
+          "type": "AN",
+          "max": 35
+        },
+        {
+          "id": "S010",
+          "title": "Status of the transfer",
+          "composite": [
+            {
+              "id": "0070",
+              "title": "Sequence of transfers",
+              "description": "Starts at 1 and is incremented by 1 for each transfer",
+              "req": true,
+              "type": "R",
+              "max": 2
+            },
+            {
+              "id": "0073",
+              "title": "First/last sequence message transfer indication",
+              "description": "Indication used for the first and last message in a sequence of the same type of message relating to the same topic.",
+              "type": "A",
+              "min": 1,
+              "max": 1,
+              "codes": "edifact_0073"
+            }
+          ]
+        }
+      ]
+    },
+    "BGM": {
+      "title": "Beginning of message",
+      "description": "To indicate the type and function of a message and to transmit the identifying number.",
+      "fields": [
+        {
+          "id": "C002",
+          "title": "Document/message name",
+          "description": "Identification of a type of document/message by code or name. Code preferred.",
+          "composite": [
+            {
+              "id": "1001",
+              "title": "Document/message name, coded",
+              "description": "Document/message identifier expressed in code.",
+              "notes": "Users should note that code values marked as additions or changes are included pending approval by the 1001 Maintenance Agency and may be disapproved or changed. The results of this review will be reflected in a future version of the draft directory.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1001"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "1000",
+              "title": "Document/message name",
+              "description": "Plain language identifier specifying the function of a document/message.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "1004",
+          "title": "Document/message number",
+          "description": "Reference number assigned to the document/message by the issuer.",
+          "type": "AN",
+          "max": 35
+        },
+        {
+          "id": "1225",
+          "title": "Message function, coded",
+          "description": "Code indicating the function of the message.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_1225"
+        },
+        {
+          "id": "4343",
+          "title": "Response type, coded",
+          "description": "Code specifying the type of acknowledgement required or transmitted.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4343"
+        }
+      ]
+    },
+    "DTM": {
+      "title": "Date/time/period",
+      "description": "To specify date, and/or time, or period.",
+      "fields": [
+        {
+          "id": "C507",
+          "title": "Date/time/period",
+          "description": "Date and/or time, or period relevant to the specified date/time/period type.",
+          "req": true,
+          "composite": [
+            {
+              "id": "2005",
+              "title": "Date/time/period qualifier",
+              "description": "Code giving specific meaning to a date, time or period.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_2005"
+            },
+            {
+              "id": "2380",
+              "title": "Date/time/period",
+              "description": "The value of a date, a date and time, a time or of a period in a specified representation.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "2379",
+              "title": "Date/time/period format qualifier",
+              "description": "Specification of the representation of a date, a date and time or of a period.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_2379"
+            }
+          ]
+        }
+      ]
+    },
+    "RFF": {
+      "title": "Reference",
+      "description": "To specify a reference.",
+      "fields": [
+        {
+          "id": "C506",
+          "title": "Reference",
+          "description": "Identification of a reference.",
+          "req": true,
+          "composite": [
+            {
+              "id": "1153",
+              "title": "Reference qualifier",
+              "description": "Code giving specific meaning to a reference segment or a reference number.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1153"
+            },
+            {
+              "id": "1154",
+              "title": "Reference number",
+              "description": "Identification number the nature and function of which can be qualified by an entry in data element 1153 Reference qualifier.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "1156",
+              "title": "Line number",
+              "description": "Number of the line in the document/message referenced in 1154 Reference number.",
+              "type": "AN",
+              "max": 6
+            },
+            {
+              "id": "4000",
+              "title": "Reference version number",
+              "description": "To uniquely identify a reference by its revision number.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "NAD": {
+      "title": "Name and address",
+      "description": "To specify the name/address and their related function, either by CO82 only and/or unstructured by CO58 or structured by CO80 thru 3207.",
+      "fields": [
+        {
+          "id": "3035",
+          "title": "Party qualifier",
+          "description": "Code giving specific meaning to a party.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3035"
+        },
+        {
+          "id": "C082",
+          "title": "Party identification details",
+          "description": "Identification of a transaction party by code.",
+          "composite": [
+            {
+              "id": "3039",
+              "title": "Party id. identification",
+              "description": "Code identifying a party involved in a transaction.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        },
+        {
+          "id": "C058",
+          "title": "Name and address",
+          "description": "Unstructured name and address: one to five lines.",
+          "composite": [
+            {
+              "id": "3124",
+              "title": "Name and address line",
+              "description": "Free form name and address description.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3124_2",
+              "title": "Name and address line",
+              "description": "Free form name and address description.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3124_3",
+              "title": "Name and address line",
+              "description": "Free form name and address description.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3124_4",
+              "title": "Name and address line",
+              "description": "Free form name and address description.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3124_5",
+              "title": "Name and address line",
+              "description": "Free form name and address description.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C080",
+          "title": "Party name",
+          "description": "Identification of a transaction party by name, one to five lines. Party name may be formatted.",
+          "composite": [
+            {
+              "id": "3036",
+              "title": "Party name",
+              "description": "Name of a party involved in a transaction.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3036_2",
+              "title": "Party name",
+              "description": "Name of a party involved in a transaction.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3036_3",
+              "title": "Party name",
+              "description": "Name of a party involved in a transaction.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3036_4",
+              "title": "Party name",
+              "description": "Name of a party involved in a transaction.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3036_5",
+              "title": "Party name",
+              "description": "Name of a party involved in a transaction.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3045",
+              "title": "Party name format, coded",
+              "description": "Specification of the representation of a party name.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3045"
+            }
+          ]
+        },
+        {
+          "id": "C059",
+          "title": "Street",
+          "description": "Street address and/or PO Box number in a structured address: one to three lines.",
+          "composite": [
+            {
+              "id": "3042",
+              "title": "Street and number/p.o. box",
+              "description": "Street and number in plain language, or Post Office Box No.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3042_2",
+              "title": "Street and number/p.o. box",
+              "description": "Street and number in plain language, or Post Office Box No.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3042_3",
+              "title": "Street and number/p.o. box",
+              "description": "Street and number in plain language, or Post Office Box No.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3042_4",
+              "title": "Street and number/p.o. box",
+              "description": "Street and number in plain language, or Post Office Box No.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "3164",
+          "title": "City name",
+          "description": "Name of a city (a town, a village) for addressing purposes.",
+          "type": "AN",
+          "max": 35
+        },
+        {
+          "id": "3229",
+          "title": "Country sub-entity identification",
+          "description": "Identification of the name of sub-entities (state, province) defined by appropriate governmental agencies.",
+          "notes": "Use code defined by appropriate national authority.",
+          "type": "AN",
+          "max": 9
+        },
+        {
+          "id": "3251",
+          "title": "Postcode identification",
+          "description": "Code defining postal zones or addresses.",
+          "notes": "Use code defined by appropriate national authority.",
+          "type": "AN",
+          "max": 9
+        },
+        {
+          "id": "3207",
+          "title": "Country, coded",
+          "description": "Identification of the name of a country or other geographical entity as specified in ISO 3166.",
+          "notes": "Use ISO 3166 two alpha country code.",
+          "type": "AN",
+          "max": 3
+        }
+      ]
+    },
+    "LOC": {
+      "title": "Place/location identification",
+      "description": "To identify a country/place/location/related location one/related location two.",
+      "fields": [
+        {
+          "id": "3227",
+          "title": "Place/location qualifier",
+          "description": "Code identifying the function of a location.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3227"
+        },
+        {
+          "id": "C517",
+          "title": "Location identification",
+          "description": "Identification of a location by code or name.",
+          "composite": [
+            {
+              "id": "3225",
+              "title": "Place/location identification",
+              "description": "Identification of the name of place/location, other than 3164 City name.",
+              "notes": "Use UN/ECE Recommendation No. 16: UNLOCODE. If not applicable, use appropriate code set in combination with 1131/3055.",
+              "type": "AN",
+              "max": 25
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3224",
+              "title": "Place/location",
+              "description": "Name of place/location, other than 3164 City name.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "C519",
+          "title": "Related location one identification",
+          "description": "Identification the first related location by code or name.",
+          "composite": [
+            {
+              "id": "3223",
+              "title": "Related place/location one identification",
+              "description": "Specification of the first related place/location by code.",
+              "notes": "Use UN/ECE Recommendation No. 16: UNLOCODE. If not applicable, use appropriate code set in combination with 1131/3055.",
+              "type": "AN",
+              "max": 25
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3222",
+              "title": "Related place/location one",
+              "description": "Specification of the first related place/location by name.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "C553",
+          "title": "Related location two identification",
+          "description": "Identification of second related location by code or name.",
+          "composite": [
+            {
+              "id": "3233",
+              "title": "Related place/location two identification",
+              "description": "Specification of a second related place/location by code.",
+              "notes": "Use UN/ECE Recommendation No. 16: UNLOCODE. If not applicable, use appropriate code set in combination with 1131/3055.",
+              "type": "AN",
+              "max": 25
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3232",
+              "title": "Related place/location two",
+              "description": "Specification of a second related place/location by name.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "5479",
+          "title": "Relation, coded",
+          "description": "To specify the relationship between two or more items.",
+          "notes": "Code values to be provided.",
+          "type": "AN",
+          "max": 3
+        }
+      ]
+    },
+    "CTA": {
+      "title": "Contact information",
+      "description": "To identify a person or a department to whom communication should be directed.",
+      "fields": [
+        {
+          "id": "3139",
+          "title": "Contact function, coded",
+          "description": "Code specifying the function of a contact (e.g. department or person).",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3139"
+        },
+        {
+          "id": "C056",
+          "title": "Department or employee details",
+          "description": "Code and/or name of a department or employee. Code preferred.",
+          "composite": [
+            {
+              "id": "3413",
+              "title": "Department or employee identification",
+              "description": "Internal identification code.",
+              "notes": "Code specified by organisation concerned.",
+              "type": "AN",
+              "max": 17
+            },
+            {
+              "id": "3412",
+              "title": "Department or employee",
+              "description": "The department or person within an organizational entity.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "COM": {
+      "title": "Communication contact",
+      "description": "To identify a communication number of a department or a person to whom communication should be directed.",
+      "fields": [
+        {
+          "id": "C076",
+          "title": "Communication contact",
+          "description": "Communication number of a department or employee in a specified channel.",
+          "req": true,
+          "composite": [
+            {
+              "id": "3148",
+              "title": "Communication number",
+              "description": "The communication number.",
+              "req": true,
+              "type": "AN",
+              "max": 512
+            },
+            {
+              "id": "3155",
+              "title": "Communication channel qualifier",
+              "description": "Code identifying the type of communication channel being used.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3155"
+            }
+          ]
+        }
+      ]
+    },
+    "CUX": {
+      "title": "Currencies",
+      "description": "To specify currencies used in the transaction and relevant details for the rate of exchange.",
+      "fields": [
+        {
+          "id": "C504",
+          "title": "Currency details",
+          "description": "The usage to which a currency relates.",
+          "composite": [
+            {
+              "id": "6347",
+              "title": "Currency details qualifier",
+              "description": "Specification of the usage to which the currency relates.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6347"
+            },
+            {
+              "id": "6345",
+              "title": "Currency, coded",
+              "description": "Identification of the name or symbol of the monetary unit involved in the transaction.",
+              "notes": "Use ISO 4217 three alpha code.",
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "6343",
+              "title": "Currency qualifier",
+              "description": "Code giving specific meaning to data element 6345 Currency.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6343"
+            },
+            {
+              "id": "6348",
+              "title": "Currency rate base",
+              "description": "Multiplying factor used in expressing the number of currency units.",
+              "type": "R",
+              "max": 4
+            }
+          ]
+        },
+        {
+          "id": "C504_2",
+          "title": "Currency details",
+          "description": "The usage to which a currency relates.",
+          "composite": [
+            {
+              "id": "6347",
+              "title": "Currency details qualifier",
+              "description": "Specification of the usage to which the currency relates.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6347"
+            },
+            {
+              "id": "6345",
+              "title": "Currency, coded",
+              "description": "Identification of the name or symbol of the monetary unit involved in the transaction.",
+              "notes": "Use ISO 4217 three alpha code.",
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "6343",
+              "title": "Currency qualifier",
+              "description": "Code giving specific meaning to data element 6345 Currency.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6343"
+            },
+            {
+              "id": "6348",
+              "title": "Currency rate base",
+              "description": "Multiplying factor used in expressing the number of currency units.",
+              "type": "R",
+              "max": 4
+            }
+          ]
+        },
+        {
+          "id": "5402",
+          "title": "Rate of exchange",
+          "description": "The rate at which one specified currency is expressed in another specified currency.",
+          "type": "R",
+          "max": 12
+        },
+        {
+          "id": "6341",
+          "title": "Currency market exchange, coded",
+          "description": "Code identifying the market upon which the currency exchange rate is based.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_6341"
+        }
+      ]
+    },
+    "CPS": {
+      "title": "Consignment packing sequence",
+      "description": "To identify the sequence in which physical packing is presented in the consignment, and optionally to identify the hierarchical relationship between packing layers.",
+      "fields": [
+        {
+          "id": "7164",
+          "title": "Hierarchical id. number",
+          "description": "A unique number assigned by the sender to identify a level within a hierarchical structure.",
+          "req": true,
+          "type": "AN",
+          "max": 12
+        },
+        {
+          "id": "7166",
+          "title": "Hierarchical parent id.",
+          "description": "Identification number of the next higher hierarchical data segment in a hierarchical structure.",
+          "type": "AN",
+          "max": 12
+        },
+        {
+          "id": "7075",
+          "title": "Packaging level, coded",
+          "description": "Indication of level of packaging specified.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_7075"
+        }
+      ]
+    },
+    "PAC": {
+      "title": "Package",
+      "description": "To describe the number and type of packages/physical units.",
+      "fields": [
+        {
+          "id": "7224",
+          "title": "Number of packages",
+          "description": "Number of individual parts of a shipment either unpacked, or packed in such a way that they cannot be divided without first undoing the packing.",
+          "type": "R",
+          "max": 8
+        },
+        {
+          "id": "C531",
+          "title": "Packaging details",
+          "description": "Packaging level and details, terms and conditions.",
+          "composite": [
+            {
+              "id": "7075",
+              "title": "Packaging level, coded",
+              "description": "Indication of level of packaging specified.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7075"
+            },
+            {
+              "id": "7233",
+              "title": "Packaging related information, coded",
+              "description": "Code giving packaging, handling and marking related information.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7233"
+            },
+            {
+              "id": "7073",
+              "title": "Packaging terms and conditions, coded",
+              "description": "Code identifying packaging terms and conditions.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7073"
+            }
+          ]
+        },
+        {
+          "id": "C202",
+          "title": "Package type",
+          "description": "Type of package by name or by code from a specified source.",
+          "composite": [
+            {
+              "id": "7065",
+              "title": "Type of packages identification",
+              "description": "Coded description of the form in which goods are presented.",
+              "notes": "See UN/ECE Recommendation No. 21 (See Vol. II of UNTDED). May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 17
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "7064",
+              "title": "Type of packages",
+              "description": "Description of the form in which goods are presented.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C402",
+          "title": "Package type identification",
+          "description": "Identification of the form in which goods are described.",
+          "composite": [
+            {
+              "id": "7077",
+              "title": "Item description type, coded",
+              "description": "Code indicating the format of a description.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7077"
+            },
+            {
+              "id": "7064",
+              "title": "Type of packages",
+              "description": "Description of the form in which goods are presented.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7143",
+              "title": "Item number type, coded",
+              "description": "Identification of the type of item number.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7143"
+            },
+            {
+              "id": "7064_2",
+              "title": "Type of packages",
+              "description": "Description of the form in which goods are presented.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7143_2",
+              "title": "Item number type, coded",
+              "description": "Identification of the type of item number.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7143"
+            }
+          ]
+        },
+        {
+          "id": "C532",
+          "title": "Returnable package details",
+          "description": "Indication of responsibility for payment and load contents of returnable packages.",
+          "composite": [
+            {
+              "id": "8395",
+              "title": "Returnable package freight payment responsibility, coded",
+              "description": "To indicate responsibility for payment of return freight charges for packaging that is returnable.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_8395"
+            },
+            {
+              "id": "8393",
+              "title": "Returnable package load contents, coded",
+              "description": "To indicate the composition of goods loaded into a returnable package.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_8393"
+            }
+          ]
+        }
+      ]
+    },
+    "PCI": {
+      "title": "Package identification",
+      "description": "To specify markings and labels on individual packages or physical units.",
+      "fields": [
+        {
+          "id": "4233",
+          "title": "Marking instructions, coded",
+          "description": "Code indicating instructions on how specified packages or physical units should be marked.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4233"
+        },
+        {
+          "id": "C210",
+          "title": "Marks & labels",
+          "description": "Shipping marks on packages in free text; one to ten lines.",
+          "composite": [
+            {
+              "id": "7102",
+              "title": "Shipping marks",
+              "description": "Marks and numbers identifying individual packages.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7102_2",
+              "title": "Shipping marks",
+              "description": "Marks and numbers identifying individual packages.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7102_3",
+              "title": "Shipping marks",
+              "description": "Marks and numbers identifying individual packages.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7102_4",
+              "title": "Shipping marks",
+              "description": "Marks and numbers identifying individual packages.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7102_5",
+              "title": "Shipping marks",
+              "description": "Marks and numbers identifying individual packages.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7102_6",
+              "title": "Shipping marks",
+              "description": "Marks and numbers identifying individual packages.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7102_7",
+              "title": "Shipping marks",
+              "description": "Marks and numbers identifying individual packages.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7102_8",
+              "title": "Shipping marks",
+              "description": "Marks and numbers identifying individual packages.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7102_9",
+              "title": "Shipping marks",
+              "description": "Marks and numbers identifying individual packages.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7102_10",
+              "title": "Shipping marks",
+              "description": "Marks and numbers identifying individual packages.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "8275",
+          "title": "Container/package status, coded",
+          "description": "Code to identify whether goods of separate description or comprising separate consignments are contained in the same external packaging or to indicate that a container or similar unit load device is empty.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_8275"
+        },
+        {
+          "id": "C827",
+          "title": "Type of marking",
+          "description": "Specification of the type of marking that reflects the method that was used and the conventions adhered to for marking (e.g. of packages).",
+          "composite": [
+            {
+              "id": "7511",
+              "title": "Type of marking, coded",
+              "description": "To specify the type of marking that reflects the method and the conventions adhered to for marking.",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        }
+      ]
+    },
+    "QTY": {
+      "title": "Quantity",
+      "description": "To specify a pertinent quantity.",
+      "fields": [
+        {
+          "id": "C186",
+          "title": "Quantity details",
+          "description": "Quantity information in a transaction, qualified when relevant.",
+          "req": true,
+          "composite": [
+            {
+              "id": "6063",
+              "title": "Quantity qualifier",
+              "description": "Code giving specific meaning to a quantity.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6063"
+            },
+            {
+              "id": "6060",
+              "title": "Quantity",
+              "description": "Numeric value of a quantity.",
+              "req": true,
+              "type": "R",
+              "max": 15
+            },
+            {
+              "id": "6411",
+              "title": "Measure unit qualifier",
+              "description": "Indication of the unit of measurement in which weight (mass), capacity, length, area, volume or other quantity is expressed.",
+              "notes": "See UN/ECE Recommendation 20.",
+              "type": "AN",
+              "max": 3
+            }
+          ]
+        }
+      ]
+    },
+    "GIN": {
+      "title": "Goods identity number",
+      "description": "To give specific identification numbers, either as single numbers or ranges.",
+      "fields": [
+        {
+          "id": "7405",
+          "title": "Identity number qualifier",
+          "description": "Code specifying the type/source of identity number.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_7405"
+        },
+        {
+          "id": "C208",
+          "title": "Identity number range",
+          "description": "Goods item identification numbers, start and end of consecutively numbered range.",
+          "req": true,
+          "composite": [
+            {
+              "id": "7402",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7402_2",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C208_2",
+          "title": "Identity number range",
+          "description": "Goods item identification numbers, start and end of consecutively numbered range.",
+          "composite": [
+            {
+              "id": "7402",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7402_2",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C208_3",
+          "title": "Identity number range",
+          "description": "Goods item identification numbers, start and end of consecutively numbered range.",
+          "composite": [
+            {
+              "id": "7402",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7402_2",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C208_4",
+          "title": "Identity number range",
+          "description": "Goods item identification numbers, start and end of consecutively numbered range.",
+          "composite": [
+            {
+              "id": "7402",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7402_2",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C208_5",
+          "title": "Identity number range",
+          "description": "Goods item identification numbers, start and end of consecutively numbered range.",
+          "composite": [
+            {
+              "id": "7402",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7402_2",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "LIN": {
+      "title": "Line item",
+      "description": "To identify a line item and configuration.",
+      "fields": [
+        {
+          "id": "1082",
+          "title": "Line item number",
+          "description": "Serial number designating each separate item within a series of articles.",
+          "type": "R",
+          "max": 6
+        },
+        {
+          "id": "1229",
+          "title": "Action request/notification, coded",
+          "description": "Code specifying the action to be taken or already taken.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_1229"
+        },
+        {
+          "id": "C212",
+          "title": "Item number identification",
+          "description": "Goods identification for a specified source.",
+          "composite": [
+            {
+              "id": "7140",
+              "title": "Item number",
+              "description": "A number allocated to a group or item.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7143",
+              "title": "Item number type, coded",
+              "description": "Identification of the type of item number.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7143"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        },
+        {
+          "id": "C829",
+          "title": "Sub-line information",
+          "description": "To provide an indication that a segment or segment group is used to contain sub-line or sub-line item information and to optionally enable the sub-line to be identified.",
+          "composite": [
+            {
+              "id": "5495",
+              "title": "Sub-line indicator, coded",
+              "description": "Indication that the segment and/or segment group is used for sub-line item information.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_5495"
+            },
+            {
+              "id": "1082",
+              "title": "Line item number",
+              "description": "Serial number designating each separate item within a series of articles.",
+              "type": "R",
+              "max": 6
+            }
+          ]
+        },
+        {
+          "id": "1222",
+          "title": "Configuration level",
+          "description": "Number indicating the level of an object which is in a hierarchy.",
+          "type": "R",
+          "max": 2
+        },
+        {
+          "id": "7083",
+          "title": "Configuration, coded",
+          "description": "Code indicating the status of the sub-line item in the configuration.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_7083"
+        }
+      ]
+    },
+    "PIA": {
+      "title": "Additional product id",
+      "description": "To specify additional or substitutional item identification codes.",
+      "fields": [
+        {
+          "id": "4347",
+          "title": "Product id. function qualifier",
+          "description": "Indication of the function of the product code.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4347"
+        },
+        {
+          "id": "C212",
+          "title": "Item number identification",
+          "description": "Goods identification for a specified source.",
+          "req": true,
+          "composite": [
+            {
+              "id": "7140",
+              "title": "Item number",
+              "description": "A number allocated to a group or item.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7143",
+              "title": "Item number type, coded",
+              "description": "Identification of the type of item number.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7143"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        },
+        {
+          "id": "C212_2",
+          "title": "Item number identification",
+          "description": "Goods identification for a specified source.",
+          "composite": [
+            {
+              "id": "7140",
+              "title": "Item number",
+              "description": "A number allocated to a group or item.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7143",
+              "title": "Item number type, coded",
+              "description": "Identification of the type of item number.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7143"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        },
+        {
+          "id": "C212_3",
+          "title": "Item number identification",
+          "description": "Goods identification for a specified source.",
+          "composite": [
+            {
+              "id": "7140",
+              "title": "Item number",
+              "description": "A number allocated to a group or item.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7143",
+              "title": "Item number type, coded",
+              "description": "Identification of the type of item number.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7143"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        },
+        {
+          "id": "C212_4",
+          "title": "Item number identification",
+          "description": "Goods identification for a specified source.",
+          "composite": [
+            {
+              "id": "7140",
+              "title": "Item number",
+              "description": "A number allocated to a group or item.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7143",
+              "title": "Item number type, coded",
+              "description": "Identification of the type of item number.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7143"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        },
+        {
+          "id": "C212_5",
+          "title": "Item number identification",
+          "description": "Goods identification for a specified source.",
+          "composite": [
+            {
+              "id": "7140",
+              "title": "Item number",
+              "description": "A number allocated to a group or item.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7143",
+              "title": "Item number type, coded",
+              "description": "Identification of the type of item number.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7143"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        }
+      ]
+    },
+    "IMD": {
+      "title": "Item description",
+      "description": "To describe an item in either an industry or free format.",
+      "fields": [
+        {
+          "id": "7077",
+          "title": "Item description type, coded",
+          "description": "Code indicating the format of a description.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_7077"
+        },
+        {
+          "id": "7081",
+          "title": "Item characteristic, coded",
+          "description": "Code specifying the item characteristic being described.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_7081"
+        },
+        {
+          "id": "C273",
+          "title": "Item description",
+          "description": "Description of an item.",
+          "composite": [
+            {
+              "id": "7009",
+              "title": "Item description identification",
+              "description": "Code from an industry code list which provides specific data about a product characteristic.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 17
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "7008",
+              "title": "Item description",
+              "description": "Plain language description of articles or products.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7008_2",
+              "title": "Item description",
+              "description": "Plain language description of articles or products.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3453",
+              "title": "Language, coded",
+              "description": "Code of language (ISO 639-1988).",
+              "notes": "Use ISO 639-1988.",
+              "type": "AN",
+              "max": 3
+            }
+          ]
+        },
+        {
+          "id": "7383",
+          "title": "Surface/layer indicator, coded",
+          "description": "Code indicating the surface or layer of a product that is being described.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_7383"
+        }
+      ]
+    },
+    "MEA": {
+      "title": "Measurements",
+      "description": "To specify physical measurements, including dimension tolerances, weights and counts.",
+      "fields": [
+        {
+          "id": "6311",
+          "title": "Measurement application qualifier",
+          "description": "Specification of the application of the physical measurement used.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_6311"
+        },
+        {
+          "id": "C502",
+          "title": "Measurement details",
+          "description": "Identification of measurement type.",
+          "composite": [
+            {
+              "id": "6313",
+              "title": "Measurement dimension, coded",
+              "description": "Specification of the type of dimension to be measured.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6313"
+            },
+            {
+              "id": "6321",
+              "title": "Measurement significance, coded",
+              "description": "Code specifying the significance of a measurement value.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6321"
+            },
+            {
+              "id": "6155",
+              "title": "Measurement attribute, coded",
+              "description": "Code used to specify non-discrete measurement values.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6155"
+            },
+            {
+              "id": "6154",
+              "title": "Measurement attribute",
+              "description": "To specify non-discrete measurement values.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "C174",
+          "title": "Value/range",
+          "description": "Measurement value and relevant minimum and maximum tolerances in that order.",
+          "composite": [
+            {
+              "id": "6411",
+              "title": "Measure unit qualifier",
+              "description": "Indication of the unit of measurement in which weight (mass), capacity, length, area, volume or other quantity is expressed.",
+              "notes": "See UN/ECE Recommendation 20.",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "6314",
+              "title": "Measurement value",
+              "description": "Value of the measured unit.",
+              "type": "R",
+              "max": 18
+            },
+            {
+              "id": "6162",
+              "title": "Range minimum",
+              "description": "Minimum of a range.",
+              "type": "R",
+              "max": 18
+            },
+            {
+              "id": "6152",
+              "title": "Range maximum",
+              "description": "Maximum of a range.",
+              "type": "R",
+              "max": 18
+            },
+            {
+              "id": "6432",
+              "title": "Significant digits",
+              "description": "To specify the number of significant digits.",
+              "type": "R",
+              "max": 2
+            }
+          ]
+        },
+        {
+          "id": "7383",
+          "title": "Surface/layer indicator, coded",
+          "description": "Code indicating the surface or layer of a product that is being described.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_7383"
+        }
+      ]
+    },
+    "ALI": {
+      "title": "Additional information",
+      "description": "To indicate that special conditions due to the origin, customs preference, fiscal or commercial factors are applicable.",
+      "fields": [
+        {
+          "id": "3239",
+          "title": "Country of origin, coded",
+          "description": "Country in which the goods have been produced or manufactured, according to criteria laid down for the purposes of application of the Customs tariff, of quantitative restrictions, or of any other measure related to trade.",
+          "notes": "See Country and currency codes (UNTDED) or ISO 3166 two alpha country code (Code set 3207).",
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "9213",
+          "title": "Type of duty regime, coded",
+          "description": "Identification of the statement of the full/preferential regime according to which duty is assessed.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_9213"
+        },
+        {
+          "id": "4183",
+          "title": "Special conditions, coded",
+          "description": "Indication of a specific condition.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4183"
+        },
+        {
+          "id": "4183_2",
+          "title": "Special conditions, coded",
+          "description": "Indication of a specific condition.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4183"
+        },
+        {
+          "id": "4183_3",
+          "title": "Special conditions, coded",
+          "description": "Indication of a specific condition.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4183"
+        },
+        {
+          "id": "4183_4",
+          "title": "Special conditions, coded",
+          "description": "Indication of a specific condition.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4183"
+        },
+        {
+          "id": "4183_5",
+          "title": "Special conditions, coded",
+          "description": "Indication of a specific condition.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4183"
+        }
+      ]
+    },
+    "INV": {
+      "title": "Inventory management related details",
+      "description": "To provide the different information related to the inventory management functions and needed to process properly the inventory movements and the inventory balances.",
+      "fields": [
+        {
+          "id": "4501",
+          "title": "Inventory movement direction, coded",
+          "description": "To specify the direction of inventory movement.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4501"
+        },
+        {
+          "id": "7491",
+          "title": "Type of inventory affected, coded",
+          "description": "To specify the type of inventory which is affected by an inventory movement or expressed in an inventory balance.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_7491"
+        },
+        {
+          "id": "4499",
+          "title": "Reason for inventory movement, coded",
+          "description": "To explain the reason for the inventory movement.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4499"
+        },
+        {
+          "id": "4503",
+          "title": "Inventory balance method, coded",
+          "description": "To specify the method used to establish an inventory balance.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4503"
+        },
+        {
+          "id": "C522",
+          "title": "Instruction",
+          "description": "To specify an instruction.",
+          "composite": [
+            {
+              "id": "4403",
+              "title": "Instruction qualifier",
+              "description": "Code giving specific meaning to the type of instructions.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_4403"
+            },
+            {
+              "id": "4401",
+              "title": "Instruction, coded",
+              "description": "Specification of an action to be taken by the receiver of the message.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_4401"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "4400",
+              "title": "Instruction",
+              "description": "Description of an instruction.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "STS": {
+      "title": "Status",
+      "description": "To specify the type of industry sector/application to which this segment refers, giving the status and status reason relevant to conducting business and/or services.",
+      "fields": [
+        {
+          "id": "C601",
+          "title": "Status type",
+          "description": "To specify the type of status in relation to an industry sector or business function.",
+          "composite": [
+            {
+              "id": "9015",
+              "title": "Status type, coded",
+              "description": "Code identifying the type of status event.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_9015"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        },
+        {
+          "id": "C555",
+          "title": "Status event",
+          "description": "To specify a status event.",
+          "composite": [
+            {
+              "id": "9011",
+              "title": "Status event, coded",
+              "description": "Code identifying a status event.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_9011"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "9010",
+              "title": "Status event",
+              "description": "Description of a status event.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C556",
+          "title": "Status reason",
+          "description": "To specify the reason behind a status event.",
+          "composite": [
+            {
+              "id": "9013",
+              "title": "Status reason, coded",
+              "description": "Code identifying the reason behind a status event.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_9013"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "9012",
+              "title": "Status reason",
+              "description": "Provides the reason behind a status event.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C556_2",
+          "title": "Status reason",
+          "description": "To specify the reason behind a status event.",
+          "composite": [
+            {
+              "id": "9013",
+              "title": "Status reason, coded",
+              "description": "Code identifying the reason behind a status event.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_9013"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "9012",
+              "title": "Status reason",
+              "description": "Provides the reason behind a status event.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C556_3",
+          "title": "Status reason",
+          "description": "To specify the reason behind a status event.",
+          "composite": [
+            {
+              "id": "9013",
+              "title": "Status reason, coded",
+              "description": "Code identifying the reason behind a status event.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_9013"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "9012",
+              "title": "Status reason",
+              "description": "Provides the reason behind a status event.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C556_4",
+          "title": "Status reason",
+          "description": "To specify the reason behind a status event.",
+          "composite": [
+            {
+              "id": "9013",
+              "title": "Status reason, coded",
+              "description": "Code identifying the reason behind a status event.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_9013"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "9012",
+              "title": "Status reason",
+              "description": "Provides the reason behind a status event.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C556_5",
+          "title": "Status reason",
+          "description": "To specify the reason behind a status event.",
+          "composite": [
+            {
+              "id": "9013",
+              "title": "Status reason, coded",
+              "description": "Code identifying the reason behind a status event.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_9013"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "9012",
+              "title": "Status reason",
+              "description": "Provides the reason behind a status event.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "PRI": {
+      "title": "Price details",
+      "description": "To specify price information.",
+      "fields": [
+        {
+          "id": "C509",
+          "title": "Price information",
+          "description": "Identification of price type, price and related details.",
+          "composite": [
+            {
+              "id": "5125",
+              "title": "Price qualifier",
+              "description": "Identification of a type of price.",
+              "notes": "Code set of 5387 may be used also.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_5125"
+            },
+            {
+              "id": "5118",
+              "title": "Price",
+              "description": "The monetary value associated with a purchase or sale of an article, product or service.",
+              "type": "R",
+              "max": 15
+            },
+            {
+              "id": "5375",
+              "title": "Price type, coded",
+              "description": "Code identifying the type of price of an item.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_5375"
+            },
+            {
+              "id": "5387",
+              "title": "Price type qualifier",
+              "description": "Code identifying pricing specification.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_5387"
+            },
+            {
+              "id": "5284",
+              "title": "Unit price basis",
+              "description": "Basis on which the unit price/rate applies.",
+              "type": "R",
+              "max": 9
+            },
+            {
+              "id": "6411",
+              "title": "Measure unit qualifier",
+              "description": "Indication of the unit of measurement in which weight (mass), capacity, length, area, volume or other quantity is expressed.",
+              "notes": "See UN/ECE Recommendation 20.",
+              "type": "AN",
+              "max": 3
+            }
+          ]
+        },
+        {
+          "id": "5213",
+          "title": "Sub-line price change, coded",
+          "description": "Code indicating disposition of the price change of a sub-line item.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_5213"
+        }
+      ]
+    },
+    "UNT": {
+      "title": "Message Trailer",
+      "description": "To end and check the completeness of a Message",
+      "fields": [
+        {
+          "id": "0074",
+          "title": "Number of segments in the message",
+          "description": "Control count including UNH and UNT",
+          "req": true,
+          "type": "R",
+          "max": 6
+        },
+        {
+          "id": "0062",
+          "title": "Message reference number",
+          "description": "Shall be identical to 0062 in UNH",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        }
+      ]
+    }
+  }
+}

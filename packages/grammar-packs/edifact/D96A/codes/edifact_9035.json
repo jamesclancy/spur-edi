@@ -1,0 +1,28 @@
+{
+  "code": "edifact_9035",
+  "name": "Qualification area, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Public administration sector"
+    },
+    "2": {
+      "meaning": "Agricultural sector"
+    },
+    "3": {
+      "meaning": "Automotive sector"
+    },
+    "4": {
+      "meaning": "Transport sector"
+    },
+    "5": {
+      "meaning": "Finance sector"
+    },
+    "6": {
+      "meaning": "Tourism sector"
+    },
+    "7": {
+      "meaning": "Construction sector"
+    }
+  }
+}

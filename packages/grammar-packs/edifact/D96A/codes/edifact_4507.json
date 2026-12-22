@@ -1,0 +1,34 @@
+{
+  "code": "edifact_4507",
+  "name": "Credit cover response, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Preliminary assessment"
+    },
+    "2": {
+      "meaning": "Approved"
+    },
+    "3": {
+      "meaning": "Not approved"
+    },
+    "4": {
+      "meaning": "Conditional approval"
+    },
+    "5": {
+      "meaning": "Partly approved"
+    },
+    "6": {
+      "meaning": "Still investigating"
+    },
+    "7": {
+      "meaning": "Open new account only"
+    },
+    "8": {
+      "meaning": "Cancellation"
+    },
+    "9": {
+      "meaning": "Reduction"
+    }
+  }
+}

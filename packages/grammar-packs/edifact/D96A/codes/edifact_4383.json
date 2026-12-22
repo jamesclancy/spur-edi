@@ -1,0 +1,121 @@
+{
+  "code": "edifact_4383",
+  "name": "Bank operation, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "ABX": {
+      "meaning": "Automated bills of exchange"
+    },
+    "BEX": {
+      "meaning": "Bills of exchange"
+    },
+    "BGI": {
+      "meaning": "Bankgiro"
+    },
+    "BKD": {
+      "meaning": "Bank draft"
+    },
+    "BKI": {
+      "meaning": "Bank initiated"
+    },
+    "CAL": {
+      "meaning": "Cash letter"
+    },
+    "CHG": {
+      "meaning": "Charges"
+    },
+    "CHI": {
+      "meaning": "Cheque international"
+    },
+    "CHN": {
+      "meaning": "Cheque national"
+    },
+    "CLR": {
+      "meaning": "Clearing"
+    },
+    "COL": {
+      "meaning": "Collection"
+    },
+    "COM": {
+      "meaning": "Commission"
+    },
+    "CON": {
+      "meaning": "Cash concentration"
+    },
+    "CPP": {
+      "meaning": "Cash payment by post"
+    },
+    "CUX": {
+      "meaning": "Currencies"
+    },
+    "DDT": {
+      "meaning": "Direct debit"
+    },
+    "DEP": {
+      "meaning": "Deposit cash operation"
+    },
+    "FEX": {
+      "meaning": "Foreign exchange"
+    },
+    "FGI": {
+      "meaning": "Free format giro"
+    },
+    "INT": {
+      "meaning": "Interest"
+    },
+    "LOC": {
+      "meaning": "Letter of credit"
+    },
+    "LOK": {
+      "meaning": "Lockbox"
+    },
+    "MSC": {
+      "meaning": "Miscellaneous"
+    },
+    "PAC": {
+      "meaning": "Payment card"
+    },
+    "PGI": {
+      "meaning": "Postgiro"
+    },
+    "POS": {
+      "meaning": "Point of sale"
+    },
+    "REC": {
+      "meaning": "Returned cheques"
+    },
+    "RET": {
+      "meaning": "Returned items"
+    },
+    "RGI": {
+      "meaning": "Reference giro"
+    },
+    "RTR": {
+      "meaning": "Returned transfers"
+    },
+    "SEC": {
+      "meaning": "Securities"
+    },
+    "STO": {
+      "meaning": "Standing order"
+    },
+    "TCK": {
+      "meaning": "Travellers cheque"
+    },
+    "TRF": {
+      "meaning": "Transfer"
+    },
+    "UGI": {
+      "meaning": "Urgent giro"
+    },
+    "VDA": {
+      "meaning": "Value date adjustment"
+    },
+    "WDL": {
+      "meaning": "Withdrawal cash operation"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

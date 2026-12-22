@@ -1,0 +1,112 @@
+{
+  "code": "edifact_4279",
+  "name": "Payment terms type qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Basic"
+    },
+    "2": {
+      "meaning": "End of month"
+    },
+    "3": {
+      "meaning": "Fixed date"
+    },
+    "4": {
+      "meaning": "Deferred"
+    },
+    "5": {
+      "meaning": "Discount not applicable"
+    },
+    "6": {
+      "meaning": "Mixed"
+    },
+    "7": {
+      "meaning": "Extended"
+    },
+    "8": {
+      "meaning": "Basic discount offered"
+    },
+    "9": {
+      "meaning": "Proximo"
+    },
+    "10": {
+      "meaning": "Instant"
+    },
+    "11": {
+      "meaning": "Elective"
+    },
+    "12": {
+      "meaning": "10 days after end of month"
+    },
+    "13": {
+      "meaning": "Seller to advise buyer"
+    },
+    "14": {
+      "meaning": "Paid against statement"
+    },
+    "15": {
+      "meaning": "No charge"
+    },
+    "16": {
+      "meaning": "Not yet defined"
+    },
+    "17": {
+      "meaning": "Ultimo"
+    },
+    "18": {
+      "meaning": "Previously agreed upon"
+    },
+    "20": {
+      "meaning": "Penalty terms"
+    },
+    "21": {
+      "meaning": "Payment by instalment"
+    },
+    "22": {
+      "meaning": "Discount"
+    },
+    "23": {
+      "meaning": "Available by sight payment"
+    },
+    "24": {
+      "meaning": "Available by deferred payment"
+    },
+    "25": {
+      "meaning": "Available by acceptance"
+    },
+    "26": {
+      "meaning": "Available by negotiation with any bank"
+    },
+    "27": {
+      "meaning": "Available by negotiation with any bank in ..."
+    },
+    "28": {
+      "meaning": "Available by negotiation by named bank"
+    },
+    "29": {
+      "meaning": "Available by negotiation"
+    },
+    "30": {
+      "meaning": "Adjustment payment"
+    },
+    "31": {
+      "meaning": "Late payment"
+    },
+    "32": {
+      "meaning": "Advanced payment"
+    },
+    "33": {
+      "meaning": "Payment by instalments according to progress (as agreed)"
+    },
+    "34": {
+      "meaning": "Payment by instalments according to progress (to be agreed)"
+    },
+    "35": {
+      "meaning": "Nonstandard"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

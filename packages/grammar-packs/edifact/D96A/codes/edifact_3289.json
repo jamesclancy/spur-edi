@@ -1,0 +1,10 @@
+{
+  "code": "edifact_3289",
+  "name": "Person characteristic qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Skin colour"
+    }
+  }
+}

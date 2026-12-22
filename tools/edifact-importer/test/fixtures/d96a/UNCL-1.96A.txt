@@ -1,0 +1,41 @@
+PART 5    UNITED NATIONS DIRECTORIES (invented fixture)
+
+1.   Code lists
+
+     Change indicators
+
+     a plus sign (+)    for an addition
+
+──────────────────────────────────────────────────────────────────────
+
+* 9001  Widget kind, coded
+
+  Desc: Code telling which kind of widget is meant.
+
+  Repr: an..3
+
+  Note: Invented codes for the importer tests.
+
+        A Small widget
+             A widget that fits in one hand.
+        B Large widget with a name that runs on and on until it
+          wraps
+             A widget that needs two hands.
+
+             It also has a second paragraph.
++      10 Spare widget
+#|     11 Broken widget
+
+──────────────────────────────────────────────────────────────────────
+
+  9004  Widget colour, coded
+
+  Desc: Colour of the widget, as a code.
+
+  Repr: a3
+
+      RED Red
+             The colour red.
+      BLU Blue
+
+──────────────────────────────────────────────────────────────────────

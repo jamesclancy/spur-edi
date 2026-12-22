@@ -1,0 +1,40 @@
+{
+  "code": "edifact_6145",
+  "name": "Dimension qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Gross dimensions"
+    },
+    "2": {
+      "meaning": "Package dimensions (incl. goods)"
+    },
+    "3": {
+      "meaning": "Pallet dimensions (excl.goods)"
+    },
+    "4": {
+      "meaning": "Pallet dimensions (incl.goods)"
+    },
+    "5": {
+      "meaning": "Off-standard dimension front"
+    },
+    "6": {
+      "meaning": "Off-standard dimension back"
+    },
+    "7": {
+      "meaning": "Off-standard dimension right"
+    },
+    "8": {
+      "meaning": "Off-standard dimension left"
+    },
+    "9": {
+      "meaning": "Off-standard dimension general"
+    },
+    "10": {
+      "meaning": "External equipment dimension"
+    },
+    "11": {
+      "meaning": "Internal equipment dimensions"
+    }
+  }
+}

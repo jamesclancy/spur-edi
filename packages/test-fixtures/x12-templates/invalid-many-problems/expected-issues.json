@@ -1,0 +1,127 @@
+[
+  {
+    "path": "/templateVersion",
+    "message": "Invalid input: expected 1",
+    "keyword": "invalid_value"
+  },
+  {
+    "path": "/transactionSet",
+    "message": "must be 3 upper-case letters or digits",
+    "keyword": "invalid_format"
+  },
+  {
+    "path": "/messageType",
+    "message": "must be letters, digits, \"_\", \".\" or \"-\"",
+    "keyword": "invalid_format"
+  },
+  {
+    "path": "/x12Version",
+    "message": "Invalid option: expected one of \"00401\"|\"00501\"",
+    "keyword": "invalid_value"
+  },
+  {
+    "path": "/seeAlso/0",
+    "message": "must be an absolute URI",
+    "keyword": "invalid_format"
+  },
+  {
+    "path": "/segments/ZAA/elements/4/usage",
+    "message": "Invalid option: expected one of \"required\"|\"recommended\"|\"optional\"|\"not-used\"",
+    "keyword": "invalid_value"
+  },
+  {
+    "path": "/segments/ZAA/elements/4/repeat",
+    "message": "Too small: expected number to be >=1",
+    "keyword": "too_small"
+  },
+  {
+    "path": "/segments/ZAA/elements/6/id",
+    "message": "must be letters, digits, \"_\" or \"-\"",
+    "keyword": "invalid_format"
+  },
+  {
+    "path": "/segments/ZAB/elements",
+    "message": "Too small: expected array to have >=1 items",
+    "keyword": "too_small"
+  },
+  {
+    "path": "/colour",
+    "message": "unknown property \"colour\"",
+    "keyword": "unrecognized_keys"
+  },
+  {
+    "path": "/segments/ZAA/elements/0/max",
+    "message": "must be greater than or equal to min",
+    "keyword": "maxAtLeastMin"
+  },
+  {
+    "path": "/segments/ZAA/elements/1/format",
+    "message": "applies to DT and TM elements only",
+    "keyword": "format"
+  },
+  {
+    "path": "/segments/ZAA/elements/2/format",
+    "message": "\"CCYYQQ\" is outside CCYY, YY, MM, DD, HH, mm, SS and literals",
+    "keyword": "format"
+  },
+  {
+    "path": "/segments/ZAA/elements/3/type",
+    "message": "is required on an element without composite",
+    "keyword": "required"
+  },
+  {
+    "path": "/segments/ZAA/elements/5/type",
+    "message": "must not be set on a composite element",
+    "keyword": "composite"
+  },
+  {
+    "path": "/segments/ZAA/elements/5/min",
+    "message": "must not be set on a composite element",
+    "keyword": "composite"
+  },
+  {
+    "path": "/segments/ZAA/elements/5/max",
+    "message": "must not be set on a composite element",
+    "keyword": "composite"
+  },
+  {
+    "path": "/segments/ZAA/elements/5/format",
+    "message": "must not be set on a composite element",
+    "keyword": "composite"
+  },
+  {
+    "path": "/segments/ZAA/elements/5/codes",
+    "message": "must not be set on a composite element",
+    "keyword": "composite"
+  },
+  {
+    "path": "/segments/ZAA/elements/6/type",
+    "message": "is required on an element without composite",
+    "keyword": "required"
+  },
+  {
+    "path": "/structure/0",
+    "message": "must name a segment or a loop, not both",
+    "keyword": "structureNode"
+  },
+  {
+    "path": "/structure/1/max",
+    "message": "must be greater than or equal to min",
+    "keyword": "maxAtLeastMin"
+  },
+  {
+    "path": "/structure/2/children",
+    "message": "is required on a loop",
+    "keyword": "required"
+  },
+  {
+    "path": "/structure/3/children",
+    "message": "only a loop has children",
+    "keyword": "structureNode"
+  },
+  {
+    "path": "/structure/4",
+    "message": "must name a segment or a loop",
+    "keyword": "structureNode"
+  }
+]

@@ -1,0 +1,40 @@
+2.   Service code list
+
+     Change indicators
+
+     a plus sign (+)    for an addition
+
+──────────────────────────────────────────────────────────────────────
+
+  0051  Controlling agency
+
+  Desc: Code naming the agency in charge of a message type.
+
+  Repr: an..2
+
+   UN     Invented agency
+             Agency used by the fixture messages.
+
+──────────────────────────────────────────────────────────────────────
+
+* 0065  Message type identifier
+
+  Desc: Code naming a type of message.
+
+  Repr: an..6
+
+   ZZTEST Invented test message
+   ZZMINI Invented small message
+
+──────────────────────────────────────────────────────────────────────
+
+  0081  Section identification
+
+  Desc: Code naming a section of a message.
+
+  Repr: a1
+
+   D      Header and detail split
+   S      Detail and summary split
+
+──────────────────────────────────────────────────────────────────────

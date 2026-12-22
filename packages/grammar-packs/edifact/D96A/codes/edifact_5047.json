@@ -1,0 +1,28 @@
+{
+  "code": "edifact_5047",
+  "name": "Contribution qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Normal"
+    },
+    "2": {
+      "meaning": "Special"
+    },
+    "3": {
+      "meaning": "Reversal"
+    },
+    "4": {
+      "meaning": "Back payment"
+    },
+    "5": {
+      "meaning": "Advanced payment"
+    },
+    "6": {
+      "meaning": "Ceasing contributions"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

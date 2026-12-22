@@ -1,0 +1,101 @@
+                              UN/EDIFACT
+
+                         DRAFT RECOMMENDATION
+
+                        Invented test message
+
+----------------------------------------------------------------------
+Fixture text written for the importer tests; not a UNECE message.
+----------------------------------------------------------------------
+
+                                            Message Type : ZZTEST
+                                            Version      : D
+                                            Release      : 96A
+                                            Contr. Agency: UN
+                                            Revision     : 1
+
+                               CONTENTS
+
+                        Invented test message
+
+0.   INTRODUCTION
+
+1.   SCOPE
+
+     1.1   Functional definition
+
+0.     INTRODUCTION
+
+       This fixture exercises the message parser.
+
+1.     SCOPE
+
+1.1    Functional Definition
+
+       A message for counting widgets between two invented
+       parties.
+
+       It has a second paragraph.
+
+1.2    Field of Application
+
+       Tests only.
+
+4.     MESSAGE DEFINITION
+
+4.1    Data Segment Clarification
+
+       General text that belongs to no entry.
+
+4.1.1  Header section
+
+0010 | UNH, Message header
+       A service segment starting the message.
+
+0020   Segment group 1:  WGT-NTE-SG2-
+                         SG3
+       A group of segments describing one widget.
+
+0030   WGT, Widget details
+       A segment naming the widget.
+
+0050      Segment group 2: NTE
+       Notes on the widget.
+
+4.1.2  Detail section
+
+0080   UNS, Section control
+       Splits detail and summary.
+
+4.2    Data segment index (alphabetical sequence)
+
+       NTE   Note
+
+4.3    Message structure
+
+4.3.1  Segment table
+
+Pos    Tag Name                                      S   R
+
+           HEADER SECTION
+
+0010   UNH Message header                            M   1
+0020 *     ───── Segment group 1  ────────────────── M   99──────────┐
+0030   WGT Widget details                            M   1           │
+0040 + NTE Note                                      C   9           │
+                                                                     │
+0050       ───── Segment group 2  ────────────────── C   5──────────┐│
+0060   NTE Note                                      M   1──────────┘│
+                                                                     │
+0065       ───── Segment group 3  ────────────────── C   2──────────┐│
+0066   WGT Widget details with an unusually long name M  1          ││
+                                                                    ││
+0067       ───── Segment group 4  ────────────────── C   3─────────┐││
+0068   NTE Note                                      M   1─────────┴┴┘
+
+           SUMMARY SECTION
+
+0080   UNS Section control                           M   1
+0090   UNT Message trailer                           M   1
+
+1229 A note after the table that starts with digits.

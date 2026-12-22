@@ -1,0 +1,682 @@
+{
+  "code": "edifact_6313",
+  "name": "Measurement dimension, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "A": {
+      "meaning": "Consolidated weight"
+    },
+    "AAA": {
+      "meaning": "Unit net weight"
+    },
+    "AAB": {
+      "meaning": "Unit gross weight"
+    },
+    "AAC": {
+      "meaning": "Total net weight"
+    },
+    "AAD": {
+      "meaning": "Total gross weight"
+    },
+    "AAE": {
+      "meaning": "Item gross weight"
+    },
+    "AAF": {
+      "meaning": "Net net weight"
+    },
+    "AAG": {
+      "meaning": "Gross weight (item level)"
+    },
+    "AAH": {
+      "meaning": "Customs line item measurement"
+    },
+    "AAI": {
+      "meaning": "Visa quantity"
+    },
+    "AAL": {
+      "meaning": "Net weight"
+    },
+    "AAM": {
+      "meaning": "Gross tonnage of the vessel"
+    },
+    "AAN": {
+      "meaning": "Net tonnage of the vessel"
+    },
+    "AAO": {
+      "meaning": "Humidity"
+    },
+    "AAP": {
+      "meaning": "Voltage"
+    },
+    "AAQ": {
+      "meaning": "Power consumption"
+    },
+    "AAR": {
+      "meaning": "Heat dissipation"
+    },
+    "AAS": {
+      "meaning": "Air flow"
+    },
+    "AAT": {
+      "meaning": "Shock impact"
+    },
+    "AAU": {
+      "meaning": "Operative temperature"
+    },
+    "AAV": {
+      "meaning": "Non operative temperature"
+    },
+    "AAW": {
+      "meaning": "Gross volume"
+    },
+    "AAX": {
+      "meaning": "Net volume"
+    },
+    "AAY": {
+      "meaning": "Water content"
+    },
+    "AAZ": {
+      "meaning": "Tensile stress"
+    },
+    "ABA": {
+      "meaning": "Fibrosity"
+    },
+    "ABB": {
+      "meaning": "Gauge length"
+    },
+    "ABC": {
+      "meaning": "Radius"
+    },
+    "ABD": {
+      "meaning": "Straightness"
+    },
+    "ABE": {
+      "meaning": "Strain"
+    },
+    "ABF": {
+      "meaning": "Test piece dimensions"
+    },
+    "ABG": {
+      "meaning": "Average reading"
+    },
+    "ABH": {
+      "meaning": "External dimension"
+    },
+    "ABI": {
+      "meaning": "Internal dimension"
+    },
+    "ABJ": {
+      "meaning": "Volume"
+    },
+    "ABK": {
+      "meaning": "Loading meter"
+    },
+    "ABL": {
+      "meaning": "Retail container dimension"
+    },
+    "ABM": {
+      "meaning": "Retail container size"
+    },
+    "ABN": {
+      "meaning": "Other US Government agency application"
+    },
+    "ABO": {
+      "meaning": "Measurement"
+    },
+    "ABQ": {
+      "meaning": "Percentage of alcohol (by volume)"
+    },
+    "ABR": {
+      "meaning": "Dimensions total weight"
+    },
+    "ABS": {
+      "meaning": "Item weight"
+    },
+    "ABU": {
+      "meaning": "Licence (quantity deducted)"
+    },
+    "ABV": {
+      "meaning": "Cargo loaded"
+    },
+    "ABW": {
+      "meaning": "Cargo discharged"
+    },
+    "ABX": {
+      "meaning": "Weight of conveyance"
+    },
+    "ABY": {
+      "meaning": "Conveyance summer dead weight"
+    },
+    "ABZ": {
+      "meaning": "Containerized cargo on vessel's weight"
+    },
+    "ACA": {
+      "meaning": "Non-containerized cargo on vessel's weight"
+    },
+    "ACB": {
+      "meaning": "1st specified tariff quantity"
+    },
+    "ACC": {
+      "meaning": "2nd specified tariff quantity"
+    },
+    "ACD": {
+      "meaning": "3rd specified tariff quantity"
+    },
+    "ACE": {
+      "meaning": "Weight ascertained"
+    },
+    "ACF": {
+      "meaning": "Chemistry"
+    },
+    "ACG": {
+      "meaning": "Chargeable weight"
+    },
+    "ACH": {
+      "meaning": "Core notch dimensions"
+    },
+    "ACI": {
+      "meaning": "Core size"
+    },
+    "ACJ": {
+      "meaning": "Decision result value"
+    },
+    "ACK": {
+      "meaning": "Dimensional tolerance"
+    },
+    "ACL": {
+      "meaning": "Discrete measurement value"
+    },
+    "ACM": {
+      "meaning": "Dimension used in price extension"
+    },
+    "ACN": {
+      "meaning": "Estimated gross weight"
+    },
+    "ACO": {
+      "meaning": "Environmental conditions"
+    },
+    "ACP": {
+      "meaning": "Estimated volume"
+    },
+    "ACQ": {
+      "meaning": "Footage"
+    },
+    "ACR": {
+      "meaning": "Interpolated value"
+    },
+    "ACS": {
+      "meaning": "Vessel overall length"
+    },
+    "ACT": {
+      "meaning": "Limited coil measurement"
+    },
+    "ACU": {
+      "meaning": "Lift limitation"
+    },
+    "ACV": {
+      "meaning": "Loading meters"
+    },
+    "ACW": {
+      "meaning": "Number of axles"
+    },
+    "ACX": {
+      "meaning": "Payload"
+    },
+    "ACY": {
+      "meaning": "Parting cut (sawcut)"
+    },
+    "ACZ": {
+      "meaning": "Physical dimensions"
+    },
+    "ADA": {
+      "meaning": "Package limitations"
+    },
+    "ADB": {
+      "meaning": "Platform limitation"
+    },
+    "ADC": {
+      "meaning": "Receiving facility limitations"
+    },
+    "ADD": {
+      "meaning": "Property specification"
+    },
+    "ADE": {
+      "meaning": "Shipping tolerance"
+    },
+    "ADF": {
+      "meaning": "Shade"
+    },
+    "ADG": {
+      "meaning": "Storage limitation"
+    },
+    "ADH": {
+      "meaning": "Surface roughness"
+    },
+    "ADI": {
+      "meaning": "Surface treatment"
+    },
+    "ADJ": {
+      "meaning": "Surface"
+    },
+    "ADK": {
+      "meaning": "Specification value"
+    },
+    "ADL": {
+      "meaning": "Transportation equipment limitations"
+    },
+    "ADM": {
+      "meaning": "Test result"
+    },
+    "ADN": {
+      "meaning": "Time used in price extension"
+    },
+    "ADO": {
+      "meaning": "Observed value"
+    },
+    "ADP": {
+      "meaning": "True value"
+    },
+    "ADQ": {
+      "meaning": "Weight used in price extension"
+    },
+    "ADR": {
+      "meaning": "Start position in the length"
+    },
+    "ADS": {
+      "meaning": "End position in the length"
+    },
+    "ADT": {
+      "meaning": "Start position in the width"
+    },
+    "ADU": {
+      "meaning": "End position in the width"
+    },
+    "ADV": {
+      "meaning": "Start position in the thickness"
+    },
+    "ADW": {
+      "meaning": "End position in the thickness"
+    },
+    "ADX": {
+      "meaning": "Transport container actual filling weight"
+    },
+    "ADY": {
+      "meaning": "Transport container maximum capacity"
+    },
+    "ADZ": {
+      "meaning": "Declared net weight"
+    },
+    "AEA": {
+      "meaning": "Loading height"
+    },
+    "AEB": {
+      "meaning": "Stacking height"
+    },
+    "AEC": {
+      "meaning": "Calculated weight"
+    },
+    "AED": {
+      "meaning": "Ferrite"
+    },
+    "AEE": {
+      "meaning": "Impurity"
+    },
+    "AEF": {
+      "meaning": "Grain size"
+    },
+    "AEG": {
+      "meaning": "Lanthanides"
+    },
+    "AEH": {
+      "meaning": "Elasticity"
+    },
+    "AF": {
+      "meaning": "Angle of bend"
+    },
+    "B": {
+      "meaning": "Billed weight"
+    },
+    "BL": {
+      "meaning": "Breaking load"
+    },
+    "BND": {
+      "meaning": "Bands"
+    },
+    "BR": {
+      "meaning": "Brightness"
+    },
+    "BRA": {
+      "meaning": "Brakes"
+    },
+    "BRE": {
+      "meaning": "Break"
+    },
+    "BS": {
+      "meaning": "Breaking strength"
+    },
+    "BSW": {
+      "meaning": "Breaking strength wet"
+    },
+    "BW": {
+      "meaning": "Basis weight"
+    },
+    "CHN": {
+      "meaning": "Change"
+    },
+    "CM": {
+      "meaning": "Color"
+    },
+    "CT": {
+      "meaning": "Contents of package"
+    },
+    "CV": {
+      "meaning": "Commercial weight"
+    },
+    "CZ": {
+      "meaning": "Core length"
+    },
+    "D": {
+      "meaning": "Destination weight agreement"
+    },
+    "DI": {
+      "meaning": "Diameter"
+    },
+    "DL": {
+      "meaning": "Delta value L"
+    },
+    "DN": {
+      "meaning": "Density"
+    },
+    "DP": {
+      "meaning": "Depth"
+    },
+    "DR": {
+      "meaning": "Denier"
+    },
+    "DS": {
+      "meaning": "Distance between points"
+    },
+    "DW": {
+      "meaning": "Width, boxcar door"
+    },
+    "E": {
+      "meaning": "Estimated new weight"
+    },
+    "EA": {
+      "meaning": "Elongation"
+    },
+    "F": {
+      "meaning": "Deficit weight"
+    },
+    "FI": {
+      "meaning": "Filament count"
+    },
+    "FL": {
+      "meaning": "Longitudinal flatness"
+    },
+    "FN": {
+      "meaning": "Flatness"
+    },
+    "FV": {
+      "meaning": "Transverse flatness"
+    },
+    "G": {
+      "meaning": "Gross weight"
+    },
+    "GG": {
+      "meaning": "Gauge"
+    },
+    "GW": {
+      "meaning": "Gross weight, maximum"
+    },
+    "HF": {
+      "meaning": "Hardness"
+    },
+    "HM": {
+      "meaning": "Height, maximum"
+    },
+    "HT": {
+      "meaning": "Height dimension"
+    },
+    "IB": {
+      "meaning": "Impact energy"
+    },
+    "ID": {
+      "meaning": "Inside diameter"
+    },
+    "L": {
+      "meaning": "Legal weight"
+    },
+    "LM": {
+      "meaning": "Length, maximum"
+    },
+    "LN": {
+      "meaning": "Length dimension"
+    },
+    "LND": {
+      "meaning": "Lost end"
+    },
+    "M": {
+      "meaning": "Minimum weight"
+    },
+    "MO": {
+      "meaning": "Moisture"
+    },
+    "MW": {
+      "meaning": "Maximum weight"
+    },
+    "N": {
+      "meaning": "Actual net weight"
+    },
+    "OD": {
+      "meaning": "Outside diameter"
+    },
+    "PRS": {
+      "meaning": "Pre stretch"
+    },
+    "PTN": {
+      "meaning": "Per tonne"
+    },
+    "RA": {
+      "meaning": "Relative humidity"
+    },
+    "RF": {
+      "meaning": "Resistivity"
+    },
+    "RJ": {
+      "meaning": "Rockwell C"
+    },
+    "RMW": {
+      "meaning": "Ream weight"
+    },
+    "RP": {
+      "meaning": "Reduction of area"
+    },
+    "RUN": {
+      "meaning": "Run (process)"
+    },
+    "RY": {
+      "meaning": "Ratio"
+    },
+    "SQ": {
+      "meaning": "Shipped quantity"
+    },
+    "T": {
+      "meaning": "Tare weight"
+    },
+    "TC": {
+      "meaning": "Temperature"
+    },
+    "TH": {
+      "meaning": "Thickness"
+    },
+    "TN": {
+      "meaning": "Time period"
+    },
+    "TT": {
+      "meaning": "Time"
+    },
+    "U": {
+      "meaning": "Weight per unit"
+    },
+    "VH": {
+      "meaning": "Height, van door"
+    },
+    "VW": {
+      "meaning": "Width, van door"
+    },
+    "WA": {
+      "meaning": "Weight per unit of area"
+    },
+    "WD": {
+      "meaning": "Width dimension"
+    },
+    "WM": {
+      "meaning": "Width, maximum"
+    },
+    "WT": {
+      "meaning": "Weight"
+    },
+    "WU": {
+      "meaning": "Weight per unit of length"
+    },
+    "XH": {
+      "meaning": "Side height, flat bed with removable sides"
+    },
+    "XQ": {
+      "meaning": "Squareness"
+    },
+    "XZ": {
+      "meaning": "Spool size"
+    },
+    "YS": {
+      "meaning": "Yield stress"
+    },
+    "ZAL": {
+      "meaning": "Aluminium"
+    },
+    "ZAS": {
+      "meaning": "Arsenic"
+    },
+    "ZB": {
+      "meaning": "Boron"
+    },
+    "ZBI": {
+      "meaning": "Bismuth"
+    },
+    "ZC": {
+      "meaning": "Carbon"
+    },
+    "ZCA": {
+      "meaning": "Calcium"
+    },
+    "ZCB": {
+      "meaning": "Columbium"
+    },
+    "ZCE": {
+      "meaning": "Cerium"
+    },
+    "ZCL": {
+      "meaning": "Chlorine"
+    },
+    "ZCO": {
+      "meaning": "Cobalt"
+    },
+    "ZCR": {
+      "meaning": "Chromium"
+    },
+    "ZCU": {
+      "meaning": "Copper"
+    },
+    "ZFE": {
+      "meaning": "Iron"
+    },
+    "ZFS": {
+      "meaning": "Iron plus silicon"
+    },
+    "ZGE": {
+      "meaning": "Germanium"
+    },
+    "ZH": {
+      "meaning": "Hydrogen"
+    },
+    "ZK": {
+      "meaning": "Potassium"
+    },
+    "ZMG": {
+      "meaning": "Magnesium"
+    },
+    "ZMN": {
+      "meaning": "Manganese"
+    },
+    "ZMO": {
+      "meaning": "Molybdenum"
+    },
+    "ZN": {
+      "meaning": "Nitrogen"
+    },
+    "ZNA": {
+      "meaning": "Sodium"
+    },
+    "ZNB": {
+      "meaning": "Niobium"
+    },
+    "ZNI": {
+      "meaning": "Nickel"
+    },
+    "ZO": {
+      "meaning": "Oxygen"
+    },
+    "ZP": {
+      "meaning": "Phosphorus"
+    },
+    "ZPB": {
+      "meaning": "Lead"
+    },
+    "ZS": {
+      "meaning": "Sulphur"
+    },
+    "ZSB": {
+      "meaning": "Antimony"
+    },
+    "ZSE": {
+      "meaning": "Selenium"
+    },
+    "ZSI": {
+      "meaning": "Silicon"
+    },
+    "ZSL": {
+      "meaning": "Silicium oxyd"
+    },
+    "ZSN": {
+      "meaning": "Tin"
+    },
+    "ZTA": {
+      "meaning": "Tantalium"
+    },
+    "ZTE": {
+      "meaning": "Tellurium"
+    },
+    "ZTI": {
+      "meaning": "Titanium"
+    },
+    "ZV": {
+      "meaning": "Vanadium"
+    },
+    "ZW": {
+      "meaning": "Tungsten"
+    },
+    "ZWA": {
+      "meaning": "Waste content"
+    },
+    "ZZN": {
+      "meaning": "Zinc"
+    },
+    "ZZR": {
+      "meaning": "Zirconium"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

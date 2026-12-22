@@ -1,0 +1,76 @@
+{
+  "code": "edifact_7073",
+  "name": "Packaging terms and conditions, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Packaging cost paid by supplier"
+    },
+    "2": {
+      "meaning": "Packaging cost paid by recipient"
+    },
+    "3": {
+      "meaning": "Packaging cost not charged (returnable)"
+    },
+    "4": {
+      "meaning": "Buyer's"
+    },
+    "5": {
+      "meaning": "Carrier's durable"
+    },
+    "6": {
+      "meaning": "Carrier's expendable"
+    },
+    "7": {
+      "meaning": "Seller's durable"
+    },
+    "8": {
+      "meaning": "Seller's expendable"
+    },
+    "9": {
+      "meaning": "Special purpose buyer's durable"
+    },
+    "10": {
+      "meaning": "Special purpose buyer's expendable"
+    },
+    "11": {
+      "meaning": "Multiple usage buyer's durable"
+    },
+    "12": {
+      "meaning": "Multiple usage seller's durable"
+    },
+    "13": {
+      "meaning": "Not packed"
+    },
+    "14": {
+      "meaning": "Special purpose seller's durable"
+    },
+    "15": {
+      "meaning": "Export quality"
+    },
+    "16": {
+      "meaning": "Domestic quality"
+    },
+    "17": {
+      "meaning": "Packaging included in price"
+    },
+    "18": {
+      "meaning": "Packaging costs split"
+    },
+    "19": {
+      "meaning": "Packaging costs invoiced separately"
+    },
+    "20": {
+      "meaning": "Nil packaging costs"
+    },
+    "21": {
+      "meaning": "Nil packaging costs if packaging returned"
+    },
+    "22": {
+      "meaning": "Return chargeable"
+    },
+    "23": {
+      "meaning": "Chargeable, two thirds of paid amount with credit note on return of loaned  package"
+    }
+  }
+}

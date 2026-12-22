@@ -129,6 +129,9 @@ catalogs:
     clsx:
       specifier: 2.1.1
       version: 2.1.1
+    cmdk:
+      specifier: 1.1.1
+      version: 1.1.1
     dataloader:
       specifier: 2.2.3
       version: 2.2.3
@@ -201,6 +204,9 @@ catalogs:
     react-dom:
       specifier: 19.2.9
       version: 19.2.9
+    react-hook-form:
+      specifier: 7.94.0
+      version: 7.94.0
     saxes:
       specifier: 6.0.0
       version: 6.0.0
@@ -374,6 +380,9 @@ importers:
       '@xyflow/react':
         specifier: 'catalog:'
         version: 13.1.0(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      cmdk:
+        specifier: 'catalog:'
+        version: 1.1.1(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
       iron-session:
         specifier: 'catalog:'
         version: 9.1.1
@@ -395,6 +404,9 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.2.9(react@19.2.9)
+      react-hook-form:
+        specifier: 'catalog:'
+        version: 7.94.0(@types/react@19.2.18)(react@19.2.9)
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
@@ -420,6 +432,9 @@ importers:
       '@spur/api':
         specifier: workspace:*
         version: link:../api
+      '@spur/channels':
+        specifier: workspace:*
+        version: link:../../packages/channels
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
@@ -807,6 +822,9 @@ importers:
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
       '@spur/tsconfig':
         specifier: workspace:*
@@ -814,6 +832,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.1.2(vitest@5.1.2)
+      fast-check:
+        specifier: 'catalog:'
+        version: 5.0.1
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
@@ -829,6 +850,9 @@ importers:
       '@spur/edi-core':
         specifier: workspace:*
         version: link:../edi-core
+      '@spur/edifact-importer':
+        specifier: workspace:*
+        version: link:../../tools/edifact-importer
       '@spur/grammar':
         specifier: workspace:*
         version: link:../grammar
@@ -1040,6 +1064,9 @@ importers:
       radix-ui:
         specifier: 'catalog:'
         version: 1.9.1(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      react-hook-form:
+        specifier: 'catalog:'
+        version: 7.94.0(@types/react@19.2.18)(react@19.2.9)
       tailwind-merge:
         specifier: 'catalog:'
         version: 3.7.3
@@ -1074,6 +1101,37 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.2.9(react@19.2.9)
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@24.19.5)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.4.5(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+
+  tools/edifact-importer:
+    dependencies:
+      '@spur/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@spur/edi-core':
+        specifier: workspace:*
+        version: link:../../packages/edi-core
+      '@spur/grammar':
+        specifier: workspace:*
+        version: link:../../packages/grammar
+      '@spur/tsconfig':
+        specifier: workspace:*
+        version: link:../../packages/tsconfig
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.5
+      '@vitest/coverage-v8':
+        specifier: 'catalog:'
+        version: 5.1.2(vitest@5.1.2)
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
@@ -4167,6 +4225,12 @@ packages:
     resolution: {integrity: sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==}
     engines: {node: '>=6'}
 
+  cmdk@1.1.1:
+    resolution: {integrity: sha512-Vsv7kFaXm+ptHDMZ7izaRsP70GgrW9NBNGswt9OZaVBLlE0SNpDq8eu/VGXyF9r7M0azK3Wy7OlYXsuyYLFzHg==}
+    peerDependencies:
+      react: ^18 || ^19 || ^19.0.0-rc
+      react-dom: ^18 || ^19 || ^19.0.0-rc
+
   color-convert@2.0.1:
     resolution: {integrity: sha512-RRECPsj7iu/xb5oKYcsFHSppFNnsj/52OVTRKb4zP5onXwVF3zVmmToNcOfGC+CRDpfK/U584fMg38ZHCaElKQ==}
     engines: {node: '>=7.0.0'}
@@ -5330,6 +5394,16 @@ packages:
     resolution: {integrity: sha512-YceU74W21fXEHszKBLj16MY0CmvpFKOs60iVrIyW/cCgOPsZJNaB6GVJEtIUqt6AG6EjzKLui5lPRrxAeS328Q==}
     peerDependencies:
       react: ^19.2.9
+
+  react-hook-form@7.94.0:
+    resolution: {integrity: sha512-ebG11u+E3Lu652Gvm5aoX6UjUnbXttjXfdUWMPYnrw8qzEnYHvicgruSyX0ITOxhKABm6Mzaswbe568ZUzDvEA==}
+    engines: {node: '>=18.0.0'}
+    peerDependencies:
+      '@types/react': '*'
+      react: ^16.8.0 || ^17 || ^18 || ^19
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
 
   react-is@17.0.2:
     resolution: {integrity: sha512-w2GsyukL62IJnlaff/nRegPQR94C/XXamvMWmSHRJ4y7Ts/4ocGRmTHvOs8PSE6pB3dWOrD/nueuU5sduBsQ4w==}
@@ -9037,6 +9111,18 @@ snapshots:
 
   clsx@2.1.1: {}
 
+  cmdk@1.1.1(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9):
+    dependencies:
+      '@radix-ui/react-compose-refs': 1.1.7(@types/react@19.2.18)(react@19.2.9)
+      '@radix-ui/react-dialog': 1.3.6(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      '@radix-ui/react-id': 1.1.7(@types/react@19.2.18)(react@19.2.9)
+      '@radix-ui/react-primitive': 2.2.4(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      react: 19.2.9
+      react-dom: 19.2.9(react@19.2.9)
+    transitivePeerDependencies:
+      - '@types/react'
+      - '@types/react-dom'
+
   color-convert@2.0.1:
     dependencies:
       color-name: 1.1.4
@@ -10156,6 +10242,12 @@ snapshots:
     dependencies:
       react: 19.2.9
       scheduler: 0.27.0
+
+  react-hook-form@7.94.0(@types/react@19.2.18)(react@19.2.9):
+    dependencies:
+      react: 19.2.9
+    optionalDependencies:
+      '@types/react': 19.2.18
 
   react-is@17.0.2: {}
 

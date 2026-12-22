@@ -1,0 +1,46 @@
+{
+  "code": "edifact_9353",
+  "name": "Government procedure, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Already customs cleared in the importing country"
+    },
+    "2": {
+      "meaning": "Documents requirements completed"
+    },
+    "3": {
+      "meaning": "Documents required"
+    },
+    "4": {
+      "meaning": "Inspection arrangements completed"
+    },
+    "5": {
+      "meaning": "Inspection arrangements required"
+    },
+    "6": {
+      "meaning": "No customs procedure"
+    },
+    "7": {
+      "meaning": "Safety arrangements completed"
+    },
+    "8": {
+      "meaning": "Safety arrangements required"
+    },
+    "9": {
+      "meaning": "Security arrangements required"
+    },
+    "10": {
+      "meaning": "Storage arrangements completed"
+    },
+    "11": {
+      "meaning": "Storage arrangements required"
+    },
+    "12": {
+      "meaning": "Transport arrangements completed"
+    },
+    "13": {
+      "meaning": "Transport arrangements required"
+    }
+  }
+}

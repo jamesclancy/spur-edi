@@ -1,0 +1,133 @@
+{
+  "code": "edifact_6155",
+  "name": "Measurement attribute, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Clear"
+    },
+    "2": {
+      "meaning": "Hazy"
+    },
+    "3": {
+      "meaning": "Excess"
+    },
+    "4": {
+      "meaning": "Some"
+    },
+    "5": {
+      "meaning": "Undetectable"
+    },
+    "6": {
+      "meaning": "Trace"
+    },
+    "7": {
+      "meaning": "Yes"
+    },
+    "8": {
+      "meaning": "Closed"
+    },
+    "9": {
+      "meaning": "Passed"
+    },
+    "10": {
+      "meaning": "Present"
+    },
+    "11": {
+      "meaning": "Gel"
+    },
+    "12": {
+      "meaning": "OK"
+    },
+    "13": {
+      "meaning": "Slight"
+    },
+    "14": {
+      "meaning": "No Good"
+    },
+    "15": {
+      "meaning": "Marginal"
+    },
+    "16": {
+      "meaning": "Nil"
+    },
+    "18": {
+      "meaning": "Open"
+    },
+    "19": {
+      "meaning": "Free"
+    },
+    "20": {
+      "meaning": "No"
+    },
+    "21": {
+      "meaning": "Checked"
+    },
+    "22": {
+      "meaning": "Fail"
+    },
+    "23": {
+      "meaning": "Absent"
+    },
+    "24": {
+      "meaning": "Good"
+    },
+    "25": {
+      "meaning": "Fair"
+    },
+    "26": {
+      "meaning": "Poor"
+    },
+    "27": {
+      "meaning": "Excellent"
+    },
+    "28": {
+      "meaning": "Bright"
+    },
+    "29": {
+      "meaning": "To be determined"
+    },
+    "32": {
+      "meaning": "Conditional, free"
+    },
+    "33": {
+      "meaning": "Balance"
+    },
+    "34": {
+      "meaning": "Complete"
+    },
+    "35": {
+      "meaning": "Low"
+    },
+    "36": {
+      "meaning": "Not applicable"
+    },
+    "37": {
+      "meaning": "Not determined"
+    },
+    "38": {
+      "meaning": "Negligible"
+    },
+    "39": {
+      "meaning": "Moderate"
+    },
+    "40": {
+      "meaning": "Appreciable"
+    },
+    "41": {
+      "meaning": "Not available"
+    },
+    "42": {
+      "meaning": "Uncontrolled temperature"
+    },
+    "43": {
+      "meaning": "Chilled"
+    },
+    "44": {
+      "meaning": "Frozen"
+    },
+    "45": {
+      "meaning": "Temperature controlled"
+    }
+  }
+}

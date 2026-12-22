@@ -1,0 +1,16 @@
+{
+  "code": "edifact_8323",
+  "name": "Transport movement, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Export"
+    },
+    "2": {
+      "meaning": "Import"
+    },
+    "3": {
+      "meaning": "Transit"
+    }
+  }
+}

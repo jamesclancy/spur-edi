@@ -1,0 +1,13 @@
+{
+  "code": "edifact_4501",
+  "name": "Inventory movement direction, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Movement out of inventory"
+    },
+    "2": {
+      "meaning": "Movement into inventory"
+    }
+  }
+}

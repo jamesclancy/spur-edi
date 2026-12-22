@@ -1,0 +1,28 @@
+{
+  "code": "edifact_3403",
+  "name": "Name type, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Maiden name"
+    },
+    "2": {
+      "meaning": "Marital name"
+    },
+    "3": {
+      "meaning": "Used name"
+    },
+    "4": {
+      "meaning": "Call name"
+    },
+    "5": {
+      "meaning": "Official name"
+    },
+    "7": {
+      "meaning": "Pseudonym"
+    },
+    "8": {
+      "meaning": "Alias"
+    }
+  }
+}

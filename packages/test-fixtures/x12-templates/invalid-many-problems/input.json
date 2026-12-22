@@ -1,0 +1,40 @@
+{
+  "templateVersion": 2,
+  "transactionSet": "zz9",
+  "messageType": "ZZ DEMO",
+  "version": 1,
+  "x12Version": "00601",
+  "title": "Broken demo",
+  "colour": "red",
+  "structure": [
+    {"segment": "ZAA", "loop": "ZAA_LOOP", "children": [{"segment": "ZAA"}]},
+    {"segment": "ZAA", "min": 2},
+    {"loop": "ZAB_LOOP"},
+    {"segment": "ZAA", "children": [{"segment": "ZAA"}]},
+    {}
+  ],
+  "segments": {
+    "ZAA": {
+      "title": "Invented",
+      "elements": [
+        {"id": "ZAA01", "type": "AN", "min": 5, "max": 2},
+        {"id": "ZAA02", "type": "AN", "format": "CCYYMMDD"},
+        {"id": "ZAA03", "type": "DT", "format": "CCYYQQ"},
+        {"id": "ZAA04"},
+        {"id": "ZAA05", "type": "DT", "repeat": 0, "usage": "maybe"},
+        {
+          "id": "ZAA06",
+          "composite": [{"id": "ZAA06-01", "type": "AN", "max": 10}],
+          "type": "AN",
+          "min": 1,
+          "max": 3,
+          "format": "CCYY",
+          "codes": "x"
+        },
+        {"id": "Z A"}
+      ]
+    },
+    "ZAB": {"elements": []}
+  },
+  "seeAlso": ["not a uri"]
+}

@@ -1,0 +1,37 @@
+{
+  "code": "edifact_3285",
+  "name": "Recipient of the instruction identification",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Applicant's bank"
+    },
+    "2": {
+      "meaning": "Issuing bank"
+    },
+    "3": {
+      "meaning": "Beneficiary's bank"
+    },
+    "4": {
+      "meaning": "Beneficiary"
+    },
+    "5": {
+      "meaning": "Contact party 1"
+    },
+    "6": {
+      "meaning": "Contact party 2"
+    },
+    "7": {
+      "meaning": "Contact party 3"
+    },
+    "8": {
+      "meaning": "Contact party 4"
+    },
+    "9": {
+      "meaning": "Contact bank 1"
+    },
+    "10": {
+      "meaning": "Contact bank 2"
+    }
+  }
+}
