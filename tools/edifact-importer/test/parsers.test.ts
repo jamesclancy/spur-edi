@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cutAtSentence,
+  Describer,
   decodeCp437,
   fieldShape,
   joinParagraphs,
+  MAX_DESCRIPTION,
   parseCodeListDirectory,
   parseCompositeDirectory,
   parseElementDirectory,
@@ -45,6 +48,38 @@ describe('directory text helpers', () => {
     expect(fieldShape(parseRepresentation('a3'))).toEqual({ type: 'A', min: 3, max: 3 });
     expect(fieldShape(parseRepresentation('n..15'))).toEqual({ type: 'R', max: 15 });
     expect(() => parseRepresentation('x..3')).toThrow(/unknown EDIFACT representation/);
+  });
+});
+
+describe('AC7 descriptions up to 4,000 characters', () => {
+  it('WP-111 AC7 REQ-GRM-015 cuts long text at the last sentence boundary that fits', () => {
+    const sentence = 'This sentence is exactly forty-four chars. ';
+    const long = sentence.repeat(100);
+    const cut = cutAtSentence(long);
+    expect(cut.length).toBeLessThanOrEqual(MAX_DESCRIPTION);
+    expect(cut.endsWith('chars.')).toBe(true);
+    expect(long.startsWith(cut)).toBe(true);
+    expect(cutAtSentence('short. text')).toBe('short. text');
+    expect(cutAtSentence('One. Two three four', 12)).toBe('One.');
+    expect(cutAtSentence('no sentence end at all here', 12)).toBe('no sentence');
+    expect(cutAtSentence('abcdefghijklmnop', 5)).toBe('abcde');
+    expect(cutAtSentence('Ends right here. More', 16)).toBe('Ends right here.');
+  });
+
+  it('WP-111 AC7 REQ-GRM-015 records each cut entry once, sorted by kind and id', () => {
+    const describer = new Describer(10);
+    expect(describer.describe('element', '9002', 'Short.')).toBe('Short.');
+    expect(describer.describe('segment', 'WGT', 'First one. Second one.')).toBe('First one.');
+    describer.describe('element', '9005', 'A long text. That goes on.');
+    describer.describe('element', '9001', 'A long text. That goes on.');
+    describer.describe('element', '9001', 'A long text. That goes on.');
+    expect(describer.describe('element', '9003', undefined)).toBeUndefined();
+    expect(describer.describe('element', '9003', '')).toBeUndefined();
+    expect(describer.cut()).toEqual([
+      { kind: 'element', id: '9001', length: 26 },
+      { kind: 'element', id: '9005', length: 26 },
+      { kind: 'segment', id: 'WGT', length: 22 },
+    ]);
   });
 });
 
