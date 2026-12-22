@@ -2,8 +2,8 @@ import { defineConfig, mergeConfig } from 'vitest/config';
 import { spurTestConfig } from '../../vitest.shared.ts';
 
 // Unit tests for the server-side shell logic, pure screen logic and the monitoring libraries;
-// component tests (.tsx) set `@vitest-environment happy-dom` themselves. Screens are covered end
-// to end by Playwright (e2e/).
+// component tests (.tsx) set `@vitest-environment happy-dom` themselves (config screens, grammars,
+// monitoring). Screens are covered end to end by Playwright (e2e/).
 export default mergeConfig(
   spurTestConfig({ coverageThreshold: 80 }),
   defineConfig({
