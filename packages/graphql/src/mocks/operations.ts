@@ -20,6 +20,8 @@ export interface MockOperation {
 const from = '2026-12-21T00:00:00Z';
 const to = '2026-12-21T23:59:59Z';
 const uploadKey = 'uploads/mock/sample.edi';
+/** A config-bundle staging key of the first fixture tenant (Q-073), as the resolvers require. */
+const bundleKey = `t/${I.tenant[0]}/uploads/config_bundle/01940000-0000-7000-8000-00000000c0de`;
 const [, globex, initech] = I.partner;
 const counterKey = `ctl:edifact:unb:${globex}`;
 
@@ -116,8 +118,11 @@ const MUTATION_ARGS: Record<string, Record<string, unknown>> = {
   resendArtifacts: { ids: [I.artifact[4]], channelId: I.channel[2] },
   discardArtifacts: { ids: [I.artifact[5]], reason: 'Duplicate file' },
   exportConfig: { scope: { all: true } },
-  previewConfigImport: { uploadKey },
-  applyConfigImport: { uploadKey, expectedDiffHash: mockImportPreview(uploadKey).diffHash },
+  previewConfigImport: { uploadKey: bundleKey },
+  applyConfigImport: {
+    uploadKey: bundleKey,
+    expectedDiffHash: mockImportPreview(bundleKey).diffHash,
+  },
   inviteUser: { email: 'otto@acme.example', role: 'VIEWER' },
   setRole: { userId: I.user[1], role: 'DEVELOPER' },
   createApiKey: { name: 'CLI', scopes: ['viewer'] },
