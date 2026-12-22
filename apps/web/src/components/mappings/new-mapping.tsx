@@ -16,10 +16,12 @@ import type { Editype } from '../../gql/graphql';
 import { SaveMappingDraftMutation } from '../../lib/mappings/documents';
 import type { UserErrorLike } from '../../lib/mappings/markers';
 import { mappingSkeleton } from '../../lib/mappings/types';
+import { EDITYPES } from '../../lib/routing-forms';
 import { clientQuery } from '../client-graphql';
 import { useTenant } from '../providers';
 
-const EDITYPES = ['EDIFACT', 'X12', 'XML', 'JSON', 'CSV', 'FIXED'] as const satisfies Editype[];
+// Raw payloads have no grammar, so a mapping cannot read or write them.
+const MAPPING_EDITYPES = EDITYPES.filter((e) => e !== 'RAW');
 
 const select = 'h-9 rounded border border-border bg-bg px-2 text-sm';
 
@@ -92,7 +94,7 @@ export function NewMapping() {
         {label}
       </label>
       <select id={`${id}-${name}`} name={name} defaultValue={initial} className={select}>
-        {EDITYPES.map((e) => (
+        {MAPPING_EDITYPES.map((e) => (
           <option key={e} value={e}>
             {e.toLowerCase()}
           </option>

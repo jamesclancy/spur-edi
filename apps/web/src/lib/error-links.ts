@@ -6,9 +6,12 @@ import { configItemHref, mappingVersionHref } from './config-paths';
 // (CR-020); without one the link falls back to `details.mappingId`. Bulk actions name a failing
 // id by `UserError.field = ["ids", "<index>"]` (REQ-API-004, Q-139); an id or `ids.<index>` in
 // the field is accepted too.
+/** A source line number, as error details and studio links carry it. */
+export const lineNumberSchema = z.number().int().positive();
+
 const mappingDetails = z.object({
   mappingId: z.string().min(1).optional(),
-  line: z.number().int().positive().optional(),
+  line: lineNumberSchema.optional(),
 });
 
 export interface MappingErrorArtifact {

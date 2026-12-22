@@ -189,6 +189,9 @@ describe('WP-528 links (AC5)', () => {
     expect(readStudioLink({ line: '12', version: '3' })).toEqual({ line: 12, version: 3 });
     expect(readStudioLink({ line: '0', version: 'x' })).toEqual({});
     expect(readStudioLink({ line: ['7', '8'] })).toEqual({ line: 7 });
+    expect(readStudioLink({ line: '-1', version: 'abc12' })).toEqual({});
+    expect(readStudioLink({ line: '1.5', version: '1234567890' })).toEqual({});
+    expect(readStudioLink({ line: '007' })).toEqual({ line: 7 });
   });
 
   it('CR-020 a known version opens read-only, the draft number opens the draft', () => {

@@ -446,8 +446,9 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
                 Usage warnings
               </h3>
               <ul className="mt-1 flex flex-col gap-1 text-sm">
-                {warnings.map((w) => (
-                  <li key={`${w.code} ${w.path ?? ''}`}>
+                {warnings.map((w, i) => (
+                  // Two warnings may share a code and lack a path; the report order is stable.
+                  <li key={`${i} ${w.code} ${w.path ?? w.fieldAddr ?? ''}`}>
                     <span className="font-mono">{w.path ?? w.fieldAddr ?? ''}</span>: {w.message}{' '}
                     <span className="text-fg-muted">({w.code})</span>
                   </li>

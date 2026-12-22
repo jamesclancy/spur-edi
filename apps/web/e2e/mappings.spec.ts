@@ -568,6 +568,41 @@ test('REQ-WEB-007 the history pane works by keyboard only', async ({ page }) => 
   await expect(page.getByRole('button', { name: 'Save draft' })).toBeEnabled();
 });
 
+test('REQ-WEB-007 the New mapping dialog works by keyboard only', async ({ page }) => {
+  await page.goto('/t/acme/config/mappings');
+  const trigger = page.getByRole('button', { name: 'New mapping' });
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'New mapping' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Code')).toBeFocused();
+  // Escape closes it and gives focus back to the trigger.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByLabel('Code')).toBeFocused();
+  await page.keyboard.type(`KEY-${RUN}`);
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByLabel('Name')).toBeFocused();
+  await page.keyboard.type('Keyboard mapping');
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByLabel('From editype')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByLabel('From message type')).toBeFocused();
+  await page.keyboard.type('ORDERS_D96A');
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByLabel('To editype')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByLabel('To message type')).toBeFocused();
+  await page.keyboard.type('acme_order_v1');
+  // Enter in a field submits the form.
+  await page.keyboard.press('Enter');
+  await page.waitForURL(/\/config\/mappings\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Keyboard mapping' })).toBeVisible();
+});
+
 // Last: publishing removes the mock mapping's draft (later saves create a new one).
 test('REQ-SCR-011 an admin publishes a failing draft with an override reason', async ({ page }) => {
   const seen = await mockStudio(page);

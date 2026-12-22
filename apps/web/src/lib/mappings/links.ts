@@ -1,15 +1,23 @@
 // Links into the mapping studio (WP-528, CR-020, WP-507 Errors screen):
 // `/config/mappings/[id]?line=<n>` and `?version=<n>&line=<n>`.
+import { z } from 'zod';
+import { lineNumberSchema } from '../error-links';
 
 export interface StudioLink {
   line?: number;
   version?: number;
 }
 
+/** A search param holding a positive integer (at most 9 digits), validated as error links do. */
+const paramSchema = z
+  .string()
+  .regex(/^[0-9]{1,9}$/)
+  .transform(Number)
+  .pipe(lineNumberSchema);
+
 const positive = (v: string | string[] | undefined): number | undefined => {
-  const text = Array.isArray(v) ? v[0] : v;
-  if (text === undefined || !/^[1-9][0-9]{0,8}$/.test(text)) return undefined;
-  return Number(text);
+  const parsed = paramSchema.safeParse(Array.isArray(v) ? v[0] : v);
+  return parsed.success ? parsed.data : undefined;
 };
 
 /** `line` and `version` from the URL's search params; anything but a positive integer is ignored. */
