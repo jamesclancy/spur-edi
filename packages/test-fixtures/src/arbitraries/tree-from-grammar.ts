@@ -39,6 +39,11 @@ export interface TreeFromGrammarOptions {
    * (fixed-width) treat edge spaces as padding, so their suites turn this off.
    */
   readonly edgeSpaces?: boolean;
+  /**
+   * Whether `N` and `R` values may carry a leading minus. Default true; fixed-width suites turn it
+   * off, since a zero-padded column puts the sign after the padding.
+   */
+  readonly signed?: boolean;
   /** Fields of these records come from the given arbitraries (envelope segments, for example). */
   readonly records?: Readonly<Record<string, fc.Arbitrary<GeneratedFields>>>;
 }
@@ -47,6 +52,7 @@ const PRINTABLE_ASCII = Array.from({ length: 0x7f - 0x20 }, (_, i) =>
   String.fromCharCode(0x20 + i),
 ).join('');
 const UNOA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,-()/=\'+:?!"%&*;<>';
+const CONTROLS = '\t\n\r';
 const LATIN1_EXTRA = 'ÄÖÜäöüßéèñçÅø£§°';
 const UNICODE_EXTRA = `${LATIN1_EXTRA}€ŁŒΩЖ中文日本語✓`;
 
@@ -57,13 +63,15 @@ const UNICODE_EXTRA = `${LATIN1_EXTRA}€ŁŒΩЖ中文日本語✓`;
 export function alphabetFor(grammar: EffectiveGrammar): string {
   const charset = (grammar.grammar.syntax?.charset ?? '').toUpperCase().replace(/[_-]/g, '');
   if (charset === 'UNOA') return UNOA;
+  // JSON and XML escape control characters, so tab, line feed and carriage return are fair game.
+  const controls = ['json', 'xml'].includes(grammar.grammar.editype) ? CONTROLS : '';
   if (charset === 'UTF8' || charset === 'UNOW' || charset === 'UNOY') {
-    return PRINTABLE_ASCII + UNICODE_EXTRA;
+    return PRINTABLE_ASCII + UNICODE_EXTRA + controls;
   }
   if (charset === 'ISO88591' || charset === 'LATIN1' || charset === 'UNOC') {
-    return PRINTABLE_ASCII + LATIN1_EXTRA;
+    return PRINTABLE_ASCII + LATIN1_EXTRA + controls;
   }
-  return PRINTABLE_ASCII;
+  return PRINTABLE_ASCII + controls;
 }
 
 interface Settings {
@@ -73,6 +81,7 @@ interface Settings {
   readonly alphabet: readonly string[];
   readonly letters: readonly string[];
   readonly edgeSpaces: boolean;
+  readonly signed: boolean;
 }
 
 /**
@@ -92,6 +101,7 @@ export function treeFromGrammar(
     alphabet,
     letters: alphabet.filter((ch) => !/\d/.test(ch)),
     edgeSpaces: options.edgeSpaces ?? true,
+    signed: options.signed ?? true,
   };
   const records = new Map<string, fc.Arbitrary<GeneratedFields>>();
   const recordArb = (id: string): fc.Arbitrary<GeneratedFields> => {
@@ -247,9 +257,9 @@ function simpleValue(field: SubField, type: FieldType, settings: Settings): fc.A
   switch (type) {
     case 'N':
       // `N` with implied decimals is an integer in the tree; decimals only change how it reads.
-      return digits(min, max);
+      return sign(digits(min, max), settings);
     case 'R':
-      return decimal(min, max, field.decimals);
+      return sign(decimal(min, max, field.decimals), settings);
     case 'DT':
       return dateTime(field.format ?? 'CCYYMMDD');
     case 'TM':
@@ -261,6 +271,14 @@ function simpleValue(field: SubField, type: FieldType, settings: Settings): fc.A
     default:
       return text(settings.alphabet, min, max, settings.edgeSpaces);
   }
+}
+
+/** A leading minus on some non-zero values, when the settings allow signs. */
+function sign(value: fc.Arbitrary<string>, settings: Settings): fc.Arbitrary<string> {
+  if (!settings.signed) return value;
+  return fc
+    .tuple(fc.boolean(), value)
+    .map(([negative, v]) => (negative && /[1-9]/.test(v) ? `-${v}` : v));
 }
 
 /** Digit strings of `min` to `max` digits, the first one non-zero. */

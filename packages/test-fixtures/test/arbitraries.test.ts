@@ -174,9 +174,9 @@ describe('WP-112 treeFromGrammar', () => {
       fc.property(treeFromGrammar(grammar), (tree) => {
         const f = tree.c?.[0]?.f ?? {};
         expect(Array.isArray(f.refs)).toBe(true);
-        expect(f.fixed2).toMatch(/^(0|[1-9]\d*)\.\d{2}$/);
-        expect(f.free).toMatch(/^(0|[1-9]\d*)(\.\d*[1-9])?$/);
-        expect(f.whole).toMatch(/^[1-9]\d*$/);
+        expect(f.fixed2).toMatch(/^-?(0|[1-9]\d*)\.\d{2}$/);
+        expect(f.free).toMatch(/^-?(0|[1-9]\d*)(\.\d*[1-9])?$/);
+        expect(f.whole).toMatch(/^-?[1-9]\d*$/);
         expect(f.letters).not.toMatch(/\d/);
         expect(f.stamp).toMatch(/^([01]\d|2[0-3])[0-5]\d$/);
         expect(f.day).toMatch(/^(19[5-9]\d|20\d\d)(0[1-9]|1[0-2])(0[1-9]|1\d|2[0-8])$/);
@@ -186,6 +186,27 @@ describe('WP-112 treeFromGrammar', () => {
       }),
       { numRuns: 200 },
     );
+  });
+
+  it('REQ-GRM-006 signs some numbers unless told not to, and never signs zero', async () => {
+    const grammar = compile(sample('json'));
+    const quantities = (trees: GeneratedNode[]) =>
+      trees.flatMap((t) => (t.c ?? []).flatMap((n) => n.c ?? [])).map((n) => String(n.f.quantity));
+    const signed = quantities(await fc.sample(treeFromGrammar(grammar), { numRuns: 200, seed: 3 }));
+    expect(signed.some((q) => q.startsWith('-'))).toBe(true);
+    expect(signed.filter((q) => /^-0(\.0*)?$/.test(q))).toEqual([]);
+    const unsigned = quantities(
+      await fc.sample(treeFromGrammar(grammar, { signed: false }), { numRuns: 200, seed: 3 }),
+    );
+    expect(unsigned.some((q) => q.startsWith('-'))).toBe(false);
+  });
+
+  it('REQ-GRM-007 adds tab, line feed and carriage return to JSON and XML text only', () => {
+    for (const editype of ['json', 'xml'])
+      expect(alphabetFor(compile(sample(editype)))).toContain('\r');
+    for (const editype of ['csv', 'edifact', 'fixed', 'x12']) {
+      expect(alphabetFor(compile(sample(editype)))).not.toMatch(/[\t\n\r]/);
+    }
   });
 
   it('REQ-GRM-006 replays the same trees for the same seed', async () => {

@@ -58,7 +58,7 @@ const SUITES: readonly Suite[] = [
   { editype: 'csv' },
   { editype: 'edifact', options: { records: edifactRecords }, fill: fillEdifactCounts },
   // Fixed-width values are padded, so edge spaces would read back as padding.
-  { editype: 'fixed', options: { edgeSpaces: false } },
+  { editype: 'fixed', options: { edgeSpaces: false, signed: false } },
   { editype: 'json' },
   { editype: 'x12', options: { records: x12Records }, fill: fillX12Counts },
   { editype: 'xml' },
