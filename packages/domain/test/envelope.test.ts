@@ -6,6 +6,7 @@ import {
   resolveEnvelopeSettings,
   x12EnvelopeSettingsSchema,
 } from '../src/config/envelope.ts';
+import { findSecretKeys } from '../src/config/secrets.ts';
 
 const X12 = {
   editype: 'x12',
@@ -141,5 +142,142 @@ describe('resolveEnvelopeSettings', () => {
     expect(() => resolveEnvelopeSettings(null, undefined, null)).toThrow(
       expect.objectContaining({ code: 'CONFIG_INVALID' }),
     );
+  });
+});
+
+/** Every optional UNB and UNG element REQ-ENV-002 names, set (Q-172, Q-173, Q-199). */
+const EDIFACT_FULL = {
+  ...EDIFACT,
+  syntaxVersion: '4',
+  sender: { id: '5412345000013', qualifier: '14', routing: 'REVROUTE01' },
+  recipient: { id: '4012345000094', qualifier: '14', routing: 'ROUTE01' },
+  recipientReferenceRef: 'secret://partners/acme/unb-s005',
+  recipientReferenceQualifier: 'AA',
+  processingPriority: 'A',
+  acknowledgementRequest: true,
+  agreementId: 'AGREEMENT-2026',
+  groups: {
+    sender: { id: 'SPUR' },
+    recipient: { id: 'ACME', qualifier: 'ZZ' },
+    applicationPasswordRef: 'secret://partners/acme/ung-0058',
+  },
+  repetitionSeparator: '^',
+} as const;
+
+describe('EDIFACT optional envelope elements', () => {
+  it('REQ-ENV-002 REQ-DB-006 Q-173 existing profiles stay valid and every new field validates', () => {
+    expect(completeEnvelopeSettingsSchema.parse(EDIFACT)).toEqual(EDIFACT);
+    expect(completeEnvelopeSettingsSchema.parse(EDIFACT_FULL)).toEqual(EDIFACT_FULL);
+    expect(envelopeProfileSettingsSchema.parse(EDIFACT_FULL)).toEqual(EDIFACT_FULL);
+    for (const [key, value] of Object.entries(EDIFACT_FULL)) {
+      expect(envelopeProfileSettingsSchema.parse({ editype: 'edifact', [key]: value })).toEqual({
+        editype: 'edifact',
+        [key]: value,
+      });
+    }
+  });
+
+  it.each([
+    ['repetitionSeparator', '^^'],
+    ['repetitionSeparator', ''],
+    ['recipientReferenceQualifier', 'ABC'],
+    ['processingPriority', 'AB'],
+    ['processingPriority', '1'],
+    ['acknowledgementRequest', '1'],
+    ['agreementId', 'A'.repeat(36)],
+    ['recipientReferenceRef', ''],
+    ['sender', { id: 'X', routing: 'R'.repeat(15) }],
+    ['recipient', { id: 'X', routing: '' }],
+    ['groups', { sender: { id: 'S', routing: 'R' }, recipient: { id: 'R' } }],
+  ])('REQ-ENV-002 Q-173 rejects %s %j', (key, value) => {
+    expect(completeEnvelopeSettingsSchema.safeParse({ ...EDIFACT, [key]: value }).success).toBe(
+      false,
+    );
+  });
+
+  it('REQ-DB-006 Q-199 refuses password values and accepts the Ref keys', () => {
+    for (const settings of [
+      { ...EDIFACT, recipientPassword: 'hunter2' },
+      { ...EDIFACT, groups: { ...EDIFACT.groups, applicationPassword: 'hunter2' } },
+    ]) {
+      // The secret-key check flags the key; the strict schema refuses it as unknown first.
+      expect(findSecretKeys(settings)).toHaveLength(1);
+      for (const schema of [envelopeProfileSettingsSchema, completeEnvelopeSettingsSchema]) {
+        const result = schema.safeParse(settings);
+        expect(result.success).toBe(false);
+        expect(JSON.stringify(result.error?.issues)).not.toContain('hunter2');
+      }
+    }
+    expect(findSecretKeys(EDIFACT_FULL)).toEqual([]);
+    expect(
+      envelopeProfileSettingsSchema.safeParse({
+        editype: 'edifact',
+        recipientReferenceRef: 'secret://a',
+        groups: EDIFACT_FULL.groups,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('REQ-ENV-005 Q-173 inherits each new field key by key', () => {
+    /** A partner value for each new field, different from EDIFACT_FULL's. */
+    const partner = {
+      repetitionSeparator: '!',
+      sender: { id: 'P', routing: 'PR' },
+      recipient: { id: 'Q', routing: 'QR' },
+      recipientReferenceRef: 'secret://partner',
+      recipientReferenceQualifier: 'BB',
+      processingPriority: 'Z',
+      acknowledgementRequest: false,
+      agreementId: 'PARTNER',
+      groups: { sender: { id: 'P' }, recipient: { id: 'Q' }, applicationPasswordRef: 'secret://p' },
+    } as const;
+    const pick = (settings: object, key: string): unknown =>
+      (settings as Record<string, unknown>)[key];
+    for (const key of Object.keys(partner) as (keyof typeof partner)[]) {
+      const value = EDIFACT_FULL[key];
+      // From the tenant default, through layers that leave it out.
+      expect(
+        pick(
+          resolveEnvelopeSettings({ ...EDIFACT, [key]: value }, { editype: 'edifact' }, null),
+          key,
+        ),
+      ).toEqual(value);
+      // From the editype default over the tenant default.
+      expect(
+        pick(
+          resolveEnvelopeSettings(
+            EDIFACT,
+            { editype: 'edifact', [key]: value },
+            {
+              editype: 'edifact',
+              testIndicator: true,
+            },
+          ),
+          key,
+        ),
+      ).toEqual(value);
+      // The partner override wins.
+      expect(
+        pick(
+          resolveEnvelopeSettings(
+            { ...EDIFACT, [key]: value },
+            { editype: 'edifact', [key]: value },
+            { editype: 'edifact', [key]: partner[key] },
+          ),
+          key,
+        ),
+      ).toEqual(partner[key]);
+    }
+    const resolved = resolveEnvelopeSettings(
+      { ...EDIFACT, processingPriority: 'A', agreementId: 'TENANT' },
+      { editype: 'edifact', agreementId: 'EDITYPE', acknowledgementRequest: true },
+      { editype: 'edifact', processingPriority: 'B' },
+    );
+    expect(resolved).toMatchObject({
+      processingPriority: 'B',
+      agreementId: 'EDITYPE',
+      acknowledgementRequest: true,
+    });
+    expect(completeEnvelopeSettingsSchema.safeParse(resolved).success).toBe(true);
   });
 });
