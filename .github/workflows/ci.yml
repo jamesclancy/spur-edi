@@ -1,6 +1,6 @@
 # Section 17 PR gates: 1 typecheck and lint, 2 unit tests, 4 contract checks and
 # 5 license allowlist (all in `pnpm verify`), 6 osv-scanner, 7 commit checks; plus the
-# G0 local stack job (WP-002).
+# G0 local stack job (WP-002) and the integration tests, one runner per package.
 name: ci
 
 on:
@@ -97,13 +97,16 @@ jobs:
       - name: Fail on high or critical findings without an exception
         run: node tools/repo-checks/src/cli/osv-gate.ts osv-results.json
 
-  # WP-002 and section 17 G0: the local stack boots and every service is healthy within
-  # 2 minutes. Pulling about 3 GB of images is too slow for every PR, so the job runs on
+  # Pulling about 3 GB of images is too slow for every PR, so the local stack job runs on
   # pushes to main and on PRs that change the stack, its health tool, or the lockfile.
-  stack:
-    name: local stack
+  # The integration tests run on every PR. This job decides the first and lists the
+  # packages that have integration tests, so each one gets its own runner.
+  stack-plan:
+    name: stack plan
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    outputs:
+      run: ${{ steps.changes.outputs.run }}
+      packages: ${{ steps.packages.outputs.packages }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -123,28 +126,96 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No stack changes; skipping."
           fi
-      - if: steps.changes.outputs.run == 'true'
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - if: steps.changes.outputs.run == 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: List packages with integration tests
+        id: packages
+        run: |
+          node -e '
+            const { execFileSync } = require("node:child_process");
+            const { readFileSync } = require("node:fs");
+            const names = execFileSync("git", ["ls-files", "*package.json"], { encoding: "utf8" })
+              .split("\n")
+              // The root package.json runs every package through turbo; skip it.
+              .filter((file) => file && file !== "package.json")
+              .map((file) => JSON.parse(readFileSync(file, "utf8")))
+              .filter((pkg) => pkg.name && pkg.scripts?.["test:int"])
+              .map((pkg) => pkg.name)
+              .sort();
+            console.log(`packages=${JSON.stringify(names)}`);
+          ' >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  # WP-002 and section 17 G0: the local stack boots and every service is healthy within
+  # 2 minutes.
+  stack:
+    name: local stack
+    needs: stack-plan
+    if: needs.stack-plan.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
-      - if: steps.changes.outputs.run == 'true'
-        run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
       - name: Pull images (not timed; AC1 starts with images pulled)
-        if: steps.changes.outputs.run == 'true'
         run: docker compose -f docker/compose.yaml pull --quiet
       - name: Stack up and healthy within 2 minutes
-        if: steps.changes.outputs.run == 'true'
         timeout-minutes: 2
         run: pnpm stack:up && pnpm stack:health
       - name: Show container logs on failure
-        if: failure() && steps.changes.outputs.run == 'true'
+        if: failure()
         run: docker compose -f docker/compose.yaml logs --no-color --tail 200
       - name: Stack down
-        if: always() && steps.changes.outputs.run == 'true'
+        if: always()
         run: pnpm stack:reset
-      - name: Integration tests (isolated stack on random ports)
-        if: steps.changes.outputs.run == 'true'
-        run: pnpm test:int
+
+  # Integration tests, one runner per package. Each package starts its own containers
+  # with Testcontainers, which pulls only the images that package needs.
+  integration:
+    name: integration (${{ matrix.package }})
+    needs: stack-plan
+    if: needs.stack-plan.outputs.packages != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.stack-plan.outputs.packages) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Turborepo cache (restore only; verify saves it)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-
+      - name: Integration tests
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: pnpm exec turbo run test:int --filter="$PACKAGE"
+
+  # One stable check name for the integration tests, whatever packages the matrix holds.
+  integration-result:
+    name: integration tests
+    needs: [stack-plan, integration]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the integration matrix
+        env:
+          PLAN: ${{ needs.stack-plan.result }}
+          RESULT: ${{ needs.integration.result }}
+        run: |
+          echo "stack plan: $PLAN; integration matrix: $RESULT"
+          [ "$PLAN" = "success" ] || exit 1
+          [ "$RESULT" = "success" ] || [ "$RESULT" = "skipped" ]
