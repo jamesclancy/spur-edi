@@ -15,7 +15,7 @@ The data-source seam has a sub-interface for every area, the mock world serves a
 - Starting point: the pushed branch `wp-513-loaders-trusted-documents-wip` (one commit, `3b1b086`, on an older main). It holds the area sub-interfaces and mock sources, the loaders and resolver changes, trusted documents (`apps/api/src/persisted-documents.ts`, a fixture manifest) and their tests, alongside the WP-513 parts that PR #54 now delivers. Rebase it on main after PR #54 merges, keep only the AC7 and AC8 parts, and review it as new code.
 - Decided questions this package follows: Q-069 point 2 (`@graphql-yoga/plugin-persisted-operations`).
 - Decided: Q-193 (plain list fields multiply cost by 10 instead of 50; connections still multiply by `first`). Q-075 point 3 is amended to match in a separate docs PR.
-- Open: Q-179 (cost of a `first` from a variable).
+- Decided: Q-179 (a `first` from a variable counts its declared default, else 200).
 
 ## Deliverables
 - **Sources for every area** (`packages/graphql/src/sources/`): one sub-interface per area (identity from WP-501 and uploads from WP-513, plus partners, channels, routes, rules, grammars, mappings, code lists, counters, artifacts and runs, stats, admin). Each holds at least the batch `getMany(ids)` methods the loaders below need. `createMockSources(world)` implements every area over the WP-008 mock world. WP-502 to WP-505 add the remaining read and write methods of their own areas and the real implementations.
