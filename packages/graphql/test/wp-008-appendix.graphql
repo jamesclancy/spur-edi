@@ -129,6 +129,7 @@ type Mapping {
 type MappingVersion {
   id: ID!, version: Int!, status: MappingVersionStatus!, source: String!, sdkVersion: String!
   sourceHash: String!, notes: String, createdBy: User, createdAt: DateTime!
+  mapping: Mapping!   # CR-020
 }
 input MappingDraftInput {
   mappingId: ID, code: String!, name: String!, fromEditype: Editype!, fromMessageType: String!

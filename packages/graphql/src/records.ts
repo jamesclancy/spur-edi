@@ -153,6 +153,8 @@ export interface GrammarRec {
 
 export interface MappingVersionRec {
   id: Id;
+  /** The mapping this version belongs to (CR-020). */
+  mappingId: Id;
   version: number;
   status: 'draft' | 'published';
   source: string;
