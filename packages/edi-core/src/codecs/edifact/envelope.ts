@@ -2,15 +2,20 @@
 // functional groups (UNG..UNE) and messages (UNH..UNT) with their byte ranges, checks counts and
 // references, and collects the envelope header values partners are resolved from.
 import type { GrammarDocument, RecordDef } from '@spur/grammar';
-import type {
-  ByteRange,
-  DocumentBoundary,
-  FunctionalGroupInfo,
-  InterchangeInfo,
-} from '../../codec.ts';
+import type { Charset } from '../../charset/index.ts';
+import type { DocumentBoundary, InterchangeInfo } from '../../codec.ts';
 import { createIssue } from '../../issues/index.ts';
-import type { RecordToken } from '../../structure/tree-builder.ts';
 import type { IssueLog } from '../issue-log.ts';
+import {
+  component,
+  defineLazy,
+  EnvelopeStore,
+  GROUP,
+  IC,
+  lazyList,
+  MESSAGE,
+  SEPARATORS_COST,
+} from './envelope-store.ts';
 import { syntaxCharset } from './input.ts';
 import { RecordMapper } from './records.ts';
 import type { RawElement, RawSegment } from './scanner.ts';
@@ -100,9 +105,7 @@ export const ENVELOPE_RECORDS: Readonly<Record<string, RecordDef>> = {
 /** Service segments that are envelope, not message content. */
 export const ENVELOPE_TAGS: ReadonlySet<string> = new Set(['UNA', 'UNB', 'UNZ', 'UNG', 'UNE']);
 
-/** Component `c` (0-based) of the first repetition of element `p` (1-based). */
-export const component = (seg: RawSegment, p: number, c = 0): string =>
-  seg.elements[p - 1]?.[0]?.[c] ?? '';
+export { component };
 
 function party(element: RawElement | undefined): EdifactParty {
   const [id = '', qualifier = '', routing = ''] = element?.[0] ?? [];
@@ -113,64 +116,80 @@ function party(element: RawElement | undefined): EdifactParty {
   };
 }
 
-type Mutable<T> = {
-  -readonly [K in keyof T]: T[K];
-};
+function groupEnvelope(seg: RawSegment): EdifactGroupEnvelope {
+  const sender = party(seg.elements[1]);
+  const recipient = party(seg.elements[2]);
+  const messageGroupId = component(seg, 1);
+  return {
+    reference: component(seg, 5),
+    ...(messageGroupId === '' ? {} : { messageGroupId }),
+    ...(sender.id === '' ? {} : { sender }),
+    ...(recipient.id === '' ? {} : { recipient }),
+  };
+}
 
 interface OpenInterchange {
   readonly seg: RawSegment;
-  readonly start: number;
-  readonly info: Mutable<EdifactInterchangeInfo>;
-  readonly groups: FunctionalGroupInfo[];
-  readonly groupEnvelopes: EdifactGroupEnvelope[];
-  readonly documents: DocumentBoundary[];
-  /** False when it opened after `collecting` was turned off. */
-  readonly keep: boolean;
+  /** Its row in the store; absent when it opened after `collecting` was turned off. */
+  readonly row: number | undefined;
   messages: number;
-  /** Functional groups seen, kept in `groups` or not. */
+  /** Functional groups seen, kept or not. */
   groupCount: number;
+  /** Functional groups kept. */
+  kept: number;
   end: number;
+  closed: boolean;
 }
 
 interface OpenGroup {
   readonly seg: RawSegment;
-  readonly header: RecordToken;
-  /** Its index in the interchange's `groups`; absent when it was not kept. */
+  /** Its row in the store and its index in the interchange's `groups`, when it was kept. */
+  readonly row: number | undefined;
   readonly index: number | undefined;
   messages: number;
 }
 
 interface OpenMessage {
   readonly seg: RawSegment;
-  readonly boundary: Omit<DocumentBoundary, 'range'> & { range: Mutable<ByteRange> };
+  /** Its row in the store, when it was kept. */
+  readonly row: number | undefined;
   count: number;
+  end: number;
 }
 
-// SPEC-Q-198
+// SPEC-Q-198 (decided 2026-12-21: keep the budget as a backstop, with lighter details; WP-117)
 /**
- * Heap bytes one kept entry costs, measured on V8 with its header token, envelope values and
- * list slots: an interchange about 1,170, a group about 780, a message boundary about 125.
+ * Bytes one kept entry costs in the envelope store (WP-117): its row of 4-byte cells (an
+ * interchange 64, a group 36, a message 24) plus a margin for the partly filled last chunk,
+ * rounded up. Measured on V8 (Node 24) in a child process with `--expose-gc`: tokenize n and 2n
+ * entries of one kind, hold only the interchange and message lists, collect garbage, and divide
+ * the growth of `arrayBuffers` by n. An interchange with its message measured 86 bytes, a group
+ * 35, a bare message 24; the heap kept beside the store does not grow with the entry count. The
+ * test `measured store costs stay within ENVELOPE_COSTS` in test/edifact-peak.test.ts repeats the
+ * measurement. A separators set the store has not seen yet costs SEPARATORS_COST more.
  */
-export const ENVELOPE_COSTS = Object.freeze({ interchange: 1200, group: 800, message: 128 });
+export const ENVELOPE_COSTS = Object.freeze({
+  interchange: IC.width * 4 + 8,
+  group: GROUP.width * 4 + 4,
+  message: MESSAGE.width * 4 + 8,
+});
 
 /**
- * Runs over the segments in order; `finish` closes what is still open. What it keeps is charged
- * against `budget` heap bytes (ENVELOPE_COSTS). Once `collecting` is off, because the budget ran
- * out (`full` names the segment) or the tokenizer's record cap was reached, checks go on with
- * counters but no further interchange, group or message boundary is kept, so a hostile file
- * cannot grow these lists past a fixed share of its size (REQ-GRM-005).
+ * Runs over the segments in order; `finish` closes what is still open. What it keeps goes into a
+ * compact store (WP-117) and is charged against `budget` heap bytes (ENVELOPE_COSTS). Once
+ * `collecting` is off, because the budget ran out (`full` names the segment) or the tokenizer's
+ * record cap was reached, checks go on with counters but no further interchange, group or message
+ * boundary is kept, so a file that is almost all envelope cannot grow the store past a fixed share
+ * of its size (REQ-GRM-005).
  */
 export class EnvelopeChecker {
-  readonly interchanges: EdifactInterchangeInfo[] = [];
-  /** Every message from its UNH, in input order, inside an interchange or not. */
-  readonly messages: DocumentBoundary[] = [];
   collecting = true;
   /** The segment whose entry did not fit the budget, once one did not. */
   full: RawSegment | undefined;
   #budget: number;
   readonly #issues: IssueLog;
   readonly #grammar: Pick<GrammarDocument, 'syntax'>;
-  readonly #mapper: RecordMapper;
+  readonly #store: EnvelopeStore;
   readonly #charset: string | undefined;
   #una: number | undefined;
   #interchange: OpenInterchange | undefined;
@@ -178,10 +197,15 @@ export class EnvelopeChecker {
   #message: OpenMessage | undefined;
   #last: RawSegment | undefined;
 
-  /** `charset` is the id the input was decoded with, when it came from a UNB. */
+  /**
+   * `input` is retained to read entries again and must stay unchanged while they are read;
+   * `decodedWith` is the charset it was decoded with, and `charset` its id when it came from a UNB.
+   */
   constructor(
     grammar: Pick<GrammarDocument, 'syntax'>,
     issues: IssueLog,
+    input: Uint8Array,
+    decodedWith: Charset,
     charset?: string,
     budget = Number.POSITIVE_INFINITY,
   ) {
@@ -189,7 +213,18 @@ export class EnvelopeChecker {
     this.#grammar = grammar;
     this.#issues = issues;
     this.#charset = charset;
-    this.#mapper = new RecordMapper({ records: ENVELOPE_RECORDS }, undefined, '.');
+    const mapper = new RecordMapper({ records: ENVELOPE_RECORDS }, undefined, '.');
+    this.#store = new EnvelopeStore(input, decodedWith, mapper);
+  }
+
+  /** Every interchange kept, each entry built when read. */
+  get interchanges(): readonly EdifactInterchangeInfo[] {
+    return lazyList(this.#store.interchanges.length, (row) => this.#interchangeInfo(row));
+  }
+
+  /** Every message kept from its UNH, in input order, inside an interchange or not. */
+  get messages(): readonly DocumentBoundary[] {
+    return lazyList(this.#store.messages.length, (row) => this.#store.message(row));
   }
 
   push(seg: RawSegment): void {
@@ -219,7 +254,7 @@ export class EnvelopeChecker {
       default:
         if (this.#message !== undefined) {
           this.#message.count++;
-          this.#message.boundary.range.end = seg.end;
+          this.#messageEnd(this.#message, seg.end);
         } else {
           this.#problem(`Segment ${seg.tag} is outside a message`, seg);
         }
@@ -241,44 +276,32 @@ export class EnvelopeChecker {
     } else if (this.#charset !== undefined && known.id !== this.#charset) {
       this.#problem(`Syntax identifier of UNB differs from the one the input was read with`, seg);
     }
-    const applicationReference = component(seg, 7);
     const start = this.#una ?? seg.offset;
-    const groupEnvelopes: EdifactGroupEnvelope[] = [];
-    const groups: FunctionalGroupInfo[] = [];
-    const documents: DocumentBoundary[] = [];
-    const edifact: EdifactEnvelope = {
-      syntaxIdentifier,
-      syntaxVersion: component(seg, 1, 1),
-      sender: party(seg.elements[1]),
-      recipient: party(seg.elements[2]),
-      date: component(seg, 4, 0),
-      time: component(seg, 4, 1),
-      reference: component(seg, 5),
-      ...(applicationReference === '' ? {} : { applicationReference }),
-      testIndicator: component(seg, 11) === '1',
-      una: seg.una === true,
-      separators: seg.separators,
-      groups: groupEnvelopes,
-    };
+    this.#una = undefined;
+    let row: number | undefined;
+    if (this.#keep(ENVELOPE_COSTS.interchange, seg, seg.readWith, seg.separators)) {
+      const store = this.#store;
+      const t = store.interchanges;
+      row = t.add();
+      store.putSegment(t, row, IC.unb, seg);
+      t.set(row, IC.start, start);
+      t.set(row, IC.end, seg.end);
+      t.set(row, IC.separators, store.separatorsId(seg.separators));
+      t.set(row, IC.firstGroup, store.groups.length);
+      t.set(row, IC.groups, 0);
+      t.set(row, IC.firstMessage, store.messages.length);
+      t.set(row, IC.messages, 0);
+      t.set(row, IC.una, seg.una === true ? 1 : 0);
+    }
     this.#interchange = {
       seg,
-      start,
-      info: {
-        range: { start, end: seg.end },
-        header: this.#mapper.map(seg),
-        groups,
-        documents,
-        edifact,
-      },
-      groups,
-      groupEnvelopes,
-      documents,
-      keep: this.#keep(ENVELOPE_COSTS.interchange, seg),
+      row,
       messages: 0,
       groupCount: 0,
+      kept: 0,
       end: seg.end,
+      closed: false,
     };
-    this.#una = undefined;
   }
 
   #ung(seg: RawSegment): void {
@@ -287,44 +310,38 @@ export class EnvelopeChecker {
     const ic = this.#interchange;
     if (ic === undefined) this.#problem('UNG is outside an interchange', seg);
     if (ic !== undefined) ic.groupCount++;
-    const keep = ic !== undefined && this.#keep(ENVELOPE_COSTS.group, seg);
-    this.#group = {
-      seg,
-      header: this.#mapper.map(seg),
-      index: keep ? ic.groups.length : undefined,
-      messages: 0,
-    };
+    let row: number | undefined;
+    let index: number | undefined;
+    if (ic?.row !== undefined && this.#keep(ENVELOPE_COSTS.group, seg, seg.separators)) {
+      const store = this.#store;
+      row = store.groups.add();
+      store.putSegment(store.groups, row, GROUP.ung, seg);
+      store.groups.set(row, GROUP.end, seg.end);
+      index = ic.kept++;
+      store.interchanges.set(ic.row, IC.groups, ic.kept);
+    }
+    this.#group = { seg, row, index, messages: 0 };
     this.#extend(seg);
-    if (!keep) return;
-    const sender = party(seg.elements[1]);
-    const recipient = party(seg.elements[2]);
-    const messageGroupId = component(seg, 1);
-    ic.groupEnvelopes.push({
-      reference: component(seg, 5),
-      ...(messageGroupId === '' ? {} : { messageGroupId }),
-      ...(sender.id === '' ? {} : { sender }),
-      ...(recipient.id === '' ? {} : { recipient }),
-    });
-    // The group info is completed when its UNE arrives; a placeholder keeps the index stable.
-    ic.groups.push({ range: { start: seg.offset, end: seg.end }, header: this.#group.header });
   }
 
   #unh(seg: RawSegment): void {
     this.#closeMessage();
-    const messageType = component(seg, 2);
-    const reference = component(seg, 1);
-    const boundary = {
-      range: { start: seg.offset, end: seg.end },
-      ...(messageType === '' ? {} : { messageType }),
-      ...(reference === '' ? {} : { reference }),
-      ...(this.#group?.index === undefined || this.#interchange === undefined
-        ? {}
-        : { group: this.#group.index }),
-    };
-    this.#message = { seg, boundary, count: 1 };
-    if (!this.#keep(ENVELOPE_COSTS.message, seg)) return;
-    this.messages.push(boundary);
-    this.#interchange?.documents.push(boundary);
+    let row: number | undefined;
+    if (this.#keep(ENVELOPE_COSTS.message, seg, seg.separators)) {
+      const store = this.#store;
+      const t = store.messages;
+      row = t.add();
+      store.putSegment(t, row, MESSAGE.unh, seg);
+      t.set(row, MESSAGE.end, seg.end);
+      const ic = this.#interchange;
+      const index = this.#group?.index;
+      if (index !== undefined && ic !== undefined) t.set(row, MESSAGE.group, index);
+      if (ic?.row !== undefined) {
+        const ics = store.interchanges;
+        ics.set(ic.row, IC.messages, t.length - ics.get(ic.row, IC.firstMessage));
+      }
+    }
+    this.#message = { seg, row, count: 1, end: seg.end };
   }
 
   #unt(seg: RawSegment): void {
@@ -334,7 +351,7 @@ export class EnvelopeChecker {
       return;
     }
     msg.count++;
-    msg.boundary.range.end = seg.end;
+    this.#messageEnd(msg, seg.end);
     this.#count(seg, component(seg, 1), msg.count, 'segments');
     this.#reference(seg, component(seg, 2), component(msg.seg, 1), 'UNH');
     this.#message = undefined;
@@ -372,21 +389,35 @@ export class EnvelopeChecker {
       grouped ? 'groups' : 'messages',
     );
     this.#reference(seg, component(seg, 2), component(ic.seg, 5), 'UNB');
-    ic.info.trailer = this.#mapper.map(seg);
+    ic.closed = true;
+    // The UNZ is read with the separators in effect since the UNB, already in the store.
+    if (ic.row !== undefined) this.#store.putSegment(this.#store.interchanges, ic.row, IC.unz, seg);
     ic.end = seg.end;
     this.#closeInterchange();
   }
 
-  /** Charges `cost` to the budget; false when nothing more is kept. */
-  #keep(cost: number, seg: RawSegment): boolean {
+  /**
+   * Charges `cost`, plus SEPARATORS_COST for each separators set the store has not seen, to the
+   * budget; false when nothing more is kept.
+   */
+  #keep(cost: number, seg: RawSegment, ...separators: (EdifactSeparators | undefined)[]): boolean {
     if (!this.collecting) return false;
-    if (cost > this.#budget) {
+    const fresh = separators.filter(
+      (s, i) => s !== undefined && separators.indexOf(s) === i && this.#store.isNew(s),
+    ).length;
+    const total = cost + fresh * SEPARATORS_COST;
+    if (total > this.#budget) {
       this.collecting = false;
       this.full = seg;
       return false;
     }
-    this.#budget -= cost;
+    this.#budget -= total;
     return true;
+  }
+
+  #messageEnd(msg: OpenMessage, end: number): void {
+    msg.end = end;
+    if (msg.row !== undefined) this.#store.messages.set(msg.row, MESSAGE.end, end);
   }
 
   #extend(seg: RawSegment): void {
@@ -398,19 +429,17 @@ export class EnvelopeChecker {
     const end = trailer?.end ?? this.#last?.end ?? group.seg.end;
     if (ic === undefined) return;
     ic.end = Math.max(ic.end, end);
-    if (group.index === undefined) return;
-    ic.groups[group.index] = {
-      range: { start: group.seg.offset, end },
-      header: group.header,
-      ...(trailer === undefined ? {} : { trailer: this.#mapper.map(trailer) }),
-    };
+    if (group.row === undefined) return;
+    const store = this.#store;
+    store.groups.set(group.row, GROUP.end, end);
+    if (trailer !== undefined) store.putSegment(store.groups, group.row, GROUP.une, trailer);
   }
 
   #closeMessage(): void {
     const msg = this.#message;
     if (msg === undefined) return;
     this.#problem('UNH has no matching UNT', msg.seg);
-    this.#extend({ ...msg.seg, end: msg.boundary.range.end });
+    this.#extend({ ...msg.seg, end: msg.end });
     this.#message = undefined;
   }
 
@@ -425,10 +454,49 @@ export class EnvelopeChecker {
   #closeInterchange(): void {
     const ic = this.#interchange;
     if (ic === undefined) return;
-    if (ic.info.trailer === undefined) this.#problem('UNB has no matching UNZ', ic.seg);
-    ic.info.range = { start: ic.start, end: ic.end };
-    if (ic.keep) this.interchanges.push(ic.info);
+    if (!ic.closed) this.#problem('UNB has no matching UNZ', ic.seg);
+    if (ic.row !== undefined) this.#store.interchanges.set(ic.row, IC.end, ic.end);
     this.#interchange = undefined;
+  }
+
+  /** The info of interchange row `row`; header, trailer and envelope values read on first use. */
+  #interchangeInfo(row: number): EdifactInterchangeInfo {
+    const store = this.#store;
+    const t = store.interchanges;
+    const after = t.get(row, IC.separators);
+    const firstGroup = t.get(row, IC.firstGroup);
+    const groups = t.get(row, IC.groups);
+    const firstMessage = t.get(row, IC.firstMessage);
+    const info: Record<string, unknown> = {
+      range: { start: t.get(row, IC.start), end: t.get(row, IC.end) },
+    };
+    defineLazy(info, 'header', () => store.token(t, row, IC.unb, after));
+    info.groups = lazyList(groups, (i) => store.group(firstGroup + i));
+    info.documents = lazyList(t.get(row, IC.messages), (i) => store.message(firstMessage + i));
+    defineLazy(info, 'edifact', (): EdifactEnvelope => {
+      const seg = store.segment(t, row, IC.unb, after);
+      const applicationReference = component(seg, 7);
+      return {
+        syntaxIdentifier: component(seg, 1, 0),
+        syntaxVersion: component(seg, 1, 1),
+        sender: party(seg.elements[1]),
+        recipient: party(seg.elements[2]),
+        date: component(seg, 4, 0),
+        time: component(seg, 4, 1),
+        reference: component(seg, 5),
+        ...(applicationReference === '' ? {} : { applicationReference }),
+        testIndicator: component(seg, 11) === '1',
+        una: t.get(row, IC.una) === 1,
+        separators: seg.separators,
+        groups: lazyList(groups, (i) =>
+          groupEnvelope(store.segment(store.groups, firstGroup + i, GROUP.ung)),
+        ),
+      };
+    });
+    if (store.hasSegment(t, row, IC.unz)) {
+      defineLazy(info, 'trailer', () => store.token(t, row, IC.unz));
+    }
+    return info as unknown as EdifactInterchangeInfo;
   }
 
   #count(seg: RawSegment, text: string, actual: number, counted: string): void {

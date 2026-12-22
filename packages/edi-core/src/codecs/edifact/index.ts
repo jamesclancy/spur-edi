@@ -60,18 +60,33 @@ export {
   type EdifactSeparators,
 } from './syntax.ts';
 
-/** What the EDIFACT tokenizer returns: the contract's result plus every message boundary. */
+/**
+ * What the EDIFACT tokenizer returns: the contract's result plus every message boundary.
+ *
+ * Envelope lists (WP-117): `interchanges`, `messages` and the `groups`, `documents` and
+ * `edifact.groups` lists inside them are read-only views over a compact store, not plain arrays.
+ * - They keep the input `Uint8Array` alive and read it again when an entry is read. The input
+ *   must not be changed or reused (a pooled `Buffer`, a reused read buffer) while they are still
+ *   read; if it is, values come back wrong without an error.
+ * - Each index read builds the entry again (`list[0] !== list[0]`): keep an entry in a variable
+ *   to read it more than once.
+ * - They index, iterate, spread, map, serialize to JSON and compare with deep equality like
+ *   arrays, but `structuredClone`, `postMessage` and `v8.serialize` throw `DataCloneError` on
+ *   them. To copy, store or send them, take `snapshotEdifactEnvelope(list)` first: plain arrays
+ *   and objects, with no tie to the input.
+ */
 export interface EdifactTokenizeResult extends TokenizeResult {
   readonly interchanges?: readonly EdifactInterchangeInfo[];
   /** Every message from its UNH in input order, whether or not it sits in an interchange. */
   readonly messages: readonly DocumentBoundary[];
 }
 
-// SPEC-Q-198
+// SPEC-Q-198 (decided 2026-12-21: keep the budget as a backstop, with lighter details; WP-117)
 /**
- * Heap bytes the envelope checker may keep for an input of `bytes`: as much again as the input,
- * and at least 1 MiB, so with the decoded text peak memory stays under four times the input
- * (REQ-GRM-005) while ordinary messages of 128 bytes or more always fit.
+ * Bytes the envelope store may keep for an input of `bytes`: as much again as the input, and at
+ * least 1 MiB, so with the decoded text peak memory stays under four times the input
+ * (REQ-GRM-005). With the compact store (WP-117) only input that is almost all envelope, such as
+ * empty interchanges, reaches it.
  */
 function envelopeBudget(bytes: number): number {
   return Math.max(EDIFACT_ENVELOPE_FLOOR, bytes);
@@ -85,6 +100,8 @@ const EDIFACT_ENVELOPE_FLOOR = 1_048_576;
  * else is a bare message (one `document` artifact's byte range), read with the grammar's
  * separators and charset. Records are the message segments (UNH..UNT), produced lazily; the
  * envelope pass runs first, so `interchanges` and envelope issues are ready on return.
+ * `interchanges` and `messages` are envelope lists: see `EdifactTokenizeResult` for their
+ * lifetime and how to copy them (the input must stay unchanged; `snapshotEdifactEnvelope`).
  */
 export function tokenizeEdifact(input: Uint8Array, grammar: CodecGrammar): EdifactTokenizeResult {
   const log = new IssueLog();
@@ -93,6 +110,8 @@ export function tokenizeEdifact(input: Uint8Array, grammar: CodecGrammar): Edifa
   const checker = new EnvelopeChecker(
     grammar.grammar,
     log,
+    input,
+    decoded.charset,
     decoded.syntaxId,
     envelopeBudget(input.length),
   );
@@ -158,6 +177,11 @@ export interface EdifactParsedDocument {
   readonly boundary?: DocumentBoundary;
 }
 
+/**
+ * Message trees and interchanges of an interchange. `interchanges` and each document's `boundary`
+ * come from envelope lists: see `EdifactTokenizeResult` (the input must stay unchanged while they
+ * are read; copy with `snapshotEdifactEnvelope` before `structuredClone`).
+ */
 export interface EdifactParseResult {
   readonly interchanges: readonly EdifactInterchangeInfo[];
   readonly documents: readonly EdifactParsedDocument[];
@@ -165,7 +189,12 @@ export interface EdifactParseResult {
   readonly issues: Issue[];
 }
 
-/** An interchange whose message trees are built one at a time, as they are read. */
+/**
+ * An interchange whose message trees are built one at a time, as they are read. `interchanges`
+ * is an envelope list: see `EdifactTokenizeResult` (the input must stay unchanged while it and
+ * `documents` are read). To copy, snapshot `stream.interchanges` with `snapshotEdifactEnvelope`:
+ * `documents` is a generator and stays the live one in a snapshot.
+ */
 export interface EdifactParseStream {
   readonly interchanges: readonly EdifactInterchangeInfo[];
   /** One document per message, built lazily; reading it completes `issues`. */
@@ -177,7 +206,8 @@ export interface EdifactParseStream {
 /**
  * Parses an interchange into one tree per message (section 8 parse stage), yielding each document
  * as soon as its tree is built, so only one message tree is held at a time. The envelope pass
- * runs first: `interchanges` and envelope issues are ready on return.
+ * runs first: `interchanges` and envelope issues are ready on return. The stream keeps `input`
+ * and reads it again: see `EdifactTokenizeResult` for the envelope lists' lifetime and copying.
  */
 export function streamEdifactInterchange(
   input: Uint8Array,
@@ -215,7 +245,10 @@ export function streamEdifactInterchange(
   };
 }
 
-/** Parses an interchange into an array of message trees; see `streamEdifactInterchange`. */
+/**
+ * Parses an interchange into an array of message trees; see `streamEdifactInterchange`. The
+ * result's `interchanges` keeps `input` and reads it again: see `EdifactTokenizeResult`.
+ */
 export function parseEdifactInterchange(
   input: Uint8Array,
   grammar: EffectiveGrammar,
@@ -223,6 +256,30 @@ export function parseEdifactInterchange(
   const stream = streamEdifactInterchange(input, grammar);
   const documents = [...stream.documents];
   return { interchanges: stream.interchanges, documents, issues: stream.issues };
+}
+
+/**
+ * A plain copy of envelope data (WP-117): `interchanges`, `messages`, an entry, or a value that
+ * holds them, such as an `EdifactParseResult`. It copies arrays, the envelope lists and plain
+ * objects (prototype `Object.prototype` or `null`), lazily read values included, into plain arrays
+ * and objects that can be structured-cloned, posted to a worker or kept after the input is changed
+ * or released. Anything else is returned as it is, not copied: generators such as a tokenize
+ * result's `records` or a stream's `documents`, typed arrays, maps, sets and class instances keep
+ * their identity and type, so a generator in the copy is still the original, live one. Equal to
+ * its source under deep equality and JSON.
+ */
+export function snapshotEdifactEnvelope<T>(value: T): T {
+  return plain(value) as T;
+}
+
+function plain(value: unknown): unknown {
+  if (Array.isArray(value)) return Array.from(value, plain);
+  if (value === null || typeof value !== 'object') return value;
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return value;
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) out[key] = plain((value as Record<string, unknown>)[key]);
+  return out;
 }
 
 /** A resolved EDIFACT envelope profile (REQ-ENV-002). */
