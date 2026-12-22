@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Role } from '@spur/domain';
-import { unzipSync } from 'fflate';
+import { unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import {
   BUNDLE_FILES,
@@ -8,6 +8,9 @@ import {
   buildBundleArchive,
   bundleKey,
   canonicalJson,
+  configDiff,
+  diffHashOf,
+  readBundleArchive,
 } from '../src/bundles.ts';
 import { createMockWorld, FIXTURE_IDS as I } from '../src/mocks/fixtures.ts';
 import type { World } from '../src/records.ts';
@@ -169,4 +172,188 @@ describe('WP-522 bundle resolvers over the mock sources', () => {
       }
     },
   );
+});
+
+const empty = (): BundleContent => ({
+  partners: [],
+  partnerGroups: [],
+  envelopeProfiles: [],
+  channels: [],
+  routes: [],
+  rules: [],
+  grammars: [],
+  mappings: [],
+  codeLists: [],
+});
+
+/** An archive whose files are replaced after the manifest was built. */
+function tampered(change: (files: Record<string, Uint8Array>) => void): Uint8Array {
+  const files = unzipSync(buildBundleArchive(content(), meta(BUNDLE_A, FIXED)).bytes);
+  change(files);
+  return zipSync(files);
+}
+const utf8 = (value: unknown) => new Uint8Array(Buffer.from(JSON.stringify(value)));
+
+describe('WP-522 reading an uploaded bundle', () => {
+  it('Q-076 readBundleArchive reads an exported archive back', () => {
+    const { bytes, manifest } = buildBundleArchive(content(), meta(BUNDLE_A, FIXED));
+    const read = readBundleArchive(bytes);
+    expect(read).toEqual({ ok: true, manifest, content: JSON.parse(JSON.stringify(content())) });
+  });
+
+  it.each([
+    ['bytes that are not a zip', () => new Uint8Array([1, 2, 3]), 'not a zip archive'],
+    [
+      'a file changed after export',
+      () => tampered((f) => (f['partners.json'] = utf8([{ code: 'EVIL' }]))),
+      'partners.json does not match its manifest checksum',
+    ],
+    [
+      'another format version',
+      () =>
+        tampered((f) => {
+          const m = JSON.parse(Buffer.from(f['manifest.json'] as Uint8Array).toString());
+          f['manifest.json'] = utf8({ ...m, formatVersion: 2 });
+        }),
+      'Unsupported bundle format version; expected 1',
+    ],
+    [
+      'a file outside the format',
+      () => tampered((f) => (f['secrets.json'] = utf8({}))),
+      'holds files that are not part of the format',
+    ],
+    [
+      'a missing entity file',
+      () => tampered((f) => delete f['routes.json']),
+      'The bundle has no routes.json',
+    ],
+  ])('Q-076 readBundleArchive refuses %s', (_, bytes, message) => {
+    const read = readBundleArchive(bytes());
+    expect(read.ok).toBe(false);
+    expect(read.ok ? '' : read.message).toContain(message);
+  });
+});
+
+describe('WP-522 canonical import diff', () => {
+  it('AC2 every entity is a create into an empty tenant, and nothing once equal', () => {
+    const changes = configDiff(content(), empty(), 'all');
+    expect(changes.map((c) => [c.entityType, c.code, c.action])).toEqual([
+      ['partner', 'BIGBOX', 'create'],
+      ['partner', 'RETAILCO', 'create'],
+      ['channel', 'AS2-IN', 'create'],
+    ]);
+    expect(changes[0]).toMatchObject({ before: null, after: content().partners[0] });
+    expect(configDiff(content(), content(), 'all')).toEqual([]);
+  });
+
+  it('AC2 an update carries before and after; key order is not a change', () => {
+    const target = content();
+    target.partners = [
+      { name: 'Big Box', code: 'BIGBOX', attributes: { a: { b: 3, y: 2 }, z: 1 } },
+      { code: 'RETAILCO', name: 'Old name' },
+    ];
+    expect(configDiff(content(), target, 'selected')).toEqual([
+      {
+        entityType: 'partner',
+        code: 'RETAILCO',
+        action: 'update',
+        before: { code: 'RETAILCO', name: 'Old name' },
+        after: { code: 'RETAILCO', name: 'Retail Co' },
+      },
+    ]);
+  });
+
+  it('Q-076 Q-074 only an all bundle deletes, and only active entities that can deactivate', () => {
+    const target = content();
+    target.channels = [
+      ...target.channels,
+      { code: 'OLD', active: true },
+      { code: 'GONE', active: false },
+    ];
+    target.codeLists = [{ code: 'UOM', name: 'Units' }];
+    expect(configDiff(content(), target, 'selected')).toEqual([]);
+    expect(configDiff(content(), target, 'all')).toEqual([
+      {
+        entityType: 'channel',
+        code: 'OLD',
+        action: 'delete',
+        before: { code: 'OLD', active: true },
+        after: null,
+      },
+    ]);
+  });
+
+  it('SPEC-Q-217 mappings keep target versions, ignore test cases and refuse a changed version', () => {
+    const v = (version: number, source: string) => ({ version, source });
+    const bundle = empty();
+    bundle.mappings = [{ code: 'M', versions: [v(1, 'a'), v(2, 'b')], testCases: [{ name: 't' }] }];
+    const target = empty();
+    target.mappings = [{ code: 'M', versions: [v(1, 'a'), v(3, 'c')], testCases: [] }];
+    expect(configDiff(bundle, target, 'all')).toEqual([
+      {
+        entityType: 'mapping',
+        code: 'M',
+        action: 'update',
+        before: { code: 'M', versions: [v(1, 'a'), v(3, 'c')] },
+        after: { code: 'M', versions: [v(1, 'a'), v(2, 'b'), v(3, 'c')] },
+      },
+    ]);
+    target.mappings = [{ code: 'M', versions: [v(1, 'a'), v(2, 'b'), v(3, 'c')] }];
+    expect(configDiff(bundle, target, 'all')).toEqual([]);
+    target.mappings = [{ code: 'M', versions: [v(1, 'changed')] }];
+    expect(() => configDiff(bundle, target, 'all')).toThrow(/version 1 differs/);
+  });
+
+  it('AC3 the diff hash is stable and changes with the target configuration', () => {
+    const a = configDiff(content(), empty(), 'all');
+    expect(diffHashOf(a)).toMatch(/^[0-9a-f]{64}$/);
+    expect(diffHashOf(configDiff(content(), empty(), 'all'))).toBe(diffHashOf(a));
+    const target = empty();
+    target.partners = [{ code: 'BIGBOX', name: 'Changed' }];
+    expect(diffHashOf(configDiff(content(), target, 'all'))).not.toBe(diffHashOf(a));
+  });
+});
+
+const BUNDLE_KEY = `t/${acme}/uploads/config_bundle/01940000-0000-7000-8000-00000000c0de`;
+
+describe('WP-522 import resolvers', () => {
+  it.each([
+    ['another tenant', `t/${globex}/uploads/config_bundle/01940000-0000-7000-8000-00000000c0de`],
+    ['another purpose', `t/${acme}/uploads/sample/01940000-0000-7000-8000-00000000c0de`],
+    ['a malformed key', 'k'],
+  ])('AC6 REQ-SEC-001 an upload key of %s is refused by preview and apply', async (_, key) => {
+    const world = createMockWorld();
+    const ctx = as('admin', world);
+    const preview = await run(
+      'mutation ($k: String!) { previewConfigImport(uploadKey: $k) { diffHash } }',
+      { k: key },
+      ctx,
+    );
+    expect(preview.errors?.[0]).toMatchObject({
+      message: 'Not an upload key of this tenant and purpose',
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+    const apply = await run(
+      'mutation ($k: String!) { applyConfigImport(uploadKey: $k, expectedDiffHash: "h") { run { id } errors { field code } } }',
+      { k: key },
+      ctx,
+    );
+    expect(apply.data?.applyConfigImport).toEqual({
+      run: null,
+      errors: [{ field: ['uploadKey'], code: 'FIELD_INVALID' }],
+    });
+    expect(world.data[acme]?.runs.length).toBe(createMockWorld().data[acme]?.runs.length);
+  });
+
+  it('AC3 the mock apply with a stale hash is a CONFLICT UserError', async () => {
+    const result = await run(
+      'mutation ($k: String!) { applyConfigImport(uploadKey: $k, expectedDiffHash: "stale") { run { id } errors { field code } } }',
+      { k: BUNDLE_KEY },
+      as('admin'),
+    );
+    expect(result.data?.applyConfigImport).toEqual({
+      run: null,
+      errors: [{ field: ['expectedDiffHash'], code: 'CONFLICT' }],
+    });
+  });
 });

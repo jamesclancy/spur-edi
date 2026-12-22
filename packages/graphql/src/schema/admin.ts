@@ -1,4 +1,4 @@
-import { ROLES, type Role } from '@spur/domain';
+import { isSpurError, ROLES, type Role } from '@spur/domain';
 import { z } from 'zod';
 import { decodeCursor, encodeCursor, keysetConnection } from '../admin-helpers.ts';
 import { builder, hasRole, type SpurContext } from '../builder.ts';
@@ -15,6 +15,7 @@ import type {
   UserRec,
 } from '../records.ts';
 import { type RecordAudit, userOrNull } from '../sources/index.ts';
+import { resolveUploadKey } from '../uploads.ts';
 import {
   connectionOf,
   DEFAULT_PAGE_SIZE,
@@ -229,6 +230,20 @@ const uploadKeyError = (key: string): UserErrorShape[] =>
     ? [{ field: ['uploadKey'], code: 'CONFIG_INVALID', message: 'Must not be empty' }]
     : [];
 
+const NOT_A_BUNDLE_KEY = 'Not an upload key of this tenant and purpose';
+/**
+ * The config-bundle staging key, or null when it is another tenant's, another purpose's or
+ * malformed (REQ-SEC-001, SPEC-Q-138: one answer for every case).
+ */
+function configUploadKey(ctx: Pick<SpurContext, 'principal'>, key: string): string | null {
+  try {
+    return resolveUploadKey(ctx, key, 'config_bundle');
+  } catch (error) {
+    if (isSpurError(error) && error.code === 'FIELD_INVALID') return null;
+    throw error;
+  }
+}
+
 builder.queryFields((t) => ({
   me: t.field({
     type: Me,
@@ -315,7 +330,13 @@ builder.mutationFields((t) => ({
     authScopes: { admin: true },
     type: ConfigDiff,
     args: { uploadKey: t.arg.string({ required: true }) },
-    resolve: (_, { uploadKey }, ctx) => ctx.sources.bundles.previewImport(uploadKey),
+    resolve: async (_, { uploadKey }, ctx) => {
+      const key = configUploadKey(ctx, uploadKey);
+      if (key === null) throw apiError('BAD_USER_INPUT', NOT_A_BUNDLE_KEY);
+      const result = await ctx.sources.bundles.previewImport(key);
+      if ('invalid' in result) throw apiError('BAD_USER_INPUT', result.invalid);
+      return result;
+    },
   }),
   applyConfigImport: t.field({
     authScopes: { admin: true },
@@ -327,7 +348,23 @@ builder.mutationFields((t) => ({
     resolve: async (_, { uploadKey, expectedDiffHash }, ctx) => {
       const errors = uploadKeyError(uploadKey);
       if (errors.length > 0) return failed('run', errors);
-      const result = await ctx.sources.bundles.applyImport(uploadKey, expectedDiffHash);
+      const key = configUploadKey(ctx, uploadKey);
+      if (key === null) {
+        return failed('run', [
+          { field: ['uploadKey'], code: 'FIELD_INVALID', message: NOT_A_BUNDLE_KEY },
+        ]);
+      }
+      const result = await ctx.sources.bundles.applyImport(
+        key,
+        expectedDiffHash,
+        ctx.principal.userId,
+        auditIn(ctx),
+      );
+      if ('invalid' in result) {
+        return failed('run', [
+          { field: ['uploadKey'], code: 'CONFIG_INVALID', message: result.invalid },
+        ]);
+      }
       if ('stale' in result) {
         return failed('run', [
           {
