@@ -23,9 +23,13 @@ describe('development seed contents (WP-005, Q-005)', () => {
     );
     const mappings = (
       JSON.parse(config) as {
-        tokenCallbacks: { requestMappings: { claims: { sub: string; email: string } }[] }[];
+        tokenCallbacks: { requestMappings: { claims: { sub?: string; email?: string } }[] }[];
       }
-    ).tokenCallbacks.flatMap((c) => c.requestMappings.map((m) => m.claims));
+    ).tokenCallbacks
+      .flatMap((c) => c.requestMappings.map((m) => m.claims))
+      // Per-user mappings carry a subject; the authorization_code mapping (browser sign-in, #91)
+      // only adds audiences, and the subject comes from the login page.
+      .filter((m) => m.sub !== undefined);
     expect(SEED_USERS.map((u) => ({ sub: u.oidcSubject, email: u.email }))).toEqual(
       mappings.map((m) => ({ sub: m.sub, email: m.email })),
     );
