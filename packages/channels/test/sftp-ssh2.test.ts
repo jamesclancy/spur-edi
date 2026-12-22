@@ -9,6 +9,7 @@ import { connectSftp, hostKeyFingerprint, registerSftpChannel } from '../src/sft
 import { testChannel } from '../src/test-connection.ts';
 import { createStaticSecretStore } from '../testing/index.ts';
 import { captureLogger } from './helpers.ts';
+import { ed25519KeyPair } from './ssh-keys.ts';
 
 // The real ssh2 client against an in-process ssh2 server on a random port: shows that the
 // host key check happens before any authentication request reaches the server (REQ-CH-006)
@@ -17,9 +18,9 @@ import { captureLogger } from './helpers.ts';
 
 const { Server, utils } = ssh2;
 const PASSWORD = 'in-process-secret-password';
-const hostKey = utils.generateKeyPairSync('ed25519');
-const clientKey = utils.generateKeyPairSync('ed25519');
-const strangerKey = utils.generateKeyPairSync('ed25519');
+const hostKey = ed25519KeyPair();
+const clientKey = ed25519KeyPair();
+const strangerKey = ed25519KeyPair();
 const parsedHost = utils.parseKey(hostKey.public);
 if (parsedHost instanceof Error) throw parsedHost;
 const HOST_FINGERPRINT = hostKeyFingerprint(parsedHost.getPublicSSH());
