@@ -451,7 +451,8 @@ describe('fixed-width codec (WP-105)', () => {
       }));
     const tree = (recordType: string): Node => {
       const changed = structuredClone(ORDER_TREE);
-      (changed.c?.[0] as Node).f.recordType = recordType;
+      const header = changed.c?.[0] as Node;
+      header.f.recordType = recordType;
       return changed;
     };
 
@@ -472,7 +473,8 @@ describe('fixed-width codec (WP-105)', () => {
     it('REQ-GRM-009 a U+FEFF later in the document round trips', () => {
       const grammar = idLast('UTF-8');
       const changed = tree('HDR');
-      (changed.c?.[0] as Node).f.orderNumber = '\uFEFFPO-1';
+      const header = changed.c?.[0] as Node;
+      header.f.orderNumber = '\uFEFFPO-1';
       const lin = changed.c?.[1]?.c?.[0] as Node;
       lin.f.recordType = '\uFEFFLI';
       const written = write(changed, grammar);
