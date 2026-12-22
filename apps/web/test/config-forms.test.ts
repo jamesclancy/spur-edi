@@ -89,6 +89,28 @@ describe('REQ-WEB-009 build-time schema conversion', () => {
     expect(Object.keys(single.envelope)).toEqual(['X12']);
   });
 
+  it('REQ-WEB-009 a check piped from unknown before the settings union keeps its fields', () => {
+    const union = z.discriminatedUnion('editype', [
+      z.object({ editype: z.literal('x12'), a: z.string().optional() }),
+      z.object({ editype: z.literal('edifact'), b: z.number().optional() }),
+    ]);
+    const registry = {
+      types: () => [],
+      get: () => ({ settings: z.object({}) }),
+      secretFields: () => [],
+    };
+    const out = buildFormSchemas(registry, {
+      envelopeProfileSettings: z
+        .unknown()
+        .superRefine(() => undefined)
+        .pipe(union),
+      partnerAttributes: z.object({}),
+    });
+    expect(Object.keys(out.envelope)).toEqual(['X12', 'EDIFACT']);
+    expect(out.envelope.EDIFACT?.properties?.b).toEqual({ type: 'number' });
+    expect(toFormJsonSchema(z.string().pipe(z.string().min(2)))).toEqual({ type: 'string' });
+  });
+
   it('REQ-WEB-009 the partner form requires code and name', () => {
     expect(partnerFormZod(z.object({})).safeParse({ code: 'A' }).success).toBe(false);
   });

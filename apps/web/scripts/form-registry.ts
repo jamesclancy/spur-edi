@@ -5,6 +5,7 @@ import {
   registerFtpChannels,
   registerHttpChannels,
   registerLocaldirChannel,
+  registerMailChannels,
   registerS3Channel,
   registerSftpChannel,
 } from '@spur/channels';
@@ -26,5 +27,10 @@ export function createFormRegistry(): ChannelRegistry {
   registerSftpChannel(registry);
   registerFtpChannels(registry);
   registerAs2Channel(registry, { transport: unused as never, resolveObjectKey: unused });
+  registerMailChannels(registry, {
+    imap: { connect: unused },
+    pop3: { connect: unused },
+    sesIn: { inbox: { bucket: 'unused', region: 'unused', clientFactory: unused } },
+  });
   return registry;
 }

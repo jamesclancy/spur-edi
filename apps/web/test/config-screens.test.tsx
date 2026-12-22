@@ -21,6 +21,33 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+// AC1 must not trust scripts/form-registry.ts: every `register…Channel(s)` function that
+// @spur/channels exports is wrapped to record the channel types it adds, so a channel package the
+// form registry forgets to call fails the AC1 test.
+type TypesSource = { types(): { type: string; directions: readonly string[] }[] };
+const channelExports = vi.hoisted(() => ({
+  names: [] as string[],
+  added: new Map<string, string[]>(),
+}));
+vi.mock('@spur/channels', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  const keys = (registry: TypesSource) =>
+    registry.types().flatMap((t) => t.directions.map((d) => `${t.type}:${d}`));
+  const out: Record<string, unknown> = { ...actual };
+  for (const [name, fn] of Object.entries(actual)) {
+    if (!/^register\w*Channels?$/.test(name) || typeof fn !== 'function') continue;
+    channelExports.names.push(name);
+    out[name] = (registry: TypesSource, ...rest: unknown[]) => {
+      const before = new Set(keys(registry));
+      const result: unknown = fn(registry, ...rest);
+      const added = keys(registry).filter((k) => !before.has(k));
+      channelExports.added.set(name, [...(channelExports.added.get(name) ?? []), ...added]);
+      return result;
+    };
+  }
+  return out;
+});
+
 const calls: { op: string | undefined; variables: unknown }[] = [];
 let responses: Record<string, unknown> = {};
 vi.mock('../src/components/client-graphql', () => ({
@@ -89,10 +116,25 @@ function renderChannels(role: Role, channelSchemas = schemas.channels) {
 
 describe('REQ-WEB-009 forms generated from settings schemas (AC1)', () => {
   it('REQ-WEB-009 every registered channel type and direction gets a form with its fields', () => {
-    const registry = createFormRegistry();
-    const expected = registry.types().flatMap((t) => t.directions.map((d) => `${t.type}:${d}`));
-    expect(schemas.channels.map((c) => `${c.type}:${c.direction.toLowerCase()}`)).toEqual(expected);
-    expect(expected.length).toBeGreaterThanOrEqual(14);
+    channelExports.added.clear();
+    const generated = buildFormSchemas(createFormRegistry(), domain);
+    // Every register function packages/channels exports ran and added channel types.
+    expect(channelExports.names.length).toBeGreaterThanOrEqual(7);
+    expect(channelExports.names).toContain('registerMailChannels');
+    for (const name of channelExports.names) {
+      expect(
+        channelExports.added.get(name)?.length ?? 0,
+        `${name} is not registered`,
+      ).toBeGreaterThan(0);
+    }
+    const expected = [...channelExports.added.values()].flat().sort();
+    expect(expected).toEqual(
+      expect.arrayContaining(['smtp:out', 'imap:in', 'pop3:in', 'ses-in:in']),
+    );
+    const forms = (s: typeof schemas) =>
+      s.channels.map((c) => `${c.type}:${c.direction.toLowerCase()}`).sort();
+    expect(forms(generated)).toEqual(expected);
+    expect(forms(schemas)).toEqual(expected);
     for (const c of schemas.channels) {
       render(<SchemaForm schema={channelFormSchema(c.settings, c.direction)} label={c.type} />);
       const form = screen.getByRole('form', { name: c.type });

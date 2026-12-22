@@ -54,9 +54,25 @@ export function partnerFormZod(attributes: z.ZodType) {
   });
 }
 
+type PipeDef = { type: string; in?: z.ZodType; out?: z.ZodType };
+
+/**
+ * The schema a form edits. A pipe from `unknown` or `any` is a check on the raw value run before
+ * the real schema (the domain's REQ-DB-006 secret-key check); its input says nothing about the
+ * fields, so the form uses the schema it pipes into.
+ */
+function formInput(schema: z.ZodType): z.ZodType {
+  const def = schema._zod.def as PipeDef;
+  const from = (def.in?._zod.def as PipeDef | undefined)?.type;
+  if (def.type === 'pipe' && def.out && (from === 'unknown' || from === 'any')) {
+    return formInput(def.out);
+  }
+  return schema;
+}
+
 /** A Zod schema as the JSON Schema of its input, without the `$schema` marker. */
 export function toFormJsonSchema(schema: z.ZodType): JsonSchema {
-  const { $schema: _, ...json } = z.toJSONSchema(schema, {
+  const { $schema: _, ...json } = z.toJSONSchema(formInput(schema), {
     io: 'input',
     unrepresentable: 'any',
   }) as Record<string, unknown>;
