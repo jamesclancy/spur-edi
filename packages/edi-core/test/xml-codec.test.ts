@@ -430,7 +430,9 @@ describe('XML codec (WP-107)', () => {
 
   it('untrusted input: REQ-GRM-004 Q-122 elements past MAX_TREE_NODES are PARSE_SYNTAX with line and byte offset', () => {
     // Many repeated field elements in one record, at the real cap, through the codec, which
-    // drops the records of a document that failed.
+    // drops the records of a document that failed. Crossing the real cap means tokenizing a
+    // million elements: about 1.5 s locally, 3.5 s under coverage, and 20-25 s on a loaded CI
+    // runner, so this one test gets its own timeout (the lowered-cap tests above cover the logic).
     const head = `<acme:Order xmlns:acme="${NS}">\n<acme:Header id="1">\n`;
     const crossing = head.length + (MAX_XML_ELEMENTS - 1) * 4;
     const input = `${head}${'<z/>'.repeat(MAX_XML_ELEMENTS)}</acme:Header></acme:Order>`;
@@ -442,7 +444,7 @@ describe('XML codec (WP-107)', () => {
       segment: 3,
       offset: crossing,
     });
-  });
+  }, 60_000);
 
   it('untrusted input: REQ-GRM-004 unknown and repeated fields report at most MAX_XML_ISSUES issues, then one summary', () => {
     const extra = 5000;
@@ -693,6 +695,9 @@ describe('XML codec (WP-107)', () => {
         maxLength: 20,
       })
       .map((parts) => parts.join(''));
+    // Load the grammar once: the default argument of write and parse would look it up four
+    // times a run, which was most of the test's time under coverage.
+    const grammar = xmlGrammar();
     fc.assert(
       fc.property(xmlText, xmlText, xmlText, (id, item, name) => {
         const tree: Node = {
@@ -720,9 +725,9 @@ describe('XML codec (WP-107)', () => {
           ],
         };
         for (const pretty of [false, true]) {
-          const written = write(tree, xmlGrammar(), pretty);
+          const written = write(tree, grammar, pretty);
           expect(written.issues).toEqual([]);
-          const back = parse(written.bytes);
+          const back = parse(written.bytes, grammar);
           expect(back.issues).toEqual([]);
           expect(back.tree).toEqual(tree);
         }
