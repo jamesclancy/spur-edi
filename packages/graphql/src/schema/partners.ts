@@ -12,6 +12,7 @@ import type {
   PartnerIdentifierRec,
   PartnerRec,
 } from '../records.ts';
+import { loadAll, loadOrNull } from '../sources/index.ts';
 import {
   byId,
   codeSchema,
@@ -57,11 +58,11 @@ Partner.implement({
     identifiers: t.expose('identifiers', { type: [PartnerIdentifier] }),
     groups: t.field({
       type: [PartnerGroup],
-      resolve: (p, _, ctx) => ctx.data.partnerGroups.filter((g) => g.memberIds.includes(p.id)),
+      resolve: (p, _, ctx) => ctx.loaders.groupsOfPartner.load(p.id),
     }),
     envelopeProfiles: t.field({
       type: [EnvelopeProfile],
-      resolve: (p, _, ctx) => ctx.data.envelopeProfiles.filter((e) => e.partnerId === p.id),
+      resolve: (p, _, ctx) => ctx.loaders.envelopeProfilesOfPartner.load(p.id),
     }),
   }),
 });
@@ -73,7 +74,7 @@ PartnerGroup.implement({
     name: t.exposeString('name'),
     members: t.field({
       type: [Partner],
-      resolve: (g, _, ctx) => ctx.data.partners.filter((p) => g.memberIds.includes(p.id)),
+      resolve: (g, _, ctx) => loadAll(ctx.loaders.partner, g.memberIds),
     }),
   }),
 });
@@ -84,7 +85,7 @@ EnvelopeProfile.implement({
     partner: t.field({
       type: Partner,
       nullable: true,
-      resolve: (e, _, ctx) => byId(ctx.data.partners, e.partnerId),
+      resolve: (e, _, ctx) => loadOrNull(ctx.loaders.partner, e.partnerId),
     }),
     editype: t.expose('editype', { type: EditypeEnum }),
     settings: t.expose('settings', { type: 'JSON' }),

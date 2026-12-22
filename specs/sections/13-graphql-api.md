@@ -7,7 +7,7 @@ One GraphQL endpoint serves the web console and the CLI; payload bytes never tra
 - REQ-API-001 CI fails on breaking schema changes not covered by an approved change request (graphql-inspector diff against main).
 - REQ-API-002 Lists use Relay connections with opaque cursors; page size 50 by default, 200 maximum.
 - REQ-API-003 Users authenticate with OIDC bearer tokens. CLI and automation use API keys bound to a user and scopes. The scope-auth plugin checks the role matrix (section 15) on every field that reads payloads or changes state.
-- REQ-API-004 Mutations return a payload type with `errors: [UserError!]!` for validation problems. Auth and system failures are GraphQL errors with `extensions.code`: `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `INTERNAL`.
+- REQ-API-004 Mutations return a payload type with `errors: [UserError!]!` for validation problems. Bulk mutations that take a list of ids report a per-item problem with `UserError.field = ["ids", "<index>"]`, the zero-based index of the id in the input list (Q-139). Auth and system failures are GraphQL errors with `extensions.code`: `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `INTERNAL`.
 - REQ-API-005 Downloads and uploads use presigned URLs valid for 5 minutes. Uploads go to the inbox or tests prefix, then a mutation references the upload key.
 - REQ-API-006 Production accepts only trusted documents (persisted operation hashes from the web app and CLI builds). Development allows ad-hoc queries and GraphiQL.
 - REQ-API-007 DataLoader for every relation, depth limit 10, cost limit per operation.

@@ -1,5 +1,5 @@
 # WP-512: Admin screens and Gate G5 readiness
-Phase: P5 · Packages: apps/web (admin routes, e2e suite), packages/ui · Depends on: WP-506, WP-502, WP-503, WP-504, WP-505, WP-507, WP-508, WP-509, WP-510, WP-516, WP-511, WP-310
+Phase: P5 · Packages: apps/web (admin routes, e2e suite), packages/ui · Depends on: WP-506, WP-502, WP-503, WP-504, WP-505, WP-507, WP-514, WP-508, WP-509, WP-515, WP-510, WP-516, WP-511, WP-310
 Requirements: REQ-SEC-005, REQ-SEC-008, REQ-API-005, REQ-API-009, REQ-WEB-004, REQ-WEB-005, REQ-WEB-007, REQ-WEB-008; section 14 screens Users and keys, Config bundles, Audit log; section 17 end-to-end layer and Gate G5; section 15 role matrix
 
 ## Goal
@@ -7,7 +7,7 @@ Admins manage access and promotion in the console. They invite users and change 
 
 ## Inputs
 - Section 14 (Users and keys, Config bundles, Audit log rows), section 13 (`members`, `inviteUser`, `setRole`, `apiKeys`, `createApiKey`, `revokeApiKey`, `auditEvents`, `configBundles`, `exportConfig`, `previewConfigImport`, `applyConfigImport`, `createUpload`), section 15, section 17 (end-to-end journeys, Gate G5).
-- WP-506: shell, `DataTable`, `Time`, `RoleGate`, Playwright and axe setup. WP-507 to WP-511 and WP-516: every other screen, for the e2e journeys and the audit.
+- WP-506: shell, `DataTable`, `Time`, `RoleGate`, Playwright and axe setup. WP-507 to WP-511 and WP-514 to WP-516: every other screen, for the e2e journeys and the audit.
 - WP-502 to WP-505: real resolvers, so the journeys run against the real API. WP-310: `pnpm dev` processes a dropped file end to end on the local stack.
 - Decided: Q-072 (`inviteUser` for v1: only users who have signed in once; no email), Q-076 (bundle diff and the apply run).
 - Q-069: `@axe-core/playwright` (set up in WP-506) for the accessibility audit.

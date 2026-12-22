@@ -51,7 +51,11 @@ function spyLogger(): { logger: Logger; lines: string[] } {
 
 describeBlobStore('memory adapter', async () => {
   const store = new MemoryBlobStore({ clock: new TestClock() });
-  return { store, tamper: async (key) => store.tamper(key) };
+  return {
+    store,
+    tamper: async (key) => store.tamper(key),
+    presignedMeta: async (key) => store.presignedMeta(key),
+  };
 });
 
 describeBlobStore(
@@ -60,6 +64,7 @@ describeBlobStore(
     const store = new FolderBlobStore({ root: await tempDir(), clock: new TestClock() });
     return {
       store,
+      presignedMeta: (key) => store.presignedMeta(key),
       tamper: async (key) => {
         const path = store.objectPath(key);
         const bytes = await readFile(path);

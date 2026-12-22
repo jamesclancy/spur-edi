@@ -1,0 +1,12 @@
+[
+  {
+    "code": "ENVELOPE_INVALID",
+    "severity": "error",
+    "kind": "envelope.referenceMismatch",
+    "message": "The control reference in trailer IEA does not match header ISA",
+    "recordId": "IEA",
+    "nodePath": "IEA[1]",
+    "segment": 10,
+    "offset": 249
+  }
+]

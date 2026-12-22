@@ -19,10 +19,13 @@ catalog:
   "@graphql-codegen/client-preset": 7.0.1
   "@graphql-inspector/core": 9.1.0
   "@graphql-typed-document-node/core": 3.3.0
+  # WP-517: trusted documents in production (Q-069 point 2, ADR-011); matches graphql-yoga.
+  "@graphql-yoga/plugin-persisted-operations": 3.24.6
   # 7.56.2 and later depend on minimatch 10.1+, licensed BlueOak-1.0.0 (outside the section 17
   # allowlist); 7.56.1 pins minimatch 10.0.3 (ISC). Its minimatch and lodash are overridden below
   # to clear osv advisories. Renovate must not move past it without review.
   "@microsoft/api-extractor": 7.56.1
+  "@monaco-editor/react": 4.7.0
   "@opensearch-project/opensearch": 3.10.0
   "@playwright/test": 1.66.1
   "@pothos/core": 4.18.1
@@ -43,6 +46,8 @@ catalog:
   "@types/react-dom": 19.2.7
   "@types/ssh2": 1.15.6
   "@vitest/coverage-v8": 5.1.2
+  # WP-508: lineage graph (section 5 UI kit, ADR-009).
+  "@xyflow/react": 13.1.0
   ajv: 8.20.0
   basic-ftp: 6.2.6
   clsx: 2.1.1
@@ -55,15 +60,21 @@ catalog:
   graphql-yoga: 5.24.6
   happy-dom: 21.0.4
   iconv-lite: 0.7.3
+  imapflow: 2.15.1
   iron-session: 9.1.1
   jose: 6.3.1
+  mailparser: 3.15.7
+  monaco-editor: 0.52.2
+  monaco-yaml: 5.5.1
   next: 16.5.3
   node-cron: 4.6.0
+  nodemailer: 10.6.10
   openid-client: 6.9.1
   pg: 8.23.1
   radix-ui: 1.9.1
   react: 19.2.9
   react-dom: 19.2.9
+  saxes: 6.0.0
   ssh2: 1.17.0
   ssh2-sftp-client: 13.0.1
   tailwind-merge: 3.7.3

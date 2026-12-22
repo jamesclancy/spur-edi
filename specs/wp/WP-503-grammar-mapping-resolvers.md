@@ -1,5 +1,5 @@
 # WP-503: Grammar, mapping and code list resolvers
-Phase: P5 · Packages: packages/graphql (grammars, mappings, code lists areas), packages/db (repositories), apps/api (source wiring) · Depends on: WP-501, WP-513, WP-012, WP-102, WP-110, WP-112, WP-201, WP-205
+Phase: P5 · Packages: packages/graphql (grammars, mappings, code lists areas), packages/db (repositories), apps/api (source wiring) · Depends on: WP-501, WP-513, WP-517, WP-012, WP-102, WP-110, WP-112, WP-201, WP-205
 Requirements: REQ-GRM-001, REQ-GRM-002, REQ-GRM-004, REQ-SCR-001, REQ-SCR-008, REQ-SCR-010, REQ-SCR-011, REQ-CL-001, REQ-CL-003, REQ-API-004, REQ-API-005, REQ-API-008, REQ-ARC-006, REQ-SEC-001, REQ-SEC-007, REQ-CON-003; section 15 role matrix
 
 ## Goal
@@ -7,7 +7,7 @@ Developers edit grammars, mappings, mapping test cases and code lists through th
 
 ## Inputs
 - Section 9 (REQ-GRM-001, 002, 004), section 10 (REQ-SCR-001, 008, 010, 011), section 12 (REQ-CL-001, REQ-CL-003), section 13, section 15.
-- WP-501: context, scope-auth. WP-513: `sources` sub-interfaces for every area, `ctx.audit`, `resolveUploadKey`.
+- WP-501: context, scope-auth. WP-513: `ctx.audit`, `resolveUploadKey`. WP-517: `sources` sub-interfaces for every area.
 - WP-012: `publishTenantConfig`.
 - WP-102: grammar loader and overlay resolver. WP-110: validation error model. WP-112: all v1 codecs merged and passing golden suites.
 - WP-201: script compiler with import allowlist, source maps, 1 MB limit (REQ-SEC-007).
@@ -47,7 +47,7 @@ Developers edit grammars, mappings, mapping test cases and code lists through th
 ## Out of scope
 - Grammar-generated TypeScript types for the editor (WP-206, consumed by WP-511).
 - The Q-077 schema fields. WP-511 raises their CR. Their real resolvers are planned once the spec owner approves it, and are not part of this package.
-- Code list CSV export (client-side in WP-509 from the `entries` connection).
+- Code list CSV export (client-side in WP-515, split from WP-509, from the `entries` connection).
 - Config bundles (WP-505).
 
 ## Definition of done
