@@ -17,8 +17,17 @@ The dependency list adds WP-204, WP-205 and WP-113 to section 18's (WP-202, WP-2
 ## Inputs
 - Section 10 (REQ-SCR-003, 004, 009, 014, 015), section 15 (REQ-SEC-007), section 17 (Sandbox layer "100% contained", Gate G2), section 20 D-05, ADR-004 ("Revisit when").
 - WP-202 runtime and limits; WP-203 SDK runtime; WP-204 context services; WP-205 test bench and `spur mapping test`.
+- Q-237 (open): long native calls (`JSON.parse`, `Array.prototype.join` on huge inputs) run past `cpuMillis` before the interrupt handler can stop them; WP-202 corrects the outcome after the run, but the wall-clock overrun needs escape-suite cases and the decision on a hard kill or input caps.
 - WP-113 `tools/codec-bench`: child-process memory cap, machine record, G1 evidence rule, Lambda-compatible handler, seeded generators (EDIFACT ORDERS).
 - Q-032 (decided for G1): arm64 machine or CI runner with the process capped at 1,024 MB as a stand-in for the 1,024 MB arm64 Lambda; the real Lambda run is confirmed at G6. Decided (2026-12-22): Q-229 (1,000 order lines; p95 of warm `session.run` against 300 ms; arm64 CI runner capped at 1,024 MB; real Lambda run at G6) and Q-228 (`MAPPING_TIMEOUT` for CPU, `MAPPING_MEMORY` for memory and stack, `MAPPING_LIMIT` for output documents, chain depth and state writes, per CR-026).
+
+- Review follow-ups from WP-202 (#118), to add to the escape suite:
+  - Q-237 wall-clock overrun: repeated native calls (`JSON.parse`, `Array.join`) under a small
+    `cpuMillis` must end as `MAPPING_TIMEOUT`. Record the wall time the suite measures, as
+    evidence for the Q-237 decision.
+  - Chained documents count against no limit: 20,000 `ctx.chain` calls in one run returned
+    `ok`. Add a bridge-flooding case. If no limit applies, raise a question on whether chained
+    documents count towards `maxOutputDocuments`.
 
 ## Deliverables
 - `packages/script-runtime/test/escape/`: the escape suite, written against the `ScriptRuntime` port so it runs against whichever runtime `createAdapters` configures (ADR-004 consequence). One file per REQ-SCR-015 category, each with several cases:

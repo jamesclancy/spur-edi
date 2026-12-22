@@ -13,6 +13,11 @@ The real `@spur/mapping-sdk` runtime exists as plain JavaScript that runs inside
 - WP-202: the prelude interface, bundle ABI evaluation, outcome mapping, limits.
 - WP-007: the placeholder `index.js` that throws `INTERNAL` outside the sandbox, and its README promise.
 
+- Review follow-up from WP-202 (#118): local time inside the sandbox follows the host time
+  zone (`getHours()` gave the host's hour). REQ-SCR-009 needs determinism, so this package
+  makes every local-time `Date` method behave as UTC inside the sandbox, with a test that runs
+  under a non-UTC `TZ`. It must land before the WP-205 test bench.
+
 ## Deliverables
 - `packages/mapping-sdk/src/runtime/` (plain TypeScript compiled to JavaScript, no I/O, REQ-CON-002):
   - `createDoc(tree, editype, messageType)` implementing `Doc`: `one`, `all`, `count`, `value`, `require` (throws a `FIELD_MISSING` error the host maps to the `FIELD_MISSING` outcome), `decimal` (a `Decimal`, or `null` when absent; an unparseable value throws `MAPPING_ERROR`), `add` (creates missing parent groups), `set` (first match or create), `remove` (count removed).
