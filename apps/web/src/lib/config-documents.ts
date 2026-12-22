@@ -2,8 +2,10 @@ import { graphql } from '../gql';
 
 // Typed documents for the Partners and Channels config screens (WP-509, section 13).
 
+// REQ-API-007, Q-179: the cost rule counts a variable `first` as its declared default, or as 200
+// without one, which would cost 21,001 with this selection. The default keeps it at 5,251.
 export const ConfigPartnersQuery = graphql(`
-  query ConfigPartners($filter: PartnerFilter, $first: Int, $after: String) {
+  query ConfigPartners($filter: PartnerFilter, $first: Int = 50, $after: String) {
     partners(filter: $filter, first: $first, after: $after) {
       pageInfo {
         hasNextPage
@@ -69,10 +71,16 @@ export const ConfigPartnerQuery = graphql(`
 `);
 
 // CR-024: the schema has no partner group list; groups are collected from the partners they
-// contain, so a group with no members cannot be found (the screen never saves one).
+// contain, so a group with no members cannot be found (the screen never saves one). REQ-API-007,
+// Q-193: `groups { members }` under a page of 200 costs 29,201, over the 10,000 limit, so members
+// are derived from the partners themselves and the loader pages through all of them (7,801 a page).
 export const ConfigPartnerGroupsQuery = graphql(`
-  query ConfigPartnerGroups {
-    partners(first: 200) {
+  query ConfigPartnerGroups($after: String) {
+    partners(first: 200, after: $after) {
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
       edges {
         node {
           id
@@ -82,9 +90,6 @@ export const ConfigPartnerGroupsQuery = graphql(`
             id
             code
             name
-            members {
-              id
-            }
           }
         }
       }
