@@ -39,8 +39,6 @@ function interchange(sets: string[][], version: '00401' | '00501'): string {
   return header + segments.map((s) => `${s}~`).join('');
 }
 
-const ENVELOPE = new Set(['ISA', 'GS', 'ST', 'SE', 'GE', 'IEA']);
-
 function load(name: string) {
   const { grammar, codeLists } = importX12Definition(templateNamed(name));
   const ref = `x12/${grammar.messageType}@${grammar.version}` as const;
@@ -57,15 +55,13 @@ function roundTrip(name: string, text: string) {
 }
 
 /**
- * WP-110 field issues in the imported body segments, with the imported code lists. Envelope
- * records are left out: they are the sample grammar's, whose ISA and GS values this suite's
- * interchanges do not all satisfy (a follow-up for the sample, outside WP-114).
+ * WP-110 field issues, with the imported code lists. The envelope records are checked as well
+ * (WP-118, Q-216): their rules match what the codec reads.
  */
-function bodyFieldIssues(name: string, text: string) {
+function fieldIssues(name: string, text: string) {
   const { compiled, codeLists } = load(name);
   const validateFields = createFieldValidator({ codeLists: codeListLookup(codeLists) });
-  const parsed = parseDocument(enc.encode(text), compiled, { registry, validateFields });
-  return parsed.issues.filter((i) => i.recordId === undefined || !ENVELOPE.has(i.recordId));
+  return parseDocument(enc.encode(text), compiled, { registry, validateFields }).issues;
 }
 
 describe('WP-114 AC9 imported grammars parse and round-trip through the X12 codec', () => {
@@ -86,7 +82,7 @@ describe('WP-114 AC9 imported grammars parse and round-trip through the X12 code
     );
     const { parsed, written, again } = roundTrip('valid-code-lists', text);
     expect(parsed.issues).toEqual([]);
-    expect(bodyFieldIssues('valid-code-lists', text)).toEqual([]);
+    expect(fieldIssues('valid-code-lists', text)).toEqual([]);
     expect(written.issues).toEqual([]);
     expect(again.issues).toEqual([]);
     expect(treeEquals(again.tree, parsed.tree)).toBe(true);
@@ -128,6 +124,6 @@ describe('WP-114 AC9 imported grammars parse and round-trip through the X12 code
       [['ST*ZZ4*0001', 'ZIH*INV-1*20261221**ZXX', 'ZIL*1*G*1', 'ZIS*1', 'SE*5*0001']],
       '00401',
     );
-    expect(bodyFieldIssues('valid-code-lists', text).map((i) => i.field)).toEqual(['ZIH04']);
+    expect(fieldIssues('valid-code-lists', text).map((i) => i.field)).toEqual(['ZIH04']);
   });
 });
