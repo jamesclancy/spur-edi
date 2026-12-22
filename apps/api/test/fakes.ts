@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { MemoryBlobStore, OidcTokenVerifier } from '@spur/adapters-local';
 import {
   type ApiKeyAuthRow,
@@ -17,6 +19,7 @@ import {
 import type { BlobStore } from '@spur/ports';
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose';
 import { type Authenticator, createAuthenticator } from '../src/auth.ts';
+import { loadPersistedDocuments } from '../src/persisted-documents.ts';
 import { createApiServer } from '../src/server.ts';
 
 export const NOW = new Date('2026-12-21T09:00:00Z');
@@ -150,6 +153,14 @@ export function captureLogger() {
   return { lines, info: at, warn: at, error: at };
 }
 
+/** The fixture manifest, in the GraphQL Codegen client preset `persistedDocuments` format. */
+export const MANIFEST = fileURLToPath(
+  new URL('./fixtures/persisted-documents.json', import.meta.url),
+);
+
+/** The manifest key of a document: its SHA-256 hex hash, as WP-506 configures codegen. */
+export const hashOf = (text: string) => createHash('sha256').update(text).digest('hex');
+
 /** Base URL of the memory BlobStore's presigned URLs in tests. */
 export const PRESIGN_BASE = 'http://blobs.test/presigned';
 
@@ -165,6 +176,8 @@ export function testServer(
     limits?: Partial<OperationLimits>;
     auditWriter?: AuditWriter;
     blobs?: Pick<BlobStore, 'presignPut'>;
+    /** Documents trusted beside the fixture manifest, for production-mode tests. */
+    documents?: readonly string[];
   } = {},
 ) {
   const repo = options.repo ?? new FakeRepo();
@@ -175,10 +188,13 @@ export function testServer(
     [T.acme]: world.data[a as string],
     [T.globex]: world.data[b as string],
   } as typeof world.data;
+  const persistedDocuments = new Map(loadPersistedDocuments([MANIFEST]));
+  for (const text of options.documents ?? []) persistedDocuments.set(hashOf(text), text);
   const yoga = createApiServer({
     authenticator: options.authenticator ?? createAuthenticator({ verifier, repo, clock }),
     clock,
     production: options.production ?? false,
+    persistedDocuments,
     blobs: options.blobs ?? new MemoryBlobStore({ clock, presignBaseUrl: PRESIGN_BASE }),
     ...(options.limits ? { limits: options.limits } : {}),
     ...(options.auditWriter ? { auditWriter: options.auditWriter } : {}),
@@ -195,14 +211,15 @@ export function testServer(
 /** POSTs one GraphQL operation to the Yoga instance in process. */
 export async function gql(
   yoga: ReturnType<typeof createApiServer>,
-  query: string,
+  query: string | { documentId: string; operationName?: string },
   headers: Record<string, string> = {},
   variables: Record<string, unknown> = {},
 ) {
+  const document = typeof query === 'string' ? { query } : query;
   const response = await yoga.fetch('http://api.test/graphql', {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers },
-    body: JSON.stringify({ query, variables }),
+    body: JSON.stringify({ ...document, variables }),
   });
   // biome-ignore lint/suspicious/noExplicitAny: results are read dynamically in tests
   return { status: response.status, body: (await response.json()) as any };
