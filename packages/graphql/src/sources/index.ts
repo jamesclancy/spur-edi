@@ -69,8 +69,11 @@ export interface CodeListsSource {
 
 /** Counters over the tracking store (WP-505, REQ-CNT-002, Q-024): admin and developer reads. */
 export interface CountersSource {
-  /** Every counter of the tenant whose key starts with `prefix`, values as decimal digits. */
-  list(prefix: string): Promise<CounterRec[]>;
+  /**
+   * The counters of the tenant whose key starts with `prefix`, values as decimal digits.
+   * `truncated` is true when a read limit stopped the listing before the end (SPEC-Q-213).
+   */
+  list(prefix: string): Promise<{ counters: CounterRec[]; truncated: boolean }>;
   /** One counter, or null when it does not exist. */
   get(key: string): Promise<CounterRec | null>;
   reset(key: string, value: bigint): Promise<void>;

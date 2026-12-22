@@ -245,12 +245,10 @@ builder.queryFields((t) => ({
       if (f.from != null && f.to != null && f.from > f.to) {
         throw apiError('BAD_USER_INPUT', 'from must not be after to');
       }
-      const position = after == null ? null : decodeCursor(after, 2);
-      if (after != null && position === null) throw badCursor();
       const page = await ctx.sources.admin.auditEvents(
         f,
         pageSize(first),
-        position === null ? null : { at: position[0] as string, id: position[1] as string },
+        after == null ? null : auditCursor(after),
       );
       return keysetConnection(page, (e) => encodeCursor([e.at, e.id]));
     },
@@ -261,9 +259,10 @@ builder.queryFields((t) => ({
     description: "Members of the caller's tenant.",
     args: pageArgs(),
     resolve: async (_, { first, after }, ctx) => {
-      const position = after == null ? null : decodeCursor(after, 1);
-      if (after != null && position === null) throw badCursor();
-      const page = await ctx.sources.admin.members(pageSize(first), position?.[0] ?? null);
+      const page = await ctx.sources.admin.members(
+        pageSize(first),
+        after == null ? null : memberCursor(after),
+      );
       return keysetConnection(page, (m) => encodeCursor([m.userId]));
     },
   }),
@@ -347,6 +346,7 @@ builder.mutationFields((t) => ({
       if (!v.ok) return failed('membership', v.errors);
       // Q-072 (v1): only a person who has signed in once can be added; no email is sent.
       const ids = await ctx.sources.admin.userIdsByEmail(v.value);
+      // SPEC-Q-213: app_user.email is not unique; several matches are a CONFLICT, not a guess.
       if (ids.length !== 1) {
         return failed('membership', [
           ids.length === 0
@@ -383,6 +383,7 @@ builder.mutationFields((t) => ({
         { requireMember: true, action: 'setRole' },
         auditIn(ctx),
       );
+      // SPEC-Q-213: setRole changes an existing membership only; adding one is inviteUser.
       if (membership === null) throw notFound('Member', userId);
       return done('membership', membership);
     },
@@ -420,6 +421,25 @@ export const auditIn =
     ctx.audit.record(entry, tx === undefined ? {} : { tx });
 
 const badCursor = () => apiError('BAD_USER_INPUT', 'Unknown cursor');
+const isoTime = z.iso.datetime();
+
+/**
+ * The position in an `auditEvents` cursor. Q-075 point 2: a cursor that does not hold an ISO
+ * time and a UUID is BAD_USER_INPUT, checked before any query.
+ */
+function auditCursor(after: string): { at: string; id: string } {
+  const parts = decodeCursor(after, 2);
+  const [at, id] = parts ?? [];
+  if (!isoTime.safeParse(at).success || !idSchema.safeParse(id).success) throw badCursor();
+  return { at: at as string, id: id as string };
+}
+
+/** The user id in a `members` cursor; BAD_USER_INPUT unless it is a UUID (Q-075 point 2). */
+function memberCursor(after: string): string {
+  const id = decodeCursor(after, 1)?.[0];
+  if (!idSchema.safeParse(id).success) throw badCursor();
+  return id as string;
+}
 
 /** `first` with the REQ-API-002 default of 50 and maximum of 200. */
 export const pageSize = (first: number | null | undefined) =>

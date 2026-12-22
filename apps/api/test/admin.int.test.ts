@@ -16,7 +16,7 @@ import {
   seed,
   withTenant,
 } from '@spur/db';
-import { apiKey, membership } from '@spur/db/schema';
+import { apiKey, appUser, membership } from '@spur/db/schema';
 import type { TrackingStore } from '@spur/ports';
 import { sql } from 'drizzle-orm';
 import pg from 'pg';
@@ -165,12 +165,6 @@ describe('AC1 REQ-API-002 REQ-SEC-001 members', () => {
       (e: { node: { tenant: { slug: string } } }) => e.node.tenant.slug,
     );
     expect(new Set(all)).toEqual(new Set(['acme']));
-  });
-
-  it('REQ-API-002 members defaults to 50 and caps at 200', async () => {
-    const { body } = await gql(yoga, MEMBERS, await asUser('admin'), { first: 500 });
-    expect(body.errors).toBeUndefined();
-    expect(body.data.members.edges).toHaveLength(4);
   });
 
   it('REQ-SEC-001 a globex admin key sees only globex members', async () => {
@@ -386,6 +380,15 @@ describe('AC4 REQ-SEC-008 auditEvents', () => {
     expect(paged).toEqual(all);
   });
 
+  it.each([
+    ['not-a-date', randomUUID()],
+    ['2026-12-21T00:00:00.000Z', 'not-a-uuid'],
+  ])('Q-075 a forged auditEvents cursor [%s, %s] is BAD_USER_INPUT', async (at, id) => {
+    const after = Buffer.from(JSON.stringify([at, id]), 'utf8').toString('base64url');
+    const { body } = await gql(yoga, AUDIT, await asUser('admin'), { after });
+    expect(codes(body)).toEqual(['BAD_USER_INPUT']);
+  });
+
   it('REQ-SEC-001 tenant B never sees tenant A events', async () => {
     const { body } = await gql(yoga, AUDIT, { 'x-api-key': globexAdminKey }, { first: 200 });
     const acmeIds = new Set(
@@ -474,5 +477,32 @@ describe('AC10 section 15 admin-only against Postgres', () => {
         'FORBIDDEN',
       ]);
     }
+  });
+});
+
+// Last: adds 260 members to acme, which the member-count assertions above do not expect.
+describe('AC1 REQ-API-002 members page sizes against Postgres', () => {
+  it('REQ-API-002 members defaults to 50 and caps at 200', async () => {
+    const ids = Array.from({ length: 260 }, () => randomUUID());
+    await owner.db.insert(appUser).values(
+      ids.map((id, i) => ({
+        id,
+        oidcSubject: `bulk-${id}`,
+        email: `bulk${i}@x.test`,
+        name: 'B',
+      })),
+    );
+    await withTenant(owner.db, T.acme, (tx) =>
+      tx
+        .insert(membership)
+        .values(ids.map((userId) => ({ tenantId: T.acme, userId, role: 'viewer' }))),
+    );
+    const headers = await asUser('admin');
+    const byDefault = await gql(yoga, MEMBERS, headers);
+    expect(byDefault.body.data.members.edges).toHaveLength(50);
+    expect(byDefault.body.data.members.pageInfo.hasNextPage).toBe(true);
+    const capped = await gql(yoga, MEMBERS, headers, { first: 500 });
+    expect(capped.body.data.members.edges).toHaveLength(200);
+    expect(capped.body.data.members.pageInfo.hasNextPage).toBe(true);
   });
 });

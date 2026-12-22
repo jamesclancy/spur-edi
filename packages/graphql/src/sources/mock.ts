@@ -111,10 +111,12 @@ function mockAdminSource(
 /** Counters of one tenant in the mock world. */
 function mockCountersSource(data: () => TenantData): CountersSource {
   return {
-    list: async (prefix) =>
-      data()
+    list: async (prefix) => ({
+      counters: data()
         .counters.filter((c) => c.key.startsWith(prefix))
         .map((c) => ({ ...c })),
+      truncated: false,
+    }),
     get: async (key) => {
       const found = data().counters.find((c) => c.key === key);
       return found === undefined ? null : { ...found };

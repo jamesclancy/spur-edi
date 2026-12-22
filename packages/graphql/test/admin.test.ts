@@ -82,6 +82,11 @@ describe('AC1 REQ-API-002 REQ-SEC-001 members', () => {
     const r = await run(MEMBERS, { after: 'nonsense' }, as('admin'));
     expect(r.errors?.[0]?.extensions.code).toBe('BAD_USER_INPUT');
   });
+
+  it('Q-075 a decodable members cursor without a UUID is BAD_USER_INPUT', async () => {
+    const r = await run(MEMBERS, { after: encodeCursor(['not-a-uuid']) }, as('admin'));
+    expect(r.errors?.[0]?.extensions.code).toBe('BAD_USER_INPUT');
+  });
 });
 
 describe('AC2 Q-072 inviteUser and setRole', () => {
@@ -235,6 +240,14 @@ describe('AC4 REQ-SEC-008 auditEvents', () => {
     expect(ids.at(-1)).toBe(I.auditEvent[0]);
   });
 
+  it.each([[['not-a-date', I.user[0] as string]], [['2026-12-21T00:00:00.000Z', 'not-a-uuid']]])(
+    'Q-075 a forged auditEvents cursor %j is BAD_USER_INPUT',
+    async (parts) => {
+      const r = await run(AUDIT, { after: encodeCursor(parts) }, as('admin'));
+      expect(r.errors?.[0]?.extensions.code).toBe('BAD_USER_INPUT');
+    },
+  );
+
   it.each([
     [{ entityId: 'not-a-uuid' }],
     [{ actorId: 'x' }],
@@ -273,6 +286,21 @@ describe('AC5 REQ-CNT-002 counters', () => {
       before: { key: counterKey, value: '4294967296' },
       after: { key: counterKey, value: '7' },
     });
+  });
+
+  it('Q-213 a truncated counters listing is logged without keys or values', async () => {
+    const ctx = as('developer');
+    const warnings: { message: string; data?: Record<string, unknown> }[] = [];
+    ctx.log = { info() {}, error() {}, warn: (message, data) => warnings.push({ message, data }) };
+    ctx.sources.counters = {
+      ...ctx.sources.counters,
+      list: async () => ({ counters: [{ key: 'ctl:a', value: '1' }], truncated: true }),
+    };
+    const r = await run('{ counters(prefix: "ctl:") { key } }', {}, ctx);
+    expect(r.data?.counters).toEqual([{ key: 'ctl:a' }]);
+    expect(warnings).toEqual([
+      { message: 'counters listing truncated', data: { returned: 1, prefixLength: 4 } },
+    ]);
   });
 
   it('REQ-CNT-002 resetting a counter that does not exist is NOT_FOUND', async () => {

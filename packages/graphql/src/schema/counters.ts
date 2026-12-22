@@ -22,7 +22,18 @@ builder.queryFields((t) => ({
     type: [Counter],
     args: { prefix: t.arg.string() },
     // SPEC-Q-024: the tracking store scans for counters; admin and developer reads only.
-    resolve: (_, { prefix }, ctx) => ctx.sources.counters.list(prefix ?? ''),
+    resolve: async (_, { prefix }, ctx) => {
+      const { counters, truncated } = await ctx.sources.counters.list(prefix ?? '');
+      // SPEC-Q-213: `[Counter!]!` has no room for a truncation flag without a contract change,
+      // so a capped listing is logged (key prefix length only, never values).
+      if (truncated) {
+        ctx.log.warn('counters listing truncated', {
+          returned: counters.length,
+          prefixLength: (prefix ?? '').length,
+        });
+      }
+      return counters;
+    },
   }),
 }));
 

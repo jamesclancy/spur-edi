@@ -11,7 +11,7 @@ import {
 import type { AuditEntry } from '@spur/graphql';
 import { describe, expect, it } from 'vitest';
 import { databaseAdminSource } from '../src/sources/admin.ts';
-import { trackingCountersSource } from '../src/sources/counters.ts';
+import { MAX_COUNTER_PAGES, trackingCountersSource } from '../src/sources/counters.ts';
 import { realSources } from '../src/sources/index.ts';
 import { clock, NOW, T, U } from './fakes.ts';
 
@@ -190,7 +190,9 @@ describe('WP-505 tracking counters source', () => {
       },
     };
     const source = trackingCountersSource(paged, T.acme);
-    expect((await source.list('ctl:')).map((c) => c.key)).toEqual(['ctl:0', 'ctl:1', 'ctl:2']);
+    const listed = await source.list('ctl:');
+    expect(listed.counters.map((c) => c.key)).toEqual(['ctl:0', 'ctl:1', 'ctl:2']);
+    expect(listed.truncated).toBe(false);
     expect(pages.length).toBeGreaterThan(1);
     expect(await source.get('ctl:1')).toEqual({ key: 'ctl:1', value: '1' });
     expect(await source.get('ctl:g')).toBeNull();
@@ -199,6 +201,22 @@ describe('WP-505 tracking counters source', () => {
     await expect(trackingCountersSource(tracking, null).get('x')).rejects.toMatchObject({
       extensions: { code: 'FORBIDDEN' },
     });
+  });
+
+  it('Q-213 a listing that hits the page cap reports truncated', async () => {
+    let calls = 0;
+    const endless = {
+      listCounters: async () => {
+        calls += 1;
+        return { items: [{ key: `ctl:${calls}`, value: 1n }], cursor: 'more' };
+      },
+      getCounter: async () => null,
+      resetCounter: async () => {},
+    };
+    const listed = await trackingCountersSource(endless, T.acme).list('ctl:');
+    expect(calls).toBe(MAX_COUNTER_PAGES);
+    expect(listed).toMatchObject({ truncated: true });
+    expect(listed.counters).toHaveLength(MAX_COUNTER_PAGES);
   });
 
   it('WP-505 realSources builds the admin and counters areas', () => {

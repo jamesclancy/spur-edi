@@ -1,8 +1,11 @@
 import { type CounterRec, type CountersSource, forbidden } from '@spur/graphql';
 import type { TrackingStore } from '@spur/ports';
 
-/** Pages read per `counters` query; a tenant with more counters should narrow the prefix. */
-const MAX_PAGES = 20;
+/**
+ * Pages read per `counters` query; a tenant with more counters should narrow the prefix.
+ * SPEC-Q-213: past the cap the listing stops and reports `truncated`.
+ */
+export const MAX_COUNTER_PAGES = 20;
 
 /**
  * Counters over the tracking store for one request's tenant (WP-505, REQ-CNT-002). Keys carry
@@ -21,7 +24,7 @@ export function trackingCountersSource(
       const found: CounterRec[] = [];
       let cursor: string | undefined;
       // SPEC-Q-024: listCounters scans the table; admin and developer reads only.
-      for (let page = 0; page < MAX_PAGES; page += 1) {
+      for (let page = 0; page < MAX_COUNTER_PAGES; page += 1) {
         const result = await tracking.listCounters(
           tenant(),
           prefix,
@@ -31,7 +34,7 @@ export function trackingCountersSource(
         cursor = result.cursor;
         if (cursor === undefined) break;
       }
-      return found;
+      return { counters: found, truncated: cursor !== undefined };
     },
     async get(key) {
       const value = await tracking.getCounter(tenant(), key);

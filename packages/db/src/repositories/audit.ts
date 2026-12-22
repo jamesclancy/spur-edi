@@ -60,6 +60,7 @@ export interface AuditRepository {
   /**
    * One tenant's events, newest first: ordered by `at` then `id`, both descending, so the
    * order is stable when events share a time. `first` events after `after`.
+   * SPEC-Q-213: the spec names the keys but not the direction; newest first is the reading.
    */
   list(
     tenantId: string,
