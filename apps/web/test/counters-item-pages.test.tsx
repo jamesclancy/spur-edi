@@ -123,11 +123,20 @@ describe('Counters and state (AC9, AC10)', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
-  it('REQ-CNT-002 AC9 AC10 a developer sees counters without a reset control', () => {
-    wrap('DEVELOPER', <CountersScreen counters={counters} />);
-    expect(screen.getByRole('cell', { name: 'ctl:edifact:unb:p1' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Reset/ })).toBeNull();
-    expect(screen.queryByRole('columnheader', { name: 'Actions' })).toBeNull();
+  for (const role of ['VIEWER', 'OPERATOR', 'DEVELOPER'] as const) {
+    it(`REQ-WEB-004 REQ-CNT-002 Q-225 a ${role.toLowerCase()} sees counters without a reset control`, () => {
+      wrap(role, <CountersScreen counters={counters} />);
+      expect(screen.getByRole('cell', { name: 'ctl:edifact:unb:p1' })).toBeTruthy();
+      expect(screen.getByRole('cell', { name: '4294967296' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /Reset/ })).toBeNull();
+      expect(screen.queryByRole('columnheader', { name: 'Actions' })).toBeNull();
+    });
+  }
+
+  it('REQ-WEB-004 REQ-CNT-002 Q-225 an admin sees the reset control', () => {
+    wrap('ADMIN', <CountersScreen counters={counters} />);
+    expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reset ctl:edifact:unb:p1' })).toBeTruthy();
   });
 });
 

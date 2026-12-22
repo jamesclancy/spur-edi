@@ -308,11 +308,17 @@ describe('AC5 REQ-CNT-002 counters', () => {
     expect(r.errors?.[0]?.extensions.code).toBe('NOT_FOUND');
   });
 
-  it.each(ROLES.map((role) => [role, role === 'admin' || role === 'developer'] as const))(
-    'section 15 counters read as %s allowed=%s',
+  it.each(ROLES)('REQ-CNT-002 Q-225 a %s reads counters', async (role) => {
+    const r = await run('{ counters(prefix: "ctl:") { key value } }', {}, as(role));
+    expect(r.errors).toBeUndefined();
+    expect(r.data?.counters).toHaveLength(2);
+  });
+
+  it.each(ROLES.map((role) => [role, role === 'admin'] as const))(
+    'REQ-CNT-002 Q-225 resetCounter as %s allowed=%s',
     async (role, allowed) => {
-      const r = await run('{ counters(prefix: "ctl:") { key value } }', {}, as(role));
-      if (allowed) expect(r.data?.counters).toHaveLength(2);
+      const r = await run(RESET, { key: counterKey, confirm: counterKey }, as(role));
+      if (allowed) expect(r.data?.resetCounter.errors).toEqual([]);
       else expect(r.errors?.[0]?.extensions.code).toBe('FORBIDDEN');
     },
   );

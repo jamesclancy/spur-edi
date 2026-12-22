@@ -37,12 +37,34 @@ test('REQ-CNT-002 AC9 an admin resets a counter after typing its key', async ({ 
   await expect(table.getByRole('row').filter({ hasText: UNB })).toContainText('5');
 });
 
-test('REQ-WEB-004 AC9 AC10 counters and state is closed to viewers', async ({ page }) => {
-  // Developer gate until WP-524 opens the screen to every role (Q-225); Globex is Viewer.
-  await signIn(page, '/t/globex/config/counters');
-  await expect(page.getByRole('heading', { name: 'Not authorized' })).toBeVisible();
+test('REQ-WEB-004 REQ-CNT-002 Q-225 a viewer opens counters and state read-only', async ({
+  page,
+}) => {
+  // Globex membership is Viewer; the mock API serves the first tenant's counters.
+  await signIn(page, '/t/globex/');
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Counters and state' })
+    .click();
+  await expect(page).toHaveURL(/\/t\/globex\/config\/counters$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Counters and state' })).toBeVisible();
+  const table = page.getByRole('table', { name: 'Counters' });
+  await expect(table.getByRole('row').filter({ hasText: UNB })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Not authorized' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Reset/ })).toHaveCount(0);
+  await expect(table.getByRole('columnheader', { name: 'Actions' })).toHaveCount(0);
 });
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`REQ-WEB-007 Q-225 counters pass axe for a viewer in the ${scheme} theme`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, '/t/globex/config/counters');
+    await expect(page.getByRole('table', { name: 'Counters' })).toBeVisible();
+    await axe(page, 'counters (viewer)');
+  });
+}
 
 test('REQ-WEB-004 AC12 the partner and channel item pages open their item for an admin', async ({
   page,

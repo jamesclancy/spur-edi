@@ -29,7 +29,8 @@ export const SCREENS: readonly Screen[] = [
   { title: 'Grammars', path: 'config/grammars', minRole: 'VIEWER', group: 'Config' },
   { title: 'Mapping studio', path: 'config/mappings', minRole: 'VIEWER', group: 'Config' },
   { title: 'Code lists', path: 'config/code-lists', minRole: 'VIEWER', group: 'Config' },
-  { title: 'Counters and state', path: 'config/counters', minRole: 'DEVELOPER', group: 'Config' },
+  // Q-225: every role reads counters; the reset stays Admin only (section 14, amended).
+  { title: 'Counters and state', path: 'config/counters', minRole: 'VIEWER', group: 'Config' },
   { title: 'Users', path: 'admin/users', minRole: 'ADMIN', group: 'Admin' },
   { title: 'API keys', path: 'admin/api-keys', minRole: 'ADMIN', group: 'Admin' },
   { title: 'Config bundles', path: 'admin/bundles', minRole: 'ADMIN', group: 'Admin' },
