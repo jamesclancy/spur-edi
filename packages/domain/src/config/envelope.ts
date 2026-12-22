@@ -114,7 +114,16 @@ export const x12EnvelopeSettingsSchema = z.strictObject(x12Fields);
 /** A complete EDIFACT profile, as resolved for serialization. */
 export const edifactEnvelopeSettingsSchema = z.strictObject(edifactFields);
 
-export const completeEnvelopeSettingsSchema = withoutSecretKeys(
+/**
+ * Runs the REQ-DB-006 secret-key check on the raw input, then `schema`. The strict schemas
+ * refuse an unknown key before a refinement could run and drop it from the parsed value, so a
+ * password-named key would only be reported as unrecognized. Checked first, it is refused as a
+ * secret and the strict parse does not run.
+ */
+const secretKeysFirst = <T extends z.ZodType>(schema: T) =>
+  withoutSecretKeys(z.unknown()).pipe(schema);
+
+export const completeEnvelopeSettingsSchema = secretKeysFirst(
   z.discriminatedUnion('editype', [x12EnvelopeSettingsSchema, edifactEnvelopeSettingsSchema]),
 );
 export type CompleteEnvelopeSettings = z.infer<typeof completeEnvelopeSettingsSchema>;
@@ -123,7 +132,7 @@ export type CompleteEnvelopeSettings = z.infer<typeof completeEnvelopeSettingsSc
  * `envelope_profile.settings`: one inheritance layer (REQ-ENV-005). Every field but
  * `editype` may be left out and is then inherited from the layer below.
  */
-export const envelopeProfileSettingsSchema = withoutSecretKeys(
+export const envelopeProfileSettingsSchema = secretKeysFirst(
   z.discriminatedUnion('editype', [
     x12EnvelopeSettingsSchema.partial().required({ editype: true }),
     edifactEnvelopeSettingsSchema.partial().required({ editype: true }),

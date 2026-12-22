@@ -234,7 +234,8 @@ const headerSchema = z.strictObject({
   time: z.string().regex(/^\d{4}$/),
   /**
    * Repetition separator; overrides `settings.repetitionSeparator`, which overrides the default:
-   * `*` for syntax version 4 and none before (Q-172).
+   * `*` for syntax version 4 and none before (Q-172). Unlike the setting it is accepted at any
+   * syntax version, so a passthrough writes a UNA position 5 character back (REQ-GRM-006).
    */
   repetition: z.string().length(1).optional(),
   /** UNG/UNE 0048 per group, in order; defaults to 1, 2, ... */
@@ -277,18 +278,19 @@ const partyComponents = (p: {
 
 /**
  * The repetition separator: the header's, else the settings', else the version default (Q-172).
- * One set explicitly needs syntax version 4.
+ * The version 4 rule applies to the stored setting, which Q-172 governs. The header's value is
+ * what a passthrough read from the UNA (REQ-GRM-006), so it is written back at any version.
  */
 function repetitionOf(h: EdifactInterchangeHeader): string | undefined {
   const s = h.settings;
-  const explicit = h.repetition ?? s.repetitionSeparator;
-  if (explicit === undefined) return defaultSeparators(s.syntaxVersion).repetition;
+  if (h.repetition !== undefined) return h.repetition;
+  if (s.repetitionSeparator === undefined) return defaultSeparators(s.syntaxVersion).repetition;
   if (s.syntaxVersion !== '4') {
     throw configError('A repetition separator needs EDIFACT syntax version 4', {
       syntaxVersion: s.syntaxVersion,
     });
   }
-  return explicit;
+  return s.repetitionSeparator;
 }
 
 // SPEC-Q-199
@@ -451,9 +453,9 @@ const optional = <K extends string>(key: K, value: string | undefined) =>
 // SPEC-Q-173 (decided 2026-12-21), SPEC-Q-199
 /**
  * Header values that rewrite a parsed interchange as it came: UNA emitted when it had one, the
- * same separators (repetition included), parties with routing addresses, references, S005
- * qualifier, processing priority, acknowledgement request, agreement id and test indicator
- * (Q-173). The S005 0022 and first UNG 0058 values go into `passwords`, in memory only (Q-199).
+ * same separators (the repetition separator in the settings for syntax version 4, else in the
+ * header), parties with routing addresses, references, S005 qualifier, processing priority,
+ * acknowledgement request, agreement id and test indicator (Q-173). The S005 0022 and first UNG 0058 values go into `passwords`, in memory only (Q-199).
  */
 export function edifactHeaderFrom(info: EdifactInterchangeInfo): EdifactInterchangeHeader {
   const e = info.edifact;
@@ -500,10 +502,13 @@ export function edifactHeaderFrom(info: EdifactInterchangeInfo): EdifactIntercha
               release: seps.release ?? ' ',
               segment: seps.segment,
             },
-            ...optional('repetitionSeparator', seps.repetition),
+            ...(e.syntaxVersion === '4' ? optional('repetitionSeparator', seps.repetition) : {}),
           }
         : {}),
     },
+    // Before syntax version 4 the setting is refused (Q-172), so the UNA character travels in
+    // the header and the interchange is written back as it came (REQ-GRM-006).
+    ...(e.una && e.syntaxVersion !== '4' ? optional('repetition', seps.repetition) : {}),
     reference: e.reference,
     date: e.date,
     time: e.time,

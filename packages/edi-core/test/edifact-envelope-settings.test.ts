@@ -184,9 +184,12 @@ describe('WP-116 repetition separator', () => {
       );
       expect(error.code).toBe('CONFIG_INVALID');
     }
-    expect(
-      thrown(() => writeEdifactInterchange(docs('ORDERS'), header({}, { repetition: '*' }))).code,
-    ).toBe('CONFIG_INVALID');
+  });
+
+  it('REQ-GRM-006 Q-172 the header repetition is written at any syntax version', () => {
+    // The version 4 rule governs the stored setting; the header carries a parsed UNA character.
+    const out = write(header({ unaEmission: 'always' }, { repetition: '*' }), docs('ORDERS'));
+    expect(out.startsWith("UNA:+.?*'UNB+UNOC:3+")).toBe(true);
   });
 
   it('REQ-ENV-002 Q-172 a repetition separator equal to another service character is CONFIG_INVALID', () => {
@@ -306,6 +309,35 @@ describe('WP-116 passthrough', () => {
     expect(h.settings.repetitionSeparator).toBe('^');
     expect(h.repetition).toBeUndefined();
     expect(roundTrip(input)).toBe(input);
+  });
+
+  it('REQ-GRM-006 Q-172 a UNA repetition character before syntax version 4 round-trips', () => {
+    const input = `UNA:+.?*'UNB+UNOC:3+S+R+261221:1200+REF1'${message()}UNZ+1+REF1'`;
+    const parsed = parseEdifactInterchange(latin1(input), grammar);
+    const h = edifactHeaderFrom(parsed.interchanges[0] as never);
+    expect(h.repetition).toBe('*');
+    expect(h.settings.repetitionSeparator).toBeUndefined();
+    expect(roundTrip(input)).toBe(input);
+  });
+
+  it('REQ-GRM-006 Q-173 only the first group 0058 is carried into the passwords', () => {
+    const group = (ref: string, type: string, pw: string): string =>
+      `UNG+${type}+GS:14+GR:ZZ+261221:1200+${ref}+UN+D:96A+${pw}'${message(ref, type)}UNE+1+${ref}'`;
+    // Two groups, since each run of one message type is a group (Q-173).
+    const input =
+      `UNB+UNOC:3+S+R+261221:1200+REF1'${group('1', 'ORDERS', 'PW-ONE')}` +
+      `${group('2', 'INVOIC', 'PW-TWO')}UNZ+2+REF1'`;
+    const parsed = parseEdifactInterchange(latin1(input), grammar);
+    expect(parsed.issues).toEqual([]);
+    const h = edifactHeaderFrom(parsed.interchanges[0] as never);
+    expect(h.passwords).toEqual({ application: 'PW-ONE' });
+    const out = write(
+      h,
+      parsed.documents.map((d) => ({ tree: d.tree, grammar })),
+    );
+    // Both groups are written with the first group's 0058.
+    expect(out.match(/\+D:96A\+PW-ONE'/g)).toHaveLength(2);
+    expect(out).not.toContain('PW-TWO');
   });
 
   it('REQ-GRM-006 an interchange without optional elements carries none', () => {

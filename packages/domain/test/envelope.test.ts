@@ -8,6 +8,9 @@ import {
 } from '../src/config/envelope.ts';
 import { findSecretKeys } from '../src/config/secrets.ts';
 
+const SECRET_MESSAGE =
+  'Secrets cannot be stored in configuration; use a secret reference (REQ-DB-006)';
+
 const X12 = {
   editype: 'x12',
   authorizationQualifier: '00',
@@ -200,11 +203,18 @@ describe('EDIFACT optional envelope elements', () => {
       { ...EDIFACT, recipientPassword: 'hunter2' },
       { ...EDIFACT, groups: { ...EDIFACT.groups, applicationPassword: 'hunter2' } },
     ]) {
-      // The secret-key check flags the key; the strict schema refuses it as unknown first.
       expect(findSecretKeys(settings)).toHaveLength(1);
       for (const schema of [envelopeProfileSettingsSchema, completeEnvelopeSettingsSchema]) {
         const result = schema.safeParse(settings);
         expect(result.success).toBe(false);
+        // Refused by the secret-key check, not as an unknown key of the strict schema.
+        expect(result.error?.issues).toEqual([
+          expect.objectContaining({
+            code: 'custom',
+            path: findSecretKeys(settings)[0],
+            message: SECRET_MESSAGE,
+          }),
+        ]);
         expect(JSON.stringify(result.error?.issues)).not.toContain('hunter2');
       }
     }
