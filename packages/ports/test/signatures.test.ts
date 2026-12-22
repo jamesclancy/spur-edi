@@ -28,6 +28,7 @@ import type {
   ScriptHost,
   ScriptInput,
   ScriptLimits,
+  ScriptOutcome,
   ScriptResult,
   ScriptRuntime,
   ScriptSession,
@@ -157,6 +158,14 @@ describe('REQ-ARC-001 section 4 port signatures', () => {
     expectTypeOf<ScriptSession['close']>().toEqualTypeOf<() => Promise<void>>();
     expectTypeOf<keyof ScriptRuntime>().toEqualTypeOf<'open'>();
     expectTypeOf<keyof ScriptSession>().toEqualTypeOf<'run' | 'close'>();
+  });
+
+  it('REQ-SCR-003 ScriptOutcome error codes include MAPPING_LIMIT (CR-026)', () => {
+    type ErrorOutcome = Extract<ScriptOutcome, { kind: 'error' }>;
+    expectTypeOf<ErrorOutcome['code']>().toEqualTypeOf<
+      'MAPPING_ERROR' | 'MAPPING_TIMEOUT' | 'MAPPING_MEMORY' | 'MAPPING_LIMIT' | 'FIELD_MISSING'
+    >();
+    expectTypeOf<ErrorOutcome['code']>().toExtend<ErrorCode>();
   });
 
   it('REQ-ARC-001 CompiledConfig carries the REQ-ARC-006 sections (Q-006)', () => {
