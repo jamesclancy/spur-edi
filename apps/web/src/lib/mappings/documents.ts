@@ -244,6 +244,13 @@ export const TestMappingMutation = graphql(`
           column
         }
       }
+      warnings {
+        code
+        severity
+        message
+        path
+        fieldAddr
+      }
     }
   }
 `);

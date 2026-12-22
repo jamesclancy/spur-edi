@@ -24,6 +24,7 @@ import {
   pickGrammar,
   resolveSide,
 } from '../../lib/mappings/grammars';
+import { openVersion, type StudioLink } from '../../lib/mappings/links';
 import {
   compileErrorMarkers,
   type EditorMarker,
@@ -60,9 +61,9 @@ const nextNonce = () => {
 
 /**
  * Mapping studio (WP-511, WP-528): input tree, code with SDK and grammar types, output tree,
- * test cases on save, history and publish.
+ * test cases on save, usage warnings, history and publish. `link` carries `?line` and `?version`.
  */
-export function MappingStudio({ id }: { id: string }) {
+export function MappingStudio({ id, link = {} }: { id: string; link?: StudioLink }) {
   const tenant = useTenant();
   const query = useQuery({
     queryKey: ['mapping', tenant, id],
@@ -80,7 +81,7 @@ export function MappingStudio({ id }: { id: string }) {
       </>
     );
   }
-  return <Loaded key={mapping.id} mapping={mapping} />;
+  return <Loaded key={mapping.id} mapping={mapping} link={link} />;
 }
 
 /** The from and to grammars resolved, with code meanings, and the editor's extra libs. */
@@ -147,7 +148,7 @@ function caseStatus(result: CaseResult | undefined): string {
   return result.passed ? 'passed' : 'failed';
 }
 
-function Loaded({ mapping: initial }: { mapping: Mapping }) {
+function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink }) {
   const tenant = useTenant();
   const queryClient = useQueryClient();
   const canEdit = useCan('editMapping');
@@ -169,10 +170,15 @@ function Loaded({ mapping: initial }: { mapping: Mapping }) {
   const [report, setReport] = useState<{ report: Report; source: string } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState<'output' | 'diff'>('diff');
-  const [goTo, setGoTo] = useState<GoTo | null>(null);
+  const [goTo, setGoTo] = useState<GoTo | null>(() =>
+    link.line ? { line: link.line, column: 1, nonce: nextNonce() } : null,
+  );
   const [status, setStatus] = useState<string | null>(null);
-  // History opens a version other than the draft read-only (REQ-SCR-010).
-  const [viewing, setViewing] = useState<number | null>(null);
+  // `?version=<n>` (CR-020): a version other than the draft opens read-only (REQ-SCR-010).
+  const [opened] = useState(() =>
+    openVersion(link, initial.versions, initial.draft?.version ?? null),
+  );
+  const [viewing, setViewing] = useState<number | null>(opened.version);
   // Opening a version from history moves focus to "Back to the draft" (REQ-WEB-007).
   const backRef = useRef<HTMLButtonElement>(null);
   const [focusBack, setFocusBack] = useState(false);
@@ -290,6 +296,7 @@ function Loaded({ mapping: initial }: { mapping: Mapping }) {
           url: caseFiles.inputDownloadUrl ?? null,
         }
       : null;
+  const warnings = report?.report.warnings ?? [];
   // The audited download URLs failed or did not cover the case: say so in both panes.
   const filesProblem =
     !canEdit || selected === null
@@ -348,17 +355,22 @@ function Loaded({ mapping: initial }: { mapping: Mapping }) {
           )}
         </div>
       )}
-      {viewed && (
+      {(viewed || opened.notice) && (
         <div
           className="mt-2 flex flex-wrap items-center gap-2 text-sm"
           data-testid="version-notice"
         >
-          <p>
-            Viewing version {viewed.version} ({viewed.status.toLowerCase()}), read-only.
-          </p>
-          <Button ref={backRef} variant="secondary" onClick={() => setViewing(null)}>
-            Back to the {draft ? 'draft' : 'current source'}
-          </Button>
+          {opened.notice && viewing === null && <p>{opened.notice}</p>}
+          {viewed && (
+            <>
+              <p>
+                Viewing version {viewed.version} ({viewed.status.toLowerCase()}), read-only.
+              </p>
+              <Button ref={backRef} variant="secondary" onClick={() => setViewing(null)}>
+                Back to the {draft ? 'draft' : 'current source'}
+              </Button>
+            </>
+          )}
         </div>
       )}
       <div aria-live="polite" className="mt-2 text-sm">
@@ -423,6 +435,26 @@ function Loaded({ mapping: initial }: { mapping: Mapping }) {
                 );
               })}
             </ul>
+          )}
+          {warnings.length > 0 && (
+            <section
+              aria-labelledby="mapping-warnings-h"
+              className="mt-3"
+              data-testid="usage-warnings"
+            >
+              <h3 id="mapping-warnings-h" className="font-semibold">
+                Usage warnings
+              </h3>
+              <ul className="mt-1 flex flex-col gap-1 text-sm">
+                {warnings.map((w, i) => (
+                  // Two warnings may share a code and lack a path; the report order is stable.
+                  <li key={`${i} ${w.code} ${w.path ?? w.fieldAddr ?? ''}`}>
+                    <span className="font-mono">{w.path ?? w.fieldAddr ?? ''}</span>: {w.message}{' '}
+                    <span className="text-fg-muted">({w.code})</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
           <h2 id="mapping-input-h" className="mt-4 text-lg font-semibold">
             Input
