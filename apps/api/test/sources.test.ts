@@ -1,4 +1,4 @@
-import { createMemoryTrackingStore } from '@spur/adapters-local';
+import { createMemoryTrackingStore, MemoryBlobStore } from '@spur/adapters-local';
 import {
   type ApiKeyRow,
   type ApiKeysRepository,
@@ -219,14 +219,15 @@ describe('WP-505 tracking counters source', () => {
     expect(listed.counters).toHaveLength(MAX_COUNTER_PAGES);
   });
 
-  it('WP-505 realSources builds the admin and counters areas', () => {
+  it('WP-522 realSources builds the admin, bundles and counters areas', () => {
     const tracking = createMemoryTrackingStore({ clock });
-    const sources = realSources({ db, tracking, clock })({
+    const blobs = new MemoryBlobStore({ clock });
+    const sources = realSources({ db, tracking, blobs, clock })({
       kind: 'user',
       userId: U.ada,
       tenantId: T.acme,
       role: 'admin',
     });
-    expect(Object.keys(sources).sort()).toEqual(['admin', 'counters']);
+    expect(Object.keys(sources).sort()).toEqual(['admin', 'bundles', 'counters']);
   });
 });

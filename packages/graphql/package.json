@@ -29,6 +29,7 @@
     "@pothos/plugin-zod": "catalog:",
     "@spur/domain": "workspace:*",
     "dataloader": "catalog:",
+    "fflate": "catalog:",
     "graphql": "catalog:",
     "zod": "catalog:"
   },
