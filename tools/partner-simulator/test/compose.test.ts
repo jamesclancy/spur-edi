@@ -66,9 +66,10 @@ describe('partner-simulator in docker/compose.yaml (AC7, Q-013)', () => {
     expect(dockerfile).toMatch(/^CMD \["node", "src\/cli\/spur-sim.ts", "serve"\]$/m);
   });
 
-  it('`pnpm sim` is a root script', () => {
+  it('`pnpm sim` and `pnpm load` are root scripts', () => {
     const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, string> })
       .scripts;
     expect(scripts.sim).toBe('node tools/partner-simulator/src/cli/spur-sim.ts run');
+    expect(scripts.load).toBe('node tools/load-generator/src/cli/spur-load.ts');
   });
 });
