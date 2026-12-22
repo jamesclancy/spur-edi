@@ -5,12 +5,14 @@
     "codegen": {
       "inputs": [
         "codegen.ts",
+        "scripts/**",
         "src/**/*.ts",
         "src/**/*.tsx",
         "!src/gql/**",
         "$TURBO_ROOT$/apps/api/schema.graphql"
       ],
-      "outputs": ["src/gql/**"]
+      "outputs": ["src/gql/**", "src/generated/**"],
+      "dependsOn": ["^build"]
     },
     "build": {
       "dependsOn": ["^build", "codegen"],

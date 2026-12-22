@@ -1,0 +1,19 @@
+{
+  "code": "edifact_4219",
+  "name": "Transport priority, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Express"
+    },
+    "2": {
+      "meaning": "High speed"
+    },
+    "3": {
+      "meaning": "Normal speed"
+    },
+    "4": {
+      "meaning": "Post service"
+    }
+  }
+}

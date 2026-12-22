@@ -1,0 +1,151 @@
+{
+  "code": "edifact_7405",
+  "name": "Identity number qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "AA": {
+      "meaning": "House bill of lading"
+    },
+    "AB": {
+      "meaning": "1st structure element name"
+    },
+    "AC": {
+      "meaning": "2nd structure element name"
+    },
+    "AD": {
+      "meaning": "3rd structure element name"
+    },
+    "AE": {
+      "meaning": "4th structure element name"
+    },
+    "AF": {
+      "meaning": "5th structure element name"
+    },
+    "AG": {
+      "meaning": "6th structure element name"
+    },
+    "AH": {
+      "meaning": "7th structure element name"
+    },
+    "AI": {
+      "meaning": "8th structure element name"
+    },
+    "AJ": {
+      "meaning": "9th structure element name"
+    },
+    "AK": {
+      "meaning": "Data set"
+    },
+    "AL": {
+      "meaning": "Kanban card number"
+    },
+    "AM": {
+      "meaning": "Level number"
+    },
+    "AN": {
+      "meaning": "Manufacturing reference number"
+    },
+    "AO": {
+      "meaning": "Position number in package"
+    },
+    "AP": {
+      "meaning": "Product"
+    },
+    "AQ": {
+      "meaning": "Release number"
+    },
+    "AR": {
+      "meaning": "Statistical concept"
+    },
+    "AS": {
+      "meaning": "Table"
+    },
+    "AT": {
+      "meaning": "Transport packing group number"
+    },
+    "AU": {
+      "meaning": "Value list"
+    },
+    "AV": {
+      "meaning": "Value list subset"
+    },
+    "AW": {
+      "meaning": "Serial shipping container code"
+    },
+    "AX": {
+      "meaning": "Case number"
+    },
+    "AY": {
+      "meaning": "Financial security identification number"
+    },
+    "AZ": {
+      "meaning": "Compact disk player security code number"
+    },
+    "BA": {
+      "meaning": "Question in questionnaire"
+    },
+    "BB": {
+      "meaning": "Questionnaire"
+    },
+    "BC": {
+      "meaning": "Check digit"
+    },
+    "BD": {
+      "meaning": "Vehicle telephone identification number"
+    },
+    "BE": {
+      "meaning": "Batch excluded"
+    },
+    "BF": {
+      "meaning": "Door key number"
+    },
+    "BG": {
+      "meaning": "Fleet number"
+    },
+    "BH": {
+      "meaning": "Ignition key number"
+    },
+    "BI": {
+      "meaning": "Radio security code number"
+    },
+    "BJ": {
+      "meaning": "Serial shipping container code"
+    },
+    "BK": {
+      "meaning": "Fleet vehicle unit number"
+    },
+    "BL": {
+      "meaning": "Vehicle registration number"
+    },
+    "BN": {
+      "meaning": "Serial number"
+    },
+    "BX": {
+      "meaning": "Batch number"
+    },
+    "CN": {
+      "meaning": "Chassis number"
+    },
+    "EE": {
+      "meaning": "Engine number"
+    },
+    "EM": {
+      "meaning": "Emulsion number"
+    },
+    "IL": {
+      "meaning": "Invoice line number"
+    },
+    "ML": {
+      "meaning": "Marking/label number"
+    },
+    "PN": {
+      "meaning": "Part number"
+    },
+    "SC": {
+      "meaning": "Secondary Customs tariff number"
+    },
+    "VV": {
+      "meaning": "Vehicle identity number"
+    }
+  }
+}

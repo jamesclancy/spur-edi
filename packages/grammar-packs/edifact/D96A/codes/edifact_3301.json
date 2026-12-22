@@ -1,0 +1,22 @@
+{
+  "code": "edifact_3301",
+  "name": "Party enacting instruction identification",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Applicant's bank"
+    },
+    "2": {
+      "meaning": "Issuing bank"
+    },
+    "3": {
+      "meaning": "Beneficiary's bank"
+    },
+    "4": {
+      "meaning": "Buyer"
+    },
+    "5": {
+      "meaning": "Seller"
+    }
+  }
+}

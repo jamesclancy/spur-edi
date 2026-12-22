@@ -1,0 +1,31 @@
+{
+  "code": "edifact_8169",
+  "name": "Full/empty indicator, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "More than one quarter volume available"
+    },
+    "2": {
+      "meaning": "More than half volume available"
+    },
+    "3": {
+      "meaning": "More than three quarters volume available"
+    },
+    "4": {
+      "meaning": "Empty"
+    },
+    "5": {
+      "meaning": "Full"
+    },
+    "6": {
+      "meaning": "No volume available"
+    },
+    "7": {
+      "meaning": "Full, mixed consignment"
+    },
+    "8": {
+      "meaning": "Full, single consignment"
+    }
+  }
+}

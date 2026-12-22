@@ -1,0 +1,53 @@
+2.   Data element specifications
+
+     Change indicators
+
+     a plus sign (+)    for an addition
+
+──────────────────────────────────────────────────────────────────────
+
+   9001  Widget kind, coded
+
+   Desc: Code telling which kind of widget is meant.
+
+   Repr: an..3
+
+──────────────────────────────────────────────────────────────────────
+
+   9002  Widget name
+
+   Desc: Name of the widget in plain language, as the maker
+         spells it.
+
+   Repr: an..35
+
+   Note: Invented fixture element for the importer tests. A second
+         sentence of the note.
+
+──────────────────────────────────────────────────────────────────────
+
++  9003  Widget count
+
+   Desc: Number of widgets.
+
+   Repr: n..6
+
+──────────────────────────────────────────────────────────────────────
+
+   9004  Widget colour, coded
+
+   Desc: Colour of the widget, as a code.
+
+   Repr: a3
+
+──────────────────────────────────────────────────────────────────────
+
+   9005  Free note
+
+   Desc: Text that goes with a widget.
+
+         A second paragraph of the description.
+
+   Repr: an..70
+
+──────────────────────────────────────────────────────────────────────

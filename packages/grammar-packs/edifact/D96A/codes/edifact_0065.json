@@ -1,0 +1,385 @@
+{
+  "code": "edifact_0065",
+  "name": "Message type identifier",
+  "columns": ["meaning"],
+  "entries": {
+    "APERAK": {
+      "meaning": "Application error and acknowledgement message"
+    },
+    "AUTHOR": {
+      "meaning": "Authorization message"
+    },
+    "BANSTA": {
+      "meaning": "Banking status message"
+    },
+    "BAPLIE": {
+      "meaning": "Bayplan/stowage plan occupied and empty locations message"
+    },
+    "BAPLTE": {
+      "meaning": "Bayplan/stowage plan total numbers message"
+    },
+    "BOPBNK": {
+      "meaning": "Bank transactions and portfolio transactions report message"
+    },
+    "BOPCUS": {
+      "meaning": "Balance of payment customer transaction report message"
+    },
+    "BOPDIR": {
+      "meaning": "Direct balance of payment declaration message"
+    },
+    "BOPINF": {
+      "meaning": "Balance of payment information from customer message"
+    },
+    "CALINF": {
+      "meaning": "Call info message"
+    },
+    "COARRI": {
+      "meaning": "Container discharge/loading report message"
+    },
+    "CODECO": {
+      "meaning": "Container gate-in/gate-out report message"
+    },
+    "CODENO": {
+      "meaning": "Permit expiration/clearance ready notice message"
+    },
+    "COEDOR": {
+      "meaning": "Container stock report message"
+    },
+    "COHAOR": {
+      "meaning": "Container special handling order message"
+    },
+    "COMDIS": {
+      "meaning": "Commercial dispute message"
+    },
+    "CONAPW": {
+      "meaning": "Advice on pending works message"
+    },
+    "CONDPV": {
+      "meaning": "Direct payment valuation message"
+    },
+    "CONDRA": {
+      "meaning": "Drawing administration message"
+    },
+    "CONDRO": {
+      "meaning": "Drawing organisation message"
+    },
+    "CONEST": {
+      "meaning": "Establishment of contract message"
+    },
+    "CONITT": {
+      "meaning": "Invitation to tender message"
+    },
+    "CONPVA": {
+      "meaning": "Payment valuation message"
+    },
+    "CONQVA": {
+      "meaning": "Quantity valuation message"
+    },
+    "CONRPW": {
+      "meaning": "Response of pending works message"
+    },
+    "CONTEN": {
+      "meaning": "Tender message"
+    },
+    "CONTRL": {
+      "meaning": "Syntax and service report message"
+    },
+    "CONWQD": {
+      "meaning": "Work item quantity determination message"
+    },
+    "COPARN": {
+      "meaning": "Container announcement message"
+    },
+    "COPINO": {
+      "meaning": "Container pre-notification message"
+    },
+    "COPRAR": {
+      "meaning": "Container discharge/loading order message"
+    },
+    "COREOR": {
+      "meaning": "Container release order message"
+    },
+    "COSTCO": {
+      "meaning": "Container stuffing/stripping confirmation message"
+    },
+    "COSTOR": {
+      "meaning": "Container stuffing/stripping order message"
+    },
+    "CREADV": {
+      "meaning": "Credit advice message"
+    },
+    "CREEXT": {
+      "meaning": "Extended credit advice message"
+    },
+    "CREMUL": {
+      "meaning": "Multiple credit advice message"
+    },
+    "CUSCAR": {
+      "meaning": "Customs cargo report message"
+    },
+    "CUSDEC": {
+      "meaning": "Customs declaration message"
+    },
+    "CUSEXP": {
+      "meaning": "Customs express consignment declaration message"
+    },
+    "CUSREP": {
+      "meaning": "Customs conveyance report message"
+    },
+    "CUSRES": {
+      "meaning": "Customs response message"
+    },
+    "DEBADV": {
+      "meaning": "Debit advice message"
+    },
+    "DEBMUL": {
+      "meaning": "Multiple debit advice message"
+    },
+    "DELFOR": {
+      "meaning": "Delivery schedule message"
+    },
+    "DELJIT": {
+      "meaning": "Delivery just-in-time message"
+    },
+    "DESADV": {
+      "meaning": "Despatch advice message"
+    },
+    "DIRDEB": {
+      "meaning": "Direct debit message"
+    },
+    "DIRDEF": {
+      "meaning": "Directory definition message"
+    },
+    "DOCADV": {
+      "meaning": "Documentary credit advice message"
+    },
+    "DOCAMA": {
+      "meaning": "Advice of an amendment of a documentary credit message"
+    },
+    "DOCAMI": {
+      "meaning": "Documentary credit amendment information message"
+    },
+    "DOCAMR": {
+      "meaning": "Request for an amendment of a documentary credit message"
+    },
+    "DOCAPP": {
+      "meaning": "Documentary credit application message"
+    },
+    "DOCARE": {
+      "meaning": "Response to an amendment of a documentary credit message"
+    },
+    "DOCINF": {
+      "meaning": "Documentary credit issuance information message"
+    },
+    "FINCAN": {
+      "meaning": "Financial cancellation message"
+    },
+    "FINSTA": {
+      "meaning": "Financial statement of an account message"
+    },
+    "GENRAL": {
+      "meaning": "General purpose message"
+    },
+    "GESMES": {
+      "meaning": "Generic statistical message"
+    },
+    "HANMOV": {
+      "meaning": "Cargo/goods handling and movement message"
+    },
+    "IFCSUM": {
+      "meaning": "International forwarding and consolidation summary message"
+    },
+    "IFTCCA": {
+      "meaning": "Forwarding and transport shipment charge calculation message"
+    },
+    "IFTDGN": {
+      "meaning": "Dangerous goods notification message"
+    },
+    "IFTFCC": {
+      "meaning": "International transport freight costs and other charges message"
+    },
+    "IFTIAG": {
+      "meaning": "Dangerous cargo list message"
+    },
+    "IFTMAN": {
+      "meaning": "Arrival notice message"
+    },
+    "IFTMBC": {
+      "meaning": "Booking confirmation message"
+    },
+    "IFTMBF": {
+      "meaning": "Firm booking message"
+    },
+    "IFTMBP": {
+      "meaning": "Provisional booking message"
+    },
+    "IFTMCS": {
+      "meaning": "Instruction contract status message"
+    },
+    "IFTMIN": {
+      "meaning": "Instruction message"
+    },
+    "IFTRIN": {
+      "meaning": "Forwarding and transport rate information message"
+    },
+    "IFTSAI": {
+      "meaning": "Forwarding and transport schedule and availability information message"
+    },
+    "IFTSTA": {
+      "meaning": "International multimodal status report message"
+    },
+    "IFTSTQ": {
+      "meaning": "International multimodal status request message"
+    },
+    "INSPRE": {
+      "meaning": "Insurance premium message"
+    },
+    "INVOIC": {
+      "meaning": "Invoice message"
+    },
+    "INVRPT": {
+      "meaning": "Inventory report message"
+    },
+    "JAPRES": {
+      "meaning": "Job application result message"
+    },
+    "JINFDE": {
+      "meaning": "Job information demand message"
+    },
+    "JOBAPP": {
+      "meaning": "Job application proposal message"
+    },
+    "JOBCON": {
+      "meaning": "Job order confirmation message"
+    },
+    "JOBMOD": {
+      "meaning": "Job order modification message"
+    },
+    "JOBOFF": {
+      "meaning": "Job order message"
+    },
+    "MEDPID": {
+      "meaning": "Person identification message"
+    },
+    "MOVINS": {
+      "meaning": "Stowage instruction message"
+    },
+    "ORDCHG": {
+      "meaning": "Purchase order change message"
+    },
+    "ORDERS": {
+      "meaning": "Purchase order message"
+    },
+    "ORDRSP": {
+      "meaning": "Purchase order response message"
+    },
+    "PARTIN": {
+      "meaning": "Party information message"
+    },
+    "PAXLST": {
+      "meaning": "Passenger list message"
+    },
+    "PAYDUC": {
+      "meaning": "Payroll deductions advice message"
+    },
+    "PAYEXT": {
+      "meaning": "Extended payment order message"
+    },
+    "PAYMUL": {
+      "meaning": "Multiple payment order message"
+    },
+    "PAYORD": {
+      "meaning": "Payment order message"
+    },
+    "PRICAT": {
+      "meaning": "Price/sales catalogue message"
+    },
+    "PRODEX": {
+      "meaning": "Product exchange reconciliation message"
+    },
+    "PRPAID": {
+      "meaning": "Insurance premium payment message"
+    },
+    "QALITY": {
+      "meaning": "Quality data message"
+    },
+    "QUOTES": {
+      "meaning": "Quote message"
+    },
+    "RDRMES": {
+      "meaning": "Raw data reporting message"
+    },
+    "RECADV": {
+      "meaning": "Receiving advice message"
+    },
+    "RECECO": {
+      "meaning": "Credit risk cover message"
+    },
+    "RECLAM": {
+      "meaning": "Reinsurance claims message"
+    },
+    "REMADV": {
+      "meaning": "Remittance advice message"
+    },
+    "REQDOC": {
+      "meaning": "Request for document message"
+    },
+    "REQOTE": {
+      "meaning": "Request for quote message"
+    },
+    "RESETT": {
+      "meaning": "Reinsurance settlement message"
+    },
+    "RESMSG": {
+      "meaning": "Reservation message"
+    },
+    "RETACC": {
+      "meaning": "Reinsurance technical account message"
+    },
+    "SANCRT": {
+      "meaning": "Sanitary/phytosanitary certificate message"
+    },
+    "SAFHAZ": {
+      "meaning": "Safety and hazard data message"
+    },
+    "SLSFCT": {
+      "meaning": "Sales forecast message"
+    },
+    "SLSRPT": {
+      "meaning": "Sales data report message"
+    },
+    "SSIMOD": {
+      "meaning": "Modification of identity details message"
+    },
+    "SSRECH": {
+      "meaning": "Worker's insurance history message"
+    },
+    "SSREGW": {
+      "meaning": "Notification of registration of a worker message"
+    },
+    "STATAC": {
+      "meaning": "Statement of account message"
+    },
+    "SUPRES": {
+      "meaning": "Supplier response message"
+    },
+    "TANSTA": {
+      "meaning": "Tank status report message"
+    },
+    "SUPCOT": {
+      "meaning": "Superannuation contributions advice message"
+    },
+    "SUPMAN": {
+      "meaning": "Superannuation maintenance message"
+    },
+    "VESDEP": {
+      "meaning": "Vessel departure message"
+    },
+    "WKGRDC": {
+      "meaning": "Work grant decision message"
+    },
+    "WKGRRE": {
+      "meaning": "Work grant request message"
+    }
+  }
+}

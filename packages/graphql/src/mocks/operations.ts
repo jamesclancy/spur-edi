@@ -7,7 +7,7 @@ import {
   isNonNullType,
   isObjectType,
 } from 'graphql';
-import { previewImport } from '../schema/admin.ts';
+import { mockImportPreview } from '../bundles.ts';
 import { FIXTURE_IDS as I } from './fixtures.ts';
 
 export interface MockOperation {
@@ -117,10 +117,10 @@ const MUTATION_ARGS: Record<string, Record<string, unknown>> = {
   discardArtifacts: { ids: [I.artifact[5]], reason: 'Duplicate file' },
   exportConfig: { scope: { all: true } },
   previewConfigImport: { uploadKey },
-  applyConfigImport: { uploadKey, expectedDiffHash: previewImport(uploadKey).diffHash },
-  inviteUser: { email: 'new@acme.example', role: 'VIEWER' },
+  applyConfigImport: { uploadKey, expectedDiffHash: mockImportPreview(uploadKey).diffHash },
+  inviteUser: { email: 'otto@acme.example', role: 'VIEWER' },
   setRole: { userId: I.user[1], role: 'DEVELOPER' },
-  createApiKey: { name: 'CLI', scopes: ['read'] },
+  createApiKey: { name: 'CLI', scopes: ['viewer'] },
   revokeApiKey: { id: I.apiKey[0] },
 };
 

@@ -1,0 +1,13 @@
+{
+  "code": "edifact_7431",
+  "name": "Agreement type qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Type of participation"
+    },
+    "2": {
+      "meaning": "Credit cover agreement"
+    }
+  }
+}

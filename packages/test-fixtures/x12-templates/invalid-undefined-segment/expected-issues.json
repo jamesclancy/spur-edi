@@ -1,0 +1,22 @@
+[
+  {
+    "path": "/segments/za",
+    "message": "segment id \"za\" must be 2 or 3 upper-case letters or digits",
+    "keyword": "segmentId"
+  },
+  {
+    "path": "/structure/1/segment",
+    "message": "names segment \"ZQQ\", which segments does not define",
+    "keyword": "segmentExists"
+  },
+  {
+    "path": "/structure/2/children/0",
+    "message": "the first child of a loop must be a segment, because it identifies the loop",
+    "keyword": "firstChild"
+  },
+  {
+    "path": "/structure/2/children/0/children/0/segment",
+    "message": "names segment \"ZQR\", which segments does not define",
+    "keyword": "segmentExists"
+  }
+]

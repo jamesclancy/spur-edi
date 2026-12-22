@@ -1,0 +1,31 @@
+{
+  "code": "edifact_4457",
+  "name": "Product/service substitution, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "No substitution allowed"
+    },
+    "2": {
+      "meaning": "Supply any binding if edition ordered not available"
+    },
+    "3": {
+      "meaning": "Supply paper binding if edition ordered not available"
+    },
+    "4": {
+      "meaning": "Supply cloth binding if edition ordered not available"
+    },
+    "5": {
+      "meaning": "Supply library binding if edition ordered not available"
+    },
+    "6": {
+      "meaning": "Equivalent item substitution"
+    },
+    "7": {
+      "meaning": "Alternate item substitution allowed"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

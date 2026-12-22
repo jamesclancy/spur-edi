@@ -18,6 +18,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
+    "test:property": "vitest run --coverage.enabled=false",
     "bench": "vitest bench --run --reporter=verbose"
   },
   "dependencies": {

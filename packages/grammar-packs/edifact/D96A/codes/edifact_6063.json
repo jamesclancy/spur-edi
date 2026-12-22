@@ -1,0 +1,547 @@
+{
+  "code": "edifact_6063",
+  "name": "Quantity qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Discrete quantity"
+    },
+    "2": {
+      "meaning": "Charge"
+    },
+    "3": {
+      "meaning": "Cumulative quantity"
+    },
+    "8": {
+      "meaning": "Inventory quantity at supplier's subject to inspection by customer"
+    },
+    "11": {
+      "meaning": "Split quantity"
+    },
+    "12": {
+      "meaning": "Despatch quantity"
+    },
+    "17": {
+      "meaning": "Quantity on hand"
+    },
+    "18": {
+      "meaning": "Previous quantity"
+    },
+    "20": {
+      "meaning": "Unusable quantity"
+    },
+    "21": {
+      "meaning": "Ordered quantity"
+    },
+    "22": {
+      "meaning": "Quantity at 100%"
+    },
+    "23": {
+      "meaning": "Active ingredient"
+    },
+    "24": {
+      "meaning": "Inventory quantity at supplier's not subject to inspection by customer"
+    },
+    "25": {
+      "meaning": "Retail sales"
+    },
+    "26": {
+      "meaning": "Promotion quantity"
+    },
+    "27": {
+      "meaning": "On hold for shipment"
+    },
+    "28": {
+      "meaning": "Military sales quantity"
+    },
+    "29": {
+      "meaning": "On premises sales"
+    },
+    "30": {
+      "meaning": "Off premises sales"
+    },
+    "31": {
+      "meaning": "Estimated annual volume"
+    },
+    "32": {
+      "meaning": "Minimum delivery batch"
+    },
+    "33": {
+      "meaning": "Maximum delivery batch"
+    },
+    "35": {
+      "meaning": "Price break from"
+    },
+    "36": {
+      "meaning": "Price break to"
+    },
+    "40": {
+      "meaning": "Normal delivery"
+    },
+    "46": {
+      "meaning": "Pieces delivered"
+    },
+    "47": {
+      "meaning": "Invoiced quantity"
+    },
+    "48": {
+      "meaning": "Received quantity"
+    },
+    "49": {
+      "meaning": "Chargeable distance"
+    },
+    "50": {
+      "meaning": "Disposition undetermined quantity"
+    },
+    "51": {
+      "meaning": "Inventory category transfer"
+    },
+    "52": {
+      "meaning": "Quantity per pack"
+    },
+    "53": {
+      "meaning": "Minimum order quantity"
+    },
+    "54": {
+      "meaning": "Maximum order quantity"
+    },
+    "55": {
+      "meaning": "Total sales"
+    },
+    "56": {
+      "meaning": "Wholesaler to wholesaler sales"
+    },
+    "57": {
+      "meaning": "In transit quantity"
+    },
+    "58": {
+      "meaning": "Quantity withdrawn"
+    },
+    "59": {
+      "meaning": "Numbers of consumer units in the traded unit"
+    },
+    "60": {
+      "meaning": "Current inventory quantity available for shipment"
+    },
+    "61": {
+      "meaning": "Return quantity"
+    },
+    "62": {
+      "meaning": "Sorted quantity"
+    },
+    "63": {
+      "meaning": "Sorted quantity rejected"
+    },
+    "64": {
+      "meaning": "Scrap quantity"
+    },
+    "65": {
+      "meaning": "Destroyed quantity"
+    },
+    "66": {
+      "meaning": "Committed quantity"
+    },
+    "67": {
+      "meaning": "Estimated reading quantity"
+    },
+    "68": {
+      "meaning": "End quantity"
+    },
+    "69": {
+      "meaning": "Start quantity"
+    },
+    "70": {
+      "meaning": "Cumulative quantity received"
+    },
+    "71": {
+      "meaning": "Cumulative quantity ordered"
+    },
+    "72": {
+      "meaning": "Cumulative quantity received end of prior year"
+    },
+    "73": {
+      "meaning": "Outstanding quantity"
+    },
+    "74": {
+      "meaning": "Latest cumulative quantity"
+    },
+    "75": {
+      "meaning": "Previous highest cumulative quantity"
+    },
+    "76": {
+      "meaning": "Adjusted corrector reading"
+    },
+    "77": {
+      "meaning": "Work days"
+    },
+    "78": {
+      "meaning": "Cumulative quantity scheduled"
+    },
+    "79": {
+      "meaning": "Previous cumulative quantity"
+    },
+    "80": {
+      "meaning": "Unadjusted corrector reading"
+    },
+    "81": {
+      "meaning": "Extra unplanned delivery"
+    },
+    "82": {
+      "meaning": "Quantity requirement for sample inspection"
+    },
+    "83": {
+      "meaning": "Backorder quantity"
+    },
+    "84": {
+      "meaning": "Urgent delivery quantity"
+    },
+    "85": {
+      "meaning": "Previous order quantity to be cancelled"
+    },
+    "86": {
+      "meaning": "Normal reading quantity"
+    },
+    "87": {
+      "meaning": "Customer reading quantity"
+    },
+    "88": {
+      "meaning": "Information reading quantity"
+    },
+    "89": {
+      "meaning": "Quality control held"
+    },
+    "90": {
+      "meaning": "As is quantity"
+    },
+    "91": {
+      "meaning": "Open quantity"
+    },
+    "92": {
+      "meaning": "Final delivery quantity"
+    },
+    "93": {
+      "meaning": "Subsequent delivery quantity"
+    },
+    "94": {
+      "meaning": "Substitutional quantity"
+    },
+    "95": {
+      "meaning": "Redelivery after post processing"
+    },
+    "96": {
+      "meaning": "Quality control failed"
+    },
+    "97": {
+      "meaning": "Minimum inventory"
+    },
+    "98": {
+      "meaning": "Maximum inventory"
+    },
+    "99": {
+      "meaning": "Estimated quantity"
+    },
+    "100": {
+      "meaning": "Chargeable weight"
+    },
+    "101": {
+      "meaning": "Chargeable gross weight"
+    },
+    "102": {
+      "meaning": "Chargeable tare weight"
+    },
+    "103": {
+      "meaning": "Chargeable number of axles"
+    },
+    "104": {
+      "meaning": "Chargeable number of containers"
+    },
+    "105": {
+      "meaning": "Chargeable number of rail wagons"
+    },
+    "106": {
+      "meaning": "Chargeable number of packages"
+    },
+    "107": {
+      "meaning": "Chargeable number of units"
+    },
+    "108": {
+      "meaning": "Chargeable period"
+    },
+    "109": {
+      "meaning": "Chargeable volume"
+    },
+    "110": {
+      "meaning": "Chargeable cubic measurements"
+    },
+    "111": {
+      "meaning": "Chargeable surface"
+    },
+    "112": {
+      "meaning": "Chargeable length"
+    },
+    "113": {
+      "meaning": "Quantity to be delivered"
+    },
+    "114": {
+      "meaning": "Number of passengers"
+    },
+    "115": {
+      "meaning": "Number of crew"
+    },
+    "116": {
+      "meaning": "Number of transport documents"
+    },
+    "117": {
+      "meaning": "Quantity landed"
+    },
+    "118": {
+      "meaning": "Quantity manifested"
+    },
+    "119": {
+      "meaning": "Short shipped"
+    },
+    "120": {
+      "meaning": "Split shipment"
+    },
+    "121": {
+      "meaning": "Over shipped"
+    },
+    "122": {
+      "meaning": "Short-landed goods"
+    },
+    "123": {
+      "meaning": "Surplus goods"
+    },
+    "124": {
+      "meaning": "Damaged goods"
+    },
+    "125": {
+      "meaning": "Pilferage goods"
+    },
+    "126": {
+      "meaning": "Lost goods"
+    },
+    "127": {
+      "meaning": "Report difference"
+    },
+    "128": {
+      "meaning": "Quantity loaded"
+    },
+    "129": {
+      "meaning": "Units per unit price"
+    },
+    "130": {
+      "meaning": "Allowance"
+    },
+    "131": {
+      "meaning": "Delivery quantity"
+    },
+    "132": {
+      "meaning": "Cumulative quantity, preceding period, planned"
+    },
+    "133": {
+      "meaning": "Cumulative quantity, preceding period, reached"
+    },
+    "134": {
+      "meaning": "Cumulative quantity, actual planned"
+    },
+    "135": {
+      "meaning": "Period quantity, planned"
+    },
+    "136": {
+      "meaning": "Period quantity, reached"
+    },
+    "137": {
+      "meaning": "Cumulative quantity, preceding period, estimated"
+    },
+    "138": {
+      "meaning": "Cumulative quantity, actual estimated"
+    },
+    "139": {
+      "meaning": "Cumulative quantity, preceding period, measured"
+    },
+    "140": {
+      "meaning": "Cumulative quantity, actual measured"
+    },
+    "141": {
+      "meaning": "Period quantity, measured"
+    },
+    "142": {
+      "meaning": "Total quantity, planned"
+    },
+    "143": {
+      "meaning": "Quantity, remaining"
+    },
+    "144": {
+      "meaning": "Tolerance"
+    },
+    "145": {
+      "meaning": "Actual stock"
+    },
+    "146": {
+      "meaning": "Model or target stock"
+    },
+    "147": {
+      "meaning": "Direct shipment quantity"
+    },
+    "148": {
+      "meaning": "Amortization total quantity"
+    },
+    "149": {
+      "meaning": "Amortization order quantity"
+    },
+    "150": {
+      "meaning": "Amortization cumulated quantity"
+    },
+    "151": {
+      "meaning": "Quantity advised"
+    },
+    "152": {
+      "meaning": "Quantity on hand"
+    },
+    "153": {
+      "meaning": "Statistical sales quantity"
+    },
+    "154": {
+      "meaning": "Sales quantity planned"
+    },
+    "155": {
+      "meaning": "Replenishment quantity"
+    },
+    "156": {
+      "meaning": "Inventory movement quantity"
+    },
+    "157": {
+      "meaning": "Opening stock balance quantity"
+    },
+    "158": {
+      "meaning": "Closing stock balance quantity"
+    },
+    "159": {
+      "meaning": "Number of stops"
+    },
+    "160": {
+      "meaning": "Minimum production batch"
+    },
+    "161": {
+      "meaning": "Dimensional sample quantity"
+    },
+    "162": {
+      "meaning": "Functional sample quantity"
+    },
+    "163": {
+      "meaning": "Pre-production quantity"
+    },
+    "164": {
+      "meaning": "Delivery batch"
+    },
+    "165": {
+      "meaning": "Delivery batch multiple"
+    },
+    "166": {
+      "meaning": "All time buy"
+    },
+    "167": {
+      "meaning": "Total delivery quantity"
+    },
+    "168": {
+      "meaning": "Single delivery quantity"
+    },
+    "169": {
+      "meaning": "Supplied quantity"
+    },
+    "170": {
+      "meaning": "Allocated quantity"
+    },
+    "171": {
+      "meaning": "Maximum stackability"
+    },
+    "172": {
+      "meaning": "Amortisation quantity"
+    },
+    "173": {
+      "meaning": "Previously amortised quantity"
+    },
+    "174": {
+      "meaning": "Total amortisation quantity"
+    },
+    "175": {
+      "meaning": "Number of moulds"
+    },
+    "176": {
+      "meaning": "Concurrent item output of tooling"
+    },
+    "177": {
+      "meaning": "Periodic capacity of tooling"
+    },
+    "178": {
+      "meaning": "Lifetime capacity of tooling"
+    },
+    "179": {
+      "meaning": "Number of deliveries per despatch period"
+    },
+    "180": {
+      "meaning": "Provided quantity"
+    },
+    "181": {
+      "meaning": "Maximum production batch"
+    },
+    "182": {
+      "meaning": "Cancelled quantity"
+    },
+    "183": {
+      "meaning": "No delivery requirement in this instruction"
+    },
+    "184": {
+      "meaning": "Quantity of material in ordered time"
+    },
+    "185": {
+      "meaning": "Rejected quantity"
+    },
+    "186": {
+      "meaning": "Cumulative quantity scheduled up to accumulation start date"
+    },
+    "187": {
+      "meaning": "Quantity scheduled"
+    },
+    "188": {
+      "meaning": "Number of identical handling units"
+    },
+    "189": {
+      "meaning": "Number of packages in handling unit"
+    },
+    "190": {
+      "meaning": "Despatch note quantity"
+    },
+    "191": {
+      "meaning": "Adjustment to inventory quantity"
+    },
+    "192": {
+      "meaning": "Free goods quantity"
+    },
+    "193": {
+      "meaning": "Free quantity included"
+    },
+    "194": {
+      "meaning": "Received and accepted"
+    },
+    "195": {
+      "meaning": "Received, not accepted, to be returned"
+    },
+    "196": {
+      "meaning": "Received, not accepted, to be destroyed"
+    },
+    "197": {
+      "meaning": "Reordering level"
+    },
+    "198": {
+      "meaning": "Quantity in transit"
+    },
+    "199": {
+      "meaning": "Inventory withdrawal quantity"
+    },
+    "200": {
+      "meaning": "Free quantity not included"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "code": "edifact_9411",
+  "name": "Government involvement, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Carried out as instructed"
+    },
+    "2": {
+      "meaning": "Carried out as amended"
+    },
+    "3": {
+      "meaning": "Completed"
+    },
+    "4": {
+      "meaning": "Not applicable"
+    },
+    "5": {
+      "meaning": "Optimal"
+    },
+    "6": {
+      "meaning": "Required"
+    },
+    "7": {
+      "meaning": "Applicable"
+    }
+  }
+}

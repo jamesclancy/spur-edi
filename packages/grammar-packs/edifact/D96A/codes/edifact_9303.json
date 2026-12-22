@@ -1,0 +1,19 @@
+{
+  "code": "edifact_9303",
+  "name": "Sealing party, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "CA": {
+      "meaning": "Carrier"
+    },
+    "CU": {
+      "meaning": "Customs"
+    },
+    "SH": {
+      "meaning": "Shipper"
+    },
+    "TO": {
+      "meaning": "Terminal operator"
+    }
+  }
+}

@@ -170,6 +170,49 @@ test('REQ-WEB-007 AC6 keyboard focus on the graph tab never lands outside the vi
   }
 });
 
+// Mock fixture ids (packages/graphql/src/mocks/fixtures.ts).
+const fixture = (kind: string, n: number) =>
+  `${kind.padEnd(8, '0')}-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+test('WP-520 AC4 REQ-API-011 REQ-WEB-004 CR-020 a viewer follows node details to per-item config paths', async ({
+  page,
+}) => {
+  await signIn(page, GLOBEX);
+  const details = page.getByTestId('node-details');
+  await expect(details.getByRole('heading', { level: 2 })).toContainText('Outbound document');
+  const href = (name: string) => details.getByRole('link', { name, exact: true });
+  await expect(href('Acme Corp (ACME)')).toHaveAttribute(
+    'href',
+    `/t/globex/config/partners/${fixture('b1', 1)}`,
+  );
+  await expect(href('Globex Buyer (GLOBEX)')).toHaveAttribute(
+    'href',
+    `/t/globex/config/partners/${fixture('b1', 2)}`,
+  );
+  await expect(href('Globex orders (GLOBEX-ORDERS)')).toHaveAttribute(
+    'href',
+    `/t/globex/config/routes/${fixture('d1', 1)}`,
+  );
+  const mapping = href('ORDERS to 850 version 1 (published)');
+  await expect(mapping).toHaveAttribute(
+    'href',
+    `/t/globex/config/mappings/${fixture('f1', 1)}?version=1`,
+  );
+  await graphNode(page, art(5)).getByRole('button', { name: 'Details' }).click();
+  await expect(href('Globex AS2 (AS2-OUT)')).toHaveAttribute(
+    'href',
+    `/t/globex/config/channels/${fixture('c1', 3)}`,
+  );
+  // REQ-WEB-007: the links are reachable by keyboard, and a viewer can open them.
+  const route = href('Globex orders (GLOBEX-ORDERS)');
+  await route.focus();
+  await expect(route).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`/t/globex/config/routes/${fixture('d1', 1)}$`));
+  await expect(page.getByRole('heading', { level: 1, name: 'Routes' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Not authorized' })).toHaveCount(0);
+});
+
 for (const scheme of ['light', 'dark'] as const) {
   test(`REQ-WEB-007 AC6 trace page passes axe in the ${scheme} theme`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });

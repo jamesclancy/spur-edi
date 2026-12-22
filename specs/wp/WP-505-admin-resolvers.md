@@ -2,6 +2,8 @@
 Phase: P5 · Packages: packages/graphql (admin and counters areas), packages/db (repositories), apps/api (source wiring) · Depends on: WP-501, WP-513, WP-517, WP-010, WP-012
 Requirements: REQ-API-002, REQ-API-004, REQ-API-005, REQ-API-008, REQ-API-009, REQ-SEC-001, REQ-SEC-003, REQ-SEC-005, REQ-SEC-008, REQ-CNT-002, REQ-DB-006, REQ-BLOB-001; section 3 "Config bundle"; section 7 `config_bundle` and `bundles/` prefix; section 15 role matrix
 
+Split on 2026-12-22 under the Size clause: config bundles (the bundle deliverables, AC6 to AC9, and the upload-key part of AC11) moved to WP-522. This package delivered members, API keys, audit and counters (PR #72).
+
 ## Goal
 Admins manage access and promotion through the real API. They list members, invite users and change roles. They create API keys, shown once, and revoke them. They read the audit log, view and reset counters with a typed confirmation, and export, preview and apply config bundles. A bundle is a versioned export of the tenant's configuration, grammars and mappings, with secrets excluded. Applying one shows the exact diff first and refuses to apply if the diff has changed since it was previewed.
 
@@ -34,10 +36,10 @@ Admins manage access and promotion through the real API. They list members, invi
 - [ ] AC3 `createApiKey` returns a secret once. The database holds only a salted hash. A second read through `apiKeys` shows no secret. The key authenticates until `revokeApiKey`, then fails with `UNAUTHENTICATED` (REQ-SEC-005).
 - [ ] AC4 `auditEvents` filters by entity type, entity id, actor, action and time range, and pages in a stable order. Tenant A never sees tenant B's events (REQ-SEC-008, REQ-SEC-001).
 - [ ] AC5 `resetCounter` with a wrong `confirm` returns a `UserError` and leaves the counter unchanged. With the right `confirm` it sets the value and writes an audit event with old and new values. A developer gets `FORBIDDEN` (REQ-CNT-002, section 15).
-- [ ] AC6 `exportConfig` of the seed tenant twice gives byte-identical archives apart from bundle id and timestamps in the manifest. The archive holds no secret value, no `secret_ref`, no user, key or audit data (REQ-SEC-003, REQ-DB-006).
-- [ ] AC7 Round trip: export from tenant A, then preview and apply into an empty tenant B. Tenant B's configuration then equals A's by entity code, and a second preview shows no changes.
-- [ ] AC8 `applyConfigImport` with a stale `expectedDiffHash` (configuration changed after preview) returns a `UserError` and applies nothing.
-- [ ] AC9 `applyConfigImport` returns a `Run` at once (REQ-API-009), writes audit events, and bumps the snapshot version by exactly one.
+- [ ] AC6 (moved to WP-522 as AC1) `exportConfig` of the seed tenant twice gives byte-identical archives apart from bundle id and timestamps in the manifest. The archive holds no secret value, no `secret_ref`, no user, key or audit data (REQ-SEC-003, REQ-DB-006).
+- [ ] AC7 (moved to WP-522 as AC2) Round trip: export from tenant A, then preview and apply into an empty tenant B. Tenant B's configuration then equals A's by entity code, and a second preview shows no changes.
+- [ ] AC8 (moved to WP-522 as AC3) `applyConfigImport` with a stale `expectedDiffHash` (configuration changed after preview) returns a `UserError` and applies nothing.
+- [ ] AC9 (moved to WP-522 as AC4) `applyConfigImport` returns a `Run` at once (REQ-API-009), writes audit events, and bumps the snapshot version by exactly one.
 - [ ] AC10 Every mutation here is admin-only, and developers, operators and viewers get `FORBIDDEN`. Counters can be read by developers, as section 14's "Counters and state" screen requires.
 - [ ] AC11 Cross-tenant: no query or mutation here reads or writes another tenant's members, keys, audit events, counters or bundles. An upload key under another tenant's prefix is rejected (REQ-SEC-001).
 

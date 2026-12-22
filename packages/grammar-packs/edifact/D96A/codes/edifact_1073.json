@@ -1,0 +1,13 @@
+{
+  "code": "edifact_1073",
+  "name": "Document line indicator, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Included in document/transaction"
+    },
+    "2": {
+      "meaning": "Excluded from document/transaction"
+    }
+  }
+}

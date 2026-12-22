@@ -1,0 +1,166 @@
+{
+  "code": "edifact_5189",
+  "name": "Charge/allowance description, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Handling commission"
+    },
+    "2": {
+      "meaning": "Amendment commission"
+    },
+    "3": {
+      "meaning": "Acceptance commission"
+    },
+    "4": {
+      "meaning": "Commission for obtaining acceptance"
+    },
+    "5": {
+      "meaning": "Commission on delivery"
+    },
+    "6": {
+      "meaning": "Advising commission"
+    },
+    "7": {
+      "meaning": "Confirmation commission"
+    },
+    "8": {
+      "meaning": "Deferred payment commission"
+    },
+    "9": {
+      "meaning": "Commission for taking up documents"
+    },
+    "10": {
+      "meaning": "Opening commission"
+    },
+    "11": {
+      "meaning": "Fee for payment under reserve"
+    },
+    "12": {
+      "meaning": "Discrepancy fee"
+    },
+    "13": {
+      "meaning": "Domicilation commission"
+    },
+    "14": {
+      "meaning": "Commission for release of goods"
+    },
+    "15": {
+      "meaning": "Collection commission"
+    },
+    "16": {
+      "meaning": "Negotiation commission"
+    },
+    "17": {
+      "meaning": "Return commission"
+    },
+    "18": {
+      "meaning": "B/L splitting charges"
+    },
+    "19": {
+      "meaning": "Trust commission"
+    },
+    "20": {
+      "meaning": "Transfer commission"
+    },
+    "21": {
+      "meaning": "Commission for opening irrevocable doc. credits"
+    },
+    "22": {
+      "meaning": "Pre-advice commission"
+    },
+    "23": {
+      "meaning": "Supervisory commission"
+    },
+    "24": {
+      "meaning": "Model charges"
+    },
+    "25": {
+      "meaning": "Risk commission"
+    },
+    "26": {
+      "meaning": "Guarantee commission"
+    },
+    "27": {
+      "meaning": "Reimbursement commission"
+    },
+    "28": {
+      "meaning": "Stamp duty"
+    },
+    "29": {
+      "meaning": "Brokerage"
+    },
+    "30": {
+      "meaning": "Bank charges"
+    },
+    "31": {
+      "meaning": "Bank charges information"
+    },
+    "32": {
+      "meaning": "Courier fee"
+    },
+    "33": {
+      "meaning": "Phone fee"
+    },
+    "34": {
+      "meaning": "Postage fee"
+    },
+    "35": {
+      "meaning": "S.W.I.F.T. fee"
+    },
+    "36": {
+      "meaning": "Telex fee"
+    },
+    "37": {
+      "meaning": "Penalty for late delivery of documents"
+    },
+    "38": {
+      "meaning": "Penalty for late delivery of valuation of works"
+    },
+    "39": {
+      "meaning": "Penalty for execution of works behind schedule"
+    },
+    "40": {
+      "meaning": "Other penalties"
+    },
+    "41": {
+      "meaning": "Bonus for works ahead of schedule"
+    },
+    "42": {
+      "meaning": "Other bonus"
+    },
+    "43": {
+      "meaning": "Penalty refund"
+    },
+    "44": {
+      "meaning": "Project management cost"
+    },
+    "45": {
+      "meaning": "Pro rata retention"
+    },
+    "46": {
+      "meaning": "Contractual retention"
+    },
+    "47": {
+      "meaning": "Other retentions"
+    },
+    "48": {
+      "meaning": "Interest on arrears"
+    },
+    "49": {
+      "meaning": "Interest"
+    },
+    "50": {
+      "meaning": "Charge per credit cover"
+    },
+    "51": {
+      "meaning": "Charge per unused credit cover"
+    },
+    "52": {
+      "meaning": "Minimum commission"
+    },
+    "53": {
+      "meaning": "Factoring commission"
+    }
+  }
+}

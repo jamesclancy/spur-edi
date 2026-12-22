@@ -1,0 +1,25 @@
+{
+  "code": "edifact_0001",
+  "name": "Syntax identifier",
+  "columns": ["meaning"],
+  "entries": {
+    "UNOA": {
+      "meaning": "UN/ECE level A"
+    },
+    "UNOB": {
+      "meaning": "UN/ECE level B"
+    },
+    "UNOC": {
+      "meaning": "UN/ECE level C"
+    },
+    "UNOD": {
+      "meaning": "UN/ECE level D"
+    },
+    "UNOE": {
+      "meaning": "UN/ECE level E"
+    },
+    "UNOF": {
+      "meaning": "UN/ECE level F"
+    }
+  }
+}

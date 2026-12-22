@@ -1,0 +1,22 @@
+{
+  "code": "edifact_4505",
+  "name": "Credit cover request, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Multi-currency credit cover"
+    },
+    "2": {
+      "meaning": "Request new limit"
+    },
+    "3": {
+      "meaning": "Request increased limit"
+    },
+    "4": {
+      "meaning": "Request for preliminary assessment"
+    },
+    "5": {
+      "meaning": "Request for new account only"
+    }
+  }
+}

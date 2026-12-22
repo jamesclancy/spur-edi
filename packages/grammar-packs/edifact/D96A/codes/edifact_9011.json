@@ -1,0 +1,316 @@
+{
+  "code": "edifact_9011",
+  "name": "Status event, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Arrived"
+    },
+    "2": {
+      "meaning": "Authorized to load"
+    },
+    "3": {
+      "meaning": "Arrived in defective condition"
+    },
+    "4": {
+      "meaning": "Defective equipment release"
+    },
+    "5": {
+      "meaning": "Begun"
+    },
+    "6": {
+      "meaning": "Booked"
+    },
+    "7": {
+      "meaning": "Booking cancelled"
+    },
+    "8": {
+      "meaning": "Cleared import restrictions"
+    },
+    "9": {
+      "meaning": "Cleared export restrictions"
+    },
+    "10": {
+      "meaning": "Cleared by agriculture, food or fisheries authorities"
+    },
+    "11": {
+      "meaning": "Cleared by port authority"
+    },
+    "12": {
+      "meaning": "Cleared by customs"
+    },
+    "13": {
+      "meaning": "Collected"
+    },
+    "14": {
+      "meaning": "Completed"
+    },
+    "15": {
+      "meaning": "Consolidated"
+    },
+    "16": {
+      "meaning": "Crossed border"
+    },
+    "17": {
+      "meaning": "Customs refusal"
+    },
+    "18": {
+      "meaning": "Damaged"
+    },
+    "19": {
+      "meaning": "Damaged equipment quoted"
+    },
+    "20": {
+      "meaning": "Delayed"
+    },
+    "21": {
+      "meaning": "Delivered"
+    },
+    "22": {
+      "meaning": "Delivery completed"
+    },
+    "23": {
+      "meaning": "Delivery not completed"
+    },
+    "24": {
+      "meaning": "Departed"
+    },
+    "25": {
+      "meaning": "Departure delay"
+    },
+    "26": {
+      "meaning": "Deramped"
+    },
+    "27": {
+      "meaning": "Despatched"
+    },
+    "28": {
+      "meaning": "Stripped"
+    },
+    "29": {
+      "meaning": "Discharged"
+    },
+    "30": {
+      "meaning": "Empty on inspection"
+    },
+    "31": {
+      "meaning": "En route"
+    },
+    "32": {
+      "meaning": "Equipment in from repair"
+    },
+    "33": {
+      "meaning": "Equipment out for repair"
+    },
+    "34": {
+      "meaning": "Equipment repaired"
+    },
+    "35": {
+      "meaning": "Expedited to destination"
+    },
+    "36": {
+      "meaning": "Not found"
+    },
+    "37": {
+      "meaning": "Found"
+    },
+    "38": {
+      "meaning": "Freight paid"
+    },
+    "39": {
+      "meaning": "From bond"
+    },
+    "40": {
+      "meaning": "Goods/consignments/equipment at port"
+    },
+    "41": {
+      "meaning": "Handover"
+    },
+    "42": {
+      "meaning": "Handover delivered"
+    },
+    "43": {
+      "meaning": "Handover received"
+    },
+    "44": {
+      "meaning": "Ill-routed consignment reforwarded"
+    },
+    "45": {
+      "meaning": "Informed Consignee of arrival"
+    },
+    "46": {
+      "meaning": "Into bond"
+    },
+    "47": {
+      "meaning": "Into packing depot"
+    },
+    "48": {
+      "meaning": "Loaded"
+    },
+    "49": {
+      "meaning": "Lost"
+    },
+    "50": {
+      "meaning": "Manifested"
+    },
+    "51": {
+      "meaning": "Means of transport damaged"
+    },
+    "52": {
+      "meaning": "Mechanical breakdown"
+    },
+    "53": {
+      "meaning": "No pick-up"
+    },
+    "54": {
+      "meaning": "Not identified"
+    },
+    "55": {
+      "meaning": "Not collected"
+    },
+    "56": {
+      "meaning": "Not delivered"
+    },
+    "57": {
+      "meaning": "Not loaded"
+    },
+    "58": {
+      "meaning": "Off hire"
+    },
+    "59": {
+      "meaning": "Off loaded"
+    },
+    "60": {
+      "meaning": "On hire"
+    },
+    "61": {
+      "meaning": "Outstanding claims settled"
+    },
+    "62": {
+      "meaning": "Over landed"
+    },
+    "63": {
+      "meaning": "Package not ready"
+    },
+    "64": {
+      "meaning": "Pick-up awaited"
+    },
+    "65": {
+      "meaning": "Plugged equipment"
+    },
+    "66": {
+      "meaning": "Plundered"
+    },
+    "67": {
+      "meaning": "Positioned goods/consignments/equipment"
+    },
+    "68": {
+      "meaning": "Pre-informed"
+    },
+    "69": {
+      "meaning": "Put to refuse"
+    },
+    "70": {
+      "meaning": "Ramped equipment"
+    },
+    "71": {
+      "meaning": "Ready for transportation"
+    },
+    "72": {
+      "meaning": "Receipt fully acknowledged"
+    },
+    "73": {
+      "meaning": "Receipt partially acknowledged"
+    },
+    "74": {
+      "meaning": "Received"
+    },
+    "75": {
+      "meaning": "Reconsigned"
+    },
+    "76": {
+      "meaning": "Reforwarding on request"
+    },
+    "77": {
+      "meaning": "Refused without reason given"
+    },
+    "78": {
+      "meaning": "Released"
+    },
+    "79": {
+      "meaning": "Reloaded"
+    },
+    "80": {
+      "meaning": "Returned as instructed"
+    },
+    "81": {
+      "meaning": "Returned as wreck"
+    },
+    "82": {
+      "meaning": "Returned"
+    },
+    "83": {
+      "meaning": "Sealed equipment"
+    },
+    "84": {
+      "meaning": "Service ordered"
+    },
+    "85": {
+      "meaning": "Short landed"
+    },
+    "86": {
+      "meaning": "Short shipped"
+    },
+    "87": {
+      "meaning": "Sorted wrong route"
+    },
+    "88": {
+      "meaning": "Split"
+    },
+    "89": {
+      "meaning": "Steam cleaned"
+    },
+    "90": {
+      "meaning": "Stopped"
+    },
+    "91": {
+      "meaning": "Stored"
+    },
+    "92": {
+      "meaning": "Stowed"
+    },
+    "93": {
+      "meaning": "Stuffed"
+    },
+    "94": {
+      "meaning": "Stuffed and sealed"
+    },
+    "95": {
+      "meaning": "Sub-lease in"
+    },
+    "96": {
+      "meaning": "Sub-lease out"
+    },
+    "97": {
+      "meaning": "Surveyed damage"
+    },
+    "98": {
+      "meaning": "Transferred in"
+    },
+    "99": {
+      "meaning": "Transferred out"
+    },
+    "100": {
+      "meaning": "Transhipment"
+    },
+    "101": {
+      "meaning": "Transit delay"
+    },
+    "102": {
+      "meaning": "Unknown goods/consignments/equipment"
+    },
+    "103": {
+      "meaning": "Unplugged equipment"
+    }
+  }
+}

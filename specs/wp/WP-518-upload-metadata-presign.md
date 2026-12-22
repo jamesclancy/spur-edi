@@ -13,7 +13,7 @@ A staged upload keeps its original filename as object metadata, never in the key
 
 ## Deliverables
 - `packages/ports/src/blob.ts`: `PresignPutMeta` and the optional third argument exactly as in CR-025, with its doc comments. This is the only frozen-contract change, allowed by CR-025; nothing else under `packages/ports/src` changes.
-- One helper `presignPutHeaders(meta)` in `packages/domain`: the request headers for a meta value. The filename is percent-encoded (UTF-8, RFC 3986) when it holds anything outside printable ASCII. The API and every adapter use this helper, so signed and returned headers always match. An S3 adapter (WP-313 or WP-604) must use it too.
+- One helper `presignPutHeaders(meta)` in `packages/domain`: the request headers for a meta value. The filename is always percent-encoded (UTF-8, RFC 3986; unreserved characters left as is), so readers always percent-decode it (Q-200). The API and every adapter use this helper, so signed and returned headers always match. An S3 adapter (WP-313 or WP-604) must use it too.
 - Memory and folder adapters: `presignPut` records the meta value against the key (the folder adapter in a sidecar next to the object's existing metadata). A method on the local adapters (not on the port) reads it back for tests.
 - Contract suite: a case that `presignPut` with meta still returns a URL naming the key and expiry, and that the recorded meta reads back. A case that two arguments keep working. Every BlobStore adapter must pass both.
 - `UploadsSource.presignPut` takes `PresignPutMeta`. `blobUploadsSource` passes it through to the BlobStore. `createStagedUpload` passes `{ filename, contentType: 'application/octet-stream' }` and returns `presignPutHeaders(meta)` as `headers`. Remove every `SPEC-Q-180` marker.

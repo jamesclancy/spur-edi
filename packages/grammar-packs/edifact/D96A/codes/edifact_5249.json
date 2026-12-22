@@ -1,0 +1,49 @@
+{
+  "code": "edifact_5249",
+  "name": "Percentage basis, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Per unit"
+    },
+    "2": {
+      "meaning": "Per ton"
+    },
+    "3": {
+      "meaning": "Per equipment unit"
+    },
+    "4": {
+      "meaning": "Per unit price"
+    },
+    "5": {
+      "meaning": "Per quantity"
+    },
+    "6": {
+      "meaning": "Basic charge"
+    },
+    "7": {
+      "meaning": "Rate per kilogram"
+    },
+    "8": {
+      "meaning": "Minimum charge"
+    },
+    "9": {
+      "meaning": "Normal rate"
+    },
+    "10": {
+      "meaning": "Quantity rate"
+    },
+    "11": {
+      "meaning": "Amount of drawing"
+    },
+    "12": {
+      "meaning": "Documentary credit amount"
+    },
+    "13": {
+      "meaning": "Invoice value"
+    },
+    "14": {
+      "meaning": "CIF value"
+    }
+  }
+}

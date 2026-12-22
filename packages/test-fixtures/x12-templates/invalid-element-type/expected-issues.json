@@ -1,0 +1,22 @@
+[
+  {
+    "path": "/segments/ZAA/elements/0/type",
+    "message": "must be one of AN, ID, Nn (n from 0 to 9), R, DT, TM or B",
+    "keyword": "invalid_value"
+  },
+  {
+    "path": "/segments/ZAA/elements/1/type",
+    "message": "must be one of AN, ID, Nn (n from 0 to 9), R, DT, TM or B",
+    "keyword": "invalid_value"
+  },
+  {
+    "path": "/segments/ZAA/elements/2/type",
+    "message": "must be one of AN, ID, Nn (n from 0 to 9), R, DT, TM or B",
+    "keyword": "invalid_value"
+  },
+  {
+    "path": "/segments/ZAA/elements/3/composite/0/type",
+    "message": "must be one of AN, ID, Nn (n from 0 to 9), R, DT, TM or B",
+    "keyword": "invalid_value"
+  }
+]

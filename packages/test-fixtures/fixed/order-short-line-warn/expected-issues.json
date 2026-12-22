@@ -6,5 +6,16 @@
     "recordId": "LIN",
     "segment": 2,
     "offset": 93
+  },
+  {
+    "code": "FIELD_INVALID",
+    "severity": "error",
+    "kind": "field.missing",
+    "message": "Mandatory field quantity of record LIN is missing",
+    "recordId": "LIN",
+    "nodePath": "LINES[1]/LIN[1]",
+    "field": "quantity",
+    "segment": 2,
+    "offset": 93
   }
 ]

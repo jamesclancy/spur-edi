@@ -1,0 +1,37 @@
+{
+  "code": "edifact_1245",
+  "name": "Status indicator, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Amendment"
+    },
+    "2": {
+      "meaning": "Cancellation"
+    },
+    "3": {
+      "meaning": "Created new"
+    },
+    "4": {
+      "meaning": "No change"
+    },
+    "5": {
+      "meaning": "Replacement"
+    },
+    "6": {
+      "meaning": "Agreement"
+    },
+    "7": {
+      "meaning": "Proposal"
+    },
+    "8": {
+      "meaning": "Suggested correction"
+    },
+    "9": {
+      "meaning": "Test/do not deliver"
+    },
+    "10": {
+      "meaning": "Already delivered"
+    }
+  }
+}

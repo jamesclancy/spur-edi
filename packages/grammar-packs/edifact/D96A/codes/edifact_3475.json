@@ -1,0 +1,19 @@
+{
+  "code": "edifact_3475",
+  "name": "Address status, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Permanent address"
+    },
+    "2": {
+      "meaning": "Current address"
+    },
+    "4": {
+      "meaning": "Previous address"
+    },
+    "5": {
+      "meaning": "Former address"
+    }
+  }
+}
