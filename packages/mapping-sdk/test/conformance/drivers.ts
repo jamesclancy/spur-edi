@@ -1,9 +1,9 @@
 import { defineMapping, type RunInput, runMapping, type SdkHost } from '../../src/runtime/index.ts';
 import { CASE_CONTEXT, type CaseResult, type ConformanceCase } from './cases.ts';
 
-// The Node driver and the pieces both drivers share. The sandbox driver belongs in
-// packages/script-runtime/test/conformance (WP-203 part 2), which can open a WP-202 session; this
-// package cannot depend on script-runtime without a cycle.
+// The Node driver and the pieces both drivers share. The sandbox driver lives in
+// packages/script-runtime/test/conformance, which can open a WP-202 session; this package cannot
+// depend on script-runtime without a cycle.
 
 /** `maxOutputDocuments` and `maxChainDepth` as the REQ-SCR-003 defaults. */
 export const CASE_LIMITS = { maxOutputDocuments: 10_000, maxChainDepth: 5 };

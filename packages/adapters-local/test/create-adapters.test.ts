@@ -90,8 +90,9 @@ describe('REQ-ARC-002 createAdapters', () => {
         fakeScriptHost(),
       );
       expect(result.outcome).toEqual({ kind: 'ok' });
+      // The WP-203 prelude: a new document's root has rec = its message type (Q-029).
       expect(result.outputs[0]?.tree).toEqual({
-        rec: 'ROOT',
+        rec: 'acme_order_v1',
         f: {},
         c: [{ rec: 'h', f: { po: 'PO-1' } }],
       });

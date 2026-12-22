@@ -3,7 +3,15 @@
   "extends": ["//"],
   "tasks": {
     "test": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/specs/sections/10-mapping-scripts.md"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/specs/sections/10-mapping-scripts.md",
+        "$TURBO_ROOT$/packages/mapping-sdk/test/conformance/**",
+        "$TURBO_ROOT$/packages/mapping-sdk/src/runtime/**",
+        "$TURBO_ROOT$/packages/test-fixtures/edifact/orders-default/**",
+        "$TURBO_ROOT$/packages/test-fixtures/json/schemaless-*/**",
+        "$TURBO_ROOT$/packages/grammar-packs/samples/json/**"
+      ]
     }
   }
 }

@@ -96,6 +96,59 @@ describe('WP-203 context core and prelude entry', () => {
     }
   });
 
+  it('section 10 emit, chain, setBusinessRef, skip and fail validate their arguments', () => {
+    const bad: Array<MappingDef['map']> = [
+      (_i, ctx) => ctx.emit(ctx.newDoc(), 'opts' as never),
+      (_i, ctx) => ctx.emit(ctx.newDoc(), { toPartner: 1 as never }),
+      (_i, ctx) => ctx.chain(ctx.newDoc(), { alt: null as never }),
+      (_i, ctx) => ctx.chain({} as never),
+      (_i, ctx) => ctx.setBusinessRef(null as never),
+      (_i, ctx) => ctx.skip(1 as never),
+      (_i, ctx) => ctx.fail('', 'm'),
+      (_i, ctx) => ctx.fail('C', null as never),
+      () => 'not a doc' as never,
+      () => [{}] as never,
+    ];
+    for (const map of bad)
+      expect(
+        errorOf(() => run(map)),
+        String(map),
+      ).toMatchObject({ code: 'MAPPING_ERROR' });
+    expect(run((_i, ctx) => ctx.emit(ctx.newDoc(), null as never)).emitted).toHaveLength(1);
+    expect(run(() => null as never).outputs).toEqual([]);
+  });
+
+  it('REQ-SCR-003 chain asks the host first; emit may stop at maxOutputDocuments', () => {
+    const chained = run((_i, ctx) => ctx.chain(ctx.newDoc(), { alt: 'a' }));
+    expect(calls).toEqual([['chain']]);
+    expect(chained.chained[0]).toMatchObject({ alt: 'a' });
+    const refusing: SdkHost = {
+      ...host,
+      chain: () => {
+        throw new Error('limit');
+      },
+    };
+    expect(() =>
+      runMapping(
+        def((_i, ctx) => ctx.chain(ctx.newDoc())),
+        JSON.stringify(input),
+        refusing,
+      ),
+    ).toThrow('limit');
+    const limited = { maxOutputDocuments: 1, maxChainDepth: 5 };
+    expect(
+      errorOf(() =>
+        run((_i, ctx) => {
+          ctx.emit(ctx.newDoc());
+          ctx.emit(ctx.newDoc());
+        }, limited),
+      ),
+    ).toMatchObject({
+      code: 'MAPPING_LIMIT',
+      message: expect.stringMatching(/maxOutputDocuments/),
+    });
+  });
+
   it('WP-204 interim: codes, counters, state, log and now forward to the bridge', () => {
     const result = run((_i, ctx) => {
       const out = ctx.newDoc();

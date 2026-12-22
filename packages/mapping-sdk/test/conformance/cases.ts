@@ -1,13 +1,18 @@
 import ordersGolden from '../../../test-fixtures/edifact/orders-default/expected-tree.json' with {
   type: 'json',
 };
+import schemalessNested from '../../../test-fixtures/json/schemaless-nested/expected-tree.json' with {
+  type: 'json',
+};
+import schemalessTopArray from '../../../test-fixtures/json/schemaless-top-array/expected-tree.json' with {
+  type: 'json',
+};
 import type { Doc, Editype, MapContext, Decimal as SdkDecimal } from '../../index.js';
 
 // The SDK conformance suite (WP-203): table-driven cases, each a small mapping, an input tree
 // and the expected result. Two drivers run every case: Node (drivers.ts, the runtime called
-// directly) and the sandbox (a WP-202 session with the real prelude, in
-// packages/script-runtime/test/conformance from WP-203 part 2). Their serialized results must be
-// byte-identical (AC1).
+// directly) and the sandbox (packages/script-runtime/test/conformance, a WP-202 session with the
+// real prelude). Their serialized results must be byte-identical (AC1).
 //
 // A case's `map` is sent to the sandbox as source text (`map.toString()`), so it may use only its
 // parameters and built-ins: no imports and no variables from this module.
@@ -49,6 +54,7 @@ export interface ConformanceCase {
 
 const ORDERS = { editype: 'edifact', messageType: 'ORDERS_D96A' } as const;
 const ACME = { editype: 'json', messageType: 'acme_order_v1' } as const;
+const JSON_ANY = { editype: 'json', messageType: 'json' } as const;
 
 /** The ORDERS D96A golden tree from packages/test-fixtures/edifact/orders-default. */
 export const ORDERS_TREE = (ordersGolden as { documents: unknown[] }).documents[0] as {
@@ -56,6 +62,8 @@ export const ORDERS_TREE = (ordersGolden as { documents: unknown[] }).documents[
   f: Record<string, unknown>;
   c: unknown[];
 };
+
+export const SCHEMALESS_TREES = [schemalessNested, schemalessTopArray] as const;
 
 /** The section 9 path examples with a field each reads (AC2). */
 export const PATH_EXAMPLES = [
@@ -322,6 +330,186 @@ export const CASES: ConformanceCase[] = [
     },
   },
   {
+    name: 'AC6 map returning void gives no outputs; emit and chain keep their options',
+    mapping: {
+      from: ORDERS,
+      to: ACME,
+      map(inn, ctx) {
+        const a = ctx.newDoc();
+        a.add('header', { orderNumber: inn.require('BGM', '1004') });
+        ctx.emit(a, { toPartner: 'ACME', businessRef: 'B-1', filenameHint: 'po.json' });
+        ctx.emit(ctx.newDoc());
+        const x = ctx.newDoc({ editype: 'xml', messageType: 'order_v2' });
+        x.add('o', { id: '1' });
+        ctx.chain(x, { alt: 'v2' });
+        ctx.chain(ctx.newDoc());
+      },
+    },
+    document: orders(),
+    expected: {
+      outcome: ok,
+      outputs: [],
+      emitted: [
+        {
+          ...acmeTree([{ rec: 'header', f: { orderNumber: 'PO-7001' } }]),
+          toPartner: 'ACME',
+          businessRef: 'B-1',
+          filenameHint: 'po.json',
+        },
+        acmeTree([]),
+      ],
+      chained: [
+        {
+          editype: 'xml',
+          messageType: 'order_v2',
+          tree: { rec: 'order_v2', f: {}, c: [{ rec: 'o', f: { id: '1' } }] },
+          alt: 'v2',
+        },
+        acmeTree([]),
+      ],
+    },
+  },
+  {
+    name: 'AC6 map returning one Doc or Doc[] fills outputs in order',
+    mapping: {
+      from: ORDERS,
+      to: ACME,
+      map(inn, ctx) {
+        const docs = ['a', 'b'].map((id) => {
+          const d = ctx.newDoc();
+          d.add('header', { id, po: inn.value('BGM', '1004') });
+          return d;
+        });
+        ctx.setBusinessRef('REF');
+        return inn.count('BGM') === 1 ? docs : docs[0];
+      },
+    },
+    document: orders(),
+    expected: {
+      outcome: ok,
+      ...none,
+      outputs: [
+        acmeTree([{ rec: 'header', f: { id: 'a', po: 'PO-7001' } }]),
+        acmeTree([{ rec: 'header', f: { id: 'b', po: 'PO-7001' } }]),
+      ],
+      businessRef: 'REF',
+    },
+  },
+  {
+    name: 'AC6 map returning the input Doc returns its tree',
+    mapping: {
+      from: ORDERS,
+      to: ORDERS,
+      map(inn) {
+        return inn;
+      },
+    },
+    document: orders({ rec: 'ORDERS_D96A', f: {}, c: [{ rec: 'BGM', f: { '1004': 'X' } }] }),
+    expected: {
+      outcome: ok,
+      ...none,
+      outputs: [
+        { ...ORDERS, tree: { rec: 'ORDERS_D96A', f: {}, c: [{ rec: 'BGM', f: { '1004': 'X' } }] } },
+      ],
+    },
+  },
+  {
+    name: 'AC7 skip ends the run with its reason and nothing after it runs',
+    mapping: {
+      from: ORDERS,
+      to: ACME,
+      map(_inn, ctx) {
+        ctx.emit(ctx.newDoc());
+        ctx.skip('not for us');
+        ctx.setBusinessRef('after skip');
+        return ctx.newDoc();
+      },
+    },
+    document: orders(),
+    expected: { outcome: { kind: 'skip', reason: 'not for us' }, ...none, emitted: [acmeTree([])] },
+  },
+  {
+    name: 'AC7 fail ends the run with its code and message',
+    mapping: {
+      from: ORDERS,
+      to: ACME,
+      map(inn, ctx) {
+        for (const lin of inn.all('SG25/LIN')) {
+          if (lin.get('1082') === '2')
+            return ctx.fail('NO_ORDER_QTY', `line ${lin.get('1082')} rejected`);
+        }
+        return ctx.newDoc();
+      },
+    },
+    document: orders(),
+    expected: {
+      outcome: { kind: 'fail', tenantCode: 'NO_ORDER_QTY', message: 'line 2 rejected' },
+      ...none,
+    },
+  },
+  {
+    name: 'AC7 a caught skip or fail still ends the run; later SDK writes throw again',
+    mapping: {
+      from: ORDERS,
+      to: ACME,
+      map(_inn, ctx) {
+        try {
+          ctx.fail('FIRST', 'kept');
+        } catch {
+          // The script swallows the stop.
+        }
+        try {
+          ctx.skip('ignored');
+        } catch {
+          // Still stopped.
+        }
+        try {
+          ctx.emit(ctx.newDoc());
+        } catch {
+          // Writes after the stop throw.
+        }
+        return ctx.newDoc();
+      },
+    },
+    document: orders(),
+    expected: { outcome: { kind: 'fail', tenantCode: 'FIRST', message: 'kept' }, ...none },
+  },
+  {
+    name: 'AC10 a schemaless JSON input with #types and #item is copied unchanged',
+    mapping: {
+      from: JSON_ANY,
+      to: JSON_ANY,
+      map(inn, ctx) {
+        ctx.emit(inn);
+        return inn;
+      },
+    },
+    document: { ...JSON_ANY, tree: schemalessTopArray },
+    expected: {
+      outcome: ok,
+      ...none,
+      outputs: [{ ...JSON_ANY, tree: schemalessTopArray }],
+      emitted: [{ ...JSON_ANY, tree: schemalessTopArray }],
+    },
+  },
+  {
+    name: 'AC10 schemaless fields read as strings and edits keep the reserved # members',
+    mapping: {
+      from: JSON_ANY,
+      to: JSON_ANY,
+      map(inn) {
+        const geo = inn.one('customer/address/geo');
+        if (geo !== null) geo.set('lat', geo.get('lat'));
+        const items = inn.all('items');
+        for (const item of items) item.set('sku', item.get('sku'));
+        inn.one('customer/address')?.set('city', inn.value('customer/address', 'city'));
+        return inn;
+      },
+    },
+    document: { ...JSON_ANY, tree: schemalessNested },
+    expected: { outcome: ok, ...none, outputs: [{ ...JSON_ANY, tree: schemalessNested }] },
+  },
+  {
     name: 'Q-014 nested Fields write composites, repeat lists and composite repeats',
     mapping: {
       from: ORDERS,
@@ -429,6 +617,55 @@ export const CASES: ConformanceCase[] = [
     },
   },
   {
+    name: 'section 10 the context core gives frozen route, partners and envelope',
+    mapping: {
+      from: ORDERS,
+      to: ACME,
+      map(_inn, ctx) {
+        const out = ctx.newDoc();
+        out.add('ctx', {
+          route: ctx.route.code,
+          from: ctx.partners.from.code,
+          to: ctx.partners.to.name,
+          attr: String(ctx.partners.from.attributes.tier),
+          test: String(ctx.envelope.test),
+          sender: ctx.envelope.sender?.value,
+          frozen: [ctx, ctx.route, ctx.partners.from.attributes, ctx.envelope].every(
+            Object.isFrozen,
+          )
+            ? 'yes'
+            : 'no',
+          editype: out.editype,
+          type: out.messageType,
+        });
+        return out;
+      },
+    },
+    document: orders(),
+    expected: {
+      outcome: ok,
+      ...none,
+      outputs: [
+        acmeTree([
+          {
+            rec: 'ctx',
+            f: {
+              route: 'orders-in',
+              from: 'ACME',
+              to: 'Spur',
+              attr: 'gold',
+              test: 'true',
+              sender: 'SENDER1',
+              frozen: 'yes',
+              editype: 'json',
+              type: 'acme_order_v1',
+            },
+          },
+        ]),
+      ],
+    },
+  },
+  {
     name: 'section 9 an invalid path is MAPPING_ERROR naming the column',
     mapping: {
       from: ORDERS,
@@ -443,6 +680,25 @@ export const CASES: ConformanceCase[] = [
         kind: 'error',
         code: 'MAPPING_ERROR',
         message: 'SpurError: Invalid path at column 6: expected a record or group name',
+      },
+      ...none,
+    },
+  },
+  {
+    name: 'section 10 emitting a value that is not an SDK Doc is MAPPING_ERROR',
+    mapping: {
+      from: ORDERS,
+      to: ACME,
+      map(_inn, ctx) {
+        ctx.emit({ editype: 'json', messageType: 'x' } as unknown as Doc);
+      },
+    },
+    document: orders(),
+    expected: {
+      outcome: {
+        kind: 'error',
+        code: 'MAPPING_ERROR',
+        message: 'SpurError: ctx.emit document must be a Doc from the SDK',
       },
       ...none,
     },

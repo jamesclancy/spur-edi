@@ -13,9 +13,11 @@ export default defineMapping({
       orderDate: ctx.fmt.date(inn.value('DTM[C507.2005=137]', 'C507.2380'), 'CCYYMMDD', 'ISO'),
       buyer: { id: ctx.partners.from.code },
     });
-    for (const lin of inn.all('SG25/LIN')) {
-      const qty = lin.one('QTY[C186.6063=21]');
-      if (!qty) return ctx.fail('NO_ORDER_QTY', `line ${lin.get('1082')} has no ordered quantity`);
+    for (const sg of inn.all('SG25')) {
+      const lin = sg.one('LIN');
+      const qty = sg.one('QTY[C186.6063=21]');
+      if (!lin || !qty)
+        return ctx.fail('NO_ORDER_QTY', `line ${lin?.get('1082')} has no ordered quantity`);
       out.add('lines').add('line', {
         lineNumber: lin.get('1082'),
         item: lin.get('C212.7140'),
