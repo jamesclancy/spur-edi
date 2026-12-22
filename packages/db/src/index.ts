@@ -5,6 +5,7 @@ export * from './jsonb.ts';
 export * from './migrate.ts';
 export * from './repositories/api-keys.ts';
 export * from './repositories/audit.ts';
+export * from './repositories/bundles.ts';
 export * from './repositories/members.ts';
 export * from './seed.ts';
 export * from './seed-data.ts';

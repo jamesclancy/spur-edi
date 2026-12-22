@@ -6,9 +6,17 @@ import {
   keysetSlice,
   membershipAudit,
 } from '../admin-helpers.ts';
+import { buildBundleArchive, bundleExportedAudit } from '../bundles.ts';
 import { emptyTenantData } from '../context.ts';
-import type { ApiKeyRec, AuditEventRec, TenantData, World } from '../records.ts';
-import type { AdminSource, CountersSource, Sources, UploadsSource } from './index.ts';
+import type { ApiKeyRec, AuditEventRec, ConfigBundleRec, TenantData, World } from '../records.ts';
+import type {
+  AdminSource,
+  BundlesSource,
+  CountersSource,
+  ExportScopeField,
+  Sources,
+  UploadsSource,
+} from './index.ts';
 
 const pick = <T extends { id: string }>(list: readonly T[], ids: readonly string[]) =>
   ids.map((id) => list.find((r) => r.id === id) ?? null);
@@ -130,6 +138,83 @@ function mockCountersSource(data: () => TenantData): CountersSource {
 }
 
 /**
+ * Config bundles of one tenant in the mock world: a real manifest over the records' codes, no
+ * stored archive, and download URLs on the reserved mock domain.
+ */
+function mockBundlesSource(
+  world: World,
+  tenantId: string | null,
+  data: () => TenantData,
+  clock: ClockLike,
+): BundlesSource {
+  const codes = (list: readonly { code: string }[]) =>
+    list.map((r) => ({ code: r.code })).sort((a, b) => byText(a.code, b.code));
+  return {
+    list: async () => [...data().configBundles].sort((a, b) => b.version - a.version),
+    async exportConfig(scope, createdById, record) {
+      const d = data();
+      const lists: Record<ExportScopeField, readonly { id: string }[]> = {
+        partnerIds: d.partners,
+        channelIds: d.channels,
+        routeIds: d.routes,
+        ruleIds: d.rules,
+        grammarIds: d.grammars,
+        mappingIds: d.mappings,
+        codeListIds: d.codeLists,
+      };
+      const missing = (Object.keys(lists) as ExportScopeField[])
+        .map((field) => ({
+          field,
+          ids: scope.all ? [] : scope[field].filter((id) => !lists[field].some((r) => r.id === id)),
+        }))
+        .filter((m) => m.ids.length > 0);
+      if (missing.length > 0) return { missing };
+      const keep = <T extends { id: string }>(field: ExportScopeField, list: readonly T[]) =>
+        scope.all ? list : list.filter((r) => scope[field].includes(r.id));
+      const id = newId(clock);
+      const createdAt = clock.now().toISOString();
+      const { manifest } = buildBundleArchive(
+        {
+          partners: codes(keep('partnerIds', d.partners)),
+          partnerGroups: scope.all ? codes(d.partnerGroups) : [],
+          envelopeProfiles: [],
+          channels: codes(keep('channelIds', d.channels)),
+          routes: codes(keep('routeIds', d.routes)),
+          rules: keep('ruleIds', d.rules).map((r) => ({ code: r.id })),
+          grammars: keep('grammarIds', d.grammars).map((g) => ({
+            code: `${g.editype}/${g.messageType}/${g.version}`,
+          })),
+          mappings: codes(keep('mappingIds', d.mappings)),
+          codeLists: codes(keep('codeListIds', d.codeLists)),
+        },
+        {
+          bundleId: id,
+          sourceTenant: world.tenants.find((t) => t.id === tenantId)?.slug ?? '',
+          sourceEnv: 'local',
+          exportedAt: createdAt,
+          scope: scope.all ? 'all' : 'selected',
+        },
+      );
+      const bundle: ConfigBundleRec = {
+        id,
+        version: Math.max(0, ...d.configBundles.map((b) => b.version)) + 1,
+        manifest,
+        sourceEnv: 'local',
+        createdById,
+        createdAt,
+      };
+      d.configBundles.push(bundle);
+      await record(bundleExportedAudit(bundle));
+      return { bundle };
+    },
+    downloadUrl: async (bundle, ttlSeconds) => {
+      const expires = new Date(clock.now().getTime() + ttlSeconds * 1000).toISOString();
+      return `https://payloads.mock.invalid/t/${tenantId}/bundles/${bundle.id}.zip?expires=${expires}`;
+    },
+  };
+}
+
+/**
  * Every area of the seam over the WP-008 mock world (`pnpm api:mock`, unit tests), bound to one
  * tenant: tenant areas read that tenant's records live, so mutations show up at once. With no
  * tenant (before one is chosen, Q-070) tenant areas see no records.
@@ -174,6 +259,7 @@ export function createMockSources(
     runs: { getRuns: async (ids) => pick(data().runs, ids) },
     stats: {},
     admin: mockAdminSource(world, tenantId, data, clock),
+    bundles: mockBundlesSource(world, tenantId, data, clock),
     uploads: mockUploadsSource(clock),
   };
 }

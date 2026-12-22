@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { newId, ROLES, type Role } from '@spur/domain';
+import { ROLES, type Role } from '@spur/domain';
 import { z } from 'zod';
 import { decodeCursor, encodeCursor, keysetConnection } from '../admin-helpers.ts';
 import { builder, hasRole, type SpurContext } from '../builder.ts';
+import { BUNDLE_DOWNLOAD_TTL_SECONDS, bundleDownloadAudit } from '../bundles.ts';
 import { apiError } from '../errors.ts';
 import type {
   ApiKeyRec,
@@ -30,7 +31,7 @@ import {
   validate,
   vocabEnum,
 } from './common.ts';
-import { presign, RunPayload, startRun } from './runs.ts';
+import { RunPayload, startRun } from './runs.ts';
 
 const throwNotFound = (what: string, id: string): never => {
   throw notFound(what, id);
@@ -155,7 +156,12 @@ const ConfigBundle = builder.objectRef<ConfigBundleRec>('ConfigBundle').implemen
     createdAt: t.expose('createdAt', { type: 'DateTime' }),
     downloadUrl: t.string({
       authScopes: { admin: true },
-      resolve: (b, _, ctx) => presign(ctx, `bundles/${b.id}`).url,
+      // Presigned for 300 seconds; every call is audited (REQ-API-005, REQ-SEC-008).
+      resolve: async (b, _, ctx) => {
+        const url = await ctx.sources.bundles.downloadUrl(b, BUNDLE_DOWNLOAD_TTL_SECONDS);
+        await ctx.audit.record(bundleDownloadAudit(b));
+        return url;
+      },
     }),
   }),
 });
@@ -217,6 +223,29 @@ export function previewImport(uploadKey: string) {
   return { diffHash, changes };
 }
 
+const scopeIds = z
+  .array(idSchema)
+  .nullish()
+  .transform((ids) => [...new Set(ids ?? [])]);
+/** `ConfigScopeInput`: `all`, or at least one id; lists are UUIDs, deduplicated. */
+const exportScopeInput = z
+  .object({
+    all: z
+      .boolean()
+      .nullish()
+      .transform((all) => all === true),
+    partnerIds: scopeIds,
+    channelIds: scopeIds,
+    routeIds: scopeIds,
+    ruleIds: scopeIds,
+    grammarIds: scopeIds,
+    mappingIds: scopeIds,
+    codeListIds: scopeIds,
+  })
+  .refine((s) => s.all || Object.values(s).some((v) => Array.isArray(v) && v.length > 0), {
+    error: 'Choose all or at least one entity',
+  });
+
 const emailSchema = z.email();
 const uploadKeyError = (key: string): UserErrorShape[] =>
   key.trim() === ''
@@ -274,7 +303,7 @@ builder.queryFields((t) => ({
   configBundles: t.field({
     authScopes: { admin: true },
     type: [ConfigBundle],
-    resolve: (_, __, ctx) => ctx.data.configBundles,
+    resolve: (_, __, ctx) => ctx.sources.bundles.list(),
   }),
 }));
 
@@ -283,29 +312,26 @@ builder.mutationFields((t) => ({
     authScopes: { admin: true },
     type: ConfigBundlePayload,
     args: { scope: t.arg({ type: ConfigScopeInput, required: true }) },
-    resolve: (_, { scope }, ctx) => {
-      const ids = Object.entries(scope).filter(
-        ([k, v]) => k !== 'all' && Array.isArray(v) && v.length > 0,
+    resolve: async (_, { scope }, ctx) => {
+      const v = validate(exportScopeInput, scope, ['scope']);
+      if (!v.ok) return failed('bundle', v.errors);
+      const result = await ctx.sources.bundles.exportConfig(
+        v.value,
+        ctx.principal.userId,
+        auditIn(ctx),
       );
-      if (!scope.all && ids.length === 0) {
-        return failed('bundle', [
-          {
-            field: ['scope'],
-            code: 'CONFIG_INVALID',
-            message: 'Choose all or at least one entity',
-          },
-        ]);
+      if ('missing' in result) {
+        // REQ-SEC-001: an id of another tenant is reported like one that does not exist.
+        return failed(
+          'bundle',
+          result.missing.map(({ field, ids }) => ({
+            field: ['scope', field],
+            code: 'NOT_FOUND',
+            message: `Not found: ${ids.join(', ')}`,
+          })),
+        );
       }
-      const bundle: ConfigBundleRec = {
-        id: newId(ctx.clock),
-        version: ctx.data.configBundles.length + 1,
-        manifest: { formatVersion: 1, entries: [] },
-        sourceEnv: 'local',
-        createdById: ctx.principal.userId,
-        createdAt: ctx.clock.now().toISOString(),
-      };
-      ctx.data.configBundles.push(bundle);
-      return done('bundle', bundle);
+      return done('bundle', result.bundle);
     },
   }),
   previewConfigImport: t.field({

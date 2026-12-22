@@ -92,7 +92,7 @@ beforeAll(async () => {
     production: false,
     blobs: new MemoryBlobStore({ clock }),
     auditWriter: dbAuditWriter(createAuditRepository(app.db)),
-    sources: realSources({ db: app.db, tracking, clock }),
+    sources: realSources({ db: app.db, tracking, blobs: new MemoryBlobStore({ clock }), clock }),
     logger,
     ready: async () => true,
   });

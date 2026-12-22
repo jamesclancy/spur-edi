@@ -6,6 +6,7 @@ import type {
   AuditEventRec,
   ChannelRec,
   CodeListRec,
+  ConfigBundleRec,
   CounterRec,
   EnvelopeProfileRec,
   GrammarRec,
@@ -152,6 +153,40 @@ export interface AdminSource {
   ): Promise<KeysetPage<AuditEventRec>>;
 }
 
+/** `ConfigScopeInput` with absent lists as empty ones; ids are UUIDs (the resolver checks). */
+export interface ExportScope {
+  all: boolean;
+  partnerIds: readonly string[];
+  channelIds: readonly string[];
+  routeIds: readonly string[];
+  ruleIds: readonly string[];
+  grammarIds: readonly string[];
+  mappingIds: readonly string[];
+  codeListIds: readonly string[];
+}
+export type ExportScopeField = Exclude<keyof ExportScope, 'all'>;
+
+/** An export: the new bundle, or the scope ids that are not entities of the tenant. */
+export type ExportResult =
+  { bundle: ConfigBundleRec } | { missing: { field: ExportScopeField; ids: string[] }[] };
+
+/**
+ * Config bundles of the request's tenant (WP-522, Q-076). Every method sees only that tenant
+ * (REQ-SEC-001).
+ */
+export interface BundlesSource {
+  /** The tenant's bundles, newest version first. */
+  list(): Promise<ConfigBundleRec[]>;
+  /**
+   * Serializes the scoped configuration into a bundle archive, writes it once under
+   * `t/<tenantId>/bundles/<bundleId>.zip` (REQ-BLOB-001), records the `config_bundle` row with the
+   * next version and audits it through `record` in the same transaction.
+   */
+  exportConfig(scope: ExportScope, createdById: string, record: RecordAudit): Promise<ExportResult>;
+  /** A GET URL for the bundle's archive, presigned for `ttlSeconds`. */
+  downloadUrl(bundle: ConfigBundleRec, ttlSeconds: number): Promise<string>;
+}
+
 /** Upload staging (REQ-API-005, Q-073). */
 export interface UploadsSource {
   /**
@@ -181,6 +216,7 @@ export interface Sources {
   runs: RunsSource;
   stats: StatsSource;
   admin: AdminSource;
+  bundles: BundlesSource;
   uploads: UploadsSource;
 }
 

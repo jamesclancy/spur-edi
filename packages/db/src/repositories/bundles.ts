@@ -1,0 +1,453 @@
+import { idSchema, redactSecrets } from '@spur/domain';
+import { desc, eq, getTableColumns, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import {
+  channel,
+  codeList,
+  codeListEntry,
+  configBundle,
+  envelopeProfile,
+  grammar,
+  mapping,
+  mappingTestCase,
+  mappingVersion,
+  partner,
+  partnerGroup,
+  partnerGroupMember,
+  partnerIdentifier,
+  route,
+  routeInbound,
+  routeOutbound,
+  tenant,
+  translationRule,
+} from '../../schema/index.ts';
+import type { TenantTx } from '../tenant.ts';
+
+// Config bundle repository (WP-522, section 7 `config_bundle`, Q-076). Every call runs in a
+// `withTenant` transaction, so row-level security limits it to the caller's tenant
+// (REQ-SEC-001). `readConfig` turns the tenant's configuration into plain records keyed by entity
+// code, with references between them as codes: no tenant-specific id, no secret value or
+// `secret_ref`, no user, key, audit or tracking data (REQ-SEC-003, REQ-DB-006).
+
+export interface ConfigBundleRow {
+  id: string;
+  version: number;
+  manifest: Record<string, unknown>;
+  blobKey: string;
+  sourceEnv: string;
+  createdBy: string;
+  createdAt: Date;
+}
+
+/** What to export: everything, or the listed ids per entity type (`ConfigScopeInput`). */
+export interface BundleScope {
+  all: boolean;
+  partnerIds: readonly string[];
+  channelIds: readonly string[];
+  routeIds: readonly string[];
+  ruleIds: readonly string[];
+  grammarIds: readonly string[];
+  mappingIds: readonly string[];
+  codeListIds: readonly string[];
+}
+
+export type BundleScopeField = Exclude<keyof BundleScope, 'all'>;
+
+/** One exported entity: its code and its fields, references as codes. */
+export type BundleEntity = { code: string } & Record<string, unknown>;
+
+/** The entity types of a bundle, in file order (Q-076 point 1). */
+export const BUNDLE_ENTITY_TYPES = [
+  'partners',
+  'partnerGroups',
+  'envelopeProfiles',
+  'channels',
+  'routes',
+  'rules',
+  'grammars',
+  'mappings',
+  'codeLists',
+] as const;
+export type BundleEntityType = (typeof BUNDLE_ENTITY_TYPES)[number];
+
+/** The exported records of each entity type, each list sorted by code. */
+export type BundleEntities = Record<BundleEntityType, BundleEntity[]>;
+
+export type ReadConfigResult =
+  | { ok: true; tenantSlug: string; entities: BundleEntities }
+  /** Scope ids that are not entities of the tenant, per scope field. */
+  | { ok: false; missing: { field: BundleScopeField; ids: string[] }[] };
+
+export interface BundlesRepository {
+  /** The tenant's bundles, newest version first. */
+  list(tx: TenantTx): Promise<ConfigBundleRow[]>;
+  get(tx: TenantTx, id: string): Promise<ConfigBundleRow | null>;
+  /**
+   * The next bundle version of the tenant. Takes a per-tenant transaction lock first, so two
+   * exports of one tenant never get the same version.
+   */
+  nextVersion(tx: TenantTx, tenantId: string): Promise<number>;
+  insert(tx: TenantTx, tenantId: string, row: ConfigBundleRow): Promise<ConfigBundleRow>;
+  /** The scoped configuration as bundle records (Q-076), or the scope ids that do not exist. */
+  readConfig(tx: TenantTx, tenantId: string, scope: BundleScope): Promise<ReadConfigResult>;
+}
+
+/** Namespace of the per-tenant advisory lock that serializes bundle versions. */
+export const BUNDLE_LOCK_NAMESPACE = 'spur:config-bundle:';
+
+const bundleRow = z.object({
+  id: z.string(),
+  version: z.number().int(),
+  manifest: z.record(z.string(), z.unknown()),
+  blobKey: z.string(),
+  sourceEnv: z.string(),
+  createdBy: z.string(),
+  createdAt: z.date(),
+});
+
+const bundleColumns = {
+  id: configBundle.id,
+  version: configBundle.version,
+  manifest: configBundle.manifest,
+  blobKey: configBundle.blobKey,
+  sourceEnv: configBundle.sourceEnv,
+  createdBy: configBundle.createdBy,
+  createdAt: configBundle.createdAt,
+};
+
+export function createBundlesRepository(): BundlesRepository {
+  return {
+    async list(tx) {
+      const rows = await tx
+        .select(bundleColumns)
+        .from(configBundle)
+        .orderBy(desc(configBundle.version), desc(configBundle.id));
+      return rows.map((r) => bundleRow.parse(r));
+    },
+    async get(tx, id) {
+      if (!idSchema.safeParse(id).success) return null;
+      const [row] = await tx
+        .select(bundleColumns)
+        .from(configBundle)
+        .where(eq(configBundle.id, id));
+      return row === undefined ? null : bundleRow.parse(row);
+    },
+    async nextVersion(tx, tenantId) {
+      const key = BUNDLE_LOCK_NAMESPACE + tenantId.toLowerCase();
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+      const [row] = await tx
+        .select({ max: sql<number | null>`max(${configBundle.version})` })
+        .from(configBundle);
+      return (row?.max ?? 0) + 1;
+    },
+    async insert(tx, tenantId, row) {
+      const [inserted] = await tx
+        .insert(configBundle)
+        .values({ ...row, tenantId })
+        .returning(bundleColumns);
+      return bundleRow.parse(inserted);
+    },
+    readConfig,
+  };
+}
+
+/** A partner, group or other reference by code; null when the column is null. */
+type CodeOf = (id: string | null) => string | null;
+const codeMap = (rows: readonly { id: string; code: string }[]): CodeOf => {
+  const map = new Map(rows.map((r) => [r.id, r.code]));
+  return (id) => (id === null ? null : (map.get(id) ?? null));
+};
+
+const byCode = (a: { code: string }, b: { code: string }) =>
+  a.code < b.code ? -1 : a.code > b.code ? 1 : 0;
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** JSON text with object keys sorted, to order entities that share a natural key. */
+function stableText(value: unknown): string {
+  return JSON.stringify(value, (_, v: unknown) =>
+    v !== null && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.entries(v as Record<string, unknown>).sort(([a], [b]) => byText(a, b)),
+        )
+      : v,
+  );
+}
+
+/**
+ * Unique codes for entities whose natural key may repeat (partner groups, envelope profiles,
+ * rules): sorted by key, then by content; the second and later get `~2`, `~3`, ... appended.
+ * Returns the entities with final codes and a map from row id to that code.
+ */
+// SPEC-Q-215: section 7 gives these tables no unique code; this is the conservative key.
+function uniqueCodes<T extends { code: string }>(
+  items: readonly { id: string; entity: T }[],
+): { entities: T[]; codeOf: CodeOf } {
+  const sorted = [...items].sort(
+    (a, b) => byCode(a.entity, b.entity) || byText(stableText(a.entity), stableText(b.entity)),
+  );
+  const seen = new Map<string, number>();
+  const ids = new Map<string, string>();
+  const entities = sorted.map(({ id, entity }) => {
+    const n = (seen.get(entity.code) ?? 0) + 1;
+    seen.set(entity.code, n);
+    const code = n === 1 ? entity.code : `${entity.code}~${n}`;
+    ids.set(id, code);
+    return { ...entity, code };
+  });
+  return { entities, codeOf: (id) => (id === null ? null : (ids.get(id) ?? null)) };
+}
+
+const { secretRef: _secretRef, ...channelColumns } = getTableColumns(channel);
+
+/** Plain JSON for a jsonb value, with secret-named keys removed as a second guard (REQ-DB-006). */
+const clean = (value: unknown): unknown => redactSecrets(value);
+
+async function readConfig(
+  tx: TenantTx,
+  tenantId: string,
+  scope: BundleScope,
+): Promise<ReadConfigResult> {
+  const [tenantRow] = await tx.select({ slug: tenant.slug }).from(tenant);
+  // One query at a time: the transaction holds a single connection.
+  const partners = await tx.select().from(partner);
+  const identifiers = await tx.select().from(partnerIdentifier);
+  const groups = await tx.select().from(partnerGroup);
+  const groupMembers = await tx.select().from(partnerGroupMember);
+  const profiles = await tx.select().from(envelopeProfile);
+  // REQ-DB-006: `secret_ref` is never even read.
+  const channels = await tx.select(channelColumns).from(channel);
+  const routes = await tx.select().from(route);
+  const inbound = await tx.select().from(routeInbound);
+  const outbound = await tx.select().from(routeOutbound);
+  const rules = await tx.select().from(translationRule);
+  // Shared packs are visible too; they are referenced, never exported.
+  const grammars = await tx.select().from(grammar);
+  const mappings = await tx.select().from(mapping);
+  const versions = await tx
+    .select()
+    .from(mappingVersion)
+    .where(eq(mappingVersion.status, 'published'));
+  const testCases = await tx.select().from(mappingTestCase);
+  const lists = await tx.select().from(codeList);
+  const entries = await tx.select().from(codeListEntry);
+  const tenantGrammars = grammars.filter((g) => g.tenantId === tenantId.toLowerCase());
+
+  // Scope ids must name entities of this tenant (REQ-SEC-001): RLS hides any other tenant's.
+  const missing: { field: BundleScopeField; ids: string[] }[] = [];
+  const pick = <R extends { id: string }>(field: BundleScopeField, rows: readonly R[]): R[] => {
+    if (scope.all) return [...rows];
+    const wanted = new Set(scope[field]);
+    const found = rows.filter((r) => wanted.has(r.id));
+    const absent = [...wanted].filter((id) => !found.some((r) => r.id === id));
+    if (absent.length > 0) missing.push({ field, ids: absent.sort(byText) });
+    return found;
+  };
+  const scopedPartners = pick('partnerIds', partners);
+  const scopedChannels = pick('channelIds', channels);
+  const scopedRoutes = pick('routeIds', routes);
+  const scopedRules = pick('ruleIds', rules);
+  const scopedGrammars = pick('grammarIds', tenantGrammars);
+  const scopedMappings = pick('mappingIds', mappings);
+  const scopedLists = pick('codeListIds', lists);
+  if (missing.length > 0) return { ok: false, missing };
+
+  const partnerCode = codeMap(partners);
+  const channelCode = codeMap(channels);
+  const mappingCode = codeMap(mappings);
+  const versionNo = new Map(versions.map((v) => [v.id, v.version]));
+  const versionOf = (id: string | null) => (id === null ? null : (versionNo.get(id) ?? null));
+
+  // Partner groups and tenant-wide envelope profiles come only with `all` (SPEC-Q-215).
+  const group = uniqueCodes(
+    groups.map((g) => ({
+      id: g.id,
+      entity: {
+        code: g.code,
+        name: g.name,
+        members: groupMembers
+          .filter((m) => m.groupId === g.id)
+          .map((m) => partnerCode(m.partnerId) ?? '')
+          .sort(byText),
+      },
+    })),
+  );
+  const partnerIds = new Set(scopedPartners.map((p) => p.id));
+  const profile = uniqueCodes(
+    profiles.map((e) => ({
+      id: e.id,
+      entity: {
+        code: `${partnerCode(e.partnerId) ?? '*'}/${e.editype}`,
+        partner: partnerCode(e.partnerId),
+        editype: e.editype,
+        settings: clean(e.settings),
+      },
+    })),
+  );
+  const profileIds = new Set(
+    profiles
+      .filter((e) => scope.all || (e.partnerId !== null && partnerIds.has(e.partnerId)))
+      .map((e) => profile.codeOf(e.id)),
+  );
+  const rule = uniqueCodes(
+    rules.map((r) => {
+      const refs = {
+        fromPartner: partnerCode(r.fromPartnerId),
+        fromGroup: group.codeOf(r.fromGroupId),
+        toPartner: partnerCode(r.toPartnerId),
+        toGroup: group.codeOf(r.toGroupId),
+      };
+      const key = [r.fromEditype, r.fromMessageType, r.alt]
+        .concat(Object.values(refs).map((c) => c ?? '*'))
+        .join('/');
+      return {
+        id: r.id,
+        entity: {
+          code: key,
+          fromEditype: r.fromEditype,
+          fromMessageType: r.fromMessageType,
+          alt: r.alt,
+          ...refs,
+          mapping: mappingCode(r.mappingId),
+          pinnedVersion: versionOf(r.pinnedVersionId),
+          priority: r.priority,
+          active: r.active,
+        },
+      };
+    }),
+  );
+  const ruleIds = new Set(scopedRules.map((r) => rule.codeOf(r.id)));
+  const grammarRef = (id: string | null) => {
+    const g = id === null ? undefined : grammars.find((x) => x.id === id);
+    return g === undefined
+      ? null
+      : {
+          shared: g.tenantId === null,
+          editype: g.editype,
+          messageType: g.messageType,
+          version: g.version,
+        };
+  };
+
+  const entities: BundleEntities = {
+    partners: scopedPartners
+      .map((p) => ({
+        code: p.code,
+        name: p.name,
+        isSelf: p.isSelf,
+        active: p.active,
+        ackSlaMinutes: p.ackSlaMinutes,
+        attributes: clean(p.attributes),
+        identifiers: identifiers
+          .filter((i) => i.partnerId === p.id)
+          .map((i) => ({ standard: i.standard, qualifier: i.qualifier, value: i.value }))
+          .sort((a, b) => byText(stableText(a), stableText(b))),
+      }))
+      .sort(byCode),
+    partnerGroups: scope.all ? group.entities : [],
+    envelopeProfiles: profile.entities.filter((e) => profileIds.has(e.code)),
+    channels: scopedChannels
+      .map((c) => ({
+        // REQ-SEC-003: no secret_ref; the target keeps its own channel secret (Q-076).
+        code: c.code,
+        name: c.name,
+        direction: c.direction,
+        type: c.type,
+        settings: clean(c.settings),
+        scheduleCron: c.scheduleCron,
+        timezone: c.timezone,
+        filenameTemplate: c.filenameTemplate,
+        archive: c.archive,
+        active: c.active,
+      }))
+      .sort(byCode),
+    routes: scopedRoutes
+      .map((r) => ({
+        code: r.code,
+        name: r.name,
+        mode: r.mode,
+        active: r.active,
+        settings: clean(r.settings),
+        inbound: inbound
+          .filter((l) => l.routeId === r.id)
+          .sort((a, b) => a.seq - b.seq)
+          .map((l) => ({
+            seq: l.seq,
+            channel: channelCode(l.channelId),
+            editype: l.editype,
+            messageType: l.messageType,
+            fixedFromPartner: partnerCode(l.fixedFromPartnerId),
+            fixedToPartner: partnerCode(l.fixedToPartnerId),
+            unknownPartnerPolicy: l.unknownPartnerPolicy,
+          })),
+        outbound: outbound
+          .filter((l) => l.routeId === r.id)
+          .sort((a, b) => a.seq - b.seq)
+          .map((l) => ({
+            seq: l.seq,
+            channel: channelCode(l.channelId),
+            editype: l.editype,
+            messageType: l.messageType,
+            toPartner: partnerCode(l.toPartnerId),
+            toGroup: group.codeOf(l.toGroupId),
+            testIndicator: l.testIndicator,
+            envelopeProfile: profile.codeOf(l.envelopeProfileId),
+            mergePolicy: clean(l.mergePolicy),
+          })),
+      }))
+      .sort(byCode),
+    rules: rule.entities.filter((r) => ruleIds.has(r.code)),
+    grammars: scopedGrammars
+      .map((g) => ({
+        code: `${g.editype}/${g.messageType}/${g.version}`,
+        editype: g.editype,
+        messageType: g.messageType,
+        version: g.version,
+        status: g.status,
+        extends: grammarRef(g.extendsId),
+        body: clean(g.body),
+        checksum: g.checksum,
+      }))
+      .sort(byCode),
+    mappings: scopedMappings
+      .map((m) => ({
+        code: m.code,
+        name: m.name,
+        fromEditype: m.fromEditype,
+        fromMessageType: m.fromMessageType,
+        toEditype: m.toEditype,
+        toMessageType: m.toMessageType,
+        currentVersion: versionOf(m.currentVersionId),
+        // Published versions only; `created_by` names a user and is left out.
+        versions: versions
+          .filter((v) => v.mappingId === m.id)
+          .sort((a, b) => a.version - b.version)
+          .map((v) => ({
+            version: v.version,
+            source: v.source,
+            compiledJs: v.compiledJs,
+            sourceMap: v.sourceMap,
+            sdkVersion: v.sdkVersion,
+            sourceHash: v.sourceHash,
+            notes: v.notes,
+          })),
+        // Test-case metadata only: blob keys hold tenant ids and the bytes stay behind.
+        testCases: testCases
+          .filter((c) => c.mappingId === m.id)
+          .map((c) => ({ name: c.name, ctxFixture: clean(c.ctxFixture) }))
+          .sort((a, b) => byText(a.name, b.name) || byText(stableText(a), stableText(b))),
+      }))
+      .sort(byCode),
+    codeLists: scopedLists
+      .map((l) => ({
+        code: l.code,
+        name: l.name,
+        columns: [...l.columns],
+        entries: entries
+          .filter((e) => e.listId === l.id)
+          .map((e) => ({ key: e.key, values: clean(e.values) }))
+          .sort((a, b) => byText(a.key, b.key)),
+      }))
+      .sort(byCode),
+  };
+  return { ok: true, tenantSlug: tenantRow?.slug ?? '', entities };
+}
