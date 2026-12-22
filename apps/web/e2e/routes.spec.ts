@@ -95,7 +95,7 @@ test('REQ-WEB-004 a viewer sees Routes read-only', async ({ page }) => {
   await expect(page.getByRole('button', { name: /New route|Dry run/ })).toHaveCount(0);
 });
 
-test('REQ-WEB-004 the route item page opens its route and show not found for an unknown id', async ({
+test('REQ-WEB-004 the route item page opens its route and shows not found for an unknown id', async ({
   page,
 }) => {
   await signIn(page, '/t/acme/config/routes');
