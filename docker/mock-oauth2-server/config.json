@@ -49,6 +49,14 @@
             "name": "Local Viewer",
             "aud": "spur-api"
           }
+        },
+        {
+          "requestParam": "grant_type",
+          "match": "authorization_code",
+          "claims": {
+            "aud": ["spur-web", "spur-api"],
+            "azp": "spur-web"
+          }
         }
       ]
     }
