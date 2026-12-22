@@ -5,7 +5,7 @@
 // draft. Everything else reaches the mock API. Role-specific behaviour is in the component tests,
 // since the mock API runs every request as an admin.
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
   MOCK_TEST_FILE_KEYS,
   MOCK_TEST_FILES,
@@ -429,6 +429,15 @@ for (const scheme of ['light', 'dark'] as const) {
   });
 }
 
+/** Presses Tab (or Shift+Tab) until `target` has focus; fails after `max` presses. */
+async function tabTo(page: Page, target: Locator, opts: { back?: boolean; max?: number } = {}) {
+  for (let i = 0; i < (opts.max ?? 40); i += 1) {
+    if (await target.evaluate((el) => el === document.activeElement)) return;
+    await page.keyboard.press(opts.back ? 'Shift+Tab' : 'Tab');
+  }
+  await expect(target).toBeFocused();
+}
+
 test('REQ-WEB-007 trees and the test case dialog work by keyboard', async ({ page }) => {
   await servePayloads(page);
   await mockStudio(page);
@@ -438,8 +447,9 @@ test('REQ-WEB-007 trees and the test case dialog work by keyboard', async ({ pag
   const lin = page.getByRole('region', { name: 'Input tree' }).getByRole('button', {
     name: /^LIN Line item/,
   });
-  await lin.focus();
-  await expect(lin).toBeFocused();
+  await lin.waitFor();
+  // Reached with Tab from the case list, so the node is in the tab order.
+  await tabTo(page, lin);
   await page.getByRole('button', { name: 'Add test case' }).focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Add test case' });
@@ -447,6 +457,29 @@ test('REQ-WEB-007 trees and the test case dialog work by keyboard', async ({ pag
   await expect(dialog.getByLabel('Name')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
+});
+
+test('REQ-WEB-007 the history pane works by keyboard only', async ({ page }) => {
+  await page.goto(historyPath);
+  await page.locator('.monaco-editor').first().waitFor();
+  // From the end of the page, Shift+Tab walks back into the history table.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const compare = page.getByRole('button', { name: 'Compare version 1 with the draft' });
+  await tabTo(page, compare, { back: true });
+  await page.keyboard.press('Enter');
+  await expect(compare).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    page.getByRole('region', { name: 'Diff between version 1 and the draft' }),
+  ).toBeVisible();
+  const open = page.getByRole('button', { name: 'Open version 1' });
+  await tabTo(page, open, { back: true, max: 3 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Viewing version 1 (published), read-only.')).toBeVisible();
+  const back = page.getByRole('button', { name: 'Back to the draft' });
+  await expect(back).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Viewing version 1 (published), read-only.')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Save draft' })).toBeEnabled();
 });
 
 // Last: publishing removes the mock mapping's draft (later saves create a new one).

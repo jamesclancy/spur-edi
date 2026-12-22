@@ -27,11 +27,17 @@ export function InputPane({
   grammar,
   caseInput,
   canParse,
+  filesProblem = null,
+  onRetryFiles,
 }: {
   grammarId: string | null;
   grammar: SideGrammar | undefined;
   caseInput: CaseInput | null;
   canParse: boolean;
+  /** Set when the case's download URLs could not be loaded. */
+  filesProblem?: string | null;
+  /** Asks for the case's download URLs again (they are presigned for 5 minutes only). */
+  onRetryFiles?: () => void;
 }) {
   const tenant = useTenant();
   const fileId = useId();
@@ -80,6 +86,18 @@ export function InputPane({
     }
   };
 
+  // "Try again" after a failure: fresh URLs when they failed, else the same case parsed again.
+  const retry = () => {
+    parse.reset();
+    if (filesProblem || !caseInput?.url) {
+      // New URLs arrive through `caseInput`, and the effect above parses them.
+      last.current = null;
+      onRetryFiles?.();
+      return;
+    }
+    last.current = `${caseInput.caseId} ${caseInput.url}`;
+    mutate({ file: caseInput.url, filename: 'input', source: caseInput.name });
+  };
   const source = parse.variables?.source;
   const result = parse.data;
   return (
@@ -100,7 +118,17 @@ export function InputPane({
       {canParse && caseInput && !caseInput.url && <p>{caseInput.name} has no input file.</p>}
       <div aria-live="polite">
         {parse.isPending && <p>Parsing the input…</p>}
+        {filesProblem && (
+          <p role="status" data-testid="case-files-problem">
+            {filesProblem}
+          </p>
+        )}
         {parse.isError && <p role="status">The input could not be parsed: {parse.error.message}</p>}
+        {(filesProblem || (parse.isError && caseInput && source === caseInput.name)) && (
+          <Button variant="secondary" className="mt-1" onClick={retry}>
+            Try again
+          </Button>
+        )}
         {result && (
           <p>
             Input from {source}: {result.ok ? 'parsed' : 'parsed with errors'},{' '}
