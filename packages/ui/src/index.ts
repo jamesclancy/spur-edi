@@ -1,6 +1,13 @@
 export { cn } from './cn.ts';
 export { DataTable, type DataTableProps } from './data-table.tsx';
-export { MARKDOWN_MAX_LENGTH, Markdown, parseMarkdown, safeHref } from './markdown.tsx';
+export {
+  escapeHtml,
+  MARKDOWN_MAX_LENGTH,
+  Markdown,
+  markdownToHtml,
+  parseMarkdown,
+  safeHref,
+} from './markdown.tsx';
 export * from './primitives.tsx';
 export { RoleGate, type RoleGateProps, RoleProvider, useCan, useRole } from './role-gate.tsx';
 export { CAPABILITIES, type Capability, can, ROLES, type Role, roleAtLeast } from './roles.ts';
