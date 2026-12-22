@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { DEV_ONLY_SFTP_HOST_KEYS } from '../src/env.ts';
 import { hostKeyFingerprint } from '../src/sftp.ts';
 
 const repo = join(import.meta.dirname, '../../..');
@@ -56,6 +57,7 @@ describe('partner-simulator in docker/compose.yaml (AC7, Q-013)', () => {
       return hostKeyFingerprint(Buffer.from(blob, 'base64'));
     });
     expect(pins).toEqual(keys);
+    expect(pins).toEqual([...DEV_ONLY_SFTP_HOST_KEYS]);
   });
 
   it('AC7 copies only what the service needs into the image', () => {

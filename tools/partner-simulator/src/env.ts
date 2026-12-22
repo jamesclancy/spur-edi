@@ -5,6 +5,22 @@ import { z } from 'zod';
 const port = z.coerce.number().int().min(1).max(65_535);
 
 /**
+ * The fingerprints of the SFTP twin's dev-only host keys (docker/sftp/dev-only-host-keys), the
+ * same pins compose sets.
+ */
+export const DEV_ONLY_SFTP_HOST_KEYS = [
+  '9PuOhIvr5IGXbGYxY9E8XP/VutZtzGFLqYZA6Qk92aM',
+  '8+7qk74VP1xHloyv4L2VCT/01PQarlqr8Ye0PKAl3Hw',
+] as const;
+
+/** Splits a comma-separated fingerprint list, dropping blanks. */
+export const splitHostKeys = (value: string): string[] =>
+  value
+    .split(',')
+    .map((k) => k.trim())
+    .filter(Boolean);
+
+/**
  * Simulator settings from the environment, validated at the boundary. Defaults fit `pnpm sim
  * --in-process` against `pnpm stack:up` on the host; compose sets the in-network values.
  * Every credential default is the dev-only twin credential from docker/.env.example.
@@ -14,8 +30,14 @@ export const simEnvSchema = z.object({
   SPUR_SIM_SFTP_PORT: port.default(2222),
   SPUR_SIM_SFTP_USER: z.string().min(1).default('spur'),
   SPUR_SIM_SFTP_PASSWORD: z.string().min(1).default('dev-only-sftp'),
-  /** Comma-separated SHA-256 host key fingerprints to pin; empty accepts the twin's key. */
-  SPUR_SIM_SFTP_HOST_KEYS: z.string().default(''),
+  /**
+   * Comma-separated SHA-256 host key fingerprints to pin; unset means the twin's dev-only keys.
+   * A value with no fingerprint fails at startup: SFTP never runs unpinned.
+   */
+  SPUR_SIM_SFTP_HOST_KEYS: z
+    .string()
+    .refine((v) => splitHostKeys(v).length > 0)
+    .default(DEV_ONLY_SFTP_HOST_KEYS.join(',')),
   SPUR_SIM_AS2_STUB_ROOT: z.string().min(1).default(join(tmpdir(), 'spur-as2-stub')),
   /** The FlatFile http-in channel: `http://host:port/inbound/<tenant>/<channel>`. */
   SPUR_SIM_HTTP_IN_URL: z.url().optional(),
