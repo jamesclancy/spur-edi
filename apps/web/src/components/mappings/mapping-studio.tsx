@@ -287,7 +287,7 @@ function Loaded({ mapping: initial }: { mapping: Mapping }) {
         {save.isError && <p role="alert">Saving failed: {save.error.message}</p>}
         {test.isError && <p role="alert">The test run failed: {test.error.message}</p>}
         {saveErrors.length > 0 && (
-          <div role="alert">
+          <div role="alert" data-testid="mapping-save-errors">
             <p>The draft was not saved:</p>
             <ul className="list-disc pl-5">
               {saveErrors.map((e, i) => (

@@ -75,9 +75,7 @@ test.beforeEach(async ({ page }) => {
   await signIn(page);
 });
 
-test('REQ-GRM-013 a wrong path or field is a type error and valid ones are not', async ({
-  page,
-}) => {
+test('REQ-GRM-013 a wrong path or field is a type error', async ({ page }) => {
   test.slow();
   const wrong = SECTION_10_MAPPING.replace("inn.all('SG25/LIN')", "inn.all('SG25/NOPE')").replace(
     "item: lin.get('C212.7140')",
@@ -89,14 +87,30 @@ test('REQ-GRM-013 a wrong path or field is a type error and valid ones are not',
   await expect(problems).toContainText('2 problems', { timeout: 30_000 });
   await expect(problems).toContainText('"SG25/NOPE"');
   await expect(problems).toContainText('"C999.9999"');
+});
 
-  await page.unrouteAll({ behavior: 'wait' });
-  await mockStudio(page);
+test('REQ-GRM-013 valid paths and fields are not type errors', async ({ page }) => {
+  test.slow();
+  // Start from one wrong path: its error proves the generated types are loaded and checked.
+  // Fixing it must then leave the valid section 10 example with no problems, and undoing the
+  // fix must bring the error back, so both answers come from live checks of the same model.
+  await mockStudio(page, {
+    source: SECTION_10_MAPPING.replace("inn.all('SG25/LIN')", "inn.all('SG25/LINX')"),
+  });
   await openStudio(page);
-  // Prove the checker ran on this model: a hover answers only after the grammars loaded.
-  await codeLine(page, "inn.all('SG25/LIN')").getByText("'SG25/LIN'").hover();
-  await expect(page.locator('.monaco-hover').first()).toContainText('Line item');
-  await expect(problems).toHaveText('No problems.');
+  const problems = page.getByTestId('mapping-problems');
+  await expect(problems).toContainText('1 problem', { timeout: 30_000 });
+  await expect(problems).toContainText('"SG25/LINX"');
+  await codeLine(page, "inn.all('SG25/LINX')").getByText("'SG25/LINX'").click();
+  // `'SG25/LINX')) {`: from the line end, five steps left is just after the X.
+  await page.keyboard.press('End');
+  for (let i = 0; i < 5; i += 1) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Escape');
+  await expect(codeLine(page, "inn.all('SG25/LIN')")).toBeVisible();
+  await expect(problems).toHaveText('No problems.', { timeout: 30_000 });
+  await page.keyboard.press('Control+z');
+  await expect(problems).toContainText('"SG25/LINX"', { timeout: 30_000 });
 });
 
 test('REQ-GRM-018 hover on paths and fields shows grammar documentation from the right side', async ({
@@ -124,9 +138,10 @@ test('REQ-GRM-018 hover on paths and fields shows grammar documentation from the
 test('REQ-GRM-018 completion inside a path literal lists the next steps with titles', async ({
   page,
 }) => {
+  // On line 8, inside the drawn viewport: Monaco renders only the visible lines.
   const source = SECTION_10_MAPPING.replace(
-    '    return out;',
-    "    inn.all('SG25/');\n    return out;",
+    '    const out = ctx.newDoc();',
+    "    const out = ctx.newDoc();\n    inn.all('SG25/');",
   );
   await mockStudio(page, { source });
   await openStudio(page);
@@ -167,7 +182,7 @@ test('REQ-SCR-001 a compile UserError becomes a marker at its line and column', 
   });
   await openStudio(page);
   await page.getByRole('button', { name: 'Save draft' }).click();
-  await expect(page.getByRole('alert')).toContainText('MAPPING_ERROR: Bad import');
+  await expect(page.getByTestId('mapping-save-errors')).toContainText('MAPPING_ERROR: Bad import');
   expect(await markers(page)).toEqual([
     expect.objectContaining({
       startLine: 8,
