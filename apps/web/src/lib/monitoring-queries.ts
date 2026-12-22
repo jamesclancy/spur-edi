@@ -216,10 +216,13 @@ export const PaletteArtifactsQuery = graphql(`
   }
 `);
 
-/** Config items the palette jumps to; fetched once per open and matched in the browser. */
-export const PaletteConfigQuery = graphql(`
-  query PaletteConfig {
-    partners(first: 200) {
+/**
+ * Partners whose code or name contains the text, searched on the server as the user types, so a
+ * tenant with more partners than one page still finds every one (REQ-WEB-010, REQ-API-007).
+ */
+export const PalettePartnersQuery = graphql(`
+  query PalettePartners($q: String!) {
+    partners(filter: { search: $q }, first: 5) {
       edges {
         node {
           id
@@ -228,6 +231,15 @@ export const PaletteConfigQuery = graphql(`
         }
       }
     }
+  }
+`);
+
+/**
+ * The other config items the palette jumps to; fetched once per open and matched in the browser.
+ * Partners can outgrow one page, so they come from PalettePartnersQuery instead.
+ */
+export const PaletteConfigQuery = graphql(`
+  query PaletteConfig {
     channels {
       id
       code

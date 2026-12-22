@@ -1,4 +1,8 @@
-import type { PaletteArtifactsQuery, PaletteConfigQuery } from '../gql/graphql';
+import type {
+  PaletteArtifactsQuery,
+  PaletteConfigQuery,
+  PalettePartnersQuery,
+} from '../gql/graphql';
 import { type ConfigItemKind, configItemHref } from './config-paths';
 
 export interface PaletteItem {
@@ -34,7 +38,20 @@ export function artifactItems(tenant: string, data: PaletteArtifactsQuery): Pale
 }
 
 /**
- * Config items whose code or name contains the text, case-insensitively, at most 5 per kind. Each
+ * Partners the server matched by code or name, each opening its per-item path (REQ-WEB-010, Q-140).
+ * The server already filtered and capped them, so they are not matched again here.
+ */
+export function partnerItems(tenant: string, data: PalettePartnersQuery): PaletteItem[] {
+  return data.partners.edges.map(({ node: p }) => ({
+    key: `partner:${p.id}`,
+    group: 'Partners',
+    label: `${p.code} · ${p.name}`,
+    href: configItemHref(tenant, 'partner', p.id),
+  }));
+}
+
+/**
+ * Config items other than partners whose code or name contains the text, case-insensitively, at most 5 per kind. Each
  * opens the item at its section 14 per-item path (Q-140, decided).
  */
 export function configItems(tenant: string, data: PaletteConfigQuery, text: string): PaletteItem[] {
@@ -54,11 +71,6 @@ export function configItems(tenant: string, data: PaletteConfigQuery, text: stri
       .slice(0, 5)
       .map((r) => ({ ...item(kind, r.id), group, label: `${r.code} · ${r.name}` }));
   return [
-    ...coded(
-      'Partners',
-      'partner',
-      data.partners.edges.map((e) => e.node),
-    ),
     ...coded('Channels', 'channel', data.channels),
     ...coded('Routes', 'route', data.routes),
     ...data.translationRules
