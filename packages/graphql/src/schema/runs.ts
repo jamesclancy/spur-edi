@@ -222,6 +222,28 @@ export function startRun(
   return { run, errors: [] };
 }
 
+/**
+ * A mock run started by `runRoute` stays `RUNNING` for this many `run(id)` reads and finishes
+ * `OK` on the last one, so clients can watch a run end without a real engine (REQ-API-009).
+ */
+export const MOCK_RUN_READS = 3;
+const readsLeft = new WeakMap<RunRec, number>();
+
+/** Counts one `run(id)` read of a run started by `runRoute`, finishing it on the last read. */
+function advanceMockRun(ctx: SpurContext, run: RunRec | null): RunRec | null {
+  const left = run ? readsLeft.get(run) : undefined;
+  if (!run || left === undefined) return run;
+  if (left > 1) {
+    readsLeft.set(run, left - 1);
+    return run;
+  }
+  readsLeft.delete(run);
+  run.status = 'ok';
+  run.endedAt = ctx.clock.now().toISOString();
+  run.counts = { pending: 0, ok: run.counts.ok + run.counts.pending, error: run.counts.error };
+  return run;
+}
+
 const lower = (v: string | null) => v?.toLowerCase() ?? '';
 /** Case-insensitive exact or prefix match (Q-011). */
 const prefixMatch = (value: string | null, wanted: string | null | undefined) =>
@@ -310,7 +332,7 @@ builder.queryFields((t) => ({
     type: Run,
     nullable: true,
     args: { id: t.arg.id({ required: true }) },
-    resolve: (_, { id }, ctx) => byId(ctx.data.runs, id),
+    resolve: (_, { id }, ctx) => advanceMockRun(ctx, byId(ctx.data.runs, id)),
   }),
 }));
 
@@ -323,8 +345,10 @@ builder.mutationFields((t) => ({
     type: RunPayload,
     args: { routeId: t.arg.id({ required: true }) },
     resolve: (_, { routeId }, ctx) => {
-      mustGet(ctx.data.routes, routeId, 'Route');
-      return startRun(ctx, 'manual', routeId);
+      const route = mustGet(ctx.data.routes, routeId, 'Route');
+      const started = startRun(ctx, 'manual', routeId, Math.max(1, route.inbound.length));
+      readsLeft.set(started.run, MOCK_RUN_READS);
+      return started;
     },
   }),
   retryArtifacts: t.field({

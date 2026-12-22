@@ -21,6 +21,8 @@ export const ArtifactListQuery = graphql(`
           filename
           byteSize
           createdAt
+          ackState
+          ackDueAt
           fromPartner {
             id
             code
