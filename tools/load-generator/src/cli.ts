@@ -22,8 +22,9 @@ Sends synthetic partners' files at a target rate through a channel twin (NFR-02,
   --url <url>         http channel: the http-in channel URL; --api-key <key>
   --json              print the report as JSON
 SFTP and S3 settings come from SPUR_LOAD_SFTP_HOST, SPUR_LOAD_SFTP_PORT, SPUR_LOAD_SFTP_USER,
-SPUR_LOAD_SFTP_PASSWORD, SPUR_LOAD_SFTP_DIR, SPUR_LOAD_S3_ENDPOINT, SPUR_LOAD_S3_BUCKET,
-SPUR_LOAD_S3_PREFIX, SPUR_LOAD_S3_REGION, SPUR_LOAD_S3_ACCESS_KEY_ID and
+SPUR_LOAD_SFTP_PASSWORD, SPUR_LOAD_SFTP_DIR, SPUR_LOAD_SFTP_HOST_KEYS (comma-separated SHA-256
+host key fingerprints to pin; default the twin's dev-only keys), SPUR_LOAD_S3_ENDPOINT,
+SPUR_LOAD_S3_BUCKET, SPUR_LOAD_S3_PREFIX, SPUR_LOAD_S3_REGION, SPUR_LOAD_S3_ACCESS_KEY_ID and
 SPUR_LOAD_S3_SECRET_ACCESS_KEY; the defaults match docker/.env.example. Exit 1 on any send error.
 `;
 
@@ -44,6 +45,7 @@ const FROM_ENV: Readonly<Record<string, string>> = {
   sftpUser: 'SPUR_LOAD_SFTP_USER',
   sftpPassword: 'SPUR_LOAD_SFTP_PASSWORD',
   sftpDir: 'SPUR_LOAD_SFTP_DIR',
+  sftpHostKeys: 'SPUR_LOAD_SFTP_HOST_KEYS',
   s3Endpoint: 'SPUR_LOAD_S3_ENDPOINT',
   s3Bucket: 'SPUR_LOAD_S3_BUCKET',
   s3Prefix: 'SPUR_LOAD_S3_PREFIX',
@@ -79,6 +81,7 @@ export function openTarget(o: LoadOptions, wallClock: () => Date): Promise<LoadT
         password: o.sftpPassword,
         dir: o.sftpDir,
         sessions: o.sftpSessions,
+        hostKeys: o.sftpHostKeys,
       });
   }
 }

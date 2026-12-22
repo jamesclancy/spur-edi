@@ -77,8 +77,9 @@ pnpm load --channel folder --folder /tmp/spur-load --rate 50 --duration 60   # l
 The report names failures by persona, scenario and symptom only, never by payload content (section 17). Persona definitions are in `tools/partner-simulator/personas/`; sample documents for seed 1 are in `tools/partner-simulator/fixtures/`.
 
 - **AS2 stub**: `SPUR_AS2_STUB_DIR` (default `docker/as2-stub/`, git-ignored) is bind-mounted at `/data/as2-stub`; point the worker's `LocalAs2Transport` and stub inbox at the same folder.
+- **SFTP host keys**: `SPUR_SIM_SFTP_HOST_KEYS` (comma-separated SHA-256 fingerprints) pins the twin's host keys; compose sets the dev-only pins, unset means the same pins, and a value with no fingerprint stops the simulator at startup. It never connects unpinned.
 - **FlatFile Inc**: set `SPUR_SIM_HTTP_IN_URL` to its http-in channel on the host API, for example `http://host.docker.internal:4000/inbound/<tenant>/<channel>`, and its `http-out` channel to `http://127.0.0.1:4980/webhooks/flatfile`. Until it is set, FlatFile Inc reports `http-in unreachable`.
-- **Load generator** (`pnpm load --help`): N synthetic partners send files at a target rate, in `steady` or `burst` mode, through the folder, SFTP, http-in or S3 twin, deterministic per `--seed`. It reports files sent, achieved rate, errors and send-side p50, p95 and p99 latency (NFR-02, local only; staging load tests are WP-608).
+- **Load generator** (`pnpm load --help`): N synthetic partners send files at a target rate, in `steady` or `burst` mode, through the folder, SFTP, http-in or S3 twin, deterministic per `--seed`. It reports files sent, achieved rate, errors and send-side p50, p95 and p99 latency (NFR-02, local only; staging load tests are WP-608). Its SFTP sessions pin the twin's host keys: `SPUR_LOAD_SFTP_HOST_KEYS` (comma-separated SHA-256 fingerprints) defaults to the dev-only keys in `docker/sftp/dev-only-host-keys/`, and a value with no fingerprint is refused.
 
 ## S3-compatible server (Q-012)
 
