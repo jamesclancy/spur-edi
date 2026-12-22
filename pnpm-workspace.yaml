@@ -19,6 +19,8 @@ catalog:
   "@graphql-codegen/client-preset": 7.0.1
   "@graphql-inspector/core": 9.1.0
   "@graphql-typed-document-node/core": 3.3.0
+  # WP-201: source-map decoding for script errors (REQ-SCR-008).
+  "@jridgewell/trace-mapping": 0.3.31
   # WP-517: trusted documents in production (Q-069 point 2, ADR-011); matches graphql-yoga.
   "@graphql-yoga/plugin-persisted-operations": 3.24.6
   # 7.56.2 and later depend on minimatch 10.1+, licensed BlueOak-1.0.0 (outside the section 17
@@ -56,7 +58,7 @@ catalog:
   decimal.js: 10.6.0
   drizzle-kit: 0.31.11
   drizzle-orm: 0.45.4
-  # WP-206 (dev only): browser bundle test of @spur/grammar/typegen; same version vite uses.
+  # ADR-004: mapping script compiler (WP-201); also WP-206's dev-only typegen bundle test.
   esbuild: 0.28.2
   fast-check: 5.0.1
   # WP-522: config bundle zip archives (Q-069 point 9, ADR-011).
