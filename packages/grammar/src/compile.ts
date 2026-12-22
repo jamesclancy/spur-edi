@@ -50,20 +50,36 @@ export function checksumGrammar(resolved: ResolvedGrammar): string {
   return sha256Hex(canonicalJson(resolved.grammar));
 }
 
-// Q-034: CCYY before YY so the longest token wins; every letter must belong to a token.
-const FORMAT_TOKEN = /CCYY|YY|MM|DD|HH|mm|SS|[A-Za-z]|[^A-Za-z]+/g;
-const TOKENS = new Set(['CCYY', 'YY', 'MM', 'DD', 'HH', 'mm', 'SS']);
+// Q-034: CCYY before YY so the longest token wins; every letter must belong to a token. Q-223
+// adds `dd` (hundredths of a second) and optional parts in brackets, which may nest.
+const FORMAT_TOKEN = /CCYY|YY|MM|DD|HH|mm|SS|dd|\[|\]|[A-Za-z]|[^A-Za-z[\]]+/g;
+const TOKENS = new Set(['CCYY', 'YY', 'MM', 'DD', 'HH', 'mm', 'SS', 'dd']);
 
-/** True when `format` is in the Q-034 token language, each token used at most once. */
+/** The message part naming the format language, shared with the X12 importer. */
+export const FORMAT_LANGUAGE = 'CCYY, YY, MM, DD, HH, mm, SS, dd, [optional parts] and literals';
+
+/**
+ * True when `format` is in the Q-034 token language with the Q-223 optional parts: each token
+ * used at most once, brackets balanced, and no optional part empty.
+ */
 export function isValidFormat(format: string): boolean {
   const used = new Set<string>();
+  // Parts seen so far in each open bracket level; the outermost level is the format itself.
+  const open: number[] = [0];
   for (const [part] of format.matchAll(FORMAT_TOKEN)) {
-    if (/^[A-Za-z]/.test(part)) {
+    if (part === '[') {
+      open.push(0);
+      continue;
+    }
+    if (part === ']') {
+      if (open.length === 1 || open.pop() === 0) return false;
+    } else if (/^[A-Za-z]/.test(part)) {
       if (!TOKENS.has(part) || used.has(part)) return false;
       used.add(part);
     }
+    open[open.length - 1] = (open.at(-1) as number) + 1;
   }
-  return true;
+  return open.length === 1;
 }
 
 function formatIssues(grammar: GrammarDocument): GrammarIssue[] {
@@ -72,7 +88,7 @@ function formatIssues(grammar: GrammarDocument): GrammarIssue[] {
     if (format !== undefined && !isValidFormat(format)) {
       issues.push({
         path: `${path}/format`,
-        message: `field ${name} has format "${format}" outside CCYY, YY, MM, DD, HH, mm, SS and literals`,
+        message: `field ${name} has format "${format}" outside ${FORMAT_LANGUAGE}`,
         keyword: 'format',
       });
     }

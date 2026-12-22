@@ -601,6 +601,26 @@ describe('date and time formats (AC8)', () => {
     expect(matchesFormat(value, format)).toBe(ok);
   });
 
+  it.each([
+    ['1253', 'HHmm[SS[dd]]', true],
+    ['125301', 'HHmm[SS[dd]]', true],
+    ['12530199', 'HHmm[SS[dd]]', true],
+    ['1253019', 'HHmm[SS[dd]]', false],
+    ['125360', 'HHmm[SS[dd]]', false],
+    ['2500', 'HHmm[SS[dd]]', false],
+    ['1299', 'HHmm[SS[dd]]', false],
+    ['12530', 'HHmm[SS[dd]]', false],
+    ['125301990', 'HHmm[SS[dd]]', false],
+    ['12:53', 'HH[:mm]', true],
+    ['12', 'HH[:mm]', true],
+    ['12:', 'HH[:mm]', false],
+    ['00', 'dd', true],
+    ['99', 'dd', true],
+    ['9A', 'dd', false],
+  ])('Q-223 %s against %s (optional parts, hundredths) is %s', (value, format, ok) => {
+    expect(matchesFormat(value, format)).toBe(ok);
+  });
+
   it('Q-034 validateTree applies format to DT and TM fields', () => {
     expect(hdr({ D1: '20261221', T1: '2359' })).toEqual([]);
     expect(hdr({ D1: '20261321' }).map((i) => i.kind)).toEqual(['field.badFormat']);

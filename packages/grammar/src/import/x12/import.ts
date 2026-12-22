@@ -4,7 +4,7 @@
 // same template always gives the same output.
 import { SpurError } from '@spur/domain';
 import type { z } from 'zod';
-import { isValidFormat } from '../../compile.ts';
+import { FORMAT_LANGUAGE, isValidFormat } from '../../compile.ts';
 import type {
   Documentation,
   Field,
@@ -173,7 +173,7 @@ class CrossChecks {
         } else if (!isValidFormat(element.format)) {
           this.#add(
             `${path}/format`,
-            `"${element.format}" is outside CCYY, YY, MM, DD, HH, mm, SS and literals`,
+            `"${element.format}" is outside ${FORMAT_LANGUAGE}`,
             'format',
           );
         }

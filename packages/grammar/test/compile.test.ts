@@ -65,7 +65,7 @@ describe('format token language (AC9)', () => {
           path: '/records/REC/fields/0/format',
           keyword: 'format',
           message:
-            'field REC/when has format "YYYY-QQ" outside CCYY, YY, MM, DD, HH, mm, SS and literals',
+            'field REC/when has format "YYYY-QQ" outside CCYY, YY, MM, DD, HH, mm, SS, dd, [optional parts] and literals',
         },
       ],
     });
@@ -90,6 +90,26 @@ describe('format token language (AC9)', () => {
     ['MMM', false],
   ])('Q-034 isValidFormat(%s) is %s', (format, valid) => {
     expect(isValidFormat(format)).toBe(valid);
+  });
+
+  it.each([
+    ['HHmm[SS[dd]]', true],
+    ['HHmm[SS]', true],
+    ['HH[:mm]', true],
+    ['dd', true],
+    ['HHmm[', false],
+    ['HHmm]', false],
+    ['HH]mm[', false],
+    ['HHmm[]', false],
+    ['HH[mm', false],
+    ['HHmm[SS][SS]', false],
+    ['HHmm[SS[dd]]dd', false],
+  ])('Q-223 isValidFormat(%s) with optional parts and hundredths is %s', (format, valid) => {
+    expect(isValidFormat(format)).toBe(valid);
+  });
+
+  it('Q-223 a TM field with format HHmm[SS[dd]] compiles', () => {
+    expect(() => compileGrammar(resolvedOf(dtGrammar('HHmm[SS[dd]]')))).not.toThrow();
   });
 });
 
