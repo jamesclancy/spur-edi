@@ -1,3 +1,4 @@
+import type { PresignPutMetaLike } from '@spur/domain';
 import DataLoader from 'dataloader';
 import type {
   ApiKeyRec,
@@ -81,11 +82,11 @@ export interface AdminSource {
 /** Upload staging (REQ-API-005, Q-073). */
 export interface UploadsSource {
   /**
-   * A presigned PUT URL for a staging key. The filename is metadata only, never part of the key.
-   * SPEC-Q-180: BlobStore.presignPut has no metadata parameter, so the blob-backed source
-   * cannot attach it to the object yet.
+   * A presigned PUT URL for a staging key, signed with the headers of `meta` (CR-025). The
+   * filename is object metadata only, never part of the key. `meta` has the shape of the
+   * BlobStore port's `PresignPutMeta`.
    */
-  presignPut(key: string, ttlSeconds: number, meta: { filename: string }): Promise<string>;
+  presignPut(key: string, ttlSeconds: number, meta: PresignPutMetaLike): Promise<string>;
 }
 
 /**

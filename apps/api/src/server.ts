@@ -132,10 +132,12 @@ function useTrustedDocuments(production: boolean, documents: PersistedDocuments)
   });
 }
 
-/** Upload staging over the BlobStore port (REQ-API-005, Q-073). */
+/**
+ * Upload staging over the BlobStore port (REQ-API-005, Q-073). The metadata goes to the store,
+ * which signs it into the presigned PUT (CR-025).
+ */
 function blobUploadsSource(blobs: Pick<BlobStore, 'presignPut'>): UploadsSource {
-  // SPEC-Q-180: presignPut takes no metadata, so the filename is not attached to the object.
-  return { presignPut: (key, ttlSeconds) => blobs.presignPut(key, ttlSeconds) };
+  return { presignPut: (key, ttlSeconds, meta) => blobs.presignPut(key, ttlSeconds, meta) };
 }
 
 /**
