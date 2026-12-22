@@ -120,3 +120,7 @@ overrides:
   # WP-506: sharp is an optional Next.js dependency for next/image optimisation, which the console
   # does not use; its prebuilt libvips binary is LGPL-3.0-or-later, outside the allowlist.
   "next>sharp": "-"
+  # osv-scanner (section 17 gate 6): GHSA-42h4-gpjh-8xhf (CPU use in removeSubsets) is fixed only
+  # in domutils 4.1.0+. mailparser reaches it through htmlparser2 10 (domutils ^3); Node 24 can
+  # require() the ESM-only 4.x, and the @spur/channels email tests cover the parse path.
+  "htmlparser2>domutils": 4.1.2
