@@ -170,7 +170,8 @@ export function describeScriptRuntime(
           editype: 'json',
           messageType: 'acme_order_v1',
           tree: {
-            rec: 'ROOT',
+            // Q-029: a new document's root has rec = its message type.
+            rec: 'acme_order_v1',
             f: {},
             c: [{ rec: 'header', f: { orderNumber: 'PO-1', seq: '42', at: RUN_CLOCK } }],
           },

@@ -1,4 +1,5 @@
 import { editypeSchema, SpurError } from '@spur/domain';
+import { SANDBOX_PRELUDE } from '@spur/mapping-sdk/sandbox-prelude';
 import type {
   ScriptBundle,
   ScriptHost,
@@ -18,7 +19,6 @@ import { z } from 'zod';
 import { SCRIPT_FILENAME } from '../abi.ts';
 import { bootstrapSource, randomState, SEAL_SOURCE } from './bootstrap.ts';
 import { type BridgeValue, REJECTED, RunBridge } from './bridge.ts';
-import { MINIMAL_PRELUDE } from './minimal-prelude.ts';
 import {
   type CheckedResult,
   checkPreludeResult,
@@ -42,7 +42,10 @@ export interface QuickJsRuntimeOptions {
    * engine code keeps `Date.now()` out (REQ-CON-006).
    */
   timer?: () => number;
-  /** The in-sandbox SDK runtime (the prelude slot, see README). Defaults to `MINIMAL_PRELUDE`. */
+  /**
+   * The in-sandbox SDK runtime (the prelude slot, see README). Defaults to `SANDBOX_PRELUDE`, the
+   * real `@spur/mapping-sdk` runtime (WP-203).
+   */
   prelude?: string;
 }
 
@@ -80,7 +83,7 @@ function check<T>(schema: z.ZodType<T>, value: unknown, what: string): void {
 /** `ScriptRuntime` on quickjs-emscripten, asyncify release variant (REQ-SCR-002, ADR-004). */
 export function createQuickJsRuntime(options: QuickJsRuntimeOptions = {}): ScriptRuntime {
   const timer = options.timer ?? (() => performance.now());
-  const prelude = options.prelude ?? MINIMAL_PRELUDE;
+  const prelude = options.prelude ?? SANDBOX_PRELUDE;
   return {
     async open(limits: ScriptLimits): Promise<ScriptSession> {
       check(scriptLimitsSchema, limits, 'script limits');

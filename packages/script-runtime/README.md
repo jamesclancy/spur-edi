@@ -90,11 +90,17 @@ await session.close();
   `memoryBytes` and `stackBytes`. The WASM binary is compiled once per process; each session gets
   its own instance of it (about 1 ms). Runs on a session are serialised.
 - `run` validates the bundle and input (`CONFIG_INVALID`), creates a context and evaluates, in
-  order: the bootstrap (fixed `Date`, seeded `Math.random`), the bridge `__spurHost`, the prelude,
+  order: the bootstrap (fixed `Date` with UTC local time, seeded `Math.random`), the bridge
+  `__spurHost`, the prelude,
   the seal, the bundle (`mapping.js`, by the ABI above), then the prelude's entry with the input as
   JSON. The context is disposed after every run. `run` after `close` throws `INTERNAL`.
 - The context has the ECMAScript built-ins and the SDK binding only: no `fetch`, timers,
   `process`, `require`, `console`, `WebAssembly` or environment (REQ-SCR-004).
+- Local time is UTC whatever the host's `TZ` (REQ-SCR-009): local getters and setters are their
+  UTC counterparts, `getTimezoneOffset()` is 0, `new Date(y, m, ...)` and `Date.parse` of a
+  date-time without a zone read UTC, and `toString`, `toDateString`, `toTimeString` and the
+  `toLocale*String` forms print UTC in QuickJS's own formats (`Tue Dec 22 2026 10:30:00 GMT+0000`,
+  `12/22/2026, 10:30:00 AM`).
 
 ### Limits and outcomes
 
@@ -145,9 +151,13 @@ Async functions are bridged through asyncify, so the SDK calls stay synchronous 
 
 ### The prelude slot
 
-The prelude is the in-sandbox SDK runtime (WP-203 supplies the real one; until then the default is
-`MINIMAL_PRELUDE`, a small subset of `Doc`, `DocNode` and `MapContext` without qualifiers, `fmt`
-or counter resets). It is a classic script that:
+The prelude is the in-sandbox SDK runtime. The default is `SANDBOX_PRELUDE` from
+`@spur/mapping-sdk/sandbox-prelude` (WP-203): `Doc`, `DocNode`, `Decimal` and the context core
+over the edi-core path engine, with `codes`, `counters`, `state`, `log` and `now` forwarded to the
+bridge until WP-204. `MINIMAL_PRELUDE`, the WP-202 stand-in, stays exported for tests. It costs
+about 11 ms per document to evaluate (the bundle is about 50 KB, two thirds of it decimal.js);
+quickjs-emscripten 0.32 has no API to reuse compiled bytecode across contexts. A prelude is a
+classic script that:
 
 1. Reads the bridge from `globalThis.__spurHost`.
 2. Sets `globalThis.__spurSdk` to the SDK binding (`{ defineMapping }`, see the ABI).

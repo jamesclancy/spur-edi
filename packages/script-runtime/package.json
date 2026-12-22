@@ -24,12 +24,14 @@
     "@jridgewell/trace-mapping": "catalog:",
     "@spur/domain": "workspace:*",
     "@spur/edi-core": "workspace:*",
+    "@spur/mapping-sdk": "workspace:*",
     "@spur/ports": "workspace:*",
     "esbuild": "catalog:",
     "quickjs-emscripten": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@spur/grammar": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",

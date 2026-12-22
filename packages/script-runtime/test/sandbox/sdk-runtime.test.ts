@@ -1,0 +1,267 @@
+import { readFileSync } from 'node:fs';
+import { CodecRegistry, jsonCodec, serializeDocument } from '@spur/edi-core';
+import { grammarSource, loadGrammar, parseGrammar } from '@spur/grammar';
+import type { ScriptLimits, ScriptSession } from '@spur/ports';
+import {
+  DEFAULT_SCRIPT_LIMITS,
+  fakeScriptHost,
+  mapping,
+  RUN_CLOCK,
+  scriptInput,
+} from '@spur/ports/contract';
+import { QuickJSContext } from 'quickjs-emscripten';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createQuickJsRuntime } from '../../src/index.ts';
+import { fixture } from '../helpers.ts';
+import { compileBundle } from '../sandbox-helpers.ts';
+
+// WP-203 with the real prelude: the section 10 example (AC8), one crossing each way (AC9),
+// determinism across sessions (AC12) and UTC local time (REQ-SCR-009).
+
+const repo = new URL('../../../../', import.meta.url);
+const read = (path: string) => readFileSync(new URL(path, repo), 'utf8');
+const ORDERS_TREE = (
+  JSON.parse(read('packages/test-fixtures/edifact/orders-default/expected-tree.json')) as {
+    documents: unknown[];
+  }
+).documents[0];
+
+/** The section 10 example without `ctx.fmt.date` (WP-204 adds it back with `orderDate`). */
+const VERBATIM = fixture('orders-to-json.ts').replace(/^\s*orderDate: ctx\.fmt\.date\(.*\n/m, '');
+/** The same, reading each line from its SG25 group (SPEC-Q-239). */
+const EXAMPLE = fixture('section10-groups.ts');
+
+const sessions: ScriptSession[] = [];
+async function open(limits: Partial<ScriptLimits> = {}) {
+  const session = await createQuickJsRuntime().open({ ...DEFAULT_SCRIPT_LIMITS, ...limits });
+  sessions.push(session);
+  return session;
+}
+afterEach(async () => {
+  await Promise.all(sessions.splice(0).map((s) => s.close()));
+});
+
+const ordersInput = () =>
+  scriptInput({ document: { editype: 'edifact', messageType: 'ORDERS_D96A', tree: ORDERS_TREE } });
+
+describe('WP-203 SDK runtime in the sandbox', () => {
+  it('AC8 SPEC-Q-239 the verbatim example finds no QTY under LIN, as Q-029 paths select children', async () => {
+    expect(VERBATIM).not.toContain('ctx.fmt.date(');
+    expect(VERBATIM).toContain("lin.one('QTY[C186.6063=21]')");
+    const session = await open();
+    const result = await session.run(
+      await compileBundle(VERBATIM),
+      ordersInput(),
+      fakeScriptHost(),
+    );
+    expect(result.outcome).toEqual({
+      kind: 'fail',
+      tenantCode: 'NO_ORDER_QTY',
+      message: 'line 1 has no ordered quantity',
+    });
+  });
+
+  it('AC8 the section 10 example maps the ORDERS golden input to an acme_order_v1 tree', async () => {
+    expect(EXAMPLE).not.toContain('ctx.fmt.date(');
+    const session = await open();
+    const result = await session.run(await compileBundle(EXAMPLE), ordersInput(), fakeScriptHost());
+    expect(result.outcome).toEqual({ kind: 'ok' });
+    expect(result.businessRef).toBe('PO-7001');
+    const line = (lineNumber: string, item: string, quantity: string) => ({
+      rec: 'lines',
+      f: {},
+      c: [{ rec: 'line', f: { lineNumber, item, quantity } }],
+    });
+    const tree = {
+      rec: 'acme_order_v1',
+      f: {},
+      c: [
+        { rec: 'header', f: { orderNumber: 'PO-7001', buyer: { id: 'ACME' } } },
+        line('1', 'ITEM-0001', '48.5'),
+        line('2', 'ITEM-0002', '12'),
+      ],
+    };
+    expect(result.outputs).toEqual([{ editype: 'json', messageType: 'acme_order_v1', tree }]);
+    // The tree is the sample JSON grammar's shape: the JSON codec writes it as the sample's order.
+    const grammar = loadGrammar(
+      'json/acme_order_v1@1',
+      grammarSource([
+        parseGrammar(read('packages/grammar-packs/samples/json/acme_order_v1.sample.json'), 'json'),
+      ]),
+    ).compiled;
+    const written = serializeDocument(result.outputs[0]?.tree as never, grammar, {
+      registry: new CodecRegistry().register(jsonCodec),
+    });
+    expect(new TextDecoder().decode(written.bytes)).toBe(
+      '{"header":{"orderNumber":"PO-7001","buyer":{"id":"ACME"}},"lines":[' +
+        '{"lineNumber":1,"item":"ITEM-0001","quantity":48.5},' +
+        '{"lineNumber":2,"item":"ITEM-0002","quantity":12}]}',
+    );
+  });
+
+  it('AC8 the example fails with the tenant code when a line has no ordered quantity', async () => {
+    const tree = structuredClone(ORDERS_TREE) as { c: Array<{ rec: string; c?: unknown[] }> };
+    const sg25 = tree.c.filter((n) => n.rec === 'SG25');
+    sg25[1]?.c?.splice(1, 1);
+    const session = await open();
+    const result = await session.run(
+      await compileBundle(EXAMPLE),
+      scriptInput({ document: { editype: 'edifact', messageType: 'ORDERS_D96A', tree } }),
+      fakeScriptHost(),
+    );
+    expect(result.outcome).toEqual({
+      kind: 'fail',
+      tenantCode: 'NO_ORDER_QTY',
+      message: 'line 2 has no ordered quantity',
+    });
+    expect(result.outputs).toEqual([]);
+  });
+
+  describe('AC9 the input crosses in once and the result comes back once', () => {
+    const newString = vi.spyOn(QuickJSContext.prototype, 'newString');
+    const getString = vi.spyOn(QuickJSContext.prototype, 'getString');
+    afterAll(() => {
+      newString.mockRestore();
+      getString.mockRestore();
+    });
+
+    it('REQ-SCR-005 crossings do not grow with the tree or the number of SDK calls', async () => {
+      const busy = mapping(`    const out = ctx.newDoc();
+    for (const sg of inn.all('SG25')) {
+      const lin = sg.one('LIN');
+      out.add('lines').add('line', { item: lin?.get('C212.7140'), qty: sg.one('QTY')?.get('C186.6060') });
+    }
+    out.set('header', { n: inn.count('SG25/LIN'), po: inn.require('BGM', '1004'), q: inn.decimal('SG25/QTY', 'C186.6060') });
+    ctx.emit(out);
+    return [out, ctx.newDoc()];`);
+      const runs = [];
+      for (const lines of [1, 200]) {
+        const tree = structuredClone(ORDERS_TREE) as { c: unknown[] };
+        const line = tree.c.find((n) => (n as { rec: string }).rec === 'SG25');
+        tree.c.push(...Array.from({ length: lines }, () => structuredClone(line)));
+        const input = scriptInput({
+          document: { editype: 'edifact', messageType: 'ORDERS_D96A', tree },
+        });
+        const session = await open();
+        const bundle = await compileBundle(busy);
+        newString.mockClear();
+        getString.mockClear();
+        const result = await session.run(bundle, input, fakeScriptHost());
+        expect(result.outcome).toEqual({ kind: 'ok' });
+        expect(result.outputs[0]?.tree).toMatchObject({ c: { length: lines + 3 } });
+        const sent = newString.mock.calls.map(([text]) => text);
+        const received = getString.mock.results.map((r) => String(r.value));
+        // Exactly one string carries the input document in, and one carries the documents out.
+        const inputs = sent.filter((t) => t.includes('"document"'));
+        expect(inputs).toHaveLength(1);
+        expect(JSON.parse(inputs[0] ?? '')).toMatchObject({ document: input.document });
+        const outputs = received.filter((t) => t.startsWith('{"outcome"'));
+        expect(outputs).toHaveLength(1);
+        expect(JSON.parse(outputs[0] ?? '').emitted).toHaveLength(1);
+        runs.push({ sent: sent.length, received: received.length, size: outputs[0]?.length ?? 0 });
+      }
+      // The same number of crossings for 1 and for 200 order lines; only their size grows.
+      const [small, large] = runs;
+      expect(large?.sent).toBe(small?.sent);
+      expect(large?.received).toBe(small?.received);
+      expect(large?.size).toBeGreaterThan((small?.size ?? 0) * 20);
+    });
+  });
+
+  it('AC12 REQ-SCR-009 the same mapping and input give byte-identical results in two sessions', async () => {
+    const bundle = await compileBundle(EXAMPLE);
+    const results = [];
+    for (let i = 0; i < 2; i++) {
+      const session = await open();
+      results.push(JSON.stringify(await session.run(bundle, ordersInput(), fakeScriptHost())));
+    }
+    expect(results[1]).toBe(results[0]);
+  });
+
+  describe('REQ-SCR-009 local time is UTC whatever the host time zone', () => {
+    const saved = process.env.TZ;
+    beforeAll(() => {
+      process.env.TZ = 'Asia/Kolkata';
+    });
+    afterAll(() => {
+      if (saved === undefined) delete process.env.TZ;
+      else process.env.TZ = saved;
+    });
+
+    it('REQ-SCR-009 local getters, setters, constructor, parse and string forms use UTC', async () => {
+      // The host itself is not on UTC.
+      expect(new Date(0).getHours()).toBe(5);
+      const checks = {
+        hours: 'new Date().getHours()',
+        offset: 'new Date().getTimezoneOffset()',
+        parts:
+          '[new Date().getFullYear(), new Date().getMonth(), new Date().getDate(), new Date().getDay(), new Date().getMinutes(), new Date().getSeconds(), new Date().getMilliseconds()].join()',
+        string: 'new Date().toString()',
+        called: 'Date()',
+        date: 'new Date().toDateString()',
+        time: 'new Date().toTimeString()',
+        locale: 'new Date().toLocaleString()',
+        localeDate: 'new Date().toLocaleDateString()',
+        localeTime: 'new Date(Date.UTC(2026, 5, 15, 13, 4, 5)).toLocaleTimeString()',
+        midnight: 'new Date(Date.UTC(2026, 0, 5, 0, 7, 9)).toLocaleTimeString()',
+        components: 'new Date(2026, 0, 2, 3, 4, 5).toISOString()',
+        setter:
+          '(() => { const d = new Date(0); d.setHours(7, 30); d.setDate(3); return d.toISOString(); })()',
+        noZone: "new Date('2026-01-01T10:00:00').toISOString()",
+        spaced: "Date.parse('2026-01-01 10:00') === Date.parse('2026-01-01T10:00Z')",
+        rfc: "Date.parse('Thu, 01 Jan 2026 10:00:00') === Date.parse('Thu, 01 Jan 2026 10:00:00 GMT')",
+        zoned: "new Date('2026-01-01T10:00:00+05:30').toISOString()",
+        dateOnly: "new Date('2026-01-01').toISOString()",
+        object: "new Date({ toString: () => '2026-01-01T10:00:00' }).toISOString()",
+        copy: 'new Date(new Date(5)).getTime()',
+        invalid: "[String(new Date(NaN)), new Date('x').getTimezoneOffset()].join()",
+        year: '(() => { const d = new Date(NaN); d.setYear(99); return [d.getYear(), d.toISOString()].join(); })()',
+        negative: 'new Date(Date.UTC(-100, 0, 1)).toString()',
+      };
+      const body = `    const out = ctx.newDoc();
+    out.add('t', { ${Object.entries(checks)
+      .map(([k, v]) => `${k}: String(${v})`)
+      .join(', ')} });
+    return out;`;
+      const session = await open();
+      const result = await session.run(
+        await compileBundle(mapping(body)),
+        scriptInput(),
+        fakeScriptHost(),
+      );
+      expect(result.outcome).toEqual({ kind: 'ok' });
+      expect(RUN_CLOCK).toBe('2026-12-22T10:30:00.000Z');
+      expect(result.outputs[0]?.tree).toMatchObject({
+        c: [
+          {
+            f: {
+              hours: '10',
+              offset: '0',
+              parts: '2026,11,22,2,30,0,0',
+              string: 'Tue Dec 22 2026 10:30:00 GMT+0000',
+              called: 'Tue Dec 22 2026 10:30:00 GMT+0000',
+              date: 'Tue Dec 22 2026',
+              time: '10:30:00 GMT+0000',
+              locale: '12/22/2026, 10:30:00 AM',
+              localeDate: '12/22/2026',
+              localeTime: '01:04:05 PM',
+              midnight: '12:07:09 AM',
+              components: '2026-01-02T03:04:05.000Z',
+              setter: '1970-01-03T07:30:00.000Z',
+              noZone: '2026-01-01T10:00:00.000Z',
+              spaced: 'true',
+              rfc: 'true',
+              zoned: '2026-01-01T04:30:00.000Z',
+              dateOnly: '2026-01-01T00:00:00.000Z',
+              object: '2026-01-01T10:00:00.000Z',
+              copy: '5',
+              invalid: 'Invalid Date,NaN',
+              year: '99,1999-01-01T00:00:00.000Z',
+              negative: 'Mon Jan 01 -0100 00:00:00 GMT+0000',
+            },
+          },
+        ],
+      });
+    });
+  });
+});
