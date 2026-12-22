@@ -10,7 +10,9 @@ import {
   type CodeListEntry,
   type CodeListRow,
   codeListCsv,
+  ENTRY_GONE_MESSAGE,
   loadAllEntries,
+  MAX_ROW_SAVE_ENTRIES,
 } from '../src/lib/code-lists';
 import { operationName } from '../src/lib/graphql';
 import './routing-fixture';
@@ -139,18 +141,73 @@ describe('REQ-CL-001 code list helpers', () => {
     ).toBe('key,a,b\r\nK1,1,"x,""y"""\r\nK2,"line\nbreak",\r\n');
   });
 
-  it('REQ-CL-001 every page of entries is loaded, and a stuck cursor stops', async () => {
+  it('REQ-CL-001 every page of entries is loaded', async () => {
     const pages = await loadAllEntries(async (after) => {
       const { edges, pageInfo } = codeListPages({ first: 100, after }).codeList.entries;
-      return { entries: edges.map((e) => e.node), pageInfo };
+      return { entries: edges.map((e) => e.node), pageInfo, updatedAt: uom.updatedAt };
     });
-    expect(pages).toHaveLength(250);
+    expect(pages).toEqual(all);
+  });
+
+  it('REQ-CL-001 a cursor that does not advance refuses the read instead of returning part', async () => {
+    let n = 0;
     const stuck = vi.fn(async () => ({
-      entries: [all[0] as CodeListEntry],
+      entries: [all[n++] as CodeListEntry],
       pageInfo: { hasNextPage: true, endCursor: 'same' },
     }));
-    await loadAllEntries(stuck);
+    await expect(loadAllEntries(stuck)).rejects.toThrow(/could not be read completely/);
     expect(stuck).toHaveBeenCalledTimes(2);
+    const noCursor = async () => ({
+      entries: all.slice(0, 1),
+      pageInfo: { hasNextPage: true, endCursor: null },
+    });
+    await expect(loadAllEntries(noCursor)).rejects.toThrow(/could not be read completely/);
+  });
+
+  it('REQ-CL-001 a list that changes between page reads is refused', async () => {
+    const pageOf = (after: string | null, updatedAt: string) => {
+      const { edges, pageInfo } = codeListPages({ first: 200, after }).codeList.entries;
+      return { entries: edges.map((e) => e.node), pageInfo, updatedAt };
+    };
+    await expect(
+      loadAllEntries(async (after) =>
+        pageOf(after, after ? '2026-12-22T00:00:00Z' : uom.updatedAt),
+      ),
+    ).rejects.toThrow(
+      'The code list changed while it was being read. Reload the page and try again.',
+    );
+  });
+
+  it('REQ-CL-001 a key read twice across pages is refused', async () => {
+    const pages = [all.slice(0, 2), all.slice(1, 3)];
+    await expect(
+      loadAllEntries(async (after) => ({
+        entries: pages[after ? 1 : 0] ?? [],
+        pageInfo: { hasNextPage: !after, endCursor: '2' },
+      })),
+    ).rejects.toThrow('The key K001 was read twice');
+  });
+
+  it('REQ-CL-001 a row save above the size cap is refused and points to csv import', async () => {
+    await expect(
+      loadAllEntries(async () => ({ entries: all.slice(0, 3), pageInfo: { hasNextPage: false } }), {
+        maxEntries: 2,
+      }),
+    ).rejects.toThrow(/at most 2 entries\. Use CSV import \(merge\)/);
+    expect(MAX_ROW_SAVE_ENTRIES).toBe(10_000);
+  });
+
+  it('REQ-CL-001 a change to an entry that is gone is refused', () => {
+    const entries = all.slice(0, 2);
+    const gone = { error: ENTRY_GONE_MESSAGE };
+    expect(
+      applyEntryChange(entries, {
+        kind: 'put',
+        entry: { key: 'K009', values: {} },
+        originalKey: 'K009',
+      }),
+    ).toEqual(gone);
+    expect(applyEntryChange(entries, { kind: 'remove', key: 'K009' })).toEqual(gone);
   });
 
   it('REQ-CL-001 a row change refuses a key another entry has', () => {
@@ -230,6 +287,99 @@ describe('Code lists (AC4)', () => {
     await waitFor(() => expect(upserts()).toHaveLength(1));
     const input = upserts()[0]?.variables.input as { entries: CodeListEntry[] };
     expect(input.entries).toEqual(all.filter((e) => e.key !== 'K002'));
+  });
+});
+
+describe('Code list row saves refuse an incomplete or stale read (AC4, AC11)', () => {
+  /** Pages over `entries`, with `hook` able to change any page's answer. */
+  const pagesWith =
+    (hook: (page: ReturnType<typeof codeListPages>, after: unknown) => unknown) =>
+    (variables: Record<string, unknown>) =>
+      hook(codeListPages(variables), variables.after);
+
+  const editK001 = async () => {
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit entry K001' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    return dialog;
+  };
+  const alertText = async (dialog: ReturnType<typeof within>, text: string) =>
+    waitFor(() =>
+      expect(
+        dialog
+          .getAllByRole('alert')
+          .map((a: HTMLElement) => a.textContent)
+          .join(' '),
+      ).toContain(text),
+    );
+
+  it('REQ-CL-001 a stuck cursor during a row save sends nothing and shows an error', async () => {
+    responses.ConfigCodeList = pagesWith((page, after) => {
+      if (after) page.codeList.entries.pageInfo = { hasNextPage: true, endCursor: String(after) };
+      return page;
+    });
+    item('DEVELOPER');
+    const dialog = await editK001();
+    await alertText(dialog, 'Nothing was saved. The code list could not be read completely');
+    expect(upserts()).toHaveLength(0);
+  });
+
+  it('REQ-CL-001 an edit to an entry someone else removed is refused, not reported as saved', async () => {
+    responses.ConfigCodeList = pagesWith((page) => {
+      page.codeList.entries.edges = page.codeList.entries.edges.filter(
+        (e) => e.node.key !== 'K001',
+      );
+      return page;
+    });
+    item('DEVELOPER');
+    const dialog = await editK001();
+    await alertText(dialog, ENTRY_GONE_MESSAGE);
+    expect(upserts()).toHaveLength(0);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('REQ-WEB-007 a failed page read during an edit or a removal is announced and sends nothing', async () => {
+    responses.ConfigCodeList = pagesWith((page, after) => {
+      if (after) throw new Error('Network error');
+      return page;
+    });
+    item('DEVELOPER');
+    const dialog = await editK001();
+    await alertText(dialog, 'Nothing was saved. Network error');
+    await userEvent.setup().keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Remove entry K002' }));
+    const remove = within(screen.getByRole('dialog'));
+    await user.click(remove.getByRole('button', { name: 'Remove K002' }));
+    await alertText(remove, 'Nothing was saved. Network error');
+    expect(upserts()).toHaveLength(0);
+  });
+
+  it('REQ-CL-001 a list changed between page reads is refused with a reload hint', async () => {
+    responses.ConfigCodeList = pagesWith((page, after) => {
+      if (after) page.codeList.updatedAt = '2026-12-22T09:00:00Z';
+      return page;
+    });
+    item('DEVELOPER');
+    const dialog = await editK001();
+    await alertText(dialog, 'The code list changed while it was being read. Reload the page');
+    expect(upserts()).toHaveLength(0);
+  });
+
+  it('REQ-CL-001 csv export refuses a stuck cursor instead of writing a short file', async () => {
+    responses.ConfigCodeList = pagesWith((page, after) => {
+      if (after) page.codeList.entries.pageInfo = { hasNextPage: true, endCursor: String(after) };
+      return page;
+    });
+    item('DEVELOPER');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Export CSV' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /^Nothing was exported\. The code list could not be read completely/,
+    );
+    expect(blobs).toHaveLength(0);
   });
 });
 
