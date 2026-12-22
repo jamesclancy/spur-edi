@@ -22,7 +22,7 @@ export default defineMapping({
     for (const lin of inn.all('SG25/LIN')) {
       const qty = lin.one('QTY[C186.6063=21]');
       if (!qty) return ctx.fail('NO_ORDER_QTY', `line ${lin.get('1082')} has no ordered quantity`);
-      out.add('lines').set('line', {
+      out.add('lines').add('line', {
         lineNumber: lin.get('1082'),
         item: lin.get('C212.7140'),
         quantity: qty.get('C186.6060'),
