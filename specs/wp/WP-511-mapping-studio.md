@@ -39,19 +39,19 @@ Routes under `apps/web/app/t/[tenant]/config/mappings/`:
 
 ## Acceptance criteria
 - [x] AC0 Step 1: the Q-077 change request, CR-027, was raised in PR #112 and approved on 2026-12-22. WP-525 applies it.
-- [ ] AC1 With the mock grammars for `ORDERS_D96A` and a JSON target, the editor shows a type error for a wrong path or field and none for valid ones. Completion lists grammar paths with titles. Hover shows title, usage, description, example and code meanings (REQ-GRM-013, REQ-GRM-018).
+- [x] AC1 With the mock grammars for `ORDERS_D96A` and a JSON target, the editor shows a type error for a wrong path or field and none for valid ones. Completion lists grammar paths with titles. Hover shows title, usage, description, example and code meanings (REQ-GRM-013, REQ-GRM-018).
 - [ ] AC2 Hovering a node in the input tree shows the same documentation, including partner notes and their layer (REQ-GRM-015 to 017).
-- [ ] AC3 Saving calls `saveMappingDraft` and then `testMapping(draft: true)`. A compile `UserError` becomes a marker at its line and column (REQ-SCR-001, section 14).
-- [ ] AC4 A failing case shows a structural diff. A case with a `ScriptError` highlights that TypeScript line (REQ-SCR-008, REQ-SCR-011).
-- [ ] AC5 The publish dialog shows the diff from the published version. With a failing case, Publish is disabled for a developer. An admin can publish with a non-empty override reason, which is passed to `publishMapping` (REQ-SCR-011).
+- [x] AC3 Saving calls `saveMappingDraft` and then `testMapping(draft: true)`. A compile `UserError` becomes a marker at its line and column (REQ-SCR-001, section 14).
+- [x] AC4 A failing case shows a structural diff. A case with a `ScriptError` highlights that TypeScript line (REQ-SCR-008, REQ-SCR-011).
+- [x] AC5 The publish dialog shows the diff from the published version. With a failing case, Publish is disabled for a developer. An admin can publish with a non-empty override reason, which is passed to `publishMapping` (REQ-SCR-011).
 - [ ] AC6 History lists every version, and a diff between any version and the draft renders. Published versions open read-only (REQ-SCR-010).
 - [ ] AC7 Adding a test case uploads input and expected files to presigned URLs and calls `upsertMappingTestCase` with the returned keys and the `ctxFixture` JSON (REQ-API-005).
 - [ ] AC8 With a mock report carrying a `required` output field never set and a `not-used` input field read, both warnings appear with their paths after the test run, and disappear when the next report has none (section 14, Q-077).
 - [ ] AC9 Opening `/config/mappings/[id]?line=12` puts the cursor on line 12. Opening `/config/mappings/[id]?version=3&line=12` opens version 3 (read-only when published, REQ-SCR-010) with the cursor on line 12; an unknown version falls back to the draft with a notice (CR-020).
-- [ ] AC10 Operators and viewers see the studio read-only with no save, test-case edit, run or publish controls (REQ-WEB-004, section 15).
-- [ ] AC11 The studio passes axe with no serious or critical violations in light and dark themes. Panes, case list and dialogs are usable by keyboard (REQ-WEB-007).
+- [x] AC10 Operators and viewers see the studio read-only with no save, test-case edit, run or publish controls (REQ-WEB-004, section 15).
+- [x] AC11 The studio passes axe with no serious or critical violations in light and dark themes. Panes, case list and dialogs are usable by keyboard (REQ-WEB-007).
 - [ ] AC12 Selecting a test case shows its input tree (from `inputDownloadUrl` through `parseSample`) in the input pane and its produced `output` as a tree in the output pane. A failing case can switch the output pane to its diff (section 14, Q-077).
-- [ ] AC13 In the code pane, hovering the path literal in `inn.one('SG25/LIN')` and the field literal in `lin.get('1082')` shows the grammar title, usage, description, example and code meanings from WP-206's `pathDocs` and `fieldDocs`, including the layer of an overlay note. Triggering completion inside `inn.all('SG25/')` lists the next steps from `listCompletions` with their titles. A literal of the `to` document is answered from the `to` grammar (REQ-GRM-018, Q-230).
+- [x] AC13 In the code pane, hovering the path literal in `inn.one('SG25/LIN')` and the field literal in `lin.get('1082')` shows the grammar title, usage, description, example and code meanings from WP-206's `pathDocs` and `fieldDocs`, including the layer of an overlay note. Triggering completion inside `inn.all('SG25/')` lists the next steps from `listCompletions` with their titles. A literal of the `to` document is answered from the `to` grammar (REQ-GRM-018, Q-230).
 
 ## Test plan
 - Component tests for the type-loading setup (SDK lib plus generated types) and hover content with mock grammars (AC1, AC2), and for the Monaco hover and completion providers over WP-206's lookup (AC13).
@@ -62,6 +62,12 @@ Routes under `apps/web/app/t/[tenant]/config/mappings/`:
 - Compiling, running or diffing mappings in the browser beyond type-checking. The API does those (WP-503).
 - Shared `@lib/*` module editing, which the schema does not expose.
 - API or schema changes beyond the step 1 CR. Real resolvers for the Q-077 fields (a follow-up in the WP-503 area once the CR is approved).
+
+## Split (2026-12-22)
+The first tranche (AC1, AC3 to AC5, AC10, AC11, AC13) shipped in #120 and #121. As the Size
+section below planned, the rest moves to **WP-528**: AC2, AC6 to AC9, AC12, "New mapping", and
+field completion with documentation. Their criteria stay listed here for reference, and WP-528
+owns them.
 
 ## Size
 Step 1 is a small, CR-only change. After approval, if the diff will clearly exceed about 1,500 changed lines, deliver the editor with types, save, tests and publish first (AC1, AC3 to AC5, AC10, AC11, AC13), then stop and report, so the planner can split history, hints in trees and warnings into a follow-up.
