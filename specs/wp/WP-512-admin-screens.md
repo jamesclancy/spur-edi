@@ -1,5 +1,5 @@
 # WP-512: Admin screens and Gate G5 readiness
-Phase: P5 · Packages: apps/web (admin routes, e2e suite), packages/ui · Depends on: WP-506, WP-502, WP-503, WP-504, WP-505, WP-522, WP-507, WP-514, WP-508, WP-509, WP-515, WP-523, WP-510, WP-516, WP-511, WP-310
+Phase: P5 · Packages: apps/web (admin routes, e2e suite), packages/ui · Depends on: WP-506, WP-502, WP-503, WP-504, WP-505, WP-522, WP-507, WP-514, WP-508, WP-509, WP-515, WP-523, WP-524, WP-510, WP-516, WP-511, WP-310
 Requirements: REQ-SEC-005, REQ-SEC-008, REQ-API-005, REQ-API-009, REQ-WEB-004, REQ-WEB-005, REQ-WEB-007, REQ-WEB-008; section 14 screens Users and keys, Config bundles, Audit log; section 17 end-to-end layer and Gate G5; section 15 role matrix
 
 ## Goal

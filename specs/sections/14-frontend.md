@@ -33,7 +33,7 @@ The console is a Next.js 16 App Router app that talks only to the GraphQL API. I
 | Grammars | `/config/grammars`, `/config/grammars/[id]` | Packs and tenant grammars | YAML editor with schema validation, tree preview, parse sample, publish (Developer) | Viewer |
 | Mapping studio | `/config/mappings/[id]` (`?version=<n>` opens a version) | Write and test mappings | Monaco with SDK and grammar types, test cases, run tests, diff to published, history, publish (Developer) | Viewer |
 | Code lists | `/config/code-lists`, `/config/code-lists/[id]` | Lookup tables | Grid edit, CSV import and export (Developer) | Viewer |
-| Counters and state | `/config/counters` | Current values | Reset counter (Admin) | Developer |
+| Counters and state | `/config/counters` | Current values | Reset counter (Admin) | Viewer (reset: Admin) |
 | Users and keys | `/admin/users`, `/admin/api-keys` | Access | Invite, change role, create and revoke keys | Admin |
 | Config bundles | `/admin/bundles` | Promotion between environments | Export, upload, preview diff, apply | Admin |
 | Audit log | `/admin/audit` | Who changed what | Filter, export | Admin |
