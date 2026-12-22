@@ -3,7 +3,7 @@
 import type { CodecGrammar, EditypeCodec, TokenizeResult, WriteResult } from '../../codec.ts';
 import type { Node } from '../../tree/types.ts';
 import type { X12Separators } from './isa.ts';
-import { tokenizeX12 } from './tokenizer.ts';
+import { scanX12Envelope, tokenizeX12 } from './tokenizer.ts';
 import { X12Writer } from './writer.ts';
 
 export {
@@ -20,6 +20,7 @@ export {
   MAX_X12_ELEMENT_LENGTH,
   MAX_X12_ISSUES,
   MAX_X12_SEGMENT_BYTES,
+  scanX12Envelope,
   tokenizeX12,
   X12_ENVELOPE_TAGS,
   type X12Limits,
@@ -33,11 +34,12 @@ export interface X12CodecOptions {
 /**
  * An X12 codec. Reading takes the separators each interchange's ISA declares; writing uses the
  * option, grammar or default separators, fills counts and trailer control numbers, and writes no
- * line breaks, which is the canonical form.
+ * line breaks, which is the canonical form. `scanEnvelope` is `scanX12Envelope` (WP-113).
  */
 export function createX12Codec(options: X12CodecOptions = {}): EditypeCodec {
   return {
     editype: 'x12',
+    scanEnvelope: scanX12Envelope,
     tokenize(input: Uint8Array, grammar: CodecGrammar): TokenizeResult {
       return tokenizeX12(input, grammar.grammar);
     },

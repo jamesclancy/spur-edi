@@ -69,6 +69,8 @@ const asciiDecoder = new (
   }
 ).TextDecoder('utf-8');
 const DIGITS = /^\d+$/;
+/** Bytes `String.prototype.trim` removes in ASCII: tab, line feed, vertical tab, form feed, CR, space. */
+const WHITE_SPACE: ReadonlySet<number> = new Set([0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20]);
 const CR = 0x0d;
 const LF = 0x0a;
 
@@ -125,6 +127,32 @@ export function tokenizeX12(
   limits: X12Limits = {},
 ): X12TokenizeResult {
   return new LazyResult(new X12Tokenizer(input, grammar, limits));
+}
+
+/** The grammar of an envelope scan: no structure and no records, the default charset. */
+const SCAN_GRAMMAR: GrammarDocument = {
+  grammar: 1,
+  editype: 'x12',
+  messageType: 'ENVELOPE_SCAN',
+  version: 1,
+  structure: [],
+  records: {},
+};
+
+/**
+ * The interchanges of an X12 input with their functional groups and transaction sets as byte
+ * ranges, plus the ISA, IEA, GS and GE values, without building record tokens or trees (WP-113,
+ * REQ-ENG-008). The same pass as `tokenizeX12`, so on well-formed input the boundaries are the
+ * ones a full parse finds; but only envelope segments (ISA, GS, ST, SE, GE, IEA) are decoded and
+ * split, every other segment is found by its terminator and read for its tag alone. It is a cheap
+ * pass, not a check: it has no node cap, and a body segment the tokenizer would drop (an element
+ * over `MAX_X12_ELEMENT_LENGTH`, bytes the charset does not define) still counts. Envelope values
+ * are read as ASCII, or as UTF-8 where a segment holds other bytes.
+ */
+export function scanX12Envelope(input: Uint8Array): InterchangeInfo[] {
+  const tokenizer = new X12Tokenizer(input, SCAN_GRAMMAR, {}, true);
+  for (const _ of tokenizer.run());
+  return tokenizer.interchanges;
 }
 
 /** Pulls records from the tokenizer on demand; see `tokenizeX12`. */
@@ -218,8 +246,11 @@ class X12Tokenizer {
   #stopped = false;
   /** Per-tag counters for envelope node paths (SPEC-Q-175). */
   readonly #seen = new Map<string, number>();
+  /** Envelope scan (WP-113): no record tokens, and body segments are not decoded. */
+  readonly #scan: boolean;
 
-  constructor(input: Uint8Array, grammar: GrammarDocument, limits: X12Limits) {
+  constructor(input: Uint8Array, grammar: GrammarDocument, limits: X12Limits, scan = false) {
+    this.#scan = scan;
     this.#maxSegmentBytes = Math.min(limits.maxSegmentBytes ?? Infinity, MAX_X12_SEGMENT_BYTES);
     this.#maxElementLength = Math.min(limits.maxElementLength ?? Infinity, MAX_X12_ELEMENT_LENGTH);
     this.#nodes = new NodeBound(nodeBounds(grammar.structure ?? []), limits.maxNodes);
@@ -228,7 +259,8 @@ class X12Tokenizer {
     this.#defs = recordDefs(grammar);
     this.#inTree = structureRecordIds(grammar);
     this.#charset = resolveCharset(grammar.syntax?.charset);
-    this.#ascii = input.every((b) => b < 0x80);
+    // A scan decodes envelope segments only and checks each one for ASCII on its own.
+    this.#ascii = !scan && input.every((b) => b < 0x80);
   }
 
   /** Yields the record tokens in input order; issues and interchanges are complete at the end. */
@@ -279,7 +311,9 @@ class X12Tokenizer {
     };
     this.#pos = isaSegment.end;
     const header = this.#envelopeToken(isaSegment, isa.elements.map(unpad));
-    const isaToken = this.#emit(isaSegment, seps, isa.elements.map(unpad), true);
+    const isaToken = this.#scan
+      ? undefined
+      : this.#emit(isaSegment, seps, isa.elements.map(unpad), true);
     if (isaToken !== undefined) yield isaToken;
     const groups: FunctionalGroupInfo[] = [];
     const documents: DocumentBoundary[] = [];
@@ -312,7 +346,7 @@ class X12Tokenizer {
       }
       end = segment.end;
       if (doc !== undefined) doc.segments++;
-      const record = this.#emit(segment, seps);
+      const record = this.#scan ? undefined : this.#emit(segment, seps);
       if (record !== undefined) yield record;
       if (this.#stopped) break;
       switch (segment.tag) {
@@ -440,10 +474,23 @@ class X12Tokenizer {
       this.#pos = missing ? stop : stop + 1;
       let bodyEnd = stop;
       if (terminator === LF && bodyEnd > start && input[bodyEnd - 1] === CR) bodyEnd--;
+      if (this.#scan) {
+        const body = this.#scanBody(start, bodyEnd, seps, missing);
+        if (body === null) return undefined;
+        if (body !== undefined) {
+          if (missing) this.#syntax(`Segment ${number} has no segment terminator`, start, number);
+          if (!TAG.test(body)) {
+            this.#syntax(`Segment ${number} does not start with a valid segment id`, start, number);
+            continue;
+          }
+          return { tag: body, elements: [], number, offset: start, end: this.#pos };
+        }
+      }
       let text: string;
       try {
         const body = input.subarray(start, bodyEnd);
-        text = this.#ascii ? asciiDecoder.decode(body) : decode(body, this.#charset);
+        const ascii = this.#ascii || (this.#scan && body.every((b) => b < 0x80));
+        text = ascii ? asciiDecoder.decode(body) : decode(body, this.#charset);
       } catch {
         this.#syntax(`Segment ${number} is not valid ${this.#charset.id}`, start, number);
         continue;
@@ -468,6 +515,26 @@ class X12Tokenizer {
       }
       return { tag, elements: elements.slice(1), number, offset: start, end: this.#pos };
     }
+  }
+
+  /**
+   * In a scan, the tag of the body segment in `[start, end)` read from its bytes, so it is never
+   * decoded or split; undefined for an envelope segment, which is read in full; null for nothing
+   * but white space after the last terminator, which ends the input.
+   */
+  #scanBody(
+    start: number,
+    end: number,
+    seps: X12Separators,
+    missing: boolean,
+  ): string | null | undefined {
+    const input = this.#input;
+    if (missing && input.subarray(start, end).every((b) => WHITE_SPACE.has(b))) return null;
+    const element = seps.element.charCodeAt(0);
+    let tagEnd = start;
+    while (tagEnd < end && tagEnd - start < 4 && input[tagEnd] !== element) tagEnd++;
+    const tag = String.fromCharCode(...input.subarray(start, tagEnd));
+    return X12_ENVELOPE_TAGS.has(tag) ? undefined : tag;
   }
 
   /**
