@@ -16,7 +16,7 @@ import { chaosDocuments, runChaos } from '../src/personas/chaos.ts';
 import { runRetailco } from '../src/personas/retailco.ts';
 import { SeededRandom } from '../src/random.ts';
 import type { RemoteFolder } from '../src/remote.ts';
-import { connectSftpFolder, type SftpEndpoint } from '../src/sftp.ts';
+import { connectSftpFolder, hostKeyFingerprint, type SftpEndpoint } from '../src/sftp.ts';
 import { WebhookInbox } from '../src/webhook.ts';
 import { chaos, every, retailco } from './helpers.ts';
 
@@ -72,6 +72,15 @@ const context = (seed: string): SimContext => ({
 });
 
 describe('personas over the SFTP twin', () => {
+  it('AC2 AC5 refuses a server whose host key is not pinned', async () => {
+    const wrong = { ...endpoint, hostKeys: [hostKeyFingerprint(Buffer.from('not the twin key'))] };
+    await expect(connectSftpFolder(wrong)).rejects.toThrow(/^SFTP connection failed$/);
+    // The right pins still connect, so the refusal comes from the pin check.
+    await (await connectSftpFolder(endpoint)).close();
+    const [result] = await runRetailco(retailco(), { ...context('int-wrong-pin'), sftp: wrong });
+    expect(result).toMatchObject({ sent: 0, mismatches: ['sftp upload failed'] });
+  });
+
   it('AC2 RetailCo uploads ORDERS D96A and accepts INVOIC and CONTRL from its return folder', async () => {
     const p = retailco({
       timing: { responseTimeoutSeconds: 30, pollIntervalMs: 200, settleMs: 0 },
