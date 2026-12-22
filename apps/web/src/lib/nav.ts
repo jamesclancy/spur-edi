@@ -22,13 +22,13 @@ export const SCREENS: readonly Screen[] = [
   { title: 'Outbound', path: 'outbound', minRole: 'VIEWER', group: 'Monitoring' },
   { title: 'Trace', path: 'trace', minRole: 'VIEWER', group: 'Monitoring' },
   { title: 'Runs', path: 'runs', minRole: 'VIEWER', group: 'Monitoring' },
-  { title: 'Partners', path: 'config/partners', minRole: 'DEVELOPER', group: 'Config' },
-  { title: 'Channels', path: 'config/channels', minRole: 'DEVELOPER', group: 'Config' },
-  { title: 'Routes', path: 'config/routes', minRole: 'DEVELOPER', group: 'Config' },
-  { title: 'Translations', path: 'config/translations', minRole: 'DEVELOPER', group: 'Config' },
-  { title: 'Grammars', path: 'config/grammars', minRole: 'DEVELOPER', group: 'Config' },
-  { title: 'Mapping studio', path: 'config/mappings', minRole: 'DEVELOPER', group: 'Config' },
-  { title: 'Code lists', path: 'config/code-lists', minRole: 'DEVELOPER', group: 'Config' },
+  { title: 'Partners', path: 'config/partners', minRole: 'VIEWER', group: 'Config' },
+  { title: 'Channels', path: 'config/channels', minRole: 'VIEWER', group: 'Config' },
+  { title: 'Routes', path: 'config/routes', minRole: 'VIEWER', group: 'Config' },
+  { title: 'Translations', path: 'config/translations', minRole: 'VIEWER', group: 'Config' },
+  { title: 'Grammars', path: 'config/grammars', minRole: 'VIEWER', group: 'Config' },
+  { title: 'Mapping studio', path: 'config/mappings', minRole: 'VIEWER', group: 'Config' },
+  { title: 'Code lists', path: 'config/code-lists', minRole: 'VIEWER', group: 'Config' },
   { title: 'Counters and state', path: 'config/counters', minRole: 'DEVELOPER', group: 'Config' },
   { title: 'Users', path: 'admin/users', minRole: 'ADMIN', group: 'Admin' },
   { title: 'API keys', path: 'admin/api-keys', minRole: 'ADMIN', group: 'Admin' },
@@ -41,15 +41,30 @@ export function visibleScreens(role: Role): Screen[] {
   return SCREENS.filter((s) => roleAtLeast(role, s.minRole));
 }
 
-/** The screen for a path under /t/[tenant]; id segments of Trace and Mapping studio match too. */
+/**
+ * Config screens whose items have their own path, `config/<screen>/<id>` (section 14, Q-140).
+ * Counters and state has none.
+ */
+const CONFIG_ITEM_SCREENS: ReadonlySet<string> = new Set([
+  'config/partners',
+  'config/channels',
+  'config/routes',
+  'config/translations',
+  'config/code-lists',
+  'config/grammars',
+  'config/mappings',
+]);
+
+/** The screen for a path under /t/[tenant]; Trace and config item id paths match too. */
 export function screenForPath(segments: readonly string[]): Screen | undefined {
   const path = segments.join('/');
   const exact = SCREENS.find((s) => s.path === path);
   if (exact) return exact;
   if (segments.length === 2 && segments[0] === 'trace')
     return SCREENS.find((s) => s.path === 'trace');
-  if (segments.length === 3 && path.startsWith('config/mappings/')) {
-    return SCREENS.find((s) => s.path === 'config/mappings');
+  if (segments.length === 3 && segments[0] === 'config') {
+    const screen = `config/${segments[1]}`;
+    if (CONFIG_ITEM_SCREENS.has(screen)) return SCREENS.find((s) => s.path === screen);
   }
   return undefined;
 }
