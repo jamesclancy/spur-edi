@@ -12,7 +12,7 @@ The rest of the config console. Developers build routes with inbound and outboun
 - The mock API (`pnpm api:mock`) already serves every query and mutation these screens call. Its `createUpload` returns a URL on `payloads.mock.invalid` that nothing serves, so tests intercept the PUT. Its `dryRunRoute` returns no issues, and its `importCodeListCsv` does not read the file.
 - Zod 4 JSON Schema conversion (ADR-011), react-hook-form (ADR-009).
 - Decided: Q-073 (uploads), Q-074 (no new delete mutations; 'delete' means deactivate), Q-075 (typed confirmation: the user types the counter key).
-- Open questions that may touch these screens: Q-026 (search hint); Q-147 (config screens for Operators and Viewers, raised in PR #44: follow the reading PR #44 takes); Q-140 and Q-143 (deep links to one config item with `?id=`, raised in PR #41 and PR #42).
+- Q-026 (search hint). Decided: Q-147 (Operators and Viewers see config screens read-only, shown in navigation, as AC10 says); Q-140 (per-item paths `/config/routes/[id]`, `/config/translations/[id]`, `/config/code-lists/[id]`, which WP-520 adds through a shared helper; this package needs no `?id=` deep links); Q-143 (CR-020, delivered by WP-519).
 
 ## Deliverables
 Routes under `apps/web/src/app/t/[tenant]/config/`, next to the WP-509 partners and channels routes:
