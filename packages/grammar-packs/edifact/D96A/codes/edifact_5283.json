@@ -1,0 +1,31 @@
+{
+  "code": "edifact_5283",
+  "name": "Duty/tax/fee function qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Individual duty, tax or fee (Customs item)"
+    },
+    "2": {
+      "meaning": "Total of all duties, taxes and fees (Customs item)"
+    },
+    "3": {
+      "meaning": "Total of each duty, tax or fee type (Customs declaration)"
+    },
+    "4": {
+      "meaning": "Total of all duties, taxes and fee types (Customs declaration)"
+    },
+    "5": {
+      "meaning": "Customs duty"
+    },
+    "6": {
+      "meaning": "Fee"
+    },
+    "7": {
+      "meaning": "Tax"
+    },
+    "9": {
+      "meaning": "Tax related information"
+    }
+  }
+}

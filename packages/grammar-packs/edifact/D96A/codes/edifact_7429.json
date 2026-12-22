@@ -1,0 +1,13 @@
+{
+  "code": "edifact_7429",
+  "name": "Indexing structure qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Project index"
+    },
+    "2": {
+      "meaning": "Alternative index"
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "code": "edifact_8051",
+  "name": "Transport stage qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Inland transport"
+    },
+    "2": {
+      "meaning": "At the statistical territory limit"
+    },
+    "10": {
+      "meaning": "Pre-carriage transport"
+    },
+    "11": {
+      "meaning": "At border"
+    },
+    "12": {
+      "meaning": "At departure"
+    },
+    "13": {
+      "meaning": "At destination"
+    },
+    "14": {
+      "meaning": "At the statistical territory limit"
+    },
+    "20": {
+      "meaning": "Main-carriage transport"
+    },
+    "21": {
+      "meaning": "Main carriage - first carrier"
+    },
+    "22": {
+      "meaning": "Main carriage - second carrier"
+    },
+    "23": {
+      "meaning": "Main carriage - third carrier"
+    },
+    "24": {
+      "meaning": "Inland waterway transport"
+    },
+    "25": {
+      "meaning": "Delivery carrier all transport"
+    },
+    "30": {
+      "meaning": "On-carriage transport"
+    }
+  }
+}

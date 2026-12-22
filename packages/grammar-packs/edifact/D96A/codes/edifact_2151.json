@@ -1,0 +1,76 @@
+{
+  "code": "edifact_2151",
+  "name": "Type of period, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "3M": {
+      "meaning": "Quarter"
+    },
+    "6M": {
+      "meaning": "Half-year"
+    },
+    "AA": {
+      "meaning": "Air hour"
+    },
+    "AD": {
+      "meaning": "Air day"
+    },
+    "CD": {
+      "meaning": "Calendar day (includes weekends and holidays)"
+    },
+    "CW": {
+      "meaning": "Calendar week (7day)"
+    },
+    "D": {
+      "meaning": "Day"
+    },
+    "DC": {
+      "meaning": "Ten days period"
+    },
+    "DW": {
+      "meaning": "Work day"
+    },
+    "F": {
+      "meaning": "Period of two weeks"
+    },
+    "H": {
+      "meaning": "Hour"
+    },
+    "HM": {
+      "meaning": "Half month"
+    },
+    "M": {
+      "meaning": "Month"
+    },
+    "MN": {
+      "meaning": "Minute"
+    },
+    "P": {
+      "meaning": "Four month period"
+    },
+    "S": {
+      "meaning": "Second"
+    },
+    "SD": {
+      "meaning": "Surface day"
+    },
+    "SI": {
+      "meaning": "Indefinite"
+    },
+    "W": {
+      "meaning": "Week"
+    },
+    "WD": {
+      "meaning": "Working days"
+    },
+    "WW": {
+      "meaning": "5 day work week"
+    },
+    "Y": {
+      "meaning": "Year"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

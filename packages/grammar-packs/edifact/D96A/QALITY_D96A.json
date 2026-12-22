@@ -1,0 +1,3061 @@
+{
+  "grammar": 1,
+  "editype": "edifact",
+  "messageType": "QALITY_D96A",
+  "version": 1,
+  "extends": null,
+  "title": "Quality data message (UN/EDIFACT QALITY, D.96A)",
+  "description": "A message to enable the transmission of the results of tests performed to satisfy a specified product or process requirement. The content includes, but is not limited to, test data and measurements, statistical information, and the testing methods employed.",
+  "syntax": {
+    "charset": "UNOC",
+    "separators": {
+      "segment": "'",
+      "element": "+",
+      "component": ":",
+      "repetition": "*",
+      "release": "?"
+    },
+    "decimalMark": ".",
+    "strictness": {
+      "unknownRecord": "error",
+      "length": "error",
+      "mandatory": "error",
+      "codes": "warn"
+    }
+  },
+  "envelope": {
+    "kind": "edifact",
+    "documentStart": "UNH",
+    "documentEnd": "UNT"
+  },
+  "structure": [
+    {
+      "record": "UNH",
+      "min": 1,
+      "max": 1,
+      "description": "A service segment starting and uniquely identifying a message. The message type code for the Quality data message is QALITY.\n\nNote: Quality data messages conforming to this document must contain the following data in segment UNH, composite S009:\n\nData element 0065 QALITY 0052 D 0054 96A 0051 UN"
+    },
+    {
+      "record": "BGM",
+      "min": 1,
+      "max": 1,
+      "description": "A segment by which the sender uniquely identifies the Quality Data Message by means of its type and number."
+    },
+    {
+      "record": "DTM",
+      "min": 1,
+      "max": 10,
+      "description": "A segment specifying general dates and, when relevant, times related to the whole message. The segment must be specified at least once to identify the quality data message date.\n\nExample of the use of this DTM-segment is : date/time frame of reported data that apply to the whole quality data message.\n\nThe Date/time/period segment within other segment groups should be used whenever the date/time/period requires to be logically related to another specified data item; e.g. date of measurement must be specified within the measurement segment group."
+    },
+    {
+      "record": "IMD",
+      "min": 0,
+      "max": 10,
+      "description": "A segment for describing the product involved."
+    },
+    {
+      "record": "MEA",
+      "min": 0,
+      "max": 10,
+      "description": "A segment to allow physical measurements and dimensions to be stated, where this is required for identification of the product."
+    },
+    {
+      "record": "FTX",
+      "min": 0,
+      "max": 5,
+      "description": "A segment with free text information, in coded or clear form, to give further clarification, when required, to the whole message. In computer to computer exchanges such text will normally require the receiver to handle this segment manually."
+    },
+    {
+      "group": "SG1",
+      "title": "Segment group 1",
+      "description": "A segment group for referencing documents and where necessary, their dates, relating to the whole message, e.g. purchase order, shipment/consignment number.",
+      "min": 0,
+      "max": 10,
+      "children": [
+        {
+          "record": "RFF",
+          "min": 1,
+          "max": 1,
+          "description": "A segment identifying the referenced document by its number and where appropriate, a line number within that document."
+        },
+        {
+          "record": "DTM",
+          "min": 0,
+          "max": 2,
+          "description": "A segment specifying the date/time of the referenced document. The specified date should be in 'yymmdd' format, unless all parties agree that there is a functional requirement for an alternative format."
+        }
+      ]
+    },
+    {
+      "group": "SG2",
+      "title": "Segment group 2",
+      "description": "A group of segments identifying the parties relevant to the whole Quality Data Message, with associated information.",
+      "min": 0,
+      "max": 10,
+      "children": [
+        {
+          "record": "NAD",
+          "min": 1,
+          "max": 1,
+          "description": "A segment identifying names and addresses of parties, in coded or clear form, and their function relevant for the whole Quality Data Message. Identification of the Sender and Receiver party is mandatory for the Quality Data Message. They are to be given in the NAD segment."
+        },
+        {
+          "record": "LOC",
+          "min": 0,
+          "max": 5,
+          "description": "A segment indicating more details regarding specific locations related to the party specified in the NAD- segment, e.g. internal site/building number."
+        },
+        {
+          "group": "SG3",
+          "title": "Segment group 3",
+          "description": "A segment group giving references and where necessary, date information only relevant to the specified party.",
+          "min": 0,
+          "max": 10,
+          "children": [
+            {
+              "record": "RFF",
+              "min": 1,
+              "max": 1,
+              "description": "A segment identifying the reference by its number and where appropriate a line number within a document."
+            },
+            {
+              "record": "DTM",
+              "min": 0,
+              "max": 2,
+              "description": "A segment specifying the date and/or time of the reference. The specified date should be in 'yymmdd' format unless all parties agree that there is a functional requirement for an alternative format."
+            }
+          ]
+        },
+        {
+          "group": "SG4",
+          "title": "Segment group 4",
+          "description": "A group of segments giving contact details of the specific person or department within the party identified in the NAD segment.",
+          "min": 0,
+          "max": 5,
+          "children": [
+            {
+              "record": "CTA",
+              "min": 1,
+              "max": 1,
+              "description": "A segment to identify a person or department, and their function, to whom communications should be directed."
+            },
+            {
+              "record": "COM",
+              "min": 0,
+              "max": 5,
+              "description": "A segment to identify a communication type and number for the contact specified in the CTA segment."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "group": "SG5",
+      "title": "Segment group 5",
+      "description": "A group of segments providing the relevant quality data for the specified product.",
+      "min": 0,
+      "max": 200,
+      "children": [
+        {
+          "record": "LIN",
+          "min": 1,
+          "max": 1,
+          "description": "A segment identifying the line item by its number and additionally, identifying the product involved by a product identification number. Other product identification numbers are specified in the following PIA segment, e.g. Customer part number, etc."
+        },
+        {
+          "record": "PIA",
+          "min": 0,
+          "max": 10,
+          "description": "A segment providing additional product identification to that specified in the LIN segment, e.g. Buyer part number."
+        },
+        {
+          "record": "IMD",
+          "min": 0,
+          "max": 10,
+          "description": "A segment for describing the product involved. This segment should be used for products that cannot be identified by a product code or article number."
+        },
+        {
+          "record": "MEA",
+          "min": 0,
+          "max": 10,
+          "description": "A segment to allow physical measurements and dimensions to be stated, where this is required for identification of the product."
+        },
+        {
+          "record": "PSD",
+          "min": 0,
+          "max": 1,
+          "description": "A segment to define the physical sample parameters, associated with a test, resulting in discrete measurements. If used in this position, the values apply to all following values of product properties."
+        },
+        {
+          "record": "SPS",
+          "min": 0,
+          "max": 1,
+          "description": "A segment to define the sampling parameters associated with summary statistics reported. If used in this position, the values apply to all following values of product properties."
+        },
+        {
+          "record": "DTM",
+          "min": 0,
+          "max": 10,
+          "description": "A segment specifying date/time/period details to the line item only. Any specified date should be in 'yymmdd' format unless all parties agree that there is a functional requirement for an alternative format."
+        },
+        {
+          "record": "QTY",
+          "min": 0,
+          "max": 99,
+          "description": "A segment to enable quantity information to be specified."
+        },
+        {
+          "record": "FTX",
+          "min": 0,
+          "max": 5,
+          "description": "A segment with free text in coded or clear form, to give further clarification, when required, for the line item. In computer to computer exchanges such text will normally require the receiver to handle this segment manually."
+        },
+        {
+          "group": "SG6",
+          "title": "Segment group 6",
+          "description": "A segment group for referencing documents relating to the line item and where necessary, their dates.",
+          "min": 0,
+          "max": 10,
+          "children": [
+            {
+              "record": "RFF",
+              "min": 1,
+              "max": 1,
+              "description": "A segment identifying the referenced document by its number and where appropriate, a line number within that document."
+            },
+            {
+              "record": "DTM",
+              "min": 0,
+              "max": 2,
+              "description": "A segment specifying the date/time of the referenced document. The specified date should be in 'yymmdd' format, unless all parties agree that there is a functional requirement for an alternative format."
+            }
+          ]
+        },
+        {
+          "group": "SG7",
+          "title": "Segment group 7",
+          "description": "A group of segments identifying the parties with associated information, relevant to the line item only.",
+          "min": 0,
+          "max": 10,
+          "children": [
+            {
+              "record": "NAD",
+              "min": 1,
+              "max": 1,
+              "description": "A segment identifying names and addresses of parties, in coded or clear form, and their function relevant for the line item."
+            },
+            {
+              "record": "LOC",
+              "min": 0,
+              "max": 5,
+              "description": "A segment indicating more details regarding specific locations related to the party specified in the NAD- segment, e.g. internal site/building number."
+            },
+            {
+              "group": "SG8",
+              "title": "Segment group 8",
+              "description": "A segment group giving references and where necessary, date information only relevant to the specified party.",
+              "min": 0,
+              "max": 10,
+              "children": [
+                {
+                  "record": "RFF",
+                  "min": 1,
+                  "max": 1,
+                  "description": "A segment identifying the reference by its number and where appropriate a line number within a document."
+                },
+                {
+                  "record": "DTM",
+                  "min": 0,
+                  "max": 2,
+                  "description": "A segment specifying the date and/or time of the reference. The specified date should be in 'yymmdd' format unless all parties agree that there is a functional requirement for an alternative format."
+                }
+              ]
+            },
+            {
+              "group": "SG9",
+              "title": "Segment group 9",
+              "description": "A group of segments giving contact details of the specific person or department within the party identified in the NAD segment.",
+              "min": 0,
+              "max": 5,
+              "children": [
+                {
+                  "record": "CTA",
+                  "min": 1,
+                  "max": 1,
+                  "description": "A segment to identify a person or department, and their function, to whom communications should be directed."
+                },
+                {
+                  "record": "COM",
+                  "min": 0,
+                  "max": 5,
+                  "description": "A segment to identify a communication type and number for the contact specified in the CTA segment."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "SG10",
+          "title": "Segment group 10",
+          "description": "A group of segments to provide details of the test methods, employed including any circumstances, test devices, references and dates.",
+          "min": 0,
+          "max": 100,
+          "children": [
+            {
+              "record": "TEM",
+              "min": 1,
+              "max": 1,
+              "description": "A segment to describe the nature of the test performed."
+            },
+            {
+              "record": "MEA",
+              "min": 0,
+              "max": 100,
+              "description": "A segment to provide the necessary values of the various circumstances related to the tests, e.g. temperature reading when test performed."
+            },
+            {
+              "record": "DTM",
+              "min": 0,
+              "max": 10,
+              "description": "A segment specifying the date, and when relevant, the time of an activity identified by the date/time qualifier, e.g. test date/time."
+            },
+            {
+              "group": "SG11",
+              "title": "Segment group 11",
+              "description": "A segment group of referencing documents relating to the test method and where necessary, their dates, e.g. device number.",
+              "min": 0,
+              "max": 10,
+              "children": [
+                {
+                  "record": "RFF",
+                  "min": 1,
+                  "max": 1,
+                  "description": "A segment identifying the referenced document by its number and where appropriate, a line number within that document."
+                },
+                {
+                  "record": "DTM",
+                  "min": 0,
+                  "max": 2,
+                  "description": "A segment specifying the date/time of the referenced document. The specified date should be in 'yymmdd' format, unless all parties agree that there is a functional requirement for an alternative format."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "SG12",
+          "title": "Segment group 12",
+          "description": "A group of segments to be used to define a class of properties, the individual properties within that class and the related data (e.g. discrete values, statistical information, test methods). When this segment group is used, the data is directly related to the product specified.",
+          "min": 0,
+          "max": 200,
+          "children": [
+            {
+              "record": "CCI",
+              "min": 1,
+              "max": 1,
+              "description": "To specify the general class and/or the individual properties on which the Quality Data is being reported. Note: within the CCI-segment Property class, coded (7059) or Measurement dimension, coded (6313) or Characteristic identification (7037) must be present.\n\nIf Property class, coded (7059) AND Measurement dimension, coded (6313) are present, then Characteristic identification (7037) is not allowed.\n\nIf only Property class, coded is used within the CCI-segment, then the individual properties must be specified within the related STA/MEA-segments.\n\nThe data element Characteristic (7036) should only be used to enhance the meaning of the code value (e.g. if no specific code available and code value ZZ (mutually defined) is used then Description can be used to further describe the Product Characteristics.\n\nNB: The Class identification element in this segment is only used to specify the product characteristic class, e.g. Chemistry or Physical Dimensions."
+            },
+            {
+              "record": "PSD",
+              "min": 0,
+              "max": 10,
+              "description": "A segment to define the physical sample parameters associated with a test resulting in discrete measurements. If used in this position, the values only apply to data within the same analysis group."
+            },
+            {
+              "record": "SPS",
+              "min": 0,
+              "max": 10,
+              "description": "A segment to define the sampling parameters associated with summary statistics reported. If used in this position, the values only apply to data within the same analysis group."
+            },
+            {
+              "record": "DTM",
+              "min": 0,
+              "max": 10,
+              "description": "A segment specifying the date, and when relevant, the time of an activity identified by the date/time qualifier, e.g. date/time, test performed."
+            },
+            {
+              "record": "FTX",
+              "min": 0,
+              "max": 10,
+              "description": "A segment with free text information to give further clarification within Segment group 12: the Analysis Group."
+            },
+            {
+              "group": "SG13",
+              "title": "Segment group 13",
+              "description": "A segment group of referencing documents relating to the Analysis Section and where necessary, their dates, e.g. Purchase order, shipment note.",
+              "min": 0,
+              "max": 10,
+              "children": [
+                {
+                  "record": "RFF",
+                  "min": 1,
+                  "max": 1,
+                  "description": "A segment identifying the referenced document by its number and where appropriate, a line number within that document."
+                },
+                {
+                  "record": "DTM",
+                  "min": 0,
+                  "max": 2,
+                  "description": "A segment specifying the date/time of the referenced document. The specified date should be in 'yymmdd' format, unless all parties agree that there is a functional requirement for an alternative format."
+                }
+              ]
+            },
+            {
+              "group": "SG14",
+              "title": "Segment group 14",
+              "description": "A group of segments to allow measurement values or specification values to be specified along with their associated references and dates. The data element Measurement Application Qualifier (6311) indicates the type of the values.",
+              "min": 0,
+              "max": 999,
+              "children": [
+                {
+                  "record": "MEA",
+                  "min": 1,
+                  "max": 1,
+                  "description": "A segment to specify discrete values, other measurement results or specification values. These values may be specified as a range and may be qualified by the significance and/or the attribute codes."
+                },
+                {
+                  "record": "DTM",
+                  "min": 0,
+                  "max": 10,
+                  "description": "A segment specifying the date, and when relevant, the time of an activity identified by the date/time qualifier, e.g. test date/time."
+                },
+                {
+                  "group": "SG15",
+                  "title": "Segment group 15",
+                  "description": "A Segment group of referencing documents relating to the specifications and values and where necessary, their dates.",
+                  "min": 0,
+                  "max": 10,
+                  "children": [
+                    {
+                      "record": "RFF",
+                      "min": 1,
+                      "max": 1,
+                      "description": "A segment identifying the referenced document by its number and where appropriate, a line number within that document."
+                    },
+                    {
+                      "record": "DTM",
+                      "min": 0,
+                      "max": 2,
+                      "description": "A segment specifying the date/time of the referenced document. The specified date should be in 'yymmdd' format, unless all parties agree that there is a functional requirement for an alternative format."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "group": "SG16",
+              "title": "Segment group 16",
+              "description": "A group of segments to provide the necessary information for summary statistics with any related references and dates.",
+              "min": 0,
+              "max": 100,
+              "children": [
+                {
+                  "record": "STA",
+                  "min": 1,
+                  "max": 1,
+                  "description": "A segment to specify the values required for statistics including codes to define the type of statistics and the measure unit employed."
+                },
+                {
+                  "record": "DTM",
+                  "min": 0,
+                  "max": 10,
+                  "description": "A segment specifying the date, and when relevant, the time of an activity identified by the date/time qualifier, e.g. time frame of statistical period."
+                },
+                {
+                  "group": "SG17",
+                  "title": "Segment group 17",
+                  "description": "A Segment group of referencing documents relating to the statistics and where necessary, their dates.",
+                  "min": 0,
+                  "max": 10,
+                  "children": [
+                    {
+                      "record": "RFF",
+                      "min": 1,
+                      "max": 1,
+                      "description": "A segment identifying the referenced document by its number and where appropriate, a line number within that document."
+                    },
+                    {
+                      "record": "DTM",
+                      "min": 0,
+                      "max": 2,
+                      "description": "A segment specifying the date/time of the referenced document. The specified date should be in 'yymmdd' format, unless all parties agree that there is a functional requirement for an alternative format."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "group": "SG18",
+              "title": "Segment group 18",
+              "description": "A group of segments to provide details of the test methods, employed including any circumstances, test devices, references and dates.",
+              "min": 0,
+              "max": 100,
+              "children": [
+                {
+                  "record": "TEM",
+                  "min": 1,
+                  "max": 1,
+                  "description": "A segment to describe the nature of the test performed."
+                },
+                {
+                  "record": "MEA",
+                  "min": 0,
+                  "max": 100,
+                  "description": "A segment to provide the necessary values of the various circumstances related to the tests, e.g. temperature reading when test performed."
+                },
+                {
+                  "record": "DTM",
+                  "min": 0,
+                  "max": 10,
+                  "description": "A segment specifying the date, and when relevant, the time of an activity identified by the date/time qualifier."
+                },
+                {
+                  "group": "SG19",
+                  "title": "Segment group 19",
+                  "description": "A Segment group of referencing documents relating to the test method and where necessary, their dates.",
+                  "min": 0,
+                  "max": 10,
+                  "children": [
+                    {
+                      "record": "RFF",
+                      "min": 1,
+                      "max": 1,
+                      "description": "A segment identifying the referenced document by its number and where appropriate, a line number within that document."
+                    },
+                    {
+                      "record": "DTM",
+                      "min": 0,
+                      "max": 2,
+                      "description": "A segment specifying the date/time of the referenced document. The specified date should be in 'yymmdd' format, unless all parties agree that there is a functional requirement for an alternative format."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "SG20",
+          "title": "Segment group 20",
+          "description": "A group of segments to enable batch related information to be specified.",
+          "min": 0,
+          "max": 100,
+          "children": [
+            {
+              "record": "GIN",
+              "min": 1,
+              "max": 1,
+              "description": "A segment providing specific serial or batch numbers, relating to the specified product. These may be single numbers or ranges of numbers."
+            },
+            {
+              "record": "DTM",
+              "min": 0,
+              "max": 10,
+              "description": "A segment specifying the date, and when relevant, the time of an activity identified by the date/time qualifier., e.g. batch process date."
+            },
+            {
+              "group": "SG21",
+              "title": "Segment group 21",
+              "description": "A Segment group of referencing documents relating to the batch and where necessary, their dates.",
+              "min": 0,
+              "max": 10,
+              "children": [
+                {
+                  "record": "RFF",
+                  "min": 1,
+                  "max": 1,
+                  "description": "A segment identifying the referenced document by its number and where appropriate, a line number within that document."
+                },
+                {
+                  "record": "DTM",
+                  "min": 0,
+                  "max": 2,
+                  "description": "A segment specifying the date/time of the referenced document. The specified date should be in 'yymmdd' format, unless all parties agree that there is a functional requirement for an alternative format."
+                }
+              ]
+            },
+            {
+              "group": "SG22",
+              "title": "Segment group 22",
+              "description": "A group of segments to be used to define a class of properties, the individual properties within that class and the related data (e.g. discrete values, statistical information, test methods). When this segment group is used, the data is directly related to the product specified.",
+              "min": 0,
+              "max": 200,
+              "children": [
+                {
+                  "record": "CCI",
+                  "min": 1,
+                  "max": 1,
+                  "description": "To specify the general class and/or the individual properties on which the Quality Data is being reported. Note: within the CCI-segment Property class, coded (7059) or Measurement dimension, coded (6313) or Characteristic identification (7037) must be present.\n\nIf Property class, coded (7059) AND Measurement dimension, coded (6313) are present, then Characteristic identification (7037) is not allowed.\n\nIf only Property class, coded is used within the CCI-segment, then the individual properties must be specified within the related STA/MEA-segments.\n\nThe data element Characteristic (7036) should only be used to enhance the meaning of the code value (e.g. if no specific code available and code value ZZ (mutually defined) is used then Description can be used to further describe the Product Characteristics.\n\nNB: The Class identification element in this segment is only used to specify the product characteristic class, e.g. Chemistry or Physical Dimensions."
+                },
+                {
+                  "record": "PSD",
+                  "min": 0,
+                  "max": 10,
+                  "description": "A segment to define the physical sample parameters associated with a test resulting in discrete measurements. If used in this position, the values only apply to data within the same analysis group."
+                },
+                {
+                  "record": "SPS",
+                  "min": 0,
+                  "max": 10,
+                  "description": "A segment to define the sampling parameters associated with summary statistics reported. If used in this position, the values only apply to data within the same analysis group."
+                },
+                {
+                  "record": "DTM",
+                  "min": 0,
+                  "max": 10,
+                  "description": "A segment specifying the date, and when relevant, the time of an activity identified by the date/time qualifier, e.g. date/time, test performed."
+                },
+                {
+                  "record": "FTX",
+                  "min": 0,
+                  "max": 10,
+                  "description": "A segment with free text information to give further clarification within Segment group 22: the Analysis Group."
+                },
+                {
+                  "group": "SG23",
+                  "title": "Segment group 23",
+                  "description": "A segment group of referencing documents relating to the Analysis Section and where necessary, their dates, e.g. Purchase order, shipment note.",
+                  "min": 0,
+                  "max": 10,
+                  "children": [
+                    {
+                      "record": "RFF",
+                      "min": 1,
+                      "max": 1,
+                      "description": "A segment identifying the referenced document by its number and where appropriate, a line number within that document."
+                    },
+                    {
+                      "record": "DTM",
+                      "min": 0,
+                      "max": 2,
+                      "description": "A segment specifying the date/time of the referenced document. The specified date should be in 'yymmdd' format, unless all parties agree that there is a functional requirement for an alternative format."
+                    }
+                  ]
+                },
+                {
+                  "group": "SG24",
+                  "title": "Segment group 24",
+                  "description": "A group of segments to allow measurement values or specification values to be specified along with their associated references and dates. The data element Measurement Application Qualifier (6311) indicates the type of the values.",
+                  "min": 0,
+                  "max": 999,
+                  "children": [
+                    {
+                      "record": "MEA",
+                      "min": 1,
+                      "max": 1,
+                      "description": "A segment to specify discrete values, other measurement results or specification values. These values may be specified as a range and may be qualified by the significance and/or the attribute codes."
+                    },
+                    {
+                      "record": "DTM",
+                      "min": 0,
+                      "max": 10,
+                      "description": "A segment specifying the date, and when relevant, the time of an activity identified by the date/time qualifier, e.g. test date/time."
+                    },
+                    {
+                      "group": "SG25",
+                      "title": "Segment group 25",
+                      "description": "A Segment group of referencing documents relating to the specifications and values and where necessary, their dates.",
+                      "min": 0,
+                      "max": 10,
+                      "children": [
+                        {
+                          "record": "RFF",
+                          "min": 1,
+                          "max": 1,
+                          "description": "A segment identifying the referenced document by its number and where appropriate, a line number within that document."
+                        },
+                        {
+                          "record": "DTM",
+                          "min": 0,
+                          "max": 2,
+                          "description": "A segment specifying the date/time of the referenced document. The specified date should be in 'yymmdd' format, unless all parties agree that there is a functional requirement for an alternative format."
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "group": "SG26",
+                  "title": "Segment group 26",
+                  "description": "A group of segments to provide the necessary information for summary statistics with any related references and dates.",
+                  "min": 0,
+                  "max": 100,
+                  "children": [
+                    {
+                      "record": "STA",
+                      "min": 1,
+                      "max": 1,
+                      "description": "A segment to specify the values required for statistics including codes to define the type of statistics and the measure unit employed."
+                    },
+                    {
+                      "record": "DTM",
+                      "min": 0,
+                      "max": 10,
+                      "description": "A segment specifying the date, and when relevant, the time of an activity identified by the date/time qualifier, e.g. time frame of statistical period."
+                    },
+                    {
+                      "group": "SG27",
+                      "title": "Segment group 27",
+                      "description": "A Segment group of referencing documents relating to the statistics and where necessary, their dates.",
+                      "min": 0,
+                      "max": 10,
+                      "children": [
+                        {
+                          "record": "RFF",
+                          "min": 1,
+                          "max": 1,
+                          "description": "A segment identifying the referenced document by its number and where appropriate, a line number within that document."
+                        },
+                        {
+                          "record": "DTM",
+                          "min": 0,
+                          "max": 2,
+                          "description": "A segment specifying the date/time of the referenced document. The specified date should be in 'yymmdd' format, unless all parties agree that there is a functional requirement for an alternative format."
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "group": "SG28",
+                  "title": "Segment group 28",
+                  "description": "A group of segments to provide details of the test methods, employed including any circumstances, test devices, references and dates.",
+                  "min": 0,
+                  "max": 100,
+                  "children": [
+                    {
+                      "record": "TEM",
+                      "min": 1,
+                      "max": 1,
+                      "description": "A segment to describe the nature of the test performed."
+                    },
+                    {
+                      "record": "MEA",
+                      "min": 0,
+                      "max": 100,
+                      "description": "A segment to provide the necessary values of the various circumstances related to the tests, e.g. temperature reading when test performed."
+                    },
+                    {
+                      "record": "DTM",
+                      "min": 0,
+                      "max": 10,
+                      "description": "A segment specifying the date, and when relevant, the time of an activity identified by the date/time qualifier."
+                    },
+                    {
+                      "group": "SG29",
+                      "title": "Segment group 29",
+                      "description": "A Segment group of referencing documents relating to the test method and where necessary, their dates.",
+                      "min": 0,
+                      "max": 10,
+                      "children": [
+                        {
+                          "record": "RFF",
+                          "min": 1,
+                          "max": 1,
+                          "description": "A segment identifying the referenced document by its number and where appropriate, a line number within that document."
+                        },
+                        {
+                          "record": "DTM",
+                          "min": 0,
+                          "max": 2,
+                          "description": "A segment specifying the date/time of the referenced document. The specified date should be in 'yymmdd' format, unless all parties agree that there is a functional requirement for an alternative format."
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "SG30",
+          "title": "Segment group 30",
+          "description": "A group of segments to allow process related quality data to be specified.",
+          "min": 0,
+          "max": 100,
+          "children": [
+            {
+              "record": "PRC",
+              "min": 1,
+              "max": 1,
+              "description": "A segment to specify the process/sub-process type and description to which the data is related."
+            },
+            {
+              "group": "SG31",
+              "title": "Segment group 31",
+              "description": "A group of segments identifying Names, Addresses and Locations relevant to the process.",
+              "min": 0,
+              "max": 10,
+              "children": [
+                {
+                  "record": "NAD",
+                  "min": 1,
+                  "max": 1,
+                  "description": "A segment identifying names and addresses of parties, in coded or clear form, and their function relevant for the process."
+                },
+                {
+                  "record": "LOC",
+                  "min": 0,
+                  "max": 5,
+                  "description": "A segment indicating more details regarding specific locations related to the party specified in the NAD- segment, e.g. internal site/building number."
+                }
+              ]
+            },
+            {
+              "group": "SG32",
+              "title": "Segment group 32",
+              "description": "A group of segments to be used to define a class of properties, the individual properties within that class and the related data (e.g. discrete values, statistical information, test methods). When this segment group is used, the data is directly related to the product specified.",
+              "min": 0,
+              "max": 200,
+              "children": [
+                {
+                  "record": "CCI",
+                  "min": 1,
+                  "max": 1,
+                  "description": "To specify the general class and/or the individual properties on which the Quality Data is being reported. Note: within the CCI-segment Property class, coded (7059) or Measurement dimension, coded (6313) or Characteristic identification (7037) must be present.\n\nIf Property class, coded (7059) AND Measurement dimension, coded (6313) are present, then Characteristic identification (7037) is not allowed.\n\nIf only Property class, coded is used within the CCI-segment, then the individual properties must be specified within the related STA/MEA-segments.\n\nThe data element Characteristic (7036) should only be used to enhance the meaning of the code value (e.g. if no specific code available and code value ZZ (mutually defined) is used then Description can be used to further describe the Product Characteristics.\n\nNB: The Class identification element in this segment is only used to specify the product characteristic class, e.g. Chemistry or Physical Dimensions."
+                },
+                {
+                  "record": "PSD",
+                  "min": 0,
+                  "max": 10,
+                  "description": "A segment to define the physical sample parameters associated with a test resulting in discrete measurements. If used in this position, the values only apply to data within the same analysis group."
+                },
+                {
+                  "record": "SPS",
+                  "min": 0,
+                  "max": 10,
+                  "description": "A segment to define the sampling parameters associated with summary statistics reported. If used in this position, the values only apply to data within the same analysis group."
+                },
+                {
+                  "record": "DTM",
+                  "min": 0,
+                  "max": 10,
+                  "description": "A segment specifying the date, and when relevant, the time of an activity identified by the date/time qualifier, e.g. date/time, test performed."
+                },
+                {
+                  "record": "FTX",
+                  "min": 0,
+                  "max": 10,
+                  "description": "A segment with free text information to give further clarification within Segment group 32: the Analysis Group."
+                },
+                {
+                  "group": "SG33",
+                  "title": "Segment group 33",
+                  "description": "A segment group of referencing documents relating to the Analysis Section and where necessary, their dates, e.g. Purchase order, shipment note.",
+                  "min": 0,
+                  "max": 10,
+                  "children": [
+                    {
+                      "record": "RFF",
+                      "min": 1,
+                      "max": 1,
+                      "description": "A segment identifying the referenced document by its number and where appropriate, a line number within that document."
+                    },
+                    {
+                      "record": "DTM",
+                      "min": 0,
+                      "max": 2,
+                      "description": "A segment specifying the date/time of the referenced document. The specified date should be in 'yymmdd' format, unless all parties agree that there is a functional requirement for an alternative format."
+                    }
+                  ]
+                },
+                {
+                  "group": "SG34",
+                  "title": "Segment group 34",
+                  "description": "A group of segments to allow measurement values or specification values to be specified along with their associated references and dates. The data element Measurement Application Qualifier (6311) indicates the type of the values.",
+                  "min": 0,
+                  "max": 999,
+                  "children": [
+                    {
+                      "record": "MEA",
+                      "min": 1,
+                      "max": 1,
+                      "description": "A segment to specify discrete values, other measurement results or specification values. These values may be specified as a range and may be qualified by the significance and/or the attribute codes."
+                    },
+                    {
+                      "record": "DTM",
+                      "min": 0,
+                      "max": 10,
+                      "description": "A segment specifying the date, and when relevant, the time of an activity identified by the date/time qualifier, e.g. test date/time."
+                    },
+                    {
+                      "group": "SG35",
+                      "title": "Segment group 35",
+                      "description": "A Segment group of referencing documents relating to the specifications and values and where necessary, their dates.",
+                      "min": 0,
+                      "max": 10,
+                      "children": [
+                        {
+                          "record": "RFF",
+                          "min": 1,
+                          "max": 1,
+                          "description": "A segment identifying the referenced document by its number and where appropriate, a line number within that document."
+                        },
+                        {
+                          "record": "DTM",
+                          "min": 0,
+                          "max": 2,
+                          "description": "A segment specifying the date/time of the referenced document. The specified date should be in 'yymmdd' format, unless all parties agree that there is a functional requirement for an alternative format."
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "group": "SG36",
+                  "title": "Segment group 36",
+                  "description": "A group of segments to provide the necessary information for summary statistics with any related references and dates.",
+                  "min": 0,
+                  "max": 100,
+                  "children": [
+                    {
+                      "record": "STA",
+                      "min": 1,
+                      "max": 1,
+                      "description": "A segment to specify the values required for statistics including codes to define the type of statistics and the measure unit employed."
+                    },
+                    {
+                      "record": "DTM",
+                      "min": 0,
+                      "max": 10,
+                      "description": "A segment specifying the date, and when relevant, the time of an activity identified by the date/time qualifier, e.g. time frame of statistical period."
+                    },
+                    {
+                      "group": "SG37",
+                      "title": "Segment group 37",
+                      "description": "A Segment group of referencing documents relating to the statistics and where necessary, their dates.",
+                      "min": 0,
+                      "max": 10,
+                      "children": [
+                        {
+                          "record": "RFF",
+                          "min": 1,
+                          "max": 1,
+                          "description": "A segment identifying the referenced document by its number and where appropriate, a line number within that document."
+                        },
+                        {
+                          "record": "DTM",
+                          "min": 0,
+                          "max": 2,
+                          "description": "A segment specifying the date/time of the referenced document. The specified date should be in 'yymmdd' format, unless all parties agree that there is a functional requirement for an alternative format."
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "group": "SG38",
+                  "title": "Segment group 38",
+                  "description": "A group of segments to provide details of the test methods, employed including any circumstances, test devices, references and dates.",
+                  "min": 0,
+                  "max": 100,
+                  "children": [
+                    {
+                      "record": "TEM",
+                      "min": 1,
+                      "max": 1,
+                      "description": "A segment to describe the nature of the test performed."
+                    },
+                    {
+                      "record": "MEA",
+                      "min": 0,
+                      "max": 100,
+                      "description": "A segment to provide the necessary values of the various circumstances related to the tests, e.g. temperature reading when test performed."
+                    },
+                    {
+                      "record": "DTM",
+                      "min": 0,
+                      "max": 10,
+                      "description": "A segment specifying the date, and when relevant, the time of an activity identified by the date/time qualifier."
+                    },
+                    {
+                      "group": "SG39",
+                      "title": "Segment group 39",
+                      "description": "A Segment group of referencing documents relating to the test method and where necessary, their dates.",
+                      "min": 0,
+                      "max": 10,
+                      "children": [
+                        {
+                          "record": "RFF",
+                          "min": 1,
+                          "max": 1,
+                          "description": "A segment identifying the referenced document by its number and where appropriate, a line number within that document."
+                        },
+                        {
+                          "record": "DTM",
+                          "min": 0,
+                          "max": 2,
+                          "description": "A segment specifying the date/time of the referenced document. The specified date should be in 'yymmdd' format, unless all parties agree that there is a functional requirement for an alternative format."
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "record": "UNT",
+      "min": 1,
+      "max": 1,
+      "description": "A service segment ending a message, giving the total number of segments in the message and the control reference number of the message."
+    }
+  ],
+  "records": {
+    "UNH": {
+      "title": "Message Header",
+      "description": "To head, identify and specify a Message",
+      "fields": [
+        {
+          "id": "0062",
+          "title": "Message reference number",
+          "description": "A sender's unique message reference",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        },
+        {
+          "id": "S009",
+          "title": "Message identifier",
+          "req": true,
+          "composite": [
+            {
+              "id": "0065",
+              "title": "Message type identifier",
+              "description": "Code identifying a type of message and assigned by its controlling agency.",
+              "req": true,
+              "type": "AN",
+              "max": 6,
+              "codes": "edifact_0065"
+            },
+            {
+              "id": "0052",
+              "title": "Message version number",
+              "description": "Version number of the message type. If UNG is used, 0052 shall be identical",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "0054",
+              "title": "Message release number",
+              "description": "Release number within current version number",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "0051",
+              "title": "Controlling agency",
+              "description": "Code identifying the agency controlling the specification, maintenance and publication of the message type.",
+              "req": true,
+              "type": "AN",
+              "max": 2,
+              "codes": "edifact_0051"
+            },
+            {
+              "id": "0057",
+              "title": "Association assigned code",
+              "description": "Code, assigned by the association responsible for the design and maintenance of the message type concerned, which further identifies the message.",
+              "type": "AN",
+              "max": 6,
+              "codes": "edifact_0057"
+            }
+          ]
+        },
+        {
+          "id": "0068",
+          "title": "Common access reference",
+          "description": "Key to relate all subsequent transfers of data to the same business case of file. Within the 35 characters the IA may specify component elements",
+          "type": "AN",
+          "max": 35
+        },
+        {
+          "id": "S010",
+          "title": "Status of the transfer",
+          "composite": [
+            {
+              "id": "0070",
+              "title": "Sequence of transfers",
+              "description": "Starts at 1 and is incremented by 1 for each transfer",
+              "req": true,
+              "type": "R",
+              "max": 2
+            },
+            {
+              "id": "0073",
+              "title": "First/last sequence message transfer indication",
+              "description": "Indication used for the first and last message in a sequence of the same type of message relating to the same topic.",
+              "type": "A",
+              "min": 1,
+              "max": 1,
+              "codes": "edifact_0073"
+            }
+          ]
+        }
+      ]
+    },
+    "BGM": {
+      "title": "Beginning of message",
+      "description": "To indicate the type and function of a message and to transmit the identifying number.",
+      "fields": [
+        {
+          "id": "C002",
+          "title": "Document/message name",
+          "description": "Identification of a type of document/message by code or name. Code preferred.",
+          "composite": [
+            {
+              "id": "1001",
+              "title": "Document/message name, coded",
+              "description": "Document/message identifier expressed in code.",
+              "notes": "Users should note that code values marked as additions or changes are included pending approval by the 1001 Maintenance Agency and may be disapproved or changed. The results of this review will be reflected in a future version of the draft directory.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1001"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "1000",
+              "title": "Document/message name",
+              "description": "Plain language identifier specifying the function of a document/message.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "1004",
+          "title": "Document/message number",
+          "description": "Reference number assigned to the document/message by the issuer.",
+          "type": "AN",
+          "max": 35
+        },
+        {
+          "id": "1225",
+          "title": "Message function, coded",
+          "description": "Code indicating the function of the message.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_1225"
+        },
+        {
+          "id": "4343",
+          "title": "Response type, coded",
+          "description": "Code specifying the type of acknowledgement required or transmitted.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4343"
+        }
+      ]
+    },
+    "DTM": {
+      "title": "Date/time/period",
+      "description": "To specify date, and/or time, or period.",
+      "fields": [
+        {
+          "id": "C507",
+          "title": "Date/time/period",
+          "description": "Date and/or time, or period relevant to the specified date/time/period type.",
+          "req": true,
+          "composite": [
+            {
+              "id": "2005",
+              "title": "Date/time/period qualifier",
+              "description": "Code giving specific meaning to a date, time or period.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_2005"
+            },
+            {
+              "id": "2380",
+              "title": "Date/time/period",
+              "description": "The value of a date, a date and time, a time or of a period in a specified representation.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "2379",
+              "title": "Date/time/period format qualifier",
+              "description": "Specification of the representation of a date, a date and time or of a period.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_2379"
+            }
+          ]
+        }
+      ]
+    },
+    "IMD": {
+      "title": "Item description",
+      "description": "To describe an item in either an industry or free format.",
+      "fields": [
+        {
+          "id": "7077",
+          "title": "Item description type, coded",
+          "description": "Code indicating the format of a description.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_7077"
+        },
+        {
+          "id": "7081",
+          "title": "Item characteristic, coded",
+          "description": "Code specifying the item characteristic being described.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_7081"
+        },
+        {
+          "id": "C273",
+          "title": "Item description",
+          "description": "Description of an item.",
+          "composite": [
+            {
+              "id": "7009",
+              "title": "Item description identification",
+              "description": "Code from an industry code list which provides specific data about a product characteristic.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 17
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "7008",
+              "title": "Item description",
+              "description": "Plain language description of articles or products.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7008_2",
+              "title": "Item description",
+              "description": "Plain language description of articles or products.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3453",
+              "title": "Language, coded",
+              "description": "Code of language (ISO 639-1988).",
+              "notes": "Use ISO 639-1988.",
+              "type": "AN",
+              "max": 3
+            }
+          ]
+        },
+        {
+          "id": "7383",
+          "title": "Surface/layer indicator, coded",
+          "description": "Code indicating the surface or layer of a product that is being described.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_7383"
+        }
+      ]
+    },
+    "MEA": {
+      "title": "Measurements",
+      "description": "To specify physical measurements, including dimension tolerances, weights and counts.",
+      "fields": [
+        {
+          "id": "6311",
+          "title": "Measurement application qualifier",
+          "description": "Specification of the application of the physical measurement used.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_6311"
+        },
+        {
+          "id": "C502",
+          "title": "Measurement details",
+          "description": "Identification of measurement type.",
+          "composite": [
+            {
+              "id": "6313",
+              "title": "Measurement dimension, coded",
+              "description": "Specification of the type of dimension to be measured.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6313"
+            },
+            {
+              "id": "6321",
+              "title": "Measurement significance, coded",
+              "description": "Code specifying the significance of a measurement value.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6321"
+            },
+            {
+              "id": "6155",
+              "title": "Measurement attribute, coded",
+              "description": "Code used to specify non-discrete measurement values.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6155"
+            },
+            {
+              "id": "6154",
+              "title": "Measurement attribute",
+              "description": "To specify non-discrete measurement values.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "C174",
+          "title": "Value/range",
+          "description": "Measurement value and relevant minimum and maximum tolerances in that order.",
+          "composite": [
+            {
+              "id": "6411",
+              "title": "Measure unit qualifier",
+              "description": "Indication of the unit of measurement in which weight (mass), capacity, length, area, volume or other quantity is expressed.",
+              "notes": "See UN/ECE Recommendation 20.",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "6314",
+              "title": "Measurement value",
+              "description": "Value of the measured unit.",
+              "type": "R",
+              "max": 18
+            },
+            {
+              "id": "6162",
+              "title": "Range minimum",
+              "description": "Minimum of a range.",
+              "type": "R",
+              "max": 18
+            },
+            {
+              "id": "6152",
+              "title": "Range maximum",
+              "description": "Maximum of a range.",
+              "type": "R",
+              "max": 18
+            },
+            {
+              "id": "6432",
+              "title": "Significant digits",
+              "description": "To specify the number of significant digits.",
+              "type": "R",
+              "max": 2
+            }
+          ]
+        },
+        {
+          "id": "7383",
+          "title": "Surface/layer indicator, coded",
+          "description": "Code indicating the surface or layer of a product that is being described.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_7383"
+        }
+      ]
+    },
+    "FTX": {
+      "title": "Free text",
+      "description": "To provide free form or coded text information.",
+      "fields": [
+        {
+          "id": "4451",
+          "title": "Text subject qualifier",
+          "description": "Code specifying subject of a free text.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4451"
+        },
+        {
+          "id": "4453",
+          "title": "Text function, coded",
+          "description": "Code specifying how to handle the text.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4453"
+        },
+        {
+          "id": "C107",
+          "title": "Text reference",
+          "description": "Coded reference to a standard text and its source.",
+          "composite": [
+            {
+              "id": "4441",
+              "title": "Free text, coded",
+              "description": "Free text in coded form.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        },
+        {
+          "id": "C108",
+          "title": "Text literal",
+          "description": "Free text; one to five lines.",
+          "composite": [
+            {
+              "id": "4440",
+              "title": "Free text",
+              "description": "Free text field available to the message sender for information.",
+              "req": true,
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "4440_2",
+              "title": "Free text",
+              "description": "Free text field available to the message sender for information.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "4440_3",
+              "title": "Free text",
+              "description": "Free text field available to the message sender for information.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "4440_4",
+              "title": "Free text",
+              "description": "Free text field available to the message sender for information.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "4440_5",
+              "title": "Free text",
+              "description": "Free text field available to the message sender for information.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "3453",
+          "title": "Language, coded",
+          "description": "Code of language (ISO 639-1988).",
+          "notes": "Use ISO 639-1988.",
+          "type": "AN",
+          "max": 3
+        }
+      ]
+    },
+    "RFF": {
+      "title": "Reference",
+      "description": "To specify a reference.",
+      "fields": [
+        {
+          "id": "C506",
+          "title": "Reference",
+          "description": "Identification of a reference.",
+          "req": true,
+          "composite": [
+            {
+              "id": "1153",
+              "title": "Reference qualifier",
+              "description": "Code giving specific meaning to a reference segment or a reference number.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1153"
+            },
+            {
+              "id": "1154",
+              "title": "Reference number",
+              "description": "Identification number the nature and function of which can be qualified by an entry in data element 1153 Reference qualifier.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "1156",
+              "title": "Line number",
+              "description": "Number of the line in the document/message referenced in 1154 Reference number.",
+              "type": "AN",
+              "max": 6
+            },
+            {
+              "id": "4000",
+              "title": "Reference version number",
+              "description": "To uniquely identify a reference by its revision number.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "NAD": {
+      "title": "Name and address",
+      "description": "To specify the name/address and their related function, either by CO82 only and/or unstructured by CO58 or structured by CO80 thru 3207.",
+      "fields": [
+        {
+          "id": "3035",
+          "title": "Party qualifier",
+          "description": "Code giving specific meaning to a party.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3035"
+        },
+        {
+          "id": "C082",
+          "title": "Party identification details",
+          "description": "Identification of a transaction party by code.",
+          "composite": [
+            {
+              "id": "3039",
+              "title": "Party id. identification",
+              "description": "Code identifying a party involved in a transaction.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        },
+        {
+          "id": "C058",
+          "title": "Name and address",
+          "description": "Unstructured name and address: one to five lines.",
+          "composite": [
+            {
+              "id": "3124",
+              "title": "Name and address line",
+              "description": "Free form name and address description.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3124_2",
+              "title": "Name and address line",
+              "description": "Free form name and address description.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3124_3",
+              "title": "Name and address line",
+              "description": "Free form name and address description.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3124_4",
+              "title": "Name and address line",
+              "description": "Free form name and address description.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3124_5",
+              "title": "Name and address line",
+              "description": "Free form name and address description.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C080",
+          "title": "Party name",
+          "description": "Identification of a transaction party by name, one to five lines. Party name may be formatted.",
+          "composite": [
+            {
+              "id": "3036",
+              "title": "Party name",
+              "description": "Name of a party involved in a transaction.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3036_2",
+              "title": "Party name",
+              "description": "Name of a party involved in a transaction.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3036_3",
+              "title": "Party name",
+              "description": "Name of a party involved in a transaction.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3036_4",
+              "title": "Party name",
+              "description": "Name of a party involved in a transaction.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3036_5",
+              "title": "Party name",
+              "description": "Name of a party involved in a transaction.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3045",
+              "title": "Party name format, coded",
+              "description": "Specification of the representation of a party name.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3045"
+            }
+          ]
+        },
+        {
+          "id": "C059",
+          "title": "Street",
+          "description": "Street address and/or PO Box number in a structured address: one to three lines.",
+          "composite": [
+            {
+              "id": "3042",
+              "title": "Street and number/p.o. box",
+              "description": "Street and number in plain language, or Post Office Box No.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3042_2",
+              "title": "Street and number/p.o. box",
+              "description": "Street and number in plain language, or Post Office Box No.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3042_3",
+              "title": "Street and number/p.o. box",
+              "description": "Street and number in plain language, or Post Office Box No.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3042_4",
+              "title": "Street and number/p.o. box",
+              "description": "Street and number in plain language, or Post Office Box No.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "3164",
+          "title": "City name",
+          "description": "Name of a city (a town, a village) for addressing purposes.",
+          "type": "AN",
+          "max": 35
+        },
+        {
+          "id": "3229",
+          "title": "Country sub-entity identification",
+          "description": "Identification of the name of sub-entities (state, province) defined by appropriate governmental agencies.",
+          "notes": "Use code defined by appropriate national authority.",
+          "type": "AN",
+          "max": 9
+        },
+        {
+          "id": "3251",
+          "title": "Postcode identification",
+          "description": "Code defining postal zones or addresses.",
+          "notes": "Use code defined by appropriate national authority.",
+          "type": "AN",
+          "max": 9
+        },
+        {
+          "id": "3207",
+          "title": "Country, coded",
+          "description": "Identification of the name of a country or other geographical entity as specified in ISO 3166.",
+          "notes": "Use ISO 3166 two alpha country code.",
+          "type": "AN",
+          "max": 3
+        }
+      ]
+    },
+    "LOC": {
+      "title": "Place/location identification",
+      "description": "To identify a country/place/location/related location one/related location two.",
+      "fields": [
+        {
+          "id": "3227",
+          "title": "Place/location qualifier",
+          "description": "Code identifying the function of a location.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3227"
+        },
+        {
+          "id": "C517",
+          "title": "Location identification",
+          "description": "Identification of a location by code or name.",
+          "composite": [
+            {
+              "id": "3225",
+              "title": "Place/location identification",
+              "description": "Identification of the name of place/location, other than 3164 City name.",
+              "notes": "Use UN/ECE Recommendation No. 16: UNLOCODE. If not applicable, use appropriate code set in combination with 1131/3055.",
+              "type": "AN",
+              "max": 25
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3224",
+              "title": "Place/location",
+              "description": "Name of place/location, other than 3164 City name.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "C519",
+          "title": "Related location one identification",
+          "description": "Identification the first related location by code or name.",
+          "composite": [
+            {
+              "id": "3223",
+              "title": "Related place/location one identification",
+              "description": "Specification of the first related place/location by code.",
+              "notes": "Use UN/ECE Recommendation No. 16: UNLOCODE. If not applicable, use appropriate code set in combination with 1131/3055.",
+              "type": "AN",
+              "max": 25
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3222",
+              "title": "Related place/location one",
+              "description": "Specification of the first related place/location by name.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "C553",
+          "title": "Related location two identification",
+          "description": "Identification of second related location by code or name.",
+          "composite": [
+            {
+              "id": "3233",
+              "title": "Related place/location two identification",
+              "description": "Specification of a second related place/location by code.",
+              "notes": "Use UN/ECE Recommendation No. 16: UNLOCODE. If not applicable, use appropriate code set in combination with 1131/3055.",
+              "type": "AN",
+              "max": 25
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3232",
+              "title": "Related place/location two",
+              "description": "Specification of a second related place/location by name.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "5479",
+          "title": "Relation, coded",
+          "description": "To specify the relationship between two or more items.",
+          "notes": "Code values to be provided.",
+          "type": "AN",
+          "max": 3
+        }
+      ]
+    },
+    "CTA": {
+      "title": "Contact information",
+      "description": "To identify a person or a department to whom communication should be directed.",
+      "fields": [
+        {
+          "id": "3139",
+          "title": "Contact function, coded",
+          "description": "Code specifying the function of a contact (e.g. department or person).",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3139"
+        },
+        {
+          "id": "C056",
+          "title": "Department or employee details",
+          "description": "Code and/or name of a department or employee. Code preferred.",
+          "composite": [
+            {
+              "id": "3413",
+              "title": "Department or employee identification",
+              "description": "Internal identification code.",
+              "notes": "Code specified by organisation concerned.",
+              "type": "AN",
+              "max": 17
+            },
+            {
+              "id": "3412",
+              "title": "Department or employee",
+              "description": "The department or person within an organizational entity.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "COM": {
+      "title": "Communication contact",
+      "description": "To identify a communication number of a department or a person to whom communication should be directed.",
+      "fields": [
+        {
+          "id": "C076",
+          "title": "Communication contact",
+          "description": "Communication number of a department or employee in a specified channel.",
+          "req": true,
+          "composite": [
+            {
+              "id": "3148",
+              "title": "Communication number",
+              "description": "The communication number.",
+              "req": true,
+              "type": "AN",
+              "max": 512
+            },
+            {
+              "id": "3155",
+              "title": "Communication channel qualifier",
+              "description": "Code identifying the type of communication channel being used.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3155"
+            }
+          ]
+        }
+      ]
+    },
+    "LIN": {
+      "title": "Line item",
+      "description": "To identify a line item and configuration.",
+      "fields": [
+        {
+          "id": "1082",
+          "title": "Line item number",
+          "description": "Serial number designating each separate item within a series of articles.",
+          "type": "R",
+          "max": 6
+        },
+        {
+          "id": "1229",
+          "title": "Action request/notification, coded",
+          "description": "Code specifying the action to be taken or already taken.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_1229"
+        },
+        {
+          "id": "C212",
+          "title": "Item number identification",
+          "description": "Goods identification for a specified source.",
+          "composite": [
+            {
+              "id": "7140",
+              "title": "Item number",
+              "description": "A number allocated to a group or item.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7143",
+              "title": "Item number type, coded",
+              "description": "Identification of the type of item number.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7143"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        },
+        {
+          "id": "C829",
+          "title": "Sub-line information",
+          "description": "To provide an indication that a segment or segment group is used to contain sub-line or sub-line item information and to optionally enable the sub-line to be identified.",
+          "composite": [
+            {
+              "id": "5495",
+              "title": "Sub-line indicator, coded",
+              "description": "Indication that the segment and/or segment group is used for sub-line item information.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_5495"
+            },
+            {
+              "id": "1082",
+              "title": "Line item number",
+              "description": "Serial number designating each separate item within a series of articles.",
+              "type": "R",
+              "max": 6
+            }
+          ]
+        },
+        {
+          "id": "1222",
+          "title": "Configuration level",
+          "description": "Number indicating the level of an object which is in a hierarchy.",
+          "type": "R",
+          "max": 2
+        },
+        {
+          "id": "7083",
+          "title": "Configuration, coded",
+          "description": "Code indicating the status of the sub-line item in the configuration.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_7083"
+        }
+      ]
+    },
+    "PIA": {
+      "title": "Additional product id",
+      "description": "To specify additional or substitutional item identification codes.",
+      "fields": [
+        {
+          "id": "4347",
+          "title": "Product id. function qualifier",
+          "description": "Indication of the function of the product code.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4347"
+        },
+        {
+          "id": "C212",
+          "title": "Item number identification",
+          "description": "Goods identification for a specified source.",
+          "req": true,
+          "composite": [
+            {
+              "id": "7140",
+              "title": "Item number",
+              "description": "A number allocated to a group or item.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7143",
+              "title": "Item number type, coded",
+              "description": "Identification of the type of item number.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7143"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        },
+        {
+          "id": "C212_2",
+          "title": "Item number identification",
+          "description": "Goods identification for a specified source.",
+          "composite": [
+            {
+              "id": "7140",
+              "title": "Item number",
+              "description": "A number allocated to a group or item.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7143",
+              "title": "Item number type, coded",
+              "description": "Identification of the type of item number.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7143"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        },
+        {
+          "id": "C212_3",
+          "title": "Item number identification",
+          "description": "Goods identification for a specified source.",
+          "composite": [
+            {
+              "id": "7140",
+              "title": "Item number",
+              "description": "A number allocated to a group or item.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7143",
+              "title": "Item number type, coded",
+              "description": "Identification of the type of item number.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7143"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        },
+        {
+          "id": "C212_4",
+          "title": "Item number identification",
+          "description": "Goods identification for a specified source.",
+          "composite": [
+            {
+              "id": "7140",
+              "title": "Item number",
+              "description": "A number allocated to a group or item.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7143",
+              "title": "Item number type, coded",
+              "description": "Identification of the type of item number.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7143"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        },
+        {
+          "id": "C212_5",
+          "title": "Item number identification",
+          "description": "Goods identification for a specified source.",
+          "composite": [
+            {
+              "id": "7140",
+              "title": "Item number",
+              "description": "A number allocated to a group or item.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7143",
+              "title": "Item number type, coded",
+              "description": "Identification of the type of item number.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7143"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        }
+      ]
+    },
+    "PSD": {
+      "title": "Physical sample description",
+      "description": "To define the physical sample parameters associated with a test, resulting in discrete measurements.",
+      "fields": [
+        {
+          "id": "4407",
+          "title": "Sample process status, coded",
+          "description": "Code specifying the stage in the product development cycle at which the specimen was selected for testing.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4407"
+        },
+        {
+          "id": "7039",
+          "title": "Sample selection method, coded",
+          "description": "Code denoting the method of selecting the test specimen.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_7039"
+        },
+        {
+          "id": "C526",
+          "title": "Frequency details",
+          "description": "Number of samples collected per specified unit of measure.",
+          "composite": [
+            {
+              "id": "6071",
+              "title": "Frequency qualifier",
+              "description": "Indication of the application of a frequency.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6071"
+            },
+            {
+              "id": "6072",
+              "title": "Frequency value",
+              "description": "A value indicating a repetitive occurrence.",
+              "type": "R",
+              "max": 9
+            },
+            {
+              "id": "6411",
+              "title": "Measure unit qualifier",
+              "description": "Indication of the unit of measurement in which weight (mass), capacity, length, area, volume or other quantity is expressed.",
+              "notes": "See UN/ECE Recommendation 20.",
+              "type": "AN",
+              "max": 3
+            }
+          ]
+        },
+        {
+          "id": "7045",
+          "title": "Sample description, coded",
+          "description": "Code describing the state of the specimen.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_7045"
+        },
+        {
+          "id": "7047",
+          "title": "Sample direction, coded",
+          "description": "Code specifying the direction in which the sample was taken.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_7047"
+        },
+        {
+          "id": "C514",
+          "title": "Sample location details",
+          "description": "Identification of location within the specimen, from which the sample was taken.",
+          "composite": [
+            {
+              "id": "3237",
+              "title": "Sample location, coded",
+              "description": "Code specifying the location, within the specimen, from which the sample was taken.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3237"
+            },
+            {
+              "id": "3236",
+              "title": "Sample location",
+              "description": "Free form description of the location within the specimen, from which the sample was taken.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C514_2",
+          "title": "Sample location details",
+          "description": "Identification of location within the specimen, from which the sample was taken.",
+          "composite": [
+            {
+              "id": "3237",
+              "title": "Sample location, coded",
+              "description": "Code specifying the location, within the specimen, from which the sample was taken.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3237"
+            },
+            {
+              "id": "3236",
+              "title": "Sample location",
+              "description": "Free form description of the location within the specimen, from which the sample was taken.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C514_3",
+          "title": "Sample location details",
+          "description": "Identification of location within the specimen, from which the sample was taken.",
+          "composite": [
+            {
+              "id": "3237",
+              "title": "Sample location, coded",
+              "description": "Code specifying the location, within the specimen, from which the sample was taken.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3237"
+            },
+            {
+              "id": "3236",
+              "title": "Sample location",
+              "description": "Free form description of the location within the specimen, from which the sample was taken.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "SPS": {
+      "title": "Sampling parameters for summary statistics",
+      "description": "To define the sampling parameters associated with summary statistics reported.",
+      "fields": [
+        {
+          "id": "C526",
+          "title": "Frequency details",
+          "description": "Number of samples collected per specified unit of measure.",
+          "composite": [
+            {
+              "id": "6071",
+              "title": "Frequency qualifier",
+              "description": "Indication of the application of a frequency.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6071"
+            },
+            {
+              "id": "6072",
+              "title": "Frequency value",
+              "description": "A value indicating a repetitive occurrence.",
+              "type": "R",
+              "max": 9
+            },
+            {
+              "id": "6411",
+              "title": "Measure unit qualifier",
+              "description": "Indication of the unit of measurement in which weight (mass), capacity, length, area, volume or other quantity is expressed.",
+              "notes": "See UN/ECE Recommendation 20.",
+              "type": "AN",
+              "max": 3
+            }
+          ]
+        },
+        {
+          "id": "6074",
+          "title": "Confidence limit",
+          "description": "A percent value expressing the confidence that a true value falls within a certain confidence interval.",
+          "type": "R",
+          "max": 6
+        },
+        {
+          "id": "C512",
+          "title": "Size details",
+          "description": "Information about the number of observations.",
+          "composite": [
+            {
+              "id": "6173",
+              "title": "Size qualifier",
+              "description": "Indication of the type or application of a size.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6173"
+            },
+            {
+              "id": "6174",
+              "title": "Size",
+              "description": "A specified magnitude.",
+              "type": "R",
+              "max": 15
+            }
+          ]
+        },
+        {
+          "id": "C512_2",
+          "title": "Size details",
+          "description": "Information about the number of observations.",
+          "composite": [
+            {
+              "id": "6173",
+              "title": "Size qualifier",
+              "description": "Indication of the type or application of a size.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6173"
+            },
+            {
+              "id": "6174",
+              "title": "Size",
+              "description": "A specified magnitude.",
+              "type": "R",
+              "max": 15
+            }
+          ]
+        },
+        {
+          "id": "C512_3",
+          "title": "Size details",
+          "description": "Information about the number of observations.",
+          "composite": [
+            {
+              "id": "6173",
+              "title": "Size qualifier",
+              "description": "Indication of the type or application of a size.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6173"
+            },
+            {
+              "id": "6174",
+              "title": "Size",
+              "description": "A specified magnitude.",
+              "type": "R",
+              "max": 15
+            }
+          ]
+        },
+        {
+          "id": "C512_4",
+          "title": "Size details",
+          "description": "Information about the number of observations.",
+          "composite": [
+            {
+              "id": "6173",
+              "title": "Size qualifier",
+              "description": "Indication of the type or application of a size.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6173"
+            },
+            {
+              "id": "6174",
+              "title": "Size",
+              "description": "A specified magnitude.",
+              "type": "R",
+              "max": 15
+            }
+          ]
+        },
+        {
+          "id": "C512_5",
+          "title": "Size details",
+          "description": "Information about the number of observations.",
+          "composite": [
+            {
+              "id": "6173",
+              "title": "Size qualifier",
+              "description": "Indication of the type or application of a size.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6173"
+            },
+            {
+              "id": "6174",
+              "title": "Size",
+              "description": "A specified magnitude.",
+              "type": "R",
+              "max": 15
+            }
+          ]
+        }
+      ]
+    },
+    "QTY": {
+      "title": "Quantity",
+      "description": "To specify a pertinent quantity.",
+      "fields": [
+        {
+          "id": "C186",
+          "title": "Quantity details",
+          "description": "Quantity information in a transaction, qualified when relevant.",
+          "req": true,
+          "composite": [
+            {
+              "id": "6063",
+              "title": "Quantity qualifier",
+              "description": "Code giving specific meaning to a quantity.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6063"
+            },
+            {
+              "id": "6060",
+              "title": "Quantity",
+              "description": "Numeric value of a quantity.",
+              "req": true,
+              "type": "R",
+              "max": 15
+            },
+            {
+              "id": "6411",
+              "title": "Measure unit qualifier",
+              "description": "Indication of the unit of measurement in which weight (mass), capacity, length, area, volume or other quantity is expressed.",
+              "notes": "See UN/ECE Recommendation 20.",
+              "type": "AN",
+              "max": 3
+            }
+          ]
+        }
+      ]
+    },
+    "TEM": {
+      "title": "Test method",
+      "description": "To describe the nature of the test performed.",
+      "fields": [
+        {
+          "id": "C244",
+          "title": "Test method",
+          "description": "Specification of the test method employed.",
+          "composite": [
+            {
+              "id": "4415",
+              "title": "Test method identification",
+              "description": "Code to specify the test method employed.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 17
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "4416",
+              "title": "Test description",
+              "description": "Free form description of the test method and procedure.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "4419",
+          "title": "Test route of administering, coded",
+          "description": "Code specifying the method of administering the test, e.g. oral, inhalation.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4419"
+        },
+        {
+          "id": "3077",
+          "title": "Test media, coded",
+          "description": "Code specifying the medium on which the test was applied, e.g. animal, human.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3077"
+        },
+        {
+          "id": "6311",
+          "title": "Measurement application qualifier",
+          "description": "Specification of the application of the physical measurement used.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_6311"
+        },
+        {
+          "id": "7188",
+          "title": "Test revision number",
+          "description": "Definition of the revision or of the change level of the specified test method employed.",
+          "type": "AN",
+          "max": 30
+        },
+        {
+          "id": "C515",
+          "title": "Test reason",
+          "description": "To identify the reason for the test as specified.",
+          "composite": [
+            {
+              "id": "4425",
+              "title": "Test reason identification",
+              "description": "Reason for performing a test by code.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 17
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "4424",
+              "title": "Test reason",
+              "description": "Reason for performing a test by name.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "CCI": {
+      "title": "Characteristic/class id",
+      "description": "To identify and describe a specific characteristic.",
+      "fields": [
+        {
+          "id": "7059",
+          "title": "Property class, coded",
+          "description": "Specification of the type of class.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_7059"
+        },
+        {
+          "id": "C502",
+          "title": "Measurement details",
+          "description": "Identification of measurement type.",
+          "composite": [
+            {
+              "id": "6313",
+              "title": "Measurement dimension, coded",
+              "description": "Specification of the type of dimension to be measured.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6313"
+            },
+            {
+              "id": "6321",
+              "title": "Measurement significance, coded",
+              "description": "Code specifying the significance of a measurement value.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6321"
+            },
+            {
+              "id": "6155",
+              "title": "Measurement attribute, coded",
+              "description": "Code used to specify non-discrete measurement values.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6155"
+            },
+            {
+              "id": "6154",
+              "title": "Measurement attribute",
+              "description": "To specify non-discrete measurement values.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "C240",
+          "title": "Product characteristic",
+          "description": "Specific product characteristic data.",
+          "composite": [
+            {
+              "id": "7037",
+              "title": "Characteristic identification",
+              "description": "A code from an industry code list which provides specific data about a product characteristic.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "req": true,
+              "type": "AN",
+              "max": 17
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "7036",
+              "title": "Characteristic",
+              "description": "Free form description of the product characteristic.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7036_2",
+              "title": "Characteristic",
+              "description": "Free form description of the product characteristic.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "STA": {
+      "title": "Statistics",
+      "description": "To transmit summary statistics related to a specified collection of test result values.",
+      "fields": [
+        {
+          "id": "6331",
+          "title": "Statistic type, coded",
+          "description": "Specification of the specific statistic being reported.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_6331"
+        },
+        {
+          "id": "C527",
+          "title": "Statistical details",
+          "description": "Specifications related to statistical measurements.",
+          "composite": [
+            {
+              "id": "6314",
+              "title": "Measurement value",
+              "description": "Value of the measured unit.",
+              "type": "R",
+              "max": 18
+            },
+            {
+              "id": "6411",
+              "title": "Measure unit qualifier",
+              "description": "Indication of the unit of measurement in which weight (mass), capacity, length, area, volume or other quantity is expressed.",
+              "notes": "See UN/ECE Recommendation 20.",
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "6313",
+              "title": "Measurement dimension, coded",
+              "description": "Specification of the type of dimension to be measured.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6313"
+            },
+            {
+              "id": "6321",
+              "title": "Measurement significance, coded",
+              "description": "Code specifying the significance of a measurement value.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6321"
+            }
+          ]
+        }
+      ]
+    },
+    "GIN": {
+      "title": "Goods identity number",
+      "description": "To give specific identification numbers, either as single numbers or ranges.",
+      "fields": [
+        {
+          "id": "7405",
+          "title": "Identity number qualifier",
+          "description": "Code specifying the type/source of identity number.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_7405"
+        },
+        {
+          "id": "C208",
+          "title": "Identity number range",
+          "description": "Goods item identification numbers, start and end of consecutively numbered range.",
+          "req": true,
+          "composite": [
+            {
+              "id": "7402",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7402_2",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C208_2",
+          "title": "Identity number range",
+          "description": "Goods item identification numbers, start and end of consecutively numbered range.",
+          "composite": [
+            {
+              "id": "7402",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7402_2",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C208_3",
+          "title": "Identity number range",
+          "description": "Goods item identification numbers, start and end of consecutively numbered range.",
+          "composite": [
+            {
+              "id": "7402",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7402_2",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C208_4",
+          "title": "Identity number range",
+          "description": "Goods item identification numbers, start and end of consecutively numbered range.",
+          "composite": [
+            {
+              "id": "7402",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7402_2",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C208_5",
+          "title": "Identity number range",
+          "description": "Goods item identification numbers, start and end of consecutively numbered range.",
+          "composite": [
+            {
+              "id": "7402",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7402_2",
+              "title": "Identity number",
+              "description": "A value given to an object for identification purposes.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "PRC": {
+      "title": "Process identification",
+      "description": "To identify a process.",
+      "fields": [
+        {
+          "id": "C242",
+          "title": "Process type and description",
+          "description": "Identification of process type and description.",
+          "req": true,
+          "composite": [
+            {
+              "id": "7187",
+              "title": "Process type identification",
+              "description": "Specification of a process or subprocess.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "req": true,
+              "type": "AN",
+              "max": 17,
+              "codes": "edifact_7187"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "7186",
+              "title": "Process type",
+              "description": "Free form description of a process.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "7186_2",
+              "title": "Process type",
+              "description": "Free form description of a process.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "UNT": {
+      "title": "Message Trailer",
+      "description": "To end and check the completeness of a Message",
+      "fields": [
+        {
+          "id": "0074",
+          "title": "Number of segments in the message",
+          "description": "Control count including UNH and UNT",
+          "req": true,
+          "type": "R",
+          "max": 6
+        },
+        {
+          "id": "0062",
+          "title": "Message reference number",
+          "description": "Shall be identical to 0062 in UNH",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        }
+      ]
+    }
+  }
+}

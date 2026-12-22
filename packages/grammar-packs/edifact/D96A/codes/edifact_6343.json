@@ -1,0 +1,58 @@
+{
+  "code": "edifact_6343",
+  "name": "Currency qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Customs valuation currency"
+    },
+    "2": {
+      "meaning": "Insurance currency"
+    },
+    "3": {
+      "meaning": "Home currency"
+    },
+    "4": {
+      "meaning": "Invoicing currency"
+    },
+    "5": {
+      "meaning": "Account currency"
+    },
+    "6": {
+      "meaning": "Reference currency"
+    },
+    "7": {
+      "meaning": "Target currency"
+    },
+    "8": {
+      "meaning": "Price list currency"
+    },
+    "9": {
+      "meaning": "Order currency"
+    },
+    "10": {
+      "meaning": "Pricing currency"
+    },
+    "11": {
+      "meaning": "Payment currency"
+    },
+    "12": {
+      "meaning": "Quotation currency"
+    },
+    "13": {
+      "meaning": "Recipient local currency"
+    },
+    "14": {
+      "meaning": "Supplier currency"
+    },
+    "15": {
+      "meaning": "Sender local currency"
+    },
+    "16": {
+      "meaning": "Tariff currency"
+    },
+    "17": {
+      "meaning": "Charge calculation currency"
+    }
+  }
+}

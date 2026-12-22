@@ -1,0 +1,34 @@
+{
+  "code": "edifact_7495",
+  "name": "Identification qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Value list"
+    },
+    "2": {
+      "meaning": "Name value in list"
+    },
+    "3": {
+      "meaning": "Footnote"
+    },
+    "4": {
+      "meaning": "Code value"
+    },
+    "5": {
+      "meaning": "Data set structure"
+    },
+    "6": {
+      "meaning": "Statistical concept"
+    },
+    "7": {
+      "meaning": "Array segment presentation"
+    },
+    "8": {
+      "meaning": "Data set scope"
+    },
+    "9": {
+      "meaning": "Message number assigned by party"
+    }
+  }
+}

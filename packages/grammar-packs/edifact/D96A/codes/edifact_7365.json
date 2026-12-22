@@ -1,0 +1,205 @@
+{
+  "code": "edifact_7365",
+  "name": "Processing indicator, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Message content accepted"
+    },
+    "2": {
+      "meaning": "Message content rejected with comment"
+    },
+    "3": {
+      "meaning": "Message content rejected without comment"
+    },
+    "4": {
+      "meaning": "Goods released"
+    },
+    "5": {
+      "meaning": "Goods required for examination"
+    },
+    "6": {
+      "meaning": "All documents or as specified to be produced"
+    },
+    "7": {
+      "meaning": "Goods detained"
+    },
+    "8": {
+      "meaning": "Goods may move under Customs transfer"
+    },
+    "9": {
+      "meaning": "Declaration accepted awaiting goods arrival"
+    },
+    "10": {
+      "meaning": "Declaration requested"
+    },
+    "11": {
+      "meaning": "Pre-entry information"
+    },
+    "12": {
+      "meaning": "Sender not allowed the message type"
+    },
+    "13": {
+      "meaning": "Message type not supported"
+    },
+    "14": {
+      "meaning": "Error message"
+    },
+    "15": {
+      "meaning": "Response after correction, correction approved"
+    },
+    "16": {
+      "meaning": "Response after correction, correction non approved"
+    },
+    "17": {
+      "meaning": "Message received"
+    },
+    "18": {
+      "meaning": "Request for clearance"
+    },
+    "19": {
+      "meaning": "Bulk goods"
+    },
+    "20": {
+      "meaning": "Cash payment deferred"
+    },
+    "21": {
+      "meaning": "Unsolicited text"
+    },
+    "22": {
+      "meaning": "Export"
+    },
+    "23": {
+      "meaning": "Import"
+    },
+    "24": {
+      "meaning": "Transit"
+    },
+    "25": {
+      "meaning": "Prohibited/restricted goods"
+    },
+    "26": {
+      "meaning": "Container quarantine"
+    },
+    "27": {
+      "meaning": "Onward carriage: immediate export"
+    },
+    "28": {
+      "meaning": "Transhipment"
+    },
+    "29": {
+      "meaning": "Onward carriage: inland clearance"
+    },
+    "30": {
+      "meaning": "Transaction will not be processed until action is taken by sender"
+    },
+    "31": {
+      "meaning": "Transaction cannot be processed by the recipient"
+    },
+    "32": {
+      "meaning": "Transaction accepted"
+    },
+    "33": {
+      "meaning": "Transaction rejected"
+    },
+    "34": {
+      "meaning": "Transaction awaiting processing"
+    },
+    "35": {
+      "meaning": "Transaction unknown"
+    },
+    "36": {
+      "meaning": "Changed information"
+    },
+    "37": {
+      "meaning": "Complete information"
+    },
+    "38": {
+      "meaning": "Manual procedures"
+    },
+    "39": {
+      "meaning": "Unrestow"
+    },
+    "40": {
+      "meaning": "Seal intact"
+    },
+    "41": {
+      "meaning": "Seal not intact"
+    },
+    "42": {
+      "meaning": "Container equipment not damaged"
+    },
+    "43": {
+      "meaning": "Container equipment damaged"
+    },
+    "44": {
+      "meaning": "Status of message"
+    },
+    "45": {
+      "meaning": "Beneficiary's account number unknown"
+    },
+    "46": {
+      "meaning": "Payee's account number unknown"
+    },
+    "47": {
+      "meaning": "Payor' account number unknown"
+    },
+    "48": {
+      "meaning": "Correspondent bank not possible"
+    },
+    "49": {
+      "meaning": "Execution date not possible"
+    },
+    "50": {
+      "meaning": "Value date not possible"
+    },
+    "51": {
+      "meaning": "Currency code not possible"
+    },
+    "52": {
+      "meaning": "Invalid decimal number"
+    },
+    "53": {
+      "meaning": "Orders executed (on)"
+    },
+    "54": {
+      "meaning": "Transaction(s) effected and advised (on)"
+    },
+    "55": {
+      "meaning": "Not yet debited"
+    },
+    "56": {
+      "meaning": "Beneficiary is unable to identify the transaction"
+    },
+    "57": {
+      "meaning": "Restowage of cargo"
+    },
+    "58": {
+      "meaning": "Onward carriage: sea clearance"
+    },
+    "59": {
+      "meaning": "Perishable goods"
+    },
+    "60": {
+      "meaning": "Fumigation"
+    },
+    "61": {
+      "meaning": "Transaction reason non reportable"
+    },
+    "62": {
+      "meaning": "Reporting via a bank with forwarding abroad authorized"
+    },
+    "63": {
+      "meaning": "Reporting via a bank with forwarding abroad denied"
+    },
+    "64": {
+      "meaning": "Balance Of Payments complementary information is requested"
+    },
+    "65": {
+      "meaning": "Direct reporting"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

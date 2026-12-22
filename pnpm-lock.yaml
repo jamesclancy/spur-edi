@@ -823,6 +823,9 @@ importers:
       '@spur/edi-core':
         specifier: workspace:*
         version: link:../edi-core
+      '@spur/edifact-importer':
+        specifier: workspace:*
+        version: link:../../tools/edifact-importer
       '@spur/grammar':
         specifier: workspace:*
         version: link:../grammar

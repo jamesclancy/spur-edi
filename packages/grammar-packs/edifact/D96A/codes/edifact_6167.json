@@ -1,0 +1,37 @@
+{
+  "code": "edifact_6167",
+  "name": "Range type qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Allowance range"
+    },
+    "2": {
+      "meaning": "Charge range"
+    },
+    "3": {
+      "meaning": "Monetary range"
+    },
+    "4": {
+      "meaning": "Quantity range"
+    },
+    "5": {
+      "meaning": "Temperature range"
+    },
+    "6": {
+      "meaning": "Order quantity range"
+    },
+    "7": {
+      "meaning": "Delivery quantity range"
+    },
+    "8": {
+      "meaning": "Production batch range"
+    },
+    "9": {
+      "meaning": "Monthly quantity range"
+    },
+    "10": {
+      "meaning": "Annual quantity range"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "code": "edifact_7045",
+  "name": "Sample description, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Round"
+    },
+    "2": {
+      "meaning": "Rectangular"
+    },
+    "3": {
+      "meaning": "Turned"
+    },
+    "4": {
+      "meaning": "Forged"
+    },
+    "5": {
+      "meaning": "Tinned"
+    },
+    "6": {
+      "meaning": "Prismatic"
+    },
+    "7": {
+      "meaning": "Cylindric"
+    }
+  }
+}

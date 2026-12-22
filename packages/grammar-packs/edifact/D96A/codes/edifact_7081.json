@@ -1,0 +1,214 @@
+{
+  "code": "edifact_7081",
+  "name": "Item characteristic, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Certificate of conformity"
+    },
+    "2": {
+      "meaning": "General product form"
+    },
+    "3": {
+      "meaning": "Ship to stock"
+    },
+    "4": {
+      "meaning": "Finish"
+    },
+    "5": {
+      "meaning": "End use application"
+    },
+    "8": {
+      "meaning": "Product"
+    },
+    "9": {
+      "meaning": "Sub-product"
+    },
+    "11": {
+      "meaning": "Customs specifications"
+    },
+    "12": {
+      "meaning": "Type and/or process"
+    },
+    "13": {
+      "meaning": "Quality"
+    },
+    "14": {
+      "meaning": "Surface condition"
+    },
+    "15": {
+      "meaning": "Heat treat/anneal"
+    },
+    "17": {
+      "meaning": "Coating"
+    },
+    "18": {
+      "meaning": "Surface treatment, chemical"
+    },
+    "19": {
+      "meaning": "Surface treatment, mechanical"
+    },
+    "21": {
+      "meaning": "Forming"
+    },
+    "22": {
+      "meaning": "Edge treatment"
+    },
+    "23": {
+      "meaning": "Welds/splices"
+    },
+    "24": {
+      "meaning": "Control item"
+    },
+    "25": {
+      "meaning": "End treatment"
+    },
+    "26": {
+      "meaning": "Ship to line"
+    },
+    "28": {
+      "meaning": "Test sample frequency"
+    },
+    "30": {
+      "meaning": "Test sample direction"
+    },
+    "32": {
+      "meaning": "Type of test/inspection"
+    },
+    "35": {
+      "meaning": "Colour"
+    },
+    "38": {
+      "meaning": "Grade"
+    },
+    "43": {
+      "meaning": "Twist"
+    },
+    "54": {
+      "meaning": "Section profile"
+    },
+    "56": {
+      "meaning": "Special processing"
+    },
+    "58": {
+      "meaning": "Winding instructions"
+    },
+    "59": {
+      "meaning": "Surface protection"
+    },
+    "61": {
+      "meaning": "New article"
+    },
+    "62": {
+      "meaning": "Obsolete article"
+    },
+    "63": {
+      "meaning": "Current article"
+    },
+    "64": {
+      "meaning": "Revised design"
+    },
+    "65": {
+      "meaning": "Reinstated article"
+    },
+    "66": {
+      "meaning": "Current article spares"
+    },
+    "67": {
+      "meaning": "Balance out article"
+    },
+    "68": {
+      "meaning": "Initial sample"
+    },
+    "69": {
+      "meaning": "Field test"
+    },
+    "70": {
+      "meaning": "Revised article"
+    },
+    "71": {
+      "meaning": "Refurbished article"
+    },
+    "72": {
+      "meaning": "Vintage"
+    },
+    "73": {
+      "meaning": "Beverage age"
+    },
+    "74": {
+      "meaning": "Beverage brand"
+    },
+    "75": {
+      "meaning": "Artist"
+    },
+    "76": {
+      "meaning": "Author"
+    },
+    "77": {
+      "meaning": "Binding"
+    },
+    "78": {
+      "meaning": "Edition"
+    },
+    "79": {
+      "meaning": "Other physical description"
+    },
+    "80": {
+      "meaning": "Publisher"
+    },
+    "81": {
+      "meaning": "Title"
+    },
+    "82": {
+      "meaning": "Series title"
+    },
+    "83": {
+      "meaning": "Volume title"
+    },
+    "84": {
+      "meaning": "Composer"
+    },
+    "85": {
+      "meaning": "Recording medium"
+    },
+    "86": {
+      "meaning": "Music style"
+    },
+    "87": {
+      "meaning": "Promotional event"
+    },
+    "88": {
+      "meaning": "Promotional offer"
+    },
+    "89": {
+      "meaning": "Alcohol beverage class"
+    },
+    "90": {
+      "meaning": "Alcohol beverage type"
+    },
+    "91": {
+      "meaning": "Secondary grape"
+    },
+    "92": {
+      "meaning": "Primary grape"
+    },
+    "93": {
+      "meaning": "Beverage category"
+    },
+    "94": {
+      "meaning": "Beverage flavour"
+    },
+    "95": {
+      "meaning": "Wine growing region"
+    },
+    "96": {
+      "meaning": "Wine fruit"
+    },
+    "97": {
+      "meaning": "Beverage container characteristics"
+    },
+    "98": {
+      "meaning": "Size"
+    }
+  }
+}
