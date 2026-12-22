@@ -75,7 +75,7 @@ export async function fetchCodeList(
 }
 
 /** Meanings for the code lists the grammar names; missing lists or failures just leave them out. */
-async function fetchCodeMeanings(
+export async function fetchCodeMeanings(
   tenant: string,
   wanted: readonly string[],
 ): Promise<Map<string, CodeListMeanings>> {

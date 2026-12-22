@@ -1,0 +1,80 @@
+'use client';
+import { cn, focusRing } from '@spur/ui';
+import { useQuery } from '@tanstack/react-query';
+import type { ColumnDef } from '@tanstack/react-table';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import type { MappingListQuery as MappingListResult } from '../../gql/graphql';
+import { MappingListQuery } from '../../lib/mappings/documents';
+import { clientQuery } from '../client-graphql';
+import { useTenant } from '../providers';
+import { UrlDataTable } from '../url-data-table';
+
+type Row = MappingListResult['mappings'][number];
+
+const messageType = (editype: string, type: string) => `${editype.toLowerCase()} ${type}`;
+
+/** Mappings with their from and to message types, published version and draft (WP-511). */
+export function MappingList() {
+  const tenant = useTenant();
+  const search = useSearchParams().get('search')?.trim() || undefined;
+  const query = useQuery({
+    queryKey: ['mappings', tenant, search ?? null],
+    queryFn: () => clientQuery(MappingListQuery, tenant, { search }),
+  });
+  const columns: ColumnDef<Row, unknown>[] = [
+    {
+      id: 'code',
+      header: 'Mapping',
+      cell: ({ row }) => (
+        <Link
+          href={`/t/${tenant}/config/mappings/${row.original.id}`}
+          className={cn('font-medium underline', focusRing)}
+        >
+          {row.original.code}
+        </Link>
+      ),
+    },
+    { id: 'name', header: 'Name', cell: ({ row }) => row.original.name },
+    {
+      id: 'from',
+      header: 'From',
+      cell: ({ row }) => messageType(row.original.fromEditype, row.original.fromMessageType),
+    },
+    {
+      id: 'to',
+      header: 'To',
+      cell: ({ row }) => messageType(row.original.toEditype, row.original.toMessageType),
+    },
+    {
+      id: 'version',
+      header: 'Published',
+      cell: ({ row }) =>
+        row.original.currentVersion ? `v${row.original.currentVersion.version}` : 'not published',
+    },
+    {
+      id: 'draft',
+      header: 'Draft',
+      cell: ({ row }) => (row.original.draft ? `v${row.original.draft.version}` : 'none'),
+    },
+  ];
+  return (
+    <>
+      <h1 className="text-2xl font-semibold">Mappings</h1>
+      {query.isError && (
+        <p role="alert" className="mt-2">
+          Mappings could not be loaded: {query.error.message}
+        </p>
+      )}
+      <div className="mt-4">
+        <UrlDataTable
+          caption="Mappings"
+          columns={columns}
+          rows={query.data?.mappings ?? []}
+          pageInfo={{ hasNextPage: false }}
+          filters={[{ id: 'search', label: 'Search' }]}
+        />
+      </div>
+    </>
+  );
+}

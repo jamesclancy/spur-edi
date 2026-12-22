@@ -25,6 +25,8 @@ const MATRIX: Record<string, { caps: Capability[]; roles: Role[] }> = {
   'reset counters': { caps: ['resetCounter'], roles: ['ADMIN'] },
   'users, roles, API keys': { caps: ['manageUsers', 'manageApiKeys'], roles: ['ADMIN'] },
   'apply config bundles': { caps: ['applyBundle'], roles: ['ADMIN'] },
+  // REQ-SCR-011: publishing a mapping while cases fail needs an admin's recorded reason.
+  'override failing mapping tests on publish': { caps: ['overridePublish'], roles: ['ADMIN'] },
 };
 
 describe('REQ-WEB-004 section 15 role matrix', () => {

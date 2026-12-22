@@ -17,6 +17,8 @@ export const CAPABILITIES = {
   editMapping: 'DEVELOPER',
   editCodeList: 'DEVELOPER',
   publish: 'DEVELOPER',
+  /** Publish a mapping while test cases fail, with a recorded reason (REQ-SCR-011). */
+  overridePublish: 'ADMIN',
   setChannelSecret: 'ADMIN',
   resetCounter: 'ADMIN',
   manageUsers: 'ADMIN',
