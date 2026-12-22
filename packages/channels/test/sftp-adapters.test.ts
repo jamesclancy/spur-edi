@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import { createMemoryTrackingStore, MemoryBlobStore, TestClock } from '@spur/adapters-local';
 import { createChannelSettingsRegistry, isSpurError, SpurError } from '@spur/domain';
 import type { CompiledChannel } from '@spur/ports';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChannelFailure } from '../src/errors.ts';
 import { tempName } from '../src/filename.ts';
 import { pollChannel } from '../src/poll.ts';
@@ -23,7 +23,7 @@ import {
 } from '../src/sftp/index.ts';
 import { createChannelStateStore } from '../src/state.ts';
 import { testChannel } from '../src/test-connection.ts';
-import type { OutgoingFile } from '../src/types.ts';
+import type { IncomingFile, OutgoingFile } from '../src/types.ts';
 import { createReferenceSink, createStaticSecretStore, FakeRemote } from '../testing/index.ts';
 import { captureLogger, TENANT } from './helpers.ts';
 import { MEMORY_FINGERPRINT, memorySftp } from './sftp-memory.ts';
@@ -146,7 +146,8 @@ describe('sftp adapters over a memory session', () => {
     const blobs = new MemoryBlobStore({ clock: env.clock });
     const logger = captureLogger();
     const ch = channel('in', { ...connection, inboundPath: 'in', minAgeSeconds: 0, ...settings });
-    const poll = (sink = createReferenceSink({ blobs, tracking, clock: env.clock })) =>
+    const referenceSink = () => createReferenceSink({ blobs, tracking, clock: env.clock });
+    const poll = (sink = referenceSink()) =>
       pollChannel(ch, {
         tenantId: TENANT,
         registry,
@@ -157,8 +158,27 @@ describe('sftp adapters over a memory session', () => {
         logger,
         runId: '0190a8f0-0000-7000-8000-0000000000e1',
       });
-    return { ...env, registry, logger, ch, poll };
+    return { ...env, registry, logger, ch, poll, referenceSink };
   }
+
+  /** The reference sink with `before` awaited ahead of each receive. */
+  function sinkWith(env: ReturnType<typeof inbound>, before: (file: IncomingFile) => unknown) {
+    const sink = env.referenceSink();
+    return {
+      received: sink.received,
+      receive: async (...args: Parameters<typeof sink.receive>) => {
+        await before(args[2]);
+        return sink.receive(...args);
+      },
+    } as never;
+  }
+
+  /** One turn of the event loop; `setImmediate` is left real when timers are faked. */
+  const macrotask = () => new Promise((resolve) => setImmediate(resolve));
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it('REQ-CH-006 an unknown host key fails test and poll with CHANNEL_AUTH before authenticating', async () => {
     const env = inbound({ hostKeys: [OTHER_PIN] });
@@ -181,18 +201,53 @@ describe('sftp adapters over a memory session', () => {
     expect(error.details).toEqual({ failure: 'host-key', offeredFingerprint: MEMORY_FINGERPRINT });
   });
 
+  // The idle close runs on a real timer, so a busy runner that lets idleCloseMs pass between
+  // two steps of the poll reconnects (Q-098). The idle timer is faked here: the test, not the
+  // runner's load, decides when idleCloseMs has passed.
   it('REQ-CH-002 one poll lists, downloads and deletes over one connection and closes it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const env = inbound({ postAction: 'delete' }, 50);
     for (const name of ['a.edi', 'b.edi', 'c.edi'])
       env.remote.put(`in/${name}`, new Uint8Array([1]));
     env.remote.put('in/sub/nested.edi', new Uint8Array([2]));
-    const result = await env.poll();
+    // A slow sink: real event-loop turns pass between the steps of the poll.
+    const result = await env.poll(sinkWith(env, macrotask));
     expect(result).toMatchObject({ received: 3, failed: 0 });
     expect(env.stats.connects).toBe(1);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(env.stats.open).toBe(1);
+    await vi.advanceTimersByTimeAsync(49);
+    expect(env.stats.open).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await macrotask();
     expect(env.stats.open).toBe(0);
+    expect(env.stats.connects).toBe(1);
     expect(env.remote.list('in')).toEqual([]);
     expect(env.remote.list('in/sub')).toEqual(['in/sub/nested.edi']);
+  });
+
+  it('REQ-CH-002 Q-098 a pause of idleCloseMs inside a poll closes the connection and the next step reconnects', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const env = inbound({ postAction: 'delete' }, 50);
+    for (const name of ['a.edi', 'b.edi']) env.remote.put(`in/${name}`, new Uint8Array([1]));
+    // The pause between the listing and the first download that a loaded CI runner produced.
+    let pause: Promise<void> | undefined;
+    let openAfterPause: number | undefined;
+    const sink = sinkWith(env, () => {
+      pause ??= (async () => {
+        await vi.advanceTimersByTimeAsync(50);
+        await macrotask();
+        openAfterPause = env.stats.open;
+      })();
+      return pause;
+    });
+    const result = await env.poll(sink);
+    expect(openAfterPause).toBe(0);
+    expect(result).toMatchObject({ received: 2, failed: 0 });
+    expect(env.stats.connects).toBe(2);
+    await vi.advanceTimersByTimeAsync(50);
+    await macrotask();
+    expect(env.stats.open).toBe(0);
+    expect(env.remote.list('in')).toEqual([]);
   });
 
   it('REQ-CH-002 the remote file is untouched when the sink rejects', async () => {
