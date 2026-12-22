@@ -1,9 +1,10 @@
 // The runner (WP-113): every codec and operation in its own capped child process, the memory runs
 // for the four REQ-GRM-005 codecs, and a smoke run of the real benchmark with tiny inputs.
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { generateInput } from '../src/generate.ts';
 import { renderReport } from '../src/report.ts';
 import {
   launchChild,
@@ -141,6 +142,34 @@ describe('real child processes', { timeout: 300_000 }, () => {
     const report = renderReport(result);
     for (const codec of CODECS) expect(report).toContain(`| ${codec} | parse |`);
     expect(report).toContain(result.machine.cpuModel);
+  });
+
+  it('REQ-ENG-008 AC2 a child with the input in its baseline reports the growth of the operation alone', () => {
+    const write = (name: string, bytes: number) => {
+      const path = join(workDir, name);
+      writeFileSync(path, generateInput('edifact', { seed: 113, bytes, profile: 'orders' }).bytes);
+      return path;
+    };
+    const inputPath = write('baseline.input', 16 * MIB);
+    const warmupPath = write('baseline-warmup.input', 64 * 1024);
+    const scan = (inputInBaseline: boolean) =>
+      launchChild({
+        spec: {
+          codec: 'edifact',
+          operation: 'scan',
+          inputPath,
+          warmupPath,
+          iterations: 1,
+          capBytes: 1024 * MIB,
+          inputInBaseline,
+        },
+        heapLimitMiB: 64,
+        semiSpaceMiB: MEMORY_RUN_SEMI_SPACE_MIB,
+        concurrentMarking: false,
+      });
+    // The input buffer is external memory: counted after a baseline taken before the read only.
+    expect(scan(false).memory.heapPeak).toBeGreaterThan(16 * MIB);
+    expect(scan(true).memory.heapPeak).toBeLessThan(8 * MIB);
   });
 
   it('REQ-GRM-014 a failing child reports its error', () => {
