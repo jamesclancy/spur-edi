@@ -228,6 +228,31 @@ describe('Errors work queue', () => {
     expect(screen.getByText('already discarded')).toBeTruthy();
   });
 
+  it('section 14 a failed retry, discard or reprocess request shows a message', async () => {
+    const fail = () => {
+      throw new Error('network down');
+    };
+    answers.RetryArtifacts = fail;
+    answers.DiscardArtifacts = fail;
+    answers.ReprocessArtifacts = fail;
+    const user = userEvent.setup();
+    const errors = renderAs('OPERATOR', <ErrorsScreen />);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select file-1.edi' }));
+    await user.click(screen.getByRole('button', { name: 'Retry selected (1)' }));
+    expect(await screen.findByText('Retry failed: network down')).toBeTruthy();
+    // the selection stays so the operator can try again
+    await user.click(screen.getByRole('button', { name: 'Discard selected (1)' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Reason'), 'Duplicate file');
+    await user.click(within(dialog).getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText('Discard failed: network down')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    errors.unmount();
+    renderAs('OPERATOR', <InboundScreen />);
+    await user.click(await screen.findByRole('button', { name: 'Reprocess file-1.edi' }));
+    expect(await screen.findByText('Reprocess failed: network down')).toBeTruthy();
+  });
+
   it('section 14 groups by error code or partner and links MAPPING_* errors to the line', async () => {
     renderAs('OPERATOR', <ErrorsScreen />);
     const groups = await screen.findByRole('region', { name: 'Groups on this page' });

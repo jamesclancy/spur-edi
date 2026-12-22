@@ -10,6 +10,7 @@ import {
   ActionResult,
   type ArtifactRow,
   describeRun,
+  failedMessage,
   LoadError,
   TimeRangeSelect,
   useArtifactList,
@@ -38,9 +39,14 @@ export function InboundScreen() {
   const list = useArtifactList(BASE);
   const [result, setResult] = useState<string | null>(null);
   const reprocess = async (row: ArtifactRow) => {
-    const data = await clientQuery(ReprocessArtifactsMutation, tenant, { ids: [row.id] });
-    const errors = data.reprocessArtifacts.errors.map((e) => e.message).join('; ');
-    setResult(errors || describeRun('Reprocess', data.reprocessArtifacts.run));
+    try {
+      const data = await clientQuery(ReprocessArtifactsMutation, tenant, { ids: [row.id] });
+      const errors = data.reprocessArtifacts.errors.map((e) => e.message).join('; ');
+      setResult(errors || describeRun('Reprocess', data.reprocessArtifacts.run));
+    } catch (error) {
+      setResult(failedMessage('Reprocess', error));
+      return;
+    }
     await list.refetch();
   };
   const columns: ColumnDef<ArtifactRow>[] = [

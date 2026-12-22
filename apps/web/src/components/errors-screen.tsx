@@ -22,6 +22,7 @@ import {
   ActionResult,
   type ArtifactRow,
   describeRun,
+  failedMessage,
   LoadError,
   TimeRangeSelect,
   useArtifactList,
@@ -84,16 +85,25 @@ export function ErrorsScreen() {
     void list.refetch();
   };
   const retry = async () => {
-    const { retryArtifacts: p } = await clientQuery(RetryArtifactsMutation, tenant, { ids });
-    finish(describeRun('Retry', p.run), errorsById(ids, p.errors));
+    try {
+      const { retryArtifacts: p } = await clientQuery(RetryArtifactsMutation, tenant, { ids });
+      finish(describeRun('Retry', p.run), errorsById(ids, p.errors));
+    } catch (error) {
+      setResult(failedMessage('Retry', error));
+    }
   };
   const discard = async (reason: string) => {
-    const { discardArtifacts: p } = await clientQuery(DiscardArtifactsMutation, tenant, {
-      ids,
-      reason,
-    });
-    setDiscardOpen(false);
-    finish(`Discarded ${p.affected} of ${ids.length}`, errorsById(ids, p.errors));
+    try {
+      const { discardArtifacts: p } = await clientQuery(DiscardArtifactsMutation, tenant, {
+        ids,
+        reason,
+      });
+      setDiscardOpen(false);
+      finish(`Discarded ${p.affected} of ${ids.length}`, errorsById(ids, p.errors));
+    } catch (error) {
+      setDiscardOpen(false);
+      setResult(failedMessage('Discard', error));
+    }
   };
   const columns: ColumnDef<ArtifactRow>[] = [
     {

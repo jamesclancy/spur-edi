@@ -126,6 +126,11 @@ export function describeRun(action: string, run: RunSummary | null | undefined):
   return `${action} started run ${run.id} (${run.trigger}, ${run.status}): ${pending} pending, ${ok} ok, ${error} error`;
 }
 
+/** Text for the status region when an action request fails (network or GraphQL error). */
+export function failedMessage(action: string, error: unknown): string {
+  return `${action} failed: ${error instanceof Error ? error.message : 'request failed'}`;
+}
+
 export function LoadError({ error }: { error: Error | null }) {
   if (!error) return null;
   return (
