@@ -3,12 +3,14 @@ import { Button } from '@spur/ui';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useMemo } from 'react';
+import type { ReferenceCodeListEntriesQuery as ReferenceCodeListEntriesQueryResult } from '../../gql/graphql';
 import {
   GrammarEditorQuery,
   ReferenceCodeListEntriesQuery,
   ReferenceCodeListsQuery,
 } from '../../lib/grammars/documents';
 import {
+  type CodeListMeanings,
   type CodeMeaning,
   codeListsUsed,
   meaningsOf,
@@ -39,21 +41,50 @@ export function downloadHtml(html: string, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+/**
+ * Safety cap on pages read per code list (200 entries each, so 20,000 codes). A list cut by the
+ * cap says so on the page and in the file.
+ */
+export const MAX_CODE_LIST_PAGES = 100;
+
+/** Every entry of one code list, page by page through `pageInfo.endCursor`. */
+export async function fetchCodeList(
+  tenant: string,
+  id: string,
+  maxPages = MAX_CODE_LIST_PAGES,
+): Promise<{ code: string; meanings: CodeListMeanings } | null> {
+  const entries: CodeMeaning[] = [];
+  let code: string | null = null;
+  let after: string | null = null;
+  for (let page = 0; page < maxPages; page += 1) {
+    const variables: { id: string; after: string | null } = { id, after };
+    const result: ReferenceCodeListEntriesQueryResult = await clientQuery(
+      ReferenceCodeListEntriesQuery,
+      tenant,
+      variables,
+    );
+    const { codeList } = result;
+    if (!codeList) return null;
+    code = codeList.code;
+    entries.push(...meaningsOf(codeList.entries.edges.map((e) => e.node)));
+    const { hasNextPage, endCursor } = codeList.entries.pageInfo;
+    if (!hasNextPage || !endCursor) return { code, meanings: { entries } };
+    after = endCursor;
+  }
+  return code === null ? null : { code, meanings: { entries, truncated: true } };
+}
+
 /** Meanings for the code lists the grammar names; missing lists or failures just leave them out. */
 async function fetchCodeMeanings(
   tenant: string,
   wanted: readonly string[],
-): Promise<Map<string, CodeMeaning[]>> {
-  const out = new Map<string, CodeMeaning[]>();
+): Promise<Map<string, CodeListMeanings>> {
+  const out = new Map<string, CodeListMeanings>();
   if (wanted.length === 0) return out;
   const { codeLists } = await clientQuery(ReferenceCodeListsQuery, tenant);
   const matches = codeLists.filter((l) => wanted.includes(l.code));
-  const lists = await Promise.all(
-    matches.map((l) => clientQuery(ReferenceCodeListEntriesQuery, tenant, { id: l.id })),
-  );
-  for (const { codeList } of lists) {
-    if (codeList) out.set(codeList.code, meaningsOf(codeList.entries.edges.map((e) => e.node)));
-  }
+  const lists = await Promise.all(matches.map((l) => fetchCodeList(tenant, l.id)));
+  for (const list of lists) if (list) out.set(list.code, list.meanings);
   return out;
 }
 
@@ -118,6 +149,7 @@ export function GrammarReference({ id }: { id: string }) {
         {back}
         <Button
           variant="secondary"
+          disabled={codes.isPending}
           onClick={() => downloadHtml(referenceDocument(tree, options), referenceFilename(tree))}
         >
           Download

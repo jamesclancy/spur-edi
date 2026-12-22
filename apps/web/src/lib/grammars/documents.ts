@@ -139,10 +139,14 @@ export const ReferenceCodeListsQuery = graphql(`
 `);
 
 export const ReferenceCodeListEntriesQuery = graphql(`
-  query ReferenceCodeListEntries($id: ID!) {
+  query ReferenceCodeListEntries($id: ID!, $after: String) {
     codeList(id: $id) {
       code
-      entries(first: 200) {
+      entries(first: 200, after: $after) {
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
         edges {
           node {
             key

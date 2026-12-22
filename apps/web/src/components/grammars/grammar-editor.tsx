@@ -66,6 +66,7 @@ function Loaded({ grammar }: { grammar: Grammar }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const canEdit = useCan('editGrammar');
+  const canPublish = useCan('publish');
   // Shared packs and published versions open read-only for everyone (WP-510 AC7).
   const draft = !grammar.shared && grammar.status === 'DRAFT';
   const editable = draft && canEdit;
@@ -199,7 +200,7 @@ function Loaded({ grammar }: { grammar: Grammar }) {
             Save draft
           </Button>
         )}
-        {editable && (
+        {editable && canPublish && (
           <PublishGrammar grammar={grammar} dirty={text !== savedText} onPublished={onPublished} />
         )}
         {!grammar.shared && grammar.status === 'PUBLISHED' && (

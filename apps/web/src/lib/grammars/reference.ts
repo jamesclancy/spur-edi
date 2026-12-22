@@ -11,11 +11,17 @@ export interface CodeMeaning {
   meaning: string;
 }
 
+/** A code list's meanings; `truncated` when the safety cap stopped reading before the end. */
+export interface CodeListMeanings {
+  entries: readonly CodeMeaning[];
+  truncated?: boolean;
+}
+
 export interface ReferenceOptions {
   /** Lower-case editype, such as `edifact`, shown under the title. */
   editype?: string;
   /** Code meanings by code list code; fields whose list is missing show only its name. */
-  codeLists?: ReadonlyMap<string, readonly CodeMeaning[]>;
+  codeLists?: ReadonlyMap<string, CodeListMeanings>;
 }
 
 /**
@@ -93,9 +99,14 @@ function docsHtml(node: Docs): string {
 
 function codesHtml(list: string, options: ReferenceOptions): string {
   const meanings = options.codeLists?.get(list);
-  if (!meanings?.length) return '';
-  const rows = meanings.map((m) => `<li><code>${esc(m.code)}</code> ${esc(m.meaning)}</li>`);
-  return `<p>Codes in ${esc(list)}:</p><ul class="ref-codes">${rows.join('')}</ul>`;
+  if (!meanings?.entries.length) return '';
+  const rows = meanings.entries.map(
+    (m) => `<li><code>${esc(m.code)}</code> ${esc(m.meaning)}</li>`,
+  );
+  const cut = meanings.truncated
+    ? `<p class="ref-truncated">Only the first ${meanings.entries.length} codes of ${esc(list)} are shown; the list is longer.</p>`
+    : '';
+  return `<p>Codes in ${esc(list)}:</p><ul class="ref-codes">${rows.join('')}</ul>${cut}`;
 }
 
 function fieldRows(

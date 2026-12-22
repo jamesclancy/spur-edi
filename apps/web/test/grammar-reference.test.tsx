@@ -3,7 +3,7 @@ import type { Role } from '@spur/ui';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GrammarReference } from '../src/components/grammars/grammar-reference';
+import { fetchCodeList, GrammarReference } from '../src/components/grammars/grammar-reference';
 import { TenantProviders } from '../src/components/providers';
 import {
   codeListsUsed,
@@ -120,7 +120,9 @@ describe('grammar reference page generator (WP-516 AC9, AC10)', () => {
       { code: 'SU', meaning: 'Supplier' },
       { code: 'XX', meaning: '' },
     ]);
-    const doc = dom(referenceBody(model, { codeLists: new Map([['edifact_3035', meanings]]) }));
+    const doc = dom(
+      referenceBody(model, { codeLists: new Map([['edifact_3035', { entries: meanings }]]) }),
+    );
     const row = doc.querySelector('tr[data-key="field:NAD/3035"]');
     const items = [...(row?.querySelectorAll('.ref-codes li') ?? [])].map((li) => li.textContent);
     expect(items).toEqual(['BY Buyer', 'SU Supplier', 'XX ']);
@@ -181,7 +183,10 @@ describe('grammar reference page (WP-516 AC9, AC10)', () => {
           ReferenceCodeListEntries: {
             codeList: {
               code: 'edifact_3035',
-              entries: { edges: [{ node: { key: 'BY', values: { meaning: 'Buyer' } } }] },
+              entries: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                edges: [{ node: { key: 'BY', values: { meaning: 'Buyer' } } }],
+              },
             },
           },
         }[operationName];
@@ -219,5 +224,174 @@ describe('grammar reference page (WP-516 AC9, AC10)', () => {
     const file = await (blobs[0] as Blob).text();
     expect(dom(file).querySelector('article')?.outerHTML).toBe(page.innerHTML);
     expect(file.startsWith('<!DOCTYPE html>')).toBe(true);
+  });
+});
+
+/** A fetch stub serving one code list of `total` entries in pages of 200 by `after` cursor. */
+function stubCodeListPages(total: number) {
+  const seen: (string | null)[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_url: string, init: RequestInit) => {
+      const { variables } = JSON.parse(String(init.body)) as {
+        variables: { after?: string | null };
+      };
+      const after = variables.after ?? null;
+      seen.push(after);
+      const start = after ? Number(after) : 0;
+      const end = Math.min(start + 200, total);
+      const edges = Array.from({ length: end - start }, (_, i) => ({
+        node: { key: `C${start + i}`, values: { meaning: `Meaning ${start + i}` } },
+      }));
+      const data = {
+        codeList: {
+          code: 'edifact_1001',
+          entries: {
+            pageInfo: { hasNextPage: end < total, endCursor: end < total ? String(end) : null },
+            edges,
+          },
+        },
+      };
+      return new Response(JSON.stringify({ data }), {
+        headers: { 'content-type': 'application/json' },
+      });
+    }),
+  );
+  return seen;
+}
+
+describe('code meanings past one page (WP-516 AC9 review)', () => {
+  it('REQ-GRM-019 a code list of more than 200 entries is read to the end', async () => {
+    const seen = stubCodeListPages(450);
+    const list = await fetchCodeList('acme', 'cl-1');
+    if (!list) throw new Error('no list');
+    expect(seen).toEqual([null, '200', '400']);
+    expect(list.meanings.truncated).toBeUndefined();
+    expect(list.meanings.entries).toHaveLength(450);
+    expect(list.meanings.entries.at(-1)).toEqual({ code: 'C449', meaning: 'Meaning 449' });
+    const doc = dom(
+      referenceDocument(tree(), { codeLists: new Map([['edifact_1001', list.meanings]]) }),
+    );
+    const row = doc.querySelector('tr[data-key="field:BGM/C002.1001"]');
+    expect(row?.querySelectorAll('.ref-codes li')).toHaveLength(450);
+    expect(row?.querySelector('.ref-truncated')).toBeNull();
+  });
+
+  it('REQ-GRM-019 a list cut by the safety cap says so on the page and in the file', async () => {
+    stubCodeListPages(450);
+    const list = await fetchCodeList('acme', 'cl-1', 2);
+    if (!list) throw new Error('no list');
+    expect(list.meanings).toMatchObject({ truncated: true });
+    expect(list.meanings.entries).toHaveLength(400);
+    const options = { codeLists: new Map([['edifact_1001', list.meanings]]) };
+    for (const html of [referenceBody(tree(), options), referenceDocument(tree(), options)]) {
+      expect(dom(html).querySelector('.ref-truncated')?.textContent).toBe(
+        'Only the first 400 codes of edifact_1001 are shown; the list is longer.',
+      );
+    }
+  });
+});
+
+const EVIL = `"><script>window.__pwned=3</script>' onmouseover="window.__pwned=4" </table>`;
+
+/** A hand-built tree model whose every identifier and label is hostile. */
+function hostileTree(): GrammarTreeModel {
+  const badge = {
+    layer: `edifact/${EVIL}@1` as never,
+    label: `Overlay ${EVIL}`,
+    keys: ['title' as const],
+  };
+  const field: TreeField = {
+    key: `field:${EVIL}/${EVIL}`,
+    id: EVIL,
+    title: EVIL,
+    type: EVIL,
+    length: EVIL,
+    usage: EVIL,
+    codes: EVIL,
+    example: EVIL,
+    notes: EVIL,
+    seeAlso: [EVIL, 'javascript:alert(1)'],
+    deprecated: EVIL,
+    badges: [badge],
+    children: [],
+  };
+  const node: TreeNode = {
+    key: `structure:${EVIL}`,
+    id: EVIL,
+    title: EVIL,
+    usage: EVIL,
+    description: EVIL,
+    kind: 'record',
+    occurs: EVIL,
+    badges: [badge],
+    fields: [field],
+    children: [],
+  };
+  return {
+    root: { key: 'grammar', id: EVIL, title: EVIL, messageType: EVIL, version: 1, badges: [badge] },
+    nodes: [node],
+    index: new Map([[node.key, node]]),
+  };
+}
+
+describe('hostile identifiers (WP-516 AC10 review)', () => {
+  it('REQ-GRM-015 hostile ids, titles, labels and code meanings come out escaped in the page and file', () => {
+    const model = hostileTree();
+    const options = {
+      editype: EVIL,
+      codeLists: new Map([[EVIL, { entries: [{ code: EVIL, meaning: EVIL }], truncated: true }]]),
+    };
+    const body = referenceBody(model, options);
+    const file = referenceDocument(model, options);
+    for (const html of [body, file]) {
+      const doc = dom(html);
+      expect(doc.querySelector('script')).toBeNull();
+      // No attribute other than the generator's own appears anywhere.
+      const allowed = new Set([
+        'class',
+        'data-key',
+        'data-layer',
+        'data-message-type',
+        'aria-labelledby',
+        'aria-label',
+        'id',
+        'scope',
+        'href',
+        'rel',
+        'http-equiv',
+        'content',
+        'charset',
+        'name',
+        'lang',
+        'style',
+      ]);
+      for (const el of doc.querySelectorAll('*')) {
+        for (const attr of el.getAttributeNames()) expect(allowed, attr).toContain(attr);
+        expect(el.getAttribute('onmouseover')).toBeNull();
+      }
+      for (const a of doc.querySelectorAll('a'))
+        expect(a.getAttribute('href')).toMatch(/^https?:|^mailto:/);
+      // Structure unchanged: one node section, one table with one row, one badge per place.
+      const article = doc.querySelector('article');
+      expect(article?.getAttribute('data-message-type')).toBe(EVIL);
+      expect(article?.querySelectorAll('section')).toHaveLength(1);
+      expect(article?.querySelectorAll('table')).toHaveLength(1);
+      expect(article?.querySelectorAll('tbody tr')).toHaveLength(1);
+      expect(doc.querySelector('section')?.getAttribute('data-key')).toBe(`structure:${EVIL}`);
+      expect(doc.querySelector('tr')?.parentElement?.tagName).toBe('THEAD');
+      expect(doc.querySelector('tbody tr')?.getAttribute('data-key')).toBe(`field:${EVIL}/${EVIL}`);
+      const layers = [...doc.querySelectorAll('[data-layer]')].map((e) =>
+        e.getAttribute('data-layer'),
+      );
+      expect(layers).toEqual(Array(3).fill(`edifact/${EVIL}@1`));
+      expect(doc.querySelector('.ref-badges li')?.textContent).toBe(`title · Overlay ${EVIL}`);
+      expect(doc.querySelector('h1')?.textContent).toBe(EVIL);
+      expect(doc.querySelector('.ref-codes li')?.textContent).toBe(`${EVIL} ${EVIL}`);
+      expect(doc.querySelector('.ref-truncated')?.textContent).toContain(EVIL);
+      expect(doc.querySelector('tbody th')?.textContent).toBe(EVIL);
+    }
+    expect(dom(file).querySelectorAll('head > *').length).toBe(5);
+    expect(dom(file).title).toBe(`${EVIL} (${EVIL} v1)`);
   });
 });
