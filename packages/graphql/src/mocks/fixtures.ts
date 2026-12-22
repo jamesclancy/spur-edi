@@ -293,6 +293,7 @@ function acmeData(): TenantData {
         versions: [
           {
             id: I.mappingVersion[0],
+            mappingId: I.mapping[0],
             version: 1,
             status: 'published',
             source: 'export default () => {};',
@@ -304,6 +305,7 @@ function acmeData(): TenantData {
           },
           {
             id: I.mappingVersion[1],
+            mappingId: I.mapping[0],
             version: 2,
             status: 'draft',
             source: 'export default (doc) => doc;',
