@@ -508,6 +508,7 @@ async function readConfig(
       }))
       .sort(byCode),
   };
+  // SPEC-Q-217 (point 7): codes without a unique key in the database match one of their rows.
   const byId = (rows: readonly { id: string; code: string }[]) =>
     new Map(rows.map((r) => [r.code, r.id]));
   const ids: BundleIds = {

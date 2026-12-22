@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   createMemoryTrackingStore,
   MemoryBlobStore,
@@ -35,6 +35,7 @@ import {
   tenant,
   translationRule,
 } from '@spur/db/schema';
+import { buildBundleArchive, configDiff, diffHashOf } from '@spur/graphql';
 import { sql } from 'drizzle-orm';
 import { unzipSync } from 'fflate';
 import pg from 'pg';
@@ -168,7 +169,7 @@ async function seedAcmeConfig(db: DbClient['db']) {
         source: 'export default () => {}',
         compiledJs: 'module.exports = () => {}',
         sdkVersion: '1.0.0',
-        sourceHash: 'a'.repeat(64),
+        sourceHash: createHash('sha256').update('export default () => {}').digest('hex'),
         status: 'published',
         createdBy: U.admin,
         createdAt: new Date('2026-12-01T00:00:00Z'),
@@ -838,6 +839,53 @@ describe('Q-076 a selected bundle resolves references in the target', () => {
     ]);
     expect(await counts(T.globex)).toEqual(before);
     expect(await rows(T.globex, sql`SELECT count(*)::int AS n FROM route`)).toEqual([{ n: 0 }]);
+  });
+});
+
+describe('Q-217 point 5 bad bundle content is a user error, never INTERNAL', () => {
+  const meta = (scope: 'all' | 'selected') => ({
+    bundleId: randomUUID(),
+    sourceTenant: 'target',
+    sourceEnv: 'test',
+    exportedAt: new Date().toISOString(),
+    scope,
+  });
+  const expectRefused = async (key: string, message: string, hash = 'h') => {
+    const before = await counts(TARGET);
+    const config = await configOf(TARGET);
+    const preview = await gql(yoga, PREVIEW, await asTarget(), { k: key });
+    expect(preview.body.errors).toMatchObject([
+      { message: expect.stringContaining(message), extensions: { code: 'BAD_USER_INPUT' } },
+    ]);
+    const apply = await gql(yoga, APPLY, await asTarget(), { k: key, h: hash });
+    expect(apply.body.data.applyConfigImport).toEqual({
+      run: null,
+      errors: [
+        { field: ['uploadKey'], code: 'CONFIG_INVALID', message: expect.stringContaining(message) },
+      ],
+    });
+    expect(await counts(TARGET)).toEqual(before);
+    expect(await configOf(TARGET)).toEqual(config);
+  };
+
+  it('REQ-DB-004 a value outside a database CHECK is refused at preview and apply', async () => {
+    const entities = await configOf(TARGET);
+    entities.channels = entities.channels.map((c) => ({ ...c, direction: 'sideways' }));
+    const key = await stage(TARGET, buildBundleArchive(entities, meta('selected')).bytes);
+    await expectRefused(key, 'Invalid channels entry in the bundle at 0.direction');
+  });
+
+  it('REQ-DB-004 an all import after the source renamed a partner keeps identifiers unique', async () => {
+    const entities = await configOf(TARGET);
+    const renamed = entities.partners.find((p) => p.code === 'RETAILCO');
+    expect(renamed?.identifiers).not.toEqual([]);
+    entities.partners = entities.partners.map((p) =>
+      p.code === 'RETAILCO' ? { ...p, code: 'RETAILCO-NEW' } : p,
+    );
+    const key = await stage(TARGET, buildBundleArchive(entities, meta('all')).bytes);
+    // The hash a preview would have given, so apply reaches its writes.
+    const hash = diffHashOf(configDiff(entities, await configOf(TARGET), 'all'));
+    await expectRefused(key, 'partners RETAILCO-NEW: identifier', hash);
   });
 });
 

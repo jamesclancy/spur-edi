@@ -231,6 +231,8 @@ const uploadKeyError = (key: string): UserErrorShape[] =>
     : [];
 
 const NOT_A_BUNDLE_KEY = 'Not an upload key of this tenant and purpose';
+const IMPORT_NOT_PUBLISHED =
+  'The configuration was imported but its snapshot was not published; preview and apply again to publish it';
 /**
  * The config-bundle staging key, or null when it is another tenant's, another purpose's or
  * malformed (REQ-SEC-001, SPEC-Q-138: one answer for every case).
@@ -334,6 +336,7 @@ builder.mutationFields((t) => ({
       const key = configUploadKey(ctx, uploadKey);
       if (key === null) throw apiError('BAD_USER_INPUT', NOT_A_BUNDLE_KEY);
       const result = await ctx.sources.bundles.previewImport(key);
+      // SPEC-Q-217 (point 5): ConfigDiff has no errors field, so a bad bundle is BAD_USER_INPUT.
       if ('invalid' in result) throw apiError('BAD_USER_INPUT', result.invalid);
       return result;
     },
@@ -360,6 +363,7 @@ builder.mutationFields((t) => ({
         ctx.principal.userId,
         auditIn(ctx),
       );
+      // SPEC-Q-217 (point 5): the same faults as a CONFIG_INVALID UserError on uploadKey.
       if ('invalid' in result) {
         return failed('run', [
           { field: ['uploadKey'], code: 'CONFIG_INVALID', message: result.invalid },
@@ -373,6 +377,19 @@ builder.mutationFields((t) => ({
             message: 'The configuration changed since the preview; preview again',
           },
         ]);
+      }
+      if (!result.published) {
+        // SPEC-Q-217 (point 6): applied and audited, but the snapshot publish failed.
+        return {
+          run: result.run,
+          errors: [
+            {
+              field: ['uploadKey'],
+              code: 'INTERNAL',
+              message: IMPORT_NOT_PUBLISHED,
+            },
+          ],
+        };
       }
       return done('run', result.run);
     },

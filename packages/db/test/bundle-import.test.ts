@@ -358,3 +358,72 @@ describe('WP-522 applyConfigImport', () => {
     expect(applied).toMatchObject([{ table: 'route', entityId: R1 }]);
   });
 });
+
+describe('WP-522 Q-217 point 5 bundle faults never reach Postgres as INTERNAL', () => {
+  it('REQ-DB-004 an identifier held by a partner the import does not write is CONFIG_INVALID', async () => {
+    const fake = fakeDb((sql) =>
+      /^select .* from "partner_identifier"/.test(sql)
+        ? [[POLD, 'x12', 'ZZ', 'BIGBOX']]
+        : answers(sql),
+    );
+    await expect(
+      withTenant(fake.db, T, (tx) =>
+        applyConfigImport(
+          tx,
+          T,
+          targetIds(),
+          [change('partners', 'BIGBOX', 'create', { code: 'BIGBOX', ...PARTNER })],
+          options,
+        ),
+      ),
+    ).rejects.toMatchObject({
+      code: 'CONFIG_INVALID',
+      message: 'partners BIGBOX: identifier x12/ZZ/BIGBOX belongs to partner OLD in this tenant',
+    });
+    expect(fake.sqlOf().some((s) => /^insert into "partner_identifier"/.test(s))).toBe(false);
+  });
+
+  it('REQ-DB-004 a database rule the checks miss is CONFIG_INVALID naming the entity', async () => {
+    const fake = fakeDb((sql) => {
+      if (/^insert into "partner"/.test(sql)) {
+        throw Object.assign(new Error('Failed query'), {
+          cause: Object.assign(new Error('duplicate key'), { code: '23505' }),
+        });
+      }
+      return answers(sql);
+    });
+    await expect(
+      withTenant(fake.db, T, (tx) =>
+        applyConfigImport(
+          tx,
+          T,
+          targetIds(),
+          [change('partners', 'BIGBOX', 'create', { code: 'BIGBOX', ...PARTNER })],
+          options,
+        ),
+      ),
+    ).rejects.toMatchObject({
+      code: 'CONFIG_INVALID',
+      message: 'partners BIGBOX: the value breaks a database rule',
+      details: { sqlState: '23505' },
+    });
+  });
+
+  it('REQ-API-004 a connection failure stays a server error', async () => {
+    const fake = fakeDb((sql) => {
+      if (/^insert into "partner"/.test(sql)) throw new Error('connection reset');
+      return answers(sql);
+    });
+    await expect(
+      withTenant(fake.db, T, (tx) =>
+        applyConfigImport(
+          tx,
+          T,
+          targetIds(),
+          [change('partners', 'BIGBOX', 'create', { code: 'BIGBOX', ...PARTNER })],
+          options,
+        ),
+      ),
+    ).rejects.not.toMatchObject({ code: 'CONFIG_INVALID' });
+  });
+});

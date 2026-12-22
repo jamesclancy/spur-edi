@@ -98,6 +98,8 @@ interface ImportDiff {
 class TrialRollback extends Error {}
 
 /** Catalogue codes that mean the bundle, not the server, is at fault. */
+// SPEC-Q-217 (point 5): bundle faults become `{ invalid }` (BAD_USER_INPUT at preview, a
+// CONFIG_INVALID UserError at apply); anything else stays a server error.
 const isBundleFault = (error: unknown): error is Error =>
   isSpurError(error) && (error.code === 'CONFIG_INVALID' || error.code === 'GRAMMAR_INVALID');
 
@@ -238,8 +240,17 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
         throw error;
       }
       // WP-502 rule: one snapshot per mutation, after it commits.
-      await importer.publish(tenant());
-      return { run: await completedRun(runId, startedAt, applied) };
+      // SPEC-Q-217 (point 6): one snapshot per mutation, after it commits (the WP-502 rule). A
+      // publish that fails still records the run, as `error`, so the summary audit event names a
+      // run that exists; previewing (now empty) and applying again publishes.
+      let published = true;
+      try {
+        await importer.publish(tenant());
+      } catch {
+        published = false;
+      }
+      const run = await completedRun(runId, startedAt, applied, published ? 'ok' : 'error');
+      return { run, published };
     },
   };
   return source;
@@ -307,7 +318,12 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
   }
 
   /** The import's run, created and completed at once (Q-076 point 3). */
-  async function completedRun(runId: string, startedAt: Date, applied: number): Promise<RunRec> {
+  async function completedRun(
+    runId: string,
+    startedAt: Date,
+    applied: number,
+    status: 'ok' | 'error',
+  ): Promise<RunRec> {
     await deps.tracking.createRun(tenant(), {
       id: runId,
       trigger: 'manual',
@@ -315,7 +331,7 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
     });
     await deps.tracking.addRunCounts(tenant(), runId, 0, { ok: applied });
     const run = await deps.tracking.completeRun(tenant(), runId, {
-      status: 'ok',
+      status,
       endedAt: deps.clock.now().toISOString(),
     });
     return {

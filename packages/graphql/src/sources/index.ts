@@ -196,13 +196,15 @@ export interface BundlesSource {
    * Recomputes the diff and, when it still hashes to `expectedDiffHash`, applies it in one
    * tenant transaction, audits it through `record`, publishes one config snapshot and returns
    * the completed run (Q-076 point 3). `stale` when the diff changed since the preview.
+   * `published` is false when the import committed but its snapshot publish failed; the run is
+   * then completed as `error` (SPEC-Q-217).
    */
   applyImport(
     uploadKey: string,
     expectedDiffHash: string,
     actorId: string,
     record: RecordAudit,
-  ): Promise<{ run: RunRec } | { stale: true } | ImportInvalid>;
+  ): Promise<{ run: RunRec; published: boolean } | { stale: true } | ImportInvalid>;
 }
 
 /** A staged bundle that cannot be imported, and why (no payload content in the message). */

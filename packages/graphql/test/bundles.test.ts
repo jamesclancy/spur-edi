@@ -4,6 +4,8 @@ import { unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import {
   BUNDLE_FILES,
+  BUNDLE_MAX_BYTES,
+  BUNDLE_MAX_UNZIPPED_BYTES,
   type BundleContent,
   buildBundleArchive,
   bundleKey,
@@ -354,6 +356,59 @@ describe('WP-522 import resolvers', () => {
     expect(result.data?.applyConfigImport).toEqual({
       run: null,
       errors: [{ field: ['expectedDiffHash'], code: 'CONFLICT' }],
+    });
+  });
+});
+
+/** Sets the declared uncompressed size of one zip entry, in its local and central headers. */
+function declareSize(zip: Uint8Array, name: string, size: number): Uint8Array {
+  const out = new Uint8Array(zip);
+  const view = new DataView(out.buffer);
+  const nameBytes = Buffer.from(name);
+  for (let i = 0; i + 46 < out.length; i++) {
+    const sig = view.getUint32(i, true);
+    const local = sig === 0x04034b50;
+    const central = sig === 0x02014b50;
+    if (!local && !central) continue;
+    const nameAt = i + (local ? 30 : 46);
+    const length = view.getUint16(i + (local ? 26 : 28), true);
+    if (
+      length === nameBytes.length &&
+      nameBytes.equals(Buffer.from(out.subarray(nameAt, nameAt + length)))
+    ) {
+      view.setUint32(i + (local ? 22 : 24), size, true);
+    }
+  }
+  return out;
+}
+
+describe('WP-522 REQ-SEC-003 upload limits and integrity', () => {
+  it('SPEC-Q-217 a staged bundle over 64 MiB is refused before it is unpacked', () => {
+    const read = readBundleArchive(new Uint8Array(BUNDLE_MAX_BYTES + 1));
+    expect(read).toEqual({ ok: false, message: 'The bundle is too large' });
+  });
+
+  it('SPEC-Q-217 entries declaring more than 256 MiB in total are refused without inflating', () => {
+    const bytes = buildBundleArchive(content(), meta(BUNDLE_A, FIXED)).bytes;
+    const huge = declareSize(bytes, 'partners.json', BUNDLE_MAX_UNZIPPED_BYTES + 1);
+    expect(readBundleArchive(huge)).toEqual({ ok: false, message: 'The bundle is too large' });
+  });
+
+  it('REQ-SEC-003 an entry that understates its size fails its checksum', () => {
+    const bytes = buildBundleArchive(content(), meta(BUNDLE_A, FIXED)).bytes;
+    const read = readBundleArchive(declareSize(bytes, 'partners.json', 10));
+    expect(read).toEqual({
+      ok: false,
+      message: 'partners.json does not match its manifest checksum',
+    });
+  });
+
+  it('SPEC-Q-217 a file that repeats an entity code is refused', () => {
+    const repeated = { ...content(), partners: [{ code: 'BIGBOX' }, { code: 'BIGBOX' }] };
+    const bytes = buildBundleArchive(repeated, meta(BUNDLE_A, FIXED)).bytes;
+    expect(readBundleArchive(bytes)).toEqual({
+      ok: false,
+      message: 'partners.json repeats an entity code',
     });
   });
 });

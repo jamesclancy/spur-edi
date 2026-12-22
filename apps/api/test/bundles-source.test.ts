@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { createMemoryTrackingStore, MemoryBlobStore } from '@spur/adapters-local';
 import type { BundleEntities, BundlesRepository, Database, ImportChange } from '@spur/db';
 import { SpurError } from '@spur/domain';
@@ -51,8 +52,9 @@ const CHANNEL = {
 function setup(target: BundleEntities = empty()) {
   const blobs = new MemoryBlobStore({ clock });
   const tracking = createMemoryTrackingStore({ clock });
-  const calls = { apply: [] as ImportChange[][], compile: 0, publish: 0 };
+  const calls = { apply: [] as ImportChange[][], compile: 0, publish: 0, order: [] as string[] };
   let applyError: unknown = null;
+  let publishError: unknown = null;
   const importer: ConfigImporter = {
     apply: async (_tx, _tenant, _ids, changes) => {
       calls.apply.push([...changes]);
@@ -64,14 +66,17 @@ function setup(target: BundleEntities = empty()) {
     },
     publish: async () => {
       calls.publish += 1;
+      if (publishError !== null) throw publishError;
     },
   };
   const bundles = {
-    lockImport: async () => {},
+    lockImport: async () => {
+      calls.order.push('lock');
+    },
     readConfig: async () => ({
       ok: true as const,
       tenantSlug: 'acme',
-      entities: target,
+      entities: (calls.order.push('read'), target),
       ids: Object.fromEntries(Object.keys(empty()).map((k) => [k, new Map()])),
     }),
   } as unknown as BundlesRepository;
@@ -92,7 +97,10 @@ function setup(target: BundleEntities = empty()) {
   const failApply = (error: unknown) => {
     applyError = error;
   };
-  return { source, tracking, calls, audits, record, stage, failApply };
+  const failPublish = (error: unknown) => {
+    publishError = error;
+  };
+  return { source, tracking, calls, audits, record, stage, failApply, failPublish };
 }
 
 const archive = (content: Partial<BundleContent>) =>
@@ -134,7 +142,9 @@ describe('WP-522 bundles source: preview', () => {
     const s = setup();
     const key =
       bytes === null ? `t/${T.acme}/uploads/config_bundle/${randomUUID()}` : await s.stage(bytes);
-    expect(await s.source.previewImport(key)).toEqual({ invalid: message });
+    expect(await s.source.previewImport(key)).toEqual({
+      invalid: expect.stringContaining(message),
+    });
     expect(s.calls.compile).toBe(0);
   });
 
@@ -159,8 +169,12 @@ describe('WP-522 bundles source: apply', () => {
     const key = await s.stage(archive({ partners: [PARTNER], channels: [CHANNEL] }));
     const diff = await s.source.previewImport(key);
     if ('invalid' in diff) throw new Error(diff.invalid);
+    s.calls.order.length = 0;
     const result = await s.source.applyImport(key, diff.diffHash, U.ada, s.record);
     if (!('run' in result)) throw new Error('expected a run');
+    // The import lock is taken before the diff is recomputed and checked.
+    expect(s.calls.order).toEqual(['lock', 'read']);
+    expect(result.published).toBe(true);
     expect(result.run).toMatchObject({
       trigger: 'manual',
       status: 'ok',
@@ -179,6 +193,55 @@ describe('WP-522 bundles source: apply', () => {
       after: { uploadKey: key, diffHash: diff.diffHash, changes: { create: 2 } },
     });
     expect(s.audits[0]?.after).toEqual(PARTNER);
+  });
+
+  it('AC4 SPEC-Q-217 a failed publish still records the run, as error, for the audited import', async () => {
+    const s = setup();
+    const key = await s.stage(archive({ partners: [PARTNER] }));
+    const diff = await s.source.previewImport(key);
+    if ('invalid' in diff) throw new Error(diff.invalid);
+    s.failPublish(new Error('snapshot store down'));
+    const result = await s.source.applyImport(key, diff.diffHash, U.ada, s.record);
+    if (!('run' in result)) throw new Error('expected a run');
+    expect(result).toMatchObject({
+      published: false,
+      run: { status: 'error', counts: { ok: 1, error: 0 } },
+    });
+    expect(await s.tracking.getRun(T.acme, result.run.id)).toMatchObject({ status: 'error' });
+    const summary = s.audits.find((a) => a.entityType === 'run');
+    expect(summary?.entityId).toBe(result.run.id);
+  });
+
+  it('REQ-SEC-003 SPEC-Q-217 a staged object over 64 MiB is refused while it streams', async () => {
+    const s = setup();
+    const chunk = new Uint8Array(1024 * 1024);
+    let served = 0;
+    const blobs = {
+      get: async () =>
+        Readable.from(
+          (function* () {
+            for (let i = 0; i < 1000; i++) {
+              served += 1;
+              yield chunk;
+            }
+          })(),
+        ),
+    } as unknown as MemoryBlobStore;
+    const source = databaseBundlesSource(
+      {
+        db,
+        bundles: {} as BundlesRepository,
+        blobs,
+        clock,
+        tracking: s.tracking,
+        sourceEnv: 'test',
+        snapshots: {} as never,
+      },
+      T.acme,
+    );
+    const key = `t/${T.acme}/uploads/config_bundle/${randomUUID()}`;
+    expect(await source.previewImport(key)).toEqual({ invalid: 'The bundle is too large' });
+    expect(served).toBeLessThanOrEqual(66);
   });
 
   it('AC3 a stale hash applies, audits and publishes nothing', async () => {

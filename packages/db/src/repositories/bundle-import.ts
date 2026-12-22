@@ -1,4 +1,11 @@
-import { SpurError } from '@spur/domain';
+import { createHash } from 'node:crypto';
+import {
+  channelTypeSchema,
+  directionSchema,
+  editypeSchema,
+  SpurError,
+  unknownPartnerPolicySchema,
+} from '@spur/domain';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -6,6 +13,7 @@ import {
   codeList,
   codeListEntry,
   envelopeProfile,
+  GRAMMAR_STATUSES,
   grammar,
   mapping,
   mappingVersion,
@@ -13,6 +21,7 @@ import {
   partnerGroup,
   partnerGroupMember,
   partnerIdentifier,
+  ROUTE_MODES,
   route,
   routeInbound,
   routeOutbound,
@@ -33,32 +42,55 @@ import {
 // writes of an import diff. Every call runs in the caller's `withTenant` transaction, so
 // row-level security keeps it to that tenant (REQ-SEC-001).
 
-const text = z.string();
-const nullableText = z.string().nullable();
-const json = z.unknown();
-const code = z.string().min(1);
+// Every field with a database rule is checked here, so bundle content never reaches Postgres
+// as a CHECK, range or uniqueness violation (Q-217 point 5).
+const text = z.string().refine((v) => !v.includes('\u0000'), 'Text must not contain NUL');
+const nullableText = text.nullable();
+const json = z
+  .unknown()
+  .refine((v) => !(JSON.stringify(v) ?? '').includes('\\u0000'), 'JSON must not contain NUL');
+const code = text.pipe(z.string().min(1));
+/** A Postgres `integer`. */
+const int = z.number().int().min(-2147483648).max(2147483647);
+const editype = editypeSchema;
+const unique =
+  <T>(key: (item: T) => string, what: string) =>
+  (items: T[], ctx: z.RefinementCtx) => {
+    const seen = new Set<string>();
+    for (const item of items) {
+      const k = key(item);
+      if (seen.has(k)) ctx.addIssue({ code: 'custom', message: `Repeated ${what} ${k}` });
+      seen.add(k);
+    }
+  };
 
 const partnerSchema = z.strictObject({
   code,
   name: text,
   isSelf: z.boolean(),
   active: z.boolean(),
-  ackSlaMinutes: z.number().int(),
+  ackSlaMinutes: int,
   attributes: json,
-  identifiers: z.array(z.strictObject({ standard: text, qualifier: text, value: text })),
+  identifiers: z
+    .array(z.strictObject({ standard: text, qualifier: text, value: text }))
+    .superRefine(unique((i) => `${i.standard}/${i.qualifier}/${i.value}`, 'identifier')),
 });
-const partnerGroupSchema = z.strictObject({ code, name: text, members: z.array(text) });
+const partnerGroupSchema = z.strictObject({
+  code,
+  name: text,
+  members: z.array(text).superRefine(unique((m) => m, 'member')),
+});
 const envelopeProfileSchema = z.strictObject({
   code,
   partner: nullableText,
-  editype: text,
+  editype,
   settings: json,
 });
 const channelSchema = z.strictObject({
   code,
   name: text,
-  direction: text,
-  type: text,
+  direction: directionSchema,
+  type: channelTypeSchema,
   settings: json,
   scheduleCron: nullableText,
   timezone: text,
@@ -69,25 +101,25 @@ const channelSchema = z.strictObject({
 const routeSchema = z.strictObject({
   code,
   name: text,
-  mode: text,
+  mode: z.enum(ROUTE_MODES),
   active: z.boolean(),
   settings: json,
   inbound: z.array(
     z.strictObject({
-      seq: z.number().int(),
+      seq: int,
       channel: text,
-      editype: text,
+      editype,
       messageType: nullableText,
       fixedFromPartner: nullableText,
       fixedToPartner: nullableText,
-      unknownPartnerPolicy: text,
+      unknownPartnerPolicy: unknownPartnerPolicySchema,
     }),
   ),
   outbound: z.array(
     z.strictObject({
-      seq: z.number().int(),
+      seq: int,
       channel: text,
-      editype: nullableText,
+      editype: editype.nullable(),
       messageType: nullableText,
       toPartner: nullableText,
       toGroup: nullableText,
@@ -99,7 +131,7 @@ const routeSchema = z.strictObject({
 });
 const ruleSchema = z.strictObject({
   code,
-  fromEditype: text,
+  fromEditype: editype,
   fromMessageType: text,
   alt: text,
   fromPartner: nullableText,
@@ -107,28 +139,28 @@ const ruleSchema = z.strictObject({
   toPartner: nullableText,
   toGroup: nullableText,
   mapping: text,
-  pinnedVersion: z.number().int().nullable(),
-  priority: z.number().int(),
+  pinnedVersion: int.nullable(),
+  priority: int,
   active: z.boolean(),
 });
 const grammarRefSchema = z.strictObject({
   shared: z.boolean(),
-  editype: text,
+  editype,
   messageType: text,
-  version: z.number().int(),
+  version: int,
 });
 const grammarSchema = z.strictObject({
   code,
-  editype: text,
+  editype,
   messageType: text,
-  version: z.number().int(),
-  status: text,
+  version: int,
+  status: z.enum(GRAMMAR_STATUSES),
   extends: grammarRefSchema.nullable(),
   body: json,
   checksum: text,
 });
 const versionSchema = z.strictObject({
-  version: z.number().int().positive(),
+  version: int.positive(),
   source: text,
   compiledJs: nullableText,
   sourceMap: nullableText,
@@ -139,12 +171,12 @@ const versionSchema = z.strictObject({
 const mappingSchema = z.strictObject({
   code,
   name: text,
-  fromEditype: text,
+  fromEditype: editype,
   fromMessageType: text,
-  toEditype: text,
+  toEditype: editype,
   toMessageType: text,
-  currentVersion: z.number().int().nullable(),
-  versions: z.array(versionSchema),
+  currentVersion: int.nullable(),
+  versions: z.array(versionSchema).superRefine(unique((v) => String(v.version), 'version')),
   // Metadata only; never imported (SPEC-Q-217).
   testCases: z.array(z.strictObject({ name: text, ctxFixture: json })).optional(),
 });
@@ -152,7 +184,9 @@ const codeListSchema = z.strictObject({
   code,
   name: text,
   columns: z.array(text),
-  entries: z.array(z.strictObject({ key: text, values: json })),
+  entries: z
+    .array(z.strictObject({ key: text, values: json }))
+    .superRefine(unique((e) => e.key, 'entry key')),
 });
 
 const ENTITY_SCHEMAS = {
@@ -193,9 +227,12 @@ export function parseBundleEntities(content: Record<BundleEntityType, unknown>):
     const parsed = z.array(ENTITY_SCHEMAS[type]).safeParse(content[type]);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
-      throw new SpurError('CONFIG_INVALID', `Invalid ${type} entry in the bundle`, {
-        details: { type, path: issue?.path.map(String) ?? [] },
-      });
+      const path = issue?.path.map(String) ?? [];
+      throw new SpurError(
+        'CONFIG_INVALID',
+        `Invalid ${type} entry in the bundle at ${path.join('.')}: ${issue?.message ?? 'invalid'}`,
+        { details: { type, path } },
+      );
     }
     const entities = parsed.data.map((entity) => {
       const e = entity as Record<string, unknown> & { code: string };
@@ -204,11 +241,46 @@ export function parseBundleEntities(content: Record<BundleEntityType, unknown>):
       if (derive !== undefined && derive(e) !== base) {
         throw new SpurError('CONFIG_INVALID', `${type} entry ${e.code} has the wrong code`);
       }
+      if (type === 'mappings') checkSourceHashes(e as z.infer<typeof mappingSchema>);
       return cleanSecrets(type, e);
     });
     out[type] = entities;
   }
+  // `partner_identifier` is unique per tenant: no two bundle partners may share one.
+  const owners = new Map<string, string>();
+  for (const p of out.partners as z.infer<typeof partnerSchema>[]) {
+    for (const key of p.identifiers.map(identifierKey)) {
+      const other = owners.get(key);
+      if (other !== undefined) {
+        throw new SpurError(
+          'CONFIG_INVALID',
+          `partners ${p.code} and ${other} share the identifier ${key}`,
+        );
+      }
+      owners.set(key, p.code);
+    }
+  }
   return out;
+}
+
+const identifierKey = (i: { standard: string; qualifier: string; value: string }) =>
+  `${i.standard}/${i.qualifier}/${i.value}`;
+
+/**
+ * REQ-SCR-001: a published version's `sourceHash` must be the SHA-256 of its `source`, so the
+ * source the preview shows is the one the version claims. `compiledJs` is taken from the bundle
+ * until the script compiler exists; then import recompiles it.
+ */
+// SPEC-Q-217 (point 8): compiled scripts are taken from the bundle until the compiler lands.
+function checkSourceHashes(m: z.infer<typeof mappingSchema>) {
+  for (const v of m.versions) {
+    if (createHash('sha256').update(v.source).digest('hex') !== v.sourceHash) {
+      throw new SpurError(
+        'CONFIG_INVALID',
+        `mappings ${m.code} version ${v.version} has a sourceHash that is not the SHA-256 of its source`,
+      );
+    }
+  }
 }
 
 function cleanSecrets(type: BundleEntityType, e: Record<string, unknown> & { code: string }) {
@@ -479,6 +551,7 @@ export async function applyConfigImport(
             const have = versionRows.find(
               (r) => r.mappingId === mappingId && r.version === v.version,
             );
+            // SPEC-Q-217 (point 2): add missing published versions; never change or replace one.
             if (have?.status === 'published') continue;
             if (have !== undefined) {
               throw new SpurError(
@@ -583,14 +656,48 @@ export async function applyConfigImport(
     applied.push({ ...change, table: TABLES[type], entityId: id });
   }
 
-  // Partner identifiers after every partner is written: one may move between partners.
-  for (const change of ordered.filter((x) => x.type === 'partners' && x.action !== 'delete')) {
+  // Partner identifiers after every partner is written: one may move between partners. An
+  // identifier still held by a partner the import does not write (one deactivated, or left out
+  // of a selected bundle) is refused before Postgres sees it (Q-217 point 5).
+  const written = ordered.filter((x) => x.type === 'partners' && x.action !== 'delete');
+  const writtenIds = new Set(written.map((x) => ids.partners.get(x.code)));
+  const codeOfPartner = new Map([...ids.partners].map(([c, pid]) => [pid, c]));
+  const kept = new Map<string, string>();
+  if (written.length > 0) {
+    const stored = await tx
+      .select({
+        partnerId: partnerIdentifier.partnerId,
+        standard: partnerIdentifier.standard,
+        qualifier: partnerIdentifier.qualifier,
+        value: partnerIdentifier.value,
+      })
+      .from(partnerIdentifier);
+    for (const row of stored) {
+      if (!writtenIds.has(row.partnerId)) kept.set(identifierKey(row), row.partnerId);
+    }
+  }
+  for (const change of written) {
     const p = partnerSchema.parse(change.after);
     const partnerId = ids.partners.get(change.code) as string;
+    for (const key of p.identifiers.map(identifierKey)) {
+      const holder = kept.get(key);
+      if (holder !== undefined) {
+        throw new SpurError(
+          'CONFIG_INVALID',
+          `partners ${change.code}: identifier ${key} belongs to partner ${codeOfPartner.get(holder) ?? holder} in this tenant`,
+        );
+      }
+    }
     if (p.identifiers.length > 0) {
-      await tx
-        .insert(partnerIdentifier)
-        .values(p.identifiers.map((i) => ({ id: options.newId(), tenantId: t, partnerId, ...i })));
+      try {
+        await tx
+          .insert(partnerIdentifier)
+          .values(
+            p.identifiers.map((x) => ({ id: options.newId(), tenantId: t, partnerId, ...x })),
+          );
+      } catch (error) {
+        throw withOwner(`partners ${change.code}`, error);
+      }
     }
   }
   // Grammar `extends` after every grammar exists (one may extend another of the bundle).
@@ -615,12 +722,30 @@ export async function applyConfigImport(
 
 /** A write error that names the bundle entity it came from (no payload content). */
 function withOwner(owner: string, error: unknown): unknown {
+  const sqlState = sqlStateOf(error);
+  if (sqlState !== undefined && /^2[23]/.test(sqlState)) {
+    // A data or integrity rule the checks above missed: still the bundle's fault, never INTERNAL.
+    return new SpurError('CONFIG_INVALID', `${owner}: the value breaks a database rule`, {
+      details: { sqlState },
+      cause: error,
+    });
+  }
   if (!(error instanceof SpurError) || error.code !== 'CONFIG_INVALID') return error;
   if (error.message.startsWith(owner)) return error;
   return new SpurError('CONFIG_INVALID', `${owner}: ${error.message}`, {
     details: error.details,
     cause: error,
   });
+}
+
+/** The SQLSTATE of a Postgres error, also when a driver wrapper holds it as `cause`. */
+function sqlStateOf(error: unknown): string | undefined {
+  for (let e = error, depth = 0; e !== null && typeof e === 'object' && depth < 5; depth++) {
+    const state = (e as { code?: unknown }).code;
+    if (typeof state === 'string' && /^[0-9A-Z]{5}$/.test(state)) return state;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return undefined;
 }
 
 async function deactivate(tx: TenantTx, type: BundleEntityType, id: string) {

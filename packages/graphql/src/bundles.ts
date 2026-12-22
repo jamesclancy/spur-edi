@@ -229,6 +229,7 @@ export function readBundleArchive(bytes: Uint8Array): ReadBundleResult {
     if (manifest.data.counts[type] !== parsed.length) {
       return fail(`${name} does not match its manifest count`);
     }
+    // SPEC-Q-217 (point 7): a bundle that repeats a code is refused.
     if (new Set(parsed.map((e) => e.code)).size !== parsed.length) {
       return fail(`${name} repeats an entity code`);
     }
@@ -254,6 +255,7 @@ export const CHANGE_ENTITY_TYPES: Record<BundleEntityType, string> = {
  * Entity types an `all` import may remove from the target, by deactivation (Q-076 point 2,
  * Q-074). The other types have no delete in v1, so the target keeps them.
  */
+// SPEC-Q-217 (point 3): only active entities of these types, and only from an `all` bundle.
 export const DEACTIVATABLE_TYPES: ReadonlySet<BundleEntityType> = new Set([
   'partners',
   'channels',
@@ -283,6 +285,7 @@ function importImage(
   const merged = new Map(versionsOf(stored).map((v) => [v.version, v]));
   for (const v of versionsOf(entity)) {
     const have = merged.get(v.version);
+    // SPEC-Q-217 (point 2): published versions are immutable; a differing one is refused.
     if (have !== undefined && canonicalJson(have) !== canonicalJson(v)) {
       throw new SpurError(
         'CONFIG_INVALID',
