@@ -48,6 +48,10 @@ export const TraceQuery = graphql(`
           id
           version
           status
+          mapping {
+            id
+            name
+          }
         }
         run {
           id

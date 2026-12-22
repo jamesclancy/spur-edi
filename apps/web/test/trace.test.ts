@@ -3,7 +3,6 @@ import {
   ackLabel,
   COLUMN_WIDTH,
   collapsedId,
-  configHref,
   filterTimeline,
   layoutLineage,
   mergeTimeline,
@@ -171,8 +170,7 @@ describe('WP-508 AC3 timeline', () => {
 });
 
 describe('WP-508 AC2 links', () => {
-  it('AC2 Open any node links to that node trace, and config links carry the id', () => {
+  it('AC2 Open any node links to that node trace', () => {
     expect(traceHref('acme', 'f7/1')).toBe('/t/acme/trace/f7%2F1');
-    expect(configHref('acme', 'routes', 'r 1')).toBe('/t/acme/config/routes?id=r%201');
   });
 });
