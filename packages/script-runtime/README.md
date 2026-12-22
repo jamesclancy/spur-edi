@@ -114,7 +114,9 @@ await session.close();
 | An uncaught error | `MAPPING_ERROR`, or `FIELD_MISSING` / `MAPPING_LIMIT` when the SDK set that `code`; `location` from the source map |
 | Prelude output that is not JSON, fails the Zod schema or fails `parseTree` (REQ-CON-003) | `MAPPING_ERROR` |
 
-- The CPU budget reads the injected `timer` (default `performance.now()`). Time spent awaiting
+- The CPU budget reads the injected `timer` (default `performance.now()`). It starts when the
+  bundle is evaluated: the bootstrap, bridge, prelude and seal are the host's work and are not
+  charged to `cpuMillis` (they have their own 10 s guard, `SETUP_CPU_MILLIS`). Time spent awaiting
   async host reads (counters, state) is not charged. A runaway loop is stopped within about
   250 ms of `cpuMillis` (the tolerance the contract suite uses).
 - Bridge breaches (state writes, hook writes, `ctx.chain` at the limit, host failures) are fatal:

@@ -30,6 +30,12 @@ import {
 } from './result.ts';
 import { instantiateQuickJs } from './wasm.ts';
 
+/**
+ * CPU milliseconds the host's own setup (bootstrap, bridge, prelude, seal) may use before the
+ * mapping's `cpuMillis` starts. It only guards against a broken prelude; setup takes about 11 ms.
+ */
+const SETUP_CPU_MILLIS = 10_000;
+
 /** File names the host gives its own scripts; only `mapping.js` frames are source-mapped. */
 const BOOTSTRAP_FILE = 'spur-bootstrap.js';
 const PRELUDE_FILE = 'spur-prelude.js';
@@ -96,7 +102,10 @@ export function createQuickJsRuntime(options: QuickJsRuntimeOptions = {}): Scrip
 
 /** Per-run state the runtime's interrupt handler reads. */
 interface RunState {
+  /** When the current phase started: the host's setup, then the mapping. */
   startedAt: number;
+  /** CPU milliseconds the current phase may use: `SETUP_CPU_MILLIS`, then `cpuMillis`. */
+  budget: number;
   bridge: RunBridge;
   timedOut: boolean;
 }
@@ -163,7 +172,7 @@ class QuickJsSession implements ScriptSession {
     if (run === undefined) return false;
     const { bridge } = run;
     if (bridge.fatal || bridge.hostFailure || bridge.hostStackOverflow || run.timedOut) return true;
-    if (this.cpuUsed(run) > this.limits.cpuMillis) run.timedOut = true;
+    if (this.cpuUsed(run) > run.budget) run.timedOut = true;
     return run.timedOut;
   }
 
@@ -199,7 +208,12 @@ class QuickJsSession implements ScriptSession {
       readOnly: bundle.kind === 'hook',
       timer: this.timer,
     });
-    const run: RunState = { startedAt: this.timer(), bridge, timedOut: false };
+    const run: RunState = {
+      startedAt: this.timer(),
+      budget: SETUP_CPU_MILLIS,
+      bridge,
+      timedOut: false,
+    };
     this.current = run;
     // REQ-SCR-002: a fresh context per document, disposed whatever the outcome.
     const ctx = runtime.newContext();
@@ -223,6 +237,10 @@ class QuickJsSession implements ScriptSession {
       if (thrown !== undefined && memoryBreach(thrown) === undefined && !bridge.hostStackOverflow) {
         throw new SpurError('INTERNAL', 'The sandbox bootstrap or SDK prelude failed to load');
       }
+      // REQ-SCR-003: cpuMillis is the mapping's own budget. The bootstrap, bridge, prelude and seal
+      // are the host's work, so the clock for the mapping starts here.
+      run.startedAt = this.timer();
+      run.budget = this.limits.cpuMillis;
       thrown ??= await this.evaluate(ctx, bundle.compiledJs, SCRIPT_FILENAME);
       if (thrown === undefined) {
         const reply = await this.invoke(ctx, input, bundle.kind);
@@ -243,7 +261,7 @@ class QuickJsSession implements ScriptSession {
       // SPEC-Q-237: QuickJS polls the interrupt handler only between bytecode steps, so one long
       // native call (JSON.parse, Array.join) can run past cpuMillis unseen. The budget is
       // checked again here: an over-budget run is a timeout whatever it returned.
-      if (this.cpuUsed(run) > this.limits.cpuMillis) run.timedOut = true;
+      if (this.cpuUsed(run) > run.budget) run.timedOut = true;
       this.current = undefined;
     }
     // SPEC-Q-235: the host's own stack overflowed, in the WASM, in a bridge call or while reading
