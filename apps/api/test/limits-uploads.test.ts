@@ -77,7 +77,7 @@ describe('AC6 REQ-API-007 introspection under the limits', () => {
     const { yoga, logger } = testServer();
     const { body } = await gql(yoga, DEEP_INTROSPECTION, await acme());
     expect(body.data).toBeUndefined();
-    expect(body.errors[0].message).toMatch(/^Introspection cost \d+ exceeds the limit of 5000000$/);
+    expect(body.errors[0].message).toMatch(/^Introspection cost \d+ exceeds the limit of 75000$/);
     expect(executed(logger.lines)).toEqual([]);
   });
 });
