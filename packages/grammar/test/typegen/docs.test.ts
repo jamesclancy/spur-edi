@@ -202,8 +202,14 @@ describe('grammar typegen: size guard and input checks (WP-206)', () => {
   });
 
   it('REQ-GRM-013 two grammars with one message type are rejected with GRAMMAR_INVALID', () => {
-    expect(() => generateMessageTypes([acmeJson, acmeJson])).toThrow(SpurError);
-    expect(() => generateMessageTypes([acmeJson, acmeJson])).toThrow(/acme_order_v1 given twice/);
+    // A second, distinct grammar document that shares the sample's message type.
+    const other = structuredClone(acmeJson);
+    other.grammar.title = 'ACME order (another grammar)';
+    other.grammar.version = 2;
+    const twice = [acmeJson, { ...other, provenance: acmeJson.provenance }];
+    expect(twice[1]).not.toBe(twice[0]);
+    expect(() => generateMessageTypes(twice)).toThrow(SpurError);
+    expect(() => generateMessageTypes(twice)).toThrow(/acme_order_v1 given twice/);
   });
 
   it('REQ-GRM-013 message types that are not identifiers get unique interface names', () => {
