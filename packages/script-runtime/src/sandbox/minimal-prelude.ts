@@ -99,9 +99,7 @@ export const MINIMAL_PRELUDE = `(function () {
           }
         },
         chain(d, opts) {
-          if (input.chainDepth >= input.limits.maxChainDepth) {
-            throw limit('ctx.chain at chain depth ' + input.chainDepth + ' exceeds the limit of ' + input.limits.maxChainDepth + ' (limit maxChainDepth)');
-          }
+          host.chain();
           chained.push(out(d, pick(opts, ['alt'])));
         },
         setBusinessRef(ref) { businessRef = String(ref); },

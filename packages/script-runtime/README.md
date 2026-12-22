@@ -100,18 +100,24 @@ await session.close();
 
 | Breach | Outcome |
 | --- | --- |
-| CPU past `cpuMillis` (interrupt handler) | `MAPPING_TIMEOUT` |
-| Memory past `memoryBytes`; stack past `stackBytes` or the host thread's stack (Q-235) | `MAPPING_MEMORY` |
+| CPU past `cpuMillis` (interrupt handler, checked again after the run, Q-237) | `MAPPING_TIMEOUT` |
+| Memory past `memoryBytes`; stack past `stackBytes` or the host thread's stack, also in a bridge call or while reading a thrown value (Q-235) | `MAPPING_MEMORY` |
 | `outputs` plus `emitted` over `maxOutputDocuments`; more than `maxStateWrites` state writes; `ctx.chain` at `chainDepth === maxChainDepth` | `MAPPING_LIMIT` (Q-228) |
 | A counter allocation or state write in a hook bundle (REQ-SCR-012, Q-232) | `MAPPING_ERROR` |
+| A `ScriptHost` method throws or rejects (a store outage) | `run` rejects with `SpurError` `INTERNAL` (retryable), cause attached |
 | An uncaught error | `MAPPING_ERROR`, or `FIELD_MISSING` / `MAPPING_LIMIT` when the SDK set that `code`; `location` from the source map |
 | Prelude output that is not JSON, fails the Zod schema or fails `parseTree` (REQ-CON-003) | `MAPPING_ERROR` |
 
 - The CPU budget reads the injected `timer` (default `performance.now()`). Time spent awaiting
   async host reads (counters, state) is not charged. A runaway loop is stopped within about
   250 ms of `cpuMillis` (the tolerance the contract suite uses).
-- Bridge breaches (state writes, hook writes) are fatal: the run is interrupted even if the
-  script catches the error.
+- Bridge breaches (state writes, hook writes, `ctx.chain` at the limit, host failures) are fatal:
+  the run is interrupted even if the script catches the error. A host failure shows the script
+  only a generic message, never the host's text.
+- QuickJS cannot interrupt one long native call (`JSON.parse` of a huge text): the outcome is
+  still `MAPPING_TIMEOUT`, but the run takes as long as the call (Q-237).
+- Thrown values are described inside the sandbox (`__spurDescribe`), so their getters run under
+  the script's limits, never in the host.
 - Side effects are returned only for `ok` and `skip`; every other outcome returns
   `{ counters: [], state: [] }` (REQ-SCR-006). Logs are returned for every outcome.
 - Logs keep at most `MAX_LOG_ENTRIES` (1,000) entries and `MAX_LOG_BYTES` (1 MB of message and
@@ -130,6 +136,7 @@ are refused with a `TypeError`, and every argument is validated with Zod on the 
 | `lookup(list, key, column?)`, `reverse(list, value, column?)` | `host.codes` |
 | `now()` | `host.now()` |
 | `log(level, message, dataJson?)` | capped, then `host.log` |
+| `chain()` | called by `ctx.chain` first; `MAPPING_LIMIT` at `chainDepth === maxChainDepth` |
 | `counterNext(key)` (async) | `host.counters.allocation`, else `host.counters.read` plus one per call; buffered as a `CounterCall` |
 | `stateGet(ns, key)` (async) | `host.state.get`, overlaid with this document's writes; JSON text or null |
 | `stateSet(ns, key, json, ttlSeconds?)`, `stateDelete(ns, key)` (async) | buffered as a `StateWrite` with `expectVersion` from `host.state.get`; values at most 64 KB |

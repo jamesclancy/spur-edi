@@ -9,7 +9,7 @@ import {
 
 // REQ-SCR-002, ADR-004: quickjs-emscripten, asyncify release variant. The WebAssembly binary is
 // compiled once per process; each session instantiates its own copy (about 1 ms), so a session
-// whose instance must be thrown away (a host stack overflow inside the WASM, see session.ts)
+// whose instance must be thrown away (a host stack overflow inside the WASM, see runtime.ts and Q-235)
 // never takes another session's runtime with it, and asyncify suspensions never interleave.
 
 // @types/node declares the WebAssembly types but not the global value.

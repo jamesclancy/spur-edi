@@ -39,6 +39,22 @@ export function bootstrapSource(nowMs: number, seed: readonly number[]): string 
     return (t >>> 0) / 4294967296;
   }
   Object.defineProperty(Math, 'random', { value: random, writable: true, configurable: true });
+  // Slots the host writes to: non-configurable data properties, so no script can turn them into
+  // setters that would run while the host writes.
+  for (const slot of ['__spurInput', '__spurError']) {
+    Object.defineProperty(globalThis, slot, { value: undefined, writable: true, configurable: false, enumerable: false });
+  }
+  // Describes a thrown value as JSON inside the sandbox: its getters and traps run here, under
+  // the script's limits, never in the host.
+  const S = String;
+  const stringify = JSON.stringify;
+  const text = (read) => { try { const v = read(); return v === undefined ? undefined : S(v); } catch { return undefined; } };
+  function describe(e) {
+    const isObject = e !== null && (typeof e === 'object' || typeof e === 'function');
+    if (!isObject) return stringify({});
+    return stringify({ name: text(() => e.name), message: text(() => e.message), stack: text(() => e.stack), code: text(() => e.code) });
+  }
+  Object.defineProperty(globalThis, '__spurDescribe', { value: describe, writable: false, configurable: false, enumerable: false });
 })(${JSON.stringify(nowMs)}, ${JSON.stringify(seed)});`;
 }
 
@@ -56,9 +72,7 @@ export const SEAL_SOURCE = `(function () {
   const prelude = globalThis.__spurPrelude;
   const run = prelude !== null && typeof prelude === 'object' ? prelude.run : undefined;
   if (typeof run !== 'function') throw new TypeError('The SDK prelude defines no __spurPrelude.run');
-  const S = String;
-  const stringify = JSON.stringify;
-  const text = (read) => { try { const v = read(); return v === undefined ? undefined : S(v); } catch { return undefined; } };
+  const describe = globalThis.__spurDescribe;
   function invoke(input) {
     try {
       const exports = globalThis.__spurMapping;
@@ -70,13 +84,7 @@ export const SEAL_SOURCE = `(function () {
       if (typeof payload !== 'string') throw new TypeError('The SDK prelude returned no JSON text');
       return { kind: 'result', payload };
     } catch (e) {
-      const thrown = {
-        name: text(() => e.name),
-        message: text(() => e.message),
-        stack: text(() => e.stack),
-        code: text(() => e.code),
-      };
-      return { kind: 'thrown', payload: stringify(thrown) };
+      return { kind: 'thrown', payload: describe(e) };
     }
   }
   Object.defineProperty(globalThis, '__spurInvoke', { value: invoke, writable: false, configurable: false, enumerable: false });
