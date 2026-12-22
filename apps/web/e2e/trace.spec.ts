@@ -210,7 +210,7 @@ test('WP-520 AC4 REQ-API-011 REQ-WEB-004 CR-020 a viewer follows node details to
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new RegExp(`/t/globex/config/routes/${fixture('d1', 1)}$`));
   // The route item page (WP-515); the Globex mock tenant has no routes, so it is not found.
-  await expect(page.getByRole('heading', { level: 1, name: /^Route/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Route not found' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Not authorized' })).toHaveCount(0);
 });
 

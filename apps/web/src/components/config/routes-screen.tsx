@@ -19,6 +19,7 @@ import {
   routeFormValues,
   routeInput,
   routeSchedule,
+  withRouteReferences,
 } from '../../lib/routing-forms';
 import { stageUpload } from '../../lib/uploads';
 import { useTenant } from '../providers';
@@ -142,7 +143,7 @@ const routeTitle = (route: RouteRow | undefined, canEdit: boolean) =>
 /** The route form of the list dialog and the item page; read-only below Developer. */
 export function RouteForm({
   route,
-  choices,
+  choices: listed,
   onSaved,
 }: {
   route?: RouteRow;
@@ -151,6 +152,8 @@ export function RouteForm({
 }) {
   const canEdit = useCan('editConfig');
   const { send, done } = useConfigClient();
+  // Stored references the choices cannot list stay selectable, so a save never drops them.
+  const choices = route ? withRouteReferences(listed, route) : listed;
   return (
     <SchemaForm
       schema={routeFormSchema(choices)}
@@ -180,6 +183,7 @@ type DryRun = DryRunResult['dryRunRoute'];
 export function DryRunPanel({ route }: { route: RouteRow }) {
   const { send } = useConfigClient();
   const id = useId();
+  const [fileError, setFileError] = useState<string | null>(null);
   const run = useMutation({
     mutationFn: async (file: File): Promise<DryRun> => {
       const uploadKey = await stageUpload({
@@ -196,7 +200,10 @@ export function DryRunPanel({ route }: { route: RouteRow }) {
     event.preventDefault();
     const input = event.currentTarget.elements.namedItem('sample') as HTMLInputElement | null;
     const file = input?.files?.[0];
-    if (file && file.size > 0) run.mutate(file);
+    if (!file) return setFileError('Choose a sample file first.');
+    if (file.size === 0) return setFileError(`${file.name} is empty; choose a file with content.`);
+    setFileError(null);
+    run.mutate(file);
   };
   const result = run.data;
   return (
@@ -210,6 +217,7 @@ export function DryRunPanel({ route }: { route: RouteRow }) {
           {run.isPending ? 'Running…' : 'Upload and dry run'}
         </Button>
       </form>
+      {fileError && <p role="alert">{fileError}</p>}
       {run.isError && <p role="alert">The dry run failed: {run.error.message}</p>}
       <div aria-live="polite">{result && <DryRunReport result={result} />}</div>
     </section>

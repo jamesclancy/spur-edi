@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RouteItem, RoutesScreen } from '../src/components/config/routes-screen';
 import { TenantProviders } from '../src/components/providers';
 import { operationName } from '../src/lib/graphql';
+import type { RouteRow } from '../src/lib/routing-forms';
 import { choices, route } from './routing-fixture';
 
 const refresh = vi.fn();
@@ -140,6 +141,67 @@ describe('Routes (AC4, AC6)', () => {
         ],
       },
     });
+  });
+
+  it('REQ-WEB-004 a rename keeps stored references the choices cannot list', async () => {
+    const unlisted: RouteRow = {
+      ...route,
+      inbound: [
+        {
+          ...route.inbound[0],
+          fixedFromPartner: { id: 'p-far' },
+          fixedToPartner: { id: 'p-globex' },
+        } as RouteRow['inbound'][number],
+      ],
+      outbound: [
+        {
+          ...route.outbound[0],
+          toPartner: { id: 'p-far' },
+          toGroup: { id: 'g-empty' },
+          envelopeProfile: { id: 'e-default' },
+        } as RouteRow['outbound'][number],
+      ],
+    };
+    wrap('DEVELOPER', <RoutesScreen routes={[unlisted]} choices={choices} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit GLOBEX-ORDERS' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const out = within(dialog.getByRole('group', { name: 'Outbound legs 1' }));
+    expect((out.getByLabelText(/^Envelope profile/) as HTMLSelectElement).value).toBe(
+      'Unlisted (id e-default)',
+    );
+    expect((out.getByLabelText(/^To group/) as HTMLSelectElement).value).toBe(
+      'Unlisted (id g-empty)',
+    );
+    await user.clear(dialog.getByLabelText(/^Name/));
+    await user.type(dialog.getByLabelText(/^Name/), 'Renamed');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.variables).toMatchObject({
+      input: {
+        id: 'r-1',
+        name: 'Renamed',
+        inbound: [{ fixedFromPartnerId: 'p-far', fixedToPartnerId: 'p-globex' }],
+        outbound: [{ toPartnerId: 'p-far', toGroupId: 'g-empty', envelopeProfileId: 'e-default' }],
+      },
+    });
+  });
+
+  it('REQ-API-005 dry run with no file or an empty file says so and uploads nothing', async () => {
+    wrap('DEVELOPER', <RoutesScreen routes={[route]} choices={choices} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Dry run GLOBEX-ORDERS' }));
+    await user.click(screen.getByRole('button', { name: 'Upload and dry run' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Choose a sample file first.');
+    await user.upload(screen.getByLabelText('Sample file'), new File([], 'empty.edi'));
+    await user.click(screen.getByRole('button', { name: 'Upload and dry run' }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe(
+        'empty.edi is empty; choose a file with content.',
+      ),
+    );
+    expect(calls).toEqual([]);
+    expect(puts).toEqual([]);
   });
 
   it('REQ-API-004 a route UserError shows on the leg field it names', async () => {
