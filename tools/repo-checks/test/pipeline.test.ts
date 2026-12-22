@@ -56,6 +56,7 @@ describe('verify pipeline', () => {
     'test:contract',
     'license:check',
     'repo:check',
+    'verify:shard',
   ])('REQ-CON-010 removing the root %s script fails the pipeline check', (script) => {
     const pkg = structuredClone(rootPackage()) as Pkg;
     delete pkg.scripts[script];
@@ -82,7 +83,8 @@ describe('CI workflow', () => {
 
   it.each([
     ['pull_request:', 'on: pull_request trigger'],
-    ['pnpm verify', 'pnpm verify'],
+    ['shard: [codecs, rest]', 'both verify shards'],
+    ['pnpm run verify:shard', 'the verify shard script'],
     ['google/osv-scanner-action', 'osv-scanner'],
     ['pnpm exec commitlint --from', 'commitlint over PR commits'],
     ['PR_TITLE', 'commitlint over the PR title'],
