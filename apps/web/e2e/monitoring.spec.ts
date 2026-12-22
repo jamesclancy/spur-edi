@@ -93,7 +93,9 @@ test('section 14 Errors retry and discard by keyboard', async ({ page }) => {
   await expect(page.getByRole('status').filter({ hasText: 'Discarded 1 of 1' })).toBeVisible();
 });
 
-test('REQ-WEB-010 Ctrl-K finds artifacts and partners and Enter navigates', async ({ page }) => {
+test('REQ-WEB-010 Q-140 Ctrl-K finds artifacts and partners and Enter navigates', async ({
+  page,
+}) => {
   await signIn(page, '/t/acme/');
   await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
   await page.keyboard.press('Control+k');
@@ -116,7 +118,21 @@ test('REQ-WEB-010 Ctrl-K finds artifacts and partners and Enter navigates', asyn
   await page.keyboard.press('ArrowDown');
   await expect(partner).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/t\/acme\/config\/partners\?id=/);
+  // Only the generated item path is checked; the item page itself comes with WP-515.
+  await expect(page).toHaveURL(/\/t\/acme\/config\/partners\/[^/?]+$/);
+});
+
+test('REQ-WEB-004 Q-151 a viewer finds a partner in the palette and opens its item path', async ({
+  page,
+}) => {
+  // Ada is a viewer of globex in the mock API.
+  await signIn(page, '/t/globex/');
+  await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox').fill('Globex Buyer');
+  const partner = page.getByRole('option', { name: /GLOBEX · Globex Buyer/ });
+  await partner.click();
+  await expect(page).toHaveURL(/\/t\/globex\/config\/partners\/[^/?]+$/);
 });
 
 const SCREENS = [`/t/acme/?${WINDOW}`, `/t/acme/errors?${WINDOW}`, `/t/acme/inbound?${WINDOW}`];

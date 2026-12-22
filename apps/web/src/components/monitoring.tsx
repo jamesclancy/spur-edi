@@ -139,3 +139,17 @@ export function LoadError({ error }: { error: Error | null }) {
     </p>
   );
 }
+
+/** Select options for a URL filter whose values are enum names. */
+export function optionsOf(values: readonly string[]): { value: string; label: string }[] {
+  return values.map((value) => ({ value, label: value }));
+}
+
+export const ARTIFACT_STATUS_OPTIONS = optionsOf([
+  'QUEUED',
+  'PROCESSING',
+  'OK',
+  'ERROR',
+  'DISCARDED',
+  'SUPERSEDED',
+]);

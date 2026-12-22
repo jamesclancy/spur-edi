@@ -6,7 +6,6 @@ import {
   DialogRoot,
   DialogTitle,
   focusRing,
-  useCan,
 } from '@spur/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Command } from 'cmdk';
@@ -34,12 +33,12 @@ function useDebounced(value: string): string {
 /**
  * Cmd/Ctrl-K palette (REQ-WEB-010, cmdk per Q-069): artifacts by business reference, control
  * number or filename over the last 400 days (REQ-BLOB-003), and config items by code or name for
- * roles that may open config screens. Enter opens the trace or the config page.
+ * every role, since config screens open read-only to all (Q-151). Enter opens the trace or the
+ * config item's own path (Q-140).
  */
 export function CommandPalette() {
   const tenant = useTenant();
   const router = useRouter();
-  const config = useCan('editConfig');
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const q = useDebounced(text.trim());
@@ -65,7 +64,7 @@ export function CommandPalette() {
   const configData = useQuery({
     queryKey: ['PaletteConfig', tenant],
     queryFn: () => clientQuery(PaletteConfigQuery, tenant),
-    enabled: open && config,
+    enabled: open,
     staleTime: 60_000,
   });
   const items: PaletteItem[] =
