@@ -1,0 +1,215 @@
+import { graphql } from '../../gql';
+
+/** Mappings screen list (section 13 `mappings`). */
+export const MappingListQuery = graphql(`
+  query MappingList($search: String) {
+    mappings(search: $search) {
+      id
+      code
+      name
+      fromEditype
+      fromMessageType
+      toEditype
+      toMessageType
+      currentVersion {
+        id
+        version
+      }
+      draft {
+        id
+        version
+      }
+    }
+  }
+`);
+
+/** One mapping for the studio: its draft, its published version and its test cases. */
+export const MappingStudioQuery = graphql(`
+  query MappingStudio($id: ID!) {
+    mapping(id: $id) {
+      id
+      code
+      name
+      fromEditype
+      fromMessageType
+      toEditype
+      toMessageType
+      currentVersion {
+        id
+        version
+        status
+        source
+      }
+      draft {
+        id
+        version
+        status
+        source
+      }
+      testCases {
+        id
+        name
+      }
+    }
+  }
+`);
+
+/**
+ * Candidate grammars for the mapping's from and to message types, with their `extends` chains
+ * (three layers deep, as the grammar editor reads them), for the generated types (REQ-GRM-013).
+ */
+export const MappingGrammarsQuery = graphql(`
+  query MappingGrammars(
+    $fromEditype: Editype!
+    $fromType: String!
+    $toEditype: Editype!
+    $toType: String!
+  ) {
+    from: grammars(editype: $fromEditype, search: $fromType) {
+      id
+      messageType
+      version
+      status
+      shared
+      title
+      body
+      extends {
+        id
+        messageType
+        version
+        status
+        shared
+        title
+        body
+        extends {
+          id
+          messageType
+          version
+          status
+          shared
+          title
+          body
+          extends {
+            id
+            messageType
+            version
+            status
+            shared
+            title
+            body
+          }
+        }
+      }
+    }
+    to: grammars(editype: $toEditype, search: $toType) {
+      id
+      messageType
+      version
+      status
+      shared
+      title
+      body
+      extends {
+        id
+        messageType
+        version
+        status
+        shared
+        title
+        body
+        extends {
+          id
+          messageType
+          version
+          status
+          shared
+          title
+          body
+          extends {
+            id
+            messageType
+            version
+            status
+            shared
+            title
+            body
+          }
+        }
+      }
+    }
+  }
+`);
+
+export const SaveMappingDraftMutation = graphql(`
+  mutation SaveMappingDraft($input: MappingDraftInput!) {
+    saveMappingDraft(input: $input) {
+      mapping {
+        id
+        draft {
+          id
+          version
+          status
+          source
+        }
+      }
+      errors {
+        field
+        code
+        message
+      }
+    }
+  }
+`);
+
+/** Runs every test case (REQ-SCR-011); the studio runs it on save against the draft. */
+export const TestMappingMutation = graphql(`
+  mutation TestMapping($mappingId: ID!, $draft: Boolean!) {
+    testMapping(mappingId: $mappingId, draft: $draft) {
+      passed
+      failed
+      cases {
+        testCase {
+          id
+          name
+        }
+        passed
+        diff
+        output
+        error {
+          code
+          message
+          file
+          line
+          column
+        }
+      }
+    }
+  }
+`);
+
+export const PublishMappingMutation = graphql(`
+  mutation PublishMapping($mappingId: ID!, $notes: String, $overrideReason: String) {
+    publishMapping(mappingId: $mappingId, notes: $notes, overrideReason: $overrideReason) {
+      mapping {
+        id
+        currentVersion {
+          id
+          version
+          status
+          source
+        }
+        draft {
+          id
+          version
+          status
+          source
+        }
+      }
+      errors {
+        field
+        code
+        message
+      }
+    }
+  }
+`);
