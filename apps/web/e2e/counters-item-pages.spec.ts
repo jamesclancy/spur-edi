@@ -38,7 +38,7 @@ test('REQ-CNT-002 AC9 an admin resets a counter after typing its key', async ({ 
 });
 
 test('REQ-WEB-004 AC9 AC10 counters and state is closed to viewers', async ({ page }) => {
-  // Section 14 gives the screen a minimum role of Developer (Q-225); Globex membership is Viewer.
+  // Developer gate until WP-524 opens the screen to every role (Q-225); Globex is Viewer.
   await signIn(page, '/t/globex/config/counters');
   await expect(page.getByRole('heading', { name: 'Not authorized' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Reset/ })).toHaveCount(0);

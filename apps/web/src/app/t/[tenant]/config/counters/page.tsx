@@ -14,8 +14,8 @@ type Props = {
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || undefined;
 
-// SPEC-Q-225: section 14 gives Counters and state a minimum role of Developer, and the API reads
-// counters for Developer and Admin only, so operators and viewers get the not-authorized page.
+// SPEC-Q-225 (decided): WP-524 opens this screen to every role, read-only, with reset Admin only.
+// Until it lands the API reads counters for Developer and Admin only, so the Developer gate stays.
 /** Counters and state (section 14): counters by key prefix; reset is admin only (REQ-CNT-002). */
 export default async function CountersPage({ params, searchParams }: Props) {
   const { tenant } = await params;
