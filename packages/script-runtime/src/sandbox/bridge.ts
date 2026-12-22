@@ -80,8 +80,6 @@ export class RunBridge {
   fatal: Fatal | undefined;
   /** A `ScriptHost` method threw or rejected; the run ends with SpurError INTERNAL. */
   hostFailure: { error: unknown } | undefined;
-  /** The host's own stack overflowed in a bridge call (Q-235): the instance must be dropped. */
-  hostStackOverflow = false;
   /** Milliseconds spent awaiting async host reads, not charged to the CPU budget. */
   hostWaitMs = 0;
   readonly counters: CounterCall[] = [];

@@ -1,0 +1,296 @@
+import { parentPort, receiveMessageOnPort, workerData } from 'node:worker_threads';
+import {
+  newQuickJSAsyncWASMModule,
+  newVariant,
+  type QuickJSAsyncContext,
+  type QuickJSHandle,
+  RELEASE_ASYNC,
+} from 'quickjs-emscripten';
+import {
+  BRIDGE_FUNCTIONS,
+  BRIDGE_STACK_RESERVE_DIVISOR,
+  type BridgeFunction,
+  type HopReply,
+  type HostMessage,
+  MAX_BRIDGE_ARGS,
+  type RunReport,
+  SIGNAL_INTERRUPT,
+  SIGNAL_REPLY,
+  START_MAPPING,
+  type WireValue,
+  type WorkerConfig,
+  type WorkerMessage,
+} from './protocol.ts';
+import type { ThrownError } from './result.ts';
+
+// The worker thread that holds one session's QuickJS instance (REQ-SCR-002, REQ-SCR-003, Q-237).
+// It only evaluates and reports: every limit, every check on bridge arguments and every outcome is
+// decided on the host, which can terminate this thread at any time.
+
+const BOOTSTRAP_FILE = 'spur-bootstrap.js';
+const PRELUDE_FILE = 'spur-prelude.js';
+const INVOKE_FILE = 'spur-invoke.js';
+const DESCRIBE_FILE = 'spur-describe.js';
+
+const config = workerData as WorkerConfig;
+const port = parentPort;
+if (port === null) throw new Error('The script worker must run in a worker thread');
+const signal = new Int32Array(config.signal);
+
+const module = await newQuickJSAsyncWASMModule(
+  newVariant(RELEASE_ASYNC, { wasmModule: config.wasmModule }),
+);
+const runtime = module.newRuntime();
+runtime.setMemoryLimit(config.memoryBytes);
+runtime.setMaxStackSize(config.stackBytes);
+
+/**
+ * Q-235: a bridge call needs this much of the script's stack left. A call made closer to
+ * `stackBytes` is a stack breach that ends the run (`MAPPING_MEMORY`) even if the script catches
+ * it, so recursion through host calls cannot swallow QuickJS's stack overflow and carry on.
+ */
+const bridgeStackReserve = Math.floor(config.stackBytes / BRIDGE_STACK_RESERVE_DIVISOR);
+
+/** A bridge call found the script's stack exhausted: stop at once (fatal, like other breaches). */
+let stackBreach = false;
+/** V8's own stack ran out during this run: stop at once, the host replaces this worker. */
+let hostStackOverflow = false;
+runtime.setInterruptHandler(
+  () => stackBreach || hostStackOverflow || Atomics.load(signal, SIGNAL_INTERRUPT) !== 0,
+);
+
+const post = (message: WorkerMessage) => port.postMessage(message);
+
+/** A blocking hop: the host answers on the replies port, then wakes this thread. */
+/** The id of the document being run; every hop carries it. */
+let runId = 0;
+
+function hop(fn: BridgeFunction | typeof START_MAPPING, args: WireValue[]): HopReply {
+  Atomics.store(signal, SIGNAL_REPLY, 0);
+  post({ type: 'call', id: runId, fn, args });
+  Atomics.wait(signal, SIGNAL_REPLY, 0);
+  const received = receiveMessageOnPort(config.replies);
+  if (received === undefined) throw new Error('The script host sent no reply');
+  return received.message as HopReply;
+}
+
+function isHostStackOverflow(error: unknown): boolean {
+  return error instanceof RangeError && /call stack/i.test(error.message);
+}
+
+function toWire(ctx: QuickJSAsyncContext, handle: QuickJSHandle): WireValue {
+  switch (ctx.typeof(handle)) {
+    case 'string':
+      return ctx.getString(handle);
+    case 'number': {
+      // The host schema takes finite numbers only; NaN and Infinity are refused like objects.
+      const n = ctx.getNumber(handle);
+      return Number.isFinite(n) ? n : { rejected: true };
+    }
+    case 'boolean':
+      return ctx.sameValue(handle, ctx.true);
+    case 'undefined':
+      return undefined;
+    default:
+      // Objects, functions and symbols never cross: arguments are copied primitives (REQ-SCR-004).
+      return ctx.sameValue(handle, ctx.null) ? null : { rejected: true };
+  }
+}
+
+/**
+ * True when less than `bridgeStackReserve` of the script's stack is left: QuickJS's own check,
+ * run with the limit lowered by the reserve, on an empty function (Q-235).
+ */
+function stackExhausted(ctx: QuickJSAsyncContext, probe: QuickJSHandle): boolean {
+  runtime.setMaxStackSize(config.stackBytes - bridgeStackReserve);
+  try {
+    const result = ctx.callFunction(probe, ctx.undefined);
+    if (result.error === undefined) {
+      result.value.dispose();
+      return false;
+    }
+    result.error.dispose();
+    return true;
+  } finally {
+    runtime.setMaxStackSize(config.stackBytes);
+  }
+}
+
+/**
+ * Defines `__spurHost`, one function per bridge capability, each a hop to the host. Returns the
+ * stack probe, which the caller disposes before the context.
+ */
+function installBridge(ctx: QuickJSAsyncContext): QuickJSHandle {
+  const host = ctx.newObject();
+  const probe = ctx.unwrapResult(ctx.evalCode('(function () {})', BOOTSTRAP_FILE));
+  for (const fn of BRIDGE_FUNCTIONS) {
+    const f = ctx.newFunction(fn, (...args) => {
+      try {
+        if (stackBreach || stackExhausted(ctx, probe)) {
+          stackBreach = true;
+          const error = new Error('stack overflow');
+          error.name = 'InternalError';
+          throw error;
+        }
+        // Script values must never look like a protocol break (INTERNAL): everything the host
+        // schema (messages.ts) refuses is caught here as the script's own TypeError.
+        if (args.length > MAX_BRIDGE_ARGS) {
+          throw new TypeError(`Too many arguments to __spurHost.${fn}`);
+        }
+        const reply = hop(
+          fn,
+          args.map((h) => toWire(ctx, h)),
+        );
+        if (!reply.ok) {
+          const error = new Error(reply.message);
+          error.name = reply.name;
+          throw error;
+        }
+        const { value } = reply;
+        if (value === undefined) return ctx.undefined;
+        return value === null ? ctx.null : ctx.newString(value);
+      } catch (error) {
+        // A host stack overflow must not become a catchable script error (fallback, Q-235).
+        if (isHostStackOverflow(error)) hostStackOverflow = true;
+        throw error;
+      }
+    });
+    ctx.setProp(host, fn, f);
+    f.dispose();
+  }
+  ctx.setProp(ctx.global, '__spurHost', host);
+  host.dispose();
+  return probe;
+}
+
+/** Evaluates a script; returns what it threw, or undefined. */
+function evaluate(
+  ctx: QuickJSAsyncContext,
+  code: string,
+  filename: string,
+): ThrownError | undefined {
+  const result = ctx.evalCode(code, filename);
+  if (result.error === undefined) {
+    result.value.dispose();
+    return undefined;
+  }
+  return readError(ctx, result.error);
+}
+
+/**
+ * What a thrown value says about itself, read inside the sandbox by the bootstrap's
+ * `__spurDescribe`, so its getters and traps run under the script's limits, never in the host.
+ */
+function readError(ctx: QuickJSAsyncContext, handle: QuickJSHandle): ThrownError {
+  try {
+    // `__spurError` is a non-configurable data property, so this write runs no script code.
+    ctx.setProp(ctx.global, '__spurError', handle);
+  } finally {
+    handle.dispose();
+  }
+  const result = ctx.evalCode('__spurDescribe(__spurError)', DESCRIBE_FILE);
+  if (result.error !== undefined) {
+    // Interrupted or out of memory again: the outcome comes from the run state.
+    result.error.dispose();
+    return {};
+  }
+  try {
+    return ctx.typeof(result.value) === 'string' ? parseThrown(ctx.getString(result.value)) : {};
+  } finally {
+    result.value.dispose();
+  }
+}
+
+function parseThrown(payload: string): ThrownError {
+  try {
+    const value = JSON.parse(payload) as unknown;
+    if (value !== null && typeof value === 'object') {
+      const pick = (key: string) => {
+        const v = (value as Record<string, unknown>)[key];
+        return typeof v === 'string' ? v : undefined;
+      };
+      return {
+        name: pick('name'),
+        message: pick('message'),
+        stack: pick('stack'),
+        code: pick('code'),
+      };
+    }
+  } catch {
+    // Fall through: an unreadable report is still an error.
+  }
+  return {};
+}
+
+function readString(
+  ctx: QuickJSAsyncContext,
+  handle: QuickJSHandle,
+  key: string,
+): string | undefined {
+  const value = ctx.getProp(handle, key);
+  try {
+    return ctx.typeof(value) === 'string' ? ctx.getString(value) : undefined;
+  } finally {
+    value.dispose();
+  }
+}
+
+/** Calls the sealed entry with the input as JSON, once (REQ-SCR-005). */
+function invoke(ctx: QuickJSAsyncContext, inputJson: string): RunReport {
+  const text = ctx.newString(inputJson);
+  ctx.setProp(ctx.global, '__spurInput', text);
+  text.dispose();
+  const result = ctx.evalCode('__spurInvoke(__spurInput)', INVOKE_FILE);
+  if (result.error !== undefined) return { thrown: readError(ctx, result.error) };
+  const reply = result.value;
+  try {
+    const kind = readString(ctx, reply, 'kind');
+    const payload = readString(ctx, reply, 'payload') ?? '';
+    return kind === 'result' ? { json: payload } : { thrown: parseThrown(payload) };
+  } finally {
+    reply.dispose();
+  }
+}
+
+/** One document: a fresh context (REQ-SCR-002), disposed whatever the outcome. */
+function runOne(message: HostMessage): RunReport {
+  hostStackOverflow = false;
+  stackBreach = false;
+  const ctx = runtime.newContext();
+  let probe: QuickJSHandle | undefined;
+  let report: RunReport;
+  try {
+    let setupThrown = evaluate(ctx, message.bootstrap, BOOTSTRAP_FILE);
+    if (setupThrown === undefined) {
+      probe = installBridge(ctx);
+      setupThrown =
+        evaluate(ctx, config.prelude, PRELUDE_FILE) ?? evaluate(ctx, config.seal, PRELUDE_FILE);
+    }
+    if (setupThrown !== undefined) {
+      report = { setupThrown };
+    } else {
+      // The host's setup is done: the mapping's cpuMillis and wall-clock deadline start now.
+      hop(START_MAPPING, []);
+      const thrown = evaluate(ctx, message.compiledJs, config.scriptFilename);
+      report = thrown === undefined ? invoke(ctx, message.inputJson) : { thrown };
+    }
+  } catch (error) {
+    // Anything else is a fault of the sandbox itself: the worker dies and the host reports it.
+    if (!isHostStackOverflow(error)) throw error;
+    hostStackOverflow = true;
+    report = {};
+  }
+  if (hostStackOverflow) {
+    // The instance may be inconsistent: leave the context, the host terminates this worker.
+    return { hostStackOverflow: true };
+  }
+  probe?.dispose();
+  ctx.dispose();
+  return stackBreach ? { stackBreach: true } : report;
+}
+
+port.on('message', (message: HostMessage) => {
+  runId = message.id;
+  post({ type: 'done', id: message.id, report: runOne(message) });
+});
+post({ type: 'ready' });
