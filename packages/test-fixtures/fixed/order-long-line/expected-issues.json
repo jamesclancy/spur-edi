@@ -1,0 +1,10 @@
+[
+  {
+    "code": "PARSE_SYNTAX",
+    "severity": "error",
+    "message": "Line 1 of record HDR has 97 characters, longer than its layout of 92",
+    "recordId": "HDR",
+    "segment": 1,
+    "offset": 0
+  }
+]

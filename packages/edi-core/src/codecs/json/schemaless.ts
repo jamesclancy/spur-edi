@@ -21,6 +21,7 @@
 import type { Issue } from '../../issues/index.ts';
 import { MAX_TREE_NODES } from '../../tree/schema.ts';
 import type { FieldValue, Node } from '../../tree/types.ts';
+import { IssueLog } from '../issue-log.ts';
 import { setField } from './grammar-mode.ts';
 import { JSON_NUMBER, type JsonObject, type JsonValue, readJson } from './reader.ts';
 import { encodeJson, type JsonWriteOptions, type OutValue } from './writer.ts';
@@ -157,25 +158,26 @@ export function parseJsonSchemaless(
   options: SchemalessParseOptions = {},
 ): SchemalessParseResult {
   const root = options.root ?? SCHEMALESS_ROOT;
-  const read = readJson(input);
-  if (read.value === undefined) return { tree: { rec: root, f: {} }, issues: read.issues };
+  const log = new IssueLog();
+  const read = readJson(input, log);
+  if (read.value === undefined) return { tree: { rec: root, f: {} }, issues: log.issues };
   const budget = new NodeBudget();
   try {
     const tree =
       read.value.kind === 'object'
         ? objectNode(root, read.value, budget)
         : wrapperNode(root, read.value, budget);
-    return { tree, issues: read.issues };
+    return { tree, issues: log.issues };
   } catch (error) {
     if (!(error instanceof NodeLimit)) throw error;
-    const issue: Issue = {
+    log.keep({
       code: 'PARSE_STRUCTURE',
       severity: 'error',
       message: `JSON at line ${error.at.line}, byte ${error.at.offset} makes the tree hold more than ${MAX_TREE_NODES} nodes`,
       segment: error.at.line,
       offset: error.at.offset,
-    };
-    return { tree: { rec: root, f: {} }, issues: [...read.issues, issue] };
+    });
+    return { tree: { rec: root, f: {} }, issues: log.issues };
   }
 }
 

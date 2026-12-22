@@ -1,5 +1,5 @@
 # WP-511: Mapping studio
-Phase: P5 · Packages: specs/cr (step 1); apps/web (mapping routes), packages/ui, and after CR approval packages/graphql (mock sources for the Q-077 fields only) · Depends on: WP-506, WP-510, WP-513, WP-007, WP-206
+Phase: P5 · Packages: specs/cr (step 1); apps/web (mapping routes), packages/ui, and after CR approval packages/graphql (mock sources for the Q-077 fields only) · Depends on: WP-506, WP-510, WP-513, WP-517, WP-007, WP-206
 Requirements: REQ-SCR-001, REQ-SCR-008, REQ-SCR-010, REQ-SCR-011, REQ-GRM-013, REQ-GRM-015, REQ-GRM-016, REQ-GRM-017, REQ-GRM-018, REQ-WEB-004, REQ-WEB-007, REQ-API-005; section 14 "Mapping studio behaviour" and screen Mapping studio; section 15 role matrix
 
 ## Goal
@@ -11,6 +11,7 @@ Developers write and test mappings in the console. The studio has three panes: t
 - WP-506: shell, typed documents, `RoleGate`, Playwright and axe setup. WP-510: tree component (reused for input and output trees).
 - Open: Q-016 (`ctxFixture` shape).
 - Decided: Q-073 (uploads), Q-077 (approved in principle: the CR in step 1).
+- CR-020 (`MappingVersion.mapping`, delivered by WP-519): links from monitoring open `/config/mappings/[mappingId]?version=<n>`, optionally with `line`.
 - Q-069: `@monaco-editor/react` is allowed, subject to the section 17 license gate.
 
 ## Deliverables
@@ -19,7 +20,7 @@ Developers write and test mappings in the console. The studio has three panes: t
   - `MappingTestCaseResult.output: JSON`: the output the mapping produced for the case;
   - `MappingTestReport.warnings: [ValidationIssue!]!`: the section 14 usage warnings (an output field marked `usage: required` never set, an input field marked `not-used` read).
   Open the PR with only the CR, label it `factory:blocked`, and stop. Work resumes on the same package once the spec owner approves the CR and the schema is updated. The CR notes that the real resolvers for these fields belong in the WP-503 area and need a follow-up package.
-- **After approval**, the deliverables below. The mock sources (`createMockSources` over the WP-008 world, mapping area from WP-513) serve the new fields (fixture URLs, outputs and warnings) so the studio runs against `pnpm api:mock`.
+- **After approval**, the deliverables below. The mock sources (`createMockSources` over the WP-008 world, mapping area from WP-517) serve the new fields (fixture URLs, outputs and warnings) so the studio runs against `pnpm api:mock`.
 Routes under `apps/web/app/t/[tenant]/config/mappings/`:
 - List of mappings with from and to message types, current version and draft state. "New mapping" opens the studio with a `defineMapping` skeleton for the chosen from and to types.
 - Studio `/config/mappings/[id]`, three resizable panes:
@@ -45,7 +46,7 @@ Routes under `apps/web/app/t/[tenant]/config/mappings/`:
 - [ ] AC6 History lists every version, and a diff between any version and the draft renders. Published versions open read-only (REQ-SCR-010).
 - [ ] AC7 Adding a test case uploads input and expected files to presigned URLs and calls `upsertMappingTestCase` with the returned keys and the `ctxFixture` JSON (REQ-API-005).
 - [ ] AC8 With a mock report carrying a `required` output field never set and a `not-used` input field read, both warnings appear with their paths after the test run, and disappear when the next report has none (section 14, Q-077).
-- [ ] AC9 Opening `/config/mappings/[id]?line=12` puts the cursor on line 12.
+- [ ] AC9 Opening `/config/mappings/[id]?line=12` puts the cursor on line 12. Opening `/config/mappings/[id]?version=3&line=12` opens version 3 (read-only when published, REQ-SCR-010) with the cursor on line 12; an unknown version falls back to the draft with a notice (CR-020).
 - [ ] AC10 Operators and viewers see the studio read-only with no save, test-case edit, run or publish controls (REQ-WEB-004, section 15).
 - [ ] AC11 The studio passes axe with no serious or critical violations in light and dark themes. Panes, case list and dialogs are usable by keyboard (REQ-WEB-007).
 - [ ] AC12 Selecting a test case shows its input tree (from `inputDownloadUrl` through `parseSample`) in the input pane and its produced `output` as a tree in the output pane. A failing case can switch the output pane to its diff (section 14, Q-077).

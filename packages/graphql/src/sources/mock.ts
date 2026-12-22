@@ -1,16 +1,179 @@
-import type { World } from '../records.ts';
-import type { Sources } from './index.ts';
+import { randomBytes } from 'node:crypto';
+import { type ClockLike, newId, type PresignPutMetaLike } from '@spur/domain';
+import {
+  apiKeyCreatedAudit,
+  apiKeyRevokedAudit,
+  keysetSlice,
+  membershipAudit,
+} from '../admin-helpers.ts';
+import { emptyTenantData } from '../context.ts';
+import type { ApiKeyRec, AuditEventRec, TenantData, World } from '../records.ts';
+import type { AdminSource, CountersSource, Sources, UploadsSource } from './index.ts';
 
 const pick = <T extends { id: string }>(list: readonly T[], ids: readonly string[]) =>
   ids.map((id) => list.find((r) => r.id === id) ?? null);
 
-/** Every area of the seam over the WP-008 mock world (`pnpm api:mock`, unit tests). */
-export function createMockSources(world: World): Sources {
+/** Staged uploads of the mock world: key to its metadata (the filename is never in the key). */
+export type StagedUploads = Map<string, PresignPutMetaLike>;
+
+/** Mock presigned URLs on a reserved domain; the filename is kept as metadata only. */
+export function mockUploadsSource(
+  clock: ClockLike,
+  staged: StagedUploads = new Map(),
+): UploadsSource {
+  return {
+    presignPut: async (key, ttlSeconds, meta) => {
+      staged.set(key, { ...meta });
+      const expires = new Date(clock.now().getTime() + ttlSeconds * 1000).toISOString();
+      return `https://payloads.mock.invalid/${key}?method=put&expires=${expires}`;
+    },
+  };
+}
+
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+/** Newest first by `at`, then `id` (the database order). */
+const newestFirst = (a: AuditEventRec, b: AuditEventRec) =>
+  byText(b.at, a.at) || byText(b.id, a.id);
+
+/** Members, keys and audit of one tenant in the mock world (WP-505). */
+function mockAdminSource(
+  world: World,
+  tenantId: string | null,
+  data: () => TenantData,
+  clock: ClockLike,
+): AdminSource {
+  const mine = () => world.memberships.filter((m) => m.tenantId === tenantId);
+  const copy = (k: ApiKeyRec): ApiKeyRec => ({ ...k, scopes: [...k.scopes] });
+  return {
+    getApiKeys: async (ids) => pick(data().apiKeys, ids),
+    members: async (first, after) =>
+      keysetSlice(
+        mine(),
+        (a, b) => byText(a.userId, b.userId),
+        first,
+        after === null ? null : (m) => m.userId > after,
+      ),
+    async setMembership(userId, role, { requireMember, action }, record) {
+      if (tenantId === null) return null;
+      const existing = mine().find((m) => m.userId === userId);
+      if (existing === undefined && requireMember) return null;
+      const before = existing?.role ?? null;
+      const membership = existing ?? { tenantId, userId, role };
+      membership.role = role;
+      if (existing === undefined) world.memberships.push(membership);
+      await record(membershipAudit(action, userId, before, role));
+      return membership;
+    },
+    userIdsByEmail: async (email) =>
+      world.users.filter((u) => u.email.toLowerCase() === email.toLowerCase()).map((u) => u.id),
+    apiKeys: async () => [...data().apiKeys],
+    async createApiKey({ name, scopes, createdById }, record) {
+      const apiKey: ApiKeyRec = {
+        id: newId(clock),
+        name,
+        scopes,
+        createdById,
+        lastUsedAt: null,
+        revokedAt: null,
+      };
+      data().apiKeys.push(apiKey);
+      await record(apiKeyCreatedAudit(apiKey));
+      return { apiKey, secret: `spur_${randomBytes(32).toString('base64url')}` };
+    },
+    async revokeApiKey(id, record) {
+      const key = data().apiKeys.find((k) => k.id === id);
+      if (key === undefined) return null;
+      if (key.revokedAt === null) {
+        const before = copy(key);
+        key.revokedAt = clock.now().toISOString();
+        await record(apiKeyRevokedAudit(before, key));
+      }
+      return key;
+    },
+    auditEvents: async (f, first, after) =>
+      keysetSlice(
+        data().auditEvents.filter(
+          (e) =>
+            (f.entityType == null || e.entityType === f.entityType) &&
+            (f.entityId == null || e.entityId === f.entityId) &&
+            (f.actorId == null || e.actorId === f.actorId) &&
+            (f.action == null || e.action === f.action) &&
+            (f.from == null || e.at >= f.from) &&
+            (f.to == null || e.at <= f.to),
+        ),
+        newestFirst,
+        first,
+        after === null ? null : (e) => newestFirst(e, { ...e, at: after.at, id: after.id }) > 0,
+      ),
+  };
+}
+
+/** Counters of one tenant in the mock world. */
+function mockCountersSource(data: () => TenantData): CountersSource {
+  return {
+    list: async (prefix) => ({
+      counters: data()
+        .counters.filter((c) => c.key.startsWith(prefix))
+        .map((c) => ({ ...c })),
+      truncated: false,
+    }),
+    get: async (key) => {
+      const found = data().counters.find((c) => c.key === key);
+      return found === undefined ? null : { ...found };
+    },
+    reset: async (key, value) => {
+      const found = data().counters.find((c) => c.key === key);
+      if (found) found.value = value.toString();
+      else data().counters.push({ key, value: value.toString() });
+    },
+  };
+}
+
+/**
+ * Every area of the seam over the WP-008 mock world (`pnpm api:mock`, unit tests), bound to one
+ * tenant: tenant areas read that tenant's records live, so mutations show up at once. With no
+ * tenant (before one is chosen, Q-070) tenant areas see no records.
+ */
+export function createMockSources(
+  world: World,
+  tenantId: string | null,
+  clock: ClockLike,
+): Sources {
+  const empty = emptyTenantData();
+  const data = (): TenantData => (tenantId === null ? empty : (world.data[tenantId] ?? empty));
+  const groupsOf = (partnerId: string) =>
+    data().partnerGroups.filter((g) => g.memberIds.includes(partnerId));
   return {
     identity: {
       getUsers: async (ids) => pick(world.users, ids),
       getTenants: async (ids) => pick(world.tenants, ids),
       membershipsOfUser: async (userId) => world.memberships.filter((m) => m.userId === userId),
     },
+    partners: {
+      getPartners: async (ids) => pick(data().partners, ids),
+      getPartnerGroups: async (ids) => pick(data().partnerGroups, ids),
+      getEnvelopeProfiles: async (ids) => pick(data().envelopeProfiles, ids),
+      groupsOfPartners: async (ids) => ids.map(groupsOf),
+      envelopeProfilesOfPartners: async (ids) =>
+        ids.map((id) => data().envelopeProfiles.filter((e) => e.partnerId === id)),
+    },
+    channels: { getChannels: async (ids) => pick(data().channels, ids) },
+    routes: { getRoutes: async (ids) => pick(data().routes, ids) },
+    rules: { getRules: async (ids) => pick(data().rules, ids) },
+    grammars: { getGrammars: async (ids) => pick(data().grammars, ids) },
+    mappings: {
+      getMappings: async (ids) => pick(data().mappings, ids),
+      getMappingVersions: async (ids) =>
+        pick(
+          data().mappings.flatMap((m) => m.versions),
+          ids,
+        ),
+    },
+    codeLists: { getCodeLists: async (ids) => pick(data().codeLists, ids) },
+    counters: mockCountersSource(data),
+    runs: { getRuns: async (ids) => pick(data().runs, ids) },
+    stats: {},
+    admin: mockAdminSource(world, tenantId, data, clock),
+    uploads: mockUploadsSource(clock),
   };
 }

@@ -1,0 +1,12 @@
+[
+  {
+    "code": "ENVELOPE_INVALID",
+    "severity": "error",
+    "kind": "envelope.countMismatch",
+    "message": "The count in trailer UNE does not match the messages counted",
+    "recordId": "UNE",
+    "nodePath": "UNE[1]",
+    "segment": 25,
+    "offset": 488
+  }
+]

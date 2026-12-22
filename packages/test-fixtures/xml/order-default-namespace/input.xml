@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Order xmlns="urn:example:acme:order:v1">
+  <Header id="PO-2">
+    <Date>2026-12-22</Date>
+  </Header>
+  <Line number="1">
+    <Item>WIDGET-9</Item>
+    <Quantity>7</Quantity>
+  </Line>
+</Order>

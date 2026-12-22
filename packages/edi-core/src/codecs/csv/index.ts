@@ -1,0 +1,52 @@
+// The CSV codec (WP-104): grammar-driven behind `EditypeCodec` (REQ-GRM-014). A CSV document is
+// one CSV file (section 3). The grammar gives the delimiter, quote character, header row and
+// record id column (section 9 CSV extras) and the charset (REQ-GRM-009, UTF-8 by default).
+import { SpurError } from '@spur/domain';
+import { decode, detectBom, resolveCharset } from '../../charset/index.ts';
+import type { CodecGrammar, EditypeCodec, TokenizeResult, WriteResult } from '../../codec.ts';
+import type { Node } from '../../tree/types.ts';
+import { IssueLog } from '../issue-log.ts';
+import { ByteCounter } from './bytes.ts';
+import { csvDialect } from './dialect.ts';
+import { CsvRecordReader } from './reader.ts';
+import { tokenizeCsv } from './tokenizer.ts';
+import { CsvWriter } from './writer.ts';
+
+export { CSV_EXTRA_PREFIX } from './dialect.ts';
+export { CSV_LINE_END } from './writer.ts';
+
+/**
+ * Creates the CSV codec. `tokenize` returns its records as a single-pass lazy iterable, so lines
+ * stream into the structure engine (REQ-GRM-005); `issues` is complete once it has been iterated.
+ */
+export function createCsvCodec(): EditypeCodec {
+  return {
+    editype: 'csv',
+    tokenize(input: Uint8Array, grammar: CodecGrammar): TokenizeResult {
+      const dialect = csvDialect(grammar.grammar);
+      const log = new IssueLog();
+      const bom = detectBom(input);
+      let text: string;
+      try {
+        text = decode(input, dialect.charset);
+      } catch (error) {
+        if (!(error instanceof SpurError) || error.code !== 'PARSE_SYNTAX') throw error;
+        log.keep({ code: 'PARSE_SYNTAX', severity: 'error', message: error.message });
+        return { records: [], issues: log.issues };
+      }
+      const encoding =
+        bom === undefined ? dialect.charset.encoding : resolveCharset(bom.bom).encoding;
+      const bytes = new ByteCounter(text, encoding, bom?.length ?? 0);
+      const lines = tokenizeCsv(text, dialect, bytes, log);
+      return { records: new CsvRecordReader(dialect, log).records(lines), issues: log.issues };
+    },
+    write(tree: Node, grammar: CodecGrammar): WriteResult {
+      const writer = new CsvWriter(csvDialect(grammar.grammar));
+      const bytes = writer.write(tree);
+      return { bytes, issues: writer.issues };
+    },
+  };
+}
+
+/** The CSV codec. */
+export const csvCodec: EditypeCodec = createCsvCodec();

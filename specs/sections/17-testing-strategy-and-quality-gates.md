@@ -38,7 +38,7 @@ Correctness is judged by tests the builders did not write for themselves: golden
 2. Unit, property and integration tests for affected packages (Turborepo affected graph).
 3. Coverage thresholds above.
 4. Contract checks.
-5. License allowlist: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, CC0-1.0, Unlicense, MPL-2.0 (unmodified). Anything else, including GPL, AGPL, LGPL, SSPL and unknown, fails. Every allowed license is compatible with releasing Spur under MIT; MPL-2.0 files keep their own license.
+5. License allowlist: MIT, MIT-0, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, CC0-1.0, Unlicense, MPL-2.0 (unmodified). Anything else, including GPL, AGPL, LGPL, SSPL and unknown, fails. Every allowed license is compatible with releasing Spur under MIT; MPL-2.0 files keep their own license.
 6. osv-scanner: no high or critical findings without a recorded exception.
 7. Commit check: every commit message and the PR title pass commitlint (Conventional Commits); author and committer are the human account; no AI co-author trailers or AI attribution.
 8. Reviewer agent verdict that cites evidence (test names) for each acceptance criterion.
