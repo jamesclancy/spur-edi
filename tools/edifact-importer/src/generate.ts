@@ -71,7 +71,7 @@ const put = (target: JsonObject, key: string, value: Json | undefined): void => 
 };
 
 /**
- * SPEC-Q-210: field ids must be unique within a record and within a composite (the tree keys
+ * SPEC-Q-212: field ids must be unique within a record and within a composite (the tree keys
  * fields by id), but the directory repeats some, e.g. C090 lists 3286 five times. The first
  * occurrence keeps the directory id; the n-th repeat (n >= 2) is `<id>_<n>`.
  */

@@ -32,7 +32,7 @@ export const RELEASES: Record<string, ReleaseConfig> = {
     label: 'UN/EDIFACT D.96A directory',
     version: 'D',
     release: '96A',
-    // SPEC-Q-209: the page and archive URLs are UNECE's published layout, not yet confirmed by
+    // SPEC-Q-211: the page and archive URLs are UNECE's published layout, not yet confirmed by
     // a successful automated download (unece.org challenges automated clients).
     page: 'https://service.unece.org/trade/untdid/d96a/',
     downloads: [{ url: 'https://service.unece.org/trade/untdid/d96a/d96a.zip', name: 'd96a.zip' }],

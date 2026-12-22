@@ -124,7 +124,7 @@ describe('AC1 one grammar per message', () => {
     expect(doc.records?.UNS?.fields?.[0]).toMatchObject({ id: '0081', codes: 'edifact_0081' });
   });
 
-  it('WP-111 SPEC-Q-210 makes repeated field ids unique with an occurrence suffix', () => {
+  it('WP-111 SPEC-Q-212 makes repeated field ids unique with an occurrence suffix', () => {
     const nte = grammar('ZZTEST').records?.NTE;
     expect(nte?.fields?.map((f) => f.id)).toEqual(['9001', 'Z902', '9001_2']);
     expect(nte?.fields?.[1]?.composite?.map((f) => f.id)).toEqual(['9005', '9005_2', '9005_3']);

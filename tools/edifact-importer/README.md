@@ -23,7 +23,7 @@ pnpm --filter @spur/edifact-importer run import -- --release D96A \
   --source ~/Downloads/d96a --out packages/grammar-packs/edifact/D96A
 ```
 
-`run` is needed because `import` is also a built-in pnpm command (Q-209). The folder holds the
+`run` is needed because `import` is also a built-in pnpm command (Q-211). The folder holds the
 files as UNECE publishes them; the import reads `TRMD.ZIP` (messages), `TRSD.ZIP` (segments),
 `TRCD.ZIP` (composites), `TRED.ZIP` (data elements), `UNCL.ZIP` and `UNSL.ZIP` (code lists) and
 `PART4_D.ZIP` (syntax rules, for UNH, UNT and UNS). `AUDIT-D.96A`, `CONTENTD.96A`, `D100_D.96A`,
