@@ -9,6 +9,7 @@ import {
   type Issue,
   MAX_EDIFACT_ISSUES,
   parseEdifactInterchange,
+  snapshotEdifactEnvelope,
   tokenizeEdifact,
 } from '../src/index.ts';
 import { TINY_BYTES, tinyIds, tinyInterchanges } from './edifact-peak-cases.ts';
@@ -231,6 +232,47 @@ describe('WP-117 budget backstop', () => {
         [segment(6), offset('UNZ')],
       ]);
       at += u.length;
+    });
+  });
+});
+
+describe('WP-117 copying envelope lists', () => {
+  const UNB = "UNB+UNOC:3+SENDER1:14+RECEIVER1:ZZ+261221:1200+REF1'";
+  const input = () =>
+    latin1(
+      `${UNB}UNG+ORDERS+G:14+R:ZZ+261221:1200+GR1'UNH+1+ORDERS:D:96A:UN'BGM+220+PO-1+9'UNT+3+1'UNE+1+GR1'UNZ+1+REF1'`,
+    );
+
+  it('REQ-GRM-007 WP-117 envelope lists are not structured-cloneable; the documented copy is', () => {
+    const result = tokenizeEdifact(input(), grammar);
+    const ic = result.interchanges?.[0] as EdifactInterchangeInfo;
+    // As documented on EdifactTokenizeResult: the views throw, nested lists included.
+    for (const list of [result.interchanges, result.messages, ic.documents, ic.groups]) {
+      expect(() => structuredClone(list)).toThrow(/could not be cloned/);
+    }
+    expect(() => structuredClone(ic.edifact.groups)).toThrow(/could not be cloned/);
+    const interchanges = snapshotEdifactEnvelope(result.interchanges);
+    const messages = snapshotEdifactEnvelope(result.messages);
+    expect(interchanges).toEqual(result.interchanges);
+    expect(messages).toEqual(result.messages);
+    expect(JSON.stringify(interchanges)).toBe(JSON.stringify(result.interchanges));
+    // Plain values: cloneable, and an equal clone.
+    expect(structuredClone(interchanges)).toEqual(interchanges);
+    expect(structuredClone(messages)).toEqual(messages);
+    expect(Object.getOwnPropertyDescriptor(interchanges?.[0], 'header')).toHaveProperty('value');
+  });
+
+  it('REQ-GRM-007 WP-117 a snapshot no longer reads the input; the views do', () => {
+    const bytes = input();
+    const result = tokenizeEdifact(bytes, grammar);
+    const copy = snapshotEdifactEnvelope(result.interchanges);
+    bytes.fill(0x41);
+    expect(copy?.[0]?.edifact.sender).toEqual({ id: 'SENDER1', qualifier: '14' });
+    expect(copy?.[0]?.documents[0]?.reference).toBe('1');
+    // The documented hazard: the views read the changed input again.
+    expect(result.interchanges?.[0]?.edifact.sender).not.toEqual({
+      id: 'SENDER1',
+      qualifier: '14',
     });
   });
 });
