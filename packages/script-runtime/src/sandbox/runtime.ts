@@ -1,3 +1,4 @@
+import { MessageChannel, type MessagePort, Worker } from 'node:worker_threads';
 import { editypeSchema, SpurError } from '@spur/domain';
 import { SANDBOX_PRELUDE } from '@spur/mapping-sdk/sandbox-prelude';
 import type {
@@ -9,43 +10,62 @@ import type {
   ScriptRuntime,
   ScriptSession,
 } from '@spur/ports';
-import type {
-  QuickJSAsyncContext,
-  QuickJSAsyncRuntime,
-  QuickJSAsyncWASMModule,
-  QuickJSHandle,
-} from 'quickjs-emscripten';
 import { z } from 'zod';
 import { SCRIPT_FILENAME } from '../abi.ts';
 import { bootstrapSource, randomState, SEAL_SOURCE } from './bootstrap.ts';
 import { type BridgeValue, REJECTED, RunBridge } from './bridge.ts';
+import {
+  type HopReply,
+  type HostMessage,
+  type RunReport,
+  SIGNAL_INTERRUPT,
+  SIGNAL_REPLY,
+  SIGNAL_SLOTS,
+  START_MAPPING,
+  type WireValue,
+  type WorkerConfig,
+  type WorkerMessage,
+} from './protocol.ts';
 import {
   type CheckedResult,
   checkPreludeResult,
   type ErrorOutcome,
   memoryBreach,
   memoryOutcome,
-  type ThrownError,
   thrownOutcome,
 } from './result.ts';
-import { instantiateQuickJs } from './wasm.ts';
+import { compiledQuickJs } from './wasm.ts';
 
 /**
  * CPU milliseconds the host's own setup (bootstrap, bridge, prelude, seal) may use before the
  * mapping's `cpuMillis` starts. It only guards against a broken prelude; setup takes about 11 ms.
  */
-const SETUP_CPU_MILLIS = 10_000;
+export const SETUP_CPU_MILLIS = 10_000;
 
-/** File names the host gives its own scripts; only `mapping.js` frames are source-mapped. */
-const BOOTSTRAP_FILE = 'spur-bootstrap.js';
-const PRELUDE_FILE = 'spur-prelude.js';
-const INVOKE_FILE = 'spur-invoke.js';
-const DESCRIBE_FILE = 'spur-describe.js';
+/**
+ * Q-237: wall-clock milliseconds a run may take past its CPU budget before the host terminates
+ * the worker. The interrupt handler stops ordinary runaways at `cpuMillis`; this allowance only
+ * has to cover that check's latency, so a kill means a long native call QuickJS cannot interrupt.
+ * Time spent awaiting async host reads is not counted, as for the CPU budget.
+ */
+export const WALL_CLOCK_ALLOWANCE_MILLIS = 500;
+
+/**
+ * Q-235: megabytes of worker thread stack per megabyte of `stackBytes`. Every QuickJS frame also
+ * uses V8's stack (WASM frames, bridge callbacks); measured with quickjs-emscripten 0.32 on
+ * Node 24, deep parser recursion needs up to 32 times the QuickJS stack, plain recursion, getters,
+ * proxies, `Reflect.apply`, `sort` and `toString` 8 to 16 times. 48 keeps QuickJS's own check first.
+ */
+export const WORKER_STACK_FACTOR = 48;
+
+/** How often the host checks the CPU budget and the wall-clock deadline of a running document. */
+const TICK_MILLIS = 10;
 
 export interface QuickJsRuntimeOptions {
   /**
    * Monotonic milliseconds for the CPU budget (REQ-SCR-003). Defaults to `performance.now()`;
-   * engine code keeps `Date.now()` out (REQ-CON-006).
+   * engine code keeps `Date.now()` out (REQ-CON-006). The wall-clock deadline always reads
+   * `performance.now()`.
    */
   timer?: () => number;
   /**
@@ -53,6 +73,11 @@ export interface QuickJsRuntimeOptions {
    * real `@spur/mapping-sdk` runtime (WP-203).
    */
   prelude?: string;
+  /**
+   * Overrides the worker's stack size in MB (default: `stackBytes` times `WORKER_STACK_FACTOR`).
+   * Only for tests of the host-stack fallback; production code leaves it unset.
+   */
+  workerStackMb?: number;
 }
 
 const positiveInt = z.number().int().positive();
@@ -86,67 +111,143 @@ function check<T>(schema: z.ZodType<T>, value: unknown, what: string): void {
   throw new SpurError('CONFIG_INVALID', `Invalid ${what} at ${at}`);
 }
 
-/** `ScriptRuntime` on quickjs-emscripten, asyncify release variant (REQ-SCR-002, ADR-004). */
+/** Script worker threads started and still alive in this process (WP-529 AC2, AC6). */
+const workers = { started: 0, live: 0 };
+export const workerCounts = (): { started: number; live: number } => ({ ...workers });
+
+const workerUrl = new URL(
+  import.meta.url.endsWith('.ts') ? './worker.ts' : './worker.js',
+  import.meta.url,
+);
+
+/** The worker's stack: large enough that QuickJS's own `stackBytes` check fires first (Q-235). */
+export function workerStackMb(stackBytes: number): number {
+  return Math.max(4, Math.ceil((stackBytes / (1024 * 1024)) * WORKER_STACK_FACTOR));
+}
+
+/**
+ * `ScriptRuntime` on quickjs-emscripten, asyncify release variant (REQ-SCR-002, ADR-004). Each
+ * session runs its QuickJS instance in a worker thread that the host terminates when a run passes
+ * its wall-clock deadline (REQ-SCR-003, Q-237).
+ */
 export function createQuickJsRuntime(options: QuickJsRuntimeOptions = {}): ScriptRuntime {
   const timer = options.timer ?? (() => performance.now());
   const prelude = options.prelude ?? SANDBOX_PRELUDE;
   return {
     async open(limits: ScriptLimits): Promise<ScriptSession> {
       check(scriptLimitsSchema, limits, 'script limits');
-      const session = new QuickJsSession({ ...limits }, timer, prelude);
+      const stackMb = options.workerStackMb ?? workerStackMb(limits.stackBytes);
+      const session = new QuickJsSession({ ...limits }, timer, prelude, stackMb);
       await session.start();
       return session;
     },
   };
 }
 
-/** Per-run state the runtime's interrupt handler reads. */
+/** One session's worker thread and the channels to it. */
+interface WorkerHandle {
+  worker: Worker;
+  replies: MessagePort;
+  signal: Int32Array;
+  exited: Promise<void>;
+}
+
+/** Per-run state on the host. */
 interface RunState {
-  /** When the current phase started: the host's setup, then the mapping. */
+  id: number;
+  phase: 'setup' | 'mapping';
+  /** When the current phase started, on the injected timer. */
   startedAt: number;
   /** CPU milliseconds the current phase may use: `SETUP_CPU_MILLIS`, then `cpuMillis`. */
   budget: number;
+  /** When the current phase started, on `performance.now()`. */
+  wallStartedAt: number;
+  /** Real milliseconds of the current phase spent awaiting async host reads. */
+  wallWaitMs: number;
+  /** An async host read is in progress: neither budget is charged. */
+  waiting: boolean;
   bridge: RunBridge;
   timedOut: boolean;
-}
-
-/** A failure outside QuickJS's own error handling: the WASM instance is no longer usable. */
-class HostFault {
-  readonly error: unknown;
-  constructor(error: unknown) {
-    this.error = error;
-  }
+  settle(result: { report: RunReport } | { killed: true } | { error: unknown }): void;
 }
 
 class QuickJsSession implements ScriptSession {
-  private module: QuickJSAsyncWASMModule | undefined;
-  private runtime: QuickJSAsyncRuntime | undefined;
+  private handle: WorkerHandle | undefined;
   private current: RunState | undefined;
   private queue: Promise<unknown> = Promise.resolve();
   private closed = false;
+  private nextId = 1;
 
   private readonly limits: ScriptLimits;
   private readonly timer: () => number;
   private readonly prelude: string;
+  private readonly stackMb: number;
 
-  constructor(limits: ScriptLimits, timer: () => number, prelude: string) {
+  constructor(limits: ScriptLimits, timer: () => number, prelude: string, stackMb: number) {
     this.limits = limits;
     this.timer = timer;
     this.prelude = prelude;
+    this.stackMb = stackMb;
   }
 
-  /** One QuickJS runtime per session, with the memory and stack limits (REQ-SCR-002, 003). */
+  /** Starts the session's worker with one QuickJS runtime (REQ-SCR-002, REQ-SCR-003). */
   async start(): Promise<void> {
-    this.module = await instantiateQuickJs();
-    const runtime = this.module.newRuntime();
-    runtime.setMemoryLimit(this.limits.memoryBytes);
-    runtime.setMaxStackSize(this.limits.stackBytes);
-    runtime.setInterruptHandler(() => this.shouldInterrupt());
-    this.runtime = runtime;
+    const wasmModule = await compiledQuickJs();
+    const channel = new MessageChannel();
+    const signal = new Int32Array(new SharedArrayBuffer(SIGNAL_SLOTS * 4));
+    const config: WorkerConfig = {
+      wasmModule,
+      memoryBytes: this.limits.memoryBytes,
+      stackBytes: this.limits.stackBytes,
+      prelude: this.prelude,
+      seal: SEAL_SOURCE,
+      scriptFilename: SCRIPT_FILENAME,
+      signal: signal.buffer as SharedArrayBuffer,
+      replies: channel.port2,
+    };
+    const worker = new Worker(workerUrl, {
+      workerData: config,
+      transferList: [channel.port2],
+      resourceLimits: { stackSizeMb: this.stackMb },
+      // None of the host's environment or argv in the thread (REQ-SCR-004).
+      env: {},
+      argv: [],
+    });
+    workers.started += 1;
+    workers.live += 1;
+    const exited = new Promise<void>((resolve) => {
+      worker.once('exit', () => {
+        workers.live -= 1;
+        channel.port1.close();
+        if (this.handle?.worker === worker) this.handle = undefined;
+        this.current?.settle({ error: new Error('The script worker exited during a run') });
+        resolve();
+      });
+    });
+    const handle: WorkerHandle = { worker, replies: channel.port1, signal, exited };
+    await new Promise<void>((resolve, reject) => {
+      const onError = (error: unknown) => reject(error);
+      worker.once('error', onError);
+      worker.once('exit', (code) =>
+        reject(new Error(`The script worker exited with code ${code}`)),
+      );
+      worker.once('message', (message: WorkerMessage) => {
+        worker.off('error', onError);
+        if (message.type === 'ready') resolve();
+        else reject(new Error(`Unexpected first message from the script worker: ${message.type}`));
+      });
+    }).catch(async (error: unknown) => {
+      await worker.terminate();
+      throw new SpurError('INTERNAL', 'The script worker failed to start', { cause: error });
+    });
+    worker.on('message', (message: WorkerMessage) => this.onMessage(handle, message));
+    worker.on('error', (error) => this.current?.settle({ error }));
+    this.idle(handle);
+    this.handle = handle;
   }
 
   run(bundle: ScriptBundle, input: ScriptInput, host: ScriptHost): Promise<ScriptResult> {
-    // Runs are serialised: one interrupt state and one asyncify stack per runtime.
+    // Runs are serialised: one interrupt state per worker.
     const next = this.queue.then(() => this.runOne(bundle, input, host));
     this.queue = next.catch(() => undefined);
     return next;
@@ -156,28 +257,131 @@ class QuickJsSession implements ScriptSession {
     if (this.closed) return;
     this.closed = true;
     await this.queue;
-    try {
-      this.runtime?.dispose();
-    } catch {
-      // quickjs-emscripten 0.32 unregisters an async runtime before freeing it, so host functions
-      // still waiting for the final garbage collection throw here. The instance is dropped below
-      // either way and its memory goes with it.
+    const handle = this.handle;
+    this.handle = undefined;
+    if (handle !== undefined) {
+      await handle.worker.terminate();
+      await handle.exited;
     }
-    this.runtime = undefined;
-    this.module = undefined;
   }
 
-  private shouldInterrupt(): boolean {
+  /** A worker with no run does not keep the process alive. */
+  private idle(handle: WorkerHandle): void {
+    handle.worker.unref();
+  }
+
+  private onMessage(handle: WorkerHandle, message: WorkerMessage): void {
     const run = this.current;
-    if (run === undefined) return false;
+    if (run === undefined || handle !== this.handle) return;
+    if (message.type === 'done') {
+      if (message.id === run.id) run.settle({ report: message.report });
+    } else if (message.type === 'call') {
+      void this.answer(handle, run, message.fn, message.args);
+    }
+  }
+
+  /** Runs one bridge call on the host and wakes the worker with the reply. */
+  private async answer(
+    handle: WorkerHandle,
+    run: RunState,
+    fn: string,
+    args: WireValue[],
+  ): Promise<void> {
+    const values: BridgeValue[] = args.map((a) =>
+      typeof a === 'object' && a !== null ? REJECTED : a,
+    );
     const { bridge } = run;
-    if (bridge.fatal || bridge.hostFailure || bridge.hostStackOverflow || run.timedOut) return true;
-    if (this.cpuUsed(run) > run.budget) run.timedOut = true;
-    return run.timedOut;
+    let reply: HopReply;
+    try {
+      let value: string | null | undefined;
+      switch (fn) {
+        case START_MAPPING:
+          // REQ-SCR-003: cpuMillis is the mapping's own budget. The bootstrap, bridge, prelude and
+          // seal are the host's work, so the clock and the deadline for the mapping start here.
+          run.phase = 'mapping';
+          run.startedAt = this.timer();
+          run.budget = this.limits.cpuMillis;
+          run.wallStartedAt = performance.now();
+          run.wallWaitMs = 0;
+          break;
+        case 'lookup':
+          value = bridge.lookup(values);
+          break;
+        case 'reverse':
+          value = bridge.reverse(values);
+          break;
+        case 'now':
+          value = bridge.now();
+          break;
+        case 'chain':
+          bridge.chain();
+          break;
+        case 'log':
+          bridge.log(values);
+          break;
+        default:
+          value = await this.wait(run, () => {
+            switch (fn) {
+              case 'counterNext':
+                return bridge.counterNext(values);
+              case 'stateGet':
+                return bridge.stateGet(values);
+              case 'stateSet':
+                return bridge.stateSet(values).then(() => undefined);
+              case 'stateDelete':
+                return bridge.stateDelete(values).then(() => undefined);
+              default:
+                throw new TypeError(`Unknown bridge function ${fn}`);
+            }
+          });
+      }
+      reply = { ok: true, value };
+    } catch (error) {
+      const e = error instanceof Error ? error : new Error(String(error));
+      reply = { ok: false, name: e.name, message: e.message };
+    }
+    if (this.current !== run || this.handle !== handle) return;
+    // Bridge breaches and host failures are fatal: the run is interrupted even if the script
+    // catches the error (REQ-SCR-003, REQ-SCR-012).
+    if (bridge.fatal !== undefined || bridge.hostFailure !== undefined) this.interrupt(handle);
+    handle.replies.postMessage(reply);
+    Atomics.store(handle.signal, SIGNAL_REPLY, 1);
+    Atomics.notify(handle.signal, SIGNAL_REPLY);
+  }
+
+  /** An async host read: neither the CPU budget nor the wall-clock deadline is charged. */
+  private async wait<T>(run: RunState, read: () => Promise<T>): Promise<T> {
+    const started = performance.now();
+    run.waiting = true;
+    try {
+      return await read();
+    } finally {
+      run.waiting = false;
+      run.wallWaitMs += performance.now() - started;
+    }
+  }
+
+  private interrupt(handle: WorkerHandle): void {
+    Atomics.store(handle.signal, SIGNAL_INTERRUPT, 1);
   }
 
   private cpuUsed(run: RunState): number {
     return this.timer() - run.startedAt - run.bridge.hostWaitMs;
+  }
+
+  /** The CPU budget (via the interrupt handler) and the wall-clock deadline (a hard kill). */
+  private tick(handle: WorkerHandle, run: RunState): void {
+    if (run.waiting) return;
+    if (!run.timedOut && this.cpuUsed(run) > run.budget) {
+      run.timedOut = true;
+      this.interrupt(handle);
+    }
+    const wall = performance.now() - run.wallStartedAt - run.wallWaitMs;
+    if (wall > run.budget + WALL_CLOCK_ALLOWANCE_MILLIS) {
+      // Q-237: a long native call QuickJS cannot interrupt. Terminate the thread; the session
+      // starts a new worker for its next document. Other sessions have their own workers.
+      run.settle({ killed: true });
+    }
   }
 
   private async runOne(
@@ -198,8 +402,8 @@ class QuickJsSession implements ScriptSession {
     if (!Number.isFinite(nowMs)) {
       throw new SpurError('INTERNAL', 'ScriptHost.now() did not return an ISO instant');
     }
-    if (this.runtime === undefined) await this.start();
-    const runtime = this.runtime as QuickJSAsyncRuntime;
+    if (this.handle === undefined) await this.start();
+    const handle = this.handle as unknown as WorkerHandle;
     const bridge = new RunBridge({
       host,
       limits: this.limits,
@@ -208,85 +412,96 @@ class QuickJsSession implements ScriptSession {
       readOnly: bundle.kind === 'hook',
       timer: this.timer,
     });
+    const inputJson = JSON.stringify({
+      document: input.document,
+      context: input.context,
+      chainDepth: input.chainDepth,
+      limits: {
+        maxOutputDocuments: this.limits.maxOutputDocuments,
+        maxChainDepth: this.limits.maxChainDepth,
+      },
+      kind: bundle.kind,
+    });
+    const message: HostMessage = {
+      type: 'run',
+      id: this.nextId++,
+      bootstrap: bootstrapSource(nowMs, randomState(input.randomSeed)),
+      compiledJs: bundle.compiledJs,
+      inputJson,
+    };
+    type Settled = { report: RunReport } | { killed: true } | { error: unknown };
+    let settle: (result: Settled) => void = () => {};
+    const settled = new Promise<Settled>((resolve) => {
+      settle = resolve;
+    });
     const run: RunState = {
+      id: message.id,
+      phase: 'setup',
       startedAt: this.timer(),
       budget: SETUP_CPU_MILLIS,
+      wallStartedAt: performance.now(),
+      wallWaitMs: 0,
+      waiting: false,
       bridge,
       timedOut: false,
+      settle: (result) => {
+        if (this.current !== run) return;
+        this.current = undefined;
+        settle(result);
+      },
     };
+    Atomics.store(handle.signal, SIGNAL_INTERRUPT, 0);
     this.current = run;
-    // REQ-SCR-002: a fresh context per document, disposed whatever the outcome.
-    const ctx = runtime.newContext();
-    let checked: CheckedResult | undefined;
-    let invalid: ErrorOutcome | undefined;
-    let thrown: ThrownError | undefined;
-    let fault: unknown;
-    try {
-      thrown = await this.evaluate(
-        ctx,
-        bootstrapSource(nowMs, randomState(input.randomSeed)),
-        BOOTSTRAP_FILE,
-      );
-      if (thrown === undefined) {
-        installBridge(ctx, bridge);
-        thrown =
-          (await this.evaluate(ctx, this.prelude, PRELUDE_FILE)) ??
-          (await this.evaluate(ctx, SEAL_SOURCE, PRELUDE_FILE));
-      }
-      // The host's own scripts and the prelude are trusted: only a limit may stop them.
-      if (thrown !== undefined && memoryBreach(thrown) === undefined && !bridge.hostStackOverflow) {
-        throw new SpurError('INTERNAL', 'The sandbox bootstrap or SDK prelude failed to load');
-      }
-      // REQ-SCR-003: cpuMillis is the mapping's own budget. The bootstrap, bridge, prelude and seal
-      // are the host's work, so the clock for the mapping starts here.
-      run.startedAt = this.timer();
-      run.budget = this.limits.cpuMillis;
-      thrown ??= await this.evaluate(ctx, bundle.compiledJs, SCRIPT_FILENAME);
-      if (thrown === undefined) {
-        const reply = await this.invoke(ctx, input, bundle.kind);
-        if (reply.kind === 'thrown') thrown = reply.thrown;
-        else {
-          const result = checkPreludeResult(reply.json, this.limits, input.chainDepth);
-          if ('outcome' in result) checked = result;
-          else invalid = result;
-        }
-      }
-    } catch (error) {
-      if (!(error instanceof HostFault)) {
-        ctx.dispose();
-        throw error;
-      }
-      fault = error.error;
-    } finally {
-      // SPEC-Q-237: QuickJS polls the interrupt handler only between bytecode steps, so one long
-      // native call (JSON.parse, Array.join) can run past cpuMillis unseen. The budget is
-      // checked again here: an over-budget run is a timeout whatever it returned.
-      if (this.cpuUsed(run) > run.budget) run.timedOut = true;
-      this.current = undefined;
-    }
-    // SPEC-Q-235: the host's own stack overflowed, in the WASM, in a bridge call or while reading
-    // the error. The instance may be inconsistent: drop it, the next document gets a new one.
-    const stackBreach =
-      (fault !== undefined && isHostStackOverflow(fault)) ||
-      bridge.hostStackOverflow ||
-      (thrown !== undefined && isHostStackOverflow(thrown));
-    if (fault !== undefined || stackBreach) {
-      this.runtime = undefined;
-      this.module = undefined;
+    handle.worker.ref();
+    const ticker = setInterval(() => this.tick(handle, run), TICK_MILLIS);
+    handle.worker.postMessage(message);
+    const result = await settled;
+    clearInterval(ticker);
+    // The budget is checked again after the run: QuickJS polls the interrupt handler only between
+    // bytecode steps, so an over-budget run is a timeout whatever it returned (Q-237).
+    if (run.phase === 'mapping' && this.cpuUsed(run) > run.budget) run.timedOut = true;
+
+    let report: RunReport = {};
+    if ('report' in result) {
+      report = result.report;
+      if (report.hostStackOverflow) await this.discard(handle);
+      else this.idle(handle);
     } else {
-      ctx.dispose();
+      await this.discard(handle);
+      if ('error' in result) {
+        throw new SpurError('INTERNAL', 'The script sandbox failed', { cause: result.error });
+      }
+      if (run.phase === 'setup') {
+        throw new SpurError(
+          'INTERNAL',
+          'The sandbox bootstrap or SDK prelude ran past its deadline',
+        );
+      }
+      run.timedOut = true;
     }
     if (bridge.hostFailure !== undefined) {
       throw new SpurError('INTERNAL', 'A script host service failed during the run', {
         cause: bridge.hostFailure.error,
       });
     }
-    if (fault !== undefined && !stackBreach) {
-      throw new SpurError('INTERNAL', 'The script sandbox failed', { cause: fault });
+    const { setupThrown, thrown, json } = report;
+    // The host's own scripts and the prelude are trusted: only a memory or stack limit may stop
+    // them (a setup past SETUP_CPU_MILLIS is a broken prelude, not the mapping's timeout).
+    if (setupThrown !== undefined && memoryBreach(setupThrown) === undefined) {
+      throw new SpurError('INTERNAL', 'The sandbox bootstrap or SDK prelude failed to load');
+    }
+    let checked: CheckedResult | undefined;
+    let invalid: ErrorOutcome | undefined;
+    if (json !== undefined) {
+      const parsed = checkPreludeResult(json, this.limits, input.chainDepth);
+      if ('outcome' in parsed) checked = parsed;
+      else invalid = parsed;
     }
 
     let outcome: ScriptResult['outcome'];
-    if (stackBreach) {
+    if (report.hostStackOverflow || report.stackBreach) {
+      // Q-235: a stack breach in a bridge call, or (fallback) V8's stack ran out before QuickJS's
+      // check, in which case the worker was replaced.
       outcome = memoryOutcome('stack', this.limits.stackBytes);
     } else if (bridge.fatal !== undefined) {
       outcome = { kind: 'error', ...bridge.fatal };
@@ -296,14 +511,23 @@ class QuickJsSession implements ScriptSession {
         code: 'MAPPING_TIMEOUT',
         message: `The mapping ran longer than ${this.limits.cpuMillis} ms of CPU (limit cpuMillis)`,
       };
-    } else if (thrown !== undefined) {
-      outcome = thrownOutcome(thrown, bundle.sourceMap, this.limits);
+    } else if (setupThrown !== undefined || thrown !== undefined) {
+      outcome = thrownOutcome(setupThrown ?? thrown ?? {}, bundle.sourceMap, this.limits);
     } else if (invalid !== undefined) {
       outcome = invalid;
+    } else if (checked !== undefined) {
+      outcome = checked.outcome;
     } else {
-      outcome = (checked as CheckedResult).outcome;
+      throw new SpurError('INTERNAL', 'The script worker reported no result');
     }
     return this.result(outcome, checked, bridge);
+  }
+
+  /** Terminates a worker whose instance can no longer be trusted; the next run starts a new one. */
+  private async discard(handle: WorkerHandle): Promise<void> {
+    if (this.handle === handle) this.handle = undefined;
+    await handle.worker.terminate();
+    await handle.exited;
   }
 
   private result(
@@ -328,212 +552,4 @@ class QuickJsSession implements ScriptSession {
     if (docs?.businessRef !== undefined) result.businessRef = docs.businessRef;
     return result;
   }
-
-  /** Evaluates a script; returns what it threw, or undefined. */
-  private async evaluate(
-    ctx: QuickJSAsyncContext,
-    code: string,
-    filename: string,
-  ): Promise<ThrownError | undefined> {
-    const result = await guard(() => ctx.evalCodeAsync(code, filename));
-    if (result.error === undefined) {
-      result.value.dispose();
-      return undefined;
-    }
-    return this.readError(ctx, result.error);
-  }
-
-  /**
-   * What a thrown value says about itself. Reading `name` or `message` may run script code
-   * (getters, Proxy traps), so it is read inside the sandbox by the bootstrap's `__spurDescribe`,
-   * under the same limits as the script. A host fault while doing so drops the instance.
-   */
-  private async readError(ctx: QuickJSAsyncContext, handle: QuickJSHandle): Promise<ThrownError> {
-    try {
-      // `__spurError` is a non-configurable data property, so this write runs no script code.
-      ctx.setProp(ctx.global, '__spurError', handle);
-    } finally {
-      handle.dispose();
-    }
-    const result = await guard(() =>
-      ctx.evalCodeAsync('__spurDescribe(__spurError)', DESCRIBE_FILE),
-    );
-    if (result.error !== undefined) {
-      // Interrupted or out of memory again: the outcome comes from the run state.
-      result.error.dispose();
-      return {};
-    }
-    try {
-      return ctx.typeof(result.value) === 'string' ? parseThrown(ctx.getString(result.value)) : {};
-    } finally {
-      result.value.dispose();
-    }
-  }
-
-  /** Calls the sealed entry with the input as JSON, once (REQ-SCR-005). */
-  private async invoke(
-    ctx: QuickJSAsyncContext,
-    input: ScriptInput,
-    kind: ScriptBundle['kind'],
-  ): Promise<{ kind: 'result'; json: string } | { kind: 'thrown'; thrown: ThrownError }> {
-    const json = JSON.stringify({
-      document: input.document,
-      context: input.context,
-      chainDepth: input.chainDepth,
-      limits: {
-        maxOutputDocuments: this.limits.maxOutputDocuments,
-        maxChainDepth: this.limits.maxChainDepth,
-      },
-      kind,
-    });
-    const text = ctx.newString(json);
-    ctx.setProp(ctx.global, '__spurInput', text);
-    text.dispose();
-    const result = await guard(() => ctx.evalCodeAsync('__spurInvoke(__spurInput)', INVOKE_FILE));
-    if (result.error !== undefined) {
-      return { kind: 'thrown', thrown: await this.readError(ctx, result.error) };
-    }
-    const reply = result.value;
-    try {
-      const kind = readString(ctx, reply, 'kind');
-      const payload = readString(ctx, reply, 'payload') ?? '';
-      if (kind === 'result') return { kind: 'result', json: payload };
-      return { kind: 'thrown', thrown: parseThrown(payload) };
-    } finally {
-      reply.dispose();
-    }
-  }
-}
-
-/** Runs a QuickJS call, turning a host-level exception into a HostFault. */
-async function guard<T>(call: () => Promise<T>): Promise<T> {
-  try {
-    return await call();
-  } catch (error) {
-    throw new HostFault(error);
-  }
-}
-
-/** V8's own stack overflow, as a host error or as reported from inside the sandbox. */
-function isHostStackOverflow(error: unknown): boolean {
-  if (error instanceof RangeError) return /call stack/i.test(error.message);
-  const thrown = error as ThrownError;
-  return thrown.name === 'RangeError' && thrown.message === 'Maximum call stack size exceeded';
-}
-
-function readString(
-  ctx: QuickJSAsyncContext,
-  handle: QuickJSHandle,
-  key: string,
-): string | undefined {
-  const value = ctx.getProp(handle, key);
-  try {
-    return ctx.typeof(value) === 'string' ? ctx.getString(value) : undefined;
-  } finally {
-    value.dispose();
-  }
-}
-
-function parseThrown(payload: string): ThrownError {
-  try {
-    const value = JSON.parse(payload) as unknown;
-    if (value !== null && typeof value === 'object') {
-      const pick = (key: string) => {
-        const v = (value as Record<string, unknown>)[key];
-        return typeof v === 'string' ? v : undefined;
-      };
-      return {
-        name: pick('name'),
-        message: pick('message'),
-        stack: pick('stack'),
-        code: pick('code'),
-      };
-    }
-  } catch {
-    // Fall through: an unreadable report is still an error.
-  }
-  return {};
-}
-
-function toPrimitive(ctx: QuickJSAsyncContext, handle: QuickJSHandle): BridgeValue {
-  switch (ctx.typeof(handle)) {
-    case 'string':
-      return ctx.getString(handle);
-    case 'number':
-      return ctx.getNumber(handle);
-    case 'boolean':
-      return ctx.sameValue(handle, ctx.true);
-    case 'undefined':
-      return undefined;
-    default:
-      // Objects, functions and symbols never cross: arguments are copied primitives (REQ-SCR-004).
-      return ctx.sameValue(handle, ctx.null) ? null : REJECTED;
-  }
-}
-
-function toHandle(ctx: QuickJSAsyncContext, value: string | null | undefined): QuickJSHandle {
-  if (value === undefined) return ctx.undefined;
-  if (value === null) return ctx.null;
-  return ctx.newString(value);
-}
-
-/** Defines `__spurHost`, the bridge object, with one function per host capability. */
-function installBridge(ctx: QuickJSAsyncContext, bridge: RunBridge): void {
-  const host = ctx.newObject();
-  // SPEC-Q-235: a host stack overflow in a callback must not become a catchable script error.
-  const watch = <T>(fn: () => T): T => {
-    try {
-      const value = fn();
-      if (value instanceof Promise) {
-        return value.catch((error: unknown) => {
-          if (isHostStackOverflow(error)) bridge.hostStackOverflow = true;
-          throw error;
-        }) as T;
-      }
-      return value;
-    } catch (error) {
-      if (isHostStackOverflow(error)) bridge.hostStackOverflow = true;
-      throw error;
-    }
-  };
-  const sync = (name: string, fn: (args: BridgeValue[]) => string | null | undefined) => {
-    const f = ctx.newFunction(name, (...args) =>
-      watch(() => toHandle(ctx, fn(args.map((h) => toPrimitive(ctx, h))))),
-    );
-    ctx.setProp(host, name, f);
-    f.dispose();
-  };
-  const async = (name: string, fn: (args: BridgeValue[]) => Promise<string | null | undefined>) => {
-    const f = ctx.newAsyncifiedFunction(name, (...args) =>
-      watch(async () => {
-        const values = args.map((h) => toPrimitive(ctx, h));
-        return toHandle(ctx, await fn(values));
-      }),
-    );
-    ctx.setProp(host, name, f);
-    f.dispose();
-  };
-  sync('lookup', (args) => bridge.lookup(args));
-  sync('reverse', (args) => bridge.reverse(args));
-  sync('now', () => bridge.now());
-  sync('chain', () => {
-    bridge.chain();
-    return undefined;
-  });
-  sync('log', (args) => {
-    bridge.log(args);
-    return undefined;
-  });
-  async('counterNext', (args) => bridge.counterNext(args));
-  async('stateGet', (args) => bridge.stateGet(args));
-  async('stateSet', async (args) => {
-    await bridge.stateSet(args);
-    return undefined;
-  });
-  async('stateDelete', async (args) => {
-    await bridge.stateDelete(args);
-    return undefined;
-  });
-  ctx.setProp(ctx.global, '__spurHost', host);
-  host.dispose();
 }

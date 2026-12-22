@@ -86,11 +86,15 @@ const result = await session.run(bundle, input, host); // one fresh context per 
 await session.close();
 ```
 
-- `open` validates `ScriptLimits` with Zod (`CONFIG_INVALID`) and creates one QuickJS runtime with
-  `memoryBytes` and `stackBytes`. The WASM binary is compiled once per process; each session gets
-  its own instance of it (about 1 ms). Runs on a session are serialised.
-- `run` validates the bundle and input (`CONFIG_INVALID`), creates a context and evaluates, in
-  order: the bootstrap (fixed `Date` with UTC local time, seeded `Math.random`), the bridge
+- `open` validates `ScriptLimits` with Zod (`CONFIG_INVALID`) and starts the session's worker
+  thread, which creates one QuickJS runtime with `memoryBytes` and `stackBytes` (REQ-SCR-003,
+  Q-237, Q-235). The WASM binary is compiled once per process and the compiled module is passed to
+  each worker, which instantiates its own copy. Starting a worker takes about 40 ms (built) to
+  70 ms (from source, loaded machine); a warm run pays about 0.4 ms for the thread hop. Runs on a
+  session are serialised. An idle worker does not keep the process alive.
+- `close` waits for the current run, then terminates the worker. No worker outlives its session.
+- `run` validates the bundle and input (`CONFIG_INVALID`), sends the document to the worker, which
+  creates a context and evaluates, in order: the bootstrap (fixed `Date` with UTC local time, seeded `Math.random`), the bridge
   `__spurHost`, the prelude,
   the seal, the bundle (`mapping.js`, by the ABI above), then the prelude's entry with the input as
   JSON. The context is disposed after every run. `run` after `close` throws `INTERNAL`.
@@ -108,8 +112,8 @@ await session.close();
 
 | Breach | Outcome |
 | --- | --- |
-| CPU past `cpuMillis` (interrupt handler, checked again after the run, Q-237) | `MAPPING_TIMEOUT` |
-| Memory past `memoryBytes`; stack past `stackBytes` or the host thread's stack, also in a bridge call or while reading a thrown value (Q-235) | `MAPPING_MEMORY` |
+| CPU past `cpuMillis` (interrupt handler, checked again after the run); wall clock past `cpuMillis` plus `WALL_CLOCK_ALLOWANCE_MILLIS` (the worker is terminated, Q-237) | `MAPPING_TIMEOUT` |
+| Memory past `memoryBytes`; stack past `stackBytes`, also in a bridge call or while reading a thrown value (Q-235) | `MAPPING_MEMORY` |
 | `outputs` plus `emitted` over `maxOutputDocuments`; more than `maxStateWrites` state writes; `ctx.chain` at `chainDepth === maxChainDepth` | `MAPPING_LIMIT` (Q-228) |
 | A counter allocation or state write in a hook bundle (REQ-SCR-012, Q-232) | `MAPPING_ERROR` |
 | A `ScriptHost` method throws or rejects (a store outage) | `run` rejects with `SpurError` `INTERNAL` (retryable), cause attached |
@@ -124,8 +128,15 @@ await session.close();
 - Bridge breaches (state writes, hook writes, `ctx.chain` at the limit, host failures) are fatal:
   the run is interrupted even if the script catches the error. A host failure shows the script
   only a generic message, never the host's text.
-- QuickJS cannot interrupt one long native call (`JSON.parse` of a huge text): the outcome is
-  still `MAPPING_TIMEOUT`, but the run takes as long as the call (Q-237).
+- The CPU budget is enforced from the host: every 10 ms it reads the timer and, past the budget,
+  sets a shared flag that the worker's interrupt handler reads.
+- QuickJS cannot interrupt one long native call (`JSON.parse` of a huge text). Each run therefore
+  has a wall-clock deadline of `cpuMillis` plus `WALL_CLOCK_ALLOWANCE_MILLIS` (500 ms), counted
+  from the start of the bundle and leaving out awaited host reads; the setup has its own,
+  `SETUP_CPU_MILLIS` plus the allowance (a breach is `INTERNAL`). Past the deadline the host
+  terminates the worker: the outcome is `MAPPING_TIMEOUT` with no outputs or side effects, and the
+  session starts a new worker for its next document. Other sessions have their own workers and
+  are not affected (Q-237).
 - Thrown values are described inside the sandbox (`__spurDescribe`), so their getters run under
   the script's limits, never in the host.
 - Side effects are returned only for `ok` and `skip`; every other outcome returns
@@ -133,13 +144,23 @@ await session.close();
 - Logs keep at most `MAX_LOG_ENTRIES` (1,000) entries and `MAX_LOG_BYTES` (1 MB of message and
   data JSON) per document; later entries are dropped and one warning entry gives the count (Q-228).
   Kept entries also go to `ScriptHost.log`.
-- A host stack overflow inside the WASM drops the session's instance; the next run starts a new
-  one (Q-235).
+- The worker's stack (`resourceLimits.stackSizeMb`) is `WORKER_STACK_FACTOR` (48) MB per MB of
+  `stackBytes`, so QuickJS's own check fires first, even for getters, proxies and deeply nested
+  `eval` source, and the instance is kept (Q-235). A QuickJS stack overflow is catchable inside
+  the script, except in two places where it is fatal and gives `MAPPING_MEMORY`: a bridge call
+  made with less than `stackBytes / 16` of the stack left (so recursion through host calls cannot
+  swallow the overflow), and a getter that overflows while the thrown value is described.
+- Fallback: if V8's own stack still runs out in the worker, the run is `MAPPING_MEMORY` and the
+  worker is replaced, since its instance may be inconsistent. `workerStackMb` (a runtime option
+  for tests) shrinks the stack to exercise this path.
 
 ### Host bridge
 
 `__spurHost` is frozen and non-writable. Its functions take and return primitives only; objects
-are refused with a `TypeError`, and every argument is validated with Zod on the host side.
+are refused with a `TypeError`, and every argument is validated with Zod on the host side. Each
+call is a blocking hop to the main thread: the worker posts the call, waits on a shared
+`Int32Array` with `Atomics.wait`, and reads the reply with `receiveMessageOnPort`. Limits, buffering,
+Zod validation and `ScriptHost` calls all stay on the host.
 
 | Function | Host side |
 | --- | --- |
@@ -151,7 +172,9 @@ are refused with a `TypeError`, and every argument is validated with Zod on the 
 | `stateGet(ns, key)` (async) | `host.state.get`, overlaid with this document's writes; JSON text or null |
 | `stateSet(ns, key, json, ttlSeconds?)`, `stateDelete(ns, key)` (async) | buffered as a `StateWrite` with `expectVersion` from `host.state.get`; values at most 64 KB |
 
-Async functions are bridged through asyncify, so the SDK calls stay synchronous for the mapping.
+The worker blocks while the host awaits an async read, so the SDK calls stay synchronous for the
+mapping. The QuickJS build is still the asyncify variant (REQ-SCR-002); the bridge does not need
+its suspensions.
 
 ### The prelude slot
 

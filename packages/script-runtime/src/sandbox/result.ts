@@ -117,11 +117,13 @@ export interface ThrownError {
 
 const MEMORY_MESSAGES = new Set(['out of memory', 'string too long', 'invalid array length']);
 const MAX_MESSAGE = 1_000;
+const STACK_ERRORS = new Set(['InternalError', 'RangeError', 'SyntaxError']);
 
 /** True for QuickJS's own memory and stack errors (Q-228: both `MAPPING_MEMORY`). */
 export function memoryBreach(thrown: ThrownError): 'memory' | 'stack' | undefined {
+  // QuickJS's parser reports its own stack check as a SyntaxError (deeply nested eval source).
+  if (thrown.message === 'stack overflow' && STACK_ERRORS.has(thrown.name ?? '')) return 'stack';
   if (thrown.name !== 'InternalError' && thrown.name !== 'RangeError') return undefined;
-  if (thrown.message === 'stack overflow') return 'stack';
   return MEMORY_MESSAGES.has(thrown.message ?? '') ? 'memory' : undefined;
 }
 

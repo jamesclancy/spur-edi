@@ -1,0 +1,76 @@
+import type { MessagePort } from 'node:worker_threads';
+import type { ThrownError } from './result.ts';
+
+// The messages between a session (main thread) and its worker thread (Q-237, Q-235). This file
+// is loaded by the worker too, so it imports types only and holds no logic.
+
+/** Slots of the session's shared `Int32Array`. */
+export const SIGNAL_REPLY = 0;
+/** Non-zero: the host wants the run stopped (CPU budget, a fatal bridge breach, a host failure). */
+export const SIGNAL_INTERRUPT = 1;
+export const SIGNAL_SLOTS = 2;
+
+/** The bridge functions the sandbox sees on `__spurHost`; each one is a blocking hop to the host. */
+export const BRIDGE_FUNCTIONS = [
+  'lookup',
+  'reverse',
+  'now',
+  'chain',
+  'log',
+  'counterNext',
+  'stateGet',
+  'stateSet',
+  'stateDelete',
+] as const;
+export type BridgeFunction = (typeof BRIDGE_FUNCTIONS)[number];
+
+/** Q-235: a bridge call needs `stackBytes / BRIDGE_STACK_RESERVE_DIVISOR` of stack left. */
+export const BRIDGE_STACK_RESERVE_DIVISOR = 16;
+
+/** A hop the worker makes at the end of the setup: the mapping's own budget starts on the host. */
+export const START_MAPPING = 'startMapping';
+
+export interface WorkerConfig {
+  wasmModule: WebAssembly.Module;
+  memoryBytes: number;
+  stackBytes: number;
+  prelude: string;
+  seal: string;
+  scriptFilename: string;
+  signal: SharedArrayBuffer;
+  /** The worker reads hop replies from this port with `receiveMessageOnPort`. */
+  replies: MessagePort;
+}
+
+/** Argument of a bridge call: a copied primitive, or `{ rejected: true }` for anything else. */
+export type WireValue = string | number | boolean | null | undefined | { rejected: true };
+
+export type HostMessage = {
+  type: 'run';
+  id: number;
+  bootstrap: string;
+  compiledJs: string;
+  inputJson: string;
+};
+
+export type WorkerMessage =
+  | { type: 'ready' }
+  | { type: 'call'; fn: BridgeFunction | typeof START_MAPPING; args: WireValue[] }
+  | { type: 'done'; id: number; report: RunReport };
+
+/** What the worker saw; the host turns it into an outcome. */
+export interface RunReport {
+  /** The bootstrap, prelude or seal threw. */
+  setupThrown?: ThrownError;
+  /** The bundle or the prelude's entry threw. */
+  thrown?: ThrownError;
+  /** The prelude's JSON result. */
+  json?: string;
+  /** A bridge call was made with the script's stack nearly exhausted (Q-235): `MAPPING_MEMORY`. */
+  stackBreach?: boolean;
+  /** V8's own stack ran out inside the worker (a fallback, see README): the worker is replaced. */
+  hostStackOverflow?: boolean;
+}
+
+export type HopReply =
+  { ok: true; value: string | null | undefined } | { ok: false; name: string; message: string };
