@@ -106,10 +106,16 @@ describe('AC6 REQ-API-007 depth and cost limits', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it('REQ-API-007 each field costs 1; plain lists multiply their subtree by 50', () => {
+  it('REQ-API-007 Q-193 each field costs 1; plain lists multiply their subtree by 10', () => {
     expect(measure('{ node { id } }', spySchema).cost).toBe(2);
-    // node 1 + nodes (1 + 50 * (id 1))
-    expect(measure('{ node { nodes { id } } }', spySchema).cost).toBe(1 + 1 + 50);
+    // node 1 + nodes (1 + 10 * (id 1))
+    expect(measure('{ node { nodes { id } } }', spySchema).cost).toBe(1 + 1 + 10);
+  });
+
+  it('REQ-API-007 Q-193 a plain list counts 10 and a connection counts its first', () => {
+    // node 1 + nodes (1 + 10 * id 1) + page (1 + 30 * (edges 1 + node 1 + id 1))
+    const source = '{ node { nodes { id } page(first: 30) { edges { node { id } } } } }';
+    expect(measure(source, spySchema).cost).toBe(1 + (1 + 10) + (1 + 30 * 3));
   });
 
   it('REQ-API-007 a connection multiplies by first, default 50, and its edges are not counted twice', () => {
@@ -131,18 +137,18 @@ describe('AC6 REQ-API-007 depth and cost limits', () => {
 
   it('REQ-API-007 a query whose cost exceeds the limit is rejected before execution', async () => {
     spy.mockClear();
-    // 1 + 1 + 50 * (1 + 50 * (1 + 50)) = 127_552
-    const result = await runLimited('{ node { nodes { nodes { nodes { id } } } } }');
+    // 1 + 1 + 10 * (1 + 10 * (1 + 10 * (1 + 10))) = 11_112
+    const result = await runLimited('{ node { nodes { nodes { nodes { nodes { id } } } } } }');
     expect(result.errors?.map((e) => e.message)).toEqual([
-      'Query cost 127552 exceeds the limit of 10000',
+      'Query cost 11112 exceeds the limit of 10000',
     ]);
     expect(spy).not.toHaveBeenCalled();
   });
 
   it('REQ-API-007 the cost limit is configurable', async () => {
     spy.mockClear();
-    const result = await runLimited('{ node { nodes { id } } }', spySchema, 51);
-    expect(result.errors?.[0]?.message).toBe('Query cost 52 exceeds the limit of 51');
+    const result = await runLimited('{ node { nodes { id } } }', spySchema, 11);
+    expect(result.errors?.[0]?.message).toBe('Query cost 12 exceeds the limit of 11');
     expect(spy).not.toHaveBeenCalled();
   });
 
@@ -169,8 +175,8 @@ describe('AC6 REQ-API-007 depth and cost limits', () => {
   it('REQ-API-007 a fragment is measured once wherever it is spread', () => {
     const source = `{ node { ...A n: node { ...A } } }
       fragment A on Node { id nodes { id } }`;
-    // node 1 + A (1 + 1 + 50) + n (1 + A 52) = 1 + 52 + 53
-    expect(measure(source, spySchema)).toMatchObject({ depth: 4, cost: 106 });
+    // node 1 + A (1 + 1 + 10) + n (1 + A 12) = 1 + 12 + 13
+    expect(measure(source, spySchema)).toMatchObject({ depth: 4, cost: 26 });
   });
 
   it('REQ-API-007 a fragment cycle ends the walk', () => {
@@ -230,7 +236,7 @@ describe('AC6 REQ-API-007 depth and cost limits', () => {
       'Introspection depth 16 exceeds the limit of 15',
     ]);
     expect(validate(schema, parse(DEEP_INTROSPECTION), [rule]).map((e) => e.message)).toEqual([
-      expect.stringMatching(/^Introspection cost \d+ exceeds the limit of 5000000$/),
+      expect.stringMatching(/^Introspection cost \d+ exceeds the limit of 75000$/),
     ]);
     // Aliased copies of the standard query add up.
     const query = getIntrospectionQuery();
@@ -239,7 +245,7 @@ describe('AC6 REQ-API-007 depth and cost limits', () => {
       .trim()
       .replace(/}\s*$/, '')} }${query.slice(query.indexOf('fragment FullType'))}`;
     expect(validate(schema, parse(twice), [rule]).map((e) => e.message)).toEqual([
-      expect.stringMatching(/^Introspection cost \d+ exceeds the limit of 5000000$/),
+      expect.stringMatching(/^Introspection cost \d+ exceeds the limit of 75000$/),
     ]);
     // Ordinary fields keep the ordinary limits beside the allowance.
     expect(validate(spySchema, parse(nested(11)), [rule]).map((e) => e.message)).toEqual([

@@ -21,13 +21,15 @@ import {
   type ValueNode,
 } from 'graphql';
 
-// REQ-API-007, Q-069 point 3, Q-075 point 3: an in-house depth and cost rule, checked during
+// REQ-API-007, Q-069 point 3, Q-075 point 3 as amended by Q-193: an in-house depth and cost rule, checked during
 // validation, so a breach never reaches a resolver.
 
 export const DEFAULT_MAX_DEPTH = 10;
 export const DEFAULT_MAX_COST = 10_000;
-/** Multiplier of a plain list, and of a connection without `first`. */
+/** Multiplier of a connection without `first` (Q-011 default page). */
 export const DEFAULT_LIST_SIZE = 50;
+/** Multiplier of a plain list field such as `Partner.groups` (Q-193). */
+export const PLAIN_LIST_SIZE = 10;
 /** The largest page a connection returns (Q-011); a `first` above it is counted as this. */
 export const MAX_LIST_SIZE = 200;
 
@@ -56,15 +58,15 @@ export interface OperationMeasure {
 }
 
 /**
- * The introspection allowance in development: depth 15 and cost 5,000,000 under the same cost
- * model. The standard GraphiQL introspection query (`getIntrospectionQuery` with every option) is
- * 15 levels deep and costs about 4.8 million on this schema, because its type, field and argument
- * lists each count as 50. Two copies of it, or a `types { fields { type { fields ...` chain, do
- * not fit.
+ * The introspection allowance in development: depth 15 and cost 75,000 under the same cost model.
+ * The standard GraphiQL introspection query (`getIntrospectionQuery` with every option) is 15
+ * levels deep and costs about 52,000, because its type, field and argument lists each count as 10
+ * (Q-193). The cost depends only on the query's shape, not on the size of the schema. Two copies
+ * of it (about 99,000), or a `types { fields { type { fields ...` chain, do not fit.
  */
 export const DEFAULT_INTROSPECTION_LIMITS: IntrospectionLimits = {
   maxDepth: 15,
-  maxCost: 5_000_000,
+  maxCost: 75_000,
 };
 
 const ZERO: OperationMeasure = { depth: 0, cost: 0, introspectionDepth: 0, introspectionCost: 0 };
@@ -98,13 +100,13 @@ function multiplierOf(
     return Math.min(Math.max(Number(value.value), 1), MAX_LIST_SIZE);
   }
   // A connection's own edges and nodes lists are already counted by its `first`.
-  if (isListType(getNullableType(type)) && !isConnectionType(parent)) return DEFAULT_LIST_SIZE;
+  if (isListType(getNullableType(type)) && !isConnectionType(parent)) return PLAIN_LIST_SIZE;
   return 1;
 }
 
 /**
  * Depth and cost of one operation. Every field costs 1; a list or connection field multiplies
- * the cost of its subtree by `first` (default 50), or by 50 for a plain list. Depth counts field
+ * the cost of its subtree by `first` (default 50), or by 10 for a plain list (Q-193). Depth counts field
  * levels: `{ a { b } }` is 2. Introspection fields count like any other field, aliases included;
  * with `limits.introspection`, `__schema` and `__type` selections are measured into their own
  * `introspectionDepth` and `introspectionCost` instead.
@@ -133,11 +135,21 @@ export function measureOperation(
   const maxDepth = limits?.maxDepth ?? Number.POSITIVE_INFINITY;
   const maxCost = limits?.maxCost ?? Number.POSITIVE_INFINITY;
   const allowance = limits?.introspection;
-  const over = (m: OperationMeasure) =>
-    m.depth > maxDepth ||
-    m.cost > maxCost ||
-    (allowance !== undefined &&
-      (m.introspectionDepth > allowance.maxDepth || m.introspectionCost > allowance.maxCost));
+  // Under `__schema` or `__type` (an introspection parent type, `__Type` and the like) the
+  // ordinary measure of a subtree becomes introspection measure one level up, so with an
+  // allowance it is held to the allowance there. Stopping on the ordinary limits instead would
+  // memoise a truncated fragment and undercount the allowance.
+  const over = (m: OperationMeasure, parent: GraphQLNamedType) => {
+    if (allowance !== undefined && parent.name.startsWith('__')) {
+      return m.depth > allowance.maxDepth || m.cost > allowance.maxCost;
+    }
+    return (
+      m.depth > maxDepth ||
+      m.cost > maxCost ||
+      (allowance !== undefined &&
+        (m.introspectionDepth > allowance.maxDepth || m.introspectionCost > allowance.maxCost))
+    );
+  };
 
   const fragments = new Map<string, OperationMeasure>();
   const inProgress = new Set<string>();
@@ -187,7 +199,7 @@ export function measureOperation(
       } else {
         add(measureFragment(sel.name.value, parent));
       }
-      if (over(total)) break;
+      if (over(total, parent)) break;
     }
     return total;
   };

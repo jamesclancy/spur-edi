@@ -1,0 +1,4 @@
+{
+  "5d65108b830679dac3b61263ffaae9675f213652b2cd6782b92bb604308e98d7": "query Me { me { user { id email } } }",
+  "1b75d674168014a4d2db760d4c9c3331e6382527cce0165818f9db82d5c0069f": "query Partners { partners(first: 50) { edges { node { groups { members { id } } } } } }"
+}
