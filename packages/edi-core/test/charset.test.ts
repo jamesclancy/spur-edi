@@ -79,6 +79,15 @@ describe('charsets round trip (WP-103 AC1)', () => {
     expect(encodeOrThrow('A😀', 'UNOY')).toEqual(bytes(0, 0, 0, 0x41, 0, 1, 0xf6, 0));
   });
 
+  it('REQ-GRM-009 U+FEFF in text is encodable in Unicode charsets and is not taken for a BOM', () => {
+    // Regression: the encodability probe stripped U+FEFF as a BOM and reported it unencodable.
+    expect(findUnencodable('a\uFEFFb', 'UTF-8')).toEqual([]);
+    expect(findUnencodable('\uFEFF', 'UNOY')).toEqual([]);
+    expect(findUnencodable('\uFEFF', 'UTF-16')).toEqual([]);
+    expect(encodeOrThrow('\uFEFF', 'UTF-8')).toEqual(bytes(0xef, 0xbb, 0xbf));
+    expect(findUnencodable('\uFEFF', 'UNOC')).toMatchObject([{ codePoint: 'U+FEFF' }]);
+  });
+
   it('REQ-GRM-009 UNOX is refused until ISO 2022 support is decided (SPEC-Q-114)', () => {
     expect(() => encode('A', 'UNOX')).toThrow(SpurError);
     expect(() => resolveCharset('UNOX')).toThrow(/not supported/);

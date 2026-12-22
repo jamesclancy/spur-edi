@@ -39,7 +39,9 @@ function canEncode(charset: Charset, char: string): boolean {
   let ok = cache.get(char);
   if (ok === undefined) {
     // An unmappable character comes back as a substitute, so a lossless round trip is the test.
-    ok = iconv.decode(iconv.encode(char, charset.encoding), charset.encoding) === char;
+    // No BOM either way: a stripped BOM would make U+FEFF itself look unencodable.
+    const bytes = iconv.encode(char, charset.encoding, { addBOM: false });
+    ok = iconv.decode(bytes, charset.encoding, { stripBOM: false }) === char;
     cache.set(char, ok);
   }
   return ok;
