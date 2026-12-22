@@ -250,4 +250,67 @@ describe('WP-203 SDK runtime in the sandbox', () => {
       });
     });
   });
+
+  // Each check is the parsed instant minus the instant it names, in minutes.
+  const PARSE_CHECKS: Record<string, [text: string, utcMs: number]> = {
+    est: ['Jan 1 2026 10:00 EST', Date.UTC(2026, 0, 1, 15)],
+    edt: ['Jan 1 2026 10:00 EDT', Date.UTC(2026, 0, 1, 14)],
+    cst: ['Jan 1 2026 10:00 CST', Date.UTC(2026, 0, 1, 16)],
+    mst: ['Jan 1 2026 10:00 MST', Date.UTC(2026, 0, 1, 17)],
+    pst: ['Jan 1 2026 10:00 PST', Date.UTC(2026, 0, 1, 18)],
+    pdtLower: ['Jan 1 2026 10:00 pdt', Date.UTC(2026, 0, 1, 17)],
+    rfcEst: ['Thu, 01 Jan 2026 10:00:00 EST', Date.UTC(2026, 0, 1, 15)],
+    cet: ['Jan 1 2026 10:00 CET', Date.UTC(2026, 0, 1, 9)],
+    eest: ['Jan 1 2026 10:00 EEST', Date.UTC(2026, 0, 1, 7)],
+    gmtComment: ['Jan 1 2026 10:00 GMT (EST)', Date.UTC(2026, 0, 1, 10)],
+    gmtOffset: ['Jan 1 2026 10:00 GMT-0230', Date.UTC(2026, 0, 1, 12, 30)],
+    offset: ['Jan 1 2026 10:00 am +0530', Date.UTC(2026, 0, 1, 4, 30)],
+    isoZ: ['2026-03-08T02:30:00Z', Date.UTC(2026, 2, 8, 2, 30)],
+    isoOffset: ['2026-03-08T02:30:00.000+0530', Date.UTC(2026, 2, 7, 21)],
+    dstGapIso: ['2026-03-08T02:30:00', Date.UTC(2026, 2, 8, 2, 30)],
+    dstGapSpaced: ['2026-03-08 02:30', Date.UTC(2026, 2, 8, 2, 30)],
+    dstGapText: ['Mar 8 2026 2:30 AM', Date.UTC(2026, 2, 8, 2, 30)],
+    chathamGap: ['2026-09-27T02:50:00', Date.UTC(2026, 8, 27, 2, 50)],
+    commentOnly: ['Jan 1 2026 10:00 (EST)', Date.UTC(2026, 0, 1, 10)],
+    locale: ['12/22/2026, 10:30:00 AM', Date.UTC(2026, 11, 22, 10, 30)],
+    slashDate: ['2026/01/01', Date.UTC(2026, 0, 1)],
+    dateOnly: ['2026-01-01', Date.UTC(2026, 0, 1)],
+    negativeYear: ['-000100-01-01T10:00', Date.UTC(-100, 0, 1, 10)],
+  };
+
+  describe.each(['UTC', 'Asia/Kolkata', 'America/New_York', 'Pacific/Chatham'])(
+    'REQ-SCR-009 Date.parse never reads the host time zone (TZ=%s)',
+    (zone) => {
+      const saved = process.env.TZ;
+      beforeAll(() => {
+        process.env.TZ = zone;
+      });
+      afterAll(() => {
+        if (saved === undefined) delete process.env.TZ;
+        else process.env.TZ = saved;
+      });
+
+      it('REQ-SCR-009 named zones keep their own offset and zone-less times parse as UTC', async () => {
+        const body = `    const out = ctx.newDoc();
+    out.add('t', { ${Object.entries(PARSE_CHECKS)
+      .map(
+        ([k, [text, utcMs]]) =>
+          `${k}: String((Date.parse(${JSON.stringify(text)}) - ${utcMs}) / 60000)`,
+      )
+      .join(', ')}, invalid: String(Date.parse('Jan 1 2026 10:00 XYZ')) });
+    return out;`;
+        const session = await open();
+        const result = await session.run(
+          await compileBundle(mapping(body)),
+          scriptInput(),
+          fakeScriptHost(),
+        );
+        expect(result.outcome).toEqual({ kind: 'ok' });
+        const zeros = Object.fromEntries(Object.keys(PARSE_CHECKS).map((k) => [k, '0']));
+        expect(result.outputs[0]?.tree).toMatchObject({
+          c: [{ f: { ...zeros, invalid: 'NaN' } }],
+        });
+      });
+    },
+  );
 });

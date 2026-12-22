@@ -97,8 +97,10 @@ await session.close();
 - The context has the ECMAScript built-ins and the SDK binding only: no `fetch`, timers,
   `process`, `require`, `console`, `WebAssembly` or environment (REQ-SCR-004).
 - Local time is UTC whatever the host's `TZ` (REQ-SCR-009): local getters and setters are their
-  UTC counterparts, `getTimezoneOffset()` is 0, `new Date(y, m, ...)` and `Date.parse` of a
-  date-time without a zone read UTC, and `toString`, `toDateString`, `toTimeString` and the
+  UTC counterparts, `getTimezoneOffset()` is 0, `new Date(y, m, ...)` reads UTC, and
+  `Date.parse` of a date-time without a zone parses it with a UTC zone appended, never reading the
+  host's offset. A string with a zone QuickJS knows (`GMT`, `UTC`, `UT`, `Z`, `EST` to `PDT`,
+  `CET`, `CEST`, `EET`, `EEST`, `WET`, `WEST`, or a numeric offset after the time) keeps it; and `toString`, `toDateString`, `toTimeString` and the
   `toLocale*String` forms print UTC in QuickJS's own formats (`Tue Dec 22 2026 10:30:00 GMT+0000`,
   `12/22/2026, 10:30:00 AM`).
 

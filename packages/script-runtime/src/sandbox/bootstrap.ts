@@ -21,7 +21,7 @@ export function bootstrapSource(nowMs: number, seed: readonly number[]): string 
   'use strict';
   const RealDate = globalThis.Date;
   const P = RealDate.prototype;
-  const { getTime, setTime, getTimezoneOffset: hostOffset } = P;
+  const { getTime, setTime } = P;
   const realParse = RealDate.parse;
   const realUTC = RealDate.UTC;
   const trunc = Math.trunc;
@@ -74,15 +74,29 @@ export function bootstrapSource(nowMs: number, seed: readonly number[]): string 
     define(P, name, { [name]() { const u = utc(this); return u === undefined ? 'Invalid Date' : format(u); } }[name]);
   }
   const toString = P.toString;
-  // A date-time string without a zone is local time, here UTC. Strings with a zone, and ISO
-  // date-only forms (UTC by ECMAScript), parse as they are.
+  // A date-time string without a zone is local time, here UTC, and is parsed with a UTC zone
+  // appended so the host's offset is never read (REQ-SCR-009). A string QuickJS reads as zoned
+  // parses as it is, and so do the ISO date-only forms, which ECMAScript reads as UTC. A zone is
+  // a name QuickJS knows (GMT, UTC, UT, Z, the US and European abbreviations) or a numeric offset
+  // after the time; parenthesised comments are ignored, as QuickJS ignores them.
+  const reTest = RegExp.prototype.test;
+  const strReplace = String.prototype.replace;
+  const strTrim = String.prototype.trim;
   const ISO_DATE = /^[+-]?\\d{4,6}(?:-\\d\\d){0,2}$/;
-  const ZONE = /(?:\\b(?:GMT|UTC|UT)\\b|[\\d\\s]Z|[+-]\\d\\d:?\\d\\d)\\s*(?:\\([^)]*\\))?\\s*$/i;
+  const ISO_DATE_TIME = /^[+-]?\\d{4,6}-\\d\\d-\\d\\dT/i;
+  const COMMENT = /\\([^)]*\\)/g;
+  const ZONE_NAME = /(?<![a-z])(?:GMT|UTC|UT|Z|[ECMP][SD]T|CES?T|EES?T|WES?T)(?![a-z])/i;
+  const OFFSET = /\\d:\\d\\d(?::\\d\\d(?:[.,]\\d+)?)?\\s*(?:[ap]m)?\\s*[+-]\\d\\d(?::?\\d\\d)?(?!\\d)/i;
+  function zoned(s) {
+    const bare = strReplace.call(s, COMMENT, ' ');
+    return reTest.call(ZONE_NAME, bare) || reTest.call(OFFSET, bare);
+  }
   function parse(text) {
-    const s = String(text);
+    const s = strTrim.call(String(text));
     const t = realParse(s);
-    if (t !== t || ISO_DATE.test(s.trim()) || ZONE.test(s)) return t;
-    return t - hostOffset.call(new RealDate(t)) * 60000;
+    if (t !== t || reTest.call(ISO_DATE, s) || zoned(s)) return t;
+    if (reTest.call(ISO_DATE_TIME, s)) return realParse(s + 'Z');
+    return realParse(s + ' GMT');
   }
   function toPrimitive(v) {
     const exotic = v[Symbol.toPrimitive];
