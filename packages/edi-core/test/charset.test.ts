@@ -311,3 +311,36 @@ describe('XML prolog encoding (WP-103 AC4)', () => {
     expect(detectXmlEncoding(bytes(0xff, 0xfe, 0x3c, 0x00))).toBe('UTF-16LE');
   });
 });
+
+describe('decoding large single-byte input (WP-113, REQ-GRM-005)', () => {
+  const all = Uint8Array.from({ length: 256 }, (_, b) => b);
+
+  it.each(['UNOC', 'ISO-8859-1', 'latin1'])(
+    'REQ-GRM-005 %s decodes every byte to the code point of its value, as iconv-lite does',
+    (id) => {
+      const expected = iconv.decode(all as Parameters<typeof iconv.decode>[0], 'latin1');
+      expect(decode(all, id)).toBe(expected);
+      expect([...decode(all, id)].map((c) => c.charCodeAt(0))).toEqual([...all]);
+    },
+  );
+
+  it.each(['UNOA', 'UNOB', 'X12-BASIC', 'US-ASCII'])(
+    'REQ-GRM-005 %s decodes ASCII input directly and still rejects a byte over 0x7F',
+    (id) => {
+      expect(decode(ascii('UNB+UNOA:3'), id)).toBe('UNB+UNOA:3');
+      expect(() => decode(bytes(0x41, 0x42, 0x80), id)).toThrow(
+        expect.objectContaining({
+          code: 'PARSE_SYNTAX',
+          details: expect.objectContaining({ charset: id, position: 2 }),
+        }),
+      );
+    },
+  );
+
+  it('REQ-GRM-005 a subarray decodes only its own bytes', () => {
+    const view = ascii('xxUNBxx').subarray(2, 5);
+    expect(decode(view, 'UNOC')).toBe('UNB');
+    expect(decode(view, 'UNOA')).toBe('UNB');
+    expect(decode(view, 'UTF-8')).toBe('UNB');
+  });
+});
