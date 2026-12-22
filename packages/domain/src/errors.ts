@@ -64,6 +64,11 @@ export const ERROR_CATALOGUE = {
     retryable: false,
     help: 'The mapping script exceeded its memory limit.',
   },
+  MAPPING_LIMIT: {
+    severity: 'error',
+    retryable: false,
+    help: 'The mapping script went past a per-document limit (output documents, chain depth or state writes). The message names the limit.',
+  },
   MAPPING_FAILED: {
     severity: 'error',
     retryable: false,
@@ -153,6 +158,17 @@ export const ERROR_CATALOGUE = {
     severity: 'error',
     retryable: true,
     help: 'An unexpected internal error occurred. Retry; if it persists, report the trace id.',
+  },
+  // CR-027: mapping test bench usage warnings (section 14); they never fail a test run.
+  USAGE_REQUIRED_NOT_SET: {
+    severity: 'warning',
+    retryable: false,
+    help: 'The mapping never sets an output field the grammar marks as required usage.',
+  },
+  USAGE_NOT_USED_READ: {
+    severity: 'warning',
+    retryable: false,
+    help: 'The mapping reads an input field the grammar marks as not used.',
   },
 } as const satisfies Record<string, ErrorCatalogueEntry>;
 

@@ -21,6 +21,7 @@ const SECTION_8_CODES = [
   'MAPPING_ERROR',
   'MAPPING_TIMEOUT',
   'MAPPING_MEMORY',
+  'MAPPING_LIMIT',
   'MAPPING_FAILED',
   'SERIALIZE_INVALID',
   'NO_OUTBOUND_LEG',
@@ -41,10 +42,19 @@ const SECTION_8_CODES = [
   'INTERNAL',
 ];
 
+/** CR-027: the mapping test bench usage warnings, after the section 8 codes. */
+const CR_027_CODES = ['USAGE_REQUIRED_NOT_SET', 'USAGE_NOT_USED_READ'];
+
 describe('error catalogue', () => {
   it('REQ-ENG-007 contains exactly the section 8 codes', () => {
-    expect([...ERROR_CODES].sort()).toEqual([...SECTION_8_CODES].sort());
-    expect(ERROR_CODES).toEqual(SECTION_8_CODES);
+    expect([...ERROR_CODES].sort()).toEqual([...SECTION_8_CODES, ...CR_027_CODES].sort());
+    expect(ERROR_CODES).toEqual([...SECTION_8_CODES, ...CR_027_CODES]);
+  });
+
+  it.each(CR_027_CODES)('CR-027 REQ-SCR-011 %s is a non-retryable warning', (code) => {
+    const entry = ERROR_CATALOGUE[code as ErrorCode];
+    expect(entry).toMatchObject({ severity: 'warning', retryable: false });
+    expect(entry.help.trim().length).toBeGreaterThan(10);
   });
 
   it.each(SECTION_8_CODES)(
@@ -56,6 +66,15 @@ describe('error catalogue', () => {
       expect(entry.help.trim().length).toBeGreaterThan(10);
     },
   );
+
+  it('REQ-SCR-003 MAPPING_LIMIT is a non-retryable error naming the three limits (Q-228)', () => {
+    const entry = ERROR_CATALOGUE.MAPPING_LIMIT;
+    expect(entry.severity).toBe('error');
+    expect(entry.retryable).toBe(false);
+    expect(entry.help).toMatch(/output documents/);
+    expect(entry.help).toMatch(/chain depth/);
+    expect(entry.help).toMatch(/state writes/);
+  });
 
   it('REQ-ENG-007 isErrorCode accepts catalogue codes only', () => {
     expect(isErrorCode('INTERNAL')).toBe(true);
