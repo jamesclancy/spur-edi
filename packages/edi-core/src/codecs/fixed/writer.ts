@@ -2,7 +2,7 @@
 // columns, the record id value at `syntax.recordId`. Nothing is truncated: a value that does not
 // fit is an issue and its columns stay blank (REQ-GRM-010).
 import type { ErrorCode } from '@spur/domain';
-import { encodeOrThrow, findUnencodable } from '../../charset/index.ts';
+import { encodeOrThrow, findUnencodable, leadingBomIssue } from '../../charset/index.ts';
 import type { Issue } from '../../issues/index.ts';
 import type { FieldValue, Node } from '../../tree/types.ts';
 import { IssueLog } from '../issue-log.ts';
@@ -157,6 +157,13 @@ export class FixedWriter {
       return;
     }
     const filled = fillValue(slot, value, this.#layout.decimalMark);
+    // The record id is placed last, so a field in its columns never starts the document.
+    const first = this.#startsDocument(slot.start) && this.#layout.idStart !== 0;
+    if (first && leadingBomIssue(filled.text, this.#layout.charset)) {
+      this.#bomIssue(slot.address, where);
+      this.#blank(slot, line);
+      return;
+    }
     if (filled.problem === 'tooLong') {
       this.#issue(
         'SERIALIZE_INVALID',
@@ -213,7 +220,26 @@ export class FixedWriter {
       );
       return;
     }
+    if (this.#startsDocument(0) && leadingBomIssue(text, this.#layout.charset)) {
+      this.#bomIssue(FIXED_LINE_FIELD, where);
+      return;
+    }
     this.#lines.push(text);
+  }
+
+  /** Whether column `start` of the line being written is the first character of the document. */
+  #startsDocument(start: number): boolean {
+    return this.#lines.length === 0 && start === 0;
+  }
+
+  /** SPEC-Q-209: a leading U+FEFF would read back as a byte order mark, so it is not written. */
+  #bomIssue(field: string, where: Where): void {
+    this.#issue(
+      'FIELD_INVALID',
+      `Field ${field} starts the document with U+FEFF, which would be read back as a byte order mark in charset ${this.#layout.charset.id}`,
+      where,
+      field,
+    );
   }
 
   #issue(code: ErrorCode, message: string, where: Where, field?: string): void {

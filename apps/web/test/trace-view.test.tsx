@@ -146,7 +146,7 @@ describe('WP-508 AC2 and AC5 node details', () => {
         .getAttribute('href'),
     ).toBe('/t//trace/doc-x');
     expect(within(details).getByRole('link', { name: 'Orders (ORD)' }).getAttribute('href')).toBe(
-      '/t//config/routes?id=r1',
+      '/t//config/routes/r1',
     );
   });
 
@@ -154,9 +154,32 @@ describe('WP-508 AC2 and AC5 node details', () => {
     render(withRole('VIEWER', <NodeDetails node={failed} currentId="in-file" />));
     expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show tree' })).toBeNull();
-    // Viewers cannot open config screens, so names show without links.
-    expect(screen.queryByRole('link', { name: 'Orders (ORD)' })).toBeNull();
-    expect(screen.getByText('Orders (ORD)')).toBeTruthy();
+  });
+
+  it('WP-520 AC4 REQ-API-011 REQ-WEB-004 CR-020 a viewer gets per-item config links, the mapping version with ?version=<n>', () => {
+    const translated = node('doc-t', {
+      kind: 'DOCUMENT',
+      direction: 'OUT',
+      stage: 'TRANSLATED',
+      status: 'OK',
+      fromPartner: { id: 'p 1', code: 'ACME', name: 'Acme Corp' },
+      toPartner: { id: 'p2', code: 'GLOBEX', name: 'Globex Buyer' },
+      route: { id: 'r1', code: 'ORD', name: 'Orders' },
+      channel: { id: 'c1', code: 'SFTP-IN', name: 'SFTP inbox' },
+      mappingVersion: {
+        id: 'mv1',
+        version: 3,
+        status: 'PUBLISHED',
+        mapping: { id: 'm1', name: 'ORDERS to 850' },
+      },
+    });
+    render(withRole('VIEWER', <NodeDetails node={translated} currentId="doc-t" />));
+    const href = (name: string) => screen.getByRole('link', { name }).getAttribute('href');
+    expect(href('Acme Corp (ACME)')).toBe('/t//config/partners/p%201');
+    expect(href('Globex Buyer (GLOBEX)')).toBe('/t//config/partners/p2');
+    expect(href('Orders (ORD)')).toBe('/t//config/routes/r1');
+    expect(href('SFTP inbox (SFTP-IN)')).toBe('/t//config/channels/c1');
+    expect(href('ORDERS to 850 version 3 (published)')).toBe('/t//config/mappings/m1?version=3');
   });
 
   it('REQ-WEB-004 AC5 download and tree controls are shown for operators', () => {
