@@ -6,7 +6,7 @@
   "license": "MIT",
   "description": "Spur console: Next.js App Router shell over the GraphQL API.",
   "scripts": {
-    "codegen": "graphql-codegen --config codegen.ts && node scripts/emit-form-schemas.ts",
+    "codegen": "graphql-codegen --config codegen.ts && node scripts/emit-form-schemas.ts && node scripts/emit-mapping-sdk.ts",
     "dev": "next dev --port 3000",
     "build": "next build",
     "start": "next start",
@@ -42,6 +42,7 @@
     "@playwright/test": "catalog:",
     "@spur/api": "workspace:*",
     "@spur/channels": "workspace:*",
+    "@spur/mapping-sdk": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@tailwindcss/postcss": "catalog:",
     "@testing-library/dom": "catalog:",

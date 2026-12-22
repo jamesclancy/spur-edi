@@ -109,3 +109,56 @@ export const publishedGrammar = {
   status: 'PUBLISHED',
   body: { ...globexOverlay, version: 1 },
 };
+
+/** The packages/grammar-packs JSON order sample, a mapping studio target (WP-511). */
+export const jsonOrderPack = JSON.parse(
+  readFileSync(
+    new NodeURL(
+      '../../../../packages/grammar-packs/samples/json/acme_order_v1.sample.json',
+      import.meta.url,
+    ),
+    'utf8',
+  ),
+) as Record<string, unknown>;
+
+export const JSON_ORDER_ID = '018f0000-0000-7000-8000-00000000a004';
+
+export const jsonOrderGrammar = api({
+  id: JSON_ORDER_ID,
+  editype: 'JSON',
+  messageType: 'acme_order_v1',
+  version: 1,
+  status: 'PUBLISHED',
+  shared: true,
+  title: 'ACME order (JSON)',
+  body: jsonOrderPack,
+});
+
+/** The section 10 example mapping (as settled by Q-233), ORDERS D.96A to the JSON order. */
+export const SECTION_10_MAPPING = `import { defineMapping } from '@spur/mapping-sdk';
+
+export default defineMapping({
+  from: { editype: 'edifact', messageType: 'ORDERS_D96A' },
+  to: { editype: 'json', messageType: 'acme_order_v1' },
+  map(inn, ctx) {
+    const out = ctx.newDoc();
+    const po = inn.require('BGM', '1004');
+    ctx.setBusinessRef(po);
+    out.set('header', {
+      orderNumber: po,
+      orderDate: ctx.fmt.date(inn.value('DTM[C507.2005=137]', 'C507.2380'), 'CCYYMMDD', 'ISO'),
+      buyer: { id: ctx.partners.from.code },
+    });
+    for (const lin of inn.all('SG25/LIN')) {
+      const qty = lin.one('QTY[C186.6063=21]');
+      if (!qty) return ctx.fail('NO_ORDER_QTY', \`line \${lin.get('1082')} has no ordered quantity\`);
+      out.add('lines').add('line', {
+        lineNumber: lin.get('1082'),
+        item: lin.get('C212.7140'),
+        quantity: qty.get('C186.6060'),
+      });
+    }
+    return out;
+  },
+});
+`;
