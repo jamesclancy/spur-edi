@@ -10,7 +10,7 @@ import {
   pathDocs,
 } from '../../src/typegen/index.ts';
 import { compileWith } from './compile.ts';
-import { acmeJson, acmeJson10, d96aCodes, invoic, orders, ordersAcme } from './grammars.ts';
+import { acmeJson, d96aCodes, invoic, orders, ordersAcme } from './grammars.ts';
 
 /** The JSDoc block right above the member `key` of interface `iface`. */
 function jsDocOf(text: string, iface: string, key: string): string {
@@ -195,25 +195,25 @@ describe('grammar typegen: size guard and input checks (WP-206)', () => {
   });
 
   it('REQ-GRM-013 a fallback still rejects unknown paths (type-safe)', () => {
-    const plain = generateMessageTypes([orders, acmeJson10], { maxPathMembers: 1 });
+    const plain = generateMessageTypes([orders, acmeJson], { maxPathMembers: 1 });
     const { errors } = compileWith(plain, ['invalid-paths.ts']);
     // Filtered forms are no longer accepted, but no wrong path is accepted either.
     expect(errors.every((e) => !e.includes('TS2578'))).toBe(true);
   });
 
   it('REQ-GRM-013 two grammars with one message type are rejected with GRAMMAR_INVALID', () => {
-    expect(() => generateMessageTypes([acmeJson, acmeJson10])).toThrow(SpurError);
-    expect(() => generateMessageTypes([acmeJson, acmeJson10])).toThrow(/acme_order_v1 given twice/);
+    expect(() => generateMessageTypes([acmeJson, acmeJson])).toThrow(SpurError);
+    expect(() => generateMessageTypes([acmeJson, acmeJson])).toThrow(/acme_order_v1 given twice/);
   });
 
   it('REQ-GRM-013 message types that are not identifiers get unique interface names', () => {
-    const a = structuredClone(acmeJson10);
+    const a = structuredClone(acmeJson);
     a.grammar.messageType = '9-order.v1';
-    const b = structuredClone(acmeJson10);
+    const b = structuredClone(acmeJson);
     b.grammar.messageType = '9_order_v1';
     const text = generateMessageTypes([
-      { ...a, provenance: acmeJson10.provenance },
-      { ...b, provenance: acmeJson10.provenance },
+      { ...a, provenance: acmeJson.provenance },
+      { ...b, provenance: acmeJson.provenance },
     ]);
     expect(text).toContain('interface M_9_order_v1_Paths');
     expect(text).toContain('interface M_9_order_v1_2_Paths');
