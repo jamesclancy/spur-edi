@@ -39,7 +39,8 @@ export function fieldText(value: unknown, field: string): string | null | undefi
  * Reads tree text as a `Decimal`: an `R` value with `.` or `,` as the decimal mark, or the digits
  * of an `N` value, with an optional sign. Anything else is `MAPPING_ERROR`.
  */
-// SPEC-Q-238: the tree does not carry the grammar's decimal mark, so either mark is read.
+// SPEC-Q-238 (decided): the tree does not carry the grammar's decimal mark, so either mark is
+// read.
 export function parseDecimalText(text: string, path: string, field: string): Decimal {
   for (const decimalMark of ['.', ','] as const) {
     try {
