@@ -295,6 +295,9 @@ importers:
       '@spur/channels':
         specifier: workspace:*
         version: link:../../packages/channels
+      '@spur/config-compiler':
+        specifier: workspace:*
+        version: link:../../packages/config-compiler
       '@spur/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -1172,6 +1175,37 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@24.19.5)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.4.5(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+
+  tools/load-generator:
+    dependencies:
+      ssh2-sftp-client:
+        specifier: 'catalog:'
+        version: 13.0.1
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@spur/tsconfig':
+        specifier: workspace:*
+        version: link:../../packages/tsconfig
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.5
+      '@vitest/coverage-v8':
+        specifier: 'catalog:'
+        version: 5.1.2(vitest@5.1.2)
+      testcontainers:
+        specifier: 'catalog:'
+        version: 12.2.3(bare-buffer@3.7.4)
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@24.19.5)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.4.5(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
 
   tools/partner-simulator:
     dependencies:

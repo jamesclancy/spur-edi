@@ -73,8 +73,11 @@ export type BundleEntityType = (typeof BUNDLE_ENTITY_TYPES)[number];
 /** The exported records of each entity type, each list sorted by code. */
 export type BundleEntities = Record<BundleEntityType, BundleEntity[]>;
 
+/** Row ids of every entity of the tenant (not only the scoped ones), by type and code. */
+export type BundleIds = Record<BundleEntityType, Map<string, string>>;
+
 export type ReadConfigResult =
-  | { ok: true; tenantSlug: string; entities: BundleEntities }
+  | { ok: true; tenantSlug: string; entities: BundleEntities; ids: BundleIds }
   /** Scope ids that are not entities of the tenant, per scope field. */
   | { ok: false; missing: { field: BundleScopeField; ids: string[] }[] };
 
@@ -88,6 +91,11 @@ export interface BundlesRepository {
    */
   nextVersion(tx: TenantTx, tenantId: string): Promise<number>;
   insert(tx: TenantTx, tenantId: string, row: ConfigBundleRow): Promise<ConfigBundleRow>;
+  /**
+   * Serializes config imports of a tenant: takes a per-tenant transaction lock, so two applies
+   * never both pass the diff-hash check against the same configuration.
+   */
+  lockImport(tx: TenantTx, tenantId: string): Promise<void>;
   /** The scoped configuration as bundle records (Q-076), or the scope ids that do not exist. */
   readConfig(tx: TenantTx, tenantId: string, scope: BundleScope): Promise<ReadConfigResult>;
 }
@@ -147,6 +155,10 @@ export function createBundlesRepository(): BundlesRepository {
         .returning(bundleColumns);
       return bundleRow.parse(inserted);
     },
+    async lockImport(tx, tenantId) {
+      const key = `${BUNDLE_LOCK_NAMESPACE}import:${tenantId.toLowerCase()}`;
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+    },
     readConfig,
   };
 }
@@ -181,7 +193,7 @@ function stableText(value: unknown): string {
 // SPEC-Q-215: section 7 gives these tables no unique code; this is the conservative key.
 function uniqueCodes<T extends { code: string }>(
   items: readonly { id: string; entity: T }[],
-): { entities: T[]; codeOf: CodeOf } {
+): { entities: T[]; codeOf: CodeOf; idOf: Map<string, string> } {
   const sorted = [...items].sort(
     (a, b) => byCode(a.entity, b.entity) || byText(stableText(a.entity), stableText(b.entity)),
   );
@@ -194,7 +206,11 @@ function uniqueCodes<T extends { code: string }>(
     ids.set(id, code);
     return { ...entity, code };
   });
-  return { entities, codeOf: (id) => (id === null ? null : (ids.get(id) ?? null)) };
+  return {
+    entities,
+    codeOf: (id) => (id === null ? null : (ids.get(id) ?? null)),
+    idOf: new Map([...ids].map(([id, code]) => [code, id])),
+  };
 }
 
 const { secretRef: _secretRef, ...channelColumns } = getTableColumns(channel);
@@ -205,23 +221,43 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
 const REF_SUFFIX = /_?ref$/i;
 
 /**
- * Settings JSON as exported (REQ-SEC-003, REQ-DB-006, Q-076): keys that name a secret, with or
- * without a `Ref` suffix, and every `*Ref` key holding a string (a SecretStore reference, Q-199)
- * are removed at every level. The target keeps its own references on import.
+ * A settings key a bundle never carries: one that names a secret, with or without a `Ref`
+ * suffix, or a `*Ref` key holding a string (a SecretStore reference, Q-199).
+ */
+export const isSecretSettingsKey = (key: string, item: unknown): boolean =>
+  isSecretKey(key) ||
+  isSecretKey(key.replace(REF_SUFFIX, '')) ||
+  (REF_SUFFIX.test(key) && typeof item === 'string');
+
+/**
+ * Settings JSON as exported (REQ-SEC-003, REQ-DB-006, Q-076): every isSecretSettingsKey key is
+ * removed at every level. The target keeps its own references on import (`withStoredSecrets`).
  */
 export function settingsImage(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(settingsImage);
   if (!isPlainObject(value)) return value;
   return Object.fromEntries(
     Object.entries(value)
-      .filter(
-        ([key, item]) =>
-          !isSecretKey(key) &&
-          !isSecretKey(key.replace(REF_SUFFIX, '')) &&
-          !(REF_SUFFIX.test(key) && typeof item === 'string'),
-      )
+      .filter(([key, item]) => !isSecretSettingsKey(key, item))
       .map(([key, item]) => [key, settingsImage(item)]),
   );
+}
+
+/**
+ * Imported settings with the target's own secret keys put back (Q-076 point 1): the import
+ * never takes a secret from a bundle, and a secret key the bundle lacks stays as it is in the
+ * target. Objects are merged key by key at every level; arrays are taken from the import.
+ */
+export function withStoredSecrets(imported: unknown, stored: unknown): unknown {
+  if (!isPlainObject(imported) || !isPlainObject(stored)) return imported;
+  const out: Record<string, unknown> = { ...imported };
+  for (const [key, item] of Object.entries(stored)) {
+    if (isSecretSettingsKey(key, item)) out[key] = item;
+    else if (isPlainObject(item) && isPlainObject(out[key])) {
+      out[key] = withStoredSecrets(out[key], item);
+    }
+  }
+  return out;
 }
 
 async function readConfig(
@@ -472,5 +508,21 @@ async function readConfig(
       }))
       .sort(byCode),
   };
-  return { ok: true, tenantSlug: tenantRow?.slug ?? '', entities };
+  // SPEC-Q-217 (point 7): codes without a unique key in the database match one of their rows.
+  const byId = (rows: readonly { id: string; code: string }[]) =>
+    new Map(rows.map((r) => [r.code, r.id]));
+  const ids: BundleIds = {
+    partners: byId(partners),
+    partnerGroups: group.idOf,
+    envelopeProfiles: profile.idOf,
+    channels: byId(channels),
+    routes: byId(routes),
+    rules: rule.idOf,
+    grammars: new Map(
+      tenantGrammars.map((g) => [`${g.editype}/${g.messageType}/${g.version}`, g.id]),
+    ),
+    mappings: byId(mappings),
+    codeLists: byId(lists),
+  };
+  return { ok: true, tenantSlug: tenantRow?.slug ?? '', entities, ids };
 }
