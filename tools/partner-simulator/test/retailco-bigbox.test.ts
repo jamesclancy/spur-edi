@@ -12,7 +12,7 @@ import {
 import { checkRetailcoReturns, retailcoDocument, runRetailco } from '../src/personas/retailco.ts';
 import { SeededRandom } from '../src/random.ts';
 import { localFolder } from '../src/remote.ts';
-import { bigbox, every, retailco, tempDir, testContext } from './helpers.ts';
+import { bigbox, every, retailco, steppedClock, tempDir, testContext } from './helpers.ts';
 
 const SPUR = { id: 'SPUR', qualifier: 'ZZ' };
 const RETAILCO = { id: 'RETAILCO', qualifier: 'ZZ' };
@@ -91,7 +91,7 @@ describe('RetailCo checker (AC2)', () => {
     });
     try {
       const [result] = await runRetailco(
-        retailco({ timing: { responseTimeoutSeconds: 5, pollIntervalMs: 20 } }),
+        retailco({ timing: { responseTimeoutSeconds: 5, pollIntervalMs: 20, settleMs: 0 } }),
         testContext(root),
       );
       expect(result).toMatchObject({
@@ -111,6 +111,26 @@ describe('RetailCo checker (AC2)', () => {
     } finally {
       stop();
     }
+  });
+
+  it('AC2 an unexpected document that arrives after INVOIC and CONTRL is still reported', async () => {
+    const root = await tempDir();
+    const sftp = localFolder(join(root, 'sftp'));
+    const persona = retailco({
+      timing: { responseTimeoutSeconds: 5, pollIntervalMs: 20, settleMs: 100 },
+    });
+    const ref = retailcoDocument(persona, 'test-seed', 0).ref;
+    const clock = steppedClock(async (step) => {
+      if (step === 0) {
+        await sftp.put(persona.channel.returnDir, 'contrl.edi', Buffer.from(contrl(ref)));
+        await sftp.put(persona.channel.returnDir, 'invoic.edi', Buffer.from(invoic()));
+      }
+      // Late: a CONTRL for an interchange never sent, once the expected set is complete.
+      if (step === 2) await sftp.put(persona.channel.returnDir, 'x.edi', Buffer.from(contrl('9')));
+    });
+    const [result] = await runRetailco(persona, testContext(root, { clock }));
+    expect(result).toMatchObject({ received: 2, mismatches: ['unexpected document'] });
+    expect(clock.slept.reduce((a, b) => a + b, 0)).toBe(20 + 100);
   });
 
   it('AC2 a run with no answer reports both responses missing; SFTP failures are reported', async () => {
@@ -215,7 +235,7 @@ describe('BigBox checker (AC3)', () => {
     });
     try {
       const [result] = await runBigbox(
-        bigbox({ timing: { responseTimeoutSeconds: 5, pollIntervalMs: 20 } }),
+        bigbox({ timing: { responseTimeoutSeconds: 5, pollIntervalMs: 20, settleMs: 0 } }),
         ctx,
       );
       expect(result).toMatchObject({ sent: 1, expected: 4, received: 4, mismatches: [] });
@@ -223,6 +243,31 @@ describe('BigBox checker (AC3)', () => {
       stop();
     }
     expect(bigboxDocument(p, 'test-seed', 0).name).toMatch(/^x12-850-\d+\.x12$/);
+  });
+
+  it('AC3 an unexpected document that arrives after 855, 856, 810 and 997 is still reported', async () => {
+    const root = await tempDir();
+    const persona = bigbox({
+      timing: { responseTimeoutSeconds: 5, pollIntervalMs: 20, settleMs: 100 },
+    });
+    const { groupControl } = bigboxDocument(persona, 'test-seed', 0);
+    const outbox = join(root, 'as2', 'outbox', persona.channel.outboxConnectorId);
+    const transfer = async (name: string, text: string) => {
+      await mkdir(join(outbox, name), { recursive: true });
+      await writeFile(join(outbox, name, 'manifest.json'), '{}');
+      await writeFile(join(outbox, name, 'doc.x12'), text);
+    };
+    const clock = steppedClock(async (step) => {
+      if (step === 0) {
+        for (const [i, text] of [doc('855'), doc('856'), doc('810'), ack(groupControl)].entries())
+          await transfer(`t-${i}`, text);
+      }
+      // Late: a document BigBox never expects, once the expected set is complete.
+      if (step === 2) await transfer('t-late', doc('850'));
+    });
+    const [result] = await runBigbox(persona, testContext(root, { clock }));
+    expect(result).toMatchObject({ received: 4, mismatches: ['unexpected document'] });
+    expect(clock.slept.reduce((a, b) => a + b, 0)).toBe(20 + 100);
   });
 
   it('AC3 a run with no answers reports every type missing; a failed drop is reported', async () => {

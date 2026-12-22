@@ -29,7 +29,7 @@ async function fastPersonaDir(): Promise<string> {
   const dir = await tempDir();
   for (const name of PERSONA_NAMES) {
     const json = JSON.parse(await readFile(join(PERSONA_DIR, `${name}.json`), 'utf8'));
-    json.timing = { responseTimeoutSeconds: 0.2, pollIntervalMs: 20 };
+    json.timing = { responseTimeoutSeconds: 0.2, pollIntervalMs: 20, settleMs: 0 };
     await writeFile(join(dir, `${name}.json`), JSON.stringify(json));
   }
   return dir;
@@ -101,7 +101,9 @@ describe('personas of section 17 (AC1)', () => {
 
   it('AC1 `run` asks the running service by default and prints its report', async () => {
     const root = await tempDir();
-    const bigbox = persona('bigbox', { timing: { responseTimeoutSeconds: 0, pollIntervalMs: 10 } });
+    const bigbox = persona('bigbox', {
+      timing: { responseTimeoutSeconds: 0, pollIntervalMs: 10, settleMs: 0 },
+    });
     const seen: string[] = [];
     const service = await startSimulatorService({
       host: '127.0.0.1',

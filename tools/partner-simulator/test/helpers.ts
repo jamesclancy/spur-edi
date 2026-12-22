@@ -12,13 +12,23 @@ import {
   type PersonaName,
   type RetailcoConfig,
 } from '../src/config.ts';
-import { defaultContextParts, type SimContext, systemClock } from '../src/context.ts';
+import {
+  defaultContextParts,
+  type SimClock,
+  type SimContext,
+  type SimLogEntry,
+  systemClock,
+} from '../src/context.ts';
 import { localFolder, type RemoteFolder } from '../src/remote.ts';
 import type { SftpEndpoint } from '../src/sftp.ts';
 import { WebhookInbox } from '../src/webhook.ts';
 
+/** What test contexts logged; cleared after each test. */
+export const logged: SimLogEntry[] = [];
+
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
+  logged.length = 0;
   while (cleanups.length > 0) await cleanups.pop()?.();
 });
 
@@ -32,7 +42,7 @@ export async function tempDir(): Promise<string> {
   return dir;
 }
 
-const FAST = { responseTimeoutSeconds: 0.3, pollIntervalMs: 20 };
+const FAST = { responseTimeoutSeconds: 0.3, pollIntervalMs: 20, settleMs: 0 };
 
 /** A committed persona with test timings. */
 export function persona<N extends PersonaName>(
@@ -73,6 +83,26 @@ export const SFTP: SftpEndpoint = {
   password: 'test-only-password',
 };
 
+/**
+ * A clock that never waits: each `sleep` moves time forward and then runs `onSleep(step)`, so a
+ * test decides exactly what arrives between two polls (no wall-clock races).
+ */
+export function steppedClock(
+  onSleep: (step: number) => Promise<void> = async () => undefined,
+): SimClock & { slept: number[] } {
+  let now = Date.parse('2026-12-21T10:00:00.000Z');
+  const slept: number[] = [];
+  return {
+    slept,
+    now: () => now,
+    sleep: async (ms) => {
+      slept.push(ms);
+      now += ms;
+      await onSleep(slept.length - 1);
+    },
+  };
+}
+
 /** A context whose SFTP is a local folder; override any part. */
 export function testContext(root: string, overrides: Partial<SimContext> = {}): SimContext {
   return {
@@ -83,6 +113,7 @@ export function testContext(root: string, overrides: Partial<SimContext> = {}): 
     openSftp: async () => localFolder(join(root, 'sftp')),
     as2StubRoot: join(root, 'as2'),
     webhooks: new WebhookInbox(),
+    log: (entry: SimLogEntry) => logged.push(entry),
     ...overrides,
   };
 }

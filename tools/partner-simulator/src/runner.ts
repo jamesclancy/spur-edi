@@ -6,7 +6,20 @@ import { runFlatfile } from './personas/flatfile.ts';
 import { runRetailco } from './personas/retailco.ts';
 import type { PersonaReport, RunReport, ScenarioResult } from './report.ts';
 
-/** Runs one persona; a persona that throws is reported, never thrown (AC9: symptom only). */
+/** The class and code of a thrown value, never its message (which may quote a payload). */
+function describeError(error: unknown): { errorClass: string; code?: string } {
+  if (!(error instanceof Error)) return { errorClass: typeof error };
+  const code = (error as { code?: unknown }).code;
+  return {
+    errorClass: error.constructor.name,
+    ...(typeof code === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(code) ? { code } : {}),
+  };
+}
+
+/**
+ * Runs one persona; a persona that throws is reported, never thrown (AC9: symptom only), and
+ * logged by error class and code.
+ */
 export async function runPersona(p: PersonaConfig, ctx: SimContext): Promise<PersonaReport> {
   const start = ctx.clock.now();
   let scenarios: ScenarioResult[];
@@ -25,7 +38,13 @@ export async function runPersona(p: PersonaConfig, ctx: SimContext): Promise<Per
         scenarios = await runChaos(p, ctx);
         break;
     }
-  } catch {
+  } catch (error) {
+    ctx.log({
+      level: 'error',
+      msg: 'persona failed to run',
+      persona: p.persona,
+      ...describeError(error),
+    });
     scenarios = [
       {
         scenario: 'run',

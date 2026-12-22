@@ -20,6 +20,11 @@ const timing = z.strictObject({
   /** How long the checker waits for every expected response. */
   responseTimeoutSeconds: seconds.default(60),
   pollIntervalMs: z.number().int().min(10).max(60_000).default(1000),
+  /**
+   * Once every expected response is in, how long the checker keeps collecting, so a late
+   * unmatched or unexpected response is still reported.
+   */
+  settleMs: z.number().int().min(0).max(60_000).default(2000),
 });
 
 const base = {
@@ -30,7 +35,7 @@ const base = {
   spur: party,
   /** Documents sent per run. */
   documents: z.number().int().min(1).max(100).default(1),
-  timing: timing.default({ responseTimeoutSeconds: 60, pollIntervalMs: 1000 }),
+  timing: timing.default({ responseTimeoutSeconds: 60, pollIntervalMs: 1000, settleMs: 2000 }),
 };
 
 const sftpChannel = z.strictObject({

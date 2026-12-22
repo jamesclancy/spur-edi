@@ -1,5 +1,5 @@
 import type { RetailcoConfig } from '../config.ts';
-import { pollUntilClean, type SimContext, scenario } from '../context.ts';
+import { collectResponses, type SimContext, scenario } from '../context.ts';
 import { type GeneratedEdifact, ordersD96a } from '../documents.ts';
 import { CONTRL_REJECTED, edifactShapeProblems, sniffEdifact } from '../edifact.ts';
 import { SeededRandom } from '../random.ts';
@@ -97,7 +97,7 @@ export async function runRetailco(p: RetailcoConfig, ctx: SimContext): Promise<S
         ];
       }
     }
-    const result = await pollUntilClean(ctx.clock, p.timing, async () =>
+    const result = await collectResponses(ctx.clock, p.timing, async () =>
       checkRetailcoReturns(p, sent, await readNew(folder, p.channel.returnDir, before)),
     );
     return [finish({ sent: sent.length, expected: sent.length * expectedPer, ...result })];

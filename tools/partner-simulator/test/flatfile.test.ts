@@ -15,7 +15,8 @@ import {
   runFlatfile,
 } from '../src/personas/flatfile.ts';
 import { startSimulatorService } from '../src/service.ts';
-import { flatfile, onCleanup, tempDir, testContext } from './helpers.ts';
+import { WebhookInbox } from '../src/webhook.ts';
+import { flatfile, onCleanup, steppedClock, tempDir, testContext } from './helpers.ts';
 
 const TENANT = '0190a8f0-0000-7000-8000-000000000001';
 const CHANNEL = '0190a8f0-0000-7000-8000-0000000000f1';
@@ -119,28 +120,34 @@ describe('FlatFile Inc (AC4)', () => {
   it('AC4 a full run: CSV to http-in, then a confirmation from http-out on the webhook receiver', async () => {
     const { url } = await httpIn();
     const root = await tempDir();
-    const ctx = testContext(root, { httpIn: { url, apiKey: API_KEY } });
-    const persona = flatfile({ timing: { responseTimeoutSeconds: 5, pollIntervalMs: 20 } });
-    const service = await startSimulatorService({
+    const persona = flatfile({
+      timing: { responseTimeoutSeconds: 5, pollIntervalMs: 20, settleMs: 100 },
+    });
+    let service: { url: string } | undefined;
+    // A stand-in for Spur's http-out, sequenced between polls: the matched confirmation first,
+    // then one for an order never sent, after the expected set is already complete.
+    const confirm = (orderNumber: string) =>
+      fetch(`${service?.url}${persona.channel.webhookPath}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ orderNumber, status: 'accepted' }),
+      });
+    const clock = steppedClock(async (step) => {
+      if (step === 0) await confirm(order);
+      if (step === 1) await confirm('FF00000000');
+    });
+    const ctx = testContext(root, { httpIn: { url, apiKey: API_KEY }, clock });
+    const order = flatfileDocument(persona, ctx.seed, 0).ref;
+    const started = await startSimulatorService({
       host: '127.0.0.1',
       port: 0,
       personas: [persona],
       webhooks: ctx.webhooks,
       context: () => ctx,
+      now: clock.now,
     });
-    onCleanup(() => service.close());
-    const order = flatfileDocument(persona, ctx.seed, 0).ref;
-    // A stand-in for Spur's http-out: posts a confirmation and one for an order never sent.
-    const confirm = setTimeout(async () => {
-      for (const orderNumber of [order, 'FF00000000']) {
-        await fetch(`${service.url}${persona.channel.webhookPath}`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ orderNumber, status: 'accepted' }),
-        });
-      }
-    }, 50);
-    onCleanup(async () => clearTimeout(confirm));
+    service = started;
+    onCleanup(() => started.close());
     const [result] = await runFlatfile(persona, ctx);
     expect(result).toMatchObject({
       sent: 1,
@@ -148,6 +155,35 @@ describe('FlatFile Inc (AC4)', () => {
       received: 1,
       mismatches: ['unmatched confirmation'],
     });
+  });
+
+  it('AC4 an unmatched confirmation that arrives after the matched one is still reported', async () => {
+    const persona = flatfile({
+      timing: { responseTimeoutSeconds: 5, pollIntervalMs: 20, settleMs: 100 },
+    });
+    const webhooks = new WebhookInbox();
+    const record = (orderNumber: string) =>
+      webhooks.record(
+        persona.channel.webhookPath,
+        Buffer.from(JSON.stringify({ orderNumber })),
+        clock.now(),
+      );
+    const clock = steppedClock(async (step) => {
+      if (step === 0) record(order);
+      // Late: two polls after the expected set was complete, inside the settle window.
+      if (step === 3) record('FF00000000');
+    });
+    const ctx = testContext(await tempDir(), {
+      clock,
+      webhooks,
+      httpIn: { url: 'http://simulator.test/x' },
+      fetch: async () => new Response('{"artifactId":"a1"}', { status: 202 }),
+    });
+    const order = flatfileDocument(persona, ctx.seed, 0).ref;
+    const [result] = await runFlatfile(persona, ctx);
+    expect(result?.mismatches).toEqual(['unmatched confirmation']);
+    // It kept collecting for the settle window after the expected set was in, then stopped.
+    expect(clock.slept.reduce((a, b) => a + b, 0)).toBe(20 + 100);
   });
 
   it('AC4 a run stops at the first refused order', async () => {

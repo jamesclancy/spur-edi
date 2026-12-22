@@ -16,6 +16,20 @@ export const systemClock: SimClock = {
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 
+/** One structured log line; never payload content, file names or error messages. */
+export interface SimLogEntry {
+  level: 'error';
+  msg: 'persona failed to run';
+  persona: string;
+  errorClass: string;
+  code?: string;
+}
+
+/** Writes one JSON line to stderr. */
+export const stderrLog = (entry: SimLogEntry): void => {
+  process.stderr.write(`${JSON.stringify(entry)}\n`);
+};
+
 /** Everything a persona needs from the outside world; tests swap any part. */
 export interface SimContext {
   seed: string;
@@ -30,6 +44,8 @@ export interface SimContext {
   httpIn?: { url: string; apiKey?: string };
   webhooks: WebhookInbox;
   fetch: typeof fetch;
+  /** Structured log sink. */
+  log(entry: SimLogEntry): void;
 }
 
 export const defaultContextParts = {
@@ -37,27 +53,39 @@ export const defaultContextParts = {
   openSftp: connectSftpFolder,
   startProxy: startFaultProxy,
   fetch: (...args: Parameters<typeof fetch>) => fetch(...args),
+  log: stderrLog,
 } satisfies Partial<SimContext>;
 
 export interface Timing {
   responseTimeoutSeconds: number;
   pollIntervalMs: number;
+  settleMs: number;
 }
 
+/** A symptom that says an expected response has not arrived (yet). */
+const awaiting = (s: Symptom): boolean => s.startsWith('missing ');
+
 /**
- * Polls `check` until it reports no mismatches or the response timeout passes, and returns the
- * last result: a checker that is still missing responses at the deadline reports them.
+ * Collects responses with `check` until the response timeout passes or, once nothing expected
+ * is missing any more, for a further settle window, and returns the last result. Stopping at
+ * the first complete check would hide an unmatched or unexpected response that arrives after
+ * the expected set; a checker still missing responses at the deadline reports them.
  */
-export async function pollUntilClean<T extends { mismatches: Symptom[] }>(
+export async function collectResponses<T extends { mismatches: Symptom[] }>(
   clock: SimClock,
   timing: Timing,
   check: () => Promise<T>,
 ): Promise<T> {
   const deadline = clock.now() + timing.responseTimeoutSeconds * 1000;
+  let settleEnd: number | undefined;
   for (;;) {
     const result = await check();
-    if (result.mismatches.length === 0 || clock.now() >= deadline) return result;
-    await clock.sleep(Math.min(timing.pollIntervalMs, Math.max(0, deadline - clock.now())));
+    const now = clock.now();
+    if (result.mismatches.some(awaiting)) settleEnd = undefined;
+    else settleEnd ??= now + timing.settleMs;
+    const end = Math.min(deadline, settleEnd ?? deadline);
+    if (now >= end) return result;
+    await clock.sleep(Math.min(timing.pollIntervalMs, end - now));
   }
 }
 

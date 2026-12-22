@@ -73,7 +73,9 @@ const context = (seed: string): SimContext => ({
 
 describe('personas over the SFTP twin', () => {
   it('AC2 RetailCo uploads ORDERS D96A and accepts INVOIC and CONTRL from its return folder', async () => {
-    const p = retailco({ timing: { responseTimeoutSeconds: 30, pollIntervalMs: 200 } });
+    const p = retailco({
+      timing: { responseTimeoutSeconds: 30, pollIntervalMs: 200, settleMs: 0 },
+    });
     const ctx = context('int-retailco');
     // A stand-in for Spur, over its own SFTP session.
     const stop = every(200, async () => {
@@ -107,7 +109,7 @@ describe('personas over the SFTP twin', () => {
     }
     // Without answers, the missing documents are mismatches.
     const [missing] = await runRetailco(
-      retailco({ timing: { responseTimeoutSeconds: 1, pollIntervalMs: 200 } }),
+      retailco({ timing: { responseTimeoutSeconds: 1, pollIntervalMs: 200, settleMs: 0 } }),
       context('int-retailco-2'),
     );
     expect(missing?.mismatches).toEqual(['missing CONTRL', 'missing INVOIC']);
@@ -115,7 +117,7 @@ describe('personas over the SFTP twin', () => {
 
   it('AC5 Chaos Partner produces every fault over SFTP and through the fault proxy', async () => {
     const p = chaos({
-      timing: { responseTimeoutSeconds: 10, pollIntervalMs: 200 },
+      timing: { responseTimeoutSeconds: 10, pollIntervalMs: 200, settleMs: 0 },
       faults: {
         ...chaos().faults,
         ackDelaySeconds: 1,

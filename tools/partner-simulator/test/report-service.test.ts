@@ -12,7 +12,7 @@ import {
 import { runPersona, runPersonas } from '../src/runner.ts';
 import { MAX_BODY_BYTES, startSimulatorService } from '../src/service.ts';
 import { WebhookInbox } from '../src/webhook.ts';
-import { bigbox, chaos, onCleanup, retailco, tempDir, testContext } from './helpers.ts';
+import { bigbox, chaos, logged, onCleanup, retailco, tempDir, testContext } from './helpers.ts';
 
 describe('run report (AC9)', () => {
   it('AC9 names failures by persona, scenario and symptom only, never by payload content', async () => {
@@ -118,6 +118,28 @@ describe('run report (AC9)', () => {
       expect.objectContaining({ scenario: 'run', mismatches: ['persona failed to run'] }),
     ]);
   });
+
+  it('AC9 a persona that throws is logged by error class and code, never by message', async () => {
+    const ctx = testContext(await tempDir());
+    const failing = (error: unknown) => ({
+      ...ctx,
+      clock: { ...ctx.clock, sleep: () => Promise.reject(error) },
+    });
+    const coded = Object.assign(new TypeError('payload ISA*00*secret'), { code: 'ECONNRESET' });
+    await runPersona(bigbox(), failing(coded));
+    await runPersona(bigbox(), failing('payload UNB+secret'));
+    expect(logged).toEqual([
+      {
+        level: 'error',
+        msg: 'persona failed to run',
+        persona: 'bigbox',
+        errorClass: 'TypeError',
+        code: 'ECONNRESET',
+      },
+      { level: 'error', msg: 'persona failed to run', persona: 'bigbox', errorClass: 'string' },
+    ]);
+    expect(JSON.stringify(logged)).not.toContain('secret');
+  });
 });
 
 function post(
@@ -148,7 +170,9 @@ describe('simulator service', () => {
   async function service(slow = false) {
     const root = await tempDir();
     const webhooks = new WebhookInbox(2);
-    const p = bigbox({ timing: { responseTimeoutSeconds: slow ? 0.5 : 0, pollIntervalMs: 10 } });
+    const p = bigbox({
+      timing: { responseTimeoutSeconds: slow ? 0.5 : 0, pollIntervalMs: 10, settleMs: 0 },
+    });
     const s = await startSimulatorService({
       host: '127.0.0.1',
       port: 0,

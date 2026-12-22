@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BigboxConfig } from '../config.ts';
-import { pollUntilClean, type SimContext, scenario } from '../context.ts';
+import { collectResponses, type SimContext, scenario } from '../context.ts';
 import { type GeneratedX12, x12PurchaseOrder } from '../documents.ts';
 import { SeededRandom } from '../random.ts';
 import { localFolder } from '../remote.ts';
@@ -131,7 +131,7 @@ export async function runBigbox(p: BigboxConfig, ctx: SimContext): Promise<Scena
     }
     sent.push({ control: doc.ref, groupControl: doc.groupControl, setControl: doc.setControl });
   }
-  const result = await pollUntilClean(ctx.clock, p.timing, async () =>
+  const result = await collectResponses(ctx.clock, p.timing, async () =>
     checkBigboxReturns(p, sent, await readOutbox(outbox, before)),
   );
   return [finish({ sent: sent.length, expected: sent.length * p.expects.length, ...result })];

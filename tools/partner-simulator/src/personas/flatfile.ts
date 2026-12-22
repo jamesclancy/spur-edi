@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { FlatfileConfig } from '../config.ts';
-import { pollUntilClean, type SimContext, scenario } from '../context.ts';
+import { collectResponses, type SimContext, scenario } from '../context.ts';
 import { csvOrder, type GeneratedDocument } from '../documents.ts';
 import { SeededRandom } from '../random.ts';
 import type { ScenarioResult, Symptom } from '../report.ts';
@@ -95,7 +95,7 @@ export async function runFlatfile(p: FlatfileConfig, ctx: SimContext): Promise<S
     }
     sent.push(doc.ref);
   }
-  const result = await pollUntilClean(ctx.clock, p.timing, async () =>
+  const result = await collectResponses(ctx.clock, p.timing, async () =>
     checkConfirmations(
       p.confirmationKey,
       sent,
