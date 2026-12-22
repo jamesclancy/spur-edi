@@ -64,6 +64,11 @@ export const ERROR_CATALOGUE = {
     retryable: false,
     help: 'The mapping script exceeded its memory limit.',
   },
+  MAPPING_LIMIT: {
+    severity: 'error',
+    retryable: false,
+    help: 'The mapping script went past a per-document limit (output documents, chain depth or state writes). The message names the limit.',
+  },
   MAPPING_FAILED: {
     severity: 'error',
     retryable: false,
