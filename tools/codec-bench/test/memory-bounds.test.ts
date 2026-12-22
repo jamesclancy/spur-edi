@@ -43,12 +43,22 @@ function run(
   operation: Operation,
   files: ReturnType<typeof inputs>,
   heapLimitMiB: number,
+  steady: { inputInBaseline: true; concurrentMarking: false } | undefined = undefined,
 ) {
   const { inputPath, warmupPath } = files;
   return launchChild({
-    spec: { codec, operation, inputPath, warmupPath, iterations: 1, capBytes: CAP_BYTES },
+    spec: {
+      codec,
+      operation,
+      inputPath,
+      warmupPath,
+      iterations: 1,
+      capBytes: CAP_BYTES,
+      ...(steady === undefined ? {} : { inputInBaseline: steady.inputInBaseline }),
+    },
     heapLimitMiB,
     semiSpaceMiB: MEMORY_RUN_SEMI_SPACE_MIB,
+    concurrentMarking: steady?.concurrentMarking,
   });
 }
 
@@ -73,21 +83,30 @@ describe('REQ-ENG-008 the envelope scan builds no trees', { timeout: 600_000 }, 
   /**
    * Memory the scan of a 50 MiB file may use besides the input bytes: the envelope entries of its
    * documents (a few dozen bytes each), the envelope segments decoded one at a time and the young
-   * generation. It does not grow with the file; 16 MiB leaves room for allocator and GC slack.
+   * generation. It does not grow with the file; it measures 1 to 5 MiB, and 16 MiB leaves room for
+   * allocator slack.
    */
   const SCAN_BOUND = 16 * MIB;
   /** V8 heap limit of the scan run: the process baseline (about 20 MiB) plus the bound. */
   const SCAN_HEAP_LIMIT_MIB = 64;
+  /**
+   * The scan's own growth, measured steadily: the input is read before the baseline, so the input
+   * buffer cannot reuse memory resident at the baseline and hide growth below the input size, and
+   * concurrent marking is off, so a background mark cannot let the heap grow by a random 10 to 15
+   * MiB (it did on CI: 18.7 MiB once against this bound).
+   */
+  const STEADY = { inputInBaseline: true, concurrentMarking: false } as const;
 
   it('REQ-ENG-008 NFR-06 AC2 a 50 MiB EDIFACT file of over 500 documents scans within a fixed bound, far below a full parse', () => {
     const files = inputs('edifact', 'orders');
     const size = files.generated.bytes.length;
     expect(files.generated.documents).toBeGreaterThan(500);
-    const scan = run('edifact', 'scan', files, SCAN_HEAP_LIMIT_MIB);
+    const scan = run('edifact', 'scan', files, SCAN_HEAP_LIMIT_MIB, STEADY);
     expect(scan.documents).toBe(files.generated.documents);
-    const scanGrowth = scan.memory.rssPeak - size;
+    const scanGrowth = scan.memory.rssPeak;
     expect(scanGrowth).toBeLessThan(SCAN_BOUND);
-    expect(scan.memory.heapPeak - size).toBeLessThan(SCAN_BOUND);
+    expect(scan.memory.heapPeak).toBeLessThan(SCAN_BOUND);
+    // The full parse is measured as AC3 measures it, input bytes included, then less the input.
     const parse = run('edifact', 'parse', files, G1_MEMORY_CAP_MIB);
     const parseGrowth = parse.memory.rssPeak - size;
     expect(Math.max(scanGrowth, MIB) * 4).toBeLessThan(parseGrowth);
