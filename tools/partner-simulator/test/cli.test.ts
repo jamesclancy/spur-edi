@@ -9,7 +9,7 @@ import {
   PERSONA_NAMES,
   parsePersona,
 } from '../src/config.ts';
-import { parseSimEnv } from '../src/env.ts';
+import { DEV_ONLY_SFTP_HOST_KEYS, parseSimEnv } from '../src/env.ts';
 import { startSimulatorService } from '../src/service.ts';
 import { WebhookInbox } from '../src/webhook.ts';
 import { chaos, onCleanup, persona, tempDir, testContext } from './helpers.ts';
@@ -149,6 +149,9 @@ describe('personas of section 17 (AC1)', () => {
     const bad = io({ SPUR_SIM_SFTP_PORT: 'seventy', SPUR_SIM_SFTP_PASSWORD: 'secret-value-123' });
     expect(await main(['list'], bad.io)).toBe(2);
     expect(bad.err.join('')).toBe('Invalid simulator settings: SPUR_SIM_SFTP_PORT\n');
+    const unpinned = io({ SPUR_SIM_SFTP_HOST_KEYS: ' , ' });
+    expect(await main(['list'], unpinned.io)).toBe(2);
+    expect(unpinned.err.join('')).toBe('Invalid simulator settings: SPUR_SIM_SFTP_HOST_KEYS\n');
   });
 
   it('AC1 `serve` runs until stopped', async () => {
@@ -183,7 +186,13 @@ describe('personas of section 17 (AC1)', () => {
       url: 'http://127.0.0.1:4000/inbound/t/c',
       apiKey: 'test-only-key',
     });
-    expect(contextFromEnv(parseSimEnv({}), 's', new WebhookInbox()).httpIn).toBeUndefined();
+    const defaults = contextFromEnv(parseSimEnv({}), 's', new WebhookInbox());
+    expect(defaults.httpIn).toBeUndefined();
+    expect(defaults.sftp.hostKeys).toEqual([...DEV_ONLY_SFTP_HOST_KEYS]);
+    // Compose passes an unset variable as empty: that is unset, so the dev-only pins apply.
+    expect(parseSimEnv({ SPUR_SIM_SFTP_HOST_KEYS: '' }).SPUR_SIM_SFTP_HOST_KEYS).toBe(
+      DEV_ONLY_SFTP_HOST_KEYS.join(','),
+    );
     expect(
       contextFromEnv(parseSimEnv({ SPUR_SIM_HTTP_IN_URL: 'http://h/x' }), 's', new WebhookInbox())
         .httpIn,

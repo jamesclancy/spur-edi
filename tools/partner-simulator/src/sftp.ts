@@ -8,7 +8,10 @@ export interface SftpEndpoint {
   port: number;
   username: string;
   password: string;
-  /** Pinned host key fingerprints (base64 SHA-256, as `ssh-keygen -l` prints without `SHA256:`). */
+  /**
+   * Pinned host key fingerprints (base64 SHA-256, as `ssh-keygen -l` prints, with or without
+   * `SHA256:`). Required: an empty list refuses to connect.
+   */
   hostKeys?: readonly string[];
   readyTimeoutMs?: number;
 }
@@ -18,12 +21,22 @@ export const hostKeyFingerprint = (key: Buffer): string =>
   createHash('sha256').update(key).digest('base64').replace(/=+$/, '');
 
 /**
- * Opens one SFTP session as a RemoteFolder. Host keys are pinned when given; the twins use
- * dev-only keys (docker/sftp/dev-only-host-keys). Errors carry fixed messages, never paths.
+ * Opens one SFTP session as a RemoteFolder. Host keys are always pinned: with no pins it refuses
+ * to connect (REQ-CH-006 practice), and a server key outside the pins fails the handshake. The
+ * twins use dev-only keys (docker/sftp/dev-only-host-keys). Errors carry fixed messages, never
+ * paths or keys.
  */
 export async function connectSftpFolder(endpoint: SftpEndpoint): Promise<RemoteFolder> {
   const client = new SftpClient('spur-partner-simulator');
-  const pins = endpoint.hostKeys?.map((k) => k.replace(/^SHA256:/, '').replace(/=+$/, ''));
+  const pins = (endpoint.hostKeys ?? [])
+    .map((k) =>
+      k
+        .trim()
+        .replace(/^SHA256:/, '')
+        .replace(/=+$/, ''),
+    )
+    .filter(Boolean);
+  if (pins.length === 0) throw new Error('SFTP connection failed: no host keys are pinned');
   try {
     await client.connect({
       host: endpoint.host,
@@ -31,9 +44,7 @@ export async function connectSftpFolder(endpoint: SftpEndpoint): Promise<RemoteF
       username: endpoint.username,
       password: endpoint.password,
       readyTimeout: endpoint.readyTimeoutMs ?? 20_000,
-      ...(pins && pins.length > 0
-        ? { hostVerifier: (key: Buffer) => pins.includes(hostKeyFingerprint(key)) }
-        : {}),
+      hostVerifier: (key: Buffer) => pins.includes(hostKeyFingerprint(key)),
     });
   } catch {
     await client.end().catch(() => undefined);

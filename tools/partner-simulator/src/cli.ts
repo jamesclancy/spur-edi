@@ -8,7 +8,7 @@ import {
   type PersonaName,
 } from './config.ts';
 import { defaultContextParts, type SimContext, systemClock } from './context.ts';
-import { parseSimEnv, type SimEnv } from './env.ts';
+import { parseSimEnv, type SimEnv, splitHostKeys } from './env.ts';
 import { type FixturePersonas, sampleFiles, writeSampleFiles } from './fixtures.ts';
 import { formatReport, type RunReport, runReportSchema } from './report.ts';
 import { runPersonas } from './runner.ts';
@@ -49,9 +49,7 @@ export function contextFromEnv(env: SimEnv, seed: string, webhooks: WebhookInbox
       port: env.SPUR_SIM_SFTP_PORT,
       username: env.SPUR_SIM_SFTP_USER,
       password: env.SPUR_SIM_SFTP_PASSWORD,
-      hostKeys: env.SPUR_SIM_SFTP_HOST_KEYS.split(',')
-        .map((k) => k.trim())
-        .filter(Boolean),
+      hostKeys: splitHostKeys(env.SPUR_SIM_SFTP_HOST_KEYS),
     },
     as2StubRoot: env.SPUR_SIM_AS2_STUB_ROOT,
     ...(env.SPUR_SIM_HTTP_IN_URL

@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type ChaosConfig, loadPersona } from '../src/config.ts';
 import { invoicD96a } from '../src/documents.ts';
+import { DEV_ONLY_SFTP_HOST_KEYS } from '../src/env.ts';
 import { SeededRandom } from '../src/random.ts';
 import { runReportSchema } from '../src/report.ts';
 import { connectSftpFolder } from '../src/sftp.ts';
@@ -131,6 +132,7 @@ describe('partner-simulator in the local stack (AC7)', () => {
       port: Number(env.SPUR_SFTP_PORT),
       username: 'spur',
       password: 'dev-only-sftp',
+      hostKeys: DEV_ONLY_SFTP_HOST_KEYS,
     });
     const invoice = invoicD96a(
       new SeededRandom('stack'),
