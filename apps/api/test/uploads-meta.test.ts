@@ -59,6 +59,17 @@ describe('WP-518 REQ-API-005 CR-025 upload metadata through the API server', () 
     expect(spy.store.presignedMeta(uploadKey)).toEqual(call?.meta);
   });
 
+  it('REQ-API-005 CR-025 Q-200 createUpload percent-encodes a printable ASCII filename', async () => {
+    const { yoga } = testServer();
+    const create = `mutation { createUpload(purpose: SAMPLE, filename: " 100% orders.edi") {
+  headers } }`;
+    const { body } = await gql(yoga, create, await acme());
+    expect(body.errors).toBeUndefined();
+    const { headers } = body.data.createUpload;
+    expect(headers['x-amz-meta-filename']).toBe('%20100%25%20orders.edi');
+    expect(decodeURIComponent(headers['x-amz-meta-filename'])).toBe(' 100% orders.edi');
+  });
+
   it('CR-025 the domain meta shape equals the BlobStore port PresignPutMeta', () => {
     expectTypeOf<PresignPutMetaLike>().toEqualTypeOf<PresignPutMeta>();
   });
