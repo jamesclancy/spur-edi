@@ -25,6 +25,9 @@ export const BRIDGE_FUNCTIONS = [
 ] as const;
 export type BridgeFunction = (typeof BRIDGE_FUNCTIONS)[number];
 
+/** Arguments a bridge call may carry; the worker refuses more before anything is sent. */
+export const MAX_BRIDGE_ARGS = 8;
+
 /** Q-235: a bridge call needs `stackBytes / BRIDGE_STACK_RESERVE_DIVISOR` of stack left. */
 export const BRIDGE_STACK_RESERVE_DIVISOR = 16;
 
@@ -43,7 +46,10 @@ export interface WorkerConfig {
   replies: MessagePort;
 }
 
-/** Argument of a bridge call: a copied primitive, or `{ rejected: true }` for anything else. */
+/**
+ * Argument of a bridge call: a copied string, finite number, boolean, null or undefined, or
+ * `{ rejected: true }` for anything else (objects, functions, symbols, BigInt, NaN, Infinity).
+ */
 export type WireValue = string | number | boolean | null | undefined | { rejected: true };
 
 export type HostMessage = {

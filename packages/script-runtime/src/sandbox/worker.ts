@@ -12,6 +12,7 @@ import {
   type BridgeFunction,
   type HopReply,
   type HostMessage,
+  MAX_BRIDGE_ARGS,
   type RunReport,
   SIGNAL_INTERRUPT,
   SIGNAL_REPLY,
@@ -81,8 +82,11 @@ function toWire(ctx: QuickJSAsyncContext, handle: QuickJSHandle): WireValue {
   switch (ctx.typeof(handle)) {
     case 'string':
       return ctx.getString(handle);
-    case 'number':
-      return ctx.getNumber(handle);
+    case 'number': {
+      // The host schema takes finite numbers only; NaN and Infinity are refused like objects.
+      const n = ctx.getNumber(handle);
+      return Number.isFinite(n) ? n : { rejected: true };
+    }
     case 'boolean':
       return ctx.sameValue(handle, ctx.true);
     case 'undefined':
@@ -127,6 +131,11 @@ function installBridge(ctx: QuickJSAsyncContext): QuickJSHandle {
           const error = new Error('stack overflow');
           error.name = 'InternalError';
           throw error;
+        }
+        // Script values must never look like a protocol break (INTERNAL): everything the host
+        // schema (messages.ts) refuses is caught here as the script's own TypeError.
+        if (args.length > MAX_BRIDGE_ARGS) {
+          throw new TypeError(`Too many arguments to __spurHost.${fn}`);
         }
         const reply = hop(
           fn,

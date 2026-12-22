@@ -1,11 +1,15 @@
 import { z } from 'zod';
-import { BRIDGE_FUNCTIONS, START_MAPPING, type WorkerMessage } from './protocol.ts';
+import {
+  BRIDGE_FUNCTIONS,
+  MAX_BRIDGE_ARGS,
+  START_MAPPING,
+  type WorkerMessage,
+} from './protocol.ts';
 
 // REQ-CON-003: the worker runs tenant scripts, so its messages are external input to the host.
 // Every message is parsed here before the host acts on it; anything else is a protocol violation
-// that ends the run with INTERNAL and replaces the worker.
-
-const MAX_ARGS = 8;
+// that ends the run with INTERNAL and replaces the worker. The worker never sends a script value
+// this schema refuses (worker.ts, toWire and MAX_BRIDGE_ARGS), so only a faulty worker gets here.
 
 const thrown = z.strictObject({
   name: z.string().optional(),
@@ -39,7 +43,7 @@ const workerMessage = z.discriminatedUnion('type', [
     type: z.literal('call'),
     id: runId,
     fn: z.enum([...BRIDGE_FUNCTIONS, START_MAPPING]),
-    args: z.array(wireValue).max(MAX_ARGS),
+    args: z.array(wireValue).max(MAX_BRIDGE_ARGS),
   }),
   z.strictObject({ type: z.literal('done'), id: runId, report }),
 ]);
