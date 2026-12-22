@@ -312,31 +312,50 @@ function decimal(min: number, max: number, decimals: number | undefined): fc.Arb
   return fc.oneof(integer, fc.integer({ min: 1, max: Math.min(3, max - 1) }).chain(places));
 }
 
-/** Values matching a Q-034 date or time format, days capped at 28 so every month is valid. */
+/**
+ * Values matching a Q-034 date or time format, days capped at 28 so every month is valid. An
+ * optional part in brackets (Q-223) is present or left out; `dd` is hundredths of a second.
+ */
 function dateTime(format: string): fc.Arbitrary<string> {
-  const parts = [...format.matchAll(/CCYY|YY|MM|DD|HH|mm|SS|[^A-Za-z]+|[A-Za-z]/g)].map(
-    ([part]): fc.Arbitrary<string> => {
-      const pad = (width: number) => (n: number) => String(n).padStart(width, '0');
-      switch (part) {
-        case 'CCYY':
-          return fc.integer({ min: 1950, max: 2099 }).map(pad(4));
-        case 'YY':
-          return fc.integer({ min: 0, max: 99 }).map(pad(2));
-        case 'MM':
-          return fc.integer({ min: 1, max: 12 }).map(pad(2));
-        case 'DD':
-          return fc.integer({ min: 1, max: 28 }).map(pad(2));
-        case 'HH':
-          return fc.integer({ min: 0, max: 23 }).map(pad(2));
-        case 'mm':
-        case 'SS':
-          return fc.integer({ min: 0, max: 59 }).map(pad(2));
-        default:
-          return fc.constant(part);
+  const texts = [...format.matchAll(/CCYY|YY|MM|DD|HH|mm|SS|dd|\[|\]|[^A-Za-z[\]]+|[A-Za-z]/g)];
+  let pos = 0;
+  const pad = (width: number) => (n: number) => String(n).padStart(width, '0');
+  const token = (part: string): fc.Arbitrary<string> => {
+    switch (part) {
+      case 'CCYY':
+        return fc.integer({ min: 1950, max: 2099 }).map(pad(4));
+      case 'YY':
+      case 'dd':
+        return fc.integer({ min: 0, max: 99 }).map(pad(2));
+      case 'MM':
+        return fc.integer({ min: 1, max: 12 }).map(pad(2));
+      case 'DD':
+        return fc.integer({ min: 1, max: 28 }).map(pad(2));
+      case 'HH':
+        return fc.integer({ min: 0, max: 23 }).map(pad(2));
+      case 'mm':
+      case 'SS':
+        return fc.integer({ min: 0, max: 59 }).map(pad(2));
+      default:
+        return fc.constant(part);
+    }
+  };
+  // Reads a sequence up to the matching `]` (or the end).
+  const sequence = (): fc.Arbitrary<string> => {
+    const parts: fc.Arbitrary<string>[] = [];
+    while (pos < texts.length && texts[pos]?.[0] !== ']') {
+      const part = texts[pos++]?.[0] as string;
+      if (part === '[') {
+        const inner = sequence();
+        pos++; // the closing bracket
+        parts.push(fc.oneof(fc.constant(''), inner));
+      } else {
+        parts.push(token(part));
       }
-    },
-  );
-  return fc.tuple(...parts).map((values) => values.join(''));
+    }
+    return fc.tuple(...parts).map((values) => values.join(''));
+  };
+  return sequence();
 }
 
 function text(

@@ -61,7 +61,7 @@
   },
   {
     "path": "/segments/ZAA/elements/2/format",
-    "message": "\"CCYYQQ\" is outside CCYY, YY, MM, DD, HH, mm, SS and literals",
+    "message": "\"CCYYQQ\" is outside CCYY, YY, MM, DD, HH, mm, SS, dd, [optional parts] and literals",
     "keyword": "format"
   },
   {

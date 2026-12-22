@@ -100,7 +100,7 @@ export interface X12InterchangeInput {
   readonly controlNumber: string;
   /** GS04 as `CCYYMMDD`; ISA09 is its last six digits. From the Clock port. */
   readonly date: string;
-  /** ISA10 and GS05 as `HHMM`. */
+  /** ISA10 and GS05 as four digits, hour and minute (format `HHmm`). */
   readonly time: string;
   readonly groups: readonly X12GroupInput[];
 }
