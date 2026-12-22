@@ -47,7 +47,7 @@ Developers edit grammars, mappings, mapping test cases and code lists through th
 ## Out of scope
 - Grammar-generated TypeScript types for the editor (WP-206, consumed by WP-511).
 - The Q-077 schema fields. WP-511 raises their CR. Their real resolvers are planned once the spec owner approves it, and are not part of this package.
-- Code list CSV export (client-side in WP-509 from the `entries` connection).
+- Code list CSV export (client-side in WP-515, split from WP-509, from the `entries` connection).
 - Config bundles (WP-505).
 
 ## Definition of done
