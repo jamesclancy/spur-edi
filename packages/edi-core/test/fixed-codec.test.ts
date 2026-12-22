@@ -433,6 +433,58 @@ describe('fixed-width codec (WP-105)', () => {
     expect(fromLatin1(written.bytes).split('\n')[0]).toBe(hdr(''));
   });
 
+  describe('REQ-GRM-009 a U+FEFF that would start the document (SPEC-Q-209)', () => {
+    // Record id after the data, so the first field of the first line starts the document.
+    const idLast = (charset: string) =>
+      fixedGrammar((doc) => ({
+        ...doc,
+        syntax: { ...doc.syntax, charset, recordId: { start: 93, length: 3 } },
+      }));
+    const tree = (recordType: string): Node => {
+      const changed = structuredClone(ORDER_TREE);
+      (changed.c?.[0] as Node).f.recordType = recordType;
+      return changed;
+    };
+
+    it.each(['UTF-8', 'UTF-16LE', 'UTF-16BE', 'UTF-16'])(
+      'REQ-GRM-009 is FIELD_INVALID on write in %s and its columns stay blank, never lost silently',
+      (charset) => {
+        const grammar = idLast(charset);
+        const written = write(tree('\uFEFFHD'), grammar);
+        expect(written.issues.map((i) => [i.code, i.recordId, i.field])).toEqual([
+          ['FIELD_INVALID', 'HDR', 'recordType'],
+        ]);
+        const back = parse(written.bytes, grammar);
+        expect(back.tree.c?.[0]?.f.recordType).toBeUndefined();
+        expect(back.tree.c?.[0]?.f.orderNumber).toBe('PO-1');
+      },
+    );
+
+    it('REQ-GRM-009 a U+FEFF later in the document round trips', () => {
+      const grammar = idLast('UTF-8');
+      const changed = tree('HDR');
+      (changed.c?.[0] as Node).f.orderNumber = '\uFEFFPO-1';
+      const lin = changed.c?.[1]?.c?.[0] as Node;
+      lin.f.recordType = '\uFEFFLI';
+      const written = write(changed, grammar);
+      expect(written.issues).toEqual([]);
+      const back = parse(written.bytes, grammar);
+      expect(back.issues).toEqual([]);
+      expect(back.tree).toEqual(changed);
+    });
+
+    it('REQ-GRM-009 an unknown first record starting with U+FEFF is FIELD_INVALID on write', () => {
+      const grammar = withCharset('UTF-8');
+      const changed = structuredClone(ORDER_TREE);
+      changed.c?.unshift({ rec: 'ZZZ', f: { [FIXED_LINE_FIELD]: '\uFEFFZZZ' } });
+      const written = write(changed, grammar);
+      expect(written.issues.map((i) => [i.code, i.recordId, i.field])).toEqual([
+        ['FIELD_INVALID', 'ZZZ', FIXED_LINE_FIELD],
+      ]);
+      expect(new TextDecoder().decode(written.bytes).startsWith('HDR')).toBe(true);
+    });
+  });
+
   it('REQ-GRM-004 an empty line is reported under strictness.unknownRecord and skipped', () => {
     const parsed = parse(`${hdr()}\n\n${lin(1, 'A', '1')}\n`);
     expect(parsed.issues.map((i) => [i.code, i.severity, i.segment, i.offset])).toEqual([
