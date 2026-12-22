@@ -10,6 +10,7 @@ import { createAuditRepository, createDbClient, createIdentityRepository } from 
 import { dbAuditWriter } from './audit.ts';
 import { createAuthenticator } from './auth.ts';
 import { type ApiEnv, parseApiEnv } from './config.ts';
+import { loadPersistedDocuments } from './persisted-documents.ts';
 import { type ApiServer, createApiServer } from './server.ts';
 
 export interface Api {
@@ -32,7 +33,8 @@ function write(level: string, message: string, data?: Record<string, unknown>) {
 
 /**
  * Builds the API from the environment: adapters by `SPUR_RUNTIME` (REQ-ARC-002), the database
- * identity and audit repositories, the OIDC verifier and the Yoga instance.
+ * identity and audit repositories, the OIDC verifier, the persisted-document manifests and the
+ * Yoga instance.
  */
 export function buildApi(
   source: Record<string, string | undefined>,
@@ -55,6 +57,7 @@ export function buildApi(
     authenticator: createAuthenticator({ verifier, repo, clock: adapters.clock }),
     clock: adapters.clock,
     production: env.SPUR_ENV === 'production',
+    persistedDocuments: loadPersistedDocuments(env.SPUR_PERSISTED_DOCUMENTS),
     limits: { maxCost: env.SPUR_API_MAX_COST },
     blobs: adapters.blobs,
     auditWriter: dbAuditWriter(createAuditRepository(db.db)),
