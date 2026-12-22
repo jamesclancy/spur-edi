@@ -69,7 +69,7 @@ export interface CodeListsSource {
   getCodeLists(ids: readonly string[]): Promise<(CodeListRec | null)[]>;
 }
 
-/** Counters over the tracking store (WP-505, REQ-CNT-002, Q-024): admin and developer reads. */
+/** Counters over the tracking store (WP-505, REQ-CNT-002, Q-024): every role reads (Q-225). */
 export interface CountersSource {
   /**
    * The counters of the tenant whose key starts with `prefix`, values as decimal digits.

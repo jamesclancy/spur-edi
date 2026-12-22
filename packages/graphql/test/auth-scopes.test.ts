@@ -16,6 +16,8 @@ const MATRIX = {
   editCode: 'developer',
   secrets: 'admin',
   counters: 'admin',
+  // Q-225 (decided 2026-12-22): every role reads counters; only the reset is admin.
+  readCounters: 'viewer',
   access: 'admin',
   bundles: 'admin',
 } as const satisfies Record<string, Role>;
@@ -107,6 +109,12 @@ describe('REQ-API-003 schema walk: every scope equals the section 15 minimum rol
     });
   });
 
+  it('REQ-CNT-002 Q-225 the counters query needs only the viewer role', () => {
+    expect(scopesOf(queryType.getFields().counters as GraphQLField<unknown, unknown>)).toEqual({
+      [MATRIX.readCounters]: true,
+    });
+  });
+
   it('REQ-API-003 Query and Mutation need a tenant role (viewer) on every field', () => {
     expect(scopesOf(queryType)).toEqual({ viewer: true });
     expect(scopesOf(mutationType)).toEqual({ viewer: true });
@@ -156,6 +164,7 @@ const ROWS: [string, Role, string, Record<string, unknown>][] = [
     op('setChannelSecret').document,
     op('setChannelSecret').variables,
   ],
+  ['read counters', MATRIX.readCounters, 'query { counters { key value } }', {}],
   ['reset counters', MATRIX.counters, op('resetCounter').document, op('resetCounter').variables],
   [
     'users, roles, API keys',

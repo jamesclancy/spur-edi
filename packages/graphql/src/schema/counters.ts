@@ -17,11 +17,12 @@ const CounterPayload = payloadOf('CounterPayload', 'counter', Counter);
 
 builder.queryFields((t) => ({
   counters: t.field({
-    // Section 14 "Counters and state" is a developer screen; resets stay admin-only.
-    authScopes: { developer: true },
+    // Q-225 (decided 2026-12-22): section 14 "Counters and state" is read by every role;
+    // resetCounter below stays admin-only (section 15).
+    authScopes: { viewer: true },
     type: [Counter],
     args: { prefix: t.arg.string() },
-    // SPEC-Q-024: the tracking store scans for counters; admin and developer reads only.
+    // SPEC-Q-024: the tracking store scans for counters, capped at MAX_COUNTER_PAGES (Q-213).
     resolve: async (_, { prefix }, ctx) => {
       const { counters, truncated } = await ctx.sources.counters.list(prefix ?? '');
       // SPEC-Q-213: `[Counter!]!` has no room for a truncation flag without a contract change,

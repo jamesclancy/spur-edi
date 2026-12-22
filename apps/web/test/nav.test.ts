@@ -12,9 +12,19 @@ const CONFIG = [
   'Mapping studio',
   'Code lists',
 ];
-const VIEWER = ['Dashboard', 'Inbound', 'Documents', 'Outbound', 'Trace', 'Runs', ...CONFIG];
+// Q-225: Counters and state is a Viewer screen (section 14, amended 2026-12-22).
+const VIEWER = [
+  'Dashboard',
+  'Inbound',
+  'Documents',
+  'Outbound',
+  'Trace',
+  'Runs',
+  ...CONFIG,
+  'Counters and state',
+];
 const OPERATOR = [...VIEWER, 'Errors'];
-const DEVELOPER = [...OPERATOR, 'Counters and state'];
+const DEVELOPER = [...OPERATOR];
 const ADMIN = [...DEVELOPER, 'Users', 'API keys', 'Config bundles', 'Audit log'];
 
 const titles = (role: Parameters<typeof visibleScreens>[0]) =>
@@ -29,7 +39,7 @@ describe('REQ-WEB-004 navigation by role', () => {
   it('REQ-WEB-004 operator sees Viewer screens and Errors', () => {
     expect(titles('OPERATOR')).toEqual([...OPERATOR].sort());
   });
-  it('REQ-WEB-004 developer also sees Counters and state', () => {
+  it('REQ-WEB-004 developer sees the Operator screens', () => {
     expect(titles('DEVELOPER')).toEqual([...DEVELOPER].sort());
   });
   it('REQ-WEB-004 admin sees every section 14 screen', () => {
@@ -52,11 +62,11 @@ describe('WP-520 AC1 config screens for every role', () => {
       for (const title of CONFIG) expect(titles(role)).toContain(title);
     });
   }
-  it('REQ-WEB-004 Q-151 counters and state shows for developer and admin only', () => {
-    expect(titles('VIEWER')).not.toContain('Counters and state');
-    expect(titles('OPERATOR')).not.toContain('Counters and state');
-    expect(titles('DEVELOPER')).toContain('Counters and state');
-    expect(titles('ADMIN')).toContain('Counters and state');
+  it('REQ-WEB-004 Q-225 counters and state shows for every role', () => {
+    for (const role of ['VIEWER', 'OPERATOR', 'DEVELOPER', 'ADMIN'] as const) {
+      expect(titles(role)).toContain('Counters and state');
+    }
+    expect(SCREENS.find((s) => s.title === 'Counters and state')?.minRole).toBe('VIEWER');
   });
   it('REQ-WEB-004 Q-151 admin screens show for admin only', () => {
     const admin = ['Users', 'API keys', 'Config bundles', 'Audit log'];

@@ -23,7 +23,7 @@ export function trackingCountersSource(
     async list(prefix) {
       const found: CounterRec[] = [];
       let cursor: string | undefined;
-      // SPEC-Q-024: listCounters scans the table; admin and developer reads only.
+      // SPEC-Q-024: listCounters scans the table; every role reads (Q-225), capped above.
       for (let page = 0; page < MAX_COUNTER_PAGES; page += 1) {
         const result = await tracking.listCounters(
           tenant(),
