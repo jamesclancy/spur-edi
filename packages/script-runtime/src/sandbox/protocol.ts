@@ -1,7 +1,8 @@
 import type { MessagePort } from 'node:worker_threads';
 import type { ThrownError } from './result.ts';
 
-// The messages between a session (main thread) and its worker thread (Q-237, Q-235). This file
+// The messages between a session (main thread) and its worker thread (Q-237, Q-235). The host
+// validates every worker message with Zod (messages.ts) before acting on it. This file
 // is loaded by the worker too, so it imports types only and holds no logic.
 
 /** Slots of the session's shared `Int32Array`. */
@@ -55,7 +56,7 @@ export type HostMessage = {
 
 export type WorkerMessage =
   | { type: 'ready' }
-  | { type: 'call'; fn: BridgeFunction | typeof START_MAPPING; args: WireValue[] }
+  | { type: 'call'; id: number; fn: BridgeFunction | typeof START_MAPPING; args: WireValue[] }
   | { type: 'done'; id: number; report: RunReport };
 
 /** What the worker saw; the host turns it into an outcome. */

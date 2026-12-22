@@ -93,6 +93,16 @@ await session.close();
   70 ms (from source, loaded machine); a warm run pays about 0.4 ms for the thread hop. Runs on a
   session are serialised. An idle worker does not keep the process alive.
 - `close` waits for the current run, then terminates the worker. No worker outlives its session.
+- If the thread can't be created or the worker fails before it is ready, `open` (or the restart
+  after a kill) rejects with `SpurError` `INTERNAL`, with the cause attached, and leaves no worker
+  or port behind. A worker that dies mid-run also gives `INTERNAL`, and the next run starts a new
+  one.
+- `stackBytes` is at most `MAX_STACK_BYTES` (8 MB, 8 times the REQ-SCR-003 default; the spec sets
+  no tenant maximum for the stack). A larger value is `CONFIG_INVALID`.
+- Memory per session, for Lambda sizing: about 18 MB RSS at `open` (the worker's isolate and
+  QuickJS instance), plus up to about 30 MB more after a deep recursion, because the touched pages
+  of the worker's stack stay committed for the worker's lifetime. The stack part grows linearly
+  with `stackBytes` (measured at 1 MB; the worker reserves 48 times `stackBytes`).
 - `run` validates the bundle and input (`CONFIG_INVALID`), sends the document to the worker, which
   creates a context and evaluates, in order: the bootstrap (fixed `Date` with UTC local time, seeded `Math.random`), the bridge
   `__spurHost`, the prelude,
@@ -152,7 +162,8 @@ await session.close();
   swallow the overflow), and a getter that overflows while the thrown value is described.
 - Fallback: if V8's own stack still runs out in the worker, the run is `MAPPING_MEMORY` and the
   worker is replaced, since its instance may be inconsistent. `workerStackMb` (a runtime option
-  for tests) shrinks the stack to exercise this path.
+  for tests) shrinks the stack to exercise this path. `workerUrl`, another test-only option,
+  swaps in a stand-in worker to test the host's handling of failures.
 
 ### Host bridge
 
@@ -160,7 +171,10 @@ await session.close();
 are refused with a `TypeError`, and every argument is validated with Zod on the host side. Each
 call is a blocking hop to the main thread: the worker posts the call, waits on a shared
 `Int32Array` with `Atomics.wait`, and reads the reply with `receiveMessageOnPort`. Limits, buffering,
-Zod validation and `ScriptHost` calls all stay on the host.
+Zod validation and `ScriptHost` calls all stay on the host. Since the worker runs tenant code,
+every message it sends is parsed with Zod (`messages.ts`) before the host acts on it. A malformed
+message, a message for another run or an empty report ends the run with `INTERNAL` and replaces
+the worker. A message left over from a run that has already ended is ignored.
 
 | Function | Host side |
 | --- | --- |

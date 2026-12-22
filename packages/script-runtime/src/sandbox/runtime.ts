@@ -14,7 +14,9 @@ import { z } from 'zod';
 import { SCRIPT_FILENAME } from '../abi.ts';
 import { bootstrapSource, randomState, SEAL_SOURCE } from './bootstrap.ts';
 import { type BridgeValue, REJECTED, RunBridge } from './bridge.ts';
+import { parseWorkerMessage } from './messages.ts';
 import {
+  type BridgeFunction,
   type HopReply,
   type HostMessage,
   type RunReport,
@@ -24,7 +26,6 @@ import {
   START_MAPPING,
   type WireValue,
   type WorkerConfig,
-  type WorkerMessage,
 } from './protocol.ts';
 import {
   type CheckedResult,
@@ -78,14 +79,26 @@ export interface QuickJsRuntimeOptions {
    * Only for tests of the host-stack fallback; production code leaves it unset.
    */
   workerStackMb?: number;
+  /**
+   * Overrides the worker script. Only for tests of the host's handling of a failing or misbehaving
+   * worker; production code leaves it unset.
+   */
+  workerUrl?: URL;
 }
 
 const positiveInt = z.number().int().positive();
+
+/**
+ * The largest `stackBytes` a session accepts: 8 times the REQ-SCR-003 default of 1 MB (the spec
+ * sets no tenant maximum for the stack). The worker reserves `WORKER_STACK_FACTOR` times this
+ * (384 MB of address space at the cap), so an unbounded value would ask for absurd thread stacks.
+ */
+export const MAX_STACK_BYTES = 8 * 1024 * 1024;
 /** REQ-SCR-003 limits, validated at `open` (REQ-CON-003). */
 export const scriptLimitsSchema = z.strictObject({
   memoryBytes: positiveInt,
   cpuMillis: positiveInt,
-  stackBytes: positiveInt,
+  stackBytes: positiveInt.max(MAX_STACK_BYTES),
   maxOutputDocuments: z.number().int().nonnegative(),
   maxChainDepth: z.number().int().nonnegative(),
   maxStateWrites: z.number().int().nonnegative(),
@@ -115,7 +128,7 @@ function check<T>(schema: z.ZodType<T>, value: unknown, what: string): void {
 const workers = { started: 0, live: 0 };
 export const workerCounts = (): { started: number; live: number } => ({ ...workers });
 
-const workerUrl = new URL(
+const defaultWorkerUrl = new URL(
   import.meta.url.endsWith('.ts') ? './worker.ts' : './worker.js',
   import.meta.url,
 );
@@ -137,7 +150,8 @@ export function createQuickJsRuntime(options: QuickJsRuntimeOptions = {}): Scrip
     async open(limits: ScriptLimits): Promise<ScriptSession> {
       check(scriptLimitsSchema, limits, 'script limits');
       const stackMb = options.workerStackMb ?? workerStackMb(limits.stackBytes);
-      const session = new QuickJsSession({ ...limits }, timer, prelude, stackMb);
+      const url = options.workerUrl ?? defaultWorkerUrl;
+      const session = new QuickJsSession({ ...limits }, timer, prelude, stackMb, url);
       await session.start();
       return session;
     },
@@ -168,8 +182,10 @@ interface RunState {
   waiting: boolean;
   bridge: RunBridge;
   timedOut: boolean;
-  settle(result: { report: RunReport } | { killed: true } | { error: unknown }): void;
+  settle(result: Settled): void;
 }
+
+type Settled = { report: RunReport } | { killed: true } | { error: unknown };
 
 class QuickJsSession implements ScriptSession {
   private handle: WorkerHandle | undefined;
@@ -182,17 +198,36 @@ class QuickJsSession implements ScriptSession {
   private readonly timer: () => number;
   private readonly prelude: string;
   private readonly stackMb: number;
+  private readonly workerUrl: URL;
 
-  constructor(limits: ScriptLimits, timer: () => number, prelude: string, stackMb: number) {
+  constructor(
+    limits: ScriptLimits,
+    timer: () => number,
+    prelude: string,
+    stackMb: number,
+    workerUrl: URL,
+  ) {
     this.limits = limits;
     this.timer = timer;
     this.prelude = prelude;
     this.stackMb = stackMb;
+    this.workerUrl = workerUrl;
   }
 
-  /** Starts the session's worker with one QuickJS runtime (REQ-SCR-002, REQ-SCR-003). */
+  /**
+   * Starts the session's worker with one QuickJS runtime (REQ-SCR-002, REQ-SCR-003). Any failure,
+   * including Node refusing to create the thread, is `SpurError` `INTERNAL` with the cause attached,
+   * and leaves no worker or port behind.
+   */
   async start(): Promise<void> {
-    const wasmModule = await compiledQuickJs();
+    const failed = (error: unknown) =>
+      new SpurError('INTERNAL', 'The script worker failed to start', { cause: error });
+    let wasmModule: WebAssembly.Module;
+    try {
+      wasmModule = await compiledQuickJs();
+    } catch (error) {
+      throw failed(error);
+    }
     const channel = new MessageChannel();
     const signal = new Int32Array(new SharedArrayBuffer(SIGNAL_SLOTS * 4));
     const config: WorkerConfig = {
@@ -205,14 +240,22 @@ class QuickJsSession implements ScriptSession {
       signal: signal.buffer as SharedArrayBuffer,
       replies: channel.port2,
     };
-    const worker = new Worker(workerUrl, {
-      workerData: config,
-      transferList: [channel.port2],
-      resourceLimits: { stackSizeMb: this.stackMb },
-      // None of the host's environment or argv in the thread (REQ-SCR-004).
-      env: {},
-      argv: [],
-    });
+    let worker: Worker;
+    try {
+      worker = new Worker(this.workerUrl, {
+        workerData: config,
+        transferList: [channel.port2],
+        resourceLimits: { stackSizeMb: this.stackMb },
+        // None of the host's environment or argv in the thread (REQ-SCR-004).
+        env: {},
+        argv: [],
+      });
+    } catch (error) {
+      // For example ERR_WORKER_INIT_FAILED when the thread's stack cannot be reserved.
+      channel.port1.close();
+      channel.port2.close();
+      throw failed(error);
+    }
     workers.started += 1;
     workers.live += 1;
     const exited = new Promise<void>((resolve) => {
@@ -220,28 +263,31 @@ class QuickJsSession implements ScriptSession {
         workers.live -= 1;
         channel.port1.close();
         if (this.handle?.worker === worker) this.handle = undefined;
-        this.current?.settle({ error: new Error('The script worker exited during a run') });
+        this.settleCurrent({ error: new Error('The script worker exited during a run') });
         resolve();
       });
     });
     const handle: WorkerHandle = { worker, replies: channel.port1, signal, exited };
-    await new Promise<void>((resolve, reject) => {
-      const onError = (error: unknown) => reject(error);
-      worker.once('error', onError);
-      worker.once('exit', (code) =>
-        reject(new Error(`The script worker exited with code ${code}`)),
-      );
-      worker.once('message', (message: WorkerMessage) => {
-        worker.off('error', onError);
-        if (message.type === 'ready') resolve();
-        else reject(new Error(`Unexpected first message from the script worker: ${message.type}`));
+    try {
+      await new Promise<void>((resolve, reject) => {
+        worker.once('error', reject);
+        worker.once('exit', (code) =>
+          reject(new Error(`The script worker exited with code ${code} before it was ready`)),
+        );
+        worker.once('message', (message: unknown) => {
+          if (parseWorkerMessage(message)?.type === 'ready') resolve();
+          else reject(new Error('The script worker sent something other than ready first'));
+        });
       });
-    }).catch(async (error: unknown) => {
+    } catch (error) {
       await worker.terminate();
-      throw new SpurError('INTERNAL', 'The script worker failed to start', { cause: error });
-    });
-    worker.on('message', (message: WorkerMessage) => this.onMessage(handle, message));
-    worker.on('error', (error) => this.current?.settle({ error }));
+      await exited;
+      throw failed(error);
+    }
+    worker.removeAllListeners('error');
+    worker.on('message', (message: unknown) => this.onMessage(handle, message));
+    // An uncaught error in the worker is followed by its exit: the run ends with INTERNAL.
+    worker.on('error', (error) => this.settleCurrent({ error }));
     this.idle(handle);
     this.handle = handle;
   }
@@ -270,13 +316,26 @@ class QuickJsSession implements ScriptSession {
     handle.worker.unref();
   }
 
-  private onMessage(handle: WorkerHandle, message: WorkerMessage): void {
+  /** Ends the current run, if any; later outcomes for the same run are ignored. */
+  private settleCurrent(result: Settled): void {
     const run = this.current;
-    if (run === undefined || handle !== this.handle) return;
-    if (message.type === 'done') {
-      if (message.id === run.id) run.settle({ report: message.report });
-    } else if (message.type === 'call') {
+    if (run === undefined) return;
+    this.current = undefined;
+    run.settle(result);
+  }
+
+  private onMessage(handle: WorkerHandle, raw: unknown): void {
+    const run = this.current;
+    // Between a kill and the worker's exit, a message it had already posted may still arrive.
+    if (run === undefined) return;
+    const message = parseWorkerMessage(raw);
+    if (message?.type === 'done' && message.id === run.id) {
+      this.settleCurrent({ report: message.report });
+    } else if (message?.type === 'call' && message.id === run.id) {
       void this.answer(handle, run, message.fn, message.args);
+    } else {
+      // A malformed, unexpected or stale message: the worker is not trusted any more.
+      this.settleCurrent({ error: new Error('The script worker broke the message protocol') });
     }
   }
 
@@ -284,7 +343,7 @@ class QuickJsSession implements ScriptSession {
   private async answer(
     handle: WorkerHandle,
     run: RunState,
-    fn: string,
+    fn: BridgeFunction | typeof START_MAPPING,
     args: WireValue[],
   ): Promise<void> {
     const values: BridgeValue[] = args.map((a) =>
@@ -319,28 +378,27 @@ class QuickJsSession implements ScriptSession {
         case 'log':
           bridge.log(values);
           break;
-        default:
-          value = await this.wait(run, () => {
-            switch (fn) {
-              case 'counterNext':
-                return bridge.counterNext(values);
-              case 'stateGet':
-                return bridge.stateGet(values);
-              case 'stateSet':
-                return bridge.stateSet(values).then(() => undefined);
-              case 'stateDelete':
-                return bridge.stateDelete(values).then(() => undefined);
-              default:
-                throw new TypeError(`Unknown bridge function ${fn}`);
-            }
-          });
+        // The async reads; messages.ts admits no other function names.
+        case 'counterNext':
+          value = await this.wait(run, () => bridge.counterNext(values));
+          break;
+        case 'stateGet':
+          value = await this.wait(run, () => bridge.stateGet(values));
+          break;
+        case 'stateSet':
+          await this.wait(run, () => bridge.stateSet(values));
+          break;
+        case 'stateDelete':
+          await this.wait(run, () => bridge.stateDelete(values));
+          break;
       }
       reply = { ok: true, value };
     } catch (error) {
       const e = error instanceof Error ? error : new Error(String(error));
       reply = { ok: false, name: e.name, message: e.message };
     }
-    if (this.current !== run || this.handle !== handle) return;
+    // The run ended (the worker died) while an async host read was in flight: nobody waits.
+    if (this.current !== run) return;
     // Bridge breaches and host failures are fatal: the run is interrupted even if the script
     // catches the error (REQ-SCR-003, REQ-SCR-012).
     if (bridge.fatal !== undefined || bridge.hostFailure !== undefined) this.interrupt(handle);
@@ -380,7 +438,7 @@ class QuickJsSession implements ScriptSession {
     if (wall > run.budget + WALL_CLOCK_ALLOWANCE_MILLIS) {
       // Q-237: a long native call QuickJS cannot interrupt. Terminate the thread; the session
       // starts a new worker for its next document. Other sessions have their own workers.
-      run.settle({ killed: true });
+      this.settleCurrent({ killed: true });
     }
   }
 
@@ -429,7 +487,6 @@ class QuickJsSession implements ScriptSession {
       compiledJs: bundle.compiledJs,
       inputJson,
     };
-    type Settled = { report: RunReport } | { killed: true } | { error: unknown };
     let settle: (result: Settled) => void = () => {};
     const settled = new Promise<Settled>((resolve) => {
       settle = resolve;
@@ -444,15 +501,12 @@ class QuickJsSession implements ScriptSession {
       waiting: false,
       bridge,
       timedOut: false,
-      settle: (result) => {
-        if (this.current !== run) return;
-        this.current = undefined;
-        settle(result);
-      },
+      settle: (result) => settle(result),
     };
     Atomics.store(handle.signal, SIGNAL_INTERRUPT, 0);
     this.current = run;
     handle.worker.ref();
+    // Cleared as soon as the run settles, so a tick always belongs to the current run.
     const ticker = setInterval(() => this.tick(handle, run), TICK_MILLIS);
     handle.worker.postMessage(message);
     const result = await settled;
@@ -518,6 +572,7 @@ class QuickJsSession implements ScriptSession {
     } else if (checked !== undefined) {
       outcome = checked.outcome;
     } else {
+      await this.discard(handle);
       throw new SpurError('INTERNAL', 'The script worker reported no result');
     }
     return this.result(outcome, checked, bridge);

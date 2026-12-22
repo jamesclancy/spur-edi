@@ -61,9 +61,12 @@ runtime.setInterruptHandler(
 const post = (message: WorkerMessage) => port.postMessage(message);
 
 /** A blocking hop: the host answers on the replies port, then wakes this thread. */
+/** The id of the document being run; every hop carries it. */
+let runId = 0;
+
 function hop(fn: BridgeFunction | typeof START_MAPPING, args: WireValue[]): HopReply {
   Atomics.store(signal, SIGNAL_REPLY, 0);
-  post({ type: 'call', fn, args });
+  post({ type: 'call', id: runId, fn, args });
   Atomics.wait(signal, SIGNAL_REPLY, 0);
   const received = receiveMessageOnPort(config.replies);
   if (received === undefined) throw new Error('The script host sent no reply');
@@ -278,6 +281,7 @@ function runOne(message: HostMessage): RunReport {
 }
 
 port.on('message', (message: HostMessage) => {
+  runId = message.id;
   post({ type: 'done', id: message.id, report: runOne(message) });
 });
 post({ type: 'ready' });
