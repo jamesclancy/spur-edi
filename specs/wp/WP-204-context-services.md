@@ -1,5 +1,5 @@
 # WP-204: Context services: codes, counters, state, clock, log
-Phase: P2 · Packages: packages/script-runtime (host side), packages/mapping-sdk (runtime only; index.d.ts stays frozen) · Depends on: WP-010, WP-012, WP-202, WP-203
+Phase: P2 · Packages: packages/script-runtime (host side), packages/mapping-sdk (runtime only; index.d.ts stays frozen) · Depends on: WP-010, WP-012, WP-202, WP-203, WP-529
 Requirements: REQ-SCR-004, REQ-SCR-006, REQ-SCR-007, REQ-SCR-009, REQ-SCR-012, REQ-CNT-001, REQ-ST-001, REQ-CL-003, REQ-CON-006; section 10 `MapContext` members `codes`, `counters`, `state`, `log`, `now`, `fmt`; section 7 counter allocation and state entry items
 
 ## Goal

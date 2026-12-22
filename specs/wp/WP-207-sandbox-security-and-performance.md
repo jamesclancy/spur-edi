@@ -1,5 +1,5 @@
 # WP-207: Sandbox security and performance suites
-Phase: P2 · Packages: packages/script-runtime (test/escape), packages/test-fixtures (mappings/), tools/script-bench (new) · Depends on: WP-202, WP-203, WP-204, WP-205, WP-113
+Phase: P2 · Packages: packages/script-runtime (test/escape), packages/test-fixtures (mappings/), tools/script-bench (new) · Depends on: WP-202, WP-203, WP-204, WP-205, WP-113, WP-529
 Requirements: REQ-SCR-015, REQ-SEC-007, REQ-SCR-014, REQ-SCR-003, REQ-SCR-004, REQ-SCR-009, REQ-SCR-011; section 17 Sandbox layer and Gate G2; decision D-05 (ADR-004)
 
 ## Goal
