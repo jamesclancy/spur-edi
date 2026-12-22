@@ -32,14 +32,17 @@ const broken: EditypeCodec = {
 };
 
 const grammar = sampleGrammar('csv');
-const registry = new CodecRegistry().register(broken);
-const roundTrips = fc.property(
-  treeFromGrammar(grammar).map((t) => asNode(t)),
-  (tree: Node) => {
-    const bytes = serializeDocument(tree, grammar, { registry }).bytes;
-    return treeEquals(parseDocument(bytes, grammar, { registry }).tree, tree);
-  },
-);
+const roundTripsWith = (codec: EditypeCodec) => {
+  const registry = new CodecRegistry().register(codec);
+  return fc.property(
+    treeFromGrammar(grammar).map((t) => asNode(t)),
+    (tree: Node) => {
+      const bytes = serializeDocument(tree, grammar, { registry }).bytes;
+      return treeEquals(parseDocument(bytes, grammar, { registry }).tree, tree);
+    },
+  );
+};
+const roundTrips = roundTripsWith(broken);
 
 interface Failure {
   readonly seed: number;
@@ -76,6 +79,10 @@ describe('WP-112 AC4 seeds', () => {
       const first = await failure({ numRuns: 200 });
       expect(first, 'the broken codec must fail the round trip').toBeDefined();
       const seed = first?.seed as number;
+      // The failure comes from the stub: the counterexample holds a `7`, and the same property
+      // with the real CSV codec passes for the same seed.
+      expect(first?.counterexample).toContain('7');
+      await fc.assert(roundTripsWith(csvCodec), { numRuns: 200, seed });
       // The same seed finds the same failure after the same number of tests.
       const again = await failure({ numRuns: 200, seed });
       expect(again).toEqual(first);
