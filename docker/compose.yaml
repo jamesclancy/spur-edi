@@ -232,6 +232,47 @@ services:
       timeout: 3s
       retries: 60
 
+  # Digital twin trading partners (WP-408, Q-013): RetailCo, BigBox, FlatFile Inc and Chaos Partner.
+  # Built from tools/partner-simulator on a pinned base image (its Dockerfile). `pnpm sim` asks this
+  # service to run the personas; FlatFile Inc's webhook and the health check share its port.
+  partner-simulator:
+    image: spur-local/partner-simulator:0.1.0
+    # Never pulled: `docker compose pull` skips it and `up` builds it (from cache after the first).
+    pull_policy: build
+    build:
+      context: ..
+      dockerfile: tools/partner-simulator/Dockerfile
+    depends_on:
+      sftp:
+        condition: service_healthy
+    environment:
+      SPUR_SIM_LISTEN_HOST: 0.0.0.0
+      SPUR_SIM_LISTEN_PORT: "4980"
+      SPUR_SIM_SFTP_HOST: sftp
+      SPUR_SIM_SFTP_PORT: "22"
+      SPUR_SIM_SFTP_USER: ${SPUR_SFTP_USER:-spur}
+      SPUR_SIM_SFTP_PASSWORD: ${SPUR_SFTP_PASSWORD:-dev-only-sftp}
+      # The committed dev-only host keys in sftp/dev-only-host-keys/ (ed25519, RSA), pinned.
+      SPUR_SIM_SFTP_HOST_KEYS: 9PuOhIvr5IGXbGYxY9E8XP/VutZtzGFLqYZA6Qk92aM,8+7qk74VP1xHloyv4L2VCT/01PQarlqr8Ye0PKAl3Hw
+      SPUR_SIM_AS2_STUB_ROOT: /data/as2-stub
+      # FlatFile Inc's http-in channel on the host API, for example
+      # http://host.docker.internal:4000/inbound/<tenant>/<channel>; empty reports it unreachable.
+      SPUR_SIM_HTTP_IN_URL: ${SPUR_SIM_HTTP_IN_URL:-}
+      SPUR_SIM_HTTP_IN_API_KEY: ${SPUR_SIM_HTTP_IN_API_KEY:-dev-only-flatfile-api-key}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    ports:
+      - "127.0.0.1:${SPUR_PARTNER_SIMULATOR_PORT:-4980}:4980"
+    volumes:
+      # The AS2 folder stub (WP-407), shared with the worker on the host.
+      - ${SPUR_AS2_STUB_DIR:-./as2-stub}:/data/as2-stub
+    healthcheck:
+      # BusyBox wget from the alpine base image.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4980/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
 volumes:
   postgres-data:
   dynamodb-data:

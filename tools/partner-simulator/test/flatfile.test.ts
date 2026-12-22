@@ -14,6 +14,7 @@ import {
   postOrder,
   runFlatfile,
 } from '../src/personas/flatfile.ts';
+import { startSimulatorService } from '../src/service.ts';
 import { WebhookInbox } from '../src/webhook.ts';
 import { flatfile, onCleanup, steppedClock, tempDir, testContext } from './helpers.ts';
 
@@ -113,6 +114,46 @@ describe('FlatFile Inc (AC4)', () => {
     ).toEqual({
       received: 0,
       mismatches: ['confirmation is not JSON', 'unmatched confirmation', 'missing confirmation'],
+    });
+  });
+
+  it('AC4 a full run: CSV to http-in, then a confirmation from http-out on the webhook receiver', async () => {
+    const { url } = await httpIn();
+    const root = await tempDir();
+    const persona = flatfile({
+      timing: { responseTimeoutSeconds: 5, pollIntervalMs: 20, settleMs: 100 },
+    });
+    let service: { url: string } | undefined;
+    // A stand-in for Spur's http-out, sequenced between polls: the matched confirmation first,
+    // then one for an order never sent, after the expected set is already complete.
+    const confirm = (orderNumber: string) =>
+      fetch(`${service?.url}${persona.channel.webhookPath}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ orderNumber, status: 'accepted' }),
+      });
+    const clock = steppedClock(async (step) => {
+      if (step === 0) await confirm(order);
+      if (step === 1) await confirm('FF00000000');
+    });
+    const ctx = testContext(root, { httpIn: { url, apiKey: API_KEY }, clock });
+    const order = flatfileDocument(persona, ctx.seed, 0).ref;
+    const started = await startSimulatorService({
+      host: '127.0.0.1',
+      port: 0,
+      personas: [persona],
+      webhooks: ctx.webhooks,
+      context: () => ctx,
+      now: clock.now,
+    });
+    service = started;
+    onCleanup(() => started.close());
+    const [result] = await runFlatfile(persona, ctx);
+    expect(result).toMatchObject({
+      sent: 1,
+      expected: 1,
+      received: 1,
+      mismatches: ['unmatched confirmation'],
     });
   });
 

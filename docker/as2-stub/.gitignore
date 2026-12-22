@@ -1,0 +1,4 @@
+# The AS2 folder stub that partner-simulator and the worker share (WP-408, SPEC-Q-208).
+# Its contents are never committed.
+*
+!.gitignore

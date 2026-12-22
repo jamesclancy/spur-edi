@@ -1,0 +1,10 @@
+# Only the files the Dockerfile copies; everything else in the repository stays out of the context.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tools/partner-simulator/package.json
+!tools/partner-simulator/src/**
+!tools/partner-simulator/personas/**
+**/node_modules
+**/*.test.ts

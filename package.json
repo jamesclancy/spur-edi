@@ -22,6 +22,7 @@
     "stack:down": "docker compose -f docker/compose.yaml down",
     "stack:reset": "docker compose -f docker/compose.yaml down --volumes --remove-orphans",
     "stack:health": "node tools/stack-health/src/cli/stack-health.ts",
+    "sim": "node tools/partner-simulator/src/cli/spur-sim.ts run",
     "api:mock": "turbo run build --filter=@spur/api^... --output-logs=errors-only && node apps/api/src/mock.ts",
     "dev:api": "turbo run build --filter=@spur/api^... --output-logs=errors-only && node apps/api/src/local.ts",
     "dev:web": "turbo run build --filter=@spur/web^... --output-logs=errors-only && pnpm --filter @spur/web run codegen && pnpm --filter @spur/web run dev",
