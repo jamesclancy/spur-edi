@@ -935,3 +935,21 @@ describe('untrusted input: release characters', () => {
     expect(large / small).toBeLessThan(24);
   });
 });
+
+describe('REQ-GRM-004 decode errors carry a byte offset (WP-112)', () => {
+  it.each([
+    ['an undefined UNOA byte', [], "UNB+UNOA:3+S+R+261221:1200+R1'UNH+1+ORDERS:D:96A:UN'BGM+220+P"],
+    [
+      'an undefined byte after a UTF-8 byte order mark',
+      [0xef, 0xbb, 0xbf],
+      "UNB+UNOA:3+S+R+261221:1200+R1'UNH+1+ORDERS:D:96A:UN'BGM+220+P",
+    ],
+  ])('REQ-GRM-004 %s gives PARSE_SYNTAX at its byte offset', (_name, prefix, head) => {
+    const input = Uint8Array.from([...prefix, ...latin1(head), 0xff, ...latin1("'UNT+3+1'")]);
+    const offset = prefix.length + head.length;
+    const issue = parseEdifactInterchange(input, grammar).issues.find(
+      (i) => i.code === 'PARSE_SYNTAX' && i.message.startsWith('Input is not valid'),
+    );
+    expect(issue).toMatchObject({ severity: 'error', offset });
+  });
+});

@@ -16,6 +16,7 @@ import {
 } from '@spur/grammar';
 import { expect } from 'vitest';
 import { runGoldenCases } from '../src/index.ts';
+import { checkedIssues, validateFields } from './pipeline.ts';
 
 // Golden suite for the CSV codec (WP-104, section 17 Golden). `order-*` cases use the ACME CSV
 // order sample grammar (WP-006) with the syntax changes below; `items-*` cases use an invented
@@ -80,11 +81,11 @@ runGoldenCases('csv', (input, goldenCase) => {
   const grammar =
     GRAMMARS[goldenCase.name] ??
     (goldenCase.name.startsWith('items-') ? itemsGrammar : orderGrammar);
-  const parsed = parseDocument(input, grammar, { registry });
+  const parsed = parseDocument(input, grammar, { registry, validateFields });
   const written = serializeDocument(parsed.tree, grammar, { registry });
   if (!hasErrors(parsed.issues)) {
     // AC5: semantically equal after parse and serialize; byte-equal for canonical input.
-    const again = parseDocument(written.bytes, grammar, { registry });
+    const again = parseDocument(written.bytes, grammar, { registry, validateFields });
     expect(again.issues).toEqual([]);
     expect(treeEquals(again.tree, parsed.tree)).toBe(true);
   }
@@ -92,6 +93,6 @@ runGoldenCases('csv', (input, goldenCase) => {
   return {
     tree: parsed.tree,
     output: written.bytes,
-    issues: [...parsed.issues, ...written.issues],
+    issues: checkedIssues([...parsed.issues, ...written.issues]),
   };
 });

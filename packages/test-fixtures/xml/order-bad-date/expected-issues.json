@@ -1,0 +1,13 @@
+[
+  {
+    "code": "FIELD_INVALID",
+    "severity": "error",
+    "kind": "field.badFormat",
+    "message": "Field acme:Date of record acme:Header does not match the format CCYY-MM-DD",
+    "recordId": "acme:Header",
+    "nodePath": "acme:Header[1]",
+    "field": "acme:Date",
+    "segment": 1,
+    "offset": 89
+  }
+]

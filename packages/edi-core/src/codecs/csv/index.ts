@@ -31,7 +31,14 @@ export function createCsvCodec(): EditypeCodec {
         text = decode(input, dialect.charset);
       } catch (error) {
         if (!(error instanceof SpurError) || error.code !== 'PARSE_SYNTAX') throw error;
-        log.keep({ code: 'PARSE_SYNTAX', severity: 'error', message: error.message });
+        // REQ-GRM-004: the issue says where the bad bytes start (WP-112).
+        const offset = (error.details as { offset?: unknown } | undefined)?.offset;
+        log.keep({
+          code: 'PARSE_SYNTAX',
+          severity: 'error',
+          message: error.message,
+          ...(typeof offset === 'number' ? { offset } : {}),
+        });
         return { records: [], issues: log.issues };
       }
       const encoding =
