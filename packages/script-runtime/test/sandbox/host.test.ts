@@ -1,3 +1,4 @@
+import { SANDBOX_PRELUDE } from '@spur/mapping-sdk/sandbox-prelude';
 import type { ScriptHost, ScriptLimits, ScriptSession } from '@spur/ports';
 import {
   DEFAULT_SCRIPT_LIMITS,
@@ -136,6 +137,28 @@ describe('WP-202 QuickJS host', () => {
     });
     expect(looping.outcome).toMatchObject({ kind: 'error', code: 'MAPPING_TIMEOUT' });
     expect((looping.outcome as { message: string }).message).toMatch(/cpuMillis/);
+  });
+
+  it('REQ-SCR-003 the bootstrap, prelude and seal are not charged to the mapping cpuMillis', async () => {
+    // The prelude spins well past the mapping's 50 ms budget before it defines the SDK.
+    const prelude = `for (let i = 0; i < 3e6; i++) {}\n${SANDBOX_PRELUDE}`;
+    const session = await open({ cpuMillis: 50 }, { prelude });
+    const started = performance.now();
+    const result = await session.run(
+      await compileBundle(mapping(ROOT)),
+      scriptInput(),
+      fakeScriptHost(),
+    );
+    const elapsed = performance.now() - started;
+    expect(result.outcome).toEqual({ kind: 'ok' });
+    expect(elapsed).toBeGreaterThan(50);
+    // The mapping's own loop is still stopped by its budget.
+    const looping = await session.run(
+      await compileBundle(mapping(`    for (;;) {}\n${ROOT}`)),
+      scriptInput(),
+      fakeScriptHost(),
+    );
+    expect(looping.outcome).toMatchObject({ kind: 'error', code: 'MAPPING_TIMEOUT' });
   });
 
   it('REQ-SCR-002 contexts are disposed after every run, whatever the outcome', async () => {

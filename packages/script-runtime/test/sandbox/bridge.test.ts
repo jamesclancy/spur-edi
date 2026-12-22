@@ -39,7 +39,7 @@ async function open() {
 
 const ROOT = '    return ctx.newDoc();';
 
-describe('WP-202 host bridge and minimal prelude', () => {
+describe('WP-202 host bridge and default prelude', () => {
   it('REQ-SCR-007 counters reuse an existing allocation and number later calls by call index', async () => {
     const input = scriptInput();
     const host = fakeScriptHost({
@@ -143,7 +143,7 @@ describe('WP-202 host bridge and minimal prelude', () => {
     });
   });
 
-  it('REQ-SCR-005 the default prelude is the minimal one and runs the section 10 shapes', async () => {
+  it('REQ-SCR-005 the default prelude is the SDK runtime and runs the section 10 shapes', async () => {
     expect(MINIMAL_PRELUDE).toContain('__spurPrelude');
     const result = await runOnce(
       `    const out = ctx.newDoc({ editype: 'xml', messageType: 'order' });
@@ -158,7 +158,7 @@ describe('WP-202 host bridge and minimal prelude', () => {
     expect(result.outcome).toEqual({ kind: 'ok' });
     expect(result.outputs[0]).toMatchObject({ editype: 'xml', messageType: 'order' });
     expect(result.outputs[0]?.tree).toEqual({
-      rec: 'ROOT',
+      rec: 'order',
       f: {},
       c: [
         { rec: 'header', f: { po: 'PO-1', route: 'orders-in' } },
