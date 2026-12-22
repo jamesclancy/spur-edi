@@ -6,32 +6,34 @@ version: 1
 extends: null
 title: ACME order (XML)
 description: |
-  Invented, generic XML order. The `Order` root holds one `Header` and one `Line`
-  element per item. Attribute fields use `@name` ids.
+  Invented, generic XML order. The `acme:Order` root holds one `acme:Header` and one
+  `acme:Line` element per item, each line with optional notes. Record and element field ids
+  are `prefix:local` names in the declared `acme` namespace; attribute fields use `@name` ids.
 usage: optional
-example: '<acme:Order xmlns:acme="urn:example:acme:order:v1"><acme:Header id="PO-1"/></acme:Order>'
-notes: Shows the XML extras root, namespaces and attribute fields.
+example: '<acme:Order xmlns:acme="urn:example:acme:order:v1"><acme:Header id="PO-1"><acme:Date>2026-12-21</acme:Date></acme:Header><acme:Line number="1"><acme:Item>WIDGET-9</acme:Item><acme:Quantity>4</acme:Quantity></acme:Line></acme:Order>'
+notes: Shows the XML extras root, namespaces and attribute fields, with prefixed ids (Q-166).
 seeAlso:
   - urn:spur:wp:006
 syntax:
   charset: UTF-8
-  root: Order
+  root: "acme:Order"
   namespaces: { acme: "urn:example:acme:order:v1" }
   decimalMark: "."
   strictness: { unknownRecord: error, length: error, mandatory: error, codes: warn }
 structure:
-  - { record: Header, min: 1, max: 1 }
+  - { record: "acme:Header", min: 1, max: 1 }
   - group: Lines
     title: Order lines
-    description: One Line element per ordered item.
+    description: One acme:Line element per ordered item, followed by its notes.
     usage: required
-    example: '<acme:Line number="1"><acme:Item>WIDGET-9</acme:Item></acme:Line>'
+    example: '<acme:Line number="1"><acme:Item>WIDGET-9</acme:Item><acme:Quantity>4</acme:Quantity></acme:Line>'
     min: 1
     max: 9999
     children:
-      - { record: Line, min: 1, max: 1 }
+      - { record: "acme:Line", min: 1, max: 1 }
+      - { record: "acme:Note", max: 9 }
 records:
-  Header:
+  "acme:Header":
     title: Order header
     description: Order number, date and buyer.
     usage: required
@@ -46,7 +48,7 @@ records:
         usage: required
         example: PO-1
       - {
-          id: Date,
+          id: "acme:Date",
           title: Order date,
           type: DT,
           format: CCYY-MM-DD,
@@ -54,26 +56,36 @@ records:
           usage: required,
           example: "2026-12-21",
         }
-      - id: Buyer
+      - id: "acme:Buyer"
         title: Buyer
-        description: The buyer element, with a `gln` attribute and a `Name` child.
+        description: The buyer element, with a `gln` attribute and an `acme:Name` child.
         usage: recommended
         example: '<acme:Buyer gln="5412345000013"><acme:Name>ACME Buyer</acme:Name></acme:Buyer>'
         composite:
           - { id: "@gln", title: Buyer GLN, type: AN, min: 13, max: 13, example: "5412345000013" }
-          - { id: Name, title: Buyer name, type: AN, max: 70, example: ACME Buyer }
-      - id: Fax
-        title: Buyer fax
+          - { id: "acme:Name", title: Buyer name, type: AN, max: 70, example: ACME Buyer }
+      - id: "acme:Ref"
+        title: Extra reference
+        description: Further references of the order, one element each.
         type: AN
-        max: 20
-        usage: not-used
-        deprecated: { reason: No longer read. }
-  Line:
+        max: 35
+        repeat: 5
+        usage: optional
+        example: "<acme:Ref>CONTRACT-7</acme:Ref>"
+  "acme:Line":
     title: Order line
     description: One ordered item.
     usage: required
     example: '<acme:Line number="1"><acme:Item>WIDGET-9</acme:Item><acme:Quantity>4</acme:Quantity></acme:Line>'
     fields:
       - { id: "@number", title: Line number, type: N, decimals: 0, max: 6, req: true, example: "1" }
-      - { id: Item, title: Item code, type: AN, max: 35, req: true, example: WIDGET-9 }
-      - { id: Quantity, title: Quantity, type: R, max: 15, req: true, example: "4" }
+      - { id: "acme:Item", title: Item code, type: AN, max: 35, req: true, example: WIDGET-9 }
+      - { id: "acme:Quantity", title: Quantity, type: R, max: 15, req: true, example: "4" }
+  "acme:Note":
+    title: Line note
+    description: Free text about the line before it, with its language.
+    usage: optional
+    example: '<acme:Note lang="en"><acme:Text>Leave at the gate</acme:Text></acme:Note>'
+    fields:
+      - { id: "@lang", title: Language, type: AN, max: 2, example: en }
+      - { id: "acme:Text", title: Note text, type: AN, max: 350, example: Leave at the gate }

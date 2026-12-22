@@ -39,7 +39,7 @@
       "messageType": "acme_order_v1",
       "format": "yaml",
       "source": "original",
-      "sha256": "d424706cbd114b736f3a483d30dfc004a013288e235416143f857acb6b39cb74"
+      "sha256": "c8bc7c273bac90df7f5e4deb9b94f6f324c9c45083298e4618c612635124bed7"
     },
     {
       "path": "json/acme_order_v1.sample.json",
