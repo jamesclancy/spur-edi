@@ -12,8 +12,8 @@ import type {
 } from '../../codec.ts';
 import { createIssue, type Issue } from '../../issues/index.ts';
 import type { RecordToken } from '../../structure/tree-builder.ts';
-import { MAX_TREE_NODES } from '../../tree/schema.ts';
 import type { FieldValue } from '../../tree/types.ts';
+import { NodeBound, nodeBounds } from '../node-bound.ts';
 import {
   elementValue,
   fieldIdAt,
@@ -45,6 +45,8 @@ export const MAX_X12_ISSUES = 1000;
 export interface X12Limits {
   readonly maxSegmentBytes?: number;
   readonly maxElementLength?: number;
+  /** Most nodes the tree built from the tokens may hold, root included; `MAX_TREE_NODES` at most. */
+  readonly maxNodes?: number;
 }
 
 /** Envelope segment tags; everything else is document content. */
@@ -207,8 +209,11 @@ class X12Tokenizer {
       }
     | undefined;
   #segments = 0;
-  /** Record tokens produced so far, for the tree contract node limit. */
-  #records = 0;
+  /**
+   * SPEC-Q-183: the most nodes the record tokens so far can add, groups they open included, so
+   * the tree stays within the tree contract node limit (Q-122).
+   */
+  readonly #nodes: NodeBound;
   #pos = 0;
   #stopped = false;
   /** Per-tag counters for envelope node paths (SPEC-Q-175). */
@@ -217,6 +222,7 @@ class X12Tokenizer {
   constructor(input: Uint8Array, grammar: GrammarDocument, limits: X12Limits) {
     this.#maxSegmentBytes = Math.min(limits.maxSegmentBytes ?? Infinity, MAX_X12_SEGMENT_BYTES);
     this.#maxElementLength = Math.min(limits.maxElementLength ?? Infinity, MAX_X12_ELEMENT_LENGTH);
+    this.#nodes = new NodeBound(nodeBounds(grammar.structure ?? []), limits.maxNodes);
     this.#input = input;
     this.#grammar = grammar;
     this.#defs = recordDefs(grammar);
@@ -476,17 +482,21 @@ class X12Tokenizer {
   ): RecordToken | undefined {
     this.#seen.set(segment.tag, (this.#seen.get(segment.tag) ?? 0) + 1);
     if (X12_ENVELOPE_TAGS.has(segment.tag) && !this.#inTree.has(segment.tag)) return undefined;
-    if (this.#records >= MAX_TREE_NODES) {
-      this.#syntax(
-        `The input has more than ${MAX_TREE_NODES} segments`,
-        segment.offset,
-        segment.number,
+    if (!this.#nodes.take(segment.tag)) {
+      this.#report(
+        {
+          code: 'PARSE_STRUCTURE',
+          severity: 'error',
+          message: `Segment ${segment.number}, byte ${segment.offset} makes the tree hold more than ${this.#nodes.max} nodes; the rest is not read`,
+          segment: segment.number,
+          offset: segment.offset,
+        },
+        segment,
         true,
       );
       this.#stopped = true;
       return undefined;
     }
-    this.#records++;
     const defs = this.#defs.get(segment.tag);
     const fields: Record<string, FieldValue> = {};
     values.forEach((text, i) => {
