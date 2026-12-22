@@ -109,3 +109,47 @@ export const ParseSampleMutation = graphql(`
     }
   }
 `);
+
+/** Publishes the saved draft (section 13 `publishGrammar`); the editor then opens it read-only. */
+export const PublishGrammarMutation = graphql(`
+  mutation PublishGrammar($id: ID!) {
+    publishGrammar(id: $id) {
+      grammar {
+        id
+        version
+        status
+      }
+      errors {
+        field
+        code
+        message
+      }
+    }
+  }
+`);
+
+/** Code lists by code, for the reference page's code meanings (section 9). */
+export const ReferenceCodeListsQuery = graphql(`
+  query ReferenceCodeLists {
+    codeLists {
+      id
+      code
+    }
+  }
+`);
+
+export const ReferenceCodeListEntriesQuery = graphql(`
+  query ReferenceCodeListEntries($id: ID!) {
+    codeList(id: $id) {
+      code
+      entries(first: 200) {
+        edges {
+          node {
+            key
+            values
+          }
+        }
+      }
+    }
+  }
+`);
