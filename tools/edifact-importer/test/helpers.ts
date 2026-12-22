@@ -1,8 +1,10 @@
 // Test helpers: the hand-written fixture directory (invented content in the UNECE D.96A file
-// layout), encoded to code page 437, and a ZIP builder.
-import { readFileSync } from 'node:fs';
+// layout), encoded to code page 437 and packed into ZIP archives like the published release.
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { decodeCp437 } from '../src/index.ts';
+import { decodeCp437, RELEASES, type ReleaseConfig } from '../src/index.ts';
 
 const FIXTURES = new URL('./fixtures/d96a/', import.meta.url);
 
@@ -72,4 +74,43 @@ export function buildZip(entries: readonly ZipInput[]): Uint8Array {
   end.writeUInt32LE(directory.length, 12);
   end.writeUInt32LE(offset, 16);
   return new Uint8Array(Buffer.concat([...locals, directory, end]));
+}
+
+/** Archive name to the directory members it holds, as in the D.96A release. */
+export const FIXTURE_ARCHIVES: Record<string, string[]> = {
+  'PART4_D.ZIP': ['D422_D.96A'],
+  'TRCD.ZIP': ['TRCD.96A'],
+  'TRED.ZIP': ['TRED.96A'],
+  'TRMD.ZIP': ['ZZMINI_D.96A', 'ZZTEST_D.96A'],
+  'TRSD.ZIP': ['TRSD.96A'],
+  'UNCL.ZIP': ['UNCL-1.96A'],
+  'UNSL.ZIP': ['UNSL.96A'],
+};
+
+export const config: ReleaseConfig = RELEASES.D96A as ReleaseConfig;
+
+export const tempDir = (prefix: string): string =>
+  mkdtempSync(join(tmpdir(), `spur-wp111-${prefix}-`));
+
+/** Source files of the fixture release, by top-level name; `edit` may change a member's text. */
+export function fixtureSourceBytes(
+  edit: (member: string, text: string) => string = (_, t) => t,
+): Map<string, Uint8Array> {
+  const files = new Map<string, Uint8Array>();
+  for (const [archive, members] of Object.entries(FIXTURE_ARCHIVES)) {
+    files.set(
+      archive,
+      buildZip(members.map((m) => ({ name: m, data: encodeCp437(edit(m, fixtureText(m))) }))),
+    );
+  }
+  files.set('README.TXT', encodeCp437('Invented fixture release.\n'));
+  return files;
+}
+
+/** Writes the fixture release into a new temporary folder and returns it. */
+export function writeFixtureSources(edit?: (member: string, text: string) => string): string {
+  const dir = tempDir('src');
+  mkdirSync(dir, { recursive: true });
+  for (const [name, bytes] of fixtureSourceBytes(edit)) writeFileSync(join(dir, name), bytes);
+  return dir;
 }
