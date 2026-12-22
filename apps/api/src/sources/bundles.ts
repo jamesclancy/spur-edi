@@ -1,29 +1,119 @@
-import { type BundlesRepository, type ConfigBundleRow, type Database, withTenant } from '@spur/db';
-import { newId } from '@spur/domain';
+import { compileTenantConfig, publishTenantConfig } from '@spur/config-compiler';
+import {
+  applyConfigImport,
+  type BundleEntities,
+  type BundleIds,
+  type BundlesRepository,
+  type ConfigBundleRow,
+  type Database,
+  parseBundleEntities,
+  type TenantTx,
+  type TransactionRunner,
+  withTenant,
+} from '@spur/db';
+import { isSpurError, newId } from '@spur/domain';
 import {
   apiError,
   BUNDLE_CONTENT_TYPE,
+  BUNDLE_MAX_BYTES,
+  type BundleManifest,
   type BundlesSource,
   buildBundleArchive,
   bundleExportedAudit,
   bundleKey,
+  bundleTypeOf,
   type ConfigBundleRec,
+  type ConfigChangeRec,
+  configDiff,
+  diffHashOf,
   forbidden,
+  type ImportInvalid,
+  type RunRec,
+  readBundleArchive,
 } from '@spur/graphql';
-import type { BlobStore, Clock } from '@spur/ports';
+import type { BlobStore, Clock, ConfigSnapshots, TrackingStore } from '@spur/ports';
 
 export interface BundlesDeps {
   db: Database;
   bundles: BundlesRepository;
-  blobs: Pick<BlobStore, 'put' | 'presignGet'>;
+  blobs: Pick<BlobStore, 'put' | 'presignGet' | 'get'>;
   clock: Clock;
+  /** Where an applied import publishes the tenant's next config snapshot (WP-012). */
+  snapshots: ConfigSnapshots;
+  /** Where an applied import records its run (Q-076 point 3). */
+  tracking: Pick<TrackingStore, 'createRun' | 'addRunCounts' | 'completeRun'>;
   /** `SPUR_ENV` of this deployment, recorded as the bundle's `source_env`. */
   sourceEnv: string;
+  /** The import's writes, compile check and publish; the real ones unless a test swaps them. */
+  importer?: ConfigImporter;
 }
 
-/** Config import is not implemented on the real stores yet (WP-522 part 2). */
-export const IMPORT_NOT_IMPLEMENTED = 'Config import is not implemented yet; nothing was changed';
-const importNotImplemented = () => apiError('BAD_USER_INPUT', IMPORT_NOT_IMPLEMENTED);
+/** What an import does to the stores besides reading them. */
+export interface ConfigImporter {
+  apply: typeof applyConfigImport;
+  /** Compiles the tenant's configuration as `tx` sees it; throws CONFIG_INVALID. */
+  compile(tx: TenantTx, tenantId: string): Promise<unknown>;
+  /** Publishes the tenant's next config snapshot (WP-012). */
+  publish(tenantId: string): Promise<unknown>;
+}
+
+/** The real importer: repository writes, config compiler and snapshot publish. */
+export function configImporter(
+  deps: Pick<BundlesDeps, 'db' | 'snapshots' | 'clock'>,
+): ConfigImporter {
+  return {
+    apply: applyConfigImport,
+    // The nested transaction of compileTenantConfig is a savepoint of `tx`, so it sees the
+    // import's writes; TenantTx has the `transaction` method TransactionRunner asks for.
+    compile: (tx, tenantId) =>
+      compileTenantConfig(tx as unknown as TransactionRunner, tenantId, deps.clock),
+    publish: (tenantId) =>
+      publishTenantConfig({ db: deps.db, snapshots: deps.snapshots, clock: deps.clock }, tenantId),
+  };
+}
+
+/** The whole target configuration, to diff an import against. */
+const ALL = {
+  all: true,
+  partnerIds: [],
+  channelIds: [],
+  routeIds: [],
+  ruleIds: [],
+  grammarIds: [],
+  mappingIds: [],
+  codeListIds: [],
+};
+
+interface LoadedBundle {
+  manifest: BundleManifest;
+  entities: BundleEntities;
+}
+interface ImportDiff {
+  changes: ConfigChangeRec[];
+  diffHash: string;
+  ids: BundleIds;
+}
+
+/** Thrown to roll back the preview's trial apply. */
+class TrialRollback extends Error {}
+
+/** Catalogue codes that mean the bundle, not the server, is at fault. */
+// SPEC-Q-217 (point 5): bundle faults become `{ invalid }` (BAD_USER_INPUT at preview, a
+// CONFIG_INVALID UserError at apply); anything else stays a server error.
+const isBundleFault = (error: unknown): error is Error =>
+  isSpurError(error) && (error.code === 'CONFIG_INVALID' || error.code === 'GRAMMAR_INVALID');
+
+async function readAll(stream: AsyncIterable<unknown>, limit: number): Promise<Uint8Array | null> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    const bytes = Buffer.from(chunk as Uint8Array);
+    size += bytes.byteLength;
+    if (size > limit) return null;
+    chunks.push(bytes);
+  }
+  return new Uint8Array(Buffer.concat(chunks));
+}
 
 const toBundle = (row: ConfigBundleRow): ConfigBundleRec => ({
   id: row.id,
@@ -41,11 +131,12 @@ const toBundle = (row: ConfigBundleRow): ConfigBundleRec => ({
  */
 export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null): BundlesSource {
   const { db, bundles, blobs, clock } = deps;
-  const tenant = () => {
+  const importer = deps.importer ?? configImporter(deps);
+  const tenant = (): string => {
     if (tenantId === null) throw forbidden('Choose a tenant first');
     return tenantId;
   };
-  return {
+  const source: BundlesSource = {
     list: () => withTenant(db, tenant(), async (tx) => (await bundles.list(tx)).map(toBundle)),
     exportConfig: (scope, createdById, record) =>
       withTenant(db, tenant(), async (tx) => {
@@ -86,12 +177,200 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
       if (row === null) throw apiError('NOT_FOUND', `ConfigBundle ${bundle.id} not found`);
       return blobs.presignGet(row.blobKey, ttlSeconds);
     },
-    // WP-522 part 2 delivers import; until then the real API refuses it and writes nothing.
-    previewImport: async () => {
-      throw importNotImplemented();
+    async previewImport(uploadKey) {
+      tenant();
+      const loaded = await load(uploadKey);
+      if ('invalid' in loaded) return loaded;
+      try {
+        return await withTenant(db, tenant(), async (tx) => {
+          const { changes, diffHash, ids } = await diffIn(tx, loaded);
+          // A trial apply and compile, rolled back, so the preview reports what apply would
+          // refuse (unknown references, invalid settings, a configuration that cannot compile).
+          await tx
+            .transaction(async (trial) => {
+              await applyIn(trial, ids, changes, deps.clock.now());
+              throw new TrialRollback();
+            })
+            .catch((error: unknown) => {
+              if (!(error instanceof TrialRollback)) throw error;
+            });
+          return { diffHash, changes };
+        });
+      } catch (error) {
+        if (isBundleFault(error)) return { invalid: error.message };
+        throw error;
+      }
     },
-    applyImport: async () => {
-      throw importNotImplemented();
+    async applyImport(uploadKey, expectedDiffHash, actorId, record) {
+      tenant();
+      const loaded = await load(uploadKey);
+      if ('invalid' in loaded) return loaded;
+      const runId = newId(deps.clock);
+      const startedAt = deps.clock.now();
+      let applied: number;
+      try {
+        const outcome = await withTenant<{ stale: true } | { applied: number }>(
+          db,
+          tenant(),
+          async (tx) => {
+            await bundles.lockImport(tx, tenant());
+            const { changes, diffHash, ids } = await diffIn(tx, loaded);
+            if (diffHash !== expectedDiffHash) return { stale: true as const };
+            const written = await applyIn(tx, ids, changes, startedAt, actorId);
+            for (const { change, entityId, table } of written) {
+              await record(
+                {
+                  action: 'applyConfigImport',
+                  entityType: table,
+                  entityId,
+                  before: change.before as Record<string, unknown> | null,
+                  after: change.after as Record<string, unknown> | null,
+                },
+                tx,
+              );
+            }
+            await record(importAudit(runId, uploadKey, diffHash, loaded.manifest, changes), tx);
+            return { applied: written.length };
+          },
+        );
+        if ('stale' in outcome) return outcome;
+        applied = outcome.applied;
+      } catch (error) {
+        if (isBundleFault(error)) return { invalid: error.message };
+        throw error;
+      }
+      // WP-502 rule: one snapshot per mutation, after it commits.
+      // SPEC-Q-217 (point 6): one snapshot per mutation, after it commits (the WP-502 rule). A
+      // publish that fails still records the run, as `error`, so the summary audit event names a
+      // run that exists; previewing (now empty) and applying again publishes.
+      let published = true;
+      try {
+        await importer.publish(tenant());
+      } catch {
+        published = false;
+      }
+      const run = await completedRun(runId, startedAt, applied, published ? 'ok' : 'error');
+      return { run, published };
+    },
+  };
+  return source;
+
+  /** Reads and checks the staged bundle; never trusts its content (REQ-SEC-003). */
+  async function load(uploadKey: string): Promise<LoadedBundle | ImportInvalid> {
+    let bytes: Uint8Array | null;
+    try {
+      bytes = await readAll(await blobs.get(uploadKey), BUNDLE_MAX_BYTES);
+    } catch (error) {
+      if (isSpurError(error) && error.code === 'NOT_FOUND') {
+        return { invalid: 'Nothing was uploaded at this key' };
+      }
+      throw error;
+    }
+    if (bytes === null) return { invalid: 'The bundle is too large' };
+    const read = readBundleArchive(bytes);
+    if (!read.ok) return { invalid: read.message };
+    try {
+      return { manifest: read.manifest, entities: parseBundleEntities(read.content) };
+    } catch (error) {
+      if (isBundleFault(error)) return { invalid: error.message };
+      throw error;
+    }
+  }
+
+  async function diffIn(tx: TenantTx, loaded: LoadedBundle): Promise<ImportDiff> {
+    const target = await bundles.readConfig(tx, tenant(), ALL);
+    if (!target.ok) throw new Error('readConfig of the whole tenant reported missing ids');
+    const changes = configDiff(loaded.entities, target.entities, loaded.manifest.scope);
+    return { changes, diffHash: diffHashOf(changes), ids: target.ids };
+  }
+
+  /** Writes the changes and compiles the result, so a configuration that cannot compile fails. */
+  async function applyIn(
+    tx: TenantTx,
+    ids: BundleIds,
+    changes: readonly ConfigChangeRec[],
+    now: Date,
+    actorId = SYSTEM_ACTOR,
+  ) {
+    const byKey = new Map<string, ConfigChangeRec>();
+    const imports = changes.map((change) => {
+      const type = bundleTypeOf(change.entityType);
+      if (type === undefined) throw new Error(`Unknown entity type ${change.entityType}`);
+      byKey.set(`${type}/${change.code}`, change);
+      return {
+        type,
+        code: change.code,
+        action: change.action,
+        after: change.after as Record<string, unknown> | null,
+      };
+    });
+    const written = await importer.apply(tx, tenant(), ids, imports, {
+      actorId,
+      now,
+      newId: () => newId(deps.clock),
+    });
+    await importer.compile(tx, tenant());
+    return written.map((w) => ({
+      change: byKey.get(`${w.type}/${w.code}`) as ConfigChangeRec,
+      entityId: w.entityId,
+      table: w.table,
+    }));
+  }
+
+  /** The import's run, created and completed at once (Q-076 point 3). */
+  async function completedRun(
+    runId: string,
+    startedAt: Date,
+    applied: number,
+    status: 'ok' | 'error',
+  ): Promise<RunRec> {
+    await deps.tracking.createRun(tenant(), {
+      id: runId,
+      trigger: 'manual',
+      startedAt: startedAt.toISOString(),
+    });
+    await deps.tracking.addRunCounts(tenant(), runId, 0, { ok: applied });
+    const run = await deps.tracking.completeRun(tenant(), runId, {
+      status,
+      endedAt: deps.clock.now().toISOString(),
+    });
+    return {
+      id: run.id,
+      trigger: run.trigger,
+      status: run.status,
+      routeId: null,
+      startedAt: run.startedAt,
+      endedAt: run.endedAt ?? null,
+      counts: { pending: 0, ok: applied, error: 0 },
+    };
+  }
+}
+
+/** Created-by of mapping versions in the preview's trial apply, which is always rolled back. */
+const SYSTEM_ACTOR = '00000000-0000-0000-0000-000000000000';
+
+/** The summary audit entry of an applied import (REQ-API-008): never the bundle content. */
+function importAudit(
+  runId: string,
+  uploadKey: string,
+  diffHash: string,
+  manifest: BundleManifest,
+  changes: readonly ConfigChangeRec[],
+) {
+  const counts = { create: 0, update: 0, delete: 0 };
+  for (const change of changes) counts[change.action] += 1;
+  return {
+    action: 'applyConfigImport',
+    entityType: 'run',
+    entityId: runId,
+    after: {
+      uploadKey,
+      diffHash,
+      bundleId: manifest.bundleId,
+      sourceTenant: manifest.sourceTenant,
+      sourceEnv: manifest.sourceEnv,
+      scope: manifest.scope,
+      changes: counts,
     },
   };
 }

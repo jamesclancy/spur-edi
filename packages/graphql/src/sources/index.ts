@@ -186,16 +186,30 @@ export interface BundlesSource {
   exportConfig(scope: ExportScope, createdById: string, record: RecordAudit): Promise<ExportResult>;
   /** A GET URL for the bundle's archive, presigned for `ttlSeconds`. */
   downloadUrl(bundle: ConfigBundleRec, ttlSeconds: number): Promise<string>;
-  /** The diff that importing the staged bundle would apply (`previewConfigImport`). */
-  previewImport(uploadKey: string): Promise<ConfigDiffRec>;
   /**
-   * Applies the staged bundle when its diff still hashes to `expectedDiffHash` and returns the
-   * completed run (Q-076 point 3); `stale` when the diff changed since the preview.
+   * The diff that importing the staged bundle at `uploadKey` would apply
+   * (`previewConfigImport`), or why the bundle cannot be imported. The key has been checked
+   * against the tenant and purpose (`resolveUploadKey`).
+   */
+  previewImport(uploadKey: string): Promise<ConfigDiffRec | ImportInvalid>;
+  /**
+   * Recomputes the diff and, when it still hashes to `expectedDiffHash`, applies it in one
+   * tenant transaction, audits it through `record`, publishes one config snapshot and returns
+   * the completed run (Q-076 point 3). `stale` when the diff changed since the preview.
+   * `published` is false when the import committed but its snapshot publish failed; the run is
+   * then completed as `error` (SPEC-Q-217).
    */
   applyImport(
     uploadKey: string,
     expectedDiffHash: string,
-  ): Promise<{ run: RunRec } | { stale: true }>;
+    actorId: string,
+    record: RecordAudit,
+  ): Promise<{ run: RunRec; published: boolean } | { stale: true } | ImportInvalid>;
+}
+
+/** A staged bundle that cannot be imported, and why (no payload content in the message). */
+export interface ImportInvalid {
+  invalid: string;
 }
 
 /** Upload staging (REQ-API-005, Q-073). */

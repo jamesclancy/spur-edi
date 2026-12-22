@@ -6,7 +6,7 @@ import {
   type Database,
 } from '@spur/db';
 import type { Principal, Sources } from '@spur/graphql';
-import type { BlobStore, Clock, TrackingStore } from '@spur/ports';
+import type { BlobStore, Clock, ConfigSnapshots, TrackingStore } from '@spur/ports';
 import { databaseAdminSource } from './admin.ts';
 import { databaseBundlesSource } from './bundles.ts';
 import { trackingCountersSource } from './counters.ts';
@@ -18,8 +18,13 @@ import { trackingCountersSource } from './counters.ts';
  */
 export function realSources(deps: {
   db: Database;
-  tracking: Pick<TrackingStore, 'listCounters' | 'getCounter' | 'resetCounter'>;
-  blobs: Pick<BlobStore, 'put' | 'presignGet'>;
+  tracking: Pick<
+    TrackingStore,
+    'listCounters' | 'getCounter' | 'resetCounter' | 'createRun' | 'addRunCounts' | 'completeRun'
+  >;
+  blobs: Pick<BlobStore, 'put' | 'presignGet' | 'get'>;
+  /** Config snapshots an applied import publishes to (WP-012). */
+  snapshots: ConfigSnapshots;
   clock: Clock;
   /** `SPUR_ENV`, recorded on exported bundles; `local` when absent. */
   sourceEnv?: string;
@@ -35,6 +40,8 @@ export function realSources(deps: {
     bundles: createBundlesRepository(),
     blobs: deps.blobs,
     clock: deps.clock,
+    snapshots: deps.snapshots,
+    tracking: deps.tracking,
     sourceEnv: deps.sourceEnv ?? 'local',
   };
   return (principal) => ({

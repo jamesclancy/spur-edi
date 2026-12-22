@@ -16,6 +16,7 @@
     "@graphql-yoga/plugin-persisted-operations": "catalog:",
     "@spur/adapters-local": "workspace:*",
     "@spur/channels": "workspace:*",
+    "@spur/config-compiler": "workspace:*",
     "@spur/db": "workspace:*",
     "@spur/domain": "workspace:*",
     "@spur/graphql": "workspace:*",

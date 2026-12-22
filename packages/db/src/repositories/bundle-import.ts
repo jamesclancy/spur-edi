@@ -1,0 +1,822 @@
+import { createHash } from 'node:crypto';
+import {
+  channelTypeSchema,
+  directionSchema,
+  editypeSchema,
+  SpurError,
+  unknownPartnerPolicySchema,
+} from '@spur/domain';
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import {
+  channel,
+  codeList,
+  codeListEntry,
+  envelopeProfile,
+  GRAMMAR_STATUSES,
+  grammar,
+  mapping,
+  mappingVersion,
+  partner,
+  partnerGroup,
+  partnerGroupMember,
+  partnerIdentifier,
+  ROUTE_MODES,
+  route,
+  routeInbound,
+  routeOutbound,
+  translationRule,
+} from '../../schema/index.ts';
+import { insertValidated, updateValidated } from '../jsonb.ts';
+import type { TenantTx } from '../tenant.ts';
+import {
+  BUNDLE_ENTITY_TYPES,
+  type BundleEntities,
+  type BundleEntityType,
+  type BundleIds,
+  settingsImage,
+  withStoredSecrets,
+} from './bundles.ts';
+
+// Config bundle import (WP-522 part 2, Q-076): the entity schemas of an uploaded bundle and the
+// writes of an import diff. Every call runs in the caller's `withTenant` transaction, so
+// row-level security keeps it to that tenant (REQ-SEC-001).
+
+// Every field with a database rule is checked here, so bundle content never reaches Postgres
+// as a CHECK, range or uniqueness violation (Q-217 point 5).
+const text = z.string().refine((v) => !v.includes('\u0000'), 'Text must not contain NUL');
+const nullableText = text.nullable();
+const json = z
+  .unknown()
+  .refine((v) => !(JSON.stringify(v) ?? '').includes('\\u0000'), 'JSON must not contain NUL');
+const code = text.pipe(z.string().min(1));
+/** A Postgres `integer`. */
+const int = z.number().int().min(-2147483648).max(2147483647);
+const editype = editypeSchema;
+const unique =
+  <T>(key: (item: T) => string, what: string) =>
+  (items: T[], ctx: z.RefinementCtx) => {
+    const seen = new Set<string>();
+    for (const item of items) {
+      const k = key(item);
+      if (seen.has(k)) ctx.addIssue({ code: 'custom', message: `Repeated ${what} ${k}` });
+      seen.add(k);
+    }
+  };
+
+const partnerSchema = z.strictObject({
+  code,
+  name: text,
+  isSelf: z.boolean(),
+  active: z.boolean(),
+  ackSlaMinutes: int,
+  attributes: json,
+  identifiers: z
+    .array(z.strictObject({ standard: text, qualifier: text, value: text }))
+    .superRefine(unique((i) => `${i.standard}/${i.qualifier}/${i.value}`, 'identifier')),
+});
+const partnerGroupSchema = z.strictObject({
+  code,
+  name: text,
+  members: z.array(text).superRefine(unique((m) => m, 'member')),
+});
+const envelopeProfileSchema = z.strictObject({
+  code,
+  partner: nullableText,
+  editype,
+  settings: json,
+});
+const channelSchema = z.strictObject({
+  code,
+  name: text,
+  direction: directionSchema,
+  type: channelTypeSchema,
+  settings: json,
+  scheduleCron: nullableText,
+  timezone: text,
+  filenameTemplate: nullableText,
+  archive: z.boolean(),
+  active: z.boolean(),
+});
+const routeSchema = z.strictObject({
+  code,
+  name: text,
+  mode: z.enum(ROUTE_MODES),
+  active: z.boolean(),
+  settings: json,
+  inbound: z.array(
+    z.strictObject({
+      seq: int,
+      channel: text,
+      editype,
+      messageType: nullableText,
+      fixedFromPartner: nullableText,
+      fixedToPartner: nullableText,
+      unknownPartnerPolicy: unknownPartnerPolicySchema,
+    }),
+  ),
+  outbound: z.array(
+    z.strictObject({
+      seq: int,
+      channel: text,
+      editype: editype.nullable(),
+      messageType: nullableText,
+      toPartner: nullableText,
+      toGroup: nullableText,
+      testIndicator: nullableText,
+      envelopeProfile: nullableText,
+      mergePolicy: json,
+    }),
+  ),
+});
+const ruleSchema = z.strictObject({
+  code,
+  fromEditype: editype,
+  fromMessageType: text,
+  alt: text,
+  fromPartner: nullableText,
+  fromGroup: nullableText,
+  toPartner: nullableText,
+  toGroup: nullableText,
+  mapping: text,
+  pinnedVersion: int.nullable(),
+  priority: int,
+  active: z.boolean(),
+});
+const grammarRefSchema = z.strictObject({
+  shared: z.boolean(),
+  editype,
+  messageType: text,
+  version: int,
+});
+const grammarSchema = z.strictObject({
+  code,
+  editype,
+  messageType: text,
+  version: int,
+  status: z.enum(GRAMMAR_STATUSES),
+  extends: grammarRefSchema.nullable(),
+  body: json,
+  checksum: text,
+});
+const versionSchema = z.strictObject({
+  version: int.positive(),
+  source: text,
+  compiledJs: nullableText,
+  sourceMap: nullableText,
+  sdkVersion: text,
+  sourceHash: text,
+  notes: nullableText,
+});
+const mappingSchema = z.strictObject({
+  code,
+  name: text,
+  fromEditype: editype,
+  fromMessageType: text,
+  toEditype: editype,
+  toMessageType: text,
+  currentVersion: int.nullable(),
+  versions: z.array(versionSchema).superRefine(unique((v) => String(v.version), 'version')),
+  // Metadata only; never imported (SPEC-Q-217).
+  testCases: z.array(z.strictObject({ name: text, ctxFixture: json })).optional(),
+});
+const codeListSchema = z.strictObject({
+  code,
+  name: text,
+  columns: z.array(text),
+  entries: z
+    .array(z.strictObject({ key: text, values: json }))
+    .superRefine(unique((e) => e.key, 'entry key')),
+});
+
+const ENTITY_SCHEMAS = {
+  partners: partnerSchema,
+  partnerGroups: partnerGroupSchema,
+  envelopeProfiles: envelopeProfileSchema,
+  channels: channelSchema,
+  routes: routeSchema,
+  rules: ruleSchema,
+  grammars: grammarSchema,
+  mappings: mappingSchema,
+  codeLists: codeListSchema,
+} satisfies Record<BundleEntityType, z.ZodType>;
+
+/** A derived code (SPEC-Q-215) without its `~n` suffix. */
+const baseCode = (c: string) => c.replace(/~\d+$/, '');
+const star = (c: string | null) => c ?? '*';
+
+/** The natural key each derived code must equal, so a re-export gives the same code. */
+const derivedCode: Partial<Record<BundleEntityType, (e: Record<string, unknown>) => string>> = {
+  // SPEC-Q-215: envelope profiles, rules and grammars are keyed by their natural key.
+  envelopeProfiles: (e) => `${star(e.partner as string | null)}/${e.editype as string}`,
+  rules: (e) =>
+    [e.fromEditype, e.fromMessageType, e.alt, e.fromPartner, e.fromGroup, e.toPartner, e.toGroup]
+      .map((v) => star(v as string | null))
+      .join('/'),
+  grammars: (e) => `${e.editype as string}/${e.messageType as string}/${e.version as number}`,
+};
+
+/**
+ * Checks every entity of an uploaded bundle against the export shape (strict: an unknown field,
+ * such as a `secretRef`, is refused) and its derived code. Settings lose any secret key, so an
+ * import never takes a secret from a bundle (REQ-SEC-003). Throws CONFIG_INVALID.
+ */
+export function parseBundleEntities(content: Record<BundleEntityType, unknown>): BundleEntities {
+  const out = {} as BundleEntities;
+  for (const type of BUNDLE_ENTITY_TYPES) {
+    const parsed = z.array(ENTITY_SCHEMAS[type]).safeParse(content[type]);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const path = issue?.path.map(String) ?? [];
+      throw new SpurError(
+        'CONFIG_INVALID',
+        `Invalid ${type} entry in the bundle at ${path.join('.')}: ${issue?.message ?? 'invalid'}`,
+        { details: { type, path } },
+      );
+    }
+    const entities = parsed.data.map((entity) => {
+      const e = entity as Record<string, unknown> & { code: string };
+      const derive = derivedCode[type];
+      const base = type === 'grammars' ? e.code : baseCode(e.code);
+      if (derive !== undefined && derive(e) !== base) {
+        throw new SpurError('CONFIG_INVALID', `${type} entry ${e.code} has the wrong code`);
+      }
+      if (type === 'mappings') checkSourceHashes(e as z.infer<typeof mappingSchema>);
+      return cleanSecrets(type, e);
+    });
+    out[type] = entities;
+  }
+  // `partner_identifier` is unique per tenant: no two bundle partners may share one.
+  const owners = new Map<string, string>();
+  for (const p of out.partners as z.infer<typeof partnerSchema>[]) {
+    for (const key of p.identifiers.map(identifierKey)) {
+      const other = owners.get(key);
+      if (other !== undefined) {
+        throw new SpurError(
+          'CONFIG_INVALID',
+          `partners ${p.code} and ${other} share the identifier ${key}`,
+        );
+      }
+      owners.set(key, p.code);
+    }
+  }
+  return out;
+}
+
+const identifierKey = (i: { standard: string; qualifier: string; value: string }) =>
+  `${i.standard}/${i.qualifier}/${i.value}`;
+
+/**
+ * REQ-SCR-001: a published version's `sourceHash` must be the SHA-256 of its `source`, so the
+ * source the preview shows is the one the version claims. `compiledJs` is taken from the bundle
+ * until the script compiler exists; then import recompiles it.
+ */
+// SPEC-Q-217 (point 8): compiled scripts are taken from the bundle until the compiler lands.
+function checkSourceHashes(m: z.infer<typeof mappingSchema>) {
+  for (const v of m.versions) {
+    if (createHash('sha256').update(v.source).digest('hex') !== v.sourceHash) {
+      throw new SpurError(
+        'CONFIG_INVALID',
+        `mappings ${m.code} version ${v.version} has a sourceHash that is not the SHA-256 of its source`,
+      );
+    }
+  }
+}
+
+function cleanSecrets(type: BundleEntityType, e: Record<string, unknown> & { code: string }) {
+  if (type === 'channels' || type === 'envelopeProfiles') {
+    return { ...e, settings: settingsImage(e.settings) };
+  }
+  if (type === 'routes') {
+    const r = e as z.infer<typeof routeSchema>;
+    return {
+      ...r,
+      settings: settingsImage(r.settings),
+      outbound: r.outbound.map((l) => ({ ...l, mergePolicy: settingsImage(l.mergePolicy) })),
+    };
+  }
+  return e;
+}
+
+/** One change of an import diff, as the repository applies it. */
+export interface ImportChange {
+  type: BundleEntityType;
+  code: string;
+  action: 'create' | 'update' | 'delete';
+  /** The entity as it is after the import; null for a delete. */
+  after: Record<string, unknown> | null;
+}
+
+/** An applied change and the row it wrote, for the audit log. */
+export interface AppliedChange extends ImportChange {
+  table: string;
+  entityId: string;
+}
+
+export interface ApplyOptions {
+  /** The importing user, recorded as `created_by` of imported mapping versions. */
+  actorId: string;
+  now: Date;
+  newId: () => string;
+}
+
+const TABLES: Record<BundleEntityType, string> = {
+  partners: 'partner',
+  partnerGroups: 'partner_group',
+  envelopeProfiles: 'envelope_profile',
+  channels: 'channel',
+  routes: 'route',
+  rules: 'translation_rule',
+  grammars: 'grammar',
+  mappings: 'mapping',
+  codeLists: 'code_list',
+};
+
+/** Write order: every entity after the ones it references. */
+const APPLY_ORDER: readonly BundleEntityType[] = [
+  'partners',
+  'partnerGroups',
+  'envelopeProfiles',
+  'channels',
+  'grammars',
+  'codeLists',
+  'mappings',
+  'rules',
+  'routes',
+];
+
+const unknownRef = (owner: string, kind: string, ref: string): never => {
+  throw new SpurError(
+    'CONFIG_INVALID',
+    `${owner} names ${kind} ${ref}, which is neither in the bundle nor in this tenant`,
+  );
+};
+
+/**
+ * Applies an import diff in the caller's tenant transaction (Q-076 point 2). Entities are
+ * matched by code through `ids` (from `readConfig`); references are resolved by code after
+ * earlier writes. A delete sets `active = false` (Q-074). Channel secrets and settings
+ * secret keys stay as the target has them. Throws CONFIG_INVALID for a reference that resolves
+ * nowhere or a mapping version number held by a draft; the caller's transaction then rolls back.
+ */
+export async function applyConfigImport(
+  tx: TenantTx,
+  tenantId: string,
+  ids: BundleIds,
+  changes: readonly ImportChange[],
+  options: ApplyOptions,
+): Promise<AppliedChange[]> {
+  const t = tenantId.toLowerCase();
+  const applied: AppliedChange[] = [];
+  const idOf = (type: BundleEntityType, c: string) => ids[type].get(c);
+  const ref = (type: BundleEntityType, owner: string, kind: string, c: string | null) => {
+    if (c === null) return null;
+    return idOf(type, c) ?? unknownRef(owner, kind, c);
+  };
+  // One query at a time: the transaction holds a single connection.
+  const versionRows = await tx
+    .select({
+      id: mappingVersion.id,
+      mappingId: mappingVersion.mappingId,
+      version: mappingVersion.version,
+      status: mappingVersion.status,
+    })
+    .from(mappingVersion);
+  const grammarRows = await tx
+    .select({
+      id: grammar.id,
+      tenantId: grammar.tenantId,
+      editype: grammar.editype,
+      messageType: grammar.messageType,
+      version: grammar.version,
+    })
+    .from(grammar);
+
+  const ordered = APPLY_ORDER.flatMap((type) => changes.filter((c) => c.type === type));
+  const pendingExtends: { id: string; code: string; ref: z.infer<typeof grammarRefSchema> }[] = [];
+
+  for (const change of ordered) {
+    const { type, code: c } = change;
+    const owner = `${type} ${c}`;
+    let id = idOf(type, c);
+    if (change.action === 'delete') {
+      if (id === undefined) continue;
+      await deactivate(tx, type, id);
+      applied.push({ ...change, table: TABLES[type], entityId: id });
+      continue;
+    }
+    const isNew = id === undefined;
+    if (id === undefined) {
+      id = options.newId();
+      ids[type].set(c, id);
+    }
+    const after = change.after ?? {};
+    try {
+      switch (type) {
+        case 'partners': {
+          const p = partnerSchema.parse(after);
+          const row = {
+            code: p.code,
+            name: p.name,
+            isSelf: p.isSelf,
+            active: p.active,
+            ackSlaMinutes: p.ackSlaMinutes,
+            attributes: p.attributes,
+          };
+          if (isNew) await insertValidated(tx, partner, { id, tenantId: t, ...row });
+          else {
+            await updateValidated(tx, partner, row, eq(partner.id, id));
+            await tx.delete(partnerIdentifier).where(eq(partnerIdentifier.partnerId, id));
+          }
+          break;
+        }
+        case 'partnerGroups': {
+          const g = partnerGroupSchema.parse(after);
+          const row = { code: baseCode(g.code), name: g.name };
+          if (isNew) await tx.insert(partnerGroup).values({ id, tenantId: t, ...row });
+          else {
+            await tx.update(partnerGroup).set(row).where(eq(partnerGroup.id, id));
+            await tx.delete(partnerGroupMember).where(eq(partnerGroupMember.groupId, id));
+          }
+          const members = g.members.map((m) => ref('partners', owner, 'partner', m) as string);
+          if (members.length > 0) {
+            await tx
+              .insert(partnerGroupMember)
+              .values(members.map((partnerId) => ({ tenantId: t, groupId: id, partnerId })));
+          }
+          break;
+        }
+        case 'envelopeProfiles': {
+          const e = envelopeProfileSchema.parse(after);
+          const partnerId = ref('partners', owner, 'partner', e.partner);
+          if (isNew) {
+            await insertValidated(tx, envelopeProfile, {
+              id,
+              tenantId: t,
+              partnerId,
+              editype: e.editype,
+              settings: e.settings,
+            });
+          } else {
+            const [stored] = await tx
+              .select({ settings: envelopeProfile.settings })
+              .from(envelopeProfile)
+              .where(eq(envelopeProfile.id, id));
+            await updateValidated(
+              tx,
+              envelopeProfile,
+              {
+                partnerId,
+                editype: e.editype,
+                settings: withStoredSecrets(e.settings, stored?.settings),
+              },
+              eq(envelopeProfile.id, id),
+            );
+          }
+          break;
+        }
+        case 'channels': {
+          const { code: chCode, ...rest } = channelSchema.parse(after);
+          if (isNew) {
+            // REQ-SEC-003: a new channel has no secret until one is set in this tenant.
+            await insertValidated(tx, channel, { id, tenantId: t, code: chCode, ...rest });
+          } else {
+            const [stored] = await tx
+              .select({ settings: channel.settings })
+              .from(channel)
+              .where(eq(channel.id, id));
+            // `secret_ref` is never written: the target keeps its own (Q-076 point 1).
+            await updateValidated(
+              tx,
+              channel,
+              {
+                code: chCode,
+                ...rest,
+                settings: withStoredSecrets(rest.settings, stored?.settings),
+              },
+              eq(channel.id, id),
+            );
+          }
+          break;
+        }
+        case 'grammars': {
+          const g = grammarSchema.parse(after);
+          const row = {
+            editype: g.editype,
+            messageType: g.messageType,
+            version: g.version,
+            status: g.status,
+            body: g.body,
+            checksum: g.checksum,
+            extendsId: null,
+          };
+          if (isNew) {
+            await insertValidated(tx, grammar, { id, tenantId: t, ...row });
+            grammarRows.push({ id, tenantId: t, ...row });
+          } else await updateValidated(tx, grammar, row, eq(grammar.id, id));
+          if (g.extends !== null) pendingExtends.push({ id, code: c, ref: g.extends });
+          break;
+        }
+        case 'codeLists': {
+          const l = codeListSchema.parse(after);
+          const row = { code: l.code, name: l.name, columns: l.columns, updatedAt: options.now };
+          if (isNew) await tx.insert(codeList).values({ id, tenantId: t, ...row });
+          else {
+            await tx.update(codeList).set(row).where(eq(codeList.id, id));
+            await tx.delete(codeListEntry).where(eq(codeListEntry.listId, id));
+          }
+          if (l.entries.length > 0) {
+            await insertValidated(
+              tx,
+              codeListEntry,
+              l.entries.map((e) => ({ tenantId: t, listId: id, key: e.key, values: e.values })),
+            );
+          }
+          break;
+        }
+        case 'mappings': {
+          const m = mappingSchema.parse(after);
+          const row = {
+            code: m.code,
+            name: m.name,
+            fromEditype: m.fromEditype,
+            fromMessageType: m.fromMessageType,
+            toEditype: m.toEditype,
+            toMessageType: m.toMessageType,
+          };
+          if (isNew) await tx.insert(mapping).values({ id, tenantId: t, ...row });
+          else await tx.update(mapping).set(row).where(eq(mapping.id, id));
+          const mappingId = id;
+          for (const v of m.versions) {
+            const have = versionRows.find(
+              (r) => r.mappingId === mappingId && r.version === v.version,
+            );
+            // SPEC-Q-217 (point 2): add missing published versions; never change or replace one.
+            if (have?.status === 'published') continue;
+            if (have !== undefined) {
+              throw new SpurError(
+                'CONFIG_INVALID',
+                `${owner} version ${v.version} is a ${have.status} version in this tenant`,
+              );
+            }
+            const versionId = options.newId();
+            await tx.insert(mappingVersion).values({
+              id: versionId,
+              tenantId: t,
+              mappingId,
+              ...v,
+              status: 'published',
+              createdBy: options.actorId,
+              createdAt: options.now,
+            });
+            versionRows.push({ id: versionId, mappingId, version: v.version, status: 'published' });
+          }
+          const current =
+            m.currentVersion === null
+              ? null
+              : versionRows.find(
+                  (r) =>
+                    r.mappingId === mappingId &&
+                    r.version === m.currentVersion &&
+                    r.status === 'published',
+                )?.id;
+          if (current === undefined) unknownRef(owner, 'version', String(m.currentVersion));
+          await tx
+            .update(mapping)
+            .set({ currentVersionId: current ?? null })
+            .where(eq(mapping.id, mappingId));
+          break;
+        }
+        case 'rules': {
+          const r = ruleSchema.parse(after);
+          const mappingId = ref('mappings', owner, 'mapping', r.mapping) as string;
+          const pinned =
+            r.pinnedVersion === null
+              ? null
+              : (versionRows.find(
+                  (v) =>
+                    v.mappingId === mappingId &&
+                    v.version === r.pinnedVersion &&
+                    v.status === 'published',
+                )?.id ?? unknownRef(owner, 'mapping version', `${r.mapping}/${r.pinnedVersion}`));
+          const row = {
+            fromEditype: r.fromEditype,
+            fromMessageType: r.fromMessageType,
+            alt: r.alt,
+            fromPartnerId: ref('partners', owner, 'partner', r.fromPartner),
+            fromGroupId: ref('partnerGroups', owner, 'partner group', r.fromGroup),
+            toPartnerId: ref('partners', owner, 'partner', r.toPartner),
+            toGroupId: ref('partnerGroups', owner, 'partner group', r.toGroup),
+            mappingId,
+            pinnedVersionId: pinned,
+            priority: r.priority,
+            active: r.active,
+          };
+          if (isNew) await tx.insert(translationRule).values({ id, tenantId: t, ...row });
+          else await tx.update(translationRule).set(row).where(eq(translationRule.id, id));
+          break;
+        }
+        case 'routes': {
+          const r = routeSchema.parse(after);
+          if (isNew) {
+            await insertValidated(tx, route, {
+              id,
+              tenantId: t,
+              code: r.code,
+              name: r.name,
+              mode: r.mode,
+              active: r.active,
+              settings: r.settings,
+            });
+          } else {
+            const [stored] = await tx
+              .select({ settings: route.settings })
+              .from(route)
+              .where(eq(route.id, id));
+            await updateValidated(
+              tx,
+              route,
+              {
+                code: r.code,
+                name: r.name,
+                mode: r.mode,
+                active: r.active,
+                settings: withStoredSecrets(r.settings, stored?.settings),
+              },
+              eq(route.id, id),
+            );
+          }
+          await writeLegs(tx, t, id, r, owner, ref, options, !isNew);
+          break;
+        }
+      }
+    } catch (error) {
+      throw withOwner(owner, error);
+    }
+    applied.push({ ...change, table: TABLES[type], entityId: id });
+  }
+
+  // Partner identifiers after every partner is written: one may move between partners. An
+  // identifier still held by a partner the import does not write (one deactivated, or left out
+  // of a selected bundle) is refused before Postgres sees it (Q-217 point 5).
+  const written = ordered.filter((x) => x.type === 'partners' && x.action !== 'delete');
+  const writtenIds = new Set(written.map((x) => ids.partners.get(x.code)));
+  const codeOfPartner = new Map([...ids.partners].map(([c, pid]) => [pid, c]));
+  const kept = new Map<string, string>();
+  if (written.length > 0) {
+    const stored = await tx
+      .select({
+        partnerId: partnerIdentifier.partnerId,
+        standard: partnerIdentifier.standard,
+        qualifier: partnerIdentifier.qualifier,
+        value: partnerIdentifier.value,
+      })
+      .from(partnerIdentifier);
+    for (const row of stored) {
+      if (!writtenIds.has(row.partnerId)) kept.set(identifierKey(row), row.partnerId);
+    }
+  }
+  for (const change of written) {
+    const p = partnerSchema.parse(change.after);
+    const partnerId = ids.partners.get(change.code) as string;
+    for (const key of p.identifiers.map(identifierKey)) {
+      const holder = kept.get(key);
+      if (holder !== undefined) {
+        throw new SpurError(
+          'CONFIG_INVALID',
+          `partners ${change.code}: identifier ${key} belongs to partner ${codeOfPartner.get(holder) ?? holder} in this tenant`,
+        );
+      }
+    }
+    if (p.identifiers.length > 0) {
+      try {
+        await tx
+          .insert(partnerIdentifier)
+          .values(
+            p.identifiers.map((x) => ({ id: options.newId(), tenantId: t, partnerId, ...x })),
+          );
+      } catch (error) {
+        throw withOwner(`partners ${change.code}`, error);
+      }
+    }
+  }
+  // Grammar `extends` after every grammar exists (one may extend another of the bundle).
+  for (const { id, code: c, ref: g } of pendingExtends) {
+    const target = grammarRows.find(
+      (r) =>
+        (g.shared ? r.tenantId === null : r.tenantId === t) &&
+        r.editype === g.editype &&
+        r.messageType === g.messageType &&
+        r.version === g.version,
+    );
+    if (target === undefined) {
+      unknownRef(`grammars ${c}`, 'grammar', `${g.editype}/${g.messageType}/${g.version}`);
+    }
+    await tx
+      .update(grammar)
+      .set({ extendsId: target?.id ?? null })
+      .where(eq(grammar.id, id));
+  }
+  return applied;
+}
+
+/** A write error that names the bundle entity it came from (no payload content). */
+function withOwner(owner: string, error: unknown): unknown {
+  const sqlState = sqlStateOf(error);
+  if (sqlState !== undefined && /^2[23]/.test(sqlState)) {
+    // A data or integrity rule the checks above missed: still the bundle's fault, never INTERNAL.
+    return new SpurError('CONFIG_INVALID', `${owner}: the value breaks a database rule`, {
+      details: { sqlState },
+      cause: error,
+    });
+  }
+  if (!(error instanceof SpurError) || error.code !== 'CONFIG_INVALID') return error;
+  if (error.message.startsWith(owner)) return error;
+  return new SpurError('CONFIG_INVALID', `${owner}: ${error.message}`, {
+    details: error.details,
+    cause: error,
+  });
+}
+
+/** The SQLSTATE of a Postgres error, also when a driver wrapper holds it as `cause`. */
+function sqlStateOf(error: unknown): string | undefined {
+  for (let e = error, depth = 0; e !== null && typeof e === 'object' && depth < 5; depth++) {
+    const state = (e as { code?: unknown }).code;
+    if (typeof state === 'string' && /^[0-9A-Z]{5}$/.test(state)) return state;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
+async function deactivate(tx: TenantTx, type: BundleEntityType, id: string) {
+  if (type === 'partners')
+    await tx.update(partner).set({ active: false }).where(eq(partner.id, id));
+  else if (type === 'channels') {
+    await tx.update(channel).set({ active: false }).where(eq(channel.id, id));
+  } else if (type === 'routes') {
+    await tx.update(route).set({ active: false }).where(eq(route.id, id));
+  } else if (type === 'rules') {
+    await tx.update(translationRule).set({ active: false }).where(eq(translationRule.id, id));
+  } else {
+    throw new SpurError('INTERNAL', `A ${type} entity cannot be deleted by an import`);
+  }
+}
+
+async function writeLegs(
+  tx: TenantTx,
+  t: string,
+  routeId: string,
+  r: z.infer<typeof routeSchema>,
+  owner: string,
+  ref: (type: BundleEntityType, owner: string, kind: string, c: string | null) => string | null,
+  options: ApplyOptions,
+  replace: boolean,
+) {
+  // A replaced outbound leg keeps the secret keys of the stored leg with the same `seq`.
+  const storedPolicy = new Map<number, unknown>();
+  if (replace) {
+    const stored = await tx
+      .select({ seq: routeOutbound.seq, mergePolicy: routeOutbound.mergePolicy })
+      .from(routeOutbound)
+      .where(eq(routeOutbound.routeId, routeId));
+    for (const leg of stored) storedPolicy.set(leg.seq, leg.mergePolicy);
+    await tx.delete(routeInbound).where(eq(routeInbound.routeId, routeId));
+    await tx.delete(routeOutbound).where(eq(routeOutbound.routeId, routeId));
+  }
+  if (r.inbound.length > 0) {
+    await tx.insert(routeInbound).values(
+      r.inbound.map((l) => ({
+        id: options.newId(),
+        tenantId: t,
+        routeId,
+        seq: l.seq,
+        channelId: ref('channels', owner, 'channel', l.channel) as string,
+        editype: l.editype,
+        messageType: l.messageType,
+        fixedFromPartnerId: ref('partners', owner, 'partner', l.fixedFromPartner),
+        fixedToPartnerId: ref('partners', owner, 'partner', l.fixedToPartner),
+        unknownPartnerPolicy: l.unknownPartnerPolicy,
+      })),
+    );
+  }
+  if (r.outbound.length > 0) {
+    await insertValidated(
+      tx,
+      routeOutbound,
+      r.outbound.map((l) => ({
+        id: options.newId(),
+        tenantId: t,
+        routeId,
+        seq: l.seq,
+        channelId: ref('channels', owner, 'channel', l.channel) as string,
+        editype: l.editype,
+        messageType: l.messageType,
+        toPartnerId: ref('partners', owner, 'partner', l.toPartner),
+        toGroupId: ref('partnerGroups', owner, 'partner group', l.toGroup),
+        testIndicator: l.testIndicator,
+        envelopeProfileId: ref('envelopeProfiles', owner, 'envelope profile', l.envelopeProfile),
+        mergePolicy: withStoredSecrets(l.mergePolicy, storedPolicy.get(l.seq)),
+      })),
+    );
+  }
+}

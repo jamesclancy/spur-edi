@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { type ZipOptions, zipSync } from 'fflate';
+import { SpurError } from '@spur/domain';
+import { unzipSync, type ZipOptions, zipSync } from 'fflate';
 import { z } from 'zod';
 import type { AuditEntry } from './audit.ts';
-import type { ConfigBundleRec, ConfigDiffRec } from './records.ts';
+import type { ConfigBundleRec, ConfigChangeRec, ConfigDiffRec } from './records.ts';
 
 // Config bundle archive (WP-522, Q-076 point 1): a zip with `manifest.json` and one canonical JSON
 // file per entity type. Shared by every BundlesSource, so the mock and the Postgres sources
@@ -139,7 +140,7 @@ export function bundleDownloadAudit(bundle: ConfigBundleRec): AuditEntry {
 
 /**
  * The mock world's import preview (`pnpm api:mock`): the same fixed change for every upload key.
- * The real sources reject import until WP-522 part 2 lands.
+ * The Postgres source reads and applies the real bundle.
  */
 export function mockImportPreview(uploadKey: string): ConfigDiffRec {
   const changes: ConfigDiffRec['changes'] = [
@@ -154,3 +155,214 @@ export function mockImportPreview(uploadKey: string): ConfigDiffRec {
   const diffHash = createHash('sha256').update(JSON.stringify(changes)).digest('hex');
   return { diffHash, changes };
 }
+
+// Import side (WP-522 part 2): reading an uploaded archive and the canonical diff.
+
+/** Largest staged bundle accepted, compressed and in total uncompressed (SPEC-Q-217). */
+export const BUNDLE_MAX_BYTES = 64 * 1024 * 1024;
+export const BUNDLE_MAX_UNZIPPED_BYTES = 256 * 1024 * 1024;
+
+const entityFileSchema = z.array(z.looseObject({ code: z.string().min(1) }));
+
+export type ReadBundleResult =
+  { ok: true; manifest: BundleManifest; content: BundleContent } | { ok: false; message: string };
+
+/**
+ * Reads and checks an uploaded bundle (Q-076 point 1): a zip holding exactly the manifest and
+ * the entity files, format version 1, every file matching its manifest SHA-256 and count, and
+ * codes unique per file. Entity fields are checked by the repository that applies them.
+ */
+export function readBundleArchive(bytes: Uint8Array): ReadBundleResult {
+  const fail = (message: string): ReadBundleResult => ({ ok: false, message });
+  if (bytes.byteLength > BUNDLE_MAX_BYTES) return fail('The bundle is too large');
+  const expected = new Set<string>([...Object.values(BUNDLE_FILES), 'manifest.json']);
+  let files: Record<string, Uint8Array>;
+  try {
+    let total = 0;
+    let unexpected = false;
+    files = unzipSync(bytes, {
+      filter: (file) => {
+        total += file.originalSize;
+        if (!expected.has(file.name)) unexpected = true;
+        return expected.has(file.name) && total <= BUNDLE_MAX_UNZIPPED_BYTES;
+      },
+    });
+    if (unexpected) return fail('The bundle holds files that are not part of the format');
+    if (total > BUNDLE_MAX_UNZIPPED_BYTES) return fail('The bundle is too large');
+  } catch {
+    return fail('The upload is not a zip archive');
+  }
+  const json = (name: string): unknown => {
+    const file = files[name];
+    if (file === undefined) throw new Error(`missing ${name}`);
+    return JSON.parse(Buffer.from(file).toString('utf8'));
+  };
+  let manifestValue: unknown;
+  try {
+    manifestValue = json('manifest.json');
+  } catch {
+    return fail('The bundle has no readable manifest.json');
+  }
+  const manifest = manifestSchema.safeParse(manifestValue);
+  if (!manifest.success) {
+    const version = (manifestValue as { formatVersion?: unknown } | null)?.formatVersion;
+    return fail(
+      version !== BUNDLE_FORMAT_VERSION
+        ? `Unsupported bundle format version; expected ${BUNDLE_FORMAT_VERSION}`
+        : 'The bundle manifest is invalid',
+    );
+  }
+  const content = {} as Record<BundleEntityType, BundleContent[BundleEntityType]>;
+  for (const type of ENTITY_TYPES) {
+    const name = BUNDLE_FILES[type];
+    const file = files[name];
+    if (file === undefined) return fail(`The bundle has no ${name}`);
+    if (manifest.data.files[name] !== sha256(file)) {
+      return fail(`${name} does not match its manifest checksum`);
+    }
+    let parsed: z.infer<typeof entityFileSchema>;
+    try {
+      parsed = entityFileSchema.parse(json(name));
+    } catch {
+      return fail(`${name} is not a list of entities with codes`);
+    }
+    if (manifest.data.counts[type] !== parsed.length) {
+      return fail(`${name} does not match its manifest count`);
+    }
+    // SPEC-Q-217 (point 7): a bundle that repeats a code is refused.
+    if (new Set(parsed.map((e) => e.code)).size !== parsed.length) {
+      return fail(`${name} repeats an entity code`);
+    }
+    content[type] = parsed;
+  }
+  return { ok: true, manifest: manifest.data, content };
+}
+
+/** `ConfigChange.entityType` of each bundle entity type. */
+export const CHANGE_ENTITY_TYPES: Record<BundleEntityType, string> = {
+  partners: 'partner',
+  partnerGroups: 'partnerGroup',
+  envelopeProfiles: 'envelopeProfile',
+  channels: 'channel',
+  routes: 'route',
+  rules: 'rule',
+  grammars: 'grammar',
+  mappings: 'mapping',
+  codeLists: 'codeList',
+};
+
+/**
+ * Entity types an `all` import may remove from the target, by deactivation (Q-076 point 2,
+ * Q-074). The other types have no delete in v1, so the target keeps them.
+ */
+// SPEC-Q-217 (point 3): only active entities of these types, and only from an `all` bundle.
+export const DEACTIVATABLE_TYPES: ReadonlySet<BundleEntityType> = new Set([
+  'partners',
+  'channels',
+  'routes',
+  'rules',
+]);
+
+type Entity = BundleContent[BundleEntityType][number];
+type Version = { version: number } & Record<string, unknown>;
+
+const versionsOf = (entity: Entity | undefined): Version[] =>
+  Array.isArray(entity?.versions) ? (entity.versions as Version[]) : [];
+
+/**
+ * What the import compares and writes for one entity. Test cases are left out on both sides:
+ * the bundle has their metadata but not their bytes (SPEC-Q-217). A mapping keeps the target's
+ * published versions and gains the bundle's missing ones; published versions never change, so a
+ * version number with other content in the target is refused.
+ */
+function importImage(
+  type: BundleEntityType,
+  entity: Entity,
+  stored: Entity | undefined,
+): Record<string, unknown> {
+  if (type !== 'mappings') return entity;
+  const { testCases: _testCases, ...rest } = entity;
+  const merged = new Map(versionsOf(stored).map((v) => [v.version, v]));
+  for (const v of versionsOf(entity)) {
+    const have = merged.get(v.version);
+    // SPEC-Q-217 (point 2): published versions are immutable; a differing one is refused.
+    if (have !== undefined && canonicalJson(have) !== canonicalJson(v)) {
+      throw new SpurError(
+        'CONFIG_INVALID',
+        `Mapping ${entity.code} version ${v.version} differs from the published version in this tenant`,
+      );
+    }
+    merged.set(v.version, v);
+  }
+  return { ...rest, versions: [...merged.values()].sort((a, b) => a.version - b.version) };
+}
+
+const storedImage = (type: BundleEntityType, entity: Entity): Record<string, unknown> => {
+  if (type !== 'mappings') return entity;
+  const { testCases: _testCases, ...rest } = entity;
+  return rest;
+};
+
+/**
+ * The canonical diff of importing `bundle` into a tenant whose configuration is `target`
+ * (Q-076 point 2): per entity type in file order and per code, a create, an update or (for an
+ * `all` bundle, and only for active entities of DEACTIVATABLE_TYPES) a delete. Entities that are
+ * equal are left out. Throws CONFIG_INVALID when a mapping version conflicts.
+ */
+export function configDiff(
+  bundle: BundleContent,
+  target: BundleContent,
+  scope: 'all' | 'selected',
+): ConfigChangeRec[] {
+  const changes: ConfigChangeRec[] = [];
+  for (const type of ENTITY_TYPES) {
+    const entityType = CHANGE_ENTITY_TYPES[type];
+    const stored = new Map(target[type].map((e) => [e.code, e]));
+    const incoming = new Map(bundle[type].map((e) => [e.code, e]));
+    const codes = [...new Set([...stored.keys(), ...incoming.keys()])].sort(byText);
+    for (const code of codes) {
+      const have = stored.get(code);
+      const want = incoming.get(code);
+      if (want !== undefined) {
+        const after = importImage(type, want, have);
+        if (have === undefined) {
+          changes.push({ entityType, code, action: 'create', before: null, after: after });
+        } else {
+          const before = storedImage(type, have);
+          if (canonicalJson(before) !== canonicalJson(after)) {
+            changes.push({
+              entityType,
+              code,
+              action: 'update',
+              before: before,
+              after: after,
+            });
+          }
+        }
+      } else if (
+        have !== undefined &&
+        scope === 'all' &&
+        DEACTIVATABLE_TYPES.has(type) &&
+        have.active === true
+      ) {
+        // SPEC-Q-076: applied as deactivation (Q-074).
+        changes.push({
+          entityType,
+          code,
+          action: 'delete',
+          before: storedImage(type, have),
+          after: null,
+        });
+      }
+    }
+  }
+  return changes;
+}
+
+/** Lower-case hex SHA-256 of the canonical JSON of the changes (`ConfigDiff.diffHash`). */
+export const diffHashOf = (changes: readonly ConfigChangeRec[]): string =>
+  sha256(utf8(canonicalJson(changes)));
+
+/** The bundle entity type of a `ConfigChange.entityType`. */
+export const bundleTypeOf = (entityType: string): BundleEntityType | undefined =>
+  ENTITY_TYPES.find((t) => CHANGE_ENTITY_TYPES[t] === entityType);

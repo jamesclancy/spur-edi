@@ -231,7 +231,7 @@ function mockBundlesSource(
         counts: { pending: 0, ok: 0, error: 0 },
       };
       data().runs.unshift(run);
-      return { run };
+      return { run, published: true };
     },
   };
 }

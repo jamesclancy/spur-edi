@@ -1,10 +1,13 @@
+import { createHash } from 'node:crypto';
 import { getTableColumns, type Table } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import * as schema from '../schema/index.ts';
+import { parseBundleEntities } from '../src/repositories/bundle-import.ts';
 import {
   type BundleScope,
   createBundlesRepository,
   settingsImage,
+  withStoredSecrets,
 } from '../src/repositories/bundles.ts';
 import { withTenant } from '../src/tenant.ts';
 import { fakeDb } from './fake-db.ts';
@@ -416,5 +419,184 @@ describe('WP-522 settingsImage', () => {
     expect(result.entities.codeLists[0]?.entries).toEqual([
       { key: 'KG', values: { token: 'kg', unitRef: 'u' } },
     ]);
+  });
+});
+
+const emptyBundle = () => ({
+  partners: [],
+  partnerGroups: [],
+  envelopeProfiles: [],
+  channels: [],
+  routes: [],
+  rules: [],
+  grammars: [],
+  mappings: [],
+  codeLists: [],
+});
+const exportedChannel = {
+  code: 'AS2-IN',
+  name: 'AS2 in',
+  direction: 'in',
+  type: 'as2',
+  settings: { url: 'https://example.invalid' },
+  scheduleCron: null,
+  timezone: 'UTC',
+  filenameTemplate: null,
+  archive: false,
+  active: true,
+};
+
+describe('WP-522 bundle import', () => {
+  it('Q-076 REQ-SEC-003 import keeps the target secret keys and treats absent ones as unchanged', () => {
+    const stored = {
+      url: 'https://old.example',
+      password: 'p',
+      recipientReferenceRef: 'arn:old',
+      groups: { applicationPasswordRef: 'arn:group', sender: { id: 'OLD' } },
+    };
+    const imported = { url: 'https://new.example', groups: { sender: { id: 'NEW' } } };
+    expect(withStoredSecrets(imported, stored)).toEqual({
+      url: 'https://new.example',
+      password: 'p',
+      recipientReferenceRef: 'arn:old',
+      groups: { applicationPasswordRef: 'arn:group', sender: { id: 'NEW' } },
+    });
+    expect(withStoredSecrets(imported, undefined)).toEqual(imported);
+  });
+
+  it('REQ-SEC-003 parseBundleEntities strips secret keys from settings and refuses a secretRef', () => {
+    const parsed = parseBundleEntities({
+      ...emptyBundle(),
+      channels: [{ ...exportedChannel, settings: { url: 'u', password: 'x', tokenRef: 'arn:x' } }],
+    });
+    expect(parsed.channels[0]?.settings).toEqual({ url: 'u' });
+    expect(() =>
+      parseBundleEntities({
+        ...emptyBundle(),
+        channels: [{ ...exportedChannel, secretRef: 'arn:x' }],
+      }),
+    ).toThrow(/Invalid channels entry/);
+  });
+
+  it('SPEC-Q-215 parseBundleEntities refuses a derived code that does not match its fields', () => {
+    const profile = { code: 'ACME/x12', partner: 'ACME', editype: 'x12', settings: {} };
+    expect(
+      parseBundleEntities({ ...emptyBundle(), envelopeProfiles: [profile] }).envelopeProfiles,
+    ).toHaveLength(1);
+    expect(
+      parseBundleEntities({
+        ...emptyBundle(),
+        envelopeProfiles: [{ ...profile, code: 'ACME/x12~2' }],
+      }).envelopeProfiles,
+    ).toHaveLength(1);
+    expect(() =>
+      parseBundleEntities({
+        ...emptyBundle(),
+        envelopeProfiles: [{ ...profile, code: 'OTHER/x12' }],
+      }),
+    ).toThrow(/wrong code/);
+  });
+});
+
+describe('WP-522 Q-217 bundle entity checks', () => {
+  const hash = (text: string) => createHash('sha256').update(text).digest('hex');
+  const version = { version: 1, source: 's', compiledJs: 'c', sourceMap: null, sdkVersion: '1' };
+  const mappingEntity = {
+    code: 'M',
+    name: 'M',
+    fromEditype: 'json',
+    fromMessageType: 'order',
+    toEditype: 'x12',
+    toMessageType: '850',
+    currentVersion: 1,
+  };
+  const partner = (code: string, value: string) => ({
+    code,
+    name: code,
+    isSelf: false,
+    active: true,
+    ackSlaMinutes: 60,
+    attributes: {},
+    identifiers: [{ standard: 'x12', qualifier: 'ZZ', value }],
+  });
+
+  it.each([
+    ['a channel direction', { channels: [{ ...exportedChannel, direction: 'sideways' }] }],
+    ['a channel type', { channels: [{ ...exportedChannel, type: 'AS 2' }] }],
+    [
+      'a route mode',
+      {
+        routes: [
+          {
+            code: 'R',
+            name: 'R',
+            mode: 'teleport',
+            active: true,
+            settings: {},
+            inbound: [],
+            outbound: [],
+          },
+        ],
+      },
+    ],
+    [
+      'a grammar status',
+      {
+        grammars: [
+          {
+            code: 'x12/850/1',
+            editype: 'x12',
+            messageType: '850',
+            version: 1,
+            status: 'final',
+            extends: null,
+            body: {},
+            checksum: 'c',
+          },
+        ],
+      },
+    ],
+    ['an integer out of range', { partners: [{ ...partner('A', 'A'), ackSlaMinutes: 2 ** 40 }] }],
+    ['NUL in text', { channels: [{ ...exportedChannel, name: 'a\u0000b' }] }],
+    [
+      'a repeated code list key',
+      {
+        codeLists: [
+          {
+            code: 'UOM',
+            name: 'U',
+            columns: [],
+            entries: [
+              { key: 'KG', values: {} },
+              { key: 'KG', values: {} },
+            ],
+          },
+        ],
+      },
+    ],
+    ['a repeated group member', { partnerGroups: [{ code: 'G', name: 'G', members: ['A', 'A'] }] }],
+  ])('REQ-DB-004 parseBundleEntities refuses %s with CONFIG_INVALID', (_, content) => {
+    expect(() => parseBundleEntities({ ...emptyBundle(), ...content })).toThrow(
+      expect.objectContaining({
+        code: 'CONFIG_INVALID',
+        message: expect.stringMatching(/^Invalid /),
+      }),
+    );
+  });
+
+  it('REQ-DB-004 two bundle partners sharing an identifier are refused', () => {
+    expect(() =>
+      parseBundleEntities({ ...emptyBundle(), partners: [partner('A', 'X'), partner('B', 'X')] }),
+    ).toThrow('partners B and A share the identifier x12/ZZ/X');
+  });
+
+  it('REQ-SCR-001 SPEC-Q-217 a version whose sourceHash is not the SHA-256 of its source is refused', () => {
+    const m = mappingEntity;
+    const ok = { ...m, versions: [{ ...version, notes: null, sourceHash: hash('s') }] };
+    expect(parseBundleEntities({ ...emptyBundle(), mappings: [ok] }).mappings).toHaveLength(1);
+    const forged = { ...m, versions: [{ ...version, notes: null, sourceHash: hash('other') }] };
+    expect(() => parseBundleEntities({ ...emptyBundle(), mappings: [forged] })).toThrow(
+      'mappings M version 1 has a sourceHash that is not the SHA-256 of its source',
+    );
   });
 });

@@ -295,6 +295,9 @@ importers:
       '@spur/channels':
         specifier: workspace:*
         version: link:../../packages/channels
+      '@spur/config-compiler':
+        specifier: workspace:*
+        version: link:../../packages/config-compiler
       '@spur/db':
         specifier: workspace:*
         version: link:../../packages/db

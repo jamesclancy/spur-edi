@@ -6,6 +6,7 @@ import { createStubContext } from '../src/stub-context.ts';
 import { run } from './helpers.ts';
 
 const operations = mockOperations(schema);
+const BUNDLE_KEY = `t/${I.tenant[0]}/uploads/config_bundle/01940000-0000-7000-8000-00000000c0de`;
 const queries = operations.filter((o) => o.kind === 'query');
 const mutations = operations.filter((o) => o.kind === 'mutation');
 const RUN_MUTATIONS = [
@@ -173,7 +174,7 @@ describe('validation problems are UserErrors (REQ-API-004)', () => {
       `mutation ($key: String!) {
         resetCounter(key: $key, value: -1, confirm: "no") { counter { key } errors { field } }
         discardArtifacts(ids: [], reason: " ") { affected errors { field } }
-        applyConfigImport(uploadKey: "k", expectedDiffHash: "stale") { run { id } errors { code } }
+        applyConfigImport(uploadKey: "${BUNDLE_KEY}", expectedDiffHash: "stale") { run { id } errors { code } }
         exportConfig(scope: {}) { bundle { id } errors { field } }
         inviteUser(email: "not-an-email", role: VIEWER) { membership { role } errors { field } }
         createApiKey(name: "", scopes: []) { apiKey { id } errors { field } }

@@ -68,6 +68,7 @@ export function buildApi(
       db: db.db,
       tracking: adapters.tracking,
       blobs: adapters.blobs,
+      snapshots: adapters.configSnapshots,
       clock: adapters.clock,
       sourceEnv: env.SPUR_ENV,
     }),
