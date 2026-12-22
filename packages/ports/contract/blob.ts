@@ -1,13 +1,18 @@
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { BlobMeta, BlobStore } from '../src/index.ts';
+import type { BlobMeta, BlobStore, PresignPutMeta } from '../src/index.ts';
 import { type AdapterCleanup, type AdapterFactory, expectSpurError, readAll } from './helpers.ts';
 
 export interface BlobStoreHarness {
   store: BlobStore;
   /** Changes the stored bytes of `key` behind the store's back, to prove hash verification. */
   tamper?: (key: string) => Promise<void>;
+  /**
+   * The metadata the last presigned PUT for `key` was signed with, or undefined when it had
+   * none (CR-025). Local stores read their record; an S3 store reads the signed URL.
+   */
+  presignedMeta: (key: string) => Promise<PresignPutMeta | undefined>;
 }
 
 const TENANT = '0190a000-0000-7000-8000-000000000001';
@@ -108,6 +113,24 @@ export function describeBlobStore(
         expect(parsed.searchParams.get('expires')).toMatch(/^\d+$/);
       }
       await expectSpurError(h.store.presignGet('t/a/in/8', 0), 'CONFIG_INVALID');
+    });
+
+    it('REQ-BLOB-001 CR-025 presignPut with meta names the key and expiry and records the meta', async () => {
+      const upload: PresignPutMeta = {
+        filename: 'orders.edi',
+        contentType: 'application/octet-stream',
+      };
+      const url = new URL(await h.store.presignPut('t/a/uploads/10', 300, upload));
+      expect(decodeURIComponent(url.pathname + url.search)).toContain('t/a/uploads/10');
+      expect(url.searchParams.get('expires')).toMatch(/^\d+$/);
+      expect(await h.presignedMeta('t/a/uploads/10')).toEqual(upload);
+    });
+
+    it('REQ-BLOB-001 CR-025 presignPut with two arguments records no meta', async () => {
+      const url = new URL(await h.store.presignPut('t/a/uploads/11', 300));
+      expect(decodeURIComponent(url.pathname + url.search)).toContain('t/a/uploads/11');
+      expect(url.searchParams.get('expires')).toMatch(/^\d+$/);
+      expect(await h.presignedMeta('t/a/uploads/11')).toBeUndefined();
     });
 
     it('REQ-BLOB-001 rejects keys that escape the store', async () => {
