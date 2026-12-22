@@ -1,5 +1,6 @@
 # Section 17 PR gates: 1 typecheck and lint, 2 unit tests, 4 contract checks and
-# 5 license allowlist (all in `pnpm verify`), 6 osv-scanner, 7 commit checks; plus the
+# 5 license allowlist (all in `pnpm verify`, run here as two shards), 6 osv-scanner,
+# 7 commit checks; plus the
 # G0 local stack job (WP-002) and the integration tests, one runner per package.
 name: ci
 
@@ -16,9 +17,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # `pnpm verify` on two runners: the slow codec tests on one, everything else on the other.
   verify:
-    name: verify
+    name: verify (${{ matrix.shard }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [codecs, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,10 +40,11 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo/cache
-          key: turbo-${{ runner.os }}-${{ github.sha }}
+          key: turbo-${{ runner.os }}-${{ matrix.shard }}-${{ github.sha }}
           restore-keys: |
+            turbo-${{ runner.os }}-${{ matrix.shard }}-
             turbo-${{ runner.os }}-
-      - run: pnpm verify
+      - run: pnpm run verify:shard ${{ matrix.shard }}
 
   commits:
     name: commit checks
@@ -192,12 +199,13 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Turborepo cache (restore only; verify saves it)
+      - name: Turborepo cache (restore only; verify (rest) saves it)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo/cache
-          key: turbo-${{ runner.os }}-${{ github.sha }}
+          key: turbo-${{ runner.os }}-rest-${{ github.sha }}
           restore-keys: |
+            turbo-${{ runner.os }}-rest-
             turbo-${{ runner.os }}-
       - name: Integration tests
         env:
