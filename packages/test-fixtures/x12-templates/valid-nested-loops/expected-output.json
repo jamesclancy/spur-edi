@@ -1,0 +1,572 @@
+{
+  "grammar": {
+    "grammar": 1,
+    "editype": "x12",
+    "messageType": "ZZ_DEMO_SHIPMENT",
+    "version": 1,
+    "extends": null,
+    "title": "Demo shipment (fictional X12 transaction set)",
+    "description": "Invented, fictional transaction set for Spur tests. Nothing here comes from an ASC X12 guide.",
+    "usage": "optional",
+    "example": "ST*ZZ3*0001~ZHD*SHIP-1*SKU:BOX^BUY:CRATE~ZPK*1*RED^BLUE~ZIT*SKU:ACME-1*2~ZRF*ZA*REF-1~ZTT*1~SE*7*0001~",
+    "notes": "Loops nest two deep: packages hold items, items hold references.",
+    "seeAlso": [
+      "urn:spur:adr:012"
+    ],
+    "syntax": {
+      "separators": {
+        "segment": "~",
+        "element": "*",
+        "component": ":",
+        "repetition": "^"
+      },
+      "decimalMark": ".",
+      "strictness": {
+        "unknownRecord": "error",
+        "length": "error",
+        "mandatory": "error",
+        "codes": "warn"
+      }
+    },
+    "envelope": {
+      "kind": "x12",
+      "documentStart": "ST",
+      "documentEnd": "SE"
+    },
+    "structure": [
+      {
+        "record": "ISA",
+        "min": 1,
+        "max": 1
+      },
+      {
+        "group": "FUNCTIONAL_GROUP",
+        "title": "Functional group",
+        "description": "One GS..GE group of transaction sets.",
+        "min": 1,
+        "max": 99999,
+        "children": [
+          {
+            "record": "GS",
+            "min": 1,
+            "max": 1
+          },
+          {
+            "group": "TRANSACTION_SET",
+            "title": "Transaction set",
+            "description": "One ST..SE transaction set with ST01 ZZ3.",
+            "notes": "Imported from a customer-supplied X12 definition (template version 1, X12 version 00501).",
+            "min": 1,
+            "max": 999999,
+            "children": [
+              {
+                "record": "ST",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "record": "ZHD",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "group": "ZPK_LOOP",
+                "title": "Demo packages",
+                "description": "One invented ZPK package with its items.",
+                "min": 1,
+                "max": 99,
+                "children": [
+                  {
+                    "record": "ZPK",
+                    "min": 1,
+                    "max": 1
+                  },
+                  {
+                    "group": "ZIT_LOOP",
+                    "title": "Demo items",
+                    "usage": "recommended",
+                    "max": 999,
+                    "children": [
+                      {
+                        "record": "ZIT",
+                        "min": 1,
+                        "max": 1
+                      },
+                      {
+                        "record": "ZRF",
+                        "notes": "Up to five invented references per item.",
+                        "max": 5
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "record": "ZTT",
+                "min": 1,
+                "max": 1
+              },
+              {
+                "record": "SE",
+                "min": 1,
+                "max": 1
+              }
+            ]
+          },
+          {
+            "record": "GE",
+            "min": 1,
+            "max": 1
+          }
+        ]
+      },
+      {
+        "record": "IEA",
+        "min": 1,
+        "max": 1
+      }
+    ],
+    "records": {
+      "ISA": {
+        "title": "Interchange header",
+        "description": "Fixed-width interchange header. Its element widths define the separators.",
+        "fields": [
+          {
+            "id": "ISA01",
+            "title": "Authorization qualifier",
+            "type": "ID",
+            "min": 2,
+            "max": 2,
+            "req": true
+          },
+          {
+            "id": "ISA02",
+            "title": "Authorization value",
+            "type": "AN",
+            "min": 10,
+            "max": 10,
+            "req": true
+          },
+          {
+            "id": "ISA03",
+            "title": "Security qualifier",
+            "type": "ID",
+            "min": 2,
+            "max": 2,
+            "req": true
+          },
+          {
+            "id": "ISA04",
+            "title": "Security value",
+            "type": "AN",
+            "min": 10,
+            "max": 10,
+            "req": true
+          },
+          {
+            "id": "ISA05",
+            "title": "Sender id qualifier",
+            "type": "ID",
+            "min": 2,
+            "max": 2,
+            "req": true
+          },
+          {
+            "id": "ISA06",
+            "title": "Sender id",
+            "type": "AN",
+            "min": 15,
+            "max": 15,
+            "req": true
+          },
+          {
+            "id": "ISA07",
+            "title": "Receiver id qualifier",
+            "type": "ID",
+            "min": 2,
+            "max": 2,
+            "req": true
+          },
+          {
+            "id": "ISA08",
+            "title": "Receiver id",
+            "type": "AN",
+            "min": 15,
+            "max": 15,
+            "req": true
+          },
+          {
+            "id": "ISA09",
+            "title": "Interchange date",
+            "type": "DT",
+            "min": 6,
+            "max": 6,
+            "format": "YYMMDD",
+            "req": true
+          },
+          {
+            "id": "ISA10",
+            "title": "Interchange time",
+            "type": "TM",
+            "min": 4,
+            "max": 4,
+            "format": "HHMM",
+            "req": true
+          },
+          {
+            "id": "ISA11",
+            "title": "Repetition separator",
+            "type": "AN",
+            "min": 1,
+            "max": 1,
+            "req": true
+          },
+          {
+            "id": "ISA12",
+            "title": "Interchange version",
+            "type": "ID",
+            "min": 5,
+            "max": 5,
+            "req": true
+          },
+          {
+            "id": "ISA13",
+            "title": "Interchange control number",
+            "type": "N",
+            "min": 9,
+            "max": 9,
+            "decimals": 0,
+            "req": true
+          },
+          {
+            "id": "ISA14",
+            "title": "Acknowledgement requested",
+            "type": "ID",
+            "min": 1,
+            "max": 1,
+            "req": true
+          },
+          {
+            "id": "ISA15",
+            "title": "Test or production flag",
+            "type": "ID",
+            "min": 1,
+            "max": 1,
+            "req": true
+          },
+          {
+            "id": "ISA16",
+            "title": "Component separator",
+            "type": "AN",
+            "min": 1,
+            "max": 1,
+            "req": true
+          }
+        ]
+      },
+      "GS": {
+        "title": "Functional group header",
+        "fields": [
+          {
+            "id": "GS01",
+            "title": "Functional group code",
+            "type": "ID",
+            "min": 2,
+            "max": 2,
+            "req": true
+          },
+          {
+            "id": "GS02",
+            "title": "Application sender code",
+            "type": "AN",
+            "min": 2,
+            "max": 15,
+            "req": true
+          },
+          {
+            "id": "GS03",
+            "title": "Application receiver code",
+            "type": "AN",
+            "min": 2,
+            "max": 15,
+            "req": true
+          },
+          {
+            "id": "GS04",
+            "title": "Group date",
+            "type": "DT",
+            "min": 8,
+            "max": 8,
+            "format": "CCYYMMDD",
+            "req": true
+          },
+          {
+            "id": "GS05",
+            "title": "Group time",
+            "type": "TM",
+            "min": 4,
+            "max": 8,
+            "format": "HHMM",
+            "req": true
+          },
+          {
+            "id": "GS06",
+            "title": "Group control number",
+            "type": "N",
+            "min": 1,
+            "max": 9,
+            "decimals": 0,
+            "req": true
+          },
+          {
+            "id": "GS07",
+            "title": "Responsible agency",
+            "type": "ID",
+            "min": 1,
+            "max": 2,
+            "req": true
+          },
+          {
+            "id": "GS08",
+            "title": "Version",
+            "type": "AN",
+            "min": 1,
+            "max": 12,
+            "req": true
+          }
+        ]
+      },
+      "ST": {
+        "title": "Transaction set header",
+        "fields": [
+          {
+            "id": "ST01",
+            "title": "Transaction set id",
+            "type": "ID",
+            "min": 3,
+            "max": 3,
+            "req": true,
+            "example": "ZZ1",
+            "notes": "ZZ1 is the invented id of the demo set."
+          },
+          {
+            "id": "ST02",
+            "title": "Transaction set control number",
+            "type": "AN",
+            "min": 4,
+            "max": 9,
+            "req": true,
+            "example": "0001"
+          }
+        ]
+      },
+      "ZHD": {
+        "title": "Demo shipment header (invented)",
+        "usage": "required",
+        "example": "ZHD*SHIP-1*SKU:BOX^BUY:CRATE~",
+        "fields": [
+          {
+            "id": "ZHD01",
+            "title": "Demo shipment number",
+            "example": "SHIP-1",
+            "type": "AN",
+            "req": true,
+            "min": 1,
+            "max": 22
+          },
+          {
+            "id": "ZHD02",
+            "title": "Demo handling reference",
+            "description": "Invented composite, repeated up to three times.",
+            "req": true,
+            "repeat": 3,
+            "composite": [
+              {
+                "id": "ZHD02-01",
+                "title": "Demo reference kind",
+                "example": "SKU",
+                "type": "ID",
+                "req": true,
+                "min": 1,
+                "max": 3
+              },
+              {
+                "id": "ZHD02-02",
+                "title": "Demo reference",
+                "usage": "optional",
+                "type": "AN",
+                "min": 1,
+                "max": 35
+              }
+            ]
+          }
+        ]
+      },
+      "ZPK": {
+        "title": "Demo package (invented)",
+        "fields": [
+          {
+            "id": "ZPK01",
+            "title": "Demo package number",
+            "type": "N",
+            "decimals": 0,
+            "req": true,
+            "min": 1,
+            "max": 6
+          },
+          {
+            "id": "ZPK02",
+            "title": "Demo package colour",
+            "deprecated": {
+              "reason": "Invented deprecated element, kept to show the property."
+            },
+            "type": "AN",
+            "max": 10,
+            "repeat": 4
+          }
+        ]
+      },
+      "ZIT": {
+        "title": "Demo item (invented)",
+        "fields": [
+          {
+            "id": "ZIT01",
+            "title": "Demo item reference",
+            "req": true,
+            "composite": [
+              {
+                "id": "ZIT01-01",
+                "title": "Demo item kind",
+                "type": "ID",
+                "req": true,
+                "min": 3,
+                "max": 3
+              },
+              {
+                "id": "ZIT01-02",
+                "title": "Demo item id",
+                "notes": "Invented sub-element.",
+                "type": "AN",
+                "req": true,
+                "min": 1,
+                "max": 30
+              }
+            ]
+          },
+          {
+            "id": "ZIT02",
+            "title": "Demo item quantity",
+            "type": "R",
+            "req": true,
+            "min": 1,
+            "max": 15
+          }
+        ]
+      },
+      "ZRF": {
+        "title": "Demo reference (invented)",
+        "fields": [
+          {
+            "id": "ZRF01",
+            "title": "Demo reference qualifier",
+            "type": "ID",
+            "req": true,
+            "min": 2,
+            "max": 3
+          },
+          {
+            "id": "ZRF02",
+            "title": "Demo reference value",
+            "type": "AN",
+            "req": true,
+            "min": 1,
+            "max": 30
+          }
+        ]
+      },
+      "ZTT": {
+        "title": "Demo totals (invented)",
+        "fields": [
+          {
+            "id": "ZTT01",
+            "title": "Demo package count",
+            "type": "N",
+            "decimals": 0,
+            "req": true,
+            "min": 1,
+            "max": 6
+          }
+        ]
+      },
+      "SE": {
+        "title": "Transaction set trailer",
+        "fields": [
+          {
+            "id": "SE01",
+            "title": "Included segment count",
+            "type": "N",
+            "min": 1,
+            "max": 10,
+            "decimals": 0,
+            "req": true
+          },
+          {
+            "id": "SE02",
+            "title": "Transaction set control number",
+            "type": "AN",
+            "min": 4,
+            "max": 9,
+            "req": true
+          }
+        ]
+      },
+      "GE": {
+        "title": "Functional group trailer",
+        "fields": [
+          {
+            "id": "GE01",
+            "title": "Included transaction set count",
+            "type": "N",
+            "min": 1,
+            "max": 6,
+            "decimals": 0,
+            "req": true
+          },
+          {
+            "id": "GE02",
+            "title": "Group control number",
+            "type": "N",
+            "min": 1,
+            "max": 9,
+            "decimals": 0,
+            "req": true
+          }
+        ]
+      },
+      "IEA": {
+        "title": "Interchange trailer",
+        "fields": [
+          {
+            "id": "IEA01",
+            "title": "Included group count",
+            "type": "N",
+            "min": 1,
+            "max": 5,
+            "decimals": 0,
+            "req": true
+          },
+          {
+            "id": "IEA02",
+            "title": "Interchange control number",
+            "type": "N",
+            "min": 9,
+            "max": 9,
+            "decimals": 0,
+            "req": true
+          }
+        ]
+      }
+    }
+  },
+  "codeLists": []
+}

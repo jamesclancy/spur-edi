@@ -1,0 +1,120 @@
+{
+  "templateVersion": 1,
+  "transactionSet": "ZZ4",
+  "messageType": "ZZ_DEMO_INVOICE",
+  "version": 2,
+  "x12Version": "00401",
+  "title": "Demo invoice (fictional X12 transaction set)",
+  "description": "Invented, fictional transaction set for Spur tests. Nothing here comes from an ASC X12 guide.",
+  "structure": [
+    {"segment": "ZIH", "min": 1, "max": 1},
+    {
+      "loop": "ZIL_LOOP",
+      "title": "Demo invoice lines",
+      "min": 1,
+      "max": 9999,
+      "children": [{"segment": "ZIL", "min": 1, "max": 1}]
+    },
+    {"segment": "ZIS", "min": 1, "max": 1}
+  ],
+  "segments": {
+    "ZIH": {
+      "title": "Demo invoice header (invented)",
+      "elements": [
+        {
+          "id": "ZIH01",
+          "title": "Demo invoice number",
+          "type": "AN",
+          "req": true,
+          "min": 1,
+          "max": 22
+        },
+        {
+          "id": "ZIH02",
+          "title": "Demo invoice date",
+          "type": "DT",
+          "req": true,
+          "min": 8,
+          "max": 8,
+          "format": "CCYYMMDD",
+          "example": "20261221"
+        },
+        {
+          "id": "ZIH03",
+          "title": "Demo invoice time",
+          "type": "TM",
+          "min": 4,
+          "max": 4,
+          "format": "HHmm",
+          "example": "1530"
+        },
+        {
+          "id": "ZIH04",
+          "title": "Demo currency",
+          "type": "ID",
+          "req": true,
+          "min": 3,
+          "max": 3,
+          "codes": "zz_demo_currency"
+        }
+      ]
+    },
+    "ZIL": {
+      "title": "Demo invoice line (invented)",
+      "elements": [
+        {"id": "ZIL01", "title": "Demo line number", "type": "N0", "req": true, "min": 1, "max": 6},
+        {
+          "id": "ZIL02",
+          "title": "Demo line kind",
+          "type": "ID",
+          "req": true,
+          "min": 1,
+          "max": 1,
+          "codes": "zz_demo_line_kind"
+        },
+        {
+          "id": "ZIL03",
+          "title": "Demo line amount",
+          "description": "Two implied decimals: 1250 means 12.50.",
+          "type": "N2",
+          "req": true,
+          "min": 1,
+          "max": 10
+        },
+        {"id": "ZIL04", "title": "Demo line weight", "type": "N3", "max": 9},
+        {"id": "ZIL05", "title": "Demo line quantity", "type": "R", "max": 10}
+      ]
+    },
+    "ZIS": {
+      "title": "Demo invoice summary (invented)",
+      "elements": [
+        {
+          "id": "ZIS01",
+          "title": "Demo invoice total",
+          "type": "N2",
+          "req": true,
+          "min": 1,
+          "max": 12
+        },
+        {
+          "id": "ZIS02",
+          "title": "Demo due date",
+          "type": "DT",
+          "min": 6,
+          "max": 6,
+          "format": "YYMMDD"
+        }
+      ]
+    }
+  },
+  "codeLists": {
+    "zz_demo_line_kind": {
+      "name": "Demo line kind (invented)",
+      "entries": {"G": {"meaning": "Demo goods"}, "S": {"meaning": "Demo service"}}
+    },
+    "zz_demo_currency": {
+      "name": "Demo currency (invented)",
+      "entries": {"ZUD": {"meaning": "Demo unit dollar"}, "ZEU": {"meaning": "Demo unit euro"}}
+    }
+  }
+}

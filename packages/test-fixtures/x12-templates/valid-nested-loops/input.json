@@ -1,0 +1,173 @@
+{
+  "templateVersion": 1,
+  "transactionSet": "ZZ3",
+  "messageType": "ZZ_DEMO_SHIPMENT",
+  "version": 1,
+  "x12Version": "00501",
+  "title": "Demo shipment (fictional X12 transaction set)",
+  "description": "Invented, fictional transaction set for Spur tests. Nothing here comes from an ASC X12 guide.",
+  "usage": "optional",
+  "example": "ST*ZZ3*0001~ZHD*SHIP-1*SKU:BOX^BUY:CRATE~ZPK*1*RED^BLUE~ZIT*SKU:ACME-1*2~ZRF*ZA*REF-1~ZTT*1~SE*7*0001~",
+  "notes": "Loops nest two deep: packages hold items, items hold references.",
+  "seeAlso": ["urn:spur:adr:012"],
+  "structure": [
+    {"segment": "ZHD", "min": 1, "max": 1},
+    {
+      "loop": "ZPK_LOOP",
+      "title": "Demo packages",
+      "description": "One invented ZPK package with its items.",
+      "min": 1,
+      "max": 99,
+      "children": [
+        {"segment": "ZPK", "min": 1, "max": 1},
+        {
+          "loop": "ZIT_LOOP",
+          "title": "Demo items",
+          "max": 999,
+          "usage": "recommended",
+          "children": [
+            {"segment": "ZIT", "min": 1, "max": 1},
+            {"segment": "ZRF", "max": 5, "notes": "Up to five invented references per item."}
+          ]
+        }
+      ]
+    },
+    {"segment": "ZTT", "min": 1, "max": 1}
+  ],
+  "segments": {
+    "ZHD": {
+      "title": "Demo shipment header (invented)",
+      "usage": "required",
+      "example": "ZHD*SHIP-1*SKU:BOX^BUY:CRATE~",
+      "elements": [
+        {
+          "id": "ZHD01",
+          "title": "Demo shipment number",
+          "type": "AN",
+          "req": true,
+          "min": 1,
+          "max": 22,
+          "example": "SHIP-1"
+        },
+        {
+          "id": "ZHD02",
+          "title": "Demo handling reference",
+          "description": "Invented composite, repeated up to three times.",
+          "req": true,
+          "repeat": 3,
+          "composite": [
+            {
+              "id": "ZHD02-01",
+              "title": "Demo reference kind",
+              "type": "ID",
+              "req": true,
+              "min": 1,
+              "max": 3,
+              "example": "SKU"
+            },
+            {
+              "id": "ZHD02-02",
+              "title": "Demo reference",
+              "type": "AN",
+              "min": 1,
+              "max": 35,
+              "usage": "optional"
+            }
+          ]
+        }
+      ]
+    },
+    "ZPK": {
+      "title": "Demo package (invented)",
+      "elements": [
+        {
+          "id": "ZPK01",
+          "title": "Demo package number",
+          "type": "N0",
+          "req": true,
+          "min": 1,
+          "max": 6
+        },
+        {
+          "id": "ZPK02",
+          "title": "Demo package colour",
+          "type": "AN",
+          "max": 10,
+          "repeat": 4,
+          "deprecated": {"reason": "Invented deprecated element, kept to show the property."}
+        }
+      ]
+    },
+    "ZIT": {
+      "title": "Demo item (invented)",
+      "elements": [
+        {
+          "id": "ZIT01",
+          "title": "Demo item reference",
+          "req": true,
+          "composite": [
+            {
+              "id": "ZIT01-01",
+              "title": "Demo item kind",
+              "type": "ID",
+              "req": true,
+              "min": 3,
+              "max": 3
+            },
+            {
+              "id": "ZIT01-02",
+              "title": "Demo item id",
+              "type": "AN",
+              "req": true,
+              "min": 1,
+              "max": 30,
+              "notes": "Invented sub-element."
+            }
+          ]
+        },
+        {
+          "id": "ZIT02",
+          "title": "Demo item quantity",
+          "type": "R",
+          "req": true,
+          "min": 1,
+          "max": 15
+        }
+      ]
+    },
+    "ZRF": {
+      "title": "Demo reference (invented)",
+      "elements": [
+        {
+          "id": "ZRF01",
+          "title": "Demo reference qualifier",
+          "type": "ID",
+          "req": true,
+          "min": 2,
+          "max": 3
+        },
+        {
+          "id": "ZRF02",
+          "title": "Demo reference value",
+          "type": "AN",
+          "req": true,
+          "min": 1,
+          "max": 30
+        }
+      ]
+    },
+    "ZTT": {
+      "title": "Demo totals (invented)",
+      "elements": [
+        {
+          "id": "ZTT01",
+          "title": "Demo package count",
+          "type": "N0",
+          "req": true,
+          "min": 1,
+          "max": 6
+        }
+      ]
+    }
+  }
+}

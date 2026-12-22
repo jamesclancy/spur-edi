@@ -25,11 +25,13 @@
   "dependencies": {
     "@spur/domain": "workspace:*",
     "ajv": "catalog:",
-    "yaml": "catalog:"
+    "yaml": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@spur/tsconfig": "workspace:*",
     "@vitest/coverage-v8": "catalog:",
+    "fast-check": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

@@ -1,0 +1,22 @@
+[
+  {
+    "path": "/segments/ST",
+    "message": "segment id ST is an X12 envelope segment; choose another id",
+    "keyword": "envelope"
+  },
+  {
+    "path": "/structure/0/segment",
+    "message": "GS is an X12 envelope segment; the importer adds the envelope",
+    "keyword": "envelope"
+  },
+  {
+    "path": "/structure/1/segment",
+    "message": "ST is an X12 envelope segment; the importer adds the envelope",
+    "keyword": "envelope"
+  },
+  {
+    "path": "/structure/2/loop",
+    "message": "loop name TRANSACTION_SET is taken by a segment or an envelope group",
+    "keyword": "envelope"
+  }
+]

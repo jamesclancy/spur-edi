@@ -1,0 +1,34 @@
+{
+  "templateVersion": 1,
+  "transactionSet": "ZZ9",
+  "messageType": "ZZ_DEMO_BROKEN",
+  "version": 1,
+  "x12Version": "00501",
+  "title": "Broken demo",
+  "structure": [
+    {"loop": "ZAA_LOOP", "children": [{"segment": "ZAA"}]},
+    {"loop": "ZAA_LOOP", "children": [{"segment": "ZAB"}]},
+    {"loop": "ZAA", "children": [{"segment": "ZAB"}]}
+  ],
+  "segments": {
+    "ZAA": {
+      "title": "Invented",
+      "elements": [
+        {"id": "ZAA01", "type": "AN", "max": 10},
+        {"id": "ZAA01", "type": "AN", "max": 10}
+      ]
+    },
+    "ZAB": {
+      "title": "Invented",
+      "elements": [
+        {
+          "id": "ZAB01",
+          "composite": [
+            {"id": "ZAB01-01", "type": "AN", "max": 10},
+            {"id": "ZAB01-01", "type": "AN", "max": 10}
+          ]
+        }
+      ]
+    }
+  }
+}
