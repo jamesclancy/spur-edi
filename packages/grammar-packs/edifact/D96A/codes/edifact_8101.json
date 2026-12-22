@@ -1,0 +1,28 @@
+{
+  "code": "edifact_8101",
+  "name": "Transit direction, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "BS": {
+      "meaning": "Buyer to seller"
+    },
+    "SB": {
+      "meaning": "Seller to buyer"
+    },
+    "SC": {
+      "meaning": "Subcontractor to seller"
+    },
+    "SD": {
+      "meaning": "Seller to drop ship designated location"
+    },
+    "SF": {
+      "meaning": "Seller to freight forwarder"
+    },
+    "SS": {
+      "meaning": "Seller to subcontractor"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

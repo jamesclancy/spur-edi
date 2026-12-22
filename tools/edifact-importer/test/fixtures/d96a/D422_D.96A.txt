@@ -1,0 +1,61 @@
+UN/EDIFACT DRAFT DIRECTORY (invented fixture)
+
+ANNEX B (Normative)
+
+================================================================
+
+ Segment: UNH, Message Header
+
+ Function: To start a message (fixture wording)
+
+ Ref.   Repr.       Name                         Remarks
+
+ 0062   an..14  M   MESSAGE REFERENCE NUMBER   Reference the sender
+                                               gives the message
+ ___________________________________________________________________
+
+ S009           M   MESSAGE IDENTIFIER
+ 0065   an..6   M   Message type              Which message
+ 0052   an..3   M   Message version number    Version of the
+                                              message type
+ 0054   an..3   M   Message release number    Release of the version
+ 0051   an..2   M   Controlling agency        Who controls it
+ 0057   an..6   C   Association assigned      Code of an
+                    code                      association
+ ___________________________________________________________________
+
+ 0068   an..35  C   COMMON ACCESS REFERENCE  Links transfers
+
+ *) A footnote that is not part of any element
+
+==================================================================
+
+ Segment: UNT, Message Trailer
+
+ Function: To end a message (fixture wording)
+
+ Ref.   Repr.       Name                       Remarks
+
+ 0074   n..6    M   NUMBER OF SEGMENTS IN THE  Count of segments
+                    MESSAGE                    from UNH to UNT
+ ___________________________________________________________________
+
+ 0062   an..14  M   MESSAGE REFERENCE NUMBER   Same as in UNH
+
+================================================================
+
+ Segment: UNS, Section Control
+
+ Function: To split the sections of a message
+
+ Ref.   Repr.       Name                       Remarks
+
+ 0081   a1      M   SECTION IDENTIFICATION     Which split
+
+==================================================================
+
+ANNEX C (Informative)
+
+ Segment: XXX, Not an annex B segment
+
+ Ref.   Repr.       Name                       Remarks

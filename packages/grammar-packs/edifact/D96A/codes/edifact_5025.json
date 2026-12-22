@@ -1,0 +1,1012 @@
+{
+  "code": "edifact_5025",
+  "name": "Monetary amount type qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "VAT, 1st value"
+    },
+    "2": {
+      "meaning": "VAT, 2nd value"
+    },
+    "3": {
+      "meaning": "VAT, 3rd value"
+    },
+    "4": {
+      "meaning": "Additional royalties (Customs)"
+    },
+    "5": {
+      "meaning": "Adjusted amount"
+    },
+    "6": {
+      "meaning": "Amount reference currency"
+    },
+    "7": {
+      "meaning": "Agreed charge"
+    },
+    "8": {
+      "meaning": "Allowance or charge amount"
+    },
+    "9": {
+      "meaning": "Amount due/amount payable"
+    },
+    "10": {
+      "meaning": "Amount in charge currency"
+    },
+    "11": {
+      "meaning": "Amount paid"
+    },
+    "12": {
+      "meaning": "Amount remitted"
+    },
+    "13": {
+      "meaning": "Amount subject to total monetary discount"
+    },
+    "14": {
+      "meaning": "Amount target currency"
+    },
+    "15": {
+      "meaning": "Average ledger balance"
+    },
+    "16": {
+      "meaning": "Bank release fee"
+    },
+    "17": {
+      "meaning": "Batch total"
+    },
+    "18": {
+      "meaning": "Brokerage"
+    },
+    "19": {
+      "meaning": "Buying commission"
+    },
+    "20": {
+      "meaning": "Data value on carrier media (Customs)"
+    },
+    "21": {
+      "meaning": "Cash discount"
+    },
+    "22": {
+      "meaning": "Cash on delivery amount"
+    },
+    "23": {
+      "meaning": "Charge amount"
+    },
+    "24": {
+      "meaning": "Charge summary total"
+    },
+    "25": {
+      "meaning": "Charge/allowance basis"
+    },
+    "26": {
+      "meaning": "Charges collect fee"
+    },
+    "27": {
+      "meaning": "Charges in destination currency"
+    },
+    "28": {
+      "meaning": "Collect charge summary total"
+    },
+    "29": {
+      "meaning": "Collect charges in destination currency"
+    },
+    "30": {
+      "meaning": "Collect freight charge including VAT"
+    },
+    "31": {
+      "meaning": "Collect freight charge without VAT"
+    },
+    "32": {
+      "meaning": "Collect other charges due agent total"
+    },
+    "33": {
+      "meaning": "Collect taxes total"
+    },
+    "34": {
+      "meaning": "Collected balance required"
+    },
+    "35": {
+      "meaning": "Container cost"
+    },
+    "36": {
+      "meaning": "Converted amount"
+    },
+    "37": {
+      "meaning": "Credit on consignment"
+    },
+    "38": {
+      "meaning": "Invoice item amount"
+    },
+    "39": {
+      "meaning": "Invoice total amount"
+    },
+    "40": {
+      "meaning": "Customs value"
+    },
+    "41": {
+      "meaning": "Assigned Customs value"
+    },
+    "42": {
+      "meaning": "Total cash payments received by factor"
+    },
+    "43": {
+      "meaning": "Declared total Customs value"
+    },
+    "44": {
+      "meaning": "Declared value for carriage"
+    },
+    "45": {
+      "meaning": "Deductible after importation charges (Customs)"
+    },
+    "46": {
+      "meaning": "Deductions (Customs)"
+    },
+    "47": {
+      "meaning": "Delivery fee"
+    },
+    "48": {
+      "meaning": "Deposit total"
+    },
+    "49": {
+      "meaning": "Development necessary for production of imported goods (Customs)"
+    },
+    "50": {
+      "meaning": "Disbursements"
+    },
+    "51": {
+      "meaning": "Disbursements fee"
+    },
+    "52": {
+      "meaning": "Discount amount"
+    },
+    "53": {
+      "meaning": "Discount amount due"
+    },
+    "54": {
+      "meaning": "Distribution service fee"
+    },
+    "55": {
+      "meaning": "Duty amount"
+    },
+    "56": {
+      "meaning": "Duty/tax/fee basis amount"
+    },
+    "57": {
+      "meaning": "Equivalent amount"
+    },
+    "58": {
+      "meaning": "Fee amount"
+    },
+    "59": {
+      "meaning": "Fees paid year to date"
+    },
+    "60": {
+      "meaning": "Final (posted) amount"
+    },
+    "61": {
+      "meaning": "Float (e.g. \"cash float\")"
+    },
+    "62": {
+      "meaning": "Total payments on account received by a factor"
+    },
+    "63": {
+      "meaning": "FOB value"
+    },
+    "64": {
+      "meaning": "Freight charge"
+    },
+    "65": {
+      "meaning": "Total indirect amount payments made to a seller or his agent instead of to a factor"
+    },
+    "66": {
+      "meaning": "Goods item total"
+    },
+    "67": {
+      "meaning": "Insurance"
+    },
+    "68": {
+      "meaning": "Insurance and transport charges (Customs)"
+    },
+    "69": {
+      "meaning": "Insurance and transport charges incurred outside Customs territory"
+    },
+    "70": {
+      "meaning": "Insurance charges (Customs)"
+    },
+    "71": {
+      "meaning": "Insurance charges incurred outside of Customs territory"
+    },
+    "72": {
+      "meaning": "Internal charges (Customs)"
+    },
+    "73": {
+      "meaning": "Total amount of payments booked to the collateral account"
+    },
+    "74": {
+      "meaning": "Amount to be paid in advance"
+    },
+    "75": {
+      "meaning": "Registered capital"
+    },
+    "76": {
+      "meaning": "Investable balance"
+    },
+    "77": {
+      "meaning": "Invoice amount"
+    },
+    "78": {
+      "meaning": "Landing charges"
+    },
+    "79": {
+      "meaning": "Total line items amount"
+    },
+    "80": {
+      "meaning": "Licence fees related to imported goods (Customs)"
+    },
+    "81": {
+      "meaning": "Loading and handling cost"
+    },
+    "82": {
+      "meaning": "Lock box total"
+    },
+    "83": {
+      "meaning": "Lumpsum"
+    },
+    "84": {
+      "meaning": "Material consumed in production of imported goods (Customs)"
+    },
+    "85": {
+      "meaning": "Maximum charge"
+    },
+    "86": {
+      "meaning": "Message total monetary amount"
+    },
+    "87": {
+      "meaning": "Minimum charge"
+    },
+    "88": {
+      "meaning": "National preference basis amount"
+    },
+    "89": {
+      "meaning": "Negative collected balance"
+    },
+    "90": {
+      "meaning": "Negative ledger balance"
+    },
+    "91": {
+      "meaning": "Net adjustment"
+    },
+    "92": {
+      "meaning": "Net fee position"
+    },
+    "93": {
+      "meaning": "Net year to date excess (deficit)"
+    },
+    "94": {
+      "meaning": "No amount of insurance"
+    },
+    "95": {
+      "meaning": "No declared value for carriage"
+    },
+    "96": {
+      "meaning": "No declared value for Customs"
+    },
+    "97": {
+      "meaning": "Offer amount"
+    },
+    "98": {
+      "meaning": "Original amount"
+    },
+    "99": {
+      "meaning": "Other charges at destination"
+    },
+    "100": {
+      "meaning": "Other charges due agent"
+    },
+    "101": {
+      "meaning": "Other charges due carrier"
+    },
+    "102": {
+      "meaning": "Other commissions"
+    },
+    "103": {
+      "meaning": "Other deductible charges"
+    },
+    "104": {
+      "meaning": "Other transport charges"
+    },
+    "105": {
+      "meaning": "Other valuation charges (Customs)"
+    },
+    "106": {
+      "meaning": "Packing cost"
+    },
+    "107": {
+      "meaning": "Packing cost (Customs)"
+    },
+    "108": {
+      "meaning": "Parts incorporated in imported goods (Customs)"
+    },
+    "109": {
+      "meaning": "Payment discount amount"
+    },
+    "110": {
+      "meaning": "Pick-up fee"
+    },
+    "111": {
+      "meaning": "Positive collected balance"
+    },
+    "112": {
+      "meaning": "Positive ledger balance"
+    },
+    "113": {
+      "meaning": "Prepaid amount"
+    },
+    "114": {
+      "meaning": "Prepaid charge summary total"
+    },
+    "115": {
+      "meaning": "Prepaid taxes total"
+    },
+    "116": {
+      "meaning": "Purchase amount"
+    },
+    "117": {
+      "meaning": "Quantity discount"
+    },
+    "118": {
+      "meaning": "Quota value"
+    },
+    "119": {
+      "meaning": "Received amount"
+    },
+    "120": {
+      "meaning": "Sales tax"
+    },
+    "121": {
+      "meaning": "Shipment value in domestic currency"
+    },
+    "122": {
+      "meaning": "Specific amount payable"
+    },
+    "123": {
+      "meaning": "Statistical value"
+    },
+    "124": {
+      "meaning": "Tax amount"
+    },
+    "125": {
+      "meaning": "Taxable amount"
+    },
+    "126": {
+      "meaning": "To collect"
+    },
+    "127": {
+      "meaning": "Tools used in production of imported goods (Customs)"
+    },
+    "128": {
+      "meaning": "Total amount"
+    },
+    "129": {
+      "meaning": "Total amount subject to payment discount"
+    },
+    "130": {
+      "meaning": "Total charge due"
+    },
+    "131": {
+      "meaning": "Total charges/allowances"
+    },
+    "132": {
+      "meaning": "Total collect charges"
+    },
+    "133": {
+      "meaning": "Total collect charges at destination"
+    },
+    "134": {
+      "meaning": "Total declared"
+    },
+    "135": {
+      "meaning": "Total freight due"
+    },
+    "136": {
+      "meaning": "Total invoice additional amount"
+    },
+    "138": {
+      "meaning": "Total monetary discount amount"
+    },
+    "139": {
+      "meaning": "Total payment amount"
+    },
+    "140": {
+      "meaning": "Total service charge"
+    },
+    "141": {
+      "meaning": "Cost, insurance and freight (CIF) value"
+    },
+    "142": {
+      "meaning": "Trade discount"
+    },
+    "143": {
+      "meaning": "Transfer amount"
+    },
+    "144": {
+      "meaning": "Transport charges (Customs)"
+    },
+    "145": {
+      "meaning": "Transport charges incurred outside Customs territory"
+    },
+    "146": {
+      "meaning": "Unit price"
+    },
+    "147": {
+      "meaning": "Acceptable quotation fluctuation amount"
+    },
+    "148": {
+      "meaning": "Total payments under guarantee"
+    },
+    "149": {
+      "meaning": "Valuation charge"
+    },
+    "150": {
+      "meaning": "Value added tax"
+    },
+    "151": {
+      "meaning": "Value insured"
+    },
+    "152": {
+      "meaning": "Subsequent resale of imported goods (Customs)"
+    },
+    "153": {
+      "meaning": "Weight charge"
+    },
+    "154": {
+      "meaning": "Amount to be collected"
+    },
+    "155": {
+      "meaning": "Standard duty"
+    },
+    "156": {
+      "meaning": "G-Amount"
+    },
+    "157": {
+      "meaning": "Insurance value"
+    },
+    "158": {
+      "meaning": "Insurance and transport charges incurred inside Customs territory"
+    },
+    "159": {
+      "meaning": "Licence (value deducted)"
+    },
+    "160": {
+      "meaning": "Other costs"
+    },
+    "161": {
+      "meaning": "Duty, tax or fee amount"
+    },
+    "162": {
+      "meaning": "Customs duty paid"
+    },
+    "163": {
+      "meaning": "Wage tax share"
+    },
+    "164": {
+      "meaning": "Social securities premiums share"
+    },
+    "165": {
+      "meaning": "Adjustment amount"
+    },
+    "166": {
+      "meaning": "Guarantee amount (Customs)"
+    },
+    "167": {
+      "meaning": "Actual versus calculated price difference"
+    },
+    "168": {
+      "meaning": "Tax sub-totals"
+    },
+    "169": {
+      "meaning": "Alternate currency total amount"
+    },
+    "170": {
+      "meaning": "Document amount"
+    },
+    "171": {
+      "meaning": "Total reassignments of factored invoices"
+    },
+    "172": {
+      "meaning": "Stated amount"
+    },
+    "173": {
+      "meaning": "Minimum amount"
+    },
+    "174": {
+      "meaning": "Balance brought forward"
+    },
+    "175": {
+      "meaning": "Message total additional amount"
+    },
+    "176": {
+      "meaning": "Message total duty/tax/fee amount"
+    },
+    "177": {
+      "meaning": "Message total amount prepaid"
+    },
+    "178": {
+      "meaning": "Exact amount"
+    },
+    "179": {
+      "meaning": "Maximum amount"
+    },
+    "180": {
+      "meaning": "Amount up to"
+    },
+    "181": {
+      "meaning": "Amount not exceeding"
+    },
+    "182": {
+      "meaning": "Any other specification/tolerance"
+    },
+    "183": {
+      "meaning": "No specification/tolerance"
+    },
+    "184": {
+      "meaning": "Final net acquisition cost"
+    },
+    "185": {
+      "meaning": "Labor cost"
+    },
+    "186": {
+      "meaning": "Material cost"
+    },
+    "187": {
+      "meaning": "Other cost"
+    },
+    "188": {
+      "meaning": "Overhead cost"
+    },
+    "189": {
+      "meaning": "Packaging cost"
+    },
+    "190": {
+      "meaning": "Prototype set up cost"
+    },
+    "192": {
+      "meaning": "Raw material per cart cost"
+    },
+    "193": {
+      "meaning": "Raw material per unit of measure cost"
+    },
+    "194": {
+      "meaning": "Total die model cost"
+    },
+    "195": {
+      "meaning": "Total gauge cost"
+    },
+    "196": {
+      "meaning": "Total material including purchased components cost"
+    },
+    "197": {
+      "meaning": "Total purchased components cost"
+    },
+    "198": {
+      "meaning": "Total tooling cost"
+    },
+    "199": {
+      "meaning": "Delivery limitation amount"
+    },
+    "200": {
+      "meaning": "Minimum amount due"
+    },
+    "201": {
+      "meaning": "Penalty amount"
+    },
+    "202": {
+      "meaning": "Interest amount"
+    },
+    "203": {
+      "meaning": "Line item amount"
+    },
+    "204": {
+      "meaning": "Allowance amount"
+    },
+    "205": {
+      "meaning": "Additional amount covered: freight costs"
+    },
+    "206": {
+      "meaning": "Additional amount covered: inspection costs"
+    },
+    "207": {
+      "meaning": "Additional amount covered: insurance costs"
+    },
+    "208": {
+      "meaning": "Additional amount covered: interest"
+    },
+    "209": {
+      "meaning": "Agent commission amount"
+    },
+    "210": {
+      "meaning": "Credit note amount"
+    },
+    "211": {
+      "meaning": "Debit note amount"
+    },
+    "212": {
+      "meaning": "Documentary credit amount"
+    },
+    "213": {
+      "meaning": "Part of documentary credit amount"
+    },
+    "214": {
+      "meaning": "Advance payment at the beginning of works"
+    },
+    "215": {
+      "meaning": "Deduction of advance payment amount at the beginning of works"
+    },
+    "216": {
+      "meaning": "Advance payment amount on building material"
+    },
+    "217": {
+      "meaning": "Deduction of the advance payment amount on building material"
+    },
+    "218": {
+      "meaning": "Advance payment amount on stock"
+    },
+    "219": {
+      "meaning": "Deduction of the advance payment amount on stock"
+    },
+    "220": {
+      "meaning": "Amount subject to guarantee retention"
+    },
+    "221": {
+      "meaning": "Amount not subject of guarantee retention"
+    },
+    "222": {
+      "meaning": "Amount subject to contractual retention"
+    },
+    "223": {
+      "meaning": "Works amount, initial"
+    },
+    "224": {
+      "meaning": "Works amount, variations"
+    },
+    "225": {
+      "meaning": "Works amount, total"
+    },
+    "226": {
+      "meaning": "Retention amount"
+    },
+    "227": {
+      "meaning": "Deposit"
+    },
+    "228": {
+      "meaning": "Deposit refund"
+    },
+    "229": {
+      "meaning": "Guarantee on retention refund"
+    },
+    "230": {
+      "meaning": "Amount subject to escalation"
+    },
+    "231": {
+      "meaning": "Amount subject to escalation, initial"
+    },
+    "232": {
+      "meaning": "Amount of variations subject to escalation"
+    },
+    "233": {
+      "meaning": "Amount not subject to escalation"
+    },
+    "234": {
+      "meaning": "Amount not subject to escalation, initial"
+    },
+    "235": {
+      "meaning": "Amount of variations not subject to escalation"
+    },
+    "236": {
+      "meaning": "Amount subject to price adjustment"
+    },
+    "237": {
+      "meaning": "Amount subject to price adjustment, initial"
+    },
+    "238": {
+      "meaning": "Amount of variations subject to price adjustment"
+    },
+    "239": {
+      "meaning": "Amount not subject to price adjustment"
+    },
+    "240": {
+      "meaning": "Amount not subject to price adjustment, initial"
+    },
+    "241": {
+      "meaning": "Amount of variations not subject to price adjustment"
+    },
+    "242": {
+      "meaning": "Escalation amount"
+    },
+    "243": {
+      "meaning": "Provisional escalation amount"
+    },
+    "244": {
+      "meaning": "Price adjustment amount"
+    },
+    "245": {
+      "meaning": "Provisional price adjustment amount"
+    },
+    "246": {
+      "meaning": "Price revaluation amount"
+    },
+    "247": {
+      "meaning": "Provisional price revaluation amount"
+    },
+    "248": {
+      "meaning": "Contractual retention amount total"
+    },
+    "249": {
+      "meaning": "Valuation amount"
+    },
+    "250": {
+      "meaning": "Deduction amount of direct payments to subcontractors"
+    },
+    "251": {
+      "meaning": "Amortization total amount"
+    },
+    "252": {
+      "meaning": "Amortization order amount"
+    },
+    "253": {
+      "meaning": "Amortization cumulated amount"
+    },
+    "254": {
+      "meaning": "Current credit cover"
+    },
+    "255": {
+      "meaning": "New credit cover"
+    },
+    "256": {
+      "meaning": "Order cover"
+    },
+    "257": {
+      "meaning": "Amount subject to dispute"
+    },
+    "258": {
+      "meaning": "Charge amount for information"
+    },
+    "259": {
+      "meaning": "Total charges"
+    },
+    "260": {
+      "meaning": "Total allowances"
+    },
+    "261": {
+      "meaning": "Alternate currency amount"
+    },
+    "262": {
+      "meaning": "Instalment amount"
+    },
+    "263": {
+      "meaning": "Outstanding amount"
+    },
+    "264": {
+      "meaning": "Gross contribution amount"
+    },
+    "265": {
+      "meaning": "Commission amount"
+    },
+    "266": {
+      "meaning": "Net contribution amount"
+    },
+    "267": {
+      "meaning": "Regular contribution amount"
+    },
+    "268": {
+      "meaning": "Previous regular contribution amount"
+    },
+    "269": {
+      "meaning": "Variation amount"
+    },
+    "270": {
+      "meaning": "Notional salary"
+    },
+    "271": {
+      "meaning": "Nominal salary"
+    },
+    "272": {
+      "meaning": "Taxable salary"
+    },
+    "273": {
+      "meaning": "Superannuation salary"
+    },
+    "274": {
+      "meaning": "Total remuneration"
+    },
+    "275": {
+      "meaning": "Other salary"
+    },
+    "276": {
+      "meaning": "Annual salary"
+    },
+    "277": {
+      "meaning": "Total contributions amount"
+    },
+    "278": {
+      "meaning": "Voluntary contribution amount"
+    },
+    "279": {
+      "meaning": "Instalment first amount"
+    },
+    "280": {
+      "meaning": "Instalment current amount"
+    },
+    "281": {
+      "meaning": "Instalment last amount"
+    },
+    "282": {
+      "meaning": "Current maintenance fee"
+    },
+    "283": {
+      "meaning": "Current leasing fee"
+    },
+    "284": {
+      "meaning": "Day works amount"
+    },
+    "285": {
+      "meaning": "Manufacturer's bonus"
+    },
+    "286": {
+      "meaning": "Administration charge"
+    },
+    "287": {
+      "meaning": "Fuel charge"
+    },
+    "288": {
+      "meaning": "Registration plate charge"
+    },
+    "289": {
+      "meaning": "Subtotal amount"
+    },
+    "290": {
+      "meaning": "Dumping export value"
+    },
+    "291": {
+      "meaning": "Foreign inland freight"
+    },
+    "292": {
+      "meaning": "Concession amount"
+    },
+    "293": {
+      "meaning": "Chargeback"
+    },
+    "294": {
+      "meaning": "Charge per credit cover"
+    },
+    "295": {
+      "meaning": "Charge per unused credit cover"
+    },
+    "296": {
+      "meaning": "Total authorised deduction"
+    },
+    "297": {
+      "meaning": "Total chargebacks"
+    },
+    "298": {
+      "meaning": "Total offsets"
+    },
+    "299": {
+      "meaning": "Total special entries"
+    },
+    "300": {
+      "meaning": "Balance carried forward"
+    },
+    "301": {
+      "meaning": "Total outstanding invoices past due"
+    },
+    "302": {
+      "meaning": "Off balance disputed items"
+    },
+    "303": {
+      "meaning": "Commission invoices"
+    },
+    "304": {
+      "meaning": "Other charges"
+    },
+    "305": {
+      "meaning": "Amount remittances"
+    },
+    "306": {
+      "meaning": "Total amount of payment commission invoices"
+    },
+    "307": {
+      "meaning": "Total amount of payment other charges invoices"
+    },
+    "308": {
+      "meaning": "Total amount credit notes"
+    },
+    "309": {
+      "meaning": "Total adjustment invoices"
+    },
+    "310": {
+      "meaning": "Total adjustment credit notes"
+    },
+    "311": {
+      "meaning": "Total adjustment payments"
+    },
+    "312": {
+      "meaning": "Base unit value"
+    },
+    "313": {
+      "meaning": "International freight"
+    },
+    "314": {
+      "meaning": "Own risk amount"
+    },
+    "315": {
+      "meaning": "Opening balance"
+    },
+    "316": {
+      "meaning": "Insurance premium"
+    },
+    "317": {
+      "meaning": "Insurance commission"
+    },
+    "318": {
+      "meaning": "Insurance tax"
+    },
+    "319": {
+      "meaning": "Fee of insurer"
+    },
+    "320": {
+      "meaning": "Fee of intermediary"
+    },
+    "321": {
+      "meaning": "Debit flow"
+    },
+    "322": {
+      "meaning": "Closing balance payable"
+    },
+    "323": {
+      "meaning": "Opening balance payable"
+    },
+    "324": {
+      "meaning": "Opening balance receivable"
+    },
+    "325": {
+      "meaning": "Closing balance receivable"
+    },
+    "326": {
+      "meaning": "Net assets and liabilities"
+    },
+    "327": {
+      "meaning": "Adjustment to debit flow"
+    },
+    "328": {
+      "meaning": "Adjustment to credit flow"
+    },
+    "329": {
+      "meaning": "Credit flow"
+    },
+    "330": {
+      "meaning": "Total prepaid other charges due carrier"
+    },
+    "331": {
+      "meaning": "Total collect weight charge"
+    },
+    "332": {
+      "meaning": "Total prepaid weight charge"
+    },
+    "333": {
+      "meaning": "Total collect other charges due carrier"
+    },
+    "334": {
+      "meaning": "Total prepaid other charges due agent"
+    },
+    "335": {
+      "meaning": "Total collect valuation charge"
+    },
+    "336": {
+      "meaning": "Total prepaid valuation charge"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

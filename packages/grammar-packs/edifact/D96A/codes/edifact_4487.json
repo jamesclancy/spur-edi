@@ -1,0 +1,25 @@
+{
+  "code": "edifact_4487",
+  "name": "Type of financial transaction, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Clean payment"
+    },
+    "4": {
+      "meaning": "Documentary payment"
+    },
+    "5": {
+      "meaning": "Irrevocable documentary credit"
+    },
+    "6": {
+      "meaning": "Revocable documentary credit"
+    },
+    "7": {
+      "meaning": "Irrevocable and transferable documentary credit"
+    },
+    "8": {
+      "meaning": "Revocable and transferable documentary credit"
+    }
+  }
+}

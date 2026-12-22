@@ -1,0 +1,82 @@
+{
+  "code": "edifact_4471",
+  "name": "Settlement, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Bill back"
+    },
+    "2": {
+      "meaning": "Off invoice"
+    },
+    "3": {
+      "meaning": "Vendor check to customer"
+    },
+    "4": {
+      "meaning": "Credit customer account"
+    },
+    "5": {
+      "meaning": "Charge to be paid by vendor"
+    },
+    "6": {
+      "meaning": "Charge to be paid by customer"
+    },
+    "7": {
+      "meaning": "Optional"
+    },
+    "8": {
+      "meaning": "Off gross quantity invoiced"
+    },
+    "9": {
+      "meaning": "Electric cost recovery factor"
+    },
+    "10": {
+      "meaning": "Gas cost recovery factor"
+    },
+    "11": {
+      "meaning": "Prior credit balance"
+    },
+    "12": {
+      "meaning": "Non-dutiable"
+    },
+    "13": {
+      "meaning": "All charges borne by payee"
+    },
+    "14": {
+      "meaning": "Each pay own cost"
+    },
+    "15": {
+      "meaning": "All charges borne by payor"
+    },
+    "16": {
+      "meaning": "All bank charges to be borne by applicant"
+    },
+    "17": {
+      "meaning": "All bank charges except confirmation commission to be borne by applicant"
+    },
+    "18": {
+      "meaning": "All bank charges to be borne by beneficiary"
+    },
+    "19": {
+      "meaning": "All bank charges outside country of applicant borne by beneficiary"
+    },
+    "20": {
+      "meaning": "Amendment charges to be borne by applicant"
+    },
+    "21": {
+      "meaning": "Amendment charges to be borne by beneficiary"
+    },
+    "22": {
+      "meaning": "Discount charges to be borne by applicant"
+    },
+    "23": {
+      "meaning": "Discount charges to be borne by beneficiary"
+    },
+    "24": {
+      "meaning": "All bank charges other than those of the issuing bank to be borne by beneficiary"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

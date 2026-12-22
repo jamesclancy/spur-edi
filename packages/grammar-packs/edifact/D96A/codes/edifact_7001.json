@@ -1,0 +1,13 @@
+{
+  "code": "edifact_7001",
+  "name": "Physical or logical state qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Upon receipt"
+    },
+    "2": {
+      "meaning": "Upon despatch"
+    }
+  }
+}

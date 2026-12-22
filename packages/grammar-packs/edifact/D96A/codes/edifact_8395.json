@@ -1,0 +1,19 @@
+{
+  "code": "edifact_8395",
+  "name": "Returnable package freight payment responsibility, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Paid by customer"
+    },
+    "2": {
+      "meaning": "Free"
+    },
+    "3": {
+      "meaning": "Paid by supplier"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

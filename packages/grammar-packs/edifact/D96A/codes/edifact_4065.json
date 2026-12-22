@@ -1,0 +1,112 @@
+{
+  "code": "edifact_4065",
+  "name": "Contract and carriage condition, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "AVC conditions"
+    },
+    "2": {
+      "meaning": "Special agreement for parcels transport"
+    },
+    "3": {
+      "meaning": "Special agreement for full loading transport"
+    },
+    "4": {
+      "meaning": "Combined transport"
+    },
+    "5": {
+      "meaning": "FIATA combined transport bill of lading"
+    },
+    "6": {
+      "meaning": "Freight forwarders national conditions"
+    },
+    "7": {
+      "meaning": "Normal tariff, parcels transport"
+    },
+    "8": {
+      "meaning": "Normal tariff, full loading transport"
+    },
+    "9": {
+      "meaning": "Ordinary"
+    },
+    "10": {
+      "meaning": "Port to port"
+    },
+    "11": {
+      "meaning": "CMR carnet"
+    },
+    "12": {
+      "meaning": "Special tariff, parcels transport"
+    },
+    "13": {
+      "meaning": "Special tariff, full transport"
+    },
+    "14": {
+      "meaning": "Through transport"
+    },
+    "15": {
+      "meaning": "Cancel space allocation"
+    },
+    "16": {
+      "meaning": "Report sale of space"
+    },
+    "17": {
+      "meaning": "Alternative space allocation"
+    },
+    "18": {
+      "meaning": "No alternative space allocation"
+    },
+    "19": {
+      "meaning": "Allotment sale"
+    },
+    "20": {
+      "meaning": "Confirmation of space"
+    },
+    "21": {
+      "meaning": "Unable to confirm"
+    },
+    "22": {
+      "meaning": "Non-operative flight"
+    },
+    "23": {
+      "meaning": "Wait list"
+    },
+    "24": {
+      "meaning": "Prior space allocation request"
+    },
+    "25": {
+      "meaning": "Holding confirmed space allocation"
+    },
+    "26": {
+      "meaning": "Holding wait list"
+    },
+    "27": {
+      "meaning": "Door-to-door"
+    },
+    "28": {
+      "meaning": "Door-to-pier"
+    },
+    "29": {
+      "meaning": "Pier-to-door"
+    },
+    "30": {
+      "meaning": "Pier-to-pier"
+    },
+    "31": {
+      "meaning": "Space cancellation noted"
+    },
+    "32": {
+      "meaning": "Mini landbridge service"
+    },
+    "33": {
+      "meaning": "Space cancellation noted"
+    },
+    "34": {
+      "meaning": "Speed level - required"
+    },
+    "35": {
+      "meaning": "Speed level - adopted"
+    }
+  }
+}

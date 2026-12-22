@@ -1,0 +1,22 @@
+{
+  "code": "edifact_1501",
+  "name": "Computer environment details qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Hardware platform"
+    },
+    "2": {
+      "meaning": "Operating system"
+    },
+    "3": {
+      "meaning": "Application software"
+    },
+    "4": {
+      "meaning": "Network"
+    },
+    "5": {
+      "meaning": "Sending system"
+    }
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "code": "edifact_5463",
+  "name": "Allowance or charge qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "A": {
+      "meaning": "Allowance"
+    },
+    "B": {
+      "meaning": "Total other"
+    },
+    "C": {
+      "meaning": "Charge"
+    },
+    "D": {
+      "meaning": "Allowance per call of"
+    },
+    "E": {
+      "meaning": "Charge per call of"
+    },
+    "F": {
+      "meaning": "Allowance message"
+    },
+    "G": {
+      "meaning": "Allowance line items"
+    },
+    "H": {
+      "meaning": "Line item allowance"
+    },
+    "J": {
+      "meaning": "Adjustment"
+    },
+    "K": {
+      "meaning": "Charge message"
+    },
+    "L": {
+      "meaning": "Charge line items"
+    },
+    "M": {
+      "meaning": "Line item charge"
+    },
+    "N": {
+      "meaning": "No allowance or charge"
+    },
+    "O": {
+      "meaning": "About"
+    },
+    "P": {
+      "meaning": "Minus (percentage)"
+    },
+    "Q": {
+      "meaning": "Minus (amount)"
+    },
+    "R": {
+      "meaning": "Plus (percentage)"
+    },
+    "S": {
+      "meaning": "Plus (amount)"
+    },
+    "T": {
+      "meaning": "Plus/minus (percentage)"
+    },
+    "U": {
+      "meaning": "Plus/minus (amount)"
+    },
+    "V": {
+      "meaning": "No allowance"
+    },
+    "W": {
+      "meaning": "No charge"
+    },
+    "Y": {
+      "meaning": "Exact"
+    }
+  }
+}

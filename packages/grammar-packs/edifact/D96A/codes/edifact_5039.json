@@ -1,0 +1,10 @@
+{
+  "code": "edifact_5039",
+  "name": "Index value representation, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Percentage"
+    }
+  }
+}

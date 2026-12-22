@@ -1,0 +1,25 @@
+{
+  "code": "edifact_8249",
+  "name": "Equipment status, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Continental"
+    },
+    "2": {
+      "meaning": "Export"
+    },
+    "3": {
+      "meaning": "Import"
+    },
+    "4": {
+      "meaning": "Remain on board"
+    },
+    "5": {
+      "meaning": "Shifter"
+    },
+    "6": {
+      "meaning": "Transhipment"
+    }
+  }
+}

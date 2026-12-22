@@ -1,0 +1,19 @@
+{
+  "code": "edifact_7497",
+  "name": "Component function qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Array time dimension"
+    },
+    "2": {
+      "meaning": "Value list"
+    },
+    "3": {
+      "meaning": "Array cell"
+    },
+    "4": {
+      "meaning": "Array dimension"
+    }
+  }
+}

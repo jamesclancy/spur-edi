@@ -1,0 +1,12 @@
+[
+  {
+    "path": "/description",
+    "message": "must be at most 4,000 characters (REQ-GRM-015)",
+    "keyword": "too_big"
+  },
+  {
+    "path": "/segments/ZAA/elements/0/description",
+    "message": "must be at most 4,000 characters (REQ-GRM-015)",
+    "keyword": "too_big"
+  }
+]

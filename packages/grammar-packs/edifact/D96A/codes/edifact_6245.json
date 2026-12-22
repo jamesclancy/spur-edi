@@ -1,0 +1,22 @@
+{
+  "code": "edifact_6245",
+  "name": "Temperature qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Storage temperature"
+    },
+    "2": {
+      "meaning": "Transport temperature"
+    },
+    "3": {
+      "meaning": "Cargo operating temperature"
+    },
+    "4": {
+      "meaning": "Transport emergency temperature"
+    },
+    "5": {
+      "meaning": "Transport control temperature"
+    }
+  }
+}

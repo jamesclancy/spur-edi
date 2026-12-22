@@ -1,0 +1,85 @@
+{
+  "code": "edifact_5007",
+  "name": "Monetary function, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Destination charge totals"
+    },
+    "2": {
+      "meaning": "Alternative currency amount"
+    },
+    "3": {
+      "meaning": "Total message amount"
+    },
+    "4": {
+      "meaning": "Invoices total amount summary"
+    },
+    "5": {
+      "meaning": "Amount for Customs purposes"
+    },
+    "7": {
+      "meaning": "Financial transaction amount"
+    },
+    "8": {
+      "meaning": "Total(s) of deferred items"
+    },
+    "9": {
+      "meaning": "Total(s) of open cash claims"
+    },
+    "10": {
+      "meaning": "Reinsurance account balance"
+    },
+    "11": {
+      "meaning": "Prepaid totals"
+    },
+    "12": {
+      "meaning": "Collect totals"
+    },
+    "14": {
+      "meaning": "Valuation amounts"
+    },
+    "15": {
+      "meaning": "Prepayment amount"
+    },
+    "16": {
+      "meaning": "Alternative currency total amount"
+    },
+    "17": {
+      "meaning": "Documentary credit amount"
+    },
+    "18": {
+      "meaning": "Additional amounts covered: freight costs"
+    },
+    "19": {
+      "meaning": "Additional amounts covered: insurance costs"
+    },
+    "20": {
+      "meaning": "Additional amounts covered: interest"
+    },
+    "21": {
+      "meaning": "Additional amounts covered: inspection costs"
+    },
+    "22": {
+      "meaning": "Part of documentary credit amount"
+    },
+    "23": {
+      "meaning": "Amount of note"
+    },
+    "24": {
+      "meaning": "Hash total"
+    },
+    "25": {
+      "meaning": "Cumulative total, this period"
+    },
+    "26": {
+      "meaning": "Period total"
+    },
+    "27": {
+      "meaning": "Cumulative total, preceding period"
+    },
+    "28": {
+      "meaning": "Total balance credit risk covered"
+    }
+  }
+}

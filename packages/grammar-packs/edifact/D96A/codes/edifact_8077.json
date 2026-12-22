@@ -1,0 +1,13 @@
+{
+  "code": "edifact_8077",
+  "name": "Equipment supplier, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Shipper supplied"
+    },
+    "2": {
+      "meaning": "Carrier supplied"
+    }
+  }
+}

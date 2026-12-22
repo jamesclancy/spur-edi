@@ -1,0 +1,25 @@
+{
+  "code": "edifact_3455",
+  "name": "Language qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Language normally used"
+    },
+    "2": {
+      "meaning": "Language understood"
+    },
+    "3": {
+      "meaning": "Spoken language"
+    },
+    "4": {
+      "meaning": "Written language"
+    },
+    "5": {
+      "meaning": "Read language"
+    },
+    "6": {
+      "meaning": "For all types of communication"
+    }
+  }
+}

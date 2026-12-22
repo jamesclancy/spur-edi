@@ -1,0 +1,16 @@
+{
+  "code": "edifact_7449",
+  "name": "Membership qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Life insurance"
+    },
+    "2": {
+      "meaning": "Superannuation"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}
