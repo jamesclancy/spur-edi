@@ -39,6 +39,35 @@ export const ConfigPartnersQuery = graphql(`
   }
 `);
 
+export const ConfigPartnerQuery = graphql(`
+  query ConfigPartner($id: ID!) {
+    partner(id: $id) {
+      id
+      code
+      name
+      isSelf
+      active
+      ackSlaMinutes
+      attributes
+      identifiers {
+        standard
+        qualifier
+        value
+      }
+      groups {
+        id
+        code
+        name
+      }
+      envelopeProfiles {
+        id
+        editype
+        settings
+      }
+    }
+  }
+`);
+
 // CR-024: the schema has no partner group list; groups are collected from the partners they
 // contain, so a group with no members cannot be found (the screen never saves one).
 export const ConfigPartnerGroupsQuery = graphql(`
