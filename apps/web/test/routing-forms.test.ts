@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { RoutingOptionsQuery } from '../src/gql/graphql';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RoutingOptionsQuery, RoutingPartnersQuery } from '../src/gql/graphql';
 import {
   mergePolicyText,
   type RouteRow,
+  type RoutingPartner,
   routeFormSchema,
   routeInput,
   routeSchedule,
@@ -19,37 +20,40 @@ const options: RoutingOptionsQuery = {
     { id: 'c2', code: 'HTTP-IN', direction: 'IN', scheduleCron: null, timezone: null },
     { id: 'c3', code: 'AS2-OUT', direction: 'OUT', scheduleCron: null, timezone: null },
   ],
-  partners: {
-    edges: [
-      {
-        node: {
-          id: 'p1',
-          code: 'GLOBEX',
-          name: 'Globex',
-          groups: [{ id: 'g2', code: 'RETAIL', name: 'Retail' }],
-          envelopeProfiles: [{ id: 'e1', editype: 'EDIFACT' }],
-        },
-      },
-      {
-        node: {
-          id: 'p2',
-          code: 'INITECH',
-          name: 'Initech',
-          groups: [
-            { id: 'g2', code: 'RETAIL', name: 'Retail' },
-            { id: 'g1', code: 'ALPHA', name: 'Alpha' },
-          ],
-          envelopeProfiles: [],
-        },
-      },
-    ],
-  },
   mappings: [{ id: 'm1', code: 'ORDERS-850', versions: [{ id: 'v1', version: 1 }] }],
 };
 
+const retail = { id: 'g2', code: 'RETAIL', name: 'Retail' };
+const partners: RoutingPartner[] = [
+  {
+    id: 'p1',
+    code: 'GLOBEX',
+    name: 'Globex',
+    groups: [retail],
+    envelopeProfiles: [{ id: 'e1', editype: 'EDIFACT' }],
+  },
+  {
+    id: 'p2',
+    code: 'INITECH',
+    name: 'Initech',
+    groups: [retail, { id: 'g1', code: 'ALPHA', name: 'Alpha' }],
+    envelopeProfiles: [],
+  },
+];
+
+const partnerPage = (
+  nodes: RoutingPartner[],
+  endCursor: string | null,
+  hasNextPage: boolean,
+): RoutingPartnersQuery => ({
+  partners: { pageInfo: { hasNextPage, endCursor }, edges: nodes.map((node) => ({ node })) },
+});
+
 describe('routing form choices (WP-515)', () => {
+  beforeEach(() => serverQuery.mockReset());
+
   it('REQ-WEB-009 channels split by direction, groups come from members once, sorted by code', () => {
-    const c = routingChoices(options);
+    const c = routingChoices(options, partners);
     expect(c.inChannels.map((x) => x.label)).toEqual(['SFTP-IN', 'HTTP-IN']);
     expect(c.outChannels).toEqual([{ id: 'c3', label: 'AS2-OUT' }]);
     expect(c.groups).toEqual([
@@ -62,16 +66,44 @@ describe('routing form choices (WP-515)', () => {
     expect(legs?.toGroupId?.enum).toEqual(['ALPHA', 'RETAIL']);
   });
 
-  it('REQ-WEB-009 the server loader turns the RoutingOptions query into choices', async () => {
-    serverQuery.mockResolvedValueOnce(options);
+  it('REQ-WEB-009 REQ-API-007 the server loader reads options and every page of partners', async () => {
+    const umbrella: RoutingPartner = {
+      id: 'p3',
+      code: 'UMBRELLA',
+      name: 'Umbrella',
+      groups: [],
+      envelopeProfiles: [{ id: 'e3', editype: 'X12' }],
+    };
+    serverQuery.mockImplementation((_doc: unknown, vars?: { after?: string }) => {
+      if (vars === undefined) return Promise.resolve(options);
+      return Promise.resolve(
+        vars.after === undefined
+          ? partnerPage(partners, 'c2', true)
+          : partnerPage([umbrella], 'c3', false),
+      );
+    });
     const { loadRoutingChoices } = await import('../src/server/routing-options');
     const c = await loadRoutingChoices('acme');
     expect(serverQuery).toHaveBeenCalledWith(expect.anything(), undefined, { tenant: 'acme' });
-    expect(c.partners.map((p) => p.label)).toEqual(['GLOBEX', 'INITECH']);
+    expect(
+      serverQuery.mock.calls.filter((call) => call[1] !== undefined).map((call) => call[1]),
+    ).toEqual([{ after: undefined }, { after: 'c2' }]);
+    expect(c.partners.map((p) => p.label)).toEqual(['GLOBEX', 'INITECH', 'UMBRELLA']);
+    expect(c.envelopeProfiles.map((e) => e.label)).toEqual(['GLOBEX EDIFACT', 'UMBRELLA X12']);
+    expect(c.mappings).toEqual([{ id: 'm1', label: 'ORDERS-850' }]);
+  });
+
+  it('REQ-API-007 the loader stops when a partner page reports more without a new cursor', async () => {
+    serverQuery.mockImplementation((_doc: unknown, vars?: { after?: string }) =>
+      Promise.resolve(vars === undefined ? options : partnerPage([], null, true)),
+    );
+    const { loadRoutingChoices } = await import('../src/server/routing-options');
+    await expect(loadRoutingChoices('acme')).resolves.toMatchObject({ partners: [] });
+    expect(serverQuery).toHaveBeenCalledTimes(2);
   });
 
   it('REQ-API-004 unknown codes and empty values become nulls and defaults', () => {
-    const c = routingChoices(options);
+    const c = routingChoices(options, partners);
     const input = routeInput(
       {
         code: 'R',
