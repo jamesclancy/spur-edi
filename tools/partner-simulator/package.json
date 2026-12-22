@@ -1,0 +1,33 @@
+{
+  "name": "@spur/partner-simulator",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Digital twin trading partners (section 17): RetailCo, BigBox, FlatFile Inc and Chaos Partner over the local channel twins (WP-408)",
+  "bin": {
+    "spur-sim": "./src/cli/spur-sim.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:int": "vitest run --config vitest.int.config.ts",
+    "fixtures": "node src/cli/spur-sim.ts fixtures --seed 1 --out fixtures"
+  },
+  "dependencies": {
+    "ssh2-sftp-client": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@spur/adapters-local": "workspace:*",
+    "@spur/channels": "workspace:*",
+    "@spur/ports": "workspace:*",
+    "@spur/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "testcontainers": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "yaml": "catalog:"
+  }
+}

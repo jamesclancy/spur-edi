@@ -1,0 +1,15 @@
+{
+  "persona": "retailco",
+  "displayName": "RetailCo",
+  "identity": { "id": "RETAILCO", "qualifier": "ZZ" },
+  "spur": { "id": "SPUR", "qualifier": "ZZ" },
+  "documents": 1,
+  "timing": { "responseTimeoutSeconds": 120, "pollIntervalMs": 1000 },
+  "channel": {
+    "kind": "sftp",
+    "uploadDir": "upload/retailco/in",
+    "returnDir": "upload/retailco/out"
+  },
+  "sends": { "syntax": "edifact", "message": "ORDERS", "version": "D96A" },
+  "expects": ["INVOIC", "CONTRL"]
+}
