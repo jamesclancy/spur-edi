@@ -42,6 +42,7 @@
     "@playwright/test": "catalog:",
     "@spur/api": "workspace:*",
     "@spur/channels": "workspace:*",
+    "@spur/graphql": "workspace:*",
     "@spur/mapping-sdk": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@tailwindcss/postcss": "catalog:",

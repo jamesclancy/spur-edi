@@ -448,6 +448,9 @@ importers:
       '@spur/channels':
         specifier: workspace:*
         version: link:../../packages/channels
+      '@spur/graphql':
+        specifier: workspace:*
+        version: link:../../packages/graphql
       '@spur/mapping-sdk':
         specifier: workspace:*
         version: link:../../packages/mapping-sdk
