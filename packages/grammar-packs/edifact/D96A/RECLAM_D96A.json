@@ -1,0 +1,1395 @@
+{
+  "grammar": 1,
+  "editype": "edifact",
+  "messageType": "RECLAM_D96A",
+  "version": 1,
+  "extends": null,
+  "title": "Reinsurance claims message (UN/EDIFACT RECLAM, D.96A)",
+  "description": "A reinsurance claims message is exchanged between insurers, professional intermediaries, reinsurers to send information concerning a loss and/or to request settlement (payment or refund) concerning the loss.",
+  "syntax": {
+    "charset": "UNOC",
+    "separators": {
+      "segment": "'",
+      "element": "+",
+      "component": ":",
+      "repetition": "*",
+      "release": "?"
+    },
+    "decimalMark": ".",
+    "strictness": {
+      "unknownRecord": "error",
+      "length": "error",
+      "mandatory": "error",
+      "codes": "warn"
+    }
+  },
+  "envelope": {
+    "kind": "edifact",
+    "documentStart": "UNH",
+    "documentEnd": "UNT"
+  },
+  "structure": [
+    {
+      "record": "UNH",
+      "min": 1,
+      "max": 1,
+      "description": "A service segment starting and uniquely identifying a message. The message type code for the Reinsurance claims message is RECLAM.\n\nNote: Reinsurance claims messages conforming to this document must contain the following data in segment UNH, composite S009:\n\nData element 0065 RECLAM 0052 D 0054 96A 0051 UN"
+    },
+    {
+      "group": "SG1",
+      "title": "Segment group 1",
+      "description": "A group of segments to transmit general processing indicators and to specify loss or event details.",
+      "min": 1,
+      "max": 14,
+      "children": [
+        {
+          "record": "GIS",
+          "min": 1,
+          "max": 1,
+          "description": "A segment to give a processing indicator relating to the whole message."
+        },
+        {
+          "record": "FTX",
+          "min": 0,
+          "max": 1,
+          "description": "A segment to give free format text regarding type of participation, type of risk, cause of loss, consequence of loss."
+        }
+      ]
+    },
+    {
+      "group": "SG2",
+      "title": "Segment group 2",
+      "description": "A group of segments to specify relevant parties for the whole transaction.",
+      "min": 1,
+      "max": 212,
+      "children": [
+        {
+          "record": "NAD",
+          "min": 1,
+          "max": 1,
+          "description": "A segment to specify the name and address and the related function of the party involved."
+        },
+        {
+          "record": "PCD",
+          "min": 0,
+          "max": 1,
+          "description": "A segment to specify the producing or the placing intermediary's or broker's order percentage in the reinsurance, and to give the reinsurer's share in this intermediary's or broker's order."
+        },
+        {
+          "record": "CTA",
+          "min": 0,
+          "max": 1,
+          "description": "A segment to identify a person or department to whom the communication should be directed."
+        },
+        {
+          "record": "COM",
+          "min": 0,
+          "max": 5,
+          "description": "A segment to identify a communication number of a department or a person to whom communication should be directed."
+        },
+        {
+          "record": "RFF",
+          "min": 0,
+          "max": 5,
+          "description": "A segment to specify the references of the party identified in the leading NAD segment."
+        },
+        {
+          "record": "GIS",
+          "min": 0,
+          "max": 2,
+          "description": "A segment to give a processing indicator relating to the consequence of loss."
+        },
+        {
+          "record": "FTX",
+          "min": 0,
+          "max": 2,
+          "description": "A segment to provide the ceding company details, leading reinsurer's comments, claimant information."
+        }
+      ]
+    },
+    {
+      "record": "DTM",
+      "min": 1,
+      "max": 8,
+      "description": "A segment to specify pertinent dates and periods relating to the RECLAM."
+    },
+    {
+      "record": "FTX",
+      "min": 0,
+      "max": 999,
+      "description": "A segment to provide free format information regarding the loss, the risk or the reinsurance contract."
+    },
+    {
+      "group": "SG3",
+      "title": "Segment group 3",
+      "description": "A group of segments to provide information concerning the loss or event, and the reinsurance contract.",
+      "min": 0,
+      "max": 9,
+      "children": [
+        {
+          "record": "RFF",
+          "min": 1,
+          "max": 1,
+          "description": "A segment to provide references concerning the loss or event, reinsurance contract detail references, and for attached documents."
+        },
+        {
+          "record": "DTM",
+          "min": 0,
+          "max": 1,
+          "description": "A segment to specify the transaction date of the attached document or message."
+        },
+        {
+          "record": "COM",
+          "min": 0,
+          "max": 1,
+          "description": "A segment to identify the means by which the attached document or message was transmitted."
+        },
+        {
+          "record": "FTX",
+          "min": 0,
+          "max": 1,
+          "description": "A segment to provide free text regarding the document or message that is being referenced."
+        }
+      ]
+    },
+    {
+      "record": "LOC",
+      "min": 0,
+      "max": 1,
+      "description": "A segment to identify the geographical scope to which the loss pertains."
+    },
+    {
+      "record": "MOA",
+      "min": 0,
+      "max": 1,
+      "description": "A segment to specify the possible maximum loss amount."
+    },
+    {
+      "record": "PCD",
+      "min": 0,
+      "max": 1,
+      "description": "A segment to specify the possible maximum loss as a percentage."
+    },
+    {
+      "group": "SG4",
+      "title": "Segment group 4",
+      "description": "A group of segments to specify the class, line or sub-line of business.",
+      "min": 0,
+      "max": 90,
+      "children": [
+        {
+          "record": "GIS",
+          "min": 1,
+          "max": 1,
+          "description": "A segment to give a processing indicator relating to the policy breakdown."
+        },
+        {
+          "record": "RFF",
+          "min": 0,
+          "max": 8,
+          "description": "A segment to specify references of the original insurance policy contract."
+        },
+        {
+          "record": "LOC",
+          "min": 0,
+          "max": 1,
+          "description": "A segment to identify the geographical scope to which the risk pertains."
+        },
+        {
+          "record": "DTM",
+          "min": 0,
+          "max": 1,
+          "description": "A segment to give the original insurance policy effective period."
+        },
+        {
+          "record": "FTX",
+          "min": 0,
+          "max": 3,
+          "description": "A segment used to provide additional free text information about the policy effective period, the whole policy contract and the class or line of business."
+        },
+        {
+          "record": "PCD",
+          "min": 0,
+          "max": 2,
+          "description": "A segment used to give the percentage of the original insurance policy contract ceded to one or more reinsurance contract(s)."
+        },
+        {
+          "group": "SG5",
+          "title": "Segment group 5",
+          "description": "A group of segments to specify the amounts of the original insurance policy contract in three non-equivalent currencies.",
+          "min": 0,
+          "max": 3,
+          "children": [
+            {
+              "record": "CUX",
+              "min": 1,
+              "max": 1,
+              "description": "A segment to specify the appropriate non-equivalent currency being used to report the amounts in the original insurance policy contract section."
+            },
+            {
+              "record": "GIS",
+              "min": 0,
+              "max": 1,
+              "description": "A segment to indicate whether the following amounts are annuities."
+            },
+            {
+              "record": "FTX",
+              "min": 0,
+              "max": 1,
+              "description": "A segment to provide additional free text information regarding the annuities."
+            },
+            {
+              "group": "SG6",
+              "title": "Segment group 6",
+              "description": "A group of segments to provide all the information regarding amounts and converted amounts of the original insurance policy contract.",
+              "min": 1,
+              "max": 99,
+              "children": [
+                {
+                  "record": "MOA",
+                  "min": 1,
+                  "max": 1,
+                  "description": "A segment to specify the amounts of the original insurance policy contract."
+                },
+                {
+                  "record": "GIS",
+                  "min": 1,
+                  "max": 3,
+                  "description": "A segment to provide the entries expression flag."
+                },
+                {
+                  "record": "CUX",
+                  "min": 0,
+                  "max": 1,
+                  "description": "A segment to specify the reference and target currencies and the rate of exchange, in case a currency conversion is required."
+                },
+                {
+                  "record": "FTX",
+                  "min": 0,
+                  "max": 2,
+                  "description": "A segment to provide free text information regarding policy contract amounts."
+                }
+              ]
+            },
+            {
+              "record": "PCD",
+              "min": 1,
+              "max": 1,
+              "description": "A segment to specify the cedent's share percentage."
+            }
+          ]
+        },
+        {
+          "group": "SG7",
+          "title": "Segment group 7",
+          "description": "A group of segments to identify the parties involved in the original insurance policy section.",
+          "min": 0,
+          "max": 13,
+          "children": [
+            {
+              "record": "NAD",
+              "min": 1,
+              "max": 1,
+              "description": "A segment to specify the name and address and the related function of the party involved."
+            },
+            {
+              "record": "PCD",
+              "min": 0,
+              "max": 1,
+              "description": "A segment to give the percentage in the original insurance policy of the party identified in the leading NAD segment."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "record": "UNS",
+      "min": 1,
+      "max": 1,
+      "description": "A segment used to prevent collision between the detail and the summary sections of the message."
+    },
+    {
+      "group": "SG8",
+      "title": "Segment group 8",
+      "description": "A group of segments to specify the amounts of the reinsurance contract in three non-equivalent currencies.",
+      "min": 0,
+      "max": 3,
+      "children": [
+        {
+          "record": "CUX",
+          "min": 1,
+          "max": 1,
+          "description": "A segment to specify the appropriate non-equivalent currency used to report the amounts in the reinsurance contract section."
+        },
+        {
+          "group": "SG9",
+          "title": "Segment group 9",
+          "description": "A group of segments to provide all the information related to the amounts and their currency conversion for the reinsurance contract.",
+          "min": 1,
+          "max": 999,
+          "children": [
+            {
+              "record": "MOA",
+              "min": 1,
+              "max": 1,
+              "description": "A segment to specify the amounts of the reinsurance contract."
+            },
+            {
+              "record": "PCD",
+              "min": 0,
+              "max": 2,
+              "description": "A segment to specify the reinsurer's share percentage or the applicable reinsurance contract retention."
+            },
+            {
+              "record": "CUX",
+              "min": 0,
+              "max": 1,
+              "description": "A segment to specify the reference and target currencies and the rate of exchange, in case a currency conversion is required."
+            },
+            {
+              "record": "FTX",
+              "min": 0,
+              "max": 10,
+              "description": "A segment to provide free text information regarding the reinsurance contract amounts."
+            },
+            {
+              "group": "SG10",
+              "title": "Segment group 10",
+              "description": "A group of segments to make reference to previous loss notifications in case an aggregate deductible is applicable.",
+              "min": 0,
+              "max": 99,
+              "children": [
+                {
+                  "record": "RFF",
+                  "min": 1,
+                  "max": 1,
+                  "description": "A segment to specify the reference number of the previous loss notification."
+                },
+                {
+                  "record": "DTM",
+                  "min": 0,
+                  "max": 1,
+                  "description": "A segment to specify the date of transaction of the supporting document or message."
+                },
+                {
+                  "record": "COM",
+                  "min": 0,
+                  "max": 1,
+                  "description": "A segment to identify the means by which the referenced document or message was transmitted."
+                },
+                {
+                  "record": "FTX",
+                  "min": 0,
+                  "max": 1,
+                  "description": "A segment to provide free text regarding the referenced document or message."
+                }
+              ]
+            },
+            {
+              "record": "GIS",
+              "min": 1,
+              "max": 11,
+              "description": "A segment to provide the entries expression flag at reinsurance contract level."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "record": "UNT",
+      "min": 1,
+      "max": 1,
+      "description": "A service segment ending a message, giving the total number of segments in the message and the control reference number of the message."
+    }
+  ],
+  "records": {
+    "UNH": {
+      "title": "Message Header",
+      "description": "To head, identify and specify a Message",
+      "fields": [
+        {
+          "id": "0062",
+          "title": "Message reference number",
+          "description": "A sender's unique message reference",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        },
+        {
+          "id": "S009",
+          "title": "Message identifier",
+          "req": true,
+          "composite": [
+            {
+              "id": "0065",
+              "title": "Message type identifier",
+              "description": "Code identifying a type of message and assigned by its controlling agency.",
+              "req": true,
+              "type": "AN",
+              "max": 6,
+              "codes": "edifact_0065"
+            },
+            {
+              "id": "0052",
+              "title": "Message version number",
+              "description": "Version number of the message type. If UNG is used, 0052 shall be identical",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "0054",
+              "title": "Message release number",
+              "description": "Release number within current version number",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "0051",
+              "title": "Controlling agency",
+              "description": "Code identifying the agency controlling the specification, maintenance and publication of the message type.",
+              "req": true,
+              "type": "AN",
+              "max": 2,
+              "codes": "edifact_0051"
+            },
+            {
+              "id": "0057",
+              "title": "Association assigned code",
+              "description": "Code, assigned by the association responsible for the design and maintenance of the message type concerned, which further identifies the message.",
+              "type": "AN",
+              "max": 6,
+              "codes": "edifact_0057"
+            }
+          ]
+        },
+        {
+          "id": "0068",
+          "title": "Common access reference",
+          "description": "Key to relate all subsequent transfers of data to the same business case of file. Within the 35 characters the IA may specify component elements",
+          "type": "AN",
+          "max": 35
+        },
+        {
+          "id": "S010",
+          "title": "Status of the transfer",
+          "composite": [
+            {
+              "id": "0070",
+              "title": "Sequence of transfers",
+              "description": "Starts at 1 and is incremented by 1 for each transfer",
+              "req": true,
+              "type": "R",
+              "max": 2
+            },
+            {
+              "id": "0073",
+              "title": "First/last sequence message transfer indication",
+              "description": "Indication used for the first and last message in a sequence of the same type of message relating to the same topic.",
+              "type": "A",
+              "min": 1,
+              "max": 1,
+              "codes": "edifact_0073"
+            }
+          ]
+        }
+      ]
+    },
+    "GIS": {
+      "title": "General indicator",
+      "description": "To transmit a processing indicator.",
+      "fields": [
+        {
+          "id": "C529",
+          "title": "Processing indicator",
+          "description": "Type of process indication.",
+          "req": true,
+          "composite": [
+            {
+              "id": "7365",
+              "title": "Processing indicator, coded",
+              "description": "Identifies the value to be attributed to indicators required by the processing system.",
+              "notes": "If national codes needed, use 1131 and 3055.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_7365"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "7187",
+              "title": "Process type identification",
+              "description": "Specification of a process or subprocess.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 17,
+              "codes": "edifact_7187"
+            }
+          ]
+        }
+      ]
+    },
+    "FTX": {
+      "title": "Free text",
+      "description": "To provide free form or coded text information.",
+      "fields": [
+        {
+          "id": "4451",
+          "title": "Text subject qualifier",
+          "description": "Code specifying subject of a free text.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4451"
+        },
+        {
+          "id": "4453",
+          "title": "Text function, coded",
+          "description": "Code specifying how to handle the text.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_4453"
+        },
+        {
+          "id": "C107",
+          "title": "Text reference",
+          "description": "Coded reference to a standard text and its source.",
+          "composite": [
+            {
+              "id": "4441",
+              "title": "Free text, coded",
+              "description": "Free text in coded form.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        },
+        {
+          "id": "C108",
+          "title": "Text literal",
+          "description": "Free text; one to five lines.",
+          "composite": [
+            {
+              "id": "4440",
+              "title": "Free text",
+              "description": "Free text field available to the message sender for information.",
+              "req": true,
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "4440_2",
+              "title": "Free text",
+              "description": "Free text field available to the message sender for information.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "4440_3",
+              "title": "Free text",
+              "description": "Free text field available to the message sender for information.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "4440_4",
+              "title": "Free text",
+              "description": "Free text field available to the message sender for information.",
+              "type": "AN",
+              "max": 70
+            },
+            {
+              "id": "4440_5",
+              "title": "Free text",
+              "description": "Free text field available to the message sender for information.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "3453",
+          "title": "Language, coded",
+          "description": "Code of language (ISO 639-1988).",
+          "notes": "Use ISO 639-1988.",
+          "type": "AN",
+          "max": 3
+        }
+      ]
+    },
+    "NAD": {
+      "title": "Name and address",
+      "description": "To specify the name/address and their related function, either by CO82 only and/or unstructured by CO58 or structured by CO80 thru 3207.",
+      "fields": [
+        {
+          "id": "3035",
+          "title": "Party qualifier",
+          "description": "Code giving specific meaning to a party.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3035"
+        },
+        {
+          "id": "C082",
+          "title": "Party identification details",
+          "description": "Identification of a transaction party by code.",
+          "composite": [
+            {
+              "id": "3039",
+              "title": "Party id. identification",
+              "description": "Code identifying a party involved in a transaction.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        },
+        {
+          "id": "C058",
+          "title": "Name and address",
+          "description": "Unstructured name and address: one to five lines.",
+          "composite": [
+            {
+              "id": "3124",
+              "title": "Name and address line",
+              "description": "Free form name and address description.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3124_2",
+              "title": "Name and address line",
+              "description": "Free form name and address description.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3124_3",
+              "title": "Name and address line",
+              "description": "Free form name and address description.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3124_4",
+              "title": "Name and address line",
+              "description": "Free form name and address description.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3124_5",
+              "title": "Name and address line",
+              "description": "Free form name and address description.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "C080",
+          "title": "Party name",
+          "description": "Identification of a transaction party by name, one to five lines. Party name may be formatted.",
+          "composite": [
+            {
+              "id": "3036",
+              "title": "Party name",
+              "description": "Name of a party involved in a transaction.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3036_2",
+              "title": "Party name",
+              "description": "Name of a party involved in a transaction.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3036_3",
+              "title": "Party name",
+              "description": "Name of a party involved in a transaction.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3036_4",
+              "title": "Party name",
+              "description": "Name of a party involved in a transaction.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3036_5",
+              "title": "Party name",
+              "description": "Name of a party involved in a transaction.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3045",
+              "title": "Party name format, coded",
+              "description": "Specification of the representation of a party name.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3045"
+            }
+          ]
+        },
+        {
+          "id": "C059",
+          "title": "Street",
+          "description": "Street address and/or PO Box number in a structured address: one to three lines.",
+          "composite": [
+            {
+              "id": "3042",
+              "title": "Street and number/p.o. box",
+              "description": "Street and number in plain language, or Post Office Box No.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3042_2",
+              "title": "Street and number/p.o. box",
+              "description": "Street and number in plain language, or Post Office Box No.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3042_3",
+              "title": "Street and number/p.o. box",
+              "description": "Street and number in plain language, or Post Office Box No.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "3042_4",
+              "title": "Street and number/p.o. box",
+              "description": "Street and number in plain language, or Post Office Box No.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        },
+        {
+          "id": "3164",
+          "title": "City name",
+          "description": "Name of a city (a town, a village) for addressing purposes.",
+          "type": "AN",
+          "max": 35
+        },
+        {
+          "id": "3229",
+          "title": "Country sub-entity identification",
+          "description": "Identification of the name of sub-entities (state, province) defined by appropriate governmental agencies.",
+          "notes": "Use code defined by appropriate national authority.",
+          "type": "AN",
+          "max": 9
+        },
+        {
+          "id": "3251",
+          "title": "Postcode identification",
+          "description": "Code defining postal zones or addresses.",
+          "notes": "Use code defined by appropriate national authority.",
+          "type": "AN",
+          "max": 9
+        },
+        {
+          "id": "3207",
+          "title": "Country, coded",
+          "description": "Identification of the name of a country or other geographical entity as specified in ISO 3166.",
+          "notes": "Use ISO 3166 two alpha country code.",
+          "type": "AN",
+          "max": 3
+        }
+      ]
+    },
+    "PCD": {
+      "title": "Percentage details",
+      "description": "To specify percentage information.",
+      "fields": [
+        {
+          "id": "C501",
+          "title": "Percentage details",
+          "description": "Percentage relating to a specified basis.",
+          "req": true,
+          "composite": [
+            {
+              "id": "5245",
+              "title": "Percentage qualifier",
+              "description": "Identification of the usage of a percentage.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_5245"
+            },
+            {
+              "id": "5482",
+              "title": "Percentage",
+              "description": "Value expressed as a percentage of a specified amount.",
+              "type": "R",
+              "max": 10
+            },
+            {
+              "id": "5249",
+              "title": "Percentage basis, coded",
+              "description": "Indication of the application of a percentage.",
+              "notes": "User or association defined code. May be used in combination with 1131/3055.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_5249"
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            }
+          ]
+        }
+      ]
+    },
+    "CTA": {
+      "title": "Contact information",
+      "description": "To identify a person or a department to whom communication should be directed.",
+      "fields": [
+        {
+          "id": "3139",
+          "title": "Contact function, coded",
+          "description": "Code specifying the function of a contact (e.g. department or person).",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3139"
+        },
+        {
+          "id": "C056",
+          "title": "Department or employee details",
+          "description": "Code and/or name of a department or employee. Code preferred.",
+          "composite": [
+            {
+              "id": "3413",
+              "title": "Department or employee identification",
+              "description": "Internal identification code.",
+              "notes": "Code specified by organisation concerned.",
+              "type": "AN",
+              "max": 17
+            },
+            {
+              "id": "3412",
+              "title": "Department or employee",
+              "description": "The department or person within an organizational entity.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "COM": {
+      "title": "Communication contact",
+      "description": "To identify a communication number of a department or a person to whom communication should be directed.",
+      "fields": [
+        {
+          "id": "C076",
+          "title": "Communication contact",
+          "description": "Communication number of a department or employee in a specified channel.",
+          "req": true,
+          "composite": [
+            {
+              "id": "3148",
+              "title": "Communication number",
+              "description": "The communication number.",
+              "req": true,
+              "type": "AN",
+              "max": 512
+            },
+            {
+              "id": "3155",
+              "title": "Communication channel qualifier",
+              "description": "Code identifying the type of communication channel being used.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3155"
+            }
+          ]
+        }
+      ]
+    },
+    "RFF": {
+      "title": "Reference",
+      "description": "To specify a reference.",
+      "fields": [
+        {
+          "id": "C506",
+          "title": "Reference",
+          "description": "Identification of a reference.",
+          "req": true,
+          "composite": [
+            {
+              "id": "1153",
+              "title": "Reference qualifier",
+              "description": "Code giving specific meaning to a reference segment or a reference number.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1153"
+            },
+            {
+              "id": "1154",
+              "title": "Reference number",
+              "description": "Identification number the nature and function of which can be qualified by an entry in data element 1153 Reference qualifier.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "1156",
+              "title": "Line number",
+              "description": "Number of the line in the document/message referenced in 1154 Reference number.",
+              "type": "AN",
+              "max": 6
+            },
+            {
+              "id": "4000",
+              "title": "Reference version number",
+              "description": "To uniquely identify a reference by its revision number.",
+              "type": "AN",
+              "max": 35
+            }
+          ]
+        }
+      ]
+    },
+    "DTM": {
+      "title": "Date/time/period",
+      "description": "To specify date, and/or time, or period.",
+      "fields": [
+        {
+          "id": "C507",
+          "title": "Date/time/period",
+          "description": "Date and/or time, or period relevant to the specified date/time/period type.",
+          "req": true,
+          "composite": [
+            {
+              "id": "2005",
+              "title": "Date/time/period qualifier",
+              "description": "Code giving specific meaning to a date, time or period.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_2005"
+            },
+            {
+              "id": "2380",
+              "title": "Date/time/period",
+              "description": "The value of a date, a date and time, a time or of a period in a specified representation.",
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "2379",
+              "title": "Date/time/period format qualifier",
+              "description": "Specification of the representation of a date, a date and time or of a period.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_2379"
+            }
+          ]
+        }
+      ]
+    },
+    "LOC": {
+      "title": "Place/location identification",
+      "description": "To identify a country/place/location/related location one/related location two.",
+      "fields": [
+        {
+          "id": "3227",
+          "title": "Place/location qualifier",
+          "description": "Code identifying the function of a location.",
+          "req": true,
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_3227"
+        },
+        {
+          "id": "C517",
+          "title": "Location identification",
+          "description": "Identification of a location by code or name.",
+          "composite": [
+            {
+              "id": "3225",
+              "title": "Place/location identification",
+              "description": "Identification of the name of place/location, other than 3164 City name.",
+              "notes": "Use UN/ECE Recommendation No. 16: UNLOCODE. If not applicable, use appropriate code set in combination with 1131/3055.",
+              "type": "AN",
+              "max": 25
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3224",
+              "title": "Place/location",
+              "description": "Name of place/location, other than 3164 City name.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "C519",
+          "title": "Related location one identification",
+          "description": "Identification the first related location by code or name.",
+          "composite": [
+            {
+              "id": "3223",
+              "title": "Related place/location one identification",
+              "description": "Specification of the first related place/location by code.",
+              "notes": "Use UN/ECE Recommendation No. 16: UNLOCODE. If not applicable, use appropriate code set in combination with 1131/3055.",
+              "type": "AN",
+              "max": 25
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3222",
+              "title": "Related place/location one",
+              "description": "Specification of the first related place/location by name.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "C553",
+          "title": "Related location two identification",
+          "description": "Identification of second related location by code or name.",
+          "composite": [
+            {
+              "id": "3233",
+              "title": "Related place/location two identification",
+              "description": "Specification of a second related place/location by code.",
+              "notes": "Use UN/ECE Recommendation No. 16: UNLOCODE. If not applicable, use appropriate code set in combination with 1131/3055.",
+              "type": "AN",
+              "max": 25
+            },
+            {
+              "id": "1131",
+              "title": "Code list qualifier",
+              "description": "Identification of a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_1131"
+            },
+            {
+              "id": "3055",
+              "title": "Code list responsible agency, coded",
+              "description": "Code identifying the agency responsible for a code list.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_3055"
+            },
+            {
+              "id": "3232",
+              "title": "Related place/location two",
+              "description": "Specification of a second related place/location by name.",
+              "type": "AN",
+              "max": 70
+            }
+          ]
+        },
+        {
+          "id": "5479",
+          "title": "Relation, coded",
+          "description": "To specify the relationship between two or more items.",
+          "notes": "Code values to be provided.",
+          "type": "AN",
+          "max": 3
+        }
+      ]
+    },
+    "MOA": {
+      "title": "Monetary amount",
+      "description": "To specify a monetary amount.",
+      "fields": [
+        {
+          "id": "C516",
+          "title": "Monetary amount",
+          "description": "Amount of goods or services stated as a monetary amount in a specified currency.",
+          "req": true,
+          "composite": [
+            {
+              "id": "5025",
+              "title": "Monetary amount type qualifier",
+              "description": "Indication of type of amount.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_5025"
+            },
+            {
+              "id": "5004",
+              "title": "Monetary amount",
+              "description": "Number of monetary units.",
+              "type": "R",
+              "max": 18
+            },
+            {
+              "id": "6345",
+              "title": "Currency, coded",
+              "description": "Identification of the name or symbol of the monetary unit involved in the transaction.",
+              "notes": "Use ISO 4217 three alpha code.",
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "6343",
+              "title": "Currency qualifier",
+              "description": "Code giving specific meaning to data element 6345 Currency.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6343"
+            },
+            {
+              "id": "4405",
+              "title": "Status, coded",
+              "description": "Provides information regarding a status.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_4405"
+            }
+          ]
+        }
+      ]
+    },
+    "CUX": {
+      "title": "Currencies",
+      "description": "To specify currencies used in the transaction and relevant details for the rate of exchange.",
+      "fields": [
+        {
+          "id": "C504",
+          "title": "Currency details",
+          "description": "The usage to which a currency relates.",
+          "composite": [
+            {
+              "id": "6347",
+              "title": "Currency details qualifier",
+              "description": "Specification of the usage to which the currency relates.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6347"
+            },
+            {
+              "id": "6345",
+              "title": "Currency, coded",
+              "description": "Identification of the name or symbol of the monetary unit involved in the transaction.",
+              "notes": "Use ISO 4217 three alpha code.",
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "6343",
+              "title": "Currency qualifier",
+              "description": "Code giving specific meaning to data element 6345 Currency.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6343"
+            },
+            {
+              "id": "6348",
+              "title": "Currency rate base",
+              "description": "Multiplying factor used in expressing the number of currency units.",
+              "type": "R",
+              "max": 4
+            }
+          ]
+        },
+        {
+          "id": "C504_2",
+          "title": "Currency details",
+          "description": "The usage to which a currency relates.",
+          "composite": [
+            {
+              "id": "6347",
+              "title": "Currency details qualifier",
+              "description": "Specification of the usage to which the currency relates.",
+              "req": true,
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6347"
+            },
+            {
+              "id": "6345",
+              "title": "Currency, coded",
+              "description": "Identification of the name or symbol of the monetary unit involved in the transaction.",
+              "notes": "Use ISO 4217 three alpha code.",
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "6343",
+              "title": "Currency qualifier",
+              "description": "Code giving specific meaning to data element 6345 Currency.",
+              "type": "AN",
+              "max": 3,
+              "codes": "edifact_6343"
+            },
+            {
+              "id": "6348",
+              "title": "Currency rate base",
+              "description": "Multiplying factor used in expressing the number of currency units.",
+              "type": "R",
+              "max": 4
+            }
+          ]
+        },
+        {
+          "id": "5402",
+          "title": "Rate of exchange",
+          "description": "The rate at which one specified currency is expressed in another specified currency.",
+          "type": "R",
+          "max": 12
+        },
+        {
+          "id": "6341",
+          "title": "Currency market exchange, coded",
+          "description": "Code identifying the market upon which the currency exchange rate is based.",
+          "type": "AN",
+          "max": 3,
+          "codes": "edifact_6341"
+        }
+      ]
+    },
+    "UNS": {
+      "title": "Section Control",
+      "description": "To separate Header, Detail and Summary sections of a message",
+      "fields": [
+        {
+          "id": "0081",
+          "title": "Section identification",
+          "description": "A character identifying the next section in a message.",
+          "req": true,
+          "type": "A",
+          "min": 1,
+          "max": 1,
+          "codes": "edifact_0081"
+        }
+      ]
+    },
+    "UNT": {
+      "title": "Message Trailer",
+      "description": "To end and check the completeness of a Message",
+      "fields": [
+        {
+          "id": "0074",
+          "title": "Number of segments in the message",
+          "description": "Control count including UNH and UNT",
+          "req": true,
+          "type": "R",
+          "max": 6
+        },
+        {
+          "id": "0062",
+          "title": "Message reference number",
+          "description": "Shall be identical to 0062 in UNH",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        }
+      ]
+    }
+  }
+}

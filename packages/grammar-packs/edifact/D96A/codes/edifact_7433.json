@@ -1,0 +1,10 @@
+{
+  "code": "edifact_7433",
+  "name": "Agreement type, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "User group agreed"
+    }
+  }
+}

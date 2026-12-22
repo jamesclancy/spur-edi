@@ -1,0 +1,43 @@
+{
+  "code": "edifact_4343",
+  "name": "Response type, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "AA": {
+      "meaning": "Debit advice"
+    },
+    "AB": {
+      "meaning": "Message acknowledgement"
+    },
+    "AC": {
+      "meaning": "Acknowledge - with detail and change"
+    },
+    "AD": {
+      "meaning": "Acknowledge - with detail, no change"
+    },
+    "AF": {
+      "meaning": "Debit advice/message acknowledgement"
+    },
+    "AG": {
+      "meaning": "Authentication"
+    },
+    "AI": {
+      "meaning": "Acknowledge only changes"
+    },
+    "AP": {
+      "meaning": "Accepted"
+    },
+    "CA": {
+      "meaning": "Conditionally accepted"
+    },
+    "CO": {
+      "meaning": "Confirmation of measurements"
+    },
+    "NA": {
+      "meaning": "No acknowledgement needed"
+    },
+    "RE": {
+      "meaning": "Rejected"
+    }
+  }
+}

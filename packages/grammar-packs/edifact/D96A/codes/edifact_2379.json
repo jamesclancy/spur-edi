@@ -1,0 +1,217 @@
+{
+  "code": "edifact_2379",
+  "name": "Date/time/period format qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "2": {
+      "meaning": "DDMMYY"
+    },
+    "3": {
+      "meaning": "MMDDYY"
+    },
+    "101": {
+      "meaning": "YYMMDD"
+    },
+    "102": {
+      "meaning": "CCYYMMDD"
+    },
+    "103": {
+      "meaning": "YYWWD"
+    },
+    "105": {
+      "meaning": "YYDDD"
+    },
+    "106": {
+      "meaning": "MMDD"
+    },
+    "107": {
+      "meaning": "DDD"
+    },
+    "108": {
+      "meaning": "WW"
+    },
+    "109": {
+      "meaning": "MM"
+    },
+    "110": {
+      "meaning": "DD"
+    },
+    "201": {
+      "meaning": "YYMMDDHHMM"
+    },
+    "202": {
+      "meaning": "YYMMDDHHMMSS"
+    },
+    "203": {
+      "meaning": "CCYYMMDDHHMM"
+    },
+    "204": {
+      "meaning": "CCYYMMDDHHMMSS"
+    },
+    "301": {
+      "meaning": "YYMMDDHHMMZZZ"
+    },
+    "302": {
+      "meaning": "YYMMDDHHMMSSZZZ"
+    },
+    "303": {
+      "meaning": "CCYYMMDDHHMMZZZ"
+    },
+    "304": {
+      "meaning": "CCYYMMDDHHMMSSZZZ"
+    },
+    "305": {
+      "meaning": "MMDDHHMM"
+    },
+    "306": {
+      "meaning": "DDHHMM"
+    },
+    "401": {
+      "meaning": "HHMM"
+    },
+    "402": {
+      "meaning": "HHMMSS"
+    },
+    "404": {
+      "meaning": "HHMMSSZZZ"
+    },
+    "405": {
+      "meaning": "MMMMSS"
+    },
+    "501": {
+      "meaning": "HHMMHHMM"
+    },
+    "502": {
+      "meaning": "HHMMSS-HHMMSS"
+    },
+    "503": {
+      "meaning": "HHMMSSZZZ-HHMMSSZZZ"
+    },
+    "600": {
+      "meaning": "CC"
+    },
+    "601": {
+      "meaning": "YY"
+    },
+    "602": {
+      "meaning": "CCYY"
+    },
+    "603": {
+      "meaning": "YYS"
+    },
+    "604": {
+      "meaning": "CCYYS"
+    },
+    "608": {
+      "meaning": "CCYYQ"
+    },
+    "609": {
+      "meaning": "YYMM"
+    },
+    "610": {
+      "meaning": "CCYYMM"
+    },
+    "613": {
+      "meaning": "YYMMA"
+    },
+    "614": {
+      "meaning": "CCYYMMA"
+    },
+    "615": {
+      "meaning": "YYWW"
+    },
+    "616": {
+      "meaning": "CCYYWW"
+    },
+    "701": {
+      "meaning": "YY-YY"
+    },
+    "702": {
+      "meaning": "CCYY-CCYY"
+    },
+    "703": {
+      "meaning": "YYS-YYS"
+    },
+    "704": {
+      "meaning": "CCYYS-CCYYS"
+    },
+    "705": {
+      "meaning": "YYPYYP"
+    },
+    "706": {
+      "meaning": "CCYYP-CCYYP"
+    },
+    "707": {
+      "meaning": "YYQ-YYQ"
+    },
+    "708": {
+      "meaning": "CCYYQ-CCYYQ"
+    },
+    "709": {
+      "meaning": "YYMM-YYMM"
+    },
+    "710": {
+      "meaning": "CCYYMM-CCYYMM"
+    },
+    "711": {
+      "meaning": "CCYYMMDD-CCYYMMDD"
+    },
+    "713": {
+      "meaning": "YYMMDDHHMM-YYMMDDHHMM"
+    },
+    "715": {
+      "meaning": "YYWW-YYWW"
+    },
+    "716": {
+      "meaning": "CCYYWW-CCYYWW"
+    },
+    "717": {
+      "meaning": "YYMMDD-YYMMDD"
+    },
+    "718": {
+      "meaning": "CCYYMMDD-CCYYMMDD"
+    },
+    "801": {
+      "meaning": "Year"
+    },
+    "802": {
+      "meaning": "Month"
+    },
+    "803": {
+      "meaning": "Week"
+    },
+    "804": {
+      "meaning": "Day"
+    },
+    "805": {
+      "meaning": "Hour"
+    },
+    "806": {
+      "meaning": "Minute"
+    },
+    "807": {
+      "meaning": "Second"
+    },
+    "808": {
+      "meaning": "Semester"
+    },
+    "809": {
+      "meaning": "Four months period"
+    },
+    "810": {
+      "meaning": "Trimester"
+    },
+    "811": {
+      "meaning": "Half month"
+    },
+    "812": {
+      "meaning": "Ten days"
+    },
+    "813": {
+      "meaning": "Day of the week"
+    },
+    "814": {
+      "meaning": "Working days"
+    }
+  }
+}

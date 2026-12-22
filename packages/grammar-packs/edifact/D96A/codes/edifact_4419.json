@@ -1,0 +1,19 @@
+{
+  "code": "edifact_4419",
+  "name": "Test route of administering, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Oral"
+    },
+    "2": {
+      "meaning": "Dermal"
+    },
+    "3": {
+      "meaning": "Inhalation"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

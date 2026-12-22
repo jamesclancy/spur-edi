@@ -1,0 +1,136 @@
+{
+  "code": "edifact_0085",
+  "name": "Syntax Error, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "UNA not supported"
+    },
+    "2": {
+      "meaning": "Syntax version or level not supported"
+    },
+    "3": {
+      "meaning": "Message version/release not supported"
+    },
+    "4": {
+      "meaning": "Service segment missing/invalid"
+    },
+    "5": {
+      "meaning": "Trailer check in error"
+    },
+    "6": {
+      "meaning": "Data segment missing/invalid"
+    },
+    "7": {
+      "meaning": "Interchange recipient not actual recipient"
+    },
+    "8": {
+      "meaning": "Too many data elements in segment"
+    },
+    "9": {
+      "meaning": "Mandatory data element missing"
+    },
+    "10": {
+      "meaning": "Data element attribute error"
+    },
+    "11": {
+      "meaning": "Password invalid"
+    },
+    "12": {
+      "meaning": "Invalid value"
+    },
+    "13": {
+      "meaning": "Missing"
+    },
+    "14": {
+      "meaning": "Value not supported in this position"
+    },
+    "15": {
+      "meaning": "Not supported in this position"
+    },
+    "16": {
+      "meaning": "Too many constituents"
+    },
+    "17": {
+      "meaning": "No agreement"
+    },
+    "18": {
+      "meaning": "Unspecified error"
+    },
+    "19": {
+      "meaning": "Invalid decimal notation"
+    },
+    "20": {
+      "meaning": "Character invalid as service character"
+    },
+    "21": {
+      "meaning": "Invalid character(s)"
+    },
+    "22": {
+      "meaning": "Invalid service character(s)"
+    },
+    "23": {
+      "meaning": "Unknown Interchange sender"
+    },
+    "24": {
+      "meaning": "Too old"
+    },
+    "25": {
+      "meaning": "Test indicator not supported"
+    },
+    "26": {
+      "meaning": "Duplicate detected"
+    },
+    "27": {
+      "meaning": "Security function not supported"
+    },
+    "28": {
+      "meaning": "References do not match"
+    },
+    "29": {
+      "meaning": "Control count does not match number of instances received"
+    },
+    "30": {
+      "meaning": "Functional groups and messages mixed"
+    },
+    "31": {
+      "meaning": "More than one message type in group"
+    },
+    "32": {
+      "meaning": "Lower level empty"
+    },
+    "33": {
+      "meaning": "Invalid occurrence outside message or functional group"
+    },
+    "34": {
+      "meaning": "Nesting indicator not allowed"
+    },
+    "35": {
+      "meaning": "Too many segment repetitions"
+    },
+    "36": {
+      "meaning": "Too many segment group repetitions"
+    },
+    "37": {
+      "meaning": "Invalid type of character(s)"
+    },
+    "38": {
+      "meaning": "Missing digit in front of decimal sign"
+    },
+    "39": {
+      "meaning": "Data element too long"
+    },
+    "40": {
+      "meaning": "Data element too short"
+    },
+    "41": {
+      "meaning": "Permanent communication network error"
+    },
+    "42": {
+      "meaning": "Temporary communication network error"
+    },
+    "43": {
+      "meaning": "Unknown interchange recipient"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "code": "edifact_7455",
+  "name": "Membership level qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Insurance"
+    },
+    "2": {
+      "meaning": "Superannuation"
+    }
+  }
+}

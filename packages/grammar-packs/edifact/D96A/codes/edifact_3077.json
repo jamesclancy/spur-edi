@@ -1,0 +1,28 @@
+{
+  "code": "edifact_3077",
+  "name": "Test media, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Animal"
+    },
+    "2": {
+      "meaning": "Human"
+    },
+    "3": {
+      "meaning": "Sulphide"
+    },
+    "4": {
+      "meaning": "Aluminate"
+    },
+    "5": {
+      "meaning": "Silicate"
+    },
+    "6": {
+      "meaning": "Oxide"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

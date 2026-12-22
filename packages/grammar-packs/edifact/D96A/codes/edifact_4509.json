@@ -1,0 +1,52 @@
+{
+  "code": "edifact_4509",
+  "name": "Credit cover reason, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Requested financial information not provided"
+    },
+    "2": {
+      "meaning": "No financial information available"
+    },
+    "3": {
+      "meaning": "Debtor is out of business"
+    },
+    "4": {
+      "meaning": "Debtor is new company"
+    },
+    "5": {
+      "meaning": "Debtor is not registered"
+    },
+    "6": {
+      "meaning": "Debtor is non-trading company"
+    },
+    "7": {
+      "meaning": "No comment"
+    },
+    "8": {
+      "meaning": "Only insolvency risk covered"
+    },
+    "9": {
+      "meaning": "Subject to acceptance of bill of exchange"
+    },
+    "10": {
+      "meaning": "Document against acceptance"
+    },
+    "11": {
+      "meaning": "Document against payment"
+    },
+    "12": {
+      "meaning": "Adverse information is publicly available"
+    },
+    "13": {
+      "meaning": "Credit limit full"
+    },
+    "14": {
+      "meaning": "Lack of turnover"
+    },
+    "15": {
+      "meaning": "Other"
+    }
+  }
+}

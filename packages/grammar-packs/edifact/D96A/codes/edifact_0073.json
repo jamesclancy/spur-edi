@@ -1,0 +1,13 @@
+{
+  "code": "edifact_0073",
+  "name": "First/last sequence message transfer indication",
+  "columns": ["meaning"],
+  "entries": {
+    "C": {
+      "meaning": "Creation"
+    },
+    "F": {
+      "meaning": "Final"
+    }
+  }
+}

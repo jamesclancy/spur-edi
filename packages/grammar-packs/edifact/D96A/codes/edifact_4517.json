@@ -1,0 +1,13 @@
+{
+  "code": "edifact_4517",
+  "name": "Seal condition, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "In right condition"
+    },
+    "2": {
+      "meaning": "Damaged"
+    }
+  }
+}

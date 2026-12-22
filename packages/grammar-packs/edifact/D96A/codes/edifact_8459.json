@@ -1,0 +1,19 @@
+{
+  "code": "edifact_8459",
+  "name": "Excess transportation responsibility, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "A": {
+      "meaning": "Customer plant (receiving location)"
+    },
+    "B": {
+      "meaning": "Material release issuer"
+    },
+    "S": {
+      "meaning": "Supplier authority"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "code": "edifact_4215",
+  "name": "Transport charges method of payment, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "A": {
+      "meaning": "Account"
+    },
+    "CA": {
+      "meaning": "Advance collect"
+    },
+    "CC": {
+      "meaning": "Collect"
+    },
+    "CF": {
+      "meaning": "Collect, freight credited to payment customer"
+    },
+    "DF": {
+      "meaning": "Defined by buyer and seller"
+    },
+    "FO": {
+      "meaning": "FOB port of call"
+    },
+    "IC": {
+      "meaning": "Information copy, no payment due"
+    },
+    "MX": {
+      "meaning": "Mixed"
+    },
+    "NC": {
+      "meaning": "Service freight, no charge"
+    },
+    "NS": {
+      "meaning": "Not specified"
+    },
+    "PA": {
+      "meaning": "Advance prepaid"
+    },
+    "PB": {
+      "meaning": "Customer pick-up/backhaul"
+    },
+    "PC": {
+      "meaning": "Prepaid but charged to customer"
+    },
+    "PE": {
+      "meaning": "Payable elsewhere"
+    },
+    "PO": {
+      "meaning": "Prepaid only"
+    },
+    "PP": {
+      "meaning": "Prepaid (by seller)"
+    },
+    "PU": {
+      "meaning": "Pickup"
+    },
+    "RC": {
+      "meaning": "Return container freight paid by customer"
+    },
+    "RF": {
+      "meaning": "Return container freight free"
+    },
+    "RS": {
+      "meaning": "Return container freight paid by supplier"
+    },
+    "TP": {
+      "meaning": "Third party pay"
+    },
+    "WC": {
+      "meaning": "Weight condition"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}
