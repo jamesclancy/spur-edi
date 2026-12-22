@@ -3,7 +3,7 @@ import { graphql } from '../gql';
 // Typed documents for the Routes config screen and the choices the route and rule forms offer
 // (WP-515, section 13).
 
-/** What the route and rule forms choose from: channels, partners, groups, profiles, mappings. */
+/** What the route and rule forms choose from besides partners: channels and mappings. */
 export const RoutingOptionsQuery = graphql(`
   query RoutingOptions {
     channels {
@@ -13,7 +13,28 @@ export const RoutingOptionsQuery = graphql(`
       scheduleCron
       timezone
     }
-    partners(first: 200) {
+    mappings {
+      id
+      code
+      versions {
+        id
+        version
+      }
+    }
+  }
+`);
+
+// REQ-API-007, Q-193: `groups` and `envelopeProfiles` count as 10 each under every partner, so a
+// page of 200 with channels and mappings costs 11,683, over the 10,000 limit. Partners are read in
+// their own query, 100 a page (6,001), and the loader pages through all of them.
+/** The partners, and their groups and envelope profiles, that the route and rule forms offer. */
+export const RoutingPartnersQuery = graphql(`
+  query RoutingPartners($after: String) {
+    partners(first: 100, after: $after) {
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
       edges {
         node {
           id
@@ -29,14 +50,6 @@ export const RoutingOptionsQuery = graphql(`
             editype
           }
         }
-      }
-    }
-    mappings {
-      id
-      code
-      versions {
-        id
-        version
       }
     }
   }

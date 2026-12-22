@@ -1,5 +1,11 @@
 import type { JsonSchema } from '@spur/ui';
-import type { ConfigRoutesQuery, Editype, RouteInput, RoutingOptionsQuery } from '../gql/graphql';
+import type {
+  ConfigRoutesQuery,
+  Editype,
+  RouteInput,
+  RoutingOptionsQuery,
+  RoutingPartnersQuery,
+} from '../gql/graphql';
 
 // Route forms (WP-515, section 13 `RouteInput`) as JSON Schema for SchemaForm. The translation
 // rule forms build on the same choices. Channels, partners, groups, profiles and mappings are chosen by
@@ -7,6 +13,8 @@ import type { ConfigRoutesQuery, Editype, RouteInput, RoutingOptionsQuery } from
 // (REQ-API-004). Leg order in the form is the leg `seq`.
 
 export type RouteRow = ConfigRoutesQuery['routes'][number];
+/** A partner as the `RoutingPartners` query reads it, with its groups and envelope profiles. */
+export type RoutingPartner = RoutingPartnersQuery['partners']['edges'][number]['node'];
 
 export interface Choice {
   id: string;
@@ -34,9 +42,14 @@ export const EDITYPES: readonly Editype[] = [
   'RAW',
 ];
 
-/** The `RoutingOptions` query result as form choices; groups come from their members. */
-export function routingChoices(data: RoutingOptionsQuery): RoutingChoices {
-  const partners = data.partners.edges.map((e) => e.node);
+/**
+ * The `RoutingOptions` result and every page of `RoutingPartners` as form choices; groups come
+ * from their members.
+ */
+export function routingChoices(
+  data: RoutingOptionsQuery,
+  partners: readonly RoutingPartner[],
+): RoutingChoices {
   const groups = new Map<string, Choice>();
   for (const p of partners) for (const g of p.groups) groups.set(g.id, { id: g.id, label: g.code });
   const byCode = (a: Choice, b: Choice) => a.label.localeCompare(b.label);
