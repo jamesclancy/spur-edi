@@ -444,6 +444,9 @@ importers:
       '@spur/channels':
         specifier: workspace:*
         version: link:../../packages/channels
+      '@spur/mapping-sdk':
+        specifier: workspace:*
+        version: link:../../packages/mapping-sdk
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
