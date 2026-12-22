@@ -4,7 +4,7 @@
 // (REQ-GRM-010); `N` and `R` values are formatted through WP-103 with the grammar's decimal mark.
 import { SpurError } from '@spur/domain';
 import type { Field, SubField } from '@spur/grammar';
-import { encode, findUnencodable } from '../../charset/index.ts';
+import { encode, findUnencodable, leadingBomIssue } from '../../charset/index.ts';
 import { formatNumeric, parseNumeric } from '../../decimal/index.ts';
 import type { Issue } from '../../issues/index.ts';
 import type { FieldValue, Node } from '../../tree/types.ts';
@@ -56,8 +56,8 @@ export class CsvWriter {
     this.#container(tree, '');
     const text = this.#lines.join('');
     const encoded = encode(text, this.#dialect.charset);
-    if (encoded.ok) return encoded.bytes;
-    if (!this.#charsetProblem) {
+    if (encoded.ok && !this.#charsetProblem) return encoded.bytes;
+    if (!this.#charsetProblem && !encoded.ok) {
       // Only the delimiter, quote or a header field id can be left: report the first one.
       const first = encoded.issues[0];
       this.#log.push({ code: 'FIELD_INVALID', severity: 'error', message: first?.message ?? '' });
@@ -118,8 +118,10 @@ export class CsvWriter {
 
   #line(cells: readonly string[], at: Location | undefined): void {
     const { delimiter, quote } = this.#dialect;
+    const first = this.#lines.length === 0;
     const out = cells.map((cell, j) => {
-      if (at !== undefined) this.#checkCharset(cell, { ...at, field: `${j + 1}` });
+      if (at !== undefined)
+        this.#checkCharset(cell, { ...at, field: `${j + 1}` }, first && j === 0);
       const needsQuotes =
         cell.includes(delimiter) ||
         cell.includes(quote) ||
@@ -130,8 +132,12 @@ export class CsvWriter {
     this.#lines.push(out.join(delimiter) + CSV_LINE_END);
   }
 
-  #checkCharset(cell: string, at: Location): void {
+  /** `starts` is true for the first cell of the document, where a U+FEFF reads back as a BOM. */
+  #checkCharset(cell: string, at: Location, starts: boolean): void {
     const problems = findUnencodable(cell, this.#dialect.charset);
+    // SPEC-Q-209: a leading U+FEFF is reported, never written as bytes read back as a BOM.
+    const bom = starts ? leadingBomIssue(cell, this.#dialect.charset) : undefined;
+    if (bom !== undefined) problems.unshift(bom);
     if (problems.length === 0) return;
     this.#charsetProblem = true;
     for (const problem of problems) {

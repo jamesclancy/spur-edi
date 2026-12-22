@@ -39,7 +39,9 @@ function canEncode(charset: Charset, char: string): boolean {
   let ok = cache.get(char);
   if (ok === undefined) {
     // An unmappable character comes back as a substitute, so a lossless round trip is the test.
-    ok = iconv.decode(iconv.encode(char, charset.encoding), charset.encoding) === char;
+    // No BOM either way: a stripped BOM would make U+FEFF itself look unencodable.
+    const bytes = iconv.encode(char, charset.encoding, { addBOM: false });
+    ok = iconv.decode(bytes, charset.encoding, { stripBOM: false }) === char;
     cache.set(char, ok);
   }
   return ok;
@@ -75,6 +77,38 @@ export function findUnencodable(
     position += char.length;
   }
   return issues;
+}
+
+const bomLike = new Map<string, boolean>();
+
+/**
+ * The issue for a U+FEFF that would be the first character of a written document, when the
+ * charset writes it as bytes that our readers take for a byte order mark and strip (UTF-8 and the
+ * UTF-16 family). Such a character would be lost on read without a trace, so it is reported as
+ * `FIELD_INVALID` rather than written. SPEC-Q-209: the conservative reading; the writers never
+ * add a BOM of their own in front of it.
+ */
+export function leadingBomIssue(
+  text: string,
+  charset?: string | Charset,
+): CharsetIssue | undefined {
+  if (!text.startsWith('\uFEFF')) return undefined;
+  const cs = resolveCharset(charset);
+  let readsAsBom = bomLike.get(cs.encoding);
+  if (readsAsBom === undefined) {
+    const bytes = Uint8Array.from(iconv.encode('\uFEFF', cs.encoding, { addBOM: false }));
+    readsAsBom = detectBom(bytes) !== undefined;
+    bomLike.set(cs.encoding, readsAsBom);
+  }
+  if (!readsAsBom) return undefined;
+  return {
+    code: 'FIELD_INVALID',
+    message: `Character U+FEFF at position 0 starts the document and would be read back as a byte order mark in charset ${cs.id}`,
+    position: 0,
+    character: '\uFEFF',
+    codePoint: 'U+FEFF',
+    charset: cs.id,
+  };
 }
 
 /**

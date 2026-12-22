@@ -3,6 +3,7 @@ import * as fc from 'fast-check';
 import iconv from 'iconv-lite';
 import { describe, expect, it, vi } from 'vitest';
 import { fixedLayout, type Slot } from '../src/codecs/fixed/layout.ts';
+import { readLines } from '../src/codecs/fixed/lines.ts';
 import { fillValue, stripValue } from '../src/codecs/fixed/pad.ts';
 import { headOf, tokenizeFixed } from '../src/codecs/fixed/reader.ts';
 import {
@@ -14,6 +15,7 @@ import {
   MAX_CODEC_ISSUES,
   type Node,
   parseDocument,
+  resolveCharset,
   serializeDocument,
   treeEquals,
 } from '../src/index.ts';
@@ -431,6 +433,93 @@ describe('fixed-width codec (WP-105)', () => {
       ['FIELD_INVALID', 'orderNumber'],
     ]);
     expect(fromLatin1(written.bytes).split('\n')[0]).toBe(hdr(''));
+  });
+
+  describe('REQ-GRM-009 plain UTF-16 input without a byte order mark is big-endian (SPEC-Q-210)', () => {
+    const TEXT = '一一\nAB\n';
+    const utf16 = resolveCharset('UTF-16');
+    const texts = (bytes: Uint8Array) => [...readLines(bytes, utf16)].map((line) => line.text);
+    const be = (text: string) => Uint8Array.from(iconv.encode(text, 'utf-16be'));
+    const le = (text: string) => Uint8Array.from(iconv.encode(text, 'utf-16le'));
+
+    it('REQ-GRM-009 BOM-less big-endian input splits and decodes every line in that order', () => {
+      // Regression: lines were split as LE while each line's byte order was guessed, so U+4E00
+      // (low byte 00) came back as "NN", and BE input was read as one line.
+      expect(texts(be(TEXT))).toEqual(['一一', 'AB']);
+      const parsed = parse(be(ORDER), withCharset('UTF-16'));
+      expect(parsed.issues).toEqual([]);
+      expect(parsed.tree).toEqual(ORDER_TREE);
+    });
+
+    it('REQ-GRM-009 BOM-less little-endian input is read as big-endian and reported, never guessed', () => {
+      expect(texts(le(TEXT))).toEqual([iconv.decode(Buffer.from(le(TEXT)), 'utf-16be')]);
+      const parsed = parse(le(ORDER), withCharset('UTF-16'));
+      expect(parsed.issues.length).toBeGreaterThan(0);
+      expect(parsed.issues.every((i) => i.severity === 'error')).toBe(true);
+    });
+
+    it('REQ-GRM-009 a byte order mark in either order still decides the encoding', () => {
+      expect(texts(be(`\uFEFF${TEXT}`))).toEqual(['一一', 'AB']);
+      expect(texts(le(`\uFEFF${TEXT}`))).toEqual(['一一', 'AB']);
+      expect([...readLines(le(TEXT), resolveCharset('UTF-16LE'))].map((l) => l.text)).toEqual([
+        '一一',
+        'AB',
+      ]);
+    });
+  });
+
+  describe('REQ-GRM-009 a U+FEFF that would start the document (SPEC-Q-209)', () => {
+    // Record id after the data, so the first field of the first line starts the document.
+    const idLast = (charset: string) =>
+      fixedGrammar((doc) => ({
+        ...doc,
+        syntax: { ...doc.syntax, charset, recordId: { start: 93, length: 3 } },
+      }));
+    const tree = (recordType: string): Node => {
+      const changed = structuredClone(ORDER_TREE);
+      const header = changed.c?.[0] as Node;
+      header.f.recordType = recordType;
+      return changed;
+    };
+
+    it.each(['UTF-8', 'UTF-16LE', 'UTF-16BE', 'UTF-16'])(
+      'REQ-GRM-009 is FIELD_INVALID on write in %s and its columns stay blank, never lost silently',
+      (charset) => {
+        const grammar = idLast(charset);
+        const written = write(tree('\uFEFFHD'), grammar);
+        expect(written.issues.map((i) => [i.code, i.recordId, i.field])).toEqual([
+          ['FIELD_INVALID', 'HDR', 'recordType'],
+        ]);
+        const back = parse(written.bytes, grammar);
+        expect(back.tree.c?.[0]?.f.recordType).toBeUndefined();
+        expect(back.tree.c?.[0]?.f.orderNumber).toBe('PO-1');
+      },
+    );
+
+    it('REQ-GRM-009 a U+FEFF later in the document round trips', () => {
+      const grammar = idLast('UTF-8');
+      const changed = tree('HDR');
+      const header = changed.c?.[0] as Node;
+      header.f.orderNumber = '\uFEFFPO-1';
+      const lin = changed.c?.[1]?.c?.[0] as Node;
+      lin.f.recordType = '\uFEFFLI';
+      const written = write(changed, grammar);
+      expect(written.issues).toEqual([]);
+      const back = parse(written.bytes, grammar);
+      expect(back.issues).toEqual([]);
+      expect(back.tree).toEqual(changed);
+    });
+
+    it('REQ-GRM-009 an unknown first record starting with U+FEFF is FIELD_INVALID on write', () => {
+      const grammar = withCharset('UTF-8');
+      const changed = structuredClone(ORDER_TREE);
+      changed.c?.unshift({ rec: 'ZZZ', f: { [FIXED_LINE_FIELD]: '\uFEFFZZZ' } });
+      const written = write(changed, grammar);
+      expect(written.issues.map((i) => [i.code, i.recordId, i.field])).toEqual([
+        ['FIELD_INVALID', 'ZZZ', FIXED_LINE_FIELD],
+      ]);
+      expect(new TextDecoder().decode(written.bytes).startsWith('HDR')).toBe(true);
+    });
   });
 
   it('REQ-GRM-004 an empty line is reported under strictness.unknownRecord and skipped', () => {

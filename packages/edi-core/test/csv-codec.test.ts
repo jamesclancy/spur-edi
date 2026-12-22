@@ -364,6 +364,45 @@ describe('CSV codec (WP-104)', () => {
       expect(written.issues[0]).toMatchObject({ code: 'FIELD_INVALID' });
     });
 
+    describe('REQ-GRM-009 a U+FEFF that would start the document (SPEC-Q-209)', () => {
+      const headerless = (charset: string) =>
+        csvItemsGrammar((doc) => ({ ...doc, syntax: { ...doc.syntax, charset, header: false } }));
+
+      it.each(['UTF-8', 'UTF-16LE', 'UTF-16BE', 'UTF-16'])(
+        'REQ-GRM-009 is FIELD_INVALID on write in headerless %s and nothing is written, never lost silently',
+        (charset) => {
+          // Regression: '\uFEFFA' was written as EF BB BF 41 and read back as 'A' with no issue.
+          const written = serializeDocument(ITEMS_TREE({ sku: '\uFEFFA' }), headerless(charset), {
+            registry,
+          });
+          expect(written.bytes).toHaveLength(0);
+          expect(written.issues).toEqual([
+            expect.objectContaining({
+              code: 'FIELD_INVALID',
+              recordId: 'ITEM',
+              nodePath: 'ITEM[1]',
+              message: expect.stringContaining('byte order mark'),
+            }),
+          ]);
+        },
+      );
+
+      it('REQ-GRM-009 a U+FEFF after the first cell, or after a header row, round trips', () => {
+        const tree = ITEMS_TREE(
+          { sku: 'A', description: '\uFEFFBolt' },
+          { sku: '\uFEFFB', description: 'Nut' },
+        );
+        const grammar = headerless('UTF-8');
+        const written = write(tree, grammar);
+        expect(written.issues).toEqual([]);
+        expect(parse(written.bytes, grammar).tree).toEqual(tree);
+        const first = ITEMS_TREE({ sku: '\uFEFFA' });
+        const withHeader = write(first, csvItemsGrammar());
+        expect(withHeader.issues).toEqual([]);
+        expect(parse(withHeader.bytes, csvItemsGrammar()).tree).toEqual(first);
+      });
+    });
+
     it('REQ-GRM-009 a UTF-8 byte order mark is skipped and counted in byte offsets', () => {
       const input = Uint8Array.from([0xef, 0xbb, 0xbf, ...enc.encode('HDR,PO-1\nQQQ\n')]);
       const parsed = parse(input);
