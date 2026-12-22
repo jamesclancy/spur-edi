@@ -30,6 +30,19 @@ describe('AC11 REQ-API-005 REQ-SEC-001 uploads', () => {
     expect(result.data.createUpload.uploadKey).not.toContain('orders');
   });
 
+  it('REQ-API-005 Q-073 CR-025 createUpload returns the signed metadata headers', async () => {
+    const result =
+      await run(`mutation { createUpload(purpose: SAMPLE, filename: "Bestellung März.edi") {
+      uploadKey headers } }`);
+    expect(result.errors).toBeUndefined();
+    const { uploadKey, headers } = result.data.createUpload;
+    expect(headers).toEqual({
+      'content-type': 'application/octet-stream',
+      'x-amz-meta-filename': 'Bestellung%20M%C3%A4rz.edi',
+    });
+    expect(uploadKey).not.toMatch(/Bestellung|M%C3%A4rz|März|\.edi/);
+  });
+
   it('REQ-SEC-001 resolveUploadKey accepts a key of the caller tenant and purpose', () => {
     const ctx = createStubContext();
     const key = stagingKey(T1, 'sample', UPLOAD_ID);
