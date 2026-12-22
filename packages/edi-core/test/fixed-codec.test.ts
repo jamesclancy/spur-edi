@@ -433,6 +433,15 @@ describe('fixed-width codec (WP-105)', () => {
     expect(fromLatin1(written.bytes).split('\n')[0]).toBe(hdr(''));
   });
 
+  it('REQ-GRM-009 UTF-16 input without a byte order mark is split into lines', () => {
+    // Regression: the line end was encoded with the BOM that iconv-lite adds for utf-16, so a
+    // BOM-less file never matched it and was read as one long line.
+    const bytes = Uint8Array.from(iconv.encode(ORDER, 'utf-16le'));
+    const parsed = parse(bytes, withCharset('UTF-16'));
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.tree).toEqual(ORDER_TREE);
+  });
+
   describe('REQ-GRM-009 a U+FEFF that would start the document (SPEC-Q-209)', () => {
     // Record id after the data, so the first field of the first line starts the document.
     const idLast = (charset: string) =>

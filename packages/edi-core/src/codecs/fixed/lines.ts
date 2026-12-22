@@ -30,17 +30,27 @@ const startsWith = (bytes: Uint8Array, at: number, pattern: Uint8Array): boolean
 };
 
 /**
+ * One character the reader looks for, without the byte order mark that some encodings (iconv-lite's
+ * `utf-16`) put in front of every encoded string: it would never match inside the input.
+ */
+function own(char: string, cs: Charset): Uint8Array {
+  const bytes = encodeOrThrow(char, cs, OWN);
+  const bom = detectBom(bytes);
+  return bom === undefined ? bytes : bytes.subarray(bom.length);
+}
+
+/**
  * Reads the lines of `input` in the grammar's charset. A leading byte order mark is skipped and
  * decides the encoding (REQ-GRM-009). A final line ending does not start another line.
  */
 export function* readLines(input: Uint8Array, charset: Charset): Generator<Line> {
   const bom = detectBom(input);
   const cs = bom === undefined ? charset : resolveCharset(bom.bom);
-  const lf = encodeOrThrow('\n', cs, OWN);
-  const cr = encodeOrThrow('\r', cs, OWN);
+  const lf = own('\n', cs);
+  const cr = own('\r', cs);
   // Lines are decoded one by one; a space in front keeps `decode` from reading a line that
   // happens to start with byte order mark bytes as a BOM.
-  const space = encodeOrThrow(' ', cs, OWN);
+  const space = own(' ', cs);
   const unit = lf.length;
   let number = 0;
   let start = bom?.length ?? 0;
