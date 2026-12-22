@@ -3,6 +3,7 @@ import * as fc from 'fast-check';
 import iconv from 'iconv-lite';
 import { describe, expect, it, vi } from 'vitest';
 import { fixedLayout, type Slot } from '../src/codecs/fixed/layout.ts';
+import { readLines } from '../src/codecs/fixed/lines.ts';
 import { fillValue, stripValue } from '../src/codecs/fixed/pad.ts';
 import { headOf, tokenizeFixed } from '../src/codecs/fixed/reader.ts';
 import {
@@ -14,6 +15,7 @@ import {
   MAX_CODEC_ISSUES,
   type Node,
   parseDocument,
+  resolveCharset,
   serializeDocument,
   treeEquals,
 } from '../src/index.ts';
@@ -433,13 +435,37 @@ describe('fixed-width codec (WP-105)', () => {
     expect(fromLatin1(written.bytes).split('\n')[0]).toBe(hdr(''));
   });
 
-  it('REQ-GRM-009 UTF-16 input without a byte order mark is split into lines', () => {
-    // Regression: the line end was encoded with the BOM that iconv-lite adds for utf-16, so a
-    // BOM-less file never matched it and was read as one long line.
-    const bytes = Uint8Array.from(iconv.encode(ORDER, 'utf-16le'));
-    const parsed = parse(bytes, withCharset('UTF-16'));
-    expect(parsed.issues).toEqual([]);
-    expect(parsed.tree).toEqual(ORDER_TREE);
+  describe('REQ-GRM-009 plain UTF-16 input without a byte order mark is big-endian (SPEC-Q-210)', () => {
+    const TEXT = '一一\nAB\n';
+    const utf16 = resolveCharset('UTF-16');
+    const texts = (bytes: Uint8Array) => [...readLines(bytes, utf16)].map((line) => line.text);
+    const be = (text: string) => Uint8Array.from(iconv.encode(text, 'utf-16be'));
+    const le = (text: string) => Uint8Array.from(iconv.encode(text, 'utf-16le'));
+
+    it('REQ-GRM-009 BOM-less big-endian input splits and decodes every line in that order', () => {
+      // Regression: lines were split as LE while each line's byte order was guessed, so U+4E00
+      // (low byte 00) came back as "NN", and BE input was read as one line.
+      expect(texts(be(TEXT))).toEqual(['一一', 'AB']);
+      const parsed = parse(be(ORDER), withCharset('UTF-16'));
+      expect(parsed.issues).toEqual([]);
+      expect(parsed.tree).toEqual(ORDER_TREE);
+    });
+
+    it('REQ-GRM-009 BOM-less little-endian input is read as big-endian and reported, never guessed', () => {
+      expect(texts(le(TEXT))).toEqual([iconv.decode(Buffer.from(le(TEXT)), 'utf-16be')]);
+      const parsed = parse(le(ORDER), withCharset('UTF-16'));
+      expect(parsed.issues.length).toBeGreaterThan(0);
+      expect(parsed.issues.every((i) => i.severity === 'error')).toBe(true);
+    });
+
+    it('REQ-GRM-009 a byte order mark in either order still decides the encoding', () => {
+      expect(texts(be(`\uFEFF${TEXT}`))).toEqual(['一一', 'AB']);
+      expect(texts(le(`\uFEFF${TEXT}`))).toEqual(['一一', 'AB']);
+      expect([...readLines(le(TEXT), resolveCharset('UTF-16LE'))].map((l) => l.text)).toEqual([
+        '一一',
+        'AB',
+      ]);
+    });
   });
 
   describe('REQ-GRM-009 a U+FEFF that would start the document (SPEC-Q-209)', () => {
