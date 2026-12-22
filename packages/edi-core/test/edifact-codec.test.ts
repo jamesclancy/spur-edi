@@ -685,6 +685,9 @@ describe('edge cases', () => {
   });
 
   it('REQ-GRM-004 Q-183 input with more records than the node limit allows stops with PARSE_STRUCTURE', () => {
+    // Crossing the real cap means tokenizing and counting every record up to it, which runs close
+    // to the default 20 s on a loaded CI runner (it timed out on main after #85 and twice on #76),
+    // so this one test gets its own timeout, as the XML element-cap test does.
     const max = EDIFACT_LIMITS.maxRecords(grammar);
     const input = latin1(`UNH+1+ORDERS'${"FTX'".repeat(max)}`);
     const result = edifactCodec.tokenize(input, grammar);
@@ -692,7 +695,7 @@ describe('edge cases', () => {
     let n = 0;
     for (const _ of result.records) n++;
     expect(n).toBe(max);
-  });
+  }, 60_000);
 
   it('REQ-GRM-009 a grammar charset outside the table counts bytes through the encoding', () => {
     const g = ordersGrammar({ syntax: { charset: 'windows-1252' } });
