@@ -152,9 +152,10 @@ function carriesReplacement(encoding: string): boolean {
   return /^(utf|ucs|cesu|gb-?18030)/i.test(encoding);
 }
 
-function syntaxError(cs: Charset, reason: string, position: number): SpurError {
+/** `position` as the message counts it; `offset` is the 0-based byte offset in the input. */
+function syntaxError(cs: Charset, reason: string, position: number, offset: number): SpurError {
   return new SpurError('PARSE_SYNTAX', `Input is not valid ${cs.id}: ${reason}`, {
-    details: { charset: cs.id, position },
+    details: { charset: cs.id, position, offset },
   });
 }
 
@@ -167,25 +168,44 @@ function syntaxError(cs: Charset, reason: string, position: number): SpurError {
 export function decode(bytes: Uint8Array, charset?: string | Charset): string {
   const bom = detectBom(bytes);
   const cs = bom ? resolveCharset(bom.bom) : resolveCharset(charset);
-  const body = bom ? bytes.subarray(bom.length) : bytes;
+  const start = bom?.length ?? 0;
+  const body = bytes.subarray(start);
   const unit = codeUnitSize(cs.encoding);
   const whole = body.length - (body.length % unit);
   if (whole !== body.length) {
-    throw syntaxError(cs, `truncated ${unit}-byte code unit at byte ${whole}`, whole);
+    throw syntaxError(
+      cs,
+      `truncated ${unit}-byte code unit at byte ${whole}`,
+      whole,
+      start + whole,
+    );
   }
   const text = iconv.decode(body, cs.encoding, { stripBOM: false });
+  // The text before the first bad character decoded cleanly, so its encoded length is its bytes.
+  const offsetOf = (index: number): number =>
+    start + iconv.encode(text.slice(0, index), cs.encoding).length;
   const replacement = text.indexOf('\uFFFD');
   // Outside Unicode a U+FFFD can only come from an undefined byte. The re-encode comparison
   // cannot tell: iconv-lite encodes U+FFFD back to an undefined byte (0xFF in ascii).
   if (replacement !== -1 && !carriesReplacement(cs.encoding)) {
-    throw syntaxError(cs, `undefined byte near character ${replacement}`, replacement);
+    throw syntaxError(
+      cs,
+      `undefined byte near character ${replacement}`,
+      replacement,
+      offsetOf(replacement),
+    );
   }
   if (replacement !== -1 && !sameBytes(iconv.encode(text, cs.encoding), body)) {
-    throw syntaxError(cs, `undefined byte sequence near character ${replacement}`, replacement);
+    throw syntaxError(
+      cs,
+      `undefined byte sequence near character ${replacement}`,
+      replacement,
+      offsetOf(replacement),
+    );
   }
   if (!text.isWellFormed()) {
     const lone = firstLoneSurrogate(text);
-    throw syntaxError(cs, `lone surrogate code point at character ${lone}`, lone);
+    throw syntaxError(cs, `lone surrogate code point at character ${lone}`, lone, offsetOf(lone));
   }
   return text;
 }

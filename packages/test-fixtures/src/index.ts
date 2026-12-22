@@ -1,4 +1,14 @@
 export {
+  alphabetFor,
+  type GeneratedFields,
+  type GeneratedNode,
+  type GeneratedValue,
+  SAMPLE_CODE_LISTS,
+  sampleCodeListSources,
+  type TreeFromGrammarOptions,
+  treeFromGrammar,
+} from './arbitraries/index.ts';
+export {
   checkGoldenCase,
   fixturesRoot,
   GOLDEN_FILES,

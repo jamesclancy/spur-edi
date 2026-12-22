@@ -9,6 +9,7 @@ import {
 import { grammarSource, loadGrammar, parseGrammar } from '@spur/grammar';
 import { expect, it } from 'vitest';
 import { listGoldenCases, runGoldenCases } from '../src/index.ts';
+import { checkedIssues, validateFields } from './pipeline.ts';
 
 // Golden suite for the EDIFACT codec (WP-108, section 17 Golden), on the ORDERS D.96A sample
 // grammar (WP-006). Business content in every case is invented. Each case parses the interchange
@@ -39,7 +40,14 @@ const CANONICAL = new Set([
 
 runGoldenCases('edifact', (input, goldenCase) => {
   const parsed = parseEdifactInterchange(input, grammar);
-  const issues = [...parsed.issues, ...parsed.documents.flatMap((d) => d.issues)];
+  // Full parse pipeline: codec, structure and the WP-110 field validator per message (WP-112).
+  const issues = [
+    ...parsed.issues,
+    ...parsed.documents.flatMap((d) => [
+      ...d.issues,
+      ...validateFields(d.tree, grammar, { mode: 'parse', positions: d.positions }),
+    ]),
+  ];
   const [interchange] = parsed.interchanges;
   const written =
     interchange === undefined
@@ -63,7 +71,7 @@ runGoldenCases('edifact', (input, goldenCase) => {
   return {
     tree: { interchanges: parsed.interchanges, documents: parsed.documents.map((d) => d.tree) },
     ...(written === undefined ? {} : { output: written.bytes }),
-    issues: [...issues, ...(written?.issues ?? [])],
+    issues: checkedIssues([...issues, ...(written?.issues ?? [])]),
   };
 });
 

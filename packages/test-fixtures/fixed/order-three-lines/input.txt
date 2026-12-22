@@ -1,0 +1,4 @@
+HDRPO-5      20261223Grüne Straße 5                     Köln                                
+LIN000001BOLT-1      000000100
+LIN000002NUT-2       000000250
+LIN000003WASHER-3    000000007

@@ -1,0 +1,13 @@
+[
+  {
+    "code": "FIELD_INVALID",
+    "severity": "error",
+    "kind": "field.badFormat",
+    "message": "Field orderDate of record HDR does not match the format CCYYMMDD",
+    "recordId": "HDR",
+    "nodePath": "HDR[1]",
+    "field": "orderDate",
+    "segment": 1,
+    "offset": 0
+  }
+]

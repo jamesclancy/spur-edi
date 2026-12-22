@@ -1,0 +1,13 @@
+[
+  {
+    "code": "FIELD_INVALID",
+    "severity": "error",
+    "kind": "field.tooLong",
+    "message": "Field orderNumber of record HDR is longer than the maximum of 35 characters",
+    "recordId": "HDR",
+    "nodePath": "ORDER[1]/HDR[1]",
+    "field": "orderNumber",
+    "segment": 1,
+    "offset": 0
+  }
+]

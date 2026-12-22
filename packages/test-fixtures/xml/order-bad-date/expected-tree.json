@@ -1,0 +1,52 @@
+{
+  "rec": "acme_order_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "acme:Header",
+      "f": {
+        "@id": "PO-1",
+        "acme:Date": "2026-13-01",
+        "acme:Buyer": {
+          "@gln": "5412345000013",
+          "acme:Name": "ACME Buyer"
+        }
+      }
+    },
+    {
+      "rec": "Lines",
+      "f": {},
+      "c": [
+        {
+          "rec": "acme:Line",
+          "f": {
+            "@number": "1",
+            "acme:Item": "WIDGET-9",
+            "acme:Quantity": "4"
+          }
+        }
+      ]
+    },
+    {
+      "rec": "Lines",
+      "f": {},
+      "c": [
+        {
+          "rec": "acme:Line",
+          "f": {
+            "@number": "2",
+            "acme:Item": "GADGET-3",
+            "acme:Quantity": "12.5"
+          }
+        },
+        {
+          "rec": "acme:Note",
+          "f": {
+            "@lang": "en",
+            "acme:Text": "Leave at the back door"
+          }
+        }
+      ]
+    }
+  ]
+}

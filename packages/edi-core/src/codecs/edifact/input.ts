@@ -93,10 +93,13 @@ export function decodeInput(
     text = decode(body, charset);
   } catch (error) {
     if (!(error instanceof SpurError)) throw error;
+    // REQ-GRM-004: the issue says where the bad bytes start (WP-112).
+    const offset = (error.details as { offset?: unknown } | undefined)?.offset;
     issues.push({
       code: 'PARSE_SYNTAX',
       severity: 'error',
       message: `${error.message}; the input is read as ISO-8859-1`,
+      ...(typeof offset === 'number' ? { offset: base + offset } : {}),
     });
     charset = { id: 'ISO-8859-1', encoding: 'latin1' };
     syntaxId = undefined;

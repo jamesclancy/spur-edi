@@ -1,0 +1,63 @@
+{
+  "rec": "acme_order_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "HDR",
+      "f": {
+        "recordType": "HDR",
+        "orderNumber": "PO-5",
+        "orderDate": "20261223",
+        "shipTo": {
+          "street": "Grüne Straße 5",
+          "city": "Köln"
+        }
+      }
+    },
+    {
+      "rec": "LINES",
+      "f": {},
+      "c": [
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "1",
+            "item": "BOLT-1",
+            "quantity": "100"
+          }
+        }
+      ]
+    },
+    {
+      "rec": "LINES",
+      "f": {},
+      "c": [
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "2",
+            "item": "NUT-2",
+            "quantity": "250"
+          }
+        }
+      ]
+    },
+    {
+      "rec": "LINES",
+      "f": {},
+      "c": [
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "3",
+            "item": "WASHER-3",
+            "quantity": "7"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -222,7 +222,10 @@ describe('byte order marks and the UTF-8 default (WP-103 AC3)', () => {
     'REQ-GRM-009 byte 0xFF in %s is PARSE_SYNTAX, not a replacement character',
     (id) => {
       expect(() => decode(bytes(0x41, 0xff), id)).toThrow(
-        expect.objectContaining({ code: 'PARSE_SYNTAX', details: { charset: id, position: 1 } }),
+        expect.objectContaining({
+          code: 'PARSE_SYNTAX',
+          details: { charset: id, position: 1, offset: 1 },
+        }),
       );
     },
   );
@@ -236,7 +239,10 @@ describe('byte order marks and the UTF-8 default (WP-103 AC3)', () => {
     'REQ-GRM-009 an undefined byte in %s is PARSE_SYNTAX even where U+FFFD encodes to it',
     (id, b) => {
       expect(() => decode(bytes(0x41, b), id)).toThrow(
-        expect.objectContaining({ code: 'PARSE_SYNTAX', details: { charset: id, position: 1 } }),
+        expect.objectContaining({
+          code: 'PARSE_SYNTAX',
+          details: { charset: id, position: 1, offset: 1 },
+        }),
       );
     },
   );

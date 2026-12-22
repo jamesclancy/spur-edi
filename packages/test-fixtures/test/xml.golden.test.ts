@@ -11,6 +11,7 @@ import {
 import { grammarSource, loadGrammar, parseGrammar } from '@spur/grammar';
 import { expect } from 'vitest';
 import { runGoldenCases } from '../src/index.ts';
+import { checkedIssues, validateFields } from './pipeline.ts';
 
 // Golden suite for the XML codec (WP-107, section 17 Golden). The grammar is the ACME XML order
 // sample (WP-006) itself, with prefixed ids as decided in Q-166 (WP-115 AC6).
@@ -35,11 +36,11 @@ const CANONICAL = new Set(['order-canonical', 'order-unicode']);
 runGoldenCases('xml', (input, goldenCase) => {
   // Cases named `*-pretty-*` are written pretty, the others compact (AC3).
   const registry = goldenCase.name.includes('pretty') ? pretty : compact;
-  const parsed = parseDocument(input, grammar, { registry });
+  const parsed = parseDocument(input, grammar, { registry, validateFields });
   const written = serializeDocument(parsed.tree, grammar, { registry });
   if (!hasErrors(parsed.issues)) {
     // AC7: semantically equal after parse and serialize; byte-equal for canonical input.
-    const again = parseDocument(written.bytes, grammar, { registry });
+    const again = parseDocument(written.bytes, grammar, { registry, validateFields });
     expect(again.issues).toEqual([]);
     expect(treeEquals(again.tree, parsed.tree)).toBe(true);
   }
@@ -47,6 +48,6 @@ runGoldenCases('xml', (input, goldenCase) => {
   return {
     tree: parsed.tree,
     output: written.bytes,
-    issues: [...parsed.issues, ...written.issues],
+    issues: checkedIssues([...parsed.issues, ...written.issues]),
   };
 });

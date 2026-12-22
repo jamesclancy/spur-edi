@@ -1,0 +1,35 @@
+[
+  {
+    "code": "FIELD_INVALID",
+    "severity": "error",
+    "kind": "field.tooLong",
+    "message": "Field quantity of record line is longer than the maximum of 15 characters",
+    "recordId": "line",
+    "nodePath": "lines[1]/line[1]",
+    "field": "quantity",
+    "segment": 1,
+    "offset": 67
+  },
+  {
+    "code": "FIELD_INVALID",
+    "severity": "error",
+    "kind": "field.badType",
+    "message": "Field quantity of record line is not a valid R (decimal) value",
+    "recordId": "line",
+    "nodePath": "lines[2]/line[1]",
+    "field": "quantity",
+    "segment": 1,
+    "offset": 140
+  },
+  {
+    "code": "FIELD_INVALID",
+    "severity": "error",
+    "kind": "field.tooLong",
+    "message": "Field quantity of record line is longer than the maximum of 15 characters",
+    "recordId": "line",
+    "nodePath": "lines[3]/line[1]",
+    "field": "quantity",
+    "segment": 1,
+    "offset": 188
+  }
+]
