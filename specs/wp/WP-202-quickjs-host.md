@@ -1,5 +1,5 @@
 # WP-202: QuickJS host: limits, interrupts, bridge, runtime reuse per chunk
-Phase: P2 · Packages: packages/script-runtime, packages/ports (contract/ only, not src/), packages/adapters-local (wiring the `scripts` port) · Depends on: WP-201, WP-003, WP-004; CR-026 approved and applied
+Phase: P2 · Packages: packages/script-runtime, packages/ports (contract/ only, not src/), packages/adapters-local (wiring the `scripts` port) · Depends on: WP-201, WP-003, WP-004, WP-526
 Requirements: REQ-SCR-002, REQ-SCR-003 (as amended by Q-228), REQ-SCR-004, REQ-SCR-008, REQ-SCR-012 (read-only hook context), REQ-CON-004, REQ-CON-006, REQ-ARC-002; ADR-004 (QuickJS WASM, working decision until G2); Q-003
 
 ## Goal
@@ -11,7 +11,7 @@ Requirements: REQ-SCR-002, REQ-SCR-003 (as amended by Q-228), REQ-SCR-004, REQ-S
 - WP-201: compiler, bundle ABI, `mapStackTrace` and `resolveSourceLocation`.
 - WP-003: `packages/ports/contract/` helpers; `packages/adapters-local/src/create-adapters.ts` (`DeferredPort = 'scripts'`, the `MISSING` list naming WP-202).
 - WP-004: error codes `MAPPING_ERROR`, `MAPPING_TIMEOUT`, `MAPPING_MEMORY`, `FIELD_MISSING`.
-- **CR-026 must be approved and applied before this package starts.** It adds `'MAPPING_LIMIT'` to the error-code union of `ScriptOutcome` in the frozen `packages/ports/src/script-runtime.ts`, and the code to `packages/domain/src/errors.ts` and section 8. If it is not yet applied when the build starts, stop and report; do not edit the port.
+- **CR-026 (approved 2026-12-22) is applied by WP-526, which this package depends on.** It adds `'MAPPING_LIMIT'` to the error-code union of `ScriptOutcome` in the frozen `packages/ports/src/script-runtime.ts`, and the code to `packages/domain/src/errors.ts` and section 8. If it is not yet applied when the build starts, stop and report; do not edit the port.
 - Decided (2026-12-22): Q-228 (CPU: `MAPPING_TIMEOUT`; memory and stack: `MAPPING_MEMORY`; output documents, chain depth and state writes: `MAPPING_LIMIT`; logs capped at 1,000 entries and 1 MB per document), Q-232 (P2 enforces only the hook read-only rule; hook entry points wait for a CR before P3 hook work).
 
 ## Deliverables

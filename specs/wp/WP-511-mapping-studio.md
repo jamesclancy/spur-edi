@@ -1,5 +1,5 @@
 # WP-511: Mapping studio
-Phase: P5 · Packages: specs/cr (step 1); apps/web (mapping routes), packages/ui, and after CR approval packages/graphql (mock sources for the Q-077 fields only) · Depends on: WP-506, WP-510, WP-513, WP-517, WP-007, WP-206
+Phase: P5 · Packages: specs/cr (step 1, done: CR-027); apps/web (mapping routes), packages/ui · Depends on: WP-506, WP-510, WP-513, WP-517, WP-007, WP-206, WP-525
 Requirements: REQ-SCR-001, REQ-SCR-008, REQ-SCR-010, REQ-SCR-011, REQ-GRM-013, REQ-GRM-015, REQ-GRM-016, REQ-GRM-017, REQ-GRM-018, REQ-WEB-004, REQ-WEB-007, REQ-API-005; section 14 "Mapping studio behaviour" and screen Mapping studio; section 15 role matrix
 
 ## Goal
@@ -20,7 +20,7 @@ Developers write and test mappings in the console. The studio has three panes: t
   - `MappingTestCaseResult.output: JSON`: the output the mapping produced for the case;
   - `MappingTestReport.warnings: [ValidationIssue!]!`: the section 14 usage warnings (an output field marked `usage: required` never set, an input field marked `not-used` read).
   Open the PR with only the CR, label it `factory:blocked`, and stop. Work resumes on the same package once the spec owner approves the CR and the schema is updated. The CR notes that the real resolvers for these fields belong in the WP-503 area and need a follow-up package.
-- **After approval**, the deliverables below. The mock sources (`createMockSources` over the WP-008 world, mapping area from WP-517) serve the new fields (fixture URLs, outputs and warnings) so the studio runs against `pnpm api:mock`.
+- **Step 1 is done.** CR-027 was approved on 2026-12-22. WP-525 adds the four fields to the schema and the mock sources (fixture URLs, outputs and warnings), so the studio runs against `pnpm api:mock`. This package resumes at the deliverables below and does not edit packages/graphql.
 Routes under `apps/web/app/t/[tenant]/config/mappings/`:
 - List of mappings with from and to message types, current version and draft state. "New mapping" opens the studio with a `defineMapping` skeleton for the chosen from and to types.
 - Studio `/config/mappings/[id]`, three resizable panes:
@@ -38,7 +38,7 @@ Routes under `apps/web/app/t/[tenant]/config/mappings/`:
 - Edit, test and publish controls are hidden or disabled below developer, and override below admin (REQ-WEB-004).
 
 ## Acceptance criteria
-- [ ] AC0 Step 1: the PR first contains only the Q-077 change request, labelled `factory:blocked`. AC1 to AC13 apply once the CR is approved.
+- [x] AC0 Step 1: the Q-077 change request, CR-027, was raised in PR #112 and approved on 2026-12-22. WP-525 applies it.
 - [ ] AC1 With the mock grammars for `ORDERS_D96A` and a JSON target, the editor shows a type error for a wrong path or field and none for valid ones. Completion lists grammar paths with titles. Hover shows title, usage, description, example and code meanings (REQ-GRM-013, REQ-GRM-018).
 - [ ] AC2 Hovering a node in the input tree shows the same documentation, including partner notes and their layer (REQ-GRM-015 to 017).
 - [ ] AC3 Saving calls `saveMappingDraft` and then `testMapping(draft: true)`. A compile `UserError` becomes a marker at its line and column (REQ-SCR-001, section 14).
