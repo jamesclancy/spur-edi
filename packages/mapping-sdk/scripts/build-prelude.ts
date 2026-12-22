@@ -1,5 +1,5 @@
 // Bundles the SDK runtime (src/runtime/prelude.ts), the edi-core tree, path and decimal modules
-// it uses and decimal.js into one classic script, the sandbox prelude, and writes it as
+// it uses, the grammar format language and decimal.js into one classic script, the sandbox prelude, and writes it as
 // dist/sandbox-prelude.js (`export const SANDBOX_PRELUDE`). Run after `tsc` by `pnpm build`.
 // biome-ignore lint/style/noRestrictedImports: a build script writing dist/; the runtime does no I/O (REQ-CON-002).
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -11,6 +11,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const distOf = (specifier: string) => dirname(fileURLToPath(import.meta.resolve(specifier)));
 const ediCore = distOf('@spur/edi-core');
 const domain = distOf('@spur/domain');
+const grammar = distOf('@spur/grammar');
 
 // Only the modules the runtime needs: the package entries also pull in codecs, Zod and iconv.
 const EDI_CORE_SUBSET = `
@@ -18,7 +19,7 @@ export { addPath, removePath } from ${JSON.stringify(join(ediCore, 'path/mutate.
 export { count, select, selectOne } from ${JSON.stringify(join(ediCore, 'path/select.js'))};
 export { getField, setField } from ${JSON.stringify(join(ediCore, 'path/fields.js'))};
 export { parseFieldAddress } from ${JSON.stringify(join(ediCore, 'path/field-address.js'))};
-export { Decimal, parseR } from ${JSON.stringify(join(ediCore, 'decimal/number.js'))};
+export { Decimal, MAX_NUMERIC_DIGITS, parseR } from ${JSON.stringify(join(ediCore, 'decimal/number.js'))};
 `;
 
 const subset: Plugin = {
@@ -27,6 +28,8 @@ const subset: Plugin = {
     b.onResolve({ filter: /^@spur\/edi-core$/ }, () => ({ path: 'edi-core', namespace: 'spur' }));
     // `SpurError` and the error catalogue only; errors.js imports nothing.
     b.onResolve({ filter: /^@spur\/domain$/ }, () => ({ path: join(domain, 'errors.js') }));
+    // The date format language for `ctx.fmt.date` (Q-231); format.js imports nothing.
+    b.onResolve({ filter: /^@spur\/grammar$/ }, () => ({ path: join(grammar, 'format.js') }));
     b.onLoad({ filter: /.*/, namespace: 'spur' }, () => ({
       contents: EDI_CORE_SUBSET,
       resolveDir: ediCore,

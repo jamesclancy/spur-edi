@@ -703,6 +703,114 @@ export const CASES: ConformanceCase[] = [
       ...none,
     },
   },
+  {
+    name: 'WP-204 AC10 Q-231 fmt.date, fmt.decimal and fmt.pad give the decided results',
+    mapping: {
+      from: ORDERS,
+      to: ACME,
+      map(inn, ctx) {
+        const out = ctx.newDoc();
+        const { date, decimal, pad } = ctx.fmt;
+        out.add('date', {
+          iso: date('20261222', 'CCYYMMDD', 'ISO'),
+          none: String(date(null, 'CCYYMMDD', 'ISO')),
+          field: date(inn.value('DTM[C507.2005=137]', 'C507.2380'), 'CCYYMMDD', 'ISO'),
+          time: date('202612221030', 'CCYYMMDDHHmm', 'ISO'),
+          seconds: date('2026-12-22T10:30:15', 'ISO', 'CCYYMMDDHHmm[SS]'),
+          noTime: date('2026-12-22', 'ISO', 'CCYYMMDD[HHmm]'),
+          century: date('261222', 'YYMMDD', 'CCYY-MM-DD'),
+          leap: date('20240229', 'CCYYMMDD', 'DD.MM.YY'),
+        });
+        out.add('decimal', {
+          up: decimal('2.345', 2),
+          none: String(decimal(null, 2)),
+          comma: decimal('-2,345', 2),
+          widen: decimal('1.5', 3),
+          zero: decimal('-0.001', 2),
+          whole: decimal('12.5', 0),
+        });
+        out.add('pad', {
+          zeros: pad('7', 3, '0'),
+          spaces: pad('7', 3),
+          right: pad('ab', 4, '*', 'right'),
+          long: pad('abcd', 2),
+        });
+        return out;
+      },
+    },
+    document: orders(),
+    expected: {
+      outcome: ok,
+      ...none,
+      outputs: [
+        acmeTree([
+          {
+            rec: 'date',
+            f: {
+              iso: '2026-12-22',
+              none: 'null',
+              field: '2026-12-21',
+              time: '2026-12-22T10:30',
+              seconds: '20261222103015',
+              noTime: '20261222',
+              century: '2026-12-22',
+              leap: '29.02.24',
+            },
+          },
+          {
+            rec: 'decimal',
+            f: {
+              up: '2.35',
+              none: 'null',
+              comma: '-2.35',
+              widen: '1.500',
+              zero: '0.00',
+              whole: '13',
+            },
+          },
+          { rec: 'pad', f: { zeros: '007', spaces: '  7', right: 'ab**', long: 'abcd' } },
+        ]),
+      ],
+    },
+  },
+  {
+    name: 'WP-204 AC10 Q-231 fmt.date on a value that does not match from is MAPPING_ERROR',
+    mapping: {
+      from: ORDERS,
+      to: ACME,
+      map(_inn, ctx) {
+        ctx.fmt.date('20250229', 'CCYYMMDD', 'ISO');
+      },
+    },
+    document: orders(),
+    expected: {
+      outcome: {
+        kind: 'error',
+        code: 'MAPPING_ERROR',
+        message: 'SpurError: fmt.date: the value is not a valid date in format "CCYYMMDD"',
+      },
+      ...none,
+    },
+  },
+  {
+    name: 'WP-204 AC10 Q-231 fmt.decimal on text that is not a number is MAPPING_ERROR',
+    mapping: {
+      from: ORDERS,
+      to: ACME,
+      map(_inn, ctx) {
+        ctx.fmt.decimal('12.3.4', 2);
+      },
+    },
+    document: orders(),
+    expected: {
+      outcome: {
+        kind: 'error',
+        code: 'MAPPING_ERROR',
+        message: 'SpurError: fmt.decimal value is not a decimal number',
+      },
+      ...none,
+    },
+  },
 ];
 
 /** The context data every case runs with. */

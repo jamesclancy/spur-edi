@@ -963,6 +963,9 @@ importers:
       '@spur/edi-core':
         specifier: workspace:*
         version: link:../edi-core
+      '@spur/grammar':
+        specifier: workspace:*
+        version: link:../grammar
     devDependencies:
       '@microsoft/api-extractor':
         specifier: 'catalog:'
@@ -1038,6 +1041,9 @@ importers:
       '@spur/grammar':
         specifier: workspace:*
         version: link:../grammar
+      '@spur/tracking':
+        specifier: workspace:*
+        version: link:../tracking
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig

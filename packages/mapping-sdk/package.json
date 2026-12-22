@@ -35,7 +35,8 @@
   },
   "dependencies": {
     "@spur/domain": "workspace:*",
-    "@spur/edi-core": "workspace:*"
+    "@spur/edi-core": "workspace:*",
+    "@spur/grammar": "workspace:*"
   },
   "devDependencies": {
     "@microsoft/api-extractor": "catalog:",

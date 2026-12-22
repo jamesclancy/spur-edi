@@ -149,7 +149,7 @@ describe('WP-203 context core and prelude entry', () => {
     });
   });
 
-  it('WP-204 interim: codes, counters, state, log and now forward to the bridge', () => {
+  it('WP-204 codes, counters, state, log and now reach the bridge from runMapping', () => {
     const result = run((_i, ctx) => {
       const out = ctx.newDoc();
       out.add('r', {
@@ -183,7 +183,7 @@ describe('WP-203 context core and prelude entry', () => {
     expect(calls).toContainEqual(['stateSet', 'n', 'j', '1', undefined]);
     expect(calls).toContainEqual(['stateDelete', 'n', 'k']);
     expect(calls).toContainEqual(['log', 'info', 'i', '{"a":1}']);
-    expect(calls).toContainEqual(['log', 'warn', 'w', undefined]);
+    expect(calls).toContainEqual(['log', 'warn', 'w']);
     expect(
       errorOf(() =>
         run((_i, ctx) => {

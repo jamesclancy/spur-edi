@@ -3,6 +3,7 @@ import type { Node } from '@spur/edi-core';
 import type { Doc, Editype, MapContext, MappingDef } from '../../index.js';
 import { isEditype } from './define.ts';
 import { createDoc, type DocState, requireDoc } from './doc.ts';
+import { createServices } from './services.ts';
 import { mappingError } from './values.ts';
 
 // The prelude entry (WP-202 prelude slot, see packages/script-runtime/README.md): builds the input
@@ -21,7 +22,8 @@ export interface SdkHost {
   reverse(list: string, value: string, column?: string): string | null;
   now(): string;
   log(level: 'info' | 'warn', message: string, dataJson?: string): void;
-  counterNext(key: string): string;
+  /** The host adds the reset suffix to the key from the run clock (Q-240). */
+  counterNext(key: string, reset?: 'never' | 'daily' | 'yearly'): string;
   stateGet(ns: string, key: string): string | null;
   stateSet(ns: string, key: string, json: string, ttlSeconds?: number): void;
   stateDelete(ns: string, key: string): void;
@@ -130,7 +132,7 @@ export function runMapping(mapping: MappingDef, inputJson: string, host: SdkHost
     throw new Stop();
   };
 
-  const services = interimServices(host);
+  const services = createServices(host);
   const ctx: MapContext = Object.freeze({
     route: deepFreeze(input.context.route),
     partners: deepFreeze(input.context.partners),
@@ -200,49 +202,4 @@ export function runMapping(mapping: MappingDef, inputJson: string, host: SdkHost
   const result: RunResult = { outcome: stopped ?? { kind: 'ok' }, outputs, emitted, chained };
   if (businessRef !== undefined) result.businessRef = businessRef;
   return JSON.stringify(result);
-}
-
-/**
- * `codes`, `counters`, `state`, `log` and `now`, forwarded to the bridge as the WP-202 minimal
- * prelude did. WP-204 replaces them (code-list errors, counter resets, `fmt`).
- */
-function interimServices(host: SdkHost) {
-  return {
-    codes: {
-      lookup: (list: string, key: string, column?: string) => host.lookup(list, key, column),
-      reverse: (list: string, value: string, column?: string) => host.reverse(list, value, column),
-      require(list: string, key: string, column?: string): string {
-        const v = host.lookup(list, key, column);
-        if (v === null) throw mappingError(`A code is not in code list ${list}`);
-        return v;
-      },
-    },
-    counters: {
-      next(key: string, opts?: { pad?: number }): string {
-        const v = host.counterNext(key);
-        return opts?.pad ? v.padStart(opts.pad, '0') : v;
-      },
-    },
-    state: {
-      get(ns: string, key: string): unknown {
-        const json = host.stateGet(ns, key);
-        return json === null ? null : JSON.parse(json);
-      },
-      set(ns: string, key: string, value: unknown, opts?: { ttlSeconds?: number }): void {
-        host.stateSet(ns, key, JSON.stringify(value), opts?.ttlSeconds);
-      },
-      delete(ns: string, key: string): void {
-        host.stateDelete(ns, key);
-      },
-    },
-    log: {
-      info(msg: string, data?: object): void {
-        host.log('info', String(msg), data === undefined ? undefined : JSON.stringify(data));
-      },
-      warn(msg: string, data?: object): void {
-        host.log('warn', String(msg), data === undefined ? undefined : JSON.stringify(data));
-      },
-    },
-    now: (): string => host.now(),
-  };
 }

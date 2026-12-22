@@ -26,12 +26,8 @@ const ORDERS_TREE = (
   }
 ).documents[0];
 
-/**
- * The section 10 example (copied exactly in fixtures/mappings/orders-to-json.ts) without its
- * `orderDate` line, which calls `ctx.fmt.date`. Waiting for WP-204: once `fmt` exists, AC8 runs
- * the example unchanged.
- */
-const EXAMPLE = fixture('orders-to-json.ts').replace(/^\s*orderDate: ctx\.fmt\.date\(.*\n/m, '');
+/** The section 10 example, copied exactly in fixtures/mappings/orders-to-json.ts. */
+const EXAMPLE = fixture('orders-to-json.ts');
 
 const sessions: ScriptSession[] = [];
 async function open(limits: Partial<ScriptLimits> = {}) {
@@ -48,7 +44,9 @@ const ordersInput = () =>
 
 describe('WP-203 SDK runtime in the sandbox', () => {
   it('AC8 the section 10 example maps the ORDERS golden input to an acme_order_v1 tree', async () => {
-    expect(EXAMPLE).not.toContain('ctx.fmt.date(');
+    expect(EXAMPLE).toContain(
+      "ctx.fmt.date(inn.value('DTM[C507.2005=137]', 'C507.2380'), 'CCYYMMDD', 'ISO')",
+    );
     const session = await open();
     const result = await session.run(await compileBundle(EXAMPLE), ordersInput(), fakeScriptHost());
     expect(result.outcome).toEqual({ kind: 'ok' });
@@ -62,7 +60,10 @@ describe('WP-203 SDK runtime in the sandbox', () => {
       rec: 'acme_order_v1',
       f: {},
       c: [
-        { rec: 'header', f: { orderNumber: 'PO-7001', buyer: { id: 'ACME' } } },
+        {
+          rec: 'header',
+          f: { orderNumber: 'PO-7001', orderDate: '2026-12-21', buyer: { id: 'ACME' } },
+        },
         line('1', 'ITEM-0001', '48.5'),
         line('2', 'ITEM-0002', '12'),
       ],
@@ -79,7 +80,7 @@ describe('WP-203 SDK runtime in the sandbox', () => {
       registry: new CodecRegistry().register(jsonCodec),
     });
     expect(new TextDecoder().decode(written.bytes)).toBe(
-      '{"header":{"orderNumber":"PO-7001","buyer":{"id":"ACME"}},"lines":[' +
+      '{"header":{"orderNumber":"PO-7001","orderDate":"2026-12-21","buyer":{"id":"ACME"}},"lines":[' +
         '{"lineNumber":1,"item":"ITEM-0001","quantity":48.5},' +
         '{"lineNumber":2,"item":"ITEM-0002","quantity":12}]}',
     );
