@@ -9,7 +9,7 @@ export default defineMapping({
     for (const lin of inn.all('SG25/LIN')) {
       const qty = lin.one('QTY[C186.6063=21]');
       const moa: DocNode<'INVOIC_TEST'> | null = lin.one('MOA');
-      out.add('order/lines', {
+      out.add('lines/line', {
         qty: qty?.get('C186.6060') ?? null,
         amount: moa?.get('C516[1].5025') ?? null,
         currency: moa?.get('C516.6345') ?? null,
