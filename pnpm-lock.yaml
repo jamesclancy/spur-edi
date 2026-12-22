@@ -562,6 +562,9 @@ importers:
       '@spur/ports':
         specifier: workspace:*
         version: link:../ports
+      '@spur/script-runtime':
+        specifier: workspace:*
+        version: link:../script-runtime
       '@spur/search':
         specifier: workspace:*
         version: link:../search

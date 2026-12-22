@@ -1,3 +1,5 @@
+import { DEFAULT_SCRIPT_LIMITS, fakeScriptHost, mapping, scriptInput } from '@spur/ports/contract';
+import { compileMapping } from '@spur/script-runtime';
 import { describe, expect, it } from 'vitest';
 import { createAdapters, MemorySearchIndex, parseAdapterEnv } from '../src/index.ts';
 
@@ -13,6 +15,7 @@ describe('REQ-ARC-002 createAdapters', () => {
         'mailer',
         'queue',
         'schedules',
+        'scripts',
         'search',
         'secrets',
         'tokens',
@@ -64,6 +67,36 @@ describe('REQ-ARC-002 createAdapters', () => {
         ),
       }),
     );
+    expect(() => createAdapters('local', {})).not.toThrow(/ScriptRuntime/);
     expect(() => createAdapters('aws', {})).toThrow(/WP-604/);
+  });
+
+  it('REQ-ARC-002 AC12 the memory scripts port runs a compiled mapping', async () => {
+    const { scripts } = createAdapters('memory', {});
+    const compiled = await compileMapping({
+      entry: {
+        path: 'mapping.ts',
+        source: mapping(
+          `    const out = ctx.newDoc();\n    out.add('h', { po: inn.value('BGM', '1004') });\n    return out;`,
+        ),
+      },
+    });
+    if (!compiled.ok) throw new Error('compile failed');
+    const session = await scripts.open(DEFAULT_SCRIPT_LIMITS);
+    try {
+      const result = await session.run(
+        { ...compiled, kind: 'mapping', mappingVersionId: '0190a000-0000-7000-8000-0000000000b1' },
+        scriptInput(),
+        fakeScriptHost(),
+      );
+      expect(result.outcome).toEqual({ kind: 'ok' });
+      expect(result.outputs[0]?.tree).toEqual({
+        rec: 'ROOT',
+        f: {},
+        c: [{ rec: 'h', f: { po: 'PO-1' } }],
+      });
+    } finally {
+      await session.close();
+    }
   });
 });
