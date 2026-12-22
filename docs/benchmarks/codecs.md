@@ -9,14 +9,14 @@ D-01 (ADR-001). Do not edit by hand: run the benchmark again.
 
 | Property | Value |
 | --- | --- |
-| Date (UTC) | 2026-12-22T14:23:03.578Z |
+| Date (UTC) | 2026-12-22T14:42:18.031Z |
 | Architecture | x64 |
 | Platform | linux |
 | CPU | AMD Ryzen 7 7735HS with Radeon Graphics |
 | Cores | 16 |
 | Memory | 15253.8 MiB |
 | Node | v24.22.3 |
-| Load average at start (1, 5, 15 min) | 3.88, 9.86, 10.76 |
+| Load average at start (1, 5, 15 min) | 6.05, 9.46, 10.56 |
 | Memory cap per measured process | 1024 MiB (V8 heap limit 1024 MiB), 1024 MiB (V8 heap limit 215 MiB, semi-space 1 MiB) |
 
 ## Run
@@ -29,52 +29,57 @@ memory runs of 50.0 MiB. Each run is a fresh child process.
 
 | Codec | Operation | Input MiB | MB/s | Documents/s | Peak RSS MiB | Peak / input | Heap peak MiB | Complete |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| edifact | tokenize | 4.0 | 9.2 | 1824.0 | 26.9 | 6.73 | 24.3 | yes |
-| edifact | parse | 4.0 | 7.0 | 1395.6 | 52.6 | 13.15 | 38.4 | yes |
-| edifact | serialize | 4.0 | 5.1 | 1009.1 | 39.3 | 9.83 | 56.5 | yes |
-| edifact | scan | 4.0 | 117.3 | 23274.2 | 6.8 | 1.70 | 10.8 | yes |
-| x12 | tokenize | 4.0 | 12.3 | 2410.6 | 6.3 | 1.58 | 12.3 | yes |
-| x12 | parse | 4.0 | 6.3 | 1236.4 | 215.9 | 53.93 | 112.5 | yes |
-| x12 | serialize | 4.0 | 8.0 | - | 129.8 | 32.41 | 160.5 | yes |
-| x12 | scan | 4.0 | 68.1 | 13374.4 | 7.3 | 1.83 | 5.9 | yes |
-| csv | tokenize | 4.0 | 58.0 | - | 26.6 | 6.65 | 23.1 | yes |
-| csv | parse | 4.0 | 37.7 | - | 65.3 | 16.33 | 40.4 | yes |
-| csv | serialize | 4.0 | 8.5 | - | 105.6 | 26.39 | 69.8 | yes |
-| fixed | tokenize | 4.0 | 15.6 | - | 7.4 | 1.85 | 12.2 | yes |
-| fixed | parse | 4.0 | 12.4 | - | 132.0 | 32.99 | 63.6 | yes |
-| fixed | serialize | 4.0 | 7.1 | - | 80.1 | 20.03 | 42.5 | yes |
-| json | tokenize | 4.0 | 17.5 | - | 169.0 | 42.25 | 64.5 | yes |
-| json | parse | 4.0 | 14.3 | - | 179.0 | 44.74 | 110.5 | yes |
-| json | serialize | 4.0 | 21.8 | - | 66.0 | 16.49 | 129.7 | yes |
-| xml | tokenize | 4.0 | 9.2 | - | 64.1 | 16.04 | 39.0 | yes |
-| xml | parse | 4.0 | 8.8 | - | 104.4 | 26.09 | 40.7 | yes |
-| xml | serialize | 4.0 | 14.0 | - | 168.4 | 42.10 | 131.8 | yes |
+| edifact | tokenize | 4.0 | 9.6 | 1893.3 | 26.9 | 6.71 | 24.6 | yes |
+| edifact | parse | 4.0 | 7.6 | 1511.0 | 53.9 | 13.47 | 38.1 | yes |
+| edifact | serialize | 4.0 | 4.9 | 967.9 | 40.1 | 10.03 | 42.6 | yes |
+| edifact | scan | 4.0 | 132.1 | 26192.4 | 5.1 | 1.28 | 10.8 | yes |
+| x12 | tokenize | 4.0 | 13.1 | 2566.8 | 6.3 | 1.58 | 12.4 | yes |
+| x12 | parse | 4.0 | 7.5 | 1474.1 | 217.4 | 54.30 | 105.8 | yes |
+| x12 | serialize | 4.0 | 8.3 | 1632.9 | 128.8 | 32.16 | 156.8 | yes |
+| x12 | scan | 4.0 | 74.8 | 14680.8 | 6.1 | 1.53 | 5.6 | yes |
+| csv | tokenize | 4.0 | 44.9 | - | 27.3 | 6.82 | 23.1 | yes |
+| csv | parse | 4.0 | 40.5 | - | 66.0 | 16.49 | 40.7 | yes |
+| csv | serialize | 4.0 | 9.5 | - | 103.9 | 25.97 | 69.7 | yes |
+| fixed | tokenize | 4.0 | 17.6 | - | 7.2 | 1.80 | 10.9 | yes |
+| fixed | parse | 4.0 | 13.9 | - | 131.7 | 32.93 | 66.2 | yes |
+| fixed | serialize | 4.0 | 7.5 | - | 79.5 | 19.88 | 42.4 | yes |
+| json | tokenize | 4.0 | 18.8 | - | 168.0 | 42.01 | 63.8 | yes |
+| json | parse | 4.0 | 15.1 | - | 178.8 | 44.71 | 99.3 | yes |
+| json | serialize | 4.0 | 22.5 | - | 66.5 | 16.63 | 130.5 | yes |
+| xml | tokenize | 4.0 | 10.2 | - | 64.1 | 16.01 | 37.8 | yes |
+| xml | parse | 4.0 | 8.6 | - | 131.7 | 32.91 | 41.5 | yes |
+| xml | serialize | 4.0 | 14.1 | - | 168.2 | 42.04 | 128.6 | yes |
 
 ## 5 KB EDIFACT ORDERS messages
 
 | Operation | Messages | Messages/s | MB/s |
 | --- | --- | --- | --- |
-| tokenize | 832 | 1824.0 | 9.2 |
-| parse | 832 | 1395.6 | 7.0 |
-| serialize | 832 | 1009.1 | 5.1 |
-| scan | 832 | 23274.2 | 117.3 |
+| tokenize | 832 | 1893.3 | 9.6 |
+| parse | 832 | 1511.0 | 7.6 |
+| serialize | 832 | 967.9 | 4.9 |
+| scan | 832 | 26192.4 | 132.1 |
 
 ## Peak memory at the NFR-06 file size (REQ-GRM-005)
 
 | Codec | Profile | Input MiB | Records | Peak RSS MiB | Peak / input | Under 4x | Complete |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| edifact | bulk | 50.0 | 182512 | 105.0 | 2.10 | yes | yes |
-| edifact | orders | 50.0 | 249998 | 116.1 | 2.32 | yes | no |
-| x12 | bulk | 50.0 | 387832 | 52.2 | 1.04 | yes | yes |
-| x12 | orders | 50.0 | 504295 | 51.5 | 1.03 | yes | no |
-| csv | bulk | 50.0 | 369533 | 102.5 | 2.05 | yes | yes |
-| fixed | bulk | 50.0 | 323636 | 52.8 | 1.06 | yes | yes |
+| edifact | bulk | 50.0 | 182512 | 103.7 | 2.07 | yes | yes |
+| edifact | orders | 50.0 | 249998 | 104.4 | 2.09 | yes | no |
+| x12 | bulk | 50.0 | 387832 | 51.6 | 1.03 | yes | yes |
+| x12 | orders | 50.0 | 504295 | 51.7 | 1.03 | yes | no |
+| csv | bulk | 50.0 | 369533 | 102.1 | 2.04 | yes | yes |
+| fixed | bulk | 50.0 | 323636 | 53.5 | 1.07 | yes | yes |
 
 ## How to read it
 
 - `tokenize`: the codec alone, every record token read; the REQ-GRM-005 measure.
 - `parse`: tokens and trees. EDIFACT builds one tree per message, one at a time; the other
-  codecs build one tree per file, as their grammars describe the whole file.
+  codecs build one tree per file, as their grammars describe the whole file (the X12 sample
+  grammar describes the whole interchange). Parse and serialize peaks hold trees, which
+  `MAX_TREE_NODES` bounds and the parse stage keeps to one document at a time (Q-191), not
+  REQ-GRM-005; a whole-file tree therefore peaks far above four times its input.
+- Documents/s is given for EDIFACT and X12, whose files hold many documents; CSV, fixed width,
+  JSON and XML files are one document each.
 - `serialize`: the parsed trees written back. Its peak is above the trees, which are its input.
 - `scan`: the envelope scan (REQ-ENG-008): document byte ranges without tokens or trees.
 - MB/s counts 10^6 bytes read (written for `serialize`) per second of the median iteration.
@@ -83,6 +88,8 @@ memory runs of 50.0 MiB. Each run is a fresh child process.
   or the process lifetime maximum). Heap peak is V8 heap plus external memory, sampled.
 - Complete is "no" when the codec stopped at the tree contract node bound (MAX_TREE_NODES):
   one tokenize reads at most that many records, so larger files rely on REQ-ENG-008 chunking.
+  The `orders` memory runs show where one tokenize of 5 KB EDIFACT and X12 documents stops;
+  Q-218 asks WP-301 and WP-303 how the engine keeps each parse unit under that bound.
 - Peak memory of the throughput runs includes V8 defaults: a young generation of up to 16 MiB
   a semi-space and garbage collected late under the 1,024 MiB heap limit. Read REQ-GRM-005 from
   the memory runs.

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "startedAt": "2026-12-22T14:23:03.578Z",
+  "startedAt": "2026-12-22T14:42:18.031Z",
   "machine": {
     "arch": "x64",
     "platform": "linux",
@@ -9,9 +9,9 @@
     "totalMemoryBytes": 15994716160,
     "nodeVersion": "v24.22.3",
     "loadAverage": [
-      3.88,
-      9.86,
-      10.76
+      6.05,
+      9.46,
+      10.56
     ]
   },
   "config": {
@@ -45,23 +45,23 @@
       "issues": 0,
       "complete": true,
       "times": [
-        471.8794219999999,
-        456.137148,
-        454.20081100000016
+        439.43928300000005,
+        531.5078639999999,
+        429.2713450000001
       ],
       "memory": {
-        "rssPeak": 28225536,
+        "rssPeak": 28164096,
         "rssSource": "vmhwm",
-        "heapPeak": 25517667,
-        "baselineRss": 119275520,
-        "baselineHeap": 20178096
+        "heapPeak": 25815315,
+        "baselineRss": 120258560,
+        "baselineHeap": 20179888
       },
       "profile": "orders",
       "inputBytes": 4194842,
-      "medianMs": 456.137,
-      "mbPerSecond": 9.2,
-      "documentsPerSecond": 1824,
-      "peakToInput": 6.729,
+      "medianMs": 439.439,
+      "mbPerSecond": 9.55,
+      "documentsPerSecond": 1893.3,
+      "peakToInput": 6.714,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -77,23 +77,23 @@
       "issues": 0,
       "complete": true,
       "times": [
-        704.9948570000001,
-        596.175769,
-        574.759307
+        550.6128289999999,
+        560.2058579999999,
+        549.4815629999998
       ],
       "memory": {
-        "rssPeak": 55160832,
+        "rssPeak": 56508416,
         "rssSource": "vmhwm",
-        "heapPeak": 40306689,
-        "baselineRss": 124137472,
-        "baselineHeap": 20243136
+        "heapPeak": 39943663,
+        "baselineRss": 123408384,
+        "baselineHeap": 20244072
       },
       "profile": "orders",
       "inputBytes": 4194842,
-      "medianMs": 596.176,
-      "mbPerSecond": 7.04,
-      "documentsPerSecond": 1395.6,
-      "peakToInput": 13.15,
+      "medianMs": 550.613,
+      "mbPerSecond": 7.62,
+      "documentsPerSecond": 1511,
+      "peakToInput": 13.471,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -109,23 +109,23 @@
       "issues": 0,
       "complete": true,
       "times": [
-        936.3846279999998,
-        819.5722799999999,
-        824.4594040000002
+        863.5535670000002,
+        833.839833,
+        859.5713850000002
       ],
       "memory": {
-        "rssPeak": 41242624,
+        "rssPeak": 42061824,
         "rssSource": "vmhwm",
-        "heapPeak": 59277563,
-        "baselineRss": 362139648,
-        "baselineHeap": 141414536
+        "heapPeak": 44689187,
+        "baselineRss": 361549824,
+        "baselineHeap": 141417000
       },
       "profile": "orders",
       "inputBytes": 4194842,
-      "medianMs": 824.459,
-      "mbPerSecond": 5.09,
-      "documentsPerSecond": 1009.1,
-      "peakToInput": 9.832,
+      "medianMs": 859.571,
+      "mbPerSecond": 4.88,
+      "documentsPerSecond": 967.9,
+      "peakToInput": 10.027,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -141,23 +141,23 @@
       "issues": 0,
       "complete": true,
       "times": [
-        40.68753799999996,
-        35.74766800000009,
-        34.07427099999995
+        36.24585300000001,
+        31.764962999999966,
+        31.278256
       ],
       "memory": {
-        "rssPeak": 7139328,
+        "rssPeak": 5365760,
         "rssSource": "vmhwm",
-        "heapPeak": 11299805,
-        "baselineRss": 116965376,
-        "baselineHeap": 20146992
+        "heapPeak": 11310329,
+        "baselineRss": 117391360,
+        "baselineHeap": 20147560
       },
       "profile": "orders",
       "inputBytes": 4194842,
-      "medianMs": 35.748,
-      "mbPerSecond": 117.35,
-      "documentsPerSecond": 23274.2,
-      "peakToInput": 1.702,
+      "medianMs": 31.765,
+      "mbPerSecond": 132.06,
+      "documentsPerSecond": 26192.4,
+      "peakToInput": 1.279,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -173,23 +173,23 @@
       "issues": 0,
       "complete": true,
       "times": [
-        353.349255,
-        341.81657300000006,
-        336.2534109999999
+        338.07367500000004,
+        321.02614900000003,
+        313.47682599999996
       ],
       "memory": {
-        "rssPeak": 6651904,
+        "rssPeak": 6623232,
         "rssSource": "vmhwm",
-        "heapPeak": 12918038,
-        "baselineRss": 116019200,
-        "baselineHeap": 20089504
+        "heapPeak": 12994974,
+        "baselineRss": 116047872,
+        "baselineHeap": 20093520
       },
       "profile": "orders",
       "inputBytes": 4198431,
-      "medianMs": 341.817,
-      "mbPerSecond": 12.28,
-      "documentsPerSecond": 2410.6,
-      "peakToInput": 1.584,
+      "medianMs": 321.026,
+      "mbPerSecond": 13.08,
+      "documentsPerSecond": 2566.8,
+      "peakToInput": 1.578,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -205,23 +205,23 @@
       "issues": 0,
       "complete": true,
       "times": [
-        666.4332380000001,
-        669.9389979999999,
-        561.3617609999999
+        682.8608569999999,
+        558.9995309999999,
+        555.9533610000003
       ],
       "memory": {
-        "rssPeak": 226426880,
+        "rssPeak": 227979264,
         "rssSource": "vmhwm",
-        "heapPeak": 117936126,
-        "baselineRss": 116191232,
-        "baselineHeap": 20106840
+        "heapPeak": 110910150,
+        "baselineRss": 115417088,
+        "baselineHeap": 20105352
       },
       "profile": "orders",
       "inputBytes": 4198431,
-      "medianMs": 666.433,
-      "mbPerSecond": 6.3,
-      "documentsPerSecond": 1236.4,
-      "peakToInput": 53.931,
+      "medianMs": 559,
+      "mbPerSecond": 7.51,
+      "documentsPerSecond": 1474.1,
+      "peakToInput": 54.301,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -232,28 +232,28 @@
       "codec": "x12",
       "operation": "serialize",
       "bytes": 4198431,
-      "documents": null,
+      "documents": 824,
       "records": null,
       "issues": 0,
       "complete": true,
       "times": [
-        526.588559,
-        607.9834739999999,
-        524.6351999999997
+        504.626362,
+        486.52358300000014,
+        508.0573400000003
       ],
       "memory": {
-        "rssPeak": 136056832,
+        "rssPeak": 135004160,
         "rssSource": "vmhwm",
-        "heapPeak": 168274957,
-        "baselineRss": 316207104,
-        "baselineHeap": 104692536
+        "heapPeak": 164406949,
+        "baselineRss": 316235776,
+        "baselineHeap": 104699176
       },
       "profile": "orders",
       "inputBytes": 4198431,
-      "medianMs": 526.589,
-      "mbPerSecond": 7.97,
-      "documentsPerSecond": null,
-      "peakToInput": 32.407,
+      "medianMs": 504.626,
+      "mbPerSecond": 8.32,
+      "documentsPerSecond": 1632.9,
+      "peakToInput": 32.156,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -269,23 +269,23 @@
       "issues": 0,
       "complete": true,
       "times": [
-        61.61042200000003,
-        61.848374999999976,
-        60.53023999999999
+        50.70041199999997,
+        56.833680000000015,
+        56.127854999999954
       ],
       "memory": {
-        "rssPeak": 7680000,
+        "rssPeak": 6414336,
         "rssSource": "vmhwm",
-        "heapPeak": 6135494,
-        "baselineRss": 114921472,
-        "baselineHeap": 20022600
+        "heapPeak": 5848198,
+        "baselineRss": 115249152,
+        "baselineHeap": 20062912
       },
       "profile": "orders",
       "inputBytes": 4198431,
-      "medianMs": 61.61,
-      "mbPerSecond": 68.14,
-      "documentsPerSecond": 13374.4,
-      "peakToInput": 1.829,
+      "medianMs": 56.128,
+      "mbPerSecond": 74.8,
+      "documentsPerSecond": 14680.8,
+      "peakToInput": 1.528,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -301,23 +301,23 @@
       "issues": 0,
       "complete": true,
       "times": [
-        78.78684699999997,
-        72.26676100000003,
-        68.85986599999995
+        93.41761300000002,
+        122.12763800000005,
+        69.215329
       ],
       "memory": {
-        "rssPeak": 27889664,
+        "rssPeak": 28610560,
         "rssSource": "vmhwm",
-        "heapPeak": 24237816,
-        "baselineRss": 111534080,
-        "baselineHeap": 19590208
+        "heapPeak": 24234488,
+        "baselineRss": 110071808,
+        "baselineHeap": 19689808
       },
       "profile": "orders",
       "inputBytes": 4194321,
-      "medianMs": 72.267,
-      "mbPerSecond": 58.04,
+      "medianMs": 93.418,
+      "mbPerSecond": 44.9,
       "documentsPerSecond": null,
-      "peakToInput": 6.649,
+      "peakToInput": 6.821,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -333,23 +333,23 @@
       "issues": 0,
       "complete": true,
       "times": [
-        112.01499099999995,
-        111.17736000000002,
-        99.53767000000005
+        103.683242,
+        104.12718900000004,
+        93.15294999999992
       ],
       "memory": {
-        "rssPeak": 68485120,
+        "rssPeak": 69177344,
         "rssSource": "vmhwm",
-        "heapPeak": 42412935,
-        "baselineRss": 110809088,
-        "baselineHeap": 19615488
+        "heapPeak": 42656767,
+        "baselineRss": 110923776,
+        "baselineHeap": 19715512
       },
       "profile": "orders",
       "inputBytes": 4194321,
-      "medianMs": 111.177,
-      "mbPerSecond": 37.73,
+      "medianMs": 103.683,
+      "mbPerSecond": 40.45,
       "documentsPerSecond": null,
-      "peakToInput": 16.328,
+      "peakToInput": 16.493,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -360,28 +360,28 @@
       "codec": "csv",
       "operation": "serialize",
       "bytes": 4220533,
-      "documents": null,
+      "documents": 1,
       "records": null,
       "issues": 0,
       "complete": true,
       "times": [
-        521.8266890000001,
-        481.05667600000015,
-        495.766075
+        458.378479,
+        427.808902,
+        445.30567399999995
       ],
       "memory": {
-        "rssPeak": 110694400,
+        "rssPeak": 108924928,
         "rssSource": "vmhwm",
-        "heapPeak": 73166185,
-        "baselineRss": 145498112,
-        "baselineHeap": 33110880
+        "heapPeak": 73133529,
+        "baselineRss": 147083264,
+        "baselineHeap": 33112104
       },
       "profile": "orders",
       "inputBytes": 4194321,
-      "medianMs": 495.766,
-      "mbPerSecond": 8.51,
+      "medianMs": 445.306,
+      "mbPerSecond": 9.48,
       "documentsPerSecond": null,
-      "peakToInput": 26.391,
+      "peakToInput": 25.97,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -397,23 +397,23 @@
       "issues": 0,
       "complete": true,
       "times": [
-        268.39992900000004,
-        260.693856,
-        348.797336
+        248.08865200000002,
+        238.12048500000003,
+        233.16958899999997
       ],
       "memory": {
-        "rssPeak": 7782400,
+        "rssPeak": 7569408,
         "rssSource": "vmhwm",
-        "heapPeak": 12785525,
-        "baselineRss": 111308800,
-        "baselineHeap": 19725576
+        "heapPeak": 11405209,
+        "baselineRss": 110809088,
+        "baselineHeap": 19727368
       },
       "profile": "orders",
       "inputBytes": 4194374,
-      "medianMs": 268.4,
-      "mbPerSecond": 15.63,
+      "medianMs": 238.12,
+      "mbPerSecond": 17.61,
       "documentsPerSecond": null,
-      "peakToInput": 1.855,
+      "peakToInput": 1.805,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -429,23 +429,23 @@
       "issues": 0,
       "complete": true,
       "times": [
-        337.09094000000005,
-        305.874274,
-        338.64606700000013
+        310.596434,
+        270.3471679999999,
+        301.409662
       ],
       "memory": {
-        "rssPeak": 138362880,
+        "rssPeak": 138129408,
         "rssSource": "vmhwm",
-        "heapPeak": 66703141,
-        "baselineRss": 112263168,
-        "baselineHeap": 19754880
+        "heapPeak": 69374501,
+        "baselineRss": 111669248,
+        "baselineHeap": 19758472
       },
       "profile": "orders",
       "inputBytes": 4194374,
-      "medianMs": 337.091,
-      "mbPerSecond": 12.44,
+      "medianMs": 301.41,
+      "mbPerSecond": 13.92,
       "documentsPerSecond": null,
-      "peakToInput": 32.988,
+      "peakToInput": 32.932,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -456,28 +456,28 @@
       "codec": "fixed",
       "operation": "serialize",
       "bytes": 4194374,
-      "documents": null,
+      "documents": 1,
       "records": null,
       "issues": 0,
       "complete": true,
       "times": [
-        622.6673350000001,
-        584.8998250000002,
-        587.4202799999998
+        656.494775,
+        530.4605839999999,
+        561.8849329999998
       ],
       "memory": {
-        "rssPeak": 84000768,
+        "rssPeak": 83374080,
         "rssSource": "vmhwm",
-        "heapPeak": 44613035,
-        "baselineRss": 183222272,
-        "baselineHeap": 32377696
+        "heapPeak": 44424787,
+        "baselineRss": 184299520,
+        "baselineHeap": 32382120
       },
       "profile": "orders",
       "inputBytes": 4194374,
-      "medianMs": 587.42,
-      "mbPerSecond": 7.14,
+      "medianMs": 561.885,
+      "mbPerSecond": 7.46,
       "documentsPerSecond": null,
-      "peakToInput": 20.027,
+      "peakToInput": 19.878,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -493,23 +493,23 @@
       "issues": 0,
       "complete": true,
       "times": [
-        342.594873,
-        240.053228,
-        228.15348300000005
+        316.9491,
+        223.20471999999995,
+        220.78416399999992
       ],
       "memory": {
-        "rssPeak": 177197056,
+        "rssPeak": 176201728,
         "rssSource": "vmhwm",
-        "heapPeak": 67587637,
-        "baselineRss": 111464448,
-        "baselineHeap": 19338184
+        "heapPeak": 66949413,
+        "baselineRss": 112246784,
+        "baselineHeap": 19339520
       },
       "profile": "orders",
       "inputBytes": 4194342,
-      "medianMs": 240.053,
-      "mbPerSecond": 17.47,
+      "medianMs": 223.205,
+      "mbPerSecond": 18.79,
       "documentsPerSecond": null,
-      "peakToInput": 42.247,
+      "peakToInput": 42.009,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -525,23 +525,23 @@
       "issues": 0,
       "complete": true,
       "times": [
-        493.49154799999997,
-        294.225956,
-        282.2341490000001
+        374.58154599999995,
+        278.098217,
+        266.69413699999996
       ],
       "memory": {
-        "rssPeak": 187650048,
+        "rssPeak": 187514880,
         "rssSource": "vmhwm",
-        "heapPeak": 115844157,
-        "baselineRss": 112443392,
-        "baselineHeap": 19406824
+        "heapPeak": 104157221,
+        "baselineRss": 111673344,
+        "baselineHeap": 19409440
       },
       "profile": "orders",
       "inputBytes": 4194342,
-      "medianMs": 294.226,
-      "mbPerSecond": 14.26,
+      "medianMs": 278.098,
+      "mbPerSecond": 15.08,
       "documentsPerSecond": null,
-      "peakToInput": 44.739,
+      "peakToInput": 44.707,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -552,28 +552,28 @@
       "codec": "json",
       "operation": "serialize",
       "bytes": 4194342,
-      "documents": null,
+      "documents": 1,
       "records": null,
       "issues": 0,
       "complete": true,
       "times": [
-        190.66921100000002,
-        192.49313800000016,
-        192.155759
+        178.00372500000003,
+        186.74353399999995,
+        188.17279499999995
       ],
       "memory": {
-        "rssPeak": 69169152,
+        "rssPeak": 69750784,
         "rssSource": "vmhwm",
-        "heapPeak": 136000093,
-        "baselineRss": 296071168,
-        "baselineHeap": 49130680
+        "heapPeak": 136848197,
+        "baselineRss": 293900288,
+        "baselineHeap": 49138408
       },
       "profile": "orders",
       "inputBytes": 4194342,
-      "medianMs": 192.156,
-      "mbPerSecond": 21.83,
+      "medianMs": 186.744,
+      "mbPerSecond": 22.46,
       "documentsPerSecond": null,
-      "peakToInput": 16.491,
+      "peakToInput": 16.63,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -589,23 +589,23 @@
       "issues": 0,
       "complete": true,
       "times": [
-        538.852313,
-        455.22111199999995,
-        435.09142599999996
+        443.63376100000005,
+        410.6143740000001,
+        399.775746
       ],
       "memory": {
-        "rssPeak": 67256320,
+        "rssPeak": 67166208,
         "rssSource": "vmhwm",
-        "heapPeak": 40859369,
-        "baselineRss": 113364992,
-        "baselineHeap": 20785544
+        "heapPeak": 39671657,
+        "baselineRss": 114081792,
+        "baselineHeap": 20784792
       },
       "profile": "orders",
       "inputBytes": 4194353,
-      "medianMs": 455.221,
-      "mbPerSecond": 9.21,
+      "medianMs": 410.614,
+      "mbPerSecond": 10.21,
       "documentsPerSecond": null,
-      "peakToInput": 16.035,
+      "peakToInput": 16.013,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -621,23 +621,23 @@
       "issues": 0,
       "complete": true,
       "times": [
-        478.04738100000003,
-        473.560964,
-        551.567006
+        474.525608,
+        490.25200400000006,
+        561.4390430000001
       ],
       "memory": {
-        "rssPeak": 109449216,
+        "rssPeak": 138051584,
         "rssSource": "vmhwm",
-        "heapPeak": 42707065,
-        "baselineRss": 112877568,
-        "baselineHeap": 20557680
+        "heapPeak": 43566289,
+        "baselineRss": 113229824,
+        "baselineHeap": 20559464
       },
       "profile": "orders",
       "inputBytes": 4194353,
-      "medianMs": 478.047,
-      "mbPerSecond": 8.77,
+      "medianMs": 490.252,
+      "mbPerSecond": 8.56,
       "documentsPerSecond": null,
-      "peakToInput": 26.094,
+      "peakToInput": 32.914,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -648,28 +648,28 @@
       "codec": "xml",
       "operation": "serialize",
       "bytes": 4194353,
-      "documents": null,
+      "documents": 1,
       "records": null,
       "issues": 0,
       "complete": true,
       "times": [
-        322.766979,
-        298.92682200000013,
-        280.611496
+        299.20966699999997,
+        296.695326,
+        273.1030290000001
       ],
       "memory": {
-        "rssPeak": 176566272,
+        "rssPeak": 176340992,
         "rssSource": "vmhwm",
-        "heapPeak": 138208705,
-        "baselineRss": 170549248,
-        "baselineHeap": 38042376
+        "heapPeak": 134881241,
+        "baselineRss": 168849408,
+        "baselineHeap": 38044088
       },
       "profile": "orders",
       "inputBytes": 4194353,
-      "medianMs": 298.927,
-      "mbPerSecond": 14.03,
+      "medianMs": 296.695,
+      "mbPerSecond": 14.14,
       "documentsPerSecond": null,
-      "peakToInput": 42.096,
+      "peakToInput": 42.042,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 1024,
@@ -687,21 +687,21 @@
       "issues": 0,
       "complete": true,
       "times": [
-        1013.6300519999999
+        935.2775260000001
       ],
       "memory": {
-        "rssPeak": 110084096,
+        "rssPeak": 108711936,
         "rssSource": "vmhwm",
-        "heapPeak": 106703475,
-        "baselineRss": 104841216,
-        "baselineHeap": 19926224
+        "heapPeak": 106638027,
+        "baselineRss": 104648704,
+        "baselineHeap": 19932544
       },
       "profile": "bulk",
       "inputBytes": 52447246,
-      "medianMs": 1013.63,
-      "mbPerSecond": 51.74,
-      "documentsPerSecond": 1023.1,
-      "peakToInput": 2.099,
+      "medianMs": 935.278,
+      "mbPerSecond": 56.08,
+      "documentsPerSecond": 1108.8,
+      "peakToInput": 2.073,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 215,
@@ -717,21 +717,21 @@
       "issues": 1,
       "complete": false,
       "times": [
-        3400.238818
+        1785.5270770000002
       ],
       "memory": {
-        "rssPeak": 121782272,
+        "rssPeak": 109510656,
         "rssSource": "vmhwm",
-        "heapPeak": 118720830,
-        "baselineRss": 105336832,
-        "baselineHeap": 19956096
+        "heapPeak": 106664915,
+        "baselineRss": 108933120,
+        "baselineHeap": 19961640
       },
       "profile": "orders",
       "inputBytes": 52433382,
-      "medianMs": 3400.239,
-      "mbPerSecond": 15.42,
-      "documentsPerSecond": 315,
-      "peakToInput": 2.323,
+      "medianMs": 1785.527,
+      "mbPerSecond": 29.37,
+      "documentsPerSecond": 599.8,
+      "peakToInput": 2.089,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 215,
@@ -747,21 +747,21 @@
       "issues": 0,
       "complete": true,
       "times": [
-        1264.6582540000002
+        1252.883178
       ],
       "memory": {
-        "rssPeak": 54706176,
+        "rssPeak": 54079488,
         "rssSource": "vmhwm",
-        "heapPeak": 54143060,
-        "baselineRss": 101384192,
-        "baselineHeap": 19821576
+        "heapPeak": 54157084,
+        "baselineRss": 102449152,
+        "baselineHeap": 19826856
       },
       "profile": "bulk",
       "inputBytes": 52478573,
-      "medianMs": 1264.658,
-      "mbPerSecond": 41.5,
-      "documentsPerSecond": 811.3,
-      "peakToInput": 1.042,
+      "medianMs": 1252.883,
+      "mbPerSecond": 41.89,
+      "documentsPerSecond": 818.9,
+      "peakToInput": 1.031,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 215,
@@ -777,21 +777,21 @@
       "issues": 1,
       "complete": false,
       "times": [
-        1472.62282
+        1363.790188
       ],
       "memory": {
-        "rssPeak": 53977088,
+        "rssPeak": 54173696,
         "rssSource": "vmhwm",
-        "heapPeak": 54411344,
-        "baselineRss": 102379520,
-        "baselineHeap": 19864640
+        "heapPeak": 54450896,
+        "baselineRss": 102744064,
+        "baselineHeap": 19836448
       },
       "profile": "orders",
       "inputBytes": 52430561,
-      "medianMs": 1472.623,
-      "mbPerSecond": 35.6,
-      "documentsPerSecond": 1944.2,
-      "peakToInput": 1.029,
+      "medianMs": 1363.79,
+      "mbPerSecond": 38.44,
+      "documentsPerSecond": 2099.3,
+      "peakToInput": 1.033,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 215,
@@ -807,21 +807,21 @@
       "issues": 0,
       "complete": true,
       "times": [
-        859.2829499999999
+        778.922712
       ],
       "memory": {
-        "rssPeak": 107511808,
+        "rssPeak": 107069440,
         "rssSource": "vmhwm",
-        "heapPeak": 106251047,
-        "baselineRss": 97808384,
-        "baselineHeap": 19362856
+        "heapPeak": 106257471,
+        "baselineRss": 98349056,
+        "baselineHeap": 19366240
       },
       "profile": "bulk",
       "inputBytes": 52428857,
-      "medianMs": 859.283,
-      "mbPerSecond": 61.01,
+      "medianMs": 778.923,
+      "mbPerSecond": 67.31,
       "documentsPerSecond": null,
-      "peakToInput": 2.051,
+      "peakToInput": 2.042,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 215,
@@ -837,21 +837,21 @@
       "issues": 0,
       "complete": true,
       "times": [
-        3447.420313
+        3354.1116819999997
       ],
       "memory": {
-        "rssPeak": 55345152,
+        "rssPeak": 56131584,
         "rssSource": "vmhwm",
-        "heapPeak": 54508461,
-        "baselineRss": 98660352,
-        "baselineHeap": 19488088
+        "heapPeak": 54479599,
+        "baselineRss": 99139584,
+        "baselineHeap": 19500704
       },
       "profile": "bulk",
       "inputBytes": 52428902,
-      "medianMs": 3447.42,
-      "mbPerSecond": 15.21,
+      "medianMs": 3354.112,
+      "mbPerSecond": 15.63,
       "documentsPerSecond": null,
-      "peakToInput": 1.056,
+      "peakToInput": 1.071,
       "cap": {
         "memoryCapMiB": 1024,
         "heapLimitMiB": 215,
