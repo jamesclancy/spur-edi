@@ -9,6 +9,7 @@
   },
   "scripts": {
     "verify": "turbo run typecheck lint test test:contract build && pnpm run license:check && pnpm run repo:check",
+    "verify:shard": "node tools/repo-checks/src/cli/verify-shard.ts",
     "typecheck": "turbo run typecheck",
     "lint": "biome check .",
     "format": "biome format --write .",
