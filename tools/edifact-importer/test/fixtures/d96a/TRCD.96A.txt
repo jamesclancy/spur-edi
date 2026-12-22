@@ -1,0 +1,28 @@
+2.   Composite specifications
+
+     Change indicators
+
+     a plus sign (+)    for an addition
+
+──────────────────────────────────────────────────────────────────────
+
+      Z901  WIDGET IDENTIFICATION
+
+      Desc: Identification of a widget by code and name, code
+            preferred.
+
+010   9001   Widget kind, coded                            M  an..3
+020   9002   Widget name                                   C  an..35
+
+──────────────────────────────────────────────────────────────────────
+
+   *| Z902  NOTE TEXT
+
+    | Desc: Up to three lines of free note.
+
+010   9005   Free note                                     M  an..70
+020 + 9005   Free note                                     C  an..70
+030   9005   Free note with an unusually long name that wraps C  an..70
+             onto the next line
+
+──────────────────────────────────────────────────────────────────────
