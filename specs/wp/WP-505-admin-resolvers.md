@@ -1,5 +1,5 @@
 # WP-505: Admin resolvers: users, keys, audit, counters, bundles
-Phase: P5 · Packages: packages/graphql (admin and counters areas), packages/db (repositories), apps/api (source wiring) · Depends on: WP-501, WP-513, WP-010, WP-012
+Phase: P5 · Packages: packages/graphql (admin and counters areas), packages/db (repositories), apps/api (source wiring) · Depends on: WP-501, WP-513, WP-517, WP-010, WP-012
 Requirements: REQ-API-002, REQ-API-004, REQ-API-005, REQ-API-008, REQ-API-009, REQ-SEC-001, REQ-SEC-003, REQ-SEC-005, REQ-SEC-008, REQ-CNT-002, REQ-DB-006, REQ-BLOB-001; section 3 "Config bundle"; section 7 `config_bundle` and `bundles/` prefix; section 15 role matrix
 
 ## Goal
@@ -7,7 +7,7 @@ Admins manage access and promotion through the real API. They list members, invi
 
 ## Inputs
 - Section 3 (config bundle), section 7 (`membership`, `api_key`, `audit_event`, `config_bundle`, object layout `t/<tenantId>/bundles/<bundleId>.zip`), section 12 (REQ-CNT-002), section 13, section 15 (REQ-SEC-005, REQ-SEC-008).
-- WP-501: context, API key hashing, identity functions. WP-513: `sources` sub-interfaces for every area, `ctx.audit`, `resolveUploadKey`.
+- WP-501: context, API key hashing, identity functions. WP-513: `ctx.audit`, `resolveUploadKey`. WP-517: `sources` sub-interfaces for every area.
 - WP-010: `TrackingStore.listCounters`, `getCounter`, `resetCounter` (Q-024: admin-only scan).
 - WP-012: `publishTenantConfig` (after an applied import).
 - Open: Q-024 (counter listing).
