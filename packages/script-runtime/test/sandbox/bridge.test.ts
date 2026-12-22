@@ -87,7 +87,8 @@ describe('WP-202 host bridge and default prelude', () => {
     const calls = [
       `(globalThis as any).__spurHost.lookup({ toString: () => 'list' }, 'k')`,
       `(globalThis as any).__spurHost.stateSet('n', 'k', '{not json')`,
-      `ctx.state.set('n', 'k', 'x'.repeat(70 * 1024))`,
+      // The SDK checks the size first (WP-204); the host checks it again.
+      `(globalThis as any).__spurHost.stateSet('n', 'k', JSON.stringify('x'.repeat(70 * 1024)))`,
       `(globalThis as any).__spurHost.log('info', 'm', '[1]')`,
       `(globalThis as any).__spurHost.log('debug', 'm')`,
       `(globalThis as any).__spurHost.counterNext(null)`,

@@ -1,5 +1,5 @@
 // The minimal SDK prelude: enough of `@spur/mapping-sdk` (section 10) to run and test the host
-// until WP-203 and WP-204 ship the real `Doc`, `DocNode` and `MapContext`. Paths are `/`-joined
+// without the real runtime (WP-203, WP-204), which is the default prelude. Paths are `/`-joined
 // record names without qualifiers; `fmt` and counter resets are not implemented. The README
 // documents the prelude slot this fills.
 
