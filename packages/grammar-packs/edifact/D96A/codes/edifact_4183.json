@@ -1,0 +1,304 @@
+{
+  "code": "edifact_4183",
+  "name": "Special conditions, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Item for national preference"
+    },
+    "2": {
+      "meaning": "Item qualifying for payment discount"
+    },
+    "3": {
+      "meaning": "Item not qualifying for payment discount"
+    },
+    "5": {
+      "meaning": "Item not to be included in bonus calculation"
+    },
+    "6": {
+      "meaning": "Subject to bonus"
+    },
+    "7": {
+      "meaning": "Subject to commission"
+    },
+    "8": {
+      "meaning": "Subject to discount"
+    },
+    "9": {
+      "meaning": "Freely available in EEC"
+    },
+    "10": {
+      "meaning": "Subject to settlement discount"
+    },
+    "11": {
+      "meaning": "Price includes excise"
+    },
+    "12": {
+      "meaning": "Price includes tax"
+    },
+    "13": {
+      "meaning": "Price include duty"
+    },
+    "14": {
+      "meaning": "Not subject to commission"
+    },
+    "15": {
+      "meaning": "Not subject to discount"
+    },
+    "16": {
+      "meaning": "Subject to embargo restriction"
+    },
+    "17": {
+      "meaning": "Item not subject to embargo restrictions"
+    },
+    "18": {
+      "meaning": "Item subject to national export restrictions"
+    },
+    "19": {
+      "meaning": "Item not subject to national export restrictions"
+    },
+    "20": {
+      "meaning": "Item subject to import restrictions"
+    },
+    "21": {
+      "meaning": "Item not subject to import restrictions"
+    },
+    "22": {
+      "meaning": "Signed"
+    },
+    "23": {
+      "meaning": "Authenticated"
+    },
+    "24": {
+      "meaning": "Original(s) to be certified"
+    },
+    "25": {
+      "meaning": "Original(s) to be legalized"
+    },
+    "26": {
+      "meaning": "Quote documentary credit number"
+    },
+    "27": {
+      "meaning": "Full set bill of lading"
+    },
+    "28": {
+      "meaning": "Full set bill of lading less one original"
+    },
+    "29": {
+      "meaning": "Full set bill of lading less two originals"
+    },
+    "30": {
+      "meaning": "Shipped on board"
+    },
+    "31": {
+      "meaning": "Freight prepaid to be marked"
+    },
+    "32": {
+      "meaning": "Freight collect to be marked"
+    },
+    "33": {
+      "meaning": "Issued to order and blank endorsed"
+    },
+    "34": {
+      "meaning": "Issued and endorsed to the order of"
+    },
+    "35": {
+      "meaning": "Consigned to"
+    },
+    "36": {
+      "meaning": "Notify"
+    },
+    "37": {
+      "meaning": "Issued by"
+    },
+    "38": {
+      "meaning": "Charter party allowed"
+    },
+    "39": {
+      "meaning": "Loading on deck allowed"
+    },
+    "40": {
+      "meaning": "Quote actual flight date and flight number"
+    },
+    "41": {
+      "meaning": "House AWB allowed"
+    },
+    "42": {
+      "meaning": "Express post receipt"
+    },
+    "43": {
+      "meaning": "Air parcel post receipt"
+    },
+    "44": {
+      "meaning": "Parcel post receipt"
+    },
+    "45": {
+      "meaning": "Issued to bearer"
+    },
+    "46": {
+      "meaning": "Full set of insurance certificate"
+    },
+    "47": {
+      "meaning": "Full set of insurance policy"
+    },
+    "48": {
+      "meaning": "Addressed to"
+    },
+    "49": {
+      "meaning": "Transmission by telecommunication"
+    },
+    "50": {
+      "meaning": "Bill of exchange drawn on"
+    },
+    "51": {
+      "meaning": "Bill of exchange in duplicate"
+    },
+    "52": {
+      "meaning": "Insurance certificate alternative"
+    },
+    "53": {
+      "meaning": "Insurance policy alternative"
+    },
+    "54": {
+      "meaning": "Original(s) and copies to be certified"
+    },
+    "55": {
+      "meaning": "Original(s) and copies to be legalized"
+    },
+    "56": {
+      "meaning": "Consolidators AWB allowed"
+    },
+    "57": {
+      "meaning": "Full set"
+    },
+    "58": {
+      "meaning": "Full set less one original"
+    },
+    "59": {
+      "meaning": "Full set less two originals"
+    },
+    "60": {
+      "meaning": "Goods despatched to"
+    },
+    "61": {
+      "meaning": "Insurance certificate allowed"
+    },
+    "62": {
+      "meaning": "Issued to"
+    },
+    "63": {
+      "meaning": "Original(s) and copy(ies) signed"
+    },
+    "64": {
+      "meaning": "Original(s) signed"
+    },
+    "65": {
+      "meaning": "No disposal clause"
+    },
+    "66": {
+      "meaning": "Delivery without change of ownership"
+    },
+    "67": {
+      "meaning": "Delivery with change of ownership"
+    },
+    "68": {
+      "meaning": "Supply for outright purchase/sale"
+    },
+    "69": {
+      "meaning": "Supply for consignment"
+    },
+    "70": {
+      "meaning": "Supply for sale 'on approval' or after trial"
+    },
+    "71": {
+      "meaning": "Exchange of goods compensated in kind"
+    },
+    "72": {
+      "meaning": "Sale for export by foreigner travelling in member state concerned"
+    },
+    "73": {
+      "meaning": "Samples"
+    },
+    "74": {
+      "meaning": "Temporary export, loan or hire"
+    },
+    "75": {
+      "meaning": "Temporary export, leasing"
+    },
+    "76": {
+      "meaning": "Temporary export, operation for job processing"
+    },
+    "77": {
+      "meaning": "Temporary export, repair and maintenance against payment"
+    },
+    "78": {
+      "meaning": "Temporary export, repair and maintenance free of charge"
+    },
+    "79": {
+      "meaning": "Reimport following job processing"
+    },
+    "80": {
+      "meaning": "Reimport following repair and maintenance against payment"
+    },
+    "81": {
+      "meaning": "Reimport following repair and maintenance free of charge"
+    },
+    "82": {
+      "meaning": "Supply of goods under joint production contract for defence purposes"
+    },
+    "83": {
+      "meaning": "Supply of goods under joint production contract for civil purposes"
+    },
+    "84": {
+      "meaning": "Supply of goods for warehousing for foreign account"
+    },
+    "85": {
+      "meaning": "Supply of goods as gifts by country of despatch and food aid under European Economic Community regulation"
+    },
+    "86": {
+      "meaning": "Supply of goods for disaster relief equipment"
+    },
+    "87": {
+      "meaning": "Supply of goods as transactions without compensation"
+    },
+    "88": {
+      "meaning": "Supply of goods as returned consignment on which payment has been made"
+    },
+    "89": {
+      "meaning": "Supply of goods as returned consignment on which no payment has been made"
+    },
+    "90": {
+      "meaning": "Supply of goods in standard exchange giving rise to payment"
+    },
+    "91": {
+      "meaning": "Supply of goods in standard exchange not giving rise to payment"
+    },
+    "92": {
+      "meaning": "Supply of goods/services in standard exchange under warranty"
+    },
+    "93": {
+      "meaning": "Goods"
+    },
+    "94": {
+      "meaning": "Service"
+    },
+    "95": {
+      "meaning": "Financial regulation"
+    },
+    "96": {
+      "meaning": "Promotional advertising"
+    },
+    "97": {
+      "meaning": "Promotional price"
+    },
+    "98": {
+      "meaning": "Promotional shelf display"
+    },
+    "99": {
+      "meaning": "Safety data sheet required to accompany goods when moved"
+    },
+    "100": {
+      "meaning": "Multiple delivery points"
+    }
+  }
+}

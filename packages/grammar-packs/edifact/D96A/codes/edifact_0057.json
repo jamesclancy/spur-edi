@@ -1,0 +1,6 @@
+{
+  "code": "edifact_0057",
+  "name": "Association assigned code",
+  "columns": ["meaning"],
+  "entries": {}
+}

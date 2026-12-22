@@ -1,0 +1,10 @@
+{
+  "code": "edifact_3295",
+  "name": "Name component original representation, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Greek characters"
+    }
+  }
+}

@@ -1,0 +1,115 @@
+{
+  "code": "edifact_4025",
+  "name": "Business function, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "ADV": {
+      "meaning": "Advance payment"
+    },
+    "AGT": {
+      "meaning": "Agricultural transfer"
+    },
+    "AMY": {
+      "meaning": "Alimony"
+    },
+    "BEC": {
+      "meaning": "Child benefit"
+    },
+    "BEN": {
+      "meaning": "Unemployment/disability/benefit"
+    },
+    "BON": {
+      "meaning": "Bonus"
+    },
+    "CAS": {
+      "meaning": "Cash management transfer"
+    },
+    "CBF": {
+      "meaning": "Capital building fringe fortune"
+    },
+    "CDT": {
+      "meaning": "Commodity transfer"
+    },
+    "COC": {
+      "meaning": "Commercial credit"
+    },
+    "COM": {
+      "meaning": "Commission"
+    },
+    "COS": {
+      "meaning": "Costs"
+    },
+    "CPY": {
+      "meaning": "Copyright"
+    },
+    "DIV": {
+      "meaning": "Dividend"
+    },
+    "FEX": {
+      "meaning": "Foreign exchange"
+    },
+    "GDS": {
+      "meaning": "Purchase and sale of goods"
+    },
+    "GVT": {
+      "meaning": "Government payment"
+    },
+    "IHP": {
+      "meaning": "Instalment/hire-purchase agreement"
+    },
+    "INS": {
+      "meaning": "Insurance premium"
+    },
+    "INT": {
+      "meaning": "Interest"
+    },
+    "LIF": {
+      "meaning": "Licence fees"
+    },
+    "LOA": {
+      "meaning": "Loan"
+    },
+    "LOR": {
+      "meaning": "Loan repayment"
+    },
+    "NET": {
+      "meaning": "Netting"
+    },
+    "PEN": {
+      "meaning": "Pension"
+    },
+    "REF": {
+      "meaning": "Refund"
+    },
+    "REN": {
+      "meaning": "Rent"
+    },
+    "ROY": {
+      "meaning": "Royalties"
+    },
+    "SAL": {
+      "meaning": "Salary"
+    },
+    "SCV": {
+      "meaning": "Purchase and sale of services"
+    },
+    "SEC": {
+      "meaning": "Securities"
+    },
+    "SSB": {
+      "meaning": "Social security benefit"
+    },
+    "SUB": {
+      "meaning": "Subscription"
+    },
+    "TAX": {
+      "meaning": "Tax payment"
+    },
+    "VAT": {
+      "meaning": "Value added tax payment"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "code": "edifact_1503",
+  "name": "Data format, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "ASCII"
+    },
+    "2": {
+      "meaning": "EBCDIC"
+    },
+    "3": {
+      "meaning": "Binary"
+    }
+  }
+}

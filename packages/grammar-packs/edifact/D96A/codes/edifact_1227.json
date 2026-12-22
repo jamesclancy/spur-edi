@@ -1,0 +1,34 @@
+{
+  "code": "edifact_1227",
+  "name": "Calculation sequence indicator, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "First step of calculation"
+    },
+    "2": {
+      "meaning": "Second step of calculation"
+    },
+    "3": {
+      "meaning": "Third step of calculation"
+    },
+    "4": {
+      "meaning": "Fourth step of calculation"
+    },
+    "5": {
+      "meaning": "Fifth step of calculation"
+    },
+    "6": {
+      "meaning": "Sixth step of calculation"
+    },
+    "7": {
+      "meaning": "Seventh step of calculation"
+    },
+    "8": {
+      "meaning": "Eighth step of calculation"
+    },
+    "9": {
+      "meaning": "Ninth step of calculation"
+    }
+  }
+}

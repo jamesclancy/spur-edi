@@ -1,0 +1,13 @@
+{
+  "code": "edifact_9161",
+  "name": "Code set indicator, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Associated code set"
+    },
+    "2": {
+      "meaning": "No associated code set"
+    }
+  }
+}

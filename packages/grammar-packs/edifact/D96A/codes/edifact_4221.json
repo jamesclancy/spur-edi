@@ -1,0 +1,148 @@
+{
+  "code": "edifact_4221",
+  "name": "Discrepancy, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "AA": {
+      "meaning": "Item discontinued by wholesaler"
+    },
+    "AB": {
+      "meaning": "Item no longer produced"
+    },
+    "AC": {
+      "meaning": "Over-shipped"
+    },
+    "AD": {
+      "meaning": "Item out of stock at manufacturer"
+    },
+    "AE": {
+      "meaning": "Delivered but not advised"
+    },
+    "AF": {
+      "meaning": "Goods delivered damaged"
+    },
+    "AG": {
+      "meaning": "Delivered too late"
+    },
+    "AN": {
+      "meaning": "Available now - no shipping schedule"
+    },
+    "AS": {
+      "meaning": "Available now - scheduled to ship (date)"
+    },
+    "BK": {
+      "meaning": "Back ordered from previous order"
+    },
+    "BP": {
+      "meaning": "Shipment partial - back order to follow"
+    },
+    "CA": {
+      "meaning": "Customer inquiry - all items"
+    },
+    "CC": {
+      "meaning": "Shipment complete"
+    },
+    "CE": {
+      "meaning": "Shipment includes extra items to meet price break"
+    },
+    "CI": {
+      "meaning": "Customer inquiry - shipped items only"
+    },
+    "CK": {
+      "meaning": "Cancelled from previous order"
+    },
+    "CM": {
+      "meaning": "Shipment complete with additional quantity"
+    },
+    "CN": {
+      "meaning": "Next carrier, PVE - (date)"
+    },
+    "CO": {
+      "meaning": "Customer inquiry - unshipped items only"
+    },
+    "CP": {
+      "meaning": "Shipment partial - considered complete, no backorder"
+    },
+    "CS": {
+      "meaning": "Shipment complete with substitution"
+    },
+    "IC": {
+      "meaning": "Item cancelled"
+    },
+    "IS": {
+      "meaning": "Item represents substitution from original order"
+    },
+    "LS": {
+      "meaning": "Last shipment (date)"
+    },
+    "NF": {
+      "meaning": "Not yet published"
+    },
+    "NN": {
+      "meaning": "Not in process - no shipping schedule"
+    },
+    "NS": {
+      "meaning": "Not in process - schedule to ship (date)"
+    },
+    "OF": {
+      "meaning": "Order sent to factory for production (date)"
+    },
+    "OM": {
+      "meaning": "Item sent to factory for production (date)"
+    },
+    "OP": {
+      "meaning": "Out of print"
+    },
+    "OS": {
+      "meaning": "Item out of stock because of strike of force majeure"
+    },
+    "OW": {
+      "meaning": "Item out of stock at wholesaler"
+    },
+    "PA": {
+      "meaning": "Purchase order inquiry - all items"
+    },
+    "PD": {
+      "meaning": "Purchase order complete"
+    },
+    "PI": {
+      "meaning": "Purchase order inquiry - shipped items only"
+    },
+    "PK": {
+      "meaning": "Packed-to-date (date)"
+    },
+    "PN": {
+      "meaning": "In process - no shipping schedule"
+    },
+    "PO": {
+      "meaning": "Purchase order inquiry - unshipped items only"
+    },
+    "PP": {
+      "meaning": "Purchase order inquiry - specific items"
+    },
+    "PS": {
+      "meaning": "In process - scheduled to ship (date)"
+    },
+    "RA": {
+      "meaning": "Item rationed"
+    },
+    "SL": {
+      "meaning": "Shipped-to-date (date)"
+    },
+    "SP": {
+      "meaning": "Scheduled for production at factory"
+    },
+    "SS": {
+      "meaning": "Split shipment"
+    },
+    "TW": {
+      "meaning": "Item temporary discontinued by wholesaler"
+    },
+    "UR": {
+      "meaning": "Unsolicited report"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

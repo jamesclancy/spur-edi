@@ -1,0 +1,46 @@
+{
+  "code": "edifact_7293",
+  "name": "Sector/subject identification qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Construction industry"
+    },
+    "2": {
+      "meaning": "Governmental export conditions"
+    },
+    "3": {
+      "meaning": "Chemical industry"
+    },
+    "4": {
+      "meaning": "Electronic industry"
+    },
+    "5": {
+      "meaning": "Automotive industry"
+    },
+    "6": {
+      "meaning": "Steel industry"
+    },
+    "7": {
+      "meaning": "Factoring"
+    },
+    "8": {
+      "meaning": "Defence industry"
+    },
+    "9": {
+      "meaning": "Alcohol beverage industry"
+    },
+    "10": {
+      "meaning": "Police"
+    },
+    "11": {
+      "meaning": "Customs"
+    },
+    "12": {
+      "meaning": "Health regulation"
+    },
+    "13": {
+      "meaning": "Balance of payments"
+    }
+  }
+}

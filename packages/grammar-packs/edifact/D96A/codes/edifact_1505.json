@@ -1,0 +1,16 @@
+{
+  "code": "edifact_1505",
+  "name": "Value list type, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Non coded list"
+    },
+    "2": {
+      "meaning": "Date and time list"
+    },
+    "3": {
+      "meaning": "Coded list"
+    }
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "code": "edifact_6341",
+  "name": "Currency market exchange, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "AAA": {
+      "meaning": "Paris exchange"
+    },
+    "AMS": {
+      "meaning": "Amsterdam exchange"
+    },
+    "ARG": {
+      "meaning": "Bolsa de Comercio de Buenos Aires"
+    },
+    "AST": {
+      "meaning": "Australian exchange"
+    },
+    "AUS": {
+      "meaning": "Wien exchange"
+    },
+    "BEL": {
+      "meaning": "Brussel exchange"
+    },
+    "CAN": {
+      "meaning": "Toronto exchange"
+    },
+    "CAR": {
+      "meaning": "Contractual agreement exchange rate"
+    },
+    "CIE": {
+      "meaning": "US Customs Information Exchange"
+    },
+    "DEN": {
+      "meaning": "Copenhagen exchange"
+    },
+    "ECR": {
+      "meaning": "European Community period exchange rate"
+    },
+    "FIN": {
+      "meaning": "Helsinki exchange"
+    },
+    "FRA": {
+      "meaning": "Frankfurt exchange"
+    },
+    "IMF": {
+      "meaning": "International Monetary Fund"
+    },
+    "LNF": {
+      "meaning": "London exchange, first closing"
+    },
+    "LNS": {
+      "meaning": "London exchange, second closing"
+    },
+    "MIL": {
+      "meaning": "Milan exchange"
+    },
+    "NOR": {
+      "meaning": "Oslo exchange"
+    },
+    "NYC": {
+      "meaning": "New York exchange"
+    },
+    "PHI": {
+      "meaning": "Philadelphia exchange"
+    },
+    "SRE": {
+      "meaning": "Specific railway exchange currency"
+    },
+    "SWE": {
+      "meaning": "Stockholm exchange"
+    },
+    "ZUR": {
+      "meaning": "Zurich exchange"
+    }
+  }
+}

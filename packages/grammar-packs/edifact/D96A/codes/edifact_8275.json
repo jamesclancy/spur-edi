@@ -1,0 +1,31 @@
+{
+  "code": "edifact_8275",
+  "name": "Container/package status, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Full load"
+    },
+    "2": {
+      "meaning": "Part load"
+    },
+    "3": {
+      "meaning": "Full load mixed consignments"
+    },
+    "4": {
+      "meaning": "Part load mixed consignments"
+    },
+    "5": {
+      "meaning": "Single invoiced load"
+    },
+    "6": {
+      "meaning": "Multi invoiced load"
+    },
+    "7": {
+      "meaning": "Empty"
+    },
+    "8": {
+      "meaning": "Full load, multiple bills"
+    }
+  }
+}

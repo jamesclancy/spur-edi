@@ -1,0 +1,73 @@
+{
+  "code": "edifact_8457",
+  "name": "Excess transportation reason, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "A": {
+      "meaning": "Special rail car order, schedule increase forecast change"
+    },
+    "B": {
+      "meaning": "Engineering change or late release"
+    },
+    "C": {
+      "meaning": "Specification (schedule) error/overbuilding"
+    },
+    "D": {
+      "meaning": "Shipment tracing delay"
+    },
+    "E": {
+      "meaning": "Plant inventory loss"
+    },
+    "F": {
+      "meaning": "Building ahead of schedule"
+    },
+    "G": {
+      "meaning": "Vendor behind schedule"
+    },
+    "H": {
+      "meaning": "Failed to include in last shipment"
+    },
+    "I": {
+      "meaning": "Carrier loss claim"
+    },
+    "J": {
+      "meaning": "Transportation failure"
+    },
+    "K": {
+      "meaning": "Insufficient weight for carload"
+    },
+    "L": {
+      "meaning": "Reject or discrepancy (material rejected in prior shipment)"
+    },
+    "M": {
+      "meaning": "Transportation delay"
+    },
+    "N": {
+      "meaning": "Lack of railcar or railroad equipment"
+    },
+    "P": {
+      "meaning": "Releasing error"
+    },
+    "R": {
+      "meaning": "Record error or cate reported discrepancy report"
+    },
+    "T": {
+      "meaning": "Common or peculiar part schedule increase"
+    },
+    "U": {
+      "meaning": "Alternative supplier shipping for responsible supplier"
+    },
+    "V": {
+      "meaning": "Direct schedule or locally controlled"
+    },
+    "W": {
+      "meaning": "Purchasing waiver approval"
+    },
+    "Y": {
+      "meaning": "Pilot material"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

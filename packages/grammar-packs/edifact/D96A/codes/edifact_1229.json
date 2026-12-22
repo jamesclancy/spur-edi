@@ -1,0 +1,79 @@
+{
+  "code": "edifact_1229",
+  "name": "Action request/notification, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Added"
+    },
+    "2": {
+      "meaning": "Deleted"
+    },
+    "3": {
+      "meaning": "Changed"
+    },
+    "4": {
+      "meaning": "No action"
+    },
+    "5": {
+      "meaning": "Accepted without amendment"
+    },
+    "6": {
+      "meaning": "Accepted with amendment"
+    },
+    "7": {
+      "meaning": "Not accepted"
+    },
+    "8": {
+      "meaning": "Schedule only"
+    },
+    "9": {
+      "meaning": "Amendments"
+    },
+    "10": {
+      "meaning": "Not found"
+    },
+    "11": {
+      "meaning": "Not amended"
+    },
+    "12": {
+      "meaning": "Line item numbers changed"
+    },
+    "13": {
+      "meaning": "Buyer has deducted amount"
+    },
+    "14": {
+      "meaning": "Buyer claims against invoice"
+    },
+    "15": {
+      "meaning": "Charge back by seller"
+    },
+    "16": {
+      "meaning": "Seller will issue credit note"
+    },
+    "17": {
+      "meaning": "Terms changed for new terms"
+    },
+    "18": {
+      "meaning": "Abide outcome of negotiations"
+    },
+    "19": {
+      "meaning": "Seller rejects dispute"
+    },
+    "20": {
+      "meaning": "Settlement"
+    },
+    "21": {
+      "meaning": "No delivery"
+    },
+    "22": {
+      "meaning": "Call-off delivery"
+    },
+    "23": {
+      "meaning": "Proposed amendment"
+    },
+    "24": {
+      "meaning": "Accepted with amendment, no confirmation required"
+    }
+  }
+}

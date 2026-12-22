@@ -1,0 +1,43 @@
+{
+  "code": "edifact_2009",
+  "name": "Time relation, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Reference date"
+    },
+    "2": {
+      "meaning": "Before reference"
+    },
+    "3": {
+      "meaning": "After reference"
+    },
+    "4": {
+      "meaning": "End of 10-day period containing the reference date"
+    },
+    "5": {
+      "meaning": "End of 2-week period containing the reference date"
+    },
+    "6": {
+      "meaning": "End of month containing the reference date"
+    },
+    "7": {
+      "meaning": "End of the month following the month of reference date"
+    },
+    "8": {
+      "meaning": "End of quarter containing the reference date"
+    },
+    "9": {
+      "meaning": "End of year containing the reference date"
+    },
+    "10": {
+      "meaning": "End of week containing the reference date"
+    },
+    "11": {
+      "meaning": "End of ten day period following month after reference date's month"
+    },
+    "12": {
+      "meaning": "End of half year containing the reference date"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "code": "edifact_3405",
+  "name": "Name component qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Surname"
+    },
+    "2": {
+      "meaning": "Christian name"
+    },
+    "3": {
+      "meaning": "First part of a composite surname"
+    },
+    "4": {
+      "meaning": "Surname"
+    },
+    "5": {
+      "meaning": "Second part of a composite surname"
+    },
+    "6": {
+      "meaning": "Official first Christian name"
+    },
+    "7": {
+      "meaning": "Official second Christian name"
+    },
+    "8": {
+      "meaning": "Initial of the second Christian name"
+    },
+    "9": {
+      "meaning": "Official third Christian name"
+    }
+  }
+}

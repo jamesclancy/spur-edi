@@ -1,0 +1,40 @@
+{
+  "code": "edifact_5379",
+  "name": "Product group type, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Base x coefficient"
+    },
+    "2": {
+      "meaning": "No price group used"
+    },
+    "3": {
+      "meaning": "Catalogue"
+    },
+    "4": {
+      "meaning": "Group of products with same price"
+    },
+    "5": {
+      "meaning": "Itemized"
+    },
+    "6": {
+      "meaning": "Base price plus"
+    },
+    "7": {
+      "meaning": "Current discount group"
+    },
+    "8": {
+      "meaning": "Previous discount group"
+    },
+    "9": {
+      "meaning": "No group used"
+    },
+    "10": {
+      "meaning": "Price group"
+    },
+    "11": {
+      "meaning": "Product group"
+    }
+  }
+}

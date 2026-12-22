@@ -1,0 +1,1315 @@
+{
+  "code": "edifact_1153",
+  "name": "Reference qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "AAA": {
+      "meaning": "Acknowledgement of order number"
+    },
+    "AAB": {
+      "meaning": "Proforma invoice number"
+    },
+    "AAC": {
+      "meaning": "Documentary credit number"
+    },
+    "AAD": {
+      "meaning": "Contract addendum number"
+    },
+    "AAE": {
+      "meaning": "Goods declaration number"
+    },
+    "AAG": {
+      "meaning": "Offer number"
+    },
+    "AAJ": {
+      "meaning": "Delivery order number"
+    },
+    "AAK": {
+      "meaning": "Despatch advice number"
+    },
+    "AAL": {
+      "meaning": "Drawing number"
+    },
+    "AAM": {
+      "meaning": "Waybill number"
+    },
+    "AAN": {
+      "meaning": "Delivery schedule number"
+    },
+    "AAO": {
+      "meaning": "Consignee's shipment reference number"
+    },
+    "AAP": {
+      "meaning": "Part consignment number"
+    },
+    "AAQ": {
+      "meaning": "Unit load device (e.g. container) identification number"
+    },
+    "AAS": {
+      "meaning": "Transport document number"
+    },
+    "AAT": {
+      "meaning": "Master label number"
+    },
+    "AAU": {
+      "meaning": "Despatch note number"
+    },
+    "AAV": {
+      "meaning": "Enquiry number"
+    },
+    "AAY": {
+      "meaning": "Carrier's agent reference number"
+    },
+    "AAZ": {
+      "meaning": "Standard Carrier Alpha Code (SCAC) number"
+    },
+    "ABA": {
+      "meaning": "Customs valuation decision number"
+    },
+    "ABB": {
+      "meaning": "End use authorization number"
+    },
+    "ABC": {
+      "meaning": "Anti-dumping case number"
+    },
+    "ABD": {
+      "meaning": "Customs tariff number"
+    },
+    "ABE": {
+      "meaning": "Declarant's reference number"
+    },
+    "ABG": {
+      "meaning": "Customs decision request number"
+    },
+    "ABH": {
+      "meaning": "Sub-house bill of lading number"
+    },
+    "ABI": {
+      "meaning": "Deferred payment reference"
+    },
+    "ABJ": {
+      "meaning": "Quota number"
+    },
+    "ABK": {
+      "meaning": "Transit (onward carriage) guarantee (bond) number"
+    },
+    "ABL": {
+      "meaning": "Customs guarantee number"
+    },
+    "ABO": {
+      "meaning": "Originator's reference"
+    },
+    "ABP": {
+      "meaning": "Declarant's Customs identity number"
+    },
+    "ABQ": {
+      "meaning": "Importer reference number"
+    },
+    "ABR": {
+      "meaning": "Export clearance instruction reference number"
+    },
+    "ABS": {
+      "meaning": "Import clearance instruction reference number"
+    },
+    "ABT": {
+      "meaning": "Customs declaration number"
+    },
+    "ABU": {
+      "meaning": "Article number"
+    },
+    "ABW": {
+      "meaning": "Stock keeping unit number"
+    },
+    "ABX": {
+      "meaning": "Text Element Identifier deletion reference"
+    },
+    "ABY": {
+      "meaning": "Allotment identification (Air)"
+    },
+    "ABZ": {
+      "meaning": "Vehicle licence number"
+    },
+    "AC": {
+      "meaning": "Air cargo transfer manifest"
+    },
+    "ACB": {
+      "meaning": "US government agency number"
+    },
+    "ACC": {
+      "meaning": "Shipping unit identification"
+    },
+    "ACD": {
+      "meaning": "Additional reference number"
+    },
+    "ACE": {
+      "meaning": "Related document number"
+    },
+    "ACF": {
+      "meaning": "Addressee reference"
+    },
+    "ACG": {
+      "meaning": "ATA carnet number"
+    },
+    "ACH": {
+      "meaning": "Packaging unit identification"
+    },
+    "ACI": {
+      "meaning": "Outerpackaging unit identification"
+    },
+    "ACJ": {
+      "meaning": "Customer material specification number"
+    },
+    "ACK": {
+      "meaning": "Bank reference"
+    },
+    "ACL": {
+      "meaning": "Principal reference number"
+    },
+    "ACM": {
+      "meaning": "Unique REINAC reference number of the sender"
+    },
+    "ACN": {
+      "meaning": "Advice of collection number"
+    },
+    "ACO": {
+      "meaning": "Iron charge number"
+    },
+    "ACP": {
+      "meaning": "Hot roll number"
+    },
+    "ACQ": {
+      "meaning": "Cold roll number"
+    },
+    "ACR": {
+      "meaning": "Railway wagon number"
+    },
+    "ACS": {
+      "meaning": "Unique CURRAC reference number of the sender"
+    },
+    "ACT": {
+      "meaning": "Unique claims reference number of the sender"
+    },
+    "ACU": {
+      "meaning": "Loss/event number"
+    },
+    "ACW": {
+      "meaning": "Reference number to previous message"
+    },
+    "ACX": {
+      "meaning": "Banker's acceptance"
+    },
+    "ACY": {
+      "meaning": "Duty memo number"
+    },
+    "ACZ": {
+      "meaning": "Equipment transport charge number"
+    },
+    "ADA": {
+      "meaning": "Buyer's item number"
+    },
+    "ADB": {
+      "meaning": "Matured certificate of deposit"
+    },
+    "ADC": {
+      "meaning": "Loan"
+    },
+    "ADD": {
+      "meaning": "Analysis number/test number"
+    },
+    "ADE": {
+      "meaning": "Account number"
+    },
+    "ADF": {
+      "meaning": "Treaty number"
+    },
+    "ADG": {
+      "meaning": "Catastrophe number"
+    },
+    "ADH": {
+      "meaning": "PCS Catastrophe"
+    },
+    "ADI": {
+      "meaning": "Bureau signing (statement reference)"
+    },
+    "ADJ": {
+      "meaning": "Company / syndicate reference 1"
+    },
+    "ADK": {
+      "meaning": "Company / syndicate reference 2"
+    },
+    "ADP": {
+      "meaning": "Statement number"
+    },
+    "ADQ": {
+      "meaning": "Unique market reference"
+    },
+    "ADR": {
+      "meaning": "Bureau signing (original FDO reference)"
+    },
+    "ADS": {
+      "meaning": "Original FDO transaction reference"
+    },
+    "ADT": {
+      "meaning": "Group accounting"
+    },
+    "ADU": {
+      "meaning": "Broker reference 1"
+    },
+    "ADV": {
+      "meaning": "Broker reference 2"
+    },
+    "ADW": {
+      "meaning": "Lloyd's claims office reference"
+    },
+    "ADY": {
+      "meaning": "Report number"
+    },
+    "ADZ": {
+      "meaning": "Trader account number"
+    },
+    "AE": {
+      "meaning": "Authorization for expense (AFE) number"
+    },
+    "AEA": {
+      "meaning": "Government agency reference number"
+    },
+    "AEB": {
+      "meaning": "Assembly number"
+    },
+    "AEC": {
+      "meaning": "Symbol number"
+    },
+    "AED": {
+      "meaning": "Commodity number"
+    },
+    "AEE": {
+      "meaning": "Eur 1 certificate number"
+    },
+    "AEF": {
+      "meaning": "Customer process specification number"
+    },
+    "AEG": {
+      "meaning": "Customer specification number"
+    },
+    "AEH": {
+      "meaning": "Applicable instructions or standards"
+    },
+    "AEI": {
+      "meaning": "Registration number of previous Customs declaration"
+    },
+    "AEJ": {
+      "meaning": "Post-entry reference"
+    },
+    "AEK": {
+      "meaning": "Payment order number"
+    },
+    "AEL": {
+      "meaning": "Delivery number (transport)"
+    },
+    "AEM": {
+      "meaning": "Transport route"
+    },
+    "AEN": {
+      "meaning": "Customer's unit inventory number"
+    },
+    "AEO": {
+      "meaning": "Product reservation number"
+    },
+    "AEP": {
+      "meaning": "Project number"
+    },
+    "AEQ": {
+      "meaning": "Drawing list number"
+    },
+    "AER": {
+      "meaning": "Project specification number"
+    },
+    "AES": {
+      "meaning": "Primary reference"
+    },
+    "AET": {
+      "meaning": "Request for cancellation number"
+    },
+    "AEU": {
+      "meaning": "Supplier's control number"
+    },
+    "AEV": {
+      "meaning": "Shipping note number"
+    },
+    "AEW": {
+      "meaning": "Empty container bill number"
+    },
+    "AEX": {
+      "meaning": "Non-negotiable maritime transport document number"
+    },
+    "AEY": {
+      "meaning": "Substitute air waybill number"
+    },
+    "AEZ": {
+      "meaning": "Despatch note (post parcels) number"
+    },
+    "AF": {
+      "meaning": "Airlines flight identification number"
+    },
+    "AFA": {
+      "meaning": "Through bill of lading number"
+    },
+    "AFB": {
+      "meaning": "Cargo manifest number"
+    },
+    "AFC": {
+      "meaning": "Bordereau number"
+    },
+    "AFD": {
+      "meaning": "Customs item number"
+    },
+    "AFE": {
+      "meaning": "Export Control Commodity number (ECCN)"
+    },
+    "AFF": {
+      "meaning": "Marking/label reference"
+    },
+    "AFG": {
+      "meaning": "Tariff number"
+    },
+    "AFI": {
+      "meaning": "Immediate transportation no. for in bond movement"
+    },
+    "AFJ": {
+      "meaning": "Transportation exportation no. for in bond movement"
+    },
+    "AFK": {
+      "meaning": "Immediate exportation no. for in bond movement"
+    },
+    "AFL": {
+      "meaning": "Associated invoices"
+    },
+    "AFM": {
+      "meaning": "Secondary Customs reference"
+    },
+    "AFN": {
+      "meaning": "Account party's reference"
+    },
+    "AFO": {
+      "meaning": "Beneficiary's reference"
+    },
+    "AFP": {
+      "meaning": "Second beneficiary's reference"
+    },
+    "AFQ": {
+      "meaning": "Applicant's bank reference"
+    },
+    "AFR": {
+      "meaning": "Issuing bank's reference"
+    },
+    "AFS": {
+      "meaning": "Beneficiary's bank reference"
+    },
+    "AFT": {
+      "meaning": "Direct payment valuation number"
+    },
+    "AFU": {
+      "meaning": "Direct payment valuation request number"
+    },
+    "AFV": {
+      "meaning": "Quantity valuation number"
+    },
+    "AFW": {
+      "meaning": "Quantity valuation request number"
+    },
+    "AFX": {
+      "meaning": "Bill of quantities number"
+    },
+    "AFY": {
+      "meaning": "Payment valuation number"
+    },
+    "AFZ": {
+      "meaning": "Situation number"
+    },
+    "AGA": {
+      "meaning": "Agreement to pay number"
+    },
+    "AGB": {
+      "meaning": "Contract party reference number"
+    },
+    "AGC": {
+      "meaning": "Account party's bank reference"
+    },
+    "AGD": {
+      "meaning": "Agent's bank reference"
+    },
+    "AGE": {
+      "meaning": "Agent's reference"
+    },
+    "AGF": {
+      "meaning": "Applicant's reference"
+    },
+    "AGG": {
+      "meaning": "Dispute number"
+    },
+    "AGH": {
+      "meaning": "Credit rating agency's reference number"
+    },
+    "AGI": {
+      "meaning": "Request number"
+    },
+    "AGJ": {
+      "meaning": "Single transaction sequence number"
+    },
+    "AGK": {
+      "meaning": "Application reference number"
+    },
+    "AGL": {
+      "meaning": "Delivery verification certificate"
+    },
+    "AGM": {
+      "meaning": "Number of temporary importation document"
+    },
+    "AGN": {
+      "meaning": "Reference number quoted on statement"
+    },
+    "AGO": {
+      "meaning": "Sender's reference to the original message"
+    },
+    "AGP": {
+      "meaning": "Company issued equipment ID"
+    },
+    "AGQ": {
+      "meaning": "Domestic flight number"
+    },
+    "AGR": {
+      "meaning": "International flight number"
+    },
+    "AGS": {
+      "meaning": "Employer identification number of service bureau"
+    },
+    "AGT": {
+      "meaning": "Service group identification number"
+    },
+    "AGU": {
+      "meaning": "Member number"
+    },
+    "AGV": {
+      "meaning": "Previous member number"
+    },
+    "AGW": {
+      "meaning": "Scheme/plan number"
+    },
+    "AGX": {
+      "meaning": "Previous scheme/plan number"
+    },
+    "AGY": {
+      "meaning": "Receiving party's member identification"
+    },
+    "AGZ": {
+      "meaning": "Payroll number"
+    },
+    "AHA": {
+      "meaning": "Packaging specification number"
+    },
+    "AHB": {
+      "meaning": "Authority issued equipment identification"
+    },
+    "AHC": {
+      "meaning": "Training flight number"
+    },
+    "AHD": {
+      "meaning": "Fund code number"
+    },
+    "AHE": {
+      "meaning": "Signal code number"
+    },
+    "AHF": {
+      "meaning": "Major force program number"
+    },
+    "AHG": {
+      "meaning": "Nomination number"
+    },
+    "AHH": {
+      "meaning": "Laboratory registration number"
+    },
+    "AHI": {
+      "meaning": "Transport contract reference number"
+    },
+    "AHJ": {
+      "meaning": "Payee's reference number"
+    },
+    "AHK": {
+      "meaning": "Payer's reference number"
+    },
+    "AHL": {
+      "meaning": "Creditor's reference number"
+    },
+    "AHM": {
+      "meaning": "Debtor's reference number"
+    },
+    "AHN": {
+      "meaning": "Joint venture reference number"
+    },
+    "AHO": {
+      "meaning": "Chamber of Commerce registration number"
+    },
+    "AHP": {
+      "meaning": "Tax registration number"
+    },
+    "AHQ": {
+      "meaning": "Wool identification number"
+    },
+    "AHR": {
+      "meaning": "Wool tax reference number"
+    },
+    "AHS": {
+      "meaning": "Meat processing establishment registration number"
+    },
+    "AHT": {
+      "meaning": "Quarantine/treatment status reference number"
+    },
+    "AHU": {
+      "meaning": "Request for quote number"
+    },
+    "AHV": {
+      "meaning": "Manual processing authority number"
+    },
+    "AHW": {
+      "meaning": "Import permit number"
+    },
+    "AHX": {
+      "meaning": "Rate note number"
+    },
+    "AHY": {
+      "meaning": "Freight Forwarder number"
+    },
+    "AHZ": {
+      "meaning": "Customs release code"
+    },
+    "AIA": {
+      "meaning": "Compliance code number"
+    },
+    "AIB": {
+      "meaning": "Department of transportation bond number"
+    },
+    "AIC": {
+      "meaning": "Export establishment number"
+    },
+    "AID": {
+      "meaning": "Certificate of conformity"
+    },
+    "AIE": {
+      "meaning": "Ministerial certificate of homologation"
+    },
+    "AIF": {
+      "meaning": "Previous delivery instruction number"
+    },
+    "AIG": {
+      "meaning": "Passport number"
+    },
+    "AIH": {
+      "meaning": "Common transaction reference number"
+    },
+    "AII": {
+      "meaning": "Bank's common transaction reference number"
+    },
+    "AIJ": {
+      "meaning": "Customer's individual transaction reference number"
+    },
+    "AIK": {
+      "meaning": "Bank's individual transaction reference number"
+    },
+    "AIL": {
+      "meaning": "Customer's common transaction reference number"
+    },
+    "AIM": {
+      "meaning": "Individual transaction reference number"
+    },
+    "AIN": {
+      "meaning": "Product sourcing agreement number"
+    },
+    "AIO": {
+      "meaning": "Customs transhipment number"
+    },
+    "AIP": {
+      "meaning": "Customs preference inquiry number"
+    },
+    "AIQ": {
+      "meaning": "Packing plant number"
+    },
+    "AIR": {
+      "meaning": "Original certificate number"
+    },
+    "AIS": {
+      "meaning": "Processing plant number"
+    },
+    "AIT": {
+      "meaning": "Slaughter plant number"
+    },
+    "AIU": {
+      "meaning": "Charge card account number"
+    },
+    "AIV": {
+      "meaning": "Event reference number"
+    },
+    "AIW": {
+      "meaning": "Transport section reference number"
+    },
+    "AIX": {
+      "meaning": "Referred product for mechanical analysis"
+    },
+    "AIY": {
+      "meaning": "Referred product for chemical analysis"
+    },
+    "ALA": {
+      "meaning": "Procurement budget number"
+    },
+    "ALB": {
+      "meaning": "Domestic inventory management code"
+    },
+    "ALC": {
+      "meaning": "Previous balance of payment information customer reference number"
+    },
+    "ALD": {
+      "meaning": "Previous credit advice reference number"
+    },
+    "ALE": {
+      "meaning": "Reporting form number"
+    },
+    "ALF": {
+      "meaning": "Authorization number for exception to dangerous goods regulations"
+    },
+    "ALG": {
+      "meaning": "Dangerous goods security number"
+    },
+    "ALH": {
+      "meaning": "Dangerous goods transport licence number"
+    },
+    "ALI": {
+      "meaning": "Previous rental agreement number"
+    },
+    "ALJ": {
+      "meaning": "Next rental agreement reason number"
+    },
+    "ALK": {
+      "meaning": "Consignee's invoice number"
+    },
+    "ALL": {
+      "meaning": "Message batch number"
+    },
+    "ALM": {
+      "meaning": "Previous delivery schedule number"
+    },
+    "ALN": {
+      "meaning": "Physical inventory recount reference number"
+    },
+    "ALO": {
+      "meaning": "Receiving advice number"
+    },
+    "ALP": {
+      "meaning": "Returnable container reference number"
+    },
+    "ALQ": {
+      "meaning": "Returns notice number"
+    },
+    "ALR": {
+      "meaning": "Sales forecast number"
+    },
+    "ALS": {
+      "meaning": "Sales report number"
+    },
+    "ALT": {
+      "meaning": "Previous tax control number"
+    },
+    "ALU": {
+      "meaning": "AGERD (Aerospace Ground Equipment Requirement Data) number"
+    },
+    "ALV": {
+      "meaning": "Registered capital reference"
+    },
+    "ALW": {
+      "meaning": "Standard number of inspection document"
+    },
+    "ALX": {
+      "meaning": "Model"
+    },
+    "ALY": {
+      "meaning": "Financial management reference"
+    },
+    "ALZ": {
+      "meaning": "NOTIfication for COLlection number (NOTICOL)"
+    },
+    "AMA": {
+      "meaning": "Previous request for metered reading reference number"
+    },
+    "AMB": {
+      "meaning": "Next rental agreement number"
+    },
+    "AMC": {
+      "meaning": "Reference number of a request for metered reading"
+    },
+    "AP": {
+      "meaning": "Accounts receivable number"
+    },
+    "ASC": {
+      "meaning": "Assuming company"
+    },
+    "AU": {
+      "meaning": "Authorization to meet competition No."
+    },
+    "AV": {
+      "meaning": "Account payable number"
+    },
+    "AWB": {
+      "meaning": "Air waybill number"
+    },
+    "BA": {
+      "meaning": "Beginning meter reading actual"
+    },
+    "BC": {
+      "meaning": "Buyer's contract number"
+    },
+    "BD": {
+      "meaning": "Bid number"
+    },
+    "BE": {
+      "meaning": "Beginning meter reading estimated"
+    },
+    "BH": {
+      "meaning": "House bill of lading number"
+    },
+    "BM": {
+      "meaning": "Bill of lading number"
+    },
+    "BN": {
+      "meaning": "Booking reference number"
+    },
+    "BO": {
+      "meaning": "Blanket order number"
+    },
+    "BR": {
+      "meaning": "Broker or sales office number"
+    },
+    "BT": {
+      "meaning": "Batch number/lot number"
+    },
+    "BW": {
+      "meaning": "Blended with number"
+    },
+    "CAS": {
+      "meaning": "IATA Cargo Agent CASS Address number"
+    },
+    "CD": {
+      "meaning": "Credit note number"
+    },
+    "CEC": {
+      "meaning": "Ceding company"
+    },
+    "CFE": {
+      "meaning": "Consignee's further order"
+    },
+    "CFO": {
+      "meaning": "Consignor's further order"
+    },
+    "CG": {
+      "meaning": "Consignee's order number"
+    },
+    "CH": {
+      "meaning": "Customer catalogue number"
+    },
+    "CK": {
+      "meaning": "Cheque number"
+    },
+    "CKN": {
+      "meaning": "Checking number"
+    },
+    "CM": {
+      "meaning": "Credit memo number"
+    },
+    "CMR": {
+      "meaning": "Road consignment note number"
+    },
+    "CN": {
+      "meaning": "Carrier's reference number"
+    },
+    "CNO": {
+      "meaning": "Charge note reference number"
+    },
+    "CO": {
+      "meaning": "Buyers order number"
+    },
+    "COF": {
+      "meaning": "Call off order number"
+    },
+    "CP": {
+      "meaning": "Condition of purchase document number"
+    },
+    "CR": {
+      "meaning": "Customer reference number"
+    },
+    "CRN": {
+      "meaning": "Conveyance reference number"
+    },
+    "CS": {
+      "meaning": "Condition of sale document number"
+    },
+    "CST": {
+      "meaning": "Team assignment number"
+    },
+    "CT": {
+      "meaning": "Contract number"
+    },
+    "CU": {
+      "meaning": "Consignor's reference number"
+    },
+    "CV": {
+      "meaning": "Container operators reference number"
+    },
+    "CW": {
+      "meaning": "Package number"
+    },
+    "CZ": {
+      "meaning": "Cooperation contract number"
+    },
+    "DA": {
+      "meaning": "Deferment approval number"
+    },
+    "DAN": {
+      "meaning": "Debit account number"
+    },
+    "DB": {
+      "meaning": "Buyer's debtor number"
+    },
+    "DI": {
+      "meaning": "Distributor invoice number"
+    },
+    "DL": {
+      "meaning": "Debit note number"
+    },
+    "DM": {
+      "meaning": "Document number"
+    },
+    "DQ": {
+      "meaning": "Delivery note number"
+    },
+    "DR": {
+      "meaning": "Dock receipt number"
+    },
+    "EA": {
+      "meaning": "Ending meter reading actual"
+    },
+    "EB": {
+      "meaning": "Embargo permit number"
+    },
+    "ED": {
+      "meaning": "Export declaration"
+    },
+    "EE": {
+      "meaning": "Ending meter reading estimated"
+    },
+    "EI": {
+      "meaning": "Employer's identification number"
+    },
+    "EN": {
+      "meaning": "Embargo number"
+    },
+    "EP": {
+      "meaning": "Export permit number"
+    },
+    "EQ": {
+      "meaning": "Equipment number"
+    },
+    "ER": {
+      "meaning": "Container/equipment receipt number"
+    },
+    "ERN": {
+      "meaning": "Exporter's reference number"
+    },
+    "ET": {
+      "meaning": "Excess transportation number"
+    },
+    "EX": {
+      "meaning": "Export licence number"
+    },
+    "FC": {
+      "meaning": "Fiscal number"
+    },
+    "FF": {
+      "meaning": "Freight forwarder's reference number"
+    },
+    "FI": {
+      "meaning": "File line identifier"
+    },
+    "FLW": {
+      "meaning": "Flow reference number"
+    },
+    "FN": {
+      "meaning": "Freight bill number"
+    },
+    "FO": {
+      "meaning": "Foreign exchange"
+    },
+    "FS": {
+      "meaning": "Final sequence number"
+    },
+    "FT": {
+      "meaning": "Free zone identifier"
+    },
+    "FV": {
+      "meaning": "File version number"
+    },
+    "FX": {
+      "meaning": "Foreign exchange contract number"
+    },
+    "GA": {
+      "meaning": "Standard's number"
+    },
+    "GC": {
+      "meaning": "Government contract number"
+    },
+    "GD": {
+      "meaning": "Standard's code number"
+    },
+    "GDN": {
+      "meaning": "General declaration number"
+    },
+    "GN": {
+      "meaning": "Government reference number"
+    },
+    "HS": {
+      "meaning": "Harmonised system number"
+    },
+    "HWB": {
+      "meaning": "House waybill number"
+    },
+    "IA": {
+      "meaning": "Internal vendor number"
+    },
+    "IB": {
+      "meaning": "In bond number"
+    },
+    "ICA": {
+      "meaning": "IATA cargo agent code number"
+    },
+    "ICE": {
+      "meaning": "Insurance certificate reference number"
+    },
+    "ICO": {
+      "meaning": "Insurance contract reference number"
+    },
+    "II": {
+      "meaning": "Initial sample inspection report number"
+    },
+    "IL": {
+      "meaning": "Internal order number"
+    },
+    "INB": {
+      "meaning": "Intermediary broker"
+    },
+    "INN": {
+      "meaning": "Interchange number new"
+    },
+    "INO": {
+      "meaning": "Interchange number old"
+    },
+    "IP": {
+      "meaning": "Import licence number"
+    },
+    "IS": {
+      "meaning": "Invoice number suffix"
+    },
+    "IT": {
+      "meaning": "Internal customer number"
+    },
+    "IV": {
+      "meaning": "Invoice number"
+    },
+    "JB": {
+      "meaning": "Job number"
+    },
+    "JE": {
+      "meaning": "Ending job sequence number"
+    },
+    "LA": {
+      "meaning": "Shipping label serial number"
+    },
+    "LAN": {
+      "meaning": "Loading authorization number"
+    },
+    "LAR": {
+      "meaning": "Lower article number of range"
+    },
+    "LB": {
+      "meaning": "Lockbox"
+    },
+    "LC": {
+      "meaning": "Letter of credit number"
+    },
+    "LI": {
+      "meaning": "Line item reference number"
+    },
+    "LO": {
+      "meaning": "Load planning number"
+    },
+    "LS": {
+      "meaning": "Bar coded label serial number"
+    },
+    "MA": {
+      "meaning": "Ship notice/manifest number"
+    },
+    "MB": {
+      "meaning": "Master bill of lading number"
+    },
+    "MF": {
+      "meaning": "Manufacturer's part number"
+    },
+    "MG": {
+      "meaning": "Meter unit number"
+    },
+    "MH": {
+      "meaning": "Manufacturing order number"
+    },
+    "MR": {
+      "meaning": "Message recipient"
+    },
+    "MRN": {
+      "meaning": "Mailing reference number"
+    },
+    "MS": {
+      "meaning": "Message sender"
+    },
+    "MSS": {
+      "meaning": "Manufacturer's material safety data sheet number"
+    },
+    "MWB": {
+      "meaning": "Master air waybill number"
+    },
+    "NA": {
+      "meaning": "North American hazardous goods classification number"
+    },
+    "OH": {
+      "meaning": "Current invoice number"
+    },
+    "OI": {
+      "meaning": "Previous invoice number"
+    },
+    "ON": {
+      "meaning": "Order number (purchase)"
+    },
+    "OP": {
+      "meaning": "Original purchase order"
+    },
+    "OR": {
+      "meaning": "General order number"
+    },
+    "PB": {
+      "meaning": "Payer's financial institution account number"
+    },
+    "PC": {
+      "meaning": "Production code"
+    },
+    "PD": {
+      "meaning": "Promotion deal number"
+    },
+    "PE": {
+      "meaning": "Plant number"
+    },
+    "PF": {
+      "meaning": "Prime contractor contract number"
+    },
+    "PI": {
+      "meaning": "Price list version number"
+    },
+    "PK": {
+      "meaning": "Packing list number"
+    },
+    "PL": {
+      "meaning": "Price list number"
+    },
+    "POR": {
+      "meaning": "Purchase order response number"
+    },
+    "PP": {
+      "meaning": "Purchase order change number"
+    },
+    "PQ": {
+      "meaning": "Payment reference"
+    },
+    "PR": {
+      "meaning": "Price quote number"
+    },
+    "PS": {
+      "meaning": "Purchase order number suffix"
+    },
+    "PW": {
+      "meaning": "Prior purchase order number"
+    },
+    "PY": {
+      "meaning": "Payee's financial institution account number"
+    },
+    "RA": {
+      "meaning": "Remittance advice number"
+    },
+    "RC": {
+      "meaning": "Rail/road routing code"
+    },
+    "RCN": {
+      "meaning": "Railway consignment note number"
+    },
+    "RE": {
+      "meaning": "Release number"
+    },
+    "REN": {
+      "meaning": "Received number"
+    },
+    "RF": {
+      "meaning": "Export reference number"
+    },
+    "RR": {
+      "meaning": "Payer's financial institution transit routing No.(ACH transfers)"
+    },
+    "RT": {
+      "meaning": "Payee's financial institution transit routing No."
+    },
+    "SA": {
+      "meaning": "Sales person number"
+    },
+    "SB": {
+      "meaning": "Sales region number"
+    },
+    "SD": {
+      "meaning": "Sales department number"
+    },
+    "SE": {
+      "meaning": "Serial number"
+    },
+    "SF": {
+      "meaning": "Ship from"
+    },
+    "SH": {
+      "meaning": "Previous highest schedule number"
+    },
+    "SI": {
+      "meaning": "SID (Shipper's identifying number for shipment)"
+    },
+    "SM": {
+      "meaning": "Sales office number"
+    },
+    "SN": {
+      "meaning": "Seal number"
+    },
+    "SP": {
+      "meaning": "Scan line"
+    },
+    "SQ": {
+      "meaning": "Container sequence number"
+    },
+    "SRN": {
+      "meaning": "Shipment reference number"
+    },
+    "SS": {
+      "meaning": "Sellers reference number"
+    },
+    "STA": {
+      "meaning": "Station reference number"
+    },
+    "SW": {
+      "meaning": "Swap order number"
+    },
+    "SZ": {
+      "meaning": "Specification number"
+    },
+    "TB": {
+      "meaning": "Trucker's bill of lading"
+    },
+    "TE": {
+      "meaning": "Telex message number"
+    },
+    "TF": {
+      "meaning": "Transfer number"
+    },
+    "TI": {
+      "meaning": "TIR carnet number"
+    },
+    "TL": {
+      "meaning": "Tax exemption licence number"
+    },
+    "TN": {
+      "meaning": "Transaction reference number"
+    },
+    "TP": {
+      "meaning": "Test report number"
+    },
+    "UAR": {
+      "meaning": "Upper serial number of range"
+    },
+    "UC": {
+      "meaning": "Ultimate customer's reference number"
+    },
+    "UCN": {
+      "meaning": "Unique consignment reference number"
+    },
+    "UN": {
+      "meaning": "United Nations dangerous goods (UNDG) number"
+    },
+    "UO": {
+      "meaning": "Ultimate customer's order number"
+    },
+    "VA": {
+      "meaning": "VAT registration number"
+    },
+    "VC": {
+      "meaning": "Vendor contract number"
+    },
+    "VM": {
+      "meaning": "Vessel identification"
+    },
+    "VN": {
+      "meaning": "Order number (vendor)"
+    },
+    "VON": {
+      "meaning": "Voyage number"
+    },
+    "VP": {
+      "meaning": "Vendor product number"
+    },
+    "VR": {
+      "meaning": "Vendor ID number"
+    },
+    "VS": {
+      "meaning": "Vendor order number suffix"
+    },
+    "VT": {
+      "meaning": "Motor vehicle identification number"
+    },
+    "VV": {
+      "meaning": "Voucher number"
+    },
+    "WE": {
+      "meaning": "Warehouse entry number"
+    },
+    "WM": {
+      "meaning": "Weight agreement number"
+    },
+    "WN": {
+      "meaning": "Well number"
+    },
+    "WR": {
+      "meaning": "Warehouse receipt number"
+    },
+    "WS": {
+      "meaning": "Warehouse storage location number"
+    },
+    "WY": {
+      "meaning": "Rail waybill number"
+    },
+    "XA": {
+      "meaning": "Company/place registration number"
+    },
+    "XC": {
+      "meaning": "Cargo control number"
+    },
+    "XP": {
+      "meaning": "Previous cargo control number"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined reference number"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "code": "edifact_7299",
+  "name": "Requirement designator, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Conditional"
+    },
+    "2": {
+      "meaning": "Mandatory"
+    }
+  }
+}

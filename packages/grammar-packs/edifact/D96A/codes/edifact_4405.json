@@ -1,0 +1,70 @@
+{
+  "code": "edifact_4405",
+  "name": "Status, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "To be done"
+    },
+    "2": {
+      "meaning": "Done"
+    },
+    "3": {
+      "meaning": "Passed on"
+    },
+    "4": {
+      "meaning": "Final"
+    },
+    "5": {
+      "meaning": "Subject to final payment"
+    },
+    "6": {
+      "meaning": "Minimum"
+    },
+    "7": {
+      "meaning": "Fixed"
+    },
+    "8": {
+      "meaning": "Maximum"
+    },
+    "9": {
+      "meaning": "Information"
+    },
+    "10": {
+      "meaning": "0 day available"
+    },
+    "11": {
+      "meaning": "1 day available"
+    },
+    "12": {
+      "meaning": "2 days available"
+    },
+    "13": {
+      "meaning": "3 days available"
+    },
+    "14": {
+      "meaning": "Uncollected funds"
+    },
+    "15": {
+      "meaning": "Nil"
+    },
+    "16": {
+      "meaning": "None advised"
+    },
+    "17": {
+      "meaning": "Requested"
+    },
+    "18": {
+      "meaning": "Free of charge"
+    },
+    "19": {
+      "meaning": "Rounded"
+    },
+    "20": {
+      "meaning": "Permanent"
+    },
+    "21": {
+      "meaning": "Temporary"
+    }
+  }
+}
