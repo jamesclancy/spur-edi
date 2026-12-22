@@ -1,0 +1,29 @@
+{
+  "name": "@spur/load-generator",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Synthetic partners and files at a target rate through the local channel twins (WP-408, NFR-02 local burst)",
+  "bin": {
+    "spur-load": "./src/cli/spur-load.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:int": "vitest run --config vitest.int.config.ts"
+  },
+  "dependencies": {
+    "ssh2-sftp-client": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@spur/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "testcontainers": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "yaml": "catalog:"
+  }
+}
