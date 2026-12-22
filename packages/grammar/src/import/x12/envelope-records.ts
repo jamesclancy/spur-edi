@@ -84,9 +84,16 @@ export function x12EnvelopeRecords(): Record<X12EnvelopeSegment, RecordDef> {
           format: 'CCYYMMDD',
           req: true,
         },
-        // SPEC-Q-223: Q-216 decided HHmm; the Q-034 token language cannot also express the
-        // HHmmss and HHmmssdd forms that min 4 and max 8 allow.
-        { id: 'GS05', title: 'Group time', type: 'TM', min: 4, max: 8, format: 'HHmm', req: true },
+        // Q-223: HHMM, HHMMSS or HHMMSSDD (hundredths), as min 4 and max 8 allow.
+        {
+          id: 'GS05',
+          title: 'Group time',
+          type: 'TM',
+          min: 4,
+          max: 8,
+          format: 'HHmm[SS[dd]]',
+          req: true,
+        },
         n0('GS06', 'Group control number', 1, 9),
         text('GS07', 'Responsible agency', 'ID', 1, 2),
         text('GS08', 'Version', 'AN', 1, 12),

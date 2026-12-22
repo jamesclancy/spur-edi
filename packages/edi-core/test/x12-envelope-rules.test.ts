@@ -1,9 +1,9 @@
 // WP-118: the X12 envelope field rules match what the X12 codec reads (Q-216). Real
 // interchanges leave ISA02 and ISA04 blank and pad ISA06 and ISA08; the codec reads blank
-// fixed-width values as absent and trims the padding. ISA10 and GS05 are `HHmm` in the Q-034
-// token language. Checked with the x12 sample grammar and with a grammar the WP-114 importer
-// builds, which carries the shipped envelope records. Every body segment is invented
-// (REQ-GRM-012, ADR-012).
+// fixed-width values as absent and trims the padding. ISA10 is `HHmm` and GS05 `HHmm[SS[dd]]`
+// in the Q-034 token language with the Q-223 optional parts. Checked with the x12 sample grammar
+// and with a grammar the WP-114 importer builds, which carries the shipped envelope records.
+// Every body segment is invented (REQ-GRM-012, ADR-012).
 import {
   type EffectiveGrammar,
   grammarSource,
@@ -74,12 +74,18 @@ describe('WP-118 X12 envelope field rules (Q-216)', () => {
       expect(issues.map((i) => [i.kind, i.field])).toEqual([['field.badFormat', 'GS05']]);
     });
 
-    // SPEC-Q-223: the Q-034 token language has no optional parts, so `HHmm` cannot also accept
-    // GS05 as HHmmss or HHmmssdd. Q-216 decided `HHmm` for GS05; until Q-223 is answered a
-    // six-digit GS05 such as 125301 is field.badFormat.
-    it(`AC2 REQ-GRM-004 SPEC-Q-223 GS05 125301 is field.badFormat under HHmm in ${name}`, () => {
-      const issues = envelopeIssues(grammar(), interchange('1253', '125301'));
-      expect(issues.map((i) => [i.kind, i.field])).toEqual([['field.badFormat', 'GS05']]);
-    });
+    // Q-223: GS05 is HHmm[SS[dd]], so the six- and eight-digit forms validate too.
+    for (const gs05 of ['125301', '12530199']) {
+      it(`AC2 REQ-GRM-004 Q-223 GS05 ${gs05} validates in ${name}`, () => {
+        expect(envelopeIssues(grammar(), interchange('1253', gs05))).toEqual([]);
+      });
+    }
+
+    for (const gs05 of ['1299', '1253019', '125360']) {
+      it(`AC2 REQ-GRM-004 Q-223 GS05 ${gs05} is field.badFormat in ${name}`, () => {
+        const issues = envelopeIssues(grammar(), interchange('1253', gs05));
+        expect(issues.map((i) => [i.kind, i.field])).toEqual([['field.badFormat', 'GS05']]);
+      });
+    }
   }
 });

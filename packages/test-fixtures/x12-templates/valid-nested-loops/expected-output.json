@@ -300,7 +300,7 @@
             "type": "TM",
             "min": 4,
             "max": 8,
-            "format": "HHmm",
+            "format": "HHmm[SS[dd]]",
             "req": true
           },
           {

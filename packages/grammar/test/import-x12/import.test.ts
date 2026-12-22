@@ -475,9 +475,14 @@ describe('WP-118 envelope field rules match what the X12 codec reads (Q-216)', (
     }
   });
 
-  it('REQ-GRM-004 Q-034 Q-216 ISA10 and GS05 use format HHmm (hour, minute)', () => {
+  it('REQ-GRM-004 Q-034 Q-216 ISA10 uses format HHmm (hour, minute)', () => {
     expect(field('ISA', 'ISA10')?.format).toBe('HHmm');
-    expect(field('GS', 'GS05')?.format).toBe('HHmm');
+  });
+
+  it('REQ-GRM-004 Q-223 GS05 uses format HHmm[SS[dd]] with min 4 and max 8', () => {
+    const gs05 = field('GS', 'GS05');
+    expect(gs05?.format).toBe('HHmm[SS[dd]]');
+    expect([gs05?.min, gs05?.max]).toEqual([4, 8]);
   });
 
   it('AC4 REQ-GRM-012 Q-216 the sample grammar ISA and GS records equal the shipped records', () => {

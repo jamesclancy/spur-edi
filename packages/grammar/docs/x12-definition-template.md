@@ -25,8 +25,9 @@ comes from an ASC X12 guide.
 - Records `ISA`, `GS`, `ST`, the template's segments in template order, then `SE`, `GE` and `IEA`.
   The envelope records are Spur's own and equal to those of the x12 sample grammar. Their rules
   match what the X12 codec reads (Q-216): `ISA02` and `ISA04` are optional (blank values read as
-  absent), `ISA06` and `ISA08` have no minimum length (the codec trims their padding), and `ISA10`
-  and `GS05` use format `HHmm` (hour and minute in the Q-034 tokens).
+  absent), `ISA06` and `ISA08` have no minimum length (the codec trims their padding), `ISA10`
+  uses format `HHmm` (hour and minute in the Q-034 tokens) and `GS05` uses `HHmm[SS[dd]]`, so
+  `HHMM`, `HHMMSS` and `HHMMSSDD` all validate (Q-223).
 - One code list per entry of `codeLists`, sorted by code, in the code list file format
   `{ code, name, columns: ["meaning"], entries: { "<code>": { "meaning": "..." } } }`.
 
@@ -103,7 +104,7 @@ A simple element:
 | `type` | yes | An X12 data type; see the type mapping below. |
 | `req` | no | Presence: `true` makes the element mandatory. |
 | `min`, `max` | no | Length in characters; `max` must be at least `min`. |
-| `format` | no | `DT` and `TM` only: a pattern of `CCYY`, `YY`, `MM`, `DD`, `HH`, `mm` (minutes), `SS` and literal characters, each token once. |
+| `format` | no | `DT` and `TM` only: a pattern of `CCYY`, `YY`, `MM`, `DD`, `HH`, `mm` (minutes), `SS` (seconds), `dd` (hundredths of a second) and literal characters, each token once. Brackets mark an optional part that is present whole or left out, and may nest: `HHmm[SS[dd]]` accepts `1253`, `125301` and `12530199` (Q-223). |
 | `codes` | no | The code of a list in `codeLists`. |
 | `repeat` | no | Maximum repetitions, from 1. |
 

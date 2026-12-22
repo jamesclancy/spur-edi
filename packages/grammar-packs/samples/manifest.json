@@ -15,7 +15,7 @@
       "messageType": "ZZ_DEMO_ORDER",
       "format": "yaml",
       "source": "original (fictional)",
-      "sha256": "3f67f5818ffc26018f2ec1388e0f87b63bbcdc24e02b9c5a047bfabb0eed82b7"
+      "sha256": "9e719ddc75e6d42c45b2e4735ce1eccbd592f3d36b8392436509590bcb025d15"
     },
     {
       "path": "csv/acme_order_v1.sample.yaml",
