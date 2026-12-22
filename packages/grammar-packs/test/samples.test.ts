@@ -3,9 +3,18 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  CodecRegistry,
+  parseDocument,
+  serializeDocument,
+  treeEquals,
+  xmlCodec,
+} from '@spur/edi-core';
+import {
   type Documentation,
   type Field,
   type GrammarDocument,
+  grammarSource,
+  loadGrammar,
   parseGrammar,
   type StructureNode,
 } from '@spur/grammar';
@@ -143,5 +152,68 @@ describe('x12 sample (REQ-GRM-012, D-10)', () => {
     const fields = Object.values(doc.records ?? {}).flatMap((r) => r.fields ?? []);
     const all = fields.flatMap((f) => [f, ...(f.composite ?? [])]);
     expect(all.filter((f) => f.codes !== undefined)).toEqual([]);
+  });
+});
+
+describe('xml sample (REQ-GRM-006, Q-166)', () => {
+  const entry = byEditype('xml');
+  const doc = load(entry);
+  const grammar = loadGrammar('xml/acme_order_v1@1', grammarSource([doc])).compiled;
+  const registry = new CodecRegistry().register(xmlCodec);
+  const namespace = doc.syntax?.namespaces?.acme ?? '';
+  const root = (body: string): string =>
+    `<acme:Order xmlns:acme="${namespace}">${body}</acme:Order>`;
+  const errors = (xml: string) =>
+    xmlCodec
+      .tokenize(new TextEncoder().encode(xml), { grammar: doc, checksum: '' })
+      .issues.filter((i) => i.severity === 'error');
+
+  it('WP-115 AC6 Q-166 root, record ids and element field ids carry the acme prefix', () => {
+    expect(doc.syntax?.root).toBe('acme:Order');
+    const records = Object.entries(doc.records ?? {});
+    expect(records.length).toBeGreaterThan(0);
+    for (const [id, record] of records) {
+      expect(id).toMatch(/^acme:/);
+      for (const field of record.fields ?? []) {
+        expect(field.id).toMatch(/^(?:acme:|@)/);
+        for (const sub of field.composite ?? []) expect(sub.id).toMatch(/^(?:acme:|@)/);
+      }
+    }
+    expect(recordIds(doc.structure ?? []).every((id) => id.startsWith('acme:'))).toBe(true);
+  });
+
+  it('WP-115 AC6 REQ-GRM-006 the document example parses with no error and round-trips', () => {
+    const input = new TextEncoder().encode(String(doc.example));
+    const parsed = parseDocument(input, grammar, { registry });
+    expect(parsed.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    expect(parsed.tree.c?.map((n) => n.rec)).toEqual(['acme:Header', 'Lines']);
+    const written = serializeDocument(parsed.tree, grammar, { registry });
+    expect(written.issues).toEqual([]);
+    const again = parseDocument(written.bytes, grammar, { registry });
+    expect(again.issues).toEqual([]);
+    expect(treeEquals(again.tree, parsed.tree)).toBe(true);
+  });
+
+  it('WP-115 AC6 REQ-GRM-006 every group and record example parses with no error', () => {
+    const examples = [
+      ...groupsOf(doc.structure ?? []).map((g) => g.example),
+      ...Object.values(doc.records ?? {}).map((r) => r.example),
+    ];
+    expect(examples.length).toBeGreaterThan(0);
+    for (const example of examples) expect(errors(root(String(example))), example).toEqual([]);
+  });
+
+  it('WP-115 AC6 REQ-GRM-006 every XML field example parses inside its record with no error', () => {
+    let checked = 0;
+    for (const [id, record] of Object.entries(doc.records ?? {})) {
+      for (const field of record.fields ?? []) {
+        const example = String(field.example ?? '');
+        if (!example.startsWith('<')) continue;
+        checked++;
+        const input = root(`<${id}>${example}</${id}>`);
+        expect(errors(input), example).toEqual([]);
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 });

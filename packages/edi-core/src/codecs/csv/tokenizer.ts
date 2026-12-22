@@ -2,7 +2,7 @@
 // cells at a time, so records stream into the structure engine. RFC 4180 quoting: a field that
 // starts with the quote character runs to the next quote not doubled, and may hold delimiters,
 // doubled quotes and line breaks. LF and CRLF end a line; a bare CR is text.
-import type { Issue } from '../../issues/index.ts';
+import type { IssueLog } from '../issue-log.ts';
 import type { ByteCounter } from './bytes.ts';
 
 /** One line of cells, with where it starts in the source. */
@@ -45,18 +45,21 @@ export function* tokenizeCsv(
   text: string,
   options: CsvTokenizerOptions,
   bytes: ByteCounter,
-  issues: Issue[],
+  issues: IssueLog,
 ): Generator<CsvLine> {
   const { delimiter, quote } = options;
   const n = text.length;
-  const syntax = (message: string, line: number, index: number): void => {
-    issues.push({
-      code: 'PARSE_SYNTAX',
-      severity: 'error',
+  /** Reports a syntax problem; one that `stops` reading is kept past the issue cap (Q-183). */
+  const syntax = (message: string, line: number, index: number, stops = false): void => {
+    const issue = {
+      code: 'PARSE_SYNTAX' as const,
+      severity: 'error' as const,
       message: `${message} at line ${line}`,
       segment: line,
       offset: bytes.at(index),
-    });
+    };
+    if (stops) issues.keep(issue);
+    else issues.push(issue);
   };
   /** Reads unquoted text from `i` up to a delimiter, a line break or the end. */
   const unquoted = (from: number): number => {
@@ -88,7 +91,7 @@ export function* tokenizeCsv(
             line += countLines(text, i, n);
             value += text.slice(i);
             i = n;
-            syntax('Unterminated quoted field', openLine, open);
+            syntax('Unterminated quoted field', openLine, open, true);
             break;
           }
           line += countLines(text, i, close);

@@ -13,12 +13,15 @@ import { expect } from 'vitest';
 import { runGoldenCases } from '../src/index.ts';
 
 // Golden suite for the XML codec (WP-107, section 17 Golden). The grammar is the ACME XML order
-// sample (WP-006) with prefixed ids, as Q-166 reads Q-029; it sits next to the cases.
+// sample (WP-006) itself, with prefixed ids as decided in Q-166 (WP-115 AC6).
 const grammar = loadGrammar(
   'xml/acme_order_v1@1',
   grammarSource([
     parseGrammar(
-      readFileSync(new URL('../xml/acme_order_v1.grammar.yaml', import.meta.url), 'utf8'),
+      readFileSync(
+        new URL('../../grammar-packs/samples/xml/acme_order_v1.sample.yaml', import.meta.url),
+        'utf8',
+      ),
       'yaml',
     ),
   ]),
