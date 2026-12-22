@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Mapping script compiler (esbuild, import allowlist, 1 MB limit) and source-map resolution of script errors (REQ-SCR-001, REQ-SCR-008).",
+  "description": "Mapping script compiler (esbuild, import allowlist, 1 MB limit), source-map resolution of script errors and the QuickJS sandbox implementing the ScriptRuntime port (REQ-SCR-001 to 008).",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -17,12 +17,16 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:contract": "vitest run --coverage.enabled=false test/contract.test.ts"
   },
   "dependencies": {
     "@jridgewell/trace-mapping": "catalog:",
     "@spur/domain": "workspace:*",
+    "@spur/edi-core": "workspace:*",
+    "@spur/ports": "workspace:*",
     "esbuild": "catalog:",
+    "quickjs-emscripten": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
