@@ -1,0 +1,19 @@
+{
+  "code": "edifact_7007",
+  "name": "Physical or logical state, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Split"
+    },
+    "2": {
+      "meaning": "Missing"
+    },
+    "3": {
+      "meaning": "Wrong identification"
+    },
+    "4": {
+      "meaning": "Damaged"
+    }
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "code": "edifact_4435",
+  "name": "Payment channel, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Ordinary post"
+    },
+    "2": {
+      "meaning": "Air mail"
+    },
+    "3": {
+      "meaning": "Telegraph"
+    },
+    "4": {
+      "meaning": "Telex"
+    },
+    "5": {
+      "meaning": "S.W.I.F.T."
+    },
+    "6": {
+      "meaning": "Other transmission networks"
+    },
+    "7": {
+      "meaning": "Networks not defined"
+    },
+    "8": {
+      "meaning": "Fedwire"
+    },
+    "9": {
+      "meaning": "Personal (face-to-face)"
+    },
+    "10": {
+      "meaning": "Registered air mail"
+    },
+    "11": {
+      "meaning": "Registered mail"
+    },
+    "12": {
+      "meaning": "Courier"
+    },
+    "13": {
+      "meaning": "Messenger"
+    },
+    "14": {
+      "meaning": "National ACH"
+    },
+    "15": {
+      "meaning": "Other ACH"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "code": "edifact_9415",
+  "name": "Government agency, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Agriculture"
+    },
+    "2": {
+      "meaning": "Ammunition"
+    },
+    "3": {
+      "meaning": "Commerce"
+    },
+    "4": {
+      "meaning": "Coastguard"
+    },
+    "5": {
+      "meaning": "Customs"
+    },
+    "6": {
+      "meaning": "Food and drug"
+    },
+    "7": {
+      "meaning": "Health certificate"
+    },
+    "8": {
+      "meaning": "Harbour police"
+    },
+    "9": {
+      "meaning": "Immigration"
+    },
+    "10": {
+      "meaning": "Live animals"
+    },
+    "11": {
+      "meaning": "Port authority"
+    },
+    "12": {
+      "meaning": "Public health"
+    },
+    "13": {
+      "meaning": "Transportation"
+    }
+  }
+}

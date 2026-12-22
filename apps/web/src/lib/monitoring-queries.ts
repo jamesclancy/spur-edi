@@ -1,0 +1,254 @@
+import { graphql } from '../gql';
+
+/** One page of artifacts for a monitoring list (REQ-WEB-005, REQ-API-011). */
+export const ArtifactListQuery = graphql(`
+  query ArtifactList($filter: ArtifactFilter!, $first: Int, $after: String) {
+    artifacts(filter: $filter, first: $first, after: $after) {
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+      edges {
+        node {
+          id
+          kind
+          direction
+          stage
+          status
+          messageType
+          businessRef
+          controlRef
+          filename
+          byteSize
+          createdAt
+          fromPartner {
+            id
+            code
+          }
+          toPartner {
+            id
+            code
+          }
+          channel {
+            id
+            code
+          }
+          error {
+            code
+            message
+            details
+          }
+        }
+      }
+    }
+  }
+`);
+
+/** The presigned URL for one artifact, fetched only on click since every call is audited. */
+export const ArtifactDownloadQuery = graphql(`
+  query ArtifactDownload($id: ID!) {
+    artifact(id: $id) {
+      id
+      downloadUrl
+    }
+  }
+`);
+
+export const RetryArtifactsMutation = graphql(`
+  mutation RetryArtifacts($ids: [ID!]!) {
+    retryArtifacts(ids: $ids) {
+      run {
+        id
+        trigger
+        status
+        counts {
+          pending
+          ok
+          error
+        }
+      }
+      errors {
+        field
+        code
+        message
+      }
+    }
+  }
+`);
+
+export const ReprocessArtifactsMutation = graphql(`
+  mutation ReprocessArtifacts($ids: [ID!]!) {
+    reprocessArtifacts(ids: $ids) {
+      run {
+        id
+        trigger
+        status
+        counts {
+          pending
+          ok
+          error
+        }
+      }
+      errors {
+        field
+        code
+        message
+      }
+    }
+  }
+`);
+
+export const DiscardArtifactsMutation = graphql(`
+  mutation DiscardArtifacts($ids: [ID!]!, $reason: String!) {
+    discardArtifacts(ids: $ids, reason: $reason) {
+      affected
+      errors {
+        field
+        code
+        message
+      }
+    }
+  }
+`);
+
+/** Everything the Dashboard shows (section 14, Q-078). */
+export const DashboardQuery = graphql(`
+  query Dashboard($from: DateTime!, $to: DateTime!, $bucket: StatsBucket!) {
+    stats(from: $from, to: $to, bucket: $bucket) {
+      totals {
+        filesReceived
+        documents
+        filesSent
+        errors
+        ackOverdue
+      }
+      series {
+        at
+        filesReceived
+        documents
+        filesSent
+        errors
+      }
+      errorsByCode {
+        key
+        count
+      }
+    }
+    channels {
+      id
+      code
+      name
+      direction
+      active
+      lastSuccessAt
+    }
+    runs(first: 5) {
+      edges {
+        node {
+          id
+          trigger
+          status
+          startedAt
+          endedAt
+          route {
+            id
+            code
+          }
+          counts {
+            pending
+            ok
+            error
+          }
+        }
+      }
+    }
+  }
+`);
+
+/** Artifacts by business reference, control number or filename (REQ-WEB-010). */
+export const PaletteArtifactsQuery = graphql(`
+  query PaletteArtifacts($q: String!, $from: DateTime!, $to: DateTime!) {
+    byRef: artifacts(filter: { businessRef: $q, from: $from, to: $to }, first: 5) {
+      edges {
+        node {
+          id
+          kind
+          direction
+          businessRef
+          controlRef
+          filename
+        }
+      }
+    }
+    byControl: artifacts(filter: { controlRef: $q, from: $from, to: $to }, first: 5) {
+      edges {
+        node {
+          id
+          kind
+          direction
+          businessRef
+          controlRef
+          filename
+        }
+      }
+    }
+    byFile: artifacts(filter: { filename: $q, from: $from, to: $to }, first: 5) {
+      edges {
+        node {
+          id
+          kind
+          direction
+          businessRef
+          controlRef
+          filename
+        }
+      }
+    }
+  }
+`);
+
+/** Config items the palette jumps to; fetched once per open and matched in the browser. */
+export const PaletteConfigQuery = graphql(`
+  query PaletteConfig {
+    partners(first: 200) {
+      edges {
+        node {
+          id
+          code
+          name
+        }
+      }
+    }
+    channels {
+      id
+      code
+      name
+    }
+    routes {
+      id
+      code
+      name
+    }
+    translationRules {
+      id
+      fromEditype
+      fromMessageType
+    }
+    grammars {
+      id
+      editype
+      messageType
+      title
+    }
+    mappings {
+      id
+      code
+      name
+    }
+    codeLists {
+      id
+      code
+      name
+    }
+  }
+`);

@@ -1,0 +1,15 @@
+                               CONTENTS
+
+                        Invented small message
+
+                                            Message Type : ZZMINI
+                                            Version      : D
+                                            Release      : 96A
+
+4.3.1  Segment table
+
+Pos    Tag Name                                      S   R
+
+0010   UNH Message header                            M   1
+0020   WGT Widget details                            C   1
+0030   UNT Message trailer                           M   1

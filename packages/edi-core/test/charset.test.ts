@@ -10,6 +10,7 @@ import {
   encode,
   encodeOrThrow,
   findUnencodable,
+  leadingBomIssue,
   resolveCharset,
   UNOA_REPERTOIRE,
   UNOB_REPERTOIRE,
@@ -77,6 +78,25 @@ describe('charsets round trip (WP-103 AC1)', () => {
 
   it('REQ-GRM-009 UNOY is written as UCS-4 big-endian (SPEC-Q-115)', () => {
     expect(encodeOrThrow('A😀', 'UNOY')).toEqual(bytes(0, 0, 0, 0x41, 0, 1, 0xf6, 0));
+  });
+
+  it('REQ-GRM-009 U+FEFF in text is encodable in Unicode charsets and is not taken for a BOM', () => {
+    // Regression: the encodability probe stripped U+FEFF as a BOM and reported it unencodable.
+    expect(findUnencodable('a\uFEFFb', 'UTF-8')).toEqual([]);
+    expect(findUnencodable('\uFEFF', 'UNOY')).toEqual([]);
+    expect(findUnencodable('\uFEFF', 'UTF-16')).toEqual([]);
+    expect(encodeOrThrow('\uFEFF', 'UTF-8')).toEqual(bytes(0xef, 0xbb, 0xbf));
+    expect(findUnencodable('\uFEFF', 'UNOC')).toMatchObject([{ codePoint: 'U+FEFF' }]);
+  });
+
+  it('REQ-GRM-009 a leading U+FEFF is flagged only where it would read back as a BOM (SPEC-Q-209)', () => {
+    for (const id of ['UTF-8', 'UTF-16LE', 'UTF-16BE', 'UTF-16']) {
+      expect(leadingBomIssue('\uFEFFA', id)).toMatchObject({ code: 'FIELD_INVALID', position: 0 });
+    }
+    expect(leadingBomIssue('\uFEFFA')).toMatchObject({ charset: 'UTF-8' });
+    expect(leadingBomIssue('A\uFEFF', 'UTF-8')).toBeUndefined();
+    // UCS-4 big-endian 00 00 FE FF is not taken for a BOM by our readers.
+    expect(leadingBomIssue('\uFEFFA', 'UNOY')).toBeUndefined();
   });
 
   it('REQ-GRM-009 UNOX is refused until ISO 2022 support is decided (SPEC-Q-114)', () => {
@@ -202,7 +222,10 @@ describe('byte order marks and the UTF-8 default (WP-103 AC3)', () => {
     'REQ-GRM-009 byte 0xFF in %s is PARSE_SYNTAX, not a replacement character',
     (id) => {
       expect(() => decode(bytes(0x41, 0xff), id)).toThrow(
-        expect.objectContaining({ code: 'PARSE_SYNTAX', details: { charset: id, position: 1 } }),
+        expect.objectContaining({
+          code: 'PARSE_SYNTAX',
+          details: { charset: id, position: 1, offset: 1 },
+        }),
       );
     },
   );
@@ -216,7 +239,10 @@ describe('byte order marks and the UTF-8 default (WP-103 AC3)', () => {
     'REQ-GRM-009 an undefined byte in %s is PARSE_SYNTAX even where U+FFFD encodes to it',
     (id, b) => {
       expect(() => decode(bytes(0x41, b), id)).toThrow(
-        expect.objectContaining({ code: 'PARSE_SYNTAX', details: { charset: id, position: 1 } }),
+        expect.objectContaining({
+          code: 'PARSE_SYNTAX',
+          details: { charset: id, position: 1, offset: 1 },
+        }),
       );
     },
   );

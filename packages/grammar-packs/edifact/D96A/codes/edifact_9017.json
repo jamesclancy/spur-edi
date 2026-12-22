@@ -1,0 +1,28 @@
+{
+  "code": "edifact_9017",
+  "name": "Attribute function qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Member"
+    },
+    "2": {
+      "meaning": "Person"
+    },
+    "3": {
+      "meaning": "Array structure component"
+    },
+    "4": {
+      "meaning": "University degree"
+    },
+    "5": {
+      "meaning": "Professional title"
+    },
+    "6": {
+      "meaning": "Courtesy title"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

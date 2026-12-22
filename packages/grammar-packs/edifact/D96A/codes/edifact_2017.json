@@ -1,0 +1,37 @@
+{
+  "code": "edifact_2017",
+  "name": "Despatch pattern timing, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "A": {
+      "meaning": "1st shift (normal working hours)"
+    },
+    "B": {
+      "meaning": "2nd shift"
+    },
+    "C": {
+      "meaning": "3rd shift"
+    },
+    "D": {
+      "meaning": "A.M."
+    },
+    "E": {
+      "meaning": "P.M."
+    },
+    "F": {
+      "meaning": "As directed"
+    },
+    "G": {
+      "meaning": "Any shift"
+    },
+    "H": {
+      "meaning": "24 hour clock"
+    },
+    "Y": {
+      "meaning": "None"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

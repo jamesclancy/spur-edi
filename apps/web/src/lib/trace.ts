@@ -301,15 +301,6 @@ export function filterTimeline(
 
 // ----- links -----
 
-export type ConfigScreen = 'routes' | 'channels' | 'partners' | 'mappings';
-
-// SPEC-Q-143: config screens have no per-item route and MappingVersion carries no mapping id,
-// so detail links open the config list with the item id in `?id=`.
-/** Link from a trace node to a config item. */
-export function configHref(tenant: string, screen: ConfigScreen, id: string): string {
-  return `/t/${encodeURIComponent(tenant)}/config/${screen}?id=${encodeURIComponent(id)}`;
-}
-
 export function traceHref(tenant: string, artifactId: string): string {
   return `/t/${encodeURIComponent(tenant)}/trace/${encodeURIComponent(artifactId)}`;
 }

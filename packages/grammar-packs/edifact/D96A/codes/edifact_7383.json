@@ -1,0 +1,73 @@
+{
+  "code": "edifact_7383",
+  "name": "Surface/layer indicator, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1S": {
+      "meaning": "Side one"
+    },
+    "2S": {
+      "meaning": "Side two"
+    },
+    "AA": {
+      "meaning": "On surface"
+    },
+    "AB": {
+      "meaning": "Off surface"
+    },
+    "AC": {
+      "meaning": "Soluble"
+    },
+    "BC": {
+      "meaning": "Back of cab"
+    },
+    "BS": {
+      "meaning": "Both sides"
+    },
+    "BT": {
+      "meaning": "Bottom"
+    },
+    "DF": {
+      "meaning": "Dual fuel tank positions"
+    },
+    "FR": {
+      "meaning": "Front"
+    },
+    "IN": {
+      "meaning": "Inside"
+    },
+    "LE": {
+      "meaning": "Left"
+    },
+    "OA": {
+      "meaning": "Overall"
+    },
+    "OS": {
+      "meaning": "One side"
+    },
+    "OT": {
+      "meaning": "Outside"
+    },
+    "RI": {
+      "meaning": "Right"
+    },
+    "RR": {
+      "meaning": "Rear"
+    },
+    "ST": {
+      "meaning": "Spare tyre position"
+    },
+    "TB": {
+      "meaning": "Tank bottom"
+    },
+    "TP": {
+      "meaning": "Top"
+    },
+    "TS": {
+      "meaning": "Two sides"
+    },
+    "UC": {
+      "meaning": "Under cab"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "code": "edifact_7451",
+  "name": "Membership category identification",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Family"
+    },
+    "2": {
+      "meaning": "Unaccompanied person"
+    },
+    "3": {
+      "meaning": "Senior person"
+    },
+    "4": {
+      "meaning": "Child"
+    }
+  }
+}

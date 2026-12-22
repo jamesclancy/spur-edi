@@ -12,6 +12,7 @@ import {
   EDIFACT_LIMITS,
   type EdifactSeparators,
   parseUna,
+  sameSeparators,
 } from './syntax.ts';
 
 /** One element: its repetitions, each a list of components. */
@@ -32,6 +33,8 @@ export interface RawSegment {
   readonly separators: EdifactSeparators;
   /** True when a UNA preceded this UNB in its interchange. */
   readonly una?: boolean;
+  /** The separators this UNB was read with, when they differ from `separators`. */
+  readonly readWith?: EdifactSeparators;
 }
 
 const TAG = /^[A-Z0-9]{3}$/;
@@ -106,8 +109,18 @@ export function* scanSegments(
     // SPEC-Q-172: without a UNA, the repetition separator follows the UNB syntax version.
     if (tag === 'UNB') {
       const version = elements[0]?.[0]?.[1];
+      const readWith = seps;
       if (!una) seps = { ...seps, ...repetitionOf(defaultSeparators(version)) };
-      yield { tag, elements, number, offset, end, separators: seps, una };
+      yield {
+        tag,
+        elements,
+        number,
+        offset,
+        end,
+        separators: seps,
+        una,
+        ...(sameSeparators(readWith, seps) ? {} : { readWith }),
+      };
       continue;
     }
     yield { tag, elements, number, offset, end, separators: seps };
@@ -116,6 +129,14 @@ export function* scanSegments(
       una = false;
     }
   }
+}
+
+/**
+ * The elements of the one segment `text` holds, read with `seps`, the tag as element 0. The
+ * envelope store reads its UNB, UNZ, UNG, UNE and UNH again with it when a caller asks for them.
+ */
+export function segmentElements(text: string, seps: EdifactSeparators): RawElement[] {
+  return scanOne(text, 0, seps, false).elements;
 }
 
 function repetitionOf(seps: EdifactSeparators): Pick<EdifactSeparators, 'repetition'> {

@@ -1,0 +1,511 @@
+{
+  "code": "edifact_3055",
+  "name": "Code list responsible agency, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "CCC (Customs Co-operation Council)"
+    },
+    "2": {
+      "meaning": "CEC (Commission of the European Communities)"
+    },
+    "3": {
+      "meaning": "IATA (International Air Transport Association)"
+    },
+    "4": {
+      "meaning": "ICC (International Chamber of Commerce)"
+    },
+    "5": {
+      "meaning": "ISO (International Organization for Standardization)"
+    },
+    "6": {
+      "meaning": "UN/ECE (United Nations - Economic Commission for Europe)"
+    },
+    "7": {
+      "meaning": "CEFIC (Conseil Europeen des Federations de l'Industrie Chimique)"
+    },
+    "8": {
+      "meaning": "EDIFICE"
+    },
+    "9": {
+      "meaning": "EAN (International Article Numbering association)"
+    },
+    "10": {
+      "meaning": "ODETTE"
+    },
+    "11": {
+      "meaning": "Lloyd's register of shipping"
+    },
+    "12": {
+      "meaning": "UIC (International union of railways)"
+    },
+    "13": {
+      "meaning": "ICAO (International Civil Aviation Organisation)"
+    },
+    "14": {
+      "meaning": "ICS (International Chamber of Shipping)"
+    },
+    "15": {
+      "meaning": "RINET (Reinsurance and Insurance Network)"
+    },
+    "16": {
+      "meaning": "DUNS (Dun & Bradstreet)"
+    },
+    "17": {
+      "meaning": "S.W.I.F.T."
+    },
+    "18": {
+      "meaning": "Conventions on SAD and transit (EC and EFTA)"
+    },
+    "19": {
+      "meaning": "FRRC (Federal Reserve Routing Code)"
+    },
+    "20": {
+      "meaning": "BIC (Bureau International des Containeurs)"
+    },
+    "21": {
+      "meaning": "Assigned by transport company"
+    },
+    "22": {
+      "meaning": "US, ISA (Information Systems Agreement)"
+    },
+    "23": {
+      "meaning": "FR, EDITRANSPORT"
+    },
+    "24": {
+      "meaning": "AU, ROA (Railways of Australia)"
+    },
+    "25": {
+      "meaning": "EDITEX (Europe)"
+    },
+    "26": {
+      "meaning": "NL, Foundation Uniform Transport Code"
+    },
+    "27": {
+      "meaning": "US, FDA (Food and Drug Administration)"
+    },
+    "28": {
+      "meaning": "EDITEUR (European book sector electronic data interchange group)"
+    },
+    "29": {
+      "meaning": "GB, FLEETNET"
+    },
+    "30": {
+      "meaning": "GB, ABTA (Association of British Travel Agencies)"
+    },
+    "31": {
+      "meaning": "FI, Finish State Railway"
+    },
+    "32": {
+      "meaning": "PL, Polish State Railway"
+    },
+    "33": {
+      "meaning": "BG, Bulgaria State Railway"
+    },
+    "34": {
+      "meaning": "RO, Rumanian State Railway"
+    },
+    "35": {
+      "meaning": "CZ, Tchechian State Railway"
+    },
+    "36": {
+      "meaning": "HU, Hungarian State Railway"
+    },
+    "37": {
+      "meaning": "GB, British Railways"
+    },
+    "38": {
+      "meaning": "ES, Spanish National Railway"
+    },
+    "39": {
+      "meaning": "SE, Swedish State Railway"
+    },
+    "40": {
+      "meaning": "NO, Norwegian State Railway"
+    },
+    "41": {
+      "meaning": "DE, German Railway"
+    },
+    "42": {
+      "meaning": "AT, Austrian Federal Railways"
+    },
+    "43": {
+      "meaning": "LU, Luxembourg National Railway Company"
+    },
+    "44": {
+      "meaning": "IT, Italian State Railways"
+    },
+    "45": {
+      "meaning": "NL, Netherlands Railways"
+    },
+    "46": {
+      "meaning": "CH, Swiss Federal Railways"
+    },
+    "47": {
+      "meaning": "DK, Danish State Railways"
+    },
+    "48": {
+      "meaning": "FR, French National Railway Company"
+    },
+    "49": {
+      "meaning": "BE, Belgian National Railway Company"
+    },
+    "50": {
+      "meaning": "PT, Portuguese Railways"
+    },
+    "51": {
+      "meaning": "SK, Slovacian State Railways"
+    },
+    "52": {
+      "meaning": "IE, Irish Transport Company"
+    },
+    "53": {
+      "meaning": "FIATA (International Federation of Freight Forwarders Associations)"
+    },
+    "54": {
+      "meaning": "IMO (International Maritime Organisation)"
+    },
+    "55": {
+      "meaning": "US, DOT (United States Department of Transportation)"
+    },
+    "56": {
+      "meaning": "TW, Trade-van"
+    },
+    "57": {
+      "meaning": "TW, Chinese Taipei Customs"
+    },
+    "58": {
+      "meaning": "EUROFER"
+    },
+    "59": {
+      "meaning": "DE, EDIBAU"
+    },
+    "60": {
+      "meaning": "Assigned by national trade agency"
+    },
+    "61": {
+      "meaning": "Association Europeenne des Constructeurs de Materiel Aerospatial (AECMA)"
+    },
+    "62": {
+      "meaning": "US, DIstilled Spirits Council of the United States (DISCUS)"
+    },
+    "63": {
+      "meaning": "North Atlantic Treaty Organization (NATO)"
+    },
+    "64": {
+      "meaning": "FR, EDIFRANCE"
+    },
+    "65": {
+      "meaning": "FR, GENCOD"
+    },
+    "66": {
+      "meaning": "MY, Malaysian Customs and Excise"
+    },
+    "67": {
+      "meaning": "MY, Malaysia Central Bank"
+    },
+    "68": {
+      "meaning": "US, Bureau of Alcohol, Tobacco and Firearms (BATF)"
+    },
+    "69": {
+      "meaning": "US, National Alcohol Beverage Control Association (NABCA)"
+    },
+    "70": {
+      "meaning": "MY, Dagang.Net"
+    },
+    "86": {
+      "meaning": "Assigned by party originating the message"
+    },
+    "87": {
+      "meaning": "Assigned by carrier"
+    },
+    "88": {
+      "meaning": "Assigned by owner of operation"
+    },
+    "89": {
+      "meaning": "Assigned by distributor"
+    },
+    "90": {
+      "meaning": "Assigned by manufacturer"
+    },
+    "91": {
+      "meaning": "Assigned by seller or seller's agent"
+    },
+    "92": {
+      "meaning": "Assigned by buyer or buyer's agent"
+    },
+    "93": {
+      "meaning": "AT, Austrian Customs"
+    },
+    "94": {
+      "meaning": "AT, Austrian PTT"
+    },
+    "95": {
+      "meaning": "AU, Australian Customs Services"
+    },
+    "96": {
+      "meaning": "CA, Revenue Canada, Customs and Excise"
+    },
+    "97": {
+      "meaning": "CH, Administration federale des contributions"
+    },
+    "98": {
+      "meaning": "CH, Direction generale des douanes"
+    },
+    "99": {
+      "meaning": "CH, Division des importations et exportations, OFAEE"
+    },
+    "100": {
+      "meaning": "CH, Entreprise des PTT"
+    },
+    "101": {
+      "meaning": "CH, Carbura"
+    },
+    "102": {
+      "meaning": "CH, Centrale suisse pour l'importation du charbon"
+    },
+    "103": {
+      "meaning": "CH, Office fiduciaire des importateurs de denrees alimentaires"
+    },
+    "104": {
+      "meaning": "CH, Association suisse code des articles"
+    },
+    "105": {
+      "meaning": "DK, Ministry of taxation, Central Customs and Tax Administration"
+    },
+    "106": {
+      "meaning": "FR, Direction generale des douanes et droits indirects"
+    },
+    "107": {
+      "meaning": "FR, INSEE"
+    },
+    "108": {
+      "meaning": "FR, Banque de France"
+    },
+    "109": {
+      "meaning": "GB, H.M. Customs & Excise"
+    },
+    "110": {
+      "meaning": "IE, Revenue Commissionners, Customs AEP project"
+    },
+    "111": {
+      "meaning": "US, U.S. Customs Service"
+    },
+    "112": {
+      "meaning": "US, U.S. Census Bureau"
+    },
+    "113": {
+      "meaning": "US, UPC (Uniform product code)"
+    },
+    "114": {
+      "meaning": "US, ABA (American Bankers Association)"
+    },
+    "115": {
+      "meaning": "US, DODAAC (Department Of Defense Active Agency Code)"
+    },
+    "116": {
+      "meaning": "US, ANSI ASC X12"
+    },
+    "117": {
+      "meaning": "AT, Geldausgabeautomaten-Service Gesellschaft m.b.H."
+    },
+    "118": {
+      "meaning": "SE, Svenska Bankfoereningen"
+    },
+    "119": {
+      "meaning": "IT, Associazione Bancaria Italiana"
+    },
+    "120": {
+      "meaning": "IT, Socieata' Interbancaria per l'Automazione"
+    },
+    "121": {
+      "meaning": "CH, Telekurs AG"
+    },
+    "122": {
+      "meaning": "CH, Swiss Securities Clearing Corporation"
+    },
+    "123": {
+      "meaning": "NO, Norwegian Interbank Research Organization"
+    },
+    "124": {
+      "meaning": "NO, Norwegian Bankers Ass."
+    },
+    "125": {
+      "meaning": "FI, The Finnish Bankers' Association"
+    },
+    "126": {
+      "meaning": "US, NCCMA (Account Analysis Codes)"
+    },
+    "128": {
+      "meaning": "BE, Belgian Bankers' Association"
+    },
+    "129": {
+      "meaning": "BE, Belgian Ministry of Finance"
+    },
+    "130": {
+      "meaning": "DK, PBS (Pengainstitutternes Betalings Service)"
+    },
+    "131": {
+      "meaning": "DE, German Bankers Association"
+    },
+    "132": {
+      "meaning": "GB, BACS Limited"
+    },
+    "133": {
+      "meaning": "GB, Association for Payment Clearing Services"
+    },
+    "134": {
+      "meaning": "GB, CHAPS and Town Clearing Company Ltd."
+    },
+    "135": {
+      "meaning": "GB, The Clearing House"
+    },
+    "136": {
+      "meaning": "GB, Article Number Association (UK) Limited"
+    },
+    "137": {
+      "meaning": "AT, Verband oesterreichischer Banken und Bankiers"
+    },
+    "138": {
+      "meaning": "FR, CFONB (Comite francais d'organ. et de normalisation bancaires)"
+    },
+    "139": {
+      "meaning": "UPU (Universal Postal Union)"
+    },
+    "140": {
+      "meaning": "CEC (Commission of the European Communities), DG/XXI-01"
+    },
+    "141": {
+      "meaning": "CEC (Commission of the European Communities), DG/XXI-B-1"
+    },
+    "142": {
+      "meaning": "CEC (Commission of the European Communities), DG/XXXIV"
+    },
+    "143": {
+      "meaning": "NZ, New Zealand Customs"
+    },
+    "144": {
+      "meaning": "NL, Netherlands Customs"
+    },
+    "145": {
+      "meaning": "SE, Swedish Customs"
+    },
+    "146": {
+      "meaning": "DE, German Customs"
+    },
+    "147": {
+      "meaning": "BE, Belgian Customs"
+    },
+    "148": {
+      "meaning": "ES, Spanish Customs"
+    },
+    "149": {
+      "meaning": "IL, Israel Customs"
+    },
+    "150": {
+      "meaning": "HK, Hong Kong Customs"
+    },
+    "151": {
+      "meaning": "JP, Japan Customs"
+    },
+    "152": {
+      "meaning": "SA, Saudi Arabia Customs"
+    },
+    "153": {
+      "meaning": "IT, Italian Customs"
+    },
+    "154": {
+      "meaning": "GR, Greek Customs"
+    },
+    "155": {
+      "meaning": "PT, Portuguese Customs"
+    },
+    "156": {
+      "meaning": "LU, Luxembourg Customs"
+    },
+    "157": {
+      "meaning": "NO, Norwegian Customs"
+    },
+    "158": {
+      "meaning": "FI, Finnish Customs"
+    },
+    "159": {
+      "meaning": "IS, Iceland Customs"
+    },
+    "160": {
+      "meaning": "LI, Liechtenstein authority"
+    },
+    "161": {
+      "meaning": "UNCTAD (United Nations - Conference on Trade And Development)"
+    },
+    "162": {
+      "meaning": "CEC (Commission of the European Communities), DG/XIII-D-5"
+    },
+    "163": {
+      "meaning": "US, FMC (Federal Maritime Commission)"
+    },
+    "164": {
+      "meaning": "US, DEA (Drug Enforcement Agency)"
+    },
+    "165": {
+      "meaning": "US, DCI (Distribution Codes, INC.)"
+    },
+    "166": {
+      "meaning": "US, National Motor Freight Classification Association"
+    },
+    "167": {
+      "meaning": "US, AIAG (Automotive Industry Action Group)"
+    },
+    "168": {
+      "meaning": "US, FIPS (Federal Information Publishing Standard)"
+    },
+    "169": {
+      "meaning": "CA, SCC (Standards Council of Canada)"
+    },
+    "170": {
+      "meaning": "CA, CPA (Canadian Payment Association)"
+    },
+    "171": {
+      "meaning": "NL, Bank Girocentrale BV"
+    },
+    "172": {
+      "meaning": "NL, BEANET BV"
+    },
+    "173": {
+      "meaning": "NO, NORPRO"
+    },
+    "174": {
+      "meaning": "DE, DIN (Deutsches Institut fuer Normung)"
+    },
+    "175": {
+      "meaning": "FCI (Factors Chain International)"
+    },
+    "176": {
+      "meaning": "BR, Banco Central do Brazil"
+    },
+    "177": {
+      "meaning": "AU, LIFA (Life Insurance Federation of Australia)"
+    },
+    "178": {
+      "meaning": "AU, SAA (Standards Association of Australia)"
+    },
+    "179": {
+      "meaning": "US, Air transport association of America"
+    },
+    "181": {
+      "meaning": "Edibuild"
+    },
+    "182": {
+      "meaning": "US, Standard Carrier Alpha Code (Motor)"
+    },
+    "183": {
+      "meaning": "US, American Petroleum Institute"
+    },
+    "184": {
+      "meaning": "AU, ACOS (Australian Chamber of Shipping)"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

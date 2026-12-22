@@ -64,11 +64,13 @@ test('REQ-WEB-003 tenant switcher changes the URL, and a slug without membership
   await expect(page.getByRole('menuitem', { name: 'Globex Inc' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/t\/globex$/);
-  // Globex membership is Viewer: Operator and Developer screens are not offered (REQ-WEB-004).
+  // Globex membership is Viewer: config screens are offered read-only, Operator-only and
+  // Developer-only screens are not (REQ-WEB-004, Q-151).
   const nav = page.getByRole('navigation', { name: 'Main' });
   await expect(nav.getByRole('link', { name: 'Runs' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Errors' })).toHaveCount(0);
-  await expect(nav.getByRole('link', { name: 'Partners' })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: 'Partners' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Counters and state' })).toHaveCount(0);
   await page.goto('/t/initech/');
   await expect(page.getByRole('heading', { name: 'Not authorized' })).toBeVisible();
   await page.goto('/');
@@ -111,7 +113,44 @@ test('REQ-API-006 every operation the production build sends goes by hash', asyn
   }
 });
 
-const PAGES = ['/t/acme/', '/t/acme/config/partners', '/t/acme/admin/audit', '/', '/t/initech/'];
+test('WP-520 AC5 REQ-WEB-004 Q-151 a viewer sees Partners in navigation and can open config screens', async ({
+  page,
+}) => {
+  // Ada is a Viewer in Globex.
+  await signIn(page, '/t/globex/');
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  for (const name of [
+    'Partners',
+    'Channels',
+    'Routes',
+    'Translations',
+    'Grammars',
+    'Mapping studio',
+    'Code lists',
+  ]) {
+    await expect(nav.getByRole('link', { name })).toBeVisible();
+  }
+  await nav.getByRole('link', { name: 'Partners' }).click();
+  await expect(page).toHaveURL(/\/t\/globex\/config\/partners$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Partners' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Not authorized' })).toHaveCount(0);
+  for (const path of ['config/partners/p1', 'config/routes/r1', 'config/mappings/m1']) {
+    await page.goto(`/t/globex/${path}`);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Not authorized' })).toHaveCount(0);
+  }
+  await page.goto('/t/globex/config/counters');
+  await expect(page.getByRole('heading', { name: 'Not authorized' })).toBeVisible();
+});
+
+const PAGES = [
+  '/t/acme/',
+  '/t/acme/config/partners',
+  '/t/globex/config/partners',
+  '/t/acme/admin/audit',
+  '/',
+  '/t/initech/',
+];
 
 for (const scheme of ['light', 'dark'] as const) {
   test(`REQ-WEB-007 shell pages pass axe in the ${scheme} theme`, async ({ page }) => {

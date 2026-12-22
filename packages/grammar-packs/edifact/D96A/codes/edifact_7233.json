@@ -1,0 +1,82 @@
+{
+  "code": "edifact_7233",
+  "name": "Packaging related information, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "34": {
+      "meaning": "Product marking"
+    },
+    "35": {
+      "meaning": "Type of package"
+    },
+    "36": {
+      "meaning": "Package specifications"
+    },
+    "37": {
+      "meaning": "Package protection"
+    },
+    "38": {
+      "meaning": "Tarping"
+    },
+    "39": {
+      "meaning": "Platform/skid location"
+    },
+    "40": {
+      "meaning": "Bearing piece location"
+    },
+    "41": {
+      "meaning": "Skid/pallet type"
+    },
+    "42": {
+      "meaning": "Placement on carrier"
+    },
+    "43": {
+      "meaning": "Spacing directions"
+    },
+    "44": {
+      "meaning": "Unloading device"
+    },
+    "45": {
+      "meaning": "Unloading equipment"
+    },
+    "50": {
+      "meaning": "Package barcoded EAN-13 or EAN-8"
+    },
+    "51": {
+      "meaning": "Package barcoded ITF-14 or ITF-6"
+    },
+    "52": {
+      "meaning": "Package barcoded UCC or EAN-128"
+    },
+    "53": {
+      "meaning": "Package price marked"
+    },
+    "54": {
+      "meaning": "Product ingredients marked on package"
+    },
+    "60": {
+      "meaning": "Product marking pattern"
+    },
+    "61": {
+      "meaning": "Product marking location"
+    },
+    "62": {
+      "meaning": "Package/container mark location"
+    },
+    "63": {
+      "meaning": "Marking method"
+    },
+    "66": {
+      "meaning": "Receiving facility limitations"
+    },
+    "67": {
+      "meaning": "Tagging/bar code instructions"
+    },
+    "68": {
+      "meaning": "Shipping package labelling"
+    },
+    "69": {
+      "meaning": "Shipping package sealing"
+    }
+  }
+}

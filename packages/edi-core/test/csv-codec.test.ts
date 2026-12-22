@@ -325,6 +325,35 @@ describe('CSV codec (WP-104)', () => {
     });
   });
 
+  describe('REQ-GRM-004 decode errors carry a byte offset (WP-112)', () => {
+    const utf8 = csvOrderGrammar((doc) => ({
+      ...doc,
+      syntax: { ...doc.syntax, charset: 'UTF-8' },
+    }));
+    const utf16 = csvOrderGrammar((doc) => ({
+      ...doc,
+      syntax: { ...doc.syntax, charset: 'UTF-16LE' },
+    }));
+    it.each([
+      [
+        'an invalid UTF-8 byte after multi-byte text',
+        [...enc.encode('HDR,é€'), 0xff, 0x0a],
+        utf8,
+        9,
+      ],
+      [
+        'an invalid UTF-8 byte after a byte order mark',
+        [0xef, 0xbb, 0xbf, 0x41, 0xc3, 0x0a],
+        utf8,
+        4,
+      ],
+      ['a truncated UTF-16 code unit', [0x41, 0x00, 0x42], utf16, 2],
+    ])('REQ-GRM-004 %s gives PARSE_SYNTAX at its byte offset', (_name, bytes, grammar, offset) => {
+      const parsed = parse(Uint8Array.from(bytes), grammar);
+      expect(parsed.issues[0]).toMatchObject({ code: 'PARSE_SYNTAX', severity: 'error', offset });
+    });
+  });
+
   describe('REQ-GRM-009 charsets', () => {
     const latin1 = csvItemsGrammar((doc) => ({
       ...doc,
@@ -362,6 +391,45 @@ describe('CSV codec (WP-104)', () => {
       const written = serializeDocument(ITEMS_TREE(), ascii, { registry });
       expect(written.bytes).toHaveLength(0);
       expect(written.issues[0]).toMatchObject({ code: 'FIELD_INVALID' });
+    });
+
+    describe('REQ-GRM-009 a U+FEFF that would start the document (SPEC-Q-209)', () => {
+      const headerless = (charset: string) =>
+        csvItemsGrammar((doc) => ({ ...doc, syntax: { ...doc.syntax, charset, header: false } }));
+
+      it.each(['UTF-8', 'UTF-16LE', 'UTF-16BE', 'UTF-16'])(
+        'REQ-GRM-009 is FIELD_INVALID on write in headerless %s and nothing is written, never lost silently',
+        (charset) => {
+          // Regression: '\uFEFFA' was written as EF BB BF 41 and read back as 'A' with no issue.
+          const written = serializeDocument(ITEMS_TREE({ sku: '\uFEFFA' }), headerless(charset), {
+            registry,
+          });
+          expect(written.bytes).toHaveLength(0);
+          expect(written.issues).toEqual([
+            expect.objectContaining({
+              code: 'FIELD_INVALID',
+              recordId: 'ITEM',
+              nodePath: 'ITEM[1]',
+              message: expect.stringContaining('byte order mark'),
+            }),
+          ]);
+        },
+      );
+
+      it('REQ-GRM-009 a U+FEFF after the first cell, or after a header row, round trips', () => {
+        const tree = ITEMS_TREE(
+          { sku: 'A', description: '\uFEFFBolt' },
+          { sku: '\uFEFFB', description: 'Nut' },
+        );
+        const grammar = headerless('UTF-8');
+        const written = write(tree, grammar);
+        expect(written.issues).toEqual([]);
+        expect(parse(written.bytes, grammar).tree).toEqual(tree);
+        const first = ITEMS_TREE({ sku: '\uFEFFA' });
+        const withHeader = write(first, csvItemsGrammar());
+        expect(withHeader.issues).toEqual([]);
+        expect(parse(withHeader.bytes, csvItemsGrammar()).tree).toEqual(first);
+      });
     });
 
     it('REQ-GRM-009 a UTF-8 byte order mark is skipped and counted in byte offsets', () => {

@@ -1,0 +1,82 @@
+{
+  "code": "edifact_3155",
+  "name": "Communication channel qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "AA": {
+      "meaning": "Circuit switching"
+    },
+    "AB": {
+      "meaning": "SITA"
+    },
+    "AC": {
+      "meaning": "ARINC"
+    },
+    "AD": {
+      "meaning": "AT&T mailbox"
+    },
+    "AE": {
+      "meaning": "Peripheral device"
+    },
+    "CA": {
+      "meaning": "Cable address"
+    },
+    "EI": {
+      "meaning": "EDI transmission"
+    },
+    "EM": {
+      "meaning": "Electronic mail"
+    },
+    "EX": {
+      "meaning": "Extension"
+    },
+    "FT": {
+      "meaning": "File transfer access method"
+    },
+    "FX": {
+      "meaning": "Telefax"
+    },
+    "GM": {
+      "meaning": "GEIS (General Electric Information Service) mailbox"
+    },
+    "IE": {
+      "meaning": "IBM information exchange"
+    },
+    "IM": {
+      "meaning": "Internal mail"
+    },
+    "MA": {
+      "meaning": "Mail"
+    },
+    "PB": {
+      "meaning": "Postbox number"
+    },
+    "PS": {
+      "meaning": "Packet switching"
+    },
+    "SW": {
+      "meaning": "S.W.I.F.T."
+    },
+    "TE": {
+      "meaning": "Telephone"
+    },
+    "TG": {
+      "meaning": "Telegraph"
+    },
+    "TL": {
+      "meaning": "Telex"
+    },
+    "TM": {
+      "meaning": "Telemail"
+    },
+    "TT": {
+      "meaning": "Teletext"
+    },
+    "TX": {
+      "meaning": "TWX"
+    },
+    "XF": {
+      "meaning": "X.400"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "templateVersion": 1,
+  "transactionSet": "ZZ9",
+  "messageType": "ZZ_DEMO_BROKEN",
+  "version": 1,
+  "x12Version": "00501",
+  "title": "Broken demo",
+  "structure": [{"segment": "ZAA"}],
+  "segments": {
+    "ZAA": {
+      "title": "Invented",
+      "elements": [
+        {"id": "ZAA01", "type": "N"},
+        {"id": "ZAA02", "type": "A"},
+        {"id": "ZAA03", "type": "N10"},
+        {"id": "ZAA04", "composite": [{"id": "ZAA04-01", "type": "XX"}]}
+      ]
+    }
+  }
+}

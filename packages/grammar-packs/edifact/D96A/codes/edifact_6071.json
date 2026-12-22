@@ -1,0 +1,10 @@
+{
+  "code": "edifact_6071",
+  "name": "Frequency qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Sample frequency"
+    }
+  }
+}

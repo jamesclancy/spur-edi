@@ -1,0 +1,151 @@
+{
+  "code": "edifact_2015",
+  "name": "Despatch pattern, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "1st week of the month"
+    },
+    "2": {
+      "meaning": "2nd week of the month"
+    },
+    "3": {
+      "meaning": "3rd week of the month"
+    },
+    "4": {
+      "meaning": "4th week of the month"
+    },
+    "5": {
+      "meaning": "5th week of the month"
+    },
+    "6": {
+      "meaning": "1st and 3rd weeks of the month"
+    },
+    "7": {
+      "meaning": "2nd and 4th weeks of the month"
+    },
+    "10": {
+      "meaning": "Monday through Friday"
+    },
+    "11": {
+      "meaning": "Monday through Saturday"
+    },
+    "12": {
+      "meaning": "Monday through Sunday"
+    },
+    "13": {
+      "meaning": "Monday"
+    },
+    "14": {
+      "meaning": "Tuesday"
+    },
+    "15": {
+      "meaning": "Wednesday"
+    },
+    "16": {
+      "meaning": "Thursday"
+    },
+    "17": {
+      "meaning": "Friday"
+    },
+    "18": {
+      "meaning": "Saturday"
+    },
+    "19": {
+      "meaning": "Sunday"
+    },
+    "20": {
+      "meaning": "Immediately"
+    },
+    "21": {
+      "meaning": "As directed"
+    },
+    "22": {
+      "meaning": "Each week of the month"
+    },
+    "23": {
+      "meaning": "Daily Monday through Friday"
+    },
+    "24": {
+      "meaning": "First decade of the month"
+    },
+    "25": {
+      "meaning": "Second decade of the month"
+    },
+    "26": {
+      "meaning": "Third decade of the month"
+    },
+    "27": {
+      "meaning": "Each working hour"
+    },
+    "28": {
+      "meaning": "Each 2 working hours"
+    },
+    "29": {
+      "meaning": "Each 3 working hours"
+    },
+    "30": {
+      "meaning": "Each 4 working hours"
+    },
+    "31": {
+      "meaning": "Each working day"
+    },
+    "32": {
+      "meaning": "Each 2 working days"
+    },
+    "33": {
+      "meaning": "Each 3 working days"
+    },
+    "34": {
+      "meaning": "Each 4 working days"
+    },
+    "35": {
+      "meaning": "Each 5 working days"
+    },
+    "36": {
+      "meaning": "Each 6 working days"
+    },
+    "37": {
+      "meaning": "Each 8 working days"
+    },
+    "38": {
+      "meaning": "Each 9 working days"
+    },
+    "39": {
+      "meaning": "Each 10 working days"
+    },
+    "40": {
+      "meaning": "Each 11 working days"
+    },
+    "41": {
+      "meaning": "Each 12 working days"
+    },
+    "42": {
+      "meaning": "Each 13 working days"
+    },
+    "43": {
+      "meaning": "Each working week"
+    },
+    "44": {
+      "meaning": "Each 2 working weeks"
+    },
+    "45": {
+      "meaning": "Each 3 working weeks"
+    },
+    "46": {
+      "meaning": "Each 4 working weeks"
+    },
+    "47": {
+      "meaning": "Each working month"
+    },
+    "48": {
+      "meaning": "Each 2 working months"
+    },
+    "49": {
+      "meaning": "Each 3 working months"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

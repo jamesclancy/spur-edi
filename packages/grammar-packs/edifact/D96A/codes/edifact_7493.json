@@ -1,0 +1,10 @@
+{
+  "code": "edifact_7493",
+  "name": "Damage details qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Equipment damage"
+    }
+  }
+}
