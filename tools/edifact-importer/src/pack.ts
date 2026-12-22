@@ -164,9 +164,18 @@ export function regenerateAndCompare(
   packDir: string,
   sourceDir: string,
   config: ReleaseConfig,
+  options: { requireSources?: boolean } = {},
 ): RegenerationResult {
   const present = existsSync(sourceDir) ? readdirSync(sourceDir).map((n) => n.toUpperCase()) : [];
   if (!config.required.some((name) => present.includes(name.toUpperCase()))) {
+    // A folder named on purpose (not the default cache) must hold the sources, so a mistyped
+    // path can never pass as a verified regeneration.
+    if (options.requireSources === true) {
+      throw new SpurError(
+        'NOT_FOUND',
+        `source folder ${sourceDir} holds none of the ${config.id} files`,
+      );
+    }
     return { status: 'skipped', reason: `no cached sources at ${sourceDir}` };
   }
   const manifest = readManifest(packDir);

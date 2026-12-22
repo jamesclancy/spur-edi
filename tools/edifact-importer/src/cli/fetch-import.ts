@@ -1,0 +1,28 @@
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+import { fetchSources, importPack, readManifest, releaseConfig } from '../index.ts';
+import { cliArgs } from './args.ts';
+
+// Usage: fetch-import --release D96A [--out <dir>]
+// Downloads the directory into tools/edifact-importer/.cache/<release> (git-ignored), checks
+// every file against the committed manifest, then regenerates the pack.
+const args = z
+  .object({ release: z.string().min(1), out: z.string().optional() })
+  .parse(cliArgs({ release: { type: 'string' }, out: { type: 'string' } }));
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
+const config = releaseConfig(args.release);
+const outDir = args.out
+  ? resolve(process.env.INIT_CWD ?? process.cwd(), args.out)
+  : resolve(root, 'packages/grammar-packs/edifact', config.id);
+const cacheDir = resolve(root, 'tools/edifact-importer/.cache', config.id);
+
+try {
+  await fetchSources({ config, cacheDir, expected: readManifest(outDir)?.source.files });
+  const result = importPack({ config, sourceDir: cacheDir, outDir });
+  console.log(`wrote ${result.files} files to ${outDir}`);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
+}
