@@ -23,6 +23,7 @@
     "@spur/edi-core": "workspace:*",
     "@spur/edifact-importer": "workspace:*",
     "@spur/grammar": "workspace:*",
+    "@spur/mapping-sdk": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",

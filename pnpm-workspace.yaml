@@ -58,7 +58,7 @@ catalog:
   decimal.js: 10.6.0
   drizzle-kit: 0.31.11
   drizzle-orm: 0.45.4
-  # ADR-004: mapping script compiler (WP-201).
+  # ADR-004: mapping script compiler (WP-201); also WP-206's dev-only typegen bundle test.
   esbuild: 0.28.2
   fast-check: 5.0.1
   # WP-522: config bundle zip archives (Q-069 point 9, ADR-011).
