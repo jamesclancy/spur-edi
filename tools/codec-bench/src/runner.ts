@@ -44,13 +44,25 @@ export interface ChildRun {
   readonly heapLimitMiB: number;
   /** V8 semi-space limit of the child; V8's default when unset. */
   readonly semiSpaceMiB?: number | undefined;
+  /**
+   * False runs the child with `--no-concurrent-marking`. Concurrent marking lets the heap grow
+   * while a background thread marks, by as much as the run allocates before marking ends: on a
+   * small heap that is a random 10 to 15 MiB of resident set in about one run in three, which
+   * swamps a peak of a few MiB. Without it the peak is what the run itself keeps.
+   */
+  readonly concurrentMarking?: boolean | undefined;
 }
 
 /** Starts a child process for `run` and returns its validated result. */
 export type ChildLauncher = (run: ChildRun) => ChildResult;
 
-/** Runs the child as a fresh node process with `--expose-gc` and the heap limit. */
-export const launchChild: ChildLauncher = ({ spec, heapLimitMiB, semiSpaceMiB }) => {
+/** Runs the child as a fresh node process with `--expose-gc`, the heap limit and the GC flags. */
+export const launchChild: ChildLauncher = ({
+  spec,
+  heapLimitMiB,
+  semiSpaceMiB,
+  concurrentMarking,
+}) => {
   const env = { ...process.env };
   delete env.NODE_OPTIONS;
   const done = spawnSync(
@@ -59,6 +71,7 @@ export const launchChild: ChildLauncher = ({ spec, heapLimitMiB, semiSpaceMiB })
       '--expose-gc',
       `--max-old-space-size=${heapLimitMiB}`,
       ...(semiSpaceMiB === undefined ? [] : [`--max-semi-space-size=${semiSpaceMiB}`]),
+      ...(concurrentMarking === false ? ['--no-concurrent-marking'] : []),
       CHILD,
       JSON.stringify(spec),
     ],
