@@ -1,0 +1,14 @@
+{
+  "persona": "flatfile",
+  "displayName": "FlatFile Inc",
+  "identity": { "id": "FLATFILE", "qualifier": "ZZ" },
+  "spur": { "id": "SPUR", "qualifier": "ZZ" },
+  "documents": 1,
+  "timing": { "responseTimeoutSeconds": 120, "pollIntervalMs": 500 },
+  "channel": { "kind": "http", "webhookPath": "/webhooks/flatfile" },
+  "sends": {
+    "syntax": "csv",
+    "header": ["order_number", "order_date", "buyer_id", "item_sku", "quantity", "unit_price"]
+  },
+  "confirmationKey": "orderNumber"
+}

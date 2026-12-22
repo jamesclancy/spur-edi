@@ -1,0 +1,33 @@
+{
+  "persona": "chaos",
+  "displayName": "Chaos Partner",
+  "identity": { "id": "CHAOS", "qualifier": "ZZ" },
+  "spur": { "id": "SPUR", "qualifier": "ZZ" },
+  "documents": 1,
+  "timing": { "responseTimeoutSeconds": 30, "pollIntervalMs": 1000 },
+  "channel": { "kind": "sftp", "uploadDir": "upload/chaos/in", "returnDir": "upload/chaos/out" },
+  "scenarios": [
+    "non-default-separators",
+    "duplicate-file",
+    "reused-control-number",
+    "late-ack",
+    "rejecting-ack",
+    "slow-sftp",
+    "flaky-sftp"
+  ],
+  "faults": {
+    "separators": {
+      "component": "|",
+      "element": "*",
+      "decimal": ",",
+      "release": "!",
+      "segment": "~"
+    },
+    "duplicateGapMs": 2000,
+    "ackDelaySeconds": 10,
+    "latencyMs": 200,
+    "bytesPerSecond": 16384,
+    "dropAfterBytes": 32768,
+    "flakyFileLines": 2000
+  }
+}
