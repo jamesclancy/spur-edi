@@ -145,7 +145,8 @@ export function ErrorsScreen() {
       id: 'links',
       header: 'Open',
       cell: ({ row }) => {
-        const mapping = mappingHref(tenant, row.original.error);
+        // SPEC-Q-222: no role check on the link; the Errors route keeps its section 14 role.
+        const mapping = mappingHref(tenant, row.original);
         return (
           <div className="flex gap-2">
             <Link className="underline" href={`/t/${tenant}/trace/${row.original.id}`}>
