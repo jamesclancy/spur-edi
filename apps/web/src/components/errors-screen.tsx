@@ -250,7 +250,7 @@ function withParam(params: URLSearchParams, key: string, value: string): string 
 }
 
 /** Discard needs a non-empty reason before it calls `discardArtifacts` (section 14). */
-function DiscardDialog(props: {
+export function DiscardDialog(props: {
   open: boolean;
   count: number;
   onOpenChange: (open: boolean) => void;

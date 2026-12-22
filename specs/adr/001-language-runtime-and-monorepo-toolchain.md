@@ -1,8 +1,8 @@
 # ADR-001: Language, runtime and monorepo toolchain
 
-Status: Proposed — decide by G1
+Status: Accepted (Gate G1, 2026-12-22)
 Date: 2026-12-21
-Deciders: (gatekeeper to fill in)
+Deciders: Clancy (gatekeeper), Gate G1
 Spec refs: D-01; section 5 rows Language, Runtime, Monorepo, Lint and format, Tests, Local services; REQ-GRM-014; WP-113; Q-012
 
 ## Context
@@ -26,6 +26,8 @@ Working decision until G1 (the spec's default):
 | Local services | Docker Compose: postgres, dynamodb-local, opensearch, an S3-compatible server under Apache-2.0 or MIT (chosen in WP-002), elasticmq, mock-oauth2-server, mailpit, greenmail, atmoz/sftp, pure-ftpd | Pinned image tags |
 
 Versions are pinned in the lockfile and kept current by Renovate. MinIO is not used for the local S3 service (Q-012): the replacement must be under a permissive license and support presigned GET and PUT, ranged GET and user metadata.
+
+Decided at Gate G1 (2026-12-22): TypeScript throughout, as the working decision above. The WP-113 arm64 benchmark (`docs/benchmarks/codecs.md`, G1 evidence: yes) shows about 2 ms of CPU per 5 KB EDIFACT message for parse and serialize, about four 1,024 MB Lambdas for the NFR-02 peak, and tokenize peaks of 1.03 to 2.11 times a 50 MiB input, under REQ-GRM-005's 4x. `edi-core` stays behind `EditypeCodec`, so a Rust codec remains possible; the real Lambda run is due at Gate G6.
 
 ## Alternatives
 - Rust `edi-core` via napi-rs (Lambda) and wasm-bindgen (browser). Not the default because the decision is deferred to G1 and rests on the WP-113 benchmark. The spec gives no other reason against it; REQ-GRM-014 keeps the door open through the `EditypeCodec` interface.
