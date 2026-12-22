@@ -1,6 +1,6 @@
 # WP-118: X12 envelope field rules
-Phase: P1 · Packages: packages/grammar (`src/import/x12/envelope-records.ts` and its tests), packages/grammar-packs (`samples/x12/ZZ_DEMO_ORDER.sample.yaml`), packages/test-fixtures, packages/edi-core (tests only) · Depends on: WP-112, WP-114
-Requirements: REQ-GRM-004, REQ-GRM-012, REQ-GRM-014, section 17 Golden and Property; Q-216 (decided 2026-12-22: option 1(a) and 2(a)), Q-034 (format tokens)
+Phase: P1 · Packages: packages/grammar (`src/import/x12/envelope-records.ts`, the format check in `src/compile.ts` and the importer's message, their tests and docs), packages/grammar-packs (`samples/x12/ZZ_DEMO_ORDER.sample.yaml`), packages/test-fixtures (including the date and time arbitrary), packages/edi-core (tests, plus the WP-110 format check `src/validate/date-format.ts`) · Depends on: WP-112, WP-114
+Requirements: REQ-GRM-004, REQ-GRM-012, REQ-GRM-014, section 17 Golden and Property; Q-216 (decided 2026-12-22: option 1(a) and 2(a)), Q-034 (format tokens), Q-223 (decided 2026-12-22: option 1, before Gate G1)
 
 ## Goal
 Real X12 interchanges pass field validation on their envelope headers. Today the ISA and GS records in the X12 sample grammar and in the shipped envelope records, which the WP-114 importer adds to every imported grammar, declare rules that real interchanges break: ISA02 and ISA04 are required with 10 characters but are blank in practice (the X12 codec reads blank fixed-width values as absent), ISA06 and ISA08 need 15 characters but the codec trims their padding, and ISA10 and GS05 use `HHMM`, which the Q-034 token language reads as hour and month. The WP-112 golden and property suites hide this with `SPEC-Q-216` exemptions. After this package the rules match what the codec reads, the exemptions are gone, and Gate G1 can pass without them.
@@ -14,7 +14,8 @@ Real X12 interchanges pass field validation on their envelope headers. Today the
 
 ## Deliverables
 - Envelope records corrected in both places, kept identical (one test asserts the sample's ISA and GS records equal the shipped ones):
-  - ISA10 and GS05 `format: HHmm` (GS05 accepts `HHmm`, `HHmmss` and `HHmmssSS`-style lengths 4 to 8 as section 9 allows; if the token language cannot express the longer forms, take the conservative reading and write a question).
+  - ISA10 `format: HHmm`. GS05 `format: HHmm[SS[dd]]`, so it accepts `HHMM`, `HHMMSS` and `HHMMSSDD` (lengths 4, 6 and 8) as section 9 allows (Q-223).
+- The Q-034 format token language extended (Q-223 option 1), in the grammar loader's format check and in the WP-110 format check alike: `dd` for hundredths of a second (00 to 99), and optional parts in brackets, which may nest and are present whole or left out. Unbalanced or empty brackets are a `GRAMMAR_INVALID` at load. The syntax is documented where the tokens are (`packages/grammar/docs/x12-definition-template.md`), and the WP-112 date and time arbitrary generates both forms of each optional part.
   - ISA02 and ISA04 not required; keep `max: 10`, drop `min`.
   - ISA06 and ISA08 keep `max: 15`, drop `min` (the codec trims padding); keep them required.
   - Any other ISA or GS rule the codec's trimmed reading contradicts, found by validating every valid X12 golden input with no exemption.
@@ -24,7 +25,7 @@ Real X12 interchanges pass field validation on their envelope headers. Today the
 
 ## Acceptance criteria
 - [ ] AC1 Every valid X12 golden input passes the WP-110 field validator with no exemption, ISA and GS included (Q-216, REQ-GRM-004).
-- [ ] AC2 An interchange with blank ISA02 and ISA04, space-padded ISA06 and ISA08, ISA10 `1253` and GS05 `125301` validates with no field issue; ISA10 `1299` (minute 99) and GS05 `2500` report `field.badFormat` (Q-034).
+- [ ] AC2 An interchange with blank ISA02 and ISA04, space-padded ISA06 and ISA08, ISA10 `1253` and GS05 `1253`, `125301` (6 digits) or `12530199` (8 digits) validates with no field issue; ISA10 `1299` (minute 99) and GS05 `2500`, `1299`, `1253019` (7 digits) and `125360` (second 60) report `field.badFormat` (Q-034, Q-223).
 - [ ] AC3 A grammar imported from each valid X12 template carries the corrected envelope records, and the template golden outputs match (REQ-GRM-012).
 - [ ] AC4 The sample grammar's ISA and GS records equal the shipped envelope records.
 - [ ] AC5 The property suites run with no `SPEC-Q-216` exemption and stay green at the PR case count; no `SPEC-Q-216` marker remains except the conformance note, which cites the decision.
