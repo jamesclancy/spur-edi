@@ -3,6 +3,7 @@
 // document byte ranges as a full parse.
 // biome-ignore lint/style/noRestrictedImports: the test reads the golden inputs of packages/test-fixtures; the codec does no I/O (REQ-CON-002).
 import { readdirSync, readFileSync } from 'node:fs';
+import * as fc from 'fast-check';
 import iconv from 'iconv-lite';
 import { describe, expect, it } from 'vitest';
 import {
@@ -169,6 +170,88 @@ describe('envelope scan: EDIFACT', () => {
     const { scanned, tokenized } = edifactBoth(bytes(text));
     expect(scanned[0]?.documents).toHaveLength(n);
     expect(scanned).toEqual(tokenized);
+  });
+});
+
+describe('envelope scan: EDIFACT property', () => {
+  // The byte scan segments the input itself; this keeps it from drifting from `scanSegments`:
+  // on generated well-formed interchanges, with random UNA separators, release runs in values,
+  // line breaks between segments, groups and several interchanges, it equals the tokenizer.
+  const SERVICE = [':', '+', '?', '*', "'", '|', '!', '#', '^', '~', '@', '/'];
+  const separators = fc
+    .shuffledSubarray(SERVICE, { minLength: 5, maxLength: 5 })
+    .map(([component, element, release, repetition, segment]) => ({
+      component: component as string,
+      element: element as string,
+      release: release as string,
+      repetition: repetition as string,
+      segment: segment as string,
+    }));
+  const valueChars = fc.constantFrom('A', 'B', '1', ' ', ...SERVICE);
+  const value = fc.array(valueChars, { maxLength: 12 }).map((cs) => cs.join(''));
+  const interchange = fc.record({
+    una: fc.boolean(),
+    seps: separators,
+    groups: fc.boolean(),
+    messages: fc.array(fc.array(value, { minLength: 1, maxLength: 4 }), {
+      minLength: 1,
+      maxLength: 4,
+    }),
+    breaks: fc.constantFrom('', '\n', '\r\n'),
+  });
+
+  /** One interchange as text, every service character in a value released. */
+  function render(
+    ic: {
+      una: boolean;
+      seps: {
+        component: string;
+        element: string;
+        release: string;
+        repetition: string;
+        segment: string;
+      };
+      groups: boolean;
+      messages: string[][];
+      breaks: string;
+    },
+    n: number,
+  ): string {
+    const s = ic.una
+      ? ic.seps
+      : { component: ':', element: '+', release: '?', repetition: ' ', segment: "'" };
+    const service = new Set([s.component, s.element, s.release, s.repetition, s.segment]);
+    const esc = (v: string) =>
+      [...v].map((c) => (service.has(c) ? `${s.release}${c}` : c)).join('');
+    const seg = (...parts: string[]) => `${parts.join(s.element)}${s.segment}${ic.breaks}`;
+    const ref = `IC${n}`;
+    let text = ic.una
+      ? `UNA${s.component}${s.element}.${s.release}${s.repetition}${s.segment}`
+      : '';
+    text += seg('UNB', `UNOC${s.component}3`, 'S', 'R', `261221${s.component}1200`, ref);
+    if (ic.groups) text += seg('UNG', 'ORDERS', 'G', 'R', `261221${s.component}1200`, '1');
+    ic.messages.forEach((values, m) => {
+      text += seg('UNH', `M${m}`, `ORDERS${s.component}D${s.component}96A${s.component}UN`);
+      for (const v of values) text += seg('FTX', 'AAI', '', '', esc(v));
+      text += seg('UNT', String(values.length + 2), `M${m}`);
+    });
+    if (ic.groups) text += seg('UNE', String(ic.messages.length), '1');
+    text += seg('UNZ', String(ic.groups ? 1 : ic.messages.length), ref);
+    return text;
+  }
+
+  it('REQ-ENG-008 AC1 property: the byte scan equals the tokenizer on generated interchanges', () => {
+    fc.assert(
+      fc.property(fc.array(interchange, { minLength: 1, maxLength: 3 }), (ics) => {
+        const text = ics.map((ic, i) => render(ic, i)).join('');
+        const { scanned, tokenized } = edifactBoth(bytes(text));
+        expect(scanned).toEqual(tokenized);
+        expect(scanned.flatMap((ic) => ic.documents)).toHaveLength(
+          ics.reduce((n, ic) => n + ic.messages.length, 0),
+        );
+      }),
+      { numRuns: 200, seed: 113 },
+    );
   });
 });
 

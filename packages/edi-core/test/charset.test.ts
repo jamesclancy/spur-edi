@@ -331,7 +331,7 @@ describe('decoding large single-byte input (WP-113, REQ-GRM-005)', () => {
       expect(() => decode(bytes(0x41, 0x42, 0x80), id)).toThrow(
         expect.objectContaining({
           code: 'PARSE_SYNTAX',
-          details: expect.objectContaining({ charset: id, position: 2 }),
+          details: { charset: id, position: 2, offset: 2 },
         }),
       );
     },
