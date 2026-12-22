@@ -238,11 +238,13 @@ export function describeScriptRuntime(
     });
 
     it('REQ-SCR-003 AC3 allocating past memoryBytes gives MAPPING_MEMORY and the session stays usable', async () => {
-      const session = await open({ memoryBytes: 16 * 1024 * 1024 });
+      // Few large allocations reach the limit at once; a generous CPU budget keeps a loaded
+      // machine from turning the breach into a timeout.
+      const session = await open({ memoryBytes: 16 * 1024 * 1024, cpuMillis: 120_000 });
       const result = await session.run(
         await h.compile(
           mapping(`    const keep: Uint8Array[] = [];
-    for (;;) keep.push(new Uint8Array(1024 * 1024));`),
+    for (;;) keep.push(new Uint8Array(4 * 1024 * 1024));`),
         ),
         scriptInput(),
         fakeScriptHost(),
@@ -262,6 +264,29 @@ export function describeScriptRuntime(
         const session = await open({ stackBytes });
         const result = await session.run(await h.compile(recurse), scriptInput(), fakeScriptHost());
         expect(result.outcome).toMatchObject({ kind: 'error', code: 'MAPPING_MEMORY' });
+        expect((result.outcome as { message: string }).message).toMatch(/stackBytes/);
+        const next = await session.run(await h.compile(ECHO), scriptInput(), fakeScriptHost());
+        expect(next.outcome).toEqual({ kind: 'ok' });
+      }
+    });
+
+    it('REQ-SCR-003 AC4 recursion through host calls and error getters is contained (Q-235)', async () => {
+      const cases = [
+        // Each frame makes an async host read; the script tries to catch the overflow.
+        mapping(
+          `    try { viaHost(ctx, 0); } catch { /* swallowed */ }\n    return ctx.newDoc();`,
+          `function viaHost(c: any, n: number): number { c.state.get('ns', 'k' + n); return viaHost(c, n + 1) + 1; }`,
+        ),
+        // The thrown value's message getter recurses while the host reads the error.
+        mapping(
+          `    throw { get message() { return String(deeper(0)); } };`,
+          `function deeper(n: number): number { return deeper(n + 1) + 1; }`,
+        ),
+      ];
+      const session = await open();
+      for (const source of cases) {
+        const result = await session.run(await h.compile(source), scriptInput(), fakeScriptHost());
+        expect(result.outcome, source).toMatchObject({ kind: 'error', code: 'MAPPING_MEMORY' });
         expect((result.outcome as { message: string }).message).toMatch(/stackBytes/);
         const next = await session.run(await h.compile(ECHO), scriptInput(), fakeScriptHost());
         expect(next.outcome).toEqual({ kind: 'ok' });
@@ -307,6 +332,13 @@ export function describeScriptRuntime(
       expect(at.outcome).toMatchObject({ kind: 'error', code: 'MAPPING_LIMIT' });
       expect((at.outcome as { message: string }).message).toMatch(/maxChainDepth/);
       expect(at.chained).toEqual([]);
+      const caught = await runOnce(
+        mapping(
+          `    try { ctx.chain(ctx.newDoc()); } catch { /* swallowed */ }\n    return ctx.newDoc();`,
+        ),
+        { input: { chainDepth: 2 }, limits: { maxChainDepth: 2 } },
+      );
+      expect(caught.outcome).toMatchObject({ kind: 'error', code: 'MAPPING_LIMIT' });
     });
 
     it('REQ-SCR-004 AC6 the context exposes no host globals', async () => {

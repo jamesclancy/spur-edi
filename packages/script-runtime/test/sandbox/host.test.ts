@@ -217,4 +217,101 @@ ${ROOT}`,
     expect(kept).toBeLessThanOrEqual(MAX_LOG_BYTES);
     expect(result.logs.at(-1)?.data).toEqual({ dropped: 1 });
   });
+
+  it('REQ-SCR-003 long native calls past cpuMillis give MAPPING_TIMEOUT, never ok (Q-237)', async () => {
+    // One JSON.parse of a million-element array is a single native call that QuickJS does not
+    // interrupt; the budget is checked again after the run.
+    const native = await runOnce(
+      `    ctx.counters.next('seq');
+    const text = '[' + '1,'.repeat(1_000_000) + '1]';
+    JSON.parse(text);
+    JSON.parse(text);
+${ROOT}`,
+      { limits: { cpuMillis: 20 } },
+    );
+    expect(native.outcome).toMatchObject({ kind: 'error', code: 'MAPPING_TIMEOUT' });
+    expect(native.outputs).toEqual([]);
+    expect(native.sideEffects).toEqual({ counters: [], state: [] });
+    // The same with the injected timer: time jumps inside one host call, after which the script
+    // returns at once.
+    let now = 0;
+    const host = fakeScriptHost();
+    const lookup = host.codes.lookup;
+    host.codes.lookup = (list, key) => {
+      now += 10_000;
+      return lookup(list, key);
+    };
+    const jumped = await runOnce(`    ctx.codes.lookup('units', 'PCE');\n${ROOT}`, {
+      limits: { cpuMillis: 1_000 },
+      runtime: { timer: () => now },
+      host,
+    });
+    expect(jumped.outcome).toMatchObject({ kind: 'error', code: 'MAPPING_TIMEOUT' });
+  });
+
+  it('REQ-SCR-004 a failing host read stops the run with SpurError INTERNAL, caught or not', async () => {
+    const secret = 'store throttled at /var/task/secret-path';
+    const failing = (): ScriptHost => {
+      const host = fakeScriptHost();
+      host.codes.lookup = () => {
+        throw new Error(secret);
+      };
+      host.state.get = async () => {
+        throw new Error(secret);
+      };
+      host.counters.read = () => Promise.reject(new Error(secret));
+      return host;
+    };
+    const calls = [
+      `ctx.codes.lookup('units', 'PCE')`,
+      `ctx.state.get('ns', 'k')`,
+      `ctx.counters.next('seq')`,
+    ];
+    for (const call of calls) {
+      for (const body of [
+        `    ${call};\n${ROOT}`,
+        `    let v = 'fallback';\n    try { v = String(${call}); } catch { /* swallowed */ }\n    const out = ctx.newDoc();\n    out.add('v', { v });\n    return out;`,
+      ]) {
+        const session = await open();
+        const error = await session
+          .run(await compileBundle(mapping(body)), scriptInput(), failing())
+          .then(
+            () => undefined,
+            (e: unknown) => e as { name: string; code: string; message: string; cause: Error },
+          );
+        expect(error, body).toMatchObject({ name: 'SpurError', code: 'INTERNAL' });
+        expect(error?.message).not.toContain('secret');
+        expect(error?.cause.message).toBe(secret);
+        // The session is still usable.
+        const next = await session.run(
+          await compileBundle(mapping(ROOT)),
+          scriptInput(),
+          fakeScriptHost(),
+        );
+        expect(next.outcome).toEqual({ kind: 'ok' });
+      }
+    }
+    // The script itself only ever sees a generic message.
+    const host = failing();
+    host.codes.lookup = () => {
+      throw new Error(secret);
+    };
+    const logged: string[] = [];
+    host.log = (entry) => {
+      logged.push(entry.message);
+    };
+    const session = await open();
+    await session
+      .run(
+        await compileBundle(
+          mapping(
+            `    try { ctx.codes.lookup('u', 'k'); } catch (e) { ctx.log.info(String((e as Error).message)); }\n${ROOT}`,
+          ),
+        ),
+        scriptInput(),
+        host,
+      )
+      .catch(() => undefined);
+    expect(logged.join()).not.toContain('secret');
+  });
 });
