@@ -153,13 +153,23 @@ export function bootstrapSource(nowMs: number, seed: readonly number[]): string 
   }
   // Describes a thrown value as JSON inside the sandbox: its getters and traps run here, under
   // the script's limits, never in the host.
+  // A getter that recurses until QuickJS's stack check fires is a stack breach (Q-235), even
+  // though describe catches it.
   const S = String;
   const stringify = JSON.stringify;
-  const text = (read) => { try { const v = read(); return v === undefined ? undefined : S(v); } catch { return undefined; } };
+  const getPrototypeOf = Object.getPrototypeOf;
+  const internalError = globalThis.InternalError.prototype;
+  let overflow = false;
+  const isOverflow = (x) => {
+    try { return x !== null && typeof x === 'object' && getPrototypeOf(x) === internalError && x.message === 'stack overflow'; } catch { return false; }
+  };
+  const text = (read) => { try { const v = read(); return v === undefined ? undefined : S(v); } catch (x) { if (isOverflow(x)) overflow = true; return undefined; } };
   function describe(e) {
     const isObject = e !== null && (typeof e === 'object' || typeof e === 'function');
     if (!isObject) return stringify({});
-    return stringify({ name: text(() => e.name), message: text(() => e.message), stack: text(() => e.stack), code: text(() => e.code) });
+    overflow = false;
+    const report = { name: text(() => e.name), message: text(() => e.message), stack: text(() => e.stack), code: text(() => e.code) };
+    return stringify(overflow ? { name: 'InternalError', message: 'stack overflow' } : report);
   }
   Object.defineProperty(globalThis, '__spurDescribe', { value: describe, writable: false, configurable: false, enumerable: false });
 })(${JSON.stringify(nowMs)}, ${JSON.stringify(seed)});`;

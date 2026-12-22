@@ -1,0 +1,162 @@
+import { MessagePort } from 'node:worker_threads';
+import type { ScriptBundle, ScriptSession } from '@spur/ports';
+import {
+  DEFAULT_SCRIPT_LIMITS,
+  expectSpurError,
+  fakeScriptHost,
+  scriptInput,
+} from '@spur/ports/contract';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createQuickJsRuntime } from '../../src/index.ts';
+import {
+  createQuickJsRuntimeForTests,
+  MAX_STACK_BYTES,
+  WORKER_STACK_FACTOR,
+  workerCounts,
+} from '../../src/sandbox/runtime.ts';
+
+// WP-529 review: the host's handling of a worker that fails to start, dies mid-run or breaks the
+// message protocol, driven through a stand-in worker (fixtures/workers/fake-worker.mjs).
+
+const FAKE = new URL('../fixtures/workers/fake-worker.mjs', import.meta.url);
+
+const sessions: ScriptSession[] = [];
+afterEach(async () => {
+  await Promise.all(sessions.splice(0).map((s) => s.close()));
+});
+
+const openFake = async (prelude = 'normal') => {
+  const session = await createQuickJsRuntimeForTests({ prelude }, { workerUrl: FAKE }).open(
+    DEFAULT_SCRIPT_LIMITS,
+  );
+  sessions.push(session);
+  return session;
+};
+
+const bundle = (compiledJs: string): ScriptBundle => ({
+  kind: 'mapping',
+  mappingVersionId: '0190a000-0000-7000-8000-0000000000b1',
+  compiledJs,
+  sourceMap: '',
+  sdkVersion: '0.0.0',
+  sourceHash: 'x',
+});
+
+/** Handles that would show a worker or port left behind. */
+const threadHandles = () =>
+  process.getActiveResourcesInfo().filter((r) => r === 'MessagePort' || r === 'Worker').length;
+
+const expectNextRunOk = async (session: ScriptSession) => {
+  const result = await session.run(bundle('OK'), scriptInput(), fakeScriptHost());
+  expect(result.outcome).toEqual({ kind: 'ok' });
+};
+
+describe('WP-529 worker failures', () => {
+  it('REQ-SCR-003 open() refuses stackBytes above MAX_STACK_BYTES with CONFIG_INVALID', async () => {
+    expect(MAX_STACK_BYTES).toBe(8 * 1024 * 1024);
+    await expectSpurError(
+      createQuickJsRuntime().open({ ...DEFAULT_SCRIPT_LIMITS, stackBytes: 2 ** 40 }),
+      'CONFIG_INVALID',
+    );
+    const atCap = await createQuickJsRuntime().open({
+      ...DEFAULT_SCRIPT_LIMITS,
+      stackBytes: MAX_STACK_BYTES,
+    });
+    sessions.push(atCap);
+  });
+
+  it('REQ-SCR-002 a thread Node cannot create gives SpurError INTERNAL and leaves nothing behind', async () => {
+    const before = { counts: workerCounts(), handles: threadHandles() };
+    // The stack the review reproduced with stackBytes 2 ** 40 (ERR_WORKER_INIT_FAILED).
+    const error = await createQuickJsRuntimeForTests(
+      {},
+      { workerStackMb: 2 ** 20 * WORKER_STACK_FACTOR },
+    )
+      .open(DEFAULT_SCRIPT_LIMITS)
+      .then(
+        () => undefined,
+        (e: unknown) => e as { name: string; code: string; message: string; cause: unknown },
+      );
+    expect(error).toMatchObject({ name: 'SpurError', code: 'INTERNAL' });
+    expect(error?.message).toBe('The script worker failed to start');
+    expect(error?.cause).toBeInstanceOf(Error);
+    expect(workerCounts()).toEqual(before.counts);
+    expect(threadHandles()).toBe(before.handles);
+  });
+
+  it('REQ-SCR-002 a worker that throws, exits or sends the wrong first message fails open() with INTERNAL', async () => {
+    const before = { live: workerCounts().live, handles: threadHandles() };
+    for (const mode of ['start-throws', 'start-exits', 'start-wrong']) {
+      const error = await openFake(mode).then(
+        () => undefined,
+        (e: unknown) => e as { code: string; cause: Error },
+      );
+      expect(error, mode).toMatchObject({ code: 'INTERNAL' });
+      expect(error?.cause, mode).toBeInstanceOf(Error);
+      expect(workerCounts().live, mode).toBe(before.live);
+      expect(threadHandles(), mode).toBe(before.handles);
+    }
+  });
+
+  it('REQ-SCR-004 a worker that dies mid-run gives INTERNAL and the session runs its next document', async () => {
+    const session = await openFake();
+    await expectNextRunOk(session);
+    const { live } = workerCounts();
+    for (const marker of ['EXIT', 'THROW']) {
+      const started = workerCounts().started;
+      await expectSpurError(
+        session.run(bundle(marker), scriptInput(), fakeScriptHost()),
+        'INTERNAL',
+      );
+      expect(workerCounts().live, marker).toBe(live - 1);
+      await expectNextRunOk(session);
+      expect(workerCounts(), marker).toEqual({ started: started + 1, live });
+    }
+  });
+
+  it('REQ-CON-003 a malformed, misaddressed, empty or stale worker message gives INTERNAL and replaces the worker', async () => {
+    const session = await openFake();
+    await expectNextRunOk(session);
+    for (const marker of ['MALFORMED', 'WRONG_ID', 'EMPTY']) {
+      const started = workerCounts().started;
+      await expectSpurError(
+        session.run(bundle(marker), scriptInput(), fakeScriptHost()),
+        'INTERNAL',
+      );
+      await expectNextRunOk(session);
+      expect(workerCounts().started, marker).toBe(started + 1);
+    }
+    // A message that arrives after its run has ended is ignored.
+    const started = workerCounts().started;
+    const duplicated = await session.run(bundle('DUPLICATE'), scriptInput(), fakeScriptHost());
+    expect(duplicated.outcome).toEqual({ kind: 'ok' });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await expectNextRunOk(session);
+    expect(workerCounts().started).toBe(started);
+  });
+
+  it('REQ-SCR-004 a host read still in flight when the worker dies is never answered', async () => {
+    // Kills only happen outside awaited host reads, so the in-flight case is a worker that dies.
+    const host = fakeScriptHost();
+    let reads = 0;
+    let finishRead: () => void = () => {};
+    host.state.get = () => {
+      reads += 1;
+      return new Promise((resolve) => {
+        finishRead = () => resolve(null);
+      });
+    };
+    const session = await openFake();
+    await expectSpurError(session.run(bundle('EXIT_DURING_READ'), scriptInput(), host), 'INTERNAL');
+    const posted = vi.spyOn(MessagePort.prototype, 'postMessage');
+    try {
+      finishRead();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(posted).not.toHaveBeenCalled();
+    } finally {
+      posted.mockRestore();
+    }
+    expect(reads).toBe(1);
+    await expectNextRunOk(session);
+  });
+});

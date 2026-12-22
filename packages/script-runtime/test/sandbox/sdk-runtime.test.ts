@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { Worker } from 'node:worker_threads';
 import { CodecRegistry, jsonCodec, serializeDocument } from '@spur/edi-core';
 import { grammarSource, loadGrammar, parseGrammar } from '@spur/grammar';
 import type { ScriptLimits, ScriptSession } from '@spur/ports';
@@ -9,7 +10,6 @@ import {
   RUN_CLOCK,
   scriptInput,
 } from '@spur/ports/contract';
-import { QuickJSContext } from 'quickjs-emscripten';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createQuickJsRuntime } from '../../src/index.ts';
 import { fixture } from '../helpers.ts';
@@ -104,11 +104,14 @@ describe('WP-203 SDK runtime in the sandbox', () => {
   });
 
   describe('AC9 the input crosses in once and the result comes back once', () => {
-    const newString = vi.spyOn(QuickJSContext.prototype, 'newString');
-    const getString = vi.spyOn(QuickJSContext.prototype, 'getString');
+    // WP-529: the QuickJS instance lives in the session's worker thread, so the crossings are the
+    // messages between the host and the worker. Inside the worker, the input is one string set
+    // into the context and the result one string read out of it (worker.ts, invoke).
+    const posted = vi.spyOn(Worker.prototype, 'postMessage');
+    const emitted = vi.spyOn(Worker.prototype, 'emit');
     afterAll(() => {
-      newString.mockRestore();
-      getString.mockRestore();
+      posted.mockRestore();
+      emitted.mockRestore();
     });
 
     it('REQ-SCR-005 crossings do not grow with the tree or the number of SDK calls', async () => {
@@ -130,18 +133,24 @@ describe('WP-203 SDK runtime in the sandbox', () => {
         });
         const session = await open();
         const bundle = await compileBundle(busy);
-        newString.mockClear();
-        getString.mockClear();
+        posted.mockClear();
+        emitted.mockClear();
         const result = await session.run(bundle, input, fakeScriptHost());
         expect(result.outcome).toEqual({ kind: 'ok' });
         expect(result.outputs[0]?.tree).toMatchObject({ c: { length: lines + 3 } });
-        const sent = newString.mock.calls.map(([text]) => text);
-        const received = getString.mock.results.map((r) => String(r.value));
-        // Exactly one string carries the input document in, and one carries the documents out.
-        const inputs = sent.filter((t) => t.includes('"document"'));
+        const sent = posted.mock.calls.map(([message]) => message as { inputJson?: string });
+        const received = emitted.mock.calls
+          .filter(([event]) => event === 'message')
+          .map(([, message]) => message as { type: string; report?: { json?: string } });
+        // Exactly one message carries the input document in, and one carries the documents out.
+        const inputs = sent.flatMap((m) =>
+          m.inputJson?.includes('"document"') ? [m.inputJson] : [],
+        );
         expect(inputs).toHaveLength(1);
         expect(JSON.parse(inputs[0] ?? '')).toMatchObject({ document: input.document });
-        const outputs = received.filter((t) => t.startsWith('{"outcome"'));
+        const outputs = received.flatMap((m) =>
+          m.report?.json === undefined ? [] : [m.report.json],
+        );
         expect(outputs).toHaveLength(1);
         expect(JSON.parse(outputs[0] ?? '').emitted).toHaveLength(1);
         runs.push({ sent: sent.length, received: received.length, size: outputs[0]?.length ?? 0 });
