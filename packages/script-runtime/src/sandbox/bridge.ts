@@ -14,7 +14,9 @@ export const MAX_LOG_BYTES = 1_048_576;
 /** `StateEntry.value`: at most 64 KB serialized. */
 export const MAX_STATE_VALUE_BYTES = 65_536;
 
-const MAX_NAME = 512;
+/** Longest list, column, counter key, state namespace or state key, in UTF-8 bytes. */
+export const MAX_NAME_BYTES = 512;
+const MAX_NAME = MAX_NAME_BYTES;
 
 /** A breach that ends the run whatever the script does next (REQ-SCR-003, REQ-SCR-012). */
 export interface Fatal {
@@ -28,18 +30,46 @@ export const REJECTED: unique symbol = Symbol('spur.bridge.rejected');
 /** A primitive that crossed the bridge; handles never do (REQ-SCR-004). */
 export type BridgeValue = string | number | boolean | null | undefined | typeof REJECTED;
 
-const name = z.string().min(1).max(MAX_NAME);
+const utf8Bytes = (text: string): number => Buffer.byteLength(text, 'utf8');
+
+// Names stay well under DynamoDB's 1,024-byte sort-key limit once built into a tracking key.
+const name = z
+  .string()
+  .min(1)
+  .refine((v) => utf8Bytes(v) <= MAX_NAME_BYTES);
 const optionalName = name.optional();
+/**
+ * A counter key, state namespace or state key: `#` separates tracking key parts (section 7) and
+ * `@` starts a counter's reset suffix (Q-240), so neither may come from a script. Otherwise the
+ * tracking store would refuse the key and the run would end in INTERNAL.
+ */
+const trackingName = name.refine((v) => !v.includes('#') && !v.includes('@'));
 const lookupArgs = z.tuple([name, z.string().max(MAX_NAME * 8), optionalName]);
-const stateKeyArgs = z.tuple([name, name]);
+const counterArgs = z.tuple([trackingName, z.enum(['never', 'daily', 'yearly']).optional()]);
+const stateKeyArgs = z.tuple([trackingName, trackingName]);
 const stateSetArgs = z.tuple([
-  name,
-  name,
+  trackingName,
+  trackingName,
   z.string().max(MAX_STATE_VALUE_BYTES),
   z.number().int().positive().optional(),
 ]);
 const logArgs = z.tuple([z.enum(['info', 'warn']), z.string(), z.string().optional()]);
 const logData = z.record(z.string(), z.unknown());
+
+/**
+ * The counter key for a reset period: `key@CCYYMMDD` daily, `key@CCYY` yearly, from the run
+ * clock's UTC date, so a new period starts again at 1 (REQ-CNT-001).
+ */
+// SPEC-Q-240 (decided): this suffix form; scripts cannot use `@` or `#` in a key.
+export function periodKey(
+  key: string,
+  reset: 'never' | 'daily' | 'yearly',
+  nowIso: string,
+): string {
+  if (reset === 'never') return key;
+  const day = new Date(Date.parse(nowIso)).toISOString().slice(0, 10).replaceAll('-', '');
+  return `${key}@${reset === 'daily' ? day : day.slice(0, 4)}`;
+}
 
 /** The only text a script sees when a host method fails. */
 export const HOST_FAILED = 'A host service failed; the document will be retried';
@@ -52,8 +82,6 @@ function parse<T>(schema: z.ZodType<T>, args: BridgeValue[], fn: string): T {
   if (parsed.success) return parsed.data;
   throw new BridgeArgumentError(`Invalid arguments to ${fn}`);
 }
-
-const utf8Bytes = (text: string): number => Buffer.byteLength(text, 'utf8');
 
 export interface BridgeOptions {
   host: ScriptHost;
@@ -91,6 +119,9 @@ export class RunBridge {
   private readonly counterCalls = new Map<string, number>();
   private readonly freshCounters = new Map<string, number>();
   private readonly stateCache = new Map<string, CachedState>();
+  /** Index in `state` of the buffered write for each namespace and key. */
+  private readonly stateIndex = new Map<string, number>();
+  private stateWrites = 0;
 
   private readonly options: BridgeOptions;
 
@@ -112,10 +143,15 @@ export class RunBridge {
     return this.call(() => this.options.host.now());
   }
 
-  /** `ctx.counters.next`: an idempotent allocation per artifact, key and call index (REQ-SCR-007). */
+  /**
+   * `ctx.counters.next`: an idempotent allocation per artifact, key and call index (REQ-SCR-007).
+   * The reset suffix is added here, from the run clock, so a script cannot name a period's
+   * counter itself (REQ-CNT-001, Q-240).
+   */
   async counterNext(args: BridgeValue[]): Promise<string> {
-    const [key] = parse(z.tuple([name]), args, 'counters.next');
+    const [base, reset = 'never'] = parse(counterArgs, args, 'counters.next');
     this.refuseInHook('allocate counters');
+    const key = periodKey(base, reset, this.now());
     const callIndex = this.counterCalls.get(key) ?? 0;
     this.counterCalls.set(key, callIndex + 1);
     const { host, artifactId } = this.options;
@@ -155,7 +191,7 @@ export class RunBridge {
     }
     this.countStateWrite();
     const cached = await this.cachedState(namespace, key);
-    this.state.push({
+    this.buffer({
       op: 'set',
       namespace,
       key,
@@ -171,8 +207,23 @@ export class RunBridge {
     this.refuseInHook('write state');
     this.countStateWrite();
     const cached = await this.cachedState(namespace, key);
-    this.state.push({ op: 'delete', namespace, key, expectVersion: cached.version });
+    this.buffer({ op: 'delete', namespace, key, expectVersion: cached.version });
     cached.json = null;
+  }
+
+  /**
+   * Keeps the last write per state key, in the place of the first: a commit writes each key at
+   * most once. `expectVersion` is always the version read before the document's first write.
+   */
+  private buffer(write: StateWrite): void {
+    const id = `${write.namespace}\u0000${write.key}`;
+    const at = this.stateIndex.get(id);
+    if (at === undefined) {
+      this.stateIndex.set(id, this.state.length);
+      this.state.push(write);
+    } else {
+      this.state[at] = write;
+    }
   }
 
   /**
@@ -238,7 +289,11 @@ export class RunBridge {
 
   private countStateWrite(): void {
     const limit = this.options.limits.maxStateWrites;
-    if (this.state.length < limit) return;
+    // Every call counts, also one that replaces an earlier write to the same key.
+    if (this.stateWrites < limit) {
+      this.stateWrites += 1;
+      return;
+    }
     this.fatal ??= {
       code: 'MAPPING_LIMIT',
       message: `The mapping made more than ${limit} state writes (limit maxStateWrites)`,

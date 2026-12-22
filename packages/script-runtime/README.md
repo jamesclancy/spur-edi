@@ -118,6 +118,32 @@ await session.close();
   `toLocale*String` forms print UTC in QuickJS's own formats (`Tue Dec 22 2026 10:30:00 GMT+0000`,
   `12/22/2026, 10:30:00 AM`).
 
+### The script host
+
+`createScriptHost` builds the `ScriptHost` for one artifact's run (WP-204):
+
+```ts
+import { createScriptHost } from '@spur/script-runtime';
+
+const host = createScriptHost({ tenantId, artifactId, config, tracking, clock, logger });
+const result = await session.run(bundle, { artifactId, ...input }, host);
+await tracking.commitSideEffects(tenantId, artifactId, result.sideEffects); // WP-305
+```
+
+- Options are checked with Zod; a bad one is `CONFIG_INVALID` naming the field.
+- Code lists come from `config.codeLists`, by `code` (REQ-CL-003). Without a column the list's
+  first value column is used. A missing list, key or column is `null`, not an error. `reverse`
+  gives the first key, in snapshot order, holding the value.
+- `counters.read` is `TrackingStore.getCounter`. `counters.allocation` reads
+  `listCounterAllocations` once per artifact (a failed read is tried again on the next call).
+  `state.get` is `getState`. The host only reads: `tracking` needs just those three methods, and
+  nothing here writes (REQ-SCR-006).
+- `now()` is `clock.now()` read once, when the host is built, so `ctx.now()` and the sandbox's
+  `Date` stay fixed for the run (REQ-CON-006, REQ-SCR-009). Build one host per document run.
+- `log` writes one structured line per kept entry, with `tenantId`, `artifactId`, the level, the
+  message length and the number of data fields. Script log text may quote the document, so the
+  message and data stay out of the logger (REQ-CON-008); they are in `ScriptResult.logs`.
+
 ### Limits and outcomes
 
 | Breach | Outcome |
@@ -183,9 +209,13 @@ the worker. A message left over from a run that has already ended is ignored.
 | `now()` | `host.now()` |
 | `log(level, message, dataJson?)` | capped, then `host.log` |
 | `chain()` | called by `ctx.chain` first; `MAPPING_LIMIT` at `chainDepth === maxChainDepth` |
-| `counterNext(key)` (async) | `host.counters.allocation`, else `host.counters.read` plus one per call; buffered as a `CounterCall` |
+| `counterNext(key, reset?)` (async) | adds the reset suffix (`key@CCYYMMDD` daily, `key@CCYY` yearly) from `host.now()` (Q-240), then `host.counters.allocation`, else `host.counters.read` plus one per call; buffered as a `CounterCall` |
 | `stateGet(ns, key)` (async) | `host.state.get`, overlaid with this document's writes; JSON text or null |
-| `stateSet(ns, key, json, ttlSeconds?)`, `stateDelete(ns, key)` (async) | buffered as a `StateWrite` with `expectVersion` from `host.state.get`; values at most 64 KB |
+| `stateSet(ns, key, json, ttlSeconds?)`, `stateDelete(ns, key)` (async) | buffered as a `StateWrite` with `expectVersion` from `host.state.get`; values at most 64 KB. Only the last write per key is kept, in the place of the first and with the version read before it, so `commitSideEffects` (one write per key) accepts the buffer; `maxStateWrites` still counts every call |
+
+Counter keys and state namespaces and keys are at most `MAX_NAME_BYTES` (512) UTF-8 bytes and
+contain no `#` (the tracking key separator) or `@` (the reset suffix, Q-240); anything else is a
+`TypeError` in the sandbox (`MAPPING_ERROR`), never a store error.
 
 The worker blocks while the host awaits an async read, so the SDK calls stay synchronous for the
 mapping. The QuickJS build is still the asyncify variant (REQ-SCR-002); the bridge does not need
@@ -195,8 +225,8 @@ its suspensions.
 
 The prelude is the in-sandbox SDK runtime. The default is `SANDBOX_PRELUDE` from
 `@spur/mapping-sdk/sandbox-prelude` (WP-203): `Doc`, `DocNode`, `Decimal` and the context core
-over the edi-core path engine, with `codes`, `counters`, `state`, `log` and `now` forwarded to the
-bridge until WP-204. `MINIMAL_PRELUDE`, the WP-202 stand-in, stays exported for tests. It costs
+over the edi-core path engine, and the context services (`codes`, `counters`, `state`, `log`,
+`now`, `fmt`, WP-204) over the bridge. `MINIMAL_PRELUDE`, the WP-202 stand-in, stays exported for tests. It costs
 about 11 ms per document to evaluate (the bundle is about 50 KB, two thirds of it decimal.js);
 quickjs-emscripten 0.32 has no API to reuse compiled bytecode across contexts. A prelude is a
 classic script that:

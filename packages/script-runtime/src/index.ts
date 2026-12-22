@@ -17,6 +17,11 @@ export {
   sourceHash,
 } from './compile.ts';
 export {
+  createScriptHost,
+  type ScriptHostLogger,
+  type ScriptHostOptions,
+} from './host.ts';
+export {
   MAX_LOG_BYTES,
   MAX_LOG_ENTRIES,
   MAX_STATE_VALUE_BYTES,
