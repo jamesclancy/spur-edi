@@ -1,9 +1,12 @@
-import type { PresignPutMetaLike } from '@spur/domain';
+import type { PresignPutMetaLike, Role } from '@spur/domain';
 import DataLoader from 'dataloader';
+import type { AuditEntry } from '../audit.ts';
 import type {
   ApiKeyRec,
+  AuditEventRec,
   ChannelRec,
   CodeListRec,
+  CounterRec,
   EnvelopeProfileRec,
   GrammarRec,
   MappingRec,
@@ -64,8 +67,14 @@ export interface CodeListsSource {
   getCodeLists(ids: readonly string[]): Promise<(CodeListRec | null)[]>;
 }
 
-/** Counters (WP-502 adds the tracking-store reads and resets); no relation needs a batch yet. */
-export type CountersSource = Record<never, never>;
+/** Counters over the tracking store (WP-505, REQ-CNT-002, Q-024): admin and developer reads. */
+export interface CountersSource {
+  /** Every counter of the tenant whose key starts with `prefix`, values as decimal digits. */
+  list(prefix: string): Promise<CounterRec[]>;
+  /** One counter, or null when it does not exist. */
+  get(key: string): Promise<CounterRec | null>;
+  reset(key: string, value: bigint): Promise<void>;
+}
 
 /** Artifacts and runs (WP-504 adds artifact reads from the tracking store and search index). */
 export interface RunsSource {
@@ -75,8 +84,69 @@ export interface RunsSource {
 /** Dashboard statistics (WP-505 adds the search-index reads); no relation needs a batch. */
 export type StatsSource = Record<never, never>;
 
+/**
+ * Writes the audit row of a change inside the source's transaction (REQ-API-008): the resolver
+ * passes `(entry, tx) => ctx.audit.record(entry, { tx })`. `tx` is opaque to this package.
+ */
+export type RecordAudit = (entry: AuditEntry, tx?: unknown) => Promise<void>;
+
+/** One keyset page: the items and whether more follow. */
+export interface KeysetPage<T> {
+  items: T[];
+  hasNextPage: boolean;
+}
+
+/** `AuditFilter` with times as ISO strings; ids are UUIDs (the resolver checks). */
+export interface AuditEventFilter {
+  entityType?: string | null;
+  entityId?: string | null;
+  actorId?: string | null;
+  action?: string | null;
+  from?: string | null;
+  to?: string | null;
+}
+
+/** A new API key as created: the record and its raw secret, shown once (REQ-SEC-005). */
+export interface CreatedApiKey {
+  apiKey: ApiKeyRec;
+  secret: string;
+}
+
+/**
+ * Members, API keys and the audit log of the request's tenant (WP-505). Every method sees only
+ * that tenant (REQ-SEC-001); mutations audit through `record` in their own transaction.
+ */
 export interface AdminSource {
   getApiKeys(ids: readonly string[]): Promise<(ApiKeyRec | null)[]>;
+  /** Members by user id, `first` of them after the user id `after`. */
+  members(first: number, after: string | null): Promise<KeysetPage<MembershipRec>>;
+  /**
+   * Adds the membership or changes its role (Q-072). `userId` names a user who exists;
+   * `requireMember` makes it change only an existing membership (`setRole`). Returns null when
+   * `requireMember` is set and there is none.
+   */
+  setMembership(
+    userId: string,
+    role: Role,
+    options: { requireMember: boolean; action: string },
+    record: RecordAudit,
+  ): Promise<MembershipRec | null>;
+  /** Ids of the users with this email who have signed in once, across tenants (Q-072). */
+  userIdsByEmail(email: string): Promise<string[]>;
+  apiKeys(): Promise<ApiKeyRec[]>;
+  /** Stores a random 32-byte key as a salted hash and returns the raw key once (REQ-SEC-005). */
+  createApiKey(
+    input: { name: string; scopes: string[]; createdById: string },
+    record: RecordAudit,
+  ): Promise<CreatedApiKey>;
+  /** Sets `revokedAt` (once); null when the key does not exist in the tenant. */
+  revokeApiKey(id: string, record: RecordAudit): Promise<ApiKeyRec | null>;
+  /** Newest first, by `at` then `id`; `first` events after the event `after`. */
+  auditEvents(
+    filter: AuditEventFilter,
+    first: number,
+    after: { at: string; id: string } | null,
+  ): Promise<KeysetPage<AuditEventRec>>;
 }
 
 /** Upload staging (REQ-API-005, Q-073). */

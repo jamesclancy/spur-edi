@@ -1,8 +1,9 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { newId, type Role } from '@spur/domain';
+import { createHash } from 'node:crypto';
+import { newId, ROLES, type Role } from '@spur/domain';
 import { z } from 'zod';
-import { builder } from '../builder.ts';
-import { tenantIdOf } from '../context.ts';
+import { decodeCursor, encodeCursor, keysetConnection } from '../admin-helpers.ts';
+import { builder, hasRole, type SpurContext } from '../builder.ts';
+import { apiError } from '../errors.ts';
 import type {
   ApiKeyRec,
   AuditEventRec,
@@ -11,15 +12,16 @@ import type {
   TenantRec,
   UserRec,
 } from '../records.ts';
-import { userOrNull } from '../sources/index.ts';
+import { type RecordAudit, userOrNull } from '../sources/index.ts';
 import {
   connectionOf,
+  DEFAULT_PAGE_SIZE,
   DeletePayload,
   done,
   failed,
-  mustGet,
+  idSchema,
+  MAX_PAGE_SIZE,
   notFound,
-  page,
   pageArgs,
   payloadOf,
   RoleEnum,
@@ -233,17 +235,24 @@ builder.queryFields((t) => ({
     authScopes: { admin: true },
     type: connectionOf(AuditEvent),
     args: { filter: t.arg({ type: AuditFilter }), ...pageArgs() },
-    resolve: (_, { filter: f, ...args }, ctx) => {
-      const rows = ctx.data.auditEvents.filter(
-        (e) =>
-          (f?.entityType == null || e.entityType === f.entityType) &&
-          (f?.entityId == null || e.entityId === f.entityId) &&
-          (f?.actorId == null || e.actorId === f.actorId) &&
-          (f?.action == null || e.action === f.action) &&
-          (f?.from == null || e.at >= f.from) &&
-          (f?.to == null || e.at <= f.to),
+    resolve: async (_, { filter, first, after }, ctx) => {
+      const f = filter ?? {};
+      for (const field of ['entityId', 'actorId'] as const) {
+        if (f[field] != null && !idSchema.safeParse(f[field]).success) {
+          throw apiError('BAD_USER_INPUT', `${field} must be a UUID`);
+        }
+      }
+      if (f.from != null && f.to != null && f.from > f.to) {
+        throw apiError('BAD_USER_INPUT', 'from must not be after to');
+      }
+      const position = after == null ? null : decodeCursor(after, 2);
+      if (after != null && position === null) throw badCursor();
+      const page = await ctx.sources.admin.auditEvents(
+        f,
+        pageSize(first),
+        position === null ? null : { at: position[0] as string, id: position[1] as string },
       );
-      return page(args, rows);
+      return keysetConnection(page, (e) => encodeCursor([e.at, e.id]));
     },
   }),
   members: t.field({
@@ -251,16 +260,17 @@ builder.queryFields((t) => ({
     type: connectionOf(Membership),
     description: "Members of the caller's tenant.",
     args: pageArgs(),
-    resolve: (_, args, ctx) =>
-      page(
-        args,
-        ctx.world.memberships.filter((m) => m.tenantId === tenantIdOf(ctx)),
-      ),
+    resolve: async (_, { first, after }, ctx) => {
+      const position = after == null ? null : decodeCursor(after, 1);
+      if (after != null && position === null) throw badCursor();
+      const page = await ctx.sources.admin.members(pageSize(first), position?.[0] ?? null);
+      return keysetConnection(page, (m) => encodeCursor([m.userId]));
+    },
   }),
   apiKeys: t.field({
     authScopes: { admin: true },
     type: [ApiKey],
-    resolve: (_, __, ctx) => ctx.data.apiKeys,
+    resolve: (_, __, ctx) => ctx.sources.admin.apiKeys(),
   }),
   configBundles: t.field({
     authScopes: { admin: true },
@@ -332,76 +342,101 @@ builder.mutationFields((t) => ({
       email: t.arg.string({ required: true }),
       role: t.arg({ type: RoleEnum, required: true }),
     },
-    resolve: (_, { email, role }, ctx) => {
-      const v = validate(emailSchema, email, ['email']);
+    resolve: async (_, { email, role }, ctx) => {
+      const v = validate(emailSchema, email.trim(), ['email']);
       if (!v.ok) return failed('membership', v.errors);
-      let user = ctx.world.users.find((u) => u.email === v.value);
-      if (user === undefined) {
-        user = { id: newId(ctx.clock), email: v.value, name: null };
-        ctx.world.users.push(user);
+      // Q-072 (v1): only a person who has signed in once can be added; no email is sent.
+      const ids = await ctx.sources.admin.userIdsByEmail(v.value);
+      if (ids.length !== 1) {
+        return failed('membership', [
+          ids.length === 0
+            ? {
+                field: ['email'],
+                code: 'USER_NOT_FOUND',
+                message: 'No user with this email has signed in yet; ask them to sign in first',
+              }
+            : {
+                field: ['email'],
+                code: 'CONFLICT',
+                message: 'Several users have this email; ask an operator to resolve it',
+              },
+        ]);
       }
-      return done(
-        'membership',
-        setMembership(ctx.world.memberships, tenantIdOf(ctx), user.id, role),
+      const membership = await ctx.sources.admin.setMembership(
+        ids[0] as string,
+        role,
+        { requireMember: false, action: 'inviteUser' },
+        auditIn(ctx),
       );
+      if (membership === null) throw notFound('User', ids[0] as string);
+      return done('membership', membership);
     },
   }),
   setRole: t.field({
     authScopes: { admin: true },
     type: MembershipPayload,
     args: { userId: t.arg.id({ required: true }), role: t.arg({ type: RoleEnum, required: true }) },
-    resolve: (_, { userId, role }, ctx) => {
-      mustGet(ctx.world.users, userId, 'User');
-      return done(
-        'membership',
-        setMembership(ctx.world.memberships, tenantIdOf(ctx), userId, role),
+    resolve: async (_, { userId, role }, ctx) => {
+      const membership = await ctx.sources.admin.setMembership(
+        userId,
+        role,
+        { requireMember: true, action: 'setRole' },
+        auditIn(ctx),
       );
+      if (membership === null) throw notFound('Member', userId);
+      return done('membership', membership);
     },
   }),
   createApiKey: t.field({
     authScopes: { admin: true },
     type: ApiKeySecret,
     args: { name: t.arg.string({ required: true }), scopes: t.arg.stringList({ required: true }) },
-    resolve: (_, { name, scopes }, ctx) => {
-      const v = validate(
-        z.object({
-          name: z.string().trim().min(1, 'Must not be empty'),
-          scopes: z.array(z.string().min(1)),
-        }),
-        { name, scopes },
-        [],
-      );
+    resolve: async (_, { name, scopes }, ctx) => {
+      const v = validate(apiKeyInput(ctx.principal.role), { name, scopes }, []);
       if (!v.ok) return { apiKey: null, secret: null, errors: v.errors };
-      const apiKey: ApiKeyRec = {
-        id: newId(ctx.clock),
-        ...v.value,
-        createdById: ctx.principal.userId,
-        lastUsedAt: null,
-        revokedAt: null,
-      };
-      ctx.data.apiKeys.push(apiKey);
-      return { apiKey, secret: `spur_${randomBytes(24).toString('base64url')}`, errors: [] };
+      const created = await ctx.sources.admin.createApiKey(
+        { name: v.value.name, scopes: v.value.scopes, createdById: ctx.principal.userId },
+        auditIn(ctx),
+      );
+      return { ...created, errors: [] };
     },
   }),
   revokeApiKey: t.field({
     authScopes: { admin: true },
     type: DeletePayload,
     args: { id: t.arg.id({ required: true }) },
-    resolve: (_, { id }, ctx) => {
-      const key = mustGet(ctx.data.apiKeys, id, 'ApiKey');
-      key.revokedAt ??= ctx.clock.now().toISOString();
+    resolve: async (_, { id }, ctx) => {
+      const key = await ctx.sources.admin.revokeApiKey(id, auditIn(ctx));
+      if (key === null) throw notFound('ApiKey', id);
       return { deletedId: id, errors: [] };
     },
   }),
 }));
 
-function setMembership(list: MembershipRec[], tenantId: string, userId: string, role: Role) {
-  const existing = list.find((m) => m.tenantId === tenantId && m.userId === userId);
-  if (existing) {
-    existing.role = role;
-    return existing;
-  }
-  const membership = { tenantId, userId, role };
-  list.push(membership);
-  return membership;
-}
+/** `record` for a source: the audit row joins the source's transaction (REQ-API-008). */
+export const auditIn =
+  (ctx: SpurContext): RecordAudit =>
+  (entry, tx) =>
+    ctx.audit.record(entry, tx === undefined ? {} : { tx });
+
+const badCursor = () => apiError('BAD_USER_INPUT', 'Unknown cursor');
+
+/** `first` with the REQ-API-002 default of 50 and maximum of 200. */
+export const pageSize = (first: number | null | undefined) =>
+  Math.min(first ?? DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
+
+/**
+ * `createApiKey` input (Q-071): scopes are role names, at least one, none above the creator's
+ * own role.
+ */
+const apiKeyInput = (creatorRole: Role | null) =>
+  z.object({
+    name: z.string().trim().min(1, 'Must not be empty').max(200),
+    scopes: z
+      .array(z.enum(ROLES, { error: `Each scope must be one of ${ROLES.join(', ')}` }))
+      .min(1, 'Give at least one scope')
+      .transform((list) => [...new Set(list)])
+      .refine((list) => list.every((r) => hasRole(creatorRole, r)), {
+        error: 'A scope must not be above your own role',
+      }),
+  });
