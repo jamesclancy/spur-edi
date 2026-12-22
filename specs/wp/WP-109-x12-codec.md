@@ -21,7 +21,7 @@ X12 interchanges parse and serialize through the `EditypeCodec` interface. The c
 - Golden cases in `packages/test-fixtures/x12/<case>/`, all using invented transaction sets and segment ids in the body.
 
 ## Acceptance criteria
-- [ ] AC1 Separator detection: interchanges using `*`/`~`/`>` and `|`/`\n`/`^` parse into the same tree (REQ-GRM-008, section 18 minimum "ISA separator detection").
+- [ ] AC1 Separator detection: interchanges using `*`/`~`/`>` and `|`/`\n`/`^` parse into the same tree apart from the separator fields ISA11 and ISA16 (REQ-GRM-008, section 18 minimum "ISA separator detection", Q-175).
 - [ ] AC2 Counts: a wrong `SE01`, `GE01` and `IEA01` each yield `ENVELOPE_INVALID` with segment number and byte offset (REQ-GRM-008, section 18 minimum).
 - [ ] AC3 Control numbers: mismatched `ISA13`/`IEA02`, `GS06`/`GE02` and `ST02`/`SE02` each yield `ENVELOPE_INVALID` (REQ-GRM-008, section 18 minimum).
 - [ ] AC4 An `ISA` shorter than its fixed width yields `ENVELOPE_INVALID` without throwing (REQ-GRM-004, REQ-GRM-008).

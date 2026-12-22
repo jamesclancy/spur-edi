@@ -26,17 +26,21 @@ The console is a Next.js 16 App Router app that talks only to the GraphQL API. I
 | Outbound | `/outbound` | Files sent, acknowledgement state | Resend, resend to another channel | Viewer (resend: Operator) |
 | Trace | `/trace/[artifactId]` | Lineage graph from inbound bytes to outbound files, with event timeline | Open any node | Viewer |
 | Runs | `/runs` | Runs with counts and duration | Run route now | Viewer (run: Operator) |
-| Partners | `/config/partners` | Partners, identifiers, groups, envelope profiles, ack SLA | CRUD | Developer |
-| Channels | `/config/channels` | Endpoints by type | CRUD, set secret, test connection, show egress IPs | Developer (secrets: Admin) |
-| Routes | `/config/routes` | Inbound legs, outbound legs, merge policy, schedule | CRUD, dry run with a sample file | Developer |
-| Translations | `/config/translations` | Translation rules | CRUD, which-rule-fires tester | Developer |
-| Grammars | `/config/grammars` | Packs and tenant grammars | YAML editor with schema validation, tree preview, parse sample, publish | Developer |
-| Mapping studio | `/config/mappings/[id]` | Write and test mappings | Monaco with SDK and grammar types, test cases, run tests, diff to published, history, publish | Developer |
-| Code lists | `/config/code-lists` | Lookup tables | Grid edit, CSV import and export | Developer |
+| Partners | `/config/partners`, `/config/partners/[id]` | Partners, identifiers, groups, envelope profiles, ack SLA | CRUD (Developer) | Viewer |
+| Channels | `/config/channels`, `/config/channels/[id]` | Endpoints by type | CRUD, set secret, test connection, show egress IPs | Viewer (edit: Developer; secrets: Admin) |
+| Routes | `/config/routes`, `/config/routes/[id]` | Inbound legs, outbound legs, merge policy, schedule | CRUD, dry run with a sample file (Developer) | Viewer |
+| Translations | `/config/translations`, `/config/translations/[id]` | Translation rules | CRUD, which-rule-fires tester (Developer) | Viewer |
+| Grammars | `/config/grammars`, `/config/grammars/[id]` | Packs and tenant grammars | YAML editor with schema validation, tree preview, parse sample, publish (Developer) | Viewer |
+| Mapping studio | `/config/mappings/[id]` (`?version=<n>` opens a version) | Write and test mappings | Monaco with SDK and grammar types, test cases, run tests, diff to published, history, publish (Developer) | Viewer |
+| Code lists | `/config/code-lists`, `/config/code-lists/[id]` | Lookup tables | Grid edit, CSV import and export (Developer) | Viewer |
 | Counters and state | `/config/counters` | Current values | Reset counter (Admin) | Developer |
 | Users and keys | `/admin/users`, `/admin/api-keys` | Access | Invite, change role, create and revoke keys | Admin |
 | Config bundles | `/admin/bundles` | Promotion between environments | Export, upload, preview diff, apply | Admin |
 | Audit log | `/admin/audit` | Who changed what | Filter, export | Admin |
+
+Config screens (Partners, Channels, Routes, Translations, Grammars, Mapping studio, Code lists) open for every role and appear in every role's navigation. Below Developer they are read-only: create, edit, save, parse, test, publish, secret and reset controls are hidden (REQ-WEB-004), and the API enforces every check (Q-151, Q-147).
+
+Every config item has its own path: `/config/partners/[id]`, `/config/channels/[id]`, `/config/routes/[id]`, `/config/translations/[id]` (translation rules), `/config/code-lists/[id]`, `/config/grammars/[id]` and `/config/mappings/[id]`. The command palette (REQ-WEB-010), Trace node details and every other cross-screen link use these paths; a mapping version links to `/config/mappings/[mappingId]?version=<n>` (Q-140, Q-143, CR-020).
 
 ## Mapping studio behaviour
 
