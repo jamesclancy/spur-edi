@@ -3,3 +3,4 @@ next-env.d.ts
 src/gql/
 test-results/
 playwright-report/
+src/generated/

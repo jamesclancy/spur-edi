@@ -6,7 +6,7 @@ import {
   type SortingState,
   useReactTable,
 } from '@tanstack/react-table';
-import { type FormEvent, useId } from 'react';
+import { type FormEvent, type ReactNode, useId } from 'react';
 import { cn } from './cn.ts';
 import { Button, focusRing, Input } from './primitives.tsx';
 import { readTableState, writeTableState } from './table-state.ts';
@@ -20,7 +20,10 @@ export interface DataTableProps<T> {
   searchParams: URLSearchParams;
   /** Called with the new params; the page navigates, and the server fetches that page. */
   onSearchParamsChange: (next: URLSearchParams) => void;
-  filters?: { id: string; label: string }[];
+  /** URL-backed filters; with `options` a filter is a select, otherwise a text input. */
+  filters?: { id: string; label: string; options?: { value: string; label: string }[] }[];
+  /** Controls above the table, such as a create button. */
+  toolbar?: ReactNode;
 }
 
 /** Server-paginated table whose sort, filters and cursor live in the URL (REQ-WEB-005). */
@@ -33,6 +36,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     searchParams,
     onSearchParamsChange,
     filters = [],
+    toolbar,
   } = props;
   const formId = useId();
   const state = readTableState(
@@ -61,16 +65,36 @@ export function DataTable<T>(props: DataTableProps<T>) {
   };
   return (
     <div className="flex flex-col gap-3">
+      {toolbar && <div className="flex flex-wrap gap-2">{toolbar}</div>}
       {filters.length > 0 && (
         <form id={formId} onSubmit={applyFilters} className="flex flex-wrap items-end gap-2">
           {filters.map((f) => (
             <div key={`${f.id}:${state.filters[f.id] ?? ''}`} className="flex flex-col text-sm">
               <label htmlFor={`${formId}-${f.id}`}>{f.label}</label>
-              <Input
-                id={`${formId}-${f.id}`}
-                name={f.id}
-                defaultValue={state.filters[f.id] ?? ''}
-              />
+              {f.options ? (
+                <select
+                  id={`${formId}-${f.id}`}
+                  name={f.id}
+                  defaultValue={state.filters[f.id] ?? ''}
+                  className={cn(
+                    'rounded-md border border-border bg-surface px-2 py-1 text-sm text-fg',
+                    focusRing,
+                  )}
+                >
+                  <option value="">Any</option>
+                  {f.options.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <Input
+                  id={`${formId}-${f.id}`}
+                  name={f.id}
+                  defaultValue={state.filters[f.id] ?? ''}
+                />
+              )}
             </div>
           ))}
           <Button type="submit" variant="secondary">

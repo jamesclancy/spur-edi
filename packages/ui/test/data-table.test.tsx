@@ -93,6 +93,37 @@ describe('REQ-WEB-005 DataTable URL state', () => {
     expect(next.toString()).toBe('');
   });
 
+  it('REQ-WEB-005 a filter with options is a select whose choice goes in the URL', async () => {
+    const onChange = vi.fn();
+    render(
+      <DataTable<Row>
+        caption="Partners"
+        columns={columns}
+        rows={rows}
+        pageInfo={{ hasNextPage: false }}
+        searchParams={new URLSearchParams('active=true')}
+        onSearchParamsChange={onChange}
+        filters={[
+          {
+            id: 'active',
+            label: 'Active',
+            options: [
+              { value: 'true', label: 'Active' },
+              { value: 'false', label: 'Inactive' },
+            ],
+          },
+        ]}
+        toolbar={<button type="button">New partner</button>}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'New partner' })).toBeDefined();
+    const select = screen.getByRole('combobox', { name: 'Active' }) as HTMLSelectElement;
+    expect(select.value).toBe('true');
+    await userEvent.selectOptions(select, 'false');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+    expect(last(onChange)).toBe('active=false');
+  });
+
   it('REQ-WEB-005 an empty page says so', () => {
     render(
       <DataTable<Row>

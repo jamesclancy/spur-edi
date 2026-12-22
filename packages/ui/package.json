@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Spur design system: tokens, themes, accessible primitives, DataTable, Time and RoleGate.",
+  "description": "Spur design system: tokens, themes, accessible primitives, DataTable, Time and RoleGate, SchemaForm.",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -25,6 +25,7 @@
     "@tanstack/react-table": "catalog:",
     "clsx": "catalog:",
     "radix-ui": "catalog:",
+    "react-hook-form": "catalog:",
     "tailwind-merge": "catalog:"
   },
   "peerDependencies": {

@@ -201,6 +201,9 @@ catalogs:
     react-dom:
       specifier: 19.2.9
       version: 19.2.9
+    react-hook-form:
+      specifier: 7.94.0
+      version: 7.94.0
     saxes:
       specifier: 6.0.0
       version: 6.0.0
@@ -395,6 +398,9 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.2.9(react@19.2.9)
+      react-hook-form:
+        specifier: 'catalog:'
+        version: 7.94.0(@types/react@19.2.18)(react@19.2.9)
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
@@ -420,6 +426,9 @@ importers:
       '@spur/api':
         specifier: workspace:*
         version: link:../api
+      '@spur/channels':
+        specifier: workspace:*
+        version: link:../../packages/channels
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
@@ -1046,6 +1055,9 @@ importers:
       radix-ui:
         specifier: 'catalog:'
         version: 1.9.1(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      react-hook-form:
+        specifier: 'catalog:'
+        version: 7.94.0(@types/react@19.2.18)(react@19.2.9)
       tailwind-merge:
         specifier: 'catalog:'
         version: 3.7.3
@@ -5370,6 +5382,16 @@ packages:
     resolution: {integrity: sha512-YceU74W21fXEHszKBLj16MY0CmvpFKOs60iVrIyW/cCgOPsZJNaB6GVJEtIUqt6AG6EjzKLui5lPRrxAeS328Q==}
     peerDependencies:
       react: ^19.2.9
+
+  react-hook-form@7.94.0:
+    resolution: {integrity: sha512-ebG11u+E3Lu652Gvm5aoX6UjUnbXttjXfdUWMPYnrw8qzEnYHvicgruSyX0ITOxhKABm6Mzaswbe568ZUzDvEA==}
+    engines: {node: '>=18.0.0'}
+    peerDependencies:
+      '@types/react': '*'
+      react: ^16.8.0 || ^17 || ^18 || ^19
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
 
   react-is@17.0.2:
     resolution: {integrity: sha512-w2GsyukL62IJnlaff/nRegPQR94C/XXamvMWmSHRJ4y7Ts/4ocGRmTHvOs8PSE6pB3dWOrD/nueuU5sduBsQ4w==}
@@ -10206,6 +10228,12 @@ snapshots:
     dependencies:
       react: 19.2.9
       scheduler: 0.27.0
+
+  react-hook-form@7.94.0(@types/react@19.2.18)(react@19.2.9):
+    dependencies:
+      react: 19.2.9
+    optionalDependencies:
+      '@types/react': 19.2.18
 
   react-is@17.0.2: {}
 

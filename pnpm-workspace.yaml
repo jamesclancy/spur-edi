@@ -75,6 +75,8 @@ catalog:
   radix-ui: 1.9.1
   react: 19.2.9
   react-dom: 19.2.9
+  # ADR-009 UI kit: forms in packages/ui SchemaForm (WP-509).
+  react-hook-form: 7.94.0
   saxes: 6.0.0
   ssh2: 1.17.0
   ssh2-sftp-client: 13.0.1
