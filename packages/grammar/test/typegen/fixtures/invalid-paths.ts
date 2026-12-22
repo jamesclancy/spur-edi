@@ -1,5 +1,5 @@
 // AC2 (REQ-GRM-013, section 18 minimum): wrong paths and fields fail type-checking. Compiled
-// against types generated from edifact/ORDERS_D96A and the section 10 output grammar.
+// against types generated from the sample grammars edifact/ORDERS_D96A and json/acme_order_v1.
 import { defineMapping } from '@spur/mapping-sdk';
 
 export default defineMapping({
@@ -18,6 +18,8 @@ export default defineMapping({
     node?.get('9999');
     // @ts-expect-error output paths follow the `to` grammar
     out.add('invoice/lines');
+    // @ts-expect-error `order` is not a path of the json/acme_order_v1 sample (Q-233)
+    out.set('order', { number: 'PO-1' });
     // @ts-expect-error C186 does not repeat, so it takes no index
     node?.get('C186[1].6063');
 

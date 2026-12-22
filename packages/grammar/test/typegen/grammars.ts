@@ -17,48 +17,6 @@ export const ordersSample = sample('edifact/ORDERS_D96A.sample.yaml');
 /** packages/grammar-packs/samples/json/acme_order_v1.sample.json */
 export const acmeJsonSample = sample('json/acme_order_v1.sample.json');
 
-/**
- * SPEC-Q-233: the section 10 example writes `order` and `order/lines`, which the sample
- * `json/acme_order_v1` (`header`, `lines/line`) does not have. This test grammar has the
- * example's output shape under the same message type, so the example compiles verbatim.
- */
-export const acmeJsonSection10: GrammarDocument = {
-  grammar: 1,
-  editype: 'json',
-  messageType: 'acme_order_v1',
-  version: 1,
-  title: 'ACME order (section 10 example shape)',
-  syntax: { charset: 'UTF-8' },
-  structure: [
-    {
-      group: 'order',
-      min: 1,
-      max: 1,
-      children: [
-        { record: 'order', min: 1, max: 1 },
-        { record: 'lines', max: 9999 },
-      ],
-    },
-  ],
-  records: {
-    order: {
-      fields: [
-        { id: 'number', type: 'AN', max: 35 },
-        { id: 'buyer', type: 'AN', max: 35 },
-        { id: 'date', type: 'DT', format: 'CCYY-MM-DD' },
-      ],
-    },
-    lines: {
-      fields: [
-        { id: 'line', type: 'AN', max: 6 },
-        { id: 'gtin', type: 'AN', max: 35 },
-        { id: 'qty', type: 'R', max: 15 },
-        { id: 'uom', type: 'AN', max: 3 },
-      ],
-    },
-  },
-};
-
 /** Relative paths from nested groups, and a repeating composite (C516 repeats). */
 export const invoicTest: GrammarDocument = {
   grammar: 1,
@@ -133,7 +91,6 @@ const resolve = (docs: GrammarDocument[], top: GrammarDocument): ResolvedGrammar
 export const orders = resolve([ordersSample], ordersSample);
 export const ordersAcme = resolve([ordersSample, ordersAcmeOverlay], ordersAcmeOverlay);
 export const acmeJson = resolve([acmeJsonSample], acmeJsonSample);
-export const acmeJson10 = resolve([acmeJsonSection10], acmeJsonSection10);
 export const invoic = resolve([invoicTest], invoicTest);
 
 /** D.96A code lists the ORDERS sample uses (REQ-GRM-016), from packages/grammar-packs. */

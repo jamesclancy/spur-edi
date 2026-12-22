@@ -13,6 +13,16 @@ const libModules = {
 };
 
 describe('AC1 section 10 example', () => {
+  it('REQ-SCR-001 WP-527 AC1 the fixture is the section 10 example copied exactly', () => {
+    const spec = readFileSync(
+      new URL('../../../../specs/sections/10-mapping-scripts.md', import.meta.url),
+      'utf8',
+    );
+    const example = /^## Example\n\n```ts\n([\s\S]*?)^```$/m.exec(spec)?.[1];
+    expect(example).toBeDefined();
+    expect(orders).toBe(example);
+  });
+
   it('REQ-SCR-001 compiles the section 10 example to one script plus a source map', async () => {
     const result = await compileOk({ entry: { path: 'orders-to-json.ts', source: orders } });
     expect(result.compiledJs).toMatch(/^var __spurMapping = \(\(\) => \{/);
