@@ -74,3 +74,90 @@ The compiled script is a classic script (not a module) with no runtime requireme
 File names in diagnostics and source maps are the entry `path` and the `@lib/<name>` specifiers.
 Lines and columns, in diagnostics and in mapped locations, are 1-based; columns count UTF-16 code
 units (as JavaScript strings and Monaco do), not bytes or code points.
+
+## Running scripts
+
+```ts
+import { createQuickJsRuntime } from '@spur/script-runtime';
+
+const runtime = createQuickJsRuntime({ timer, prelude }); // both optional
+const session = await runtime.open(limits); // one per translate job
+const result = await session.run(bundle, input, host); // one fresh context per document
+await session.close();
+```
+
+- `open` validates `ScriptLimits` with Zod (`CONFIG_INVALID`) and creates one QuickJS runtime with
+  `memoryBytes` and `stackBytes`. The WASM binary is compiled once per process; each session gets
+  its own instance of it (about 1 ms). Runs on a session are serialised.
+- `run` validates the bundle and input (`CONFIG_INVALID`), creates a context and evaluates, in
+  order: the bootstrap (fixed `Date`, seeded `Math.random`), the bridge `__spurHost`, the prelude,
+  the seal, the bundle (`mapping.js`, by the ABI above), then the prelude's entry with the input as
+  JSON. The context is disposed after every run. `run` after `close` throws `INTERNAL`.
+- The context has the ECMAScript built-ins and the SDK binding only: no `fetch`, timers,
+  `process`, `require`, `console`, `WebAssembly` or environment (REQ-SCR-004).
+
+### Limits and outcomes
+
+| Breach | Outcome |
+| --- | --- |
+| CPU past `cpuMillis` (interrupt handler) | `MAPPING_TIMEOUT` |
+| Memory past `memoryBytes`; stack past `stackBytes` or the host thread's stack (Q-235) | `MAPPING_MEMORY` |
+| `outputs` plus `emitted` over `maxOutputDocuments`; more than `maxStateWrites` state writes; `ctx.chain` at `chainDepth === maxChainDepth` | `MAPPING_LIMIT` (Q-228) |
+| A counter allocation or state write in a hook bundle (REQ-SCR-012, Q-232) | `MAPPING_ERROR` |
+| An uncaught error | `MAPPING_ERROR`, or `FIELD_MISSING` / `MAPPING_LIMIT` when the SDK set that `code`; `location` from the source map |
+| Prelude output that is not JSON, fails the Zod schema or fails `parseTree` (REQ-CON-003) | `MAPPING_ERROR` |
+
+- The CPU budget reads the injected `timer` (default `performance.now()`). Time spent awaiting
+  async host reads (counters, state) is not charged. A runaway loop is stopped within about
+  250 ms of `cpuMillis` (the tolerance the contract suite uses).
+- Bridge breaches (state writes, hook writes) are fatal: the run is interrupted even if the
+  script catches the error.
+- Side effects are returned only for `ok` and `skip`; every other outcome returns
+  `{ counters: [], state: [] }` (REQ-SCR-006). Logs are returned for every outcome.
+- Logs keep at most `MAX_LOG_ENTRIES` (1,000) entries and `MAX_LOG_BYTES` (1 MB of message and
+  data JSON) per document; later entries are dropped and one warning entry gives the count (Q-228).
+  Kept entries also go to `ScriptHost.log`.
+- A host stack overflow inside the WASM drops the session's instance; the next run starts a new
+  one (Q-235).
+
+### Host bridge
+
+`__spurHost` is frozen and non-writable. Its functions take and return primitives only; objects
+are refused with a `TypeError`, and every argument is validated with Zod on the host side.
+
+| Function | Host side |
+| --- | --- |
+| `lookup(list, key, column?)`, `reverse(list, value, column?)` | `host.codes` |
+| `now()` | `host.now()` |
+| `log(level, message, dataJson?)` | capped, then `host.log` |
+| `counterNext(key)` (async) | `host.counters.allocation`, else `host.counters.read` plus one per call; buffered as a `CounterCall` |
+| `stateGet(ns, key)` (async) | `host.state.get`, overlaid with this document's writes; JSON text or null |
+| `stateSet(ns, key, json, ttlSeconds?)`, `stateDelete(ns, key)` (async) | buffered as a `StateWrite` with `expectVersion` from `host.state.get`; values at most 64 KB |
+
+Async functions are bridged through asyncify, so the SDK calls stay synchronous for the mapping.
+
+### The prelude slot
+
+The prelude is the in-sandbox SDK runtime (WP-203 supplies the real one; until then the default is
+`MINIMAL_PRELUDE`, a small subset of `Doc`, `DocNode` and `MapContext` without qualifiers, `fmt`
+or counter resets). It is a classic script that:
+
+1. Reads the bridge from `globalThis.__spurHost`.
+2. Sets `globalThis.__spurSdk` to the SDK binding (`{ defineMapping }`, see the ABI).
+3. Sets `globalThis.__spurPrelude = { run(mapping, inputJson) }`. The host captures `run` before
+   the bundle is evaluated, so the bundle cannot replace it.
+
+`run` is called once with the bundle's `__spurMapping.default` (checked to have a `map` function)
+and the input as JSON text:
+
+```ts
+{ document: ScriptDocument, context: ScriptContextData, chainDepth: number,
+  limits: { maxOutputDocuments: number, maxChainDepth: number }, kind: 'mapping' | 'hook' }
+```
+
+It returns JSON text of
+`{ outcome: { kind: 'ok' } | { kind: 'skip', reason } | { kind: 'fail', tenantCode, message },
+outputs, emitted, chained, businessRef? }`, with documents shaped like `ScriptOutputDocument` and
+`ScriptChainedDocument`. Anything else it throws is an uncaught error; set `code` to
+`FIELD_MISSING` or `MAPPING_LIMIT` for those outcomes. The host re-checks every limit and every
+tree, so a prelude may stop early but never has to be trusted.
