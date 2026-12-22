@@ -24,6 +24,7 @@ import {
   codeListCsv,
   codeListFormSchema,
   codeListFormValues,
+  ENTRY_GONE_MESSAGE,
   ENTRY_PAGE_SIZE,
   type EntryChange,
   entryFormSchema,
@@ -31,6 +32,7 @@ import {
   entryFromForm,
   entryValues,
   loadAllEntries,
+  MAX_ROW_SAVE_ENTRIES,
 } from '../../lib/code-lists';
 import { formErrors } from '../../lib/config-forms';
 import { configItemHref } from '../../lib/config-paths';
@@ -147,7 +149,7 @@ type EntryDialog =
 /** Every entry of the list, read page by page with the largest page size. */
 function useAllEntries(listId: string) {
   const { send } = useConfigClient();
-  return async () => {
+  return async (options: { maxEntries?: number } = {}) => {
     const found: { list?: CodeListRow } = {};
     const entries = await loadAllEntries(async (after) => {
       const data = await send(ConfigCodeListQuery, {
@@ -161,8 +163,9 @@ function useAllEntries(listId: string) {
       return {
         entries: edges.map(({ node }) => ({ key: node.key, values: entryValues(node.values) })),
         pageInfo,
+        updatedAt: data.codeList.updatedAt,
       };
-    });
+    }, options);
     if (!found.list) throw new Error('The code list no longer exists.');
     return { list: found.list, entries };
   };
@@ -265,21 +268,31 @@ function useSaveEntries(listId: string) {
   const { send, done } = useConfigClient();
   const loadAll = useAllEntries(listId);
   return async (change: EntryChange): Promise<FormUserError[]> => {
-    const { list, entries } = await loadAll();
-    const next = applyEntryChange(entries, change);
-    if ('error' in next) return [{ field: ['key'], code: 'CONFIG_INVALID', message: next.error }];
-    const result = await send(UpsertCodeListMutation, {
-      input: {
-        id: list.id,
-        code: list.code,
-        name: list.name,
-        columns: list.columns,
-        entries: next.entries,
-      },
-    });
-    const errors = formErrors(result.upsertCodeList.errors);
-    if (errors.length === 0) done();
-    return errors;
+    try {
+      const { list, entries } = await loadAll({ maxEntries: MAX_ROW_SAVE_ENTRIES });
+      const next = applyEntryChange(entries, change);
+      if ('error' in next) {
+        // Only a duplicate key belongs to the key field; a vanished entry concerns the whole form.
+        const field = next.error === ENTRY_GONE_MESSAGE ? null : ['key'];
+        return [{ field, code: 'CONFIG_INVALID', message: next.error }];
+      }
+      const result = await send(UpsertCodeListMutation, {
+        input: {
+          id: list.id,
+          code: list.code,
+          name: list.name,
+          columns: list.columns,
+          entries: next.entries,
+        },
+      });
+      const errors = formErrors(result.upsertCodeList.errors);
+      if (errors.length === 0) done();
+      return errors;
+    } catch (error) {
+      // A failed or inconsistent read sends nothing; the reason is shown on the form.
+      const message = error instanceof Error ? error.message : 'The code list could not be read.';
+      return [{ field: null, code: 'INTERNAL', message: `Nothing was saved. ${message}` }];
+    }
   };
 }
 
@@ -389,8 +402,12 @@ function ExportCsv({ list }: { list: CodeListRow }) {
       </Button>
       <span role="status" className="text-sm">
         {state === 'running' && 'Exporting…'}
-        {typeof state === 'object' && <span className="text-danger">{state.error}</span>}
       </span>
+      {typeof state === 'object' && (
+        <span role="alert" className="text-sm text-danger">
+          Nothing was exported. {state.error}
+        </span>
+      )}
     </span>
   );
 }

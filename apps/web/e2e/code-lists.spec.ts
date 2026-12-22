@@ -132,7 +132,8 @@ test('REQ-CL-001 code list csv export holds every entry', async ({ page }) => {
   expect(file.suggestedFilename()).toBe('UOM.csv');
   const lines = readFileSync(String(await file.path()), 'utf8').split('\r\n');
   expect(lines[0]).toBe('key,x12,edifact');
-  expect(lines).toEqual(expect.arrayContaining(['EA,EA,PCE', 'KG,KG,KGM', 'LB,LB,LBR']));
+  // Exactly the mock's UOM entries: the header, one row per entry, and the final CRLF.
+  expect(lines.slice(1)).toEqual(['EA,EA,PCE', 'KG,KG,KGM', 'LB,LB,LBR', '']);
 });
 
 test('REQ-WEB-004 AC10 AC12 a viewer sees code lists and a code list read-only', async ({
