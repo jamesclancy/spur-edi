@@ -183,6 +183,7 @@ type DryRun = DryRunResult['dryRunRoute'];
 export function DryRunPanel({ route }: { route: RouteRow }) {
   const { send } = useConfigClient();
   const id = useId();
+  const [fileError, setFileError] = useState<string | null>(null);
   const run = useMutation({
     mutationFn: async (file: File): Promise<DryRun> => {
       const uploadKey = await stageUpload({
@@ -199,7 +200,10 @@ export function DryRunPanel({ route }: { route: RouteRow }) {
     event.preventDefault();
     const input = event.currentTarget.elements.namedItem('sample') as HTMLInputElement | null;
     const file = input?.files?.[0];
-    if (file && file.size > 0) run.mutate(file);
+    if (!file) return setFileError('Choose a sample file first.');
+    if (file.size === 0) return setFileError(`${file.name} is empty; choose a file with content.`);
+    setFileError(null);
+    run.mutate(file);
   };
   const result = run.data;
   return (
@@ -213,6 +217,7 @@ export function DryRunPanel({ route }: { route: RouteRow }) {
           {run.isPending ? 'Running…' : 'Upload and dry run'}
         </Button>
       </form>
+      {fileError && <p role="alert">{fileError}</p>}
       {run.isError && <p role="alert">The dry run failed: {run.error.message}</p>}
       <div aria-live="polite">{result && <DryRunReport result={result} />}</div>
     </section>

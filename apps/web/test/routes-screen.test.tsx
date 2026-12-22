@@ -187,6 +187,23 @@ describe('Routes (AC4, AC6)', () => {
     });
   });
 
+  it('REQ-API-005 dry run with no file or an empty file says so and uploads nothing', async () => {
+    wrap('DEVELOPER', <RoutesScreen routes={[route]} choices={choices} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Dry run GLOBEX-ORDERS' }));
+    await user.click(screen.getByRole('button', { name: 'Upload and dry run' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Choose a sample file first.');
+    await user.upload(screen.getByLabelText('Sample file'), new File([], 'empty.edi'));
+    await user.click(screen.getByRole('button', { name: 'Upload and dry run' }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe(
+        'empty.edi is empty; choose a file with content.',
+      ),
+    );
+    expect(calls).toEqual([]);
+    expect(puts).toEqual([]);
+  });
+
   it('REQ-API-004 a route UserError shows on the leg field it names', async () => {
     responses.UpsertRoute = {
       upsertRoute: {
