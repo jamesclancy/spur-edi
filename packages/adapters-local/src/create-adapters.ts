@@ -1,5 +1,6 @@
 import { SpurError } from '@spur/domain';
 import type { AdapterSet, Runtime } from '@spur/ports';
+import { createQuickJsRuntime } from '@spur/script-runtime';
 import { z } from 'zod';
 import { FolderBlobStore } from './blob-folder.ts';
 import { MemoryBlobStore } from './blob-memory.ts';
@@ -14,11 +15,8 @@ import { EnvFileSecretStore, MemorySecretStore } from './secrets.ts';
 import { StaticTokenVerifier, staticTokensSchema } from './token-static.ts';
 import { createMemoryTrackingStore } from './tracking-memory.ts';
 
-/** Ports that later work packages add adapters for. */
-export type DeferredPort = 'scripts';
-
-/** Every port this package covers (REQ-ARC-002). */
-export type LocalAdapterSet = Omit<AdapterSet, DeferredPort>;
+/** Every port (REQ-ARC-002); `memory` builds all of them. */
+export type LocalAdapterSet = AdapterSet;
 
 const positiveInt = z.coerce.number().int().positive();
 
@@ -62,15 +60,14 @@ const MISSING: Record<Exclude<Runtime, 'memory'>, string[]> = {
   local: [
     'TrackingStore on DynamoDB Local (adapters-aws, wiring with WP-313)',
     'SearchIndex for the OpenSearch container (OpenSearchIndex in adapters-aws, not wired here)',
-    'ScriptRuntime (WP-202)',
     'BlobStore and JobQueue for the local S3 and SQS containers (WP-313)',
   ],
   aws: ['every AWS adapter (WP-604)'],
 };
 
 /**
- * Builds the adapter set for `runtime` (REQ-ARC-002). `memory` is complete for the ports this
- * package covers. `local` and `aws` throw SpurError naming each missing adapter until the work
+ * Builds the adapter set for `runtime` (REQ-ARC-002). `memory` is complete; its `scripts` port is
+ * the QuickJS sandbox (WP-202). `local` and `aws` throw SpurError naming each missing adapter until the work
  * packages that add them land.
  */
 export function createAdapters(
@@ -118,5 +115,6 @@ export function createAdapters(
     clock,
     mailer: new MemoryMailer(),
     tokens: new StaticTokenVerifier(config.SPUR_STATIC_TOKENS),
+    scripts: createQuickJsRuntime(),
   };
 }
