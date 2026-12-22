@@ -2,6 +2,7 @@
 import { Button, RoleGate, useCan } from '@spur/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import type { GrammarEditorQuery as GrammarEditorResult, GrammarInput } from '../../gql/graphql';
@@ -25,6 +26,7 @@ import { clientQuery } from '../client-graphql';
 import { useTenant } from '../providers';
 import { GrammarTree } from './grammar-tree';
 import { type ParseIssue, ParseSample } from './parse-sample';
+import { type PublishedGrammar, PublishGrammar } from './publish-grammar';
 
 // Monaco touches `window`, so it loads in the browser only.
 const YamlEditor = dynamic(() => import('./yaml-editor'), {
@@ -64,10 +66,12 @@ function Loaded({ grammar }: { grammar: Grammar }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const canEdit = useCan('editGrammar');
+  const canPublish = useCan('publish');
   // Shared packs and published versions open read-only for everyone (WP-510 AC7).
   const draft = !grammar.shared && grammar.status === 'DRAFT';
   const editable = draft && canEdit;
   const [text, setText] = useState(() => toYaml(grammar.body));
+  const [savedText, setSavedText] = useState(text);
   const [serverMarkers, setServerMarkers] = useState<EditorMarker[]>([]);
   const [serverErrors, setServerErrors] = useState<UserErrorLike[]>([]);
   const [saved, setSaved] = useState(false);
@@ -110,6 +114,7 @@ function Loaded({ grammar }: { grammar: Grammar }) {
     setServerMarkers(userErrorMarkers(text, errors));
     if (errors.length === 0) {
       setSaved(true);
+      setSavedText(text);
       await queryClient.invalidateQueries({ queryKey: ['grammars', tenant] });
     }
   };
@@ -137,6 +142,27 @@ function Loaded({ grammar }: { grammar: Grammar }) {
     const created = result.saveGrammarDraft.grammar;
     setServerErrors(result.saveGrammarDraft.errors);
     if (created) router.push(`/t/${tenant}/config/grammars/${created.id}`);
+  };
+
+  /** After publishing, the cached grammar becomes the published version, so the editor locks. */
+  const onPublished = async (published: PublishedGrammar) => {
+    if (published.id !== grammar.id) {
+      router.push(`/t/${tenant}/config/grammars/${published.id}`);
+      return;
+    }
+    const body = parseGrammarYaml(savedText);
+    queryClient.setQueryData<GrammarEditorResult>(['grammar', tenant, grammar.id], (old) =>
+      old?.grammar
+        ? {
+            grammar: {
+              ...old.grammar,
+              ...published,
+              ...(body.ok ? { body: body.value } : {}),
+            },
+          }
+        : old,
+    );
+    await queryClient.invalidateQueries({ queryKey: ['grammars', tenant] });
   };
 
   const onSelectIssue = (issue: ParseIssue) => {
@@ -174,6 +200,9 @@ function Loaded({ grammar }: { grammar: Grammar }) {
             Save draft
           </Button>
         )}
+        {editable && canPublish && (
+          <PublishGrammar grammar={grammar} dirty={text !== savedText} onPublished={onPublished} />
+        )}
         {!grammar.shared && grammar.status === 'PUBLISHED' && (
           <RoleGate capability="editGrammar">
             <Button variant="secondary" onClick={() => onDerive('draft')} disabled={save.isPending}>
@@ -192,6 +221,12 @@ function Loaded({ grammar }: { grammar: Grammar }) {
             </Button>
           </RoleGate>
         )}
+        <Link
+          href={`/t/${tenant}/config/grammars/${grammar.id}/reference`}
+          className="self-center text-sm underline"
+        >
+          Reference page
+        </Link>
       </div>
       <div aria-live="polite" className="mt-2 text-sm">
         {saved && <p>Draft saved.</p>}
