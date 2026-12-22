@@ -1,25 +1,29 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { newId, type Role } from '@spur/domain';
+import { ROLES, type Role } from '@spur/domain';
 import { z } from 'zod';
-import { builder } from '../builder.ts';
-import { tenantIdOf } from '../context.ts';
+import { decodeCursor, encodeCursor, keysetConnection } from '../admin-helpers.ts';
+import { builder, hasRole, type SpurContext } from '../builder.ts';
+import { BUNDLE_DOWNLOAD_TTL_SECONDS, bundleDownloadAudit } from '../bundles.ts';
+import { apiError } from '../errors.ts';
 import type {
   ApiKeyRec,
   AuditEventRec,
   ConfigBundleRec,
+  ConfigChangeRec,
+  ConfigDiffRec,
   MembershipRec,
   TenantRec,
   UserRec,
 } from '../records.ts';
-import { userOrNull } from '../sources/index.ts';
+import { type RecordAudit, userOrNull } from '../sources/index.ts';
 import {
   connectionOf,
+  DEFAULT_PAGE_SIZE,
   DeletePayload,
   done,
   failed,
-  mustGet,
+  idSchema,
+  MAX_PAGE_SIZE,
   notFound,
-  page,
   pageArgs,
   payloadOf,
   RoleEnum,
@@ -28,7 +32,7 @@ import {
   validate,
   vocabEnum,
 } from './common.ts';
-import { presign, RunPayload, startRun } from './runs.ts';
+import { RunPayload } from './runs.ts';
 
 const throwNotFound = (what: string, id: string): never => {
   throw notFound(what, id);
@@ -153,7 +157,12 @@ const ConfigBundle = builder.objectRef<ConfigBundleRec>('ConfigBundle').implemen
     createdAt: t.expose('createdAt', { type: 'DateTime' }),
     downloadUrl: t.string({
       authScopes: { admin: true },
-      resolve: (b, _, ctx) => presign(ctx, `bundles/${b.id}`).url,
+      // Presigned for 300 seconds; every call is audited (REQ-API-005, REQ-SEC-008).
+      resolve: async (b, _, ctx) => {
+        const url = await ctx.sources.bundles.downloadUrl(b, BUNDLE_DOWNLOAD_TTL_SECONDS);
+        await ctx.audit.record(bundleDownloadAudit(b));
+        return url;
+      },
     }),
   }),
 });
@@ -171,14 +180,7 @@ const ConfigScopeInput = builder.inputType('ConfigScopeInput', {
   }),
 });
 
-interface ConfigChangeShape {
-  entityType: string;
-  code: string;
-  action: 'create' | 'update' | 'delete';
-  before: unknown;
-  after: unknown;
-}
-const ConfigChange = builder.objectRef<ConfigChangeShape>('ConfigChange').implement({
+const ConfigChange = builder.objectRef<ConfigChangeRec>('ConfigChange').implement({
   fields: (t) => ({
     entityType: t.exposeString('entityType'),
     code: t.exposeString('code'),
@@ -188,32 +190,38 @@ const ConfigChange = builder.objectRef<ConfigChangeShape>('ConfigChange').implem
   }),
 });
 
-const ConfigDiff = builder
-  .objectRef<{ diffHash: string; changes: ConfigChangeShape[] }>('ConfigDiff')
-  .implement({
-    fields: (t) => ({
-      diffHash: t.exposeString('diffHash'),
-      changes: t.expose('changes', { type: [ConfigChange] }),
-    }),
-  });
+const ConfigDiff = builder.objectRef<ConfigDiffRec>('ConfigDiff').implement({
+  fields: (t) => ({
+    diffHash: t.exposeString('diffHash'),
+    changes: t.expose('changes', { type: [ConfigChange] }),
+  }),
+});
 
 const MembershipPayload = payloadOf('MembershipPayload', 'membership', Membership);
 const ConfigBundlePayload = payloadOf('ConfigBundlePayload', 'bundle', ConfigBundle);
 
-/** The stub's import preview: the same fixed change for every upload key. */
-export function previewImport(uploadKey: string) {
-  const changes: ConfigChangeShape[] = [
-    {
-      entityType: 'partner',
-      code: 'IMPORTED',
-      action: 'create',
-      before: null,
-      after: { uploadKey },
-    },
-  ];
-  const diffHash = createHash('sha256').update(JSON.stringify(changes)).digest('hex');
-  return { diffHash, changes };
-}
+const scopeIds = z
+  .array(idSchema)
+  .nullish()
+  .transform((ids) => [...new Set(ids ?? [])]);
+/** `ConfigScopeInput`: `all`, or at least one id; lists are UUIDs, deduplicated. */
+const exportScopeInput = z
+  .object({
+    all: z
+      .boolean()
+      .nullish()
+      .transform((all) => all === true),
+    partnerIds: scopeIds,
+    channelIds: scopeIds,
+    routeIds: scopeIds,
+    ruleIds: scopeIds,
+    grammarIds: scopeIds,
+    mappingIds: scopeIds,
+    codeListIds: scopeIds,
+  })
+  .refine((s) => s.all || Object.values(s).some((v) => Array.isArray(v) && v.length > 0), {
+    error: 'Choose all or at least one entity',
+  });
 
 const emailSchema = z.email();
 const uploadKeyError = (key: string): UserErrorShape[] =>
@@ -233,17 +241,22 @@ builder.queryFields((t) => ({
     authScopes: { admin: true },
     type: connectionOf(AuditEvent),
     args: { filter: t.arg({ type: AuditFilter }), ...pageArgs() },
-    resolve: (_, { filter: f, ...args }, ctx) => {
-      const rows = ctx.data.auditEvents.filter(
-        (e) =>
-          (f?.entityType == null || e.entityType === f.entityType) &&
-          (f?.entityId == null || e.entityId === f.entityId) &&
-          (f?.actorId == null || e.actorId === f.actorId) &&
-          (f?.action == null || e.action === f.action) &&
-          (f?.from == null || e.at >= f.from) &&
-          (f?.to == null || e.at <= f.to),
+    resolve: async (_, { filter, first, after }, ctx) => {
+      const f = filter ?? {};
+      for (const field of ['entityId', 'actorId'] as const) {
+        if (f[field] != null && !idSchema.safeParse(f[field]).success) {
+          throw apiError('BAD_USER_INPUT', `${field} must be a UUID`);
+        }
+      }
+      if (f.from != null && f.to != null && f.from > f.to) {
+        throw apiError('BAD_USER_INPUT', 'from must not be after to');
+      }
+      const page = await ctx.sources.admin.auditEvents(
+        f,
+        pageSize(first),
+        after == null ? null : auditCursor(after),
       );
-      return page(args, rows);
+      return keysetConnection(page, (e) => encodeCursor([e.at, e.id]));
     },
   }),
   members: t.field({
@@ -251,21 +264,23 @@ builder.queryFields((t) => ({
     type: connectionOf(Membership),
     description: "Members of the caller's tenant.",
     args: pageArgs(),
-    resolve: (_, args, ctx) =>
-      page(
-        args,
-        ctx.world.memberships.filter((m) => m.tenantId === tenantIdOf(ctx)),
-      ),
+    resolve: async (_, { first, after }, ctx) => {
+      const page = await ctx.sources.admin.members(
+        pageSize(first),
+        after == null ? null : memberCursor(after),
+      );
+      return keysetConnection(page, (m) => encodeCursor([m.userId]));
+    },
   }),
   apiKeys: t.field({
     authScopes: { admin: true },
     type: [ApiKey],
-    resolve: (_, __, ctx) => ctx.data.apiKeys,
+    resolve: (_, __, ctx) => ctx.sources.admin.apiKeys(),
   }),
   configBundles: t.field({
     authScopes: { admin: true },
     type: [ConfigBundle],
-    resolve: (_, __, ctx) => ctx.data.configBundles,
+    resolve: (_, __, ctx) => ctx.sources.bundles.list(),
   }),
 }));
 
@@ -274,36 +289,33 @@ builder.mutationFields((t) => ({
     authScopes: { admin: true },
     type: ConfigBundlePayload,
     args: { scope: t.arg({ type: ConfigScopeInput, required: true }) },
-    resolve: (_, { scope }, ctx) => {
-      const ids = Object.entries(scope).filter(
-        ([k, v]) => k !== 'all' && Array.isArray(v) && v.length > 0,
+    resolve: async (_, { scope }, ctx) => {
+      const v = validate(exportScopeInput, scope, ['scope']);
+      if (!v.ok) return failed('bundle', v.errors);
+      const result = await ctx.sources.bundles.exportConfig(
+        v.value,
+        ctx.principal.userId,
+        auditIn(ctx),
       );
-      if (!scope.all && ids.length === 0) {
-        return failed('bundle', [
-          {
-            field: ['scope'],
-            code: 'CONFIG_INVALID',
-            message: 'Choose all or at least one entity',
-          },
-        ]);
+      if ('missing' in result) {
+        // REQ-SEC-001: an id of another tenant is reported like one that does not exist.
+        return failed(
+          'bundle',
+          result.missing.map(({ field, ids }) => ({
+            field: ['scope', field],
+            code: 'NOT_FOUND',
+            message: `Not found: ${ids.join(', ')}`,
+          })),
+        );
       }
-      const bundle: ConfigBundleRec = {
-        id: newId(ctx.clock),
-        version: ctx.data.configBundles.length + 1,
-        manifest: { formatVersion: 1, entries: [] },
-        sourceEnv: 'local',
-        createdById: ctx.principal.userId,
-        createdAt: ctx.clock.now().toISOString(),
-      };
-      ctx.data.configBundles.push(bundle);
-      return done('bundle', bundle);
+      return done('bundle', result.bundle);
     },
   }),
   previewConfigImport: t.field({
     authScopes: { admin: true },
     type: ConfigDiff,
     args: { uploadKey: t.arg.string({ required: true }) },
-    resolve: (_, { uploadKey }) => previewImport(uploadKey),
+    resolve: (_, { uploadKey }, ctx) => ctx.sources.bundles.previewImport(uploadKey),
   }),
   applyConfigImport: t.field({
     authScopes: { admin: true },
@@ -312,17 +324,20 @@ builder.mutationFields((t) => ({
       uploadKey: t.arg.string({ required: true }),
       expectedDiffHash: t.arg.string({ required: true }),
     },
-    resolve: (_, { uploadKey, expectedDiffHash }, ctx) => {
+    resolve: async (_, { uploadKey, expectedDiffHash }, ctx) => {
       const errors = uploadKeyError(uploadKey);
-      if (errors.length === 0 && previewImport(uploadKey).diffHash !== expectedDiffHash) {
-        errors.push({
-          field: ['expectedDiffHash'],
-          code: 'CONFLICT',
-          message: 'The configuration changed since the preview; preview again',
-        });
-      }
       if (errors.length > 0) return failed('run', errors);
-      return startRun(ctx, 'manual', null);
+      const result = await ctx.sources.bundles.applyImport(uploadKey, expectedDiffHash);
+      if ('stale' in result) {
+        return failed('run', [
+          {
+            field: ['expectedDiffHash'],
+            code: 'CONFLICT',
+            message: 'The configuration changed since the preview; preview again',
+          },
+        ]);
+      }
+      return done('run', result.run);
     },
   }),
   inviteUser: t.field({
@@ -332,76 +347,122 @@ builder.mutationFields((t) => ({
       email: t.arg.string({ required: true }),
       role: t.arg({ type: RoleEnum, required: true }),
     },
-    resolve: (_, { email, role }, ctx) => {
-      const v = validate(emailSchema, email, ['email']);
+    resolve: async (_, { email, role }, ctx) => {
+      const v = validate(emailSchema, email.trim(), ['email']);
       if (!v.ok) return failed('membership', v.errors);
-      let user = ctx.world.users.find((u) => u.email === v.value);
-      if (user === undefined) {
-        user = { id: newId(ctx.clock), email: v.value, name: null };
-        ctx.world.users.push(user);
+      // Q-072 (v1): only a person who has signed in once can be added; no email is sent.
+      const ids = await ctx.sources.admin.userIdsByEmail(v.value);
+      // SPEC-Q-213: app_user.email is not unique; several matches are a CONFLICT, not a guess.
+      if (ids.length !== 1) {
+        return failed('membership', [
+          ids.length === 0
+            ? {
+                field: ['email'],
+                code: 'USER_NOT_FOUND',
+                message: 'No user with this email has signed in yet; ask them to sign in first',
+              }
+            : {
+                field: ['email'],
+                code: 'CONFLICT',
+                message: 'Several users have this email; ask an operator to resolve it',
+              },
+        ]);
       }
-      return done(
-        'membership',
-        setMembership(ctx.world.memberships, tenantIdOf(ctx), user.id, role),
+      const membership = await ctx.sources.admin.setMembership(
+        ids[0] as string,
+        role,
+        { requireMember: false, action: 'inviteUser' },
+        auditIn(ctx),
       );
+      if (membership === null) throw notFound('User', ids[0] as string);
+      return done('membership', membership);
     },
   }),
   setRole: t.field({
     authScopes: { admin: true },
     type: MembershipPayload,
     args: { userId: t.arg.id({ required: true }), role: t.arg({ type: RoleEnum, required: true }) },
-    resolve: (_, { userId, role }, ctx) => {
-      mustGet(ctx.world.users, userId, 'User');
-      return done(
-        'membership',
-        setMembership(ctx.world.memberships, tenantIdOf(ctx), userId, role),
+    resolve: async (_, { userId, role }, ctx) => {
+      const membership = await ctx.sources.admin.setMembership(
+        userId,
+        role,
+        { requireMember: true, action: 'setRole' },
+        auditIn(ctx),
       );
+      // SPEC-Q-213: setRole changes an existing membership only; adding one is inviteUser.
+      if (membership === null) throw notFound('Member', userId);
+      return done('membership', membership);
     },
   }),
   createApiKey: t.field({
     authScopes: { admin: true },
     type: ApiKeySecret,
     args: { name: t.arg.string({ required: true }), scopes: t.arg.stringList({ required: true }) },
-    resolve: (_, { name, scopes }, ctx) => {
-      const v = validate(
-        z.object({
-          name: z.string().trim().min(1, 'Must not be empty'),
-          scopes: z.array(z.string().min(1)),
-        }),
-        { name, scopes },
-        [],
-      );
+    resolve: async (_, { name, scopes }, ctx) => {
+      const v = validate(apiKeyInput(ctx.principal.role), { name, scopes }, []);
       if (!v.ok) return { apiKey: null, secret: null, errors: v.errors };
-      const apiKey: ApiKeyRec = {
-        id: newId(ctx.clock),
-        ...v.value,
-        createdById: ctx.principal.userId,
-        lastUsedAt: null,
-        revokedAt: null,
-      };
-      ctx.data.apiKeys.push(apiKey);
-      return { apiKey, secret: `spur_${randomBytes(24).toString('base64url')}`, errors: [] };
+      const created = await ctx.sources.admin.createApiKey(
+        { name: v.value.name, scopes: v.value.scopes, createdById: ctx.principal.userId },
+        auditIn(ctx),
+      );
+      return { ...created, errors: [] };
     },
   }),
   revokeApiKey: t.field({
     authScopes: { admin: true },
     type: DeletePayload,
     args: { id: t.arg.id({ required: true }) },
-    resolve: (_, { id }, ctx) => {
-      const key = mustGet(ctx.data.apiKeys, id, 'ApiKey');
-      key.revokedAt ??= ctx.clock.now().toISOString();
+    resolve: async (_, { id }, ctx) => {
+      const key = await ctx.sources.admin.revokeApiKey(id, auditIn(ctx));
+      if (key === null) throw notFound('ApiKey', id);
       return { deletedId: id, errors: [] };
     },
   }),
 }));
 
-function setMembership(list: MembershipRec[], tenantId: string, userId: string, role: Role) {
-  const existing = list.find((m) => m.tenantId === tenantId && m.userId === userId);
-  if (existing) {
-    existing.role = role;
-    return existing;
-  }
-  const membership = { tenantId, userId, role };
-  list.push(membership);
-  return membership;
+/** `record` for a source: the audit row joins the source's transaction (REQ-API-008). */
+export const auditIn =
+  (ctx: SpurContext): RecordAudit =>
+  (entry, tx) =>
+    ctx.audit.record(entry, tx === undefined ? {} : { tx });
+
+const badCursor = () => apiError('BAD_USER_INPUT', 'Unknown cursor');
+const isoTime = z.iso.datetime();
+
+/**
+ * The position in an `auditEvents` cursor. Q-075 point 2: a cursor that does not hold an ISO
+ * time and a UUID is BAD_USER_INPUT, checked before any query.
+ */
+function auditCursor(after: string): { at: string; id: string } {
+  const parts = decodeCursor(after, 2);
+  const [at, id] = parts ?? [];
+  if (!isoTime.safeParse(at).success || !idSchema.safeParse(id).success) throw badCursor();
+  return { at: at as string, id: id as string };
 }
+
+/** The user id in a `members` cursor; BAD_USER_INPUT unless it is a UUID (Q-075 point 2). */
+function memberCursor(after: string): string {
+  const id = decodeCursor(after, 1)?.[0];
+  if (!idSchema.safeParse(id).success) throw badCursor();
+  return id as string;
+}
+
+/** `first` with the REQ-API-002 default of 50 and maximum of 200. */
+export const pageSize = (first: number | null | undefined) =>
+  Math.min(first ?? DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
+
+/**
+ * `createApiKey` input (Q-071): scopes are role names, at least one, none above the creator's
+ * own role.
+ */
+const apiKeyInput = (creatorRole: Role | null) =>
+  z.object({
+    name: z.string().trim().min(1, 'Must not be empty').max(200),
+    scopes: z
+      .array(z.enum(ROLES, { error: `Each scope must be one of ${ROLES.join(', ')}` }))
+      .min(1, 'Give at least one scope')
+      .transform((list) => [...new Set(list)])
+      .refine((list) => list.every((r) => hasRole(creatorRole, r)), {
+        error: 'A scope must not be above your own role',
+      }),
+  });

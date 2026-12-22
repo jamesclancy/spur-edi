@@ -1,0 +1,970 @@
+{
+  "code": "edifact_2005",
+  "name": "Date/time/period qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "2": {
+      "meaning": "Delivery date/time, requested"
+    },
+    "3": {
+      "meaning": "Invoice date/time"
+    },
+    "4": {
+      "meaning": "Order date/time"
+    },
+    "7": {
+      "meaning": "Effective date/time"
+    },
+    "8": {
+      "meaning": "Order received date/time"
+    },
+    "9": {
+      "meaning": "Processing date/time"
+    },
+    "10": {
+      "meaning": "Shipment date/time, requested"
+    },
+    "11": {
+      "meaning": "Despatch date and or time"
+    },
+    "12": {
+      "meaning": "Terms discount due date/time"
+    },
+    "13": {
+      "meaning": "Terms net due date"
+    },
+    "14": {
+      "meaning": "Payment date/time, deferred"
+    },
+    "15": {
+      "meaning": "Promotion start date/time"
+    },
+    "16": {
+      "meaning": "Promotion end date/time"
+    },
+    "17": {
+      "meaning": "Delivery date/time, estimated"
+    },
+    "18": {
+      "meaning": "Installation date/time/period"
+    },
+    "20": {
+      "meaning": "Cheque date/time"
+    },
+    "21": {
+      "meaning": "Charge back date/time"
+    },
+    "22": {
+      "meaning": "Freight bill date/time"
+    },
+    "35": {
+      "meaning": "Delivery date/time, actual"
+    },
+    "36": {
+      "meaning": "Expiry date"
+    },
+    "37": {
+      "meaning": "Ship not before date/time"
+    },
+    "38": {
+      "meaning": "Ship not later than date/time"
+    },
+    "39": {
+      "meaning": "Ship week of date"
+    },
+    "42": {
+      "meaning": "Superseded date/time"
+    },
+    "44": {
+      "meaning": "Availability"
+    },
+    "45": {
+      "meaning": "Compilation date and time"
+    },
+    "46": {
+      "meaning": "Cancellation date"
+    },
+    "47": {
+      "meaning": "Statistical time series date"
+    },
+    "48": {
+      "meaning": "Duration"
+    },
+    "49": {
+      "meaning": "Deliver not before and not after dates"
+    },
+    "50": {
+      "meaning": "Goods receipt date/time"
+    },
+    "51": {
+      "meaning": "Cumulative quantity start date"
+    },
+    "52": {
+      "meaning": "Cumulative quantity end date"
+    },
+    "53": {
+      "meaning": "Buyer's local time"
+    },
+    "54": {
+      "meaning": "Seller's local time"
+    },
+    "55": {
+      "meaning": "Confirmed date/time"
+    },
+    "58": {
+      "meaning": "Clearance date (Customs)"
+    },
+    "59": {
+      "meaning": "Inbond movement authorization date"
+    },
+    "60": {
+      "meaning": "Engineering change level date"
+    },
+    "61": {
+      "meaning": "Cancel if not delivered by this date"
+    },
+    "63": {
+      "meaning": "Delivery date/time, latest"
+    },
+    "64": {
+      "meaning": "Delivery date/time, earliest"
+    },
+    "65": {
+      "meaning": "Delivery date/time, 1st schedule"
+    },
+    "67": {
+      "meaning": "Delivery date/time, current schedule"
+    },
+    "69": {
+      "meaning": "Delivery date/time, promised for"
+    },
+    "71": {
+      "meaning": "Delivery date/time, requested for (after and including)"
+    },
+    "72": {
+      "meaning": "Delivery date/time, promised for (after and including)"
+    },
+    "74": {
+      "meaning": "Delivery date/time, requested for (prior to and including)"
+    },
+    "75": {
+      "meaning": "Delivery date/time, promised for (prior to and including)"
+    },
+    "76": {
+      "meaning": "Delivery date/time, scheduled for"
+    },
+    "79": {
+      "meaning": "Shipment date/time, promised for"
+    },
+    "81": {
+      "meaning": "Shipment date/time, requested for (after and including)"
+    },
+    "84": {
+      "meaning": "Shipment date/time, requested for (prior to and including)"
+    },
+    "85": {
+      "meaning": "Shipment date/time, promised for (prior to and including)"
+    },
+    "89": {
+      "meaning": "Inquiry date"
+    },
+    "90": {
+      "meaning": "Report start date"
+    },
+    "91": {
+      "meaning": "Report end date"
+    },
+    "92": {
+      "meaning": "Contract effective date"
+    },
+    "93": {
+      "meaning": "Contract expiry date"
+    },
+    "94": {
+      "meaning": "Production/manufacture date"
+    },
+    "95": {
+      "meaning": "Bill of lading date"
+    },
+    "96": {
+      "meaning": "Discharge date/time"
+    },
+    "97": {
+      "meaning": "Transaction creation date"
+    },
+    "101": {
+      "meaning": "Production date, no schedule established as of"
+    },
+    "107": {
+      "meaning": "Deposit date/time"
+    },
+    "108": {
+      "meaning": "Postmark date/time"
+    },
+    "109": {
+      "meaning": "Receive at lockbox date"
+    },
+    "110": {
+      "meaning": "Ship date, originally scheduled"
+    },
+    "111": {
+      "meaning": "Manifest/ship notice date"
+    },
+    "113": {
+      "meaning": "Sample required date"
+    },
+    "114": {
+      "meaning": "Tooling required date"
+    },
+    "115": {
+      "meaning": "Sample available date"
+    },
+    "117": {
+      "meaning": "Delivery date/time, first"
+    },
+    "119": {
+      "meaning": "Test completion date"
+    },
+    "123": {
+      "meaning": "Documentary credit expiry date/time"
+    },
+    "124": {
+      "meaning": "Despatch note date"
+    },
+    "125": {
+      "meaning": "Import licence date"
+    },
+    "126": {
+      "meaning": "Contract date"
+    },
+    "128": {
+      "meaning": "Delivery date/time, last"
+    },
+    "129": {
+      "meaning": "Exportation date"
+    },
+    "131": {
+      "meaning": "Tax point date"
+    },
+    "132": {
+      "meaning": "Arrival date/time, estimated"
+    },
+    "133": {
+      "meaning": "Departure date/time, estimated"
+    },
+    "134": {
+      "meaning": "Rate of exchange date/time"
+    },
+    "135": {
+      "meaning": "Telex date"
+    },
+    "136": {
+      "meaning": "Departure date/time"
+    },
+    "137": {
+      "meaning": "Document/message date/time"
+    },
+    "138": {
+      "meaning": "Payment date"
+    },
+    "140": {
+      "meaning": "Payment due date"
+    },
+    "141": {
+      "meaning": "Presentation date of Goods declaration (Customs)"
+    },
+    "143": {
+      "meaning": "Acceptance date/time of goods"
+    },
+    "144": {
+      "meaning": "Quota date"
+    },
+    "146": {
+      "meaning": "Entry date, estimated (Customs)"
+    },
+    "147": {
+      "meaning": "Expiry date of export licence"
+    },
+    "148": {
+      "meaning": "Acceptance date of Goods declaration (Customs)"
+    },
+    "149": {
+      "meaning": "Invoice date, required"
+    },
+    "150": {
+      "meaning": "Declaration/presentation date"
+    },
+    "151": {
+      "meaning": "Importation date"
+    },
+    "152": {
+      "meaning": "Exportation date for textiles"
+    },
+    "153": {
+      "meaning": "Cancellation date/time, latest"
+    },
+    "154": {
+      "meaning": "Acceptance date of document"
+    },
+    "155": {
+      "meaning": "Accounting period start date"
+    },
+    "156": {
+      "meaning": "Accounting period end date"
+    },
+    "157": {
+      "meaning": "Validity start date"
+    },
+    "158": {
+      "meaning": "Horizon start date"
+    },
+    "159": {
+      "meaning": "Horizon end date"
+    },
+    "160": {
+      "meaning": "Authorization date"
+    },
+    "161": {
+      "meaning": "Release date of customer"
+    },
+    "162": {
+      "meaning": "Release date of supplier"
+    },
+    "163": {
+      "meaning": "Processing start date/time"
+    },
+    "164": {
+      "meaning": "Processing end date/time"
+    },
+    "165": {
+      "meaning": "Tax period start date"
+    },
+    "166": {
+      "meaning": "Tax period end date"
+    },
+    "167": {
+      "meaning": "Charge period start date"
+    },
+    "168": {
+      "meaning": "Charge period end date"
+    },
+    "169": {
+      "meaning": "Lead time"
+    },
+    "170": {
+      "meaning": "Settlement due date"
+    },
+    "171": {
+      "meaning": "Reference date/time"
+    },
+    "172": {
+      "meaning": "Hired from date"
+    },
+    "173": {
+      "meaning": "Hired until date"
+    },
+    "174": {
+      "meaning": "Advise after date/time"
+    },
+    "175": {
+      "meaning": "Advise before date/time"
+    },
+    "176": {
+      "meaning": "Advise completed date/time"
+    },
+    "177": {
+      "meaning": "Advise on date/time"
+    },
+    "178": {
+      "meaning": "Arrival date/time, actual"
+    },
+    "179": {
+      "meaning": "Booking date/time"
+    },
+    "180": {
+      "meaning": "Closing date/time"
+    },
+    "181": {
+      "meaning": "Positioning date/time of equipment"
+    },
+    "182": {
+      "meaning": "Issue date"
+    },
+    "183": {
+      "meaning": "Date, as at"
+    },
+    "184": {
+      "meaning": "Notification date/time"
+    },
+    "185": {
+      "meaning": "Commenced tank cleaning date/time"
+    },
+    "186": {
+      "meaning": "Departure date/time, actual"
+    },
+    "187": {
+      "meaning": "Authentication date/time of document"
+    },
+    "188": {
+      "meaning": "Previous current account date"
+    },
+    "189": {
+      "meaning": "Departure date/time, scheduled"
+    },
+    "190": {
+      "meaning": "Transhipment date/time"
+    },
+    "191": {
+      "meaning": "Delivery date/time, expected"
+    },
+    "192": {
+      "meaning": "Expiration date/time of customs document"
+    },
+    "193": {
+      "meaning": "Execution date"
+    },
+    "194": {
+      "meaning": "Start date/time"
+    },
+    "195": {
+      "meaning": "Expiry date of import licence"
+    },
+    "196": {
+      "meaning": "Departure date/time, earliest"
+    },
+    "197": {
+      "meaning": "Laytime first day"
+    },
+    "198": {
+      "meaning": "Laytime last day"
+    },
+    "199": {
+      "meaning": "Positioning date/time of goods"
+    },
+    "200": {
+      "meaning": "Pick-up/collection date/time of cargo"
+    },
+    "201": {
+      "meaning": "Pick-up date/time of equipment"
+    },
+    "202": {
+      "meaning": "Posting date"
+    },
+    "203": {
+      "meaning": "Execution date/time, requested"
+    },
+    "204": {
+      "meaning": "Release date (Customs)"
+    },
+    "205": {
+      "meaning": "Settlement date"
+    },
+    "206": {
+      "meaning": "End date/time"
+    },
+    "207": {
+      "meaning": "Commenced pumping ballast date/time"
+    },
+    "208": {
+      "meaning": "Departure date/time, ultimate"
+    },
+    "209": {
+      "meaning": "Value date"
+    },
+    "210": {
+      "meaning": "Reinsurance current account period"
+    },
+    "211": {
+      "meaning": "360/30"
+    },
+    "212": {
+      "meaning": "360/28-31"
+    },
+    "213": {
+      "meaning": "365-6/30"
+    },
+    "214": {
+      "meaning": "365-6/28-31"
+    },
+    "215": {
+      "meaning": "365/28-31"
+    },
+    "216": {
+      "meaning": "365/30"
+    },
+    "218": {
+      "meaning": "Authentication/validation date/time"
+    },
+    "219": {
+      "meaning": "Crossborder date/time"
+    },
+    "221": {
+      "meaning": "Interest period"
+    },
+    "222": {
+      "meaning": "Presentation date, latest"
+    },
+    "223": {
+      "meaning": "Delivery date/time, deferred"
+    },
+    "224": {
+      "meaning": "Permit to admit date"
+    },
+    "225": {
+      "meaning": "Certification of weight date/time"
+    },
+    "226": {
+      "meaning": "Discrepancy date/time"
+    },
+    "227": {
+      "meaning": "Beneficiary's banks due date"
+    },
+    "228": {
+      "meaning": "Debit value date, requested"
+    },
+    "229": {
+      "meaning": "Hoses connected date/time"
+    },
+    "230": {
+      "meaning": "Hoses disconnected date/time"
+    },
+    "231": {
+      "meaning": "Arrival date/time, earliest"
+    },
+    "232": {
+      "meaning": "Arrival date/time, scheduled"
+    },
+    "233": {
+      "meaning": "Arrival date/time, ultimate"
+    },
+    "234": {
+      "meaning": "Collection date/time, earliest"
+    },
+    "235": {
+      "meaning": "Collection date/time, latest"
+    },
+    "236": {
+      "meaning": "Completed pumping ballast date/time"
+    },
+    "237": {
+      "meaning": "Completed tank cleaning date/time"
+    },
+    "238": {
+      "meaning": "Tanks accepted date/time"
+    },
+    "239": {
+      "meaning": "Tanks inspected date/time"
+    },
+    "240": {
+      "meaning": "Reinsurance accounting period"
+    },
+    "242": {
+      "meaning": "Preparation date/time of document"
+    },
+    "243": {
+      "meaning": "Transmission date/time of document"
+    },
+    "244": {
+      "meaning": "Settlement date, planned"
+    },
+    "245": {
+      "meaning": "Underwriting year"
+    },
+    "246": {
+      "meaning": "Accounting year"
+    },
+    "247": {
+      "meaning": "Year of occurrence"
+    },
+    "248": {
+      "meaning": "Loss date"
+    },
+    "249": {
+      "meaning": "Cash call date"
+    },
+    "250": {
+      "meaning": "Re-exportation date"
+    },
+    "251": {
+      "meaning": "Re-importation date"
+    },
+    "252": {
+      "meaning": "Arrival date/time at initial port"
+    },
+    "253": {
+      "meaning": "Departure date/time from last port of call"
+    },
+    "254": {
+      "meaning": "Registration date of previous Customs declaration"
+    },
+    "255": {
+      "meaning": "Availability due date"
+    },
+    "257": {
+      "meaning": "Calculation date"
+    },
+    "258": {
+      "meaning": "Guarantee date (Customs)"
+    },
+    "259": {
+      "meaning": "Conveyance registration date"
+    },
+    "260": {
+      "meaning": "Valuation date (Customs)"
+    },
+    "261": {
+      "meaning": "Release date/time"
+    },
+    "262": {
+      "meaning": "Closure date/time/period"
+    },
+    "263": {
+      "meaning": "Invoicing period"
+    },
+    "264": {
+      "meaning": "Release frequency"
+    },
+    "265": {
+      "meaning": "Due date"
+    },
+    "266": {
+      "meaning": "Validation date"
+    },
+    "267": {
+      "meaning": "Rate/price date/time"
+    },
+    "268": {
+      "meaning": "Transit time/limits"
+    },
+    "270": {
+      "meaning": "Ship during date"
+    },
+    "271": {
+      "meaning": "Ship on or about date"
+    },
+    "272": {
+      "meaning": "Documentary credit presentation period"
+    },
+    "273": {
+      "meaning": "Validity period"
+    },
+    "274": {
+      "meaning": "From date of order receipt to sample ready"
+    },
+    "275": {
+      "meaning": "From date of tooling authorization to sample ready"
+    },
+    "276": {
+      "meaning": "From date of receipt of tooling aids to sample ready"
+    },
+    "277": {
+      "meaning": "From date of sample approval to first product shipment"
+    },
+    "278": {
+      "meaning": "From date of order receipt to shipment"
+    },
+    "279": {
+      "meaning": "From date of order receipt to delivery"
+    },
+    "280": {
+      "meaning": "From last booked order to delivery"
+    },
+    "281": {
+      "meaning": "Date of order lead time"
+    },
+    "282": {
+      "meaning": "Confirmation date lead time"
+    },
+    "283": {
+      "meaning": "Arrival date/time of transport lead time"
+    },
+    "284": {
+      "meaning": "Before inventory is replenished based on stock check lead time"
+    },
+    "285": {
+      "meaning": "Invitation to tender date/time"
+    },
+    "286": {
+      "meaning": "Tender submission date/time"
+    },
+    "287": {
+      "meaning": "Contract award date/time"
+    },
+    "288": {
+      "meaning": "Price base date/time"
+    },
+    "290": {
+      "meaning": "Contractual start date/time"
+    },
+    "291": {
+      "meaning": "Start date/time, planned"
+    },
+    "292": {
+      "meaning": "Works completion date/time, planned"
+    },
+    "293": {
+      "meaning": "Works completion date/time, actual"
+    },
+    "294": {
+      "meaning": "Hand over date/time, planned"
+    },
+    "295": {
+      "meaning": "Hand over date/time, actual"
+    },
+    "296": {
+      "meaning": "Retention release date/time"
+    },
+    "297": {
+      "meaning": "Retention release date/time, partial"
+    },
+    "298": {
+      "meaning": "Escalation start date"
+    },
+    "299": {
+      "meaning": "Price adjustment start date"
+    },
+    "300": {
+      "meaning": "Price adjustment limit date"
+    },
+    "301": {
+      "meaning": "Value date of index"
+    },
+    "302": {
+      "meaning": "Publication date"
+    },
+    "303": {
+      "meaning": "Escalation date"
+    },
+    "304": {
+      "meaning": "Price adjustment date"
+    },
+    "305": {
+      "meaning": "Latest price adjustment date"
+    },
+    "306": {
+      "meaning": "Work period"
+    },
+    "307": {
+      "meaning": "Payment instruction date/time"
+    },
+    "308": {
+      "meaning": "Payment valuation presentation date/time"
+    },
+    "309": {
+      "meaning": "Blanks value date"
+    },
+    "310": {
+      "meaning": "Received date/time"
+    },
+    "311": {
+      "meaning": "On"
+    },
+    "312": {
+      "meaning": "Ship not before and not after date/time"
+    },
+    "313": {
+      "meaning": "Order to proceed date"
+    },
+    "314": {
+      "meaning": "Planned duration of works"
+    },
+    "315": {
+      "meaning": "Agreement to pay date"
+    },
+    "316": {
+      "meaning": "Valuation date/time"
+    },
+    "317": {
+      "meaning": "Reply date"
+    },
+    "318": {
+      "meaning": "Request date"
+    },
+    "319": {
+      "meaning": "Customer value date"
+    },
+    "320": {
+      "meaning": "Declaration reference period"
+    },
+    "321": {
+      "meaning": "Promotion date/period"
+    },
+    "322": {
+      "meaning": "Accounting period"
+    },
+    "323": {
+      "meaning": "Horizon period"
+    },
+    "324": {
+      "meaning": "Processing date/period"
+    },
+    "325": {
+      "meaning": "Tax period"
+    },
+    "326": {
+      "meaning": "Charge period"
+    },
+    "327": {
+      "meaning": "Instalment payment due date"
+    },
+    "328": {
+      "meaning": "Payroll deduction date/time"
+    },
+    "329": {
+      "meaning": "Birth date/time"
+    },
+    "330": {
+      "meaning": "Joined employer date"
+    },
+    "331": {
+      "meaning": "Contributions ceasing date/time"
+    },
+    "332": {
+      "meaning": "Contribution period end date/time"
+    },
+    "333": {
+      "meaning": "Part-time working change date/time"
+    },
+    "334": {
+      "meaning": "Status change date/time"
+    },
+    "335": {
+      "meaning": "Contribution period start date/time"
+    },
+    "336": {
+      "meaning": "Salary change effective date"
+    },
+    "337": {
+      "meaning": "Left employer date"
+    },
+    "338": {
+      "meaning": "Benefit change date/time"
+    },
+    "339": {
+      "meaning": "Category change date/time"
+    },
+    "340": {
+      "meaning": "Joined fund date/time"
+    },
+    "341": {
+      "meaning": "Waiting time"
+    },
+    "342": {
+      "meaning": "On-board date"
+    },
+    "343": {
+      "meaning": "Date/time of discount termination"
+    },
+    "344": {
+      "meaning": "Date/time of interest due"
+    },
+    "345": {
+      "meaning": "Days of operation"
+    },
+    "346": {
+      "meaning": "Latest check-in time"
+    },
+    "347": {
+      "meaning": "Slaughtering start date"
+    },
+    "348": {
+      "meaning": "Packing start date"
+    },
+    "349": {
+      "meaning": "Packing end date"
+    },
+    "350": {
+      "meaning": "Test start date"
+    },
+    "351": {
+      "meaning": "Inspection date"
+    },
+    "352": {
+      "meaning": "Slaughtering end date"
+    },
+    "353": {
+      "meaning": "Accounting transaction date"
+    },
+    "354": {
+      "meaning": "Activity period date range"
+    },
+    "355": {
+      "meaning": "Contractual delivery date"
+    },
+    "356": {
+      "meaning": "Sales date, and or time, and or period"
+    },
+    "357": {
+      "meaning": "Cancel if not published by this date"
+    },
+    "358": {
+      "meaning": "Scheduled for delivery on or after"
+    },
+    "359": {
+      "meaning": "Scheduled for delivery on or before"
+    },
+    "360": {
+      "meaning": "Sell by date"
+    },
+    "361": {
+      "meaning": "Best before date"
+    },
+    "362": {
+      "meaning": "End availability date"
+    },
+    "363": {
+      "meaning": "Total shelf life period"
+    },
+    "364": {
+      "meaning": "Minimum shelf life remaining at time of despatch period"
+    },
+    "365": {
+      "meaning": "Packaging date"
+    },
+    "366": {
+      "meaning": "Inventory report date"
+    },
+    "367": {
+      "meaning": "Previous meter reading date"
+    },
+    "368": {
+      "meaning": "Latest meter reading date"
+    },
+    "369": {
+      "meaning": "Date and or time of handling, estimated"
+    },
+    "370": {
+      "meaning": "Container equipment domestication date"
+    },
+    "371": {
+      "meaning": "Hydrotest date"
+    },
+    "372": {
+      "meaning": "Equipment pre-trip date"
+    },
+    "373": {
+      "meaning": "Mooring, date and time"
+    },
+    "374": {
+      "meaning": "Road fund tax expiry date"
+    },
+    "375": {
+      "meaning": "Date of first registration"
+    },
+    "376": {
+      "meaning": "Bi-annual terminal inspection date"
+    },
+    "377": {
+      "meaning": "Federal HighWay Administration (FHWA) inspection date"
+    },
+    "378": {
+      "meaning": "Container Safety Convention (CSC) inspection date"
+    },
+    "379": {
+      "meaning": "Periodic inspection date"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

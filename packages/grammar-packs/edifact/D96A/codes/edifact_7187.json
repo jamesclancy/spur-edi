@@ -1,0 +1,58 @@
+{
+  "code": "edifact_7187",
+  "name": "Process type identification",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Wood preparation"
+    },
+    "2": {
+      "meaning": "Causticizing"
+    },
+    "3": {
+      "meaning": "Digesting"
+    },
+    "4": {
+      "meaning": "Brownstock washing"
+    },
+    "5": {
+      "meaning": "Bleaching"
+    },
+    "6": {
+      "meaning": "Pulp drying"
+    },
+    "7": {
+      "meaning": "Freezing"
+    },
+    "8": {
+      "meaning": "Processing of structured information"
+    },
+    "9": {
+      "meaning": "Processing of identical information in structured and unstructured form"
+    },
+    "10": {
+      "meaning": "Processing of different information in structured and unstructured form"
+    },
+    "11": {
+      "meaning": "Processing of unstructured information"
+    },
+    "12": {
+      "meaning": "Slaughter"
+    },
+    "13": {
+      "meaning": "Packing"
+    },
+    "14": {
+      "meaning": "Heat sterilisation"
+    },
+    "15": {
+      "meaning": "Chemical sterilisation"
+    },
+    "16": {
+      "meaning": "Fumigation"
+    },
+    "17": {
+      "meaning": "Irradiation"
+    }
+  }
+}

@@ -27,7 +27,12 @@
     },
     "test": {
       "dependsOn": ["^build"],
-      "env": ["SPUR_GOLDEN_UPDATE"],
+      "env": [
+        "SPUR_GOLDEN_UPDATE",
+        "SPUR_PROPERTY_RUNS",
+        "SPUR_PROPERTY_SEED",
+        "SPUR_PROPERTY_PATH"
+      ],
       "outputs": ["coverage/**"]
     },
     "test:contract": {

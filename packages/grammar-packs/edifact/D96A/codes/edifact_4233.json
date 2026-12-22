@@ -1,0 +1,100 @@
+{
+  "code": "edifact_4233",
+  "name": "Marking instructions, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Do not mark suppliers company name"
+    },
+    "2": {
+      "meaning": "Mark customers company name"
+    },
+    "3": {
+      "meaning": "Mark customers references"
+    },
+    "4": {
+      "meaning": "Mark additionally customers article description"
+    },
+    "5": {
+      "meaning": "Mark exclusively customers article description"
+    },
+    "6": {
+      "meaning": "Mark packages dimensions"
+    },
+    "7": {
+      "meaning": "Mark net weight"
+    },
+    "8": {
+      "meaning": "Mark gross weight"
+    },
+    "9": {
+      "meaning": "Mark tare weight"
+    },
+    "10": {
+      "meaning": "Mark batch number"
+    },
+    "11": {
+      "meaning": "Mark article number customer"
+    },
+    "12": {
+      "meaning": "Mark running number of packages"
+    },
+    "13": {
+      "meaning": "Mark date of production"
+    },
+    "14": {
+      "meaning": "Mark expiry date"
+    },
+    "15": {
+      "meaning": "Mark supplier number"
+    },
+    "16": {
+      "meaning": "Buyer's instructions"
+    },
+    "17": {
+      "meaning": "Seller's instructions"
+    },
+    "18": {
+      "meaning": "Carrier's instructions"
+    },
+    "19": {
+      "meaning": "Legal requirements"
+    },
+    "20": {
+      "meaning": "Industry instructions"
+    },
+    "21": {
+      "meaning": "Line item only"
+    },
+    "22": {
+      "meaning": "Premarked by buyer"
+    },
+    "23": {
+      "meaning": "Entire shipment"
+    },
+    "24": {
+      "meaning": "Shipper assigned"
+    },
+    "25": {
+      "meaning": "Shipper assigned roll number"
+    },
+    "26": {
+      "meaning": "Shipper assigned skid number"
+    },
+    "27": {
+      "meaning": "Uniform Code Council (UCC) format"
+    },
+    "28": {
+      "meaning": "Mark free text"
+    },
+    "29": {
+      "meaning": "Mark case number"
+    },
+    "30": {
+      "meaning": "Mark serial shipping container code"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

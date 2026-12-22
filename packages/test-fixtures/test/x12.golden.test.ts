@@ -15,6 +15,7 @@ import {
 import { grammarSource, loadGrammar, parseGrammar } from '@spur/grammar';
 import { describe, expect, it } from 'vitest';
 import { listGoldenCases, runGoldenCases } from '../src/index.ts';
+import { checkedIssues, validateFields } from './pipeline.ts';
 
 // Golden suite for the X12 codec (WP-109, section 17 Golden). Every case wraps the invented
 // ZZ_DEMO_ORDER transaction set (segments ZHD, ZLN, ZTT) in a real X12 envelope (REQ-GRM-012).
@@ -35,15 +36,15 @@ runGoldenCases('x12', (input, goldenCase) => {
     const header = JSON.parse(input.toString('utf8')) as X12InterchangeInput;
     const written = writeX12Interchange(header, doc);
     // AC6: what the writer produced reads back without envelope or syntax issues.
-    expect(parseDocument(written.bytes, grammar, { registry }).issues).toEqual([]);
-    return { output: written.bytes, issues: written.issues };
+    expect(parseDocument(written.bytes, grammar, { registry, validateFields }).issues).toEqual([]);
+    return { output: written.bytes, issues: checkedIssues(written.issues) };
   }
-  const parsed = parseDocument(input, grammar, { registry });
+  const parsed = parseDocument(input, grammar, { registry, validateFields });
   const written = serializeDocument(parsed.tree, grammar, { registry });
   if (!hasErrors(parsed.issues)) {
     // AC7: semantically equal after parse and serialize; ISA11 and ISA16 name the separators
     // the input used, so they are compared apart from the rest (SPEC-Q-175).
-    const again = parseDocument(written.bytes, grammar, { registry });
+    const again = parseDocument(written.bytes, grammar, { registry, validateFields });
     expect(again.issues).toEqual([]);
     expect(treeEquals(withoutSeparators(again.tree), withoutSeparators(parsed.tree))).toBe(true);
   }
@@ -51,7 +52,7 @@ runGoldenCases('x12', (input, goldenCase) => {
   return {
     tree: parsed.tree,
     output: written.bytes,
-    issues: [...parsed.issues, ...written.issues],
+    issues: checkedIssues([...parsed.issues, ...written.issues]),
   };
 });
 

@@ -1,0 +1,67 @@
+{
+  "code": "edifact_0051",
+  "name": "Controlling agency",
+  "columns": ["meaning"],
+  "entries": {
+    "AA": {
+      "meaning": "EDICONSTRUCT"
+    },
+    "AB": {
+      "meaning": "DIN (Deutsches Institut fuer Normung)"
+    },
+    "AC": {
+      "meaning": "ICS (International Chamber of Shipping)"
+    },
+    "AD": {
+      "meaning": "UPU (Union Postale Universelle)"
+    },
+    "CC": {
+      "meaning": "CCC (Customs Co-operation Council)"
+    },
+    "CE": {
+      "meaning": "CEFIC (Conseil Europeen des Federations de l'Industrie Chimique)"
+    },
+    "EC": {
+      "meaning": "EDICON"
+    },
+    "ED": {
+      "meaning": "EDIFICE (Electronic industries project)"
+    },
+    "EE": {
+      "meaning": "EC + EFTA (European Communities and European Free Trade Association)"
+    },
+    "EN": {
+      "meaning": "EAN (European Article Numbering Association)"
+    },
+    "ER": {
+      "meaning": "UIC (International Union of railways)"
+    },
+    "EU": {
+      "meaning": "European Union"
+    },
+    "EX": {
+      "meaning": "IECC (International Express Carriers Conference)"
+    },
+    "IA": {
+      "meaning": "IATA (International Air Transport Association)"
+    },
+    "KE": {
+      "meaning": "KEC (Korea EDIFACT Committee)"
+    },
+    "LI": {
+      "meaning": "LIMNET"
+    },
+    "OD": {
+      "meaning": "ODETTE"
+    },
+    "RI": {
+      "meaning": "RINET (Reinsurance and Insurance Network)"
+    },
+    "RT": {
+      "meaning": "UN/ECE/TRADE/WP.4/GE.1/EDIFACT Rapporteurs' Teams"
+    },
+    "UN": {
+      "meaning": "UN/ECE/TRADE/WP.4, United Nations Standard Messages (UNSM)"
+    }
+  }
+}

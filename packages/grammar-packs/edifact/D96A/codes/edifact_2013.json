@@ -1,0 +1,49 @@
+{
+  "code": "edifact_2013",
+  "name": "Frequency, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "A": {
+      "meaning": "Annually (calendar year)"
+    },
+    "B": {
+      "meaning": "Continuous"
+    },
+    "C": {
+      "meaning": "Synchronous"
+    },
+    "D": {
+      "meaning": "Discrete"
+    },
+    "E": {
+      "meaning": "Replenishment"
+    },
+    "F": {
+      "meaning": "Flexible interval (from date X through date Y)"
+    },
+    "J": {
+      "meaning": "Just-in-time"
+    },
+    "M": {
+      "meaning": "Monthly (calendar months)"
+    },
+    "Q": {
+      "meaning": "Quarterly (calendar quarters)"
+    },
+    "S": {
+      "meaning": "Semi-annually (calendar year)"
+    },
+    "T": {
+      "meaning": "Four week period (13 periods per year)"
+    },
+    "W": {
+      "meaning": "Weekly"
+    },
+    "Y": {
+      "meaning": "Daily"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

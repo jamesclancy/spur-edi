@@ -1,0 +1,36 @@
+{
+  "rec": "acme_order_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "LINES",
+      "f": {},
+      "c": [
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "1",
+            "item": "BOLT-1",
+            "quantity": "100"
+          }
+        }
+      ]
+    },
+    {
+      "rec": "LINES",
+      "f": {},
+      "c": [
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "2",
+            "item": "NUT-2",
+            "quantity": "250"
+          }
+        }
+      ]
+    }
+  ]
+}

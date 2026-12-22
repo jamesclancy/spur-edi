@@ -7,6 +7,7 @@ export {
   encode,
   encodeOrThrow,
   findUnencodable,
+  leadingBomIssue,
 } from './codec.ts';
 export {
   UNOA_REPERTOIRE,

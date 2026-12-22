@@ -1,0 +1,13 @@
+{
+  "code": "edifact_0025",
+  "name": "Recipient's reference/password qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "AA": {
+      "meaning": "Reference"
+    },
+    "BB": {
+      "meaning": "Password"
+    }
+  }
+}

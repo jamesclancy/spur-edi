@@ -1,0 +1,13 @@
+{
+  "code": "edifact_7059",
+  "name": "Property class, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "Chemistry"
+    },
+    "2": {
+      "meaning": "Mechanical"
+    }
+  }
+}

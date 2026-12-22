@@ -1,0 +1,13 @@
+{
+  "code": "edifact_0081",
+  "name": "Section identification",
+  "columns": ["meaning"],
+  "entries": {
+    "D": {
+      "meaning": "Header/detail section separation"
+    },
+    "S": {
+      "meaning": "Detail/summary section separation"
+    }
+  }
+}

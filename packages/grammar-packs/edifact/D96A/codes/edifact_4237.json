@@ -1,0 +1,19 @@
+{
+  "code": "edifact_4237",
+  "name": "Prepaid/collect indicator, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "A": {
+      "meaning": "Payable elsewhere"
+    },
+    "B": {
+      "meaning": "Third party to pay"
+    },
+    "C": {
+      "meaning": "Collect"
+    },
+    "P": {
+      "meaning": "Prepaid"
+    }
+  }
+}

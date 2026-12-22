@@ -275,6 +275,18 @@ export interface ConfigBundleRec {
   createdAt: Time;
 }
 
+export interface ConfigChangeRec {
+  entityType: string;
+  code: string;
+  action: 'create' | 'update' | 'delete';
+  before: Json;
+  after: Json;
+}
+export interface ConfigDiffRec {
+  diffHash: string;
+  changes: ConfigChangeRec[];
+}
+
 /** One tenant's records. */
 export interface TenantData {
   partners: PartnerRec[];

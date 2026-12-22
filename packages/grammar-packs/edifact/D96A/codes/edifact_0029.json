@@ -1,0 +1,10 @@
+{
+  "code": "edifact_0029",
+  "name": "Processing priority code",
+  "columns": ["meaning"],
+  "entries": {
+    "A": {
+      "meaning": "Highest priority"
+    }
+  }
+}

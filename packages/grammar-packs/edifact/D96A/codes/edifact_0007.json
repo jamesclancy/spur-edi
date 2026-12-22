@@ -1,0 +1,115 @@
+{
+  "code": "edifact_0007",
+  "name": "Partner identification code qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "1": {
+      "meaning": "DUNS (Dun & Bradstreet)"
+    },
+    "4": {
+      "meaning": "IATA (International Air Transport Association)"
+    },
+    "5": {
+      "meaning": "INSEE/SIRET"
+    },
+    "8": {
+      "meaning": "UCC Communications ID (Uniform Code Council Communications Identifier)"
+    },
+    "9": {
+      "meaning": "DUNS with 4 digit suffix"
+    },
+    "12": {
+      "meaning": "Telephone number"
+    },
+    "14": {
+      "meaning": "EAN (European Article Numbering Association)"
+    },
+    "18": {
+      "meaning": "AIAG (Automotive Industry Action Group)"
+    },
+    "22": {
+      "meaning": "INSEE/SIREN"
+    },
+    "30": {
+      "meaning": "ISO 6523: Organization identification"
+    },
+    "31": {
+      "meaning": "DIN (Deutsches Institut fuer Normung)"
+    },
+    "33": {
+      "meaning": "BfA (Bundesversicherungsanstalt fuer Angestellte)"
+    },
+    "34": {
+      "meaning": "National Statistical Agency"
+    },
+    "51": {
+      "meaning": "General Electric Information Services"
+    },
+    "52": {
+      "meaning": "IBM Network Services"
+    },
+    "53": {
+      "meaning": "Datenzentrale des Einzelhandels, Germany"
+    },
+    "54": {
+      "meaning": "Bundesverband der Deutschen Baustoffhaendler, Germany"
+    },
+    "55": {
+      "meaning": "Bank identifier code"
+    },
+    "56": {
+      "meaning": "Statens Teleforvaltning"
+    },
+    "57": {
+      "meaning": "KTNet"
+    },
+    "58": {
+      "meaning": "UPU (Universal Postal Union)"
+    },
+    "59": {
+      "meaning": "ODETTE"
+    },
+    "61": {
+      "meaning": "SCAC (Standard Carrier Alpha Code)"
+    },
+    "63": {
+      "meaning": "ECA (Electronic Commerce Australia)"
+    },
+    "65": {
+      "meaning": "TELEBOX 400 (Deutsche Bundespost)"
+    },
+    "80": {
+      "meaning": "NHS (National Health Service)"
+    },
+    "82": {
+      "meaning": "Statens Teleforvaltning"
+    },
+    "84": {
+      "meaning": "Athens Chamber of Commerce"
+    },
+    "85": {
+      "meaning": "Swiss Chamber of Commerce"
+    },
+    "86": {
+      "meaning": "US Council for International Business"
+    },
+    "87": {
+      "meaning": "National Federation of Chambers of Commerce and Industry"
+    },
+    "89": {
+      "meaning": "Association of British Chambers of Commerce"
+    },
+    "90": {
+      "meaning": "SITA (Societe Internationale de Telecommunications Aeronautiques)"
+    },
+    "91": {
+      "meaning": "Assigned by seller or seller's agent"
+    },
+    "92": {
+      "meaning": "Assigned by buyer or buyer's agent"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

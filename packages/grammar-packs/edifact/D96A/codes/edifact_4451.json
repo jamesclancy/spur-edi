@@ -1,0 +1,526 @@
+{
+  "code": "edifact_4451",
+  "name": "Text subject qualifier",
+  "columns": ["meaning"],
+  "entries": {
+    "AAA": {
+      "meaning": "Goods description"
+    },
+    "AAB": {
+      "meaning": "Terms of payments"
+    },
+    "AAC": {
+      "meaning": "Dangerous goods additional information"
+    },
+    "AAD": {
+      "meaning": "Dangerous goods, technical name"
+    },
+    "AAE": {
+      "meaning": "Acknowledgement description"
+    },
+    "AAF": {
+      "meaning": "Rate additional information"
+    },
+    "AAG": {
+      "meaning": "Party instructions"
+    },
+    "AAH": {
+      "meaning": "Customs information"
+    },
+    "AAI": {
+      "meaning": "General information"
+    },
+    "AAJ": {
+      "meaning": "Additional conditions of sale/purchase"
+    },
+    "AAK": {
+      "meaning": "Price conditions"
+    },
+    "AAL": {
+      "meaning": "Goods dimensions in characters"
+    },
+    "AAM": {
+      "meaning": "Equipment re-usage restrictions"
+    },
+    "AAN": {
+      "meaning": "Handling restriction"
+    },
+    "AAO": {
+      "meaning": "Error description (free text)"
+    },
+    "AAP": {
+      "meaning": "Response (free text)"
+    },
+    "AAQ": {
+      "meaning": "Package content's description"
+    },
+    "AAR": {
+      "meaning": "Terms of delivery"
+    },
+    "AAS": {
+      "meaning": "Bill of lading remarks"
+    },
+    "AAT": {
+      "meaning": "Mode of settlement information"
+    },
+    "AAU": {
+      "meaning": "Consignment invoice information"
+    },
+    "AAV": {
+      "meaning": "Clearance invoice information"
+    },
+    "AAW": {
+      "meaning": "Letter of credit information"
+    },
+    "AAX": {
+      "meaning": "License information"
+    },
+    "AAY": {
+      "meaning": "Certification statements"
+    },
+    "AAZ": {
+      "meaning": "Additional export information"
+    },
+    "ABA": {
+      "meaning": "Tariff statements"
+    },
+    "ABC": {
+      "meaning": "Conditions of sale or purchase"
+    },
+    "ABD": {
+      "meaning": "Nature of transaction"
+    },
+    "ABE": {
+      "meaning": "Additional terms and/or conditions (documentary credit)"
+    },
+    "ABF": {
+      "meaning": "Instructions or information about standby documentary credit"
+    },
+    "ABG": {
+      "meaning": "Instructions or information about partial shipment(s)"
+    },
+    "ABH": {
+      "meaning": "Instructions or information about transhipment(s)"
+    },
+    "ABI": {
+      "meaning": "Additional handling instructions documentary credit"
+    },
+    "ABJ": {
+      "meaning": "Domestic routing information"
+    },
+    "ABK": {
+      "meaning": "Chargeable category of equipment"
+    },
+    "ABL": {
+      "meaning": "Government information"
+    },
+    "ABM": {
+      "meaning": "Onward routing information"
+    },
+    "ABN": {
+      "meaning": "Accounting information"
+    },
+    "ABO": {
+      "meaning": "Discrepancy information"
+    },
+    "ABP": {
+      "meaning": "Confirmation instructions"
+    },
+    "ABQ": {
+      "meaning": "Method of issuance"
+    },
+    "ABR": {
+      "meaning": "Documents delivery instructions"
+    },
+    "ABS": {
+      "meaning": "Additional conditions"
+    },
+    "ABT": {
+      "meaning": "Information/instructions about additional amounts covered"
+    },
+    "ABU": {
+      "meaning": "Deferred payment termed additional"
+    },
+    "ABV": {
+      "meaning": "Acceptance terms additional"
+    },
+    "ABW": {
+      "meaning": "Negotiation terms additional"
+    },
+    "ABX": {
+      "meaning": "Document name and documentary requirements"
+    },
+    "ABY": {
+      "meaning": "Regulatory information"
+    },
+    "ABZ": {
+      "meaning": "Instructions/information about revolving documentary credit"
+    },
+    "ACA": {
+      "meaning": "Documentary requirements"
+    },
+    "ACB": {
+      "meaning": "Additional information"
+    },
+    "ACC": {
+      "meaning": "Factor assignment clause"
+    },
+    "ACD": {
+      "meaning": "Reason"
+    },
+    "ACE": {
+      "meaning": "Dispute"
+    },
+    "ACF": {
+      "meaning": "Additional attribute information"
+    },
+    "ACG": {
+      "meaning": "Absence declaration"
+    },
+    "ACH": {
+      "meaning": "Aggregation statement"
+    },
+    "ACI": {
+      "meaning": "Compilation statement"
+    },
+    "ACJ": {
+      "meaning": "Definitional exception"
+    },
+    "ACK": {
+      "meaning": "Privacy statement"
+    },
+    "ACL": {
+      "meaning": "Quality statement"
+    },
+    "ACM": {
+      "meaning": "Statistical description"
+    },
+    "ACN": {
+      "meaning": "Statistical definition"
+    },
+    "ACO": {
+      "meaning": "Statistical name"
+    },
+    "ACP": {
+      "meaning": "Statistical title"
+    },
+    "ACQ": {
+      "meaning": "Off-dimension information"
+    },
+    "ACR": {
+      "meaning": "Unexpected stops information"
+    },
+    "ACS": {
+      "meaning": "Principles"
+    },
+    "ACT": {
+      "meaning": "Terms and definition"
+    },
+    "ACU": {
+      "meaning": "Segment name"
+    },
+    "ACV": {
+      "meaning": "Simple data element name"
+    },
+    "ACW": {
+      "meaning": "Scope"
+    },
+    "ACX": {
+      "meaning": "Message type name"
+    },
+    "ACY": {
+      "meaning": "Introduction"
+    },
+    "ACZ": {
+      "meaning": "Glossary"
+    },
+    "ADA": {
+      "meaning": "Functional definition"
+    },
+    "ADB": {
+      "meaning": "Examples"
+    },
+    "ADC": {
+      "meaning": "Cover page"
+    },
+    "ADE": {
+      "meaning": "Code value name"
+    },
+    "ADF": {
+      "meaning": "Code list name"
+    },
+    "ADG": {
+      "meaning": "Clarification of usage"
+    },
+    "ADH": {
+      "meaning": "Composite data element name"
+    },
+    "ADI": {
+      "meaning": "Field of application"
+    },
+    "ADJ": {
+      "meaning": "Type of assets and liabilities"
+    },
+    "ADK": {
+      "meaning": "Promotion information"
+    },
+    "ADL": {
+      "meaning": "Meter condition"
+    },
+    "ADM": {
+      "meaning": "Meter reading information"
+    },
+    "ADN": {
+      "meaning": "Type of transaction reason"
+    },
+    "ADO": {
+      "meaning": "Type of survey question"
+    },
+    "ALC": {
+      "meaning": "Allowance/charge information"
+    },
+    "ALL": {
+      "meaning": "All documents"
+    },
+    "ARR": {
+      "meaning": "Arrival conditions"
+    },
+    "AUT": {
+      "meaning": "Authentication"
+    },
+    "BLC": {
+      "meaning": "Bill of lading clause"
+    },
+    "BLR": {
+      "meaning": "Transport document remarks"
+    },
+    "CCI": {
+      "meaning": "Customs clearance instructions"
+    },
+    "CEX": {
+      "meaning": "Customs clearance instructions export"
+    },
+    "CHG": {
+      "meaning": "Change information"
+    },
+    "CIP": {
+      "meaning": "Customs clearance instruction import"
+    },
+    "CLP": {
+      "meaning": "Clearance place requested"
+    },
+    "CLR": {
+      "meaning": "Loading remarks"
+    },
+    "COI": {
+      "meaning": "Order information"
+    },
+    "CUR": {
+      "meaning": "Customer remarks"
+    },
+    "CUS": {
+      "meaning": "Customs declaration information"
+    },
+    "DAR": {
+      "meaning": "Damage remarks"
+    },
+    "DCL": {
+      "meaning": "Declaration"
+    },
+    "DEL": {
+      "meaning": "Delivery information"
+    },
+    "DIN": {
+      "meaning": "Delivery instructions"
+    },
+    "DOC": {
+      "meaning": "Documentation instructions"
+    },
+    "DUT": {
+      "meaning": "Duty declaration"
+    },
+    "EUR": {
+      "meaning": "Effective used routing"
+    },
+    "FBC": {
+      "meaning": "First block to be printed on the transport contract"
+    },
+    "GBL": {
+      "meaning": "Government bill of lading information"
+    },
+    "GEN": {
+      "meaning": "Entire transaction set"
+    },
+    "GS7": {
+      "meaning": "Further information concerning GGVS par. 7"
+    },
+    "HAN": {
+      "meaning": "Handling instructions"
+    },
+    "HAZ": {
+      "meaning": "Hazard information"
+    },
+    "ICN": {
+      "meaning": "Information for consignee"
+    },
+    "IIN": {
+      "meaning": "Insurance instructions"
+    },
+    "IMI": {
+      "meaning": "Invoice mailing instructions"
+    },
+    "IND": {
+      "meaning": "Commercial invoice item description"
+    },
+    "INS": {
+      "meaning": "Insurance information"
+    },
+    "INV": {
+      "meaning": "Invoice instruction"
+    },
+    "IRP": {
+      "meaning": "Information for railway purpose"
+    },
+    "ITR": {
+      "meaning": "Inland transport details"
+    },
+    "ITS": {
+      "meaning": "Testing instructions"
+    },
+    "LIN": {
+      "meaning": "Line item"
+    },
+    "LOI": {
+      "meaning": "Loading instruction"
+    },
+    "MCO": {
+      "meaning": "Miscellaneous charge order"
+    },
+    "MKS": {
+      "meaning": "Additional marks/numbers information"
+    },
+    "ORI": {
+      "meaning": "Order instruction"
+    },
+    "OSI": {
+      "meaning": "Other service information"
+    },
+    "PAC": {
+      "meaning": "Packing/marking information"
+    },
+    "PAI": {
+      "meaning": "Payment instructions information"
+    },
+    "PAY": {
+      "meaning": "Payables information"
+    },
+    "PKG": {
+      "meaning": "Packaging information"
+    },
+    "PKT": {
+      "meaning": "Packaging terms information"
+    },
+    "PMD": {
+      "meaning": "Payment detail/remittance information"
+    },
+    "PMT": {
+      "meaning": "Payment information"
+    },
+    "PRD": {
+      "meaning": "Product information"
+    },
+    "PRF": {
+      "meaning": "Price calculation formula"
+    },
+    "PRI": {
+      "meaning": "Priority information"
+    },
+    "PUR": {
+      "meaning": "Purchasing information"
+    },
+    "QIN": {
+      "meaning": "Quarantine instructions"
+    },
+    "QQD": {
+      "meaning": "Quality demands/requirements"
+    },
+    "QUT": {
+      "meaning": "Quotation instruction/information"
+    },
+    "RAH": {
+      "meaning": "Risk and handling information"
+    },
+    "REG": {
+      "meaning": "Regulatory information"
+    },
+    "RET": {
+      "meaning": "Return to origin information"
+    },
+    "REV": {
+      "meaning": "Receivables"
+    },
+    "RQR": {
+      "meaning": "Requested routes/routing instructions"
+    },
+    "RQT": {
+      "meaning": "Tariffs and route requested"
+    },
+    "SAF": {
+      "meaning": "Safety information"
+    },
+    "SIC": {
+      "meaning": "Sender's instruction to carrier"
+    },
+    "SIN": {
+      "meaning": "Special instructions"
+    },
+    "SLR": {
+      "meaning": "Ship line requested"
+    },
+    "SPA": {
+      "meaning": "Special permission for transport, generally"
+    },
+    "SPG": {
+      "meaning": "Special permission concerning the goods to be transported"
+    },
+    "SPH": {
+      "meaning": "Special handling"
+    },
+    "SPP": {
+      "meaning": "Special permission concerning package"
+    },
+    "SPT": {
+      "meaning": "Special permission concerning transport means"
+    },
+    "SRN": {
+      "meaning": "Subsidiary risk number (IATA/DGR)"
+    },
+    "SSR": {
+      "meaning": "Special service request"
+    },
+    "SUR": {
+      "meaning": "Supplier remarks"
+    },
+    "TCA": {
+      "meaning": "Tariff and class applied"
+    },
+    "TDT": {
+      "meaning": "Transport details remarks"
+    },
+    "TRA": {
+      "meaning": "Transportation information"
+    },
+    "TRR": {
+      "meaning": "Requested tariff"
+    },
+    "TXD": {
+      "meaning": "Tax declaration"
+    },
+    "WHI": {
+      "meaning": "Warehouse instruction/information"
+    },
+    "ZZZ": {
+      "meaning": "Mutually defined"
+    }
+  }
+}

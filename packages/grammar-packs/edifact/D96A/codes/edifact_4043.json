@@ -1,0 +1,49 @@
+{
+  "code": "edifact_4043",
+  "name": "Class of trade, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "AG": {
+      "meaning": "Agency"
+    },
+    "BG": {
+      "meaning": "Buying group"
+    },
+    "BR": {
+      "meaning": "Broker"
+    },
+    "CN": {
+      "meaning": "Consolidator (master distributor)"
+    },
+    "DE": {
+      "meaning": "Dealer"
+    },
+    "DI": {
+      "meaning": "Distributor"
+    },
+    "JB": {
+      "meaning": "Jobber"
+    },
+    "MF": {
+      "meaning": "Manufacturer"
+    },
+    "OE": {
+      "meaning": "OEM (Original equipment manufacturer)"
+    },
+    "RS": {
+      "meaning": "Resale"
+    },
+    "RT": {
+      "meaning": "Retailer"
+    },
+    "ST": {
+      "meaning": "Stationer"
+    },
+    "WH": {
+      "meaning": "Wholesaler"
+    },
+    "WS": {
+      "meaning": "User"
+    }
+  }
+}

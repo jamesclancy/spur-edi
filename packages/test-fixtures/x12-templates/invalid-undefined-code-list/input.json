@@ -1,0 +1,28 @@
+{
+  "templateVersion": 1,
+  "transactionSet": "ZZ9",
+  "messageType": "ZZ_DEMO_BROKEN",
+  "version": 1,
+  "x12Version": "00501",
+  "title": "Broken demo",
+  "structure": [{"segment": "ZAA"}],
+  "segments": {
+    "ZAA": {
+      "title": "Invented",
+      "elements": [
+        {"id": "ZAA01", "type": "ID", "codes": "zz_missing"},
+        {
+          "id": "ZAA02",
+          "composite": [
+            {"id": "ZAA02-01", "type": "ID", "codes": "zz_also_missing"},
+            {"id": "ZAA02-02", "type": "ID", "codes": "zz_defined"}
+          ]
+        }
+      ]
+    }
+  },
+  "codeLists": {
+    "zz_defined": {"name": "Defined", "entries": {"A": {"meaning": "Demo A"}}},
+    "zz_empty": {"name": "Empty", "entries": {}}
+  }
+}
