@@ -56,6 +56,8 @@ catalog:
   decimal.js: 10.6.0
   drizzle-kit: 0.31.11
   drizzle-orm: 0.45.4
+  # WP-206 (dev only): browser bundle test of @spur/grammar/typegen; same version vite uses.
+  esbuild: 0.28.2
   fast-check: 5.0.1
   # WP-522: config bundle zip archives (Q-069 point 9, ADR-011).
   fflate: 0.8.3

@@ -6,5 +6,6 @@
     "erasableSyntaxOnly": true,
     "types": []
   },
-  "include": ["src", "test", "vitest.config.ts", "vitest.contract.config.ts"]
+  "include": ["src", "test", "vitest.config.ts", "vitest.contract.config.ts"],
+  "exclude": ["test/typegen/fixtures"]
 }
