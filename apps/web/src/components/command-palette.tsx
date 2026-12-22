@@ -12,8 +12,12 @@ import { Command } from 'cmdk';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { rangeWindow } from '../lib/artifact-filter';
-import { PaletteArtifactsQuery, PaletteConfigQuery } from '../lib/monitoring-queries';
-import { artifactItems, configItems, type PaletteItem } from '../lib/palette';
+import {
+  PaletteArtifactsQuery,
+  PaletteConfigQuery,
+  PalettePartnersQuery,
+} from '../lib/monitoring-queries';
+import { artifactItems, configItems, type PaletteItem, partnerItems } from '../lib/palette';
 import { systemClock } from '../server/clock';
 import { clientQuery } from './client-graphql';
 import { useTenant } from './providers';
@@ -32,7 +36,8 @@ function useDebounced(value: string): string {
 
 /**
  * Cmd/Ctrl-K palette (REQ-WEB-010, cmdk per Q-069): artifacts by business reference, control
- * number or filename over the last 400 days (REQ-BLOB-003), and config items by code or name for
+ * number or filename over the last 400 days (REQ-BLOB-003), partners by code or name searched on
+ * the server (so none is cut off by a page limit), and other config items by code or name for
  * every role, since config screens open read-only to all (Q-151). Enter opens the trace or the
  * config item's own path (Q-140).
  */
@@ -61,6 +66,11 @@ export function CommandPalette() {
       }),
     enabled: open && q.length >= 2,
   });
+  const partners = useQuery({
+    queryKey: ['PalettePartners', tenant, q],
+    queryFn: () => clientQuery(PalettePartnersQuery, tenant, { q }),
+    enabled: open && q.length >= 2,
+  });
   const configData = useQuery({
     queryKey: ['PaletteConfig', tenant],
     queryFn: () => clientQuery(PaletteConfigQuery, tenant),
@@ -71,9 +81,11 @@ export function CommandPalette() {
     q.length >= 2
       ? [
           ...(artifacts.data ? artifactItems(tenant, artifacts.data) : []),
+          ...(partners.data ? partnerItems(tenant, partners.data) : []),
           ...(configData.data ? configItems(tenant, configData.data, q) : []),
         ]
       : [];
+  const searching = artifacts.isFetching || partners.isFetching;
   const groups = [...new Set(items.map((i) => i.group))];
   const go = (href: string) => {
     setOpen(false);
@@ -108,10 +120,10 @@ export function CommandPalette() {
               References match exactly; end with * to match a prefix.
             </p>
             <Command.List className="max-h-96 overflow-y-auto p-2">
-              {q.length >= 2 && !artifacts.isFetching && (
+              {q.length >= 2 && !searching && (
                 <Command.Empty className="p-2 text-sm text-fg-muted">No matches</Command.Empty>
               )}
-              {artifacts.isFetching && (
+              {searching && (
                 <Command.Loading>
                   <span className="p-2 text-sm text-fg-muted">Searching…</span>
                 </Command.Loading>

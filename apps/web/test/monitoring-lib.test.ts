@@ -10,7 +10,7 @@ import {
   windowFrom,
 } from '../src/lib/artifact-filter';
 import { errorsById, mappingHref } from '../src/lib/error-links';
-import { artifactItems, configItems } from '../src/lib/palette';
+import { artifactItems, configItems, partnerItems } from '../src/lib/palette';
 
 const NOW = new Date('2026-12-21T12:00:00.000Z');
 const P = (q: string) => new URLSearchParams(q);
@@ -193,7 +193,6 @@ describe('command palette items', () => {
 
   const coded = (id: string, code: string, name: string) => ({ id, code, name });
   const data = {
-    partners: { edges: [{ node: coded('p1', 'GLOBEX', 'Globex Buyer') }] },
     channels: [coded('c1', 'SFTP-IN', 'Globex SFTP inbox')],
     routes: [coded('r1', 'GLOBEX-ORDERS', 'Globex orders')],
     translationRules: [{ id: 't1', fromEditype: 'EDIFACT' as const, fromMessageType: 'ORDERS' }],
@@ -205,7 +204,17 @@ describe('command palette items', () => {
     configItems('acme', data, text).find((i) => i.group === group)?.href;
 
   it('REQ-WEB-010 Q-140 palette opens a partner at its item path', () => {
-    expect(hrefOf('globex', 'Partners')).toBe('/t/acme/config/partners/p1');
+    const items = partnerItems('acme', {
+      partners: { edges: [{ node: coded('p1', 'GLOBEX', 'Globex Buyer') }] },
+    });
+    expect(items).toEqual([
+      {
+        key: 'partner:p1',
+        group: 'Partners',
+        label: 'GLOBEX · Globex Buyer',
+        href: '/t/acme/config/partners/p1',
+      },
+    ]);
   });
 
   it('REQ-WEB-010 Q-140 palette opens a channel at its item path', () => {
@@ -234,7 +243,6 @@ describe('command palette items', () => {
 
   it('REQ-WEB-010 config items match by code or name, at item paths', () => {
     expect(configItems('acme', data, 'globex').map((i) => i.href)).toEqual([
-      '/t/acme/config/partners/p1',
       '/t/acme/config/channels/c1',
       '/t/acme/config/routes/r1',
     ]);
