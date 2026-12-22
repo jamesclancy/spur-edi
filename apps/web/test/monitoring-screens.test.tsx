@@ -349,8 +349,14 @@ describe('command palette', () => {
       byControl: { edges: [] },
       byFile: { edges: [] },
     });
+    answers.PalettePartners = ({ q }) => ({
+      partners: {
+        edges: 'globex buyer'.includes(String(q).toLowerCase())
+          ? [{ node: { id: 'p1', code: 'GLOBEX', name: 'Globex Buyer' } }]
+          : [],
+      },
+    });
     answers.PaletteConfig = () => ({
-      partners: { edges: [{ node: { id: 'p1', code: 'GLOBEX', name: 'Globex Buyer' } }] },
       channels: [],
       routes: [],
       translationRules: [],
@@ -378,6 +384,7 @@ describe('command palette', () => {
     await user.type(await screen.findByRole('combobox'), 'GLOBEX');
     await screen.findByRole('option', { name: /GLOBEX · Globex Buyer/ });
     expect(count('PaletteConfig')).toBe(1);
+    expect(count('PalettePartners')).toBeGreaterThan(0);
     await user.keyboard('{Enter}');
     expect(nav.push).toHaveBeenCalledWith('/t/acme/config/partners/p1');
   });
@@ -392,5 +399,25 @@ describe('command palette', () => {
     await screen.findByRole('option', { name: /GLOBEX · Globex Buyer/ });
     await user.keyboard('{Enter}');
     expect(nav.push).toHaveBeenCalledWith('/t/acme/config/partners/p1');
+  });
+
+  it('REQ-WEB-010 REQ-API-007 partners are searched on the server, so any partner is found', async () => {
+    // A tenant with more partners than one page: the palette must ask the server, not filter the
+    // first 200 in the browser.
+    answers.PalettePartners = ({ q }) => ({
+      partners: {
+        edges: q === 'ZETA' ? [{ node: { id: 'p999', code: 'ZETA', name: 'Partner 999' } }] : [],
+      },
+    });
+    const user = userEvent.setup();
+    renderAs('VIEWER', <CommandPalette />);
+    await user.keyboard('{Control>}k{/Control}');
+    await user.type(await screen.findByRole('combobox'), 'ZETA');
+    await screen.findByRole('option', { name: /ZETA · Partner 999/ });
+    const searches = calls.filter((c) => c.operationName === 'PalettePartners');
+    expect(searches.at(-1)?.variables).toEqual({ q: 'ZETA' });
+    expect(searches.every((c) => String(c.variables.q).length >= 2)).toBe(true);
+    await user.keyboard('{Enter}');
+    expect(nav.push).toHaveBeenCalledWith('/t/acme/config/partners/p999');
   });
 });
