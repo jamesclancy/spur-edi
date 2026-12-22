@@ -192,7 +192,7 @@ describe('validation problems are UserErrors (REQ-API-004)', () => {
     expect(d?.applyConfigImport).toEqual({ run: null, errors: [{ code: 'CONFLICT' }] });
     expect(d?.exportConfig.errors).toEqual([{ field: ['scope'] }]);
     expect(d?.inviteUser.errors).toEqual([{ field: ['email'] }]);
-    expect(d?.createApiKey.errors).toEqual([{ field: ['name'] }]);
+    expect(d?.createApiKey.errors).toEqual([{ field: ['name'] }, { field: ['scopes'] }]);
     expect(d?.submitInbound.errors).toEqual([{ field: ['channelId'] }, { field: ['uploadKey'] }]);
     expect(d?.importCodeListCsv.errors).toEqual([{ field: ['uploadKey'] }]);
   });
