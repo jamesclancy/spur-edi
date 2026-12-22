@@ -36,24 +36,14 @@ describe('grammar typegen: typed paths (WP-206)', () => {
   });
 
   it('REQ-GRM-013 AC1 section 10 example type-checks with strict against the sample grammars', () => {
-    // SPEC-Q-234: the example as amended for Q-233, with its one `DocNode.set('line', {...})`
-    // call written as `out.add('lines/line', {...})`.
-    const { options, errors } = compileWith(generated, ['section10-example-q234.ts']);
+    const { options, errors } = compileWith(generated, ['section10-example.ts']);
     expect(options.strict).toBe(true);
     expect(errors).toEqual([]);
   });
 
   it('REQ-GRM-013 AC1 section 10 example type-checks against the two sample grammars alone', () => {
     const text = generateMessageTypes([orders, acmeJson]);
-    expect(compileWith(text, ['section10-example-q234.ts']).errors).toEqual([]);
-  });
-
-  it('REQ-GRM-013 AC1 the verbatim example fails only on its DocNode.set call (SPEC-Q-234)', () => {
-    // Flips when Q-234 is decided: then section10-example.ts must type-check with no errors.
-    const text = generateMessageTypes([orders, acmeJson]);
-    const { errors } = compileWith(text, ['section10-example.ts']);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatch(/section10-example\.ts:19 TS2345 Argument of type '"line"'/);
+    expect(compileWith(text, ['section10-example.ts']).errors).toEqual([]);
   });
 
   it('REQ-GRM-013 AC2 wrong path, filtered step, field and output paths (`order`) fail type-check', () => {
