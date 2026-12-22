@@ -2,7 +2,13 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CodecRegistry, parseDocument, xmlCodec } from '@spur/edi-core';
+import {
+  CodecRegistry,
+  parseDocument,
+  serializeDocument,
+  treeEquals,
+  xmlCodec,
+} from '@spur/edi-core';
 import {
   type Documentation,
   type Field,
@@ -181,6 +187,11 @@ describe('xml sample (REQ-GRM-006, Q-166)', () => {
     const parsed = parseDocument(input, grammar, { registry });
     expect(parsed.issues.filter((i) => i.severity === 'error')).toEqual([]);
     expect(parsed.tree.c?.map((n) => n.rec)).toEqual(['acme:Header', 'Lines']);
+    const written = serializeDocument(parsed.tree, grammar, { registry });
+    expect(written.issues).toEqual([]);
+    const again = parseDocument(written.bytes, grammar, { registry });
+    expect(again.issues).toEqual([]);
+    expect(treeEquals(again.tree, parsed.tree)).toBe(true);
   });
 
   it('WP-115 AC6 REQ-GRM-006 every group and record example parses with no error', () => {
