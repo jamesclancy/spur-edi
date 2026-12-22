@@ -39,6 +39,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { dbAuditWriter } from '../src/audit.ts';
 import { createAuthenticator } from '../src/auth.ts';
 import { createApiServer } from '../src/server.ts';
+import { IMPORT_NOT_IMPLEMENTED } from '../src/sources/bundles.ts';
 import { realSources } from '../src/sources/index.ts';
 import { captureLogger, gql } from './fakes.ts';
 
@@ -58,11 +59,14 @@ let yoga: ReturnType<typeof createApiServer>;
 const globexAdminKeyId = randomUUID();
 const globexAdminKey = generateApiKeyFor(globexAdminKeyId);
 const SECRET_REF = `arn:aws:secretsmanager:eu-west-1:000000000000:secret:spur/${randomUUID()}`;
+const RECIPIENT_REF = `${SECRET_REF}-unb-recipient`;
+const GROUP_PASSWORD_REF = `${SECRET_REF}-ung-password`;
 const ids = {
   channelIn: randomUUID(),
   channelOut: randomUUID(),
   route: randomUUID(),
   profile: randomUUID(),
+  edifactProfile: randomUUID(),
   grammar: randomUUID(),
   mapping: randomUUID(),
   published: randomUUID(),
@@ -111,6 +115,19 @@ async function seedAcmeConfig(db: DbClient['db']) {
       partnerId: P.retailco,
       editype: 'x12',
       settings: { isa: { senderQualifier: 'ZZ' } },
+    });
+    // Q-199: EDIFACT profiles hold SecretStore references for UNB and UNG passwords.
+    await tx.insert(envelopeProfile).values({
+      id: ids.edifactProfile,
+      tenantId: t,
+      partnerId: P.bigbox,
+      editype: 'edifact',
+      settings: {
+        syntaxIdentifier: 'UNOC',
+        recipientReferenceRef: RECIPIENT_REF,
+        recipientReferenceQualifier: 'AA',
+        groups: { sender: { id: 'ACME' }, applicationPasswordRef: GROUP_PASSWORD_REF },
+      },
     });
     await tx.insert(grammar).values({
       id: ids.grammar,
@@ -467,6 +484,77 @@ describe('AC1 REQ-SEC-003 REQ-DB-006 exportConfig', () => {
     expect(audit.map((r) => r.entity_id).sort()).toEqual(
       listed.map((b: { id: string }) => b.id).sort(),
     );
+  });
+});
+
+describe('AC1 REQ-SEC-003 envelope profile secret references', () => {
+  it('REQ-SEC-003 Q-199 the bundle holds no SecretStore reference from envelope settings', async () => {
+    const result = await gql(yoga, EXPORT, await asUser('admin'), {
+      scope: { partnerIds: [P.bigbox] },
+    });
+    const bundle = result.body.data.exportConfig.bundle;
+    const files = await archive(T.acme, bundle.id);
+    const all = Object.values(files).map(text).join('\n');
+    for (const leaked of [
+      RECIPIENT_REF,
+      GROUP_PASSWORD_REF,
+      SECRET_REF,
+      'recipientReferenceRef',
+      'applicationPasswordRef',
+    ]) {
+      expect(all).not.toContain(leaked);
+    }
+    // Everything else in the settings travels.
+    expect(JSON.parse(text(files['envelope-profiles.json']))).toEqual([
+      {
+        code: 'BIGBOX/edifact',
+        partner: 'BIGBOX',
+        editype: 'edifact',
+        settings: {
+          syntaxIdentifier: 'UNOC',
+          recipientReferenceQualifier: 'AA',
+          groups: { sender: { id: 'ACME' } },
+        },
+      },
+    ]);
+  });
+});
+
+describe('WP-522 import is not available on the real API yet', () => {
+  it('WP-522 previewConfigImport and applyConfigImport refuse and write nothing', async () => {
+    const admin = await asUser('admin');
+    const uploadKey = `t/${T.acme}/uploads/config_bundle/${randomUUID()}`;
+    const count = () =>
+      rows(
+        T.acme,
+        sql`SELECT (SELECT count(*)::int FROM audit_event) AS audit,
+                   (SELECT count(*)::int FROM config_snapshot) AS snapshots`,
+      );
+    const RUNS = '{ runs(first: 200) { edges { node { id } } } }';
+    const runsBefore = (await gql(yoga, RUNS, admin)).body.data.runs.edges;
+    const before = await count();
+    const preview = await gql(
+      yoga,
+      'mutation ($k: String!) { previewConfigImport(uploadKey: $k) { diffHash changes { code } } }',
+      admin,
+      { k: uploadKey },
+    );
+    expect(preview.body.data).toBeNull();
+    expect(preview.body.errors).toMatchObject([
+      { message: IMPORT_NOT_IMPLEMENTED, extensions: { code: 'BAD_USER_INPUT' } },
+    ]);
+    const apply = await gql(
+      yoga,
+      'mutation ($k: String!) { applyConfigImport(uploadKey: $k, expectedDiffHash: "h") { run { id } errors { code } } }',
+      admin,
+      { k: uploadKey },
+    );
+    expect(apply.body.data).toBeNull();
+    expect(apply.body.errors).toMatchObject([
+      { message: IMPORT_NOT_IMPLEMENTED, extensions: { code: 'BAD_USER_INPUT' } },
+    ]);
+    expect((await gql(yoga, RUNS, admin)).body.data.runs.edges).toEqual(runsBefore);
+    expect(await count()).toEqual(before);
   });
 });
 

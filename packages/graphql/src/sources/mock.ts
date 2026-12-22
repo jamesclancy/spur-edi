@@ -6,9 +6,16 @@ import {
   keysetSlice,
   membershipAudit,
 } from '../admin-helpers.ts';
-import { buildBundleArchive, bundleExportedAudit } from '../bundles.ts';
+import { buildBundleArchive, bundleExportedAudit, mockImportPreview } from '../bundles.ts';
 import { emptyTenantData } from '../context.ts';
-import type { ApiKeyRec, AuditEventRec, ConfigBundleRec, TenantData, World } from '../records.ts';
+import type {
+  ApiKeyRec,
+  AuditEventRec,
+  ConfigBundleRec,
+  RunRec,
+  TenantData,
+  World,
+} from '../records.ts';
 import type {
   AdminSource,
   BundlesSource,
@@ -210,6 +217,21 @@ function mockBundlesSource(
     downloadUrl: async (bundle, ttlSeconds) => {
       const expires = new Date(clock.now().getTime() + ttlSeconds * 1000).toISOString();
       return `https://payloads.mock.invalid/t/${tenantId}/bundles/${bundle.id}.zip?expires=${expires}`;
+    },
+    previewImport: async (uploadKey) => mockImportPreview(uploadKey),
+    async applyImport(uploadKey, expectedDiffHash) {
+      if (mockImportPreview(uploadKey).diffHash !== expectedDiffHash) return { stale: true };
+      const run: RunRec = {
+        id: newId(clock),
+        trigger: 'manual',
+        status: 'running',
+        routeId: null,
+        startedAt: clock.now().toISOString(),
+        endedAt: null,
+        counts: { pending: 0, ok: 0, error: 0 },
+      };
+      data().runs.unshift(run);
+      return { run };
     },
   };
 }

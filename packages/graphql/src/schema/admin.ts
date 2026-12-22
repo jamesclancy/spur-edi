@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { ROLES, type Role } from '@spur/domain';
 import { z } from 'zod';
 import { decodeCursor, encodeCursor, keysetConnection } from '../admin-helpers.ts';
@@ -9,6 +8,8 @@ import type {
   ApiKeyRec,
   AuditEventRec,
   ConfigBundleRec,
+  ConfigChangeRec,
+  ConfigDiffRec,
   MembershipRec,
   TenantRec,
   UserRec,
@@ -31,7 +32,7 @@ import {
   validate,
   vocabEnum,
 } from './common.ts';
-import { RunPayload, startRun } from './runs.ts';
+import { RunPayload } from './runs.ts';
 
 const throwNotFound = (what: string, id: string): never => {
   throw notFound(what, id);
@@ -179,14 +180,7 @@ const ConfigScopeInput = builder.inputType('ConfigScopeInput', {
   }),
 });
 
-interface ConfigChangeShape {
-  entityType: string;
-  code: string;
-  action: 'create' | 'update' | 'delete';
-  before: unknown;
-  after: unknown;
-}
-const ConfigChange = builder.objectRef<ConfigChangeShape>('ConfigChange').implement({
+const ConfigChange = builder.objectRef<ConfigChangeRec>('ConfigChange').implement({
   fields: (t) => ({
     entityType: t.exposeString('entityType'),
     code: t.exposeString('code'),
@@ -196,32 +190,15 @@ const ConfigChange = builder.objectRef<ConfigChangeShape>('ConfigChange').implem
   }),
 });
 
-const ConfigDiff = builder
-  .objectRef<{ diffHash: string; changes: ConfigChangeShape[] }>('ConfigDiff')
-  .implement({
-    fields: (t) => ({
-      diffHash: t.exposeString('diffHash'),
-      changes: t.expose('changes', { type: [ConfigChange] }),
-    }),
-  });
+const ConfigDiff = builder.objectRef<ConfigDiffRec>('ConfigDiff').implement({
+  fields: (t) => ({
+    diffHash: t.exposeString('diffHash'),
+    changes: t.expose('changes', { type: [ConfigChange] }),
+  }),
+});
 
 const MembershipPayload = payloadOf('MembershipPayload', 'membership', Membership);
 const ConfigBundlePayload = payloadOf('ConfigBundlePayload', 'bundle', ConfigBundle);
-
-/** The stub's import preview: the same fixed change for every upload key. */
-export function previewImport(uploadKey: string) {
-  const changes: ConfigChangeShape[] = [
-    {
-      entityType: 'partner',
-      code: 'IMPORTED',
-      action: 'create',
-      before: null,
-      after: { uploadKey },
-    },
-  ];
-  const diffHash = createHash('sha256').update(JSON.stringify(changes)).digest('hex');
-  return { diffHash, changes };
-}
 
 const scopeIds = z
   .array(idSchema)
@@ -338,7 +315,7 @@ builder.mutationFields((t) => ({
     authScopes: { admin: true },
     type: ConfigDiff,
     args: { uploadKey: t.arg.string({ required: true }) },
-    resolve: (_, { uploadKey }) => previewImport(uploadKey),
+    resolve: (_, { uploadKey }, ctx) => ctx.sources.bundles.previewImport(uploadKey),
   }),
   applyConfigImport: t.field({
     authScopes: { admin: true },
@@ -347,17 +324,20 @@ builder.mutationFields((t) => ({
       uploadKey: t.arg.string({ required: true }),
       expectedDiffHash: t.arg.string({ required: true }),
     },
-    resolve: (_, { uploadKey, expectedDiffHash }, ctx) => {
+    resolve: async (_, { uploadKey, expectedDiffHash }, ctx) => {
       const errors = uploadKeyError(uploadKey);
-      if (errors.length === 0 && previewImport(uploadKey).diffHash !== expectedDiffHash) {
-        errors.push({
-          field: ['expectedDiffHash'],
-          code: 'CONFLICT',
-          message: 'The configuration changed since the preview; preview again',
-        });
-      }
       if (errors.length > 0) return failed('run', errors);
-      return startRun(ctx, 'manual', null);
+      const result = await ctx.sources.bundles.applyImport(uploadKey, expectedDiffHash);
+      if ('stale' in result) {
+        return failed('run', [
+          {
+            field: ['expectedDiffHash'],
+            code: 'CONFLICT',
+            message: 'The configuration changed since the preview; preview again',
+          },
+        ]);
+      }
+      return done('run', result.run);
     },
   }),
   inviteUser: t.field({

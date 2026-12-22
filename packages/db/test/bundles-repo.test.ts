@@ -1,7 +1,11 @@
 import { getTableColumns, type Table } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import * as schema from '../schema/index.ts';
-import { type BundleScope, createBundlesRepository } from '../src/repositories/bundles.ts';
+import {
+  type BundleScope,
+  createBundlesRepository,
+  settingsImage,
+} from '../src/repositories/bundles.ts';
 import { withTenant } from '../src/tenant.ts';
 import { fakeDb } from './fake-db.ts';
 
@@ -369,5 +373,48 @@ describe('WP-522 bundles repository content', () => {
       mappings: 0,
       codeLists: 0,
     });
+  });
+});
+
+describe('WP-522 settingsImage', () => {
+  it('REQ-SEC-003 Q-199 drops secret names and SecretStore references at every level', () => {
+    expect(
+      settingsImage({
+        syntaxIdentifier: 'UNOC',
+        recipientReferenceRef: 'arn:secret:a',
+        recipientReferenceQualifier: 'AA',
+        passwordRef: { nested: 'x' },
+        secret_ref: 'arn:secret:b',
+        apiToken: 't',
+        groups: [{ applicationPasswordRef: 'arn:secret:c', sender: { id: 'X' } }],
+        flagRef: true,
+      }),
+    ).toEqual({
+      syntaxIdentifier: 'UNOC',
+      recipientReferenceQualifier: 'AA',
+      groups: [{ sender: { id: 'X' } }],
+      flagRef: true,
+    });
+  });
+
+  it('WP-522 grammar bodies, code list values and test fixtures are exported as stored', async () => {
+    const answers = tenantRows();
+    // code_list_entry values with a column named like a secret word.
+    answers[16] = [
+      row(schema.codeListEntry, {
+        tenantId: T,
+        listId: L1,
+        key: 'KG',
+        values: { token: 'kg', unitRef: 'u' },
+      }),
+    ];
+    const { db } = fakeDb(answers);
+    const result = await withTenant(db, T, (tx) =>
+      createBundlesRepository().readConfig(tx, T, { all: true, ...none }),
+    );
+    if (!result.ok) throw new Error('expected ok');
+    expect(result.entities.codeLists[0]?.entries).toEqual([
+      { key: 'KG', values: { token: 'kg', unitRef: 'u' } },
+    ]);
   });
 });

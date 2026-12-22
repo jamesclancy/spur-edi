@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { type ZipOptions, zipSync } from 'fflate';
 import { z } from 'zod';
 import type { AuditEntry } from './audit.ts';
-import type { ConfigBundleRec } from './records.ts';
+import type { ConfigBundleRec, ConfigDiffRec } from './records.ts';
 
 // Config bundle archive (WP-522, Q-076 point 1): a zip with `manifest.json` and one canonical JSON
 // file per entity type. Shared by every BundlesSource, so the mock and the Postgres sources
@@ -135,4 +135,22 @@ export function bundleDownloadAudit(bundle: ConfigBundleRec): AuditEntry {
     entityId: bundle.id,
     after: { version: bundle.version },
   };
+}
+
+/**
+ * The mock world's import preview (`pnpm api:mock`): the same fixed change for every upload key.
+ * The real sources reject import until WP-522 part 2 lands.
+ */
+export function mockImportPreview(uploadKey: string): ConfigDiffRec {
+  const changes: ConfigDiffRec['changes'] = [
+    {
+      entityType: 'partner',
+      code: 'IMPORTED',
+      action: 'create',
+      before: null,
+      after: { uploadKey },
+    },
+  ];
+  const diffHash = createHash('sha256').update(JSON.stringify(changes)).digest('hex');
+  return { diffHash, changes };
 }

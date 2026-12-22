@@ -21,6 +21,10 @@ export interface BundlesDeps {
   sourceEnv: string;
 }
 
+/** Config import is not implemented on the real stores yet (WP-522 part 2). */
+export const IMPORT_NOT_IMPLEMENTED = 'Config import is not implemented yet; nothing was changed';
+const importNotImplemented = () => apiError('BAD_USER_INPUT', IMPORT_NOT_IMPLEMENTED);
+
 const toBundle = (row: ConfigBundleRow): ConfigBundleRec => ({
   id: row.id,
   version: row.version,
@@ -81,6 +85,13 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
       const row = await withTenant(db, tenant(), (tx) => bundles.get(tx, bundle.id));
       if (row === null) throw apiError('NOT_FOUND', `ConfigBundle ${bundle.id} not found`);
       return blobs.presignGet(row.blobKey, ttlSeconds);
+    },
+    // WP-522 part 2 delivers import; until then the real API refuses it and writes nothing.
+    previewImport: async () => {
+      throw importNotImplemented();
+    },
+    applyImport: async () => {
+      throw importNotImplemented();
     },
   };
 }

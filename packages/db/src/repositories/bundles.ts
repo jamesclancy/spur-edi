@@ -1,4 +1,4 @@
-import { idSchema, redactSecrets } from '@spur/domain';
+import { idSchema, isSecretKey, redactSecrets } from '@spur/domain';
 import { desc, eq, getTableColumns, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -199,8 +199,30 @@ function uniqueCodes<T extends { code: string }>(
 
 const { secretRef: _secretRef, ...channelColumns } = getTableColumns(channel);
 
-/** Plain JSON for a jsonb value, with secret-named keys removed as a second guard (REQ-DB-006). */
-const clean = (value: unknown): unknown => redactSecrets(value);
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+/** A trailing `Ref` (`recipientReferenceRef`, `secret_ref`): the key holds a SecretStore reference. */
+const REF_SUFFIX = /_?ref$/i;
+
+/**
+ * Settings JSON as exported (REQ-SEC-003, REQ-DB-006, Q-076): keys that name a secret, with or
+ * without a `Ref` suffix, and every `*Ref` key holding a string (a SecretStore reference, Q-199)
+ * are removed at every level. The target keeps its own references on import.
+ */
+export function settingsImage(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(settingsImage);
+  if (!isPlainObject(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(
+        ([key, item]) =>
+          !isSecretKey(key) &&
+          !isSecretKey(key.replace(REF_SUFFIX, '')) &&
+          !(REF_SUFFIX.test(key) && typeof item === 'string'),
+      )
+      .map(([key, item]) => [key, settingsImage(item)]),
+  );
+}
 
 async function readConfig(
   tx: TenantTx,
@@ -279,7 +301,7 @@ async function readConfig(
         code: `${partnerCode(e.partnerId) ?? '*'}/${e.editype}`,
         partner: partnerCode(e.partnerId),
         editype: e.editype,
-        settings: clean(e.settings),
+        settings: settingsImage(e.settings),
       },
     })),
   );
@@ -336,7 +358,8 @@ async function readConfig(
         isSelf: p.isSelf,
         active: p.active,
         ackSlaMinutes: p.ackSlaMinutes,
-        attributes: clean(p.attributes),
+        // Name-based guard only, as at write time (`withoutSecretKeys`).
+        attributes: redactSecrets(p.attributes),
         identifiers: identifiers
           .filter((i) => i.partnerId === p.id)
           .map((i) => ({ standard: i.standard, qualifier: i.qualifier, value: i.value }))
@@ -352,7 +375,7 @@ async function readConfig(
         name: c.name,
         direction: c.direction,
         type: c.type,
-        settings: clean(c.settings),
+        settings: settingsImage(c.settings),
         scheduleCron: c.scheduleCron,
         timezone: c.timezone,
         filenameTemplate: c.filenameTemplate,
@@ -366,7 +389,7 @@ async function readConfig(
         name: r.name,
         mode: r.mode,
         active: r.active,
-        settings: clean(r.settings),
+        settings: settingsImage(r.settings),
         inbound: inbound
           .filter((l) => l.routeId === r.id)
           .sort((a, b) => a.seq - b.seq)
@@ -391,7 +414,7 @@ async function readConfig(
             toGroup: group.codeOf(l.toGroupId),
             testIndicator: l.testIndicator,
             envelopeProfile: profile.codeOf(l.envelopeProfileId),
-            mergePolicy: clean(l.mergePolicy),
+            mergePolicy: settingsImage(l.mergePolicy),
           })),
       }))
       .sort(byCode),
@@ -404,7 +427,7 @@ async function readConfig(
         version: g.version,
         status: g.status,
         extends: grammarRef(g.extendsId),
-        body: clean(g.body),
+        body: g.body,
         checksum: g.checksum,
       }))
       .sort(byCode),
@@ -433,7 +456,7 @@ async function readConfig(
         // Test-case metadata only: blob keys hold tenant ids and the bytes stay behind.
         testCases: testCases
           .filter((c) => c.mappingId === m.id)
-          .map((c) => ({ name: c.name, ctxFixture: clean(c.ctxFixture) }))
+          .map((c) => ({ name: c.name, ctxFixture: c.ctxFixture }))
           .sort((a, b) => byText(a.name, b.name) || byText(stableText(a), stableText(b))),
       }))
       .sort(byCode),
@@ -444,7 +467,7 @@ async function readConfig(
         columns: [...l.columns],
         entries: entries
           .filter((e) => e.listId === l.id)
-          .map((e) => ({ key: e.key, values: clean(e.values) }))
+          .map((e) => ({ key: e.key, values: e.values }))
           .sort((a, b) => byText(a.key, b.key)),
       }))
       .sort(byCode),

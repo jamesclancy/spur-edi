@@ -7,6 +7,7 @@ import type {
   ChannelRec,
   CodeListRec,
   ConfigBundleRec,
+  ConfigDiffRec,
   CounterRec,
   EnvelopeProfileRec,
   GrammarRec,
@@ -185,6 +186,16 @@ export interface BundlesSource {
   exportConfig(scope: ExportScope, createdById: string, record: RecordAudit): Promise<ExportResult>;
   /** A GET URL for the bundle's archive, presigned for `ttlSeconds`. */
   downloadUrl(bundle: ConfigBundleRec, ttlSeconds: number): Promise<string>;
+  /** The diff that importing the staged bundle would apply (`previewConfigImport`). */
+  previewImport(uploadKey: string): Promise<ConfigDiffRec>;
+  /**
+   * Applies the staged bundle when its diff still hashes to `expectedDiffHash` and returns the
+   * completed run (Q-076 point 3); `stale` when the diff changed since the preview.
+   */
+  applyImport(
+    uploadKey: string,
+    expectedDiffHash: string,
+  ): Promise<{ run: RunRec } | { stale: true }>;
 }
 
 /** Upload staging (REQ-API-005, Q-073). */
