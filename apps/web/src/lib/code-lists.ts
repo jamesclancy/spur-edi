@@ -130,8 +130,8 @@ export async function loadAllEntries(
 const csvField = (value: string) =>
   /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 
-// SPEC-Q-224: the header is `key` followed by the list's columns, so an exported file can be
-// imported again; one row per entry, RFC 4180 quoting, CRLF line ends.
+// SPEC-Q-224 (decided): the header is `key` followed by the list's columns, so an exported file
+// imports again; one row per entry, RFC 4180 quoting, CRLF line ends.
 /** A code list as CSV: header `key,<columns>`, then one row per entry (REQ-CL-001). */
 export function codeListCsv(columns: readonly string[], entries: readonly CodeListEntry[]): string {
   const rows = [
