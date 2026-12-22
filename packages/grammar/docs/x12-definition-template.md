@@ -23,7 +23,10 @@ comes from an ASC X12 guide.
   `description` and `notes` name the template's `transactionSet` and `x12Version`; grammar version 1
   has no other place for them, so they are documentation only and nothing checks ST01 against them.
 - Records `ISA`, `GS`, `ST`, the template's segments in template order, then `SE`, `GE` and `IEA`.
-  The envelope records are Spur's own and equal to those of the x12 sample grammar.
+  The envelope records are Spur's own and equal to those of the x12 sample grammar. Their rules
+  match what the X12 codec reads (Q-216): `ISA02` and `ISA04` are optional (blank values read as
+  absent), `ISA06` and `ISA08` have no minimum length (the codec trims their padding), and `ISA10`
+  and `GS05` use format `HHmm` (hour and minute in the Q-034 tokens).
 - One code list per entry of `codeLists`, sorted by code, in the code list file format
   `{ code, name, columns: ["meaning"], entries: { "<code>": { "meaning": "..." } } }`.
 

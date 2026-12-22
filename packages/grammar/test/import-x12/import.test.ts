@@ -452,3 +452,47 @@ describe('WP-114 AC8 envelope records match the x12 sample grammar', () => {
     expect(grammar.envelope).toEqual(sample.envelope);
   });
 });
+
+describe('WP-118 envelope field rules match what the X12 codec reads (Q-216)', () => {
+  const field = (record: 'ISA' | 'GS', id: string) =>
+    (x12EnvelopeRecords()[record].fields as SimpleField[]).find((f) => f.id === id);
+
+  it('REQ-GRM-004 Q-216 ISA02 and ISA04 are optional with max 10 and no min', () => {
+    for (const id of ['ISA02', 'ISA04']) {
+      const f = field('ISA', id);
+      expect(f?.req, id).toBeUndefined();
+      expect(f?.min, id).toBeUndefined();
+      expect(f?.max, id).toBe(10);
+    }
+  });
+
+  it('REQ-GRM-004 Q-216 ISA06 and ISA08 stay required with max 15 and no min', () => {
+    for (const id of ['ISA06', 'ISA08']) {
+      const f = field('ISA', id);
+      expect(f?.req, id).toBe(true);
+      expect(f?.min, id).toBeUndefined();
+      expect(f?.max, id).toBe(15);
+    }
+  });
+
+  it('REQ-GRM-004 Q-034 Q-216 ISA10 and GS05 use format HHmm (hour, minute)', () => {
+    expect(field('ISA', 'ISA10')?.format).toBe('HHmm');
+    expect(field('GS', 'GS05')?.format).toBe('HHmm');
+  });
+
+  it('AC4 REQ-GRM-012 Q-216 the sample grammar ISA and GS records equal the shipped records', () => {
+    const sample = parseGrammar(sampleText(), 'yaml');
+    const records = x12EnvelopeRecords();
+    expect(sample.records?.ISA).toEqual(records.ISA);
+    expect(sample.records?.GS).toEqual(records.GS);
+  });
+
+  it('AC3 REQ-GRM-012 Q-216 every valid template imports with the corrected envelope records', () => {
+    const records = x12EnvelopeRecords();
+    for (const { name, template: t } of fixtures('valid-')) {
+      const { grammar } = importX12Definition(structuredClone(t));
+      expect(grammar.records?.ISA, name).toEqual(records.ISA);
+      expect(grammar.records?.GS, name).toEqual(records.GS);
+    }
+  });
+});

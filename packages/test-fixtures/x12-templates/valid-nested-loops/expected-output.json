@@ -143,9 +143,7 @@
             "id": "ISA02",
             "title": "Authorization value",
             "type": "AN",
-            "min": 10,
-            "max": 10,
-            "req": true
+            "max": 10
           },
           {
             "id": "ISA03",
@@ -159,9 +157,7 @@
             "id": "ISA04",
             "title": "Security value",
             "type": "AN",
-            "min": 10,
-            "max": 10,
-            "req": true
+            "max": 10
           },
           {
             "id": "ISA05",
@@ -175,7 +171,6 @@
             "id": "ISA06",
             "title": "Sender id",
             "type": "AN",
-            "min": 15,
             "max": 15,
             "req": true
           },
@@ -191,7 +186,6 @@
             "id": "ISA08",
             "title": "Receiver id",
             "type": "AN",
-            "min": 15,
             "max": 15,
             "req": true
           },
@@ -210,7 +204,7 @@
             "type": "TM",
             "min": 4,
             "max": 4,
-            "format": "HHMM",
+            "format": "HHmm",
             "req": true
           },
           {
@@ -306,7 +300,7 @@
             "type": "TM",
             "min": 4,
             "max": 8,
-            "format": "HHMM",
+            "format": "HHmm",
             "req": true
           },
           {

@@ -34,13 +34,15 @@ export function x12EnvelopeRecords(): Record<X12EnvelopeSegment, RecordDef> {
       description: 'Fixed-width interchange header. Its element widths define the separators.',
       fields: [
         text('ISA01', 'Authorization qualifier', 'ID', 2, 2),
-        text('ISA02', 'Authorization value', 'AN', 10, 10),
+        // Q-216: blank in practice; the codec reads a blank fixed-width value as absent.
+        { id: 'ISA02', title: 'Authorization value', type: 'AN', max: 10 },
         text('ISA03', 'Security qualifier', 'ID', 2, 2),
-        text('ISA04', 'Security value', 'AN', 10, 10),
+        { id: 'ISA04', title: 'Security value', type: 'AN', max: 10 },
         text('ISA05', 'Sender id qualifier', 'ID', 2, 2),
-        text('ISA06', 'Sender id', 'AN', 15, 15),
+        // Q-216: the codec trims the padding, so ISA06 and ISA08 have no minimum length.
+        { id: 'ISA06', title: 'Sender id', type: 'AN', max: 15, req: true },
         text('ISA07', 'Receiver id qualifier', 'ID', 2, 2),
-        text('ISA08', 'Receiver id', 'AN', 15, 15),
+        { id: 'ISA08', title: 'Receiver id', type: 'AN', max: 15, req: true },
         {
           id: 'ISA09',
           title: 'Interchange date',
@@ -56,7 +58,7 @@ export function x12EnvelopeRecords(): Record<X12EnvelopeSegment, RecordDef> {
           type: 'TM',
           min: 4,
           max: 4,
-          format: 'HHMM',
+          format: 'HHmm',
           req: true,
         },
         text('ISA11', 'Repetition separator', 'AN', 1, 1),
@@ -82,7 +84,9 @@ export function x12EnvelopeRecords(): Record<X12EnvelopeSegment, RecordDef> {
           format: 'CCYYMMDD',
           req: true,
         },
-        { id: 'GS05', title: 'Group time', type: 'TM', min: 4, max: 8, format: 'HHMM', req: true },
+        // SPEC-Q-223: Q-216 decided HHmm; the Q-034 token language cannot also express the
+        // HHmmss and HHmmssdd forms that min 4 and max 8 allow.
+        { id: 'GS05', title: 'Group time', type: 'TM', min: 4, max: 8, format: 'HHmm', req: true },
         n0('GS06', 'Group control number', 1, 9),
         text('GS07', 'Responsible agency', 'ID', 1, 2),
         text('GS08', 'Version', 'AN', 1, 12),

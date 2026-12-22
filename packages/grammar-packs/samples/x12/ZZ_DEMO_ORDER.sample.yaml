@@ -59,15 +59,15 @@ records:
     description: Fixed-width interchange header. Its element widths define the separators.
     fields:
       - { id: ISA01, title: Authorization qualifier, type: ID, min: 2, max: 2, req: true }
-      - { id: ISA02, title: Authorization value, type: AN, min: 10, max: 10, req: true }
+      - { id: ISA02, title: Authorization value, type: AN, max: 10 }
       - { id: ISA03, title: Security qualifier, type: ID, min: 2, max: 2, req: true }
-      - { id: ISA04, title: Security value, type: AN, min: 10, max: 10, req: true }
+      - { id: ISA04, title: Security value, type: AN, max: 10 }
       - { id: ISA05, title: Sender id qualifier, type: ID, min: 2, max: 2, req: true }
-      - { id: ISA06, title: Sender id, type: AN, min: 15, max: 15, req: true }
+      - { id: ISA06, title: Sender id, type: AN, max: 15, req: true }
       - { id: ISA07, title: Receiver id qualifier, type: ID, min: 2, max: 2, req: true }
-      - { id: ISA08, title: Receiver id, type: AN, min: 15, max: 15, req: true }
+      - { id: ISA08, title: Receiver id, type: AN, max: 15, req: true }
       - { id: ISA09, title: Interchange date, type: DT, min: 6, max: 6, format: YYMMDD, req: true }
-      - { id: ISA10, title: Interchange time, type: TM, min: 4, max: 4, format: HHMM, req: true }
+      - { id: ISA10, title: Interchange time, type: TM, min: 4, max: 4, format: HHmm, req: true }
       - { id: ISA11, title: Repetition separator, type: AN, min: 1, max: 1, req: true }
       - { id: ISA12, title: Interchange version, type: ID, min: 5, max: 5, req: true }
       - {
@@ -89,7 +89,8 @@ records:
       - { id: GS02, title: Application sender code, type: AN, min: 2, max: 15, req: true }
       - { id: GS03, title: Application receiver code, type: AN, min: 2, max: 15, req: true }
       - { id: GS04, title: Group date, type: DT, min: 8, max: 8, format: CCYYMMDD, req: true }
-      - { id: GS05, title: Group time, type: TM, min: 4, max: 8, format: HHMM, req: true }
+      # SPEC-Q-223: HHmm per Q-216; the Q-034 tokens cannot also express HHmmss or HHmmssdd.
+      - { id: GS05, title: Group time, type: TM, min: 4, max: 8, format: HHmm, req: true }
       - { id: GS06, title: Group control number, type: N, min: 1, max: 9, decimals: 0, req: true }
       - { id: GS07, title: Responsible agency, type: ID, min: 1, max: 2, req: true }
       - { id: GS08, title: Version, type: AN, min: 1, max: 12, req: true }
