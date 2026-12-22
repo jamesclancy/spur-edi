@@ -23,6 +23,7 @@
   "dependencies": {
     "@spur/domain": "workspace:*",
     "@spur/ports": "workspace:*",
+    "@spur/script-runtime": "workspace:*",
     "@spur/search": "workspace:*",
     "@spur/tracking": "workspace:*",
     "jose": "catalog:",
