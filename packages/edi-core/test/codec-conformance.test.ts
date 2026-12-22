@@ -40,9 +40,9 @@ const SAMPLES: Record<(typeof EDITYPES)[number], Uint8Array> = {
 };
 
 // SPEC-Q-216: WP-112 asks for a `PARSE_SYNTAX` issue on input of another editype. EDIFACT, JSON
-// and XML report one. X12 reports the missing ISA header as `ENVELOPE_INVALID`. Most text is
-// well-formed CSV or fixed-width lines, so those codecs report the foreign lines as unknown
-// records (`PARSE_STRUCTURE`). Until Q-216 is answered, the test accepts those codes for them.
+// and XML report one. Q-216 point 2 (decided 2026-12-22, option (a)) accepts the other codecs'
+// codes: X12 reports the missing ISA header as `ENVELOPE_INVALID`, and CSV and fixed-width report
+// foreign lines as unknown records (`PARSE_STRUCTURE`). Every codec still reports an error.
 const FOREIGN_INPUT_CODES: Record<(typeof EDITYPES)[number], readonly string[]> = {
   csv: ['PARSE_SYNTAX', 'PARSE_STRUCTURE'],
   edifact: ['PARSE_SYNTAX'],

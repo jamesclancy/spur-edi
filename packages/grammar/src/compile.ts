@@ -2,6 +2,7 @@
 // a matcher walks in linear time. Pure: no I/O (REQ-CON-002).
 import { SpurError } from '@spur/domain';
 import { canonicalJson, sha256Hex } from './checksum.ts';
+import { FORMAT_LANGUAGE, formatProblem } from './format.ts';
 import type { ResolvedGrammar } from './resolve.ts';
 import type {
   GrammarDocument,
@@ -50,29 +51,17 @@ export function checksumGrammar(resolved: ResolvedGrammar): string {
   return sha256Hex(canonicalJson(resolved.grammar));
 }
 
-// Q-034: CCYY before YY so the longest token wins; every letter must belong to a token.
-const FORMAT_TOKEN = /CCYY|YY|MM|DD|HH|mm|SS|[A-Za-z]|[^A-Za-z]+/g;
-const TOKENS = new Set(['CCYY', 'YY', 'MM', 'DD', 'HH', 'mm', 'SS']);
-
-/** True when `format` is in the Q-034 token language, each token used at most once. */
-export function isValidFormat(format: string): boolean {
-  const used = new Set<string>();
-  for (const [part] of format.matchAll(FORMAT_TOKEN)) {
-    if (/^[A-Za-z]/.test(part)) {
-      if (!TOKENS.has(part) || used.has(part)) return false;
-      used.add(part);
-    }
-  }
-  return true;
-}
-
 function formatIssues(grammar: GrammarDocument): GrammarIssue[] {
   const issues: GrammarIssue[] = [];
   const check = (format: string | undefined, path: string, name: string): void => {
-    if (format !== undefined && !isValidFormat(format)) {
+    const problem = format === undefined ? undefined : formatProblem(format);
+    if (problem !== undefined) {
       issues.push({
         path: `${path}/format`,
-        message: `field ${name} has format "${format}" outside CCYY, YY, MM, DD, HH, mm, SS and literals`,
+        message:
+          problem.kind === 'language'
+            ? `field ${name} has format "${format}" outside ${FORMAT_LANGUAGE}`
+            : `field ${name} has format "${format}" that ${problem.text}`,
         keyword: 'format',
       });
     }

@@ -452,3 +452,73 @@ describe('WP-114 AC8 envelope records match the x12 sample grammar', () => {
     expect(grammar.envelope).toEqual(sample.envelope);
   });
 });
+
+describe('WP-118 envelope field rules match what the X12 codec reads (Q-216)', () => {
+  const field = (record: 'ISA' | 'GS', id: string) =>
+    (x12EnvelopeRecords()[record].fields as SimpleField[]).find((f) => f.id === id);
+
+  it('REQ-GRM-004 Q-216 ISA02 and ISA04 are optional with max 10 and no min', () => {
+    for (const id of ['ISA02', 'ISA04']) {
+      const f = field('ISA', id);
+      expect(f?.req, id).toBeUndefined();
+      expect(f?.min, id).toBeUndefined();
+      expect(f?.max, id).toBe(10);
+    }
+  });
+
+  it('REQ-GRM-004 Q-216 ISA06 and ISA08 stay required with max 15 and no min', () => {
+    for (const id of ['ISA06', 'ISA08']) {
+      const f = field('ISA', id);
+      expect(f?.req, id).toBe(true);
+      expect(f?.min, id).toBeUndefined();
+      expect(f?.max, id).toBe(15);
+    }
+  });
+
+  it('REQ-GRM-004 Q-034 Q-216 ISA10 uses format HHmm (hour, minute)', () => {
+    expect(field('ISA', 'ISA10')?.format).toBe('HHmm');
+  });
+
+  it('REQ-GRM-004 Q-223 GS05 uses format HHmm[SS[dd]] with min 4 and max 8', () => {
+    const gs05 = field('GS', 'GS05');
+    expect(gs05?.format).toBe('HHmm[SS[dd]]');
+    expect([gs05?.min, gs05?.max]).toEqual([4, 8]);
+  });
+
+  it('AC4 REQ-GRM-012 Q-216 the sample grammar ISA and GS records equal the shipped records', () => {
+    const sample = parseGrammar(sampleText(), 'yaml');
+    const records = x12EnvelopeRecords();
+    expect(sample.records?.ISA).toEqual(records.ISA);
+    expect(sample.records?.GS).toEqual(records.GS);
+  });
+
+  it('AC3 REQ-GRM-012 Q-216 every valid template imports with the corrected envelope records', () => {
+    const records = x12EnvelopeRecords();
+    for (const { name, template: t } of fixtures('valid-')) {
+      const { grammar } = importX12Definition(structuredClone(t));
+      expect(grammar.records?.ISA, name).toEqual(records.ISA);
+      expect(grammar.records?.GS, name).toEqual(records.GS);
+    }
+  });
+});
+
+describe('WP-118 Q-223 format limits in X12 templates', () => {
+  it('Q-223 a template element format over the limits is a template error', () => {
+    const issues = problems(() =>
+      importElement({ id: 'ZAA01', type: 'TM', format: 'CCYY[MM][DD][HH][mm][SS]' }),
+    );
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        path: '/segments/ZAA/elements/0/format',
+        message: '"CCYY[MM][DD][HH][mm][SS]" has more than 4 optional parts',
+      }),
+    );
+  });
+
+  it('Q-223 a punctuation-only optional part is a template error', () => {
+    const issues = problems(() => importElement({ id: 'ZAA01', type: 'TM', format: 'HHmm[:]' }));
+    expect(issues.map((i) => i.message)).toContain(
+      '"HHmm[:]" has an optional part without a token',
+    );
+  });
+});
