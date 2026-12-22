@@ -14,6 +14,7 @@ import {
   FIXTURE_IDS,
   type OperationLimits,
 } from '@spur/graphql';
+import type { BlobStore } from '@spur/ports';
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose';
 import { type Authenticator, createAuthenticator } from '../src/auth.ts';
 import { createApiServer } from '../src/server.ts';
@@ -163,6 +164,7 @@ export function testServer(
     authenticator?: Authenticator;
     limits?: Partial<OperationLimits>;
     auditWriter?: AuditWriter;
+    blobs?: Pick<BlobStore, 'presignPut'>;
   } = {},
 ) {
   const repo = options.repo ?? new FakeRepo();
@@ -177,7 +179,7 @@ export function testServer(
     authenticator: options.authenticator ?? createAuthenticator({ verifier, repo, clock }),
     clock,
     production: options.production ?? false,
-    blobs: new MemoryBlobStore({ clock, presignBaseUrl: PRESIGN_BASE }),
+    blobs: options.blobs ?? new MemoryBlobStore({ clock, presignBaseUrl: PRESIGN_BASE }),
     ...(options.limits ? { limits: options.limits } : {}),
     ...(options.auditWriter ? { auditWriter: options.auditWriter } : {}),
     logger,

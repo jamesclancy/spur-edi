@@ -1,12 +1,12 @@
-import type { ClockLike } from '@spur/domain';
+import type { ClockLike, PresignPutMetaLike } from '@spur/domain';
 import type { World } from '../records.ts';
 import type { Sources, UploadsSource } from './index.ts';
 
 const pick = <T extends { id: string }>(list: readonly T[], ids: readonly string[]) =>
   ids.map((id) => list.find((r) => r.id === id) ?? null);
 
-/** Staged uploads of the mock world: key to filename (metadata only, never in the key). */
-export type StagedUploads = Map<string, { filename: string }>;
+/** Staged uploads of the mock world: key to its metadata (the filename is never in the key). */
+export type StagedUploads = Map<string, PresignPutMetaLike>;
 
 /** Mock presigned URLs on a reserved domain; the filename is kept as metadata only. */
 export function mockUploadsSource(
@@ -15,7 +15,7 @@ export function mockUploadsSource(
 ): UploadsSource {
   return {
     presignPut: async (key, ttlSeconds, meta) => {
-      staged.set(key, { filename: meta.filename });
+      staged.set(key, { ...meta });
       const expires = new Date(clock.now().getTime() + ttlSeconds * 1000).toISOString();
       return `https://payloads.mock.invalid/${key}?method=put&expires=${expires}`;
     },
