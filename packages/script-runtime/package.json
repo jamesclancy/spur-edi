@@ -24,6 +24,7 @@
     "@jridgewell/trace-mapping": "catalog:",
     "@spur/domain": "workspace:*",
     "@spur/edi-core": "workspace:*",
+    "@spur/grammar": "workspace:*",
     "@spur/mapping-sdk": "workspace:*",
     "@spur/ports": "workspace:*",
     "esbuild": "catalog:",
@@ -31,7 +32,6 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@spur/grammar": "workspace:*",
     "@spur/tracking": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@types/node": "catalog:",

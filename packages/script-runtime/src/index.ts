@@ -41,3 +41,4 @@ export {
   type SourceLocation,
   topSourceLocation,
 } from './source-map.ts';
+export * from './test-bench/index.ts';
