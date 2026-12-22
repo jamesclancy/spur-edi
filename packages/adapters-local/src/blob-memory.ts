@@ -1,9 +1,10 @@
 import type { Readable } from 'node:stream';
-import type { BlobMeta, BlobRef, BlobStore, Clock } from '@spur/ports';
+import type { BlobMeta, BlobRef, BlobStore, Clock, PresignPutMeta } from '@spur/ports';
 import {
   assertKey,
   conflict,
   notFound,
+  parsePresignPutMeta,
   prepare,
   presign,
   readVerified,
@@ -19,6 +20,8 @@ export interface MemoryBlobStoreOptions {
 /** In-process BlobStore for unit tests and `SPUR_RUNTIME=memory`. */
 export class MemoryBlobStore implements BlobStore {
   readonly #objects = new Map<string, { bytes: Uint8Array; meta: StoredMeta }>();
+  /** Metadata of the last presigned PUT per key (CR-025). */
+  readonly #presigned = new Map<string, PresignPutMeta>();
   readonly #clock: Clock;
   readonly #baseUrl: string;
 
@@ -47,13 +50,25 @@ export class MemoryBlobStore implements BlobStore {
     return presign(this.#baseUrl, this.#clock, 'get', key, ttlSeconds);
   }
 
-  async presignPut(key: string, ttlSeconds: number): Promise<string> {
-    return presign(this.#baseUrl, this.#clock, 'put', key, ttlSeconds);
+  /** Records `meta` against the key (CR-025); a call without meta clears the record. */
+  async presignPut(key: string, ttlSeconds: number, meta?: PresignPutMeta): Promise<string> {
+    const recorded = parsePresignPutMeta(meta);
+    const url = presign(this.#baseUrl, this.#clock, 'put', key, ttlSeconds);
+    if (recorded === undefined) this.#presigned.delete(key);
+    else this.#presigned.set(key, recorded);
+    return url;
+  }
+
+  /** Test hook: the metadata the last presigned PUT for `key` carried, if any (CR-025). */
+  presignedMeta(key: string): PresignPutMeta | undefined {
+    const meta = this.#presigned.get(key);
+    return meta === undefined ? undefined : { ...meta };
   }
 
   async delete(key: string): Promise<void> {
     assertKey(key);
     this.#objects.delete(key);
+    this.#presigned.delete(key);
   }
 
   /** Test hook: flips the first byte of a stored object without updating its metadata. */
