@@ -2,6 +2,9 @@
 Phase: P5 · Packages: apps/web (routes, translations, code-lists and counters config routes), packages/ui · Depends on: WP-509
 Requirements: REQ-WEB-004, REQ-WEB-005, REQ-WEB-007, REQ-PRT-011, REQ-CL-001, REQ-CNT-002, REQ-API-004, REQ-API-005; section 14 screens Routes, Translations, Code lists, Counters and state; section 15 role matrix
 
+
+> **Split 2026-12-22:** Routes and Translations are delivered here (PRs #99 and #100). Code lists (AC4 for code lists, AC8), Counters and state (AC9), the partner and channel item pages (rest of AC12), and AC10 and AC11 for those screens moved to WP-523.
+
 ## Goal
 The rest of the config console. Developers build routes with inbound and outbound legs, merge policy and schedule, and dry-run a route with a sample file. They edit translation rules with a which-rule-fires tester, and code lists with grid editing and CSV import and export. They view counters, and admins can reset one with a typed confirmation. All four screens reuse the pieces WP-509 built: `SchemaForm`, `DataTable` with URL params, the config dialog and the role handling. Everything runs against the mock API. This package was split out of WP-509 after PR #44 (WP-509 AC6 to AC9, and the parts of AC4, AC10 and AC11 for these four screens); the criterion numbers below are the WP-509 ones. It also delivers the per-item pages that WP-520 and section 14 assign to the config screens, for Partners and Channels (WP-509 delivered only their list pages) as well as for the screens built here; AC12 covers them.
 
