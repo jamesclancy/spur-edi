@@ -1,7 +1,9 @@
 'use client';
 import {
   Button,
+  cn,
   type FormUserError,
+  focusRing,
   type JsonSchema,
   RoleGate,
   SchemaForm,
@@ -11,6 +13,7 @@ import {
   TabsTrigger,
   useCan,
 } from '@spur/ui';
+import Link from 'next/link';
 import { type FormEvent, useId, useState } from 'react';
 import type { ConfigPartnersQuery, Editype } from '../../gql/graphql';
 import {
@@ -20,6 +23,8 @@ import {
   UpsertPartnerMutation,
 } from '../../lib/config-documents';
 import { formErrors } from '../../lib/config-forms';
+import { configItemHref } from '../../lib/config-paths';
+import { useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
 import { ConfigDialog } from './config-dialog';
 import { useConfigClient } from './use-config-client';
@@ -53,6 +58,7 @@ type Dialog =
 /** Partners with identifiers, groups, envelope profiles and ack SLA (section 14). */
 export function PartnersScreen(props: PartnersScreenProps) {
   const { partners, pageInfo, groups } = props;
+  const tenant = useTenant();
   const canEdit = useCan('editConfig');
   const [dialog, setDialog] = useState<Dialog>(null);
   const close = () => setDialog(null);
@@ -85,7 +91,18 @@ export function PartnersScreen(props: PartnersScreenProps) {
           </RoleGate>
         }
         columns={[
-          { accessorKey: 'code', header: 'Code', enableSorting: false },
+          {
+            id: 'code',
+            header: 'Code',
+            cell: ({ row }) => (
+              <Link
+                className={cn('underline', focusRing)}
+                href={configItemHref(tenant, 'partner', row.original.id)}
+              >
+                {row.original.code}
+              </Link>
+            ),
+          },
           { accessorKey: 'name', header: 'Name', enableSorting: false },
           {
             id: 'identifiers',
@@ -199,20 +216,28 @@ function partnerValues(p: PartnerRow): Record<string, unknown> {
   return values;
 }
 
-function PartnerDialog({
+type PartnerEditorProps = Pick<
+  PartnersScreenProps,
+  'partnerSchema' | 'envelopeSchemas' | 'groups'
+> & { partner?: PartnerRow; onSaved?: () => void };
+
+const partnerTitle = (partner: PartnerRow | undefined, canEdit: boolean) =>
+  partner ? `${canEdit ? 'Edit' : 'View'} partner ${partner.code}` : 'New partner';
+
+/** The partner form with its Groups and Envelope profiles tabs: the dialog and the item page. */
+function PartnerEditor({
   partner,
   partnerSchema,
   envelopeSchemas,
   groups,
-  onClose,
-}: PartnersScreenProps & { partner?: PartnerRow; onClose(): void }) {
+  onSaved,
+}: PartnerEditorProps) {
   const canEdit = useCan('editConfig');
   const { send, done } = useConfigClient();
-  const title = partner ? `${canEdit ? 'Edit' : 'View'} partner ${partner.code}` : 'New partner';
   const form = (
     <SchemaForm
       schema={partnerSchema}
-      label={title}
+      label={partnerTitle(partner, canEdit)}
       value={partner ? partnerValues(partner) : undefined}
       readOnly={!canEdit}
       onSubmit={async (values) => {
@@ -221,33 +246,50 @@ function PartnerDialog({
         const errors = formErrors(result.upsertPartner.errors);
         if (errors.length === 0) {
           done();
-          onClose();
+          onSaved?.();
         }
         return errors;
       }}
     />
   );
+  if (!partner) return form;
   return (
-    <ConfigDialog title={title} open onOpenChange={onClose}>
-      {partner ? (
-        <TabsRoot defaultValue="partner">
-          <TabsList aria-label="Partner sections" className="mb-4">
-            <TabsTrigger value="partner">Partner</TabsTrigger>
-            <TabsTrigger value="groups">Groups</TabsTrigger>
-            <TabsTrigger value="envelopes">Envelope profiles</TabsTrigger>
-          </TabsList>
-          <TabsContent value="partner">{form}</TabsContent>
-          <TabsContent value="groups">
-            <MembershipForm partner={partner} groups={groups} />
-          </TabsContent>
-          <TabsContent value="envelopes">
-            <EnvelopeProfiles partner={partner} schemas={envelopeSchemas} />
-          </TabsContent>
-        </TabsRoot>
-      ) : (
-        form
-      )}
+    <TabsRoot defaultValue="partner">
+      <TabsList aria-label="Partner sections" className="mb-4">
+        <TabsTrigger value="partner">Partner</TabsTrigger>
+        <TabsTrigger value="groups">Groups</TabsTrigger>
+        <TabsTrigger value="envelopes">Envelope profiles</TabsTrigger>
+      </TabsList>
+      <TabsContent value="partner">{form}</TabsContent>
+      <TabsContent value="groups">
+        <MembershipForm partner={partner} groups={groups} />
+      </TabsContent>
+      <TabsContent value="envelopes">
+        <EnvelopeProfiles partner={partner} schemas={envelopeSchemas} />
+      </TabsContent>
+    </TabsRoot>
+  );
+}
+
+function PartnerDialog({
+  onClose,
+  ...props
+}: PartnersScreenProps & { partner?: PartnerRow; onClose(): void }) {
+  const canEdit = useCan('editConfig');
+  return (
+    <ConfigDialog title={partnerTitle(props.partner, canEdit)} open onOpenChange={onClose}>
+      <PartnerEditor {...props} onSaved={onClose} />
     </ConfigDialog>
+  );
+}
+
+/** The partner item page (Q-140): the dialog's form and tabs; read-only below Developer. */
+export function PartnerItem(props: PartnerEditorProps & { partner: PartnerRow }) {
+  return (
+    <div className="flex flex-col gap-6">
+      <h1 className="text-2xl font-semibold">Partner {props.partner.code}</h1>
+      <PartnerEditor {...props} />
+    </div>
   );
 }
 
