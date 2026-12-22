@@ -36,6 +36,28 @@ What the SDK offers:
 `skip` and `fail` never return. TypeScript narrows on them only when the `ctx` parameter has an
 explicit type, so write `if (!qty) return ctx.fail(...)` to end the branch.
 
+## The runtime
+
+The SDK runtime (`src/runtime`, WP-203) implements `defineMapping`, `Doc`, `DocNode`, `Decimal` and
+the context core over the edi-core tree and path engine. It is plain code with no I/O and runs
+unchanged in two places:
+
+- `@spur/mapping-sdk/sandbox-prelude` exports `SANDBOX_PRELUDE`, the runtime, the edi-core path
+  and decimal modules and decimal.js bundled into one classic script for the prelude slot of the
+  QuickJS sandbox (`@spur/script-runtime`), which evaluates it in every context before the
+  mapping.
+- `@spur/mapping-sdk/runtime` exports the same runtime for Node: `runMapping`, `createDoc`,
+  `defineMapping` and `Decimal`, for the conformance suite and the test bench.
+
+The public `@spur/mapping-sdk` entry still throws `INTERNAL` outside the sandbox. `pnpm build`
+compiles the runtime and writes the prelude (`scripts/build-prelude.ts`). The conformance suite in
+`test/conformance` is one table of cases with expected results; every case runs in Node and in
+the sandbox, and the two must give byte-identical results.
+
+Nested `Fields` write only what the tree model holds: `{ buyer: { id } }` writes the composite
+`buyer.id`, a list of values writes a repeat list, a list of objects writes composite repeats.
+Deeper nesting is a `MAPPING_ERROR` (Q-238).
+
 ## What the sandbox forbids
 
 A mapping runs with only the SDK in scope. There is no `fetch` or other network access, no timers,
