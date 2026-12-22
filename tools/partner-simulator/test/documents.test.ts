@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadPersona } from '../src/config.ts';
+import { type ChaosConfig, loadPersona } from '../src/config.ts';
 import {
   csvOrder,
   csvShapeProblems,
@@ -269,5 +269,48 @@ describe('CSV orders', () => {
     expect(new SeededRandom(5).fork('x').uint32()).not.toBe(new SeededRandom(5).fork('y').uint32());
     expect(() => a.pick([])).toThrow(RangeError);
     expect(['p', 'q']).toContain(a.pick(['p', 'q']));
+  });
+});
+
+describe('generators (AC6)', () => {
+  const generators: Record<string, (rng: SeededRandom) => string> = {
+    ordersD96a: (rng) => ordersD96a(rng, A, B).text,
+    invoicD96a: (rng) => invoicD96a(rng, B, A).text,
+    ...Object.fromEntries(
+      ['850', '855', '856', '810', '997'].map((type) => [
+        `x12Document ${type}`,
+        (rng: SeededRandom) => x12Document(rng, type, A, B).text,
+      ]),
+    ),
+    csvOrder: (rng) => csvOrder(rng, A).text,
+  };
+
+  it('AC6 every generator gives byte-identical text for one seed and other text for another', () => {
+    for (const [name, generate] of Object.entries(generators)) {
+      for (const seed of ['1', 'abc', 1766300000000]) {
+        const first = generate(new SeededRandom(seed));
+        expect(generate(new SeededRandom(seed)), `${name} seed ${seed}`).toBe(first);
+        expect(generate(new SeededRandom(`${seed}-other`)), `${name} seed ${seed}`).not.toBe(first);
+      }
+    }
+  });
+
+  it("AC6 an ORDERS file with the Chaos persona's non-default separators passes the shape check", () => {
+    const { separators } = (loadPersona('chaos') as ChaosConfig).faults;
+    for (const seed of ['1', '2', 'abc']) {
+      const { text } = ordersD96a(new SeededRandom(seed), A, B, { separators, lines: 2 });
+      expect(edifactShapeProblems(text)).toEqual([]);
+      const { component, element, decimal, release, segment } = separators;
+      expect(text.startsWith(`UNA${component}${element}${decimal}${release} ${segment}`)).toBe(
+        true,
+      );
+      expect(parseEdifact(text)?.separators).toEqual(separators);
+      const pri = parseEdifact(text)?.segments.filter((s) => s.tag === 'PRI') ?? [];
+      expect(pri).toHaveLength(2);
+      for (const seg of pri) {
+        expect(seg.elements[0]?.[0]).toBe('AAA');
+        expect(seg.elements[0]?.[1]).toMatch(/^\d+,\d{2}$/);
+      }
+    }
   });
 });

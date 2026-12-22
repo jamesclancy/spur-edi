@@ -140,6 +140,49 @@ describe('run report (AC9)', () => {
     ]);
     expect(JSON.stringify(logged)).not.toContain('secret');
   });
+
+  it('AC9 a report read back accepts catalogued symptoms and rejects free text', () => {
+    const report: RunReport = {
+      seed: '1',
+      startedAt: '2026-12-21T00:00:00.000Z',
+      durationMs: 10,
+      ok: false,
+      personas: [
+        {
+          persona: 'bigbox',
+          scenarios: [
+            {
+              scenario: 'po-855-856-810-997',
+              sent: 1,
+              expected: 4,
+              received: 3,
+              mismatches: ['missing 997', SYMPTOMS[0]],
+              durationMs: 10,
+            },
+          ],
+        },
+      ],
+    };
+    expect(runReportSchema.parse(report)).toEqual(report);
+    const scenario = report.personas[0]?.scenarios[0];
+    const leaked = {
+      ...report,
+      personas: [
+        {
+          persona: 'bigbox',
+          scenarios: [{ ...scenario, mismatches: ['ISA*00*payload value'] }],
+        },
+      ],
+    };
+    const result = runReportSchema.safeParse(leaked);
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((i) => i.path.join('.'))).toEqual([
+      'personas.0.scenarios.0.mismatches.0',
+    ]);
+    expect(runReportSchema.safeParse({ ...report, personas: [{ persona: 'acme' }] }).success).toBe(
+      false,
+    );
+  });
 });
 
 function post(
