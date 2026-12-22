@@ -1,3 +1,5 @@
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type ChaosConfig, loadPersona } from '../src/config.ts';
 import {
@@ -17,11 +19,68 @@ import {
   parseEdifact,
   sniffEdifact,
 } from '../src/edifact.ts';
+import { type FixturePersonas, sampleFiles, writeSampleFiles } from '../src/fixtures.ts';
 import { SeededRandom } from '../src/random.ts';
 import { buildX12, parseX12, sniffX12, x12ShapeProblems } from '../src/x12.ts';
+import { tempDir } from './helpers.ts';
 
+const personas = (): FixturePersonas => ({
+  retailco: loadPersona('retailco') as FixturePersonas['retailco'],
+  bigbox: loadPersona('bigbox') as FixturePersonas['bigbox'],
+  flatfile: loadPersona('flatfile') as FixturePersonas['flatfile'],
+  chaos: loadPersona('chaos') as FixturePersonas['chaos'],
+});
 const A = { id: 'PARTNER', qualifier: 'ZZ' };
 const B = { id: 'SPUR', qualifier: 'ZZ' };
+const FIXTURES = join(import.meta.dirname, '../fixtures');
+
+function shapeProblems(shape: 'edifact' | 'x12' | 'csv', text: string): string[] {
+  if (shape === 'edifact') return edifactShapeProblems(text);
+  if (shape === 'x12') return x12ShapeProblems(text);
+  return csvShapeProblems(text, FLATFILE_HEADER);
+}
+
+describe('sample documents (AC6)', () => {
+  it('AC6 every generated sample validates against the shape its persona declares', () => {
+    for (const seed of ['1', '2', 'abc', '1766300000000']) {
+      for (const file of sampleFiles(personas(), seed)) {
+        expect(shapeProblems(file.shape, file.text), `${file.persona} ${file.name}`).toEqual([]);
+      }
+    }
+  });
+
+  it('AC6 two runs with the same seed produce byte-identical files', async () => {
+    const [a, b] = [await tempDir(), await tempDir()];
+    const first = await writeSampleFiles(sampleFiles(personas(), '42'), a);
+    const second = await writeSampleFiles(sampleFiles(personas(), '42'), b);
+    expect(first.length).toBe(8);
+    for (let i = 0; i < first.length; i += 1) {
+      expect(await readFile(first[i] as string)).toEqual(await readFile(second[i] as string));
+    }
+    expect(sampleFiles(personas(), '43')).not.toEqual(sampleFiles(personas(), '42'));
+  });
+
+  it('AC6 the committed fixtures are the seed 1 samples, byte for byte', async () => {
+    const samples = sampleFiles(personas(), '1');
+    for (const f of samples) {
+      const committed = await readFile(join(FIXTURES, f.persona, f.name), 'latin1');
+      expect(committed, `${f.persona}/${f.name}`).toBe(f.text);
+    }
+    const committed = await readdir(FIXTURES, { recursive: true, withFileTypes: true });
+    const committedCount = committed.filter((e) => e.isFile()).length;
+    expect(committedCount).toBe(samples.length);
+  });
+
+  it('AC6 the Chaos samples carry non-default separators and one reused control reference', () => {
+    const chaos = sampleFiles(personas(), '1').filter((f) => f.persona === 'chaos');
+    const separators = parseEdifact(chaos[0]?.text ?? '');
+    expect(separators?.separators).toEqual(personas().chaos.faults.separators);
+    const reused = chaos.filter((f) => f.name.startsWith('chaos-reused'));
+    expect(reused).toHaveLength(2);
+    expect(sniffEdifact(reused[0]?.text ?? '')?.ref).toBe(sniffEdifact(reused[1]?.text ?? '')?.ref);
+    expect(reused[0]?.text).not.toBe(reused[1]?.text);
+  });
+});
 
 describe('EDIFACT envelope', () => {
   it('AC6 escapes service characters with the release character and reads them back', () => {
