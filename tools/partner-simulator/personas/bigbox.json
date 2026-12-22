@@ -1,0 +1,15 @@
+{
+  "persona": "bigbox",
+  "displayName": "BigBox",
+  "identity": { "id": "BIGBOX", "qualifier": "ZZ" },
+  "spur": { "id": "SPUR", "qualifier": "ZZ" },
+  "documents": 1,
+  "timing": { "responseTimeoutSeconds": 120, "pollIntervalMs": 1000 },
+  "channel": {
+    "kind": "as2-stub",
+    "inboxChannelId": "bigbox-as2-in",
+    "outboxConnectorId": "c-0000000000000b1b0"
+  },
+  "sends": { "syntax": "x12", "transaction": "850" },
+  "expects": ["855", "856", "810", "997"]
+}
