@@ -161,9 +161,10 @@ await session.close();
   made with less than `stackBytes / 16` of the stack left (so recursion through host calls cannot
   swallow the overflow), and a getter that overflows while the thrown value is described.
 - Fallback: if V8's own stack still runs out in the worker, the run is `MAPPING_MEMORY` and the
-  worker is replaced, since its instance may be inconsistent. `workerStackMb` (a runtime option
-  for tests) shrinks the stack to exercise this path. `workerUrl`, another test-only option,
-  swaps in a stand-in worker to test the host's handling of failures.
+  worker is replaced, since its instance may be inconsistent. Tests shrink the stack to exercise
+  this path through `createQuickJsRuntimeForTests` in `src/sandbox/runtime.ts`. Its other hook,
+  `workerUrl`, swaps in a stand-in worker to test the host's handling of failures. Neither hook is
+  exported from the package, so production code cannot load another worker script.
 
 ### Host bridge
 

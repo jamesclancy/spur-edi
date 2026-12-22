@@ -3,6 +3,7 @@ import { DEFAULT_SCRIPT_LIMITS, fakeScriptHost, mapping, scriptInput } from '@sp
 import { afterEach, describe, expect, it } from 'vitest';
 import { createQuickJsRuntime, type QuickJsRuntimeOptions } from '../../src/index.ts';
 import {
+  createQuickJsRuntimeForTests,
   WALL_CLOCK_ALLOWANCE_MILLIS,
   WORKER_STACK_FACTOR,
   workerCounts,
@@ -161,7 +162,10 @@ describe('WP-529 worker-thread sessions', () => {
 
   it('REQ-SCR-003 Q-235 fallback: a V8 stack overflow in the worker is MAPPING_MEMORY and replaces the worker', async () => {
     // A worker stack far below WORKER_STACK_FACTOR lets V8's stack run out before QuickJS's check.
-    const session = await open({}, { workerStackMb: 4 });
+    const session = await createQuickJsRuntimeForTests({}, { workerStackMb: 4 }).open(
+      DEFAULT_SCRIPT_LIMITS,
+    );
+    sessions.push(session);
     await expectOk(session);
     const before = workerCounts();
     const result = await session.run(

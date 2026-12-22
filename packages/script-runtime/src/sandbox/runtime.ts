@@ -74,15 +74,17 @@ export interface QuickJsRuntimeOptions {
    * real `@spur/mapping-sdk` runtime (WP-203).
    */
   prelude?: string;
-  /**
-   * Overrides the worker's stack size in MB (default: `stackBytes` times `WORKER_STACK_FACTOR`).
-   * Only for tests of the host-stack fallback; production code leaves it unset.
-   */
+}
+
+/**
+ * Test-only hooks for `createQuickJsRuntimeForTests`. Not part of the package's public API: the
+ * entry point (index.ts) does not export them, and the package exports map exposes nothing else,
+ * so production code cannot load another worker script.
+ */
+export interface QuickJsTestHooks {
+  /** The worker's stack in MB (default: `stackBytes` times `WORKER_STACK_FACTOR`). */
   workerStackMb?: number;
-  /**
-   * Overrides the worker script. Only for tests of the host's handling of a failing or misbehaving
-   * worker; production code leaves it unset.
-   */
+  /** A stand-in worker script, to test the host's handling of a failing worker. */
   workerUrl?: URL;
 }
 
@@ -144,13 +146,21 @@ export function workerStackMb(stackBytes: number): number {
  * its wall-clock deadline (REQ-SCR-003, Q-237).
  */
 export function createQuickJsRuntime(options: QuickJsRuntimeOptions = {}): ScriptRuntime {
+  return createQuickJsRuntimeForTests(options, {});
+}
+
+/** `createQuickJsRuntime` with test hooks; only tests import it, from this module. */
+export function createQuickJsRuntimeForTests(
+  options: QuickJsRuntimeOptions,
+  hooks: QuickJsTestHooks,
+): ScriptRuntime {
   const timer = options.timer ?? (() => performance.now());
   const prelude = options.prelude ?? SANDBOX_PRELUDE;
   return {
     async open(limits: ScriptLimits): Promise<ScriptSession> {
       check(scriptLimitsSchema, limits, 'script limits');
-      const stackMb = options.workerStackMb ?? workerStackMb(limits.stackBytes);
-      const url = options.workerUrl ?? defaultWorkerUrl;
+      const stackMb = hooks.workerStackMb ?? workerStackMb(limits.stackBytes);
+      const url = hooks.workerUrl ?? defaultWorkerUrl;
       const session = new QuickJsSession({ ...limits }, timer, prelude, stackMb, url);
       await session.start();
       return session;

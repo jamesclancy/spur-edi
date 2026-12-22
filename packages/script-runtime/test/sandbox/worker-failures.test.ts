@@ -8,7 +8,12 @@ import {
 } from '@spur/ports/contract';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createQuickJsRuntime } from '../../src/index.ts';
-import { MAX_STACK_BYTES, WORKER_STACK_FACTOR, workerCounts } from '../../src/sandbox/runtime.ts';
+import {
+  createQuickJsRuntimeForTests,
+  MAX_STACK_BYTES,
+  WORKER_STACK_FACTOR,
+  workerCounts,
+} from '../../src/sandbox/runtime.ts';
 
 // WP-529 review: the host's handling of a worker that fails to start, dies mid-run or breaks the
 // message protocol, driven through a stand-in worker (fixtures/workers/fake-worker.mjs).
@@ -21,7 +26,7 @@ afterEach(async () => {
 });
 
 const openFake = async (prelude = 'normal') => {
-  const session = await createQuickJsRuntime({ workerUrl: FAKE, prelude }).open(
+  const session = await createQuickJsRuntimeForTests({ prelude }, { workerUrl: FAKE }).open(
     DEFAULT_SCRIPT_LIMITS,
   );
   sessions.push(session);
@@ -63,7 +68,10 @@ describe('WP-529 worker failures', () => {
   it('REQ-SCR-002 a thread Node cannot create gives SpurError INTERNAL and leaves nothing behind', async () => {
     const before = { counts: workerCounts(), handles: threadHandles() };
     // The stack the review reproduced with stackBytes 2 ** 40 (ERR_WORKER_INIT_FAILED).
-    const error = await createQuickJsRuntime({ workerStackMb: 2 ** 20 * WORKER_STACK_FACTOR })
+    const error = await createQuickJsRuntimeForTests(
+      {},
+      { workerStackMb: 2 ** 20 * WORKER_STACK_FACTOR },
+    )
       .open(DEFAULT_SCRIPT_LIMITS)
       .then(
         () => undefined,
