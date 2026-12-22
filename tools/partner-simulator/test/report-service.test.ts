@@ -1,7 +1,55 @@
 import { describe, expect, it } from 'vitest';
-import { formatReport, mismatchCount, type RunReport } from '../src/report.ts';
+import { chaosDocuments } from '../src/personas/chaos.ts';
+import { retailcoDocument } from '../src/personas/retailco.ts';
+import {
+  formatReport,
+  mismatchCount,
+  type RunReport,
+  runReportSchema,
+  SYMPTOMS,
+} from '../src/report.ts';
+import { runPersona, runPersonas } from '../src/runner.ts';
+import { bigbox, chaos, logged, retailco, tempDir, testContext } from './helpers.ts';
 
 describe('run report (AC9)', () => {
+  it('AC9 names failures by persona, scenario and symptom only, never by payload content', async () => {
+    const root = await tempDir();
+    const ctx = testContext(root, { seed: 'report-seed' });
+    const personas = [
+      retailco(),
+      bigbox(),
+      chaos({ scenarios: ['reused-control-number', 'rejecting-ack'] }),
+    ];
+    const report = await runPersonas(personas, ctx);
+    expect(report.ok).toBe(false);
+    const text = formatReport(report);
+    const json = JSON.stringify(report);
+    expect(text).toContain('     retailco / orders-invoic-contrl / missing CONTRL');
+    expect(text).toContain('     bigbox / po-855-856-810-997 / missing 997');
+    expect(text).toContain('     chaos / rejecting-ack / nothing to acknowledge');
+    expect(text).toMatch(/^ok {3}chaos reused-control-number: sent 2/m);
+    // Nothing from the documents sent: no file names, control references, segments or values.
+    const sent = retailcoDocument(personas[0] as ReturnType<typeof retailco>, 'report-seed', 0);
+    const docs = chaosDocuments(personas[2] as ReturnType<typeof chaos>, 'report-seed');
+    for (const secret of [
+      sent.name,
+      sent.ref,
+      'UNB',
+      'ISA',
+      'PO',
+      docs.reused[0]?.ref ?? '?',
+      'RETAILCO',
+    ]) {
+      expect(text).not.toContain(secret);
+      expect(json).not.toContain(secret);
+    }
+    // Every reported symptom comes from the fixed catalogue.
+    expect(runReportSchema.parse(report)).toEqual(report);
+    for (const p of report.personas) {
+      for (const s of p.scenarios) for (const m of s.mismatches) expect(SYMPTOMS).toContain(m);
+    }
+  });
+
   it('AC9 groups repeated symptoms and counts mismatches', () => {
     const report: RunReport = {
       seed: '1',
@@ -52,5 +100,41 @@ describe('run report (AC9)', () => {
     expect(formatReport({ ...report, ok: true, personas: [] })).toContain(
       'all personas passed in 1.5s',
     );
+  });
+
+  it('AC9 a persona that throws is reported as a symptom', async () => {
+    const ctx = testContext(await tempDir(), {
+      openSftp: async () => {
+        throw new Error('payload UNB+secret');
+      },
+    });
+    // RetailCo turns a failed connection into a symptom itself; a throwing clock cannot be.
+    const broken = { ...ctx, clock: { ...ctx.clock, sleep: () => Promise.reject(new Error('x')) } };
+    const report = await runPersona(bigbox(), broken);
+    expect(report.scenarios).toEqual([
+      expect.objectContaining({ scenario: 'run', mismatches: ['persona failed to run'] }),
+    ]);
+  });
+
+  it('AC9 a persona that throws is logged by error class and code, never by message', async () => {
+    const ctx = testContext(await tempDir());
+    const failing = (error: unknown) => ({
+      ...ctx,
+      clock: { ...ctx.clock, sleep: () => Promise.reject(error) },
+    });
+    const coded = Object.assign(new TypeError('payload ISA*00*secret'), { code: 'ECONNRESET' });
+    await runPersona(bigbox(), failing(coded));
+    await runPersona(bigbox(), failing('payload UNB+secret'));
+    expect(logged).toEqual([
+      {
+        level: 'error',
+        msg: 'persona failed to run',
+        persona: 'bigbox',
+        errorClass: 'TypeError',
+        code: 'ECONNRESET',
+      },
+      { level: 'error', msg: 'persona failed to run', persona: 'bigbox', errorClass: 'string' },
+    ]);
+    expect(JSON.stringify(logged)).not.toContain('secret');
   });
 });
