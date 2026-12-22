@@ -77,8 +77,8 @@ describe('WP-202 host bridge and default prelude', () => {
     expect(result.outputs[0]?.tree).toMatchObject({
       c: [{ f: { before: 'old', after: 'new', gone: 'null' } }],
     });
+    // WP-204: only the last write per key is kept, with the version read before the first.
     expect(result.sideEffects.state).toEqual([
-      { op: 'set', namespace: 'n', key: 'k', value: 'new', ttlSeconds: 60, expectVersion: 4 },
       { op: 'delete', namespace: 'n', key: 'k', expectVersion: 4 },
     ]);
   });

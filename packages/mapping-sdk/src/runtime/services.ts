@@ -12,6 +12,9 @@ import { mappingError } from './values.ts';
 /** `StateEntry.value`: at most 64 KB serialized (REQ-ST-001). */
 export const MAX_STATE_VALUE_BYTES = 65_536;
 
+/** Longest counter key, state namespace or state key, in UTF-8 bytes (as the bridge allows). */
+export const MAX_NAME_BYTES = 512;
+
 /** UTF-8 length of `text`, counting a lone surrogate as the 3 bytes of U+FFFD. */
 export function utf8Length(text: string): number {
   let bytes = 0;
@@ -34,6 +37,20 @@ function name(value: unknown, what: string): string {
   return value;
 }
 
+/**
+ * A counter key, state namespace or state key: at most 512 UTF-8 bytes, without `#` (the
+ * tracking key separator, section 7) or `@` (a counter's reset suffix, Q-240). The bridge checks
+ * the same; this gives the clearer message.
+ */
+function trackingName(value: unknown, what: string): string {
+  const v = name(value, what);
+  if (v.includes('#') || v.includes('@')) throw mappingError(`${what} must not contain # or @`);
+  if (utf8Length(v) > MAX_NAME_BYTES) {
+    throw mappingError(`${what} is longer than ${MAX_NAME_BYTES} bytes`);
+  }
+  return v;
+}
+
 function optionalName(value: unknown, what: string): string | undefined {
   return value === undefined ? undefined : name(value, what);
 }
@@ -53,21 +70,6 @@ function json(value: unknown, what: string): string {
   }
   if (text === undefined) throw mappingError(`${what} must be a JSON value`);
   return text;
-}
-
-/**
- * The counter key for a reset period: `key@CCYYMMDD` daily, `key@CCYY` yearly, from the run
- * clock's UTC date, so a new period starts again at 1 (REQ-CNT-001).
- */
-// SPEC-Q-240: the spec names no suffix form.
-export function periodKey(
-  key: string,
-  reset: 'never' | 'daily' | 'yearly',
-  nowIso: string,
-): string {
-  if (reset === 'never') return key;
-  const day = nowIso.slice(0, 10).replaceAll('-', '');
-  return `${key}@${reset === 'daily' ? day : day.slice(0, 4)}`;
 }
 
 /**
@@ -106,9 +108,7 @@ export function createServices(
 
   const counters: MapContext['counters'] = Object.freeze({
     next(key: string, opts?: { pad?: number; reset?: 'never' | 'daily' | 'yearly' }): string {
-      const k = name(key, 'ctx.counters.next key');
-      // Tracking keys use `#` as their separator (section 7); `@` starts the reset suffix.
-      if (/[#@]/.test(k)) throw mappingError('ctx.counters.next key must not contain # or @');
+      const k = trackingName(key, 'ctx.counters.next key');
       const o = options(opts, 'ctx.counters.next');
       const pad = o.pad ?? 0;
       if (typeof pad !== 'number' || !Number.isInteger(pad) || pad < 0 || pad > 64) {
@@ -118,7 +118,8 @@ export function createServices(
       if (reset !== 'never' && reset !== 'daily' && reset !== 'yearly') {
         throw mappingError("ctx.counters.next reset must be 'never', 'daily' or 'yearly'");
       }
-      const value = host.counterNext(periodKey(k, reset, host.now()));
+      // The host adds the reset suffix from the run clock (Q-240).
+      const value = host.counterNext(k, reset);
       return value.padStart(pad, '0');
     },
   });
@@ -126,14 +127,14 @@ export function createServices(
   const state: MapContext['state'] = Object.freeze({
     get<T = unknown>(ns: string, key: string): T | null {
       const text = host.stateGet(
-        name(ns, 'ctx.state.get namespace'),
-        name(key, 'ctx.state.get key'),
+        trackingName(ns, 'ctx.state.get namespace'),
+        trackingName(key, 'ctx.state.get key'),
       );
       return text === null ? null : (JSON.parse(text) as T);
     },
     set(ns: string, key: string, value: unknown, opts?: { ttlSeconds?: number }): void {
-      const n = name(ns, 'ctx.state.set namespace');
-      const k = name(key, 'ctx.state.set key');
+      const n = trackingName(ns, 'ctx.state.set namespace');
+      const k = trackingName(key, 'ctx.state.set key');
       const text = json(value, 'A state value');
       if (utf8Length(text) > MAX_STATE_VALUE_BYTES) {
         throw mappingError(
@@ -147,7 +148,10 @@ export function createServices(
       host.stateSet(n, k, text, ttl as number | undefined);
     },
     delete(ns: string, key: string): void {
-      host.stateDelete(name(ns, 'ctx.state.delete namespace'), name(key, 'ctx.state.delete key'));
+      host.stateDelete(
+        trackingName(ns, 'ctx.state.delete namespace'),
+        trackingName(key, 'ctx.state.delete key'),
+      );
     },
   });
 

@@ -62,10 +62,11 @@ buffered for the translate stage to commit (REQ-SCR-006):
   naming the list and key (Q-228).
 - `ctx.counters.next(key, { pad, reset })` gives the same numbers when a document is retried
   (REQ-SCR-007). `reset: 'daily'` and `'yearly'` count under `key@CCYYMMDD` and `key@CCYY` from
-  the run clock's date, so each day or year starts again at 1; a key must not contain `#` or `@`
-  (Q-240). `pad` left-pads with zeros.
-- `ctx.state.get` sees the document's own writes first. `set` and `delete` are buffered; a value
-  over 64 KB serialized is `MAPPING_ERROR` (REQ-ST-001).
+  the run clock's date, so each day or year starts again at 1. The host adds the suffix; a key
+  must not contain `#` or `@` (Q-240). `pad` left-pads with zeros.
+- `ctx.state.get` sees the document's own writes first. `set` and `delete` are buffered, the last
+  write per key wins; a value over 64 KB serialized is `MAPPING_ERROR` (REQ-ST-001). Namespaces
+  and keys, like counter keys, are at most 512 UTF-8 bytes without `#` or `@`.
 - `ctx.log.info` and `warn` go to `ScriptResult.logs`; `ctx.now()` is the run clock.
 - `ctx.fmt.date(v, from, to)` uses the grammar format language (`CCYY`, `YY`, `MM`, `DD`, `HH`,
   `mm`, `SS`, `dd`, `[optional parts]`) plus `ISO` for `CCYY-MM-DD[THH:mm[:SS]]`; `null` gives

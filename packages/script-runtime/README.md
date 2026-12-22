@@ -143,8 +143,6 @@ await tracking.commitSideEffects(tenantId, artifactId, result.sideEffects); // W
 - `log` writes one structured line per kept entry, with `tenantId`, `artifactId`, the level, the
   message length and the number of data fields. Script log text may quote the document, so the
   message and data stay out of the logger (REQ-CON-008); they are in `ScriptResult.logs`.
-- `commitSideEffects` takes each state key at most once, so a document that writes one key twice
-  cannot be committed as returned; WP-305 owns the commit.
 
 ### Limits and outcomes
 
@@ -211,9 +209,13 @@ the worker. A message left over from a run that has already ended is ignored.
 | `now()` | `host.now()` |
 | `log(level, message, dataJson?)` | capped, then `host.log` |
 | `chain()` | called by `ctx.chain` first; `MAPPING_LIMIT` at `chainDepth === maxChainDepth` |
-| `counterNext(key)` (async) | `host.counters.allocation`, else `host.counters.read` plus one per call; buffered as a `CounterCall` |
+| `counterNext(key, reset?)` (async) | adds the reset suffix (`key@CCYYMMDD` daily, `key@CCYY` yearly) from `host.now()` (Q-240), then `host.counters.allocation`, else `host.counters.read` plus one per call; buffered as a `CounterCall` |
 | `stateGet(ns, key)` (async) | `host.state.get`, overlaid with this document's writes; JSON text or null |
-| `stateSet(ns, key, json, ttlSeconds?)`, `stateDelete(ns, key)` (async) | buffered as a `StateWrite` with `expectVersion` from `host.state.get`; values at most 64 KB |
+| `stateSet(ns, key, json, ttlSeconds?)`, `stateDelete(ns, key)` (async) | buffered as a `StateWrite` with `expectVersion` from `host.state.get`; values at most 64 KB. Only the last write per key is kept, in the place of the first and with the version read before it, so `commitSideEffects` (one write per key) accepts the buffer; `maxStateWrites` still counts every call |
+
+Counter keys and state namespaces and keys are at most `MAX_NAME_BYTES` (512) UTF-8 bytes and
+contain no `#` (the tracking key separator) or `@` (the reset suffix, Q-240); anything else is a
+`TypeError` in the sandbox (`MAPPING_ERROR`), never a store error.
 
 The worker blocks while the host awaits an async read, so the SDK calls stay synchronous for the
 mapping. The QuickJS build is still the asyncify variant (REQ-SCR-002); the bridge does not need

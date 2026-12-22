@@ -1,9 +1,10 @@
-import type { ScriptLimits, ScriptSession } from '@spur/ports';
+import type { ScriptHost, ScriptLimits, ScriptSession } from '@spur/ports';
 import { DEFAULT_SCRIPT_LIMITS, fakeScriptHost, mapping, scriptInput } from '@spur/ports/contract';
 import * as fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createQuickJsRuntime } from '../../src/index.ts';
 import { BRIDGE_FUNCTIONS, MAX_BRIDGE_ARGS } from '../../src/sandbox/protocol.ts';
+import { contextEnv } from '../context/helpers.ts';
 import { compileBundle } from '../sandbox-helpers.ts';
 
 // WP-529 review round 2: whatever a script passes through the bridge is the script's problem
@@ -16,6 +17,7 @@ type Value =
   | { k: 'num'; v: number }
   | { k: 'str'; v: string }
   | { k: 'long'; n: number }
+  | { k: 'longmb'; n: number }
   | {
       k:
         | 'nan'
@@ -56,6 +58,7 @@ const PROBE = mapping(
     case 'num': return d.v;
     case 'str': return d.v;
     case 'long': return 'x'.repeat(d.n);
+    case 'longmb': return '€'.repeat(d.n);
     case 'nan': return NaN;
     case 'inf': return Infinity;
     case '-inf': return -Infinity;
@@ -82,9 +85,26 @@ const value: fc.Arbitrary<Value> = fc.oneof(
   fc.double().map((v) => ({ k: 'num', v }) as Value),
   fc.string({ unit: 'binary', maxLength: 40 }).map((v) => ({ k: 'str', v }) as Value),
   fc
-    .constantFrom('units', 'ns', 'k', 'info', 'warn', '{"a":1}', 'null')
+    .constantFrom(
+      'units',
+      'ns',
+      'k',
+      'info',
+      'warn',
+      '{"a":1}',
+      'null',
+      'daily',
+      'yearly',
+      'never',
+      'a#b',
+      '#',
+      'inv@20261222',
+      '@',
+    )
     .map((v) => ({ k: 'str', v }) as Value),
   fc.integer({ min: 0, max: 100_000 }).map((n) => ({ k: 'long', n }) as Value),
+  // Around the 512-byte name bound: 170 three-byte characters fit, 171 do not.
+  fc.integer({ min: 160, max: 400 }).map((n) => ({ k: 'longmb', n }) as Value),
   fc
     .constantFrom(
       'nan',
@@ -143,8 +163,11 @@ describe('WP-529 script values through the bridge', () => {
     await session.close();
   });
 
-  const runPlan = (p: { caught: Call[]; last?: Call }) =>
-    session.run(probe, inputWith(JSON.stringify(p)), fakeScriptHost());
+  // WP-204: the real host over the memory tracking store, whose keys refuse `#` and whose
+  // allocations and state reads run for real, so a name the store refuses would show as INTERNAL.
+  const realHost = () => contextEnv().host();
+  const runPlan = (p: { caught: Call[]; last?: Call }, host: ScriptHost = fakeScriptHost()) =>
+    session.run(probe, inputWith(JSON.stringify(p)), host);
 
   for (const [name, args] of [
     ['NaN', [{ k: 'nan' }, { k: 'str', v: 'k' }]],
@@ -203,7 +226,7 @@ describe('WP-529 script values through the bridge', () => {
       await fc.assert(
         fc.asyncProperty(plan, async (p) => {
           // A rejection here would be SpurError INTERNAL (or CONFIG_INVALID); outcomes are fine.
-          const result = await runPlan(p);
+          const result = await runPlan(p, realHost());
           if (result.outcome.kind === 'error') {
             expect(['MAPPING_ERROR', 'MAPPING_LIMIT']).toContain(result.outcome.code);
           } else {

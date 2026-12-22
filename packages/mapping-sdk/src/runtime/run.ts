@@ -22,7 +22,8 @@ export interface SdkHost {
   reverse(list: string, value: string, column?: string): string | null;
   now(): string;
   log(level: 'info' | 'warn', message: string, dataJson?: string): void;
-  counterNext(key: string): string;
+  /** The host adds the reset suffix to the key from the run clock (Q-240). */
+  counterNext(key: string, reset?: 'never' | 'daily' | 'yearly'): string;
   stateGet(ns: string, key: string): string | null;
   stateSet(ns: string, key: string, json: string, ttlSeconds?: number): void;
   stateDelete(ns: string, key: string): void;

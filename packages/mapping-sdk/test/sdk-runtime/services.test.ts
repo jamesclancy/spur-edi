@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fmt } from '../../src/runtime/fmt.ts';
 import type { SdkHost } from '../../src/runtime/run.ts';
-import {
-  createServices,
-  MAX_STATE_VALUE_BYTES,
-  periodKey,
-  utf8Length,
-} from '../../src/runtime/services.ts';
+import { createServices, MAX_STATE_VALUE_BYTES, utf8Length } from '../../src/runtime/services.ts';
 
 // WP-204 context services in Node: argument checks and what reaches the bridge. The sandbox runs
 // are in packages/script-runtime/test/context.
@@ -58,19 +53,27 @@ describe('WP-204 context services (Node)', () => {
     expect(() => found.codes.reverse('uom', 'v', '' as never)).toThrow(mappingError(/column/));
   });
 
-  it('REQ-CNT-001 AC5 counter keys get the run date suffix for daily and yearly resets', () => {
-    expect(periodKey('inv', 'never', '2026-12-22T10:30:00.000Z')).toBe('inv');
-    expect(periodKey('inv', 'daily', '2026-12-22T10:30:00.000Z')).toBe('inv@20261222');
-    expect(periodKey('inv', 'yearly', '2026-12-22T10:30:00.000Z')).toBe('inv@2026');
+  it('REQ-CNT-001 AC5 counters pass the base key and reset mode; the host adds the suffix', () => {
     const host = recordingHost();
     const ctx = createServices(host);
     expect(ctx.counters.next('inv', { pad: 4, reset: 'daily' })).toBe('0007');
     expect(ctx.counters.next('inv', null as never)).toBe('7');
     expect(host.calls).toEqual([
-      { fn: 'counterNext', args: ['inv@20261222'] },
-      { fn: 'counterNext', args: ['inv'] },
+      { fn: 'counterNext', args: ['inv', 'daily'] },
+      { fn: 'counterNext', args: ['inv', 'never'] },
     ]);
     expect(() => ctx.counters.next('inv', { pad: 65 })).toThrow(mappingError(/pad/));
+    expect(() => ctx.counters.next('inv@20261222')).toThrow(mappingError(/# or @/));
+    expect(() => ctx.counters.next('é'.repeat(257))).toThrow(mappingError(/512 bytes/));
+  });
+
+  it('REQ-ST-001 state namespaces and keys refuse # and @ and stay within 512 bytes', () => {
+    const ctx = createServices(recordingHost());
+    expect(() => ctx.state.get('a#b', 'k')).toThrow(mappingError(/namespace must not contain/));
+    expect(() => ctx.state.set('n', 'k@1', 1)).toThrow(mappingError(/key must not contain/));
+    expect(() => ctx.state.delete('n', 'k#x')).toThrow(mappingError(/key must not contain/));
+    expect(() => ctx.state.get('n', '€'.repeat(171))).toThrow(mappingError(/512 bytes/));
+    expect(ctx.state.get('n', '€'.repeat(170))).toEqual({ n: 1 });
   });
 
   it('REQ-ST-001 AC6 AC7 state values are JSON of at most 64 KB; ttlSeconds is a positive integer', () => {

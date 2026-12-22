@@ -28,9 +28,9 @@ const isLeap = (year: number): boolean => (year % 4 === 0 && year % 100 !== 0) |
 
 /**
  * The four-digit year: `CCYY`, or `YY` in the 2000s. The format language has no century rule for
- * `YY`; this is the conservative reading recorded in Q-240.
+ * `YY`; Q-240 decides it.
  */
-// SPEC-Q-240
+// SPEC-Q-240 (decided): YY is a year in 2000 to 2099.
 const fullYear = (parts: Parts): string | undefined =>
   parts.CCYY ?? (parts.YY === undefined ? undefined : `20${parts.YY}`);
 

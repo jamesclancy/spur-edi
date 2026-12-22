@@ -1,7 +1,10 @@
 import { SpurError } from '@spur/domain';
 import type { ScriptResult, TrackingStore } from '@spur/ports';
+import { DEFAULT_SCRIPT_LIMITS, mapping, scriptInput } from '@spur/ports/contract';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createScriptHost } from '../../src/host.ts';
+import { createQuickJsRuntime } from '../../src/index.ts';
+import { compileBundle } from '../sandbox-helpers.ts';
 import {
   ARTIFACT,
   closeSession,
@@ -259,6 +262,121 @@ describe('WP-204 context services', () => {
     ]);
     await tracking.commitSideEffects(TENANT, ARTIFACT, result.sideEffects);
     expect(await tracking.getState(TENANT, 'asn', 'last')).toMatchObject({ value: 41, version: 1 });
+  });
+
+  it('REQ-ST-001 REQ-SCR-006 AC6 writes to one key collapse to the last and commit', async () => {
+    const { host, tracking } = contextEnv();
+    await tracking.putState(TENANT, { namespace: 'orders', key: 'PO-1', value: 1 }, null);
+    const result = await runBody(
+      `    ctx.state.set('orders', 'PO-1', 2);
+    ctx.state.set('orders', 'PO-2', 'a');
+    ctx.state.set('orders', 'PO-1', 3, { ttlSeconds: 60 });
+    ctx.state.set('orders', 'PO-2', 'b');
+    ctx.state.set('orders', 'PO-3', 'new');
+    ctx.state.delete('orders', 'PO-3');
+    ctx.state.delete('orders', 'PO-4');
+    return ctx.newDoc();`,
+      host(),
+    );
+    expect(result.sideEffects.state).toEqual([
+      { op: 'set', namespace: 'orders', key: 'PO-1', value: 3, ttlSeconds: 60, expectVersion: 1 },
+      { op: 'set', namespace: 'orders', key: 'PO-2', value: 'b', expectVersion: null },
+      { op: 'delete', namespace: 'orders', key: 'PO-3', expectVersion: null },
+      { op: 'delete', namespace: 'orders', key: 'PO-4', expectVersion: null },
+    ]);
+    await tracking.commitSideEffects(TENANT, ARTIFACT, result.sideEffects);
+    expect(await tracking.getState(TENANT, 'orders', 'PO-1')).toMatchObject({
+      value: 3,
+      version: 2,
+    });
+    expect(await tracking.getState(TENANT, 'orders', 'PO-2')).toMatchObject({
+      value: 'b',
+      version: 1,
+    });
+    expect(await tracking.getState(TENANT, 'orders', 'PO-3')).toBeNull();
+    expect(await tracking.getState(TENANT, 'orders', 'PO-4')).toBeNull();
+  });
+
+  it('REQ-ST-001 REQ-SCR-006 AC6 set then delete of a stored key commits as one delete', async () => {
+    const { host, tracking } = contextEnv();
+    await tracking.putState(TENANT, { namespace: 'orders', key: 'PO-1', value: 1 }, null);
+    const result = await runBody(
+      `    ctx.state.set('orders', 'PO-1', 2);\n    ctx.state.delete('orders', 'PO-1');\n    return ctx.newDoc();`,
+      host(),
+    );
+    expect(result.sideEffects.state).toEqual([
+      { op: 'delete', namespace: 'orders', key: 'PO-1', expectVersion: 1 },
+    ]);
+    await tracking.commitSideEffects(TENANT, ARTIFACT, result.sideEffects);
+    expect(await tracking.getState(TENANT, 'orders', 'PO-1')).toBeNull();
+  });
+
+  it('REQ-SCR-003 maxStateWrites counts every write call, also those to the same key', async () => {
+    const { host } = contextEnv();
+    const session = await createQuickJsRuntime().open({
+      ...DEFAULT_SCRIPT_LIMITS,
+      maxStateWrites: 3,
+    });
+    try {
+      const run = async (n: number) =>
+        session.run(
+          await compileBundle(
+            mapping(
+              `    for (let i = 0; i < ${n}; i++) ctx.state.set('n', 'k', i);\n    return ctx.newDoc();`,
+            ),
+          ),
+          scriptInput({ artifactId: ARTIFACT }),
+          host(),
+        );
+      const atLimit = await run(3);
+      expect(atLimit.outcome).toEqual({ kind: 'ok' });
+      expect(atLimit.sideEffects.state).toHaveLength(1);
+      expect((await run(4)).outcome).toMatchObject({ kind: 'error', code: 'MAPPING_LIMIT' });
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('REQ-SCR-004 Q-240 names with # or @, or over 512 bytes, are MAPPING_ERROR, never INTERNAL', async () => {
+    const { host } = contextEnv();
+    const raw = '(globalThis as any).__spurHost';
+    for (const call of [
+      `ctx.state.get('a#b', 'k')`,
+      `ctx.state.get('n', 'k#1')`,
+      `ctx.state.set('a#b', 'k', 1)`,
+      `ctx.state.delete('n', 'k#x')`,
+      `ctx.counters.next('a#b')`,
+      `ctx.state.get('n', '€'.repeat(171))`,
+      `${raw}.stateGet('a#b', 'k')`,
+      `${raw}.stateGet('n', 'k@1')`,
+      `${raw}.stateSet('n', 'k#2', '1')`,
+      `${raw}.stateDelete('n#', 'k')`,
+      `${raw}.stateGet('n', '€'.repeat(171))`,
+      `${raw}.counterNext('a#b')`,
+      `${raw}.counterNext('inv@20261222')`,
+      `${raw}.counterNext('é'.repeat(257))`,
+      `${raw}.counterNext('inv', 'monthly')`,
+    ]) {
+      const result = await runBody(`    ${call};\n    return ctx.newDoc();`, host());
+      expectError(result, 'MAPPING_ERROR');
+      const caught = await runBody(
+        `    try { ${call}; } catch { /* ignored */ }\n    return ctx.newDoc();`,
+        host(),
+      );
+      expect(caught.outcome, call).toEqual({ kind: 'ok' });
+    }
+  });
+
+  it('REQ-CNT-001 Q-240 the bridge adds the reset suffix from the run clock', async () => {
+    const { host } = contextEnv();
+    const result = await runBody(
+      writes(
+        `{ d: (globalThis as any).__spurHost.counterNext('inv', 'daily'), y: (globalThis as any).__spurHost.counterNext('inv', 'yearly') }`,
+      ),
+      host(),
+    );
+    expect(firstFields(result)).toEqual({ d: '1', y: '1' });
+    expect(result.sideEffects.counters.map((c) => c.key)).toEqual(['inv@20261222', 'inv@2026']);
   });
 
   it('REQ-ST-001 AC7 a state value over 64 KB serialized is MAPPING_ERROR', async () => {
