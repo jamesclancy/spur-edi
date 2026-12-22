@@ -3,7 +3,7 @@
 Docker Compose runs every backing service that Phase 0 to Phase 3 need (section 4, local runtime column). Everything here is for development only: every credential is a dev-only placeholder, and every host port is bound to `127.0.0.1`.
 
 ```sh
-pnpm stack:up       # docker compose up -d
+pnpm stack:up       # docker compose up -d (builds partner-simulator the first time)
 pnpm stack:health   # waits until every service answers a protocol-level probe (120 s timeout)
 pnpm stack:down     # stop and remove containers, keep volumes
 pnpm stack:reset    # stop and remove containers and volumes (all local data)
@@ -31,8 +31,9 @@ The stack works with Docker, and with rootless Podman through its Docker-compati
 | `ftp` | 2121 (`SPUR_FTP_PORT`) | 21 | `SPUR_FTP_USER`, `SPUR_FTP_PASSWORD`; plain FTP or explicit FTPS with a dev-only self-signed certificate | FTP and FTPS twin |
 | `ftp` | 30000 (`SPUR_FTP_PASSIVE_PORT_MIN`) | 30000 | None | First FTP passive data port |
 | `ftp` | 30009 (`SPUR_FTP_PASSIVE_PORT_MAX`) | 30009 | None | Last FTP passive data port; the whole range is published |
+| `partner-simulator` | 4980 (`SPUR_PARTNER_SIMULATOR_PORT`) | 4980 | `SPUR_SFTP_USER`, `SPUR_SFTP_PASSWORD` (to the SFTP twin); `SPUR_SIM_HTTP_IN_API_KEY` (FlatFile Inc's http-in key) | Digital twin partners (WP-408): `GET /health`, `POST /runs`, FlatFile Inc's webhook `POST /webhooks/flatfile` |
 
-`s3-init` is a one-shot container that creates the bucket `spur-local-payloads` and exits. `partner-simulator` joins this file in WP-408 (Q-013).
+`s3-init` is a one-shot container that creates the bucket `spur-local-payloads` and exits. `partner-simulator` is built from `tools/partner-simulator` (Q-013); see [Partner simulator](#partner-simulator).
 
 ## Bootstrap
 
@@ -54,13 +55,36 @@ Log in with the username below; any password works.
 | `operator@spur.local` | `00000000-0000-4000-8000-00000000a003` | Operator |
 | `viewer@spur.local` | `00000000-0000-4000-8000-00000000a004` | Viewer |
 
+## Partner simulator
+
+`partner-simulator` runs the four section 17 personas over the twins, so complete partner flows run offline (WP-408). It is built from `tools/partner-simulator/Dockerfile` on a base image pinned by version and digest, and starts after `sftp` is healthy.
+
+| Persona | Channel | Sends | Checks what comes back |
+| --- | --- | --- | --- |
+| `retailco` | SFTP twin: uploads to `upload/retailco/in`, reads `upload/retailco/out` | EDIFACT ORDERS D96A | INVOIC and a CONTRL for each interchange, by envelope sniff |
+| `bigbox` | AS2 stub: drops into `inbox/bigbox-as2-in/`, reads `outbox/c-0000000000000b1b0/` | X12 850 | 855, 856, 810 and a 997 for each group, by ST01 and control numbers |
+| `flatfile` | http-in at `SPUR_SIM_HTTP_IN_URL`; webhook `/webhooks/flatfile` | CSV orders | `202` with an artifact id, then a JSON confirmation per order |
+| `chaos` | SFTP twin (`upload/chaos/in`, `upload/chaos/out`), partly through an in-process TCP fault proxy | Non-default separators, a duplicate file, a reused control number, late and rejecting CONTRLs | That each fault was produced |
+
+```sh
+pnpm sim                      # run every persona once in the running service; exit 1 on any mismatch
+pnpm sim --persona retailco   # one persona; repeat --persona for several
+pnpm sim --seed 1766300000    # reproduce a run: the same seed sends byte-identical files
+pnpm sim --in-process         # run on the host instead (twins' host ports; stop the service: port 4980)
+```
+
+The report names failures by persona, scenario and symptom only, never by payload content (section 17). Persona definitions are in `tools/partner-simulator/personas/`; sample documents for seed 1 are in `tools/partner-simulator/fixtures/`.
+
+- **AS2 stub**: `SPUR_AS2_STUB_DIR` (default `docker/as2-stub/`, git-ignored) is bind-mounted at `/data/as2-stub`; point the worker's `LocalAs2Transport` and stub inbox at the same folder.
+- **FlatFile Inc**: set `SPUR_SIM_HTTP_IN_URL` to its http-in channel on the host API, for example `http://host.docker.internal:4000/inbound/<tenant>/<channel>`, and its `http-out` channel to `http://127.0.0.1:4980/webhooks/flatfile`. Until it is set, FlatFile Inc reports `http-in unreachable`.
+
 ## S3-compatible server (Q-012)
 
 The object store is the [Versity S3 Gateway](https://github.com/versity/versitygw) (`versity/versitygw`), licensed **Apache-2.0**, on its POSIX backend. MinIO is not used (AGPL-3.0). It signs and checks AWS Signature Version 4, and supports presigned GET and PUT, ranged GET and user metadata; `stack:health` proves all four on every run. It can send bucket event notifications, but only to Kafka, NATS, RabbitMQ or a webhook, none of which runs in this stack, so the `s3` channel's local twin polls.
 
 ## Images
 
-Every image has a pinned version tag, checked by a test in `tools/stack-health`. `atmoz/sftp` publishes no version tags, so it is pinned to the digest of its `alpine` tag (SPEC-Q-017). Renovate proposes updates.
+Every image has a pinned version tag, checked by a test in `tools/stack-health`. `atmoz/sftp` publishes no version tags, so it is pinned to the digest of its `alpine` tag (SPEC-Q-017). `partner-simulator` is built locally as `spur-local/partner-simulator`; its Dockerfile pins the `node` base image by version and digest, checked by a test in `tools/partner-simulator`. Renovate proposes updates.
 
 ## Reset
 
