@@ -154,7 +154,7 @@ await tracking.commitSideEffects(tenantId, artifactId, result.sideEffects); // W
 | --- | --- |
 | CPU past `cpuMillis` (interrupt handler, checked again after the run); wall clock past `cpuMillis` plus `WALL_CLOCK_ALLOWANCE_MILLIS` (the worker is terminated, Q-237) | `MAPPING_TIMEOUT` |
 | Memory past `memoryBytes` (the WebAssembly memory cap, Q-247); stack past `stackBytes`, also in a bridge call or while reading a thrown value (Q-235) | `MAPPING_MEMORY` |
-| `outputs` plus `emitted` over `maxOutputDocuments`; more than `maxStateWrites` state writes; `ctx.chain` at `chainDepth === maxChainDepth` | `MAPPING_LIMIT` (Q-228) |
+| `outputs`, `emitted` and `chained` together over `maxOutputDocuments`, or more than `maxOutputDocuments` `ctx.chain` calls (Q-246); more than `maxStateWrites` state writes; `ctx.chain` at `chainDepth === maxChainDepth` | `MAPPING_LIMIT` (Q-228) |
 | A counter allocation or state write in a hook bundle (REQ-SCR-012, Q-232) | `MAPPING_ERROR` |
 | A `ScriptHost` method throws or rejects (a store outage) | `run` rejects with `SpurError` `INTERNAL` (retryable), cause attached |
 | An uncaught error | `MAPPING_ERROR`, or `FIELD_MISSING` / `MAPPING_LIMIT` when the SDK set that `code`; `location` from the source map |
@@ -172,7 +172,7 @@ await tracking.commitSideEffects(tenantId, artifactId, result.sideEffects); // W
   whatever QuickJS managed to throw (it may throw `null`), and so is a trap after it. A worker
   that hit the cap is replaced after the run: QuickJS may leak what it held, and WebAssembly memory
   never shrinks.
-- Bridge breaches (state writes, hook writes, `ctx.chain` at the limit, host failures) are fatal:
+- Bridge breaches (state writes, hook writes, `ctx.chain` at a limit, host failures) are fatal:
   the run is interrupted even if the script catches the error. A host failure shows the script
   only a generic message, never the host's text.
 - The CPU budget is enforced from the host: every 10 ms it reads the timer and, past the budget,

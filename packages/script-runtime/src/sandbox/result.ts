@@ -78,7 +78,8 @@ export function checkPreludeResult(
     return mappingError(`The SDK prelude returned an invalid result${at}`);
   }
   const result = parsed.data;
-  const documents = result.outputs.length + result.emitted.length;
+  // SPEC-Q-246: chained documents count towards maxOutputDocuments too.
+  const documents = result.outputs.length + result.emitted.length + result.chained.length;
   if (documents > limits.maxOutputDocuments) {
     return {
       kind: 'error',
