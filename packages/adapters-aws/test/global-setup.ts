@@ -10,6 +10,7 @@ declare module 'vitest' {
     opensearchUrl: string;
     s3Endpoint: string;
     s3Credentials: { accessKeyId: string; secretAccessKey: string };
+    sqsEndpoint: string;
   }
 }
 
@@ -53,6 +54,13 @@ export function composeS3(): { image: string; command: string[] } {
   return { image: service.image, command };
 }
 
+/** The ElasticMQ image pinned in docker/compose.yaml (WP-002). */
+export function composeElasticMqImage(): string {
+  const image = composeServices().elasticmq?.image;
+  if (typeof image !== 'string') throw new Error('docker/compose.yaml has no elasticmq image');
+  return image;
+}
+
 // Placeholders for a throwaway container, not secrets.
 const S3_CREDENTIALS = { accessKeyId: 'testaccesskey', secretAccessKey: 'test-secret-key-1234' };
 
@@ -94,19 +102,33 @@ function startOpenSearch(): Promise<StartedTestContainer> {
     .start();
 }
 
+/** ElasticMQ with no queues: each test file creates its own (bootstrapQueues). */
+function startElasticMq(): Promise<StartedTestContainer> {
+  return new GenericContainer(composeElasticMqImage())
+    .withExposedPorts(9324)
+    .withWaitStrategy(Wait.forListeningPorts())
+    .start();
+}
+
 const containers: StartedTestContainer[] = [];
 
-// One DynamoDB Local (in memory), one OpenSearch and one local S3 server per run, started in
+// One DynamoDB Local (in memory), OpenSearch, local S3 server and ElasticMQ per run, started in
 // parallel, each on a random host port and configured as the local stack configures it.
 export async function setup(project: TestProject): Promise<void> {
-  const results = await Promise.allSettled([startDynamo(), startOpenSearch(), startS3()]);
+  const results = await Promise.allSettled([
+    startDynamo(),
+    startOpenSearch(),
+    startS3(),
+    startElasticMq(),
+  ]);
   for (const r of results) if (r.status === 'fulfilled') containers.push(r.value);
   const failed = results.find((r) => r.status === 'rejected');
   if (failed) {
     await teardown();
     throw failed.reason;
   }
-  const [dynamo, opensearch, s3] = containers as [
+  const [dynamo, opensearch, s3, elasticMq] = containers as [
+    StartedTestContainer,
     StartedTestContainer,
     StartedTestContainer,
     StartedTestContainer,
@@ -118,6 +140,7 @@ export async function setup(project: TestProject): Promise<void> {
   );
   project.provide('s3Endpoint', `http://${s3.getHost()}:${s3.getMappedPort(7070)}`);
   project.provide('s3Credentials', S3_CREDENTIALS);
+  project.provide('sqsEndpoint', `http://${elasticMq.getHost()}:${elasticMq.getMappedPort(9324)}`);
 }
 
 export async function teardown(): Promise<void> {

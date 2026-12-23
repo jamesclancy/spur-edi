@@ -58,8 +58,11 @@ export interface DynamoItemTableOptions {
 }
 
 /** A document client that keeps large integers exact and drops undefined attributes. */
-export function createDocumentClient(config: DynamoDBClientConfig = {}): DynamoDBDocumentClient {
-  return DynamoDBDocumentClient.from(new DynamoDBClient(config), {
+export function createDocumentClient(
+  config: DynamoDBClientConfig | DynamoDBClient = {},
+): DynamoDBDocumentClient {
+  const client = config instanceof DynamoDBClient ? config : new DynamoDBClient(config);
+  return DynamoDBDocumentClient.from(client, {
     marshallOptions: { removeUndefinedValues: true },
     unmarshallOptions: { wrapNumbers: unwrapNumber },
   });
