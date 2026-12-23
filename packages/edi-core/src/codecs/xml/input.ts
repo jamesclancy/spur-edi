@@ -3,6 +3,7 @@
 // character positions back to byte offsets and line numbers for issues (REQ-GRM-004).
 import iconv from 'iconv-lite';
 import { detectBom } from '../../charset/bom.ts';
+import { readingCharset } from '../../charset/byte-order.ts';
 import { type Charset, resolveCharset } from '../../charset/table.ts';
 import { detectXmlEncoding } from '../../charset/xml.ts';
 
@@ -165,7 +166,9 @@ export class XmlInput {
     const bom = detectBom(head);
     let cs: Charset;
     try {
-      cs = resolveCharset(detectXmlEncoding(head));
+      // SPEC-Q-210: a prolog naming plain UTF-16 without a BOM is big-endian for the whole input,
+      // never iconv-lite's guess from the first bytes (specs/questions/Q-210.md).
+      cs = readingCharset(resolveCharset(detectXmlEncoding(head)));
     } catch {
       throw new InputFailure('the declared encoding is not supported', 0);
     }
