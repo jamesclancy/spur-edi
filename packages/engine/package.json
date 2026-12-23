@@ -24,11 +24,14 @@
     "@spur/config-compiler": "workspace:*",
     "@spur/domain": "workspace:*",
     "@spur/edi-core": "workspace:*",
+    "@spur/grammar": "workspace:*",
     "@spur/ports": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@spur/adapters-local": "workspace:*",
+    "@spur/script-runtime": "workspace:*",
+    "@spur/test-fixtures": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
