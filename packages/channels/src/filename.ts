@@ -216,8 +216,19 @@ export async function renderFilename(
       }
     }
   }
-  if (name === '.' || name === '..' || name.length > MAX_NAME_LENGTH) {
-    throw invalid('Rendered filename is not a valid remote filename');
+  return checkFilename(name);
+}
+
+/** Returns a remote name that is safe as one file in the channel's folder, else CONFIG_INVALID. */
+export function checkFilename(name: string): string {
+  if (
+    name === '' ||
+    name === '.' ||
+    name === '..' ||
+    name.length > MAX_NAME_LENGTH ||
+    ILLEGAL.test(name)
+  ) {
+    throw invalid('The filename is not a valid remote filename');
   }
   return name;
 }

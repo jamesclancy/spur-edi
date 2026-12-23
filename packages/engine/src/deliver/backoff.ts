@@ -25,17 +25,32 @@ const retryDataSchema = z.object({
 
 export type PendingRetry = z.infer<typeof retryDataSchema>;
 
-/**
- * The retry the file waits for, from its events. A final error, an operator retry or a receipt
- * closes a cycle, so a retried file gets the whole schedule again.
- */
-export async function pendingRetry(
+/** Data of an event that says whether an adapter may have started to upload the file. */
+const uploadDataSchema = z.object({ uploadStarted: z.boolean() });
+export type UploadData = z.infer<typeof uploadDataSchema>;
+
+export interface DeliveryHistory {
+  /**
+   * The retry the file waits for. A final error, an operator retry or a receipt closes a cycle, so a
+   * retried file gets the whole schedule again.
+   */
+  pending: PendingRetry | undefined;
+  /**
+   * What the earlier attempts recorded, those before an operator retry included; undefined when none
+   * of them recorded anything.
+   */
+  uploadStarted: boolean | undefined;
+}
+
+/** The earlier attempts to deliver a file, from its events. */
+export async function deliveryHistory(
   tracking: Pick<TrackingStore, 'listEvents'>,
   tenantId: string,
   artifactId: string,
   receiptCode: string,
-): Promise<PendingRetry | undefined> {
+): Promise<DeliveryHistory> {
   let pending: PendingRetry | undefined;
+  let uploadStarted: boolean | undefined;
   let cursor: string | undefined;
   do {
     const page = await tracking.listEvents(tenantId, artifactId, {
@@ -45,10 +60,12 @@ export async function pendingRetry(
       const closes = [receiptCode, RETRIED_EVENT_CODE].includes(event.code ?? '');
       if (event.level === 'error' || closes) pending = undefined;
       else pending = retryOf(event) ?? pending;
+      const upload = uploadDataSchema.safeParse(event.data).data;
+      if (upload !== undefined) uploadStarted = upload.uploadStarted || uploadStarted === true;
     }
     cursor = page.cursor;
   } while (cursor !== undefined);
-  return pending;
+  return { pending, uploadStarted };
 }
 
 function retryOf(event: ArtifactEvent): PendingRetry | undefined {

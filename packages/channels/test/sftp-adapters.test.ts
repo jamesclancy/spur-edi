@@ -345,7 +345,7 @@ describe('sftp adapters over a memory session', () => {
       const env = outbound();
       const bytes = new Uint8Array([5, 6, 7]);
       await env.send(outgoing('C.edi', bytes));
-      const second = await env.send(outgoing('C.edi', bytes));
+      const second = await env.send({ ...outgoing('C.edi', bytes), mayHaveSent: true });
       expect(second).toMatchObject({ alreadyPresent: true, bytes: 0 });
       expect(env.stats.connects).toBe(2);
       expect(env.stats.open).toBe(0);

@@ -34,6 +34,8 @@ interface Source extends Pick<OutboundDocument, 'leg' | 'parentId'> {
   readonly tree: Node;
   readonly grammar: EffectiveGrammar;
   readonly identifiers: EnvelopeIdentifiers;
+  /** The received file holds this document alone. */
+  readonly single: boolean;
   /** Set by a document that was parsed again. */
   readonly fields?: ArtifactFields;
   readonly error?: IssueError | undefined;
@@ -60,7 +62,7 @@ export async function runDocument(
     artifact.stage === 'translated'
       ? await outputSource(context, file, validateFields)
       : await inboundSource(context, file, inbound, validateFields);
-  const { tree, grammar, identifiers, error, leg, parentId } = source;
+  const { tree, grammar, identifiers, single, error, leg, parentId } = source;
 
   const prefix = `${processPrefix(file)}/${id}/${artifact.runId}`;
   const cdx = new CdxWriter();
@@ -90,6 +92,7 @@ export async function runDocument(
     const shared: ProcessContext = {
       stage: context,
       file,
+      single,
       cdx,
       issues,
       validateFields,
@@ -190,7 +193,7 @@ async function outputSource(
   }
   // The grammar may have changed since the tree was checked.
   const error = issueError(validateFields(tree, sending.grammar, { mode: 'serialize' }));
-  return { ...sending, tree, identifiers: {}, error };
+  return { ...sending, tree, identifiers: {}, single: false, error };
 }
 
 /** The envelope is read again: the item does not hold the identifiers a mapping can see. */
@@ -214,15 +217,16 @@ async function inboundSource(
   const input = { bytes, chunk: range, leg, config, grammars: new GrammarLookup(config), registry };
   const plan = planFile(input, editype);
   const found = 'issues' in plan ? undefined : plan.documents.find((d) => sameRange(d, range));
-  if (found === undefined) {
+  if ('issues' in plan || found === undefined) {
     throw new SpurError(
       'CONFIG_INVALID',
       'The current configuration splits the file in another way; reprocess the file',
     );
   }
+  const { single } = plan;
   const { grammar, identifiers = {} } = found;
   if (artifact.stage !== 'received') {
-    return { tree: await storedTree(context), grammar, identifiers };
+    return { tree: await storedTree(context), grammar, identifiers, single };
   }
   const { tree, issues } = parseRange(bytes, found, registry, validateFields);
   const { messageType } = grammar.grammar;
@@ -230,6 +234,7 @@ async function inboundSource(
     tree,
     grammar,
     identifiers,
+    single,
     fields: { ...found.fields, editype, messageType, routeId: route.id },
     error: issueError(issues),
   };

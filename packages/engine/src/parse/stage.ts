@@ -29,12 +29,14 @@ import {
   MAX_CDX_TREES,
 } from '../cdx/index.ts';
 import { planChunks } from '../chunks.ts';
+import { toArtifactError } from '../handler.ts';
 import { errorFields } from '../logging.ts';
 import { readAll } from '../read-all.ts';
 import { chunkOf, fanOutChunks } from '../receive/chunk-artifacts.ts';
 import { sniffEditype } from '../sniff.ts';
 import type { ChildResult, StageContext, StageOutcome } from '../types.ts';
 import { findInboundLeg, GrammarLookup, type InboundLeg } from './config.ts';
+import { recordControlNumbers } from './control-numbers.ts';
 import { parseRange } from './document.ts';
 import { type IssueError, issueError, withDetailsRef } from './issues.ts';
 import { type EnvelopeIdentifiers, isEdi, type PlanInput, planEdi, planPlain } from './plan.ts';
@@ -67,6 +69,8 @@ export interface ProcessContext {
   readonly stage: StageContext;
   /** The received file; for a chunk job, the chunk's root file. */
   readonly file: Artifact;
+  /** The received file holds exactly one document, also when the job reads one chunk of it. */
+  readonly single: boolean;
   /** The job's chunk object. A step appends its output records to it. */
   readonly cdx: CdxWriter;
   /** Takes an error whose details may be too large for the item; call the result when settling. */
@@ -156,6 +160,7 @@ export async function runProcess(
   const shared: ProcessContext = {
     stage: context,
     file,
+    single: 'documents' in plan && plan.single,
     cdx,
     issues,
     validateFields,
@@ -223,6 +228,10 @@ export async function runProcess(
     });
   }
 
+  const recorded = isEdi(editype)
+    ? await recordControlNumbers(context, editype, file.id, documents)
+    : undefined;
+
   const results: ParseResult[] = [];
   const settled: ((ref: RecordRef) => StepOutcome[])[] = [];
   let parsed = 0;
@@ -234,7 +243,9 @@ export async function runProcess(
       const { tree, issues: found } = parseRange(bytes, document, registry, validateFields);
       results.push({ plan: document, issues: found });
       const error = issueError(found);
-      const record = appendTree(cdx, id, tree, error !== undefined);
+      const duplicate = recorded?.errors.get(position);
+      const failed = error !== undefined || duplicate !== undefined;
+      const record = appendTree(cdx, id, tree, failed);
       const child: NewArtifact = {
         id,
         kind: 'document',
@@ -247,9 +258,12 @@ export async function runProcess(
         ...(file.channelId === undefined ? {} : { channelId: file.channelId }),
         blob: { key, offset: range.start, length: range.end - range.start },
       };
-      const settle = error && issues.add(id, error);
+      const settle =
+        error === undefined
+          ? duplicate && (() => toArtifactError(duplicate))
+          : issues.add(id, error);
       const after: ((ref: RecordRef) => StepOutcome)[] = [];
-      if (error === undefined) {
+      if (!failed) {
         parsed += 1;
         // Passthrough routes skip translation (section 8 stage 2).
         const outbound: OutboundDocument[] =
@@ -293,6 +307,7 @@ export async function runProcess(
       ...issuePayloads,
       ...(merged.payloads ?? []),
     ],
+    events: [...(recorded?.events ?? []), ...(merged.events ?? [])],
     fields,
   };
 }

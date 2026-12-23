@@ -1,8 +1,9 @@
-import { readdir, readFile, rename } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   ChannelFailure,
   type ChannelFailureKind,
+  createLocaldirOutboundAdapter,
   LocalAs2Transport,
   registerAs2Channel,
   registerLocaldirChannel,
@@ -14,9 +15,10 @@ import {
   BACKOFF_MINUTES,
   createRunFunctions,
   type EngineDeps,
+  LEASE_SECONDS,
   withAs2ObjectNames,
 } from '../../src/index.ts';
-import { events, readObject, TENANT, type World } from '../framework/support.ts';
+import { crashAfter, events, readObject, TENANT, type World } from '../framework/support.ts';
 import {
   BODY,
   deliverWorld,
@@ -132,6 +134,203 @@ function withoutCompleteStage(world: World): EngineDeps {
   });
   return { ...world.deps, adapters: { ...world.adapters, tracking: proxy } };
 }
+
+describe('the skip rule', () => {
+  const name = 'orders.csv';
+  /** Another file of the same name and size, as yesterday's `orders.csv`. */
+  const other = 'x'.repeat(BODY.length);
+
+  async function folderWorld() {
+    const folder = await tempFolder();
+    const path = join(folder, name);
+    await writeFile(path, other);
+    const world = await deliverWorld({ settings: { folder } });
+    return { world, path, read: () => readFile(path, 'utf8') };
+  }
+
+  it('REQ-ENG-006 Q-267 AC6 a new file replaces another one of the same name and size', async () => {
+    const { world, read } = await folderWorld();
+    registerLocaldirChannel(world.deps.channels);
+    await enveloped(world, { filename: name });
+    await pump(world);
+    expect(await read()).toBe(BODY);
+    expect(await events(world, FILE)).toMatchObject([
+      { code: 'SENT', data: { bytes: BODY.length } },
+    ]);
+  });
+
+  it('REQ-ENG-006 AC6 a redelivery after a crash between the upload and the flip skips', async () => {
+    const { world, path, read } = await folderWorld();
+    registerLocaldirChannel(world.deps.channels);
+    await enveloped(world, { filename: name });
+    await pump(world, crashAfter(world, 'tracking.takeLease', 1).deps);
+    // That worker died before it sent anything; the next one dies after its upload.
+    world.adapters.clock.advanceSeconds(LEASE_SECONDS + 1);
+    await writeFile(path, 'other');
+    await pump(world, withoutCompleteStage(world));
+    expect(await read()).toBe(BODY);
+    await writeFile(path, other);
+    world.adapters.clock.advanceSeconds(LEASE_SECONDS + 1);
+    await pump(world);
+    expect(await read()).toBe(other);
+    expect(await events(world, FILE)).toMatchObject([
+      { code: 'SENT', data: { alreadyPresent: true } },
+    ]);
+  });
+
+  it.each([
+    ['could not connect', true],
+    ['had started to upload', false],
+  ])('REQ-ENG-006 AC6 a retry after a send that %s: sent again %s', async (_name, sentAgain) => {
+    const { world, read } = await folderWorld();
+    const real = createLocaldirOutboundAdapter();
+    let sends = 0;
+    world.deps.channels.registerOutbound({
+      ...real,
+      async send(ctx, file, settings, secrets) {
+        sends += 1;
+        if (sends === 1) {
+          if (!sentAgain) (await file.open()).destroy();
+          throw new ChannelFailure('connect');
+        }
+        return real.send(ctx, file, settings, secrets);
+      },
+    });
+    await enveloped(world, { filename: name });
+    await runMinutes(world, 1);
+    expect(sends).toBe(2);
+    expect((await file(world)).stage).toBe('sent');
+    expect(await read()).toBe(sentAgain ? BODY : other);
+  });
+
+  it('REQ-ENG-006 AC6 a later attempt that uploads and crashes is skipped by the next', async () => {
+    const { world, path, read } = await folderWorld();
+    const real = createLocaldirOutboundAdapter();
+    let sends = 0;
+    world.deps.channels.registerOutbound({
+      ...real,
+      async send(...args) {
+        sends += 1;
+        if (sends === 1) throw new ChannelFailure('connect');
+        return real.send(...args);
+      },
+    });
+    await enveloped(world, { filename: name });
+    await pump(world);
+    world.adapters.clock.advanceSeconds(60);
+    await pump(world, withoutCompleteStage(world));
+    expect(await read()).toBe(BODY);
+    await writeFile(path, other);
+    world.adapters.clock.advanceSeconds(LEASE_SECONDS + 1);
+    await pump(world);
+    expect(sends).toBe(3);
+    expect(await read()).toBe(other);
+  });
+
+  it('REQ-ENG-006 AC6 an operator retry after refused credentials sends the file', async () => {
+    const { world, read } = await folderWorld();
+    const real = createLocaldirOutboundAdapter();
+    let sends = 0;
+    world.deps.channels.registerOutbound({
+      ...real,
+      async send(...args) {
+        sends += 1;
+        if (sends === 1) throw new ChannelFailure('auth');
+        return real.send(...args);
+      },
+    });
+    await enveloped(world, { filename: name });
+    await pump(world);
+    expect((await file(world)).status).toBe('error');
+    await world.adapters.tracking.transitionStatus(TENANT, FILE, {
+      from: 'error',
+      to: 'queued',
+      runId: '01900000-0000-7000-8000-0000000000aa',
+    });
+    await sendJob(world);
+    await pump(world);
+    expect((await file(world)).stage).toBe('sent');
+    expect(await read()).toBe(BODY);
+  });
+
+  it('REQ-ENG-006 AC6 a retry after a failed read of the bytes sends the file', async () => {
+    const { world, read } = await folderWorld();
+    registerLocaldirChannel(world.deps.channels);
+    await enveloped(world, { filename: name });
+    const { blobs } = world.adapters;
+    const get = blobs.get.bind(blobs);
+    blobs.get = () => Promise.reject(new Error('unavailable'));
+    await pump(world);
+    expect((await file(world)).status).toBe('queued');
+    blobs.get = get;
+    world.adapters.clock.advanceSeconds(60);
+    await pump(world);
+    expect((await file(world)).stage).toBe('sent');
+    expect(await read()).toBe(BODY);
+  });
+
+  it('REQ-ENG-006 AC6 a retry after a failed load of the config snapshot sends the file', async () => {
+    const { world, read } = await folderWorld();
+    registerLocaldirChannel(world.deps.channels);
+    await enveloped(world, { filename: name });
+    const { configSnapshots } = world.adapters;
+    const current = configSnapshots.current.bind(configSnapshots);
+    configSnapshots.current = () => Promise.reject(new Error('unavailable'));
+    await pump(world);
+    expect((await file(world)).status).toBe('queued');
+    expect(await events(world, FILE)).toMatchObject([
+      { code: 'NOT_SENT', data: { uploadStarted: false } },
+    ]);
+    configSnapshots.current = current;
+    world.adapters.clock.advanceSeconds(60);
+    await pump(world);
+    expect((await file(world)).stage).toBe('sent');
+    expect(await read()).toBe(BODY);
+  });
+
+  it('REQ-ENG-006 AC6 a failed load of the config snapshot after an upload does not send again', async () => {
+    const { world, path, read } = await folderWorld();
+    registerLocaldirChannel(world.deps.channels);
+    await enveloped(world, { filename: name });
+    await pump(world, withoutCompleteStage(world));
+    expect(await read()).toBe(BODY);
+    await writeFile(path, other);
+    const { configSnapshots } = world.adapters;
+    const current = configSnapshots.current.bind(configSnapshots);
+    configSnapshots.current = () => Promise.reject(new Error('unavailable'));
+    world.adapters.clock.advanceSeconds(60);
+    await pump(world);
+    configSnapshots.current = current;
+    world.adapters.clock.advanceSeconds(60);
+    await pump(world);
+    expect((await file(world)).stage).toBe('sent');
+    expect(await read()).toBe(other);
+  });
+});
+
+describe('names without a template', () => {
+  it.each([
+    '../orders.csv',
+    'in/orders.csv',
+    'in\\orders.csv',
+    'orders\u0000.csv',
+    'a\n.csv',
+    '..',
+  ])('REQ-CH-001 AC7 the original name %j does not leave the folder', async (filename) => {
+    const root = await tempFolder();
+    const folder = join(root, 'out');
+    await mkdir(folder);
+    const world = await deliverWorld({ settings: { folder } });
+    registerLocaldirChannel(world.deps.channels);
+    await enveloped(world, { filename });
+    await pump(world);
+    expect(await file(world)).toMatchObject({
+      status: 'error',
+      error: { code: 'CONFIG_INVALID' },
+    });
+    expect(await readdir(root, { recursive: true })).toEqual(['out']);
+  });
+});
 
 describe('backoff', () => {
   it('REQ-ENG-052 AC3 retries after 1, 5, 15, 60 and 240 minutes, then ends in error', async () => {

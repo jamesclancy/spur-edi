@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import {
   AS2_CHANNEL_TYPE,
+  checkFilename,
   createCounterAllocator,
   type OutgoingFile,
   renderFilename,
@@ -21,10 +22,16 @@ import { putOnce } from '../commit.ts';
 import { contentTypeOf } from '../content-types.ts';
 import { LEASE_SECONDS, toArtifactError } from '../handler.ts';
 import { errorFields } from '../logging.ts';
-import type { StageContext, StageDefinition, StageOutcome, StageRequeue } from '../types.ts';
+import type {
+  NotRunContext,
+  StageContext,
+  StageDefinition,
+  StageOutcome,
+  StageRequeue,
+} from '../types.ts';
 import { ackExpectation, expectsAck } from './ack.ts';
 import { as2ObjectKey } from './as2.ts';
-import { nextRetry, pendingRetry, waitFor } from './backoff.ts';
+import { deliveryHistory, nextRetry, type UploadData, waitFor } from './backoff.ts';
 
 /** Code of the artifact event that holds a send's receipt. */
 export const SENT_EVENT_CODE = 'SENT';
@@ -32,20 +39,65 @@ export const SENT_EVENT_CODE = 'SENT';
 /** A send stops this long after it started, so its result is recorded under the lease. */
 const SEND_TIMEOUT_MS = (LEASE_SECONDS - 30) * 1000;
 
-/** Names a file whose channel has no template. SPEC-Q-267 */
-const DEFAULT_TEMPLATE = '{artifactId}';
+/** Code of the event of a repeated attempt that starts to upload. */
+const UPLOAD_STARTED_CODE = 'UPLOAD_STARTED';
+
+/** Code of the event of a first attempt that ended before it uploaded anything. */
+const NOT_SENT_CODE = 'NOT_SENT';
+
+/** The version of a file artifact under its first lease: created, then leased. */
+const FIRST_LEASE_VERSION = 2;
 
 /** Deliver (REQ-ENG-050..055): sends one outbound file through its channel. */
 export const deliverStage: StageDefinition = {
   queue: 'deliver',
   stage: 'enveloped',
   run: deliver,
+  // Without this record the next attempt would take the failure for a crash, and might skip.
+  notRun: async (ctx) => {
+    if (isFirstAttempt(ctx)) await recordNotSent(ctx);
+  },
 };
 
+/** What is known about uploads of the file, for the skip rule of REQ-ENG-006 (Q-267). */
+interface Upload {
+  /** No earlier run has leased the file. */
+  readonly first: boolean;
+  /** This attempt gave the bytes to the adapter. */
+  opened: boolean;
+}
+
+const isFirstAttempt = ({ artifact }: NotRunContext): boolean =>
+  artifact.version <= FIRST_LEASE_VERSION;
+
 async function deliver(ctx: StageContext): Promise<StageOutcome | { requeue: StageRequeue }> {
+  const upload: Upload = { first: isFirstAttempt(ctx), opened: false };
+  try {
+    return await attempt(ctx, upload);
+  } catch (error) {
+    if (upload.first && !upload.opened) await recordNotSent(ctx);
+    throw error;
+  }
+}
+
+/** Never throws: the caller already has the error that ended the attempt. */
+async function recordNotSent(ctx: NotRunContext): Promise<void> {
+  const { artifact, adapters, log } = ctx;
+  try {
+    await adapters.tracking.appendEvents(artifact.tenantId, artifact.id, [notSentEvent(ctx)]);
+  } catch (cause) {
+    log.warn('deliver.event_lost', errorFields(cause));
+  }
+}
+
+async function attempt(
+  ctx: StageContext,
+  upload: Upload,
+): Promise<StageOutcome | { requeue: StageRequeue }> {
   const { artifact, adapters, clock } = ctx;
   const { tenantId, id } = artifact;
-  const waiting = await pendingRetry(adapters.tracking, tenantId, id, SENT_EVENT_CODE);
+  const history = await deliveryHistory(adapters.tracking, tenantId, id, SENT_EVENT_CODE);
+  const waiting = history.pending;
   if (waiting !== undefined && Date.parse(waiting.retryAt) > clock.now().getTime()) {
     return { requeue: waitFor(waiting, clock.now()) };
   }
@@ -56,7 +108,22 @@ async function deliver(ctx: StageContext): Promise<StageOutcome | { requeue: Sta
   const secrets = await resolveSecrets(channel, adapters.secrets, adapter);
   const partner = ctx.config.partners.find((p) => p.id === artifact.toPartnerId);
   const filename = waiting?.filename ?? (await nameOf(ctx, channel, partner));
-  const file = await outgoingFile(ctx, channel, filename, partner);
+  // An attempt that left no event crashed, failed after its upload, or could not store the event.
+  // Whether it sent the file is unknown.
+  const mayHaveSent = !upload.first && history.uploadStarted !== false;
+  const outgoing = await outgoingFile(ctx, channel, filename, partner);
+  const file: OutgoingFile = {
+    ...outgoing,
+    mayHaveSent,
+    open: async () => {
+      // The first attempt writes nothing here, to stay within the write budget (REQ-TRK-002).
+      if (!upload.first && !mayHaveSent) {
+        await adapters.tracking.appendEvents(tenantId, id, [startedEvent(ctx)]);
+      }
+      upload.opened = true;
+      return outgoing.open();
+    },
+  };
 
   let receipt: SendReceipt;
   try {
@@ -74,7 +141,9 @@ async function deliver(ctx: StageContext): Promise<StageOutcome | { requeue: Sta
       secrets,
     );
   } catch (cause) {
-    return sendFailed(ctx, toChannelError(cause), filename, (waiting?.failures ?? 0) + 1);
+    const failures = (waiting?.failures ?? 0) + 1;
+    const started = mayHaveSent || upload.opened;
+    return sendFailed(ctx, toChannelError(cause), filename, failures, started);
   }
 
   const fields: ArtifactFields = { filename };
@@ -100,17 +169,19 @@ function outboundChannel({ artifact, config }: StageContext): CompiledChannel {
 }
 
 /**
- * Renders the remote name (REQ-CH-001). Dates come from the artifact's creation time and counters
- * from its own allocations, so a repeated run gets the same name. SPEC-Q-267
+ * The remote name (REQ-CH-001, Q-267). A template always wins. Dates come from the artifact's
+ * creation time and counters from its own allocations, so a repeated run gets the same name. Without
+ * one, a passthrough file has the name it arrived with, and any other file is named by its id.
  */
-function nameOf(
+async function nameOf(
   { artifact, adapters }: StageContext,
   channel: CompiledChannel,
   partner: CompiledPartner | undefined,
 ): Promise<string> {
   const { tenantId, id, messageType, controlRef, businessRef } = artifact;
+  if (channel.filenameTemplate === undefined) return checkFilename(artifact.filename ?? id);
   return renderFilename(
-    channel.filenameTemplate ?? DEFAULT_TEMPLATE,
+    channel.filenameTemplate,
     { partner: partner?.code, messageType, controlRef, businessRef, artifactId: id },
     {
       clock: { now: () => new Date(artifact.createdAt) },
@@ -167,17 +238,20 @@ async function readBytes(
 
 /** Waits for the next retry, or ends in `error` when the code or the schedule allows none. */
 function sendFailed(
-  { clock, log }: StageContext,
+  ctx: StageContext,
   error: SpurError,
   filename: string,
   failures: number,
+  uploadStarted: boolean,
 ): StageOutcome | { requeue: StageRequeue } {
+  const { clock, log } = ctx;
   const now = clock.now();
   const retry = error.retryable ? nextRetry(failures, filename, now) : undefined;
   const fields = { ...errorFields(error), failures };
   if (retry === undefined) {
     log.error('deliver.failed', fields);
-    return { status: 'error', error: toArtifactError(error), fields: { filename } };
+    const events = failures === 1 && !uploadStarted ? [notSentEvent(ctx)] : [];
+    return { status: 'error', error: toArtifactError(error), fields: { filename }, events };
   }
   log.warn('deliver.retry', { ...fields, retryAt: retry.retryAt });
   const event: NewArtifactEvent = {
@@ -185,10 +259,23 @@ function sendFailed(
     level: 'warn',
     code: error.code,
     message: error.message,
-    data: { ...retry },
+    data: { ...retry, uploadStarted },
   };
   return { requeue: waitFor(retry, now, [event]) };
 }
+
+const uploadEvent = (
+  { clock }: Pick<StageContext, 'clock'>,
+  code: string,
+  message: string,
+  data: UploadData,
+): NewArtifactEvent => ({ at: clock.now().toISOString(), level: 'info', code, message, data });
+
+const startedEvent = (ctx: StageContext): NewArtifactEvent =>
+  uploadEvent(ctx, UPLOAD_STARTED_CODE, 'The upload started', { uploadStarted: true });
+
+const notSentEvent = (ctx: NotRunContext): NewArtifactEvent =>
+  uploadEvent(ctx, NOT_SENT_CODE, 'The attempt ended before the upload', { uploadStarted: false });
 
 function receiptEvent(receipt: SendReceipt, channel: CompiledChannel): NewArtifactEvent {
   const { startedAt, completedAt, ...rest } = receipt;
