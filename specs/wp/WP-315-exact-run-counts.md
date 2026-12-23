@@ -1,5 +1,5 @@
 # WP-315: Exact run counts in the tracking store (CR-031)
-Phase: P3 · Packages: packages/ports (`src/tracking.ts`, contract suite and type tests, exactly as CR-031 approves), packages/tracking (`store.ts`, codecs, `ItemTable`), packages/adapters-aws (`DynamoItemTable`), packages/adapters-local (`MemoryItemTable`) · Depends on: WP-010, WP-301
+Phase: P3 · Packages: packages/ports (`src/tracking.ts`, contract suite and type tests, exactly as CR-031 approves), packages/tracking (`store.ts`, codecs, `ItemTable`), packages/adapters-aws (`DynamoItemTable`), packages/adapters-local (`MemoryItemTable`), packages/engine (only the retry in `test/deliver/deliver.test.ts`) · Depends on: WP-010, WP-301
 Requirements: REQ-TRK-002, REQ-TRK-003, REQ-ENG-003, REQ-ENG-004, REQ-ENG-005, REQ-CON-007; section 7 artifact, run and run counter shard items; CR-031, Q-257
 
 ## Goal
@@ -15,6 +15,8 @@ Run counts are exact. The tracking store applies each count in the same conditio
 - The store changes: counted transactions for `createArtifact`, `writeChildren`, `writeChildGroups`, `completeStage` and `transitionStatus`; dropping children that exist; shard choice; conflict retries with jitter; `completeRun` refusing an open run.
 - `ItemTable.transactGet` in the DynamoDB and memory tables, and the mapping of `TransactionConflictException` on plain writes.
 - The write-meter figures of WP-010 AC14 updated.
+- The retry in `packages/engine/test/deliver/deliver.test.ts` (WP-307, merged while this package was being built) passes the `runId` that CR-031 now requires. No other engine change.
+- `DynamoItemTable.transact` gives `onChange` the new image of every item it updates. WP-312's in-process indexer drops an update without one, and this package makes finishing an artifact a transaction. Read the items back only when `onChange` is set, so the write budget and AWS, which uses Streams, are not affected.
 
 ## Acceptance criteria
 - [ ] AC1 Each row of CR-031's "What is counted" table gives exactly that change; an illegal move or a stale version changes no count (REQ-TRK-003).
@@ -28,9 +30,10 @@ Run counts are exact. The tracking store applies each count in the same conditio
 - [ ] AC9 While a chain of parents each creates a child and then finishes, no snapshot read shows `pending` 0 before the end.
 - [ ] AC10 A transaction conflict is retried on another shard, and running out of attempts gives `INTERNAL`, never `CONFLICT`.
 - [ ] AC11 The config import (`apps/api/src/sources/bundles.ts`) and `commitStage` work unchanged.
+- [ ] AC12 With `onChange` set, an artifact completed or retried through the DynamoDB store reaches the in-process indexer with its new status and version, and older images never replace newer ones (WP-312).
 
 ## Test plan
-- AC1 to AC9 in the contract suite, on the memory adapter and DynamoDB Local (Testcontainers). AC10 as unit tests in `packages/tracking` with a stub table. AC11 through the existing suites.
+- AC1 to AC9 in the contract suite, on the memory adapter and DynamoDB Local (Testcontainers). AC10 as unit tests in `packages/tracking` with a stub table. AC11 through the existing suites. AC12 on DynamoDB Local.
 
 ## Out of scope
 - Run completion, `commitStage` and run ids in jobs (WP-309). Merge batches (WP-306b).
