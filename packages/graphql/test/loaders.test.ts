@@ -147,3 +147,40 @@ describe('AC7 REQ-API-007 DataLoader batching', () => {
     expect(getVersions.mock.calls.length).toBeLessThanOrEqual(2);
   });
 });
+
+describe('WP-503 REQ-API-007 code list entries', () => {
+  it('REQ-API-007 codeLists { entries } reads the entries of every list in one batch per search', async () => {
+    const ctx = createStubContext(createMockWorld());
+    const lists = Array.from({ length: 5 }, (_, i) => ({
+      id: `b3000000-0000-4000-8000-${String(1000 + i).padStart(12, '0')}`,
+      code: `L${i}`,
+      name: `List ${i}`,
+      columns: ['v'],
+      updatedAt: '2026-12-23T00:00:00.000Z',
+      entries: [
+        { key: `A${i}`, values: { v: 'x' } },
+        { key: `B${i}`, values: { v: 'y' } },
+      ],
+    }));
+    ctx.data.codeLists = lists;
+    const spy = vi.spyOn(ctx.sources.codeLists, 'entriesOfLists');
+    const result = await run(
+      '{ codeLists { code all: entries { edges { node { key } } } y: entries(search: "y") { edges { node { key } } } } }',
+      {},
+      ctx,
+    );
+    expect(result.errors).toBeUndefined();
+    expect(result.data.codeLists).toHaveLength(5);
+    expect(result.data.codeLists[2]).toEqual({
+      code: 'L2',
+      all: { edges: [{ node: { key: 'A2' } }, { node: { key: 'B2' } }] },
+      y: { edges: [{ node: { key: 'B2' } }] },
+    });
+    // One call for the unfiltered entries of all five lists, one for the search.
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy.mock.calls.map((c) => [c[0].length, c[1]])).toEqual([
+      [5, null],
+      [5, 'y'],
+    ]);
+  });
+});

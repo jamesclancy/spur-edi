@@ -76,3 +76,20 @@ export function resolveUploadKey(
   }
   return key;
 }
+
+/** The message every refused upload key gets (SPEC-Q-138). */
+export const NOT_AN_UPLOAD_KEY = 'Not an upload key of this tenant and purpose';
+
+/** `resolveUploadKey`, with null in place of its FIELD_INVALID error. */
+export function checkedUploadKey(
+  ctx: Pick<SpurContext, 'principal'>,
+  key: string,
+  purpose: UploadPurpose,
+): string | null {
+  try {
+    return resolveUploadKey(ctx, key, purpose);
+  } catch (error) {
+    if (error instanceof SpurError && error.code === 'FIELD_INVALID') return null;
+    throw error;
+  }
+}

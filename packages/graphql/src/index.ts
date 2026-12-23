@@ -13,6 +13,7 @@ export {
   type SpurContext,
 } from './builder.ts';
 export * from './bundles.ts';
+export * from './config-audit.ts';
 export { type ContextInput, createContext, emptyTenantData, tenantIdOf } from './context.ts';
 export * from './errors.ts';
 export * from './limits.ts';
@@ -26,7 +27,9 @@ export {
 } from './mocks/mapping-tests.ts';
 export { type MockOperation, mockOperations } from './mocks/operations.ts';
 export type * from './records.ts';
+export type { UserErrorShape } from './schema/common.ts';
 export { schema } from './schema/index.ts';
+export type { ScriptErrorShape, ValidationIssueShape } from './schema/issues.ts';
 export { uploadRole } from './schema/uploads.ts';
 export { emitSdl } from './sdl.ts';
 export * from './sources/index.ts';

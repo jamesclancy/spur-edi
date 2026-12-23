@@ -223,7 +223,7 @@ describe('WP-505 tracking counters source', () => {
     expect(listed.counters).toHaveLength(MAX_COUNTER_PAGES);
   });
 
-  it('WP-522 realSources builds the admin, bundles and counters areas', () => {
+  it('WP-522 WP-503 realSources builds the admin, bundles, code list, counters and grammar areas', () => {
     const tracking = createMemoryTrackingStore({ clock });
     const blobs = new MemoryBlobStore({ clock });
     const sources = realSources({
@@ -238,6 +238,12 @@ describe('WP-505 tracking counters source', () => {
       tenantId: T.acme,
       role: 'admin',
     });
-    expect(Object.keys(sources).sort()).toEqual(['admin', 'bundles', 'counters']);
+    expect(Object.keys(sources).sort()).toEqual([
+      'admin',
+      'bundles',
+      'codeLists',
+      'counters',
+      'grammars',
+    ]);
   });
 });

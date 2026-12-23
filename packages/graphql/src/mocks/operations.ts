@@ -22,6 +22,9 @@ const to = '2026-12-21T23:59:59Z';
 const uploadKey = 'uploads/mock/sample.edi';
 /** A config-bundle staging key of the first fixture tenant (Q-073), as the resolvers require. */
 const bundleKey = `t/${I.tenant[0]}/uploads/config_bundle/01940000-0000-7000-8000-00000000c0de`;
+/** Sample and code-list CSV staging keys of the first fixture tenant (Q-073). */
+const sampleKey = `t/${I.tenant[0]}/uploads/sample/01940000-0000-7000-8000-00000000c0df`;
+const csvKey = `t/${I.tenant[0]}/uploads/code_list_csv/01940000-0000-7000-8000-00000000c0e0`;
 const [, globex, initech] = I.partner;
 const counterKey = `ctl:edifact:unb:${globex}`;
 
@@ -82,7 +85,7 @@ const MUTATION_ARGS: Record<string, Record<string, unknown>> = {
   },
   saveGrammarDraft: { input: { editype: 'X12', messageType: '850', body: { segments: [] } } },
   publishGrammar: { id: I.grammar[1] },
-  parseSample: { grammarId: I.grammar[0], uploadKey },
+  parseSample: { grammarId: I.grammar[0], uploadKey: sampleKey },
   saveMappingDraft: {
     input: {
       mappingId: I.mapping[0],
@@ -108,7 +111,7 @@ const MUTATION_ARGS: Record<string, Record<string, unknown>> = {
       entries: [{ key: 'EUR', values: { iso: 'EUR' } }],
     },
   },
-  importCodeListCsv: { codeListId: I.codeList[0], uploadKey, mode: 'MERGE' },
+  importCodeListCsv: { codeListId: I.codeList[0], uploadKey: csvKey, mode: 'MERGE' },
   resetCounter: { key: counterKey, value: 1, confirm: counterKey },
   createUpload: { purpose: 'INBOUND', filename: 'orders.edi' },
   submitInbound: { channelId: I.channel[1], uploadKey },

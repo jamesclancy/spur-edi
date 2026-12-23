@@ -7,6 +7,8 @@ export * from './repositories/api-keys.ts';
 export * from './repositories/audit.ts';
 export * from './repositories/bundle-import.ts';
 export * from './repositories/bundles.ts';
+export * from './repositories/code-lists.ts';
+export * from './repositories/grammars.ts';
 export * from './repositories/members.ts';
 export * from './seed.ts';
 export * from './seed-data.ts';
