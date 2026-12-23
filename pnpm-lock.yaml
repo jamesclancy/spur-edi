@@ -896,6 +896,9 @@ importers:
 
   packages/engine:
     dependencies:
+      '@spur/channels':
+        specifier: workspace:*
+        version: link:../channels
       '@spur/config-compiler':
         specifier: workspace:*
         version: link:../config-compiler

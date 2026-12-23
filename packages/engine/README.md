@@ -1,7 +1,8 @@
 # @spur/engine
 
 The pipeline engine (spec section 8). Today it holds the job framework every stage runs in, the
-chunk planner and the translation rule resolver. It depends on ports only: no AWS SDK (REQ-ARC-001).
+chunk planner, the deliver stage and the translation rule resolver. It uses ports and the channel
+registry of `@spur/channels`: no AWS SDK (REQ-ARC-001).
 
 ## A stage
 
@@ -75,6 +76,29 @@ number is allocated, and the artifact ends `ok` with the two disagreeing.
 | The failure itself cannot be recorded | Message fails, artifact stays `processing` for the sweep |
 
 The limit is below the queues' `maxReceiveCount` of 5, so the artifact is marked before a DLQ move.
+
+A body can also return `{ requeue: { delaySeconds, attempt, events } }` instead of an outcome. The
+framework records the events, sends the artifact's own job again with the delay, then puts the
+artifact back to `queued`. Deliver uses it for its backoff.
+
+## Deliver
+
+`deliverStage` sends a file at `enveloped` through its channel and moves it to `sent`. The worker
+passes the registered channel types as `EngineDeps.channels`.
+
+- **Name.** Rendered from the channel's template, with dates from the artifact's `createdAt`. Each
+  retry event carries the name, so a template changed between retries has no effect. Without a
+  template the name is the artifact id (Q-267, open).
+- **Backoff.** A retryable send error is recorded as a `warn` event with `failures`, `filename` and
+  `retryAt`. The job is sent again after 1, 5, 15, 60 and 240 minutes, in steps of at most 900
+  seconds. A failure after the fifth retry, or a non-retryable error, ends in `error`. Errors before
+  the send, such as a failed blob read, follow the table above.
+- **Receipt.** An `info` event with code `SENT`.
+- **Acknowledgement.** `ackState` and `ackDueAt` are set when the partner always acknowledges the
+  file's editype (Q-263, open).
+- **AS2.** The bytes are copied to a key that ends in the rendered name. Wrap the transport given to
+  `registerAs2Channel` in `withAs2ObjectNames`, or the partner sees the artifact id. MDN events for
+  the copy are not matched yet (Q-264, open).
 
 ## Known re-run gaps (Q-257, Q-261)
 

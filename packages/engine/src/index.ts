@@ -1,5 +1,8 @@
 export * from './chunks.ts';
 export * from './commit.ts';
+export { as2ObjectKey, withAs2ObjectNames } from './deliver/as2.ts';
+export { BACKOFF_MINUTES } from './deliver/backoff.ts';
+export { deliverStage, SENT_EVENT_CODE } from './deliver/stage.ts';
 export * from './handler.ts';
 export * from './jobs.ts';
 export * from './logging.ts';

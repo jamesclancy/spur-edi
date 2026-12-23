@@ -7,9 +7,11 @@ import {
   MemoryBlobStore,
   MemoryConfigSnapshots,
   MemoryJobQueue,
+  MemorySecretStore,
   TestClock,
 } from '@spur/adapters-local';
-import { childId, type JobMessage, type Stage } from '@spur/domain';
+import { createChannelRegistry } from '@spur/channels';
+import { childId, createChannelSettingsRegistry, type JobMessage, type Stage } from '@spur/domain';
 import type {
   ArtifactEvent,
   CompiledConfig,
@@ -44,7 +46,7 @@ export interface World {
   metrics: Record<string, unknown>[];
 }
 
-function emptyConfig(): CompiledConfig {
+export function emptyConfig(): CompiledConfig {
   return {
     tenantId: TENANT,
     version: 1,
@@ -62,15 +64,16 @@ function emptyConfig(): CompiledConfig {
   };
 }
 
-export async function createWorld(): Promise<World> {
+export async function createWorld(config: Partial<CompiledConfig> = {}): Promise<World> {
   const clock = new TestClock('2026-12-23T10:00:00.000Z');
   const configSnapshots = new MemoryConfigSnapshots();
-  await configSnapshots.publish(TENANT, emptyConfig());
+  await configSnapshots.publish(TENANT, { ...emptyConfig(), ...config });
   const adapters = {
     clock,
     configSnapshots,
     blobs: new MemoryBlobStore({ clock }),
     queue: new MemoryJobQueue({ clock }),
+    secrets: new MemorySecretStore(),
     tracking: createMemoryTrackingStore({ clock }),
   };
   const lines: LogLine[] = [];
@@ -81,7 +84,12 @@ export async function createWorld(): Promise<World> {
       lines.push({ level, message, ...data });
     };
   const log: LogSink = { info: at('info'), warn: at('warn'), error: at('error') };
-  const deps = { adapters, log, metrics: (line: string) => void metrics.push(JSON.parse(line)) };
+  const deps: EngineDeps = {
+    adapters,
+    channels: createChannelRegistry(createChannelSettingsRegistry()),
+    log,
+    metrics: (line) => void metrics.push(JSON.parse(line)),
+  };
   return { adapters, deps, lines, metrics };
 }
 
