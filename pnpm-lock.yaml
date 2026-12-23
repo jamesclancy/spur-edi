@@ -554,6 +554,9 @@ importers:
       '@spur/adapters-local':
         specifier: workspace:*
         version: link:../../packages/adapters-local
+      '@spur/channels':
+        specifier: workspace:*
+        version: link:../../packages/channels
       '@spur/domain':
         specifier: workspace:*
         version: link:../../packages/domain

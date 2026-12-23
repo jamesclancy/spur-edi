@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@spur/adapters-local": "workspace:*",
+    "@spur/channels": "workspace:*",
     "@spur/domain": "workspace:*",
     "@spur/engine": "workspace:*",
     "@spur/ports": "workspace:*",

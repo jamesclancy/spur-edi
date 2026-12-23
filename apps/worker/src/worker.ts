@@ -1,4 +1,5 @@
 import { createAdapters } from '@spur/adapters-local';
+import type { ChannelRegistry } from '@spur/channels';
 import {
   createEngineHandlers,
   type EngineAdapters,
@@ -13,6 +14,8 @@ import { stdoutLog, stdoutMetrics } from './stdout.ts';
 export type Worker = Record<QueueName, JobHandler>;
 
 export interface WorkerOptions {
+  /** Channel types the deliver stage sends through. The caller registers them at start-up. */
+  channels: ChannelRegistry;
   /** Defaults to JSON lines on stdout. */
   log?: LogSink;
   /** Defaults to stdout, where CloudWatch reads embedded metric lines. */
@@ -22,9 +25,9 @@ export interface WorkerOptions {
 }
 
 /** The handlers the Lambda entries and the local process share (REQ-ARC-005). */
-export function createWorker(adapters: EngineAdapters, options: WorkerOptions = {}): Worker {
-  const { log = stdoutLog, metrics = stdoutMetrics, stages } = options;
-  return createEngineHandlers({ adapters, log, metrics }, stages);
+export function createWorker(adapters: EngineAdapters, options: WorkerOptions): Worker {
+  const { channels, log = stdoutLog, metrics = stdoutMetrics, stages } = options;
+  return createEngineHandlers({ adapters, channels, log, metrics }, stages);
 }
 
 /**
@@ -34,7 +37,7 @@ export function createWorker(adapters: EngineAdapters, options: WorkerOptions = 
  */
 export function buildWorker(
   env: Record<string, string | undefined>,
-  options: WorkerOptions = {},
+  options: WorkerOptions,
 ): Worker {
   // createAdapters validates the value.
   const adapters = createAdapters(env.SPUR_RUNTIME as Runtime, env, {

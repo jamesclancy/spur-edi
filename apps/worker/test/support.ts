@@ -1,11 +1,13 @@
 // A memory adapter set holding the ten queued artifacts of fixtures/sqs-process-10.json.
 import { createAdapters } from '@spur/adapters-local';
+import { type ChannelRegistry, createChannelRegistry } from '@spur/channels';
+import { createChannelSettingsRegistry } from '@spur/domain';
 import type { LogSink, StageDefinition } from '@spur/engine';
-import type { AdapterSet, ReceivedJob } from '@spur/ports';
+import type { AdapterSet, CompiledChannel, ReceivedJob } from '@spur/ports';
 import recorded from './fixtures/sqs-process-10.json' with { type: 'json' };
 
 export const TENANT = '01900000-0000-7000-8000-000000000001';
-const RUN = '01900000-0000-7000-8000-000000000002';
+export const RUN = '01900000-0000-7000-8000-000000000002';
 
 /** A fresh copy, so a test can damage it. */
 export const sqsEvent = () => structuredClone(recorded);
@@ -24,7 +26,10 @@ export function recordedJobs(): ReceivedJob[] {
   }));
 }
 
-export async function seededAdapters(): Promise<AdapterSet> {
+export const channelRegistry = (): ChannelRegistry =>
+  createChannelRegistry(createChannelSettingsRegistry());
+
+export async function seededAdapters(channels: CompiledChannel[] = []): Promise<AdapterSet> {
   const adapters = createAdapters('memory', {});
   await adapters.configSnapshots.publish(TENANT, {
     tenantId: TENANT,
@@ -39,7 +44,7 @@ export async function seededAdapters(): Promise<AdapterSet> {
     envelopeProfiles: [],
     partners: [],
     partnerGroups: [],
-    channels: [],
+    channels,
   });
   for (const id of artifactIds) {
     await adapters.tracking.createArtifact(TENANT, {

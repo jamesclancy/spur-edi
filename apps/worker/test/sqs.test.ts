@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { sqsHandler } from '../src/sqs.ts';
 import { createWorker } from '../src/worker.ts';
 import {
+  channelRegistry,
   failingAt,
   messageIds,
   recordedJobs,
@@ -20,6 +21,7 @@ async function processEntry(...failingPositions: number[]) {
   const adapters = await seededAdapters();
   const { log, lines } = recordingLog();
   const worker = createWorker(adapters, {
+    channels: channelRegistry(),
     log,
     metrics: () => {},
     stages: [failingAt(...failingPositions)],

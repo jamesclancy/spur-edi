@@ -7,6 +7,7 @@ const src = fileURLToPath(new URL('../src/', import.meta.url));
 const SPECIFIER = /(?:\bfrom|\bimport|\bimport\(|\brequire\()\s*['"]([^'"]+)['"]/g;
 const ALLOWED = new Set([
   '@spur/adapters-local',
+  '@spur/channels',
   '@spur/domain',
   '@spur/engine',
   '@spur/ports',
