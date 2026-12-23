@@ -1,10 +1,12 @@
 // Legs, editype detection, grammars, partners and errors of the parse step.
 import { readFileSync } from 'node:fs';
+import { MAX_TREE_NODES, scanEdifactEnvelope } from '@spur/edi-core';
 import type { GrammarDocument } from '@spur/grammar';
 import type { Artifact } from '@spur/ports';
 import { fixturesRoot } from '@spur/test-fixtures';
 import { describe, expect, it } from 'vitest';
 import { MAX_DETAILS_BYTES, readCdxRecord, sniffEditype } from '../../src/index.ts';
+import { fileIssues } from '../../src/parse/envelope.ts';
 import { events, TENANT } from '../framework/support.ts';
 import {
   artifact,
@@ -261,6 +263,7 @@ describe('errors', () => {
     ['missing UNZ', fixture('edifact/missing-unz/input.edi')],
     ['missing UNT', interchange([good.replace(/UNT.*$/, '')])],
     ['segment between messages', interchange([good, `BGM+1'${good}`])],
+    ['message after the UNZ', `${interchange([good])}${ordersMessage('2')}`],
     ['bare message', good],
     ['IEA count', fixture('x12/count-iea-wrong/input.x12')],
     ['missing X12 trailers', fixture('x12/trailers-missing/input.x12')],
@@ -274,6 +277,108 @@ describe('errors', () => {
     const [issue] = issuesOf(file);
     expect(issue?.offset).toBeTypeOf('number');
     expect(documents).toEqual([]);
+  });
+
+  const x12File = (lines: number, change: (text: string) => string = (t) => t): string => {
+    const [isa, gs] = X12.split('~');
+    const set = (n: string) =>
+      `ST*ZZ1*${n}~ZHD*DEMO-1*20261221~${'ZLN*1*SKU:ACME-1*3~'.repeat(lines)}ZTT*${lines}~SE*${lines + 4}*${n}~`;
+    const control = (tag: string, n: number): string => tag.split('*')[n]?.trim() ?? '';
+    const trailers = `GE*150*${control(gs ?? '', 6)}~IEA*1*${control(isa ?? '', 13)}~`;
+    const sets = Array.from({ length: 150 }, (_, i) => set(`${i + 1}`.padStart(4, '0'))).join('');
+    return change(`${isa}~${gs}~${sets}${trailers}`);
+  };
+
+  it.each<[string, string, RegExp, string]>([
+    ['IEA count', 'IEA', /IEA\*1\*/, 'IEA*7*'],
+    ['IEA control number', 'IEA', /IEA\*1\*\d+/, 'IEA*1*999'],
+    ['GE count', 'GE', /GE\*150\*/, 'GE*149*'],
+    ['GE control number', 'GE', /GE\*150\*\d+/, 'GE*150*999'],
+    ['segment outside a set', 'ZTT', /GE\*150\*/, 'ZTT*1~GE*150*'],
+  ])(
+    'REQ-GRM-008 AC8 a wrong X12 envelope past the node cap (%s) fails the file',
+    async (_name, recordId, from, to) => {
+      const lines = 7_500;
+      expect(150 * lines).toBeGreaterThan(MAX_TREE_NODES);
+      const input = x12File(lines, (text) => text.replace(from, to));
+      const { file, documents } = await run(input, { grammars: [grammarRow(X12_SET)] });
+      expect(file).toMatchObject({ status: 'error', error: { code: 'ENVELOPE_INVALID' } });
+      expect(issuesOf(file)).toEqual([
+        expect.objectContaining({
+          recordId,
+          offset: input.lastIndexOf(`${recordId}*`),
+          segment: input.slice(0, input.lastIndexOf(`${recordId}*`)).split('~').length,
+        }),
+      ]);
+      expect(documents).toEqual([]);
+    },
+    60_000,
+  );
+
+  it('REQ-GRM-008 AC8 the X12 file those cases break is sound', async () => {
+    const { file, documents } = await run(x12File(1), { grammars: [grammarRow(X12_SET)] });
+    expect(file.status).toBe('ok');
+    expect(documents.map((d) => d.error)).toEqual(Array(150).fill(undefined));
+  });
+
+  // The codecs fold the issues after the first 1,000 into one summary.
+  const noisy = good.replace("UNS+S'", `${"A+1'".repeat(1_500)}UNS+S'`);
+
+  it('REQ-GRM-007 AC8 a wrong UNZ count fails the file behind 1,500 errors of a document', async () => {
+    const input = interchange([good, noisy, good]);
+    const sound = await run(input);
+    expect(sound.file.status).toBe('ok');
+    expect(sound.documents.map((d) => d.status)).toEqual(['queued', 'error', 'queued']);
+
+    const wrong = input.replace('UNZ+3', 'UNZ+4');
+    const { file, documents } = await run(wrong);
+    expect(file).toMatchObject({ status: 'error', error: { code: 'ENVELOPE_INVALID' } });
+    expect(issuesOf(file)).toEqual([
+      expect.objectContaining({ recordId: 'UNZ', offset: wrong.indexOf('UNZ') }),
+    ]);
+    expect(documents).toEqual([]);
+  });
+
+  it('REQ-GRM-007 AC8 the envelope check of 60,000 small messages stays within the codec limits', () => {
+    const messages = Array.from({ length: 60_000 }, (_, i) => ordersMessage(`${i + 1}`));
+    const input = bytesOf(interchange(messages));
+    expect(fileIssues(input, 'edifact', scanEdifactEnvelope(input))).toEqual([]);
+  }, 60_000);
+
+  it('REQ-GRM-007 AC8 file errors name the segment and offset in the file, not counting released terminators', async () => {
+    const first = ordersMessage('1').replace('ITEM', "IT??EM?'X");
+    const input = interchange([first, `\r\n${good}??'`]);
+    const { file } = await run(input);
+    // UNB, twice nine segments, then the unreadable one.
+    expect(issuesOf(file)).toEqual([
+      expect.objectContaining({
+        code: 'PARSE_SYNTAX',
+        segment: 20,
+        offset: input.indexOf("??'UNZ"),
+        message: expect.stringContaining('Segment 20 '),
+      }),
+    ]);
+  });
+
+  it.each<[string, string, (text: string) => Buffer]>([
+    [
+      'UCS-4',
+      'UNOY',
+      (text) => Buffer.concat([...text].map((c) => Buffer.from([0, 0, 0, c.charCodeAt(0)]))),
+    ],
+    [
+      'separators outside ASCII',
+      'UNOC',
+      (text) => Buffer.from(`UNA:§.? '${text.replaceAll('+', '§')}`, 'latin1'),
+    ],
+  ])('REQ-GRM-007 AC8 the envelope check reads %s', async (_name, id, encoded) => {
+    const input = interchange([good, noisy]).replace('UNOC', id);
+    const setup: Setup = { leg: { editype: 'edifact' } };
+    const { file, documents } = await run(encoded(input), setup);
+    expect(file.status).toBe('ok');
+    expect(documents.map((d) => d.status)).toEqual(['queued', 'error']);
+    const wrong = await run(encoded(input.replace('UNZ+2', 'UNZ+3')), setup);
+    expect(wrong.file).toMatchObject({ status: 'error', error: { code: 'ENVELOPE_INVALID' } });
   });
 
   it('REQ-GRM-008 AC8 a wrong SE count fails its transaction set alone', async () => {

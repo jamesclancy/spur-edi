@@ -6,12 +6,17 @@ import {
   type Node,
   parseDocument,
 } from '@spur/edi-core';
-import { type DocumentPlan, isDocumentTrailer, withHeader } from './plan.ts';
+import { type DocumentPlan, withHeader } from './plan.ts';
 
 export interface ParsedRange {
   readonly tree: Node;
   readonly issues: readonly Issue[];
 }
+
+// SPEC-Q-266
+/** A trailer of one document whose count or reference is wrong: that document's own error. */
+const isDocumentTrailer = (issue: Issue): boolean =>
+  issue.kind !== undefined && (issue.recordId === 'UNT' || issue.recordId === 'SE');
 
 /**
  * Parses one document (Q-218): only its records count against the node cap, and only its tree is

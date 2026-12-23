@@ -207,6 +207,24 @@ describe('chunk jobs', () => {
     expect(all[1_199]).toMatchObject({ channelId: CHANNEL, status: 'queued' });
   }, 60_000);
 
+  it('REQ-ENG-008 Q-266 AC8 a good message after 1,200 wrong UNT counts parses in its chunk', async () => {
+    const world = await parseWorld();
+    const bad = Array.from({ length: 1_200 }, (_, i) =>
+      ordersMessage(`${i + 1}`).replace('UNT+9', 'UNT+8'),
+    );
+    const input = interchange([...bad, ordersMessage('1201')]);
+    const file = await receive(world, input);
+    const chunks = planChunks(bytesOf(input), 'edifact');
+    const ids = await cut(world, file, chunks);
+    const last = ids.at(-1) as string;
+    await processFile(world, last, { chunk: chunks.at(-1) as JobChunk });
+    expect((await artifact(world, last)).status).toBe('ok');
+    const documents = await documentsOf(world, last);
+    expect(documents).toHaveLength(201);
+    expect(documents.at(-1)).toMatchObject({ controlRef: '1201', status: 'queued' });
+    expect(documents.slice(0, -1).every((d) => d.error?.code === 'ENVELOPE_INVALID')).toBe(true);
+  }, 60_000);
+
   it('REQ-ENG-008 Q-265 a chunked file whose grammar reads it whole is parsed once, by the first chunk', async () => {
     const world = await parseWorld();
     const file = await receive(world, X12_THREE);

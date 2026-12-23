@@ -1,7 +1,6 @@
 import type { Editype } from '@spur/domain';
 import {
   type ByteRange,
-  type CodecGrammar,
   type CodecRegistry,
   type DocumentBoundary,
   type InterchangeInfo,
@@ -9,11 +8,11 @@ import {
   jsonArrayRanges,
   splitsAtDocumentStart,
   tokenizeEdifact,
-  tokenizeX12,
 } from '@spur/edi-core';
-import type { EffectiveGrammar, GrammarDocument } from '@spur/grammar';
+import type { EffectiveGrammar } from '@spur/grammar';
 import type { ArtifactFields, CompiledConfig, CompiledInboundLeg } from '@spur/ports';
 import type { EnvelopeType, GrammarLookup } from './config.ts';
+import { fileIssues, POSITIONAL } from './envelope.ts';
 import { envelopeFacts, PartnerLookup } from './partners.ts';
 
 /** One document to parse: where it is, and what the envelope and the leg say about it. */
@@ -126,19 +125,6 @@ function headerRange({ range, groups, documents }: InterchangeInfo): ByteRange {
   return { start: range.start, end: Math.min(next, documents[0]?.range.start ?? range.end) };
 }
 
-/** Reads a segment by position only. */
-const POSITIONAL: CodecGrammar = {
-  checksum: '',
-  grammar: {
-    grammar: 1,
-    editype: 'edifact',
-    messageType: 'ENVELOPE',
-    version: 1,
-    structure: [],
-    records: {},
-  },
-};
-
 /** Enough bytes for any UNH, in four-byte characters too. */
 const UNH_BYTES = 1024;
 
@@ -163,57 +149,4 @@ export function withHeader(bytes: Uint8Array, header: ByteRange, range: ByteRang
     bytes.subarray(header.start, header.end),
     bytes.subarray(range.start, range.end),
   ]);
-}
-
-// SPEC-Q-266
-/** A trailer of one document whose count or reference is wrong: that document's own error. */
-export const isDocumentTrailer = (issue: Issue): boolean =>
-  issue.kind !== undefined && (issue.recordId === 'UNT' || issue.recordId === 'SE');
-
-/**
- * The problems that fail the whole file (REQ-GRM-007, REQ-GRM-008): a broken envelope, and
- * unreadable segments outside every document. The scan reports no issues, so this is a tokenizer
- * pass of the whole file whose records are dropped. Problems inside a document are found again
- * when it is parsed, and stay there. So does the node cap, which this pass may reach (Q-218).
- */
-function fileIssues(
-  bytes: Uint8Array,
-  editype: EdiEditype,
-  interchanges: readonly InterchangeInfo[],
-): Issue[] {
-  const all = editype === 'edifact' ? edifactIssues(bytes) : x12Issues(bytes);
-  const candidates = all.filter((i) => i.severity === 'error' && i.code !== 'PARSE_STRUCTURE');
-  const ranges = candidates.some((i) => i.code !== 'ENVELOPE_INVALID')
-    ? interchanges.flatMap((i) => i.documents.map((d) => d.range))
-    : [];
-  const issues = candidates.filter(({ offset, ...issue }) =>
-    issue.code === 'ENVELOPE_INVALID'
-      ? !isDocumentTrailer(issue)
-      : offset === undefined || !ranges.some((r) => offset >= r.start && offset < r.end),
-  );
-  if (issues.length > 0) return issues;
-  const broken = (message: string, offset: number): Issue[] => [
-    { code: 'ENVELOPE_INVALID', severity: 'error', message, offset },
-  ];
-  if (interchanges.length === 0) return broken('The file holds no interchange', 0);
-  // Past the node cap the X12 pass stops before it sees a missing trailer.
-  const open = interchanges.find((i) => i.trailer === undefined);
-  return open === undefined ? [] : broken('Interchange has no trailer', open.range.start);
-}
-
-/** One-byte characters, so no byte is refused here; the document's own grammar decides. */
-const X12_ENVELOPE: GrammarDocument = {
-  ...POSITIONAL.grammar,
-  editype: 'x12',
-  syntax: { charset: 'ISO-8859-1' },
-};
-
-const edifactIssues = (bytes: Uint8Array): readonly Issue[] =>
-  tokenizeEdifact(bytes, POSITIONAL).issues;
-
-function x12Issues(bytes: Uint8Array): readonly Issue[] {
-  const tokens = tokenizeX12(bytes, X12_ENVELOPE);
-  // Drained first: reading `issues` before that would keep every record.
-  for (const _ of tokens.records);
-  return tokens.issues;
 }

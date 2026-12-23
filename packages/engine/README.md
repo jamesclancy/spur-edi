@@ -124,6 +124,9 @@ separators, charset and decimal mark. A file splits by the rule the mapping test
 
 - A chunk job names the chunk's artifact (Q-259). Envelope, bytes and object key come from its
   parent, the file. The documents are children of the chunk artifact.
+- The envelope check tokenizes an outline of the file: each complete document is replaced by an empty
+  one. So the node cap and the codecs' limit of 1,000 issues cannot hide an envelope problem, and
+  errors inside documents cannot fail the file.
 - A broken envelope, an unknown partner and missing configuration fail the file, which then has no
   documents. Any other error fails its document alone (Q-266, open). Positions in a document's
   error count from the start of the document.
