@@ -14,8 +14,10 @@ import {
   route,
   routeInbound,
   routeOutbound,
+  tenant,
   translationRule,
 } from '@spur/db/schema';
+import { SpurError, type TenantSettings, tenantSettingsSchema } from '@spur/domain';
 import type { Clock, CompiledConfig } from '@spur/ports';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { assembleConfig, type ConfigRows } from './assemble.ts';
@@ -36,8 +38,15 @@ export async function compileTenantConfig(
   tenantId: string,
   clock: Clock,
 ): Promise<CompiledConfig> {
+  const t = tenantId.toLowerCase();
+  let settings: TenantSettings = {};
   const rows = await withTenant(db, tenantId, async (tx): Promise<ConfigRows> => {
-    const t = tenantId.toLowerCase();
+    // CR-032: the tenant's own settings, for the acknowledgement deadline fallback.
+    const [own] = await tx
+      .select({ settings: tenant.settings })
+      .from(tenant)
+      .where(eq(tenant.id, t));
+    settings = parseTenantSettings(own?.settings);
     const partners = await tx
       .select()
       .from(partner)
@@ -132,5 +141,16 @@ export async function compileTenantConfig(
       outbound,
     };
   });
-  return assembleConfig(tenantId.toLowerCase(), rows, clock);
+  return assembleConfig(t, rows, clock, settings);
+}
+
+function parseTenantSettings(value: unknown): TenantSettings {
+  if (value === undefined) return {};
+  const parsed = tenantSettingsSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new SpurError('CONFIG_INVALID', 'The tenant settings are not valid', {
+      details: { issues: parsed.error.issues.map((i) => i.path.join('.') || '(root)') },
+    });
+  }
+  return parsed.data;
 }

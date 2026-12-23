@@ -28,8 +28,6 @@ export interface EngineDeps {
   adapters: EngineAdapters;
   /** Channel types the worker registered at start-up. */
   channels: ChannelRegistry;
-  /** The tenant's `defaultAckSlaMinutes`, which the config snapshot lacks. SPEC-Q-263 */
-  tenantAckSlaMinutes?: (tenantId: string) => Promise<number | undefined>;
   log: LogSink;
   /** Receives one EMF JSON line per metric; stdout in Lambda, an array in tests. */
   metrics: MetricsSink;
@@ -44,7 +42,6 @@ export interface StageContext {
   readonly config: CompiledConfig;
   readonly adapters: EngineAdapters;
   readonly channels: ChannelRegistry;
-  readonly tenantAckSlaMinutes: EngineDeps['tenantAckSlaMinutes'] | undefined;
   readonly clock: Clock;
   readonly log: LogSink;
   readonly metrics: Metrics;

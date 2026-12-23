@@ -1,4 +1,4 @@
-import { DEFAULT_ACK_SLA_MINUTES, idSchema, tenantSettingsSchema } from '@spur/domain';
+import { idSchema } from '@spur/domain';
 import {
   and,
   asc,
@@ -21,7 +21,6 @@ import {
   partnerIdentifier,
   routeInbound,
   routeOutbound,
-  tenant,
   translationRule,
 } from '../../schema/index.ts';
 import { insertValidated, updateValidated } from '../jsonb.ts';
@@ -72,8 +71,6 @@ export interface PartnersRepository {
     wanted: readonly Omit<PartnerIdentifierRow, 'id'>[],
     exceptId: string | null,
   ): Promise<Omit<PartnerIdentifierRow, 'id'>[]>;
-  /** The tenant's default acknowledgement SLA, else 24 hours (REQ-ACK-004). */
-  defaultAckSlaMinutes(tx: TenantTx, tenantId: string): Promise<number>;
   insert(tx: TenantTx, tenantId: string, id: string, fields: PartnerFields): Promise<void>;
   update(tx: TenantTx, id: string, fields: PartnerFields): Promise<void>;
   /** Deletes the partner's identifiers whose id is not in `rows` and inserts the new ones. */
@@ -245,14 +242,6 @@ export function createPartnersRepository(): PartnersRepository {
             ),
           ),
         );
-    },
-    async defaultAckSlaMinutes(tx, tenantId) {
-      const [row] = await tx
-        .select({ settings: tenant.settings })
-        .from(tenant)
-        .where(eq(tenant.id, tenantId));
-      const settings = tenantSettingsSchema.safeParse(row?.settings);
-      return settings.data?.defaultAckSlaMinutes ?? DEFAULT_ACK_SLA_MINUTES;
     },
     async insert(tx, tenantId, id, fields) {
       await insertValidated(tx, partner, { ...fields, id, tenantId });

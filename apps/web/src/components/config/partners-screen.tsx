@@ -129,7 +129,8 @@ export function PartnersScreen(props: PartnersScreenProps) {
             id: 'ackSla',
             header: 'Ack SLA',
             cell: ({ row }) =>
-              row.original.ackSlaMinutes === null ? '' : `${row.original.ackSlaMinutes} min`,
+              // CR-032: no deadline of its own, so the tenant default applies.
+              row.original.ackSlaMinutes === null ? 'Default' : `${row.original.ackSlaMinutes} min`,
           },
           {
             id: 'active',
@@ -247,7 +248,12 @@ function PartnerEditor({
       value={partner ? partnerValues(partner) : undefined}
       readOnly={!canEdit}
       onSubmit={async (values) => {
-        const input = { ...(values as { code: string; name: string }), id: partner?.id };
+        const input = {
+          ...(values as { code: string; name: string }),
+          // CR-032: an emptied deadline clears it; leaving it out would keep the old number.
+          ackSlaMinutes: (values.ackSlaMinutes as number | undefined) ?? null,
+          id: partner?.id,
+        };
         const result = await send(UpsertPartnerMutation, { input });
         const errors = formErrors(result.upsertPartner.errors);
         if (errors.length === 0) {

@@ -147,12 +147,8 @@ async function attempt(
   }
 
   const fields: ArtifactFields = { filename };
-  if (expectsAck(artifact, partner)) {
-    const tenantMinutes = await ctx.tenantAckSlaMinutes?.(tenantId);
-    Object.assign(
-      fields,
-      ackExpectation(receipt.completedAt, partner?.ackSlaMinutes, tenantMinutes),
-    );
+  if (partner !== undefined && expectsAck(artifact, partner)) {
+    Object.assign(fields, ackExpectation(receipt.completedAt, partner.ackSlaMinutes));
   }
   ctx.metrics.emit('FilesSent', 1, { ChannelType: channel.type });
   return { stage: 'sent', fields, events: [receiptEvent(receipt, channel)] };

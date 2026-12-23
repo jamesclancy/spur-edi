@@ -91,11 +91,12 @@ export function tenantSeed(slug: SeedTenant): TenantSeed {
   return {
     tenant: { id: tenantId, slug, name: NAMES[slug], settings: {}, createdAt: SEED_TIME },
     memberships: ROLES[slug].map((role) => ({ tenantId, userId: SEED_IDS.users[role], role })),
+    // CR-032: no deadline of their own, so local setups show the tenant default, then 24 hours.
     partners: [
       { id: partners.self, code: 'SELF', name: `${NAMES[slug]} (self)`, isSelf: true },
       { id: partners.retailco, code: 'RETAILCO', name: 'RetailCo', isSelf: false },
       { id: partners.bigbox, code: 'BIGBOX', name: 'BigBox', isSelf: false },
-    ].map((p) => ({ ...p, tenantId, active: true, ackSlaMinutes: 1440, attributes: {} })),
+    ].map((p) => ({ ...p, tenantId, active: true, ackSlaMinutes: null, attributes: {} })),
     identifiers: [
       { n: 1, partnerId: partners.self, standard: 'edifact', qualifier: '14', value: gln(1) },
       { n: 2, partnerId: partners.self, standard: 'x12', qualifier: 'ZZ', value: `${slug}-self` },
