@@ -103,6 +103,19 @@ const PartnerFilter = builder.inputType('PartnerFilter', {
   }),
 });
 
+const PartnerGroupConnection = connectionOf(PartnerGroup);
+
+// CR-024: lists every group of the tenant, members or not.
+const PartnerGroupFilter = builder.inputType('PartnerGroupFilter', {
+  fields: (t) => ({
+    search: t.string({ description: 'Matches code or name, as PartnerFilter.search does.' }),
+  }),
+});
+
+/** Code-point order, so the mock and Postgres sources agree whatever the collation. */
+const byCode = (a: { code: string }, b: { code: string }) =>
+  a.code < b.code ? -1 : a.code > b.code ? 1 : 0;
+
 const PartnerIdentifierInput = builder.inputType('PartnerIdentifierInput', {
   fields: (t) => ({
     standard: t.string({ required: true }),
@@ -193,6 +206,17 @@ builder.queryFields((t) => ({
           (filter?.isSelf == null || p.isSelf === filter.isSelf) &&
           (groupMembers === null || groupMembers.includes(p.id)),
       );
+      return page(args, rows);
+    },
+  }),
+  partnerGroups: t.field({
+    type: PartnerGroupConnection,
+    args: { filter: t.arg({ type: PartnerGroupFilter }), ...pageArgs() },
+    resolve: (_, { filter, ...args }, ctx) => {
+      const search = filter?.search?.toLowerCase();
+      const rows = ctx.data.partnerGroups
+        .filter((g) => !search || `${g.code} ${g.name}`.toLowerCase().includes(search))
+        .sort(byCode);
       return page(args, rows);
     },
   }),

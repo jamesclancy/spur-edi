@@ -170,6 +170,11 @@ input PartnerFilter {
   groupId: ID
 }
 
+input PartnerGroupFilter {
+  """Matches code or name, as PartnerFilter.search does."""
+  search: String
+}
+
 input PartnerIdentifierInput {
   standard: String!
   qualifier: String!
@@ -529,6 +534,16 @@ type PartnerEdge {
 type PartnerConnection {
   pageInfo: PageInfo!
   edges: [PartnerEdge!]!
+}
+
+type PartnerGroupEdge {
+  node: PartnerGroup!
+  cursor: String!
+}
+
+type PartnerGroupConnection {
+  pageInfo: PageInfo!
+  edges: [PartnerGroupEdge!]!
 }
 
 type PartnerPayload {
@@ -967,6 +982,7 @@ type Query {
   mappings(search: String): [Mapping!]!
   mapping(id: ID!): Mapping
   partners(filter: PartnerFilter, first: Int, after: String): PartnerConnection!
+  partnerGroups(filter: PartnerGroupFilter, first: Int, after: String): PartnerGroupConnection!
   partner(id: ID!): Partner
   routes: [Route!]!
 
