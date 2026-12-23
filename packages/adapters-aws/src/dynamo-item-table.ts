@@ -64,9 +64,10 @@ export interface DynamoItemTableOptions {
    * DynamoDB Streams does this. The write waits for a returned promise (back-pressure). It must
    * not throw or reject: the write is committed by then.
    *
-   * Images are what the write itself returns, with no extra read. `put` and `delete` carry the
-   * old image. `update` has only the new one. An update inside a transaction has neither, and a
-   * batch or transaction cannot tell a replaced item from a new one, so its puts are `INSERT`.
+   * `put` and `delete` carry the old image, `update` only the new one. A transaction returns no
+   * images, so its updated items are read back: such an image can be newer than the write, never
+   * older, and is missing when the item is gone or the read fails. A batch or transaction cannot
+   * tell a replaced item from a new one, so its puts are `INSERT`.
    */
   onChange?: (records: TrackingChangeRecord[]) => void | Promise<void>;
 }
@@ -90,14 +91,6 @@ function itemKey(item: Item): ItemKey {
 
 function inserted(item: Item): TrackingChangeRecord {
   return { eventName: 'INSERT', keys: itemKey(item), newImage: item };
-}
-
-/** What a transaction committed for one operation; a condition check changes nothing. */
-function transactChange(op: TransactOp): TrackingChangeRecord[] {
-  if ('put' in op) return [inserted(op.put)];
-  if ('update' in op) return [{ eventName: 'MODIFY', keys: op.update }];
-  if ('delete' in op) return [{ eventName: 'REMOVE', keys: op.delete }];
-  return [];
 }
 
 function mapError(error: unknown): unknown {
@@ -134,6 +127,16 @@ export class DynamoItemTable implements ItemTable {
 
   async #emit(records: TrackingChangeRecord[]): Promise<void> {
     if (records.length > 0) await this.#onChange?.(records);
+  }
+
+  /** What a transaction committed for one operation; a condition check changes nothing. */
+  async #transactChange(op: TransactOp): Promise<TrackingChangeRecord[]> {
+    if ('put' in op) return [inserted(op.put)];
+    if ('delete' in op) return [{ eventName: 'REMOVE', keys: op.delete }];
+    if (!('update' in op)) return [];
+    // The write is committed, so a failed read must not make it look failed.
+    const newImage = await this.get(op.update).catch(() => null);
+    return [{ eventName: 'MODIFY', keys: op.update, ...(newImage === null ? {} : { newImage }) }];
   }
 
   /** Asks a put or delete for the old image, only when somebody listens. */
@@ -390,7 +393,9 @@ export class DynamoItemTable implements ItemTable {
       };
     });
     await this.#send(() => this.#client.send(new TransactWriteCommand({ TransactItems })));
-    await this.#emit(ops.flatMap(transactChange));
+    if (this.#onChange === undefined) return;
+    const changes = await Promise.all(ops.map((op) => this.#transactChange(op)));
+    await this.#emit(changes.flat());
   }
 }
 

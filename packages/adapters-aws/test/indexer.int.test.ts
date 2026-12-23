@@ -71,6 +71,64 @@ describe('WP-312 AC6 in-process indexer with DynamoDB Local and OpenSearch', () 
     expect((await search.query(randomUUID(), window, {})).items).toEqual([]);
   });
 
+  it('WP-315 AC12 a completed and a retried artifact are indexed, and late images do not win', async () => {
+    const clock = new SystemClock();
+    const search = new OpenSearchIndex({ transport, refresh: true });
+    const indexer = createInProcessIndexer({
+      search,
+      clock,
+      logger: silentLogger,
+      metrics: { emit: () => {} },
+    });
+    const written: TrackingChangeRecord[] = [];
+    const onChange = (records: TrackingChangeRecord[]) => {
+      written.push(...records);
+      return indexer(records);
+    };
+    const store = createDynamoTrackingStore({ tableName, clientConfig, clock, onChange });
+    const tenantId = randomUUID();
+    const id = randomUUID();
+    const now = clock.now().getTime();
+    const window = {
+      from: new Date(now - 3_600_000).toISOString(),
+      to: new Date(now + 3_600_000).toISOString(),
+    };
+    const indexed = async () => {
+      await indexer.idle();
+      return (await search.query(tenantId, window, {})).items;
+    };
+
+    await store.createArtifact(tenantId, {
+      id,
+      kind: 'document',
+      direction: 'in',
+      stage: 'received',
+      runId: randomUUID(),
+    });
+    const leased = await store.takeLease(tenantId, id, { stage: 'received' }, 60);
+    await store.completeStage(tenantId, id, {
+      status: 'error',
+      expectVersion: leased?.version ?? -1,
+      error: { code: 'CHANNEL_UNREACHABLE', message: 'down' },
+    });
+    expect(await indexed()).toMatchObject([{ id, status: 'error', version: 3 }]);
+
+    await store.transitionStatus(tenantId, id, {
+      from: 'error',
+      to: 'queued',
+      runId: randomUUID(),
+    });
+    const latest = await indexed();
+    expect(latest).toMatchObject([{ id, status: 'queued', version: 4 }]);
+
+    const older = written.filter((r) => r.newImage?.id === id && Number(r.newImage.version) < 4);
+    expect(older).toHaveLength(3);
+    for (const record of older) {
+      await indexer([record]);
+      expect(await indexed()).toEqual(latest);
+    }
+  });
+
   it('WP-312 AC1 REQ-SRCH-001 OpenSearch keeps version 3 when version 2 arrives later', async () => {
     const search = new OpenSearchIndex({ transport, refresh: true });
     const doc = makeIndexDoc(randomUUID(), { version: 3 });
@@ -123,7 +181,7 @@ describe('WP-312 onChange of DynamoItemTable', () => {
     ]);
     expect(take()).toEqual([
       { eventName: 'INSERT', keys: other, newImage: { ...other, v: 2 } },
-      { eventName: 'MODIFY', keys: key },
+      { eventName: 'MODIFY', keys: key, newImage: { ...key, v: 4 } },
     ]);
     await table.transact([{ delete: other }]);
     expect(take()).toEqual([{ eventName: 'REMOVE', keys: other }]);
