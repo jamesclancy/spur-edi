@@ -9,8 +9,11 @@
         "$TURBO_ROOT$/packages/mapping-sdk/test/conformance/**",
         "$TURBO_ROOT$/packages/mapping-sdk/src/runtime/**",
         "$TURBO_ROOT$/packages/test-fixtures/edifact/orders-default/**",
+        "$TURBO_ROOT$/packages/test-fixtures/edifact/three-orders/**",
+        "$TURBO_ROOT$/packages/test-fixtures/mappings/**",
         "$TURBO_ROOT$/packages/test-fixtures/json/schemaless-*/**",
         "$TURBO_ROOT$/packages/grammar-packs/samples/json/**",
+        "$TURBO_ROOT$/packages/grammar-packs/samples/edifact/**",
         "$TURBO_ROOT$/packages/adapters-local/src/tracking-memory.ts",
         "$TURBO_ROOT$/packages/adapters-local/src/clock.ts"
       ]
