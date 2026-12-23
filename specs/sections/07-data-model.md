@@ -107,7 +107,7 @@ s3://spur-<env>-payloads/
 ```
 
 - REQ-BLOB-001 Objects are written once. A new stage writes new objects.
-- REQ-BLOB-002 Object metadata carries tenant id, artifact id and SHA-256; reads verify the hash.
+- REQ-BLOB-002 Object metadata carries tenant id, artifact id and SHA-256; reads verify the hash. A staged upload under `t/<tenantId>/uploads/` is written by the client and has no hash, so it is read unverified (Q-260).
 - REQ-BLOB-003 Retention: payloads 90 days and metadata 400 days by default, configurable per tenant; the archive prefix has its own lifecycle.
 - REQ-BLOB-004 Never one object per document. A document’s raw bytes are a byte range of its inbound file. Its tree and translated output are records in its chunk object (`.cdx`), addressed by offset and length. A chunk holds up to 500 documents or 16 MB.
 - REQ-BLOB-005 A `.cdx` object starts with an index header of record offsets, and each record is an independent zstd frame, so one ranged GET returns one document’s tree or output.
