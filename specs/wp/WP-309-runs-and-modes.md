@@ -22,6 +22,8 @@ With this package the stages are wired into one flow: a file received by an even
 
 - CR-031 (approved 2026-12-23) and WP-315: the tracking store keeps the counts. Follow the CR's "Completing a run" and "Effects on other packages" sections.
 
+- Q-266 (decided by the spec owner, 2026-12-23): the readings are kept. An unknown partner or a missing grammar fails the whole file, so a retry after the configuration is fixed parses all of it. A wrong UNT or SE fails only its document. Error details name the place, never the value. This package sets `specs/questions/Q-266.md` to answered with that decision and turns its markers into plain comments.
+
 ## Deliverables
 - `src/runs/`: `startEventRun`, `runRoute`, `submitInbound`, `retryArtifacts`, `reprocessFiles`, `resendFiles`, each Zod-validated at the boundary, each returning the run. Bulk actions report a per-item problem without failing the others.
 - Run completion (CR-031). The store applies every count, so no stage passes deltas. After every flip, when a message finds no lease or its flip fails because the lease was lost, after `sealRun` and after a discard: if the cheap read shows `pending` 0 on a `running` run that is not open, read again with `snapshot`; if that is 0 too, run the completion hook (WP-306b's flush), then `completeRun`, with `error` if any artifact errored. An already completed run counts as success.
@@ -35,6 +37,7 @@ With this package the stages are wired into one flow: a file received by an even
 - [ ] AC1 An event run for a dropped EDIFACT ORDERS file with a translate route and a `localdir` outbound leg ends with the outbound file written, the file artifact `sent`, the run `ok` and counts `{ pending: 0, ok: n, error: 0 }`, all on the memory adapter set (section 18 minimum "every mode", event).
 - [ ] AC2 `submitInbound` receives one uploaded file under a manual run and processes it the same way (section 8 manual).
 - [ ] AC3 A document in `error` with `MAPPING_ERROR`, retried after a fixed mapping is published, succeeds at the translate stage without re-parsing (section 8 retry).
+- [ ] AC3a A file in `error` with `PARTNER_UNKNOWN`, retried after the partner's identifier is added, is parsed whole and every document in it is processed (Q-266).
 - [ ] AC4 Reprocessing a file marks every old descendant `superseded` and creates a new lineage branch whose outputs reflect the current configuration (section 8 reprocess, REQ-ENG-001).
 - [ ] AC5 Resending a sent file delivers the same bytes again, to another channel when asked, recorded as a new delivery; the original artifact's history is unchanged (section 8 resend).
 - [ ] AC6 Retry of an artifact that is not in `error` is reported per item and changes nothing; illegal moves throw `ILLEGAL_TRANSITION` (REQ-ENG-001).
