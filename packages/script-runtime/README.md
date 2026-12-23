@@ -104,14 +104,15 @@ await session.close();
   no tenant maximum for the stack). A larger value is `CONFIG_INVALID`.
 - Memory per session, for Lambda sizing: about 18 MB RSS at `open` (the worker's isolate and
   QuickJS instance), plus the instance's WebAssembly memory, which can grow to 16 MB plus
-  `memoryBytes` and never shrinks (Q-247), plus up to about 30 MB more after a deep recursion, because the touched pages
-  of the worker's stack stay committed for the worker's lifetime. The stack part grows linearly
-  with `stackBytes` (measured at 1 MB; the worker reserves 48 times `stackBytes`).
+  `memoryBytes` and never shrinks (Q-247), plus up to about 30 MB more after a deep recursion,
+  because the touched pages of the worker's stack stay committed for the worker's lifetime. The
+  stack part grows linearly with `stackBytes` (measured at 1 MB; the worker reserves 48 times
+  `stackBytes`).
 - `run` validates the bundle and input (`CONFIG_INVALID`), sends the document to the worker, which
-  creates a context and evaluates, in order: the bootstrap (fixed `Date` with UTC local time, seeded `Math.random`), the bridge
-  `__spurHost`, the prelude,
-  the seal, the bundle (`mapping.js`, by the ABI above), then the prelude's entry with the input as
-  JSON. The context is disposed after every run. `run` after `close` throws `INTERNAL`.
+  creates a context and evaluates, in order: the bootstrap (fixed `Date` with UTC local time,
+  seeded `Math.random`), the bridge `__spurHost`, the prelude, the seal, the bundle (`mapping.js`,
+  by the ABI above), then the prelude's entry with the input as JSON. The context is disposed
+  after every run. `run` after `close` throws `INTERNAL`.
 - The context has the ECMAScript built-ins and the SDK binding only: no `fetch`, timers,
   `process`, `require`, `console`, `WebAssembly` or environment (REQ-SCR-004).
 - Local time is UTC whatever the host's `TZ` (REQ-SCR-009): local getters and setters are their
@@ -170,8 +171,17 @@ await tracking.commitSideEffects(tenantId, artifactId, result.sideEffects); // W
   therefore gives QuickJS a `WebAssembly.Memory` capped at the build's initial 16 MB plus
   `memoryBytes`. An error after an allocation found no memory under the cap is `MAPPING_MEMORY`,
   whatever QuickJS managed to throw (it may throw `null`), and so is a trap after it. A worker
-  that hit the cap is replaced after the run: QuickJS may leak what it held, and WebAssembly memory
-  never shrinks.
+  that hit the cap is replaced after the run, since QuickJS's state may be inconsistent.
+- Memory and session history (REQ-SCR-009): WebAssembly memory never shrinks, and a large run
+  leaves the heap grown and fragmented. So the worker snapshots its instance's memory once the
+  runtime is set up, and restores it before every run (pages grown since are zeroed). Every run
+  starts from the same bytes, and the same document gets the same outcome whatever the session
+  ran before (`test/sandbox/memory-history.test.ts`). The copy costs about 1 ms per run.
+- What fits: the input tree counts against `memoryBytes`, because it crosses into the sandbox as
+  JSON text and is parsed there (about 1 MB per 1,000 ORDERS lines). Measured with the section 10
+  example (ORDERS D96A to JSON, a LIN and a QTY per line, about 7 MB per 1,000 lines in all): at
+  the 64 MB default, 8,500 lines map and 9,000 lines end `MAPPING_MEMORY`; at 32 MB, 5,000 lines
+  map. A 1,000-line order fits at 16 MB.
 - Bridge breaches (state writes, hook writes, `ctx.chain` at a limit, host failures) are fatal:
   the run is interrupted even if the script catches the error. A host failure shows the script
   only a generic message, never the host's text.

@@ -533,8 +533,8 @@ class QuickJsSession implements ScriptSession {
     let report: RunReport = {};
     if ('report' in result) {
       report = result.report;
-      // SPEC-Q-247: QuickJS may leak what it held when an allocation failed at the memory cap, and
-      // WebAssembly memory never shrinks: a worker that hit the cap is replaced.
+      // SPEC-Q-247: the worker restores its memory before every run, but an allocation that failed
+      // at the cap may have left QuickJS's host-side state inconsistent: that worker is replaced.
       if (report.hostStackOverflow || report.memoryCapped) this.retire(handle);
       else this.idle(handle);
     } else {

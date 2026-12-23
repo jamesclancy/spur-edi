@@ -308,6 +308,7 @@ function invoke(ctx: QuickJSAsyncContext, inputJson: string): RunReport {
 
 /** One document: a fresh context (REQ-SCR-002), disposed whatever the outcome. */
 function runOne(message: HostMessage): RunReport {
+  restoreMemory();
   hostStackOverflow = false;
   stackBreach = false;
   memoryCapHit = false;
@@ -346,6 +347,22 @@ function runOne(message: HostMessage): RunReport {
   ctx.dispose();
   if (stackBreach) return { stackBreach: true };
   return memoryCapHit ? { ...report, memoryCapped: true } : report;
+}
+
+/**
+ * SPEC-Q-247 (REQ-SCR-009): the instance's memory once the runtime is fully set up (limits and
+ * interrupt handler included) and idle. Every run starts from these bytes, so what an earlier run
+ * left behind (grown pages, a fragmented heap) never changes whether a later run fits under the
+ * cap. Between runs no context, handle or asyncify frame is live, so the QuickJS runtime and
+ * allocator state are all in this memory. Restoring costs about 1 ms per run.
+ */
+const snapshot = new Uint8Array(memory.buffer.slice(0));
+
+/** Puts the memory back to `snapshot`; pages grown since are zeroed, as fresh pages would be. */
+function restoreMemory(): void {
+  const bytes = new Uint8Array(memory.buffer);
+  bytes.set(snapshot);
+  if (bytes.length > snapshot.length) bytes.fill(0, snapshot.length);
 }
 
 port.on('message', (message: HostMessage) => {
