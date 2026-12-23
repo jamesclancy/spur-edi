@@ -9,6 +9,7 @@
   },
   "scripts": {
     "verify": "turbo run typecheck lint test test:contract build && pnpm run license:check && pnpm run repo:check",
+    "verify:affected": "TURBO_SCM_BASE=origin/main turbo run typecheck lint test test:contract build --affected && pnpm run license:check && pnpm run repo:check",
     "verify:shard": "node tools/repo-checks/src/cli/verify-shard.ts",
     "typecheck": "turbo run typecheck",
     "lint": "biome check .",
@@ -18,6 +19,7 @@
     "license:check": "node tools/repo-checks/src/cli/license-check.ts",
     "repo:check": "node tools/repo-checks/src/cli/repo-check.ts",
     "test:int": "turbo run test:int",
+    "test:int:affected": "TURBO_SCM_BASE=origin/main turbo run test:int --affected",
     "golden:update": "SPUR_GOLDEN_UPDATE=1 turbo run test --force",
     "stack:up": "docker compose -f docker/compose.yaml up --detach",
     "stack:down": "docker compose -f docker/compose.yaml down",

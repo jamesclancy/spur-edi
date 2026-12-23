@@ -6,7 +6,7 @@ Read CLAUDE.md, AGENTS.md, {{WP_FILE}}, and only the spec sections that work pac
 2. Restate the acceptance criteria in a few lines.
 3. Write tests from the acceptance criteria first, with the requirement id in each test name.
 4. Implement until the tests pass.
-5. Run `pnpm verify`, plus `pnpm test:int` if this package touches I/O, until everything is green. For WP-001, creating these scripts is part of the work. Integration tests must use Testcontainers or random ports, never fixed ports, because other builders run at the same time.
+5. Run `git fetch origin`, then `pnpm verify:affected`, plus `pnpm test:int:affected` if this package touches I/O, until everything is green. They test the packages you changed and every package that depends on them; CI runs the full suite on the PR. Never pass `--force` to turbo unless you suspect a wrong cached result; say so in your final message if you do. Integration tests must use Testcontainers or random ports, never fixed ports, because other builders run at the same time.
 
 Rules:
 - Stay inside the packages the work package names.

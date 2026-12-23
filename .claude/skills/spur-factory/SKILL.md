@@ -3,7 +3,7 @@ name: spur-factory
 description: Runs the Spur software factory loop. Shows work-package status; starts planner, builder, reviewer and fixer agents in parallel worktrees; merges approved PRs in dependency order; writes gate reports; and can run all of it unattended, stopping only when a human is needed. Use when asked to plan, build, review, fix or merge Spur work packages, or to advance a phase.
 argument-hint: "auto [--max N] [--rounds R] | status | plan P<n> ... | build [WP-nnn ...|ready] [--max N] | review [PR ...|pending] | fix [PR ...|pending] | cycle [WP-nnn ...|ready] [--max N] [--rounds R] | merge | gate G<n>"
 disable-model-invocation: true
-allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/status.mjs" *), Bash(gh pr list *), Bash(gh pr view *), Bash(gh pr checks *), Bash(gh pr edit *), Bash(gh pr merge *), Bash(gh label create *), Bash(gh auth status *)
+allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/status.mjs" *), Bash(gh pr list *), Bash(gh pr view *), Bash(gh pr checks *), Bash(gh pr edit *), Bash(gh pr merge *), Bash(gh run list *), Bash(gh run watch *), Bash(gh run view *), Bash(gh label create *), Bash(gh auth status *)
 ---
 
 # Spur factory
@@ -19,6 +19,7 @@ You are the orchestrator. Subagents plan, write, review and fix; you choose the 
 - Launch every eligible item in one batch. `--max N` is optional and caps a batch at N.
 - Every role prompt ends with a `RESULT:` line. Read it to decide the next step. A subagent that ends without one counts as FAILED.
 - Merge only work-package PRs: title ending `(WP-nnn)`, label `factory:approved`, checks passing. Never merge plan PRs (`factory:plan`), gate reports (`factory:gate`), change requests, or anything else: those are the human's to merge.
+- Agents test only affected packages (`pnpm verify:affected`, `pnpm test:int:affected`). CI runs the full suite on every PR and on `main`, so it is the safety net: never merge past a failing, pending, cancelled or missing CI run.
 - Never approve a gate, never edit frozen contracts, never force-push.
 - A subagent that reports BLOCKED has raised a change request. Stop work on that package and list its CR file for the human.
 
@@ -86,10 +87,10 @@ Build the targets; review every PR the builders opened; then, while any of those
 ### merge
 
 1. Candidates: PRs with status `approved`, in dependency order, whose dependencies are all `done` or merged earlier in this run.
-2. Run `gh pr checks <n>` on each and drop any with failing or pending checks.
+2. Check that the latest CI run on `main` passed, as in step 5. If it failed, merge nothing and report it. Then run `gh pr checks <n>` on each candidate and drop any with failing, pending, cancelled or no checks.
 3. Show the list and ask the user for a yes before the first merge.
 4. Merge one at a time with `gh pr merge <n> --squash --delete-branch` (the PR title becomes the commit message, which marks the package done).
-5. After each merge, verify `main` in an integration worktree so the user's checkout is untouched. First time: `git worktree add --detach ../$(basename "$PWD")-integration origin/main`. Each time: `git -C <that path> fetch origin`, `git -C <that path> checkout --detach origin/main`, `pnpm -C <that path> install --frozen-lockfile`, `pnpm -C <that path> verify` (skip while there is no package.json). If verify fails, stop merging and report which merge broke `main`.
+5. After each merge, wait for the full CI run on `main` before the next one, because a newer push to `main` cancels the run in progress. Get the merge commit with `gh pr view <n> --json mergeCommit --jq .mergeCommit.oid`, find its run with `gh run list --workflow ci --branch main --commit <sha> --json databaseId,status,conclusion` (it can take a minute to appear), then run `gh run watch <id> --exit-status` in the background. If a newer push cancelled the run, follow the run of the newest commit on `main` instead. If CI fails or never starts, stop merging and report which merge it was and which job failed. Do not run the suite locally instead.
 
 ### gate G<n>
 
