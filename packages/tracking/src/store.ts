@@ -3,6 +3,7 @@ import type {
   AckDueShard,
   Artifact,
   ArtifactEvent,
+  ChildGroup,
   ChildLink,
   Clock,
   ConfigPointer,
@@ -32,6 +33,7 @@ import type {
 import { z } from 'zod';
 import {
   buildArtifact,
+  childGroupsSchema,
   configPointerSchema,
   controlNumberKeySchema,
   controlNumberSchema,
@@ -63,6 +65,7 @@ import {
   encodeRun,
   encodeStateEntry,
   idSchema,
+  isCounted,
   isoSchema,
   mergeBatchInitSchema,
   mergeMemberSchema,
@@ -73,15 +76,18 @@ import {
   parseInput,
   type Retention,
   retentionSchema,
+  runCounterIdentity,
   runCountsDeltaSchema,
   stageResultSchema,
   stateInputSchema,
   statusChangeSchema,
   textSchema,
 } from './codecs/index.ts';
+import { retryConflicts } from './conflicts.ts';
 import {
   type Condition,
   cancellationReasons,
+  conditionFailed,
   type Item,
   type ItemTable,
   isConditionFailed,
@@ -91,16 +97,28 @@ import {
   type StartKey,
   type TransactOp,
   tooManyItems,
+  type Update,
 } from './item-table.ts';
 import {
   ACK_DUE_SHARDS,
+  type ItemKey,
   indexKeys,
   indexPk,
   keys,
   LEASE_SHARDS,
   prefixes,
   RUN_COUNTER_SHARDS,
+  stableHash,
 } from './keys.ts';
+import {
+  type CountedChild,
+  type CountsDelta,
+  childBatches,
+  createdDelta,
+  isEmptyDelta,
+  movedDelta,
+  sumByRun,
+} from './run-counts.ts';
 
 export interface TrackingStoreOptions {
   table: ItemTable;
@@ -187,6 +205,88 @@ export class ItemTableTrackingStore implements TrackingStore {
     return this.#live(await this.#table.get(key));
   }
 
+  // A plain write can meet a transaction on its item, so every one goes through the retry.
+
+  #put(item: Item, condition?: Condition): Promise<void> {
+    return retryConflicts(() => this.#table.put(item, condition));
+  }
+
+  #update(key: ItemKey, changes: Update, condition?: Condition): Promise<Item> {
+    return retryConflicts(() => this.#table.update(key, changes, condition));
+  }
+
+  #delete(key: ItemKey, condition?: Condition): Promise<void> {
+    return retryConflicts(() => this.#table.delete(key, condition));
+  }
+
+  // ----- Run counts in the transaction of the write they describe (REQ-TRK-003, CR-031)
+
+  /** One shard update; `shard` may be any non-negative number. */
+  #countOp(tenantId: string, runId: string, shard: number, delta: CountsDelta): TransactOp {
+    const n = shard % RUN_COUNTER_SHARDS;
+    return {
+      update: keys.runCounterShard(tenantId, runId, n),
+      changes: {
+        set: runCounterIdentity(tenantId, runId, n, this.#now(), this.#retention),
+        add: { ...delta },
+      },
+    };
+  }
+
+  /**
+   * Puts an artifact and applies its count, both or neither. Throws `conditionFailed()` like a
+   * plain put. A conflict moves the count to the next shard: only the sum has meaning.
+   */
+  async #putCounted(
+    artifact: Artifact,
+    counted: boolean,
+    delta: CountsDelta,
+    condition: Condition,
+  ): Promise<void> {
+    const item = encodeArtifact(artifact, this.#retention, counted);
+    if (!counted || isEmptyDelta(delta)) return this.#put(item, condition);
+    const { tenantId, id, runId } = artifact;
+    const shard = stableHash(id);
+    try {
+      await retryConflicts((n) =>
+        this.#table.transact([
+          { put: item, condition },
+          this.#countOp(tenantId, runId, shard + n, delta),
+        ]),
+      );
+    } catch (error) {
+      if (cancellationReasons(error) !== undefined) throw conditionFailed();
+      throw error;
+    }
+  }
+
+  /**
+   * Creates the children of one batch that do not exist yet. One existing child cancels the
+   * transaction; it was counted by the one that created it, so it is dropped with its count.
+   */
+  async #createChildren(tenantId: string, batch: CountedChild[], shard: number): Promise<void> {
+    const condition = this.#absent();
+    let children = batch;
+    while (children.length > 0) {
+      const puts = children.map(({ item }): TransactOp => ({ put: item, condition }));
+      const sums = [...sumByRun(children)];
+      try {
+        await retryConflicts((n) =>
+          this.#table.transact([
+            ...puts,
+            ...sums.map(([runId, delta]) => this.#countOp(tenantId, runId, shard + n, delta)),
+          ]),
+        );
+        return;
+      } catch (error) {
+        const reasons = cancellationReasons(error);
+        const absent = children.filter((_, i) => reasons?.[i] !== 'ConditionalCheckFailed');
+        if (absent.length === children.length) throw error;
+        children = absent;
+      }
+    }
+  }
+
   #pageRequest(page: KeyPageRequest | undefined): { limit: number; startKey?: StartKey } {
     const p = parseInput(pageSchema, page, 'page request');
     const limit = p?.limit ?? DEFAULT_PAGE;
@@ -236,10 +336,14 @@ export class ItemTableTrackingStore implements TrackingStore {
     parseInput(idSchema, tenantId, 'tenant id');
     const parsed = parseInput(newArtifactSchema, input, 'artifact') as NewArtifact;
     const artifact = buildArtifact(tenantId, parsed, this.#now());
-    const item = encodeArtifact(artifact, this.#retention);
     return onCondition(
       async () => {
-        await this.#table.put(item, this.#absent());
+        await this.#putCounted(
+          artifact,
+          parsed.counted !== false,
+          createdDelta(artifact.status),
+          this.#absent(),
+        );
         return artifact;
       },
       async () => {
@@ -265,7 +369,7 @@ export class ItemTableTrackingStore implements TrackingStore {
     return onCondition(
       async () =>
         decodeArtifact(
-          await this.#table.update(
+          await this.#update(
             keys.artifact(tenantId, id),
             {
               set: {
@@ -299,37 +403,52 @@ export class ItemTableTrackingStore implements TrackingStore {
     );
   }
 
-  /** Conditional put per child (REQ-ENG-004), then the links in batch writes. */
   async writeChildren(tenantId: string, parentId: string, children: NewArtifact[]): Promise<void> {
+    await this.writeChildGroups(tenantId, [{ parentId, children }]);
+  }
+
+  /** Counted transactions of conditional puts (REQ-ENG-004), then the links in batch writes. */
+  async writeChildGroups(tenantId: string, input: ChildGroup[]): Promise<void> {
     parseInput(idSchema, tenantId, 'tenant id');
-    parseInput(idSchema, parentId, 'parent id');
-    const parsed = parseInput(z.array(newArtifactSchema), children, 'children') as NewArtifact[];
+    const groups = parseInput(childGroupsSchema, input, 'children') as ChildGroup[];
     const now = this.#now();
-    const built = parsed.map((c) => buildArtifact(tenantId, c, now, [parentId]));
-    const items = built.map((a) => encodeArtifact(a, this.#retention));
-    const links = built.map((a) =>
-      encodeChildLink(
-        tenantId,
-        { parentId, childId: a.id, kind: a.kind, stage: a.stage, status: a.status },
-        now,
-        this.#retention,
-      ),
-    );
-    await Promise.all(
-      items.map((item) =>
-        onCondition(
-          () => this.#table.put(item, this.#absent()),
-          async () => undefined,
-        ),
-      ),
-    );
-    for (const batch of chunk(links, MAX_BATCH_ITEMS)) await this.#table.batchWrite(batch);
+    // DynamoDB rejects a transaction or batch that names an item twice: the first one stands.
+    const children = new Map<string, CountedChild>();
+    const links = new Map<string, Item>();
+    for (const { parentId, children: group } of groups) {
+      for (const child of group) {
+        const a = buildArtifact(tenantId, child, now, [parentId]);
+        const counted = child.counted !== false;
+        if (!children.has(a.id)) {
+          children.set(a.id, {
+            parentId,
+            runId: a.runId,
+            item: encodeArtifact(a, this.#retention, counted),
+            delta: counted ? createdDelta(a.status) : {},
+          });
+        }
+        const link = { parentId, childId: a.id, kind: a.kind, stage: a.stage, status: a.status };
+        const linkId = `${parentId}/${a.id}`;
+        if (!links.has(linkId)) {
+          links.set(linkId, encodeChildLink(tenantId, link, now, this.#retention));
+        }
+      }
+    }
+    // One batch after another: a crash never leaves a child without the ones listed before it.
+    for (const [i, batch] of childBatches([...children.values()]).entries()) {
+      const { parentId } = batch[0] as CountedChild;
+      await this.#createChildren(tenantId, batch, stableHash(parentId) + i);
+    }
+    for (const batch of chunk([...links.values()], MAX_BATCH_ITEMS)) {
+      await this.#table.batchWrite(batch);
+    }
   }
 
   async completeStage(tenantId: string, id: string, input: StageResult): Promise<void> {
     const result = parseInput(stageResultSchema, input, 'stage result') as StageResult;
-    const current = await this.getArtifact(tenantId, id);
-    if (current === null) throw notFound('Artifact', { id });
+    const item = await this.#get(keys.artifact(tenantId, id));
+    if (item === null) throw notFound('Artifact', { id });
+    const current = decodeArtifact(item);
     if (current.version !== result.expectVersion) {
       throw conflict('Artifact version changed', {
         id,
@@ -348,14 +467,23 @@ export class ItemTableTrackingStore implements TrackingStore {
       version: current.version + 1,
       updatedAt: this.#now(),
     };
-    await this.#putVersioned(next, current.version);
+    await this.#putVersioned(next, current, isCounted(item));
   }
 
   async transitionStatus(tenantId: string, id: string, input: StatusChange): Promise<Artifact> {
     const change = parseInput(statusChangeSchema, input, 'status change') as StatusChange;
     assertTransition(change.from, change.to);
-    const current = await this.getArtifact(tenantId, id);
-    if (current === null) throw notFound('Artifact', { id });
+    const isRetry = change.from === 'error' && change.to === 'queued';
+    if (isRetry !== (change.runId !== undefined)) {
+      throw new SpurError(
+        'CONFIG_INVALID',
+        isRetry ? 'A retry needs the run it belongs to' : 'Only a retry moves to another run',
+        { details: { id, from: change.from, to: change.to } },
+      );
+    }
+    const item = await this.#get(keys.artifact(tenantId, id));
+    if (item === null) throw notFound('Artifact', { id });
+    const current = decodeArtifact(item);
     if (current.status !== change.from) {
       throw conflict('Artifact status changed', {
         id,
@@ -370,6 +498,11 @@ export class ItemTableTrackingStore implements TrackingStore {
         actual: current.version,
       });
     }
+    if (change.runId === current.runId) {
+      throw new SpurError('CONFIG_INVALID', 'A retry must move to another run', {
+        details: { id, runId: current.runId },
+      });
+    }
     const { leaseUntil, error, ...rest } = current;
     const next: Artifact = {
       ...rest,
@@ -378,24 +511,27 @@ export class ItemTableTrackingStore implements TrackingStore {
       ...(change.to !== 'queued' && error !== undefined ? { error } : {}),
       status: change.to,
       stage: change.stage ?? current.stage,
+      runId: change.runId ?? current.runId,
       version: current.version + 1,
       updatedAt: this.#now(),
     };
-    await this.#putVersioned(next, current.version);
+    // An uncounted artifact joins the counts of the run its retry moves it to.
+    await this.#putVersioned(next, current, isRetry || isCounted(item));
     return next;
   }
 
-  /** Replaces an artifact with a condition on its version (REQ-ENG-005). */
-  async #putVersioned(next: Artifact, expectVersion: number): Promise<void> {
+  /** Replaces an artifact, with its count, on the condition of its version (REQ-ENG-005). */
+  async #putVersioned(next: Artifact, current: Artifact, counted: boolean): Promise<void> {
+    const { version } = current;
     await onCondition(
       () =>
-        this.#table.put(encodeArtifact(next, this.#retention), {
+        this.#putCounted(next, counted, movedDelta(current.status, next.status), {
           attr: 'version',
           op: '=',
-          value: expectVersion,
+          value: version,
         }),
       async () => {
-        throw conflict('Artifact version changed', { id: next.id, expected: expectVersion });
+        throw conflict('Artifact version changed', { id: next.id, expected: version });
       },
     );
   }
@@ -428,7 +564,7 @@ export class ItemTableTrackingStore implements TrackingStore {
           const item = encodeEvent(tenantId, { ...event, artifactId, seq }, this.#retention);
           const written = await onCondition(
             async () => {
-              await this.#table.put(item, { notExists: 'PK' });
+              await this.#put(item, { notExists: 'PK' });
               return true;
             },
             async () => false,
@@ -458,10 +594,16 @@ export class ItemTableTrackingStore implements TrackingStore {
   async createRun(tenantId: string, input: NewRun): Promise<Run> {
     parseInput(idSchema, tenantId, 'tenant id');
     const parsed = parseInput(newRunSchema, input, 'run') as NewRun;
-    const run: Run = { ...parsed, tenantId, status: 'running' };
+    const { open, ...rest } = parsed;
+    const run: Run = {
+      ...rest,
+      ...(open === true ? { open } : {}),
+      tenantId,
+      status: 'running',
+    };
     return onCondition(
       async () => {
-        await this.#table.put(encodeRun(run, this.#retention), this.#absent());
+        await this.#put(encodeRun(run, this.#retention), this.#absent());
         return run;
       },
       async () => {
@@ -477,43 +619,64 @@ export class ItemTableTrackingStore implements TrackingStore {
     return item === null ? null : decodeRun(item);
   }
 
+  async sealRun(tenantId: string, runId: string): Promise<void> {
+    await onCondition(
+      async () => {
+        await this.#update(keys.run(tenantId, runId), { remove: ['open'] }, { exists: 'PK' });
+      },
+      async () => {
+        throw notFound('Run', { runId });
+      },
+    );
+  }
+
   async addRunCounts(
     tenantId: string,
     runId: string,
     shard: RunCounterShard,
-    delta: Partial<RunCounts>,
+    delta: Partial<Pick<RunCounts, 'ok' | 'error'>>,
   ): Promise<void> {
     const d = parseInput(runCountsDeltaSchema, delta, 'run count delta');
     const add: Record<string, number> = {};
-    for (const name of ['pending', 'ok', 'error'] as const) {
+    for (const name of ['ok', 'error'] as const) {
       const value = d[name];
       if (value !== undefined && value !== 0) add[name] = value;
     }
     const key = keys.runCounterShard(tenantId, runId, shard);
     if (Object.keys(add).length === 0) return;
-    await this.#table.update(key, {
-      set: {
-        type: 'runCounterShard',
-        tenantId,
-        runId,
-        shard,
-        ttl: Math.floor(this.#clock.now().getTime() / 1000) + this.#retention.metadataDays * 86_400,
-      },
-      add,
-    });
+    const set = runCounterIdentity(tenantId, runId, shard, this.#now(), this.#retention);
+    await this.#update(key, { set, add });
   }
 
-  /** Sums the 16 shards (REQ-TRK-003). */
-  async getRunCounts(tenantId: string, runId: string): Promise<RunCounts> {
-    const shards = await this.#queryAll(keys.run(tenantId, runId).PK, prefixes.runCounterShards);
+  /**
+   * Sums the 16 shards (REQ-TRK-003). A query can miss work that moves between shards while it
+   * reads, so its zero is only a hint; a snapshot reads all shards at one moment.
+   */
+  async getRunCounts(
+    tenantId: string,
+    runId: string,
+    options: { snapshot?: boolean } = {},
+  ): Promise<RunCounts> {
+    const shards =
+      options.snapshot === true
+        ? await this.#snapshotShards(tenantId, runId)
+        : await this.#queryAll(keys.run(tenantId, runId).PK, prefixes.runCounterShards);
     const total: RunCounts = { pending: 0, ok: 0, error: 0 };
-    for (const item of shards.slice(0, RUN_COUNTER_SHARDS)) {
+    for (const item of shards) {
       const counts = decodeRunCounts(item);
       total.pending += counts.pending;
       total.ok += counts.ok;
       total.error += counts.error;
     }
     return total;
+  }
+
+  async #snapshotShards(tenantId: string, runId: string): Promise<Item[]> {
+    const shardKeys = Array.from({ length: RUN_COUNTER_SHARDS }, (_, n) =>
+      keys.runCounterShard(tenantId, runId, n),
+    );
+    const items = await retryConflicts(() => this.#table.transactGet(shardKeys));
+    return items.filter((item): item is Item => this.#live(item) !== null);
   }
 
   async completeRun(
@@ -530,10 +693,11 @@ export class ItemTableTrackingStore implements TrackingStore {
     if (current === null) throw notFound('Run', { runId });
     if (current.status === result.status && current.endedAt === result.endedAt) return current;
     if (current.status !== 'running') throw conflict('Run already completed', { runId });
+    if (current.open === true) throw conflict('Run is still open', { runId });
     const next: Run = { ...current, ...result };
     await onCondition(
       () =>
-        this.#table.put(encodeRun(next, this.#retention), {
+        this.#put(encodeRun(next, this.#retention), {
           attr: 'status',
           op: '=',
           value: 'running',
@@ -569,7 +733,7 @@ export class ItemTableTrackingStore implements TrackingStore {
     };
     return onCondition(
       async () => {
-        await this.#table.put(
+        await this.#put(
           encodeMergeBatch(tenantId, batch, this.#now(), this.#retention),
           this.#absent(),
         );
@@ -644,7 +808,7 @@ export class ItemTableTrackingStore implements TrackingStore {
     return onCondition(
       async () =>
         decodeMergeBatch(
-          await this.#table.update(
+          await this.#update(
             keys.mergeBatch(tenantId, mergeKey, batchId),
             { set: { status: target } },
             { attr: 'status', op: '=', value: from },
@@ -672,7 +836,7 @@ export class ItemTableTrackingStore implements TrackingStore {
     const allocationKey = keys.counterAllocation(tenantId, o.artifactId, key, o.callIndex);
     const existing = await this.#get(allocationKey);
     if (existing !== null) return decodeCounterAllocation(existing).value;
-    const counter = await this.#table.update(keys.counter(tenantId, key), {
+    const counter = await this.#update(keys.counter(tenantId, key), {
       set: counterIdentity(tenantId, key),
       add: { value: 1 },
     });
@@ -680,7 +844,7 @@ export class ItemTableTrackingStore implements TrackingStore {
     const allocation: CounterAllocation = { ...o, key, value };
     return onCondition(
       async () => {
-        await this.#table.put(
+        await this.#put(
           encodeCounterAllocation(tenantId, allocation, this.#now(), this.#retention),
           this.#absent(),
         );
@@ -718,7 +882,7 @@ export class ItemTableTrackingStore implements TrackingStore {
   async resetCounter(tenantId: string, key: string, value: bigint): Promise<void> {
     parseInput(counterKeySchema, key, 'counter key');
     parseInput(z.bigint().nonnegative(), value, 'counter value');
-    await this.#table.put(encodeCounter(tenantId, key, value));
+    await this.#put(encodeCounter(tenantId, key, value));
   }
 
   async listCounterAllocations(tenantId: string, artifactId: string): Promise<CounterAllocation[]> {
@@ -736,7 +900,7 @@ export class ItemTableTrackingStore implements TrackingStore {
     const entry = parseInput(newInboundSeenSchema, input, 'inbound seen entry');
     return onCondition<FirstWrite>(
       async () => {
-        await this.#table.put(encodeInboundSeen(tenantId, entry), this.#absent());
+        await this.#put(encodeInboundSeen(tenantId, entry), this.#absent());
         return { artifactId: entry.artifactId, duplicate: false };
       },
       async () => {
@@ -762,7 +926,7 @@ export class ItemTableTrackingStore implements TrackingStore {
     const entry = parseInput(controlNumberSchema, input, 'control number');
     return onCondition<FirstWrite>(
       async () => {
-        await this.#table.put(
+        await this.#put(
           encodeControlNumber(tenantId, entry, this.#now(), this.#retention),
           this.#absent(),
         );
@@ -874,7 +1038,7 @@ export class ItemTableTrackingStore implements TrackingStore {
     );
     const item = encodeStateEntry(tenantId, entry, (expected ?? 0) + 1, this.#now());
     await onCondition(
-      () => this.#table.put(item, this.#stateCondition(expected)),
+      () => this.#put(item, this.#stateCondition(expected)),
       async () => {
         throw conflict('State entry version changed', { namespace: entry.namespace });
       },
@@ -891,7 +1055,7 @@ export class ItemTableTrackingStore implements TrackingStore {
     parseInput(z.number().int().positive().optional(), expectVersion, 'expected version');
     await onCondition(
       () =>
-        this.#table.delete(
+        this.#delete(
           keys.stateEntry(tenantId, namespace, key),
           expectVersion === undefined ? undefined : this.#stateCondition(expectVersion),
         ),
@@ -1032,7 +1196,7 @@ export class ItemTableTrackingStore implements TrackingStore {
     );
     await onCondition(
       () =>
-        this.#table.put(
+        this.#put(
           encodeConfigPointer(tenantId, pointer),
           previous === null ? { notExists: 'PK' } : { attr: 'version', op: '=', value: previous },
         ),
