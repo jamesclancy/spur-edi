@@ -16,8 +16,10 @@ import {
   CdxWriter,
   MAX_CDX_TREES,
 } from '../cdx/index.ts';
+import { planChunks } from '../chunks.ts';
 import { errorFields } from '../logging.ts';
 import { readAll } from '../read-all.ts';
+import { chunkOf, fanOutChunks } from '../receive/chunk-artifacts.ts';
 import { sniffEditype } from '../sniff.ts';
 import type { ChildResult, StageContext, StageDefinition, StageOutcome } from '../types.ts';
 import { findInboundLeg, GrammarLookup, type InboundLeg } from './config.ts';
@@ -87,7 +89,8 @@ async function runProcess(
   starts: readonly ProcessStep[],
 ): Promise<StageOutcome> {
   const { artifact, config, job, metrics } = context;
-  const file = await rootFile(context);
+  const chunk = job.chunk ?? chunkOf(artifact);
+  const file = chunk === undefined ? artifact : await rootFile(context);
   const inbound = findInboundLeg(config, file.channelId);
   const { route, leg } = inbound;
   if (file.blob === undefined) {
@@ -100,13 +103,17 @@ async function runProcess(
     throw new SpurError('CONFIG_INVALID', 'The inbound leg names no editype and none is detected');
   }
 
+  const fields = { editype, routeId: route.id };
+  if (chunk === undefined) {
+    const chunks = planChunks(bytes, editype);
+    // The receive stage's fan-out again: the sweep, a retry or a reprocess sent the root's job.
+    if (chunks.length > 1) return { ...fanOutChunks({ ...file, ...fields }, chunks), fields };
+  }
+
   const plan = planFile(
     {
       bytes,
-      chunk: job.chunk && {
-        start: job.chunk.offset,
-        end: job.chunk.offset + job.chunk.length,
-      },
+      chunk: chunk && { start: chunk.offset, end: chunk.offset + chunk.length },
       leg,
       config,
       grammars: new GrammarLookup(config),
@@ -114,8 +121,7 @@ async function runProcess(
     },
     editype,
   );
-  const fields = { editype, routeId: route.id };
-  const objectKey = `${processPrefix(file)}/${job.chunk?.index ?? 0}`;
+  const objectKey = `${processPrefix(file)}/${chunk?.index ?? 0}`;
   if ('issues' in plan) {
     const issues = new IssueObject(objectKey, file.id);
     const settle = issues.add(artifact.id, issueError(plan.issues) as IssueError);
@@ -219,11 +225,10 @@ function planFile(input: PlanInput, editype: Editype): ReturnType<typeof planEdi
 }
 
 /**
- * The received file itself. A chunk job names the chunk's own artifact, a child of the file
+ * The received file of a chunk job, which names the chunk's own artifact, a child of the file
  * (Q-259): channel, bytes, envelope and object key come from the file.
  */
 async function rootFile({ artifact, job, adapters }: StageContext): Promise<Artifact> {
-  if (job.chunk === undefined) return artifact;
   const [parentId] = artifact.parentIds;
   const file =
     parentId === undefined ? null : await adapters.tracking.getArtifact(job.tenantId, parentId);

@@ -27,6 +27,35 @@ describe('common inbound settings', () => {
     expect(schema.safeParse({ host: 'h', postAction: 'move', moveTo: 'done' }).success).toBe(true);
   });
 
+  it('REQ-CH-003 Q-254 duplicatePolicy defaults to error and duplicateWindowDays to 30', () => {
+    expect(schema.parse({ host: 'h' })).toMatchObject({
+      duplicatePolicy: 'error',
+      duplicateWindowDays: 30,
+    });
+    // Settings stored before these fields existed, or of a type without them.
+    expect(parseCommonInboundSettings({ host: 'h' })).toMatchObject({
+      duplicatePolicy: 'error',
+      duplicateWindowDays: 30,
+    });
+  });
+
+  it('REQ-CH-003 Q-254 accepts the three policies and whole days from 1 to 365', () => {
+    const valid = (over: object) => schema.safeParse({ host: 'h', ...over }).success;
+    for (const duplicatePolicy of ['skip', 'error', 'allow']) {
+      expect(valid({ duplicatePolicy })).toBe(true);
+    }
+    expect(valid({ duplicatePolicy: 'ignore' })).toBe(false);
+    expect([1, 365].map((duplicateWindowDays) => valid({ duplicateWindowDays }))).toEqual([
+      true,
+      true,
+    ]);
+    expect([0, 1.5, 366].map((duplicateWindowDays) => valid({ duplicateWindowDays }))).toEqual([
+      false,
+      false,
+      false,
+    ]);
+  });
+
   it('REQ-CON-003 parseCommonInboundSettings fails with CONFIG_INVALID', () => {
     expect(() => parseCommonInboundSettings({ maxConcurrency: 99 })).toThrow(SpurError);
     expect(parseCommonInboundSettings({}).postAction).toBe('leave');

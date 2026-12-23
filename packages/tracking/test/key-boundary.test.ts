@@ -1,7 +1,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { keys, parseItemKey } from '../src/keys.ts';
 import { findKeyLiterals } from './key-literals.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -68,5 +70,33 @@ describe('REQ-TRK-001 only packages/tracking builds tracking keys', () => {
       findKeyLiterals(readFileSync(file, 'utf8')).map((p) => `${relative(root, file)}: ${p}`),
     );
     expect(offenders).toEqual([]);
+  });
+});
+
+describe('REQ-TRK-001 CR-029 whole sort keys', () => {
+  it('REQ-TRK-001 CR-029 any non-empty filename, control number or state key parses back (property)', () => {
+    const value = fc
+      .array(fc.oneof(fc.constant('#'), fc.string({ minLength: 1, maxLength: 5 })), {
+        minLength: 1,
+        maxLength: 8,
+      })
+      .map((parts) => parts.join(''));
+    const t = '0190a000-0000-7000-8000-000000000001';
+    const cn = { partnerId: 'p1', standard: 'x12', level: 'group', direction: 'in' };
+    fc.assert(
+      fc.property(value, (v) => {
+        const seen = keys.inboundSeen(t, 'ch', 'ab', v);
+        const number = keys.controlNumber(t, { ...cn, value: v });
+        const state = keys.stateEntry(t, 'ns', v);
+        expect(parseItemKey(seen)).toMatchObject({ type: 'inboundSeen', filename: v });
+        expect(parseItemKey(number)).toMatchObject({ type: 'controlNumber', value: v });
+        expect(parseItemKey(state)).toMatchObject({ type: 'stateEntry', key: v });
+        expect([seen.PK, number.PK, state.PK]).toEqual([
+          keys.inboundSeen(t, 'ch', 'ab', 'x').PK,
+          keys.controlNumber(t, { ...cn, value: 'x' }).PK,
+          keys.stateEntry(t, 'ns', 'x').PK,
+        ]);
+      }),
+    );
   });
 });

@@ -122,14 +122,14 @@ class TranslateStep implements DocumentStep {
       artifactId: artifact.id,
       config: stage.config,
       tracking: this.#reads,
-      // SPEC-Q-269: the time the file was received. A re-run must give the same bytes (Q-257).
+      // SPEC-Q-270: the time the file was received. A re-run must give the same bytes (Q-257).
       clock: { now: () => new Date(file.createdAt) },
       logger: stage.log,
     });
   }
 
   /**
-   * SPEC-Q-269: the sandbox or a store failed, not the mapping. The other documents still run. Then
+   * SPEC-Q-270: the sandbox or a store failed, not the mapping. The other documents still run. Then
    * a retryable error fails the job, so the queue delivers it again; on the last attempt only this
    * document ends in `error`.
    */
@@ -326,7 +326,7 @@ function scriptInput(document: ParsedDocument, index: SnapshotIndex): ScriptInpu
   };
 }
 
-/** SPEC-Q-269: `ctx.partners` is never null, so an unknown partner has an empty code and name. */
+/** SPEC-Q-270: `ctx.partners` is never null, so an unknown partner has an empty code and name. */
 function partnerInfo(index: SnapshotIndex, id: string | undefined): ScriptPartnerInfo {
   const partner = id === undefined ? undefined : index.partnersById.get(id);
   if (partner === undefined) return { code: '', name: '', attributes: {} };

@@ -1,7 +1,7 @@
 // Shared by the parse tests: a memory world whose snapshot has the sample grammars, partners and
 // one inbound leg, and helpers to receive a file, run the process job and read what it left.
 import { readFileSync } from 'node:fs';
-import { type JobChunk, newId } from '@spur/domain';
+import { childId, type JobChunk, newId } from '@spur/domain';
 import {
   codeListLookup,
   createCodecRegistry,
@@ -216,6 +216,29 @@ export async function documentsOf(world: World, id: string): Promise<Artifact[]>
 export async function parseFile(world: World, input: string | Uint8Array) {
   const { id } = await receive(world, input);
   const failed = await processFile(world, id);
+  return { failed, file: await artifact(world, id), documents: await documentsOf(world, id) };
+}
+
+/**
+ * Like `parseFile`, for a file over the chunk limits: one chunk job reads all of it, where the
+ * root's own job would cut the file. Returns the chunk's artifact as `file`.
+ */
+export async function parseAsOneChunk(world: World, input: string | Uint8Array) {
+  const root = await receive(world, input);
+  const chunk = { index: 0, offset: 0, length: bytesOf(input).length };
+  const id = childId(root.id, 'received', chunk.index);
+  const { offset, length } = chunk;
+  await world.adapters.tracking.writeChildren(TENANT, root.id, [
+    {
+      id,
+      kind: 'file',
+      direction: 'in',
+      stage: 'received',
+      runId: RUN,
+      blob: { key: root.blob?.key as string, offset, length },
+    },
+  ]);
+  const failed = await processFile(world, id, { chunk });
   return { failed, file: await artifact(world, id), documents: await documentsOf(world, id) };
 }
 
