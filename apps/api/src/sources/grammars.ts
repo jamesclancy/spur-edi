@@ -240,9 +240,10 @@ export function databaseGrammarsSource(
           const identity = {
             editype: input.editype,
             messageType: input.messageType,
-            version:
-              existing?.version ??
-              (await grammars.maxVersion(tx, input.editype, input.messageType)) + 1,
+            version: nextDraftVersion(
+              existing?.version ?? null,
+              await grammars.maxVersion(tx, input.editype, input.messageType),
+            ),
           };
           const body = storedBody(input.body, identity, base);
           try {
@@ -271,7 +272,13 @@ export function databaseGrammarsSource(
           }
           try {
             if (existing === null) await grammars.insert(tx, row);
-            else await grammars.updateDraft(tx, row.id, { ...row, body });
+            else
+              await grammars.updateDraft(tx, row.id, {
+                version: row.version,
+                extendsId: row.extendsId,
+                body,
+                checksum: row.checksum,
+              });
           } catch (error) {
             if (!isUniqueViolation(error)) throw error;
             refuse(
@@ -306,18 +313,36 @@ export function databaseGrammarsSource(
               'Only a draft can be published; published grammars are immutable',
             );
           }
+          let base: GrammarRow | null = null;
           if (row.extendsId !== null) {
-            const [base] = await grammars.getMany(tx, [row.extendsId]);
+            base = (await grammars.getMany(tx, [row.extendsId]))[0] ?? null;
             if (base?.status !== 'published') {
               refuse(['id'], 'CONFIG_INVALID', 'Publish the base grammar first');
             }
           }
-          if ((await grammars.maxVersion(tx, row.editype, row.messageType)) !== row.version) {
-            refuse(['id'], 'CONFLICT', 'A later version of this message type exists');
-          }
           const before = toGrammarRec(row);
+          // SPEC-Q-245: a later version (a newer shared pack) that appeared after the draft was
+          // made renumbers the draft above it, so the draft is never stranded. The stored body
+          // is rewritten with the identity it is published under.
+          const version = nextDraftVersion(
+            row.version,
+            await grammars.maxVersion(tx, row.editype, row.messageType),
+          );
+          const body = storedBody(row.body as Record<string, unknown>, { ...row, version }, base);
+          const checksum = sha256Hex(canonicalJson(body));
+          if (version !== row.version || checksum !== row.checksum) {
+            await grammars.updateDraft(tx, id, {
+              version,
+              extendsId: row.extendsId,
+              body,
+              checksum,
+            });
+          }
           await grammars.publish(tx, id);
-          const published: GrammarRec = { ...before, status: 'published' };
+          const published: GrammarRec = {
+            ...toGrammarRec({ ...row, version, body, checksum }),
+            status: 'published',
+          };
           await compileOrRefuse(deps.publisher, tx, tenant, ['id']);
           await record(grammarAudit('publishGrammar', before, published), tx);
           return published;
@@ -335,7 +360,14 @@ export function databaseGrammarsSource(
         return { rows: await chain(tx, row), codeLists: await deps.codeLists(tx) };
       });
       if (loaded === null) return null;
-      const bytes = await readBlob(deps.blobs, uploadKey, SAMPLE_MAX_BYTES);
+      let bytes: Uint8Array | null;
+      try {
+        bytes = await readBlob(deps.blobs, uploadKey, SAMPLE_MAX_BYTES);
+      } catch (error) {
+        // ParseResult has no user errors: a sample not uploaded yet is an issue of the result.
+        if (!isSpurError(error) || error.code !== 'NOT_FOUND') throw error;
+        return failedParse('UPLOAD_NOT_FOUND', 'Nothing was uploaded to this key');
+      }
       if (bytes === null) {
         return failedParse(
           'SAMPLE_TOO_LARGE',
@@ -352,12 +384,13 @@ export function databaseGrammarsSource(
       }
       const validateFields = createFieldValidator({ codeLists: codeListLookup(loaded.codeLists) });
       const options = { registry: createCodecRegistry(), validateFields };
-      // SPEC-Q-245: a grammar whose structure starts at its document start (UNH, ST) describes
-      // one document, and the sample is split into documents; one whose structure holds the
-      // envelope too (the X12 sample pack) is parsed whole, as one document.
+      // SPEC-Q-245 SPEC-Q-249: the sample is split into documents at `documentStart` only when
+      // that record is a top-level record of the structure (UNH in the EDIFACT packs); a grammar
+      // whose structure holds the envelope too (the X12 sample pack: ST inside ISA and GS) is
+      // parsed whole, as one document. The test bench applies the same rule.
       const start = grammar.grammar.envelope?.documentStart;
       const parsed =
-        start === undefined || firstRecord(grammar.grammar.structure) === start
+        start === undefined || isTopLevelRecord(grammar.grammar.structure, start)
           ? parseDocuments(bytes, grammar, options)
           : (({ tree, issues }) => ({ trees: [tree], issues }))(
               parseDocument(bytes, grammar, options),
@@ -365,21 +398,36 @@ export function databaseGrammarsSource(
       // SPEC-Q-245: as in the test bench (Q-242), a code list the tenant does not have is not
       // checked; the grammar names lists (`edifact_1001`) a tenant rarely loads.
       const issues = parsed.issues.filter((i) => i.kind !== 'codeList.missing').map(issueShape);
+      const trees = parsed.trees.filter((t) => t !== null && t !== undefined);
+      // `ok` means at least one document parsed (REQ-GRM-004): an empty sample, or one with no
+      // document in it, is not valid.
+      if (trees.length === 0 || bytes.byteLength === 0) {
+        issues.push(
+          failedParse('NO_DOCUMENT', 'The sample holds no document')
+            .issues[0] as ValidationIssueShape,
+        );
+      }
       return {
         ok: !issues.some((i) => i.severity === 'error'),
-        documents: parsed.trees.length,
-        tree: parsed.trees[0] ?? null,
+        documents: bytes.byteLength === 0 ? 0 : trees.length,
+        tree: bytes.byteLength === 0 ? null : (trees[0] ?? null),
         issues,
       };
     },
   };
 }
 
-/** The id of the first record a structure can start with. */
-function firstRecord(nodes: readonly StructureNode[] | undefined): string | undefined {
-  const node = nodes?.[0];
-  if (node === undefined) return undefined;
-  return node.record ?? firstRecord(node.children);
+/**
+ * A draft's version (SPEC-Q-245): a new draft is the highest version plus one; an existing draft
+ * keeps its number unless a later version has appeared since, and then moves above it.
+ */
+export function nextDraftVersion(current: number | null, maxVersion: number): number {
+  return current !== null && current >= maxVersion ? current : maxVersion + 1;
+}
+
+/** True when `record` is a record node at the top level of the structure. */
+function isTopLevelRecord(nodes: readonly StructureNode[] | undefined, record: string): boolean {
+  return (nodes ?? []).some((n) => n.record === record);
 }
 
 function failedParse(code: string, message: string): ParseResultShape {

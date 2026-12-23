@@ -12,7 +12,7 @@ import { SpurError } from '@spur/domain';
 import { parseGrammar } from '@spur/grammar';
 import type { AuditEntry } from '@spur/graphql';
 import { describe, expect, it } from 'vitest';
-import { databaseCodeListsSource } from '../src/sources/code-lists.ts';
+import { databaseCodeListsSource, tenantCodeLists } from '../src/sources/code-lists.ts';
 import { type ConfigPublisher, isUniqueViolation, readBlob } from '../src/sources/config-shared.ts';
 import { databaseGrammarsSource, storedBody } from '../src/sources/grammars.ts';
 import { clock, T } from './fakes.ts';
@@ -301,10 +301,46 @@ describe('WP-503 grammars source', () => {
       version: 5,
       status: 'published',
     });
-    expect(await source.publish(base.ok.id, record)).toMatchObject({
-      errors: [{ message: 'A later version of this message type exists' }],
-    });
     expect(calls.publish).toBe(1);
+  });
+
+  it('Q-245 a draft overtaken by a later version is renumbered on save and on publish', async () => {
+    const { source, record, rows, audits } = grammarsSetup();
+    const draft = await source.saveDraft(
+      { editype: 'json', messageType: 'r', extendsId: SHARED, body: overlay },
+      record,
+    );
+    if (!('ok' in draft)) throw new Error('not saved');
+    expect(draft.ok.version).toBe(1);
+    // A newer version of the same message type appears (a shared pack loaded by the owner).
+    const later = (version: number) =>
+      rows.push({
+        ...(rows.find((r) => r.id === draft.ok.id) as GrammarRow),
+        id: `later-${version}`,
+        tenantId: null,
+        version,
+        status: 'published',
+      });
+    later(3);
+    const saved = await source.saveDraft(
+      { id: draft.ok.id, editype: 'json', messageType: 'r', extendsId: SHARED, body: overlay },
+      record,
+    );
+    expect(saved).toMatchObject({ ok: { version: 4, body: { version: 4 } } });
+    later(7);
+    const published = await source.publish(draft.ok.id, record);
+    expect(published).toMatchObject({
+      ok: { status: 'published', version: 8, body: { version: 8 } },
+    });
+    expect(rows.find((r) => r.id === draft.ok.id)).toMatchObject({
+      version: 8,
+      status: 'published',
+    });
+    expect(audits.at(-1)).toMatchObject({
+      action: 'publishGrammar',
+      before: { version: 4 },
+      after: { version: 8 },
+    });
   });
 
   it('REQ-ARC-006 a publish that would not compile is refused with a user error', async () => {
@@ -358,6 +394,64 @@ describe('WP-503 grammars source', () => {
       issues: [{ code: 'GRAMMAR_INVALID' }],
     });
   });
+
+  it('REQ-GRM-004 parseSample: a key with nothing uploaded and an empty sample are issues, not ok', async () => {
+    const { source, blobs } = grammarsSetup();
+    expect(await source.parseSample(SHARED, 'never-uploaded')).toEqual({
+      ok: false,
+      documents: 0,
+      tree: null,
+      issues: [expect.objectContaining({ code: 'UPLOAD_NOT_FOUND', severity: 'error' })],
+    });
+    await blobs.put('empty', new Uint8Array(0), {
+      tenantId: T.acme,
+      artifactId: 'e',
+      contentType: 'x',
+    });
+    expect(await source.parseSample(SHARED, 'empty')).toMatchObject({
+      ok: false,
+      documents: 0,
+      tree: null,
+      issues: expect.arrayContaining([expect.objectContaining({ code: 'NO_DOCUMENT' })]),
+    });
+  });
+});
+
+describe('WP-503 REQ-API-007 sample code lists', () => {
+  it('REQ-API-007 tenantCodeLists reads every list and all their entries in two queries', async () => {
+    const lists = ['A', 'B', 'C'].map(
+      (code, i) =>
+        ({
+          id: `l${i}`,
+          tenantId: T.acme,
+          code,
+          name: code,
+          columns: ['v'],
+          updatedAt: new Date(),
+        }) as CodeListRow,
+    );
+    const calls = { list: 0, entriesOfLists: 0 };
+    const read = tenantCodeLists({
+      list: async () => {
+        calls.list += 1;
+        return lists;
+      },
+      entriesOfLists: async (_tx, ids) => {
+        calls.entriesOfLists += 1;
+        expect(ids).toEqual(['l0', 'l1', 'l2']);
+        return [
+          { listId: 'l0', key: 'X', values: { v: '1' } },
+          { listId: 'l2', key: 'Y', values: { v: '2' } },
+        ];
+      },
+    });
+    expect(await read({} as never)).toEqual([
+      { code: 'A', entries: { X: { v: '1' } } },
+      { code: 'B', entries: {} },
+      { code: 'C', entries: { Y: { v: '2' } } },
+    ]);
+    expect(calls).toEqual({ list: 1, entriesOfLists: 1 });
+  });
 });
 
 function codeListsRepo(
@@ -379,6 +473,12 @@ function codeListsRepo(
     },
     entries: async (_tx, id, search) =>
       (entries.get(id) ?? []).filter((e) => search === undefined || e.key.includes(search)),
+    entriesOfLists: async (_tx, ids, search) =>
+      ids.flatMap((listId) =>
+        (entries.get(listId) ?? [])
+          .filter((e) => search === undefined || e.key.includes(search))
+          .map((e) => ({ listId, ...e })),
+      ),
     replaceEntries: async (_tx, _t, id, rows) => {
       entries.set(id, [...rows]);
     },
@@ -425,8 +525,10 @@ describe('WP-503 code lists source', () => {
     if (!('ok' in created)) throw new Error('not created');
     expect(await source.list()).toHaveLength(1);
     expect(await source.getCodeLists([created.ok.id, 'x'])).toEqual([expect.any(Object), null]);
-    expect(await source.entries(created.ok.id, null)).toEqual([{ key: 'A', values: { v: '1' } }]);
-    expect(await source.entries('missing', null)).toEqual([]);
+    expect((await source.entriesOfLists([created.ok.id], null))[0]).toEqual([
+      { key: 'A', values: { v: '1' } },
+    ]);
+    expect((await source.entriesOfLists(['missing'], null))[0]).toEqual([]);
     expect(
       await source.upsert(
         { id: created.ok.id, code: 'UOM', name: 'U2', columns: ['v', 'w'] },
@@ -435,7 +537,7 @@ describe('WP-503 code lists source', () => {
     ).toMatchObject({
       ok: { name: 'U2', columns: ['v', 'w'] },
     });
-    expect(await source.entries(created.ok.id, 'A')).toHaveLength(1);
+    expect((await source.entriesOfLists([created.ok.id], 'A'))[0]).toHaveLength(1);
     expect(audits.map((a) => a.action)).toEqual(['upsertCodeList', 'upsertCodeList']);
     expect(audits[1]?.before).toMatchObject({ name: 'Units', entries: [{ key: 'A' }] });
     expect(calls).toEqual({ compile: 2, publish: 2 });
@@ -492,11 +594,14 @@ describe('WP-503 code lists source', () => {
 
     await stage('merge', 'k,v\nB,2\n');
     expect(await source.importCsv(id, 'merge', 'merge', record)).toMatchObject({ ok: { id } });
-    expect((await source.entries(id, null)).map((e) => e.key)).toEqual(['A', 'B']);
+    expect(((await source.entriesOfLists([id], null))[0] ?? []).map((e) => e.key)).toEqual([
+      'A',
+      'B',
+    ]);
     expect(audits.at(-1)?.after).toMatchObject({ entryCount: 2, mode: 'merge', rows: 1 });
     await stage('replace', 'k,v\nC,3\n');
     await source.importCsv(id, 'replace', 'replace', record);
-    expect((await source.entries(id, null)).map((e) => e.key)).toEqual(['C']);
+    expect(((await source.entriesOfLists([id], null))[0] ?? []).map((e) => e.key)).toEqual(['C']);
     expect(calls.publish).toBe(3);
   });
 

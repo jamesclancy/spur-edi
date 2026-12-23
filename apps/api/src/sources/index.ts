@@ -13,7 +13,7 @@ import type { BlobStore, Clock, ConfigSnapshots, ScriptRuntime, TrackingStore } 
 import { createQuickJsRuntime } from '@spur/script-runtime';
 import { databaseAdminSource } from './admin.ts';
 import { databaseBundlesSource } from './bundles.ts';
-import { databaseCodeListsSource } from './code-lists.ts';
+import { databaseCodeListsSource, tenantCodeLists } from './code-lists.ts';
 import { configPublisher } from './config-shared.ts';
 import { trackingCountersSource } from './counters.ts';
 import { databaseGrammarsSource } from './grammars.ts';
@@ -68,15 +68,7 @@ export function realSources(deps: {
     ...configArea,
     grammars: grammarsRepo,
     // Field rules of a sample are checked against the tenant's code lists (REQ-CL-002).
-    codeLists: async (tx: Parameters<typeof codeListsRepo.list>[0]) =>
-      Promise.all(
-        (await codeListsRepo.list(tx)).map(async (l) => ({
-          code: l.code,
-          entries: Object.fromEntries(
-            (await codeListsRepo.entries(tx, l.id)).map((e) => [e.key, e.values]),
-          ),
-        })),
-      ),
+    codeLists: tenantCodeLists(codeListsRepo),
   };
   return (principal) => ({
     admin: databaseAdminSource(repos, principal.tenantId, deps.clock),
