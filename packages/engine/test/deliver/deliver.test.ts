@@ -436,27 +436,49 @@ describe('backoff', () => {
 describe('acknowledgement', () => {
   const sentAt = Date.parse('2026-12-23T10:00:00.000Z');
   const due = (minutes: number): string => new Date(sentAt + minutes * 60_000).toISOString();
+  const always = { kind: 'x12-997' as const, when: 'always' as const };
 
   it.each([
-    ['the partner SLA', 120, 45, 120],
-    ['the tenant default', 0, 45, 45],
-    ['24 hours', 0, undefined, 1440],
-  ])('REQ-ACK-004 AC5 is due after %s', async (_name, sla, tenantDefault, minutes) => {
-    const world = await deliverWorld({ type: 'scripted' }, [partner({ ackSlaMinutes: sla })]);
-    world.deps.tenantAckSlaMinutes = async () => tenantDefault;
+    ['the X12 file', { editype: 'x12' as const, messageType: '850' }],
+    ['the EDIFACT file', { editype: 'edifact' as const, messageType: 'ORDERS' }],
+  ])('REQ-ACK-004 CR-032 a partner that acknowledges our files expects %s', async (_n, over) => {
+    const attributes = { acknowledgesOurFiles: true };
+    const world = await deliverWorld({ type: 'scripted' }, [partner({ attributes })]);
+    scripted(world, () => undefined);
+    await enveloped(world, over);
+    await pump(world);
+    expect(await file(world)).toMatchObject({ ackState: 'expected', ackDueAt: due(120) });
+  });
+
+  it('REQ-ACK-004 CR-032 the due time uses the snapshot deadline', async () => {
+    const attributes = { acknowledgesOurFiles: true };
+    const world = await deliverWorld({ type: 'scripted' }, [
+      partner({ attributes, ackSlaMinutes: 45 }),
+    ]);
     scripted(world, () => undefined);
     await enveloped(world);
     await pump(world);
-    expect(await file(world)).toMatchObject({ ackState: 'expected', ackDueAt: due(minutes) });
+    expect(await file(world)).toMatchObject({ ackState: 'expected', ackDueAt: due(45) });
   });
 
   it.each([
-    ['another editype', { editype: 'edifact' as const }, 'always' as const],
-    ['a 997 itself', { messageType: '997' }, 'always' as const],
-    ['a partner that never acknowledges', {}, 'never' as const],
-    ['a partner that acknowledges errors only', {}, 'on-error' as const],
-  ])('REQ-ACK-004 nothing is expected for %s', async (_name, over, when) => {
-    const attributes = { acknowledgement: { kind: 'x12-997' as const, when } };
+    ['a partner without the setting', {}, {}],
+    ['a partner with only acknowledgement always', { acknowledgement: always }, {}],
+    [
+      'a partner with the setting off',
+      { acknowledgesOurFiles: false, acknowledgement: always },
+      {},
+    ],
+    ['a CSV file', { acknowledgesOurFiles: true }, { editype: 'csv' as const, messageType: 'po' }],
+    ['a 997', { acknowledgesOurFiles: true }, { messageType: '997' }],
+    ['a 999', { acknowledgesOurFiles: true }, { messageType: '999' }],
+    ['a TA1', { acknowledgesOurFiles: true }, { messageType: 'TA1' }],
+    [
+      'a CONTRL',
+      { acknowledgesOurFiles: true },
+      { editype: 'edifact' as const, messageType: 'CONTRL' },
+    ],
+  ])('REQ-ACK-002 REQ-ACK-004 CR-032 nothing is expected for %s', async (_n, attributes, over) => {
     const world = await deliverWorld({ type: 'scripted' }, [partner({ attributes })]);
     scripted(world, () => undefined);
     await enveloped(world, over);
