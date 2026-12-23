@@ -10,7 +10,7 @@ Routes with polling inbound channels run on their cron. A schedule per channel (
 - `packages/channels` `pollChannel(channel, deps)` with the sink and a run id (Q-051), channel lease and state (`createChannelStateStore`, Q-049), health and `ChannelPollFailures` (REQ-CH-011).
 - `ScheduleStore.upsert/remove`; `CompiledChannel.scheduleCron`, `timezone`.
 - `packages/tracking` write meter (`write-meter.ts`) for REQ-TRK-002.
-- Q-256: the ingest job's `artifactId` and how a poll fans out. Conservative reading: one ingest job per channel poll, named by the channel id as `artifactId`; `pollChannel` handles the files of that poll with the channel's `maxConcurrency`. Mark the code `// SPEC-Q-256`.
+- Q-256 (decided 2026-12-23): one ingest job per channel poll, with the channel id as `artifactId`, guarded by the channel's poller lease (Q-049); `pollChannel` receives that poll's files in-process with the channel's `maxConcurrency`. The job message schema does not change.
 - Q-098 (SFTP connection reuse, still pending): no behaviour here depends on it.
 
 ## Deliverables

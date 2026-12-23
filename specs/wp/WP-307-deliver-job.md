@@ -34,7 +34,7 @@ This package is on the end-to-end path and can be built in parallel with parse, 
 - Unit tests in `packages/engine/test/deliver/` with the memory adapter set, the `localdir` adapter on a temp folder, a fake failing adapter, and the AS2 local stub.
 
 ## Out of scope
-- Filename hook scripts (REQ-CH-001 "or a hook script", REQ-SCR-012): blocked on the `defineHook` CR (Q-232, Q-255).
+- Filename hook scripts (REQ-CH-001 "or a hook script", REQ-SCR-012): CR-030 (`defineHook`, Q-232, Q-255) is proposed. A hook work package follows once it is approved, after the end-to-end path works.
 - Resend runs (WP-309). Acknowledgement matching (WP-308b).
 
 ## Size

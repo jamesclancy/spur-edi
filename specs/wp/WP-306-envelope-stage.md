@@ -41,7 +41,7 @@ This package is on the end-to-end path. Merge policies `per-run` and `window` an
 
 ## Out of scope
 - `per-run` and `window` merge policies, merge batches and the flush job (WP-306b).
-- Envelope field override hooks (REQ-SCR-012; blocked on Q-232, Q-255).
+- Envelope field override hooks (REQ-SCR-012): CR-030 (`defineHook`, Q-232, Q-255) is proposed. A hook work package follows once it is approved, after the end-to-end path works.
 - Acknowledgement documents (WP-308). Delivery (WP-307).
 
 ## Size

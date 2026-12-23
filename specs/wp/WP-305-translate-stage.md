@@ -51,7 +51,7 @@ This package is on the end-to-end path. Chaining (`ctx.chain`) is WP-305b.
 
 ## Out of scope
 - `ctx.chain` and chained translation (WP-305b). Envelope and serialization (WP-306).
-- Hook scripts (REQ-SCR-012): blocked on the `defineHook` CR (Q-232, Q-255).
+- Hook scripts (REQ-SCR-012): CR-030 (`defineHook`, Q-232, Q-255) is proposed. A hook work package follows once it is approved, after the end-to-end path works.
 - Per-tenant script limits: the spec gives a tenant maximum (256 MB) but no setting; defaults only.
 
 ## Size
