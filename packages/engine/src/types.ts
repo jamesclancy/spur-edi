@@ -57,6 +57,14 @@ export interface ChildWrite {
   artifacts: NewArtifact[];
 }
 
+/** A new child that has already failed. */
+export interface ChildError {
+  artifactId: string;
+  /** The stage the child is created at. */
+  stage: Stage;
+  error: ArtifactError;
+}
+
 /** One document's buffered counters and state writes, committed in one transaction. */
 export interface DocumentSideEffects {
   /** Defaults to the leased artifact. */
@@ -83,6 +91,8 @@ export interface StageOutcome {
   payloads?: PayloadWrite[];
   /** Written in order, so list a child before its own children. */
   children?: ChildWrite[];
+  /** Children of this outcome to put in `error`, each with an `error` event. */
+  childErrors?: ChildError[];
   sideEffects?: DocumentSideEffects[];
   jobs?: NextJob[];
   /** Appended after the flip, so a re-run never repeats them. */

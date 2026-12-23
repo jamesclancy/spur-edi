@@ -887,6 +887,9 @@ importers:
       '@spur/edi-core':
         specifier: workspace:*
         version: link:../edi-core
+      '@spur/grammar':
+        specifier: workspace:*
+        version: link:../grammar
       '@spur/ports':
         specifier: workspace:*
         version: link:../ports
@@ -897,6 +900,12 @@ importers:
       '@spur/adapters-local':
         specifier: workspace:*
         version: link:../adapters-local
+      '@spur/script-runtime':
+        specifier: workspace:*
+        version: link:../script-runtime
+      '@spur/test-fixtures':
+        specifier: workspace:*
+        version: link:../test-fixtures
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
