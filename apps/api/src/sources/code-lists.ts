@@ -24,6 +24,7 @@ import {
   refusable,
   tenantOf,
 } from './config-shared.ts';
+import type { SampleCodeList } from './grammars.ts';
 
 /** Largest CSV `importCodeListCsv` reads (SPEC-Q-245). */
 export const CODE_LIST_CSV_MAX_BYTES = 10 * 1024 * 1024;
@@ -134,10 +135,18 @@ export function databaseCodeListsSource(
         return ids.map((id) => found.get(id) ?? null);
       }),
     list: () => inTenant(async (tx) => (await codeLists.list(tx)).map(toRec)),
-    entries: (listId, search) =>
+    // One query for every list (REQ-API-007); row-level security hides other tenants' entries.
+    entriesOfLists: (listIds, search) =>
       inTenant(async (tx) => {
-        if ((await codeLists.getMany(tx, [listId])).length === 0) return [];
-        return codeLists.entries(tx, listId, search ?? undefined);
+        const byList = new Map<string, CodeListEntryRow[]>();
+        for (const { listId, ...entry } of await codeLists.entriesOfLists(
+          tx,
+          listIds,
+          search ?? undefined,
+        )) {
+          byList.set(listId, [...(byList.get(listId) ?? []), entry]);
+        }
+        return listIds.map((id) => byList.get(id) ?? []);
       }),
 
     async upsert(input, record) {
@@ -260,5 +269,26 @@ export function databaseCodeListsSource(
       if ('ok' in result) await deps.publisher.publish(tenant);
       return result;
     },
+  };
+}
+
+/**
+ * Every code list of the tenant with its entries by key, for checking a sample's fields
+ * (REQ-CL-002): two queries whatever the number of lists (REQ-API-007).
+ */
+export function tenantCodeLists(
+  repo: Pick<CodeListsRepository, 'list' | 'entriesOfLists'>,
+): (tx: TenantTx) => Promise<SampleCodeList[]> {
+  return async (tx) => {
+    const lists = await repo.list(tx);
+    const entries = new Map<string, Record<string, unknown>>(lists.map((l) => [l.id, {}]));
+    for (const e of await repo.entriesOfLists(
+      tx,
+      lists.map((l) => l.id),
+    )) {
+      const of = entries.get(e.listId);
+      if (of !== undefined) of[e.key] = e.values;
+    }
+    return lists.map((l) => ({ code: l.code, entries: entries.get(l.id) ?? {} }));
   };
 }

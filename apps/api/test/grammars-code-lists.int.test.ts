@@ -432,6 +432,60 @@ describe('AC3 publishGrammar and immutability', () => {
   });
 });
 
+describe('Q-245 a draft is never stranded by a later version', () => {
+  it('Q-245 a newer shared pack renumbers the draft on save by id and on publish', async () => {
+    const messageType = uniqueType('strand');
+    const draft = await saveDraft({
+      editype: 'JSON',
+      messageType,
+      extendsId: shared.json,
+      body: overlayBody('draft'),
+    });
+    expect(draft.grammar.version).toBe(1);
+    // The owner loads newer shared packs of the same message type (Q-004).
+    const sharedPack = async (version: number) => {
+      const [pack] = await rows(T.acme, sql`select body from grammar where id = ${shared.json}`);
+      await owner.db.insert(grammar).values({
+        id: randomUUID(),
+        tenantId: null,
+        editype: 'json',
+        messageType,
+        version,
+        status: 'published',
+        extendsId: null,
+        body: { ...(pack?.body as Record<string, unknown>), messageType, version },
+        checksum: 'x',
+      });
+    };
+    await sharedPack(4);
+    const saved = await saveDraft({
+      id: draft.grammar.id,
+      editype: 'JSON',
+      messageType,
+      extendsId: shared.json,
+      body: overlayBody('saved again'),
+    });
+    expect(saved.errors).toEqual([]);
+    expect(saved.grammar).toMatchObject({ id: draft.grammar.id, version: 5, status: 'DRAFT' });
+    await sharedPack(9);
+    const published = await gql(yoga, PUBLISH, await as('developer'), { id: draft.grammar.id });
+    expect(published.body.data.publishGrammar.errors).toEqual([]);
+    expect(published.body.data.publishGrammar.grammar).toMatchObject({
+      id: draft.grammar.id,
+      status: 'PUBLISHED',
+      version: 10,
+    });
+    const [row] = await rows(
+      T.acme,
+      sql`select version, body->>'version' as body_version from grammar where id = ${draft.grammar.id}`,
+    );
+    expect(row).toEqual({ version: 10, body_version: '10' });
+    const audit = await lastAudit(T.acme, 'publishGrammar', draft.grammar.id);
+    expect(audit.before).toMatchObject({ version: 5 });
+    expect(audit.after).toMatchObject({ version: 10 });
+  });
+});
+
 describe('AC4 REQ-GRM-004 parseSample', () => {
   for (const e of EDITYPES) {
     it(`REQ-GRM-004 parseSample on a valid ${e.editype} sample returns ok, the document count and a tree`, async () => {
@@ -470,6 +524,36 @@ describe('AC4 REQ-GRM-004 parseSample', () => {
       }
     });
   }
+
+  for (const e of EDITYPES) {
+    it(`REQ-GRM-004 parseSample on an empty ${e.editype} sample is not ok and says no document was found`, async () => {
+      const key = await stage(T.acme, 'sample', '');
+      const r = await gql(yoga, PARSE, await as('developer'), {
+        grammarId: shared[e.editype],
+        uploadKey: key,
+      });
+      expect(r.body.errors).toBeUndefined();
+      expect(r.body.data.parseSample).toMatchObject({ ok: false, documents: 0, tree: null });
+      expect(r.body.data.parseSample.issues).toContainEqual(
+        expect.objectContaining({ code: 'NO_DOCUMENT', severity: 'ERROR' }),
+      );
+    });
+  }
+
+  it('REQ-GRM-004 parseSample on a staging key with nothing uploaded returns an issue, not a GraphQL error', async () => {
+    const key = `t/${T.acme}/uploads/sample/${randomUUID()}`;
+    const r = await gql(yoga, PARSE, await as('developer'), {
+      grammarId: shared.edifact,
+      uploadKey: key,
+    });
+    expect(r.body.errors).toBeUndefined();
+    expect(r.body.data.parseSample).toEqual({
+      ok: false,
+      documents: 0,
+      tree: null,
+      issues: [expect.objectContaining({ code: 'UPLOAD_NOT_FOUND', severity: 'ERROR' })],
+    });
+  });
 
   it('REQ-GRM-004 parseSample applies the overlays of a draft', async () => {
     const draft = await saveDraft({
