@@ -63,6 +63,7 @@ The planner expands each row into `specs/wp/WP-xxx.md` using the template in sec
 | WP-306 | Envelope, merge batches, flush job, control numbers | 305 | `none`, `per-run`, `window` correct under concurrency |
 | WP-307 | Deliver job, backoff, receipts | 301, 401 | Backoff schedule; temp-name upload; ack expectation set |
 | WP-308 | Acknowledgement generation and matching, overdue sweep | 306 | 997, 999, CONTRL generated and matched via GSI1 |
+| WP-317 | Partner acknowledgement settings (CR-032) | 307, 502 | A file expects an acknowledgement only when the partner setting is on; an empty deadline falls back to the tenant default, then 24 hours |
 | WP-309 | Runs and modes: schedule, manual, retry, reprocess, resend | 302 to 308 | Every mode in section 8 |
 | WP-310 | Local runner and `spur run` | 309, 313 | `pnpm dev` processes a dropped file end to end |
 | WP-311 | Housekeeping and sweeps | 309 | Stuck leases, overdue acks, lost sends |
