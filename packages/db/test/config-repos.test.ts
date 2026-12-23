@@ -52,10 +52,20 @@ describe('WP-503 grammars repository', () => {
         checksum: 'c',
       });
       expect(
-        await repo.updateDraft(tx, G, { extendsId: null, body: { a: 1 }, checksum: 'd' }),
+        await repo.updateDraft(tx, G, {
+          version: 2,
+          extendsId: null,
+          body: { a: 1 },
+          checksum: 'd',
+        }),
       ).toBe(true);
       expect(
-        await repo.updateDraft(tx, G, { extendsId: null, body: { a: 1 }, checksum: 'd' }),
+        await repo.updateDraft(tx, G, {
+          version: 2,
+          extendsId: null,
+          body: { a: 1 },
+          checksum: 'd',
+        }),
       ).toBe(false);
       expect(await repo.publish(tx, G)).toBe(true);
       expect(await repo.publish(tx, G)).toBe(false);
@@ -71,7 +81,18 @@ describe('WP-503 code lists repository', () => {
   const listRow = [L, T, 'UOM', 'Units', ['x12'], AT];
 
   it('REQ-CL-001 list, getMany, codeTaken and entries with a search', async () => {
-    const { db, sqlOf } = fakeDb([[listRow], [listRow], [[L]], [], [['KG', { x12: 'KG' }]]]);
+    const L2 = '01940000-0000-7000-8000-000000000a02';
+    const { db, sqlOf } = fakeDb([
+      [listRow],
+      [listRow],
+      [[L]],
+      [],
+      [[L, 'KG', { x12: 'KG' }]],
+      [
+        [L, 'KG', { x12: 'KG' }],
+        [L2, 'EA', { x12: 'EA' }],
+      ],
+    ]);
     const repo = createCodeListsRepository();
     await withTenant(db, T, async (tx) => {
       expect(await repo.list(tx)).toEqual([expect.objectContaining({ id: L, code: 'UOM' })]);
@@ -80,9 +101,17 @@ describe('WP-503 code lists repository', () => {
       expect(await repo.codeTaken(tx, 'UOM', null)).toBe(true);
       expect(await repo.codeTaken(tx, 'UOM', L)).toBe(false);
       expect(await repo.entries(tx, L, 'kg')).toEqual([{ key: 'KG', values: { x12: 'KG' } }]);
+      // REQ-API-007: the entries of several lists come from one query.
+      expect(await repo.entriesOfLists(tx, [L, L2, 'nope'])).toEqual([
+        { listId: L, key: 'KG', values: { x12: 'KG' } },
+        { listId: L2, key: 'EA', values: { x12: 'EA' } },
+      ]);
+      expect(await repo.entriesOfLists(tx, ['nope'])).toEqual([]);
     });
     expect(sqlOf()[3]).toMatch(/"code_list"."id" <> \$2/);
     expect(sqlOf()[4]).toMatch(/"code_list_entry"."values"::text ilike/);
+    expect(sqlOf()[5]).toMatch(/"code_list_entry"."list_id" in \(\$1, \$2\)/);
+    expect(sqlOf()).toHaveLength(6);
   });
 
   it('REQ-CL-001 insert, update, touch, replace and merge entries in chunks', async () => {

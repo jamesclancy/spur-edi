@@ -34,6 +34,15 @@ export interface CodeListsRepository {
   touch(tx: TenantTx, id: string, updatedAt: Date): Promise<void>;
   /** Entries by key; `search` matches part of the key or of any value, case-insensitively. */
   entries(tx: TenantTx, listId: string, search?: string): Promise<CodeListEntryRow[]>;
+  /**
+   * The entries of several lists in one query (REQ-API-007), by list then key; lists that are not
+   * UUIDs or not visible have none.
+   */
+  entriesOfLists(
+    tx: TenantTx,
+    listIds: readonly string[],
+    search?: string,
+  ): Promise<(CodeListEntryRow & { listId: string })[]>;
   /** Deletes every entry of the list and inserts `entries`. */
   replaceEntries(
     tx: TenantTx,
@@ -59,6 +68,35 @@ function chunks<T>(items: readonly T[]): T[][] {
 export function createCodeListsRepository(): CodeListsRepository {
   const rows = (tenantId: string, listId: string, entries: readonly CodeListEntryRow[]) =>
     entries.map((e) => ({ tenantId, listId, key: e.key, values: e.values }));
+  const entriesOfLists: CodeListsRepository['entriesOfLists'] = async (tx, listIds, search) => {
+    const ids = listIds.filter((id) => idSchema.safeParse(id).success);
+    if (ids.length === 0) return [];
+    const term = search?.trim();
+    const found = await tx
+      .select({
+        listId: codeListEntry.listId,
+        key: codeListEntry.key,
+        values: codeListEntry.values,
+      })
+      .from(codeListEntry)
+      .where(
+        and(
+          inArray(codeListEntry.listId, ids),
+          term
+            ? or(
+                ilike(codeListEntry.key, likePattern(term)),
+                ilike(sql`${codeListEntry.values}::text`, likePattern(term)),
+              )
+            : undefined,
+        ),
+      )
+      .orderBy(asc(codeListEntry.listId), asc(codeListEntry.key));
+    return found.map((r) => ({
+      listId: r.listId,
+      key: r.key,
+      values: r.values as Record<string, unknown>,
+    }));
+  };
   return {
     list: (tx) => tx.select().from(codeList).orderBy(asc(codeList.code), asc(codeList.id)),
     async getMany(tx, ids) {
@@ -86,24 +124,12 @@ export function createCodeListsRepository(): CodeListsRepository {
       await tx.update(codeList).set({ updatedAt }).where(eq(codeList.id, id));
     },
     async entries(tx, listId, search) {
-      const term = search?.trim();
-      const found = await tx
-        .select({ key: codeListEntry.key, values: codeListEntry.values })
-        .from(codeListEntry)
-        .where(
-          and(
-            eq(codeListEntry.listId, listId),
-            term
-              ? or(
-                  ilike(codeListEntry.key, likePattern(term)),
-                  ilike(sql`${codeListEntry.values}::text`, likePattern(term)),
-                )
-              : undefined,
-          ),
-        )
-        .orderBy(asc(codeListEntry.key));
-      return found.map((r) => ({ key: r.key, values: r.values as Record<string, unknown> }));
+      return (await entriesOfLists(tx, [listId], search)).map(({ key, values }) => ({
+        key,
+        values,
+      }));
     },
+    entriesOfLists,
     async replaceEntries(tx, tenantId, listId, entries) {
       await tx.delete(codeListEntry).where(eq(codeListEntry.listId, listId));
       for (const part of chunks(rows(tenantId, listId, entries))) {

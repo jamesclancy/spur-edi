@@ -18,6 +18,8 @@ export interface GrammarFilter {
 
 /** The fields a draft save writes; identity and status are fixed when the row is created. */
 export interface GrammarDraftWrite {
+  /** A draft is renumbered when a later version appeared (Q-245). */
+  version: number;
   extendsId: string | null;
   body: Record<string, unknown>;
   checksum: string;
