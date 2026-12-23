@@ -1,8 +1,9 @@
 # @spur/engine
 
 The pipeline engine (spec section 8). Today it holds the job framework every stage runs in, the
-chunk planner, the deliver stage and the translation rule resolver. It uses ports and the channel
-registry of `@spur/channels`: no AWS SDK (REQ-ARC-001).
+chunk planner, the parse step of the process job, the chunk object format, the deliver stage and the
+translation rule resolver. It uses ports and the channel registry of `@spur/channels`: no AWS SDK
+(REQ-ARC-001).
 
 ## A stage
 
@@ -44,7 +45,7 @@ included: the second is dropped (Q-259, open).
 `commitStage` follows REQ-ENG-005 as amended by Q-257:
 
 1. payload objects;
-2. child items and links;
+2. child items and links, then the `error` of children listed in `childErrors`;
 3. side effects, one transaction per document;
 4. next jobs, in batches of at most 10;
 5. the artifact's flip, conditional on the version the lease returned;
@@ -110,6 +111,9 @@ passes the registered channel types as `EngineDeps.channels`.
 - **State writes.** A re-run after step 3 runs the body against the new state and applies its state
   writes again. So does a retry when a later document's side effects failed. Allocations that did
   commit are safe: a re-run that reads them back gets the same numbers.
+- **Configuration.** A re-run loads the current snapshot. If a grammar changed after a crash between
+  steps 1 and 2, the trees can differ from the stored object, and the new children then point into
+  the old one.
 - **Events.** The framework appends an outcome's events after the flip, so they never repeat, but a
   crash or a failed append at that point loses them. The artifact keeps its status and error. Events
   a body appends itself can repeat.
@@ -132,6 +136,47 @@ Both functions are pure and follow the section 12 scoring table (REQ-PRT-010).
   partner to a group can also create a tie, so check group membership changes too.
 
 Invalid input, including a rule on a group that is not given, throws `CONFIG_INVALID`.
+
+## The process job
+
+`createProcessStage(steps)` serves stage `received` on the `process` queue. It finds the inbound leg
+of the file's channel, takes the editype from the leg or `sniffEditype`, checks the envelope of the
+whole file, and then parses one document at a time, so only one tree is live (Q-218). A document cut
+from an interchange is read behind the interchange's own UNA and UNB, or ISA, because these give the
+separators, charset and decimal mark. A file splits by the rule the mapping test bench uses (Q-249,
+`splitsAtDocumentStart` in edi-core).
+
+- A chunk job names the chunk's artifact (Q-259). Envelope, bytes and object key come from its
+  parent, the file. The documents are children of the chunk artifact.
+- The envelope check tokenizes an outline of the file: each complete document is replaced by an empty
+  one. So the node cap and the codecs' limit of 1,000 issues cannot hide an envelope problem, and
+  errors inside documents cannot fail the file.
+- A broken envelope, an unknown partner and missing configuration fail the file, which then has no
+  documents. Any other error fails its document alone (Q-266, open). Positions in a document's
+  error count from the start of the document.
+- Error details over 4 KB are records in `<chunkNo>.issues-<hash>.cdx`; `details.ref` points there.
+
+A `DocumentStep` runs once per good document in the same pass. It may append output records to
+`context.cdx`. The function it returns gets the final record references and gives what to commit.
+Without steps, documents stay `queued` at stage `parsed`.
+
+## Chunk objects
+
+`t/<tenant>/proc/<yyyy>/<mm>/<dd>/<fileArtifactId>/<chunkNo>.cdx` holds the trees and outputs of one
+job (REQ-BLOB-004, REQ-BLOB-005). The date is the day the file artifact was created. `CdxWriter`
+builds an object, `readCdxRecord` reads one record with one ranged GET, and `readCdxIndex` reads the
+index. Integers are big-endian.
+
+| Bytes | Content |
+| --- | --- |
+| 3 | `CDX` |
+| 1 | Format version, now 1. Another layout takes another version |
+| 4 | Number of records |
+| 25 per record | Kind (1 byte: 0 `tree`, 1 `output`, 2 `issues`), artifact id (16), offset from the start of the object (4), length (4) |
+| rest | The records in index order, each a zstd frame with a checksum, holding UTF-8 JSON |
+
+An object has at most 500 records (Q-265, open) and 16,000,000 bytes, index included. The writer
+refuses more with `FILE_TOO_LARGE`.
 
 ## Logs and metrics
 

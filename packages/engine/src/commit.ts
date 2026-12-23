@@ -3,7 +3,13 @@ import type { Artifact, Job, NewArtifactEvent, QueueName, StageResult } from '@s
 import { sendJobs } from './jobs.ts';
 import { errorFields, type LogSink } from './logging.ts';
 import type { TraceContext } from './trace.ts';
-import type { EngineAdapters, PayloadWrite, StageOutcome, StageRequeue } from './types.ts';
+import type {
+  ChildError,
+  EngineAdapters,
+  PayloadWrite,
+  StageOutcome,
+  StageRequeue,
+} from './types.ts';
 
 export interface CommitInput {
   adapters: EngineAdapters;
@@ -18,8 +24,8 @@ export interface CommitInput {
 
 /**
  * Commits a stage outcome in the REQ-ENG-005 order as amended by Q-257: payload objects, child
- * items and links, side effects, next jobs, then the leased artifact's conditional flip. Every
- * step may be repeated, so a crash anywhere is repaired by running the job again.
+ * items and links, failed children, side effects, next jobs, then the leased artifact's conditional
+ * flip. Every step may be repeated, so a crash anywhere is repaired by running the job again.
  *
  * Events follow the flip: only the run that won the flip appends them, so they never repeat. A
  * crash or a failed append right after the flip loses them; the artifact keeps its status and error.
@@ -30,7 +36,12 @@ export async function commitStage(input: CommitInput, outcome: StageOutcome): Pr
   const result = stageResult(artifact, outcome);
 
   const children = outcome.children ?? [];
-  const owners = new Set([id, ...children.flatMap((c) => c.artifacts.map((a) => a.id))]);
+  // A chunk job's objects carry the id of the file its artifact is a chunk of (Q-259).
+  const owners = new Set([
+    id,
+    ...artifact.parentIds,
+    ...children.flatMap((c) => c.artifacts.map((a) => a.id)),
+  ]);
   for (const payload of outcome.payloads ?? []) {
     await putOnce(adapters, tenantId, payload, owners);
   }
@@ -38,6 +49,11 @@ export async function commitStage(input: CommitInput, outcome: StageOutcome): Pr
     if (artifacts.length > 0) {
       await adapters.tracking.writeChildren(tenantId, parentId ?? id, artifacts);
     }
+  }
+  const childErrors = outcome.childErrors ?? [];
+  for (let start = 0; start < childErrors.length; start += CHILD_ERROR_BATCH) {
+    const batch = childErrors.slice(start, start + CHILD_ERROR_BATCH);
+    await Promise.all(batch.map((child) => failChild(input, child)));
   }
   for (const { artifactId, effects } of outcome.sideEffects ?? []) {
     await adapters.tracking.commitSideEffects(tenantId, artifactId ?? id, effects);
@@ -52,6 +68,40 @@ export async function commitStage(input: CommitInput, outcome: StageOutcome): Pr
   } catch (error) {
     // The stage is committed, so failing the message would repair nothing.
     log.error('stage.events_lost', { ...errorFields(error), count: events.length });
+  }
+}
+
+/** Children put in `error` at the same time. */
+const CHILD_ERROR_BATCH = 25;
+
+/**
+ * Puts a new child in `error`. The port creates artifacts without an error, so the child goes
+ * through a lease like any failed stage. A child an earlier run already settled stays as it is.
+ */
+async function failChild(
+  { adapters: { tracking, clock }, artifact: { tenantId }, log }: CommitInput,
+  { artifactId, stage, error }: ChildError,
+): Promise<void> {
+  // The shortest lease: a run that dies before the next write must not block the re-run.
+  const leased = await tracking.takeLease(tenantId, artifactId, { stage }, 1);
+  if (leased === null) {
+    const found = await tracking.getArtifact(tenantId, artifactId);
+    if (found?.status === 'processing') {
+      throw new SpurError('CONFLICT', 'A failed child is still leased by an earlier run');
+    }
+    return;
+  }
+  await tracking.completeStage(tenantId, artifactId, {
+    status: 'error',
+    expectVersion: leased.version,
+    error,
+  });
+  try {
+    const { code, message } = error;
+    const at = clock.now().toISOString();
+    await tracking.appendEvents(tenantId, artifactId, [{ at, level: 'error', code, message }]);
+  } catch (cause) {
+    log.error('stage.events_lost', { ...errorFields(cause), count: 1 });
   }
 }
 
@@ -105,8 +155,8 @@ function stageEvents(at: string, result: StageResult, outcome: StageOutcome): Ne
 
 /**
  * Writes an object, or keeps the stored one when an earlier run of this job wrote it (Q-257):
- * children may already point into it. Only a key that names an artifact of this commit counts as
- * the job's own; a CONFLICT on any other key is a real one.
+ * children may already point into it. Only a key that names an artifact of this commit, or a parent
+ * of the leased one, counts as the job's own; a CONFLICT on any other key is a real one.
  *
  * SPEC-Q-261: the stored bytes are not compared with the new ones. When a moved counter fails the
  * side effects and the job is retried, the object keeps the old number and the stage still ends `ok`.

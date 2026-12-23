@@ -11,6 +11,7 @@ import type { Artifact, ArtifactError, JobHandler, QueueName, ReceivedJob } from
 import { type CommitInput, commitStage, requeueStage } from './commit.ts';
 import { correlationOf, errorFields, type LogSink, withCorrelation } from './logging.ts';
 import { createMetrics, type Metrics } from './metrics.ts';
+import { MAX_DETAILS_BYTES } from './parse/issues.ts';
 import { childTrace } from './trace.ts';
 import type { EngineDeps, StageDefinition } from './types.ts';
 
@@ -22,9 +23,6 @@ export const LEASE_SECONDS = 300;
  * `maxReceiveCount` of 5, so the artifact is `error` before the message could reach the DLQ.
  */
 export const ATTEMPT_LIMIT = 4;
-
-/** Error details over this size do not go on the item (REQ-TRK-004). */
-const MAX_DETAILS_BYTES = 4096;
 
 /** Whether the transport deletes the message or delivers it again. */
 type Verdict = 'ack' | 'fail';
