@@ -1,9 +1,9 @@
 # @spur/engine
 
 The pipeline engine (spec section 8). Today it holds the job framework every stage runs in, the
-chunk planner, the receive stage, the parse step of the process job, the chunk object format, the deliver stage and the
-translation rule resolver. It uses ports and the channel registry of `@spur/channels`: no AWS SDK
-(REQ-ARC-001).
+chunk planner, the receive stage, the parse, translate and envelope steps of the process job, the chunk object
+format, the deliver stage and the translation rule resolver. It uses ports and the channel registry of
+`@spur/channels`: no AWS SDK (REQ-ARC-001).
 
 ## A stage
 
@@ -42,11 +42,11 @@ dropped. So each chunk of a file has an artifact of its own (Q-259).
 
 ## Commit order
 
-`commitStage` follows REQ-ENG-005 as amended by Q-257:
+`commitStage` follows REQ-ENG-005 as amended by Q-257 and Q-261:
 
-1. payload objects;
-2. child items and links, then the `error` of children listed in `childErrors`;
-3. side effects, one transaction per document;
+1. side effects, one transaction per document;
+2. payload objects;
+3. child items and links, then the `error` or `discarded` of children listed in `childResults`;
 4. next jobs, in batches of at most 10;
 5. the artifact's flip, conditional on the version the lease returned;
 6. events.
@@ -57,14 +57,14 @@ sweep (WP-311) sends the job again and the re-run repeats each step without effe
 A payload key that names an artifact of the commit and already exists counts as written: the stored
 object stays, and so do children that exist. The framework does not compare them with the new ones.
 **So a body must give the same bytes and offsets on every run**, whether the first run crashed or
-failed with a retryable error. If a run dies between steps 1 and 2 and the next one lays its object
+failed with a retryable error. If a run dies between steps 2 and 3 and the next one lays its object
 out differently, the new children point into the old object. Take times from the artifact
 (`createdAt`), not from the clock, when they end up in a payload.
 
-**Do not put a counter value in a payload or a child item yet (Q-261, open).** A body cannot keep the
-rule above with counters: if another artifact moves the counter first, step 3 fails with `CONFLICT`
-after the object is stored, and the retry computes a new number. The old object stays, the new
-number is allocated, and the artifact ends `ok` with the two disagreeing.
+Counter values may go into payloads and child items. If another artifact moves the counter first, step
+1 fails with `CONFLICT` before anything is stored, and the retry computes a new number. After a crash
+the re-run reads its own allocations back and computes the same number. A job that fails for good after
+step 1 has used up its numbers, so a sequence can have gaps (Q-261).
 
 ## Retries
 
@@ -125,18 +125,21 @@ passes the registered channel types as `EngineDeps.channels`.
   `registerAs2Channel` in `withAs2ObjectNames`, or the partner sees the artifact id. MDN events for
   the copy are not matched yet (Q-264, open).
 
-## Known re-run gaps (Q-257, Q-261)
+## Known re-run gaps (Q-257)
 
-- **Counter values in stored output (Q-261).** A retry after a moved counter keeps the object and
-  children with the old number, without an error. It needs only two artifacts using one counter, not
-  a crash. See "Commit order".
 - **Run counts.** `addRunCounts` is a plain add. Counting before the flip can count twice; counting
   after it can lose a count.
-- **State writes.** A re-run after step 3 runs the body against the new state and applies its state
-  writes again. So does a retry when a later document's side effects failed. Allocations that did
-  commit are safe: a re-run that reads them back gets the same numbers.
+- **State writes.** A re-run after step 1 runs the body against the new state and applies its state
+  writes again. So does a retry when a later document's side effects failed. A mapping that skips what
+  its state says it has seen then skips the document. Allocations that did commit are safe: a re-run
+  that reads them back gets the same numbers.
+- **Damaged references (Q-272, open).** If a mapping's output depends on state it also writes, a re-run
+  after step 2 lays the chunk object out differently, but the first object is kept. Children the re-run
+  creates then have wrong offsets, and reading them fails with `Damaged chunk object record`. After a
+  crash between steps 2 and 3 that is every tree and output of the chunk, also those of documents that
+  use no state. The re-run reports nothing and the file ends `ok`.
 - **Configuration.** A re-run loads the current snapshot. If a grammar changed after a crash between
-  steps 1 and 2, the trees can differ from the stored object, and the new children then point into
+  steps 2 and 3, the trees can differ from the stored object, and the new children then point into
   the old one.
 - **Events.** The framework appends an outcome's events after the flip, so they never repeat, but a
   crash or a failed append at that point loses them. The artifact keeps its status and error. Events
@@ -150,11 +153,13 @@ only, and envelope segments outside them belong to no chunk. A document over 4 M
 
 ## Translation rules
 
-Both functions are pure and follow the section 12 scoring table (REQ-PRT-010).
+All functions are pure and follow the section 12 scoring table (REQ-PRT-010).
 
 - `resolveTranslation(input, config)` returns the winning rule with its score and every scored
   candidate, best first. A miss is a result with `errorCode: 'NO_TRANSLATION'`, not an exception. If
   two rules still tie, the result is `errorCode: 'AMBIGUOUS_TRANSLATION'` and no rule fires (Q-262).
+- `createTranslationResolver(config)` validates and indexes the rules once and returns a function
+  that resolves one document. Use it for more than one document of a snapshot.
 - `findAmbiguousRules(rules, groups)` returns each pair of rules that can tie, with an example
   sender and receiver. Pass every active rule and group as they will be after the save. Adding a
   partner to a group can also create a tie, so check group membership changes too.
@@ -180,9 +185,68 @@ separators, charset and decimal mark. A file splits by the rule the mapping test
   error count from the start of the document.
 - Error details over 4 KB are records in `<chunkNo>.issues-<hash>.cdx`; `details.ref` points there.
 
-A `DocumentStep` runs once per good document in the same pass. It may append output records to
-`context.cdx`. The function it returns gets the final record references and gives what to commit.
-Without steps, documents stay `queued` at stage `parsed`.
+A `ProcessStep` starts once per job and gives a `DocumentStep`. Its `run` is called for each good
+document in the same pass and may append output records to `context.cdx`. The function `run` returns
+is called after the last document. It gets the final record references and gives what to commit, or
+throws to fail the job. `close` is always called. `run` also gets the outbound documents the steps
+before it made; on a passthrough route that is the parsed document itself. Without steps, documents stay `queued` at stage
+`parsed`.
+
+## Translate
+
+`createTranslateStep()` resolves the rule of each document, runs its mapping and turns the outputs
+into outbound `document` artifacts at stage `translated`. Their `tree` is an `output` record in the
+job's chunk object. Rules, bundles and partners are indexed once per snapshot version.
+
+| Mapping | Input document | Committed |
+| --- | --- | --- |
+| Ends normally | `ok` | Outputs, then emitted documents, and side effects |
+| `ctx.skip(reason)` | `discarded`, with a `SKIPPED` event | Nothing else |
+| `ctx.fail(code, message)` | `error` `MAPPING_FAILED` with `tenantCode` | Nothing else |
+| Throws or passes a limit, or has over 100 side-effect items | `error` `MAPPING_*` or `FIELD_MISSING` | Nothing else |
+| An output breaks its grammar's field rules | `error` `SERIALIZE_INVALID` with the issues | Nothing else |
+
+- Errors after a mapping was chosen carry `details { mappingId, versionId }`, plus `line` and `column`
+  when known (Q-139), and `output` (from 0) when one output is at fault.
+- The input is created `ok`, without a lease of its own, to stay within the write budget
+  (REQ-TRK-002). Failed and skipped inputs do go through a lease.
+- One sandbox session is opened per job, on the first document that needs it.
+- Side effects are committed after the last document. `JobReads` shows each document the counters and
+  state of the documents before it, so documents of one chunk can share a counter. Jobs that run at
+  the same time and share a counter still conflict; the later one is retried.
+- One document commits at most 100 side-effect items (REQ-ENG-005): one per state key, one per counter
+  call and one per counter. More is `MAPPING_LIMIT` for that document alone (Q-271, open).
+- Store reads time out after 5 seconds (Q-248). A failed read retries the job. On the last attempt
+  only its document ends in `error` (Q-270, open).
+- `ctx.now()` is the time the file was received, so a re-run gives the same bytes (Q-270, open).
+- Outputs that do not fit in the chunk object fail the file with `FILE_TOO_LARGE`.
+- `ctx.chain` fails the document until WP-305b.
+
+## Envelope
+
+`createEnvelopeStep()` follows translate. For each outbound document it takes the first outbound leg by
+`seq` whose filters match (`selectOutboundLeg`). With merge policy `none` it writes one file under
+`t/<tenant>/out/<yyyy>/<mm>/<dd>/<fileArtifactId>`, creates a `file` artifact at `enveloped` and sends
+its deliver job. The document ends `ok`. Documents of a leg that merges stay `queued` at `translated`
+until WP-306b.
+
+| Problem | The document ends in `error` with |
+| --- | --- |
+| No leg matches | `NO_OUTBOUND_LEG` |
+| The writer rejects the tree | `SERIALIZE_INVALID`, with the writer's issues |
+| No profile, an incomplete one, an unknown password reference or an unknown GS01 | `CONFIG_INVALID` |
+| An EDI document without a receiving partner | `PARTNER_UNKNOWN` |
+
+- **Profile.** Key by key, highest first: the receiver's own profile, the profile the leg names, the
+  oldest profile of the editype without a partner (Q-274, open).
+- **Control numbers.** Counters `ctl:x12:isa|gs|st:<partnerId>` and `ctl:edifact:unb|unh:<partnerId>`.
+  The file artifact owns the allocations, so a re-run gets the same numbers. Each document is first
+  written with trial numbers, so a rejected one uses none up. `controlRef` is ISA13 or UNB 0020.
+- **Dates** in the envelope are the time the inbound file was received, in UTC. A re-run must give the
+  same bytes.
+- **Passwords.** The profile holds SecretStore references (Q-199). The entry's `password` field is
+  written to UNB S005 or UNG 0058. Errors name the setting, never the value.
+- **Test flag.** ISA15 follows the document. UNB 0035 is set when the document or the profile says test.
 
 ## Chunk objects
 
@@ -199,8 +263,8 @@ index. Integers are big-endian.
 | 25 per record | Kind (1 byte: 0 `tree`, 1 `output`, 2 `issues`), artifact id (16), offset from the start of the object (4), length (4) |
 | rest | The records in index order, each a zstd frame with a checksum, holding UTF-8 JSON |
 
-An object has at most 500 records (Q-265, open) and 16,000,000 bytes, index included. The writer
-refuses more with `FILE_TOO_LARGE`.
+An object has at most 500 `tree` records and 16,000,000 bytes, index included. `output` records count
+only towards the bytes (Q-265). The writer refuses more with `FILE_TOO_LARGE`.
 
 ## Logs and metrics
 

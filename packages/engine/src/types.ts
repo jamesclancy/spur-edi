@@ -21,7 +21,7 @@ import type { TraceContext } from './trace.ts';
 /** The ports the framework uses. A stage that needs another port widens this list. */
 export type EngineAdapters = Pick<
   AdapterSet,
-  'blobs' | 'queue' | 'tracking' | 'configSnapshots' | 'secrets' | 'clock'
+  'blobs' | 'queue' | 'tracking' | 'configSnapshots' | 'secrets' | 'clock' | 'scripts'
 >;
 
 export interface EngineDeps {
@@ -39,6 +39,8 @@ export interface EngineDeps {
 export interface StageContext {
   readonly job: JobMessage;
   readonly artifact: Artifact;
+  /** The last automatic attempt: a retryable error now ends in `error` instead of a redelivery. */
+  readonly lastAttempt: boolean;
   readonly config: CompiledConfig;
   readonly adapters: EngineAdapters;
   readonly channels: ChannelRegistry;
@@ -64,13 +66,12 @@ export interface ChildWrite {
   artifacts: NewArtifact[];
 }
 
-/** A new child that has already failed. */
-export interface ChildError {
+/** A new child whose stage has already ended in `error` or, through `ctx.skip()`, `discarded`. */
+export type ChildResult = {
   artifactId: string;
   /** The stage the child is created at. */
   stage: Stage;
-  error: ArtifactError;
-}
+} & ({ status: 'error'; error: ArtifactError } | { status: 'discarded'; reason: string });
 
 /** One document's buffered counters and state writes, committed in one transaction. */
 export interface DocumentSideEffects {
@@ -108,8 +109,8 @@ export interface StageOutcome {
   payloads?: PayloadWrite[];
   /** Written in order, so list a child before its own children. */
   children?: ChildWrite[];
-  /** Children of this outcome to put in `error`, each with an `error` event. */
-  childErrors?: ChildError[];
+  /** Children of this outcome to put in `error` or `discarded`, each with an event. */
+  childResults?: ChildResult[];
   sideEffects?: DocumentSideEffects[];
   jobs?: NextJob[];
   /** Appended after the flip, so a re-run never repeats them. */

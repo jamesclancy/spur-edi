@@ -4,6 +4,7 @@ export * from './commit.ts';
 export { as2ObjectKey, withAs2ObjectNames } from './deliver/as2.ts';
 export { BACKOFF_MINUTES } from './deliver/backoff.ts';
 export { deliverStage, SENT_EVENT_CODE } from './deliver/stage.ts';
+export { createEnvelopeStep, selectOutboundLeg } from './envelope/index.ts';
 export * from './handler.ts';
 export * from './jobs.ts';
 export * from './logging.ts';
@@ -17,11 +18,13 @@ export {
   type TieExample,
 } from './rules/ambiguity.ts';
 export {
+  createTranslationResolver,
   resolveTranslation,
   type TranslationCandidate,
   type TranslationInput,
   type TranslationMiss,
   type TranslationResolution,
+  type TranslationResolver,
   type TranslationRuleSource,
   type TranslationTie,
   type TranslationWin,
@@ -29,4 +32,5 @@ export {
 export type { MatchedFilters, RuleFilter, RuleGroup } from './rules/score.ts';
 export * from './sniff.ts';
 export * from './trace.ts';
+export { createTranslateStep, type TranslateOptions } from './translate/index.ts';
 export * from './types.ts';

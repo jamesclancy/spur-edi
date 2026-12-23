@@ -456,7 +456,6 @@ export class ItemTableTrackingStore implements TrackingStore {
         actual: current.version,
       });
     }
-    // SPEC-Q-023: `discarded` from `processing` is outside the section 8 table, so it throws.
     assertTransition(current.status, result.status);
     const { leaseUntil: _lease, error: _error, ...rest } = current;
     const next: Artifact = {
