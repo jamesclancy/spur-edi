@@ -198,6 +198,18 @@ export class MemoryItemTable implements ItemTable {
     return item === undefined ? null : structuredClone(item);
   }
 
+  /** One tick, then a synchronous read of every key: atomic like `transact`. */
+  async transactGet(keys: ItemKey[]): Promise<(Item | null)[]> {
+    await tick();
+    if (keys.length > MAX_TRANSACT_ITEMS) {
+      throw tooManyItems('transaction', keys.length, MAX_TRANSACT_ITEMS);
+    }
+    const records: TrackingChangeRecord[] = [];
+    const items = keys.map((key) => structuredClone(this.#read(key, records) ?? null));
+    this.#emit(records);
+    return items;
+  }
+
   async put(item: Item, condition?: Condition): Promise<void> {
     await tick();
     const key = keyOf(item);

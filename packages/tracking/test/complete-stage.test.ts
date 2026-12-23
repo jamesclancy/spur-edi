@@ -1,6 +1,6 @@
 import type { Status } from '@spur/domain';
 import { expect, it } from 'vitest';
-import type { Item, ItemTable } from '../src/index.ts';
+import type { Item, ItemTable, TransactOp } from '../src/index.ts';
 import { createTrackingStore } from '../src/index.ts';
 
 const T = '01900000-0000-7000-8000-000000000001';
@@ -11,8 +11,9 @@ function oneItemStore() {
   let item: Item | null = null;
   const table = {
     get: async () => item,
-    put: async (next: Item) => {
-      item = next;
+    // The artifact and its run count are written together; only the artifact is kept.
+    transact: async (ops: TransactOp[]) => {
+      for (const op of ops) if ('put' in op) item = op.put;
     },
   } as Partial<ItemTable> as ItemTable;
   return createTrackingStore({ table, clock: { now: () => new Date('2026-12-23T10:00:00Z') } });

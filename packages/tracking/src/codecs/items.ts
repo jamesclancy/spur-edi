@@ -70,6 +70,7 @@ export const newRunSchema = z.object({
   id: idSchema,
   trigger: runTriggerSchema,
   routeId: textSchema.optional(),
+  open: z.boolean().optional(),
   startedAt: isoSchema,
 });
 
@@ -88,6 +89,8 @@ export function encodeRun(run: Run, retention: Retention): Item {
     trigger: run.trigger,
     routeId: run.routeId,
     status: run.status,
+    // Stored only while true, so a sealed run and one that was never open look the same.
+    open: run.open === true ? true : undefined,
     startedAt: run.startedAt,
     endedAt: run.endedAt,
     ttl: ttlAfterDays(run.startedAt, retention.metadataDays),
@@ -98,11 +101,28 @@ export function decodeRun(item: Item): Run {
   return decodeWith(runItemSchema, item, 'run') as Run;
 }
 
-export const runCountsDeltaSchema = z.object({
-  pending: z.number().int().optional(),
+/** Port input: counts of a run that owns no artifacts; `pending` is rejected (CR-031). */
+export const runCountsDeltaSchema = z.strictObject({
   ok: z.number().int().optional(),
   error: z.number().int().optional(),
 });
+
+/** Attributes written with an `ADD` on a shard, so a new shard item is complete. */
+export function runCounterIdentity(
+  tenantId: string,
+  runId: string,
+  shard: number,
+  now: string,
+  retention: Retention,
+): Item {
+  return {
+    type: 'runCounterShard',
+    tenantId,
+    runId,
+    shard,
+    ttl: ttlAfterDays(now, retention.metadataDays),
+  };
+}
 
 const runCounterItemSchema = z.object({
   pending: intSchema.default(0),
