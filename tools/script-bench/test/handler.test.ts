@@ -26,9 +26,10 @@ describe('WP-207 Lambda handler and runner smoke run', () => {
     await expect(handler({ unknown: 1 })).rejects.toThrow();
   });
 
-  it('AC9 a failing child process is reported with its exit code', async () => {
-    await expect(launchChild({ ...TINY, memoryCapMiB: 64, lines: 100_000 })).rejects.toThrow(
-      /measured process failed/,
+  it('Q-229 a child that fails is reported with its exit code', async () => {
+    // The child's own Zod schema refuses 0 lines, so it exits 1 at once, before any measuring.
+    await expect(launchChild({ ...TINY, lines: 0 })).rejects.toThrow(
+      /measured process failed \(exit 1\)/,
     );
-  }, 60_000);
+  });
 });
