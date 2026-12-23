@@ -155,7 +155,7 @@ const partnerInputSchema = z.object({
   name: nameSchema,
   isSelf: optional(z.boolean()),
   active: optional(z.boolean()),
-  // Null goes back to the tenant default (SPEC-Q-268).
+  // CR-032: null clears the deadline (tenant default, then 24 hours); left out keeps it.
   ackSlaMinutes: z.number().int().positive().nullish(),
   attributes: optional(partnerAttributesSchema),
   identifiers: optional(
