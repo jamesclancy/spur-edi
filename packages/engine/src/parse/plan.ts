@@ -58,7 +58,10 @@ export interface PlanInput {
 }
 
 /** Either the documents of the job, or the issues that fail the file. */
-export type FilePlan = { documents: DocumentPlan[] } | { issues: Issue[] };
+export type FilePlan = ({ documents: DocumentPlan[] } | { issues: Issue[] }) & {
+  /** The interchanges of an EDI file, for its acknowledgements. */
+  interchanges?: readonly InterchangeInfo[];
+};
 
 /** Documents of a CSV, fixed, XML or JSON file (REQ-PRT-002: partners fixed on the leg). */
 export function planPlain(input: PlanInput, editype: Exclude<Editype, EdiEditype>): FilePlan {
@@ -82,7 +85,7 @@ export function planEdi(input: PlanInput, editype: EdiEditype): FilePlan {
   const { bytes, chunk, leg, config, grammars, registry } = input;
   const interchanges = registry.get(editype).scanEnvelope?.(bytes) ?? [];
   const issues = fileIssues(bytes, editype, interchanges);
-  if (issues.length > 0) return { issues };
+  if (issues.length > 0) return { issues, interchanges };
 
   const partners = new PartnerLookup(config.partners, editype, leg.unknownPartnerPolicy);
   const grammarOf = (type: () => EnvelopeType): EffectiveGrammar =>
@@ -101,7 +104,7 @@ export function planEdi(input: PlanInput, editype: EdiEditype): FilePlan {
       if (outside && !first) continue;
       const grammar = grammarOf(() =>
         editype === 'edifact'
-          ? messageIdentifier(bytes, header, document)
+          ? messageType(messageIdentifier(bytes, interchange, document))
           : { type: document.messageType, version: facts.groupVersion(group) },
       );
       // The first document's grammar decides for the file.
@@ -110,7 +113,7 @@ export function planEdi(input: PlanInput, editype: EdiEditype): FilePlan {
       if (outside) {
         // Q-265 point 3: a file that is one document may still have been cut into chunks, because the
         // chunk planner knows no grammar. The job of the first chunk reads all of it.
-        if (whole) return { documents: [] };
+        if (whole) return { documents: [], interchanges };
         continue;
       }
       const single = interchanges.length === 1 && interchange.documents.length === 1;
@@ -129,11 +132,11 @@ export function planEdi(input: PlanInput, editype: EdiEditype): FilePlan {
           ...(reference === undefined || (whole && !single) ? {} : { controlRef: reference }),
         },
       };
-      if (whole) return { documents: [plan] };
+      if (whole) return { documents: [plan], interchanges };
       documents.push(plan);
     }
   }
-  return { documents };
+  return { documents, interchanges };
 }
 
 /** The first identifier of a role: UNB S002 or S003, ISA06 or ISA08, else GS02 or GS03. */
@@ -153,19 +156,31 @@ function headerRange({ range, groups, documents }: InterchangeInfo): ByteRange {
 /** Enough bytes for any UNH, in four-byte characters too. */
 const UNH_BYTES = 1024;
 
-/** The message identifier (S009) of a message's UNH; the scan gives its type alone. */
-function messageIdentifier(
+const messageType = (id: Readonly<Record<string, string>>): EnvelopeType => ({
+  type: id['0065'],
+  version: `${id['0052'] ?? ''}${id['0054'] ?? ''}`,
+});
+
+/** The components of S009 in order. */
+const S009 = ['0065', '0052', '0054', '0051', '0057'];
+
+/** The message identifier (S009) of a message's UNH, by component; the scan gives its type alone. */
+export function messageIdentifier(
   bytes: Uint8Array,
-  header: ByteRange,
+  interchange: InterchangeInfo,
   { range, messageType }: DocumentBoundary,
-): EnvelopeType {
+): Readonly<Record<string, string>> {
+  const header = headerRange(interchange);
   const end = Math.min(range.end, range.start + UNH_BYTES);
   const head = withHeader(bytes, header, { start: range.start, end });
   const [unh] = tokenizeEdifact(head, POSITIONAL).records;
   const id = unh?.fields._2;
-  const part = (n: string): string =>
-    typeof id === 'object' && !Array.isArray(id) ? (id[n] ?? '') : '';
-  return { type: messageType, version: part('_2') + part('_3') };
+  const parts = typeof id === 'object' && !Array.isArray(id) ? id : {};
+  const found = S009.map((component, i) => [component, parts[`_${i + 1}`] ?? ''] as const);
+  return {
+    ...Object.fromEntries(found.filter(([, value]) => value !== '')),
+    ...(messageType === undefined ? {} : { '0065': messageType }),
+  };
 }
 
 /** The bytes of `range` behind the header of its interchange. */

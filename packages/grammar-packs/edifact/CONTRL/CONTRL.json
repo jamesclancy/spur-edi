@@ -1,0 +1,637 @@
+{
+  "grammar": 1,
+  "editype": "edifact",
+  "messageType": "CONTRL",
+  "version": 1,
+  "extends": null,
+  "title": "Syntax and service report message (UN/EDIFACT CONTRL, D.3)",
+  "description": "Acknowledges or rejects a received interchange, functional group or message after a syntax check, and points to the errors found. It says nothing about the business content.",
+  "notes": "Draft: the layout of UCI, UCF, UCM, UCS and UCD still has to be checked against the UNECE document named in manifest.json (Q-276).",
+  "syntax": {
+    "charset": "UNOC",
+    "separators": {
+      "segment": "'",
+      "element": "+",
+      "component": ":",
+      "repetition": "*",
+      "release": "?"
+    },
+    "decimalMark": ".",
+    "strictness": {
+      "unknownRecord": "error",
+      "length": "error",
+      "mandatory": "error",
+      "codes": "warn"
+    }
+  },
+  "envelope": {
+    "kind": "edifact",
+    "documentStart": "UNH",
+    "documentEnd": "UNT"
+  },
+  "structure": [
+    {
+      "record": "UNH",
+      "min": 1,
+      "max": 1,
+      "description": "Starts the message and identifies it as CONTRL."
+    },
+    {
+      "record": "UCI",
+      "min": 1,
+      "max": 1,
+      "description": "The received interchange and the action taken."
+    },
+    {
+      "group": "SG1",
+      "title": "Segment group 1",
+      "description": "One received message and its errors.",
+      "min": 0,
+      "max": 999999,
+      "children": [
+        {
+          "record": "UCM",
+          "min": 1,
+          "max": 1,
+          "description": "The message and the action taken."
+        },
+        {
+          "group": "SG2",
+          "title": "Segment group 2",
+          "description": "One segment in error, with its data elements in error.",
+          "min": 0,
+          "max": 999,
+          "children": [
+            {
+              "record": "UCS",
+              "min": 1,
+              "max": 1,
+              "description": "The segment in error."
+            },
+            {
+              "record": "UCD",
+              "min": 0,
+              "max": 99,
+              "description": "A data element in error."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "group": "SG3",
+      "title": "Segment group 3",
+      "description": "One received functional group. Used instead of group 1 when the interchange has functional groups.",
+      "min": 0,
+      "max": 999999,
+      "children": [
+        {
+          "record": "UCF",
+          "min": 1,
+          "max": 1,
+          "description": "The functional group and the action taken."
+        },
+        {
+          "group": "SG4",
+          "title": "Segment group 4",
+          "description": "One received message and its errors.",
+          "min": 0,
+          "max": 999999,
+          "children": [
+            {
+              "record": "UCM",
+              "min": 1,
+              "max": 1,
+              "description": "The message and the action taken."
+            },
+            {
+              "group": "SG5",
+              "title": "Segment group 5",
+              "description": "One segment in error, with its data elements in error.",
+              "min": 0,
+              "max": 999,
+              "children": [
+                {
+                  "record": "UCS",
+                  "min": 1,
+                  "max": 1,
+                  "description": "The segment in error."
+                },
+                {
+                  "record": "UCD",
+                  "min": 0,
+                  "max": 99,
+                  "description": "A data element in error."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "record": "UNT",
+      "min": 1,
+      "max": 1,
+      "description": "Ends the message and gives its segment count."
+    }
+  ],
+  "records": {
+    "UNH": {
+      "title": "Message Header",
+      "description": "To head, identify and specify a Message",
+      "fields": [
+        {
+          "id": "0062",
+          "title": "Message reference number",
+          "description": "A sender's unique message reference",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        },
+        {
+          "id": "S009",
+          "title": "Message identifier",
+          "req": true,
+          "composite": [
+            {
+              "id": "0065",
+              "title": "Message type identifier",
+              "description": "Code identifying a type of message and assigned by its controlling agency.",
+              "req": true,
+              "type": "AN",
+              "max": 6
+            },
+            {
+              "id": "0052",
+              "title": "Message version number",
+              "description": "Version number of the message type. If UNG is used, 0052 shall be identical",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "0054",
+              "title": "Message release number",
+              "description": "Release number within current version number",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "0051",
+              "title": "Controlling agency",
+              "description": "Code identifying the agency controlling the specification, maintenance and publication of the message type.",
+              "req": true,
+              "type": "AN",
+              "max": 2
+            },
+            {
+              "id": "0057",
+              "title": "Association assigned code",
+              "description": "Code, assigned by the association responsible for the design and maintenance of the message type concerned, which further identifies the message.",
+              "type": "AN",
+              "max": 6
+            }
+          ],
+          "description": "Type, version, release and controlling agency of this message: CONTRL, D, 3, UN."
+        },
+        {
+          "id": "0068",
+          "title": "Common access reference",
+          "description": "Key to relate all subsequent transfers of data to the same business case of file. Within the 35 characters the IA may specify component elements",
+          "type": "AN",
+          "max": 35
+        },
+        {
+          "id": "S010",
+          "title": "Status of the transfer",
+          "composite": [
+            {
+              "id": "0070",
+              "title": "Sequence of transfers",
+              "description": "Starts at 1 and is incremented by 1 for each transfer",
+              "req": true,
+              "type": "R",
+              "max": 2
+            },
+            {
+              "id": "0073",
+              "title": "First/last sequence message transfer indication",
+              "description": "Indication used for the first and last message in a sequence of the same type of message relating to the same topic.",
+              "type": "A",
+              "min": 1,
+              "max": 1
+            }
+          ],
+          "description": "Position of this message in a sequence of transfers about the same topic."
+        }
+      ]
+    },
+    "UCI": {
+      "title": "Interchange response",
+      "description": "Identifies the received interchange and says whether it is acknowledged or rejected.",
+      "fields": [
+        {
+          "id": "0020",
+          "title": "Interchange control reference",
+          "description": "Reference of the received interchange.",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        },
+        {
+          "id": "S002",
+          "title": "Interchange sender",
+          "description": "Sender of the received interchange, as in its UNB.",
+          "req": true,
+          "composite": [
+            {
+              "id": "0004",
+              "title": "Sender identification",
+              "description": "Code or name of the sender.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "0007",
+              "title": "Partner identification code qualifier",
+              "description": "Qualifies the sender identification code.",
+              "type": "AN",
+              "max": 4
+            },
+            {
+              "id": "0008",
+              "title": "Address for reverse routing",
+              "description": "Reverse routing address the sender gave.",
+              "type": "AN",
+              "max": 14
+            }
+          ]
+        },
+        {
+          "id": "S003",
+          "title": "Interchange recipient",
+          "description": "Recipient of the received interchange, as in its UNB.",
+          "req": true,
+          "composite": [
+            {
+              "id": "0010",
+              "title": "Recipient identification",
+              "description": "Code or name of the recipient.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "0007",
+              "title": "Partner identification code qualifier",
+              "description": "Qualifies the recipient identification code.",
+              "type": "AN",
+              "max": 4
+            },
+            {
+              "id": "0014",
+              "title": "Routing address",
+              "description": "Sub-address for onward routing.",
+              "type": "AN",
+              "max": 14
+            }
+          ]
+        },
+        {
+          "id": "0083",
+          "title": "Action, coded",
+          "description": "Acknowledgement or rejection of the level the segment reports on: 4 this level and all lower levels rejected; 7 this level acknowledged, next lower level acknowledged if not explicitly rejected; 8 interchange received.",
+          "req": true,
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "0085",
+          "title": "Syntax error, coded",
+          "description": "The syntax error detected, as a code of UN/EDIFACT data element 0085.",
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "0013",
+          "title": "Segment tag",
+          "description": "Tag of the service segment that holds the error.",
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "S011",
+          "title": "Data element identification",
+          "description": "Where in the segment the data element in error is.",
+          "composite": [
+            {
+              "id": "0098",
+              "title": "Erroneous data element position in segment",
+              "description": "Count of the data element in the segment. The segment tag is position 1.",
+              "req": true,
+              "type": "N",
+              "max": 3
+            },
+            {
+              "id": "0104",
+              "title": "Erroneous component data element position",
+              "description": "Count of the component in its composite. Left out for a simple data element.",
+              "type": "N",
+              "max": 3
+            }
+          ]
+        }
+      ]
+    },
+    "UCF": {
+      "title": "Functional group response",
+      "description": "Identifies a received functional group and says whether it is acknowledged or rejected.",
+      "fields": [
+        {
+          "id": "0048",
+          "title": "Functional group reference number",
+          "description": "Reference of the received functional group.",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        },
+        {
+          "id": "S006",
+          "title": "Application sender's identification",
+          "description": "Sender of the received functional group, as in its UNG.",
+          "composite": [
+            {
+              "id": "0040",
+              "title": "Application sender's identification",
+              "description": "Code or name of the sending division or application.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "0007",
+              "title": "Partner identification code qualifier",
+              "description": "Qualifies the sender identification code.",
+              "type": "AN",
+              "max": 4
+            }
+          ]
+        },
+        {
+          "id": "S007",
+          "title": "Application recipient's identification",
+          "description": "Recipient of the received functional group, as in its UNG.",
+          "composite": [
+            {
+              "id": "0044",
+              "title": "Recipient's identification",
+              "description": "Code or name of the receiving division or application.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "0007",
+              "title": "Partner identification code qualifier",
+              "description": "Qualifies the recipient identification code.",
+              "type": "AN",
+              "max": 4
+            }
+          ]
+        },
+        {
+          "id": "0083",
+          "title": "Action, coded",
+          "description": "Acknowledgement or rejection of the level the segment reports on: 4 this level and all lower levels rejected; 7 this level acknowledged, next lower level acknowledged if not explicitly rejected; 8 interchange received.",
+          "req": true,
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "0085",
+          "title": "Syntax error, coded",
+          "description": "The syntax error detected, as a code of UN/EDIFACT data element 0085.",
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "0013",
+          "title": "Segment tag",
+          "description": "Tag of the service segment that holds the error.",
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "S011",
+          "title": "Data element identification",
+          "description": "Where in the segment the data element in error is.",
+          "composite": [
+            {
+              "id": "0098",
+              "title": "Erroneous data element position in segment",
+              "description": "Count of the data element in the segment. The segment tag is position 1.",
+              "req": true,
+              "type": "N",
+              "max": 3
+            },
+            {
+              "id": "0104",
+              "title": "Erroneous component data element position",
+              "description": "Count of the component in its composite. Left out for a simple data element.",
+              "type": "N",
+              "max": 3
+            }
+          ]
+        }
+      ]
+    },
+    "UCM": {
+      "title": "Message response",
+      "description": "Identifies a received message and says whether it is acknowledged or rejected.",
+      "fields": [
+        {
+          "id": "0062",
+          "title": "Message reference number",
+          "description": "Reference of the received message.",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        },
+        {
+          "id": "S009",
+          "title": "Message identifier",
+          "req": true,
+          "composite": [
+            {
+              "id": "0065",
+              "title": "Message type identifier",
+              "description": "Code identifying a type of message and assigned by its controlling agency.",
+              "req": true,
+              "type": "AN",
+              "max": 6
+            },
+            {
+              "id": "0052",
+              "title": "Message version number",
+              "description": "Version number of the message type. If UNG is used, 0052 shall be identical",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "0054",
+              "title": "Message release number",
+              "description": "Release number within current version number",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "0051",
+              "title": "Controlling agency",
+              "description": "Code identifying the agency controlling the specification, maintenance and publication of the message type.",
+              "req": true,
+              "type": "AN",
+              "max": 2
+            },
+            {
+              "id": "0057",
+              "title": "Association assigned code",
+              "description": "Code, assigned by the association responsible for the design and maintenance of the message type concerned, which further identifies the message.",
+              "type": "AN",
+              "max": 6
+            }
+          ],
+          "description": "The message identifier from the UNH of the message that is reported on."
+        },
+        {
+          "id": "0083",
+          "title": "Action, coded",
+          "description": "Acknowledgement or rejection of the level the segment reports on: 4 this level and all lower levels rejected; 7 this level acknowledged, next lower level acknowledged if not explicitly rejected; 8 interchange received.",
+          "req": true,
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "0085",
+          "title": "Syntax error, coded",
+          "description": "The syntax error detected, as a code of UN/EDIFACT data element 0085.",
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "0013",
+          "title": "Segment tag",
+          "description": "Tag of the service segment that holds the error.",
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "S011",
+          "title": "Data element identification",
+          "description": "Where in the segment the data element in error is.",
+          "composite": [
+            {
+              "id": "0098",
+              "title": "Erroneous data element position in segment",
+              "description": "Count of the data element in the segment. The segment tag is position 1.",
+              "req": true,
+              "type": "N",
+              "max": 3
+            },
+            {
+              "id": "0104",
+              "title": "Erroneous component data element position",
+              "description": "Count of the component in its composite. Left out for a simple data element.",
+              "type": "N",
+              "max": 3
+            }
+          ]
+        }
+      ]
+    },
+    "UCS": {
+      "title": "Segment error indication",
+      "description": "Points to a segment of the message that holds an error, or after which one is missing.",
+      "fields": [
+        {
+          "id": "0096",
+          "title": "Segment position in message",
+          "description": "Count of the segment in the message. UNH is position 1.",
+          "req": true,
+          "type": "N",
+          "max": 6
+        },
+        {
+          "id": "0085",
+          "title": "Syntax error, coded",
+          "description": "The syntax error detected, as a code of UN/EDIFACT data element 0085.",
+          "type": "AN",
+          "max": 3
+        }
+      ]
+    },
+    "UCD": {
+      "title": "Data element error indication",
+      "description": "Points to a data element or component in error, in the segment of the UCS before it.",
+      "fields": [
+        {
+          "id": "0085",
+          "title": "Syntax error, coded",
+          "description": "The syntax error detected, as a code of UN/EDIFACT data element 0085.",
+          "req": true,
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "S011",
+          "title": "Data element identification",
+          "description": "Where in the segment the data element in error is.",
+          "req": true,
+          "composite": [
+            {
+              "id": "0098",
+              "title": "Erroneous data element position in segment",
+              "description": "Count of the data element in the segment. The segment tag is position 1.",
+              "req": true,
+              "type": "N",
+              "max": 3
+            },
+            {
+              "id": "0104",
+              "title": "Erroneous component data element position",
+              "description": "Count of the component in its composite. Left out for a simple data element.",
+              "type": "N",
+              "max": 3
+            }
+          ]
+        }
+      ]
+    },
+    "UNT": {
+      "title": "Message Trailer",
+      "description": "To end and check the completeness of a Message",
+      "fields": [
+        {
+          "id": "0074",
+          "title": "Number of segments in the message",
+          "description": "Control count including UNH and UNT",
+          "req": true,
+          "type": "R",
+          "max": 6
+        },
+        {
+          "id": "0062",
+          "title": "Message reference number",
+          "description": "Shall be identical to 0062 in UNH",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        }
+      ]
+    }
+  }
+}

@@ -5,7 +5,8 @@ import {
   serializeDocument,
   type WriteResult,
 } from '@spur/edi-core';
-import type { ArtifactError, CompiledOutboundLeg, NewArtifact } from '@spur/ports';
+import type { ArtifactError, CompiledOutboundLeg, CompiledRoute, NewArtifact } from '@spur/ports';
+import { TA1_GRAMMAR } from '../acks/x12.ts';
 import { contentTypeOf } from '../content-types.ts';
 import { toArtifactError } from '../handler.ts';
 import { errorFields } from '../logging.ts';
@@ -20,9 +21,15 @@ import type {
   StepOutcome,
 } from '../parse/stage.ts';
 import { selectOutboundLeg } from './leg.ts';
-import { allocateNumbers, type ControlNumbers, STANDARD_LEVELS, TRIAL_NUMBERS } from './numbers.ts';
+import {
+  allocateNumbers,
+  type ControlLevel,
+  type ControlNumbers,
+  STANDARD_LEVELS,
+  TRIAL_NUMBERS,
+} from './numbers.ts';
 import { envelopeSettings } from './profile.ts';
-import { writeEdifact, writeX12 } from './write.ts';
+import { writeEdifact, writeTa1, writeX12 } from './write.ts';
 
 const codecs = createCodecRegistry();
 
@@ -43,7 +50,11 @@ type Settle = () => StepOutcome;
 /** How to write one document, before it has its numbers. */
 interface Envelope {
   /** Absent for a format without an envelope. */
-  readonly numbered?: { readonly standard: EdiEditype; readonly partnerId: string };
+  readonly numbered?: {
+    readonly standard: EdiEditype;
+    readonly partnerId: string;
+    readonly levels?: readonly ControlLevel[];
+  };
   readonly test: boolean;
   write(numbers: ControlNumbers): WriteResult;
 }
@@ -57,9 +68,13 @@ class EnvelopeStep implements DocumentStep {
     this.#context = context;
   }
 
-  async run(document: ParsedDocument, outbound: OutboundDocument[]): Promise<Settle> {
+  run({ inbound: { route } }: ParsedDocument, outbound: OutboundDocument[]): Promise<Settle> {
+    return this.send(route, outbound);
+  }
+
+  async send(route: CompiledRoute, outbound: readonly OutboundDocument[]): Promise<Settle> {
     const settles: Settle[] = [];
-    for (const doc of outbound) settles.push(await this.#document(document, doc));
+    for (const doc of outbound) settles.push(await this.#document(route, doc));
     return () => {
       const outcomes = settles.map((settle) => settle());
       return {
@@ -72,10 +87,10 @@ class EnvelopeStep implements DocumentStep {
     };
   }
 
-  async #document({ inbound: { route } }: ParsedDocument, doc: OutboundDocument): Promise<Settle> {
+  async #document(route: CompiledRoute, doc: OutboundDocument): Promise<Settle> {
     const { stage } = this.#context;
     const { artifact } = doc;
-    const leg = selectOutboundLeg(route, artifact, stage.config);
+    const leg = doc.leg ?? selectOutboundLeg(route, artifact, stage.config);
     if (leg === undefined) {
       const { editype, messageType, toPartnerId, test = false } = artifact;
       return fail(artifact, () => ({
@@ -120,9 +135,9 @@ class EnvelopeStep implements DocumentStep {
     const id = childId(artifact.id, 'enveloped', 0);
     let controlRef: string | undefined;
     if (envelope.numbered !== undefined) {
-      const { standard, partnerId } = envelope.numbered;
+      const { standard, partnerId, levels } = envelope.numbered;
       const { tracking } = stage.adapters;
-      const numbers = await allocateNumbers(tracking, tenantId, standard, partnerId, id);
+      const numbers = await allocateNumbers(tracking, tenantId, standard, partnerId, id, levels);
       written = envelope.write(numbers);
       controlRef = numbers[STANDARD_LEVELS[standard][0]];
     }
@@ -152,7 +167,10 @@ class EnvelopeStep implements DocumentStep {
     const meta = { artifactId: id, contentType: contentTypeOf(editype) };
     return () => ({
       payloads: [{ key, body: bytes, meta }],
-      children: [{ parentId: artifact.id, artifacts: [file] }],
+      // The first parent written is the one the file records; the other only links to it.
+      children: [doc.parentId ?? [], artifact.id]
+        .flat()
+        .map((parentId) => ({ parentId, artifacts: [file] })),
       jobs: [{ queue: 'deliver', artifactId: id, stage: 'enveloped' }],
       finished: [artifact.id],
     });
@@ -174,6 +192,14 @@ class EnvelopeStep implements DocumentStep {
     // SPEC-Q-274: point 6. The time the inbound file arrived, so a re-run gives the same bytes.
     const at = new Date(file.createdAt);
     if (settings.editype === 'x12') {
+      if (doc.grammar === TA1_GRAMMAR) {
+        const levels = ['isa'] as const;
+        return {
+          numbered: { ...numbered, levels },
+          test,
+          write: (n) => writeTa1(doc, settings, n, { test, at }),
+        };
+      }
       return { numbered, test, write: (n) => writeX12(doc, settings, n, { test, at }) };
     }
     const passwords: NonNullable<EdifactInterchangeHeader['passwords']> = {};

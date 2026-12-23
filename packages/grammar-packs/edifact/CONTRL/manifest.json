@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "release": "CONTRL-D3",
+  "source": {
+    "label": "UN/EDIFACT syntax and service report message (CONTRL), syntax version 3",
+    "page": "https://unece.org/sites/default/files/datastore/fileadmin/DAM/trade/untdid/download/r1186.pdf",
+    "document": "TRADE/WP.4/R.1186 (1996)",
+    "verification": "unverified",
+    "consulted": "From the D.96A release: UNH, UNT, S002, S003, S006, S007, S009, 0020 and 0048 (PART4_D.ZIP D422, ISO 9735 annex B) and the codes of 0083 and 0085 (UNSL.ZIP). The roles of UCI, UCF, UCM, UCS and UCD, and the use of groups 1 and 3, from search extracts of R.1186.",
+    "notConsulted": "R.1186 itself: unece.org refuses automated clients (HTTP 403). The element order, status and lengths of UCI, UCF, UCM, UCS, UCD and S011, and the group repeats, were written without it and must be checked against it (Q-276).",
+    "files": [
+      {
+        "name": "PART4_D.ZIP",
+        "sha256": "2cf7d135f2c19d5c6b09cf0c061d3c1edad6069f3bc5dbf70141f9552fc6db71",
+        "required": true
+      },
+      {
+        "name": "UNSL.ZIP",
+        "sha256": "98a16775b87896bf2a5f0e23aaf7b8716ab1c840134375b446f3f391bdb30dd4",
+        "required": true
+      }
+    ]
+  },
+  "messages": ["CONTRL"],
+  "codeLists": [],
+  "cut": [],
+  "files": [
+    {
+      "path": "CONTRL.json",
+      "sha256": "1961d2af14c6d0bbe30b0ca2ad765102c3a9358fdc878aa93607d955787e0463"
+    }
+  ]
+}
