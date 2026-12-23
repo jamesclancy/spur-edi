@@ -147,7 +147,6 @@ async function runProcess(
   }
   const { documents } = plan;
   if (documents.length > MAX_CDX_TREES) {
-    // SPEC-Q-265: point 2, a JSON array is not cut into chunks before WP-316.
     throw new SpurError('FILE_TOO_LARGE', `One job parses at most ${MAX_CDX_TREES} documents`, {
       details: { documents: documents.length, limit: MAX_CDX_TREES },
     });
@@ -161,8 +160,8 @@ async function runProcess(
   const shared: ProcessContext = { stage: context, file, cdx, issues, validateFields };
   const steps = starts.map((start) => start(shared));
   try {
-    for (const [index, document] of documents.entries()) {
-      const { grammar, range, identifiers = {} } = document;
+    for (const [position, document] of documents.entries()) {
+      const { grammar, range, index = position, identifiers = {} } = document;
       const id = context.childId('parsed', index);
       const { tree, issues: found } = parseRange(bytes, document, registry, validateFields);
       const error = issueError(found);

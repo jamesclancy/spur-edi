@@ -150,6 +150,9 @@ passes the registered channel types as `EngineDeps.channels`.
 `planChunks(bytes, editype)` returns ranges of at most 500 documents and 4 MiB (REQ-ENG-008, Q-218).
 A file within both limits is one chunk covering the file. Otherwise a chunk spans whole documents
 only, and envelope segments outside them belong to no chunk. A document over 4 MiB is a chunk alone.
+The documents of a JSON file are the elements of its top-level array (Q-265). An array that is not
+valid JSON is not cut: its one job fails the file with `PARSE_SYNTAX` (Q-275, open). CSV, fixed-width
+and XML files, and a JSON object, are always one chunk.
 
 ## Translation rules
 
