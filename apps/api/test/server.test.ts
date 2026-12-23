@@ -217,7 +217,7 @@ describe('AC9 REQ-API-004 errors through the server', () => {
     const { yoga } = testServer();
     const { body } = await gql(
       yoga,
-      'mutation { upsertPartner(input: { id: "01940000-0000-7000-8000-0000000000ff", code: "X", name: "X" }) { errors { code } } }',
+      'mutation { deletePartner(id: "01940000-0000-7000-8000-0000000000ff") { errors { code } } }',
       { ...(await bearer()), 'x-spur-tenant': 'acme' },
     );
     expect(codes(body)).toEqual(['NOT_FOUND']);

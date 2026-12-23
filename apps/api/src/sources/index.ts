@@ -1,28 +1,40 @@
+import type { ChannelRegistry } from '@spur/channels';
 import {
   createApiKeysRepository,
   createAuditRepository,
   createBundlesRepository,
+  createChannelsRepository,
   createCodeListsRepository,
   createGrammarsRepository,
   createMappingsRepository,
   createMembersRepository,
+  createPartnersRepository,
   type Database,
 } from '@spur/db';
-import type { Principal, Sources } from '@spur/graphql';
-import type { BlobStore, Clock, ConfigSnapshots, ScriptRuntime, TrackingStore } from '@spur/ports';
+import type { BaseLogger, Principal, Sources } from '@spur/graphql';
+import type {
+  BlobStore,
+  Clock,
+  ConfigSnapshots,
+  ScriptRuntime,
+  SecretStore,
+  TrackingStore,
+} from '@spur/ports';
 import { createQuickJsRuntime } from '@spur/script-runtime';
 import { databaseAdminSource } from './admin.ts';
 import { databaseBundlesSource } from './bundles.ts';
+import { databaseChannelsSource } from './channels.ts';
 import { databaseCodeListsSource, tenantCodeLists } from './code-lists.ts';
 import { configPublisher } from './config-shared.ts';
 import { trackingCountersSource } from './counters.ts';
 import { databaseGrammarsSource } from './grammars.ts';
 import { databaseMappingsSource, databaseMappingTestsSource } from './mappings.ts';
+import { databasePartnersSource } from './partners.ts';
 
 /**
  * The areas that read and write the real stores, per request principal (WP-505: members, keys,
- * audit and counters; WP-522: config bundles; WP-503: grammars, mappings and code lists). Areas left out
- * stay on the mock world until their work package lands.
+ * audit and counters; WP-522: config bundles; WP-503: grammars, mappings and code lists;
+ * WP-502: partners and channels). Areas left out stay on the mock world until their work package lands.
  */
 export function realSources(deps: {
   db: Database;
@@ -38,6 +50,13 @@ export function realSources(deps: {
   sourceEnv?: string;
   /** The mapping test bench's sandbox; a QuickJS runtime when absent (WP-202). */
   runtime?: ScriptRuntime;
+  /** Channel secrets (REQ-CH-004). */
+  secrets: SecretStore;
+  /** Channel types: settings schemas, secret fields and connection tests (WP-401). */
+  channelRegistry: ChannelRegistry;
+  /** Fixed outbound addresses of this deployment (REQ-ARC-004). */
+  egressAddresses?: readonly string[];
+  logger?: BaseLogger;
 }): (principal: Principal) => Partial<Sources> {
   const repos = {
     db: deps.db,
@@ -70,7 +89,25 @@ export function realSources(deps: {
     // Field rules of a sample are checked against the tenant's code lists (REQ-CL-002).
     codeLists: tenantCodeLists(codeListsRepo),
   };
+  const partners = {
+    db: deps.db,
+    clock: deps.clock,
+    publisher,
+    partners: createPartnersRepository(),
+  };
+  const channels = {
+    db: deps.db,
+    clock: deps.clock,
+    publisher,
+    channels: createChannelsRepository(),
+    registry: deps.channelRegistry,
+    secrets: deps.secrets,
+    egressAddresses: deps.egressAddresses ?? [],
+    ...(deps.logger ? { logger: deps.logger } : {}),
+  };
   return (principal) => ({
+    partners: databasePartnersSource(partners, principal.tenantId),
+    channels: databaseChannelsSource(channels, principal.tenantId),
     admin: databaseAdminSource(repos, principal.tenantId, deps.clock),
     counters: trackingCountersSource(deps.tracking, principal.tenantId),
     bundles: databaseBundlesSource(bundles, principal.tenantId),

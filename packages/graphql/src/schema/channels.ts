@@ -1,18 +1,19 @@
-import { channelSettingsBaseSchema, channelTypeSchema, directionSchema, newId } from '@spur/domain';
+import { channelSettingsBaseSchema, channelTypeSchema, directionSchema } from '@spur/domain';
 import { z } from 'zod';
+import { recordAudit } from '../audit.ts';
 import { builder } from '../builder.ts';
 import type { ChannelRec } from '../records.ts';
+import type { ChannelTestOutcome, SourceResult } from '../sources/index.ts';
 import {
   codeSchema,
-  compact,
   DirectionEnum,
   done,
   failed,
   idSchema,
-  mustGet,
   nameSchema,
+  notFound,
+  optional,
   payloadOf,
-  upsert,
   validate,
 } from './common.ts';
 
@@ -52,29 +53,33 @@ const ChannelInput = builder.inputType('ChannelInput', {
   }),
 });
 
+const isTimeZone = (value: string) => {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const channelInputSchema = z.object({
-  id: idSchema.optional(),
+  id: optional(idSchema),
   code: codeSchema,
   name: nameSchema,
   direction: directionSchema,
   type: channelTypeSchema,
   settings: channelSettingsBaseSchema,
-  scheduleCron: z.string().min(1).optional(),
-  timezone: z.string().min(1).optional(),
-  filenameTemplate: z.string().min(1).optional(),
-  archive: z.boolean().optional(),
-  active: z.boolean().optional(),
+  // Null clears these three; the time zone goes back to UTC (SPEC-Q-268).
+  scheduleCron: z.string().min(1).nullish(),
+  timezone: z.string().refine(isTimeZone, 'Must be an IANA time zone').nullish(),
+  filenameTemplate: z.string().min(1).nullish(),
+  archive: optional(z.boolean()),
+  active: optional(z.boolean()),
 });
 
 const ChannelPayload = payloadOf('ChannelPayload', 'channel', Channel);
 
-type TestResult = {
-  ok: boolean;
-  latencyMs: number | null;
-  errorCode: string | null;
-  message: string | null;
-};
-const ChannelTestResult = builder.objectRef<TestResult>('ChannelTestResult').implement({
+const ChannelTestResult = builder.objectRef<ChannelTestOutcome>('ChannelTestResult').implement({
   description: 'Outcome of a connection test (REQ-CH-005).',
   fields: (t) => ({
     ok: t.exposeBoolean('ok'),
@@ -84,16 +89,18 @@ const ChannelTestResult = builder.objectRef<TestResult>('ChannelTestResult').imp
   }),
 });
 
+const payload = (r: SourceResult<ChannelRec>) =>
+  'ok' in r ? done('channel', r.ok) : failed('channel', r.errors);
+
 builder.queryFields((t) => ({
   channels: t.field({
     type: [Channel],
     args: { direction: t.arg({ type: DirectionEnum }) },
-    resolve: (_, { direction }, ctx) =>
-      ctx.data.channels.filter((c) => direction == null || c.direction === direction),
+    resolve: (_, { direction }, ctx) => ctx.sources.channels.list(direction ?? null),
   }),
   egressAddresses: t.stringList({
     description: 'Fixed outbound IP addresses partners can allow-list.',
-    resolve: () => ['203.0.113.10', '203.0.113.11'],
+    resolve: (_, __, ctx) => [...ctx.sources.channels.egressAddresses()],
   }),
 }));
 
@@ -102,23 +109,10 @@ builder.mutationFields((t) => ({
     authScopes: { developer: true },
     type: ChannelPayload,
     args: { input: t.arg({ type: ChannelInput, required: true }) },
-    resolve: (_, { input }, ctx) => {
-      const v = validate(channelInputSchema, compact(input), ['input']);
+    resolve: async (_, { input }, ctx) => {
+      const v = validate(channelInputSchema, input, ['input']);
       if (!v.ok) return failed('channel', v.errors);
-      const existing = v.value.id ? mustGet(ctx.data.channels, v.value.id, 'Channel') : null;
-      const channel: ChannelRec = {
-        hasSecret: false,
-        scheduleCron: null,
-        timezone: null,
-        filenameTemplate: null,
-        archive: false,
-        active: true,
-        lastSuccessAt: null,
-        ...existing,
-        ...v.value,
-        id: existing?.id ?? newId(ctx.clock),
-      };
-      return done('channel', upsert(ctx.data.channels, channel));
+      return payload(await ctx.sources.channels.upsert(v.value, recordAudit(ctx)));
     },
   }),
   setChannelSecret: t.field({
@@ -128,24 +122,22 @@ builder.mutationFields((t) => ({
       channelId: t.arg.id({ required: true }),
       secret: t.arg({ type: 'JSON', required: true }),
     },
-    resolve: (_, { channelId, secret }, ctx) => {
-      const channel = mustGet(ctx.data.channels, channelId, 'Channel');
+    resolve: async (_, { channelId, secret }, ctx) => {
       const v = validate(z.record(z.string(), z.unknown()), secret, ['secret']);
       if (!v.ok) return failed('channel', v.errors);
-      // The stub keeps only the flag; secrets are never stored in or returned from the API.
-      channel.hasSecret = true;
-      return done('channel', channel);
+      const result = await ctx.sources.channels.setSecret(channelId, v.value, recordAudit(ctx));
+      if (result === null) throw notFound('Channel', channelId);
+      return payload(result);
     },
   }),
   testChannel: t.field({
     authScopes: { developer: true },
     type: ChannelTestResult,
     args: { id: t.arg.id({ required: true }) },
-    resolve: (_, { id }, ctx) => {
-      const channel = mustGet(ctx.data.channels, id, 'Channel');
-      return channel.hasSecret
-        ? { ok: true, latencyMs: 42, errorCode: null, message: null }
-        : { ok: false, latencyMs: null, errorCode: 'CHANNEL_AUTH', message: 'No secret is set' };
+    resolve: async (_, { id }, ctx) => {
+      const result = await ctx.sources.channels.test(id);
+      if (result === null) throw notFound('Channel', id);
+      return result;
     },
   }),
 }));
