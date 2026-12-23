@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Editype } from '@spur/domain';
@@ -62,16 +62,6 @@ export function packSource(): GrammarSource {
   };
   return (editype, messageType, version) =>
     grammarSource(load(editype, messageType))(editype, messageType, version);
-}
-
-/** Parses every grammar file of a folder (not recursive), sorted by file name. */
-export function readGrammarFolder(dir: string): GrammarDocument[] {
-  return readdirSync(dir)
-    .sort()
-    .flatMap((file) => {
-      const format = grammarFormat(file);
-      return format === null ? [] : [parseGrammar(readFileSync(join(dir, file), 'utf8'), format)];
-    });
 }
 
 /** Local grammars first: a message type the folder defines is never looked up in the packs. */

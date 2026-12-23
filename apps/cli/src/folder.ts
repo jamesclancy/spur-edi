@@ -1,10 +1,10 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { type Dirent, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { editypeSchema, SpurError } from '@spur/domain';
-import type { GrammarDocument } from '@spur/grammar';
+import { type GrammarDocument, parseGrammar } from '@spur/grammar';
 import { type MappingTestCase, parseCtxFixture } from '@spur/script-runtime/test-bench';
 import { z } from 'zod';
-import { readGrammarFolder } from './packs.ts';
+import { grammarFormat } from './packs.ts';
 
 // Reads a mapping test folder (Q-227 point 3):
 //   mapping.ts            the mapping
@@ -70,32 +70,92 @@ function readJson(path: string, what: string): unknown {
   }
 }
 
-const isDir = (path: string): boolean => existsSync(path) && statSync(path).isDirectory();
-const isFile = (path: string): boolean => existsSync(path) && statSync(path).isFile();
+/**
+ * What a path is. Only a path with no directory entry at all is `absent`: a dangling symlink, a
+ * symlink loop or an entry that cannot be stat'ed is `unreadable`, never treated as missing.
+ */
+type Kind = 'absent' | 'dir' | 'file' | 'other' | 'unreadable';
+function kindOf(path: string): Kind {
+  try {
+    lstatSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'absent';
+    return 'unreadable';
+  }
+  try {
+    const stat = statSync(path);
+    return stat.isDirectory() ? 'dir' : stat.isFile() ? 'file' : 'other';
+  } catch {
+    return 'unreadable';
+  }
+}
+
+/** True for a readable folder, false when nothing is there; anything else is a FolderError. */
+function optionalDir(path: string, what: string): boolean {
+  const kind = kindOf(path);
+  if (kind === 'absent') return false;
+  if (kind === 'dir') return true;
+  throw new FolderError(`${what} ${path} is not a readable folder`);
+}
 
 /**
  * Every `.ts` file under `dir`, keyed `@lib/<path without .ts>`, sorted. Other files are ignored,
  * with a warning each.
  */
 function readLib(dir: string, warnings: string[]): Record<string, string> {
-  let entries: string[];
-  try {
-    entries = readdirSync(dir, { recursive: true, encoding: 'utf8' });
-  } catch {
-    throw new FolderError(`Cannot list lib folder ${dir}`);
-  }
-  const files = entries.filter((f) => f.endsWith('.ts')).sort();
-  for (const f of entries.filter((e) => !e.endsWith('.ts')).sort()) {
-    const path = join(dir, f);
-    if (!isDir(path))
-      warnings.push(`lib/${f.split(sep).join('/')} is ignored: lib modules are .ts files`);
-  }
-  return Object.fromEntries(
-    files.map((f) => [
-      `@lib/${f.slice(0, -3).split(sep).join('/')}`,
-      readText(join(dir, f), 'lib module'),
-    ]),
-  );
+  const modules: Array<[string, string]> = [];
+  // Real paths of the folders being read, so a symlink back into one is skipped, not followed.
+  const open = new Set<string>();
+  const walk = (folder: string, rel: string) => {
+    const real = realpathSync(folder);
+    open.add(real);
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(folder, { withFileTypes: true });
+    } catch {
+      throw new FolderError(`Cannot list lib folder ${folder}`);
+    }
+    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const path = join(folder, entry.name);
+      const name = rel === '' ? entry.name : `${rel}/${entry.name}`;
+      const kind = kindOf(path);
+      if (kind === 'dir') {
+        if (open.has(realpathSync(path))) {
+          warnings.push(`lib/${name} is skipped: it links back to a folder being read`);
+        } else {
+          walk(path, name);
+        }
+      } else if (entry.name.endsWith('.ts')) {
+        // A dangling or looping link named *.ts is a module that cannot be read.
+        modules.push([`@lib/${name.slice(0, -3)}`, readText(path, 'lib module')]);
+      } else {
+        warnings.push(`lib/${name} is ignored: lib modules are .ts files`);
+      }
+    }
+    open.delete(real);
+  };
+  walk(dir, '');
+  return Object.fromEntries(modules.sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+/** Every YAML or JSON grammar file of a folder (not recursive), sorted by file name. */
+function readGrammars(dir: string, warnings: string[]): GrammarDocument[] {
+  return listDir(dir, 'grammars folder')
+    .sort()
+    .flatMap((file) => {
+      const format = grammarFormat(file);
+      if (format === null) {
+        warnings.push(`grammars/${file} is ignored: grammar files are .yaml, .yml or .json`);
+        return [];
+      }
+      const text = readText(join(dir, file), 'grammar');
+      try {
+        return [parseGrammar(text, format)];
+      } catch (error) {
+        const message = error instanceof SpurError ? error.message : String(error);
+        throw new FolderError(`Grammar ${join(dir, file)} is invalid: ${message}`);
+      }
+    });
 }
 
 /** The one file named `<prefix>.<ext>` in a case folder; `required` makes its absence an error. */
@@ -111,7 +171,7 @@ function caseFile(dir: string, files: string[], prefix: string, required: boolea
 
 /** Reads a test folder; `only` keeps one case by name. Throws FolderError on any problem. */
 export function readMappingFolder(dir: string, only?: string): MappingFolder {
-  if (!isDir(dir)) throw new FolderError(`${dir} is not a folder`);
+  if (kindOf(dir) !== 'dir') throw new FolderError(`${dir} is not a folder`);
   const source = readText(join(dir, 'mapping.ts'), 'mapping');
   const ref = mappingJsonSchema.safeParse(readJson(join(dir, 'mapping.json'), 'mapping.json'));
   if (!ref.success) {
@@ -121,24 +181,18 @@ export function readMappingFolder(dir: string, only?: string): MappingFolder {
 
   const libDir = join(dir, 'lib');
   const warnings: string[] = [];
-  const libModules = isDir(libDir) ? readLib(libDir, warnings) : {};
+  const libModules = optionalDir(libDir, 'lib folder') ? readLib(libDir, warnings) : {};
 
   const grammarDir = join(dir, 'grammars');
-  let grammars: GrammarDocument[] = [];
-  if (isDir(grammarDir)) {
-    try {
-      grammars = readGrammarFolder(grammarDir);
-    } catch (error) {
-      const message = error instanceof SpurError ? error.message : String(error);
-      throw new FolderError(`A grammar in ${grammarDir} is invalid: ${message}`);
-    }
-  }
+  const grammars = optionalDir(grammarDir, 'grammars folder')
+    ? readGrammars(grammarDir, warnings)
+    : [];
 
   const casesDir = join(dir, 'cases');
-  if (!isDir(casesDir)) throw new FolderError(`${dir} has no cases folder`);
-  // Every entry but a plain file is a case, so a case folder that cannot be read is reported.
+  if (!optionalDir(casesDir, 'cases folder')) throw new FolderError(`${dir} has no cases folder`);
+  // Every entry but a readable plain file is a case, so a case that cannot be read is reported.
   let names = listDir(casesDir, 'cases folder')
-    .filter((name) => !isFile(join(casesDir, name)))
+    .filter((name) => kindOf(join(casesDir, name)) !== 'file')
     .sort();
   if (only !== undefined) {
     if (!names.includes(only)) throw new FolderError(`There is no case named ${only}`);
@@ -150,8 +204,9 @@ export function readMappingFolder(dir: string, only?: string): MappingFolder {
     const files = listDir(caseDir, 'case folder');
     const input = caseFile(caseDir, files, 'input', true) as string;
     const expected = caseFile(caseDir, files, 'expected', false);
+    // Present when the folder lists it, so a ctx.json that cannot be read is an error, not absent.
     const ctxPath = join(caseDir, 'ctx.json');
-    const ctxFixture = existsSync(ctxPath) ? readJson(ctxPath, 'Fixture') : {};
+    const ctxFixture = files.includes('ctx.json') ? readJson(ctxPath, 'Fixture') : {};
     if (ctxFixture === null) {
       // The library reads null as the empty fixture (a null column); in a file it is a mistake.
       throw new FolderError(`${relative(dir, ctxPath)} must hold a JSON object, not null`);

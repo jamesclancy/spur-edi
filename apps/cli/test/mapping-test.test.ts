@@ -271,7 +271,28 @@ describe('WP-205 spur mapping test folders', () => {
     writeFileSync(join(dir, 'mapping.ts'), source);
     const r = await spur('mapping', 'test', dir);
     expect(r.stdout).toBe('pass no-qty\npass po-7001\n\n2 passed, 0 failed\n');
+    expect(r.stderr).toBe(
+      'spur: warning: grammars/notes.txt is ignored: grammar files are .yaml, .yml or .json\n',
+    );
     expect(r.code).toBe(EXIT_OK);
+  });
+
+  it('Q-226 a lib/ symlink back to a folder being read is skipped with a warning, not followed', async () => {
+    const dir = copyFixture('orders-pass');
+    mkdirSync(join(dir, 'lib/sub'), { recursive: true });
+    writeFileSync(join(dir, 'lib/sub/ok.ts'), 'export const ok = 1;');
+    symlinkSync(join(dir, 'lib'), join(dir, 'lib/self'));
+    symlinkSync(join(dir, 'lib'), join(dir, 'lib/sub/up'));
+    // A symlink to a folder outside the loop is read like any folder.
+    mkdirSync(join(dir, 'shared'));
+    writeFileSync(join(dir, 'shared/pad.ts'), 'export const pad = 1;');
+    symlinkSync(join(dir, 'shared'), join(dir, 'lib/shared'));
+    const r = await spur('mapping', 'test', dir);
+    expect(r.code).toBe(EXIT_OK);
+    expect(r.stderr).toBe(
+      'spur: warning: lib/self is skipped: it links back to a folder being read\n' +
+        'spur: warning: lib/sub/up is skipped: it links back to a folder being read\n',
+    );
   });
 
   it('Q-227 a folder that cannot be read is a usage error naming the problem', async () => {
@@ -295,7 +316,7 @@ describe('WP-205 spur mapping test folders', () => {
           mkdirSync(join(d, 'grammars'));
           writeFileSync(join(d, 'grammars/x.yaml'), 'grammar: 2\n');
         },
-        /A grammar in .*grammars is invalid/,
+        /Grammar .*grammars\/x\.yaml is invalid/,
       ],
       [
         'unknown grammar',
@@ -342,12 +363,92 @@ describe('WP-205 spur mapping test folders', () => {
           rmSync(join(d, 'cases'), { recursive: true });
           writeFileSync(join(d, 'cases'), 'x');
         },
-        /has no cases folder/,
+        /cases folder .*cases is not a readable folder/,
+      ],
+      // Sweep: no file or folder that is there but cannot be read is taken as absent.
+      [
+        'ctx.json is a dangling symlink',
+        (d) => {
+          rmSync(join(d, 'cases/po-7001/ctx.json'));
+          symlinkSync(join(d, 'missing.json'), join(d, 'cases/po-7001/ctx.json'));
+        },
+        /Cannot read Fixture .*ctx\.json$/m,
       ],
       [
-        'lib module is a folder',
-        (d) => mkdirSync(join(d, 'lib/bad.ts'), { recursive: true }),
-        /Cannot read lib module .*bad\.ts$/m,
+        'ctx.json is a symlink loop',
+        (d) => {
+          rmSync(join(d, 'cases/po-7001/ctx.json'));
+          symlinkSync(join(d, 'cases/po-7001/ctx.json'), join(d, 'cases/po-7001/ctx.json'));
+        },
+        /Cannot read Fixture .*ctx\.json$/m,
+      ],
+      [
+        'ctx.json is a folder',
+        (d) => {
+          rmSync(join(d, 'cases/po-7001/ctx.json'));
+          mkdirSync(join(d, 'cases/po-7001/ctx.json'));
+        },
+        /Cannot read Fixture /,
+      ],
+      [
+        'mapping.ts is a dangling symlink',
+        (d) => {
+          rmSync(join(d, 'mapping.ts'));
+          symlinkSync(join(d, 'gone.ts'), join(d, 'mapping.ts'));
+        },
+        /Cannot read mapping /,
+      ],
+      [
+        'mapping.json is a symlink loop',
+        (d) => {
+          rmSync(join(d, 'mapping.json'));
+          symlinkSync(join(d, 'mapping.json'), join(d, 'mapping.json'));
+        },
+        /Cannot read mapping\.json /,
+      ],
+      [
+        'lib is a dangling symlink',
+        (d) => symlinkSync(join(d, 'gone'), join(d, 'lib')),
+        /lib folder .*lib is not a readable folder/,
+      ],
+      [
+        'lib is a file',
+        (d) => writeFileSync(join(d, 'lib'), 'x'),
+        /lib folder .*lib is not a readable folder/,
+      ],
+      [
+        'lib module is a dangling symlink',
+        (d) => {
+          mkdirSync(join(d, 'lib'));
+          symlinkSync(join(d, 'gone.ts'), join(d, 'lib/gone.ts'));
+        },
+        /Cannot read lib module .*gone\.ts$/m,
+      ],
+      [
+        'grammars is a symlink loop',
+        (d) => symlinkSync(join(d, 'grammars'), join(d, 'grammars')),
+        /grammars folder .*grammars is not a readable folder/,
+      ],
+      [
+        'grammar file is a dangling symlink',
+        (d) => {
+          mkdirSync(join(d, 'grammars'));
+          symlinkSync(join(d, 'gone.yaml'), join(d, 'grammars/gone.yaml'));
+        },
+        /Cannot read grammar .*gone\.yaml$/m,
+      ],
+      [
+        'cases is a dangling symlink',
+        (d) => {
+          rmSync(join(d, 'cases'), { recursive: true });
+          symlinkSync(join(d, 'gone'), join(d, 'cases'));
+        },
+        /cases folder .*cases is not a readable folder/,
+      ],
+      [
+        'case folder is a symlink loop',
+        (d) => symlinkSync(join(d, 'cases/loop'), join(d, 'cases/loop')),
+        /Cannot list case folder .*loop$/m,
       ],
       [
         'ctx.json is null',
