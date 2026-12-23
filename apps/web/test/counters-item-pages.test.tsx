@@ -157,7 +157,18 @@ const partner: PartnerRow = {
   groups: [{ id: 'g1', code: 'RETAIL', name: 'Retail' }],
   envelopeProfiles: [],
 };
-const groups = [{ id: 'g1', code: 'RETAIL', name: 'Retail', memberIds: ['p1', 'p2'] }];
+const groups = [
+  {
+    id: 'g1',
+    code: 'RETAIL',
+    name: 'Retail',
+    members: [
+      { id: 'p1', code: 'GLOBEX', name: 'Globex' },
+      { id: 'p2', code: 'INITECH', name: 'Initech' },
+    ],
+    memberIds: ['p1', 'p2'],
+  },
+];
 
 const channel: ChannelRow = {
   id: 'c1',
@@ -244,7 +255,6 @@ describe('Partner and channel item pages (AC12)', () => {
           partners={[partner]}
           pageInfo={{ hasNextPage: false }}
           groups={groups}
-          allPartners={[{ id: 'p1', code: 'GLOBEX', name: 'Globex' }]}
           partnerSchema={schemas.partner}
           envelopeSchemas={schemas.envelope}
         />

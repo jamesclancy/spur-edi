@@ -8,7 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createFormRegistry } from '../scripts/form-registry';
 import { type ChannelRow, ChannelsScreen } from '../src/components/config/channels-screen';
-import { type PartnerRow, PartnersScreen } from '../src/components/config/partners-screen';
+import {
+  type PartnerGroupSummary,
+  type PartnerRow,
+  PartnersScreen,
+} from '../src/components/config/partners-screen';
 import { TenantProviders } from '../src/components/providers';
 import { channelFormSchema } from '../src/lib/config-forms';
 import { buildFormSchemas } from '../src/lib/form-schemas';
@@ -65,6 +69,7 @@ beforeEach(() => {
     UpsertChannel: { upsertChannel: { channel: { id: 'c-new' }, errors: [] } },
     SetChannelSecret: { setChannelSecret: { channel: { id: 'c1', hasSecret: true }, errors: [] } },
     UpsertPartner: { upsertPartner: { partner: { id: 'p-new' }, errors: [] } },
+    ConfigMemberPicker: pickerPage(allPartners),
   };
 });
 afterEach(cleanup);
@@ -340,16 +345,35 @@ const partner: PartnerRow = {
 };
 
 const globex2: PartnerRow = { ...partner, id: 'p2', code: 'INITECH', name: 'Initech', groups: [] };
-const retail = { id: 'g1', code: 'RETAIL', name: 'Retail', memberIds: ['p1', 'p2'] };
-const wholesale = { id: 'g2', code: 'WHOLESALE', name: 'Wholesale', memberIds: ['p2'] };
 const allPartners = [
   { id: 'p1', code: 'GLOBEX', name: 'Globex' },
   { id: 'p2', code: 'INITECH', name: 'Initech' },
 ];
+const group = (id: string, code: string, name: string, memberIds: string[]) => ({
+  id,
+  code,
+  name,
+  members: allPartners.filter((p) => memberIds.includes(p.id)),
+  memberIds,
+});
+const retail = group('g1', 'RETAIL', 'Retail', ['p1', 'p2']);
+const wholesale = group('g2', 'WHOLESALE', 'Wholesale', ['p2']);
+
+/** One page of the member picker's `partners` query. */
+const pickerPage = (
+  nodes: { id: string; code: string; name: string }[],
+  endCursor: string | null = null,
+  hasNextPage = false,
+) => ({
+  partners: { pageInfo: { hasNextPage, endCursor }, edges: nodes.map((node) => ({ node })) },
+});
+
+/** The calls other than the group dialog's member picker queries. */
+const sent = () => calls.filter((c) => c.op !== 'ConfigMemberPicker');
 
 interface PartnerWorld {
   partners?: PartnerRow[];
-  groups?: { id: string; code: string; name: string; memberIds: string[] }[];
+  groups?: PartnerGroupSummary[];
 }
 
 function partnersTree(role: Role, world: PartnerWorld = {}) {
@@ -358,8 +382,7 @@ function partnersTree(role: Role, world: PartnerWorld = {}) {
       <PartnersScreen
         partners={world.partners ?? [partner]}
         pageInfo={{ hasNextPage: false }}
-        groups={world.groups ?? [{ id: 'g1', code: 'RETAIL', name: 'Retail', memberIds: ['p1'] }]}
-        allPartners={allPartners}
+        groups={world.groups ?? [group('g1', 'RETAIL', 'Retail', ['p1'])]}
         partnerSchema={schemas.partner}
         envelopeSchemas={schemas.envelope}
       />
@@ -573,10 +596,11 @@ describe('REQ-WEB-004 partner groups (AC4)', () => {
     const dialog = within(screen.getByRole('dialog', { name: 'New group' }));
     await user.type(dialog.getByLabelText('Code'), 'WHOLESALE');
     await user.type(dialog.getByLabelText('Name'), 'Wholesale');
-    await user.click(dialog.getByLabelText('Initech (INITECH)'));
+    await user.click(await dialog.findByRole('button', { name: 'Add Initech (INITECH)' }));
+    expect((dialog.getByLabelText('Initech (INITECH)') as HTMLInputElement).checked).toBe(true);
     await user.click(dialog.getByRole('button', { name: 'Save group' }));
-    await waitFor(() => expect(calls.map((c) => c.op)).toEqual(['UpsertPartnerGroup']));
-    expect(calls[0]?.variables).toEqual({
+    await waitFor(() => expect(sent().map((c) => c.op)).toEqual(['UpsertPartnerGroup']));
+    expect(sent()[0]?.variables).toEqual({
       input: { code: 'WHOLESALE', name: 'Wholesale', memberIds: ['p2'] },
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -595,8 +619,8 @@ describe('REQ-WEB-004 partner groups (AC4)', () => {
     await user.clear(dialog.getByLabelText('Name'));
     await user.type(dialog.getByLabelText('Name'), 'Retail buyers');
     await user.click(dialog.getByRole('button', { name: 'Save group' }));
-    await waitFor(() => expect(calls.map((c) => c.op)).toEqual(['UpsertPartnerGroup']));
-    expect(calls[0]?.variables).toEqual({
+    await waitFor(() => expect(sent().map((c) => c.op)).toEqual(['UpsertPartnerGroup']));
+    expect(sent()[0]?.variables).toEqual({
       input: { id: 'g1', code: 'RETAIL', name: 'Retail buyers', memberIds: ['p1', 'p2'] },
     });
   });
@@ -619,8 +643,28 @@ describe('REQ-WEB-004 partner groups (AC4)', () => {
   });
 });
 
-describe('CR-024 partner groups always keep a member', () => {
-  it('CR-024 the group dialog refuses a group with no members, inline and announced', async () => {
+describe('WP-530 partner groups with no members and the member picker', () => {
+  beforeEach(() => {
+    responses.UpsertPartnerGroup = {
+      upsertPartnerGroup: { partnerGroup: { id: 'g-new' }, errors: [] },
+    };
+  });
+
+  it('WP-530 AC4 the Partners screen lists a group with no members and opens it', async () => {
+    renderPartners('DEVELOPER', {
+      partners: [partner, globex2],
+      groups: [group('g3', 'EMPTY', 'Empty', []), retail],
+    });
+    const list = screen.getByRole('region', { name: 'Partner groups' });
+    expect(list.textContent).toContain('Empty (EMPTY): 0 members');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit group EMPTY' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Edit group EMPTY' }));
+    expect(dialog.getByText('No members.')).toBeTruthy();
+    expect(dialog.queryAllByRole('checkbox')).toEqual([]);
+  });
+
+  it('WP-530 AC4 the group dialog saves a group with no members', async () => {
     renderPartners('DEVELOPER', { partners: [partner, globex2], groups: [retail] });
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'New group' }));
@@ -628,16 +672,15 @@ describe('CR-024 partner groups always keep a member', () => {
     await user.type(dialog.getByLabelText('Code'), 'EMPTY');
     await user.type(dialog.getByLabelText('Name'), 'Empty');
     await user.click(dialog.getByRole('button', { name: 'Save group' }));
-    const alert = await dialog.findByRole('alert');
-    expect(alert.textContent).toMatch(/A group needs at least one member.*CR-024/);
-    const members = dialog.getByRole('group', { name: 'Members' });
-    expect(members.getAttribute('aria-invalid')).toBe('true');
-    expect(members.getAttribute('aria-describedby')).toBe(alert.id);
-    expect(calls).toEqual([]);
-    expect(screen.getByRole('dialog')).toBeTruthy();
+    await waitFor(() => expect(sent().map((c) => c.op)).toEqual(['UpsertPartnerGroup']));
+    expect(sent()[0]?.variables).toEqual({
+      input: { code: 'EMPTY', name: 'Empty', memberIds: [] },
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(refresh).toHaveBeenCalled();
   });
 
-  it('CR-024 the group dialog refuses removing every member of a group', async () => {
+  it('WP-530 AC5 the group dialog may remove every member of a group', async () => {
     renderPartners('DEVELOPER', { partners: [partner, globex2], groups: [retail] });
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Edit group RETAIL' }));
@@ -645,26 +688,93 @@ describe('CR-024 partner groups always keep a member', () => {
     await user.click(dialog.getByLabelText('Globex (GLOBEX)'));
     await user.click(dialog.getByLabelText('Initech (INITECH)'));
     await user.click(dialog.getByRole('button', { name: 'Save group' }));
-    expect((await dialog.findByRole('alert')).textContent).toMatch(/at least one member/);
-    expect(calls).toEqual([]);
+    await waitFor(() => expect(sent().map((c) => c.op)).toEqual(['UpsertPartnerGroup']));
+    expect(sent()[0]?.variables).toEqual({
+      input: { id: 'g1', code: 'RETAIL', name: 'Retail', memberIds: [] },
+    });
   });
 
-  it('CR-024 the Groups tab refuses removing the last member of a group', async () => {
+  it('WP-530 AC5 the Groups tab removes the last member of a group', async () => {
     renderPartners('DEVELOPER', {
       partners: [partner, globex2],
-      groups: [retail, { id: 'g3', code: 'SOLO', name: 'Solo', memberIds: ['p1'] }],
+      groups: [retail, group('g3', 'SOLO', 'Solo', ['p1'])],
     });
     const user = userEvent.setup();
     const dialog = await openPartnerTab(user, 'Groups');
-    await user.click(dialog.getByLabelText('Retail (RETAIL)'));
     await user.click(dialog.getByLabelText('Solo (SOLO)'));
     await user.click(dialog.getByRole('button', { name: 'Save groups' }));
-    const alert = await dialog.findByRole('alert');
-    expect(alert.textContent).toMatch(/Solo \(SOLO\) would have no members.*CR-024/);
-    expect(alert.textContent).not.toMatch(/Retail/);
-    // Nothing is saved, not even the change that was allowed.
-    expect(calls).toEqual([]);
-    expect(dialog.getByRole('status').textContent).toBe('');
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toEqual({
+      op: 'UpsertPartnerGroup',
+      variables: { input: { id: 'g3', code: 'SOLO', name: 'Solo', memberIds: [] } },
+    });
+    expect(await dialog.findByText('Groups saved')).toBeTruthy();
+    expect(dialog.queryByRole('alert')).toBeNull();
+  });
+
+  it('WP-530 AC6 the member picker searches partners instead of loading a fixed set', async () => {
+    renderPartners('DEVELOPER', { partners: [partner, globex2], groups: [retail] });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'New group' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'New group' }));
+    await dialog.findByRole('button', { name: 'Add Globex (GLOBEX)' });
+    expect(calls).toEqual([{ op: 'ConfigMemberPicker', variables: { search: undefined } }]);
+    responses.ConfigMemberPicker = pickerPage([{ id: 'p250', code: 'P250', name: 'Partner 250' }]);
+    await user.type(dialog.getByLabelText('Find partners'), 'P250');
+    await user.click(await dialog.findByRole('button', { name: 'Add Partner 250 (P250)' }));
+    expect(calls.at(-1)).toEqual({ op: 'ConfigMemberPicker', variables: { search: 'P250' } });
+    expect(dialog.queryByRole('button', { name: 'Add Globex (GLOBEX)' })).toBeNull();
+    // Enter in the search box searches; it does not save the group.
+    await user.type(dialog.getByLabelText('Find partners'), '{Enter}');
+    await user.type(dialog.getByLabelText('Code'), 'FAR');
+    await user.type(dialog.getByLabelText('Name'), 'Far');
+    await user.click(dialog.getByRole('button', { name: 'Save group' }));
+    await waitFor(() => expect(sent().map((c) => c.op)).toEqual(['UpsertPartnerGroup']));
+    expect(sent()[0]?.variables).toEqual({
+      input: { code: 'FAR', name: 'Far', memberIds: ['p250'] },
+    });
+  });
+
+  it('WP-530 AC6 the member picker pages through partners with More partners', async () => {
+    responses.ConfigMemberPicker = pickerPage(
+      [allPartners[0] as (typeof allPartners)[0]],
+      'c1',
+      true,
+    );
+    renderPartners('DEVELOPER', { partners: [partner, globex2], groups: [] });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'New group' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'New group' }));
+    await dialog.findByRole('button', { name: 'Add Globex (GLOBEX)' });
+    expect(dialog.getByRole('status').textContent).toBe('1 partners to add, more available.');
+    responses.ConfigMemberPicker = pickerPage([allPartners[1] as (typeof allPartners)[0]], 'c2');
+    await user.click(dialog.getByRole('button', { name: 'More partners' }));
+    await dialog.findByRole('button', { name: 'Add Initech (INITECH)' });
+    expect(dialog.getByRole('button', { name: 'Add Globex (GLOBEX)' })).toBeTruthy();
+    expect(calls.at(-1)).toEqual({
+      op: 'ConfigMemberPicker',
+      variables: { search: undefined, after: 'c1' },
+    });
+    expect(dialog.queryByRole('button', { name: 'More partners' })).toBeNull();
+  });
+
+  it('WP-530 the member picker offers only partners that are not already members', async () => {
+    renderPartners('DEVELOPER', { partners: [partner, globex2], groups: [wholesale] });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit group WHOLESALE' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await dialog.findByRole('button', { name: 'Add Globex (GLOBEX)' });
+    expect(dialog.queryByRole('button', { name: 'Add Initech (INITECH)' })).toBeNull();
+    // An unchecked member stays listed, so the change can be undone.
+    await user.click(dialog.getByLabelText('Initech (INITECH)'));
+    expect((dialog.getByLabelText('Initech (INITECH)') as HTMLInputElement).checked).toBe(false);
+    await user.click(dialog.getByLabelText('Initech (INITECH)'));
+    await user.click(dialog.getByRole('button', { name: 'Add Globex (GLOBEX)' }));
+    await user.click(dialog.getByRole('button', { name: 'Save group' }));
+    await waitFor(() => expect(sent().map((c) => c.op)).toEqual(['UpsertPartnerGroup']));
+    expect(sent()[0]?.variables).toEqual({
+      input: { id: 'g2', code: 'WHOLESALE', name: 'Wholesale', memberIds: ['p2', 'p1'] },
+    });
   });
 });
 

@@ -28,7 +28,7 @@ export default async function PartnerPage({ params }: Props) {
   return (
     <PartnerItem
       partner={data.partner}
-      groups={groups.groups}
+      groups={groups}
       partnerSchema={FORM_SCHEMAS.partner}
       envelopeSchemas={FORM_SCHEMAS.envelope}
     />

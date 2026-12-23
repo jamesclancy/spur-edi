@@ -69,7 +69,7 @@ The dependency list adds WP-204, WP-205 and WP-113 to section 18's (WP-202, WP-2
 - [ ] AC8 The report is marked G2 evidence only when the architecture is `arm64` and every measured process was capped at 1,024 MB; a test covers an accepted and a rejected run (Q-229, Q-032 pattern).
 - [ ] AC9 The Lambda handler returns the same JSON shape as the local runner, checked by invoking it locally in a test.
 - [ ] AC10 The generator is deterministic: the same seed gives byte-identical input.
-- [ ] AC11 The committed `docs/benchmarks/scripts.md` comes from a run that meets AC8 (REQ-SCR-014, Gate G2).
+- [ ] AC11 The committed `docs/benchmarks/scripts.md` is a local run, marked not G2 evidence, with p50, p95 and the per-phase figures. The run that meets AC8, and the D-05 decision, move to WP-610 in P6 (REQ-SCR-014, Q-251).
 - [ ] AC12 `tools/script-bench` keeps 80% lines and branches (section 17).
 
 ## Test plan

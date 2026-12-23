@@ -31,6 +31,10 @@ type Partner {
 }
 type PartnerIdentifier { id: ID!, standard: String!, qualifier: String!, value: String! }
 type PartnerGroup { id: ID!, code: String!, name: String!, members: [Partner!]! }
+# CR-024
+type PartnerGroupEdge { node: PartnerGroup!, cursor: String! }
+type PartnerGroupConnection { pageInfo: PageInfo!, edges: [PartnerGroupEdge!]! }
+input PartnerGroupFilter { search: String }
 input PartnerFilter { search: String, active: Boolean, isSelf: Boolean, groupId: ID }
 input PartnerInput {
   id: ID, code: String!, name: String!, isSelf: Boolean, active: Boolean, ackSlaMinutes: Int
