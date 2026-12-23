@@ -11,7 +11,7 @@ A housekeeping job runs every 15 minutes and repairs what crashes leave behind. 
 - Q-257 (decided 2026-12-23): jobs are sent before the parent's flip, so the stuck-lease sweep covers lost sends. The daily check logs counts and deletes nothing; retention is enforced by S3 lifecycle, DynamoDB TTL and the index lifecycle policy.
 
 ## Deliverables
-- `sweepExpiredLeases(now)`: pages the 16 GSI3 shards, moves each expired item `processing -> queued` with its version, and re-sends one job per item at its stage, batched; idempotent across overlapping runs. For a chunk artifact (Q-259) the job is rebuilt with `chunkJobFor` (WP-302), so its `chunk` field is kept.
+- `sweepExpiredLeases(now)`: pages the 16 GSI3 shards, moves each expired item `processing -> queued` with its version, and re-sends one job per item at its stage, batched; idempotent across overlapping runs. The run id of the job comes from the artifact (CR-031). For a chunk artifact (Q-259) the job is rebuilt with `chunkJobFor` (WP-302), so its `chunk` field is kept.
 - `runHousekeeping(kind)`: `every15m` (expired leases, which also covers lost sends, and overdue acknowledgements) and `daily` (retention counts, logged only); structured logs with counts.
 - `apps/worker/src/lambda/housekeeping.ts` and two schedules in the local runner's scheduler.
 
