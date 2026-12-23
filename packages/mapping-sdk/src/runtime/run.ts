@@ -3,6 +3,7 @@ import type { Node } from '@spur/edi-core';
 import type { Doc, Editype, MapContext, MappingDef } from '../../index.js';
 import { isEditype } from './define.ts';
 import { createDoc, type DocState, requireDoc } from './doc.ts';
+import { ReadTracker, type TrackedReads } from './reads.ts';
 import { createServices } from './services.ts';
 import { mappingError } from './values.ts';
 
@@ -40,6 +41,8 @@ export interface RunInput {
   chainDepth: number;
   limits: { maxOutputDocuments: number; maxChainDepth: number };
   kind: 'mapping' | 'hook';
+  /** Test bench only (WP-205 part 2): record the input fields the mapping reads. */
+  trackReads?: boolean;
 }
 
 export type RunOutcome =
@@ -64,6 +67,8 @@ export interface RunResult {
   emitted: OutDocument[];
   chained: OutDocument[];
   businessRef?: string;
+  /** The input fields read, when the input asked for `trackReads`. */
+  reads?: TrackedReads;
 }
 
 /** Thrown by `skip` and `fail` to unwind `map`; the outcome itself is kept in `run`. */
@@ -183,7 +188,8 @@ export function runMapping(mapping: MappingDef, inputJson: string, host: SdkHost
   } as MapContext);
 
   const d = input.document;
-  const inn = createDoc(d.tree, d.editype, d.messageType);
+  const tracker = input.trackReads === true ? new ReadTracker() : undefined;
+  const inn = createDoc(d.tree, d.editype, d.messageType, tracker);
   let returned: unknown;
   try {
     returned = mapping.map(inn, ctx);
@@ -201,5 +207,6 @@ export function runMapping(mapping: MappingDef, inputJson: string, host: SdkHost
   }
   const result: RunResult = { outcome: stopped ?? { kind: 'ok' }, outputs, emitted, chained };
   if (businessRef !== undefined) result.businessRef = businessRef;
+  if (tracker !== undefined) result.reads = tracker.result();
   return JSON.stringify(result);
 }
