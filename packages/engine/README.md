@@ -120,8 +120,10 @@ passes the registered channel types as `EngineDeps.channels`.
   the name exists with the same size. It is false on the first attempt, told by the artifact's version:
   1 when created, 2 under its first lease. It is also false when every earlier attempt recorded that it
   ended before the adapter opened the file: `uploadStarted: false` in a retry event or a `NOT_SENT`
-  event. An earlier attempt that recorded nothing has crashed, so it may have sent the file. A repeated
-  attempt records `UPLOAD_STARTED` before it uploads; the first one does not, to save a write.
+  event. The handler reports a failed load of the config snapshot through the stage's `notRun`, so that
+  is recorded too. An earlier attempt that recorded nothing crashed, failed after its upload or could
+  not store the event, so it may have sent the file. A repeated attempt records `UPLOAD_STARTED` before
+  it uploads; the first one does not, to save a write.
 - **Backoff.** A retryable send error is recorded as a `warn` event with `failures`, `filename` and
   `retryAt`. The job is sent again after 1, 5, 15, 60 and 240 minutes, in steps of at most 900
   seconds. A failure after the fifth retry, or a non-retryable error, ends in `error`. Errors before
@@ -194,7 +196,8 @@ separators, charset and decimal mark. A file splits by the rule the mapping test
 - A broken envelope, an unknown partner and missing configuration fail the file, which then has no
   documents. Any other error fails its document alone (Q-266, open). Positions in a document's
   error count from the start of the document.
-- Interchange, group and message control numbers are recorded per sending partner (REQ-ENV-004). A group
+- Interchange, group and message control numbers are recorded per sending partner (REQ-ENV-004), and
+  repeats inside one file are found per partner too, whichever of its identifiers was used. A group
   or message number is stored with the numbers above it, `<interchange>/<group>/<message>`, because
   senders restart both in every interchange (Q-278, open). The received file owns its numbers, so a
   re-run, a retry and its other chunks do not count as repeats. Under policy `warn`, also the default,

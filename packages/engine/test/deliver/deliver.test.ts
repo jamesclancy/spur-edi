@@ -241,7 +241,11 @@ describe('the skip rule', () => {
     await enveloped(world, { filename: name });
     await pump(world);
     expect((await file(world)).status).toBe('error');
-    await world.adapters.tracking.transitionStatus(TENANT, FILE, { from: 'error', to: 'queued' });
+    await world.adapters.tracking.transitionStatus(TENANT, FILE, {
+      from: 'error',
+      to: 'queued',
+      runId: '01900000-0000-7000-8000-0000000000aa',
+    });
     await sendJob(world);
     await pump(world);
     expect((await file(world)).stage).toBe('sent');
@@ -262,6 +266,44 @@ describe('the skip rule', () => {
     await pump(world);
     expect((await file(world)).stage).toBe('sent');
     expect(await read()).toBe(BODY);
+  });
+
+  it('REQ-ENG-006 AC6 a retry after a failed load of the config snapshot sends the file', async () => {
+    const { world, read } = await folderWorld();
+    registerLocaldirChannel(world.deps.channels);
+    await enveloped(world, { filename: name });
+    const { configSnapshots } = world.adapters;
+    const current = configSnapshots.current.bind(configSnapshots);
+    configSnapshots.current = () => Promise.reject(new Error('unavailable'));
+    await pump(world);
+    expect((await file(world)).status).toBe('queued');
+    expect(await events(world, FILE)).toMatchObject([
+      { code: 'NOT_SENT', data: { uploadStarted: false } },
+    ]);
+    configSnapshots.current = current;
+    world.adapters.clock.advanceSeconds(60);
+    await pump(world);
+    expect((await file(world)).stage).toBe('sent');
+    expect(await read()).toBe(BODY);
+  });
+
+  it('REQ-ENG-006 AC6 a failed load of the config snapshot after an upload does not send again', async () => {
+    const { world, path, read } = await folderWorld();
+    registerLocaldirChannel(world.deps.channels);
+    await enveloped(world, { filename: name });
+    await pump(world, withoutCompleteStage(world));
+    expect(await read()).toBe(BODY);
+    await writeFile(path, other);
+    const { configSnapshots } = world.adapters;
+    const current = configSnapshots.current.bind(configSnapshots);
+    configSnapshots.current = () => Promise.reject(new Error('unavailable'));
+    world.adapters.clock.advanceSeconds(60);
+    await pump(world);
+    configSnapshots.current = current;
+    world.adapters.clock.advanceSeconds(60);
+    await pump(world);
+    expect((await file(world)).stage).toBe('sent');
+    expect(await read()).toBe(other);
   });
 });
 

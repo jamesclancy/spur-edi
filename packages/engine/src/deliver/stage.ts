@@ -22,7 +22,13 @@ import { putOnce } from '../commit.ts';
 import { contentTypeOf } from '../content-types.ts';
 import { LEASE_SECONDS, toArtifactError } from '../handler.ts';
 import { errorFields } from '../logging.ts';
-import type { StageContext, StageDefinition, StageOutcome, StageRequeue } from '../types.ts';
+import type {
+  NotRunContext,
+  StageContext,
+  StageDefinition,
+  StageOutcome,
+  StageRequeue,
+} from '../types.ts';
 import { ackExpectation, expectsAck } from './ack.ts';
 import { as2ObjectKey } from './as2.ts';
 import { deliveryHistory, nextRetry, type UploadData, waitFor } from './backoff.ts';
@@ -47,6 +53,10 @@ export const deliverStage: StageDefinition = {
   queue: 'deliver',
   stage: 'enveloped',
   run: deliver,
+  // Without this record the next attempt would take the failure for a crash, and might skip.
+  notRun: async (ctx) => {
+    if (isFirstAttempt(ctx)) await recordNotSent(ctx);
+  },
 };
 
 /** What is known about uploads of the file, for the skip rule of REQ-ENG-006 (Q-267). */
@@ -57,20 +67,26 @@ interface Upload {
   opened: boolean;
 }
 
+const isFirstAttempt = ({ artifact }: NotRunContext): boolean =>
+  artifact.version <= FIRST_LEASE_VERSION;
+
 async function deliver(ctx: StageContext): Promise<StageOutcome | { requeue: StageRequeue }> {
-  const { artifact, adapters, log } = ctx;
-  const upload: Upload = { first: artifact.version <= FIRST_LEASE_VERSION, opened: false };
+  const upload: Upload = { first: isFirstAttempt(ctx), opened: false };
   try {
     return await attempt(ctx, upload);
   } catch (error) {
-    if (upload.first && !upload.opened) {
-      try {
-        await adapters.tracking.appendEvents(artifact.tenantId, artifact.id, [notSentEvent(ctx)]);
-      } catch (cause) {
-        log.warn('deliver.event_lost', errorFields(cause));
-      }
-    }
+    if (upload.first && !upload.opened) await recordNotSent(ctx);
     throw error;
+  }
+}
+
+/** Never throws: the caller already has the error that ended the attempt. */
+async function recordNotSent(ctx: NotRunContext): Promise<void> {
+  const { artifact, adapters, log } = ctx;
+  try {
+    await adapters.tracking.appendEvents(artifact.tenantId, artifact.id, [notSentEvent(ctx)]);
+  } catch (cause) {
+    log.warn('deliver.event_lost', errorFields(cause));
   }
 }
 
@@ -92,7 +108,8 @@ async function attempt(
   const secrets = await resolveSecrets(channel, adapters.secrets, adapter);
   const partner = ctx.config.partners.find((p) => p.id === artifact.toPartnerId);
   const filename = waiting?.filename ?? (await nameOf(ctx, channel, partner));
-  // An attempt that left no event has crashed, or failed after its upload.
+  // An attempt that left no event crashed, failed after its upload, or could not store the event.
+  // Whether it sent the file is unknown.
   const mayHaveSent = !upload.first && history.uploadStarted !== false;
   const outgoing = await outgoingFile(ctx, channel, filename, partner);
   const file: OutgoingFile = {
@@ -246,7 +263,7 @@ function sendFailed(
 }
 
 const uploadEvent = (
-  { clock }: StageContext,
+  { clock }: Pick<StageContext, 'clock'>,
   code: string,
   message: string,
   data: UploadData,
@@ -255,7 +272,7 @@ const uploadEvent = (
 const startedEvent = (ctx: StageContext): NewArtifactEvent =>
   uploadEvent(ctx, UPLOAD_STARTED_CODE, 'The upload started', { uploadStarted: true });
 
-const notSentEvent = (ctx: StageContext): NewArtifactEvent =>
+const notSentEvent = (ctx: NotRunContext): NewArtifactEvent =>
   uploadEvent(ctx, NOT_SENT_CODE, 'The attempt ended before the upload', { uploadStarted: false });
 
 function receiptEvent(receipt: SendReceipt, channel: CompiledChannel): NewArtifactEvent {
