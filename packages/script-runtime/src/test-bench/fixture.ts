@@ -42,10 +42,13 @@ const codeList = z.strictObject({
   entries: z.record(z.string(), z.record(z.string(), z.string())),
 });
 
-/** A counter's current value: a non-negative integer, as a JSON number or a decimal string. */
+/**
+ * A counter's start value (Q-227): the value the first `ctx.counters.next` returns. A positive
+ * integer, as a JSON number or a decimal string.
+ */
 const counterValue = z.union([
-  z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-  z.string().regex(/^(0|[1-9][0-9]*)$/, { message: 'must be a non-negative integer' }),
+  z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  z.string().regex(/^[1-9][0-9]*$/, { message: 'must be a positive integer' }),
 ]);
 
 const expectSchema = z
@@ -63,6 +66,9 @@ const expectSchema = z
  * The context fixture (Q-227): validates `ctxFixture` for `upsertMappingTestCase` (WP-503) and
  * `ctx.json` for `spur mapping test`. Unknown keys and secret-named keys are rejected, as in the
  * `packages/domain` base schema (REQ-DB-006).
+ *
+ * `counters` holds start values: `{ po: 41 }` makes the first `ctx.counters.next('po')` return
+ * `41`.
  *
  * Defaults: route code `TEST`; partners `FROM` and `TO` with no attributes; envelope
  * `{ test: false }`; `now` 2026-01-01T00:00:00Z; random seed `spur-test-bench`; no code lists,
@@ -96,7 +102,10 @@ export const ctxFixtureSchema = withoutSecretKeys(
     randomSeed: z.string().default(DEFAULT_FIXTURE_RANDOM_SEED),
     /** Code lists by code (the name `ctx.codes.lookup` takes). */
     codeLists: z.record(z.string().min(1), codeList).default({}),
-    /** Counter values by stored key (`<key>`, `<key>@CCYYMMDD`, `<key>@CCYY`, Q-240). */
+    /**
+     * Start values by stored key (`<key>`, `<key>@CCYYMMDD`, `<key>@CCYY`, Q-240): the first
+     * `next` of a key returns its start value; a key without one starts at 1.
+     */
     counters: z.record(z.string().min(1), counterValue).default({}),
     /** State values by namespace, then key. */
     state: z.record(z.string().min(1), z.record(z.string().min(1), z.json())).default({}),
@@ -161,7 +170,9 @@ export function fixtureCodeLists(fixture: CtxFixture): CompiledCodeList[] {
 export function fixtureTracking(
   fixture: CtxFixture,
 ): Pick<TrackingStore, 'getCounter' | 'listCounterAllocations' | 'getState'> {
-  const counters = new Map(Object.entries(fixture.counters).map(([k, v]) => [k, BigInt(v)]));
+  // The store holds the last value allocated; `next` returns it plus one (WP-204), so a start
+  // value S is stored as S - 1 (Q-227 "start values").
+  const counters = new Map(Object.entries(fixture.counters).map(([k, v]) => [k, BigInt(v) - 1n]));
   return {
     getCounter: async (_tenantId: string, key: string) => counters.get(key) ?? null,
     listCounterAllocations: async (): Promise<CounterAllocation[]> => [],

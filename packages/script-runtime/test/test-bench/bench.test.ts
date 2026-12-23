@@ -1,12 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { SpurError } from '@spur/domain';
+import { grammarSource } from '@spur/grammar';
+import type { ScriptRuntime } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
+import { createQuickJsRuntime } from '../../src/index.ts';
 import {
   type MappingTestCase,
   type MappingTestReport,
   mappingTestReportSchema,
   type RunMappingTestsOptions,
   runMappingTests,
+  TEST_BENCH_DEFAULT_LIMITS,
 } from '../../src/test-bench/index.ts';
 import {
   ACME,
@@ -115,7 +119,8 @@ describe('WP-205 test bench report', () => {
         code: 'MAPPING_ERROR',
         message: expect.stringContaining('order THROW-1 cannot be mapped'),
         file: 'mapping.ts',
-        // `throw new Error(...)` on line 7: the stack frame points at the Error constructor.
+        // SPEC-Q-243: the column is where the Error is constructed (`new Error(` on the throw
+        // line), not the `throw` keyword (column 5): the stack frame records construction.
         line: 7,
         column: 15,
       },
@@ -248,8 +253,9 @@ return out;`;
       now: '2026-12-22T09:30:00.000Z',
       date: '2026-12-22T09:30:00.000Z',
       uom: 'EA',
-      po: '42',
-      daily: '8',
+      // Start values (Q-227): the first next() returns the fixture value itself.
+      po: '41',
+      daily: '7',
       state: JSON.stringify({ po: 'PO-7000', lines: 3 }),
       missing: 'null',
     });
@@ -468,7 +474,7 @@ describe('WP-205 input parse issues', () => {
     );
   });
 
-  it('REQ-GRM-004 AC8 field rules of the from grammar are checked, code lists only when supplied', async () => {
+  it('REQ-GRM-004 AC8 field rules of the from grammar are checked', async () => {
     const long = Buffer.from(ORDERS_INPUT).toString('latin1').replace('PO-7001', 'P'.repeat(40));
     const report = await run({ cases: [testCase('long', { input: bytes(long) })] });
     expect(byId(report, 'long').diff).toMatch(
@@ -522,5 +528,175 @@ describe('WP-205 options', () => {
     const report = await run({ runtime, cases: [] });
     expect(report).toEqual({ passed: 0, failed: 0, cases: [], compileErrors: [], warnings: [] });
     expect(runtime.opened).toBe(0);
+  });
+});
+
+describe('WP-205 input code lists', () => {
+  // The sample ORDERS grammar sets `codes: warn`; this copy makes code issues errors, so the
+  // SPEC-Q-242 filter is seen to drop only lists the fixture does not supply.
+  const sample = SAMPLE_GRAMMARS('edifact', 'ORDERS_D96A');
+  if (sample === undefined) throw new Error('no ORDERS sample');
+  const strict = {
+    ...sample,
+    messageType: 'ORDERS_STRICT',
+    syntax: { ...sample.syntax, strictness: { ...sample.syntax?.strictness, codes: 'error' } },
+  } as typeof sample;
+  const grammars = grammarSource([
+    strict,
+    SAMPLE_GRAMMARS('json', 'acme_order_v1') as typeof sample,
+  ]);
+  const mapping = {
+    source: mappingSource("ctx.skip('checked');"),
+    from: { editype: 'edifact' as const, messageType: 'ORDERS_STRICT' },
+    to: ACME,
+  };
+  const skip = { outcome: 'skip' };
+
+  it('SPEC-Q-242 AC8 a code list the fixture does not supply is not checked', async () => {
+    const report = await run({
+      mapping,
+      grammars,
+      cases: [testCase('no-lists', { ctxFixture: { expect: skip } })],
+    });
+    expect(byId(report, 'no-lists')).toMatchObject({ passed: true, diff: null, error: null });
+  });
+
+  it('SPEC-Q-242 AC8 a supplied code list without the value fails the case with the code issue', async () => {
+    const list = (codes: string[]) => ({
+      columns: ['name'],
+      entries: Object.fromEntries(codes.map((c) => [c, { name: c }])),
+    });
+    const report = await run({
+      mapping,
+      grammars,
+      cases: [
+        testCase('bad-code', {
+          ctxFixture: { expect: skip, codeLists: { edifact_1001: list(['105', '221']) } },
+        }),
+        testCase('good-code', {
+          ctxFixture: { expect: skip, codeLists: { edifact_1001: list(['220']) } },
+        }),
+      ],
+    });
+    const bad = byId(report, 'bad-code');
+    expect(bad.passed).toBe(false);
+    expect(bad.diff).toMatch(
+      /^@@ input: parse issues @@\n!\w+ error at BGM\[1\] C002\.1001 line 3/,
+    );
+    expect(bad.diff?.split('\n')).toHaveLength(2);
+    expect(byId(report, 'good-code')).toMatchObject({ passed: true, diff: null });
+  });
+});
+
+describe('WP-205 session lifecycle', () => {
+  const KILLERS = `const mode = ctx.route.code;
+if (mode === 'LOOP') {
+  while (true) {}
+}
+if (mode === 'DEEP') {
+  const down = (n: number): number => down(n + 1) + 1;
+  down(0);
+}
+if (mode === 'OOM') {
+  // Few large allocations reach the limit at once, as in the ScriptRuntime contract test.
+  const keep: Uint8Array[] = [];
+  for (;;) keep.push(new Uint8Array(4 * 1024 * 1024));
+}
+ctx.skip('still running');`;
+  const route = (code: string) => ({ route: { code }, expect: { outcome: 'skip' } });
+
+  const killed = async (limits: object, cases: Array<[string, string]>) => {
+    const runtime = countingRuntime();
+    const report = await run({
+      runtime,
+      limits: { ...TEST_BENCH_DEFAULT_LIMITS, ...limits },
+      mapping: { source: mappingSource(KILLERS), from: ORDERS, to: ACME },
+      cases: cases.map(([id, code]) => testCase(id, { ctxFixture: route(code) })),
+    });
+    expect(runtime.opened).toBe(1);
+    expect(runtime.closed).toBe(1);
+    return report.cases.map((c) => [c.id, c.passed, c.error?.code ?? null]);
+  };
+
+  it('REQ-SCR-003 WP-529 cases after a timeout and a stack overflow still run on the same session', async () => {
+    const results = await killed({ cpuMillis: 1_000 }, [
+      ['1-loop', 'LOOP'],
+      ['2-after-loop', 'OK'],
+      ['3-deep', 'DEEP'],
+      ['4-after-deep', 'OK'],
+    ]);
+    expect(results).toEqual([
+      ['1-loop', false, 'MAPPING_TIMEOUT'],
+      ['2-after-loop', true, null],
+      ['3-deep', false, 'MAPPING_MEMORY'],
+      ['4-after-deep', true, null],
+    ]);
+  });
+
+  it('REQ-SCR-003 WP-529 cases after running out of memory still run on the same session', async () => {
+    // A generous CPU budget keeps a loaded machine from turning the breach into a timeout, as in
+    // the ScriptRuntime contract test.
+    const results = await killed({ cpuMillis: 120_000, memoryBytes: 16 * 1024 * 1024 }, [
+      ['1-oom', 'OOM'],
+      ['2-after-oom', 'OK'],
+    ]);
+    expect(results).toEqual([
+      ['1-oom', false, 'MAPPING_MEMORY'],
+      ['2-after-oom', true, null],
+    ]);
+  });
+
+  it('REQ-SCR-011 a run that rejects is that case error, later cases run, and the session is closed', async () => {
+    const inner = createQuickJsRuntime();
+    let calls = 0;
+    let closed = 0;
+    const runtime: ScriptRuntime = {
+      async open(limits) {
+        const session = await inner.open(limits);
+        return {
+          run(bundle, input, host) {
+            calls += 1;
+            if (calls === 1) return Promise.reject(new SpurError('INTERNAL', 'worker lost'));
+            if (calls === 2) return Promise.reject(new Error('socket closed'));
+            if (calls === 3) return Promise.reject('odd');
+            return session.run(bundle, input, host);
+          },
+          async close() {
+            closed += 1;
+            await session.close();
+          },
+        };
+      },
+    };
+    const report = await run({
+      runtime,
+      cases: ['a', 'b', 'c', 'd'].map((id) => testCase(id)),
+    });
+    expect(report.cases.map((c) => c.error)).toEqual([
+      { code: 'INTERNAL', message: 'worker lost' },
+      { code: 'INTERNAL', message: 'The sandbox failed: socket closed' },
+      { code: 'INTERNAL', message: 'The sandbox failed: odd' },
+      null,
+    ]);
+    expect(byId(report, 'd').output).not.toBeNull();
+    expect(closed).toBe(1);
+  });
+
+  it('REQ-SCR-011 the session is closed when the report itself fails', async () => {
+    let closed = 0;
+    const runtime: ScriptRuntime = {
+      async open() {
+        return {
+          run: () => Promise.reject(new Error('never')),
+          async close() {
+            closed += 1;
+            throw new SpurError('INTERNAL', 'close failed');
+          },
+        };
+      },
+    };
+    const error = await run({ runtime, cases: [testCase('a')] }).catch((e: unknown) => e);
+    expect((error as SpurError).message).toBe('close failed');
+    expect(closed).toBe(1);
   });
 });

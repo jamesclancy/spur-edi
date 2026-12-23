@@ -176,8 +176,10 @@ const configError = (message: string): TestScriptError => ({ code: 'CONFIG_INVAL
 /**
  * Runs every case of a mapping and reports each as passed or failed, with a structural diff or a
  * `ScriptError` (REQ-SCR-011, REQ-SCR-008). Invalid options throw SpurError CONFIG_INVALID
- * (REQ-CON-003); a missing grammar throws GRAMMAR_INVALID. Everything a case does wrong is in its
- * result, never thrown.
+ * (REQ-CON-003); a missing grammar throws GRAMMAR_INVALID, and a session that cannot be opened
+ * rejects the report. Everything a case does wrong is in its result, never thrown: a run that
+ * rejects (an INTERNAL sandbox fault) is that case's `error`, and the next case runs on the same
+ * session, whose worker WP-529 has already replaced. The session is closed in every case.
  */
 export async function runMappingTests(options: RunMappingTestsOptions): Promise<MappingTestReport> {
   const parsed = inputSchema.safeParse(options);
@@ -281,27 +283,40 @@ export async function runMappingTests(options: RunMappingTestsOptions): Promise<
         clock: { now: () => new Date(ctx.now) },
         logger: { info: () => {}, warn: () => {} },
       });
-      const result = await session.run(
-        bundle,
-        {
-          artifactId,
-          document: {
-            editype: mapping.from.editype,
-            messageType: mapping.from.messageType,
-            tree: input.trees[0],
+      let result: ScriptResult;
+      try {
+        result = await session.run(
+          bundle,
+          {
+            artifactId,
+            document: {
+              editype: mapping.from.editype,
+              messageType: mapping.from.messageType,
+              tree: input.trees[0],
+            },
+            context: fixtureContext(ctx),
+            chainDepth: 0,
+            randomSeed: ctx.randomSeed,
           },
-          context: fixtureContext(ctx),
-          chainDepth: 0,
-          randomSeed: ctx.randomSeed,
-        },
-        host,
-      );
+          host,
+        );
+      } catch (error) {
+        results.push({ ...base, passed: false, diff: null, error: runError(error), output: null });
+        continue;
+      }
       results.push({ ...base, ...judge(result, ctx, testCase.expected, to, registry, mapping.to) });
     }
   } finally {
     await session?.close();
   }
   return report(results, []);
+}
+
+/** A rejected run as the case's error: a SpurError keeps its code, anything else is INTERNAL. */
+function runError(error: unknown): TestScriptError {
+  if (error instanceof SpurError) return { code: error.code, message: error.message };
+  const message = error instanceof Error ? error.message : String(error);
+  return { code: 'INTERNAL', message: `The sandbox failed: ${message}` };
 }
 
 function report(
