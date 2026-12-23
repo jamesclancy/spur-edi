@@ -43,9 +43,11 @@ describe('WP-205 ctxFixtureSchema', () => {
     expect(paths({ extra: 1 })).toEqual(['(fixture)']);
     expect(paths({ partners: { from: { code: 'A', nmae: 'x' } } })).toEqual(['partners.from']);
     expect(paths({ now: 'yesterday' })).toEqual(['now']);
-    expect(paths({ counters: { po: -1, seq: '01', ok: '5' } })).toEqual([
+    expect(paths({ counters: { po: -1, seq: '01', zero: 0, none: '0', ok: '5' } })).toEqual([
       'counters.po',
       'counters.seq',
+      'counters.zero',
+      'counters.none',
     ]);
     expect(
       paths({ codeLists: { uom: { columns: ['x12'], entries: { PCE: { x12: 1 } } } } }),
@@ -56,13 +58,14 @@ describe('WP-205 ctxFixtureSchema', () => {
     expect(paths({ envelope: { sender: { qualifier: 'ZZ' } } })).toEqual(['envelope.sender.value']);
   });
 
-  it('Q-227 AC5 the fixture tracking store reads counters and state, and has no allocations', async () => {
+  it('Q-227 AC5 the fixture tracking store holds start values as the last allocated value, and state', async () => {
     const fixture = ctxFixtureSchema.parse({
       counters: { po: '9007199254740993' },
       state: { ns: { k: [1, 2] } },
     });
     const store = fixtureTracking(fixture);
-    expect(await store.getCounter('t', 'po')).toBe(9007199254740993n);
+    // The store holds the last value allocated: next() returns the start value.
+    expect(await store.getCounter('t', 'po')).toBe(9007199254740992n);
     expect(await store.getCounter('t', 'other')).toBeNull();
     expect(await store.getState('t', 'ns', 'k')).toEqual({
       namespace: 'ns',
