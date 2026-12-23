@@ -12,7 +12,7 @@ membership (tenant_id, user_id, role text check (role in ('admin','developer','o
 api_key (id, tenant_id, name, key_hash, scopes text[], created_by, last_used_at, revoked_at)
 
 -- partners
-partner (id, tenant_id, code, name, is_self bool, active bool, ack_sla_minutes int, attributes jsonb, unique (tenant_id, code))
+partner (id, tenant_id, code, name, is_self bool, active bool, ack_sla_minutes int null, attributes jsonb, unique (tenant_id, code))
 partner_identifier (id, tenant_id, partner_id, standard text, qualifier text, value text, unique (tenant_id, standard, qualifier, value))
 partner_group (id, tenant_id, code, name)
 partner_group_member (tenant_id, group_id, partner_id, pk (group_id, partner_id))
