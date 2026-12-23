@@ -93,6 +93,12 @@ describe('createLocalStackAdapters (WP-313)', () => {
     expect(await readAll(await second.blobs.get('t/a/in/1'))).toEqual(new Uint8Array([1, 2]));
   });
 
+  it('REQ-ARC-002 AC5 processes starting at the same time do not fail each other', async () => {
+    const env = stackEnv();
+    const sets = await Promise.all(Array.from({ length: 6 }, () => start(env)));
+    await sets[0]?.queue.send('flush', [makeJob(1)]);
+  });
+
   it.each([
     ['DynamoDB Local', 'SPUR_DYNAMODB_ENDPOINT'],
     ['S3', 'SPUR_S3_ENDPOINT'],

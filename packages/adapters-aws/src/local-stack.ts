@@ -161,7 +161,10 @@ async function withTimeout(run: () => Promise<unknown>, ms: number): Promise<voi
 }
 
 function startFailure(error: unknown): string {
-  if (error instanceof SpurError) return error.message;
+  if (error instanceof SpurError) {
+    const { errorName, statusCode } = error.details ?? {};
+    return `${error.message} (${errorName ?? error.code}, HTTP ${statusCode ?? 'none'})`;
+  }
   const { name, status } = awsErrorInfo(error);
   return status === undefined ? name : `${name} (HTTP ${status})`;
 }

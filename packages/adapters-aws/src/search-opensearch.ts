@@ -219,12 +219,16 @@ export async function bootstrapSearchIndex(
     const querystring = state.success
       ? { if_seq_no: state.data._seq_no, if_primary_term: state.data._primary_term }
       : undefined;
-    await transport.request({
-      method: 'PUT',
-      path: policyPath,
-      body: policy,
-      ...(querystring === undefined ? {} : { querystring }),
-    });
+    // 409: another process starting at the same time installed the policy after the read above.
+    await transport.request(
+      {
+        method: 'PUT',
+        path: policyPath,
+        body: policy,
+        ...(querystring === undefined ? {} : { querystring }),
+      },
+      { ignore: [409] },
+    );
   } catch (error) {
     throw failure('bootstrap', error);
   }
