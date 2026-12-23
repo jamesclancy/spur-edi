@@ -8,7 +8,7 @@ import {
   type Stage,
 } from '@spur/domain';
 import type { Artifact, ArtifactError, JobHandler, QueueName, ReceivedJob } from '@spur/ports';
-import { type CommitInput, commitStage } from './commit.ts';
+import { type CommitInput, commitStage, requeueStage } from './commit.ts';
 import { correlationOf, errorFields, type LogSink, withCorrelation } from './logging.ts';
 import { createMetrics, type Metrics } from './metrics.ts';
 import { MAX_DETAILS_BYTES } from './parse/issues.ts';
@@ -127,7 +127,7 @@ async function runStage(run: StageRun): Promise<Verdict> {
   const { clock } = adapters;
   const metrics = createMetrics(deps.metrics, clock, { Stage: job.stage });
   const trace = childTrace(job.traceparent);
-  const commit: CommitInput = { adapters, artifact, job, trace, log };
+  const commit: CommitInput = { adapters, artifact, job, trace, log, queue: definition.queue };
   const startedAt = clock.now().getTime();
   try {
     const outcome = await definition.run({
@@ -135,12 +135,20 @@ async function runStage(run: StageRun): Promise<Verdict> {
       artifact,
       config: await run.snapshots.load(job.tenantId),
       adapters,
+      channels: deps.channels,
+      tenantAckSlaMinutes: deps.tenantAckSlaMinutes,
       clock,
       log,
       metrics,
       trace,
       childId: (stage, index) => childId(artifact.id, stage, index),
     });
+    if ('requeue' in outcome) {
+      const { delaySeconds, attempt } = outcome.requeue;
+      await requeueStage(commit, outcome.requeue);
+      log.info('stage.requeued', { delaySeconds, attempt });
+      return 'ack';
+    }
     await commitStage(commit, outcome);
     if (outcome.error !== undefined) metrics.emit('Errors', 1, { Code: outcome.error.code });
     log.info('stage.done', { status: outcome.status ?? 'ok' });
@@ -191,7 +199,8 @@ async function failStage(
   }
 }
 
-function toArtifactError({ code, message, details }: SpurError): ArtifactError {
+/** The error as the artifact item stores it. */
+export function toArtifactError({ code, message, details }: SpurError): ArtifactError {
   if (details === undefined) return { code, message };
   let size = Number.POSITIVE_INFINITY;
   try {

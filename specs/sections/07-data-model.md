@@ -12,7 +12,7 @@ membership (tenant_id, user_id, role text check (role in ('admin','developer','o
 api_key (id, tenant_id, name, key_hash, scopes text[], created_by, last_used_at, revoked_at)
 
 -- partners
-partner (id, tenant_id, code, name, is_self bool, active bool, ack_sla_minutes int, attributes jsonb, unique (tenant_id, code))
+partner (id, tenant_id, code, name, is_self bool, active bool, ack_sla_minutes int null, attributes jsonb, unique (tenant_id, code))
 partner_identifier (id, tenant_id, partner_id, standard text, qualifier text, value text, unique (tenant_id, standard, qualifier, value))
 partner_group (id, tenant_id, code, name)
 partner_group_member (tenant_id, group_id, partner_id, pk (group_id, partner_id))
@@ -45,11 +45,11 @@ One table per environment, on-demand capacity, point-in-time recovery, TTL attri
 
 | Item | PK | SK | Main attributes | Expires |
 | --- | --- | --- | --- | --- |
-| Artifact | `T#<t>#A#<artifactId>` | `META` | kind, direction, stage, status, editype, messageType, partners, businessRef, controlRef, test, filename, blob ref (key, offset, length), tree ref, runId, routeId, channelId, parentIds, mappingVersionId, attempt, leaseUntil, error, ackState, ackDueAt, version, timestamps | Metadata retention |
+| Artifact | `T#<t>#A#<artifactId>` | `META` | kind, direction, stage, status, editype, messageType, partners, businessRef, controlRef, test, filename, blob ref (key, offset, length), tree ref, runId, routeId, channelId, parentIds, mappingVersionId, attempt, leaseUntil, error, counted (only when false, CR-031), ackState, ackDueAt, version, timestamps | Metadata retention |
 | Child link | `T#<t>#A#<parentId>` | `C#<childId>` | child kind, stage, status | With parent |
 | Event | `T#<t>#A#<artifactId>` | `E#<isoTime>#<seq>` | level, code, message, data (state changes and errors only) | 90 days |
-| Run | `T#<t>#R#<runId>` | `META` | trigger, routeId, status, start and end | Metadata retention |
-| Run counter shard | `T#<t>#R#<runId>` | `N#<00..15>` | pending, ok, error (atomic `ADD`) | Metadata retention |
+| Run | `T#<t>#R#<runId>` | `META` | trigger, routeId, status, open (while roots may still be added), start and end | Metadata retention |
+| Run counter shard | `T#<t>#R#<runId>` | `N#<00..15>` | pending, ok, error (applied in the same transaction as the artifact write each describes, CR-031) | Metadata retention |
 | Merge batch | `T#<t>#MB#<mergeKey>` | `B#<batchId>` | status, flushAt, memberCount | 30 days |
 | Merge member | `T#<t>#MB#<mergeKey>` | `M#<batchId>#<artifactId>` | ref to the serialized document | 30 days |
 | Counter | `T#<t>#CTR#<key>` | `META` | value (atomic `ADD`) | Never |
@@ -84,8 +84,8 @@ Streams feed Amazon Data Firehose, which writes Apache Iceberg tables `artifacts
 - REQ-DB-006 Secrets never appear in any store. `channel.secret_ref` points to the SecretStore.
 - REQ-DB-007 Migrations are forward-only: drizzle-kit output plus hand-written SQL for RLS and roles. Re-running is a no-op. There are no down migrations; a bad release is fixed forward.
 - REQ-TRK-001 Only `packages/tracking` builds keys. Every tenant item’s partition key starts with `T#<tenantId>#`. System sweep indexes (GSI2, GSI3) carry `tenantId` as an attribute.
-- REQ-TRK-002 Write budget: at most 12 write units per document on the happy path, all stages included. An integration test counts writes per scenario and fails above budget.
-- REQ-TRK-003 Any key that can exceed 500 updates a second is sharded. Run counters use 16 shards summed on read.
+- REQ-TRK-002 Write budget: on the happy path, all stages included, at most 15 write units per document in a file of 500 documents and 28 for a single-document file. Each control number allocated adds 2 (CR-031). An integration test counts writes per scenario and fails above budget.
+- REQ-TRK-003 Any key that can exceed 500 updates a second is sharded. Run counters use 16 shards summed on read. Counts are exact: the store applies each one in the same conditional transaction as the write it describes, and only a snapshot of all 16 shards proves that a run has no pending work (CR-031).
 - REQ-TRK-004 Items stay under 100 KB. Trees and error details over 4 KB go to S3 with a pointer.
 - REQ-TRK-005 `artifact(id)` and `trace` read DynamoDB; lists, search and stats read OpenSearch.
 - REQ-SRCH-001 Index lag p99 under 5 seconds at design load. Alarm when the Streams iterator age passes 60 seconds.
@@ -98,6 +98,7 @@ s3://spur-<env>-payloads/
   t/<tenantId>/in/<yyyy>/<mm>/<dd>/<fileArtifactId>                       inbound bytes as received
   t/<tenantId>/proc/<yyyy>/<mm>/<dd>/<fileArtifactId>/<chunkNo>.cdx         trees and outputs for one chunk
   t/<tenantId>/out/<yyyy>/<mm>/<dd>/<fileArtifactId>                      outbound bytes as sent
+  t/<tenantId>/out/<yyyy>/<mm>/<dd>/as2/<fileArtifactId>/<filename>       copy an AS2 send transfers, so the partner sees the file name (Q-134, Q-264)
   t/<tenantId>/inbox/<channelId>/<uploadId>                               push drop zone; S3 event triggers ingest
   t/<tenantId>/tests/<mappingId>/<caseId>/{input,expected}
   t/<tenantId>/config/<version>.json.zst                                  config snapshot
@@ -106,7 +107,7 @@ s3://spur-<env>-payloads/
 ```
 
 - REQ-BLOB-001 Objects are written once. A new stage writes new objects.
-- REQ-BLOB-002 Object metadata carries tenant id, artifact id and SHA-256; reads verify the hash.
+- REQ-BLOB-002 Object metadata carries tenant id, artifact id and SHA-256; reads verify the hash. A staged upload under `t/<tenantId>/uploads/` is written by the client and has no hash, so it is read unverified (Q-260).
 - REQ-BLOB-003 Retention: payloads 90 days and metadata 400 days by default, configurable per tenant; the archive prefix has its own lifecycle.
-- REQ-BLOB-004 Never one object per document. A document’s raw bytes are a byte range of its inbound file. Its tree and translated output are records in its chunk object (`.cdx`), addressed by offset and length. A chunk holds up to 500 documents or 16 MB.
+- REQ-BLOB-004 Never one object per document. A document’s raw bytes are a byte range of its inbound file. Its tree and translated output are records in its chunk object (`.cdx`), addressed by offset and length. A chunk holds up to 500 documents of the inbound file and 16 MB. Translated outputs do not count towards the 500, only towards the 16 MB (Q-265).
 - REQ-BLOB-005 A `.cdx` object starts with an index header of record offsets, and each record is an independent zstd frame, so one ranged GET returns one document’s tree or output.

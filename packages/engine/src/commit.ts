@@ -3,7 +3,13 @@ import type { Artifact, Job, NewArtifactEvent, QueueName, StageResult } from '@s
 import { sendJobs } from './jobs.ts';
 import { errorFields, type LogSink } from './logging.ts';
 import type { TraceContext } from './trace.ts';
-import type { ChildError, EngineAdapters, PayloadWrite, StageOutcome } from './types.ts';
+import type {
+  ChildError,
+  EngineAdapters,
+  PayloadWrite,
+  StageOutcome,
+  StageRequeue,
+} from './types.ts';
 
 export interface CommitInput {
   adapters: EngineAdapters;
@@ -12,6 +18,8 @@ export interface CommitInput {
   job: JobMessage;
   trace: TraceContext;
   log: LogSink;
+  /** The queue the job came from. */
+  queue: QueueName;
 }
 
 /**
@@ -97,6 +105,26 @@ async function failChild(
   }
 }
 
+/**
+ * Ends a run without an outcome: records its events, sends the artifact's job again with a delay,
+ * then releases the lease. A crash before the release leaves the artifact `processing`, so the
+ * stuck-lease sweep runs it again; releasing first could leave it `queued` with no job.
+ */
+export async function requeueStage(input: CommitInput, requeue: StageRequeue): Promise<void> {
+  const { adapters, artifact, job } = input;
+  const { tenantId, id, version } = artifact;
+  const { delaySeconds, attempt, events = [] } = requeue;
+  if (events.length > 0) await adapters.tracking.appendEvents(tenantId, id, events);
+  await sendNextJobs(input, {
+    jobs: [{ queue: input.queue, artifactId: id, stage: job.stage, attempt, delaySeconds }],
+  });
+  await adapters.tracking.transitionStatus(tenantId, id, {
+    from: 'processing',
+    to: 'queued',
+    expectVersion: version,
+  });
+}
+
 /** Checks the move against the state machine before anything is written (REQ-ENG-001). */
 function stageResult(artifact: Artifact, outcome: StageOutcome): StageResult {
   const status = outcome.status ?? 'ok';
@@ -133,7 +161,7 @@ function stageEvents(at: string, result: StageResult, outcome: StageOutcome): Ne
  * SPEC-Q-261: the stored bytes are not compared with the new ones. When a moved counter fails the
  * side effects and the job is retried, the object keeps the old number and the stage still ends `ok`.
  */
-async function putOnce(
+export async function putOnce(
   adapters: EngineAdapters,
   tenantId: string,
   { key, body, meta }: PayloadWrite,

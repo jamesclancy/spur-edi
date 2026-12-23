@@ -63,12 +63,15 @@ The planner expands each row into `specs/wp/WP-xxx.md` using the template in sec
 | WP-306 | Envelope, merge batches, flush job, control numbers | 305 | `none`, `per-run`, `window` correct under concurrency |
 | WP-307 | Deliver job, backoff, receipts | 301, 401 | Backoff schedule; temp-name upload; ack expectation set |
 | WP-308 | Acknowledgement generation and matching, overdue sweep | 306 | 997, 999, CONTRL generated and matched via GSI1 |
+| WP-317 | Partner acknowledgement settings (CR-032) | 307, 502 | A file expects an acknowledgement only when the partner setting is on; an empty deadline falls back to the tenant default, then 24 hours |
 | WP-309 | Runs and modes: schedule, manual, retry, reprocess, resend | 302 to 308 | Every mode in section 8 |
 | WP-310 | Local runner and `spur run` | 309, 313 | `pnpm dev` processes a dropped file end to end |
 | WP-311 | Housekeeping and sweeps | 309 | Stuck leases, overdue acks, lost sends |
 | WP-312 | Indexer: in-process and Streams entry points | 011, 301 | Out-of-order records never regress state; lag metric emitted |
 | WP-313 | S3 and SQS adapters for the local stack (adapters-aws, endpoint overrides) | 003 | BlobStore and JobQueue suites pass against the local S3 server and ElasticMQ |
 | WP-314 | Holdout runner (`tools/holdout-runner`), local first, AWS staging at G6 (Q-253) | 310, 522 | Runs the scenarios of `specs/holdout-format.md` from a path outside the repo; pass-rate report per set, failures by scenario and symptom only |
+| WP-315 | Exact run counts in the tracking store (CR-031) | 010, 301 | Counts survive a crash after every write and duplicate deliveries; a snapshot never shows a false zero |
+| WP-316 | Chunks for large JSON arrays (Q-265) | 302, 303 | A JSON array of more than 500 elements is processed in full, each element once |
 | **P4** | **Channels** |  |  |
 | WP-401 | Channel framework, settings schemas, secrets, test connection | 003 | REQ-CH-004, 005, 007 |
 | WP-402 | `s3` and `localdir` | 401 | Event and poll paths |
@@ -78,6 +81,7 @@ The planner expands each row into `specs/wp/WP-xxx.md` using the template in sec
 | WP-406 | `smtp`, `imap`, `pop3`, `ses-in` | 401 | Attachments in and out against twins |
 | WP-407 | `as2` via Transfer Family, local stub | 401 | Send, receive, MDN status recorded |
 | WP-408 | Partner simulator personas and load generator | 402 to 406 | Personas of section 17; Gate G4 with 310 |
+| WP-409 | AS2 receipts for files sent under their own names (Q-264) | 407, 307 | A receipt that names the copy is recorded on its file artifact |
 | **P5** | **API and console** |  |  |
 | WP-501 | API server wiring: auth, tenant scope, DataLoader, errors, entry points | 005, 008 | REQ-API-002 to 007 |
 | WP-502 | Config resolvers, snapshot publish on change | 501, 012 | CRUD with audit and validation errors |
