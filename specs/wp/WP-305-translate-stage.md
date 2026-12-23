@@ -17,8 +17,10 @@ This package is on the end-to-end path. Chaining (`ctx.chain`) is WP-305b.
   - Q-246: chained documents count towards `maxOutputDocuments` (the runtime enforces it; the stage maps the outcome to `MAPPING_LIMIT`).
   - Q-248: the runtime bounds a host read at 10 s and rejects with `INTERNAL`; this stage's script host must also time out its store reads well before that and turn a timeout into a rejected read.
   - Q-139: `MAPPING_*` error details.
+  - Q-261 (decided 2026-12-23): side effects are committed before payload objects and children, so a retry after a moved counter stores the number it was allocated.
 
 ## Deliverables
+- **First step, Q-261:** `commitStage` in `packages/engine/src/commit.ts` follows the amended REQ-ENG-005 order: side effects, payload objects, children, next jobs, flip. Remove the `SPEC-Q-261` marker, change the contention test in `test/framework/crash.test.ts` to the fixed behaviour, update the step order in the WP-301 crash tests, and correct the README (commit order, re-run gaps, and the rule against counter values in payloads).
 - `src/translate/`: the translate step of the process job:
   - per document: `resolveTranslation`; `NO_TRANSLATION` puts the document in `error`;
   - bundle lookup by `mappingVersionId` in the snapshot (`CompiledMappingBundle`); a missing bundle is `CONFIG_INVALID`;
@@ -27,7 +29,7 @@ This package is on the end-to-end path. Chaining (`ctx.chain`) is WP-305b.
   - one session per job, opened lazily on the first document that needs it, closed in `finally`;
   - a script host from `createScriptHost` over a tracking reader whose reads time out (default 5 s, below the runtime's 10 s bound) and reject (Q-248);
   - outcome mapping: `ok` gives outputs plus emitted documents as outbound `document` artifacts (direction `out`, stage `translated`, `mappingVersionId`, `businessRef`, `toPartnerId` from `emit` options or the inbound sender); `skip` gives `discarded` with the reason as an event; `fail` gives `error` `MAPPING_FAILED` with `tenantCode`; `error` gives the same code with source location details; an empty `ok` result with no skip is `ok` with no children;
-  - side effects: `commitSideEffects` for the input artifact before its stage flip, only on `ok` (REQ-ENG-005 order); a `CONFLICT` from a moved counter is retryable;
+  - side effects: `commitSideEffects` for the input artifact as the first commit step, only on `ok` (REQ-ENG-005 order, Q-261); a `CONFLICT` from a moved counter is retryable;
   - output trees validated against the target grammar; an invalid output is `error` `SERIALIZE_INVALID` with issue paths (no serialization here, WP-306);
   - metrics `DocumentsTranslated`, `MappingDurationMs`.
 - The Q-023 transition in `packages/domain` and `packages/tracking`, with tests.
@@ -39,6 +41,7 @@ This package is on the end-to-end path. Chaining (`ctx.chain`) is WP-305b.
 - [ ] AC4 `ctx.fail('NO_ORDER_QTY', ...)` puts the input in `error` with `MAPPING_FAILED`, `tenantCode: 'NO_ORDER_QTY'`, and no outputs or side effects (section 18 minimum "fail").
 - [ ] AC5 A throwing mapping gives `MAPPING_ERROR` with `details { mappingId, versionId, line, column }` pointing at the TypeScript line (REQ-SCR-008, Q-139); an infinite loop gives `MAPPING_TIMEOUT`; a memory bomb gives `MAPPING_MEMORY`; 10,001 outputs give `MAPPING_LIMIT` (REQ-SCR-003, Q-246, Q-247).
 - [ ] AC6 Counter numbers and state writes from a successful mapping are committed once; a mapping that fails after `ctx.counters.next` leaves the counter unchanged; a retried document gets the same counter numbers (REQ-SCR-006, REQ-SCR-007).
+- [ ] AC6a Two documents that compete for the same counter, with no crash, end with different numbers, and each stored output holds the number its artifact was allocated. A crash after any commit step and a re-run keep the stored number and the allocation the same (Q-261, REQ-ENG-005).
 - [ ] AC7 One session is opened per process job and reused for every document of the chunk; it is closed when the job ends, also on failure (REQ-SCR-002).
 - [ ] AC8 A store read that hangs makes the document fail with a retryable `INTERNAL` within the host timeout, and the next document of the chunk still runs (Q-248).
 - [ ] AC9 No rule for the document gives `NO_TRANSLATION`; the receiving partner of an output defaults to the inbound sender and follows `emit(doc, { toPartner })` when given (REQ-PRT-003).

@@ -19,7 +19,7 @@ REQ-PRT-010 Candidates must match `from_editype`, `from_message_type` and `alt` 
 | `from_group_id` contains the sender | 2 |
 | `to_group_id` contains the receiver | 1 |
 
-Highest score wins, then highest `priority`. A tie after that is rejected when the rule is saved (`AMBIGUOUS_TRANSLATION`), so it cannot occur at run time. No candidate gives `NO_TRANSLATION`. The `resolveTranslation` query shows which rule fires for given inputs (REQ-PRT-011).
+Highest score wins, then highest `priority`. A tie after that is rejected (`AMBIGUOUS_TRANSLATION`) by every change that can cause one: saving a rule, changing group members, reactivating a partner, and importing a config bundle (Q-262). If a tie still reaches run time, no rule fires and the document fails with `AMBIGUOUS_TRANSLATION`. No candidate gives `NO_TRANSLATION`. The `resolveTranslation` query shows which rule fires for given inputs (REQ-PRT-011).
 
 ## Envelope profiles
 
