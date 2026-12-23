@@ -1,0 +1,219 @@
+// Shared by the envelope tests: a world with outbound legs and envelope profiles, a mapping whose
+// output each test chooses, and helpers to run the process job and read the outbound files.
+import type { CompleteEnvelopeSettings } from '@spur/domain';
+import type { Node } from '@spur/edi-core';
+import type {
+  Artifact,
+  CompiledConfig,
+  CompiledEnvelopeProfile,
+  CompiledOutboundLeg,
+  Job,
+  ScriptOutputDocument,
+} from '@spur/ports';
+import {
+  createEnvelopeStep,
+  createProcessStage,
+  createQueueHandler,
+  createTranslateStep,
+  type EngineDeps,
+} from '../../src/index.ts';
+import {
+  jobFor,
+  onProcess,
+  readObject,
+  received,
+  TENANT,
+  type World,
+} from '../framework/support.ts';
+import {
+  ALL_GRAMMARS,
+  documentsOf,
+  grammarRow,
+  interchange,
+  ordersMessage,
+  receive,
+  X12_SET,
+} from '../parse/support.ts';
+import {
+  bundle,
+  jsonOrder,
+  mappingSource,
+  publish,
+  stubRuntime,
+  translateWorld,
+  withScripts,
+} from '../translate/support.ts';
+
+export const OUT_CHANNEL = '01900000-0000-7000-8000-0000000000c2';
+
+/** The invented transaction set under a set id whose GS01 the spec names. */
+export const DEMO_850: typeof X12_SET = {
+  ...X12_SET,
+  messageType: 'DEMO_850',
+  syntax: { ...X12_SET.syntax, transactionSetId: '850' },
+};
+
+export const outLeg = (over: Partial<CompiledOutboundLeg> = {}): CompiledOutboundLeg => ({
+  id: 'out',
+  channelId: OUT_CHANNEL,
+  mergePolicy: { kind: 'none' },
+  seq: 1,
+  ...over,
+});
+
+type X12Settings = Extract<CompleteEnvelopeSettings, { editype: 'x12' }>;
+type EdifactSettings = Extract<CompleteEnvelopeSettings, { editype: 'edifact' }>;
+
+export const X12_SETTINGS: X12Settings = {
+  editype: 'x12',
+  authorizationQualifier: '00',
+  authorizationInformation: 'NONE',
+  securityQualifier: '00',
+  securityInformation: 'NONE',
+  senderQualifier: 'ZZ',
+  senderId: 'SPUR',
+  receiverQualifier: 'ZZ',
+  receiverId: 'DEMOBUYER',
+  repetitionSeparator: '^',
+  version: '00501',
+  acknowledgementRequested: true,
+  separators: { element: '*', component: ':', segment: '~' },
+  applicationSenderCode: 'SPURAPP',
+  applicationReceiverCode: 'BUYERAPP',
+  gsVersion: '005010',
+};
+
+export const EDIFACT_SETTINGS: EdifactSettings = {
+  editype: 'edifact',
+  unaEmission: 'when-non-default',
+  syntaxIdentifier: 'UNOC',
+  syntaxVersion: '3',
+  sender: { id: 'SPUR', qualifier: 'ZZ' },
+  recipient: { id: 'DEMOBUYER', qualifier: 'ZZ' },
+  testIndicator: false,
+};
+
+export const profile = (
+  id: string,
+  settings: CompiledEnvelopeProfile['settings'],
+  partnerId?: string,
+): CompiledEnvelopeProfile => ({
+  id,
+  editype: settings.editype,
+  settings,
+  ...(partnerId === undefined ? {} : { partnerId }),
+});
+
+/** A `DEMO_850` document, with numbers the envelope step must replace. */
+export const x12Order = (orderNumber = 'PO-1', set = '850'): ScriptOutputDocument => ({
+  editype: 'x12',
+  messageType: DEMO_850.messageType,
+  tree: {
+    rec: DEMO_850.messageType,
+    f: {},
+    c: [
+      { rec: 'ST', f: { ST01: set, ST02: '9999' } },
+      { rec: 'ZHD', f: { ZHD01: orderNumber, ZHD02: '20261221' } },
+      { rec: 'ZTT', f: { ZTT01: '1' } },
+      { rec: 'SE', f: { SE01: '1', SE02: '9999' } },
+    ],
+  },
+});
+
+export const edifactTree = (type = 'ORDERS'): Node => ({
+  rec: 'ORDERS_D96A',
+  f: {},
+  c: [
+    {
+      rec: 'UNH',
+      f: { '0062': 'X', S009: { '0065': type, '0052': 'D', '0054': '96A', '0051': 'UN' } },
+    },
+    { rec: 'BGM', f: { C002: { '1001': '220' }, '1004': 'PO-1', '1225': '9' } },
+    { rec: 'UNT', f: { '0074': '1', '0062': 'X' } },
+  ],
+});
+
+export const edifactOrder = (): ScriptOutputDocument => ({
+  editype: 'edifact',
+  messageType: 'ORDERS_D96A',
+  tree: edifactTree(),
+});
+
+export async function outboundWorld(
+  outputs: ScriptOutputDocument[] = [jsonOrder('PO-1')],
+  { legs = [outLeg()], ...over }: Partial<CompiledConfig> & { legs?: CompiledOutboundLeg[] } = {},
+): Promise<World> {
+  const world = await translateWorld(await bundle(mappingSource('')), {
+    grammars: [...ALL_GRAMMARS, DEMO_850].map((g) => grammarRow(g)),
+  });
+  const { routes } = await world.adapters.configSnapshots.current(TENANT);
+  await publish(world, {
+    routes: routes.map((r) => ({ ...r, outbound: legs })),
+    envelopeProfiles: [profile('p-edifact', EDIFACT_SETTINGS), profile('p-x12', X12_SETTINGS)],
+    ...over,
+  });
+  const { runtime } = stubRuntime(() => ({ outputs }));
+  const deps = withScripts(world, runtime);
+  return { ...world, deps, adapters: { ...world.adapters, scripts: runtime } };
+}
+
+/** An inbound ORDERS file; UNB 0035 is set for a test file. */
+export const ordersFile = (test = false, ref = '1'): string => {
+  const text = interchange([ordersMessage(ref)]);
+  return test ? text.replace("+IC1'UNH", "+IC1++++++1'UNH") : text;
+};
+
+export function processJob(
+  world: World,
+  id: string,
+  deps: EngineDeps = world.deps,
+  receiveCount = 1,
+): Promise<string[]> {
+  const stage = createProcessStage([createTranslateStep(), createEnvelopeStep()]);
+  return createQueueHandler('process', [stage], deps)([received(jobFor(id), receiveCount)]);
+}
+
+export interface Outbound {
+  failed: string[];
+  /** The translated documents. */
+  documents: Artifact[];
+  /** Their files. */
+  files: Artifact[];
+  /** Content of each file. */
+  contents: string[];
+}
+
+export async function readOutbound(
+  world: World,
+  id: string,
+  failed: string[] = [],
+): Promise<Outbound> {
+  const documents: Artifact[] = [];
+  const files: Artifact[] = [];
+  for (const parsed of await documentsOf(world, id)) {
+    for (const document of await documentsOf(world, parsed.id)) {
+      documents.push(document);
+      files.push(...(await documentsOf(world, document.id)));
+    }
+  }
+  const contents = [];
+  for (const { blob } of files) contents.push(await readObject(world, blob?.key ?? ''));
+  return { failed, documents, files, contents };
+}
+
+export async function send(world: World, input = ordersFile()): Promise<Outbound> {
+  const { id } = await receive(world, input);
+  return readOutbound(world, id, await processJob(world, id));
+}
+
+/** Takes every deliver job that is waiting. */
+export async function deliverJobs(world: World): Promise<Job[]> {
+  const jobs: Job[] = [];
+  const handlers = onProcess(async () => []);
+  const deliver = async (batch: { job: Job }[]) => {
+    jobs.push(...batch.map((m) => m.job));
+    return [];
+  };
+  while ((await world.adapters.queue.pump({ ...handlers, deliver })) > 0);
+  return jobs;
+}

@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Pipeline engine (section 8): the job framework every stage runs in (leases, commit order, retries, tracing, metrics), the chunk planner, the parse and translate steps, the deliver stage and the translation rule resolver.",
+  "description": "Pipeline engine (section 8): the job framework every stage runs in (leases, commit order, retries, tracing, metrics), the chunk planner, the parse, translate and envelope steps, the deliver stage and the translation rule resolver.",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

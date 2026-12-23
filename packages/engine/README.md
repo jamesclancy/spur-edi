@@ -1,7 +1,7 @@
 # @spur/engine
 
 The pipeline engine (spec section 8). Today it holds the job framework every stage runs in, the
-chunk planner, the receive stage, the parse and translate steps of the process job, the chunk object
+chunk planner, the receive stage, the parse, translate and envelope steps of the process job, the chunk object
 format, the deliver stage and the translation rule resolver. It uses ports and the channel registry of
 `@spur/channels`: no AWS SDK (REQ-ARC-001).
 
@@ -188,7 +188,8 @@ separators, charset and decimal mark. A file splits by the rule the mapping test
 A `ProcessStep` starts once per job and gives a `DocumentStep`. Its `run` is called for each good
 document in the same pass and may append output records to `context.cdx`. The function `run` returns
 is called after the last document. It gets the final record references and gives what to commit, or
-throws to fail the job. `close` is always called. Without steps, documents stay `queued` at stage
+throws to fail the job. `close` is always called. `run` also gets the outbound documents the steps
+before it made; on a passthrough route that is the parsed document itself. Without steps, documents stay `queued` at stage
 `parsed`.
 
 ## Translate
@@ -220,6 +221,32 @@ job's chunk object. Rules, bundles and partners are indexed once per snapshot ve
 - `ctx.now()` is the time the file was received, so a re-run gives the same bytes (Q-270, open).
 - Outputs that do not fit in the chunk object fail the file with `FILE_TOO_LARGE`.
 - `ctx.chain` fails the document until WP-305b.
+
+## Envelope
+
+`createEnvelopeStep()` follows translate. For each outbound document it takes the first outbound leg by
+`seq` whose filters match (`selectOutboundLeg`). With merge policy `none` it writes one file under
+`t/<tenant>/out/<yyyy>/<mm>/<dd>/<fileArtifactId>`, creates a `file` artifact at `enveloped` and sends
+its deliver job. The document ends `ok`. Documents of a leg that merges stay `queued` at `translated`
+until WP-306b.
+
+| Problem | The document ends in `error` with |
+| --- | --- |
+| No leg matches | `NO_OUTBOUND_LEG` |
+| The writer rejects the tree | `SERIALIZE_INVALID`, with the writer's issues |
+| No profile, an incomplete one, an unknown password reference or an unknown GS01 | `CONFIG_INVALID` |
+| An EDI document without a receiving partner | `PARTNER_UNKNOWN` |
+
+- **Profile.** Key by key, highest first: the receiver's own profile, the profile the leg names, the
+  oldest profile of the editype without a partner (Q-274, open).
+- **Control numbers.** Counters `ctl:x12:isa|gs|st:<partnerId>` and `ctl:edifact:unb|unh:<partnerId>`.
+  The file artifact owns the allocations, so a re-run gets the same numbers. Each document is first
+  written with trial numbers, so a rejected one uses none up. `controlRef` is ISA13 or UNB 0020.
+- **Dates** in the envelope are the time the inbound file was received, in UTC. A re-run must give the
+  same bytes.
+- **Passwords.** The profile holds SecretStore references (Q-199). The entry's `password` field is
+  written to UNB S005 or UNG 0058. Errors name the setting, never the value.
+- **Test flag.** ISA15 follows the document. UNB 0035 is set when the document or the profile says test.
 
 ## Chunk objects
 

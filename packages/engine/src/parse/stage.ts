@@ -37,6 +37,16 @@ export interface ParsedDocument {
   readonly identifiers: EnvelopeIdentifiers;
 }
 
+/**
+ * A document that leaves the engine: an output of a mapping, or the parsed document itself on a
+ * passthrough route. Its artifact is a new one of this job, without its `tree` reference.
+ */
+export interface OutboundDocument {
+  readonly artifact: NewArtifact;
+  readonly tree: Node;
+  readonly grammar: EffectiveGrammar;
+}
+
 export interface ProcessContext {
   readonly stage: StageContext;
   /** The received file; for a chunk job, the chunk's root file. */
@@ -57,6 +67,8 @@ export type StepOutcome = Pick<
 > & {
   /** What the step adds to the document's own artifact, for example status `ok`. */
   document?: Pick<NewArtifact, 'status' | 'businessRef' | 'mappingVersionId'>;
+  /** Ids of new artifacts of this job, also of earlier steps, to create with status `ok`. */
+  finished?: string[];
 };
 
 /** A step after parse, for one job. */
@@ -65,8 +77,13 @@ export interface DocumentStep {
    * Runs once per parsed document, in file order, while that document's tree is live. The function
    * it returns runs when every document is done and the chunk object is finished. It gives what to
    * commit, or throws to fail the whole job.
+   *
+   * `outbound` holds what the steps before this one made of the document. A step adds its own.
    */
-  run(document: ParsedDocument): Promise<(ref: RecordRef) => StepOutcome>;
+  run(
+    document: ParsedDocument,
+    outbound: OutboundDocument[],
+  ): Promise<(ref: RecordRef) => StepOutcome>;
   /** Called once after the last document, also when the job failed. */
   close?(): Promise<void>;
 }
@@ -166,9 +183,11 @@ async function runProcess(
       const after: ((ref: RecordRef) => StepOutcome)[] = [];
       if (error === undefined) {
         parsed += 1;
-        for (const step of steps) {
-          after.push(await step.run({ artifact: child, tree, grammar, inbound, identifiers }));
-        }
+        // Passthrough routes skip translation (section 8 stage 2).
+        const outbound: OutboundDocument[] =
+          route.mode === 'passthrough' ? [{ artifact: child, tree, grammar }] : [];
+        const document = { artifact: child, tree, grammar, inbound, identifiers };
+        for (const step of steps) after.push(await step.run(document, outbound));
       }
       settled.push((ref) => {
         const outcomes = after.map((settleStep) => settleStep(ref));
@@ -301,7 +320,15 @@ class IssueObject {
 
 function mergeOutcomes(outcomes: readonly StepOutcome[]): StepOutcome {
   // One write for all children of the job's artifact: links go out in batches.
-  const own = outcomes.flatMap((o) => o.children ?? []);
+  const finished = new Set(outcomes.flatMap((o) => o.finished ?? []));
+  const own = outcomes
+    .flatMap((o) => o.children ?? [])
+    .map((child) => ({
+      ...child,
+      artifacts: child.artifacts.map(
+        (a): NewArtifact => (finished.has(a.id) ? { ...a, status: 'ok' } : a),
+      ),
+    }));
   const artifacts = own.filter((c) => c.parentId === undefined).flatMap((c) => c.artifacts);
   return {
     children: [{ artifacts }, ...own.filter((c) => c.parentId !== undefined)],
