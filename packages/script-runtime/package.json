@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./test-bench": {
+      "types": "./dist/test-bench/index.d.ts",
+      "default": "./dist/test-bench/index.js"
     }
   },
   "files": [
