@@ -50,7 +50,7 @@ Correctness is judged by tests the builders did not write for themselves: golden
 | --- | --- |
 | G0 | Contracts and ADRs approved by a human; local stack boots |
 | G1 | Golden suite green for all v1 editypes; D96A pack generated and validated; property tests green nightly |
-| G2 | Sample mappings pass; sandbox suite 100%; REQ-SCR-014 performance budget met or ADR-004 fallback decided |
+| G2 | Sample mappings pass; sandbox suite 100%; REQ-SCR-014 benchmark run and reported (the budget decision, D-05, moves to P6 in WP-610; Q-251) |
 | G3 | Holdout set A: 100% critical, 95% overall |
 | G4 | Holdout set B: 100% critical, 95% overall |
 | G5 | Holdout set C: 100% critical; accessibility audit has no serious issues |
