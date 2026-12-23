@@ -33,7 +33,7 @@ A test bench library runs a mapping's test cases and reports, per case, whether 
 ## Acceptance criteria
 - [ ] AC1 With a mapping and three cases (one passing, one whose output differs from the expected, one that throws), the report has `passed: 1`, `failed: 2`, one result per case, a non-empty `diff` for the differing case and an `error` for the throwing case (REQ-SCR-011).
 - [ ] AC2 The diff of a failing case names each differing node path and field address with expected and actual values, and is identical across two runs (section 14, section 18 minimum "Diff output for failing cases").
-- [ ] AC3 The throwing case's `error` carries `MAPPING_ERROR`, the message, and the TypeScript file, line and column of the `throw` (REQ-SCR-008).
+- [ ] AC3 The throwing case's `error` carries `MAPPING_ERROR`, the message, and the TypeScript file, the line of the `throw` and the column of the `Error` it throws (REQ-SCR-008, Q-243).
 - [ ] AC4 A mapping with a disallowed import or a syntax error fails every case with the compile diagnostic, line and column, and runs nothing (REQ-SCR-001).
 - [ ] AC5 Fixture values reach the mapping: route code, partners, envelope, `now`, code lists, counter start values and state entries are what `ctx` returns, and an invalid fixture (unknown key, wrong type, secret-named key) is rejected with the field path (Q-016, Q-227, REQ-CON-003).
 - [ ] AC6 A case whose fixture expects `skip`, or `fail` with a code, passes when the mapping skips or fails that way, and fails otherwise (REQ-SCR-011, Q-227).
