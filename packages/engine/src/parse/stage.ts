@@ -33,7 +33,7 @@ import { errorFields } from '../logging.ts';
 import { readAll } from '../read-all.ts';
 import { chunkOf, fanOutChunks } from '../receive/chunk-artifacts.ts';
 import { sniffEditype } from '../sniff.ts';
-import type { ChildResult, StageContext, StageDefinition, StageOutcome } from '../types.ts';
+import type { ChildResult, StageContext, StageOutcome } from '../types.ts';
 import { findInboundLeg, GrammarLookup, type InboundLeg } from './config.ts';
 import { parseRange } from './document.ts';
 import { type IssueError, issueError, withDetailsRef } from './issues.ts';
@@ -116,17 +116,10 @@ export interface DocumentStep {
 /** Starts a step at the beginning of a job: translate (WP-305) and envelope (WP-306). */
 export type ProcessStep = (context: ProcessContext) => DocumentStep;
 
-const registry = createCodecRegistry();
+export const registry = createCodecRegistry();
 
-/**
- * The process job (section 8): parse a received file, or one chunk of it, then hand each document
- * to `steps`. Without steps the documents stay `queued` at stage `parsed`.
- */
-export function createProcessStage(steps: readonly ProcessStep[] = []): StageDefinition {
-  return { queue: 'process', stage: 'received', run: (context) => runProcess(context, steps) };
-}
-
-async function runProcess(
+/** The process job of a received file or of one chunk: see `createProcessStage`. */
+export async function runProcess(
   context: StageContext,
   starts: readonly ProcessStep[],
 ): Promise<StageOutcome> {
@@ -247,7 +240,7 @@ async function runProcess(
         kind: 'document',
         direction: 'in',
         stage: 'parsed',
-        runId: job.runId,
+        runId: artifact.runId,
         ...document.fields,
         ...fields,
         messageType: grammar.grammar.messageType,
@@ -305,7 +298,10 @@ async function runProcess(
 }
 
 /** A step that cannot close must not hide the job's own result or error. */
-async function closeSteps(steps: readonly DocumentStep[], { log }: StageContext): Promise<void> {
+export async function closeSteps(
+  steps: readonly DocumentStep[],
+  { log }: StageContext,
+): Promise<void> {
   for (const step of steps) {
     try {
       await step.close?.();
@@ -315,7 +311,7 @@ async function closeSteps(steps: readonly DocumentStep[], { log }: StageContext)
   }
 }
 
-function planFile(input: PlanInput, editype: Editype): ReturnType<typeof planEdi> {
+export function planFile(input: PlanInput, editype: Editype): ReturnType<typeof planEdi> {
   return isEdi(editype) ? planEdi(input, editype) : planPlain(input, editype);
 }
 
@@ -336,12 +332,17 @@ async function rootFile({ artifact, job, adapters }: StageContext): Promise<Arti
 }
 
 /** Section 7 `proc/`. The date is the file's, not the clock's, so a re-run gives the same key. */
-function processPrefix({ tenantId, id, createdAt }: Artifact): string {
+export function processPrefix({ tenantId, id, createdAt }: Artifact): string {
   return `t/${tenantId}/proc/${createdAt.slice(0, 10).replaceAll('-', '/')}/${id}`;
 }
 
 /** Adds a tree; the tree of a failed document is left out when it does not fit. */
-function appendTree(cdx: CdxWriter, id: string, tree: Node, failed: boolean): number | undefined {
+export function appendTree(
+  cdx: CdxWriter,
+  id: string,
+  tree: Node,
+  failed: boolean,
+): number | undefined {
   try {
     return cdx.append('tree', id, tree);
   } catch (error) {
@@ -350,12 +351,12 @@ function appendTree(cdx: CdxWriter, id: string, tree: Node, failed: boolean): nu
   }
 }
 
-const recordRef = (key: string, entry: CdxEntry | undefined): ArtifactBlobRef => {
+export const recordRef = (key: string, entry: CdxEntry | undefined): ArtifactBlobRef => {
   if (entry === undefined) throw new SpurError('INTERNAL', 'Unknown chunk object record');
   return { key, offset: entry.offset, length: entry.length };
 };
 
-const cdxPayload = (key: string, artifactId: string, { bytes }: CdxObject) => ({
+export const cdxPayload = (key: string, artifactId: string, { bytes }: CdxObject) => ({
   key,
   body: bytes,
   meta: { artifactId, contentType: CDX_CONTENT_TYPE },
@@ -366,7 +367,7 @@ const cdxPayload = (key: string, artifactId: string, { bytes }: CdxObject) => ({
  * Its key has a hash of its content: a file that failed can be retried, and must not then find the
  * details of the earlier attempt under its write-once key.
  */
-class IssueObject {
+export class IssueObject {
   readonly #cdx = new CdxWriter();
   readonly #prefix: string;
   readonly #fileId: string;
@@ -396,7 +397,7 @@ class IssueObject {
 const contentHash = (bytes: Uint8Array): string =>
   createHash('sha256').update(bytes).digest('hex').slice(0, 16);
 
-function mergeOutcomes(outcomes: readonly StepOutcome[]): StepOutcome {
+export function mergeOutcomes(outcomes: readonly StepOutcome[]): StepOutcome {
   // One write for all children of the job's artifact: links go out in batches.
   const finished = new Set(outcomes.flatMap((o) => o.finished ?? []));
   const own = outcomes

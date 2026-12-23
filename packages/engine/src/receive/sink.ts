@@ -16,6 +16,7 @@ import { sendJobs } from '../jobs.ts';
 import { correlationOf, errorFields, withCorrelation } from '../logging.ts';
 import { createMetrics } from '../metrics.ts';
 import { inboundLegOf } from '../parse/config.ts';
+import { checkRun } from '../runs/complete.ts';
 import { sniffEditype } from '../sniff.ts';
 import { childTrace, newTraceparent } from '../trace.ts';
 import type { EngineDeps, StageOutcome } from '../types.ts';
@@ -23,7 +24,8 @@ import { fanOutChunks } from './chunk-artifacts.ts';
 import { DEFAULT_MAX_FILE_BYTES, readCapped } from './limits.ts';
 import { archiveCopy, archiveKey, inboundKey, sha256Hex, storeInbound } from './objects.ts';
 
-export interface ReceiveDeps extends Pick<EngineDeps, 'adapters' | 'log' | 'metrics'> {
+export interface ReceiveDeps
+  extends Pick<EngineDeps, 'adapters' | 'log' | 'metrics' | 'beforeRunCompletes'> {
   /** Size cap in bytes; `maxFileBytesFrom(env)` reads it. Default 50 MB (NFR-06). */
   maxFileBytes?: number;
 }
@@ -95,14 +97,17 @@ export function createReceiveSink(deps: ReceiveDeps): ReceiveSink {
       }
 
       const receipt = openReceipt(deps, channel, artifact, opts);
+      let settled = true;
       if (artifact.status === 'queued' || artifact.status === 'processing') {
         const editype = legEditype ?? sniffEditype(bytes);
-        await settle(receipt, settings, firstId, () =>
+        settled = await settle(receipt, settings, firstId, () =>
           editype === undefined
             ? undefined
             : fanOutOf({ ...artifact, editype }, planChunks(bytes, editype)),
         );
       }
+      // A file that ended here has no job whose handler would check (CR-031).
+      if (settled) await checkRun(deps, tenantId, artifact.runId);
       if (found === null) receipt.metrics.emit('FilesReceived', 1);
       receipt.log.info('file.received', { bytes: bytes.length, duplicate: firstId !== undefined });
       return { artifactId: id, duplicate: firstId !== undefined };
@@ -153,21 +158,31 @@ const rootJob = ({ tenantId, id, runId }: Artifact, traceparent: string): Job =>
   traceparent,
 });
 
-/** Ends the receive: the duplicate policy, or the process jobs of the file. */
+/**
+ * Ends the receive: the duplicate policy, or the process jobs of the file. True when the file itself
+ * is done, false when it waits for its process job.
+ */
 async function settle(
   receipt: Receipt,
   { duplicatePolicy }: CommonInboundSettings,
   firstId: string | undefined,
   plan: () => StageOutcome | undefined,
-): Promise<void> {
+): Promise<boolean> {
   const { adapters, job } = receipt;
   if (firstId !== undefined) {
     await resendQueued(receipt, firstId);
-    if (duplicatePolicy !== 'allow') return refuse(receipt, duplicatePolicy, firstId);
+    if (duplicatePolicy !== 'allow') {
+      await refuse(receipt, duplicatePolicy, firstId);
+      return true;
+    }
   }
   const fanOut = plan();
-  if (fanOut === undefined) return sendJobs(adapters.queue, 'process', [job]);
+  if (fanOut === undefined) {
+    await sendJobs(adapters.queue, 'process', [job]);
+    return false;
+  }
   await commitLeased(receipt, LEASE_SECONDS, fanOut);
+  return true;
 }
 
 /**

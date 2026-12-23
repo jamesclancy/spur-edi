@@ -13,8 +13,7 @@ export interface ParsedRange {
   readonly issues: readonly Issue[];
 }
 
-// SPEC-Q-266
-/** A trailer of one document whose count or reference is wrong: that document's own error. */
+/** A trailer of one document whose count or reference is wrong: that document's own error (Q-266). */
 const isDocumentTrailer = (issue: Issue): boolean =>
   issue.kind !== undefined && (issue.recordId === 'UNT' || issue.recordId === 'SE');
 

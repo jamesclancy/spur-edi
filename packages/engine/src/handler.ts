@@ -12,6 +12,7 @@ import { type CommitInput, commitStage, requeueStage } from './commit.ts';
 import { correlationOf, errorFields, type LogSink, withCorrelation } from './logging.ts';
 import { createMetrics, type Metrics } from './metrics.ts';
 import { MAX_DETAILS_BYTES } from './parse/issues.ts';
+import { checkRun } from './runs/complete.ts';
 import { childTrace } from './trace.ts';
 import type { EngineDeps, StageDefinition } from './types.ts';
 
@@ -106,9 +107,32 @@ async function handleMessage(
       messageId,
       ...(job.chunk === undefined ? {} : { chunkIndex: job.chunk.index }),
     });
-    return 'ack';
+    return checkRunOf(deps, job, log);
   }
-  return runStage({ definition, job, artifact, receiveCount, snapshots, log, deps });
+  const run = { definition, job, artifact, receiveCount, snapshots, log, deps };
+  const verdict = await runStage(run);
+  return verdict === 'ack' ? checkRunOf(deps, job, log, artifact.runId) : verdict;
+}
+
+/**
+ * The completion check of CR-031, before the message is acknowledged. A worker that dies here, or a
+ * check that fails, gets the message again: it then finds no lease and repeats the check.
+ */
+async function checkRunOf(
+  deps: EngineDeps,
+  { tenantId, artifactId }: JobMessage,
+  log: LogSink,
+  leasedRunId?: string,
+): Promise<Verdict> {
+  try {
+    const { tracking } = deps.adapters;
+    const runId = leasedRunId ?? (await tracking.getArtifact(tenantId, artifactId))?.runId;
+    if (runId !== undefined) await checkRun(deps, tenantId, runId);
+    return 'ack';
+  } catch (error) {
+    log.error('run.check_failed', errorFields(error));
+    return 'fail';
+  }
 }
 
 interface StageRun {

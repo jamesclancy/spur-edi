@@ -95,8 +95,8 @@ export class PartnerLookup {
   }
 
   /**
-   * SPEC-Q-266: an unknown identifier under policy `error` throws, so it fails the file. A retry
-   * of the file then resolves the partner; a retried document would skip this step.
+   * An unknown identifier under policy `error` throws, so it fails the file (Q-266). A retry of the
+   * file then resolves the partner; a retried document would skip this step.
    */
   resolve(parties: Record<PartyRole, EnvelopeParty[]>, offset: number): ResolvedPartners {
     const from = this.#find('sender', parties.sender, offset);

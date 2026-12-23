@@ -1,0 +1,148 @@
+import type { IncomingFile, ReceiveOptions, ReceiveResult, ReceiveSink } from '@spur/channels';
+import { newId, type RunTrigger, SpurError } from '@spur/domain';
+import type { CompiledChannel, Run } from '@spur/ports';
+import { z } from 'zod';
+import { errorFields } from '../logging.ts';
+import { inboundLegOf } from '../parse/config.ts';
+import {
+  actorInput,
+  createRun,
+  currentRun,
+  idInput,
+  parseArgument,
+  type RunContext,
+} from './deps.ts';
+
+const eventInput = z.object({ channelId: idInput, runId: idInput.optional() });
+
+export interface EventRunInput {
+  channelId: string;
+  /** A starter that may be repeated passes the same id again. Default: a new one. */
+  runId?: string | undefined;
+}
+
+/** Starts the run of one pushed or watched file (section 8 "Event"). The sink receives it next. */
+export async function startEventRun(
+  context: RunContext,
+  tenantId: string,
+  input: EventRunInput,
+): Promise<Run> {
+  const tenant = parseArgument(idInput, tenantId, 'tenant id');
+  const { channelId, runId } = parseArgument(eventInput, input, 'event run');
+  return startReceiveRun(context, tenant, 'event', channelId, runId);
+}
+
+async function startReceiveRun(
+  context: RunContext,
+  tenantId: string,
+  trigger: RunTrigger,
+  channelId: string,
+  runId: string | undefined,
+): Promise<Run> {
+  const config = await context.snapshots.load(tenantId);
+  return createRun(context, tenantId, {
+    id: runId ?? newId(context.deps.adapters.clock),
+    trigger,
+    routeId: inboundLegOf(config, channelId)?.route.id,
+  });
+}
+
+/**
+ * The sink of every event source: each file gets an event run of its own (Q-106), with the run id
+ * the source chose.
+ */
+export function eventSink(context: RunContext): ReceiveSink {
+  return {
+    async receive(tenantId, channel, file, opts) {
+      await startEventRun(context, tenantId, { channelId: channel.id, runId: opts.runId });
+      return receiveInRun(context, tenantId, channel, file, opts);
+    },
+  };
+}
+
+const submitInput = z.object({
+  channelId: idInput,
+  file: z.custom<IncomingFile>(
+    (f) => z.object({ remoteId: z.string().min(1), name: z.string().min(1) }).safeParse(f).success,
+  ),
+});
+
+export interface SubmitInput {
+  channelId: string;
+  /** The uploaded file. `remoteId` names it uniquely, for example its upload key. */
+  file: IncomingFile;
+}
+
+/** Receives one uploaded file on an inbound channel (section 8 "Manual"). */
+export async function submitInbound(
+  context: RunContext,
+  tenantId: string,
+  input: SubmitInput,
+  actor: string,
+): Promise<Run> {
+  const tenant = parseArgument(idInput, tenantId, 'tenant id');
+  const { channelId, file } = parseArgument(submitInput, input, 'submitted file');
+  parseArgument(actorInput, actor, 'actor');
+  const { channels } = await context.snapshots.load(tenant);
+  const channel = channels.find((c) => c.id === channelId && c.direction === 'in');
+  if (channel === undefined) {
+    throw new SpurError('NOT_FOUND', 'No active inbound channel has this id', {
+      details: { channelId },
+    });
+  }
+  const run = await startReceiveRun(context, tenant, 'manual', channelId, undefined);
+  const { artifactId } = await receiveInRun(context, tenant, channel, file, { runId: run.id });
+  context.deps.log.info('run.submitted', { tenantId: tenant, runId: run.id, artifactId, actor });
+  return currentRun(context, run);
+}
+
+/** Polls a route's channels now. SPEC-Q-256: the poll function comes with WP-309b. */
+export async function runRoute(
+  context: RunContext,
+  tenantId: string,
+  routeId: string,
+  actor: string,
+): Promise<Run> {
+  const tenant = parseArgument(idInput, tenantId, 'tenant id');
+  const id = parseArgument(idInput, routeId, 'route id');
+  parseArgument(actorInput, actor, 'actor');
+  const { routes } = await context.snapshots.load(tenant);
+  if (!routes.some((r) => r.id === id)) {
+    throw new SpurError('NOT_FOUND', 'No active route has this id', { details: { routeId: id } });
+  }
+  throw new SpurError('CONFIG_INVALID', 'The run mode "poll" is not available yet', {
+    details: { routeId: id, mode: 'poll' },
+  });
+}
+
+async function receiveInRun(
+  context: RunContext,
+  tenantId: string,
+  channel: CompiledChannel,
+  file: IncomingFile,
+  opts: ReceiveOptions,
+): Promise<ReceiveResult> {
+  try {
+    return await context.sink.receive(tenantId, channel, file, opts);
+  } catch (error) {
+    await endEmptyRun(context, tenantId, opts.runId);
+    throw error;
+  }
+}
+
+/** A receive that failed before it created its artifact leaves nothing that would end the run. */
+async function endEmptyRun({ deps }: RunContext, tenantId: string, runId: string): Promise<void> {
+  const { tracking, clock } = deps.adapters;
+  try {
+    const { pending, ok, error } = await tracking.getRunCounts(tenantId, runId, { snapshot: true });
+    const run = await tracking.getRun(tenantId, runId);
+    if (pending !== 0 || ok !== 0 || error !== 0 || run?.status !== 'running') return;
+    await tracking.completeRun(tenantId, runId, {
+      status: 'error',
+      endedAt: clock.now().toISOString(),
+    });
+  } catch (cause) {
+    // The caller gets the error of the receive.
+    deps.log.warn('run.end_failed', { tenantId, runId, ...errorFields(cause) });
+  }
+}

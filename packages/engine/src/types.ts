@@ -12,6 +12,7 @@ import type {
   NewArtifact,
   NewArtifactEvent,
   QueueName,
+  Run,
   SideEffects,
 } from '@spur/ports';
 import type { LogSink } from './logging.ts';
@@ -30,6 +31,11 @@ export interface EngineDeps {
   channels: ChannelRegistry;
   /** The tenant's `defaultAckSlaMinutes`, which the config snapshot lacks. SPEC-Q-263 */
   tenantAckSlaMinutes?: (tenantId: string) => Promise<number | undefined>;
+  /**
+   * Runs once a run has no work left and before it completes: the flush of `per-run` merge batches
+   * (WP-306b). It must be safe to repeat (CR-031).
+   */
+  beforeRunCompletes?: (adapters: EngineAdapters, run: Run) => Promise<void>;
   log: LogSink;
   /** Receives one EMF JSON line per metric; stdout in Lambda, an array in tests. */
   metrics: MetricsSink;
@@ -80,7 +86,7 @@ export interface DocumentSideEffects {
   effects: SideEffects;
 }
 
-/** A job for a next stage. The framework adds tenant, run and trace. */
+/** A job for a next stage. The framework adds tenant, run and trace; the run is the artifact's. */
 export interface NextJob {
   queue: QueueName;
   artifactId: string;

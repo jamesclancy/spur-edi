@@ -8,10 +8,11 @@ import {
   registerLocaldirChannel,
 } from '@spur/channels';
 import { SpurError } from '@spur/domain';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   as2ObjectKey,
   BACKOFF_MINUTES,
+  createRunFunctions,
   type EngineDeps,
   withAs2ObjectNames,
 } from '../../src/index.ts';
@@ -172,6 +173,27 @@ describe('backoff', () => {
     expect((await file(world)).status).toBe('queued');
   });
 
+  it('REQ-ENG-052 an operator retry restarts the schedule when the final error event was lost', async () => {
+    const world = await deliverWorld({ type: 'scripted' });
+    const { tracking } = world.adapters;
+    const sends = scripted(world, fail('connect'));
+    await enveloped(world);
+    const append = tracking.appendEvents.bind(tracking);
+    const lost = vi.spyOn(tracking, 'appendEvents').mockImplementation(async (...args) => {
+      if (args[2].some((e) => e.level === 'error')) throw new Error('down');
+      return append(...args);
+    });
+    await runMinutes(world, TOTAL_MINUTES + 10);
+    lost.mockRestore();
+    expect((await file(world)).status).toBe('error');
+    expect((await events(world, FILE)).some((e) => e.level === 'error')).toBe(false);
+
+    await createRunFunctions(world.deps).retryArtifacts(TENANT, [FILE], 'user-1');
+    await runMinutes(world, 1);
+    expect(sends.names).toHaveLength(8);
+    expect((await file(world)).status).toBe('queued');
+  });
+
   it('REQ-ENG-003 a job that arrives before the retry is due sends nothing', async () => {
     const world = await deliverWorld({ type: 'scripted' });
     const sends = scripted(world, (attempt) => {
@@ -308,6 +330,22 @@ it('REQ-CH-010 Q-134 AC7 an AS2 send transfers a copy that ends in the rendered 
     'utf8',
   );
   expect(JSON.parse(manifest)).toMatchObject({ objectKey: key, artifactId: FILE, size: 8 });
+
+  // A resend has the same object and name, so it finds the copy in place.
+  const { problems } = await createRunFunctions(world.deps).resendFiles(
+    TENANT,
+    [FILE],
+    undefined,
+    'user-1',
+  );
+  expect(problems).toEqual([]);
+  await pump(world);
+  const [link] = (await tracking.listChildren(TENANT, FILE)).items;
+  expect(await tracking.getArtifact(TENANT, link?.childId ?? '')).toMatchObject({
+    stage: 'sent',
+    status: 'ok',
+  });
+  expect(await readdir(stub.outboxOf(connectorId))).toHaveLength(2);
 });
 
 it('REQ-CH-004 AC8 secrets reach the adapter and nothing else', async () => {

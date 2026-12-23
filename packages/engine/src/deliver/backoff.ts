@@ -1,5 +1,6 @@
 import type { ArtifactEvent, NewArtifactEvent, TrackingStore } from '@spur/ports';
 import { z } from 'zod';
+import { RETRIED_EVENT_CODE } from '../commit.ts';
 import type { StageRequeue } from '../types.ts';
 
 /** Section 8 stage 5: the wait after each failure; the file is `error` after the fifth retry. */
@@ -25,8 +26,8 @@ const retryDataSchema = z.object({
 export type PendingRetry = z.infer<typeof retryDataSchema>;
 
 /**
- * The retry the file waits for, from its events. A final error or a receipt closes a cycle, so a
- * file an operator retries gets the whole schedule again.
+ * The retry the file waits for, from its events. A final error, an operator retry or a receipt
+ * closes a cycle, so a retried file gets the whole schedule again.
  */
 export async function pendingRetry(
   tracking: Pick<TrackingStore, 'listEvents'>,
@@ -41,7 +42,8 @@ export async function pendingRetry(
       ...(cursor === undefined ? {} : { cursor }),
     });
     for (const event of page.items) {
-      if (event.level === 'error' || event.code === receiptCode) pending = undefined;
+      const closes = [receiptCode, RETRIED_EVENT_CODE].includes(event.code ?? '');
+      if (event.level === 'error' || closes) pending = undefined;
       else pending = retryOf(event) ?? pending;
     }
     cursor = page.cursor;
