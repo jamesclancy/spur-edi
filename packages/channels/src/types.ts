@@ -79,6 +79,12 @@ export interface OutgoingFile {
   size: number;
   /** Lower-case hex SHA-256 of the bytes. */
   sha256: string;
+  /**
+   * True when an earlier attempt may have sent this artifact. Only then may an adapter skip the
+   * send because the final name exists with the same size: otherwise that is another file
+   * (REQ-ENG-006).
+   */
+  mayHaveSent?: boolean;
   open(): Promise<Readable>;
 }
 
@@ -91,7 +97,7 @@ export interface SendReceipt {
   completedAt: Date;
   /**
    * True when the final name already existed with the same size and nothing was written
-   * (REQ-ENG-006: delivery is at least once, a repeat is skipped).
+   * (REQ-ENG-006: delivery is at least once, a repeat is skipped). Only with `mayHaveSent`.
    */
   alreadyPresent?: boolean;
   /** Artifact id of the stored response body (`http-out` with `storeResponse`, REQ-CH-009). */

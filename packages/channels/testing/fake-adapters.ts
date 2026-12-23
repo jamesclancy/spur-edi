@@ -82,7 +82,7 @@ export function createFakeOutboundAdapter(
       await sendStep(signal, () => remote.connect(secrets));
       const finalPath = joinPath(s.folder, file.filename);
       const existing = remote.files.get(finalPath);
-      if (existing !== undefined && existing.bytes.length === file.size) {
+      if (file.mayHaveSent === true && existing?.bytes.length === file.size) {
         return {
           remoteName: file.filename,
           remoteId: finalPath,

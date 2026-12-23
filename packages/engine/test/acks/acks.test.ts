@@ -16,6 +16,7 @@ import {
   grammarRow,
   interchange,
   ordersMessage,
+  PARTNERS,
   receive,
   SUPPLIER,
   X12_SET,
@@ -385,6 +386,35 @@ describe('WP-308 re-runs and chunks', () => {
     const { contents } = await readAcks(world, id);
     expect(contents.map((c) => segments(c).at(-1))).toEqual(['ZGS*A*401*401*401']);
   }, 60_000);
+
+  it.each(['warn', 'error'] as const)(
+    'REQ-ENV-004 AC1 under policy %s, sets read again for an acknowledgement are recorded once and are no repeats',
+    async (duplicateControlNumberPolicy) => {
+      const attributes = { acknowledgement: always997, duplicateControlNumberPolicy };
+      const world = await ackWorld(undefined, {
+        partners: PARTNERS.map((p) => (p.id === BUYER ? { ...p, attributes } : p)),
+      });
+      const { tracking } = world.adapters;
+      const record = tracking.recordControlNumber.bind(tracking);
+      const messages: string[] = [];
+      tracking.recordControlNumber = (tenant, entry) => {
+        if (entry.level === 'message') messages.push(entry.value);
+        return record(tenant, entry);
+      };
+      const { id, chunks } = await runChunks(world, x12File([manySets()]));
+      // The second chunk's job read all 501 sets for the 997.
+      const { contents } = await readAcks(world, id);
+      expect(contents.map((c) => segments(c).at(-1))).toEqual(['ZGS*A*501*501*501']);
+      expect(messages).toHaveLength(501);
+      expect(new Set(messages).size).toBe(501);
+      expect(chunks.map((c) => c.status)).toEqual(['ok', 'ok']);
+      for (const owner of [id, ...chunks.map((c) => c.id)]) {
+        const codes = (await events(world, owner)).map((e) => e.code);
+        expect(codes).not.toContain('DUPLICATE_CONTROL_NUMBER');
+      }
+    },
+    60_000,
+  );
 
   it('REQ-ACK-001 Q-265 answers a chunked file that its grammar reads as one document', async () => {
     const world = await ackWorld(always997);

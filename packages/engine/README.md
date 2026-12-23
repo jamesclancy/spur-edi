@@ -113,7 +113,17 @@ passes the registered channel types as `EngineDeps.channels`.
 
 - **Name.** Rendered from the channel's template, with dates from the artifact's `createdAt`. Each
   retry event carries the name, so a template changed between retries has no effect. Without a
-  template the name is the artifact id (Q-267, open).
+  template, a passthrough file whose inbound file holds one document keeps its original name, and any
+  other file is named by its artifact id (Q-267). The original name must pass `checkFilename`; one
+  with a path separator or a control character ends in `CONFIG_INVALID`.
+- **Skip rule (REQ-ENG-006, Q-267).** `OutgoingFile.mayHaveSent` tells an adapter that it may skip when
+  the name exists with the same size. It is false on the first attempt, told by the artifact's version:
+  1 when created, 2 under its first lease. It is also false when every earlier attempt recorded that it
+  ended before the adapter opened the file: `uploadStarted: false` in a retry event or a `NOT_SENT`
+  event. The handler reports a failed load of the config snapshot through the stage's `notRun`, so that
+  is recorded too. An earlier attempt that recorded nothing crashed, failed after its upload or could
+  not store the event, so it may have sent the file. A repeated attempt records `UPLOAD_STARTED` before
+  it uploads; the first one does not, to save a write.
 - **Backoff.** A retryable send error is recorded as a `warn` event with `failures`, `filename` and
   `retryAt`. The job is sent again after 1, 5, 15, 60 and 240 minutes, in steps of at most 900
   seconds. A failure after the fifth retry, or a non-retryable error, ends in `error`. Errors before
@@ -186,13 +196,22 @@ separators, charset and decimal mark. A file splits by the rule the mapping test
 - A broken envelope, an unknown partner and missing configuration fail the file, which then has no
   documents. Any other error fails its document alone (Q-266, open). Positions in a document's
   error count from the start of the document.
+- Interchange, group and message control numbers are recorded per sending partner (REQ-ENV-004), and
+  repeats inside one file are found per partner too, whichever of its identifiers was used. A group
+  or message number is stored with the numbers above it, `<interchange>/<group>/<message>`, because
+  senders restart both in every interchange (Q-278, open). The received file owns its numbers, so a
+  re-run, a retry and its other chunks do not count as repeats. Under policy `warn`, also the default,
+  the job's artifact gets one `DUPLICATE_CONTROL_NUMBER` warning event that lists the repeats. Under
+  `error`, a repeated interchange or group number fails the file, and a repeated message number fails
+  its document.
 - Error details over 4 KB are records in `<chunkNo>.issues-<hash>.cdx`; `details.ref` points there.
 
 A `ProcessStep` starts once per job and gives a `DocumentStep`. Its `run` is called for each good
 document in the same pass and may append output records to `context.cdx`. The function `run` returns
 is called after the last document. It gets the final record references and gives what to commit, or
 throws to fail the job. `close` is always called. `run` also gets the outbound documents the steps
-before it made; on a passthrough route that is the parsed document itself. Without steps, documents stay `queued` at stage
+before it made; on a passthrough route that is the parsed document itself, which needs no translation
+rule and keeps its editype and message type. Without steps, documents stay `queued` at stage
 `parsed`.
 
 ## Translate
@@ -265,6 +284,9 @@ through the configured leg, or the first leg of the route that matches the ackno
 - An acknowledgement (GS01 `FA`, `CONTRL`) is never acknowledged.
 - A file whose envelope is broken is rejected as a whole. An unknown partner or missing configuration
   sends nothing, because a retry can still parse the file.
+- Control numbers are recorded only by the job that parses a document, not when it is read again for an
+  acknowledgement. A file refused for a repeated interchange or group number is not answered. A document
+  refused for a repeated message number is reported by its content, so it can be accepted (Q-278, open).
 - A group or interchange that spans chunk jobs is answered by the job that holds its last document. That
   job parses again the documents of the group or interchange that are in other chunks. One it cannot read,
   for example without a grammar, is rejected in the acknowledgement and never fails the job (Q-276 point 9).

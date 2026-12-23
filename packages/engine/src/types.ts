@@ -53,6 +53,9 @@ export interface StageContext {
   childId(stage: Stage, index: number): string;
 }
 
+/** What a stage gets when its body could not start. */
+export type NotRunContext = Pick<StageContext, 'artifact' | 'adapters' | 'clock' | 'log'>;
+
 /** An object to write once. `meta.artifactId` names the artifact that owns the key. */
 export interface PayloadWrite {
   key: string;
@@ -127,4 +130,9 @@ export interface StageDefinition {
   /** The stage the artifact is at when its job arrives; the lease requires it. */
   stage: Stage;
   run(context: StageContext): Promise<StageOutcome | { requeue: StageRequeue }>;
+  /**
+   * Called when a leased artifact's job fails before `run` starts, for example because the config
+   * snapshot cannot be loaded. It must not throw. The job then settles by the retry rules.
+   */
+  notRun?(context: NotRunContext): Promise<void>;
 }
