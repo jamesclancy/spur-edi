@@ -37,7 +37,8 @@ export const TRIAL_NUMBERS = Object.fromEntries(
 
 /**
  * Takes the next number of each level of the partner. The file owns the allocations, so a re-run
- * gets the same numbers. `levels` are the ones the file has. The call index is the document's place in the file: 0 without merging.
+ * gets the same numbers. `levels` are the ones the file has. The call index is the document's place
+ * in the file: 0 without merging.
  */
 export async function allocateNumbers(
   tracking: Pick<TrackingStore, 'allocateCounter'>,

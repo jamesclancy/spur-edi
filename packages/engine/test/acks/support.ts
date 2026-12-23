@@ -1,9 +1,8 @@
 // Shared by the acknowledgement tests: 997 and 999 grammars of the invented-set convention (Q-007),
-// the pack's CONTRL grammar, a world whose sending partner asks for acknowledgements, and helpers.
-import { readFileSync } from 'node:fs';
+// a world whose sending partner asks for acknowledgements, and helpers.
 import { type AcknowledgementSettings, childId } from '@spur/domain';
 import type { Node } from '@spur/edi-core';
-import { type Field, type GrammarDocument, parseGrammar, type RecordDef } from '@spur/grammar';
+import type { Field, GrammarDocument, RecordDef } from '@spur/grammar';
 import type { Artifact, CompiledConfig, CompiledOutboundLeg } from '@spur/ports';
 import {
   EDIFACT_SETTINGS,
@@ -25,9 +24,6 @@ import {
   treeOf,
   X12_SET,
 } from '../parse/support.ts';
-
-const pack = '../../../grammar-packs/edifact/CONTRL/CONTRL.json';
-export const CONTRL = parseGrammar(readFileSync(new URL(pack, import.meta.url), 'utf8'), 'json');
 
 const fields = (tag: string, count: number, composite?: number): RecordDef => ({
   fields: Array.from({ length: count }, (_, i): Field => {
@@ -116,7 +112,7 @@ export async function ackWorld(
 ): Promise<World> {
   return outboundWorld([], {
     grammars: [
-      ...[ORDERS, X12_SET, CONTRL].map((g) => grammarRow(g)),
+      ...[ORDERS, X12_SET].map((g) => grammarRow(g)),
       ...acks.map((g) => grammarRow(g, '01900000-0000-7000-8000-000000000001')),
     ],
     partners: PARTNERS.map((p) =>
@@ -179,8 +175,6 @@ export async function acknowledge(world: World, input: string): Promise<Acks & {
   return { id, ...(await readAcks(world, id)) };
 }
 
-/** The segments of an X12 or EDIFACT file without its envelope and message frame. */
+/** The segments of an X12 file without its envelope and set frame. */
 export const segments = (content: string | undefined): string[] =>
-  (content ?? '')
-    .split(/[~']/)
-    .filter((s) => s !== '' && !/^(ISA|GS|ST|SE|GE|IEA|UNB|UNH|UNT|UNZ)[*+]/.test(s));
+  (content ?? '').split('~').filter((s) => s !== '' && !/^(ISA|GS|ST|SE|GE|IEA)[*]/.test(s));

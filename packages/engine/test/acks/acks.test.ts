@@ -1,5 +1,5 @@
 import { childId } from '@spur/domain';
-import { parseEdifactInterchange, treeEquals } from '@spur/edi-core';
+import type { Artifact } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
 import {
   createEnvelopeStep,
@@ -8,25 +8,25 @@ import {
   createTranslateStep,
 } from '../../src/index.ts';
 import { deliverJobs, OUT_CHANNEL, outLeg, processJob } from '../envelope/support.ts';
-import { events, jobFor, received, TENANT } from '../framework/support.ts';
+import { events, jobFor, received, TENANT, type World } from '../framework/support.ts';
 import {
+  artifact,
   BUYER,
-  bytesOf,
-  compiled,
   documentsOf,
   grammarRow,
   interchange,
   ordersMessage,
   receive,
   SUPPLIER,
+  X12_SET,
   X12_WHOLE,
 } from '../parse/support.ts';
 import {
   ACK_997,
+  ACK_999,
   ACK_LEG,
   acknowledge,
   ackWorld,
-  CONTRL,
   demoSet,
   readAcks,
   segments,
@@ -37,6 +37,43 @@ const always997 = { kind: 'x12-997', when: 'always' } as const;
 const BAD_SET = demoSet('0002', ['ZHD*PO-2*20261221', 'ZLN*1X*SKU:A*3', 'ZTT*1']);
 const NO_TOTAL = demoSet('0003', ['ZHD*PO-3*20261221', 'ZLN*1*SKU:A*3']);
 const badOrders = (ref: string) => ordersMessage(ref).replace("QTY+21:1'", "QTY+21:ABC'");
+
+const warnings = async (world: World, id: string) =>
+  (await events(world, id)).filter((e) => e.level === 'warn');
+const notSent = (type: string) =>
+  expect.objectContaining({
+    code: 'ACK_NOT_SENT',
+    message: expect.stringContaining(type),
+    data: { messageType: type },
+  });
+
+/** 501 sets, one more than a chunk holds; `other` replaces some by index. */
+const manySets = (other: Record<number, string> = {}): string[] =>
+  Array.from({ length: 501 }, (_, i) => other[i] ?? demoSet(String(i + 1).padStart(4, '0')));
+
+/** Runs the job of a file that is cut in two, then the job of each chunk. */
+async function runChunks(world: World, input: string): Promise<{ id: string; chunks: Artifact[] }> {
+  const { id } = await receive(world, input);
+  await processJob(world, id);
+  const stage = createProcessStage([createTranslateStep(), createEnvelopeStep()]);
+  const handler = createQueueHandler('process', [stage], world.deps);
+  const ids = [0, 1].map((index) => childId(id, 'received', index));
+  for (const chunk of ids) expect(await handler([received(jobFor(chunk))])).toEqual([]);
+  return { id, chunks: await Promise.all(ids.map((chunk) => artifact(world, chunk))) };
+}
+
+/** Makes the inbound leg read a file with a grammar of the whole interchange. */
+async function readWhole(world: World): Promise<void> {
+  const config = await world.adapters.configSnapshots.current(TENANT);
+  await world.adapters.configSnapshots.publish(TENANT, {
+    ...config,
+    grammars: [...config.grammars, grammarRow(X12_WHOLE)],
+    routes: config.routes.map((r) => ({
+      ...r,
+      inbound: r.inbound.map((l) => ({ ...l, messageType: 'ZZ_DEMO_ORDER' })),
+    })),
+  });
+}
 
 describe('WP-308 X12 acknowledgements', () => {
   it('AC1 REQ-ACK-001 REQ-ACK-002 sends one accepted 997 per functional group through the configured leg', async () => {
@@ -138,15 +175,7 @@ describe('WP-308 X12 acknowledgements', () => {
 
   it('REQ-ACK-001 rejects all sets when the grammar reads the file as one document', async () => {
     const world = await ackWorld(always997);
-    const config = await world.adapters.configSnapshots.current(TENANT);
-    await world.adapters.configSnapshots.publish(TENANT, {
-      ...config,
-      grammars: [...config.grammars, grammarRow(X12_WHOLE)],
-      routes: config.routes.map((r) => ({
-        ...r,
-        inbound: r.inbound.map((l) => ({ ...l, messageType: 'ZZ_DEMO_ORDER' })),
-      })),
-    });
+    await readWhole(world);
     const { contents } = await acknowledge(world, x12File([[demoSet('0001'), BAD_SET]]));
     expect(segments(contents[0])).toEqual([
       'ZGR*ZZ*11',
@@ -172,6 +201,36 @@ describe('WP-308 X12 acknowledgements', () => {
     }
   });
 
+  it.each(['997', '999'] as const)(
+    'AC7 REQ-ACK-001 a %s answers a group with warnings only as accepted with errors, also on-error',
+    async (type) => {
+      const strictness = { ...X12_SET.syntax?.strictness, length: 'warn' as const };
+      const lenient = { ...X12_SET, syntax: { ...X12_SET.syntax, strictness } };
+      const long = demoSet('0002', ['ZHD*PO-2*20261221', 'ZLN*1*LONGER:A*3', 'ZTT*1']);
+      for (const when of ['always', 'on-error'] as const) {
+        const world = await ackWorld(
+          { kind: `x12-${type}`, when },
+          {
+            grammars: [lenient, ACK_997, ACK_999].map((g) => grammarRow(g, TENANT)),
+          },
+        );
+        const { file, contents } = await acknowledge(world, x12File([[demoSet('0001'), long]]));
+        expect(file.status).toBe('ok');
+        expect(contents).toHaveLength(1);
+        expect(segments(contents[0])).toEqual([
+          type === '997' ? 'ZGR*ZZ*11' : 'ZGR*ZZ*11*005010',
+          'ZSR*ZZ1*0001',
+          'ZSS*A',
+          'ZSR*ZZ1*0002',
+          'ZSN*ZLN*3**8',
+          type === '997' ? 'ZEN*2**5' : 'ZEN*2:1**5',
+          'ZSS*E*5',
+          'ZGS*E*2*2*2',
+        ]);
+      }
+    },
+  );
+
   it('AC5 REQ-ACK-001 sends a TA1 per interchange only when requested', async () => {
     const input = x12File([[demoSet('0001')], [demoSet('0002')]]);
     const asked = await acknowledge(await ackWorld({ ...always997, ta1: true }), input);
@@ -193,14 +252,7 @@ describe('WP-308 X12 acknowledgements', () => {
       );
       expect(file.status).toBe('ok');
       expect(documents).toEqual([]);
-      const warnings = (await events(world, id)).filter((e) => e.level === 'warn');
-      expect(warnings).toEqual([
-        expect.objectContaining({
-          code: 'ACK_NOT_SENT',
-          message: expect.stringContaining(type),
-          data: { messageType: type },
-        }),
-      ]);
+      expect(await warnings(world, id)).toEqual([notSent(type)]);
     },
   );
 
@@ -222,64 +274,32 @@ describe('WP-308 X12 acknowledgements', () => {
   });
 });
 
-describe('WP-308 CONTRL', () => {
-  const contrl = (level: 'message' | 'interchange', when: 'always' | 'on-error' = 'always') =>
-    ackWorld({ kind: 'edifact-contrl', level, when });
-  const UCI = 'UCI+IC1+SPURBUYER:ZZ+SPURSUPPLIER:ZZ+7';
+describe('WP-308 CONTRL until WP-308a', () => {
+  it.each(['message', 'interchange'] as const)(
+    'REQ-ACK-001 sends no CONTRL at %s level and says so on the inbound file',
+    async (level) => {
+      const world = await ackWorld({ kind: 'edifact-contrl', level, when: 'always' });
+      const { id, file, documents } = await acknowledge(
+        world,
+        interchange([ordersMessage('1'), ordersMessage('2')]),
+      );
+      expect(file.status).toBe('ok');
+      expect(documents).toEqual([]);
+      expect(await warnings(world, id)).toEqual([notSent('CONTRL')]);
+    },
+  );
 
-  it('AC4 AC7 REQ-ACK-001 Q-258 at message level names each status and error location, and round-trips', async () => {
-    const { contents, trees, files } = await acknowledge(
-      await contrl('message'),
-      interchange([ordersMessage('1'), badOrders('2')]),
-    );
-    expect(segments(contents[0])).toEqual([
-      UCI,
-      'UCM+1+ORDERS:D:96A:UN+7',
-      'UCM+2+ORDERS:D:96A:UN+4',
-      'UCS+7',
-      'UCD+37+2:2',
-    ]);
-    expect(contents[0]).toContain("UNH+1+CONTRL:D:3:UN'");
-    expect(files[0]).toMatchObject({ messageType: 'CONTRL', toPartnerId: BUYER });
-    const parsed = parseEdifactInterchange(bytesOf(contents[0] ?? ''), compiled(CONTRL));
-    expect(parsed.issues).toEqual([]);
-    const tree = parsed.documents[0]?.tree;
-    const body = (n = tree) => ({ rec: '', f: {}, c: n?.c?.slice(1, -1) ?? [] });
-    expect(treeEquals(body(), body(trees[0]))).toBe(true);
-  });
-
-  it('AC4 REQ-ACK-001 at interchange level gives one status, and lists rejected messages only', async () => {
-    const world = await contrl('interchange');
-    const clean = await acknowledge(world, interchange([ordersMessage('1'), ordersMessage('2')]));
-    expect(clean.contents.map(segments)).toEqual([[UCI]]);
-    const mixed = await acknowledge(world, interchange([ordersMessage('1'), badOrders('2')]));
-    expect(segments(mixed.contents[0])).toEqual([
-      UCI,
-      'UCM+2+ORDERS:D:96A:UN+4',
-      'UCS+7',
-      'UCD+37+2:2',
-    ]);
-    const broken = interchange([ordersMessage('1')]).replace('UNZ+1', 'UNZ+3');
-    const failed = await acknowledge(world, broken);
-    expect(segments(failed.contents[0])).toEqual([`${UCI.slice(0, -1)}4+29+UNZ`]);
-  });
-
-  it('REQ-ACK-001 a missing segment points after the last one read; groups are reported by UCF', async () => {
-    const message = ordersMessage('1').replace("BGM+220+PO-1+9'", '').replace('UNT+9', 'UNT+8');
-    const group = `UNG+ORDERS+APPA+APPB+261221:0930+77+UN+D:96A'${message}UNE+1+77'`;
-    const { contents } = await acknowledge(await contrl('message'), interchange([group]));
-    expect(segments(contents[0])).toEqual([
-      UCI,
-      'UCF+77+APPA+APPB+7',
-      'UCM+1+ORDERS:D:96A:UN+4',
-      'UCS+1+13',
-    ]);
-  });
-
-  it('AC3 REQ-ACK-002 on-error acknowledges only an interchange with errors', async () => {
-    const world = await contrl('message', 'on-error');
-    expect((await acknowledge(world, interchange([ordersMessage('1')]))).documents).toEqual([]);
-    expect((await acknowledge(world, interchange([badOrders('1')]))).documents).toHaveLength(1);
+  it('REQ-ACK-002 warns only when a CONTRL is due', async () => {
+    const good = interchange([ordersMessage('1')]);
+    const bad = interchange([badOrders('1')]);
+    const warned = async (when: 'on-error' | 'never', input: string) => {
+      const world = await ackWorld({ kind: 'edifact-contrl', level: 'message', when });
+      const { id } = await acknowledge(world, input);
+      return (await warnings(world, id)).length;
+    };
+    expect(await warned('on-error', good)).toBe(0);
+    expect(await warned('on-error', bad)).toBe(1);
+    expect(await warned('never', bad)).toBe(0);
   });
 });
 
@@ -312,25 +332,73 @@ describe('WP-308 re-runs and chunks', () => {
     );
   });
 
-  it('REQ-ENG-008 REQ-ACK-001 one chunk job acknowledges a group that spans chunks, with every result', async () => {
+  it('AC4 REQ-ENG-008 REQ-ACK-001 one chunk job acknowledges a group that spans chunks, with every result', async () => {
     const world = await ackWorld(always997);
-    const sets = Array.from({ length: 501 }, (_, i) => demoSet(String(i + 1).padStart(4, '0')));
-    sets[1] = BAD_SET;
-    const root = await receive(world, x12File([sets]));
-    await processJob(world, root.id);
-    const stage = createProcessStage([createTranslateStep(), createEnvelopeStep()]);
-    const handler = createQueueHandler('process', [stage], world.deps);
-    for (const index of [0, 1]) {
-      const id = childId(root.id, 'received', index);
-      expect(await handler([received(jobFor(id))])).toEqual([]);
-    }
-    const { contents, documents } = await readAcks(world, root.id);
+    const { id, chunks } = await runChunks(world, x12File([manySets({ 1: BAD_SET })]));
+    const { contents, documents } = await readAcks(world, id);
     expect(documents).toHaveLength(1);
     const found = segments(contents[0]);
     expect(found.filter((s) => s === 'ZSS*R*5')).toHaveLength(1);
     expect(found.at(-1)).toBe('ZGS*P*501*501*500');
-    expect((await documentsOf(world, root.id)).filter((c) => c.stage === 'received')).toHaveLength(
-      2,
-    );
+    expect(chunks.map((c) => c.status)).toEqual(['ok', 'ok']);
+  }, 60_000);
+
+  it('AC4 REQ-ENG-008 REQ-ACK-001 a set another chunk cannot read is rejected, and this chunk stays as it is', async () => {
+    const input = x12File([manySets({ 1: demoSet('0002').replace('ST*ZZ1', 'ST*ZZ9') })]);
+    const outcome = async (settings: typeof always997 | undefined) => {
+      const world = await ackWorld(settings);
+      const { id, chunks } = await runChunks(world, input);
+      const documents = await Promise.all(chunks.map((c) => documentsOf(world, c.id)));
+      const state = chunks.map(({ status, error }, i) => ({
+        status,
+        code: error?.code,
+        documents: documents[i]?.map((d) => [d.controlRef, d.status]),
+      }));
+      return { state, acks: await readAcks(world, id) };
+    };
+    const plain = await outcome(undefined);
+    expect(plain.state).toMatchObject([
+      { status: 'error', code: 'CONFIG_INVALID', documents: [] },
+      { status: 'ok', documents: [['0501', expect.any(String)]] },
+    ]);
+    const { state, acks } = await outcome(always997);
+    expect(state).toEqual(plain.state);
+    expect(acks.contents).toHaveLength(1);
+    const found = segments(acks.contents[0]);
+    expect(found.slice(1, 7)).toEqual([
+      'ZSR*ZZ1*0001',
+      'ZSS*A',
+      'ZSR*ZZ9*0002',
+      'ZSS*R',
+      'ZSR*ZZ1*0003',
+      'ZSS*A',
+    ]);
+    expect(found.at(-1)).toBe('ZGS*P*501*501*500');
+  }, 60_000);
+
+  it('AC4 REQ-ACK-001 parses again only the sets of the group it answers', async () => {
+    const world = await ackWorld(always997);
+    // Group 11 ends in chunk 0; group 12 spans both. An unreadable set in group 11 is not in its 997.
+    const sets = manySets({ 1: demoSet('0002').replace('ST*ZZ1', 'ST*ZZ9') });
+    const input = x12File([sets.slice(0, 100), sets.slice(100)]);
+    const { id } = await runChunks(world, input);
+    const { contents } = await readAcks(world, id);
+    expect(contents.map((c) => segments(c).at(-1))).toEqual(['ZGS*A*401*401*401']);
+  }, 60_000);
+
+  it('REQ-ACK-001 Q-265 answers a chunked file that its grammar reads as one document', async () => {
+    const world = await ackWorld(always997);
+    await readWhole(world);
+    const { id } = await runChunks(world, x12File([manySets()]));
+    const { contents } = await readAcks(world, id);
+    expect(contents.map((c) => segments(c).at(-1))).toEqual(['ZGS*A*501*501*501']);
+  }, 60_000);
+
+  it('AC6 Q-258 without a tenant grammar the warning of a chunked file is on the file, not on a chunk', async () => {
+    const world = await ackWorld(always997, {}, []);
+    const { id, chunks } = await runChunks(world, x12File([manySets()]));
+    expect((await readAcks(world, id)).documents).toEqual([]);
+    expect(await warnings(world, id)).toEqual([notSent('997')]);
+    for (const chunk of chunks) expect(await warnings(world, chunk.id)).toEqual([]);
   }, 60_000);
 });

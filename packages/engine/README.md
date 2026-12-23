@@ -261,12 +261,15 @@ through the configured leg, or the first leg of the route that matches the ackno
   by their place in it, not by segment id (Q-276). Without a grammar nothing goes out, a TA1 neither, and
   the inbound file gets an `ACK_NOT_SENT` warning event (Q-258).
 - **TA1**: one per interchange when `ta1` is set. It reports on the envelope only.
-- **CONTRL**: one per interchange, from `packages/grammar-packs/edifact/CONTRL` or a tenant grammar.
+- **CONTRL**: not generated until WP-308a. When one is due, the inbound file gets an `ACK_NOT_SENT` warning.
 - An acknowledgement (GS01 `FA`, `CONTRL`) is never acknowledged.
 - A file whose envelope is broken is rejected as a whole. An unknown partner or missing configuration
   sends nothing, because a retry can still parse the file.
 - A group or interchange that spans chunk jobs is answered by the job that holds its last document. That
-  job parses the documents of the other chunks again.
+  job parses again the documents of the group or interchange that are in other chunks. One it cannot read,
+  for example without a grammar, is rejected in the acknowledgement and never fails the job (Q-276 point 9).
+- `ACK_NOT_SENT` events are on the received file, never on a chunk (`StageOutcome.otherEvents`). Each job
+  writes its own, so a file with groups that end in several chunks can have several.
 - Ids come from the inbound file and the number of the interchange or group, so a re-run sends nothing
   twice. The acknowledgement's file has the inbound file as parent.
 

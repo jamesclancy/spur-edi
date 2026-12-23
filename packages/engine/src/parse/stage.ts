@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { type Editype, isSpurError, SpurError } from '@spur/domain';
 import {
+  type ByteRange,
   type CodecRegistry,
   codeListLookup,
   createCodecRegistry,
@@ -79,7 +80,7 @@ export type RecordRef = (record: number) => ArtifactBlobRef;
 
 export type StepOutcome = Pick<
   StageOutcome,
-  'payloads' | 'children' | 'childResults' | 'sideEffects' | 'jobs' | 'events'
+  'payloads' | 'children' | 'childResults' | 'sideEffects' | 'jobs' | 'events' | 'otherEvents'
 > & {
   /** What the step adds to the document's own artifact, for example status `ok`. */
   document?: Pick<NewArtifact, 'status' | 'businessRef' | 'mappingVersionId'>;
@@ -173,12 +174,18 @@ async function runProcess(
     steps: readonly DocumentStep[],
   ): Promise<(ref: RecordRef) => StepOutcome[]> => {
     if (!isEdi(editype)) return () => [];
-    const parseAll = (): ParseResult[] => {
-      const all = planFile({ ...input, chunk: undefined }, editype);
-      return ('documents' in all ? all.documents : []).map((document) => ({
-        plan: document,
-        issues: parseRange(bytes, document, registry, validateFields).issues,
-      }));
+    // An error in a document of another chunk is that chunk's own, and must not fail this job.
+    const parseAgain = (answering: ByteRange): ParseResult[] => {
+      const again = planEdi({ ...input, answering }, editype);
+      return ('documents' in again ? again.documents : []).flatMap((document) => {
+        try {
+          const { issues } = parseRange(bytes, document, registry, validateFields);
+          return [{ plan: document, issues }];
+        } catch (error) {
+          if (!isSpurError(error)) throw error;
+          return [];
+        }
+      });
     };
     const { interchanges = [] } = plan;
     const at = chunk && range && { ...range, index: chunk.index };
@@ -192,7 +199,7 @@ async function runProcess(
         chunk: at,
         interchanges,
         parsed,
-        parseAll,
+        parseAgain,
       },
       steps,
     );
@@ -408,5 +415,6 @@ function mergeOutcomes(outcomes: readonly StepOutcome[]): StepOutcome {
     sideEffects: outcomes.flatMap((o) => o.sideEffects ?? []),
     jobs: outcomes.flatMap((o) => o.jobs ?? []),
     events: outcomes.flatMap((o) => o.events ?? []),
+    otherEvents: outcomes.flatMap((o) => o.otherEvents ?? []),
   };
 }

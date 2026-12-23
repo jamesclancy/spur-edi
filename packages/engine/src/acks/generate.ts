@@ -11,7 +11,7 @@ import { toArtifactError } from '../handler.ts';
 import type { GrammarLookup, InboundLeg } from '../parse/config.ts';
 import { issueError } from '../parse/issues.ts';
 import { type EnvelopeFacts, envelopeFacts, PartnerLookup } from '../parse/partners.ts';
-import { type EdiEditype, messageIdentifier } from '../parse/plan.ts';
+import type { EdiEditype } from '../parse/plan.ts';
 import type {
   DocumentStep,
   OutboundDocument,
@@ -19,7 +19,6 @@ import type {
   RecordRef,
   StepOutcome,
 } from '../parse/stage.ts';
-import { contrlTree } from './contrl.ts';
 import {
   type AckStatus,
   type DocumentAck,
@@ -45,11 +44,15 @@ export interface AckInput {
   readonly interchanges: readonly InterchangeInfo[];
   /** What the job parsed, or the issues that failed the whole file. */
   readonly parsed: readonly ParseResult[] | { readonly failed: readonly Issue[] };
-  /** Parses every document of the file, for a group or interchange that spans chunks. */
-  parseAll(): readonly ParseResult[];
+  /**
+   * Parses the documents of other chunks in this range, for a group or interchange that spans
+   * chunks. A document that cannot be read has no result.
+   */
+  parseAgain(range: ByteRange): readonly ParseResult[];
 }
 
 type Settle = (ref: RecordRef) => StepOutcome[];
+type X12Settings = Extract<AcknowledgementSettings, { ta1?: unknown }>;
 type Made = { tree: Node; grammar: EffectiveGrammar; messageType: string };
 
 /**
@@ -79,7 +82,7 @@ class Acknowledger {
   readonly #children: { artifact: NewArtifact; record?: number }[] = [];
   readonly #failures: { artifact: NewArtifact; error: () => ArtifactError }[] = [];
   readonly #events = new Map<string, NewArtifactEvent>();
-  #results: ReadonlyMap<number, ParseResult>;
+  readonly #results = new Map<number, ParseResult>();
   #whole: ParseResult | undefined;
   #headers: Map<number, number> | undefined;
 
@@ -87,7 +90,6 @@ class Acknowledger {
     this.#input = input;
     const { partners } = input.context.stage.config;
     this.#partners = new PartnerLookup(partners, input.editype, 'accept');
-    this.#results = new Map();
     if (!('failed' in input.parsed)) this.#index(input.parsed);
   }
 
@@ -96,7 +98,7 @@ class Acknowledger {
     let slot = 0;
     for (const interchange of this.#input.interchanges) {
       if (this.#input.editype === 'x12') this.#x12(interchange, slot);
-      else this.#edifact(interchange, slot);
+      else this.#edifact(interchange);
       slot += 1 + interchange.groups.length;
     }
   }
@@ -114,7 +116,7 @@ class Acknowledger {
         status: 'error',
         error: error(),
       })),
-      events: [...this.#events.values()],
+      otherEvents: [{ artifactId: parentId, events: [...this.#events.values()] }],
     };
   }
 
@@ -156,7 +158,7 @@ class Acknowledger {
       const settings = this.#settings(facts, index);
       if (settings === undefined || settings.kind === 'edifact-contrl') continue;
       if (element(group.header.fields, 'GS06') === undefined || !this.#owns(documents)) continue;
-      const acks = documents.map((d) => this.#document(d));
+      const acks = this.#answer(documents);
       const status = failed === undefined ? worst(acks.map((a) => a.status)) : 'rejected';
       if (!this.#due(settings, status)) continue;
       const type = typeOf(settings);
@@ -171,32 +173,15 @@ class Acknowledger {
     }
   }
 
-  #edifact(interchange: InterchangeInfo, slot: number): void {
-    const facts = envelopeFacts('edifact', interchange);
-    const settings = this.#settings(facts, undefined);
+  /** Until WP-308a a CONTRL that is due is only a warning on the inbound file. */
+  #edifact(interchange: InterchangeInfo): void {
+    const settings = this.#settings(envelopeFacts('edifact', interchange), undefined);
     const documents = interchange.documents.filter((d) => d.messageType !== 'CONTRL');
     if (settings?.kind !== 'edifact-contrl' || documents.length === 0) return;
-    if (element(interchange.header.fields, '0020') === undefined) return;
     if (!this.#owns(interchange.documents)) return;
-    const failed = this.#failedIn(interchange);
-    const acks = documents.map((d) => this.#document(d));
-    const status = failed === undefined ? worst(acks.map((a) => a.status)) : 'rejected';
-    if (!this.#due(settings, status)) return;
-    const grammar = this.#grammar('CONTRL', 'D3');
-    if (grammar === undefined) return;
-    this.#add(facts, undefined, slot, settings, () => {
-      const messages = acks.map((ack) => ({
-        ...ack,
-        identifier: messageIdentifier(this.#input.bytes, interchange, ack.boundary),
-      }));
-      const { level } = settings;
-      const own = failed && { failed };
-      return {
-        tree: contrlTree({ level, interchange, messages, status, ...own }, grammar),
-        grammar,
-        messageType: 'CONTRL',
-      };
-    });
+    if (this.#due(settings, worst(this.#answer(documents).map((a) => a.status)))) {
+      this.#warn('CONTRL', 'Spur cannot generate CONTRL yet.');
+    }
   }
 
   /** The sender's settings, by the identifiers of the interchange or group. */
@@ -227,21 +212,31 @@ class Acknowledger {
   }
 
   #index(results: readonly ParseResult[]): void {
-    this.#results = new Map(results.map((r) => [r.plan.range.start, r]));
-    this.#whole = results.find((r) => r.plan.header === undefined);
+    for (const result of results) this.#results.set(result.plan.range.start, result);
+    this.#whole ??= results.find((r) => r.plan.header === undefined);
   }
 
-  #document(boundary: DocumentBoundary): DocumentAck {
-    if ('failed' in this.#input.parsed) return unparsed(boundary);
-    const find = () => this.#whole ?? this.#results.get(boundary.range.start);
-    let result = find();
-    if (result === undefined) {
-      this.#index(this.#input.parseAll());
-      result = find();
+  /**
+   * What the acknowledgement says of each document. SPEC-Q-276: point 9. One of another chunk that
+   * cannot be read is rejected; the others keep the status of their own content.
+   */
+  #answer(boundaries: readonly DocumentBoundary[]): DocumentAck[] {
+    if ('failed' in this.#input.parsed) return boundaries.map((b) => unparsed(b));
+    const missing =
+      this.#whole === undefined
+        ? boundaries.filter(({ range }) => !this.#results.has(range.start))
+        : [];
+    const [first] = missing;
+    const last = missing.at(-1);
+    if (first !== undefined && last !== undefined) {
+      this.#index(this.#input.parseAgain({ start: first.range.start, end: last.range.end }));
     }
-    if (result === undefined) return unparsed(boundary);
-    const { grammar } = result.plan;
-    return documentAck(boundary, result, (offset) => this.#headerSegment(offset, grammar));
+    return boundaries.map((boundary) => {
+      const result = this.#whole ?? this.#results.get(boundary.range.start);
+      if (result === undefined) return unparsed(boundary);
+      const { grammar } = result.plan;
+      return documentAck(boundary, result, (offset) => this.#headerSegment(offset, grammar));
+    });
   }
 
   /** The segment number of a document's header in a file that was parsed as one document. */
@@ -262,22 +257,26 @@ class Acknowledger {
       return this.#input.grammars.forEnvelope(this.#input.editype, { type, version });
     } catch (error) {
       if (!isSpurError(error) || error.code !== 'CONFIG_INVALID') throw error;
-      this.#events.set(type, {
-        at: this.#input.context.stage.clock.now().toISOString(),
-        level: 'warn',
-        code: ACK_NOT_SENT_EVENT_CODE,
-        message: `No ${type} acknowledgement was sent. ${error.message}`,
-        data: { messageType: type },
-      });
+      this.#warn(type, error.message);
       return undefined;
     }
   }
 
+  #warn(type: string, reason: string): void {
+    this.#events.set(type, {
+      at: this.#input.context.stage.clock.now().toISOString(),
+      level: 'warn',
+      code: ACK_NOT_SENT_EVENT_CODE,
+      message: `No ${type} acknowledgement was sent. ${reason}`,
+      data: { messageType: type },
+    });
+  }
+
   #add(
     facts: EnvelopeFacts,
-    group: number | undefined,
+    group: number,
     slot: number,
-    settings: AcknowledgementSettings,
+    settings: X12Settings,
     make: () => Made,
   ): void {
     const { context, inbound, editype } = this.#input;
@@ -296,8 +295,10 @@ class Acknowledger {
       ...(parties.fromPartnerId === undefined ? {} : { toPartnerId: parties.fromPartnerId }),
     };
     let made: Made;
+    let record: number;
     try {
       made = make();
+      record = cdx.append('output', base.id, made.tree);
     } catch (error) {
       if (!isSpurError(error)) throw error;
       const artifact = { ...base, messageType: typeOf(settings) };
@@ -307,7 +308,7 @@ class Acknowledger {
     }
     const { tree, grammar, messageType } = made;
     const artifact = { ...base, messageType };
-    this.#children.push({ artifact, record: cdx.append('output', artifact.id, tree) });
+    this.#children.push({ artifact, record });
     const invalid = issueError(validateFields(tree, grammar, { mode: 'serialize' }));
     if (invalid !== undefined) {
       this.#failures.push({ artifact, error: issues.add(artifact.id, invalid) });
@@ -340,9 +341,4 @@ class Acknowledger {
   }
 }
 
-function typeOf(settings: Extract<AcknowledgementSettings, { ta1?: unknown }>): '997' | '999';
-function typeOf(settings: AcknowledgementSettings): '997' | '999' | 'CONTRL';
-function typeOf({ kind }: AcknowledgementSettings): '997' | '999' | 'CONTRL' {
-  if (kind === 'edifact-contrl') return 'CONTRL';
-  return kind === 'x12-997' ? '997' : '999';
-}
+const typeOf = ({ kind }: X12Settings): '997' | '999' => (kind === 'x12-997' ? '997' : '999');

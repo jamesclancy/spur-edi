@@ -1,4 +1,4 @@
-import type { Editype } from '@spur/domain';
+import { type Editype, isSpurError } from '@spur/domain';
 import {
   type ByteRange,
   type CodecRegistry,
@@ -54,6 +54,11 @@ export interface PlanInput {
   readonly bytes: Uint8Array;
   /** The chunk's range, when the job has one. */
   readonly chunk: ByteRange | undefined;
+  /**
+   * Set to read documents again for an acknowledgement (REQ-ACK-001), in place of `chunk`: plans the
+   * documents in this range, and leaves out those that cannot be planned. They fail in their own job.
+   */
+  readonly answering?: ByteRange;
   readonly leg: CompiledInboundLeg;
   readonly config: CompiledConfig;
   readonly grammars: GrammarLookup;
@@ -98,7 +103,8 @@ export function planPlain(input: PlanInput, editype: Exclude<Editype, EdiEditype
 
 /** Documents of an EDIFACT or X12 file, from its envelope scan (Q-218, Q-249). */
 export function planEdi(input: PlanInput, editype: EdiEditype): FilePlan {
-  const { bytes, chunk, leg, config, grammars, registry } = input;
+  const { bytes, answering, leg, config, grammars, registry } = input;
+  const part = answering ?? input.chunk;
   const interchanges = registry.get(editype).scanEnvelope?.(bytes) ?? [];
   const issues = fileIssues(bytes, editype, interchanges);
   if (issues.length > 0) return { issues, interchanges };
@@ -115,41 +121,45 @@ export function planEdi(input: PlanInput, editype: EdiEditype): FilePlan {
     const facts = envelopeFacts(editype, interchange);
     const header = headerRange(interchange);
     for (const document of interchange.documents) {
-      const { range, group, reference } = document;
-      const outside = chunk !== undefined && (range.start < chunk.start || range.end > chunk.end);
-      if (outside && !first) continue;
-      const grammar = grammarOf(() =>
-        editype === 'edifact'
-          ? messageType(messageIdentifier(bytes, interchange, document))
-          : { type: document.messageType, version: facts.groupVersion(group) },
-      );
-      // The first document's grammar decides for the file.
-      const whole = first && !splitsAtDocumentStart(grammar);
-      first = false;
-      if (outside) {
-        // Q-265 point 3: a file that is one document may still have been cut into chunks, because the
-        // chunk planner knows no grammar. The job of the first chunk reads all of it.
-        if (whole) return { documents: [], interchanges };
-        continue;
+      try {
+        const { range, group, reference } = document;
+        const outside = part !== undefined && (range.start < part.start || range.end > part.end);
+        if (outside && !first) continue;
+        const grammar = grammarOf(() =>
+          editype === 'edifact'
+            ? messageIdentifier(bytes, header, document)
+            : { type: document.messageType, version: facts.groupVersion(group) },
+        );
+        // The first document's grammar decides for the file.
+        const whole = first && !splitsAtDocumentStart(grammar);
+        first = false;
+        if (outside && !(whole && answering)) {
+          // Q-265 point 3: a file that is one document may still have been cut into chunks, because the
+          // chunk planner knows no grammar. The job of the first chunk reads all of it.
+          if (whole) return { documents: [], interchanges };
+          continue;
+        }
+        const single = interchanges.length === 1 && interchange.documents.length === 1;
+        const parties = facts.parties(group);
+        const plan: DocumentPlan = {
+          grammar,
+          identifiers: {
+            ...identifier('sender', parties.sender),
+            ...identifier('receiver', parties.receiver),
+          },
+          range: whole ? { start: 0, end: bytes.length } : range,
+          ...(whole ? {} : { header }),
+          fields: {
+            ...partners.resolve(parties, range.start),
+            test: facts.test,
+            ...(reference === undefined || (whole && !single) ? {} : { controlRef: reference }),
+          },
+        };
+        if (whole) return { documents: [plan], interchanges };
+        documents.push(plan);
+      } catch (error) {
+        if (answering === undefined || !isSpurError(error)) throw error;
       }
-      const single = interchanges.length === 1 && interchange.documents.length === 1;
-      const parties = facts.parties(group);
-      const plan: DocumentPlan = {
-        grammar,
-        identifiers: {
-          ...identifier('sender', parties.sender),
-          ...identifier('receiver', parties.receiver),
-        },
-        range: whole ? { start: 0, end: bytes.length } : range,
-        ...(whole ? {} : { header }),
-        fields: {
-          ...partners.resolve(parties, range.start),
-          test: facts.test,
-          ...(reference === undefined || (whole && !single) ? {} : { controlRef: reference }),
-        },
-      };
-      if (whole) return { documents: [plan], interchanges };
-      documents.push(plan);
     }
   }
   return { documents, interchanges };
@@ -172,31 +182,19 @@ function headerRange({ range, groups, documents }: InterchangeInfo): ByteRange {
 /** Enough bytes for any UNH, in four-byte characters too. */
 const UNH_BYTES = 1024;
 
-const messageType = (id: Readonly<Record<string, string>>): EnvelopeType => ({
-  type: id['0065'],
-  version: `${id['0052'] ?? ''}${id['0054'] ?? ''}`,
-});
-
-/** The components of S009 in order. */
-const S009 = ['0065', '0052', '0054', '0051', '0057'];
-
-/** The message identifier (S009) of a message's UNH, by component; the scan gives its type alone. */
-export function messageIdentifier(
+/** The message identifier (S009) of a message's UNH; the scan gives its type alone. */
+function messageIdentifier(
   bytes: Uint8Array,
-  interchange: InterchangeInfo,
+  header: ByteRange,
   { range, messageType }: DocumentBoundary,
-): Readonly<Record<string, string>> {
-  const header = headerRange(interchange);
+): EnvelopeType {
   const end = Math.min(range.end, range.start + UNH_BYTES);
   const head = withHeader(bytes, header, { start: range.start, end });
   const [unh] = tokenizeEdifact(head, POSITIONAL).records;
   const id = unh?.fields._2;
-  const parts = typeof id === 'object' && !Array.isArray(id) ? id : {};
-  const found = S009.map((component, i) => [component, parts[`_${i + 1}`] ?? ''] as const);
-  return {
-    ...Object.fromEntries(found.filter(([, value]) => value !== '')),
-    ...(messageType === undefined ? {} : { '0065': messageType }),
-  };
+  const part = (n: string): string =>
+    typeof id === 'object' && !Array.isArray(id) ? (id[n] ?? '') : '';
+  return { type: messageType, version: part('_2') + part('_3') };
 }
 
 /** The bytes of `range` behind the header of its interchange. */
