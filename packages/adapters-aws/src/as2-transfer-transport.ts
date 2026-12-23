@@ -3,8 +3,14 @@ import {
   StartFileTransferCommand,
   TransferClient,
 } from '@aws-sdk/client-transfer';
-import { type As2ConnectorInfo, type As2Transport, ChannelFailure } from '@spur/channels';
+import {
+  type As2ConnectorInfo,
+  type As2SendHints,
+  type As2Transport,
+  ChannelFailure,
+} from '@spur/channels';
 import { SpurError } from '@spur/domain';
+import { withStopSignal } from './stop-signal.ts';
 
 // WP-407, Q-050: the `as2` channel's Transfer Family transport on AWS SDK v3. Transfer Family
 // does the AS2 protocol work (signing, encryption, MDN); Spur only starts connector transfers of
@@ -64,7 +70,10 @@ export function classifyTransferError(error: unknown): unknown {
 
 /** The part of the SDK client the transport uses; tests pass a stub. */
 export interface TransferSender {
-  send(command: StartFileTransferCommand | DescribeConnectorCommand): Promise<unknown>;
+  send(
+    command: StartFileTransferCommand | DescribeConnectorCommand,
+    options?: { abortSignal?: AbortSignal },
+  ): Promise<unknown>;
 }
 
 export interface AwsAs2TransportOptions {
@@ -100,14 +109,22 @@ export class AwsAs2TransferTransport implements As2Transport {
     }
   }
 
-  startSend(connectorId: string, objectKey: string): Promise<string> {
+  startSend(
+    connectorId: string,
+    objectKey: string,
+    _hints?: As2SendHints,
+    signal?: AbortSignal,
+  ): Promise<string> {
     return this.#call(async () => {
-      // SendFilePaths take the `/bucket/key` form.
-      const output = (await this.#client.send(
-        new StartFileTransferCommand({
-          ConnectorId: connectorId,
-          SendFilePaths: [`/${this.#bucket}/${objectKey}`],
-        }),
+      const output = (await withStopSignal(signal, (options) =>
+        this.#client.send(
+          new StartFileTransferCommand({
+            ConnectorId: connectorId,
+            // SendFilePaths take the `/bucket/key` form.
+            SendFilePaths: [`/${this.#bucket}/${objectKey}`],
+          }),
+          options,
+        ),
       )) as { TransferId?: string };
       if (output.TransferId === undefined) {
         throw new SpurError('INTERNAL', 'Transfer Family returned no transfer id');
