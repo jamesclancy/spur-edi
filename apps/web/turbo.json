@@ -21,7 +21,7 @@
       "env": ["NODE_ENV"]
     },
     "typecheck": {
-      "dependsOn": ["^build", "codegen"]
+      "dependsOn": ["^build", "codegen", "build"]
     },
     "test": {
       "dependsOn": ["^build", "codegen"]
