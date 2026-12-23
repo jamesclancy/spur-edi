@@ -14,6 +14,8 @@ export * from './repositories/grammars.ts';
 export * from './repositories/mappings.ts';
 export * from './repositories/members.ts';
 export * from './repositories/partners.ts';
+export * from './repositories/routes.ts';
+export * from './repositories/rules.ts';
 export * from './seed.ts';
 export * from './seed-data.ts';
 export * from './tenant.ts';
