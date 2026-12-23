@@ -3,6 +3,7 @@ import { SpurError } from '@spur/domain';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  checkFilename,
   createCounterAllocator,
   FILENAME_COUNTER_CALL_INDEX_BASE,
   parseFilenameTemplate,
@@ -155,6 +156,15 @@ describe('renderFilename', () => {
       { kind: 'value', name: 'partner' },
       { kind: 'text', text: 'y' },
     ]);
+  });
+
+  it('REQ-CH-001 checkFilename takes a plain name and refuses one that could leave the folder', () => {
+    expect(checkFilename('orders 1223.csv')).toBe('orders 1223.csv');
+    for (const name of ['', '.', '..', '../a', 'a/b', 'a\\b', 'a\u0000', 'a\nb', 'a'.repeat(256)]) {
+      expect(() => checkFilename(name)).toThrow(
+        expect.objectContaining({ code: 'CONFIG_INVALID' }),
+      );
+    }
   });
 
   it('REQ-ENG-006 tempName gives a hidden temporary name that differs from the final name', () => {

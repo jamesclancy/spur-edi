@@ -14,7 +14,7 @@ const OK = { ok: true, latencyMs: null, errorCode: null, message: null } as cons
 
 /**
  * Outbound `sftp` (REQ-CH-001, REQ-ENG-006): uploads to a temporary name in the target folder
- * and renames it to the final name. When the final name already exists with the same size,
+ * and renames it to the final name. On a repeat, when the final name exists with the same size,
  * nothing is written and the receipt says `alreadyPresent`. One connection per send. When the
  * signal aborts, the partial file is removed over the same connection before it closes.
  */
@@ -36,7 +36,7 @@ export function createSftpOutboundAdapter(
       let partial: string | undefined;
       try {
         const existing = await sendStep(signal, () => session.stat(finalPath));
-        if (existing !== undefined && existing.size === file.size) {
+        if (file.mayHaveSent === true && existing?.size === file.size) {
           ctx.logger.info('channel.send.already_present', {
             channelId: ctx.channel.id,
             artifactId: file.artifactId,

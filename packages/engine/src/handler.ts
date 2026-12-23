@@ -130,11 +130,12 @@ async function runStage(run: StageRun): Promise<Verdict> {
   const commit: CommitInput = { adapters, artifact, job, trace, log, queue: definition.queue };
   const startedAt = clock.now().getTime();
   try {
+    const config = await loadConfig(run);
     const outcome = await definition.run({
       job,
       artifact,
       lastAttempt: run.receiveCount >= ATTEMPT_LIMIT,
-      config: await run.snapshots.load(job.tenantId),
+      config,
       adapters,
       channels: deps.channels,
       tenantAckSlaMinutes: deps.tenantAckSlaMinutes,
@@ -158,6 +159,17 @@ async function runStage(run: StageRun): Promise<Verdict> {
     return await failStage(run, commit, metrics, error);
   } finally {
     metrics.emit('StageDurationMs', clock.now().getTime() - startedAt);
+  }
+}
+
+/** A stage body cannot see this failure itself, so its definition is told. */
+async function loadConfig({ definition, job, artifact, snapshots, log, deps }: StageRun) {
+  const { adapters } = deps;
+  try {
+    return await snapshots.load(job.tenantId);
+  } catch (error) {
+    await definition.notRun?.({ artifact, adapters, clock: adapters.clock, log });
+    throw error;
   }
 }
 

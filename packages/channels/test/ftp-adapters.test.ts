@@ -202,7 +202,7 @@ describe('ftp outbound with a stubbed client (REQ-CH-001, REQ-ENG-006)', () => {
     s.server.files.set('/out/INV.edi', { bytes: bytes('HELLO') });
     const receipt = await s.adapters.ftpOutbound.send(
       s.ctx,
-      outgoing('INV.edi', bytes('hello')),
+      { ...outgoing('INV.edi', bytes('hello')), mayHaveSent: true },
       s.outSettings(),
       { password: PASSWORD },
     );
@@ -217,7 +217,7 @@ describe('ftp outbound with a stubbed client (REQ-CH-001, REQ-ENG-006)', () => {
     s.server.files.set('/out/A.edi', { bytes: bytes('12345') });
     const first = await s.adapters.ftpOutbound.send(
       s.ctx,
-      outgoing('A.edi', bytes('abcde')),
+      { ...outgoing('A.edi', bytes('abcde')), mayHaveSent: true },
       s.outSettings(),
       {
         password: PASSWORD,
@@ -227,7 +227,7 @@ describe('ftp outbound with a stubbed client (REQ-CH-001, REQ-ENG-006)', () => {
     expect(s.server.calls).toContain('list:/out');
     const second = await s.adapters.ftpOutbound.send(
       s.ctx,
-      outgoing('B.edi', bytes('abcde')),
+      { ...outgoing('B.edi', bytes('abcde')), mayHaveSent: true },
       s.outSettings(),
       {
         password: PASSWORD,
@@ -273,9 +273,14 @@ describe('ftp outbound with a stubbed client (REQ-CH-001, REQ-ENG-006)', () => {
     const s = setup();
     s.server.failOn('size', new Error('Timeout (control socket)'));
     await expect(
-      s.adapters.ftpOutbound.send(s.ctx, outgoing('F.edi', bytes('f')), s.outSettings(), {
-        password: PASSWORD,
-      }),
+      s.adapters.ftpOutbound.send(
+        s.ctx,
+        { ...outgoing('F.edi', bytes('f')), mayHaveSent: true },
+        s.outSettings(),
+        {
+          password: PASSWORD,
+        },
+      ),
     ).rejects.toMatchObject({ code: 'CHANNEL_UNREACHABLE' });
   });
 

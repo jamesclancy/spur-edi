@@ -155,7 +155,11 @@ export const bytesOf = (value: string | Uint8Array): Uint8Array =>
   typeof value === 'string' ? Buffer.from(value, 'utf8') : value;
 
 /** What the receive stage leaves: the bytes under `in/` and a queued file artifact. */
-export async function receive(world: World, input: string | Uint8Array): Promise<Artifact> {
+export async function receive(
+  world: World,
+  input: string | Uint8Array,
+  filename?: string,
+): Promise<Artifact> {
   const id = newId(world.adapters.clock);
   const key = `t/${TENANT}/in/2026/12/23/${id}`;
   const bytes = bytesOf(input);
@@ -171,6 +175,7 @@ export async function receive(world: World, input: string | Uint8Array): Promise
     stage: 'received',
     runId: RUN,
     channelId: CHANNEL,
+    ...(filename === undefined ? {} : { filename }),
     blob: { key, offset: 0, length: bytes.length },
   });
 }

@@ -22,6 +22,10 @@ export interface EnvelopeFacts {
   parties(group: number | undefined): Record<PartyRole, EnvelopeParty[]>;
   /** GS08 of functional group `group`. */
   groupVersion(group: number | undefined): string | undefined;
+  /** UNB 0020 or ISA13. */
+  readonly controlNumber: string | undefined;
+  /** UNG 0048 or GS06 of functional group `group`. */
+  groupNumber(group: number | undefined): string | undefined;
 }
 
 export type PartyRole = 'sender' | 'receiver';
@@ -37,12 +41,20 @@ const party = (element: string, id: string | undefined, qualifier = ''): Envelop
   id === undefined || id === '' ? [] : [{ element, qualifier, id }];
 
 function edifactFacts(interchange: InterchangeInfo): EnvelopeFacts {
-  const { sender, recipient, testIndicator } = (interchange as EdifactInterchangeInfo).edifact;
+  const { sender, recipient, testIndicator, reference, groups } = (
+    interchange as EdifactInterchangeInfo
+  ).edifact;
   const parties = {
     sender: party('UNB S002', sender.id, sender.qualifier),
     receiver: party('UNB S003', recipient.id, recipient.qualifier),
   };
-  return { test: testIndicator, parties: () => parties, groupVersion: () => undefined };
+  return {
+    test: testIndicator,
+    parties: () => parties,
+    groupVersion: () => undefined,
+    controlNumber: reference,
+    groupNumber: (group) => (group === undefined ? undefined : groups[group]?.reference),
+  };
 }
 
 function x12Facts(interchange: InterchangeInfo): EnvelopeFacts {
@@ -66,6 +78,8 @@ function x12Facts(interchange: InterchangeInfo): EnvelopeFacts {
       const value = group === undefined ? undefined : interchange.groups[group]?.header.fields.GS08;
       return typeof value === 'string' ? value : undefined;
     },
+    controlNumber: info.controlNumber,
+    groupNumber: (group) => (group === undefined ? undefined : info.groups[group]?.controlNumber),
   };
 }
 
@@ -99,19 +113,26 @@ export class PartnerLookup {
    * of the file then resolves the partner; a retried document would skip this step.
    */
   resolve(parties: Record<PartyRole, EnvelopeParty[]>, offset: number): ResolvedPartners {
-    const from = this.#find('sender', parties.sender, offset);
-    const to = this.#find('receiver', parties.receiver, offset);
+    const from = this.#require('sender', parties.sender, offset);
+    const to = this.#require('receiver', parties.receiver, offset);
     return {
       ...(from === undefined ? {} : { fromPartnerId: from }),
       ...(to === undefined ? {} : { toPartnerId: to }),
     };
   }
 
-  #find(role: PartyRole, parties: EnvelopeParty[], offset: number): string | undefined {
+  /** The partner that has the first known identifier, whatever the policy for unknown ones. */
+  find(parties: readonly EnvelopeParty[]): string | undefined {
     for (const { qualifier, id } of parties) {
       const found = this.#byIdentifier.get(key(qualifier, id));
       if (found !== undefined) return found;
     }
+    return undefined;
+  }
+
+  #require(role: PartyRole, parties: EnvelopeParty[], offset: number): string | undefined {
+    const found = this.find(parties);
+    if (found !== undefined) return found;
     if (this.#policy === 'accept') return undefined;
     // Where the identifier is, not its value: details never hold content of the file.
     throw new SpurError('PARTNER_UNKNOWN', `No partner has the ${role} identifier`, {

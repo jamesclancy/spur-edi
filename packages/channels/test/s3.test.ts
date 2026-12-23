@@ -256,7 +256,8 @@ describe('s3 outbound (WP-402 AC3)', () => {
     const settings = { bucket: BUCKET, keyPrefix: 'to/acme/' };
     await send(settings, outgoing('INVOIC_1.edi', CONTRACT_BYTES), s3, clock);
     const before = s3.log.length;
-    const again = await send(settings, outgoing('INVOIC_1.edi', CONTRACT_BYTES), s3, clock);
+    const repeat = { ...outgoing('INVOIC_1.edi', CONTRACT_BYTES), mayHaveSent: true };
+    const again = await send(settings, repeat, s3, clock);
     expect(again).toMatchObject({ alreadyPresent: true, bytes: 0 });
     expect(s3.log.length).toBe(before);
   });

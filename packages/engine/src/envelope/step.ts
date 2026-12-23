@@ -120,7 +120,7 @@ class EnvelopeStep implements DocumentStep {
   }
 
   async #file(doc: OutboundDocument, leg: CompiledOutboundLeg): Promise<Settle> {
-    const { stage, file: source, issues } = this.#context;
+    const { stage, file: source, single, issues } = this.#context;
     const { tenantId } = stage.job;
     const { artifact } = doc;
     const envelope = await this.#envelope(doc, leg);
@@ -147,6 +147,9 @@ class EnvelopeStep implements DocumentStep {
     const key = `t/${tenantId}/out/${day}/${id}`;
     const { runId, routeId, editype, messageType, fromPartnerId, toPartnerId, businessRef } =
       artifact;
+    // Q-267: a passthrough file sent on as one file keeps its name; deliver uses it when the channel
+    // has no template. Of several, each would replace the one before it.
+    const filename = single && artifact.direction === 'in' ? source.filename : undefined;
     const file: NewArtifact = {
       id,
       kind: 'file',
@@ -163,6 +166,7 @@ class EnvelopeStep implements DocumentStep {
       ...(toPartnerId === undefined ? {} : { toPartnerId }),
       ...(businessRef === undefined ? {} : { businessRef }),
       ...(controlRef === undefined ? {} : { controlRef }),
+      ...(filename === undefined ? {} : { filename }),
     };
     const meta = { artifactId: id, contentType: contentTypeOf(editype) };
     return () => ({

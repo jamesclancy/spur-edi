@@ -164,9 +164,12 @@ export function createLocaldirOutboundAdapter(
       }
       const finalPath = join(s.folder, file.filename);
       const receipt = { remoteName: file.filename, remoteId: finalPath, startedAt };
-      const existing = await sendStep(signal, () => localFile(s.folder, file.filename));
-      if (existing !== undefined && existing.size === file.size) {
-        return { ...receipt, bytes: 0, completedAt: ctx.clock.now(), alreadyPresent: true };
+      // REQ-ENG-006: on a repeat, a file of the same size means the earlier send landed.
+      if (file.mayHaveSent === true) {
+        const existing = await sendStep(signal, () => localFile(s.folder, file.filename));
+        if (existing?.size === file.size) {
+          return { ...receipt, bytes: 0, completedAt: ctx.clock.now(), alreadyPresent: true };
+        }
       }
       const temporary = join(s.folder, tempName(file.filename));
       await guarded(async () => {

@@ -51,9 +51,9 @@ async function remoteSize(
 }
 
 /**
- * Outbound adapter shared by `ftp` and `ftps` (REQ-CH-001, REQ-ENG-006): skips the send when
- * the final name already exists with the same size; otherwise uploads to a temporary name and
- * renames it with RNFR/RNTO, or writes the final name directly when `supportsRename` is false.
+ * Outbound adapter shared by `ftp` and `ftps` (REQ-CH-001, REQ-ENG-006): on a repeat, skips the
+ * send when the final name already exists with the same size; otherwise uploads to a temporary name
+ * and renames it with RNFR/RNTO, or writes the final name directly when `supportsRename` is false.
  * When the signal aborts, the session closes at once: its control connection still waits for the
  * reply to STOR, so a short second session removes the partial file.
  */
@@ -90,10 +90,11 @@ export function createFtpOutboundAdapter<S extends OutboundSettings>(
       });
       let started = false;
       const transfer = async (): Promise<SendReceipt> => {
-        const existing = await sendStep(signal, () =>
-          remoteSize(client, s.outboundPath, file.filename),
-        );
-        if (existing === file.size) {
+        const sent =
+          file.mayHaveSent === true &&
+          (await sendStep(signal, () => remoteSize(client, s.outboundPath, file.filename))) ===
+            file.size;
+        if (sent) {
           ctx.logger.info('channel.send.already_present', {
             tenantId: ctx.tenantId,
             channelId: ctx.channel.id,
