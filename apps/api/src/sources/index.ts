@@ -9,6 +9,8 @@ import {
   createMappingsRepository,
   createMembersRepository,
   createPartnersRepository,
+  createRoutesRepository,
+  createRulesRepository,
   type Database,
 } from '@spur/db';
 import type { BaseLogger, Principal, Sources } from '@spur/graphql';
@@ -30,11 +32,13 @@ import { trackingCountersSource } from './counters.ts';
 import { databaseGrammarsSource } from './grammars.ts';
 import { databaseMappingsSource, databaseMappingTestsSource } from './mappings.ts';
 import { databasePartnersSource } from './partners.ts';
+import { databaseRoutesSource } from './routes.ts';
+import { databaseRulesSource } from './rules.ts';
 
 /**
  * The areas that read and write the real stores, per request principal (WP-505: members, keys,
  * audit and counters; WP-522: config bundles; WP-503: grammars, mappings and code lists;
- * WP-502: partners and channels). Areas left out stay on the mock world until their work package lands.
+ * WP-502: partners and channels; WP-502b: routes and translation rules). Areas left out stay on the mock world until their work package lands.
  */
 export function realSources(deps: {
   db: Database;
@@ -95,11 +99,18 @@ export function realSources(deps: {
     publisher,
     partners: createPartnersRepository(),
   };
+  const channelsRepo = createChannelsRepository();
+  const routes = {
+    ...partners,
+    routes: createRoutesRepository(),
+    channels: channelsRepo,
+  };
+  const rules = { ...partners, rules: createRulesRepository() };
   const channels = {
     db: deps.db,
     clock: deps.clock,
     publisher,
-    channels: createChannelsRepository(),
+    channels: channelsRepo,
     registry: deps.channelRegistry,
     secrets: deps.secrets,
     egressAddresses: deps.egressAddresses ?? [],
@@ -108,6 +119,8 @@ export function realSources(deps: {
   return (principal) => ({
     partners: databasePartnersSource(partners, principal.tenantId),
     channels: databaseChannelsSource(channels, principal.tenantId),
+    routes: databaseRoutesSource(routes, principal.tenantId),
+    rules: databaseRulesSource(rules, principal.tenantId),
     admin: databaseAdminSource(repos, principal.tenantId, deps.clock),
     counters: trackingCountersSource(deps.tracking, principal.tenantId),
     bundles: databaseBundlesSource(bundles, principal.tenantId),

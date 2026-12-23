@@ -7,6 +7,7 @@ import {
   withTenant,
 } from '@spur/db';
 import { isSpurError } from '@spur/domain';
+import { findAmbiguousRules, type TieExample, type TranslationRuleSource } from '@spur/engine';
 import { type BaseLogger, forbidden, type SourceResult, type UserErrorShape } from '@spur/graphql';
 import type { BlobStore, Clock, ConfigSnapshots } from '@spur/ports';
 
@@ -14,10 +15,24 @@ import type { BlobStore, Clock, ConfigSnapshots } from '@spur/ports';
 
 /** What a configuration change does to the snapshot besides writing rows (REQ-ARC-006). */
 export interface ConfigPublisher {
-  /** Compiles the tenant's configuration as `tx` sees it; throws CONFIG_INVALID. */
+  /**
+   * Compiles the tenant's configuration as `tx` sees it; throws CONFIG_INVALID. The real one
+   * returns the compiled configuration, whose rules the ambiguity check reads.
+   */
   compile(tx: TenantTx, tenantId: string): Promise<unknown>;
   /** Publishes the tenant's next config snapshot (WP-012). */
   publish(tenantId: string): Promise<unknown>;
+}
+
+/** The part of a compiled configuration that decides which translation rule fires. */
+export type CompiledRules = TranslationRuleSource;
+
+/** The rules and groups of a compile result; undefined when it has none (a test double). */
+export function compiledRules(compiled: unknown): CompiledRules | undefined {
+  const c = compiled as Partial<CompiledRules> | null | undefined;
+  return Array.isArray(c?.translationRules) && Array.isArray(c?.partnerGroups)
+    ? (c as CompiledRules)
+    : undefined;
 }
 
 /** The real publisher: config compiler and snapshot publish. */
@@ -82,13 +97,13 @@ export async function refusable<T>(
  * make it invalid rolls back with a user error instead of committing an unpublishable state.
  */
 export async function compileOrRefuse(
-  publisher: ConfigPublisher,
+  publisher: Pick<ConfigPublisher, 'compile'>,
   tx: TenantTx,
   tenantId: string,
   field: string[],
-): Promise<void> {
+): Promise<CompiledRules | undefined> {
   try {
-    await publisher.compile(tx, tenantId);
+    return compiledRules(await publisher.compile(tx, tenantId));
   } catch (error) {
     if (
       isSpurError(error) &&
@@ -104,6 +119,30 @@ export async function compileOrRefuse(
     }
     throw error;
   }
+}
+
+const describeExample = (example: TieExample): string => {
+  const sides = [
+    example.fromPartnerId === undefined ? null : `sender ${example.fromPartnerId}`,
+    example.toPartnerId === undefined ? null : `receiver ${example.toPartnerId}`,
+  ].filter((s) => s !== null);
+  return sides.length === 0 ? 'any sender and receiver' : sides.join(' and ');
+};
+
+/**
+ * One AMBIGUOUS_TRANSLATION user error per pair of active rules in `config` that tie on score
+ * and priority for some sender and receiver (REQ-PRT-010, Q-262). Each names both rules.
+ */
+export function tieErrors(config: CompiledRules, field: string[]): UserErrorShape[] {
+  return findAmbiguousRules(config.translationRules, config.partnerGroups).map(
+    ({ rules: [a, b], example }) => ({
+      field,
+      code: 'AMBIGUOUS_TRANSLATION',
+      message:
+        `Translation rules ${a.id} and ${b.id} would tie on score and priority ` +
+        `(for ${describeExample(example)})`,
+    }),
+  );
 }
 
 /** What a source needs to change configuration. */
@@ -123,14 +162,30 @@ export async function changeConfig<T>(
   area: ConfigArea,
   tenantId: string | null,
   fn: (tx: TenantTx, tenant: string) => Promise<T>,
-  options: { field?: string[]; beforeCommit?: () => Promise<unknown> } = {},
+  options: {
+    field?: string[];
+    /**
+     * Set on a change that can make two active rules tie (Q-262): the compiled result is
+     * checked under the lock, and a tie refuses the change with errors on this field.
+     */
+    tieField?: string[];
+    beforeCommit?: () => Promise<unknown>;
+  } = {},
 ): Promise<SourceResult<T>> {
   const tenant = tenantOf(tenantId);
   const result = await refusable(() =>
     withTenant(area.db, tenant, async (tx) => {
       await lockConfig(tx, tenant);
       const value = await fn(tx, tenant);
-      await compileOrRefuse(area.publisher, tx, tenant, options.field ?? ['input']);
+      const compiled = await compileOrRefuse(
+        area.publisher,
+        tx,
+        tenant,
+        options.field ?? ['input'],
+      );
+      if (options.tieField !== undefined && compiled !== undefined) {
+        refuseIf(tieErrors(compiled, options.tieField));
+      }
       await options.beforeCommit?.();
       return value;
     }),

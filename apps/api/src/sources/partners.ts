@@ -35,6 +35,9 @@ const profileRec = (row: EnvelopeProfileRow): EnvelopeProfileRec => ({
   ...row,
   editype: row.editype as Editype,
 });
+// Q-262: reactivating a partner or changing a group's members can make two rules tie.
+const TIE_ON_ACTIVE = ['input', 'active'];
+const TIE_ON_MEMBERS = ['input', 'memberIds'];
 const identifierKey = (i: { standard: string; qualifier: string; value: string }) =>
   JSON.stringify([i.standard, i.qualifier, i.value]);
 
@@ -49,6 +52,9 @@ export function databasePartnersSource(
   const { partners: repo, clock } = deps;
   const inTenant = <T>(fn: (tx: TenantTx) => Promise<T>) =>
     withTenant(deps.db, tenantOf(tenantId), fn);
+  /** A change that refuses a tie between two active rules, with errors on `tieField`. */
+  const changeTied = <T>(tieField: string[], fn: (tx: TenantTx, tenant: string) => Promise<T>) =>
+    changeConfig(deps, tenantId, fn, { tieField });
 
   return {
     getPartners: (ids) =>
@@ -71,7 +77,7 @@ export function databasePartnersSource(
     listPartnerGroups: (search, slice) => inTenant((tx) => repo.listGroups(tx, search, slice)),
 
     upsertPartner: ({ id, identifiers, ackSlaMinutes, ...input }, record) =>
-      changeConfig(deps, tenantId, async (tx, tenant) => {
+      changeTied(TIE_ON_ACTIVE, async (tx, tenant) => {
         const existing = id === undefined ? null : ((await repo.getMany(tx, [id]))[0] ?? null);
         if (id !== undefined && existing === null) refuseIf([noSuch(['input', 'id'], 'partner')]);
         const errors = [];
@@ -151,7 +157,7 @@ export function databasePartnersSource(
     },
 
     upsertPartnerGroup: ({ id, ...input }, record) =>
-      changeConfig(deps, tenantId, async (tx, tenant) => {
+      changeTied(TIE_ON_MEMBERS, async (tx, tenant) => {
         const existing = id === undefined ? null : ((await repo.getGroups(tx, [id]))[0] ?? null);
         if (id !== undefined && existing === null) {
           refuseIf([noSuch(['input', 'id'], 'partner group')]);

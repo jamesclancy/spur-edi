@@ -18,6 +18,9 @@ import type {
   MembershipRec,
   PartnerGroupRec,
   PartnerRec,
+  RouteInboundRec,
+  RouteMode,
+  RouteOutboundRec,
   RouteRec,
   RuleRec,
   RunRec,
@@ -148,12 +151,93 @@ export interface ChannelsSource {
   egressAddresses(): readonly string[];
 }
 
-export interface RoutesSource {
-  getRoutes(ids: readonly string[]): Promise<(RouteRec | null)[]>;
+/** One leg of `upsertRoute` after Zod validation; null means "none". */
+export type RouteInboundWrite = Omit<RouteInboundRec, 'id'>;
+export type RouteOutboundWrite = Omit<RouteOutboundRec, 'id'>;
+
+/** `upsertRoute` input; absent `active` and `settings` keep the stored values (Q-268). */
+export interface RouteWrite {
+  id?: string;
+  code: string;
+  name: string;
+  mode: RouteMode;
+  active?: boolean;
+  settings?: Record<string, unknown>;
+  /** Replace every leg of the route. */
+  inbound: RouteInboundWrite[];
+  outbound: RouteOutboundWrite[];
 }
 
+/** Routes with their legs (WP-502b). Each change publishes a config snapshot. */
+export interface RoutesSource {
+  getRoutes(ids: readonly string[]): Promise<(RouteRec | null)[]>;
+  /** Every route of the tenant, by code. */
+  list(): Promise<RouteRec[]>;
+  upsert(input: RouteWrite, record: RecordAudit): Promise<SourceResult<RouteRec>>;
+}
+
+/** `RuleFilter`; absent and null both mean "any". */
+export interface RuleListFilter {
+  fromEditype?: Editype | null;
+  fromMessageType?: string | null;
+  mappingId?: string | null;
+  partnerId?: string | null;
+  active?: boolean | null;
+}
+
+/**
+ * `upsertTranslationRule` input. An absent field keeps the stored value on an update and takes
+ * the default on a create; null clears a partner, group or pin (SPEC-Q-268).
+ */
+export interface RuleWrite {
+  id?: string;
+  fromEditype: Editype;
+  fromMessageType: string;
+  alt?: string;
+  fromPartnerId?: string | null;
+  fromGroupId?: string | null;
+  toPartnerId?: string | null;
+  toGroupId?: string | null;
+  mappingId: string;
+  pinnedVersionId?: string | null;
+  priority?: number;
+  active?: boolean;
+}
+
+/** `ResolveTranslationInput`. */
+export interface ResolveTranslationArgs {
+  fromEditype: Editype;
+  fromMessageType: string;
+  alt?: string | null;
+  fromPartnerId?: string | null;
+  toPartnerId?: string | null;
+}
+
+/** One scored candidate of `resolveTranslation`. */
+export interface TranslationCandidateShape {
+  rule: RuleRec;
+  score: number;
+}
+
+/** `TranslationResolution` (REQ-PRT-011): the winner, or why none fires. */
+export interface TranslationResolutionShape {
+  rule: RuleRec | null;
+  score: number | null;
+  /** Best first. */
+  candidates: TranslationCandidateShape[];
+  errorCode: string | null;
+}
+
+/**
+ * Translation rules (WP-502b). Each change publishes a config snapshot; none is saved that
+ * would make two active rules tie (REQ-PRT-010, Q-262).
+ */
 export interface RulesSource {
   getRules(ids: readonly string[]): Promise<(RuleRec | null)[]>;
+  list(filter: RuleListFilter): Promise<RuleRec[]>;
+  upsert(input: RuleWrite, record: RecordAudit): Promise<SourceResult<RuleRec>>;
+  /** Which active rule fires for the input, with every scored candidate (REQ-PRT-011). */
+  resolve(input: ResolveTranslationArgs): Promise<TranslationResolutionShape>;
 }
 
 /** `saveGrammarDraft` input after Zod validation; `body` is checked by the source. */
@@ -461,6 +545,8 @@ export interface BundlesSource {
 /** A staged bundle that cannot be imported, and why (no payload content in the message). */
 export interface ImportInvalid {
   invalid: string;
+  /** The error code when it is not CONFIG_INVALID, such as AMBIGUOUS_TRANSLATION (Q-262). */
+  code?: string;
 }
 
 /** Upload staging (REQ-API-005, Q-073). */

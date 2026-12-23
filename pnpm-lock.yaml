@@ -323,6 +323,9 @@ importers:
       '@spur/edi-core':
         specifier: workspace:*
         version: link:../../packages/edi-core
+      '@spur/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
       '@spur/grammar':
         specifier: workspace:*
         version: link:../../packages/grammar

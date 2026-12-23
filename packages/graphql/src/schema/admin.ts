@@ -337,7 +337,12 @@ builder.mutationFields((t) => ({
       if (key === null) throw apiError('BAD_USER_INPUT', NOT_A_BUNDLE_KEY);
       const result = await ctx.sources.bundles.previewImport(key);
       // SPEC-Q-217 (point 5): ConfigDiff has no errors field, so a bad bundle is BAD_USER_INPUT.
-      if ('invalid' in result) throw apiError('BAD_USER_INPUT', result.invalid);
+      // A tie the import would cause keeps its own code as `reason` (Q-262).
+      if ('invalid' in result) {
+        const error = apiError('BAD_USER_INPUT', result.invalid);
+        if (result.code !== undefined) error.extensions.reason = result.code;
+        throw error;
+      }
       return result;
     },
   }),
@@ -366,7 +371,11 @@ builder.mutationFields((t) => ({
       // SPEC-Q-217 (point 5): the same faults as a CONFIG_INVALID UserError on uploadKey.
       if ('invalid' in result) {
         return failed('run', [
-          { field: ['uploadKey'], code: 'CONFIG_INVALID', message: result.invalid },
+          {
+            field: ['uploadKey'],
+            code: result.code ?? 'CONFIG_INVALID',
+            message: result.invalid,
+          },
         ]);
       }
       if ('stale' in result) {
