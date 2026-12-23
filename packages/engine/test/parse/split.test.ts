@@ -152,9 +152,12 @@ describe('splitting', () => {
     });
   }, 120_000);
 
-  it('REQ-BLOB-004 Q-265 a file of more than 500 documents without chunks fails as a whole', async () => {
+  it('REQ-BLOB-004 Q-265 a job of more than 500 documents fails as a whole', async () => {
     const world = await parseWorld({ leg: { messageType: 'acme_order_v1' } });
-    const { file, documents } = await parseFile(world, `[${Array(501).fill(JSON_ONE).join(',')}]`);
+    const { file, documents } = await parseAsOneChunk(
+      world,
+      `[${Array(501).fill(JSON_ONE).join(',')}]`,
+    );
     expect(file).toMatchObject({ status: 'error', error: { code: 'FILE_TOO_LARGE' } });
     expect(documents).toEqual([]);
   });
