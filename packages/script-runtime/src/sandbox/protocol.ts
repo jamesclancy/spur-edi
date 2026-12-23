@@ -28,6 +28,20 @@ export type BridgeFunction = (typeof BRIDGE_FUNCTIONS)[number];
 /** Arguments a bridge call may carry; the worker refuses more before anything is sent. */
 export const MAX_BRIDGE_ARGS = 8;
 
+/** Bytes in one WebAssembly memory page. */
+export const WASM_PAGE_BYTES = 65_536;
+/** The QuickJS build's initial memory (its INITIAL_MEMORY of 16 MB), in pages. */
+export const WASM_INITIAL_PAGES = 256;
+
+/**
+ * SPEC-Q-247: the most WebAssembly pages a session's QuickJS instance may use: its initial memory
+ * plus `memoryBytes`. QuickJS's own `setMemoryLimit` only refuses single allocations larger than
+ * the limit in this build (it has no `malloc_usable_size`), so this cap is what holds the
+ * REQ-SCR-003 memory limit.
+ */
+export const wasmMaximumPages = (memoryBytes: number): number =>
+  WASM_INITIAL_PAGES + Math.ceil(memoryBytes / WASM_PAGE_BYTES);
+
 /** Q-235: a bridge call needs `stackBytes / BRIDGE_STACK_RESERVE_DIVISOR` of stack left. */
 export const BRIDGE_STACK_RESERVE_DIVISOR = 16;
 
@@ -77,6 +91,10 @@ export interface RunReport {
   stackBreach?: boolean;
   /** V8's own stack ran out inside the worker (a fallback, see README): the worker is replaced. */
   hostStackOverflow?: boolean;
+  /** The instance needed memory past its cap and got none (SPEC-Q-247): the worker is replaced. */
+  memoryCapped?: boolean;
+  /** The instance trapped after hitting the cap (SPEC-Q-247). */
+  instanceFault?: boolean;
 }
 
 export type HopReply =

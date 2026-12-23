@@ -1,0 +1,8 @@
+{
+  "header": { "orderNumber": "PO-8100", "orderDate": "2026-12-22", "buyer": { "id": "ACMEBUYER" } },
+  "lines": [
+    { "lineNumber": 1, "item": "WIDGET-9", "quantity": 4 },
+    { "lineNumber": 2, "item": "GADGET-3", "quantity": 12.5 },
+    { "lineNumber": 3, "item": "BOLT-1", "quantity": 100 }
+  ]
+}

@@ -24,6 +24,17 @@ export const SAMPLE_GRAMMARS: GrammarSource = grammarSource([
   ),
 ]);
 
+/** Every sample grammar of @spur/grammar-packs (its manifest), for the WP-207 sample mappings. */
+export const ALL_SAMPLE_GRAMMARS: GrammarSource = grammarSource(
+  (
+    JSON.parse(readFileSync(root('grammar-packs/samples/manifest.json'), 'utf8')) as {
+      samples: Array<{ path: string; format: 'yaml' | 'json' }>;
+    }
+  ).samples.map((s) =>
+    parseGrammar(readFileSync(root(`grammar-packs/samples/${s.path}`), 'utf8'), s.format),
+  ),
+);
+
 export const ORDERS: MessageRef = { editype: 'edifact', messageType: 'ORDERS_D96A' };
 export const ACME: MessageRef = { editype: 'json', messageType: 'acme_order_v1' };
 

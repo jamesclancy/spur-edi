@@ -103,14 +103,16 @@ await session.close();
 - `stackBytes` is at most `MAX_STACK_BYTES` (8 MB, 8 times the REQ-SCR-003 default; the spec sets
   no tenant maximum for the stack). A larger value is `CONFIG_INVALID`.
 - Memory per session, for Lambda sizing: about 18 MB RSS at `open` (the worker's isolate and
-  QuickJS instance), plus up to about 30 MB more after a deep recursion, because the touched pages
-  of the worker's stack stay committed for the worker's lifetime. The stack part grows linearly
-  with `stackBytes` (measured at 1 MB; the worker reserves 48 times `stackBytes`).
+  QuickJS instance), plus the instance's WebAssembly memory, which can grow to 16 MB plus
+  `memoryBytes` and never shrinks (Q-247), plus up to about 30 MB more after a deep recursion,
+  because the touched pages of the worker's stack stay committed for the worker's lifetime. The
+  stack part grows linearly with `stackBytes` (measured at 1 MB; the worker reserves 48 times
+  `stackBytes`).
 - `run` validates the bundle and input (`CONFIG_INVALID`), sends the document to the worker, which
-  creates a context and evaluates, in order: the bootstrap (fixed `Date` with UTC local time, seeded `Math.random`), the bridge
-  `__spurHost`, the prelude,
-  the seal, the bundle (`mapping.js`, by the ABI above), then the prelude's entry with the input as
-  JSON. The context is disposed after every run. `run` after `close` throws `INTERNAL`.
+  creates a context and evaluates, in order: the bootstrap (fixed `Date` with UTC local time,
+  seeded `Math.random`), the bridge `__spurHost`, the prelude, the seal, the bundle (`mapping.js`,
+  by the ABI above), then the prelude's entry with the input as JSON. The context is disposed
+  after every run. `run` after `close` throws `INTERNAL`.
 - The context has the ECMAScript built-ins and the SDK binding only: no `fetch`, timers,
   `process`, `require`, `console`, `WebAssembly` or environment (REQ-SCR-004).
 - Local time is UTC whatever the host's `TZ` (REQ-SCR-009): local getters and setters are their
@@ -152,8 +154,8 @@ await tracking.commitSideEffects(tenantId, artifactId, result.sideEffects); // W
 | Breach | Outcome |
 | --- | --- |
 | CPU past `cpuMillis` (interrupt handler, checked again after the run); wall clock past `cpuMillis` plus `WALL_CLOCK_ALLOWANCE_MILLIS` (the worker is terminated, Q-237) | `MAPPING_TIMEOUT` |
-| Memory past `memoryBytes`; stack past `stackBytes`, also in a bridge call or while reading a thrown value (Q-235) | `MAPPING_MEMORY` |
-| `outputs` plus `emitted` over `maxOutputDocuments`; more than `maxStateWrites` state writes; `ctx.chain` at `chainDepth === maxChainDepth` | `MAPPING_LIMIT` (Q-228) |
+| Memory past `memoryBytes` (the WebAssembly memory cap, Q-247); stack past `stackBytes`, also in a bridge call or while reading a thrown value (Q-235) | `MAPPING_MEMORY` |
+| `outputs`, `emitted` and `chained` together over `maxOutputDocuments`, or more than `maxOutputDocuments` `ctx.chain` calls (Q-246); more than `maxStateWrites` state writes; `ctx.chain` at `chainDepth === maxChainDepth` | `MAPPING_LIMIT` (Q-228) |
 | A counter allocation or state write in a hook bundle (REQ-SCR-012, Q-232) | `MAPPING_ERROR` |
 | A `ScriptHost` method throws or rejects (a store outage) | `run` rejects with `SpurError` `INTERNAL` (retryable), cause attached |
 | An uncaught error | `MAPPING_ERROR`, or `FIELD_MISSING` / `MAPPING_LIMIT` when the SDK set that `code`; `location` from the source map |
@@ -164,7 +166,23 @@ await tracking.commitSideEffects(tenantId, artifactId, result.sideEffects); // W
   charged to `cpuMillis` (they have their own 10 s guard, `SETUP_CPU_MILLIS`). Time spent awaiting
   async host reads (counters, state) is not charged. A runaway loop is stopped within about
   250 ms of `cpuMillis` (the tolerance the contract suite uses).
-- Bridge breaches (state writes, hook writes, `ctx.chain` at the limit, host failures) are fatal:
+- Memory (Q-247): QuickJS's `setMemoryLimit` counts allocations with `malloc_usable_size`, which
+  this build lacks, so it only refuses a single allocation larger than `memoryBytes`. Each worker
+  therefore gives QuickJS a `WebAssembly.Memory` capped at the build's initial 16 MB plus
+  `memoryBytes`. An error after an allocation found no memory under the cap is `MAPPING_MEMORY`,
+  whatever QuickJS managed to throw (it may throw `null`), and so is a trap after it. A worker
+  that hit the cap is replaced after the run, since QuickJS's state may be inconsistent.
+- Memory and session history (REQ-SCR-009): WebAssembly memory never shrinks, and a large run
+  leaves the heap grown and fragmented. So the worker snapshots its instance's memory once the
+  runtime is set up, and restores it before every run (pages grown since are zeroed). Every run
+  starts from the same bytes, and the same document gets the same outcome whatever the session
+  ran before (`test/sandbox/memory-history.test.ts`). The copy costs about 1 ms per run.
+- What fits: the input tree counts against `memoryBytes`, because it crosses into the sandbox as
+  JSON text and is parsed there (about 1 MB per 1,000 ORDERS lines). Measured with the section 10
+  example (ORDERS D96A to JSON, a LIN and a QTY per line, about 7 MB per 1,000 lines in all): at
+  the 64 MB default, 8,500 lines map and 9,000 lines end `MAPPING_MEMORY`; at 32 MB, 5,000 lines
+  map. A 1,000-line order fits at 16 MB.
+- Bridge breaches (state writes, hook writes, `ctx.chain` at a limit, host failures) are fatal:
   the run is interrupted even if the script catches the error. A host failure shows the script
   only a generic message, never the host's text.
 - The CPU budget is enforced from the host: every 10 ms it reads the timer and, past the budget,
@@ -197,7 +215,22 @@ await tracking.commitSideEffects(tenantId, artifactId, result.sideEffects); // W
 
 ### Host bridge
 
-`__spurHost` is frozen and non-writable. Its functions take and return primitives only; objects
+The seal defines `__spurHost`, `__spurInvoke` and `__spurDescribe` as non-writable,
+non-configurable globals, but in this QuickJS build `configurable: false` does not hold: a bundle
+can replace any of them with `Object.defineProperty` at its top level. It can also replace
+`JSON.stringify`, which the SDK prelude uses to write its result. Two things keep this harmless:
+
+- the SDK captured the bridge, and the worker took handles to `__spurInvoke` and
+  `__spurDescribe`, before the bundle ran, so replacing the globals changes only the script's own
+  calls;
+- a script can still forge the whole result JSON the host receives, so the host trusts none of
+  it. It re-checks every field (`checkPreludeResult`): the Zod shape, `maxOutputDocuments` over
+  outputs, emitted and chained documents, `maxChainDepth`, every tree with `parseTree`, and that
+  no more chained documents come back than `ctx.chain` calls the host accepted on the bridge.
+  Logs, counters and state writes never come from the result: the host buffers them from bridge
+  calls. `test/escape/forged-results.test.ts` forges each of these.
+
+`__spurHost`'s functions take and return primitives only; objects
 are refused with a `TypeError`, and every argument is validated with Zod on the host side. Each
 call is a blocking hop to the main thread: the worker posts the call, waits on a shared
 `Int32Array` with `Atomics.wait`, and reads the reply with `receiveMessageOnPort`. Limits, buffering,
@@ -221,7 +254,10 @@ contain no `#` (the tracking key separator) or `@` (the reset suffix, Q-240); an
 `TypeError` in the sandbox (`MAPPING_ERROR`), never a store error.
 
 The worker blocks while the host awaits an async read, so the SDK calls stay synchronous for the
-mapping. The QuickJS build is still the asyncify variant (REQ-SCR-002); the bridge does not need
+mapping. Q-248: one read pending longer than `hostReadTimeoutMillis` (a runtime option, default
+`HOST_READ_TIMEOUT_MILLIS`, 10 s) makes `run` reject with `SpurError` `INTERNAL` (retryable); the
+blocked worker is replaced, and the read's late result is ignored. The `ScriptHost`'s store
+clients should time out well before this (WP-204, WP-305). The QuickJS build is still the asyncify variant (REQ-SCR-002); the bridge does not need
 its suspensions.
 
 ### The prelude slot

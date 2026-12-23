@@ -12,8 +12,8 @@
         "$TURBO_ROOT$/packages/test-fixtures/edifact/three-orders/**",
         "$TURBO_ROOT$/packages/test-fixtures/mappings/**",
         "$TURBO_ROOT$/packages/test-fixtures/json/schemaless-*/**",
-        "$TURBO_ROOT$/packages/grammar-packs/samples/json/**",
-        "$TURBO_ROOT$/packages/grammar-packs/samples/edifact/**",
+        "$TURBO_ROOT$/packages/grammar-packs/samples/**",
+        "$TURBO_ROOT$/packages/test-fixtures/x12/demo-canonical/**",
         "$TURBO_ROOT$/packages/adapters-local/src/tracking-memory.ts",
         "$TURBO_ROOT$/packages/adapters-local/src/clock.ts"
       ]

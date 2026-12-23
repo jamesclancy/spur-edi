@@ -17,9 +17,11 @@ import {
   SIGNAL_INTERRUPT,
   SIGNAL_REPLY,
   START_MAPPING,
+  WASM_INITIAL_PAGES,
   type WireValue,
   type WorkerConfig,
   type WorkerMessage,
+  wasmMaximumPages,
 } from './protocol.ts';
 import type { ThrownError } from './result.ts';
 
@@ -29,16 +31,49 @@ import type { ThrownError } from './result.ts';
 
 const BOOTSTRAP_FILE = 'spur-bootstrap.js';
 const PRELUDE_FILE = 'spur-prelude.js';
-const INVOKE_FILE = 'spur-invoke.js';
-const DESCRIBE_FILE = 'spur-describe.js';
 
 const config = workerData as WorkerConfig;
 const port = parentPort;
 if (port === null) throw new Error('The script worker must run in a worker thread');
 const signal = new Int32Array(config.signal);
 
+/**
+ * SPEC-Q-247: the instance's memory, capped at its initial size plus `memoryBytes` (REQ-SCR-003).
+ * The emscripten runtime grows it with `memory.grow`, trying smaller steps after a failure; a
+ * failure that no later growth follows means an allocation found no memory.
+ */
+let memoryCapHit = false;
+// @types/node declares the WebAssembly types but not the global value.
+const { Memory } = (
+  globalThis as unknown as {
+    WebAssembly: {
+      Memory: new (descriptor: {
+        initial: number;
+        maximum: number;
+      }) => NonNullable<VariantOptions['wasmMemory']>;
+    };
+  }
+).WebAssembly;
+const memory = new Memory({
+  initial: WASM_INITIAL_PAGES,
+  maximum: wasmMaximumPages(config.memoryBytes),
+});
+const grow = memory.grow.bind(memory);
+memory.grow = (delta: number): number => {
+  try {
+    const pages = grow(delta);
+    memoryCapHit = false;
+    return pages;
+  } catch (error) {
+    memoryCapHit = true;
+    throw error;
+  }
+};
+
+type VariantOptions = NonNullable<Parameters<typeof newVariant>[1]>;
+
 const module = await newQuickJSAsyncWASMModule(
-  newVariant(RELEASE_ASYNC, { wasmModule: config.wasmModule }),
+  newVariant(RELEASE_ASYNC, { wasmModule: config.wasmModule, wasmMemory: memory }),
 );
 const runtime = module.newRuntime();
 runtime.setMemoryLimit(config.memoryBytes);
@@ -199,13 +234,17 @@ function evaluate(
  * `__spurDescribe`, so its getters and traps run under the script's limits, never in the host.
  */
 function readError(ctx: QuickJSAsyncContext, handle: QuickJSHandle): ThrownError {
+  if (describeFn === undefined) {
+    // The bootstrap itself failed: there is nothing to describe the error with.
+    handle.dispose();
+    return {};
+  }
+  let result: ReturnType<QuickJSAsyncContext['callFunction']>;
   try {
-    // `__spurError` is a non-configurable data property, so this write runs no script code.
-    ctx.setProp(ctx.global, '__spurError', handle);
+    result = ctx.callFunction(describeFn, ctx.undefined, handle);
   } finally {
     handle.dispose();
   }
-  const result = ctx.evalCode('__spurDescribe(__spurError)', DESCRIBE_FILE);
   if (result.error !== undefined) {
     // Interrupted or out of memory again: the outcome comes from the run state.
     result.error.dispose();
@@ -252,12 +291,19 @@ function readString(
   }
 }
 
-/** Calls the sealed entry with the input as JSON, once (REQ-SCR-005). */
-function invoke(ctx: QuickJSAsyncContext, inputJson: string): RunReport {
+/**
+ * Calls the sealed entry with the input as JSON, once (REQ-SCR-005). The entry is the handle taken
+ * before the bundle ran: the `configurable: false` seal does not hold in QuickJS, so the global
+ * `__spurInvoke` may be the script's own by now. The host still re-checks everything it returns.
+ */
+function invoke(ctx: QuickJSAsyncContext, entry: QuickJSHandle, inputJson: string): RunReport {
   const text = ctx.newString(inputJson);
-  ctx.setProp(ctx.global, '__spurInput', text);
-  text.dispose();
-  const result = ctx.evalCode('__spurInvoke(__spurInput)', INVOKE_FILE);
+  let result: ReturnType<QuickJSAsyncContext['callFunction']>;
+  try {
+    result = ctx.callFunction(entry, ctx.undefined, text);
+  } finally {
+    text.dispose();
+  }
   if (result.error !== undefined) return { thrown: readError(ctx, result.error) };
   const reply = result.value;
   try {
@@ -269,16 +315,27 @@ function invoke(ctx: QuickJSAsyncContext, inputJson: string): RunReport {
   }
 }
 
+/**
+ * The bootstrap's `__spurDescribe` for the current context, taken before any script code runs, so
+ * a replaced global cannot change how thrown values are described.
+ */
+let describeFn: QuickJSHandle | undefined;
+
 /** One document: a fresh context (REQ-SCR-002), disposed whatever the outcome. */
 function runOne(message: HostMessage): RunReport {
+  restoreMemory();
   hostStackOverflow = false;
   stackBreach = false;
+  memoryCapHit = false;
+  describeFn = undefined;
   const ctx = runtime.newContext();
   let probe: QuickJSHandle | undefined;
+  let entry: QuickJSHandle | undefined;
   let report: RunReport;
   try {
     let setupThrown = evaluate(ctx, message.bootstrap, BOOTSTRAP_FILE);
     if (setupThrown === undefined) {
+      describeFn = ctx.getProp(ctx.global, '__spurDescribe');
       probe = installBridge(ctx);
       setupThrown =
         evaluate(ctx, config.prelude, PRELUDE_FILE) ?? evaluate(ctx, config.seal, PRELUDE_FILE);
@@ -286,12 +343,17 @@ function runOne(message: HostMessage): RunReport {
     if (setupThrown !== undefined) {
       report = { setupThrown };
     } else {
+      // Taken before any script code runs (see `invoke`).
+      entry = ctx.getProp(ctx.global, '__spurInvoke');
       // The host's setup is done: the mapping's cpuMillis and wall-clock deadline start now.
       hop(START_MAPPING, []);
       const thrown = evaluate(ctx, message.compiledJs, config.scriptFilename);
-      report = thrown === undefined ? invoke(ctx, message.inputJson) : { thrown };
+      report = thrown === undefined ? invoke(ctx, entry, message.inputJson) : { thrown };
     }
   } catch (error) {
+    // SPEC-Q-247: QuickJS can trap on an allocation that failed at the memory cap. That is the
+    // script's memory breach, but the instance is not trusted any more: the host replaces it.
+    if (memoryCapHit) return { memoryCapped: true, instanceFault: true };
     // Anything else is a fault of the sandbox itself: the worker dies and the host reports it.
     if (!isHostStackOverflow(error)) throw error;
     hostStackOverflow = true;
@@ -301,9 +363,29 @@ function runOne(message: HostMessage): RunReport {
     // The instance may be inconsistent: leave the context, the host terminates this worker.
     return { hostStackOverflow: true };
   }
+  entry?.dispose();
+  describeFn?.dispose();
+  describeFn = undefined;
   probe?.dispose();
   ctx.dispose();
-  return stackBreach ? { stackBreach: true } : report;
+  if (stackBreach) return { stackBreach: true };
+  return memoryCapHit ? { ...report, memoryCapped: true } : report;
+}
+
+/**
+ * SPEC-Q-247 (REQ-SCR-009): the instance's memory once the runtime is fully set up (limits and
+ * interrupt handler included) and idle. Every run starts from these bytes, so what an earlier run
+ * left behind (grown pages, a fragmented heap) never changes whether a later run fits under the
+ * cap. Between runs no context, handle or asyncify frame is live, so the QuickJS runtime and
+ * allocator state are all in this memory. Restoring costs about 1 ms per run.
+ */
+const snapshot = new Uint8Array(memory.buffer.slice(0));
+
+/** Puts the memory back to `snapshot`; pages grown since are zeroed, as fresh pages would be. */
+function restoreMemory(): void {
+  const bytes = new Uint8Array(memory.buffer);
+  bytes.set(snapshot);
+  if (bytes.length > snapshot.length) bytes.fill(0, snapshot.length);
 }
 
 port.on('message', (message: HostMessage) => {

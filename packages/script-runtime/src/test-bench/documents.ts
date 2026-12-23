@@ -31,7 +31,12 @@ export function parseDocuments(
 ): ParsedDocuments {
   const editype = grammar.grammar.editype;
   const start = grammar.grammar.envelope?.documentStart;
-  if (start !== undefined) return parseEnvelope(bytes, grammar, start, options);
+  // SPEC-Q-249: split at the document start only when the grammar's structure begins documents
+  // there (EDIFACT messages at UNH). A grammar whose structure holds the whole interchange (the X12
+  // sample: ISA, then groups holding ST..SE) reads the file as one document.
+  if (start !== undefined && startsDocuments(grammar, start)) {
+    return parseEnvelope(bytes, grammar, start, options);
+  }
   if (editype === 'json') {
     const elements = jsonArrayElements(bytes);
     if (elements !== null) {
@@ -47,6 +52,13 @@ export function parseDocuments(
   }
   const one = parseDocument(bytes, grammar, options);
   return { trees: [one.tree], issues: one.issues };
+}
+
+/** True when `start` is a top-level record of the grammar's structure. */
+function startsDocuments(grammar: EffectiveGrammar, start: string): boolean {
+  return (grammar.grammar.structure ?? []).some(
+    (node) => 'record' in node && node.record === start,
+  );
 }
 
 function parseEnvelope(

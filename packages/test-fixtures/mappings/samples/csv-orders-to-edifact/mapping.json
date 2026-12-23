@@ -1,0 +1,4 @@
+{
+  "from": { "editype": "csv", "messageType": "acme_order_v1" },
+  "to": { "editype": "edifact", "messageType": "ORDERS_D96A" }
+}
