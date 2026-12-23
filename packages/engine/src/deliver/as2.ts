@@ -14,7 +14,8 @@ export function as2ObjectKey(objectKey: string, filename: string): string {
  * Makes an AS2 transport send the copy the deliver stage stored under the rendered name. The
  * worker wraps the transport it gives to `registerAs2Channel`.
  *
- * SPEC-Q-264: `handleAs2Event` in packages/channels does not know the copy's key yet.
+ * MDN events name the copy; `parseOutboundKey` in packages/channels reads the file artifact id
+ * from its key (Q-264).
  */
 export function withAs2ObjectNames(transport: As2Transport): As2Transport {
   return {

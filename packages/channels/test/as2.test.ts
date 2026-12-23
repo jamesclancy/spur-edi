@@ -583,6 +583,101 @@ describe('as2 event validation (WP-407 AC4)', () => {
   });
 });
 
+describe('as2 receipts for a file sent under its own name (WP-409)', () => {
+  const OTHER = '0190a8f0-0000-7000-8000-0000000000b9';
+  const AS2_DIR = `t/${TENANT}/out/2026/12/21/as2`;
+  const copyKey = (filename: string) => `${AS2_DIR}/${ARTIFACT}/${filename}`;
+  const receipt = (fileKey: string, mode: Exclude<StubMdnMode, 'none'> = 'positive') => {
+    const event = syntheticMdnEvent({
+      mode,
+      connectorId: CONNECTOR,
+      transferId: 'transfer-409',
+      objectKey: OUT_KEY,
+      bucket: 'payloads',
+      at: new Date('2026-12-21T10:00:00.000Z'),
+    });
+    return {
+      ...event,
+      detail: {
+        ...(event.detail as object),
+        's3-attributes': { 'file-bucket': 'payloads', 'file-key': fileKey },
+      },
+    };
+  };
+  const recordedFor = async (event: unknown) => {
+    const w = await outboundWorld();
+    const deps = { tracking: w.tracking, clock: w.clock, logger: w.logger };
+    const first = await handleAs2Event(event, deps);
+    const second = await handleAs2Event(event, deps);
+    const recorded = (await events(w.tracking)).map(({ level, code, message, data }) => ({
+      level,
+      code,
+      message,
+      data,
+    }));
+    return { first, second, recorded, logs: JSON.stringify(w.logger.lines) };
+  };
+
+  it.each(['positive', 'negative', 'failed'] as const)(
+    'REQ-CH-010 REQ-ACK-005 AC1 AC5 a %s receipt that names the copy is recorded once, as for the original key',
+    async (mode) => {
+      const copy = await recordedFor(receipt(`/${copyKey('INVOIC_1.edi')}`, mode));
+      expect(copy.first).toMatchObject({
+        outcome: 'recorded',
+        tenantId: TENANT,
+        artifactId: ARTIFACT,
+        status: mode,
+      });
+      expect(copy.second).toMatchObject({ outcome: 'duplicate', artifactId: ARTIFACT });
+      expect(copy.recorded).toHaveLength(1);
+      const original = await recordedFor(receipt(`/${OUT_KEY}`, mode));
+      expect(copy.recorded).toEqual(original.recorded);
+      expect(copy.logs).toContain('channel.as2.mdn_recorded');
+      expect(copy.logs).not.toContain('INVOIC_1');
+      expect(copy.logs).not.toContain('/out/');
+    },
+  );
+
+  it('REQ-CH-010 AC2 a filename that is a UUID does not change which artifact is found', async () => {
+    const { first, recorded } = await recordedFor(receipt(copyKey(OTHER)));
+    expect(first).toMatchObject({ outcome: 'recorded', artifactId: ARTIFACT });
+    expect(recorded).toHaveLength(1);
+  });
+
+  it.each(['Invoice 12 March.edi', 'a.b..c.tar.gz', '.edi', 'Rëchnung_Ærø_請求書.edi', 'as2'])(
+    'REQ-CH-010 AC3 the filename %s is accepted with and without a leading slash',
+    async (filename) => {
+      for (const key of [copyKey(filename), `/${copyKey(filename)}`]) {
+        const { first } = await recordedFor(receipt(key));
+        expect(first).toMatchObject({ outcome: 'recorded', artifactId: ARTIFACT });
+      }
+    },
+  );
+
+  it('REQ-CH-010 AC4 both section 7 key forms parse to the tenant and file artifact', () => {
+    const target = { tenantId: TENANT, artifactId: ARTIFACT };
+    expect(parseOutboundKey(OUT_KEY)).toEqual(target);
+    expect(parseOutboundKey(copyKey('INVOIC_1.edi'))).toEqual(target);
+  });
+
+  it.each([
+    ['a tenant that is not a UUID', `t/acme/out/2026/12/21/as2/${ARTIFACT}/SECRET.edi`],
+    ['an artifact id that is not a UUID', `${AS2_DIR}/INVOIC/SECRET.edi`],
+    ['a non-UUID artifact id and a UUID filename', `${AS2_DIR}/SECRET/${ARTIFACT}`],
+    ['no filename', `${AS2_DIR}/${ARTIFACT}`],
+    ['an empty filename', `${AS2_DIR}/${ARTIFACT}/`],
+    ['extra segments', `${AS2_DIR}/${ARTIFACT}/SECRET.edi/more`],
+    ['an extra segment that is a UUID', `${AS2_DIR}/${ARTIFACT}/SECRET.edi/${ARTIFACT}`],
+  ])('REQ-CH-010 AC4 AC5 an as2/ key with %s is dropped and not logged', async (_name, key) => {
+    const { first, recorded, logs } = await recordedFor(receipt(key));
+    expect(first).toEqual({ outcome: 'dropped', reason: 'key' });
+    expect(recorded).toEqual([]);
+    expect(logs).toContain('channel.as2.event_dropped');
+    expect(logs).not.toContain('SECRET');
+    expect(logs).not.toContain('/out/');
+  });
+});
+
 describe('as2 inbound (WP-407 AC2)', () => {
   it('REQ-CH-010 a file dropped in the stub inbox is received once through the sink with AS2 metadata', async () => {
     const stubRoot = tempFolder();
