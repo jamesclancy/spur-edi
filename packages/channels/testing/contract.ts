@@ -81,7 +81,10 @@ export interface OutboundChannelHarness {
      * `rename:<from>-><to>`. Optional: twins that cannot observe them skip that check.
      */
     operations?(): Promise<string[]>;
-    /** Connections opened so far. Optional: twins that cannot count them skip that check. */
+    /**
+     * Connections opened so far, or requests made where the client hides its connections (`s3`).
+     * Optional: twins that cannot count them skip that check.
+     */
     connections?(): Promise<number>;
   };
   clock: Clock;
