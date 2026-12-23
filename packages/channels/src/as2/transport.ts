@@ -31,9 +31,15 @@ export interface As2ConnectorInfo {
 export interface As2Transport {
   /**
    * Starts a connector transfer of one stored outbound object (section 7 `out/` key) and
-   * returns the transfer id. The MDN arrives later as an event (`handleAs2Event`).
+   * returns the transfer id. The MDN arrives later as an event (`handleAs2Event`). An abort of
+   * `signal` should cancel a request that has not been accepted yet.
    */
-  startSend(connectorId: string, objectKey: string, hints: As2SendHints): Promise<string>;
+  startSend(
+    connectorId: string,
+    objectKey: string,
+    hints: As2SendHints,
+    signal?: AbortSignal,
+  ): Promise<string>;
   /** Reads the connector, for the connection test. */
   describeConnector(connectorId: string): Promise<As2ConnectorInfo>;
 }

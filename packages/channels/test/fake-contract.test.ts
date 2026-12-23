@@ -84,6 +84,7 @@ for (const supportsRename of [true, false]) {
               ? `rename:${op.from.slice(4)}->${op.to.slice(4)}`
               : `${op.op}:${op.path.slice(4)}`,
           ),
+        connections: async () => r.connections,
       },
       clock,
     };

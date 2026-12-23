@@ -103,9 +103,13 @@ class StubFtpClient implements FtpClient {
   }
   async uploadFrom(source: Readable, path: string) {
     await this.step('uploadFrom', path);
-    const chunks: Buffer[] = [];
-    for await (const chunk of source) chunks.push(chunk as Buffer);
-    this.server.files.set(path, { bytes: new Uint8Array(Buffer.concat(chunks)) });
+    // Bytes land as they arrive, as on a real server, so a stopped upload leaves a partial file.
+    let bytes = new Uint8Array();
+    this.server.files.set(path, { bytes });
+    for await (const chunk of source) {
+      bytes = new Uint8Array(Buffer.concat([bytes, chunk as Buffer]));
+      this.server.files.set(path, { bytes });
+    }
   }
   async rename(from: string, to: string) {
     await this.step('rename', `${from}->${to}`);

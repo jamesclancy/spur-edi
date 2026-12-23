@@ -3,6 +3,7 @@ import { type ConnectionOptions, checkServerIdentity, type PeerCertificate } fro
 import { isSpurError, type SpurError } from '@spur/domain';
 import { Client } from 'basic-ftp';
 import { ChannelFailure, toChannelError } from '../errors.ts';
+import { throwIfStopped } from '../stop.ts';
 import type { Secrets } from '../types.ts';
 import { controlPort, type FtpConnectionSettings, normalizeFingerprint } from './settings.ts';
 
@@ -116,14 +117,19 @@ export async function ftpCommand<T>(work: () => Promise<T>): Promise<T> {
 /**
  * Opens a logged-in session: connect (TLS first for implicit), `AUTH TLS` for explicit, log
  * in, then binary mode and, under TLS, `PBSZ 0` and `PROT P` so data connections are TLS too.
- * The caller closes the client. Failures are catalogue errors.
+ * The caller closes the client. Failures are catalogue errors. An abort of `signal` while the
+ * session opens closes the client.
  */
 export async function openFtpSession(
   s: FtpConnectionSettings,
   secrets: Secrets,
   factory: FtpClientFactory,
+  signal?: AbortSignal,
 ): Promise<FtpClient> {
+  if (signal !== undefined) throwIfStopped(signal);
   const client = factory(s.timeoutMs);
+  const onAbort = (): void => client.close();
+  signal?.addEventListener('abort', onAbort, { once: true });
   const port = controlPort(s);
   let step: FtpStep = 'connect';
   try {
@@ -144,6 +150,8 @@ export async function openFtpSession(
   } catch (error) {
     client.close();
     throw toFtpChannelError(error, step);
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
   }
 }
 
@@ -153,8 +161,9 @@ export async function withFtpSession<T>(
   secrets: Secrets,
   factory: FtpClientFactory,
   work: (client: FtpClient) => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
-  const client = await openFtpSession(s, secrets, factory);
+  const client = await openFtpSession(s, secrets, factory, signal);
   try {
     return await ftpCommand(() => work(client));
   } finally {

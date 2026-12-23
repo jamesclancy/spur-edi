@@ -16,6 +16,7 @@ import type {
   CompiledInboundLeg,
   ScriptIdentifier,
 } from '@spur/ports';
+import { invalidElement, isJsonArray } from '../json-array.ts';
 import type { EnvelopeType, GrammarLookup } from './config.ts';
 import { fileIssues, POSITIONAL } from './envelope.ts';
 import { type EnvelopeParty, envelopeFacts, PartnerLookup } from './partners.ts';
@@ -24,6 +25,8 @@ import { type EnvelopeParty, envelopeFacts, PartnerLookup } from './partners.ts'
 export interface DocumentPlan {
   /** Byte range in the root file. */
   readonly range: ByteRange;
+  /** Number of the document in the root file, from 0. Absent: its number in the job. */
+  readonly index?: number;
   readonly grammar: EffectiveGrammar;
   readonly fields: Pick<ArtifactFields, 'fromPartnerId' | 'toPartnerId' | 'controlRef' | 'test'>;
   /**
@@ -63,21 +66,34 @@ export type FilePlan = ({ documents: DocumentPlan[] } | { issues: Issue[] }) & {
   interchanges?: readonly InterchangeInfo[];
 };
 
-/** Documents of a CSV, fixed, XML or JSON file (REQ-PRT-002: partners fixed on the leg). */
+/**
+ * Documents of a CSV, fixed, XML or JSON file (REQ-PRT-002: partners fixed on the leg). A top-level
+ * JSON array splits into its elements whatever the grammar, whose root is always one object.
+ */
 export function planPlain(input: PlanInput, editype: Exclude<Editype, EdiEditype>): FilePlan {
-  const { bytes, leg, chunk = { start: 0, end: bytes.length } } = input;
+  const { bytes, leg, chunk } = input;
   const grammar = input.grammars.get(editype, leg.messageType);
   const fields = {
     ...(leg.fixedFromPartnerId === undefined ? {} : { fromPartnerId: leg.fixedFromPartnerId }),
     ...(leg.fixedToPartnerId === undefined ? {} : { toPartnerId: leg.fixedToPartnerId }),
   };
-  const elements =
-    editype === 'json' ? jsonArrayRanges(bytes.subarray(chunk.start, chunk.end)) : null;
-  const ranges = elements?.map(({ start, end }) => ({
-    start: chunk.start + start,
-    end: chunk.start + end,
-  })) ?? [chunk];
-  return { documents: ranges.map((range) => ({ range, grammar, fields })) };
+  if (editype !== 'json' || !isJsonArray(bytes)) {
+    return { documents: [{ range: chunk ?? { start: 0, end: bytes.length }, grammar, fields }] };
+  }
+  const elements = jsonArrayRanges(bytes);
+  // The codec reads the whole text to say where it breaks.
+  if (elements === null)
+    return { issues: input.registry.get(editype).tokenize(bytes, grammar).issues };
+  // The chunk planner cuts only arrays whose elements are all valid, so a chunk job need not look.
+  const invalid = chunk === undefined ? invalidElement(bytes, elements) : undefined;
+  if (invalid !== undefined) return { issues: [invalid] };
+  const documents = elements.map((range, index) => ({ range, index, grammar, fields }));
+  return {
+    documents:
+      chunk === undefined
+        ? documents
+        : documents.filter(({ range }) => range.start >= chunk.start && range.end <= chunk.end),
+  };
 }
 
 /** Documents of an EDIFACT or X12 file, from its envelope scan (Q-218, Q-249). */
