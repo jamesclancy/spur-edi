@@ -21,6 +21,7 @@ const FUNCTIONAL_IDS = new Map([
   ['810', 'IN'],
   ['856', 'SH'],
   ['997', 'FA'],
+  ['999', 'FA'],
 ]);
 
 /** One X12 document in an interchange of its own (REQ-ENV-001). `at` is written in UTC. */
@@ -49,6 +50,31 @@ export function writeX12(
     grammar.grammar,
   );
 }
+
+/** A TA1 between ISA and IEA, outside every functional group. */
+export function writeTa1(
+  { tree }: Content,
+  settings: X12Settings,
+  numbers: ControlNumbers,
+  { test, at }: { test: boolean; at: Date },
+): WriteResult {
+  const { date, time } = stamp(at);
+  const { bytes, issues } = writeX12Interchange(
+    { settings, test, controlNumber: numbers.isa, date, time, groups: [] },
+    { grammar: 1, editype: 'x12', messageType: 'TA1', version: 1 },
+  );
+  const { element, segment } = settings.separators;
+  // Numbers and codes of this engine or of an ISA that was read: no separator can be in them.
+  const values = Object.values(tree.c?.[0]?.f ?? {});
+  const text = Buffer.from(`${['TA1', ...values].join(element)}${segment}`, 'latin1');
+  return {
+    bytes: Buffer.concat([bytes.subarray(0, ISA_BYTES), text, bytes.subarray(ISA_BYTES)]),
+    issues,
+  };
+}
+
+/** The fixed length of an ISA with its segment terminator. */
+const ISA_BYTES = 106;
 
 /** Messages in one EDIFACT interchange (REQ-ENV-002). `at` is written in UTC. */
 export function writeEdifact(

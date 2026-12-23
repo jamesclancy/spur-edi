@@ -118,6 +118,8 @@ export interface StageOutcome {
   jobs?: NextJob[];
   /** Appended after the flip, so a re-run never repeats them. */
   events?: NewArtifactEvent[];
+  /** Like `events`, on another artifact: the received file, for the job of one of its chunks. */
+  otherEvents?: { artifactId: string; events: NewArtifactEvent[] }[];
   /** New stage, when the artifact itself advances. */
   stage?: Stage;
   fields?: ArtifactFields;

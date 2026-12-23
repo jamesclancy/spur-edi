@@ -1,4 +1,4 @@
-import type { Editype } from '@spur/domain';
+import { type Editype, isSpurError } from '@spur/domain';
 import {
   type ByteRange,
   type CodecRegistry,
@@ -57,6 +57,11 @@ export interface PlanInput {
   readonly bytes: Uint8Array;
   /** The chunk's range, when the job has one. */
   readonly chunk: ByteRange | undefined;
+  /**
+   * Set to read documents again for an acknowledgement (REQ-ACK-001), in place of `chunk`: plans the
+   * documents in this range, and leaves out those that cannot be planned. They fail in their own job.
+   */
+  readonly answering?: ByteRange;
   readonly leg: CompiledInboundLeg;
   readonly config: CompiledConfig;
   readonly grammars: GrammarLookup;
@@ -64,13 +69,17 @@ export interface PlanInput {
 }
 
 /** Either the documents of the job, or the issues that fail the file. */
-export type FilePlan =
+export type FilePlan = (
   | {
       documents: DocumentPlan[];
       /** The root file, not only this chunk of it, holds exactly one document. */
       single: boolean;
     }
-  | { issues: Issue[] };
+  | { issues: Issue[] }
+) & {
+  /** The interchanges of an EDI file, for its acknowledgements. */
+  interchanges?: readonly InterchangeInfo[];
+};
 
 /**
  * Documents of a CSV, fixed, XML or JSON file (REQ-PRT-002: partners fixed on the leg). A top-level
@@ -106,10 +115,11 @@ export function planPlain(input: PlanInput, editype: Exclude<Editype, EdiEditype
 
 /** Documents of an EDIFACT or X12 file, from its envelope scan (Q-218, Q-249). */
 export function planEdi(input: PlanInput, editype: EdiEditype): FilePlan {
-  const { bytes, chunk, leg, config, grammars, registry } = input;
+  const { bytes, answering, leg, config, grammars, registry } = input;
+  const part = answering ?? input.chunk;
   const interchanges = registry.get(editype).scanEnvelope?.(bytes) ?? [];
   const issues = fileIssues(bytes, editype, interchanges);
-  if (issues.length > 0) return { issues };
+  if (issues.length > 0) return { issues, interchanges };
 
   const partners = new PartnerLookup(config.partners, editype, leg.unknownPartnerPolicy);
   const grammarOf = (type: () => EnvelopeType): EffectiveGrammar =>
@@ -126,45 +136,52 @@ export function planEdi(input: PlanInput, editype: EdiEditype): FilePlan {
     const facts = envelopeFacts(editype, interchange);
     const header = headerRange(interchange);
     for (const document of interchange.documents) {
-      const { range, group, reference } = document;
-      const numbers = scan.of(facts, interchange, document);
-      const outside = chunk !== undefined && (range.start < chunk.start || range.end > chunk.end);
-      if (outside && !first) continue;
-      const grammar = grammarOf(() =>
-        editype === 'edifact'
-          ? messageIdentifier(bytes, header, document)
-          : { type: document.messageType, version: facts.groupVersion(group) },
-      );
-      // The first document's grammar decides for the file.
-      const whole = first && !splitsAtDocumentStart(grammar);
-      first = false;
-      if (outside) {
-        // Q-265 point 3: a file that is one document may still have been cut into chunks, because the
-        // chunk planner knows no grammar. The job of the first chunk reads all of it.
-        if (whole) return { documents: [], single: true };
-        continue;
+      try {
+        const { range, group, reference } = document;
+        // Read again for an acknowledgement, a document has its numbers recorded by its own job.
+        const numbers = answering === undefined ? scan.of(facts, interchange, document) : undefined;
+        const outside = part !== undefined && (range.start < part.start || range.end > part.end);
+        if (outside && !first) continue;
+        const grammar = grammarOf(() =>
+          editype === 'edifact'
+            ? messageIdentifier(bytes, header, document)
+            : { type: document.messageType, version: facts.groupVersion(group) },
+        );
+        // The first document's grammar decides for the file.
+        const whole = first && !splitsAtDocumentStart(grammar);
+        first = false;
+        if (outside && !(whole && answering)) {
+          // Q-265 point 3: a file that is one document may still have been cut into chunks, because the
+          // chunk planner knows no grammar. The job of the first chunk reads all of it.
+          if (whole) return { documents: [], single: true, interchanges };
+          continue;
+        }
+        const parties = facts.parties(group);
+        const plan: DocumentPlan = {
+          grammar,
+          identifiers: {
+            ...identifier('sender', parties.sender),
+            ...identifier('receiver', parties.receiver),
+          },
+          ...(numbers && {
+            numbers: whole ? allNumbers(editype, interchanges, partners) : numbers,
+          }),
+          range: whole ? { start: 0, end: bytes.length } : range,
+          ...(whole ? {} : { header }),
+          fields: {
+            ...partners.resolve(parties, range.start),
+            test: facts.test,
+            ...(reference === undefined || (whole && !single) ? {} : { controlRef: reference }),
+          },
+        };
+        if (whole) return { documents: [plan], single: true, interchanges };
+        documents.push(plan);
+      } catch (error) {
+        if (answering === undefined || !isSpurError(error)) throw error;
       }
-      const parties = facts.parties(group);
-      const plan: DocumentPlan = {
-        grammar,
-        identifiers: {
-          ...identifier('sender', parties.sender),
-          ...identifier('receiver', parties.receiver),
-        },
-        numbers: whole ? allNumbers(editype, interchanges, partners) : numbers,
-        range: whole ? { start: 0, end: bytes.length } : range,
-        ...(whole ? {} : { header }),
-        fields: {
-          ...partners.resolve(parties, range.start),
-          test: facts.test,
-          ...(reference === undefined || (whole && !single) ? {} : { controlRef: reference }),
-        },
-      };
-      if (whole) return { documents: [plan], single: true };
-      documents.push(plan);
     }
   }
-  return { documents, single };
+  return { documents, single, interchanges };
 }
 
 /** The first identifier of a role: UNB S002 or S003, ISA06 or ISA08, else GS02 or GS03. */

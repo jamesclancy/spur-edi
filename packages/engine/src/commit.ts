@@ -63,12 +63,17 @@ export async function commitStage(input: CommitInput, outcome: StageOutcome): Pr
   await adapters.tracking.completeStage(tenantId, id, result);
 
   const events = stageEvents(adapters.clock.now().toISOString(), result, outcome);
-  if (events.length === 0) return;
-  try {
-    await adapters.tracking.appendEvents(tenantId, id, events);
-  } catch (error) {
-    // The stage is committed, so failing the message would repair nothing.
-    log.error('stage.events_lost', { ...errorFields(error), count: events.length });
+  for (const { artifactId, events: own } of [
+    { artifactId: id, events },
+    ...(outcome.otherEvents ?? []),
+  ]) {
+    if (own.length === 0) continue;
+    try {
+      await adapters.tracking.appendEvents(tenantId, artifactId, own);
+    } catch (error) {
+      // The stage is committed, so failing the message would repair nothing.
+      log.error('stage.events_lost', { ...errorFields(error), count: own.length });
+    }
   }
 }
 

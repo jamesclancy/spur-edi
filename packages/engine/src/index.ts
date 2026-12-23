@@ -1,3 +1,4 @@
+export { ACK_NOT_SENT_EVENT_CODE } from './acks/generate.ts';
 export * from './cdx/index.ts';
 export * from './chunks.ts';
 export * from './commit.ts';

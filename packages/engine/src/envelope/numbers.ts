@@ -37,7 +37,8 @@ export const TRIAL_NUMBERS = Object.fromEntries(
 
 /**
  * Takes the next number of each level of the partner. The file owns the allocations, so a re-run
- * gets the same numbers. The call index is the document's place in the file: 0 without merging.
+ * gets the same numbers. `levels` are the ones the file has. The call index is the document's place
+ * in the file: 0 without merging.
  */
 export async function allocateNumbers(
   tracking: Pick<TrackingStore, 'allocateCounter'>,
@@ -45,9 +46,10 @@ export async function allocateNumbers(
   standard: EdiEditype,
   partnerId: string,
   fileId: string,
+  levels: readonly ControlLevel[] = STANDARD_LEVELS[standard],
 ): Promise<ControlNumbers> {
   const allocated = await Promise.all(
-    STANDARD_LEVELS[standard].map(async (level) => {
+    levels.map(async (level) => {
       const key = `ctl:${standard}:${level}:${partnerId}`;
       const owner = { artifactId: fileId, callIndex: 0 };
       return [level, controlNumber(level, await tracking.allocateCounter(tenantId, key, owner))];
