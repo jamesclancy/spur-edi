@@ -4,6 +4,7 @@ import type { CompiledChannel, Run } from '@spur/ports';
 import { z } from 'zod';
 import { errorFields } from '../logging.ts';
 import { inboundLegOf } from '../parse/config.ts';
+import { receivedArtifactId } from '../receive/sink.ts';
 import {
   actorInput,
   createRun,
@@ -48,14 +49,32 @@ async function startReceiveRun(
 }
 
 /**
+ * Whether the source may receive the same file again under the same run id. If so, a receive that
+ * fails leaves its run `running` for the repeat, because a completed run takes no more work
+ * (CR-031). If not, nothing else would end the run, so the failure does.
+ */
+export type RunIdUse = 'repeated' | 'once';
+
+/**
  * The sink of every event source: each file gets an event run of its own (Q-106), with the run id
  * the source chose.
  */
-export function eventSink(context: RunContext): ReceiveSink {
+export function eventSink(context: RunContext, use: RunIdUse): ReceiveSink {
+  const { tracking } = context.deps.adapters;
   return {
     async receive(tenantId, channel, file, opts) {
-      await startEventRun(context, tenantId, { channelId: channel.id, runId: opts.runId });
-      return receiveInRun(context, tenantId, channel, file, opts);
+      const { runId } = opts;
+      const run = await startEventRun(context, tenantId, { channelId: channel.id, runId });
+      if (run.status !== 'running') {
+        // A repeat of a file that is done is harmless. Any other file would never be completed.
+        const id = receivedArtifactId(channel, file, opts);
+        if ((await tracking.getArtifact(tenantId, id)) === null) {
+          throw new SpurError('CONFLICT', 'The run has completed and takes no other file', {
+            details: { runId },
+          });
+        }
+      }
+      return receiveInRun(context, tenantId, channel, file, opts, use);
     },
   };
 }
@@ -91,7 +110,14 @@ export async function submitInbound(
     });
   }
   const run = await startReceiveRun(context, tenant, 'manual', channelId, undefined);
-  const { artifactId } = await receiveInRun(context, tenant, channel, file, { runId: run.id });
+  const { artifactId } = await receiveInRun(
+    context,
+    tenant,
+    channel,
+    file,
+    { runId: run.id },
+    'once',
+  );
   context.deps.log.info('run.submitted', { tenantId: tenant, runId: run.id, artifactId, actor });
   return currentRun(context, run);
 }
@@ -121,11 +147,12 @@ async function receiveInRun(
   channel: CompiledChannel,
   file: IncomingFile,
   opts: ReceiveOptions,
+  use: RunIdUse,
 ): Promise<ReceiveResult> {
   try {
     return await context.sink.receive(tenantId, channel, file, opts);
   } catch (error) {
-    await endEmptyRun(context, tenantId, opts.runId);
+    if (use === 'once') await endEmptyRun(context, tenantId, opts.runId);
     throw error;
   }
 }

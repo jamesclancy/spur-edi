@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { parseS3Event } from '@spur/channels';
 import { MemoryS3Server } from '@spur/channels/testing';
 import { SpurError } from '@spur/domain';
+import type { CompiledChannel } from '@spur/ports';
 import { describe, expect, it, vi } from 'vitest';
 import { createRunFunctions } from '../../src/index.ts';
 import { TENANT } from '../framework/support.ts';
@@ -21,6 +22,7 @@ import {
   ACTOR,
   atStage,
   descendants,
+  type FlowWorld,
   filesIn,
   flowWorld,
   push,
@@ -33,6 +35,26 @@ const submit = (body: string, name = 'orders.edi') => ({
   channelId: CHANNEL,
   file: incoming(body, name),
 });
+
+/** A push inbox that holds one file, and the object its event names. */
+function inbox(world: FlowWorld) {
+  const server = new MemoryS3Server({ clock: world.adapters.clock });
+  const key = `t/${TENANT}/inbox/${CHANNEL}/orders.edi`;
+  server.createBucket('payload');
+  server.putObject('payload', key, Buffer.from(SMALL));
+  const s3 = server.factory({ region: 'eu-central-1', forcePathStyle: true });
+  const [object] = parseS3Event({
+    Records: [
+      {
+        eventSource: 'aws:s3',
+        eventName: 'ObjectCreated:Put',
+        s3: { bucket: { name: 'payload' }, object: { key } },
+      },
+    ],
+  });
+  if (object === undefined) throw new Error('no object');
+  return { object, s3 };
+}
 
 describe('event runs', () => {
   it('REQ-ENG-001 REQ-TRK-003 AC1 a dropped ORDERS file ends as a sent file under an ok run', async () => {
@@ -105,21 +127,7 @@ describe('event runs', () => {
 
   it('section 8 an S3 inbox object is received under an event run', async () => {
     const world = await flowWorld();
-    const server = new MemoryS3Server({ clock: world.adapters.clock });
-    const key = `t/${TENANT}/inbox/${CHANNEL}/orders.edi`;
-    server.createBucket('payload');
-    server.putObject('payload', key, Buffer.from(SMALL));
-    const s3 = server.factory({ region: 'eu-central-1', forcePathStyle: true });
-    const [object] = parseS3Event({
-      Records: [
-        {
-          eventSource: 'aws:s3',
-          eventName: 'ObjectCreated:Put',
-          s3: { bucket: { name: 'payload' }, object: { key } },
-        },
-      ],
-    });
-    if (object === undefined) throw new Error('no object');
+    const { object, s3 } = inbox(world);
     const { artifactId } = await world.runs.receiveInboxObject(object, s3);
     await work(world);
     const { runId, filename } = await artifact(world, artifactId);
@@ -130,6 +138,32 @@ describe('event runs', () => {
     await expect(world.runs.receiveInboxObject(unknown, s3)).rejects.toMatchObject({
       code: 'NOT_FOUND',
     });
+  });
+
+  it('CR-031 a repeated S3 inbox event goes on in the run its worker started', async () => {
+    const world = await flowWorld();
+    const { object, s3 } = inbox(world);
+    const runId = crypto.randomUUID();
+    vi.spyOn(world.adapters.blobs, 'put').mockRejectedValueOnce(new Error('down'));
+    await expect(world.runs.receiveInboxObject(object, s3, { runId })).rejects.toThrow('down');
+    expect(await runOf(world, runId)).toMatchObject({ status: 'running' });
+    const { artifactId } = await world.runs.receiveInboxObject(object, s3, { runId });
+    await work(world);
+    expect((await artifact(world, artifactId)).runId).toBe(runId);
+    expect(await runOf(world, runId)).toMatchObject({
+      status: 'ok',
+      counts: { pending: 0, ok: 4, error: 0 },
+    });
+  });
+
+  it('CR-031 a failed S3 inbox receive without a run id ends its run in error', async () => {
+    const world = await flowWorld();
+    const { object, s3 } = inbox(world);
+    const created = vi.spyOn(world.adapters.tracking, 'createRun');
+    vi.spyOn(world.adapters.blobs, 'put').mockRejectedValueOnce(new Error('down'));
+    await expect(world.runs.receiveInboxObject(object, s3)).rejects.toThrow('down');
+    const id = created.mock.calls[0]?.[1].id ?? '';
+    expect(await runOf(world, id)).toMatchObject({ status: 'error' });
   });
 
   it('Q-106 REQ-CH-008 each http-in request gets an event run', async () => {
@@ -186,6 +220,36 @@ describe('event runs', () => {
     const first = await world.runs.startEventRun(TENANT, { channelId: CHANNEL, runId });
     world.adapters.clock.advanceSeconds(60);
     expect(await world.runs.startEventRun(TENANT, { channelId: CHANNEL, runId })).toEqual(first);
+  });
+
+  it('CR-031 a receive that failed and is repeated completes its run once, after the work', async () => {
+    const world = await flowWorld();
+    const { channels } = await world.adapters.configSnapshots.current(TENANT);
+    const channel = channels.find((c) => c.id === CHANNEL) as CompiledChannel;
+    const runId = crypto.randomUUID();
+    const receive = (name = 'orders.edi') =>
+      world.runs.eventSink.receive(TENANT, channel, incoming(SMALL, name), { runId });
+    vi.spyOn(world.adapters.blobs, 'put').mockRejectedValueOnce(new Error('down'));
+    await expect(receive()).rejects.toThrow('down');
+    expect(await runOf(world, runId)).toMatchObject({ status: 'running', counts: { pending: 0 } });
+
+    const { artifactId } = await receive();
+    expect(await runOf(world, runId)).toMatchObject({ status: 'running', counts: { pending: 1 } });
+    const flushed: string[] = [];
+    await work(world, {
+      ...world.deps,
+      beforeRunCompletes: async (_, run) => {
+        flushed.push(run.id);
+      },
+    });
+    const done = await runOf(world, runId);
+    expect(done).toMatchObject({ status: 'ok', counts: { pending: 0, ok: 4, error: 0 } });
+    expect(flushed).toEqual([runId]);
+
+    // A repeat of the finished file changes nothing, and another file is refused.
+    expect((await receive()).artifactId).toBe(artifactId);
+    await expect(receive('other.edi')).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(await runOf(world, runId)).toEqual(done);
   });
 });
 

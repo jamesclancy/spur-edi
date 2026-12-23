@@ -23,14 +23,20 @@ import {
 import { reprocessFiles } from './reprocess.ts';
 import { resendFiles } from './resend.ts';
 import { retryArtifacts } from './retry.ts';
-import { httpInHandler, receiveInboxObject, type WatchOptions, watchFolder } from './sources.ts';
+import {
+  httpInHandler,
+  type InboxOptions,
+  receiveInboxObject,
+  type WatchOptions,
+  watchFolder,
+} from './sources.ts';
 
 export type { BulkRun, ItemProblem } from './bulk.ts';
 export { checkRun, type RunCheckDeps } from './complete.ts';
 export type { EventRunInput, SubmitInput } from './receive.ts';
 export { REPROCESSED_EVENT_CODE } from './reprocess.ts';
 export { RESENT_EVENT_CODE } from './resend.ts';
-export type { WatchOptions } from './sources.ts';
+export type { InboxOptions, WatchOptions } from './sources.ts';
 
 /**
  * Starts runs (section 8 "Run modes"). Every function returns its run while the work is still queued
@@ -49,13 +55,16 @@ export interface RunFunctions {
     actor: string,
   ): Promise<BulkRun>;
 
-  /** Receives each file under an event run of its own. For `as2`, `ses-in` and other sources. */
+  /**
+   * Receives each file under an event run of its own. For `as2`, `ses-in` and other sources. A
+   * receive that fails leaves its run `running`: repeat it with the same run id.
+   */
   readonly eventSink: ReceiveSink;
   watchFolder(tenantId: string, channel: CompiledChannel, options?: WatchOptions): LocaldirWatcher;
   receiveInboxObject(
     object: ParsedS3Object,
     client: S3ChannelClient,
-    signal?: AbortSignal,
+    options?: InboxOptions,
   ): Promise<ReceiveResult>;
   httpInHandler(options?: Pick<HttpInDeps, 'basePath'>): HttpInHandler;
 }
@@ -66,7 +75,8 @@ export function createRunFunctions(deps: ReceiveDeps): RunFunctions {
     sink: createReceiveSink(deps),
     snapshots: createSnapshotLoader(deps.adapters.configSnapshots),
   };
-  const sink = eventSink(context);
+  // These two make a new run id for every attempt.
+  const sink = eventSink(context, 'once');
   return {
     startEventRun: (...args) => startEventRun(context, ...args),
     runRoute: (...args) => runRoute(context, ...args),
@@ -74,9 +84,9 @@ export function createRunFunctions(deps: ReceiveDeps): RunFunctions {
     retryArtifacts: (...args) => retryArtifacts(context, ...args),
     reprocessFiles: (...args) => reprocessFiles(context, ...args),
     resendFiles: (...args) => resendFiles(context, ...args),
-    eventSink: sink,
+    eventSink: eventSink(context, 'repeated'),
     watchFolder: (...args) => watchFolder(context, sink, ...args),
-    receiveInboxObject: (...args) => receiveInboxObject(context, sink, ...args),
+    receiveInboxObject: (...args) => receiveInboxObject(context, ...args),
     httpInHandler: (...args) => httpInHandler(context, sink, ...args),
   };
 }

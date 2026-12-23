@@ -1,6 +1,7 @@
 import {
   type CommonInboundSettings,
   type DuplicatePolicy,
+  type IncomingFile,
   idempotentArtifactId,
   parseCommonInboundSettings,
   type ReceiveOptions,
@@ -51,8 +52,7 @@ export function createReceiveSink(deps: ReceiveDeps): ReceiveSink {
   return {
     async receive(tenantId, channel, file, opts) {
       const settings = parseCommonInboundSettings(channel.settings);
-      const id =
-        opts.artifactId ?? idempotentArtifactId(channel.id, `${opts.runId}|${file.remoteId}`);
+      const id = receivedArtifactId(channel, file, opts);
       const found = await tracking.getArtifact(tenantId, id);
       if (found !== null && opts.artifactId !== undefined) throw idTaken(id);
 
@@ -114,6 +114,13 @@ export function createReceiveSink(deps: ReceiveDeps): ReceiveSink {
     },
   };
 }
+
+/** The id of the artifact a receive creates: the caller's, or the same one for every repeat. */
+export const receivedArtifactId = (
+  channel: CompiledChannel,
+  file: Pick<IncomingFile, 'remoteId'>,
+  { artifactId, runId }: ReceiveOptions,
+): string => artifactId ?? idempotentArtifactId(channel.id, `${runId}|${file.remoteId}`);
 
 const idTaken = (artifactId: string): SpurError =>
   new SpurError('CONFLICT', 'Artifact already exists', { details: { artifactId } });

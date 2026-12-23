@@ -14,6 +14,7 @@ import {
 import { newId, SpurError } from '@spur/domain';
 import type { CompiledChannel } from '@spur/ports';
 import type { RunContext } from './deps.ts';
+import { eventSink } from './receive.ts';
 
 export type WatchOptions = Omit<
   LocaldirWatchDeps,
@@ -32,17 +33,26 @@ export function watchFolder(
   return watchLocaldir({ ...options, tenantId, channel, sink, clock, logger: deps.log });
 }
 
+export interface InboxOptions {
+  /**
+   * A worker whose event can be delivered again passes the same id each time, so that the repeat
+   * goes on in the first run. Default: a new one.
+   */
+  runId?: string | undefined;
+  signal?: AbortSignal | undefined;
+}
+
 /**
  * Receives one object of the push inbox under an event run. `parseS3Event` gives the objects of a
  * notification.
  */
 export async function receiveInboxObject(
-  { deps, snapshots }: RunContext,
-  sink: ReceiveSink,
+  context: RunContext,
   object: ParsedS3Object,
   client: S3ChannelClient,
-  signal?: AbortSignal,
+  { runId, signal }: InboxOptions = {},
 ): Promise<ReceiveResult> {
+  const { deps, snapshots } = context;
   const { channels } = await snapshots.load(object.tenantId);
   const channel = channels.find((c) => c.id === object.channelId && c.direction === 'in');
   if (channel === undefined) {
@@ -50,12 +60,11 @@ export async function receiveInboxObject(
       details: { channelId: object.channelId },
     });
   }
-  const runId = newId(deps.adapters.clock);
   return receiveS3Object(object, {
     client,
-    sink,
+    sink: eventSink(context, runId === undefined ? 'once' : 'repeated'),
     channel,
-    runId,
+    runId: runId ?? newId(deps.adapters.clock),
     ...(signal === undefined ? {} : { signal }),
   });
 }
