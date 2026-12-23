@@ -223,7 +223,17 @@ job's chunk object. Rules, bundles and partners are indexed once per snapshot ve
   only its document ends in `error` (Q-270, open).
 - `ctx.now()` is the time the file was received, so a re-run gives the same bytes (Q-270, open).
 - Outputs that do not fit in the chunk object fail the file with `FILE_TOO_LARGE`.
-- `ctx.chain` fails the document until WP-305b.
+- `ctx.chain(doc, { alt })` runs `doc` through the mapping that the rules give for its type and `alt`,
+  with the same partners, in the same pass. Outputs of every mapping in the chain are children of the
+  input document, in depth-first order, each with the version of the mapping that made it. Chained
+  documents are not stored and not checked against their grammar (Q-277, open).
+- A chain is one unit: its side effects are committed together, within the same 100 items, and a
+  failure in any step fails the input. The error details then add `chainStep` (the input's own mapping
+  is 1) and `chainPath`, the index of the chained document at each hop. The input records the version
+  of the failing mapping.
+- A chain has at most 5 hops. All its runs share `maxOutputDocuments` (Q-246; Q-277, open).
+- `ctx.skip` in a chained mapping drops only that document, unless nothing else gave an output
+  (Q-277, open).
 
 ## Envelope
 
