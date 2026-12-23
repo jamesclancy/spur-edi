@@ -14,7 +14,7 @@ const P = '0190a000-0000-7000-8000-0000000000a1';
 const R = '0190a000-0000-7000-8000-0000000000f1';
 
 describe('REQ-TRK-002 write meter on the happy path', () => {
-  it('REQ-TRK-002 lease, write two children, complete stage costs 6 write units', async () => {
+  it('REQ-TRK-002 lease, write two children, complete stage costs 13 write units', async () => {
     const clock = new TestClock();
     const meter = new WriteMeter(new MemoryItemTable({ clock }));
     const store = createTrackingStore({ table: meter, clock });
@@ -41,18 +41,17 @@ describe('REQ-TRK-002 write meter on the happy path', () => {
     );
     await store.completeStage(T, P, { status: 'ok', expectVersion: lease?.version ?? 0 });
 
-    // Hand count: every item is under 1 KB, so each standard write is 1 unit.
-    //   lease            1 conditional update of the parent                 = 1
-    //   writeChildren    2 conditional puts (children) + 1 batch of 2 links = 4
-    //   completeStage    1 conditional put of the parent on its version     = 1
+    // Hand count: every item is under 1 KB, so a standard write is 1 unit and a transactional 2.
+    //   lease            1 conditional update of the parent                        = 1
+    //   writeChildren    1 transaction (2 children, 1 count) + 1 batch of 2 links  = 6 + 2
+    //   completeStage    1 transaction (the parent on its version, 1 count)        = 4
     expect(meter.writes).toEqual([
       { op: 'update', units: 1 },
-      { op: 'put', units: 1 },
-      { op: 'put', units: 1 },
+      { op: 'transact', units: 6 },
       { op: 'batchWrite', units: 2 },
-      { op: 'put', units: 1 },
+      { op: 'transact', units: 4 },
     ]);
-    expect(meter.units).toBe(6);
+    expect(meter.units).toBe(13);
   });
 });
 
@@ -125,6 +124,22 @@ describe('REQ-ARC-003 MemoryItemTable DynamoDB semantics', () => {
     await expect(table.put({ PK: '', SK: 'x' })).rejects.toMatchObject({ code: 'INTERNAL' });
     await table.put({ ...key, s: 'text' });
     await expect(table.update(key, { add: { s: 1 } })).rejects.toMatchObject({ code: 'INTERNAL' });
+  });
+
+  it('REQ-TRK-003 transactGet reads live items in key order, at most 100', async () => {
+    const clock = new TestClock('2026-01-01T00:00:00.000Z');
+    const table = new MemoryItemTable({ clock });
+    await table.put({ ...key, n: 1 });
+    await table.put({ PK: 'p', SK: 'old', ttl: Date.parse('2026-01-01T00:00:01.000Z') / 1000 });
+    clock.advanceSeconds(1);
+    const missing = { PK: 'p', SK: 'none' };
+    expect(await table.transactGet([missing, key, { PK: 'p', SK: 'old' }])).toEqual([
+      null,
+      { ...key, n: 1 },
+      null,
+    ]);
+    const many = Array.from({ length: 101 }, (_, i) => ({ PK: 'x', SK: String(i) }));
+    await expect(table.transactGet(many)).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
   });
 
   it('section 7 queries page in key order and scans filter by prefix', async () => {
@@ -207,7 +222,8 @@ describe('REQ-ARC-003 MemoryItemTable DynamoDB semantics', () => {
       stage: 'received',
       runId: R,
     });
-    expect(records).toHaveLength(1);
+    // One transaction: the artifact and its count.
+    expect(records).toHaveLength(2);
     expect(records[0]?.keys).toEqual(keys.artifact(T, P));
     clock.advanceSeconds(86_400);
     expect(await store.getArtifact(T, P)).toBeNull();

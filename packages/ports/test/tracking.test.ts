@@ -2,6 +2,7 @@ import { describe, expectTypeOf, it } from 'vitest';
 import type {
   Artifact,
   ArtifactEvent,
+  ChildGroup,
   ChildLink,
   ConfigPointer,
   ControlNumber,
@@ -12,12 +13,15 @@ import type {
   KeyPage,
   MergeBatch,
   MergeMember,
+  NewArtifact,
+  NewRun,
   Run,
   RunCounts,
   ScriptHost,
   ScriptResult,
   SideEffects,
   StateEntry,
+  StatusChange,
   TrackingStore,
 } from '../src/index.ts';
 
@@ -47,6 +51,26 @@ describe('REQ-ARC-001 TrackingStore covers every section 7 item and index (Q-002
       0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
     >();
     expectTypeOf<Returns<'getRunCounts'>>().toEqualTypeOf<RunCounts>();
+  });
+  it('REQ-TRK-003 CR-031 counts belong to the store: callers pass no pending delta', () => {
+    expectTypeOf<Parameters<TrackingStore['addRunCounts']>[3]>().toEqualTypeOf<
+      Partial<Pick<RunCounts, 'ok' | 'error'>>
+    >();
+    expectTypeOf<Parameters<TrackingStore['getRunCounts']>[2]>().toEqualTypeOf<
+      { snapshot?: boolean } | undefined
+    >();
+    expectTypeOf<NewArtifact['counted']>().toEqualTypeOf<boolean | undefined>();
+    expectTypeOf<Artifact>().not.toHaveProperty('counted');
+    expectTypeOf<StatusChange['runId']>().toEqualTypeOf<string | undefined>();
+  });
+  it('REQ-TRK-003 CR-031 writeChildGroups, open runs and sealRun', () => {
+    expectTypeOf<Parameters<TrackingStore['writeChildGroups']>[1]>().toEqualTypeOf<ChildGroup[]>();
+    expectTypeOf<ChildGroup>().toEqualTypeOf<{ parentId: string; children: NewArtifact[] }>();
+    expectTypeOf<TrackingStore['sealRun']>().toEqualTypeOf<
+      (tenantId: string, runId: string) => Promise<void>
+    >();
+    expectTypeOf<Run['open']>().toEqualTypeOf<boolean | undefined>();
+    expectTypeOf<NewRun['open']>().toEqualTypeOf<boolean | undefined>();
   });
   it('REQ-ARC-001 Merge batch: openMergeBatch, getMergeBatch, closeMergeBatch', () => {
     expectTypeOf<Returns<'openMergeBatch'>>().toEqualTypeOf<MergeBatch>();

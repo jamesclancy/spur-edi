@@ -190,6 +190,7 @@ describe('partners', () => {
     await world.adapters.tracking.transitionStatus(TENANT, file.id, {
       from: 'error',
       to: 'queued',
+      runId: '01900000-0000-7000-8000-0000000000aa',
     });
     await processFile(world, file.id);
     expect((await documentsOf(world, file.id)).map(partnersOf)[0]).toEqual([BUYER, SUPPLIER]);

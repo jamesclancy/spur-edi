@@ -11,6 +11,10 @@ function stubTable(): ItemTable & { calls: string[] } {
       calls.push('get');
       return null;
     },
+    transactGet: async () => {
+      calls.push('transactGet');
+      return [];
+    },
     put: async (item) => {
       calls.push('put');
       if (item.fail === true) throw conditionFailed();
@@ -46,6 +50,7 @@ describe('REQ-TRK-002 write meter', () => {
     const meter = new WriteMeter(inner);
     const key = { PK: 'p', SK: 's' };
     await meter.get(key);
+    await meter.transactGet([key]);
     await meter.query({ pk: 'p', limit: 1 });
     await meter.queryIndex({ index: 'GSI1', pk: 'p', limit: 1 });
     await meter.scanPrefix({ pkPrefix: 'p', sk: 'META', limit: 1 });
@@ -67,6 +72,6 @@ describe('REQ-TRK-002 write meter', () => {
     expect(meter.units).toBe(13);
     meter.reset();
     expect(meter.units).toBe(0);
-    expect(inner.calls).toHaveLength(10);
+    expect(inner.calls).toHaveLength(11);
   });
 });

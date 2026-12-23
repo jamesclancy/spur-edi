@@ -63,7 +63,13 @@ export const newArtifactSchema = z.object({
   stage: stageSchema,
   runId: idSchema,
   status: statusSchema.optional(),
+  counted: z.boolean().optional(),
 });
+
+/** Port input: the children of several parents (writeChildGroups). */
+export const childGroupsSchema = z.array(
+  z.object({ parentId: idSchema, children: z.array(newArtifactSchema) }),
+);
 
 /** Port input: a stage outcome (completeStage). */
 export const stageResultSchema = z.object({
@@ -80,6 +86,7 @@ export const statusChangeSchema = z.object({
   to: statusSchema,
   expectVersion: z.number().int().nonnegative().optional(),
   stage: stageSchema.optional(),
+  runId: idSchema.optional(),
 });
 
 const artifactItemSchema = z.object({
@@ -109,7 +116,7 @@ export function buildArtifact(
   now: string,
   parentIds: string[] = [],
 ): Artifact {
-  const { status, ...rest } = input;
+  const { status, counted: _counted, ...rest } = input;
   return {
     ...rest,
     tenantId,
@@ -133,9 +140,10 @@ function errorAttribute(error: ArtifactError | undefined): Item | undefined {
 /**
  * Artifact item with its sparse index keys: GSI1 for outbound artifacts with a partner and a
  * control reference, GSI2 while `ackState = expected`, GSI3 while `processing` under a lease.
- * The item always carries `tenantId`, which the system sweeps over GSI2 and GSI3 need.
+ * The item always carries `tenantId`, which the system sweeps over GSI2 and GSI3 need. `counted`
+ * is stored only when false and is not part of `Artifact` (CR-031); read it with `isCounted`.
  */
-export function encodeArtifact(artifact: Artifact, retention: Retention): Item {
+export function encodeArtifact(artifact: Artifact, retention: Retention, counted = true): Item {
   assertInline('tree', artifact.tree);
   const a = artifact;
   const gsi1 =
@@ -178,6 +186,7 @@ export function encodeArtifact(artifact: Artifact, retention: Retention): Item {
       attempt: a.attempt,
       leaseUntil: a.leaseUntil,
       error: errorAttribute(a.error),
+      counted: counted ? undefined : false,
       ackState: a.ackState,
       ackDueAt: a.ackDueAt,
       version: a.version,
@@ -193,6 +202,11 @@ export function encodeArtifact(artifact: Artifact, retention: Retention): Item {
 
 export function decodeArtifact(item: Item): Artifact {
   return decodeWith(artifactItemSchema, item, 'artifact') as Artifact;
+}
+
+/** Whether a stored artifact item takes part in its run's counts (CR-031). */
+export function isCounted(item: Item): boolean {
+  return item.counted !== false;
 }
 
 const childLinkItemSchema = z.object({

@@ -86,7 +86,17 @@ export type ArtifactFields = Partial<
 
 /** A new artifact. Status defaults to `queued`, attempt to 0, ackState to `none`, test to false. */
 export type NewArtifact = Pick<Artifact, 'id' | 'kind' | 'direction' | 'stage' | 'runId'> &
-  ArtifactFields & { status?: Status };
+  ArtifactFields & {
+    status?: Status;
+    /** False keeps the artifact out of its run's counts: only a merge batch's outbound file. Default true. */
+    counted?: boolean;
+  };
+
+/** The children of one parent. */
+export interface ChildGroup {
+  parentId: string;
+  children: NewArtifact[];
+}
 
 /** Outcome of a stage, applied with a condition on `expectVersion` (REQ-ENG-005). */
 export interface StageResult {
@@ -105,6 +115,11 @@ export interface StatusChange {
   expectVersion?: number;
   /** Stage to restart at, for operator retry. */
   stage?: Stage;
+  /**
+   * The run the artifact moves to. Required for `error -> queued` and different from its current
+   * run; rejected for every other move (CONFIG_INVALID). The artifact is counted in the new run.
+   */
+  runId?: string;
 }
 
 /** Child link item, `T#<t>#A#<parentId>` / `C#<childId>`. */
@@ -146,10 +161,12 @@ export interface Run {
   trigger: RunTrigger;
   routeId?: string;
   status: 'running' | 'ok' | 'error';
+  /** True while its starter may still add root artifacts; the run cannot complete. */
+  open?: boolean;
   startedAt: string;
   endedAt?: string;
 }
-export type NewRun = Pick<Run, 'id' | 'trigger' | 'routeId' | 'startedAt'>;
+export type NewRun = Pick<Run, 'id' | 'trigger' | 'routeId' | 'open' | 'startedAt'>;
 
 /** Run counter shard item, `T#<t>#R#<runId>` / `N#<00..15>` (REQ-TRK-003). */
 export type RunCounterShard = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15;
@@ -282,7 +299,13 @@ export interface TrackingStore {
     expect: { stage: Stage },
     leaseSeconds: number,
   ): Promise<Artifact | null>;
-  writeChildren(tenantId: string, parentId: string, children: NewArtifact[]): Promise<void>; // idempotent, batched
+  /** The one-group case of `writeChildGroups`. */
+  writeChildren(tenantId: string, parentId: string, children: NewArtifact[]): Promise<void>;
+  /**
+   * Creates the children that do not exist yet, in order, each in one transaction with its run
+   * count, then writes the links. Idempotent. List a child before its own children.
+   */
+  writeChildGroups(tenantId: string, groups: ChildGroup[]): Promise<void>;
   completeStage(tenantId: string, id: string, result: StageResult): Promise<void>;
   /** Throws ILLEGAL_TRANSITION for moves outside the section 8 table, CONFLICT on a stale version. */
   transitionStatus(tenantId: string, id: string, change: StatusChange): Promise<Artifact>;
@@ -301,14 +324,25 @@ export interface TrackingStore {
   // Runs
   createRun(tenantId: string, run: NewRun): Promise<Run>;
   getRun(tenantId: string, runId: string): Promise<Run | null>;
+  /** Clears `open`. Idempotent; NOT_FOUND for an unknown run. The caller then checks for zero. */
+  sealRun(tenantId: string, runId: string): Promise<void>;
+  /** Only for runs that own no artifacts (config import). `pending` is not accepted. */
   addRunCounts(
     tenantId: string,
     runId: string,
     shard: RunCounterShard,
-    delta: Partial<RunCounts>,
+    delta: Partial<Pick<RunCounts, 'ok' | 'error'>>,
   ): Promise<void>;
-  /** Sums all 16 shards. */
-  getRunCounts(tenantId: string, runId: string): Promise<RunCounts>;
+  /**
+   * Sums all 16 shards. With `snapshot`, reads them in one transaction. Only a snapshot with
+   * `pending` 0 on a run that is not open proves the run has no work left.
+   */
+  getRunCounts(
+    tenantId: string,
+    runId: string,
+    options?: { snapshot?: boolean },
+  ): Promise<RunCounts>;
+  /** CONFLICT while the run is open, or when it already completed with another result. */
   completeRun(
     tenantId: string,
     runId: string,
