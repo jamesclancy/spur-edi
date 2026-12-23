@@ -58,7 +58,10 @@ describe('WP-207 report', () => {
     const md = renderReport(result);
     expect(md).toContain('**Missed**: p95 320.0 ms is not under 300 ms.');
     expect(md).toContain('**Not G2 evidence.** The architecture is x64, not arm64.');
-    expect(md).toContain('arm64 `script-bench` workflow run (WP-207 AC11, Q-251)');
+    expect(md).toContain('decides D-05 is WP-610 (P6), on a 1,024 MB arm64 Lambda (Q-251)');
+    expect(md).toContain('## Where the section 10 time goes (estimate)');
+    expect(md).toContain('can be negative');
+    expect(md).toContain('VmHWM, whole process');
     expect(md).toContain('| Node.js | v24.0.0 |');
     expect(md).toContain('| Memory cap | 1024 MiB (child-process) |');
     expect(md).toContain(

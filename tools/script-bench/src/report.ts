@@ -26,9 +26,9 @@ export function renderReport(r: BenchResult): string {
     : `**Missed**: p95 ${ms(r.budget.p95Ms)} is not under ${r.budget.budgetMs} ms.`;
   const evidence = r.g2.evidence
     ? '**G2 evidence: yes** (arm64, every measured process capped at 1,024 MB; Q-229).'
-    : // SPEC-Q-251: only the arm64 workflow run, once it is on main, settles AC11 and REQ-SCR-014.
+    : // SPEC-Q-251: deferred to P6. The run that meets AC8 is WP-610's, on a 1,024 MB arm64 Lambda.
       `**Not G2 evidence.** ${r.g2.reasons.join('. ')}. ` +
-      'The G2 figure comes from the arm64 `script-bench` workflow run (WP-207 AC11, Q-251).';
+      'The REQ-SCR-014 measurement that decides D-05 is WP-610 (P6), on a 1,024 MB arm64 Lambda (Q-251).';
   const lines = [
     '# Mapping script benchmark (REQ-SCR-014)',
     '',
@@ -66,9 +66,14 @@ export function renderReport(r: BenchResult): string {
       statsRow(SCENARIO_TEXT[name as keyof typeof SCENARIO_TEXT], s),
     ),
     '',
-    '## Where the section 10 time goes (p50)',
+    '## Where the section 10 time goes (estimate)',
     '',
-    'Estimated from the differences between scenarios, so the parts are approximate.',
+    'An estimate, not a measurement of each phase. Each row is a difference between the p50s of two ' +
+      'scenarios run separately (see the table above): input transfer is the full-order trivial ' +
+      'mapping minus the 1-line one, path lookups are the reads-only scenario minus the full-order ' +
+      'trivial one, tree writes are the writes-only scenario minus the same. p50s are not additive, ' +
+      'so the rows do not sum exactly to the section 10 p50; the unexplained row is what is left and ' +
+      'can be negative.',
     '',
     row(['Phase', 'Time']),
     row(['---', '---']),
@@ -77,7 +82,7 @@ export function renderReport(r: BenchResult): string {
     row(['Input tree transfer and Doc', ms(b.inputMs)]),
     row(['Path lookups and field reads', ms(b.pathLookupsMs)]),
     row(['Tree writes (and returning the output)', ms(b.treeWritesMs)]),
-    row(['Rest (fmt, overlap between the estimates)', ms(b.restMs)]),
+    row(['Unexplained (section 10 p50 minus the rows above; can be negative)', ms(b.restMs)]),
     row(['Serialise the JSON output (host, outside session.run)', ms(b.serialiseMs)]),
     '',
     '## Host work around a run',
