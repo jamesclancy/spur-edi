@@ -163,6 +163,8 @@ export interface MappingVersionRec {
   notes: string | null;
   createdById: Id | null;
   createdAt: Time;
+  /** False for a draft saved with compile errors (SPEC-Q-250); absent means it compiled. */
+  compiled?: boolean;
 }
 export interface MappingTestCaseRec {
   id: Id;

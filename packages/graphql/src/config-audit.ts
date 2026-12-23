@@ -1,5 +1,12 @@
 import type { AuditEntry } from './audit.ts';
-import type { CodeListEntryRec, CodeListRec, GrammarRec } from './records.ts';
+import type {
+  CodeListEntryRec,
+  CodeListRec,
+  GrammarRec,
+  MappingRec,
+  MappingTestCaseRec,
+  MappingVersionRec,
+} from './records.ts';
 
 // Audit entries of the grammar and code list mutations (REQ-API-008), shared by the mock and
 // Postgres sources so both record the same images.
@@ -84,5 +91,72 @@ export function codeListImportAudit(
       uploadKey,
       rows: counts.rows,
     }),
+  };
+}
+
+/** A mapping's audit image: its fields, and the version a change wrote with its source text. */
+export function mappingImage(
+  mapping: Pick<
+    MappingRec,
+    'code' | 'name' | 'fromEditype' | 'fromMessageType' | 'toEditype' | 'toMessageType'
+  > & { currentVersionId: string | null },
+  version: MappingVersionRec | null,
+  extra: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    code: mapping.code,
+    name: mapping.name,
+    fromEditype: mapping.fromEditype,
+    fromMessageType: mapping.fromMessageType,
+    toEditype: mapping.toEditype,
+    toMessageType: mapping.toMessageType,
+    currentVersionId: mapping.currentVersionId,
+    ...(version === null
+      ? {}
+      : {
+          version: {
+            id: version.id,
+            version: version.version,
+            status: version.status,
+            sourceHash: version.sourceHash,
+            sdkVersion: version.sdkVersion,
+            notes: version.notes,
+            // REQ-API-008: drafts and publishes keep the mapping source in the audit image.
+            source: version.source,
+          },
+        }),
+    ...extra,
+  };
+}
+
+export function mappingAudit(
+  action: 'saveMappingDraft' | 'publishMapping',
+  mappingId: string,
+  before: Record<string, unknown> | null,
+  after: Record<string, unknown>,
+): AuditEntry {
+  return { action, entityType: 'mapping', entityId: mappingId, before, after };
+}
+
+/** A test case's audit image: its fields and file keys, never the file content. */
+const testCaseImage = (c: MappingTestCaseRec, mappingId: string): Record<string, unknown> => ({
+  mappingId,
+  name: c.name,
+  ctxFixture: c.ctxFixture,
+  inputKey: c.inputKey ?? null,
+  expectedKey: c.expectedKey ?? null,
+});
+
+export function mappingTestCaseAudit(
+  mappingId: string,
+  before: MappingTestCaseRec | null,
+  after: MappingTestCaseRec,
+): AuditEntry {
+  return {
+    action: 'upsertMappingTestCase',
+    entityType: 'mapping_test_case',
+    entityId: after.id,
+    before: before === null ? null : testCaseImage(before, mappingId),
+    after: testCaseImage(after, mappingId),
   };
 }

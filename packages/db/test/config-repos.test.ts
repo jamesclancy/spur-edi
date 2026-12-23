@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createCodeListsRepository } from '../src/repositories/code-lists.ts';
 import { createGrammarsRepository, likePattern } from '../src/repositories/grammars.ts';
+import { createMappingsRepository } from '../src/repositories/mappings.ts';
 import { withTenant } from '../src/tenant.ts';
 import { fakeDb } from './fake-db.ts';
 
@@ -144,5 +145,102 @@ describe('WP-503 code lists repository', () => {
     expect(s.at(-1)).toMatch(
       /on conflict \("list_id","key"\) do update set "values" = excluded.values/,
     );
+  });
+});
+
+describe('WP-503 mappings repository', () => {
+  const M = '01940000-0000-7000-8000-000000007001';
+  const V = '01940000-0000-7000-8000-000000007002';
+  const mappingRow = [M, T, 'ORD', 'Orders', 'edifact', 'ORDERS', 'json', 'order', null];
+
+  it('REQ-SCR-010 reads skip non-UUID ids; listings never select the compiled script', async () => {
+    const { db, sqlOf } = fakeDb(() => []);
+    const repo = createMappingsRepository();
+    await withTenant(db, T, async (tx) => {
+      expect(await repo.getMany(tx, ['x'])).toEqual([]);
+      expect(await repo.versionsOf(tx, ['x'])).toEqual([]);
+      expect(await repo.versionsById(tx, ['x'])).toEqual([]);
+      expect(await repo.testCasesOf(tx, ['x'])).toEqual([]);
+      expect(await repo.version(tx, 'x')).toBeNull();
+      await repo.list(tx, 'ord');
+      await repo.versionsOf(tx, [M]);
+      await repo.versionsById(tx, [V]);
+      await repo.testCasesOf(tx, [M]);
+      expect(await repo.codeTaken(tx, 'ORD', M)).toBe(false);
+    });
+    const s = sqlOf();
+    expect(s[0]).toMatch(/"mapping"."code" ilike \$1 or "mapping"."name" ilike \$2/);
+    for (const q of s.slice(1, 3)) {
+      expect(q).not.toMatch(/"compiled_js"(?! is not null)|source_map/);
+      expect(q).toMatch(/"compiled_js" is not null/);
+    }
+    expect(s[4]).toMatch(/"mapping"."id" <> \$2/);
+  });
+
+  it('REQ-SCR-010 writes: drafts only are updated or published', async () => {
+    const { db, sqlOf } = fakeDb([[mappingRow], [], [], [], [], [[V]], [], [[V]], [], []]);
+    const repo = createMappingsRepository();
+    const at = new Date('2026-12-23T00:00:00Z');
+    await withTenant(db, T, async (tx) => {
+      expect(await repo.getMany(tx, [M])).toHaveLength(1);
+      const fields = {
+        code: 'ORD',
+        name: 'Orders',
+        fromEditype: 'edifact',
+        fromMessageType: 'ORDERS',
+        toEditype: 'json',
+        toMessageType: 'order',
+      };
+      await repo.insert(tx, { id: M, tenantId: T, currentVersionId: null, ...fields });
+      await repo.update(tx, M, fields);
+      await repo.setCurrentVersion(tx, M, V);
+      const write = {
+        source: 's',
+        compiledJs: 'c',
+        sourceMap: 'm',
+        sdkVersion: '1',
+        sourceHash: 'h',
+        createdBy: M,
+        createdAt: at,
+      };
+      await repo.insertVersion(tx, {
+        id: V,
+        tenantId: T,
+        mappingId: M,
+        version: 1,
+        status: 'draft',
+        notes: null,
+        ...write,
+      });
+      expect(await repo.updateDraft(tx, V, write)).toBe(true);
+      expect(await repo.updateDraft(tx, V, write)).toBe(false);
+      expect(await repo.publishVersion(tx, V, 'n', 'h')).toBe(true);
+      const testCase = {
+        name: 'c',
+        inputBlobKey: 'i',
+        expectedBlobKey: '',
+        ctxFixture: {},
+      };
+      await repo.insertTestCase(tx, { id: V, tenantId: T, mappingId: M, ...testCase });
+      await repo.updateTestCase(tx, V, testCase);
+    });
+    const s = sqlOf();
+    expect(s.filter((q) => q.startsWith('update "mapping_version"'))).toHaveLength(3);
+    for (const q of s.filter((x) => x.startsWith('update "mapping_version"'))) {
+      expect(q).toMatch(/"mapping_version"."status" = /);
+    }
+    // Q-250: only the tested source is published.
+    expect(s.find((q) => q.includes('"notes" ='))).toMatch(/"mapping_version"."source_hash" = /);
+  });
+
+  it('REQ-SCR-010 lock selects the mapping row for update', async () => {
+    const { db, sqlOf } = fakeDb([[mappingRow], []]);
+    const repo = createMappingsRepository();
+    await withTenant(db, T, async (tx) => {
+      expect(await repo.lock(tx, 'x')).toBeNull();
+      expect(await repo.lock(tx, M)).toMatchObject({ id: M, code: 'ORD' });
+      expect(await repo.lock(tx, M)).toBeNull();
+    });
+    expect(sqlOf()[0]).toMatch(/from "mapping" where "mapping"."id" = \$1 for update$/);
   });
 });

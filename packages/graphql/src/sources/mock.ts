@@ -7,7 +7,14 @@ import {
   membershipAudit,
 } from '../admin-helpers.ts';
 import { buildBundleArchive, bundleExportedAudit, mockImportPreview } from '../bundles.ts';
-import { codeListImportAudit, codeListUpsertAudit, grammarAudit } from '../config-audit.ts';
+import {
+  codeListImportAudit,
+  codeListUpsertAudit,
+  grammarAudit,
+  mappingAudit,
+  mappingImage,
+  mappingTestCaseAudit,
+} from '../config-audit.ts';
 import { emptyTenantData } from '../context.ts';
 import {
   MOCK_CASE_OUTCOMES,
@@ -19,6 +26,9 @@ import type {
   AuditEventRec,
   ConfigBundleRec,
   GrammarRec,
+  MappingRec,
+  MappingTestCaseRec,
+  MappingVersionRec,
   MockCodeListRec,
   RunRec,
   TenantData,
@@ -31,6 +41,7 @@ import type {
   CountersSource,
   ExportScopeField,
   GrammarsSource,
+  MappingsSource,
   MappingTestsSource,
   SourceResult,
   Sources,
@@ -286,6 +297,9 @@ export function mockMappingTestsSource(clock: ClockLike): MappingTestsSource {
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
+/** The mapping SDK version mock drafts record. */
+const MOCK_SDK_VERSION = '0.0.0';
+
 /**
  * Grammars of the mock world: drafts save without the grammar JSON Schema check, which the API
  * server's source runs (packages/graphql does not depend on @spur/grammar), and `parseSample`
@@ -368,6 +382,133 @@ function mockGrammarsSource(data: () => TenantData, clock: ClockLike): GrammarsS
   };
 }
 
+/** Mappings of the mock world: drafts save without compiling (the API server compiles). */
+function mockMappingsSource(
+  data: () => TenantData,
+  clock: ClockLike,
+  userId: () => string | null,
+): MappingsSource {
+  const find = (id: string) => data().mappings.find((m) => m.id === id) ?? null;
+  const draftOf = (m: MappingRec) => m.versions.find((v) => v.id === m.draftVersionId) ?? null;
+  return {
+    getMappings: async (ids) => pick(data().mappings, ids),
+    getMappingVersions: async (ids) =>
+      pick(
+        data().mappings.flatMap((m) => m.versions),
+        ids,
+      ),
+    list: async (search) =>
+      data().mappings.filter(
+        (m) => !search || `${m.code} ${m.name}`.toLowerCase().includes(search.toLowerCase()),
+      ),
+    async saveDraft({ mappingId, source, ...rest }, record) {
+      const existing = mappingId === undefined ? null : find(mappingId);
+      if (mappingId !== undefined && existing === null) {
+        return {
+          errors: [
+            { field: ['input', 'mappingId'], code: 'NOT_FOUND', message: 'No such mapping' },
+          ],
+        };
+      }
+      const before = existing && mappingImage(existing, draftOf(existing));
+      const mapping: MappingRec = existing ?? {
+        ...rest,
+        id: newId(clock),
+        currentVersionId: null,
+        draftVersionId: null,
+        versions: [],
+        testCases: [],
+      };
+      Object.assign(mapping, rest);
+      const draft: MappingVersionRec = {
+        id: mapping.draftVersionId ?? newId(clock),
+        mappingId: mapping.id,
+        version:
+          Math.max(0, ...mapping.versions.map((x) => x.version)) + (mapping.draftVersionId ? 0 : 1),
+        status: 'draft',
+        source,
+        sdkVersion: MOCK_SDK_VERSION,
+        sourceHash: sha256(source),
+        notes: null,
+        createdById: userId(),
+        createdAt: clock.now().toISOString(),
+      };
+      const at = mapping.versions.findIndex((x) => x.id === draft.id);
+      if (at === -1) mapping.versions.push(draft);
+      else mapping.versions[at] = draft;
+      mapping.draftVersionId = draft.id;
+      if (existing === null) data().mappings.push(mapping);
+      await record(
+        mappingAudit('saveMappingDraft', mapping.id, before, mappingImage(mapping, draft)),
+      );
+      return { ok: mapping };
+    },
+    async upsertTestCase(input, record) {
+      const mapping = find(input.mappingId);
+      if (mapping === null) return null;
+      const existing =
+        input.id === undefined ? null : (mapping.testCases.find((c) => c.id === input.id) ?? null);
+      if (input.id !== undefined && existing === null) {
+        return {
+          errors: [{ field: ['input', 'id'], code: 'NOT_FOUND', message: 'No such test case' }],
+        };
+      }
+      // An update without a new upload keeps the case's file (CR-027 mock source).
+      const inputKey = input.inputKey ?? existing?.inputKey;
+      // SPEC-Q-250: an explicit null clears the expected file.
+      const expectedKey =
+        input.expectedKey === null ? undefined : (input.expectedKey ?? existing?.expectedKey);
+      const testCase: MappingTestCaseRec = {
+        id: existing?.id ?? newId(clock),
+        name: input.name,
+        ctxFixture: input.ctxFixture ?? existing?.ctxFixture ?? {},
+        ...(inputKey === undefined ? {} : { inputKey }),
+        ...(expectedKey === undefined ? {} : { expectedKey }),
+      };
+      if (existing === null) mapping.testCases.push(testCase);
+      else mapping.testCases[mapping.testCases.indexOf(existing)] = testCase;
+      await record(mappingTestCaseAudit(mapping.id, existing, testCase));
+      return { ok: testCase };
+    },
+    async publish(mappingId, { draftVersionId, notes, override }, record) {
+      const mapping = find(mappingId);
+      if (mapping === null) return null;
+      const draft = draftOf(mapping);
+      if (draft === null || draft.id !== draftVersionId) {
+        return {
+          errors: [
+            {
+              field: ['mappingId'],
+              code: 'CONFLICT',
+              message: 'The draft changed; test and publish again',
+            },
+          ],
+        };
+      }
+      const before = mappingImage(mapping, draft);
+      draft.status = 'published';
+      draft.notes = notes;
+      mapping.currentVersionId = draft.id;
+      mapping.draftVersionId = null;
+      await record(
+        mappingAudit(
+          'publishMapping',
+          mapping.id,
+          before,
+          mappingImage(
+            mapping,
+            draft,
+            override === null
+              ? {}
+              : { overrideReason: override.reason, failedCaseIds: override.failedCaseIds },
+          ),
+        ),
+      );
+      return { ok: mapping };
+    },
+  };
+}
+
 /** Code lists of the mock world; a CSV import only marks the list changed. */
 function mockCodeListsSource(data: () => TenantData, clock: ClockLike): CodeListsSource {
   const find = (id: string) => data().codeLists.find((l) => l.id === id) ?? null;
@@ -429,6 +570,8 @@ export function createMockSources(
   world: World,
   tenantId: string | null,
   clock: ClockLike,
+  /** The caller, recorded as a mock draft's author. */
+  userId: string | null = null,
 ): Sources {
   const empty = emptyTenantData();
   const data = (): TenantData => (tenantId === null ? empty : (world.data[tenantId] ?? empty));
@@ -452,14 +595,7 @@ export function createMockSources(
     routes: { getRoutes: async (ids) => pick(data().routes, ids) },
     rules: { getRules: async (ids) => pick(data().rules, ids) },
     grammars: mockGrammarsSource(data, clock),
-    mappings: {
-      getMappings: async (ids) => pick(data().mappings, ids),
-      getMappingVersions: async (ids) =>
-        pick(
-          data().mappings.flatMap((m) => m.versions),
-          ids,
-        ),
-    },
+    mappings: mockMappingsSource(data, clock, () => userId),
     mappingTests: mockMappingTestsSource(clock),
     codeLists: mockCodeListsSource(data, clock),
     counters: mockCountersSource(data),

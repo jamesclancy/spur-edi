@@ -1,10 +1,15 @@
-import { createHash } from 'node:crypto';
-import { editypeSchema, isSpurError, mappingTestCaseCtxFixtureSchema, newId } from '@spur/domain';
+import { editypeSchema, isSpurError, mappingTestCaseCtxFixtureSchema } from '@spur/domain';
 import { z } from 'zod';
 import type { AuditEntry } from '../audit.ts';
-import { builder, type SpurContext } from '../builder.ts';
+import { builder, hasRole, type SpurContext } from '../builder.ts';
 import type { MappingRec, MappingTestCaseRec, MappingVersionRec } from '../records.ts';
-import { type MappingCaseRun, type MappingTestRun, userOrNull } from '../sources/index.ts';
+import {
+  type MappingCaseRun,
+  type MappingDraftResult,
+  type MappingTestRun,
+  type SourceResult,
+  userOrNull,
+} from '../sources/index.ts';
 import { resolveUploadKey, UPLOAD_TTL_SECONDS, type UploadPurpose } from '../uploads.ts';
 import { User } from './admin.ts';
 import {
@@ -16,18 +21,14 @@ import {
   failed,
   idSchema,
   loadOrThrow,
-  mustGet,
   nameSchema,
+  notFound,
   payloadOf,
   type UserErrorShape,
-  upsert,
   validate,
   vocabEnum,
 } from './common.ts';
 import { ScriptError, ValidationIssue } from './issues.ts';
-
-/** The mapping SDK version stub drafts are saved against (WP-007 defines the SDK). */
-const SDK_VERSION = '0.0.0';
 
 const MappingVersionStatusEnum = vocabEnum('MappingVersionStatus', ['draft', 'published']);
 
@@ -237,20 +238,24 @@ function testUploadKey(
   }
 }
 
+const mappingPayload = (result: MappingDraftResult | SourceResult<MappingRec>) =>
+  'ok' in result
+    ? { mapping: result.ok, errors: ('errors' in result ? result.errors : undefined) ?? [] }
+    : failed('mapping', result.errors);
+const record = (ctx: SpurContext) => (entry: AuditEntry, tx?: unknown) =>
+  ctx.audit.record(entry, { tx });
+
 builder.queryFields((t) => ({
   mappings: t.field({
     type: [Mapping],
     args: { search: t.arg.string() },
-    resolve: (_, { search }, ctx) =>
-      ctx.data.mappings.filter(
-        (m) => !search || `${m.code} ${m.name}`.toLowerCase().includes(search.toLowerCase()),
-      ),
+    resolve: (_, { search }, ctx) => ctx.sources.mappings.list(search || null),
   }),
   mapping: t.field({
     type: Mapping,
     nullable: true,
     args: { id: t.arg.id({ required: true }) },
-    resolve: (_, { id }, ctx) => byId(ctx.data.mappings, id),
+    resolve: (_, { id }, ctx) => ctx.loaders.mapping.load(id),
   }),
 }));
 
@@ -259,65 +264,39 @@ builder.mutationFields((t) => ({
     authScopes: { developer: true },
     type: MappingPayload,
     args: { input: t.arg({ type: MappingDraftInput, required: true }) },
-    resolve: (_, { input }, ctx) => {
+    resolve: async (_, { input }, ctx) => {
       const v = validate(mappingDraftInputSchema, compact(input), ['input']);
       if (!v.ok) return failed('mapping', v.errors);
-      const { mappingId, source, ...rest } = v.value;
-      const existing = mappingId ? mustGet(ctx.data.mappings, mappingId, 'Mapping') : null;
-      const mapping: MappingRec = existing ?? {
-        ...rest,
-        id: newId(ctx.clock),
-        currentVersionId: null,
-        draftVersionId: null,
-        versions: [],
-        testCases: [],
-      };
-      Object.assign(mapping, rest);
-      const draft: MappingVersionRec = {
-        id: mapping.draftVersionId ?? newId(ctx.clock),
-        mappingId: mapping.id,
-        version:
-          Math.max(0, ...mapping.versions.map((x) => x.version)) + (mapping.draftVersionId ? 0 : 1),
-        status: 'draft',
-        source,
-        sdkVersion: SDK_VERSION,
-        sourceHash: createHash('sha256').update(source).digest('hex'),
-        notes: null,
-        createdById: ctx.principal.userId,
-        createdAt: ctx.clock.now().toISOString(),
-      };
-      upsert(mapping.versions, draft);
-      mapping.draftVersionId = draft.id;
-      return done('mapping', upsert(ctx.data.mappings, mapping));
+      return mappingPayload(await ctx.sources.mappings.saveDraft(v.value, record(ctx)));
     },
   }),
   upsertMappingTestCase: t.field({
     authScopes: { developer: true },
     type: MappingTestCasePayload,
     args: { input: t.arg({ type: MappingTestCaseInput, required: true }) },
-    resolve: (_, { input }, ctx) => {
+    resolve: async (_, { input }, ctx) => {
       const v = validate(mappingTestCaseInputSchema, compact(input), ['input']);
       if (!v.ok) return failed('testCase', v.errors);
+      // SPEC-Q-250: `expectedUploadKey: null` on an existing case clears its expected file.
+      const clearExpected = input.expectedUploadKey === null && v.value.id !== undefined;
       const inputFile = testUploadKey(ctx, 'inputUploadKey', v.value.inputUploadKey);
       const expectedFile = testUploadKey(ctx, 'expectedUploadKey', v.value.expectedUploadKey);
       const keyErrors = [inputFile, expectedFile].filter((r): r is UserErrorShape => !('key' in r));
       if (keyErrors.length > 0) return failed('testCase', keyErrors);
-      const mapping = mustGet(ctx.data.mappings, v.value.mappingId, 'Mapping');
-      const existing = v.value.id
-        ? mustGet(mapping.testCases, v.value.id, 'MappingTestCase')
-        : null;
-      // An update without a new upload keeps the case's file (CR-027 mock source).
-      const inputKey = ('key' in inputFile ? inputFile.key : undefined) ?? existing?.inputKey;
-      const expectedKey =
-        ('key' in expectedFile ? expectedFile.key : undefined) ?? existing?.expectedKey;
-      const testCase: MappingTestCaseRec = {
-        id: v.value.id ?? newId(ctx.clock),
-        name: v.value.name,
-        ctxFixture: v.value.ctxFixture ?? {},
-        ...(inputKey === undefined ? {} : { inputKey }),
-        ...(expectedKey === undefined ? {} : { expectedKey }),
-      };
-      return done('testCase', upsert(mapping.testCases, testCase));
+      const { inputUploadKey: _i, expectedUploadKey: _e, ...rest } = v.value;
+      const inputKey = 'key' in inputFile ? inputFile.key : undefined;
+      const expectedKey = 'key' in expectedFile ? expectedFile.key : undefined;
+      const result = await ctx.sources.mappings.upsertTestCase(
+        {
+          ...rest,
+          ...(inputKey === undefined ? {} : { inputKey }),
+          ...(expectedKey === undefined ? {} : { expectedKey }),
+          ...(clearExpected ? { expectedKey: null } : {}),
+        },
+        record(ctx),
+      );
+      if (result === null) throw notFound('Mapping', v.value.mappingId);
+      return 'ok' in result ? done('testCase', result.ok) : failed('testCase', result.errors);
     },
   }),
   testMapping: t.field({
@@ -325,7 +304,7 @@ builder.mutationFields((t) => ({
     type: MappingTestReport,
     args: { mappingId: t.arg.id({ required: true }), draft: t.arg.boolean({ required: true }) },
     resolve: async (_, { mappingId, draft }, ctx) => {
-      const mapping = mustGet(ctx.data.mappings, mappingId, 'Mapping');
+      const mapping = await loadOrThrow(ctx.loaders.mapping, mappingId, 'Mapping');
       const { cases, warnings } = await ctx.sources.mappingTests.run(mapping, draft);
       const passed = cases.filter((c) => c.passed).length;
       // Warnings never change passed or failed (REQ-SCR-011).
@@ -340,8 +319,8 @@ builder.mutationFields((t) => ({
       notes: t.arg.string(),
       overrideReason: t.arg.string(),
     },
-    resolve: (_, { mappingId, notes }, ctx) => {
-      const mapping = mustGet(ctx.data.mappings, mappingId, 'Mapping');
+    resolve: async (_, { mappingId, notes, overrideReason }, ctx) => {
+      const mapping = await loadOrThrow(ctx.loaders.mapping, mappingId, 'Mapping');
       const draft = byId(mapping.versions, mapping.draftVersionId);
       if (draft === null) {
         return failed('mapping', [
@@ -352,11 +331,59 @@ builder.mutationFields((t) => ({
           },
         ]);
       }
-      draft.status = 'published';
-      draft.notes = notes ?? null;
-      mapping.currentVersionId = draft.id;
-      mapping.draftVersionId = null;
-      return done('mapping', mapping);
+      // SPEC-Q-250 point 1: a draft saved with compile errors is never published.
+      if (draft.compiled === false) {
+        return failed('mapping', [
+          {
+            field: ['mappingId'],
+            code: 'MAPPING_ERROR',
+            message: 'The draft does not compile; fix the source and save it again',
+          },
+        ]);
+      }
+      // REQ-SCR-011: publishing runs every case on the draft and is blocked while one fails,
+      // unless an admin overrides with a recorded reason. SPEC-Q-250: the error codes, and an
+      // override with every case passing is ignored. Point 7: a mapping with no test cases
+      // needs the same admin override.
+      const { cases } = await ctx.sources.mappingTests.run(mapping, true);
+      const failedCaseIds = cases.filter((c) => !c.passed).map((c) => c.testCase.id);
+      const reason = overrideReason?.trim() ?? '';
+      const blocked = failedCaseIds.length > 0 || cases.length === 0;
+      if (blocked) {
+        if (reason === '') {
+          return failed('mapping', [
+            {
+              field: ['mappingId'],
+              code: 'TESTS_FAILED',
+              message:
+                cases.length === 0
+                  ? 'The mapping has no test cases; add one, or ask an admin to publish with an override reason'
+                  : `${failedCaseIds.length} of ${cases.length} test cases fail; fix them, or ask an admin to publish with an override reason`,
+            },
+          ]);
+        }
+        if (!hasRole(ctx.principal.role, 'admin')) {
+          return failed('mapping', [
+            {
+              field: ['overrideReason'],
+              code: 'FORBIDDEN',
+              message: 'Only an admin can publish a mapping whose test cases fail or that has none',
+            },
+          ]);
+        }
+      }
+      const result = await ctx.sources.mappings.publish(
+        mappingId,
+        {
+          draftVersionId: draft.id,
+          sourceHash: draft.sourceHash,
+          notes: notes?.trim() || null,
+          override: blocked ? { reason, failedCaseIds } : null,
+        },
+        record(ctx),
+      );
+      if (result === null) throw notFound('Mapping', mappingId);
+      return mappingPayload(result);
     },
   }),
 }));
