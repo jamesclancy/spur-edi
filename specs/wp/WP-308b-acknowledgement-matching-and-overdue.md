@@ -1,5 +1,5 @@
 # WP-308b: Acknowledgement matching and the overdue sweep
-Phase: P3 · Packages: specs/cr (step 1); packages/engine (acks), and after CR approval packages/tracking and the tracking adapters the CR names · Depends on: WP-308, WP-307, WP-317
+Phase: P3 · Packages: specs/cr (step 1); packages/engine (acks), and after CR approval packages/tracking and the tracking adapters the CR names · Depends on: WP-308, WP-308a, WP-307, WP-317
 Requirements: REQ-ACK-003, REQ-ACK-004, REQ-ENG-060..064; section 8 stage 6 "Acknowledge"; section 7 GSI1 (ack match) and GSI2 (ack due); section 16 metric `AckOverdue`
 
 ## Goal
