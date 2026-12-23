@@ -20,7 +20,9 @@
         "length": "error",
         "mandatory": "error",
         "codes": "warn"
-      }
+      },
+      "transactionSetId": "ZZ4",
+      "x12Version": "00401"
     },
     "envelope": {
       "kind": "x12",
@@ -48,8 +50,8 @@
           {
             "group": "TRANSACTION_SET",
             "title": "Transaction set",
-            "description": "One ST..SE transaction set with ST01 ZZ4.",
-            "notes": "Imported from a customer-supplied X12 definition (template version 1, X12 version 00401).",
+            "description": "One ST..SE transaction set.",
+            "notes": "Imported from a customer-supplied X12 definition (template version 1).",
             "min": 1,
             "max": 999999,
             "children": [
@@ -315,8 +317,7 @@
             "min": 3,
             "max": 3,
             "req": true,
-            "example": "ZZ1",
-            "notes": "ZZ1 is the invented id of the demo set."
+            "notes": "The transaction set id; see `syntax.transactionSetId`."
           },
           {
             "id": "ST02",

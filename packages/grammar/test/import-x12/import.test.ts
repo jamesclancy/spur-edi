@@ -82,8 +82,9 @@ describe('WP-114 AC1 valid templates load through grammar.v1.json', () => {
     ]);
     const fg = grammar.structure?.[1] as GroupNode;
     const ts = fg.children[1] as GroupNode;
-    expect(ts.description).toContain('ST01 ZZ5');
-    expect(ts.notes).toContain('X12 version 00501');
+    // CR-028: ST01 and the X12 version now live in syntax, not in this group's documentation.
+    expect(ts.group).toBe('TRANSACTION_SET');
+    expect(grammar.syntax).toMatchObject({ transactionSetId: 'ZZ5', x12Version: '00501' });
   });
 });
 
@@ -448,8 +449,72 @@ describe('WP-114 AC8 envelope records match the x12 sample grammar', () => {
     for (const id of X12_ENVELOPE_SEGMENTS) {
       expect(grammar.records?.[id], id).toEqual(sample.records?.[id]);
     }
-    expect(grammar.syntax).toEqual(sample.syntax);
+    // CR-028: the set id and X12 version are the template's own; the rest equals the sample.
+    const { transactionSetId: _id, x12Version: _version, ...syntax } = grammar.syntax ?? {};
+    const { transactionSetId: _sid, x12Version: _sversion, ...sampleSyntax } = sample.syntax ?? {};
+    expect(syntax).toEqual(sampleSyntax);
     expect(grammar.envelope).toEqual(sample.envelope);
+  });
+});
+
+describe('WP-120 transaction set id and X12 version as grammar data (CR-028)', () => {
+  const sample = parseGrammar(sampleText(), 'yaml');
+  const transactionSet = (grammar: ReturnType<typeof importX12Definition>['grammar']) =>
+    ((grammar.structure ?? [])[1] as GroupNode).children[1] as GroupNode;
+
+  for (const [id, version] of [
+    ['ZZ5', '00501'],
+    ['ZZ7', '00401'],
+  ] as const) {
+    it(`AC3 REQ-GRM-012 CR-028 ST01 ${id} and X12 version ${version} go into syntax`, () => {
+      const t = template((t) => {
+        t.transactionSet = id;
+        t.x12Version = version;
+      });
+      const { grammar } = importX12Definition(t);
+      expect(grammar.syntax?.transactionSetId).toBe(id);
+      expect(grammar.syntax?.x12Version).toBe(version);
+      expect(validateGrammar(structuredClone(grammar))).toEqual(grammar);
+    });
+  }
+
+  for (const { name, template: t } of fixtures('valid-')) {
+    it(`AC3 REQ-GRM-012 CR-028 ${name} carries its template's set id and version in syntax`, () => {
+      const { grammar } = importX12Definition(t);
+      expect(grammar.syntax?.transactionSetId).toBe(t.transactionSet);
+      expect(grammar.syntax?.x12Version).toBe(t.x12Version);
+    });
+  }
+
+  it('AC3 Q-214 the TRANSACTION_SET group documentation no longer names the set id or version', () => {
+    const t = template((t) => {
+      t.transactionSet = 'ZZ7';
+      t.x12Version = '00401';
+    });
+    const ts = transactionSet(importX12Definition(t).grammar);
+    const text = JSON.stringify({ ...ts, children: undefined });
+    expect(text).not.toContain('ZZ7');
+    expect(text).not.toContain('00401');
+    expect(ts.description).toBe('One ST..SE transaction set.');
+    expect(ts.notes).toBe('Imported from a customer-supplied X12 definition (template version 1).');
+  });
+
+  it('AC4 Q-214 the imported ST01 field carries no ZZ1 example or demo-set note', () => {
+    const { grammar } = importX12Definition(template());
+    const st01 = grammar.records?.ST?.fields?.[0] as SimpleField;
+    expect(st01.id).toBe('ST01');
+    expect(st01.example).toBeUndefined();
+    expect(st01.notes).toBe('The transaction set id; see `syntax.transactionSetId`.');
+    expect(JSON.stringify(grammar.records?.ST)).not.toMatch(/ZZ1|demo/i);
+    expect(x12EnvelopeRecords().ST).toEqual(grammar.records?.ST);
+  });
+
+  it('AC4 CR-028 the x12 sample sets both properties for its demo set, its ST01 docs generic', () => {
+    expect(sample.syntax?.transactionSetId).toBe('ZZ1');
+    expect(sample.syntax?.x12Version).toBe('00501');
+    const st01 = sample.records?.ST?.fields?.[0] as SimpleField;
+    expect(st01.example).toBeUndefined();
+    expect(JSON.stringify(sample.records?.ST)).not.toMatch(/ZZ1|demo/i);
   });
 });
 

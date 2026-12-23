@@ -16,12 +16,12 @@ comes from an ASC X12 guide.
   template's `messageType` and `version`, and the template's documentation properties.
 - The syntax `~` segment, `*` element, `:` component and `^` repetition separators (the X12 codec
   reads the real ones from each ISA), decimal mark `.` and strictness `error` for unknown records,
-  lengths and mandatory values, `warn` for codes.
+  lengths and mandatory values, `warn` for codes. `syntax.transactionSetId` is the template's
+  `transactionSet` and `syntax.x12Version` its `x12Version` (CR-028); the X12 reader checks each
+  ST01 against `transactionSetId`, at the `codes` strictness.
 - `envelope: { kind: x12, documentStart: ST, documentEnd: SE }`.
 - The structure `ISA`, a `FUNCTIONAL_GROUP` group (`GS`, a `TRANSACTION_SET` group, `GE`), then
-  `IEA`. The `TRANSACTION_SET` group holds `ST`, the template's structure, then `SE`. Its
-  `description` and `notes` name the template's `transactionSet` and `x12Version`; grammar version 1
-  has no other place for them, so they are documentation only and nothing checks ST01 against them.
+  `IEA`. The `TRANSACTION_SET` group holds `ST`, the template's structure, then `SE`.
 - Records `ISA`, `GS`, `ST`, the template's segments in template order, then `SE`, `GE` and `IEA`.
   The envelope records are Spur's own and equal to those of the x12 sample grammar. Their rules
   match what the X12 codec reads (Q-216): `ISA02` and `ISA04` are optional (blank values read as
