@@ -204,6 +204,8 @@ class QuickJsSession implements ScriptSession {
   private queue: Promise<unknown> = Promise.resolve();
   private closed = false;
   private nextId = 1;
+  /** Workers terminated and not yet exited. */
+  private readonly retiring = new Set<Promise<void>>();
 
   private readonly limits: ScriptLimits;
   private readonly timer: () => number;
@@ -273,8 +275,11 @@ class QuickJsSession implements ScriptSession {
       worker.once('exit', () => {
         workers.live -= 1;
         channel.port1.close();
-        if (this.handle?.worker === worker) this.handle = undefined;
-        this.settleCurrent({ error: new Error('The script worker exited during a run') });
+        // Only the session's own worker ends its run; a retired worker exits on its own time.
+        if (this.handle?.worker === worker) {
+          this.handle = undefined;
+          this.settleCurrent({ error: new Error('The script worker exited during a run') });
+        }
         resolve();
       });
     });
@@ -314,12 +319,9 @@ class QuickJsSession implements ScriptSession {
     if (this.closed) return;
     this.closed = true;
     await this.queue;
-    const handle = this.handle;
-    this.handle = undefined;
-    if (handle !== undefined) {
-      await handle.worker.terminate();
-      await handle.exited;
-    }
+    if (this.handle !== undefined) this.retire(this.handle);
+    // No worker outlives its session: wait for every retired worker to exit.
+    await Promise.all(this.retiring);
   }
 
   /** A worker with no run does not keep the process alive. */
@@ -531,10 +533,10 @@ class QuickJsSession implements ScriptSession {
     let report: RunReport = {};
     if ('report' in result) {
       report = result.report;
-      if (report.hostStackOverflow) await this.discard(handle);
+      if (report.hostStackOverflow) this.retire(handle);
       else this.idle(handle);
     } else {
-      await this.discard(handle);
+      this.retire(handle);
       if ('error' in result) {
         throw new SpurError('INTERNAL', 'The script sandbox failed', { cause: result.error });
       }
@@ -587,17 +589,28 @@ class QuickJsSession implements ScriptSession {
     } else if (checked !== undefined) {
       outcome = checked.outcome;
     } else {
-      await this.discard(handle);
+      this.retire(handle);
       throw new SpurError('INTERNAL', 'The script worker reported no result');
     }
     return this.result(outcome, checked, bridge);
   }
 
-  /** Terminates a worker whose instance can no longer be trusted; the next run starts a new one. */
-  private async discard(handle: WorkerHandle): Promise<void> {
+  /**
+   * Terminates a worker whose instance can no longer be trusted; the next run starts a new one.
+   * The run's result does not wait for the thread to exit (a busy WASM call can take a while to
+   * stop, more so on a loaded machine): the worker is detached at once, so nothing it still sends
+   * reaches the session, and `close` waits for it.
+   */
+  private retire(handle: WorkerHandle): void {
     if (this.handle === handle) this.handle = undefined;
-    await handle.worker.terminate();
-    await handle.exited;
+    const { worker } = handle;
+    worker.removeAllListeners('message');
+    worker.removeAllListeners('error');
+    // A late uncaught error in the retired thread must not become an unhandled 'error' event.
+    worker.on('error', () => {});
+    const exited = worker.terminate().then(() => handle.exited);
+    this.retiring.add(exited);
+    void exited.finally(() => this.retiring.delete(exited));
   }
 
   private result(
