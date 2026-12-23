@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createCodecRegistry, type Node } from '@spur/edi-core';
 import { loadGrammar } from '@spur/grammar';
 import { describe, expect, it } from 'vitest';
@@ -12,7 +13,14 @@ import {
   parseCtxFixture,
   parseDocuments,
 } from '../../src/test-bench/index.ts';
-import { ACME, bytes, ORDERS, SAMPLE_GRAMMARS, THREE_ORDERS_INPUT } from './helpers.ts';
+import {
+  ACME,
+  ALL_SAMPLE_GRAMMARS,
+  bytes,
+  ORDERS,
+  SAMPLE_GRAMMARS,
+  THREE_ORDERS_INPUT,
+} from './helpers.ts';
 
 // WP-205: the fixture schema, document splitting and diff format on their own.
 
@@ -92,6 +100,20 @@ describe('WP-205 parseDocuments', () => {
       'PO-7002',
       'PO-7003',
     ]);
+  });
+
+  it('SPEC-Q-249 AC5 an X12 grammar that models the whole interchange reads it as one document', () => {
+    const demo = loadGrammar(
+      { editype: 'x12', messageType: 'ZZ_DEMO_ORDER' },
+      ALL_SAMPLE_GRAMMARS,
+    ).compiled;
+    const input = readFileSync(
+      new URL('../../../test-fixtures/x12/demo-canonical/input.x12', import.meta.url),
+    );
+    const parsed = parseDocuments(input, demo, { registry });
+    expect(parsed.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    expect(parsed.trees).toHaveLength(1);
+    expect(parsed.trees[0]?.c?.map((n) => n.rec)).toEqual(['ISA', 'FUNCTIONAL_GROUP', 'IEA']);
   });
 
   it('Q-227 AC7 an empty interchange holds no documents', () => {

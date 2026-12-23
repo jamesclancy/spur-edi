@@ -21,7 +21,8 @@
       "!packages/graphql/test/*.graphql",
       "!packages/test-fixtures/*/*/input.*",
       "!packages/test-fixtures/*/*/expected-*",
-      "!docs/benchmarks/codecs.json"
+      "!docs/benchmarks/codecs.json",
+      "!docs/benchmarks/scripts.json"
     ]
   }
 }

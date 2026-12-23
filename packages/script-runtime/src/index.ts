@@ -29,6 +29,7 @@ export {
 export { MINIMAL_PRELUDE } from './sandbox/minimal-prelude.ts';
 export {
   createQuickJsRuntime,
+  HOST_READ_TIMEOUT_MILLIS,
   type QuickJsRuntimeOptions,
   scriptLimitsSchema,
 } from './sandbox/runtime.ts';

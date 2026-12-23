@@ -1,0 +1,33 @@
+{
+  "codeLists": {
+    "buyer_gln": {
+      "columns": ["gln"],
+      "entries": {
+        "ACME Buyer": {
+          "gln": "5412345000013"
+        },
+        "Other Buyer": {
+          "gln": "5412345000020"
+        }
+      }
+    },
+    "item_ean": {
+      "columns": ["ean"],
+      "entries": {
+        "WIDGET-9": {
+          "ean": "4006381333931"
+        },
+        "GADGET-3": {
+          "ean": "4006381333948"
+        },
+        "BOLT-1": {
+          "ean": "4006381333955"
+        }
+      }
+    }
+  },
+  "expect": {
+    "outcome": "fail",
+    "code": "UNKNOWN_ITEM"
+  }
+}
