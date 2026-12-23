@@ -25,7 +25,7 @@ import {
   type UserErrorShape,
 } from '@spur/graphql';
 import type { BlobStore, Clock, ScriptRuntime } from '@spur/ports';
-import { compileMapping } from '@spur/script-runtime';
+import { compileMapping, MAX_SOURCE_BYTES, SDK_VERSION, sourceHash } from '@spur/script-runtime';
 import {
   type MappingTestCaseResult,
   parseCtxFixture,
@@ -35,6 +35,7 @@ import {
 import {
   type ConfigPublisher,
   compileOrRefuse,
+  isUniqueViolation,
   Refused,
   readBlob,
   refusable,
@@ -48,6 +49,8 @@ export const MAPPING_ENTRY_PATH = 'mapping.ts';
 export const TEST_FILE_MAX_BYTES = 10 * 1024 * 1024;
 /** `expected_blob_key` of a case with no expected file; the column is not null (SPEC-Q-250). */
 export const NO_EXPECTED_FILE = '';
+/** Most bytes of case files one test run reads; more is refused (SPEC-Q-250). */
+export const TEST_RUN_MAX_BYTES = 64 * 1024 * 1024;
 
 export interface MappingsDeps {
   db: Database;
@@ -71,6 +74,7 @@ const toVersion = (v: MappingVersionSummary): MappingVersionRec => ({
   notes: v.notes,
   createdById: v.createdBy,
   createdAt: v.createdAt.toISOString(),
+  compiled: v.compiled,
 });
 
 const toCase = (c: MappingTestCaseRow): MappingTestCaseRec => ({
@@ -168,6 +172,20 @@ export function databaseMappingsSource(
     const rows = await mappings.getMany(tx, [id]);
     return rows.length === 0 ? null : ((await load(tx, rows))[0] as MappingRec);
   };
+  /**
+   * The mapping with its row locked until the transaction ends: concurrent saves, case writes
+   * and publishes of one mapping run one at a time, each seeing the last one's result.
+   */
+  const locked = async (tx: TenantTx, id: string) => {
+    const row = await mappings.lock(tx, id);
+    return row === null ? null : ((await load(tx, [row]))[0] as MappingRec);
+  };
+  const changedMeanwhile = () =>
+    refuse(
+      ['mappingId'],
+      'CONFLICT',
+      'The mapping changed while this request ran; reload it and try again',
+    );
 
   /** Copies a staged test file to its final key; the user error when it cannot be read. */
   async function copyTestFile(
@@ -229,12 +247,16 @@ export function databaseMappingsSource(
       const compiled = await compileMapping({
         entry: { path: MAPPING_ENTRY_PATH, source: input.source },
       });
-      // SPEC-Q-250: a draft that does not compile is not stored.
-      if (!compiled.ok) return { errors: compiled.diagnostics.map(compileError) };
-      return refusable(() =>
+      const compileErrors = compiled.ok ? [] : compiled.diagnostics.map(compileError);
+      // SPEC-Q-250 point 1: a draft that does not compile is saved with its source and no
+      // bundle, and its compile errors are returned. A source over the limit is not stored.
+      if (Buffer.byteLength(input.source, 'utf8') > MAX_SOURCE_BYTES) {
+        return { errors: compileErrors };
+      }
+      const result = await refusable(() =>
         inTenant(async (tx) => {
           const tenant = tenantOf(tenantId);
-          const existing = input.mappingId === undefined ? null : await one(tx, input.mappingId);
+          const existing = input.mappingId === undefined ? null : await locked(tx, input.mappingId);
           if (input.mappingId !== undefined && existing === null) {
             refuse(['input', 'mappingId'], 'NOT_FOUND', 'No such mapping');
           }
@@ -251,22 +273,43 @@ export function databaseMappingsSource(
           };
           const id = existing?.id ?? newId(deps.clock);
           if (existing === null) {
-            await mappings.insert(tx, { id, tenantId: tenant, ...fields, currentVersionId: null });
+            try {
+              await mappings.insert(tx, {
+                id,
+                tenantId: tenant,
+                ...fields,
+                currentVersionId: null,
+              });
+            } catch (error) {
+              if (!isUniqueViolation(error)) throw error;
+              refuse(['input', 'code'], 'CONFLICT', 'Another mapping has this code');
+            }
           } else {
             await mappings.update(tx, id, fields);
           }
           const oldDraft = existing?.versions.find((v) => v.id === existing.draftVersionId) ?? null;
-          const write = {
-            source: input.source,
-            compiledJs: compiled.compiledJs,
-            sourceMap: compiled.sourceMap,
-            sdkVersion: compiled.sdkVersion,
-            sourceHash: compiled.sourceHash,
-            createdBy: principal.userId,
-            createdAt: deps.clock.now(),
-          };
+          const write = compiled.ok
+            ? {
+                source: input.source,
+                compiledJs: compiled.compiledJs,
+                sourceMap: compiled.sourceMap,
+                sdkVersion: compiled.sdkVersion,
+                sourceHash: compiled.sourceHash,
+                createdBy: principal.userId,
+                createdAt: deps.clock.now(),
+              }
+            : {
+                source: input.source,
+                compiledJs: null,
+                sourceMap: null,
+                sdkVersion: SDK_VERSION,
+                sourceHash: sourceHash(input.source),
+                createdBy: principal.userId,
+                createdAt: deps.clock.now(),
+              };
           if (oldDraft !== null) {
-            await mappings.updateDraft(tx, oldDraft.id, write);
+            // The row lock makes this hold; a miss would mean a lost save, so it is refused.
+            if (!(await mappings.updateDraft(tx, oldDraft.id, write))) changedMeanwhile();
           } else {
             await mappings.insertVersion(tx, {
               id: newId(deps.clock),
@@ -292,6 +335,9 @@ export function databaseMappingsSource(
           return saved;
         }),
       );
+      return 'ok' in result && compileErrors.length > 0
+        ? { ...result, errors: compileErrors }
+        : result;
     },
 
     async upsertTestCase(input, record) {
@@ -337,7 +383,7 @@ export function databaseMappingsSource(
       const errors: UserErrorShape[] = [];
       for (const file of ['input', 'expected'] as const) {
         const staged = file === 'input' ? input.inputKey : input.expectedKey;
-        if (staged === undefined) continue;
+        if (staged === undefined || staged === null) continue;
         const copied = await copyTestFile(mapping.id, caseId, file, staged);
         if (typeof copied === 'string') keys[file] = copied;
         else errors.push(copied);
@@ -345,10 +391,28 @@ export function databaseMappingsSource(
       if (errors.length > 0) return { errors };
 
       return inTenant(async (tx) => {
+        // Writes to one mapping run one at a time; the case read above must still be there.
+        const current = await locked(tx, mapping.id);
+        if (current === null) return null;
+        if (existing !== null && !current.testCases.some((c) => c.id === existing.id)) {
+          return {
+            errors: [
+              {
+                field: ['input', 'id'],
+                code: 'NOT_FOUND',
+                message: 'No such test case of this mapping',
+              },
+            ],
+          };
+        }
         const row = {
           name: input.name,
           inputBlobKey: keys.input ?? (existing?.inputKey as string),
-          expectedBlobKey: keys.expected ?? existing?.expectedKey ?? NO_EXPECTED_FILE,
+          // SPEC-Q-250: an explicit null clears the expected file.
+          expectedBlobKey:
+            input.expectedKey === null
+              ? NO_EXPECTED_FILE
+              : (keys.expected ?? existing?.expectedKey ?? NO_EXPECTED_FILE),
           // The fixture as the client sent it; the bench applies its defaults at run time.
           ctxFixture: (input.ctxFixture ?? existing?.ctxFixture ?? {}) as Record<string, unknown>,
         };
@@ -377,18 +441,34 @@ export function databaseMappingsSource(
       const tenant = tenantOf(tenantId);
       const result = await refusable(() =>
         inTenant(async (tx) => {
-          const mapping = await one(tx, mappingId);
+          // The lock holds off saves and other publishes until this one commits (REQ-SCR-011:
+          // only the tested draft is published, once).
+          const mapping = await locked(tx, mappingId);
           if (mapping === null) return null;
           const draft = mapping.versions.find((v) => v.id === mapping.draftVersionId);
-          if (draft?.id !== publish.draftVersionId || draft.sourceHash !== publish.sourceHash) {
+          const testedDraftChanged = () =>
             refuse(
               ['mappingId'],
               'CONFLICT',
               'The draft changed while its tests ran; test and publish again',
             );
+          if (draft?.id !== publish.draftVersionId || draft.sourceHash !== publish.sourceHash) {
+            testedDraftChanged();
+          }
+          if ((draft as MappingVersionRec).compiled === false) {
+            refuse(['mappingId'], 'MAPPING_ERROR', 'The draft does not compile');
           }
           const before = mappingImage(mapping, draft as MappingVersionRec);
-          await mappings.publishVersion(tx, publish.draftVersionId, publish.notes);
+          if (
+            !(await mappings.publishVersion(
+              tx,
+              publish.draftVersionId,
+              publish.notes,
+              publish.sourceHash,
+            ))
+          ) {
+            testedDraftChanged();
+          }
           await mappings.setCurrentVersion(tx, mappingId, publish.draftVersionId);
           await compileOrRefuse(deps.publisher, tx, tenant, ['mappingId']);
           const published = (await one(tx, mappingId)) as MappingRec;
@@ -469,10 +549,21 @@ export function databaseMappingTestsSource(
   deps: Pick<MappingsDeps, 'db' | 'mappings' | 'grammars' | 'blobs' | 'runtime'>,
   tenantId: string | null,
 ): MappingTestsSource {
-  const read = async (key: string) => {
-    const bytes = await readBlob(deps.blobs, key, TEST_FILE_MAX_BYTES);
-    if (bytes === null) throw apiError('CONFLICT', 'A test case file is too large to run');
-    return bytes;
+  /** Reads the case files one at a time under one byte budget per run (SPEC-Q-250). */
+  const reader = () => {
+    let total = 0;
+    return async (key: string) => {
+      const bytes = await readBlob(deps.blobs, key, TEST_FILE_MAX_BYTES);
+      if (bytes === null) throw apiError('CONFLICT', 'A test case file is too large to run');
+      total += bytes.byteLength;
+      if (total > TEST_RUN_MAX_BYTES) {
+        throw apiError(
+          'CONFLICT',
+          `The test case files are larger than ${TEST_RUN_MAX_BYTES} bytes together; remove some cases`,
+        );
+      }
+      return bytes;
+    };
   };
   return {
     fileUrl: (key, ttlSeconds) => deps.blobs.presignGet(key, ttlSeconds),
@@ -489,15 +580,17 @@ export function databaseMappingTestsSource(
         grammars: await publishedGrammars(tx, deps.grammars),
       }));
       if (loaded.version === null) throw apiError('CONFLICT', 'The mapping version is gone');
-      const cases = await Promise.all(
-        mapping.testCases.map(async (c) => ({
+      const read = reader();
+      const cases = [];
+      for (const c of mapping.testCases) {
+        cases.push({
           id: c.id,
           name: c.name,
           input: await read(c.inputKey as string),
           expected: c.expectedKey === undefined ? null : await read(c.expectedKey),
           ctxFixture: c.ctxFixture,
-        })),
-      );
+        });
+      }
       const byId = new Map(mapping.testCases.map((c) => [c.id, c]));
       try {
         const report = await runMappingTests({

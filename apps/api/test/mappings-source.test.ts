@@ -12,6 +12,7 @@ import type {
 import { SpurError } from '@spur/domain';
 import { parseGrammar } from '@spur/grammar';
 import type { AuditEntry, MappingRec } from '@spur/graphql';
+import type { ScriptRuntime } from '@spur/ports';
 import { createQuickJsRuntime } from '@spur/script-runtime';
 import { describe, expect, it } from 'vitest';
 import type { ConfigPublisher } from '../src/sources/config-shared.ts';
@@ -56,10 +57,14 @@ function store() {
   const maps: MappingRow[] = [];
   const versions: MappingVersionRow[] = [];
   const cases: MappingTestCaseRow[] = [];
-  const strip = ({ compiledJs: _c, sourceMap: _s, ...v }: MappingVersionRow) => v;
+  const strip = ({ compiledJs, sourceMap: _s, ...v }: MappingVersionRow) => ({
+    ...v,
+    compiled: compiledJs !== null,
+  });
   const repo: MappingsRepository = {
     list: async (_tx, search) => maps.filter((m) => !search || m.code.includes(search)),
     getMany: async (_tx, ids) => maps.filter((m) => ids.includes(m.id)),
+    lock: async (_tx, id) => maps.find((m) => m.id === id) ?? null,
     codeTaken: async (_tx, code, except) => maps.some((m) => m.code === code && m.id !== except),
     insert: async (_tx, row) => {
       maps.push({ ...row });
@@ -81,8 +86,8 @@ function store() {
       if (v !== undefined) Object.assign(v, write);
       return v !== undefined;
     },
-    publishVersion: async (_tx, id, notes) => {
-      const v = versions.find((x) => x.id === id && x.status === 'draft');
+    publishVersion: async (_tx, id, notes, hash) => {
+      const v = versions.find((x) => x.id === id && x.status === 'draft' && x.sourceHash === hash);
       if (v !== undefined) Object.assign(v, { status: 'published', notes });
       return v !== undefined;
     },
@@ -100,7 +105,9 @@ function store() {
 const grammars = (rows: GrammarRow[]): GrammarsRepository =>
   ({ list: async () => rows }) as unknown as GrammarsRepository;
 
-function setup(options: { compileError?: unknown; grammarRows?: GrammarRow[] } = {}) {
+function setup(
+  options: { compileError?: unknown; grammarRows?: GrammarRow[]; runtime?: ScriptRuntime } = {},
+) {
   const s = store();
   const blobs = new MemoryBlobStore({ clock });
   const calls = { compile: 0, publish: 0 };
@@ -120,7 +127,7 @@ function setup(options: { compileError?: unknown; grammarRows?: GrammarRow[] } =
     blobs,
     clock,
     publisher,
-    runtime: createQuickJsRuntime(),
+    runtime: options.runtime ?? createQuickJsRuntime(),
   };
   const audits: AuditEntry[] = [];
   const record = async (entry: AuditEntry) => {
@@ -178,11 +185,40 @@ describe('WP-503 mappings source', () => {
     ]);
   });
 
-  it('REQ-SCR-001 compile errors, an unknown mapping and a taken code store nothing', async () => {
-    const { source, record, maps } = setup();
-    expect(await source.saveDraft(draft({ source: 'export default {' }), record)).toMatchObject({
+  it('Q-250 a draft that does not compile is saved without a bundle and returns its errors', async () => {
+    const { source, record, versions, calls } = setup();
+    const saved = await source.saveDraft(draft({ source: 'export default {' }), record);
+    expect(saved).toMatchObject({
+      ok: { versions: [{ status: 'draft', compiled: false, source: 'export default {' }] },
       errors: [{ field: ['input', 'source', expect.any(String), expect.any(String)] }],
     });
+    expect(versions[0]).toMatchObject({ compiledJs: null, sourceMap: null });
+    const m = ok(saved);
+    const d = m.versions[0] as MappingRec['versions'][number];
+    // Publishing a draft that does not compile is refused.
+    expect(
+      await source.publish(
+        m.id,
+        { draftVersionId: d.id, sourceHash: d.sourceHash, notes: null, override: null },
+        record,
+      ),
+    ).toMatchObject({ errors: [{ code: 'MAPPING_ERROR' }] });
+    expect(calls.publish).toBe(0);
+    // Fixing the source compiles the same draft.
+    const fixed = ok(await source.saveDraft(draft({ mappingId: m.id }), record));
+    expect(fixed.versions).toEqual([expect.objectContaining({ id: d.id, compiled: true })]);
+    // A source over the size limit is not stored at all.
+    const big = await source.saveDraft(
+      draft({ code: 'BIG', source: `${SOURCE}//${'x'.repeat(1024 * 1024)}` }),
+      record,
+    );
+    expect(big).toEqual({
+      errors: [expect.objectContaining({ field: ['input', 'source', '1', '1'] })],
+    });
+  });
+
+  it('REQ-SCR-001 an unknown mapping and a taken code store nothing', async () => {
+    const { source, record, maps } = setup();
     expect(await source.saveDraft(draft({ mappingId: 'nope' }), record)).toMatchObject({
       errors: [{ code: 'NOT_FOUND' }],
     });
@@ -307,6 +343,85 @@ describe('WP-503 mapping test bench source', () => {
     expect(await tests.fileUrl(mapping.testCases[0]?.inputKey as string, 60)).toEqual(
       expect.any(String),
     );
+  });
+
+  it('REQ-SCR-011 one testMapping run opens exactly one sandbox session and closes it once, even when a case throws', async () => {
+    const real = createQuickJsRuntime();
+    const counts = { open: 0, close: 0 };
+    const runtime: ScriptRuntime = {
+      open: async (limits) => {
+        counts.open += 1;
+        const session = await real.open(limits);
+        return {
+          run: (bundle, input, host) => session.run(bundle, input, host),
+          close: async () => {
+            counts.close += 1;
+            await session.close();
+          },
+        };
+      },
+    };
+    const { source, tests, record, stage } = setup({ runtime });
+    const m = ok(await source.saveDraft(draft(), record));
+    for (const name of ['pass', 'differs', 'throws'] as const) {
+      const input = await stage(`${name}-in`, bench(`cases/${name}/input.edi`));
+      const expected =
+        name === 'throws'
+          ? undefined
+          : await stage(`${name}-ex`, bench(`cases/${name}/expected.json`));
+      ok(
+        await source.upsertTestCase(
+          {
+            mappingId: m.id,
+            name,
+            inputKey: input,
+            ...(expected ? { expectedKey: expected } : {}),
+            ctxFixture: { partners: { from: { code: 'ACME' } } },
+          },
+          record,
+        ),
+      );
+    }
+    const mapping = (await source.getMappings([m.id]))[0] as MappingRec;
+    const run = await tests.run(mapping, true);
+    expect(run.cases.find((c) => c.testCase.name === 'throws')?.error).not.toBeNull();
+    expect(counts).toEqual({ open: 1, close: 1 });
+  });
+
+  it('Q-250 expectedKey null clears the expected file of a case', async () => {
+    const { source, record, stage } = setup();
+    const m = ok(await source.saveDraft(draft(), record));
+    const input = await stage('in', bench('cases/pass/input.edi'));
+    const expected = await stage('ex', bench('cases/pass/expected.json'));
+    const c = ok(
+      await source.upsertTestCase(
+        { mappingId: m.id, name: 'a', inputKey: input, expectedKey: expected },
+        record,
+      ),
+    );
+    expect(c.expectedKey).toEqual(expect.any(String));
+    const cleared = ok(
+      await source.upsertTestCase(
+        { id: c.id, mappingId: m.id, name: 'a', expectedKey: null },
+        record,
+      ),
+    );
+    expect(cleared.expectedKey).toBeUndefined();
+    expect(cleared.inputKey).toBe(c.inputKey);
+  });
+
+  it('Q-250 a run whose case files exceed the byte budget is refused', async () => {
+    const { source, tests, record, stage } = setup();
+    const m = ok(await source.saveDraft(draft(), record));
+    const big = await stage('big', new Uint8Array(10 * 1024 * 1024));
+    for (let i = 0; i < 7; i += 1) {
+      ok(await source.upsertTestCase({ mappingId: m.id, name: `c${i}`, inputKey: big }, record));
+    }
+    const mapping = (await source.getMappings([m.id]))[0] as MappingRec;
+    await expect(tests.run(mapping, true)).rejects.toMatchObject({
+      extensions: { code: 'CONFLICT' },
+      message: expect.stringContaining('together'),
+    });
   });
 
   it('REQ-SCR-011 a missing grammar fails every case; a missing version is a CONFLICT', async () => {

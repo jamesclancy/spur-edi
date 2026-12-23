@@ -1,9 +1,12 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { SEED_IDS, withTenant } from '@spur/db';
+import { createGrammarsRepository, createMappingsRepository, SEED_IDS, withTenant } from '@spur/db';
 import { mapping, translationRule } from '@spur/db/schema';
+import { createQuickJsRuntime } from '@spur/script-runtime';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { configPublisher } from '../src/sources/config-shared.ts';
+import { databaseMappingsSource } from '../src/sources/mappings.ts';
 import {
   type ConfigEnv,
   codes,
@@ -134,28 +137,67 @@ const mappingCount = async (code: string) =>
   Number((await rows(T.acme, sql`select count(*) as n from mapping where code = ${code}`))[0]?.n);
 
 describe('AC5 REQ-SCR-001 REQ-SEC-007 saveMappingDraft compiles the source', () => {
-  it('REQ-SCR-001 a disallowed import returns a user error at its line and column and stores nothing', async () => {
-    const input = draftInput(`import { readFileSync } from 'node:fs';\n${SOURCE}`);
+  /** The stored draft of a mapping: whether it has a bundle, and its source. */
+  const storedDraft = async (mappingId: string) =>
+    (
+      await rows(
+        T.acme,
+        sql`select compiled_js is not null as compiled, source_map is not null as mapped, source from mapping_version where mapping_id = ${mappingId} and status = 'draft'`,
+      )
+    )[0];
+
+  it('REQ-SCR-001 Q-250 a disallowed import returns a user error at its line and column and saves the draft without a bundle', async () => {
+    const source = `import { readFileSync } from 'node:fs';\n${SOURCE}`;
+    const input = draftInput(source);
     const payload = await save(input);
-    expect(payload.mapping).toBeNull();
     expect(payload.errors).toEqual([
       expect.objectContaining({
         field: ['input', 'source', '1', expect.any(String)],
         code: 'MAPPING_ERROR',
       }),
     ]);
-    expect(await mappingCount(input.code)).toBe(0);
+    expect(payload.mapping?.draft).toMatchObject({ version: 1, status: 'DRAFT', source });
+    expect(await storedDraft(payload.mapping?.id as string)).toEqual({
+      compiled: false,
+      mapped: false,
+      source,
+    });
   });
 
-  it('REQ-SCR-001 a syntax error returns a user error with its line and column', async () => {
-    const input = draftInput('export default {\n  map(inn, ctx) {\n    return (\n  },\n};\n');
-    const payload = await save(input);
-    expect(payload.mapping).toBeNull();
+  it('REQ-SCR-001 Q-250 a syntax error returns a user error with its line and column; the source is kept', async () => {
+    const source = 'export default {\n  map(inn, ctx) {\n    return (\n  },\n};\n';
+    const payload = await save(draftInput(source));
     const [error] = payload.errors;
     expect(error?.field?.slice(0, 2)).toEqual(['input', 'source']);
     expect(Number(error?.field?.[2])).toBeGreaterThanOrEqual(3);
     expect(Number(error?.field?.[3])).toBeGreaterThan(0);
-    expect(await mappingCount(input.code)).toBe(0);
+    expect(await storedDraft(payload.mapping?.id as string)).toMatchObject({
+      compiled: false,
+      source,
+    });
+  });
+
+  it('Q-250 testMapping and publishMapping refuse a draft that does not compile', async () => {
+    const payload = await save(draftInput('export default {'));
+    const id = payload.mapping?.id as string;
+    await addCase(id, 'pass');
+    const test = await gql(ctx.yoga, TEST, await as('developer'), { mappingId: id, draft: true });
+    expect(test.body.errors).toBeUndefined();
+    // Q-250 point 5: the compile error is each case's error.
+    expect(test.body.data.testMapping).toMatchObject({
+      passed: 0,
+      failed: 1,
+      cases: [{ passed: false, error: { code: 'MAPPING_ERROR', file: 'mapping.ts' } }],
+    });
+    const pub = await gql(ctx.yoga, PUBLISH, await as('admin'), {
+      mappingId: id,
+      overrideReason: 'ship it',
+    });
+    expect(pub.body.data.publishMapping).toMatchObject({
+      mapping: null,
+      errors: [{ field: ['mappingId'], code: 'MAPPING_ERROR' }],
+    });
+    expect(await auditCount(T.acme, 'publishMapping', id)).toBe(0);
   });
 
   it('REQ-SEC-007 a source over 1 MB is refused and stores no compiled bundle', async () => {
@@ -489,5 +531,232 @@ describe('WP-503 test case files and fixtures', () => {
       sql`select input_blob_key from mapping_test_case where id = ${caseIds.pass}`,
     );
     expect(after?.input_blob_key).toBe(row?.input_blob_key);
+  });
+});
+
+describe('Q-250 point 7 a mapping with no test cases', () => {
+  it('Q-250 publishing a mapping with no test cases needs an admin override reason', async () => {
+    const { id } = await mappingWith([]);
+    const plain = await gql(ctx.yoga, PUBLISH, await as('admin'), { mappingId: id });
+    expect(plain.body.data.publishMapping).toMatchObject({
+      mapping: null,
+      errors: [{ field: ['mappingId'], code: 'TESTS_FAILED' }],
+    });
+    const dev = await gql(ctx.yoga, PUBLISH, await as('developer'), {
+      mappingId: id,
+      overrideReason: 'no cases yet',
+    });
+    expect(dev.body.data.publishMapping).toMatchObject({
+      mapping: null,
+      errors: [{ field: ['overrideReason'], code: 'FORBIDDEN' }],
+    });
+    const admin = await gql(ctx.yoga, PUBLISH, await as('admin'), {
+      mappingId: id,
+      overrideReason: 'cases follow in the next release',
+    });
+    expect(admin.body.data.publishMapping.errors).toEqual([]);
+    expect(admin.body.data.publishMapping.mapping.currentVersion).toMatchObject({ version: 1 });
+    expect((await lastAudit(T.acme, 'publishMapping', id)).after).toMatchObject({
+      overrideReason: 'cases follow in the next release',
+      failedCaseIds: [],
+    });
+  });
+});
+
+describe('Q-250 point 2 clearing an expected file', () => {
+  it('Q-250 expectedUploadKey: null on an existing case clears its expected file', async () => {
+    const { id, caseIds } = await mappingWith(['pass']);
+    const r = await gql(ctx.yoga, CASE, await as('developer'), {
+      input: { id: caseIds.pass, mappingId: id, name: 'pass', expectedUploadKey: null },
+    });
+    expect(r.body.data.upsertMappingTestCase.errors).toEqual([]);
+    const [row] = await rows(
+      T.acme,
+      sql`select input_blob_key, expected_blob_key from mapping_test_case where id = ${caseIds.pass}`,
+    );
+    expect(row?.expected_blob_key).toBe('');
+    expect(row?.input_blob_key).toMatch(/\/input\//);
+    const urls = await gql(
+      ctx.yoga,
+      `query ($id: ID!) { mapping(id: $id) { testCases { expectedDownloadUrl } } }`,
+      await as('developer'),
+      { id },
+    );
+    expect(urls.body.data.mapping.testCases[0].expectedDownloadUrl).toBeNull();
+  });
+});
+
+describe('CR-027 usage warnings over GraphQL', () => {
+  it('REQ-SCR-011 CR-027 a required output field the mapping never sets is a WARNING with path and fieldAddr', async () => {
+    // The bench mapping without the header's order number (`usage: required` in acme_order_v1).
+    const source = SOURCE.replace('orderNumber: po,', '');
+    expect(source).not.toBe(SOURCE);
+    const saved = await save(draftInput(source));
+    expect(saved.errors).toEqual([]);
+    await addCase(saved.mapping?.id as string, 'pass');
+    const r = await gql(ctx.yoga, TEST, await as('developer'), {
+      mappingId: saved.mapping?.id,
+      draft: true,
+    });
+    expect(r.body.errors).toBeUndefined();
+    expect(r.body.data.testMapping.warnings).toContainEqual({
+      code: 'USAGE_REQUIRED_NOT_SET',
+      severity: 'WARNING',
+      path: expect.any(String),
+      fieldAddr: expect.stringContaining('orderNumber'),
+    });
+  });
+});
+
+describe('REQ-SCR-011 concurrent writes to one mapping', () => {
+  /** The real mapping source over the integration database, with a hook in its repository. */
+  function directSource() {
+    const repo = createMappingsRepository();
+    const hook: { afterLoad: (() => Promise<void>) | null } = { afterLoad: null };
+    const mappings: typeof repo = {
+      ...repo,
+      versionsOf: async (tx, ids) => {
+        const found = await repo.versionsOf(tx, ids);
+        const run = hook.afterLoad;
+        hook.afterLoad = null;
+        if (run !== null) await run();
+        return found;
+      },
+    };
+    const clock = { now: () => new Date() };
+    const source = databaseMappingsSource(
+      {
+        db: ctx.app.db,
+        mappings,
+        grammars: createGrammarsRepository(),
+        blobs: ctx.blobs,
+        clock,
+        publisher: configPublisher({ db: ctx.app.db, snapshots: ctx.snapshots, clock }),
+        runtime: createQuickJsRuntime(),
+      },
+      { tenantId: T.acme, userId: U.developer },
+    );
+    const audits: string[] = [];
+    const record = async (entry: { action: string }) => {
+      audits.push(entry.action);
+    };
+    return { source, hook, audits, record };
+  }
+
+  const sourceInput = (code: string, mappingId: string, source: string) => ({
+    mappingId,
+    code,
+    name: 'Orders',
+    fromEditype: 'edifact' as const,
+    fromMessageType: 'ORDERS_D96A',
+    toEditype: 'json' as const,
+    toMessageType: 'acme_order_v1',
+    source,
+  });
+
+  async function testedDraft() {
+    const { id } = await mappingWith(['pass']);
+    const [m] = await rows(T.acme, sql`select code from mapping where id = ${id}`);
+    const [d] = await rows(
+      T.acme,
+      sql`select id, source_hash from mapping_version where mapping_id = ${id} and status = 'draft'`,
+    );
+    return {
+      id,
+      code: String(m?.code),
+      draftVersionId: String(d?.id),
+      sourceHash: String(d?.source_hash),
+    };
+  }
+
+  it('REQ-SCR-011 a save that lands between test and publish is never published untested, and is not lost', async () => {
+    const { source, hook, record } = directSource();
+    const tested = await testedDraft();
+    const changed = `${SOURCE}\n// changed after the tests ran\n`;
+    let save: Promise<unknown> = Promise.resolve();
+    // Inside publish, after it read the mapping: a save starts in another transaction.
+    hook.afterLoad = async () => {
+      save = source.saveDraft(sourceInput(tested.code, tested.id, changed), record);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    };
+    const published = await source.publish(
+      tested.id,
+      {
+        draftVersionId: tested.draftVersionId,
+        sourceHash: tested.sourceHash,
+        notes: null,
+        override: null,
+      },
+      record,
+    );
+    const saved = (await save) as { ok?: { draftVersionId: string | null } };
+    const [pub] = await rows(
+      T.acme,
+      sql`select source_hash from mapping_version where mapping_id = ${tested.id} and status = 'published'`,
+    );
+    if (published !== null && 'ok' in published) {
+      // Published first: exactly the tested source; the save then made a new draft.
+      expect(pub?.source_hash).toBe(tested.sourceHash);
+    } else {
+      expect(published).toMatchObject({ errors: [{ code: 'CONFLICT' }] });
+      expect(pub).toBeUndefined();
+    }
+    expect(saved.ok?.draftVersionId).toEqual(expect.any(String));
+    const [draft] = await rows(
+      T.acme,
+      sql`select source from mapping_version where mapping_id = ${tested.id} and status = 'draft'`,
+    );
+    expect(draft?.source).toBe(changed);
+  });
+
+  it('REQ-SCR-011 two concurrent publishes of one draft: one succeeds, one audit event, one snapshot', async () => {
+    const { source, audits, record } = directSource();
+    const tested = await testedDraft();
+    const before = await snapshotVersion(T.acme);
+    const publish = () =>
+      source.publish(
+        tested.id,
+        {
+          draftVersionId: tested.draftVersionId,
+          sourceHash: tested.sourceHash,
+          notes: null,
+          override: null,
+        },
+        record,
+      );
+    const results = await Promise.all([publish(), publish()]);
+    expect(results.filter((r) => r !== null && 'ok' in r)).toHaveLength(1);
+    expect(results.filter((r) => r !== null && !('ok' in r))).toEqual([
+      { errors: [expect.objectContaining({ code: 'CONFLICT' })] },
+    ]);
+    expect(audits.filter((a) => a === 'publishMapping')).toHaveLength(1);
+    expect(await snapshotVersion(T.acme)).toBe(before + 1);
+  });
+
+  it('REQ-SCR-011 two concurrent saves of a mapping with no draft make one draft', async () => {
+    const { source, record } = directSource();
+    const tested = await testedDraft();
+    const first = await source.publish(
+      tested.id,
+      {
+        draftVersionId: tested.draftVersionId,
+        sourceHash: tested.sourceHash,
+        notes: null,
+        override: null,
+      },
+      record,
+    );
+    expect(first).toMatchObject({ ok: { draftVersionId: null } });
+    const results = await Promise.all([
+      source.saveDraft(sourceInput(tested.code, tested.id, `${SOURCE}\n// a\n`), record),
+      source.saveDraft(sourceInput(tested.code, tested.id, `${SOURCE}\n// b\n`), record),
+    ]);
+    for (const r of results)
+      expect(r).toMatchObject({ ok: { draftVersionId: expect.any(String) } });
+    const drafts = await rows(
+      T.acme,
+      sql`select version from mapping_version where mapping_id = ${tested.id} and status = 'draft'`,
+    );
+    expect(drafts).toEqual([{ version: 2 }]);
   });
 });
