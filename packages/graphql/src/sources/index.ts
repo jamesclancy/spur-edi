@@ -113,9 +113,9 @@ export interface MappingTestCaseWrite {
   id?: string;
   mappingId: string;
   name: string;
-  /** Checked staging keys; absent keeps the case's file. */
+  /** Checked staging keys; absent keeps the case's file, null clears the expected file. */
   inputKey?: string;
-  expectedKey?: string;
+  expectedKey?: string | null;
   ctxFixture?: unknown;
 }
 
@@ -129,6 +129,13 @@ export interface MappingPublish {
   override: { reason: string; failedCaseIds: string[] } | null;
 }
 
+/**
+ * A saved draft, with the compile errors of a draft saved that does not compile (SPEC-Q-250);
+ * or user errors and nothing saved.
+ */
+export type MappingDraftResult =
+  { ok: MappingRec; errors?: UserErrorShape[] } | { errors: UserErrorShape[] };
+
 /** Mappings (WP-503): versions and test cases come with each mapping. */
 export interface MappingsSource {
   getMappings(ids: readonly string[]): Promise<(MappingRec | null)[]>;
@@ -138,7 +145,7 @@ export interface MappingsSource {
    * Creates the mapping or updates it, and creates or replaces its single draft version, which
    * compiles (REQ-SCR-001); compile errors are user errors and nothing is stored.
    */
-  saveDraft(input: MappingDraftWrite, record: RecordAudit): Promise<SourceResult<MappingRec>>;
+  saveDraft(input: MappingDraftWrite, record: RecordAudit): Promise<MappingDraftResult>;
   /** Null when the mapping is not visible. */
   upsertTestCase(
     input: MappingTestCaseWrite,

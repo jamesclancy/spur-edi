@@ -455,7 +455,9 @@ function mockMappingsSource(
       }
       // An update without a new upload keeps the case's file (CR-027 mock source).
       const inputKey = input.inputKey ?? existing?.inputKey;
-      const expectedKey = input.expectedKey ?? existing?.expectedKey;
+      // SPEC-Q-250: an explicit null clears the expected file.
+      const expectedKey =
+        input.expectedKey === null ? undefined : (input.expectedKey ?? existing?.expectedKey);
       const testCase: MappingTestCaseRec = {
         id: existing?.id ?? newId(clock),
         name: input.name,
@@ -493,7 +495,13 @@ function mockMappingsSource(
           'publishMapping',
           mapping.id,
           before,
-          mappingImage(mapping, draft, override === null ? {} : { override }),
+          mappingImage(
+            mapping,
+            draft,
+            override === null
+              ? {}
+              : { overrideReason: override.reason, failedCaseIds: override.failedCaseIds },
+          ),
         ),
       );
       return { ok: mapping };

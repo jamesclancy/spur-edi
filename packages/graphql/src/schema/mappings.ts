@@ -5,6 +5,7 @@ import { builder, hasRole, type SpurContext } from '../builder.ts';
 import type { MappingRec, MappingTestCaseRec, MappingVersionRec } from '../records.ts';
 import {
   type MappingCaseRun,
+  type MappingDraftResult,
   type MappingTestRun,
   type SourceResult,
   userOrNull,
@@ -237,8 +238,10 @@ function testUploadKey(
   }
 }
 
-const mappingPayload = (result: SourceResult<MappingRec>) =>
-  'ok' in result ? done('mapping', result.ok) : failed('mapping', result.errors);
+const mappingPayload = (result: MappingDraftResult | SourceResult<MappingRec>) =>
+  'ok' in result
+    ? { mapping: result.ok, errors: ('errors' in result ? result.errors : undefined) ?? [] }
+    : failed('mapping', result.errors);
 const record = (ctx: SpurContext) => (entry: AuditEntry, tx?: unknown) =>
   ctx.audit.record(entry, { tx });
 
@@ -274,6 +277,8 @@ builder.mutationFields((t) => ({
     resolve: async (_, { input }, ctx) => {
       const v = validate(mappingTestCaseInputSchema, compact(input), ['input']);
       if (!v.ok) return failed('testCase', v.errors);
+      // SPEC-Q-250: `expectedUploadKey: null` on an existing case clears its expected file.
+      const clearExpected = input.expectedUploadKey === null && v.value.id !== undefined;
       const inputFile = testUploadKey(ctx, 'inputUploadKey', v.value.inputUploadKey);
       const expectedFile = testUploadKey(ctx, 'expectedUploadKey', v.value.expectedUploadKey);
       const keyErrors = [inputFile, expectedFile].filter((r): r is UserErrorShape => !('key' in r));
@@ -286,6 +291,7 @@ builder.mutationFields((t) => ({
           ...rest,
           ...(inputKey === undefined ? {} : { inputKey }),
           ...(expectedKey === undefined ? {} : { expectedKey }),
+          ...(clearExpected ? { expectedKey: null } : {}),
         },
         record(ctx),
       );
@@ -325,19 +331,34 @@ builder.mutationFields((t) => ({
           },
         ]);
       }
+      // SPEC-Q-250 point 1: a draft saved with compile errors is never published.
+      if (draft.compiled === false) {
+        return failed('mapping', [
+          {
+            field: ['mappingId'],
+            code: 'MAPPING_ERROR',
+            message: 'The draft does not compile; fix the source and save it again',
+          },
+        ]);
+      }
       // REQ-SCR-011: publishing runs every case on the draft and is blocked while one fails,
       // unless an admin overrides with a recorded reason. SPEC-Q-250: the error codes, and an
-      // override with every case passing is ignored.
+      // override with every case passing is ignored. Point 7: a mapping with no test cases
+      // needs the same admin override.
       const { cases } = await ctx.sources.mappingTests.run(mapping, true);
       const failedCaseIds = cases.filter((c) => !c.passed).map((c) => c.testCase.id);
       const reason = overrideReason?.trim() ?? '';
-      if (failedCaseIds.length > 0) {
+      const blocked = failedCaseIds.length > 0 || cases.length === 0;
+      if (blocked) {
         if (reason === '') {
           return failed('mapping', [
             {
               field: ['mappingId'],
               code: 'TESTS_FAILED',
-              message: `${failedCaseIds.length} of ${cases.length} test cases fail; fix them, or ask an admin to publish with an override reason`,
+              message:
+                cases.length === 0
+                  ? 'The mapping has no test cases; add one, or ask an admin to publish with an override reason'
+                  : `${failedCaseIds.length} of ${cases.length} test cases fail; fix them, or ask an admin to publish with an override reason`,
             },
           ]);
         }
@@ -346,7 +367,7 @@ builder.mutationFields((t) => ({
             {
               field: ['overrideReason'],
               code: 'FORBIDDEN',
-              message: 'Only an admin can publish a mapping whose test cases fail',
+              message: 'Only an admin can publish a mapping whose test cases fail or that has none',
             },
           ]);
         }
@@ -357,7 +378,7 @@ builder.mutationFields((t) => ({
           draftVersionId: draft.id,
           sourceHash: draft.sourceHash,
           notes: notes?.trim() || null,
-          override: failedCaseIds.length > 0 ? { reason, failedCaseIds } : null,
+          override: blocked ? { reason, failedCaseIds } : null,
         },
         record(ctx),
       );
