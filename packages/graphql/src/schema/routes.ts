@@ -1,18 +1,17 @@
 import {
   editypeSchema,
   mergePolicySchema,
-  newId,
   routeSettingsSchema,
   unknownPartnerPolicySchema,
 } from '@spur/domain';
 import { z } from 'zod';
+import { recordAudit } from '../audit.ts';
 import { builder } from '../builder.ts';
 import type { RouteInboundRec, RouteOutboundRec, RouteRec } from '../records.ts';
-import { loadOrNull } from '../sources/index.ts';
+import { loadOrNull, type SourceResult } from '../sources/index.ts';
 import { Channel } from './channels.ts';
 import {
   codeSchema,
-  compact,
   done,
   EditypeEnum,
   failed,
@@ -20,8 +19,8 @@ import {
   loadOrThrow,
   mustGet,
   nameSchema,
+  optional,
   payloadOf,
-  upsert,
   validate,
   vocabEnum,
 } from './common.ts';
@@ -148,13 +147,15 @@ const RouteInput = builder.inputType('RouteInput', {
 const nullableId = idSchema.nullish().transform((v) => v ?? null);
 const nullable = <T extends z.ZodType>(s: T) => s.nullish().transform((v) => v ?? null);
 
+// SPEC-Q-268: a left-out (or null) `active` or `settings` keeps the stored value; the legs are
+// always replaced, and a null leg field means "none".
 const routeInputSchema = z.object({
-  id: idSchema.optional(),
+  id: optional(idSchema),
   code: codeSchema,
   name: nameSchema,
   mode: z.enum(['translate', 'passthrough']),
-  active: z.boolean().optional(),
-  settings: routeSettingsSchema.optional(),
+  active: optional(z.boolean()),
+  settings: optional(routeSettingsSchema),
   inbound: z.array(
     z.object({
       channelId: idSchema,
@@ -182,6 +183,8 @@ const routeInputSchema = z.object({
 });
 
 const RoutePayload = payloadOf('RoutePayload', 'route', Route);
+const routePayload = (r: SourceResult<RouteRec>) =>
+  'ok' in r ? done('route', r.ok) : failed('route', r.errors);
 
 interface DryRunOutputShape {
   editype: RouteOutboundRec['editype'] & string;
@@ -223,7 +226,7 @@ const DryRunResult = builder
   });
 
 builder.queryFields((t) => ({
-  routes: t.field({ type: [Route], resolve: (_, __, ctx) => ctx.data.routes }),
+  routes: t.field({ type: [Route], resolve: (_, __, ctx) => ctx.sources.routes.list() }),
 }));
 
 builder.mutationFields((t) => ({
@@ -231,23 +234,10 @@ builder.mutationFields((t) => ({
     authScopes: { developer: true },
     type: RoutePayload,
     args: { input: t.arg({ type: RouteInput, required: true }) },
-    resolve: (_, { input }, ctx) => {
-      const v = validate(routeInputSchema, compact(input), ['input']);
+    resolve: async (_, { input }, ctx) => {
+      const v = validate(routeInputSchema, input, ['input']);
       if (!v.ok) return failed('route', v.errors);
-      const { id, inbound, outbound, ...rest } = v.value;
-      const existing = id ? mustGet(ctx.data.routes, id, 'Route') : null;
-      for (const leg of [...inbound, ...outbound])
-        mustGet(ctx.data.channels, leg.channelId, 'Channel');
-      const route: RouteRec = {
-        active: true,
-        settings: {},
-        ...existing,
-        ...rest,
-        id: existing?.id ?? newId(ctx.clock),
-        inbound: inbound.map((leg) => ({ ...leg, id: newId(ctx.clock) })),
-        outbound: outbound.map((leg) => ({ ...leg, id: newId(ctx.clock) })),
-      };
-      return done('route', upsert(ctx.data.routes, route));
+      return routePayload(await ctx.sources.routes.upsert(v.value, recordAudit(ctx)));
     },
   }),
   dryRunRoute: t.field({

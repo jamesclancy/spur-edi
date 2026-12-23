@@ -20,6 +20,7 @@
     "@spur/db": "workspace:*",
     "@spur/domain": "workspace:*",
     "@spur/edi-core": "workspace:*",
+    "@spur/engine": "workspace:*",
     "@spur/grammar": "workspace:*",
     "@spur/graphql": "workspace:*",
     "@spur/ports": "workspace:*",

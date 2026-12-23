@@ -32,6 +32,7 @@ import {
   readBundleArchive,
 } from '@spur/graphql';
 import type { BlobStore, Clock, ConfigSnapshots, TrackingStore } from '@spur/ports';
+import { compiledRules, tieErrors } from './config-shared.ts';
 
 export interface BundlesDeps {
   db: Database;
@@ -51,7 +52,10 @@ export interface BundlesDeps {
 /** What an import does to the stores besides reading them. */
 export interface ConfigImporter {
   apply: typeof applyConfigImport;
-  /** Compiles the tenant's configuration as `tx` sees it; throws CONFIG_INVALID. */
+  /**
+   * Compiles the tenant's configuration as `tx` sees it; throws CONFIG_INVALID. The real one
+   * returns the compiled configuration, whose rules the ambiguity check reads (Q-262).
+   */
   compile(tx: TenantTx, tenantId: string): Promise<unknown>;
   /** Publishes the tenant's next config snapshot (WP-012). */
   publish(tenantId: string): Promise<unknown>;
@@ -96,6 +100,15 @@ interface ImportDiff {
 
 /** Thrown to roll back the preview's trial apply. */
 class TrialRollback extends Error {}
+
+/** Thrown when the imported configuration would make two active rules tie (Q-262). */
+class ImportTie extends Error {}
+
+/** A bundle fault as the API returns it. */
+const asInvalid = (error: unknown): ImportInvalid | null => {
+  if (error instanceof ImportTie) return { invalid: error.message, code: 'AMBIGUOUS_TRANSLATION' };
+  return isBundleFault(error) ? { invalid: error.message } : null;
+};
 
 /** Catalogue codes that mean the bundle, not the server, is at fault. */
 // SPEC-Q-217 (point 5): bundle faults become `{ invalid }` (BAD_USER_INPUT at preview, a
@@ -197,7 +210,8 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
           return { diffHash, changes };
         });
       } catch (error) {
-        if (isBundleFault(error)) return { invalid: error.message };
+        const invalid = asInvalid(error);
+        if (invalid !== null) return invalid;
         throw error;
       }
     },
@@ -236,7 +250,8 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
         if ('stale' in outcome) return outcome;
         applied = outcome.applied;
       } catch (error) {
-        if (isBundleFault(error)) return { invalid: error.message };
+        const invalid = asInvalid(error);
+        if (invalid !== null) return invalid;
         throw error;
       }
       // WP-502 rule: one snapshot per mutation, after it commits.
@@ -309,7 +324,10 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
       now,
       newId: () => newId(deps.clock),
     });
-    await importer.compile(tx, tenant());
+    const compiled = compiledRules(await importer.compile(tx, tenant()));
+    // Q-262: an import that would make two active rules tie is refused like any bad bundle.
+    const ties = compiled === undefined ? [] : tieErrors(compiled, ['uploadKey']);
+    if (ties.length > 0) throw new ImportTie(ties.map((t) => t.message).join('; '));
     return written.map((w) => ({
       change: byKey.get(`${w.type}/${w.code}`) as ConfigChangeRec,
       entityId: w.entityId,

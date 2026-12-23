@@ -11,10 +11,16 @@ import type {
 // Audit entries of the grammar and code list mutations (REQ-API-008), shared by the mock and
 // Postgres sources so both record the same images.
 
-/** The audit entry of a partner, group, envelope profile or channel change: whole records. */
+/** The audit entry of a partner, group, profile, channel, route or rule change: whole records. */
 export function recordChangeAudit<T extends { id: string }>(
   action: string,
-  entityType: 'partner' | 'partner_group' | 'envelope_profile' | 'channel',
+  entityType:
+    | 'partner'
+    | 'partner_group'
+    | 'envelope_profile'
+    | 'channel'
+    | 'route'
+    | 'translation_rule',
   before: T | null,
   after: T | null,
 ): AuditEntry {

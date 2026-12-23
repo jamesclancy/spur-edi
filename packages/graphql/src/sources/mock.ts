@@ -36,6 +36,8 @@ import type {
   MockCodeListRec,
   PartnerGroupRec,
   PartnerRec,
+  RouteRec,
+  RuleRec,
   RunRec,
   TenantData,
   World,
@@ -52,8 +54,13 @@ import type {
   MappingsSource,
   MappingTestsSource,
   PartnersSource,
+  ResolveTranslationArgs,
+  RoutesSource,
+  RulesSource,
   SourceResult,
   Sources,
+  TranslationCandidateShape,
+  TranslationResolutionShape,
   UploadsSource,
 } from './index.ts';
 
@@ -659,6 +666,141 @@ function mockChannelsSource(data: () => TenantData, clock: ClockLike): ChannelsS
   };
 }
 
+/** Routes of the mock world: referenced channels are checked, codes are not. */
+function mockRoutesSource(data: () => TenantData, clock: ClockLike): RoutesSource {
+  return {
+    getRoutes: async (ids) => pick(data().routes, ids),
+    list: async () => [...data().routes],
+    async upsert({ id, inbound, outbound, ...rest }, record) {
+      const existing = data().routes.find((r) => r.id === id) ?? null;
+      if (id !== undefined && existing === null) return missing(['input', 'id'], 'route');
+      const legs = [
+        ...inbound.map((l, i) => ['inbound', i, l.channelId] as const),
+        ...outbound.map((l, i) => ['outbound', i, l.channelId] as const),
+      ];
+      for (const [side, at, channelId] of legs) {
+        if (!data().channels.some((c) => c.id === channelId)) {
+          return missing(['input', side, String(at), 'channelId'], 'channel');
+        }
+      }
+      const route: RouteRec = {
+        active: true,
+        settings: {},
+        ...existing,
+        ...defined(rest),
+        id: existing?.id ?? newId(clock),
+        inbound: inbound.map((leg) => ({ ...leg, id: newId(clock) })),
+        outbound: outbound.map((leg) => ({ ...leg, id: newId(clock) })),
+      };
+      upsert(data().routes, route);
+      await record(recordChangeAudit('upsertRoute', 'route', existing, route));
+      return { ok: route };
+    },
+  };
+}
+
+/** The filters that decide when a rule fires; equal filters and priority tie. */
+const RULE_KEYS = [
+  'fromEditype',
+  'fromMessageType',
+  'alt',
+  'fromPartnerId',
+  'toPartnerId',
+  'fromGroupId',
+  'toGroupId',
+] as const;
+
+/** Section 12 specificity score: 8 sender, 4 receiver, 2 sender group, 1 receiver group. */
+export function mockResolveTranslation(
+  data: TenantData,
+  input: ResolveTranslationArgs,
+): TranslationResolutionShape {
+  const inGroup = (groupId: string, partnerId: string | null | undefined) =>
+    partnerId != null &&
+    (data.partnerGroups.find((g) => g.id === groupId)?.memberIds.includes(partnerId) ?? false);
+  const candidates: TranslationCandidateShape[] = [];
+  for (const rule of data.rules) {
+    if (!rule.active || rule.fromEditype !== input.fromEditype) continue;
+    if (rule.fromMessageType !== input.fromMessageType || rule.alt !== (input.alt ?? '')) continue;
+    if (rule.fromPartnerId !== null && rule.fromPartnerId !== input.fromPartnerId) continue;
+    if (rule.toPartnerId !== null && rule.toPartnerId !== input.toPartnerId) continue;
+    if (rule.fromGroupId !== null && !inGroup(rule.fromGroupId, input.fromPartnerId)) continue;
+    if (rule.toGroupId !== null && !inGroup(rule.toGroupId, input.toPartnerId)) continue;
+    const score =
+      (rule.fromPartnerId ? 8 : 0) +
+      (rule.toPartnerId ? 4 : 0) +
+      (rule.fromGroupId ? 2 : 0) +
+      (rule.toGroupId ? 1 : 0);
+    candidates.push({ rule, score });
+  }
+  candidates.sort((a, b) => b.score - a.score || b.rule.priority - a.rule.priority);
+  const best = candidates[0];
+  return best
+    ? { rule: best.rule, score: best.score, candidates, errorCode: null }
+    : { rule: null, score: null, candidates, errorCode: 'NO_TRANSLATION' };
+}
+
+/** Rules of the mock world: a tie is two active rules with the same filters and priority. */
+function mockRulesSource(data: () => TenantData, clock: ClockLike): RulesSource {
+  return {
+    getRules: async (ids) => pick(data().rules, ids),
+    list: async (f) =>
+      data().rules.filter(
+        (r) =>
+          (f.fromEditype == null || r.fromEditype === f.fromEditype) &&
+          (f.fromMessageType == null || r.fromMessageType === f.fromMessageType) &&
+          (f.mappingId == null || r.mappingId === f.mappingId) &&
+          (f.partnerId == null || [r.fromPartnerId, r.toPartnerId].includes(f.partnerId)) &&
+          (f.active == null || r.active === f.active),
+      ),
+    async upsert({ id, ...rest }, record) {
+      const existing = data().rules.find((r) => r.id === id) ?? null;
+      if (id !== undefined && existing === null) {
+        return missing(['input', 'id'], 'translation rule');
+      }
+      if (!data().mappings.some((m) => m.id === rest.mappingId)) {
+        return missing(['input', 'mappingId'], 'mapping');
+      }
+      const rule: RuleRec = {
+        alt: '',
+        fromPartnerId: null,
+        fromGroupId: null,
+        toPartnerId: null,
+        toGroupId: null,
+        pinnedVersionId: null,
+        priority: 0,
+        active: true,
+        ...existing,
+        ...defined(rest),
+        id: existing?.id ?? newId(clock),
+      };
+      const tie = data().rules.find(
+        (r) =>
+          r.id !== rule.id &&
+          r.active &&
+          rule.active &&
+          r.priority === rule.priority &&
+          RULE_KEYS.every((k) => r[k] === rule[k]),
+      );
+      if (tie) {
+        return {
+          errors: [
+            {
+              field: ['input', 'priority'],
+              code: 'AMBIGUOUS_TRANSLATION',
+              message: `Rule ${tie.id} matches the same inputs with the same priority`,
+            },
+          ],
+        };
+      }
+      upsert(data().rules, rule);
+      await record(recordChangeAudit('upsertTranslationRule', 'translation_rule', existing, rule));
+      return { ok: rule };
+    },
+    resolve: async (input) => mockResolveTranslation(data(), input),
+  };
+}
+
 /** Code lists of the mock world; a CSV import only marks the list changed. */
 function mockCodeListsSource(data: () => TenantData, clock: ClockLike): CodeListsSource {
   const find = (id: string) => data().codeLists.find((l) => l.id === id) ?? null;
@@ -733,8 +875,8 @@ export function createMockSources(
     },
     partners: mockPartnersSource(data, clock),
     channels: mockChannelsSource(data, clock),
-    routes: { getRoutes: async (ids) => pick(data().routes, ids) },
-    rules: { getRules: async (ids) => pick(data().rules, ids) },
+    routes: mockRoutesSource(data, clock),
+    rules: mockRulesSource(data, clock),
     grammars: mockGrammarsSource(data, clock),
     mappings: mockMappingsSource(data, clock, () => userId),
     mappingTests: mockMappingTestsSource(clock),
