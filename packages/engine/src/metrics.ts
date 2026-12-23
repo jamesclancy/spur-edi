@@ -1,0 +1,56 @@
+import type { Clock } from '@spur/ports';
+
+export const METRIC_NAMESPACE = 'Spur';
+
+/** The section 16 metrics and their CloudWatch units. */
+export const METRIC_UNITS = {
+  FilesReceived: 'Count',
+  DocumentsParsed: 'Count',
+  DocumentsTranslated: 'Count',
+  FilesSent: 'Count',
+  Errors: 'Count',
+  AckOverdue: 'Count',
+  StageDurationMs: 'Milliseconds',
+  MappingDurationMs: 'Milliseconds',
+  QueueAgeSeconds: 'Seconds',
+  ChannelPollFailures: 'Count',
+  IndexLagSeconds: 'Seconds',
+  WriteUnitsPerDocument: 'Count',
+} as const;
+export type MetricName = keyof typeof METRIC_UNITS;
+
+export type MetricsSink = (line: string) => void;
+
+export interface Metrics {
+  /** Emits one value. Keep dimensions low in cardinality: never an artifact or run id. */
+  emit(name: MetricName, value: number, dimensions?: Record<string, string>): void;
+}
+
+/** Writes CloudWatch embedded metric format lines; `base` dimensions go on every metric. */
+export function createMetrics(
+  sink: MetricsSink,
+  clock: Clock,
+  base: Record<string, string> = {},
+): Metrics {
+  return {
+    emit(name, value, extra = {}) {
+      const dimensions = { ...base, ...extra };
+      sink(
+        JSON.stringify({
+          _aws: {
+            Timestamp: clock.now().getTime(),
+            CloudWatchMetrics: [
+              {
+                Namespace: METRIC_NAMESPACE,
+                Dimensions: [Object.keys(dimensions)],
+                Metrics: [{ Name: name, Unit: METRIC_UNITS[name] }],
+              },
+            ],
+          },
+          ...dimensions,
+          [name]: value,
+        }),
+      );
+    },
+  };
+}
