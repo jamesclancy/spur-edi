@@ -333,12 +333,6 @@ describe('mapping errors', () => {
       details: { ...MAPPING, output: 0, messageType: 'nope' },
     });
   });
-
-  it('REQ-ENG-030 chained documents are refused until WP-305b, not dropped', async () => {
-    const world = await bodyWorld(`ctx.chain(order(po));`);
-    const { documents } = await translate(world, orders('1'));
-    expect(documents[0]).toMatchObject({ status: 'error', error: { code: 'MAPPING_ERROR' } });
-  });
 });
 
 describe('translation rules', () => {

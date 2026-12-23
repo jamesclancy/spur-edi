@@ -3,13 +3,14 @@ import type { Node } from '@spur/edi-core';
 import type {
   ArtifactError,
   CompiledMappingBundle,
+  NewArtifact,
+  ScriptHost,
   ScriptInput,
   ScriptLimits,
   ScriptOutcome,
   ScriptPartnerInfo,
   ScriptResult,
   ScriptSession,
-  SideEffects,
 } from '@spur/ports';
 import { createScriptHost, LIB_PREFIX } from '@spur/script-runtime';
 import { toArtifactError } from '../handler.ts';
@@ -24,6 +25,7 @@ import type {
   RecordRef,
   StepOutcome,
 } from '../parse/stage.ts';
+import { ChainEffects, type ChainStep, chainDetails } from './chain.ts';
 import { JobReads } from './reads.ts';
 import { type SnapshotIndex, SnapshotIndexes } from './snapshot.ts';
 
@@ -54,7 +56,8 @@ export interface TranslateOptions {
 
 /**
  * Translate (REQ-ENG-030..038): runs each parsed document through the mapping its rule names. The
- * outputs are records of the job's chunk object and outbound `document` artifacts.
+ * outputs are records of the job's chunk object and outbound `document` artifacts. A document a
+ * mapping chains runs through another mapping in the same pass and is not stored itself.
  */
 export function createTranslateStep(options: TranslateOptions = {}): ProcessStep {
   const indexes = new SnapshotIndexes();
@@ -63,10 +66,28 @@ export function createTranslateStep(options: TranslateOptions = {}): ProcessStep
 
 type Settle = (ref: RecordRef) => StepOutcome;
 
+/** An input document while its mapping, and the mappings it chains to, run. */
+interface Translation {
+  readonly document: ParsedDocument;
+  readonly index: SnapshotIndex;
+  readonly effects: ChainEffects;
+  readonly outputs: OutboundDocument[];
+  /** Documents of all runs so far, against `maxOutputDocuments`. */
+  documents: number;
+  /** Reason of the first `ctx.skip`. */
+  skipped?: string;
+  /** What the input's own mapping says about the input. */
+  own?: Pick<NewArtifact, 'mappingVersionId' | 'businessRef'>;
+}
+
+/** The documents a step chained, or how the whole input document failed. */
+type StepResult = ChainStep[] | Settle;
+
 class TranslateStep implements DocumentStep {
   readonly #context: ProcessContext;
   readonly #indexes: SnapshotIndexes;
   readonly #limits: ScriptLimits;
+  readonly #readTimeoutMillis: number;
   readonly #reads: JobReads;
   #session: ScriptSession | undefined;
   #translated = 0;
@@ -75,19 +96,35 @@ class TranslateStep implements DocumentStep {
     this.#context = context;
     this.#indexes = indexes;
     this.#limits = options.limits ?? DEFAULT_LIMITS;
-    this.#reads = new JobReads(
-      context.stage.adapters.tracking,
-      options.readTimeoutMillis ?? READ_TIMEOUT_MILLIS,
-    );
+    this.#readTimeoutMillis = options.readTimeoutMillis ?? READ_TIMEOUT_MILLIS;
+    this.#reads = new JobReads(context.stage.adapters.tracking, this.#readTimeoutMillis);
   }
 
   async run(document: ParsedDocument, outbound: OutboundDocument[]): Promise<Settle> {
     // Passthrough routes skip translation (section 8 stage 2).
     if (document.inbound.route.mode === 'passthrough') return () => ({});
-    const { adapters, config, clock, metrics, log } = this.#context.stage;
+    const { adapters, config } = this.#context.stage;
     const index = this.#indexes.get(adapters.configSnapshots, config);
-    const bundle = findBundle(document, index);
-    if ('error' in bundle) return fail(document, () => bundle.error);
+    const effects = new ChainEffects(this.#reads, this.#readTimeoutMillis);
+    const translation: Translation = { document, index, effects, outputs: [], documents: 0 };
+    const { editype, messageType } = document.grammar.grammar;
+    // Depth first, so that outputs keep the order in which the mappings made them.
+    const steps: ChainStep[] = [
+      { document: { editype, messageType, tree: document.tree }, path: [] },
+    ];
+    for (let step = steps.pop(); step !== undefined; step = steps.pop()) {
+      const chained = await this.#runStep(translation, step);
+      if (!Array.isArray(chained)) return chained;
+      steps.push(...chained.reverse());
+    }
+    return this.#finish(translation, outbound);
+  }
+
+  async #runStep(translation: Translation, step: ChainStep): Promise<StepResult> {
+    const { document, index } = translation;
+    const { adapters, clock, metrics, log } = this.#context.stage;
+    const bundle = findBundle(document, step, index);
+    if ('error' in bundle) return fail(document, () => bundle.error, step.chainedBy);
 
     this.#session ??= await adapters.scripts.open(this.#limits);
     const startedAt = clock.now().getTime();
@@ -95,16 +132,16 @@ class TranslateStep implements DocumentStep {
     try {
       result = await this.#session.run(
         { ...bundle, kind: 'mapping' },
-        scriptInput(document, index),
-        this.#host(document),
+        scriptInput(document, step, index),
+        this.#host(translation),
       );
     } catch (error) {
       log.warn('translate.run_failed', errorFields(error));
-      return this.#runFailed(document, bundle, error);
+      return this.#runFailed(document, step, bundle, error);
     } finally {
       metrics.emit('MappingDurationMs', clock.now().getTime() - startedAt);
     }
-    return this.#settle(document, bundle, index, result, outbound);
+    return this.#take(translation, step, bundle, result);
   }
 
   async close(): Promise<void> {
@@ -113,17 +150,18 @@ class TranslateStep implements DocumentStep {
     await this.#session?.close();
   }
 
-  #host({ artifact }: ParsedDocument) {
+  #host({ document, effects }: Translation): ScriptHost {
     const { stage, file } = this.#context;
-    return createScriptHost({
+    const host = createScriptHost({
       tenantId: stage.job.tenantId,
-      artifactId: artifact.id,
+      artifactId: document.artifact.id,
       config: stage.config,
-      tracking: this.#reads,
+      tracking: effects.reads,
       // SPEC-Q-270: the time the file was received. A re-run must give the same bytes (Q-257).
       clock: { now: () => new Date(file.createdAt) },
       logger: stage.log,
     });
+    return effects.host(host);
   }
 
   /**
@@ -131,7 +169,12 @@ class TranslateStep implements DocumentStep {
    * a retryable error fails the job, so the queue delivers it again; on the last attempt only this
    * document ends in `error`.
    */
-  #runFailed(document: ParsedDocument, bundle: CompiledMappingBundle, cause: unknown): Settle {
+  #runFailed(
+    document: ParsedDocument,
+    step: ChainStep,
+    bundle: CompiledMappingBundle,
+    cause: unknown,
+  ): Settle {
     const error = isSpurError(cause)
       ? cause
       : new SpurError('INTERNAL', 'The mapping run failed', { cause });
@@ -141,72 +184,103 @@ class TranslateStep implements DocumentStep {
       };
     }
     const failure = toArtifactError(error);
-    const details = { ...failure.details, ...mappingDetails(bundle) };
+    const details = { ...failure.details, ...mappingDetails(bundle, step) };
     return fail(document, () => ({ ...failure, details }), bundle);
   }
 
-  #settle(
-    document: ParsedDocument,
+  /** Adds what one run made to the translation. */
+  #take(
+    translation: Translation,
+    step: ChainStep,
     bundle: CompiledMappingBundle,
-    index: SnapshotIndex,
     result: ScriptResult,
-    outbound: OutboundDocument[],
-  ): Settle {
-    const { artifact } = document;
-    const { outcome, sideEffects } = result;
-    const { mappingVersionId } = bundle;
+  ): StepResult {
+    const { document, effects } = translation;
+    const { outcome } = result;
+    const businessRef = clip(result.businessRef);
+    const isInput = step.path.length === 0;
+    if (isInput) {
+      translation.own = {
+        mappingVersionId: bundle.mappingVersionId,
+        ...(businessRef === undefined ? {} : { businessRef }),
+      };
+    }
     if (outcome.kind === 'skip') {
-      const reason = clip(outcome.reason) || 'Skipped by the mapping';
-      return () => ({
-        document: { mappingVersionId },
-        childResults: [{ artifactId: artifact.id, stage: 'parsed', status: 'discarded', reason }],
-      });
+      // SPEC-Q-277: a skip drops this document and its side effects, not the rest of the chain.
+      translation.skipped ??= clip(outcome.reason) || 'Skipped by the mapping';
+      if (!isInput) {
+        const { artifact } = document;
+        const { log } = this.#context.stage;
+        const at = { ...mappingDetails(bundle, step), artifactId: artifact.id };
+        log.info('translate.chained_document_skipped', at);
+      }
+      return [];
     }
     if (outcome.kind !== 'ok') {
-      const error = outcomeError(outcome, bundle);
+      const error = outcomeError(outcome, bundle, step);
       return fail(document, () => error, bundle);
     }
-    if (result.chained.length > 0) {
-      // Until WP-305b: dropping the chained documents would lose data without a trace.
-      return fail(
-        document,
-        () => ({
-          code: 'MAPPING_ERROR',
-          message: 'ctx.chain is not supported yet',
-          details: mappingDetails(bundle),
-        }),
-        bundle,
+
+    const overLimit = (message: string, details: Record<string, unknown>): Settle => {
+      const all = { ...mappingDetails(bundle, step), ...details };
+      return fail(document, () => ({ code: 'MAPPING_LIMIT', message, details: all }), bundle);
+    };
+    // The runtime counts one run (Q-246). SPEC-Q-277: the budget is that of the input document, so
+    // that a chain cannot multiply it at every hop.
+    translation.documents += result.outputs.length + result.emitted.length + result.chained.length;
+    const limit = this.#limits.maxOutputDocuments;
+    if (translation.documents > limit) {
+      return overLimit(
+        `The mapping and those it is chained with made more than ${limit} documents (limit maxOutputDocuments)`,
+        { limit },
+      );
+    }
+    effects.add(result.sideEffects);
+    // SPEC-Q-271: refused here, so that the commit cannot fail the whole file over one document.
+    const { items } = effects;
+    if (items > MAX_SIDE_EFFECT_ITEMS) {
+      return overLimit(
+        `The mapping's counters and state writes need ${items} items; one document can commit ${MAX_SIDE_EFFECT_ITEMS}`,
+        { items, limit: MAX_SIDE_EFFECT_ITEMS },
       );
     }
 
-    // SPEC-Q-271: refused here, so that the commit cannot fail the whole file over one document.
-    const items = sideEffectItems(sideEffects);
-    if (items > MAX_SIDE_EFFECT_ITEMS) {
-      const error: ArtifactError = {
-        code: 'MAPPING_LIMIT',
-        message: `The mapping's counters and state writes need ${items} items; one document can commit ${MAX_SIDE_EFFECT_ITEMS}`,
-        details: { ...mappingDetails(bundle), items, limit: MAX_SIDE_EFFECT_ITEMS },
-      };
-      return fail(document, () => error, bundle);
-    }
+    // SPEC-Q-277: without a reference of its own, a chained run has that of the run before it.
+    const reference = businessRef ?? step.businessRef;
+    const failure = this.#addOutputs(translation, step, bundle, result, reference);
+    if (failure !== undefined) return fail(document, failure, bundle);
+    // SPEC-Q-277: a chained document is not checked against its grammar; the final outputs are.
+    return result.chained.map((chained, at) => ({
+      document: chained,
+      path: [...step.path, at],
+      chainedBy: bundle,
+      businessRef: reference,
+    }));
+  }
 
-    const outputs = this.#outputs(document, bundle, index, result);
-    if (!Array.isArray(outputs)) return fail(document, outputs, bundle);
+  /** Every run of the document succeeded or was skipped. */
+  #finish(translation: Translation, outbound: OutboundDocument[]): Settle {
+    const { document, effects, outputs, own, skipped } = translation;
+    const { artifact } = document;
+    if (skipped !== undefined && outputs.length === 0) {
+      return () => ({
+        document: { mappingVersionId: own?.mappingVersionId },
+        childResults: [
+          { artifactId: artifact.id, stage: 'parsed', status: 'discarded', reason: skipped },
+        ],
+      });
+    }
     // An output that does not fit the object fails the file: later trees would not fit either.
     const stored = outputs.map(({ artifact: output, tree }) => ({
       output,
       record: this.#context.cdx.append('output', output.id, tree),
     }));
     outbound.push(...outputs);
+    const sideEffects = effects.all;
     this.#reads.add(sideEffects);
     this.#translated += 1;
-    const businessRef = clip(result.businessRef);
     return (ref) => ({
-      document: {
-        status: 'ok',
-        mappingVersionId,
-        ...(businessRef === undefined ? {} : { businessRef }),
-      },
+      document: { status: 'ok', ...own },
       ...(stored.length > 0 && {
         children: [
           {
@@ -215,24 +289,25 @@ class TranslateStep implements DocumentStep {
           },
         ],
       }),
-      ...(sideEffects.counters.length + sideEffects.state.length > 0 && {
+      ...(effects.items > 0 && {
         sideEffects: [{ artifactId: artifact.id, effects: sideEffects }],
       }),
     });
   }
 
-  /** The outbound documents of a run, or the error of the first that is not valid. */
-  #outputs(
-    { artifact, inbound }: ParsedDocument,
+  /** Adds the outbound documents of a run. Returns the error of the first that is not valid. */
+  #addOutputs(
+    { document: input, index, outputs }: Translation,
+    step: ChainStep,
     bundle: CompiledMappingBundle,
-    index: SnapshotIndex,
     result: ScriptResult,
-  ): OutboundDocument[] | (() => ArtifactError) {
+    reference: string | undefined,
+  ): (() => ArtifactError) | undefined {
+    const { artifact, inbound } = input;
     const { issues, validateFields } = this.#context;
-    const outputs: OutboundDocument[] = [];
     for (const [at, document] of [...result.outputs, ...result.emitted].entries()) {
       const { editype, messageType, toPartner } = document;
-      const details = { ...mappingDetails(bundle), output: at };
+      const details = { ...mappingDetails(bundle, step), output: at };
       let toPartnerId = artifact.fromPartnerId;
       if (toPartner !== undefined) {
         toPartnerId = index.partnersByCode.get(toPartner)?.id;
@@ -255,12 +330,12 @@ class TranslateStep implements DocumentStep {
       }
       if (error !== undefined) return issues.add(artifact.id, error);
 
-      const businessRef = clip(document.businessRef ?? result.businessRef);
+      const businessRef = clip(document.businessRef ?? reference);
       outputs.push({
         tree,
         grammar,
         artifact: {
-          id: childId(artifact.id, 'translated', at),
+          id: childId(artifact.id, 'translated', outputs.length),
           kind: 'document',
           direction: 'out',
           stage: 'translated',
@@ -276,35 +351,39 @@ class TranslateStep implements DocumentStep {
         },
       });
     }
-    return outputs;
+    return undefined;
   }
 }
 
-/** One item per state key and per counter call, and one per counter. */
-const sideEffectItems = ({ counters, state }: SideEffects): number =>
-  state.length + counters.length + new Set(counters.map((c) => c.key)).size;
-
 /** The mapping version the document's rule names, or why there is none. */
 function findBundle(
-  { artifact, grammar }: ParsedDocument,
+  { artifact }: ParsedDocument,
+  step: ChainStep,
   index: SnapshotIndex,
 ): CompiledMappingBundle | { error: ArtifactError } {
-  const { editype, messageType } = grammar.grammar;
+  const { editype, messageType, alt } = step.document;
   const { fromPartnerId, toPartnerId } = artifact;
   const found = index.resolve({
     fromEditype: editype,
     fromMessageType: messageType,
+    ...(alt === undefined ? {} : { alt }),
     ...(fromPartnerId === undefined ? {} : { fromPartnerId }),
     ...(toPartnerId === undefined ? {} : { toPartnerId }),
   });
-  const details = { editype, messageType };
+  const what = step.path.length === 0 ? 'document' : 'chained document';
+  const details = {
+    editype,
+    messageType,
+    ...(alt === undefined ? {} : { alt: clip(alt) }),
+    ...chainDetails(step),
+  };
   if (found.errorCode === 'NO_TRANSLATION') {
-    const message = 'No translation rule matches the document';
+    const message = `No translation rule matches the ${what}`;
     return { error: { code: found.errorCode, message, details } };
   }
   if (found.errorCode === 'AMBIGUOUS_TRANSLATION') {
     const ruleIds = found.candidates.slice(0, 2).map((c) => c.rule.id);
-    const message = 'Two translation rules match the document equally well';
+    const message = `Two translation rules match the ${what} equally well`;
     return { error: { code: found.errorCode, message, details: { ...details, ruleIds } } };
   }
   const { id: ruleId, mappingId, mappingVersionId } = found.rule;
@@ -314,14 +393,17 @@ function findBundle(
     error: {
       code: 'CONFIG_INVALID',
       message: 'The translation rule names a mapping version that is not in the snapshot',
-      details: { ruleId, mappingId, versionId: mappingVersionId },
+      details: { ruleId, mappingId, versionId: mappingVersionId, ...chainDetails(step) },
     },
   };
 }
 
-function scriptInput(document: ParsedDocument, index: SnapshotIndex): ScriptInput {
-  const { artifact, grammar, inbound, identifiers, tree } = document;
-  const { editype, messageType } = grammar.grammar;
+function scriptInput(
+  { artifact, inbound, identifiers }: ParsedDocument,
+  { document, path }: ChainStep,
+  index: SnapshotIndex,
+): ScriptInput {
+  const { editype, messageType, tree } = document;
   return {
     artifactId: artifact.id,
     document: { editype, messageType, tree },
@@ -337,9 +419,10 @@ function scriptInput(document: ParsedDocument, index: SnapshotIndex): ScriptInpu
         ...identifiers,
       },
     },
-    chainDepth: 0,
-    // The id is a UUIDv5 of the file, so a re-run draws the same numbers (REQ-SCR-009).
-    randomSeed: artifact.id,
+    chainDepth: path.length,
+    // The id is a UUIDv5 of the file, so a re-run draws the same numbers (REQ-SCR-009). The path
+    // gives every run of a chain its own.
+    randomSeed: [artifact.id, ...path].join('/'),
   };
 }
 
@@ -363,17 +446,22 @@ function fail(
   });
 }
 
-/** Q-139: which mapping failed. */
-const mappingDetails = ({ mappingId, mappingVersionId }: CompiledMappingBundle) => ({
+/** Q-139: which mapping failed, and where in the chain. */
+const mappingDetails = (
+  { mappingId, mappingVersionId }: CompiledMappingBundle,
+  step: ChainStep,
+) => ({
   mappingId,
   versionId: mappingVersionId,
+  ...chainDetails(step),
 });
 
 function outcomeError(
   outcome: Extract<ScriptOutcome, { kind: 'fail' | 'error' }>,
   bundle: CompiledMappingBundle,
+  step: ChainStep,
 ): ArtifactError {
-  const details = mappingDetails(bundle);
+  const details = mappingDetails(bundle, step);
   const message = clip(outcome.message);
   if (outcome.kind === 'fail') {
     return { code: 'MAPPING_FAILED', message, tenantCode: clip(outcome.tenantCode), details };

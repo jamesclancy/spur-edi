@@ -73,4 +73,4 @@ export class JobReads implements ScriptReads {
   }
 }
 
-const stateId = (namespace: string, key: string): string => JSON.stringify([namespace, key]);
+export const stateId = (namespace: string, key: string): string => JSON.stringify([namespace, key]);
