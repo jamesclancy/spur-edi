@@ -14,7 +14,7 @@ import { z } from 'zod';
 import { SCRIPT_FILENAME } from '../abi.ts';
 import { bootstrapSource, randomState, SEAL_SOURCE } from './bootstrap.ts';
 import { type BridgeValue, REJECTED, RunBridge } from './bridge.ts';
-import { parseWorkerMessage } from './messages.ts';
+import { parseTrackedReads, parseWorkerMessage } from './messages.ts';
 import {
   type BridgeFunction,
   type HopReply,
@@ -27,6 +27,7 @@ import {
   type WireValue,
   type WorkerConfig,
 } from './protocol.ts';
+import { readRecorder } from './reads.ts';
 import {
   type CheckedResult,
   checkPreludeResult,
@@ -480,6 +481,7 @@ class QuickJsSession implements ScriptSession {
       readOnly: bundle.kind === 'hook',
       timer: this.timer,
     });
+    const recorder = readRecorder(host);
     const inputJson = JSON.stringify({
       document: input.document,
       context: input.context,
@@ -489,6 +491,7 @@ class QuickJsSession implements ScriptSession {
         maxChainDepth: this.limits.maxChainDepth,
       },
       kind: bundle.kind,
+      ...(recorder === undefined ? {} : { trackReads: true }),
     });
     const message: HostMessage = {
       type: 'run',
@@ -561,6 +564,8 @@ class QuickJsSession implements ScriptSession {
       if ('outcome' in parsed) checked = parsed;
       else invalid = parsed;
     }
+    // WP-205 part 2: the reads reach the test bench whatever the outcome; never the result.
+    if (recorder !== undefined && checked !== undefined) recorder(parseTrackedReads(checked.reads));
 
     let outcome: ScriptResult['outcome'];
     if (report.hostStackOverflow || report.stackBreach) {

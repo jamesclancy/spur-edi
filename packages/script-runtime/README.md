@@ -241,7 +241,8 @@ and the input as JSON text:
 
 ```ts
 { document: ScriptDocument, context: ScriptContextData, chainDepth: number,
-  limits: { maxOutputDocuments: number, maxChainDepth: number }, kind: 'mapping' | 'hook' }
+  limits: { maxOutputDocuments: number, maxChainDepth: number }, kind: 'mapping' | 'hook',
+  trackReads?: true }
 ```
 
 It returns JSON text of
@@ -250,3 +251,10 @@ outputs, emitted, chained, businessRef? }`, with documents shaped like `ScriptOu
 `ScriptChainedDocument`. Anything else it throws is an uncaught error; set `code` to
 `FIELD_MISSING` or `MAPPING_LIMIT` for those outcomes. The host re-checks every limit and every
 tree, so a prelude may stop early but never has to be trusted.
+
+`trackReads` is set only for a host the test bench marked with `trackReads(host, recorder)`
+(`src/sandbox/reads.ts`, WP-205 part 2). The prelude then adds `reads: { reads: [path, field][],
+incomplete?: true }`: the input fields the mapping read, by structure path and field address
+without repeats, at most 4,096 of them. The host checks the list with `parseTrackedReads`
+(`src/sandbox/messages.ts`) and hands it to the recorder; it never reaches `ScriptResult`, and a
+missing or invalid list is dropped, never an error. Translate runs do not track reads.

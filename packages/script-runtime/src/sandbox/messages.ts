@@ -1,3 +1,4 @@
+import { MAX_READ_FIELD, MAX_READ_PATH, MAX_TRACKED_READS } from '@spur/mapping-sdk/runtime';
 import { z } from 'zod';
 import {
   BRIDGE_FUNCTIONS,
@@ -52,4 +53,27 @@ const workerMessage = z.discriminatedUnion('type', [
 export function parseWorkerMessage(value: unknown): WorkerMessage | undefined {
   const parsed = workerMessage.safeParse(value);
   return parsed.success ? (parsed.data as WorkerMessage) : undefined;
+}
+
+// WP-205 part 2: the reads a run records when the test bench asks for them ride in the prelude's
+// JSON result. Their bounds are the SDK runtime's own; a list past them is dropped, never an
+// error, so read tracking cannot change a run's outcome.
+const trackedReads = z.strictObject({
+  reads: z
+    .array(z.tuple([z.string().max(MAX_READ_PATH), z.string().min(1).max(MAX_READ_FIELD)]))
+    .max(MAX_TRACKED_READS),
+  incomplete: z.literal(true).optional(),
+});
+
+/** Tracked reads as the bench receives them; `complete` is false when any read was dropped. */
+export interface ReadReport {
+  reads: Array<[path: string, field: string]>;
+  complete: boolean;
+}
+
+/** The run's tracked reads, or an empty incomplete report when they are missing or invalid. */
+export function parseTrackedReads(value: unknown): ReadReport {
+  const parsed = trackedReads.safeParse(value);
+  if (!parsed.success) return { reads: [], complete: false };
+  return { reads: parsed.data.reads, complete: parsed.data.incomplete === undefined };
 }
