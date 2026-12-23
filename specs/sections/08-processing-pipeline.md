@@ -44,7 +44,7 @@ Only job boundaries cross a queue; inside the process job, parse, translate and 
 | `flush` | Envelope for merged batches | One merge batch | Short, triggered by run completion or a delayed message |
 | `deliver` | Deliver | One outbound file | I/O bound; backoff through SQS delays |
 
-- REQ-ENG-008 Chunking: a file whose envelope scan finds more than 500 documents is split into chunk jobs by byte range. The scan is a tokenizer pass that builds no trees.
+- REQ-ENG-008 Chunking: a file whose envelope scan finds more than 500 documents, or that is larger than 4 MiB, is split into chunk jobs by byte range, each under both limits. The scan is a tokenizer pass that builds no trees. The parse stage tokenizes one document byte range at a time, so only a single document's records count against the node cap (REQ-GRM-004, Q-191, Q-218).
 - REQ-ENG-009 SQS batching: event source batch size 10 with partial batch responses; senders use batch sends of up to 10 messages.
 - REQ-ENG-015 Fast path: a single-document file with merge policy `none` goes from arrival to delivery with at most three queue messages.
 
