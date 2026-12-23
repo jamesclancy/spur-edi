@@ -17,9 +17,11 @@ import {
   SIGNAL_INTERRUPT,
   SIGNAL_REPLY,
   START_MAPPING,
+  WASM_INITIAL_PAGES,
   type WireValue,
   type WorkerConfig,
   type WorkerMessage,
+  wasmMaximumPages,
 } from './protocol.ts';
 import type { ThrownError } from './result.ts';
 
@@ -37,8 +39,43 @@ const port = parentPort;
 if (port === null) throw new Error('The script worker must run in a worker thread');
 const signal = new Int32Array(config.signal);
 
+/**
+ * SPEC-Q-247: the instance's memory, capped at its initial size plus `memoryBytes` (REQ-SCR-003).
+ * The emscripten runtime grows it with `memory.grow`, trying smaller steps after a failure; a
+ * failure that no later growth follows means an allocation found no memory.
+ */
+let memoryCapHit = false;
+// @types/node declares the WebAssembly types but not the global value.
+const { Memory } = (
+  globalThis as unknown as {
+    WebAssembly: {
+      Memory: new (descriptor: {
+        initial: number;
+        maximum: number;
+      }) => NonNullable<VariantOptions['wasmMemory']>;
+    };
+  }
+).WebAssembly;
+const memory = new Memory({
+  initial: WASM_INITIAL_PAGES,
+  maximum: wasmMaximumPages(config.memoryBytes),
+});
+const grow = memory.grow.bind(memory);
+memory.grow = (delta: number): number => {
+  try {
+    const pages = grow(delta);
+    memoryCapHit = false;
+    return pages;
+  } catch (error) {
+    memoryCapHit = true;
+    throw error;
+  }
+};
+
+type VariantOptions = NonNullable<Parameters<typeof newVariant>[1]>;
+
 const module = await newQuickJSAsyncWASMModule(
-  newVariant(RELEASE_ASYNC, { wasmModule: config.wasmModule }),
+  newVariant(RELEASE_ASYNC, { wasmModule: config.wasmModule, wasmMemory: memory }),
 );
 const runtime = module.newRuntime();
 runtime.setMemoryLimit(config.memoryBytes);
@@ -273,6 +310,7 @@ function invoke(ctx: QuickJSAsyncContext, inputJson: string): RunReport {
 function runOne(message: HostMessage): RunReport {
   hostStackOverflow = false;
   stackBreach = false;
+  memoryCapHit = false;
   const ctx = runtime.newContext();
   let probe: QuickJSHandle | undefined;
   let report: RunReport;
@@ -292,6 +330,9 @@ function runOne(message: HostMessage): RunReport {
       report = thrown === undefined ? invoke(ctx, message.inputJson) : { thrown };
     }
   } catch (error) {
+    // SPEC-Q-247: QuickJS can trap on an allocation that failed at the memory cap. That is the
+    // script's memory breach, but the instance is not trusted any more: the host replaces it.
+    if (memoryCapHit) return { memoryCapped: true, instanceFault: true };
     // Anything else is a fault of the sandbox itself: the worker dies and the host reports it.
     if (!isHostStackOverflow(error)) throw error;
     hostStackOverflow = true;
@@ -303,7 +344,8 @@ function runOne(message: HostMessage): RunReport {
   }
   probe?.dispose();
   ctx.dispose();
-  return stackBreach ? { stackBreach: true } : report;
+  if (stackBreach) return { stackBreach: true };
+  return memoryCapHit ? { ...report, memoryCapped: true } : report;
 }
 
 port.on('message', (message: HostMessage) => {

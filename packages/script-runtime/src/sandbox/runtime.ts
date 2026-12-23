@@ -533,7 +533,9 @@ class QuickJsSession implements ScriptSession {
     let report: RunReport = {};
     if ('report' in result) {
       report = result.report;
-      if (report.hostStackOverflow) this.retire(handle);
+      // SPEC-Q-247: QuickJS may leak what it held when an allocation failed at the memory cap, and
+      // WebAssembly memory never shrinks: a worker that hit the cap is replaced.
+      if (report.hostStackOverflow || report.memoryCapped) this.retire(handle);
       else this.idle(handle);
     } else {
       this.retire(handle);
@@ -556,7 +558,11 @@ class QuickJsSession implements ScriptSession {
     const { setupThrown, thrown, json } = report;
     // The host's own scripts and the prelude are trusted: only a memory or stack limit may stop
     // them (a setup past SETUP_CPU_MILLIS is a broken prelude, not the mapping's timeout).
-    if (setupThrown !== undefined && memoryBreach(setupThrown) === undefined) {
+    if (
+      setupThrown !== undefined &&
+      memoryBreach(setupThrown) === undefined &&
+      report.memoryCapped !== true
+    ) {
       throw new SpurError('INTERNAL', 'The sandbox bootstrap or SDK prelude failed to load');
     }
     let checked: CheckedResult | undefined;
@@ -582,6 +588,14 @@ class QuickJsSession implements ScriptSession {
         code: 'MAPPING_TIMEOUT',
         message: `The mapping ran longer than ${this.limits.cpuMillis} ms of CPU (limit cpuMillis)`,
       };
+    } else if (
+      report.memoryCapped &&
+      (report.instanceFault || setupThrown !== undefined || thrown !== undefined)
+    ) {
+      // SPEC-Q-247: an error after an allocation found no memory under the cap is the memory
+      // breach, whatever QuickJS managed to throw (it may throw null when even the error object
+      // cannot be allocated).
+      outcome = memoryOutcome('memory', this.limits.memoryBytes);
     } else if (setupThrown !== undefined || thrown !== undefined) {
       outcome = thrownOutcome(setupThrown ?? thrown ?? {}, bundle.sourceMap, this.limits);
     } else if (invalid !== undefined) {

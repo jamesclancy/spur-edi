@@ -103,7 +103,8 @@ await session.close();
 - `stackBytes` is at most `MAX_STACK_BYTES` (8 MB, 8 times the REQ-SCR-003 default; the spec sets
   no tenant maximum for the stack). A larger value is `CONFIG_INVALID`.
 - Memory per session, for Lambda sizing: about 18 MB RSS at `open` (the worker's isolate and
-  QuickJS instance), plus up to about 30 MB more after a deep recursion, because the touched pages
+  QuickJS instance), plus the instance's WebAssembly memory, which can grow to 16 MB plus
+  `memoryBytes` and never shrinks (Q-247), plus up to about 30 MB more after a deep recursion, because the touched pages
   of the worker's stack stay committed for the worker's lifetime. The stack part grows linearly
   with `stackBytes` (measured at 1 MB; the worker reserves 48 times `stackBytes`).
 - `run` validates the bundle and input (`CONFIG_INVALID`), sends the document to the worker, which
@@ -152,7 +153,7 @@ await tracking.commitSideEffects(tenantId, artifactId, result.sideEffects); // W
 | Breach | Outcome |
 | --- | --- |
 | CPU past `cpuMillis` (interrupt handler, checked again after the run); wall clock past `cpuMillis` plus `WALL_CLOCK_ALLOWANCE_MILLIS` (the worker is terminated, Q-237) | `MAPPING_TIMEOUT` |
-| Memory past `memoryBytes`; stack past `stackBytes`, also in a bridge call or while reading a thrown value (Q-235) | `MAPPING_MEMORY` |
+| Memory past `memoryBytes` (the WebAssembly memory cap, Q-247); stack past `stackBytes`, also in a bridge call or while reading a thrown value (Q-235) | `MAPPING_MEMORY` |
 | `outputs` plus `emitted` over `maxOutputDocuments`; more than `maxStateWrites` state writes; `ctx.chain` at `chainDepth === maxChainDepth` | `MAPPING_LIMIT` (Q-228) |
 | A counter allocation or state write in a hook bundle (REQ-SCR-012, Q-232) | `MAPPING_ERROR` |
 | A `ScriptHost` method throws or rejects (a store outage) | `run` rejects with `SpurError` `INTERNAL` (retryable), cause attached |
@@ -164,6 +165,13 @@ await tracking.commitSideEffects(tenantId, artifactId, result.sideEffects); // W
   charged to `cpuMillis` (they have their own 10 s guard, `SETUP_CPU_MILLIS`). Time spent awaiting
   async host reads (counters, state) is not charged. A runaway loop is stopped within about
   250 ms of `cpuMillis` (the tolerance the contract suite uses).
+- Memory (Q-247): QuickJS's `setMemoryLimit` counts allocations with `malloc_usable_size`, which
+  this build lacks, so it only refuses a single allocation larger than `memoryBytes`. Each worker
+  therefore gives QuickJS a `WebAssembly.Memory` capped at the build's initial 16 MB plus
+  `memoryBytes`. An error after an allocation found no memory under the cap is `MAPPING_MEMORY`,
+  whatever QuickJS managed to throw (it may throw `null`), and so is a trap after it. A worker
+  that hit the cap is replaced after the run: QuickJS may leak what it held, and WebAssembly memory
+  never shrinks.
 - Bridge breaches (state writes, hook writes, `ctx.chain` at the limit, host failures) are fatal:
   the run is interrupted even if the script catches the error. A host failure shows the script
   only a generic message, never the host's text.
@@ -197,7 +205,9 @@ await tracking.commitSideEffects(tenantId, artifactId, result.sideEffects); // W
 
 ### Host bridge
 
-`__spurHost` is frozen and non-writable. Its functions take and return primitives only; objects
+`__spurHost` is frozen and non-writable. (QuickJS still lets `Object.defineProperty` replace the
+global binding without an error; the SDK captured the bridge before the bundle ran, so a
+replacement reaches only the script's own direct calls, and every limit is the host's.) Its functions take and return primitives only; objects
 are refused with a `TypeError`, and every argument is validated with Zod on the host side. Each
 call is a blocking hop to the main thread: the worker posts the call, waits on a shared
 `Int32Array` with `Atomics.wait`, and reads the reply with `receiveMessageOnPort`. Limits, buffering,

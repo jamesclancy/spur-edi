@@ -25,6 +25,8 @@ const report = z.strictObject({
   json: z.string().optional(),
   stackBreach: z.literal(true).optional(),
   hostStackOverflow: z.literal(true).optional(),
+  memoryCapped: z.literal(true).optional(),
+  instanceFault: z.literal(true).optional(),
 });
 
 const wireValue = z.union([
