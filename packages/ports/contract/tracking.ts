@@ -376,6 +376,7 @@ export function describeTrackingStore(
       expect(await at('processing', { to: 'queued' })).toEqual(counts(1));
       expect(await at('processing', { to: 'ok' })).toEqual(counts(0, 1));
       expect(await at('processing', { to: 'error' })).toEqual(counts(0, 0, 1));
+      expect(await at('processing', { to: 'discarded' })).toEqual(counts(0));
       expect(await at('queued', { to: 'discarded' })).toEqual(counts(0));
       expect(await at('error', { to: 'discarded' })).toEqual(counts(0, 0, 1));
       expect(await at('error', { to: 'superseded' })).toEqual(counts(0, 0, 1));
@@ -389,6 +390,13 @@ export function describeTrackingStore(
         error: { code: 'PARSE_SYNTAX', message: 'x' },
       });
       expect(await countsOf(failed.runId)).toEqual(counts(0, 0, 1));
+
+      const skipped = await leased();
+      await store.completeStage(tenant, skipped.id, {
+        status: 'discarded',
+        expectVersion: skipped.version,
+      });
+      expect(await countsOf(skipped.runId)).toEqual(counts(0));
     });
 
     it('REQ-TRK-003 an illegal move or a stale version changes no count', async () => {

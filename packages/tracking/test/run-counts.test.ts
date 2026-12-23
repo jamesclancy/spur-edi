@@ -104,7 +104,6 @@ describe('REQ-TRK-003 the CR-031 "What is counted" table', () => {
     expect(movedDelta('processing', 'queued')).toEqual({});
     expect(movedDelta('processing', 'ok')).toEqual({ pending: -1, ok: 1 });
     expect(movedDelta('processing', 'error')).toEqual({ pending: -1, error: 1 });
-    // Not in the section 8 table yet (Q-023), so only this test reaches it.
     expect(movedDelta('processing', 'discarded')).toEqual({ pending: -1 });
     expect(movedDelta('queued', 'discarded')).toEqual({ pending: -1 });
     expect(movedDelta('error', 'queued')).toEqual({ pending: 1 });
