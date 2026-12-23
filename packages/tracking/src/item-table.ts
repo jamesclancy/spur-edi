@@ -69,12 +69,22 @@ export type TransactOp =
 
 /** Most items in one transaction (DynamoDB TransactWriteItems). */
 export const MAX_TRANSACT_ITEMS = 100;
+/** Most bytes in one transaction request (DynamoDB TransactWriteItems). */
+export const MAX_TRANSACT_BYTES = 4 * 1024 * 1024;
 /** Most puts in one batch write (DynamoDB BatchWriteItem). */
 export const MAX_BATCH_ITEMS = 25;
 
 export interface ItemTable {
   get(key: ItemKey): Promise<Item | null>;
-  /** Throws `conditionFailed()` when `condition` does not hold. */
+  /**
+   * Reads up to MAX_TRANSACT_ITEMS items as one consistent snapshot, in the order of `keys`.
+   * Throws `transactionCanceled(reasons)` when a write is in progress on one of them.
+   */
+  transactGet(keys: ItemKey[]): Promise<(Item | null)[]>;
+  /**
+   * Throws `conditionFailed()` when `condition` does not hold. `put`, `update` and `delete` throw
+   * `writeConflict()` when a transaction is in progress on the item.
+   */
   put(item: Item, condition?: Condition): Promise<void>;
   /** Returns the item after the update (ALL_NEW). Throws `conditionFailed()`. */
   update(key: ItemKey, changes: Update, condition?: Condition): Promise<Item>;
@@ -108,6 +118,17 @@ export function transactionCanceled(reasons: CancellationReason[]): SpurError {
   return new SpurError('CONFLICT', 'Tracking transaction canceled', {
     details: { reason: 'transaction', cancellationReasons: reasons },
   });
+}
+
+/** A plain write met a transaction in progress on its item; nothing was written. */
+export function writeConflict(): SpurError {
+  return new SpurError('INTERNAL', 'Tracking item is in use by a transaction', {
+    details: { reason: 'writeConflict' },
+  });
+}
+
+export function isWriteConflict(error: unknown): boolean {
+  return error instanceof SpurError && error.details?.reason === 'writeConflict';
 }
 
 export function isConditionFailed(error: unknown): boolean {

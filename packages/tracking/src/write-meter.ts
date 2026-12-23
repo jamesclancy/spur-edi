@@ -58,6 +58,10 @@ export class WriteMeter implements ItemTable {
     return this.#inner.get(key);
   }
 
+  transactGet(keys: ItemKey[]): Promise<(Item | null)[]> {
+    return this.#inner.transactGet(keys);
+  }
+
   put(item: Item, condition?: Condition): Promise<void> {
     return this.#meter('put', writeUnits(itemSize(item)), () => this.#inner.put(item, condition));
   }

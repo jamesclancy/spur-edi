@@ -318,7 +318,11 @@ describe('backoff', () => {
     await enveloped(world);
     await runMinutes(world, TOTAL_MINUTES + 10);
     expect(sends.names).toHaveLength(6);
-    await world.adapters.tracking.transitionStatus(TENANT, FILE, { from: 'error', to: 'queued' });
+    await world.adapters.tracking.transitionStatus(TENANT, FILE, {
+      from: 'error',
+      to: 'queued',
+      runId: '01900000-0000-7000-8000-0000000000aa',
+    });
     await sendJob(world);
     await runMinutes(world, 1);
     expect(sends.names).toHaveLength(8);
