@@ -129,8 +129,9 @@ export class OpenSearchIndex implements SearchIndex {
     const parsed = bulkResponseSchema.safeParse(body);
     if (!parsed.success) throw failure('bulk', new Error('unexpected bulk response'));
     if (!parsed.data.errors) return;
+    // Bulk results come in request order, one per document.
     const failed = parsed.data.items
-      .flatMap((item) => Object.values(item))
+      .flatMap((item, i) => Object.values(item).map((r) => ({ ...r, id: docs[i]?.id })))
       .filter((r) => r.status >= 300 && r.status !== VERSION_CONFLICT);
     if (failed.length > 0) {
       throw new SpurError(
@@ -139,6 +140,8 @@ export class OpenSearchIndex implements SearchIndex {
         {
           details: {
             operation: 'bulk',
+            // The indexer reads this to report only these records as failed (WP-312).
+            failedIds: failed.flatMap((r) => r.id ?? []),
             failures: failed
               .slice(0, 10)
               .map((r) => ({ status: r.status, type: r.error?.type ?? 'unknown' })),

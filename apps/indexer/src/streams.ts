@@ -1,0 +1,103 @@
+import { unwrapNumber } from '@spur/adapters-aws';
+import { SpurError } from '@spur/domain';
+import {
+  errorIdentity,
+  type IndexerDeps,
+  indexChanges,
+  isIndexable,
+  type TrackingChangeRecord,
+} from '@spur/search';
+import type { AttributeValue } from '@spur/tracking';
+import { z } from 'zod';
+
+// A DynamoDB Streams event as Lambda delivers it, turned into tracking change records.
+
+/** One typed attribute value (`{ "S": "x" }`), converted to the plain value the store wrote. */
+const attributeSchema: z.ZodType<AttributeValue> = z.lazy(() =>
+  z.union([
+    z.strictObject({ S: z.string() }).transform((v) => v.S),
+    z.strictObject({ N: z.string().regex(/^-?\d/) }).transform((v) => unwrapNumber(v.N)),
+    z.strictObject({ BOOL: z.boolean() }).transform((v) => v.BOOL),
+    z.strictObject({ NULL: z.literal(true) }).transform(() => null),
+    z.strictObject({ L: z.array(attributeSchema) }).transform((v) => v.L),
+    z.strictObject({ M: itemSchema }).transform((v) => v.M),
+  ]),
+);
+const itemSchema = z.record(z.string(), attributeSchema);
+
+const headSchema = z.object({
+  eventName: z.enum(['INSERT', 'MODIFY', 'REMOVE']),
+  dynamodb: z.object({
+    SequenceNumber: z.string().min(1),
+    Keys: z.object({ PK: z.object({ S: z.string() }), SK: z.object({ S: z.string() }) }),
+    NewImage: z.unknown().optional(),
+    OldImage: z.unknown().optional(),
+  }),
+});
+const eventSchema = z.object({ Records: z.array(headSchema) });
+
+type StreamChange = TrackingChangeRecord & { sequenceNumber: string };
+
+export interface StreamsBatchResponse {
+  batchItemFailures: { itemIdentifier: string }[];
+}
+
+function problems(error: z.ZodError): string[] {
+  return error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+}
+
+function parseImage(image: unknown): TrackingChangeRecord['newImage'] {
+  if (image === undefined) return undefined;
+  const parsed = itemSchema.safeParse(image);
+  if (parsed.success) return parsed.data;
+  throw new SpurError('FIELD_INVALID', 'Streams image has an unsupported attribute', {
+    details: { problems: problems(parsed.error) },
+  });
+}
+
+/**
+ * The indexer Lambda's handler. It returns the records that failed, so Lambda delivers again from
+ * the first of them (`ReportBatchItemFailures`); repeating the ones that worked is harmless
+ * because of the external versions. An event without readable keys or sequence numbers throws,
+ * which fails the whole batch.
+ */
+export function createStreamsHandler(
+  deps: IndexerDeps,
+): (event: unknown) => Promise<StreamsBatchResponse> {
+  return async (event) => {
+    const parsed = eventSchema.safeParse(event);
+    if (!parsed.success) {
+      throw new SpurError('FIELD_INVALID', 'Not a DynamoDB Streams event', {
+        details: { problems: problems(parsed.error) },
+      });
+    }
+    const failed: string[] = [];
+    const changes: StreamChange[] = [];
+    for (const { eventName, dynamodb } of parsed.data.Records) {
+      const keys = { PK: dynamodb.Keys.PK.S, SK: dynamodb.Keys.SK.S };
+      // Most records are links, events and counters: skip them before converting their images.
+      if (!isIndexable({ eventName, keys })) continue;
+      const sequenceNumber = dynamodb.SequenceNumber;
+      try {
+        const newImage = parseImage(dynamodb.NewImage);
+        const oldImage = parseImage(dynamodb.OldImage);
+        changes.push({
+          eventName,
+          keys,
+          sequenceNumber,
+          ...(newImage === undefined ? {} : { newImage }),
+          ...(oldImage === undefined ? {} : { oldImage }),
+        });
+      } catch (error) {
+        failed.push(sequenceNumber);
+        deps.logger.warn('stream record is not readable', {
+          sequenceNumber,
+          ...errorIdentity(error),
+        });
+      }
+    }
+    const { failures } = await indexChanges(changes, deps);
+    failed.push(...failures.map((f) => f.record.sequenceNumber));
+    return { batchItemFailures: failed.map((itemIdentifier) => ({ itemIdentifier })) };
+  };
+}

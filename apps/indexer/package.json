@@ -1,0 +1,29 @@
+{
+  "name": "@spur/indexer",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "The indexer Lambda: feeds tracking changes from DynamoDB Streams to the search index (section 4).",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@spur/adapters-aws": "workspace:*",
+    "@spur/adapters-local": "workspace:*",
+    "@spur/domain": "workspace:*",
+    "@spur/engine": "workspace:*",
+    "@spur/search": "workspace:*",
+    "@spur/tracking": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@spur/ports": "workspace:*",
+    "@spur/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
