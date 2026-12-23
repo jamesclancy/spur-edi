@@ -1,5 +1,5 @@
 import { idSchema } from '@spur/domain';
-import { and, asc, eq, ilike, inArray, ne, or, type SQL } from 'drizzle-orm';
+import { and, asc, eq, ilike, inArray, ne, or, type SQL, sql } from 'drizzle-orm';
 import { mapping, mappingTestCase, mappingVersion } from '../../schema/index.ts';
 import { insertValidated, updateValidated } from '../jsonb.ts';
 import type { TenantTx } from '../tenant.ts';
@@ -11,8 +11,13 @@ import { likePattern } from './grammars.ts';
 
 export type MappingRow = typeof mapping.$inferSelect;
 export type MappingVersionRow = typeof mappingVersion.$inferSelect;
-/** A version without its compiled script and source map, for listings. */
-export type MappingVersionSummary = Omit<MappingVersionRow, 'compiledJs' | 'sourceMap'>;
+/**
+ * A version without its compiled script and source map, for listings; `compiled` is false for a
+ * draft saved with compile errors (Q-250).
+ */
+export type MappingVersionSummary = Omit<MappingVersionRow, 'compiledJs' | 'sourceMap'> & {
+  compiled: boolean;
+};
 export type MappingTestCaseRow = typeof mappingTestCase.$inferSelect;
 
 /** The fields a draft save writes. */
@@ -26,6 +31,11 @@ export interface MappingsRepository {
   list(tx: TenantTx, search?: string): Promise<MappingRow[]>;
   /** Rows by id; ids that are not UUIDs match nothing. */
   getMany(tx: TenantTx, ids: readonly string[]): Promise<MappingRow[]>;
+  /**
+   * The mapping row locked for the rest of the transaction (`FOR UPDATE`), or null. Every write
+   * to a mapping's drafts, versions or cases takes it first, so they run one at a time.
+   */
+  lock(tx: TenantTx, id: string): Promise<MappingRow | null>;
   /** True when another mapping of the tenant has this code. */
   codeTaken(tx: TenantTx, code: string, exceptId: string | null): Promise<boolean>;
   insert(tx: TenantTx, row: MappingRow): Promise<void>;
@@ -44,8 +54,16 @@ export interface MappingsRepository {
   insertVersion(tx: TenantTx, row: MappingVersionRow): Promise<void>;
   /** Rewrites a draft; false when the row is not a draft. */
   updateDraft(tx: TenantTx, id: string, write: MappingDraftWrite): Promise<boolean>;
-  /** Draft to published with its notes; false when the row is not a draft. */
-  publishVersion(tx: TenantTx, id: string, notes: string | null): Promise<boolean>;
+  /**
+   * Draft to published with its notes; false when the row is not a draft or its source is no
+   * longer the one with `sourceHash` (the one that was tested).
+   */
+  publishVersion(
+    tx: TenantTx,
+    id: string,
+    notes: string | null,
+    sourceHash: string,
+  ): Promise<boolean>;
   /** The test cases of these mappings, by name. */
   testCasesOf(tx: TenantTx, mappingIds: readonly string[]): Promise<MappingTestCaseRow[]>;
   insertTestCase(tx: TenantTx, row: MappingTestCaseRow): Promise<void>;
@@ -70,6 +88,7 @@ const summary = {
   notes: mappingVersion.notes,
   createdBy: mappingVersion.createdBy,
   createdAt: mappingVersion.createdAt,
+  compiled: sql<boolean>`${mappingVersion.compiledJs} is not null`,
 };
 
 export function createMappingsRepository(): MappingsRepository {
@@ -92,6 +111,11 @@ export function createMappingsRepository(): MappingsRepository {
       const valid = validIds(ids);
       if (valid.length === 0) return [];
       return tx.select().from(mapping).where(inArray(mapping.id, valid));
+    },
+    async lock(tx, id) {
+      if (!idSchema.safeParse(id).success) return null;
+      const [row] = await tx.select().from(mapping).where(eq(mapping.id, id)).for('update');
+      return row ?? null;
     },
     async codeTaken(tx, code, exceptId) {
       const found = await tx
@@ -145,11 +169,11 @@ export function createMappingsRepository(): MappingsRepository {
         .returning({ id: mappingVersion.id });
       return rows.length === 1;
     },
-    async publishVersion(tx, id, notes) {
+    async publishVersion(tx, id, notes, sourceHash) {
       const rows = await tx
         .update(mappingVersion)
         .set({ status: 'published', notes })
-        .where(isDraft(id))
+        .where(and(isDraft(id), eq(mappingVersion.sourceHash, sourceHash)))
         .returning({ id: mappingVersion.id });
       return rows.length === 1;
     },

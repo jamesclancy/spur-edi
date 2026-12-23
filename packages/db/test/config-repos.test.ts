@@ -170,7 +170,10 @@ describe('WP-503 mappings repository', () => {
     });
     const s = sqlOf();
     expect(s[0]).toMatch(/"mapping"."code" ilike \$1 or "mapping"."name" ilike \$2/);
-    for (const q of s.slice(1, 3)) expect(q).not.toMatch(/compiled_js|source_map/);
+    for (const q of s.slice(1, 3)) {
+      expect(q).not.toMatch(/"compiled_js"(?! is not null)|source_map/);
+      expect(q).toMatch(/"compiled_js" is not null/);
+    }
     expect(s[4]).toMatch(/"mapping"."id" <> \$2/);
   });
 
@@ -211,7 +214,7 @@ describe('WP-503 mappings repository', () => {
       });
       expect(await repo.updateDraft(tx, V, write)).toBe(true);
       expect(await repo.updateDraft(tx, V, write)).toBe(false);
-      expect(await repo.publishVersion(tx, V, 'n')).toBe(true);
+      expect(await repo.publishVersion(tx, V, 'n', 'h')).toBe(true);
       const testCase = {
         name: 'c',
         inputBlobKey: 'i',
@@ -226,5 +229,18 @@ describe('WP-503 mappings repository', () => {
     for (const q of s.filter((x) => x.startsWith('update "mapping_version"'))) {
       expect(q).toMatch(/"mapping_version"."status" = /);
     }
+    // Q-250: only the tested source is published.
+    expect(s.find((q) => q.includes('"notes" ='))).toMatch(/"mapping_version"."source_hash" = /);
+  });
+
+  it('REQ-SCR-010 lock selects the mapping row for update', async () => {
+    const { db, sqlOf } = fakeDb([[mappingRow], []]);
+    const repo = createMappingsRepository();
+    await withTenant(db, T, async (tx) => {
+      expect(await repo.lock(tx, 'x')).toBeNull();
+      expect(await repo.lock(tx, M)).toMatchObject({ id: M, code: 'ORD' });
+      expect(await repo.lock(tx, M)).toBeNull();
+    });
+    expect(sqlOf()[0]).toMatch(/from "mapping" where "mapping"."id" = \$1 for update$/);
   });
 });
