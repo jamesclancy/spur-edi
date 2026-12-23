@@ -6,7 +6,7 @@ import {
   cdxHeaderLength,
   encodeCdxHeader,
   MAX_CDX_BYTES,
-  MAX_CDX_RECORDS,
+  MAX_CDX_TREES,
 } from './format.ts';
 
 export interface CdxObject {
@@ -22,22 +22,24 @@ export interface CdxObject {
 export class CdxWriter {
   readonly #records: { kind: CdxKind; artifactId: string; frame: Uint8Array }[] = [];
   #frameBytes = 0;
+  #trees = 0;
 
   get size(): number {
     return this.#records.length;
   }
 
   /**
-   * Adds a JSON body as a record and returns its number. A record that would take the object over
-   * either limit throws FILE_TOO_LARGE and leaves the writer as it was.
+   * Adds a JSON body as a record and returns its number. Trees are limited in number, all records
+   * together in bytes (Q-265). A record over either limit throws FILE_TOO_LARGE and leaves the
+   * writer as it was.
    */
   append(kind: CdxKind, artifactId: string, body: unknown): number {
     if (!idSchema.safeParse(artifactId).success) {
       throw new SpurError('INTERNAL', 'A chunk object record needs a UUID artifact id');
     }
-    if (this.#records.length >= MAX_CDX_RECORDS) {
-      throw new SpurError('FILE_TOO_LARGE', `A chunk object holds ${MAX_CDX_RECORDS} records`, {
-        details: { limit: MAX_CDX_RECORDS },
+    if (kind === 'tree' && this.#trees >= MAX_CDX_TREES) {
+      throw new SpurError('FILE_TOO_LARGE', `A chunk object holds ${MAX_CDX_TREES} trees`, {
+        details: { limit: MAX_CDX_TREES },
       });
     }
     // The frame checksum stands in for the object's SHA-256, which a ranged read cannot check.
@@ -51,6 +53,7 @@ export class CdxWriter {
       });
     }
     this.#frameBytes += frame.length;
+    if (kind === 'tree') this.#trees += 1;
     return this.#records.push({ kind, artifactId, frame }) - 1;
   }
 

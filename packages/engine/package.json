@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Pipeline engine (section 8): the job framework every stage runs in (leases, commit order, retries, tracing, metrics), the chunk planner, the deliver stage and the translation rule resolver.",
+  "description": "Pipeline engine (section 8): the job framework every stage runs in (leases, commit order, retries, tracing, metrics), the chunk planner, the parse and translate steps, the deliver stage and the translation rule resolver.",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -26,11 +26,11 @@
     "@spur/edi-core": "workspace:*",
     "@spur/grammar": "workspace:*",
     "@spur/ports": "workspace:*",
+    "@spur/script-runtime": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@spur/adapters-local": "workspace:*",
-    "@spur/script-runtime": "workspace:*",
     "@spur/test-fixtures": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@types/node": "catalog:",

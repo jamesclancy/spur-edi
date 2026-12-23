@@ -133,6 +133,7 @@ async function runStage(run: StageRun): Promise<Verdict> {
     const outcome = await definition.run({
       job,
       artifact,
+      lastAttempt: run.receiveCount >= ATTEMPT_LIMIT,
       config: await run.snapshots.load(job.tenantId),
       adapters,
       channels: deps.channels,

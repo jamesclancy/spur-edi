@@ -21,6 +21,7 @@ import type {
   ReceivedJob,
   RunCounterShard,
 } from '@spur/ports';
+import { createQuickJsRuntime } from '@spur/script-runtime';
 import type {
   EngineAdapters,
   EngineDeps,
@@ -75,6 +76,7 @@ export async function createWorld(config: Partial<CompiledConfig> = {}): Promise
     queue: new MemoryJobQueue({ clock }),
     secrets: new MemorySecretStore(),
     tracking: createMemoryTrackingStore({ clock }),
+    scripts: createQuickJsRuntime(),
   };
   const lines: LogLine[] = [];
   const metrics: Record<string, unknown>[] = [];
@@ -158,9 +160,9 @@ export async function readObject(world: World, key: string): Promise<string> {
 
 /** The commit steps of REQ-ENG-005 as adapter calls, in order. */
 export const COMMIT_STEPS = [
+  'tracking.commitSideEffects',
   'blobs.put',
   'tracking.writeChildren',
-  'tracking.commitSideEffects',
   'queue.send',
   'tracking.completeStage',
 ] as const;
