@@ -184,11 +184,16 @@ describe('WP-530 partnerGroups paging (REQ-API-002)', () => {
     const ctx = withGroups(7);
     const seen: string[] = [];
     let after: string | null = null;
+    type Page = {
+      partnerGroups: { edges: Edge[]; pageInfo: { hasNextPage: boolean; endCursor: string } };
+    };
     for (;;) {
-      const r = await run<{
-        partnerGroups: { edges: Edge[]; pageInfo: { hasNextPage: boolean; endCursor: string } };
-      }>(GROUPS, { first: 3, after }, ctx);
-      const conn = r.data?.partnerGroups;
+      const r: Awaited<ReturnType<typeof run<Page>>> = await run<Page>(
+        GROUPS,
+        { first: 3, after },
+        ctx,
+      );
+      const conn: Page['partnerGroups'] | undefined = r.data?.partnerGroups;
       if (!conn) throw new Error(JSON.stringify(r.errors));
       for (const e of conn.edges) {
         expect(e.cursor).toMatch(/^[A-Za-z0-9+/=]+$/);
