@@ -2,6 +2,7 @@
 // Work-package status for the Spur factory.
 // Reads specs/wp/WP-*.md, merged work packages from origin/main commit subjects and merged PR titles,
 // and open PRs from the GitHub CLI. Prints a table, or JSON with --json.
+// Ids are WP-nnn with an optional letter suffix (WP-301b), which is a package of its own.
 // Usage: node status.mjs [--json] [--no-fetch]
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -27,7 +28,7 @@ if (!existsSync(wpDir)) {
   warnings.push("specs/wp not found: run this from the repository root.");
 } else {
   for (const file of readdirSync(wpDir).sort()) {
-    const m = file.match(/^WP-(\d{3})/);
+    const m = file.match(/^WP-(\d{3}[a-z]?)/);
     if (!m) continue;
     const id = `WP-${m[1]}`;
     const text = readFileSync(join(wpDir, file), "utf8");
@@ -36,7 +37,7 @@ if (!existsSync(wpDir)) {
     const depMatch = text.match(/Depends on:\s*([^\n]*)/);
     if (!depMatch) warnings.push(`${id} has no "Depends on:" line; treating it as having no dependencies.`);
     const depLine = depMatch?.[1] ?? "";
-    const deps = [...depLine.matchAll(/WP-(\d{3})/g)].map((d) => `WP-${d[1]}`).filter((d) => d !== id);
+    const deps = [...depLine.matchAll(/WP-(\d{3}[a-z]?)/g)].map((d) => `WP-${d[1]}`).filter((d) => d !== id);
     wps.set(id, { id, file: `specs/wp/${file}`, title, phase, deps, status: "waiting", pr: null, branch: null });
   }
 }
@@ -49,14 +50,14 @@ const ref = run("git", ["rev-parse", "--verify", "--quiet", "origin/main"]) ? "o
 const log = run("git", ["log", ref, "--format=%s"]);
 const done = new Set();
 if (log === null) warnings.push(`could not read git log for ${ref}.`);
-else for (const line of log.split("\n")) for (const m of line.matchAll(/\(WP-(\d{3})\)/g)) done.add(`WP-${m[1]}`);
+else for (const line of log.split("\n")) for (const m of line.matchAll(/\(WP-(\d{3}[a-z]?)\)/g)) done.add(`WP-${m[1]}`);
 // A squash merge can take the commit message instead of the PR title, so also count
 // merged PRs into main whose title ends with "(WP-nnn)".
 const mergedJson = run("gh", ["pr", "list", "--state", "merged", "--base", "main", "--limit", "500", "--json", "number,title"]);
 if (mergedJson === null) warnings.push("gh pr list --state merged failed; done is read from commit subjects only.");
 else
   for (const pr of JSON.parse(mergedJson)) {
-    const id = pr.title.match(/\((WP-\d{3})\)\s*$/)?.[1];
+    const id = pr.title.match(/\((WP-\d{3}[a-z]?)\)\s*$/)?.[1];
     if (id && !done.has(id)) {
       done.add(id);
       warnings.push(`${id} is done by merged PR #${pr.number}, but its squash commit subject on ${ref} lacks "(${id})".`);
@@ -74,7 +75,7 @@ else {
     const labels = pr.labels.map((l) => l.name);
     if (labels.includes("factory:plan")) openPlanPRs.push({ number: pr.number, title: pr.title, url: pr.url });
     if (labels.includes("factory:gate")) openGatePRs.push({ number: pr.number, title: pr.title, url: pr.url });
-    const id = pr.title.match(/\((WP-\d{3})\)/)?.[1] ?? (pr.headRefName.match(/^wp-(\d{3})/i) ? `WP-${pr.headRefName.match(/^wp-(\d{3})/i)[1]}` : null);
+    const id = pr.title.match(/\((WP-\d{3}[a-z]?)\)/)?.[1] ?? (pr.headRefName.match(/^wp-(\d{3}[a-z]?)/i) ? `WP-${pr.headRefName.match(/^wp-(\d{3}[a-z]?)/i)[1]}` : null);
     if (!id) continue;
     openByWp.set(id, { number: pr.number, branch: pr.headRefName, labels: pr.labels.map((l) => l.name), draft: pr.isDraft, url: pr.url });
   }
