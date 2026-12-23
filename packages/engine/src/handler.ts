@@ -1,0 +1,209 @@
+import { createSnapshotLoader, type SnapshotLoader } from '@spur/config-compiler';
+import {
+  childId,
+  isSpurError,
+  type JobMessage,
+  jobMessageSchema,
+  SpurError,
+  type Stage,
+} from '@spur/domain';
+import type { Artifact, ArtifactError, JobHandler, QueueName, ReceivedJob } from '@spur/ports';
+import { type CommitInput, commitStage } from './commit.ts';
+import { correlationOf, errorFields, type LogSink, withCorrelation } from './logging.ts';
+import { createMetrics, type Metrics } from './metrics.ts';
+import { childTrace } from './trace.ts';
+import type { EngineDeps, StageDefinition } from './types.ts';
+
+/** REQ-ENG-003. */
+export const LEASE_SECONDS = 300;
+
+/**
+ * A stage that fails on this receive of its message is not retried again. It is below the queues'
+ * `maxReceiveCount` of 5, so the artifact is `error` before the message could reach the DLQ.
+ */
+export const ATTEMPT_LIMIT = 4;
+
+/** Error details over this size do not go on the item (REQ-TRK-004). */
+const MAX_DETAILS_BYTES = 4096;
+
+/** Whether the transport deletes the message or delivers it again. */
+type Verdict = 'ack' | 'fail';
+
+/** The handler of one queue that serves one stage. */
+export function defineStageHandler(definition: StageDefinition, deps: EngineDeps): JobHandler {
+  return createQueueHandler(definition.queue, [definition], deps);
+}
+
+/**
+ * The handler of one queue: picks the definition by the job's stage and returns the message ids
+ * that failed (REQ-ENG-009). Jobs of a stage nobody serves fail, so they end in the DLQ and are
+ * not lost. Messages run one after the other; a failure never affects the rest of the batch.
+ */
+export function createQueueHandler(
+  queue: QueueName,
+  definitions: readonly StageDefinition[],
+  deps: EngineDeps,
+): JobHandler {
+  const stages = new Map<Stage, StageDefinition>();
+  for (const definition of definitions) {
+    if (definition.queue !== queue || stages.has(definition.stage)) {
+      throw new SpurError('CONFIG_INVALID', 'Stage registered twice or on another queue', {
+        details: { queue, stage: definition.stage },
+      });
+    }
+    stages.set(definition.stage, definition);
+  }
+  const snapshots = createSnapshotLoader(deps.adapters.configSnapshots);
+
+  return async (batch) => {
+    const failed: string[] = [];
+    for (const received of batch) {
+      if ((await handleMessage(received, queue, stages, snapshots, deps)) === 'fail') {
+        failed.push(received.messageId);
+      }
+    }
+    return failed;
+  };
+}
+
+async function handleMessage(
+  received: ReceivedJob,
+  queue: QueueName,
+  stages: ReadonlyMap<Stage, StageDefinition>,
+  snapshots: SnapshotLoader,
+  deps: EngineDeps,
+): Promise<Verdict> {
+  const { messageId, receiveCount } = received;
+  const log = withCorrelation(deps.log, correlationOf(received.job));
+  const parsed = jobMessageSchema.safeParse(received.job);
+  if (!parsed.success) {
+    // Issue codes and schema paths only: values and unknown key names come from the message.
+    const issues = parsed.error.issues.map((i) => ({ code: i.code, path: i.path.join('.') }));
+    log.error('job.invalid', { queue, messageId, issues });
+    return 'ack';
+  }
+  const job = parsed.data;
+  const definition = stages.get(job.stage);
+  if (definition === undefined) {
+    log.error('job.no_handler', { queue, messageId, code: 'INTERNAL' });
+    return 'fail';
+  }
+
+  let artifact: Artifact | null;
+  try {
+    artifact = await deps.adapters.tracking.takeLease(
+      job.tenantId,
+      job.artifactId,
+      { stage: definition.stage },
+      LEASE_SECONDS,
+    );
+  } catch (error) {
+    log.error('job.lease_failed', { queue, messageId, ...errorFields(error) });
+    return 'fail';
+  }
+  if (artifact === null) {
+    // SPEC-Q-259: the lease is per artifact, so chunk jobs need an artifact each.
+    log.info('job.duplicate', {
+      queue,
+      messageId,
+      ...(job.chunk === undefined ? {} : { chunkIndex: job.chunk.index }),
+    });
+    return 'ack';
+  }
+  return runStage({ definition, job, artifact, receiveCount, snapshots, log, deps });
+}
+
+interface StageRun {
+  definition: StageDefinition;
+  job: JobMessage;
+  artifact: Artifact;
+  receiveCount: number;
+  snapshots: SnapshotLoader;
+  log: LogSink;
+  deps: EngineDeps;
+}
+
+async function runStage(run: StageRun): Promise<Verdict> {
+  const { definition, job, artifact, log, deps } = run;
+  const { adapters } = deps;
+  const { clock } = adapters;
+  const metrics = createMetrics(deps.metrics, clock, { Stage: job.stage });
+  const trace = childTrace(job.traceparent);
+  const commit: CommitInput = { adapters, artifact, job, trace, log };
+  const startedAt = clock.now().getTime();
+  try {
+    const outcome = await definition.run({
+      job,
+      artifact,
+      config: await run.snapshots.load(job.tenantId),
+      adapters,
+      clock,
+      log,
+      metrics,
+      trace,
+      childId: (stage, index) => childId(artifact.id, stage, index),
+    });
+    await commitStage(commit, outcome);
+    if (outcome.error !== undefined) metrics.emit('Errors', 1, { Code: outcome.error.code });
+    log.info('stage.done', { status: outcome.status ?? 'ok' });
+    return 'ack';
+  } catch (error) {
+    return await failStage(run, commit, metrics, error);
+  } finally {
+    metrics.emit('StageDurationMs', clock.now().getTime() - startedAt);
+  }
+}
+
+/** The section 8 retry rule: release the lease for a redelivery, or end in `error`. */
+async function failStage(
+  { job, artifact, receiveCount, log, deps }: StageRun,
+  commit: CommitInput,
+  metrics: Metrics,
+  cause: unknown,
+): Promise<Verdict> {
+  const error = isSpurError(cause)
+    ? cause
+    : new SpurError('INTERNAL', 'Unexpected error in the stage', { cause });
+  const retry = error.retryable && receiveCount < ATTEMPT_LIMIT;
+  const fields = { ...errorFields(cause), receiveCount };
+  try {
+    if (retry) {
+      // Without this the redelivery would find the lease held and be dropped as a duplicate.
+      await deps.adapters.tracking.transitionStatus(job.tenantId, artifact.id, {
+        from: 'processing',
+        to: 'queued',
+        expectVersion: artifact.version,
+      });
+      log.warn('stage.retry', fields);
+      return 'fail';
+    }
+    await commitStage(commit, { status: 'error', error: toArtifactError(error) });
+    metrics.emit('Errors', 1, { Code: error.code });
+    log.error('stage.failed', fields);
+    return 'ack';
+  } catch (settleError) {
+    if (isSpurError(settleError) && settleError.code === 'CONFLICT') {
+      // The version moved: the flip did land, or another run took the expired lease and owns it.
+      log.warn('stage.lease_lost', fields);
+      return 'ack';
+    }
+    // The artifact stays `processing`; the stuck-lease sweep runs it again.
+    log.error('stage.unsettled', { ...fields, settle: errorFields(settleError) });
+    return 'fail';
+  }
+}
+
+function toArtifactError({ code, message, details }: SpurError): ArtifactError {
+  if (details === undefined) return { code, message };
+  let size = Number.POSITIVE_INFINITY;
+  try {
+    size = Buffer.byteLength(JSON.stringify(details));
+  } catch {
+    // Not JSON (a bigint, a cycle): omitted below.
+  }
+  return {
+    code,
+    message,
+    details: size <= MAX_DETAILS_BYTES ? { ...details } : { detailsOmitted: true },
+  };
+}
