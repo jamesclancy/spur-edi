@@ -1,4 +1,5 @@
-# Script benchmark on arm64 (WP-207 AC8, AC11; Gate G2 evidence for REQ-SCR-014 and D-05).
+# Script benchmark on arm64 (WP-207 AC8). Gate G2 records the local report; the REQ-SCR-014 run
+# that decides D-05 is on a 1,024 MB arm64 Lambda in WP-610 (Q-251).
 # Run by hand: pick the ref to measure (for example main). The job runs `pnpm bench:scripts`
 # with default settings on a GitHub-hosted arm64 Linux runner and uploads docs/benchmarks/ as an
 # artifact; a person reviews scripts.md and commits it. Nothing is pushed from here.

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23T12:51:02.535Z",
+  "generatedAt": "2026-12-23T13:23:20.837Z",
   "config": {
     "seed": 207,
     "lines": 1000,
@@ -15,81 +15,82 @@
     "totalMemoryBytes": 15994716160,
     "nodeVersion": "v24.22.3",
     "loadAverage": [
-      20.17,
-      22.49,
-      16.44
+      7.21,
+      25.9,
+      27.33
     ]
   },
   "runtime": "quickjs (quickjs-emscripten 0.32, asyncify release, worker thread per session)",
   "memoryCapMiB": 1024,
   "cappedBy": "child-process",
   "result": {
-    "openMs": 57.23,
-    "compileMs": 19.54,
+    "openMs": 59.11,
+    "compileMs": 20.13,
     "scenarios": {
       "fixed": {
         "runs": 50,
-        "p50Ms": 21.94,
-        "p95Ms": 46.31,
-        "maxMs": 92.5
+        "p50Ms": 17.16,
+        "p95Ms": 18.42,
+        "maxMs": 18.67
       },
       "input": {
         "runs": 50,
-        "p50Ms": 33.04,
-        "p95Ms": 38.62,
-        "maxMs": 43.89
+        "p50Ms": 26.14,
+        "p95Ms": 51.55,
+        "maxMs": 101.2
       },
       "reads": {
         "runs": 50,
-        "p50Ms": 125.43,
-        "p95Ms": 316.54,
-        "maxMs": 374.4
+        "p50Ms": 92.48,
+        "p95Ms": 185.58,
+        "maxMs": 250.46
       },
       "writes": {
         "runs": 50,
-        "p50Ms": 149.18,
-        "p95Ms": 310.31,
-        "maxMs": 399.42
+        "p50Ms": 108.42,
+        "p95Ms": 184.6,
+        "maxMs": 306.79
       },
       "section10": {
         "runs": 50,
-        "p50Ms": 260.09,
-        "p95Ms": 443.23,
-        "maxMs": 466.95
+        "p50Ms": 185.87,
+        "p95Ms": 367.35,
+        "maxMs": 422.16
       }
     },
     "host": {
       "parse": {
         "runs": 50,
-        "p50Ms": 6.4,
-        "p95Ms": 12.43,
-        "maxMs": 13.55
+        "p50Ms": 5.62,
+        "p95Ms": 15.35,
+        "maxMs": 17.7
       },
       "serialise": {
         "runs": 50,
-        "p50Ms": 2.36,
-        "p95Ms": 5.51,
-        "maxMs": 7.85
+        "p50Ms": 1.95,
+        "p95Ms": 6.47,
+        "maxMs": 8.14
       }
     },
     "inputBytes": 38725,
     "outputBytes": 58612,
-    "peakRssBytes": 313131008,
+    "peakRssBytes": 309452800,
+    "peakRssSource": "vmhwm",
     "heapLimitMiB": 1216
   },
   "budget": {
     "budgetMs": 300,
-    "p95Ms": 443.23,
+    "p95Ms": 367.35,
     "met": false
   },
   "breakdown": {
-    "openMs": 57.23,
-    "fixedMs": 21.94,
-    "inputMs": 11.1,
-    "pathLookupsMs": 92.39,
-    "treeWritesMs": 116.14,
-    "restMs": 18.52,
-    "serialiseMs": 2.36
+    "openMs": 59.11,
+    "fixedMs": 17.16,
+    "inputMs": 8.98,
+    "pathLookupsMs": 66.34,
+    "treeWritesMs": 82.28,
+    "restMs": 11.11,
+    "serialiseMs": 1.95
   },
   "g2": {
     "evidence": false,
