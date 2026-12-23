@@ -10,7 +10,7 @@ Each decision below has a default that this spec already assumes, so the factory
 | D-02 | Data stores at 10 million documents a day | Aurora PostgreSQL for configuration; DynamoDB for pipeline tracking; OpenSearch for console search; S3 and Athena for analytics | Postgres only (fails write volume); DynamoDB only (weak ad-hoc search); Aurora DSQL (check current limits) | G0 |
 | D-03 | Search engine | Amazon OpenSearch Service, managed domain | OpenSearch Serverless; ClickHouse Cloud | G0 |
 | D-04 | Compute for the process stage under steady load | Lambda with SQS batching | ECS Fargate consumers for process and deliver, same handlers | G6, from load test cost per million documents |
-| D-05 | Script engine | QuickJS WASM | isolated-vm (V8, native build) | G2, from REQ-SCR-014 |
+| D-05 | Script engine | QuickJS WASM | isolated-vm (V8, native build) | P6 (WP-610), from REQ-SCR-014 measured on a 1,024 MB arm64 Lambda; moved from G2 on 2026-12-23 (Q-251) |
 | D-06 | Tenancy | Multi-tenant from day one: tenant keys plus RLS on configuration | One deployment per customer | G0 |
 | D-07 | Infrastructure as code | AWS CDK v2 | SST v3 | G0 |
 | D-08 | Web hosting | OpenNext on AWS via CDK | Vercel; Amplify Hosting | G0 |
@@ -25,7 +25,7 @@ Each decision below has a default that this spec already assumes, so the factory
 | Clean-room contamination: an agent reads third-party EDI translator code | License or copyright exposure | Rules in section 1; network allowlist for builders; sources declared per PR; legal review if distributed |
 | X12 definitions are copyrighted | Cannot ship X12 grammars | Importer for customer-supplied guides; legal review before bundling anything beyond envelopes |
 | Request costs at volume (S3 PUTs, SQS requests, DynamoDB writes) | Cost per document higher than planned | Per-file and per-chunk objects, fused stages, batching; cost per million documents tracked as a metric from P3 |
-| QuickJS speed on heavy mappings | Translate latency and Lambda cost | Performance gate at G2; isolated-vm fallback behind the `ScriptRuntime` port |
+| QuickJS speed on heavy mappings | Translate latency and Lambda cost | Local benchmark at G2; budget measured on Lambda and D-05 decided in P6 (WP-610); isolated-vm fallback behind the `ScriptRuntime` port |
 | Search index lag behind DynamoDB | Console shows stale status for seconds | Detail pages read DynamoDB directly; lists show index time; alarm on stream iterator age |
 | Lambda limits for very large files | Files over the cap fail | 50 MB cap in v1; Fargate path in v1.1 |
 | Merge-per-run correctness under concurrency | Missing or duplicated documents in merged files | Batch records with atomic counters and conditional writes; chaos tests in holdout set A |
