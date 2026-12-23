@@ -1,0 +1,100 @@
+{
+  "generatedAt": "2026-12-23T12:51:02.535Z",
+  "config": {
+    "seed": 207,
+    "lines": 1000,
+    "warmup": 5,
+    "iterations": 50,
+    "memoryCapMiB": 1024
+  },
+  "machine": {
+    "arch": "x64",
+    "platform": "linux",
+    "cpuModel": "AMD Ryzen 7 7735HS with Radeon Graphics",
+    "cores": 16,
+    "totalMemoryBytes": 15994716160,
+    "nodeVersion": "v24.22.3",
+    "loadAverage": [
+      20.17,
+      22.49,
+      16.44
+    ]
+  },
+  "runtime": "quickjs (quickjs-emscripten 0.32, asyncify release, worker thread per session)",
+  "memoryCapMiB": 1024,
+  "cappedBy": "child-process",
+  "result": {
+    "openMs": 57.23,
+    "compileMs": 19.54,
+    "scenarios": {
+      "fixed": {
+        "runs": 50,
+        "p50Ms": 21.94,
+        "p95Ms": 46.31,
+        "maxMs": 92.5
+      },
+      "input": {
+        "runs": 50,
+        "p50Ms": 33.04,
+        "p95Ms": 38.62,
+        "maxMs": 43.89
+      },
+      "reads": {
+        "runs": 50,
+        "p50Ms": 125.43,
+        "p95Ms": 316.54,
+        "maxMs": 374.4
+      },
+      "writes": {
+        "runs": 50,
+        "p50Ms": 149.18,
+        "p95Ms": 310.31,
+        "maxMs": 399.42
+      },
+      "section10": {
+        "runs": 50,
+        "p50Ms": 260.09,
+        "p95Ms": 443.23,
+        "maxMs": 466.95
+      }
+    },
+    "host": {
+      "parse": {
+        "runs": 50,
+        "p50Ms": 6.4,
+        "p95Ms": 12.43,
+        "maxMs": 13.55
+      },
+      "serialise": {
+        "runs": 50,
+        "p50Ms": 2.36,
+        "p95Ms": 5.51,
+        "maxMs": 7.85
+      }
+    },
+    "inputBytes": 38725,
+    "outputBytes": 58612,
+    "peakRssBytes": 313131008,
+    "heapLimitMiB": 1216
+  },
+  "budget": {
+    "budgetMs": 300,
+    "p95Ms": 443.23,
+    "met": false
+  },
+  "breakdown": {
+    "openMs": 57.23,
+    "fixedMs": 21.94,
+    "inputMs": 11.1,
+    "pathLookupsMs": 92.39,
+    "treeWritesMs": 116.14,
+    "restMs": 18.52,
+    "serialiseMs": 2.36
+  },
+  "g2": {
+    "evidence": false,
+    "reasons": [
+      "The architecture is x64, not arm64"
+    ]
+  }
+}
