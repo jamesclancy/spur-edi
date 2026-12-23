@@ -22,6 +22,10 @@ export interface EnvelopeFacts {
   parties(group: number | undefined): Record<PartyRole, EnvelopeParty[]>;
   /** GS08 of functional group `group`. */
   groupVersion(group: number | undefined): string | undefined;
+  /** UNB 0020 or ISA13. */
+  readonly controlNumber: string | undefined;
+  /** UNG 0048 or GS06 of functional group `group`. */
+  groupNumber(group: number | undefined): string | undefined;
 }
 
 export type PartyRole = 'sender' | 'receiver';
@@ -37,12 +41,20 @@ const party = (element: string, id: string | undefined, qualifier = ''): Envelop
   id === undefined || id === '' ? [] : [{ element, qualifier, id }];
 
 function edifactFacts(interchange: InterchangeInfo): EnvelopeFacts {
-  const { sender, recipient, testIndicator } = (interchange as EdifactInterchangeInfo).edifact;
+  const { sender, recipient, testIndicator, reference, groups } = (
+    interchange as EdifactInterchangeInfo
+  ).edifact;
   const parties = {
     sender: party('UNB S002', sender.id, sender.qualifier),
     receiver: party('UNB S003', recipient.id, recipient.qualifier),
   };
-  return { test: testIndicator, parties: () => parties, groupVersion: () => undefined };
+  return {
+    test: testIndicator,
+    parties: () => parties,
+    groupVersion: () => undefined,
+    controlNumber: reference,
+    groupNumber: (group) => (group === undefined ? undefined : groups[group]?.reference),
+  };
 }
 
 function x12Facts(interchange: InterchangeInfo): EnvelopeFacts {
@@ -66,6 +78,8 @@ function x12Facts(interchange: InterchangeInfo): EnvelopeFacts {
       const value = group === undefined ? undefined : interchange.groups[group]?.header.fields.GS08;
       return typeof value === 'string' ? value : undefined;
     },
+    controlNumber: info.controlNumber,
+    groupNumber: (group) => (group === undefined ? undefined : info.groups[group]?.controlNumber),
   };
 }
 

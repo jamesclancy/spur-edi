@@ -18,6 +18,7 @@ import type {
 } from '@spur/ports';
 import { invalidElement, isJsonArray } from '../json-array.ts';
 import type { EnvelopeType, GrammarLookup } from './config.ts';
+import { allNumbers, type EnvelopeNumber, NumberScan } from './control-numbers.ts';
 import { fileIssues, POSITIONAL } from './envelope.ts';
 import { type EnvelopeParty, envelopeFacts, PartnerLookup } from './partners.ts';
 
@@ -36,6 +37,8 @@ export interface DocumentPlan {
   readonly header?: ByteRange;
   /** Sender and receiver as the interchange header names them. */
   readonly identifiers?: EnvelopeIdentifiers;
+  /** The control numbers of the document and of the envelopes around it (REQ-ENV-004). */
+  readonly numbers?: readonly EnvelopeNumber[];
 }
 
 export interface EnvelopeIdentifiers {
@@ -61,7 +64,13 @@ export interface PlanInput {
 }
 
 /** Either the documents of the job, or the issues that fail the file. */
-export type FilePlan = { documents: DocumentPlan[] } | { issues: Issue[] };
+export type FilePlan =
+  | {
+      documents: DocumentPlan[];
+      /** The root file, not only this chunk of it, holds exactly one document. */
+      single: boolean;
+    }
+  | { issues: Issue[] };
 
 /**
  * Documents of a CSV, fixed, XML or JSON file (REQ-PRT-002: partners fixed on the leg). A top-level
@@ -75,7 +84,8 @@ export function planPlain(input: PlanInput, editype: Exclude<Editype, EdiEditype
     ...(leg.fixedToPartnerId === undefined ? {} : { toPartnerId: leg.fixedToPartnerId }),
   };
   if (editype !== 'json' || !isJsonArray(bytes)) {
-    return { documents: [{ range: chunk ?? { start: 0, end: bytes.length }, grammar, fields }] };
+    const range = chunk ?? { start: 0, end: bytes.length };
+    return { documents: [{ range, grammar, fields }], single: true };
   }
   const elements = jsonArrayRanges(bytes);
   // The codec reads the whole text to say where it breaks.
@@ -90,6 +100,7 @@ export function planPlain(input: PlanInput, editype: Exclude<Editype, EdiEditype
       chunk === undefined
         ? documents
         : documents.filter(({ range }) => range.start >= chunk.start && range.end <= chunk.end),
+    single: documents.length === 1,
   };
 }
 
@@ -106,6 +117,9 @@ export function planEdi(input: PlanInput, editype: EdiEditype): FilePlan {
       ? grammars.forEnvelope(editype, type())
       : grammars.get(editype, leg.messageType);
 
+  const [interchange, ...others] = interchanges;
+  const single = others.length === 0 && interchange?.documents.length === 1;
+  const scan = new NumberScan();
   const documents: DocumentPlan[] = [];
   let first = true;
   for (const interchange of interchanges) {
@@ -113,6 +127,7 @@ export function planEdi(input: PlanInput, editype: EdiEditype): FilePlan {
     const header = headerRange(interchange);
     for (const document of interchange.documents) {
       const { range, group, reference } = document;
+      const numbers = scan.of(facts, interchange, document);
       const outside = chunk !== undefined && (range.start < chunk.start || range.end > chunk.end);
       if (outside && !first) continue;
       const grammar = grammarOf(() =>
@@ -126,10 +141,9 @@ export function planEdi(input: PlanInput, editype: EdiEditype): FilePlan {
       if (outside) {
         // Q-265 point 3: a file that is one document may still have been cut into chunks, because the
         // chunk planner knows no grammar. The job of the first chunk reads all of it.
-        if (whole) return { documents: [] };
+        if (whole) return { documents: [], single: true };
         continue;
       }
-      const single = interchanges.length === 1 && interchange.documents.length === 1;
       const parties = facts.parties(group);
       const plan: DocumentPlan = {
         grammar,
@@ -137,6 +151,7 @@ export function planEdi(input: PlanInput, editype: EdiEditype): FilePlan {
           ...identifier('sender', parties.sender),
           ...identifier('receiver', parties.receiver),
         },
+        numbers: whole ? allNumbers(editype, interchanges) : numbers,
         range: whole ? { start: 0, end: bytes.length } : range,
         ...(whole ? {} : { header }),
         fields: {
@@ -145,11 +160,11 @@ export function planEdi(input: PlanInput, editype: EdiEditype): FilePlan {
           ...(reference === undefined || (whole && !single) ? {} : { controlRef: reference }),
         },
       };
-      if (whole) return { documents: [plan] };
+      if (whole) return { documents: [plan], single: true };
       documents.push(plan);
     }
   }
-  return { documents };
+  return { documents, single };
 }
 
 /** The first identifier of a role: UNB S002 or S003, ISA06 or ISA08, else GS02 or GS03. */
