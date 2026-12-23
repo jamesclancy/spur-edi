@@ -1,6 +1,6 @@
 # Holdout scenario format
 
-> Draft by the factory for the spec owner's review; describes the format only, contains no scenarios.
+> Approved by the spec owner (Clancy) on 2026-12-23, with the two outbound checks below added. Describes the format only, contains no scenarios.
 
 Spec refs: section 1 rule 4; section 17 "Holdout scenarios", "Phase gates"; section 3 "Config bundle"; WP-522 (bundle format); WP-314 (the runner); Q-253.
 
@@ -57,7 +57,7 @@ Holdout scenarios live in the separate `spur-holdout` repository, which only the
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `format` | yes | Manifest format version. This draft is `1`. |
+| `format` | yes | Manifest format version. This version is `1`. |
 | `set` | yes | `A`, `B`, `C` or `D`; must equal the parent folder. |
 | `tags` | yes | Exactly one of `critical` or `standard` (section 17). |
 | `description` | yes | One line. Shown in the report, so it must not quote payload content. |
@@ -65,6 +65,7 @@ Holdout scenarios live in the separate `spur-holdout` repository, which only the
 | `secrets` | no | Values for channels whose secrets the bundle leaves out (bundles never carry secrets, REQ-DB-006). Only twin credentials belong here. |
 | `inbound` | yes | Files to drop, in order. `channel` is an inbound channel code from the bundle. `name` is the remote file name (default: the file's base name). `afterSeconds` is a delay from the scenario start (default 0). |
 | `expect.outbound` | no | Files the twin of an outbound channel must hold when the scenario ends. `name` may be a glob (`*`, `?`) for names that carry generated values. `compare` is `byte` or `semantic`. |
+| `expect.extraOutbound` | no | Name globs, each with its `channel`, for outbound files that may appear without being listed in `expect.outbound`. Any other extra file fails the scenario (see "Outbound checks"). |
 | `expect.artifacts` | no | Artifact states, read through the tracking store (or the API on AWS). `match` filters on `kind`, `direction`, `filename`, `messageType`, `businessRef` or `controlRef`; `count` (default: at least one) pins how many must match. `status` and `stage` are checked on every match. |
 | `expect.acks` | no | `ackState` of matching outbound artifacts (`expected`, `accepted`, `partial`, `rejected`, `overdue`). |
 | `expect.errors` | no | Error codes on matching artifacts, from the section 8 catalogue; `tenantCode` may be given for `MAPPING_FAILED`. |
@@ -83,6 +84,13 @@ An inbound or outbound channel code in the manifest refers to a channel in the b
 - `as2`: the folder stub.
 
 The runner drops inbound files into the twin and reads outbound files from it.
+
+## Outbound checks
+
+The runner makes these checks on every scenario:
+
+1. **No unexpected files.** Once every expectation holds and no artifact of the tenant is `queued` or `processing`, each file in an outbound twin must match an entry of `expect.outbound` or `expect.extraOutbound`. Each `expect.outbound` entry matches exactly one file, so a file delivered twice fails. Acknowledgements Spur sends are outbound files too and must be listed.
+2. **No repeated control numbers.** Among the EDI files sent to one receiver, an interchange control number (ISA13, UNB 0020) appears once per standard. Within one interchange, group and message control numbers do not repeat.
 
 ## Compare rules
 
@@ -123,7 +131,7 @@ A report never contains payload content, file contents, expected values or diffs
 
 Exit code 0 when every chosen set meets its threshold, 1 otherwise, 2 for usage errors or an invalid scenario.
 
-## Choices made where section 17 is silent (for the spec owner)
+## Choices made where section 17 is silent (approved 2026-12-23)
 
 1. One manifest file per scenario (`scenario.json`), JSON rather than YAML, with a `format` version.
 2. Sets as top-level folders `sets/A` to `sets/D`; the scenario name is its folder name.
@@ -135,3 +143,5 @@ Exit code 0 when every chosen set meets its threshold, 1 otherwise, 2 for usage 
 8. The time budget runs from the first drop until every expectation holds.
 9. The scenario path comes from `--scenarios` or `SPUR_HOLDOUT_DIR` and must be outside the repository.
 10. Report format, failure symptom wording and exit codes 0, 1 and 2.
+11. An unexpected outbound file fails the scenario unless `expect.extraOutbound` allows it.
+12. Control numbers must not repeat, although the semantic compare ignores their values.

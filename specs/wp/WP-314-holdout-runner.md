@@ -14,7 +14,7 @@ It then prints a pass-rate report per set, with overall and critical rates and w
 The builder never sees a scenario. Tests use synthetic scenarios written for this package in `tools/holdout-runner/test/fixtures/`, built from the sample grammars and the section 10 example mapping. They are not holdout scenarios.
 
 ## Inputs
-- `specs/holdout-format.md` (draft for the spec owner's review): layout, manifest fields, compare rules, running and report. If the spec owner changes it before this package starts, build to the changed version.
+- `specs/holdout-format.md` (approved by the spec owner, 2026-12-23): layout, manifest fields, compare rules, running and report. If the spec owner changes it before this package starts, build to the changed version.
 - WP-522 bundle export, preview and apply (`previewConfigImport`, `applyConfigImport`), reached through the API; WP-518 uploads for the bundle file.
 - WP-310 local stack (`pnpm dev`), local twins, the `localdir` and other channel types; WP-309 run and artifact model; the tracking store or the API's `artifact` and `artifacts` queries for state checks.
 - `@spur/grammar` and `@spur/edi-core` for semantic compares (parse with the outbound leg's grammar, compare trees).
@@ -37,6 +37,7 @@ The builder never sees a scenario. Tests use synthetic scenarios written for thi
 - [ ] AC1 A synthetic set of three scenarios runs against `pnpm dev` and reports totals, pass rates overall and for `critical`, and gate status against the G3 threshold (100% critical, 95% overall) (section 17).
 - [ ] AC2 A failing scenario is reported by name and symptom only. A test asserts that no payload bytes, expected values or field values from the scenario's files appear in the text or JSON report (section 17 reporting rule).
 - [ ] AC3 `semantic` compare passes an X12 and an EDIFACT output that differ only in control numbers and envelope dates, and fails on a changed body value. `byte` compare fails on any difference (format compare rules).
+- [ ] AC3a A scenario fails when an outbound file is delivered twice, when a file appears that neither `expect.outbound` nor `expect.extraOutbound` covers, and when two interchanges to one receiver share a control number (format "Outbound checks").
 - [ ] AC4 A scenario whose expectations do not hold within `timeBudgetSeconds` fails with a time-budget symptom (section 17 time budget).
 - [ ] AC5 Artifact, acknowledgement and error-code expectations are checked by match fields and `count` (section 17 expected results).
 - [ ] AC6 Each scenario runs in its own tenant, and the bundle's configuration is applied before any drop (section 17 config bundle, REQ-API-009).
