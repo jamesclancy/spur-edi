@@ -167,8 +167,12 @@ function stageEvents(at: string, result: StageResult, outcome: StageOutcome): Ne
  * Writes an object, or keeps the stored one when an earlier run of this job wrote it (Q-257):
  * children may already point into it. Only a key that names an artifact of this commit, or a parent
  * of the leased one, counts as the job's own; a CONFLICT on any other key is a real one.
- * The stored bytes are not compared with the new ones: side effects are committed before the first
- * put, so a re-run reads its own counter allocations back and computes the same numbers (Q-261).
+ *
+ * SPEC-Q-272: the stored bytes are not compared with the new ones. Counters are safe: side effects
+ * are committed before the first put, so a re-run reads its own allocations back and computes the
+ * same numbers (Q-261). State is not: a re-run reads what the first run wrote, so its bytes can
+ * differ, and children it creates then point at wrong offsets of the stored object. Nothing
+ * reports that.
  */
 export async function putOnce(
   adapters: EngineAdapters,

@@ -130,8 +130,14 @@ passes the registered channel types as `EngineDeps.channels`.
 - **Run counts.** `addRunCounts` is a plain add. Counting before the flip can count twice; counting
   after it can lose a count.
 - **State writes.** A re-run after step 1 runs the body against the new state and applies its state
-  writes again. A mapping that skips what its state says it has seen then skips the document. So does a retry when a later document's side effects failed. Allocations that did
-  commit are safe: a re-run that reads them back gets the same numbers.
+  writes again. So does a retry when a later document's side effects failed. A mapping that skips what
+  its state says it has seen then skips the document. Allocations that did commit are safe: a re-run
+  that reads them back gets the same numbers.
+- **Damaged references (Q-272, open).** If a mapping's output depends on state it also writes, a re-run
+  after step 2 lays the chunk object out differently, but the first object is kept. Children the re-run
+  creates then have wrong offsets, and reading them fails with `Damaged chunk object record`. After a
+  crash between steps 2 and 3 that is every tree and output of the chunk, also those of documents that
+  use no state. The re-run reports nothing and the file ends `ok`.
 - **Configuration.** A re-run loads the current snapshot. If a grammar changed after a crash between
   steps 2 and 3, the trees can differ from the stored object, and the new children then point into
   the old one.
@@ -196,7 +202,7 @@ job's chunk object. Rules, bundles and partners are indexed once per snapshot ve
 | Ends normally | `ok` | Outputs, then emitted documents, and side effects |
 | `ctx.skip(reason)` | `discarded`, with a `SKIPPED` event | Nothing else |
 | `ctx.fail(code, message)` | `error` `MAPPING_FAILED` with `tenantCode` | Nothing else |
-| Throws or passes a limit | `error` `MAPPING_*` or `FIELD_MISSING` | Nothing else |
+| Throws or passes a limit, or has over 100 side-effect items | `error` `MAPPING_*` or `FIELD_MISSING` | Nothing else |
 | An output breaks its grammar's field rules | `error` `SERIALIZE_INVALID` with the issues | Nothing else |
 
 - Errors after a mapping was chosen carry `details { mappingId, versionId }`, plus `line` and `column`
@@ -207,6 +213,8 @@ job's chunk object. Rules, bundles and partners are indexed once per snapshot ve
 - Side effects are committed after the last document. `JobReads` shows each document the counters and
   state of the documents before it, so documents of one chunk can share a counter. Jobs that run at
   the same time and share a counter still conflict; the later one is retried.
+- One document commits at most 100 side-effect items (REQ-ENG-005): one per state key, one per counter
+  call and one per counter. More is `MAPPING_LIMIT` for that document alone (Q-271, open).
 - Store reads time out after 5 seconds (Q-248). A failed read retries the job. On the last attempt
   only its document ends in `error` (Q-270, open).
 - `ctx.now()` is the time the file was received, so a re-run gives the same bytes (Q-270, open).

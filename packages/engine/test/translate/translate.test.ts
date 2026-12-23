@@ -457,6 +457,89 @@ describe('side effects', () => {
       expect(new Set(numbers).size).toBe(2);
     },
   );
+
+  it.each([
+    ['150 state writes', `for (let i = 0; i < 150; i++) ctx.state.set('ns', 'k' + i, i);`, 153],
+    ['100 counter calls', `for (let i = 0; i < 99; i++) ctx.counters.next('invoice');`, 102],
+  ])(
+    'REQ-ENG-005 REQ-SCR-003 Q-271 AC6 %s fail only their document, with MAPPING_LIMIT',
+    async (_what, many, items) => {
+      const world = await bodyWorld(
+        `const n = ctx.counters.next('invoice');
+         ctx.state.set('ns', 'last', po);
+         if (po === 'PO-2') { ctx.state.delete('ns', 'last'); ${many} }
+         return order(n);`,
+      );
+      const { failed, file, documents, outputs } = await translate(world, orders('1', '2', '3'));
+      expect(failed).toEqual([]);
+      expect(file.status).toBe('ok');
+      expect(documents).toMatchObject([
+        { status: 'ok' },
+        {
+          status: 'error',
+          mappingVersionId: 'm1-v3',
+          error: { code: 'MAPPING_LIMIT', details: { ...MAPPING, items, limit: 100 } },
+        },
+        { status: 'ok' },
+      ]);
+      // The refused document leaves no output record, number or state behind.
+      expect(outputs.map((o) => o.length)).toEqual([1, 0, 1]);
+      expect(await numbersOf(world, outputs)).toEqual(['1', '2']);
+      const index = readCdxIndex(await object(world, documents[0]?.tree?.key));
+      expect(index.map((r) => r.kind)).toEqual(['tree', 'output', 'tree', 'tree', 'output']);
+      const { tracking } = world.adapters;
+      expect(await allocated(world, documents[1]?.id)).toEqual([]);
+      expect(await tracking.getCounter(TENANT, 'invoice')).toBe(2n);
+      expect(await tracking.getState(TENANT, 'ns', 'k0')).toBeNull();
+      expect((await tracking.getState(TENANT, 'ns', 'last'))?.value).toBe('PO-3');
+    },
+  );
+
+  it('REQ-ENG-005 Q-271 AC6 a document with exactly 100 side-effect items is committed', async () => {
+    // One item for the counter, 49 allocations and 50 state keys. Writes to one key count once.
+    const world = await bodyWorld(
+      `for (let i = 0; i < 49; i++) ctx.counters.next('invoice');
+       for (let i = 0; i < 150; i++) ctx.state.set('ns', 'k' + (i % 50), i);
+       return order(po);`,
+    );
+    const { documents } = await translate(world, orders('1'));
+    expect(documents[0]?.status).toBe('ok');
+    const { tracking } = world.adapters;
+    expect(await tracking.getCounter(TENANT, 'invoice')).toBe(49n);
+    expect((await tracking.getState(TENANT, 'ns', 'k49'))?.value).toBe(149);
+  });
+
+  // Records a known gap, not wanted behaviour: change this test when Q-272 is decided.
+  it.each([
+    { step: 'blobs.put', damaged: ['trees', 'outputs'] },
+    { step: 'tracking.writeChildren', damaged: ['outputs'] },
+  ] as const)(
+    'REQ-ENG-005 Q-272 after a crash at $step, a mapping that reads its own state leaves damaged $damaged',
+    async ({ step, damaged }) => {
+      // Each run sees one more entry per document, so the re-run has more outputs.
+      const world = await bodyWorld(
+        `const seen = [...(ctx.state.get<string[]>('ns', 'seen') ?? []), po];
+         ctx.state.set('ns', 'seen', seen);
+         return seen.map((s) => order(s));`,
+      );
+      const { id } = await receive(world, orders('1', '2'));
+      await runJob(world, id, { deps: crashAfter(world, step).deps });
+      world.adapters.clock.advanceSeconds(LEASE_SECONDS + 1);
+      await sweepExpiredLeases(world);
+      expect(await runJob(world, id)).toEqual([]);
+
+      const { file, documents, outputs } = await readJob(world, id);
+      expect(file.status).toBe('ok');
+      expect(documents.map((d) => d.status)).toEqual(['ok', 'ok']);
+      const unreadable = async (found: Parameters<typeof treeOf>[1][]) => {
+        const reads = await Promise.allSettled(found.map((a) => treeOf(world, a)));
+        return reads.filter((r) => r.status === 'rejected').length;
+      };
+      expect(outputs.map((o) => o.length)).toEqual([3, 4]);
+      expect(await unreadable(documents)).toBe(damaged.length === 2 ? 2 : 0);
+      expect(await unreadable(outputs.flat())).toBe(7);
+    },
+  );
 });
 
 describe('sessions and store reads', () => {

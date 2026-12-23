@@ -10,6 +10,7 @@ import type {
   ScriptPartnerInfo,
   ScriptResult,
   ScriptSession,
+  SideEffects,
 } from '@spur/ports';
 import { createScriptHost, LIB_PREFIX } from '@spur/script-runtime';
 import { toArtifactError } from '../handler.ts';
@@ -38,6 +39,9 @@ const DEFAULT_LIMITS: ScriptLimits = {
 
 /** Q-248: well below the 10 s after which the runtime stops waiting for a read. */
 const READ_TIMEOUT_MILLIS = 5_000;
+
+/** REQ-ENG-005: what one document may commit, in the items `commitSideEffects` counts. */
+const MAX_SIDE_EFFECT_ITEMS = 100;
 
 /** Longest text of a mapping (reason, message, reference) that goes on an item. */
 const MAX_TEXT = 1_000;
@@ -180,6 +184,17 @@ class TranslateStep implements DocumentStep {
       );
     }
 
+    // SPEC-Q-271: refused here, so that the commit cannot fail the whole file over one document.
+    const items = sideEffectItems(sideEffects);
+    if (items > MAX_SIDE_EFFECT_ITEMS) {
+      const error: ArtifactError = {
+        code: 'MAPPING_LIMIT',
+        message: `The mapping's counters and state writes need ${items} items; one document can commit ${MAX_SIDE_EFFECT_ITEMS}`,
+        details: { ...mappingDetails(bundle), items, limit: MAX_SIDE_EFFECT_ITEMS },
+      };
+      return fail(document, () => error, bundle);
+    }
+
     const outputs = this.#outputs(document, bundle, index, result);
     if (!Array.isArray(outputs)) return fail(document, outputs, bundle);
     // An output that does not fit the object fails the file: later trees would not fit either.
@@ -266,6 +281,10 @@ class TranslateStep implements DocumentStep {
     return outputs;
   }
 }
+
+/** One item per state key and per counter call, and one per counter. */
+const sideEffectItems = ({ counters, state }: SideEffects): number =>
+  state.length + counters.length + new Set(counters.map((c) => c.key)).size;
 
 /** The mapping version the document's rule names, or why there is none. */
 function findBundle(
