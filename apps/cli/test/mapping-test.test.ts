@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { SpurError } from '@spur/domain';
-import { mappingTestReportSchema } from '@spur/script-runtime';
+import { mappingTestReportSchema } from '@spur/script-runtime/test-bench';
 import { afterAll, describe, expect, it } from 'vitest';
 import { type CliIo, EXIT_FAILED, EXIT_OK, EXIT_USAGE, main, runCli, USAGE } from '../src/main.ts';
 import { packSource } from '../src/packs.ts';

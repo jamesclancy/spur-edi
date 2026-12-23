@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { editypeSchema, SpurError } from '@spur/domain';
 import type { GrammarDocument } from '@spur/grammar';
-import { type MappingTestCase, parseCtxFixture } from '@spur/script-runtime';
+import { type MappingTestCase, parseCtxFixture } from '@spur/script-runtime/test-bench';
 import { z } from 'zod';
 import { readGrammarFolder } from './packs.ts';
 

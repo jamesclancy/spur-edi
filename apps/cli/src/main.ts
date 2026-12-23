@@ -2,12 +2,12 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { SpurError } from '@spur/domain';
 import type { GrammarSource } from '@spur/grammar';
+import { createQuickJsRuntime } from '@spur/script-runtime';
 import {
-  createQuickJsRuntime,
   type MappingTestReport,
   runMappingTests,
   type TestScriptError,
-} from '@spur/script-runtime';
+} from '@spur/script-runtime/test-bench';
 import { FolderError, readMappingFolder } from './folder.ts';
 import { layeredSource, packSource } from './packs.ts';
 
