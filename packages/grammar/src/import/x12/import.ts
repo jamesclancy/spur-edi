@@ -380,7 +380,12 @@ export function importX12Definition(input: unknown): X12ImportResult {
     version: template.version,
     extends: null,
     ...docs(template),
-    syntax: x12Syntax(),
+    // CR-028: the set id and X12 version are grammar data, not documentation.
+    syntax: {
+      ...x12Syntax(),
+      transactionSetId: template.transactionSet,
+      x12Version: template.x12Version,
+    },
     envelope: { kind: 'x12', documentStart: 'ST', documentEnd: 'SE' },
     structure: [
       { record: 'ISA', min: 1, max: 1 },
@@ -395,9 +400,8 @@ export function importX12Definition(input: unknown): X12ImportResult {
           {
             group: X12_TRANSACTION_SET_GROUP,
             title: 'Transaction set',
-            // SPEC-Q-214: grammar.v1.json has no slot for the ST01 value or the X12 version.
-            description: `One ST..SE transaction set with ST01 ${template.transactionSet}.`,
-            notes: `Imported from a customer-supplied X12 definition (template version 1, X12 version ${template.x12Version}).`,
+            description: 'One ST..SE transaction set.',
+            notes: 'Imported from a customer-supplied X12 definition (template version 1).',
             min: 1,
             max: 999999,
             children: [
