@@ -116,12 +116,13 @@ export const partner = pgTable(
     name: text('name').notNull(),
     isSelf: boolean('is_self').notNull(),
     active: boolean('active').notNull(),
-    ackSlaMinutes: integer('ack_sla_minutes').notNull(),
+    ackSlaMinutes: integer('ack_sla_minutes'), // null: tenant default, then 24 hours (CR-032)
     attributes: jsonb('attributes').notNull(),
   },
   (t) => [
     unique('partner_tenant_id_code_key').on(t.tenantId, t.code),
     unique('partner_tenant_id_id_key').on(t.tenantId, t.id),
+    check('partner_ack_sla_minutes_check', sql`${t.ackSlaMinutes} > 0`),
   ],
 );
 

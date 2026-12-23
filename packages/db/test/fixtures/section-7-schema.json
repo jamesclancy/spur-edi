@@ -57,12 +57,12 @@
         "name": { "type": "text", "nullable": false, "default": null },
         "is_self": { "type": "bool", "nullable": false, "default": null },
         "active": { "type": "bool", "nullable": false, "default": null },
-        "ack_sla_minutes": { "type": "int", "nullable": false, "default": null },
+        "ack_sla_minutes": { "type": "int", "nullable": true, "default": null },
         "attributes": { "type": "jsonb", "nullable": false, "default": null }
       },
       "primaryKey": ["id"],
       "unique": [["tenant_id", "code"]],
-      "checks": {}
+      "checks": { "ack_sla_minutes": ["> 0"] }
     },
     "partner_identifier": {
       "columns": {
