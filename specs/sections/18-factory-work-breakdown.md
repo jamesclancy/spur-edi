@@ -69,6 +69,7 @@ The planner expands each row into `specs/wp/WP-xxx.md` using the template in sec
 | WP-312 | Indexer: in-process and Streams entry points | 011, 301 | Out-of-order records never regress state; lag metric emitted |
 | WP-313 | S3 and SQS adapters for the local stack (adapters-aws, endpoint overrides) | 003 | BlobStore and JobQueue suites pass against the local S3 server and ElasticMQ |
 | WP-314 | Holdout runner (`tools/holdout-runner`), local first, AWS staging at G6 (Q-253) | 310, 522 | Runs the scenarios of `specs/holdout-format.md` from a path outside the repo; pass-rate report per set, failures by scenario and symptom only |
+| WP-315 | Exact run counts in the tracking store (CR-031) | 010, 301 | Counts survive a crash after every write and duplicate deliveries; a snapshot never shows a false zero |
 | **P4** | **Channels** |  |  |
 | WP-401 | Channel framework, settings schemas, secrets, test connection | 003 | REQ-CH-004, 005, 007 |
 | WP-402 | `s3` and `localdir` | 401 | Event and poll paths |
