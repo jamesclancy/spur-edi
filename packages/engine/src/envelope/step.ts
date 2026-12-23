@@ -1,0 +1,227 @@
+import { childId, isSpurError, SpurError } from '@spur/domain';
+import {
+  createCodecRegistry,
+  type EdifactInterchangeHeader,
+  serializeDocument,
+  type WriteResult,
+} from '@spur/edi-core';
+import type { ArtifactError, CompiledOutboundLeg, NewArtifact } from '@spur/ports';
+import { contentTypeOf } from '../content-types.ts';
+import { toArtifactError } from '../handler.ts';
+import { errorFields } from '../logging.ts';
+import { issueError } from '../parse/issues.ts';
+import { type EdiEditype, isEdi } from '../parse/plan.ts';
+import type {
+  DocumentStep,
+  OutboundDocument,
+  ParsedDocument,
+  ProcessContext,
+  ProcessStep,
+  StepOutcome,
+} from '../parse/stage.ts';
+import { selectOutboundLeg } from './leg.ts';
+import { allocateNumbers, type ControlNumbers, STANDARD_LEVELS, TRIAL_NUMBERS } from './numbers.ts';
+import { envelopeSettings } from './profile.ts';
+import { writeEdifact, writeX12 } from './write.ts';
+
+const codecs = createCodecRegistry();
+
+/** Field of a SecretStore entry that holds a password. SPEC-Q-274: point 4. */
+const PASSWORD_FIELD = 'password';
+
+/**
+ * Envelope (REQ-ENG-040..047) for merge policy `none`: writes each outbound document as a file of its
+ * own, in an interchange for EDI, and sends its deliver job. Documents of a leg that merges stay at
+ * their stage for WP-306b.
+ */
+export function createEnvelopeStep(): ProcessStep {
+  return (context) => new EnvelopeStep(context);
+}
+
+type Settle = () => StepOutcome;
+
+/** How to write one document, before it has its numbers. */
+interface Envelope {
+  /** Absent for a format without an envelope. */
+  readonly numbered?: { readonly standard: EdiEditype; readonly partnerId: string };
+  readonly test: boolean;
+  write(numbers: ControlNumbers): WriteResult;
+}
+
+class EnvelopeStep implements DocumentStep {
+  readonly #context: ProcessContext;
+  /** By reference. They stay in memory for one job and are never logged (Q-199). */
+  readonly #passwords = new Map<string, Promise<string>>();
+
+  constructor(context: ProcessContext) {
+    this.#context = context;
+  }
+
+  async run(document: ParsedDocument, outbound: OutboundDocument[]): Promise<Settle> {
+    const settles: Settle[] = [];
+    for (const doc of outbound) settles.push(await this.#document(document, doc));
+    return () => {
+      const outcomes = settles.map((settle) => settle());
+      return {
+        payloads: outcomes.flatMap((o) => o.payloads ?? []),
+        children: outcomes.flatMap((o) => o.children ?? []),
+        childResults: outcomes.flatMap((o) => o.childResults ?? []),
+        jobs: outcomes.flatMap((o) => o.jobs ?? []),
+        finished: outcomes.flatMap((o) => o.finished ?? []),
+      };
+    };
+  }
+
+  async #document({ inbound: { route } }: ParsedDocument, doc: OutboundDocument): Promise<Settle> {
+    const { stage } = this.#context;
+    const { artifact } = doc;
+    const leg = selectOutboundLeg(route, artifact, stage.config);
+    if (leg === undefined) {
+      const { editype, messageType, toPartnerId, test = false } = artifact;
+      return fail(artifact, () => ({
+        code: 'NO_OUTBOUND_LEG',
+        message: 'No outbound leg of the route matches the document',
+        details: {
+          routeId: route.id,
+          editype,
+          messageType,
+          toPartnerId: toPartnerId ?? null,
+          test,
+        },
+      }));
+    }
+    if (leg.mergePolicy.kind !== 'none') return () => ({});
+    try {
+      return await this.#file(doc, leg);
+    } catch (cause) {
+      const error = isSpurError(cause)
+        ? cause
+        : new SpurError('INTERNAL', 'The document could not be enveloped', { cause });
+      // As in translate (Q-270): the queue delivers the job again; after that only this one fails.
+      if (error.retryable && !stage.lastAttempt) throw error;
+      stage.log.warn('envelope.failed', errorFields(cause));
+      return fail(artifact, () => toArtifactError(error));
+    }
+  }
+
+  async #file(doc: OutboundDocument, leg: CompiledOutboundLeg): Promise<Settle> {
+    const { stage, file: source, issues } = this.#context;
+    const { tenantId } = stage.job;
+    const { artifact } = doc;
+    const envelope = await this.#envelope(doc, leg);
+    // Written once without numbers of its own, so that a rejected document uses none up.
+    let written = envelope.write(TRIAL_NUMBERS);
+    const rejected = issueError(written.issues);
+    if (rejected !== undefined) {
+      const error = { ...rejected.error, code: 'SERIALIZE_INVALID' as const };
+      return fail(artifact, issues.add(artifact.id, { ...rejected, error }));
+    }
+
+    const id = childId(artifact.id, 'enveloped', 0);
+    let controlRef: string | undefined;
+    if (envelope.numbered !== undefined) {
+      const { standard, partnerId } = envelope.numbered;
+      const { tracking } = stage.adapters;
+      const numbers = await allocateNumbers(tracking, tenantId, standard, partnerId, id);
+      written = envelope.write(numbers);
+      controlRef = numbers[STANDARD_LEVELS[standard][0]];
+    }
+
+    const { bytes } = written;
+    const day = source.createdAt.slice(0, 10).replaceAll('-', '/');
+    const key = `t/${tenantId}/out/${day}/${id}`;
+    const { runId, routeId, editype, messageType, fromPartnerId, toPartnerId, businessRef } =
+      artifact;
+    const file: NewArtifact = {
+      id,
+      kind: 'file',
+      direction: 'out',
+      stage: 'enveloped',
+      runId,
+      channelId: leg.channelId,
+      test: envelope.test,
+      blob: { key, offset: 0, length: bytes.length },
+      ...(routeId === undefined ? {} : { routeId }),
+      ...(editype === undefined ? {} : { editype }),
+      ...(messageType === undefined ? {} : { messageType }),
+      ...(fromPartnerId === undefined ? {} : { fromPartnerId }),
+      ...(toPartnerId === undefined ? {} : { toPartnerId }),
+      ...(businessRef === undefined ? {} : { businessRef }),
+      ...(controlRef === undefined ? {} : { controlRef }),
+    };
+    const meta = { artifactId: id, contentType: contentTypeOf(editype) };
+    return () => ({
+      payloads: [{ key, body: bytes, meta }],
+      children: [{ parentId: artifact.id, artifacts: [file] }],
+      jobs: [{ queue: 'deliver', artifactId: id, stage: 'enveloped' }],
+      finished: [artifact.id],
+    });
+  }
+
+  async #envelope(doc: OutboundDocument, leg: CompiledOutboundLeg): Promise<Envelope> {
+    const { stage, file } = this.#context;
+    const { toPartnerId, test = false } = doc.artifact;
+    const { editype } = doc.grammar.grammar;
+    if (!isEdi(editype)) {
+      return { test, write: () => serializeDocument(doc.tree, doc.grammar, { registry: codecs }) };
+    }
+    if (toPartnerId === undefined) {
+      // SPEC-Q-274: point 5. Profiles and control numbers are kept per receiving partner.
+      throw new SpurError('PARTNER_UNKNOWN', 'An EDI document needs a receiving partner');
+    }
+    const settings = envelopeSettings(stage.config, leg, editype, toPartnerId);
+    const numbered = { standard: editype, partnerId: toPartnerId };
+    // SPEC-Q-274: point 6. The time the inbound file arrived, so a re-run gives the same bytes.
+    const at = new Date(file.createdAt);
+    if (settings.editype === 'x12') {
+      return { numbered, test, write: (n) => writeX12(doc, settings, n, { test, at }) };
+    }
+    const passwords: NonNullable<EdifactInterchangeHeader['passwords']> = {};
+    const { recipientReferenceRef, groups } = settings;
+    if (recipientReferenceRef !== undefined) {
+      passwords.recipient = await this.#password(recipientReferenceRef, 'recipientReferenceRef');
+    }
+    if (groups?.applicationPasswordRef !== undefined) {
+      const setting = 'groups.applicationPasswordRef';
+      passwords.application = await this.#password(groups.applicationPasswordRef, setting);
+    }
+    // SPEC-Q-274: point 7. A test document never goes out as production.
+    const testIndicator = settings.testIndicator || test;
+    const marked = { ...settings, testIndicator };
+    return {
+      numbered,
+      test: testIndicator,
+      write: ({ unb, unh }) =>
+        writeEdifact([{ ...doc, reference: unh }], marked, unb, { at, passwords }),
+    };
+  }
+
+  /** Resolves a password reference of the profile (Q-199). Errors name the setting only. */
+  async #password(ref: string, setting: string): Promise<string> {
+    let password = this.#passwords.get(ref);
+    if (password === undefined) {
+      password = this.#context.stage.adapters.secrets
+        .get(ref)
+        .then((secret) => secret[PASSWORD_FIELD] ?? '');
+      this.#passwords.set(ref, password);
+    }
+    let value = '';
+    try {
+      value = await password;
+    } catch (cause) {
+      if (!isSpurError(cause) || cause.code !== 'NOT_FOUND') throw cause;
+    }
+    if (value !== '') return value;
+    throw new SpurError(
+      'CONFIG_INVALID',
+      'A password reference of the envelope profile has no value',
+      {
+        details: { setting, field: PASSWORD_FIELD },
+      },
+    );
+  }
+}
+
+const fail =
+  ({ id, stage }: NewArtifact, error: () => ArtifactError): Settle =>
+  () => ({ childResults: [{ artifactId: id, stage, status: 'error', error: error() }] });

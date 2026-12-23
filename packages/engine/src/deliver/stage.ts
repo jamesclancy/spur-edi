@@ -9,7 +9,7 @@ import {
   type SendReceipt,
   toChannelError,
 } from '@spur/channels';
-import { type Editype, SpurError } from '@spur/domain';
+import { SpurError } from '@spur/domain';
 import type {
   ArtifactBlobRef,
   ArtifactFields,
@@ -18,6 +18,7 @@ import type {
   NewArtifactEvent,
 } from '@spur/ports';
 import { putOnce } from '../commit.ts';
+import { contentTypeOf } from '../content-types.ts';
 import { LEASE_SECONDS, toArtifactError } from '../handler.ts';
 import { errorFields } from '../logging.ts';
 import type { StageContext, StageDefinition, StageOutcome, StageRequeue } from '../types.ts';
@@ -33,14 +34,6 @@ const SEND_TIMEOUT_MS = (LEASE_SECONDS - 30) * 1000;
 
 /** Names a file whose channel has no template. SPEC-Q-267 */
 const DEFAULT_TEMPLATE = '{artifactId}';
-
-const CONTENT_TYPES: Partial<Record<Editype, string>> = {
-  x12: 'application/edi-x12',
-  edifact: 'application/edifact',
-  xml: 'application/xml',
-  json: 'application/json',
-  csv: 'text/csv',
-};
 
 /** Deliver (REQ-ENG-050..055): sends one outbound file through its channel. */
 export const deliverStage: StageDefinition = {
@@ -139,8 +132,7 @@ async function outgoingFile(
     throw new SpurError('NOT_FOUND', 'The outbound file has no stored object');
   }
   const bytes = await readBytes(ctx, blob);
-  const contentType =
-    (artifact.editype && CONTENT_TYPES[artifact.editype]) ?? 'application/octet-stream';
+  const contentType = contentTypeOf(artifact.editype);
   if (channel.type === AS2_CHANNEL_TYPE) {
     // Q-134: the transport sends a stored object under the object's own name.
     const copy = {

@@ -3,7 +3,6 @@ import type { Node } from '@spur/edi-core';
 import type {
   ArtifactError,
   CompiledMappingBundle,
-  NewArtifact,
   ScriptInput,
   ScriptLimits,
   ScriptOutcome,
@@ -18,6 +17,7 @@ import { errorFields } from '../logging.ts';
 import { issueError } from '../parse/issues.ts';
 import type {
   DocumentStep,
+  OutboundDocument,
   ParsedDocument,
   ProcessContext,
   ProcessStep,
@@ -61,12 +61,6 @@ export function createTranslateStep(options: TranslateOptions = {}): ProcessStep
   return (context) => new TranslateStep(context, indexes, options);
 }
 
-/** An output that passed validation, ready to be stored. */
-interface Output {
-  readonly artifact: NewArtifact;
-  readonly tree: Node;
-}
-
 type Settle = (ref: RecordRef) => StepOutcome;
 
 class TranslateStep implements DocumentStep {
@@ -87,7 +81,7 @@ class TranslateStep implements DocumentStep {
     );
   }
 
-  async run(document: ParsedDocument): Promise<Settle> {
+  async run(document: ParsedDocument, outbound: OutboundDocument[]): Promise<Settle> {
     // Passthrough routes skip translation (section 8 stage 2).
     if (document.inbound.route.mode === 'passthrough') return () => ({});
     const { adapters, config, clock, metrics, log } = this.#context.stage;
@@ -110,7 +104,7 @@ class TranslateStep implements DocumentStep {
     } finally {
       metrics.emit('MappingDurationMs', clock.now().getTime() - startedAt);
     }
-    return this.#settle(document, bundle, index, result);
+    return this.#settle(document, bundle, index, result, outbound);
   }
 
   async close(): Promise<void> {
@@ -156,6 +150,7 @@ class TranslateStep implements DocumentStep {
     bundle: CompiledMappingBundle,
     index: SnapshotIndex,
     result: ScriptResult,
+    outbound: OutboundDocument[],
   ): Settle {
     const { artifact } = document;
     const { outcome, sideEffects } = result;
@@ -202,6 +197,7 @@ class TranslateStep implements DocumentStep {
       output,
       record: this.#context.cdx.append('output', output.id, tree),
     }));
+    outbound.push(...outputs);
     this.#reads.add(sideEffects);
     this.#translated += 1;
     const businessRef = clip(result.businessRef);
@@ -231,9 +227,9 @@ class TranslateStep implements DocumentStep {
     bundle: CompiledMappingBundle,
     index: SnapshotIndex,
     result: ScriptResult,
-  ): Output[] | (() => ArtifactError) {
+  ): OutboundDocument[] | (() => ArtifactError) {
     const { issues, validateFields } = this.#context;
-    const outputs: Output[] = [];
+    const outputs: OutboundDocument[] = [];
     for (const [at, document] of [...result.outputs, ...result.emitted].entries()) {
       const { editype, messageType, toPartner } = document;
       const details = { ...mappingDetails(bundle), output: at };
@@ -247,9 +243,10 @@ class TranslateStep implements DocumentStep {
       }
       // The runtime has checked the shape of every tree (`parseTree`).
       const tree = document.tree as Node;
+      let grammar: OutboundDocument['grammar'];
       let error: ReturnType<typeof issueError>;
       try {
-        const grammar = index.grammars.get(editype, messageType);
+        grammar = index.grammars.get(editype, messageType);
         error = issueError(validateFields(tree, grammar, { mode: 'serialize' }), details);
       } catch (cause) {
         if (!isSpurError(cause)) throw cause;
@@ -261,6 +258,7 @@ class TranslateStep implements DocumentStep {
       const businessRef = clip(document.businessRef ?? result.businessRef);
       outputs.push({
         tree,
+        grammar,
         artifact: {
           id: childId(artifact.id, 'translated', at),
           kind: 'document',
