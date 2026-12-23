@@ -21,6 +21,7 @@ import type {
 import { z } from 'zod';
 import { type CompileDiagnostic, compileMapping } from '../compile.ts';
 import { createScriptHost } from '../host.ts';
+import { trackReads } from '../sandbox/reads.ts';
 import { type DiffDocument, documentsDiff, issueLines } from './diff.ts';
 import { parseDocuments } from './documents.ts';
 import {
@@ -30,6 +31,14 @@ import {
   fixtureTracking,
   parseCtxFixture,
 } from './fixture.ts';
+import {
+  notUsedRead,
+  OutputUsage,
+  readsIncomplete,
+  requiredNotSet,
+  sortWarnings,
+  type UsageWarningData,
+} from './usage.ts';
 
 // The mapping test bench (REQ-SCR-011, WP-205). It compiles the mapping once (WP-201), opens one
 // sandbox session for the whole report (WP-202, WP-529), and for each case parses the input with
@@ -122,10 +131,13 @@ export const scriptErrorSchema = z.strictObject({
 });
 export type TestScriptError = z.infer<typeof scriptErrorSchema>;
 
-/** The GraphQL `ValidationIssue` shape of a usage warning (section 14, filled by part 2). */
+/**
+ * The GraphQL `ValidationIssue` shape of a usage warning (section 14, WP-205 part 2), with the
+ * GraphQL `Severity` enum value.
+ */
 export const usageWarningSchema = z.strictObject({
   code: z.string(),
-  severity: z.enum(['error', 'warning']),
+  severity: z.enum(['ERROR', 'WARNING']),
   message: z.string(),
   path: z.string().optional(),
   fieldAddr: z.string().optional(),
@@ -225,6 +237,10 @@ export async function runMappingTests(options: RunMappingTestsOptions): Promise<
 
   let session: ScriptSession | undefined;
   const results: MappingTestCaseResult[] = [];
+  // Usage warnings (section 14): every case's reads and to-type outputs count.
+  const reads = new Map<string, readonly [string, string]>();
+  let readsComplete = true;
+  const outputs = new OutputUsage();
   try {
     for (const testCase of cases) {
       const base = { id: testCase.id, name: testCase.name };
@@ -283,6 +299,10 @@ export async function runMappingTests(options: RunMappingTestsOptions): Promise<
         clock: { now: () => new Date(ctx.now) },
         logger: { info: () => {}, warn: () => {} },
       });
+      trackReads(host, (tracked) => {
+        if (!tracked.complete) readsComplete = false;
+        for (const read of tracked.reads) reads.set(`${read[0]}\u0000${read[1]}`, read);
+      });
       let result: ScriptResult;
       try {
         result = await session.run(
@@ -304,12 +324,19 @@ export async function runMappingTests(options: RunMappingTestsOptions): Promise<
         results.push({ ...base, passed: false, diff: null, error: runError(error), output: null });
         continue;
       }
+      for (const doc of produced(result)) {
+        if (doc.editype === mapping.to.editype && doc.messageType === mapping.to.messageType) {
+          outputs.add(doc.tree as Node);
+        }
+      }
       results.push({ ...base, ...judge(result, ctx, testCase.expected, to, registry, mapping.to) });
     }
   } finally {
     await session?.close();
   }
-  return report(results, []);
+  const warnings = [...requiredNotSet(to, outputs), ...notUsedRead(from, reads.values())];
+  if (!readsComplete) warnings.push(readsIncomplete());
+  return report(results, [], sortWarnings(warnings));
 }
 
 /** A rejected run as the case's error: a SpurError keeps its code, anything else is INTERNAL. */
@@ -322,9 +349,10 @@ function runError(error: unknown): TestScriptError {
 function report(
   cases: MappingTestCaseResult[],
   compileErrors: TestScriptError[],
+  warnings: UsageWarningData[] = [],
 ): MappingTestReport {
   const passed = cases.filter((c) => c.passed).length;
-  return { passed, failed: cases.length - passed, cases, compileErrors, warnings: [] };
+  return { passed, failed: cases.length - passed, cases, compileErrors, warnings };
 }
 
 type Judged = Omit<MappingTestCaseResult, 'id' | 'name'>;
