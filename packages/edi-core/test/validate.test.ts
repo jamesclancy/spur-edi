@@ -366,6 +366,7 @@ describe('locations (AC1, AC9)', () => {
         group: 'G',
         counted: 'segments',
         header: 'HDR',
+        transactionSetId: 'ZZ1',
       } as never;
       const issue = createIssue(kind, params, { nodePath: 'G[1]/REC[2]' }, { grammar: {} });
       expect(issue.code).toBe(spec.code);

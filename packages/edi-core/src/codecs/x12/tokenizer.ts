@@ -369,6 +369,7 @@ class X12Tokenizer {
             group.documents++;
           }
           doc = { header: segment, segments: 1 };
+          this.#checkTransactionSet(segment);
           break;
         }
         case 'SE': {
@@ -596,6 +597,26 @@ class X12Tokenizer {
   /** Node path of the latest `tag` segment, counted over the input (SPEC-Q-175). */
   #path(tag: string): string {
     return `${tag}[${this.#seen.get(tag) ?? 1}]`;
+  }
+
+  /**
+   * CR-028: when the grammar names its transaction set id, an ST whose ST01 differs is a
+   * `PARSE_STRUCTURE` issue at the `codes` strictness, located at that ST so it belongs to that
+   * transaction set alone. The set is still read; an error severity fails it downstream.
+   */
+  #checkTransactionSet(header: Segment): void {
+    const expected = this.#grammar.syntax?.transactionSetId;
+    if (expected === undefined || header.elements[0] === expected) return;
+    this.#report(
+      createIssue(
+        'envelope.transactionSetMismatch',
+        { recordId: 'ST', transactionSetId: expected },
+        { nodePath: this.#path('ST'), segment: header.number, offset: header.offset },
+        { grammar: this.#grammar },
+      ),
+      header,
+      false,
+    );
   }
 
   #checkCount(trailer: Segment, counted: string, actual: number, tag: string): void {

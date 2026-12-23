@@ -133,6 +133,14 @@ export const ISSUE_KINDS = {
     message: (p) =>
       `Mandatory group ${p.group} occurs ${p.count} times, at least ${p.min} required`,
   }),
+  // CR-028: the grammar data in the message is the expected id, never the ST01 that was read.
+  'envelope.transactionSetMismatch': kind<RecordParams & { transactionSetId: string }>({
+    code: 'PARSE_STRUCTURE',
+    strictness: 'codes',
+    subject: 'record',
+    message: (p) =>
+      `Transaction set id ST01 does not match the grammar transaction set id ${p.transactionSetId}`,
+  }),
   'envelope.countMismatch': kind<RecordParams & { counted: string }>({
     code: 'ENVELOPE_INVALID',
     subject: 'record',
