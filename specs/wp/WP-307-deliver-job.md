@@ -15,7 +15,7 @@ This package is on the end-to-end path and can be built in parallel with parse, 
 
 ## Deliverables
 - `deliver` stage handler: load artifact, bytes (ranged read when the file is a range), channel from the snapshot, secrets; render the filename once and store it on the artifact so retries reuse it; call `send`; record the `SendReceipt` as an event; complete to `sent`.
-- Acknowledgement expectation: when the partner's acknowledgement settings expect one for this editype, set `ackState = expected` and `ackDueAt = sent time + ackSlaMinutes` (partner, then tenant default, then 24 hours).
+- Acknowledgement expectation: when the partner's acknowledgement settings expect one for this editype, set `ackState = expected` and `ackDueAt = sent time + ackSlaMinutes` (partner, then tenant default, then 24 hours). CR-032 (2026-12-23) replaces the interim reading of Q-263; WP-317 applies it.
 - Backoff: on a retryable channel error, re-send the job with the next delay of the schedule; delays over the queue's 900 s maximum are reached in steps, with the due time derived from the recorded failure events so no job message field is added. After the fifth retry, `error` with the channel's code.
 - AS2 per Q-134: the object copy to a key ending in the rendered name, then the transport send.
 - Metrics `FilesSent`, `Errors` by code.
