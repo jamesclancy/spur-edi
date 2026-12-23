@@ -54,7 +54,7 @@ jobs:
           QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
           QUEUE_HEAD: ${{ github.event.merge_group.head_sha }}
           SPEC_ONLY: '^(specs/.+|AGENTS\.md|CLAUDE\.md|README\.md|\.claude/skills/spur-factory/(SKILL\.md|roles/[^/]+\.md))$'
-          READERS: '^specs/(adr/|cr/|sections/(05|10|20)-)'
+          READERS: "^specs/(adr/|cr/|sections/(05|10|20)-)"
         run: |
           case "$EVENT" in
             pull_request) range="$PR_BASE...$PR_HEAD" ;;
