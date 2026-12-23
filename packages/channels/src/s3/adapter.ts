@@ -1,5 +1,6 @@
 import { SpurError } from '@spur/domain';
 import { isTempName, tempName } from '../filename.ts';
+import { openSource, sendStep, throwIfStopped, tidyStep } from '../stop.ts';
 import type {
   ChannelTestResult,
   InboundChannelAdapter,
@@ -106,6 +107,8 @@ export function createS3OutboundAdapter(
     secretFields: S3_SECRET_FIELDS,
     supportsRename: true,
     async send(ctx, file, s, secrets) {
+      const { signal } = ctx;
+      throwIfStopped(signal);
       const startedAt = ctx.clock.now();
       if (file.filename.includes('/') || file.filename === '') {
         throw new SpurError('CONFIG_INVALID', 'Outbound filename must be one key segment');
@@ -115,17 +118,29 @@ export function createS3OutboundAdapter(
       const finalKey = `${prefix}${file.filename}`;
       const receipt = { remoteName: file.filename, remoteId: finalKey, startedAt };
       // REQ-ENG-006: at least once; a final key of the same size means an earlier send landed.
-      const existing = await client.head(s.bucket, finalKey);
+      const existing = await sendStep(signal, () => client.head(s.bucket, finalKey));
       if (existing !== undefined && existing.size === file.size) {
         return { ...receipt, bytes: 0, completedAt: ctx.clock.now(), alreadyPresent: true };
       }
+      const body = await openSource(signal, file);
+      const put = (key: string): Promise<void> =>
+        sendStep(signal, () => client.put(s.bucket, key, body, file.size, signal), {
+          stop: () => body.destroy(),
+        });
       if (s.rename) {
         const temporaryKey = `${prefix}${tempName(file.filename)}`;
-        await client.put(s.bucket, temporaryKey, await file.open(), file.size);
-        await client.copy(s.bucket, temporaryKey, finalKey);
-        await client.delete(s.bucket, temporaryKey);
+        const removeTemporary = () => tidyStep(signal, () => client.delete(s.bucket, temporaryKey));
+        try {
+          await put(temporaryKey);
+          await sendStep(signal, () => client.copy(s.bucket, temporaryKey, finalKey));
+        } catch (error) {
+          if (signal.aborted) await removeTemporary();
+          throw error;
+        }
+        await removeTemporary();
       } else {
-        await client.put(s.bucket, finalKey, await file.open(), file.size);
+        // A put is atomic: a stopped one leaves the final key as it was.
+        await put(finalKey);
       }
       return { ...receipt, bytes: file.size, completedAt: ctx.clock.now() };
     },

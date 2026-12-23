@@ -1,7 +1,15 @@
 import { pipeline, Transform } from 'node:stream';
 import { tempName } from '../filename.ts';
-import type { OutboundChannelAdapter } from '../types.ts';
-import { type FtpClient, type FtpClientFactory, remoteJoin, withFtpSession } from './session.ts';
+import { openSource, sendStep, throwIfStopped } from '../stop.ts';
+import type { OutboundChannelAdapter, Secrets, SendReceipt } from '../types.ts';
+import {
+  type FtpClient,
+  type FtpClientFactory,
+  ftpCommand,
+  openFtpSession,
+  remoteJoin,
+  withFtpSession,
+} from './session.ts';
 import { FTP_SECRET_FIELDS, type FtpsOutboundSettings } from './settings.ts';
 
 const OK = { ok: true, latencyMs: null, errorCode: null, message: null } as const;
@@ -9,6 +17,9 @@ const OK = { ok: true, latencyMs: null, errorCode: null, message: null } as cons
 /** Outbound settings of either type; `ftp` simply has no TLS fields. */
 type OutboundSettings = Omit<FtpsOutboundSettings, 'tlsMode' | 'minTlsVersion'> &
   Partial<Pick<FtpsOutboundSettings, 'tlsMode' | 'minTlsVersion'>>;
+
+/** Longest time the extra session that removes a stopped upload may take. */
+const CLEANUP_MS = 400;
 
 /** FTP replies meaning "no such file" for SIZE, and "SIZE not supported or not allowed". */
 const FILE_UNAVAILABLE = 550;
@@ -43,22 +54,45 @@ async function remoteSize(
  * Outbound adapter shared by `ftp` and `ftps` (REQ-CH-001, REQ-ENG-006): skips the send when
  * the final name already exists with the same size; otherwise uploads to a temporary name and
  * renames it with RNFR/RNTO, or writes the final name directly when `supportsRename` is false.
+ * When the signal aborts, the session closes at once: its control connection still waits for the
+ * reply to STOR, so a short second session removes the partial file.
  */
 export function createFtpOutboundAdapter<S extends OutboundSettings>(
   type: 'ftp' | 'ftps',
   settings: OutboundChannelAdapter<S>['settings'],
   factory: FtpClientFactory,
 ): OutboundChannelAdapter<S> {
+  const removeStopped = async (s: S, secrets: Secrets, path: string): Promise<void> => {
+    const limit = AbortSignal.timeout(CLEANUP_MS);
+    await withFtpSession(
+      s,
+      secrets,
+      factory,
+      (client) => sendStep(limit, () => client.remove(path), { stop: () => client.close() }),
+      limit,
+    ).catch(() => undefined);
+  };
   return {
     type,
     settings,
     secretFields: FTP_SECRET_FIELDS,
     supportsRename: true,
     async send(ctx, file, s, secrets) {
+      const { signal } = ctx;
+      throwIfStopped(signal);
       const startedAt = ctx.clock.now();
       const finalPath = remoteJoin(s.outboundPath, file.filename);
-      return withFtpSession(s, secrets, factory, async (client) => {
-        const existing = await remoteSize(client, s.outboundPath, file.filename);
+      const target = s.supportsRename
+        ? remoteJoin(s.outboundPath, tempName(file.filename))
+        : finalPath;
+      const client = await sendStep(signal, () => openFtpSession(s, secrets, factory, signal), {
+        discard: (late) => late.close(),
+      });
+      let started = false;
+      const transfer = async (): Promise<SendReceipt> => {
+        const existing = await sendStep(signal, () =>
+          remoteSize(client, s.outboundPath, file.filename),
+        );
         if (existing === file.size) {
           ctx.logger.info('channel.send.already_present', {
             tenantId: ctx.tenantId,
@@ -82,17 +116,22 @@ export function createFtpOutboundAdapter<S extends OutboundSettings>(
           },
         });
         // Errors of the source stream reach the upload through the pipeline.
-        const source = pipeline(await file.open(), counter, () => undefined);
-        if (s.supportsRename) {
-          const temporary = remoteJoin(s.outboundPath, tempName(file.filename));
-          try {
-            await client.uploadFrom(source, temporary);
-            await client.rename(temporary, finalPath);
-          } catch (error) {
-            await client.remove(temporary).catch(() => undefined);
-            throw error;
+        const source = pipeline(await openSource(signal, file), counter, () => undefined);
+        started = true;
+        try {
+          await sendStep(signal, () => client.uploadFrom(source, target), {
+            stop: () => {
+              client.close();
+              source.destroy();
+            },
+          });
+          if (s.supportsRename) await sendStep(signal, () => client.rename(target, finalPath));
+        } catch (error) {
+          if (s.supportsRename && !signal.aborted) {
+            await client.remove(target).catch(() => undefined);
           }
-        } else await client.uploadFrom(source, finalPath);
+          throw error;
+        }
         return {
           remoteName: file.filename,
           remoteId: finalPath,
@@ -100,7 +139,13 @@ export function createFtpOutboundAdapter<S extends OutboundSettings>(
           startedAt,
           completedAt: ctx.clock.now(),
         };
-      });
+      };
+      try {
+        return await ftpCommand(transfer).finally(() => client.close());
+      } catch (error) {
+        if (signal.aborted && started) await removeStopped(s, secrets, target);
+        throw error;
+      }
     },
     async test(s, secrets) {
       await withFtpSession(s, secrets, factory, (client) => client.list(s.outboundPath));
