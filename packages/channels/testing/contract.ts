@@ -362,9 +362,21 @@ export function describeOutboundChannel(
       if (h.checksExisting === false) ctx.skip();
       const original = CONTRACT_BYTES.map((b) => 255 - b);
       await h.remote.put('ORDRSP_1.edi', original);
-      const receipt = await send(outgoing('ORDRSP_1.edi', CONTRACT_BYTES));
+      const file = outgoing('ORDRSP_1.edi', CONTRACT_BYTES);
+      const receipt = await send({ ...file, mayHaveSent: true });
       expect(receipt.alreadyPresent).toBe(true);
       expect(await h.remote.read('ORDRSP_1.edi')).toEqual(original);
+    });
+
+    it('REQ-ENG-006 Q-267 a first send replaces another file of the same name and size', async (ctx) => {
+      if (h.checksExisting === false) ctx.skip();
+      await h.remote.put(
+        'ORDRSP_2.edi',
+        CONTRACT_BYTES.map((b) => 255 - b),
+      );
+      const receipt = await send(outgoing('ORDRSP_2.edi', CONTRACT_BYTES));
+      expect(receipt.alreadyPresent ?? false).toBe(false);
+      expect(await h.remote.read('ORDRSP_2.edi')).toEqual(CONTRACT_BYTES);
     });
 
     it('REQ-ENG-003 REQ-ENG-006 an abort part way stops the send, and the next send succeeds', async () => {

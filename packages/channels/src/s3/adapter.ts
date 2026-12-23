@@ -117,10 +117,12 @@ export function createS3OutboundAdapter(
       const prefix = normalizePrefix(s.keyPrefix);
       const finalKey = `${prefix}${file.filename}`;
       const receipt = { remoteName: file.filename, remoteId: finalKey, startedAt };
-      // REQ-ENG-006: at least once; a final key of the same size means an earlier send landed.
-      const existing = await sendStep(signal, () => client.head(s.bucket, finalKey));
-      if (existing !== undefined && existing.size === file.size) {
-        return { ...receipt, bytes: 0, completedAt: ctx.clock.now(), alreadyPresent: true };
+      // REQ-ENG-006: on a repeat, a final key of the same size means the earlier send landed.
+      if (file.mayHaveSent === true) {
+        const existing = await sendStep(signal, () => client.head(s.bucket, finalKey));
+        if (existing?.size === file.size) {
+          return { ...receipt, bytes: 0, completedAt: ctx.clock.now(), alreadyPresent: true };
+        }
       }
       const body = await openSource(signal, file);
       const put = (key: string): Promise<void> =>
