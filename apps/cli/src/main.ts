@@ -7,6 +7,7 @@ import {
   type MappingTestReport,
   runMappingTests,
   type TestScriptError,
+  type UsageWarning,
 } from '@spur/script-runtime/test-bench';
 import { FolderError, readMappingFolder } from './folder.ts';
 import { layeredSource, packSource } from './packs.ts';
@@ -50,7 +51,16 @@ const location = (e: TestScriptError): string =>
 
 const errorLine = (e: TestScriptError): string => `${e.code}${location(e)}: ${e.message}`;
 
-/** The human report: one line per case, then each failure's diff or error. */
+/** `warning USAGE_NOT_USED_READ BGM C002.1131: <message>`; a warning may lack path and field. */
+const warningLine = (w: UsageWarning): string => {
+  const at = [w.path, w.fieldAddr].filter((s) => s !== undefined && s !== '').join(' ');
+  return `${w.severity.toLowerCase()} ${w.code}${at === '' ? '' : ` ${at}`}: ${w.message}`;
+};
+
+/**
+ * The human report: one line per case, then each failure's diff or error, then the section 14
+ * usage warnings. Warnings never change the exit code.
+ */
 export function formatReport(report: MappingTestReport): string {
   const lines: string[] = [];
   for (const e of report.compileErrors) lines.push(`compile error ${errorLine(e)}`);
@@ -62,6 +72,7 @@ export function formatReport(report: MappingTestReport): string {
     if (c.error !== null) lines.push(errorLine(c.error));
     if (c.diff !== null) lines.push(c.diff);
   }
+  if (report.warnings.length > 0) lines.push('', ...report.warnings.map(warningLine));
   lines.push('', `${report.passed} passed, ${report.failed} failed`);
   return `${lines.join('\n')}\n`;
 }
