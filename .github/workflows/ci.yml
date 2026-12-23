@@ -1,5 +1,5 @@
 # Section 17 PR gates: 1 typecheck and lint, 2 unit tests, 4 contract checks and
-# 5 license allowlist (all in `pnpm verify`, run here as four shards), 6 osv-scanner,
+# 5 license allowlist (all in `pnpm verify`, run here as up to four shards), 6 osv-scanner,
 # 7 commit checks; plus the G0 local stack job (WP-002), the integration tests, one runner
 # per package, and the web e2e.
 name: ci
@@ -21,16 +21,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # `pnpm verify` on four runners (tools/repo-checks/src/verify-shard.ts): the codec tests,
-  # the script sandbox tests, the other unit and contract tests, and the rest (typecheck,
-  # lint, build, license and repo checks).
+  # `pnpm verify` on up to four runners (tools/repo-checks/src/verify-shard.ts): the codec
+  # tests, the script sandbox tests, the other unit and contract tests, and the rest
+  # (typecheck, lint, build, license and repo checks). The plan always includes rest.
   verify:
     name: verify (${{ matrix.shard }})
+    needs: plan
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [codecs, scripts, tests, rest]
+        shard: ${{ fromJSON(needs.plan.outputs.verify_shards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -88,6 +89,8 @@ jobs:
 
   osv:
     name: osv-scanner
+    needs: plan
+    if: needs.plan.outputs.osv == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,59 +113,45 @@ jobs:
       - name: Fail on high or critical findings without an exception
         run: node tools/repo-checks/src/cli/osv-gate.ts osv-results.json
 
-  # Pulling about 3 GB of images is too slow for every PR, so the local stack job runs on
-  # pushes to main and on PRs that change the stack, its health tool, or the lockfile.
-  # The integration tests run on every PR. This job decides the first and lists the
-  # packages that have integration tests, so each one gets its own runner.
-  stack-plan:
-    name: stack plan
+  # Decides which jobs this run needs (tools/repo-checks/src/ci-plan.ts). Pushes to main and
+  # merge queue entries run every job. A pull request skips a job when every turbo task
+  # behind it hashes the same as at the PR base, which already passed on main; changes to
+  # workflows, docker config or root config run everything. Pulling the local stack's 3 GB
+  # of images is too slow for every PR, so a PR runs it only when the stack, its health
+  # tool or the lockfile change. Each package with integration tests gets its own runner.
+  plan:
+    name: plan
     runs-on: ubuntu-latest
     outputs:
-      run: ${{ steps.changes.outputs.run }}
-      packages: ${{ steps.packages.outputs.packages }}
+      verify_shards: ${{ steps.plan.outputs.verify_shards }}
+      e2e: ${{ steps.plan.outputs.e2e }}
+      osv: ${{ steps.plan.outputs.osv }}
+      stack: ${{ steps.plan.outputs.stack }}
+      packages: ${{ steps.plan.outputs.packages }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Full history: the plan hashes the PR base in a second worktree.
           fetch-depth: 0
-      - name: Decide whether the stack changed
-        id: changes
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Plan the jobs
+        id: plan
         env:
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          if [ "$EVENT" != "pull_request" ] ||
-            git diff --name-only "$BASE_SHA...$HEAD_SHA" |
-              grep -qE '^(docker/|tools/stack-health/|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$)'; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "No stack changes; skipping."
-          fi
-      - name: List packages with integration tests
-        id: packages
-        run: |
-          node -e '
-            const { execFileSync } = require("node:child_process");
-            const { readFileSync } = require("node:fs");
-            const names = execFileSync("git", ["ls-files", "*package.json"], { encoding: "utf8" })
-              .split("\n")
-              // The root package.json runs every package through turbo; skip it.
-              .filter((file) => file && file !== "package.json")
-              .map((file) => JSON.parse(readFileSync(file, "utf8")))
-              .filter((pkg) => pkg.name && pkg.scripts?.["test:int"])
-              .map((pkg) => pkg.name)
-              .sort();
-            console.log(`packages=${JSON.stringify(names)}`);
-          ' >> "$GITHUB_OUTPUT"
-          cat "$GITHUB_OUTPUT"
+        run: node tools/repo-checks/src/cli/ci-plan.ts
 
   # WP-002 and section 17 G0: the local stack boots and every service is healthy within
   # 2 minutes.
   stack:
     name: local stack
-    needs: stack-plan
-    if: needs.stack-plan.outputs.run == 'true'
+    needs: plan
+    if: needs.plan.outputs.stack == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -189,14 +178,14 @@ jobs:
   # with Testcontainers, which pulls only the images that package needs.
   integration:
     name: integration (${{ matrix.package }})
-    needs: stack-plan
-    if: needs.stack-plan.outputs.packages != '[]'
+    needs: plan
+    if: needs.plan.outputs.packages != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        package: ${{ fromJSON(needs.stack-plan.outputs.packages) }}
+        package: ${{ fromJSON(needs.plan.outputs.packages) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -225,6 +214,8 @@ jobs:
   # builds the console and starts its own mock API, so files never share state.
   web-e2e:
     name: web e2e (${{ matrix.shard }}/5)
+    needs: plan
+    if: needs.plan.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -285,29 +276,32 @@ jobs:
   # One stable check name for the integration tests, whatever packages the matrix holds.
   integration-result:
     name: integration tests
-    needs: [stack-plan, integration]
+    needs: [plan, integration]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Check the integration matrix
         env:
-          PLAN: ${{ needs.stack-plan.result }}
+          PLAN: ${{ needs.plan.result }}
           RESULT: ${{ needs.integration.result }}
         run: |
-          echo "stack plan: $PLAN; integration matrix: $RESULT"
+          echo "plan: $PLAN; integration matrix: $RESULT"
           [ "$PLAN" = "success" ] || exit 1
           [ "$RESULT" = "success" ] || [ "$RESULT" = "skipped" ]
 
-  # One stable check name for the web e2e shards.
+  # One stable check name for the web e2e shards, which pass or were skipped by the plan.
   web-e2e-result:
     name: web e2e
-    needs: web-e2e
+    needs: [plan, web-e2e]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Check the web e2e shards
         env:
+          PLAN: ${{ needs.plan.result }}
+          E2E: ${{ needs.plan.outputs.e2e }}
           RESULT: ${{ needs.web-e2e.result }}
         run: |
-          echo "web e2e shards: $RESULT"
-          [ "$RESULT" = "success" ]
+          echo "plan: $PLAN; e2e planned: $E2E; web e2e shards: $RESULT"
+          [ "$PLAN" = "success" ] || exit 1
+          [ "$RESULT" = "success" ] || { [ "$RESULT" = "skipped" ] && [ "$E2E" = "false" ]; }
