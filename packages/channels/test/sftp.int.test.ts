@@ -30,6 +30,7 @@ import {
   describeInboundChannel,
   describeOutboundChannel,
   readAll,
+  stallingFile,
 } from '../testing/index.ts';
 import { captureLogger, TENANT } from './helpers.ts';
 import { ed25519KeyPair } from './ssh-keys.ts';
@@ -112,12 +113,12 @@ const names = async (dir: string) => (await driver.list(dir)).map((e) => e.name)
 function recordingConnect(base: string) {
   const ops: string[] = [];
   const rel = (path: string) => path.slice(`${base}/out/`.length);
-  const connect: SftpConnect = async (s, secrets) => {
-    const session = await connectSftp(s, secrets);
+  const connect: SftpConnect = async (s, secrets, signal) => {
+    const session = await connectSftp(s, secrets, signal);
     return {
       ...session,
-      async write(path, source) {
-        await session.write(path, source);
+      async write(path, source, writeSignal) {
+        await session.write(path, source, writeSignal);
         ops.push(`write:${rel(path)}`);
       },
       async rename(from, to, overwrite) {
@@ -376,6 +377,31 @@ describe('sftp against the atmoz/sftp twin', () => {
     expect(await names(`${base}/in`)).toEqual(['kept.edi']);
     expect(await names(`${base}/done`)).toEqual([]);
     expect(new Uint8Array(await driver.get(`${base}/in/kept.edi`))).toEqual(CONTRACT_BYTES);
+  });
+
+  it('REQ-ENG-006 an aborted upload leaves neither the final nor the temporary name', async () => {
+    const base = await freshFolders();
+    const controller = new AbortController();
+    const { file } = stallingFile('STOP.edi', new Uint8Array(400_000), controller);
+    const settings = registry.parseSettings('sftp', 'out', {
+      ...connection(),
+      outboundPath: `${base}/out`,
+    });
+    const sending = createSftpOutboundAdapter().send(
+      {
+        tenantId: TENANT,
+        channel: channel('out', {}),
+        runId: 'r',
+        clock: clockNow(),
+        logger,
+        signal: controller.signal,
+      },
+      file,
+      settings as never,
+      { password: PASSWORD },
+    );
+    await expect(sending).rejects.toMatchObject({ code: 'CHANNEL_UNREACHABLE' });
+    expect(await names(`${base}/out`)).toEqual([]);
   });
 
   describe('typed failures (REQ-CH-005)', () => {

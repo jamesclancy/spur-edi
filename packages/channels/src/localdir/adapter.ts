@@ -5,6 +5,7 @@ import { pipeline } from 'node:stream/promises';
 import { SpurError } from '@spur/domain';
 import { ChannelFailure } from '../errors.ts';
 import { isTempName, tempName } from '../filename.ts';
+import { openSource, sendStep, throwIfStopped, tidyStep } from '../stop.ts';
 import type {
   ChannelTestResult,
   InboundChannelAdapter,
@@ -155,24 +156,27 @@ export function createLocaldirOutboundAdapter(
     secretFields: [],
     supportsRename: true,
     async send(ctx, file, s) {
+      const { signal } = ctx;
+      throwIfStopped(signal);
       const startedAt = ctx.clock.now();
       if (basename(file.filename) !== file.filename || file.filename.startsWith('.')) {
         throw new SpurError('CONFIG_INVALID', 'Outbound filename must be a plain file name');
       }
       const finalPath = join(s.folder, file.filename);
       const receipt = { remoteName: file.filename, remoteId: finalPath, startedAt };
-      const existing = await localFile(s.folder, file.filename);
+      const existing = await sendStep(signal, () => localFile(s.folder, file.filename));
       if (existing !== undefined && existing.size === file.size) {
         return { ...receipt, bytes: 0, completedAt: ctx.clock.now(), alreadyPresent: true };
       }
       const temporary = join(s.folder, tempName(file.filename));
       await guarded(async () => {
         try {
-          await pipeline(await file.open(), createWriteStream(temporary));
-          await fs.rename(temporary, finalPath);
+          const source = await openSource(signal, file);
+          await sendStep(signal, () => pipeline(source, createWriteStream(temporary), { signal }));
+          await sendStep(signal, () => fs.rename(temporary, finalPath));
         } catch (error) {
           // Inbound skips temporary names, but do not leave one behind.
-          await rm(temporary, { force: true }).catch(() => undefined);
+          await tidyStep(signal, () => rm(temporary, { force: true }).catch(() => undefined));
           throw error;
         }
       });

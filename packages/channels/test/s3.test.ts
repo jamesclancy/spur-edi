@@ -91,6 +91,7 @@ describeOutboundChannel('s3 (memory server)', async () => {
           .filter((k) => k.startsWith('out/'))
           .map((k) => k.slice(4)),
       operations: async () => s3OperationsAsRenames(s3.log, 'out/'),
+      connections: async () => s3.requests,
     },
     clock,
   };

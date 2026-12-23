@@ -132,7 +132,12 @@ export class LocalAs2Transport implements As2Transport {
     return join(this.#o.stubRoot, 'outbox', as2ConnectorIdSchema.parse(connectorId));
   }
 
-  async startSend(connectorId: string, objectKey: string, hints: As2SendHints): Promise<string> {
+  async startSend(
+    connectorId: string,
+    objectKey: string,
+    hints: As2SendHints,
+    signal?: AbortSignal,
+  ): Promise<string> {
     if (!as2ConnectorIdSchema.safeParse(connectorId).success) {
       throw new SpurError('CONFIG_INVALID', 'Not a Transfer Family connector id');
     }
@@ -154,6 +159,7 @@ export class LocalAs2Transport implements As2Transport {
         await this.#o.blobs.get(objectKey),
         tap,
         createWriteStream(join(folder, hints.filename)),
+        { signal },
       );
     } catch (error) {
       await rm(folder, { recursive: true, force: true }).catch(() => undefined);

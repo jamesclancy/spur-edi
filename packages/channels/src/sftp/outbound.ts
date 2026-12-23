@@ -1,4 +1,5 @@
 import { tempName } from '../filename.ts';
+import { openSource, sendStep, throwIfStopped, tidyStep } from '../stop.ts';
 import type { OutboundChannelAdapter } from '../types.ts';
 import { connectSftp } from './client.ts';
 import type { SftpAdapterOptions } from './inbound.ts';
@@ -14,7 +15,8 @@ const OK = { ok: true, latencyMs: null, errorCode: null, message: null } as cons
 /**
  * Outbound `sftp` (REQ-CH-001, REQ-ENG-006): uploads to a temporary name in the target folder
  * and renames it to the final name. When the final name already exists with the same size,
- * nothing is written and the receipt says `alreadyPresent`. One connection per send.
+ * nothing is written and the receipt says `alreadyPresent`. One connection per send. When the
+ * signal aborts, the partial file is removed over the same connection before it closes.
  */
 export function createSftpOutboundAdapter(
   options: Pick<SftpAdapterOptions, 'connect'> = {},
@@ -26,11 +28,14 @@ export function createSftpOutboundAdapter(
     secretFields: SFTP_SECRET_FIELDS,
     supportsRename: true,
     async send(ctx, file, s, secrets) {
+      const { signal } = ctx;
+      throwIfStopped(signal);
       const startedAt = ctx.clock.now();
       const finalPath = remoteJoin(s.outboundPath, file.filename);
-      const session = await connect(s, secrets);
+      const session = await connect(s, secrets, signal);
+      let partial: string | undefined;
       try {
-        const existing = await session.stat(finalPath);
+        const existing = await sendStep(signal, () => session.stat(finalPath));
         if (existing !== undefined && existing.size === file.size) {
           ctx.logger.info('channel.send.already_present', {
             channelId: ctx.channel.id,
@@ -45,12 +50,14 @@ export function createSftpOutboundAdapter(
             alreadyPresent: true,
           };
         }
+        const target = s.supportsRename
+          ? remoteJoin(s.outboundPath, tempName(file.filename))
+          : finalPath;
+        const source = await openSource(signal, file);
+        partial = target;
+        await sendStep(signal, () => session.write(target, source, signal));
         if (s.supportsRename) {
-          const temporary = remoteJoin(s.outboundPath, tempName(file.filename));
-          await session.write(temporary, await file.open());
-          await session.rename(temporary, finalPath, existing !== undefined);
-        } else {
-          await session.write(finalPath, await file.open());
+          await sendStep(signal, () => session.rename(target, finalPath, existing !== undefined));
         }
         return {
           remoteName: file.filename,
@@ -59,8 +66,14 @@ export function createSftpOutboundAdapter(
           startedAt,
           completedAt: ctx.clock.now(),
         };
+      } catch (error) {
+        const path = partial;
+        if (signal.aborted && path !== undefined) {
+          await tidyStep(signal, () => session.delete(path));
+        }
+        throw error;
       } finally {
-        await session.end();
+        await session.end(signal);
       }
     },
     async test(s, secrets) {

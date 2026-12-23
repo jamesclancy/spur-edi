@@ -34,8 +34,17 @@ export interface S3ChannelClient {
   list(bucket: string, prefix: string, limit?: number): Promise<S3ObjectInfo[]>;
   /** The object's bytes. NOT_FOUND when the key does not exist. */
   get(bucket: string, key: string): Promise<Readable>;
-  /** Writes an object of `size` bytes. */
-  put(bucket: string, key: string, body: Readable, size: number): Promise<void>;
+  /**
+   * Writes an object of `size` bytes. An abort should cancel the request. The adapter also destroys
+   * `body` then, so a client that ignores the signal cannot complete the object.
+   */
+  put(
+    bucket: string,
+    key: string,
+    body: Readable,
+    size: number,
+    signal?: AbortSignal,
+  ): Promise<void>;
   /** Server-side copy within one bucket. */
   copy(bucket: string, fromKey: string, toKey: string): Promise<void>;
   /** Deletes an object; a missing key is not an error. */

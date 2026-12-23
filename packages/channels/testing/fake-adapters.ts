@@ -2,6 +2,7 @@ import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { inboundSettingsSchema } from '../src/common-settings.ts';
 import { tempName } from '../src/filename.ts';
+import { openSource, sendStep, throwIfStopped } from '../src/stop.ts';
 import type {
   InboundChannelAdapter,
   IncomingFile,
@@ -75,8 +76,10 @@ export function createFakeOutboundAdapter(
     secretFields: FAKE_SECRET_FIELDS,
     supportsRename,
     async send(ctx, file, s, secrets) {
+      const { signal } = ctx;
+      throwIfStopped(signal);
       const startedAt = ctx.clock.now();
-      await remote.connect(secrets);
+      await sendStep(signal, () => remote.connect(secrets));
       const finalPath = joinPath(s.folder, file.filename);
       const existing = remote.files.get(finalPath);
       if (existing !== undefined && existing.bytes.length === file.size) {
@@ -89,7 +92,11 @@ export function createFakeOutboundAdapter(
           alreadyPresent: true,
         };
       }
-      const bytes = await readAll(await file.open());
+      const source = await openSource(signal, file);
+      const bytes = await sendStep(signal, () => readAll(source), {
+        stop: () => source.destroy(),
+      });
+      throwIfStopped(signal);
       if (supportsRename) {
         const temporary = joinPath(s.folder, tempName(file.filename));
         remote.write(temporary, bytes);

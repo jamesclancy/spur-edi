@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { connect, createServer } from 'node:net';
+import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
 import type { TestProject } from 'vitest/node';
 import { parse } from 'yaml';
+import { waitForGreeting } from './ftp-greeting.ts';
 
 declare module 'vitest' {
   export interface ProvidedContext {
@@ -55,28 +56,6 @@ async function freePortRange(count: number): Promise<number> {
     if (free) return base;
   }
   throw new Error('No free passive port range');
-}
-
-/** Waits until the control port answers with a 220 greeting. */
-async function waitForGreeting(host: string, port: number): Promise<void> {
-  for (let attempt = 0; attempt < 120; attempt++) {
-    const ok = await new Promise<boolean>((resolve) => {
-      const socket = connect(port, host);
-      socket.setTimeout(2_000);
-      socket.once('data', (data) => {
-        socket.destroy();
-        resolve(data.toString().startsWith('220'));
-      });
-      socket.once('error', () => resolve(false));
-      socket.once('timeout', () => {
-        socket.destroy();
-        resolve(false);
-      });
-    });
-    if (ok) return;
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  throw new Error('pure-ftpd did not greet');
 }
 
 let container: StartedTestContainer | undefined;

@@ -8,6 +8,7 @@ import {
   mailPort,
   mailTlsOptions,
 } from '../mail/settings.ts';
+import { openSource, sendStep, throwIfStopped } from '../stop.ts';
 import type { OutboundChannelAdapter, SecretField, Secrets } from '../types.ts';
 import { renderSubject, subjectTemplateIssue } from './subject.ts';
 
@@ -86,6 +87,8 @@ function transport(s: MailConnectionSettings, secrets: Secrets) {
     connectionTimeout: s.timeoutMs,
     greetingTimeout: s.timeoutMs,
     socketTimeout: s.timeoutMs,
+    // Closing drops what is still buffered, so a stopped send writes nothing more.
+    socketCloseTimeout: 0,
     logger: false,
     debug: false,
   });
@@ -99,12 +102,16 @@ export function createSmtpOutboundAdapter(): OutboundChannelAdapter<SmtpOutbound
     secretFields: SMTP_SECRET_FIELDS,
     supportsRename: false,
     async send(ctx, file, s, secrets) {
+      const { signal } = ctx;
+      throwIfStopped(signal);
       const startedAt = ctx.clock.now();
       const subject = await renderSubject(s.subject, file, ctx);
       const mailer = transport(s, secrets);
+      const cancel = new AbortController();
       let messageId: string;
       try {
-        const info = await mailer.sendMail({
+        const content = await openSource(signal, file);
+        const message = {
           from: s.from,
           to: s.to,
           ...(s.cc === undefined ? {} : { cc: s.cc }),
@@ -113,15 +120,25 @@ export function createSmtpOutboundAdapter(): OutboundChannelAdapter<SmtpOutbound
           attachments: [
             {
               filename: file.filename,
-              content: await file.open(),
+              content,
               contentType: file.contentType ?? 'application/octet-stream',
             },
           ],
+          signal: cancel.signal,
+        };
+        const info = await sendStep(signal, () => mailer.sendMail(message), {
+          stop: () => {
+            // Once the whole file is read, the relay may already have the message: wait for its reply.
+            if (content.readableEnded) return;
+            cancel.abort();
+            content.destroy();
+          },
         });
         messageId = String(info.messageId);
       } catch (error) {
         throw toSmtpError(error);
       } finally {
+        cancel.abort();
         mailer.close();
       }
       return {

@@ -7,6 +7,7 @@ import { v5 as uuidv5 } from 'uuid';
 import { z } from 'zod';
 import { ChannelFailure, toChannelError } from '../errors.ts';
 import type { ReceiveSink } from '../sink.ts';
+import { openSource, sendTimeout, throwIfStopped } from '../stop.ts';
 import type {
   ChannelCtx,
   ChannelTestResult,
@@ -80,6 +81,7 @@ function transportError(error: unknown): unknown {
 
 const defaultSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
   new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
     const timer = setTimeout(resolve, ms);
     signal?.addEventListener(
       'abort',
@@ -280,7 +282,7 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
     }
   }
 
-  async function send(
+  async function attempts(
     ctx: ChannelCtx,
     file: OutgoingFile,
     settings: HttpOutSettings,
@@ -305,7 +307,7 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
             'content-disposition': `attachment; filename="${file.filename.replace(/["\\\r\n]/g, '_')}"`,
             ...(auth.header === undefined ? {} : { authorization: auth.header }),
           },
-          body: await file.open(),
+          body: await openSource(ctx.signal, file),
           headersTimeout: timeoutMs,
           bodyTimeout: timeoutMs,
           signal: ctx.signal,
@@ -334,7 +336,12 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
       if (isSuccess(settings, status)) {
         let body: Buffer | undefined;
         if (settings.storeResponse) body = await readCapped(response.body, MAX_RESPONSE_BYTES);
-        else await drain(response.body);
+        else {
+          // The remote has accepted the file; an abort now does not undo that.
+          await drain(response.body).catch((error: unknown) => {
+            if (!ctx.signal.aborted) throw error;
+          });
+        }
         const receipt: SendReceipt = {
           remoteName: file.filename,
           bytes: file.size,
@@ -368,6 +375,21 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
         });
       }
       throw refusal(status, response.headers, bytes);
+    }
+  }
+
+  /** Every failure after the abort is the send timeout, whatever undici makes of it. */
+  async function send(
+    ctx: ChannelCtx,
+    file: OutgoingFile,
+    settings: HttpOutSettings,
+    secrets: Secrets,
+  ): Promise<SendReceipt> {
+    throwIfStopped(ctx.signal);
+    try {
+      return await attempts(ctx, file, settings, secrets);
+    } catch (error) {
+      throw ctx.signal.aborted ? sendTimeout() : error;
     }
   }
 

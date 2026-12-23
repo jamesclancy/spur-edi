@@ -37,6 +37,8 @@ export class MemoryS3Server {
   readonly buckets = new Map<string, Map<string, MemoryObject>>();
   readonly log: MemoryS3Operation[] = [];
   readonly configs: S3ClientConfig[] = [];
+  /** Requests received from clients, reads and refused ones included. */
+  requests = 0;
   private readonly options: MemoryS3Options;
 
   constructor(options: MemoryS3Options) {
@@ -78,7 +80,9 @@ export class MemoryS3Server {
     return bucket;
   }
 
+  /** Every client call starts here. */
   private authorize(config: S3ClientConfig): void {
+    this.requests++;
     if (config.endpoint?.includes('unreachable')) throw new ChannelFailure('connect');
     const { accessKeyId, secretAccessKey } = this.options;
     if (accessKeyId === undefined) return;

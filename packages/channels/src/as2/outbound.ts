@@ -1,6 +1,7 @@
 import { SpurError } from '@spur/domain';
 import type { TrackingStore } from '@spur/ports';
 import { toChannelError } from '../errors.ts';
+import { sendStep, throwIfStopped } from '../stop.ts';
 import type { ChannelCtx, OutboundChannelAdapter, OutgoingFile } from '../types.ts';
 import { parseOutboundKey } from './mdn.ts';
 import {
@@ -65,8 +66,10 @@ export function createAs2OutboundAdapter(
     secretFields: AS2_SECRET_FIELDS,
     supportsRename: false,
     async send(ctx, file, s) {
+      const { signal } = ctx;
+      throwIfStopped(signal);
       const startedAt = ctx.clock.now();
-      const objectKey = await resolve(ctx, file);
+      const objectKey = await sendStep(signal, () => resolve(ctx, file));
       const target = parseOutboundKey(objectKey);
       if (target === null || target.tenantId !== ctx.tenantId) {
         // Not logged: the key can carry a file name. MDN events could not find the artifact.
@@ -77,12 +80,15 @@ export function createAs2OutboundAdapter(
       let transferId: string;
       // SPEC-Q-134: Transfer Family names the AS2 payload after the object, not `file.filename`.
       try {
-        transferId = await options.transport.startSend(s.connectorId, objectKey, {
+        const hints = {
           tenantId: ctx.tenantId,
           artifactId: file.artifactId,
           filename: file.filename,
           mdnExpected: s.mdnExpected,
-        });
+        };
+        transferId = await sendStep(signal, () =>
+          options.transport.startSend(s.connectorId, objectKey, hints, signal),
+        );
       } catch (error) {
         throw toChannelError(error);
       }
