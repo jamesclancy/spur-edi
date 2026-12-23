@@ -18,6 +18,7 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import { SpurError } from '@spur/domain';
 import type { Clock, TrackingStore } from '@spur/ports';
+import type { TrackingChangeRecord } from '@spur/search';
 import {
   type CancellationReason,
   type Condition,
@@ -55,6 +56,16 @@ export interface DynamoItemTableOptions {
   client?: DynamoDBDocumentClient;
   /** Region, endpoint (for DynamoDB Local) and credentials. */
   clientConfig?: DynamoDBClientConfig;
+  /**
+   * Receives the records of each committed write, for the in-process indexer (section 4); in AWS,
+   * DynamoDB Streams does this. The write waits for a returned promise (back-pressure). It must
+   * not throw or reject: the write is committed by then.
+   *
+   * Images are what the write itself returns, with no extra read. `put` and `delete` carry the
+   * old image. `update` has only the new one. An update inside a transaction has neither, and a
+   * batch or transaction cannot tell a replaced item from a new one, so its puts are `INSERT`.
+   */
+  onChange?: (records: TrackingChangeRecord[]) => void | Promise<void>;
 }
 
 /** A document client that keeps large integers exact and drops undefined attributes. */
@@ -69,6 +80,22 @@ export function createDocumentClient(
 }
 
 const BATCH_RETRIES = 8;
+
+function itemKey(item: Item): ItemKey {
+  return { PK: item.PK as string, SK: item.SK as string };
+}
+
+function inserted(item: Item): TrackingChangeRecord {
+  return { eventName: 'INSERT', keys: itemKey(item), newImage: item };
+}
+
+/** What a transaction committed for one operation; a condition check changes nothing. */
+function transactChange(op: TransactOp): TrackingChangeRecord[] {
+  if ('put' in op) return [inserted(op.put)];
+  if ('update' in op) return [{ eventName: 'MODIFY', keys: op.update }];
+  if ('delete' in op) return [{ eventName: 'REMOVE', keys: op.delete }];
+  return [];
+}
 
 function mapError(error: unknown): unknown {
   if (error instanceof ConditionalCheckFailedException) return conditionFailed();
@@ -85,8 +112,10 @@ function mapError(error: unknown): unknown {
 export class DynamoItemTable implements ItemTable {
   readonly #client: DynamoDBDocumentClient;
   readonly #table: string;
+  readonly #onChange: DynamoItemTableOptions['onChange'];
 
   constructor(options: DynamoItemTableOptions) {
+    this.#onChange = options.onChange;
     this.#table = options.tableName;
     this.#client = options.client ?? createDocumentClient(options.clientConfig);
   }
@@ -97,6 +126,15 @@ export class DynamoItemTable implements ItemTable {
     } catch (error) {
       throw mapError(error);
     }
+  }
+
+  async #emit(records: TrackingChangeRecord[]): Promise<void> {
+    if (records.length > 0) await this.#onChange?.(records);
+  }
+
+  /** Asks a put or delete for the old image, only when somebody listens. */
+  #returnOld(): { ReturnValues?: 'ALL_OLD' } {
+    return this.#onChange === undefined ? {} : { ReturnValues: 'ALL_OLD' };
   }
 
   #condition(condition: Condition | undefined, p: Placeholders): { ConditionExpression?: string } {
@@ -121,11 +159,23 @@ export class DynamoItemTable implements ItemTable {
   async put(item: Item, condition?: Condition): Promise<void> {
     const p = new Placeholders();
     const cond = this.#condition(condition, p);
-    await this.#send(() =>
+    const out = await this.#send(() =>
       this.#client.send(
-        new PutCommand({ TableName: this.#table, Item: item, ...cond, ...placeholderInput(p) }),
+        new PutCommand({
+          TableName: this.#table,
+          Item: item,
+          ...cond,
+          ...placeholderInput(p),
+          ...this.#returnOld(),
+        }),
       ),
     );
+    const oldImage = out.Attributes as Item | undefined;
+    await this.#emit([
+      oldImage === undefined
+        ? inserted(item)
+        : { ...inserted(item), eventName: 'MODIFY', oldImage },
+    ]);
   }
 
   async update(key: ItemKey, changes: Update, condition?: Condition): Promise<Item> {
@@ -144,22 +194,27 @@ export class DynamoItemTable implements ItemTable {
         }),
       ),
     );
-    return (out.Attributes as Item | undefined) ?? { PK: key.PK, SK: key.SK };
+    const newImage = (out.Attributes as Item | undefined) ?? { PK: key.PK, SK: key.SK };
+    await this.#emit([{ eventName: 'MODIFY', keys: key, newImage }]);
+    return newImage;
   }
 
   async delete(key: ItemKey, condition?: Condition): Promise<void> {
     const p = new Placeholders();
     const cond = this.#condition(condition, p);
-    await this.#send(() =>
+    const out = await this.#send(() =>
       this.#client.send(
         new DeleteCommand({
           TableName: this.#table,
           Key: { PK: key.PK, SK: key.SK },
           ...cond,
           ...placeholderInput(p),
+          ...this.#returnOld(),
         }),
       ),
     );
+    const oldImage = out.Attributes as Item | undefined;
+    if (oldImage !== undefined) await this.#emit([{ eventName: 'REMOVE', keys: key, oldImage }]);
   }
 
   async query(request: QueryRequest): Promise<Page<Item>> {
@@ -262,7 +317,13 @@ export class DynamoItemTable implements ItemTable {
       const out = await this.#send(() =>
         this.#client.send(new BatchWriteCommand({ RequestItems: { [this.#table]: pending } })),
       );
-      pending = (out.UnprocessedItems?.[this.#table] ?? []) as typeof pending;
+      const left = (out.UnprocessedItems?.[this.#table] ?? []) as typeof pending;
+      const isLeft = ({ PK, SK }: Item) =>
+        left.some(({ PutRequest: { Item } }) => Item.PK === PK && Item.SK === SK);
+      await this.#emit(
+        pending.flatMap(({ PutRequest: { Item } }) => (isLeft(Item) ? [] : [inserted(Item)])),
+      );
+      pending = left;
     }
   }
 
@@ -309,6 +370,7 @@ export class DynamoItemTable implements ItemTable {
       };
     });
     await this.#send(() => this.#client.send(new TransactWriteCommand({ TransactItems })));
+    await this.#emit(ops.flatMap(transactChange));
   }
 }
 

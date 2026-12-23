@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "OpenSearch index template, monthly index naming, artifact document mapping and the tenant-scoped query builder (section 7).",
+  "description": "OpenSearch index template, monthly index naming, artifact document mapping, the indexer and the tenant-scoped query builder (section 7).",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -22,6 +22,7 @@
   "dependencies": {
     "@spur/domain": "workspace:*",
     "@spur/ports": "workspace:*",
+    "@spur/tracking": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

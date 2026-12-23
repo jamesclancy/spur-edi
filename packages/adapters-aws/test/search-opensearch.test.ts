@@ -115,9 +115,13 @@ describe('OpenSearchIndex', () => {
       },
     ]);
     const index = new OpenSearchIndex({ transport });
-    await expect(index.upsert([makeIndexDoc(TENANT), makeIndexDoc(TENANT)])).rejects.toMatchObject({
+    const rejected = makeIndexDoc(TENANT);
+    await expect(index.upsert([makeIndexDoc(TENANT), rejected])).rejects.toMatchObject({
       code: 'INTERNAL',
-      details: { failures: [{ status: 400, type: 'strict_dynamic_mapping_exception' }] },
+      details: {
+        failedIds: [rejected.id],
+        failures: [{ status: 400, type: 'strict_dynamic_mapping_exception' }],
+      },
     });
   });
 
