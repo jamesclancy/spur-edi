@@ -98,6 +98,7 @@ s3://spur-<env>-payloads/
   t/<tenantId>/in/<yyyy>/<mm>/<dd>/<fileArtifactId>                       inbound bytes as received
   t/<tenantId>/proc/<yyyy>/<mm>/<dd>/<fileArtifactId>/<chunkNo>.cdx         trees and outputs for one chunk
   t/<tenantId>/out/<yyyy>/<mm>/<dd>/<fileArtifactId>                      outbound bytes as sent
+  t/<tenantId>/out/<yyyy>/<mm>/<dd>/as2/<fileArtifactId>/<filename>       copy an AS2 send transfers, so the partner sees the file name (Q-134, Q-264)
   t/<tenantId>/inbox/<channelId>/<uploadId>                               push drop zone; S3 event triggers ingest
   t/<tenantId>/tests/<mappingId>/<caseId>/{input,expected}
   t/<tenantId>/config/<version>.json.zst                                  config snapshot
@@ -106,7 +107,7 @@ s3://spur-<env>-payloads/
 ```
 
 - REQ-BLOB-001 Objects are written once. A new stage writes new objects.
-- REQ-BLOB-002 Object metadata carries tenant id, artifact id and SHA-256; reads verify the hash.
+- REQ-BLOB-002 Object metadata carries tenant id, artifact id and SHA-256; reads verify the hash. A staged upload under `t/<tenantId>/uploads/` is written by the client and has no hash, so it is read unverified (Q-260).
 - REQ-BLOB-003 Retention: payloads 90 days and metadata 400 days by default, configurable per tenant; the archive prefix has its own lifecycle.
 - REQ-BLOB-004 Never one object per document. A document’s raw bytes are a byte range of its inbound file. Its tree and translated output are records in its chunk object (`.cdx`), addressed by offset and length. A chunk holds up to 500 documents of the inbound file and 16 MB. Translated outputs do not count towards the 500, only towards the 16 MB (Q-265).
 - REQ-BLOB-005 A `.cdx` object starts with an index header of record offsets, and each record is an independent zstd frame, so one ranged GET returns one document’s tree or output.

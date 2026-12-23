@@ -80,6 +80,7 @@ The planner expands each row into `specs/wp/WP-xxx.md` using the template in sec
 | WP-406 | `smtp`, `imap`, `pop3`, `ses-in` | 401 | Attachments in and out against twins |
 | WP-407 | `as2` via Transfer Family, local stub | 401 | Send, receive, MDN status recorded |
 | WP-408 | Partner simulator personas and load generator | 402 to 406 | Personas of section 17; Gate G4 with 310 |
+| WP-409 | AS2 receipts for files sent under their own names (Q-264) | 407, 307 | A receipt that names the copy is recorded on its file artifact |
 | **P5** | **API and console** |  |  |
 | WP-501 | API server wiring: auth, tenant scope, DataLoader, errors, entry points | 005, 008 | REQ-API-002 to 007 |
 | WP-502 | Config resolvers, snapshot publish on change | 501, 012 | CRUD with audit and validation errors |
