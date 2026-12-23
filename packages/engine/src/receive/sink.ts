@@ -1,0 +1,231 @@
+import {
+  type CommonInboundSettings,
+  type DuplicatePolicy,
+  idempotentArtifactId,
+  parseCommonInboundSettings,
+  type ReceiveOptions,
+  type ReceiveSink,
+} from '@spur/channels';
+import { createSnapshotLoader } from '@spur/config-compiler';
+import { SpurError } from '@spur/domain';
+import type { Artifact, CompiledChannel, Job } from '@spur/ports';
+import { planChunks } from '../chunks.ts';
+import { type CommitInput, commitStage } from '../commit.ts';
+import { LEASE_SECONDS } from '../handler.ts';
+import { sendJobs } from '../jobs.ts';
+import { correlationOf, errorFields, withCorrelation } from '../logging.ts';
+import { createMetrics } from '../metrics.ts';
+import { inboundLegOf } from '../parse/config.ts';
+import { sniffEditype } from '../sniff.ts';
+import { childTrace, newTraceparent } from '../trace.ts';
+import type { EngineDeps, StageOutcome } from '../types.ts';
+import { fanOutChunks } from './chunk-artifacts.ts';
+import { DEFAULT_MAX_FILE_BYTES, readCapped } from './limits.ts';
+import { archiveCopy, archiveKey, inboundKey, sha256Hex, storeInbound } from './objects.ts';
+
+export interface ReceiveDeps extends Pick<EngineDeps, 'adapters' | 'log' | 'metrics'> {
+  /** Size cap in bytes; `maxFileBytesFrom(env)` reads it. Default 50 MB (NFR-06). */
+  maxFileBytes?: number;
+}
+
+const DAY_SECONDS = 86_400;
+const DUPLICATE_MESSAGE =
+  'A file with the same name and content was received within the duplicate window';
+
+/**
+ * The receive stage (section 8 stage 1) behind every channel (Q-051). The order is bytes, artifact,
+ * inbound-seen, archive copy, jobs. `receive` resolves when all of it is done, so a poll touches the
+ * remote file only afterwards (REQ-CH-002, NFR-08).
+ *
+ * Every step may run twice. Without a caller's artifact id, the id comes from the run, the channel
+ * and the remote file, so an ingest job that is delivered again goes on where the first one stopped.
+ */
+export function createReceiveSink(deps: ReceiveDeps): ReceiveSink {
+  const { adapters } = deps;
+  const { blobs, tracking, clock } = adapters;
+  const maxFileBytes = deps.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
+  const snapshots = createSnapshotLoader(adapters.configSnapshots);
+
+  return {
+    async receive(tenantId, channel, file, opts) {
+      const settings = parseCommonInboundSettings(channel.settings);
+      const id =
+        opts.artifactId ?? idempotentArtifactId(channel.id, `${opts.runId}|${file.remoteId}`);
+      const found = await tracking.getArtifact(tenantId, id);
+      if (found !== null && opts.artifactId !== undefined) throw idTaken(id);
+
+      const bytes = await readCapped(file, maxFileBytes, opts.signal);
+      const sha256 = sha256Hex(bytes);
+      const now = clock.now();
+      const meta = { tenantId, artifactId: id, contentType: 'application/octet-stream', sha256 };
+      const key = found?.blob?.key ?? inboundKey(tenantId, now, id);
+      await storeInbound(blobs, key, bytes, meta);
+
+      const inbound = inboundLegOf(await snapshots.load(tenantId), channel.id);
+      const legEditype = inbound?.leg.editype;
+      const artifact =
+        found ??
+        (await tracking.createArtifact(tenantId, {
+          id,
+          kind: 'file',
+          direction: 'in',
+          stage: 'received',
+          runId: opts.runId,
+          filename: file.name,
+          channelId: channel.id,
+          // Without a route the process job fails the file with CONFIG_INVALID.
+          ...(inbound === undefined ? {} : { routeId: inbound.route.id }),
+          ...(legEditype === undefined ? {} : { editype: legEditype }),
+          blob: { key },
+        }));
+      // Two callers used one id at the same time, and the other one created the artifact.
+      if (artifact.runId !== opts.runId) throw idTaken(id);
+
+      const seen = await tracking.recordInboundSeen(tenantId, {
+        channelId: channel.id,
+        sha256,
+        filename: file.name,
+        seenAt: now.toISOString(),
+        artifactId: id,
+        ttlSeconds: settings.duplicateWindowDays * DAY_SECONDS,
+      });
+      const firstId = seen.artifactId === id ? undefined : seen.artifactId;
+      if (channel.archive) {
+        await archiveCopy(blobs, archiveKey(tenantId, channel.id, now, file.name), bytes, meta);
+      }
+
+      const receipt = openReceipt(deps, channel, artifact, opts);
+      if (artifact.status === 'queued' || artifact.status === 'processing') {
+        const editype = legEditype ?? sniffEditype(bytes);
+        await settle(receipt, settings, firstId, () =>
+          editype === undefined
+            ? undefined
+            : fanOutOf({ ...artifact, editype }, planChunks(bytes, editype)),
+        );
+      }
+      if (found === null) receipt.metrics.emit('FilesReceived', 1);
+      receipt.log.info('file.received', { bytes: bytes.length, duplicate: firstId !== undefined });
+      return { artifactId: id, duplicate: firstId !== undefined };
+    },
+  };
+}
+
+const idTaken = (artifactId: string): SpurError =>
+  new SpurError('CONFLICT', 'Artifact already exists', { details: { artifactId } });
+
+function fanOutOf(file: Artifact, chunks: ReturnType<typeof planChunks>): StageOutcome | undefined {
+  if (chunks.length <= 1) return undefined;
+  const { editype } = file;
+  return {
+    ...fanOutChunks(file, chunks),
+    ...(editype === undefined ? {} : { fields: { editype } }),
+  };
+}
+
+type Receipt = CommitInput & { metrics: ReturnType<typeof createMetrics> };
+
+/** What `commitStage` needs, for a stage that no job started. */
+function openReceipt(
+  { adapters, log, metrics }: ReceiveDeps,
+  channel: CompiledChannel,
+  artifact: Artifact,
+  { runId }: ReceiveOptions,
+): Receipt {
+  const trace = childTrace(newTraceparent());
+  const job = rootJob({ ...artifact, runId }, trace.traceparent);
+  return {
+    adapters,
+    artifact,
+    job,
+    trace,
+    queue: 'process',
+    log: withCorrelation(log, correlationOf(job)),
+    metrics: createMetrics(metrics, adapters.clock, { ChannelType: channel.type }),
+  };
+}
+
+const rootJob = ({ tenantId, id, runId }: Artifact, traceparent: string): Job => ({
+  tenantId,
+  artifactId: id,
+  stage: 'received',
+  attempt: 0,
+  runId,
+  traceparent,
+});
+
+/** Ends the receive: the duplicate policy, or the process jobs of the file. */
+async function settle(
+  receipt: Receipt,
+  { duplicatePolicy }: CommonInboundSettings,
+  firstId: string | undefined,
+  plan: () => StageOutcome | undefined,
+): Promise<void> {
+  const { adapters, job } = receipt;
+  if (firstId !== undefined) {
+    await resendQueued(receipt, firstId);
+    if (duplicatePolicy !== 'allow') return refuse(receipt, duplicatePolicy, firstId);
+  }
+  const fanOut = plan();
+  if (fanOut === undefined) return sendJobs(adapters.queue, 'process', [job]);
+  await commitLeased(receipt, LEASE_SECONDS, fanOut);
+}
+
+/**
+ * Sends the first file's job again while that file is still `queued`. A sink that died between the
+ * inbound-seen item and the job leaves such a file, and its next poll arrives here as a duplicate.
+ * If the job was not lost, the lease drops this one. SPEC-Q-269
+ */
+async function resendQueued({ adapters, job, trace }: Receipt, firstId: string): Promise<void> {
+  const first = await adapters.tracking.getArtifact(job.tenantId, firstId);
+  if (first?.status !== 'queued' || first.stage !== 'received') return;
+  await sendJobs(adapters.queue, 'process', [rootJob(first, trace.traceparent)]);
+}
+
+/** REQ-CH-003 `skip` and `error`: the duplicate ends here, with no process job. */
+async function refuse(
+  receipt: Receipt,
+  policy: Exclude<DuplicatePolicy, 'allow'>,
+  firstArtifactId: string,
+): Promise<void> {
+  const { adapters, artifact, log, metrics } = receipt;
+  const { tenantId, id, version } = artifact;
+  const code = 'DUPLICATE_FILE';
+  const details = { firstArtifactId };
+  if (policy === 'error') {
+    // The shortest lease: a run that dies before the next write must not block the re-run.
+    const error = { code, message: DUPLICATE_MESSAGE, details } as const;
+    await commitLeased(receipt, 1, { status: 'error', error });
+    metrics.emit('Errors', 1, { Code: code });
+    return;
+  }
+  await adapters.tracking.transitionStatus(tenantId, id, {
+    from: 'queued',
+    to: 'discarded',
+    expectVersion: version,
+  });
+  const at = adapters.clock.now().toISOString();
+  try {
+    await adapters.tracking.appendEvents(tenantId, id, [
+      { at, level: 'info', code, message: DUPLICATE_MESSAGE, data: details },
+    ]);
+  } catch (error) {
+    // As in `commitStage`: the file is settled, so failing the receive would repair nothing.
+    log.error('stage.events_lost', { ...errorFields(error), count: 1 });
+  }
+}
+
+/** Commits an outcome of the file itself. Without a lease, another run is at work on it. */
+async function commitLeased(
+  receipt: Receipt,
+  leaseSeconds: number,
+  outcome: StageOutcome,
+): Promise<void> {
+  const { adapters, artifact } = receipt;
+  const leased = await adapters.tracking.takeLease(
+    artifact.tenantId,
+    artifact.id,
+    { stage: 'received' },
+    leaseSeconds,
+  );
+  if (leased !== null) await commitStage({ ...receipt, artifact: leased }, outcome);
+}

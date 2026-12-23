@@ -1,7 +1,7 @@
 # @spur/engine
 
 The pipeline engine (spec section 8). Today it holds the job framework every stage runs in, the
-chunk planner, the parse step of the process job, the chunk object format, the deliver stage and the
+chunk planner, the receive stage, the parse step of the process job, the chunk object format, the deliver stage and the
 translation rule resolver. It uses ports and the channel registry of `@spur/channels`: no AWS SDK
 (REQ-ARC-001).
 
@@ -37,8 +37,8 @@ For each message the handler:
 4. commits the outcome, or applies the retry rules;
 5. returns the ids of the failed messages.
 
-The lease is per artifact. Do not send two jobs for the same artifact and stage, chunk jobs
-included: the second is dropped (Q-259, open).
+The lease is per artifact. Do not send two jobs for the same artifact and stage: the second is
+dropped. So each chunk of a file has an artifact of its own (Q-259).
 
 ## Commit order
 
@@ -81,6 +81,30 @@ The limit is below the queues' `maxReceiveCount` of 5, so the artifact is marked
 A body can also return `{ requeue: { delaySeconds, attempt, events } }` instead of an outcome. The
 framework records the events, sends the artifact's own job again with the delay, then puts the
 artifact back to `queued`. Deliver uses it for its backoff.
+
+## Receive
+
+`createReceiveSink(deps)` implements the `ReceiveSink` every channel calls (Q-051). In order:
+
+1. reads the file up to the size cap (`maxFileBytesFrom(env)`, `SPUR_MAX_FILE_BYTES`, default 50 MB).
+   A larger file fails with `FILE_TOO_LARGE` and stores nothing;
+2. stores the bytes under `in/`, then creates the `file` artifact;
+3. records inbound-seen and, if `channel.archive` is on, copies the bytes under `archive/`;
+4. applies the channel's `duplicatePolicy` to a duplicate: `skip` ends in `discarded`, `error` in
+   `error` with `DUPLICATE_FILE`, and `allow` goes on;
+5. sends one process job, or creates one child `file` artifact per chunk and sends a job for each.
+
+`receive` resolves after the last step. An error means the remote file must stay where it is.
+
+- **Re-runs.** Without a caller's artifact id, the id is a UUIDv5 of the run, the channel and the
+  remote id. The same run may therefore receive a file again, and goes on where it stopped. If the
+  remote file has changed since, the receive fails with `CONFLICT`. So does a repeat of an id the
+  caller chose. A re-run on a later day than the crash leaves one unused object under the older date.
+- **Chunks.** A process job for the root of a file over the chunk limits makes the same children and
+  jobs, and never parses the file whole. `chunkJobFor(artifact)` rebuilds the job of a chunk artifact.
+  A broken envelope in a cut file fails every chunk, and the root file stays `ok`.
+- **Lost jobs (Q-269, open).** A sink that dies just before it sends the job of a small file leaves
+  the file `queued`. The next duplicate of that file sends the job again.
 
 ## Deliver
 

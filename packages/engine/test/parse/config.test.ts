@@ -21,6 +21,7 @@ import {
   ORDERS,
   ordersMessage,
   PARTNERS,
+  parseAsOneChunk,
   parseFile,
   parseWorld,
   processFile,
@@ -301,7 +302,8 @@ describe('errors', () => {
       const lines = 7_500;
       expect(150 * lines).toBeGreaterThan(MAX_TREE_NODES);
       const input = x12File(lines, (text) => text.replace(from, to));
-      const { file, documents } = await run(input, { grammars: [grammarRow(X12_SET)] });
+      const world = await parseWorld({ grammars: [grammarRow(X12_SET)] });
+      const { file, documents } = await parseAsOneChunk(world, input);
       expect(file).toMatchObject({ status: 'error', error: { code: 'ENVELOPE_INVALID' } });
       expect(issuesOf(file)).toEqual([
         expect.objectContaining({
