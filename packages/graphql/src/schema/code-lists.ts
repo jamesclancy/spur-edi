@@ -40,9 +40,13 @@ const CodeList = builder.objectRef<CodeListRec>('CodeList').implement({
     entries: t.field({
       type: CodeListEntryConnection,
       args: { search: t.arg.string(), ...pageArgs() },
-      // SPEC-Q-245: the list's matching entries are read whole and paged here.
+      // SPEC-Q-245: the list's matching entries are read whole and paged here; the loader reads
+      // the entries of every list in the request at once (REQ-API-007).
       resolve: async (list, { search, ...args }, ctx) =>
-        page(args, await ctx.sources.codeLists.entries(list.id, search ?? null)),
+        page(
+          args,
+          await ctx.loaders.codeListEntries.load({ listId: list.id, search: search ?? null }),
+        ),
     }),
   }),
 });

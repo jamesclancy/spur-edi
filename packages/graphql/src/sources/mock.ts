@@ -374,10 +374,12 @@ function mockCodeListsSource(data: () => TenantData, clock: ClockLike): CodeList
   return {
     getCodeLists: async (ids) => pick(data().codeLists, ids),
     list: async () => [...data().codeLists],
-    entries: async (listId, search) => {
+    entriesOfLists: async (listIds, search) => {
       const s = search?.toLowerCase();
-      return (find(listId)?.entries ?? []).filter(
-        (e) => !s || `${e.key} ${JSON.stringify(e.values)}`.toLowerCase().includes(s),
+      return listIds.map((listId) =>
+        (find(listId)?.entries ?? []).filter(
+          (e) => !s || `${e.key} ${JSON.stringify(e.values)}`.toLowerCase().includes(s),
+        ),
       );
     },
     async upsert({ id, entries, ...rest }, record) {

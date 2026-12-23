@@ -148,8 +148,11 @@ export type CodeListImportMode = 'merge' | 'replace';
 export interface CodeListsSource {
   getCodeLists(ids: readonly string[]): Promise<(CodeListRec | null)[]>;
   list(): Promise<CodeListRec[]>;
-  /** The list's entries by key; `search` matches part of a key or value. */
-  entries(listId: string, search: string | null): Promise<CodeListEntryRec[]>;
+  /**
+   * The entries of each list by key, one (possibly empty) list per id; `search` matches part of
+   * a key or value. One batch for every list of a request (REQ-API-007).
+   */
+  entriesOfLists(listIds: readonly string[], search: string | null): Promise<CodeListEntryRec[][]>;
   upsert(input: CodeListWrite, record: RecordAudit): Promise<SourceResult<CodeListRec>>;
   /** Imports a staged CSV (key already checked); null when the list is not visible. */
   importCsv(
@@ -354,6 +357,38 @@ export interface Loaders {
   mapping: DataLoader<string, MappingRec | null>;
   mappingVersion: DataLoader<string, MappingVersionRec | null>;
   run: DataLoader<string, RunRec | null>;
+  /** Entries of a code list matching a search (`CodeList.entries`). */
+  codeListEntries: DataLoader<CodeListEntriesKey, CodeListEntryRec[], string>;
+}
+
+/** A `CodeList.entries` request: the list and its search, if any. */
+export interface CodeListEntriesKey {
+  listId: string;
+  search: string | null;
+}
+
+/** One `entriesOfLists` call per distinct search among the batched keys. */
+async function entriesBatch(
+  codeLists: CodeListsSource,
+  keys: readonly CodeListEntriesKey[],
+): Promise<CodeListEntryRec[][]> {
+  const bySearch = new Map<string | null, number[]>();
+  keys.forEach((k, i) => {
+    bySearch.set(k.search, [...(bySearch.get(k.search) ?? []), i]);
+  });
+  const out: CodeListEntryRec[][] = keys.map(() => []);
+  await Promise.all(
+    [...bySearch].map(async ([search, at]) => {
+      const found = await codeLists.entriesOfLists(
+        at.map((i) => (keys[i] as CodeListEntriesKey).listId),
+        search,
+      );
+      at.forEach((i, n) => {
+        out[i] = found[n] ?? [];
+      });
+    }),
+  );
+  return out;
 }
 
 /** New loaders for one request; never share them between requests. */
@@ -373,6 +408,9 @@ export function createLoaders(sources: Sources): Loaders {
     mapping: new DataLoader((ids) => sources.mappings.getMappings(ids)),
     mappingVersion: new DataLoader((ids) => sources.mappings.getMappingVersions(ids)),
     run: new DataLoader((ids) => sources.runs.getRuns(ids)),
+    codeListEntries: new DataLoader((keys) => entriesBatch(sources.codeLists, keys), {
+      cacheKeyFn: (k) => JSON.stringify([k.listId, k.search]),
+    }),
   };
 }
 
