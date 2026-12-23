@@ -8,7 +8,9 @@ import type {
   KeyPageRequest,
   NewArtifact,
   RunCounterShard,
+  RunCounts,
   SideEffects,
+  StatusChange,
   TrackingStore,
 } from '../src/index.ts';
 import { type AdapterCleanup, type AdapterFactory, expectSpurError } from './helpers.ts';
@@ -260,7 +262,12 @@ export function describeTrackingStore(
         error: { code: 'CHANNEL_UNREACHABLE', message: 'timeout' },
       });
       await expectSpurError(
-        store.transitionStatus(tenant, a.id, { from: 'error', to: 'queued', expectVersion: 1 }),
+        store.transitionStatus(tenant, a.id, {
+          from: 'error',
+          to: 'queued',
+          expectVersion: 1,
+          runId: randomUUID(),
+        }),
         'CONFLICT',
       );
       await expectSpurError(
@@ -271,6 +278,7 @@ export function describeTrackingStore(
         from: 'error',
         to: 'queued',
         stage: 'received',
+        runId: randomUUID(),
       });
       expect(retried).toMatchObject({ status: 'queued', version: a.version + 2 });
       expect(retried.error).toBeUndefined();
@@ -310,29 +318,286 @@ export function describeTrackingStore(
 
     // ----- Runs (REQ-TRK-003)
 
-    it('REQ-TRK-003 run counters summed across 16 shards equal 200 concurrent increments', async () => {
-      const run = await store.createRun(tenant, {
-        id: randomUUID(),
-        trigger: 'manual',
-        startedAt: iso(),
+    const countsOf = async (runId: string): Promise<RunCounts> => {
+      const counts = await store.getRunCounts(tenant, runId);
+      expect(await store.getRunCounts(tenant, runId, { snapshot: true })).toEqual(counts);
+      return counts;
+    };
+    const counts = (pending: number, ok = 0, error = 0): RunCounts => ({ pending, ok, error });
+    const newChildren = (parentId: string, runId: string, length: number): NewArtifact[] =>
+      Array.from({ length }, (_, i) =>
+        newFile({ id: childId(parentId, 'parsed', i), kind: 'document', stage: 'parsed', runId }),
+      );
+    const finish = async (a: Artifact, status: 'ok' | 'error' = 'ok'): Promise<void> => {
+      const lease = await store.takeLease(tenant, a.id, { stage: a.stage }, LEASE_SECONDS);
+      await store.completeStage(tenant, a.id, { status, expectVersion: lease?.version ?? 0 });
+    };
+
+    it('REQ-TRK-003 addRunCounts adds ok and error, never pending, on any shard', async () => {
+      const runId = randomUUID();
+      for (let shard = 0; shard < 16; shard++) {
+        await store.addRunCounts(tenant, runId, shard as RunCounterShard, { ok: 2, error: 1 });
+      }
+      await store.addRunCounts(tenant, runId, 3, {});
+      expect(await countsOf(runId)).toEqual(counts(0, 32, 16));
+      await expectSpurError(
+        store.addRunCounts(tenant, runId, 0, { pending: 1 } as { ok?: number }),
+        'CONFIG_INVALID',
+      );
+      expect(await countsOf(randomUUID())).toEqual(counts(0));
+    });
+
+    it.each([
+      ['queued', counts(1)],
+      ['processing', counts(1)],
+      ['ok', counts(0, 1)],
+      ['error', counts(0, 0, 1)],
+      ['discarded', counts(0)],
+      ['superseded', counts(0)],
+    ] as const)('REQ-TRK-003 an artifact created %s is counted once', async (status, expected) => {
+      const root = newFile({ status });
+      await store.createArtifact(tenant, root);
+      expect(await countsOf(root.runId)).toEqual(expected);
+      const child = newFile({ status });
+      await store.writeChildren(tenant, root.id, [child]);
+      expect(await countsOf(child.runId)).toEqual(expected);
+    });
+
+    it('REQ-TRK-003 status moves change the counts as CR-031 lists them', async () => {
+      const at = async (
+        from: NonNullable<NewArtifact['status']>,
+        change: Omit<StatusChange, 'from'>,
+      ): Promise<RunCounts> => {
+        const a = await store.createArtifact(tenant, newFile({ status: from }));
+        await store.transitionStatus(tenant, a.id, { from, ...change });
+        return countsOf(a.runId);
+      };
+      expect(await at('queued', { to: 'processing' })).toEqual(counts(1));
+      expect(await at('processing', { to: 'queued' })).toEqual(counts(1));
+      expect(await at('processing', { to: 'ok' })).toEqual(counts(0, 1));
+      expect(await at('processing', { to: 'error' })).toEqual(counts(0, 0, 1));
+      expect(await at('queued', { to: 'discarded' })).toEqual(counts(0));
+      expect(await at('error', { to: 'discarded' })).toEqual(counts(0, 0, 1));
+      expect(await at('error', { to: 'superseded' })).toEqual(counts(0, 0, 1));
+      expect(await at('ok', { to: 'superseded' })).toEqual(counts(0, 1));
+
+      const failed = await leased();
+      expect(await countsOf(failed.runId)).toEqual(counts(1));
+      await store.completeStage(tenant, failed.id, {
+        status: 'error',
+        expectVersion: failed.version,
+        error: { code: 'PARSE_SYNTAX', message: 'x' },
       });
+      expect(await countsOf(failed.runId)).toEqual(counts(0, 0, 1));
+    });
+
+    it('REQ-TRK-003 an illegal move or a stale version changes no count', async () => {
+      const queued = await store.createArtifact(tenant, newFile());
+      await expectSpurError(
+        store.transitionStatus(tenant, queued.id, { from: 'queued', to: 'ok' }),
+        'ILLEGAL_TRANSITION',
+      );
+      await expectSpurError(
+        store.transitionStatus(tenant, queued.id, {
+          from: 'queued',
+          to: 'discarded',
+          expectVersion: 9,
+        }),
+        'CONFLICT',
+      );
+      const a = await leased({ runId: queued.runId });
+      await expectSpurError(
+        store.completeStage(tenant, a.id, { status: 'ok', expectVersion: a.version - 1 }),
+        'CONFLICT',
+      );
+      expect(await countsOf(queued.runId)).toEqual(counts(2));
+    });
+
+    it('REQ-ENG-004 repeated and parallel creations count each artifact once', async () => {
+      const runId = randomUUID();
+      const root = newFile({ runId });
+      await Promise.all([1, 2, 3].map(() => store.createArtifact(tenant, root)));
+      await store.createArtifact(tenant, root);
+      expect(await countsOf(runId)).toEqual(counts(1));
+
+      const children = newChildren(root.id, runId, 5);
+      const write = (): Promise<void> => store.writeChildren(tenant, root.id, children);
+      await Promise.all([write(), write(), write()]);
+      await write();
+      expect(await countsOf(runId)).toEqual(counts(6));
+
+      const child = children[0] as NewArtifact;
+      const groups = [
+        { parentId: root.id, children },
+        { parentId: child.id, children: newChildren(child.id, runId, 3) },
+      ];
+      const writeGroups = (): Promise<void> => store.writeChildGroups(tenant, groups);
+      await Promise.all([writeGroups(), writeGroups(), writeGroups()]);
+      await writeGroups();
+      expect(await countsOf(runId)).toEqual(counts(9));
+      const links = await allPages((p) => store.listChildren(tenant, child.id, p));
+      expect(links).toHaveLength(3);
+      await store.writeChildGroups(tenant, []);
+    });
+
+    it('REQ-ENG-004 a call mixing new and existing children counts only the new ones', async () => {
+      const runId = randomUUID();
+      const parentId = randomUUID();
+      const children = newChildren(parentId, runId, 6);
+      await store.writeChildren(tenant, parentId, children.slice(0, 3));
+      const done = (await store.getArtifact(tenant, children[1]?.id as string)) as Artifact;
+      await finish(done);
+      expect(await countsOf(runId)).toEqual(counts(2, 1));
+      await store.writeChildren(tenant, parentId, children);
+      expect(await countsOf(runId)).toEqual(counts(5, 1));
+      expect(await store.getArtifact(tenant, done.id)).toMatchObject({ status: 'ok' });
+    });
+
+    it('REQ-TRK-003 250 children, two runs and a repeated id in one call are counted', async () => {
+      const [r1, r2, r3] = [randomUUID(), randomUUID(), randomUUID()] as const;
+      const p1 = randomUUID();
+      const p2 = randomUUID();
+      await store.writeChildren(tenant, p1, newChildren(p1, r1, 250));
+      expect(await countsOf(r1)).toEqual(counts(250));
+      expect(await allPages((p) => store.listChildren(tenant, p1, p))).toHaveLength(250);
+
+      const two = newChildren(p2, r2, 150).map((c, i) => (i % 2 === 0 ? c : { ...c, runId: r3 }));
+      const repeated = two[0] as NewArtifact;
+      await store.writeChildren(tenant, p2, [...two, repeated]);
+      expect(await countsOf(r2)).toEqual(counts(75));
+      expect(await countsOf(r3)).toEqual(counts(75));
+      expect(await allPages((p) => store.listChildren(tenant, p2, p))).toHaveLength(150);
+    });
+
+    it('REQ-ENG-003 two parallel completeStage calls count one outcome', async () => {
+      const a = await leased();
+      const complete = (status: 'ok' | 'error'): Promise<void> =>
+        store.completeStage(tenant, a.id, { status, expectVersion: a.version });
+      const results = await Promise.allSettled([complete('ok'), complete('error')]);
+      const lost = results.filter((r) => r.status === 'rejected');
+      expect(lost).toHaveLength(1);
+      await expectSpurError(Promise.reject(lost[0]?.reason), 'CONFLICT');
+      const { status } = (await store.getArtifact(tenant, a.id)) as Artifact;
+      expect(await countsOf(a.runId)).toEqual(status === 'ok' ? counts(0, 1) : counts(0, 0, 1));
+    });
+
+    it('REQ-ENG-005 a retry moves the artifact to a new run and counts it there', async () => {
+      const a = await store.createArtifact(tenant, newFile({ status: 'error' }));
+      const retry = { from: 'error', to: 'queued' } as const;
+      await expectSpurError(store.transitionStatus(tenant, a.id, retry), 'CONFIG_INVALID');
+      await expectSpurError(
+        store.transitionStatus(tenant, a.id, { ...retry, runId: a.runId }),
+        'CONFIG_INVALID',
+      );
+      const runId = randomUUID();
+      await expectSpurError(
+        store.transitionStatus(tenant, a.id, { from: 'error', to: 'discarded', runId }),
+        'CONFIG_INVALID',
+      );
+      expect(await store.getArtifact(tenant, a.id)).toEqual(a);
+      expect(await countsOf(runId)).toEqual(counts(0));
+
+      const moved = await store.transitionStatus(tenant, a.id, { ...retry, runId });
+      expect(moved).toMatchObject({ status: 'queued', runId });
+      expect(await store.getArtifact(tenant, a.id)).toEqual(moved);
+      expect(await countsOf(runId)).toEqual(counts(1));
+      await expectSpurError(
+        store.transitionStatus(tenant, a.id, { ...retry, runId: randomUUID() }),
+        'CONFLICT',
+      );
+      await finish(moved);
+      expect(await countsOf(runId)).toEqual(counts(0, 1));
+      expect(await countsOf(a.runId)).toEqual(counts(0, 0, 1));
+    });
+
+    it('REQ-TRK-003 an uncounted artifact changes no counts until it is retried', async () => {
+      const a = await store.createArtifact(tenant, newFile({ counted: false }));
+      expect(a).not.toHaveProperty('counted');
+      const child = newFile({ runId: a.runId, counted: false });
+      await store.writeChildren(tenant, a.id, [child]);
+      expect(await countsOf(a.runId)).toEqual(counts(0));
+      // The mark survives a lease, a release and a second lease.
+      await store.takeLease(tenant, a.id, { stage: a.stage }, LEASE_SECONDS);
+      await store.transitionStatus(tenant, a.id, { from: 'processing', to: 'queued' });
+      await finish(a, 'error');
+      await finish((await store.getArtifact(tenant, child.id)) as Artifact);
+      expect(await store.getArtifact(tenant, a.id)).not.toHaveProperty('counted');
+      expect(await countsOf(a.runId)).toEqual(counts(0));
+
+      const runId = randomUUID();
+      const retry = { from: 'error', to: 'queued', runId } as const;
+      const moved = await store.transitionStatus(tenant, a.id, retry);
+      expect(await countsOf(runId)).toEqual(counts(1));
+      await finish(moved);
+      expect(await countsOf(runId)).toEqual(counts(0, 1));
+      expect(await countsOf(a.runId)).toEqual(counts(0));
+    });
+
+    it('REQ-TRK-003 200 artifacts created and completed in parallel are all counted', async () => {
+      const runId = randomUUID();
       await Promise.all(
-        Array.from({ length: 200 }, (_, i) =>
-          store.addRunCounts(tenant, run.id, (i % 16) as RunCounterShard, {
-            ok: 1,
-            ...(i % 4 === 0 ? { error: 1 } : {}),
-          }),
+        Array.from({ length: 200 }, async () =>
+          finish(await store.createArtifact(tenant, newFile({ runId }))),
         ),
       );
-      await store.addRunCounts(tenant, run.id, 3, { pending: 5 });
-      await store.addRunCounts(tenant, run.id, 3, { pending: -2 });
-      await store.addRunCounts(tenant, run.id, 3, {});
-      expect(await store.getRunCounts(tenant, run.id)).toEqual({ pending: 3, ok: 200, error: 50 });
-      expect(await store.getRunCounts(tenant, randomUUID())).toEqual({
-        pending: 0,
-        ok: 0,
-        error: 0,
-      });
+      expect(await countsOf(runId)).toEqual({ pending: 0, ok: 200, error: 0 });
+    });
+
+    it('REQ-TRK-003 an open run cannot complete until it is sealed', async () => {
+      const input = { id: randomUUID(), trigger: 'manual', startedAt: iso(), open: true } as const;
+      const run = await store.createRun(tenant, input);
+      expect(run.open).toBe(true);
+      expect(await store.getRun(tenant, run.id)).toEqual(run);
+      const result = { status: 'ok' as const, endedAt: iso(9) };
+      await expectSpurError(store.completeRun(tenant, run.id, result), 'CONFLICT');
+      await store.sealRun(tenant, run.id);
+      await store.sealRun(tenant, run.id);
+      // A redelivered starter creates the run again; that does not reopen it.
+      const sealed = await store.createRun(tenant, input);
+      expect(sealed.open).toBeUndefined();
+      expect(sealed.status).toBe('running');
+      const done = await store.completeRun(tenant, run.id, result);
+      expect(done).toMatchObject(result);
+      await store.sealRun(tenant, run.id);
+      expect(await store.getRun(tenant, run.id)).toEqual(done);
+      await expectSpurError(
+        store.completeRun(tenant, run.id, { status: 'error', endedAt: iso(10) }),
+        'CONFLICT',
+      );
+      await expectSpurError(store.sealRun(tenant, randomUUID()), 'NOT_FOUND');
+    });
+
+    it('REQ-TRK-003 no snapshot shows zero pending while a chain of parents still runs', async () => {
+      const runId = randomUUID();
+      const links = 25;
+      let current = await store.createArtifact(tenant, newFile({ runId }));
+      let last = false;
+      const seen: number[] = [];
+      const watch = async (): Promise<void> => {
+        while (!last) {
+          const { pending } = await store.getRunCounts(tenant, runId, { snapshot: true });
+          if (!last) seen.push(pending);
+        }
+      };
+      const work = async (): Promise<void> => {
+        try {
+          for (let i = 0; i < links; i++) {
+            const lease = await store.takeLease(tenant, current.id, { stage: current.stage }, 60);
+            const [child] = newChildren(current.id, runId, 1) as [NewArtifact];
+            await store.writeChildren(tenant, current.id, [child]);
+            const expectVersion = lease?.version ?? 0;
+            await store.completeStage(tenant, current.id, { status: 'ok', expectVersion });
+            current = (await store.getArtifact(tenant, child.id)) as Artifact;
+          }
+        } finally {
+          last = true;
+        }
+      };
+      await Promise.all([work(), watch(), watch()]);
+      expect(seen.length).toBeGreaterThan(0);
+      expect(Math.min(...seen)).toBeGreaterThan(0);
+      await finish(current);
+      expect(await countsOf(runId)).toEqual(counts(0, links + 1));
     });
 
     it('REQ-ARC-001 createRun is idempotent and completeRun completes once', async () => {

@@ -3,6 +3,7 @@ import {
   DynamoDBClient,
   type DynamoDBClientConfig,
   TransactionCanceledException,
+  TransactionConflictException,
 } from '@aws-sdk/client-dynamodb';
 import {
   BatchWriteCommand,
@@ -12,6 +13,7 @@ import {
   PutCommand,
   QueryCommand,
   ScanCommand,
+  TransactGetCommand,
   TransactWriteCommand,
   type TransactWriteCommandInput,
   UpdateCommand,
@@ -39,6 +41,7 @@ import {
   tooManyItems,
   transactionCanceled,
   type Update,
+  writeConflict,
 } from '@spur/tracking';
 import {
   conditionExpression,
@@ -99,6 +102,7 @@ function transactChange(op: TransactOp): TrackingChangeRecord[] {
 
 function mapError(error: unknown): unknown {
   if (error instanceof ConditionalCheckFailedException) return conditionFailed();
+  if (error instanceof TransactionConflictException) return writeConflict();
   if (error instanceof TransactionCanceledException) {
     const reasons: CancellationReason[] = (error.CancellationReasons ?? []).map(
       (r) => r.Code ?? 'None',
@@ -154,6 +158,22 @@ export class DynamoItemTable implements ItemTable {
       ),
     );
     return (out.Item as Item | undefined) ?? null;
+  }
+
+  async transactGet(keys: ItemKey[]): Promise<(Item | null)[]> {
+    if (keys.length > MAX_TRANSACT_ITEMS)
+      throw tooManyItems('transaction', keys.length, MAX_TRANSACT_ITEMS);
+    if (keys.length === 0) return [];
+    const out = await this.#send(() =>
+      this.#client.send(
+        new TransactGetCommand({
+          TransactItems: keys.map(({ PK, SK }) => ({
+            Get: { TableName: this.#table, Key: { PK, SK } },
+          })),
+        }),
+      ),
+    );
+    return keys.map((_, i) => (out.Responses?.[i]?.Item as Item | undefined) ?? null);
   }
 
   async put(item: Item, condition?: Condition): Promise<void> {
