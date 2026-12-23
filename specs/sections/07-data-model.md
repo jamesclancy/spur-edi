@@ -98,6 +98,7 @@ s3://spur-<env>-payloads/
   t/<tenantId>/in/<yyyy>/<mm>/<dd>/<fileArtifactId>                       inbound bytes as received
   t/<tenantId>/proc/<yyyy>/<mm>/<dd>/<fileArtifactId>/<chunkNo>.cdx         trees and outputs for one chunk
   t/<tenantId>/out/<yyyy>/<mm>/<dd>/<fileArtifactId>                      outbound bytes as sent
+  t/<tenantId>/out/<yyyy>/<mm>/<dd>/as2/<fileArtifactId>/<filename>       copy an AS2 send transfers, so the partner sees the file name (Q-134, Q-264)
   t/<tenantId>/inbox/<channelId>/<uploadId>                               push drop zone; S3 event triggers ingest
   t/<tenantId>/tests/<mappingId>/<caseId>/{input,expected}
   t/<tenantId>/config/<version>.json.zst                                  config snapshot
