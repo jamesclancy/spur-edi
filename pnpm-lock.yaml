@@ -890,6 +890,9 @@ importers:
       '@spur/ports':
         specifier: workspace:*
         version: link:../ports
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
       '@spur/adapters-local':
         specifier: workspace:*
@@ -903,6 +906,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.1.2(vitest@5.1.2)
+      fast-check:
+        specifier: 'catalog:'
+        version: 5.0.1
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
