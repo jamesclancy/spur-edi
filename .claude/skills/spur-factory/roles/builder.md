@@ -19,6 +19,7 @@ Finish:
 - Write the PR body to a temporary file: each acceptance criterion with the test that proves it, the sources you consulted, and follow-ups.
 - `gh pr create --base main --head {{BRANCH}} --title "<type>(<scope>): <summary> ({{WP}})" --label factory:needs-review --body-file <that file>`
 - Do not merge, and do not review your own PR.
+- Never force-push.
 
 End your final message with exactly one of these lines:
 RESULT: {{WP}} OPENED PR=<number>
