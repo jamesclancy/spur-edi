@@ -1,4 +1,5 @@
 import * as fc from 'fast-check';
+import iconv from 'iconv-lite';
 import { describe, expect, it } from 'vitest';
 import { ByteCounter } from '../src/codecs/csv/bytes.ts';
 import { csvDialect } from '../src/codecs/csv/dialect.ts';
@@ -761,5 +762,74 @@ describe('CSV codec (WP-104)', () => {
         }),
       );
     });
+  });
+});
+
+describe('WP-119 plain UTF-16 input without a byte order mark is big-endian (SPEC-Q-210)', () => {
+  const withCharset = (charset: string) =>
+    csvOrderGrammar((doc) => ({ ...doc, syntax: { ...doc.syntax, charset } }));
+  const items = (charset: string) =>
+    csvItemsGrammar((doc) => ({ ...doc, syntax: { ...doc.syntax, charset } }));
+  const be = (text: string) => Uint8Array.from(iconv.encode(text, 'utf-16be'));
+  const le = (text: string) => Uint8Array.from(iconv.encode(text, 'utf-16le'));
+  // U+4E00 is 4E 00 in big-endian, which looks like little-endian ASCII to iconv-lite's guess.
+  const CJK = '一'.repeat(60);
+  const CJK_ITEMS = `sku,description\r\n${CJK},Bolt\r\nA-2,Nut\r\n`;
+  const CJK_TREE = ITEMS_TREE(
+    { sku: CJK, description: 'Bolt' },
+    { sku: 'A-2', description: 'Nut' },
+  );
+
+  it('WP-119 AC1 REQ-GRM-009 a BOM-less big-endian UTF-16 file parses', () => {
+    const parsed = parse(be(ORDER), withCharset('UTF-16'));
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.tree).toEqual(ORDER_TREE);
+  });
+
+  it('WP-119 AC1 REQ-GRM-009 big-endian text iconv-lite would guess as little-endian still parses', () => {
+    // Regression: iconv-lite's plain utf-16 counted the 4E 00 pairs as ASCII and read it as LE.
+    expect(iconv.decode(Buffer.from(be(CJK_ITEMS)), 'utf-16')).not.toBe(CJK_ITEMS);
+    const parsed = parse(be(CJK_ITEMS), items('UTF-16'));
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.tree).toEqual(CJK_TREE);
+  });
+
+  it('WP-119 AC1 REQ-GRM-009 BOM-less little-endian input gives parse errors, never read as LE', () => {
+    const parsed = parse(le(ORDER), withCharset('UTF-16'));
+    expect(parsed.issues.length).toBeGreaterThan(0);
+    expect(parsed.issues.some((i) => i.severity === 'error')).toBe(true);
+    expect(parsed.tree).not.toEqual(ORDER_TREE);
+  });
+
+  it('WP-119 AC1 REQ-GRM-004 byte offsets count two bytes a unit in big-endian input', () => {
+    const input = 'HDR,PO-1\nQQQ\n';
+    const parsed = parse(be(input), withCharset('UTF-16'));
+    expect(parsed.issues.find((i) => i.kind === 'record.unknown')?.offset).toBe(
+      2 * input.indexOf('QQQ'),
+    );
+  });
+
+  it.each(['UTF-16', 'UTF-16LE', 'UTF-16BE'])(
+    'WP-119 AC3 REQ-GRM-009 a BOM in either order decides the order in a %s grammar',
+    (charset) => {
+      for (const bytes of [be(`\uFEFF${CJK_ITEMS}`), le(`\uFEFF${CJK_ITEMS}`)]) {
+        const parsed = parse(bytes, items(charset));
+        expect(parsed.issues).toEqual([]);
+        expect(parsed.tree).toEqual(CJK_TREE);
+      }
+    },
+  );
+
+  it('WP-119 AC3 REQ-GRM-009 UTF-16LE and UTF-16BE grammars read BOM-less files as before', () => {
+    expect(parse(le(CJK_ITEMS), items('UTF-16LE')).tree).toEqual(CJK_TREE);
+    expect(parse(be(CJK_ITEMS), items('UTF-16BE')).tree).toEqual(CJK_TREE);
+    expect(parse(le(ORDER), withCharset('UTF-16LE')).tree).toEqual(ORDER_TREE);
+    expect(parse(be(ORDER), withCharset('UTF-16BE')).tree).toEqual(ORDER_TREE);
+  });
+
+  it('WP-119 AC3 REQ-GRM-009 written UTF-16 output still reads back through its BOM', () => {
+    const written = write(ORDER_TREE, withCharset('UTF-16'));
+    expect(written.issues).toEqual([]);
+    expect(parse(written.bytes, withCharset('UTF-16')).tree).toEqual(ORDER_TREE);
   });
 });

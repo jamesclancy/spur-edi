@@ -1,6 +1,7 @@
 import { SpurError } from '@spur/domain';
 import iconv from 'iconv-lite';
 import { describe, expect, it } from 'vitest';
+import { readingCharset } from '../src/charset/byte-order.ts';
 import {
   CHARSET_TABLE,
   decode,
@@ -342,5 +343,22 @@ describe('decoding large single-byte input (WP-113, REQ-GRM-005)', () => {
     expect(decode(view, 'UNOC')).toBe('UNB');
     expect(decode(view, 'UNOA')).toBe('UNB');
     expect(decode(view, 'UTF-8')).toBe('UNB');
+  });
+});
+
+describe('WP-119 readingCharset: one UTF-16 byte order for a whole input (SPEC-Q-210)', () => {
+  it('WP-119 AC1 REQ-GRM-009 plain UTF-16 without a BOM is big-endian', () => {
+    expect(readingCharset(resolveCharset('UTF-16')).encoding).toBe('utf-16be');
+    expect(readingCharset(resolveCharset('utf16')).encoding).toBe('utf-16be');
+  });
+
+  it('WP-119 AC3 REQ-GRM-009 a BOM decides, and other charsets are unchanged', () => {
+    const plain = resolveCharset('UTF-16');
+    expect(readingCharset(plain, { bom: 'utf-16le', length: 2 }).encoding).toBe('utf-16le');
+    expect(readingCharset(plain, { bom: 'utf-16be', length: 2 }).encoding).toBe('utf-16be');
+    expect(readingCharset(plain, { bom: 'utf-8', length: 3 }).encoding).toBe('utf-8');
+    for (const name of ['UTF-16LE', 'UTF-16BE', 'UTF-8', 'ISO-8859-1']) {
+      expect(readingCharset(resolveCharset(name))).toEqual(resolveCharset(name));
+    }
   });
 });

@@ -2,7 +2,8 @@
 // one CSV file (section 3). The grammar gives the delimiter, quote character, header row and
 // record id column (section 9 CSV extras) and the charset (REQ-GRM-009, UTF-8 by default).
 import { SpurError } from '@spur/domain';
-import { decode, detectBom, resolveCharset } from '../../charset/index.ts';
+import { readingCharset } from '../../charset/byte-order.ts';
+import { decode, detectBom } from '../../charset/index.ts';
 import type { CodecGrammar, EditypeCodec, TokenizeResult, WriteResult } from '../../codec.ts';
 import type { Node } from '../../tree/types.ts';
 import { IssueLog } from '../issue-log.ts';
@@ -26,9 +27,11 @@ export function createCsvCodec(): EditypeCodec {
       const dialect = csvDialect(grammar.grammar);
       const log = new IssueLog();
       const bom = detectBom(input);
+      // SPEC-Q-210: one byte order for the whole input; plain UTF-16 without a BOM is big-endian.
+      const charset = readingCharset(dialect.charset, bom);
       let text: string;
       try {
-        text = decode(input, dialect.charset);
+        text = decode(input, charset);
       } catch (error) {
         if (!(error instanceof SpurError) || error.code !== 'PARSE_SYNTAX') throw error;
         // REQ-GRM-004: the issue says where the bad bytes start (WP-112).
@@ -41,9 +44,7 @@ export function createCsvCodec(): EditypeCodec {
         });
         return { records: [], issues: log.issues };
       }
-      const encoding =
-        bom === undefined ? dialect.charset.encoding : resolveCharset(bom.bom).encoding;
-      const bytes = new ByteCounter(text, encoding, bom?.length ?? 0);
+      const bytes = new ByteCounter(text, charset.encoding, bom?.length ?? 0);
       const lines = tokenizeCsv(text, dialect, bytes, log);
       return { records: new CsvRecordReader(dialect, log).records(lines), issues: log.issues };
     },
