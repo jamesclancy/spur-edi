@@ -17,6 +17,8 @@ export interface SmtpStubOptions {
   dataReply?: string;
   /** Plaintext sent right after the STARTTLS reply, as a man in the middle would inject it. */
   startTlsInjection?: string;
+  /** Called when a whole message has arrived, before the reply. */
+  onMessage?: () => void;
 }
 
 export interface SmtpStub {
@@ -25,6 +27,8 @@ export interface SmtpStub {
   messages: { from: string; to: string[]; raw: string }[];
   /** Commands received; AUTH arguments are removed. */
   commands: string[];
+  /** Connections accepted. */
+  connections(): number;
   close(): Promise<void>;
 }
 
@@ -34,6 +38,7 @@ export async function startSmtpStub(options: SmtpStubOptions): Promise<SmtpStub>
   const messages: SmtpStub['messages'] = [];
   const commands: string[] = [];
   const sockets = new Set<Socket>();
+  let connections = 0;
   const expected = Buffer.from(
     `\0${options.username ?? 'spur'}\0${options.password ?? 'pw'}`,
   ).toString('base64');
@@ -54,6 +59,7 @@ export async function startSmtpStub(options: SmtpStubOptions): Promise<SmtpStub>
         if (line === '.') {
           messages.push({ ...envelope, raw: data.join('\r\n') });
           data = undefined;
+          options.onMessage?.();
           send(options.dataReply ?? '250 queued');
         } else data.push(line.startsWith('..') ? line.slice(1) : line);
         return;
@@ -115,6 +121,7 @@ export async function startSmtpStub(options: SmtpStubOptions): Promise<SmtpStub>
 
   const server: Server = createServer((socket) => {
     sockets.add(socket);
+    connections++;
     socket.on('close', () => sockets.delete(socket));
     socket.on('error', () => {});
     session(socket);
@@ -125,6 +132,7 @@ export async function startSmtpStub(options: SmtpStubOptions): Promise<SmtpStub>
     port: typeof address === 'object' && address !== null ? address.port : 0,
     messages,
     commands,
+    connections: () => connections,
     close: () =>
       new Promise<void>((resolve) => {
         for (const socket of sockets) socket.destroy();

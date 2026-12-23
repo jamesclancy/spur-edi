@@ -3,6 +3,7 @@ import { pipeline } from 'node:stream/promises';
 import { isSpurError, SpurError } from '@spur/domain';
 import SftpClient, { type SftpConnectConfig } from 'ssh2-sftp-client';
 import { ChannelFailure, toChannelError } from '../errors.ts';
+import { sendStep, tidyStep } from '../stop.ts';
 import { withTimeout } from '../test-connection.ts';
 import type { Secrets } from '../types.ts';
 import { createHostKeyVerifier, type HostKeyVerifier, hostKeyMismatchError } from './host-key.ts';
@@ -27,16 +28,27 @@ export interface SftpSession {
   stat(path: string): Promise<{ size: number } | undefined>;
   /** A lazy download stream; it fails with CHANNEL_UNREACHABLE when the transfer stalls. */
   read(path: string): Readable;
-  /** Writes the stream to a path, replacing it; fails when the transfer stalls. */
-  write(path: string, source: Readable): Promise<void>;
+  /**
+   * Writes the stream to a path, replacing it; fails when the transfer stalls. An abort stops the
+   * transfer and leaves the connection open, so the caller can remove the partial file.
+   */
+  write(path: string, source: Readable, signal?: AbortSignal): Promise<void>;
   /** Renames a path; `overwrite` replaces an existing target where the server allows it. */
   rename(from: string, to: string, overwrite: boolean): Promise<void>;
   delete(path: string): Promise<void>;
-  /** Closes the connection. Never throws. */
-  end(): Promise<void>;
+  /** Closes the connection, by force soon after an abort. Never throws. */
+  end(signal?: AbortSignal): Promise<void>;
 }
 
-export type SftpConnect = (s: SftpConnectionSettings, secrets: Secrets) => Promise<SftpSession>;
+/** Opens a session; an abort stops the attempt and closes its socket. */
+export type SftpConnect = (
+  s: SftpConnectionSettings,
+  secrets: Secrets,
+  signal?: AbortSignal,
+) => Promise<SftpSession>;
+
+/** Stands in for a signal the caller did not give. */
+const NEVER = new AbortController().signal;
 
 const AUTH_FAILED = /authentication methods failed/i;
 const HANDSHAKE_TIMEOUT = /timed out while waiting for handshake/i;
@@ -176,7 +188,7 @@ export function sftpConnectConfig(
 }
 
 /** Opens one SFTP connection with the host key pinned (REQ-CH-006). */
-export const connectSftp: SftpConnect = async (s, secrets) => {
+export const connectSftp: SftpConnect = async (s, secrets, signal = NEVER) => {
   const verifier = createHostKeyVerifier(s.hostKeys);
   const config = sftpConnectConfig(s, secrets, verifier);
   // Errors after connect (a dropped connection) surface through the pending operation.
@@ -190,7 +202,9 @@ export const connectSftp: SftpConnect = async (s, secrets) => {
   };
   try {
     // The ssh2 ready timeout covers the handshake; this one also covers a stuck subsystem.
-    await withTimeout(client.connect(config), s.connectTimeoutMs + 1_000);
+    await sendStep(signal, () => withTimeout(client.connect(config), s.connectTimeoutMs + 1_000), {
+      stop: destroy,
+    });
   } catch (error) {
     destroy();
     throw toSftpConnectError(error, verifier);
@@ -260,7 +274,7 @@ function createSession(client: SftpClient, timeoutMs: number, destroy: () => voi
       dog.kick();
       return out;
     },
-    write: (path, source) => {
+    write: (path, source, signal = NEVER) => {
       const target = sftp().createWriteStream(path, { flags: 'w' });
       const controller = new AbortController();
       const dog = watchdog(timeoutMs, () => {
@@ -274,7 +288,9 @@ function createSession(client: SftpClient, timeoutMs: number, destroy: () => voi
         },
       });
       dog.kick();
-      return pipeline(source, progress, target, { signal: controller.signal })
+      return pipeline(source, progress, target, {
+        signal: AbortSignal.any([signal, controller.signal]),
+      })
         .catch((error: unknown) => {
           throw toSftpOperationError(controller.signal.aborted ? controller.signal.reason : error);
         })
@@ -285,12 +301,13 @@ function createSession(client: SftpClient, timeoutMs: number, destroy: () => voi
       op(async () => {
         await client.delete(path);
       }),
-    async end() {
+    async end(signal = NEVER) {
       try {
-        await withTimeout(client.end(), timeoutMs);
+        await tidyStep(signal, () => withTimeout(client.end(), timeoutMs));
       } catch {
         destroy();
       }
+      if (signal.aborted) destroy();
     },
   };
 }

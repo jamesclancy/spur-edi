@@ -4,6 +4,7 @@ import { createChannelSettingsRegistry } from '@spur/domain';
 import type { BlobStore, Clock, CompiledChannel, TrackingStore } from '@spur/ports';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CommonInboundSettings } from '../src/common-settings.ts';
+import { toChannelError } from '../src/errors.ts';
 import { tempName } from '../src/filename.ts';
 import { pollChannel } from '../src/poll.ts';
 import { type ChannelRegistry, createChannelRegistry } from '../src/registry.ts';
@@ -80,6 +81,11 @@ export interface OutboundChannelHarness {
      * `rename:<from>-><to>`. Optional: twins that cannot observe them skip that check.
      */
     operations?(): Promise<string[]>;
+    /**
+     * Connections opened so far, or requests made where the client hides its connections (`s3`).
+     * Optional: twins that cannot count them skip that check.
+     */
+    connections?(): Promise<number>;
   };
   clock: Clock;
   close?(): Promise<void>;
@@ -239,6 +245,33 @@ function outgoing(filename: string, bytes: Uint8Array): OutgoingFile {
   };
 }
 
+/** What `AbortSignal.timeout` aborts with, as in the deliver stage. */
+const abortByTimeout = (controller: AbortController): void =>
+  controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+
+/** A file whose stream gives half its bytes, aborts the send shortly after, and then stalls. */
+export function stallingFile(
+  filename: string,
+  bytes: Uint8Array,
+  controller: AbortController,
+): { file: OutgoingFile; abortedAt: () => number } {
+  let abortedAt = Number.NaN;
+  let started = false;
+  const open = async () =>
+    new Readable({
+      read() {
+        if (started) return;
+        started = true;
+        this.push(Buffer.from(bytes.subarray(0, bytes.length / 2)));
+        setTimeout(() => {
+          abortedAt = performance.now();
+          abortByTimeout(controller);
+        }, 50);
+      },
+    });
+  return { file: { ...outgoing(filename, bytes), open }, abortedAt: () => abortedAt };
+}
+
 /** Shared suite every outbound adapter runs against its twin (REQ-CH-001, REQ-ENG-006). */
 export function describeOutboundChannel(
   name: string,
@@ -258,7 +291,7 @@ export function describeOutboundChannel(
 
     const secretsFor = (secrets: Secrets) => createStaticSecretStore({ [SECRET_REF]: secrets });
 
-    const send = async (file: OutgoingFile) => {
+    const send = async (file: OutgoingFile, signal = new AbortController().signal) => {
       const channel = channelOf(h.adapter.type, 'out', h.settings);
       const settings = registry.parseSettings(channel.type, 'out', channel.settings);
       return h.adapter.send(
@@ -268,7 +301,7 @@ export function describeOutboundChannel(
           runId: '0190a8f0-0000-7000-8000-0000000000f0',
           clock: h.clock,
           logger: silent,
-          signal: new AbortController().signal,
+          signal,
         },
         file,
         settings,
@@ -332,6 +365,49 @@ export function describeOutboundChannel(
       const receipt = await send(outgoing('ORDRSP_1.edi', CONTRACT_BYTES));
       expect(receipt.alreadyPresent).toBe(true);
       expect(await h.remote.read('ORDRSP_1.edi')).toEqual(original);
+    });
+
+    it('REQ-ENG-003 REQ-ENG-006 an abort part way stops the send, and the next send succeeds', async () => {
+      const controller = new AbortController();
+      const { file, abortedAt } = stallingFile('RECADV_1.edi', CONTRACT_BYTES, controller);
+      const error = await send(file, controller.signal).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(performance.now() - abortedAt()).toBeLessThan(1_000);
+      expect(error).toBeDefined();
+      expect(toChannelError(error).code).toBe('CHANNEL_UNREACHABLE');
+      const after = await h.remote.operations?.();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(await h.remote.operations?.()).toEqual(after);
+      expect(await h.remote.names()).not.toContain('RECADV_1.edi');
+
+      const receipt = await send(outgoing('RECADV_1.edi', CONTRACT_BYTES));
+      expect(receipt.alreadyPresent ?? false).toBe(false);
+      expect(await h.remote.read('RECADV_1.edi')).toEqual(CONTRACT_BYTES);
+    });
+
+    it('REQ-ENG-003 a signal that has already aborted opens no connection and no file', async () => {
+      const controller = new AbortController();
+      abortByTimeout(controller);
+      const connections = await h.remote.connections?.();
+      const operations = await h.remote.operations?.();
+      let opened = 0;
+      const base = outgoing('RECADV_2.edi', CONTRACT_BYTES);
+      const open = () => {
+        opened++;
+        return base.open();
+      };
+      const error = await send({ ...base, open }, controller.signal).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(error).toBeDefined();
+      expect(toChannelError(error).code).toBe('CHANNEL_UNREACHABLE');
+      expect(opened).toBe(0);
+      expect(await h.remote.connections?.()).toBe(connections);
+      expect(await h.remote.operations?.()).toEqual(operations);
+      expect(await h.remote.names()).not.toContain('RECADV_2.edi');
     });
   });
 }
