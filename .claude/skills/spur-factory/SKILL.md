@@ -22,6 +22,7 @@ You are the orchestrator. Subagents plan, write, review and fix; you choose the 
 - Agents test only affected packages (`pnpm verify:affected`, `pnpm test:int:affected`). CI runs the full suite on every PR and on `main`, so it is the safety net: never merge past a failing, pending, cancelled or missing CI run.
 - Never approve a gate, never edit frozen contracts, never force-push.
 - A subagent that reports BLOCKED has raised a change request. Stop work on that package and list its CR file for the human.
+- `WP-nnn` in this file means three digits and an optional lower-case letter: `WP-301b` is its own package, separate from `WP-301`, with title suffix `(WP-301b)` and branch `wp-301b-<slug>`.
 
 ## Every run: preflight
 

@@ -3,7 +3,11 @@
   "extends": ["//"],
   "tasks": {
     "test": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/specs/adr/**"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/specs/adr/**",
+        "$TURBO_ROOT$/.claude/skills/spur-factory/scripts/**"
+      ]
     }
   }
 }
