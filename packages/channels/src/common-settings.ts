@@ -16,12 +16,18 @@ export type PostAction = (typeof POST_ACTIONS)[number];
 /** Post-actions a type may add to its own schema: `markSeen` for `imap` (WP-406). */
 export type InboundPostAction = PostAction | 'markSeen';
 
+/** What the receive stage does with a duplicate file (REQ-CH-003). SPEC-Q-254 */
+export const DUPLICATE_POLICIES = ['skip', 'error', 'allow'] as const;
+export type DuplicatePolicy = (typeof DUPLICATE_POLICIES)[number];
+
 /** Defaults: conservative choices that never remove a partner's file unless asked. */
 export const COMMON_INBOUND_DEFAULTS = {
   minAgeSeconds: 60,
   postAction: 'leave',
   maxFilesPerPoll: 100,
   maxConcurrency: 4,
+  duplicatePolicy: 'error',
+  duplicateWindowDays: 30,
 } as const;
 
 export const commonInboundShape = {
@@ -49,6 +55,14 @@ export const commonInboundShape = {
     .positive()
     .max(32)
     .default(COMMON_INBOUND_DEFAULTS.maxConcurrency),
+  duplicatePolicy: z.enum(DUPLICATE_POLICIES).default(COMMON_INBOUND_DEFAULTS.duplicatePolicy),
+  /** The same name and bytes on the channel within this many days is a duplicate (REQ-CH-003). */
+  duplicateWindowDays: z
+    .number()
+    .int()
+    .positive()
+    .max(365)
+    .default(COMMON_INBOUND_DEFAULTS.duplicateWindowDays),
 };
 
 export interface CommonInboundSettings {
@@ -58,6 +72,8 @@ export interface CommonInboundSettings {
   moveTo?: string | undefined;
   maxFilesPerPoll: number;
   maxConcurrency: number;
+  duplicatePolicy: DuplicatePolicy;
+  duplicateWindowDays: number;
 }
 
 function refineCommon(input: object, ctx: z.RefinementCtx): void {

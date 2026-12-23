@@ -2,9 +2,11 @@ import {
   type CodecRegistry,
   type FieldValidator,
   type Issue,
+  jsonArrayRanges,
   type Node,
   parseDocument,
   type RecordToken,
+  splitsAtDocumentStart,
   TreeBuilder,
 } from '@spur/edi-core';
 import type { EffectiveGrammar } from '@spur/grammar';
@@ -31,10 +33,8 @@ export function parseDocuments(
 ): ParsedDocuments {
   const editype = grammar.grammar.editype;
   const start = grammar.grammar.envelope?.documentStart;
-  // SPEC-Q-249: split at the document start only when the grammar's structure begins documents
-  // there (EDIFACT messages at UNH). A grammar whose structure holds the whole interchange (the X12
-  // sample: ISA, then groups holding ST..SE) reads the file as one document.
-  if (start !== undefined && startsDocuments(grammar, start)) {
+  // Q-249: the parse stage splits by the same rule.
+  if (start !== undefined && splitsAtDocumentStart(grammar)) {
     return parseEnvelope(bytes, grammar, start, options);
   }
   if (editype === 'json') {
@@ -52,13 +52,6 @@ export function parseDocuments(
   }
   const one = parseDocument(bytes, grammar, options);
   return { trees: [one.tree], issues: one.issues };
-}
-
-/** True when `start` is a top-level record of the grammar's structure. */
-function startsDocuments(grammar: EffectiveGrammar, start: string): boolean {
-  return (grammar.grammar.structure ?? []).some(
-    (node) => 'record' in node && node.record === start,
-  );
 }
 
 function parseEnvelope(
@@ -96,54 +89,10 @@ function parseEnvelope(
   return { trees, issues: [...tokens.issues, ...issues] };
 }
 
-const WS = new Set([0x20, 0x09, 0x0a, 0x0d]);
-const BOM = [0xef, 0xbb, 0xbf];
-
 /**
- * The byte ranges of the elements of a top-level JSON array, or null when the file is not one.
- * Only nesting and strings are tracked; each element is then parsed by the JSON codec, which
- * reports any syntax error in it. A malformed array returns null so the codec reports it whole.
+ * The bytes of each element of a top-level JSON array, or null when the file is not one
+ * (`jsonArrayRanges`).
  */
 export function jsonArrayElements(bytes: Uint8Array): Uint8Array[] | null {
-  let i = BOM.every((b, k) => bytes[k] === b) ? BOM.length : 0;
-  while (i < bytes.length && WS.has(bytes[i] as number)) i += 1;
-  if (bytes[i] !== 0x5b) return null; // [
-  const elements: Uint8Array[] = [];
-  let depth = 0;
-  let from = i + 1;
-  let inString = false;
-  let content = false;
-  for (i += 1; i < bytes.length; i += 1) {
-    const b = bytes[i] as number;
-    if (inString) {
-      if (b === 0x5c)
-        i += 1; // backslash escapes the next byte
-      else if (b === 0x22) inString = false;
-      continue;
-    }
-    if (b === 0x22) {
-      inString = true;
-      content = true;
-    } else if (b === 0x7b || b === 0x5b) {
-      depth += 1;
-      content = true;
-    } else if (b === 0x7d || b === 0x5d) {
-      if (depth === 0) {
-        if (b !== 0x5d) return null;
-        if (content) elements.push(bytes.subarray(from, i));
-        else if (elements.length > 0) return null; // a trailing comma
-        for (i += 1; i < bytes.length; i += 1) if (!WS.has(bytes[i] as number)) return null;
-        return elements;
-      }
-      depth -= 1;
-    } else if (b === 0x2c && depth === 0) {
-      if (!content) return null;
-      elements.push(bytes.subarray(from, i));
-      from = i + 1;
-      content = false;
-    } else if (!WS.has(b)) {
-      content = true;
-    }
-  }
-  return null;
+  return jsonArrayRanges(bytes)?.map(({ start, end }) => bytes.subarray(start, end)) ?? null;
 }

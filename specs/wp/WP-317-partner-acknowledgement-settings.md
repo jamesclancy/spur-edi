@@ -18,6 +18,7 @@ A separate partner setting says that the partner acknowledges our files. It is o
 - Bundle import accepts null, and reads 0 or less as null. The seed partners use null.
 - The engine rule of CR-032 change 6; `tenantAckSlaMinutes`, the "0 is unset" rule and the `SPEC-Q-263` markers removed.
 - `specs/questions/Q-263.md` set to answered: CR-032.
+- `specs/questions/Q-268.md` point 1 set to answered by CR-032, and WP-502's marker for it removed.
 
 ## Acceptance criteria
 - [ ] AC1 By default, and with only `acknowledgement: always`, an outbound file expects no acknowledgement. With the setting on, X12 and EDIFACT files expect one; a CSV file, a 997, a 999, a TA1 and a CONTRL do not (REQ-ACK-002, REQ-ACK-004).

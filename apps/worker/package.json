@@ -1,0 +1,27 @@
+{
+  "name": "@spur/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Engine worker: one job handler per queue over the SPUR_RUNTIME adapter set, and one thin Lambda entry per queue in src/lambda.",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@spur/adapters-local": "workspace:*",
+    "@spur/channels": "workspace:*",
+    "@spur/domain": "workspace:*",
+    "@spur/engine": "workspace:*",
+    "@spur/ports": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@spur/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

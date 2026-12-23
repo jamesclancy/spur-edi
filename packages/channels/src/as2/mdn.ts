@@ -64,12 +64,23 @@ export function parseAs2Event(event: unknown): As2Event {
 export const objectKeyOf = (detail: As2EventDetail): string =>
   detail['s3-attributes']['file-key'].replace(/^\/+/, '');
 
-const OUT_KEY = /^t\/([^/]+)\/out\/(?:[^/]+\/)*([^/]+)$/;
 const uuid = z.uuid();
+/** Folder of the copies an AS2 send transfers (section 7, Q-264). */
+const AS2_FOLDER = 'as2';
 
-/** Tenant and file artifact id from a section 7 `t/<tenantId>/out/.../<fileArtifactId>` key. */
+/**
+ * Tenant and file artifact id from a section 7 outbound key, or null for any other key. Two forms:
+ * `t/<tenantId>/out/.../<fileArtifactId>` and the copy an AS2 send transfers under the file's own
+ * name, `t/<tenantId>/out/.../as2/<fileArtifactId>/<filename>` (Q-264). Below `as2/` the id is
+ * found by position only, because a filename can itself be a UUID.
+ */
 export function parseOutboundKey(key: string): { tenantId: string; artifactId: string } | null {
-  const [, tenantId, artifactId] = OUT_KEY.exec(key) ?? [];
+  const [root, tenantId, out, ...path] = key.split('/');
+  if (root !== 't' || out !== 'out' || path.includes('')) return null;
+  // The first `as2` is the folder; a later one can only be the filename.
+  const folder = path.indexOf(AS2_FOLDER);
+  if (folder !== -1 && path.length !== folder + 3) return null;
+  const artifactId = folder === -1 ? path.at(-1) : path[folder + 1];
   if (tenantId === undefined || artifactId === undefined) return null;
   if (!uuid.safeParse(tenantId).success || !uuid.safeParse(artifactId).success) return null;
   return { tenantId, artifactId };

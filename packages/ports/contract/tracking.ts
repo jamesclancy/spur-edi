@@ -923,6 +923,52 @@ export function describeTrackingStore(
       expect(await store.getControlNumber(tenant, { ...key, value: '000000002' })).toBeNull();
     });
 
+    it('REQ-TRK-001 CR-029 filenames, control numbers and state keys may contain #', async () => {
+      for (const value of ['a#b', '#', 'C#x']) {
+        const [first, second] = [randomUUID(), randomUUID()];
+        const seen = {
+          channelId: 'ch1',
+          sha256: SHA,
+          filename: value,
+          seenAt: iso(),
+          ttlSeconds: 3600,
+        };
+        const number = {
+          partnerId: 'p1',
+          standard: 'edifact' as const,
+          level: 'interchange',
+          direction: 'in' as const,
+          value,
+        };
+        for (const [artifactId, duplicate] of [
+          [first, false],
+          [second, true],
+        ] as const) {
+          const expected = { artifactId: first, duplicate };
+          expect(await store.recordInboundSeen(tenant, { ...seen, artifactId })).toEqual(expected);
+          expect(await store.recordControlNumber(tenant, { ...number, artifactId })).toEqual(
+            expected,
+          );
+        }
+        expect(await store.getInboundSeen(tenant, seen)).toMatchObject({
+          filename: value,
+          firstArtifactId: first,
+        });
+        expect(await store.getControlNumber(tenant, number)).toEqual({
+          ...number,
+          artifactId: first,
+        });
+        await store.putState(tenant, { namespace: 'ns', key: value, value: 1 }, null);
+        expect(await store.getState(tenant, 'ns', value)).toMatchObject({ key: value, value: 1 });
+        await expectSpurError(
+          store.putState(tenant, { namespace: 'ns', key: value, value: 2 }, null),
+          'CONFLICT',
+        );
+        await store.deleteState(tenant, 'ns', value);
+        expect(await store.getState(tenant, 'ns', value)).toBeNull();
+      }
+    });
+
     // ----- Indexes (section 7)
 
     it('section 7 GSI1 returns only outbound artifacts with a control reference, tenant-scoped', async () => {

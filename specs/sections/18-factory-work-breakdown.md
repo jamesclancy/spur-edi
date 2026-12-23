@@ -85,7 +85,8 @@ The planner expands each row into `specs/wp/WP-xxx.md` using the template in sec
 | WP-410 | Outbound sends stop at the deliver time limit | 307, 409 | No adapter is still sending after the limit; the file is retried on the schedule |
 | **P5** | **API and console** |  |  |
 | WP-501 | API server wiring: auth, tenant scope, DataLoader, errors, entry points | 005, 008 | REQ-API-002 to 007 |
-| WP-502 | Config resolvers, snapshot publish on change | 501, 012 | CRUD with audit and validation errors |
+| WP-502 | Config resolvers for partners and channels, snapshot publish on change | 501, 012 | CRUD with audit and validation errors |
+| WP-502b | Route and translation rule resolvers, ambiguity check | 502, 304, 522 | No save, member change, reactivation or import can make two rules tie |
 | WP-503 | Grammar and mapping resolvers | 501, 205 | parseSample, testMapping, publish rules |
 | WP-504 | Monitoring resolvers and actions | 501, 309, 312 | REQ-API-011; filters, trace, stats, bulk actions return runs |
 | WP-505 | Admin resolvers | 501 | Users, keys, audit, bundles |

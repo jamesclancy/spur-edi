@@ -1,0 +1,127 @@
+import { type Editype, SpurError } from '@spur/domain';
+import {
+  type EffectiveGrammar,
+  type GrammarDocument,
+  grammarSource,
+  loadGrammar,
+} from '@spur/grammar';
+import type { CompiledConfig, CompiledInboundLeg, CompiledRoute } from '@spur/ports';
+
+export interface InboundLeg {
+  readonly route: CompiledRoute;
+  readonly leg: CompiledInboundLeg;
+}
+
+/** The inbound leg that serves a channel: the lowest `seq`, then the snapshot's route order. */
+export function inboundLegOf(
+  config: CompiledConfig,
+  channelId: string | undefined,
+): InboundLeg | undefined {
+  return config.routes
+    .flatMap((route) => route.inbound.map((leg) => ({ route, leg })))
+    .filter(({ leg }) => leg.channelId === channelId)
+    .sort((a, b) => a.leg.seq - b.leg.seq)[0];
+}
+
+/** `inboundLegOf`, or CONFIG_INVALID when no leg serves the channel. */
+export function findInboundLeg(config: CompiledConfig, channelId: string | undefined): InboundLeg {
+  const first = inboundLegOf(config, channelId);
+  if (first === undefined) {
+    throw new SpurError('CONFIG_INVALID', 'No active route has an inbound leg for the channel', {
+      details: { channelId: channelId ?? null },
+    });
+  }
+  return first;
+}
+
+/** What an EDI envelope says about a document's type. */
+export interface EnvelopeType {
+  /** UNH S009 0065, or ST01. */
+  readonly type: string | undefined;
+  /** UNH S009 0052 and 0054 together (`D96A`), or GS08 (`005010`). */
+  readonly version: string | undefined;
+}
+
+/** Grammars of one snapshot. Each is resolved at most once per job. */
+export class GrammarLookup {
+  readonly #docs: readonly GrammarDocument[];
+  readonly #tenantDocs: readonly GrammarDocument[];
+  readonly #loaded = new Map<string, EffectiveGrammar | undefined>();
+
+  constructor(config: CompiledConfig) {
+    const body = (g: CompiledConfig['grammars'][number]) => g.body as unknown as GrammarDocument;
+    this.#tenantDocs = config.grammars.filter((g) => g.tenantId !== undefined).map(body);
+    const shared = config.grammars.filter((g) => g.tenantId === undefined).map(body);
+    this.#docs = [...this.#tenantDocs, ...shared];
+  }
+
+  /** The tenant's newest grammar of the message type, else the newest shared one. */
+  find(editype: Editype, messageType: string): EffectiveGrammar | undefined {
+    const key = `${editype}/${messageType}`;
+    if (!this.#loaded.has(key)) {
+      const top =
+        grammarSource(this.#tenantDocs)(editype, messageType) ??
+        grammarSource(this.#docs)(editype, messageType);
+      this.#loaded.set(
+        key,
+        top &&
+          loadGrammar({ editype, messageType, version: top.version }, grammarSource(this.#docs))
+            .compiled,
+      );
+    }
+    return this.#loaded.get(key);
+  }
+
+  get(editype: Editype, messageType: string | undefined): EffectiveGrammar {
+    if (messageType === undefined) {
+      throw new SpurError('CONFIG_INVALID', 'The inbound leg names no message type', {
+        details: { editype },
+      });
+    }
+    return this.find(editype, messageType) ?? noGrammar(editype, messageType);
+  }
+
+  /**
+   * The grammar for a type named by an envelope. EDIFACT: `ORDERS_D96A`, the name the directory
+   * importer gives, then `ORDERS`. X12: the grammar whose `syntax.transactionSetId` is ST01, then
+   * one named after it; with several, the one whose `syntax.x12Version` GS08 starts with.
+   */
+  forEnvelope(editype: 'edifact' | 'x12', { type, version }: EnvelopeType): EffectiveGrammar {
+    if (type === undefined) return noGrammar(editype, '');
+    if (editype === 'edifact') {
+      return (
+        this.find(editype, `${type}_${version ?? ''}`) ??
+        this.find(editype, type) ??
+        noGrammar(editype, type)
+      );
+    }
+    const names = new Set(this.#docs.filter((d) => d.editype === 'x12').map((d) => d.messageType));
+    const found = [...names]
+      .map((name) => this.find('x12', name) as EffectiveGrammar)
+      .filter((g) => g.grammar.syntax?.transactionSetId === type);
+    const sameVersion = found.filter((g) => {
+      const own = g.grammar.syntax?.x12Version;
+      // `00501` is the version of GS08 `005010`.
+      return own !== undefined && version?.startsWith(own);
+    });
+    const [only, ...others] = found.length > 1 ? sameVersion : found;
+    if (only !== undefined && others.length === 0) return only;
+    if (found.length > 1) {
+      throw new SpurError(
+        'CONFIG_INVALID',
+        'Several grammars fit the transaction set; name the message type on the inbound leg',
+        { details: { editype, type: type.slice(0, MAX_NAME) } },
+      );
+    }
+    return this.find('x12', type) ?? noGrammar(editype, type);
+  }
+}
+
+/** Longest part of a type name read from a file that goes into error details. */
+const MAX_NAME = 35;
+
+function noGrammar(editype: Editype, messageType: string): never {
+  throw new SpurError('CONFIG_INVALID', 'No published grammar for the message type', {
+    details: { editype, messageType: messageType.slice(0, MAX_NAME) },
+  });
+}

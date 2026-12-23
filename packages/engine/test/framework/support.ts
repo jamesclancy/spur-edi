@@ -167,11 +167,16 @@ export const COMMIT_STEPS = [
 export type CommitStep = (typeof COMMIT_STEPS)[number];
 
 /**
- * The world as one worker process sees it. The process dies right after its first `step` call has
+ * The world as one worker process sees it. The process dies right after its `nth` `step` call has
  * taken effect: that call and every later one throws, so it can neither commit nor clean up.
  */
-export function crashAfter(world: World, step: CommitStep): { deps: EngineDeps; calls: string[] } {
+export function crashAfter(
+  world: World,
+  step: `${'blobs' | 'tracking' | 'queue'}.${string}`,
+  nth = 1,
+): { deps: EngineDeps; calls: string[] } {
   let dead = false;
+  let left = nth;
   const calls: string[] = [];
   const wrap = <T extends object>(port: string, target: T): T =>
     new Proxy(target, {
@@ -183,7 +188,7 @@ export function crashAfter(world: World, step: CommitStep): { deps: EngineDeps; 
           const call = `${port}.${String(name)}`;
           calls.push(call);
           const result: unknown = await member.apply(object, args);
-          if (call === step) {
+          if (call === step && --left === 0) {
             dead = true;
             throw new Error(`crash after ${step}`);
           }
