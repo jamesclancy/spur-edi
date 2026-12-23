@@ -119,7 +119,7 @@ export function planEdi(input: PlanInput, editype: EdiEditype): FilePlan {
 
   const [interchange, ...others] = interchanges;
   const single = others.length === 0 && interchange?.documents.length === 1;
-  const scan = new NumberScan();
+  const scan = new NumberScan(partners);
   const documents: DocumentPlan[] = [];
   let first = true;
   for (const interchange of interchanges) {
@@ -151,7 +151,7 @@ export function planEdi(input: PlanInput, editype: EdiEditype): FilePlan {
           ...identifier('sender', parties.sender),
           ...identifier('receiver', parties.receiver),
         },
-        numbers: whole ? allNumbers(editype, interchanges) : numbers,
+        numbers: whole ? allNumbers(editype, interchanges, partners) : numbers,
         range: whole ? { start: 0, end: bytes.length } : range,
         ...(whole ? {} : { header }),
         fields: {

@@ -2,7 +2,7 @@ import { type PartnerAttributes, SpurError } from '@spur/domain';
 import type { DocumentBoundary, InterchangeInfo } from '@spur/edi-core';
 import type { ControlNumberKey, NewArtifactEvent } from '@spur/ports';
 import type { StageContext } from '../types.ts';
-import { type EnvelopeFacts, envelopeFacts } from './partners.ts';
+import { type EnvelopeFacts, envelopeFacts, type PartnerLookup } from './partners.ts';
 import type { DocumentPlan, EdiEditype } from './plan.ts';
 
 /** Interchange: UNB 0020, ISA13. Group: UNG 0048, GS06. Message: UNH 0062, ST02. */
@@ -11,6 +11,8 @@ export type EnvelopeLevel = 'interchange' | 'group' | 'message';
 /** One control number of an inbound file. */
 export interface EnvelopeNumber {
   readonly level: EnvelopeLevel;
+  /** The sending partner, which the number is compared and recorded under. */
+  readonly partnerId: string;
   /**
    * SPEC-Q-278: a group or message number with the numbers above it, `<interchange>/<group>/<message>`.
    * Senders count both from 1 in every interchange, so alone they would nearly always be repeats.
@@ -25,10 +27,18 @@ const MAX_NUMBER = 35;
 
 const escaped = (part: string): string => part.replace(/[%/]/g, encodeURIComponent);
 
-/** Reads the numbers of a file's documents, which must be given in file order. */
+/**
+ * Reads the numbers of a file's documents, which must be given in file order. A document whose
+ * sender is no known partner has none.
+ */
 export class NumberScan {
   /** Where each number was first seen. */
   readonly #first = new Map<string, number>();
+  readonly #partners: PartnerLookup;
+
+  constructor(partners: PartnerLookup) {
+    this.#partners = partners;
+  }
 
   of(
     facts: EnvelopeFacts,
@@ -37,15 +47,14 @@ export class NumberScan {
   ): EnvelopeNumber[] {
     const { controlNumber } = facts;
     const groupNumber = facts.groupNumber(group);
-    if (!usable(controlNumber)) return [];
+    const partnerId = this.#partners.find(facts.parties(group).sender);
+    if (partnerId === undefined || !usable(controlNumber)) return [];
     const parents = [controlNumber, ...(usable(groupNumber) ? [groupNumber] : [])].map(escaped);
-    // By identifier: a chunk job does not resolve the partners of documents outside its range.
-    const sender = facts.parties(group).sender.map((p) => [p.qualifier, p.id]);
     const number = (level: EnvelopeLevel, value: string, start: number): EnvelopeNumber => {
-      const key = JSON.stringify([level, value, sender]);
+      const key = JSON.stringify([level, value, partnerId]);
       const first = this.#first.get(key) ?? start;
       this.#first.set(key, first);
-      return { level, value, repeated: first !== start };
+      return { level, partnerId, value, repeated: first !== start };
     };
     const groupStart = group === undefined ? undefined : interchange.groups[group]?.range.start;
     return [
@@ -67,8 +76,9 @@ const usable = (value: string | undefined): value is string =>
 export function allNumbers(
   editype: EdiEditype,
   interchanges: readonly InterchangeInfo[],
+  partners: PartnerLookup,
 ): EnvelopeNumber[] {
-  const scan = new NumberScan();
+  const scan = new NumberScan(partners);
   return interchanges.flatMap((interchange) => {
     const facts = envelopeFacts(editype, interchange);
     return interchange.documents.flatMap((document) => scan.of(facts, interchange, document));
@@ -121,12 +131,10 @@ export async function recordControlNumbers(
   );
   const envelopes = new Map<string, Entry>();
   const messages: Entry[] = [];
-  for (const [position, { fields, numbers = [] }] of documents.entries()) {
-    const partnerId = fields.fromPartnerId;
-    if (partnerId === undefined) continue;
-    const policy = policies.get(partnerId) ?? 'warn';
+  for (const [position, { numbers = [] }] of documents.entries()) {
     for (const number of numbers) {
-      const { level, value, repeated } = number;
+      const { level, partnerId, value, repeated } = number;
+      const policy = policies.get(partnerId) ?? 'warn';
       const key = { partnerId, standard, level, direction: 'in' as const, value };
       const entry = { number, key, policy, position };
       if (level === 'message') messages.push(entry);

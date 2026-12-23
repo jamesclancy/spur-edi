@@ -113,19 +113,26 @@ export class PartnerLookup {
    * of the file then resolves the partner; a retried document would skip this step.
    */
   resolve(parties: Record<PartyRole, EnvelopeParty[]>, offset: number): ResolvedPartners {
-    const from = this.#find('sender', parties.sender, offset);
-    const to = this.#find('receiver', parties.receiver, offset);
+    const from = this.#require('sender', parties.sender, offset);
+    const to = this.#require('receiver', parties.receiver, offset);
     return {
       ...(from === undefined ? {} : { fromPartnerId: from }),
       ...(to === undefined ? {} : { toPartnerId: to }),
     };
   }
 
-  #find(role: PartyRole, parties: EnvelopeParty[], offset: number): string | undefined {
+  /** The partner that has the first known identifier, whatever the policy for unknown ones. */
+  find(parties: readonly EnvelopeParty[]): string | undefined {
     for (const { qualifier, id } of parties) {
       const found = this.#byIdentifier.get(key(qualifier, id));
       if (found !== undefined) return found;
     }
+    return undefined;
+  }
+
+  #require(role: PartyRole, parties: EnvelopeParty[], offset: number): string | undefined {
+    const found = this.find(parties);
+    if (found !== undefined) return found;
     if (this.#policy === 'accept') return undefined;
     // Where the identifier is, not its value: details never hold content of the file.
     throw new SpurError('PARTNER_UNKNOWN', `No partner has the ${role} identifier`, {

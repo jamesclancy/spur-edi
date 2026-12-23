@@ -20,6 +20,7 @@ import {
   receive,
   SUPPLIER,
   X12_SET,
+  X12_WHOLE,
 } from './support.ts';
 
 const fixture = (path: string): string => readFileSync(`${fixturesRoot()}/${path}`, 'utf8');
@@ -160,6 +161,53 @@ describe('inbound control numbers', () => {
     expect((await artifact(chunked, ids[0] as string)).status).toBe('ok');
     expect((await artifact(chunked, ids[1] as string)).error?.code).toBe(CODE);
   });
+
+  it('REQ-ENV-004 AC1 a repeated ISA13 is found when GS02 differs, also by a later chunk', async () => {
+    const other = X12.replace('*DEMOAPP*', '*OTHERAPP*');
+    expect(other).not.toBe(X12);
+    const world = await numbersWorld('error');
+    const { file, documents } = await parseFile(world, X12 + other);
+    expect(file.error).toMatchObject({
+      code: CODE,
+      details: { level: 'interchange', value: '000000001', firstFileId: file.id },
+    });
+    expect(documents).toEqual([]);
+
+    const chunked = await numbersWorld('error');
+    const root = await receive(chunked, X12 + other);
+    const chunks: JobChunk[] = [
+      { index: 0, offset: 0, length: X12.length },
+      { index: 1, offset: X12.length, length: other.length },
+    ];
+    const ids = await chunkArtifacts(chunked, root.id, root.blob?.key ?? '', chunks);
+    for (const [i, id] of ids.entries()) {
+      await processFile(chunked, id, { chunk: chunks[i] as JobChunk });
+    }
+    expect((await artifact(chunked, ids[0] as string)).status).toBe('ok');
+    expect((await artifact(chunked, ids[1] as string)).error?.code).toBe(CODE);
+  });
+
+  it.each([
+    ['split at ST', X12_SET],
+    ['read whole', X12_WHOLE],
+  ])(
+    'REQ-ENV-004 AC3 two senders with one ISA13 in a file %s are no repeat',
+    async (_name, set) => {
+      const world = await parseWorld({
+        grammars: [grammarRow(set)],
+        partners: withPolicy('error'),
+      });
+      const [from, to] = ['DEMOSENDER     ', 'DEMORECEIVER   '];
+      const swapped = X12.replace(`${from}*ZZ*${to}`, `${to}*ZZ*${from}`);
+      expect(swapped).not.toBe(X12);
+      const { file } = await parseFile(world, X12 + swapped);
+      expect(file.status).toBe('ok');
+      expect(await warnings(world, file.id)).toEqual([]);
+      for (const partnerId of [BUYER, SUPPLIER]) {
+        expect(await ownerOf(world, 'interchange', '000000001', { partnerId })).toBe(file.id);
+      }
+    },
+  );
 
   it('REQ-ENV-004 REQ-ENG-008 chunks of one interchange do not repeat each other', async () => {
     const messages = [ordersMessage('1'), ordersMessage('2')];
