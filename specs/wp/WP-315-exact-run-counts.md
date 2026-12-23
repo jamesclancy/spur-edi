@@ -1,5 +1,5 @@
 # WP-315: Exact run counts in the tracking store (CR-031)
-Phase: P3 · Packages: packages/ports (`src/tracking.ts`, contract suite and type tests, exactly as CR-031 approves), packages/tracking (`store.ts`, codecs, `ItemTable`), packages/adapters-aws (`DynamoItemTable`), packages/adapters-local (`MemoryItemTable`), packages/engine (only the retry in `test/deliver/deliver.test.ts`) · Depends on: WP-010, WP-301
+Phase: P3 · Packages: packages/ports (`src/tracking.ts`, contract suite and type tests, exactly as CR-031 approves), packages/tracking (`store.ts`, codecs, `ItemTable`), packages/adapters-aws (`DynamoItemTable`), packages/adapters-local (`MemoryItemTable`), packages/engine (only `runId` on `error -> queued` retries in its tests) · Depends on: WP-010, WP-301
 Requirements: REQ-TRK-002, REQ-TRK-003, REQ-ENG-003, REQ-ENG-004, REQ-ENG-005, REQ-CON-007; section 7 artifact, run and run counter shard items; CR-031, Q-257
 
 ## Goal
@@ -15,8 +15,8 @@ Run counts are exact. The tracking store applies each count in the same conditio
 - The store changes: counted transactions for `createArtifact`, `writeChildren`, `writeChildGroups`, `completeStage` and `transitionStatus`; dropping children that exist; shard choice; conflict retries with jitter; `completeRun` refusing an open run.
 - `ItemTable.transactGet` in the DynamoDB and memory tables, and the mapping of `TransactionConflictException` on plain writes.
 - The write-meter figures of WP-010 AC14 updated.
-- The retry in `packages/engine/test/deliver/deliver.test.ts` (WP-307, merged while this package was being built) passes the `runId` that CR-031 now requires. No other engine change.
-- `DynamoItemTable.transact` gives `onChange` the new image of every item it updates. WP-312's in-process indexer drops an update without one, and this package makes finishing an artifact a transaction. Read the items back only when `onChange` is set, so the write budget and AWS, which uses Streams, are not affected.
+- Every `error -> queued` retry in the tests of `packages/engine` passes the `runId` that CR-031 now requires: today `test/deliver/deliver.test.ts` (WP-307) and `test/parse/config.test.ts` (WP-303), and any other that reaches `main` before this package merges. No other engine change.
+- `DynamoItemTable.transact` gives `onChange` the new image of every item it updates, because WP-312's in-process indexer drops an update without one. The store itself finishes artifacts with a transactional put, which already carries the image, so this is a safeguard. Read the items back only when `onChange` is set, so the write budget and AWS, which uses Streams, are not affected.
 
 ## Acceptance criteria
 - [ ] AC1 Each row of CR-031's "What is counted" table gives exactly that change; an illegal move or a stale version changes no count (REQ-TRK-003).
