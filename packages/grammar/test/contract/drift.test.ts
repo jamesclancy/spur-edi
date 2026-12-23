@@ -1,6 +1,7 @@
 // Schema-to-types drift check (WP-006 AC9). Each key list below is checked twice: tsc proves
 // it equals the keys of the TypeScript type, and the test proves it equals the schema's
 // properties. A property added to one side only fails typecheck or test:contract.
+import { X12_VERSIONS } from '@spur/domain';
 import { describe, expect, it } from 'vitest';
 import {
   type CompositeField,
@@ -20,6 +21,7 @@ import {
   type SubField,
   type Syntax,
   USAGES,
+  type X12Version,
 } from '../../src/index.ts';
 
 type Keys<T> = Exclude<keyof T, never>;
@@ -99,6 +101,8 @@ describe('schema-to-types drift', () => {
       'recordId',
       'root',
       'namespaces',
+      'transactionSetId',
+      'x12Version',
     ]);
     const separators = keys<Separators>()([
       'segment',
@@ -146,5 +150,11 @@ describe('schema-to-types drift', () => {
     expect((defs.editype as { enum: string[] }).enum).toEqual(Object.keys(editypes));
     expect((defs.fieldType as { enum: string[] }).enum).toEqual([...FIELD_TYPES]);
     expect((defs.usage as { enum: string[] }).enum).toEqual([...USAGES]);
+    // CR-028: the grammar's X12 versions are the ones the envelope settings know.
+    const versions: Record<X12Version, true> = { '00401': true, '00501': true };
+    const syntaxProps = (defs.syntax as { properties: Record<string, { enum: string[] }> })
+      .properties;
+    expect(syntaxProps.x12Version?.enum).toEqual(Object.keys(versions));
+    expect([...X12_VERSIONS]).toEqual(Object.keys(versions));
   });
 });

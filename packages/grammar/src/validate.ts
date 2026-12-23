@@ -16,6 +16,10 @@ export const RECORD_EXISTS_KEYWORD = 'recordExists';
 export const MAX_AT_LEAST_MIN_KEYWORD = 'maxAtLeastMin';
 /** Keyword reported when the document nests objects and arrays deeper than MAX_NESTING_DEPTH. */
 export const MAX_DEPTH_KEYWORD = 'maxDepth';
+/** Keyword reported when a non-X12 grammar sets an X12-only syntax property (CR-028). */
+export const X12_ONLY_KEYWORD = 'x12Only';
+/** Syntax properties only an `x12` grammar may set (CR-028). */
+export const X12_ONLY_SYNTAX_KEYS = ['transactionSetId', 'x12Version'] as const;
 /**
  * Deepest object or array nesting a grammar may use, the root being depth 0. Real grammars
  * stay well under 20; the cap keeps hostile input from overflowing the stack in Ajv or in the
@@ -113,9 +117,22 @@ function checkStructure(
   });
 }
 
-/** Rules JSON Schema cannot express: max at least min, structure records defined (Q-007). */
+/**
+ * Rules JSON Schema cannot express: max at least min, structure records defined (Q-007), and
+ * X12-only syntax properties on X12 grammars only (CR-028).
+ */
 function semanticIssues(doc: GrammarDocument): GrammarIssue[] {
   const issues: GrammarIssue[] = [];
+  if (doc.editype !== 'x12') {
+    for (const key of X12_ONLY_SYNTAX_KEYS) {
+      if (doc.syntax?.[key] === undefined) continue;
+      issues.push({
+        path: `/syntax/${key}`,
+        message: `${key} is allowed on x12 grammars only, not on ${doc.editype}`,
+        keyword: X12_ONLY_KEYWORD,
+      });
+    }
+  }
   if (doc.structure !== undefined) checkStructure(doc.structure, '/structure', doc, issues);
   for (const [id, record] of Object.entries(doc.records ?? {})) {
     (record.fields ?? []).forEach((field, i) => {
@@ -221,7 +238,7 @@ function parseText(text: string, format: GrammarFormat): unknown {
  * Throws SpurError GRAMMAR_INVALID whose `details.issues` lists `{ path, message, keyword }`,
  * `path` being a JSON Pointer into the document. Checks run in stages: syntax, nesting depth
  * (MAX_NESTING_DEPTH), the JSON Schema, then the rules the schema cannot express
- * (`maxAtLeastMin`, `recordExists`). A stage runs only if the earlier ones passed, so a
+ * (`maxAtLeastMin`, `recordExists`, `x12Only`). A stage runs only if the earlier ones passed, so a
  * document with both schema and semantic faults reports only the schema issues.
  */
 export function parseGrammar(text: string, format: GrammarFormat): GrammarDocument {

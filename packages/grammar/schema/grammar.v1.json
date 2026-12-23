@@ -181,6 +181,15 @@
           "description": "XML: namespace URI by prefix.",
           "type": "object",
           "additionalProperties": { "type": "string", "format": "uri" }
+        },
+        "transactionSetId": {
+          "description": "X12: the ST01 value of this grammar's transaction set.",
+          "type": "string",
+          "pattern": "^[A-Z0-9]{3}$"
+        },
+        "x12Version": {
+          "description": "X12: the version this grammar describes (GS08 / ST03 family).",
+          "enum": ["00401", "00501"]
         }
       },
       "additionalProperties": false
