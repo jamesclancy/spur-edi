@@ -36,7 +36,7 @@ export interface IncomingFile { remoteId: string; name: string; size?: number; m
 
 ## Requirements
 
-- REQ-CH-001 Outbound filename templates support `{partner}`, `{messageType}`, `{controlRef}`, `{businessRef}`, `{artifactId}`, `{date:YYYYMMDD}`, `{time:HHmmss}`, `{counter:key}`, or a hook script. Upload to a temporary name, then rename, where the protocol allows.
+- REQ-CH-001 Outbound filename templates support `{partner}`, `{messageType}`, `{controlRef}`, `{businessRef}`, `{artifactId}`, `{date:YYYYMMDD}`, `{time:HHmmss}`, `{counter:key}`, or a hook script. Upload to a temporary name, then rename, where the protocol allows. Without a template, a file that a passthrough route forwards as one file keeps its original name, and any other file is named by its artifact id. Dates and times in a name come from the time the file artifact was created, so a retry gives the same name (Q-267).
 - REQ-CH-002 Inbound polling: list, filter by glob or regex, skip files still being written (size unchanged across two listings or older than a minimum age), download, store, then run the post-action (delete, move, or leave and remember). The remote file is never touched before the store commits.
 - REQ-CH-003 Duplicates: a file with the same channel, name and SHA-256 seen within the window (default 30 days) follows the channel policy: skip, error `DUPLICATE_FILE`, or allow.
 - REQ-CH-004 Secrets live only in the SecretStore. The UI treats secret fields as write-only, and the API never returns them.
