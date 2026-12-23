@@ -1,0 +1,221 @@
+import {
+  type ChannelRegistry,
+  testChannel,
+  validateFilenameTemplate,
+  validateSecretInput,
+} from '@spur/channels';
+import { type ChannelRow, type ChannelsRepository, type TenantTx, withTenant } from '@spur/db';
+import { type Direction, isSpurError, newId } from '@spur/domain';
+import {
+  type BaseLogger,
+  type ChannelRec,
+  type ChannelsSource,
+  type ChannelWrite,
+  channelSecretAudit,
+  defined,
+  recordChangeAudit,
+  type UserErrorShape,
+  validate,
+} from '@spur/graphql';
+import type { CompiledChannel, SecretStore } from '@spur/ports';
+import {
+  type ConfigArea,
+  changeConfig,
+  conflict,
+  inOrder,
+  noSuch,
+  refuseIf,
+  tenantOf,
+} from './config-shared.ts';
+
+export interface ChannelsDeps extends ConfigArea {
+  channels: ChannelsRepository;
+  registry: ChannelRegistry;
+  secrets: SecretStore;
+  egressAddresses: readonly string[];
+  logger?: BaseLogger;
+}
+
+/** Time zone of a channel that names none (SPEC-Q-268: the column is required). */
+export const DEFAULT_TIMEZONE = 'UTC';
+
+const toRec = ({ secretRef, ...row }: ChannelRow): ChannelRec => ({
+  ...row,
+  direction: row.direction as Direction,
+  hasSecret: secretRef !== null,
+  // Q-078: null until channel last success is recorded on the poll state.
+  lastSuccessAt: null,
+});
+
+/** The channel as an adapter sees it in the snapshot. */
+const toCompiled = (row: ChannelRow): CompiledChannel => ({
+  id: row.id,
+  code: row.code,
+  name: row.name,
+  direction: row.direction as Direction,
+  type: row.type,
+  settings: row.settings as CompiledChannel['settings'],
+  timezone: row.timezone,
+  archive: row.archive,
+  ...(row.secretRef === null ? {} : { secretRef: row.secretRef }),
+  ...(row.scheduleCron === null ? {} : { scheduleCron: row.scheduleCron }),
+  ...(row.filenameTemplate === null ? {} : { filenameTemplate: row.filenameTemplate }),
+});
+
+const invalid = (field: string[], message: string): UserErrorShape => ({
+  field,
+  code: 'CONFIG_INVALID',
+  message,
+});
+
+/** Checks a channel's type, settings and filename template (REQ-DB-004, REQ-CH-001). */
+export function channelInputErrors(
+  registry: ChannelRegistry,
+  input: Pick<ChannelWrite, 'type' | 'direction' | 'settings' | 'filenameTemplate'>,
+): UserErrorShape[] {
+  const known = registry.types().find((t) => t.type === input.type);
+  if (known === undefined) return [invalid(['input', 'type'], 'Unknown channel type')];
+  if (!known.directions.includes(input.direction)) {
+    return [
+      invalid(['input', 'direction'], `The ${input.type} type has no ${input.direction} direction`),
+    ];
+  }
+  const errors: UserErrorShape[] = [];
+  const { settings } = registry.get(input.type, input.direction);
+  const checked = validate(settings, input.settings, ['input', 'settings']);
+  if (!checked.ok) errors.push(...checked.errors);
+  if (input.filenameTemplate != null) {
+    try {
+      validateFilenameTemplate(input.filenameTemplate);
+    } catch (error) {
+      if (!isSpurError(error)) throw error;
+      errors.push(invalid(['input', 'filenameTemplate'], error.message));
+    }
+  }
+  return errors;
+}
+
+/** Checks a secret against the type's fields. Errors name fields, never values. */
+export function secretInput(
+  registry: ChannelRegistry,
+  type: string,
+  secret: Record<string, unknown>,
+): { ok: Record<string, string> } | { errors: UserErrorShape[] } {
+  try {
+    return { ok: validateSecretInput(registry, type, secret) };
+  } catch (error) {
+    if (!isSpurError(error)) throw error;
+    const details = (error.details ?? {}) as Partial<Record<string, string[]>>;
+    const errors = [
+      ...(details.unknown ?? []).map((f) => invalid(['secret', f], 'Not a secret of this type')),
+      ...(details.invalid ?? []).map((f) => invalid(['secret', f], 'Must be a non-empty string')),
+      ...(details.missing ?? []).map((f) => invalid(['secret', f], 'Required')),
+    ];
+    return { errors: errors.length > 0 ? errors : [invalid(['secret'], error.message)] };
+  }
+}
+
+/**
+ * Channels over Postgres for one request's tenant (WP-502). Every call runs in a `withTenant`
+ * transaction (REQ-SEC-001); changes go through `changeConfig`. Secret values go only to the
+ * SecretStore (REQ-CH-004).
+ */
+export function databaseChannelsSource(
+  deps: ChannelsDeps,
+  tenantId: string | null,
+): ChannelsSource {
+  const { channels: repo, registry, clock } = deps;
+  const inTenant = <T>(fn: (tx: TenantTx) => Promise<T>) =>
+    withTenant(deps.db, tenantOf(tenantId), fn);
+  const read = async (tx: TenantTx, id: string) => (await repo.getMany(tx, [id]))[0] ?? null;
+
+  return {
+    getChannels: (ids) => inTenant(async (tx) => inOrder(ids, await repo.getMany(tx, ids), toRec)),
+    list: (direction) => inTenant(async (tx) => (await repo.list(tx, direction)).map(toRec)),
+
+    async upsert(input, record) {
+      const errors = channelInputErrors(registry, input);
+      if (errors.length > 0) return { errors };
+      return changeConfig(deps, tenantId, async (tx, tenant) => {
+        const { id, timezone, ...rest } = input;
+        const existing = id === undefined ? null : await read(tx, id);
+        if (id !== undefined && existing === null) refuseIf([noSuch(['input', 'id'], 'channel')]);
+        if (await repo.codeTaken(tx, input.code, existing?.id ?? null)) {
+          refuseIf([conflict(['input', 'code'], 'Another channel has this code')]);
+        }
+        const channelId = existing?.id ?? newId(clock);
+        const {
+          id: _,
+          secretRef: __,
+          ...fields
+        } = {
+          ...(existing ?? {
+            id: channelId,
+            secretRef: null,
+            scheduleCron: null,
+            filenameTemplate: null,
+            archive: false,
+            active: true,
+          }),
+          ...defined(rest),
+          timezone:
+            timezone ??
+            (timezone === undefined ? existing?.timezone : undefined) ??
+            DEFAULT_TIMEZONE,
+        };
+        // The schema of this direction: the per-type schema of a two-way type accepts either.
+        const parser = {
+          parse: (type: string, settings: unknown) =>
+            registry.parseSettings(type, input.direction, settings),
+        };
+        if (existing === null) await repo.insert(tx, tenant, channelId, fields, parser);
+        else await repo.update(tx, channelId, fields, parser);
+        const saved = toRec((await read(tx, channelId)) as ChannelRow);
+        await record(
+          recordChangeAudit('upsertChannel', 'channel', existing && toRec(existing), saved),
+          tx,
+        );
+        return saved;
+      });
+    },
+
+    async setSecret(id, secret, record) {
+      const channel = await inTenant((tx) => read(tx, id));
+      if (channel === null) return null;
+      const checked = secretInput(registry, channel.type, secret);
+      if ('errors' in checked) return checked;
+      const ref = `channel/${tenantOf(tenantId).toLowerCase()}/${channel.id}`;
+      return changeConfig(
+        deps,
+        tenantId,
+        async (tx) => {
+          const current = await read(tx, id);
+          if (current === null) refuseIf([noSuch(['channelId'], 'channel')]);
+          const before = current as ChannelRow;
+          if (before.type !== channel.type) {
+            refuseIf([conflict(['channelId'], 'The channel type changed; set the secret again')]);
+          }
+          await repo.setSecretRef(tx, id, ref);
+          await record(channelSecretAudit(channel.id, before.secretRef, ref), tx);
+          return toRec({ ...before, secretRef: ref });
+        },
+        // Last, so a change that is refused or cannot be audited never replaces a stored secret.
+        { field: ['channelId'], beforeCommit: () => deps.secrets.put(ref, checked.ok) },
+      );
+    },
+
+    async test(id) {
+      // The connection test runs outside the transaction: it can take seconds.
+      const channel = await inTenant((tx) => read(tx, id));
+      if (channel === null) return null;
+      return testChannel(toCompiled(channel), {
+        registry,
+        secrets: deps.secrets,
+        clock,
+        ...(deps.logger ? { logger: deps.logger } : {}),
+      });
+    },
+
+    egressAddresses: () => deps.egressAddresses,
+  };
+}

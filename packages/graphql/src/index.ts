@@ -27,7 +27,7 @@ export {
 } from './mocks/mapping-tests.ts';
 export { type MockOperation, mockOperations } from './mocks/operations.ts';
 export type * from './records.ts';
-export type { UserErrorShape } from './schema/common.ts';
+export { defined, type UserErrorShape, validate } from './schema/common.ts';
 export { schema } from './schema/index.ts';
 export type { ScriptErrorShape, ValidationIssueShape } from './schema/issues.ts';
 export { uploadRole } from './schema/uploads.ts';

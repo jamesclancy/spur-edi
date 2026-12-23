@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { MemoryBlobStore, OidcTokenVerifier } from '@spur/adapters-local';
+import { MemoryBlobStore, MemorySecretStore, OidcTokenVerifier } from '@spur/adapters-local';
 import {
   type ApiKeyAuthRow,
   type AppUserRow,
@@ -19,6 +19,7 @@ import {
 import type { BlobStore } from '@spur/ports';
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose';
 import { type Authenticator, createAuthenticator } from '../src/auth.ts';
+import { apiChannelRegistry } from '../src/channel-registry.ts';
 import { loadPersistedDocuments } from '../src/persisted-documents.ts';
 import { createApiServer } from '../src/server.ts';
 
@@ -139,6 +140,12 @@ export class FakeRepo implements IdentityRepository {
     if (this.pingFails) throw new Error('connection refused to 10.0.0.1 password=x');
   }
 }
+
+/** What the channels area needs beside the database (WP-502). */
+export const channelDeps = () => ({
+  secrets: new MemorySecretStore(),
+  channelRegistry: apiChannelRegistry({ clock, localdir: false }),
+});
 
 export interface LogLine {
   message: string;
