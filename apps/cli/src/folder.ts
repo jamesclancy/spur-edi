@@ -31,6 +31,8 @@ export interface MappingFolder {
     to: z.infer<typeof messageRef>;
   };
   libModules: Record<string, string>;
+  /** Problems that do not stop the run, such as ignored files; printed on stderr. */
+  warnings: string[];
   grammars: GrammarDocument[];
   cases: MappingTestCase[];
 }
@@ -40,6 +42,22 @@ function readText(path: string, what: string): string {
     return readFileSync(path, 'utf8');
   } catch {
     throw new FolderError(`Cannot read ${what} ${path}`);
+  }
+}
+
+function readBytes(path: string, what: string): Buffer {
+  try {
+    return readFileSync(path);
+  } catch {
+    throw new FolderError(`Cannot read ${what} ${path}`);
+  }
+}
+
+function listDir(path: string, what: string): string[] {
+  try {
+    return readdirSync(path);
+  } catch {
+    throw new FolderError(`Cannot list ${what} ${path}`);
   }
 }
 
@@ -53,12 +71,25 @@ function readJson(path: string, what: string): unknown {
 }
 
 const isDir = (path: string): boolean => existsSync(path) && statSync(path).isDirectory();
+const isFile = (path: string): boolean => existsSync(path) && statSync(path).isFile();
 
-/** Every `.ts` file under `dir`, keyed `@lib/<path without .ts>`, sorted. */
-function readLib(dir: string): Record<string, string> {
-  const files = readdirSync(dir, { recursive: true, encoding: 'utf8' })
-    .filter((f) => f.endsWith('.ts'))
-    .sort();
+/**
+ * Every `.ts` file under `dir`, keyed `@lib/<path without .ts>`, sorted. Other files are ignored,
+ * with a warning each.
+ */
+function readLib(dir: string, warnings: string[]): Record<string, string> {
+  let entries: string[];
+  try {
+    entries = readdirSync(dir, { recursive: true, encoding: 'utf8' });
+  } catch {
+    throw new FolderError(`Cannot list lib folder ${dir}`);
+  }
+  const files = entries.filter((f) => f.endsWith('.ts')).sort();
+  for (const f of entries.filter((e) => !e.endsWith('.ts')).sort()) {
+    const path = join(dir, f);
+    if (!isDir(path))
+      warnings.push(`lib/${f.split(sep).join('/')} is ignored: lib modules are .ts files`);
+  }
   return Object.fromEntries(
     files.map((f) => [
       `@lib/${f.slice(0, -3).split(sep).join('/')}`,
@@ -89,7 +120,8 @@ export function readMappingFolder(dir: string, only?: string): MappingFolder {
   }
 
   const libDir = join(dir, 'lib');
-  const libModules = isDir(libDir) ? readLib(libDir) : {};
+  const warnings: string[] = [];
+  const libModules = isDir(libDir) ? readLib(libDir, warnings) : {};
 
   const grammarDir = join(dir, 'grammars');
   let grammars: GrammarDocument[] = [];
@@ -104,8 +136,9 @@ export function readMappingFolder(dir: string, only?: string): MappingFolder {
 
   const casesDir = join(dir, 'cases');
   if (!isDir(casesDir)) throw new FolderError(`${dir} has no cases folder`);
-  let names = readdirSync(casesDir)
-    .filter((name) => isDir(join(casesDir, name)))
+  // Every entry but a plain file is a case, so a case folder that cannot be read is reported.
+  let names = listDir(casesDir, 'cases folder')
+    .filter((name) => !isFile(join(casesDir, name)))
     .sort();
   if (only !== undefined) {
     if (!names.includes(only)) throw new FolderError(`There is no case named ${only}`);
@@ -114,11 +147,15 @@ export function readMappingFolder(dir: string, only?: string): MappingFolder {
 
   const cases = names.map((name): MappingTestCase => {
     const caseDir = join(casesDir, name);
-    const files = readdirSync(caseDir);
+    const files = listDir(caseDir, 'case folder');
     const input = caseFile(caseDir, files, 'input', true) as string;
     const expected = caseFile(caseDir, files, 'expected', false);
     const ctxPath = join(caseDir, 'ctx.json');
     const ctxFixture = existsSync(ctxPath) ? readJson(ctxPath, 'Fixture') : {};
+    if (ctxFixture === null) {
+      // The library reads null as the empty fixture (a null column); in a file it is a mistake.
+      throw new FolderError(`${relative(dir, ctxPath)} must hold a JSON object, not null`);
+    }
     const fixture = parseCtxFixture(ctxFixture);
     if (!fixture.ok) {
       const where = relative(dir, ctxPath);
@@ -128,8 +165,8 @@ export function readMappingFolder(dir: string, only?: string): MappingFolder {
     return {
       id: name,
       name,
-      input: readFileSync(input),
-      expected: expected === null ? null : readFileSync(expected),
+      input: readBytes(input, 'input'),
+      expected: expected === null ? null : readBytes(expected, 'expected file'),
       ctxFixture,
     };
   });
@@ -138,6 +175,7 @@ export function readMappingFolder(dir: string, only?: string): MappingFolder {
     dir,
     mapping: { source, path: 'mapping.ts', ...ref.data },
     libModules,
+    warnings,
     grammars,
     cases,
   };

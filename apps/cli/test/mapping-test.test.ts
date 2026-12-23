@@ -1,12 +1,21 @@
 import { execFile } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { SpurError } from '@spur/domain';
 import { mappingTestReportSchema } from '@spur/script-runtime';
 import { afterAll, describe, expect, it } from 'vitest';
-import { EXIT_FAILED, EXIT_OK, EXIT_USAGE, main, USAGE } from '../src/main.ts';
+import { type CliIo, EXIT_FAILED, EXIT_OK, EXIT_USAGE, main, runCli, USAGE } from '../src/main.ts';
 import { packSource } from '../src/packs.ts';
 
 // WP-205 AC10: `spur mapping test <dir>` on the fixture folders, in-process and as a child process.
@@ -31,9 +40,13 @@ function copyFixture(name: string): string {
 }
 
 async function spur(...argv: string[]) {
+  return spurWith({}, ...argv);
+}
+
+async function spurWith(over: Partial<CliIo>, ...argv: string[]) {
   let stdout = '';
   let stderr = '';
-  const code = await main(argv, {
+  const code = await runCli(argv, {
     stdout: (t) => {
       stdout += t;
     },
@@ -41,6 +54,7 @@ async function spur(...argv: string[]) {
       stderr += t;
     },
     cwd: FIXTURES,
+    ...over,
   });
   return { code, stdout, stderr };
 }
@@ -145,6 +159,72 @@ describe('WP-205 spur usage', () => {
     expect((await spur('mapping', 'test')).code).toBe(EXIT_USAGE);
     expect((await spur('mapping', 'test', 'a', 'b')).stderr).toContain('takes one folder');
   });
+
+  it('section-18 an error main does not classify prints one line without a stack and exits 2, not 1', async () => {
+    const spurError = await spurWith(
+      {
+        packs: () => {
+          throw new SpurError('INTERNAL', 'pack store broke\nsecond line');
+        },
+      },
+      'mapping',
+      'test',
+      'orders-pass',
+    );
+    expect(spurError).toEqual({
+      code: EXIT_USAGE,
+      stdout: '',
+      stderr: 'spur: INTERNAL: pack store broke\n',
+    });
+    const plain = await spurWith(
+      {
+        packs: () => {
+          throw new TypeError('boom');
+        },
+      },
+      'mapping',
+      'test',
+      'orders-pass',
+    );
+    expect(plain.stderr).toBe('spur: TypeError: boom\n');
+    expect(plain.code).toBe(EXIT_USAGE);
+    const thrown = await spurWith(
+      {
+        packs: () => {
+          throw 'odd';
+        },
+      },
+      'mapping',
+      'test',
+      'orders-pass',
+    );
+    expect(thrown.stderr).toBe('spur: Error: odd\n');
+    // main itself still lets it through, for callers that classify errors themselves.
+    await expect(
+      main(['mapping', 'test', 'orders-pass'], {
+        stdout: () => {},
+        stderr: () => {},
+        cwd: FIXTURES,
+        packs: () => {
+          throw new TypeError('boom');
+        },
+      }),
+    ).rejects.toThrow('boom');
+  });
+
+  it('Q-226 non-.ts files in lib/ are ignored with a warning on stderr', async () => {
+    const dir = copyFixture('orders-pass');
+    mkdirSync(join(dir, 'lib/sub'), { recursive: true });
+    writeFileSync(join(dir, 'lib/README.md'), '# notes');
+    writeFileSync(join(dir, 'lib/sub/helper.js'), 'export {};');
+    writeFileSync(join(dir, 'lib/sub/ok.ts'), 'export const ok = 1;');
+    const r = await spur('mapping', 'test', dir);
+    expect(r.code).toBe(EXIT_OK);
+    expect(r.stderr).toBe(
+      'spur: warning: lib/README.md is ignored: lib modules are .ts files\n' +
+        'spur: warning: lib/sub/helper.js is ignored: lib modules are .ts files\n',
+    );
+  });
 });
 
 describe('WP-205 spur mapping test folders', () => {
@@ -226,6 +306,54 @@ describe('WP-205 spur mapping test folders', () => {
           ),
         /Grammar json\/nope not found/,
       ],
+      // Unreadable entries, made with EISDIR and dangling symlinks so the test holds as root.
+      [
+        'input is a folder',
+        (d) => {
+          rmSync(join(d, 'cases/po-7001/input.edi'));
+          mkdirSync(join(d, 'cases/po-7001/input.edi'));
+        },
+        /Cannot read input .*input\.edi$/m,
+      ],
+      [
+        'expected is a folder',
+        (d) => {
+          rmSync(join(d, 'cases/po-7001/expected.json'));
+          mkdirSync(join(d, 'cases/po-7001/expected.json'));
+        },
+        /Cannot read expected file /,
+      ],
+      [
+        'input is a dangling symlink',
+        (d) => {
+          rmSync(join(d, 'cases/po-7001/input.edi'));
+          symlinkSync(join(d, 'missing.edi'), join(d, 'cases/po-7001/input.edi'));
+        },
+        /Cannot read input /,
+      ],
+      [
+        'case folder is a dangling symlink',
+        (d) => symlinkSync(join(d, 'missing-case'), join(d, 'cases/broken')),
+        /Cannot list case folder .*broken$/m,
+      ],
+      [
+        'cases is a file',
+        (d) => {
+          rmSync(join(d, 'cases'), { recursive: true });
+          writeFileSync(join(d, 'cases'), 'x');
+        },
+        /has no cases folder/,
+      ],
+      [
+        'lib module is a folder',
+        (d) => mkdirSync(join(d, 'lib/bad.ts'), { recursive: true }),
+        /Cannot read lib module .*bad\.ts$/m,
+      ],
+      [
+        'ctx.json is null',
+        (d) => writeFileSync(join(d, 'cases/po-7001/ctx.json'), 'null'),
+        /cases\/po-7001\/ctx\.json must hold a JSON object, not null/,
+      ],
     ];
     for (const [label, breakIt, message] of cases) {
       const dir = copyFixture('orders-pass');
@@ -233,6 +361,8 @@ describe('WP-205 spur mapping test folders', () => {
       const r = await spur('mapping', 'test', dir);
       expect(r.code, label).toBe(EXIT_USAGE);
       expect(r.stderr, label).toMatch(message);
+      // One line, no stack trace.
+      expect(r.stderr.trimEnd().split('\n'), label).toHaveLength(1);
     }
   });
 

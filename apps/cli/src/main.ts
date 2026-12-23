@@ -32,8 +32,12 @@ export const USAGE = `Usage: spur mapping test <dir> [--json] [--case <name>]
 
 Runs the test cases of the mapping in <dir> and exits 0 when all pass.
 
-<dir> holds mapping.ts, mapping.json ({ "from", "to" }), optional lib/ and grammars/,
-and cases/<name>/ with input.*, expected.* and ctx.json.
+<dir> holds mapping.ts, mapping.json ({ "from", "to" }), optional lib/ (.ts modules,
+imported as @lib/<path>) and grammars/ (YAML or JSON), and cases/<name>/ with input.*,
+optional expected.* and optional ctx.json (a JSON object).
+
+Exit codes: 0 all cases pass, 1 a case fails or the mapping does not compile,
+2 usage error, unreadable folder or fixture, or an unexpected error.
 
 Options:
   --json         print the report as JSON
@@ -82,6 +86,7 @@ async function mappingTest(args: string[], io: CliIo): Promise<number> {
   const dir = resolve(io.cwd ?? process.cwd(), positionals[0] as string);
   try {
     const folder = readMappingFolder(dir, values.case);
+    for (const warning of folder.warnings) io.stderr(`spur: warning: ${warning}\n`);
     const report = await runMappingTests({
       mapping: folder.mapping,
       libModules: folder.libModules,
@@ -115,6 +120,22 @@ function parseTestArgs(args: string[]) {
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
+}
+
+/**
+ * `main` with a last resort for errors it does not classify: one line on stderr, no stack, and
+ * exit 2, never 1, which means a case failed (section 18).
+ */
+export async function runCli(argv: string[], io: CliIo): Promise<number> {
+  try {
+    return await main(argv, io);
+  } catch (error) {
+    const label =
+      error instanceof SpurError ? error.code : error instanceof Error ? error.name : 'Error';
+    const message = error instanceof Error ? error.message : String(error);
+    io.stderr(`spur: ${label}: ${message.split('\n')[0]}\n`);
+    return EXIT_USAGE;
+  }
 }
 
 /** Runs `spur` with its arguments (without `node` and the script) and returns the exit code. */
