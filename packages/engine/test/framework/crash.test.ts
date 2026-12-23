@@ -22,6 +22,7 @@ import {
   jobFor,
   newFile,
   onProcess,
+  RUN,
   readObject,
   received,
   stage,
@@ -105,6 +106,61 @@ describe('crash after each commit step', () => {
     const handler = defineStageHandler(stage(run), world.deps);
     expect(await handler([received(jobFor(id))])).toEqual(['m1']);
     expect((await world.adapters.tracking.getArtifact(TENANT, id))?.status).toBe('queued');
+  });
+});
+
+describe('counter contention without a crash', () => {
+  // SPEC-Q-261: records today's behaviour, which is wrong. The decision must change this test.
+  it('REQ-ENG-005 REQ-SCR-007 Q-261 a retry after a moved counter keeps the object and child with the old number', async () => {
+    const { tracking } = world.adapters;
+    const [a, b] = [await newFile(world), await newFile(world)];
+    let runsOfA = 0;
+    const invoice: StageDefinition = stage(async ({ artifact, childId: child }) => {
+      const made = await tracking.listCounterAllocations(TENANT, artifact.id);
+      const value = made[0]?.value ?? ((await tracking.getCounter(TENANT, 'invoice')) ?? 0n) + 1n;
+      // B runs to its end between A's read of the counter and A's commit.
+      if (artifact.id === a && ++runsOfA === 1) {
+        expect(await handler([received(jobFor(b), 1, 'b')])).toEqual([]);
+      }
+      const key = chunkKey(artifact.id);
+      const meta = { artifactId: artifact.id, contentType: 'text/plain' };
+      return {
+        payloads: [{ key, body: Buffer.from(`invoice ${value}`), meta }],
+        children: [
+          {
+            artifacts: [
+              {
+                id: child('translated', 0),
+                kind: 'document',
+                direction: 'out',
+                stage: 'translated',
+                runId: RUN,
+                businessRef: `invoice ${value}`,
+              },
+            ],
+          },
+        ],
+        sideEffects: [
+          { effects: { counters: [{ key: 'invoice', callIndex: 0, value }], state: [] } },
+        ],
+      };
+    });
+    const handler = defineStageHandler(invoice, world.deps);
+
+    expect(await handler([received(jobFor(a), 1, 'a')])).toEqual(['a']);
+    expect(await handler([received(jobFor(a), 2, 'a')])).toEqual([]);
+
+    const result = async (id: string) => ({
+      status: (await tracking.getArtifact(TENANT, id))?.status,
+      stored: await readObject(world, chunkKey(id)),
+      child: (await tracking.getArtifact(TENANT, childId(id, 'translated', 0)))?.businessRef,
+      allocated: (await tracking.listCounterAllocations(TENANT, id)).map((c) => c.value),
+    });
+    const stale = { status: 'ok', stored: 'invoice 1', child: 'invoice 1' };
+    expect(await result(b)).toEqual({ ...stale, allocated: [1n] });
+    expect(await result(a)).toEqual({ ...stale, allocated: [2n] });
+    const outcomes = world.lines.map((l) => l.message).filter((m) => m.startsWith('stage.'));
+    expect(outcomes).toEqual(['stage.done', 'stage.retry', 'stage.done']);
   });
 });
 

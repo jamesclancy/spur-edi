@@ -85,6 +85,9 @@ function stageEvents(at: string, result: StageResult, outcome: StageOutcome): Ne
  * Writes an object, or keeps the stored one when an earlier run of this job wrote it (Q-257):
  * children may already point into it. Only a key that names an artifact of this commit counts as
  * the job's own; a CONFLICT on any other key is a real one.
+ *
+ * SPEC-Q-261: the stored bytes are not compared with the new ones. When a moved counter fails the
+ * side effects and the job is retried, the object keeps the old number and the stage still ends `ok`.
  */
 async function putOnce(
   adapters: EngineAdapters,

@@ -53,9 +53,16 @@ A crash before the flip leaves the artifact `processing`. Once the lease expires
 sweep (WP-311) sends the job again and the re-run repeats each step without effect.
 
 A payload key that names an artifact of the commit and already exists counts as written: the stored
-object stays. **So a body must give the same bytes and offsets on every run.** If a run dies between
-steps 1 and 2 and the next one lays its object out differently, the new children point into the old
-object. Take times from the artifact (`createdAt`), not from the clock, when they end up in a payload.
+object stays, and so do children that exist. The framework does not compare them with the new ones.
+**So a body must give the same bytes and offsets on every run**, whether the first run crashed or
+failed with a retryable error. If a run dies between steps 1 and 2 and the next one lays its object
+out differently, the new children point into the old object. Take times from the artifact
+(`createdAt`), not from the clock, when they end up in a payload.
+
+**Do not put a counter value in a payload or a child item yet (Q-261, open).** A body cannot keep the
+rule above with counters: if another artifact moves the counter first, step 3 fails with `CONFLICT`
+after the object is stored, and the retry computes a new number. The old object stays, the new
+number is allocated, and the artifact ends `ok` with the two disagreeing.
 
 ## Retries
 
@@ -69,12 +76,16 @@ object. Take times from the artifact (`createdAt`), not from the clock, when the
 
 The limit is below the queues' `maxReceiveCount` of 5, so the artifact is marked before a DLQ move.
 
-## Known re-run gaps (Q-257)
+## Known re-run gaps (Q-257, Q-261)
 
+- **Counter values in stored output (Q-261).** A retry after a moved counter keeps the object and
+  children with the old number, without an error. It needs only two artifacts using one counter, not
+  a crash. See "Commit order".
 - **Run counts.** `addRunCounts` is a plain add. Counting before the flip can count twice; counting
   after it can lose a count.
 - **State writes.** A re-run after step 3 runs the body against the new state and applies its state
-  writes again. Counter allocations do not have this problem.
+  writes again. So does a retry when a later document's side effects failed. Allocations that did
+  commit are safe: a re-run that reads them back gets the same numbers.
 - **Events.** The framework appends an outcome's events after the flip, so they never repeat, but a
   crash or a failed append at that point loses them. The artifact keeps its status and error. Events
   a body appends itself can repeat.
