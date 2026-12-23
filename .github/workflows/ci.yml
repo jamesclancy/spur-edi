@@ -8,13 +8,17 @@ on:
   pull_request:
   push:
     branches: [main]
+  # A merge queue on main tests each queued merge here first. Without a queue this never fires.
+  merge_group:
 
 permissions:
   contents: read
 
+# A new push to a PR cancels that PR's superseded run. Every commit on main (and every merge
+# queue entry) gets its own group and a complete run, so a failure names the merge that caused it.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # `pnpm verify` on two runners: the slow codec tests on one, everything else on the other.
