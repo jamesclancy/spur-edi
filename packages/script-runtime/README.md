@@ -254,7 +254,10 @@ contain no `#` (the tracking key separator) or `@` (the reset suffix, Q-240); an
 `TypeError` in the sandbox (`MAPPING_ERROR`), never a store error.
 
 The worker blocks while the host awaits an async read, so the SDK calls stay synchronous for the
-mapping. The QuickJS build is still the asyncify variant (REQ-SCR-002); the bridge does not need
+mapping. Q-248: one read pending longer than `hostReadTimeoutMillis` (a runtime option, default
+`HOST_READ_TIMEOUT_MILLIS`, 10 s) makes `run` reject with `SpurError` `INTERNAL` (retryable); the
+blocked worker is replaced, and the read's late result is ignored. The `ScriptHost`'s store
+clients should time out well before this (WP-204, WP-305). The QuickJS build is still the asyncify variant (REQ-SCR-002); the bridge does not need
 its suspensions.
 
 ### The prelude slot
