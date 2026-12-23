@@ -1,5 +1,6 @@
 // A stand-in for src/sandbox/worker.ts that misbehaves on purpose (WP-529 review). The prelude
 // option selects a start-up failure; a marker in the bundle's compiledJs selects a run failure.
+import { execFileSync } from 'node:child_process';
 import { parentPort, receiveMessageOnPort, workerData } from 'node:worker_threads';
 
 const mode = workerData.prelude;
@@ -33,6 +34,13 @@ parentPort.on('message', (run) => {
     parentPort.postMessage({ type: 'call', id: run.id, fn: 'deleteEverything', args: [] });
   } else if (js === 'WRONG_ID') {
     parentPort.postMessage({ ...done, id: run.id + 1 });
+  } else if (js === 'STUCK') {
+    // Breaks the protocol, then sits in a native call that terminate() cannot cut short, so the
+    // thread exits only after the host has moved on to its next run.
+    parentPort.postMessage({ type: 'call', id: run.id, fn: 'deleteEverything', args: [] });
+    execFileSync(process.execPath, ['-e', 'setTimeout(() => {}, 400)']);
+  } else if (js === 'SLOW') {
+    setTimeout(() => parentPort.postMessage(done), 1500);
   } else if (js === 'EMPTY') {
     parentPort.postMessage({ ...done, report: {} });
   } else if (js === 'DUPLICATE') {
