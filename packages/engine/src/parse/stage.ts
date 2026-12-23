@@ -1,14 +1,26 @@
 import { createHash } from 'node:crypto';
 import { type Editype, isSpurError, SpurError } from '@spur/domain';
 import {
+  type ByteRange,
+  type CodecRegistry,
   codeListLookup,
   createCodecRegistry,
   createFieldValidator,
   type FieldValidator,
+  type Issue,
   type Node,
 } from '@spur/edi-core';
 import type { EffectiveGrammar } from '@spur/grammar';
-import type { Artifact, ArtifactBlobRef, ArtifactError, NewArtifact } from '@spur/ports';
+import type {
+  Artifact,
+  ArtifactBlobRef,
+  ArtifactError,
+  CompiledOutboundLeg,
+  CompiledRoute,
+  NewArtifact,
+} from '@spur/ports';
+import { acknowledge } from '../acks/generate.ts';
+import type { ParseResult } from '../acks/results.ts';
 import {
   CDX_CONTENT_TYPE,
   type CdxEntry,
@@ -45,6 +57,10 @@ export interface OutboundDocument {
   readonly artifact: NewArtifact;
   readonly tree: Node;
   readonly grammar: EffectiveGrammar;
+  /** The leg to send it through; without one, the first of the route that matches. */
+  readonly leg?: CompiledOutboundLeg;
+  /** The artifact its file is a child of, besides the document itself (an acknowledgement). */
+  readonly parentId?: string;
 }
 
 export interface ProcessContext {
@@ -56,6 +72,7 @@ export interface ProcessContext {
   /** Takes an error whose details may be too large for the item; call the result when settling. */
   readonly issues: { add(artifactId: string, error: IssueError): () => ArtifactError };
   readonly validateFields: FieldValidator;
+  readonly codecs: CodecRegistry;
 }
 
 /** Where a record of the chunk object is, by the number `cdx.append` returned. */
@@ -63,7 +80,7 @@ export type RecordRef = (record: number) => ArtifactBlobRef;
 
 export type StepOutcome = Pick<
   StageOutcome,
-  'payloads' | 'children' | 'childResults' | 'sideEffects' | 'jobs' | 'events'
+  'payloads' | 'children' | 'childResults' | 'sideEffects' | 'jobs' | 'events' | 'otherEvents'
 > & {
   /** What the step adds to the document's own artifact, for example status `ok`. */
   document?: Pick<NewArtifact, 'status' | 'businessRef' | 'mappingVersionId'>;
@@ -83,6 +100,14 @@ export interface DocumentStep {
   run(
     document: ParsedDocument,
     outbound: OutboundDocument[],
+  ): Promise<(ref: RecordRef) => StepOutcome>;
+  /**
+   * Sends documents that no parsed document led to: the acknowledgements of the file. Runs once,
+   * after the last document. Only the envelope step has it.
+   */
+  send?(
+    route: CompiledRoute,
+    outbound: readonly OutboundDocument[],
   ): Promise<(ref: RecordRef) => StepOutcome>;
   /** Called once after the last document, also when the job failed. */
   close?(): Promise<void>;
@@ -127,23 +152,76 @@ async function runProcess(
     if (chunks.length > 1) return { ...fanOutChunks({ ...file, ...fields }, chunks), fields };
   }
 
-  const plan = planFile(
-    {
-      bytes,
-      chunk: chunk && { start: chunk.offset, end: chunk.offset + chunk.length },
-      leg,
-      config,
-      grammars: new GrammarLookup(config),
-      registry,
-    },
-    editype,
-  );
+  const range = chunk && { start: chunk.offset, end: chunk.offset + chunk.length };
+  const grammars = new GrammarLookup(config);
+  const input: PlanInput = { bytes, chunk: range, leg, config, grammars, registry };
+  const plan = planFile(input, editype);
   const objectKey = `${processPrefix(file)}/${chunk?.index ?? 0}`;
+  const cdx = new CdxWriter();
+  const issues = new IssueObject(objectKey, file.id);
+  const validateFields = createFieldValidator({ codeLists: codeListLookup(config.codeLists) });
+  const shared: ProcessContext = {
+    stage: context,
+    file,
+    cdx,
+    issues,
+    validateFields,
+    codecs: registry,
+  };
+  /** The file's acknowledgements, from what this job parsed or the issues that failed the file. */
+  const acknowledgeFile = async (
+    parsed: readonly ParseResult[] | { failed: readonly Issue[] },
+    steps: readonly DocumentStep[],
+  ): Promise<(ref: RecordRef) => StepOutcome[]> => {
+    if (!isEdi(editype)) return () => [];
+    // An error in a document of another chunk is that chunk's own, and must not fail this job.
+    const parseAgain = (answering: ByteRange): ParseResult[] => {
+      const again = planEdi({ ...input, answering }, editype);
+      return ('documents' in again ? again.documents : []).flatMap((document) => {
+        try {
+          const { issues } = parseRange(bytes, document, registry, validateFields);
+          return [{ plan: document, issues }];
+        } catch (error) {
+          if (!isSpurError(error)) throw error;
+          return [];
+        }
+      });
+    };
+    const { interchanges = [] } = plan;
+    const at = chunk && range && { ...range, index: chunk.index };
+    return acknowledge(
+      {
+        context: shared,
+        inbound,
+        editype,
+        bytes,
+        grammars,
+        chunk: at,
+        interchanges,
+        parsed,
+        parseAgain,
+      },
+      steps,
+    );
+  };
+
   if ('issues' in plan) {
-    const issues = new IssueObject(objectKey, file.id);
     const settle = issues.add(artifact.id, issueError(plan.issues) as IssueError);
+    const steps = starts.map((start) => start(shared));
+    let acks: (ref: RecordRef) => StepOutcome[];
+    try {
+      acks = await acknowledgeFile({ failed: plan.issues }, steps);
+    } finally {
+      await closeSteps(steps, context);
+    }
     const payloads = issues.finish();
-    return { status: 'error', error: settle(), payloads, fields };
+    const object = cdx.finish();
+    // Named by its content, as the issue object: the file can be retried with other settings.
+    const key = `${objectKey}.acks-${contentHash(object.bytes)}.cdx`;
+    const outcome = mergeOutcomes(acks((record) => recordRef(key, object.records[record])));
+    if (object.records.length > 0) payloads.push(cdxPayload(key, file.id, object));
+    payloads.push(...(outcome.payloads ?? []));
+    return { ...outcome, status: 'error', error: settle(), payloads, fields };
   }
   const { documents } = plan;
   if (documents.length > MAX_CDX_TREES) {
@@ -152,18 +230,16 @@ async function runProcess(
     });
   }
 
-  const cdx = new CdxWriter();
-  const issues = new IssueObject(objectKey, file.id);
-  const validateFields = createFieldValidator({ codeLists: codeListLookup(config.codeLists) });
+  const results: ParseResult[] = [];
   const settled: ((ref: RecordRef) => StepOutcome[])[] = [];
   let parsed = 0;
-  const shared: ProcessContext = { stage: context, file, cdx, issues, validateFields };
   const steps = starts.map((start) => start(shared));
   try {
     for (const [position, document] of documents.entries()) {
       const { grammar, range, index = position, identifiers = {} } = document;
       const id = context.childId('parsed', index);
       const { tree, issues: found } = parseRange(bytes, document, registry, validateFields);
+      results.push({ plan: document, issues: found });
       const error = issueError(found);
       const record = appendTree(cdx, id, tree, error !== undefined);
       const child: NewArtifact = {
@@ -201,6 +277,7 @@ async function runProcess(
         return [{ children: [{ artifacts: [own] }], childResults: failure }, ...outcomes];
       });
     }
+    settled.push(await acknowledgeFile(results, steps));
   } finally {
     await closeSteps(steps, context);
   }
@@ -221,7 +298,7 @@ async function runProcess(
     payloads: [
       ...(object.records.length === 0 ? [] : [cdxPayload(chunkKey, file.id, object)]),
       ...issuePayloads,
-      ...outcomes.flatMap((o) => o.payloads ?? []),
+      ...(merged.payloads ?? []),
     ],
     fields,
   };
@@ -311,11 +388,13 @@ class IssueObject {
   finish(): NonNullable<StageOutcome['payloads']> {
     if (this.#cdx.size === 0) return [];
     this.#object = this.#cdx.finish();
-    const hash = createHash('sha256').update(this.#object.bytes).digest('hex').slice(0, 16);
-    this.#key = `${this.#prefix}.issues-${hash}.cdx`;
+    this.#key = `${this.#prefix}.issues-${contentHash(this.#object.bytes)}.cdx`;
     return [cdxPayload(this.#key, this.#fileId, this.#object)];
   }
 }
+
+const contentHash = (bytes: Uint8Array): string =>
+  createHash('sha256').update(bytes).digest('hex').slice(0, 16);
 
 function mergeOutcomes(outcomes: readonly StepOutcome[]): StepOutcome {
   // One write for all children of the job's artifact: links go out in batches.
@@ -330,10 +409,12 @@ function mergeOutcomes(outcomes: readonly StepOutcome[]): StepOutcome {
     }));
   const artifacts = own.filter((c) => c.parentId === undefined).flatMap((c) => c.artifacts);
   return {
+    payloads: outcomes.flatMap((o) => o.payloads ?? []),
     children: [{ artifacts }, ...own.filter((c) => c.parentId !== undefined)],
     childResults: outcomes.flatMap((o) => o.childResults ?? []),
     sideEffects: outcomes.flatMap((o) => o.sideEffects ?? []),
     jobs: outcomes.flatMap((o) => o.jobs ?? []),
     events: outcomes.flatMap((o) => o.events ?? []),
+    otherEvents: outcomes.flatMap((o) => o.otherEvents ?? []),
   };
 }
