@@ -189,6 +189,25 @@ describe('partner.attributes', () => {
     ];
     for (const v of bad) expect(partnerAttributesSchema.safeParse(v).success).toBe(false);
   });
+
+  it('REQ-ACK-004 CR-032 acknowledgesOurFiles is true, false or absent, apart from acknowledgement', () => {
+    const always = { kind: 'x12-997', when: 'always' } as const;
+    const values = [
+      {},
+      { acknowledgesOurFiles: true },
+      { acknowledgesOurFiles: false },
+      { acknowledgesOurFiles: true, acknowledgement: { ...always, when: 'never' } },
+      { acknowledgesOurFiles: false, acknowledgement: always },
+    ];
+    for (const v of values) expect(partnerAttributesSchema.parse(v)).toEqual(v);
+    // No default is written into a partner that leaves the setting out.
+    expect(partnerAttributesSchema.parse({ acknowledgement: always })).not.toHaveProperty(
+      'acknowledgesOurFiles',
+    );
+    for (const v of ['true', 1, null, {}]) {
+      expect(partnerAttributesSchema.safeParse({ acknowledgesOurFiles: v }).success).toBe(false);
+    }
+  });
 });
 
 describe('route schemas', () => {
