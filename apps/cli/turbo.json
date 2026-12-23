@@ -1,0 +1,13 @@
+{
+  "$schema": "../../node_modules/turbo/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/test-fixtures/mappings/**",
+        "$TURBO_ROOT$/packages/test-fixtures/edifact/orders-default/**"
+      ]
+    }
+  }
+}
