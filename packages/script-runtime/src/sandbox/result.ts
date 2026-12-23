@@ -57,13 +57,15 @@ const mappingError = (message: string): ErrorOutcome => ({
 });
 
 /**
- * Parses and checks the prelude's JSON: shape (Zod), document limits (Q-228) and every tree
- * (`parseTree`). Messages name locations, never values.
+ * Parses and checks the prelude's JSON: shape (Zod), document limits (Q-228), chained documents
+ * against the host's own count of `ctx.chain` calls, and every tree (`parseTree`). Messages name
+ * locations, never values.
  */
 export function checkPreludeResult(
   json: string,
   limits: ScriptLimits,
   chainDepth: number,
+  acceptedChains: number,
 ): CheckedResult | ErrorOutcome {
   let raw: unknown;
   try {
@@ -93,6 +95,13 @@ export function checkPreludeResult(
       code: 'MAPPING_LIMIT',
       message: `ctx.chain at chain depth ${chainDepth} exceeds the limit of ${limits.maxChainDepth} (limit maxChainDepth)`,
     };
+  }
+  // The script can forge the whole result (the seal does not hold in QuickJS, see README): every
+  // chained document must match a `ctx.chain` call the host saw and accepted on the bridge.
+  if (result.chained.length > acceptedChains) {
+    return mappingError(
+      `The mapping returned ${result.chained.length} chained documents but ctx.chain reported ${acceptedChains}`,
+    );
   }
   const lists = [
     ['outputs', result.outputs],

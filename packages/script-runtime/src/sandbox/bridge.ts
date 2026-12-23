@@ -124,6 +124,11 @@ export class RunBridge {
   private stateWrites = 0;
   private chainCalls = 0;
 
+  /** How many `ctx.chain` calls the host accepted: the most chained documents a run may return. */
+  get acceptedChains(): number {
+    return this.chainCalls;
+  }
+
   private readonly options: BridgeOptions;
 
   constructor(options: BridgeOptions) {

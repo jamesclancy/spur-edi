@@ -31,8 +31,6 @@ import type { ThrownError } from './result.ts';
 
 const BOOTSTRAP_FILE = 'spur-bootstrap.js';
 const PRELUDE_FILE = 'spur-prelude.js';
-const INVOKE_FILE = 'spur-invoke.js';
-const DESCRIBE_FILE = 'spur-describe.js';
 
 const config = workerData as WorkerConfig;
 const port = parentPort;
@@ -236,13 +234,17 @@ function evaluate(
  * `__spurDescribe`, so its getters and traps run under the script's limits, never in the host.
  */
 function readError(ctx: QuickJSAsyncContext, handle: QuickJSHandle): ThrownError {
+  if (describeFn === undefined) {
+    // The bootstrap itself failed: there is nothing to describe the error with.
+    handle.dispose();
+    return {};
+  }
+  let result: ReturnType<QuickJSAsyncContext['callFunction']>;
   try {
-    // `__spurError` is a non-configurable data property, so this write runs no script code.
-    ctx.setProp(ctx.global, '__spurError', handle);
+    result = ctx.callFunction(describeFn, ctx.undefined, handle);
   } finally {
     handle.dispose();
   }
-  const result = ctx.evalCode('__spurDescribe(__spurError)', DESCRIBE_FILE);
   if (result.error !== undefined) {
     // Interrupted or out of memory again: the outcome comes from the run state.
     result.error.dispose();
@@ -289,12 +291,19 @@ function readString(
   }
 }
 
-/** Calls the sealed entry with the input as JSON, once (REQ-SCR-005). */
-function invoke(ctx: QuickJSAsyncContext, inputJson: string): RunReport {
+/**
+ * Calls the sealed entry with the input as JSON, once (REQ-SCR-005). The entry is the handle taken
+ * before the bundle ran: the `configurable: false` seal does not hold in QuickJS, so the global
+ * `__spurInvoke` may be the script's own by now. The host still re-checks everything it returns.
+ */
+function invoke(ctx: QuickJSAsyncContext, entry: QuickJSHandle, inputJson: string): RunReport {
   const text = ctx.newString(inputJson);
-  ctx.setProp(ctx.global, '__spurInput', text);
-  text.dispose();
-  const result = ctx.evalCode('__spurInvoke(__spurInput)', INVOKE_FILE);
+  let result: ReturnType<QuickJSAsyncContext['callFunction']>;
+  try {
+    result = ctx.callFunction(entry, ctx.undefined, text);
+  } finally {
+    text.dispose();
+  }
   if (result.error !== undefined) return { thrown: readError(ctx, result.error) };
   const reply = result.value;
   try {
@@ -306,18 +315,27 @@ function invoke(ctx: QuickJSAsyncContext, inputJson: string): RunReport {
   }
 }
 
+/**
+ * The bootstrap's `__spurDescribe` for the current context, taken before any script code runs, so
+ * a replaced global cannot change how thrown values are described.
+ */
+let describeFn: QuickJSHandle | undefined;
+
 /** One document: a fresh context (REQ-SCR-002), disposed whatever the outcome. */
 function runOne(message: HostMessage): RunReport {
   restoreMemory();
   hostStackOverflow = false;
   stackBreach = false;
   memoryCapHit = false;
+  describeFn = undefined;
   const ctx = runtime.newContext();
   let probe: QuickJSHandle | undefined;
+  let entry: QuickJSHandle | undefined;
   let report: RunReport;
   try {
     let setupThrown = evaluate(ctx, message.bootstrap, BOOTSTRAP_FILE);
     if (setupThrown === undefined) {
+      describeFn = ctx.getProp(ctx.global, '__spurDescribe');
       probe = installBridge(ctx);
       setupThrown =
         evaluate(ctx, config.prelude, PRELUDE_FILE) ?? evaluate(ctx, config.seal, PRELUDE_FILE);
@@ -325,10 +343,12 @@ function runOne(message: HostMessage): RunReport {
     if (setupThrown !== undefined) {
       report = { setupThrown };
     } else {
+      // Taken before any script code runs (see `invoke`).
+      entry = ctx.getProp(ctx.global, '__spurInvoke');
       // The host's setup is done: the mapping's cpuMillis and wall-clock deadline start now.
       hop(START_MAPPING, []);
       const thrown = evaluate(ctx, message.compiledJs, config.scriptFilename);
-      report = thrown === undefined ? invoke(ctx, message.inputJson) : { thrown };
+      report = thrown === undefined ? invoke(ctx, entry, message.inputJson) : { thrown };
     }
   } catch (error) {
     // SPEC-Q-247: QuickJS can trap on an allocation that failed at the memory cap. That is the
@@ -343,6 +363,9 @@ function runOne(message: HostMessage): RunReport {
     // The instance may be inconsistent: leave the context, the host terminates this worker.
     return { hostStackOverflow: true };
   }
+  entry?.dispose();
+  describeFn?.dispose();
+  describeFn = undefined;
   probe?.dispose();
   ctx.dispose();
   if (stackBreach) return { stackBreach: true };

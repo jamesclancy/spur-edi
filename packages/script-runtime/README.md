@@ -215,9 +215,22 @@ await tracking.commitSideEffects(tenantId, artifactId, result.sideEffects); // W
 
 ### Host bridge
 
-`__spurHost` is frozen and non-writable. (QuickJS still lets `Object.defineProperty` replace the
-global binding without an error; the SDK captured the bridge before the bundle ran, so a
-replacement reaches only the script's own direct calls, and every limit is the host's.) Its functions take and return primitives only; objects
+The seal defines `__spurHost`, `__spurInvoke` and `__spurDescribe` as non-writable,
+non-configurable globals, but in this QuickJS build `configurable: false` does not hold: a bundle
+can replace any of them with `Object.defineProperty` at its top level. It can also replace
+`JSON.stringify`, which the SDK prelude uses to write its result. Two things keep this harmless:
+
+- the SDK captured the bridge, and the worker took handles to `__spurInvoke` and
+  `__spurDescribe`, before the bundle ran, so replacing the globals changes only the script's own
+  calls;
+- a script can still forge the whole result JSON the host receives, so the host trusts none of
+  it. It re-checks every field (`checkPreludeResult`): the Zod shape, `maxOutputDocuments` over
+  outputs, emitted and chained documents, `maxChainDepth`, every tree with `parseTree`, and that
+  no more chained documents come back than `ctx.chain` calls the host accepted on the bridge.
+  Logs, counters and state writes never come from the result: the host buffers them from bridge
+  calls. `test/escape/forged-results.test.ts` forges each of these.
+
+`__spurHost`'s functions take and return primitives only; objects
 are refused with a `TypeError`, and every argument is validated with Zod on the host side. Each
 call is a blocking hop to the main thread: the worker posts the call, waits on a shared
 `Int32Array` with `Atomics.wait`, and reads the reply with `receiveMessageOnPort`. Limits, buffering,

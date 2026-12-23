@@ -568,7 +568,7 @@ class QuickJsSession implements ScriptSession {
     let checked: CheckedResult | undefined;
     let invalid: ErrorOutcome | undefined;
     if (json !== undefined) {
-      const parsed = checkPreludeResult(json, this.limits, input.chainDepth);
+      const parsed = checkPreludeResult(json, this.limits, input.chainDepth, bridge.acceptedChains);
       if ('outcome' in parsed) checked = parsed;
       else invalid = parsed;
     }
