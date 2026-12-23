@@ -100,6 +100,6 @@ The planner expands each row into `specs/wp/WP-xxx.md` using the template in sec
 | WP-607 | Config bundles and CLI push and pull | 505 | Export, diff, apply round trip between accounts |
 | WP-608 | Load, chaos, cost and security testing | 605, 606 | NFR-01 to NFR-10 measured; Gate G6: v1.0 |
 | WP-609 | Analytics: Firehose to Iceberg, Athena workgroup | 602 | Daily partitions queryable; sample report |
-| WP-610 | Script runtime on Lambda: REQ-SCR-014 benchmark and D-05 decision (Q-251) | 602, 604 | `tools/script-bench` run on a 1,024 MB arm64 Lambda in the test account; report committed; D-05 decided; if the budget is missed, the isolated-vm adapter passes the escape suite and the benchmark |
+| WP-610 | Script runtime on Lambda: REQ-SCR-014 benchmark and D-05 decision (Q-251) | 602, 604 | `tools/script-bench` run on a 1,024 MB arm64 Lambda in the test account; report committed; D-05 decided; if the budget is missed, the isolated-vm adapter passes the escape suite and the benchmark; the sandbox escape suite and script-runtime timing tests verified stable under load (WP-207 review follow-ups: 200 ms CPU-budget cases, the AC4 "no reply to a bridge call" sighting) |
 
 P7 (v1.1) adds the `idoc`, `tradacoms`, `xlsx` and `template` editypes, the `database` channel, a Fargate path for large files, and a spike on visual mapping.
