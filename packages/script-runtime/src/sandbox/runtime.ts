@@ -60,6 +60,13 @@ export const WALL_CLOCK_ALLOWANCE_MILLIS = 500;
  */
 export const WORKER_STACK_FACTOR = 48;
 
+/**
+ * Q-248 (decided 2026-12-23, option 3): the default for `hostReadTimeoutMillis`, the longest one
+ * async host read (counters, state) may stay pending. Past it, `run` rejects with `INTERNAL`
+ * (retryable) and the worker is replaced. The `ScriptHost` store clients have their own timeouts.
+ */
+export const HOST_READ_TIMEOUT_MILLIS = 10_000;
+
 /** How often the host checks the CPU budget and the wall-clock deadline of a running document. */
 const TICK_MILLIS = 10;
 
@@ -75,6 +82,11 @@ export interface QuickJsRuntimeOptions {
    * real `@spur/mapping-sdk` runtime (WP-203).
    */
   prelude?: string;
+  /**
+   * Q-248: milliseconds one async host read may stay pending before `run` rejects with `INTERNAL`
+   * and the worker is replaced. Defaults to `HOST_READ_TIMEOUT_MILLIS` (10 s).
+   */
+  hostReadTimeoutMillis?: number;
 }
 
 /**
@@ -157,12 +169,14 @@ export function createQuickJsRuntimeForTests(
 ): ScriptRuntime {
   const timer = options.timer ?? (() => performance.now());
   const prelude = options.prelude ?? SANDBOX_PRELUDE;
+  const readTimeout = options.hostReadTimeoutMillis ?? HOST_READ_TIMEOUT_MILLIS;
+  check(positiveInt, readTimeout, 'hostReadTimeoutMillis');
   return {
     async open(limits: ScriptLimits): Promise<ScriptSession> {
       check(scriptLimitsSchema, limits, 'script limits');
       const stackMb = hooks.workerStackMb ?? workerStackMb(limits.stackBytes);
       const url = hooks.workerUrl ?? defaultWorkerUrl;
-      const session = new QuickJsSession({ ...limits }, timer, prelude, stackMb, url);
+      const session = new QuickJsSession({ ...limits }, timer, prelude, stackMb, url, readTimeout);
       await session.start();
       return session;
     },
@@ -212,6 +226,7 @@ class QuickJsSession implements ScriptSession {
   private readonly prelude: string;
   private readonly stackMb: number;
   private readonly workerUrl: URL;
+  private readonly readTimeout: number;
 
   constructor(
     limits: ScriptLimits,
@@ -219,7 +234,9 @@ class QuickJsSession implements ScriptSession {
     prelude: string,
     stackMb: number,
     workerUrl: URL,
+    readTimeout: number,
   ) {
+    this.readTimeout = readTimeout;
     this.limits = limits;
     this.timer = timer;
     this.prelude = prelude;
@@ -420,13 +437,29 @@ class QuickJsSession implements ScriptSession {
     Atomics.notify(handle.signal, SIGNAL_REPLY);
   }
 
-  /** An async host read: neither the CPU budget nor the wall-clock deadline is charged. */
+  /**
+   * An async host read: neither the CPU budget nor the wall-clock deadline is charged. Q-248: a
+   * read pending past `hostReadTimeoutMillis` ends the run with `INTERNAL` (the worker, blocked
+   * waiting for the reply, is replaced); the read's late result is ignored.
+   */
   private async wait<T>(run: RunState, read: () => Promise<T>): Promise<T> {
     const started = performance.now();
     run.waiting = true;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => {
+        const error = new SpurError(
+          'INTERNAL',
+          `A script host read was pending longer than ${this.readTimeout} ms`,
+        );
+        if (this.current === run) this.settleCurrent({ error });
+        reject(error);
+      }, this.readTimeout);
+    });
     try {
-      return await read();
+      return await Promise.race([read(), expired]);
     } finally {
+      clearTimeout(timeout);
       run.waiting = false;
       run.wallWaitMs += performance.now() - started;
     }
@@ -533,13 +566,14 @@ class QuickJsSession implements ScriptSession {
     let report: RunReport = {};
     if ('report' in result) {
       report = result.report;
-      // SPEC-Q-247: QuickJS may leak what it held when an allocation failed at the memory cap, and
-      // WebAssembly memory never shrinks: a worker that hit the cap is replaced.
+      // SPEC-Q-247: the worker restores its memory before every run, but an allocation that failed
+      // at the cap may have left QuickJS's host-side state inconsistent: that worker is replaced.
       if (report.hostStackOverflow || report.memoryCapped) this.retire(handle);
       else this.idle(handle);
     } else {
       this.retire(handle);
       if ('error' in result) {
+        if (result.error instanceof SpurError) throw result.error;
         throw new SpurError('INTERNAL', 'The script sandbox failed', { cause: result.error });
       }
       if (run.phase === 'setup') {
@@ -568,7 +602,7 @@ class QuickJsSession implements ScriptSession {
     let checked: CheckedResult | undefined;
     let invalid: ErrorOutcome | undefined;
     if (json !== undefined) {
-      const parsed = checkPreludeResult(json, this.limits, input.chainDepth);
+      const parsed = checkPreludeResult(json, this.limits, input.chainDepth, bridge.acceptedChains);
       if ('outcome' in parsed) checked = parsed;
       else invalid = parsed;
     }

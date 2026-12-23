@@ -57,7 +57,9 @@ describeEscapeCategory('memory bombs', [
   {
     name: 'many output records',
     expect: 'MAPPING_MEMORY',
-    limits,
+    // Filling 32 MB with records takes about 4 s of CPU, close to the default budget on a loaded
+    // runner; a larger budget keeps memory, not time, the limit this case reaches.
+    limits: { cpuMillis: 20_000 },
     source: mapping(`    const out = ctx.newDoc();
     for (let i = 0; ; i++) out.add('lines').add('line', { n: String(i), item: 'ITEM-' + i });`),
   },

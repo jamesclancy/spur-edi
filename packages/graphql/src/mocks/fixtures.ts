@@ -11,7 +11,7 @@ export const FIXTURE_IDS = {
   tenant: [id('a1', 1), id('a1', 2)],
   user: [id('a2', 1), id('a2', 2)],
   partner: [id('b1', 1), id('b1', 2), id('b1', 3), id('b1', 4)],
-  partnerGroup: [id('b2', 1)],
+  partnerGroup: [id('b2', 1), id('b2', 2)],
   envelopeProfile: [id('b3', 1)],
   channel: [id('c1', 1), id('c1', 2), id('c1', 3), id('c1', 4)],
   route: [id('d1', 1)],
@@ -129,6 +129,13 @@ function acmeData(): TenantData {
         code: 'RETAIL',
         name: 'Retail buyers',
         memberIds: [globex, initech],
+      },
+      // CR-024: a group with no members, which only Query.partnerGroups can find.
+      {
+        id: I.partnerGroup[1],
+        code: 'PROSPECTS',
+        name: 'Prospects',
+        memberIds: [],
       },
     ],
     envelopeProfiles: [

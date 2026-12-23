@@ -146,11 +146,6 @@ export function bootstrapSource(nowMs: number, seed: readonly number[]): string 
     return (t >>> 0) / 4294967296;
   }
   Object.defineProperty(Math, 'random', { value: random, writable: true, configurable: true });
-  // Slots the host writes to: non-configurable data properties, so no script can turn them into
-  // setters that would run while the host writes.
-  for (const slot of ['__spurInput', '__spurError']) {
-    Object.defineProperty(globalThis, slot, { value: undefined, writable: true, configurable: false, enumerable: false });
-  }
   // Describes a thrown value as JSON inside the sandbox: its getters and traps run here, under
   // the script's limits, never in the host.
   // A getter that recurses until QuickJS's stack check fires is a stack breach (Q-235), even
@@ -176,8 +171,9 @@ export function bootstrapSource(nowMs: number, seed: readonly number[]): string 
 }
 
 /**
- * Captures the prelude's entry and defines `__spurInvoke`, the one function the host calls, as a
- * non-writable global, so the mapping bundle cannot replace it or the bridge (`__spurHost`). It
+ * Captures the prelude's entry and defines `__spurInvoke`, the one function the host calls. The
+ * worker takes its handle before the bundle runs; the `configurable: false` definitions here do not
+ * stop a bundle from redefining these globals in QuickJS, so they are not relied on (README). It
  * returns a plain `{ kind, payload }` object: `result` with the prelude's JSON, or `thrown` with
  * the uncaught error's name, message, stack and `code`.
  */

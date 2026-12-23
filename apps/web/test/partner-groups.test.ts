@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConfigPartnerGroupsQuery } from '../src/gql/graphql';
 import { loadPartnerGroups } from '../src/server/partner-groups';
@@ -5,51 +8,69 @@ import { loadPartnerGroups } from '../src/server/partner-groups';
 const serverQuery = vi.fn();
 vi.mock('../src/server/graphql', () => ({ serverQuery: (...a: unknown[]) => serverQuery(...a) }));
 
-const retail = { id: 'g2', code: 'RETAIL', name: 'Retail' };
-const alpha = { id: 'g1', code: 'ALPHA', name: 'Alpha' };
+type Node = ConfigPartnerGroupsQuery['partnerGroups']['edges'][number]['node'];
 
-const page = (
-  nodes: ConfigPartnerGroupsQuery['partners']['edges'][number]['node'][],
-  endCursor: string | null,
-  hasNextPage: boolean,
-): ConfigPartnerGroupsQuery => ({
-  partners: { pageInfo: { hasNextPage, endCursor }, edges: nodes.map((node) => ({ node })) },
+const globex = { id: 'p1', code: 'GLOBEX', name: 'Globex' };
+const initech = { id: 'p2', code: 'INITECH', name: 'Initech' };
+
+const page = (nodes: Node[], endCursor: string | null, hasNextPage: boolean) => ({
+  partnerGroups: { pageInfo: { hasNextPage, endCursor }, edges: nodes.map((node) => ({ node })) },
 });
 
-describe('REQ-API-007 CR-024 partner groups from partners', () => {
+describe('WP-530 REQ-API-007 partner groups from partnerGroups', () => {
   beforeEach(() => serverQuery.mockReset());
 
-  it('REQ-API-007 derives members from every page of partners without selecting members', async () => {
+  it('WP-530 AC4 REQ-API-007 reads every page of partnerGroups, empty groups included', async () => {
     serverQuery
       .mockResolvedValueOnce(
         page(
           [
-            { id: 'p1', code: 'GLOBEX', name: 'Globex', groups: [retail] },
-            { id: 'p2', code: 'INITECH', name: 'Initech', groups: [retail, alpha] },
+            { id: 'g1', code: 'ALPHA', name: 'Alpha', members: [] },
+            { id: 'g2', code: 'RETAIL', name: 'Retail', members: [globex, initech] },
           ],
           'c2',
           true,
         ),
       )
       .mockResolvedValueOnce(
-        page([{ id: 'p3', code: 'UMBRELLA', name: 'Umbrella', groups: [alpha] }], 'c3', false),
+        page([{ id: 'g3', code: 'ZULU', name: 'Zulu', members: [initech] }], 'c3', false),
       );
-    const { groups, allPartners } = await loadPartnerGroups('acme');
+    const groups = await loadPartnerGroups('acme');
     expect(serverQuery.mock.calls.map((c) => c[1])).toEqual([
       { after: undefined },
       { after: 'c2' },
     ]);
     expect(serverQuery.mock.calls[0]?.[2]).toEqual({ tenant: 'acme' });
     expect(groups).toEqual([
-      { ...alpha, memberIds: ['p2', 'p3'] },
-      { ...retail, memberIds: ['p1', 'p2'] },
+      { id: 'g1', code: 'ALPHA', name: 'Alpha', members: [], memberIds: [] },
+      {
+        id: 'g2',
+        code: 'RETAIL',
+        name: 'Retail',
+        members: [globex, initech],
+        memberIds: ['p1', 'p2'],
+      },
+      { id: 'g3', code: 'ZULU', name: 'Zulu', members: [initech], memberIds: ['p2'] },
     ]);
-    expect(allPartners.map((p) => p.code)).toEqual(['GLOBEX', 'INITECH', 'UMBRELLA']);
   });
 
-  it('REQ-API-007 stops when a page reports more without a new cursor', async () => {
+  it('WP-530 REQ-API-007 stops when a page reports more without a new cursor', async () => {
     serverQuery.mockResolvedValue(page([], null, true));
-    await expect(loadPartnerGroups('acme')).resolves.toEqual({ groups: [], allPartners: [] });
+    await expect(loadPartnerGroups('acme')).resolves.toEqual([]);
     expect(serverQuery).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('WP-530 AC7 the interim limits are gone', () => {
+  it('WP-530 AC7 no change request marker for the partner group list remains in apps/web', () => {
+    const marker = ['CR', '024'].join('-');
+    const root = fileURLToPath(new URL('..', import.meta.url));
+    const files = ['src', 'test', 'e2e'].flatMap((dir) =>
+      readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' })
+        .filter((f) => /\.(ts|tsx)$/.test(f) && !f.startsWith('gql'))
+        .map((f) => join(root, dir, f)),
+    );
+    expect(files.length).toBeGreaterThan(50);
+    expect(files.filter((f) => readFileSync(f, 'utf8').includes(marker))).toEqual([]);
   });
 });

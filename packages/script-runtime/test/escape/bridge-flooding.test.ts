@@ -1,5 +1,7 @@
+import { SpurError } from '@spur/domain';
 import { mapping, scriptInput } from '@spur/ports/contract';
 import { describe, expect, it } from 'vitest';
+import { createQuickJsRuntime, HOST_READ_TIMEOUT_MILLIS } from '../../src/index.ts';
 import { MAX_LOG_ENTRIES } from '../../src/sandbox/bridge.ts';
 import { WALL_CLOCK_ALLOWANCE_MILLIS } from '../../src/sandbox/runtime.ts';
 import {
@@ -89,53 +91,65 @@ describeEscapeCategory('bridge flooding', [
 ]);
 
 describe('REQ-SCR-015 escape suite: a host read that never settles', () => {
-  // WP-529 review follow-up. Time spent awaiting a host read is charged to neither the CPU budget
-  // nor the wall-clock deadline, so a store call that never settles holds run() (and close(),
-  // which waits for the run) for as long as it hangs. SPEC-Q-248 asks whether the runtime should
-  // bound host reads; until it is decided, this test records the behaviour, and that the session
-  // recovers once the read settles.
-  it('REQ-SCR-003 SPEC-Q-248 run() waits for a hanging state read past the deadline, then recovers', async () => {
-    const harness = configuredHarness();
-    const session = await harness.runtime.open(ESCAPE_LIMITS);
-    try {
-      let release: () => void = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const { host } = guardedHost(
-        {},
-        {
-          state: {
-            get: async () => {
-              await gate;
-              return null;
-            },
-          },
-        },
-      );
-      const bundle = await harness.compile(
-        mapping(`    const out = ctx.newDoc();
+  // WP-529 review follow-up, Q-248 (decided 2026-12-23, option 3). Time spent awaiting a host read
+  // is charged to neither the CPU budget nor the wall-clock deadline, so a slow store does not
+  // time out the mapping; but one read pending past `hostReadTimeoutMillis` makes run() reject
+  // with INTERNAL (retryable), the blocked worker is replaced, and the session carries on.
+  const READ_TIMEOUT_MS = 3_000;
+  const harness = () => ({
+    ...configuredHarness(),
+    runtime: createQuickJsRuntime({ hostReadTimeoutMillis: READ_TIMEOUT_MS }),
+  });
+  const readsState = mapping(`    const out = ctx.newDoc();
     out.add('h', { v: String(ctx.state.get('ns', 'k')) });
-    return out;`),
+    return out;`);
+  const stateHost = (get: () => Promise<null>) => guardedHost({}, { state: { get } }).host;
+
+  it('REQ-SCR-003 SPEC-Q-248 a read slower than the deadline but under the bound still maps', async () => {
+    const h = harness();
+    const session = await h.runtime.open(ESCAPE_LIMITS);
+    try {
+      const slowMs = ESCAPE_LIMITS.cpuMillis + WALL_CLOCK_ALLOWANCE_MILLIS + 500;
+      const host = stateHost(
+        () => new Promise((resolve) => setTimeout(() => resolve(null), slowMs)),
       );
-      const running = session.run(bundle, scriptInput(), host);
-      const waitMs = ESCAPE_LIMITS.cpuMillis + WALL_CLOCK_ALLOWANCE_MILLIS + 500;
-      const first = await Promise.race([
-        running.then(() => 'settled'),
-        new Promise((resolve) => setTimeout(() => resolve('pending'), waitMs)),
-      ]);
-      expect(first).toBe('pending');
-      release();
-      const result = await running;
+      const result = await session.run(await h.compile(readsState), scriptInput(), host);
       expect(result.outcome).toEqual({ kind: 'ok' });
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('REQ-SCR-003 SPEC-Q-248 a read that never settles rejects with INTERNAL, then the session recovers', async () => {
+    const h = harness();
+    const session = await h.runtime.open(ESCAPE_LIMITS);
+    try {
+      const host = stateHost(() => new Promise<null>(() => {}));
+      const started = performance.now();
+      const error = await session.run(await h.compile(readsState), scriptInput(), host).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      const ms = performance.now() - started;
+      expect(error).toBeInstanceOf(SpurError);
+      expect(error).toMatchObject({ code: 'INTERNAL', retryable: true });
+      expect((error as Error).message).toMatch(/pending longer than 3000 ms/);
+      expect(ms).toBeGreaterThanOrEqual(READ_TIMEOUT_MS);
+      expect(ms).toBeLessThan(READ_TIMEOUT_MS + 5_000);
       const next = await session.run(
-        await harness.compile(NORMAL_MAPPING),
+        await h.compile(NORMAL_MAPPING),
         scriptInput(),
         guardedHost().host,
       );
       expect(next.outcome).toEqual({ kind: 'ok' });
     } finally {
+      // close() does not wait for the read that never settled.
       await session.close();
     }
+  });
+
+  it('Q-248 the read bound defaults to 10 s and must be a positive integer', () => {
+    expect(HOST_READ_TIMEOUT_MILLIS).toBe(10_000);
+    expect(() => createQuickJsRuntime({ hostReadTimeoutMillis: 0 })).toThrow(SpurError);
   });
 });
