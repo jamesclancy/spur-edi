@@ -1,4 +1,5 @@
 import * as fc from 'fast-check';
+import iconv from 'iconv-lite';
 import { describe, expect, it } from 'vitest';
 import {
   CodecRegistry,
@@ -760,5 +761,95 @@ describe('XML codec (WP-107)', () => {
       }),
       { numRuns: 1000 },
     );
+  });
+});
+
+describe('WP-119 plain UTF-16 input without a byte order mark is big-endian (SPEC-Q-210)', () => {
+  const be = (text: string) => Uint8Array.from(iconv.encode(text, 'utf-16be'));
+  const le = (text: string) => Uint8Array.from(iconv.encode(text, 'utf-16le'));
+  const declaring = (encoding: string, extra = '') =>
+    ORDER.replace('encoding="UTF-8"?>', `encoding="${encoding}"?>${extra}`);
+  // U+4E00 is 4E 00 in big-endian, which looks like little-endian ASCII to iconv-lite's guess.
+  const CJK_COMMENT = `<!--${'一'.repeat(80)}-->`;
+  const DOC = declaring('UTF-16', CJK_COMMENT);
+
+  it('WP-119 AC2 REQ-GRM-009 a BOM-less big-endian document declaring UTF-16 parses', () => {
+    const parsed = parse(be(declaring('UTF-16')));
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.tree).toEqual(ORDER_TREE);
+  });
+
+  it('WP-119 AC2 REQ-GRM-009 a document whose first characters make iconv-lite guess LE parses as BE', () => {
+    // Regression: the decoder was iconv-lite's plain utf-16, which read this document as LE.
+    expect(iconv.decode(Buffer.from(be(DOC)), 'utf-16')).not.toBe(DOC);
+    const parsed = parse(be(DOC));
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.tree).toEqual(ORDER_TREE);
+  });
+
+  it('WP-119 AC2 REQ-GRM-009 BOM-less little-endian declaring UTF-16 gives parse errors, never read as LE', () => {
+    for (const text of [declaring('UTF-16'), DOC]) {
+      const parsed = parse(le(text));
+      expect(parsed.issues.length).toBeGreaterThan(0);
+      expect(parsed.issues.some((i) => i.severity === 'error')).toBe(true);
+      expect(parsed.tree).not.toEqual(ORDER_TREE);
+    }
+  });
+
+  it('WP-119 AC2 REQ-GRM-004 byte offsets count two bytes a unit in big-endian input', () => {
+    const tokenizer = tokenizeXml(be(DOC), xmlDoc);
+    expect(tokenizer.issues).toEqual([]);
+    expect(tokenizer.records[0]?.offset).toBe(2 * DOC.indexOf('<acme:Header'));
+  });
+
+  it.each([
+    ['UTF-16', DOC],
+    ['UTF-16LE', declaring('UTF-16LE', CJK_COMMENT)],
+    ['UTF-16BE', declaring('UTF-16BE', CJK_COMMENT)],
+  ])(
+    'WP-119 AC3 REQ-GRM-009 a BOM in either order decides the order of a %s document',
+    (_, text) => {
+      for (const input of [be(`\uFEFF${text}`), le(`\uFEFF${text}`)]) {
+        const parsed = parse(input);
+        expect(parsed.issues).toEqual([]);
+        expect(parsed.tree).toEqual(ORDER_TREE);
+      }
+    },
+  );
+
+  it('WP-119 AC3 REQ-GRM-009 UTF-16LE and UTF-16BE documents read without a BOM, as before', () => {
+    const lePlain = parse(le(declaring('UTF-16LE', CJK_COMMENT)));
+    expect(lePlain.issues).toEqual([]);
+    expect(lePlain.tree).toEqual(ORDER_TREE);
+    const bePlain = parse(be(declaring('UTF-16BE', CJK_COMMENT)));
+    expect(bePlain.issues).toEqual([]);
+    expect(bePlain.tree).toEqual(ORDER_TREE);
+  });
+
+  it('WP-119 AC3 REQ-GRM-009 written UTF-16 output still reads back through its BOM', () => {
+    const grammar = xmlGrammar((doc) => ({ ...doc, syntax: { ...doc.syntax, charset: 'UTF-16' } }));
+    const written = write(ORDER_TREE, grammar);
+    expect(written.issues).toEqual([]);
+    expect(parse(written.bytes, grammar).tree).toEqual(ORDER_TREE);
+  });
+
+  it('WP-119 AC4 REQ-GRM-005 the tree is the same whatever the chunk size, split units and pairs included', () => {
+    const lines = Array.from(
+      { length: 300 },
+      (_, i) =>
+        `<acme:Line number="${i + 1}"><acme:Item>${'😀'.repeat((i % 3) + 1)}一-${i}</acme:Item><acme:Quantity>${i}</acme:Quantity></acme:Line>`,
+    ).join('\n');
+    const text = `<?xml version="1.0" encoding="UTF-16"?>${CJK_COMMENT}\n<acme:Order xmlns:acme="${NS}">\n<acme:Header id="PO-9"><acme:Date>2026-12-21</acme:Date></acme:Header>\n${lines}\n</acme:Order>\n`;
+    const input = be(text);
+    const whole = tokenizeXml(input, xmlDoc);
+    expect(whole.issues).toEqual([]);
+    expect(whole.records).toHaveLength(301);
+    expect(whole.records[2]?.fields).toEqual(expect.objectContaining({ 'acme:Item': '😀😀一-1' }));
+    // 1 and 3 split code units; 2 and 6 split surrogate pairs between their two units.
+    for (const size of [1, 2, 3, 5, 6, 511, 513, 4096]) {
+      const chunked = tokenizeXml(input, xmlDoc, size);
+      expect(chunked.issues).toEqual([]);
+      expect(chunked.records).toEqual(whole.records);
+    }
   });
 });

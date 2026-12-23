@@ -1,13 +1,8 @@
 // Incremental line reading for fixed-width input (REQ-GRM-005): lines are cut from the bytes one at
 // a time, so no decoded copy of the whole file is held. LF and CRLF both end a line.
 import { SpurError } from '@spur/domain';
-import {
-  type Charset,
-  decode,
-  detectBom,
-  encodeOrThrow,
-  resolveCharset,
-} from '../../charset/index.ts';
+import { readingCharset } from '../../charset/byte-order.ts';
+import { type Charset, decode, detectBom, encodeOrThrow } from '../../charset/index.ts';
 
 /** One line of the input, without its line ending. */
 export interface Line {
@@ -30,16 +25,6 @@ const startsWith = (bytes: Uint8Array, at: number, pattern: Uint8Array): boolean
 };
 
 /**
- * Plain UTF-16 without a byte order mark is read as big-endian (RFC 2781 section 4.3), the same
- * order for splitting lines and for decoding each one, so no line's byte order is guessed.
- * SPEC-Q-210: the conservative reading; our writer always puts a BOM in front of UTF-16.
- */
-function byteOrdered(charset: Charset): Charset {
-  const name = charset.encoding.toLowerCase().replace(/[^a-z0-9]/g, '');
-  return name === 'utf16' ? { ...charset, encoding: 'utf-16be' } : charset;
-}
-
-/**
  * One character the reader looks for, without the byte order mark that some encodings (iconv-lite's
  * `utf-16`) put in front of every encoded string: it would never match inside the input.
  */
@@ -55,7 +40,9 @@ function own(char: string, cs: Charset): Uint8Array {
  */
 export function* readLines(input: Uint8Array, charset: Charset): Generator<Line> {
   const bom = detectBom(input);
-  const cs = bom === undefined ? byteOrdered(charset) : resolveCharset(bom.bom);
+  // SPEC-Q-210: plain UTF-16 without a BOM is big-endian, the same order for splitting lines and
+  // for decoding each one, so no line's byte order is guessed (specs/questions/Q-210.md).
+  const cs = readingCharset(charset, bom);
   const lf = own('\n', cs);
   const cr = own('\r', cs);
   // Lines are decoded one by one; a space in front keeps `decode` from reading a line that
