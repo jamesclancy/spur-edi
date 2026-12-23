@@ -1,0 +1,44 @@
+# Script benchmark on arm64 (WP-207 AC8, AC11; Gate G2 evidence for REQ-SCR-014 and D-05).
+# Run by hand: pick the ref to measure (for example main). The job runs `pnpm bench:scripts`
+# with default settings on a GitHub-hosted arm64 Linux runner and uploads docs/benchmarks/ as an
+# artifact; a person reviews scripts.md and commits it. Nothing is pushed from here.
+name: script-bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or SHA to benchmark
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: script-bench-${{ inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bench:
+    name: script benchmark (arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Runner
+        run: uname -m && nproc && free -m
+      - run: pnpm bench:scripts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: script-bench-arm64
+          path: docs/benchmarks/
+          if-no-files-found: error
