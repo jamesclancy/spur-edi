@@ -58,16 +58,13 @@ describe('REQ-ARC-002 createAdapters', () => {
     expect(() => createAdapters('cloud' as 'memory', {})).toThrow(/SPUR_RUNTIME must be/);
   });
 
-  it('REQ-ARC-002 local and aws throw SpurError naming each missing adapter', () => {
+  it('REQ-ARC-002 local points to the adapters-aws entry and aws names what is missing', () => {
     expect(() => createAdapters('local', {})).toThrow(
       expect.objectContaining({
         code: 'CONFIG_INVALID',
-        message: expect.stringMatching(
-          /TrackingStore on DynamoDB Local.*SearchIndex for the OpenSearch container.*WP-313/,
-        ),
+        message: expect.stringMatching(/createLocalStackAdapters from @spur\/adapters-aws/),
       }),
     );
-    expect(() => createAdapters('local', {})).not.toThrow(/ScriptRuntime/);
     expect(() => createAdapters('aws', {})).toThrow(/WP-604/);
   });
 

@@ -2,7 +2,6 @@ import { SpurError } from '@spur/domain';
 import type { AdapterSet, Runtime } from '@spur/ports';
 import { createQuickJsRuntime } from '@spur/script-runtime';
 import { z } from 'zod';
-import { FolderBlobStore } from './blob-folder.ts';
 import { MemoryBlobStore } from './blob-memory.ts';
 import { SystemClock } from './clock.ts';
 import { MemoryConfigSnapshots } from './config-memory.ts';
@@ -11,7 +10,7 @@ import { MemoryMailer } from './mail-memory.ts';
 import { MemoryJobQueue } from './queue-memory.ts';
 import { MemoryScheduleStore } from './schedule.ts';
 import { MemorySearchIndex } from './search-memory.ts';
-import { EnvFileSecretStore, MemorySecretStore } from './secrets.ts';
+import { MemorySecretStore } from './secrets.ts';
 import { StaticTokenVerifier, staticTokensSchema } from './token-static.ts';
 import { createMemoryTrackingStore } from './tracking-memory.ts';
 
@@ -58,17 +57,16 @@ export function parseAdapterEnv(env: Record<string, string | undefined>): Adapte
 
 const MISSING: Record<Exclude<Runtime, 'memory'>, string[]> = {
   local: [
-    'TrackingStore on DynamoDB Local (adapters-aws, wiring with WP-313)',
-    'SearchIndex for the OpenSearch container (OpenSearchIndex in adapters-aws, not wired here)',
-    'BlobStore and JobQueue for the local S3 and SQS containers (WP-313)',
+    'S3, SQS, DynamoDB and OpenSearch need the AWS SDK, so build this set with createLocalStackAdapters from @spur/adapters-aws',
   ],
   aws: ['every AWS adapter (WP-604)'],
 };
 
 /**
  * Builds the adapter set for `runtime` (REQ-ARC-002). `memory` is complete; its `scripts` port is
- * the QuickJS sandbox (WP-202). `local` and `aws` throw SpurError naming each missing adapter until the work
- * packages that add them land.
+ * the QuickJS sandbox (WP-202). `local` always throws and points to `createLocalStackAdapters` in
+ * `@spur/adapters-aws` (WP-313): its adapters need the AWS SDK, which this package may not import.
+ * `aws` throws until WP-604.
  */
 export function createAdapters(
   runtime: Runtime,
@@ -91,11 +89,6 @@ export function createAdapters(
     pollIntervalMs: config.SPUR_QUEUE_POLL_MS,
   });
   if (parsedRuntime.data !== 'memory') {
-    if (parsedRuntime.data === 'local') {
-      // Built to prove they work with this environment; the set is incomplete without the rest.
-      new FolderBlobStore({ root: config.SPUR_BLOB_DIR, clock });
-      new EnvFileSecretStore({ path: config.SPUR_SECRETS_FILE, logger });
-    }
     const missing = MISSING[parsedRuntime.data];
     throw new SpurError(
       'CONFIG_INVALID',
