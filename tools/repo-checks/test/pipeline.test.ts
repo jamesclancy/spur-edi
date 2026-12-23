@@ -83,7 +83,7 @@ describe('CI workflow', () => {
 
   it.each([
     ['pull_request:', 'on: pull_request trigger'],
-    ['shard: [codecs, rest]', 'both verify shards'],
+    ['shard: [codecs, scripts, tests, rest]', 'all four verify shards'],
     ['pnpm run verify:shard', 'the verify shard script'],
     ['google/osv-scanner-action', 'osv-scanner'],
     ['pnpm exec commitlint --from', 'commitlint over PR commits'],
