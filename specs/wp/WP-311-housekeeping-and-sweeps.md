@@ -11,7 +11,7 @@ A housekeeping job runs every 15 minutes and repairs what crashes leave behind. 
 - Q-257 (decided 2026-12-23): jobs are sent before the parent's flip, so the stuck-lease sweep covers lost sends. The daily check logs counts and deletes nothing; retention is enforced by S3 lifecycle, DynamoDB TTL and the index lifecycle policy.
 
 ## Deliverables
-- `sweepExpiredLeases(now)`: pages the 16 GSI3 shards, moves each expired item `processing -> queued` with its version, and re-sends one job per item at its stage, batched; idempotent across overlapping runs.
+- `sweepExpiredLeases(now)`: pages the 16 GSI3 shards, moves each expired item `processing -> queued` with its version, and re-sends one job per item at its stage, batched; idempotent across overlapping runs. For a chunk artifact (Q-259) the job is rebuilt with `chunkJobFor` (WP-302), so its `chunk` field is kept.
 - `runHousekeeping(kind)`: `every15m` (expired leases, which also covers lost sends, and overdue acknowledgements) and `daily` (retention counts, logged only); structured logs with counts.
 - `apps/worker/src/lambda/housekeeping.ts` and two schedules in the local runner's scheduler.
 
@@ -20,6 +20,7 @@ A housekeeping job runs every 15 minutes and repairs what crashes leave behind. 
 - [ ] AC2 An item whose lease has not expired is left alone; two overlapping sweeps re-send each expired item once (REQ-ENG-003).
 - [ ] AC3 The 15-minute job runs the overdue sweep and marks due items `overdue` (section 18 minimum "overdue acks", REQ-ACK-004).
 - [ ] AC4 A process job crashed after sending its children's jobs and before its flip is found by the stuck-lease sweep once its lease expires. It is re-run to `ok`, and its children are processed once (section 18 minimum "lost sends", REQ-ENG-005, Q-257).
+- [ ] AC4a A chunk job killed after taking its lease is re-sent with the same `chunk`, and only that chunk runs again (Q-259).
 - [ ] AC5 The daily job runs and logs its counts without deleting anything (Q-257, REQ-BLOB-003).
 
 ## Test plan

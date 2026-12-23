@@ -21,7 +21,7 @@ This package also defines the `.cdx` format: a writer the process job fills duri
   - inbound leg lookup by channel id (first match by `seq`), editype from the leg or `sniffEditype`; no leg or no editype is `CONFIG_INVALID` on the file;
   - grammar choice from the leg's message type, or from the envelope's message type for EDI;
   - EDI: envelope scan, then one tokenize and tree build per document byte range (Q-218), with the Q-249 split rule; non-EDI: the whole file, or the chunk's range, as one document unless the grammar splits it;
-  - the `chunk` field of the job, when present, limits the step to the documents inside that byte range, and the chunk object is numbered by the chunk index; without it, the file is chunk 0;
+  - the `chunk` field of the job, when present, limits the step to the documents inside that byte range, and the chunk object is numbered by the chunk index; without it, the file is chunk 0. A chunk job names the chunk's own child `file` artifact (Q-259, WP-302): `<fileArtifactId>` in the chunk object's key is the root file's id, envelope data comes from the root file's bytes, and the documents are children of the chunk artifact;
   - partner resolution: EDIFACT UNB sender and recipient with qualifiers, X12 ISA05/06 and ISA07/08, then GS02/03, looked up in the snapshot's partner identifiers; unknown identifiers follow the leg's `unknownPartnerPolicy` (`error` gives `PARTNER_UNKNOWN`, `accept` leaves the partner unset); non-EDI uses the leg's fixed partners;
   - document artifacts with `blob` (file key, offset, length), `tree` (chunk key, offset, length), editype, message type, partners, control reference (UNH 0062, ST02), test flag from the envelope;
   - errors: `PARSE_SYNTAX`, `PARSE_STRUCTURE`, `FIELD_INVALID`, `ENVELOPE_INVALID` with issue locations in `error.details`; details over 4 KB go to S3 with a pointer (REQ-TRK-004);
@@ -34,7 +34,7 @@ This package also defines the `.cdx` format: a writer the process job fills duri
 - [ ] AC3 A document's tree is read back with one ranged GET through `readCdxRecord`, and equals the tree `parseDocument` builds for the same bytes (REQ-BLOB-005).
 - [ ] AC4 The `.cdx` object starts with an index header of record offsets; each record decompresses alone; the writer refuses a 501st record and a body that would pass 16 MB (REQ-BLOB-004, REQ-BLOB-005).
 - [ ] AC5 A file whose total node count is over `MAX_TREE_NODES` but whose every document is under it parses; a single document over the cap fails that document only (Q-218, Q-191).
-- [ ] AC6 A job with `chunk { index: 1, offset, length }` creates only the documents in that range and writes `<fileArtifactId>/1.cdx` (REQ-ENG-008).
+- [ ] AC6 A job with `chunk { index: 1, offset, length }` creates only the documents in that range, as children of the chunk artifact the job names, and writes `<fileArtifactId>/1.cdx` under the root file's id. The three chunk jobs of one file together give every document exactly once (REQ-ENG-008, Q-259).
 - [ ] AC7 Sender and receiver resolve from UNB and from ISA then GS identifiers; an unknown identifier gives `PARTNER_UNKNOWN` under policy `error` and an unset partner under `accept`; CSV input takes the leg's fixed partners (REQ-PRT-001, REQ-PRT-002).
 - [ ] AC8 A syntax error, a structure error and an invalid field each give the document `error` with the matching code and an issue path; a broken envelope gives the file `error` with `ENVELOPE_INVALID` (REQ-GRM-004).
 - [ ] AC9 A leg with editype absent sniffs EDIFACT, X12, XML and JSON correctly (section 8 stage 2).
