@@ -1,10 +1,11 @@
-import type { PresignPutMetaLike, Role } from '@spur/domain';
+import type { Editype, PresignPutMetaLike, Role } from '@spur/domain';
 import DataLoader from 'dataloader';
 import type { AuditEntry } from '../audit.ts';
 import type {
   ApiKeyRec,
   AuditEventRec,
   ChannelRec,
+  CodeListEntryRec,
   CodeListRec,
   ConfigBundleRec,
   ConfigDiffRec,
@@ -23,6 +24,7 @@ import type {
   TenantRec,
   UserRec,
 } from '../records.ts';
+import type { UserErrorShape } from '../schema/common.ts';
 import type { ScriptErrorShape, ValidationIssueShape } from '../schema/issues.ts';
 
 // Batch methods return one entry per id, in order, with null for an id that is missing or not
@@ -58,8 +60,40 @@ export interface RulesSource {
   getRules(ids: readonly string[]): Promise<(RuleRec | null)[]>;
 }
 
+/** A source mutation's outcome: the changed record, or user errors (REQ-API-004). */
+export type SourceResult<T> = { ok: T } | { errors: UserErrorShape[] };
+
+/** `saveGrammarDraft` input after Zod validation; `body` is checked by the source. */
+export interface GrammarDraftInput {
+  id?: string;
+  editype: Editype;
+  messageType: string;
+  extendsId?: string;
+  body: Record<string, unknown>;
+}
+
+/** `ParseResult`: a sample parsed with a grammar and its overlays (REQ-GRM-004). */
+export interface ParseResultShape {
+  ok: boolean;
+  documents: number;
+  /** The first document's tree; null when the sample holds none. */
+  tree: unknown;
+  issues: ValidationIssueShape[];
+}
+
+/** Grammars (WP-503): the tenant's grammars plus the shared packs (REQ-GRM-001, REQ-GRM-002). */
 export interface GrammarsSource {
   getGrammars(ids: readonly string[]): Promise<(GrammarRec | null)[]>;
+  list(filter: { editype?: Editype; search?: string }): Promise<GrammarRec[]>;
+  /** Creates or rewrites the tenant's draft; published rows are never edited. */
+  saveDraft(input: GrammarDraftInput, record: RecordAudit): Promise<SourceResult<GrammarRec>>;
+  /**
+   * Publishes a draft with the next version and its checksum, then the tenant's config
+   * snapshot (REQ-ARC-006); null when the grammar is not visible.
+   */
+  publish(id: string, record: RecordAudit): Promise<SourceResult<GrammarRec> | null>;
+  /** Parses a staged sample (key already checked); null when the grammar is not visible. */
+  parseSample(grammarId: string, uploadKey: string): Promise<ParseResultShape | null>;
 }
 
 export interface MappingsSource {
@@ -95,8 +129,38 @@ export interface MappingTestsSource {
   run(mapping: MappingRec, draft: boolean): Promise<MappingTestRun>;
 }
 
+/** `upsertCodeList` input after Zod validation (every entry's values within `columns`). */
+export interface CodeListWrite {
+  id?: string;
+  code: string;
+  name: string;
+  columns: string[];
+  /** Absent keeps the entries; present replaces them all. */
+  entries?: CodeListEntryRec[];
+}
+
+export type CodeListImportMode = 'merge' | 'replace';
+
+/**
+ * Code lists (WP-503, REQ-CL-001). Every change publishes the tenant's config snapshot, which
+ * carries the lists to the workers (REQ-CL-003).
+ */
 export interface CodeListsSource {
   getCodeLists(ids: readonly string[]): Promise<(CodeListRec | null)[]>;
+  list(): Promise<CodeListRec[]>;
+  /**
+   * The entries of each list by key, one (possibly empty) list per id; `search` matches part of
+   * a key or value. One batch for every list of a request (REQ-API-007).
+   */
+  entriesOfLists(listIds: readonly string[], search: string | null): Promise<CodeListEntryRec[][]>;
+  upsert(input: CodeListWrite, record: RecordAudit): Promise<SourceResult<CodeListRec>>;
+  /** Imports a staged CSV (key already checked); null when the list is not visible. */
+  importCsv(
+    listId: string,
+    uploadKey: string,
+    mode: CodeListImportMode,
+    record: RecordAudit,
+  ): Promise<SourceResult<CodeListRec> | null>;
 }
 
 /** Counters over the tracking store (WP-505, REQ-CNT-002, Q-024): every role reads (Q-225). */
@@ -293,6 +357,38 @@ export interface Loaders {
   mapping: DataLoader<string, MappingRec | null>;
   mappingVersion: DataLoader<string, MappingVersionRec | null>;
   run: DataLoader<string, RunRec | null>;
+  /** Entries of a code list matching a search (`CodeList.entries`). */
+  codeListEntries: DataLoader<CodeListEntriesKey, CodeListEntryRec[], string>;
+}
+
+/** A `CodeList.entries` request: the list and its search, if any. */
+export interface CodeListEntriesKey {
+  listId: string;
+  search: string | null;
+}
+
+/** One `entriesOfLists` call per distinct search among the batched keys. */
+async function entriesBatch(
+  codeLists: CodeListsSource,
+  keys: readonly CodeListEntriesKey[],
+): Promise<CodeListEntryRec[][]> {
+  const bySearch = new Map<string | null, number[]>();
+  keys.forEach((k, i) => {
+    bySearch.set(k.search, [...(bySearch.get(k.search) ?? []), i]);
+  });
+  const out: CodeListEntryRec[][] = keys.map(() => []);
+  await Promise.all(
+    [...bySearch].map(async ([search, at]) => {
+      const found = await codeLists.entriesOfLists(
+        at.map((i) => (keys[i] as CodeListEntriesKey).listId),
+        search,
+      );
+      at.forEach((i, n) => {
+        out[i] = found[n] ?? [];
+      });
+    }),
+  );
+  return out;
 }
 
 /** New loaders for one request; never share them between requests. */
@@ -312,6 +408,9 @@ export function createLoaders(sources: Sources): Loaders {
     mapping: new DataLoader((ids) => sources.mappings.getMappings(ids)),
     mappingVersion: new DataLoader((ids) => sources.mappings.getMappingVersions(ids)),
     run: new DataLoader((ids) => sources.runs.getRuns(ids)),
+    codeListEntries: new DataLoader((keys) => entriesBatch(sources.codeLists, keys), {
+      cacheKeyFn: (k) => JSON.stringify([k.listId, k.search]),
+    }),
   };
 }
 

@@ -1,21 +1,21 @@
-import { codeListEntryValuesSchemaFor, newId } from '@spur/domain';
+import { codeListEntryValuesSchemaFor } from '@spur/domain';
 import { z } from 'zod';
 import { builder } from '../builder.ts';
 import type { CodeListEntryRec, CodeListRec } from '../records.ts';
+import type { SourceResult } from '../sources/index.ts';
+import { checkedUploadKey, NOT_AN_UPLOAD_KEY } from '../uploads.ts';
 import {
-  byId,
   codeSchema,
   compact,
   connectionOf,
   done,
   failed,
   idSchema,
-  mustGet,
   nameSchema,
+  notFound,
   page,
   pageArgs,
   payloadOf,
-  upsert,
   validate,
   vocabEnum,
 } from './common.ts';
@@ -40,13 +40,13 @@ const CodeList = builder.objectRef<CodeListRec>('CodeList').implement({
     entries: t.field({
       type: CodeListEntryConnection,
       args: { search: t.arg.string(), ...pageArgs() },
-      resolve: (list, { search, ...args }) => {
-        const s = search?.toLowerCase();
-        const rows = list.entries.filter(
-          (e) => !s || `${e.key} ${JSON.stringify(e.values)}`.toLowerCase().includes(s),
-        );
-        return page(args, rows);
-      },
+      // SPEC-Q-245: the list's matching entries are read whole and paged here; the loader reads
+      // the entries of every list in the request at once (REQ-API-007).
+      resolve: async (list, { search, ...args }, ctx) =>
+        page(
+          args,
+          await ctx.loaders.codeListEntries.load({ listId: list.id, search: search ?? null }),
+        ),
     }),
   }),
 });
@@ -78,7 +78,17 @@ const codeListInputSchema = z
   })
   .superRefine((input, ctx) => {
     const schema = codeListEntryValuesSchemaFor(input.columns);
+    input.columns.forEach((column, i) => {
+      if (input.columns.indexOf(column) !== i) {
+        ctx.addIssue({ code: 'custom', path: ['columns', i], message: 'Duplicate column' });
+      }
+    });
+    const keys = new Set<string>();
     input.entries?.forEach((entry, i) => {
+      if (keys.has(entry.key)) {
+        ctx.addIssue({ code: 'custom', path: ['entries', i, 'key'], message: 'Duplicate key' });
+      }
+      keys.add(entry.key);
       for (const issue of schema.safeParse(entry.values).error?.issues ?? []) {
         ctx.addIssue({
           code: 'custom',
@@ -91,13 +101,16 @@ const codeListInputSchema = z
 
 const CodeListPayload = payloadOf('CodeListPayload', 'codeList', CodeList);
 
+const payload = (result: SourceResult<CodeListRec>) =>
+  'ok' in result ? done('codeList', result.ok) : failed('codeList', result.errors);
+
 builder.queryFields((t) => ({
-  codeLists: t.field({ type: [CodeList], resolve: (_, __, ctx) => ctx.data.codeLists }),
+  codeLists: t.field({ type: [CodeList], resolve: (_, __, ctx) => ctx.sources.codeLists.list() }),
   codeList: t.field({
     type: CodeList,
     nullable: true,
     args: { id: t.arg.id({ required: true }) },
-    resolve: (_, { id }, ctx) => byId(ctx.data.codeLists, id),
+    resolve: async (_, { id }, ctx) => (await ctx.sources.codeLists.getCodeLists([id]))[0] ?? null,
   }),
 }));
 
@@ -106,20 +119,20 @@ builder.mutationFields((t) => ({
     authScopes: { developer: true },
     type: CodeListPayload,
     args: { input: t.arg({ type: CodeListInput, required: true }) },
-    resolve: (_, { input }, ctx) => {
+    resolve: async (_, { input }, ctx) => {
       const v = validate(codeListInputSchema, compact(input), ['input']);
       if (!v.ok) return failed('codeList', v.errors);
       const { id, entries, ...rest } = v.value;
-      const existing = id ? mustGet(ctx.data.codeLists, id, 'CodeList') : null;
-      const list: CodeListRec = {
-        entries: [],
-        ...existing,
-        ...rest,
-        id: existing?.id ?? newId(ctx.clock),
-        updatedAt: ctx.clock.now().toISOString(),
-      };
-      if (entries) list.entries = entries;
-      return done('codeList', upsert(ctx.data.codeLists, list));
+      return payload(
+        await ctx.sources.codeLists.upsert(
+          {
+            ...rest,
+            ...(id ? { id } : {}),
+            ...(entries ? { entries: entries.map((e) => ({ key: e.key, values: e.values })) } : {}),
+          },
+          (entry, tx) => ctx.audit.record(entry, { tx }),
+        ),
+      );
     },
   }),
   importCodeListCsv: t.field({
@@ -130,16 +143,18 @@ builder.mutationFields((t) => ({
       uploadKey: t.arg.string({ required: true }),
       mode: t.arg({ type: ImportModeEnum, required: true }),
     },
-    resolve: (_, { codeListId, uploadKey }, ctx) => {
-      const list = mustGet(ctx.data.codeLists, codeListId, 'CodeList');
-      if (uploadKey.trim() === '') {
+    resolve: async (_, { codeListId, uploadKey, mode }, ctx) => {
+      const key = checkedUploadKey(ctx, uploadKey, 'code_list_csv');
+      if (key === null) {
         return failed('codeList', [
-          { field: ['uploadKey'], code: 'CONFIG_INVALID', message: 'Must not be empty' },
+          { field: ['uploadKey'], code: 'FIELD_INVALID', message: NOT_AN_UPLOAD_KEY },
         ]);
       }
-      // The stub does not read the CSV; the import runs in WP-504.
-      list.updatedAt = ctx.clock.now().toISOString();
-      return done('codeList', list);
+      const result = await ctx.sources.codeLists.importCsv(codeListId, key, mode, (entry, tx) =>
+        ctx.audit.record(entry, { tx }),
+      );
+      if (result === null) throw notFound('CodeList', codeListId);
+      return payload(result);
     },
   }),
 }));

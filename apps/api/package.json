@@ -19,8 +19,11 @@
     "@spur/config-compiler": "workspace:*",
     "@spur/db": "workspace:*",
     "@spur/domain": "workspace:*",
+    "@spur/edi-core": "workspace:*",
+    "@spur/grammar": "workspace:*",
     "@spur/graphql": "workspace:*",
     "@spur/ports": "workspace:*",
+    "@spur/script-runtime": "workspace:*",
     "graphql": "catalog:",
     "graphql-yoga": "catalog:",
     "zod": "catalog:"
