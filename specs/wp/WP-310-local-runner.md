@@ -35,7 +35,7 @@ This is the end of the shortest end-to-end path in P3, and the base the integrat
 - CLI tests in `apps/cli/test/` for argument parsing and exit codes.
 
 ## Out of scope
-- Holdout scenarios and `tools/holdout-runner` (Q-253). Persona flows (WP-408 with the integrator at G4).
+- Holdout scenarios and `tools/holdout-runner` (WP-314). Persona flows (WP-408 with the integrator at G4).
 - AWS deployment (P6).
 
 ## Size

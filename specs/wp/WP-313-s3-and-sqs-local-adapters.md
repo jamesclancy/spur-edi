@@ -38,7 +38,7 @@ This package is independent of the stage packages and can be built at any point 
 
 ## Out of scope
 - Real AWS accounts, IAM and KMS (WP-604). EventBridge Scheduler, Secrets Manager, SES and Cognito adapters (WP-604).
-- Holdout scenarios and `tools/holdout-runner` (see Q-253).
+- Holdout scenarios and `tools/holdout-runner` (WP-314).
 
 ## Size
 About 1,300 lines with tests.
