@@ -1,0 +1,37 @@
+{
+  "name": "@spur/script-bench",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Mapping script benchmark: a seeded 1,000-line ORDERS through the section 10 example, warm session.run p50/p95/max and a per-phase breakdown under a 1,024 MB cap, JSON and Markdown report, Lambda handler (WP-207)",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@spur/edi-core": "workspace:*",
+    "@spur/grammar": "workspace:*",
+    "@spur/grammar-packs": "workspace:*",
+    "@spur/ports": "workspace:*",
+    "@spur/script-runtime": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@spur/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
