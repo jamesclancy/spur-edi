@@ -1022,6 +1022,9 @@ importers:
       '@spur/edi-core':
         specifier: workspace:*
         version: link:../edi-core
+      '@spur/grammar':
+        specifier: workspace:*
+        version: link:../grammar
       '@spur/mapping-sdk':
         specifier: workspace:*
         version: link:../mapping-sdk
@@ -1038,9 +1041,6 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@spur/grammar':
-        specifier: workspace:*
-        version: link:../grammar
       '@spur/tracking':
         specifier: workspace:*
         version: link:../tracking
