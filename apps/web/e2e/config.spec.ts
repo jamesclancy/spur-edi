@@ -49,6 +49,36 @@ test('REQ-WEB-004 partners are created and edited end to end and the list shows 
   await expect(page.getByRole('row')).toHaveCount(2);
 });
 
+test('WP-530 AC4 AC5 a group with no members is saved, listed and opened again', async ({
+  page,
+}) => {
+  await signIn(page, '/t/acme/config/partners');
+  const groups = page.getByRole('region', { name: 'Partner groups' });
+  await expect(groups).toContainText('Prospects (PROSPECTS): 0 members');
+  const code = `EMPTY-${RUN}`;
+  await page.getByRole('button', { name: 'New group' }).click();
+  let dialog = page.getByRole('dialog', { name: 'New group' });
+  await dialog.getByLabel('Code').fill(code);
+  await dialog.getByLabel('Name').fill('E2E empty');
+  await dialog.getByRole('button', { name: 'Save group' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(groups).toContainText(`E2E empty (${code}): 0 members`);
+
+  await page.getByRole('button', { name: `Edit group ${code}` }).click();
+  dialog = page.getByRole('dialog', { name: `Edit group ${code}` });
+  await dialog.getByLabel('Find partners').fill('GLOBEX');
+  await dialog.getByRole('button', { name: 'Add Globex Buyer (GLOBEX)' }).click();
+  await dialog.getByRole('button', { name: 'Save group' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(groups).toContainText(`E2E empty (${code}): 1 members`);
+
+  await page.getByRole('button', { name: `Edit group ${code}` }).click();
+  await dialog.getByLabel('Globex Buyer (GLOBEX)').uncheck();
+  await dialog.getByRole('button', { name: 'Save group' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(groups).toContainText(`E2E empty (${code}): 0 members`);
+});
+
 test('REQ-WEB-009 channels are created from the generated form and edited end to end', async ({
   page,
 }) => {
@@ -121,6 +151,9 @@ for (const scheme of ['light', 'dark'] as const) {
     await axe(page, 'partner form with errors');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'New group' }).click();
+    await expect(
+      page.getByRole('dialog').getByRole('button', { name: /^Add / }).first(),
+    ).toBeVisible();
     await axe(page, 'group form');
     await page.keyboard.press('Escape');
 
