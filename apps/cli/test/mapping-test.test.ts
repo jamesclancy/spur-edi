@@ -156,6 +156,19 @@ describe('WP-205 spur mapping test usage warnings', () => {
     expect(r.stderr).toBe('');
   });
 
+  it('section-14 AC11 a failing case that also has warnings still exits 1', async () => {
+    const dir = copyFixture('orders-usage');
+    const expected = join(dir, 'cases', 'po-7001', 'expected.json');
+    writeFileSync(expected, readFileSync(expected, 'utf8').replace('ITEM-0001', 'ITEM-9999'));
+    const r = await spur('mapping', 'test', dir);
+    expect(r.code).toBe(EXIT_FAILED);
+    expect(r.stdout).toContain('FAIL po-7001');
+    expect(r.stdout).toContain(REQUIRED_LINE);
+    const json = await spur('mapping', 'test', dir, '--json');
+    expect(json.code).toBe(EXIT_FAILED);
+    expect(mappingTestReportSchema.parse(JSON.parse(json.stdout)).warnings).toHaveLength(1);
+  });
+
   it('section-14 AC11 --json keeps only the report, warnings included, on stdout', async () => {
     const r = await spur('mapping', 'test', 'orders-usage', '--json');
     expect(r.code).toBe(EXIT_OK);
@@ -163,7 +176,7 @@ describe('WP-205 spur mapping test usage warnings', () => {
     expect(report.warnings).toEqual([
       {
         code: 'USAGE_REQUIRED_NOT_SET',
-        severity: 'WARNING',
+        severity: 'warning',
         message: 'The output field is marked usage: required, and the mapping never sets it',
         path: 'header',
         fieldAddr: 'orderNumber',

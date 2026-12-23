@@ -132,12 +132,12 @@ export const scriptErrorSchema = z.strictObject({
 export type TestScriptError = z.infer<typeof scriptErrorSchema>;
 
 /**
- * The GraphQL `ValidationIssue` shape of a usage warning (section 14, WP-205 part 2), with the
- * GraphQL `Severity` enum value.
+ * The GraphQL `ValidationIssue` shape of a usage warning (section 14, WP-205 part 2). Severity is
+ * the lower-case WP-004 vocabulary that `packages/graphql` stores and serialises itself.
  */
 export const usageWarningSchema = z.strictObject({
   code: z.string(),
-  severity: z.enum(['ERROR', 'WARNING']),
+  severity: z.enum(['error', 'warning']),
   message: z.string(),
   path: z.string().optional(),
   fieldAddr: z.string().optional(),

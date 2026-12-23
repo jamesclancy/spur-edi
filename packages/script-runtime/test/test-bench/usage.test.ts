@@ -52,14 +52,14 @@ out.set('header', { orderNumber: 'PO-1' });`;
 
 const REQUIRED_WARNING = {
   code: USAGE_REQUIRED_NOT_SET,
-  severity: 'WARNING',
+  severity: 'warning',
   message: 'The output field is marked usage: required, and the mapping never sets it',
   path: 'header',
   fieldAddr: 'orderNumber',
 };
 const notUsed = (path: string, fieldAddr: string) => ({
   code: USAGE_NOT_USED_READ,
-  severity: 'WARNING',
+  severity: 'warning',
   message: 'The input field is marked not-used, and the mapping reads it',
   path,
   fieldAddr,
@@ -270,7 +270,7 @@ describe('WP-205 usage rules (SPEC-Q-244)', () => {
   it('section-14 AC11 warnings sort by code, path and field, without duplicates', () => {
     const w = (code: string, path?: string, fieldAddr?: string) => ({
       code,
-      severity: 'WARNING' as const,
+      severity: 'warning' as const,
       message: 'm',
       ...(path === undefined ? {} : { path }),
       ...(fieldAddr === undefined ? {} : { fieldAddr }),

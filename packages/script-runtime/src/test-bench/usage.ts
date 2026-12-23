@@ -8,10 +8,10 @@ import type { EffectiveGrammar, RecordDef, StructureNode } from '@spur/grammar';
 // warning stands for every case and every repeat. The list is sorted, so a report's JSON is the
 // same on every run (REQ-SCR-009).
 
-/** The GraphQL `ValidationIssue` shape (section 13) of a usage warning. */
+/** The GraphQL `ValidationIssue` shape (section 13) of a usage warning; lower-case severity. */
 export interface UsageWarningData {
   code: string;
-  severity: 'WARNING';
+  severity: 'warning';
   message: string;
   path?: string;
   fieldAddr?: string;
@@ -61,10 +61,11 @@ export class OutputUsage {
 }
 
 /**
- * `usage: required` fields the outputs never set. SPEC-Q-244: a field counts only where its record
- * is produced in some output, or where the record and every group around it are mandatory
- * (`min` of 1 or more, or `usage: required`); a required sub-field counts where its composite is
- * set or itself required. With no output document there is nothing to judge, and no warning.
+ * `usage: required` fields the outputs never set. SPEC-Q-244 (decided): a field counts only where
+ * its record is produced in some output, or where the record and every group around it are
+ * mandatory (`min` of 1 or more, or `usage: required`, both read from the structure node); a
+ * required sub-field counts where its composite is set or itself required. With no output
+ * document there is nothing to judge, and no warning.
  */
 export function requiredNotSet(grammar: EffectiveGrammar, out: OutputUsage): UsageWarningData[] {
   if (out.documents === 0) return [];
@@ -72,7 +73,7 @@ export function requiredNotSet(grammar: EffectiveGrammar, out: OutputUsage): Usa
   const warn = (path: string, fieldAddr: string) =>
     warnings.push({
       code: USAGE_REQUIRED_NOT_SET,
-      severity: 'WARNING',
+      severity: 'warning',
       message: REQUIRED_MESSAGE,
       path,
       fieldAddr,
@@ -134,7 +135,7 @@ export function notUsedRead(
     if (fieldUsage(grammar.records.get(recordId), fieldAddr)) {
       warnings.push({
         code: USAGE_NOT_USED_READ,
-        severity: 'WARNING',
+        severity: 'warning',
         message: NOT_USED_MESSAGE,
         path,
         fieldAddr,
@@ -147,7 +148,7 @@ export function notUsedRead(
 /** The warning that read tracking dropped reads, so not-used warnings may be missing. */
 export const readsIncomplete = (): UsageWarningData => ({
   code: USAGE_READS_INCOMPLETE,
-  severity: 'WARNING',
+  severity: 'warning',
   message: INCOMPLETE_MESSAGE,
 });
 
