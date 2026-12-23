@@ -7,6 +7,10 @@ import { spurTestConfig } from '../../vitest.shared.ts';
 export default mergeConfig(
   spurTestConfig({ coverageThreshold: 80 }),
   defineConfig({
+    // graphql 16 has no "exports" map: Node loads its CommonJS build for Pothos while Vite would
+    // pick the .mjs build for test files. One instance lets tests run the mock API schema in
+    // process without "another realm" errors, as in packages/graphql and apps/api.
+    resolve: { alias: [{ find: /^graphql$/, replacement: 'graphql/index.js' }] },
     test: {
       include: ['test/**/*.test.ts', 'test/**/*.test.tsx'],
       env: { TZ: 'America/New_York' },

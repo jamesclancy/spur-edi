@@ -15,6 +15,7 @@ enum RunTrigger { SCHEDULE EVENT MANUAL RETRY REPROCESS RESEND }
 type Query {
   me: Me!
   partners(filter: PartnerFilter, first: Int, after: String): PartnerConnection!
+  partnerGroups(filter: PartnerGroupFilter, first: Int, after: String): PartnerGroupConnection!   # CR-024
   partner(id: ID!): Partner
   channels(direction: Direction): [Channel!]!
   routes: [Route!]!

@@ -22,7 +22,7 @@ export default async function PartnersPage({ params, searchParams }: Props) {
   const { membership } = await membershipFor(tenant);
   if (!membership) return null; // the tenant layout shows the not-authorized page
   const active = one(query.active);
-  const [page, { groups, allPartners }] = await Promise.all([
+  const [page, groups] = await Promise.all([
     serverQuery(
       ConfigPartnersQuery,
       {
@@ -43,7 +43,6 @@ export default async function PartnersPage({ params, searchParams }: Props) {
       partners={page.partners.edges.map((e) => e.node)}
       pageInfo={page.partners.pageInfo}
       groups={groups}
-      allPartners={allPartners}
       partnerSchema={FORM_SCHEMAS.partner}
       envelopeSchemas={FORM_SCHEMAS.envelope}
     />

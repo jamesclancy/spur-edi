@@ -70,13 +70,12 @@ export const ConfigPartnerQuery = graphql(`
   }
 `);
 
-// CR-024: the schema has no partner group list; groups are collected from the partners they
-// contain, so a group with no members cannot be found (the screen never saves one). REQ-API-007,
-// Q-193: `groups { members }` under a page of 200 costs 29,201, over the 10,000 limit, so members
-// are derived from the partners themselves and the loader pages through all of them (7,801 a page).
+// Every partner group, members or not, 200 a page; the loader reads every page. REQ-API-007,
+// Q-193: `members` is a plain list and counts as 10, so a page costs well under the 10,000 limit
+// (query-cost.test.ts checks it).
 export const ConfigPartnerGroupsQuery = graphql(`
   query ConfigPartnerGroups($after: String) {
-    partners(first: 200, after: $after) {
+    partnerGroups(first: 200, after: $after) {
       pageInfo {
         hasNextPage
         endCursor
@@ -86,11 +85,30 @@ export const ConfigPartnerGroupsQuery = graphql(`
           id
           code
           name
-          groups {
+          members {
             id
             code
             name
           }
+        }
+      }
+    }
+  }
+`);
+
+/** The group dialog's member picker: one page of partners matching a search. */
+export const ConfigMemberPickerQuery = graphql(`
+  query ConfigMemberPicker($search: String, $after: String) {
+    partners(filter: { search: $search }, first: 25, after: $after) {
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+      edges {
+        node {
+          id
+          code
+          name
         }
       }
     }

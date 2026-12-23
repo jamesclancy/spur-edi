@@ -14,9 +14,10 @@ import {
   useCan,
 } from '@spur/ui';
 import Link from 'next/link';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useEffect, useId, useState } from 'react';
 import type { ConfigPartnersQuery, Editype } from '../../gql/graphql';
 import {
+  ConfigMemberPickerQuery,
   DeletePartnerMutation,
   UpsertEnvelopeProfileMutation,
   UpsertPartnerGroupMutation,
@@ -31,19 +32,26 @@ import { useConfigClient } from './use-config-client';
 
 export type PartnerRow = ConfigPartnersQuery['partners']['edges'][number]['node'];
 
+/** A partner as the group dialog lists it. */
+export interface PartnerOption {
+  id: string;
+  code: string;
+  name: string;
+}
+
 export interface PartnerGroupSummary {
   id: string;
   code: string;
   name: string;
+  members: PartnerOption[];
   memberIds: string[];
 }
 
 export interface PartnersScreenProps {
   partners: PartnerRow[];
   pageInfo: { hasNextPage: boolean; endCursor?: string | null };
-  /** Groups and the partners that can be members (the schema has no group list query). */
+  /** Every partner group of the tenant, from `partnerGroups`, members or not. */
   groups: PartnerGroupSummary[];
-  allPartners: { id: string; code: string; name: string }[];
   /** Generated `PartnerInput` and envelope profile schemas per editype (REQ-WEB-009). */
   partnerSchema: JsonSchema;
   envelopeSchemas: Record<string, JsonSchema>;
@@ -195,9 +203,7 @@ export function PartnersScreen(props: PartnersScreenProps) {
           onClose={close}
         />
       )}
-      {dialog?.kind === 'group' && (
-        <GroupDialog group={dialog.group} allPartners={props.allPartners} onClose={close} />
-      )}
+      {dialog?.kind === 'group' && <GroupDialog group={dialog.group} onClose={close} />}
       {dialog?.kind === 'delete' && <DeleteDialog partner={dialog.partner} onClose={close} />}
     </>
   );
@@ -293,17 +299,6 @@ export function PartnerItem(props: PartnerEditorProps & { partner: PartnerRow })
   );
 }
 
-// CR-024: the schema has no partner group list, so groups are found through their members. A
-// group with no members could not be listed or edited again; until a `partnerGroups` query
-// exists, the console never saves one.
-const EMPTY_GROUP_MESSAGE =
-  'A group needs at least one member. A group with no members cannot be listed or edited ' +
-  'again until the API can list partner groups (CR-024).';
-
-const lastMemberMessage = (g: PartnerGroupSummary) =>
-  `${g.name} (${g.code}) would have no members. Add another member to the group before ` +
-  'removing this one: a group with no members cannot be listed or edited again (CR-024).';
-
 /** Group membership of one partner; each changed group is saved with `upsertPartnerGroup`. */
 function MembershipForm({
   partner,
@@ -327,13 +322,6 @@ function MembershipForm({
         : [...g.memberIds, partner.id];
       return [{ g, memberIds }];
     });
-    // CR-024: a group with no members drops out of the group list, so its last member stays.
-    const emptied = changes.filter((c) => c.memberIds.length === 0);
-    if (emptied.length > 0) {
-      setSaved(false);
-      setErrors(emptied.map((c) => lastMemberMessage(c.g)));
-      return;
-    }
     const problems: string[] = [];
     for (const { g, memberIds } of changes) {
       const result = await send(UpsertPartnerGroupMutation, {
@@ -471,33 +459,105 @@ function EnvelopeProfiles({
   );
 }
 
-function GroupDialog({
-  group,
-  allPartners,
-  onClose,
-}: {
-  group?: PartnerGroupSummary;
-  allPartners: { id: string; code: string; name: string }[];
-  onClose(): void;
-}) {
+interface PickerPage {
+  partners: PartnerOption[];
+  endCursor: string | null;
+  hasNextPage: boolean;
+  state: 'loading' | 'ready' | 'failed';
+}
+
+/**
+ * Pages or searches `partners` for the group dialog, 25 at a time, instead of loading
+ * every partner up front. A newer search wins over a slower, older one.
+ */
+function useMemberPicker(search: string) {
+  const { send } = useConfigClient();
+  const [page, setPage] = useState<PickerPage>({
+    partners: [],
+    endCursor: null,
+    hasNextPage: false,
+    state: 'loading',
+  });
+  const term = search.trim() || undefined;
+  useEffect(() => {
+    let current = true;
+    setPage((p) => ({ ...p, state: 'loading' }));
+    const timer = setTimeout(
+      () => {
+        send(ConfigMemberPickerQuery, { search: term }).then(
+          ({ partners }) => {
+            if (!current) return;
+            setPage({
+              partners: partners.edges.map((e) => e.node),
+              endCursor: partners.pageInfo.endCursor ?? null,
+              hasNextPage: partners.pageInfo.hasNextPage,
+              state: 'ready',
+            });
+          },
+          () => current && setPage((p) => ({ ...p, state: 'failed' })),
+        );
+      },
+      term ? 200 : 0,
+    );
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [term, send]);
+  const more = async () => {
+    const after = page.endCursor ?? undefined;
+    setPage((p) => ({ ...p, state: 'loading' }));
+    try {
+      const { partners } = await send(ConfigMemberPickerQuery, { search: term, after });
+      setPage((p) =>
+        p.endCursor !== (after ?? null)
+          ? p
+          : {
+              partners: [...p.partners, ...partners.edges.map((e) => e.node)],
+              endCursor: partners.pageInfo.endCursor ?? null,
+              hasNextPage: partners.pageInfo.hasNextPage,
+              state: 'ready',
+            },
+      );
+    } catch {
+      setPage((p) => ({ ...p, state: 'failed' }));
+    }
+  };
+  return { ...page, more };
+}
+
+const label = (p: PartnerOption) => `${p.name} (${p.code})`;
+
+function GroupDialog({ group, onClose }: { group?: PartnerGroupSummary; onClose(): void }) {
   const id = useId();
   const { send, done } = useConfigClient();
   const [errors, setErrors] = useState<FormUserError[]>([]);
+  // Members stay listed once shown, so unchecking one by mistake can be undone.
+  const [listed, setListed] = useState<PartnerOption[]>(group?.members ?? []);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(group?.memberIds));
+  const [search, setSearch] = useState('');
+  const picker = useMemberPicker(search);
+  const listedIds = new Set(listed.map((p) => p.id));
+  const offered = picker.partners.filter((p) => !listedIds.has(p.id));
+  const add = (p: PartnerOption) => {
+    setListed((l) => (l.some((x) => x.id === p.id) ? l : [...l, p]));
+    setChosen((c) => new Set(c).add(p.id));
+  };
+  const toggle = (partnerId: string) =>
+    setChosen((c) => {
+      const next = new Set(c);
+      if (!next.delete(partnerId)) next.add(partnerId);
+      return next;
+    });
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const memberIds = data.getAll('member').map(String);
-    // CR-024: a group with no members could not be listed again; refuse it here.
-    if (memberIds.length === 0) {
-      setErrors([{ field: ['memberIds'], code: 'CONFIG_INVALID', message: EMPTY_GROUP_MESSAGE }]);
-      return;
-    }
     const result = await send(UpsertPartnerGroupMutation, {
       input: {
         id: group?.id,
         code: String(data.get('code') ?? ''),
         name: String(data.get('name') ?? ''),
-        memberIds,
+        memberIds: listed.filter((p) => chosen.has(p.id)).map((p) => p.id),
       },
     });
     const problems = formErrors(result.upsertPartnerGroup.errors);
@@ -534,6 +594,12 @@ function GroupDialog({
   const inline = new Set(['code', 'name', 'memberIds']);
   const other = errors.filter((e) => !inline.has(String(e.field?.[0])));
   const membersError = errorFor('memberIds');
+  const pickerStatus =
+    picker.state === 'loading'
+      ? 'Loading partners…'
+      : picker.state === 'failed'
+        ? 'Partners could not be loaded.'
+        : `${offered.length === 0 ? 'No' : offered.length} partners to add${picker.hasNextPage ? ', more available' : ''}.`;
   return (
     <ConfigDialog
       title={group ? `Edit group ${group.code}` : 'New group'}
@@ -561,18 +627,56 @@ function GroupDialog({
               {membersError}
             </p>
           )}
-          {allPartners.map((p) => (
+          {listed.length === 0 && <p className="text-fg-muted">No members.</p>}
+          {listed.map((p) => (
             <label key={p.id} className="flex items-center gap-2">
               <input
                 type="checkbox"
                 name="member"
                 value={p.id}
-                defaultChecked={group?.memberIds.includes(p.id)}
+                checked={chosen.has(p.id)}
+                onChange={() => toggle(p.id)}
               />
-              {p.name} ({p.code})
+              {label(p)}
             </label>
           ))}
         </fieldset>
+        <section aria-label="Add members" className="flex flex-col gap-1 text-sm">
+          <label htmlFor={`${id}-find`}>Find partners</label>
+          <input
+            id={`${id}-find`}
+            type="search"
+            className={input}
+            value={search}
+            onChange={(e) => setSearch(e.currentTarget.value)}
+            // Enter searches as typed; it must not save the group.
+            onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
+          />
+          <p role="status" className="text-xs text-fg-muted">
+            {pickerStatus}
+          </p>
+          <ul className="flex max-h-48 flex-col gap-1 overflow-y-auto">
+            {offered.map((p) => (
+              <li key={p.id} className="flex items-center gap-2">
+                <span>{label(p)}</span>
+                <Button variant="ghost" aria-label={`Add ${label(p)}`} onClick={() => add(p)}>
+                  Add
+                </Button>
+              </li>
+            ))}
+          </ul>
+          {picker.hasNextPage && (
+            <div>
+              <Button
+                variant="secondary"
+                disabled={picker.state === 'loading'}
+                onClick={() => void picker.more()}
+              >
+                More partners
+              </Button>
+            </div>
+          )}
+        </section>
         <div>
           <Button type="submit">Save group</Button>
         </div>

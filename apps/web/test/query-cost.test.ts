@@ -28,8 +28,8 @@ const limitErrors = new Map(
 const KNOWN_OVER: Record<string, string> = {};
 
 describe('REQ-API-007 console operations fit the default depth and cost limits', () => {
-  it.each(['ConfigPartners', 'ConfigPartnerGroups'])(
-    'REQ-API-007 Q-179 Q-193 the Partners screen operation %s is within the limits',
+  it.each(['ConfigPartners', 'ConfigPartnerGroups', 'ConfigMemberPicker'])(
+    'REQ-API-007 Q-179 Q-193 WP-530 AC7 the Partners screen operation %s is within the limits',
     (name) => {
       expect(limitErrors.get(name)).toEqual([]);
     },
