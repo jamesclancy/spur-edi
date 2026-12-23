@@ -1,7 +1,7 @@
 # @spur/engine
 
-The pipeline engine (spec section 8). Today it holds the job framework every stage runs in and the
-chunk planner. It depends on ports only: no AWS SDK (REQ-ARC-001).
+The pipeline engine (spec section 8). Today it holds the job framework every stage runs in, the
+chunk planner and the translation rule resolver. It depends on ports only: no AWS SDK (REQ-ARC-001).
 
 ## A stage
 
@@ -95,6 +95,19 @@ The limit is below the queues' `maxReceiveCount` of 5, so the artifact is marked
 `planChunks(bytes, editype)` returns ranges of at most 500 documents and 4 MiB (REQ-ENG-008, Q-218).
 A file within both limits is one chunk covering the file. Otherwise a chunk spans whole documents
 only, and envelope segments outside them belong to no chunk. A document over 4 MiB is a chunk alone.
+
+## Translation rules
+
+Both functions are pure and follow the section 12 scoring table (REQ-PRT-010).
+
+- `resolveTranslation(input, config)` returns the winning rule with its score and every scored
+  candidate, best first. A miss is a result with `errorCode: 'NO_TRANSLATION'`, not an exception. If
+  two rules still tie, the result is `errorCode: 'AMBIGUOUS_TRANSLATION'` and no rule fires (Q-262).
+- `findAmbiguousRules(rules, groups)` returns each pair of rules that can tie, with an example
+  sender and receiver. Pass every active rule and group as they will be after the save. Adding a
+  partner to a group can also create a tie, so check group membership changes too.
+
+Invalid input, including a rule on a group that is not given, throws `CONFIG_INVALID`.
 
 ## Logs and metrics
 
