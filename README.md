@@ -22,7 +22,9 @@ Root scripts:
 
 | Script | What it does |
 | --- | --- |
-| `pnpm verify` | Everything a PR must pass locally: `turbo run typecheck lint test test:contract build`, then `license:check` and `repo:check` |
+| `pnpm verify` | The full check CI runs: `turbo run typecheck lint test test:contract build`, then `license:check` and `repo:check` |
+| `pnpm verify:affected` | The same checks, limited to packages changed since `origin/main` and those that depend on them; run it before opening a PR |
+| `pnpm test:int:affected` | Integration tests (Docker) for the same affected packages |
 | `pnpm typecheck` | `tsc` in every workspace package (Turborepo) |
 | `pnpm lint` | Biome over the whole repository: formatting, lint rules, package boundaries, the `Date.now()` ban |
 | `pnpm format` | Biome formatter, writing changes |
