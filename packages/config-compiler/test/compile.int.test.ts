@@ -25,6 +25,7 @@ import {
   route,
   routeInbound,
   routeOutbound,
+  tenant,
   translationRule,
 } from '@spur/db/schema';
 import { findSecretKeys } from '@spur/domain';
@@ -760,5 +761,37 @@ describe('WP-012 publishTenantConfig serializes compile and publish per tenant',
     expect(latest.checksum).toBe(fresh.checksum);
     expect((await snapshotRow('acme', before + 2))?.checksum).toBe(fresh.checksum);
     expect((await snapshotRow('acme', before + 1))?.version).toBe(before + 1);
+  });
+});
+
+describe('CR-032 acknowledgement deadline fallback against PostgreSQL', () => {
+  const setDefault = (t: string, settings: Record<string, unknown>) =>
+    withTenant(owner.db, t, (tx) => tx.update(tenant).set({ settings }).where(eq(tenant.id, t)));
+  const minutes = (c: CompiledConfig) =>
+    Object.fromEntries(c.partners.map((p) => [p.code, p.ackSlaMinutes]));
+
+  it('REQ-ACK-004 REQ-ARC-006 WP-317 AC2 the partner number wins, then the own tenant default, then 1440', async () => {
+    await withTenant(app.db, ACME, (tx) =>
+      tx.update(partner).set({ ackSlaMinutes: 30 }).where(eq(partner.code, 'BIGBOX')),
+    );
+    await setDefault(ACME, {});
+    await setDefault(GLOBEX, { defaultAckSlaMinutes: 5 });
+    try {
+      const plain = await compileTenantConfig(app.db, ACME, clock);
+      // The seed partners have no deadline of their own; Globex's default is never used.
+      expect(minutes(plain)).toMatchObject({ BIGBOX: 30, RETAILCO: 1440 });
+      expect(minutes(await compileTenantConfig(app.db, GLOBEX, clock))).toMatchObject({
+        RETAILCO: 5,
+        SELF: 5,
+      });
+
+      await setDefault(ACME, { defaultAckSlaMinutes: 45 });
+      const changed = await compileTenantConfig(app.db, ACME, clock);
+      expect(minutes(changed)).toMatchObject({ BIGBOX: 30, RETAILCO: 45 });
+      expect(changed.checksum).not.toBe(plain.checksum);
+    } finally {
+      await setDefault(ACME, {});
+      await setDefault(GLOBEX, {});
+    }
   });
 });
