@@ -24,7 +24,8 @@
       "dependsOn": ["^build", "codegen"]
     },
     "test": {
-      "dependsOn": ["^build", "codegen"]
+      "dependsOn": ["^build", "codegen"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/grammar-packs/samples/**"]
     }
   }
 }

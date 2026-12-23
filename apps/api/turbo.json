@@ -1,0 +1,20 @@
+{
+  "$schema": "../../node_modules/turbo/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/test-fixtures/{csv,edifact,fixed,json,mappings,tree,x12,x12-templates,xml}/**",
+        "$TURBO_ROOT$/packages/grammar-packs/samples/**"
+      ]
+    },
+    "test:int": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/test-fixtures/{csv,edifact,fixed,json,mappings,tree,x12,x12-templates,xml}/**",
+        "$TURBO_ROOT$/packages/grammar-packs/samples/**"
+      ]
+    }
+  }
+}

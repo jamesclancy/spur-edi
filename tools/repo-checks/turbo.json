@@ -6,7 +6,12 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/specs/adr/**",
-        "$TURBO_ROOT$/.claude/skills/spur-factory/scripts/**"
+        "$TURBO_ROOT$/.claude/skills/spur-factory/scripts/**",
+        "$TURBO_ROOT$/.github/workflows/**",
+        "$TURBO_ROOT$/specs/sections/**",
+        "$TURBO_ROOT$/LICENSE",
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/turbo.json"
       ]
     }
   }
