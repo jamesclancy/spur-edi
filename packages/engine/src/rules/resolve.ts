@@ -5,6 +5,7 @@ import {
   assertValid,
   compareIds,
   filtersOf,
+  type GroupMembers,
   indexGroups,
   type MatchedFilters,
   refSchema,
@@ -62,6 +63,33 @@ export interface TranslationTie {
 
 export type TranslationResolution = TranslationWin | TranslationMiss | TranslationTie;
 
+/** Resolves documents against one snapshot's rules. */
+export type TranslationResolver = (input: TranslationInput) => TranslationResolution;
+
+const typeKey = (editype: string, messageType: string, alt: string): string =>
+  JSON.stringify([editype, messageType, alt]);
+
+/**
+ * Validates and indexes the rules and groups once, for a caller that resolves many documents.
+ * The rules must not change afterwards.
+ */
+export function createTranslationResolver(config: TranslationRuleSource): TranslationResolver {
+  assertValid(sourceSchema, config, 'Translation rules');
+  const members = indexGroups(config.translationRules, config.partnerGroups);
+  const byType = new Map<string, CompiledTranslationRule[]>();
+  for (const rule of config.translationRules) {
+    const key = typeKey(rule.fromEditype, rule.fromMessageType, rule.alt);
+    const rules = byType.get(key);
+    if (rules === undefined) byType.set(key, [rule]);
+    else rules.push(rule);
+  }
+  return (input) => {
+    assertValid(inputSchema, input, 'Translation input');
+    const { fromEditype, fromMessageType, alt = '' } = input;
+    return resolve(input, byType.get(typeKey(fromEditype, fromMessageType, alt)) ?? [], members);
+  };
+}
+
 /**
  * Picks the translation rule for a document (REQ-PRT-010): the highest score wins, then the
  * highest priority. The result does not depend on the order of the rules.
@@ -70,22 +98,25 @@ export function resolveTranslation(
   input: TranslationInput,
   config: TranslationRuleSource,
 ): TranslationResolution {
-  assertValid(inputSchema, input, 'Translation input');
-  assertValid(sourceSchema, config, 'Translation rules');
-  const members = indexGroups(config.translationRules, config.partnerGroups);
-  const { fromPartnerId: sender, toPartnerId: receiver, alt = '' } = input;
+  return createTranslationResolver(config)(input);
+}
+
+/** `rules` all have the document's editype, message type and `alt`. */
+function resolve(
+  input: TranslationInput,
+  rules: readonly CompiledTranslationRule[],
+  members: GroupMembers,
+): TranslationResolution {
+  const { fromPartnerId: sender, toPartnerId: receiver } = input;
 
   const isPartner = (filter: string | undefined, partner: string | undefined): boolean =>
     filter === undefined || filter === partner;
   const inGroup = (filter: string | undefined, partner: string | undefined): boolean =>
     filter === undefined || (partner !== undefined && members.get(filter)?.has(partner) === true);
 
-  const candidates = config.translationRules
+  const candidates = rules
     .filter(
       (rule) =>
-        rule.fromEditype === input.fromEditype &&
-        rule.fromMessageType === input.fromMessageType &&
-        rule.alt === alt &&
         isPartner(rule.fromPartnerId, sender) &&
         isPartner(rule.toPartnerId, receiver) &&
         inGroup(rule.fromGroupId, sender) &&

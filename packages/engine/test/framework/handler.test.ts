@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { SpurError, STATUS_TRANSITIONS } from '@spur/domain';
+import { SpurError } from '@spur/domain';
 import type { JobQueue, TrackingStore } from '@spur/ports';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -259,27 +259,24 @@ describe('retries', () => {
 });
 
 describe('status changes', () => {
-  // `discarded` from `processing` becomes legal with WP-305 (Q-023), so this test asks the table.
-  const discardAllowed = STATUS_TRANSITIONS.some(
-    (t) => t.from === 'processing' && t.to === 'discarded',
-  );
+  it('REQ-ENG-001 Q-023 AC3 a stage may end in discarded', async () => {
+    const id = await newFile(world);
+    const run = async () => ({ status: 'discarded' as const });
+    await defineStageHandler(stage(run), world.deps)([received(jobFor(id))]);
+    expect((await artifact(id))?.status).toBe('discarded');
+  });
 
   it('REQ-ENG-001 AC8 a move goes through the domain table, before anything is written', async () => {
     const id = await newFile(world);
-    const body = fanOut(1);
-    const handler = defineStageHandler(
-      stage(async (ctx) => ({ ...(await body.run(ctx)), status: 'discarded' })),
-      world.deps,
-    );
-    await handler([received(jobFor(id))]);
-    const after = await artifact(id);
-    const children = (await world.adapters.tracking.listChildren(TENANT, id)).items;
-    if (discardAllowed) {
-      expect(after?.status).toBe('discarded');
-    } else {
-      expect(after).toMatchObject({ status: 'error', error: { code: 'ILLEGAL_TRANSITION' } });
-      expect(children).toEqual([]);
-    }
+    vi.spyOn(world.adapters.tracking, 'commitSideEffects');
+    vi.spyOn(world.adapters.tracking, 'takeLease').mockImplementationOnce(async () => {
+      const found = await artifact(id);
+      return found === null ? null : { ...found, status: 'ok' };
+    });
+    await defineStageHandler(fanOut(1), world.deps)([received(jobFor(id))]);
+    expect(world.adapters.tracking.commitSideEffects).not.toHaveBeenCalled();
+    expect((await world.adapters.tracking.listChildren(TENANT, id)).items).toEqual([]);
+    expect(world.lines.some((l) => l.code === 'ILLEGAL_TRANSITION')).toBe(true);
   });
 
   it('REQ-ENG-001 AC8 an outcome whose error and status disagree is refused', async () => {

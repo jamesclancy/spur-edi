@@ -75,13 +75,17 @@ describe('crash after each commit step', () => {
       expect(await sweepExpiredLeases(world)).toEqual(flipped ? [] : [PARENT]);
       await drain(world, healthy);
 
-      expect(await finalState(world, PARENT, CHILDREN)).toEqual(await uninterrupted());
+      const expected = await uninterrupted();
+      // Side effects come first, so only a crash there leaves no object for the re-run to keep.
+      const kept = step === 'tracking.commitSideEffects' ? 2 : 1;
+      expected.objects[chunkKey(PARENT)] = `written by run ${kept}`;
+      expect(await finalState(world, PARENT, CHILDREN)).toEqual(expected);
       expect(parent.runs()).toBe(flipped ? 1 : 2);
       expect([...children.runs.values()]).toEqual(Array(CHILDREN).fill(1));
     },
   );
 
-  it('REQ-ENG-005 AC4 the commit steps run in the amended order', async () => {
+  it('REQ-ENG-005 Q-261 AC4 side effects are committed before objects, children, jobs and the flip', async () => {
     const calls = await crash('tracking.completeStage', fanOut(1));
     const steps: readonly string[] = COMMIT_STEPS;
     expect(calls.filter((c) => steps.includes(c))).toEqual(COMMIT_STEPS);
@@ -110,8 +114,7 @@ describe('crash after each commit step', () => {
 });
 
 describe('counter contention without a crash', () => {
-  // SPEC-Q-261: records today's behaviour, which is wrong. The decision must change this test.
-  it('REQ-ENG-005 REQ-SCR-007 Q-261 a retry after a moved counter keeps the object and child with the old number', async () => {
+  it('REQ-ENG-005 REQ-SCR-007 Q-261 AC6a a retry after a moved counter stores the number it was allocated', async () => {
     const { tracking } = world.adapters;
     const [a, b] = [await newFile(world), await newFile(world)];
     let runsOfA = 0;
@@ -156,9 +159,14 @@ describe('counter contention without a crash', () => {
       child: (await tracking.getArtifact(TENANT, childId(id, 'translated', 0)))?.businessRef,
       allocated: (await tracking.listCounterAllocations(TENANT, id)).map((c) => c.value),
     });
-    const stale = { status: 'ok', stored: 'invoice 1', child: 'invoice 1' };
-    expect(await result(b)).toEqual({ ...stale, allocated: [1n] });
-    expect(await result(a)).toEqual({ ...stale, allocated: [2n] });
+    const invoiced = (n: bigint) => ({
+      status: 'ok',
+      stored: `invoice ${n}`,
+      child: `invoice ${n}`,
+      allocated: [n],
+    });
+    expect(await result(b)).toEqual(invoiced(1n));
+    expect(await result(a)).toEqual(invoiced(2n));
     const outcomes = world.lines.map((l) => l.message).filter((m) => m.startsWith('stage.'));
     expect(outcomes).toEqual(['stage.done', 'stage.retry', 'stage.done']);
   });

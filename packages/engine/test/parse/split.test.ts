@@ -7,7 +7,7 @@ import type { Artifact } from '@spur/ports';
 import { parseDocuments } from '@spur/script-runtime/test-bench';
 import { fixturesRoot } from '@spur/test-fixtures';
 import { describe, expect, it, vi } from 'vitest';
-import { type DocumentStep, LEASE_SECONDS, planChunks, readCdxIndex } from '../../src/index.ts';
+import { LEASE_SECONDS, type ProcessStep, planChunks, readCdxIndex } from '../../src/index.ts';
 import { readAll } from '../../src/read-all.ts';
 import { COMMIT_STEPS, crashAfter, RUN, TENANT, type World } from '../framework/support.ts';
 import {
@@ -304,28 +304,30 @@ describe('next steps of the process job', () => {
     const bad = ordersMessage('2').replace('UNS+S', 'XXX+S');
     const file = await receive(world, interchange([ordersMessage('1'), bad, ordersMessage('3')]));
     const seen: unknown[] = [];
-    const step: DocumentStep = async ({ artifact: document, tree, inbound }, { cdx }) => {
-      seen.push([document.controlRef, tree.rec, inbound.route.code]);
-      const id = childId(document.id, 'translated', 0);
-      const record = cdx.append('output', id, { from: document.controlRef });
-      return (ref) => ({
-        children: [
-          {
-            parentId: document.id,
-            artifacts: [
-              {
-                id,
-                kind: 'document',
-                direction: 'out',
-                stage: 'translated',
-                runId: RUN,
-                blob: ref(record),
-              },
-            ],
-          },
-        ],
-      });
-    };
+    const step: ProcessStep = ({ cdx }) => ({
+      run: async ({ artifact: document, tree, inbound }) => {
+        seen.push([document.controlRef, tree.rec, inbound.route.code]);
+        const id = childId(document.id, 'translated', 0);
+        const record = cdx.append('output', id, { from: document.controlRef });
+        return (ref) => ({
+          children: [
+            {
+              parentId: document.id,
+              artifacts: [
+                {
+                  id,
+                  kind: 'document',
+                  direction: 'out',
+                  stage: 'translated',
+                  runId: RUN,
+                  blob: ref(record),
+                },
+              ],
+            },
+          ],
+        });
+      },
+    });
     expect(await processFile(world, file.id, { steps: [step] })).toEqual([]);
     expect(seen).toEqual([
       ['1', 'ORDERS_D96A', 'R'],
