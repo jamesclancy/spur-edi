@@ -584,6 +584,23 @@ describe('WP-522 Q-217 bundle entity checks', () => {
     );
   });
 
+  it('REQ-ACK-004 WP-317 AC5 CR-032 a bundle deadline may be null; 0 or less is read as null', () => {
+    const partners = [
+      { ...partner('A', 'A'), ackSlaMinutes: null, attributes: { acknowledgesOurFiles: true } },
+      { ...partner('B', 'B'), ackSlaMinutes: 0 },
+      { ...partner('C', 'C'), ackSlaMinutes: -5 },
+      // Exported before the change: a number and no setting.
+      partner('D', 'D'),
+    ];
+    const parsed = parseBundleEntities({ ...emptyBundle(), partners }).partners;
+    expect(parsed.map((p) => [p.code, p.ackSlaMinutes, p.attributes])).toEqual([
+      ['A', null, { acknowledgesOurFiles: true }],
+      ['B', null, {}],
+      ['C', null, {}],
+      ['D', 60, {}],
+    ]);
+  });
+
   it('REQ-DB-004 two bundle partners sharing an identifier are refused', () => {
     expect(() =>
       parseBundleEntities({ ...emptyBundle(), partners: [partner('A', 'X'), partner('B', 'X')] }),

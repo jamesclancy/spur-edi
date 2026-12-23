@@ -69,7 +69,6 @@ function partnersSetup(compileError?: unknown) {
       wanted.filter((w) =>
         partners.some((p) => p.id !== id && p.identifiers.some((i) => i.value === w.value)),
       ),
-    defaultAckSlaMinutes: async () => 77,
     insert: async (_tx, _t, id, fields) => put(partners, { ...fields, id, identifiers: [] }),
     update: async (_tx, id, fields) => put(partners, { ...fields, id } as PartnerRow),
     replaceIdentifiers: async (_tx, _t, id, rows) =>
@@ -110,12 +109,17 @@ const errorsOf = (result: object | null) =>
 describe('WP-502 partners source', () => {
   const id = { standard: 'x12', qualifier: 'ZZ', value: 'one' };
 
-  it('REQ-API-008 SPEC-Q-268 upsertPartner stores defaults, keeps identifier ids and audits', async () => {
+  it('REQ-API-008 REQ-API-004 WP-317 AC4 upsertPartner stores defaults, keeps identifier ids and audits', async () => {
     const { source, record, calls } = partnersSetup();
     const made = ok(
       await source.upsertPartner({ code: 'A', name: 'A', identifiers: [id] }, record),
     );
-    expect(made).toMatchObject({ ackSlaMinutes: 77, isSelf: false, active: true, attributes: {} });
+    expect(made).toMatchObject({
+      ackSlaMinutes: null,
+      isSelf: false,
+      active: true,
+      attributes: {},
+    });
     const again = ok(
       await source.upsertPartner(
         {
@@ -128,18 +132,21 @@ describe('WP-502 partners source', () => {
         record,
       ),
     );
+    expect(again.ackSlaMinutes).toBe(5);
     expect(again.identifiers[0]).toEqual(made.identifiers[0]);
     expect(again.identifiers[1]?.id).not.toBe(made.identifiers[0]?.id);
+    const kept = ok(await source.upsertPartner({ id: made.id, code: 'A', name: 'B' }, record));
+    expect(kept.ackSlaMinutes).toBe(5);
     const cleared = ok(
       await source.upsertPartner(
         { id: made.id, code: 'A', name: 'B', ackSlaMinutes: null },
         record,
       ),
     );
-    expect(cleared).toMatchObject({ ackSlaMinutes: 77, identifiers: again.identifiers });
-    expect(calls.publish).toBe(3);
+    expect(cleared).toMatchObject({ ackSlaMinutes: null, identifiers: again.identifiers });
+    expect(calls.publish).toBe(4);
     expect(calls.audit.map((a) => [a.action, a.entityType, a.entityId])).toEqual(
-      Array(3).fill(['upsertPartner', 'partner', made.id]),
+      Array(4).fill(['upsertPartner', 'partner', made.id]),
     );
     expect(calls.audit[0]?.before).toBeNull();
     expect(calls.audit[1]?.before).toEqual(calls.audit[0]?.after);

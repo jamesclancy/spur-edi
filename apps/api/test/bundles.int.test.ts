@@ -29,6 +29,7 @@ import {
   mappingTestCase,
   mappingVersion,
   membership,
+  partner,
   route,
   routeInbound,
   routeOutbound,
@@ -36,7 +37,7 @@ import {
   translationRule,
 } from '@spur/db/schema';
 import { buildBundleArchive, configDiff, diffHashOf } from '@spur/graphql';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { unzipSync } from 'fflate';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -938,5 +939,71 @@ describe('AC6 REQ-SEC-001 bundles across tenants', () => {
       ],
     });
     expect(await rows(T.globex, sql`SELECT count(*)::int AS n FROM config_bundle`)).toEqual(before);
+  });
+});
+
+describe('WP-317 AC5 CR-032 bundles keep the acknowledgement settings', () => {
+  const meta = () => ({
+    bundleId: randomUUID(),
+    sourceTenant: 'target',
+    sourceEnv: 'test',
+    exportedAt: new Date().toISOString(),
+    scope: 'all' as const,
+  });
+  const setPartner = (code: string, ackSlaMinutes: number | null, attributes: object) =>
+    withTenant(owner.db, TARGET, (tx) =>
+      tx.update(partner).set({ ackSlaMinutes, attributes }).where(eq(partner.code, code)),
+    );
+  const partnerOf = async (code: string) =>
+    (await configOf(TARGET)).partners.find((p) => p.code === code);
+
+  it('REQ-ACK-004 an empty deadline and the setting survive export and import', async () => {
+    await setPartner('BIGBOX', null, { acknowledgesOurFiles: true });
+    const exported = await gql(yoga, EXPORT, await asTarget(), { scope: { all: true } });
+    expect(exported.body.errors).toBeUndefined();
+    const bytes = await rawBundle(TARGET, exported.body.data.exportConfig.bundle.id);
+    const files = unzipSync(bytes);
+    const partners = Object.entries(files).find(([name]) => /(^|\/)partners\.json$/.test(name));
+    expect(text(partners?.[1])).toMatch(/"ackSlaMinutes": ?null/);
+    const preview = await gql(yoga, PREVIEW, await asTarget(), { k: await stage(TARGET, bytes) });
+    expect(preview.body.errors).toBeUndefined();
+    expect(preview.body.data.previewConfigImport.changes).toEqual([]);
+    expect(await partnerOf('BIGBOX')).toMatchObject({
+      ackSlaMinutes: null,
+      attributes: { acknowledgesOurFiles: true },
+    });
+  });
+
+  it('REQ-ACK-004 a bundle from before the change imports; the preview shows the setting turned off and 0 read as empty', async () => {
+    await setPartner('BIGBOX', null, { acknowledgesOurFiles: true });
+    await setPartner('RETAILCO', 60, {});
+    const old = await configOf(TARGET);
+    old.partners = old.partners.map((p) => {
+      if (p.code === 'BIGBOX') return { ...p, ackSlaMinutes: 1440, attributes: {} };
+      if (p.code === 'RETAILCO') return { ...p, ackSlaMinutes: 0 };
+      return p;
+    });
+    const key = await stage(TARGET, buildBundleArchive(old, meta()).bytes);
+    const preview = await gql(yoga, PREVIEW, await asTarget(), { k: key });
+    expect(preview.body.errors).toBeUndefined();
+    const { changes, diffHash } = preview.body.data.previewConfigImport;
+    const byCode = Object.fromEntries(
+      (changes as { code: string; before: object; after: object }[]).map((c) => [c.code, c]),
+    );
+    expect(Object.keys(byCode).sort()).toEqual(['BIGBOX', 'RETAILCO']);
+    expect(byCode.BIGBOX).toMatchObject({
+      action: 'UPDATE',
+      before: { ackSlaMinutes: null, attributes: { acknowledgesOurFiles: true } },
+      after: { ackSlaMinutes: 1440, attributes: {} },
+    });
+    expect(byCode.RETAILCO).toMatchObject({
+      before: { ackSlaMinutes: 60 },
+      after: { ackSlaMinutes: null },
+    });
+
+    const applied = await gql(yoga, APPLY, await asTarget(), { k: key, h: diffHash });
+    expect(applied.body.data.applyConfigImport.errors).toEqual([]);
+    expect(await partnerOf('BIGBOX')).toMatchObject({ ackSlaMinutes: 1440, attributes: {} });
+    expect(await partnerOf('RETAILCO')).toMatchObject({ ackSlaMinutes: null });
   });
 });

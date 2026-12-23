@@ -117,9 +117,16 @@ describe('WP-005 AC1 schema matches section 7', () => {
     expect(grammarKey?.def).toContain('NULLS NOT DISTINCT');
   });
 
-  it('WP-005 AC1 check constraints list exactly the section 7 values', async () => {
+  it('WP-005 AC1 REQ-DB-004 CR-032 check constraints list exactly the section 7 values', async () => {
     const actual: Record<string, Record<string, string[]>> = {};
     for (const r of await constraints('c')) {
+      // CR-032: a lower bound, such as `CHECK ((ack_sla_minutes > 0))`, is listed as `["> 0"]`.
+      const bound = r.def.match(/^CHECK \(\((\w+) > (-?\d+)\)\)$/);
+      if (bound) {
+        actual[r.table] ??= {};
+        (actual[r.table] as Record<string, string[]>)[bound[1] as string] = [`> ${bound[2]}`];
+        continue;
+      }
       const column = r.def.match(/\((\w+) = ANY|\(\((\w+) = ANY/);
       const name = column?.[1] ?? column?.[2] ?? r.def;
       actual[r.table] ??= {};

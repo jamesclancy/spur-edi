@@ -138,7 +138,6 @@ async function runStage(run: StageRun): Promise<Verdict> {
       config,
       adapters,
       channels: deps.channels,
-      tenantAckSlaMinutes: deps.tenantAckSlaMinutes,
       clock,
       log,
       metrics,

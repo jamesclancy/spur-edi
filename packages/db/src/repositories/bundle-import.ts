@@ -69,7 +69,8 @@ const partnerSchema = z.strictObject({
   name: text,
   isSelf: z.boolean(),
   active: z.boolean(),
-  ackSlaMinutes: int,
+  // CR-032: null uses the tenant default; 0 or less, accepted before the change, is read as null.
+  ackSlaMinutes: int.nullable().transform((v) => (v !== null && v <= 0 ? null : v)),
   attributes: json,
   identifiers: z
     .array(z.strictObject({ standard: text, qualifier: text, value: text }))

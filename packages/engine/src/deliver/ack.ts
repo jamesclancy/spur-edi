@@ -1,38 +1,37 @@
-import { DEFAULT_ACK_SLA_MINUTES, type Editype } from '@spur/domain';
+import type { Editype } from '@spur/domain';
 import type { Artifact, ArtifactFields, CompiledPartner } from '@spur/ports';
 
-const ACK_EDITYPE: Record<string, Editype> = {
-  'x12-997': 'x12',
-  'x12-999': 'x12',
-  'edifact-contrl': 'edifact',
-};
+/** Only these standards are acknowledged (CR-032 change 6). */
+const ACKNOWLEDGED_EDITYPES = new Set<Editype>(['x12', 'edifact']);
 
 /** Acknowledgements are never acknowledged themselves. */
 const ACK_MESSAGE_TYPES = new Set(['997', '999', 'TA1', 'CONTRL']);
 
 /**
- * Whether the partner acknowledges this file (REQ-ACK-004). A partner that answers only on error
- * is not expected to answer, or every accepted file would end up overdue. SPEC-Q-263
+ * Whether the partner acknowledges this file (REQ-ACK-004, CR-032): the partner says it answers
+ * our files, the file is X12 or EDIFACT, and it is not an acknowledgement. What we send the
+ * partner (`attributes.acknowledgement`) plays no part.
  */
 export function expectsAck(
   file: Pick<Artifact, 'editype' | 'messageType'>,
   partner: CompiledPartner | undefined,
 ): boolean {
-  const settings = partner?.attributes.acknowledgement;
   return (
-    settings?.when === 'always' &&
-    ACK_EDITYPE[settings.kind] === file.editype &&
+    partner?.attributes.acknowledgesOurFiles === true &&
+    file.editype !== undefined &&
+    ACKNOWLEDGED_EDITYPES.has(file.editype) &&
     !ACK_MESSAGE_TYPES.has(file.messageType ?? '')
   );
 }
 
-/** Sent time plus the SLA: the partner's, else the tenant default, else 24 hours. 0 is unset. */
+/**
+ * Sent time plus the partner's deadline. The config compiler has already resolved an empty one
+ * to the tenant default, then 24 hours, so the snapshot always holds a number.
+ */
 export function ackExpectation(
   sentAt: Date,
-  partnerMinutes: number | undefined,
-  tenantMinutes: number | undefined,
+  minutes: number,
 ): Pick<ArtifactFields, 'ackState' | 'ackDueAt'> {
-  const minutes = partnerMinutes || tenantMinutes || DEFAULT_ACK_SLA_MINUTES;
   return {
     ackState: 'expected',
     ackDueAt: new Date(sentAt.getTime() + minutes * 60_000).toISOString(),

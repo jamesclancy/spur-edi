@@ -102,11 +102,9 @@ export function databasePartnersSource(
           attributes: {},
           ...existing,
           ...defined(input),
-          // SPEC-Q-268: the column is required, so the tenant default is stored when none is given.
+          // CR-032: null clears the deadline, so the tenant default applies; left out keeps it.
           ackSlaMinutes:
-            ackSlaMinutes ??
-            (ackSlaMinutes === undefined ? existing?.ackSlaMinutes : undefined) ??
-            (await repo.defaultAckSlaMinutes(tx, tenant)),
+            ackSlaMinutes === undefined ? (existing?.ackSlaMinutes ?? null) : ackSlaMinutes,
         };
         if (existing === null) await repo.insert(tx, tenant, partnerId, fields);
         else await repo.update(tx, partnerId, fields);

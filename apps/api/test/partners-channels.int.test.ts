@@ -324,12 +324,12 @@ describe('AC1 AC2 AC3 create, update and read back', () => {
     },
   );
 
-  it('REQ-API-004 SPEC-Q-268 fields left out keep their value, null clears, defaults are stored', async () => {
+  it('REQ-API-004 SPEC-Q-268 WP-317 AC4 fields left out keep their value, null clears, defaults are stored', async () => {
     const made = await saved(
       E.partner,
       partnerInput({ identifiers: [{ standard: 'x12', qualifier: 'ZZ', value: 'KEEP' }] }),
     );
-    expect(made).toMatchObject({ ackSlaMinutes: 1440, isSelf: false, active: true });
+    expect(made).toMatchObject({ ackSlaMinutes: null, isSelf: false, active: true });
     const { id, code } = made;
     await saved(E.partner, { id, code, name: 'N', ackSlaMinutes: 5, active: false });
     const kept = await saved(E.partner, { id, code, name: 'M' });
@@ -338,7 +338,12 @@ describe('AC1 AC2 AC3 create, update and read back', () => {
     expect(await E.partner.snapshot(id)).toBeUndefined();
     expect(
       await saved(E.partner, { id, code, name: 'M', ackSlaMinutes: null, identifiers: [] }),
-    ).toMatchObject({ ackSlaMinutes: 1440, identifiers: [] });
+    ).toMatchObject({ ackSlaMinutes: null, identifiers: [] });
+    for (const ackSlaMinutes of [0, -5]) {
+      expect(await refused(E.partner, { id, code, name: 'M', ackSlaMinutes })).toEqual([
+        { field: ['input', 'ackSlaMinutes'], code: 'CONFIG_INVALID' },
+      ]);
+    }
 
     const c = await saved(
       E.channel,

@@ -81,15 +81,6 @@ describe('WP-502 partners repository', () => {
     expect(sqlOf()[3]).toContain('"partner_id" <> $1');
   });
 
-  it('REQ-ACK-004 the default SLA is the tenant setting, else 24 hours', async () => {
-    const { db } = fakeDb([[[{ defaultAckSlaMinutes: 30 }]], [[{}]], []]);
-    await withTenant(db, T, async (tx) => {
-      expect(await repo.defaultAckSlaMinutes(tx, T)).toBe(30);
-      expect(await repo.defaultAckSlaMinutes(tx, T)).toBe(1440);
-      expect(await repo.defaultAckSlaMinutes(tx, T)).toBe(1440);
-    });
-  });
-
   it('REQ-DB-001 insert, update, delete and replaceIdentifiers write the expected rows', async () => {
     const { db, sqlOf, statements } = fakeDb((sql) => (sql.startsWith('select "id"') ? [[I]] : []));
     const kept = { id: I, standard: 'x12', qualifier: 'ZZ', value: 'v' };

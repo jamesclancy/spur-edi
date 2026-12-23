@@ -285,6 +285,38 @@ function spurError(fn: () => unknown): SpurError {
   throw new Error('expected a SpurError');
 }
 
+describe('CR-032 acknowledgement deadline fallback', () => {
+  const withEmpty = (): ConfigRows => {
+    const r = rows();
+    r.partners = r.partners.map((p) => (p.code === 'SELF' ? { ...p, ackSlaMinutes: null } : p));
+    return r;
+  };
+  const minutes = (c: CompiledConfig) =>
+    Object.fromEntries(c.partners.map((p) => [p.code, p.ackSlaMinutes]));
+
+  it('REQ-ACK-004 REQ-ARC-006 WP-317 AC2 the partner number wins, else the tenant default, else 1440', () => {
+    expect(minutes(assembleConfig(T, withEmpty(), clock(), { defaultAckSlaMinutes: 45 }))).toEqual({
+      RETAILCO: 120,
+      SELF: 45,
+    });
+    expect(minutes(assembleConfig(T, withEmpty(), clock(), {}))).toEqual({
+      RETAILCO: 120,
+      SELF: 1440,
+    });
+    expect(minutes(assembleConfig(T, withEmpty(), clock()))).toEqual({ RETAILCO: 120, SELF: 1440 });
+  });
+
+  it('REQ-ARC-006 WP-317 AC2 a changed tenant default changes the checksum', () => {
+    const a = assembleConfig(T, withEmpty(), clock(), { defaultAckSlaMinutes: 45 });
+    const b = assembleConfig(T, withEmpty(), clock(), { defaultAckSlaMinutes: 90 });
+    expect(b.checksum).not.toBe(a.checksum);
+    // With every partner holding its own number, the default plays no part.
+    const c = assembleConfig(T, rows(), clock(), { defaultAckSlaMinutes: 45 });
+    const d = assembleConfig(T, rows(), clock(), { defaultAckSlaMinutes: 90 });
+    expect(d.checksum).toBe(c.checksum);
+  });
+});
+
 describe('WP-012 assembleConfig', () => {
   it('REQ-ARC-006 WP-012 AC1 the same rows in any order give byte-identical JSON and the same checksum', () => {
     const a = assembleConfig(T, rows(), clock());

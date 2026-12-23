@@ -36,7 +36,7 @@ export function partner(over: Partial<CompiledPartner> = {}): CompiledPartner {
     name: 'BigBox',
     isSelf: false,
     ackSlaMinutes: 120,
-    attributes: { acknowledgement: { kind: 'x12-997', when: 'always' } },
+    attributes: {},
     identifiers: [],
     groupIds: [],
     ...over,
