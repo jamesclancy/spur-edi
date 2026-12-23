@@ -61,3 +61,14 @@ credential in `docker/.env`, set the matching variable here too.
 
 `S3BlobStore.get` verifies the SHA-256 on a full read. A ranged read fetches only its range, so it
 checks the object's size against its metadata, not the hash.
+
+## Stopping an outbound send
+
+`AwsS3ChannelClient.put` and `AwsAs2TransferTransport.startSend` pass the deliver stage's stop
+signal to the SDK. An abort cancels the request, the SDK does not retry it, and the call rejects
+with a `timeout` failure (`CHANNEL_UNREACHABLE`). A signal that has already aborted sends nothing.
+
+A request that AWS accepted before the abort cannot be taken back. If Transfer Family accepted a
+`StartFileTransfer` but its answer had not arrived, the retry sends the AS2 file a second time. In
+the same short window an S3 object can still appear under its key; the retry then finds it or
+writes it again. Delivery is at least once (REQ-ENG-006).

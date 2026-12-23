@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
+import { Readable } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   CreateBucketCommand,
   GetObjectCommand,
@@ -30,7 +32,7 @@ import {
 } from '@spur/channels/testing';
 import { createChannelSettingsRegistry } from '@spur/domain';
 import type { CompiledChannel } from '@spur/ports';
-import { afterAll, describe, expect, inject, it } from 'vitest';
+import { afterAll, describe, expect, inject, it, vi } from 'vitest';
 import { createAwsS3ClientFactory } from '../src/index.ts';
 
 // WP-402 AC1, AC2, AC3, AC6 and AC7 against the local S3-compatible server pinned in
@@ -91,6 +93,36 @@ async function closedEndpoint(): Promise<string> {
   await new Promise((resolve) => server.close(resolve));
   if (address === null || typeof address === 'string') throw new Error('no port');
   return `http://127.0.0.1:${address.port}`;
+}
+
+/** A TCP proxy to the S3 server that reports the bytes and state of each client connection. */
+async function startProxy() {
+  const target = new URL(endpoint);
+  const connections: { bytes: number; closed: boolean }[] = [];
+  const server = createServer((client) => {
+    const connection = { bytes: 0, closed: false };
+    connections.push(connection);
+    const upstream = connect(Number(target.port), target.hostname);
+    client.on('data', (chunk) => {
+      connection.bytes += chunk.length;
+    });
+    client.on('close', () => {
+      connection.closed = true;
+      upstream.destroy();
+    });
+    upstream.on('close', () => client.destroy());
+    client.on('error', () => {});
+    upstream.on('error', () => {});
+    client.pipe(upstream).pipe(client);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('no port');
+  return {
+    endpoint: `http://127.0.0.1:${address.port}`,
+    connections,
+    close: () => new Promise((resolve) => server.close(resolve)),
+  };
 }
 
 /** Object times are the server's; the clock sits a minute ahead so minAgeSeconds 0 sees them as old. */
@@ -261,4 +293,87 @@ describe('s3 channel against the local S3-compatible server (WP-402)', () => {
       ),
     ).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
   });
+});
+
+describe('s3 put under a stop signal (WP-411)', () => {
+  it.each([true, false])(
+    'REQ-ENG-006 AC1 an abort part way closes the connection and leaves no object (rename: %s)',
+    async (rename) => {
+      const bucket = await newBucket();
+      const proxy = await startProxy();
+      const clients = createAwsS3ClientFactory({ maxAttempts: 1 });
+      const adapter = createS3OutboundAdapter({ ...adapterOptions, clientFactory: clients });
+      const settings = {
+        bucket,
+        region: 'us-east-1',
+        endpoint: proxy.endpoint,
+        keyPrefix: 'out/',
+        rename,
+      };
+      const half = Buffer.alloc(256 * 1024, 'x');
+      const size = 2 * half.length;
+      const fileOf = (open: () => Readable) => ({
+        artifactId: randomUUID(),
+        filename: 'INVOIC_1.edi',
+        size,
+        sha256: '0'.repeat(64),
+        open: async () => open(),
+      });
+      const ctxOf = (signal: AbortSignal) => ({
+        tenantId: TENANT,
+        channel: {
+          id: CHANNEL_ID,
+          code: 'out',
+          name: 'Out',
+          direction: 'out' as const,
+          type: 's3',
+          settings: {},
+          timezone: 'UTC',
+          archive: false,
+        },
+        runId: '0190a8f0-0000-7000-8000-0000000000f4',
+        clock: nearNow(),
+        logger: { info() {}, warn() {}, error() {} },
+        signal,
+      });
+      try {
+        const controller = new AbortController();
+        let sent = false;
+        const stalled = new Readable({
+          read() {
+            if (!sent) this.push(half);
+            sent = true;
+          },
+        });
+        const send = adapter
+          .send(
+            ctxOf(controller.signal),
+            fileOf(() => stalled),
+            settings,
+            secrets,
+          )
+          .catch((error: unknown) => error);
+        const upload = await vi.waitFor(() => {
+          const found = proxy.connections.find((c) => c.bytes > half.length);
+          if (found === undefined) throw new Error('the upload has not started');
+          return found;
+        });
+        const abortedAt = performance.now();
+        controller.abort();
+        expect(await send).toMatchObject({ code: 'CHANNEL_UNREACHABLE' });
+        expect(performance.now() - abortedAt).toBeLessThan(1_000);
+        await vi.waitFor(() => expect(upload.closed).toBe(true));
+        // Time for the server to finish what it received.
+        await sleep(300);
+        expect(await names(bucket, 'out/')).toEqual([]);
+
+        const whole = () => Readable.from([half, half]);
+        await adapter.send(ctxOf(new AbortController().signal), fileOf(whole), settings, secrets);
+        expect(await names(bucket, 'out/')).toEqual(['INVOIC_1.edi']);
+      } finally {
+        clients.destroy();
+        await proxy.close();
+      }
+    },
+  );
 });
