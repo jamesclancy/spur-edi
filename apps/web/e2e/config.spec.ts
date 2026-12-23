@@ -58,23 +58,24 @@ test('WP-530 AC4 AC5 a group with no members is saved, listed and opened again',
   const code = `EMPTY-${RUN}`;
   await page.getByRole('button', { name: 'New group' }).click();
   let dialog = page.getByRole('dialog', { name: 'New group' });
-  await dialog.getByLabel('Code').fill(code);
-  await dialog.getByLabel('Name').fill('E2E empty');
-  await dialog.getByRole('button', { name: 'Save group' }).click();
+  // Exact names: the member picker in the dialog lists partners whose names may contain them.
+  await dialog.getByLabel('Code', { exact: true }).fill(code);
+  await dialog.getByLabel('Name', { exact: true }).fill('E2E empty');
+  await dialog.getByRole('button', { name: 'Save group', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(groups).toContainText(`E2E empty (${code}): 0 members`);
 
   await page.getByRole('button', { name: `Edit group ${code}` }).click();
   dialog = page.getByRole('dialog', { name: `Edit group ${code}` });
-  await dialog.getByLabel('Find partners').fill('GLOBEX');
-  await dialog.getByRole('button', { name: 'Add Globex Buyer (GLOBEX)' }).click();
-  await dialog.getByRole('button', { name: 'Save group' }).click();
+  await dialog.getByLabel('Find partners', { exact: true }).fill('GLOBEX');
+  await dialog.getByRole('button', { name: 'Add Globex Buyer (GLOBEX)', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save group', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(groups).toContainText(`E2E empty (${code}): 1 members`);
 
   await page.getByRole('button', { name: `Edit group ${code}` }).click();
-  await dialog.getByLabel('Globex Buyer (GLOBEX)').uncheck();
-  await dialog.getByRole('button', { name: 'Save group' }).click();
+  await dialog.getByRole('checkbox', { name: 'Globex Buyer (GLOBEX)', exact: true }).uncheck();
+  await dialog.getByRole('button', { name: 'Save group', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(groups).toContainText(`E2E empty (${code}): 0 members`);
 });
