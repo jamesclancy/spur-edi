@@ -31,7 +31,8 @@
 - Write tests from the acceptance criteria first. Put the requirement id in the test name.
 - Every bug fix starts with a failing test.
 - Golden files change only through `pnpm golden:update`, and the PR explains why.
-- Run `pnpm verify` before opening a PR.
+- Run `pnpm verify:affected` before opening a PR. It tests the packages you changed and those that depend on them;
+  CI runs the full `pnpm verify` and must pass before merge. Do not pass `--force` to turbo unless you suspect a wrong cached result.
 
 ## Commits and authorship
 - Commit and open PRs as the human author running the factory: their git name and email, their own GitHub account.
