@@ -213,11 +213,11 @@ describe('X12', () => {
   );
 
   it('REQ-ENV-001 AC3 a transaction set without a known GS01 is CONFIG_INVALID', async () => {
-    const world = await outboundWorld([x12Order('PO-1', '999')]);
+    const world = await outboundWorld([x12Order('PO-1', '855')]);
     const { documents } = await send(world);
     expect(documents[0]?.error).toMatchObject({
       code: 'CONFIG_INVALID',
-      details: { transactionSet: '999' },
+      details: { transactionSet: '855' },
     });
     expect(await counter(world, `ctl:x12:isa:${BUYER}`)).toBeNull();
   });
