@@ -231,7 +231,7 @@ export class S3BlobStore implements BlobStore {
   #stored(key: string, metadata: Record<string, string> | undefined) {
     const parsed = storedMetadataSchema.safeParse(metadata ?? {});
     if (parsed.success) return parsed.data;
-    // SPEC-Q-259: the client writes a staged upload itself, so it has no SHA-256 to verify.
+    // SPEC-Q-260: the client writes a staged upload itself, so it has no SHA-256 to verify.
     if (STAGED_UPLOAD.test(key) && metadata?.sha256 === undefined) return undefined;
     throw corrupt(key, 'metadata');
   }

@@ -199,7 +199,7 @@ describe('S3BlobStore against the local S3 server (WP-313)', () => {
     expect((await head(bucket, key)).Metadata).toEqual({
       filename: 'Bestellung%20100%25%20M%C3%A4rz.edi',
     });
-    // Q-259: the client's upload has no SHA-256 metadata and is still readable.
+    // Q-260: the client's upload has no SHA-256 metadata and is still readable.
     expect(await readAll(await store.get(key))).toEqual(bytes('UNB'));
     expect(await readAll(await store.get(key, { offset: 1, length: 2 }))).toEqual(bytes('NB'));
   });

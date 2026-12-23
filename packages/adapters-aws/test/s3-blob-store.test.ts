@@ -130,7 +130,7 @@ describe('S3BlobStore requests and error mapping', () => {
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
-  it('REQ-API-005 Q-259 only a staged upload may lack the SHA-256 metadata', async () => {
+  it('REQ-API-005 Q-260 only a staged upload may lack the SHA-256 metadata', async () => {
     const { store } = storeWith(() => object(BODY, { Metadata: { filename: 'a.edi' } }));
     expect(await readAll(await store.get('t/a/uploads/inbound/1'))).toEqual(BODY);
     await expect(store.get(KEY)).rejects.toMatchObject({ code: 'INTERNAL' });
