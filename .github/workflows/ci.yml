@@ -1,5 +1,5 @@
 # Section 17 PR gates: 1 typecheck and lint, 2 unit tests, 4 contract checks and
-# 5 license allowlist (all in `pnpm verify`, run here as two shards), 6 osv-scanner,
+# 5 license allowlist (all in `pnpm verify`, run here as four shards), 6 osv-scanner,
 # 7 commit checks; plus the G0 local stack job (WP-002), the integration tests, one runner
 # per package, and the web e2e.
 name: ci
@@ -21,14 +21,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # `pnpm verify` on two runners: the slow codec tests on one, everything else on the other.
+  # `pnpm verify` on four runners (tools/repo-checks/src/verify-shard.ts): the codec tests,
+  # the script sandbox tests, the other unit and contract tests, and the rest (typecheck,
+  # lint, build, license and repo checks).
   verify:
     name: verify (${{ matrix.shard }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [codecs, rest]
+        shard: [codecs, scripts, tests, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -237,7 +239,7 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Turborepo cache (restore only; verify saves it)
+      - name: Turborepo cache (restore only; verify (rest) saves it)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo/cache
