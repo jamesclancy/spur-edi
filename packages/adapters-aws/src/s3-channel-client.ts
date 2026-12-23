@@ -18,6 +18,7 @@ import type {
 } from '@spur/channels';
 import { SpurError } from '@spur/domain';
 import { classifyS3Error } from './s3-errors.ts';
+import { withStopSignal } from './stop-signal.ts';
 
 // WP-402, Q-050: the `s3` channel's bucket client on AWS SDK v3. The endpoint and path-style
 // overrides point it at the local S3-compatible server (docker/compose.yaml, Q-012).
@@ -105,10 +106,19 @@ export class AwsS3ChannelClient implements S3ChannelClient {
     });
   }
 
-  put(bucket: string, key: string, body: Readable, size: number): Promise<void> {
+  put(
+    bucket: string,
+    key: string,
+    body: Readable,
+    size: number,
+    signal?: AbortSignal,
+  ): Promise<void> {
     return this.#call('object', async () => {
-      await this.#s3.send(
-        new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentLength: size }),
+      await withStopSignal(signal, (options) =>
+        this.#s3.send(
+          new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentLength: size }),
+          options,
+        ),
       );
     });
   }
