@@ -3,10 +3,13 @@
 // Reads specs/wp/WP-*.md, merged work packages from origin/main commit subjects and merged PR titles,
 // and open PRs from the GitHub CLI. Prints a table, or JSON with --json.
 // Ids are WP-nnn with an optional letter suffix (WP-301b), which is a package of its own.
+// Each package not done also gets critical, priority, slack and downstream (see critical-path.mjs),
+// and the summary gets criticalPath, criticalPathLength, critical and launchOrder.
 // Usage: node status.mjs [--json] [--no-fetch]
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
+import { computeCriticalPath } from "./critical-path.mjs";
 
 const args = new Set(process.argv.slice(2));
 const asJson = args.has("--json");
@@ -116,6 +119,17 @@ for (const id of [...wps.keys()].sort()) visit(id);
 
 const list = order.map((id) => wps.get(id));
 
+// Critical path and priorities over the packages that are not done (see critical-path.mjs)
+const cp = computeCriticalPath(list);
+for (const id of cp.cycles) warnings.push(`dependency cycle at ${id}; the critical path ignores the edge that closes it`);
+for (const w of list) {
+  const i = cp.info.get(w.id);
+  w.critical = i?.critical ?? false;
+  w.priority = i?.priority ?? null;
+  w.slack = i?.slack ?? null;
+  w.downstream = i?.downstream ?? null;
+}
+
 // Gate reports merged on main (specs/gates/G<n>-report.md) and phase completion
 const gateFiles = run("git", ["ls-tree", "--name-only", ref, "specs/gates/"]) ?? "";
 const gatesMerged = [...gateFiles.matchAll(/G(\d+)-report\.md/g)].map((m) => `G${m[1]}`).sort();
@@ -133,6 +147,10 @@ const summary = {
   approved: list.filter((w) => w.status === "approved").map((w) => ({ wp: w.id, pr: w.pr })),
   blocked: list.filter((w) => w.status === "blocked").map((w) => ({ wp: w.id, pr: w.pr })),
   done: list.filter((w) => w.status === "done").map((w) => w.id),
+  criticalPath: cp.criticalPath,
+  criticalPathLength: cp.length,
+  critical: list.filter((w) => w.critical).map((w) => w.id),
+  launchOrder: cp.launchOrder,
   phases: Object.values(phases).sort((a, b) => Number(a.phase.slice(1)) - Number(b.phase.slice(1))),
   gatesMerged,
   openPlanPRs,
@@ -142,14 +160,18 @@ const summary = {
 if (asJson) {
   console.log(JSON.stringify({ ref, workPackages: list, summary, warnings }, null, 2));
 } else {
-  const rows = list.map((w) => [w.id, w.phase, w.status, w.pr ? `#${w.pr}` : "", w.status === "waiting" ? w.waitingOn.join(", ") : "", w.title]);
-  const head = ["WP", "Phase", "Status", "PR", "Waiting on", "Title"];
+  const rows = list.map((w) => [w.id, w.critical ? "*" : "", w.priority ?? "", w.phase, w.status, w.pr ? `#${w.pr}` : "", w.status === "waiting" ? w.waitingOn.join(", ") : "", w.title]);
+  const head = ["WP", "CP", "Pri", "Phase", "Status", "PR", "Waiting on", "Title"];
   const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => String(r[i]).length)));
   const fmt = (r) => r.map((c, i) => String(c).padEnd(widths[i])).join("  ").trimEnd();
   console.log(fmt(head));
   console.log(widths.map((w) => "-".repeat(w)).join("  "));
   for (const r of rows) console.log(fmt(r));
   console.log("");
+  console.log("CP: * on a longest remaining dependency chain. Pri: packages on the longest remaining chain starting here.");
+  console.log(`critical path (${cp.length}): ${cp.criticalPath.join(" → ") || "none"}`);
+  const others = summary.critical.filter((id) => !cp.criticalPath.includes(id));
+  if (others.length) console.log(`also critical (tied chains): ${others.join(" ")}`);
   console.log(`ready: ${summary.ready.join(" ") || "none"}`);
   console.log(`needs review: ${summary.needsReview.map((x) => `#${x.pr}`).join(" ") || "none"}`);
   console.log(`changes requested: ${summary.changesRequested.map((x) => `#${x.pr}`).join(" ") || "none"}`);

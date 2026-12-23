@@ -15,8 +15,8 @@ You are the orchestrator. Subagents plan, write, review and fix; you choose the 
 ## Ground rules
 
 - Each subagent runs with the Agent tool: `subagent_type` general-purpose, `isolation` worktree, and a prompt made from one file in `${CLAUDE_SKILL_DIR}/roles/` with its `{{placeholders}}` filled. Give it nothing else: a fresh context keeps reviewers independent of builders.
-- Launch a batch as several Agent calls in the same message so they run in parallel, then wait for every result before the next step.
-- Launch every eligible item in one batch. `--max N` is optional and caps a batch at N.
+- Launch a batch as several Agent calls in the same message so they run in parallel, then wait for every result in that batch before its next step. A critical batch never waits for a side batch: see "Critical path first".
+- Launch every eligible item. `--max N` is optional and caps side work only; it never leaves out a critical item.
 - Every role prompt ends with a `RESULT:` line. Read it to decide the next step. A subagent that ends without one counts as FAILED.
 - Merge only work-package PRs: title ending `(WP-nnn)`, label `factory:approved`, checks passing. Never merge plan PRs (`factory:plan`), gate reports (`factory:gate`), change requests, or anything else: those are the human's to merge.
 - Agents test only affected packages (`pnpm verify:affected`, `pnpm test:int:affected`). CI runs the full suite on every PR and on `main`, so it is the safety net: never merge past a failing, pending, cancelled or missing CI run.
@@ -24,11 +24,24 @@ You are the orchestrator. Subagents plan, write, review and fix; you choose the 
 - A subagent that reports BLOCKED has raised a change request. Stop work on that package and list its CR file for the human.
 - `WP-nnn` in this file means three digits and an optional lower-case letter: `WP-301b` is its own package, separate from `WP-301`, with title suffix `(WP-301b)` and branch `wp-301b-<slug>`.
 
+## Critical path first
+
+The status script computes, over the packages that are not done, the longest dependency chain measured in packages. Each package that is not done gets `critical`, `priority`, `slack` and `downstream` in the `--json` output, and the summary gets `criticalPath`, `critical` and `launchOrder`.
+
+- A **critical item** is a package with `critical: true`, or its PR. When several chains tie for longest, every package on any of them is critical; `criticalPath` names one of them.
+- `priority` is the number of packages on the longest remaining chain that starts at the package. **Launch order** is the summary's `launchOrder`: critical first, then higher `priority`, then more critical packages downstream, then more packages downstream, then id. Use it for every batch, in place of plain dependency order.
+- **Two lanes.** Split every set of eligible items into a critical batch (the critical items) and a side batch (everything else).
+  1. The critical batch takes every eligible critical item: fixers, then reviewers, then builders, each group in launch order. `--max` does not apply to it.
+  2. Launch the critical batch first, in a message of its own. Then launch the side batch in a separate message: in launch order, capped at N if `--max N` was given.
+  3. The critical lane never waits for the side lane. As each critical agent returns, take its item's next step at once, as a new critical batch, even while side agents still run: a builder's new PR gets its reviewer; a CHANGES REQUESTED verdict gets its fixer, within the rounds limit; an approved PR is merged when it meets the merge rule and the mode allows merging. After a merge, re-run status, because the critical path moves, and launch the newly eligible critical items.
+  4. The side lane keeps the old rhythm: at most one side batch at a time, and its next step starts only when its whole batch has returned.
+  5. Never run two agents on the same package or PR at once. An item already running in one lane stays there, even if the re-run status moves it into or out of the critical set.
+
 ## Every run: preflight
 
 1. `gh auth status`. If it fails, stop and ask the user to run `gh auth login`.
 2. Make sure the labels exist (safe to repeat), each with `gh label create <name> --color <hex> --force`: `factory:needs-review` FBCA04, `factory:approved` 0E8A16, `factory:changes-requested` D93F0B, `factory:blocked` B60205, `factory:plan` 5319E7, `factory:gate` 1D76DB.
-3. Run `node "${CLAUDE_SKILL_DIR}/scripts/status.mjs" --json` from the repository root and keep the result. It lists each work package with its status (`done`, `ready`, `waiting`, `needs-review`, `changes-requested`, `approved`, `blocked`), PR number and dependency order, plus phase completion, merged gate reports, and open plan and gate PRs. Show any warnings.
+3. Run `node "${CLAUDE_SKILL_DIR}/scripts/status.mjs" --json` from the repository root and keep the result. It lists each work package with its status (`done`, `ready`, `waiting`, `needs-review`, `changes-requested`, `approved`, `blocked`), PR number and dependency order, plus phase completion, merged gate reports, open plan and gate PRs, and the critical path and priorities (see "Critical path first"). Show any warnings.
 
 ## Placeholders
 
@@ -60,7 +73,7 @@ Which merged gates unlock which phases for planning: G0 unlocks P1, P4 and P5; G
 
 ### status
 
-Show the status table (run the script without `--json`) and suggest the next command.
+Show the status table (run the script without `--json`), including its `critical path:` line, and suggest the next command.
 
 ### plan P<n> ...
 
@@ -69,13 +82,13 @@ For each phase given, fill `roles/planner.md` from the planning table and launch
 ### build [WP-nnn ... | ready] [--max N]
 
 1. Targets: the ids given, or every `ready` package when the argument is `ready` or empty. Skip any target that is not `ready` and say why.
-2. Order them by dependency; if `--max N` was given, take only the first N.
-3. Fill `roles/builder.md` for each and launch the builders in one message.
+2. Split them into the two lanes, each in launch order. If `--max N` was given, take only the first N side targets; keep every critical target.
+3. Fill `roles/builder.md` for each. Launch the critical builders in one message, then the side builders in another.
 4. Report a table: WP, result, PR, note.
 
 ### review [PR ... | pending]
 
-Targets: the PR numbers given, or every PR with status `needs-review`. Fill `roles/reviewer.md` for each (find the work package in the status output) and launch them all in one message (only the first N if `--max N` was given). Report PR, WP, verdict, number of required changes.
+Targets: the PR numbers given, or every PR with status `needs-review`. Fill `roles/reviewer.md` for each (find the work package in the status output). Launch the reviewers for critical PRs in one message, in launch order, then the rest in another (only the first N of the rest if `--max N` was given). Report PR, WP, verdict, number of required changes.
 
 ### fix [PR ... | pending]
 
@@ -83,7 +96,7 @@ Same as review, using `roles/fixer.md`, for PRs with status `changes-requested`.
 
 ### cycle [WP-nnn ... | ready] [--max N] [--rounds R]
 
-Build the targets; review every PR the builders opened; then, while any of those PRs has changes requested and rounds remain (default 2), fix them and review them again. Stop and report each package's final state. Do not merge.
+Build the targets; review every PR the builders opened; then, while any of those PRs has changes requested and rounds remain (default 2), fix them and review them again. Run the two lanes apart: each critical package moves to its next step (review, fix, review again) as soon as its own agent returns, without waiting for the side packages; side packages go through each step as one batch. `--max N` caps the side packages only. Stop when both lanes are finished and report each package's final state. Do not merge.
 
 ### merge
 
@@ -105,12 +118,14 @@ Repeat these passes:
 
 1. Preflight and status.
 2. Merge every candidate as in merge mode, steps 1, 2, 4 and 5, without asking. If `main` breaks, stop.
-3. Re-run status and assemble one batch of every eligible item (capped at N only if `--max N` was given), in this order:
+3. Re-run status and collect every eligible item that is not already running:
    - fixers for PRs with status `changes-requested`, unless the PR already has more than R comments starting `Review verdict: CHANGES REQUESTED` (default R is 2; check with `gh pr view <n> --json comments`). Such a PR is stuck: leave it for the human;
    - reviewers for PRs with status `needs-review`;
-   - builders for `ready` packages, in dependency order.
-4. If the batch is not empty, launch it, wait, note every BLOCKED or FAILED result, and start the next pass.
-5. If the batch is empty, decide why and stop:
+   - builders for `ready` packages.
+
+   Split them into the two lanes of "Critical path first". The critical batch takes every critical item, never capped; the side batch is capped at N only if `--max N` was given. Within each batch, fixers come first, then reviewers, then builders, each group in launch order.
+4. If either batch is not empty, launch the critical batch, then the side batch in a separate message. While the side batch runs, keep the critical lane moving as rule 3 there says: merge critical PRs that become candidates, as in step 2, and launch each critical item's next step as soon as its agent returns. Note every BLOCKED or FAILED result. The pass ends when every agent it launched has returned; then start the next pass.
+5. If both batches are empty and no agent is running, decide why and stop:
    - plan or gate PRs are open: the human must review them;
    - a phase is complete and has neither a merged gate report nor an open gate PR: write it with gate mode (for G3 to G6 without holdout results, ask for them instead), then stop;
    - merged gates unlock phases that are not planned yet: plan them with plan mode, then stop;
@@ -125,6 +140,7 @@ When you stop, notify the human. If you have a push-notification tool, send one 
 
 ## Notes
 
-- Everything ready runs at once, so many worktrees install dependencies and run tests together. Integration tests must use Testcontainers or random ports. If the machine or usage limits struggle, pass `--max N`; build a package that needs the shared Docker Compose stack alone with `build WP-nnn`.
+- Everything ready runs at once, so many worktrees install dependencies and run tests together. Integration tests must use Testcontainers or random ports. If the machine or usage limits struggle, pass `--max N`, which slows side work but never the critical path; build a package that needs the shared Docker Compose stack alone with `build WP-nnn`.
 - Worktrees that subagents left behind live under `.claude/worktrees/`. Run `git worktree prune` and delete merged ones now and then.
-- Work packages must keep the `Depends on:` header line; the status script reads dependencies from it.
+- Work packages must keep the `Depends on:` header line; the status script reads dependencies from it, and the critical path comes from those lines.
+- The status script's tests: `node --test .claude/skills/spur-factory/scripts/status.test.mjs`.
