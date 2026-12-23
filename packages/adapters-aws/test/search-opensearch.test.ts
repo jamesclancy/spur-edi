@@ -150,33 +150,75 @@ describe('OpenSearchIndex', () => {
 });
 
 describe('bootstrapSearchIndex', () => {
+  const INSTALLED = { body: { _seq_no: 3, _primary_term: 1 } };
+  const MISSING = { body: {}, statusCode: 404 };
+  const CONFLICT = { body: {}, statusCode: 409 };
+  const UNAVAILABLE = { body: {}, statusCode: 503 };
+  /** The policy requests after the template, without their path. */
+  const policyCalls = (calls: Call[]) =>
+    calls.slice(1).map(([p]) => (p.querystring ? `${p.method} if_seq_no` : p.method));
+
   it('section 7 installs the template and creates the ISM policy', async () => {
     const { transport, calls } = fakeTransport([
       { body: {} },
       { body: { error: 'missing' }, statusCode: 404 },
-      { body: {} },
+      { body: {}, statusCode: 201 },
+      INSTALLED,
     ]);
     await bootstrapSearchIndex(transport, { replicas: 0, shards: 1, retentionDays: 30 });
     expect(calls.map(([p]) => `${p.method} ${p.path}`)).toEqual([
       'PUT /_index_template/spur-artifacts',
       'GET /_plugins/_ism/policies/spur-artifacts-retention',
       'PUT /_plugins/_ism/policies/spur-artifacts-retention',
+      'GET /_plugins/_ism/policies/spur-artifacts-retention',
     ]);
     expect(calls[0]?.[0].body).toMatchObject({ template: { settings: { number_of_replicas: 0 } } });
-    expect(calls[1]?.[1]).toEqual({ ignore: [404] });
+    expect(calls[1]?.[1]).toEqual({ ignore: [404, 503] });
     expect(calls[2]?.[0].querystring).toBeUndefined();
     expect(JSON.stringify(calls[2]?.[0].body)).toContain('"min_index_age":"30d"');
   });
 
   it('REQ-BLOB-003 updates an existing policy with its sequence number and defaults to 400 days', async () => {
-    const { transport, calls } = fakeTransport([
-      { body: {} },
-      { body: { _seq_no: 3, _primary_term: 1 } },
-      { body: {} },
-    ]);
+    const { transport, calls } = fakeTransport([{ body: {} }, INSTALLED, { body: {} }, INSTALLED]);
     await bootstrapSearchIndex(transport);
     expect(calls[2]?.[0].querystring).toEqual({ if_seq_no: 3, if_primary_term: 1 });
     expect(JSON.stringify(calls[2]?.[0].body)).toContain('"min_index_age":"400d"');
+  });
+
+  it('REQ-ARC-002 waits while another process installs the policy, then replaces it', async () => {
+    const { transport, calls } = fakeTransport([
+      { body: {} },
+      MISSING,
+      CONFLICT,
+      UNAVAILABLE,
+      INSTALLED,
+      { body: {} },
+      INSTALLED,
+    ]);
+    await bootstrapSearchIndex(transport);
+    expect(policyCalls(calls)).toEqual(['GET', 'PUT', 'GET', 'GET', 'PUT if_seq_no', 'GET']);
+  });
+
+  it('REQ-ARC-002 repeats a refused write and returns only once the policy is readable', async () => {
+    const { transport, calls } = fakeTransport([
+      { body: {} },
+      MISSING,
+      UNAVAILABLE,
+      MISSING,
+      { body: {}, statusCode: 201 },
+      UNAVAILABLE,
+      INSTALLED,
+    ]);
+    await bootstrapSearchIndex(transport);
+    expect(policyCalls(calls)).toEqual(['GET', 'PUT', 'GET', 'PUT', 'GET', 'GET']);
+  });
+
+  it('REQ-ARC-002 gives up at the deadline with the last status', async () => {
+    const { transport } = fakeTransport([{ body: {} }, ...Array(50).fill(UNAVAILABLE)]);
+    await expect(bootstrapSearchIndex(transport, { policyTimeoutMs: 200 })).rejects.toMatchObject({
+      code: 'INTERNAL',
+      details: { operation: 'bootstrap', errorName: 'PolicyNotReady', statusCode: 503 },
+    });
   });
 
   it('section 7 bootstrap failures throw INTERNAL', async () => {
