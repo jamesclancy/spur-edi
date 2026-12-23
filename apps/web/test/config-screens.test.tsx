@@ -15,7 +15,7 @@ import {
 } from '../src/components/config/partners-screen';
 import { TenantProviders } from '../src/components/providers';
 import { channelFormSchema } from '../src/lib/config-forms';
-import { buildFormSchemas } from '../src/lib/form-schemas';
+import { ACK_SLA_HELP, buildFormSchemas } from '../src/lib/form-schemas';
 import { operationName } from '../src/lib/graphql';
 
 const refresh = vi.fn();
@@ -431,6 +431,42 @@ describe('REQ-WEB-004 partners CRUD controls (AC4)', () => {
       },
     });
     expect(refresh).toHaveBeenCalled();
+  });
+});
+
+describe('WP-317 AC6 CR-032 partner acknowledgement settings in the console', () => {
+  it('REQ-ACK-004 WP-317 AC6 emptying the deadline clears it and the checkbox saves', async () => {
+    renderPartners('DEVELOPER');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit GLOBEX' }));
+    const deadline = screen.getByLabelText(/^Ack sla minutes/);
+    expect(screen.getByText(ACK_SLA_HELP)).toBeTruthy();
+    await user.clear(deadline);
+    const box = screen.getByRole('checkbox', { name: 'Partner acknowledges our files' });
+    expect((box as HTMLInputElement).checked).toBe(false);
+    await user.click(box);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.map((c) => c.op)).toEqual(['UpsertPartner']));
+    expect(calls[0]?.variables).toMatchObject({
+      input: { id: 'p1', ackSlaMinutes: null, attributes: { acknowledgesOurFiles: true } },
+    });
+  });
+
+  it('REQ-ACK-004 WP-317 AC6 the saved setting reloads checked and the list shows Default', async () => {
+    const saved = { ...partner, ackSlaMinutes: null, attributes: { acknowledgesOurFiles: true } };
+    renderPartners('DEVELOPER', { partners: [saved] });
+    const row = screen.getByRole('row', { name: /GLOBEX/ });
+    expect(within(row).getByText('Default')).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Edit GLOBEX' }));
+    const box = screen.getByRole('checkbox', { name: 'Partner acknowledges our files' });
+    expect((box as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText(/^Ack sla minutes/) as HTMLInputElement).value).toBe('');
+  });
+
+  it('REQ-ACK-002 WP-317 AC6 the acknowledgement we send keeps its own group', async () => {
+    renderPartners('DEVELOPER');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Edit GLOBEX' }));
+    expect(screen.getByLabelText('Set acknowledgement we send')).toBeTruthy();
   });
 });
 

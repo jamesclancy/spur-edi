@@ -33,6 +33,10 @@ export interface DomainFormSchemas {
   partnerAttributes: z.ZodType;
 }
 
+/** Help text of the partner's acknowledgement deadline (CR-032). */
+export const ACK_SLA_HELP =
+  "Minutes to wait for the partner's acknowledgement. Empty uses the tenant default, then 24 hours. Only used when the partner acknowledges our files.";
+
 /** Section 13 `PartnerInput` as a form: identifiers, ack SLA and attributes (section 12). */
 export function partnerFormZod(attributes: z.ZodType) {
   return z.object({
@@ -40,7 +44,8 @@ export function partnerFormZod(attributes: z.ZodType) {
     name: z.string().min(1).max(200),
     isSelf: z.boolean().default(false),
     active: z.boolean().default(true),
-    ackSlaMinutes: z.number().int().positive().optional(),
+    // CR-032: an emptied field is sent as null, which clears the deadline.
+    ackSlaMinutes: z.number().int().positive().optional().meta({ description: ACK_SLA_HELP }),
     identifiers: z
       .array(
         z.object({
