@@ -296,7 +296,9 @@ export function describeScriptRuntime(
           `function deeper(n: number): number { return deeper(n + 1) + 1; }`,
         ),
       ];
-      const session = await open();
+      // Each level is a host call. Over a thread hop on a loaded machine about 1,500 of them can
+      // take longer than the 5 s default CPU budget, which would turn the breach into a timeout.
+      const session = await open({ cpuMillis: 120_000 });
       for (const source of cases) {
         const result = await session.run(await h.compile(source), scriptInput(), fakeScriptHost());
         expect(result.outcome, source).toMatchObject({ kind: 'error', code: 'MAPPING_MEMORY' });

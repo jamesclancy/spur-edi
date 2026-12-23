@@ -93,6 +93,9 @@ await session.close();
   70 ms (from source, loaded machine); a warm run pays about 0.4 ms for the thread hop. Runs on a
   session are serialised. An idle worker does not keep the process alive.
 - `close` waits for the current run, then terminates the worker. No worker outlives its session.
+- A worker that is killed, dies or can't be trusted any more is retired: it is detached from the
+  session at once and terminated, and the run's result does not wait for the thread to exit (a
+  busy WASM call can take a while to stop on a loaded machine). `close` waits for retired workers.
 - If the thread can't be created or the worker fails before it is ready, `open` (or the restart
   after a kill) rejects with `SpurError` `INTERNAL`, with the cause attached, and leaves no worker
   or port behind. A worker that dies mid-run also gives `INTERNAL`, and the next run starts a new

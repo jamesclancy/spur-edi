@@ -1,6 +1,6 @@
 import type { ScriptHost, ScriptLimits, ScriptSession } from '@spur/ports';
 import { DEFAULT_SCRIPT_LIMITS, fakeScriptHost, mapping, scriptInput } from '@spur/ports/contract';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createQuickJsRuntime, type QuickJsRuntimeOptions } from '../../src/index.ts';
 import {
   createQuickJsRuntimeForTests,
@@ -30,7 +30,10 @@ const ECHO = mapping(`    const out = ctx.newDoc();
     out.add('header', { orderNumber: inn.require('BGM', '1004') });
     return out;`);
 
-/** Q-237's case: 800 native calls that QuickJS cannot interrupt (about 40 s unbounded). */
+/**
+ * Q-237's case: 800 native calls that QuickJS cannot interrupt (about 40 s unbounded). The log
+ * is its last bridge call before the native calls: a sync hop, made after the deadline started.
+ */
 const NATIVE_BOMB = mapping(`    ctx.counters.next('seq');
     ctx.state.set('ns', 'k', 1);
     ctx.log.info('before');
@@ -53,20 +56,28 @@ describe('WP-529 worker-thread sessions', () => {
     await expectOk(session);
     const before = workerCounts();
     const host = fakeScriptHost();
+    // The host sees the log while the mapping runs: after the deadline started, before the native
+    // calls. The window from there to the result holds the deadline, the kill decision and the
+    // return, but not the sandbox setup or the worker's teardown, which `run` does not wait for.
+    let lastHostCall = Number.NaN;
+    host.log = () => {
+      lastHostCall = performance.now();
+    };
     const started = performance.now();
     const result = await session.run(bomb, scriptInput(), host);
-    const elapsed = performance.now() - started;
+    const returned = performance.now();
     expect(result.outcome).toMatchObject({ kind: 'error', code: 'MAPPING_TIMEOUT' });
     expect((result.outcome as { message: string }).message).toMatch(/cpuMillis/);
     // The deadline is cpuMillis plus the named allowance: never killed before it, never long after.
-    expect(elapsed).toBeGreaterThanOrEqual(cpuMillis + WALL_CLOCK_ALLOWANCE_MILLIS);
-    expect(elapsed).toBeLessThan(cpuMillis + WALL_CLOCK_ALLOWANCE_MILLIS + 250);
+    const deadline = cpuMillis + WALL_CLOCK_ALLOWANCE_MILLIS;
+    expect(returned - started).toBeGreaterThanOrEqual(deadline);
+    expect(returned - lastHostCall).toBeLessThan(deadline + 250);
     expect(result.outputs).toEqual([]);
     expect(result.emitted).toEqual([]);
     expect(result.chained).toEqual([]);
     expect(result.sideEffects).toEqual({ counters: [], state: [] });
-    // The killed worker is gone and the session runs its next document on a new one.
-    expect(workerCounts().live).toBe(before.live - 1);
+    // The killed worker exits and the session runs its next document on a new one.
+    await vi.waitFor(() => expect(workerCounts().live).toBe(before.live - 1));
     await expectOk(session);
     expect(workerCounts()).toEqual({ started: before.started + 1, live: before.live });
   });
@@ -114,7 +125,9 @@ describe('WP-529 worker-thread sessions', () => {
       // While the host reads the thrown value: its message getter recurses.
       mapping(`    throw { get message() { return String(deeper(0)); } };`, deeper),
     ];
-    const session = await open();
+    // The host-call case makes about 1,500 sync hops; on a loaded machine their latency, which
+    // counts as CPU, can pass the 5 s default and turn the breach into MAPPING_TIMEOUT.
+    const session = await open({ cpuMillis: 120_000 });
     await expectOk(session);
     const before = workerCounts();
     for (const source of cases) {
@@ -180,7 +193,9 @@ describe('WP-529 worker-thread sessions', () => {
     expect(result.outcome).toMatchObject({ kind: 'error', code: 'MAPPING_MEMORY' });
     expect((result.outcome as { message: string }).message).toMatch(/stackBytes/);
     await expectOk(session);
-    expect(workerCounts()).toEqual({ started: before.started + 1, live: before.live });
+    await vi.waitFor(() =>
+      expect(workerCounts()).toEqual({ started: before.started + 1, live: before.live }),
+    );
   });
 
   it('REQ-SCR-004 AC4 a killed worker does not affect a concurrent session', async () => {

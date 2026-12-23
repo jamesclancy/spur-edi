@@ -108,7 +108,8 @@ describe('WP-529 worker failures', () => {
         session.run(bundle(marker), scriptInput(), fakeScriptHost()),
         'INTERNAL',
       );
-      expect(workerCounts().live, marker).toBe(live - 1);
+      // The run does not wait for the dead worker's exit; it follows.
+      await vi.waitFor(() => expect(workerCounts().live, marker).toBe(live - 1));
       await expectNextRunOk(session);
       expect(workerCounts(), marker).toEqual({ started: started + 1, live });
     }
@@ -133,6 +134,24 @@ describe('WP-529 worker failures', () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     await expectNextRunOk(session);
     expect(workerCounts().started).toBe(started);
+  });
+
+  it('REQ-SCR-004 a retired worker that exits late does not end the next run', async () => {
+    const session = await openFake();
+    await expectNextRunOk(session);
+    const started = performance.now();
+    await expectSpurError(
+      session.run(bundle('STUCK'), scriptInput(), fakeScriptHost()),
+      'INTERNAL',
+    );
+    // The result does not wait for the stuck thread to exit.
+    expect(performance.now() - started).toBeLessThan(400);
+    const live = workerCounts().live;
+    // The stuck worker exits about 400 ms later, while this run is still in progress on its
+    // replacement; that exit belongs to the retired worker, not to this run.
+    const slow = await session.run(bundle('SLOW'), scriptInput(), fakeScriptHost());
+    expect(slow.outcome).toEqual({ kind: 'ok' });
+    expect(workerCounts().live).toBe(live);
   });
 
   it('REQ-SCR-004 a host read still in flight when the worker dies is never answered', async () => {

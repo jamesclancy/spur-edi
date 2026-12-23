@@ -55,8 +55,17 @@ const bridgeStackReserve = Math.floor(config.stackBytes / BRIDGE_STACK_RESERVE_D
 let stackBreach = false;
 /** V8's own stack ran out during this run: stop at once, the host replaces this worker. */
 let hostStackOverflow = false;
+/**
+ * The bridge itself failed (no reply to a hop). That is never the script's error: it must not
+ * become a catchable exception, so the run stops and the worker dies with it (INTERNAL).
+ */
+let bridgeFault: Error | undefined;
 runtime.setInterruptHandler(
-  () => stackBreach || hostStackOverflow || Atomics.load(signal, SIGNAL_INTERRUPT) !== 0,
+  () =>
+    stackBreach ||
+    hostStackOverflow ||
+    bridgeFault !== undefined ||
+    Atomics.load(signal, SIGNAL_INTERRUPT) !== 0,
 );
 
 const post = (message: WorkerMessage) => port.postMessage(message);
@@ -70,7 +79,10 @@ function hop(fn: BridgeFunction | typeof START_MAPPING, args: WireValue[]): HopR
   post({ type: 'call', id: runId, fn, args });
   Atomics.wait(signal, SIGNAL_REPLY, 0);
   const received = receiveMessageOnPort(config.replies);
-  if (received === undefined) throw new Error('The script host sent no reply');
+  if (received === undefined) {
+    bridgeFault ??= new Error('The script host sent no reply to a bridge call');
+    throw bridgeFault;
+  }
   return received.message as HopReply;
 }
 
@@ -109,8 +121,13 @@ function stackExhausted(ctx: QuickJSAsyncContext, probe: QuickJSHandle): boolean
       result.value.dispose();
       return false;
     }
-    result.error.dispose();
-    return true;
+    // Only QuickJS's stack check counts; an interrupt (the CPU budget) is not a stack breach.
+    // The error is read without running script code (no `dump`, which needs stack of its own).
+    try {
+      return readString(ctx, result.error, 'message') !== 'interrupted';
+    } finally {
+      result.error.dispose();
+    }
   } finally {
     runtime.setMaxStackSize(config.stackBytes);
   }
@@ -291,6 +308,9 @@ function runOne(message: HostMessage): RunReport {
 
 port.on('message', (message: HostMessage) => {
   runId = message.id;
-  post({ type: 'done', id: message.id, report: runOne(message) });
+  const report = runOne(message);
+  // Uncaught here: the host sees the worker's error and exit, and the run ends with INTERNAL.
+  if (bridgeFault !== undefined) throw bridgeFault;
+  post({ type: 'done', id: message.id, report });
 });
 post({ type: 'ready' });
