@@ -291,7 +291,7 @@ describe('Q-245 a draft is never stranded by a later version', () => {
     // The owner loads newer shared packs of the same message type (Q-004).
     const sharedPack = async (version: number) => {
       const [pack] = await rows(T.acme, sql`select body from grammar where id = ${shared.json}`);
-      await owner.db.insert(grammar).values({
+      await ctx.owner.db.insert(grammar).values({
         id: randomUUID(),
         tenantId: null,
         editype: 'json',
