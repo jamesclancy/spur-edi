@@ -4,7 +4,7 @@ import type { AcknowledgementSettings } from '@spur/domain';
 import type { GrammarDocument } from '@spur/grammar';
 import type { Artifact, CompiledConfig } from '@spur/ports';
 import { describe, expect, it, vi } from 'vitest';
-import { createRunFunctions } from '../../src/index.ts';
+import { createRunFunctions, LEASE_SECONDS } from '../../src/index.ts';
 import {
   ACK_997,
   ACK_LEG,
@@ -16,8 +16,15 @@ import {
   x12File,
 } from '../acks/support.ts';
 import { channel, scripted } from '../deliver/support.ts';
-import { OUT_CHANNEL, outLeg } from '../envelope/support.ts';
-import { events, readObject, TENANT, type World } from '../framework/support.ts';
+import { EDIFACT_SETTINGS, OUT_CHANNEL, outLeg, profile } from '../envelope/support.ts';
+import {
+  crashAfter,
+  events,
+  readObject,
+  sweepExpiredLeases,
+  TENANT,
+  type World,
+} from '../framework/support.ts';
 import {
   artifact,
   BUYER,
@@ -38,6 +45,7 @@ import {
   filesIn,
   flowWorld,
   OTHER_CHANNEL,
+  push,
   pushAndWork,
   runOf,
   work,
@@ -140,6 +148,229 @@ describe('acknowledgements', () => {
     await work(world);
     const branch = only((await documentsOf(world, id)).filter((a) => a.runId === run.id));
     expect((await readAcks(world, branch.id)).contents).toHaveLength(3);
+  });
+});
+
+describe('retry of a file whose first attempt stored objects', () => {
+  const LONGER = mappingSource("return order('A-MUCH-LONGER-NUMBER-' + po);");
+  const TWO = interchange([ordersMessage('1'), ordersMessage('2')]);
+
+  /** Runs the queues until the failing jobs have used up their receives. */
+  const exhaust = async (world: FlowWorld) => {
+    for (let i = 0; i < 5; i++) {
+      await work(world);
+      world.adapters.clock.advanceSeconds(LEASE_SECONDS * 2);
+    }
+  };
+  /** Pushes a file whose job fails at this store call until the file is in `error`. */
+  const failAt = async (world: FlowWorld, port: 'tracking' | 'queue', body = TWO) => {
+    const { tracking, queue } = world.adapters;
+    const { id } = await push(world, body);
+    const spy =
+      port === 'tracking'
+        ? vi.spyOn(tracking, 'writeChildGroups').mockRejectedValue(new Error('down'))
+        : vi.spyOn(queue, 'send').mockRejectedValue(new Error('down'));
+    await exhaust(world);
+    spy.mockRestore();
+    const file = await artifact(world, id);
+    expect(file).toMatchObject({ status: 'error', error: { code: 'INTERNAL' } });
+    return file;
+  };
+  const expectReadable = async (world: FlowWorld, artifacts: Artifact[]) => {
+    for (const a of artifacts) if (a.tree !== undefined) await treeOf(world, a);
+  };
+
+  it('section 8 Q-279 the retry delivers the current configuration and every tree can be read', async () => {
+    const world = await flowWorld();
+    const file = await failAt(world, 'tracking');
+    await publishMapping(world, LONGER);
+    const { run } = await retry(world, file.id);
+    await work(world);
+
+    const all = await descendants(world, file.id);
+    expect(all).toHaveLength(6);
+    await expectReadable(world, all);
+    for (const { tree, blob, stage } of all) {
+      if (stage !== 'sent') expect(tree?.key).toContain(`/${file.id}/${run.id}/0.cdx`);
+      else expect(blob?.key).toContain(`/${run.id}/`);
+    }
+    expect((await orderNumbers(world.folders.out)).sort()).toEqual([
+      'A-MUCH-LONGER-NUMBER-PO-1',
+      'A-MUCH-LONGER-NUMBER-PO-2',
+    ]);
+    expect(await runOf(world, run.id)).toMatchObject({
+      status: 'ok',
+      counts: { pending: 0, ok: 7, error: 0 },
+    });
+    expect((await events(world, file.id)).map((e) => e.code)).not.toContain('RETRY_KEPT_ARTIFACTS');
+  });
+
+  it('REQ-ENG-005 a crash inside the retry finds the objects of the same retry', async () => {
+    const world = await flowWorld();
+    const file = await failAt(world, 'tracking');
+    await publishMapping(world, LONGER);
+    const { run } = await retry(world, file.id);
+    await work(world, crashAfter(world, 'blobs.put', 3).deps);
+    const put = vi.spyOn(world.adapters.blobs, 'put');
+    world.adapters.clock.advanceSeconds(LEASE_SECONDS * 2);
+    await sweepExpiredLeases(world);
+    await work(world);
+    const all = await descendants(world, file.id);
+    expect(all).toHaveLength(6);
+    await expectReadable(world, all);
+    expect(put.mock.calls.length).toBeGreaterThan(0);
+    for (const [key] of put.mock.calls) expect(key).toContain(run.id);
+    expect((await orderNumbers(world.folders.out)).sort()).toEqual([
+      'A-MUCH-LONGER-NUMBER-PO-1',
+      'A-MUCH-LONGER-NUMBER-PO-2',
+    ]);
+    expect((await events(world, file.id)).map((e) => e.code)).not.toContain('RETRY_KEPT_ARTIFACTS');
+  });
+
+  it('Q-279 a retry that keeps documents of the failed attempt says so', async () => {
+    const world = await flowWorld();
+    const file = await failAt(world, 'queue');
+    await publishMapping(world, LONGER);
+    await retry(world, file.id);
+    await work(world);
+    const all = await descendants(world, file.id);
+    await expectReadable(world, all);
+    expect((await orderNumbers(world.folders.out)).sort()).toEqual(['PO-1', 'PO-2']);
+    expect(
+      (await events(world, file.id)).find((e) => e.code === 'RETRY_KEPT_ARTIFACTS'),
+    ).toMatchObject({ level: 'warn', data: { count: 2 } });
+  });
+
+  it('section 8 a document retried twice is sent with the configuration of the second retry', async () => {
+    const world = await flowWorld({ mapping: BROKEN });
+    const { id } = only(await documentsOf(world, (await pushAndWork(world, SMALL)).id));
+    await publishMapping(world, FIXED);
+    await retry(world, id);
+    const { tracking } = world.adapters;
+    const down = vi.spyOn(tracking, 'writeChildGroups').mockRejectedValue(new Error('down'));
+    await exhaust(world);
+    down.mockRestore();
+    expect((await artifact(world, id)).status).toBe('error');
+
+    await publishMapping(world, LONGER);
+    await retry(world, id);
+    await work(world);
+    expect(await artifact(world, id)).toMatchObject({ status: 'ok' });
+    await expectReadable(world, await descendants(world, id));
+    expect(await orderNumbers(world.folders.out)).toEqual(['A-MUCH-LONGER-NUMBER-PO-1']);
+  });
+});
+
+describe('control numbers of the file itself', () => {
+  const CODE = 'DUPLICATE_CONTROL_NUMBER';
+  const withPolicy = (duplicateControlNumberPolicy: 'error' | 'warn') =>
+    PARTNERS.map((p) => ({ ...p, attributes: { duplicateControlNumberPolicy } }));
+  const codes = async (world: World, id: string) => (await events(world, id)).map((e) => e.code);
+
+  it('REQ-ENV-004 Q-278 a retried document does not repeat its own numbers', async () => {
+    const world = await flowWorld({ partners: withPolicy('error') });
+    const { grammars } = await world.adapters.configSnapshots.current(TENANT);
+    const stricter = grammars.map((g) => ({
+      ...g,
+      body: JSON.parse(
+        JSON.stringify(g.body).replace(/("id":"1004"[^}]*?"max":)\d+/, (_, head) => `${head}3`),
+      ),
+    }));
+    await publish(world, { grammars: stricter });
+    const file = await pushAndWork(world, SMALL);
+    const failed = only(await documentsOf(world, file.id));
+    expect(failed.error?.code).toBe('FIELD_INVALID');
+    await publish(world, { grammars });
+    await retry(world, failed.id);
+    await work(world);
+    expect(await artifact(world, failed.id)).toMatchObject({ status: 'ok' });
+    expect(await codes(world, failed.id)).not.toContain(CODE);
+  });
+
+  it('REQ-ENV-004 Q-278 a retried file does not repeat its own numbers', async () => {
+    const world = await flowWorld({ partners: withPolicy('error') });
+    const { id } = await push(world, SMALL);
+    const { tracking } = world.adapters;
+    const down = vi.spyOn(tracking, 'writeChildGroups').mockRejectedValue(new Error('down'));
+    for (let i = 0; i < 5; i++) {
+      await work(world);
+      world.adapters.clock.advanceSeconds(LEASE_SECONDS * 2);
+    }
+    down.mockRestore();
+    expect(await artifact(world, id)).toMatchObject({ error: { code: 'INTERNAL' } });
+    await retry(world, id);
+    await work(world);
+    expect(await artifact(world, id)).toMatchObject({ status: 'ok' });
+    expect(await codes(world, id)).not.toContain(CODE);
+  });
+
+  it.each(['error', 'warn'] as const)(
+    'REQ-ENV-004 Q-278 a file reprocessed twice under policy %s does not repeat its own numbers',
+    async (policy) => {
+      const world = await flowWorld({ partners: withPolicy(policy) });
+      let { id } = await pushAndWork(world, SMALL);
+      for (let i = 0; i < 2; i++) {
+        const { run } = await world.runs.reprocessFiles(TENANT, [id], ACTOR);
+        await work(world);
+        const branch = only((await documentsOf(world, id)).filter((a) => a.runId === run.id));
+        expect(branch).toMatchObject({ status: 'ok' });
+        expect(await codes(world, branch.id)).toEqual(['REPROCESSED']);
+        id = branch.id;
+      }
+      expect(await orderNumbers(world.folders.out)).toHaveLength(3);
+    },
+  );
+
+  it('REQ-ENV-004 a refused message number is checked again by a retry, with the current policy', async () => {
+    const world = await flowWorld({ partners: withPolicy('error') });
+    // The same message number twice in one interchange.
+    const file = await pushAndWork(world, interchange([ordersMessage('1'), ordersMessage('1')]));
+    const failed = only((await documentsOf(world, file.id)).filter((d) => d.status === 'error'));
+    expect(failed.error?.code).toBe(CODE);
+    await retry(world, failed.id);
+    await work(world);
+    expect(await artifact(world, failed.id)).toMatchObject({
+      status: 'error',
+      stage: 'parsed',
+      error: { code: CODE },
+    });
+    await publish(world, { partners: withPolicy('warn') });
+    await retry(world, failed.id);
+    await work(world);
+    expect(await artifact(world, failed.id)).toMatchObject({ status: 'ok' });
+    expect(await codes(world, failed.id)).toContain(CODE);
+  });
+});
+
+describe('the name of a passthrough file', () => {
+  const profiles = { envelopeProfiles: [profile('p', EDIFACT_SETTINGS)] };
+
+  it('REQ-CH-001 Q-267 a retried document and a resend keep the original name', async () => {
+    const world = await flowWorld({ config: profiles });
+    await routesWith(world, { mode: 'passthrough', outbound: [] });
+    const file = await pushAndWork(world, SMALL);
+    const failed = only(await documentsOf(world, file.id));
+    await routesWith(world, { outbound: [outLeg()] });
+    await retry(world, failed.id);
+    await work(world);
+    expect(Object.keys(await filesIn(world.folders.out))).toEqual(['orders.edi']);
+
+    const sent = only(await documentsOf(world, failed.id));
+    await world.runs.resendFiles(TENANT, [sent.id], OTHER_CHANNEL, ACTOR);
+    await work(world);
+    expect(Object.keys(await filesIn(world.folders.other))).toEqual(['orders.edi']);
+  });
+
+  it('REQ-CH-001 Q-267 a retried document of a file of two has no original name', async () => {
+    const world = await flowWorld({ config: profiles });
+    await routesWith(world, { mode: 'passthrough', outbound: [] });
+    const file = await pushAndWork(world, interchange([ordersMessage('1'), ordersMessage('2')]));
+    const [first] = await documentsOf(world, file.id);
+    await routesWith(world, { outbound: [outLeg()] });
+    await retry(world, first?.id ?? '');
+    await work(world);
+    const sent = only(await documentsOf(world, first?.id ?? ''));
+    expect(Object.keys(await filesIn(world.folders.out))).toEqual([sent.id]);
   });
 });
 
@@ -383,6 +614,14 @@ describe('retry', () => {
         job: { artifactId: second, runId: run.id, chunk: { index: 1, offset, length } },
       },
     ]);
+    // No mapping runs, which keeps this fast.
+    await publish(world, { partners: PARTNERS, translationRules: [] });
+    await work(world);
+    const documents = await documentsOf(world, second);
+    expect(documents).toHaveLength(500);
+    expect(new Set(documents.map((d) => d.tree?.key.split(`/${id}/`)[1]))).toEqual(
+      new Set([`${run.id}/1.cdx`]),
+    );
   });
 
   it('Q-259 a document of a chunk is retried from the file its chunk was cut from', async () => {

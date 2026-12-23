@@ -122,17 +122,28 @@ work is still queued (REQ-API-009). `actor` names who asked and goes into events
 | `resendFiles` | A new delivery of each sent file, optionally on another channel |
 
 - **Sources.** `watchFolder` (`localdir`), `receiveInboxObject` (`s3` inbox) and `httpInHandler` are
-  wired to `eventSink`. Give `eventSink` to any other source, such as `as2` and `ses-in`. A receive that
-  fails before it has an artifact ends its run in `error`.
+  ready to use. Give `eventSink` to any other source, such as `as2` and `ses-in`. A completed run takes
+  no more files (CR-031), so what a failed receive does to its run depends on who chose the run id:
+  - `eventSink`, and `receiveInboxObject` with a `runId`: the run stays `running`. Repeat the receive
+    with the same id. If nobody does, the run stays `running`.
+  - `watchFolder`, `httpInHandler`, `submitInbound`, and `receiveInboxObject` without a `runId`: every
+    attempt has a new id, so a receive that fails before it has an artifact ends its run in `error`.
 - **Bulk functions** return `{ run, problems }`. A problem has the item's index, id, code and message, and
   does not stop the others. Their run is `open` until every root exists.
 - **Retry.** The artifact moves to the retry's run; a `RETRIED` event keeps the id of the old one, whose
   counts do not change. A document that failed to parse is parsed again; any other keeps its tree
-  (Q-279, open). An acknowledgement is sent again as it was built. New records go to `<fileArtifactId>/<documentId>/<runId>.cdx`.
+  (Q-279, open). An acknowledgement is sent again as it was built.
+- **Objects of a retry.** Objects are written once, and the failed attempt may have stored some with an
+  older configuration, so the keys of a retry have its run id: `<fileArtifactId>/<runId>/<chunkNo>.cdx`
+  for a file or chunk, `<fileArtifactId>/<documentId>/<runId>.cdx` for a document, and
+  `out/<yyyy>/<mm>/<dd>/<runId>/<fileArtifactId>` for outbound files. Artifacts are written once too:
+  children the failed attempt had already created keep their trees and bytes. The retried artifact then
+  gets a `RETRY_KEPT_ARTIFACTS` warning event, and a reprocess replaces them (Q-279, open).
 - **Reprocess.** The new file is a child of the old one, so its documents get other ids. The old file and
   its descendants become `superseded`. A file with a descendant that is `queued` or `processing` is
   refused (Q-279, open).
-- **Resend.** The sent file stays as it is; the new delivery is its child and has a `RESENT` event.
+- **Resend.** The sent file stays as it is; the new delivery is its child and has a `RESENT` event. A
+  passthrough file sent under its original name keeps that name.
 
 **Completion (CR-031).** The tracking store keeps the counts. `checkRun(deps, tenantId, runId)` completes
 a run that is not open and whose `pending` is 0 in a snapshot read, with `error` if anything failed.
@@ -232,7 +243,7 @@ separators, charset and decimal mark. A file splits by the rule the mapping test
   repeats inside one file are found per partner too, whichever of its identifiers was used. A group
   or message number is stored with the numbers above it, `<interchange>/<group>/<message>`, because
   senders restart both in every interchange (Q-278, open). The received file owns its numbers, so a
-  re-run, a retry and its other chunks do not count as repeats. Under policy `warn`, also the default,
+  re-run, a retry, a reprocess and its other chunks do not count as repeats. Under policy `warn`, also the default,
   the job's artifact gets one `DUPLICATE_CONTROL_NUMBER` warning event that lists the repeats. Under
   `error`, a repeated interchange or group number fails the file, and a repeated message number fails
   its document.
@@ -280,7 +291,7 @@ job's chunk object. Rules, bundles and partners are indexed once per snapshot ve
 
 `createEnvelopeStep()` follows translate. For each outbound document it takes the first outbound leg by
 `seq` whose filters match (`selectOutboundLeg`). With merge policy `none` it writes one file under
-`t/<tenant>/out/<yyyy>/<mm>/<dd>/<fileArtifactId>`, creates a `file` artifact at `enveloped` and sends
+`t/<tenant>/out/<yyyy>/<mm>/<dd>/<fileArtifactId>` (a retry adds its run id, see "Runs"), creates a `file` artifact at `enveloped` and sends
 its deliver job. The document ends `ok`. Documents of a leg that merges stay `queued` at `translated`
 until WP-306b.
 

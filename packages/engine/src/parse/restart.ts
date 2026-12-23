@@ -1,18 +1,27 @@
 import { SpurError } from '@spur/domain';
 import { codeListLookup, createFieldValidator, type Node } from '@spur/edi-core';
 import type { EffectiveGrammar } from '@spur/grammar';
-import type { Artifact, ArtifactFields, NewArtifact } from '@spur/ports';
+import type {
+  Artifact,
+  ArtifactError,
+  ArtifactFields,
+  NewArtifact,
+  NewArtifactEvent,
+} from '@spur/ports';
 import { acknowledgementSource, isAcknowledgement } from '../acks/restart.ts';
 import { CdxWriter, readCdxRecord } from '../cdx/index.ts';
 import { SKIPPED_EVENT_CODE } from '../commit.ts';
+import { toArtifactError } from '../handler.ts';
 import { readAll } from '../read-all.ts';
 import { chunkOf } from '../receive/chunk-artifacts.ts';
 import { sniffEditype } from '../sniff.ts';
 import type { StageContext, StageOutcome } from '../types.ts';
+import { firstFileId, keptEvents } from './attempts.ts';
 import { findInboundLeg, GrammarLookup, type InboundLeg } from './config.ts';
+import { recordControlNumbers } from './control-numbers.ts';
 import { parseRange } from './document.ts';
 import { type IssueError, issueError } from './issues.ts';
-import type { DocumentPlan, EnvelopeIdentifiers } from './plan.ts';
+import { type DocumentPlan, type EnvelopeIdentifiers, isEdi } from './plan.ts';
 import {
   appendTree,
   cdxPayload,
@@ -39,6 +48,9 @@ interface Source extends Pick<OutboundDocument, 'leg' | 'parentId'> {
   /** Set by a document that was parsed again. */
   readonly fields?: ArtifactFields;
   readonly error?: IssueError | undefined;
+  /** A control number that another file used, under policy `error`. */
+  readonly duplicate?: ArtifactError | undefined;
+  readonly events?: NewArtifactEvent[];
 }
 
 /**
@@ -62,16 +74,17 @@ export async function runDocument(
     artifact.stage === 'translated'
       ? await outputSource(context, file, validateFields)
       : await inboundSource(context, file, inbound, validateFields);
-  const { tree, grammar, identifiers, single, error, leg, parentId } = source;
+  const { tree, grammar, identifiers, single, error, duplicate, leg, parentId } = source;
+  const failed = error !== undefined || duplicate !== undefined;
 
   const prefix = `${processPrefix(file)}/${id}/${artifact.runId}`;
   const cdx = new CdxWriter();
   const issues = new IssueObject(prefix, id);
-  const record = parseAgain ? appendTree(cdx, id, tree, error !== undefined) : undefined;
-  const failure = error && issues.add(id, error);
+  const record = parseAgain ? appendTree(cdx, id, tree, failed) : undefined;
+  const failure = error === undefined ? duplicate && (() => duplicate) : issues.add(id, error);
 
   const settles: Awaited<ReturnType<ReturnType<ProcessStep>['run']>>[] = [];
-  if (error === undefined) {
+  if (!failed) {
     const document: NewArtifact = {
       ...artifact,
       ...source.fields,
@@ -93,6 +106,7 @@ export async function runDocument(
       stage: context,
       file,
       single,
+      retryRunId: artifact.runId,
       cdx,
       issues,
       validateFields,
@@ -127,6 +141,7 @@ export async function runDocument(
       ...fields,
     },
     ...(parseAgain ? { stage: 'parsed' as const } : {}),
+    events: source.events ?? [],
   };
   if (failure !== undefined) return { ...base, status: 'error', error: failure() };
 
@@ -136,7 +151,7 @@ export async function runDocument(
   if (own?.status === 'discarded') {
     const at = context.clock.now().toISOString();
     const event = { at, level: 'info', code: SKIPPED_EVENT_CODE, message: own.reason } as const;
-    return { ...base, status: 'discarded', events: [event] };
+    return { ...base, status: 'discarded', events: [...(base.events ?? []), event] };
   }
   if (status !== 'ok' && !outcomes.some((o) => o.finished?.includes(id))) {
     // Until WP-306b no step takes the document, and `ok` would lose it.
@@ -147,6 +162,11 @@ export async function runDocument(
     ...merged,
     payloads: [...(base.payloads ?? []), ...(merged.payloads ?? [])],
     childResults,
+    events: [
+      ...(base.events ?? []),
+      ...(await keptEvents(context, merged.children)),
+      ...(merged.events ?? []),
+    ],
   };
 }
 
@@ -230,6 +250,11 @@ async function inboundSource(
   }
   const { tree, issues } = parseRange(bytes, found, registry, validateFields);
   const { messageType } = grammar.grammar;
+  // The policy may have changed. The file's own numbers are no repeats (Q-278).
+  const recorded = isEdi(editype)
+    ? await recordControlNumbers(context, editype, await firstFileId(context, file), [found])
+    : undefined;
+  const duplicate = recorded?.errors.get(0);
   return {
     tree,
     grammar,
@@ -237,6 +262,8 @@ async function inboundSource(
     single,
     fields: { ...found.fields, editype, messageType, routeId: route.id },
     error: issueError(issues),
+    duplicate: duplicate && toArtifactError(duplicate),
+    events: recorded?.events ?? [],
   };
 }
 

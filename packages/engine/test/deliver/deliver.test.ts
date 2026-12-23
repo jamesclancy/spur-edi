@@ -253,6 +253,36 @@ describe('the skip rule', () => {
     expect(await read()).toBe(BODY);
   });
 
+  it.each([
+    ['may have uploaded the file', true, other],
+    ['ended before their upload', false, BODY],
+  ])(
+    'REQ-ENG-006 Q-267 an operator retry after attempts that %s follows the skip rule',
+    async (_name, opened, expected) => {
+      const { world, read } = await folderWorld();
+      const real = createLocaldirOutboundAdapter();
+      let down = true;
+      world.deps.channels.registerOutbound({
+        ...real,
+        async send(ctx, file, settings, secrets) {
+          if (!down) return real.send(ctx, file, settings, secrets);
+          if (opened) (await file.open()).destroy();
+          throw new ChannelFailure('connect');
+        },
+      });
+      await enveloped(world, { filename: name });
+      await runMinutes(world, TOTAL_MINUTES + 10);
+      expect((await file(world)).status).toBe('error');
+      down = false;
+      const runs = createRunFunctions(world.deps);
+      const { problems } = await runs.retryArtifacts(TENANT, [FILE], 'user-1');
+      expect(problems).toEqual([]);
+      await pump(world);
+      expect((await file(world)).stage).toBe('sent');
+      expect(await read()).toBe(expected);
+    },
+  );
+
   it('REQ-ENG-006 AC6 a retry after a failed read of the bytes sends the file', async () => {
     const { world, read } = await folderWorld();
     registerLocaldirChannel(world.deps.channels);

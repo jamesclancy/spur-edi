@@ -71,12 +71,16 @@ export async function retryArtifacts(
   });
 }
 
-/** Codes of a document that did not parse. A mapping can fail with some of them too. */
+/**
+ * Codes of a document that failed at parse, where a repeated control number is checked too. A mapping
+ * can fail with some of them.
+ */
 const PARSE_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
   'PARSE_SYNTAX',
   'PARSE_STRUCTURE',
   'FIELD_INVALID',
   'ENVELOPE_INVALID',
+  'DUPLICATE_CONTROL_NUMBER',
 ]);
 
 /** The stage and queue an artifact failed at. */

@@ -120,7 +120,7 @@ class EnvelopeStep implements DocumentStep {
   }
 
   async #file(doc: OutboundDocument, leg: CompiledOutboundLeg): Promise<Settle> {
-    const { stage, file: source, single, issues } = this.#context;
+    const { stage, file: source, single, retryRunId, issues } = this.#context;
     const { tenantId } = stage.job;
     const { artifact } = doc;
     const envelope = await this.#envelope(doc, leg);
@@ -144,7 +144,9 @@ class EnvelopeStep implements DocumentStep {
 
     const { bytes } = written;
     const day = source.createdAt.slice(0, 10).replaceAll('-', '/');
-    const key = `t/${tenantId}/out/${day}/${id}`;
+    // The id stays the last segment: deliver and the AS2 events read it from there.
+    const folder = retryRunId === undefined ? day : `${day}/${retryRunId}`;
+    const key = `t/${tenantId}/out/${folder}/${id}`;
     const { runId, routeId, editype, messageType, fromPartnerId, toPartnerId, businessRef } =
       artifact;
     // Q-267: a passthrough file sent on as one file keeps its name; deliver uses it when the channel

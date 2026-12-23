@@ -35,6 +35,7 @@ import { readAll } from '../read-all.ts';
 import { chunkOf, fanOutChunks } from '../receive/chunk-artifacts.ts';
 import { sniffEditype } from '../sniff.ts';
 import type { ChildResult, StageContext, StageOutcome } from '../types.ts';
+import { firstFileId, keptEvents, retryRunOf } from './attempts.ts';
 import { findInboundLeg, GrammarLookup, type InboundLeg } from './config.ts';
 import { recordControlNumbers } from './control-numbers.ts';
 import { parseRange } from './document.ts';
@@ -71,6 +72,8 @@ export interface ProcessContext {
   readonly file: Artifact;
   /** The received file holds exactly one document, also when the job reads one chunk of it. */
   readonly single: boolean;
+  /** The run of an operator retry. Keys of new objects must contain it (`retryRunOf`). */
+  readonly retryRunId?: string | undefined;
   /** The job's chunk object. A step appends its output records to it. */
   readonly cdx: CdxWriter;
   /** Takes an error whose details may be too large for the item; call the result when settling. */
@@ -153,7 +156,10 @@ export async function runProcess(
   const grammars = new GrammarLookup(config);
   const input: PlanInput = { bytes, chunk: range, leg, config, grammars, registry };
   const plan = planFile(input, editype);
-  const objectKey = `${processPrefix(file)}/${chunk?.index ?? 0}`;
+  const retryRunId = await retryRunOf(context);
+  const objectKey = [processPrefix(file), retryRunId, chunk?.index ?? 0]
+    .filter((part) => part !== undefined)
+    .join('/');
   const cdx = new CdxWriter();
   const issues = new IssueObject(objectKey, file.id);
   const validateFields = createFieldValidator({ codeLists: codeListLookup(config.codeLists) });
@@ -161,6 +167,7 @@ export async function runProcess(
     stage: context,
     file,
     single: 'documents' in plan && plan.single,
+    retryRunId,
     cdx,
     issues,
     validateFields,
@@ -229,7 +236,7 @@ export async function runProcess(
   }
 
   const recorded = isEdi(editype)
-    ? await recordControlNumbers(context, editype, file.id, documents)
+    ? await recordControlNumbers(context, editype, await firstFileId(context, file), documents)
     : undefined;
 
   const results: ParseResult[] = [];
@@ -297,6 +304,7 @@ export async function runProcess(
   );
   metrics.emit('DocumentsParsed', parsed, { Editype: editype });
   const merged = mergeOutcomes(outcomes);
+  const kept = retryRunId === undefined ? [] : await keptEvents(context, merged.children);
   for (const child of merged.childResults ?? []) {
     if (child.status === 'error') metrics.emit('Errors', 1, { Code: child.error.code });
   }
@@ -307,7 +315,7 @@ export async function runProcess(
       ...issuePayloads,
       ...(merged.payloads ?? []),
     ],
-    events: [...(recorded?.events ?? []), ...(merged.events ?? [])],
+    events: [...(recorded?.events ?? []), ...kept, ...(merged.events ?? [])],
     fields,
   };
 }
