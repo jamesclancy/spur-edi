@@ -122,6 +122,12 @@ export class RunBridge {
   /** Index in `state` of the buffered write for each namespace and key. */
   private readonly stateIndex = new Map<string, number>();
   private stateWrites = 0;
+  private chainCalls = 0;
+
+  /** How many `ctx.chain` calls the host accepted: the most chained documents a run may return. */
+  get acceptedChains(): number {
+    return this.chainCalls;
+  }
 
   private readonly options: BridgeOptions;
 
@@ -227,16 +233,26 @@ export class RunBridge {
   }
 
   /**
-   * `ctx.chain` reports each call here first, so the limit holds even if the script catches the
-   * error (Q-228, CR-026).
+   * `ctx.chain` reports each call here first, so the limits hold even if the script catches the
+   * error (Q-228, CR-026). SPEC-Q-246: chained documents also count towards
+   * `maxOutputDocuments`, so one document cannot chain without bound.
    */
   chain(): void {
     const { chainDepth, limits } = this.options;
-    if (chainDepth < limits.maxChainDepth) return;
-    this.fatal ??= {
-      code: 'MAPPING_LIMIT',
-      message: `ctx.chain at chain depth ${chainDepth} exceeds the limit of ${limits.maxChainDepth} (limit maxChainDepth)`,
-    };
+    this.chainCalls += 1;
+    if (chainDepth >= limits.maxChainDepth) {
+      this.fatal ??= {
+        code: 'MAPPING_LIMIT',
+        message: `ctx.chain at chain depth ${chainDepth} exceeds the limit of ${limits.maxChainDepth} (limit maxChainDepth)`,
+      };
+    } else if (this.chainCalls > limits.maxOutputDocuments) {
+      this.fatal ??= {
+        code: 'MAPPING_LIMIT',
+        message: `The mapping chained more than ${limits.maxOutputDocuments} documents (limit maxOutputDocuments)`,
+      };
+    } else {
+      return;
+    }
     throw new Error(this.fatal.message);
   }
 

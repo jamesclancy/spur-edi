@@ -1,0 +1,4 @@
+{
+  "from": { "editype": "x12", "messageType": "ZZ_DEMO_ORDER" },
+  "to": { "editype": "xml", "messageType": "acme_order_v1" }
+}
