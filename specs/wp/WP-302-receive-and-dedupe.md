@@ -10,7 +10,7 @@ The engine implements the `ReceiveSink` that every channel calls (Q-051). Receiv
 - `packages/channels/src/sink.ts`: `ReceiveSink`, `ReceiveOptions` (caller-chosen `artifactId`, Q-052 and Q-106), `ReceiveResult` (read only; a different shape is raised against WP-401, Q-051).
 - `TrackingStore.createArtifact` (conditional put), `recordInboundSeen` (`FirstWrite`), `getInboundSeen`; `BlobStore.put` (write once, SHA-256 in metadata).
 - WP-301: framework, `childId`, `sendJobs`, `planChunks`, logger, metrics (`FilesReceived`).
-- **Blocked until CR-029 is approved.** CR-029 (Q-025, Q-255) allows `#` in the inbound-seen filename, the control number value and the state key. This package records inbound-seen items for partner filenames that may contain `#`, and is built after CR-029 is approved and applied to `packages/tracking/src/keys.ts`. Applying it is a small change in `packages/tracking` that may be made at the start of this package once approved.
+- **CR-029 is approved (2026-12-23); apply it first.** CR-029 (Q-025, Q-255) allows `#` in the inbound-seen filename, the control number value and the state key. This package records inbound-seen items for partner filenames that may contain `#`, so it starts by applying CR-029 to `packages/tracking/src/keys.ts`, exactly as approved and with the tests the CR lists.
 - Q-254 (decided 2026-12-23): the duplicate policy and window go in the common inbound settings (defaults `error` and 30 days); the size cap is an engine environment option (default 50 MB).
 
 ## Deliverables
