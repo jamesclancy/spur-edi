@@ -145,6 +145,65 @@ describe('WP-205 spur mapping test exit codes', () => {
   });
 });
 
+describe('WP-205 spur mapping test usage warnings', () => {
+  const REQUIRED_LINE =
+    'warning USAGE_REQUIRED_NOT_SET header orderNumber: The output field is marked usage: required, and the mapping never sets it';
+
+  it('section-14 AC11 text mode prints each usage warning; warnings do not fail the run', async () => {
+    const r = await spur('mapping', 'test', 'orders-usage');
+    expect(r.code).toBe(EXIT_OK);
+    expect(r.stdout).toBe(`pass po-7001\n\n${REQUIRED_LINE}\n\n1 passed, 0 failed\n`);
+    expect(r.stderr).toBe('');
+  });
+
+  it('section-14 AC11 a failing case that also has warnings still exits 1', async () => {
+    const dir = copyFixture('orders-usage');
+    const expected = join(dir, 'cases', 'po-7001', 'expected.json');
+    writeFileSync(expected, readFileSync(expected, 'utf8').replace('ITEM-0001', 'ITEM-9999'));
+    const r = await spur('mapping', 'test', dir);
+    expect(r.code).toBe(EXIT_FAILED);
+    expect(r.stdout).toContain('FAIL po-7001');
+    expect(r.stdout).toContain(REQUIRED_LINE);
+    const json = await spur('mapping', 'test', dir, '--json');
+    expect(json.code).toBe(EXIT_FAILED);
+    expect(mappingTestReportSchema.parse(JSON.parse(json.stdout)).warnings).toHaveLength(1);
+  });
+
+  it('section-14 AC11 --json keeps only the report, warnings included, on stdout', async () => {
+    const r = await spur('mapping', 'test', 'orders-usage', '--json');
+    expect(r.code).toBe(EXIT_OK);
+    const report = mappingTestReportSchema.parse(JSON.parse(r.stdout));
+    expect(report.warnings).toEqual([
+      {
+        code: 'USAGE_REQUIRED_NOT_SET',
+        severity: 'warning',
+        message: 'The output field is marked usage: required, and the mapping never sets it',
+        path: 'header',
+        fieldAddr: 'orderNumber',
+      },
+    ]);
+    expect(r.stdout).not.toContain('warning USAGE');
+  });
+
+  it('section-14 AC11 a folder grammar marking an input field not-used warns when the mapping reads it', async () => {
+    const dir = copyFixture('orders-usage');
+    mkdirSync(join(dir, 'grammars'));
+    const sample = fileURLToPath(
+      new URL(
+        '../../../packages/grammar-packs/samples/edifact/ORDERS_D96A.sample.yaml',
+        import.meta.url,
+      ),
+    );
+    writeFileSync(join(dir, 'grammars', 'orders.yaml'), readFileSync(sample));
+    const r = await spur('mapping', 'test', dir);
+    expect(r.code).toBe(EXIT_OK);
+    expect(r.stdout).toContain(
+      'warning USAGE_NOT_USED_READ BGM C002.1131: The input field is marked not-used, and the mapping reads it',
+    );
+    expect(r.stdout).toContain(REQUIRED_LINE);
+  });
+});
+
 describe('WP-205 spur usage', () => {
   it('section-18 usage errors exit 2, help exits 0', async () => {
     expect((await spur()).code).toBe(EXIT_USAGE);

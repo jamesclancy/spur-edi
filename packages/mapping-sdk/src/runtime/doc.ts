@@ -1,6 +1,7 @@
 import { SpurError } from '@spur/domain';
 import {
   addPath,
+  compilePath,
   count,
   getField,
   type Node,
@@ -11,6 +12,7 @@ import {
 } from '@spur/edi-core';
 import type { Doc, DocNode, Editype, Decimal as SdkDecimal } from '../../index.js';
 import { applyWrites, compileFields } from './fields.ts';
+import type { ReadTracker } from './reads.ts';
 import { fieldText, mappingError, parseDecimalText, requireString } from './values.ts';
 
 // `Doc` and `DocNode` over the edi-core tree and path engine (section 9, section 10, Q-029).
@@ -48,29 +50,39 @@ function findParent(root: Node, target: Node): Node | undefined {
 class Wrappers {
   readonly #root: Node;
   readonly #cache = new WeakMap<Node, DocNode>();
+  readonly #tracker: ReadTracker | undefined;
 
-  constructor(root: Node) {
+  constructor(root: Node, tracker: ReadTracker | undefined) {
     this.#root = root;
+    this.#tracker = tracker;
   }
 
-  wrap(node: Node): DocNode {
+  /**
+   * The wrapper of `node`. `path` is the node's structure path, which read tracking needs: the
+   * same node is always reached by the same record and group names.
+   */
+  wrap(node: Node, path: string): DocNode {
     let wrapper = this.#cache.get(node);
     if (wrapper === undefined) {
-      wrapper = this.#create(node);
+      wrapper = this.#create(node, path);
       this.#cache.set(node, wrapper);
     }
     return wrapper;
   }
 
-  #create(node: Node): DocNode {
+  #create(node: Node, at: string): DocNode {
     const wrappers = this;
     const root = this.#root;
+    const tracker = this.#tracker;
     const self: DocNode = Object.freeze({
       get rec() {
         return node.rec;
       },
       get(field: string): string | null {
-        return getField(node, requireString(field, 'A field address'));
+        const address = requireString(field, 'A field address');
+        const value = getField(node, address);
+        tracker?.field(at, address);
+        return value;
       },
       set(field: string, value: string | number | SdkDecimal | null): DocNode {
         const address = requireString(field, 'A field address');
@@ -79,18 +91,23 @@ class Wrappers {
         return self;
       },
       one(relPath: string): DocNode | null {
-        const found = selectOne(node, requireString(relPath, 'A path'));
-        return found === null ? null : wrappers.wrap(found);
+        const path = requireString(relPath, 'A path');
+        const found = selectOne(node, path);
+        const to = tracker === undefined ? '' : tracker.path(at, path);
+        return found === null ? null : wrappers.wrap(found, to);
       },
       all(relPath: string): DocNode[] {
-        return select(node, requireString(relPath, 'A path')).map((n) => wrappers.wrap(n));
+        const path = requireString(relPath, 'A path');
+        const found = select(node, path);
+        const to = tracker === undefined ? '' : tracker.path(at, path);
+        return found.map((n) => wrappers.wrap(n, to));
       },
       add(relPath: string, fields?: object): DocNode {
         const path = requireString(relPath, 'A path');
         const writes = compileFields(fields);
         const created = addPath(node, path);
         applyWrites(created, writes);
-        return wrappers.wrap(created);
+        return wrappers.wrap(created, tracker === undefined ? '' : stepNames(at, path));
       },
       remove(): void {
         // A node already removed, or removed with its parent, is left as it is.
@@ -104,29 +121,55 @@ class Wrappers {
   }
 }
 
+/** The structure path `relPath` leads to from `base`, without recording reads. */
+function stepNames(base: string, relPath: string): string {
+  let at = base;
+  for (const step of compilePath(relPath).steps) at = at === '' ? step.name : `${at}/${step.name}`;
+  return at;
+}
+
 /**
  * A `Doc` over `tree` (section 10). Reads go through the edi-core path engine; `add` creates
- * missing parent groups, `set` updates the first match or creates it, `remove` counts.
+ * missing parent groups, `set` updates the first match or creates it, `remove` counts. With a
+ * `tracker` (the test bench's read tracking), every field and filter read is recorded.
  */
-export function createDoc(tree: Node, editype: Editype, messageType: string): Doc {
+export function createDoc(
+  tree: Node,
+  editype: Editype,
+  messageType: string,
+  tracker?: ReadTracker,
+): Doc {
   const root = tree;
-  const wrappers = new Wrappers(root);
+  const wrappers = new Wrappers(root, tracker);
   const value = (path: string, field: string): string | null => {
-    const node = selectOne(root, requireString(path, 'A path'));
-    return node === null ? null : getField(node, requireString(field, 'A field address'));
+    const p = requireString(path, 'A path');
+    const node = selectOne(root, p);
+    const found = node === null ? null : getField(node, requireString(field, 'A field address'));
+    // Tracking never throws: a run behaves the same with it on (an unchecked field is skipped).
+    if (tracker !== undefined && typeof field === 'string')
+      tracker.field(tracker.path('', p), field);
+    return found;
   };
   const doc: Doc = Object.freeze({
     editype,
     messageType,
     one(path: string): DocNode | null {
-      const node = selectOne(root, requireString(path, 'A path'));
-      return node === null ? null : wrappers.wrap(node);
+      const p = requireString(path, 'A path');
+      const node = selectOne(root, p);
+      const to = tracker === undefined ? '' : tracker.path('', p);
+      return node === null ? null : wrappers.wrap(node, to);
     },
     all(path: string): DocNode[] {
-      return select(root, requireString(path, 'A path')).map((n) => wrappers.wrap(n));
+      const p = requireString(path, 'A path');
+      const found = select(root, p);
+      const to = tracker === undefined ? '' : tracker.path('', p);
+      return found.map((n) => wrappers.wrap(n, to));
     },
     count(path: string): number {
-      return count(root, requireString(path, 'A path'));
+      const p = requireString(path, 'A path');
+      const n = count(root, p);
+      tracker?.path('', p);
+      return n;
     },
     value,
     require(path: string, field: string): string {
@@ -145,14 +188,14 @@ export function createDoc(tree: Node, editype: Editype, messageType: string): Do
       const writes = compileFields(fields);
       const created = addPath(root, p);
       applyWrites(created, writes);
-      return wrappers.wrap(created);
+      return wrappers.wrap(created, tracker === undefined ? '' : stepNames('', p));
     },
     set(path: string, fields: object): DocNode {
       const p = requireString(path, 'A path');
       const writes = compileFields(fields);
       const node = selectOne(root, p) ?? addPath(root, p);
       applyWrites(node, writes);
-      return wrappers.wrap(node);
+      return wrappers.wrap(node, tracker === undefined ? '' : stepNames('', p));
     },
     remove(path: string): number {
       return removePath(root, requireString(path, 'A path'));

@@ -5,6 +5,14 @@ export { defineMapping } from './define.ts';
 export { createDoc, type DocState, docState } from './doc.ts';
 export { applyWrites, compileFields, type FieldWrite } from './fields.ts';
 export {
+  type FieldRead,
+  MAX_READ_FIELD,
+  MAX_READ_PATH,
+  MAX_TRACKED_READS,
+  ReadTracker,
+  type TrackedReads,
+} from './reads.ts';
+export {
   type RunInput,
   type RunOutcome,
   type RunResult,

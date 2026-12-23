@@ -19,6 +19,7 @@ export { addPath, removePath } from ${JSON.stringify(join(ediCore, 'path/mutate.
 export { count, select, selectOne } from ${JSON.stringify(join(ediCore, 'path/select.js'))};
 export { getField, setField } from ${JSON.stringify(join(ediCore, 'path/fields.js'))};
 export { parseFieldAddress } from ${JSON.stringify(join(ediCore, 'path/field-address.js'))};
+export { compileFieldAddress, compilePath } from ${JSON.stringify(join(ediCore, 'path/cache.js'))};
 export { Decimal, MAX_NUMERIC_DIGITS, parseR } from ${JSON.stringify(join(ediCore, 'decimal/number.js'))};
 `;
 

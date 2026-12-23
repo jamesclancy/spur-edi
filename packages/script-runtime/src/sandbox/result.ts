@@ -34,6 +34,8 @@ const preludeResultSchema = z.strictObject({
   emitted: z.array(outputDocument),
   chained: z.array(chainedDocument),
   businessRef: z.string().optional(),
+  /** Test bench read tracking (WP-205 part 2), checked by `parseTrackedReads`. */
+  reads: z.unknown().optional(),
 });
 
 export interface CheckedResult {
@@ -42,6 +44,8 @@ export interface CheckedResult {
   emitted: ScriptOutputDocument[];
   chained: ScriptChainedDocument[];
   businessRef?: string;
+  /** Unchecked; only a read-tracking run reads it, through `parseTrackedReads`. */
+  reads?: unknown;
 }
 
 export type ErrorOutcome = Extract<ScriptOutcome, { kind: 'error' }>;

@@ -28,3 +28,8 @@ export {
   type UsageWarning,
   usageWarningSchema,
 } from './run.ts';
+export {
+  USAGE_NOT_USED_READ,
+  USAGE_READS_INCOMPLETE,
+  USAGE_REQUIRED_NOT_SET,
+} from './usage.ts';
