@@ -21,6 +21,7 @@ import {
   tenant,
   translationRule,
 } from '../../schema/index.ts';
+import { lockConfig } from '../config-lock.ts';
 import type { TenantTx } from '../tenant.ts';
 
 // Config bundle repository (WP-522, section 7 `config_bundle`, Q-076). Every call runs in a
@@ -155,10 +156,7 @@ export function createBundlesRepository(): BundlesRepository {
         .returning(bundleColumns);
       return bundleRow.parse(inserted);
     },
-    async lockImport(tx, tenantId) {
-      const key = `${BUNDLE_LOCK_NAMESPACE}import:${tenantId.toLowerCase()}`;
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
-    },
+    lockImport: lockConfig,
     readConfig,
   };
 }

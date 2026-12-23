@@ -15,6 +15,17 @@ export const apiEnvSchema = z
     SPUR_OIDC_ISSUER: z.url().default('http://localhost:8080/spur-local'),
     SPUR_OIDC_AUDIENCE: z.string().min(1).default('spur-api'),
     SPUR_OIDC_JWKS_URI: z.url().optional(),
+    /** Comma-separated fixed outbound addresses (NAT Elastic IPs in AWS), REQ-ARC-004. */
+    SPUR_EGRESS_ADDRESSES: z
+      .string()
+      .default('')
+      .transform((v) =>
+        v
+          .split(',')
+          .map((a) => a.trim())
+          .filter((a) => a !== ''),
+      )
+      .pipe(z.array(z.union([z.ipv4(), z.ipv6()]))),
     /** Cost limit per operation (REQ-API-007, Q-075 point 3). */
     SPUR_API_MAX_COST: z.coerce.number().int().positive().default(10_000),
     /**

@@ -4,8 +4,14 @@ import {
   createMemoryTrackingStore,
   MemoryBlobStore,
   MemoryConfigSnapshots,
+  MemorySecretStore,
   OidcTokenVerifier,
 } from '@spur/adapters-local';
+import {
+  createFakeInboundAdapter,
+  createFakeOutboundAdapter,
+  FakeRemote,
+} from '@spur/channels/testing';
 import {
   createAuditRepository,
   createDbClient,
@@ -22,6 +28,7 @@ import { type SQL, sql } from 'drizzle-orm';
 import pg from 'pg';
 import { dbAuditWriter } from '../src/audit.ts';
 import { createAuthenticator } from '../src/auth.ts';
+import { apiChannelRegistry } from '../src/channel-registry.ts';
 import { createApiServer } from '../src/server.ts';
 import { realSources } from '../src/sources/index.ts';
 import { captureLogger } from './fakes.ts';
@@ -55,6 +62,9 @@ export interface ConfigEnv {
   app: DbClient;
   blobs: MemoryBlobStore;
   snapshots: MemoryConfigSnapshots;
+  secrets: MemorySecretStore;
+  remote: FakeRemote;
+  logger: ReturnType<typeof captureLogger>;
   yoga: ReturnType<typeof createApiServer>;
   /** Shared pack grammar ids by editype. */
   shared: Record<keyof typeof PACKS, string>;
@@ -105,6 +115,13 @@ export async function startConfigEnv(env: IntegrationEnv, prefix: string): Promi
   const app = createDbClient({ ...base, database, user: 'spur_app', password: env.pg.appPassword });
   const blobs = new MemoryBlobStore({ clock });
   const snapshots = new MemoryConfigSnapshots();
+  const logger = captureLogger();
+  const secrets = new MemorySecretStore({ logger });
+  const channelRegistry = apiChannelRegistry({ clock, localdir: false });
+  // The WP-401 test adapter: channel type `fake`, both directions.
+  const remote = new FakeRemote({ clock });
+  channelRegistry.registerInbound(createFakeInboundAdapter(remote));
+  channelRegistry.registerOutbound(createFakeOutboundAdapter(remote));
   const yoga = createApiServer({
     authenticator: createAuthenticator({
       verifier: new OidcTokenVerifier({ issuer: `${env.oidc}/spur-local`, audience: 'spur-api' }),
@@ -121,8 +138,12 @@ export async function startConfigEnv(env: IntegrationEnv, prefix: string): Promi
       blobs,
       snapshots,
       clock,
+      secrets,
+      channelRegistry,
+      egressAddresses: ['203.0.113.7', '2001:db8::7'],
+      logger,
     }),
-    logger: captureLogger(),
+    logger,
     ready: async () => true,
   });
   return {
@@ -130,6 +151,9 @@ export async function startConfigEnv(env: IntegrationEnv, prefix: string): Promi
     app,
     blobs,
     snapshots,
+    secrets,
+    remote,
+    logger,
     yoga,
     shared,
     close: async () => {

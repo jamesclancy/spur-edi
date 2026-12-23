@@ -1,7 +1,13 @@
 import { compileTenantConfig, publishTenantConfig } from '@spur/config-compiler';
-import type { Database, TenantTx, TransactionRunner } from '@spur/db';
+import {
+  type Database,
+  lockConfig,
+  type TenantTx,
+  type TransactionRunner,
+  withTenant,
+} from '@spur/db';
 import { isSpurError } from '@spur/domain';
-import { forbidden, type UserErrorShape } from '@spur/graphql';
+import { type BaseLogger, forbidden, type SourceResult, type UserErrorShape } from '@spur/graphql';
 import type { BlobStore, Clock, ConfigSnapshots } from '@spur/ports';
 
 // Helpers the grammar, mapping and code list sources share (WP-503).
@@ -19,14 +25,28 @@ export function configPublisher(deps: {
   db: Database;
   snapshots: ConfigSnapshots;
   clock: Clock;
+  logger?: BaseLogger;
 }): ConfigPublisher {
   return {
     // The nested transaction of compileTenantConfig is a savepoint of `tx`, so it sees the
     // change's writes; TenantTx has the `transaction` method TransactionRunner asks for.
     compile: (tx, tenantId) =>
       compileTenantConfig(tx as unknown as TransactionRunner, tenantId, deps.clock),
-    publish: (tenantId) =>
-      publishTenantConfig({ db: deps.db, snapshots: deps.snapshots, clock: deps.clock }, tenantId),
+    async publish(tenantId) {
+      try {
+        return await publishTenantConfig(
+          { db: deps.db, snapshots: deps.snapshots, clock: deps.clock },
+          tenantId,
+        );
+      } catch (error) {
+        // The change has committed; the client gets the error's API code (Q-075).
+        deps.logger?.error('config snapshot publish failed', {
+          tenantId,
+          errorCode: isSpurError(error) ? error.code : 'INTERNAL',
+        });
+        throw error;
+      }
+    },
   };
 }
 
@@ -84,6 +104,67 @@ export async function compileOrRefuse(
     }
     throw error;
   }
+}
+
+/** What a source needs to change configuration. */
+export interface ConfigArea {
+  db: Database;
+  clock: Clock;
+  publisher: ConfigPublisher;
+}
+
+/**
+ * One configuration change (REQ-ARC-006, REQ-API-008): `fn` checks and writes the rows and the
+ * audit event in a tenant transaction that holds the configuration lock, the result must
+ * compile, and one snapshot is published after the commit. `beforeCommit` is the last step of
+ * the transaction. A `Refused` leaves nothing behind and publishes nothing.
+ */
+export async function changeConfig<T>(
+  area: ConfigArea,
+  tenantId: string | null,
+  fn: (tx: TenantTx, tenant: string) => Promise<T>,
+  options: { field?: string[]; beforeCommit?: () => Promise<unknown> } = {},
+): Promise<SourceResult<T>> {
+  const tenant = tenantOf(tenantId);
+  const result = await refusable(() =>
+    withTenant(area.db, tenant, async (tx) => {
+      await lockConfig(tx, tenant);
+      const value = await fn(tx, tenant);
+      await compileOrRefuse(area.publisher, tx, tenant, options.field ?? ['input']);
+      await options.beforeCommit?.();
+      return value;
+    }),
+  );
+  if ('ok' in result) await area.publisher.publish(tenant);
+  return result;
+}
+
+/** The user error of an id that names nothing in the tenant. */
+export const noSuch = (field: string[], what: string): UserErrorShape => ({
+  field,
+  code: 'NOT_FOUND',
+  message: `No such ${what}`,
+});
+
+export const conflict = (field: string[], message: string): UserErrorShape => ({
+  field,
+  code: 'CONFLICT',
+  message,
+});
+
+/** Rolls the change back when there are errors. */
+export function refuseIf(errors: UserErrorShape[]): void {
+  if (errors.length > 0) throw new Refused(errors);
+}
+
+/** `rows` in the order of `ids`, null where one is missing (the loaders' contract). */
+export function inOrder<R extends { id: string }, T>(
+  ids: readonly string[],
+  rows: readonly R[],
+  toRec: (row: R) => T,
+): (T | null)[] {
+  const byId = new Map(rows.map((r) => [r.id, toRec(r)]));
+  return ids.map((id) => byId.get(id) ?? null);
 }
 
 /** True for a Postgres unique violation (SQLSTATE 23505), also when Drizzle wraps it. */

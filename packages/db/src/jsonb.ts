@@ -18,7 +18,7 @@ export interface JsonbWriteOptions {
    * Per-type `channel.settings` schemas registered by packages/channels (REQ-DB-004). When
    * given, a channel row's settings are checked against its type's schema as well as the base.
    */
-  channelSettings?: ChannelSettingsRegistry;
+  channelSettings?: Pick<ChannelSettingsRegistry, 'parse'>;
 }
 
 export interface JsonbColumnRef {

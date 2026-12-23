@@ -44,7 +44,7 @@ import { dbAuditWriter } from '../src/audit.ts';
 import { createAuthenticator } from '../src/auth.ts';
 import { createApiServer } from '../src/server.ts';
 import { realSources } from '../src/sources/index.ts';
-import { captureLogger, gql } from './fakes.ts';
+import { captureLogger, channelDeps, gql } from './fakes.ts';
 
 // WP-522 AC1, AC5 and AC6 (export and configBundles) against Testcontainers Postgres (WP-005
 // migrations and seed, as spur_app under RLS), the memory blob store and mock-oauth2-server
@@ -300,6 +300,7 @@ beforeAll(async () => {
     blobs,
     auditWriter: dbAuditWriter(createAuditRepository(app.db)),
     sources: realSources({
+      ...channelDeps(),
       db: app.db,
       tracking,
       blobs,

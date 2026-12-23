@@ -1,4 +1,4 @@
-import type { Editype, PresignPutMetaLike, Role } from '@spur/domain';
+import type { Direction, Editype, PresignPutMetaLike, Role } from '@spur/domain';
 import DataLoader from 'dataloader';
 import type { AuditEntry } from '../audit.ts';
 import type {
@@ -38,6 +38,51 @@ export interface IdentitySource {
   membershipsOfUser(userId: string): Promise<MembershipRec[]>;
 }
 
+/** A source mutation's outcome: the changed record, or user errors (REQ-API-004). */
+export type SourceResult<T> = { ok: T } | { errors: UserErrorShape[] };
+
+/** `PartnerFilter`; absent and null both mean "any". */
+export interface PartnerListFilter {
+  search?: string | null;
+  active?: boolean | null;
+  isSelf?: boolean | null;
+  groupId?: string | null;
+}
+/** The rows of one page; `limit` may ask for one more, to see whether a page follows. */
+export interface PageSlice {
+  offset: number;
+  limit: number;
+}
+
+// Upsert inputs after Zod validation. An absent field keeps the stored value on an update and
+// takes the default on a create; where null is allowed it clears the value.
+
+export interface PartnerWrite {
+  id?: string;
+  code: string;
+  name: string;
+  isSelf?: boolean;
+  active?: boolean;
+  ackSlaMinutes?: number | null;
+  attributes?: Record<string, unknown>;
+  /** Replaces every identifier of the partner. */
+  identifiers?: { standard: string; qualifier: string; value: string }[];
+}
+export interface PartnerGroupWrite {
+  id?: string;
+  code: string;
+  name: string;
+  /** Every member, each once. */
+  memberIds: string[];
+}
+export interface EnvelopeProfileWrite {
+  id?: string;
+  partnerId?: string | null;
+  editype: Editype;
+  settings: Record<string, unknown>;
+}
+
+/** Partners, groups and envelope profiles (WP-502). Each change publishes a config snapshot. */
 export interface PartnersSource {
   getPartners(ids: readonly string[]): Promise<(PartnerRec | null)[]>;
   getPartnerGroups(ids: readonly string[]): Promise<(PartnerGroupRec | null)[]>;
@@ -46,10 +91,61 @@ export interface PartnersSource {
   groupsOfPartners(partnerIds: readonly string[]): Promise<PartnerGroupRec[][]>;
   /** The envelope profiles of each partner (`Partner.envelopeProfiles`). */
   envelopeProfilesOfPartners(partnerIds: readonly string[]): Promise<EnvelopeProfileRec[][]>;
+  listPartners(filter: PartnerListFilter, slice: PageSlice): Promise<PartnerRec[]>;
+  /** Every group, members or not, ordered by code (CR-024); `search` matches code or name. */
+  listPartnerGroups(search: string | null, slice: PageSlice): Promise<PartnerGroupRec[]>;
+  upsertPartner(input: PartnerWrite, record: RecordAudit): Promise<SourceResult<PartnerRec>>;
+  /** Refused while anything references the partner (Q-074); null when it is not visible. */
+  deletePartner(id: string, record: RecordAudit): Promise<SourceResult<PartnerRec> | null>;
+  upsertPartnerGroup(
+    input: PartnerGroupWrite,
+    record: RecordAudit,
+  ): Promise<SourceResult<PartnerGroupRec>>;
+  upsertEnvelopeProfile(
+    input: EnvelopeProfileWrite,
+    record: RecordAudit,
+  ): Promise<SourceResult<EnvelopeProfileRec>>;
 }
 
+/** `upsertChannel` input; absent and null as for the partner inputs. */
+export interface ChannelWrite {
+  id?: string;
+  code: string;
+  name: string;
+  direction: Direction;
+  type: string;
+  /** Checked against the base schema; the source checks the type's own schema (REQ-DB-004). */
+  settings: Record<string, unknown>;
+  scheduleCron?: string | null;
+  timezone?: string | null;
+  filenameTemplate?: string | null;
+  archive?: boolean;
+  active?: boolean;
+}
+
+/** `ChannelTestResult` (REQ-CH-005). */
+export interface ChannelTestOutcome {
+  ok: boolean;
+  latencyMs: number | null;
+  errorCode: string | null;
+  message: string | null;
+}
+
+/** Channels (WP-502). No method returns a secret value (REQ-CH-004). */
 export interface ChannelsSource {
   getChannels(ids: readonly string[]): Promise<(ChannelRec | null)[]>;
+  list(direction: Direction | null): Promise<ChannelRec[]>;
+  upsert(input: ChannelWrite, record: RecordAudit): Promise<SourceResult<ChannelRec>>;
+  /** Stores the secret in the SecretStore and its reference on the channel; null when unknown. */
+  setSecret(
+    id: string,
+    secret: Record<string, unknown>,
+    record: RecordAudit,
+  ): Promise<SourceResult<ChannelRec> | null>;
+  /** Connects through the channel's adapter; null when the channel is not visible. */
+  test(id: string): Promise<ChannelTestOutcome | null>;
+  /** Outbound addresses of this deployment (REQ-ARC-004). */
+  egressAddresses(): readonly string[];
 }
 
 export interface RoutesSource {
@@ -59,9 +155,6 @@ export interface RoutesSource {
 export interface RulesSource {
   getRules(ids: readonly string[]): Promise<(RuleRec | null)[]>;
 }
-
-/** A source mutation's outcome: the changed record, or user errors (REQ-API-004). */
-export type SourceResult<T> = { ok: T } | { errors: UserErrorShape[] };
 
 /** `saveGrammarDraft` input after Zod validation; `body` is checked by the source. */
 export interface GrammarDraftInput {

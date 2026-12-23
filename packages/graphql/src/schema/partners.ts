@@ -1,10 +1,10 @@
 import {
   editypeSchema,
   envelopeProfileSettingsSchema,
-  newId,
   partnerAttributesSchema,
 } from '@spur/domain';
 import { z } from 'zod';
+import { recordAudit } from '../audit.ts';
 import { builder } from '../builder.ts';
 import type {
   EnvelopeProfileRec,
@@ -12,23 +12,21 @@ import type {
   PartnerIdentifierRec,
   PartnerRec,
 } from '../records.ts';
-import { loadAll, loadOrNull } from '../sources/index.ts';
+import { loadAll, loadOrNull, type SourceResult } from '../sources/index.ts';
 import {
-  byId,
   codeSchema,
-  compact,
   connectionOf,
   DeletePayload,
   done,
   EditypeEnum,
   failed,
   idSchema,
-  mustGet,
   nameSchema,
-  page,
+  notFound,
+  optional,
   pageArgs,
+  pageFrom,
   payloadOf,
-  upsert,
   validate,
 } from './common.ts';
 
@@ -112,10 +110,6 @@ const PartnerGroupFilter = builder.inputType('PartnerGroupFilter', {
   }),
 });
 
-/** Code-point order, so the mock and Postgres sources agree whatever the collation. */
-const byCode = (a: { code: string }, b: { code: string }) =>
-  a.code < b.code ? -1 : a.code > b.code ? 1 : 0;
-
 const PartnerIdentifierInput = builder.inputType('PartnerIdentifierInput', {
   fields: (t) => ({
     standard: t.string({ required: true }),
@@ -156,31 +150,48 @@ const EnvelopeProfileInput = builder.inputType('EnvelopeProfileInput', {
 });
 
 const partnerInputSchema = z.object({
-  id: idSchema.optional(),
+  id: optional(idSchema),
   code: codeSchema,
   name: nameSchema,
-  isSelf: z.boolean().optional(),
-  active: z.boolean().optional(),
-  ackSlaMinutes: z.number().int().positive().optional(),
-  attributes: partnerAttributesSchema.optional(),
-  identifiers: z
-    .array(z.object({ standard: codeSchema, qualifier: z.string(), value: codeSchema }))
-    .optional(),
+  isSelf: optional(z.boolean()),
+  active: optional(z.boolean()),
+  // Null goes back to the tenant default (SPEC-Q-268).
+  ackSlaMinutes: z.number().int().positive().nullish(),
+  attributes: optional(partnerAttributesSchema),
+  identifiers: optional(
+    z
+      .array(z.object({ standard: codeSchema, qualifier: z.string(), value: codeSchema }))
+      .superRefine((identifiers, ctx) => {
+        const seen = new Set<string>();
+        identifiers.forEach((i, at) => {
+          const key = JSON.stringify([i.standard, i.qualifier, i.value]);
+          if (seen.has(key)) {
+            ctx.addIssue({ code: 'custom', path: [at], message: 'Duplicate identifier' });
+          }
+          seen.add(key);
+        });
+      }),
+  ),
 });
 
 const partnerGroupInputSchema = z.object({
-  id: idSchema.optional(),
+  id: optional(idSchema),
   code: codeSchema,
   name: nameSchema,
-  memberIds: z.array(idSchema),
+  memberIds: z.array(idSchema).transform((ids) => [...new Set(ids)]),
 });
 
-const envelopeProfileInputSchema = z.object({
-  id: idSchema.optional(),
-  partnerId: idSchema.optional(),
-  editype: editypeSchema,
-  settings: envelopeProfileSettingsSchema,
-});
+const envelopeProfileInputSchema = z
+  .object({
+    id: optional(idSchema),
+    partnerId: idSchema.nullish(),
+    editype: editypeSchema,
+    settings: envelopeProfileSettingsSchema,
+  })
+  .refine((e) => e.settings.editype === e.editype, {
+    path: ['settings', 'editype'],
+    message: 'Must be the editype of the profile',
+  });
 
 const PartnerPayload = payloadOf('PartnerPayload', 'partner', Partner);
 const PartnerGroupPayload = payloadOf('PartnerGroupPayload', 'partnerGroup', PartnerGroup);
@@ -190,41 +201,33 @@ const EnvelopeProfilePayload = payloadOf(
   EnvelopeProfile,
 );
 
+const partnerPayload = (r: SourceResult<PartnerRec>) =>
+  'ok' in r ? done('partner', r.ok) : failed('partner', r.errors);
+const groupPayload = (r: SourceResult<PartnerGroupRec>) =>
+  'ok' in r ? done('partnerGroup', r.ok) : failed('partnerGroup', r.errors);
+const profilePayload = (r: SourceResult<EnvelopeProfileRec>) =>
+  'ok' in r ? done('envelopeProfile', r.ok) : failed('envelopeProfile', r.errors);
+
 builder.queryFields((t) => ({
   partners: t.field({
     type: PartnerConnection,
     args: { filter: t.arg({ type: PartnerFilter }), ...pageArgs() },
-    resolve: (_, { filter, ...args }, ctx) => {
-      const search = filter?.search?.toLowerCase();
-      const groupMembers = filter?.groupId
-        ? (byId(ctx.data.partnerGroups, filter.groupId)?.memberIds ?? [])
-        : null;
-      const rows = ctx.data.partners.filter(
-        (p) =>
-          (!search || `${p.code} ${p.name}`.toLowerCase().includes(search)) &&
-          (filter?.active == null || p.active === filter.active) &&
-          (filter?.isSelf == null || p.isSelf === filter.isSelf) &&
-          (groupMembers === null || groupMembers.includes(p.id)),
-      );
-      return page(args, rows);
-    },
+    resolve: (_, { filter, ...args }, ctx) =>
+      pageFrom(args, (slice) => ctx.sources.partners.listPartners(filter ?? {}, slice)),
   }),
   partnerGroups: t.field({
     type: PartnerGroupConnection,
     args: { filter: t.arg({ type: PartnerGroupFilter }), ...pageArgs() },
-    resolve: (_, { filter, ...args }, ctx) => {
-      const search = filter?.search?.toLowerCase();
-      const rows = ctx.data.partnerGroups
-        .filter((g) => !search || `${g.code} ${g.name}`.toLowerCase().includes(search))
-        .sort(byCode);
-      return page(args, rows);
-    },
+    resolve: (_, { filter, ...args }, ctx) =>
+      pageFrom(args, (slice) =>
+        ctx.sources.partners.listPartnerGroups(filter?.search ?? null, slice),
+      ),
   }),
   partner: t.field({
     type: Partner,
     nullable: true,
     args: { id: t.arg.id({ required: true }) },
-    resolve: (_, { id }, ctx) => byId(ctx.data.partners, id),
+    resolve: (_, { id }, ctx) => ctx.loaders.partner.load(id),
   }),
 }));
 
@@ -233,63 +236,44 @@ builder.mutationFields((t) => ({
     authScopes: { developer: true },
     type: PartnerPayload,
     args: { input: t.arg({ type: PartnerInput, required: true }) },
-    resolve: (_, { input }, ctx) => {
-      const v = validate(partnerInputSchema, compact(input), ['input']);
+    resolve: async (_, { input }, ctx) => {
+      const v = validate(partnerInputSchema, input, ['input']);
       if (!v.ok) return failed('partner', v.errors);
-      const { identifiers, ...rest } = v.value;
-      const existing = rest.id ? mustGet(ctx.data.partners, rest.id, 'Partner') : null;
-      const partner: PartnerRec = {
-        isSelf: false,
-        active: true,
-        ackSlaMinutes: null,
-        attributes: {},
-        identifiers: [],
-        ...existing,
-        ...rest,
-        id: existing?.id ?? newId(ctx.clock),
-      };
-      if (identifiers) {
-        partner.identifiers = identifiers.map((i) => ({ ...i, id: newId(ctx.clock) }));
-      }
-      return done('partner', upsert(ctx.data.partners, partner));
+      return partnerPayload(await ctx.sources.partners.upsertPartner(v.value, recordAudit(ctx)));
     },
   }),
   deletePartner: t.field({
     authScopes: { developer: true },
     type: DeletePayload,
     args: { id: t.arg.id({ required: true }) },
-    resolve: (_, { id }, ctx) => {
-      const partner = mustGet(ctx.data.partners, id, 'Partner');
-      ctx.data.partners.splice(ctx.data.partners.indexOf(partner), 1);
-      return { deletedId: id, errors: [] };
+    resolve: async (_, { id }, ctx) => {
+      const result = await ctx.sources.partners.deletePartner(id, recordAudit(ctx));
+      if (result === null) throw notFound('Partner', id);
+      return 'ok' in result
+        ? { deletedId: id, errors: [] }
+        : { deletedId: null, errors: result.errors };
     },
   }),
   upsertPartnerGroup: t.field({
     authScopes: { developer: true },
     type: PartnerGroupPayload,
     args: { input: t.arg({ type: PartnerGroupInput, required: true }) },
-    resolve: (_, { input }, ctx) => {
-      const v = validate(partnerGroupInputSchema, compact(input), ['input']);
+    resolve: async (_, { input }, ctx) => {
+      const v = validate(partnerGroupInputSchema, input, ['input']);
       if (!v.ok) return failed('partnerGroup', v.errors);
-      const { id, ...rest } = v.value;
-      for (const memberId of rest.memberIds) mustGet(ctx.data.partners, memberId, 'Partner');
-      if (id) mustGet(ctx.data.partnerGroups, id, 'PartnerGroup');
-      const group = { ...rest, id: id ?? newId(ctx.clock) };
-      return done('partnerGroup', upsert(ctx.data.partnerGroups, group));
+      return groupPayload(await ctx.sources.partners.upsertPartnerGroup(v.value, recordAudit(ctx)));
     },
   }),
   upsertEnvelopeProfile: t.field({
     authScopes: { developer: true },
     type: EnvelopeProfilePayload,
     args: { input: t.arg({ type: EnvelopeProfileInput, required: true }) },
-    resolve: (_, { input }, ctx) => {
-      const v = validate(envelopeProfileInputSchema, compact(input), ['input']);
+    resolve: async (_, { input }, ctx) => {
+      const v = validate(envelopeProfileInputSchema, input, ['input']);
       if (!v.ok) return failed('envelopeProfile', v.errors);
-      const { id, partnerId, ...rest } = v.value;
-      if (partnerId) mustGet(ctx.data.partners, partnerId, 'Partner');
-      if (id) mustGet(ctx.data.envelopeProfiles, id, 'EnvelopeProfile');
-      const profile = { ...rest, partnerId: partnerId ?? null, id: id ?? newId(ctx.clock) };
-      return done('envelopeProfile', upsert(ctx.data.envelopeProfiles, profile));
+      return profilePayload(
+        await ctx.sources.partners.upsertEnvelopeProfile(v.value, recordAudit(ctx)),
+      );
     },
   }),
 }));

@@ -9,6 +9,7 @@ import { createReferenceSink } from '@spur/channels/testing';
 import { createAuditRepository, createDbClient, createIdentityRepository } from '@spur/db';
 import { dbAuditWriter } from './audit.ts';
 import { createAuthenticator } from './auth.ts';
+import { apiChannelRegistry } from './channel-registry.ts';
 import { type ApiEnv, parseApiEnv } from './config.ts';
 import { loadPersistedDocuments } from './persisted-documents.ts';
 import { type ApiServer, createApiServer } from './server.ts';
@@ -63,7 +64,8 @@ export function buildApi(
     limits: { maxCost: env.SPUR_API_MAX_COST },
     blobs: adapters.blobs,
     auditWriter: dbAuditWriter(audit),
-    // WP-505: members, keys, audit and counters; WP-522: config bundles.
+    // WP-502: partners and channels; WP-503: grammars, mappings and code lists; WP-505: members,
+    // keys, audit and counters; WP-522: config bundles.
     sources: realSources({
       db: db.db,
       tracking: adapters.tracking,
@@ -71,6 +73,13 @@ export function buildApi(
       snapshots: adapters.configSnapshots,
       clock: adapters.clock,
       sourceEnv: env.SPUR_ENV,
+      secrets: adapters.secrets,
+      channelRegistry: apiChannelRegistry({
+        clock: adapters.clock,
+        localdir: env.SPUR_ENV !== 'production',
+      }),
+      egressAddresses: env.SPUR_EGRESS_ADDRESSES,
+      logger,
     }),
     logger,
     // Adapters were constructed above, so readiness is the database answering.

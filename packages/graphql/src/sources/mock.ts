@@ -8,12 +8,14 @@ import {
 } from '../admin-helpers.ts';
 import { buildBundleArchive, bundleExportedAudit, mockImportPreview } from '../bundles.ts';
 import {
+  channelSecretAudit,
   codeListImportAudit,
   codeListUpsertAudit,
   grammarAudit,
   mappingAudit,
   mappingImage,
   mappingTestCaseAudit,
+  recordChangeAudit,
 } from '../config-audit.ts';
 import { emptyTenantData } from '../context.ts';
 import {
@@ -24,25 +26,32 @@ import {
 import type {
   ApiKeyRec,
   AuditEventRec,
+  ChannelRec,
   ConfigBundleRec,
+  EnvelopeProfileRec,
   GrammarRec,
   MappingRec,
   MappingTestCaseRec,
   MappingVersionRec,
   MockCodeListRec,
+  PartnerGroupRec,
+  PartnerRec,
   RunRec,
   TenantData,
   World,
 } from '../records.ts';
+import { defined, upsert } from '../schema/common.ts';
 import type {
   AdminSource,
   BundlesSource,
+  ChannelsSource,
   CodeListsSource,
   CountersSource,
   ExportScopeField,
   GrammarsSource,
   MappingsSource,
   MappingTestsSource,
+  PartnersSource,
   SourceResult,
   Sources,
   UploadsSource,
@@ -509,6 +518,147 @@ function mockMappingsSource(
   };
 }
 
+const missing = (field: string[], what: string) => ({
+  errors: [{ field, code: 'NOT_FOUND', message: `No such ${what}` }],
+});
+
+/** Partners, groups and envelope profiles of the mock world; ids are checked, codes are not. */
+function mockPartnersSource(data: () => TenantData, clock: ClockLike): PartnersSource {
+  const find = <T extends { id: string }>(list: readonly T[], id: string | undefined) =>
+    list.find((r) => r.id === id) ?? null;
+  const found = (r: { code: string; name: string }, search: string | null | undefined) =>
+    !search || `${r.code} ${r.name}`.toLowerCase().includes(search.toLowerCase());
+  return {
+    getPartners: async (ids) => pick(data().partners, ids),
+    getPartnerGroups: async (ids) => pick(data().partnerGroups, ids),
+    getEnvelopeProfiles: async (ids) => pick(data().envelopeProfiles, ids),
+    groupsOfPartners: async (ids) =>
+      ids.map((id) => data().partnerGroups.filter((g) => g.memberIds.includes(id))),
+    envelopeProfilesOfPartners: async (ids) =>
+      ids.map((id) => data().envelopeProfiles.filter((e) => e.partnerId === id)),
+    listPartners: async (f, { offset, limit }) => {
+      const members =
+        f.groupId == null
+          ? null
+          : (find(data().partnerGroups, f.groupId ?? undefined)?.memberIds ?? []);
+      return data()
+        .partners.filter(
+          (p) =>
+            found(p, f.search) &&
+            (f.active == null || p.active === f.active) &&
+            (f.isSelf == null || p.isSelf === f.isSelf) &&
+            (members === null || members.includes(p.id)),
+        )
+        .slice(offset, offset + limit);
+    },
+    listPartnerGroups: async (search, { offset, limit }) =>
+      data()
+        .partnerGroups.filter((g) => found(g, search))
+        .sort((a, b) => byText(a.code, b.code))
+        .slice(offset, offset + limit),
+    async upsertPartner({ id, identifiers, ...rest }, record) {
+      const existing = find(data().partners, id);
+      if (id !== undefined && existing === null) return missing(['input', 'id'], 'partner');
+      const partner: PartnerRec = {
+        isSelf: false,
+        active: true,
+        ackSlaMinutes: null,
+        attributes: {},
+        identifiers: [],
+        ...existing,
+        ...defined(rest),
+        id: existing?.id ?? newId(clock),
+      };
+      if (identifiers) partner.identifiers = identifiers.map((i) => ({ ...i, id: newId(clock) }));
+      upsert(data().partners, partner);
+      await record(recordChangeAudit('upsertPartner', 'partner', existing, partner));
+      return { ok: partner };
+    },
+    async deletePartner(id, record) {
+      const partner = find(data().partners, id);
+      if (partner === null) return null;
+      data().partners.splice(data().partners.indexOf(partner), 1);
+      await record(recordChangeAudit('deletePartner', 'partner', partner, null));
+      return { ok: partner };
+    },
+    async upsertPartnerGroup({ id, ...rest }, record) {
+      const existing = find(data().partnerGroups, id);
+      if (id !== undefined && existing === null) return missing(['input', 'id'], 'partner group');
+      const at = rest.memberIds.findIndex((m) => find(data().partners, m) === null);
+      if (at !== -1) return missing(['input', 'memberIds', String(at)], 'partner');
+      const group: PartnerGroupRec = { ...rest, id: existing?.id ?? newId(clock) };
+      upsert(data().partnerGroups, group);
+      await record(recordChangeAudit('upsertPartnerGroup', 'partner_group', existing, group));
+      return { ok: group };
+    },
+    async upsertEnvelopeProfile({ id, partnerId, ...rest }, record) {
+      const existing = find(data().envelopeProfiles, id);
+      if (id !== undefined && existing === null) {
+        return missing(['input', 'id'], 'envelope profile');
+      }
+      if (partnerId != null && find(data().partners, partnerId) === null) {
+        return missing(['input', 'partnerId'], 'partner');
+      }
+      const profile: EnvelopeProfileRec = {
+        ...rest,
+        partnerId: partnerId === undefined ? (existing?.partnerId ?? null) : partnerId,
+        id: existing?.id ?? newId(clock),
+      };
+      upsert(data().envelopeProfiles, profile);
+      await record(
+        recordChangeAudit('upsertEnvelopeProfile', 'envelope_profile', existing, profile),
+      );
+      return { ok: profile };
+    },
+  };
+}
+
+/** Channels of the mock world: settings of any type save, and a test needs only a secret. */
+function mockChannelsSource(data: () => TenantData, clock: ClockLike): ChannelsSource {
+  const find = (id: string | undefined) => data().channels.find((c) => c.id === id) ?? null;
+  return {
+    getChannels: async (ids) => pick(data().channels, ids),
+    list: async (direction) =>
+      data().channels.filter((c) => direction === null || c.direction === direction),
+    async upsert({ id, ...rest }, record) {
+      const existing = find(id);
+      if (id !== undefined && existing === null) return missing(['input', 'id'], 'channel');
+      const channel: ChannelRec = {
+        hasSecret: false,
+        scheduleCron: null,
+        timezone: null,
+        filenameTemplate: null,
+        archive: false,
+        active: true,
+        lastSuccessAt: null,
+        ...existing,
+        ...defined(rest),
+        id: existing?.id ?? newId(clock),
+      };
+      upsert(data().channels, channel);
+      await record(recordChangeAudit('upsertChannel', 'channel', existing, channel));
+      return { ok: channel };
+    },
+    async setSecret(id, _secret, record) {
+      const channel = find(id);
+      if (channel === null) return null;
+      // The mock keeps only the flag; the value is dropped.
+      const ref = `mock/${id}`;
+      await record(channelSecretAudit(id, channel.hasSecret ? ref : null, ref));
+      channel.hasSecret = true;
+      return { ok: channel };
+    },
+    async test(id) {
+      const channel = find(id);
+      if (channel === null) return null;
+      return channel.hasSecret
+        ? { ok: true, latencyMs: 42, errorCode: null, message: null }
+        : { ok: false, latencyMs: null, errorCode: 'CHANNEL_AUTH', message: 'No secret is set' };
+    },
+    egressAddresses: () => ['203.0.113.10', '203.0.113.11'],
+  };
+}
+
 /** Code lists of the mock world; a CSV import only marks the list changed. */
 function mockCodeListsSource(data: () => TenantData, clock: ClockLike): CodeListsSource {
   const find = (id: string) => data().codeLists.find((l) => l.id === id) ?? null;
@@ -575,23 +725,14 @@ export function createMockSources(
 ): Sources {
   const empty = emptyTenantData();
   const data = (): TenantData => (tenantId === null ? empty : (world.data[tenantId] ?? empty));
-  const groupsOf = (partnerId: string) =>
-    data().partnerGroups.filter((g) => g.memberIds.includes(partnerId));
   return {
     identity: {
       getUsers: async (ids) => pick(world.users, ids),
       getTenants: async (ids) => pick(world.tenants, ids),
       membershipsOfUser: async (userId) => world.memberships.filter((m) => m.userId === userId),
     },
-    partners: {
-      getPartners: async (ids) => pick(data().partners, ids),
-      getPartnerGroups: async (ids) => pick(data().partnerGroups, ids),
-      getEnvelopeProfiles: async (ids) => pick(data().envelopeProfiles, ids),
-      groupsOfPartners: async (ids) => ids.map(groupsOf),
-      envelopeProfilesOfPartners: async (ids) =>
-        ids.map((id) => data().envelopeProfiles.filter((e) => e.partnerId === id)),
-    },
-    channels: { getChannels: async (ids) => pick(data().channels, ids) },
+    partners: mockPartnersSource(data, clock),
+    channels: mockChannelsSource(data, clock),
     routes: { getRoutes: async (ids) => pick(data().routes, ids) },
     rules: { getRules: async (ids) => pick(data().rules, ids) },
     grammars: mockGrammarsSource(data, clock),

@@ -118,3 +118,9 @@ export function memoryAuditWriter(world: World): AuditWriter {
     },
   };
 }
+
+/** A source's `RecordAudit` over the request's `ctx.audit`. */
+export const recordAudit =
+  (ctx: { audit: AuditLog }) =>
+  (entry: AuditEntry, tx?: unknown): Promise<void> =>
+    ctx.audit.record(entry, { tx });
