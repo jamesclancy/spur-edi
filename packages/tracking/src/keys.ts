@@ -40,23 +40,28 @@ export const LEASE_SHARDS = 16;
 
 const SEP = '#';
 
-/**
- * One key component. It must be a non-empty string without `#`, so every key parses back to
- * exactly the inputs that built it.
- */
-function part(name: string, value: unknown): string {
+/** An input that is a whole sort key (CR-029): a non-empty string, which may contain `#`. */
+function wholePart(name: string, value: unknown): string {
   if (typeof value !== 'string' || value.length === 0) {
     throw new SpurError('CONFIG_INVALID', `Tracking key part ${name} must be a non-empty string`, {
       details: { part: name },
     });
   }
-  if (value.includes(SEP)) {
-    // SPEC-Q-025: rejected everywhere, including whole-SK values such as filenames.
+  return value;
+}
+
+/**
+ * One key component. It must be a non-empty string without `#`, so every key parses back to
+ * exactly the inputs that built it.
+ */
+function part(name: string, value: unknown): string {
+  const text = wholePart(name, value);
+  if (text.includes(SEP)) {
     throw new SpurError('CONFIG_INVALID', `Tracking key part ${name} must not contain '#'`, {
       details: { part: name },
     });
   }
-  return value;
+  return text;
 }
 
 function intPart(name: string, value: number, min: number, max: number): number {
@@ -134,7 +139,7 @@ export const keys = {
   inboundSeen(tenantId: string, channelId: string, sha256: string, filename: string): ItemKey {
     return {
       PK: `${tenantPrefix(tenantId)}SEEN${SEP}${part('channelId', channelId)}${SEP}${part('sha256', sha256)}`,
-      SK: part('filename', filename),
+      SK: wholePart('filename', filename),
     };
   },
   controlNumber(tenantId: string, k: ControlNumberKeyParts): ItemKey {
@@ -145,12 +150,12 @@ export const keys = {
       part('level', k.level),
       part('direction', k.direction),
     ].join(SEP);
-    return { PK: `${tenantPrefix(tenantId)}${pk}`, SK: part('value', k.value) };
+    return { PK: `${tenantPrefix(tenantId)}${pk}`, SK: wholePart('value', k.value) };
   },
   stateEntry(tenantId: string, namespace: string, key: string): ItemKey {
     return {
       PK: `${tenantPrefix(tenantId)}ST${SEP}${part('namespace', namespace)}`,
-      SK: part('stateKey', key),
+      SK: wholePart('stateKey', key),
     };
   },
   configPointer(tenantId: string): ItemKey {
@@ -313,7 +318,9 @@ function unparsable(key: ItemKey): SpurError {
 /** Parses a primary key back to its item type and inputs; throws on anything else. */
 export function parseItemKey(key: ItemKey): ParsedItemKey {
   const pk = key.PK.split(SEP);
-  const sk = key.SK.split(SEP);
+  // In these partitions the whole sort key is one input, which may contain `#` (CR-029).
+  const whole = pk[2] === 'SEEN' || pk[2] === 'CN' || pk[2] === 'ST';
+  const sk = whole ? [key.SK] : key.SK.split(SEP);
   if (pk[0] !== 'T' || pk.some((p) => p === '') || sk.some((p) => p === '')) {
     throw unparsable(key);
   }
@@ -368,7 +375,7 @@ export function parseItemKey(key: ItemKey): ParsedItemKey {
   if (kind === 'CTR' && one !== undefined && key.SK === META) {
     return { type: 'counter', tenantId, key: one };
   }
-  if (kind === 'SEEN' && rest.length === 2 && sk.length === 1) {
+  if (kind === 'SEEN' && rest.length === 2) {
     return {
       type: 'inboundSeen',
       tenantId,
@@ -377,7 +384,7 @@ export function parseItemKey(key: ItemKey): ParsedItemKey {
       filename: key.SK,
     };
   }
-  if (kind === 'CN' && rest.length === 4 && sk.length === 1) {
+  if (kind === 'CN' && rest.length === 4) {
     return {
       type: 'controlNumber',
       tenantId,
@@ -388,7 +395,7 @@ export function parseItemKey(key: ItemKey): ParsedItemKey {
       value: key.SK,
     };
   }
-  if (kind === 'ST' && one !== undefined && sk.length === 1) {
+  if (kind === 'ST' && one !== undefined) {
     return { type: 'stateEntry', tenantId, namespace: one, key: key.SK };
   }
   if (kind === 'CFG' && rest.length === 0 && key.SK === META) {

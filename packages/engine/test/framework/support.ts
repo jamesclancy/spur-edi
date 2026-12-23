@@ -172,7 +172,7 @@ export type CommitStep = (typeof COMMIT_STEPS)[number];
  */
 export function crashAfter(
   world: World,
-  step: CommitStep | 'tracking.takeLease',
+  step: `${'blobs' | 'tracking' | 'queue'}.${string}`,
   nth = 1,
 ): { deps: EngineDeps; calls: string[] } {
   let dead = false;

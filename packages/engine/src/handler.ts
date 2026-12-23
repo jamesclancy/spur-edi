@@ -100,7 +100,7 @@ async function handleMessage(
     return 'fail';
   }
   if (artifact === null) {
-    // SPEC-Q-259: the lease is per artifact, so chunk jobs need an artifact each.
+    // The lease is per artifact, so every chunk has an artifact of its own (Q-259).
     log.info('job.duplicate', {
       queue,
       messageId,

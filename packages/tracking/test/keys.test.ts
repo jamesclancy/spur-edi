@@ -23,6 +23,13 @@ const C = '0190a000-0000-7000-8000-0000000000c1';
 const R = '0190a000-0000-7000-8000-0000000000f1';
 const B = '0190a000-0000-7000-8000-0000000000b1';
 const SHA = 'ab'.repeat(32);
+const CN = {
+  partnerId: 'p1',
+  standard: 'x12',
+  level: 'interchange',
+  direction: 'in',
+  value: '000000001',
+};
 
 // Expected keys copied from the section 7 tables, with the placeholders filled in.
 const GOLDEN_ITEMS = {
@@ -115,8 +122,28 @@ describe('REQ-TRK-001 keys of section 7 frozen', () => {
       () => keys.artifact('a#b', A),
       () => keys.artifact(T, ''),
       () => keys.counter(T, 'x#y'),
-      () => keys.inboundSeen(T, 'ch', SHA, 'a#b.edi'),
-      () => keys.stateEntry(T, 'ns', 'k#1'),
+      () => keys.childLink(T, A, 'c#1'),
+      () => keys.run(T, 'r#1'),
+      () => keys.mergeBatch(T, 'm#1', B),
+      () => keys.mergeBatch(T, 'mk1', 'b#1'),
+      () => keys.mergeMember(T, 'mk1', B, 'a#1'),
+      () => keys.counterAllocation(T, A, 'k#1', 0),
+      () => keys.inboundSeen('t#1', 'ch', SHA, 'a.edi'),
+      () => keys.inboundSeen(T, 'c#h', SHA, 'a.edi'),
+      () => keys.inboundSeen(T, 'ch', 'a#b', 'a.edi'),
+      () => keys.inboundSeen(T, 'ch', SHA, ''),
+      () => keys.inboundSeen(T, 'ch', SHA, undefined as unknown as string),
+      () => keys.stateEntry(T, 'n#s', 'k'),
+      () => keys.stateEntry(T, 'ns', ''),
+      () => keys.stateEntry(T, 'ns', 1 as unknown as string),
+      () => keys.controlNumber(T, { ...CN, partnerId: 'p#1' }),
+      () => keys.controlNumber(T, { ...CN, standard: 'x#12' }),
+      () => keys.controlNumber(T, { ...CN, level: 'g#1' }),
+      () => keys.controlNumber(T, { ...CN, direction: 'i#n' }),
+      () => keys.controlNumber(T, { ...CN, value: '' }),
+      () => keys.controlNumber(T, { ...CN, value: null as unknown as string }),
+      () => keys.event(T, A, '2026#', 0),
+      () => indexKeys.gsi1(T, 'p1', 'c#1', '2026-12-21T12:00:00.000Z'),
       () => keys.event(T, A, '2026-12-21T12:00:00.000Z', -1),
       () => keys.counterAllocation(T, A, 'k', 0.5),
       () => indexKeys.gsi1(T, 'p#1', 'c', '2026-12-21T12:00:00.000Z'),
@@ -130,6 +157,32 @@ describe('REQ-TRK-001 keys of section 7 frozen', () => {
       expect(build).toThrow(expect.objectContaining({ name: 'SpurError', code: 'CONFIG_INVALID' }));
     }
   });
+
+  it.each(['a#b', '#a', 'a#', 'a##b', '#', 'META', 'C#x'])(
+    'REQ-TRK-001 CR-029 %s is a whole sort key and parses back to its inputs',
+    (value) => {
+      const seen = keys.inboundSeen(T, 'ch1', SHA, value);
+      expect(seen).toEqual({ PK: `T#${T}#SEEN#ch1#${SHA}`, SK: value });
+      expect(parseItemKey(seen)).toEqual({
+        type: 'inboundSeen',
+        tenantId: T,
+        channelId: 'ch1',
+        sha256: SHA,
+        filename: value,
+      });
+      const number = keys.controlNumber(T, { ...CN, value });
+      expect(number).toEqual({ PK: `T#${T}#CN#p1#x12#interchange#in`, SK: value });
+      expect(parseItemKey(number)).toEqual({ type: 'controlNumber', tenantId: T, ...CN, value });
+      const state = keys.stateEntry(T, 'orders', value);
+      expect(state).toEqual({ PK: `T#${T}#ST#orders`, SK: value });
+      expect(parseItemKey(state)).toEqual({
+        type: 'stateEntry',
+        tenantId: T,
+        namespace: 'orders',
+        key: value,
+      });
+    },
+  );
 
   it('REQ-TRK-001 query prefixes', () => {
     expect(prefixes.childLinks).toBe('C#');
@@ -164,6 +217,9 @@ describe('REQ-TRK-001 keys of section 7 frozen', () => {
       { PK: `T#${T}#R#${R}`, SK: 'N#16' },
       { PK: `T#${T}#Q#1`, SK: 'META' },
       { PK: `T#${T}##`, SK: 'META' },
+      { PK: `T#${T}#SEEN#ch1#${SHA}`, SK: '' },
+      { PK: `T#${T}#SEEN#ch1`, SK: 'a#b' },
+      { PK: `T#${T}#ST#a#b`, SK: 'k' },
     ]) {
       expect(() => parseItemKey(k)).toThrow(expect.objectContaining({ code: 'INTERNAL' }));
     }

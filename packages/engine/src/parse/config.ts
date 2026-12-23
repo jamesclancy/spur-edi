@@ -13,11 +13,19 @@ export interface InboundLeg {
 }
 
 /** The inbound leg that serves a channel: the lowest `seq`, then the snapshot's route order. */
-export function findInboundLeg(config: CompiledConfig, channelId: string | undefined): InboundLeg {
-  const [first] = config.routes
+export function inboundLegOf(
+  config: CompiledConfig,
+  channelId: string | undefined,
+): InboundLeg | undefined {
+  return config.routes
     .flatMap((route) => route.inbound.map((leg) => ({ route, leg })))
     .filter(({ leg }) => leg.channelId === channelId)
-    .sort((a, b) => a.leg.seq - b.leg.seq);
+    .sort((a, b) => a.leg.seq - b.leg.seq)[0];
+}
+
+/** `inboundLegOf`, or CONFIG_INVALID when no leg serves the channel. */
+export function findInboundLeg(config: CompiledConfig, channelId: string | undefined): InboundLeg {
+  const first = inboundLegOf(config, channelId);
   if (first === undefined) {
     throw new SpurError('CONFIG_INVALID', 'No active route has an inbound leg for the channel', {
       details: { channelId: channelId ?? null },

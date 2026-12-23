@@ -13,6 +13,11 @@ export interface TraceContext {
   readonly traceparent: string;
 }
 
+/** The `traceparent` of a new, sampled trace, for work no job started. */
+export function newTraceparent(): string {
+  return `00-${randomBytes(16).toString('hex')}-${randomBytes(8).toString('hex')}-01`;
+}
+
 /** Opens a span under an incoming `traceparent`. The sampled flag is kept. */
 export function childTrace(traceparent: string): TraceContext {
   if (!isValidTraceparent(traceparent)) {

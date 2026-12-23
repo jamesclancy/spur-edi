@@ -23,6 +23,7 @@ import {
   JSON_ORDER,
   ORDERS,
   ordersMessage,
+  parseAsOneChunk,
   parseFile,
   parseWorld,
   processFile,
@@ -141,7 +142,7 @@ describe('splitting', () => {
     const fitting = Array.from({ length: 100 }, (_, i) => ordersMessage(`${i + 1}`, lines));
     expect(fitting.length * lines * 3).toBeGreaterThan(MAX_TREE_NODES);
     const tooLarge = ordersMessage('101', 250_001);
-    const { file, documents } = await parseFile(world, interchange([...fitting, tooLarge]));
+    const { file, documents } = await parseAsOneChunk(world, interchange([...fitting, tooLarge]));
     expect(file.status).toBe('ok');
     expect(documents.slice(0, 100).every((d) => d.status === 'queued')).toBe(true);
     expect(documents).toHaveLength(101);
