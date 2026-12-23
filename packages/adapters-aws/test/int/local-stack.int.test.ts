@@ -71,6 +71,19 @@ describe('createLocalStackAdapters (WP-313)', () => {
     await set.secrets.put('channel/acme', { user: 'u' });
     expect(await set.secrets.get('channel/acme')).toEqual({ user: 'u' });
 
+    expect(Math.abs(set.clock.now().getTime() - Date.now())).toBeLessThan(5_000);
+    await set.mailer.send({ to: ['ops@example.com'], subject: 's', text: 't' });
+    await expect(set.tokens.verify('unknown')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    const session = await set.scripts.open({
+      memoryBytes: 16 * 1024 * 1024,
+      cpuMillis: 1_000,
+      stackBytes: 256 * 1024,
+      maxOutputDocuments: 1,
+      maxChainDepth: 1,
+      maxStateWrites: 1,
+    });
+    await session.close();
+
     // A schedule sends through SQS and the consumer receives it.
     const received: string[] = [];
     const idle = async () => [];

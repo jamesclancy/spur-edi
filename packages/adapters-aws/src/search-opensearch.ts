@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Client } from '@opensearch-project/opensearch';
 import { SpurError } from '@spur/domain';
 import type {
@@ -187,13 +188,63 @@ export interface SearchBootstrapOptions {
   retentionDays?: number;
   shards?: number;
   replicas?: number;
+  /** How long to wait for the retention policy to be written and readable. Default 20 s. */
+  policyTimeoutMs?: number;
 }
 
 const policyStateSchema = z.object({ _seq_no: z.number().int(), _primary_term: z.number().int() });
 
+const POLICY_FIRST_DELAY_MS = 50;
+const POLICY_MAX_DELAY_MS = 1_000;
+
+/**
+ * Writes the ISM policy and returns once it is readable. Processes that start together race: while
+ * one creates the policy index, OpenSearch answers the others 503 on a read and 409 on a write.
+ * The client's own retries end within milliseconds, so this waits with a backoff and starts over
+ * from the read, because a 409 does not mean that the other process's write succeeded.
+ */
+async function installPolicy(
+  transport: OpenSearchTransport,
+  body: Record<string, unknown>,
+  timeoutMs: number,
+): Promise<void> {
+  const path = `/_plugins/_ism/policies/${ISM_POLICY_ID}`;
+  const deadline = performance.now() + timeoutMs;
+  let delay = POLICY_FIRST_DELAY_MS;
+  let written = false;
+  for (;;) {
+    const read = await transport.request({ method: 'GET', path }, { ignore: [404, 503] });
+    let { statusCode } = read;
+    if (statusCode !== 503) {
+      const state = policyStateSchema.safeParse(read.body);
+      if (written && state.success) return;
+      if (!written) {
+        const querystring = state.success
+          ? { if_seq_no: state.data._seq_no, if_primary_term: state.data._primary_term }
+          : undefined;
+        ({ statusCode } = await transport.request(
+          { method: 'PUT', path, body, ...(querystring === undefined ? {} : { querystring }) },
+          { ignore: [409, 503] },
+        ));
+        written = statusCode !== 409 && statusCode !== 503;
+        if (written) continue;
+      }
+    }
+    if (performance.now() + delay > deadline) {
+      throw Object.assign(new Error('policy not ready'), {
+        name: 'PolicyNotReady',
+        meta: { statusCode },
+      });
+    }
+    await sleep(delay);
+    delay = Math.min(delay * 2, POLICY_MAX_DELAY_MS);
+  }
+}
+
 /**
  * Installs the artifact index template and the ISM retention policy (local stack and tests;
- * the managed domain is provisioned by WP-604). Safe to run repeatedly: both are replaced.
+ * the managed domain is provisioned by WP-604). Safe to run repeatedly and from several processes
+ * at once: both are replaced.
  */
 export async function bootstrapSearchIndex(
   transport: OpenSearchTransport,
@@ -204,31 +255,13 @@ export async function bootstrapSearchIndex(
     ...(options.replicas === undefined ? {} : { replicas: options.replicas }),
   });
   const policy = buildIsmPolicy(options.retentionDays ?? DEFAULT_METADATA_RETENTION_DAYS);
-  const policyPath = `/_plugins/_ism/policies/${ISM_POLICY_ID}`;
   try {
     await transport.request({
       method: 'PUT',
       path: `/_index_template/${INDEX_TEMPLATE_NAME}`,
       body: template,
     });
-    const existing = await transport.request(
-      { method: 'GET', path: policyPath },
-      { ignore: [404] },
-    );
-    const state = policyStateSchema.safeParse(existing.body);
-    const querystring = state.success
-      ? { if_seq_no: state.data._seq_no, if_primary_term: state.data._primary_term }
-      : undefined;
-    // 409: another process starting at the same time installed the policy after the read above.
-    await transport.request(
-      {
-        method: 'PUT',
-        path: policyPath,
-        body: policy,
-        ...(querystring === undefined ? {} : { querystring }),
-      },
-      { ignore: [409] },
-    );
+    await installPolicy(transport, policy, options.policyTimeoutMs ?? 20_000);
   } catch (error) {
     throw failure('bootstrap', error);
   }
