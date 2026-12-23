@@ -4,26 +4,28 @@ import {
   codeListLookup,
   createCodecRegistry,
   createFieldValidator,
+  type FieldValidator,
   type Node,
 } from '@spur/edi-core';
 import type { EffectiveGrammar } from '@spur/grammar';
-import type { Artifact, ArtifactBlobRef, NewArtifact } from '@spur/ports';
+import type { Artifact, ArtifactBlobRef, ArtifactError, NewArtifact } from '@spur/ports';
 import {
   CDX_CONTENT_TYPE,
   type CdxEntry,
   type CdxObject,
   CdxWriter,
-  MAX_CDX_RECORDS,
+  MAX_CDX_TREES,
 } from '../cdx/index.ts';
 import { planChunks } from '../chunks.ts';
+import { errorFields } from '../logging.ts';
 import { readAll } from '../read-all.ts';
 import { chunkOf, fanOutChunks } from '../receive/chunk-artifacts.ts';
 import { sniffEditype } from '../sniff.ts';
-import type { StageContext, StageDefinition, StageOutcome } from '../types.ts';
+import type { ChildResult, StageContext, StageDefinition, StageOutcome } from '../types.ts';
 import { findInboundLeg, GrammarLookup, type InboundLeg } from './config.ts';
 import { parseRange } from './document.ts';
 import { type IssueError, issueError, withDetailsRef } from './issues.ts';
-import { isEdi, type PlanInput, planEdi, planPlain } from './plan.ts';
+import { type EnvelopeIdentifiers, isEdi, type PlanInput, planEdi, planPlain } from './plan.ts';
 
 /** A document that parsed without errors, as the next step of the process job gets it. */
 export interface ParsedDocument {
@@ -32,12 +34,18 @@ export interface ParsedDocument {
   readonly tree: Node;
   readonly grammar: EffectiveGrammar;
   readonly inbound: InboundLeg;
+  readonly identifiers: EnvelopeIdentifiers;
 }
 
 export interface ProcessContext {
   readonly stage: StageContext;
+  /** The received file; for a chunk job, the chunk's root file. */
+  readonly file: Artifact;
   /** The job's chunk object. A step appends its output records to it. */
   readonly cdx: CdxWriter;
+  /** Takes an error whose details may be too large for the item; call the result when settling. */
+  readonly issues: { add(artifactId: string, error: IssueError): () => ArtifactError };
+  readonly validateFields: FieldValidator;
 }
 
 /** Where a record of the chunk object is, by the number `cdx.append` returned. */
@@ -45,18 +53,26 @@ export type RecordRef = (record: number) => ArtifactBlobRef;
 
 export type StepOutcome = Pick<
   StageOutcome,
-  'payloads' | 'children' | 'childErrors' | 'sideEffects' | 'jobs' | 'events'
->;
+  'payloads' | 'children' | 'childResults' | 'sideEffects' | 'jobs' | 'events'
+> & {
+  /** What the step adds to the document's own artifact, for example status `ok`. */
+  document?: Pick<NewArtifact, 'status' | 'businessRef' | 'mappingVersionId'>;
+};
 
-/**
- * A step after parse in the same job: translate (WP-305) and envelope (WP-306). It runs once per
- * parsed document, in file order, while that document's tree is live. The function it returns runs
- * when the chunk object is finished and gives what to commit.
- */
-export type DocumentStep = (
-  document: ParsedDocument,
-  context: ProcessContext,
-) => Promise<(ref: RecordRef) => StepOutcome>;
+/** A step after parse, for one job. */
+export interface DocumentStep {
+  /**
+   * Runs once per parsed document, in file order, while that document's tree is live. The function
+   * it returns runs when every document is done and the chunk object is finished. It gives what to
+   * commit, or throws to fail the whole job.
+   */
+  run(document: ParsedDocument): Promise<(ref: RecordRef) => StepOutcome>;
+  /** Called once after the last document, also when the job failed. */
+  close?(): Promise<void>;
+}
+
+/** Starts a step at the beginning of a job: translate (WP-305) and envelope (WP-306). */
+export type ProcessStep = (context: ProcessContext) => DocumentStep;
 
 const registry = createCodecRegistry();
 
@@ -64,13 +80,13 @@ const registry = createCodecRegistry();
  * The process job (section 8): parse a received file, or one chunk of it, then hand each document
  * to `steps`. Without steps the documents stay `queued` at stage `parsed`.
  */
-export function createProcessStage(steps: readonly DocumentStep[] = []): StageDefinition {
+export function createProcessStage(steps: readonly ProcessStep[] = []): StageDefinition {
   return { queue: 'process', stage: 'received', run: (context) => runProcess(context, steps) };
 }
 
 async function runProcess(
   context: StageContext,
-  steps: readonly DocumentStep[],
+  starts: readonly ProcessStep[],
 ): Promise<StageOutcome> {
   const { artifact, config, job, metrics } = context;
   const chunk = job.chunk ?? chunkOf(artifact);
@@ -113,64 +129,77 @@ async function runProcess(
     return { status: 'error', error: settle(), payloads, fields };
   }
   const { documents } = plan;
-  if (documents.length > MAX_CDX_RECORDS) {
-    // SPEC-Q-265
-    throw new SpurError('FILE_TOO_LARGE', `One job parses at most ${MAX_CDX_RECORDS} documents`, {
-      details: { documents: documents.length, limit: MAX_CDX_RECORDS },
+  if (documents.length > MAX_CDX_TREES) {
+    // SPEC-Q-265: point 2, a JSON array is not cut into chunks before WP-316.
+    throw new SpurError('FILE_TOO_LARGE', `One job parses at most ${MAX_CDX_TREES} documents`, {
+      details: { documents: documents.length, limit: MAX_CDX_TREES },
     });
   }
 
   const cdx = new CdxWriter();
   const issues = new IssueObject(objectKey, file.id);
   const validateFields = createFieldValidator({ codeLists: codeListLookup(config.codeLists) });
-  const settled: ((ref: RecordRef) => StepOutcome)[] = [];
-  const failed: string[] = [];
-  for (const [index, document] of documents.entries()) {
-    const { grammar, range } = document;
-    const id = context.childId('parsed', index);
-    const { tree, issues: found } = parseRange(bytes, document, registry, validateFields);
-    const error = issueError(found);
-    const record = appendTree(cdx, id, tree, error !== undefined);
-    const child: NewArtifact = {
-      id,
-      kind: 'document',
-      direction: 'in',
-      stage: 'parsed',
-      runId: job.runId,
-      ...document.fields,
-      ...fields,
-      messageType: grammar.grammar.messageType,
-      ...(file.channelId === undefined ? {} : { channelId: file.channelId }),
-      blob: { key, offset: range.start, length: range.end - range.start },
-    };
-    const settle = error && issues.add(id, error);
-    settled.push((ref) => ({
-      children: [
-        { artifacts: [{ ...child, ...(record === undefined ? {} : { tree: ref(record) }) }] },
-      ],
-      ...(settle && { childErrors: [{ artifactId: id, stage: 'parsed', error: settle() }] }),
-    }));
-    if (error !== undefined) {
-      failed.push(error.error.code);
-      continue;
+  const settled: ((ref: RecordRef) => StepOutcome[])[] = [];
+  let parsed = 0;
+  const shared: ProcessContext = { stage: context, file, cdx, issues, validateFields };
+  const steps = starts.map((start) => start(shared));
+  try {
+    for (const [index, document] of documents.entries()) {
+      const { grammar, range, identifiers = {} } = document;
+      const id = context.childId('parsed', index);
+      const { tree, issues: found } = parseRange(bytes, document, registry, validateFields);
+      const error = issueError(found);
+      const record = appendTree(cdx, id, tree, error !== undefined);
+      const child: NewArtifact = {
+        id,
+        kind: 'document',
+        direction: 'in',
+        stage: 'parsed',
+        runId: job.runId,
+        ...document.fields,
+        ...fields,
+        messageType: grammar.grammar.messageType,
+        ...(file.channelId === undefined ? {} : { channelId: file.channelId }),
+        blob: { key, offset: range.start, length: range.end - range.start },
+      };
+      const settle = error && issues.add(id, error);
+      const after: ((ref: RecordRef) => StepOutcome)[] = [];
+      if (error === undefined) {
+        parsed += 1;
+        for (const step of steps) {
+          after.push(await step.run({ artifact: child, tree, grammar, inbound, identifiers }));
+        }
+      }
+      settled.push((ref) => {
+        const outcomes = after.map((settleStep) => settleStep(ref));
+        const own: NewArtifact = Object.assign(
+          { ...child, ...(record === undefined ? {} : { tree: ref(record) }) },
+          ...outcomes.map((o) => o.document),
+        );
+        const failure: ChildResult[] =
+          settle === undefined
+            ? []
+            : [{ artifactId: id, stage: 'parsed', status: 'error', error: settle() }];
+        return [{ children: [{ artifacts: [own] }], childResults: failure }, ...outcomes];
+      });
     }
-    for (const step of steps) {
-      settled.push(
-        await step({ artifact: child, tree, grammar, inbound }, { stage: context, cdx }),
-      );
-    }
+  } finally {
+    await closeSteps(steps, context);
   }
 
   const issuePayloads = issues.finish();
   const chunkKey = `${objectKey}.cdx`;
   const object = cdx.finish();
-  const outcomes = settled.map((settle) =>
+  const outcomes = settled.flatMap((settle) =>
     settle((record) => recordRef(chunkKey, object.records[record])),
   );
-  metrics.emit('DocumentsParsed', documents.length - failed.length, { Editype: editype });
-  for (const code of failed) metrics.emit('Errors', 1, { Code: code });
+  metrics.emit('DocumentsParsed', parsed, { Editype: editype });
+  const merged = mergeOutcomes(outcomes);
+  for (const child of merged.childResults ?? []) {
+    if (child.status === 'error') metrics.emit('Errors', 1, { Code: child.error.code });
+  }
   return {
-    ...mergeOutcomes(outcomes),
+    ...merged,
     payloads: [
       ...(object.records.length === 0 ? [] : [cdxPayload(chunkKey, file.id, object)]),
       ...issuePayloads,
@@ -178,6 +207,17 @@ async function runProcess(
     ],
     fields,
   };
+}
+
+/** A step that cannot close must not hide the job's own result or error. */
+async function closeSteps(steps: readonly DocumentStep[], { log }: StageContext): Promise<void> {
+  for (const step of steps) {
+    try {
+      await step.close?.();
+    } catch (error) {
+      log.warn('process.close_failed', errorFields(error));
+    }
+  }
 }
 
 function planFile(input: PlanInput, editype: Editype): ReturnType<typeof planEdi> {
@@ -244,7 +284,7 @@ class IssueObject {
   }
 
   /** Returns the error as the item carries it, to be called after `finish`. */
-  add(artifactId: string, { error, oversize }: IssueError) {
+  add(artifactId: string, { error, oversize }: IssueError): () => ArtifactError {
     if (!oversize) return () => error;
     const record = this.#cdx.append('issues', artifactId, error.details);
     return () => withDetailsRef(error, recordRef(this.#key, this.#object?.records[record]));
@@ -265,7 +305,7 @@ function mergeOutcomes(outcomes: readonly StepOutcome[]): StepOutcome {
   const artifacts = own.filter((c) => c.parentId === undefined).flatMap((c) => c.artifacts);
   return {
     children: [{ artifacts }, ...own.filter((c) => c.parentId !== undefined)],
-    childErrors: outcomes.flatMap((o) => o.childErrors ?? []),
+    childResults: outcomes.flatMap((o) => o.childResults ?? []),
     sideEffects: outcomes.flatMap((o) => o.sideEffects ?? []),
     jobs: outcomes.flatMap((o) => o.jobs ?? []),
     events: outcomes.flatMap((o) => o.events ?? []),

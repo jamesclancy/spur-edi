@@ -6,8 +6,8 @@ import { SpurError } from '@spur/domain';
 export const CDX_MAGIC = Uint8Array.of(0x43, 0x44, 0x58, 0x01);
 export const CDX_CONTENT_TYPE = 'application/vnd.spur.cdx';
 
-/** REQ-BLOB-004. SPEC-Q-265: read as records per object, whatever their kind. */
-export const MAX_CDX_RECORDS = 500;
+/** REQ-BLOB-004, on `tree` records: one per document of the inbound file (Q-265). */
+export const MAX_CDX_TREES = 500;
 /** REQ-BLOB-004, on the whole object. Decimal megabytes: the stricter reading of 16 MB. */
 export const MAX_CDX_BYTES = 16_000_000;
 
@@ -48,7 +48,7 @@ export function readCdxIndex(bytes: Uint8Array): CdxEntry[] {
   const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.length < HEAD || !CDX_MAGIC.every((b, i) => view[i] === b)) throw damaged();
   const count = view.readUInt32BE(CDX_MAGIC.length);
-  if (count > MAX_CDX_RECORDS || view.length < cdxHeaderLength(count)) throw damaged();
+  if (view.length < cdxHeaderLength(count)) throw damaged();
   return Array.from({ length: count }, (_, i) => {
     const at = HEAD + i * ENTRY;
     const kind = CDX_KINDS[view.readUInt8(at)];

@@ -20,8 +20,8 @@ import { sampleCodeListSources } from '@spur/test-fixtures';
 import {
   createProcessStage,
   createQueueHandler,
-  type DocumentStep,
   type EngineDeps,
+  type ProcessStep,
   readCdxRecord,
 } from '../../src/index.ts';
 import { readAll } from '../../src/read-all.ts';
@@ -179,7 +179,7 @@ export async function receive(world: World, input: string | Uint8Array): Promise
 export function processFile(
   world: World,
   id: string,
-  options: { chunk?: JobChunk; steps?: DocumentStep[]; deps?: EngineDeps } = {},
+  options: { chunk?: JobChunk; steps?: ProcessStep[]; deps?: EngineDeps } = {},
 ): Promise<string[]> {
   const handler = createQueueHandler(
     'process',

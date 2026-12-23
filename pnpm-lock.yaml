@@ -994,6 +994,9 @@ importers:
       '@spur/ports':
         specifier: workspace:*
         version: link:../ports
+      '@spur/script-runtime':
+        specifier: workspace:*
+        version: link:../script-runtime
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -1001,9 +1004,6 @@ importers:
       '@spur/adapters-local':
         specifier: workspace:*
         version: link:../adapters-local
-      '@spur/script-runtime':
-        specifier: workspace:*
-        version: link:../script-runtime
       '@spur/test-fixtures':
         specifier: workspace:*
         version: link:../test-fixtures

@@ -10,10 +10,15 @@ import {
   tokenizeEdifact,
 } from '@spur/edi-core';
 import type { EffectiveGrammar } from '@spur/grammar';
-import type { ArtifactFields, CompiledConfig, CompiledInboundLeg } from '@spur/ports';
+import type {
+  ArtifactFields,
+  CompiledConfig,
+  CompiledInboundLeg,
+  ScriptIdentifier,
+} from '@spur/ports';
 import type { EnvelopeType, GrammarLookup } from './config.ts';
 import { fileIssues, POSITIONAL } from './envelope.ts';
-import { envelopeFacts, PartnerLookup } from './partners.ts';
+import { type EnvelopeParty, envelopeFacts, PartnerLookup } from './partners.ts';
 
 /** One document to parse: where it is, and what the envelope and the leg say about it. */
 export interface DocumentPlan {
@@ -26,6 +31,13 @@ export interface DocumentPlan {
    * charset and decimal mark. Absent when the range is read as it stands.
    */
   readonly header?: ByteRange;
+  /** Sender and receiver as the interchange header names them. */
+  readonly identifiers?: EnvelopeIdentifiers;
+}
+
+export interface EnvelopeIdentifiers {
+  sender?: ScriptIdentifier;
+  receiver?: ScriptIdentifier;
 }
 
 /** Editypes read through an envelope. */
@@ -96,18 +108,23 @@ export function planEdi(input: PlanInput, editype: EdiEditype): FilePlan {
       const whole = first && !splitsAtDocumentStart(grammar);
       first = false;
       if (outside) {
-        // SPEC-Q-265: a file that is one document may still have been cut into chunks, because the
+        // Q-265 point 3: a file that is one document may still have been cut into chunks, because the
         // chunk planner knows no grammar. The job of the first chunk reads all of it.
         if (whole) return { documents: [] };
         continue;
       }
       const single = interchanges.length === 1 && interchange.documents.length === 1;
+      const parties = facts.parties(group);
       const plan: DocumentPlan = {
         grammar,
+        identifiers: {
+          ...identifier('sender', parties.sender),
+          ...identifier('receiver', parties.receiver),
+        },
         range: whole ? { start: 0, end: bytes.length } : range,
         ...(whole ? {} : { header }),
         fields: {
-          ...partners.resolve(facts.parties(group), range.start),
+          ...partners.resolve(parties, range.start),
           test: facts.test,
           ...(reference === undefined || (whole && !single) ? {} : { controlRef: reference }),
         },
@@ -117,6 +134,14 @@ export function planEdi(input: PlanInput, editype: EdiEditype): FilePlan {
     }
   }
   return { documents };
+}
+
+/** The first identifier of a role: UNB S002 or S003, ISA06 or ISA08, else GS02 or GS03. */
+function identifier(
+  role: keyof EnvelopeIdentifiers,
+  [party]: readonly EnvelopeParty[],
+): EnvelopeIdentifiers {
+  return party === undefined ? {} : { [role]: { qualifier: party.qualifier, value: party.id } };
 }
 
 /** UNA and UNB, or ISA: everything before the interchange's first group or document. */

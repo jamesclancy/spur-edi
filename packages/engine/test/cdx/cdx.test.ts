@@ -46,21 +46,24 @@ describe('chunk objects', () => {
     });
   });
 
-  it('REQ-BLOB-004 AC4 the writer refuses a 501st record', () => {
+  it('REQ-BLOB-004 Q-265 AC6b the writer holds 500 trees and 500 outputs and refuses a 501st tree', () => {
     const cdx = new CdxWriter();
-    for (let i = 0; i < 500; i++) cdx.append('tree', A, i);
+    for (let i = 0; i < 500; i++) {
+      cdx.append('tree', A, i);
+      cdx.append('output', B, i);
+    }
     expect(() => cdx.append('tree', A, 500)).toThrow(
       expect.objectContaining({ code: 'FILE_TOO_LARGE' }),
     );
-    expect(readCdxIndex(cdx.finish().bytes)).toHaveLength(500);
+    expect(readCdxIndex(cdx.finish().bytes)).toHaveLength(1000);
   });
 
-  it('REQ-BLOB-004 AC4 the writer refuses a body that would pass 16 MB and stays usable', () => {
+  it('REQ-BLOB-004 AC4 AC6b the writer refuses a body that would pass 16 MB and stays usable', () => {
     const cdx = new CdxWriter();
     // Random hex compresses to about half.
     const large = randomBytes(9_000_000).toString('hex');
     cdx.append('tree', A, large);
-    expect(() => cdx.append('tree', B, large)).toThrow(
+    expect(() => cdx.append('output', B, large)).toThrow(
       expect.objectContaining({ code: 'FILE_TOO_LARGE' }),
     );
     cdx.append('tree', B, 'small');

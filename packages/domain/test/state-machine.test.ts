@@ -18,6 +18,7 @@ const ALLOWED = new Set([
   'ok->superseded',
   'queued->discarded',
   'error->discarded',
+  'processing->discarded',
 ]);
 
 const pairs: [Status, Status][] = STATUSES.flatMap((from) =>
@@ -25,9 +26,9 @@ const pairs: [Status, Status][] = STATUSES.flatMap((from) =>
 );
 
 describe('artifact status state machine', () => {
-  it('REQ-ENG-001 enumerates 36 ordered pairs and the table holds exactly 9 transitions', () => {
+  it('REQ-ENG-001 Q-023 AC3 enumerates 36 ordered pairs and the table holds exactly 10 transitions', () => {
     expect(pairs).toHaveLength(36);
-    expect(STATUS_TRANSITIONS).toHaveLength(9);
+    expect(STATUS_TRANSITIONS).toHaveLength(10);
     expect(new Set(STATUS_TRANSITIONS.map((t) => `${t.from}->${t.to}`))).toEqual(ALLOWED);
     for (const t of STATUS_TRANSITIONS) expect(t.trigger.length).toBeGreaterThan(0);
   });

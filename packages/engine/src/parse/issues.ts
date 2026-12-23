@@ -36,12 +36,19 @@ export interface IssueError {
 const defined = <T extends object>(value: T): T =>
   Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 
-/** The artifact error for a list of issues, or undefined when none has error severity. */
-export function issueError(issues: readonly Issue[]): IssueError | undefined {
+/**
+ * The artifact error for a list of issues, or undefined when none has error severity. `extra` goes
+ * into the details, and stays on the item when the issues are stored elsewhere.
+ */
+export function issueError(
+  issues: readonly Issue[],
+  extra: Record<string, unknown> = {},
+): IssueError | undefined {
   const errors = issues.filter((i) => i.severity === 'error');
   const [first] = errors;
   if (first === undefined) return undefined;
   const details: IssueDetails = {
+    ...extra,
     issueCount: errors.length,
     issues: errors.slice(0, MAX_DETAIL_ISSUES).map(
       (i) =>
@@ -70,6 +77,6 @@ export function withDetailsRef(
   return {
     code,
     message,
-    details: { issueCount: details.issueCount, issues: details.issues.slice(0, 1), ref },
+    details: { ...details, issues: details.issues.slice(0, 1), ref },
   };
 }

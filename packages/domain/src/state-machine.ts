@@ -20,8 +20,9 @@ export const STATUS_TRANSITIONS: readonly StatusTransition[] = [
     trigger: 'Operator reprocess creates a fresh lineage branch',
   },
   { from: 'ok', to: 'superseded', trigger: 'Operator reprocess creates a fresh lineage branch' },
-  { from: 'queued', to: 'discarded', trigger: 'Operator discard, or ctx.skip()' },
-  { from: 'error', to: 'discarded', trigger: 'Operator discard, or ctx.skip()' },
+  { from: 'queued', to: 'discarded', trigger: 'Operator discard' },
+  { from: 'error', to: 'discarded', trigger: 'Operator discard' },
+  { from: 'processing', to: 'discarded', trigger: 'ctx.skip() during the stage (Q-023)' },
 ];
 
 /** The table entry for a move, or undefined when the move is not allowed. */

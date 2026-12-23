@@ -17,11 +17,13 @@ export {
   type TieExample,
 } from './rules/ambiguity.ts';
 export {
+  createTranslationResolver,
   resolveTranslation,
   type TranslationCandidate,
   type TranslationInput,
   type TranslationMiss,
   type TranslationResolution,
+  type TranslationResolver,
   type TranslationRuleSource,
   type TranslationTie,
   type TranslationWin,
@@ -29,4 +31,5 @@ export {
 export type { MatchedFilters, RuleFilter, RuleGroup } from './rules/score.ts';
 export * from './sniff.ts';
 export * from './trace.ts';
+export { createTranslateStep, type TranslateOptions } from './translate/index.ts';
 export * from './types.ts';
