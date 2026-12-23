@@ -197,6 +197,9 @@ export interface CodeListRec {
   name: string;
   columns: string[];
   updatedAt: Time;
+}
+/** A code list of the mock world, its entries inline; the API reads entries per list. */
+export interface MockCodeListRec extends CodeListRec {
   entries: CodeListEntryRec[];
 }
 export interface CounterRec {
@@ -301,7 +304,7 @@ export interface TenantData {
   rules: RuleRec[];
   grammars: GrammarRec[];
   mappings: MappingRec[];
-  codeLists: CodeListRec[];
+  codeLists: MockCodeListRec[];
   counters: CounterRec[];
   runs: RunRec[];
   artifacts: ArtifactRec[];

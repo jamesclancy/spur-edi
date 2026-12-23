@@ -2,6 +2,8 @@ import {
   createApiKeysRepository,
   createAuditRepository,
   createBundlesRepository,
+  createCodeListsRepository,
+  createGrammarsRepository,
   createMembersRepository,
   type Database,
 } from '@spur/db';
@@ -9,12 +11,15 @@ import type { Principal, Sources } from '@spur/graphql';
 import type { BlobStore, Clock, ConfigSnapshots, TrackingStore } from '@spur/ports';
 import { databaseAdminSource } from './admin.ts';
 import { databaseBundlesSource } from './bundles.ts';
+import { databaseCodeListsSource } from './code-lists.ts';
+import { configPublisher } from './config-shared.ts';
 import { trackingCountersSource } from './counters.ts';
+import { databaseGrammarsSource } from './grammars.ts';
 
 /**
  * The areas that read and write the real stores, per request principal (WP-505: members, keys,
- * audit and counters; WP-522: config bundles). Areas left out stay on the mock world until their
- * work package lands.
+ * audit and counters; WP-522: config bundles; WP-503: grammars and code lists). Areas left out
+ * stay on the mock world until their work package lands.
  */
 export function realSources(deps: {
   db: Database;
@@ -44,9 +49,31 @@ export function realSources(deps: {
     tracking: deps.tracking,
     sourceEnv: deps.sourceEnv ?? 'local',
   };
+  const publisher = configPublisher(deps);
+  const codeListsRepo = createCodeListsRepository();
+  const configArea = { db: deps.db, blobs: deps.blobs, clock: deps.clock, publisher };
+  const grammars = {
+    ...configArea,
+    grammars: createGrammarsRepository(),
+    // Field rules of a sample are checked against the tenant's code lists (REQ-CL-002).
+    codeLists: async (tx: Parameters<typeof codeListsRepo.list>[0]) =>
+      Promise.all(
+        (await codeListsRepo.list(tx)).map(async (l) => ({
+          code: l.code,
+          entries: Object.fromEntries(
+            (await codeListsRepo.entries(tx, l.id)).map((e) => [e.key, e.values]),
+          ),
+        })),
+      ),
+  };
   return (principal) => ({
     admin: databaseAdminSource(repos, principal.tenantId, deps.clock),
     counters: trackingCountersSource(deps.tracking, principal.tenantId),
     bundles: databaseBundlesSource(bundles, principal.tenantId),
+    grammars: databaseGrammarsSource(grammars, principal.tenantId),
+    codeLists: databaseCodeListsSource(
+      { ...configArea, codeLists: codeListsRepo },
+      principal.tenantId,
+    ),
   });
 }

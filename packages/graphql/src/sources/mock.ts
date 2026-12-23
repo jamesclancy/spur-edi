@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { type ClockLike, newId, type PresignPutMetaLike } from '@spur/domain';
 import {
   apiKeyCreatedAudit,
@@ -7,6 +7,7 @@ import {
   membershipAudit,
 } from '../admin-helpers.ts';
 import { buildBundleArchive, bundleExportedAudit, mockImportPreview } from '../bundles.ts';
+import { codeListImportAudit, codeListUpsertAudit, grammarAudit } from '../config-audit.ts';
 import { emptyTenantData } from '../context.ts';
 import {
   MOCK_CASE_OUTCOMES,
@@ -17,6 +18,8 @@ import type {
   ApiKeyRec,
   AuditEventRec,
   ConfigBundleRec,
+  GrammarRec,
+  MockCodeListRec,
   RunRec,
   TenantData,
   World,
@@ -24,9 +27,12 @@ import type {
 import type {
   AdminSource,
   BundlesSource,
+  CodeListsSource,
   CountersSource,
   ExportScopeField,
+  GrammarsSource,
   MappingTestsSource,
+  SourceResult,
   Sources,
   UploadsSource,
 } from './index.ts';
@@ -278,6 +284,140 @@ export function mockMappingTestsSource(clock: ClockLike): MappingTestsSource {
   };
 }
 
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+
+/**
+ * Grammars of the mock world: drafts save without the grammar JSON Schema check, which the API
+ * server's source runs (packages/graphql does not depend on @spur/grammar), and `parseSample`
+ * returns a stand-in tree.
+ */
+function mockGrammarsSource(data: () => TenantData, clock: ClockLike): GrammarsSource {
+  const find = (id: string) => data().grammars.find((g) => g.id === id) ?? null;
+  const conflict = (field: string[], message: string): SourceResult<GrammarRec> => ({
+    errors: [{ field, code: 'CONFLICT', message }],
+  });
+  return {
+    getGrammars: async (ids) => pick(data().grammars, ids),
+    list: async ({ editype, search }) =>
+      data().grammars.filter(
+        (g) =>
+          (editype === undefined || g.editype === editype) &&
+          (!search ||
+            `${g.messageType} ${g.title ?? ''}`.toLowerCase().includes(search.toLowerCase())),
+      ),
+    async saveDraft(input, record) {
+      const existing = input.id === undefined ? null : find(input.id);
+      if (input.id !== undefined && existing === null) {
+        return {
+          errors: [{ field: ['input', 'id'], code: 'NOT_FOUND', message: 'No such grammar' }],
+        };
+      }
+      if (existing !== null && (existing.status !== 'draft' || existing.shared)) {
+        return conflict(['input', 'id'], 'A published grammar is never edited; save a new draft');
+      }
+      if (input.extendsId !== undefined && find(input.extendsId) === null) {
+        return {
+          errors: [
+            { field: ['input', 'extendsId'], code: 'NOT_FOUND', message: 'No such grammar' },
+          ],
+        };
+      }
+      const same = data().grammars.filter(
+        (g) => g.editype === input.editype && g.messageType === input.messageType,
+      );
+      const grammar: GrammarRec = {
+        title: typeof input.body.title === 'string' ? input.body.title : null,
+        description: typeof input.body.description === 'string' ? input.body.description : null,
+        id: existing?.id ?? newId(clock),
+        editype: input.editype,
+        messageType: input.messageType,
+        version: existing?.version ?? Math.max(0, ...same.map((g) => g.version)) + 1,
+        status: 'draft',
+        shared: false,
+        extendsId: input.extendsId ?? null,
+        body: input.body,
+        checksum: sha256(JSON.stringify(input.body)),
+      };
+      const list = data().grammars;
+      if (existing === null) list.push(grammar);
+      else list[list.indexOf(existing)] = grammar;
+      await record(grammarAudit('saveGrammarDraft', existing, grammar));
+      return { ok: grammar };
+    },
+    async publish(id, record) {
+      const grammar = find(id);
+      if (grammar === null) return null;
+      if (grammar.status !== 'draft' || grammar.shared) {
+        return conflict(['id'], 'Only a draft can be published');
+      }
+      const before = { ...grammar };
+      grammar.status = 'published';
+      await record(grammarAudit('publishGrammar', before, grammar));
+      return { ok: grammar };
+    },
+    parseSample: async (grammarId) => {
+      const grammar = find(grammarId);
+      if (grammar === null) return null;
+      return {
+        ok: true,
+        documents: 1,
+        tree: { messageType: grammar.messageType, segments: [] },
+        issues: [],
+      };
+    },
+  };
+}
+
+/** Code lists of the mock world; a CSV import only marks the list changed. */
+function mockCodeListsSource(data: () => TenantData, clock: ClockLike): CodeListsSource {
+  const find = (id: string) => data().codeLists.find((l) => l.id === id) ?? null;
+  return {
+    getCodeLists: async (ids) => pick(data().codeLists, ids),
+    list: async () => [...data().codeLists],
+    entries: async (listId, search) => {
+      const s = search?.toLowerCase();
+      return (find(listId)?.entries ?? []).filter(
+        (e) => !s || `${e.key} ${JSON.stringify(e.values)}`.toLowerCase().includes(s),
+      );
+    },
+    async upsert({ id, entries, ...rest }, record) {
+      const existing = id === undefined ? null : find(id);
+      if (id !== undefined && existing === null) {
+        return {
+          errors: [{ field: ['input', 'id'], code: 'NOT_FOUND', message: 'No such code list' }],
+        };
+      }
+      const list: MockCodeListRec = {
+        entries: existing?.entries ?? [],
+        ...rest,
+        id: existing?.id ?? newId(clock),
+        updatedAt: clock.now().toISOString(),
+      };
+      if (entries) list.entries = entries;
+      const lists = data().codeLists;
+      if (existing === null) lists.push(list);
+      else lists[lists.indexOf(existing)] = list;
+      await record(
+        codeListUpsertAudit(existing && { list: existing, entries: existing.entries }, {
+          list,
+          entries: list.entries,
+        }),
+      );
+      return { ok: list };
+    },
+    async importCsv(listId, uploadKey, mode, record) {
+      const list = find(listId);
+      if (list === null) return null;
+      list.updatedAt = clock.now().toISOString();
+      const count = list.entries.length;
+      await record(
+        codeListImportAudit(list, mode, uploadKey, { before: count, after: count, rows: 0 }),
+      );
+      return { ok: list };
+    },
+  };
+}
+
 /**
  * Every area of the seam over the WP-008 mock world (`pnpm api:mock`, unit tests), bound to one
  * tenant: tenant areas read that tenant's records live, so mutations show up at once. With no
@@ -309,7 +449,7 @@ export function createMockSources(
     channels: { getChannels: async (ids) => pick(data().channels, ids) },
     routes: { getRoutes: async (ids) => pick(data().routes, ids) },
     rules: { getRules: async (ids) => pick(data().rules, ids) },
-    grammars: { getGrammars: async (ids) => pick(data().grammars, ids) },
+    grammars: mockGrammarsSource(data, clock),
     mappings: {
       getMappings: async (ids) => pick(data().mappings, ids),
       getMappingVersions: async (ids) =>
@@ -319,7 +459,7 @@ export function createMockSources(
         ),
     },
     mappingTests: mockMappingTestsSource(clock),
-    codeLists: { getCodeLists: async (ids) => pick(data().codeLists, ids) },
+    codeLists: mockCodeListsSource(data, clock),
     counters: mockCountersSource(data),
     runs: { getRuns: async (ids) => pick(data().runs, ids) },
     stats: {},

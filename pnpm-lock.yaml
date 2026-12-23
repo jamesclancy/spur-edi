@@ -314,12 +314,21 @@ importers:
       '@spur/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@spur/edi-core':
+        specifier: workspace:*
+        version: link:../../packages/edi-core
+      '@spur/grammar':
+        specifier: workspace:*
+        version: link:../../packages/grammar
       '@spur/graphql':
         specifier: workspace:*
         version: link:../../packages/graphql
       '@spur/ports':
         specifier: workspace:*
         version: link:../../packages/ports
+      '@spur/script-runtime':
+        specifier: workspace:*
+        version: link:../../packages/script-runtime
       graphql:
         specifier: 'catalog:'
         version: 16.15.0
