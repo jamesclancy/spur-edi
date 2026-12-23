@@ -17,6 +17,7 @@ export const CHILD: ChildResult = {
   inputBytes: 40_000,
   outputBytes: 70_000,
   peakRssBytes: 200 * 1024 * 1024,
+  peakRssSource: 'vmhwm',
   heapLimitMiB: 1072,
 };
 

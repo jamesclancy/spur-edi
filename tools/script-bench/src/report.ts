@@ -50,7 +50,10 @@ export function renderReport(r: BenchResult): string {
     row(['Load average (1, 5, 15 min)', m.loadAverage.join(', ')]),
     ...(m.lambdaMemoryMb === undefined ? [] : [row(['Lambda memory', `${m.lambdaMemoryMb} MB`])]),
     row(['Memory cap', `${r.memoryCapMiB} MiB (${r.cappedBy})`]),
-    row(['Peak resident set', `${Math.round(r.result.peakRssBytes / MIB)} MiB`]),
+    row([
+      'Peak resident set',
+      `${Math.round(r.result.peakRssBytes / MIB)} MiB (${r.result.peakRssSource === 'vmhwm' ? 'VmHWM' : 'maxRSS'}, whole process)`,
+    ]),
     row(['Runtime', r.runtime]),
     '',
     '## Warm session.run per scenario',

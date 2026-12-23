@@ -30,7 +30,7 @@ export const statsSchema = z.strictObject({
 });
 export type Stats = z.infer<typeof statsSchema>;
 
-/** The scenarios one measured process runs; see `scenarios.ts`. */
+/** The scenarios one measured process runs; see `mappings.ts`. */
 export const SCENARIOS = ['fixed', 'input', 'reads', 'writes', 'section10'] as const;
 export const HOST_PHASES = ['parse', 'serialise'] as const;
 
@@ -54,8 +54,9 @@ export const childResultSchema = z.strictObject({
   ),
   inputBytes: z.number().int(),
   outputBytes: z.number().int(),
-  /** Highest resident set size seen, in bytes. */
+  /** The process's peak resident set in bytes: Linux VmHWM, else `maxRSS` (src/memory.ts). */
   peakRssBytes: z.number().int(),
+  peakRssSource: z.enum(['vmhwm', 'maxrss']),
   heapLimitMiB: z.number().int(),
 });
 export type ChildResult = z.infer<typeof childResultSchema>;

@@ -19,6 +19,7 @@ import { compileMapping, createQuickJsRuntime } from '@spur/script-runtime';
 import { parseDocuments } from '@spur/script-runtime/test-bench';
 import { generateOrders } from './generate.ts';
 import { type ScenarioName, scenarioSources } from './mappings.ts';
+import { checkPeak } from './memory.ts';
 import { type BenchConfig, type ChildResult, SCENARIOS } from './schema.ts';
 import { stats } from './stats.ts';
 
@@ -85,15 +86,8 @@ export async function measure(
   runtime: ScriptRuntime = createQuickJsRuntime(),
 ): Promise<ChildResult> {
   const capBytes = config.memoryCapMiB * MIB;
-  let peakRssBytes = 0;
-  const sample = () => {
-    const rss = process.memoryUsage().rss;
-    peakRssBytes = Math.max(peakRssBytes, rss);
-    if (rss > capBytes) {
-      throw new Error(`The benchmark passed its memory cap of ${config.memoryCapMiB} MiB`);
-    }
-  };
-
+  // The kernel's high-water mark, checked after every run: a spike inside a run counts too.
+  const sample = () => checkPeak(capBytes);
   const registry = createCodecRegistry();
   const orders = loadGrammar({ editype: 'edifact', messageType: 'ORDERS_D96A' }, grammars).compiled;
   const acme = loadGrammar({ editype: 'json', messageType: 'acme_order_v1' }, grammars).compiled;
@@ -164,6 +158,7 @@ export async function measure(
     sample();
   }
 
+  const peak = sample();
   return {
     openMs: Math.round(openMs * 100) / 100,
     compileMs: Math.round(compileMs * 100) / 100,
@@ -171,7 +166,8 @@ export async function measure(
     host: { parse: stats(parseTimes), serialise: stats(serialiseTimes) },
     inputBytes: Buffer.byteLength(text),
     outputBytes,
-    peakRssBytes,
+    peakRssBytes: peak.bytes,
+    peakRssSource: peak.source,
     heapLimitMiB: Math.round(getHeapStatistics().heap_size_limit / MIB),
   };
 }
