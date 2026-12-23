@@ -96,9 +96,70 @@ export interface GrammarsSource {
   parseSample(grammarId: string, uploadKey: string): Promise<ParseResultShape | null>;
 }
 
+/** `saveMappingDraft` input after Zod validation. */
+export interface MappingDraftWrite {
+  mappingId?: string;
+  code: string;
+  name: string;
+  fromEditype: Editype;
+  fromMessageType: string;
+  toEditype: Editype;
+  toMessageType: string;
+  source: string;
+}
+
+/** `upsertMappingTestCase` input after Zod validation and the upload key checks. */
+export interface MappingTestCaseWrite {
+  id?: string;
+  mappingId: string;
+  name: string;
+  /** Checked staging keys; absent keeps the case's file, null clears the expected file. */
+  inputKey?: string;
+  expectedKey?: string | null;
+  ctxFixture?: unknown;
+}
+
+/** What `publishMapping` publishes: the draft its tests ran on, and any admin override. */
+export interface MappingPublish {
+  draftVersionId: string;
+  /** The tested draft's source hash; a draft changed since is not published. */
+  sourceHash: string;
+  notes: string | null;
+  /** Set when cases failed and an admin overrode them (REQ-SCR-011). */
+  override: { reason: string; failedCaseIds: string[] } | null;
+}
+
+/**
+ * A saved draft, with the compile errors of a draft saved that does not compile (SPEC-Q-250);
+ * or user errors and nothing saved.
+ */
+export type MappingDraftResult =
+  { ok: MappingRec; errors?: UserErrorShape[] } | { errors: UserErrorShape[] };
+
+/** Mappings (WP-503): versions and test cases come with each mapping. */
 export interface MappingsSource {
   getMappings(ids: readonly string[]): Promise<(MappingRec | null)[]>;
   getMappingVersions(ids: readonly string[]): Promise<(MappingVersionRec | null)[]>;
+  list(search: string | null): Promise<MappingRec[]>;
+  /**
+   * Creates the mapping or updates it, and creates or replaces its single draft version, which
+   * compiles (REQ-SCR-001); compile errors are user errors and nothing is stored.
+   */
+  saveDraft(input: MappingDraftWrite, record: RecordAudit): Promise<MappingDraftResult>;
+  /** Null when the mapping is not visible. */
+  upsertTestCase(
+    input: MappingTestCaseWrite,
+    record: RecordAudit,
+  ): Promise<SourceResult<MappingTestCaseRec> | null>;
+  /**
+   * Publishes the draft as a new immutable version, makes it current and publishes the tenant's
+   * config snapshot (REQ-SCR-010); null when the mapping is not visible.
+   */
+  publish(
+    mappingId: string,
+    publish: MappingPublish,
+    record: RecordAudit,
+  ): Promise<SourceResult<MappingRec> | null>;
 }
 
 /** One test case of a mapping test run (REQ-SCR-011, CR-027). */
@@ -120,12 +181,15 @@ export interface MappingTestRun {
 
 /**
  * The mapping studio's test bench (CR-027). The mock world serves seeded files and outcomes; the
- * API server returns interim values until the WP-503 area adds the blob store and script runtime.
+ * API server runs the WP-205 test bench over the blob store and the script runtime (WP-503).
  */
 export interface MappingTestsSource {
   /** A GET URL for a test-case file, presigned for `ttlSeconds`; null when none can be given. */
   fileUrl(key: string, ttlSeconds: number): Promise<string | null>;
-  /** Runs the mapping's draft (or current version) against its test cases. */
+  /**
+   * Runs the mapping's draft (or current version) against its test cases. A missing draft or
+   * current version is a CONFLICT error.
+   */
   run(mapping: MappingRec, draft: boolean): Promise<MappingTestRun>;
 }
 

@@ -31,7 +31,7 @@ export function createStubContext(
   return createContext({
     principal,
     clock,
-    sources: createMockSources(world, principal.tenantId, clock),
+    sources: createMockSources(world, principal.tenantId, clock, principal.userId),
     world,
   });
 }

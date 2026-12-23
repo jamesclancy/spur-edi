@@ -1,115 +1,73 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import {
-  createMemoryTrackingStore,
-  MemoryBlobStore,
-  MemoryConfigSnapshots,
-  OidcTokenVerifier,
-} from '@spur/adapters-local';
-import {
-  createAuditRepository,
-  createDbClient,
-  createIdentityRepository,
-  type DbClient,
-  migrateUp,
-  SEED_IDS,
-  seed,
-  withTenant,
-} from '@spur/db';
+import { withTenant } from '@spur/db';
 import { codeList, codeListEntry, grammar } from '@spur/db/schema';
-import { canonicalJson, type GrammarFormat, parseGrammar, sha256Hex } from '@spur/grammar';
 import { sql } from 'drizzle-orm';
-import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { dbAuditWriter } from '../src/audit.ts';
-import { createAuthenticator } from '../src/auth.ts';
-import { createApiServer } from '../src/server.ts';
-import { realSources } from '../src/sources/index.ts';
-import { captureLogger, gql } from './fakes.ts';
+import {
+  type ConfigEnv,
+  codes,
+  headersFor,
+  probes,
+  type Role,
+  readFixture,
+  startConfigEnv,
+  T,
+  U,
+} from './config-env.ts';
+import { gql } from './fakes.ts';
 
 // WP-503 part 1 (grammars and code lists) against Testcontainers Postgres (WP-005 migrations and
 // seed, as spur_app under RLS), the memory blob store, the real grammar loader and codecs, and
-// mock-oauth2-server tokens.
+// mock-oauth2-server tokens (config-env.ts).
 const env = inject('env');
-const T = SEED_IDS.tenants;
-const U = SEED_IDS.users;
-const clock = { now: () => new Date() };
+let ctx: ConfigEnv;
+const as = headersFor(env);
+const { rows, snapshotVersion, auditCount, lastAudit, stage } = probes(() => ctx);
 
-let owner: DbClient;
-let app: DbClient;
-let blobs: MemoryBlobStore;
-let snapshots: MemoryConfigSnapshots;
-let yoga: ReturnType<typeof createApiServer>;
-
-const packs = new URL('../../../packages/grammar-packs/samples/', import.meta.url);
-const fixtures = new URL('../../../packages/test-fixtures/', import.meta.url);
-const read = (base: URL, path: string) => readFileSync(new URL(path, base));
-
-/** One sample grammar and one valid and one invalid golden input per v1 editype. */
+/** One valid and one invalid golden input per v1 editype. */
 const EDITYPES = [
   {
     editype: 'edifact',
-    pack: 'edifact/ORDERS_D96A.sample.yaml',
     valid: 'edifact/orders-default/input.edi',
     invalid: 'edifact/count-unt-wrong/input.edi',
   },
   {
     editype: 'x12',
-    pack: 'x12/ZZ_DEMO_ORDER.sample.yaml',
     valid: 'x12/demo-canonical/input.x12',
     invalid: 'x12/count-se-wrong/input.x12',
   },
   {
     editype: 'csv',
-    pack: 'csv/acme_order_v1.sample.yaml',
     valid: 'csv/order-canonical/input.csv',
     invalid: 'csv/order-unknown-record/input.csv',
   },
   {
     editype: 'fixed',
-    pack: 'fixed/acme_order_v1.sample.yaml',
     valid: 'fixed/order-canonical/input.txt',
     invalid: 'fixed/order-unknown-record/input.txt',
   },
   {
     editype: 'xml',
-    pack: 'xml/acme_order_v1.sample.yaml',
     valid: 'xml/order-canonical/input.xml',
     invalid: 'xml/order-syntax-error/input.xml',
   },
   {
     editype: 'json',
-    pack: 'json/acme_order_v1.sample.json',
     valid: 'json/order-canonical/input.json',
     invalid: 'json/order-syntax-error/input.json',
   },
 ] as const;
 
-/** Shared pack ids by editype. */
-const shared: Record<string, string> = {};
 const globexGrammar = randomUUID();
 const globexList = randomUUID();
+let shared: ConfigEnv['shared'];
+let yoga: ConfigEnv['yoga'];
+let snapshots: ConfigEnv['snapshots'];
 
-async function seedSharedPacks(db: DbClient['db']) {
-  // Shared packs (tenant_id null) are written by the owner role only (Q-004).
-  for (const e of EDITYPES) {
-    const format: GrammarFormat = e.pack.endsWith('.json') ? 'json' : 'yaml';
-    const doc = parseGrammar(read(packs, e.pack).toString('utf8'), format);
-    const id = randomUUID();
-    shared[e.editype] = id;
-    await db.insert(grammar).values({
-      id,
-      tenantId: null,
-      editype: doc.editype,
-      messageType: doc.messageType,
-      version: doc.version,
-      status: 'published',
-      extendsId: null,
-      body: doc,
-      checksum: sha256Hex(canonicalJson(doc)),
-    });
-  }
-  await withTenant(db, T.globex, async (tx) => {
+beforeAll(async () => {
+  ctx = await startConfigEnv(env, 'spur_wp503');
+  ({ shared, yoga, snapshots } = ctx);
+  await withTenant(ctx.owner.db, T.globex, async (tx) => {
     await tx.insert(grammar).values({
       id: globexGrammar,
       tenantId: T.globex,
@@ -133,122 +91,10 @@ async function seedSharedPacks(db: DbClient['db']) {
       .insert(codeListEntry)
       .values({ tenantId: T.globex, listId: globexList, key: 'A', values: { v: '1' } });
   });
-}
-
-beforeAll(async () => {
-  const database = `spur_wp503_${randomBytes(6).toString('hex')}`;
-  const base = { host: env.pg.host, port: env.pg.port };
-  const admin = new pg.Client({
-    ...base,
-    database: 'postgres',
-    user: 'postgres',
-    password: env.pg.superuserPassword,
-  });
-  await admin.connect();
-  await admin.query(`CREATE DATABASE ${database} OWNER spur_owner`);
-  await admin.end();
-  owner = createDbClient({ ...base, database, user: 'spur_owner', password: env.pg.ownerPassword });
-  const migrator = await owner.pool.connect();
-  await migrateUp(migrator);
-  migrator.release();
-  await seed(owner.db);
-  await seedSharedPacks(owner.db);
-  app = createDbClient({ ...base, database, user: 'spur_app', password: env.pg.appPassword });
-  blobs = new MemoryBlobStore({ clock });
-  snapshots = new MemoryConfigSnapshots();
-  yoga = createApiServer({
-    authenticator: createAuthenticator({
-      verifier: new OidcTokenVerifier({ issuer: `${env.oidc}/spur-local`, audience: 'spur-api' }),
-      repo: createIdentityRepository(app.db),
-      clock,
-    }),
-    clock,
-    production: false,
-    blobs,
-    auditWriter: dbAuditWriter(createAuditRepository(app.db)),
-    sources: realSources({
-      db: app.db,
-      tracking: createMemoryTrackingStore({ clock }),
-      blobs,
-      snapshots,
-      clock,
-    }),
-    logger: captureLogger(),
-    ready: async () => true,
-  });
 });
 afterAll(async () => {
-  await app?.close();
-  await owner?.close();
+  await ctx?.close();
 });
-
-const tokens = new Map<string, string>();
-async function tokenFor(username: string): Promise<string> {
-  const cached = tokens.get(username);
-  if (cached) return cached;
-  const response = await fetch(`${env.oidc}/spur-local/token`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'password',
-      username,
-      password: 'any',
-      client_id: 'spur-web',
-      client_secret: 'any',
-      scope: 'openid',
-    }),
-  });
-  const token = ((await response.json()) as { access_token: string }).access_token;
-  tokens.set(username, token);
-  return token;
-}
-type Role = 'admin' | 'developer' | 'operator' | 'viewer';
-const as = async (role: Role, tenant = 'acme') => ({
-  authorization: `Bearer ${await tokenFor(`${role}@spur.local`)}`,
-  'x-spur-tenant': tenant,
-});
-const codes = (body: { errors?: { extensions: { code: string } }[] }) =>
-  body.errors?.map((e) => e.extensions.code);
-
-const rows = (tenantId: string, query: ReturnType<typeof sql>) =>
-  withTenant(owner.db, tenantId, async (tx) => (await tx.execute(query)).rows);
-const snapshotVersion = async (tenantId: string) =>
-  Number(
-    (await rows(tenantId, sql`select coalesce(max(version), 0) as v from config_snapshot`))[0]?.v,
-  );
-const auditCount = async (tenantId: string, action: string, entityId: string) =>
-  Number(
-    (
-      await rows(
-        tenantId,
-        sql`select count(*) as n from audit_event where action = ${action} and entity_id = ${entityId}`,
-      )
-    )[0]?.n,
-  );
-const lastAudit = async (tenantId: string, action: string, entityId: string) =>
-  (
-    await rows(
-      tenantId,
-      sql`select before, after, actor_id from audit_event where action = ${action} and entity_id = ${entityId} order by at desc limit 1`,
-    )
-  )[0] as {
-    before: Record<string, unknown> | null;
-    after: Record<string, unknown>;
-    actor_id: string;
-  };
-
-/** Stages bytes as `createUpload` would (Q-073) and returns the key. */
-async function stage(
-  tenantId: string,
-  purpose: string,
-  bytes: Uint8Array | string,
-): Promise<string> {
-  const id = randomUUID();
-  const key = `t/${tenantId}/uploads/${purpose}/${id}`;
-  const body = typeof bytes === 'string' ? new TextEncoder().encode(bytes) : bytes;
-  await blobs.put(key, body, { tenantId, artifactId: id, contentType: 'application/octet-stream' });
-  return key;
-}
 
 const GRAMMAR_FIELDS = 'id editype messageType version status shared checksum title extends { id }';
 const SAVE = `mutation ($input: GrammarInput!) {
@@ -445,7 +291,7 @@ describe('Q-245 a draft is never stranded by a later version', () => {
     // The owner loads newer shared packs of the same message type (Q-004).
     const sharedPack = async (version: number) => {
       const [pack] = await rows(T.acme, sql`select body from grammar where id = ${shared.json}`);
-      await owner.db.insert(grammar).values({
+      await ctx.owner.db.insert(grammar).values({
         id: randomUUID(),
         tenantId: null,
         editype: 'json',
@@ -489,7 +335,7 @@ describe('Q-245 a draft is never stranded by a later version', () => {
 describe('AC4 REQ-GRM-004 parseSample', () => {
   for (const e of EDITYPES) {
     it(`REQ-GRM-004 parseSample on a valid ${e.editype} sample returns ok, the document count and a tree`, async () => {
-      const key = await stage(T.acme, 'sample', read(fixtures, e.valid));
+      const key = await stage(T.acme, 'sample', readFixture(e.valid));
       const r = await gql(yoga, PARSE, await as('developer'), {
         grammarId: shared[e.editype],
         uploadKey: key,
@@ -503,7 +349,7 @@ describe('AC4 REQ-GRM-004 parseSample', () => {
     });
 
     it(`REQ-GRM-004 parseSample on an invalid ${e.editype} sample returns issues with their location`, async () => {
-      const key = await stage(T.acme, 'sample', read(fixtures, e.invalid));
+      const key = await stage(T.acme, 'sample', readFixture(e.invalid));
       const r = await gql(yoga, PARSE, await as('developer'), {
         grammarId: shared[e.editype],
         uploadKey: key,
@@ -562,7 +408,7 @@ describe('AC4 REQ-GRM-004 parseSample', () => {
       extendsId: shared.json,
       body: overlayBody('overlay'),
     });
-    const key = await stage(T.acme, 'sample', read(fixtures, 'json/order-canonical/input.json'));
+    const key = await stage(T.acme, 'sample', readFixture('json/order-canonical/input.json'));
     const r = await gql(yoga, PARSE, await as('developer'), {
       grammarId: draft.grammar.id,
       uploadKey: key,
@@ -806,11 +652,7 @@ describe('AC12 REQ-SEC-001 cross-tenant', () => {
 
   it("REQ-SEC-001 tenant A cannot use an upload key under tenant B's prefix", async () => {
     const dev = await as('developer');
-    const sample = await stage(
-      T.globex,
-      'sample',
-      read(fixtures, 'json/order-canonical/input.json'),
-    );
+    const sample = await stage(T.globex, 'sample', readFixture('json/order-canonical/input.json'));
     const parse = await gql(yoga, PARSE, dev, { grammarId: shared.json, uploadKey: sample });
     expect(codes(parse.body)).toEqual(['BAD_USER_INPUT']);
     const list = (await gql(yoga, `{ codeLists { id } }`, dev)).body.data.codeLists[0].id;
