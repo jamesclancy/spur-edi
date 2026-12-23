@@ -102,11 +102,10 @@ export function x12EnvelopeRecords(): Record<X12EnvelopeSegment, RecordDef> {
     ST: {
       title: 'Transaction set header',
       fields: [
-        // SPEC-Q-214: the sample's ST01 documentation names its invented demo set id ZZ1.
+        // CR-028: generic, since the set id itself lives in syntax.transactionSetId.
         {
           ...text('ST01', 'Transaction set id', 'ID', 3, 3),
-          example: 'ZZ1',
-          notes: 'ZZ1 is the invented id of the demo set.',
+          notes: 'The transaction set id; see `syntax.transactionSetId`.',
         },
         { ...text('ST02', 'Transaction set control number', 'AN', 4, 9), example: '0001' },
       ],

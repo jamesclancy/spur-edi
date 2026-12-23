@@ -50,6 +50,8 @@ describe('grammar.v1.json', () => {
         'recordId',
         'root',
         'namespaces',
+        'transactionSetId',
+        'x12Version',
       ].sort(),
     );
     const props = syntax.properties as Record<string, Json>;

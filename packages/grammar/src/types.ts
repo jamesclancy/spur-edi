@@ -76,7 +76,14 @@ export interface Syntax {
   root?: string;
   /** XML: namespace URI by prefix. */
   namespaces?: Record<string, string>;
+  /** X12: the ST01 value of this grammar's transaction set (CR-028). */
+  transactionSetId?: string;
+  /** X12: the version this grammar describes, GS08 / ST03 family (CR-028). */
+  x12Version?: X12Version;
 }
+
+/** X12 versions a grammar may name in `syntax.x12Version` (CR-028). */
+export type X12Version = '00401' | '00501';
 
 export interface Envelope {
   kind: EnvelopeKind;
