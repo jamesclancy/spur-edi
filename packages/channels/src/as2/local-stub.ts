@@ -228,6 +228,8 @@ const localdirSettings = (folder: string, s: As2InboundSettings): LocaldirInboun
   moveTo: s.moveTo,
   maxFilesPerPoll: s.maxFilesPerPoll,
   maxConcurrency: s.maxConcurrency,
+  duplicatePolicy: s.duplicatePolicy,
+  duplicateWindowDays: s.duplicateWindowDays,
 });
 
 /** `<stubRoot>/inbox/<channelId>`, the stub's stand-in for the channel's inbox prefix. */
