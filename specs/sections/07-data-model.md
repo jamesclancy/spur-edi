@@ -45,11 +45,11 @@ One table per environment, on-demand capacity, point-in-time recovery, TTL attri
 
 | Item | PK | SK | Main attributes | Expires |
 | --- | --- | --- | --- | --- |
-| Artifact | `T#<t>#A#<artifactId>` | `META` | kind, direction, stage, status, editype, messageType, partners, businessRef, controlRef, test, filename, blob ref (key, offset, length), tree ref, runId, routeId, channelId, parentIds, mappingVersionId, attempt, leaseUntil, error, ackState, ackDueAt, version, timestamps | Metadata retention |
+| Artifact | `T#<t>#A#<artifactId>` | `META` | kind, direction, stage, status, editype, messageType, partners, businessRef, controlRef, test, filename, blob ref (key, offset, length), tree ref, runId, routeId, channelId, parentIds, mappingVersionId, attempt, leaseUntil, error, counted (only when false, CR-031), ackState, ackDueAt, version, timestamps | Metadata retention |
 | Child link | `T#<t>#A#<parentId>` | `C#<childId>` | child kind, stage, status | With parent |
 | Event | `T#<t>#A#<artifactId>` | `E#<isoTime>#<seq>` | level, code, message, data (state changes and errors only) | 90 days |
-| Run | `T#<t>#R#<runId>` | `META` | trigger, routeId, status, start and end | Metadata retention |
-| Run counter shard | `T#<t>#R#<runId>` | `N#<00..15>` | pending, ok, error (atomic `ADD`) | Metadata retention |
+| Run | `T#<t>#R#<runId>` | `META` | trigger, routeId, status, open (while roots may still be added), start and end | Metadata retention |
+| Run counter shard | `T#<t>#R#<runId>` | `N#<00..15>` | pending, ok, error (applied in the same transaction as the artifact write each describes, CR-031) | Metadata retention |
 | Merge batch | `T#<t>#MB#<mergeKey>` | `B#<batchId>` | status, flushAt, memberCount | 30 days |
 | Merge member | `T#<t>#MB#<mergeKey>` | `M#<batchId>#<artifactId>` | ref to the serialized document | 30 days |
 | Counter | `T#<t>#CTR#<key>` | `META` | value (atomic `ADD`) | Never |
@@ -84,8 +84,8 @@ Streams feed Amazon Data Firehose, which writes Apache Iceberg tables `artifacts
 - REQ-DB-006 Secrets never appear in any store. `channel.secret_ref` points to the SecretStore.
 - REQ-DB-007 Migrations are forward-only: drizzle-kit output plus hand-written SQL for RLS and roles. Re-running is a no-op. There are no down migrations; a bad release is fixed forward.
 - REQ-TRK-001 Only `packages/tracking` builds keys. Every tenant item’s partition key starts with `T#<tenantId>#`. System sweep indexes (GSI2, GSI3) carry `tenantId` as an attribute.
-- REQ-TRK-002 Write budget: at most 12 write units per document on the happy path, all stages included. An integration test counts writes per scenario and fails above budget.
-- REQ-TRK-003 Any key that can exceed 500 updates a second is sharded. Run counters use 16 shards summed on read.
+- REQ-TRK-002 Write budget: on the happy path, all stages included, at most 15 write units per document in a file of 500 documents and 28 for a single-document file. Each control number allocated adds 2 (CR-031). An integration test counts writes per scenario and fails above budget.
+- REQ-TRK-003 Any key that can exceed 500 updates a second is sharded. Run counters use 16 shards summed on read. Counts are exact: the store applies each one in the same conditional transaction as the write it describes, and only a snapshot of all 16 shards proves that a run has no pending work (CR-031).
 - REQ-TRK-004 Items stay under 100 KB. Trees and error details over 4 KB go to S3 with a pointer.
 - REQ-TRK-005 `artifact(id)` and `trace` read DynamoDB; lists, search and stats read OpenSearch.
 - REQ-SRCH-001 Index lag p99 under 5 seconds at design load. Alarm when the Streams iterator age passes 60 seconds.
