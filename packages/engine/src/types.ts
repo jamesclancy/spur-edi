@@ -1,3 +1,4 @@
+import type { ChannelRegistry } from '@spur/channels';
 import type { JobChunk, JobMessage, Stage } from '@spur/domain';
 import type {
   AdapterSet,
@@ -20,11 +21,15 @@ import type { TraceContext } from './trace.ts';
 /** The ports the framework uses. A stage that needs another port widens this list. */
 export type EngineAdapters = Pick<
   AdapterSet,
-  'blobs' | 'queue' | 'tracking' | 'configSnapshots' | 'clock'
+  'blobs' | 'queue' | 'tracking' | 'configSnapshots' | 'secrets' | 'clock'
 >;
 
 export interface EngineDeps {
   adapters: EngineAdapters;
+  /** Channel types the worker registered at start-up. */
+  channels: ChannelRegistry;
+  /** The tenant's `defaultAckSlaMinutes`, which the config snapshot lacks. SPEC-Q-263 */
+  tenantAckSlaMinutes?: (tenantId: string) => Promise<number | undefined>;
   log: LogSink;
   /** Receives one EMF JSON line per metric; stdout in Lambda, an array in tests. */
   metrics: MetricsSink;
@@ -36,6 +41,8 @@ export interface StageContext {
   readonly artifact: Artifact;
   readonly config: CompiledConfig;
   readonly adapters: EngineAdapters;
+  readonly channels: ChannelRegistry;
+  readonly tenantAckSlaMinutes: EngineDeps['tenantAckSlaMinutes'] | undefined;
   readonly clock: Clock;
   readonly log: LogSink;
   readonly metrics: Metrics;
@@ -74,6 +81,16 @@ export interface NextJob {
   delaySeconds?: number;
 }
 
+/** Puts the leased artifact back to `queued` and sends its own job again after a delay. */
+export interface StageRequeue {
+  /** 1 to 900 seconds; long enough that the job cannot arrive before the lease is released. */
+  delaySeconds: number;
+  /** The new job's attempt number. */
+  attempt: number;
+  /** Appended before the job is sent, so the next run can read them. */
+  events?: NewArtifactEvent[];
+}
+
 /** Everything a stage body wants written; it writes nothing itself (REQ-ENG-005). */
 export interface StageOutcome {
   /** Defaults to `ok`. */
@@ -96,5 +113,5 @@ export interface StageDefinition {
   queue: QueueName;
   /** The stage the artifact is at when its job arrives; the lease requires it. */
   stage: Stage;
-  run(context: StageContext): Promise<StageOutcome>;
+  run(context: StageContext): Promise<StageOutcome | { requeue: StageRequeue }>;
 }
