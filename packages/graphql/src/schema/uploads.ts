@@ -1,9 +1,14 @@
 import type { Role } from '@spur/domain';
 import { z } from 'zod';
 import { builder } from '../builder.ts';
-import { createStagedUpload, UPLOAD_PURPOSES } from '../uploads.ts';
-import { failed, mustGet, type UserErrorShape, vocabEnum } from './common.ts';
-import { RunPayload, startRun } from './runs.ts';
+import {
+  checkedUploadKey,
+  createStagedUpload,
+  NOT_AN_UPLOAD_KEY,
+  UPLOAD_PURPOSES,
+} from '../uploads.ts';
+import { failed, vocabEnum } from './common.ts';
+import { RunPayload } from './runs.ts';
 
 const UploadPurposeEnum = vocabEnum('UploadPurpose', UPLOAD_PURPOSES);
 
@@ -51,20 +56,14 @@ builder.mutationFields((t) => ({
     type: RunPayload,
     args: { channelId: t.arg.id({ required: true }), uploadKey: t.arg.string({ required: true }) },
     resolve: (_, { channelId, uploadKey }, ctx) => {
-      const channel = mustGet(ctx.data.channels, channelId, 'Channel');
-      const errors: UserErrorShape[] = [];
-      if (channel.direction !== 'in') {
-        errors.push({
-          field: ['channelId'],
-          code: 'CONFIG_INVALID',
-          message: 'Not an inbound channel',
-        });
+      // REQ-SEC-001: only a staged inbound upload of the caller's tenant (SPEC-Q-138).
+      const key = checkedUploadKey(ctx, uploadKey, 'inbound');
+      if (key === null) {
+        return failed('run', [
+          { field: ['uploadKey'], code: 'FIELD_INVALID', message: NOT_AN_UPLOAD_KEY },
+        ]);
       }
-      if (uploadKey.trim() === '') {
-        errors.push({ field: ['uploadKey'], code: 'CONFIG_INVALID', message: 'Must not be empty' });
-      }
-      if (errors.length > 0) return failed('run', errors);
-      return startRun(ctx, 'manual', null, 1);
+      return ctx.sources.actions.submitInbound(channelId, key);
     },
   }),
 }));

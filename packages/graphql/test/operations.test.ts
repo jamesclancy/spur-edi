@@ -7,6 +7,7 @@ import { run } from './helpers.ts';
 
 const operations = mockOperations(schema);
 const BUNDLE_KEY = `t/${I.tenant[0]}/uploads/config_bundle/01940000-0000-7000-8000-00000000c0de`;
+const INBOUND_KEY = `t/${I.tenant[0]}/uploads/inbound/01940000-0000-7000-8000-00000000c0e1`;
 const queries = operations.filter((o) => o.kind === 'query');
 const mutations = operations.filter((o) => o.kind === 'mutation');
 const RUN_MUTATIONS = [
@@ -178,7 +179,8 @@ describe('validation problems are UserErrors (REQ-API-004)', () => {
         exportConfig(scope: {}) { bundle { id } errors { field } }
         inviteUser(email: "not-an-email", role: VIEWER) { membership { role } errors { field } }
         createApiKey(name: "", scopes: []) { apiKey { id } errors { field } }
-        submitInbound(channelId: "${I.channel[2]}", uploadKey: "") { run { id } errors { field } }
+        submitInbound(channelId: "${I.channel[2]}", uploadKey: "${INBOUND_KEY}") { run { id } errors { field } }
+        badKey: submitInbound(channelId: "${I.channel[1]}", uploadKey: "") { run { id } errors { field code } }
         importCodeListCsv(codeListId: "${I.codeList[0]}", uploadKey: "", mode: REPLACE) { errors { field } }
       }`,
       { key: `ctl:edifact:unb:${I.partner[1]}` },
@@ -194,7 +196,11 @@ describe('validation problems are UserErrors (REQ-API-004)', () => {
     expect(d?.exportConfig.errors).toEqual([{ field: ['scope'] }]);
     expect(d?.inviteUser.errors).toEqual([{ field: ['email'] }]);
     expect(d?.createApiKey.errors).toEqual([{ field: ['name'] }, { field: ['scopes'] }]);
-    expect(d?.submitInbound.errors).toEqual([{ field: ['channelId'] }, { field: ['uploadKey'] }]);
+    expect(d?.submitInbound.errors).toEqual([{ field: ['channelId'] }]);
+    expect(d?.badKey).toEqual({
+      run: null,
+      errors: [{ field: ['uploadKey'], code: 'FIELD_INVALID' }],
+    });
     expect(d?.importCodeListCsv.errors).toEqual([{ field: ['uploadKey'] }]);
   });
 

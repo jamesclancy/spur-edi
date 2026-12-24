@@ -497,6 +497,47 @@ export interface RunsSource {
   downloadUrl(artifactId: string, ttlSeconds: number): Promise<string | null>;
 }
 
+/** A run action's outcome: the run it started, or null, and user errors (REQ-API-004). */
+export interface RunActionResult {
+  run: RunRec | null;
+  errors: UserErrorShape[];
+}
+
+/** Why `discardArtifacts` leaves an artifact in another status (section 8 status table). */
+export const DISCARD_REFUSED = 'Only a queued artifact or one in error can be discarded';
+
+/** Code of the event a discard appends, whose data carries the reason. */
+export const DISCARDED_EVENT_CODE = 'DISCARDED';
+
+/** `discardArtifacts`: how many moved, which, and a user error per id that did not. */
+export interface DiscardResult {
+  affected: number;
+  /** In list order. */
+  discardedIds: string[];
+  errors: UserErrorShape[];
+}
+
+/**
+ * Operator actions on runs and artifacts (WP-504b, section 8 "Run modes"). Each returns at once,
+ * while the work is still queued (REQ-API-009). A problem with one id of a bulk action is a user
+ * error with `field: ["ids", "<index>"]`, and the other ids still proceed (REQ-API-004). The
+ * tenant and the actor come from the principal only (REQ-SEC-001). The resolver audits.
+ */
+export interface ActionsSource {
+  /** A manual run of the route's inbound channels. */
+  runRoute(routeId: string): Promise<RunActionResult>;
+  /** A manual run for one uploaded file; the key was checked with `resolveUploadKey`. */
+  submitInbound(channelId: string, uploadKey: string): Promise<RunActionResult>;
+  /** `error` artifacts back to `queued` at their failed stage. */
+  retryArtifacts(ids: readonly string[]): Promise<RunActionResult>;
+  /** Received files restart at parse; their old descendants become `superseded`. */
+  reprocessArtifacts(ids: readonly string[]): Promise<RunActionResult>;
+  /** Sent files go out again, through `channelId` when given. */
+  resendArtifacts(ids: readonly string[], channelId: string | null): Promise<RunActionResult>;
+  /** `queued` and `error` artifacts to `discarded`, each with an event carrying the reason. */
+  discardArtifacts(ids: readonly string[], reason: string): Promise<DiscardResult>;
+}
+
 /** `stats(from, to, bucket)` input. */
 export interface StatsArgs {
   from: string;
@@ -678,6 +719,7 @@ export interface Sources {
   codeLists: CodeListsSource;
   counters: CountersSource;
   runs: RunsSource;
+  actions: ActionsSource;
   stats: StatsSource;
   admin: AdminSource;
   bundles: BundlesSource;
