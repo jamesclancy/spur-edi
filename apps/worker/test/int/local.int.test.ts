@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Artifact, JobQueue } from '@spur/ports';
 import { describe, expect, inject, it, onTestFinished } from 'vitest';
+// The containers' endpoints, provided by its global setup (vitest.int.config.ts).
+import type {} from '../../../../packages/adapters-aws/test/global-setup.ts';
 import { buildLocalRuntime, demoConfig } from '../../src/local/index.ts';
 import {
   type DemoSetup,
