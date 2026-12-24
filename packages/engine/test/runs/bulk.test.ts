@@ -566,7 +566,7 @@ describe('retry', () => {
     });
   });
 
-  it('section 8 a document for a merging leg is not lost before WP-306b', async () => {
+  it('section 8 WP-306b a retried document of a per-run leg is merged when the retry run ends', async () => {
     const world = await flowWorld();
     await routesWith(world, { outbound: [] });
     const file = await pushAndWork(world, SMALL);
@@ -574,10 +574,10 @@ describe('retry', () => {
     await routesWith(world, { outbound: [outLeg({ mergePolicy: { kind: 'per-run' } })] });
     await retry(world, failed.id);
     await work(world);
-    expect(await artifact(world, failed.id)).toMatchObject({
-      status: 'error',
-      error: { code: 'CONFIG_INVALID' },
-    });
+    expect(await artifact(world, failed.id)).toMatchObject({ status: 'ok', stage: 'translated' });
+    const sent = Object.values(await filesIn(world.folders.out));
+    expect(sent).toHaveLength(1);
+    expect(JSON.parse(sent[0] ?? '')).toHaveLength(1);
   });
 
   it('section 8 a failed delivery is retried at deliver', async () => {

@@ -1,7 +1,7 @@
 import { childId, isSpurError, SpurError } from '@spur/domain';
 import {
   createCodecRegistry,
-  type EdifactInterchangeHeader,
+  type Node,
   serializeDocument,
   type WriteResult,
 } from '@spur/edi-core';
@@ -18,8 +18,10 @@ import type {
   ParsedDocument,
   ProcessContext,
   ProcessStep,
+  RecordRef,
   StepOutcome,
 } from '../parse/stage.ts';
+import type { MergeWrite } from '../types.ts';
 import { selectOutboundLeg } from './leg.ts';
 import {
   allocateNumbers,
@@ -28,24 +30,23 @@ import {
   STANDARD_LEVELS,
   TRIAL_NUMBERS,
 } from './numbers.ts';
+import { PasswordCache } from './passwords.ts';
 import { envelopeSettings } from './profile.ts';
 import { writeEdifact, writeTa1, writeX12 } from './write.ts';
 
 const codecs = createCodecRegistry();
 
-/** Field of a SecretStore entry that holds a password. SPEC-Q-274: point 4. */
-const PASSWORD_FIELD = 'password';
-
 /**
- * Envelope (REQ-ENG-040..047) for merge policy `none`: writes each outbound document as a file of its
- * own, in an interchange for EDI, and sends its deliver job. Documents of a leg that merges stay at
- * their stage for WP-306b.
+ * Envelope (REQ-ENG-040..047). For merge policy `none` it writes each outbound document as a file of
+ * its own, in an interchange for EDI, and sends its deliver job. For `per-run` and `window` it stores
+ * the serialized document as an `output` record of the chunk object, and the commit adds it to its
+ * merge batch (WP-306b); the flush job writes the file.
  */
 export function createEnvelopeStep(): ProcessStep {
   return (context) => new EnvelopeStep(context);
 }
 
-type Settle = () => StepOutcome;
+type Settle = (ref: RecordRef) => StepOutcome;
 
 /** How to write one document, before it has its numbers. */
 interface Envelope {
@@ -61,11 +62,11 @@ interface Envelope {
 
 class EnvelopeStep implements DocumentStep {
   readonly #context: ProcessContext;
-  /** By reference. They stay in memory for one job and are never logged (Q-199). */
-  readonly #passwords = new Map<string, Promise<string>>();
+  readonly #passwords: PasswordCache;
 
   constructor(context: ProcessContext) {
     this.#context = context;
+    this.#passwords = new PasswordCache(context.stage.adapters.secrets);
   }
 
   run({ inbound: { route } }: ParsedDocument, outbound: OutboundDocument[]): Promise<Settle> {
@@ -75,12 +76,13 @@ class EnvelopeStep implements DocumentStep {
   async send(route: CompiledRoute, outbound: readonly OutboundDocument[]): Promise<Settle> {
     const settles: Settle[] = [];
     for (const doc of outbound) settles.push(await this.#document(route, doc));
-    return () => {
-      const outcomes = settles.map((settle) => settle());
+    return (ref) => {
+      const outcomes = settles.map((settle) => settle(ref));
       return {
         payloads: outcomes.flatMap((o) => o.payloads ?? []),
         children: outcomes.flatMap((o) => o.children ?? []),
         childResults: outcomes.flatMap((o) => o.childResults ?? []),
+        merges: outcomes.flatMap((o) => o.merges ?? []),
         jobs: outcomes.flatMap((o) => o.jobs ?? []),
         finished: outcomes.flatMap((o) => o.finished ?? []),
       };
@@ -105,9 +107,10 @@ class EnvelopeStep implements DocumentStep {
         },
       }));
     }
-    if (leg.mergePolicy.kind !== 'none') return () => ({});
     try {
-      return await this.#file(doc, leg);
+      // A TA1 answers one interchange and is never merged. SPEC-Q-282: point 3.
+      const merges = leg.mergePolicy.kind !== 'none' && doc.grammar !== TA1_GRAMMAR;
+      return await (merges ? this.#merge(doc, leg) : this.#file(doc, leg));
     } catch (cause) {
       const error = isSpurError(cause)
         ? cause
@@ -182,6 +185,48 @@ class EnvelopeStep implements DocumentStep {
     });
   }
 
+  /** Serializes the document for its merge batch; the flush job numbers and wraps it. */
+  async #merge(doc: OutboundDocument, leg: CompiledOutboundLeg): Promise<Settle> {
+    const { cdx, issues } = this.#context;
+    const { artifact } = doc;
+    const { editype } = doc.grammar.grammar;
+    const policy = leg.mergePolicy;
+    if (policy.kind === 'none') throw new SpurError('INTERNAL', 'The leg does not merge');
+    if (!isEdi(editype) && editype !== 'json') {
+      // SPEC-Q-282: point 2. Only JSON has a form for several documents in one file (Q-249).
+      throw new SpurError('CONFIG_INVALID', 'Documents of this editype cannot be merged', {
+        details: { editype, legId: leg.id },
+      });
+    }
+    const envelope = await this.#envelope(doc, leg);
+    // The same check as for a file of its own, so that a rejected document never joins a batch.
+    const written = envelope.write(TRIAL_NUMBERS);
+    const rejected = issueError(written.issues);
+    if (rejected !== undefined) {
+      const error = { ...rejected.error, code: 'SERIALIZE_INVALID' as const };
+      return fail(artifact, issues.add(artifact.id, { ...rejected, error }));
+    }
+    // EDI keeps the tree: the flush writes every document into one interchange with its numbers.
+    const body: MergedRecord = isEdi(editype)
+      ? { tree: doc.tree }
+      : { base64: Buffer.from(written.bytes).toString('base64') };
+    const record = cdx.append('output', artifact.id, body);
+    const { messageType, toPartnerId, fromPartnerId, routeId } = artifact;
+    const merge: Omit<MergeWrite, 'ref'> = {
+      documentId: artifact.id,
+      leg: { id: leg.id, channelId: leg.channelId, mergePolicy: policy },
+      file: {
+        editype,
+        test: envelope.test,
+        ...(messageType === undefined ? {} : { messageType }),
+        ...(toPartnerId === undefined ? {} : { toPartnerId }),
+        ...(fromPartnerId === undefined ? {} : { fromPartnerId }),
+        ...(routeId === undefined ? {} : { routeId }),
+      },
+    };
+    return (ref) => ({ merges: [{ ...merge, ref: ref(record) }], finished: [artifact.id] });
+  }
+
   async #envelope(doc: OutboundDocument, leg: CompiledOutboundLeg): Promise<Envelope> {
     const { stage, file } = this.#context;
     const { toPartnerId, test = false } = doc.artifact;
@@ -208,15 +253,7 @@ class EnvelopeStep implements DocumentStep {
       }
       return { numbered, test, write: (n) => writeX12(doc, settings, n, { test, at }) };
     }
-    const passwords: NonNullable<EdifactInterchangeHeader['passwords']> = {};
-    const { recipientReferenceRef, groups } = settings;
-    if (recipientReferenceRef !== undefined) {
-      passwords.recipient = await this.#password(recipientReferenceRef, 'recipientReferenceRef');
-    }
-    if (groups?.applicationPasswordRef !== undefined) {
-      const setting = 'groups.applicationPasswordRef';
-      passwords.application = await this.#password(groups.applicationPasswordRef, setting);
-    }
+    const passwords = await this.#passwords.edifact(settings);
     // SPEC-Q-274: point 7. A test document never goes out as production.
     const testIndicator = settings.testIndicator || test;
     const marked = { ...settings, testIndicator };
@@ -227,32 +264,10 @@ class EnvelopeStep implements DocumentStep {
         writeEdifact([{ ...doc, reference: unh }], marked, unb, { at, passwords }),
     };
   }
-
-  /** Resolves a password reference of the profile (Q-199). Errors name the setting only. */
-  async #password(ref: string, setting: string): Promise<string> {
-    let password = this.#passwords.get(ref);
-    if (password === undefined) {
-      password = this.#context.stage.adapters.secrets
-        .get(ref)
-        .then((secret) => secret[PASSWORD_FIELD] ?? '');
-      this.#passwords.set(ref, password);
-    }
-    let value = '';
-    try {
-      value = await password;
-    } catch (cause) {
-      if (!isSpurError(cause) || cause.code !== 'NOT_FOUND') throw cause;
-    }
-    if (value !== '') return value;
-    throw new SpurError(
-      'CONFIG_INVALID',
-      'A password reference of the envelope profile has no value',
-      {
-        details: { setting, field: PASSWORD_FIELD },
-      },
-    );
-  }
 }
+
+/** An `output` record of a document that waits in a merge batch. */
+type MergedRecord = { tree: Node } | { base64: string };
 
 const fail =
   ({ id, stage }: NewArtifact, error: () => ArtifactError): Settle =>
