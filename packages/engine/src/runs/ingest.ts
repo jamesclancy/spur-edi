@@ -23,7 +23,7 @@ type Verdict = 'ack' | 'fail';
 /**
  * The run of one tick. A schedule sends the same job at every tick, so the job's run id cannot be the
  * tick's. The message id is the same for every delivery of one tick's message and new for the next
- * tick, so a redelivered tick goes on in its own run (SPEC-Q-280).
+ * tick, so a redelivered tick goes on in its own run (SPEC-Q-283).
  */
 export const tickRunId = (channelId: string, messageId: string): string =>
   derivedId(`tick|${channelId}|${messageId}`);
@@ -38,7 +38,7 @@ interface Ingest {
  * The `ingest` queue handler (section 8 "Physical jobs", "Run modes" scheduled). Each job is one poll
  * of the inbound channel it names (SPEC-Q-256, decided): one run per tick, trigger `schedule`, open
  * while the poll creates its files and sealed after it (CR-031). A tick that finds no file creates no
- * run (SPEC-Q-280). A tick is skipped while another poll holds the channel lease (REQ-CH-007, Q-049).
+ * run (SPEC-Q-283). A tick is skipped while another poll holds the channel lease (REQ-CH-007, Q-049).
  *
  * `createEngineHandlers` does not serve the `ingest` queue with it yet: the worker wires it next to
  * the schedulers (WP-310, WP-602), as `{ ...createEngineHandlers(deps), ingest }`.

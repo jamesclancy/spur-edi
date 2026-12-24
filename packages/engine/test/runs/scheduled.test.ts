@@ -140,7 +140,7 @@ describe('WP-309b scheduled runs', () => {
     expect(Object.keys(await filesIn(world.folders.out))).toHaveLength(2);
   });
 
-  it('section 8 SPEC-Q-280 AC2 every tick with files is a run of its own; an empty tick writes no run', async () => {
+  it('section 8 SPEC-Q-283 AC2 every tick with files is a run of its own; an empty tick writes no run', async () => {
     const world = await scheduledWorld();
     await tick(world);
     await work(world);

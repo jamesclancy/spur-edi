@@ -31,7 +31,7 @@ const SCHEDULE_TRACEPARENT = '00-00000000000000000000000000000001-00000000000000
 /**
  * The job a channel's schedule sends at each tick: an `ingest` job naming the channel
  * (SPEC-Q-256, decided). Its `runId` only names the schedule: every tick gets a run of its own
- * (SPEC-Q-280).
+ * (SPEC-Q-283).
  */
 export function scheduleTarget(tenantId: string, channelId: string): Job {
   return {
