@@ -1,4 +1,5 @@
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { TestClock } from '@spur/adapters-local';
 import type { TrackingChangeRecord } from '@spur/search';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLocalStackAdapters } from '../src/index.ts';
@@ -74,6 +75,19 @@ describe('Q-280 createLocalStackAdapters onTrackingChange (mocked clients)', () 
       await set.tracking.createArtifact(TENANT, ARTIFACT);
       expect(inputs.some(asksOldImages)).toBe(true);
       expect(seen.flat().some((r) => r.newImage?.id === ARTIFACT.id)).toBe(true);
+    } finally {
+      await set.close();
+    }
+  });
+
+  it('REQ-CON-006 CR-037 a clock passed in is the set clock and stamps tracking writes', async () => {
+    const inputs = recordDynamoCommands();
+    const clock = new TestClock('2026-06-01T10:00:00.000Z');
+    const set = await createLocalStackAdapters({}, { clock });
+    try {
+      expect(set.clock).toBe(clock);
+      await set.tracking.createArtifact(TENANT, ARTIFACT);
+      expect(JSON.stringify(inputs)).toContain('2026-06-01T10:00:00.000Z');
     } finally {
       await set.close();
     }
