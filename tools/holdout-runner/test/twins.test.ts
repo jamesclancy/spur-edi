@@ -197,6 +197,18 @@ function sharedBehaviour(
       await driver.close();
     });
 
+    it('Q-395 a location that cannot be created fails prepare with the question wording', async () => {
+      const remote = new MemoryRemote();
+      const { driver, channel } = make(remote);
+      const denied = new Error(`Permission denied: ${channel.code} /upload ${SECRET}`);
+      remote.failures.set('mkdir', denied);
+      remote.failures.set('ensureDir', denied);
+      expect(await failure(driver.prepare(channel, { password: SECRET }))).toBe(
+        `channel ${channel.code}: the ${channel.type} twin failed to prepare the location`,
+      );
+      await driver.close();
+    });
+
     it('AC7 a failing operation names the step only and the next one reconnects', async () => {
       const remote = new MemoryRemote();
       const { driver, channel } = make(remote);

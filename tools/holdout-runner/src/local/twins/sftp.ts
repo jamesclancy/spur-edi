@@ -166,7 +166,7 @@ export function createSftpDriver(
       return remoteClaimKey('sftp', s.host, s.port, s.username, s.location);
     },
     prepare: (channel, secrets) =>
-      step(channel, secrets, 'check the location', async (client, s) => {
+      step(channel, secrets, 'prepare the location', async (client, s) => {
         // SPEC-Q-395 point 1: a missing location is created, as the localdir twin does.
         const found = await client.exists(s.location);
         if (found === false) await client.mkdir(s.location, true);

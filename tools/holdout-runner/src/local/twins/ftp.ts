@@ -182,7 +182,7 @@ export function createFtpDriver(factory: FtpTwinClientFactory = basicFtpClientFa
       return remoteClaimKey('ftp', s.host, s.port, s.username, s.location);
     },
     prepare: (channel, secrets) =>
-      step(channel, secrets, 'check the location', async (client, s) => {
+      step(channel, secrets, 'prepare the location', async (client, s) => {
         // SPEC-Q-395 point 1: ensureDir creates what is missing and enters it; go back so paths
         // keep their base.
         const home = await client.pwd();
