@@ -231,6 +231,48 @@ export async function runScenario(
   }
 }
 
+/**
+ * The gate of `exclusive: true` (CR-037 section 4): an exclusive scenario starts only when no other
+ * runs, and none starts while it runs. Once one waits, no other scenario starts before it.
+ */
+export function exclusiveGate() {
+  let running = 0;
+  let exclusiveRunning = false;
+  let exclusiveWaiting = 0;
+  let waiters: (() => void)[] = [];
+  const wait = () => new Promise<void>((resolve) => waiters.push(resolve));
+  const wake = () => {
+    const woken = waiters;
+    waiters = [];
+    for (const w of woken) w();
+  };
+  return {
+    /** Waits for its turn; resolves to the release. The checks and the count change in one tick. */
+    async enter(exclusive: boolean): Promise<() => void> {
+      if (exclusive) {
+        exclusiveWaiting++;
+        while (running > 0) await wait();
+        exclusiveWaiting--;
+        exclusiveRunning = true;
+      } else {
+        while (exclusiveRunning || exclusiveWaiting > 0) await wait();
+      }
+      running++;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        running--;
+        if (exclusive) exclusiveRunning = false;
+        wake();
+      };
+    },
+  };
+}
+
+const isExclusive = (scenario: Scenario): boolean =>
+  scenario.manifest.format === 2 && scenario.manifest.exclusive === true;
+
 /** Runs scenarios with at most `concurrency` at a time; results keep the scenarios' order. */
 export async function runScenarios(
   target: Target,
@@ -239,11 +281,18 @@ export async function runScenarios(
   options: RunOptions = {},
 ): Promise<ScenarioResult[]> {
   const results: ScenarioResult[] = new Array(scenarios.length);
+  const gate = exclusiveGate();
   let next = 0;
   const worker = async () => {
     while (next < scenarios.length) {
       const i = next++;
-      results[i] = await runScenario(target, scenarios[i] as Scenario, options);
+      const scenario = scenarios[i] as Scenario;
+      const release = await gate.enter(isExclusive(scenario));
+      try {
+        results[i] = await runScenario(target, scenario, options);
+      } finally {
+        release();
+      }
     }
   };
   await Promise.all(

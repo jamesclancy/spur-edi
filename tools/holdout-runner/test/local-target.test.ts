@@ -338,7 +338,7 @@ describe('parallel scenarios on the local target (Q-287 point 2, --concurrency)'
   it('AC6 a scenario whose setup fails after it took the twins releases them', async () => {
     const api = await fakeApi();
     let starts = 0;
-    const startWorker = api.options.startWorker;
+    const startWorker = api.options.startWorker as NonNullable<LocalTargetOptions['startWorker']>;
     api.options.startWorker = async (tenantId) => {
       if (++starts === 1) throw new Error('no queue');
       return startWorker(tenantId);
@@ -353,6 +353,121 @@ describe('parallel scenarios on the local target (Q-287 point 2, --concurrency)'
   });
 });
 
+describe('per-scenario stacks on the local target (WP-314k, CR-037 section 4)', () => {
+  /** The fake API's target with an `openStack` that records each stack's life. */
+  async function isolated(over: { failStack?: boolean } = {}) {
+    const api = await fakeApi();
+    let tenants = 0;
+    api.options.createTenant = async () => ({ tenantId: `tenant-${++tenants}`, key: 'spur_key' });
+    const startWorker = api.options.startWorker as NonNullable<LocalTargetOptions['startWorker']>;
+    const events: string[] = [];
+    const urls: string[] = [];
+    const fetchFn = api.options.fetch as NonNullable<LocalTargetOptions['fetch']>;
+    let stacks = 0;
+    const options: LocalTargetOptions = {
+      ...api.options,
+      apiUrl: undefined,
+      startWorker: undefined,
+      fetch: async (url, init) => {
+        urls.push(url);
+        return fetchFn(url === 'http://blobs/put' ? url : 'http://api/graphql', init);
+      },
+      openStack: async (token) => {
+        if (over.failStack) throw new Error('ElasticMQ down');
+        const n = ++stacks;
+        events.push(`stack ${n} ${token.replace(/-[0-9a-f]{8}$/, '')}`);
+        return {
+          apiUrl: `http://127.0.0.1:${4100 + n}/graphql`,
+          apiBase: `http://127.0.0.1:${4100 + n}`,
+          startWorker: async (tenantId) => {
+            events.push(`worker ${n} ${tenantId}`);
+            return startWorker(tenantId);
+          },
+          close: async () => void events.push(`close ${n}`),
+        };
+      },
+    };
+    return { api, options, events, urls };
+  }
+
+  it('WP-314k AC3 each scenario talks to its own API instance, and its session names that instance', async () => {
+    const t = await isolated();
+    const target = createLocalTarget(t.options);
+    const session = await target.open(setup());
+    expect(session.apiBase).toBe('http://127.0.0.1:4101');
+    expect(new Set(t.urls.filter((u) => u !== 'http://blobs/put'))).toEqual(
+      new Set(['http://127.0.0.1:4101/graphql']),
+    );
+    expect(t.events).toEqual(['stack 1 orders', 'worker 1 tenant-1']);
+    await session.close();
+    // The worker stops before the stack closes; the stack closes once.
+    expect(t.api.workers).toEqual(['start tenant-1', 'stop tenant-1']);
+    expect(t.events).toEqual(['stack 1 orders', 'worker 1 tenant-1', 'close 1']);
+    await target.close();
+    expect(t.events.filter((e) => e.startsWith('close'))).toEqual(['close 1']);
+  });
+
+  it('WP-314k AC1 an artifact read that fails is tried again before it fails the scenario', async () => {
+    const t = await isolated();
+    let calls = 0;
+    let failures = 2;
+    const base = t.options.openStack as NonNullable<LocalTargetOptions['openStack']>;
+    const target = createLocalTarget({
+      ...t.options,
+      openStack: async (token) => {
+        const stack = await base(token);
+        return {
+          ...stack,
+          startWorker: async (tenantId) => {
+            const worker = await stack.startWorker(tenantId);
+            return {
+              ...worker,
+              artifacts: async () => {
+                calls++;
+                if (failures-- > 0) throw new Error('search answered 503');
+                return worker.artifacts();
+              },
+            };
+          },
+        };
+      },
+    });
+    const session = await target.open(setup());
+    expect((await session.artifacts()).length).toBe(3);
+    expect(calls).toBe(3);
+    failures = 3;
+    await expect(session.artifacts()).rejects.toThrow('503');
+    await session.close();
+  });
+
+  it('WP-314k AC4 a failed setup closes the scenario stack, and closing the target closes stacks still open', async () => {
+    const t = await isolated();
+    t.api.options.startWorker = undefined;
+    const target = createLocalTarget({
+      ...t.options,
+      createTenant: async () => {
+        throw new Error('db down');
+      },
+    });
+    await expect(target.open(setup())).rejects.toThrow('creating the scenario tenant failed');
+    expect(t.events).toEqual(['stack 1 orders', 'close 1']);
+
+    const open = createLocalTarget(t.options);
+    await open.open(setup({ name: 'left-open' }));
+    // Ctrl-C: the runner closes the target while a session is still open.
+    await open.close();
+    expect(t.events.slice(2)).toEqual(['stack 2 left-open', 'worker 2 tenant-1', 'close 2']);
+
+    const down = await isolated({ failStack: true });
+    await expect(createLocalTarget(down.options).open(setup())).rejects.toThrow(
+      'starting the API and queues of the scenario failed',
+    );
+    expect(() => createLocalTarget({ ...down.options, openStack: undefined })).toThrow(
+      'needs openStack',
+    );
+  });
+});
+
 describe('target from the environment (format "Running")', () => {
   it('AC7 --target aws and an incomplete local environment are usage errors', async () => {
     await expect(localTargetFromEnv('aws', {})).rejects.toBeInstanceOf(UsageError);
@@ -364,7 +479,7 @@ describe('target from the environment (format "Running")', () => {
         SPUR_DATABASE_URL: 'postgres://u:p@localhost:1/db',
         SPUR_RUNTIME: 'memory',
       }),
-    ).rejects.toThrow('SPUR_RUNTIME');
+    ).rejects.toThrow('the local target needs the compose stack (pnpm stack:up) and migrations');
     const target = await localTargetFromEnv('local', {
       SPUR_DATABASE_URL: 'postgres://u:p@localhost:1/db',
       SPUR_RUNTIME: 'local',
