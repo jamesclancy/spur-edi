@@ -13,6 +13,7 @@ import DataLoader from 'dataloader';
 import type { AuditEntry } from '../audit.ts';
 import type {
   ApiKeyRec,
+  ArtifactErrorRec,
   ArtifactEventRec,
   ArtifactRec,
   AuditEventRec,
@@ -181,12 +182,38 @@ export interface RouteWrite {
   outbound: RouteOutboundWrite[];
 }
 
+/** `DryRunOutput`: one outbound file a dry run would send. */
+export interface DryRunOutputShape {
+  editype: Editype;
+  messageType: string | null;
+  toPartnerId: string | null;
+  channelId: string | null;
+  filename: string | null;
+  /** The serialized output, cut to a fixed size; null for a binary output. */
+  preview: string | null;
+}
+
+/** `DryRunResult` (section 13, WP-504c). */
+export interface DryRunResultShape {
+  ok: boolean;
+  documents: number;
+  outputs: DryRunOutputShape[];
+  issues: ValidationIssueShape[];
+  error: ArtifactErrorRec | null;
+}
+
 /** Routes with their legs (WP-502b). Each change publishes a config snapshot. */
 export interface RoutesSource {
   getRoutes(ids: readonly string[]): Promise<(RouteRec | null)[]>;
   /** Every route of the tenant, by code. */
   list(): Promise<RouteRec[]>;
   upsert(input: RouteWrite, record: RecordAudit): Promise<SourceResult<RouteRec>>;
+  /**
+   * Runs a staged sample (key already checked) through the route against the tenant's current
+   * config snapshot, writing nothing (WP-504c). A route the tenant cannot see is a user error on
+   * `routeId`, an upload that cannot be read one on `uploadKey`.
+   */
+  dryRun(routeId: string, uploadKey: string): Promise<SourceResult<DryRunResultShape>>;
 }
 
 /** `RuleFilter`; absent and null both mean "any". */
