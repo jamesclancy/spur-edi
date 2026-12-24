@@ -15,3 +15,7 @@ function outsideSandbox() {
 export function defineMapping() {
   outsideSandbox();
 }
+
+export function defineHook() {
+  outsideSandbox();
+}

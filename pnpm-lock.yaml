@@ -1214,6 +1214,9 @@ importers:
       '@microsoft/api-extractor':
         specifier: 'catalog:'
         version: 7.56.1(@types/node@24.19.5)
+      '@spur/ports':
+        specifier: workspace:*
+        version: link:../ports
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
