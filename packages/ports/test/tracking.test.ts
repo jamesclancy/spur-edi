@@ -1,5 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest';
 import type {
+  AckStateChange,
   Artifact,
   ArtifactEvent,
   ChildGroup,
@@ -114,6 +115,13 @@ describe('REQ-ARC-001 TrackingStore covers every section 7 item and index (Q-002
       0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
     >();
     expectTypeOf<Returns<'listExpiredLeases'>>().toEqualTypeOf<KeyPage<Artifact>>();
+  });
+  it('REQ-ACK-003 CR-034 updateAckState takes an acknowledgement-state change', () => {
+    expectTypeOf<Returns<'updateAckState'>>().toEqualTypeOf<Artifact>();
+    expectTypeOf<Parameters<TrackingStore['updateAckState']>[2]>().toEqualTypeOf<AckStateChange>();
+    expectTypeOf<AckStateChange['to']>().toEqualTypeOf<
+      'accepted' | 'partial' | 'rejected' | 'overdue'
+    >();
   });
   it('REQ-ENG-005 side effects commit in one call', () => {
     expectTypeOf<Parameters<TrackingStore['commitSideEffects']>[2]>().toEqualTypeOf<SideEffects>();

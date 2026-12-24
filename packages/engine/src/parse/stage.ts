@@ -92,6 +92,7 @@ export type StepOutcome = Pick<
   | 'childResults'
   | 'sideEffects'
   | 'merges'
+  | 'ackResults'
   | 'jobs'
   | 'events'
   | 'otherEvents'
@@ -445,6 +446,7 @@ export function mergeOutcomes(outcomes: readonly StepOutcome[]): StepOutcome {
     childResults: outcomes.flatMap((o) => o.childResults ?? []),
     sideEffects: outcomes.flatMap((o) => o.sideEffects ?? []),
     merges: outcomes.flatMap((o) => o.merges ?? []),
+    ackResults: outcomes.flatMap((o) => o.ackResults ?? []),
     jobs: outcomes.flatMap((o) => o.jobs ?? []),
     events: outcomes.flatMap((o) => o.events ?? []),
     otherEvents: outcomes.flatMap((o) => o.otherEvents ?? []),
