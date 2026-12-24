@@ -27,10 +27,16 @@ void allShardsListed;
 /** Items read per GSI3 page. */
 const PAGE_LIMIT = 100;
 /**
- * Lease taken back on an item whose job could not be sent, so that it stays in GSI3 and the next
- * sweep finds it again once this lease has run out.
+ * Lease the sweep takes on an expired item before it sends the item's job (WP-311b). The item
+ * stays `processing`, and so in GSI3, until its job is out; if the sweep dies first, the claim runs
+ * out and a later sweep finds the item again.
  */
-const RELEASE_BACK_SECONDS = 1;
+export const CLAIM_SECONDS = 60;
+/**
+ * Delay of a re-sent job: past the claim, so that a job sent by a sweep that died before its move
+ * finds the claim expired and takes the lease (REQ-ENG-003). Within the SQS maximum of 900.
+ */
+export const REQUEUE_DELAY_SECONDS = CLAIM_SECONDS + 1;
 
 export interface LeaseSweepDeps {
   tracking: Pick<TrackingStore, 'listExpiredLeases' | 'transitionStatus' | 'takeLease'>;
@@ -39,9 +45,9 @@ export interface LeaseSweepDeps {
 }
 
 export interface LeaseSweepResult {
-  /** Items moved back to `queued` and sent again by this sweep. */
+  /** Items whose job this sweep sent again (and then moved back to `queued`). */
   requeued: number;
-  /** Expired items another writer moved first (a second sweep, or a redelivered job). */
+  /** Expired items another writer took first (a second sweep, or a redelivered job). */
   skipped: number;
   /** Expired items at a stage no queue serves; left `processing` and logged. */
   unroutable: number;
@@ -64,13 +70,24 @@ export function queueOfStage({ kind, direction, stage }: Artifact): QueueName | 
 /**
  * The stuck-lease sweep (REQ-ENG-005, section 7 GSI3, section 8 "Lease expired (crash recovery)").
  * Pages the 16 shards for `processing` items whose lease ended before `now`, across all tenants.
- * Each one moves `processing -> queued` on its version, and one job per item goes out at its stage,
- * in batches of at most 10 (REQ-ENG-009). The job takes its run from the artifact (CR-031); a chunk
- * artifact gets its chunk back (Q-259).
+ * Each one is claimed, its job sent, and then moved back to `queued`; one job per item goes out at
+ * its stage, in batches of at most 10 (REQ-ENG-009). The job takes its run from the artifact
+ * (CR-031); a chunk artifact gets its chunk back (Q-259).
  *
- * The move is conditional on the version read, so of two overlapping sweeps only one re-sends an
- * item, and a redelivered job that took the lease meanwhile wins. A crash between a send and its
- * parent's flip leaves the parent here, so this sweep also repairs lost sends (Q-257).
+ * Claim first, send second, move last (WP-311b, Q-286 point 2), so that wherever the sweep dies no
+ * item is outside GSI3 without a job:
+ * - The claim is `takeLease` for `CLAIM_SECONDS`: the item stays `processing` and in GSI3. Of two
+ *   overlapping sweeps only one claim succeeds, and a redelivered job that took the lease first
+ *   makes the claim fail. A sweep that dies before its send leaves the claim to run out, and the
+ *   next sweep finds the item.
+ * - The job goes out with a delay of `REQUEUE_DELAY_SECONDS`, past the claim. A sweep that dies
+ *   after the send and before the move leaves the item `processing`; the job arrives after the claim
+ *   has expired and takes the lease under REQ-ENG-003's expired-lease rule.
+ * - The move `processing -> queued` is on the claim's version, so a writer that moved the item
+ *   first wins and the item is left to it.
+ * The delay adds at most `REQUEUE_DELAY_SECONDS` to crash recovery, against a 15-minute sweep.
+ * A crash between a send and its parent's flip leaves the parent here, so this sweep also repairs
+ * lost sends (Q-257).
  */
 export async function sweepExpiredLeases(
   deps: LeaseSweepDeps,
@@ -86,7 +103,8 @@ export async function sweepExpiredLeases(
         ...(cursor === undefined ? {} : { cursor }),
       });
       const failures = await sweepPage(deps, page.items, result);
-      // The page's moved items have all been sent or leased again; stop at the first bad page.
+      // The page's claimed items have all been sent or still hold their claim; stop at the first
+      // bad page.
       if (failures.length > 0) throw failures[0];
       cursor = page.cursor;
     } while (cursor !== undefined);
@@ -96,10 +114,10 @@ export async function sweepExpiredLeases(
 }
 
 /**
- * Moves and sends one page. A failure never stops the page half-way, so that no item is left
- * `queued` without a job: an item whose move fails is still `processing` and is skipped (the next
- * sweep finds it); every queue is tried, and the items of a queue whose send fails take a short
- * lease again. The errors are returned for the caller to throw once the page is done.
+ * Claims, sends and moves one page. A failure never stops the page half-way: an item whose claim
+ * fails is skipped (still in GSI3 if it is still `processing`); every queue is tried, and the items
+ * of a queue whose send fails keep their claim, so the next sweep finds them once it has run out.
+ * The errors are returned for the caller to throw once the page is done.
  */
 async function sweepPage(
   deps: LeaseSweepDeps,
@@ -107,7 +125,7 @@ async function sweepPage(
   result: LeaseSweepResult,
 ): Promise<unknown[]> {
   const failures: unknown[] = [];
-  const byQueue = new Map<QueueName, Requeued[]>();
+  const byQueue = new Map<QueueName, Claimed[]>();
   for (const item of items) {
     const queue = queueOfStage(item);
     if (queue === undefined) {
@@ -119,9 +137,9 @@ async function sweepPage(
       });
       continue;
     }
-    let requeued: Requeued | null;
+    let claimed: Claimed | null;
     try {
-      requeued = await requeue(deps, item);
+      claimed = await claim(deps, item);
     } catch (error) {
       failures.push(error);
       deps.log?.error('housekeeping.lease_requeue_failed', {
@@ -131,69 +149,67 @@ async function sweepPage(
       });
       continue;
     }
-    if (requeued === null) {
+    if (claimed === null) {
       result.skipped += 1;
       continue;
     }
-    byQueue.set(queue, [...(byQueue.get(queue) ?? []), requeued]);
+    byQueue.set(queue, [...(byQueue.get(queue) ?? []), claimed]);
   }
-  for (const [queue, queued] of byQueue) {
-    const sent = await send(deps, queue, queued);
+  for (const [queue, claimed] of byQueue) {
+    const sent = await send(deps, queue, claimed);
     result.requeued += sent.count;
     if (sent.failure !== undefined) failures.push(sent.failure.error);
   }
   return failures;
 }
 
-interface Requeued {
+interface Claimed {
+  /** The item as the claim left it: `processing`, leased for `CLAIM_SECONDS`. */
   artifact: Artifact;
   job: Job;
 }
 
-/** Moves one expired item back to `queued`; null when another writer moved it first. */
-async function requeue(deps: LeaseSweepDeps, item: Artifact): Promise<Requeued | null> {
-  const { tenantId, id, version } = item;
-  let queued: Artifact;
-  try {
-    queued = await deps.tracking.transitionStatus(tenantId, id, {
-      from: 'processing',
-      to: 'queued',
-      expectVersion: version,
-    });
-  } catch (error) {
-    if (isSpurError(error) && (error.code === 'CONFLICT' || error.code === 'ILLEGAL_TRANSITION')) {
-      return null;
-    }
-    throw error;
-  }
+/**
+ * Claims one expired item; null when another writer got there first. The claim succeeds only on an
+ * expired lease or a `queued` item, and bumps the version by one. Any other version than the one read
+ * plus one means another writer touched the item since the page was read (a second sweep that
+ * already sent and moved it, or a job that queued it again), so a job may be on its way: the item
+ * is skipped and keeps the claim, which stays in GSI3, so that if no job comes, the next sweep finds
+ * it. Moving it back to `queued` instead could leave it outside GSI3 with no job.
+ */
+async function claim(deps: LeaseSweepDeps, item: Artifact): Promise<Claimed | null> {
+  const { tenantId, id, stage, version } = item;
+  const claimed = await deps.tracking.takeLease(tenantId, id, { stage }, CLAIM_SECONDS);
+  if (claimed === null || claimed.version !== version + 1) return null;
   const traceparent = newTraceparent();
-  const job: Job = chunkJobFor(queued, traceparent) ?? {
+  const job: Job = chunkJobFor(claimed, traceparent) ?? {
     tenantId,
     artifactId: id,
-    stage: queued.stage,
+    stage: claimed.stage,
     attempt: 0,
-    runId: queued.runId,
+    runId: claimed.runId,
     traceparent,
   };
-  return { artifact: queued, job };
+  return { artifact: claimed, job };
 }
 
 interface SendResult {
   /** Jobs that went out. */
   count: number;
-  /** Set when a batch failed; its items and the later ones took a short lease again. */
+  /** Set when a batch failed; its items and the later ones kept their claim. */
   failure?: { error: unknown };
 }
 
 /**
- * Sends the jobs of one queue in batches of at most 10. If a batch fails, its items and the later
- * ones take a short lease again, which puts them back in GSI3 for the next sweep, and the error is
- * returned. A crash of the sweep itself between the move and the send is not repaired (SPEC-Q-286).
+ * Sends the jobs of one queue in batches of at most 10, delayed past the claim, and moves each sent
+ * batch's items back to `queued`. If a batch fails, its items and the later ones are not moved: they
+ * keep their claim, stay in GSI3 and the next sweep finds them once it has run out. The error is
+ * returned.
  */
 async function send(
   deps: LeaseSweepDeps,
   queue: QueueName,
-  items: readonly Requeued[],
+  items: readonly Claimed[],
 ): Promise<SendResult> {
   for (let start = 0; start < items.length; start += MAX_JOB_BATCH) {
     const batch = items.slice(start, start + MAX_JOB_BATCH);
@@ -201,27 +217,38 @@ async function send(
       await deps.queue.send(
         queue,
         batch.map((i) => i.job),
+        { delaySeconds: REQUEUE_DELAY_SECONDS },
       );
     } catch (error) {
       deps.log?.error('housekeeping.lease_send_failed', { ...errorFields(error), queue });
-      await leaseAgain(deps, items.slice(start));
       return { count: start, failure: { error } };
     }
+    for (const item of batch) await move(deps, item.artifact);
   }
   return { count: items.length };
 }
 
-async function leaseAgain(deps: LeaseSweepDeps, items: readonly Requeued[]): Promise<void> {
-  for (const { artifact } of items) {
-    const { tenantId, id, stage } = artifact;
-    try {
-      await deps.tracking.takeLease(tenantId, id, { stage }, RELEASE_BACK_SECONDS);
-    } catch (error) {
-      deps.log?.error('housekeeping.lease_not_restored', {
-        ...errorFields(error),
-        tenantId,
-        artifactId: id,
-      });
+/**
+ * Moves a claimed item whose job is out back to `queued` (section 8 status table). If another
+ * writer moved it first, or the move fails, the item is left: its job arrives after the claim has
+ * expired and takes the lease either way.
+ */
+async function move(deps: LeaseSweepDeps, artifact: Artifact): Promise<void> {
+  const { tenantId, id, version } = artifact;
+  try {
+    await deps.tracking.transitionStatus(tenantId, id, {
+      from: 'processing',
+      to: 'queued',
+      expectVersion: version,
+    });
+  } catch (error) {
+    if (isSpurError(error) && (error.code === 'CONFLICT' || error.code === 'ILLEGAL_TRANSITION')) {
+      return;
     }
+    deps.log?.warn('housekeeping.lease_move_failed', {
+      ...errorFields(error),
+      tenantId,
+      artifactId: id,
+    });
   }
 }

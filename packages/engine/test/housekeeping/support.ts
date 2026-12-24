@@ -7,13 +7,16 @@ import type { World } from '../framework/support.ts';
 export interface Sent {
   queue: QueueName;
   job: Job;
+  delaySeconds?: number;
 }
 
 /** A queue that records each job before handing it to the world's queue. */
 export function recordingQueue(world: World, sent: Sent[]): JobQueue {
   return {
     async send(queue, jobs, opts) {
-      for (const job of jobs) sent.push({ queue, job });
+      for (const job of jobs) {
+        sent.push({ queue, job, ...(opts?.delaySeconds === undefined ? {} : opts) });
+      }
       await world.adapters.queue.send(queue, jobs, opts);
     },
   };

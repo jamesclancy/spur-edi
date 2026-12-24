@@ -1,8 +1,10 @@
 export {
+  CLAIM_SECONDS,
   LEASE_SHARD_IDS,
   type LeaseSweepDeps,
   type LeaseSweepResult,
   queueOfStage,
+  REQUEUE_DELAY_SECONDS,
   sweepExpiredLeases,
 } from './leases.ts';
 export {
