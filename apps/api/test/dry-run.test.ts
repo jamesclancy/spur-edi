@@ -206,9 +206,9 @@ describe('WP-504c RoutesSource.dryRun', () => {
     if (!('ok' in result)) throw new Error('expected a result');
     expect(result.ok.ok).toBe(false);
     expect(result.ok.issues.length).toBeGreaterThan(0);
-    expect(result.ok.issues[0]).toMatchObject({ severity: 'error' });
+    expect(result.ok.issues[0]).toMatchObject({ severity: 'error', code: 'PARSE_STRUCTURE' });
     expect(result.ok.error).toMatchObject({
-      code: result.ok.issues[0]?.code,
+      code: 'PARSE_STRUCTURE',
       severity: 'error',
       retryable: false,
     });

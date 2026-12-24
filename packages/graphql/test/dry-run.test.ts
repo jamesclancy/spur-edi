@@ -130,6 +130,14 @@ describe('WP-504c dryRunRoute', () => {
     expect(result.errors?.[0]?.extensions).toMatchObject({ field: ['uploadKey'] });
   });
 
+  it('WP-504c a source that reports an empty error list is INTERNAL, not a TypeError', async () => {
+    const { ctx } = withDryRun({ errors: [] });
+    const result = await run(DRY_RUN, { routeId: I.route[0], uploadKey: SAMPLE }, ctx);
+    expect(result.data).toBeNull();
+    expect(result.errors?.[0]?.extensions?.code).toBe('INTERNAL');
+    expect(result.errors?.[0]?.message).toBe('The dry run failed without a reason');
+  });
+
   it('AC4 viewers and operators get FORBIDDEN, developers may call it (section 15)', async () => {
     for (const role of ['viewer', 'operator', 'developer', 'admin'] as const) {
       const principal = { ...STUB_PRINCIPAL, role };

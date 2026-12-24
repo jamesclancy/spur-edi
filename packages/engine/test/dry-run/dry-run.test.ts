@@ -177,8 +177,9 @@ describe('dryRunRoute', () => {
     expect(result.ok).toBe(false);
     expect(result.outputs).toEqual([]);
     expect(result.issues.length).toBeGreaterThan(0);
-    expect(result.issues[0]).toMatchObject({ severity: 'error', code: expect.any(String) });
-    expect(result.error?.code).toBe(result.issues[0]?.code);
+    // Four extra data elements on BGM break the segment's structure.
+    expect(result.issues[0]).toMatchObject({ severity: 'error', code: 'PARSE_STRUCTURE' });
+    expect(result.error?.code).toBe('PARSE_STRUCTURE');
   });
 
   it('WP-504c AC3 a file that is not EDI at all returns ok false with an error, not a throw', async () => {

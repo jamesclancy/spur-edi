@@ -264,7 +264,12 @@ builder.mutationFields((t) => ({
         });
       }
       const result = await ctx.sources.routes.dryRun(routeId, key);
-      if ('errors' in result) throw userInputError(result.errors[0] as UserErrorShape);
+      if ('errors' in result) {
+        const first = result.errors[0];
+        // A source that reports errors must name one; an empty list is a bug in the source.
+        if (first === undefined) throw apiError('INTERNAL', 'The dry run failed without a reason');
+        throw userInputError(first as UserErrorShape);
+      }
       return result.ok;
     },
   }),

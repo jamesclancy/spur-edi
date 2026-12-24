@@ -107,14 +107,6 @@ export function realSources(deps: {
     ...partners,
     routes: createRoutesRepository(),
     channels: channelsRepo,
-    dryRun: {
-      blobs: deps.blobs,
-      snapshots: deps.snapshots,
-      secrets: deps.secrets,
-      runtime: mappingsArea.runtime,
-      channelRegistry: deps.channelRegistry,
-      clock: deps.clock,
-    },
   };
   const rules = { ...partners, rules: createRulesRepository() };
   // WP-504c: the dry run reads the snapshot and the sample, and writes to stores of its own.
