@@ -26,6 +26,7 @@ Each scenario can give its channels their own remote folders, hosts and paths, p
 - [ ] AC4 A binding that the channel type's schema rejects fails the setup with the channel code and field path only; a secret-named key is rejected at load with exit 2.
 - [ ] AC5 An unknown token, or a `{twin.url}` on a type without an HTTP twin, is rejected at load with exit 2.
 - [ ] AC6 A synthetic scenario whose bundle gives a partner an acknowledgement leg other than the reply leg has the acknowledgement delivered on that leg in the scenario's fresh tenant (REQ-ACK-002, WP-522b).
+- [ ] AC7 (Q-421) One bundle whose channels are bound to different folders runs as two scenarios at once on the local target without either seeing the other's files: the same-bundle version of WP-314k AC1, which WP-314k proved with two exports of the demo route while bindings did not exist.
 
 ## Test plan
 - Unit tests for token replacement, schema checks and claim keys with a fake API.
