@@ -100,8 +100,8 @@ await session.close();
   after a kill) rejects with `SpurError` `INTERNAL`, with the cause attached, and leaves no worker
   or port behind. A worker that dies mid-run also gives `INTERNAL`, and the next run starts a new
   one.
-- `stackBytes` is at most `MAX_STACK_BYTES` (8 MB, 8 times the REQ-SCR-003 default; the spec sets
-  no tenant maximum for the stack). A larger value is `CONFIG_INVALID`.
+- `stackBytes` is at most `MAX_STACK_BYTES` (4 MB, the largest value measured to work, Q-252; at
+  8 MB the worker fails at setup). A larger value is `CONFIG_INVALID` at `open`.
 - Memory per session, for Lambda sizing: about 18 MB RSS at `open` (the worker's isolate and
   QuickJS instance), plus the instance's WebAssembly memory, which can grow to 16 MB plus
   `memoryBytes` and never shrinks (Q-247), plus up to about 30 MB more after a deep recursion,
