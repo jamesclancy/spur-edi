@@ -1,10 +1,18 @@
-import type { IncomingFile, ReceiveOptions, ReceiveResult, ReceiveSink } from '@spur/channels';
+import type {
+  ChannelRegistry,
+  IncomingFile,
+  ReceiveOptions,
+  ReceiveResult,
+  ReceiveSink,
+} from '@spur/channels';
 import { newId, type RunTrigger, SpurError } from '@spur/domain';
-import type { CompiledChannel, Run } from '@spur/ports';
+import type { CompiledChannel, CompiledConfig, CompiledRoute, Run } from '@spur/ports';
 import { z } from 'zod';
+import { sendJobs } from '../jobs.ts';
 import { errorFields } from '../logging.ts';
 import { inboundLegOf } from '../parse/config.ts';
 import { type ReceiveDeps, receivedArtifactId } from '../receive/sink.ts';
+import { newTraceparent } from '../trace.ts';
 import {
   actorInput,
   createRun,
@@ -122,7 +130,12 @@ export async function submitInbound(
   return currentRun(context, run);
 }
 
-/** Polls a route's channels now. SPEC-Q-256: not wired to the WP-309b ingest handler yet (a follow-up). */
+/**
+ * Polls a route's inbound channels now (section 8 "Manual": "Same as scheduled", Q-297 point 3).
+ * Creates an open `manual` run for the route and sends one `ingest` job that names it; the ingest
+ * handler polls the route's pollable channels into the run and then seals it (CR-031). The run is
+ * returned while the poll is still queued (REQ-API-009).
+ */
 export async function runRoute(
   context: RunContext,
   tenantId: string,
@@ -132,13 +145,80 @@ export async function runRoute(
   const tenant = parseArgument(idInput, tenantId, 'tenant id');
   const id = parseArgument(idInput, routeId, 'route id');
   parseArgument(actorInput, actor, 'actor');
-  const { routes } = await context.snapshots.load(tenant);
-  if (!routes.some((r) => r.id === id)) {
+  const config = await context.snapshots.load(tenant);
+  const route = config.routes.find((r) => r.id === id);
+  if (route === undefined) {
     throw new SpurError('NOT_FOUND', 'No active route has this id', { details: { routeId: id } });
   }
-  throw new SpurError('CONFIG_INVALID', 'The run mode "poll" is not available yet', {
-    details: { routeId: id, mode: 'poll' },
+  const [first] = pollableChannels(config, route, context.deps.channels);
+  if (first === undefined) {
+    // SPEC-Q-300: a route that only push channels feed cannot be polled, and no run is written.
+    throw new SpurError('CONFIG_INVALID', 'The route has no inbound channel that can be polled', {
+      details: { routeId: id, mode: 'poll' },
+    });
+  }
+  const { adapters, log } = context.deps;
+  const run = await createRun(context, tenant, {
+    id: newId(adapters.clock),
+    trigger: 'manual',
+    routeId: id,
+    open: true,
   });
+  const fields = { tenantId: tenant, runId: run.id, routeId: id, actor };
+  try {
+    // Q-256: the job names the first channel; the handler finds the others from the run's route.
+    await sendJobs(adapters.queue, 'ingest', [
+      {
+        tenantId: tenant,
+        artifactId: first.id,
+        stage: 'received',
+        attempt: 0,
+        runId: run.id,
+        traceparent: newTraceparent(),
+      },
+    ]);
+  } catch (error) {
+    // Nothing would poll or seal the run, so it ends here, empty and in `error`.
+    try {
+      await adapters.tracking.sealRun(tenant, run.id);
+    } catch (cause) {
+      log.warn('run.seal_failed', { ...fields, ...errorFields(cause) });
+    }
+    await endEmptyRun(context.deps, tenant, run.id);
+    log.error('run.route_failed', { ...fields, ...errorFields(error) });
+    throw error;
+  }
+  log.info('run.route_started', fields);
+  return run;
+}
+
+/**
+ * Inbound channel types that never poll, for a caller that passes no channel registry (the API and
+ * `spur run` today). SPEC-Q-302.
+ */
+const PUSH_ONLY_TYPES: ReadonlySet<string> = new Set(['http-in', 'as2']);
+
+/**
+ * The channels a manual poll of the route polls: its inbound legs in `seq` order, each active
+ * inbound channel of the snapshot once, if its type can poll. With a registry, a type polls when its
+ * adapter has `poll`; without one, unless it is a known push-only type (SPEC-Q-302).
+ */
+export function pollableChannels(
+  config: CompiledConfig,
+  route: CompiledRoute,
+  registry: ChannelRegistry | undefined,
+): CompiledChannel[] {
+  const canPoll = (type: string): boolean =>
+    registry === undefined
+      ? !PUSH_ONLY_TYPES.has(type)
+      : registry.inbound(type)?.poll !== undefined;
+  const found: CompiledChannel[] = [];
+  for (const leg of [...route.inbound].sort((a, b) => a.seq - b.seq)) {
+    const channel = config.channels.find((c) => c.id === leg.channelId && c.direction === 'in');
+    if (channel === undefined || found.includes(channel) || !canPoll(channel.type)) continue;
+    found.push(channel);
+  }
+  return found;
 }
 
 async function receiveInRun(

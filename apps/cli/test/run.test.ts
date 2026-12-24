@@ -1,7 +1,8 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEMO_CODES, DEMO_IDS, DEMO_SAMPLE_ORDERS } from '@spur/db';
+import { SpurError } from '@spur/domain';
 import {
   buildLocalRuntime,
   demoConfig,
@@ -26,7 +27,11 @@ beforeAll(async () => {
   return () => rm(root, { recursive: true, force: true });
 });
 
-async function demoTarget(): Promise<{ target: RunTarget; closed: () => boolean }> {
+async function demoTarget(): Promise<{
+  target: RunTarget;
+  closed: () => boolean;
+  folders: ReturnType<typeof demoFolders>;
+}> {
   const folders = demoFolders(await mkdtemp(join(root, 'run-')));
   const worker = await startLocalWorker(
     {
@@ -60,6 +65,7 @@ async function demoTarget(): Promise<{ target: RunTarget; closed: () => boolean 
       },
     },
     closed: () => closed,
+    folders,
   };
 }
 
@@ -118,10 +124,51 @@ describe('spur run (WP-310)', () => {
     expect(result.code).toBe(0);
   });
 
+  it('WP-309d AC9 section 8 manual: spur run <routeCode> polls the route and with --wait prints the final counts', async () => {
+    const { target, folders } = await demoTarget();
+    const path = join(folders.inbound, 'orders.edi');
+    await writeFile(path, DEMO_SAMPLE_ORDERS);
+    // Older than the channel's minimum age, so the poll picks it up.
+    const old = new Date(Date.now() - 3_600_000);
+    await utimes(path, old, old);
+    const result = await spur(
+      ['run', DEMO_CODES.route, '--tenant', DEMO_IDS.tenant, '--wait'],
+      target,
+    );
+    expect(result.err).toBe('');
+    expect(result.out).toMatch(
+      /^run ([0-9a-f-]{36}) started\nrun \1 ok: pending 0, ok 4, error 0\n$/,
+    );
+    expect(result.code).toBe(0);
+    const runId = /^run ([0-9a-f-]{36})/.exec(result.out)?.[1] ?? '';
+    expect(await target.tracking.getRun(DEMO_IDS.tenant, runId)).toMatchObject({
+      trigger: 'manual',
+      routeId: DEMO_IDS.route,
+    });
+  });
+
+  it('WP-309d AC9 spur run <routeCode> without --wait prints the run id at once', async () => {
+    const { target } = await demoTarget();
+    const result = await spur(['run', DEMO_CODES.route, '--tenant', DEMO_IDS.tenant], target);
+    expect(result.out).toMatch(/^run [0-9a-f-]{36} started\n$/);
+    expect(result.code).toBe(0);
+  });
+
   it('WP-310 a route run that cannot start exits 1 with the reason', async () => {
     const { target } = await demoTarget();
-    // Polling a route arrives with WP-309b; until then runRoute refuses with CONFIG_INVALID.
-    const result = await spur(['run', DEMO_CODES.route, '--tenant', DEMO_IDS.tenant], target);
+    const refusing: RunTarget = {
+      ...target,
+      runs: {
+        ...target.runs,
+        runRoute: async () => {
+          throw new SpurError(
+            'CONFIG_INVALID',
+            'The route has no inbound channel that can be polled',
+          );
+        },
+      },
+    };
+    const result = await spur(['run', DEMO_CODES.route, '--tenant', DEMO_IDS.tenant], refusing);
     expect(result.err).toMatch(/did not start: CONFIG_INVALID/);
     expect(result.code).toBe(1);
   });

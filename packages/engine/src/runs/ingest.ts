@@ -7,14 +7,14 @@ import {
 } from '@spur/channels';
 import { createSnapshotLoader, type SnapshotLoader } from '@spur/config-compiler';
 import { type JobMessage, jobMessageSchema, SpurError } from '@spur/domain';
-import type { CompiledChannel, JobHandler, ReceivedJob } from '@spur/ports';
+import type { CompiledChannel, JobHandler, ReceivedJob, Run } from '@spur/ports';
 import { correlationOf, errorFields, type LogSink, withCorrelation } from '../logging.ts';
 import { createMetrics, METRIC_UNITS, type MetricName } from '../metrics.ts';
 import { inboundLegOf } from '../parse/config.ts';
 import { createReceiveSink } from '../receive/index.ts';
 import type { EngineDeps } from '../types.ts';
 import { checkRun } from './complete.ts';
-import { endEmptyRun } from './receive.ts';
+import { endEmptyRun, pollableChannels } from './receive.ts';
 import { derivedId } from './schedules.ts';
 
 /** Whether the transport deletes the message or delivers it again. */
@@ -39,6 +39,8 @@ interface Ingest {
  * of the inbound channel it names (SPEC-Q-256, decided): one run per tick, trigger `schedule`, open
  * while the poll creates its files and sealed after it (CR-031). A tick that finds no file creates no
  * run (SPEC-Q-283). A tick is skipped while another poll holds the channel lease (REQ-CH-007, Q-049).
+ * A job whose run id names a `manual` run that `runRoute` created polls that run's route instead
+ * (WP-309d).
  *
  * `createEngineHandlers` does not serve the `ingest` queue with it yet: the worker wires it next to
  * the schedulers (WP-310, WP-602), as `{ ...createEngineHandlers(deps), ingest }`.
@@ -72,13 +74,18 @@ async function handleTick(ingest: Ingest, received: ReceivedJob): Promise<Verdic
     return 'ack';
   }
   const job = parsed.data;
-  const runId = tickRunId(job.artifactId, messageId);
-  const log = withQueue(withCorrelation(deps.log, { ...correlationOf(job), runId }));
+  let log = withQueue(withCorrelation(deps.log, correlationOf(job)));
   if (job.stage !== 'received') {
     log.error('job.no_handler', { messageId, code: 'INTERNAL' });
     return 'fail';
   }
   try {
+    // A scheduled job's run id names its schedule and never a run (SPEC-Q-283); `runRoute`'s names
+    // the manual run it created.
+    const named = await deps.adapters.tracking.getRun(job.tenantId, job.runId);
+    if (named !== null) return await pollRoute(ingest, received, named, log);
+    const runId = tickRunId(job.artifactId, messageId);
+    log = withQueue(withCorrelation(deps.log, { ...correlationOf(job), runId }));
     const config = await ingest.snapshots.load(job.tenantId);
     const channel = config.channels.find((c) => c.id === job.artifactId && c.direction === 'in');
     if (channel === undefined) {
@@ -92,6 +99,86 @@ async function handleTick(ingest: Ingest, received: ReceivedJob): Promise<Verdic
     log.error('ingest.failed', { messageId, ...errorFields(error) });
     return 'fail';
   }
+}
+
+/**
+ * A manual poll that `runRoute` queued (WP-309d): every pollable inbound channel of the run's route,
+ * one after another, into the run; then the seal (CR-031).
+ */
+async function pollRoute(
+  { deps, sink, snapshots }: Ingest,
+  { messageId, receiveCount }: ReceivedJob,
+  run: Run,
+  log: LogSink,
+): Promise<Verdict> {
+  const { tracking, clock, secrets } = deps.adapters;
+  const { tenantId, id: runId, routeId } = run;
+  if (run.trigger !== 'manual') {
+    log.warn('ingest.unexpected_run', { messageId, trigger: run.trigger });
+    return 'ack';
+  }
+  if (run.open !== true) {
+    // A redelivery after the seal: polling again would add files to a finished run.
+    await checkRun(deps, tenantId, runId);
+    return 'ack';
+  }
+  const end = async (failed: boolean): Promise<void> => {
+    await tracking.sealRun(tenantId, runId);
+    if (failed) await endEmptyRun(deps, tenantId, runId);
+    await checkRun(deps, tenantId, runId);
+  };
+  const config = await snapshots.load(tenantId);
+  const route = config.routes.find((r) => r.id === routeId);
+  const channels = route === undefined ? [] : pollableChannels(config, route, deps.channels);
+  if (channels.length === 0) {
+    log.warn('ingest.no_channel', { messageId, routeId: routeId ?? null });
+    await end(true);
+    return 'ack';
+  }
+
+  let polled = 0;
+  let pollFailed = false;
+  let receivedFiles = 0;
+  let failedFiles = 0;
+  for (const channel of channels) {
+    const result = await pollChannel(channel, {
+      tenantId,
+      registry: deps.channels,
+      secrets,
+      state: createChannelStateStore(tracking, clock, tenantId),
+      sink,
+      clock,
+      logger: channelLogger(deps, log),
+      runId,
+      // A holder of its own: a second delivery of this job must not share the lease with the first.
+      holder: `${runId}.${randomUUID()}`,
+    });
+    if (result.status === 'skipped') {
+      if (receiveCount > 1) {
+        // SPEC-Q-302: the lease may be the one an earlier delivery of this job held when it died.
+        // Come back once it has ended; the files polled so far are not received twice (REQ-CH-002).
+        log.info('ingest.manual_busy', { channelId: channel.id });
+        return 'fail';
+      }
+      // SPEC-Q-300 point 2: skipped, as a scheduled tick is.
+      log.info('ingest.manual_skipped', { channelId: channel.id, reason: 'lease-held' });
+      continue;
+    }
+    polled++;
+    receivedFiles += result.received;
+    failedFiles += result.failed;
+    if (result.errorCode !== undefined) pollFailed = true;
+  }
+  // SPEC-Q-300 point 3: a run that polled nothing, or whose poll failed, ends `error` if empty.
+  await end(polled === 0 || pollFailed);
+  log.info('ingest.manual_done', {
+    routeId: routeId ?? null,
+    channels: channels.length,
+    polled,
+    received: receivedFiles,
+    failed: failedFiles,
+  });
+  return 'ack';
 }
 
 async function poll(
