@@ -112,7 +112,7 @@ describe('capture area behaviours (WP-408c)', () => {
     expect(status(await setBehaviour(s.url, '/capture/info/', { status: 200 }))).toBe(200);
   });
 
-  it('AC1 a request refused with 413 does not use up a behaviour\'s times', async () => {
+  it("AC1 a request refused with 413 does not use up a behaviour's times", async () => {
     const s = await service(new CaptureStore({ maxCount: 100, maxBytes: 200 }));
     await setBehaviour(s.url, '/capture/big/', { status: 503, times: 1 });
     // The body fits the byte bound alone, but not with its path and headers.
