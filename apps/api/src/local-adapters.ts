@@ -1,17 +1,5 @@
-import {
-  createDocumentClient,
-  createDynamoTrackingStore,
-  createLocalDynamoClient,
-  createLocalStackAdapters,
-  parseLocalStackEnv,
-} from '@spur/adapters-aws';
-import {
-  createAdapters,
-  createMemoryTrackingStore,
-  type LocalAdapterSet,
-  type Logger,
-} from '@spur/adapters-local';
-import { BlobConfigSnapshots } from '@spur/config-compiler';
+import { createLocalStackAdapters } from '@spur/adapters-aws';
+import { createAdapters, type LocalAdapterSet, type Logger } from '@spur/adapters-local';
 import { createInProcessIndexer, type InProcessIndexer } from '@spur/search';
 
 /** The adapters of the local API process and the indexer fed by its tracking store. */
@@ -40,40 +28,32 @@ export async function createLocalApiAdapters(
       metrics: { emit() {} },
       logger,
     });
+  // Assigned once the set exists; building a set makes no tracking change, so the hook never
+  // runs before it is.
+  let indexer: InProcessIndexer | undefined;
   if (runtime === 'memory') {
-    const base = createAdapters('memory', source, { logger });
-    const indexer = indexerOf(base);
-    const tracking = createMemoryTrackingStore({
-      clock: base.clock,
+    const adapters = createAdapters('memory', source, {
+      logger,
       // The indexer never rejects.
-      onChange: (records) => void indexer(records),
+      onTrackingChange: (records) => void indexer?.(records),
     });
-    return { adapters: { ...base, tracking }, indexer, close: () => indexer.idle() };
+    const memoryIndexer = indexerOf(adapters);
+    indexer = memoryIndexer;
+    return { adapters, indexer: memoryIndexer, close: () => memoryIndexer.idle() };
   }
-  const set = await createLocalStackAdapters(source, { logger });
-  // SPEC-Q-280: the WP-313 set has no change hook, so the tracking store is built again on the same table
-  // with one, and the snapshots over it.
-  const env = parseLocalStackEnv(source);
-  const dynamo = createLocalDynamoClient(env);
-  const indexer = indexerOf(set);
-  const tracking = createDynamoTrackingStore({
-    tableName: env.SPUR_DYNAMODB_TABLE,
-    client: createDocumentClient(dynamo),
-    clock: set.clock,
-    onChange: indexer,
+  const set = await createLocalStackAdapters(source, {
+    logger,
+    onTrackingChange: (records) => indexer?.(records),
   });
-  const { close, ...ports } = set;
+  const localIndexer = indexerOf(set);
+  indexer = localIndexer;
+  const { close, ...adapters } = set;
   return {
-    adapters: {
-      ...ports,
-      tracking,
-      configSnapshots: new BlobConfigSnapshots({ blobs: set.blobs, tracking }),
-    },
-    indexer,
+    adapters,
+    indexer: localIndexer,
     async close() {
-      await indexer.idle();
+      await localIndexer.idle();
       await close();
-      dynamo.destroy();
     },
   };
 }

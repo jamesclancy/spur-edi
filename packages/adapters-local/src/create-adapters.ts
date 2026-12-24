@@ -12,7 +12,7 @@ import { MemoryScheduleStore } from './schedule.ts';
 import { MemorySearchIndex } from './search-memory.ts';
 import { MemorySecretStore } from './secrets.ts';
 import { StaticTokenVerifier, staticTokensSchema } from './token-static.ts';
-import { createMemoryTrackingStore } from './tracking-memory.ts';
+import { createMemoryTrackingStore, type TrackingChangeRecord } from './tracking-memory.ts';
 
 /** Every port (REQ-ARC-002); `memory` builds all of them. */
 export type LocalAdapterSet = AdapterSet;
@@ -62,6 +62,17 @@ const MISSING: Record<Exclude<Runtime, 'memory'>, string[]> = {
   aws: ['every AWS adapter (WP-604)'],
 };
 
+export interface CreateAdaptersOptions {
+  logger?: Logger;
+  /**
+   * `memory` only: receives the changes of the set's own tracking store, called without awaiting
+   * (section 4 local topology). It is called only for writes made after the set is returned;
+   * building the set makes no tracking change, so it may close over an indexer built from the
+   * set's `search` and `clock` afterwards. `local` and `aws` throw whether or not it is set.
+   */
+  onTrackingChange?: (records: TrackingChangeRecord[]) => void;
+}
+
 /**
  * Builds the adapter set for `runtime` (REQ-ARC-002). `memory` is complete; its `scripts` port is
  * the QuickJS sandbox (WP-202). `local` always throws and points to `createLocalStackAdapters` in
@@ -71,7 +82,7 @@ const MISSING: Record<Exclude<Runtime, 'memory'>, string[]> = {
 export function createAdapters(
   runtime: Runtime,
   env: Record<string, string | undefined>,
-  options: { logger?: Logger } = {},
+  options: CreateAdaptersOptions = {},
 ): LocalAdapterSet {
   const parsedRuntime = z.enum(['aws', 'local', 'memory']).safeParse(runtime);
   if (!parsedRuntime.success) {
@@ -100,7 +111,10 @@ export function createAdapters(
     blobs: new MemoryBlobStore({ clock, presignBaseUrl: config.SPUR_PRESIGN_BASE_URL }),
     queue,
     consumer: queue,
-    tracking: createMemoryTrackingStore({ clock }),
+    tracking: createMemoryTrackingStore({
+      clock,
+      ...(options.onTrackingChange === undefined ? {} : { onChange: options.onTrackingChange }),
+    }),
     configSnapshots: new MemoryConfigSnapshots(),
     search: new MemorySearchIndex(),
     schedules: new MemoryScheduleStore(),
