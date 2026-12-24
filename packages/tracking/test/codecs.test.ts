@@ -31,12 +31,14 @@ import {
   encodeStateEntry,
   INLINE_LIMIT_BYTES,
   ITEM_LIMIT_BYTES,
+  isQueuedListed,
   itemSize,
   jsonAttribute,
   parseInput,
   stageResultSchema,
   ttlAfterDays,
 } from '../src/codecs/index.ts';
+import { indexKeys } from '../src/keys.ts';
 
 const T = '0190a000-0000-7000-8000-000000000001';
 const A = '0190a000-0000-7000-8000-0000000000a1';
@@ -131,6 +133,34 @@ describe('REQ-TRK-001 item codecs round-trip and set ttl', () => {
     expect(() => decodeArtifact({ PK: 'x', SK: 'y', id: 'nope' })).toThrow(
       expect.objectContaining({ code: 'INTERNAL' }),
     );
+  });
+
+  it('CR-035 REQ-TRK-001 a queued artifact carries the GSI5 keys from its updatedAt and no other status does', () => {
+    const later = '2026-12-21T12:30:00.000Z';
+    const queued = encodeArtifact(artifact({ updatedAt: later }), DEFAULT_RETENTION);
+    expect(queued).toMatchObject(indexKeys.gsi5(A, later));
+    expect(queued.GSI5PK).toMatch(/^QUEUED#(\d|1[0-5])$/);
+    for (const status of ['processing', 'ok', 'error', 'discarded', 'superseded'] as const) {
+      const item = encodeArtifact(
+        artifact({ status, ...(status === 'processing' ? { leaseUntil: later } : {}) }),
+        DEFAULT_RETENTION,
+      );
+      expect(item.GSI5PK).toBeUndefined();
+      expect(item.GSI5SK).toBeUndefined();
+    }
+  });
+
+  it('CR-035 Q-294 a counted: false artifact carries the GSI5 keys at enveloped but not at translated', () => {
+    const batchFile = artifact({ kind: 'file', stage: 'translated' });
+    expect(encodeArtifact(batchFile, DEFAULT_RETENTION, false).GSI5PK).toBeUndefined();
+    expect(encodeArtifact(batchFile, DEFAULT_RETENTION, true).GSI5PK).toBeDefined();
+    const merged = artifact({ kind: 'file', stage: 'enveloped' });
+    expect(encodeArtifact(merged, DEFAULT_RETENTION, false)).toMatchObject(indexKeys.gsi5(A, NOW));
+    for (const stage of ['received', 'parsed', 'enveloped', 'sent'] as const) {
+      expect(isQueuedListed({ status: 'queued', stage }, false)).toBe(true);
+    }
+    expect(isQueuedListed({ status: 'queued', stage: 'translated' }, false)).toBe(false);
+    expect(isQueuedListed({ status: 'processing', stage: 'enveloped' }, true)).toBe(false);
   });
 
   it('REQ-TRK-001 every other item type', () => {

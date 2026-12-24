@@ -52,7 +52,7 @@ async function allPages<T>(read: (page: KeyPageRequest) => Promise<KeyPage<T>>):
 
 /**
  * REQ-ARC-003 shared TrackingStore suite (WP-010). Every test uses a fresh tenant id, so a suite
- * can share one table; the cross-tenant sweeps (GSI2, GSI3) are filtered to the test's tenant.
+ * can share one table; the cross-tenant sweeps (GSI2, GSI3, GSI5) are filtered to the test's tenant.
  */
 export function describeTrackingStore(
   name: string,
@@ -1248,6 +1248,125 @@ export function describeTrackingStore(
       };
       expect(await sweep(iso())).toEqual([]);
       expect(await sweep(iso(LEASE_SECONDS + 1))).toEqual([a.id]);
+    });
+
+    // ----- GSI5, the queued safety net (CR-035)
+
+    /** Ids of this tenant's items listed by `listStaleQueued`, over all 16 shards. */
+    const staleQueued = async (before: string, limit = 50, of = tenant): Promise<string[]> => {
+      const ids: string[] = [];
+      for (let shard = 0; shard < 16; shard++) {
+        let cursor: string | undefined;
+        do {
+          const page = await store.listStaleQueued(shard as RunCounterShard, before, {
+            limit,
+            ...(cursor === undefined ? {} : { cursor }),
+          });
+          ids.push(...page.items.filter((i) => i.tenantId === of).map((i) => i.id));
+          cursor = page.cursor;
+        } while (cursor !== undefined);
+      }
+      return ids;
+    };
+
+    it('CR-035 REQ-TRK-001 listStaleQueued lists a queued item only when its last write is before the cut-off', async () => {
+      const a = await store.createArtifact(tenant, newFile());
+      expect(await staleQueued(iso(-1))).toEqual([]);
+      expect(await staleQueued(iso())).toEqual([]);
+      expect(await staleQueued(iso(1))).toEqual([a.id]);
+    });
+
+    it('CR-035 REQ-ENG-003 takeLease removes an item from GSI5 and a move back to queued lists it with the new time', async () => {
+      const a = await store.createArtifact(tenant, newFile());
+      await h.advanceSeconds(10);
+      const lease = await store.takeLease(tenant, a.id, { stage: a.stage }, LEASE_SECONDS);
+      expect(lease).not.toBeNull();
+      expect(await staleQueued(iso(1))).toEqual([]);
+      await h.advanceSeconds(10);
+      await store.transitionStatus(tenant, a.id, {
+        from: 'processing',
+        to: 'queued',
+        expectVersion: (lease as Artifact).version,
+      });
+      // Listed with the time of the move, not of the create.
+      expect(await staleQueued(iso())).toEqual([]);
+      expect(await staleQueued(iso(1))).toEqual([a.id]);
+
+      const b = await leased();
+      await store.completeStage(tenant, b.id, {
+        status: 'error',
+        expectVersion: b.version,
+        error: { code: 'CHANNEL_UNREACHABLE', message: 'timeout' },
+      });
+      await h.advanceSeconds(10);
+      expect(await staleQueued(iso(1))).toEqual([a.id]);
+      await store.transitionStatus(tenant, b.id, {
+        from: 'error',
+        to: 'queued',
+        runId: randomUUID(),
+      });
+      expect(await staleQueued(iso())).toEqual([a.id]);
+      expect((await staleQueued(iso(1))).sort()).toEqual([a.id, b.id].sort());
+    });
+
+    it('CR-035 REQ-TRK-001 listStaleQueued never lists ok, error, discarded, superseded or processing items', async () => {
+      const finished = async (status: 'ok' | 'error'): Promise<Artifact> => {
+        const a = await leased();
+        await store.completeStage(tenant, a.id, {
+          status,
+          expectVersion: a.version,
+          ...(status === 'error' ? { error: { code: 'INTERNAL', message: 'x' } } : {}),
+        });
+        return a;
+      };
+      await finished('ok');
+      const failed = await finished('error');
+      await store.transitionStatus(tenant, failed.id, { from: 'error', to: 'superseded' });
+      await finished('error');
+      const dropped = await store.createArtifact(tenant, newFile());
+      await store.transitionStatus(tenant, dropped.id, { from: 'queued', to: 'discarded' });
+      await leased();
+      await h.advanceSeconds(LEASE_SECONDS + 10);
+      expect(await staleQueued(iso())).toEqual([]);
+    });
+
+    it('CR-035 Q-294 a counted: false file is not listed at translated and is listed at enveloped', async () => {
+      const out = { kind: 'file', direction: 'out', counted: false } as const;
+      await store.createArtifact(tenant, newFile({ ...out, stage: 'translated' }));
+      const merged = await store.createArtifact(tenant, newFile({ ...out, stage: 'enveloped' }));
+      await h.advanceSeconds(5);
+      expect(await staleQueued(iso())).toEqual([merged.id]);
+    });
+
+    it('CR-035 REQ-TRK-001 listStaleQueued lists items of every tenant with their tenantId', async () => {
+      const other = randomUUID();
+      const a = await store.createArtifact(tenant, newFile());
+      const b = await store.createArtifact(other, newFile());
+      await h.advanceSeconds(1);
+      expect(await staleQueued(iso())).toEqual([a.id]);
+      expect(await staleQueued(iso(), 50, other)).toEqual([b.id]);
+    });
+
+    it('CR-035 REQ-CON-003 listStaleQueued rejects a shard outside 0..15 and a cut-off that is not ISO 8601 UTC', async () => {
+      for (const shard of [-1, 16, 1.5]) {
+        await expectSpurError(
+          store.listStaleQueued(shard as RunCounterShard, iso()),
+          'CONFIG_INVALID',
+        );
+      }
+      for (const before of ['yesterday', '2026-12-24T10:00:00+01:00', '2026-12-24']) {
+        await expectSpurError(store.listStaleQueued(0, before), 'CONFIG_INVALID');
+      }
+    });
+
+    it('CR-035 REQ-TRK-003 paging listStaleQueued with a cursor returns every item once', async () => {
+      // 40 items over 16 shards: some shard holds three or more, so pages of 2 need a cursor.
+      const ids: string[] = [];
+      for (let n = 0; n < 40; n++) ids.push((await store.createArtifact(tenant, newFile())).id);
+      await h.advanceSeconds(1);
+      const listed = await staleQueued(iso(), 2);
+      expect(listed).toHaveLength(ids.length);
+      expect([...listed].sort()).toEqual([...ids].sort());
     });
 
     // ----- Config pointer (REQ-ARC-006)

@@ -5,6 +5,7 @@ import { type AckSweepOptions, sweepOverdueAcks } from '../acks/sweep.ts';
 import { errorFields, type LogSink } from '../logging.ts';
 import type { Metrics } from '../metrics.ts';
 import { sweepExpiredLeases } from './leases.ts';
+import { sweepStaleQueued } from './queued.ts';
 
 /** The two housekeeping passes of section 16 "Operations". */
 export const HOUSEKEEPING_KINDS = ['every15m', 'daily'] as const;
@@ -33,6 +34,7 @@ export interface HousekeepingDeps {
   tracking: Pick<
     TrackingStore,
     | 'listExpiredLeases'
+    | 'listStaleQueued'
     | 'transitionStatus'
     | 'takeLease'
     | 'listAckDue'
@@ -45,6 +47,11 @@ export interface HousekeepingDeps {
   log: LogSink;
   retentionProbes?: readonly RetentionProbe[];
   ackSweep?: AckSweepOptions;
+  /**
+   * Overrides `STALE_QUEUED_SECONDS` (CR-035 Decision 1). Set only by the local runner and tests;
+   * the `aws` Lambda entry passes none.
+   */
+  staleQueuedSeconds?: number;
 }
 
 export interface Every15mResult {
@@ -52,6 +59,10 @@ export interface Every15mResult {
   requeued: number;
   skipped: number;
   unroutable: number;
+  /** The queued safety net's counts (CR-035). */
+  queuedResent: number;
+  queuedSkipped: number;
+  queuedUnroutable: number;
   overdue: number;
 }
 
@@ -67,9 +78,10 @@ export type HousekeepingResult = Every15mResult | DailyResult;
 
 /**
  * The `housekeeping` job (section 4 Lambda `housekeeping`, section 16 "Operations").
- * - `every15m`: the stuck-lease sweep, which also covers lost job sends (Q-257), then the overdue
- *   acknowledgement sweep (REQ-ACK-004). Both run even if the other fails; the first error is
- *   thrown after both.
+ * - `every15m`: the stuck-lease sweep, which also covers lost job sends (Q-257), then the queued
+ *   safety net for items whose job was never sent or was lost (CR-035), then the overdue
+ *   acknowledgement sweep (REQ-ACK-004). Each runs even if another fails; the first error is
+ *   thrown after all three. `QueuedResent` is emitted once per pass with the re-sent count.
  * - `daily`: retention counts, logged only. It deletes nothing: S3 lifecycle, DynamoDB TTL and the
  *   index lifecycle policy enforce retention (Q-257, REQ-BLOB-003).
  */
@@ -93,6 +105,16 @@ async function every15m(deps: HousekeepingDeps): Promise<Every15mResult> {
     log.error('housekeeping.leases_failed', errorFields(error));
     return { requeued: 0, skipped: 0, unroutable: 0 };
   });
+  const queued = await sweepStaleQueued(
+    { tracking, queue, log },
+    now,
+    deps.staleQueuedSeconds === undefined ? {} : { staleQueuedSeconds: deps.staleQueuedSeconds },
+  ).catch((error: unknown) => {
+    failures.push(error);
+    log.error('housekeeping.queued_failed', errorFields(error));
+    return { resent: 0, skipped: 0, unroutable: 0 };
+  });
+  metrics.emit('QueuedResent', queued.resent);
   const acks = await sweepOverdueAcks({ tracking, metrics, log }, now, deps.ackSweep).catch(
     (error: unknown) => {
       failures.push(error);
@@ -100,7 +122,14 @@ async function every15m(deps: HousekeepingDeps): Promise<Every15mResult> {
       return { overdue: 0 };
     },
   );
-  const result: Every15mResult = { kind: 'every15m', ...leases, ...acks };
+  const result: Every15mResult = {
+    kind: 'every15m',
+    ...leases,
+    queuedResent: queued.resent,
+    queuedSkipped: queued.skipped,
+    queuedUnroutable: queued.unroutable,
+    ...acks,
+  };
   log.info('housekeeping.done', { ...result, failed: failures.length });
   if (failures.length > 0) throw failures[0];
   return result;
