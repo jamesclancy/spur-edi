@@ -5,6 +5,8 @@ const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
 
 export default defineConfig({
   testDir: './e2e',
+  // The section 17 journeys run against `pnpm dev` (playwright.stack.config.ts), not the mock.
+  testIgnore: ['journeys/**'],
   fullyParallel: false,
   workers: 1,
   forbidOnly: Boolean(process.env.CI),

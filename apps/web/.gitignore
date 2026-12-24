@@ -4,3 +4,5 @@ src/gql/
 test-results/
 playwright-report/
 src/generated/
+# Written by `next dev` (Next.js 16)
+AGENTS.md

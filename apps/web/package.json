@@ -7,7 +7,7 @@
   "description": "Spur console: Next.js App Router shell over the GraphQL API.",
   "scripts": {
     "codegen": "graphql-codegen --config codegen.ts && node scripts/emit-form-schemas.ts && node scripts/emit-mapping-sdk.ts",
-    "dev": "next dev --port 3000",
+    "dev": "next dev --port ${SPUR_WEB_PORT:-3000}",
     "build": "next build",
     "start": "next start",
     "typecheck": "next typegen && tsc -p tsconfig.json",

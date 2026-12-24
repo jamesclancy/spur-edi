@@ -1,0 +1,365 @@
+{
+  "gate": "G5",
+  "workPackage": "WP-512",
+  "generatedAt": "2026-12-24T15:05:14.634Z",
+  "target": "pnpm dev (local stack, real API)",
+  "axeTags": [
+    "wcag2a",
+    "wcag2aa",
+    "wcag21aa",
+    "wcag22aa"
+  ],
+  "themes": [
+    "light",
+    "dark"
+  ],
+  "screens": [
+    "Dashboard",
+    "Errors",
+    "Inbound",
+    "Documents",
+    "Outbound",
+    "Trace",
+    "Runs",
+    "Partners",
+    "Partners item",
+    "Channels",
+    "Channels item",
+    "Routes",
+    "Routes item",
+    "Translations",
+    "Translations item",
+    "Grammars",
+    "Grammars item",
+    "Mapping studio list",
+    "Mapping studio",
+    "Code lists",
+    "Code lists item",
+    "Counters and state",
+    "Users",
+    "API keys",
+    "Config bundles",
+    "Audit log"
+  ],
+  "summary": {
+    "pages": 52,
+    "critical": 0,
+    "serious": 0,
+    "moderate": 0,
+    "minor": 0
+  },
+  "results": [
+    {
+      "screen": "Dashboard",
+      "path": "/t/acme",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Errors",
+      "path": "/t/acme/errors",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Inbound",
+      "path": "/t/acme/inbound",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Documents",
+      "path": "/t/acme/documents",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Outbound",
+      "path": "/t/acme/outbound",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Trace",
+      "path": "/t/acme/trace/36cca422-130f-59e3-bba1-636b5faa8229",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Runs",
+      "path": "/t/acme/runs",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Partners",
+      "path": "/t/acme/config/partners",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Partners item",
+      "path": "/t/acme/config/partners/01940000-0000-7000-8000-000000001003",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Channels",
+      "path": "/t/acme/config/channels",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Channels item",
+      "path": "/t/acme/config/channels/01940000-0000-7000-8000-000000001401",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Routes",
+      "path": "/t/acme/config/routes",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Routes item",
+      "path": "/t/acme/config/routes/01940000-0000-7000-8000-000000001411",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Translations",
+      "path": "/t/acme/config/translations",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Translations item",
+      "path": "/t/acme/config/translations/01940000-0000-7000-8000-000000001441",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Grammars",
+      "path": "/t/acme/config/grammars",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Grammars item",
+      "path": "/t/acme/config/grammars/01940000-0000-7000-8000-000000001421",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Mapping studio list",
+      "path": "/t/acme/config/mappings",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Mapping studio",
+      "path": "/t/acme/config/mappings/01940000-0000-7000-8000-000000001431",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Code lists",
+      "path": "/t/acme/config/code-lists",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Code lists item",
+      "path": "/t/acme/config/code-lists/01940000-0000-7000-8000-000000001451",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Counters and state",
+      "path": "/t/acme/config/counters",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Users",
+      "path": "/t/acme/admin/users",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "API keys",
+      "path": "/t/acme/admin/api-keys",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Config bundles",
+      "path": "/t/acme/admin/bundles",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Audit log",
+      "path": "/t/acme/admin/audit",
+      "theme": "light",
+      "violations": []
+    },
+    {
+      "screen": "Dashboard",
+      "path": "/t/acme",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Errors",
+      "path": "/t/acme/errors",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Inbound",
+      "path": "/t/acme/inbound",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Documents",
+      "path": "/t/acme/documents",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Outbound",
+      "path": "/t/acme/outbound",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Trace",
+      "path": "/t/acme/trace/36cca422-130f-59e3-bba1-636b5faa8229",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Runs",
+      "path": "/t/acme/runs",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Partners",
+      "path": "/t/acme/config/partners",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Partners item",
+      "path": "/t/acme/config/partners/01940000-0000-7000-8000-000000001003",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Channels",
+      "path": "/t/acme/config/channels",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Channels item",
+      "path": "/t/acme/config/channels/01940000-0000-7000-8000-000000001401",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Routes",
+      "path": "/t/acme/config/routes",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Routes item",
+      "path": "/t/acme/config/routes/01940000-0000-7000-8000-000000001411",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Translations",
+      "path": "/t/acme/config/translations",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Translations item",
+      "path": "/t/acme/config/translations/01940000-0000-7000-8000-000000001441",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Grammars",
+      "path": "/t/acme/config/grammars",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Grammars item",
+      "path": "/t/acme/config/grammars/01940000-0000-7000-8000-000000001421",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Mapping studio list",
+      "path": "/t/acme/config/mappings",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Mapping studio",
+      "path": "/t/acme/config/mappings/01940000-0000-7000-8000-000000001431",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Code lists",
+      "path": "/t/acme/config/code-lists",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Code lists item",
+      "path": "/t/acme/config/code-lists/01940000-0000-7000-8000-000000001451",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Counters and state",
+      "path": "/t/acme/config/counters",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Users",
+      "path": "/t/acme/admin/users",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "API keys",
+      "path": "/t/acme/admin/api-keys",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Config bundles",
+      "path": "/t/acme/admin/bundles",
+      "theme": "dark",
+      "violations": []
+    },
+    {
+      "screen": "Audit log",
+      "path": "/t/acme/admin/audit",
+      "theme": "dark",
+      "violations": []
+    }
+  ]
+}

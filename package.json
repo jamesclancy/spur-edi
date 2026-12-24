@@ -33,6 +33,7 @@
     "dev:api": "turbo run build --filter=@spur/api^... --output-logs=errors-only && node apps/api/src/local.ts",
     "dev:web": "turbo run build --filter=@spur/web^... --output-logs=errors-only && pnpm --filter @spur/web run codegen && pnpm --filter @spur/web run dev",
     "test:e2e": "turbo run build --filter=@spur/web^... --output-logs=errors-only && pnpm --filter @spur/web run test:e2e",
+    "test:e2e:stack": "node apps/web/e2e/stack-run.ts",
     "bench:codecs": "turbo run build --filter=@spur/codec-bench^... --output-logs=errors-only && node tools/codec-bench/src/cli/bench.ts",
     "bench:scripts": "turbo run build --filter=@spur/script-bench^... --output-logs=errors-only && node tools/script-bench/src/cli/bench.ts"
   },
