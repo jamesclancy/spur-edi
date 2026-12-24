@@ -1,6 +1,6 @@
 # WP-301c: Commit conflicts: compare stored objects, re-send counter losers for free (Q-272, Q-273)
 Phase: P3 · Packages: packages/engine (src/commit.ts, src/handler.ts, src/types.ts, README.md, tests), packages/domain (src/errors.ts and its test, per Q-304), specs/sections/08-processing-pipeline.md · Depends on: WP-301, WP-305, WP-307
-Requirements: REQ-ENG-002, REQ-ENG-003, REQ-ENG-005, REQ-ENG-007, REQ-ENG-008, REQ-BLOB-001, REQ-SCR-006, REQ-SCR-007, NFR-09; section 8 status table, "Idempotency and leases", "Error codes"; Q-257, Q-261, Q-272 and Q-273 (decided 2026-12-24); Q-303 and Q-304 (this plan)
+Requirements: REQ-ENG-002, REQ-ENG-003, REQ-ENG-005, REQ-ENG-007, REQ-ENG-008, REQ-BLOB-001, REQ-SCR-006, REQ-SCR-007, NFR-09; section 8 status table, "Idempotency and leases", "Error codes"; Q-257, Q-261, Q-272 and Q-273, Q-303 and Q-304 (all decided 2026-12-24)
 
 ## Goal
 Two Gate G3 decisions change how the commit handles a `CONFLICT`.
@@ -16,13 +16,13 @@ Two Gate G3 decisions change how the commit handles a `CONFLICT`.
 - `TrackingStore.commitSideEffects` (frozen): one `CONFLICT` for the whole transaction (`details { artifactId, cancellationReasons }`).
 - `@spur/domain` `jobMessageSchema` (`attempt`, REQ-ENG-002); `MAX_JOB_DELAY_SECONDS` in `envelope/merge.ts`.
 - The engine README "Known re-run gaps (Q-257)" and the test that records the Q-272 gap in `packages/engine/test/translate/translate.test.ts` ("change this test when Q-272 is decided").
-- Q-303 and Q-304 and their decisions once given; until then their conservative readings below.
+- Q-303 and Q-304 and their decisions.
 
 ## Deliverables
 A. **Compare on `CONFLICT` (Q-272).**
-1. `putOnce`, on an own-key `CONFLICT`, reads the stored object (`blobs.get`, which verifies its hash) and compares its SHA-256 with that of the new body. Equal: kept, as today. Different: throws the Q-304 error with details `{ key, artifactId }` and a message that says a re-run produced other bytes than the stored object; never bytes or tree content in the message, details or logs. A `CONFLICT` on a key that is not the job's own is rethrown unchanged, as today.
+1. `putOnce`, on an own-key `CONFLICT`, reads the stored object (`blobs.get`, which verifies its hash) and compares its SHA-256 with that of the new body. Equal: kept, as today. Different: throws `PAYLOAD_MISMATCH` (Q-304) with details `{ key, artifactId }` and a message that says a re-run produced other bytes than the stored object; never bytes or tree content in the message, details or logs. A `CONFLICT` on a key that is not the job's own is rethrown unchanged, as today.
 2. `PayloadWrite.body` is narrowed to `Uint8Array` (engine-internal type), so the bytes can be hashed after a failed put; any caller that passed a stream buffers it first.
-3. Per Q-304 (conservative reading): the catalogue gains `PAYLOAD_MISMATCH`, severity `error`, `retryable: false`, with the help text Q-304 gives, and section 8 "Error codes" lists it with one line of meaning. If Q-304 is decided otherwise before the build, its decision replaces this deliverable.
+3. Per Q-304 (decided): the catalogue gains `PAYLOAD_MISMATCH`, severity `error`, `retryable: false`, with the help text Q-304 gives, and section 8 "Error codes" lists it with one line of meaning.
 4. The failure reaches `failStage`, which, as the code is not retryable, commits the stage as `error` with that code on the first receive. The side effects the run already committed stay (Q-272: "the first run's state writes stay applied").
 5. The `// SPEC-Q-272` marker and doc comment on `putOnce` say what it does now. The README's "Damaged references" and "Configuration" gaps say the damage now ends in `error` `PAYLOAD_MISMATCH` and that the state gap itself (option 3) stays open. REQ-ENG-005 in section 8 gains one sentence: "A re-run that finds an object of its own already stored keeps it when the bytes are equal and fails with a non-retryable error when they differ (Q-272)."
 
