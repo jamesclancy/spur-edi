@@ -270,7 +270,12 @@ export async function createLocalStackAdapters(
     clock,
     ...(options.onTrackingChange === undefined ? {} : { onChange: options.onTrackingChange }),
   });
-  const schedules = new CronScheduleStore({ queue, logger });
+  // Only an injected clock drives the schedules; without one node-cron keeps firing on wall time.
+  const schedules = new CronScheduleStore({
+    queue,
+    logger,
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+  });
   return {
     blobs,
     queue,

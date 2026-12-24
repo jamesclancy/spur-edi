@@ -70,7 +70,7 @@ export async function buildLocalRuntime(
     const env = parseAdapterEnv(source);
     const memoryIndexer = indexerFor(base, logger);
     indexer = memoryIndexer;
-    const schedules = new CronScheduleStore({ queue: base.queue, logger });
+    const schedules = new CronScheduleStore({ queue: base.queue, logger, ...clock });
     const adapters: AdapterSet = {
       ...base,
       blobs: new FolderBlobStore({
