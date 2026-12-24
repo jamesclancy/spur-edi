@@ -1536,9 +1536,21 @@ importers:
       '@spur/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@spur/edi-core':
+        specifier: workspace:*
+        version: link:../../packages/edi-core
       '@spur/engine':
         specifier: workspace:*
         version: link:../../packages/engine
+      '@spur/grammar':
+        specifier: workspace:*
+        version: link:../../packages/grammar
+      '@spur/grammar-packs':
+        specifier: workspace:*
+        version: link:../../packages/grammar-packs
+      '@spur/graphql':
+        specifier: workspace:*
+        version: link:../../packages/graphql
       '@spur/ports':
         specifier: workspace:*
         version: link:../../packages/ports
