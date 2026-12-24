@@ -133,9 +133,13 @@ describe('local worker on the compose stack (WP-310)', () => {
     const send = queue.send.bind(queue);
     let stopped: Promise<void> | undefined;
     let stop: (() => Promise<void>) | undefined;
+    // The deliver jobs reach the queue only once the first worker has stopped: sent at once, one
+    // could be received before the stop and finished by it, since stopping waits for jobs in flight.
+    const held: Parameters<JobQueue['send']>[] = [];
     queue.send = (async (name, jobs, opts) => {
-      await send(name, jobs, opts);
-      if (name === 'deliver' && stopped === undefined) stopped = stop?.();
+      if (name !== 'deliver') return send(name, jobs, opts);
+      held.push([name, jobs, opts]);
+      stopped ??= stop?.();
     }) as JobQueue['send'];
     const worker = await startDemoWorker(setup, {
       runtime: first,
@@ -146,6 +150,8 @@ describe('local worker on the compose stack (WP-310)', () => {
     await waitFor(async () => (stopped === undefined ? undefined : true), 60_000);
     await stopped;
     expect(await outboundFiles(setup)).toEqual([]);
+    expect(held.length).toBeGreaterThan(0);
+    for (const args of held) await send(...args);
 
     // A new process: new clients on the same table, bucket and queues.
     const again = await startDemoWorker(setup, { publishSnapshots: async () => {} });
