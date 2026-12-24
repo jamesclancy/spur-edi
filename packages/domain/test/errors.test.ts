@@ -40,6 +40,7 @@ const SECTION_8_CODES = [
   'NOT_FOUND',
   'CONFLICT',
   'INTERNAL',
+  'PAYLOAD_MISMATCH',
 ];
 
 /** CR-027: the mapping test bench usage warnings, after the section 8 codes. */
@@ -74,6 +75,15 @@ describe('error catalogue', () => {
     expect(entry.help).toMatch(/output documents/);
     expect(entry.help).toMatch(/chain depth/);
     expect(entry.help).toMatch(/state writes/);
+  });
+
+  it('REQ-ENG-005 REQ-ENG-007 Q-272 Q-304 AC11 PAYLOAD_MISMATCH is a non-retryable error that says to reprocess', () => {
+    expect(ERROR_CATALOGUE.PAYLOAD_MISMATCH).toEqual({
+      severity: 'error',
+      retryable: false,
+      help: 'A re-run of this stage produced other bytes than the object an earlier run stored, for example after a crash of a mapping that reads its own state, or after a configuration change. Reprocess the file.',
+    });
+    expect(new SpurError('PAYLOAD_MISMATCH', 'x').retryable).toBe(false);
   });
 
   it('REQ-ENG-007 isErrorCode accepts catalogue codes only', () => {

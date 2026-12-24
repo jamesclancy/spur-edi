@@ -159,6 +159,12 @@ export const ERROR_CATALOGUE = {
     retryable: true,
     help: 'An unexpected internal error occurred. Retry; if it persists, report the trace id.',
   },
+  // Q-272, Q-304: a re-run met an object of its own with other bytes; retrying meets it again.
+  PAYLOAD_MISMATCH: {
+    severity: 'error',
+    retryable: false,
+    help: 'A re-run of this stage produced other bytes than the object an earlier run stored, for example after a crash of a mapping that reads its own state, or after a configuration change. Reprocess the file.',
+  },
   // CR-027: mapping test bench usage warnings (section 14); they never fail a test run.
   USAGE_REQUIRED_NOT_SET: {
     severity: 'warning',
