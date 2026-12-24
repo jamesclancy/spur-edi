@@ -20,6 +20,7 @@ import {
   type HopReply,
   type HostMessage,
   type RunReport,
+  SIGNAL_CPU_MICROS,
   SIGNAL_INTERRUPT,
   SIGNAL_REPLY,
   SIGNAL_SLOTS,
@@ -45,12 +46,22 @@ import { compiledQuickJs } from './wasm.ts';
 export const SETUP_CPU_MILLIS = 10_000;
 
 /**
- * Q-237: wall-clock milliseconds a run may take past its CPU budget before the host terminates
- * the worker. The interrupt handler stops ordinary runaways at `cpuMillis`; this allowance only
- * has to cover that check's latency, so a kill means a long native call QuickJS cannot interrupt.
- * Time spent awaiting async host reads is not counted, as for the CPU budget.
+ * Q-237: the least wall-clock milliseconds a run may take past its CPU budget before the host
+ * terminates the worker. See `wallClockDeadlineMillis`.
  */
 export const WALL_CLOCK_ALLOWANCE_MILLIS = 500;
+
+/**
+ * Q-237, Q-288, Q-292: the wall-clock backstop of a mapping with a `cpuMillis` budget, in
+ * milliseconds: twice the budget, and at least the budget plus `WALL_CLOCK_ALLOWANCE_MILLIS`. The
+ * budget itself is the worker thread's own CPU time (Q-288), which the interrupt handler enforces
+ * between bytecode steps; the backstop terminates the worker when a long native call QuickJS cannot
+ * interrupt runs on, and leaves a starved thread room to finish on a loaded machine. Time spent
+ * awaiting async host reads is not counted (Q-248).
+ */
+export function wallClockDeadlineMillis(cpuMillis: number): number {
+  return Math.max(2 * cpuMillis, cpuMillis + WALL_CLOCK_ALLOWANCE_MILLIS);
+}
 
 /**
  * Q-235: megabytes of worker thread stack per megabyte of `stackBytes`. Every QuickJS frame also
@@ -72,9 +83,9 @@ const TICK_MILLIS = 10;
 
 export interface QuickJsRuntimeOptions {
   /**
-   * Monotonic milliseconds for the CPU budget (REQ-SCR-003). Defaults to `performance.now()`;
-   * engine code keeps `Date.now()` out (REQ-CON-006). The wall-clock deadline always reads
-   * `performance.now()`.
+   * Monotonic milliseconds for the wall-clock deadlines (Q-237, Q-292) and the setup budget
+   * (`SETUP_CPU_MILLIS`). Defaults to `performance.now()`; engine code keeps `Date.now()` out
+   * (REQ-CON-006). The mapping's `cpuMillis` is charged with the worker thread's CPU time (Q-288).
    */
   timer?: () => number;
   /**
@@ -99,7 +110,15 @@ export interface QuickJsTestHooks {
   workerStackMb?: number;
   /** A stand-in worker script, to test the host's handling of a failing worker. */
   workerUrl?: URL;
+  /**
+   * Q-288: the mapping's CPU milliseconds as the host sees them, given the worker's published
+   * thread CPU (the signal slot, in milliseconds). Defaults to that value unchanged.
+   */
+  cpuSource?: CpuSource;
 }
+
+/** Q-288: maps the worker's published thread CPU milliseconds to the value charged. */
+export type CpuSource = (threadCpuMillis: number) => number;
 
 const positiveInt = z.number().int().positive();
 
@@ -176,7 +195,15 @@ export function createQuickJsRuntimeForTests(
       check(scriptLimitsSchema, limits, 'script limits');
       const stackMb = hooks.workerStackMb ?? workerStackMb(limits.stackBytes);
       const url = hooks.workerUrl ?? defaultWorkerUrl;
-      const session = new QuickJsSession({ ...limits }, timer, prelude, stackMb, url, readTimeout);
+      const cpu = hooks.cpuSource ?? ((millis: number) => millis);
+      const session = new QuickJsSession(
+        { ...limits },
+        { timer, cpu },
+        prelude,
+        stackMb,
+        url,
+        readTimeout,
+      );
       await session.start();
       return session;
     },
@@ -195,14 +222,16 @@ interface WorkerHandle {
 interface RunState {
   id: number;
   phase: 'setup' | 'mapping';
+  /** The session's shared signal slots (the mapping's thread CPU is in `SIGNAL_CPU_MICROS`). */
+  signal: Int32Array;
   /** When the current phase started, on the injected timer. */
   startedAt: number;
   /** CPU milliseconds the current phase may use: `SETUP_CPU_MILLIS`, then `cpuMillis`. */
   budget: number;
-  /** When the current phase started, on `performance.now()`. */
-  wallStartedAt: number;
-  /** Real milliseconds of the current phase spent awaiting async host reads. */
-  wallWaitMs: number;
+  /** Wall-clock milliseconds the current phase may take before the worker is terminated. */
+  deadline: number;
+  /** Milliseconds of the current phase spent awaiting async host reads, on the injected timer. */
+  waitMs: number;
   /** An async host read is in progress: neither budget is charged. */
   waiting: boolean;
   bridge: RunBridge;
@@ -223,6 +252,7 @@ class QuickJsSession implements ScriptSession {
 
   private readonly limits: ScriptLimits;
   private readonly timer: () => number;
+  private readonly cpu: CpuSource;
   private readonly prelude: string;
   private readonly stackMb: number;
   private readonly workerUrl: URL;
@@ -230,7 +260,7 @@ class QuickJsSession implements ScriptSession {
 
   constructor(
     limits: ScriptLimits,
-    timer: () => number,
+    clocks: { timer: () => number; cpu: CpuSource },
     prelude: string,
     stackMb: number,
     workerUrl: URL,
@@ -238,7 +268,8 @@ class QuickJsSession implements ScriptSession {
   ) {
     this.readTimeout = readTimeout;
     this.limits = limits;
-    this.timer = timer;
+    this.timer = clocks.timer;
+    this.cpu = clocks.cpu;
     this.prelude = prelude;
     this.stackMb = stackMb;
     this.workerUrl = workerUrl;
@@ -390,8 +421,8 @@ class QuickJsSession implements ScriptSession {
           run.phase = 'mapping';
           run.startedAt = this.timer();
           run.budget = this.limits.cpuMillis;
-          run.wallStartedAt = performance.now();
-          run.wallWaitMs = 0;
+          run.deadline = wallClockDeadlineMillis(this.limits.cpuMillis);
+          run.waitMs = 0;
           break;
         case 'lookup':
           value = bridge.lookup(values);
@@ -443,7 +474,7 @@ class QuickJsSession implements ScriptSession {
    * waiting for the reply, is replaced); the read's late result is ignored.
    */
   private async wait<T>(run: RunState, read: () => Promise<T>): Promise<T> {
-    const started = performance.now();
+    const started = this.timer();
     run.waiting = true;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const expired = new Promise<never>((_, reject) => {
@@ -461,7 +492,7 @@ class QuickJsSession implements ScriptSession {
     } finally {
       clearTimeout(timeout);
       run.waiting = false;
-      run.wallWaitMs += performance.now() - started;
+      run.waitMs += this.timer() - started;
     }
   }
 
@@ -469,8 +500,19 @@ class QuickJsSession implements ScriptSession {
     Atomics.store(handle.signal, SIGNAL_INTERRUPT, 1);
   }
 
+  /** Wall-clock milliseconds of the current phase, less async host reads (Q-248). */
+  private wallUsed(run: RunState): number {
+    return this.timer() - run.startedAt - run.waitMs;
+  }
+
+  /**
+   * CPU milliseconds of the current phase. The mapping's are the worker thread's own CPU time,
+   * which the worker publishes between bytecode steps (Q-288); time the thread waits for a core
+   * or for a host reply is not in it. The host's setup is measured on the timer.
+   */
   private cpuUsed(run: RunState): number {
-    return this.timer() - run.startedAt - run.bridge.hostWaitMs;
+    if (run.phase === 'setup') return this.wallUsed(run);
+    return this.cpu(Atomics.load(run.signal, SIGNAL_CPU_MICROS) / 1000);
   }
 
   /** The CPU budget (via the interrupt handler) and the wall-clock deadline (a hard kill). */
@@ -480,8 +522,7 @@ class QuickJsSession implements ScriptSession {
       run.timedOut = true;
       this.interrupt(handle);
     }
-    const wall = performance.now() - run.wallStartedAt - run.wallWaitMs;
-    if (wall > run.budget + WALL_CLOCK_ALLOWANCE_MILLIS) {
+    if (this.wallUsed(run) > run.deadline) {
       // Q-237: a long native call QuickJS cannot interrupt. Terminate the thread; the session
       // starts a new worker for its next document. Other sessions have their own workers.
       this.settleCurrent({ killed: true });
@@ -514,7 +555,6 @@ class QuickJsSession implements ScriptSession {
       artifactId: input.artifactId,
       chainDepth: input.chainDepth,
       readOnly: bundle.kind === 'hook',
-      timer: this.timer,
     });
     const recorder = readRecorder(host);
     const inputJson = JSON.stringify({
@@ -542,16 +582,18 @@ class QuickJsSession implements ScriptSession {
     const run: RunState = {
       id: message.id,
       phase: 'setup',
+      signal: handle.signal,
       startedAt: this.timer(),
       budget: SETUP_CPU_MILLIS,
-      wallStartedAt: performance.now(),
-      wallWaitMs: 0,
+      deadline: SETUP_CPU_MILLIS + WALL_CLOCK_ALLOWANCE_MILLIS,
+      waitMs: 0,
       waiting: false,
       bridge,
       timedOut: false,
       settle: (result) => settle(result),
     };
     Atomics.store(handle.signal, SIGNAL_INTERRUPT, 0);
+    Atomics.store(handle.signal, SIGNAL_CPU_MICROS, 0);
     this.current = run;
     handle.worker.ref();
     // Cleared as soon as the run settles, so a tick always belongs to the current run.
@@ -560,8 +602,15 @@ class QuickJsSession implements ScriptSession {
     const result = await settled;
     clearInterval(ticker);
     // The budget is checked again after the run: QuickJS polls the interrupt handler only between
-    // bytecode steps, so an over-budget run is a timeout whatever it returned (Q-237).
-    if (run.phase === 'mapping' && this.cpuUsed(run) > run.budget) run.timedOut = true;
+    // bytecode steps, so an over-budget run is a timeout whatever it returned (Q-237). Only the
+    // thread CPU past cpuMillis (Q-288) or the wall-clock backstop (Q-292) makes it one, so a run
+    // that hit the memory cap first, on a starved thread, stays MAPPING_MEMORY.
+    if (
+      run.phase === 'mapping' &&
+      (this.cpuUsed(run) > run.budget || this.wallUsed(run) > run.deadline)
+    ) {
+      run.timedOut = true;
+    }
 
     let report: RunReport = {};
     if ('report' in result) {

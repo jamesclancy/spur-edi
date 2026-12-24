@@ -9,7 +9,16 @@ import type { ThrownError } from './result.ts';
 export const SIGNAL_REPLY = 0;
 /** Non-zero: the host wants the run stopped (CPU budget, a fatal bridge breach, a host failure). */
 export const SIGNAL_INTERRUPT = 1;
-export const SIGNAL_SLOTS = 2;
+/**
+ * Q-288: the worker thread's own CPU microseconds since the mapping phase started, written by the
+ * worker (`process.threadCpuUsage()`) between bytecode steps and read by the host with
+ * `Atomics.load` for the REQ-SCR-003 `cpuMillis` budget. Saturates at the largest Int32 (35 min).
+ */
+export const SIGNAL_CPU_MICROS = 2;
+export const SIGNAL_SLOTS = 3;
+
+/** Q-288: the worker publishes its thread CPU time at most this often, in milliseconds. */
+export const CPU_PUBLISH_INTERVAL_MILLIS = 1;
 
 /** The bridge functions the sandbox sees on `__spurHost`; each one is a blocking hop to the host. */
 export const BRIDGE_FUNCTIONS = [
