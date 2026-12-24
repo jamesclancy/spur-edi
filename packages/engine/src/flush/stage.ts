@@ -12,7 +12,12 @@ import { z } from 'zod';
 import { readCdxRecord } from '../cdx/index.ts';
 import { contentTypeOf } from '../content-types.ts';
 import { batchRefOf, isConflict, MAX_JOB_DELAY_SECONDS, mergedOutput } from '../envelope/merge.ts';
-import { type ControlLevel, controlNumber, STANDARD_LEVELS } from '../envelope/numbers.ts';
+import {
+  type ControlLevel,
+  controlNumber,
+  recordGroupNumbers,
+  STANDARD_LEVELS,
+} from '../envelope/numbers.ts';
 import { PasswordCache } from '../envelope/passwords.ts';
 import { envelopeSettings } from '../envelope/profile.ts';
 import { type Content, functionalId, writeEdifact, writeX12Groups } from '../envelope/write.ts';
@@ -102,10 +107,13 @@ async function flush(ctx: StageContext): Promise<StageOutcome | { requeue: Stage
     // SPEC-Q-282: point 5. The batch stays `flushing` and its documents stay `ok`.
     return { status: 'error', error: { ...rejected.error, code: 'SERIALIZE_INVALID' } };
   }
+  const { bytes, controlRef, groupNumbers = [] } = written;
+  const { runId, editype, messageType, fromPartnerId, toPartnerId, routeId, test } = artifact;
+  if (toPartnerId !== undefined && groupNumbers.length > 0) {
+    await recordGroupNumbers(tracking, tenantId, toPartnerId, output.id, groupNumbers);
+  }
   if (batch.status === 'flushing') await close(tracking, tenantId, batch, 'flushed');
 
-  const { bytes, controlRef } = written;
-  const { runId, editype, messageType, fromPartnerId, toPartnerId, routeId, test } = artifact;
   const file: NewArtifact = {
     id: output.id,
     kind: 'file',
@@ -226,6 +234,8 @@ async function readRecords(
 interface Merged extends WriteResult {
   /** ISA13 or UNB 0020. */
   controlRef?: string;
+  /** GS06 of each group of an X12 file (CR-034). */
+  groupNumbers?: string[];
 }
 
 /**
@@ -280,7 +290,12 @@ async function writeMerged(
         documents.push({ ...content, controlNumber: await next('st', st++) });
       groups.push({ controlNumber: await next('gs', index), documents });
     }
-    return { ...writeX12Groups(groups, settings, isa, { test, at }), controlRef: isa };
+    const groupNumbers = groups.map((g) => g.controlNumber);
+    return {
+      ...writeX12Groups(groups, settings, isa, { test, at }),
+      controlRef: isa,
+      groupNumbers,
+    };
   }
   const unb = await next('unb', 0);
   const documents = [];
