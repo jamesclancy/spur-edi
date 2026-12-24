@@ -3,7 +3,7 @@
 // the worker with its scheduler, and the web console until Ctrl+C (WP-310, section 4).
 import { type ChildProcess, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { devEnvironment } from '../local/dev-env.ts';
+import { devEnvironment, devSetupSteps } from '../local/dev-env.ts';
 
 const mode = process.argv.includes('--lite') ? 'lite' : 'full';
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -19,23 +19,7 @@ const run = (command: string, args: string[]): Promise<void> =>
     );
   });
 
-const services = mode === 'full' ? [] : ['postgres'];
-await run('pnpm', ['stack:up', ...services]);
-await run('pnpm', ['stack:health', ...(mode === 'full' ? [] : ['--only', 'postgres'])]);
-await run('pnpm', [
-  'exec',
-  'turbo',
-  'run',
-  'build',
-  '--filter=@spur/api^...',
-  '--filter=@spur/worker^...',
-  '--filter=@spur/web^...',
-  '--output-logs=errors-only',
-]);
-await run('pnpm', ['--filter', '@spur/db', 'migrate']);
-await run('pnpm', ['--filter', '@spur/db', 'seed']);
-await run('node', ['apps/worker/src/cli/dev-seed.ts']);
-await run('pnpm', ['--filter', '@spur/web', 'run', 'codegen']);
+for (const [command, args] of devSetupSteps(mode)) await run(command, args);
 
 const processes: [string, string, string[]][] = [
   ['api', 'node', ['apps/api/src/local.ts']],
