@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Grammar packs: one sample grammar per v1 editype, and the generated UN/EDIFACT D.96A pack (WP-111), each with a manifest of sources and checksums.",
+  "description": "Grammar packs: one sample grammar per v1 editype, and the generated UN/EDIFACT D.96A pack (WP-111) and the CONTRL pack from TRADE/WP.4/R.1186 (WP-308a), each with a manifest of sources and checksums.",
   "files": [
     "samples",
     "edifact"

@@ -4,7 +4,7 @@ import type { Artifact, CompiledConfig, CompiledOutboundLeg } from '@spur/ports'
 import type { GrammarLookup } from '../parse/config.ts';
 import { envelopeFacts } from '../parse/partners.ts';
 import { registry } from '../parse/stage.ts';
-import { legGone, outboundLeg } from './generate.ts';
+import { CONTRL_VERSION, legGone, outboundLeg } from './generate.ts';
 import { TA1_GRAMMAR } from './x12.ts';
 
 /** An acknowledgement is an outbound document made from the received file itself. */
@@ -31,6 +31,10 @@ export function acknowledgementSource(
   }
   const rest = { parentId: file.id, ...(leg === undefined ? {} : { leg }) };
   if (messageType === 'TA1') return { grammar: TA1_GRAMMAR, ...rest };
+  if (messageType === 'CONTRL') {
+    const type = { type: messageType, version: CONTRL_VERSION };
+    return { grammar: grammars.forEnvelope('edifact', type), ...rest };
+  }
   // The same numbers as in `Acknowledger.run`: they make the ids.
   let slot = 0;
   for (const interchange of registry.get('x12').scanEnvelope?.(bytes) ?? []) {

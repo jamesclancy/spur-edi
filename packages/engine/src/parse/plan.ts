@@ -205,15 +205,34 @@ const UNH_BYTES = 1024;
 function messageIdentifier(
   bytes: Uint8Array,
   header: ByteRange,
-  { range, messageType }: DocumentBoundary,
+  boundary: DocumentBoundary,
 ): EnvelopeType {
+  const id = identifierOf(bytes, header, boundary);
+  return { type: boundary.messageType, version: (id['0052'] ?? '') + (id['0054'] ?? '') };
+}
+
+/** The components of S009, in order. */
+const S009 = ['0065', '0052', '0054', '0051', '0057'];
+
+/** The S009 components of a message's UNH by id, for a CONTRL that names it (WP-308a). */
+export const unhIdentifier = (
+  bytes: Uint8Array,
+  interchange: InterchangeInfo,
+  boundary: DocumentBoundary,
+): Readonly<Record<string, string>> => identifierOf(bytes, headerRange(interchange), boundary);
+
+function identifierOf(
+  bytes: Uint8Array,
+  header: ByteRange,
+  { range }: DocumentBoundary,
+): Record<string, string> {
   const end = Math.min(range.end, range.start + UNH_BYTES);
   const head = withHeader(bytes, header, { start: range.start, end });
   const [unh] = tokenizeEdifact(head, POSITIONAL).records;
   const id = unh?.fields._2;
-  const part = (n: string): string =>
-    typeof id === 'object' && !Array.isArray(id) ? (id[n] ?? '') : '';
-  return { type: messageType, version: part('_2') + part('_3') };
+  const parts = typeof id === 'object' && !Array.isArray(id) ? id : {};
+  const found = S009.map((component, i) => [component, parts[`_${i + 1}`] ?? ''] as const);
+  return Object.fromEntries(found.filter(([, value]) => value !== ''));
 }
 
 /** The bytes of `range` behind the header of its interchange. */
