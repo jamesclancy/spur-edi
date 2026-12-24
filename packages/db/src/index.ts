@@ -1,6 +1,7 @@
 export * from './api-key.ts';
 export * from './client.ts';
 export * from './config-lock.ts';
+export * from './dev-seed.ts';
 export * from './identity.ts';
 export * from './jsonb.ts';
 export * from './migrate.ts';

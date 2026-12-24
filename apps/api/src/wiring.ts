@@ -11,6 +11,7 @@ import { dbAuditWriter } from './audit.ts';
 import { createAuthenticator } from './auth.ts';
 import { apiChannelRegistry } from './channel-registry.ts';
 import { type ApiEnv, parseApiEnv } from './config.ts';
+import { createLocalApiAdapters } from './local-adapters.ts';
 import { loadPersistedDocuments } from './persisted-documents.ts';
 import { type ApiServer, createApiServer } from './server.ts';
 import { realSources } from './sources/index.ts';
@@ -41,9 +42,11 @@ function write(level: string, message: string, data?: Record<string, unknown>) {
 export function buildApi(
   source: Record<string, string | undefined>,
   logger: Logger = stdoutLogger,
+  /** Built by the caller, as `startLocalApi` does; default `createAdapters` for `SPUR_RUNTIME`. */
+  prebuilt?: LocalAdapterSet,
 ): Api {
   const env = parseApiEnv(source);
-  const adapters = createAdapters(env.SPUR_RUNTIME, source, { logger });
+  const adapters = prebuilt ?? createAdapters(env.SPUR_RUNTIME, source, { logger });
   const db = createDbClient({
     connectionString: env.SPUR_DATABASE_URL,
     applicationName: 'spur-api',
@@ -90,6 +93,27 @@ export function buildApi(
   });
   const inbound = createInboundHandler(adapters, logger);
   return { env, yoga, inbound, close: () => db.close() };
+}
+
+/**
+ * The API of the local process (`pnpm dev`, `pnpm dev:lite`): the `local` or `memory` adapter set
+ * with the in-process indexer on its tracking store (WP-310). `aws` is the Lambda entry's.
+ */
+export async function startLocalApi(
+  source: Record<string, string | undefined>,
+  logger: Logger = stdoutLogger,
+): Promise<Api> {
+  const env = parseApiEnv(source);
+  if (env.SPUR_RUNTIME === 'aws') return buildApi(source, logger);
+  const local = await createLocalApiAdapters(env.SPUR_RUNTIME, source, logger);
+  const api = buildApi(source, logger, local.adapters);
+  return {
+    ...api,
+    async close() {
+      await api.close();
+      await local.close();
+    },
+  };
 }
 
 /**

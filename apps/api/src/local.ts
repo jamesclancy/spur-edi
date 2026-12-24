@@ -1,9 +1,10 @@
 // Usage: pnpm dev:api (needs SPUR_DATABASE_URL; see src/config.ts for the other variables)
 // Serves GraphQL, /healthz, /readyz and POST /inbound/{tenant}/{channel} on port 4000.
 import { startLocalServer } from './node-adapter.ts';
-import { buildApi } from './wiring.ts';
+import { startLocalApi } from './wiring.ts';
 
-const api = buildApi(process.env);
+// SPUR_RUNTIME=local (pnpm dev) or memory (pnpm dev:lite), with the in-process indexer (WP-310).
+const api = await startLocalApi(process.env);
 await startLocalServer({
   graphql: api.yoga,
   inbound: api.inbound,

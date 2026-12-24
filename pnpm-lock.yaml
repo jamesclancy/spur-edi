@@ -305,6 +305,9 @@ importers:
       '@graphql-yoga/plugin-persisted-operations':
         specifier: 'catalog:'
         version: 3.24.6(graphql-yoga@5.24.6(graphql@16.15.0))(graphql@16.15.0)
+      '@spur/adapters-aws':
+        specifier: workspace:*
+        version: link:../../packages/adapters-aws
       '@spur/adapters-local':
         specifier: workspace:*
         version: link:../../packages/adapters-local
@@ -338,6 +341,9 @@ importers:
       '@spur/script-runtime':
         specifier: workspace:*
         version: link:../../packages/script-runtime
+      '@spur/search':
+        specifier: workspace:*
+        version: link:../../packages/search
       graphql:
         specifier: 'catalog:'
         version: 16.15.0
@@ -390,18 +396,33 @@ importers:
 
   apps/cli:
     dependencies:
+      '@spur/adapters-aws':
+        specifier: workspace:*
+        version: link:../../packages/adapters-aws
+      '@spur/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@spur/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@spur/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
       '@spur/grammar':
         specifier: workspace:*
         version: link:../../packages/grammar
       '@spur/grammar-packs':
         specifier: workspace:*
         version: link:../../packages/grammar-packs
+      '@spur/ports':
+        specifier: workspace:*
+        version: link:../../packages/ports
       '@spur/script-runtime':
         specifier: workspace:*
         version: link:../../packages/script-runtime
+      '@spur/worker':
+        specifier: workspace:*
+        version: link:../worker
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -597,21 +618,42 @@ importers:
 
   apps/worker:
     dependencies:
+      '@spur/adapters-aws':
+        specifier: workspace:*
+        version: link:../../packages/adapters-aws
       '@spur/adapters-local':
         specifier: workspace:*
         version: link:../../packages/adapters-local
       '@spur/channels':
         specifier: workspace:*
         version: link:../../packages/channels
+      '@spur/config-compiler':
+        specifier: workspace:*
+        version: link:../../packages/config-compiler
+      '@spur/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@spur/domain':
         specifier: workspace:*
         version: link:../../packages/domain
       '@spur/engine':
         specifier: workspace:*
         version: link:../../packages/engine
+      '@spur/grammar':
+        specifier: workspace:*
+        version: link:../../packages/grammar
+      '@spur/grammar-packs':
+        specifier: workspace:*
+        version: link:../../packages/grammar-packs
       '@spur/ports':
         specifier: workspace:*
         version: link:../../packages/ports
+      '@spur/script-runtime':
+        specifier: workspace:*
+        version: link:../../packages/script-runtime
+      '@spur/search':
+        specifier: workspace:*
+        version: link:../../packages/search
       zod:
         specifier: 'catalog:'
         version: 4.6.7

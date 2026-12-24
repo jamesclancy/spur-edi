@@ -8,3 +8,4 @@ coverage/
 !.env.example
 osv-results.json
 .DS_Store
+.data/
