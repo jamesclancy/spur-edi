@@ -32,7 +32,15 @@ export {
   mergeKeyOf,
   runIndexOf,
 } from './envelope/merge.ts';
-export { flushRunBatches, flushStage, MERGED_EVENT_CODE } from './flush/index.ts';
+export {
+  type FlushDue,
+  type FlushDueInput,
+  type FlushNotDueReason,
+  flushDue,
+  flushRunBatches,
+  flushStage,
+  MERGED_EVENT_CODE,
+} from './flush/index.ts';
 export * from './handler.ts';
 export * from './housekeeping/index.ts';
 export * from './jobs.ts';

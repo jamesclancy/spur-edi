@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { type AckSweepOptions, sweepOverdueAcks } from '../acks/sweep.ts';
 import { errorFields, type LogSink } from '../logging.ts';
 import type { Metrics } from '../metrics.ts';
+import { sweepLostFlushes } from './flushes.ts';
 import { sweepExpiredLeases } from './leases.ts';
 import { sweepStaleQueued } from './queued.ts';
 
@@ -35,6 +36,11 @@ export interface HousekeepingDeps {
     TrackingStore,
     | 'listExpiredLeases'
     | 'listStaleQueued'
+    | 'listStaleMergeFiles'
+    | 'getArtifact'
+    | 'listEvents'
+    | 'getMergeBatch'
+    | 'getRun'
     | 'transitionStatus'
     | 'takeLease'
     | 'listAckDue'
@@ -63,6 +69,11 @@ export interface Every15mResult {
   queuedResent: number;
   queuedSkipped: number;
   queuedUnroutable: number;
+  /** The lost-flush sweep's counts (WP-306c). */
+  flushResent: number;
+  flushSkipped: number;
+  flushNotDue: number;
+  flushUnknown: number;
   overdue: number;
 }
 
@@ -79,9 +90,10 @@ export type HousekeepingResult = Every15mResult | DailyResult;
 /**
  * The `housekeeping` job (section 4 Lambda `housekeeping`, section 16 "Operations").
  * - `every15m`: the stuck-lease sweep, which also covers lost job sends (Q-257), then the queued
- *   safety net for items whose job was never sent or was lost (CR-035), then the overdue
- *   acknowledgement sweep (REQ-ACK-004). Each runs even if another fails; the first error is
- *   thrown after all three. `QueuedResent` is emitted once per pass with the re-sent count.
+ *   safety net for items whose job was never sent or was lost (CR-035), then the lost-flush sweep
+ *   for merge batches whose flush job was lost (WP-306c), then the overdue acknowledgement sweep
+ *   (REQ-ACK-004). Each runs even if another fails; the first error is thrown after all four.
+ *   `QueuedResent` is emitted once per pass with the queued safety net's re-sent count.
  * - `daily`: retention counts, logged only. It deletes nothing: S3 lifecycle, DynamoDB TTL and the
  *   index lifecycle policy enforce retention (Q-257, REQ-BLOB-003).
  */
@@ -115,6 +127,15 @@ async function every15m(deps: HousekeepingDeps): Promise<Every15mResult> {
     return { resent: 0, skipped: 0, unroutable: 0 };
   });
   metrics.emit('QueuedResent', queued.resent);
+  const flushes = await sweepLostFlushes(
+    { tracking, queue, log },
+    now,
+    deps.staleQueuedSeconds === undefined ? {} : { staleQueuedSeconds: deps.staleQueuedSeconds },
+  ).catch((error: unknown) => {
+    failures.push(error);
+    log.error('housekeeping.flushes_failed', errorFields(error));
+    return { resent: 0, skipped: 0, notDue: 0, unknown: 0 };
+  });
   const acks = await sweepOverdueAcks({ tracking, metrics, log }, now, deps.ackSweep).catch(
     (error: unknown) => {
       failures.push(error);
@@ -128,6 +149,10 @@ async function every15m(deps: HousekeepingDeps): Promise<Every15mResult> {
     queuedResent: queued.resent,
     queuedSkipped: queued.skipped,
     queuedUnroutable: queued.unroutable,
+    flushResent: flushes.resent,
+    flushSkipped: flushes.skipped,
+    flushNotDue: flushes.notDue,
+    flushUnknown: flushes.unknown,
     ...acks,
   };
   log.info('housekeeping.done', { ...result, failed: failures.length });
