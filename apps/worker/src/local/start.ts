@@ -1,4 +1,5 @@
 import { createAwsS3ClientFactory, parseLocalStackEnv } from '@spur/adapters-aws';
+import { createMemoryTrackingStore } from '@spur/adapters-local';
 import { createChannelRegistry, registerLocaldirChannel, registerS3Channel } from '@spur/channels';
 import { compileTenantConfig } from '@spur/config-compiler';
 import { createDbClient } from '@spur/db';
@@ -9,6 +10,7 @@ import {
   type LogSink,
   type MetricsSink,
   type RunFunctions,
+  syncSchedules,
 } from '@spur/engine';
 import type { AdapterSet } from '@spur/ports';
 import {
@@ -85,6 +87,31 @@ function databasePublisher(env: LocalWorkerEnv, log: LogSink): SnapshotPublisher
 }
 
 /**
+ * Registers the poll schedules of each tenant's snapshot with the runtime's node-cron store, once at
+ * start (Q-289 point 1, decided): a cron change needs a worker restart, as event sources do. A
+ * tenant whose sync fails is logged and skipped.
+ *
+ * The node-cron schedules live and die with this process, so the record of what was applied must
+ * too: `syncSchedules` skips a version it has applied already, and under `local` the tracking table
+ * outlives the process, so a restart would find the version applied and register nothing.
+ */
+async function startSchedules(
+  adapters: AdapterSet,
+  tenants: readonly string[],
+  log: LogSink,
+): Promise<void> {
+  const applied = createMemoryTrackingStore({ clock: adapters.clock });
+  const deps = { schedules: adapters.schedules, tracking: applied, log };
+  for (const tenantId of tenants) {
+    try {
+      await syncSchedules(deps, tenantId, await adapters.configSnapshots.current(tenantId));
+    } catch (error) {
+      log.warn('worker.schedules_failed', { tenantId, ...errorFields(error) });
+    }
+  }
+}
+
+/**
  * The local worker process (section 4 local topology, section 6 `apps/worker`): the adapter set of
  * `SPUR_RUNTIME`, the four job queues through `JobConsumer` with the same handlers as the Lambda
  * entries (REQ-ARC-005), node-cron schedules, the housekeeping schedules (WP-311) and the event
@@ -111,6 +138,7 @@ export async function startLocalWorker(
       options.publishSnapshots ??
       (env.SPUR_RUNTIME === 'memory' ? databasePublisher(env, log) : undefined);
     await publish?.(adapters, env.SPUR_WORKER_TENANTS);
+    await startSchedules(adapters, env.SPUR_WORKER_TENANTS, log);
 
     const channels = createChannelRegistry(createChannelSettingsRegistry());
     registerLocaldirChannel(channels);
