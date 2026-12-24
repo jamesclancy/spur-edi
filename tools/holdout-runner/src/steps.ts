@@ -13,6 +13,7 @@ import {
   type Resolve,
 } from './checks.ts';
 import { parseEdi, sniffEdi } from './compare/edi.ts';
+import type { GrammarBook } from './compare/grammars.ts';
 import { parseIgnore, picks } from './compare/ignore.ts';
 import { CAPTURE_IN_TEXT, CAPTURE_TOKEN, type Step } from './format2.ts';
 import type { Match } from './manifest.ts';
@@ -36,6 +37,8 @@ export interface StepEnv {
   deadline: number;
   /** Captured values by name; filled by capture steps. Never printed. */
   captures: Map<string, string>;
+  /** The grammars `expect.outbound` entries name (CR-037 section 14). */
+  grammars?: GrammarBook;
 }
 
 /** Never equal to an artifact field: what a capture token stands for before its capture ran. */
@@ -156,7 +159,12 @@ async function unmetOf(env: StepEnv, step: StepOf<'wait'>): Promise<string[]> {
       outbound.set(entry.channel, await env.session.outbound(entry.channel));
       expected.push(await env.file(entry.file));
     }
-    return outboundSymptoms({ expect: { outbound: until.outbound } }, outbound, expected).symptoms;
+    return outboundSymptoms(
+      { expect: { outbound: until.outbound } },
+      outbound,
+      expected,
+      env.grammars,
+    ).symptoms;
   }
   return artifactSymptoms({ expect: until }, await env.session.artifacts(), resolve);
 }

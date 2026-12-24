@@ -3,6 +3,7 @@
 // the manifest, never payload content, file contents or expected values (section 17).
 
 import { interchanges, parseEdi } from './compare/edi.ts';
+import type { GrammarBook } from './compare/grammars.ts';
 import { compareFiles } from './compare/index.ts';
 import { CAPTURE_TOKEN } from './format2.ts';
 import type { Manifest, Match } from './manifest.ts';
@@ -138,6 +139,7 @@ export function outboundSymptoms(
   manifest: Pick<Manifest, 'expect'>,
   outbound: Outbound,
   expected: readonly Uint8Array[],
+  grammars?: GrammarBook,
 ): OutboundMatch {
   const symptoms: string[] = [];
   const used = new Map<string, Set<string>>();
@@ -155,12 +157,14 @@ export function outboundSymptoms(
     }
     let reason = '';
     for (const file of candidates) {
-      const result = compareFiles(
-        file.bytes,
-        expected[i] ?? new Uint8Array(),
-        entry.compare,
-        entry.ignore,
-      );
+      // CR-037 section 14: format 2 entries may carry `order` and `grammar`.
+      const extra = entry as { order?: 'strict' | 'unordered'; grammar?: string };
+      const result = compareFiles(file.bytes, expected[i] ?? new Uint8Array(), entry.compare, {
+        ...(entry.ignore === undefined ? {} : { ignore: entry.ignore }),
+        ...(extra.order === undefined ? {} : { order: extra.order }),
+        ...(extra.grammar === undefined ? {} : { grammar: extra.grammar }),
+        ...(grammars === undefined ? {} : { grammars }),
+      });
       if (result.equal) {
         taken.add(file.name);
         return;
