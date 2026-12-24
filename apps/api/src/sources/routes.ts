@@ -77,9 +77,12 @@ interface Reference {
 /**
  * Routes over Postgres for one request's tenant (WP-502b). Every call runs in a `withTenant`
  * transaction (REQ-SEC-001); changes go through `changeConfig`, and a route and its legs are
- * replaced as one unit.
+ * replaced as one unit. `dryRun` is `routeDryRun` (dry-run.ts).
  */
-export function databaseRoutesSource(deps: RoutesDeps, tenantId: string | null): RoutesSource {
+export function databaseRoutesSource(
+  deps: RoutesDeps,
+  tenantId: string | null,
+): Omit<RoutesSource, 'dryRun'> {
   const { routes: repo, clock } = deps;
   const inTenant = <T>(fn: (tx: TenantTx) => Promise<T>) =>
     withTenant(deps.db, tenantOf(tenantId), fn);

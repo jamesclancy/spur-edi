@@ -697,6 +697,20 @@ function mockRoutesSource(data: () => TenantData, clock: ClockLike): RoutesSourc
       await record(recordChangeAudit('upsertRoute', 'route', existing, route));
       return { ok: route };
     },
+    // The canned answer `pnpm api:mock` serves: one output per outbound leg (WP-504c AC7).
+    async dryRun(routeId) {
+      const route = data().routes.find((r) => r.id === routeId);
+      if (route === undefined) return missing(['routeId'], 'route');
+      const outputs = route.outbound.map((leg) => ({
+        editype: leg.editype ?? 'edifact',
+        messageType: leg.messageType,
+        toPartnerId: leg.toPartnerId,
+        channelId: leg.channelId,
+        filename: `${route.code}-dry-run.edi`,
+        preview: null,
+      }));
+      return { ok: { ok: true, documents: 1, outputs, issues: [], error: null } };
+    },
   };
 }
 

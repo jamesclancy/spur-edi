@@ -4,11 +4,19 @@ import {
   routeSettingsSchema,
   unknownPartnerPolicySchema,
 } from '@spur/domain';
+import type { GraphQLError } from 'graphql';
 import { z } from 'zod';
 import { recordAudit } from '../audit.ts';
 import { builder } from '../builder.ts';
+import { apiError } from '../errors.ts';
 import type { RouteInboundRec, RouteOutboundRec, RouteRec } from '../records.ts';
-import { loadOrNull, type SourceResult } from '../sources/index.ts';
+import {
+  type DryRunOutputShape,
+  type DryRunResultShape,
+  loadOrNull,
+  type SourceResult,
+} from '../sources/index.ts';
+import { checkedUploadKey, NOT_AN_UPLOAD_KEY } from '../uploads.ts';
 import { Channel } from './channels.ts';
 import {
   codeSchema,
@@ -17,10 +25,10 @@ import {
   failed,
   idSchema,
   loadOrThrow,
-  mustGet,
   nameSchema,
   optional,
   payloadOf,
+  type UserErrorShape,
   validate,
   vocabEnum,
 } from './common.ts';
@@ -186,14 +194,6 @@ const RoutePayload = payloadOf('RoutePayload', 'route', Route);
 const routePayload = (r: SourceResult<RouteRec>) =>
   'ok' in r ? done('route', r.ok) : failed('route', r.errors);
 
-interface DryRunOutputShape {
-  editype: RouteOutboundRec['editype'] & string;
-  messageType: string | null;
-  toPartnerId: string | null;
-  channelId: string | null;
-  filename: string | null;
-  preview: string | null;
-}
 const DryRunOutput = builder.objectRef<DryRunOutputShape>('DryRunOutput').implement({
   fields: (t) => ({
     editype: t.expose('editype', { type: EditypeEnum }),
@@ -213,17 +213,26 @@ const DryRunOutput = builder.objectRef<DryRunOutputShape>('DryRunOutput').implem
   }),
 });
 
-const DryRunResult = builder
-  .objectRef<{ ok: boolean; documents: number; outputs: DryRunOutputShape[] }>('DryRunResult')
-  .implement({
-    fields: (t) => ({
-      ok: t.exposeBoolean('ok'),
-      documents: t.exposeInt('documents'),
-      outputs: t.expose('outputs', { type: [DryRunOutput] }),
-      issues: t.field({ type: [ValidationIssue], resolve: () => [] }),
-      error: t.field({ type: ArtifactError, nullable: true, resolve: () => null }),
-    }),
-  });
+const DryRunResult = builder.objectRef<DryRunResultShape>('DryRunResult').implement({
+  fields: (t) => ({
+    ok: t.exposeBoolean('ok'),
+    documents: t.exposeInt('documents'),
+    outputs: t.expose('outputs', { type: [DryRunOutput] }),
+    issues: t.expose('issues', { type: [ValidationIssue] }),
+    error: t.expose('error', { type: ArtifactError, nullable: true }),
+  }),
+});
+
+/**
+ * SPEC-Q-298: `DryRunResult` has no `errors` field, so a user error of `dryRunRoute` is a
+ * BAD_USER_INPUT GraphQL error whose extensions carry the `UserError` fields (`field`, `reason`).
+ */
+function userInputError({ field, code, message }: UserErrorShape): GraphQLError {
+  const error = apiError('BAD_USER_INPUT', message);
+  error.extensions.field = field;
+  error.extensions.reason = code;
+  return error;
+}
 
 builder.queryFields((t) => ({
   routes: t.field({ type: [Route], resolve: (_, __, ctx) => ctx.sources.routes.list() }),
@@ -244,17 +253,24 @@ builder.mutationFields((t) => ({
     authScopes: { developer: true },
     type: DryRunResult,
     args: { routeId: t.arg.id({ required: true }), uploadKey: t.arg.string({ required: true }) },
-    resolve: (_, { routeId }, ctx) => {
-      const route = mustGet(ctx.data.routes, routeId, 'Route');
-      const outputs = route.outbound.map((leg) => ({
-        editype: leg.editype ?? 'edifact',
-        messageType: leg.messageType,
-        toPartnerId: leg.toPartnerId,
-        channelId: leg.channelId,
-        filename: `${route.code}-dry-run.edi`,
-        preview: null,
-      }));
-      return { ok: true, documents: 1, outputs };
+    resolve: async (_, { routeId, uploadKey }, ctx) => {
+      // FIELD_INVALID for a key of another tenant or purpose (REQ-SEC-001, SPEC-Q-138).
+      const key = checkedUploadKey(ctx, uploadKey, 'sample');
+      if (key === null) {
+        throw userInputError({
+          field: ['uploadKey'],
+          code: 'FIELD_INVALID',
+          message: NOT_AN_UPLOAD_KEY,
+        });
+      }
+      const result = await ctx.sources.routes.dryRun(routeId, key);
+      if ('errors' in result) {
+        const first = result.errors[0];
+        // A source that reports errors must name one; an empty list is a bug in the source.
+        if (first === undefined) throw apiError('INTERNAL', 'The dry run failed without a reason');
+        throw userInputError(first as UserErrorShape);
+      }
+      return result.ok;
     },
   }),
 }));
