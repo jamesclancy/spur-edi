@@ -32,7 +32,7 @@ import { configPublisher } from './config-shared.ts';
 import { trackingCountersSource } from './counters.ts';
 import { databaseGrammarsSource } from './grammars.ts';
 import { databaseMappingsSource, databaseMappingTestsSource } from './mappings.ts';
-import { type MonitoringTracking, searchStatsSource, trackingRunsSource } from './monitoring.ts';
+import { searchStatsSource, trackingRunsSource } from './monitoring.ts';
 import { databasePartnersSource } from './partners.ts';
 import { databaseRoutesSource } from './routes.ts';
 import { databaseRulesSource } from './rules.ts';
@@ -45,11 +45,7 @@ import { databaseRulesSource } from './rules.ts';
  */
 export function realSources(deps: {
   db: Database;
-  tracking: Pick<
-    TrackingStore,
-    'listCounters' | 'getCounter' | 'resetCounter' | 'createRun' | 'addRunCounts' | 'completeRun'
-  > &
-    MonitoringTracking;
+  tracking: TrackingStore;
   blobs: Pick<BlobStore, 'put' | 'presignGet' | 'get'>;
   /** Artifact lists and dashboard statistics (WP-504, REQ-API-011). */
   search: Pick<SearchIndex, 'query' | 'aggregate'>;
@@ -120,6 +116,7 @@ export function realSources(deps: {
     registry: deps.channelRegistry,
     secrets: deps.secrets,
     egressAddresses: deps.egressAddresses ?? [],
+    tracking: deps.tracking,
     ...(deps.logger ? { logger: deps.logger } : {}),
   };
   const monitoring = { tracking: deps.tracking, search: deps.search, blobs: deps.blobs };
