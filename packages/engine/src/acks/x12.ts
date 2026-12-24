@@ -73,7 +73,7 @@ export function element(
 }
 
 /** Where the records of an acknowledgement are in its grammar. */
-interface Layout {
+export interface Layout {
   readonly groupResponse: string;
   readonly sets: GroupNode;
   readonly setResponse: string;
@@ -91,7 +91,7 @@ interface Layout {
  * Reads the shape both sets have: after ST a group response; a loop per set of set response, loop of
  * segment notes with element notes, and set status; then a group status before SE.
  */
-function layoutOf(grammar: EffectiveGrammar): Layout {
+export function layoutOf(grammar: EffectiveGrammar): Layout {
   const missing = (what: string): never => {
     throw new SpurError('GRAMMAR_INVALID', `The acknowledgement grammar has no ${what}`, {
       details: { messageType: grammar.grammar.messageType },
