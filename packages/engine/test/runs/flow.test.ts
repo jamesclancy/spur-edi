@@ -3,7 +3,7 @@ import { rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseS3Event } from '@spur/channels';
 import { MemoryS3Server } from '@spur/channels/testing';
-import { SpurError } from '@spur/domain';
+import type { SpurError } from '@spur/domain';
 import type { CompiledChannel } from '@spur/ports';
 import { describe, expect, it, vi } from 'vitest';
 import { createRunFunctions } from '../../src/index.ts';
@@ -287,12 +287,15 @@ describe('manual runs', () => {
     expect(await code(runs.submitInbound('t', submit(SMALL), ACTOR))).toBe('CONFIG_INVALID');
   });
 
-  it('section 8 runRoute names the missing mode until WP-309b', async () => {
+  it('section 8 REQ-API-009 WP-309d runRoute starts a manual run of a route with a pollable channel', async () => {
     const { runs } = await flowWorld();
-    await expect(runs.runRoute(TENANT, ROUTE, ACTOR)).rejects.toMatchObject({
-      code: 'CONFIG_INVALID',
-      details: { mode: 'poll' },
+    expect(await runs.runRoute(TENANT, ROUTE, ACTOR)).toMatchObject({
+      trigger: 'manual',
+      status: 'running',
+      routeId: ROUTE,
     });
-    await expect(runs.runRoute(TENANT, CHANNEL, ACTOR)).rejects.toBeInstanceOf(SpurError);
+    await expect(runs.runRoute(TENANT, CHANNEL, ACTOR)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
   });
 });
