@@ -265,14 +265,44 @@ describe('mail channels against the compose mail twins (WP-406b)', () => {
   });
 
   it('AC4 REQ-SEC-004 no plain IMAP or POP3 port is published', async () => {
-    for (const port of ['3143', '3110', '143', '110']) {
-      const published = await compose('port', 'greenmail', port).then(
-        (r) => r.stdout.trim(),
-        () => '',
-      );
-      expect(published, `greenmail ${port}`).toMatch(/^(:0)?$/);
+    // Runtime-neutral: `compose port` prints `invalid IP:0` on Docker and nothing on Podman for an
+    // unpublished port, so read the publishers that `compose ps` reports instead.
+    const { stdout } = await compose('ps', '--format', 'json', 'greenmail');
+    const publishers = parseComposePs(stdout).flatMap((c) => c.Publishers ?? []);
+    const published = publishers.filter((p) => Number(p.PublishedPort) > 0);
+    for (const port of [3143, 3110, 143, 110]) {
+      expect(
+        published.filter((p) => Number(p.TargetPort) === port),
+        `greenmail ${port}`,
+      ).toEqual([]);
     }
-    const { stdout } = await compose('port', 'greenmail', '3993');
-    expect(stdout.trim()).toBe(`${HOST}:${ports.imaps}`);
+    expect(published.map((p) => Number(p.PublishedPort)).sort((a, b) => a - b)).toEqual(
+      [ports.imaps, ports.pop3s].sort((a, b) => a - b),
+    );
+    expect(
+      published.find((p) => Number(p.TargetPort) === 3993)?.PublishedPort,
+      'greenmail 3993',
+    ).toBe(ports.imaps);
   });
 });
+
+interface ComposePublisher {
+  URL?: string;
+  TargetPort?: number;
+  PublishedPort?: number;
+  Protocol?: string;
+}
+
+/** `compose ps --format json` prints one object per line (Compose >= 2.21) or one JSON array. */
+function parseComposePs(stdout: string): { Publishers?: ComposePublisher[] | null }[] {
+  return stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .flatMap((line) => {
+      const parsed: unknown = JSON.parse(line);
+      return (Array.isArray(parsed) ? parsed : [parsed]) as {
+        Publishers?: ComposePublisher[] | null;
+      }[];
+    });
+}
