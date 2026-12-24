@@ -30,10 +30,13 @@ import {
 import { insertValidated, updateValidated } from '../jsonb.ts';
 import type { TenantTx } from '../tenant.ts';
 import {
+  ackLegIdOf,
+  acknowledgementOf,
   BUNDLE_ENTITY_TYPES,
   type BundleEntities,
   type BundleEntityType,
   type BundleIds,
+  type PortableLeg,
   settingsImage,
   withStoredSecrets,
 } from './bundles.ts';
@@ -64,18 +67,63 @@ const unique =
     }
   };
 
-const partnerSchema = z.strictObject({
-  code,
-  name: text,
-  isSelf: z.boolean(),
-  active: z.boolean(),
-  // CR-032: null uses the tenant default; 0 or less, accepted before the change, is read as null.
-  ackSlaMinutes: int.nullable().transform((v) => (v !== null && v <= 0 ? null : v)),
-  attributes: json,
-  identifiers: z
-    .array(z.strictObject({ standard: text, qualifier: text, value: text }))
-    .superRefine(unique((i) => `${i.standard}/${i.qualifier}/${i.value}`, 'identifier')),
-});
+/** WP-522b: the acknowledgement leg as a bundle names it. */
+const portableLegSchema = z.strictObject({ route: code, seq: int.positive() });
+
+const partnerSchema = z
+  .strictObject({
+    code,
+    name: text,
+    isSelf: z.boolean(),
+    active: z.boolean(),
+    // CR-032: null uses the tenant default; 0 or less, accepted before the change, is read as null.
+    ackSlaMinutes: int.nullable().transform((v) => (v !== null && v <= 0 ? null : v)),
+    attributes: json,
+    identifiers: z
+      .array(z.strictObject({ standard: text, qualifier: text, value: text }))
+      .superRefine(unique((i) => `${i.standard}/${i.qualifier}/${i.value}`, 'identifier')),
+  })
+  .superRefine((p, ctx) => {
+    // WP-522b, Q-338: a leg id belongs to the exporting tenant and cannot be resolved here.
+    const ack = acknowledgementOf(p.attributes);
+    if (ack === undefined) return;
+    const path = ['attributes', 'acknowledgement'];
+    if ('outboundLegId' in ack) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [...path, 'outboundLegId'],
+        message: `partners ${p.code} names its acknowledgement leg by id; a bundle names it by route code and seq (outboundLeg)`,
+      });
+    }
+    if ('outboundLeg' in ack && !portableLegSchema.safeParse(ack.outboundLeg).success) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [...path, 'outboundLeg'],
+        message: `partners ${p.code} has an acknowledgement leg that is not { route: <route code>, seq: <positive integer> }`,
+      });
+    }
+  });
+
+/** Partner attributes without the bundle's `acknowledgement.outboundLeg`, and that leg. */
+function splitAckLeg(attributes: unknown): { attributes: unknown; leg: PortableLeg | undefined } {
+  const ack = acknowledgementOf(attributes);
+  if (ack === undefined || !('outboundLeg' in ack)) return { attributes, leg: undefined };
+  const { outboundLeg, ...rest } = ack;
+  return {
+    attributes: { ...(attributes as Record<string, unknown>), acknowledgement: rest },
+    leg: portableLegSchema.parse(outboundLeg),
+  };
+}
+
+/** Partner attributes with `acknowledgement.outboundLegId` set, or removed for undefined. */
+function withAckLegId(attributes: unknown, legId: string | undefined): Record<string, unknown> {
+  const attrs = attributes as Record<string, unknown>;
+  const { outboundLegId: _old, ...ack } = acknowledgementOf(attrs) ?? {};
+  return {
+    ...attrs,
+    acknowledgement: legId === undefined ? ack : { ...ack, outboundLegId: legId },
+  };
+}
 const partnerGroupSchema = z.strictObject({
   code,
   name: text,
@@ -393,6 +441,26 @@ export async function applyConfigImport(
     })
     .from(grammar);
 
+  // WP-522b: each partner's acknowledgement leg as route id and `seq` before any write, so a
+  // partner whose leg is on a route this import replaces can be re-pointed afterwards.
+  const legsBefore = await tx
+    .select({ id: routeOutbound.id, routeId: routeOutbound.routeId, seq: routeOutbound.seq })
+    .from(routeOutbound);
+  const partnersBefore = await tx
+    .select({ id: partner.id, code: partner.code, attributes: partner.attributes })
+    .from(partner);
+  const ackLegsBefore = partnersBefore.flatMap((p) => {
+    const legId = ackLegIdOf(p.attributes);
+    const leg = legsBefore.find((l) => l.id === legId);
+    return leg === undefined ? [] : [{ ...p, routeId: leg.routeId, seq: leg.seq }];
+  });
+  const pendingAckLegs: {
+    partnerId: string;
+    code: string;
+    attributes: unknown;
+    leg: PortableLeg;
+  }[] = [];
+
   const ordered = APPLY_ORDER.flatMap((type) => changes.filter((c) => c.type === type));
   const pendingExtends: { id: string; code: string; ref: z.infer<typeof grammarRefSchema> }[] = [];
 
@@ -416,13 +484,16 @@ export async function applyConfigImport(
       switch (type) {
         case 'partners': {
           const p = partnerSchema.parse(after);
+          // WP-522b: the leg is resolved to this tenant's leg id once every route is written.
+          const { attributes, leg } = splitAckLeg(p.attributes);
+          if (leg !== undefined) pendingAckLegs.push({ partnerId: id, code: c, attributes, leg });
           const row = {
             code: p.code,
             name: p.name,
             isSelf: p.isSelf,
             active: p.active,
             ackSlaMinutes: p.ackSlaMinutes,
-            attributes: p.attributes,
+            attributes,
           };
           if (isNew) await insertValidated(tx, partner, { id, tenantId: t, ...row });
           else {
@@ -718,7 +789,78 @@ export async function applyConfigImport(
       .set({ extendsId: target?.id ?? null })
       .where(eq(grammar.id, id));
   }
+  await resolveAckLegs(tx, ordered, ids, pendingAckLegs, ackLegsBefore);
   return applied;
+}
+
+/**
+ * WP-522b, Q-338: after every route is written, each imported partner's `outboundLeg` becomes
+ * this tenant's leg id (by route code and `seq`), stored as `outboundLegId`; and every other
+ * partner whose leg was on a route the import replaced is re-pointed to the new leg with the same
+ * `seq`. Reads only this tenant's rows (row-level security, REQ-SEC-001). Throws CONFIG_INVALID
+ * when a leg is missing after the import; the caller's transaction then rolls back.
+ */
+async function resolveAckLegs(
+  tx: TenantTx,
+  ordered: readonly ImportChange[],
+  ids: BundleIds,
+  pending: readonly { partnerId: string; code: string; attributes: unknown; leg: PortableLeg }[],
+  before: readonly {
+    id: string;
+    code: string;
+    attributes: unknown;
+    routeId: string;
+    seq: number;
+  }[],
+) {
+  const written = (type: BundleEntityType) =>
+    new Set(
+      ordered
+        .filter((x) => x.type === type && x.action !== 'delete')
+        .map((x) => ids[type].get(x.code)),
+    );
+  const replacedRoutes = written('routes');
+  const writtenPartners = written('partners');
+  const repoint = before.filter((p) => !writtenPartners.has(p.id) && replacedRoutes.has(p.routeId));
+  if (pending.length === 0 && repoint.length === 0) return;
+  const routes = await tx.select({ id: route.id, code: route.code }).from(route);
+  const legs = await tx
+    .select({ id: routeOutbound.id, routeId: routeOutbound.routeId, seq: routeOutbound.seq })
+    .from(routeOutbound);
+  const legOf = (routeId: string | undefined, seq: number) =>
+    legs.find((l) => l.routeId === routeId && l.seq === seq)?.id;
+  const setLeg = (partnerId: string, attributes: unknown, legId: string) =>
+    updateValidated(
+      tx,
+      partner,
+      { attributes: withAckLegId(attributes, legId) },
+      eq(partner.id, partnerId),
+    );
+
+  for (const p of pending) {
+    const legId = legOf(routes.find((r) => r.code === p.leg.route)?.id, p.leg.seq);
+    if (legId === undefined) {
+      throw new SpurError(
+        'CONFIG_INVALID',
+        `partners ${p.code}: the acknowledgement leg names route ${p.leg.route} seq ${p.leg.seq}, which this tenant does not have after the import`,
+        { details: { partner: p.code, route: p.leg.route, seq: p.leg.seq } },
+      );
+    }
+    await setLeg(p.partnerId, p.attributes, legId);
+  }
+  for (const p of repoint) {
+    const legId = legOf(p.routeId, p.seq);
+    if (legId === undefined) {
+      // SPEC-Q-380: refused rather than cleared, since the preview cannot list this partner.
+      const routeCode = routes.find((r) => r.id === p.routeId)?.code ?? p.routeId;
+      throw new SpurError(
+        'CONFIG_INVALID',
+        `partners ${p.code}: its acknowledgement leg, route ${routeCode} seq ${p.seq}, is not on route ${routeCode} after the import; add the partner to the bundle with another leg`,
+        { details: { partner: p.code, route: routeCode, seq: p.seq } },
+      );
+    }
+    await setLeg(p.id, p.attributes, legId);
+  }
 }
 
 /** A write error that names the bundle entity it came from (no payload content). */

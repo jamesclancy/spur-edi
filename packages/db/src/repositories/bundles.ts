@@ -78,7 +78,17 @@ export type BundleEntities = Record<BundleEntityType, BundleEntity[]>;
 export type BundleIds = Record<BundleEntityType, Map<string, string>>;
 
 export type ReadConfigResult =
-  | { ok: true; tenantSlug: string; entities: BundleEntities; ids: BundleIds }
+  | {
+      ok: true;
+      tenantSlug: string;
+      entities: BundleEntities;
+      ids: BundleIds;
+      /**
+       * WP-522b: codes of exported partners whose acknowledgement leg id names no leg of the
+       * tenant; they are exported without the leg, so the acknowledgement goes to the reply leg.
+       */
+      danglingAckLegs: string[];
+    }
   /** Scope ids that are not entities of the tenant, per scope field. */
   | { ok: false; missing: { field: BundleScopeField; ids: string[] }[] };
 
@@ -258,6 +268,47 @@ export function withStoredSecrets(imported: unknown, stored: unknown): unknown {
   return out;
 }
 
+/** WP-522b: a bundle names a partner's acknowledgement leg by route code and `seq`. */
+export interface PortableLeg {
+  route: string;
+  seq: number;
+}
+
+/** The `acknowledgement` object of partner attributes, if there is one. */
+export const acknowledgementOf = (attributes: unknown): Record<string, unknown> | undefined =>
+  isPlainObject(attributes) && isPlainObject(attributes.acknowledgement)
+    ? attributes.acknowledgement
+    : undefined;
+
+/** The stored `acknowledgement.outboundLegId` of partner attributes, if there is one. */
+export const ackLegIdOf = (attributes: unknown): string | undefined => {
+  const legId = acknowledgementOf(attributes)?.outboundLegId;
+  return typeof legId === 'string' ? legId : undefined;
+};
+
+/**
+ * Partner attributes as exported (WP-522b, Q-338): `acknowledgement.outboundLegId`, a
+ * tenant-specific id, is replaced by `acknowledgement.outboundLeg: { route, seq }`. A leg id that
+ * `legOf` does not know is left out, and `dangling` says so.
+ */
+export function ackLegImage(
+  attributes: unknown,
+  legOf: (legId: string) => PortableLeg | undefined,
+): { attributes: unknown; dangling: boolean } {
+  const legId = ackLegIdOf(attributes);
+  const ack = acknowledgementOf(attributes);
+  if (legId === undefined || ack === undefined) return { attributes, dangling: false };
+  const { outboundLegId: _id, ...rest } = ack;
+  const leg = legOf(legId);
+  return {
+    attributes: {
+      ...(attributes as Record<string, unknown>),
+      acknowledgement: leg === undefined ? rest : { ...rest, outboundLeg: leg },
+    },
+    dangling: leg === undefined,
+  };
+}
+
 async function readConfig(
   tx: TenantTx,
   tenantId: string,
@@ -299,13 +350,40 @@ async function readConfig(
     return found;
   };
   const scopedPartners = pick('partnerIds', partners);
-  const scopedChannels = pick('channelIds', channels);
-  const scopedRoutes = pick('routeIds', routes);
+  let scopedChannels = pick('channelIds', channels);
+  let scopedRoutes = pick('routeIds', routes);
   const scopedRules = pick('ruleIds', rules);
   const scopedGrammars = pick('grammarIds', tenantGrammars);
   const scopedMappings = pick('mappingIds', mappings);
   const scopedLists = pick('codeListIds', lists);
   if (missing.length > 0) return { ok: false, missing };
+
+  // WP-522b: a partner's acknowledgement leg travels as `{ route, seq }`.
+  const routeCodeOf = codeMap(routes);
+  const legById = new Map(outbound.map((l) => [l.id, l]));
+  const portableLeg = (legId: string): PortableLeg | undefined => {
+    const leg = legById.get(legId);
+    const code = leg === undefined ? null : routeCodeOf(leg.routeId);
+    return leg === undefined || code === null ? undefined : { route: code, seq: leg.seq };
+  };
+  if (!scope.all) {
+    // SPEC-Q-380: a selected partner brings the route of its acknowledgement leg, and that route
+    // the channels its legs name, so the bundle resolves in an empty tenant (WP-522b AC6).
+    const routeIds = new Set(scopedRoutes.map((r) => r.id));
+    const channelIds = new Set(scopedChannels.map((c) => c.id));
+    for (const p of scopedPartners) {
+      const legId = ackLegIdOf(p.attributes);
+      const leg = legId === undefined ? undefined : legById.get(legId);
+      if (leg === undefined || routeIds.has(leg.routeId)) continue;
+      routeIds.add(leg.routeId);
+      for (const l of [...inbound, ...outbound]) {
+        if (l.routeId === leg.routeId) channelIds.add(l.channelId);
+      }
+    }
+    scopedRoutes = routes.filter((r) => routeIds.has(r.id));
+    scopedChannels = channels.filter((c) => channelIds.has(c.id));
+  }
+  const danglingAckLegs: string[] = [];
 
   const partnerCode = codeMap(partners);
   const channelCode = codeMap(channels);
@@ -384,6 +462,12 @@ async function readConfig(
         };
   };
 
+  const exportedAttributes = (partnerCode: string, attributes: unknown) => {
+    const image = ackLegImage(redactSecrets(attributes), portableLeg);
+    if (image.dangling) danglingAckLegs.push(partnerCode);
+    return image.attributes;
+  };
+
   const entities: BundleEntities = {
     partners: scopedPartners
       .map((p) => ({
@@ -393,7 +477,7 @@ async function readConfig(
         active: p.active,
         ackSlaMinutes: p.ackSlaMinutes,
         // Name-based guard only, as at write time (`withoutSecretKeys`).
-        attributes: redactSecrets(p.attributes),
+        attributes: exportedAttributes(p.code, p.attributes),
         identifiers: identifiers
           .filter((i) => i.partnerId === p.id)
           .map((i) => ({ standard: i.standard, qualifier: i.qualifier, value: i.value }))
@@ -522,5 +606,11 @@ async function readConfig(
     mappings: byId(mappings),
     codeLists: byId(lists),
   };
-  return { ok: true, tenantSlug: tenantRow?.slug ?? '', entities, ids };
+  return {
+    ok: true,
+    tenantSlug: tenantRow?.slug ?? '',
+    entities,
+    ids,
+    danglingAckLegs: danglingAckLegs.sort(byText),
+  };
 }
