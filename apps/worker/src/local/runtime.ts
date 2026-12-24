@@ -1,20 +1,12 @@
 import { resolve } from 'node:path';
-import {
-  createDocumentClient,
-  createDynamoTrackingStore,
-  createLocalDynamoClient,
-  createLocalStackAdapters,
-  parseLocalStackEnv,
-} from '@spur/adapters-aws';
+import { createLocalStackAdapters } from '@spur/adapters-aws';
 import {
   CronScheduleStore,
   createAdapters,
-  createMemoryTrackingStore,
   FolderBlobStore,
   type Logger,
   parseAdapterEnv,
 } from '@spur/adapters-local';
-import { BlobConfigSnapshots } from '@spur/config-compiler';
 import type { AdapterSet } from '@spur/ports';
 import { createInProcessIndexer, type InProcessIndexer } from '@spur/search';
 
@@ -58,10 +50,18 @@ export async function buildLocalRuntime(
   options: LocalRuntimeOptions,
 ): Promise<LocalRuntime> {
   const { logger } = options;
+  // Assigned once the set exists; building a set makes no tracking change, so the hook never
+  // runs before it is.
+  let indexer: InProcessIndexer | undefined;
   if (runtime === 'memory') {
-    const base = createAdapters('memory', source, { logger });
+    const base = createAdapters('memory', source, {
+      logger,
+      // The indexer never rejects.
+      onTrackingChange: (records) => void indexer?.(records),
+    });
     const env = parseAdapterEnv(source);
-    const indexer = indexerFor(base, logger);
+    const memoryIndexer = indexerFor(base, logger);
+    indexer = memoryIndexer;
     const schedules = new CronScheduleStore({ queue: base.queue, logger });
     const adapters: AdapterSet = {
       ...base,
@@ -70,20 +70,15 @@ export async function buildLocalRuntime(
         clock: base.clock,
         presignBaseUrl: env.SPUR_PRESIGN_BASE_URL,
       }),
-      tracking: createMemoryTrackingStore({
-        clock: base.clock,
-        // The indexer never rejects.
-        onChange: (records) => void indexer(records),
-      }),
       schedules,
     };
     return {
       runtime,
       adapters,
-      indexer,
+      indexer: memoryIndexer,
       async close() {
         await schedules.close();
-        await indexer.idle();
+        await memoryIndexer.idle();
       },
     };
   }
@@ -91,31 +86,18 @@ export async function buildLocalRuntime(
   const set = await createLocalStackAdapters(source, {
     logger,
     ...(options.startTimeoutMs === undefined ? {} : { startTimeoutMs: options.startTimeoutMs }),
+    onTrackingChange: (records) => indexer?.(records),
   });
-  // SPEC-Q-280: the WP-313 set has no change hook, so the tracking store is built again on the same table
-  // with one (and the snapshots over it, which keep their version pointer in that table).
-  const env = parseLocalStackEnv(source);
-  const dynamo = createLocalDynamoClient(env);
-  const indexer = indexerFor(set, logger);
-  const tracking = createDynamoTrackingStore({
-    tableName: env.SPUR_DYNAMODB_TABLE,
-    client: createDocumentClient(dynamo),
-    clock: set.clock,
-    onChange: indexer,
-  });
-  const { close, ...ports } = set;
+  const localIndexer = indexerFor(set, logger);
+  indexer = localIndexer;
+  const { close, ...adapters } = set;
   return {
     runtime,
-    adapters: {
-      ...ports,
-      tracking,
-      configSnapshots: new BlobConfigSnapshots({ blobs: set.blobs, tracking }),
-    },
-    indexer,
+    adapters,
+    indexer: localIndexer,
     async close() {
-      await indexer.idle();
+      await localIndexer.idle();
       await close();
-      dynamo.destroy();
     },
   };
 }

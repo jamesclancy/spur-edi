@@ -15,6 +15,7 @@ import { BlobConfigSnapshots } from '@spur/config-compiler';
 import { SpurError } from '@spur/domain';
 import type { AdapterSet } from '@spur/ports';
 import { createQuickJsRuntime } from '@spur/script-runtime';
+import type { TrackingChangeRecord } from '@spur/search';
 import { z } from 'zod';
 import { awsErrorInfo } from './aws-errors.ts';
 import { bootstrapTrackingTable } from './bootstrap.ts';
@@ -137,6 +138,14 @@ export interface LocalStackOptions {
   logger?: Logger;
   /** How long each service has to answer at start. Default 30 s. */
   startTimeoutMs?: number;
+  /**
+   * Receives the changes of the set's own tracking store, awaited after each write (section 4
+   * local topology: the local tracking adapter hands its changes to the indexer in-process). It is
+   * called only for writes made after the set is returned; building the set makes no tracking
+   * change, so it may close over an indexer built from the set's `search` and `clock` afterwards.
+   * Without it the store reads no old images.
+   */
+  onTrackingChange?: (records: TrackingChangeRecord[]) => void | Promise<void>;
 }
 
 interface ServiceCheck {
@@ -195,6 +204,8 @@ async function startServices(
  * The `local` adapter set (REQ-ARC-002) against the Docker Compose stack. It lives here, not in
  * `createAdapters`, because AWS SDK imports may not leave this package. For development only: it
  * creates the tracking table, bucket, queues and search template when they are absent.
+ * `options.onTrackingChange` receives the changes of the set's tracking store, which its
+ * `configSnapshots` also write through; no tracking change is made while the set is built.
  */
 export async function createLocalStackAdapters(
   source: Record<string, string | undefined>,
@@ -251,6 +262,7 @@ export async function createLocalStackAdapters(
     tableName: env.SPUR_DYNAMODB_TABLE,
     client: createDocumentClient(dynamo),
     clock,
+    ...(options.onTrackingChange === undefined ? {} : { onChange: options.onTrackingChange }),
   });
   const schedules = new CronScheduleStore({ queue, logger });
   return {
