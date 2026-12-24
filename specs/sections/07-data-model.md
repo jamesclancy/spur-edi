@@ -56,7 +56,7 @@ One table per environment, on-demand capacity, point-in-time recovery, TTL attri
 | Counter allocation | `T#<t>#A#<artifactId>` | `CTR#<key>#<callIndex>` | value | With artifact |
 | Inbound seen | `T#<t>#SEEN#<channelId>#<sha256>` | `<filename>` | firstArtifactId, seenAt | Duplicate window |
 | Control number | `T#<t>#CN#<partnerId>#<standard>#<level>#<direction>` | `<value>` | artifactId (inbound numbers, REQ-ENV-004; outbound X12 group numbers, level `gs`, naming the file a 997 or 999 matches, CR-034) | Metadata retention |
-| State entry | `T#<t>#ST#<namespace>` | `<key>` | value, version | Optional TTL |
+| State entry | `T#<t>#ST#<namespace>` | `<key>` | value, version; `sys.channel.<channelId>` / `health`: channel poll and delivery health (Q-049), the source of `Channel.lastSuccessAt` (CR-033) | Optional TTL |
 | Config pointer | `T#<t>#CFG` | `META` | snapshot version, blob key | Never |
 
 | Index | PK | SK | Purpose |
@@ -64,6 +64,7 @@ One table per environment, on-demand capacity, point-in-time recovery, TTL attri
 | GSI1 ack match (sparse) | `T#<t>#CTL#<partnerId>#<controlRef>` | createdAt | Match inbound acknowledgements to outbound interchanges |
 | GSI2 ack due (sparse) | `ACKDUE#<yyyymmddhh>#<0..7>` | ackDueAt | Overdue sweep over items with `ackState = expected` |
 | GSI3 stuck leases (sparse) | `PROC#<0..15>` | leaseUntil | Crash-recovery sweep over items in `processing` |
+| GSI4 run list (sparse) | `T#<t>#RUNS` | `<startedAt>#<runId>` | List a tenant's runs by start time (CR-033) |
 
 ## Search index (OpenSearch)
 
