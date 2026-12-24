@@ -163,6 +163,8 @@ describe('REQ-TRK-001 item codecs round-trip and set ttl', () => {
       startedAt: NOW,
     };
     expect(decodeRun(encodeRun(run, r))).toEqual(run);
+    // CR-033: every run item carries the GSI4 run-list keys.
+    expect(encodeRun(run, r)).toMatchObject({ GSI4PK: `T#${T}#RUNS`, GSI4SK: `${NOW}#${R}` });
     expect(decodeRunCounts({ PK: 'p', SK: 's', ok: 3, error: 1n })).toEqual({
       pending: 0,
       ok: 3,

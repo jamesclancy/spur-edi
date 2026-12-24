@@ -1,4 +1,4 @@
-import { assertTransition, SpurError, stageSchema } from '@spur/domain';
+import { assertTransition, runTriggerSchema, SpurError, stageSchema } from '@spur/domain';
 import type {
   AckDueShard,
   Artifact,
@@ -24,6 +24,7 @@ import type {
   Run,
   RunCounterShard,
   RunCounts,
+  RunListFilter,
   SideEffects,
   StageResult,
   StateEntry,
@@ -120,6 +121,10 @@ import {
   sumByRun,
 } from './run-counts.ts';
 
+function encodeCursor(key: StartKey): string {
+  return Buffer.from(JSON.stringify(key), 'utf8').toString('base64url');
+}
+
 export interface TrackingStoreOptions {
   table: ItemTable;
   clock: Clock;
@@ -130,6 +135,17 @@ const DEFAULT_PAGE = 100;
 const MAX_PAGE = 1000;
 /** Attempts to find a free event sequence number when two writers share a timestamp. */
 const EVENT_SEQ_ATTEMPTS = 20;
+
+/** Index pages `listRuns` reads per call before it returns what it found (CR-033). */
+const MAX_RUN_LIST_READS = 10;
+
+const runListFilterSchema = z.strictObject({
+  trigger: z.array(runTriggerSchema).optional(),
+  status: z.array(z.enum(['running', 'ok', 'error'])).optional(),
+  routeId: textSchema.optional(),
+  from: isoSchema.optional(),
+  to: isoSchema.optional(),
+});
 
 const pageSchema = z
   .object({
@@ -305,8 +321,7 @@ export class ItemTableTrackingStore implements TrackingStore {
   #page<T>(page: Page<Item>, decode: (item: Item) => T): KeyPage<T> {
     const items = page.items.flatMap((i) => (this.#live(i) === null ? [] : [decode(i)]));
     if (page.lastKey === undefined) return { items };
-    const cursor = Buffer.from(JSON.stringify(page.lastKey), 'utf8').toString('base64url');
-    return { items, cursor };
+    return { items, cursor: encodeCursor(page.lastKey) };
   }
 
   async #queryAll(pk: string, skPrefix: string): Promise<Item[]> {
@@ -617,6 +632,49 @@ export class ItemTableTrackingStore implements TrackingStore {
   async getRun(tenantId: string, runId: string): Promise<Run | null> {
     const item = await this.#get(keys.run(tenantId, runId));
     return item === null ? null : decodeRun(item);
+  }
+
+  async listRuns(
+    tenantId: string,
+    filter: RunListFilter,
+    page?: KeyPageRequest,
+  ): Promise<KeyPage<Run>> {
+    parseInput(idSchema, tenantId, 'tenant id');
+    const f = parseInput(runListFilterSchema, filter, 'run filter');
+    const { limit, startKey } = this.#pageRequest(page);
+    if (f.from !== undefined && f.to !== undefined && f.from >= f.to) return { items: [] };
+    const matches = (run: Run) =>
+      (f.trigger === undefined || f.trigger.includes(run.trigger)) &&
+      (f.status === undefined || f.status.includes(run.status)) &&
+      (f.routeId === undefined || run.routeId === f.routeId);
+    const runs: Run[] = [];
+    let start = startKey;
+    // Trigger, status and route filter the time-window key range; reads are bounded, so a sparse
+    // match returns a short page with a cursor rather than reading the whole partition.
+    for (let read = 0; read < MAX_RUN_LIST_READS; read++) {
+      const result = await this.#table.queryIndex({
+        index: 'GSI4',
+        pk: indexPk.gsi4(tenantId),
+        ...(f.from === undefined ? {} : { skAtLeast: f.from }),
+        ...(f.to === undefined ? {} : { skBelow: f.to }),
+        descending: true,
+        limit,
+        ...(start === undefined ? {} : { startKey: start }),
+      });
+      for (const item of result.items) {
+        if (this.#live(item) === null) continue;
+        const run = decodeRun(item);
+        if (!matches(run)) continue;
+        runs.push(run);
+        if (runs.length === limit) {
+          const at = { PK: item.PK, SK: item.SK, GSI4PK: item.GSI4PK, GSI4SK: item.GSI4SK } as Item;
+          return { items: runs, cursor: encodeCursor(at) };
+        }
+      }
+      if (result.lastKey === undefined) return { items: runs };
+      start = result.lastKey;
+    }
+    return { items: runs, cursor: encodeCursor(start as StartKey) };
   }
 
   async sealRun(tenantId: string, runId: string): Promise<void> {
