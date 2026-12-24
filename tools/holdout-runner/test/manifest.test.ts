@@ -54,6 +54,39 @@ describe('manifest loading (format "Manifest")', () => {
     expect(() => insideFolder('/s', 'ok/file', 'n')).not.toThrow();
   });
 
+  it('AC7 an inbound remote name that is not a plain file name is rejected', async () => {
+    const bad = [
+      'a/../../x.edi',
+      'sub/po.edi',
+      'a\\b.edi',
+      'nul\0.edi',
+      '.',
+      '..',
+      '.hidden.edi',
+      '',
+    ];
+    for (const name of bad) {
+      const root = await tempRoot();
+      await writeScenario(root, 'remote', {
+        inbound: [{ channel: 'in', file: 'inbound/orders.edi', name }],
+      });
+      await expect(loadScenarios(root)).rejects.toThrow(
+        'Scenario remote: invalid manifest (inbound.0.name)',
+      );
+    }
+    // The default, the file's base name, must be a plain file name too.
+    const hidden = await tempRoot();
+    await writeScenario(hidden, 'hidden', {
+      inbound: [{ channel: 'in', file: 'inbound/.orders.edi' }],
+    });
+    await expect(loadScenarios(hidden)).rejects.toThrow('invalid manifest (inbound.0.name)');
+    const ok = await tempRoot();
+    await writeScenario(ok, 'plain', {
+      inbound: [{ channel: 'in', file: 'inbound/orders.edi', name: 'PO 1..2.edi' }],
+    });
+    expect((await loadScenarios(ok))[0]?.manifest.inbound[0]?.name).toBe('PO 1..2.edi');
+  });
+
   it('format invalid scenarios are rejected naming the scenario and field only', async () => {
     const cases: [Record<string, unknown>, string][] = [
       [{ set: 'B' }, 'set does not match its folder'],

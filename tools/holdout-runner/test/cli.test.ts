@@ -247,6 +247,18 @@ describe('command line (format "Running")', () => {
     }
   });
 
+  it('AC7 an inbound remote name that would leave the twin folder is rejected with exit code 2', async () => {
+    const root = await tempRoot();
+    await writeScenario(root, 'traversal', {
+      inbound: [{ channel: 'in', file: 'inbound/orders.edi', name: 'a/../../x.edi' }],
+    });
+    const { d, err, names } = deps();
+    expect(await main(['run', '--scenarios', root], d)).toBe(2);
+    expect(err.join('')).toContain('invalid manifest (inbound.0.name)');
+    expect(err.join('')).not.toContain('x.edi');
+    expect(names).toEqual([]);
+  });
+
   it('AC7 usage errors exit with code 2', async () => {
     const root = await tempRoot();
     await writeScenario(root, 'orders');

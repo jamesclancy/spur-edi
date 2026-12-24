@@ -1,5 +1,5 @@
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
-import { isAbsolute, join, resolve, sep } from 'node:path';
+import { basename, isAbsolute, join, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { parseIgnore } from './compare/ignore.ts';
 import { UsageError } from './errors.ts';
@@ -16,6 +16,15 @@ const NAME = /^[a-z0-9-]+$/;
 /** A path relative to the scenario folder; that it stays inside is checked on load. */
 const relPath = z.string().min(1);
 const glob = z.string().min(1);
+
+/**
+ * A remote file name dropped into a twin folder: a plain name, never a path. No `/`, `\\` or NUL,
+ * not `.` or `..`, and no leading `.`, which the channel watcher treats as a temp name.
+ */
+export function isPlainFileName(name: string): boolean {
+  return name.length > 0 && !/[/\\\0]/.test(name) && !name.startsWith('.');
+}
+const remoteName = z.string().refine(isPlainFileName, 'A plain file name');
 
 /** Artifact match fields (format "expect.artifacts"; `channel` as the acks example uses it). */
 export const matchSchema = z.strictObject({
@@ -48,12 +57,18 @@ export const manifestSchema = z.strictObject({
   secrets: z.record(z.string(), z.record(z.string(), z.string())).optional(),
   inbound: z
     .array(
-      z.strictObject({
-        channel: z.string().min(1),
-        file: relPath,
-        name: z.string().min(1).optional(),
-        afterSeconds: z.number().min(0).default(0),
-      }),
+      z
+        .strictObject({
+          channel: z.string().min(1),
+          file: relPath,
+          name: remoteName.optional(),
+          afterSeconds: z.number().min(0).default(0),
+        })
+        // The default name is the file's base name, so it must be a plain file name too.
+        .refine((i) => i.name !== undefined || isPlainFileName(basename(i.file)), {
+          message: 'A plain file name',
+          path: ['name'],
+        }),
     )
     .min(1),
   expect: z
