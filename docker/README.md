@@ -23,10 +23,10 @@ The stack works with Docker, and with rootless Podman through its Docker-compati
 | `s3` | 7070 (`SPUR_S3_PORT`) | 7070 | `SPUR_AWS_ACCESS_KEY_ID`, `SPUR_AWS_SECRET_ACCESS_KEY` (root user) | Object store: payloads, snapshots (WP-313) |
 | `elasticmq` | 9324 (`SPUR_ELASTICMQ_PORT`) | 9324 | `SPUR_AWS_ACCESS_KEY_ID`, `SPUR_AWS_SECRET_ACCESS_KEY` (not checked) | Job queues (WP-313) |
 | `mock-oauth2-server` | 8080 (`SPUR_OIDC_PORT`) | 8080 | Test users below; any client id and secret | Identity (OIDC) for the API and console |
-| `mailpit` | 1025 (`SPUR_MAILPIT_SMTP_PORT`) | 1025 | None: accepts any SMTP login | SMTP twin for the email channel |
+| `mailpit` | 1025 (`SPUR_MAILPIT_SMTP_PORT`) | 1025 | None: accepts any SMTP login, only after STARTTLS | SMTP twin for the `smtp` channel: STARTTLS required, dev-only certificate (see [Mail twins](#mail-twins-tls)) |
 | `mailpit` | 8025 (`SPUR_MAILPIT_UI_PORT`) | 8025 | None | Mailpit web UI and API |
-| `greenmail` | 3143 (`SPUR_GREENMAIL_IMAP_PORT`) | 3143 | `SPUR_GREENMAIL_USER`, `SPUR_GREENMAIL_PASSWORD` (mailbox `spur@spur.local`) | IMAP twin for the email channel |
-| `greenmail` | 3110 (`SPUR_GREENMAIL_POP3_PORT`) | 3110 | Same as IMAP | POP3 twin for the email channel |
+| `greenmail` | 3993 (`SPUR_GREENMAIL_IMAPS_PORT`) | 3993 | `SPUR_GREENMAIL_USER`, `SPUR_GREENMAIL_PASSWORD` (mailbox `spur@spur.local`) | IMAPS twin for the `imap` channel (implicit TLS, dev-only certificate) |
+| `greenmail` | 3995 (`SPUR_GREENMAIL_POP3S_PORT`) | 3995 | Same as IMAPS | POP3S twin for the `pop3` channel (implicit TLS, dev-only certificate) |
 | `sftp` | 2222 (`SPUR_SFTP_PORT`) | 22 | `SPUR_SFTP_USER`, `SPUR_SFTP_PASSWORD`; writable folder `upload`; host keys in `sftp/dev-only-host-keys/` | SFTP twin (WP-403) |
 | `ftp` | 2121 (`SPUR_FTP_PORT`) | 21 | `SPUR_FTP_USER`, `SPUR_FTP_PASSWORD`; plain FTP or explicit FTPS with a dev-only self-signed certificate | FTP and FTPS twin |
 | `ftp` | 30000 (`SPUR_FTP_PASSIVE_PORT_MIN`) | 30000 | None | First FTP passive data port |
@@ -88,6 +88,27 @@ The report names failures by persona, scenario and symptom only, never by payloa
   The store is bounded by `SPUR_SIM_CAPTURE_MAX_COUNT` (default 1000) and `SPUR_SIM_CAPTURE_MAX_BYTES` (default 268435456, 256 MiB, counting bodies, paths, queries and headers); past either bound the oldest captures are dropped first, and a body larger than the byte bound gets `413`. Captures hold whatever was sent, including `Authorization` and other credential headers, and live only in the simulator's memory: they are lost on restart and never written to disk or logged. Use dev-only credentials against it.
 - **Load generator** (`pnpm load --help`): N synthetic partners send files at a target rate, in `steady` or `burst` mode, through the folder, SFTP, http-in or S3 twin, deterministic per `--seed`. It reports files sent, achieved rate, errors and send-side p50, p95 and p99 latency (NFR-02, local only; staging load tests are WP-608). Its SFTP sessions pin the twin's host keys: `SPUR_LOAD_SFTP_HOST_KEYS` (comma-separated SHA-256 fingerprints) defaults to the dev-only keys in `docker/sftp/dev-only-host-keys/`, and a value with no fingerprint is refused.
 
+## Mail twins (TLS)
+
+The `smtp`, `imap` and `pop3` channels have no clear-text mode (REQ-SEC-004), so the mail twins serve only TLS on the host (WP-406b). Their certificate is signed by a dev-only CA committed in `mail-tls/` (see `mail-tls/README.md`), for the names `localhost`, `127.0.0.1`, `mailpit` and `greenmail`; compose mounts the folder read-only at `/spur-mail-tls`.
+
+- **Mailpit** (`SPUR_MAILPIT_SMTP_PORT`, default 1025): STARTTLS is required; a `MAIL FROM` before STARTTLS gets `530 5.7.0 Must issue a STARTTLS command first`. Any username and password are accepted after STARTTLS. Sent mail shows in the web UI and the API on `SPUR_MAILPIT_UI_PORT`.
+- **GreenMail** (`SPUR_GREENMAIL_IMAPS_PORT` 3993, `SPUR_GREENMAIL_POP3S_PORT` 3995): IMAPS and POP3S with implicit TLS, from the keystore `mail-tls/dev-only-server.p12`. The plain IMAP port 3143 runs inside the container for its health check only and is not published; plain POP3 does not run.
+- **CA to trust**: paste the whole of `docker/mail-tls/dev-only-ca.pem` (`-----BEGIN CERTIFICATE-----` to `-----END CERTIFICATE-----`) as the channel's `caCertificate`. Connect to `localhost` or `127.0.0.1`.
+- `stack:health` checks the STARTTLS upgrade and both TLS greetings against this CA.
+
+Channel settings for the default ports (secrets: the GreenMail user and password from `.env.example`; Mailpit takes any):
+
+```jsonc
+// smtp (out)
+{ "host": "127.0.0.1", "port": 1025, "security": "starttls", "caCertificate": "<dev-only-ca.pem>",
+  "from": "edi@spur.local", "to": ["partner@spur.local"], "subject": "Spur {artifactId}" }
+// imap (in)
+{ "host": "127.0.0.1", "port": 3993, "security": "tls", "caCertificate": "<dev-only-ca.pem>" }
+// pop3 (in)
+{ "host": "127.0.0.1", "port": 3995, "security": "tls", "caCertificate": "<dev-only-ca.pem>" }
+```
+
 ## Channels the local worker serves
 
 The local worker (`pnpm dev`, `pnpm dev:lite`, `spur run`) registers every channel type that has a local twin (section 11, WP-310b):
@@ -97,8 +118,8 @@ The local worker (`pnpm dev`, `pnpm dev:lite`, `spur run`) registers every chann
 | `localdir` | folder watch, poll | yes | a folder on the host |
 | `sftp` | poll | yes | `sftp` |
 | `ftp`, `ftps` | poll | yes | `ftp` |
-| `imap`, `pop3` | poll | | `mailpit` |
-| `smtp` | | yes | `mailpit` |
+| `imap`, `pop3` | poll | | `greenmail` (TLS only, see "Mail twins (TLS)") |
+| `smtp` | | yes | `mailpit` (STARTTLS required) |
 | `http-in` | served by the API | | |
 | `http-out` | | yes | any HTTP server, for example the partner simulator |
 | `as2` | stub inbox watch, poll | yes, with a synthetic MDN | the AS2 folder stub |

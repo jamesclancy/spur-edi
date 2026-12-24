@@ -39,7 +39,8 @@ const envSchema = z.object({
   SPUR_ELASTICMQ_PORT: port,
   SPUR_OIDC_PORT: port,
   SPUR_MAILPIT_SMTP_PORT: port,
-  SPUR_GREENMAIL_IMAP_PORT: port,
+  SPUR_GREENMAIL_IMAPS_PORT: port,
+  SPUR_GREENMAIL_POP3S_PORT: port,
   SPUR_SFTP_PORT: port,
   SPUR_FTP_PORT: port,
   SPUR_DB_APP_PASSWORD: text,
@@ -58,13 +59,19 @@ export interface StackConfig {
     elasticmq: number;
     oidc: number;
     smtp: number;
-    imap: number;
+    imaps: number;
+    pop3s: number;
     sftp: number;
     ftp: number;
   };
   postgres: { user: string; password: string; database: string };
   aws: { region: string; accessKeyId: string; secretAccessKey: string };
+  /** PEM of the dev-only CA the mail twins' certificate is signed by (WP-406b). */
+  mailTlsCa: string;
 }
+
+/** The dev-only CA of the mail twins, relative to the `docker/` directory. */
+export const MAIL_TLS_CA_FILE = 'mail-tls/dev-only-ca.pem';
 
 /** Parses a dotenv file: `KEY=value` lines, `#` comments, optional single or double quotes. */
 export function parseEnvFile(content: string): Record<string, string> {
@@ -119,7 +126,8 @@ export function loadStackConfig(options: LoadStackConfigOptions): StackConfig {
       elasticmq: env.SPUR_ELASTICMQ_PORT,
       oidc: env.SPUR_OIDC_PORT,
       smtp: env.SPUR_MAILPIT_SMTP_PORT,
-      imap: env.SPUR_GREENMAIL_IMAP_PORT,
+      imaps: env.SPUR_GREENMAIL_IMAPS_PORT,
+      pop3s: env.SPUR_GREENMAIL_POP3S_PORT,
       sftp: env.SPUR_SFTP_PORT,
       ftp: env.SPUR_FTP_PORT,
     },
@@ -129,5 +137,6 @@ export function loadStackConfig(options: LoadStackConfigOptions): StackConfig {
       accessKeyId: env.SPUR_AWS_ACCESS_KEY_ID,
       secretAccessKey: env.SPUR_AWS_SECRET_ACCESS_KEY,
     },
+    mailTlsCa: readFileSync(join(options.dockerDir, MAIL_TLS_CA_FILE), 'utf8'),
   };
 }
