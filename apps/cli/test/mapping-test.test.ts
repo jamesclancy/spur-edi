@@ -129,23 +129,29 @@ describe('WP-205 spur mapping test exit codes', () => {
     expect(unknown.stderr).toContain('There is no case named nope');
   });
 
+  // Each child starts Node, loads the CLI and, for a real folder, compiles the mapping and starts
+  // the sandbox: about 1 s of CPU. One after another, the three took 12 to 20 s on a CI runner
+  // shared with every other package's tests, so they run side by side. The child for the missing
+  // folder loads no sandbox (main.ts loads each command's modules on demand).
   it('section-18 AC10 the bin runs as a child process with the same exit codes', async () => {
     const run = promisify(execFile);
-    const ok = await run(process.execPath, [BIN, 'mapping', 'test', fixture('orders-pass')]);
+    const bin = (dir: string) => run(process.execPath, [BIN, 'mapping', 'test', dir]);
+    const rejection = <E>(p: Promise<unknown>) => p.then(() => null).catch((e: E) => e);
+    const [ok, failed, usage] = await Promise.all([
+      bin(fixture('orders-pass')),
+      rejection<{ code: number; stdout: string }>(bin(fixture('orders-bench'))),
+      rejection<{ code: number; stderr: string }>(bin(join(FIXTURES, 'nope'))),
+    ]);
     expect(ok.stdout).toContain('2 passed, 0 failed');
-    const failed = await run(process.execPath, [BIN, 'mapping', 'test', fixture('orders-bench')])
-      .then(() => null)
-      .catch((e: { code: number; stdout: string }) => e);
     expect(failed?.code).toBe(1);
     expect(failed?.stdout).toContain('@@ document 1 lines[2]/line[1] quantity @@');
-    const usage = await run(process.execPath, [BIN, 'mapping', 'test', join(FIXTURES, 'nope')])
-      .then(() => null)
-      .catch((e: { code: number; stderr: string }) => e);
     expect(usage?.code).toBe(2);
+    expect(usage?.stderr).toMatch(/nope is not a folder/);
   });
 
   // The regression of #207: a static import of the local worker runtime loaded over two thousand
   // modules at the start of every command and pushed the test above past its time limit in CI.
+  // `--help` also loads no test bench, sandbox or grammar loader: only `spur mapping test` does.
   it('WP-310 the bin loads neither the worker runtime nor the database unless spur run connects', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'spur-cli-wp310-'));
     temps.push(dir);
@@ -155,12 +161,16 @@ describe('WP-205 spur mapping test exit codes', () => {
       [
         "import { registerHooks } from 'node:module';",
         'const heavy = new Set();',
+        'const bench = new Set();',
         'registerHooks({ load(url, context, next) {',
         '  const m = /\\/(apps\\/worker|packages\\/db|node_modules\\/@spur\\/(?:worker|db))\\//.exec(url);',
         '  if (m) heavy.add(m[1]);',
+        '  const b = /\\/(?:packages|node_modules\\/@spur)\\/(script-runtime|grammar|edi-core)\\//.exec(url);',
+        '  if (b) bench.add(b[1]);',
         '  return next(url, context);',
         '} });',
-        "process.on('exit', () => process.stderr.write('heavy-modules:' + [...heavy].join(',') + '\\n'));",
+        "process.on('exit', () => process.stderr.write('heavy-modules:' + [...heavy].join(',') + '\\n'",
+        "  + 'bench-modules:' + [...bench].sort().join(',') + '\\n'));",
         '',
       ].join('\n'),
     );
@@ -174,8 +184,10 @@ describe('WP-205 spur mapping test exit codes', () => {
     );
     expect(ok.stdout).toContain('2 passed, 0 failed');
     expect(ok.stderr).toContain('heavy-modules:\n');
+    expect(ok.stderr).toContain('bench-modules:edi-core,grammar,script-runtime\n');
     const help = await run(process.execPath, ['--import', hook, BIN, '--help'], opts);
     expect(help.stderr).toContain('heavy-modules:\n');
+    expect(help.stderr).toContain('bench-modules:\n');
   });
 });
 
