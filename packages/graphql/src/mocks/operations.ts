@@ -79,7 +79,7 @@ const MUTATION_ARGS: Record<string, Record<string, unknown>> = {
       outbound: [{ channelId: I.channel[2], mergePolicy: { kind: 'none' }, seq: 0 }],
     },
   },
-  dryRunRoute: { routeId: I.route[0], uploadKey },
+  dryRunRoute: { routeId: I.route[0], uploadKey: sampleKey },
   upsertTranslationRule: {
     input: { fromEditype: 'EDIFACT', fromMessageType: 'INVOIC', mappingId: I.mapping[0] },
   },

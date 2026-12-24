@@ -30,6 +30,7 @@ import { databaseChannelsSource } from './channels.ts';
 import { databaseCodeListsSource, tenantCodeLists } from './code-lists.ts';
 import { configPublisher } from './config-shared.ts';
 import { trackingCountersSource } from './counters.ts';
+import { routeDryRun } from './dry-run.ts';
 import { databaseGrammarsSource } from './grammars.ts';
 import { databaseMappingsSource, databaseMappingTestsSource } from './mappings.ts';
 import { searchStatsSource, trackingRunsSource } from './monitoring.ts';
@@ -106,8 +107,25 @@ export function realSources(deps: {
     ...partners,
     routes: createRoutesRepository(),
     channels: channelsRepo,
+    dryRun: {
+      blobs: deps.blobs,
+      snapshots: deps.snapshots,
+      secrets: deps.secrets,
+      runtime: mappingsArea.runtime,
+      channelRegistry: deps.channelRegistry,
+      clock: deps.clock,
+    },
   };
   const rules = { ...partners, rules: createRulesRepository() };
+  // WP-504c: the dry run reads the snapshot and the sample, and writes to stores of its own.
+  const dryRun = {
+    snapshots: deps.snapshots,
+    blobs: deps.blobs,
+    secrets: deps.secrets,
+    runtime: mappingsArea.runtime,
+    channelRegistry: deps.channelRegistry,
+    clock: deps.clock,
+  };
   const channels = {
     db: deps.db,
     clock: deps.clock,
@@ -123,7 +141,10 @@ export function realSources(deps: {
   return (principal) => ({
     partners: databasePartnersSource(partners, principal.tenantId),
     channels: databaseChannelsSource(channels, principal.tenantId),
-    routes: databaseRoutesSource(routes, principal.tenantId),
+    routes: {
+      ...databaseRoutesSource(routes, principal.tenantId),
+      dryRun: routeDryRun(dryRun, principal.tenantId),
+    },
     rules: databaseRulesSource(rules, principal.tenantId),
     admin: databaseAdminSource(repos, principal.tenantId, deps.clock),
     counters: trackingCountersSource(deps.tracking, principal.tenantId),

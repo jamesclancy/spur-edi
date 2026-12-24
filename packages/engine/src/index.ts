@@ -21,6 +21,7 @@ export * from './commit.ts';
 export { as2ObjectKey, withAs2ObjectNames } from './deliver/as2.ts';
 export { BACKOFF_MINUTES } from './deliver/backoff.ts';
 export { deliverStage, SENT_EVENT_CODE } from './deliver/stage.ts';
+export * from './dry-run/index.ts';
 export { createEnvelopeStep, selectOutboundLeg } from './envelope/index.ts';
 export {
   batchIdOf,
