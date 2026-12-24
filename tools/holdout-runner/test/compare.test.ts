@@ -75,7 +75,7 @@ describe('compare rules (format "Compare rules")', () => {
 
   it('AC3 semantic compare fails EDIFACT output with a changed body value', () => {
     const result = compareFiles(b(edifact({ value: 'PO-9' })), b(edifact({})), 'semantic');
-    expect(result).toEqual({ equal: false, reason: 'differs (semantic compare)' });
+    expect(result).toEqual({ equal: false, reason: 'differs (semantic compare at segment BGM)' });
   });
 
   it('AC3 semantic compare still checks counts and UNA presence', () => {
@@ -163,12 +163,11 @@ describe('compare rules (format "Compare rules")', () => {
     expect(compareFiles(b(ediGot), b(ediWant), 'semantic', ['BGM:2'])).toEqual({ equal: true });
   });
 
-  it('format semantic compare of xml, csv and fixed is refused rather than passed (Q-287)', () => {
-    expect(compareFiles(b('<a/>'), b('<a/>'), 'semantic')).toEqual({
+  it('format semantic compare of csv and fixed without a grammar is refused rather than passed', () => {
+    expect(compareFiles(b('a;b'), b('a;b'), 'semantic')).toEqual({
       equal: false,
-      reason: 'cannot be compared semantically (editype not supported by this runner yet)',
+      reason: 'cannot be compared: csv and fixed files need a grammar',
     });
-    expect(compareFiles(b('a;b'), b('a;b'), 'semantic').equal).toBe(false);
   });
 
   it('format EDI parsing honours the release character, line breaks and trailing empties', () => {
