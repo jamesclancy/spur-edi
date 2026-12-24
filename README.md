@@ -109,11 +109,11 @@ Root scripts:
 | --- | --- | --- |
 | web | http://localhost:3000 | The console; sign in through the mock OIDC server (http://localhost:8080) as one of the seeded users |
 | api | http://localhost:4000/graphql | GraphQL, `/healthz`, `/readyz` and `POST /inbound/{tenant}/{channel}` |
-| worker | | Every job queue, the node-cron schedules and the event sources (folder watches, S3 inbox) |
+| worker | | Every job queue, the node-cron scheduler and the event sources (folder watches, S3 inbox). Nothing registers schedules with it yet: that arrives with WP-309b |
 
 Under `pnpm dev` the processes use `SPUR_RUNTIME=local`: DynamoDB Local (port 8000), the S3 server (7070), ElasticMQ (9324) and OpenSearch (9200), with PostgreSQL on 5432. Ports and credentials come from `docker/.env.example`, overridden by `docker/.env` and the shell. Tracking changes reach the search index in the same process.
 
-`pnpm dev:lite` starts only the `postgres` service and runs with `SPUR_RUNTIME=memory`: memory tracking, search and queue and the folder `.data/blobs` as blob store. Each process then has its own memory, so the worker compiles its configuration from PostgreSQL when it starts (restart it after a configuration change), and the console does not see what the worker processed (Q-280).
+`pnpm dev:lite` starts only the `postgres` service and runs with `SPUR_RUNTIME=memory`: memory tracking, search and queue and the folder `.data/blobs` as blob store. Each process then has its own memory, so the worker compiles its configuration from PostgreSQL when it starts (restart it after a configuration change), and the console does not see what the worker processed (Q-280). The mock OIDC server does not run under `pnpm dev:lite`, so signing in to the console does not work there.
 
 The demo route (tenant `acme`, route `DEMO-ORDERS`) translates an EDIFACT ORDERS D96A into the JSON order of the section 10 example mapping:
 
