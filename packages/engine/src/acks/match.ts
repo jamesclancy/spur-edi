@@ -30,6 +30,8 @@ export const ACK_AMBIGUOUS_EVENT_CODE = 'ACK_AMBIGUOUS';
 export const ACK_NOTES_EVENT_CODE = 'ACK_NOTES';
 /** Warning on an inbound acknowledgement that matched no outbound file; it is kept. */
 export const ACK_UNMATCHED_EVENT_CODE = 'ACK_UNMATCHED';
+/** Info event on an inbound acknowledgement that no translation rule matches (Q-285 point 3). */
+export const ACK_NOT_TRANSLATED_EVENT_CODE = 'ACK_NOT_TRANSLATED';
 
 export type AckResult = AckResultWrite['ackState'];
 

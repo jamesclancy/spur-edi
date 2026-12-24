@@ -13,6 +13,7 @@ import type {
   ScriptSession,
 } from '@spur/ports';
 import { createScriptHost, LIB_PREFIX } from '@spur/script-runtime';
+import { ACK_NOT_TRANSLATED_EVENT_CODE, readAcknowledgement } from '../acks/match.ts';
 import { toArtifactError } from '../handler.ts';
 import { errorFields } from '../logging.ts';
 import { issueError } from '../parse/issues.ts';
@@ -124,7 +125,13 @@ class TranslateStep implements DocumentStep {
     const { document, index } = translation;
     const { adapters, clock, metrics, log } = this.#context.stage;
     const bundle = findBundle(document, step, index);
-    if ('error' in bundle) return fail(document, () => bundle.error, step.chainedBy);
+    if ('error' in bundle) {
+      if (bundle.error.code === 'NO_TRANSLATION' && step.path.length === 0) {
+        const skip = this.#skipAcknowledgement(document);
+        if (skip !== undefined) return skip;
+      }
+      return fail(document, () => bundle.error, step.chainedBy);
+    }
 
     this.#session ??= await adapters.scripts.open(this.#limits);
     const startedAt = clock.now().getTime();
@@ -142,6 +149,27 @@ class TranslateStep implements DocumentStep {
       metrics.emit('MappingDurationMs', clock.now().getTime() - startedAt);
     }
     return this.#take(translation, step, bundle, result);
+  }
+
+  /**
+   * Q-285 point 3: an inbound 997, 999 or CONTRL that no rule matches ends `ok` untranslated. It is
+   * read from its own tree, so a document retried at stage `parsed`, where the match step does not
+   * run, is recognised too.
+   */
+  #skipAcknowledgement({ artifact, tree, grammar }: ParsedDocument): Settle | undefined {
+    const reading = readAcknowledgement(tree, grammar);
+    if (reading === undefined) return undefined;
+    const event = {
+      at: this.#context.stage.clock.now().toISOString(),
+      level: 'info',
+      code: ACK_NOT_TRANSLATED_EVENT_CODE,
+      message: `No translation rule matches the ${reading.type}, so it is not translated`,
+      data: { messageType: reading.type },
+    } as const;
+    return () => ({
+      document: { status: 'ok' },
+      otherEvents: [{ artifactId: artifact.id, events: [event] }],
+    });
   }
 
   async close(): Promise<void> {

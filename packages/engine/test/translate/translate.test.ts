@@ -1,6 +1,12 @@
 import { childId } from '@spur/domain';
 import { describe, expect, it, vi } from 'vitest';
-import { ATTEMPT_LIMIT, CdxWriter, LEASE_SECONDS, readCdxIndex } from '../../src/index.ts';
+import {
+  ACK_NOT_TRANSLATED_EVENT_CODE,
+  ATTEMPT_LIMIT,
+  CdxWriter,
+  LEASE_SECONDS,
+  readCdxIndex,
+} from '../../src/index.ts';
 import { readAll } from '../../src/read-all.ts';
 import {
   COMMIT_STEPS,
@@ -361,6 +367,17 @@ describe('translation rules', () => {
     });
     expect(documents[0]).toMatchObject({ status: 'error', error: { code: 'NO_TRANSLATION' } });
     expect(sessions.opened).toBe(0);
+  });
+
+  it('Q-285 AC5 REQ-ENG-030 a document that is no acknowledgement and has no rule still ends in NO_TRANSLATION', async () => {
+    const mapping = await bundle(mappingSource('return order(po);'));
+    const world = await translateWorld(mapping, {}, { translationRules: [] });
+    const { file, documents } = await translate(world, orders('1'));
+    expect(file.status).toBe('ok');
+    expect(documents[0]).toMatchObject({ status: 'error', error: { code: 'NO_TRANSLATION' } });
+    expect((await events(world, documents[0]?.id ?? '')).map((e) => e.code)).not.toContain(
+      ACK_NOT_TRANSLATED_EVENT_CODE,
+    );
   });
 
   it('REQ-PRT-010 Q-262 two equal rules end in AMBIGUOUS_TRANSLATION', async () => {
