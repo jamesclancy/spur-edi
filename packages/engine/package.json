@@ -32,6 +32,7 @@
   "devDependencies": {
     "@spur/adapters-local": "workspace:*",
     "@spur/test-fixtures": "workspace:*",
+    "@spur/tracking": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",

@@ -1052,6 +1052,9 @@ importers:
       '@spur/test-fixtures':
         specifier: workspace:*
         version: link:../test-fixtures
+      '@spur/tracking':
+        specifier: workspace:*
+        version: link:../tracking
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig

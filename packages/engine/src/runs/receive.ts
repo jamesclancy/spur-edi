@@ -4,7 +4,7 @@ import type { CompiledChannel, Run } from '@spur/ports';
 import { z } from 'zod';
 import { errorFields } from '../logging.ts';
 import { inboundLegOf } from '../parse/config.ts';
-import { receivedArtifactId } from '../receive/sink.ts';
+import { type ReceiveDeps, receivedArtifactId } from '../receive/sink.ts';
 import {
   actorInput,
   createRun,
@@ -122,7 +122,7 @@ export async function submitInbound(
   return currentRun(context, run);
 }
 
-/** Polls a route's channels now. SPEC-Q-256: the poll function comes with WP-309b. */
+/** Polls a route's channels now. SPEC-Q-256: not wired to the WP-309b ingest handler yet (a follow-up). */
 export async function runRoute(
   context: RunContext,
   tenantId: string,
@@ -152,18 +152,25 @@ async function receiveInRun(
   try {
     return await context.sink.receive(tenantId, channel, file, opts);
   } catch (error) {
-    if (use === 'once') await endEmptyRun(context, tenantId, opts.runId);
+    if (use === 'once') await endEmptyRun(context.deps, tenantId, opts.runId);
     throw error;
   }
 }
 
-/** A receive that failed before it created its artifact leaves nothing that would end the run. */
-async function endEmptyRun({ deps }: RunContext, tenantId: string, runId: string): Promise<void> {
+/**
+ * A receive or poll that failed before it created an artifact leaves nothing that would end the run,
+ * so it ends here, in `error`. A run that is open or owns artifacts is left alone.
+ */
+export async function endEmptyRun(
+  deps: Pick<ReceiveDeps, 'adapters' | 'log'>,
+  tenantId: string,
+  runId: string,
+): Promise<void> {
   const { tracking, clock } = deps.adapters;
   try {
     const { pending, ok, error } = await tracking.getRunCounts(tenantId, runId, { snapshot: true });
     const run = await tracking.getRun(tenantId, runId);
-    if (pending !== 0 || ok !== 0 || error !== 0 || run?.status !== 'running') return;
+    if (pending !== 0 || ok !== 0 || error !== 0 || run?.status !== 'running' || run.open) return;
     await tracking.completeRun(tenantId, runId, {
       status: 'error',
       endedAt: clock.now().toISOString(),
