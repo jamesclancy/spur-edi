@@ -6,6 +6,7 @@ import { useId } from 'react';
 import type { ArtifactFilter, ArtifactListQuery as ListData } from '../gql/graphql';
 import { artifactFilterFrom, RANGES, type RangeKey, selectedRange } from '../lib/artifact-filter';
 import { ArtifactListQuery } from '../lib/monitoring-queries';
+import { isCursorParam, scopedParams, unscopedParams } from '../lib/scoped-params';
 import { systemClock } from '../server/clock';
 import { clientQuery } from './client-graphql';
 import { useTenant } from './providers';
@@ -26,11 +27,15 @@ export const refreshOptions = {
 
 export type ArtifactRow = ListData['artifacts']['edges'][number]['node'];
 
-/** One server page of artifacts for the screen's fixed filter and the URL (REQ-WEB-005). */
-export function useArtifactList(base: Partial<ArtifactFilter>) {
+/**
+ * One server page of artifacts for the screen's fixed filter and the URL (REQ-WEB-005). With a
+ * `prefix`, the list reads its filters and cursor from `<prefix>` params and the shared window.
+ */
+export function useArtifactList(base: Partial<ArtifactFilter>, prefix?: string) {
   const tenant = useTenant();
   const params = useSearchParams();
-  const key = params.toString();
+  // The unprefixed list ignores prefixed params, so paging another section does not refetch it.
+  const key = (prefix ? scopedParams(params, prefix) : unscopedParams(params)).toString();
   const query = useQuery({
     queryKey: ['ArtifactList', tenant, base, key],
     queryFn: () => {
@@ -86,6 +91,8 @@ export function TimeRangeSelect() {
             next.set('range', e.target.value);
             next.delete('from');
             next.delete('to');
+            // A new window starts every list on the screen at its first page.
+            for (const key of [...next.keys()]) if (isCursorParam(key)) next.delete(key);
           })
         }
       >

@@ -18,6 +18,7 @@ import type { ArtifactFilter } from '../gql/graphql';
 import { errorsById, mappingHref } from '../lib/error-links';
 import { DiscardArtifactsMutation, RetryArtifactsMutation } from '../lib/monitoring-queries';
 import { clientQuery } from './client-graphql';
+import { codeOf, ERRORS_FILTERS, type GroupBy, GroupLinks, groupRows } from './error-groups';
 import {
   ActionResult,
   type ArtifactRow,
@@ -29,25 +30,18 @@ import {
   useSetParams,
 } from './monitoring';
 import { useTenant } from './providers';
+import { RejectedSection } from './rejected-files';
 import { UrlDataTable } from './url-data-table';
 
 const BASE: Partial<ArtifactFilter> = { status: ['ERROR'] };
 
-export const ERRORS_FILTERS = [
-  { id: 'partnerId', label: 'Partner id' },
-  { id: 'messageType', label: 'Message type' },
-  { id: 'filename', label: 'Filename' },
-  { id: 'businessRef', label: 'Business reference' },
-];
-
-type GroupBy = 'code' | 'partner';
 const partnerOf = (r: ArtifactRow) => r.fromPartner ?? r.toPartner ?? null;
-const codeOf = (r: ArtifactRow) => r.error?.code ?? 'UNKNOWN';
 
 /**
  * The error work queue (section 14 Errors). `ArtifactFilter` has no error code and `Stats` no
  * partner breakdown (Q-078), so grouping, and the `code` drill-down from the Dashboard, apply to
- * the loaded page; a partner group links to the server-side `partnerId` filter.
+ * the loaded page; a partner group links to the server-side `partnerId` filter. Files a partner
+ * rejected stay `ok` (Q-258, CR-034), so they list in their own section below (Q-290, WP-507b).
  */
 export function ErrorsScreen() {
   const tenant = useTenant();
@@ -60,16 +54,7 @@ export function ErrorsScreen() {
   const [rowErrors, setRowErrors] = useState<Map<string, string>>(new Map());
   const [result, setResult] = useState<string | null>(null);
   const [discardOpen, setDiscardOpen] = useState(false);
-  const groupKey = (r: ArtifactRow) =>
-    groupBy === 'code' ? codeOf(r) : (partnerOf(r)?.code ?? 'No partner');
-  const rows = list.rows
-    .filter((r) => !code || codeOf(r) === code)
-    .toSorted((a, b) => groupKey(a).localeCompare(groupKey(b)));
-  const groups = new Map<string, { count: number; partnerId?: string }>();
-  for (const r of rows) {
-    const g = groups.get(groupKey(r)) ?? { count: 0, partnerId: partnerOf(r)?.id };
-    groups.set(groupKey(r), { ...g, count: g.count + 1 });
-  }
+  const { rows, groups } = groupRows(list.rows, groupBy, code, partnerOf);
   const ids = rows.filter((r) => selected.has(r.id)).map((r) => r.id);
   const toggle = (id: string, on: boolean) =>
     setSelected((s) => {
@@ -190,26 +175,13 @@ export function ErrorsScreen() {
           ))}
         </fieldset>
       </div>
-      <section aria-label="Groups on this page" className="flex flex-wrap gap-2 text-sm">
-        {[...groups].map(([key, g]) => (
-          <Link
-            key={key}
-            className="rounded border border-border px-2 py-0.5 underline"
-            href={
-              groupBy === 'code'
-                ? `?${withParam(params, 'code', key)}`
-                : `?${withParam(params, 'partnerId', g.partnerId ?? '')}`
-            }
-          >
-            {key}: {g.count}
-          </Link>
-        ))}
-        {code && (
-          <Link className="underline" href={`?${withParam(params, 'code', '')}`}>
-            Show all codes
-          </Link>
-        )}
-      </section>
+      <GroupLinks
+        label="Groups on this page"
+        params={params}
+        groupBy={groupBy}
+        groups={groups}
+        code={code}
+      />
       <div className="flex gap-2">
         <RoleGate capability="retry">
           <Button disabled={ids.length === 0} onClick={retry}>
@@ -237,16 +209,9 @@ export function ErrorsScreen() {
         onOpenChange={setDiscardOpen}
         onConfirm={discard}
       />
+      <RejectedSection groupBy={groupBy} />
     </div>
   );
-}
-
-function withParam(params: URLSearchParams, key: string, value: string): string {
-  const next = new URLSearchParams(params);
-  if (value) next.set(key, value);
-  else next.delete(key);
-  next.delete('after');
-  return next.toString();
 }
 
 /** Discard needs a non-empty reason before it calls `discardArtifacts` (section 14). */

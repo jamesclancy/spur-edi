@@ -273,7 +273,11 @@ describe('stub behaviour', () => {
     );
     expect(result.data?.stats.series).toHaveLength(4);
     expect(result.data?.stats.totals).toEqual({ errors: 1, ackOverdue: 1, documents: 4 });
-    expect(result.data?.stats.errorsByCode).toEqual([{ key: 'PARSE_SYNTAX', count: 1 }]);
+    // A rejected sent file stays ok but carries ACK_REJECTED (Q-258, WP-507b): a code, not an error.
+    expect(result.data?.stats.errorsByCode).toEqual([
+      { key: 'PARSE_SYNTAX', count: 1 },
+      { key: 'ACK_REJECTED', count: 1 },
+    ]);
   });
 
   it('REQ-CH-004 channel secrets are never returned, only hasSecret', async () => {

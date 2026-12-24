@@ -147,7 +147,7 @@ export function OutboundScreen() {
 }
 
 /** Picks another outbound channel from `channels(direction: OUT)` for `resendArtifacts`. */
-function ResendDialog(props: {
+export function ResendDialog(props: {
   name: string;
   /** The channel the file went out on; resending "to another channel" leaves it out. */
   currentChannelId: string | null;

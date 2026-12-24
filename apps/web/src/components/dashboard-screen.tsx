@@ -17,6 +17,14 @@ import { systemClock } from '../server/clock';
 import { clientQuery } from './client-graphql';
 import { LoadError, refreshOptions, TimeRangeSelect } from './monitoring';
 import { useTenant } from './providers';
+import { REJECTED_PREFIX } from './rejected-files';
+
+/**
+ * The Errors screen param a code drill-down sets. `ACK_REJECTED` files sit in the "Rejected by
+ * partner" section, which reads its own prefixed `code` (REQ-ACK-003, WP-507b).
+ */
+const codeDrill = (code: string): Record<string, string> =>
+  code === 'ACK_REJECTED' ? { [`${REJECTED_PREFIX}code`]: code } : { code };
 
 const TOTALS: { key: DrillKey; label: string }[] = [
   { key: 'filesReceived', label: 'Files received' },
@@ -95,8 +103,8 @@ export function DashboardScreen() {
                 {data.stats.errorsByCode.map((c) => (
                   <li key={c.key}>
                     <Link
-                      className="underline"
-                      href={listHref(tenant, 'errors', { ...window, code: c.key })}
+                      className="inline-block min-h-6 px-1 py-0.5 underline"
+                      href={listHref(tenant, 'errors', { ...window, ...codeDrill(c.key) })}
                     >
                       {c.key}: {c.count}
                     </Link>

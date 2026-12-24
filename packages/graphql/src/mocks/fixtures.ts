@@ -33,6 +33,7 @@ export const FIXTURE_IDS = {
     id('f7', 8),
     id('f7', 9),
     id('f7', 10),
+    id('f7', 11),
   ],
   apiKey: [id('f8', 1)],
   auditEvent: [id('f9', 1)],
@@ -77,6 +78,17 @@ function artifact(n: number, seed: ArtifactSeed): MockArtifactRec {
     ...seed,
   };
 }
+
+/** The partner's acknowledgement rejected a sent file (Q-258 point 2, CR-034, WP-507b). */
+const ackRejected = {
+  code: 'ACK_REJECTED',
+  message: 'Interchange 00000018 rejected by the partner',
+  severity: 'error',
+  retryable: false,
+  help: 'The partner acknowledgement rejected this interchange or some of its documents.',
+  tenantCode: null,
+  details: { controlRef: '00000018' },
+} as const;
 
 const parseError = {
   code: 'PARSE_SYNTAX',
@@ -534,6 +546,27 @@ function acmeData(): TenantData {
         byteSize: 3,
         createdAt: at(9, 2),
         updatedAt: at(9, 3),
+      }),
+      artifact(11, {
+        kind: 'file',
+        direction: 'out',
+        stage: 'sent',
+        status: 'ok',
+        editype: 'x12',
+        messageType: '850',
+        fromPartnerId: self,
+        toPartnerId: globex,
+        businessRef: 'PO-4712',
+        controlRef: '00000018',
+        channelId: I.channel[2],
+        filename: 'X12-850-000000018.edi',
+        byteSize: 980,
+        // No parents: its own lineage, so the WP-008 trace of artifact 3 is unchanged.
+        parentIds: [],
+        ackState: 'rejected',
+        error: ackRejected,
+        createdAt: at(8, 30),
+        updatedAt: at(9, 30),
       }),
     ],
     apiKeys: [

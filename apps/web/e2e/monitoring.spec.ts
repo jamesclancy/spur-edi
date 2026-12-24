@@ -31,7 +31,46 @@ test('REQ-WEB-005 the Errors screen renders from the mock API and pages on the s
   await signIn(page, `/t/acme/errors?${WINDOW}`);
   const table = page.getByRole('table', { name: 'Errors' });
   await expect(table.getByRole('cell', { name: 'PARSE_SYNTAX', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Next page' })).toBeDisabled();
+  const pages = page.getByRole('navigation', { name: 'Errors pages' });
+  await expect(pages.getByRole('button', { name: 'Next page' })).toBeDisabled();
+});
+
+test('REQ-ACK-003 WP-507b AC1 AC4 AC5 a rejected file shows under Rejected by partner and resends', async ({
+  page,
+  context,
+}) => {
+  await signIn(page, `/t/acme/errors?${WINDOW}`);
+  const rejected = page.getByRole('table', { name: 'Rejected by partner' });
+  const row = rejected.getByRole('row').filter({ hasText: 'X12-850-000000018.edi' });
+  await expect(row.getByRole('cell', { name: 'ACK_REJECTED', exact: true })).toBeVisible();
+  await expect(row.getByRole('cell', { name: 'GLOBEX', exact: true })).toBeVisible();
+  const errors = page.getByRole('table', { name: 'Errors', exact: true });
+  await expect(errors.getByRole('cell', { name: 'X12-850-000000018.edi' })).toHaveCount(0);
+  // AC5: the rejected list keeps its filters under its own prefix; a link restores both lists.
+  const filters = page
+    .locator('form')
+    .filter({ has: page.getByLabel('Filename') })
+    .nth(1);
+  await filters.getByLabel('Filename').fill('X12');
+  await filters.getByRole('button', { name: 'Apply filters' }).click();
+  await expect(page).toHaveURL(/rejected\.filename=X12/);
+  await expect(errors.getByRole('cell', { name: 'broken.edi', exact: true })).toBeVisible();
+  const second = await context.newPage();
+  await second.goto(page.url());
+  await expect(
+    second
+      .getByRole('table', { name: 'Rejected by partner' })
+      .getByRole('cell', { name: 'X12-850-000000018.edi', exact: true }),
+  ).toBeVisible();
+  await expect(
+    second
+      .getByRole('table', { name: 'Errors', exact: true })
+      .getByRole('cell', { name: 'broken.edi', exact: true }),
+  ).toBeVisible();
+  // AC4: resend the selected file and show the run.
+  await page.getByRole('checkbox', { name: 'Select X12-850-000000018.edi' }).check();
+  await page.getByRole('button', { name: 'Resend selected (1)' }).click();
+  await expect(page.getByRole('status').filter({ hasText: /Resend started run/ })).toBeVisible();
 });
 
 test('section 14 Dashboard numbers drill into a list that reproduces them', async ({ page }) => {
@@ -144,6 +183,9 @@ for (const scheme of ['light', 'dark'] as const) {
     for (const path of SCREENS) {
       await page.goto(path);
       await page.getByRole('table').first().waitFor();
+      if (path.includes('/errors')) {
+        await page.getByRole('cell', { name: 'ACK_REJECTED', exact: true }).waitFor();
+      }
       const result = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
         .analyze();
