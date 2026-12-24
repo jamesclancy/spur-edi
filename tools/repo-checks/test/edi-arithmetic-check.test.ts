@@ -49,7 +49,9 @@ describe('REQ-CON-005 edi-arithmetic check (Q-033)', () => {
     expect(() => programFromTsconfig(fixture('edi-arithmetic', 'missing.json'))).toThrow();
   });
 
+  // A whole-program type check of real packages. On a cold CI shard it shares four cores with
+  // every other package's tests and has taken over 60 s; the limit only guards against a hang.
   it('REQ-CON-005 passes on the real edi-core and engine packages', () => {
     expect(checkEdiArithmetic(repoRoot)).toEqual([]);
-  }, 60_000);
+  }, 180_000);
 });

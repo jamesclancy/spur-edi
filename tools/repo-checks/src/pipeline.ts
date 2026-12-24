@@ -89,7 +89,11 @@ export function checkVerifyPipeline(rootPackageJson: unknown, turboJson: unknown
 const CI_REQUIREMENTS: readonly (readonly [RegExp, string])[] = [
   [/^\s{2}pull_request:/m, 'runs on pull_request'],
   [/--frozen-lockfile/, 'installs with --frozen-lockfile'],
-  [/shard: \[codecs, scripts, tests, rest\]/, 'runs all four verify shards'],
+  [
+    /shard: \$\{\{ fromJSON\(needs\.plan\.outputs\.verify_shards\) \}\}/,
+    'runs the verify shards the plan picks',
+  ],
+  [/run: node tools\/repo-checks\/src\/cli\/ci-plan\.ts/, 'runs the CI plan'],
   [/run: pnpm run verify:shard /, 'runs pnpm run verify:shard'],
   [/uses: google\/osv-scanner-action\//, 'runs osv-scanner (google/osv-scanner-action)'],
   [/osv-gate\.ts/, 'applies the osv severity gate'],

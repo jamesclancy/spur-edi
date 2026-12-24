@@ -7,6 +7,9 @@
     },
     "test": {
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/specs/sections/10-mapping-scripts.md"]
+    },
+    "test:contract": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/specs/cr/**"]
     }
   }
 }
