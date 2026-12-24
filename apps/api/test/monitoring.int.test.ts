@@ -187,9 +187,17 @@ describe('WP-504b AC8 monitoring over DynamoDB Local and OpenSearch', () => {
       errors: 2,
       ackOverdue: 0,
     });
-    expect(result.data.stats.series).toEqual([
-      { at: '2026-12-21T08:00:00.000Z', filesReceived: 3, errors: 2 },
-    ]);
+    // OpenSearch zero-fills every hourly bucket in the window: 24 buckets, only 08:00 counted.
+    const series = result.data.stats.series as {
+      at: string;
+      filesReceived: number;
+      errors: number;
+    }[];
+    expect(series).toHaveLength(24);
+    expect(series.find((b) => b.at === START)).toEqual({ at: START, filesReceived: 3, errors: 2 });
+    for (const b of series.filter((s) => s.at !== START)) {
+      expect(b).toEqual({ at: b.at, filesReceived: 0, errors: 0 });
+    }
     expect(result.data.stats.errorsByCode).toEqual([{ key: 'PARSE_SYNTAX', count: 2 }]);
   });
 
