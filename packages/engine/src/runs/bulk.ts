@@ -33,9 +33,20 @@ export interface StartedRoot {
 type StartItem = (artifact: Artifact, run: Run) => Promise<StartedRoot>;
 
 /**
- * Starts one root artifact per id under one run (section 8 "Run modes"). The run stays open until
- * every root exists, so the first to finish cannot complete it (CR-031). A failed item is reported
- * and the others go on. An id that is listed twice counts once.
+ * Starts one root artifact per id under one run (section 8 "Run modes"). A failed item is reported
+ * and the others go on. An id that is listed twice counts once. Seal before sending (Q-295):
+ * 1. Start: every root is read, started (moved or created `queued`, counted) and prepared, in
+ *    batches of at most 10 reads. No job is sent yet, so no root can finish while the run is open.
+ * 2. Seal: the run's `pending` count now holds every started root, so the first to finish cannot
+ *    complete the run (CR-031).
+ * 3. Send: the jobs, by queue, in batches of at most 10 (REQ-ENG-009). A batch whose send throws
+ *    has its roots undone (out of `pending`) and reported; the other batches are still sent.
+ * 4. Check: the completion check, once every send has been tried, so a run whose roots were all
+ *    undone, or have all finished, completes.
+ * A process that dies after the seal leaves `queued` roots without a job; the queued safety net
+ * (CR-035) sends them once they are older than its age limit, and the last root to finish completes
+ * the run. A process that dies before the seal, while roots are still being started, leaves the run
+ * `running` and open (CR-031 "Limits that remain").
  */
 export async function bulkRun(
   context: RunContext,
@@ -77,8 +88,9 @@ export async function bulkRun(
     }
   };
 
+  const started: { item: { id: string; index: number }; root: StartedRoot }[] = [];
   for (let at = 0; at < items.length; at += MAX_JOB_BATCH) {
-    const started = await Promise.all(
+    const batch = await Promise.all(
       items.slice(at, at + MAX_JOB_BATCH).map(async (item) => {
         let root: StartedRoot | undefined;
         try {
@@ -94,13 +106,22 @@ export async function bulkRun(
         }
       }),
     );
-    const byQueue = Map.groupBy(started.flat(), ({ root }) => root.queue);
-    for (const [name, roots] of byQueue) {
+    started.push(...batch.flat());
+  }
+
+  await tracking.sealRun(tenantId, run.id);
+
+  for (const [name, roots] of Map.groupBy(started, ({ root }) => root.queue)) {
+    for (let at = 0; at < roots.length; at += MAX_JOB_BATCH) {
+      const batch = roots.slice(at, at + MAX_JOB_BATCH);
       try {
-        const jobs = roots.map(({ root }) => root.job);
-        await sendJobs(queue, name, jobs);
+        await sendJobs(
+          queue,
+          name,
+          batch.map(({ root }) => root.job),
+        );
       } catch (cause) {
-        for (const { item, root } of roots) {
+        for (const { item, root } of batch) {
           await undo(item.id, root);
           report(item, cause);
         }
@@ -108,7 +129,6 @@ export async function bulkRun(
     }
   }
 
-  await tracking.sealRun(tenantId, run.id);
   await checkRun(context.deps, tenantId, run.id);
   return {
     run: await currentRun(context, run),
