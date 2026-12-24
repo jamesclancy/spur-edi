@@ -1,15 +1,18 @@
 // WP-311 AC1, AC2, AC4 and AC4a: the stuck-lease sweep over GSI3 (REQ-ENG-005, Q-257, Q-259).
+// WP-311b AC1 to AC7: claim, send, move, so that a dying sweep leaves no item without a job (Q-286).
 import { childId, type JobChunk } from '@spur/domain';
-import type { Artifact, NewArtifact, TrackingStore } from '@spur/ports';
+import type { Artifact, NewArtifact, RunCounterShard, TrackingStore } from '@spur/ports';
 import { LEASE_SHARDS, leaseShard } from '@spur/tracking';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  CLAIM_SECONDS,
   createQueueHandler,
   type EngineDeps,
   LEASE_SECONDS,
   LEASE_SHARD_IDS,
   type LeaseSweepDeps,
   queueOfStage,
+  REQUEUE_DELAY_SECONDS,
   type StageDefinition,
   sweepExpiredLeases,
 } from '../../src/index.ts';
@@ -69,7 +72,7 @@ const bound = (tracking: TrackingStore): LeaseSweepDeps['tracking'] => ({
 });
 
 describe('stuck leases', () => {
-  it('REQ-ENG-005 NFR-09 AC1 a process job killed after its lease is requeued once the lease expires and completes without duplicate children', async () => {
+  it('REQ-ENG-005 NFR-09 AC1 WP-311b AC6 a process job killed after its lease is requeued once the lease expires and completes without duplicate children', async () => {
     await newFile(world, PARENT);
     const parent = fanOut(CHILDREN);
     const children = childStage();
@@ -88,6 +91,7 @@ describe('stuck leases', () => {
     expect(sent[0]).toMatchObject({
       queue: 'process',
       job: { tenantId: TENANT, artifactId: PARENT, stage: 'received', attempt: 0, runId: RUN },
+      delaySeconds: REQUEUE_DELAY_SECONDS,
     });
     expect(sent[0]?.job.chunk).toBeUndefined();
 
@@ -117,7 +121,7 @@ describe('stuck leases', () => {
     expect(sent.map((s) => s.job.runId)).toEqual([other]);
   });
 
-  it('REQ-ENG-003 AC2 an item whose lease has not expired is left alone', async () => {
+  it('REQ-ENG-003 AC2 WP-311b AC5 an item whose lease has not expired is left alone', async () => {
     await newFile(world, PARENT);
     await crash('tracking.takeLease', fanOut(1));
     const before = await read(PARENT);
@@ -132,7 +136,7 @@ describe('stuck leases', () => {
     expect(await read(PARENT)).toEqual(before);
   });
 
-  it('REQ-ENG-003 AC2 two overlapping sweeps re-send each expired item once', async () => {
+  it('REQ-ENG-003 AC2 WP-311b AC4 two overlapping sweeps re-send each expired item once, and it is processed once', async () => {
     const ids = [PARENT, await newFile(world), await newFile(world)];
     await world.adapters.tracking.createArtifact(TENANT, {
       id: PARENT,
@@ -166,10 +170,20 @@ describe('stuck leases', () => {
     expect(first.requeued).toBe(0);
     expect(first.skipped).toBeGreaterThan(0);
     expect(sent.map((s) => s.job.artifactId).sort()).toEqual([...ids].sort());
-    for (const id of ids) expect((await read(id)).status).toBe('queued');
+    // The stale sweep's claims found the items already moved, so it left them claimed rather than
+    // risk an item outside GSI3 without a job; the delayed jobs come after those claims expire.
+    const runs = new Map<string, number>();
+    const counting = stage(async ({ artifact }) => {
+      runs.set(artifact.id, (runs.get(artifact.id) ?? 0) + 1);
+      return {};
+    });
+    await drain(world, worker(world.deps, counting));
+    for (const id of ids) expect((await read(id)).status).toBe('ok');
+    expect([...runs.keys()].sort()).toEqual([...ids].sort());
+    expect([...runs.values()]).toEqual([1, 1, 1]);
   });
 
-  it('REQ-ENG-003 AC2 a redelivered job that took the expired lease first wins over the sweep', async () => {
+  it('REQ-ENG-003 AC2 WP-311b AC5 a redelivered job that took the expired lease first wins over the sweep', async () => {
     await newFile(world, PARENT);
     await world.adapters.tracking.takeLease(TENANT, PARENT, { stage: 'received' }, LEASE_SECONDS);
     world.adapters.clock.advanceSeconds(LEASE_SECONDS + 1);
@@ -258,7 +272,7 @@ describe('stuck leases', () => {
     );
   });
 
-  it('REQ-ENG-005 AC2 a failed send leases the unsent items again, so the next sweep finds them', async () => {
+  it('REQ-ENG-005 AC2 WP-311b AC7 a failed send leaves the unsent items claimed in GSI3, so the next sweep finds them', async () => {
     await newFile(world, PARENT);
     await world.adapters.tracking.takeLease(TENANT, PARENT, { stage: 'received' }, LEASE_SECONDS);
     world.adapters.clock.advanceSeconds(LEASE_SECONDS + 1);
@@ -272,7 +286,8 @@ describe('stuck leases', () => {
     };
     await expect(sweepExpiredLeases(failing, now())).rejects.toThrow('queue down');
     expect((await read(PARENT)).status).toBe('processing');
-    world.adapters.clock.advanceSeconds(2);
+    expect((await sweepExpiredLeases(sweepDeps(world), now())).requeued).toBe(0);
+    world.adapters.clock.advanceSeconds(CLAIM_SECONDS + 1);
     const sent: Sent[] = [];
     expect((await sweepExpiredLeases(sweepDeps(world, sent), now())).requeued).toBe(1);
     expect(sent.map((s) => s.job.artifactId)).toEqual([PARENT]);
@@ -309,7 +324,7 @@ describe('sweep failures', () => {
     expect(LEASE_SHARD_IDS).toEqual(Array.from({ length: LEASE_SHARDS }, (_, i) => i));
   });
 
-  it('REQ-ENG-005 AC2 a send failure on one queue leaves no item of another queue on the page without a job', async () => {
+  it('REQ-ENG-005 AC2 WP-311b AC7 a send failure on one queue leaves no item of another queue on the page without a job', async () => {
     const ids = await expiredOnOnePage(['received', 'enveloped']);
     const deps = sweepDeps(world);
     const sent: Sent[] = [];
@@ -328,13 +343,13 @@ describe('sweep failures', () => {
       },
     };
     await expect(sweepExpiredLeases(firstQueueDown, now())).rejects.toThrow('queue down');
-    // The other queue's item went out; the failed queue's item is processing on a short lease.
+    // The other queue's item went out; the failed queue's item is processing on its claim.
     expect(sent).toHaveLength(1);
     expect(sent[0]?.queue).not.toBe(failed[0]);
     const statuses = await Promise.all(ids.map(async (id) => (await read(id)).status));
     expect(statuses.sort()).toEqual(['processing', 'queued']);
 
-    world.adapters.clock.advanceSeconds(2);
+    world.adapters.clock.advanceSeconds(CLAIM_SECONDS + 1);
     const later: Sent[] = [];
     expect((await sweepExpiredLeases(sweepDeps(world, later), now())).requeued).toBe(1);
     expect(later.map((s) => s.queue)).toEqual(failed);
@@ -344,20 +359,20 @@ describe('sweep failures', () => {
     );
   });
 
-  it('REQ-ENG-005 AC2 a store error on one move still sends the items already moved on the page', async () => {
+  it('REQ-ENG-005 AC2 a store error on one claim still sends the other items on the page', async () => {
     const ids = await expiredOnOnePage(['received', 'received', 'received']);
     const { tracking } = world.adapters;
     let calls = 0;
     let failedId: string | undefined;
     const faulty: LeaseSweepDeps['tracking'] = {
       ...bound(tracking),
-      async transitionStatus(tenantId, id, change) {
+      async takeLease(tenantId, id, expect, seconds) {
         calls += 1;
         if (calls === 2) {
           failedId = id;
           throw new Error('throttled');
         }
-        return tracking.transitionStatus(tenantId, id, change);
+        return tracking.takeLease(tenantId, id, expect, seconds);
       },
     };
     const sent: Sent[] = [];
@@ -382,7 +397,7 @@ describe('sweep failures', () => {
 });
 
 describe('lost sends', () => {
-  it('REQ-ENG-005 Q-257 AC4 a process job crashed after sending its children and before its flip is re-run to ok, its children processed once', async () => {
+  it('REQ-ENG-005 Q-257 AC4 WP-311b AC6 a process job crashed after sending its children and before its flip is re-run to ok, its children processed once', async () => {
     await newFile(world, PARENT);
     const parent = fanOut(CHILDREN);
     const children = childStage();
@@ -411,7 +426,7 @@ describe('lost sends', () => {
 });
 
 describe('chunk jobs', () => {
-  it('REQ-ENG-008 Q-259 AC4a a chunk job killed after its lease is re-sent with the same chunk, and only that chunk runs again', async () => {
+  it('REQ-ENG-008 Q-259 AC4a WP-311b AC6 a chunk job killed after its lease is re-sent with the same chunk, and only that chunk runs again', async () => {
     const { tracking } = world.adapters;
     await newFile(world, PARENT);
     const chunks: JobChunk[] = [
@@ -461,5 +476,176 @@ describe('chunk jobs', () => {
     expect(runs).toEqual([{ artifactId: second, chunk: chunks[1] }]);
     expect((await read(first)).status).toBe('ok');
     expect((await read(second)).status).toBe('ok');
+  });
+});
+
+/** A promise and its resolver, to see a dying call reached. */
+function signal(): { reached: Promise<void>; reach: () => void } {
+  let reach = (): void => {};
+  const reached = new Promise<void>((resolve) => {
+    reach = resolve;
+  });
+  return { reached, reach };
+}
+
+/** A call that never returns: the sweep's process died there. */
+const never = (): Promise<never> => new Promise<never>(() => {});
+
+/** Whether GSI3 lists `id` as an expired lease at the current clock. */
+async function inGsi3(id: string): Promise<boolean> {
+  const { tracking } = world.adapters;
+  const page = await tracking.listExpiredLeases(
+    leaseShard(id) as RunCounterShard,
+    now().toISOString(),
+    {
+      limit: 100,
+    },
+  );
+  return page.items.some((a) => a.id === id);
+}
+
+/** Leaves PARENT `processing` on an expired lease, as a worker that died after its lease does. */
+async function stuck(): Promise<void> {
+  await world.adapters.tracking.takeLease(TENANT, PARENT, { stage: 'received' }, LEASE_SECONDS);
+}
+
+describe('claim, send, move (WP-311b)', () => {
+  it('Q-286 REQ-ENG-005 NFR-09 WP-311b AC1 a sweep killed after its claim leaves the item for the next sweep', async () => {
+    await newFile(world, PARENT);
+    const parent = fanOut(CHILDREN);
+    const children = childStage();
+    await stuck();
+    world.adapters.clock.advanceSeconds(LEASE_SECONDS + 1);
+
+    // The sweep claims the item, then dies before its send.
+    const died = signal();
+    const dying = {
+      ...sweepDeps(world),
+      queue: {
+        send: () => {
+          died.reach();
+          return never();
+        },
+      },
+    };
+    void sweepExpiredLeases(dying, now());
+    await died.reached;
+    expect(await read(PARENT)).toMatchObject({ status: 'processing' });
+    expect(await inGsi3(PARENT)).toBe(false);
+
+    // While the claim holds, a sweep leaves the item alone; once it has run out, the next finds it.
+    const sent: Sent[] = [];
+    world.adapters.clock.advanceSeconds(CLAIM_SECONDS - 1);
+    expect((await sweepExpiredLeases(sweepDeps(world, sent), now())).requeued).toBe(0);
+    world.adapters.clock.advanceSeconds(2);
+    expect(await inGsi3(PARENT)).toBe(true);
+    expect(await sweepExpiredLeases(sweepDeps(world, sent), now())).toEqual({
+      requeued: 1,
+      skipped: 0,
+      unroutable: 0,
+    });
+    expect(sent.map((s) => s.job.artifactId)).toEqual([PARENT]);
+
+    await drain(world, worker(world.deps, parent, children));
+    expect(await read(PARENT)).toMatchObject({ status: 'ok' });
+    expect(parent.runs()).toBe(1);
+    expect([...children.runs.values()]).toEqual(Array(CHILDREN).fill(1));
+    expect(await finalState(world, PARENT, CHILDREN)).toEqual(await uninterrupted());
+  });
+
+  it('Q-286 REQ-ENG-003 REQ-ENG-004 WP-311b AC2 a sweep killed after its send and before its move leaves the job to take the expired claim', async () => {
+    await newFile(world, PARENT);
+    const parent = fanOut(CHILDREN);
+    const children = childStage();
+    await stuck();
+    world.adapters.clock.advanceSeconds(LEASE_SECONDS + 1);
+
+    const { tracking } = world.adapters;
+    const died = signal();
+    const sent: Sent[] = [];
+    const dying: LeaseSweepDeps = {
+      ...sweepDeps(world, sent),
+      tracking: {
+        ...bound(tracking),
+        transitionStatus: () => {
+          died.reach();
+          return never();
+        },
+      },
+    };
+    void sweepExpiredLeases(dying, now());
+    await died.reached;
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.delaySeconds).toBe(REQUEUE_DELAY_SECONDS);
+    expect(REQUEUE_DELAY_SECONDS).toBeGreaterThan(CLAIM_SECONDS);
+    expect(REQUEUE_DELAY_SECONDS).toBeLessThanOrEqual(900);
+    expect(await read(PARENT)).toMatchObject({ status: 'processing' });
+
+    // The job is not delivered while the claim holds.
+    const healthy = worker(world.deps, parent, children);
+    world.adapters.clock.advanceSeconds(CLAIM_SECONDS - 1);
+    expect(await world.adapters.queue.pump(onProcess(healthy))).toBe(0);
+
+    world.adapters.clock.advanceSeconds(REQUEUE_DELAY_SECONDS - CLAIM_SECONDS + 1);
+    await drain(world, healthy);
+    expect(await read(PARENT)).toMatchObject({ status: 'ok' });
+    expect(parent.runs()).toBe(1);
+    expect([...children.runs.values()]).toEqual(Array(CHILDREN).fill(1));
+    expect(await finalState(world, PARENT, CHILDREN)).toEqual(await uninterrupted());
+    expect(world.lines).not.toContainEqual(expect.objectContaining({ message: 'job.duplicate' }));
+  });
+
+  it('section 8 WP-311b AC3 a completed sweep leaves the item queued, out of GSI3, and its delayed job processes it', async () => {
+    await newFile(world, PARENT);
+    const parent = fanOut(CHILDREN);
+    const children = childStage();
+    await stuck();
+    world.adapters.clock.advanceSeconds(LEASE_SECONDS + 1);
+
+    const sent: Sent[] = [];
+    expect((await sweepExpiredLeases(sweepDeps(world, sent), now())).requeued).toBe(1);
+    expect(await read(PARENT)).toMatchObject({ status: 'queued' });
+    world.adapters.clock.advanceSeconds(CLAIM_SECONDS + 1);
+    expect(await inGsi3(PARENT)).toBe(false);
+    expect(sent).toEqual([
+      expect.objectContaining({ queue: 'process', delaySeconds: REQUEUE_DELAY_SECONDS }),
+    ]);
+
+    await drain(world, worker(world.deps, parent, children));
+    expect(await read(PARENT)).toMatchObject({ status: 'ok' });
+    expect(parent.runs()).toBe(1);
+    expect(await finalState(world, PARENT, CHILDREN)).toEqual(await uninterrupted());
+  });
+
+  it('REQ-ENG-003 WP-311b AC5 a redelivered original job that takes the lease before the claim makes the sweep skip it, and it completes', async () => {
+    await newFile(world, PARENT);
+    const parent = fanOut(CHILDREN);
+    const children = childStage();
+    await stuck();
+    world.adapters.clock.advanceSeconds(LEASE_SECONDS + 1);
+
+    // The original job comes back, takes the expired lease and runs, between the page and the claim.
+    const { tracking } = world.adapters;
+    const healthy = worker(world.deps, parent, children);
+    const raced: LeaseSweepDeps['tracking'] = {
+      ...bound(tracking),
+      async listExpiredLeases(...args) {
+        const page = await tracking.listExpiredLeases(...args);
+        if (page.items.length > 0) {
+          await world.adapters.queue.send('process', [jobFor(PARENT)]);
+          await world.adapters.queue.pump(onProcess(healthy));
+        }
+        return page;
+      },
+    };
+    const sent: Sent[] = [];
+    expect(await sweepExpiredLeases({ ...sweepDeps(world, sent), tracking: raced }, now())).toEqual(
+      { requeued: 0, skipped: 1, unroutable: 0 },
+    );
+    expect(sent).toEqual([]);
+    await drain(world, healthy);
+    expect(await read(PARENT)).toMatchObject({ status: 'ok' });
+    expect(parent.runs()).toBe(1);
+    expect(await finalState(world, PARENT, CHILDREN)).toEqual(await uninterrupted());
   });
 });
