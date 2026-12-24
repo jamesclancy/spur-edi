@@ -184,7 +184,7 @@ async function runCanAddNothing(
 ): Promise<boolean> {
   const run = await tracking.getRun(tenantId, runId);
   if (run === null) {
-    // SPEC-Q-303: reported like a missing batch, neither flushed nor held for ever.
+    // SPEC-Q-305: reported like a missing batch, neither flushed nor held for ever.
     throw new SpurError('NOT_FOUND', 'The run of the merge batch does not exist', {
       details: { runId },
     });

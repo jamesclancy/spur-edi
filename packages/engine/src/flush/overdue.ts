@@ -26,7 +26,7 @@ export type FlushNotDueReason =
   | 'no-batch'
   /** The run of an open `per-run` batch does not exist. */
   | 'no-run'
-  /** An open `window` batch without a `flushAt` (SPEC-Q-303). */
+  /** An open `window` batch without a `flushAt` (SPEC-Q-305). */
   | 'no-flush-at';
 
 /** Reasons that mean the file's records are incomplete: counted `unknown` and logged. */

@@ -170,7 +170,7 @@ describe('the per-run guard in the flush stage (WP-306c)', () => {
     expect((await batchOf(world, file)).batch).toMatchObject({ status: 'flushed' });
   });
 
-  it('WP-306c Q-303 a flush job for an open per-run batch whose run does not exist flushes nothing', async () => {
+  it('WP-306c Q-305 a flush job for an open per-run batch whose run does not exist flushes nothing', async () => {
     const world = await mergeWorld({ kind: 'per-run' }, numbered());
     const { tracking, clock } = world.adapters;
     const mergeKey = newId(clock);
