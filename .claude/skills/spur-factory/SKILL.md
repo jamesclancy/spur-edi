@@ -105,6 +105,7 @@ Build the targets; review every PR the builders opened; then, while any of those
 3. Show the list and ask the user for a yes before the first merge.
 4. Merge one at a time with `gh pr merge <n> --squash --delete-branch` (the PR title becomes the commit message, which marks the package done).
 5. Merge back to back: do not wait for one merge's CI run before the next merge. Every push to `main` gets its own complete run (the `ci` workflow never cancels runs on `main`), so each merge commit is checked on its own. After each merge, record its merge commit with `gh pr view <n> --json mergeCommit --jq .mergeCommit.oid`. Before the next merge, look up the runs of this batch's earlier merges with `gh run list --workflow ci --branch main --commit <sha> --json databaseId,status,conclusion` (a run can take a minute to appear); if any failed or was cancelled, stop merging. Still-running runs of merges made in this batch are the only pending runs you may merge past. If `gh pr merge` fails, for example on a conflict with an earlier merge, skip that PR and report it. After the last merge, run `gh run watch <id> --exit-status` in the background for every recorded run. The batch is done only when every run passed. If any run failed, was cancelled or never started, stop: report the earliest failing merge, in merge order, as the one that broke `main`, with the job that failed, and list any later merges whose runs failed too (they contain the earlier change, so they may share its failure). Do not run the suite locally instead.
+6. After each merge, clean up worktrees: run `node "${CLAUDE_SKILL_DIR}/scripts/cleanup-worktrees.mjs"` from the repository root. It removes every agent worktree under `.claude/worktrees/` that has no uncommitted changes, no commits missing from the remote and no lock held by a running process, deletes its local branch, and runs `git worktree prune`. The worktrees of agents still running are locked, so they stay. Report any worktree it keeps for a reason other than a live lock.
 
 ### gate G<n>
 
@@ -117,7 +118,7 @@ Runs the factory unattended and stops only when the human is needed. Invoking `a
 Repeat these passes:
 
 1. Preflight and status.
-2. Merge every candidate as in merge mode, steps 1, 2, 4 and 5, without asking. If `main` breaks, stop.
+2. Merge every candidate as in merge mode, steps 1, 2, 4, 5 and 6, without asking. If `main` breaks, stop.
 3. Re-run status and collect every eligible item that is not already running:
    - fixers for PRs with status `changes-requested`, unless the PR already has more than R comments starting `Review verdict: CHANGES REQUESTED` (default R is 2; check with `gh pr view <n> --json comments`). Such a PR is stuck: leave it for the human;
    - reviewers for PRs with status `needs-review`;
@@ -141,6 +142,6 @@ When you stop, notify the human. If you have a push-notification tool, send one 
 ## Notes
 
 - Everything ready runs at once, so many worktrees install dependencies and run tests together. Integration tests must use Testcontainers or random ports. If the machine or usage limits struggle, pass `--max N`, which slows side work but never the critical path; build a package that needs the shared Docker Compose stack alone with `build WP-nnn`.
-- Worktrees that subagents left behind live under `.claude/worktrees/`. Run `git worktree prune` and delete merged ones now and then.
+- Worktrees that subagents leave behind live under `.claude/worktrees/`, each with its own `node_modules`. Merge mode step 6 removes the safe ones after every merge; run `scripts/cleanup-worktrees.mjs --dry-run` to see what it would remove and why it keeps the rest.
 - Work packages must keep the `Depends on:` header line; the status script reads dependencies from it, and the critical path comes from those lines.
 - The status script's tests: `node --test .claude/skills/spur-factory/scripts/status.test.mjs`.
