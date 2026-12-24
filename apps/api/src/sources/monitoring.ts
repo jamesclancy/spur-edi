@@ -117,6 +117,25 @@ async function searchInput<T>(read: () => Promise<T>): Promise<T> {
 }
 
 /**
+ * A store cursor the store cannot use is the client's error, not INTERNAL (WP-504 review): the
+ * keyset cursor wraps the store cursor, so a forged one reaches the store. The tracking store
+ * rejects an unreadable cursor with CONFIG_INVALID; DynamoDB rejects a readable one that is not
+ * a key of the index with a ValidationException, matched by name so no AWS SDK import is needed.
+ */
+async function storeCursorInput<T>(cursor: string | null, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (cursor === null) throw error;
+    const badCursor =
+      (isSpurError(error) && error.code === 'CONFIG_INVALID') ||
+      (error instanceof Error && error.name === 'ValidationException');
+    if (badCursor) throw apiError('BAD_USER_INPUT', 'Invalid cursor');
+    throw error;
+  }
+}
+
+/**
  * Artifacts and runs of one request's tenant (WP-504): lists from the search index, everything
  * else from the tracking store (REQ-API-011, REQ-TRK-005). The tenant id comes from the
  * principal only and is passed to every store call (REQ-SEC-001, REQ-SRCH-002).
@@ -144,10 +163,12 @@ export function trackingRunsSource(deps: MonitoringDeps, tenantId: string | null
         }),
       ),
     async listRuns(filter, first, after) {
-      const page = await tracking.listRuns(tenant(), filter, {
-        limit: first,
-        ...(after === null ? {} : { cursor: after }),
-      });
+      const page = await storeCursorInput(after, () =>
+        tracking.listRuns(tenant(), filter, {
+          limit: first,
+          ...(after === null ? {} : { cursor: after }),
+        }),
+      );
       return {
         items: await Promise.all(page.items.map(runRecord)),
         endCursor: page.cursor ?? null,

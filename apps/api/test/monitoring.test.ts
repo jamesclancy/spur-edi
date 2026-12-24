@@ -502,6 +502,51 @@ describe('WP-504 runs', () => {
     const one = await gql(`{ run(id: "${r1}") { status trigger } }`);
     expect(one.data.run).toEqual({ status: 'ERROR', trigger: 'MANUAL' });
   });
+
+  it('CR-033 REQ-API-002 a forged runs cursor is BAD_USER_INPUT, not INTERNAL', async () => {
+    await seedRuns(A);
+    // The keyset cursor is valid; the store cursor inside it is not.
+    const forged = (store: string) =>
+      Buffer.from(JSON.stringify({ a: store, s: 0 }), 'utf8').toString('base64url');
+    const runs = (after: string) =>
+      gql(`{ runs(first: 2, after: "${after}") { edges { node { id } } } }`);
+    for (const store of ['not a cursor', Buffer.from('[1]', 'utf8').toString('base64url')]) {
+      const result = await runs(forged(store));
+      expect(codes(result)).toEqual(['BAD_USER_INPUT']);
+      expect(result.errors[0].message).toBe('Invalid cursor');
+    }
+    expect(codes(await runs('nope'))).toEqual(['BAD_USER_INPUT']);
+  });
+
+  it('CR-033 REQ-API-002 a store cursor DynamoDB rejects is BAD_USER_INPUT; other faults stay INTERNAL', async () => {
+    const failing = (error: Error, after: string | null) => {
+      const source = trackingRunsSource(
+        {
+          tracking: {
+            ...tracking,
+            listRuns: async () => {
+              throw error;
+            },
+          } as TrackingStore,
+          search,
+          blobs,
+        },
+        A,
+      );
+      return source.listRuns({}, 2, after);
+    };
+    const validation = Object.assign(new Error('The provided starting key is invalid'), {
+      name: 'ValidationException',
+    });
+    await expect(failing(validation, 'eyJQSyI6IngifQ')).rejects.toMatchObject({
+      message: 'Invalid cursor',
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+    // Without a cursor the fault is not the client's.
+    await expect(failing(validation, null)).rejects.toBe(validation);
+    const outage = new Error('connection reset');
+    await expect(failing(outage, 'eyJQSyI6IngifQ')).rejects.toBe(outage);
+  });
 });
 
 describe('WP-504 tenant isolation', () => {
