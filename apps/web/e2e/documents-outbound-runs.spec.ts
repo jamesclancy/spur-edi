@@ -17,7 +17,7 @@ const LISTS = [
     path: 'outbound',
     table: 'Outbound files',
     filter: { label: 'Ack state', value: 'ACCEPTED', param: /ackState=ACCEPTED/ },
-    rowsBefore: 3,
+    rowsBefore: 4, // WP-507b added a sent file the partner rejected
     rowsAfter: 1,
   },
   {

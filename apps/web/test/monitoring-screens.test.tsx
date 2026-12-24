@@ -66,14 +66,21 @@ beforeEach(() => {
   nav.push.mockReset();
   calls = [];
   answers = {
-    ArtifactList: () =>
-      page(
-        artifact(1),
-        artifact(2, {
-          fromPartner: { id: 'p2', code: 'INITECH' },
-          error: { code: 'MAPPING_ERROR', message: 'boom', details: { mappingId: 'm1', line: 7 } },
-        }),
-      ),
+    // The Errors screen's "Rejected by partner" list (WP-507b) asks for ackState REJECTED.
+    ArtifactList: (v) =>
+      (v.filter as { ackState?: string[] }).ackState?.includes('REJECTED')
+        ? page()
+        : page(
+            artifact(1),
+            artifact(2, {
+              fromPartner: { id: 'p2', code: 'INITECH' },
+              error: {
+                code: 'MAPPING_ERROR',
+                message: 'boom',
+                details: { mappingId: 'm1', line: 7 },
+              },
+            }),
+          ),
     RetryArtifacts: () => ({ retryArtifacts: { run, errors: [] } }),
     ReprocessArtifacts: () => ({ reprocessArtifacts: { run, errors: [] } }),
     DiscardArtifacts: () => ({
@@ -309,7 +316,10 @@ describe('Dashboard', () => {
             errors: 1,
           },
         ],
-        errorsByCode: [{ key: 'PARSE_SYNTAX', count: 2 }],
+        errorsByCode: [
+          { key: 'PARSE_SYNTAX', count: 2 },
+          { key: 'ACK_REJECTED', count: 1 },
+        ],
       },
       channels: [
         {
@@ -333,6 +343,10 @@ describe('Dashboard', () => {
     expect(screen.getByRole('link', { name: 'PARSE_SYNTAX: 2' }).getAttribute('href')).toContain(
       'code=PARSE_SYNTAX',
     );
+    const rejected = screen.getByRole('link', { name: 'ACK_REJECTED: 1' }).getAttribute('href');
+    expect(rejected).toContain('/t/acme/errors?');
+    expect(rejected).toContain('rejected.code=ACK_REJECTED');
+    expect(new URLSearchParams(rejected?.split('?')[1]).has('code')).toBe(false);
     expect(screen.getByRole('link', { name: 'SFTP-IN' }).getAttribute('href')).toContain(
       'channelId=c1',
     );
