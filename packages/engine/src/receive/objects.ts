@@ -59,8 +59,8 @@ export async function storeInbound(
 
 /**
  * Copies a file to the archive (REQ-CH-012). A partner can reuse a name within a month. The same
- * bytes need no second copy; other bytes go beside the first under `<filename>.<artifactId>`.
- * SPEC-Q-269
+ * bytes need no second copy; other bytes go beside the first under `<filename>.<artifactId>`
+ * (section 7, S3 layout).
  */
 export async function archiveCopy(
   blobs: BlobStore,

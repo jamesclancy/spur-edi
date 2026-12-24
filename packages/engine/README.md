@@ -91,9 +91,14 @@ artifact back to `queued`. Deliver uses it for its backoff.
 1. reads the file up to the size cap (`maxFileBytesFrom(env)`, `SPUR_MAX_FILE_BYTES`, default 50 MB).
    A larger file fails with `FILE_TOO_LARGE` and stores nothing;
 2. stores the bytes under `in/`, then creates the `file` artifact;
-3. records inbound-seen and, if `channel.archive` is on, copies the bytes under `archive/`;
-4. applies the channel's `duplicatePolicy` to a duplicate: `skip` ends in `discarded`, `error` in
-   `error` with `DUPLICATE_FILE`, and `allow` goes on;
+3. records inbound-seen and, if `channel.archive` is on, copies the bytes to
+   `archive/<channelId>/<yyyy>/<mm>/<filename>`. A later file of the same name in the same month
+   with other bytes goes to `<filename>.<artifactId>` beside it; the same bytes are not copied
+   twice (section 7);
+4. applies the channel's `duplicatePolicy` to a duplicate (the same name and bytes on the channel
+   within `duplicateWindowDays`): `skip` ends in `discarded`, `error` in `error` with
+   `DUPLICATE_FILE`, and `allow` goes on. Every inbound type has both settings, `http-in`
+   included (Q-269);
 5. sends one process job, or creates one child `file` artifact per chunk and sends a job for each.
 
 `receive` resolves after the last step. An error means the remote file must stay where it is.

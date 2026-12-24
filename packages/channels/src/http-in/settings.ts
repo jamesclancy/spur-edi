@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { commonInboundShape } from '../common-settings.ts';
 import type { SecretField } from '../types.ts';
 
 export const HTTP_IN_TYPE = 'http-in';
@@ -15,7 +16,9 @@ const mediaTypeSchema = z
 /**
  * `http-in` settings (REQ-CH-008, REQ-SEC-006). `auth` picks the caller check; `mtls` adds a
  * client certificate requirement whose verified identity the edge passes in (WP-603 terminates
- * TLS). An empty or absent `allowedContentTypes` accepts any content type.
+ * TLS). An empty or absent `allowedContentTypes` accepts any content type. The two duplicate
+ * settings are the common inbound fields themselves (REQ-CH-003, Q-269 point 4); the polling
+ * fields are left out, because nothing polls an `http-in` channel.
  */
 export const httpInSettingsSchema = z.strictObject({
   auth: z.enum(['apiKey', 'hmac']),
@@ -32,6 +35,8 @@ export const httpInSettingsSchema = z.strictObject({
     .positive()
     .max(DEFAULT_MAX_BODY_BYTES)
     .default(DEFAULT_MAX_BODY_BYTES),
+  duplicatePolicy: commonInboundShape.duplicatePolicy,
+  duplicateWindowDays: commonInboundShape.duplicateWindowDays,
 });
 export type HttpInSettings = z.infer<typeof httpInSettingsSchema>;
 

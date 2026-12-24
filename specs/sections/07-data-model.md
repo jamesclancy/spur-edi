@@ -107,6 +107,7 @@ s3://spur-<env>-payloads/
   t/<tenantId>/config/<version>.json.zst                                  config snapshot
   t/<tenantId>/bundles/<bundleId>.zip
   t/<tenantId>/archive/<channelId>/<yyyy>/<mm>/<filename>                 optional long-term channel archive
+  t/<tenantId>/archive/<channelId>/<yyyy>/<mm>/<filename>.<artifactId>    a later file of the same name in the same month with other bytes (Q-269); the same bytes are not copied twice
 ```
 
 - REQ-BLOB-001 Objects are written once. A new stage writes new objects.
