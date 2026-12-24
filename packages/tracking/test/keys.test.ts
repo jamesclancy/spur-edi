@@ -13,6 +13,8 @@ import {
   parseIndexPk,
   parseItemKey,
   prefixes,
+  QUEUED_SHARDS,
+  queuedShard,
   stableHash,
   tenantPrefix,
 } from '../src/keys.ts';
@@ -75,7 +77,7 @@ describe('REQ-TRK-001 keys of section 7 frozen', () => {
     }
   });
 
-  it('REQ-TRK-001 golden key for each of the 4 indexes', () => {
+  it('REQ-TRK-001 CR-035 golden key for each of the 5 indexes', () => {
     const shardOfA = stableHash(A);
     const golden = {
       GSI1: [
@@ -94,11 +96,17 @@ describe('REQ-TRK-001 keys of section 7 frozen', () => {
         indexKeys.gsi4(T, '2026-12-21T12:00:00.000Z', A),
         { GSI4PK: `T#${T}#RUNS`, GSI4SK: `2026-12-21T12:00:00.000Z#${A}` },
       ],
+      GSI5: [
+        indexKeys.gsi5(A, '2026-12-21T12:00:00.000Z'),
+        { GSI5PK: `QUEUED#${shardOfA % 16}`, GSI5SK: '2026-12-21T12:00:00.000Z' },
+      ],
     };
     expect(Object.keys(golden)).toEqual([...INDEX_NAMES]);
     for (const [, [actual, expected]] of Object.entries(golden)) expect(actual).toEqual(expected);
     expect(indexPk.gsi2('2026122113', 0)).toBe('ACKDUE#2026122113#0');
     expect(indexPk.gsi3(15)).toBe('PROC#15');
+    expect(indexPk.gsi5(0)).toBe('QUEUED#0');
+    expect(indexPk.gsi5(15)).toBe('QUEUED#15');
   });
 
   it('REQ-TRK-003 run counter shards are N#00 to N#15', () => {
@@ -117,6 +125,9 @@ describe('REQ-TRK-001 keys of section 7 frozen', () => {
     expect(stableHash(A)).toBe(stableHash(A));
     expect(ackDueShard(A)).toBe(stableHash(A) % 8);
     expect(leaseShard(A)).toBe(stableHash(A) % 16);
+    // CR-035: GSI5 shards by the same hash as GSI3.
+    expect(QUEUED_SHARDS).toBe(16);
+    expect(queuedShard(A)).toBe(leaseShard(A));
     expect(ackDueBucket('2026-01-02T03:04:05.678Z')).toBe('2026010203');
     expect(() => ackDueBucket('2026-01-02 03:04')).toThrow(/ISO 8601/);
   });
@@ -154,6 +165,10 @@ describe('REQ-TRK-001 keys of section 7 frozen', () => {
       () => indexPk.gsi2('20261221', 0),
       () => indexPk.gsi2('2026122112', 8),
       () => indexPk.gsi3(16),
+      () => indexPk.gsi5(16),
+      () => indexPk.gsi5(-1),
+      () => indexKeys.gsi5(A, '2026#x'),
+      () => queuedShard(''),
       () => prefixes.counterPartitions(T, 'a#'),
       () => tenantPrefix(undefined as unknown as string),
     ];
@@ -240,10 +255,22 @@ describe('REQ-TRK-001 keys of section 7 frozen', () => {
     });
     expect(parseIndexPk('PROC#12')).toEqual({ index: 'GSI3', shard: 12 });
     expect(parseIndexPk(`T#${T}#RUNS`)).toEqual({ index: 'GSI4', tenantId: T });
+    expect(parseIndexPk('QUEUED#0')).toEqual({ index: 'GSI5', shard: 0 });
+    for (let shard = 0; shard < QUEUED_SHARDS; shard++) {
+      expect(parseIndexPk(indexPk.gsi5(shard))).toEqual({ index: 'GSI5', shard });
+    }
     expect(() => indexKeys.gsi4(T, '2026#x', A)).toThrow(
       expect.objectContaining({ code: 'CONFIG_INVALID' }),
     );
-    for (const pk of ['PROC#16', 'ACKDUE#2026122113#8', 'ACKDUE#20261221#1', 'X']) {
+    for (const pk of [
+      'PROC#16',
+      'QUEUED#16',
+      'QUEUED#01',
+      'QUEUED#',
+      'ACKDUE#2026122113#8',
+      'ACKDUE#20261221#1',
+      'X',
+    ]) {
       expect(() => parseIndexPk(pk)).toThrow(expect.objectContaining({ code: 'INTERNAL' }));
     }
   });
