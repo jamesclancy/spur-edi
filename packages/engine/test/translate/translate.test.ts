@@ -473,12 +473,14 @@ describe('side effects', () => {
     },
   );
 
+  // WP-202b: the sandbox stops the run at the 101st item, so the error is the run's own (no
+  // `items` in the details); the engine's chain-wide check is in chaining.test.ts.
   it.each([
-    ['150 state writes', `for (let i = 0; i < 150; i++) ctx.state.set('ns', 'k' + i, i);`, 153],
-    ['100 counter calls', `for (let i = 0; i < 99; i++) ctx.counters.next('invoice');`, 102],
+    ['150 state writes', `for (let i = 0; i < 150; i++) ctx.state.set('ns', 'k' + i, i);`],
+    ['100 counter calls', `for (let i = 0; i < 99; i++) ctx.counters.next('invoice');`],
   ])(
-    'REQ-ENG-005 REQ-SCR-003 Q-271 AC6 %s fail only their document, with MAPPING_LIMIT',
-    async (_what, many, items) => {
+    'REQ-ENG-005 REQ-SCR-003 Q-271 AC5 %s fail only their document, with MAPPING_LIMIT',
+    async (_what, many) => {
       const world = await bodyWorld(
         `const n = ctx.counters.next('invoice');
          ctx.state.set('ns', 'last', po);
@@ -493,7 +495,12 @@ describe('side effects', () => {
         {
           status: 'error',
           mappingVersionId: 'm1-v3',
-          error: { code: 'MAPPING_LIMIT', details: { ...MAPPING, items, limit: 100 } },
+          error: {
+            code: 'MAPPING_LIMIT',
+            message:
+              "The mapping's counters and state writes need more than 100 items; one document can commit 100",
+            details: MAPPING,
+          },
         },
         { status: 'ok' },
       ]);
@@ -510,7 +517,7 @@ describe('side effects', () => {
     },
   );
 
-  it('REQ-ENG-005 Q-271 AC6 a document with exactly 100 side-effect items is committed', async () => {
+  it('REQ-ENG-005 Q-271 AC5 a document with exactly 100 side-effect items is committed', async () => {
     // One item for the counter, 49 allocations and 50 state keys. Writes to one key count once.
     const world = await bodyWorld(
       `for (let i = 0; i < 49; i++) ctx.counters.next('invoice');
