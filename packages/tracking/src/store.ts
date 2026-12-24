@@ -1,6 +1,7 @@
-import { assertTransition, SpurError, stageSchema } from '@spur/domain';
+import { type AckState, assertTransition, SpurError, stageSchema } from '@spur/domain';
 import type {
   AckDueShard,
+  AckStateChange,
   Artifact,
   ArtifactEvent,
   ChildGroup,
@@ -32,6 +33,7 @@ import type {
 } from '@spur/ports';
 import { z } from 'zod';
 import {
+  ackStateChangeSchema,
   buildArtifact,
   childGroupsSchema,
   configPointerSchema,
@@ -144,6 +146,14 @@ function conflict(message: string, details: Record<string, unknown> = {}): SpurE
 
 function notFound(what: string, details: Record<string, unknown> = {}): SpurError {
   return new SpurError('NOT_FOUND', `${what} not found`, { details });
+}
+
+const ACK_RESULTS: readonly AckState[] = ['accepted', 'partial', 'rejected'];
+
+/** The CR-034 move table: any state to a result, and `expected` to `overdue`. */
+function isAckMove(from: readonly AckState[], to: AckState): boolean {
+  if (ACK_RESULTS.includes(to)) return true;
+  return to === 'overdue' && from.every((state) => state === 'expected');
 }
 
 /** Runs `write`; a failed condition becomes `onConflict()`, any other error is rethrown. */
@@ -517,6 +527,46 @@ export class ItemTableTrackingStore implements TrackingStore {
     };
     // An uncounted artifact joins the counts of the run its retry moves it to.
     await this.#putVersioned(next, current, isRetry || isCounted(item));
+    return next;
+  }
+
+  async updateAckState(tenantId: string, id: string, input: AckStateChange): Promise<Artifact> {
+    const change = parseInput(ackStateChangeSchema, input, 'acknowledgement-state change');
+    const illegal = (from: readonly AckState[]): SpurError =>
+      new SpurError('ILLEGAL_TRANSITION', `Acknowledgement state cannot move to ${change.to}`, {
+        details: { id, from, to: change.to },
+      });
+    if (!isAckMove(change.from, change.to)) throw illegal(change.from);
+    const item = await this.#get(keys.artifact(tenantId, id));
+    if (item === null) throw notFound('Artifact', { id });
+    const current = decodeArtifact(item);
+    if (!change.from.includes(current.ackState)) {
+      throw conflict('Acknowledgement state changed', {
+        id,
+        expected: change.from,
+        actual: current.ackState,
+      });
+    }
+    if (change.expectVersion !== undefined && change.expectVersion !== current.version) {
+      throw conflict('Artifact version changed', {
+        id,
+        expected: change.expectVersion,
+        actual: current.version,
+      });
+    }
+    const { error, ...rest } = current;
+    // A rejection sets its error; a move away from `rejected` drops only the error it set.
+    const kept =
+      error !== undefined && !(error.code === 'ACK_REJECTED' && change.to !== 'rejected');
+    const nextError = change.error ?? (kept ? error : undefined);
+    const next: Artifact = {
+      ...rest,
+      ...(nextError === undefined ? {} : { error: nextError }),
+      ackState: change.to,
+      version: current.version + 1,
+      updatedAt: this.#now(),
+    };
+    await this.#putVersioned(next, current, isCounted(item));
     return next;
   }
 
