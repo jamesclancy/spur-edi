@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -20,7 +21,9 @@ import {
 import { apiKey } from '@spur/db/schema';
 import type { LogSink } from '@spur/engine';
 import { buildLocalRuntime, demoRouteInput, type LocalRuntime } from '@spur/worker/local';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import type {} from '../../../packages/channels/test/ftp-global-setup.ts';
 import type {} from '../../../packages/db/test/global-setup.ts';
 import { migratedDatabase, type TestDatabase } from '../../../packages/db/test/helpers.ts';
 import { main } from '../src/cli.ts';
@@ -80,8 +83,8 @@ async function startBlobServer(): Promise<{ server: Server; base: string }> {
   return { server, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
 }
 
-/** Exports acme's configuration (the demo route) through the API, as an admin would. */
-async function exportDemoBundle(): Promise<Uint8Array> {
+/** A GraphQL request as an admin of acme, the tenant of the demo route. */
+async function asAcme<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
   const keyId = randomUUID();
   const key = generateApiKeyFor(keyId);
   await withTenant(owner.db, SEED_IDS.tenants.acme, (tx) =>
@@ -97,12 +100,19 @@ async function exportDemoBundle(): Promise<Uint8Array> {
   const response = await fetch(apiUrl, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-    body: JSON.stringify({
-      query: 'mutation { exportConfig(scope: { all: true }) { bundle { id } errors { code } } }',
-    }),
+    body: JSON.stringify({ query, variables }),
   });
-  const body = (await response.json()) as { data: { exportConfig: { bundle: { id: string } } } };
-  const id = body.data.exportConfig.bundle.id;
+  const body = (await response.json()) as { data: T; errors?: unknown };
+  if (body.errors !== undefined) throw new Error(`GraphQL errors: ${JSON.stringify(body.errors)}`);
+  return body.data;
+}
+
+/** Exports acme's configuration (the demo route) through the API, as an admin would. */
+async function exportDemoBundle(): Promise<Uint8Array> {
+  const data = await asAcme<{ exportConfig: { bundle: { id: string } } }>(
+    'mutation { exportConfig(scope: { all: true }) { bundle { id } errors { code } } }',
+  );
+  const id = data.exportConfig.bundle.id;
   const stream = await runtime.adapters.blobs.get(`t/${SEED_IDS.tenants.acme}/bundles/${id}.zip`);
   const chunks: Buffer[] = [];
   for await (const chunk of stream) chunks.push(chunk as Buffer);
@@ -245,5 +255,149 @@ describe('WP-314 holdout runner on the local stack', () => {
     expect(code).toBe(0);
     // The captured order number is never printed.
     expect(out.join('')).not.toContain('PO-DEMO-1');
+  });
+});
+
+// WP-314b AC1 and AC2: the demo route's channels moved onto the compose SFTP and FTP twins (the
+// SFTP twin per file on a random port, the FTP twin once per run by the channels package's global
+// setup), each inbound channel polled on its own cron schedule, run as set B of synthetic
+// scenarios by the CLI. The runner drops on and reads from the twins through its drivers.
+
+const SFTP_USER = 'spur';
+const SFTP_PASSWORD = 'int-test-sftp-password';
+
+/** The atmoz/sftp image pinned in docker/compose.yaml. */
+function composeSftpImage(): string {
+  const compose = readFileSync(new URL('../../../docker/compose.yaml', import.meta.url), 'utf8');
+  const image = /^ {2}sftp:\n {4}image: (\S+)$/m.exec(compose)?.[1];
+  if (image === undefined) throw new Error('docker/compose.yaml has no sftp image');
+  return image;
+}
+
+/** Moves acme's demo channels onto a twin: the inbound one polled every second. */
+async function moveDemoChannels(
+  type: string,
+  connection: Record<string, unknown>,
+  paths: { in: string; out: string },
+): Promise<void> {
+  const upsert = `mutation HoldoutTwin($input: ChannelInput!) {
+    upsertChannel(input: $input) { channel { id } errors { code field } }
+  }`;
+  for (const [id, code, direction, settings] of [
+    [
+      DEMO_IDS.channels.in,
+      'demo-in',
+      'IN',
+      { ...connection, inboundPath: paths.in, minAgeSeconds: 0, postAction: 'delete' },
+    ],
+    [DEMO_IDS.channels.out, 'demo-out', 'OUT', { ...connection, outboundPath: paths.out }],
+  ] as const) {
+    const data = await asAcme<{ upsertChannel: { errors: unknown[] } }>(upsert, {
+      input: {
+        id,
+        code,
+        name: code,
+        direction,
+        type,
+        settings,
+        // node-cron's optional seconds field: a poll every second (Q-336: the bundle's schedule).
+        ...(direction === 'IN' ? { scheduleCron: '* * * * * *' } : {}),
+      },
+    });
+    expect(data.upsertChannel.errors).toEqual([]);
+  }
+}
+
+describe('WP-314b holdout runner on the sftp, ftp and ftps twins', () => {
+  let sftp: StartedTestContainer;
+  let sftpHostKeys: string[];
+
+  beforeAll(async () => {
+    sftp = await new GenericContainer(composeSftpImage())
+      .withCommand([`${SFTP_USER}:${SFTP_PASSWORD}:1001::upload`])
+      .withExposedPorts(22)
+      .withWaitStrategy(Wait.forLogMessage(/Server listening on/))
+      .start();
+    const prints = await sftp.exec([
+      'sh',
+      '-c',
+      'for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done',
+    ]);
+    sftpHostKeys = [...prints.output.matchAll(/SHA256:[A-Za-z0-9+/]{43}/g)].map((m) => m[0]);
+  });
+
+  afterAll(async () => {
+    await sftp?.stop();
+  });
+
+  it('REQ-CH-002 AC1 AC2 synthetic sftp, ftp and explicit ftps scenarios pass: each drop is polled on its schedule and the outbound file is found and compared', async () => {
+    const ftp = inject('ftpTwin');
+    const root = await tempRoot();
+    await cp(FIXTURES, root, { recursive: true });
+    const twins: [string, string, Record<string, unknown>, string][] = [
+      [
+        'orders-sftp',
+        'sftp',
+        {
+          host: sftp.getHost(),
+          port: sftp.getMappedPort(22),
+          username: SFTP_USER,
+          hostKeys: sftpHostKeys,
+        },
+        SFTP_PASSWORD,
+      ],
+      [
+        'orders-ftp',
+        'ftp',
+        { host: ftp.host, port: ftp.port, username: ftp.username },
+        ftp.password,
+      ],
+      [
+        'orders-ftps',
+        'ftps',
+        {
+          host: ftp.host,
+          port: ftp.port,
+          username: ftp.username,
+          tlsMode: 'explicit',
+          caCertificate: ftp.certificatePem,
+        },
+        ftp.password,
+      ],
+    ];
+    for (const [name, type, connection, password] of twins) {
+      const base = type === 'sftp' ? '/upload' : `/${name}`;
+      await moveDemoChannels(type, connection, { in: `${base}/in`, out: `${base}/out` });
+      const folder = join(root, 'sets', 'B', name);
+      await writeFile(join(folder, 'bundle.zip'), await exportDemoBundle());
+      const manifestFile = join(folder, 'scenario.json');
+      const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
+      for (const secret of Object.values(manifest.secrets) as { password: string }[]) {
+        secret.password = password;
+      }
+      await writeFile(manifestFile, JSON.stringify(manifest));
+    }
+
+    const target = createLocalTarget({
+      apiUrl,
+      db: app.db,
+      startWorker: localWorkerStarter({ env, db: app.db, log: silent, runtime }),
+    });
+    const out: string[] = [];
+    const reportFile = join(await tempRoot(), 'report.json');
+    const code = await main(['run', '--scenarios', root, '--set', 'B', '--report', reportFile], {
+      env: {},
+      out: (t) => out.push(t),
+      err: (t) => out.push(t),
+      target: async () => target,
+    });
+    const report = JSON.parse(await readFile(reportFile, 'utf8'));
+    expect(report.sets[0]).toMatchObject({ set: 'B', total: 3, passed: 3, failures: [] });
+    expect(code).toBe(0);
+    // AC7: nothing of the twins' hosts, paths or secrets reaches the output.
+    const printed = out.join('') + JSON.stringify(report);
+    for (const leak of [SFTP_PASSWORD, ftp.password, '/upload', 'orders-ftps/in']) {
+      expect(printed).not.toContain(leak);
+    }
   });
 });

@@ -8,7 +8,11 @@ export default defineConfig({
   resolve: { alias: [{ find: /^graphql$/, replacement: 'graphql/index.js' }] },
   test: {
     include: ['test/**/*.int.test.ts'],
-    globalSetup: ['../../packages/db/test/global-setup.ts'],
+    // PostgreSQL, and the compose FTP twin on random ports (WP-314b), shared with their packages.
+    globalSetup: [
+      '../../packages/db/test/global-setup.ts',
+      '../../packages/channels/test/ftp-global-setup.ts',
+    ],
     testTimeout: 180_000,
     hookTimeout: 300_000,
   },
