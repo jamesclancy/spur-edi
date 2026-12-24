@@ -31,13 +31,14 @@ async function lastSet(): Promise<aws.LocalStackAdapterSet> {
   return result.value;
 }
 
-const newFile = () => ({
-  id: randomUUID(),
-  kind: 'file',
-  direction: 'in',
-  stage: 'received',
-  runId: randomUUID(),
-}) as const;
+const newFile = () =>
+  ({
+    id: randomUUID(),
+    kind: 'file',
+    direction: 'in',
+    stage: 'received',
+    runId: randomUUID(),
+  }) as const;
 
 describe('local tracking hook on the compose stack (Q-280)', () => {
   it("Q-280 AC4 the local worker runtime uses the set's own stores and indexes its writes", async () => {

@@ -2,8 +2,8 @@ import { rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { SpurError } from '@spur/domain';
 import { describeConfigSnapshots, eventually, makeJob, readAll } from '@spur/ports/contract';
-import { afterEach, describe, expect, it } from 'vitest';
 import type { TrackingChangeRecord } from '@spur/search';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   createLocalStackAdapters,
   type LocalStackAdapterSet,
