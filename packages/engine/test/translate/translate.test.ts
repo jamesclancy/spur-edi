@@ -99,7 +99,7 @@ describe('outputs', () => {
   it('REQ-ENG-004 AC2 two outputs get deterministic ids, and a re-run creates no more', async () => {
     const world = await bodyWorld(`return [order(po + '-A'), order(po + '-B')];`);
     const { id } = await receive(world, orders('1'));
-    await runJob(world, id, { deps: crashAfter(world, 'tracking.writeChildren', 2).deps });
+    await runJob(world, id, { deps: crashAfter(world, 'tracking.writeChildGroups').deps });
     world.adapters.clock.advanceSeconds(LEASE_SECONDS + 1);
     expect(await sweepExpiredLeases(world)).toEqual([id]);
     expect(await runJob(world, id)).toEqual([]);
@@ -505,11 +505,11 @@ describe('side effects', () => {
 
   // Records a known gap, not wanted behaviour: change this test when Q-272 is decided.
   it.each([
-    { step: 'blobs.put', damaged: ['trees', 'outputs'] },
-    { step: 'tracking.writeChildren', damaged: ['outputs'] },
+    { step: 'blobs.put', trees: 2, newOutputs: 7 },
+    { step: 'tracking.writeChildGroups', trees: 0, newOutputs: 4 },
   ] as const)(
-    'REQ-ENG-005 Q-272 after a crash at $step, a mapping that reads its own state leaves damaged $damaged',
-    async ({ step, damaged }) => {
+    'REQ-ENG-005 Q-272 after a crash at $step, a mapping that reads its own state leaves $trees trees and $newOutputs outputs damaged',
+    async ({ step, trees, newOutputs }) => {
       // Each run sees one more entry per document, so the re-run has more outputs.
       const world = await bodyWorld(
         `const seen = [...(ctx.state.get<string[]>('ns', 'seen') ?? []), po];
@@ -530,8 +530,8 @@ describe('side effects', () => {
         return reads.filter((r) => r.status === 'rejected').length;
       };
       expect(outputs.map((o) => o.length)).toEqual([3, 4]);
-      expect(await unreadable(documents)).toBe(damaged.length === 2 ? 2 : 0);
-      expect(await unreadable(outputs.flat())).toBe(7);
+      expect(await unreadable(documents)).toBe(trees);
+      expect(await unreadable(outputs.flat())).toBe(newOutputs);
     },
   );
 });

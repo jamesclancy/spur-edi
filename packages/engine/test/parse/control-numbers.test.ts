@@ -237,7 +237,7 @@ describe('inbound control numbers', () => {
   });
 
   it('REQ-ENG-004 REQ-ENV-004 AC2 a job run again after a crash finds its own numbers', async () => {
-    for (const step of ['tracking.recordControlNumber', 'tracking.writeChildren'] as const) {
+    for (const step of ['tracking.recordControlNumber', 'tracking.writeChildGroups'] as const) {
       for (const policy of ['warn', 'error'] as const) {
         const world = await numbersWorld(policy);
         const { id } = await receive(world, X12);

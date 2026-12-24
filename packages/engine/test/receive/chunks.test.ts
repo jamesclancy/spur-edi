@@ -92,7 +92,7 @@ describe('fan-out', () => {
 describe('re-runs', () => {
   const STEPS = [
     'tracking.takeLease',
-    'tracking.writeChildren',
+    'tracking.writeChildGroups',
     'queue.send',
     'tracking.completeStage',
   ] as const;

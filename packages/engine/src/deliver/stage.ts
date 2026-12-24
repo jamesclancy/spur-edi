@@ -131,7 +131,7 @@ async function attempt(
       {
         tenantId,
         channel,
-        runId: ctx.job.runId,
+        runId: ctx.artifact.runId,
         clock,
         logger: ctx.log,
         signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
@@ -201,13 +201,15 @@ async function outgoingFile(
   const bytes = await readBytes(ctx, blob);
   const contentType = contentTypeOf(artifact.editype);
   if (channel.type === AS2_CHANNEL_TYPE) {
-    // Q-134: the transport sends a stored object under the object's own name.
+    // Q-134: the transport sends a stored object under the object's own name. A resend shares the
+    // object of the file it repeats, and so the copy, which belongs to that file.
+    const owner = blob.key.slice(blob.key.lastIndexOf('/') + 1);
     const copy = {
       key: as2ObjectKey(blob.key, filename),
       body: bytes,
-      meta: { artifactId: id, contentType },
+      meta: { artifactId: owner, contentType },
     };
-    await putOnce(adapters, artifact.tenantId, copy, new Set([id]));
+    await putOnce(adapters, artifact.tenantId, copy, new Set([owner]));
   }
   return {
     artifactId: id,

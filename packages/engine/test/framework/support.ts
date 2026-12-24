@@ -162,7 +162,7 @@ export async function readObject(world: World, key: string): Promise<string> {
 export const COMMIT_STEPS = [
   'tracking.commitSideEffects',
   'blobs.put',
-  'tracking.writeChildren',
+  'tracking.writeChildGroups',
   'queue.send',
   'tracking.completeStage',
 ] as const;

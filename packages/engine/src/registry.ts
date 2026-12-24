@@ -3,13 +3,18 @@ import { deliverStage } from './deliver/stage.ts';
 import { createEnvelopeStep } from './envelope/index.ts';
 import { createQueueHandler } from './handler.ts';
 import { correlationOf, withCorrelation } from './logging.ts';
-import { createProcessStage } from './parse/index.ts';
+import { createDocumentStage, createProcessStage } from './parse/index.ts';
 import { createTranslateStep } from './translate/index.ts';
 import type { EngineDeps, StageDefinition } from './types.ts';
 
+const translate = createTranslateStep();
+const envelope = createEnvelopeStep();
+
 /** Every stage of the engine. A stage package adds its definition here and nowhere else. */
 export const STAGE_DEFINITIONS: readonly StageDefinition[] = [
-  createProcessStage([createTranslateStep(), createEnvelopeStep()]),
+  createProcessStage([translate, envelope]),
+  createDocumentStage('parsed', [translate, envelope]),
+  createDocumentStage('translated', [envelope]),
   deliverStage,
 ];
 
