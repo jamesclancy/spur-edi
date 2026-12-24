@@ -1,9 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import type { Artifact, NewArtifact, ScriptOutputDocument } from '@spur/ports';
+import type {
+  Artifact,
+  CompiledTranslationRule,
+  NewArtifact,
+  ScriptOutputDocument,
+} from '@spur/ports';
 import { describe, expect, it } from 'vitest';
 import {
   ACK_AMBIGUOUS_EVENT_CODE,
   ACK_MATCHED_EVENT_CODE,
+  ACK_NOT_TRANSLATED_EVENT_CODE,
   ACK_NOTES_EVENT_CODE,
   ACK_REPLACED_EVENT_CODE,
   ACK_UNMATCHED_EVENT_CODE,
@@ -12,6 +18,7 @@ import {
   createMetrics,
   createProcessStage,
   createQueueHandler,
+  createRunFunctions,
   createTranslateStep,
   sweepOverdueAcks,
 } from '../../src/index.ts';
@@ -35,6 +42,8 @@ import {
   SUPPLIER,
   X12_SET,
 } from '../parse/support.ts';
+import { work } from '../runs/support.ts';
+import { publish } from '../translate/support.ts';
 import { ACK_997, ACK_999, CONTRL } from './support.ts';
 
 // WP-308b: inbound 997, 999 and CONTRL matched to the files we sent (REQ-ACK-003, CR-034), and the
@@ -472,5 +481,131 @@ describe('WP-308b overdue sweep', () => {
     expect(await sweepOverdueAcks(deps, world.adapters.clock.now())).toEqual({ overdue: 0 });
     expect(await read(world, file.id)).toMatchObject({ ackState: 'accepted' });
     expect(await codes(world, file.id)).not.toContain('ACK_OVERDUE');
+  });
+});
+
+describe('WP-308c acknowledgements skip translation', () => {
+  /** A rule that sends an acknowledgement type to the world's one mapping version. */
+  const ackRule = (
+    messageType: string,
+    over: Partial<CompiledTranslationRule> = {},
+  ): CompiledTranslationRule => ({
+    id: `rule-${messageType}`,
+    fromEditype: messageType === 'CONTRL' ? 'edifact' : 'x12',
+    fromMessageType: messageType,
+    alt: '',
+    mappingId: 'm1',
+    mappingVersionId: 'm1-v3',
+    priority: 0,
+    ...over,
+  });
+
+  const addRules = async (world: World, ...rules: CompiledTranslationRule[]): Promise<void> => {
+    const { translationRules } = await world.adapters.configSnapshots.current(TENANT);
+    await publish(world, { translationRules: [...translationRules, ...rules] });
+  };
+
+  const skipped = expect.objectContaining({
+    level: 'info',
+    code: ACK_NOT_TRANSLATED_EVENT_CODE,
+  });
+
+  it('Q-285 AC1 REQ-ACK-003 a matched 997 with no rule ends ok without translation, and its run has no error', async () => {
+    const world = await matchWorld();
+    const file = await sentFile(world, { gs06: '111', ackState: 'expected' });
+    const ack = await ingest(world, x12Ack('997', '111', [['0001', 'A']], ['A', '1', '1', '1']));
+    expect(ack).toMatchObject({ status: 'ok', stage: 'parsed' });
+    expect(ack.error).toBeUndefined();
+    expect(ack.mappingVersionId).toBeUndefined();
+    expect(await documentsOf(world, ack.id)).toEqual([]);
+    expect(await events(world, ack.id)).toContainEqual(skipped);
+    expect(await world.adapters.tracking.getRunCounts(TENANT, ack.runId)).toMatchObject({
+      pending: 0,
+      error: 0,
+    });
+    expect(world.metrics).not.toContainEqual(expect.objectContaining({ Code: 'NO_TRANSLATION' }));
+    // Matching is as WP-308b left it.
+    expect(await read(world, file.id)).toMatchObject({ ackState: 'accepted', status: 'ok' });
+    expect(await codes(world, file.id)).toContain(ACK_MATCHED_EVENT_CODE);
+  });
+
+  it('Q-285 AC2 an unmatched CONTRL with no rule ends ok, keeping its ACK_UNMATCHED warning', async () => {
+    const world = await matchWorld();
+    const ack = await ingest(world, contrl('112', '7'));
+    expect(ack).toMatchObject({ status: 'ok', messageType: CONTRL.messageType });
+    expect(ack.error).toBeUndefined();
+    const all = await events(world, ack.id);
+    expect(all).toContainEqual(
+      expect.objectContaining({ level: 'warn', code: ACK_UNMATCHED_EVENT_CODE }),
+    );
+    expect(all).toContainEqual(skipped);
+    expect(await world.adapters.tracking.getRunCounts(TENANT, ack.runId)).toMatchObject({
+      error: 0,
+    });
+  });
+
+  it('Q-285 AC3 a 999 for which a rule resolves is translated and its output enveloped', async () => {
+    const world = await matchWorld([x12Order('ACK-FWD')]);
+    await addRules(world, ackRule(ACK_999.messageType));
+    const file = await sentFile(world, { gs06: '113', ackState: 'expected' });
+    const ack = await ingest(world, x12Ack('999', '113', [['0001', 'A']], ['A', '1', '1', '1']));
+    expect(ack).toMatchObject({ status: 'ok', mappingVersionId: 'm1-v3' });
+    expect(await codes(world, ack.id)).not.toContain(ACK_NOT_TRANSLATED_EVENT_CODE);
+    const [output] = await documentsOf(world, ack.id);
+    expect(output).toMatchObject({ direction: 'out', stage: 'translated', status: 'ok' });
+    const enveloped = await documentsOf(world, output?.id ?? '');
+    expect(enveloped).toMatchObject([{ kind: 'file', direction: 'out' }]);
+    expect(await read(world, file.id)).toMatchObject({ ackState: 'accepted' });
+  });
+
+  it('Q-285 AC4 an acknowledgement two rules match equally still ends in AMBIGUOUS_TRANSLATION', async () => {
+    const world = await matchWorld();
+    const type = ACK_997.messageType;
+    await addRules(world, ackRule(type, { id: 'a' }), ackRule(type, { id: 'b' }));
+    const ack = await ingest(world, x12Ack('997', '114', [['0001', 'A']], ['A', '1', '1', '1']));
+    expect(ack).toMatchObject({
+      status: 'error',
+      error: { code: 'AMBIGUOUS_TRANSLATION', details: { ruleIds: ['a', 'b'] } },
+    });
+    expect(await codes(world, ack.id)).not.toContain(ACK_NOT_TRANSLATED_EVENT_CODE);
+  });
+
+  it('Q-285 AC4 REQ-SCR-010 a rule on a missing mapping version stays CONFIG_INVALID for an acknowledgement', async () => {
+    const world = await matchWorld();
+    await addRules(world, ackRule(ACK_997.messageType, { mappingVersionId: 'gone-v1' }));
+    const ack = await ingest(world, x12Ack('997', '115', [['0001', 'A']], ['A', '1', '1', '1']));
+    expect(ack).toMatchObject({ status: 'error', error: { code: 'CONFIG_INVALID' } });
+  });
+
+  it('Q-285 AC6 an acknowledgement retried from stage parsed with no rule ends ok without translation', async () => {
+    const world = await matchWorld();
+    const type = ACK_997.messageType;
+    await addRules(world, ackRule(type, { id: 'a' }), ackRule(type, { id: 'b' }));
+    const file = await sentFile(world, { gs06: '116', ackState: 'expected' });
+    const failed = await ingest(world, x12Ack('997', '116', [['0001', 'A']], ['A', '1', '1', '1']));
+    expect(failed).toMatchObject({ status: 'error', stage: 'parsed' });
+    const matched = await read(world, file.id);
+    expect(matched.ackState).toBe('accepted');
+
+    const { translationRules } = await world.adapters.configSnapshots.current(TENANT);
+    await publish(world, {
+      translationRules: translationRules.filter((r) => r.fromMessageType !== type),
+    });
+    const runs = createRunFunctions(world.deps);
+    const { run, problems } = await runs.retryArtifacts(TENANT, [failed.id], 'tester');
+    expect(problems).toEqual([]);
+    await work(world);
+
+    const retried = await read(world, failed.id);
+    expect(retried).toMatchObject({ status: 'ok', stage: 'parsed', runId: run.id });
+    expect(retried.error).toBeUndefined();
+    expect(await documentsOf(world, failed.id)).toEqual([]);
+    expect(await events(world, failed.id)).toContainEqual(skipped);
+    expect(await world.adapters.tracking.getRunCounts(TENANT, run.id)).toMatchObject({
+      pending: 0,
+      error: 0,
+    });
+    // The match step does not run again: the file keeps its one result.
+    expect(await read(world, file.id)).toEqual(matched);
   });
 });

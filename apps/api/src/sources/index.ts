@@ -42,6 +42,7 @@ import {
 import { databasePartnersSource } from './partners.ts';
 import { databaseRoutesSource } from './routes.ts';
 import { databaseRulesSource } from './rules.ts';
+import { type ScheduleSync, syncingSnapshots } from './schedules.ts';
 
 /**
  * The areas that read and write the real stores, per request principal (WP-505: members, keys,
@@ -68,6 +69,11 @@ export function realSources(deps: {
   channelRegistry: ChannelRegistry;
   /** Fixed outbound addresses of this deployment (REQ-ARC-004). */
   egressAddresses?: readonly string[];
+  /**
+   * Set under the `aws` runtime only (`scheduleSyncFor`): each snapshot publish then syncs the
+   * tenant's poll schedules (Q-289 point 2).
+   */
+  schedules?: ScheduleSync;
   logger?: BaseLogger;
   /**
    * The WP-309 run functions' adapters, for the monitoring actions (WP-504b). The actions stay on
@@ -75,6 +81,10 @@ export function realSources(deps: {
    */
   engine?: ActionDeps;
 }): (principal: Principal) => Partial<Sources> {
+  const snapshots =
+    deps.schedules === undefined
+      ? deps.snapshots
+      : syncingSnapshots(deps.snapshots, deps.schedules, deps.logger);
   const repos = {
     db: deps.db,
     members: createMembersRepository(deps.db),
@@ -86,11 +96,11 @@ export function realSources(deps: {
     bundles: createBundlesRepository(),
     blobs: deps.blobs,
     clock: deps.clock,
-    snapshots: deps.snapshots,
+    snapshots,
     tracking: deps.tracking,
     sourceEnv: deps.sourceEnv ?? 'local',
   };
-  const publisher = configPublisher(deps);
+  const publisher = configPublisher({ ...deps, snapshots });
   const codeListsRepo = createCodeListsRepository();
   const configArea = { db: deps.db, blobs: deps.blobs, clock: deps.clock, publisher };
   const grammarsRepo = createGrammarsRepository();

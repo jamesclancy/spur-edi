@@ -15,6 +15,7 @@ import { createLocalApiAdapters } from './local-adapters.ts';
 import { loadPersistedDocuments } from './persisted-documents.ts';
 import { type ApiServer, createApiServer } from './server.ts';
 import { realSources } from './sources/index.ts';
+import { scheduleSyncFor } from './sources/schedules.ts';
 
 export interface Api {
   env: ApiEnv;
@@ -56,6 +57,8 @@ export function buildApi(
     connectionString: env.SPUR_DATABASE_URL,
     applicationName: 'spur-api',
   });
+  // Q-289 point 2: only under `aws` does the API keep the poll schedules in step.
+  const schedules = scheduleSyncFor(env.SPUR_RUNTIME, adapters);
   const repo = createIdentityRepository(db.db);
   const audit = createAuditRepository(db.db);
   const verifier = new OidcTokenVerifier({
@@ -88,6 +91,7 @@ export function buildApi(
         localdir: env.SPUR_ENV !== 'production',
       }),
       egressAddresses: env.SPUR_EGRESS_ADDRESSES,
+      ...(schedules === undefined ? {} : { schedules }),
       logger,
       // WP-504b: the monitoring actions start runs through the WP-309 run functions.
       engine: { adapters, log: logger, metrics: stdoutMetrics },

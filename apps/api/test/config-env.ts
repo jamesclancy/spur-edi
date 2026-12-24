@@ -32,6 +32,7 @@ import { createAuthenticator } from '../src/auth.ts';
 import { apiChannelRegistry } from '../src/channel-registry.ts';
 import { createApiServer } from '../src/server.ts';
 import { realSources } from '../src/sources/index.ts';
+import type { ScheduleSync } from '../src/sources/schedules.ts';
 import { captureLogger } from './fakes.ts';
 import type { IntegrationEnv } from './global-setup.ts';
 
@@ -72,7 +73,12 @@ export interface ConfigEnv {
   close(): Promise<void>;
 }
 
-export async function startConfigEnv(env: IntegrationEnv, prefix: string): Promise<ConfigEnv> {
+export async function startConfigEnv(
+  env: IntegrationEnv,
+  prefix: string,
+  /** The API's schedule sync (WP-309c); off when absent, as under `local` and `memory`. */
+  schedules?: ScheduleSync,
+): Promise<ConfigEnv> {
   const clock = { now: () => new Date() };
   const database = `${prefix}_${randomBytes(6).toString('hex')}`;
   const base = { host: env.pg.host, port: env.pg.port };
@@ -143,6 +149,7 @@ export async function startConfigEnv(env: IntegrationEnv, prefix: string): Promi
       secrets,
       channelRegistry,
       egressAddresses: ['203.0.113.7', '2001:db8::7'],
+      ...(schedules === undefined ? {} : { schedules }),
       logger,
     }),
     logger,

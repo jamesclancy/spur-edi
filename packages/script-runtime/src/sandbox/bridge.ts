@@ -90,7 +90,6 @@ export interface BridgeOptions {
   chainDepth: number;
   /** Hook bundles: no counter allocations or state writes (REQ-SCR-012). */
   readOnly: boolean;
-  timer: () => number;
 }
 
 interface CachedState {
@@ -108,8 +107,6 @@ export class RunBridge {
   fatal: Fatal | undefined;
   /** A `ScriptHost` method threw or rejected; the run ends with SpurError INTERNAL. */
   hostFailure: { error: unknown } | undefined;
-  /** Milliseconds spent awaiting async host reads, not charged to the CPU budget. */
-  hostWaitMs = 0;
   readonly counters: CounterCall[] = [];
   readonly state: StateWrite[] = [];
   private readonly logs: ScriptLogEntry[] = [];
@@ -345,13 +342,10 @@ export class RunBridge {
   }
 
   private async wait<T>(read: () => Promise<T>): Promise<T> {
-    const started = this.options.timer();
     try {
       return await read();
     } catch (error) {
       throw this.hostFailed(error);
-    } finally {
-      this.hostWaitMs += this.options.timer() - started;
     }
   }
 

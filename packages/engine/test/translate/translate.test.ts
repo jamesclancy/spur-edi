@@ -1,6 +1,12 @@
 import { childId } from '@spur/domain';
 import { describe, expect, it, vi } from 'vitest';
-import { ATTEMPT_LIMIT, CdxWriter, LEASE_SECONDS, readCdxIndex } from '../../src/index.ts';
+import {
+  ACK_NOT_TRANSLATED_EVENT_CODE,
+  ATTEMPT_LIMIT,
+  CdxWriter,
+  LEASE_SECONDS,
+  readCdxIndex,
+} from '../../src/index.ts';
 import { readAll } from '../../src/read-all.ts';
 import {
   COMMIT_STEPS,
@@ -42,15 +48,6 @@ import {
 
 const orders = (...refs: string[]) => interchange(refs.map((r) => ordersMessage(r)));
 const MAPPING = { mappingId: 'm1', versionId: 'm1-v3' };
-/** REQ-SCR-003 defaults, as the translate step uses them. */
-const DEFAULT_SCRIPT_LIMITS = {
-  memoryBytes: 64 * 1024 * 1024,
-  cpuMillis: 5_000,
-  stackBytes: 1024 * 1024,
-  maxOutputDocuments: 10_000,
-  maxChainDepth: 5,
-  maxStateWrites: 1_000,
-};
 const COUNT = `const n = ctx.counters.next('invoice'); return order(n);`;
 
 const numbersOf = async (world: World, outputs: Parameters<typeof treeOf>[1][][]) =>
@@ -283,11 +280,9 @@ describe('mapping errors', () => {
       'MAPPING_MEMORY',
       'a memory bomb',
       // The bomb reaches the 64 MB cap in a few 8 MB allocations, so little CPU is spent before it.
-      // The CPU budget is measured on a wall clock (SPEC-Q-288), so on a loaded runner a slower
-      // bomb could reach it first: a larger budget keeps memory, not time, the limit this case
-      // reaches, as in script-runtime's memory-bomb escape suite. The memory limit is the default.
+      // The CPU budget is the worker thread's CPU time (Q-288), so a loaded runner does not turn
+      // the memory breach into a timeout: the default limits hold.
       `const all: Uint8Array[] = []; for (;;) all.push(new Uint8Array(8 * 1024 * 1024).fill(1));`,
-      { limits: { ...DEFAULT_SCRIPT_LIMITS, cpuMillis: 60_000 } },
     ],
     [
       'MAPPING_LIMIT',
@@ -361,6 +356,17 @@ describe('translation rules', () => {
     });
     expect(documents[0]).toMatchObject({ status: 'error', error: { code: 'NO_TRANSLATION' } });
     expect(sessions.opened).toBe(0);
+  });
+
+  it('Q-285 AC5 REQ-ENG-030 a document that is no acknowledgement and has no rule still ends in NO_TRANSLATION', async () => {
+    const mapping = await bundle(mappingSource('return order(po);'));
+    const world = await translateWorld(mapping, {}, { translationRules: [] });
+    const { file, documents } = await translate(world, orders('1'));
+    expect(file.status).toBe('ok');
+    expect(documents[0]).toMatchObject({ status: 'error', error: { code: 'NO_TRANSLATION' } });
+    expect((await events(world, documents[0]?.id ?? '')).map((e) => e.code)).not.toContain(
+      ACK_NOT_TRANSLATED_EVENT_CODE,
+    );
   });
 
   it('REQ-PRT-010 Q-262 two equal rules end in AMBIGUOUS_TRANSLATION', async () => {
