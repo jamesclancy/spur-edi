@@ -48,9 +48,10 @@ dropped. So each chunk of a file has an artifact of its own (Q-259).
 1. side effects, one transaction per document;
 2. payload objects;
 3. child items and links, then the `error` or `discarded` of children listed in `childResults`;
-4. next jobs, in batches of at most 10;
-5. the artifact's flip, conditional on the version the lease returned;
-6. events.
+4. merge members (`merges`, see "Merge batches");
+5. next jobs, in batches of at most 10;
+6. the artifact's flip, conditional on the version the lease returned;
+7. events.
 
 A crash before the flip leaves the artifact `processing`. Once the lease expires, the stuck-lease
 sweep (WP-311) sends the job again and the re-run repeats each step without effect.
@@ -148,8 +149,9 @@ work is still queued (REQ-API-009). `actor` names who asked and goes into events
 **Completion (CR-031).** The tracking store keeps the counts. `checkRun(deps, tenantId, runId)` completes
 a run that is not open and whose `pending` is 0 in a snapshot read, with `error` if anything failed.
 The framework calls it after every flip and for every message that finds no lease, before the message
-is acknowledged. **Call it after an operator discard.** `EngineDeps.beforeRunCompletes` runs first and must be
-safe to repeat.
+is acknowledged. **Call it after an operator discard.** Before it completes the run it sends the flush
+jobs of the run's `per-run` merge batches, then runs `EngineDeps.beforeRunCompletes`; both must be safe
+to repeat.
 
 ## Deliver
 
@@ -302,8 +304,8 @@ job's chunk object. Rules, bundles and partners are indexed once per snapshot ve
 `createEnvelopeStep()` follows translate. For each outbound document it takes the first outbound leg by
 `seq` whose filters match (`selectOutboundLeg`). With merge policy `none` it writes one file under
 `t/<tenant>/out/<yyyy>/<mm>/<dd>/<fileArtifactId>` (a retry adds its run id, see "Runs"), creates a `file` artifact at `enveloped` and sends
-its deliver job. The document ends `ok`. Documents of a leg that merges stay `queued` at `translated`
-until WP-306b.
+its deliver job. The document ends `ok`. A document of a leg that merges also ends `ok`: it joins a merge
+batch (see "Merge batches").
 
 | Problem | The document ends in `error` with |
 | --- | --- |
@@ -322,6 +324,40 @@ until WP-306b.
 - **Passwords.** The profile holds SecretStore references (Q-199). The entry's `password` field is
   written to UNB S005 or UNG 0058. Errors name the setting, never the value.
 - **Test flag.** ISA15 follows the document. UNB 0035 is set when the document or the profile says test.
+
+## Merge batches
+
+Legs with merge policy `per-run` or `window` (WP-306b, section 8 stage 4) write one file per batch.
+
+- **Envelope step.** The document is checked with a trial write, as for `none`, and stored as an `output`
+  record of the chunk object: its tree for EDI, its bytes for JSON. Other editypes have no form for
+  several documents in one file, so their documents end in `CONFIG_INVALID` (Q-280, open). A TA1 is
+  never merged.
+- **Merge key** (`mergeKeyOf`): UUIDv5 of the leg id, the receiving partner, the editype, the message
+  type and the test flag, plus the run for `per-run`. A window key has no run, so documents of several
+  runs share a batch.
+- **Batch ids** (`batchIdOf`): UUIDv5 of the merge key, a slot and a generation. The slot is the window
+  number for `window` and 0 for `per-run`. Everyone who opens a batch at the same time proposes the same
+  id, so one batch is created. While the proposed batch exists and is no longer open, the generation goes
+  up: a document that arrives after its batch moved to `flushing` goes to a new batch.
+- **The batch's file.** When a batch opens, its `file` artifact is created `queued` at `translated`
+  with `counted: false` (CR-031) and the id `mergeFileIdOf(mergeKey, batchId)`. Its first event,
+  `MERGE_BATCH`, names the batch, because a job carries only an artifact id. Each document links to it.
+- **Commit** (step 4): open the batch, create the file, then, if it has no `MERGE_BATCH` event yet, send
+  a `window` batch's delayed flush job or add a `per-run` batch's file to the run's index batch
+  (`runIndexOf`), and record the event. Then add the members (idempotent per document) and the links.
+- **Flush trigger.** A `window` batch's flush job is delayed until the window ends; the queue delays at
+  most 900 s, so a longer window is waited for in steps. A `per-run` batch is flushed by the completion
+  check: once the run has no work left, it sends a flush job for each file in the run's index batch.
+- **`flushStage`** (queue `flush`) leases the batch's file, moves the batch `open` to `flushing`, reads
+  every member in key order, and writes one interchange: one ISA with a GS per GS01, or one UNB, with
+  fresh control numbers owned by the outbound file (call index: the group's or the document's place).
+  JSON documents become one array. The envelope date is the batch file's `createdAt`. It moves the batch
+  to `flushed` and completes the batch's file `ok` at `enveloped`. The bytes go into a new outbound
+  `file` artifact, the batch file's child, `queued` at `enveloped` and also not counted, and its deliver
+  job is sent (Q-280, open). An empty batch ends `discarded`.
+- **Safe to repeat.** A batch already `flushing` or `flushed` is taken as it is, numbers are read back,
+  and a duplicate flush job finds no lease. A merged file does not hold its run open.
 
 ## Acknowledgements
 
