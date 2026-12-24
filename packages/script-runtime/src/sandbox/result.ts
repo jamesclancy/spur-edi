@@ -150,10 +150,6 @@ export const memoryOutcome = (kind: 'memory' | 'stack', limit: number): ErrorOut
       : `The mapping exceeded the memory limit of ${limit} bytes (limit memoryBytes)`,
 });
 
-/**
- * An uncaught script error: `FIELD_MISSING` or `MAPPING_LIMIT` when the SDK raised them, otherwise
- * `MAPPING_ERROR`, located through the source map (REQ-SCR-008).
- */
 /** Where in the TypeScript source an error was thrown, when its stack and the map tell. */
 export function thrownLocation(
   thrown: ThrownError,
@@ -168,6 +164,10 @@ export function thrownLocation(
   }
 }
 
+/**
+ * An uncaught script error: `FIELD_MISSING` or `MAPPING_LIMIT` when the SDK raised them, otherwise
+ * `MAPPING_ERROR`, located through the source map (REQ-SCR-008).
+ */
 export function thrownOutcome(
   thrown: ThrownError,
   sourceMap: string | undefined,

@@ -34,6 +34,8 @@ describeEscapeCategory('bridge flooding', [
   {
     name: 'a tight loop on counters.next stops at the side-effect items, caught or not',
     expect: 'MAPPING_LIMIT',
+    // A generous CPU limit keeps the CPU timer from racing the 101st item on a loaded machine.
+    limits: { cpuMillis: 30_000 },
     source: mapping(`    for (;;) { try { ctx.counters.next('seq'); } catch { /* swallowed */ } }`),
     verify: expectMessage(/more than 100 items/),
   },

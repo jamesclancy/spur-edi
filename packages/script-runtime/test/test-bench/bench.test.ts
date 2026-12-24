@@ -738,7 +738,7 @@ describe('WP-202b side-effect items in the test bench', () => {
     }
   });
 
-  it('REQ-SCR-011 Q-271 AC4 the same mapping at 100 items passes its ok case', async () => {
+  it('REQ-SCR-011 Q-271 AC4 the same mapping at 100 items runs without an error or an outcome diff', async () => {
     const report = await run({
       mapping: { ...mapping, source: mapping.source.replace('i < 101', 'i < 100') },
       cases: [testCase('a')],
