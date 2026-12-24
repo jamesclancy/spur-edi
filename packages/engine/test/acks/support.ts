@@ -1,9 +1,17 @@
 // Shared by the acknowledgement tests: 997 and 999 grammars of the invented-set convention (Q-007),
-// a world whose sending partner asks for acknowledgements, and helpers.
+// the pack's CONTRL grammar, a world whose sending partner asks for acknowledgements, and helpers.
+import { readFileSync } from 'node:fs';
 import { type AcknowledgementSettings, childId } from '@spur/domain';
 import type { Node } from '@spur/edi-core';
-import type { Field, GrammarDocument, RecordDef } from '@spur/grammar';
+import { type Field, type GrammarDocument, parseGrammar, type RecordDef } from '@spur/grammar';
 import type { Artifact, CompiledConfig, CompiledOutboundLeg } from '@spur/ports';
+import { expect } from 'vitest';
+import {
+  createEnvelopeStep,
+  createProcessStage,
+  createQueueHandler,
+  createTranslateStep,
+} from '../../src/index.ts';
 import {
   EDIFACT_SETTINGS,
   outboundWorld,
@@ -12,8 +20,9 @@ import {
   profile,
   X12_SETTINGS,
 } from '../envelope/support.ts';
-import { readObject, TENANT, type World } from '../framework/support.ts';
+import { events, jobFor, readObject, received, TENANT, type World } from '../framework/support.ts';
 import {
+  artifact,
   BUYER,
   bytesOf,
   documentsOf,
@@ -24,6 +33,10 @@ import {
   treeOf,
   X12_SET,
 } from '../parse/support.ts';
+
+/** The CONTRL of the grammar packs (WP-308a), a shared grammar. */
+const pack = '../../../grammar-packs/edifact/CONTRL/CONTRL_22.json';
+export const CONTRL = parseGrammar(readFileSync(new URL(pack, import.meta.url), 'utf8'), 'json');
 
 const fields = (tag: string, count: number, composite?: number): RecordDef => ({
   fields: Array.from({ length: count }, (_, i): Field => {
@@ -112,7 +125,7 @@ export async function ackWorld(
 ): Promise<World> {
   return outboundWorld([], {
     grammars: [
-      ...[ORDERS, X12_SET].map((g) => grammarRow(g)),
+      ...[ORDERS, X12_SET, CONTRL].map((g) => grammarRow(g)),
       ...acks.map((g) => grammarRow(g, '01900000-0000-7000-8000-000000000001')),
     ],
     partners: PARTNERS.map((p) =>
@@ -178,3 +191,28 @@ export async function acknowledge(world: World, input: string): Promise<Acks & {
 /** The segments of an X12 file without its envelope and set frame. */
 export const segments = (content: string | undefined): string[] =>
   (content ?? '').split('~').filter((s) => s !== '' && !/^(ISA|GS|ST|SE|GE|IEA)[*]/.test(s));
+
+/** Runs the job of a file that is cut in two, then the job of each chunk. */
+export async function runChunks(
+  world: World,
+  input: string,
+): Promise<{ id: string; chunks: Artifact[] }> {
+  const { id } = await receive(world, input);
+  await processJob(world, id);
+  const stage = createProcessStage([createTranslateStep(), createEnvelopeStep()]);
+  const handler = createQueueHandler('process', [stage], world.deps);
+  const ids = [0, 1].map((index) => childId(id, 'received', index));
+  for (const chunk of ids) expect(await handler([received(jobFor(chunk))])).toEqual([]);
+  return { id, chunks: await Promise.all(ids.map((chunk) => artifact(world, chunk))) };
+}
+
+export const warnings = async (world: World, id: string) =>
+  (await events(world, id)).filter((e) => e.level === 'warn');
+
+/** The warning an acknowledgement that is due and cannot be made leaves on the inbound file. */
+export const notSent = (type: string) =>
+  expect.objectContaining({
+    code: 'ACK_NOT_SENT',
+    message: expect.stringContaining(type),
+    data: { messageType: type },
+  });

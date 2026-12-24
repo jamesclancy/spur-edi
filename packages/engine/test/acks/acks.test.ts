@@ -1,21 +1,10 @@
-import { childId } from '@spur/domain';
-import type { Artifact } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
-import {
-  createEnvelopeStep,
-  createProcessStage,
-  createQueueHandler,
-  createTranslateStep,
-} from '../../src/index.ts';
 import { deliverJobs, OUT_CHANNEL, outLeg, processJob } from '../envelope/support.ts';
-import { events, jobFor, received, TENANT, type World } from '../framework/support.ts';
+import { events, TENANT, type World } from '../framework/support.ts';
 import {
-  artifact,
   BUYER,
   documentsOf,
   grammarRow,
-  interchange,
-  ordersMessage,
   PARTNERS,
   receive,
   SUPPLIER,
@@ -29,39 +18,21 @@ import {
   acknowledge,
   ackWorld,
   demoSet,
+  notSent,
   readAcks,
+  runChunks,
   segments,
+  warnings,
   x12File,
 } from './support.ts';
 
 const always997 = { kind: 'x12-997', when: 'always' } as const;
 const BAD_SET = demoSet('0002', ['ZHD*PO-2*20261221', 'ZLN*1X*SKU:A*3', 'ZTT*1']);
 const NO_TOTAL = demoSet('0003', ['ZHD*PO-3*20261221', 'ZLN*1*SKU:A*3']);
-const badOrders = (ref: string) => ordersMessage(ref).replace("QTY+21:1'", "QTY+21:ABC'");
-
-const warnings = async (world: World, id: string) =>
-  (await events(world, id)).filter((e) => e.level === 'warn');
-const notSent = (type: string) =>
-  expect.objectContaining({
-    code: 'ACK_NOT_SENT',
-    message: expect.stringContaining(type),
-    data: { messageType: type },
-  });
 
 /** 501 sets, one more than a chunk holds; `other` replaces some by index. */
 const manySets = (other: Record<number, string> = {}): string[] =>
   Array.from({ length: 501 }, (_, i) => other[i] ?? demoSet(String(i + 1).padStart(4, '0')));
-
-/** Runs the job of a file that is cut in two, then the job of each chunk. */
-async function runChunks(world: World, input: string): Promise<{ id: string; chunks: Artifact[] }> {
-  const { id } = await receive(world, input);
-  await processJob(world, id);
-  const stage = createProcessStage([createTranslateStep(), createEnvelopeStep()]);
-  const handler = createQueueHandler('process', [stage], world.deps);
-  const ids = [0, 1].map((index) => childId(id, 'received', index));
-  for (const chunk of ids) expect(await handler([received(jobFor(chunk))])).toEqual([]);
-  return { id, chunks: await Promise.all(ids.map((chunk) => artifact(world, chunk))) };
-}
 
 /** Makes the inbound leg read a file with a grammar of the whole interchange. */
 async function readWhole(world: World): Promise<void> {
@@ -272,35 +243,6 @@ describe('WP-308 X12 acknowledgements', () => {
     const world = await ackWorld({ ...always997, ta1: true });
     const input = x12File([[demoSet('0001')]]).replace('GS*ZZ*', 'GS*FA*');
     expect((await acknowledge(world, input)).documents).toEqual([]);
-  });
-});
-
-describe('WP-308 CONTRL until WP-308a', () => {
-  it.each(['message', 'interchange'] as const)(
-    'REQ-ACK-001 sends no CONTRL at %s level and says so on the inbound file',
-    async (level) => {
-      const world = await ackWorld({ kind: 'edifact-contrl', level, when: 'always' });
-      const { id, file, documents } = await acknowledge(
-        world,
-        interchange([ordersMessage('1'), ordersMessage('2')]),
-      );
-      expect(file.status).toBe('ok');
-      expect(documents).toEqual([]);
-      expect(await warnings(world, id)).toEqual([notSent('CONTRL')]);
-    },
-  );
-
-  it('REQ-ACK-002 warns only when a CONTRL is due', async () => {
-    const good = interchange([ordersMessage('1')]);
-    const bad = interchange([badOrders('1')]);
-    const warned = async (when: 'on-error' | 'never', input: string) => {
-      const world = await ackWorld({ kind: 'edifact-contrl', level: 'message', when });
-      const { id } = await acknowledge(world, input);
-      return (await warnings(world, id)).length;
-    };
-    expect(await warned('on-error', good)).toBe(0);
-    expect(await warned('on-error', bad)).toBe(1);
-    expect(await warned('never', bad)).toBe(0);
   });
 });
 

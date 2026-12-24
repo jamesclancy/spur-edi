@@ -27,6 +27,7 @@ import {
   allocateNumbers,
   type ControlLevel,
   type ControlNumbers,
+  recordGroupNumbers,
   STANDARD_LEVELS,
   TRIAL_NUMBERS,
 } from './numbers.ts';
@@ -143,6 +144,9 @@ class EnvelopeStep implements DocumentStep {
       const numbers = await allocateNumbers(tracking, tenantId, standard, partnerId, id, levels);
       written = envelope.write(numbers);
       controlRef = numbers[STANDARD_LEVELS[standard][0]];
+      if (standard === 'x12' && (levels ?? STANDARD_LEVELS.x12).includes('gs')) {
+        await recordGroupNumbers(tracking, tenantId, partnerId, id, [numbers.gs]);
+      }
     }
 
     const { bytes } = written;
@@ -253,10 +257,11 @@ class EnvelopeStep implements DocumentStep {
       }
       return { numbered, test, write: (n) => writeX12(doc, settings, n, { test, at }) };
     }
-    const passwords = await this.#passwords.edifact(settings);
+    const edifact = forContrl(settings, doc);
+    const passwords = await this.#passwords.edifact(edifact);
     // SPEC-Q-274: point 7. A test document never goes out as production.
-    const testIndicator = settings.testIndicator || test;
-    const marked = { ...settings, testIndicator };
+    const testIndicator = edifact.testIndicator || test;
+    const marked = { ...edifact, testIndicator };
     return {
       numbered,
       test: testIndicator,
@@ -272,3 +277,15 @@ type MergedRecord = { tree: Node } | { base64: string };
 const fail =
   ({ id, stage }: NewArtifact, error: () => ArtifactError): Settle =>
   () => ({ childResults: [{ artifactId: id, stage, status: 'error', error: error() }] });
+
+type EdifactProfile = Extract<ReturnType<typeof envelopeSettings>, { editype: 'edifact' }>;
+
+/**
+ * A CONTRL is never sent in a functional group, and nothing answers a CONTRL (R.1186 1.3, 1.3.7), so
+ * its interchange has no UNG and asks for no acknowledgement.
+ */
+function forContrl(settings: EdifactProfile, { artifact }: OutboundDocument): EdifactProfile {
+  if (artifact.messageType !== 'CONTRL') return settings;
+  const { groups: _groups, acknowledgementRequest: _request, ...rest } = settings;
+  return rest;
+}

@@ -1,4 +1,19 @@
 export { ACK_NOT_SENT_EVENT_CODE } from './acks/generate.ts';
+export {
+  ACK_AMBIGUOUS_EVENT_CODE,
+  ACK_MATCHED_EVENT_CODE,
+  ACK_NOTES_EVENT_CODE,
+  ACK_REPLACED_EVENT_CODE,
+  ACK_UNMATCHED_EVENT_CODE,
+  createAckMatchStep,
+} from './acks/match.ts';
+export {
+  ACK_SWEEP_LOOKBACK_HOURS,
+  type AckSweepDeps,
+  type AckSweepOptions,
+  type AckSweepResult,
+  sweepOverdueAcks,
+} from './acks/sweep.ts';
 export * from './cdx/index.ts';
 export * from './chunks.ts';
 export * from './commit.ts';

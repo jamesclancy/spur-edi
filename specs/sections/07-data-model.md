@@ -55,7 +55,7 @@ One table per environment, on-demand capacity, point-in-time recovery, TTL attri
 | Counter | `T#<t>#CTR#<key>` | `META` | value (atomic `ADD`) | Never |
 | Counter allocation | `T#<t>#A#<artifactId>` | `CTR#<key>#<callIndex>` | value | With artifact |
 | Inbound seen | `T#<t>#SEEN#<channelId>#<sha256>` | `<filename>` | firstArtifactId, seenAt | Duplicate window |
-| Control number | `T#<t>#CN#<partnerId>#<standard>#<level>#<direction>` | `<value>` | artifactId | Metadata retention |
+| Control number | `T#<t>#CN#<partnerId>#<standard>#<level>#<direction>` | `<value>` | artifactId (inbound numbers, REQ-ENV-004; outbound X12 group numbers, level `gs`, naming the file a 997 or 999 matches, CR-034) | Metadata retention |
 | State entry | `T#<t>#ST#<namespace>` | `<key>` | value, version | Optional TTL |
 | Config pointer | `T#<t>#CFG` | `META` | snapshot version, blob key | Never |
 

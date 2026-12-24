@@ -131,6 +131,18 @@ export interface StageRequeue {
   events?: NewArtifactEvent[];
 }
 
+/**
+ * The result an inbound acknowledgement gives an outbound file (REQ-ACK-003, CR-034). The latest
+ * replaces an earlier one (CR-034 decision 1); a file that already has it is left alone, so a re-run
+ * writes nothing.
+ */
+export interface AckResultWrite {
+  artifactId: string;
+  ackState: 'accepted' | 'partial' | 'rejected';
+  /** Only with `rejected`: the `ACK_REJECTED` error (Q-258 point 2). */
+  error?: ArtifactError;
+}
+
 /** Everything a stage body wants written; it writes nothing itself (REQ-ENG-005). */
 export interface StageOutcome {
   /** Defaults to `ok`. */
@@ -145,6 +157,8 @@ export interface StageOutcome {
   sideEffects?: DocumentSideEffects[];
   /** Documents to add to merge batches, after the children and before the next jobs. */
   merges?: MergeWrite[];
+  /** Acknowledgement results for outbound files (REQ-ACK-003), after the merges, before the jobs. */
+  ackResults?: AckResultWrite[];
   jobs?: NextJob[];
   /** Appended after the flip, so a re-run never repeats them. */
   events?: NewArtifactEvent[];

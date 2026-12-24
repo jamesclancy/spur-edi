@@ -33,9 +33,19 @@ import {
 
 export type { BulkRun, ItemProblem } from './bulk.ts';
 export { checkRun, type RunCheckDeps } from './complete.ts';
+export { createIngestHandler, tickRunId } from './ingest.ts';
 export type { EventRunInput, SubmitInput } from './receive.ts';
 export { REPROCESSED_EVENT_CODE } from './reprocess.ts';
 export { RESENT_EVENT_CODE } from './resend.ts';
+export {
+  derivedId,
+  SCHEDULES_STATE_NAMESPACE,
+  type ScheduleSyncDeps,
+  type ScheduleSyncResult,
+  scheduleIdOf,
+  scheduleTarget,
+  syncSchedules,
+} from './schedules.ts';
 export type { InboxOptions, WatchOptions } from './sources.ts';
 
 /**

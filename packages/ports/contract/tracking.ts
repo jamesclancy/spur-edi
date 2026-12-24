@@ -1012,6 +1012,140 @@ export function describeTrackingStore(
       await expectSpurError(store.listAckDue('2026', 0), 'CONFIG_INVALID');
     });
 
+    // ----- Acknowledgement state (REQ-ACK-003, REQ-ACK-004, CR-034)
+
+    const sentFile = (overrides: Partial<NewArtifact> = {}): NewArtifact =>
+      newFile({ direction: 'out', stage: 'sent', status: 'ok', toPartnerId: 'p1', ...overrides });
+    const dueIn = async (bucket: string): Promise<string[]> => {
+      const found: Artifact[] = [];
+      for (let shard = 0; shard < 8; shard++) {
+        found.push(...(await allPages((p) => store.listAckDue(bucket, shard as AckDueShard, p))));
+      }
+      return found.filter((a) => a.tenantId === tenant).map((a) => a.id);
+    };
+    const ackRejected = { code: 'ACK_REJECTED', message: 'Partner rejected 1 of 1 sets' } as const;
+
+    it('REQ-ACK-003 CR-034 updateAckState takes none to accepted on an ok file and leaves the rest', async () => {
+      const a = await store.createArtifact(tenant, sentFile());
+      expect(a.ackState).toBe('none');
+      await h.advanceSeconds(5);
+      const next = await store.updateAckState(tenant, a.id, { from: ['none'], to: 'accepted' });
+      expect(next).toMatchObject({
+        status: 'ok',
+        stage: 'sent',
+        runId: a.runId,
+        attempt: a.attempt,
+        ackState: 'accepted',
+        version: a.version + 1,
+        updatedAt: iso(),
+      });
+      expect(next.error).toBeUndefined();
+      expect(await store.getArtifact(tenant, a.id)).toEqual(next);
+      expect(await countsOf(a.runId)).toEqual(counts(0, 1));
+    });
+
+    it('REQ-ACK-004 CR-034 expected to overdue leaves GSI2, and a repeat is CONFLICT', async () => {
+      const due = iso(3600);
+      const bucket = due.slice(0, 13).replace(/[-T]/g, '');
+      const a = await store.createArtifact(
+        tenant,
+        sentFile({ ackState: 'expected', ackDueAt: due }),
+      );
+      expect(await dueIn(bucket)).toEqual([a.id]);
+      const next = await store.updateAckState(tenant, a.id, { from: ['expected'], to: 'overdue' });
+      expect(next).toMatchObject({ ackState: 'overdue', ackDueAt: due, version: a.version + 1 });
+      expect(await dueIn(bucket)).toEqual([]);
+      await expectSpurError(
+        store.updateAckState(tenant, a.id, { from: ['expected'], to: 'overdue' }),
+        'CONFLICT',
+      );
+      expect(await store.getArtifact(tenant, a.id)).toEqual(next);
+      expect(await countsOf(a.runId)).toEqual(counts(0, 1));
+    });
+
+    it('REQ-ACK-003 CR-034 rejected sets an ACK_REJECTED error, and a later accept removes it', async () => {
+      const a = await store.createArtifact(tenant, sentFile({ ackState: 'expected' }));
+      const rejected = await store.updateAckState(tenant, a.id, {
+        from: ['expected'],
+        to: 'rejected',
+        error: ackRejected,
+      });
+      expect(rejected).toMatchObject({ status: 'ok', ackState: 'rejected', error: ackRejected });
+      const accepted = await store.updateAckState(tenant, a.id, {
+        from: ['rejected'],
+        to: 'accepted',
+        expectVersion: rejected.version,
+      });
+      expect(accepted).toMatchObject({ status: 'ok', ackState: 'accepted' });
+      expect(accepted.error).toBeUndefined();
+      expect(await countsOf(a.runId)).toEqual(counts(0, 1));
+    });
+
+    it('REQ-ACK-003 CR-034 a move away from rejected keeps an unrelated error', async () => {
+      const a = await leased({ direction: 'out' });
+      const parseError = { code: 'PARSE_SYNTAX', message: 'Bad separator' } as const;
+      await store.completeStage(tenant, a.id, {
+        status: 'error',
+        expectVersion: a.version,
+        error: parseError,
+      });
+      const rejected = await store.updateAckState(tenant, a.id, { from: ['none'], to: 'rejected' });
+      expect(rejected).toMatchObject({ status: 'error', ackState: 'rejected', error: parseError });
+      const partial = await store.updateAckState(tenant, a.id, {
+        from: ['rejected'],
+        to: 'partial',
+      });
+      expect(partial).toMatchObject({ status: 'error', ackState: 'partial', error: parseError });
+      expect(await countsOf(a.runId)).toEqual(counts(0, 0, 1));
+    });
+
+    it('REQ-ACK-003 CR-034 updateAckState guards from, version, the move table and its input', async () => {
+      const a = await store.createArtifact(tenant, sentFile({ ackState: 'expected' }));
+      await expectSpurError(
+        store.updateAckState(tenant, a.id, { from: ['none'], to: 'accepted' }),
+        'CONFLICT',
+      );
+      await expectSpurError(
+        store.updateAckState(tenant, a.id, {
+          from: ['expected'],
+          to: 'accepted',
+          expectVersion: a.version + 1,
+        }),
+        'CONFLICT',
+      );
+      for (const to of ['expected', 'none'] as const) {
+        await expectSpurError(
+          store.updateAckState(tenant, a.id, {
+            from: ['expected'],
+            to: to as unknown as 'accepted',
+          }),
+          'ILLEGAL_TRANSITION',
+        );
+      }
+      await expectSpurError(
+        store.updateAckState(tenant, a.id, {
+          from: ['expected'],
+          to: 'partial',
+          error: ackRejected,
+        }),
+        'CONFIG_INVALID',
+      );
+      expect(await store.getArtifact(tenant, a.id)).toEqual(a);
+      const accepted = await store.updateAckState(tenant, a.id, {
+        from: ['expected'],
+        to: 'accepted',
+      });
+      await expectSpurError(
+        store.updateAckState(tenant, a.id, { from: ['accepted'], to: 'overdue' }),
+        'ILLEGAL_TRANSITION',
+      );
+      await expectSpurError(
+        store.updateAckState(tenant, randomUUID(), { from: ['none'], to: 'accepted' }),
+        'NOT_FOUND',
+      );
+      expect(await store.getArtifact(tenant, a.id)).toEqual(accepted);
+    });
+
     it('section 7 GSI3 returns only processing items whose lease ended before the cut-off', async () => {
       const a = await leased();
       await store.createArtifact(tenant, newFile());
