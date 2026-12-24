@@ -21,7 +21,7 @@ export interface SetReport {
   criticalPassRate: number;
   threshold: { critical: number; overall?: number };
   meetsGate: boolean;
-  failures: { scenario: string; symptoms: string[] }[];
+  failures: { scenario: string; description: string; symptoms: string[] }[];
 }
 
 export interface Report {
@@ -60,13 +60,16 @@ export function buildReport(results: readonly ScenarioResult[], target: string):
       meetsGate: meetsCritical && meetsOverall,
       failures: of
         .filter((r) => !r.passed)
-        .map((r) => ({ scenario: r.name, symptoms: r.symptoms })),
+        .map((r) => ({ scenario: r.name, description: r.description, symptoms: r.symptoms })),
     };
   });
   return { target, sets: reports, passed: reports.every((s) => s.meetsGate) };
 }
 
-/** The text report: totals, rates and gate per set, then each failure as `scenario: symptom`. */
+/**
+ * The text report: totals, rates and gate per set, then each failure: the scenario with its
+ * description, and each symptom as `scenario: symptom`.
+ */
 export function formatReport(report: Report): string {
   const lines = [`Holdout report (target ${report.target})`];
   for (const s of report.sets) {
@@ -78,6 +81,7 @@ export function formatReport(report: Report): string {
       `  gate ${s.gate} (${s.threshold.critical}% critical${overall}): ${s.meetsGate ? 'met' : 'not met'}`,
     );
     for (const f of s.failures) {
+      lines.push(`  failed ${f.scenario} (${f.description})`);
       for (const symptom of f.symptoms) lines.push(`  ${f.scenario}: ${symptom}`);
     }
   }

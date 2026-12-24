@@ -65,6 +65,7 @@ const result = (
   set: 'A' | 'C' | 'D' = 'A',
 ): ScenarioResult => ({
   name,
+  description: `${name} description`,
   set,
   critical,
   passed,
@@ -99,6 +100,7 @@ describe('report (format "Report", section 17 phase gates)', () => {
           failures: [
             {
               scenario: 'orders-late',
+              description: 'Synthetic orders to JSON.',
               symptoms: ['expected outbound file 1 on channel out not found within 0.3 s'],
             },
           ],
@@ -109,16 +111,18 @@ describe('report (format "Report", section 17 phase gates)', () => {
     expect(text).toContain('Set A: 3 scenarios, 2 passed, 1 failed');
     expect(text).toContain('pass rate 66.7% overall, 100% critical (2/2)');
     expect(text).toContain('gate G3 (100% critical, 95% overall): not met');
+    expect(text).toContain('failed orders-late (Synthetic orders to JSON.)');
     expect(text).toContain(
       'orders-late: expected outbound file 1 on channel out not found within 0.3 s',
     );
   });
 
-  it('AC2 a failing scenario is reported by name and symptom only, with no payload bytes, expected values or field values', async () => {
+  it('AC2 a failing scenario is reported by name, description and symptom only, with no payload bytes, expected values or field values', async () => {
     const root = await tempRoot();
     // The produced file differs from the expected one in a payload field; the stack also fails
     // an artifact with a businessRef taken from the payload.
     await writeScenario(root, 'orders-wrong', {
+      description: 'Orders with a wrong total.',
       expect: {
         outbound: [
           { channel: 'out', name: '*.json', file: 'expected/order.json', compare: 'semantic' },
@@ -153,6 +157,12 @@ describe('report (format "Report", section 17 phase gates)', () => {
     expect(text).toContain(
       'orders-wrong: artifact businessRef=(given) status expected ok, got error (MAPPING_ERROR) within 0.3 s',
     );
+    // The format shows the one-line description in the report, text and JSON.
+    expect(text).toContain('failed orders-wrong (Orders with a wrong total.)');
+    expect(JSON.parse(json).sets[0].failures[0]).toMatchObject({
+      scenario: 'orders-wrong',
+      description: 'Orders with a wrong total.',
+    });
     for (const report of [text, json]) {
       for (const leak of [
         SECRET_PAYLOAD,

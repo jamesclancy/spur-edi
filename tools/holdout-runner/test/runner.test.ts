@@ -27,6 +27,7 @@ describe('runner (format "Running", section 17)', () => {
     );
     expect(result).toEqual({
       name: 'orders',
+      description: 'Synthetic orders to JSON.',
       set: 'A',
       critical: true,
       passed: true,

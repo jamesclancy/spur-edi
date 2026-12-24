@@ -15,6 +15,8 @@ import { type ArtifactView, type Session, SetupError, type Target } from './targ
 
 export interface ScenarioResult {
   name: string;
+  /** The manifest's one-line description; the format shows it in the report. */
+  description: string;
   set: SetId;
   critical: boolean;
   passed: boolean;
@@ -73,6 +75,7 @@ export async function runScenario(
   const m = scenario.manifest;
   const result = (symptoms: string[]): ScenarioResult => ({
     name: scenario.name,
+    description: m.description,
     set: scenario.set,
     critical: scenario.critical,
     passed: symptoms.length === 0,
