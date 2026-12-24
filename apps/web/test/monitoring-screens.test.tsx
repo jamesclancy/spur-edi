@@ -66,14 +66,21 @@ beforeEach(() => {
   nav.push.mockReset();
   calls = [];
   answers = {
-    ArtifactList: () =>
-      page(
-        artifact(1),
-        artifact(2, {
-          fromPartner: { id: 'p2', code: 'INITECH' },
-          error: { code: 'MAPPING_ERROR', message: 'boom', details: { mappingId: 'm1', line: 7 } },
-        }),
-      ),
+    // The Errors screen's "Rejected by partner" list (WP-507b) asks for ackState REJECTED.
+    ArtifactList: (v) =>
+      (v.filter as { ackState?: string[] }).ackState?.includes('REJECTED')
+        ? page()
+        : page(
+            artifact(1),
+            artifact(2, {
+              fromPartner: { id: 'p2', code: 'INITECH' },
+              error: {
+                code: 'MAPPING_ERROR',
+                message: 'boom',
+                details: { mappingId: 'm1', line: 7 },
+              },
+            }),
+          ),
     RetryArtifacts: () => ({ retryArtifacts: { run, errors: [] } }),
     ReprocessArtifacts: () => ({ reprocessArtifacts: { run, errors: [] } }),
     DiscardArtifacts: () => ({
