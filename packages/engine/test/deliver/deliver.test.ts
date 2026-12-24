@@ -9,10 +9,11 @@ import {
   registerLocaldirChannel,
 } from '@spur/channels';
 import { SpurError } from '@spur/domain';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   as2ObjectKey,
   BACKOFF_MINUTES,
+  createRunFunctions,
   type EngineDeps,
   LEASE_SECONDS,
   withAs2ObjectNames,
@@ -252,6 +253,36 @@ describe('the skip rule', () => {
     expect(await read()).toBe(BODY);
   });
 
+  it.each([
+    ['may have uploaded the file', true, other],
+    ['ended before their upload', false, BODY],
+  ])(
+    'REQ-ENG-006 Q-267 an operator retry after attempts that %s follows the skip rule',
+    async (_name, opened, expected) => {
+      const { world, read } = await folderWorld();
+      const real = createLocaldirOutboundAdapter();
+      let down = true;
+      world.deps.channels.registerOutbound({
+        ...real,
+        async send(ctx, file, settings, secrets) {
+          if (!down) return real.send(ctx, file, settings, secrets);
+          if (opened) (await file.open()).destroy();
+          throw new ChannelFailure('connect');
+        },
+      });
+      await enveloped(world, { filename: name });
+      await runMinutes(world, TOTAL_MINUTES + 10);
+      expect((await file(world)).status).toBe('error');
+      down = false;
+      const runs = createRunFunctions(world.deps);
+      const { problems } = await runs.retryArtifacts(TENANT, [FILE], 'user-1');
+      expect(problems).toEqual([]);
+      await pump(world);
+      expect((await file(world)).stage).toBe('sent');
+      expect(await read()).toBe(expected);
+    },
+  );
+
   it('REQ-ENG-006 AC6 a retry after a failed read of the bytes sends the file', async () => {
     const { world, read } = await folderWorld();
     registerLocaldirChannel(world.deps.channels);
@@ -366,6 +397,27 @@ describe('backoff', () => {
       runId: '01900000-0000-7000-8000-0000000000aa',
     });
     await sendJob(world);
+    await runMinutes(world, 1);
+    expect(sends.names).toHaveLength(8);
+    expect((await file(world)).status).toBe('queued');
+  });
+
+  it('REQ-ENG-052 an operator retry restarts the schedule when the final error event was lost', async () => {
+    const world = await deliverWorld({ type: 'scripted' });
+    const { tracking } = world.adapters;
+    const sends = scripted(world, fail('connect'));
+    await enveloped(world);
+    const append = tracking.appendEvents.bind(tracking);
+    const lost = vi.spyOn(tracking, 'appendEvents').mockImplementation(async (...args) => {
+      if (args[2].some((e) => e.level === 'error')) throw new Error('down');
+      return append(...args);
+    });
+    await runMinutes(world, TOTAL_MINUTES + 10);
+    lost.mockRestore();
+    expect((await file(world)).status).toBe('error');
+    expect((await events(world, FILE)).some((e) => e.level === 'error')).toBe(false);
+
+    await createRunFunctions(world.deps).retryArtifacts(TENANT, [FILE], 'user-1');
     await runMinutes(world, 1);
     expect(sends.names).toHaveLength(8);
     expect((await file(world)).status).toBe('queued');
@@ -529,6 +581,22 @@ it('REQ-CH-010 Q-134 AC7 an AS2 send transfers a copy that ends in the rendered 
     'utf8',
   );
   expect(JSON.parse(manifest)).toMatchObject({ objectKey: key, artifactId: FILE, size: 8 });
+
+  // A resend has the same object and name, so it finds the copy in place.
+  const { problems } = await createRunFunctions(world.deps).resendFiles(
+    TENANT,
+    [FILE],
+    undefined,
+    'user-1',
+  );
+  expect(problems).toEqual([]);
+  await pump(world);
+  const [link] = (await tracking.listChildren(TENANT, FILE)).items;
+  expect(await tracking.getArtifact(TENANT, link?.childId ?? '')).toMatchObject({
+    stage: 'sent',
+    status: 'ok',
+  });
+  expect(await readdir(stub.outboxOf(connectorId))).toHaveLength(2);
 });
 
 it('REQ-CH-004 AC8 secrets reach the adapter and nothing else', async () => {

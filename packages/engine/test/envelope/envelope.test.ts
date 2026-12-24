@@ -354,7 +354,7 @@ describe('re-runs and concurrency', () => {
     ['tracking.allocateCounter', 2],
     // The chunk object is put first, then the outbound file.
     ['blobs.put', 2],
-    ['tracking.writeChildren', 3],
+    ['tracking.writeChildGroups', 1],
     ['queue.send', 1],
   ] as const)(
     'REQ-ENV-003 REQ-BLOB-001 REQ-ENG-004 AC6 a crash after %s keeps the numbers and the object',

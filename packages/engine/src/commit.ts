@@ -49,11 +49,14 @@ export async function commitStage(input: CommitInput, outcome: StageOutcome): Pr
   for (const payload of outcome.payloads ?? []) {
     await putOnce(adapters, tenantId, payload, owners);
   }
-  for (const { parentId, artifacts } of children) {
-    if (artifacts.length > 0) {
-      await adapters.tracking.writeChildren(tenantId, parentId ?? id, artifacts);
-    }
-  }
+  // The run is the one stored on the artifact: a job sent before a retry names the old one (CR-031).
+  const groups = children
+    .filter(({ artifacts }) => artifacts.length > 0)
+    .map(({ parentId, artifacts }) => ({
+      parentId: parentId ?? id,
+      children: artifacts.map((a) => ({ ...a, runId: artifact.runId })),
+    }));
+  if (groups.length > 0) await adapters.tracking.writeChildGroups(tenantId, groups);
   const childResults = outcome.childResults ?? [];
   for (let start = 0; start < childResults.length; start += CHILD_RESULT_BATCH) {
     const batch = childResults.slice(start, start + CHILD_RESULT_BATCH);
@@ -82,6 +85,9 @@ const CHILD_RESULT_BATCH = 25;
 
 /** Code of the event that holds the reason of a `ctx.skip()`. */
 export const SKIPPED_EVENT_CODE = 'SKIPPED';
+
+/** Code of the event an operator retry leaves, with the run the artifact came from (CR-031). */
+export const RETRIED_EVENT_CODE = 'RETRIED';
 
 /**
  * Puts a new child in `error` or `discarded`. The status table allows both only from `processing`,
@@ -197,7 +203,7 @@ export async function putOnce(
 }
 
 async function sendNextJobs(
-  { adapters, job, trace }: CommitInput,
+  { adapters, artifact, trace }: CommitInput,
   outcome: StageOutcome,
 ): Promise<void> {
   const groups = new Map<string, { queue: QueueName; delaySeconds: number; jobs: Job[] }>();
@@ -206,11 +212,11 @@ async function sendNextJobs(
     const key = `${queue}|${delaySeconds}`;
     const group = groups.get(key) ?? { queue, delaySeconds, jobs: [] };
     group.jobs.push({
-      tenantId: job.tenantId,
+      tenantId: artifact.tenantId,
       artifactId: next.artifactId,
       stage: next.stage,
       attempt: next.attempt ?? 0,
-      runId: job.runId,
+      runId: artifact.runId,
       traceparent: trace.traceparent,
       ...(next.chunk === undefined ? {} : { chunk: next.chunk }),
     });

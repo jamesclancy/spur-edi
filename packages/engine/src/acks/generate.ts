@@ -3,6 +3,7 @@ import type { ByteRange, DocumentBoundary, InterchangeInfo, Issue, Node } from '
 import type { EffectiveGrammar } from '@spur/grammar';
 import type {
   ArtifactError,
+  CompiledConfig,
   CompiledOutboundLeg,
   NewArtifact,
   NewArtifactEvent,
@@ -315,14 +316,9 @@ class Acknowledger {
       return;
     }
     const { outboundLegId } = settings;
-    const leg = outboundLegId === undefined ? undefined : this.#leg(outboundLegId);
+    const leg = outboundLegId === undefined ? undefined : outboundLeg(stage.config, outboundLegId);
     if (outboundLegId !== undefined && leg === undefined) {
-      const error: ArtifactError = {
-        code: 'CONFIG_INVALID',
-        message: 'The outbound leg of the acknowledgement settings is not on an active route',
-        details: { outboundLegId },
-      };
-      this.#failures.push({ artifact, error: () => error });
+      this.#failures.push({ artifact, error: () => legGone(outboundLegId) });
       return;
     }
     this.documents.push({
@@ -333,12 +329,19 @@ class Acknowledger {
       ...(leg === undefined ? {} : { leg }),
     });
   }
-
-  /** The leg may be on another route than the inbound file's. */
-  #leg(id: string): CompiledOutboundLeg | undefined {
-    const { routes } = this.#input.context.stage.config;
-    return routes.flatMap((r) => r.outbound).find((l) => l.id === id);
-  }
 }
+
+/** The leg may be on another route than the inbound file's. */
+export const outboundLeg = (
+  { routes }: CompiledConfig,
+  id: string,
+): CompiledOutboundLeg | undefined => routes.flatMap((r) => r.outbound).find((l) => l.id === id);
+
+export const legGone = (outboundLegId: string) =>
+  ({
+    code: 'CONFIG_INVALID',
+    message: 'The outbound leg of the acknowledgement settings is not on an active route',
+    details: { outboundLegId },
+  }) satisfies ArtifactError;
 
 const typeOf = ({ kind }: X12Settings): '997' | '999' => (kind === 'x12-997' ? '997' : '999');

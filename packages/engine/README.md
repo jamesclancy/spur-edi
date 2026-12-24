@@ -2,7 +2,7 @@
 
 The pipeline engine (spec section 8). Today it holds the job framework every stage runs in, the
 chunk planner, the receive stage, the parse, translate and envelope steps of the process job, the chunk object
-format, the deliver stage and the translation rule resolver. It uses ports and the channel registry of
+format, the deliver stage, the run functions and the translation rule resolver. It uses ports and the channel registry of
 `@spur/channels`: no AWS SDK (REQ-ARC-001).
 
 ## A stage
@@ -35,7 +35,8 @@ For each message the handler:
 2. takes a five-minute lease; no lease means a duplicate delivery, which is acknowledged;
 3. loads the tenant's config snapshot and runs the body;
 4. commits the outcome, or applies the retry rules;
-5. returns the ids of the failed messages.
+5. completes the run if nothing of it is left (see "Runs");
+6. returns the ids of the failed messages.
 
 The lease is per artifact. Do not send two jobs for the same artifact and stage: the second is
 dropped. So each chunk of a file has an artifact of its own (Q-259).
@@ -106,6 +107,50 @@ artifact back to `queued`. Deliver uses it for its backoff.
 - **Lost jobs (Q-269, open).** A sink that dies just before it sends the job of a small file leaves
   the file `queued`. The next duplicate of that file sends the job again.
 
+## Runs
+
+`createRunFunctions(deps)` starts work (section 8 "Run modes"). Each function returns its run while the
+work is still queued (REQ-API-009). `actor` names who asked and goes into events or the log.
+
+| Function | Starts |
+| --- | --- |
+| `startEventRun` | The run of one pushed file. `eventSink` calls it and then receives the file |
+| `submitInbound` | A manual run that receives one uploaded file |
+| `runRoute` | Nothing yet: fails with `CONFIG_INVALID` until WP-309b adds polls |
+| `retryArtifacts` | Each `error` artifact again, at its failed stage |
+| `reprocessFiles` | Each received file again, as a new file artifact on the same bytes |
+| `resendFiles` | A new delivery of each sent file, optionally on another channel |
+
+- **Sources.** `watchFolder` (`localdir`), `receiveInboxObject` (`s3` inbox) and `httpInHandler` are
+  ready to use. Give `eventSink` to any other source, such as `as2` and `ses-in`. A completed run takes
+  no more files (CR-031), so what a failed receive does to its run depends on who chose the run id:
+  - `eventSink`, and `receiveInboxObject` with a `runId`: the run stays `running`. Repeat the receive
+    with the same id. If nobody does, the run stays `running`.
+  - `watchFolder`, `httpInHandler`, `submitInbound`, and `receiveInboxObject` without a `runId`: every
+    attempt has a new id, so a receive that fails before it has an artifact ends its run in `error`.
+- **Bulk functions** return `{ run, problems }`. A problem has the item's index, id, code and message, and
+  does not stop the others. Their run is `open` until every root exists.
+- **Retry.** The artifact moves to the retry's run; a `RETRIED` event keeps the id of the old one, whose
+  counts do not change. A document that failed to parse is parsed again; any other keeps its tree
+  (Q-279, open). An acknowledgement is sent again as it was built.
+- **Objects of a retry.** Objects are written once, and the failed attempt may have stored some with an
+  older configuration, so the keys of a retry have its run id: `<fileArtifactId>/<runId>/<chunkNo>.cdx`
+  for a file or chunk, `<fileArtifactId>/<documentId>/<runId>.cdx` for a document, and
+  `out/<yyyy>/<mm>/<dd>/<runId>/<fileArtifactId>` for outbound files. Artifacts are written once too:
+  children the failed attempt had already created keep their trees and bytes. The retried artifact then
+  gets a `RETRY_KEPT_ARTIFACTS` warning event, and a reprocess replaces them (Q-279, open).
+- **Reprocess.** The new file is a child of the old one, so its documents get other ids. The old file and
+  its descendants become `superseded`. A file with a descendant that is `queued` or `processing` is
+  refused (Q-279, open).
+- **Resend.** The sent file stays as it is; the new delivery is its child and has a `RESENT` event. A
+  passthrough file sent under its original name keeps that name.
+
+**Completion (CR-031).** The tracking store keeps the counts. `checkRun(deps, tenantId, runId)` completes
+a run that is not open and whose `pending` is 0 in a snapshot read, with `error` if anything failed.
+The framework calls it after every flip and for every message that finds no lease, before the message
+is acknowledged. **Call it after an operator discard.** `EngineDeps.beforeRunCompletes` runs first and must be
+safe to repeat.
+
 ## Deliver
 
 `deliverStage` sends a file at `enveloped` through its channel and moves it to `sent`. The worker
@@ -137,8 +182,6 @@ passes the registered channel types as `EngineDeps.channels`.
 
 ## Known re-run gaps (Q-257)
 
-- **Run counts.** `addRunCounts` is a plain add. Counting before the flip can count twice; counting
-  after it can lose a count.
 - **State writes.** A re-run after step 1 runs the body against the new state and applies its state
   writes again. So does a retry when a later document's side effects failed. A mapping that skips what
   its state says it has seen then skips the document. Allocations that did commit are safe: a re-run
@@ -194,13 +237,13 @@ separators, charset and decimal mark. A file splits by the rule the mapping test
   one. So the node cap and the codecs' limit of 1,000 issues cannot hide an envelope problem, and
   errors inside documents cannot fail the file.
 - A broken envelope, an unknown partner and missing configuration fail the file, which then has no
-  documents. Any other error fails its document alone (Q-266, open). Positions in a document's
+  documents. Any other error fails its document alone (Q-266). Positions in a document's
   error count from the start of the document.
 - Interchange, group and message control numbers are recorded per sending partner (REQ-ENV-004), and
   repeats inside one file are found per partner too, whichever of its identifiers was used. A group
   or message number is stored with the numbers above it, `<interchange>/<group>/<message>`, because
   senders restart both in every interchange (Q-278, open). The received file owns its numbers, so a
-  re-run, a retry and its other chunks do not count as repeats. Under policy `warn`, also the default,
+  re-run, a retry, a reprocess and its other chunks do not count as repeats. Under policy `warn`, also the default,
   the job's artifact gets one `DUPLICATE_CONTROL_NUMBER` warning event that lists the repeats. Under
   `error`, a repeated interchange or group number fails the file, and a repeated message number fails
   its document.
@@ -258,7 +301,7 @@ job's chunk object. Rules, bundles and partners are indexed once per snapshot ve
 
 `createEnvelopeStep()` follows translate. For each outbound document it takes the first outbound leg by
 `seq` whose filters match (`selectOutboundLeg`). With merge policy `none` it writes one file under
-`t/<tenant>/out/<yyyy>/<mm>/<dd>/<fileArtifactId>`, creates a `file` artifact at `enveloped` and sends
+`t/<tenant>/out/<yyyy>/<mm>/<dd>/<fileArtifactId>` (a retry adds its run id, see "Runs"), creates a `file` artifact at `enveloped` and sends
 its deliver job. The document ends `ok`. Documents of a leg that merges stay `queued` at `translated`
 until WP-306b.
 

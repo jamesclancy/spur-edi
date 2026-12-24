@@ -31,6 +31,7 @@ export {
   type TranslationWin,
 } from './rules/resolve.ts';
 export type { MatchedFilters, RuleFilter, RuleGroup } from './rules/score.ts';
+export * from './runs/index.ts';
 export * from './sniff.ts';
 export * from './trace.ts';
 export { createTranslateStep, type TranslateOptions } from './translate/index.ts';
