@@ -14,6 +14,7 @@ import { completionsAt, hoverAt, type StudioGrammars } from '../../lib/mappings/
 import type { EditorMarker } from '../../lib/mappings/markers';
 import { type ExtraLib, MAPPING_MODEL_PATH } from '../../lib/mappings/types';
 import '../monaco-env';
+import { editorTheme } from '../monaco-theme';
 
 loader.config({ monaco });
 
@@ -170,7 +171,7 @@ export default function MappingEditor(props: MappingEditorProps) {
         language="typescript"
         path={MAPPING_MODEL_PATH}
         value={value}
-        theme={dark ? 'vs-dark' : 'vs'}
+        theme={editorTheme(dark)}
         onChange={(v) => onChange(v ?? '')}
         onMount={(editor) => {
           editorRef.current = editor;

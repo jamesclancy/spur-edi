@@ -22,7 +22,8 @@
       "!packages/test-fixtures/*/*/input.*",
       "!packages/test-fixtures/*/*/expected-*",
       "!docs/benchmarks/codecs.json",
-      "!docs/benchmarks/scripts.json"
+      "!docs/benchmarks/scripts.json",
+      "!apps/web/e2e/a11y-report.json"
     ]
   }
 }

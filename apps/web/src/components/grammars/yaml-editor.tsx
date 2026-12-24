@@ -13,6 +13,7 @@ import { configureMonacoYaml, type JSONSchema } from 'monaco-yaml';
 import { useEffect, useRef } from 'react';
 import type { EditorMarker } from '../../lib/grammars/yaml';
 import '../monaco-env';
+import { editorTheme } from '../monaco-theme';
 
 loader.config({ monaco });
 
@@ -72,7 +73,7 @@ export default function YamlEditor({ value, onChange, readOnly, markers, label }
         language="yaml"
         path={MODEL_URI}
         value={value}
-        theme={dark ? 'vs-dark' : 'vs'}
+        theme={editorTheme(dark)}
         onChange={(v) => onChange(v ?? '')}
         onMount={(editor) => {
           editorRef.current = editor;
