@@ -23,6 +23,7 @@ const FIELD_SAMPLES: Required<Pick<ArtifactFilter, OptionalField>> = {
   filename: 'orders.edi',
   test: true,
   ackState: ['overdue'],
+  includeChunks: true,
 };
 const FIELDS = Object.keys(FIELD_SAMPLES) as (keyof typeof FIELD_SAMPLES)[];
 
@@ -46,6 +47,7 @@ const PAGES: PageRequest[] = [
 const SPECS: StatsSpec[] = [
   { ...WINDOW, bucket: 'hour' },
   { ...WINDOW, bucket: 'day' },
+  { ...WINDOW, bucket: 'day', topPartners: 10 },
 ];
 
 /**
@@ -92,8 +94,8 @@ describe('REQ-SRCH-002 query builder tenant filter', () => {
         }
       }
     }
-    // 1 + 13 + 78 filters x 3 pages, plus 2 stats specs, for two tenants.
-    expect(walked).toBe(2 * (92 * 3 + 2));
+    // 1 + 14 + 91 filters x 3 pages, plus 3 stats specs, for two tenants.
+    expect(walked).toBe(2 * (106 * 3 + 3));
   });
 
   it('REQ-SRCH-002 the filter combinations cover every ArtifactFilter field', () => {
@@ -113,11 +115,51 @@ describe('section 13 ArtifactFilter translation', () => {
   const clauses = (f: Partial<ArtifactFilter>) =>
     builders.buildQuery(TENANT, { ...WINDOW, ...f }).body.query.bool.filter;
 
+  const notChunk = {
+    bool: {
+      must_not: [
+        {
+          bool: {
+            filter: [
+              { term: { kind: 'file' } },
+              { term: { direction: 'in' } },
+              { exists: { field: 'parentIds' } },
+            ],
+          },
+        },
+      ],
+    },
+  };
+
   it('REQ-API-011 the window becomes a createdAt range, inclusive from and exclusive to', () => {
     expect(clauses({})).toEqual([
       { term: { tenantId: TENANT } },
+      notChunk,
       { range: { createdAt: { gte: '2026-11-01T00:00:00.000Z', lt: '2026-12-01T00:00:00.000Z' } } },
     ]);
+  });
+
+  it('CR-033 chunk files are left out unless includeChunks is true', () => {
+    expect(clauses({ includeChunks: false })).toContainEqual(notChunk);
+    expect(clauses({ includeChunks: true })).not.toContainEqual(notChunk);
+    expect(clauses({ includeChunks: true })).toHaveLength(2);
+  });
+
+  it('CR-033 stats add kind by direction, sent files, overdue acks and partner terms', () => {
+    const plain = builders.buildStats(TENANT, { ...WINDOW, bucket: 'day' }).body;
+    const sub = (plain.aggs as { buckets: { aggs: Record<string, unknown> } }).buckets.aggs;
+    expect(Object.keys(sub)).toEqual([
+      'byStatus',
+      'byDirection',
+      'byKind',
+      'filesSent',
+      'ackOverdue',
+    ]);
+    expect(sub.byKind).toMatchObject({ filter: notChunk });
+    expect(plain.aggs).not.toHaveProperty('partnersIn');
+    const top = builders.buildStats(TENANT, { ...WINDOW, bucket: 'day', topPartners: 5 }).body;
+    expect(top.aggs).toHaveProperty('partnersIn.aggs.partners.terms.field', 'fromPartnerId');
+    expect(top.aggs).toHaveProperty('partnersOut.aggs.partners.terms.field', 'toPartnerId');
   });
 
   it.each([
@@ -151,13 +193,13 @@ describe('section 13 ArtifactFilter translation', () => {
     'REQ-API-011 %j becomes one clause',
     (filter, clause) => {
       const all = clauses(filter);
-      expect(all).toHaveLength(3);
+      expect(all).toHaveLength(4);
       expect(all[1]).toEqual(clause);
     },
   );
 
   it('REQ-API-011 empty arrays add no clause', () => {
-    expect(clauses({ stage: [], status: [], ackState: [] })).toHaveLength(2);
+    expect(clauses({ stage: [], status: [], ackState: [] })).toHaveLength(3);
   });
 
   it('section 7 sorts newest first with an id tie-breaker and pages with search_after', () => {

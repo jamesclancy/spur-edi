@@ -54,7 +54,11 @@ describe('section 7 filter normalization', () => {
 
   it('section 7 instants are normalized to UTC', () => {
     const f = normalizeFilter({ from: '2026-11-01T01:00:00+01:00', to: '2026-11-02T00:00:00Z' });
-    expect(f).toEqual({ from: '2026-11-01T00:00:00.000Z', to: '2026-11-02T00:00:00.000Z' });
+    expect(f).toEqual({
+      from: '2026-11-01T00:00:00.000Z',
+      to: '2026-11-02T00:00:00.000Z',
+      includeChunks: false,
+    });
   });
 });
 
@@ -139,8 +143,26 @@ describe('section 7 OpenSearch responses', () => {
                 ],
               },
               byDirection: { buckets: [{ key: 'in', doc_count: 3 }] },
+              byKind: {
+                kinds: {
+                  buckets: [
+                    { key: 'file', directions: { buckets: [{ key: 'in', doc_count: 1 }] } },
+                    { key: 'document', directions: { buckets: [{ key: 'in', doc_count: 1 }] } },
+                  ],
+                },
+              },
+              filesSent: { doc_count: 0 },
+              ackOverdue: { doc_count: 1 },
             },
-            { key: 0, doc_count: 0, byStatus: { buckets: [] }, byDirection: { buckets: [] } },
+            {
+              key: 0,
+              doc_count: 0,
+              byStatus: { buckets: [] },
+              byDirection: { buckets: [] },
+              byKind: { kinds: { buckets: [] } },
+              filesSent: { doc_count: 0 },
+              ackOverdue: { doc_count: 0 },
+            },
           ],
         },
         errorsByCode: { buckets: [{ key: 'PARSE_SYNTAX', doc_count: 1 }] },
@@ -153,10 +175,42 @@ describe('section 7 OpenSearch responses', () => {
           byStatus: { ok: 2, error: 1 },
           byDirection: { in: 3 },
           total: 3,
+          byKindDirection: { 'file:in': 1, 'document:in': 1 },
+          filesSent: 0,
+          ackOverdue: 1,
         },
       ],
       errorsByCode: { PARSE_SYNTAX: 1 },
     });
+  });
+
+  it('CR-033 partner terms of both directions merge into the top N partners', () => {
+    const partners = (rows: [string, number, number][]) => ({
+      partners: {
+        buckets: rows.map(([key, n, e]) => ({ key, doc_count: n, errors: { doc_count: e } })),
+      },
+    });
+    const body = {
+      aggregations: {
+        buckets: { buckets: [] },
+        errorsByCode: { buckets: [] },
+        partnersIn: partners([
+          ['p1', 5, 1],
+          ['p2', 2, 0],
+          ['p3', 3, 0],
+        ]),
+        partnersOut: partners([
+          ['p2', 1, 1],
+          ['p4', 3, 0],
+        ]),
+      },
+    };
+    expect(parseStatsResponse(body, 3).byPartner).toEqual([
+      { partnerId: 'p1', in: 5, out: 0, errors: 1 },
+      { partnerId: 'p2', in: 2, out: 1, errors: 1 },
+      { partnerId: 'p3', in: 3, out: 0, errors: 0 },
+    ]);
+    expect(parseStatsResponse(body)).not.toHaveProperty('byPartner');
   });
 
   it('section 7 unexpected responses fail with INTERNAL', () => {
