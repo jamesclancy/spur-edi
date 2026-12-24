@@ -503,6 +503,35 @@ describe('WP-504 runs', () => {
     expect(one.data.run).toEqual({ status: 'ERROR', trigger: 'MANUAL' });
   });
 
+  it('CR-033 REQ-API-002 AC13 a sparse runs filter still pages to the older match', async () => {
+    // One manual run under 30 newer scheduled ones: the store stops reading before it reaches
+    // the manual run, so the first page is empty and must still give a cursor to go on with.
+    const at = (s: number) => new Date(Date.parse(START) + s * 1000).toISOString();
+    const manual = await tracking.createRun(A, {
+      id: randomUUID(),
+      trigger: 'manual',
+      startedAt: at(0),
+    });
+    for (let i = 1; i <= 30; i++) {
+      await tracking.createRun(A, { id: randomUUID(), trigger: 'schedule', startedAt: at(i * 60) });
+    }
+    const seen: string[] = [];
+    let after: string | null = null;
+    for (let pages = 0; pages < 50; pages++) {
+      const result = await gql(
+        `{ runs(first: 2, filter: { trigger: [MANUAL] }${after ? `, after: "${after}"` : ''}) {
+          edges { node { id } } pageInfo { hasNextPage endCursor } } }`,
+      );
+      expect(result.errors).toBeUndefined();
+      seen.push(...runIds(result));
+      const { hasNextPage, endCursor } = result.data.runs.pageInfo;
+      if (!hasNextPage) break;
+      expect(endCursor).not.toBeNull();
+      after = endCursor;
+    }
+    expect(seen).toEqual([manual.id]);
+  });
+
   it('CR-033 REQ-API-002 a forged runs cursor is BAD_USER_INPUT, not INTERNAL', async () => {
     await seedRuns(A);
     // The keyset cursor is valid; the store cursor inside it is not.

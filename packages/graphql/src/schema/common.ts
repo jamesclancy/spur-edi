@@ -308,13 +308,19 @@ export async function keysetPage<T>(
         ? encodeKeyset(found.endCursor, 0)
         : encodeKeyset(a, s + i + 1),
   }));
+  // A store may stop reading before it fills a page (a sparse filter over a bounded scan) and
+  // hand back fewer items than were skipped, even none. Everything before its cursor has been
+  // read, so the page still ends there and a client can go on from it.
+  const endCursor =
+    edges.at(-1)?.cursor ??
+    (found.endCursor !== null && found.items.length <= s ? encodeKeyset(found.endCursor, 0) : null);
   return {
     edges,
     pageInfo: {
       hasNextPage,
       hasPreviousPage: empty.hasPreviousPage,
       startCursor: edges[0]?.cursor ?? null,
-      endCursor: edges.at(-1)?.cursor ?? null,
+      endCursor,
     },
   };
 }
