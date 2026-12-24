@@ -1,24 +1,29 @@
 // Shared by the run tests: the whole flow on the memory adapters, from an inbound `localdir` channel
 // through the section 10 mapping to outbound folders.
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { MemoryScheduleStore } from '@spur/adapters-local';
 import { registerLocaldirChannel } from '@spur/channels';
 import type {
   Artifact,
   CompiledChannel,
   CompiledConfig,
   Job,
+  JobHandler,
   QueueName,
   Run,
   RunCounts,
+  TrackingStore,
 } from '@spur/ports';
 import { onTestFinished, vi } from 'vitest';
 import {
   createEngineHandlers,
+  createIngestHandler,
   createRunFunctions,
   type EngineDeps,
   type RunFunctions,
+  syncSchedules,
 } from '../../src/index.ts';
 import { OUT_CHANNEL, outLeg } from '../envelope/support.ts';
 import { TENANT, type World } from '../framework/support.ts';
@@ -105,9 +110,15 @@ export async function push(world: FlowWorld, body: string, name = 'orders.edi'):
   return artifact(world, artifactId);
 }
 
+/** The handlers a worker serves: the stages, and polls on the `ingest` queue (WP-309b). */
+export const workerHandlers = (deps: EngineDeps): Record<QueueName, JobHandler> => ({
+  ...createEngineHandlers(deps),
+  ingest: createIngestHandler(deps),
+});
+
 /** Runs every queue until nothing is due. */
 export async function work(world: World, deps: EngineDeps = world.deps): Promise<void> {
-  const handlers = createEngineHandlers(deps);
+  const handlers = workerHandlers(deps);
   while ((await world.adapters.queue.pump(handlers)) > 0);
 }
 
@@ -139,4 +150,80 @@ export async function filesIn(folder: string): Promise<Record<string, string>> {
   const names = (await readdir(folder)).sort();
   const contents = await Promise.all(names.map((n) => readFile(join(folder, n), 'utf8')));
   return Object.fromEntries(names.map((n, i) => [n, contents[i] ?? '']));
+}
+
+export interface ScheduledWorld extends FlowWorld {
+  schedules: MemoryScheduleStore;
+  /** The inbound channel as last published. */
+  channel: CompiledChannel;
+  /** Writes a file into the inbound folder, old enough to be picked up by the next poll. */
+  drop(name: string, body: string): Promise<void>;
+  /** Publishes the inbound channel with these changes and syncs the schedules. */
+  setChannel(over: Partial<CompiledChannel> | null): Promise<void>;
+}
+
+/** Settings of the polled inbound channel: no minimum age, files deleted after the store commits. */
+export const POLL_SETTINGS = { minAgeSeconds: 0, postAction: 'delete' } as const;
+
+/** A flow world whose inbound `localdir` channel is polled every five minutes. */
+export async function scheduledWorld(
+  setup: FlowSetup & { tracking?: (clock: World['adapters']['clock']) => TrackingStore } = {},
+): Promise<ScheduledWorld> {
+  const { tracking, ...rest } = setup;
+  const world = await flowWorld(rest);
+  if (tracking !== undefined) world.adapters.tracking = tracking(world.adapters.clock);
+  const schedules = new MemoryScheduleStore();
+  const scheduled: ScheduledWorld = {
+    ...world,
+    runs: createRunFunctions(world.deps),
+    schedules,
+    channel: {
+      id: CHANNEL,
+      code: 'in-c1',
+      name: CHANNEL,
+      direction: 'in',
+      type: 'localdir',
+      settings: { folder: world.folders.in, ...POLL_SETTINGS },
+      scheduleCron: '*/5 * * * *',
+      timezone: 'UTC',
+      archive: false,
+    },
+    async drop(name, body) {
+      const path = join(world.folders.in, name);
+      await writeFile(path, body);
+      const old = new Date(world.adapters.clock.now().getTime() - 3_600_000);
+      await utimes(path, old, old);
+    },
+    async setChannel(over) {
+      const config = await world.adapters.configSnapshots.current(TENANT);
+      const others = config.channels.filter((c) => c.id !== CHANNEL);
+      if (over !== null) scheduled.channel = { ...scheduled.channel, ...over };
+      await world.adapters.configSnapshots.publish(TENANT, {
+        ...config,
+        version: config.version + 1,
+        channels: over === null ? others : [scheduled.channel, ...others],
+      });
+      const { tracking: store } = world.adapters;
+      await syncSchedules(
+        { schedules, tracking: store, log: world.deps.log },
+        TENANT,
+        await world.adapters.configSnapshots.current(TENANT),
+      );
+    },
+  };
+  await scheduled.setChannel({});
+  return scheduled;
+}
+
+/** Sends what the channel's schedule sends at one tick, as EventBridge Scheduler or node-cron does. */
+export async function tick(world: ScheduledWorld): Promise<void> {
+  const [entry] = world.schedules.list();
+  if (entry === undefined) throw new Error('no schedule');
+  await world.adapters.queue.send('ingest', [entry.target]);
+}
+
+/** The runs that the jobs sent so far name, without the schedule's own placeholder run. */
+export function runIdsOf(world: ScheduledWorld): string[] {
+  const placeholder = world.schedules.list()[0]?.target.runId;
+  return [...new Set(world.jobs.map(({ job }) => job.runId))].filter((id) => id !== placeholder);
 }
