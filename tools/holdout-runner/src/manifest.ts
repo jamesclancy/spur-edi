@@ -1,118 +1,54 @@
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
-import { basename, isAbsolute, join, resolve, sep } from 'node:path';
+import { isAbsolute, join, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { parseIgnore } from './compare/ignore.ts';
 import { UsageError } from './errors.ts';
+import { CAPTURE_IN_TEXT, type Manifest2, manifest2Schema } from './format2.ts';
 import { isInside } from './paths.ts';
+import {
+  ACK_STATES,
+  artifactEntry,
+  count,
+  errorEntry,
+  extraOutboundSchema,
+  head,
+  inboundSchema,
+  matchSchema,
+  NAME,
+  outboundEntry,
+  SETS,
+  type SetId,
+} from './schema.ts';
 
-/** The holdout sets and their phases (specs/holdout-format.md). */
-export const SETS = ['A', 'B', 'C', 'D'] as const;
-export type SetId = (typeof SETS)[number];
-
+export type { Manifest2 } from './format2.ts';
+export { isPlainFileName, type Match, matchSchema, SETS, type SetId } from './schema.ts';
 export { UsageError };
 
-const NAME = /^[a-z0-9-]+$/;
-
-/** A path relative to the scenario folder; that it stays inside is checked on load. */
-const relPath = z.string().min(1);
-const glob = z.string().min(1);
-
-/**
- * A remote file name dropped into a twin folder: a plain name, never a path. No `/`, `\\` or NUL,
- * not `.` or `..`, and no leading `.`, which the channel watcher treats as a temp name.
- */
-export function isPlainFileName(name: string): boolean {
-  return name.length > 0 && !/[/\\\0]/.test(name) && !name.startsWith('.');
-}
-const remoteName = z.string().refine(isPlainFileName, 'A plain file name');
-
-/** Artifact match fields (format "expect.artifacts"; `channel` as the acks example uses it). */
-export const matchSchema = z.strictObject({
-  kind: z.enum(['file', 'document']).optional(),
-  direction: z.enum(['in', 'out']).optional(),
-  filename: z.string().optional(),
-  messageType: z.string().optional(),
-  businessRef: z.string().optional(),
-  controlRef: z.string().optional(),
-  channel: z.string().optional(),
-});
-export type Match = z.infer<typeof matchSchema>;
-
-const count = z.number().int().min(0).optional();
-
-const STATUSES = ['queued', 'processing', 'ok', 'error', 'discarded', 'superseded'] as const;
-const STAGES = ['received', 'parsed', 'translated', 'enveloped', 'sent'] as const;
-const ACK_STATES = ['expected', 'accepted', 'partial', 'rejected', 'overdue'] as const;
-
 /** `scenario.json`, format 1 (specs/holdout-format.md "Manifest"). Unknown fields are rejected. */
-export const manifestSchema = z.strictObject({
+export const manifest1Schema = z.strictObject({
   format: z.literal(1),
-  set: z.enum(SETS),
-  tags: z.tuple([z.enum(['critical', 'standard'])]),
-  description: z
-    .string()
-    .min(1)
-    .refine((d) => !/[\r\n]/.test(d), 'One line'),
-  bundle: relPath,
-  secrets: z.record(z.string(), z.record(z.string(), z.string())).optional(),
-  inbound: z
-    .array(
-      z
-        .strictObject({
-          channel: z.string().min(1),
-          file: relPath,
-          name: remoteName.optional(),
-          afterSeconds: z.number().min(0).default(0),
-        })
-        // The default name is the file's base name, so it must be a plain file name too.
-        .refine((i) => i.name !== undefined || isPlainFileName(basename(i.file)), {
-          message: 'A plain file name',
-          path: ['name'],
-        }),
-    )
-    .min(1),
+  ...head,
+  inbound: inboundSchema,
   expect: z
     .strictObject({
-      outbound: z
-        .array(
-          z.strictObject({
-            channel: z.string().min(1),
-            name: glob,
-            file: relPath,
-            compare: z.enum(['byte', 'semantic']),
-            ignore: z.array(z.string().min(1)).optional(),
-          }),
-        )
-        .optional(),
-      extraOutbound: z.array(z.strictObject({ channel: z.string().min(1), name: glob })).optional(),
-      artifacts: z
-        .array(
-          z.strictObject({
-            match: matchSchema,
-            count,
-            status: z.enum(STATUSES).optional(),
-            stage: z.enum(STAGES).optional(),
-          }),
-        )
-        .optional(),
+      outbound: z.array(z.strictObject(outboundEntry)).optional(),
+      extraOutbound: extraOutboundSchema.optional(),
+      artifacts: z.array(z.strictObject(artifactEntry)).optional(),
       acks: z
         .array(z.strictObject({ match: matchSchema, count, ackState: z.enum(ACK_STATES) }))
         .optional(),
-      errors: z
-        .array(
-          z.strictObject({
-            match: matchSchema,
-            count,
-            code: z.string().regex(/^[A-Z][A-Z0-9_]*$/),
-            tenantCode: z.string().optional(),
-          }),
-        )
-        .optional(),
+      errors: z.array(z.strictObject(errorEntry)).optional(),
     })
     .default({}),
-  timeBudgetSeconds: z.number().positive(),
 });
-export type Manifest = z.infer<typeof manifestSchema>;
+export type Manifest1 = z.infer<typeof manifest1Schema>;
+
+/**
+ * `scenario.json` in format 1 or 2 (CR-037 section 1). Format 1 keeps its meaning and its strict
+ * fields, so a format 1 manifest with a format 2 field is rejected as an unknown field.
+ */
+export const manifestSchema = z.discriminatedUnion('format', [manifest1Schema, manifest2Schema]);
+export type Manifest = Manifest1 | Manifest2;
 
 /** A loaded scenario: manifest plus the absolute paths it names, all inside its folder. */
 export interface Scenario {
@@ -148,11 +84,68 @@ async function checkReal(folder: string, full: string, scenario: string): Promis
 
 /** Every path the manifest names, as given. */
 function manifestPaths(m: Manifest): string[] {
-  return [
+  const paths = [
     m.bundle,
-    ...m.inbound.map((i) => i.file),
+    ...(m.inbound ?? []).map((i) => i.file),
     ...(m.expect.outbound ?? []).map((o) => o.file),
   ];
+  if (m.format === 2) {
+    for (const step of m.steps ?? []) {
+      if (step.do === 'drop') paths.push(step.file);
+      if (step.do === 'wait') paths.push(...(step.until.outbound ?? []).map((o) => o.file));
+      if (step.do === 'wait')
+        paths.push(...(step.until.archives ?? []).flatMap((a) => a.file ?? []));
+    }
+    paths.push(...(m.expect.archives ?? []).flatMap((a) => a.file ?? []));
+    for (const binding of Object.values(m.channels ?? {}))
+      paths.push(...(binding.prepare?.files ?? []).map((f) => f.file));
+  }
+  return paths;
+}
+
+/**
+ * Every `ignore` entry of the manifest, and every capture field address (CR-037 section 7), in
+ * the ignore syntax. Format 2 entries may end in `?` (CR-037 section 14).
+ */
+function addresses(m: Manifest): string[] {
+  const entries = (m.expect.outbound ?? []).flatMap((o) => o.ignore ?? []);
+  if (m.format === 1) return entries;
+  for (const step of m.steps ?? []) {
+    if (step.do === 'wait')
+      entries.push(...(step.until.outbound ?? []).flatMap((o) => o.ignore ?? []));
+    if (step.do === 'capture' && 'outbound' in step.from) entries.push(step.from.field);
+  }
+  return entries.map((e) => e.replace(/\?$/, ''));
+}
+
+/**
+ * A drop step with `substitute: true` may use only captures defined by earlier steps, and only
+ * well-formed capture tokens (CR-037 section 7). A template that is not UTF-8 fails when run.
+ */
+async function checkTemplates(m: Manifest2, folder: string, name: string): Promise<void> {
+  const known = new Set<string>();
+  for (const [i, step] of (m.steps ?? []).entries()) {
+    if (step.do === 'capture') known.add(step.name);
+    if (step.do !== 'drop' || step.substitute !== true) continue;
+    const text = (await readFile(insideFolder(folder, step.file, name))).toString('utf8');
+    for (const [, capture = ''] of text.matchAll(CAPTURE_IN_TEXT)) {
+      const rule = !NAME.test(capture)
+        ? 'unknown token'
+        : known.has(capture)
+          ? undefined
+          : 'capture used before it is defined';
+      if (rule !== undefined)
+        throw new UsageError(`Scenario ${name}: invalid manifest (steps.${i}.file: ${rule})`);
+    }
+  }
+}
+
+/** One schema issue as `path`, `path: unknown field x` or `path: <rule>`; never a value. */
+function describeIssue(i: z.core.$ZodIssue): string {
+  const path = i.path.join('.') || '(root)';
+  if (i.code === 'unrecognized_keys') return `${path}: unknown field ${i.keys.join(', ')}`;
+  if (i.code === 'custom' && i.params?.named === true) return `${path}: ${i.message}`;
+  return path;
 }
 
 /** Reads and validates one scenario folder. Errors name the scenario and field, never values. */
@@ -171,10 +164,7 @@ export async function loadScenario(folder: string, set: SetId): Promise<Scenario
   }
   const parsed = manifestSchema.safeParse(json);
   if (!parsed.success) {
-    const fields = parsed.error.issues.map((i) => {
-      const path = i.path.join('.') || '(root)';
-      return i.code === 'unrecognized_keys' ? `${path}: unknown field ${i.keys.join(', ')}` : path;
-    });
+    const fields = parsed.error.issues.map(describeIssue);
     throw new UsageError(`Scenario ${name}: invalid manifest (${fields.join('; ')})`);
   }
   const manifest = parsed.data;
@@ -184,13 +174,14 @@ export async function loadScenario(folder: string, set: SetId): Promise<Scenario
   for (const rel of manifestPaths(manifest)) {
     await checkReal(folder, insideFolder(folder, rel, name), name);
   }
-  for (const entry of (manifest.expect.outbound ?? []).flatMap((o) => o.ignore ?? [])) {
+  for (const entry of addresses(manifest)) {
     try {
       parseIgnore(entry);
     } catch (error) {
       throw new UsageError(`Scenario ${name}: ${(error as Error).message}`);
     }
   }
+  if (manifest.format === 2) await checkTemplates(manifest, folder, name);
   return { name, set, critical: manifest.tags[0] === 'critical', folder, manifest };
 }
 

@@ -4,6 +4,7 @@
 
 import { interchanges, parseEdi } from './compare/edi.ts';
 import { compareFiles } from './compare/index.ts';
+import { CAPTURE_TOKEN } from './format2.ts';
 import type { Manifest, Match } from './manifest.ts';
 import type { ArtifactView, OutboundFile } from './target.ts';
 
@@ -34,10 +35,17 @@ export function matches(artifact: ArtifactView, match: Match): boolean {
   return MATCH_KEYS.every((k) => match[k] === undefined || artifact[k] === match[k]);
 }
 
-/** `kind=file direction=in filename=x`, for symptoms. */
+/**
+ * `kind=file direction=in filename=x`, for symptoms. A field given by a capture shows as
+ * `(captured)`, never its value (CR-037 section 7).
+ */
 export function describeMatch(match: Match): string {
   const parts = MATCH_KEYS.filter((k) => match[k] !== undefined).map((k) =>
-    HIDDEN.has(k) ? `${k}=(given)` : `${k}=${match[k]}`,
+    CAPTURE_TOKEN.test(match[k] as string)
+      ? `${k}=(captured)`
+      : HIDDEN.has(k)
+        ? `${k}=(given)`
+        : `${k}=${match[k]}`,
   );
   return parts.length === 0 ? '(any)' : parts.join(' ');
 }
@@ -49,11 +57,26 @@ function countSymptom(what: string, count: number | undefined, got: number): str
   return `${what}: expected ${want}, got ${got}`;
 }
 
-/** Unmet artifact, acknowledgement and error expectations (AC5). */
-export function artifactSymptoms(manifest: Manifest, artifacts: ArtifactView[]): string[] {
+/** Resolves the capture tokens of a match (format 2); the identity for format 1. */
+export type Resolve = (match: Match) => Match;
+const asGiven: Resolve = (match) => match;
+
+/**
+ * Unmet artifact, acknowledgement and error expectations (AC5). `resolve` replaces capture tokens
+ * in match fields by their values; symptoms describe the match as given.
+ */
+export function artifactSymptoms(
+  manifest: Pick<Manifest, 'expect'>,
+  artifacts: ArtifactView[],
+  resolve: Resolve = asGiven,
+): string[] {
   const out: string[] = [];
+  const matching = (match: Match) => {
+    const resolved = resolve(match);
+    return artifacts.filter((a) => matches(a, resolved));
+  };
   for (const e of manifest.expect.artifacts ?? []) {
-    const found = artifacts.filter((a) => matches(a, e.match));
+    const found = matching(e.match);
     const what = `artifact ${describeMatch(e.match)}`;
     const counted = countSymptom(what, e.count, found.length);
     if (counted !== undefined) {
@@ -73,7 +96,7 @@ export function artifactSymptoms(manifest: Manifest, artifacts: ArtifactView[]):
     }
   }
   for (const e of manifest.expect.acks ?? []) {
-    const found = artifacts.filter((a) => matches(a, e.match));
+    const found = matching(e.match);
     const what = `acknowledgement of artifact ${describeMatch(e.match)}`;
     const counted = countSymptom(what, e.count, found.length);
     if (counted !== undefined) {
@@ -84,11 +107,9 @@ export function artifactSymptoms(manifest: Manifest, artifacts: ArtifactView[]):
     if (wrong !== undefined) out.push(`${what} expected ${e.ackState}, got ${wrong.ackState}`);
   }
   for (const e of manifest.expect.errors ?? []) {
-    const found = artifacts.filter(
+    const found = matching(e.match).filter(
       (a) =>
-        matches(a, e.match) &&
-        a.errorCode === e.code &&
-        (e.tenantCode === undefined || a.tenantCode === e.tenantCode),
+        a.errorCode === e.code && (e.tenantCode === undefined || a.tenantCode === e.tenantCode),
     );
     const counted = countSymptom(
       `error ${e.code} on artifact ${describeMatch(e.match)}`,
@@ -114,7 +135,7 @@ export interface OutboundMatch {
  * which compares equal (format "Outbound checks" 1).
  */
 export function outboundSymptoms(
-  manifest: Manifest,
+  manifest: Pick<Manifest, 'expect'>,
   outbound: Outbound,
   expected: readonly Uint8Array[],
 ): OutboundMatch {
@@ -157,7 +178,7 @@ export function outboundSymptoms(
  * numbers.
  */
 export function finalOutboundSymptoms(
-  manifest: Manifest,
+  manifest: Pick<Manifest, 'expect'>,
   outbound: Outbound,
   used: Map<string, Set<string>>,
 ): string[] {

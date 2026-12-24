@@ -10,8 +10,10 @@ import {
   outboundSymptoms,
 } from './checks.ts';
 import { UsageError } from './errors.ts';
+import { FEATURES, type Feature, unsupported } from './features.ts';
 import { insideFolder, type Scenario, type SetId } from './manifest.ts';
-import { type ArtifactView, type Session, SetupError, type Target } from './target.ts';
+import { resolver, runSteps, safe } from './steps.ts';
+import type { ArtifactView, Session, Target } from './target.ts';
 
 export interface ScenarioResult {
   name: string;
@@ -22,6 +24,8 @@ export interface ScenarioResult {
   passed: boolean;
   /** Why it failed: scenario-level symptoms only (section 17 reporting rule). */
   symptoms: string[];
+  /** The number of the step that failed, when one did (format 2, CR-037 section 15). */
+  step?: number;
 }
 
 export interface RunOptions {
@@ -29,6 +33,10 @@ export interface RunOptions {
   pollMs?: number;
   /** Default the system clock. */
   clock?: Clock;
+  /** How the runner waits between polls, steps and the settle period; default real time. */
+  sleep?: (ms: number) => Promise<void>;
+  /** The feature gate; default this build's table (features.ts). */
+  features?: Readonly<Record<Feature, boolean>>;
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, ms)));
@@ -46,16 +54,15 @@ const sleepUnless = (ms: number, stop: AbortSignal) =>
     stop.addEventListener('abort', done);
   });
 
-/** A safe description of a failure: SetupError messages only, never another error's text. */
-const safe = (error: unknown): string =>
-  error instanceof SetupError ? error.message : 'unexpected error (see the stack logs)';
-
 /** Every channel code a manifest names. */
 function channelsOf(scenario: Scenario): string[] {
   const m = scenario.manifest;
   return [
     ...new Set([
-      ...m.inbound.map((i) => i.channel),
+      ...(m.inbound ?? []).map((i) => i.channel),
+      ...(m.format === 2
+        ? (m.steps ?? []).flatMap((s) => (s.do === 'drop' ? [s.channel] : []))
+        : []),
       ...(m.expect.outbound ?? []).map((o) => o.channel),
       ...(m.expect.extraOutbound ?? []).map((o) => o.channel),
       ...Object.keys(m.secrets ?? {}),
@@ -85,14 +92,16 @@ export async function runScenario(
   const clock = options.clock ?? new SystemClock();
   const now = () => clock.now().getTime();
   const pollMs = options.pollMs ?? 500;
+  const pause = options.sleep ?? sleep;
   const m = scenario.manifest;
-  const result = (symptoms: string[]): ScenarioResult => ({
+  const result = (symptoms: string[], step?: number): ScenarioResult => ({
     name: scenario.name,
     description: m.description,
     set: scenario.set,
     critical: scenario.critical,
     passed: symptoms.length === 0,
     symptoms,
+    ...(step === undefined ? {} : { step }),
   });
   const file = (rel: string) => readFile(insideFolder(scenario.folder, rel, scenario.name));
   let expected: Buffer[];
@@ -102,6 +111,15 @@ export async function runScenario(
     if (error instanceof UsageError) throw error;
     throw new UsageError(`Scenario ${scenario.name}: an expected outbound file cannot be read`);
   }
+  // CR-037 principles: a feature this build lacks fails the scenario, before any tenant exists.
+  const missing = unsupported(m, options.features ?? FEATURES);
+  if (missing.length > 0) {
+    return result(missing.map((f) => `setup failed: ${f} is not supported by this runner yet`));
+  }
+  const steps = m.format === 2 ? m.steps : undefined;
+  const settleMs = (m.format === 2 ? (m.settleSeconds ?? 0) : 0) * 1000;
+  const captures = new Map<string, string>();
+  const resolve = resolver(captures);
 
   let session: Session;
   try {
@@ -114,43 +132,87 @@ export async function runScenario(
   } catch (error) {
     return result([`setup failed: ${safe(error)}`]);
   }
+  /** Unmet expectations and the outbound match, read once. */
+  const evaluate = async () => {
+    const seen = await observe(session);
+    const matched = outboundSymptoms(m, seen.outbound, expected);
+    const unmet = [...matched.symptoms, ...artifactSymptoms(m, seen.artifacts, resolve)];
+    return { ...seen, matched, unmet };
+  };
   // Ends the session for the drops: none after it, and no wait for a later drop's delay.
   const stop = new AbortController();
   try {
     const start = now();
-    const firstDrop = start + (m.inbound[0]?.afterSeconds ?? 0) * 1000;
-    const deadline = firstDrop + m.timeBudgetSeconds * 1000;
+    let deadline = start + m.timeBudgetSeconds * 1000;
     let dropFailure: string | undefined;
     let dropped = false;
-    const drops = (async () => {
-      for (const item of m.inbound) {
-        await sleepUnless(start + item.afterSeconds * 1000 - now(), stop.signal);
-        // No drop into a session that has ended.
-        if (stop.signal.aborted) return;
-        await session.drop(item.channel, item.name ?? basename(item.file), await file(item.file));
+    let drops: Promise<void> = Promise.resolve();
+    if (steps !== undefined) {
+      // CR-037 section 3: the budget runs from the start of the first step.
+      const failed = await runSteps(
+        { session, file, now, sleep: pause, pollMs, deadline, captures },
+        steps,
+      );
+      if (failed !== undefined) {
+        // Expectations are still read once, so the report lists what did not hold.
+        let unmet: string[] = [];
+        try {
+          unmet = (await evaluate()).unmet;
+        } catch (error) {
+          unmet = [`reading the stack failed: ${safe(error)}`];
+        }
+        return result([failed.symptom, ...unmet], failed.step);
       }
       dropped = true;
-    })().catch((error: unknown) => {
-      dropFailure = `dropping an inbound file failed: ${safe(error)}`;
-    });
+    } else {
+      const inbound = m.inbound ?? [];
+      deadline = start + (inbound[0]?.afterSeconds ?? 0) * 1000 + m.timeBudgetSeconds * 1000;
+      drops = (async () => {
+        for (const item of inbound) {
+          await sleepUnless(start + item.afterSeconds * 1000 - now(), stop.signal);
+          // No drop into a session that has ended.
+          if (stop.signal.aborted) return;
+          await session.drop(item.channel, item.name ?? basename(item.file), await file(item.file));
+        }
+        dropped = true;
+      })().catch((error: unknown) => {
+        dropFailure = `dropping an inbound file failed: ${safe(error)}`;
+      });
+    }
 
     let unmet: string[] = [];
     for (;;) {
       if (dropFailure !== undefined) return result([dropFailure]);
-      let seen: Awaited<ReturnType<typeof observe>>;
+      let seen: Awaited<ReturnType<typeof evaluate>>;
       try {
-        seen = await observe(session);
+        seen = await evaluate();
       } catch (error) {
         return result([`reading the stack failed: ${safe(error)}`]);
       }
-      const { outbound, artifacts } = seen;
-      const matched = outboundSymptoms(m, outbound, expected);
-      unmet = [...matched.symptoms, ...artifactSymptoms(m, artifacts)];
-      if (dropped && unmet.length === 0 && !busy(artifacts)) {
-        return result(finalOutboundSymptoms(m, outbound, matched.used));
+      unmet = seen.unmet;
+      if (dropped && unmet.length === 0 && !busy(seen.artifacts)) {
+        const final = finalOutboundSymptoms(m, seen.outbound, seen.matched.used);
+        if (final.length > 0 || settleMs === 0) return result(final);
+        // CR-037 section 3: wait, then every expectation must still hold.
+        await pause(settleMs);
+        let settled: Awaited<ReturnType<typeof evaluate>>;
+        try {
+          settled = await evaluate();
+        } catch (error) {
+          return result([`reading the stack failed: ${safe(error)}`]);
+        }
+        const after = [
+          ...settled.unmet,
+          ...finalOutboundSymptoms(m, settled.outbound, settled.matched.used),
+        ];
+        if (after.length > 0) {
+          return result(after.map((s) => `${s} after settling ${settleMs / 1000} s`));
+        }
+        if (!busy(settled.artifacts)) return result([]);
+        // New work arrived during the settle period: poll until idle again, within the budget.
       }
       if (now() >= deadline) break;
-      await sleep(Math.min(pollMs, deadline - now()));
+      await pause(Math.min(pollMs, deadline - now()));
     }
     const allDropped = dropped;
     // The budget has passed: drops still waiting for their delay are skipped, not awaited.

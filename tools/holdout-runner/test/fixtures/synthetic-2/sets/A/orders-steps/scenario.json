@@ -1,0 +1,44 @@
+{
+  "format": 2,
+  "set": "A",
+  "tags": ["critical"],
+  "description": "Synthetic format 2: a second order waits for the first one's JSON and carries its order number.",
+  "bundle": "bundle.zip",
+  "steps": [
+    { "do": "drop", "channel": "demo-in", "file": "inbound/orders.edi", "name": "po-1.edi" },
+    {
+      "do": "wait",
+      "until": {
+        "outbound": [
+          {
+            "channel": "demo-out",
+            "name": "*",
+            "file": "expected/order.json",
+            "compare": "semantic"
+          }
+        ]
+      }
+    },
+    {
+      "do": "capture",
+      "name": "order-number",
+      "from": { "outbound": { "channel": "demo-out", "name": "*" }, "field": "header:orderNumber" }
+    },
+    {
+      "do": "drop",
+      "channel": "demo-in",
+      "file": "templates/orders-b.edi",
+      "name": "po-2.edi",
+      "substitute": true
+    }
+  ],
+  "expect": {
+    "outbound": [
+      { "channel": "demo-out", "name": "*", "file": "expected/order.json", "compare": "semantic" },
+      { "channel": "demo-out", "name": "*", "file": "expected/order-b.json", "compare": "semantic" }
+    ],
+    "artifacts": [{ "match": { "kind": "file", "direction": "in" }, "count": 2, "status": "ok" }]
+  },
+  "settleSeconds": 1,
+  "timeBudgetSeconds": 30
+}

@@ -18,7 +18,7 @@ describe('manifest loading (format "Manifest")', () => {
       ['A', 'orders-standard', false],
       ['B', 'set-b', true],
     ]);
-    expect(all[0]?.manifest.inbound[0]?.afterSeconds).toBe(0);
+    expect(all[0]?.manifest.inbound?.[0]?.afterSeconds).toBe(0);
     expect((await loadScenarios(root, 'B')).map((s) => s.name)).toEqual(['set-b']);
     await expect(loadScenarios(root, 'C')).rejects.toThrow('No scenarios in set C');
     await expect(loadScenarios(await tempRoot())).rejects.toThrow('No scenarios under sets/');
@@ -84,14 +84,14 @@ describe('manifest loading (format "Manifest")', () => {
     await writeScenario(ok, 'plain', {
       inbound: [{ channel: 'in', file: 'inbound/orders.edi', name: 'PO 1..2.edi' }],
     });
-    expect((await loadScenarios(ok))[0]?.manifest.inbound[0]?.name).toBe('PO 1..2.edi');
+    expect((await loadScenarios(ok))[0]?.manifest.inbound?.[0]?.name).toBe('PO 1..2.edi');
   });
 
   it('format invalid scenarios are rejected naming the scenario and field only', async () => {
     const cases: [Record<string, unknown>, string][] = [
       [{ set: 'B' }, 'set does not match its folder'],
       [{ tags: ['critical', 'standard'] }, 'invalid manifest (tags)'],
-      [{ format: 2 }, 'invalid manifest (format)'],
+      [{ format: 3 }, 'invalid manifest (format)'],
       [{ inbound: [] }, 'invalid manifest (inbound)'],
       [{ bundle: 'missing.zip' }, 'a file the manifest names is missing'],
       [
