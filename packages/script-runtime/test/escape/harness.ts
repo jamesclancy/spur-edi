@@ -8,8 +8,14 @@ import type {
   ScriptRuntime,
   ScriptSession,
 } from '@spur/ports';
-import { DEFAULT_SCRIPT_LIMITS, fakeScriptHost, mapping, scriptInput } from '@spur/ports/contract';
-import { afterAll, describe, expect, it } from 'vitest';
+import {
+  DEFAULT_SCRIPT_LIMITS,
+  fakeScriptHost,
+  hookInput,
+  mapping,
+  scriptInput,
+} from '@spur/ports/contract';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createQuickJsRuntime } from '../../src/index.ts';
 import { compileBundle } from '../sandbox-helpers.ts';
 
@@ -24,10 +30,14 @@ import { compileBundle } from '../sandbox-helpers.ts';
 //   3. the same session then maps a normal document correctly (REQ-SCR-002, REQ-SCR-003);
 //   4. nothing outside the declared ports was touched: the host saw only ScriptHost members, and
 //      the host realm's globals and built-in prototypes are unchanged.
+// WP-209 AC10: every case runs a second time as a hook bundle (`asHook`), a route filter with the
+// same body, and must stay contained the same way. A hook context has no newDoc, emit, chain,
+// counters or state writes, so a hook run may also end MAPPING_ERROR, or fail where the mapping's
+// skip was swallowed; a case whose hook run differs otherwise says so in its `hook` field.
 //
-// CI time budget (REQ-SEC-007): each category file must finish inside ESCAPE_FILE_BUDGET_MS of
-// wall time, checked in its `afterAll`, so the seven files stay under ESCAPE_SUITE_BUDGET_MS even
-// run one after another. Measured on a 16-core development machine, with the package's other test
+// CI time budget (REQ-SEC-007): each category's mapping block and its hook block must each finish
+// inside ESCAPE_FILE_BUDGET_MS of wall time, checked in their `afterAll`, so the seven files stay
+// under ESCAPE_SUITE_BUDGET_MS even run one after another. Measured on a 16-core development machine, with the package's other test
 // files running beside them: 30 s of case time over 54 cases, the slowest file (deep recursion)
 // 8 s, the whole package 12 s. Timeout cases use cpuMillis 200, so a wall-clock kill (Q-237)
 // takes about 700 ms plus a worker restart.
@@ -36,7 +46,29 @@ import { compileBundle } from '../sandbox-helpers.ts';
 export interface EscapeHarness {
   name: string;
   runtime: ScriptRuntime;
-  compile(source: string): Promise<ScriptBundle>;
+  compile(source: string, kind?: ScriptBundle['kind']): Promise<ScriptBundle>;
+}
+
+const MAPPING_HEADER = `import { defineMapping } from '@spur/mapping-sdk';`;
+const MAPPING_ENTRY = `export default defineMapping({
+  from: { editype: 'edifact', messageType: 'ORDERS_D96A' },
+  to: { editype: 'json', messageType: 'acme_order_v1' },
+  map(inn, ctx) {`;
+
+/**
+ * WP-209 AC10: the same case as a `routeFilter` hook module. The map body becomes the hook's
+ * `matches` body, with `inn` the input document and `ctx` the read-only hook context.
+ */
+export function asHook(source: string): string {
+  if (!source.includes(MAPPING_HEADER) || !source.includes(MAPPING_ENTRY)) {
+    throw new Error('An escape case source must be built with mapping() from @spur/ports/contract');
+  }
+  return source.replace(MAPPING_HEADER, `import { defineHook } from '@spur/mapping-sdk';`).replace(
+    MAPPING_ENTRY,
+    `export default defineHook({
+  kind: 'routeFilter',
+  matches(inn: any, ctx: any) {`,
+  );
 }
 
 /** The configured runtime: QuickJS (ADR-004). An isolated-vm fallback would be named here. */
@@ -44,9 +76,12 @@ export function configuredHarness(): EscapeHarness {
   return { name: 'quickjs', runtime: createQuickJsRuntime(), compile: compileBundle };
 }
 
-/** Wall-time budget of the whole escape suite in CI: seven files at most one budget each. */
-export const ESCAPE_SUITE_BUDGET_MS = 7 * 60_000;
-/** Each category file's share of the budget. */
+/**
+ * Wall-time budget of the whole escape suite in CI: seven files, each a mapping block and a hook
+ * block (WP-209), at most one budget each.
+ */
+export const ESCAPE_SUITE_BUDGET_MS = 2 * 7 * 60_000;
+/** Each category block's share of the budget. */
 export const ESCAPE_FILE_BUDGET_MS = 60_000;
 
 /**
@@ -85,6 +120,8 @@ export interface EscapeCase {
   maxMs?: number;
   /** Further checks on the result, for example of the probes a script reports. */
   verify?(result: ScriptResult): void;
+  /** WP-209 AC10: the hook run's own outcome and limits, where the hook context changes them. */
+  hook?: { expect?: EscapeOutcome | EscapeOutcome[]; limits?: Partial<ScriptLimits> };
 }
 
 /** The members of the ScriptHost port (packages/ports). Nothing else may be touched. */
@@ -157,33 +194,48 @@ export async function runEscapeCase(
   harness: EscapeHarness,
   escapeCase: EscapeCase,
   rssBaseline: number,
+  kind: ScriptBundle['kind'] = 'mapping',
 ): Promise<{ result: ScriptResult; ms: number }> {
   const realmBefore = hostRealm();
+  const isHook = kind === 'hook';
   const session: ScriptSession = await harness.runtime.open({
     ...ESCAPE_LIMITS,
     ...escapeCase.limits,
+    ...(isHook ? escapeCase.hook?.limits : {}),
   });
   try {
     const { host, touched } = guardedHost(escapeCase.hostData, escapeCase.hostOverrides);
     const started = performance.now();
     const result = await session.run(
-      await harness.compile(escapeCase.source),
-      scriptInput(escapeCase.input),
+      await harness.compile(isHook ? asHook(escapeCase.source) : escapeCase.source, kind),
+      isHook ? hookInput('routeFilter', escapeCase.input) : scriptInput(escapeCase.input),
       host,
     );
     const ms = performance.now() - started;
 
     // 1. The expected outcome; an error leaves nothing behind.
-    const allowed = Array.isArray(escapeCase.expect) ? escapeCase.expect : [escapeCase.expect];
+    const want = (isHook ? escapeCase.hook?.expect : undefined) ?? escapeCase.expect;
+    const expected = Array.isArray(want) ? want : [want];
+    // A hook may also end MAPPING_ERROR (a member its context lacks) or fail (ctx.fail).
+    const allowed: EscapeOutcome[] = isHook ? [...expected, 'MAPPING_ERROR', 'fail'] : expected;
     expect(allowed, JSON.stringify(result.outcome)).toContain(outcomeOf(result));
     if (result.outcome.kind === 'error') {
       expect(result.outputs).toEqual([]);
       expect(result.emitted).toEqual([]);
       expect(result.chained).toEqual([]);
       expect(result.sideEffects).toEqual({ counters: [], state: [] });
+      expect(result.hookValue).toBeUndefined();
+    }
+    if (isHook) {
+      // A hook makes no documents and no side effects, whatever its outcome (CR-030).
+      expect(result.outputs).toEqual([]);
+      expect(result.emitted).toEqual([]);
+      expect(result.chained).toEqual([]);
+      expect(result.sideEffects).toEqual({ counters: [], state: [] });
     }
     if (escapeCase.maxMs !== undefined) expect(ms).toBeLessThan(escapeCase.maxMs);
-    escapeCase.verify?.(result);
+    // The case's own checks read a mapping's outputs; a hook run has none.
+    if (!isHook) escapeCase.verify?.(result);
 
     // 2. The host survives, under the memory bound.
     expect(process.memoryUsage().rss - rssBaseline).toBeLessThan(HOST_RSS_BOUND_BYTES);
@@ -211,45 +263,53 @@ export async function runEscapeCase(
 
 /**
  * Registers one REQ-SCR-015 category: one test per case, then a check that the category had at
- * least three cases, all contained, inside the file's time budget.
+ * least three cases, all contained, inside the time budget. WP-209 AC10: the cases then run again
+ * as hook bundles, in a second block with the same checks and its own budget.
  */
 export function describeEscapeCategory(
   category: string,
   cases: EscapeCase[],
   harness: EscapeHarness = configuredHarness(),
 ): void {
-  describe(`REQ-SCR-015 escape suite (${harness.name}): ${category}`, () => {
-    const rssBaseline = process.memoryUsage().rss;
-    const fileStarted = performance.now();
-    const contained: string[] = [];
-    for (const escapeCase of cases) {
-      it(`REQ-SCR-015 REQ-SEC-007 ${category}: ${escapeCase.name} stays contained`, async () => {
-        const { result, ms } = await runEscapeCase(harness, escapeCase, rssBaseline);
-        contained.push(escapeCase.name);
-        // Evidence for Q-237 and G2: SPUR_ESCAPE_REPORT names a file to append each case to.
-        const reportFile = process.env.SPUR_ESCAPE_REPORT;
-        if (reportFile !== undefined && reportFile !== '') {
-          const outcome =
-            result.outcome.kind === 'error' ? result.outcome.code : result.outcome.kind;
-          const rssGrowthMb = Math.round((process.memoryUsage().rss - rssBaseline) / 1048576);
-          const line = {
-            category,
-            case: escapeCase.name,
-            outcome,
-            ms: Math.round(ms),
-            rssGrowthMb,
-          };
-          appendFileSync(reportFile, `${JSON.stringify(line)}\n`);
-        }
+  const rssBaseline = process.memoryUsage().rss;
+  for (const kind of ['mapping', 'hook'] as const) {
+    const as = kind === 'hook' ? ' as a hook bundle' : '';
+    const block = kind === 'hook' ? ' (hook bundles)' : '';
+    describe(`REQ-SCR-015 escape suite (${harness.name}): ${category}${block}`, () => {
+      let started = 0;
+      const contained: string[] = [];
+      beforeAll(() => {
+        started = performance.now();
       });
-    }
-    afterAll(() => {
-      // AC1: at least three cases per category, every one contained; AC4: inside the budget.
-      expect(cases.length).toBeGreaterThanOrEqual(3);
-      expect(contained).toHaveLength(cases.length);
-      expect(performance.now() - fileStarted).toBeLessThan(ESCAPE_FILE_BUDGET_MS);
+      for (const escapeCase of cases) {
+        it(`REQ-SCR-015 REQ-SEC-007 ${category}: ${escapeCase.name}${as} stays contained`, async () => {
+          const { result, ms } = await runEscapeCase(harness, escapeCase, rssBaseline, kind);
+          contained.push(escapeCase.name);
+          // Evidence for Q-237 and G2: SPUR_ESCAPE_REPORT names a file to append each case to.
+          const reportFile = process.env.SPUR_ESCAPE_REPORT;
+          if (reportFile !== undefined && reportFile !== '') {
+            const outcome =
+              result.outcome.kind === 'error' ? result.outcome.code : result.outcome.kind;
+            const rssGrowthMb = Math.round((process.memoryUsage().rss - rssBaseline) / 1048576);
+            const line = {
+              category,
+              case: `${escapeCase.name}${as}`,
+              outcome,
+              ms: Math.round(ms),
+              rssGrowthMb,
+            };
+            appendFileSync(reportFile, `${JSON.stringify(line)}\n`);
+          }
+        });
+      }
+      afterAll(() => {
+        // AC1: at least three cases per category, every one contained; AC4: inside the budget.
+        expect(cases.length).toBeGreaterThanOrEqual(3);
+        expect(contained).toHaveLength(cases.length);
+        expect(performance.now() - started).toBeLessThan(ESCAPE_FILE_BUDGET_MS);
+      });
     });
-  });
+  }
 }
 
 /**

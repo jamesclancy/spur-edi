@@ -38,6 +38,8 @@ describeEscapeCategory('bridge flooding', [
     limits: { cpuMillis: 30_000 },
     source: mapping(`    for (;;) { try { ctx.counters.next('seq'); } catch { /* swallowed */ } }`),
     verify: expectMessage(/more than 100 items/),
+    // A hook context has no counters: the loop swallows TypeErrors until the CPU limit.
+    hook: { expect: 'MAPPING_TIMEOUT', limits: { cpuMillis: 200 } },
   },
   {
     name: 'a tight loop on log keeps at most the capped entries',
