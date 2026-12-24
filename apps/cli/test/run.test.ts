@@ -1,0 +1,182 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DEMO_CODES, DEMO_IDS, DEMO_SAMPLE_ORDERS } from '@spur/db';
+import { demoConfig, demoFolders, demoRouteInput, startLocalWorker } from '@spur/worker/local';
+import { beforeAll, describe, expect, it, onTestFinished } from 'vitest';
+import { main } from '../src/main.ts';
+import type { RunTarget } from '../src/run.ts';
+
+// `spur run` against a local worker on memory adapters with the dev seed's demo route.
+
+const quiet = { info() {}, warn() {}, error() {} };
+let input: Awaited<ReturnType<typeof demoRouteInput>>;
+let root: string;
+
+beforeAll(async () => {
+  root = await mkdtemp(join(tmpdir(), 'spur-cli-run-'));
+  input = await demoRouteInput(root);
+  return () => rm(root, { recursive: true, force: true });
+});
+
+async function demoTarget(): Promise<{ target: RunTarget; closed: () => boolean }> {
+  const folders = demoFolders(await mkdtemp(join(root, 'run-')));
+  const worker = await startLocalWorker(
+    {
+      SPUR_RUNTIME: 'memory',
+      SPUR_BLOB_DIR: join(root, 'blobs'),
+      SPUR_WORKER_TENANTS: DEMO_IDS.tenant,
+      SPUR_QUEUE_POLL_MS: '5',
+    },
+    {
+      log: quiet,
+      metrics: () => {},
+      publishSnapshots: async (adapters) => {
+        const config = demoConfig(
+          { ...input, inboundFolder: folders.inbound, outboundFolder: folders.outbound },
+          adapters.clock,
+        );
+        await adapters.configSnapshots.publish(DEMO_IDS.tenant, config);
+      },
+    },
+  );
+  onTestFinished(() => worker.stop());
+  let closed = false;
+  const { tracking, configSnapshots } = worker.runtime.adapters;
+  return {
+    target: {
+      runs: worker.runs,
+      tracking,
+      configSnapshots,
+      close: async () => {
+        closed = true;
+      },
+    },
+    closed: () => closed,
+  };
+}
+
+async function spur(args: string[], target?: RunTarget) {
+  let out = '';
+  let err = '';
+  const code = await main(args, {
+    stdout: (t) => {
+      out += t;
+    },
+    stderr: (t) => {
+      err += t;
+    },
+    cwd: root,
+    pollMs: 10,
+    connect: async () => {
+      if (target === undefined) throw new Error('no target');
+      return target;
+    },
+  });
+  return { code, out, err };
+}
+
+describe('spur run (WP-310)', () => {
+  it('AC3 section 8 manual: --file submits a file and with --wait prints the final counts and exits 0', async () => {
+    const { target, closed } = await demoTarget();
+    await writeFile(join(root, 'orders.edi'), DEMO_SAMPLE_ORDERS);
+    const result = await spur(
+      ['run', '--file', 'orders.edi', '--channel', DEMO_CODES.in, '--wait'],
+      target,
+    );
+    expect(result.err).toBe('');
+    expect(result.out).toMatch(
+      /^run [0-9a-f-]{36} started\nrun [0-9a-f-]{36} ok: pending 0, ok 4, error 0\n$/,
+    );
+    expect(result.code).toBe(0);
+    expect(closed()).toBe(true);
+  });
+
+  it('AC3 section 8 manual: a file that fails parsing makes it exit 1', async () => {
+    const { target } = await demoTarget();
+    await writeFile(join(root, 'broken.edi'), 'this is not EDIFACT\n');
+    const result = await spur(
+      ['run', '--file', 'broken.edi', '--channel', DEMO_CODES.in, '--tenant', 'acme', '--wait'],
+      target,
+    );
+    expect(result.out).toMatch(/run [0-9a-f-]{36} error: pending 0, ok 0, error 1\n$/);
+    expect(result.code).toBe(1);
+  });
+
+  it('WP-310 without --wait it prints the run id and exits 0 at once', async () => {
+    const { target } = await demoTarget();
+    await writeFile(join(root, 'orders.edi'), DEMO_SAMPLE_ORDERS);
+    const result = await spur(['run', '--file', 'orders.edi', '--channel', DEMO_CODES.in], target);
+    expect(result.out).toMatch(/^run [0-9a-f-]{36} started\n$/);
+    expect(result.code).toBe(0);
+  });
+
+  it('WP-310 a route run that cannot start exits 1 with the reason', async () => {
+    const { target } = await demoTarget();
+    // Polling a route arrives with WP-309b; until then runRoute refuses with CONFIG_INVALID.
+    const result = await spur(['run', DEMO_CODES.route, '--tenant', DEMO_IDS.tenant], target);
+    expect(result.err).toMatch(/did not start: CONFIG_INVALID/);
+    expect(result.code).toBe(1);
+  });
+
+  it('WP-310 unknown codes and files are usage errors, exit 2', async () => {
+    const { target } = await demoTarget();
+    expect((await spur(['run', 'NOPE'], target)).code).toBe(2);
+    const missing = await spur(
+      ['run', '--file', 'missing.edi', '--channel', DEMO_CODES.in],
+      target,
+    );
+    expect(missing).toMatchObject({ code: 2, err: expect.stringContaining('cannot read') });
+    const channel = await spur(['run', '--file', 'orders.edi', '--channel', 'nope'], target);
+    expect(channel).toMatchObject({ code: 2, err: expect.stringContaining('code nope') });
+  });
+
+  it('WP-310 exit 2 for bad arguments, before contacting the stack', async () => {
+    for (const args of [
+      ['run'],
+      ['run', 'A', 'B'],
+      ['run', 'A', '--file', 'x'],
+      ['run', '--file', 'x'],
+      ['run', 'A', '--channel', 'c'],
+      ['run', 'A', '--tenant', 'initech'],
+      ['run', 'A', '--timeout', '0'],
+      ['run', 'A', '--bogus'],
+    ]) {
+      const result = await spur(args);
+      expect(result.code, args.join(' ')).toBe(2);
+      expect(result.err).toContain('Usage: spur run');
+    }
+    expect(await spur(['run', '--help'])).toMatchObject({
+      code: 0,
+      out: expect.stringContaining('--wait'),
+    });
+  });
+
+  it('WP-310 --wait gives up after --timeout and exits 1', async () => {
+    const { target } = await demoTarget();
+    await writeFile(join(root, 'orders.edi'), DEMO_SAMPLE_ORDERS);
+    const slow: RunTarget = {
+      ...target,
+      // A run that never ends.
+      tracking: {
+        ...target.tracking,
+        getRun: async (tenantId, runId) => {
+          const run = await target.tracking.getRun(tenantId, runId);
+          return run === null ? null : { ...run, status: 'running' };
+        },
+      },
+      runs: {
+        ...target.runs,
+        submitInbound: async (...args) => ({
+          ...(await target.runs.submitInbound(...args)),
+          status: 'running',
+        }),
+      },
+    };
+    const result = await spur(
+      ['run', '--file', 'orders.edi', '--channel', DEMO_CODES.in, '--wait', '--timeout', '0.05'],
+      slow,
+    );
+    expect(result).toMatchObject({ code: 1, err: expect.stringContaining('still running') });
+  });
+});

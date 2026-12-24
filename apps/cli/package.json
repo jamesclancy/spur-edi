@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "The `spur` command line: `spur mapping test <dir>` runs a mapping's test cases from a local folder, for CI (WP-205).",
+  "description": "The `spur` command line: `spur mapping test <dir>` runs a mapping's test cases from a local folder, for CI (WP-205); `spur run` starts a manual run on the local stack (WP-310).",
   "bin": {
     "spur": "./src/bin.ts"
   },
@@ -13,14 +13,19 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@spur/adapters-aws": "workspace:*",
+    "@spur/db": "workspace:*",
     "@spur/domain": "workspace:*",
+    "@spur/engine": "workspace:*",
     "@spur/grammar": "workspace:*",
     "@spur/grammar-packs": "workspace:*",
+    "@spur/ports": "workspace:*",
     "@spur/script-runtime": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@spur/tsconfig": "workspace:*",
+    "@spur/worker": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "typescript": "catalog:",
