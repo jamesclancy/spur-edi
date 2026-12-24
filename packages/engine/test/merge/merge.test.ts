@@ -510,15 +510,16 @@ describe('crash and late members', () => {
 
 describe('envelope settings in a merged file (Q-274 points 2 and 3)', () => {
   /** The single file a per-run run of the mapping's `outputs()` is merged into. */
-  async function mergedText(world: World): Promise<string> {
+  async function merged(world: World): Promise<{ text: string; inboundId: string }> {
     const { ids } = await receiveRun(world);
     const { handlers, delivered } = engine(world.deps);
     expect(await processAll(world, ids)).toEqual([]);
     await pumpAll(world, handlers);
     const [file, ...others] = await deliveredFiles(world, delivered);
     expect(others).toEqual([]);
-    return file?.text ?? '';
+    return { text: file?.text ?? '', inboundId: ids[0] ?? '' };
   }
+  const mergedText = async (world: World) => (await merged(world)).text;
 
   it('REQ-ENV-003 WP-306b Q-274 AC5 ST02 wraps at the profile limit in a merged X12 file', async () => {
     const world = await mergeWorld({ kind: 'per-run' }, () => [x12Order('A'), x12Order('B')], [
@@ -551,16 +552,34 @@ describe('envelope settings in a merged file (Q-274 points 2 and 3)', () => {
       () => [x12Order('A', '855'), x12Order('B', '850'), x12Order('C', '855')],
       [profile('p-x12', { ...X12_SETTINGS, functionalIds: { '855': 'PR' } })],
     );
-    const text = await mergedText(world);
+    const { text, inboundId } = await merged(world);
+    // The flush takes members by document id; output i of the mapping is `translated` child i.
+    const docs = await outboundDocuments(world, inboundId);
+    const outputs = ['A', 'B', 'C'];
+    const byId = docs
+      .map((d) => {
+        const index = [0, 1, 2].find(
+          (i) => childId(d.parentIds[0] ?? '', 'translated', i) === d.id,
+        );
+        return { id: d.id, order: outputs[index ?? -1] };
+      })
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+      .map((d) => d.order);
+    expect([...byId].sort()).toEqual(outputs);
+    const idOf = (order: string | undefined) => (order === 'B' ? 'PO' : 'PR');
+    const firstUse = [...new Set(byId.map(idOf))];
     const segs = segments(text);
     expect(segs.filter((s) => s[0] === 'GS').map((s) => [s[1], s[6]])).toEqual([
-      ['PR', '1'],
-      ['PO', '2'],
+      [firstUse[0], '1'],
+      [firstUse[1], '2'],
     ]);
-    expect(segs.filter((s) => s[0] === 'GE').map((s) => s[1])).toEqual(['2', '1']);
-    // A group holds its members in key order; B is the only one of the PO group.
-    const [first, second, last] = orders(text);
-    expect([first, second].sort()).toEqual(['A', 'C']);
-    expect(last).toBe('B');
+    const counts = { PR: '2', PO: '1' } as Record<string, string>;
+    expect(segs.filter((s) => s[0] === 'GE').map((s) => s[1])).toEqual(
+      firstUse.map((id) => counts[id]),
+    );
+    const sets = segs.filter((s) => s[0] === 'ST').map((s) => s[1]);
+    expect(sets).toEqual(firstUse.flatMap((id) => (id === 'PR' ? ['855', '855'] : ['850'])));
+    // Each group keeps its members in document id order.
+    expect(orders(text)).toEqual(firstUse.flatMap((id) => byId.filter((o) => idOf(o) === id)));
   });
 });
