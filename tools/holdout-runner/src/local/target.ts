@@ -150,19 +150,40 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
   const openStack = options.openStack ?? sharedStack(options);
   /** Stacks not closed yet, for `close` after an interrupt (WP-314k AC4). */
   const live = new Set<ScenarioStack>();
+  /** Stacks still opening: `close` waits for them, then closes them too (WP-314k AC4). */
+  const opening = new Set<Promise<unknown>>();
+  /** Set by `close`: no stack opens after it, so a Ctrl-C leaves no queues behind. */
+  let closed = false;
+  const refuseClosed = (): SetupError =>
+    new SetupError('the run was interrupted before the scenario started');
   return {
     async open(setup: ScenarioSetup): Promise<Session> {
+      if (closed) throw refuseClosed();
+      const pending = openStack(scenarioToken(setup.name)).then((s) => {
+        live.add(s);
+        return s;
+      });
+      const tracked = pending.then(
+        () => {},
+        () => {},
+      );
+      opening.add(tracked);
+      void tracked.finally(() => opening.delete(tracked));
       let stack: ScenarioStack;
       try {
-        stack = await openStack(scenarioToken(setup.name));
+        stack = await pending;
       } catch {
         throw new SetupError('starting the API and queues of the scenario failed');
       }
-      live.add(stack);
       const closeStack = async () => {
         await stack.close();
         live.delete(stack);
       };
+      if (closed) {
+        // `close` ran while this stack was opening: it closes the stack too (closing twice is safe).
+        await closeStack().catch(() => {});
+        throw refuseClosed();
+      }
       try {
         return await openSession(setup, stack, closeStack);
       } catch (error) {
@@ -171,6 +192,9 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       }
     },
     async close() {
+      closed = true;
+      // A stack that is opening joins `live` before its entry in `opening` settles.
+      await Promise.all([...opening]);
       await Promise.all([...live].map((s) => s.close().catch(() => {})));
       live.clear();
     },

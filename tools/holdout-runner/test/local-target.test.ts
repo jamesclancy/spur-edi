@@ -468,6 +468,74 @@ describe('per-scenario stacks on the local target (WP-314k, CR-037 section 4)', 
   });
 });
 
+describe('Ctrl-C while scenario stacks open (WP-314k AC4, review of #268)', () => {
+  /** An `openStack` whose stacks open only when `finish` is called. */
+  function slowStacks() {
+    const events: string[] = [];
+    const waiting: Array<() => void> = [];
+    const openStack: NonNullable<LocalTargetOptions['openStack']> = async (token) => {
+      const name = token.replace(/-[0-9a-f]{8}$/, '');
+      events.push(`open start ${name}`);
+      await new Promise<void>((r) => waiting.push(r));
+      events.push(`open done ${name}`);
+      return {
+        apiUrl: 'http://127.0.0.1:1/graphql',
+        apiBase: 'http://127.0.0.1:1',
+        startWorker: async () => {
+          throw new Error('no worker');
+        },
+        close: async () => void events.push(`close ${name}`),
+      };
+    };
+    const finish = () => {
+      for (const r of waiting.splice(0)) r();
+    };
+    return { events, openStack, finish };
+  }
+  const options = (openStack: NonNullable<LocalTargetOptions['openStack']>) => ({
+    openStack,
+    createTenant: async () => {
+      throw new Error('db down');
+    },
+  });
+
+  it('WP-314k AC4 close waits for a stack still opening and closes it before it resolves', async () => {
+    const s = slowStacks();
+    const target = createLocalTarget(options(s.openStack));
+    const opened = target.open(setup({ name: 'opening' }));
+    const refused = expect(opened).rejects.toBeInstanceOf(SetupError);
+    await new Promise((r) => setTimeout(r, 5));
+    let closed = false;
+    const closing = target.close().then(() => {
+      closed = true;
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    // The queues are still being created: close must not resolve yet (the CLI exits on it).
+    expect(closed).toBe(false);
+    s.finish();
+    await closing;
+    expect(s.events.slice(0, 3)).toEqual([
+      'open start opening',
+      'open done opening',
+      'close opening',
+    ]);
+    await refused;
+    // The session never opened, so no tenant was created for it.
+    expect(s.events.filter((e) => e.startsWith('open start'))).toEqual(['open start opening']);
+  });
+
+  it('WP-314k AC4 an open after close is refused before any stack opens', async () => {
+    const s = slowStacks();
+    const target = createLocalTarget(options(s.openStack));
+    await target.close();
+    await expect(target.open(setup({ name: 'late' }))).rejects.toThrow(
+      'the run was interrupted before the scenario started',
+    );
+    await expect(target.open(setup({ name: 'late' }))).rejects.toBeInstanceOf(SetupError);
+    expect(s.events).toEqual([]);
+  });
+});
+
 describe('target from the environment (format "Running")', () => {
   it('AC7 --target aws and an incomplete local environment are usage errors', async () => {
     await expect(localTargetFromEnv('aws', {})).rejects.toBeInstanceOf(UsageError);
@@ -485,5 +553,52 @@ describe('target from the environment (format "Running")', () => {
       SPUR_RUNTIME: 'local',
     });
     await target.close();
+  });
+
+  it('WP-314k AC7 Q-420 an SQS endpoint that is not the local ElasticMQ is a usage error before any call', async () => {
+    const calls: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (input) => {
+      calls.push(String(input));
+      throw new Error('no network in this test');
+    };
+    try {
+      for (const endpoint of [
+        'https://sqs.us-east-1.amazonaws.com',
+        'https://SQS.eu-west-1.AmazonAWS.com.',
+        'http://amazonaws.com:9324',
+        'https://queue.example.org',
+        'http://10.0.0.5:9324',
+        'http://user:secret@127.0.0.1:9324',
+        'ftp://127.0.0.1:9324',
+      ]) {
+        const result = localTargetFromEnv('local', {
+          SPUR_DATABASE_URL: 'postgres://u:p@localhost:1/db',
+          SPUR_RUNTIME: 'local',
+          SPUR_SQS_ENDPOINT: endpoint,
+        });
+        await expect(result, endpoint).rejects.toBeInstanceOf(UsageError);
+        await expect(result, endpoint).rejects.toThrow('SPUR_SQS_ENDPOINT');
+        await expect(result, endpoint).rejects.toThrow('never AWS');
+      }
+      expect(calls).toEqual([]);
+      for (const endpoint of [
+        'http://127.0.0.1:9324',
+        'http://localhost:9324',
+        'http://[::1]:9324',
+        'http://elasticmq:9324',
+        'http://sqs.localhost:9324',
+      ]) {
+        const target = await localTargetFromEnv('local', {
+          SPUR_DATABASE_URL: 'postgres://u:p@localhost:1/db',
+          SPUR_RUNTIME: 'local',
+          SPUR_SQS_ENDPOINT: endpoint,
+        });
+        await target.close();
+      }
+      expect(calls).toEqual([]);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 });
