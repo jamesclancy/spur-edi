@@ -129,19 +129,24 @@ describe('WP-205 spur mapping test exit codes', () => {
     expect(unknown.stderr).toContain('There is no case named nope');
   });
 
+  // Each child starts Node, loads the CLI and, for a real folder, compiles the mapping and starts
+  // the sandbox: about 1 s of CPU. One after another, the three took 12 to 20 s on a CI runner
+  // shared with every other package's tests, so they run side by side. The child for the missing
+  // folder loads no sandbox (main.ts loads each command's modules on demand).
   it('section-18 AC10 the bin runs as a child process with the same exit codes', async () => {
     const run = promisify(execFile);
-    const ok = await run(process.execPath, [BIN, 'mapping', 'test', fixture('orders-pass')]);
+    const bin = (dir: string) => run(process.execPath, [BIN, 'mapping', 'test', dir]);
+    const rejection = <E>(p: Promise<unknown>) => p.then(() => null).catch((e: E) => e);
+    const [ok, failed, usage] = await Promise.all([
+      bin(fixture('orders-pass')),
+      rejection<{ code: number; stdout: string }>(bin(fixture('orders-bench'))),
+      rejection<{ code: number; stderr: string }>(bin(join(FIXTURES, 'nope'))),
+    ]);
     expect(ok.stdout).toContain('2 passed, 0 failed');
-    const failed = await run(process.execPath, [BIN, 'mapping', 'test', fixture('orders-bench')])
-      .then(() => null)
-      .catch((e: { code: number; stdout: string }) => e);
     expect(failed?.code).toBe(1);
     expect(failed?.stdout).toContain('@@ document 1 lines[2]/line[1] quantity @@');
-    const usage = await run(process.execPath, [BIN, 'mapping', 'test', join(FIXTURES, 'nope')])
-      .then(() => null)
-      .catch((e: { code: number; stderr: string }) => e);
     expect(usage?.code).toBe(2);
+    expect(usage?.stderr).toMatch(/nope is not a folder/);
   });
 
   // The regression of #207: a static import of the local worker runtime loaded over two thousand
