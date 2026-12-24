@@ -1,0 +1,167 @@
+import { createHash } from 'node:crypto';
+import { isSpurError, SPUR_ID_NAMESPACE, SpurError } from '@spur/domain';
+import type { CompiledConfig, Job, ScheduleStore, TrackingStore } from '@spur/ports';
+import { z } from 'zod';
+import type { LogSink } from '../logging.ts';
+
+/**
+ * UUIDv5 (RFC 9562) of `name` in the Spur namespace, for ids derived from other ids
+ * (REQ-CON-007). The same name always gives the same id.
+ */
+export function derivedId(name: string): string {
+  const namespace = Buffer.from(SPUR_ID_NAMESPACE.replaceAll('-', ''), 'hex');
+  const hash = createHash('sha1').update(namespace).update(name, 'utf8').digest();
+  const bytes = hash.subarray(0, 16);
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x50;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/**
+ * The schedule of one channel. EventBridge Scheduler names are at most 64 characters, so tenant and
+ * channel go into one derived id.
+ */
+export const scheduleIdOf = (tenantId: string, channelId: string): string =>
+  `poll-${derivedId(`schedule|${tenantId}|${channelId}`)}`;
+
+/** A fixed `traceparent`; the ingest handler opens a new trace for every tick. */
+const SCHEDULE_TRACEPARENT = '00-00000000000000000000000000000001-0000000000000001-01';
+
+/**
+ * The job a channel's schedule sends at each tick: an `ingest` job naming the channel
+ * (SPEC-Q-256, decided). Its `runId` only names the schedule: every tick gets a run of its own
+ * (SPEC-Q-283).
+ */
+export function scheduleTarget(tenantId: string, channelId: string): Job {
+  return {
+    tenantId,
+    artifactId: channelId,
+    stage: 'received',
+    attempt: 0,
+    runId: derivedId(`schedule-run|${tenantId}|${channelId}`),
+    traceparent: SCHEDULE_TRACEPARENT,
+  };
+}
+
+/** Where the schedules last applied are kept, so the next sync can remove stale ones. */
+export const SCHEDULES_STATE_NAMESPACE = 'sys.schedules';
+const SCHEDULES_STATE_KEY = 'channels';
+const SYNC_ATTEMPTS = 5;
+
+const entrySchema = z.object({ cron: z.string(), timezone: z.string() });
+const appliedSchema = z.object({
+  version: z.number().int(),
+  channels: z.record(z.string(), entrySchema),
+});
+type Applied = z.infer<typeof appliedSchema>;
+type Entry = z.infer<typeof entrySchema>;
+
+export interface ScheduleSyncDeps {
+  schedules: ScheduleStore;
+  tracking: Pick<TrackingStore, 'getState' | 'putState'>;
+  log: LogSink;
+}
+
+export interface ScheduleSyncResult {
+  /** False when a sync of this version or a newer one had already run. */
+  applied: boolean;
+  /** Channel ids whose schedule was created or changed. */
+  upserted: string[];
+  /** Channel ids whose schedule was removed. */
+  removed: string[];
+}
+
+/** Active inbound channels with a cron, by channel id (section 8 "Scheduled"). */
+function wantedSchedules(config: CompiledConfig): Record<string, Entry> {
+  const wanted: Record<string, Entry> = {};
+  for (const channel of config.channels) {
+    if (channel.direction !== 'in' || channel.scheduleCron === undefined) continue;
+    wanted[channel.id] = { cron: channel.scheduleCron, timezone: channel.timezone };
+  }
+  return wanted;
+}
+
+const sameEntry = (a: Entry | undefined, b: Entry): boolean =>
+  a !== undefined && a.cron === b.cron && a.timezone === b.timezone;
+
+/**
+ * Brings the schedule store in line with a config snapshot: one schedule per active inbound channel
+ * with a cron, none for the others. Call it when a new snapshot version is seen. The schedules it
+ * applied are kept in a state entry, because `ScheduleStore` cannot list them; an older version
+ * than the one applied last changes nothing. Safe to repeat and to run in parallel.
+ */
+export async function syncSchedules(
+  deps: ScheduleSyncDeps,
+  tenantId: string,
+  config: CompiledConfig,
+): Promise<ScheduleSyncResult> {
+  const { tracking } = deps;
+  const wanted = wantedSchedules(config);
+  const result: ScheduleSyncResult = { applied: false, upserted: [], removed: [] };
+  for (let attempt = 0; attempt < SYNC_ATTEMPTS; attempt++) {
+    const entry = await tracking.getState(tenantId, SCHEDULES_STATE_NAMESPACE, SCHEDULES_STATE_KEY);
+    const before = entry === null ? undefined : decodeApplied(entry.value);
+    if (before !== undefined && before.version >= config.version) {
+      // Another sync went further. Re-apply what it chose, in case this one wrote over it.
+      if (result.applied) await apply(deps, tenantId, wanted, before.channels, result);
+      return { ...result, applied: false };
+    }
+    await apply(deps, tenantId, before?.channels ?? {}, wanted, result);
+    result.applied = true;
+    try {
+      await tracking.putState(
+        tenantId,
+        {
+          namespace: SCHEDULES_STATE_NAMESPACE,
+          key: SCHEDULES_STATE_KEY,
+          value: { version: config.version, channels: wanted } satisfies Applied,
+        },
+        entry?.version ?? null,
+      );
+      deps.log.info('schedules.synced', {
+        tenantId,
+        version: config.version,
+        upserted: result.upserted.length,
+        removed: result.removed.length,
+      });
+      return result;
+    } catch (error) {
+      if (!isSpurError(error) || error.code !== 'CONFLICT') throw error;
+    }
+  }
+  throw new SpurError('CONFLICT', 'The schedules changed during every sync attempt', {
+    details: { tenantId, version: config.version },
+  });
+}
+
+function decodeApplied(value: unknown): Applied {
+  const parsed = appliedSchema.safeParse(value);
+  if (!parsed.success) throw new SpurError('INTERNAL', 'The applied schedules entry is malformed');
+  return parsed.data;
+}
+
+/** Moves the schedule store from `from` to `to`. */
+async function apply(
+  { schedules }: ScheduleSyncDeps,
+  tenantId: string,
+  from: Record<string, Entry>,
+  to: Record<string, Entry>,
+  result: ScheduleSyncResult,
+): Promise<void> {
+  for (const [channelId, entry] of Object.entries(to)) {
+    if (sameEntry(from[channelId], entry)) continue;
+    await schedules.upsert(
+      scheduleIdOf(tenantId, channelId),
+      entry.cron,
+      entry.timezone,
+      scheduleTarget(tenantId, channelId),
+    );
+    if (!result.upserted.includes(channelId)) result.upserted.push(channelId);
+  }
+  for (const channelId of Object.keys(from)) {
+    if (to[channelId] !== undefined) continue;
+    await schedules.remove(scheduleIdOf(tenantId, channelId));
+    if (!result.removed.includes(channelId)) result.removed.push(channelId);
+  }
+}
