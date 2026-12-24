@@ -4,17 +4,27 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Engine worker: one job handler per queue over the SPUR_RUNTIME adapter set, and one thin Lambda entry per queue in src/lambda.",
+  "description": "Engine worker: one job handler per queue over the SPUR_RUNTIME adapter set, one thin Lambda entry per queue in src/lambda, and the local process in src/local.ts that runs all of them with the scheduler and event sources (WP-310).",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:int": "vitest run --config vitest.int.config.ts",
+    "dev": "node src/local.ts",
+    "dev:seed": "node src/cli/dev-seed.ts"
   },
   "dependencies": {
+    "@spur/adapters-aws": "workspace:*",
     "@spur/adapters-local": "workspace:*",
     "@spur/channels": "workspace:*",
+    "@spur/config-compiler": "workspace:*",
+    "@spur/db": "workspace:*",
     "@spur/domain": "workspace:*",
     "@spur/engine": "workspace:*",
+    "@spur/grammar": "workspace:*",
+    "@spur/grammar-packs": "workspace:*",
     "@spur/ports": "workspace:*",
+    "@spur/script-runtime": "workspace:*",
+    "@spur/search": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -23,5 +33,8 @@
     "@vitest/coverage-v8": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "exports": {
+    "./local": "./src/local/index.ts"
   }
 }
