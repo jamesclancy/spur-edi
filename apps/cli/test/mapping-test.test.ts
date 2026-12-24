@@ -143,6 +143,40 @@ describe('WP-205 spur mapping test exit codes', () => {
       .catch((e: { code: number; stderr: string }) => e);
     expect(usage?.code).toBe(2);
   });
+
+  // The regression of #207: a static import of the local worker runtime loaded over two thousand
+  // modules at the start of every command and pushed the test above past its time limit in CI.
+  it('WP-310 the bin loads neither the worker runtime nor the database unless spur run connects', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'spur-cli-wp310-'));
+    temps.push(dir);
+    const hook = join(dir, 'record-loads.mjs');
+    writeFileSync(
+      hook,
+      [
+        "import { registerHooks } from 'node:module';",
+        'const heavy = new Set();',
+        'registerHooks({ load(url, context, next) {',
+        '  const m = /\\/(apps\\/worker|packages\\/db|node_modules\\/@spur\\/(?:worker|db))\\//.exec(url);',
+        '  if (m) heavy.add(m[1]);',
+        '  return next(url, context);',
+        '} });',
+        "process.on('exit', () => process.stderr.write('heavy-modules:' + [...heavy].join(',') + '\\n'));",
+        '',
+      ].join('\n'),
+    );
+    const run = promisify(execFile);
+    // The child must also exit by itself: nothing a command starts may keep the process alive.
+    const opts = { timeout: 15_000 };
+    const ok = await run(
+      process.execPath,
+      ['--import', hook, BIN, 'mapping', 'test', fixture('orders-pass')],
+      opts,
+    );
+    expect(ok.stdout).toContain('2 passed, 0 failed');
+    expect(ok.stderr).toContain('heavy-modules:\n');
+    const help = await run(process.execPath, ['--import', hook, BIN, '--help'], opts);
+    expect(help.stderr).toContain('heavy-modules:\n');
+  });
 });
 
 describe('WP-205 spur mapping test usage warnings', () => {

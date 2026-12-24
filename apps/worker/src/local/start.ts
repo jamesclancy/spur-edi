@@ -1,0 +1,172 @@
+import { createAwsS3ClientFactory, parseLocalStackEnv } from '@spur/adapters-aws';
+import { createChannelRegistry, registerLocaldirChannel, registerS3Channel } from '@spur/channels';
+import { compileTenantConfig } from '@spur/config-compiler';
+import { createDbClient } from '@spur/db';
+import { createChannelSettingsRegistry, SpurError } from '@spur/domain';
+import {
+  createRunFunctions,
+  errorFields,
+  type LogSink,
+  type MetricsSink,
+  type RunFunctions,
+} from '@spur/engine';
+import type { AdapterSet } from '@spur/ports';
+import { stdoutLog, stdoutMetrics } from '../stdout.ts';
+import { createWorker } from '../worker.ts';
+import { type LocalWorkerEnv, parseLocalWorkerEnv } from './env.ts';
+import { gateHandlers } from './limit.ts';
+import { buildLocalRuntime, type LocalRuntime } from './runtime.ts';
+import { type EventSources, type InboxBucket, startEventSources } from './sources.ts';
+
+/** Puts the tenants' snapshots into the adapters' snapshot store before the sources start. */
+export type SnapshotPublisher = (adapters: AdapterSet, tenants: readonly string[]) => Promise<void>;
+
+export interface LocalWorkerOptions {
+  log?: LogSink;
+  metrics?: MetricsSink;
+  /**
+   * Default: built from the environment, and closed by `stop`. A runtime passed in is left open,
+   * so a test can stop the worker and start another on the same stores.
+   */
+  runtime?: LocalRuntime;
+  /** Default under `memory`: compile each tenant from `SPUR_DATABASE_URL`. None under `local`. */
+  publishSnapshots?: SnapshotPublisher;
+  /** How long each compose service has to answer at start. */
+  startTimeoutMs?: number;
+}
+
+export interface LocalWorker {
+  runtime: LocalRuntime;
+  runs: RunFunctions;
+  sources: EventSources;
+  /** Stops the sources, waits for the jobs in flight and closes what the worker opened. */
+  stop(): Promise<void>;
+}
+
+// SPEC-Q-280: the memory snapshot store of `dev:lite` is not shared with the API process.
+/**
+ * Under `pnpm dev:lite` the snapshot store is memory, so nothing the API publishes reaches it:
+ * the worker compiles its tenants itself at start. It writes no `config_snapshot` row, because
+ * the versions of a memory store start again at every start.
+ */
+function databasePublisher(env: LocalWorkerEnv, log: LogSink): SnapshotPublisher {
+  return async (adapters, tenants) => {
+    if (env.SPUR_DATABASE_URL === undefined) {
+      throw new SpurError(
+        'CONFIG_INVALID',
+        'SPUR_DATABASE_URL is required under SPUR_RUNTIME=memory: the worker compiles its snapshots from it',
+        { details: { variable: 'SPUR_DATABASE_URL' } },
+      );
+    }
+    const db = createDbClient({
+      connectionString: env.SPUR_DATABASE_URL,
+      applicationName: 'spur-worker',
+    });
+    try {
+      for (const tenantId of tenants) {
+        try {
+          const config = await compileTenantConfig(db.db, tenantId, adapters.clock);
+          await adapters.configSnapshots.publish(tenantId, config);
+        } catch (error) {
+          log.warn('worker.snapshot_failed', { tenantId, ...errorFields(error) });
+        }
+      }
+    } finally {
+      await db.close();
+    }
+  };
+}
+
+/**
+ * The local worker process (section 4 local topology, section 6 `apps/worker`): the adapter set of
+ * `SPUR_RUNTIME`, the four job queues through `JobConsumer` with the same handlers as the Lambda
+ * entries (REQ-ARC-005), node-cron schedules and the event sources of the snapshots' channels.
+ */
+export async function startLocalWorker(
+  source: Record<string, string | undefined>,
+  options: LocalWorkerOptions = {},
+): Promise<LocalWorker> {
+  const log = options.log ?? stdoutLog;
+  const metrics = options.metrics ?? stdoutMetrics;
+  const env = parseLocalWorkerEnv(source);
+  const owned = options.runtime === undefined;
+  const runtime =
+    options.runtime ??
+    (await buildLocalRuntime(env.SPUR_RUNTIME, source, {
+      logger: log,
+      ...(options.startTimeoutMs === undefined ? {} : { startTimeoutMs: options.startTimeoutMs }),
+    }));
+  const { adapters } = runtime;
+  const s3 = createAwsS3ClientFactory();
+  try {
+    const publish =
+      options.publishSnapshots ??
+      (env.SPUR_RUNTIME === 'memory' ? databasePublisher(env, log) : undefined);
+    await publish?.(adapters, env.SPUR_WORKER_TENANTS);
+
+    const channels = createChannelRegistry(createChannelSettingsRegistry());
+    registerLocaldirChannel(channels);
+    let inbox: InboxBucket | undefined;
+    if (runtime.runtime === 'local') {
+      registerS3Channel(channels, { clientFactory: s3, allowEndpointOverride: true });
+      const stack = parseLocalStackEnv(source);
+      inbox = {
+        bucket: stack.SPUR_S3_BUCKET,
+        client: s3({
+          region: stack.SPUR_AWS_REGION,
+          endpoint: stack.SPUR_S3_ENDPOINT,
+          forcePathStyle: stack.SPUR_S3_FORCE_PATH_STYLE,
+          credentials: {
+            accessKeyId: stack.SPUR_AWS_ACCESS_KEY_ID,
+            secretAccessKey: stack.SPUR_AWS_SECRET_ACCESS_KEY,
+          },
+        }),
+      };
+    }
+
+    const gated = gateHandlers(createWorker(adapters, { channels, log, metrics }), {
+      ingest: env.SPUR_WORKER_INGEST_CONCURRENCY,
+      process: env.SPUR_WORKER_PROCESS_CONCURRENCY,
+      flush: env.SPUR_WORKER_FLUSH_CONCURRENCY,
+      deliver: env.SPUR_WORKER_DELIVER_CONCURRENCY,
+    });
+    const runs = createRunFunctions({ adapters, log, metrics });
+    const sources = await startEventSources({
+      runs,
+      configSnapshots: adapters.configSnapshots,
+      tenants: env.SPUR_WORKER_TENANTS,
+      log,
+      stableMs: env.SPUR_WATCH_STABLE_MS,
+      rescanMs: env.SPUR_WATCH_RESCAN_MS,
+      inbox,
+      inboxPollMs: env.SPUR_S3_INBOX_POLL_MS,
+    });
+    // Files the sources receive meanwhile wait in their queues.
+    const stopConsumer = await adapters.consumer.start(gated.handlers).catch(async (error) => {
+      await sources.close();
+      throw error;
+    });
+
+    let stopping: Promise<void> | undefined;
+    return {
+      runtime,
+      runs,
+      sources,
+      stop() {
+        stopping ??= (async () => {
+          await sources.close();
+          gated.close();
+          await stopConsumer();
+          s3.destroy();
+          if (owned) await runtime.close();
+          else await runtime.indexer.idle();
+        })();
+        return stopping;
+      },
+    };
+  } catch (error) {
+    s3.destroy();
+    if (owned) await runtime.close();
+    throw error;
+  }
+}

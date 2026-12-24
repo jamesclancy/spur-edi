@@ -11,10 +11,12 @@ import {
 } from '@spur/script-runtime/test-bench';
 import { FolderError, readMappingFolder } from './folder.ts';
 import { layeredSource, packSource } from './packs.ts';
+import type { ConnectRunTarget } from './run.ts';
 
-// `spur`, the command line (section 6 `apps/cli`). One command so far: `spur mapping test`.
+// `spur`, the command line (section 6 `apps/cli`): `spur mapping test` and `spur run` (WP-310).
 // Exit codes for CI (section 18): 0 when every case passes, 1 when a case fails or the mapping does
-// not compile, 2 for usage errors and a folder or fixture that cannot be read.
+// not compile, 2 for usage errors and a folder or fixture that cannot be read. `spur run` keeps the
+// same meanings: 0 ok, 1 the run ended in error, 2 usage.
 
 export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
@@ -27,9 +29,14 @@ export interface CliIo {
   cwd?: string;
   /** The shared grammar packs; tests may inject a source. Defaults to @spur/grammar-packs. */
   packs?: GrammarSource;
+  /** Where `spur run` starts runs; defaults to the local stack from the environment. */
+  connect?: ConnectRunTarget;
+  /** Between two looks at a running run (`spur run --wait`). */
+  pollMs?: number;
 }
 
 export const USAGE = `Usage: spur mapping test <dir> [--json] [--case <name>]
+       spur run <routeCode> | --file <path> --channel <code> (spur run --help)
 
 Runs the test cases of the mapping in <dir> and exits 0 when all pass.
 
@@ -149,6 +156,14 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
   }
 }
 
+/**
+ * Loads the local worker runtime only when `spur run` connects: a static import would load it,
+ * over two thousand modules, at the start of every command, `spur mapping test` included.
+ * `spur run` itself (with @spur/db) loads on demand for the same reason.
+ */
+const connectOnDemand: ConnectRunTarget = async () =>
+  (await import('./connect.ts')).connectLocalStack();
+
 /** Runs `spur` with its arguments (without `node` and the script) and returns the exit code. */
 export async function main(argv: string[], io: CliIo): Promise<number> {
   const [group, command, ...rest] = argv;
@@ -157,6 +172,11 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
     return group === undefined ? EXIT_USAGE : EXIT_OK;
   }
   if (group === 'mapping' && command === 'test') return mappingTest(rest, io);
+  if (group === 'run') {
+    const args = command === undefined ? rest : [command, ...rest];
+    const { runCommand } = await import('./run.ts');
+    return runCommand(args, io, io.connect ?? connectOnDemand);
+  }
   io.stderr(`spur: unknown command ${[group, command].filter(Boolean).join(' ')}\n\n${USAGE}`);
   return EXIT_USAGE;
 }
