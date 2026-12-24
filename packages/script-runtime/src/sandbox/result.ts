@@ -1,13 +1,20 @@
-import { editypeSchema, SpurError } from '@spur/domain';
+import {
+  editypeSchema,
+  isRemoteFilename,
+  MAX_REMOTE_FILENAME_LENGTH,
+  SpurError,
+} from '@spur/domain';
 import { parseTree } from '@spur/edi-core';
 import type {
+  HookKind,
   ScriptChainedDocument,
   ScriptLimits,
   ScriptOutcome,
   ScriptOutputDocument,
+  ScriptResult,
 } from '@spur/ports';
 import { z } from 'zod';
-import { topSourceLocation } from '../source-map.ts';
+import { resolveSourceLocation, topSourceLocation } from '../source-map.ts';
 
 // REQ-CON-003, REQ-SCR-005: the prelude's output crosses back once as JSON and is never trusted.
 
@@ -36,6 +43,14 @@ const preludeResultSchema = z.strictObject({
   businessRef: z.string().optional(),
   /** Test bench read tracking (WP-205 part 2), checked by `parseTrackedReads`. */
   reads: z.unknown().optional(),
+  /** A hook's return (CR-030), checked by `checkHookValue`. */
+  hook: z
+    .strictObject({
+      value: z.unknown().optional(),
+      problem: z.string().optional(),
+      source: z.string().optional(),
+    })
+    .optional(),
 });
 
 export interface CheckedResult {
@@ -46,6 +61,8 @@ export interface CheckedResult {
   businessRef?: string;
   /** Unchecked; only a read-tracking run reads it, through `parseTrackedReads`. */
   reads?: unknown;
+  /** Unchecked; only a hook run reads it, through `checkHookValue`. */
+  hook?: { value?: unknown; problem?: string | undefined; source?: string | undefined };
 }
 
 export type ErrorOutcome = Extract<ScriptOutcome, { kind: 'error' }>;
@@ -190,4 +207,90 @@ export function thrownOutcome(
   return location === undefined
     ? { kind: 'error', code, message }
     : { kind: 'error', code, message, location };
+}
+
+/** Q-387: an X12 envelope field address, segment id and two-digit position (`ISA06`). */
+export const X12_ADDRESS = /^[A-Z][A-Z0-9]{1,2}[0-9]{2}$/;
+/**
+ * Q-387: an EDIFACT envelope field address: segment, optional composite and element, joined by
+ * dots (`UNB.S002.0004`, `UNB.0026`).
+ */
+export const EDIFACT_ADDRESS = /^[A-Z][A-Z0-9]{2}(?:\.[A-Z][0-9]{3})?\.[0-9]{4}$/;
+
+const isAddress = (key: string): boolean => X12_ADDRESS.test(key) || EDIFACT_ADDRESS.test(key);
+
+const filenameValue = z.string().refine(isRemoteFilename);
+const filterValue = z.boolean();
+const overrideValue = z.record(z.string().refine(isAddress), z.string());
+
+const VALUE_RULES: Record<HookKind, { schema: z.ZodType; rule: string }> = {
+  outboundFilename: {
+    schema: filenameValue,
+    rule: `a valid remote filename (non-empty, at most ${MAX_REMOTE_FILENAME_LENGTH} characters, none of / \\ : * ? " < > | or control characters)`,
+  },
+  routeFilter: { schema: filterValue, rule: 'true or false' },
+  envelopeOverride: {
+    schema: overrideValue,
+    rule: 'a plain object from envelope field addresses (X12 like ISA06, EDIFACT like UNB.S002.0004) to strings',
+  },
+};
+
+/**
+ * REQ-SCR-008: where the hook function returns, in the TypeScript source. `source` is the
+ * function's own text (`Function.prototype.toString` in the sandbox), found in the compiled
+ * bundle and mapped through the source map: its `return` when it has exactly one, the expression
+ * of an arrow function without one, otherwise the function itself. Undefined when the text is
+ * not in the bundle or the map has no position for it.
+ */
+export function hookLocation(
+  source: string | undefined,
+  compiledJs: string,
+  sourceMap: string | undefined,
+): ErrorOutcome['location'] {
+  if (source === undefined || source === '' || sourceMap === undefined) return undefined;
+  const start = compiledJs.indexOf(source);
+  if (start < 0) return undefined;
+  const returns = [...source.matchAll(/\breturn\b/g)];
+  let offset = 0;
+  if (returns.length === 1) offset = returns[0]?.index ?? 0;
+  else if (returns.length === 0) {
+    const arrow = source.indexOf('=>');
+    if (arrow >= 0) offset = arrow + 2 + (/^\s*/.exec(source.slice(arrow + 2))?.[0].length ?? 0);
+  }
+  const at = start + offset;
+  const lineStart = compiledJs.lastIndexOf('\n', at - 1) + 1;
+  let line = 1;
+  for (let i = compiledJs.indexOf('\n'); i >= 0 && i < at; i = compiledJs.indexOf('\n', i + 1)) {
+    line += 1;
+  }
+  try {
+    return resolveSourceLocation(sourceMap, { line, column: at - lineStart + 1 }) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * CR-030 "Limits": checks a hook's return value against its kind, in the host. The prelude's
+ * type check is not trusted. A value that fails is `MAPPING_ERROR` naming the hook kind and the
+ * rule, never the value, located at the hook's `return` when the source map tells.
+ */
+export function checkHookValue(
+  kind: HookKind,
+  hook: CheckedResult['hook'],
+  bundle: { compiledJs: string; sourceMap?: string | undefined },
+): { value: NonNullable<ScriptResult['hookValue']> } | ErrorOutcome {
+  const located = (message: string): ErrorOutcome => {
+    const location = hookLocation(hook?.source, bundle.compiledJs, bundle.sourceMap);
+    return location === undefined ? mappingError(message) : { ...mappingError(message), location };
+  };
+  if (hook === undefined)
+    return mappingError(`The SDK prelude returned no value for the ${kind} hook`);
+  const { schema, rule } = VALUE_RULES[kind];
+  if (hook.problem !== undefined) {
+    return located(`The ${kind} hook returned ${hook.problem}; it must return ${rule}`);
+  }
+  const parsed = schema.safeParse(hook.value);
+  if (!parsed.success) return located(`The ${kind} hook returned a value that is not ${rule}`);
+  return { value: parsed.data as NonNullable<ScriptResult['hookValue']> };
 }

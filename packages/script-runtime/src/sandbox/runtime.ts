@@ -2,6 +2,7 @@ import { MessageChannel, type MessagePort, Worker } from 'node:worker_threads';
 import { editypeSchema, SpurError } from '@spur/domain';
 import { SANDBOX_PRELUDE } from '@spur/mapping-sdk/sandbox-prelude';
 import type {
+  HookKind,
   ScriptBundle,
   ScriptHost,
   ScriptInput,
@@ -31,6 +32,7 @@ import {
 import { readRecorder } from './reads.ts';
 import {
   type CheckedResult,
+  checkHookValue,
   checkPreludeResult,
   type ErrorOutcome,
   memoryBreach,
@@ -145,19 +147,63 @@ const bundleSchema = z.object({
   compiledJs: z.string(),
   sourceMap: z.string(),
 });
+/** `HookFileInfoData` (CR-030); unknown keys are dropped before the hook sees the file. */
+const hookFileSchema = z.object({
+  editype: editypeSchema,
+  messageType: z.string().min(1),
+  artifactId: z.string().min(1),
+  controlRef: z.string().optional(),
+  businessRef: z.string().optional(),
+  filenameHint: z.string().optional(),
+  templateName: z.string().optional(),
+});
+const hookSchema = z.object({
+  kind: z.enum(['outboundFilename', 'routeFilter', 'envelopeOverride']),
+  file: hookFileSchema.optional(),
+});
 const inputSchema = z.object({
   artifactId: z.string().min(1),
   document: z.object({ editype: editypeSchema, messageType: z.string().min(1) }),
   context: z.object({ route: z.object({ code: z.string() }) }),
   chainDepth: z.number().int().nonnegative(),
   randomSeed: z.string(),
+  hook: hookSchema.optional(),
 });
 
-function check<T>(schema: z.ZodType<T>, value: unknown, what: string): void {
+/**
+ * CR-030 "Limits": a hook makes no documents, chains and state writes, whatever the session's
+ * limits; memory, CPU and stack stay as opened.
+ */
+export function hookLimits(limits: ScriptLimits): ScriptLimits {
+  return { ...limits, maxOutputDocuments: 0, maxChainDepth: 0, maxStateWrites: 0 };
+}
+
+function check<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
   const parsed = schema.safeParse(value);
-  if (parsed.success) return;
+  if (parsed.success) return parsed.data;
   const at = parsed.error.issues.map((i) => i.path.map(String).join('.') || '(root)').join(', ');
   throw new SpurError('CONFIG_INVALID', `Invalid ${what} at ${at}`);
+}
+
+/**
+ * CR-030 "Port": the hook part of a run's input. A hook bundle needs `input.hook`, and a filename
+ * hook its `file` (`CONFIG_INVALID`); a mapping bundle given one ends `MAPPING_ERROR` (`'mapping'`).
+ */
+function hookOf(
+  bundle: Pick<ScriptBundle, 'kind'>,
+  hook: z.infer<typeof hookSchema> | undefined,
+): { kind: HookKind; file?: z.infer<typeof hookFileSchema> } | 'mapping' | undefined {
+  if (bundle.kind === 'mapping') return hook === undefined ? undefined : 'mapping';
+  if (hook === undefined) {
+    throw new SpurError('CONFIG_INVALID', 'Invalid script input at hook: a hook bundle needs it');
+  }
+  if (hook.kind === 'outboundFilename' && hook.file === undefined) {
+    throw new SpurError(
+      'CONFIG_INVALID',
+      'Invalid script input at hook.file: an outboundFilename hook needs it',
+    );
+  }
+  return hook;
 }
 
 /** Script worker threads started and still alive in this process (WP-529 AC2, AC6). */
@@ -540,7 +586,23 @@ class QuickJsSession implements ScriptSession {
   ): Promise<ScriptResult> {
     if (this.closed) throw new SpurError('INTERNAL', 'The script session is closed');
     check(bundleSchema, bundle, 'script bundle');
-    check(inputSchema, input, 'script input');
+    const hook = hookOf(bundle, check(inputSchema, input, 'script input').hook);
+    if (hook === 'mapping') {
+      // CR-030 "Port": hooks run only from hook bundles; nothing runs.
+      return {
+        outcome: {
+          kind: 'error',
+          code: 'MAPPING_ERROR',
+          message: 'A mapping bundle cannot run as a hook (input.hook is set)',
+        },
+        outputs: [],
+        emitted: [],
+        chained: [],
+        logs: [],
+        sideEffects: { counters: [], state: [] },
+      };
+    }
+    const limits = hook === undefined ? this.limits : hookLimits(this.limits);
     let nowIso: string;
     try {
       nowIso = host.now();
@@ -555,7 +617,7 @@ class QuickJsSession implements ScriptSession {
     const handle = this.handle as unknown as WorkerHandle;
     const bridge = new RunBridge({
       host,
-      limits: this.limits,
+      limits,
       artifactId: input.artifactId,
       chainDepth: input.chainDepth,
       readOnly: bundle.kind === 'hook',
@@ -566,10 +628,11 @@ class QuickJsSession implements ScriptSession {
       context: input.context,
       chainDepth: input.chainDepth,
       limits: {
-        maxOutputDocuments: this.limits.maxOutputDocuments,
-        maxChainDepth: this.limits.maxChainDepth,
+        maxOutputDocuments: limits.maxOutputDocuments,
+        maxChainDepth: limits.maxChainDepth,
       },
       kind: bundle.kind,
+      ...(hook === undefined ? {} : { hook }),
       ...(recorder === undefined ? {} : { trackReads: true }),
     });
     const message: HostMessage = {
@@ -655,7 +718,7 @@ class QuickJsSession implements ScriptSession {
     let checked: CheckedResult | undefined;
     let invalid: ErrorOutcome | undefined;
     if (json !== undefined) {
-      const parsed = checkPreludeResult(json, this.limits, input.chainDepth, bridge.acceptedChains);
+      const parsed = checkPreludeResult(json, limits, input.chainDepth, bridge.acceptedChains);
       if ('outcome' in parsed) checked = parsed;
       else invalid = parsed;
     }
@@ -701,7 +764,24 @@ class QuickJsSession implements ScriptSession {
       this.retire(handle);
       throw new SpurError('INTERNAL', 'The script worker reported no result');
     }
-    return this.result(outcome, checked, bridge);
+    let hookValue: ScriptResult['hookValue'];
+    if (checked !== undefined && outcome.kind === 'ok' && hook !== undefined) {
+      const value = checkHookValue(hook.kind, checked.hook, bundle);
+      if ('value' in value) hookValue = value.value;
+      else outcome = value;
+    } else if (hook !== undefined && outcome.kind === 'skip') {
+      // HookContext has no skip: only a forged result says so.
+      outcome = { kind: 'error', code: 'MAPPING_ERROR', message: 'A hook cannot skip' };
+    } else if (hook === undefined && checked?.hook !== undefined && outcome.kind === 'ok') {
+      outcome = {
+        kind: 'error',
+        code: 'MAPPING_ERROR',
+        message: 'The SDK prelude returned a hook value for a mapping',
+      };
+    }
+    const done = this.result(outcome, checked, bridge);
+    if (hookValue !== undefined && done.outcome.kind === 'ok') done.hookValue = hookValue;
+    return done;
   }
 
   /**

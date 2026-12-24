@@ -55,12 +55,13 @@ Types are stripped, not checked: type checks belong to the editor (WP-206, WP-51
 The compiled script is a classic script (not a module) with no runtime requirements of its own.
 
 1. Before evaluating it, the host sets the global `SDK_BINDING_GLOBAL` (`__spurSdk`) to the
-   `@spur/mapping-sdk` binding: an object with the SDK's runtime exports (`defineMapping`). The
+   `@spur/mapping-sdk` binding: an object with the SDK's runtime exports (`defineMapping`,
+   `defineHook`). The
    script reads it once, at evaluation time (WP-203 supplies it).
 2. The host evaluates the script with the file name `SCRIPT_FILENAME` (`mapping.js`).
 3. The script declares one top-level `var` named `SCRIPT_EXPORTS_GLOBAL` (`__spurMapping`). Its
    `.default` is the mapping's default export, normally the `defineMapping` argument with `from`,
-   `to` and `map` (WP-202 reads it).
+   `to` and `map` (WP-202 reads it), or for a hook bundle the `defineHook` argument (CR-030).
 
 ## Source locations
 
@@ -157,6 +158,7 @@ await tracking.commitSideEffects(tenantId, artifactId, result.sideEffects); // W
 | Memory past `memoryBytes` (the WebAssembly memory cap, Q-247); stack past `stackBytes`, also in a bridge call or while reading a thrown value (Q-235) | `MAPPING_MEMORY` |
 | `outputs`, `emitted` and `chained` together over `maxOutputDocuments`, or more than `maxOutputDocuments` `ctx.chain` calls (Q-246); more than `maxStateWrites` state writes; `ctx.chain` at `chainDepth === maxChainDepth` | `MAPPING_LIMIT` (Q-228) |
 | A counter allocation or state write in a hook bundle (REQ-SCR-012, Q-232) | `MAPPING_ERROR` |
+| A hook bundle's export is not a `defineHook` result of `input.hook.kind`, a mapping bundle is given `input.hook`, or a hook returns an invalid value (CR-030) | `MAPPING_ERROR` (see [Hook runs](#hook-runs)) |
 | A `ScriptHost` method throws or rejects (a store outage) | `run` rejects with `SpurError` `INTERNAL` (retryable), cause attached |
 | An uncaught error | `MAPPING_ERROR`, or `FIELD_MISSING` / `MAPPING_LIMIT` when the SDK set that `code`; `location` from the source map |
 | Prelude output that is not JSON, fails the Zod schema or fails `parseTree` (REQ-CON-003) | `MAPPING_ERROR` |
@@ -212,6 +214,54 @@ await tracking.commitSideEffects(tenantId, artifactId, result.sideEffects); // W
   this path through `createQuickJsRuntimeForTests` in `src/sandbox/runtime.ts`. Its other hook,
   `workerUrl`, swaps in a stand-in worker to test the host's handling of failures. Neither hook is
   exported from the package, so production code cannot load another worker script.
+
+### Hook runs
+
+A bundle of kind `hook` (REQ-SCR-012, CR-030) runs in the same sandbox, with the same memory, CPU
+and stack limits as opened. `maxOutputDocuments`, `maxChainDepth` and `maxStateWrites` are 0 for
+it, whatever the session's limits (`hookLimits`, CR-030 "Limits").
+
+- **Input.** `input.hook` is required (`run` rejects with `CONFIG_INVALID` without it), and an
+  `outboundFilename` hook also needs `input.hook.file` (`HookFileInfoData`). A mapping bundle given
+  `input.hook` ends `MAPPING_ERROR` without running.
+- **Entry.** The default export must be a `defineHook` result (the SDK runtime remembers what its
+  `defineHook` returned) whose `kind` equals `input.hook.kind`. The runtime then calls
+  `filename(file, ctx)` with a frozen copy of `input.hook.file` (`input.document` is not read),
+  `matches(doc, ctx)` or `fields(doc, ctx)` with the input document as the hook's own `Doc`.
+- **Context.** `HookContext` has `route`, `partners`, `envelope`, `codes`, `state.get`, `log`,
+  `now`, `fmt` and `fail`, nothing else: `emit`, `chain`, `skip`, `newDoc`, `counters`,
+  `state.set` and `state.delete` are `undefined`. A hook that reaches the bridge's counter or
+  state writes anyway ends `MAPPING_ERROR` (fatal, even when caught).
+- **Result.** `outcome: { kind: 'ok' }` with `hookValue`, the logs, and empty `outputs`,
+  `emitted`, `chained` and side effects.
+
+Return checks, done by the host on the prelude's result before it leaves the session (the prelude
+checks the type first, but is not trusted):
+
+| Kind | `hookValue` must be |
+| --- | --- |
+| `outboundFilename` | a string that passes the remote filename rule of `@spur/domain` (`isRemoteFilename`: non-empty, not `.` or `..`, at most 255 characters, none of the characters `/`, `\`, `:`, `*`, `?`, `"`, `<`, `>`, the vertical bar or control characters), the rule `renderFilename` in packages/channels uses |
+| `routeFilter` | `true` or `false`, no coercion |
+| `envelopeOverride` | a plain object of string values whose keys are envelope field addresses (Q-387): X12 `^[A-Z][A-Z0-9]{1,2}[0-9]{2}$` (`ISA06`), EDIFACT segment, optional composite and element joined by dots (`UNB.S002.0004`, `UNB.0026`). Whether the profile allows an address is the caller's check (WP-321) |
+
+A value that fails is `MAPPING_ERROR`; the message names the hook kind and the rule, never the
+value. Its `location` is the hook function's `return`: the prelude sends the function's source
+text, the host finds it in the compiled bundle and maps the position through the source map. With
+exactly one `return` that is the location; an arrow function without one points at its
+expression; otherwise the function itself.
+
+Hook errors (CR-030 decision 3, SPEC-Q-390):
+
+| Cause | Outcome |
+| --- | --- |
+| A thrown error, a wrong export or kind, an invalid return, a counter or state write | `MAPPING_ERROR` |
+| CPU or wall clock past the limit | `MAPPING_TIMEOUT` |
+| Memory or stack past the limit | `MAPPING_MEMORY` |
+| `ctx.fail(code, message)` | `fail` (the caller's `MAPPING_FAILED` with the tenant code) |
+| `doc.require` on a missing field | `FIELD_MISSING` |
+
+Every error outcome carries the TypeScript `location` when the stack or the source map gives one.
+The engine callers (WP-319 to WP-321) add the hook kind to the error details.
 
 ### Host bridge
 
@@ -271,25 +321,28 @@ quickjs-emscripten 0.32 has no API to reuse compiled bytecode across contexts. A
 classic script that:
 
 1. Reads the bridge from `globalThis.__spurHost`.
-2. Sets `globalThis.__spurSdk` to the SDK binding (`{ defineMapping }`, see the ABI).
+2. Sets `globalThis.__spurSdk` to the SDK binding (`{ defineMapping, defineHook }`, see the ABI).
 3. Sets `globalThis.__spurPrelude = { run(mapping, inputJson) }`. The host captures `run` before
    the bundle is evaluated, so the bundle cannot replace it.
 
-`run` is called once with the bundle's `__spurMapping.default` (checked to have a `map` function)
-and the input as JSON text:
+`run` is called once with the bundle's `__spurMapping.default` (checked to be an object with a
+`map` function or a `kind`) and the input as JSON text:
 
 ```ts
 { document: ScriptDocument, context: ScriptContextData, chainDepth: number,
   limits: { maxOutputDocuments: number, maxChainDepth: number }, kind: 'mapping' | 'hook',
-  trackReads?: true }
+  hook?: { kind: HookKind, file?: HookFileInfoData }, trackReads?: true }
 ```
 
 It returns JSON text of
 `{ outcome: { kind: 'ok' } | { kind: 'skip', reason } | { kind: 'fail', tenantCode, message },
-outputs, emitted, chained, businessRef? }`, with documents shaped like `ScriptOutputDocument` and
+outputs, emitted, chained, businessRef?, hook? }`, with documents shaped like `ScriptOutputDocument` and
 `ScriptChainedDocument`. Anything else it throws is an uncaught error; set `code` to
 `FIELD_MISSING` or `MAPPING_LIMIT` for those outcomes. The host re-checks every limit and every
-tree, so a prelude may stop early but never has to be trusted.
+tree, so a prelude may stop early but never has to be trusted. A hook run returns empty document
+lists and, when the hook returned, `hook: { value?, problem?, source? }`: the value when it has its
+kind's type, otherwise `problem` naming the type it had, and the hook function's source text for
+the location (see [Hook runs](#hook-runs)).
 
 `trackReads` is set only for a host the test bench marked with `trackReads(host, recorder)`
 (`src/sandbox/reads.ts`, WP-205 part 2). The prelude then adds `reads: { reads: [path, field][],
