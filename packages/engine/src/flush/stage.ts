@@ -50,6 +50,13 @@ const recordSchema = z.union([
  *
  * Every step is safe to repeat. Numbers are allocated by the outbound file's id and the document's
  * place, so a re-run writes the same bytes (REQ-ENG-005, REQ-ENV-003).
+ *
+ * The stage holds back an early flush of an open `per-run` batch (WP-306c): while the batch's run
+ * may still add documents, the file is requeued with the longest delay and the batch stays open, so
+ * a duplicated, stray or re-sent job cannot close it before the run ends. A batch already
+ * `flushing` or `flushed` is closed, so it is never held back. If the job that should flush a batch
+ * is lost, the lost-flush sweep of the `every15m` housekeeping pass (`sweepLostFlushes`) sends it
+ * again once it is overdue (`flushDue`).
  */
 export const flushStage: StageDefinition = {
   queue: 'flush',
@@ -84,6 +91,15 @@ async function flush(ctx: StageContext): Promise<StageOutcome | { requeue: Stage
         requeue: { delaySeconds: Math.min(wait, MAX_JOB_DELAY_SECONDS), attempt: job.attempt },
       };
     }
+  }
+  if (
+    batch.status === 'open' &&
+    ref.policy === 'per-run' &&
+    !(await runCanAddNothing(tracking, tenantId, artifact.runId))
+  ) {
+    // WP-306c: an early flush job, from any sender, never closes the batch of a run that may still
+    // add documents. The run's completion check sends the flush that closes it (CR-031).
+    return { requeue: { delaySeconds: MAX_JOB_DELAY_SECONDS, attempt: job.attempt } };
   }
   if (batch.status === 'open') batch = await close(tracking, tenantId, batch, 'flushing');
 
@@ -153,6 +169,29 @@ async function flush(ctx: StageContext): Promise<StageOutcome | { requeue: Stage
       },
     ],
   };
+}
+
+/**
+ * Whether a `per-run` batch's run can add no more documents (WP-306c), by the proof `checkRun` uses
+ * before it sends the run's flush jobs (CR-031): the run is no longer `running`, or it is `running`,
+ * not `open`, and a snapshot of its counts shows nothing pending. A plain count read can show a
+ * false zero, so only the snapshot decides.
+ */
+async function runCanAddNothing(
+  tracking: Pick<TrackingStore, 'getRun' | 'getRunCounts'>,
+  tenantId: string,
+  runId: string,
+): Promise<boolean> {
+  const run = await tracking.getRun(tenantId, runId);
+  if (run === null) {
+    // SPEC-Q-303: reported like a missing batch, neither flushed nor held for ever.
+    throw new SpurError('NOT_FOUND', 'The run of the merge batch does not exist', {
+      details: { runId },
+    });
+  }
+  if (run.status !== 'running') return true;
+  if (run.open === true) return false;
+  return (await tracking.getRunCounts(tenantId, runId, { snapshot: true })).pending === 0;
 }
 
 /** Moves the batch on; a batch that an earlier run already moved is read again. */
