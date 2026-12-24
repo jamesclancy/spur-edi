@@ -1,4 +1,3 @@
-import { canTransition, newId, type RunTrigger } from '@spur/domain';
 import { builder, type SpurContext } from '../builder.ts';
 import type { ArtifactEventRec, ArtifactRec, RunRec } from '../records.ts';
 import {
@@ -7,6 +6,7 @@ import {
   loadOrNull,
   type RunListArgs,
 } from '../sources/index.ts';
+import { mockRunReads } from '../sources/mock-monitoring.ts';
 import { Channel } from './channels.ts';
 import {
   AckStateEnum,
@@ -16,9 +16,9 @@ import {
   connectionOf,
   DirectionEnum,
   EditypeEnum,
+  failed,
   keysetPage,
   loadOrThrow,
-  mustGet,
   notFound,
   pageArgs,
   payloadOf,
@@ -224,42 +224,17 @@ const BulkPayload = builder
     }),
   });
 
-/** Records a new running Run; the stub never advances it (REQ-API-009). */
-export function startRun(
-  ctx: SpurContext,
-  trigger: RunTrigger,
-  routeId: string | null,
-  pending = 0,
-) {
-  const run: RunRec = {
-    id: newId(ctx.clock),
-    trigger,
-    status: 'running',
-    routeId,
-    startedAt: ctx.clock.now().toISOString(),
-    endedAt: null,
-    counts: { pending, ok: 0, error: 0 },
-  };
-  ctx.data.runs.unshift(run);
-  return { run, errors: [] };
-}
+export { MOCK_RUN_READS } from '../sources/mock-monitoring.ts';
 
-/**
- * A mock run started by `runRoute` stays `RUNNING` for this many `run(id)` reads and finishes
- * `OK` on the last one, so clients can watch a run end without a real engine (REQ-API-009).
- */
-export const MOCK_RUN_READS = 3;
-const readsLeft = new WeakMap<RunRec, number>();
-
-/** Counts one `run(id)` read of a run started by `runRoute`, finishing it on the last read. */
+/** Counts one `run(id)` read of a run started by a mock `runRoute`, finishing it on the last read. */
 function advanceMockRun(ctx: SpurContext, run: RunRec | null): RunRec | null {
-  const left = run ? readsLeft.get(run) : undefined;
+  const left = run ? mockRunReads.get(run) : undefined;
   if (!run || left === undefined) return run;
   if (left > 1) {
-    readsLeft.set(run, left - 1);
+    mockRunReads.set(run, left - 1);
     return run;
   }
-  readsLeft.delete(run);
+  mockRunReads.delete(run);
   run.status = 'ok';
   run.endedAt = ctx.clock.now().toISOString();
   run.counts = { pending: 0, ok: run.counts.ok + run.counts.pending, error: run.counts.error };
@@ -380,56 +355,97 @@ builder.queryFields((t) => ({
   }),
 }));
 
-const artifactsFor = (ctx: SpurContext, ids: readonly string[]) =>
-  ids.map((id) => mustGet(ctx.data.artifacts, id, 'Artifact'));
+/** Longest discard reason kept in the event and the audit log. */
+export const MAX_DISCARD_REASON = 1000;
 
+const noIds = (): UserErrorShape => ({
+  field: ['ids'],
+  code: 'CONFIG_INVALID',
+  message: 'Name at least one artifact',
+});
+
+/** The ids a bulk action started: those without a user error at `["ids", "<index>"]`. */
+export function startedIds(ids: readonly string[], errors: readonly UserErrorShape[]): string[] {
+  const refused = new Set(errors.map((e) => (e.field?.[0] === 'ids' ? e.field[1] : undefined)));
+  return [...new Set(ids.filter((_, i) => !refused.has(String(i))))];
+}
+
+// WP-504b: every action calls its source (the WP-309 run functions in the API, the mock world in
+// `pnpm api:mock`) and returns the run at once, still running (REQ-API-009).
 builder.mutationFields((t) => ({
   runRoute: t.field({
     authScopes: { operator: true },
     type: RunPayload,
     args: { routeId: t.arg.id({ required: true }) },
-    resolve: (_, { routeId }, ctx) => {
-      const route = mustGet(ctx.data.routes, routeId, 'Route');
-      const started = startRun(ctx, 'manual', routeId, Math.max(1, route.inbound.length));
-      readsLeft.set(started.run, MOCK_RUN_READS);
-      return started;
-    },
+    resolve: (_, { routeId }, ctx) => ctx.sources.actions.runRoute(routeId),
   }),
   retryArtifacts: t.field({
     authScopes: { operator: true },
     type: RunPayload,
     args: { ids: t.arg.idList({ required: true }) },
-    resolve: (_, { ids }, ctx) => startRun(ctx, 'retry', null, artifactsFor(ctx, ids).length),
+    resolve: (_, { ids }, ctx) =>
+      ids.length === 0 ? failed('run', [noIds()]) : ctx.sources.actions.retryArtifacts(ids),
   }),
   reprocessArtifacts: t.field({
     authScopes: { operator: true },
     type: RunPayload,
     args: { ids: t.arg.idList({ required: true }) },
-    resolve: (_, { ids }, ctx) => startRun(ctx, 'reprocess', null, artifactsFor(ctx, ids).length),
+    resolve: (_, { ids }, ctx) =>
+      ids.length === 0 ? failed('run', [noIds()]) : ctx.sources.actions.reprocessArtifacts(ids),
   }),
   resendArtifacts: t.field({
     authScopes: { operator: true },
     type: RunPayload,
     args: { ids: t.arg.idList({ required: true }), channelId: t.arg.id() },
-    resolve: (_, { ids, channelId }, ctx) => {
-      if (channelId) mustGet(ctx.data.channels, channelId, 'Channel');
-      return startRun(ctx, 'resend', null, artifactsFor(ctx, ids).length);
+    resolve: async (_, { ids, channelId }, ctx) => {
+      if (ids.length === 0) return failed('run', [noIds()]);
+      const result = await ctx.sources.actions.resendArtifacts(ids, channelId ?? null);
+      if (result.run !== null) {
+        // REQ-SEC-008, REQ-API-008: one audit event naming the files and the run.
+        await ctx.audit.record({
+          action: 'resendArtifacts',
+          entityType: 'run',
+          entityId: result.run.id,
+          before: null,
+          after: {
+            runId: result.run.id,
+            ids: startedIds(ids, result.errors),
+            channelId: channelId ?? null,
+          },
+        });
+      }
+      return result;
     },
   }),
   discardArtifacts: t.field({
     authScopes: { operator: true },
     type: BulkPayload,
     args: { ids: t.arg.idList({ required: true }), reason: t.arg.string({ required: true }) },
-    resolve: (_, { ids, reason }, ctx) => {
-      if (reason.trim() === '') {
-        return {
-          affected: 0,
-          errors: [{ field: ['reason'], code: 'CONFIG_INVALID', message: 'Must not be empty' }],
-        };
+    resolve: async (_, { ids, reason }, ctx) => {
+      const text = reason.trim();
+      if (text === '' || text.length > MAX_DISCARD_REASON) {
+        const message =
+          text === '' ? 'Must not be empty' : `At most ${MAX_DISCARD_REASON} characters`;
+        return { affected: 0, errors: [{ field: ['reason'], code: 'CONFIG_INVALID', message }] };
       }
-      const artifacts = artifactsFor(ctx, ids).filter((a) => canTransition(a.status, 'discarded'));
-      for (const a of artifacts) a.status = 'discarded';
-      return { affected: artifacts.length, errors: [] };
+      if (ids.length === 0) return { affected: 0, errors: [noIds()] };
+      const { affected, discardedIds, errors } = await ctx.sources.actions.discardArtifacts(
+        ids,
+        text,
+      );
+      const first = discardedIds[0];
+      if (first !== undefined) {
+        // REQ-SEC-008: one audit event naming the ids and the reason. SPEC-Q-297: the row's
+        // entity is the first artifact discarded; `after.ids` names them all.
+        await ctx.audit.record({
+          action: 'discardArtifacts',
+          entityType: 'artifact',
+          entityId: first,
+          before: null,
+          after: { ids: discardedIds, reason: text },
+        });
+      }
+      return { affected, errors };
     },
   }),
 }));

@@ -31,6 +31,11 @@ export const stdoutLogger: Logger = {
   warn: (message, data) => write('warn', message, data),
   error: (message, data) => write('error', message, data),
 };
+/** One EMF JSON line per metric on stdout, as the worker writes them. */
+const stdoutMetrics = (line: string): void => {
+  process.stdout.write(`${line}\n`);
+};
+
 function write(level: string, message: string, data?: Record<string, unknown>) {
   process.stdout.write(`${JSON.stringify({ level, message, ...data })}\n`);
 }
@@ -88,6 +93,8 @@ export function buildApi(
       egressAddresses: env.SPUR_EGRESS_ADDRESSES,
       ...(schedules === undefined ? {} : { schedules }),
       logger,
+      // WP-504b: the monitoring actions start runs through the WP-309 run functions.
+      engine: { adapters, log: logger, metrics: stdoutMetrics },
     }),
     logger,
     // Adapters were constructed above, so readiness is the database answering.

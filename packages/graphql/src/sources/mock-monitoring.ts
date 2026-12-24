@@ -1,11 +1,16 @@
-import type { ClockLike } from '@spur/domain';
+import { type ClockLike, newId, type RunTrigger } from '@spur/domain';
 import type { ArtifactRec, MockArtifactRec, RunRec, TenantData } from '../records.ts';
-import type {
-  ArtifactListFilter,
-  CursorPage,
-  RunsSource,
-  StatsPointShape,
-  StatsSource,
+import type { UserErrorShape } from '../schema/common.ts';
+import {
+  type ActionsSource,
+  type ArtifactListFilter,
+  type CursorPage,
+  DISCARD_REFUSED,
+  DISCARDED_EVENT_CODE,
+  type RunActionResult,
+  type RunsSource,
+  type StatsPointShape,
+  type StatsSource,
 } from './index.ts';
 
 // The WP-504 areas over the mock world (`pnpm api:mock`, unit tests). Cursors are offsets.
@@ -128,6 +133,114 @@ export function mockStatsSource(data: () => TenantData): StatsSource {
         points: [...points.entries()].sort((x, y) => x[0] - y[0]).map(([, p]) => p),
         errorsByCode: [...codes].map(([key, count]) => ({ key, count })),
       };
+    },
+  };
+}
+
+/**
+ * A mock run started by `runRoute` stays `RUNNING` for this many `run(id)` reads and finishes
+ * `OK` on the last one, so clients can watch a run end without a real engine (REQ-API-009).
+ */
+export const MOCK_RUN_READS = 3;
+/** `run(id)` reads left before a mock `runRoute` run finishes. */
+export const mockRunReads = new WeakMap<RunRec, number>();
+
+const idError = (index: number, code: string, message: string): UserErrorShape => ({
+  field: ['ids', String(index)],
+  code,
+  message,
+});
+
+/**
+ * The WP-504b actions over the mock world. Runs are recorded `running` and never advance, except
+ * a `runRoute` run, which finishes after MOCK_RUN_READS reads. Unknown ids are user errors.
+ */
+export function mockActionsSource(data: () => TenantData, clock: ClockLike): ActionsSource {
+  const startRun = (trigger: RunTrigger, routeId: string | null, pending: number): RunRec => {
+    const run: RunRec = {
+      id: newId(clock),
+      trigger,
+      status: 'running',
+      routeId,
+      startedAt: clock.now().toISOString(),
+      endedAt: null,
+      counts: { pending, ok: 0, error: 0 },
+    };
+    data().runs.unshift(run);
+    return run;
+  };
+  /** One run over the ids that exist; an unknown id is a NOT_FOUND user error. */
+  const bulk = (trigger: RunTrigger, ids: readonly string[]): RunActionResult => {
+    const errors: UserErrorShape[] = [];
+    let found = 0;
+    ids.forEach((id, index) => {
+      if (data().artifacts.some((a) => a.id === id)) found += 1;
+      else errors.push(idError(index, 'NOT_FOUND', 'No artifact has this id'));
+    });
+    return { run: startRun(trigger, null, found), errors };
+  };
+  return {
+    async runRoute(routeId) {
+      const route = data().routes.find((r) => r.id === routeId);
+      if (route === undefined) {
+        return {
+          run: null,
+          errors: [{ field: ['routeId'], code: 'NOT_FOUND', message: 'No route has this id' }],
+        };
+      }
+      const run = startRun('manual', routeId, Math.max(1, route.inbound.length));
+      mockRunReads.set(run, MOCK_RUN_READS);
+      return { run, errors: [] };
+    },
+    async submitInbound(channelId) {
+      const channel = data().channels.find((c) => c.id === channelId);
+      if (channel === undefined || channel.direction !== 'in') {
+        return {
+          run: null,
+          errors: [
+            { field: ['channelId'], code: 'CONFIG_INVALID', message: 'Not an inbound channel' },
+          ],
+        };
+      }
+      return { run: startRun('manual', null, 1), errors: [] };
+    },
+    retryArtifacts: async (ids) => bulk('retry', ids),
+    reprocessArtifacts: async (ids) => bulk('reprocess', ids),
+    async resendArtifacts(ids, channelId) {
+      if (channelId !== null && !data().channels.some((c) => c.id === channelId)) {
+        return {
+          run: null,
+          errors: [{ field: ['channelId'], code: 'NOT_FOUND', message: 'No channel has this id' }],
+        };
+      }
+      return bulk('resend', ids);
+    },
+    async discardArtifacts(ids, reason) {
+      const errors: UserErrorShape[] = [];
+      const discardedIds: string[] = [];
+      const at = clock.now().toISOString();
+      ids.forEach((id, index) => {
+        const a: MockArtifactRec | undefined = data().artifacts.find((x) => x.id === id);
+        if (a === undefined) {
+          errors.push(idError(index, 'NOT_FOUND', 'No artifact has this id'));
+        } else if (discardedIds.includes(id)) {
+          // Listed twice: discarded once.
+        } else if (a.status !== 'queued' && a.status !== 'error') {
+          errors.push(idError(index, 'ILLEGAL_TRANSITION', DISCARD_REFUSED));
+        } else {
+          a.status = 'discarded';
+          a.updatedAt = at;
+          a.events.push({
+            at,
+            level: 'info',
+            code: DISCARDED_EVENT_CODE,
+            message: 'Discarded by an operator',
+            data: { reason },
+          });
+          discardedIds.push(id);
+        }
+      });
+      return { affected: discardedIds.length, discardedIds, errors };
     },
   };
 }
