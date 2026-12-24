@@ -10,10 +10,12 @@ import {
   BRIDGE_FUNCTIONS,
   BRIDGE_STACK_RESERVE_DIVISOR,
   type BridgeFunction,
+  CPU_PUBLISH_INTERVAL_MILLIS,
   type HopReply,
   type HostMessage,
   MAX_BRIDGE_ARGS,
   type RunReport,
+  SIGNAL_CPU_MICROS,
   SIGNAL_INTERRUPT,
   SIGNAL_REPLY,
   START_MAPPING,
@@ -95,13 +97,51 @@ let hostStackOverflow = false;
  * become a catchable exception, so the run stops and the worker dies with it (INTERNAL).
  */
 let bridgeFault: Error | undefined;
-runtime.setInterruptHandler(
-  () =>
+
+/**
+ * Q-288: the thread's CPU usage when the mapping phase started, or undefined outside it. The
+ * REQ-SCR-003 `cpuMillis` budget is this thread's own CPU time, so time spent waiting for a core
+ * on a loaded machine, or blocked in `Atomics.wait` for a host reply (Q-248), is not charged.
+ */
+let cpuStart: NodeJS.CpuUsage | undefined;
+/** `performance.now()` of the last write to the CPU slot: writes are at most one per interval. */
+let cpuPublishedAt = 0;
+
+/** Writes the thread CPU microseconds since the mapping started to the signal slot. */
+function publishCpu(): void {
+  if (cpuStart === undefined) return;
+  const used = process.threadCpuUsage(cpuStart);
+  Atomics.store(signal, SIGNAL_CPU_MICROS, Math.min(used.user + used.system, 0x7fff_ffff));
+}
+
+/** The mapping phase starts: its CPU is measured from here (Q-288). */
+function startCpu(): void {
+  Atomics.store(signal, SIGNAL_CPU_MICROS, 0);
+  cpuStart = process.threadCpuUsage();
+  cpuPublishedAt = performance.now();
+}
+
+/** The mapping phase ends: the final value is written, for the host's post-run check. */
+function stopCpu(): void {
+  publishCpu();
+  cpuStart = undefined;
+}
+
+runtime.setInterruptHandler(() => {
+  if (cpuStart !== undefined) {
+    const now = performance.now();
+    if (now - cpuPublishedAt >= CPU_PUBLISH_INTERVAL_MILLIS) {
+      cpuPublishedAt = now;
+      publishCpu();
+    }
+  }
+  return (
     stackBreach ||
     hostStackOverflow ||
     bridgeFault !== undefined ||
-    Atomics.load(signal, SIGNAL_INTERRUPT) !== 0,
-);
+    Atomics.load(signal, SIGNAL_INTERRUPT) !== 0
+  );
+});
 
 const post = (message: WorkerMessage) => port.postMessage(message);
 
@@ -346,9 +386,14 @@ function runOne(message: HostMessage): RunReport {
       // Taken before any script code runs (see `invoke`).
       entry = ctx.getProp(ctx.global, '__spurInvoke');
       // The host's setup is done: the mapping's cpuMillis and wall-clock deadline start now.
-      hop(START_MAPPING, []);
-      const thrown = evaluate(ctx, message.compiledJs, config.scriptFilename);
-      report = thrown === undefined ? invoke(ctx, entry, message.inputJson) : { thrown };
+      startCpu();
+      try {
+        hop(START_MAPPING, []);
+        const thrown = evaluate(ctx, message.compiledJs, config.scriptFilename);
+        report = thrown === undefined ? invoke(ctx, entry, message.inputJson) : { thrown };
+      } finally {
+        stopCpu();
+      }
     }
   } catch (error) {
     // SPEC-Q-247: QuickJS can trap on an allocation that failed at the memory cap. That is the
