@@ -1,11 +1,13 @@
 // WP-311 AC1, AC2, AC4 and AC4a: the stuck-lease sweep over GSI3 (REQ-ENG-005, Q-257, Q-259).
 import { childId, type JobChunk } from '@spur/domain';
 import type { Artifact, NewArtifact, TrackingStore } from '@spur/ports';
+import { LEASE_SHARDS, leaseShard } from '@spur/tracking';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   createQueueHandler,
   type EngineDeps,
   LEASE_SECONDS,
+  LEASE_SHARD_IDS,
   type LeaseSweepDeps,
   queueOfStage,
   type StageDefinition,
@@ -274,6 +276,108 @@ describe('stuck leases', () => {
     const sent: Sent[] = [];
     expect((await sweepExpiredLeases(sweepDeps(world, sent), now())).requeued).toBe(1);
     expect(sent.map((s) => s.job.artifactId)).toEqual([PARENT]);
+  });
+});
+
+/** One child id of PARENT per stage given, all in one GSI3 shard, so that one page holds them. */
+function sameShard(stages: readonly ('received' | 'enveloped')[]): string[] {
+  const ids: string[] = [];
+  const shard = leaseShard(childId(PARENT, stages[0] as 'received', 0));
+  for (let i = 0; ids.length < stages.length; i++) {
+    const id = childId(PARENT, stages[ids.length] as 'received', i);
+    if (leaseShard(id) === shard) ids.push(id);
+  }
+  return ids;
+}
+
+/** Creates expired `processing` items on one GSI3 page: inbound at `received`, outbound at `enveloped`. */
+async function expiredOnOnePage(stages: readonly ('received' | 'enveloped')[]): Promise<string[]> {
+  const { tracking } = world.adapters;
+  const ids = sameShard(stages);
+  for (const [i, id] of ids.entries()) {
+    const at = stages[i] as 'received' | 'enveloped';
+    const direction = at === 'received' ? 'in' : 'out';
+    await tracking.createArtifact(TENANT, { id, kind: 'file', direction, stage: at, runId: RUN });
+    await tracking.takeLease(TENANT, id, { stage: at }, LEASE_SECONDS);
+  }
+  world.adapters.clock.advanceSeconds(LEASE_SECONDS + 1);
+  return ids;
+}
+
+describe('sweep failures', () => {
+  it('REQ-ENG-005 AC2 the sweep pages every store lease shard', () => {
+    expect(LEASE_SHARD_IDS).toEqual(Array.from({ length: LEASE_SHARDS }, (_, i) => i));
+  });
+
+  it('REQ-ENG-005 AC2 a send failure on one queue leaves no item of another queue on the page without a job', async () => {
+    const ids = await expiredOnOnePage(['received', 'enveloped']);
+    const deps = sweepDeps(world);
+    const sent: Sent[] = [];
+    const failed: string[] = [];
+    const firstQueueDown = {
+      ...deps,
+      queue: {
+        send: async (...args: Parameters<typeof deps.queue.send>) => {
+          if (failed.length === 0) {
+            failed.push(args[0]);
+            throw new Error('queue down');
+          }
+          for (const job of args[1]) sent.push({ queue: args[0], job });
+          await deps.queue.send(...args);
+        },
+      },
+    };
+    await expect(sweepExpiredLeases(firstQueueDown, now())).rejects.toThrow('queue down');
+    // The other queue's item went out; the failed queue's item is processing on a short lease.
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.queue).not.toBe(failed[0]);
+    const statuses = await Promise.all(ids.map(async (id) => (await read(id)).status));
+    expect(statuses.sort()).toEqual(['processing', 'queued']);
+
+    world.adapters.clock.advanceSeconds(2);
+    const later: Sent[] = [];
+    expect((await sweepExpiredLeases(sweepDeps(world, later), now())).requeued).toBe(1);
+    expect(later.map((s) => s.queue)).toEqual(failed);
+    expect([...sent, ...later].map((s) => s.job.artifactId).sort()).toEqual([...ids].sort());
+    expect(world.lines).toContainEqual(
+      expect.objectContaining({ message: 'housekeeping.lease_send_failed', queue: failed[0] }),
+    );
+  });
+
+  it('REQ-ENG-005 AC2 a store error on one move still sends the items already moved on the page', async () => {
+    const ids = await expiredOnOnePage(['received', 'received', 'received']);
+    const { tracking } = world.adapters;
+    let calls = 0;
+    let failedId: string | undefined;
+    const faulty: LeaseSweepDeps['tracking'] = {
+      ...bound(tracking),
+      async transitionStatus(tenantId, id, change) {
+        calls += 1;
+        if (calls === 2) {
+          failedId = id;
+          throw new Error('throttled');
+        }
+        return tracking.transitionStatus(tenantId, id, change);
+      },
+    };
+    const sent: Sent[] = [];
+    await expect(
+      sweepExpiredLeases({ ...sweepDeps(world, sent), tracking: faulty }, now()),
+    ).rejects.toThrow('throttled');
+    const others = ids.filter((id) => id !== failedId);
+    expect(sent.map((s) => s.job.artifactId).sort()).toEqual([...others].sort());
+    for (const id of others) expect((await read(id)).status).toBe('queued');
+    expect((await read(failedId as string)).status).toBe('processing');
+    expect(world.lines).toContainEqual(
+      expect.objectContaining({
+        message: 'housekeeping.lease_requeue_failed',
+        artifactId: failedId,
+      }),
+    );
+
+    const later: Sent[] = [];
+    expect((await sweepExpiredLeases(sweepDeps(world, later), now())).requeued).toBe(1);
+    expect(later.map((s) => s.job.artifactId)).toEqual([failedId]);
   });
 });
 

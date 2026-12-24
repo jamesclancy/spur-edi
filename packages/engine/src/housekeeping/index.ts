@@ -1,5 +1,5 @@
 export {
-  LEASE_SHARDS,
+  LEASE_SHARD_IDS,
   type LeaseSweepDeps,
   type LeaseSweepResult,
   queueOfStage,

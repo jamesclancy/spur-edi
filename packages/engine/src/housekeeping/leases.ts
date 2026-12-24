@@ -12,8 +12,18 @@ import { errorFields, type LogSink } from '../logging.ts';
 import { chunkJobFor } from '../receive/index.ts';
 import { newTraceparent } from '../trace.ts';
 
-/** GSI3 shards (section 7, `PROC#<0..15>`). */
-export const LEASE_SHARDS = 16;
+/**
+ * GSI3 shards (section 7, `PROC#<0..15>`), taken from the port's shard type: the check below fails
+ * to compile if the list and `RunCounterShard` drift apart. A test also holds it to the store's
+ * `LEASE_SHARDS`, which the engine cannot import at run time (it depends on ports only).
+ */
+export const LEASE_SHARD_IDS = [
+  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+] as const satisfies readonly RunCounterShard[];
+const allShardsListed: [Exclude<RunCounterShard, (typeof LEASE_SHARD_IDS)[number]>] extends [never]
+  ? true
+  : false = true;
+void allShardsListed;
 /** Items read per GSI3 page. */
 const PAGE_LIMIT = 100;
 /**
@@ -68,41 +78,71 @@ export async function sweepExpiredLeases(
 ): Promise<LeaseSweepResult> {
   const before = now.toISOString();
   const result: LeaseSweepResult = { requeued: 0, skipped: 0, unroutable: 0 };
-  for (let shard = 0; shard < LEASE_SHARDS; shard++) {
+  for (const shard of LEASE_SHARD_IDS) {
     let cursor: string | undefined;
     do {
-      const page = await deps.tracking.listExpiredLeases(shard as RunCounterShard, before, {
+      const page = await deps.tracking.listExpiredLeases(shard, before, {
         limit: PAGE_LIMIT,
         ...(cursor === undefined ? {} : { cursor }),
       });
-      const byQueue = new Map<QueueName, Requeued[]>();
-      for (const item of page.items) {
-        const queue = queueOfStage(item);
-        if (queue === undefined) {
-          result.unroutable += 1;
-          deps.log?.warn('housekeeping.lease_unroutable', {
-            tenantId: item.tenantId,
-            artifactId: item.id,
-            stage: item.stage,
-          });
-          continue;
-        }
-        const requeued = await requeue(deps, item);
-        if (requeued === null) {
-          result.skipped += 1;
-          continue;
-        }
-        byQueue.set(queue, [...(byQueue.get(queue) ?? []), requeued]);
-      }
-      for (const [queue, items] of byQueue) {
-        await send(deps, queue, items);
-        result.requeued += items.length;
-      }
+      const failures = await sweepPage(deps, page.items, result);
+      // The page's moved items have all been sent or leased again; stop at the first bad page.
+      if (failures.length > 0) throw failures[0];
       cursor = page.cursor;
     } while (cursor !== undefined);
   }
   deps.log?.info('housekeeping.leases_swept', { ...result });
   return result;
+}
+
+/**
+ * Moves and sends one page. A failure never stops the page half-way, so that no item is left
+ * `queued` without a job: an item whose move fails is still `processing` and is skipped (the next
+ * sweep finds it); every queue is tried, and the items of a queue whose send fails take a short
+ * lease again. The errors are returned for the caller to throw once the page is done.
+ */
+async function sweepPage(
+  deps: LeaseSweepDeps,
+  items: readonly Artifact[],
+  result: LeaseSweepResult,
+): Promise<unknown[]> {
+  const failures: unknown[] = [];
+  const byQueue = new Map<QueueName, Requeued[]>();
+  for (const item of items) {
+    const queue = queueOfStage(item);
+    if (queue === undefined) {
+      result.unroutable += 1;
+      deps.log?.warn('housekeeping.lease_unroutable', {
+        tenantId: item.tenantId,
+        artifactId: item.id,
+        stage: item.stage,
+      });
+      continue;
+    }
+    let requeued: Requeued | null;
+    try {
+      requeued = await requeue(deps, item);
+    } catch (error) {
+      failures.push(error);
+      deps.log?.error('housekeeping.lease_requeue_failed', {
+        ...errorFields(error),
+        tenantId: item.tenantId,
+        artifactId: item.id,
+      });
+      continue;
+    }
+    if (requeued === null) {
+      result.skipped += 1;
+      continue;
+    }
+    byQueue.set(queue, [...(byQueue.get(queue) ?? []), requeued]);
+  }
+  for (const [queue, queued] of byQueue) {
+    const sent = await send(deps, queue, queued);
+    result.requeued += sent.count;
+    if (sent.failure !== undefined) failures.push(sent.failure.error);
+  }
+  return failures;
 }
 
 interface Requeued {
@@ -138,12 +178,23 @@ async function requeue(deps: LeaseSweepDeps, item: Artifact): Promise<Requeued |
   return { artifact: queued, job };
 }
 
+interface SendResult {
+  /** Jobs that went out. */
+  count: number;
+  /** Set when a batch failed; its items and the later ones took a short lease again. */
+  failure?: { error: unknown };
+}
+
 /**
  * Sends the jobs of one queue in batches of at most 10. If a batch fails, its items and the later
  * ones take a short lease again, which puts them back in GSI3 for the next sweep, and the error is
- * thrown. A crash of the sweep itself between the move and the send is not repaired (SPEC-Q-286).
+ * returned. A crash of the sweep itself between the move and the send is not repaired (SPEC-Q-286).
  */
-async function send(deps: LeaseSweepDeps, queue: QueueName, items: Requeued[]): Promise<void> {
+async function send(
+  deps: LeaseSweepDeps,
+  queue: QueueName,
+  items: readonly Requeued[],
+): Promise<SendResult> {
   for (let start = 0; start < items.length; start += MAX_JOB_BATCH) {
     const batch = items.slice(start, start + MAX_JOB_BATCH);
     try {
@@ -152,10 +203,12 @@ async function send(deps: LeaseSweepDeps, queue: QueueName, items: Requeued[]): 
         batch.map((i) => i.job),
       );
     } catch (error) {
+      deps.log?.error('housekeeping.lease_send_failed', { ...errorFields(error), queue });
       await leaseAgain(deps, items.slice(start));
-      throw error;
+      return { count: start, failure: { error } };
     }
   }
+  return { count: items.length };
 }
 
 async function leaseAgain(deps: LeaseSweepDeps, items: readonly Requeued[]): Promise<void> {
