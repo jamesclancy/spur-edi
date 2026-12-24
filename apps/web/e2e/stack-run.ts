@@ -224,6 +224,8 @@ try {
       E2E_BASE_URL: `http://localhost:${webPort}`,
       E2E_DEMO_DIR: env.SPUR_DEMO_DIR,
     });
+    // A failed journey is often a server error the browser only sees as "Internal error".
+    if (code !== 0) process.stderr.write(`--- pnpm dev output (last lines) ---\n${log.join('')}\n`);
   }
 } catch (error) {
   process.stderr.write(`${String(error)}\n--- pnpm dev output (last lines) ---\n${log.join('')}\n`);

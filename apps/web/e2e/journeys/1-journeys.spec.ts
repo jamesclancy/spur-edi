@@ -156,11 +156,6 @@ test('section 17 @e2e-stack journey: drop a file and see it sent', async ({ page
 });
 
 test('section 17 @e2e-stack journey: retry an error', async ({ page }) => {
-  // Found by this journey: retryArtifacts still resolves ids against the mock data, so the real
-  // API answers NOT_FOUND ("Retry failed: Artifact not found") for a real error artifact. The
-  // WP-504 actions are not served from the stores yet (follow-up recorded in WP-512's PR). This
-  // marker makes the run fail as soon as retry works, so it is removed then.
-  test.fail(true, 'retryArtifacts is not served from the tracking store yet (WP-504 actions)');
   const name = `broken-${RUN}.edi`;
   await drop(
     name,
