@@ -1,11 +1,12 @@
 // AC4 and AC4a: a crash after any commit step is repaired by running the job again.
 import { childId, SpurError } from '@spur/domain';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createQueueHandler,
   defineStageHandler,
   type EngineDeps,
   LEASE_SECONDS,
+  putOnce,
   type StageDefinition,
 } from '../../src/index.ts';
 import {
@@ -75,11 +76,7 @@ describe('crash after each commit step', () => {
       expect(await sweepExpiredLeases(world)).toEqual(flipped ? [] : [PARENT]);
       await drain(world, healthy);
 
-      const expected = await uninterrupted();
-      // Side effects come first, so only a crash there leaves no object for the re-run to keep.
-      const kept = step === 'tracking.commitSideEffects' ? 2 : 1;
-      expected.objects[chunkKey(PARENT)] = `written by run ${kept}`;
-      expect(await finalState(world, PARENT, CHILDREN)).toEqual(expected);
+      expect(await finalState(world, PARENT, CHILDREN)).toEqual(await uninterrupted());
       expect(parent.runs()).toBe(flipped ? 1 : 2);
       expect([...children.runs.values()]).toEqual(Array(CHILDREN).fill(1));
     },
@@ -91,13 +88,70 @@ describe('crash after each commit step', () => {
     expect(calls.filter((c) => steps.includes(c))).toEqual(COMMIT_STEPS);
   });
 
-  it('REQ-ENG-005 Q-257 AC4 the first stored object is kept on a re-run', async () => {
+  it('REQ-ENG-005 Q-257 Q-272 AC1 a re-run with equal bytes keeps the stored object and ends ok', async () => {
     const parent = fanOut(1);
     await crash('blobs.put', parent);
+    const get = vi.spyOn(world.adapters.blobs, 'get');
     world.adapters.clock.advanceSeconds(LEASE_SECONDS + 1);
-    await worker(world.deps, parent)([received(jobFor(PARENT))]);
+    expect(await worker(world.deps, parent)([received(jobFor(PARENT))])).toEqual([]);
     expect(parent.runs()).toBe(2);
-    expect(await readObject(world, chunkKey(PARENT))).toBe('written by run 1');
+    // The stored object was read back to compare it.
+    expect(get).toHaveBeenCalledWith(chunkKey(PARENT));
+    expect(await readObject(world, chunkKey(PARENT))).toBe(`chunk of ${PARENT}`);
+    expect((await world.adapters.tracking.getArtifact(TENANT, PARENT))?.status).toBe('ok');
+  });
+
+  it('REQ-ENG-005 REQ-ENG-007 Q-272 Q-304 AC2 AC5 a re-run with other bytes ends in PAYLOAD_MISMATCH at once', async () => {
+    const parent = fanOut(2, { vary: true });
+    await crash('blobs.put', parent);
+    world.adapters.clock.advanceSeconds(LEASE_SECONDS + 1);
+    world.lines.length = 0;
+    expect(await worker(world.deps, parent)([received(jobFor(PARENT))])).toEqual([]);
+    const key = chunkKey(PARENT);
+    const message =
+      'A re-run produced other bytes than the object an earlier run stored under this key';
+    expect(await world.adapters.tracking.getArtifact(TENANT, PARENT)).toMatchObject({
+      status: 'error',
+      error: { code: 'PAYLOAD_MISMATCH', message, details: { key, artifactId: PARENT } },
+    });
+    // The first object stays, no child points into it, and the first run's allocation stays.
+    expect(await readObject(world, key)).toBe('written by run 1');
+    expect((await world.adapters.tracking.listChildren(TENANT, PARENT)).items).toEqual([]);
+    const allocations = await world.adapters.tracking.listCounterAllocations(TENANT, PARENT);
+    expect(allocations.map((a) => a.value)).toEqual([1n]);
+    expect(world.metrics).toContainEqual(
+      expect.objectContaining({ Errors: 1, Code: 'PAYLOAD_MISMATCH' }),
+    );
+    expect(world.lines.map((l) => l.message)).toContain('stage.failed');
+    // AC5: no bytes of either object in a log line.
+    expect(JSON.stringify(world.lines)).not.toContain('written by run');
+  });
+
+  it('REQ-BLOB-001 Q-272 AC4 putOnce keeps equal bytes, refuses other ones and never swallows a foreign CONFLICT', async () => {
+    const { adapters } = world;
+    const id = await newFile(world);
+    const key = chunkKey(id);
+    const meta = { artifactId: id, contentType: 'text/plain' };
+    const own = new Set([id]);
+    await putOnce(adapters, TENANT, { key, body: Buffer.from('same'), meta }, own);
+    await expect(
+      putOnce(adapters, TENANT, { key, body: Buffer.from('same'), meta }, own),
+    ).resolves.toBeUndefined();
+    const refused = putOnce(adapters, TENANT, { key, body: Buffer.from('PO-SECRET'), meta }, own);
+    await expect(refused).rejects.toMatchObject({
+      code: 'PAYLOAD_MISMATCH',
+      details: { key, artifactId: id },
+    });
+    const error = await refused.catch((e: unknown) => e);
+    expect(JSON.stringify([String(error), (error as SpurError).details])).not.toContain(
+      'PO-SECRET',
+    );
+    // Not the job's own key: the CONFLICT is rethrown as it is, and the object is not read.
+    const get = vi.spyOn(adapters.blobs, 'get');
+    await expect(
+      putOnce(adapters, TENANT, { key, body: Buffer.from('same'), meta }, new Set(['other'])),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(get).not.toHaveBeenCalled();
   });
 
   it('REQ-ENG-005 AC4 a CONFLICT on a key the job does not own is not swallowed', async () => {
@@ -114,7 +168,7 @@ describe('crash after each commit step', () => {
 });
 
 describe('counter contention without a crash', () => {
-  it('REQ-ENG-005 REQ-SCR-007 Q-261 AC6a a retry after a moved counter stores the number it was allocated', async () => {
+  it('REQ-ENG-005 REQ-SCR-007 Q-261 Q-273 AC6a a re-send after a moved counter stores the number it was allocated', async () => {
     const { tracking } = world.adapters;
     const [a, b] = [await newFile(world), await newFile(world)];
     let runsOfA = 0;
@@ -150,8 +204,10 @@ describe('counter contention without a crash', () => {
     });
     const handler = defineStageHandler(invoice, world.deps);
 
-    expect(await handler([received(jobFor(a), 1, 'a')])).toEqual(['a']);
-    expect(await handler([received(jobFor(a), 2, 'a')])).toEqual([]);
+    // Q-273: the lost counter commit sends A again for free instead of failing the message.
+    expect(await handler([received(jobFor(a), 1, 'a')])).toEqual([]);
+    expect((await tracking.getArtifact(TENANT, a))?.status).toBe('queued');
+    expect(await handler([received(jobFor(a, { attempt: 1 }), 1, 'a')])).toEqual([]);
 
     const result = async (id: string) => ({
       status: (await tracking.getArtifact(TENANT, id))?.status,
@@ -168,7 +224,7 @@ describe('counter contention without a crash', () => {
     expect(await result(b)).toEqual(invoiced(1n));
     expect(await result(a)).toEqual(invoiced(2n));
     const outcomes = world.lines.map((l) => l.message).filter((m) => m.startsWith('stage.'));
-    expect(outcomes).toEqual(['stage.done', 'stage.retry', 'stage.done']);
+    expect(outcomes).toEqual(['stage.done', 'stage.counter_conflict_resent', 'stage.done']);
   });
 });
 

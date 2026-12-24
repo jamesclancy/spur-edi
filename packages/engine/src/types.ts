@@ -7,7 +7,6 @@ import type {
   ArtifactError,
   ArtifactFields,
   BlobMeta,
-  BlobStore,
   Clock,
   CompiledConfig,
   NewArtifact,
@@ -60,10 +59,13 @@ export interface StageContext {
 /** What a stage gets when its body could not start. */
 export type NotRunContext = Pick<StageContext, 'artifact' | 'adapters' | 'clock' | 'log'>;
 
-/** An object to write once. `meta.artifactId` names the artifact that owns the key. */
+/**
+ * An object to write once. `meta.artifactId` names the artifact that owns the key. The body is
+ * bytes, not a stream, so a re-run can compare it with an object it finds stored (Q-272).
+ */
 export interface PayloadWrite {
   key: string;
-  body: Parameters<BlobStore['put']>[1];
+  body: Uint8Array;
   meta: Omit<BlobMeta, 'tenantId'>;
 }
 

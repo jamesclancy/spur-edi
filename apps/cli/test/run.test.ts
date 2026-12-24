@@ -309,3 +309,57 @@ describe('spur run (WP-310)', () => {
     expect(closed()).toBe(true);
   });
 });
+
+describe('spur run <routeCode> with the local registry (WP-309e)', () => {
+  /** A memory runtime with the demo route, its inbound channel turned into `type`. */
+  async function routeTarget(type: string) {
+    const folders = demoFolders(await mkdtemp(join(root, `registry-${type}-`)));
+    const runtime = await buildLocalRuntime(
+      'memory',
+      { SPUR_RUNTIME: 'memory', SPUR_BLOB_DIR: join(root, 'blobs') },
+      { logger: quiet },
+    );
+    const { adapters } = runtime;
+    const config = demoConfig(
+      { ...input, inboundFolder: folders.inbound, outboundFolder: folders.outbound },
+      adapters.clock,
+    );
+    await adapters.configSnapshots.publish(DEMO_IDS.tenant, {
+      ...config,
+      channels: config.channels.map((c) =>
+        c.id === DEMO_IDS.channels.in && type !== 'localdir' ? { ...c, type, settings: {} } : c,
+      ),
+    });
+    return runtime;
+  }
+
+  async function runsOf(runtime: Awaited<ReturnType<typeof routeTarget>>) {
+    const { items } = await runtime.adapters.tracking.listRuns(DEMO_IDS.tenant, {});
+    return items;
+  }
+
+  it('REQ-API-009 Q-300 WP-309e AC6 an http-in-only route exits 1 with CONFIG_INVALID and writes no run', async () => {
+    const runtime = await routeTarget('http-in');
+    const result = await spur(
+      ['run', DEMO_CODES.route, '--tenant', DEMO_IDS.tenant],
+      runTargetOf(runtime),
+    );
+    expect(result.err).toMatch(/did not start: CONFIG_INVALID/);
+    expect(result.code).toBe(1);
+    expect(await runsOf(runtime)).toEqual([]);
+  });
+
+  it('REQ-API-009 WP-309e AC6 a localdir route starts its manual run', async () => {
+    const runtime = await routeTarget('localdir');
+    const result = await spur(
+      ['run', DEMO_CODES.route, '--tenant', DEMO_IDS.tenant],
+      runTargetOf(runtime),
+    );
+    expect(result.err).toBe('');
+    expect(result.out).toMatch(/^run [0-9a-f-]{36} started\n$/);
+    expect(result.code).toBe(0);
+    expect(await runsOf(runtime)).toEqual([
+      expect.objectContaining({ trigger: 'manual', routeId: DEMO_IDS.route }),
+    ]);
+  });
+});

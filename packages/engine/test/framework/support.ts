@@ -11,7 +11,13 @@ import {
   TestClock,
 } from '@spur/adapters-local';
 import { createChannelRegistry } from '@spur/channels';
-import { childId, createChannelSettingsRegistry, type JobMessage, type Stage } from '@spur/domain';
+import {
+  childId,
+  createChannelSettingsRegistry,
+  type JobMessage,
+  SpurError,
+  type Stage,
+} from '@spur/domain';
 import type {
   ArtifactEvent,
   CompiledConfig,
@@ -208,6 +214,30 @@ export function crashAfter(
   return { deps: { ...world.deps, adapters }, calls };
 }
 
+/**
+ * Makes the world's tracking store lose side-effect commits: the first `times` calls of
+ * `commitSideEffects` for each artifact that `loses` picks throw `CONFLICT`, as when another job
+ * moved a counter first, and commit nothing. Returns the conflicts thrown so far per artifact.
+ */
+export function loseSideEffectCommits(
+  world: World,
+  loses: (artifactId: string) => boolean,
+  times: number,
+): Map<string, number> {
+  const { tracking } = world.adapters;
+  const commit = tracking.commitSideEffects.bind(tracking);
+  const thrown = new Map<string, number>();
+  tracking.commitSideEffects = async (tenantId, artifactId, effects) => {
+    const count = thrown.get(artifactId) ?? 0;
+    if (count < times && loses(artifactId)) {
+      thrown.set(artifactId, count + 1);
+      throw new SpurError('CONFLICT', 'A counter moved', { details: { artifactId } });
+    }
+    return commit(tenantId, artifactId, effects);
+  };
+  return thrown;
+}
+
 /** What the WP-311 sweep does: expired leases go back to `queued` and their job is sent again. */
 export async function sweepExpiredLeases(world: World): Promise<string[]> {
   const { tracking, clock, queue } = world.adapters;
@@ -235,10 +265,13 @@ export const chunkKey = (parentId: string): string =>
 
 /**
  * A stage that uses every commit step: one chunk object, `count` children with a job each (as
- * chunk jobs), one counter allocation and an event. Its object differs from run to run, so a test
- * can tell which run's bytes were kept.
+ * chunk jobs), one counter allocation and an event. Its object has the same bytes on every run, as
+ * a sound body's must (Q-272); with `vary` they differ from run to run.
  */
-export function fanOut(count: number): StageDefinition & { runs: () => number } {
+export function fanOut(
+  count: number,
+  { vary = false } = {},
+): StageDefinition & { runs: () => number } {
   let runs = 0;
   return {
     ...stage(async ({ artifact, adapters, clock, childId: child }): Promise<StageOutcome> => {
@@ -250,7 +283,7 @@ export function fanOut(count: number): StageDefinition & { runs: () => number } 
         payloads: [
           {
             key: chunkKey(artifact.id),
-            body: Buffer.from(`written by run ${runs}`),
+            body: Buffer.from(vary ? `written by run ${runs}` : `chunk of ${artifact.id}`),
             meta: { artifactId: artifact.id, contentType: 'application/octet-stream' },
           },
         ],

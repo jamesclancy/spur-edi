@@ -1,9 +1,13 @@
-import { childId } from '@spur/domain';
+import { childId, type JobChunk } from '@spur/domain';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ACK_NOT_TRANSLATED_EVENT_CODE,
   ATTEMPT_LIMIT,
   CdxWriter,
+  counterConflictDelay,
+  createProcessStage,
+  createQueueHandler,
+  createTranslateStep,
   LEASE_SECONDS,
   readCdxIndex,
 } from '../../src/index.ts';
@@ -11,7 +15,11 @@ import { readAll } from '../../src/read-all.ts';
 import {
   COMMIT_STEPS,
   crashAfter,
+  drain,
   events,
+  jobFor,
+  loseSideEffectCommits,
+  RUN,
   sweepExpiredLeases,
   TENANT,
   type World,
@@ -441,8 +449,10 @@ describe('side effects', () => {
       expect(await runJob(world, b.id)).toEqual([]);
       return value;
     });
-    expect(await runJob(world, a.id)).toEqual(['m1']);
-    expect(await runJob(world, a.id, { receiveCount: 2 })).toEqual([]);
+    // Q-273: A's lost counter commit sends its job again without failing the message.
+    expect(await runJob(world, a.id)).toEqual([]);
+    expect((await tracking.getArtifact(TENANT, a.id))?.status).toBe('queued');
+    expect(await runJob(world, a.id)).toEqual([]);
     for (const [id, number] of [
       [a.id, 2n],
       [b.id, 1n],
@@ -452,6 +462,80 @@ describe('side effects', () => {
       expect(await allocated(world, documents[0]?.id)).toEqual([number]);
     }
   });
+
+  it('REQ-ENG-008 REQ-SCR-007 Q-273 AC6 AC7 two chunk jobs of one file share a counter, and the loser is re-sent until it wins', async () => {
+    const world = await bodyWorld(COUNT);
+    const one = interchange([ordersMessage('1')]);
+    const two = interchange([ordersMessage('2')]).replaceAll('IC1', 'IC2');
+    const file = await receive(world, one + two);
+    const chunks: JobChunk[] = [
+      { index: 0, offset: 0, length: one.length },
+      { index: 1, offset: one.length, length: two.length },
+    ];
+    const ids = chunks.map((c) => childId(file.id, 'received', c.index));
+    const { tracking, queue } = world.adapters;
+    await tracking.writeChildren(
+      TENANT,
+      file.id,
+      chunks.map(({ offset, length }, i) => ({
+        id: ids[i] as string,
+        kind: 'file',
+        direction: 'in',
+        stage: 'received',
+        runId: RUN,
+        blob: { key: file.blob?.key as string, offset, length },
+      })),
+    );
+    const [winner, loser] = ids as [string, string];
+    // The loser's document loses its counter commit on each of its first 6 tries.
+    const lost = loseSideEffectCommits(world, (id) => id === childId(loser, 'parsed', 0), 6);
+    const complete = vi.spyOn(tracking, 'completeStage');
+    const send = vi.spyOn(queue, 'send');
+    await queue.send(
+      'process',
+      chunks.map((chunk, i) => jobFor(ids[i] as string, { chunk })),
+    );
+    const handler = createQueueHandler(
+      'process',
+      [createProcessStage([createTranslateStep()])],
+      world.deps,
+    );
+    await drain(world, handler, 12);
+
+    expect([...lost.values()]).toEqual([6]);
+    for (const id of [winner, loser]) {
+      expect(await tracking.getArtifact(TENANT, id)).toMatchObject({ status: 'ok' });
+    }
+    const runs = await Promise.all(ids.map((id) => readJob(world, id)));
+    const numbers = (await Promise.all(runs.map((r) => numbersOf(world, r.outputs)))).flat();
+    const allocations = await Promise.all(runs.map((r) => allocated(world, r.documents[0]?.id)));
+    expect(runs.map((r) => r.documents.map((d) => d.status))).toEqual([['ok'], ['ok']]);
+    // Each value once, no gap: the winner took 1, the loser 2 after its re-sends.
+    expect(allocations).toEqual([[1n], [2n]]);
+    expect(numbers).toEqual(['1', '2']);
+    expect(await tracking.getCounter(TENANT, 'invoice')).toBe(2n);
+    // The loser was never put in error, and each re-send went out as AC7 says.
+    const settled = complete.mock.calls.filter(([, id]) => id === loser).map(([, , r]) => r);
+    expect(settled.map((r) => r.status)).toEqual(['ok']);
+    expect((await events(world, loser)).filter((e) => e.level === 'error')).toEqual([]);
+    const resends = send.mock.calls.filter(([, jobs]) =>
+      jobs.some((j) => j.artifactId === loser && j.attempt > 0),
+    );
+    expect(resends).toEqual(
+      [1, 2, 3, 4, 5, 6].map((attempt) => [
+        'process',
+        [
+          expect.objectContaining({
+            artifactId: loser,
+            stage: 'received',
+            chunk: chunks[1],
+            attempt,
+          }),
+        ],
+        { delaySeconds: counterConflictDelay(loser, attempt) },
+      ]),
+    );
+  }, 60_000);
 
   it.each(COMMIT_STEPS.filter((s) => s !== 'queue.send'))(
     'REQ-ENG-005 Q-261 AC6a a crash after %s and a re-run keep number and allocation the same',
@@ -531,13 +615,12 @@ describe('side effects', () => {
     expect((await tracking.getState(TENANT, 'ns', 'k49'))?.value).toBe(149);
   });
 
-  // Records a known gap, not wanted behaviour: change this test when Q-272 is decided.
   it.each([
-    { step: 'blobs.put', trees: 2, newOutputs: 7 },
-    { step: 'tracking.writeChildGroups', trees: 0, newOutputs: 4 },
+    { ac: 'AC2', step: 'blobs.put', documents: 0, outputs: [] },
+    { ac: 'AC3', step: 'tracking.writeChildGroups', documents: 2, outputs: [1, 2] },
   ] as const)(
-    'REQ-ENG-005 Q-272 after a crash at $step, a mapping that reads its own state leaves $trees trees and $newOutputs outputs damaged',
-    async ({ step, trees, newOutputs }) => {
+    'REQ-ENG-005 REQ-ENG-007 Q-272 $ac after a crash at $step, a re-run with other chunk bytes ends in PAYLOAD_MISMATCH',
+    async ({ step, documents: count, outputs: perDocument }) => {
       // Each run sees one more entry per document, so the re-run has more outputs.
       const world = await bodyWorld(
         `const seen = [...(ctx.state.get<string[]>('ns', 'seen') ?? []), po];
@@ -548,18 +631,24 @@ describe('side effects', () => {
       await runJob(world, id, { deps: crashAfter(world, step).deps });
       world.adapters.clock.advanceSeconds(LEASE_SECONDS + 1);
       await sweepExpiredLeases(world);
+      // The re-run's first receive settles the file: the code is not retryable.
       expect(await runJob(world, id)).toEqual([]);
 
       const { file, documents, outputs } = await readJob(world, id);
-      expect(file.status).toBe('ok');
-      expect(documents.map((d) => d.status)).toEqual(['ok', 'ok']);
-      const unreadable = async (found: Parameters<typeof treeOf>[1][]) => {
-        const reads = await Promise.allSettled(found.map((a) => treeOf(world, a)));
-        return reads.filter((r) => r.status === 'rejected').length;
-      };
-      expect(outputs.map((o) => o.length)).toEqual([3, 4]);
-      expect(await unreadable(documents)).toBe(trees);
-      expect(await unreadable(outputs.flat())).toBe(newOutputs);
+      expect(file).toMatchObject({
+        status: 'error',
+        error: { code: 'PAYLOAD_MISMATCH', details: { artifactId: id } },
+      });
+      // Only the first run's children exist, and every one of them reads.
+      expect(documents).toHaveLength(count);
+      expect(outputs.map((o) => o.length)).toEqual(perDocument);
+      const reads = await Promise.allSettled(
+        [...documents, ...outputs.flat()].map((a) => treeOf(world, a)),
+      );
+      expect(reads.filter((r) => r.status === 'rejected')).toEqual([]);
+      // The first run's state writes stay; the re-run's are applied again on top (Q-257).
+      const state = await world.adapters.tracking.getState(TENANT, 'ns', 'seen');
+      expect(state?.value).toEqual(['PO-1', 'PO-2', 'PO-1', 'PO-2']);
     },
   );
 });
