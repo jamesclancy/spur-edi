@@ -48,15 +48,6 @@ import {
 
 const orders = (...refs: string[]) => interchange(refs.map((r) => ordersMessage(r)));
 const MAPPING = { mappingId: 'm1', versionId: 'm1-v3' };
-/** REQ-SCR-003 defaults, as the translate step uses them. */
-const DEFAULT_SCRIPT_LIMITS = {
-  memoryBytes: 64 * 1024 * 1024,
-  cpuMillis: 5_000,
-  stackBytes: 1024 * 1024,
-  maxOutputDocuments: 10_000,
-  maxChainDepth: 5,
-  maxStateWrites: 1_000,
-};
 const COUNT = `const n = ctx.counters.next('invoice'); return order(n);`;
 
 const numbersOf = async (world: World, outputs: Parameters<typeof treeOf>[1][][]) =>
@@ -289,11 +280,9 @@ describe('mapping errors', () => {
       'MAPPING_MEMORY',
       'a memory bomb',
       // The bomb reaches the 64 MB cap in a few 8 MB allocations, so little CPU is spent before it.
-      // The CPU budget is measured on a wall clock (SPEC-Q-288), so on a loaded runner a slower
-      // bomb could reach it first: a larger budget keeps memory, not time, the limit this case
-      // reaches, as in script-runtime's memory-bomb escape suite. The memory limit is the default.
+      // The CPU budget is the worker thread's CPU time (Q-288), so a loaded runner does not turn
+      // the memory breach into a timeout: the default limits hold.
       `const all: Uint8Array[] = []; for (;;) all.push(new Uint8Array(8 * 1024 * 1024).fill(1));`,
-      { limits: { ...DEFAULT_SCRIPT_LIMITS, cpuMillis: 60_000 } },
     ],
     [
       'MAPPING_LIMIT',
