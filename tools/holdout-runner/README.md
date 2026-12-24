@@ -27,7 +27,8 @@ running `pnpm dev`**. The runner hosts the stack's processes itself, one set per
 So a scenario's jobs reach only its own worker: never another scenario's, and never a `pnpm dev`
 worker that happens to run on the default queues. When a scenario ends, its worker and API stop
 and its queues are deleted, also when its setup failed and when the run is interrupted with
-Ctrl-C (a second Ctrl-C exits at once, and may leave queues behind).
+Ctrl-C: scenarios still starting are waited for and torn down, and no new scenario starts
+(a second Ctrl-C exits at once, and may leave queues behind).
 
 A scenario with `exclusive: true` (format 2) runs with no other scenario of the run at the same
 time.
@@ -35,7 +36,10 @@ time.
 Environment: `SPUR_RUNTIME=local`, `SPUR_DATABASE_URL` (as `spur_app`), and the adapter variables
 of the local stack (`SPUR_S3_*`, `SPUR_SQS_ENDPOINT`, `SPUR_DYNAMODB_*`, `SPUR_OPENSEARCH_URL`,
 `SPUR_SECRETS_FILE`), whose defaults match `docker/compose.yaml`. `SPUR_SQS_*_URL` are set per
-scenario by the runner. `SPUR_HOLDOUT_API_URL` is no longer read and is ignored.
+scenario by the runner. `SPUR_HOLDOUT_API_URL` is no longer read and is ignored. The runner
+deletes queues with unsigned SQS calls (Q-420), so `SPUR_SQS_ENDPOINT` must be the local ElasticMQ:
+a loopback address, `localhost` or a compose service name. Any other endpoint, AWS above all, is
+a usage error.
 
 Worker warnings and errors go to stderr as JSON lines; the report goes to stdout.
 
