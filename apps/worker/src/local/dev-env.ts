@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 /** `pnpm dev` runs on the compose stack, `pnpm dev:lite` on PostgreSQL only (section 4). */
 export type DevMode = 'full' | 'lite';
@@ -56,6 +56,8 @@ export function devEnvironment(
   for (const [key, value] of Object.entries({ ...derived, ...stack })) {
     if (value !== undefined) merged[key] = value;
   }
+  // Read against docker/, as Compose reads the bind mount of the partner simulator (WP-407).
+  merged.SPUR_AS2_STUB_DIR = resolve(docker, stack.SPUR_AS2_STUB_DIR ?? 'as2-stub');
   merged.SPUR_RUNTIME = mode === 'full' ? 'local' : 'memory';
   return merged;
 }

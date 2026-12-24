@@ -38,6 +38,19 @@ describe('devEnvironment (WP-310, REQ-CON-010)', () => {
     expect(env.SPUR_DATABASE_URL).toBe('postgres://x@y/z');
   });
 
+  it('WP-310b the AS2 stub root is the checkout docker/as2-stub, read against docker/ as Compose does', async () => {
+    const root = await checkout({});
+    expect(devEnvironment('full', root, {}).SPUR_AS2_STUB_DIR).toBe(
+      join(root, 'docker', 'as2-stub'),
+    );
+    expect(devEnvironment('lite', root, { SPUR_AS2_STUB_DIR: './stub' }).SPUR_AS2_STUB_DIR).toBe(
+      join(root, 'docker', 'stub'),
+    );
+    expect(devEnvironment('lite', root, { SPUR_AS2_STUB_DIR: '/srv/stub' }).SPUR_AS2_STUB_DIR).toBe(
+      '/srv/stub',
+    );
+  });
+
   it('WP-310 env files read as Compose reads them', () => {
     expect(parseEnvFile("A=1\n# B=2\n\nC='three'\n=x\nD = 4 \n")).toEqual({
       A: '1',

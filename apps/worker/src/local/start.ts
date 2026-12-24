@@ -1,9 +1,11 @@
 import { createAwsS3ClientFactory, parseLocalStackEnv } from '@spur/adapters-aws';
 import { createMemoryTrackingStore } from '@spur/adapters-local';
+import type { ReceiveSink } from '@spur/channels';
 import { compileTenantConfig } from '@spur/config-compiler';
 import { createDbClient } from '@spur/db';
 import { SpurError } from '@spur/domain';
 import {
+  createReceiveSink,
   createRunFunctions,
   errorFields,
   type LogSink,
@@ -19,7 +21,7 @@ import {
 } from '../housekeeping.ts';
 import { stdoutLog, stdoutMetrics } from '../stdout.ts';
 import { createWorker } from '../worker.ts';
-import { buildLocalChannelRegistry } from './channels.ts';
+import { buildLocalChannelRegistry, prepareAs2StubRoot } from './channels.ts';
 import { type LocalWorkerEnv, parseLocalWorkerEnv } from './env.ts';
 import { gateHandlers } from './limit.ts';
 import { buildLocalRuntime, type LocalRuntime } from './runtime.ts';
@@ -141,7 +143,22 @@ export async function startLocalWorker(
     await startSchedules(adapters, env.SPUR_WORKER_TENANTS, log);
 
     // One registry for the stage handlers and the run functions.
-    const channels = buildLocalChannelRegistry(runtime.runtime, s3);
+    const as2StubRoot = await prepareAs2StubRoot(env.SPUR_AS2_STUB_DIR, log);
+    // `http-out` with `storeResponse` receives into the stage handlers' sink, which needs the
+    // registry it is part of: the sink is made once the registry exists.
+    let receiveSink: ReceiveSink | undefined;
+    const sink: ReceiveSink = {
+      receive: (...args) => {
+        receiveSink ??= createReceiveSink({ adapters, channels, log, metrics });
+        return receiveSink.receive(...args);
+      },
+    };
+    const channels = buildLocalChannelRegistry(runtime.runtime, s3, {
+      adapters,
+      as2StubRoot,
+      sink,
+      logger: log,
+    });
     let inbox: InboxBucket | undefined;
     if (runtime.runtime === 'local') {
       const stack = parseLocalStackEnv(source);
@@ -175,6 +192,8 @@ export async function startLocalWorker(
       rescanMs: env.SPUR_WATCH_RESCAN_MS,
       inbox,
       inboxPollMs: env.SPUR_S3_INBOX_POLL_MS,
+      as2Stub:
+        as2StubRoot === undefined ? undefined : { stubRoot: as2StubRoot, clock: adapters.clock },
     });
     // Files the sources receive meanwhile wait in their queues.
     const stopConsumer = await adapters.consumer.start(gated.handlers).catch(async (error) => {
