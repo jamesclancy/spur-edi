@@ -52,7 +52,7 @@ function lateNotifies(): { late: () => number } {
 }
 
 const MANY_HOPS = mapping(`    let last = '';
-    for (let i = 0; i < 200; i++) last = String(ctx.codes.lookup('uom', 'PCE')) + String(ctx.counters.next('seq'));
+    for (let i = 0; i < 200; i++) last = String(ctx.codes.lookup('uom', 'PCE')) + String(ctx.state.get<number>('ns', 'k' + i) ?? i + 1);
     const out = ctx.newDoc();
     out.add('h', { last });
     return out;`);
@@ -63,13 +63,13 @@ describe('WP-529 bridge hops', () => {
     try {
       const bundle = await compileBundle(MANY_HOPS);
       const { late } = lateNotifies();
-      const host = fakeScriptHost({ codes: { uom: { PCE: 'EA' } }, counters: { seq: 0n } });
+      const host = fakeScriptHost({ codes: { uom: { PCE: 'EA' } }, state: [] });
       const result = await session.run(bundle, scriptInput(), host);
       expect(late()).toBeGreaterThan(0);
       expect(result.outcome).toEqual({ kind: 'ok' });
-      // Every hop got its own reply: the last lookup and the 200th counter value.
+      // Every hop got its own reply: the last lookup and the 200th state read. State reads, not
+      // counter calls: 200 counter calls are more side-effect items than a document may make.
       expect(result.outputs[0]?.tree).toMatchObject({ c: [{ f: { last: 'EA200' } }] });
-      expect(result.sideEffects.counters).toHaveLength(200);
     } finally {
       await session.close();
     }

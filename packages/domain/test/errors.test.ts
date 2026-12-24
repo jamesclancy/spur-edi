@@ -8,6 +8,7 @@ import {
   SpurError,
   serializeSpurError,
 } from '../src/errors.ts';
+import { MAX_SIDE_EFFECT_ITEMS } from '../src/index.ts';
 
 /** The section 8 "Error codes" list, in spec order (includes the Q-008 additions). */
 const SECTION_8_CODES = [
@@ -68,13 +69,18 @@ describe('error catalogue', () => {
     },
   );
 
-  it('REQ-SCR-003 MAPPING_LIMIT is a non-retryable error naming the three limits (Q-228)', () => {
+  it('REQ-SCR-003 Q-271 AC6 MAPPING_LIMIT is a non-retryable error naming the four limits (Q-228)', () => {
     const entry = ERROR_CATALOGUE.MAPPING_LIMIT;
     expect(entry.severity).toBe('error');
     expect(entry.retryable).toBe(false);
     expect(entry.help).toMatch(/output documents/);
     expect(entry.help).toMatch(/chain depth/);
     expect(entry.help).toMatch(/state writes/);
+    expect(entry.help).toMatch(/side-effect items/);
+  });
+
+  it('REQ-ENG-005 Q-271 one document commits at most 100 side-effect items', () => {
+    expect(MAX_SIDE_EFFECT_ITEMS).toBe(100);
   });
 
   it('REQ-ENG-005 REQ-ENG-007 Q-272 Q-304 AC11 PAYLOAD_MISMATCH is a non-retryable error that says to reprocess', () => {

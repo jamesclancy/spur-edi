@@ -1,4 +1,4 @@
-import { childId, isSpurError, SpurError } from '@spur/domain';
+import { childId, isSpurError, MAX_SIDE_EFFECT_ITEMS, SpurError } from '@spur/domain';
 import type { Node } from '@spur/edi-core';
 import type {
   ArtifactError,
@@ -42,9 +42,6 @@ const DEFAULT_LIMITS: ScriptLimits = {
 
 /** Q-248: well below the 10 s after which the runtime stops waiting for a read. */
 const READ_TIMEOUT_MILLIS = 5_000;
-
-/** REQ-ENG-005: what one document may commit, in the items `commitSideEffects` counts. */
-const MAX_SIDE_EFFECT_ITEMS = 100;
 
 /** Longest text of a mapping (reason, message, reference) that goes on an item. */
 const MAX_TEXT = 1_000;
@@ -264,7 +261,8 @@ class TranslateStep implements DocumentStep {
       );
     }
     effects.add(result.sideEffects);
-    // SPEC-Q-271: refused here, so that the commit cannot fail the whole file over one document.
+    // REQ-SCR-003, REQ-ENG-005: the sandbox stops one run at 100 items; the documents of a chain
+    // share the 100, so they are checked here, and the commit cannot fail the whole file.
     const { items } = effects;
     if (items > MAX_SIDE_EFFECT_ITEMS) {
       return overLimit(

@@ -1,3 +1,4 @@
+import { MAX_SIDE_EFFECT_ITEMS } from '@spur/domain';
 import type {
   CounterCall,
   ScriptHost,
@@ -101,7 +102,7 @@ interface CachedState {
 /**
  * Host side of one document's run: the only things the sandbox can call (REQ-SCR-004). It reads
  * through `ScriptHost`, buffers counter calls and state writes (REQ-SCR-006), enforces the state
- * write limit and the hook read-only rule, and caps the logs (Q-228).
+ * write and side-effect item limits and the hook read-only rule, and caps the logs (Q-228, Q-271).
  */
 export class RunBridge {
   fatal: Fatal | undefined;
@@ -119,6 +120,10 @@ export class RunBridge {
   /** Index in `state` of the buffered write for each namespace and key. */
   private readonly stateIndex = new Map<string, number>();
   private stateWrites = 0;
+  /** State keys written or deleted in this run, each one side-effect item (Q-271). */
+  private readonly writtenKeys = new Set<string>();
+  /** Items the run's side effects need in the commit, as `ChainEffects.items` counts them. */
+  private sideEffectItems = 0;
   private chainCalls = 0;
 
   /** How many `ctx.chain` calls the host accepted: the most chained documents a run may return. */
@@ -155,7 +160,10 @@ export class RunBridge {
     const [base, reset = 'never'] = parse(counterArgs, args, 'counters.next');
     this.refuseInHook('allocate counters');
     const key = periodKey(base, reset, this.now());
-    const callIndex = this.counterCalls.get(key) ?? 0;
+    const known = this.counterCalls.get(key);
+    // One item per call, plus one the first time the run uses the counter.
+    this.countItems(known === undefined ? 2 : 1);
+    const callIndex = known ?? 0;
     this.counterCalls.set(key, callIndex + 1);
     const { host, artifactId } = this.options;
     let value = await this.wait(() => host.counters.allocation(artifactId, key, callIndex));
@@ -192,7 +200,7 @@ export class RunBridge {
     } catch {
       throw new BridgeArgumentError('A state value must be JSON');
     }
-    this.countStateWrite();
+    this.countStateWrite(namespace, key);
     const cached = await this.cachedState(namespace, key);
     this.buffer({
       op: 'set',
@@ -208,7 +216,7 @@ export class RunBridge {
   async stateDelete(args: BridgeValue[]): Promise<void> {
     const [namespace, key] = parse(stateKeyArgs, args, 'state.delete');
     this.refuseInHook('write state');
-    this.countStateWrite();
+    this.countStateWrite(namespace, key);
     const cached = await this.cachedState(namespace, key);
     this.buffer({ op: 'delete', namespace, key, expectVersion: cached.version });
     cached.json = null;
@@ -300,16 +308,39 @@ export class RunBridge {
     throw new Error(this.fatal.message);
   }
 
-  private countStateWrite(): void {
+  /**
+   * The state-write limit first, so that its own message wins when it is reached; then the
+   * side-effect items, where a key already written in this run adds none.
+   */
+  private countStateWrite(namespace: string, key: string): void {
     const limit = this.options.limits.maxStateWrites;
     // Every call counts, also one that replaces an earlier write to the same key.
-    if (this.stateWrites < limit) {
-      this.stateWrites += 1;
+    if (this.stateWrites >= limit) {
+      this.fatal ??= {
+        code: 'MAPPING_LIMIT',
+        message: `The mapping made more than ${limit} state writes (limit maxStateWrites)`,
+      };
+      throw new Error(this.fatal.message);
+    }
+    this.stateWrites += 1;
+    const id = `${namespace}\u0000${key}`;
+    if (this.writtenKeys.has(id)) return;
+    this.countItems(1);
+    this.writtenKeys.add(id);
+  }
+
+  /**
+   * REQ-SCR-003, REQ-ENG-005: a document's side effects commit in one transaction of at most
+   * `MAX_SIDE_EFFECT_ITEMS` items, so the run stops at the call that would need more (Q-271).
+   */
+  private countItems(added: number): void {
+    if (this.sideEffectItems + added <= MAX_SIDE_EFFECT_ITEMS) {
+      this.sideEffectItems += added;
       return;
     }
     this.fatal ??= {
       code: 'MAPPING_LIMIT',
-      message: `The mapping made more than ${limit} state writes (limit maxStateWrites)`,
+      message: `The mapping's counters and state writes need more than ${MAX_SIDE_EFFECT_ITEMS} items; one document can commit ${MAX_SIDE_EFFECT_ITEMS}`,
     };
     throw new Error(this.fatal.message);
   }

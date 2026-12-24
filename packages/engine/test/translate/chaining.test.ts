@@ -426,7 +426,7 @@ describe('side effects of a chain', () => {
     expect(await counter(world)).toBe(3n);
   });
 
-  it('REQ-ENG-005 Q-271 the steps of a chain share the 100 items of one commit', async () => {
+  it('REQ-ENG-005 Q-271 Q-277 AC5 the steps of a chain share the 100 items of one commit', async () => {
     const writes = (from: number) =>
       `for (let i = 0; i < 60; i++) ctx.state.set('ns', 'k' + (${from} + i), i);`;
     const run = async (from: number) => {
