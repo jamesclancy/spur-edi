@@ -29,8 +29,6 @@ export interface EngineDeps {
   adapters: EngineAdapters;
   /** Channel types the worker registered at start-up. */
   channels: ChannelRegistry;
-  /** The tenant's `defaultAckSlaMinutes`, which the config snapshot lacks. SPEC-Q-263 */
-  tenantAckSlaMinutes?: (tenantId: string) => Promise<number | undefined>;
   /**
    * Runs once a run has no work left and before it completes: the flush of `per-run` merge batches
    * (WP-306b). It must be safe to repeat (CR-031).
@@ -50,7 +48,6 @@ export interface StageContext {
   readonly config: CompiledConfig;
   readonly adapters: EngineAdapters;
   readonly channels: ChannelRegistry;
-  readonly tenantAckSlaMinutes: EngineDeps['tenantAckSlaMinutes'] | undefined;
   readonly clock: Clock;
   readonly log: LogSink;
   readonly metrics: Metrics;

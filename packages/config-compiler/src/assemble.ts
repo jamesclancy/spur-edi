@@ -15,7 +15,7 @@ import type {
   routeOutbound,
   translationRule,
 } from '@spur/db/schema';
-import { SpurError } from '@spur/domain';
+import { DEFAULT_ACK_SLA_MINUTES, SpurError, type TenantSettings } from '@spur/domain';
 import type {
   Clock,
   CompiledChannel,
@@ -219,7 +219,13 @@ export function dropDanglingReferences(rows: ConfigRows): ConfigRows {
  * Zod schema (REQ-CON-003). Rows that reference a left-out partner or channel are dropped
  * first (`dropDanglingReferences`). `version` is 0 until `ConfigSnapshots.publish` assigns one.
  */
-export function assembleConfig(tenantId: string, input: ConfigRows, clock: Clock): CompiledConfig {
+export function assembleConfig(
+  tenantId: string,
+  input: ConfigRows,
+  clock: Clock,
+  /** The tenant's own `tenant.settings`; not in `ConfigRows`, whose entries are row lists. */
+  tenantSettings: TenantSettings = {},
+): CompiledConfig {
   const foreign = Object.entries(input).flatMap(([table, list]) =>
     (list as { tenantId: string | null }[])
       .filter((row) => row.tenantId !== null && row.tenantId !== tenantId)
@@ -246,7 +252,9 @@ export function assembleConfig(tenantId: string, input: ConfigRows, clock: Clock
         code: p.code,
         name: p.name,
         isSelf: p.isSelf,
-        ackSlaMinutes: p.ackSlaMinutes,
+        // CR-032: an empty deadline is the tenant default, then 24 hours; never empty here.
+        ackSlaMinutes:
+          p.ackSlaMinutes ?? tenantSettings.defaultAckSlaMinutes ?? DEFAULT_ACK_SLA_MINUTES,
         attributes: p.attributes as CompiledPartner['attributes'],
         identifiers: (identifiersByPartner.get(p.id) ?? [])
           .map((i) => ({ standard: i.standard, qualifier: i.qualifier, value: i.value }))

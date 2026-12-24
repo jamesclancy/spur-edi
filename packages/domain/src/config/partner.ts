@@ -29,7 +29,23 @@ export const duplicateControlNumberPolicySchema = z.enum(['warn', 'error']);
 /** `partner.attributes` */
 export const partnerAttributesSchema = withoutSecretKeys(
   z.strictObject({
-    acknowledgement: acknowledgementSettingsSchema.optional(),
+    /** REQ-ACK-001/002: what we send to the partner. */
+    acknowledgement: acknowledgementSettingsSchema.optional().meta({
+      title: 'Acknowledgement we send',
+      description: 'The acknowledgement we send the partner for the files it sends us.',
+    }),
+    /** REQ-ACK-004 (CR-032): the partner answers our X12 and EDIFACT files. Absent means false. */
+    acknowledgesOurFiles: z
+      .boolean()
+      .optional()
+      // `default` is for the console form only: it shows a checkbox. No Zod default, so the key
+      // is not written into every partner and bundle.
+      .meta({
+        title: 'Partner acknowledges our files',
+        description:
+          'The partner sends an acknowledgement for each X12 and EDIFACT file we send it. Only then is one expected and can it become overdue.',
+        default: false,
+      }),
     duplicateControlNumberPolicy: duplicateControlNumberPolicySchema.optional(),
   }),
 );

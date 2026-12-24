@@ -1,4 +1,4 @@
-import type { Editype, PresignPutMetaLike, Role } from '@spur/domain';
+import type { Direction, Editype, PresignPutMetaLike, Role } from '@spur/domain';
 import DataLoader from 'dataloader';
 import type { AuditEntry } from '../audit.ts';
 import type {
@@ -18,6 +18,9 @@ import type {
   MembershipRec,
   PartnerGroupRec,
   PartnerRec,
+  RouteInboundRec,
+  RouteMode,
+  RouteOutboundRec,
   RouteRec,
   RuleRec,
   RunRec,
@@ -38,6 +41,51 @@ export interface IdentitySource {
   membershipsOfUser(userId: string): Promise<MembershipRec[]>;
 }
 
+/** A source mutation's outcome: the changed record, or user errors (REQ-API-004). */
+export type SourceResult<T> = { ok: T } | { errors: UserErrorShape[] };
+
+/** `PartnerFilter`; absent and null both mean "any". */
+export interface PartnerListFilter {
+  search?: string | null;
+  active?: boolean | null;
+  isSelf?: boolean | null;
+  groupId?: string | null;
+}
+/** The rows of one page; `limit` may ask for one more, to see whether a page follows. */
+export interface PageSlice {
+  offset: number;
+  limit: number;
+}
+
+// Upsert inputs after Zod validation. An absent field keeps the stored value on an update and
+// takes the default on a create; where null is allowed it clears the value.
+
+export interface PartnerWrite {
+  id?: string;
+  code: string;
+  name: string;
+  isSelf?: boolean;
+  active?: boolean;
+  ackSlaMinutes?: number | null;
+  attributes?: Record<string, unknown>;
+  /** Replaces every identifier of the partner. */
+  identifiers?: { standard: string; qualifier: string; value: string }[];
+}
+export interface PartnerGroupWrite {
+  id?: string;
+  code: string;
+  name: string;
+  /** Every member, each once. */
+  memberIds: string[];
+}
+export interface EnvelopeProfileWrite {
+  id?: string;
+  partnerId?: string | null;
+  editype: Editype;
+  settings: Record<string, unknown>;
+}
+
+/** Partners, groups and envelope profiles (WP-502). Each change publishes a config snapshot. */
 export interface PartnersSource {
   getPartners(ids: readonly string[]): Promise<(PartnerRec | null)[]>;
   getPartnerGroups(ids: readonly string[]): Promise<(PartnerGroupRec | null)[]>;
@@ -46,22 +94,151 @@ export interface PartnersSource {
   groupsOfPartners(partnerIds: readonly string[]): Promise<PartnerGroupRec[][]>;
   /** The envelope profiles of each partner (`Partner.envelopeProfiles`). */
   envelopeProfilesOfPartners(partnerIds: readonly string[]): Promise<EnvelopeProfileRec[][]>;
+  listPartners(filter: PartnerListFilter, slice: PageSlice): Promise<PartnerRec[]>;
+  /** Every group, members or not, ordered by code (CR-024); `search` matches code or name. */
+  listPartnerGroups(search: string | null, slice: PageSlice): Promise<PartnerGroupRec[]>;
+  upsertPartner(input: PartnerWrite, record: RecordAudit): Promise<SourceResult<PartnerRec>>;
+  /** Refused while anything references the partner (Q-074); null when it is not visible. */
+  deletePartner(id: string, record: RecordAudit): Promise<SourceResult<PartnerRec> | null>;
+  upsertPartnerGroup(
+    input: PartnerGroupWrite,
+    record: RecordAudit,
+  ): Promise<SourceResult<PartnerGroupRec>>;
+  upsertEnvelopeProfile(
+    input: EnvelopeProfileWrite,
+    record: RecordAudit,
+  ): Promise<SourceResult<EnvelopeProfileRec>>;
 }
 
+/** `upsertChannel` input; absent and null as for the partner inputs. */
+export interface ChannelWrite {
+  id?: string;
+  code: string;
+  name: string;
+  direction: Direction;
+  type: string;
+  /** Checked against the base schema; the source checks the type's own schema (REQ-DB-004). */
+  settings: Record<string, unknown>;
+  scheduleCron?: string | null;
+  timezone?: string | null;
+  filenameTemplate?: string | null;
+  archive?: boolean;
+  active?: boolean;
+}
+
+/** `ChannelTestResult` (REQ-CH-005). */
+export interface ChannelTestOutcome {
+  ok: boolean;
+  latencyMs: number | null;
+  errorCode: string | null;
+  message: string | null;
+}
+
+/** Channels (WP-502). No method returns a secret value (REQ-CH-004). */
 export interface ChannelsSource {
   getChannels(ids: readonly string[]): Promise<(ChannelRec | null)[]>;
+  list(direction: Direction | null): Promise<ChannelRec[]>;
+  upsert(input: ChannelWrite, record: RecordAudit): Promise<SourceResult<ChannelRec>>;
+  /** Stores the secret in the SecretStore and its reference on the channel; null when unknown. */
+  setSecret(
+    id: string,
+    secret: Record<string, unknown>,
+    record: RecordAudit,
+  ): Promise<SourceResult<ChannelRec> | null>;
+  /** Connects through the channel's adapter; null when the channel is not visible. */
+  test(id: string): Promise<ChannelTestOutcome | null>;
+  /** Outbound addresses of this deployment (REQ-ARC-004). */
+  egressAddresses(): readonly string[];
 }
 
+/** One leg of `upsertRoute` after Zod validation; null means "none". */
+export type RouteInboundWrite = Omit<RouteInboundRec, 'id'>;
+export type RouteOutboundWrite = Omit<RouteOutboundRec, 'id'>;
+
+/** `upsertRoute` input; absent `active` and `settings` keep the stored values (Q-268). */
+export interface RouteWrite {
+  id?: string;
+  code: string;
+  name: string;
+  mode: RouteMode;
+  active?: boolean;
+  settings?: Record<string, unknown>;
+  /** Replace every leg of the route. */
+  inbound: RouteInboundWrite[];
+  outbound: RouteOutboundWrite[];
+}
+
+/** Routes with their legs (WP-502b). Each change publishes a config snapshot. */
 export interface RoutesSource {
   getRoutes(ids: readonly string[]): Promise<(RouteRec | null)[]>;
+  /** Every route of the tenant, by code. */
+  list(): Promise<RouteRec[]>;
+  upsert(input: RouteWrite, record: RecordAudit): Promise<SourceResult<RouteRec>>;
 }
 
+/** `RuleFilter`; absent and null both mean "any". */
+export interface RuleListFilter {
+  fromEditype?: Editype | null;
+  fromMessageType?: string | null;
+  mappingId?: string | null;
+  partnerId?: string | null;
+  active?: boolean | null;
+}
+
+/**
+ * `upsertTranslationRule` input. An absent field keeps the stored value on an update and takes
+ * the default on a create; null clears a partner, group or pin (SPEC-Q-268).
+ */
+export interface RuleWrite {
+  id?: string;
+  fromEditype: Editype;
+  fromMessageType: string;
+  alt?: string;
+  fromPartnerId?: string | null;
+  fromGroupId?: string | null;
+  toPartnerId?: string | null;
+  toGroupId?: string | null;
+  mappingId: string;
+  pinnedVersionId?: string | null;
+  priority?: number;
+  active?: boolean;
+}
+
+/** `ResolveTranslationInput`. */
+export interface ResolveTranslationArgs {
+  fromEditype: Editype;
+  fromMessageType: string;
+  alt?: string | null;
+  fromPartnerId?: string | null;
+  toPartnerId?: string | null;
+}
+
+/** One scored candidate of `resolveTranslation`. */
+export interface TranslationCandidateShape {
+  rule: RuleRec;
+  score: number;
+}
+
+/** `TranslationResolution` (REQ-PRT-011): the winner, or why none fires. */
+export interface TranslationResolutionShape {
+  rule: RuleRec | null;
+  score: number | null;
+  /** Best first. */
+  candidates: TranslationCandidateShape[];
+  errorCode: string | null;
+}
+
+/**
+ * Translation rules (WP-502b). Each change publishes a config snapshot; none is saved that
+ * would make two active rules tie (REQ-PRT-010, Q-262).
+ */
 export interface RulesSource {
   getRules(ids: readonly string[]): Promise<(RuleRec | null)[]>;
+  list(filter: RuleListFilter): Promise<RuleRec[]>;
+  upsert(input: RuleWrite, record: RecordAudit): Promise<SourceResult<RuleRec>>;
+  /** Which active rule fires for the input, with every scored candidate (REQ-PRT-011). */
+  resolve(input: ResolveTranslationArgs): Promise<TranslationResolutionShape>;
 }
-
-/** A source mutation's outcome: the changed record, or user errors (REQ-API-004). */
-export type SourceResult<T> = { ok: T } | { errors: UserErrorShape[] };
 
 /** `saveGrammarDraft` input after Zod validation; `body` is checked by the source. */
 export interface GrammarDraftInput {
@@ -368,6 +545,8 @@ export interface BundlesSource {
 /** A staged bundle that cannot be imported, and why (no payload content in the message). */
 export interface ImportInvalid {
   invalid: string;
+  /** The error code when it is not CONFIG_INVALID, such as AMBIGUOUS_TRANSLATION (Q-262). */
+  code?: string;
 }
 
 /** Upload staging (REQ-API-005, Q-073). */

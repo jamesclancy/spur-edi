@@ -11,6 +11,48 @@ import type {
 // Audit entries of the grammar and code list mutations (REQ-API-008), shared by the mock and
 // Postgres sources so both record the same images.
 
+/** The audit entry of a partner, group, profile, channel, route or rule change: whole records. */
+export function recordChangeAudit<T extends { id: string }>(
+  action: string,
+  entityType:
+    | 'partner'
+    | 'partner_group'
+    | 'envelope_profile'
+    | 'channel'
+    | 'route'
+    | 'translation_rule',
+  before: T | null,
+  after: T | null,
+): AuditEntry {
+  const image = (record: T | null) => {
+    if (record === null) return null;
+    const { id: _, ...fields } = record;
+    return fields;
+  };
+  return {
+    action,
+    entityType,
+    entityId: ((after ?? before) as T).id,
+    before: image(before),
+    after: image(after),
+  };
+}
+
+/** `setChannelSecret` records that a secret was set, never a value (REQ-SEC-003). */
+export function channelSecretAudit(
+  channelId: string,
+  before: string | null,
+  after: string,
+): AuditEntry {
+  return {
+    action: 'setChannelSecret',
+    entityType: 'channel',
+    entityId: channelId,
+    before: { secretRef: before },
+    after: { secretRef: after },
+  };
+}
+
 /** A grammar's audit image: the whole row, body included. */
 const grammarImage = (g: GrammarRec): Record<string, unknown> => ({
   editype: g.editype,

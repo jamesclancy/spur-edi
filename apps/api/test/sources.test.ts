@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { databaseAdminSource } from '../src/sources/admin.ts';
 import { MAX_COUNTER_PAGES, trackingCountersSource } from '../src/sources/counters.ts';
 import { realSources } from '../src/sources/index.ts';
-import { clock, NOW, T, U } from './fakes.ts';
+import { channelDeps, clock, NOW, T, U } from './fakes.ts';
 
 // Unit tests of the WP-505 sources over in-memory repositories; admin.int.test.ts runs them
 // against Postgres.
@@ -223,10 +223,11 @@ describe('WP-505 tracking counters source', () => {
     expect(listed.counters).toHaveLength(MAX_COUNTER_PAGES);
   });
 
-  it('WP-522 WP-503 realSources builds the admin, bundles, code list, counters, grammar and mapping areas', () => {
+  it('WP-522 WP-503 WP-502 WP-502b realSources builds every area that has left the mock world', () => {
     const tracking = createMemoryTrackingStore({ clock });
     const blobs = new MemoryBlobStore({ clock });
     const sources = realSources({
+      ...channelDeps(),
       db,
       tracking,
       blobs,
@@ -241,11 +242,15 @@ describe('WP-505 tracking counters source', () => {
     expect(Object.keys(sources).sort()).toEqual([
       'admin',
       'bundles',
+      'channels',
       'codeLists',
       'counters',
       'grammars',
       'mappingTests',
       'mappings',
+      'partners',
+      'routes',
+      'rules',
     ]);
   });
 });

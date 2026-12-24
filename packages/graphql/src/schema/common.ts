@@ -1,5 +1,5 @@
 import type { ObjectRef } from '@pothos/core';
-import { resolveArrayConnection } from '@pothos/plugin-relay';
+import { resolveArrayConnection, resolveOffsetConnection } from '@pothos/plugin-relay';
 import {
   ACK_STATES,
   ARTIFACT_KINDS,
@@ -185,6 +185,19 @@ export function compact<T extends object>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, v]) => v != null)) as T;
 }
 
+/** An optional input where null means the same as leaving it out. */
+export const optional = <T extends z.ZodType>(schema: T) =>
+  schema.nullish().transform((v) => v ?? undefined);
+
+type Defined<T> = {
+  [K in keyof T as undefined extends T[K] ? never : K]: T[K];
+} & { [K in keyof T as undefined extends T[K] ? K : never]?: Exclude<T[K], undefined> };
+
+/** Drops undefined fields, so spreading an input over a record keeps what was left out. */
+export function defined<T extends object>(value: T): Defined<T> {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as never;
+}
+
 // ---- connections (REQ-API-002) ----
 
 export const DEFAULT_PAGE_SIZE = 50;
@@ -206,6 +219,23 @@ export const pageArgs = () =>
     after: t.string(),
   }));
 
+const connectionArgs = (args: { first?: number | null; after?: string | null }) => ({
+  args: { first: args.first ?? DEFAULT_PAGE_SIZE, after: args.after ?? null },
+  defaultSize: DEFAULT_PAGE_SIZE,
+  maxSize: MAX_PAGE_SIZE,
+});
+
+/** One page read from a source, with the same limits and cursors as `page`. */
+export function pageFrom<T>(
+  args: { first?: number | null; after?: string | null },
+  read: (slice: { offset: number; limit: number }) => Promise<T[]>,
+) {
+  return resolveOffsetConnection(connectionArgs(args), ({ offset, limit }) =>
+    // A forged cursor can carry any number.
+    read({ offset: Number.isSafeInteger(offset) ? Math.max(0, offset) : 0, limit }),
+  );
+}
+
 /**
  * One page of an in-memory list: `first` defaults to 50 and is clamped to 200 (Q-011);
  * cursors are opaque base64 offsets.
@@ -214,12 +244,5 @@ export function page<T>(
   args: { first?: number | null; after?: string | null },
   items: readonly T[],
 ) {
-  return resolveArrayConnection(
-    {
-      args: { first: args.first ?? DEFAULT_PAGE_SIZE, after: args.after ?? null },
-      defaultSize: DEFAULT_PAGE_SIZE,
-      maxSize: MAX_PAGE_SIZE,
-    },
-    items,
-  );
+  return resolveArrayConnection(connectionArgs(args), items);
 }
