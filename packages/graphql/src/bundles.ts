@@ -52,6 +52,12 @@ const manifestSchema = z.object({
   counts: z.record(z.string(), z.number().int().nonnegative()),
   /** Lower-case hex SHA-256 of each entity file. */
   files: z.record(z.string(), z.string().regex(/^[0-9a-f]{64}$/)),
+  /**
+   * WP-522c, Q-380 point 2: written only when not empty. `danglingAckLegs` are the sorted codes
+   * of partners whose acknowledgement leg id named no leg at export, so the bundle carries them
+   * without the leg. Bundles from before this field have no `warnings`.
+   */
+  warnings: z.object({ danglingAckLegs: z.array(z.string()) }).optional(),
 });
 export type BundleManifest = z.infer<typeof manifestSchema>;
 
@@ -61,6 +67,12 @@ export interface BundleArchiveMeta {
   sourceEnv: string;
   exportedAt: string;
   scope: 'all' | 'selected';
+}
+
+/** What the export found worth telling the importer (WP-522c, Q-380 point 2). */
+export interface BundleArchiveWarnings {
+  /** Codes of partners whose acknowledgement leg id named no leg; any order. */
+  danglingAckLegs?: readonly string[];
 }
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -98,6 +110,7 @@ const ZIP_OPTIONS: ZipOptions = { level: 6, mtime: new Date(1980, 0, 1) };
 export function buildBundleArchive(
   content: BundleContent,
   meta: BundleArchiveMeta,
+  warnings: BundleArchiveWarnings = {},
 ): { bytes: Uint8Array; manifest: BundleManifest } {
   const entries: Record<string, [Uint8Array, ZipOptions]> = {};
   const counts: Record<string, number> = {};
@@ -114,6 +127,8 @@ export function buildBundleArchive(
     counts,
     files,
   };
+  const dangling = [...new Set(warnings.danglingAckLegs ?? [])].sort(byText);
+  if (dangling.length > 0) manifest.warnings = { danglingAckLegs: dangling };
   entries['manifest.json'] = [utf8(canonicalJson(manifest)), ZIP_OPTIONS];
   return { bytes: zipSync(entries, ZIP_OPTIONS), manifest };
 }
@@ -307,7 +322,9 @@ const storedImage = (type: BundleEntityType, entity: Entity): Record<string, unk
  * The canonical diff of importing `bundle` into a tenant whose configuration is `target`
  * (Q-076 point 2): per entity type in file order and per code, a create, an update or (for an
  * `all` bundle, and only for active entities of DEACTIVATABLE_TYPES) a delete. Entities that are
- * equal are left out. Throws CONFIG_INVALID when a mapping version conflicts.
+ * equal are left out. A partner outside the bundle whose acknowledgement leg the bundle's route
+ * drops is an update that clears the leg (WP-522c). Throws CONFIG_INVALID when a mapping version
+ * conflicts.
  */
 export function configDiff(
   bundle: BundleContent,
@@ -345,6 +362,7 @@ export function configDiff(
         DEACTIVATABLE_TYPES.has(type) &&
         have.active === true
       ) {
+        // A deactivated partner that loses its leg has it cleared by the apply (SPEC-Q-430).
         // SPEC-Q-076: applied as deactivation (Q-074).
         changes.push({
           entityType,
@@ -353,10 +371,39 @@ export function configDiff(
           before: storedImage(type, have),
           after: null,
         });
+      } else if (have !== undefined && type === 'partners') {
+        const cleared = withoutLostAckLeg(have, bundle.routes);
+        if (cleared !== undefined) {
+          changes.push({ entityType, code, action: 'update', before: have, after: cleared });
+        }
       }
     }
   }
   return changes;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * WP-522c, Q-380 point 1: a target partner the bundle does not list, whose acknowledgement leg
+ * (`outboundLeg: { route, seq }`) is on a route the bundle carries without an outbound leg of that
+ * `seq`, loses the leg on import and falls back to the reply leg (REQ-ACK-002). Returns the
+ * partner's image without the leg, which the diff lists as an update; otherwise undefined.
+ */
+function withoutLostAckLeg(
+  partner: Entity,
+  routes: BundleContent['routes'],
+): Record<string, unknown> | undefined {
+  const attributes = partner.attributes;
+  if (!isRecord(attributes) || !isRecord(attributes.acknowledgement)) return undefined;
+  const { outboundLeg, ...ack } = attributes.acknowledgement;
+  if (!isRecord(outboundLeg)) return undefined;
+  const route = routes.find((r) => r.code === outboundLeg.route);
+  if (route === undefined) return undefined;
+  const legs = Array.isArray(route.outbound) ? (route.outbound as unknown[]) : [];
+  if (legs.some((l) => isRecord(l) && l.seq === outboundLeg.seq)) return undefined;
+  return { ...partner, attributes: { ...attributes, acknowledgement: ack } };
 }
 
 /** Lower-case hex SHA-256 of the canonical JSON of the changes (`ConfigDiff.diffHash`). */
