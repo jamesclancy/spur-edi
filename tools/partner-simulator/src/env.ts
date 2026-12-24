@@ -1,6 +1,7 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { DEFAULT_CAPTURE_MAX_BYTES, DEFAULT_CAPTURE_MAX_COUNT } from './capture.ts';
 
 const port = z.coerce.number().int().min(1).max(65_535);
 
@@ -48,6 +49,9 @@ export const simEnvSchema = z.object({
   /** The running service `spur-sim run` talks to. */
   SPUR_SIM_SERVICE_URL: z.url().default('http://127.0.0.1:4980'),
   SPUR_SIM_PERSONA_DIR: z.string().min(1).optional(),
+  /** Bounds of the HTTP capture store (WP-408b); the oldest captures are dropped first. */
+  SPUR_SIM_CAPTURE_MAX_COUNT: z.coerce.number().int().min(1).default(DEFAULT_CAPTURE_MAX_COUNT),
+  SPUR_SIM_CAPTURE_MAX_BYTES: z.coerce.number().int().min(1).default(DEFAULT_CAPTURE_MAX_BYTES),
 });
 export type SimEnv = z.infer<typeof simEnvSchema>;
 

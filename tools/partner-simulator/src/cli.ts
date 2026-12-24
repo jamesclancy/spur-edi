@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import { CaptureStore } from './capture.ts';
 import {
   isPersonaName,
   loadPersona,
@@ -188,6 +189,10 @@ export async function main(argv: readonly string[], io: CliIo): Promise<number> 
         port: env.SPUR_SIM_LISTEN_PORT,
         personas: loadAll(env),
         webhooks,
+        captures: new CaptureStore({
+          maxCount: env.SPUR_SIM_CAPTURE_MAX_COUNT,
+          maxBytes: env.SPUR_SIM_CAPTURE_MAX_BYTES,
+        }),
         context: (seed) => contextFromEnv(env, seed, webhooks),
       });
       io.onServe?.(service);
