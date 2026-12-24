@@ -9,10 +9,9 @@ import {
   type TestScriptError,
   type UsageWarning,
 } from '@spur/script-runtime/test-bench';
-import { connectLocalStack } from './connect.ts';
 import { FolderError, readMappingFolder } from './folder.ts';
 import { layeredSource, packSource } from './packs.ts';
-import { type ConnectRunTarget, runCommand } from './run.ts';
+import type { ConnectRunTarget } from './run.ts';
 
 // `spur`, the command line (section 6 `apps/cli`): `spur mapping test` and `spur run` (WP-310).
 // Exit codes for CI (section 18): 0 when every case passes, 1 when a case fails or the mapping does
@@ -157,6 +156,14 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
   }
 }
 
+/**
+ * Loads the local worker runtime only when `spur run` connects: a static import would load it,
+ * over two thousand modules, at the start of every command, `spur mapping test` included.
+ * `spur run` itself (with @spur/db) loads on demand for the same reason.
+ */
+const connectOnDemand: ConnectRunTarget = async () =>
+  (await import('./connect.ts')).connectLocalStack();
+
 /** Runs `spur` with its arguments (without `node` and the script) and returns the exit code. */
 export async function main(argv: string[], io: CliIo): Promise<number> {
   const [group, command, ...rest] = argv;
@@ -167,7 +174,8 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
   if (group === 'mapping' && command === 'test') return mappingTest(rest, io);
   if (group === 'run') {
     const args = command === undefined ? rest : [command, ...rest];
-    return runCommand(args, io, io.connect ?? (() => connectLocalStack()));
+    const { runCommand } = await import('./run.ts');
+    return runCommand(args, io, io.connect ?? connectOnDemand);
   }
   io.stderr(`spur: unknown command ${[group, command].filter(Boolean).join(' ')}\n\n${USAGE}`);
   return EXIT_USAGE;
