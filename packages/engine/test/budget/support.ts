@@ -95,7 +95,8 @@ export function metered(options: { extraWrites?: number } = {}): Metered {
 
 /**
  * REQ-TRK-002 as amended by CR-031: 28 write units for a single-document file and 15 per document in a
- * file of 500, plus 2 for each control number.
+ * file of 500, plus 2 for each control number. The inbound control numbers recorded for duplicate
+ * detection count as control numbers too (Q-281).
  */
 export function writeBudget(documents: 1 | 500, controlNumbers: number): number {
   return (documents === 1 ? 28 : 15 * documents) + 2 * controlNumbers;
