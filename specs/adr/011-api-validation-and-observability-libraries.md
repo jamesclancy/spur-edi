@@ -54,6 +54,7 @@ Dependencies allowed in P5 work packages, each subject to the section 17 license
 | `monaco-yaml` (MIT), with `yaml` (ISC) | `apps/web` and `packages/ui`, YAML schema validation in Monaco (WP-510) | Q-069 |
 | `@monaco-editor/react` (MIT) | `apps/web` and `packages/ui`, Monaco in React (WP-510, WP-511) | Q-069 |
 | `@axe-core/playwright` (MPL-2.0, used unmodified) | `apps/web` end-to-end tests, accessibility checks (WP-506, WP-512) | Q-069 |
+| `@axe-core/playwright` (MPL-2.0, used unmodified) and `@playwright/test` or `playwright` (Apache-2.0) | `tools/holdout-runner`, console journeys and accessibility audits of holdout format 2 (WP-314m) | CR-037 |
 | `fflate` (MIT) | `packages/graphql`, bundle `.zip` archives (WP-505) | Q-069 |
 
 `graphql-depth-limit` is not allowed: the GraphQL depth and cost rule is in-house, since Q-075 defines its own cost model (Q-069). The packages that sections 5 and 14 and ADR-009 name by product, with their official companion packages, are allowed in the P5 packages that use them (Q-069).
