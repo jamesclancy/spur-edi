@@ -26,7 +26,17 @@ export interface Capture {
   body: Buffer;
   /** Receive time, milliseconds since the epoch. */
   receivedAt: number;
+  /**
+   * The status the request was answered with: `200` normally, a behaviour's status otherwise
+   * (WP-408c), or `null` when a behaviour dropped the connection without an answer.
+   */
+  answeredStatus: number | null;
 }
+
+/** What `CaptureStore.add` takes: a capture without its id; `answeredStatus` defaults to `200`. */
+export type CaptureInput = Omit<Capture, 'id' | 'answeredStatus'> & {
+  answeredStatus?: number | null;
+};
 
 /** What the read-back list shows for one capture: everything but the body. */
 export type CaptureSummary = Omit<Capture, 'body'> & { size: number };
@@ -41,7 +51,7 @@ export interface CaptureLimits {
 const textBytes = (s: string): number => Buffer.byteLength(s, 'utf8');
 
 /** Bytes one capture counts against the store's byte bound. */
-export function captureCost(capture: Omit<Capture, 'id' | 'receivedAt'>): number {
+export function captureCost(capture: Pick<Capture, 'body' | 'path' | 'query' | 'headers'>): number {
   let cost = capture.body.length + textBytes(capture.path) + textBytes(capture.query);
   for (const [name, value] of Object.entries(capture.headers)) {
     cost += textBytes(name) + textBytes(value);
@@ -74,13 +84,18 @@ export class CaptureStore {
    * Records one request and returns it, or `undefined` when it alone is larger than the byte
    * bound (nothing is recorded and nothing is dropped).
    */
-  add(request: Omit<Capture, 'id'>): Capture | undefined {
+  add(request: CaptureInput): Capture | undefined {
     const cost = captureCost(request);
     if (cost > this.limits.maxBytes) return undefined;
     // Own copy of the body, so a pooled buffer slice never holds more memory than counted.
     const body = Buffer.allocUnsafeSlow(request.body.length);
     request.body.copy(body);
-    const capture: Capture = { ...request, body, id: randomUUID() };
+    const capture: Capture = {
+      ...request,
+      answeredStatus: request.answeredStatus === undefined ? 200 : request.answeredStatus,
+      body,
+      id: randomUUID(),
+    };
     this.#captures.push({ capture, cost });
     this.#bytes += cost;
     while (this.#captures.length > this.limits.maxCount || this.#bytes > this.limits.maxBytes) {
@@ -113,5 +128,87 @@ export class CaptureStore {
       }
     }
     return removed;
+  }
+}
+
+/** Control path of the behaviours API (WP-408c), under the read-back prefix. */
+export const BEHAVIOUR_API = `${CAPTURES_API}/behaviour`;
+
+/** Longest delay a behaviour may add: five minutes. */
+export const MAX_BEHAVIOUR_DELAY_MS = 300_000;
+
+/** Most behaviours held at once, so the table stays bounded. */
+export const MAX_BEHAVIOURS = 1000;
+
+/**
+ * How the capture area answers requests under a prefix (WP-408c, CR-037 section 11 `status`
+ * faults): wait `delayMs`, then drop the connection or answer `status`, for the next `times`
+ * requests (`null`: until deleted). The request is captured either way.
+ */
+export interface Behaviour {
+  status: number;
+  times: number | null;
+  delayMs: number;
+  drop: boolean;
+}
+
+/** One behaviour as listed: its prefix and the requests it still applies to. */
+export type BehaviourEntry = Behaviour & { prefix: string };
+
+/** What a request under a behaviour gets: the behaviour's answer, or the normal one. */
+export type Answer = Pick<Behaviour, 'status' | 'delayMs' | 'drop'>;
+
+/** The capture area's behaviours by path prefix; the longest matching prefix applies. */
+export class BehaviourTable {
+  readonly #byPrefix = new Map<string, Behaviour>();
+
+  /** Sets (or replaces) the behaviour for `prefix`; `false` when the table is full. */
+  set(prefix: string, behaviour: Behaviour): boolean {
+    if (!this.#byPrefix.has(prefix) && this.#byPrefix.size >= MAX_BEHAVIOURS) return false;
+    this.#byPrefix.set(prefix, { ...behaviour });
+    return true;
+  }
+
+  /** Ends the behaviour for exactly `prefix` at once; `true` when there was one. */
+  delete(prefix: string): boolean {
+    return this.#byPrefix.delete(prefix);
+  }
+
+  list(): BehaviourEntry[] {
+    return [...this.#byPrefix].map(([prefix, b]) => ({ prefix, ...b }));
+  }
+
+  /** The longest prefix with a behaviour that `path` falls under. */
+  #match(path: string): string | undefined {
+    let match: string | undefined;
+    for (const prefix of this.#byPrefix.keys()) {
+      if (path.startsWith(prefix) && (match === undefined || prefix.length > match.length)) {
+        match = prefix;
+      }
+    }
+    return match;
+  }
+
+  /** The answer `take(path)` would give, without counting the request. */
+  peek(path: string): Answer | undefined {
+    const match = this.#match(path);
+    const behaviour = match === undefined ? undefined : this.#byPrefix.get(match);
+    if (!behaviour) return undefined;
+    return { status: behaviour.status, delayMs: behaviour.delayMs, drop: behaviour.drop };
+  }
+
+  /**
+   * The answer for one request to `path`, counting it against the longest matching behaviour;
+   * a behaviour whose `times` runs out ends by itself. `undefined`: answer normally.
+   */
+  take(path: string): Answer | undefined {
+    const match = this.#match(path);
+    const behaviour = match === undefined ? undefined : this.#byPrefix.get(match);
+    if (match === undefined || !behaviour) return undefined;
+    if (behaviour.times !== null) {
+      behaviour.times -= 1;
+      if (behaviour.times <= 0) this.#byPrefix.delete(match);
+    }
+    return { status: behaviour.status, delayMs: behaviour.delayMs, drop: behaviour.drop };
   }
 }

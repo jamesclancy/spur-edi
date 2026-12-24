@@ -1,7 +1,15 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { z } from 'zod';
-import { CAPTURE_MAX_BODY_BYTES, CAPTURE_PREFIX, CAPTURES_API, CaptureStore } from './capture.ts';
+import {
+  BEHAVIOUR_API,
+  BehaviourTable,
+  CAPTURE_MAX_BODY_BYTES,
+  CAPTURE_PREFIX,
+  CAPTURES_API,
+  CaptureStore,
+  MAX_BEHAVIOUR_DELAY_MS,
+} from './capture.ts';
 import { PERSONA_NAMES, type PersonaConfig } from './config.ts';
 import { type SimContext, systemClock } from './context.ts';
 import type { RunReport } from './report.ts';
@@ -28,6 +36,8 @@ export interface ServiceOptions {
   webhooks: WebhookInbox;
   /** The HTTP capture area's store (WP-408b); default a store with the default bounds. */
   captures?: CaptureStore;
+  /** How the capture area answers, by path prefix (WP-408c); default an empty table. */
+  behaviours?: BehaviourTable;
   /** A context for one run with this seed. */
   context(seed: string): SimContext;
   /** Seed for a run that names none; default the current time, so control numbers change. */
@@ -64,6 +74,21 @@ const captureQuerySchema = z.strictObject({
   since: z.coerce.number().int().min(0).default(0),
 });
 
+const behaviourQuerySchema = z.strictObject({
+  prefix: z.string().startsWith(CAPTURE_PREFIX).max(4096).default(CAPTURE_PREFIX),
+});
+
+/**
+ * `PUT /_captures/behaviour` body (WP-408c); every field has the normal answer's default.
+ * `status` is a final answer, so `1xx` is refused with `400` until Q-405 is answered.
+ */
+export const behaviourSchema = z.strictObject({
+  status: z.number().int().min(200).max(599).default(200), // SPEC-Q-405
+  times: z.number().int().positive().nullable().default(null),
+  delayMs: z.number().int().min(0).max(MAX_BEHAVIOUR_DELAY_MS).default(0),
+  drop: z.boolean().default(false),
+});
+
 /** Header names (already lower-cased by node) to one value each; repeats joined with `, `. */
 const headerMap = (req: IncomingMessage): Record<string, string> =>
   Object.fromEntries(
@@ -80,7 +105,7 @@ const send = (res: ServerResponse, status: number, body: unknown): void => {
  * personas' webhook paths (FlatFile Inc's `http-out` target), and `POST /runs` to run personas
  * once and return the report. One run at a time. Any `POST` or `PUT` under `/capture/` is
  * recorded in memory and read back under `/_captures` (WP-408b, an `http-out` twin for any
- * partner URL). Nothing here logs bodies or header values.
+ * partner URL); `/_captures/behaviour` sets how it answers under a prefix (WP-408c). Nothing here logs bodies or header values.
  */
 export async function startSimulatorService(options: ServiceOptions): Promise<SimulatorService> {
   const now = options.now ?? systemClock.now;
@@ -89,6 +114,20 @@ export async function startSimulatorService(options: ServiceOptions): Promise<Si
   );
   const captures = options.captures ?? new CaptureStore();
   const captureLimit = Math.min(CAPTURE_MAX_BODY_BYTES, captures.limits.maxBytes);
+  const behaviours = options.behaviours ?? new BehaviourTable();
+  /** Delays in progress, cleared on close so a long delay does not hold the process open. */
+  const delays = new Set<{ timer: NodeJS.Timeout; resolve: () => void }>();
+  const delay = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const entry = {
+        timer: setTimeout(() => {
+          delays.delete(entry);
+          resolve();
+        }, ms),
+        resolve,
+      };
+      delays.add(entry);
+    });
   let running = false;
 
   async function run(body: Buffer): Promise<{ status: number; body: unknown }> {
@@ -125,6 +164,8 @@ export async function startSimulatorService(options: ServiceOptions): Promise<Si
       return send(res, 405, { error: 'method not allowed' });
     }
     const body = await readBody(req, captureLimit);
+    // Counted only once the capture is stored, so a 413 does not use up a behaviour's `times`.
+    const answer = behaviours.peek(url.pathname);
     const recorded = captures.add({
       method: req.method,
       path: url.pathname,
@@ -132,9 +173,46 @@ export async function startSimulatorService(options: ServiceOptions): Promise<Si
       headers: headerMap(req),
       body,
       receivedAt: now(),
+      answeredStatus: answer ? (answer.drop ? null : answer.status) : 200,
     });
     if (!recorded) return send(res, 413, { error: 'request failed' });
-    return send(res, 200, { received: true, id: recorded.id });
+    behaviours.take(url.pathname);
+    if (!answer) return send(res, 200, { received: true, id: recorded.id });
+    if (answer.delayMs > 0) await delay(answer.delayMs);
+    if (answer.drop) {
+      req.socket.destroy();
+      return;
+    }
+    return send(res, answer.status, {
+      received: answer.status >= 200 && answer.status < 300,
+      id: recorded.id,
+    });
+  }
+
+  /** The behaviours API: set, list and end how the capture area answers under a prefix. */
+  async function behaviour(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+    if (req.method !== 'GET' && req.method !== 'PUT' && req.method !== 'DELETE') {
+      res.setHeader('allow', 'GET, PUT, DELETE');
+      return send(res, 405, { error: 'method not allowed' });
+    }
+    if (req.method === 'GET') return send(res, 200, { behaviours: behaviours.list() });
+    const query = behaviourQuerySchema.safeParse(Object.fromEntries(url.searchParams));
+    if (!query.success) return send(res, 400, { error: 'invalid behaviour query' });
+    const { prefix } = query.data;
+    if (req.method === 'DELETE') return send(res, 200, { deleted: behaviours.delete(prefix) });
+    let json: unknown;
+    try {
+      json = JSON.parse((await readBody(req)).toString('utf8'));
+    } catch (error) {
+      if (error instanceof BodyTooLarge) throw error;
+      return send(res, 400, { error: 'request body is not JSON' });
+    }
+    const parsed = behaviourSchema.safeParse(json);
+    if (!parsed.success) return send(res, 400, { error: 'invalid behaviour' });
+    if (!behaviours.set(prefix, parsed.data)) {
+      return send(res, 409, { error: 'too many behaviours' });
+    }
+    return send(res, 200, { prefix, ...parsed.data });
   }
 
   /** The read-back API: list, read one body, delete by prefix. */
@@ -166,6 +244,7 @@ export async function startSimulatorService(options: ServiceOptions): Promise<Si
     const url = new URL(req.url ?? '/', 'http://simulator');
     const path = url.pathname;
     if (path.startsWith(CAPTURE_PREFIX)) return capture(req, res, url);
+    if (path === BEHAVIOUR_API) return behaviour(req, res, url);
     if (path === CAPTURES_API || path.startsWith(`${CAPTURES_API}/`)) {
       return readBack(req, res, url);
     }
@@ -193,13 +272,20 @@ export async function startSimulatorService(options: ServiceOptions): Promise<Si
     server.listen(options.port, options.host, () => resolve());
   });
   const { port } = server.address() as AddressInfo;
+  let closing: Promise<void> | undefined;
   return {
     url: `http://${options.host}:${port}`,
     port,
+    // Idempotent: a second close waits for the first.
     close: () =>
-      new Promise<void>((resolve, reject) => {
+      (closing ??= new Promise<void>((resolve, reject) => {
+        for (const entry of delays) {
+          clearTimeout(entry.timer);
+          entry.resolve();
+        }
+        delays.clear();
         server.closeAllConnections();
         server.close((error) => (error ? reject(error) : resolve()));
-      }),
+      })),
   };
 }
