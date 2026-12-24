@@ -277,4 +277,13 @@ describe('command line (format "Running")', () => {
     };
     await expect(main(['run'], broken.d)).rejects.toThrow('boom');
   });
+
+  it('format a report file that cannot be written exits 2 with a clean message', async () => {
+    const root = await tempRoot();
+    await writeScenario(root, 'orders');
+    const { d, err } = deps();
+    const reportFile = join(await tempRoot(), 'missing-dir', 'report.json');
+    expect(await main(['run', '--scenarios', root, '--report', reportFile], d)).toBe(2);
+    expect(err.join('')).toBe('spur-holdout: The report file could not be written\n');
+  });
 });

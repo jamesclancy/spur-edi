@@ -7,6 +7,9 @@ export type CompareMode = 'byte' | 'semantic';
 /** The outcome of one compare. `reason` is a symptom fragment that never quotes content. */
 export type CompareResult = { equal: true } | { equal: false; reason: string };
 
+/** An EDI field position: `element` or `element.component`, 1-based. */
+const EDI_FIELD = /^[1-9]\d*(?:\.[1-9]\d*)?$/;
+
 const SAME: CompareResult = { equal: true };
 const differs = (how: string): CompareResult => ({ equal: false, reason: how });
 
@@ -42,6 +45,10 @@ function compareEdi(got: string, want: string, rules: IgnoreRule[]): CompareResu
   if (b === undefined)
     return differs('cannot be compared: the expected file is not well-formed EDI');
   if (a === undefined || a.editype !== b.editype) return differs('differs (not the same editype)');
+  // An EDI field is positional; a named field would silently ignore nothing.
+  if (rules.some((r) => r.field !== undefined && !EDI_FIELD.test(r.field))) {
+    return differs('cannot be compared: an ignore entry names an EDI field that is not a position');
+  }
   if ((a.una === undefined) !== (b.una === undefined) || a.una !== b.una) {
     return differs('differs (UNA service string advice)');
   }

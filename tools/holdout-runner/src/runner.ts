@@ -9,6 +9,7 @@ import {
   type Outbound,
   outboundSymptoms,
 } from './checks.ts';
+import { UsageError } from './errors.ts';
 import { insideFolder, type Scenario, type SetId } from './manifest.ts';
 import { type ArtifactView, type Session, SetupError, type Target } from './target.ts';
 
@@ -78,7 +79,13 @@ export async function runScenario(
     symptoms,
   });
   const file = (rel: string) => readFile(insideFolder(scenario.folder, rel, scenario.name));
-  const expected = await Promise.all((m.expect.outbound ?? []).map((o) => file(o.file)));
+  let expected: Buffer[];
+  try {
+    expected = await Promise.all((m.expect.outbound ?? []).map((o) => file(o.file)));
+  } catch (error) {
+    if (error instanceof UsageError) throw error;
+    throw new UsageError(`Scenario ${scenario.name}: an expected outbound file cannot be read`);
+  }
 
   let session: Session;
   try {

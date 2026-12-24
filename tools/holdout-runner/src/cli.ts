@@ -87,7 +87,11 @@ async function run(argv: readonly string[], deps: CliDeps): Promise<number> {
   }
   deps.out(formatReport(report));
   if (values.report !== undefined) {
-    await writeFile(values.report, `${JSON.stringify(report, null, 2)}\n`);
+    try {
+      await writeFile(values.report, `${JSON.stringify(report, null, 2)}\n`);
+    } catch {
+      throw new UsageError('The report file could not be written');
+    }
   }
   return report.passed ? 0 : 1;
 }

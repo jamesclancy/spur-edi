@@ -1,4 +1,7 @@
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { UsageError } from '../src/errors.ts';
 import { loadScenarios } from '../src/manifest.ts';
 import { runScenario, runScenarios } from '../src/runner.ts';
 import { SetupError, type Target } from '../src/target.ts';
@@ -154,5 +157,16 @@ describe('runner (format "Running", section 17)', () => {
       'dropping an inbound file failed: unexpected error (see the stack logs)',
     ]);
     expect(target.events.at(-1)).toMatch(/^close/);
+  });
+
+  it('format an expected outbound file that cannot be read is a usage error, not a crash', async () => {
+    const scenario = await one();
+    await rm(join(scenario.folder, 'expected/order.json'));
+    const target = fakeTarget();
+    await expect(runScenario(target, scenario, fast)).rejects.toThrow(UsageError);
+    await expect(runScenario(target, scenario, fast)).rejects.toThrow(
+      'Scenario orders: an expected outbound file cannot be read',
+    );
+    expect(target.setups).toEqual([]);
   });
 });

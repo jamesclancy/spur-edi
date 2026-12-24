@@ -151,6 +151,18 @@ describe('compare rules (format "Compare rules")', () => {
     });
   });
 
+  it('format an EDI ignore entry with a named field is refused rather than ignoring nothing (Q-286)', () => {
+    const ediWant = edifact({});
+    const ediGot = ediWant.replace('BGM+220+PO-1+9', 'BGM+220+PO-X+9');
+    for (const entry of ['BGM:C002.1001', 'BGM:0', 'BGM:2.x']) {
+      expect(compareFiles(b(ediWant), b(ediWant), 'semantic', [entry])).toEqual({
+        equal: false,
+        reason: 'cannot be compared: an ignore entry names an EDI field that is not a position',
+      });
+    }
+    expect(compareFiles(b(ediGot), b(ediWant), 'semantic', ['BGM:2'])).toEqual({ equal: true });
+  });
+
   it('format semantic compare of xml, csv and fixed is refused rather than passed (Q-286)', () => {
     expect(compareFiles(b('<a/>'), b('<a/>'), 'semantic')).toEqual({
       equal: false,
