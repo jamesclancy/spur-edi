@@ -78,9 +78,12 @@ const behaviourQuerySchema = z.strictObject({
   prefix: z.string().startsWith(CAPTURE_PREFIX).max(4096).default(CAPTURE_PREFIX),
 });
 
-/** `PUT /_captures/behaviour` body (WP-408c); every field has the normal answer's default. */
+/**
+ * `PUT /_captures/behaviour` body (WP-408c); every field has the normal answer's default.
+ * `status` is a final answer, so `1xx` is refused with `400` until Q-405 is answered.
+ */
 export const behaviourSchema = z.strictObject({
-  status: z.number().int().min(100).max(599).default(200),
+  status: z.number().int().min(200).max(599).default(200), // SPEC-Q-405
   times: z.number().int().positive().nullable().default(null),
   delayMs: z.number().int().min(0).max(MAX_BEHAVIOUR_DELAY_MS).default(0),
   drop: z.boolean().default(false),
@@ -161,8 +164,8 @@ export async function startSimulatorService(options: ServiceOptions): Promise<Si
       return send(res, 405, { error: 'method not allowed' });
     }
     const body = await readBody(req, captureLimit);
-    // Counted once the body is in, so a 413 does not use up a behaviour's `times`.
-    const answer = behaviours.take(url.pathname);
+    // Counted only once the capture is stored, so a 413 does not use up a behaviour's `times`.
+    const answer = behaviours.peek(url.pathname);
     const recorded = captures.add({
       method: req.method,
       path: url.pathname,
@@ -173,6 +176,7 @@ export async function startSimulatorService(options: ServiceOptions): Promise<Si
       answeredStatus: answer ? (answer.drop ? null : answer.status) : 200,
     });
     if (!recorded) return send(res, 413, { error: 'request failed' });
+    behaviours.take(url.pathname);
     if (!answer) return send(res, 200, { received: true, id: recorded.id });
     if (answer.delayMs > 0) await delay(answer.delayMs);
     if (answer.drop) {

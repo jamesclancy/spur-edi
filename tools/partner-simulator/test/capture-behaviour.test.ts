@@ -5,7 +5,7 @@ import { TestClock } from '@spur/adapters-local';
 import { createHttpOutAdapter, httpOutSettingsSchema } from '@spur/channels';
 import type { CompiledChannel } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
-import { BehaviourTable, type CaptureSummary } from '../src/capture.ts';
+import { BehaviourTable, CaptureStore, type CaptureSummary } from '../src/capture.ts';
 import { startSimulatorService } from '../src/service.ts';
 import { WebhookInbox } from '../src/webhook.ts';
 import { flatfile, onCleanup, tempDir, testContext } from './helpers.ts';
@@ -34,7 +34,7 @@ const list = async (url: string, prefix: string): Promise<CaptureSummary[]> =>
 const setBehaviour = (url: string, prefix: string, behaviour: unknown) =>
   call(url, `/_captures/behaviour?prefix=${prefix}`, 'PUT', JSON.stringify(behaviour));
 
-async function service() {
+async function service(captures?: CaptureStore) {
   const root = await tempDir();
   const webhooks = new WebhookInbox();
   const s = await startSimulatorService({
@@ -42,6 +42,7 @@ async function service() {
     port: 0,
     personas: [flatfile()],
     webhooks,
+    ...(captures ? { captures } : {}),
     context: (seed) => testContext(root, { seed, webhooks }),
   });
   onCleanup(() => s.close());
@@ -102,6 +103,25 @@ describe('capture area behaviours (WP-408c)', () => {
     expect(status(await call(s.url, '/capture/a/1', 'POST', 'x'))).toBe(200);
   });
 
+  it('SPEC-Q-405 a 1xx status is refused with 400, because it can never be a final answer', async () => {
+    const s = await service();
+    for (const code of [100, 101, 102, 103, 199]) {
+      expect(status(await setBehaviour(s.url, '/capture/info/', { status: code }))).toBe(400);
+    }
+    expect(json(await call(s.url, '/_captures/behaviour', 'GET'))).toEqual({ behaviours: [] });
+    expect(status(await setBehaviour(s.url, '/capture/info/', { status: 200 }))).toBe(200);
+  });
+
+  it('AC1 a request refused with 413 does not use up a behaviour\'s times', async () => {
+    const s = await service(new CaptureStore({ maxCount: 100, maxBytes: 200 }));
+    await setBehaviour(s.url, '/capture/big/', { status: 503, times: 1 });
+    // The body fits the byte bound alone, but not with its path and headers.
+    expect(status(await call(s.url, '/capture/big/1', 'POST', 'x'.repeat(195)))).toBe(413);
+    expect(await list(s.url, '/capture/big/')).toEqual([]);
+    expect(status(await call(s.url, '/capture/big/2', 'POST', 'x'))).toBe(503);
+    expect(status(await call(s.url, '/capture/big/3', 'POST', 'x'))).toBe(200);
+  });
+
   it('AC1 the table is bounded and counts each request once', () => {
     const table = new BehaviourTable();
     const b = { status: 503, times: 2, delayMs: 0, drop: false };
@@ -110,6 +130,11 @@ describe('capture area behaviours (WP-408c)', () => {
     expect(table.take('/capture/y/1')).toBeUndefined();
     expect(table.take('/capture/x/2')?.status).toBe(503);
     expect(table.take('/capture/x/3')).toBeUndefined();
+    table.set('/capture/p/', { ...b, times: 1 });
+    expect(table.peek('/capture/p/1')?.status).toBe(503);
+    expect(table.peek('/capture/p/1')?.status).toBe(503);
+    expect(table.take('/capture/p/1')?.status).toBe(503);
+    expect(table.peek('/capture/p/1')).toBeUndefined();
     for (let i = 0; i < 1000; i++) expect(table.set(`/capture/${i}/`, b)).toBe(true);
     expect(table.set('/capture/one-more/', b)).toBe(false);
     expect(table.set('/capture/0/', { ...b, status: 500 })).toBe(true);

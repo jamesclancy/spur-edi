@@ -178,20 +178,33 @@ export class BehaviourTable {
     return [...this.#byPrefix].map(([prefix, b]) => ({ prefix, ...b }));
   }
 
-  /**
-   * The answer for one request to `path`, counting it against the longest matching behaviour;
-   * a behaviour whose `times` runs out ends by itself. `undefined`: answer normally.
-   */
-  take(path: string): Answer | undefined {
+  /** The longest prefix with a behaviour that `path` falls under. */
+  #match(path: string): string | undefined {
     let match: string | undefined;
     for (const prefix of this.#byPrefix.keys()) {
       if (path.startsWith(prefix) && (match === undefined || prefix.length > match.length)) {
         match = prefix;
       }
     }
-    if (match === undefined) return undefined;
-    const behaviour = this.#byPrefix.get(match);
+    return match;
+  }
+
+  /** The answer `take(path)` would give, without counting the request. */
+  peek(path: string): Answer | undefined {
+    const match = this.#match(path);
+    const behaviour = match === undefined ? undefined : this.#byPrefix.get(match);
     if (!behaviour) return undefined;
+    return { status: behaviour.status, delayMs: behaviour.delayMs, drop: behaviour.drop };
+  }
+
+  /**
+   * The answer for one request to `path`, counting it against the longest matching behaviour;
+   * a behaviour whose `times` runs out ends by itself. `undefined`: answer normally.
+   */
+  take(path: string): Answer | undefined {
+    const match = this.#match(path);
+    const behaviour = match === undefined ? undefined : this.#byPrefix.get(match);
+    if (match === undefined || !behaviour) return undefined;
     if (behaviour.times !== null) {
       behaviour.times -= 1;
       if (behaviour.times <= 0) this.#byPrefix.delete(match);
