@@ -1,7 +1,12 @@
 import { DEFAULT_SCRIPT_LIMITS, fakeScriptHost, mapping, scriptInput } from '@spur/ports/contract';
 import { compileMapping } from '@spur/script-runtime';
 import { describe, expect, it } from 'vitest';
-import { createAdapters, MemorySearchIndex, parseAdapterEnv } from '../src/index.ts';
+import {
+  createAdapters,
+  MemorySearchIndex,
+  parseAdapterEnv,
+  type TrackingChangeRecord,
+} from '../src/index.ts';
 
 describe('REQ-ARC-002 createAdapters', () => {
   it('REQ-ARC-002 memory returns an instance for every port in this package', async () => {
@@ -95,6 +100,45 @@ describe('REQ-ARC-002 createAdapters', () => {
       });
     } finally {
       await session.close();
+    }
+  });
+});
+
+describe('Q-280 createAdapters onTrackingChange', () => {
+  const TENANT = '0190a000-0000-7000-8000-000000000001';
+  const ARTIFACT = {
+    id: '0190a000-0000-7000-8000-0000000000a1',
+    kind: 'file',
+    direction: 'in',
+    stage: 'received',
+    runId: '0190a000-0000-7000-8000-0000000000b1',
+  } as const;
+
+  it('Q-280 AC3 REQ-ARC-002 memory hands the writes of its own tracking store to the hook', async () => {
+    const seen: TrackingChangeRecord[][] = [];
+    const set = createAdapters('memory', {}, { onTrackingChange: (records) => seen.push(records) });
+    // Building the set makes no tracking change.
+    expect(seen).toEqual([]);
+    await set.tracking.createArtifact(TENANT, ARTIFACT);
+    const records = seen.flat();
+    expect(records.length).toBeGreaterThan(0);
+    expect(records.some((r) => r.eventName === 'INSERT' && r.newImage?.id === ARTIFACT.id)).toBe(
+      true,
+    );
+  });
+
+  it('Q-280 AC3 REQ-ARC-002 memory without the hook tracks as before', async () => {
+    const set = createAdapters('memory', {});
+    await set.tracking.createArtifact(TENANT, ARTIFACT);
+    expect(await set.tracking.getArtifact(TENANT, ARTIFACT.id)).toMatchObject({ id: ARTIFACT.id });
+  });
+
+  it('Q-280 AC3 REQ-ARC-002 local and aws still throw CONFIG_INVALID with the hook', () => {
+    const onTrackingChange = () => undefined;
+    for (const runtime of ['local', 'aws'] as const) {
+      expect(() => createAdapters(runtime, {}, { onTrackingChange })).toThrow(
+        expect.objectContaining({ code: 'CONFIG_INVALID' }),
+      );
     }
   });
 });

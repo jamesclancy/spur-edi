@@ -111,6 +111,17 @@ describe('REQ-WEB-009 SchemaForm', () => {
     });
   });
 
+  it('REQ-WEB-009 Q-345 an optional record without rows is left out, a required one is kept', () => {
+    expect(fromFormValue(settings, toFormValue(settings, { host: 'h' }))).not.toHaveProperty(
+      'headers',
+    );
+    expect(
+      fromFormValue(settings, { host: 'h', headers: [{ key: '', value: 'x' }] }),
+    ).not.toHaveProperty('headers');
+    const required: JsonSchema = { ...settings, required: ['headers'] };
+    expect(fromFormValue(required, { headers: [] })).toMatchObject({ headers: {} });
+  });
+
   it('REQ-WEB-009 switches union variants by their tag', async () => {
     const onSubmit = renderForm({ value: { host: 'h', hostKeys: ['SHA256:x'] } });
     const user = userEvent.setup();

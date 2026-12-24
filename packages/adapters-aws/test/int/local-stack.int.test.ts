@@ -2,16 +2,24 @@ import { rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { SpurError } from '@spur/domain';
 import { describeConfigSnapshots, eventually, makeJob, readAll } from '@spur/ports/contract';
+import type { TrackingChangeRecord } from '@spur/search';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createLocalStackAdapters, type LocalStackAdapterSet } from '../../src/index.ts';
+import {
+  createLocalStackAdapters,
+  type LocalStackAdapterSet,
+  type LocalStackOptions,
+} from '../../src/index.ts';
 import { stackEnv } from './stack-env.ts';
 
 // WP-313 AC5 against the compose services (Testcontainers, random host ports).
 
 const open: { set: LocalStackAdapterSet; secrets: string }[] = [];
 
-async function start(env = stackEnv()): Promise<LocalStackAdapterSet> {
-  const set = await createLocalStackAdapters(env);
+async function start(
+  env = stackEnv(),
+  options: LocalStackOptions = {},
+): Promise<LocalStackAdapterSet> {
+  const set = await createLocalStackAdapters(env, options);
   open.push({ set, secrets: env.SPUR_SECRETS_FILE ?? '' });
   return set;
 }
@@ -128,5 +136,36 @@ describe('createLocalStackAdapters (WP-313)', () => {
     expect(message).toContain(service);
     expect(message).toContain(`${endpoint} (${variable})`);
     expect(details?.problems).toHaveLength(1);
+  });
+});
+
+describe('createLocalStackAdapters onTrackingChange (Q-280)', () => {
+  const TENANT = '0190a000-0000-7000-8000-000000000001';
+  const ARTIFACT = {
+    id: '0190a000-0000-7000-8000-0000000000a1',
+    kind: 'file',
+    direction: 'in',
+    stage: 'received',
+    runId: '0190a000-0000-7000-8000-0000000000b1',
+  } as const;
+
+  it('Q-280 AC1 REQ-ARC-002 a create calls the hook once and waits for its promise', async () => {
+    const calls: TrackingChangeRecord[][] = [];
+    let settled = false;
+    const set = await start(stackEnv(), {
+      onTrackingChange: async (records) => {
+        calls.push(records);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        settled = true;
+      },
+    });
+    // Building the set makes no tracking change.
+    expect(calls).toEqual([]);
+    await set.tracking.createArtifact(TENANT, ARTIFACT);
+    expect(settled).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.some((r) => r.eventName === 'INSERT' && r.newImage?.id === ARTIFACT.id)).toBe(
+      true,
+    );
   });
 });

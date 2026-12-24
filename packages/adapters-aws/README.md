@@ -23,6 +23,21 @@ At start it contacts every service and creates the tracking table, bucket, queue
 and search template when they are absent. This is for development only; in AWS they come from CDK.
 A service that is down fails the start with an error naming it.
 
+`onTrackingChange` receives the changes of the set's own tracking store (section 4 local topology:
+the local tracking adapter hands its changes to the indexer in-process). Each write waits for the
+hook, so a hook that returns a promise holds the write until it settles. Building the set makes no
+tracking change, so the hook can close over an indexer built afterwards from the set's `search` and
+`clock`. Without it the store reads no old images.
+
+```ts
+let indexer: InProcessIndexer | undefined;
+const adapters = await createLocalStackAdapters(process.env, {
+  logger,
+  onTrackingChange: (records) => indexer?.(records),
+});
+indexer = createInProcessIndexer({ search: adapters.search, clock: adapters.clock, metrics, logger });
+```
+
 | Port | Adapter |
 | --- | --- |
 | `blobs` | `S3BlobStore` |
