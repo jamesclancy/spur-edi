@@ -1,5 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
+  createAdapters,
   createMemoryTrackingStore,
   MemoryBlobStore,
   MemoryConfigSnapshots,
@@ -38,13 +40,17 @@ import {
   tenant,
   translationRule,
 } from '@spur/db/schema';
+import { createEngineHandlers } from '@spur/engine';
+import { type GrammarDocument, parseGrammar, type RecordDef } from '@spur/grammar';
 import { buildBundleArchive, configDiff, diffHashOf } from '@spur/graphql';
+import type { CompiledEnvelopeProfile, CompiledGrammar } from '@spur/ports';
 import { eq, sql } from 'drizzle-orm';
 import { unzipSync } from 'fflate';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { dbAuditWriter } from '../src/audit.ts';
 import { createAuthenticator } from '../src/auth.ts';
+import { apiChannelRegistry } from '../src/channel-registry.ts';
 import { createApiServer } from '../src/server.ts';
 import { realSources } from '../src/sources/index.ts';
 import { captureLogger, channelDeps, gql } from './fakes.ts';
@@ -1011,6 +1017,115 @@ describe('WP-317 AC5 CR-032 bundles keep the acknowledgement settings', () => {
   });
 });
 
+// AC7: what the engine needs beside B's imported rows to read an X12 file and answer it with a
+// 997. The demo transaction set is the grammar pack sample cut at ST, as the engine tests cut it;
+// the 997 has the shape of one under invented segment ids (Q-007), since the engine goes by the
+// structure.
+const DEMO_ORDER = parseGrammar(
+  readFileSync(
+    new URL(
+      '../../../packages/grammar-packs/samples/x12/ZZ_DEMO_ORDER.sample.yaml',
+      import.meta.url,
+    ),
+    'utf8',
+  ),
+  'yaml',
+);
+const DEMO_SET: GrammarDocument = {
+  ...DEMO_ORDER,
+  messageType: 'ZZ_DEMO_SET',
+  structure: [
+    { record: 'ST', min: 1, max: 1 },
+    { record: 'ZHD', min: 1, max: 1 },
+    { group: 'ZLN_LOOP', min: 1, max: 9999, children: [{ record: 'ZLN', min: 1, max: 1 }] },
+    { record: 'ZTT', min: 1, max: 1 },
+    { record: 'SE', min: 1, max: 1 },
+  ],
+};
+const anFields = (tag: string, count: number): RecordDef => ({
+  fields: Array.from({ length: count }, (_, i) => ({ id: `${tag}0${i + 1}`, type: 'AN' as const })),
+});
+const DEMO_997: GrammarDocument = {
+  ...DEMO_SET,
+  messageType: 'DEMO_997',
+  syntax: { ...DEMO_SET.syntax, transactionSetId: '997' },
+  structure: [
+    { record: 'ST', min: 1, max: 1 },
+    { record: 'ZGR', min: 1, max: 1 },
+    {
+      group: 'SETS',
+      min: 0,
+      max: 999999,
+      children: [
+        { record: 'ZSR', min: 1, max: 1 },
+        {
+          group: 'NOTES',
+          min: 0,
+          max: 999999,
+          children: [
+            { record: 'ZSN', min: 1, max: 1 },
+            { record: 'ZEN', min: 0, max: 99 },
+          ],
+        },
+        { record: 'ZSS', min: 1, max: 1 },
+      ],
+    },
+    { record: 'ZGS', min: 1, max: 1 },
+    { record: 'SE', min: 1, max: 1 },
+  ],
+  records: {
+    ST: DEMO_SET.records?.ST as RecordDef,
+    SE: DEMO_SET.records?.SE as RecordDef,
+    ZGR: anFields('ZGR', 2),
+    ZSR: anFields('ZSR', 2),
+    ZSN: anFields('ZSN', 4),
+    ZEN: anFields('ZEN', 4),
+    ZSS: anFields('ZSS', 6),
+    ZGS: anFields('ZGS', 9),
+  },
+};
+const grammarRow = (doc: GrammarDocument, tenantId?: string): CompiledGrammar => ({
+  id: `${doc.editype}/${doc.messageType}@${doc.version}/${tenantId ?? 'shared'}`,
+  ...(tenantId === undefined ? {} : { tenantId }),
+  editype: doc.editype,
+  messageType: doc.messageType,
+  version: doc.version,
+  checksum: '',
+  body: doc as unknown as CompiledGrammar['body'],
+});
+const DEMO_X12_SETTINGS: CompiledEnvelopeProfile['settings'] = {
+  editype: 'x12',
+  authorizationQualifier: '00',
+  authorizationInformation: 'NONE',
+  securityQualifier: '00',
+  securityInformation: 'NONE',
+  senderQualifier: 'ZZ',
+  senderId: 'DEMORECEIVER',
+  receiverQualifier: 'ZZ',
+  receiverId: 'DEMOSENDER',
+  repetitionSeparator: '^',
+  version: '00501',
+  acknowledgementRequested: false,
+  separators: { element: '*', component: ':', segment: '~' },
+  applicationSenderCode: 'RECVAPP',
+  applicationReceiverCode: 'SENDAPP',
+  gsVersion: '005010',
+};
+/** One group of one demo set from BUYER (ISA06 DEMOSENDER). */
+const DEMO_X12_FILE = [
+  'ISA*00*          *00*          *ZZ*DEMOSENDER     *ZZ*DEMORECEIVER   *261224*0930*^*00501*000000007*0*P*:',
+  'GS*ZZ*SENDAPP*RECVAPP*20261224*0930*11*X*005010',
+  'ST*ZZ1*0001',
+  'ZHD*PO-1*20261224',
+  'ZLN*1*SKU:A*3',
+  'ZTT*1',
+  'SE*5*0001',
+  'GE*1*11',
+  'IEA*1*000000007',
+]
+  .map((s) => `${s}~`)
+  .join('');
+
 describe('WP-522b Q-338 bundles carry the acknowledgement leg by route code and seq', () => {
   const A = randomUUID();
   const B = randomUUID();
@@ -1186,18 +1301,103 @@ describe('WP-522b Q-338 bundles carry the acknowledgement leg by route code and 
       expect(await configOf(B)).toEqual(await configOf(A));
     });
 
-    it('Q-338 AC7 REQ-ACK-002 WP-317 the compiled snapshot of B sends the acknowledgement on leg 2 channel', async () => {
-      // B's rows compiled as the publish compiles them, into the memory adapter set's snapshots.
-      const snapshots = new MemoryConfigSnapshots();
-      await snapshots.publish(B, await compileTenantConfig(app.db, B, clock));
-      const config = await snapshots.current(B);
-      const buyer = config.partners.find((p) => p.code === 'BUYER');
-      const legId = buyer?.attributes.acknowledgement?.outboundLegId;
-      expect(legId).toBeDefined();
-      // The engine's acknowledgement step looks the leg up by id over every route.
-      const leg = config.routes.flatMap((r) => r.outbound).find((l) => l.id === legId);
-      const out2 = await rows(B, sql`SELECT id FROM channel WHERE code = 'OUT-2'`);
-      expect(leg).toMatchObject({ seq: 2, channelId: out2[0]?.id });
+    it('Q-338 AC7 REQ-ACK-002 WP-317 the engine parse stage sends the 997 of a BUYER file on leg 2 (OUT-2)', async () => {
+      // The memory adapter set, with B's rows compiled as the publish compiles them. B's routes,
+      // legs, channels and partner attributes come from the import unchanged. The bundle of A
+      // carries no grammar, identifier or envelope profile (AC6 applies route R alone), so the
+      // snapshot adds what any file needs to be read and answered: the demo transaction set,
+      // a tenant 997 grammar (Q-258), BUYER's X12 sender id, a receiving partner of our own and a
+      // tenant X12 envelope profile.
+      const adapters = createAdapters('memory', {});
+      const compiled = await compileTenantConfig(app.db, B, clock);
+      await adapters.configSnapshots.publish(B, {
+        ...compiled,
+        grammars: [...compiled.grammars, grammarRow(DEMO_SET), grammarRow(DEMO_997, B)],
+        envelopeProfiles: [
+          ...compiled.envelopeProfiles,
+          { id: randomUUID(), editype: 'x12', settings: DEMO_X12_SETTINGS },
+        ],
+        partners: [
+          ...compiled.partners.map((p) =>
+            p.code === 'BUYER'
+              ? { ...p, identifiers: [{ standard: 'x12', qualifier: 'ZZ', value: 'DEMOSENDER' }] }
+              : p,
+          ),
+          {
+            id: randomUUID(),
+            code: 'SELF',
+            name: 'SELF',
+            isSelf: true,
+            ackSlaMinutes: 60,
+            attributes: {},
+            identifiers: [{ standard: 'x12', qualifier: 'ZZ', value: 'DEMORECEIVER' }],
+            groupIds: [],
+          },
+        ],
+      });
+      const [inChannel] = await rows(B, sql`SELECT id FROM channel WHERE code = 'IN'`);
+      const [out2] = await rows(B, sql`SELECT id FROM channel WHERE code = 'OUT-2'`);
+      const leg2 = await legOf(B, 2);
+
+      // A received file on route R's inbound channel, as the receive stage leaves it.
+      const id = randomUUID();
+      const runId = randomUUID();
+      const bytes = Buffer.from(DEMO_X12_FILE, 'utf8');
+      const key = `t/${B}/in/2026/12/24/${id}`;
+      await adapters.blobs.put(key, bytes, {
+        tenantId: B,
+        artifactId: id,
+        contentType: 'application/octet-stream',
+      });
+      await adapters.tracking.createArtifact(B, {
+        id,
+        kind: 'file',
+        direction: 'in',
+        stage: 'received',
+        runId,
+        channelId: inChannel?.id as string,
+        blob: { key, offset: 0, length: bytes.length },
+      });
+
+      // The engine's own process queue handler runs the parse stage, where `acknowledge` runs.
+      const lines = captureLogger();
+      const handlers = createEngineHandlers({
+        adapters,
+        channels: apiChannelRegistry({ clock, localdir: false }),
+        log: lines,
+        metrics: () => {},
+      });
+      const failed = await handlers.process([
+        {
+          messageId: 'm1',
+          receiveCount: 1,
+          job: {
+            tenantId: B,
+            artifactId: id,
+            stage: 'received',
+            attempt: 0,
+            runId,
+            traceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
+          },
+        },
+      ]);
+      expect(failed).toEqual([]);
+
+      const children = async (parentId: string) => {
+        const page = await adapters.tracking.listChildren(B, parentId, {});
+        const found = await Promise.all(
+          page.items.map((c) => adapters.tracking.getArtifact(B, c.childId)),
+        );
+        return found.filter((c) => c !== null);
+      };
+      const acks = [];
+      for (const doc of await children(id)) {
+        if (doc.direction === 'out') acks.push(...(await children(doc.id)));
+      }
+      expect(acks.map((f) => ({ messageType: f.messageType, channelId: f.channelId }))).toEqual([
+        { messageType: '997', channelId: out2?.id },
+      ]);
+      expect(leg2?.channel).toBe('OUT-2');
     });
 
     it('Q-338 AC8 REQ-API-008 REQ-SEC-001 the apply is audited per partner and reads only B', async () => {
