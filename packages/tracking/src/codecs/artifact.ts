@@ -89,6 +89,22 @@ export const statusChangeSchema = z.object({
   runId: idSchema.optional(),
 });
 
+/**
+ * Port input: an acknowledgement-state change (updateAckState, CR-034). `to` takes any state here so
+ * that a move to `none` or `expected` is ILLEGAL_TRANSITION rather than an input error.
+ */
+export const ackStateChangeSchema = z
+  .object({
+    from: z.array(ackStateSchema).min(1),
+    to: ackStateSchema,
+    expectVersion: z.number().int().nonnegative().optional(),
+    error: artifactErrorSchema.optional(),
+  })
+  .refine((change) => change.error === undefined || change.to === 'rejected', {
+    message: 'Only a move to rejected carries an error',
+    path: ['error'],
+  });
+
 const artifactItemSchema = z.object({
   ...fieldsShape,
   tenantId: idSchema,

@@ -27,6 +27,7 @@ import {
   allocateNumbers,
   type ControlLevel,
   type ControlNumbers,
+  recordGroupNumbers,
   STANDARD_LEVELS,
   TRIAL_NUMBERS,
 } from './numbers.ts';
@@ -143,6 +144,9 @@ class EnvelopeStep implements DocumentStep {
       const numbers = await allocateNumbers(tracking, tenantId, standard, partnerId, id, levels);
       written = envelope.write(numbers);
       controlRef = numbers[STANDARD_LEVELS[standard][0]];
+      if (standard === 'x12' && (levels ?? STANDARD_LEVELS.x12).includes('gs')) {
+        await recordGroupNumbers(tracking, tenantId, partnerId, id, [numbers.gs]);
+      }
     }
 
     const { bytes } = written;

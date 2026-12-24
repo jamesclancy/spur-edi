@@ -57,3 +57,27 @@ export async function allocateNumbers(
   );
   return { ...TRIAL_NUMBERS, ...Object.fromEntries(allocated) };
 }
+
+/**
+ * Records the GS06 of each group of an outbound X12 file as a control-number item that names the
+ * file, so that a 997 or 999 can find it (CR-034 part 2, Q-274 point 8). The put is conditional,
+ * so a re-run writes nothing new.
+ */
+export async function recordGroupNumbers(
+  tracking: Pick<TrackingStore, 'recordControlNumber'>,
+  tenantId: string,
+  partnerId: string,
+  fileId: string,
+  groupNumbers: readonly string[],
+): Promise<void> {
+  for (const value of new Set(groupNumbers)) {
+    await tracking.recordControlNumber(tenantId, {
+      partnerId,
+      standard: 'x12',
+      level: 'gs',
+      direction: 'out',
+      value,
+      artifactId: fileId,
+    });
+  }
+}
