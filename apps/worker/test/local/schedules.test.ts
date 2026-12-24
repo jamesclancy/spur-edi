@@ -1,0 +1,143 @@
+// WP-309c: the local worker registers the snapshots' poll schedules with node-cron at start.
+import type { CronScheduleStore } from '@spur/adapters-local';
+import { DEMO_IDS } from '@spur/db';
+import { scheduleIdOf } from '@spur/engine';
+import type { AdapterSet, CompiledConfig, Run } from '@spur/ports';
+import { describe, expect, it, vi } from 'vitest';
+import { demoConfig } from '../../src/local/index.ts';
+import { recordingLog } from '../support.ts';
+import {
+  type DemoSetup,
+  demoSetup,
+  dropSample,
+  memoryRuntime,
+  startDemoWorker,
+  TENANT,
+  waitFor,
+} from './support.ts';
+
+const CHANNEL = DEMO_IDS.channels.in;
+const OTHER = '01940000-0000-7000-8000-0000000000aa';
+
+/** The demo snapshot with its inbound folder polled on `cron`. */
+function polledConfig(setup: DemoSetup, adapters: AdapterSet, cron: string): CompiledConfig {
+  const config = demoConfig(setup.input, adapters.clock);
+  return {
+    ...config,
+    channels: config.channels.map((c) =>
+      c.id === CHANNEL
+        ? { ...c, scheduleCron: cron, settings: { ...c.settings, minAgeSeconds: 0 } }
+        : c,
+    ),
+  };
+}
+
+/** A setup whose folder watch does not see a dropped file during the test. */
+const pollOnlySetup = () =>
+  demoSetup({ SPUR_WATCH_STABLE_MS: '600000', SPUR_WATCH_RESCAN_MS: '600000' });
+
+const cronStore = (adapters: AdapterSet) => adapters.schedules as CronScheduleStore;
+
+async function scheduleRun(adapters: AdapterSet): Promise<Run> {
+  return waitFor(async () => {
+    const page = await adapters.tracking.listRuns(TENANT, { trigger: ['schedule'] });
+    const run = page.items[0];
+    return run !== undefined && run.status !== 'running' ? run : undefined;
+  });
+}
+
+describe('startLocalWorker schedules (WP-309c)', () => {
+  it('REQ-CH-002 WP-309c AC3 a channel cron upserts one schedule and its tick receives the file', async () => {
+    const setup = await pollOnlySetup();
+    const worker = await startDemoWorker(setup, {
+      publishSnapshots: async (adapters) => {
+        await adapters.configSnapshots.publish(
+          TENANT,
+          polledConfig(setup, adapters, '*/1 * * * *'),
+        );
+      },
+    });
+    const { adapters } = worker.runtime;
+    const entries = cronStore(adapters).list();
+    expect(entries.map((e) => e.id)).toEqual([scheduleIdOf(TENANT, CHANNEL)]);
+    expect(entries[0]).toMatchObject({ cron: '*/1 * * * *', target: { artifactId: CHANNEL } });
+
+    await dropSample(setup);
+    // A fake tick: what node-cron sends to `ingest` when the minute turns.
+    await adapters.queue.send('ingest', [entries[0]?.target ?? expect.unreachable()]);
+    const run = await scheduleRun(adapters);
+    expect(run).toMatchObject({ trigger: 'schedule', routeId: DEMO_IDS.route });
+    expect((await adapters.tracking.getRunCounts(TENANT, run.id)).pending).toBe(0);
+  });
+
+  it('REQ-CH-002 WP-309c AC3 with a short cron, node-cron itself starts the schedule run', async () => {
+    const setup = await pollOnlySetup();
+    const worker = await startDemoWorker(setup, {
+      publishSnapshots: async (adapters) => {
+        // node-cron's optional seconds field: a tick every second.
+        await adapters.configSnapshots.publish(
+          TENANT,
+          polledConfig(setup, adapters, '* * * * * *'),
+        );
+      },
+    });
+    await dropSample(setup);
+    expect(await scheduleRun(worker.runtime.adapters)).toMatchObject({ trigger: 'schedule' });
+  });
+
+  it('REQ-CH-002 WP-309c AC4 a tenant whose sync throws is logged and skipped', async () => {
+    const setup = await pollOnlySetup();
+    const runtime = await memoryRuntime({
+      ...setup,
+      env: { ...setup.env, SPUR_WORKER_TENANTS: `${OTHER},${TENANT}` },
+    });
+    const store = cronStore(runtime.adapters);
+    const upsert = store.upsert.bind(store);
+    vi.spyOn(store, 'upsert').mockImplementation(async (id, ...rest) => {
+      if (id === scheduleIdOf(OTHER, CHANNEL)) throw new Error('scheduler down');
+      return upsert(id, ...rest);
+    });
+    const { log, lines } = recordingLog();
+    await startDemoWorker(
+      { ...setup, env: { ...setup.env, SPUR_WORKER_TENANTS: `${OTHER},${TENANT}` } },
+      {
+        runtime,
+        log,
+        publishSnapshots: async (adapters) => {
+          const config = polledConfig(setup, adapters, '*/1 * * * *');
+          await adapters.configSnapshots.publish(OTHER, { ...config, tenantId: OTHER });
+          await adapters.configSnapshots.publish(TENANT, config);
+        },
+      },
+    );
+    expect(store.list().map((e) => e.id)).toEqual([scheduleIdOf(TENANT, CHANNEL)]);
+    const failed = lines.filter((l) => l.message === 'worker.schedules_failed');
+    expect(failed).toEqual([
+      {
+        level: 'warn',
+        message: 'worker.schedules_failed',
+        tenantId: OTHER,
+        errorName: 'Error',
+        code: 'INTERNAL',
+      },
+    ]);
+  });
+
+  it('REQ-CH-002 WP-309c a restarted worker on the same stores registers the schedules again', async () => {
+    const setup = await pollOnlySetup();
+    const runtime = await memoryRuntime(setup);
+    const publishSnapshots = async (adapters: AdapterSet) => {
+      await adapters.configSnapshots.publish(TENANT, polledConfig(setup, adapters, '*/1 * * * *'));
+    };
+    const first = await startDemoWorker(setup, { runtime, publishSnapshots });
+    await first.stop();
+    // The node-cron schedules die with a process; the tracking store keeps what was applied.
+    await cronStore(runtime.adapters).close();
+    await startDemoWorker(setup, { runtime, publishSnapshots: async () => {} });
+    expect(
+      cronStore(runtime.adapters)
+        .list()
+        .map((e) => e.id),
+    ).toEqual([scheduleIdOf(TENANT, CHANNEL)]);
+  });
+});

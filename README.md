@@ -109,7 +109,7 @@ Root scripts:
 | --- | --- | --- |
 | web | http://localhost:3000 | The console; sign in through the mock OIDC server (http://localhost:8080) as one of the seeded users |
 | api | http://localhost:4000/graphql | GraphQL, `/healthz`, `/readyz` and `POST /inbound/{tenant}/{channel}` |
-| worker | | Every job queue, the node-cron scheduler and the event sources (folder watches, S3 inbox). Nothing registers schedules with it yet: that arrives with WP-309b |
+| worker | | Every job queue, the node-cron scheduler and the event sources (folder watches, S3 inbox). At start it registers a poll schedule for each inbound channel with a cron; a cron change made while it runs takes effect after a worker restart (Q-289) |
 
 Under `pnpm dev` the processes use `SPUR_RUNTIME=local`: DynamoDB Local (port 8000), the S3 server (7070), ElasticMQ (9324) and OpenSearch (9200), with PostgreSQL on 5432. Ports and credentials come from `docker/.env.example`, overridden by `docker/.env` and the shell. Tracking changes reach the search index in the same process.
 

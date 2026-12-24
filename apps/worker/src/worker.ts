@@ -2,7 +2,9 @@ import { createAdapters } from '@spur/adapters-local';
 import type { ChannelRegistry } from '@spur/channels';
 import {
   createEngineHandlers,
+  createIngestHandler,
   type EngineAdapters,
+  type EngineDeps,
   type LogSink,
   type MetricsSink,
   type StageDefinition,
@@ -25,10 +27,25 @@ export interface WorkerOptions {
   stages?: readonly StageDefinition[];
 }
 
-/** The handlers the Lambda entries and the local process share (REQ-ARC-005). */
+/**
+ * The handlers the Lambda entries and the local process share (REQ-ARC-005). The `ingest` queue
+ * carries the schedules' ticks (section 8 "Run modes" scheduled): each is one poll of the channel
+ * it names, served by the engine's tick handler over the same dependencies as the other queues.
+ */
 export function createWorker(adapters: EngineAdapters, options: WorkerOptions): Worker {
   const { channels, log = stdoutLog, metrics = stdoutMetrics, stages } = options;
-  return createEngineHandlers({ adapters, channels, log, metrics }, stages);
+  const deps: EngineDeps = { adapters, channels, log, metrics };
+  // The stage list has nothing on `ingest`, so the engine warns that the queue has no handler;
+  // the tick handler below serves it, so that one line would only mislead.
+  const quiet: LogSink = {
+    ...log,
+    warn: (message, data) => {
+      if (message === 'engine.queue_without_handler' && data?.queue === 'ingest') return;
+      log.warn(message, data);
+    },
+  };
+  const handlers = createEngineHandlers({ ...deps, log: quiet }, stages);
+  return { ...handlers, ingest: createIngestHandler(deps) };
 }
 
 /**

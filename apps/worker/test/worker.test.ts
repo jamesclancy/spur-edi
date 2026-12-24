@@ -49,19 +49,23 @@ describe('SPUR_RUNTIME', () => {
 });
 
 describe('a queue without a stage', () => {
-  it.each(QUEUES)('AC5 %s fails its messages with INTERNAL and logs the queue', async (queue) => {
-    const { log, lines } = recordingLog();
-    const worker = createWorker(await seededAdapters(), {
-      channels: channelRegistry(),
-      log,
-      stages: [],
-    });
-    expect(await sqsHandler(queue, worker[queue], log)(sqsEvent())).toEqual(allFailed);
-    const unserved = lines.filter((l) => l.message === 'job.no_handler');
-    expect(unserved).toMatchObject(
-      messageIds.map((messageId) => ({ level: 'error', queue, messageId, code: 'INTERNAL' })),
-    );
-  });
+  // `ingest` is served by the tick handler whatever the stage list (WP-309c, ingest.test.ts).
+  it.each(QUEUES.filter((q) => q !== 'ingest'))(
+    'AC5 %s fails its messages with INTERNAL and logs the queue',
+    async (queue) => {
+      const { log, lines } = recordingLog();
+      const worker = createWorker(await seededAdapters(), {
+        channels: channelRegistry(),
+        log,
+        stages: [],
+      });
+      expect(await sqsHandler(queue, worker[queue], log)(sqsEvent())).toEqual(allFailed);
+      const unserved = lines.filter((l) => l.message === 'job.no_handler');
+      expect(unserved).toMatchObject(
+        messageIds.map((messageId) => ({ level: 'error', queue, messageId, code: 'INTERNAL' })),
+      );
+    },
+  );
 });
 
 describe('delivery', () => {
