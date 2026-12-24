@@ -32,7 +32,7 @@ export function compareFiles(
   if (sniffEdi(want) !== undefined) return compareEdi(got, want, rules);
   const trimmed = want.trimStart();
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) return compareJson(got, want, rules);
-  // SPEC-Q-285 point 3: xml, csv and fixed need the leg's grammar (WP-314b).
+  // SPEC-Q-286 point 3: xml, csv and fixed need the leg's grammar (WP-314b).
   return differs('cannot be compared semantically (editype not supported by this runner yet)');
 }
 

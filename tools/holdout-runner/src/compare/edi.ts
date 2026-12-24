@@ -1,6 +1,6 @@
 // Envelope-aware segment trees of X12 and EDIFACT files for the semantic compare and the control
 // number checks (specs/holdout-format.md "Compare rules", "Outbound checks").
-// SPEC-Q-285 point 3: the trees are built from the separators the file declares, not from the
+// SPEC-Q-286 point 3: the trees are built from the separators the file declares, not from the
 // outbound leg's grammar; values are compared as text with trailing empty components and
 // elements dropped (REQ-GRM-010).
 

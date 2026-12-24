@@ -151,7 +151,7 @@ describe('compare rules (format "Compare rules")', () => {
     });
   });
 
-  it('format semantic compare of xml, csv and fixed is refused rather than passed (Q-285)', () => {
+  it('format semantic compare of xml, csv and fixed is refused rather than passed (Q-286)', () => {
     expect(compareFiles(b('<a/>'), b('<a/>'), 'semantic')).toEqual({
       equal: false,
       reason: 'cannot be compared semantically (editype not supported by this runner yet)',
