@@ -420,6 +420,9 @@ importers:
       '@spur/script-runtime':
         specifier: workspace:*
         version: link:../../packages/script-runtime
+      '@spur/worker':
+        specifier: workspace:*
+        version: link:../worker
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -427,9 +430,6 @@ importers:
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
-      '@spur/worker':
-        specifier: workspace:*
-        version: link:../worker
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.5

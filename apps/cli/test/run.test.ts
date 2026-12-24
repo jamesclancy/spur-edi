@@ -2,8 +2,15 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEMO_CODES, DEMO_IDS, DEMO_SAMPLE_ORDERS } from '@spur/db';
-import { demoConfig, demoFolders, demoRouteInput, startLocalWorker } from '@spur/worker/local';
+import {
+  buildLocalRuntime,
+  demoConfig,
+  demoFolders,
+  demoRouteInput,
+  startLocalWorker,
+} from '@spur/worker/local';
 import { beforeAll, describe, expect, it, onTestFinished } from 'vitest';
+import { runTargetOf } from '../src/connect.ts';
 import { main } from '../src/main.ts';
 import type { RunTarget } from '../src/run.ts';
 
@@ -178,5 +185,40 @@ describe('spur run (WP-310)', () => {
       slow,
     );
     expect(result).toMatchObject({ code: 1, err: expect.stringContaining('still running') });
+  });
+  it('WP-310 section 4 local topology: the run and inbound file of spur run --file reach the search index', async () => {
+    const folders = demoFolders(await mkdtemp(join(root, 'index-')));
+    const runtime = await buildLocalRuntime(
+      'memory',
+      { SPUR_RUNTIME: 'memory', SPUR_BLOB_DIR: join(root, 'blobs') },
+      { logger: quiet },
+    );
+    const { adapters } = runtime;
+    await adapters.configSnapshots.publish(
+      DEMO_IDS.tenant,
+      demoConfig(
+        { ...input, inboundFolder: folders.inbound, outboundFolder: folders.outbound },
+        adapters.clock,
+      ),
+    );
+    await writeFile(join(root, 'orders.edi'), DEMO_SAMPLE_ORDERS);
+    // No worker: only what the CLI process itself writes can reach the index.
+    const result = await spur(
+      ['run', '--file', 'orders.edi', '--channel', DEMO_CODES.in],
+      runTargetOf(runtime),
+    );
+    expect(result.code).toBe(0);
+    const runId = /^run ([0-9a-f-]{36}) started/.exec(result.out)?.[1];
+    expect(runId).toBeDefined();
+    // close() waited for the indexer, so the docs are there now.
+    const page = await adapters.search.query(
+      DEMO_IDS.tenant,
+      { kind: 'file', from: '2000-01-01T00:00:00.000Z', to: '2100-01-01T00:00:00.000Z' },
+      { first: 10 },
+    );
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({ runId, direction: 'in', filename: 'orders.edi' });
+    const run = await adapters.tracking.getRun(DEMO_IDS.tenant, runId ?? '');
+    expect(run).toMatchObject({ id: runId, trigger: expect.anything() });
   });
 });

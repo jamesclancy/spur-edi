@@ -21,11 +21,11 @@
     "@spur/grammar-packs": "workspace:*",
     "@spur/ports": "workspace:*",
     "@spur/script-runtime": "workspace:*",
+    "@spur/worker": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@spur/tsconfig": "workspace:*",
-    "@spur/worker": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "typescript": "catalog:",
