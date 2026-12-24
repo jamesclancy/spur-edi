@@ -14,7 +14,14 @@ import {
   runIndexOf,
 } from '../../src/index.ts';
 import { checkRun } from '../../src/runs/complete.ts';
-import { edifactOrder, ordersFile, x12Order } from '../envelope/support.ts';
+import {
+  EDIFACT_SETTINGS,
+  edifactOrder,
+  ordersFile,
+  profile,
+  X12_SETTINGS,
+  x12Order,
+} from '../envelope/support.ts';
 import { crashAfter, events, received, TENANT, type World } from '../framework/support.ts';
 import { BUYER } from '../parse/support.ts';
 import { jsonOrder } from '../translate/support.ts';
@@ -498,5 +505,62 @@ describe('crash and late members', () => {
       },
     ]);
     expect(world.adapters.queue.deadLetters('flush')).toEqual([]);
+  });
+});
+
+describe('envelope settings in a merged file (Q-274 points 2 and 3)', () => {
+  /** The single file a per-run run of the mapping's `outputs()` is merged into. */
+  async function mergedText(world: World): Promise<string> {
+    const { ids } = await receiveRun(world);
+    const { handlers, delivered } = engine(world.deps);
+    expect(await processAll(world, ids)).toEqual([]);
+    await pumpAll(world, handlers);
+    const [file, ...others] = await deliveredFiles(world, delivered);
+    expect(others).toEqual([]);
+    return file?.text ?? '';
+  }
+
+  it('REQ-ENV-003 WP-306b Q-274 AC5 ST02 wraps at the profile limit in a merged X12 file', async () => {
+    const world = await mergeWorld({ kind: 'per-run' }, () => [x12Order('A'), x12Order('B')], [
+      profile('p-x12', { ...X12_SETTINGS, controlNumberLimits: { st: 9999 } }),
+    ]);
+    await world.adapters.tracking.resetCounter(TENANT, `ctl:x12:st:${BUYER}`, 9998n);
+    const segs = segments(await mergedText(world));
+    expect(segs.filter((s) => s[0] === 'ST').map((s) => s[2])).toEqual(['9999', '0001']);
+    expect(segs.filter((s) => s[0] === 'SE').map((s) => s[2])).toEqual(['9999', '0001']);
+    expect(segs.find((s) => s[0] === 'ISA')?.[13]).toBe('000000001');
+    expect(await world.adapters.tracking.getCounter(TENANT, `ctl:x12:st:${BUYER}`)).toBe(10000n);
+  });
+
+  it('REQ-ENV-003 WP-306b Q-274 AC5 UNH 0062 wraps at the profile limit in a merged EDIFACT file', async () => {
+    const world = await mergeWorld(
+      { kind: 'per-run' },
+      () => [edifactOrder(), edifactOrder(), edifactOrder()],
+      [profile('p-edifact', { ...EDIFACT_SETTINGS, controlNumberLimits: { unh: 999999 } })],
+    );
+    await world.adapters.tracking.resetCounter(TENANT, `ctl:edifact:unh:${BUYER}`, 999998n);
+    const text = await mergedText(world);
+    expect([...text.matchAll(/UNH\+(\d+)\+/g)].map((m) => m[1])).toEqual(['999999', '1', '2']);
+    expect([...text.matchAll(/UNT\+\d+\+(\d+)'/g)].map((m) => m[1])).toEqual(['999999', '1', '2']);
+    expect(text).toMatch(/UNZ\+3\+1'/);
+  });
+
+  it('REQ-ENV-001 WP-306b Q-274 AC7 855 and 850 documents get a PR and a PO group in order of first use', async () => {
+    const world = await mergeWorld(
+      { kind: 'per-run' },
+      () => [x12Order('A', '855'), x12Order('B', '850'), x12Order('C', '855')],
+      [profile('p-x12', { ...X12_SETTINGS, functionalIds: { '855': 'PR' } })],
+    );
+    const text = await mergedText(world);
+    const segs = segments(text);
+    expect(segs.filter((s) => s[0] === 'GS').map((s) => [s[1], s[6]])).toEqual([
+      ['PR', '1'],
+      ['PO', '2'],
+    ]);
+    expect(segs.filter((s) => s[0] === 'GE').map((s) => s[1])).toEqual(['2', '1']);
+    // A group holds its members in key order; B is the only one of the PO group.
+    const [first, second, last] = orders(text);
+    expect([first, second].sort()).toEqual(['A', 'C']);
+    expect(last).toBe('B');
   });
 });

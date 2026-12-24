@@ -40,10 +40,14 @@ import {
   withScripts,
 } from '../translate/support.ts';
 
-/** A world whose one outbound leg merges with `policy`; the mapping makes `outputs()` per document. */
+/**
+ * A world whose one outbound leg merges with `policy`; the mapping makes `outputs()` per document.
+ * `envelopeProfiles` replace the default X12 and EDIFACT profiles.
+ */
 export async function mergeWorld(
   mergePolicy: MergePolicy,
   outputs: () => ScriptOutputDocument[],
+  envelopeProfiles = [profile('p-edifact', EDIFACT_SETTINGS), profile('p-x12', X12_SETTINGS)],
 ): Promise<World> {
   const world = await translateWorld(await bundle(mappingSource('')), {
     grammars: [...ALL_GRAMMARS, DEMO_850].map((g) => grammarRow(g)),
@@ -51,7 +55,7 @@ export async function mergeWorld(
   const { routes } = await world.adapters.configSnapshots.current(TENANT);
   await publish(world, {
     routes: routes.map((r) => ({ ...r, outbound: [outLeg({ mergePolicy })] })),
-    envelopeProfiles: [profile('p-edifact', EDIFACT_SETTINGS), profile('p-x12', X12_SETTINGS)],
+    envelopeProfiles,
   });
   const { runtime } = stubRuntime(() => ({ outputs: outputs() }));
   const deps = withScripts(world, runtime);
