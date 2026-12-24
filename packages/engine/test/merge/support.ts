@@ -161,6 +161,37 @@ export function duplicatingFlushes(world: World): { deps: EngineDeps; sent: () =
   };
 }
 
+/**
+ * Deps whose queue loses flush messages (a dead-letter queue, a purge): each flush job sent is
+ * dropped while `lose` says so for it, counted from 1. `lost` lists the dropped jobs.
+ */
+export function losingFlushes(
+  world: World,
+  lose: (n: number, job: Job) => boolean = () => true,
+): { deps: EngineDeps; lost: Job[]; sent: { job: Job; delaySeconds?: number }[] } {
+  const { queue } = world.adapters;
+  const lost: Job[] = [];
+  const sent: { job: Job; delaySeconds?: number }[] = [];
+  let n = 0;
+  const losing: JobQueue = {
+    send: async (name, jobs, opts) => {
+      if (name !== 'flush') return queue.send(name, jobs, opts);
+      const kept: Job[] = [];
+      for (const job of jobs) {
+        sent.push({ job, ...(opts?.delaySeconds === undefined ? {} : opts) });
+        if (lose(++n, job)) lost.push(job);
+        else kept.push(job);
+      }
+      if (kept.length > 0) await queue.send(name, kept, opts);
+    },
+  };
+  return {
+    deps: { ...world.deps, adapters: { ...world.deps.adapters, queue: losing } },
+    lost,
+    sent,
+  };
+}
+
 /** The outbound document's merge batch file: its child of kind `file`. */
 export async function batchFileOf(world: World, documentId: string): Promise<Artifact> {
   const [file] = (await documentsOf(world, documentId)).filter((a) => a.kind === 'file');

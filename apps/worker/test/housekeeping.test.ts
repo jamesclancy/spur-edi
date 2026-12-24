@@ -36,6 +36,10 @@ const done = (kind: HousekeepingKind): HousekeepingResult =>
         queuedResent: 0,
         queuedSkipped: 0,
         queuedUnroutable: 0,
+        flushResent: 0,
+        flushSkipped: 0,
+        flushNotDue: 0,
+        flushUnknown: 0,
         overdue: 0,
       };
 

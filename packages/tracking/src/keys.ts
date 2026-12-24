@@ -285,6 +285,13 @@ export const indexKeys = {
   gsi5(artifactId: string, updatedAt: string): Gsi5Key {
     return { GSI5PK: indexPk.gsi5(queuedShard(artifactId)), GSI5SK: part('updatedAt', updatedAt) };
   },
+  /** GSI5 merge files (CR-036): `MERGEQ#<0..15>` / updatedAt. */
+  gsi5Merge(artifactId: string, updatedAt: string): Gsi5Key {
+    return {
+      GSI5PK: indexPk.gsi5Merge(queuedShard(artifactId)),
+      GSI5SK: part('updatedAt', updatedAt),
+    };
+  },
 } as const;
 
 export const indexPk = {
@@ -307,6 +314,9 @@ export const indexPk = {
   },
   gsi5(shard: number): string {
     return `QUEUED${SEP}${intPart('shard', shard, 0, QUEUED_SHARDS - 1)}`;
+  },
+  gsi5Merge(shard: number): string {
+    return `MERGEQ${SEP}${intPart('shard', shard, 0, QUEUED_SHARDS - 1)}`;
   },
 } as const;
 
@@ -440,7 +450,8 @@ export type ParsedIndexPk =
   | { index: 'GSI2'; bucket: string; shard: number }
   | { index: 'GSI3'; shard: number }
   | { index: 'GSI4'; tenantId: string }
-  | { index: 'GSI5'; shard: number };
+  | { index: 'GSI5'; family: 'queued'; shard: number }
+  | { index: 'GSI5'; family: 'merge'; shard: number };
 
 /** Parses an index partition key back to its index and inputs; throws on anything else. */
 export function parseIndexPk(pk: string): ParsedIndexPk {
@@ -464,7 +475,10 @@ export function parseIndexPk(pk: string): ParsedIndexPk {
     return { index: 'GSI4', tenantId: p[1] as string };
   }
   if (p.length === 2 && p[0] === 'QUEUED' && /^(\d|1[0-5])$/.test(p[1] as string)) {
-    return { index: 'GSI5', shard: Number(p[1]) };
+    return { index: 'GSI5', family: 'queued', shard: Number(p[1]) };
+  }
+  if (p.length === 2 && p[0] === 'MERGEQ' && /^(\d|1[0-5])$/.test(p[1] as string)) {
+    return { index: 'GSI5', family: 'merge', shard: Number(p[1]) };
   }
   throw new SpurError('INTERNAL', 'Not a section 7 index key', { details: { pk } });
 }

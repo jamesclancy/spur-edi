@@ -52,17 +52,32 @@ const expectNextRunOk = async (session: ScriptSession) => {
 };
 
 describe('WP-529 worker failures', () => {
-  it('REQ-SCR-003 open() refuses stackBytes above MAX_STACK_BYTES with CONFIG_INVALID', async () => {
-    expect(MAX_STACK_BYTES).toBe(8 * 1024 * 1024);
-    await expectSpurError(
-      createQuickJsRuntime().open({ ...DEFAULT_SCRIPT_LIMITS, stackBytes: 2 ** 40 }),
-      'CONFIG_INVALID',
-    );
+  it('REQ-SCR-003 Q-252 MAX_STACK_BYTES is 4 MB and open() accepts it', async () => {
+    expect(MAX_STACK_BYTES).toBe(4 * 1024 * 1024);
     const atCap = await createQuickJsRuntime().open({
       ...DEFAULT_SCRIPT_LIMITS,
       stackBytes: MAX_STACK_BYTES,
     });
     sessions.push(atCap);
+  });
+
+  it('REQ-SCR-003 REQ-CON-003 Q-252 AC1 open() refuses stackBytes of 8 MB and 4 MB plus one byte with CONFIG_INVALID before any worker starts', async () => {
+    const before = { counts: workerCounts(), handles: threadHandles() };
+    for (const stackBytes of [8 * 1024 * 1024, 4 * 1024 * 1024 + 1, 2 ** 40]) {
+      const error = await createQuickJsRuntime()
+        .open({ ...DEFAULT_SCRIPT_LIMITS, stackBytes })
+        .then(
+          () => undefined,
+          (e: unknown) => e as { name: string; code: string; message: string },
+        );
+      expect(error, String(stackBytes)).toMatchObject({
+        name: 'SpurError',
+        code: 'CONFIG_INVALID',
+      });
+      expect(error?.message, String(stackBytes)).toMatch(/stackBytes/);
+    }
+    expect(workerCounts()).toEqual(before.counts);
+    expect(threadHandles()).toBe(before.handles);
   });
 
   it('REQ-SCR-002 a thread Node cannot create gives SpurError INTERNAL and leaves nothing behind', async () => {
