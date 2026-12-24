@@ -335,11 +335,12 @@ through the configured leg, or the first leg of the route that matches the ackno
 - **TA1**: one per interchange when `ta1` is set. It reports on the envelope only.
 - **CONTRL**: one per interchange (WP-308a), in the layout of TRADE/WP.4/R.1186, CONTRL version 2
   release 2, from the shared grammar `CONTRL_22` of the grammar packs. Message level reports every message
-  with its errors (UCS, UCD); interchange level sends action 7 and a UCM for each rejected message, or
-  action 4 when every message is rejected (Q-276 point 4). With functional groups the messages go under a
-  UCF. CONTRL messages in the inbound interchange are left out. Syntax version 4 gets no CONTRL but an
-  `ACK_NOT_SENT` warning (Q-276 point 8). The CONTRL interchange has no UNG and asks for no
-  acknowledgement.
+  with its errors (UCS, UCD); interchange level sends action 7 and a UCM with action 4 for each rejected
+  message, also when every message is rejected (R.1186 Annex A example 11, Q-276 point 4). UCI action 4
+  is only for an error of the interchange itself: a broken envelope, or functional groups mixed with
+  loose messages (code 30). With functional groups the messages go under a UCF. CONTRL messages in the
+  inbound interchange are left out. A syntax version 4 interchange is answered with the same syntax
+  version 3 CONTRL (Q-276 point 8). The CONTRL interchange has no UNG and asks for no acknowledgement.
 - An acknowledgement (GS01 `FA`, `CONTRL`) is never acknowledged.
 - A file whose envelope is broken is rejected as a whole. An unknown partner or missing configuration
   sends nothing, because a retry can still parse the file.

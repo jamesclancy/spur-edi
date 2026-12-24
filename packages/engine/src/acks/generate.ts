@@ -27,7 +27,7 @@ import type {
   RecordRef,
   StepOutcome,
 } from '../parse/stage.ts';
-import { CONTRL_SYNTAX_VERSIONS, contrlTree } from './contrl.ts';
+import { contrlTree, mixesGroupsAndMessages } from './contrl.ts';
 import {
   type AckStatus,
   type DocumentAck,
@@ -193,15 +193,10 @@ class Acknowledger {
     if (interchange.edifact.reference === '' || !this.#owns(interchange.documents)) return;
     const failed = this.#failedIn(interchange);
     const acks = this.#answer(documents);
-    const status = failed === undefined ? worst(acks.map((a) => a.status)) : 'rejected';
+    const rejected = failed !== undefined || mixesGroupsAndMessages(interchange);
+    const status = rejected ? 'rejected' : worst(acks.map((a) => a.status));
     if (!this.#due(settings, status)) return;
-    const { syntaxVersion } = interchange.edifact;
-    if (!CONTRL_SYNTAX_VERSIONS.has(syntaxVersion)) {
-      // Q-276 point 8: the CONTRL of R.1186 is for syntax versions 1 to 3.
-      const reason = `Spur sends CONTRL for syntax versions 1 to 3, not ${syntaxVersion.slice(0, 1)}.`;
-      this.#warn('CONTRL', reason);
-      return;
-    }
+    // Q-276 point 8: a syntax version 4 interchange is answered with the version 3 CONTRL too.
     const grammar = this.#grammar('CONTRL', CONTRL_VERSION);
     if (grammar === undefined) return;
     const { bytes } = this.#input;

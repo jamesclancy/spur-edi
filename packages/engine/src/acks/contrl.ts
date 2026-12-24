@@ -9,8 +9,6 @@ import type { DocumentAck, ElementNote, SegmentNote } from './results.ts';
 /** The message identifier of a CONTRL (4.1, UNH). */
 const IDENTIFIER = { '0065': 'CONTRL', '0052': '2', '0054': '2', '0051': 'UN' };
 
-/** The syntax versions R.1186 serves (1.2); version 4 is left out (Q-276 point 8). */
-export const CONTRL_SYNTAX_VERSIONS: ReadonlySet<string> = new Set(['1', '2', '3']);
 
 /** Data element 0083 (5.5). */
 const REJECTED = '4';
@@ -21,6 +19,8 @@ type Kind = NonNullable<Issue['kind']>;
 // Data element 0085 (5.5), each code at a level where Annex B allows it. A kind without a precise
 // code is reported as 18, unspecified error (1.3.3).
 const UNSPECIFIED = '18';
+/** 0085 30: functional groups and messages mixed at the same level of the interchange. */
+const MIXED = '30';
 const DATA_ELEMENT_CODES: Partial<Record<Kind, string>> = {
   'field.missing': '13',
   'field.tooShort': '40',
@@ -81,9 +81,18 @@ export interface ContrlAck {
 }
 
 /**
+ * An interchange whose messages are partly in functional groups and partly outside any: an error
+ * of the interchange itself (0085 code 30), so the whole interchange is rejected.
+ */
+export const mixesGroupsAndMessages = ({ groups, documents }: EdifactInterchangeInfo): boolean =>
+  groups.length > 0 && documents.some((d) => d.group === undefined);
+
+/**
  * The CONTRL for one interchange (REQ-ACK-001). Message level reports every message. Interchange
  * level reports only the rejected ones, as action 7 in UCI acknowledges every message that no UCM
- * rejects (1.3.2), or answers action 4 in UCI when every message is rejected (Q-276 point 4).
+ * rejects (1.3.2), also when every message is rejected (Annex A example 11, Q-276 point 4). UCI
+ * action 4 is only for an error of the interchange itself: a failed file, or functional groups
+ * mixed with messages.
  */
 export function contrlTree(ack: ContrlAck, grammar: EffectiveGrammar): Node {
   const { level, interchange, messages, failed } = ack;
@@ -93,8 +102,9 @@ export function contrlTree(ack: ContrlAck, grammar: EffectiveGrammar): Node {
   const node: Put = (rec, values) => put(grammar, rec, values);
   const { edifact } = interchange;
 
-  const allRejected = messages.length > 0 && messages.every((m) => m.status === 'rejected');
-  const rejectAll = failed !== undefined || (level === 'interchange' && allRejected);
+  // Mixing is named before any other error of the interchange, such as the UNZ count it upsets.
+  const mixed = mixesGroupsAndMessages(interchange);
+  const rejectAll = failed !== undefined || mixed;
   // Explicit reporting of a level requires that the levels above are acknowledged (1.3.2).
   const reported = rejectAll
     ? []
@@ -172,8 +182,10 @@ export function contrlTree(ack: ContrlAck, grammar: EffectiveGrammar): Node {
     S002: { '0004': sender.id, '0007': sender.qualifier, '0008': sender.routing },
     S003: { '0010': recipient.id, '0007': recipient.qualifier, '0014': recipient.routing },
     '0083': rejectAll ? REJECTED : ACKNOWLEDGED,
-    '0085': failed && (first === undefined ? UNSPECIFIED : codeOf(ENVELOPE_CODES, first)),
-    '0013': tag !== undefined && SERVICE_TAGS.UCI.has(tag) ? tag : undefined,
+    '0085': mixed
+      ? MIXED
+      : failed && (first === undefined ? UNSPECIFIED : codeOf(ENVELOPE_CODES, first)),
+    '0013': !mixed && tag !== undefined && SERVICE_TAGS.UCI.has(tag) ? tag : undefined,
   });
   return {
     rec: grammar.grammar.messageType,
@@ -212,7 +224,11 @@ const cannot = ({ grammar }: EffectiveGrammar, record: string): SpurError =>
   });
 
 /** A record with the values its grammar defines; empty values are left out. */
-function put({ records }: EffectiveGrammar, rec: string, values: Readonly<Record<string, Value>>): Node {
+function put(
+  { records }: EffectiveGrammar,
+  rec: string,
+  values: Readonly<Record<string, Value>>,
+): Node {
   const f: Record<string, FieldValue> = {};
   for (const { id, composite } of records.get(rec)?.fields ?? []) {
     const value = values[id];

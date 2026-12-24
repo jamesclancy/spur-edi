@@ -90,9 +90,36 @@ describe('WP-308a CONTRL generation', () => {
     ]);
     const clean = await acknowledge(world, interchange([ordersMessage('1'), ordersMessage('2')]));
     expect(body(clean.contents[0])).toEqual([`${UCI}+7`]);
-    const bad = await acknowledge(world, interchange([badOrders('1'), badOrders('2')]));
-    expect(body(bad.contents[0])).toEqual([`${UCI}+4`]);
   });
+
+  it('AC1 REQ-ACK-001 Q-276 interchange level with every message rejected sends UCI 7 and a UCM 4 for each (R.1186 Annex A example 11)', async () => {
+    const world = await ackWorld(contrl('interchange'));
+    const bad = await acknowledge(world, interchange([badOrders('1'), badOrders('2')]));
+    expect(body(bad.contents[0])).toEqual([
+      `${UCI}+7`,
+      `UCM+1+${ORDERS_ID}+4`,
+      'UCS+7',
+      'UCD+37+2:2',
+      `UCM+2+${ORDERS_ID}+4`,
+      'UCS+7',
+      'UCD+37+2:2',
+    ]);
+  });
+
+  it.each(['interchange', 'message'] as const)(
+    'AC1 REQ-ACK-001 R.1186 code 30 functional groups mixed with loose messages reject the interchange, at %s level',
+    async (level) => {
+      const world = await ackWorld(contrl(level, 'on-error'));
+      const group = `UNG+ORDERS+SPURBUYER:ZZ+SPURSUPPLIER:ZZ+261221:0930+G1+UN+D:96A'${ordersMessage('1')}UNE+1+G1'`;
+      const input = interchange([group, ordersMessage('2')]);
+      // UNZ counting the one group, as the codec reads it, and counting both entries.
+      for (const unz of ['UNZ+1+IC1', 'UNZ+2+IC1']) {
+        const { documents, contents } = await acknowledge(world, input.replace('UNZ+2+IC1', unz));
+        expect(documents).toHaveLength(1);
+        expect(body(contents[0])).toEqual([`${UCI}+4+30`]);
+      }
+    },
+  );
 
   it('AC1 REQ-ACK-001 message level answers an interchange with functional groups in segment group 3', async () => {
     const world = await ackWorld(contrl('message'));
@@ -181,16 +208,24 @@ describe('WP-308a CONTRL generation', () => {
     expect(body(mixed.contents[0])).toEqual([`${UCI}+7`, `UCM+1+${ORDERS_ID}+7`]);
   });
 
-  it('REQ-ACK-001 Q-276 an interchange in syntax version 4 gets no CONTRL and a warning', async () => {
+  it('REQ-ACK-001 Q-276 an interchange in syntax version 4 is answered with the syntax version 3 CONTRL', async () => {
     const world = await ackWorld(contrl('message'));
     const input = interchange(
-      [ordersMessage('1')],
+      [ordersMessage('1'), badOrders('2')],
       'UNB+UNOC:4+SPURBUYER:ZZ+SPURSUPPLIER:ZZ',
     ).replace('261221:0930', '20261221:0930');
-    const { id, file, documents } = await acknowledge(world, input);
+    const { id, file, documents, contents } = await acknowledge(world, input);
     expect(file.status).toBe('ok');
-    expect(documents).toEqual([]);
-    expect(await warnings(world, id)).toEqual([notSent('CONTRL')]);
+    expect(documents).toMatchObject([{ status: 'ok', messageType: 'CONTRL' }]);
+    expect(contents[0]).toMatch(/^UNB\+UNOC:3\+SPUR:ZZ\+DEMOBUYER:ZZ\+[^']+'UNH\+1\+CONTRL:2:2:UN'/);
+    expect(body(contents[0])).toEqual([
+      `${UCI}+7`,
+      `UCM+1+${ORDERS_ID}+7`,
+      `UCM+2+${ORDERS_ID}+4`,
+      'UCS+7',
+      'UCD+37+2:2',
+    ]);
+    expect(await warnings(world, id)).toEqual([]);
   });
 
   it('Q-258 without a CONTRL grammar in the snapshot sends nothing and warns on the inbound file', async () => {
