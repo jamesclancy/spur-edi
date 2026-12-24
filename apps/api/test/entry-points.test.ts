@@ -5,6 +5,7 @@ import { createAdapters } from '@spur/adapters-local';
 import { hmacSignature } from '@spur/channels';
 import type { CompiledChannel } from '@spur/ports';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { apiChannelRegistry } from '../src/channel-registry.ts';
 import { type HttpApiEventV2, lambdaHandler, toRequest, toResult } from '../src/lambda-adapter.ts';
 import { startLocalServer } from '../src/node-adapter.ts';
 import { createInboundHandler } from '../src/wiring.ts';
@@ -146,7 +147,12 @@ describe('AC16 REQ-API-010 Q-052 POST /inbound/{tenant}/{channel} on the local s
     const puts = vi.spyOn(adapters.blobs, 'put');
     const base = await serve({
       graphql: testServer().yoga,
-      inbound: createInboundHandler(adapters, captureLogger()),
+      inbound: createInboundHandler({
+        adapters,
+        channels: apiChannelRegistry({ clock: adapters.clock, localdir: false }),
+        log: captureLogger(),
+        metrics: () => {},
+      }),
     });
     const post = (signature: string) => {
       const ts = String(Math.floor(adapters.clock.now().getTime() / 1000));
