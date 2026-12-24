@@ -88,13 +88,15 @@ export function testConfig(ports: Partial<StackConfig['ports']> = {}): StackConf
       elasticmq: closed,
       oidc: closed,
       smtp: closed,
-      imap: closed,
+      imaps: closed,
+      pop3s: closed,
       sftp: closed,
       ftp: closed,
       ...ports,
     },
     postgres: { user: 'spur_app', password: 'dev-only-test', database: 'spur' },
     aws: { region: 'us-east-1', accessKeyId: 'devonlytest', secretAccessKey: 'dev-only-test' },
+    mailTlsCa: '',
   };
 }
 
