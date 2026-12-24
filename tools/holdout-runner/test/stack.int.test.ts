@@ -38,6 +38,32 @@ import { tempRoot } from './helpers.ts';
 // on one memory adapter set (`pnpm dev:lite`), with PostgreSQL from Testcontainers.
 
 const silent: LogSink = { info() {}, warn() {}, error() {} };
+
+/**
+ * A log sink that keeps each line's event name and its codes and counts only (never a string
+ * field outside SAFE_FIELDS, so no path, host or payload), shown when a test fails.
+ */
+const SAFE_FIELDS = new Set(['errorCode', 'reason', 'code', 'status', 'failure', 'channelType']);
+function recordingLog(): LogSink & { lines: string[] } {
+  const lines: string[] = [];
+  const keep = (value: unknown): unknown => {
+    if (typeof value === 'number' || typeof value === 'boolean') return value;
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      return Object.fromEntries(
+        Object.entries(value).flatMap(([k, v]) => {
+          if (typeof v === 'string') return SAFE_FIELDS.has(k) ? [[k, v]] : [];
+          const kept = keep(v);
+          return kept === undefined ? [] : [[k, kept]];
+        }),
+      );
+    }
+    return undefined;
+  };
+  const record = (level: string) => (message: string, data?: Record<string, unknown>) => {
+    lines.push(`${level} ${message} ${JSON.stringify(keep(data ?? {}))}`);
+  };
+  return { lines, info: record('info'), warn: record('warn'), error: record('error') };
+}
 const FIXTURES = new URL('./fixtures/synthetic/', import.meta.url);
 const FIXTURES_2 = new URL('./fixtures/synthetic-2/', import.meta.url);
 
@@ -378,10 +404,11 @@ describe('WP-314b holdout runner on the sftp, ftp and ftps twins', () => {
       await writeFile(manifestFile, JSON.stringify(manifest));
     }
 
+    const log = recordingLog();
     const target = createLocalTarget({
       apiUrl,
       db: app.db,
-      startWorker: localWorkerStarter({ env, db: app.db, log: silent, runtime }),
+      startWorker: localWorkerStarter({ env, db: app.db, log, runtime }),
     });
     const out: string[] = [];
     const reportFile = join(await tempRoot(), 'report.json');
@@ -392,6 +419,10 @@ describe('WP-314b holdout runner on the sftp, ftp and ftps twins', () => {
       target: async () => target,
     });
     const report = JSON.parse(await readFile(reportFile, 'utf8'));
+    if (report.sets[0]?.passed !== 3) {
+      // Diagnostics for a failure on another machine: the worker's events, codes and counts only.
+      console.error(`worker log (${log.lines.length} lines):\n${log.lines.join('\n')}`);
+    }
     expect(report.sets[0]).toMatchObject({ set: 'B', total: 3, passed: 3, failures: [] });
     expect(code).toBe(0);
     // AC7: nothing of the twins' hosts, paths or secrets reaches the output.
