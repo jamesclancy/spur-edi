@@ -32,6 +32,7 @@ export {
 } from './envelope/merge.ts';
 export { flushRunBatches, flushStage, MERGED_EVENT_CODE } from './flush/index.ts';
 export * from './handler.ts';
+export * from './housekeeping/index.ts';
 export * from './jobs.ts';
 export * from './logging.ts';
 export * from './metrics.ts';

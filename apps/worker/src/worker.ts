@@ -8,6 +8,7 @@ import {
   type StageDefinition,
 } from '@spur/engine';
 import type { JobHandler, QueueName, Runtime } from '@spur/ports';
+import { createHousekeeping, type Housekeeping, type HousekeepingOptions } from './housekeeping.ts';
 import { stdoutLog, stdoutMetrics } from './stdout.ts';
 
 /** One handler per job queue. */
@@ -44,4 +45,18 @@ export function buildWorker(
     logger: options.log ?? stdoutLog,
   });
   return createWorker(adapters, options);
+}
+
+/** Builds the adapter set named by `SPUR_RUNTIME` and the housekeeping job over it. */
+export function buildHousekeeping(
+  env: Record<string, string | undefined>,
+  options: Partial<HousekeepingOptions> = {},
+): Housekeeping {
+  const log = options.log ?? stdoutLog;
+  const adapters = createAdapters(env.SPUR_RUNTIME as Runtime, env, { logger: log });
+  return createHousekeeping(adapters, {
+    ...options,
+    log,
+    metrics: options.metrics ?? stdoutMetrics,
+  });
 }
