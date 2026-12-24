@@ -331,7 +331,7 @@ Legs with merge policy `per-run` or `window` (WP-306b, section 8 stage 4) write 
 
 - **Envelope step.** The document is checked with a trial write, as for `none`, and stored as an `output`
   record of the chunk object: its tree for EDI, its bytes for JSON. Other editypes have no form for
-  several documents in one file, so their documents end in `CONFIG_INVALID` (Q-280, open). A TA1 is
+  several documents in one file, so their documents end in `CONFIG_INVALID` (Q-282, open). A TA1 is
   never merged.
 - **Merge key** (`mergeKeyOf`): UUIDv5 of the leg id, the receiving partner, the editype, the message
   type and the test flag, plus the run for `per-run`. A window key has no run, so documents of several
@@ -358,7 +358,7 @@ Legs with merge policy `per-run` or `window` (WP-306b, section 8 stage 4) write 
   JSON documents become one array. The envelope date is the batch file's `createdAt`. It moves the batch
   to `flushed` and completes the batch's file `ok` at `enveloped`. The bytes go into a new outbound
   `file` artifact, the batch file's child, `queued` at `enveloped` and also not counted, and its deliver
-  job is sent (Q-280, open). An empty batch ends `discarded`.
+  job is sent (Q-282, open). An empty batch ends `discarded`.
 - **Safe to repeat.** A batch already `flushing` or `flushed` is taken as it is, numbers are read back,
   and a duplicate flush job finds no lease. A merged file does not hold its run open.
 

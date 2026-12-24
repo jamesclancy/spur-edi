@@ -41,7 +41,7 @@ const recordSchema = z.union([
  * file, closes the batch (`open` to `flushing`), reads every member, writes one interchange with
  * fresh control numbers, closes the batch (`flushed`) and completes the file at `enveloped`. The
  * interchange goes into a new outbound file, the file's child, which the deliver job leases:
- * SPEC-Q-280: point 1.
+ * SPEC-Q-282: point 1.
  *
  * Every step is safe to repeat. Numbers are allocated by the outbound file's id and the document's
  * place, so a re-run writes the same bytes (REQ-ENG-005, REQ-ENV-003).
@@ -99,7 +99,7 @@ async function flush(ctx: StageContext): Promise<StageOutcome | { requeue: Stage
   const written = await writeMerged(ctx, leg, output.id, records);
   const rejected = issueError(written.issues);
   if (rejected !== undefined) {
-    // SPEC-Q-280: point 5. The batch stays `flushing` and its documents stay `ok`.
+    // SPEC-Q-282: point 5. The batch stays `flushing` and its documents stay `ok`.
     return { status: 'error', error: { ...rejected.error, code: 'SERIALIZE_INVALID' } };
   }
   if (batch.status === 'flushing') await close(tracking, tenantId, batch, 'flushed');

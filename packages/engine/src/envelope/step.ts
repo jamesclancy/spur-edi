@@ -108,7 +108,7 @@ class EnvelopeStep implements DocumentStep {
       }));
     }
     try {
-      // A TA1 answers one interchange and is never merged. SPEC-Q-280: point 3.
+      // A TA1 answers one interchange and is never merged. SPEC-Q-282: point 3.
       const merges = leg.mergePolicy.kind !== 'none' && doc.grammar !== TA1_GRAMMAR;
       return await (merges ? this.#merge(doc, leg) : this.#file(doc, leg));
     } catch (cause) {
@@ -193,7 +193,7 @@ class EnvelopeStep implements DocumentStep {
     const policy = leg.mergePolicy;
     if (policy.kind === 'none') throw new SpurError('INTERNAL', 'The leg does not merge');
     if (!isEdi(editype) && editype !== 'json') {
-      // SPEC-Q-280: point 2. Only JSON has a form for several documents in one file (Q-249).
+      // SPEC-Q-282: point 2. Only JSON has a form for several documents in one file (Q-249).
       throw new SpurError('CONFIG_INVALID', 'Documents of this editype cannot be merged', {
         details: { editype, legId: leg.id },
       });

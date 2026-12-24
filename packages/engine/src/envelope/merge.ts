@@ -25,7 +25,7 @@ import type { MergeWrite } from '../types.ts';
 //
 // The batch's file is created `queued` at stage `translated` and `counted: false` (CR-031), with the
 // id UUIDv5(merge key, batch id). The flush job names it. Its first event, `MERGE_BATCH`, says which
-// batch it is: a job message carries only an artifact id (REQ-ENG-002). SPEC-Q-280: point 4.
+// batch it is: a job message carries only an artifact id (REQ-ENG-002). SPEC-Q-282: point 4.
 
 /** Code of the event on a batch's file that names its batch. */
 export const MERGE_BATCH_EVENT_CODE = 'MERGE_BATCH';
