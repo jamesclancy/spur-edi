@@ -67,7 +67,7 @@ describe('REQ-ARC-002 node-cron ScheduleStore', () => {
       const store = new CronScheduleStore({ queue, clock, tickMs: 10 });
       stores.push(store);
       await store.upsert('nine', '0 0 9 * * *', 'UTC', makeJob(1));
-      expect(store.nextRun('nine')).toBeNull();
+      expect(store.nextRun('nine')?.toISOString()).toBe('2036-03-01T09:00:00.000Z');
       await new Promise((r) => setTimeout(r, 60));
       expect(queue.sent).toEqual([]);
       clock.set('2036-03-01T09:00:00.400Z');
@@ -108,16 +108,68 @@ describe('REQ-ARC-002 node-cron ScheduleStore', () => {
       expect(fired.filter((j) => j?.artifactId === makeJob(2).artifactId)).toHaveLength(1);
     });
 
-    it('SPEC-Q-425 a forward jump over 60 clock seconds treats older matches as missed', async () => {
+    it('SPEC-Q-425 a one-day forward jump over a daily time fires it once', async () => {
       const queue = new RecordingQueue();
-      const clock = new TestClock('2036-03-01T08:58:00.000Z');
+      const clock = new TestClock('2036-03-01T08:00:00.000Z');
       const store = new CronScheduleStore({ queue, clock, tickMs: 10 });
       stores.push(store);
       await store.upsert('nine', '0 0 9 * * *', 'UTC', makeJob(1));
       await new Promise((r) => setTimeout(r, 40));
-      clock.set('2036-03-01T09:01:30.000Z');
+      clock.advance(24 * 60 * 60 * 1000);
+      await expect.poll(() => queue.sent.length, { timeout: 2000, interval: 10 }).toBe(1);
+      await new Promise((r) => setTimeout(r, 60));
+      expect(queue.sent).toHaveLength(1);
+      expect(store.nextRun('nine')?.toISOString()).toBe('2036-03-02T09:00:00.000Z');
+    });
+
+    it('SPEC-Q-425 a forward jump over several matches fires the schedule once', async () => {
+      const queue = new RecordingQueue();
+      const clock = new TestClock('2036-03-01T08:00:00.000Z');
+      const store = new CronScheduleStore({ queue, clock, tickMs: 10 });
+      stores.push(store);
+      await store.upsert('quarter-hour', '0 */15 * * * *', 'UTC', makeJob(1));
+      await store.upsert('nine', '0 0 9 * * *', 'Asia/Tokyo', makeJob(2));
+      await new Promise((r) => setTimeout(r, 40));
+      // Five days: 480 quarter hours and five Tokyo mornings.
+      clock.advance(5 * 24 * 60 * 60 * 1000 + 60_000);
+      await expect
+        .poll(() => queue.sent.length, { timeout: 2000, interval: 10 })
+        .toBeGreaterThanOrEqual(2);
+      await new Promise((r) => setTimeout(r, 60));
+      const fired = queue.sent.map((s) => s.jobs[0]?.artifactId);
+      expect(fired.filter((id) => id === makeJob(1).artifactId)).toHaveLength(1);
+      expect(fired.filter((id) => id === makeJob(2).artifactId)).toHaveLength(1);
+      expect(store.nextRun('quarter-hour')?.toISOString()).toBe('2036-03-06T08:15:00.000Z');
+    });
+
+    it('SPEC-Q-425 a forward jump that passes no matching time fires nothing', async () => {
+      const queue = new RecordingQueue();
+      const clock = new TestClock('2036-03-01T09:00:01.000Z');
+      const store = new CronScheduleStore({ queue, clock, tickMs: 10 });
+      stores.push(store);
+      await store.upsert('nine', '0 0 9 * * *', 'UTC', makeJob(1));
+      await new Promise((r) => setTimeout(r, 40));
+      clock.set('2036-03-02T08:59:59.000Z');
       await new Promise((r) => setTimeout(r, 80));
       expect(queue.sent).toEqual([]);
+      clock.set('2036-03-02T09:00:00.000Z');
+      await expect.poll(() => queue.sent.length, { timeout: 2000, interval: 10 }).toBe(1);
+    });
+
+    it('SPEC-Q-425 finds next matches for day-of-month, last-day and nth-weekday rules', async () => {
+      const clock = new TestClock('2036-03-01T00:00:00.000Z');
+      const store = new CronScheduleStore({ queue: new RecordingQueue(), clock, tickMs: 10 });
+      stores.push(store);
+      await store.upsert('leap', '0 0 12 29 2 *', 'UTC', makeJob(1));
+      await store.upsert('last', '0 30 6 L * *', 'Europe/Berlin', makeJob(2));
+      await store.upsert('second-monday', '0 0 0 * * MON#2', 'America/New_York', makeJob(3));
+      await store.upsert('dst-gap', '0 30 2 * * *', 'Europe/Berlin', makeJob(4));
+      expect(store.nextRun('leap')?.toISOString()).toBe('2040-02-29T12:00:00.000Z');
+      // 31 March 2036, 06:30 CEST.
+      expect(store.nextRun('last')?.toISOString()).toBe('2036-03-31T04:30:00.000Z');
+      // Monday 10 March 2036, midnight EDT.
+      expect(store.nextRun('second-monday')?.toISOString()).toBe('2036-03-10T04:00:00.000Z');
+      expect(store.nextRun('dst-gap')?.toISOString()).toBe('2036-03-01T01:30:00.000Z');
     });
 
     it('WP-310c skips a matching second while the last send is still in flight', async () => {

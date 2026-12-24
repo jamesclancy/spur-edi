@@ -2,6 +2,7 @@ import { jobMessageSchema, SpurError } from '@spur/domain';
 import type { Clock, Job, JobQueue, QueueName, ScheduleStore } from '@spur/ports';
 import cron, { type ScheduledTask } from 'node-cron';
 import { z } from 'zod';
+import { CronNextMatcher } from './cron-next.ts';
 import { errorSummary, type Logger, silentLogger } from './logger.ts';
 
 export interface ScheduleEntry {
@@ -61,25 +62,22 @@ export interface CronScheduleStoreOptions {
   logger?: Logger;
   /**
    * The time schedules fire on. Without one, node-cron fires on wall time. With one, the store
-   * reads the clock every `tickMs` and fires each schedule whose cron expression matches a clock
-   * second since the last read. Only in-process callers (tests, the holdout runner) set it.
+   * reads the clock every `tickMs` and fires each schedule once when the clock has reached or
+   * passed its next matching time. Only in-process callers (tests, the holdout runner) set it.
    */
   clock?: Clock;
   /** How often a clock-driven store reads the clock, in milliseconds. Default 1000. */
   tickMs?: number;
 }
 
-/**
- * The most clock seconds one tick looks back over. node-cron's `match` costs tens of microseconds,
- * so this bounds a tick's work; a bigger forward jump skips the earlier matches.
- */
-// SPEC-Q-425
-const MAX_LOOKBACK_SECONDS = 60;
-
 interface TaskSlot {
   entry: ScheduleEntry;
   task: ScheduledTask;
-  /** Clock-driven only: a send is in flight, so a matching second is skipped (like `noOverlap`). */
+  /** Clock-driven only: computes the next matching clock time. */
+  matcher?: CronNextMatcher;
+  /** Clock-driven only: the next matching clock time, or null if none within the search range. */
+  next?: Date | null;
+  /** Clock-driven only: a send is in flight, so a due match is skipped (like `noOverlap`). */
   busy: boolean;
 }
 
@@ -92,8 +90,6 @@ export class CronScheduleStore implements ScheduleStore {
   readonly #clock: Clock | undefined;
   readonly #tickMs: number;
   #timer: ReturnType<typeof setInterval> | undefined;
-  /** The last clock second (epoch seconds) a tick has covered. */
-  #lastSecond: number | undefined;
 
   constructor(options: CronScheduleStoreOptions) {
     this.#queue = options.queue;
@@ -115,12 +111,14 @@ export class CronScheduleStore implements ScheduleStore {
       this.#tasks.set(id, { entry, task, busy: false });
       return;
     }
-    // Never started: used only to match clock seconds against the expression.
+    // Never started: used only to match clock times against the expression.
     const task = cron.createTask(entry.cron, () => undefined, {
       name: `spur-${id}`,
       timezone: entry.timezone,
     });
-    this.#tasks.set(id, { entry, task, busy: false });
+    const matcher = new CronNextMatcher(entry.cron, entry.timezone, task);
+    const next = matcher.nextAfter(this.#clock.now());
+    this.#tasks.set(id, { entry, task, matcher, next, busy: false });
     this.#startTimer(this.#clock);
   }
 
@@ -136,13 +134,12 @@ export class CronScheduleStore implements ScheduleStore {
     return [...this.#tasks.values()].map(({ entry }) => structuredClone(entry));
   }
 
-  /**
-   * The next tick of a schedule, or null if unknown. Always null with a clock: node-cron computes
-   * the next run from wall time only.
-   */
+  /** The next tick of a schedule, or null if unknown; on the clock's time when one is set. */
   nextRun(id: string): Date | null {
-    if (this.#clock !== undefined) return null;
-    return this.#tasks.get(id)?.task.getNextRun() ?? null;
+    const slot = this.#tasks.get(id);
+    if (slot === undefined) return null;
+    if (this.#clock !== undefined) return slot.next ? new Date(slot.next) : null;
+    return slot.task.getNextRun();
   }
 
   /** Stops every schedule; call at process shutdown. */
@@ -153,7 +150,6 @@ export class CronScheduleStore implements ScheduleStore {
 
   #startTimer(clock: Clock): void {
     if (this.#timer !== undefined) return;
-    this.#lastSecond = Math.floor(clock.now().getTime() / 1000);
     this.#timer = setInterval(() => this.#tick(clock), this.#tickMs);
   }
 
@@ -161,29 +157,26 @@ export class CronScheduleStore implements ScheduleStore {
     if (this.#timer === undefined) return;
     clearInterval(this.#timer);
     this.#timer = undefined;
-    this.#lastSecond = undefined;
   }
 
-  /** Fires each schedule once if any clock second since the last tick matches it. */
+  /**
+   * Fires each schedule whose next matching time the clock has reached or passed, then computes
+   * its next match after the current clock time. One next-match search per due schedule, so a
+   * tick's work does not grow with the size of a clock jump.
+   */
+  // SPEC-Q-425: a forward jump over any number of matching times fires the schedule once.
+  // A clock that stands still or moves back never reaches the next match, so it fires nothing.
   #tick(clock: Clock): void {
-    const last = this.#lastSecond;
-    if (last === undefined) return;
-    const now = Math.floor(clock.now().getTime() / 1000);
-    // A clock that stands still or moves back fires nothing.
-    if (now <= last) return;
-    this.#lastSecond = now;
-    const from = Math.max(last + 1, now - MAX_LOOKBACK_SECONDS + 1);
+    const now = clock.now();
     for (const slot of this.#tasks.values()) {
+      if (slot.matcher === undefined || !slot.next || now < slot.next) continue;
+      slot.next = slot.matcher.nextAfter(now);
+      // A match while the last send is in flight is skipped, like node-cron's `noOverlap`.
       if (slot.busy) continue;
-      for (let second = from; second <= now; second += 1) {
-        if (slot.task.match(new Date(second * 1000))) {
-          slot.busy = true;
-          void this.#fire(slot.entry).finally(() => {
-            slot.busy = false;
-          });
-          break;
-        }
-      }
+      slot.busy = true;
+      void this.#fire(slot.entry).finally(() => {
+        slot.busy = false;
+      });
     }
   }
 
