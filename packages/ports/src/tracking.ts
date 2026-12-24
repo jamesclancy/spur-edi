@@ -122,6 +122,17 @@ export interface StatusChange {
   runId?: string;
 }
 
+/** Acknowledgement-state change for matching and the overdue sweep (REQ-ACK-003, REQ-ACK-004; CR-034). */
+export interface AckStateChange {
+  /** The states the artifact may be in; CONFLICT otherwise. `none` admits a file nobody waited for (CR-032). */
+  from: AckState[];
+  to: 'accepted' | 'partial' | 'rejected' | 'overdue';
+  /** Optional optimistic version; CONFLICT on mismatch. */
+  expectVersion?: number;
+  /** Only with `to: 'rejected'` (Q-258 point 2): set on the artifact. CONFIG_INVALID otherwise. */
+  error?: ArtifactError;
+}
+
 /** Child link item, `T#<t>#A#<parentId>` / `C#<childId>`. */
 export interface ChildLink {
   parentId: string;
@@ -319,6 +330,14 @@ export interface TrackingStore {
   completeStage(tenantId: string, id: string, result: StageResult): Promise<void>;
   /** Throws ILLEGAL_TRANSITION for moves outside the section 8 table, CONFLICT on a stale version. */
   transitionStatus(tenantId: string, id: string, change: StatusChange): Promise<Artifact>;
+  /**
+   * Sets `ackState` without touching status, stage, run counts or lease. Conditional on `from` and,
+   * when given, `expectVersion`; increments `version`. The GSI2 entry exists only while the state
+   * is `expected`, so any move removes it. ILLEGAL_TRANSITION for moves outside the CR-034 table:
+   * any state to `accepted`, `partial` or `rejected`, and `expected` to `overdue`. A move away from
+   * `rejected` removes an `ACK_REJECTED` error; other errors stay.
+   */
+  updateAckState(tenantId: string, id: string, change: AckStateChange): Promise<Artifact>;
   listChildren(
     tenantId: string,
     parentId: string,
