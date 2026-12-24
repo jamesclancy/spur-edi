@@ -6,7 +6,7 @@ import { useId } from 'react';
 import type { ArtifactFilter, ArtifactListQuery as ListData } from '../gql/graphql';
 import { artifactFilterFrom, RANGES, type RangeKey, selectedRange } from '../lib/artifact-filter';
 import { ArtifactListQuery } from '../lib/monitoring-queries';
-import { isCursorParam, scopedParams } from '../lib/scoped-params';
+import { isCursorParam, scopedParams, unscopedParams } from '../lib/scoped-params';
 import { systemClock } from '../server/clock';
 import { clientQuery } from './client-graphql';
 import { useTenant } from './providers';
@@ -34,7 +34,8 @@ export type ArtifactRow = ListData['artifacts']['edges'][number]['node'];
 export function useArtifactList(base: Partial<ArtifactFilter>, prefix?: string) {
   const tenant = useTenant();
   const params = useSearchParams();
-  const key = (prefix ? scopedParams(params, prefix) : params).toString();
+  // The unprefixed list ignores prefixed params, so paging another section does not refetch it.
+  const key = (prefix ? scopedParams(params, prefix) : unscopedParams(params)).toString();
   const query = useQuery({
     queryKey: ['ArtifactList', tenant, base, key],
     queryFn: () => {

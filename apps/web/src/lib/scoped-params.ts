@@ -18,6 +18,13 @@ export function scopedParams(params: URLSearchParams, prefix: string): URLSearch
   return out;
 }
 
+/** The view the unprefixed list reads: every param except those a prefixed list keeps. */
+export function unscopedParams(params: URLSearchParams): URLSearchParams {
+  const out = new URLSearchParams();
+  for (const [key, value] of params) if (!key.includes('.')) out.append(key, value);
+  return out;
+}
+
 /** The page params after a prefixed list changed its view to `local`; other params stay. */
 export function withScopedParams(
   params: URLSearchParams,

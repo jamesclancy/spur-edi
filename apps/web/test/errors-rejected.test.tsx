@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { scopedParams, withScopedParams } from '../src/lib/scoped-params';
+import { scopedParams, unscopedParams, withScopedParams } from '../src/lib/scoped-params';
 
 const nav = vi.hoisted(() => ({ search: '', push: vi.fn() }));
 vi.mock('next/navigation', () => ({
@@ -332,6 +332,12 @@ describe('WP-507b scoped search params', () => {
       after: 'a',
       partnerId: 'p1',
       'rejected.partnerId': 'p2',
+    });
+    expect(Object.fromEntries(unscopedParams(params))).toEqual({
+      range: '7d',
+      group: 'partner',
+      after: 'a',
+      partnerId: 'p1',
     });
   });
 });
