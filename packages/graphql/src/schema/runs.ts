@@ -1,20 +1,25 @@
 import { canTransition, newId, type RunTrigger } from '@spur/domain';
 import { builder, type SpurContext } from '../builder.ts';
 import type { ArtifactEventRec, ArtifactRec, RunRec } from '../records.ts';
-import { loadOrNull } from '../sources/index.ts';
+import {
+  type ArtifactListFilter,
+  loadAll,
+  loadOrNull,
+  type RunListArgs,
+} from '../sources/index.ts';
 import { Channel } from './channels.ts';
 import {
   AckStateEnum,
   ArtifactKindEnum,
   ArtifactStageEnum,
   ArtifactStatusEnum,
-  byId,
   connectionOf,
   DirectionEnum,
   EditypeEnum,
+  keysetPage,
   loadOrThrow,
   mustGet,
-  page,
+  notFound,
   pageArgs,
   payloadOf,
   RunTriggerEnum,
@@ -64,11 +69,10 @@ const ArtifactEvent = builder.objectRef<ArtifactEventRec>('ArtifactEvent').imple
   }),
 });
 
-/** A presigned download URL valid for 5 minutes (REQ-API-005). The stub points nowhere. */
-export function presign(ctx: SpurContext, key: string): { url: string; expiresAt: string } {
-  const expiresAt = new Date(ctx.clock.now().getTime() + 5 * 60_000).toISOString();
-  return { url: `https://payloads.mock.invalid/${key}?expires=${expiresAt}`, expiresAt };
-}
+/** REQ-API-005: payload download URLs are valid for 5 minutes. */
+export const DOWNLOAD_TTL_SECONDS = 300;
+/** Most nodes `trace` returns unless the runs source sets its own cap. */
+export const DEFAULT_TRACE_NODE_CAP = 500;
 
 const Artifact = builder.objectRef<ArtifactRec>('Artifact');
 Artifact.implement({
@@ -117,25 +121,43 @@ Artifact.implement({
     error: t.expose('error', { type: ArtifactError, nullable: true }),
     ackState: t.expose('ackState', { type: AckStateEnum }),
     ackDueAt: t.expose('ackDueAt', { type: 'DateTime', nullable: true }),
+    // REQ-TRK-005: lineage and events read the tracking store.
     parents: t.field({
       type: [Artifact],
-      resolve: (a, _, ctx) => ctx.data.artifacts.filter((p) => a.parentIds.includes(p.id)),
+      resolve: (a, _, ctx) => loadAll(ctx.loaders.artifact, a.parentIds),
     }),
     children: t.field({
       type: [Artifact],
-      resolve: (a, _, ctx) => ctx.data.artifacts.filter((c) => c.parentIds.includes(a.id)),
+      resolve: (a, _, ctx) => ctx.loaders.childrenOf.load(a.id),
     }),
-    events: t.expose('events', { type: [ArtifactEvent] }),
+    events: t.field({
+      type: [ArtifactEvent],
+      resolve: (a, _, ctx) => ctx.sources.runs.eventsOf(a.id),
+    }),
     downloadUrl: t.string({
       authScopes: { operator: true },
       description: 'Presigned for 5 minutes; every call is audited (REQ-API-005).',
-      resolve: (a, _, ctx) => presign(ctx, `artifacts/${a.id}`).url,
+      resolve: async (a, _, ctx) => {
+        const url = await ctx.sources.runs.downloadUrl(a.id, DOWNLOAD_TTL_SECONDS);
+        if (url === null) throw notFound('Artifact payload', a.id);
+        // REQ-SEC-008: every payload download is audited (no payload content).
+        await ctx.audit.record({
+          action: 'artifact.download',
+          entityType: 'artifact',
+          entityId: a.id,
+          before: null,
+          after: { kind: a.kind, direction: a.direction, ttlSeconds: DOWNLOAD_TTL_SECONDS },
+        });
+        return url;
+      },
     }),
-    tree: t.expose('tree', {
+    tree: t.field({
       authScopes: { operator: true },
       type: 'JSON',
       nullable: true,
+      // One ranged read of the chunk object (REQ-BLOB-005).
       description: 'Documents only.',
+      resolve: (a, _, ctx) => (a.kind === 'document' ? ctx.sources.runs.tree(a.id) : null),
     }),
     createdAt: t.expose('createdAt', { type: 'DateTime' }),
     updatedAt: t.expose('updatedAt', { type: 'DateTime' }),
@@ -244,55 +266,78 @@ function advanceMockRun(ctx: SpurContext, run: RunRec | null): RunRec | null {
   return run;
 }
 
-const lower = (v: string | null) => v?.toLowerCase() ?? '';
-/** Case-insensitive exact or prefix match (Q-011). */
-const prefixMatch = (value: string | null, wanted: string | null | undefined) =>
-  wanted == null || lower(value).startsWith(wanted.toLowerCase());
+const iso = (value: string) => new Date(value).toISOString();
+const defined = <T>(value: T | null | undefined): T | undefined => value ?? undefined;
 
-/** Every artifact reachable from the root through parents and children. */
-function lineage(all: ArtifactRec[], root: ArtifactRec): ArtifactRec[] {
-  const seen = new Map<string, ArtifactRec>([[root.id, root]]);
-  const queue = [root];
-  for (let a = queue.shift(); a !== undefined; a = queue.shift()) {
-    const current = a;
-    const related = all.filter(
-      (x) => current.parentIds.includes(x.id) || x.parentIds.includes(current.id),
-    );
-    for (const r of related) {
-      if (!seen.has(r.id)) {
-        seen.set(r.id, r);
-        queue.push(r);
+/**
+ * The lineage of an artifact from the tracking store (REQ-TRK-005): up through the first parent
+ * to the root inbound file, then breadth-first through the children. At most `cap` nodes; a
+ * larger lineage is cut there and the cut is logged.
+ */
+async function traceFrom(ctx: SpurContext, start: ArtifactRec, cap: number) {
+  let root = start;
+  const above = new Set([start.id]);
+  for (let id = root.parentIds[0]; id !== undefined && above.size <= cap; id = root.parentIds[0]) {
+    if (above.has(id)) break;
+    above.add(id);
+    const parent = await ctx.loaders.artifact.load(id);
+    if (parent === null) break;
+    root = parent;
+  }
+  const nodes = new Map<string, ArtifactRec>([[root.id, root]]);
+  let level = [root];
+  let truncated = false;
+  while (level.length > 0 && !truncated) {
+    const children = await ctx.loaders.childrenOf.loadMany(level.map((n) => n.id));
+    const next: ArtifactRec[] = [];
+    for (const list of children) {
+      if (list instanceof Error) throw list;
+      for (const child of list) {
+        if (nodes.has(child.id)) continue;
+        if (nodes.size >= cap) {
+          truncated = true;
+          break;
+        }
+        nodes.set(child.id, child);
+        next.push(child);
       }
     }
+    level = next;
   }
-  return [...seen.values()];
+  if (truncated) ctx.log.warn('trace truncated', { nodes: nodes.size, cap });
+  return { root, nodes: [...nodes.values()] };
 }
 
 builder.queryFields((t) => ({
   artifacts: t.field({
     type: connectionOf(Artifact),
+    // Chunk files are left out (Q-259, CR-033); the trace shows them.
     description: 'Reads the search index (REQ-API-011).',
     args: { filter: t.arg({ type: ArtifactFilter, required: true }), ...pageArgs() },
     resolve: (_, { filter: f, ...args }, ctx) => {
-      const rows = ctx.data.artifacts.filter(
-        (a) =>
-          a.createdAt >= f.from &&
-          a.createdAt <= f.to &&
-          (f.kind == null || a.kind === f.kind) &&
-          (f.direction == null || a.direction === f.direction) &&
-          (f.stage == null || f.stage.includes(a.stage)) &&
-          (f.status == null || f.status.includes(a.status)) &&
-          (f.ackState == null || f.ackState.includes(a.ackState)) &&
-          (f.partnerId == null || [a.fromPartnerId, a.toPartnerId].includes(f.partnerId)) &&
-          (f.routeId == null || a.routeId === f.routeId) &&
-          (f.channelId == null || a.channelId === f.channelId) &&
-          (f.messageType == null || a.messageType === f.messageType) &&
-          (f.test == null || a.test === f.test) &&
-          prefixMatch(a.businessRef, f.businessRef) &&
-          prefixMatch(a.controlRef, f.controlRef) &&
-          prefixMatch(a.filename, f.filename),
+      const filter: ArtifactListFilter = {
+        kind: defined(f.kind),
+        direction: defined(f.direction),
+        stage: defined(f.stage),
+        status: defined(f.status),
+        partnerId: defined(f.partnerId),
+        routeId: defined(f.routeId),
+        channelId: defined(f.channelId),
+        messageType: defined(f.messageType),
+        businessRef: defined(f.businessRef),
+        controlRef: defined(f.controlRef),
+        filename: defined(f.filename),
+        test: defined(f.test),
+        ackState: defined(f.ackState),
+        from: iso(f.from),
+        to: iso(f.to),
+      };
+      for (const key of Object.keys(filter) as (keyof ArtifactListFilter)[]) {
+        if (filter[key] === undefined) delete filter[key];
+      }
+      return keysetPage(args, (after, limit) =>
+        ctx.sources.runs.searchArtifacts(filter, limit, after),
       );
-      return page(args, rows);
     },
   }),
   artifact: t.field({
@@ -300,39 +345,38 @@ builder.queryFields((t) => ({
     nullable: true,
     description: 'Reads the tracking store (REQ-API-011).',
     args: { id: t.arg.id({ required: true }) },
-    resolve: (_, { id }, ctx) => byId(ctx.data.artifacts, id),
+    resolve: (_, { id }, ctx) => ctx.loaders.artifact.load(id),
   }),
   trace: t.field({
     type: Trace,
+    // The root inbound file and its descendants, breadth-first, at most the source's
+    // `traceNodeCap` (default DEFAULT_TRACE_NODE_CAP) nodes; a larger lineage is cut and logged.
     description: 'The lineage of an artifact from the tracking store (REQ-API-011).',
     args: { artifactId: t.arg.id({ required: true }) },
-    resolve: (_, { artifactId }, ctx) => {
-      const start = mustGet(ctx.data.artifacts, artifactId, 'Artifact');
-      const nodes = lineage(ctx.data.artifacts, start);
-      const root = nodes.find((n) => n.parentIds.length === 0) ?? start;
-      return { root, nodes };
+    resolve: async (_, { artifactId }, ctx) => {
+      const start = await loadOrThrow(ctx.loaders.artifact, artifactId, 'Artifact');
+      return traceFrom(ctx, start, ctx.sources.runs.traceNodeCap ?? DEFAULT_TRACE_NODE_CAP);
     },
   }),
   runs: t.field({
     type: connectionOf(Run),
+    // Newest first, from the tracking store (CR-033).
     args: { filter: t.arg({ type: RunFilter }), ...pageArgs() },
     resolve: (_, { filter: f, ...args }, ctx) => {
-      const rows = ctx.data.runs.filter(
-        (r) =>
-          (f?.trigger == null || f.trigger.includes(r.trigger)) &&
-          (f?.status == null || f.status.includes(r.status)) &&
-          (f?.routeId == null || r.routeId === f.routeId) &&
-          (f?.from == null || r.startedAt >= f.from) &&
-          (f?.to == null || r.startedAt <= f.to),
-      );
-      return page(args, rows);
+      const filter: RunListArgs = {};
+      if (f?.trigger != null) filter.trigger = f.trigger;
+      if (f?.status != null) filter.status = f.status;
+      if (f?.routeId != null) filter.routeId = f.routeId;
+      if (f?.from != null) filter.from = iso(f.from);
+      if (f?.to != null) filter.to = iso(f.to);
+      return keysetPage(args, (after, limit) => ctx.sources.runs.listRuns(filter, limit, after));
     },
   }),
   run: t.field({
     type: Run,
     nullable: true,
     args: { id: t.arg.id({ required: true }) },
-    resolve: (_, { id }, ctx) => advanceMockRun(ctx, byId(ctx.data.runs, id)),
+    resolve: async (_, { id }, ctx) => advanceMockRun(ctx, await ctx.loaders.run.load(id)),
   }),
 }));
 

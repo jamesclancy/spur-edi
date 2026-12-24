@@ -3,6 +3,7 @@ import {
   createMemoryTrackingStore,
   MemoryBlobStore,
   MemoryConfigSnapshots,
+  MemorySearchIndex,
   OidcTokenVerifier,
 } from '@spur/adapters-local';
 import {
@@ -98,6 +99,7 @@ beforeAll(async () => {
       db: app.db,
       tracking,
       blobs: new MemoryBlobStore({ clock }),
+      search: new MemorySearchIndex(),
       snapshots: new MemoryConfigSnapshots(),
       clock,
     }),
