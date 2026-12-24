@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createSnapshotLoader, type SnapshotLoader } from '@spur/config-compiler';
 import {
   childId,
@@ -8,7 +9,7 @@ import {
   type Stage,
 } from '@spur/domain';
 import type { Artifact, ArtifactError, JobHandler, QueueName, ReceivedJob } from '@spur/ports';
-import { type CommitInput, commitStage, requeueStage } from './commit.ts';
+import { type CommitInput, commitStage, isCounterConflict, requeueStage } from './commit.ts';
 import { correlationOf, errorFields, type LogSink, withCorrelation } from './logging.ts';
 import { createMetrics, type Metrics } from './metrics.ts';
 import { MAX_DETAILS_BYTES } from './parse/issues.ts';
@@ -24,6 +25,24 @@ export const LEASE_SECONDS = 300;
  * `maxReceiveCount` of 5, so the artifact is `error` before the message could reach the DLQ.
  */
 export const ATTEMPT_LIMIT = 4;
+
+/**
+ * Free re-sends of a job whose side-effect commit lost a counter `CONFLICT`, counted in the job's
+ * `attempt` (Q-273, Q-303 point 3). From this attempt on such a conflict uses up receives.
+ */
+export const COUNTER_CONFLICT_RESENDS = 20;
+
+/** Longest spread delay of a free re-send, in seconds (Q-303 point 2). */
+const MAX_RESEND_DELAY_SECONDS = 10;
+
+/**
+ * The delay of the free re-send that becomes `attempt`: 1 to 10 whole seconds from a hash of the
+ * artifact id and the attempt, so the chunk jobs of one file spread and a test can repeat it.
+ */
+export function counterConflictDelay(artifactId: string, attempt: number): number {
+  const digest = createHash('sha256').update(`${artifactId}|${attempt}`).digest();
+  return (digest.readUInt32BE(0) % MAX_RESEND_DELAY_SECONDS) + 1;
+}
 
 /** Whether the transport deletes the message or delivers it again. */
 type Verdict = 'ack' | 'fail';
@@ -206,9 +225,18 @@ async function failStage(
   const error = isSpurError(cause)
     ? cause
     : new SpurError('INTERNAL', 'Unexpected error in the stage', { cause });
+  const resend = isCounterConflict(error) && job.attempt < COUNTER_CONFLICT_RESENDS;
   const retry = error.retryable && receiveCount < ATTEMPT_LIMIT;
   const fields = { ...errorFields(cause), receiveCount };
   try {
+    if (resend) {
+      // A counter another job moved: a new message, so no receive and no attempt is used up.
+      const attempt = job.attempt + 1;
+      const delaySeconds = counterConflictDelay(artifact.id, attempt);
+      await requeueStage(commit, { delaySeconds, attempt });
+      log.info('stage.counter_conflict_resent', { attempt, delaySeconds });
+      return 'ack';
+    }
     if (retry) {
       // Without this the redelivery would find the lease held and be dropped as a duplicate.
       await deps.adapters.tracking.transitionStatus(job.tenantId, artifact.id, {
