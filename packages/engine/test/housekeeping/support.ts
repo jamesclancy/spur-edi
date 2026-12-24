@@ -3,6 +3,7 @@
 import type { Job, JobQueue, QueueName } from '@spur/ports';
 import {
   createMetrics,
+  type FlushSweepDeps,
   type HousekeepingDeps,
   type LeaseSweepDeps,
   type QueuedSweepDeps,
@@ -33,6 +34,11 @@ export function sweepDeps(world: World, sent: Sent[] = []): LeaseSweepDeps {
 }
 
 export function queuedDeps(world: World, sent: Sent[] = []): QueuedSweepDeps {
+  const { tracking } = world.adapters;
+  return { tracking, queue: recordingQueue(world, sent), log: world.deps.log };
+}
+
+export function flushDeps(world: World, sent: Sent[] = []): FlushSweepDeps {
   const { tracking } = world.adapters;
   return { tracking, queue: recordingQueue(world, sent), log: world.deps.log };
 }

@@ -26,6 +26,13 @@ import type { MergeWrite } from '../types.ts';
 // The batch's file is created `queued` at stage `translated` and `counted: false` (CR-031), with the
 // id UUIDv5(merge key, batch id). The flush job names it. Its first event, `MERGE_BATCH`, says which
 // batch it is: a job message carries only an artifact id (REQ-ENG-002). SPEC-Q-282: point 4.
+//
+// The file carries the `MERGEQ#` keys of GSI5 while it waits (CR-036). If the flush job it was
+// promised is lost (dead-letter queue, purge), the lost-flush sweep of the `every15m` housekeeping
+// pass sends it again once it is overdue (WP-306c, `flushDue`): a `window` batch once `flushAt` plus
+// `STALE_QUEUED_SECONDS` has passed, a `per-run` batch once its run ended that long ago, and a batch
+// left `flushing` once its file is that old. The flush stage itself holds back a flush that reaches
+// an open `per-run` batch while its run may still add documents.
 
 /** Code of the event on a batch's file that names its batch. */
 export const MERGE_BATCH_EVENT_CODE = 'MERGE_BATCH';

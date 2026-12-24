@@ -31,6 +31,7 @@ import {
   encodeStateEntry,
   INLINE_LIMIT_BYTES,
   ITEM_LIMIT_BYTES,
+  isMergeFileListed,
   isQueuedListed,
   itemSize,
   jsonAttribute,
@@ -150,9 +151,11 @@ describe('REQ-TRK-001 item codecs round-trip and set ttl', () => {
     }
   });
 
-  it('CR-035 Q-294 a counted: false artifact carries the GSI5 keys at enveloped but not at translated', () => {
+  it('CR-035 CR-036 Q-294 a counted: false artifact carries the QUEUED# keys at enveloped and the MERGEQ# keys at translated', () => {
     const batchFile = artifact({ kind: 'file', stage: 'translated' });
-    expect(encodeArtifact(batchFile, DEFAULT_RETENTION, false).GSI5PK).toBeUndefined();
+    expect(encodeArtifact(batchFile, DEFAULT_RETENTION, false)).toMatchObject(
+      indexKeys.gsi5Merge(A, NOW),
+    );
     expect(encodeArtifact(batchFile, DEFAULT_RETENTION, true).GSI5PK).toBeDefined();
     const merged = artifact({ kind: 'file', stage: 'enveloped' });
     expect(encodeArtifact(merged, DEFAULT_RETENTION, false)).toMatchObject(indexKeys.gsi5(A, NOW));
@@ -161,6 +164,38 @@ describe('REQ-TRK-001 item codecs round-trip and set ttl', () => {
     }
     expect(isQueuedListed({ status: 'queued', stage: 'translated' }, false)).toBe(false);
     expect(isQueuedListed({ status: 'processing', stage: 'enveloped' }, true)).toBe(false);
+  });
+
+  it('CR-036 REQ-TRK-001 only a queued, counted: false artifact at translated carries the MERGEQ# keys', () => {
+    const statuses = ['queued', 'processing', 'ok', 'error', 'discarded', 'superseded'] as const;
+    const stages = ['received', 'parsed', 'translated', 'enveloped', 'sent'] as const;
+    for (const status of statuses) {
+      for (const stage of stages) {
+        for (const counted of [true, false]) {
+          const item = encodeArtifact(
+            artifact({
+              kind: 'file',
+              status,
+              stage,
+              ...(status === 'processing' ? { leaseUntil: NOW } : {}),
+            }),
+            DEFAULT_RETENTION,
+            counted,
+          );
+          const merge = status === 'queued' && !counted && stage === 'translated';
+          expect(isMergeFileListed({ status, stage }, counted)).toBe(merge);
+          if (merge) {
+            expect(item).toMatchObject(indexKeys.gsi5Merge(A, NOW));
+            expect(item.GSI5PK).toMatch(/^MERGEQ#(\d|1[0-5])$/);
+          } else if (status === 'queued') {
+            expect(item).toMatchObject(indexKeys.gsi5(A, NOW));
+          } else {
+            expect(item.GSI5PK).toBeUndefined();
+            expect(item.GSI5SK).toBeUndefined();
+          }
+        }
+      }
+    }
   });
 
   it('REQ-TRK-001 every other item type', () => {

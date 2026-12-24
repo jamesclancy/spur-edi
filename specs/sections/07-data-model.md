@@ -66,6 +66,7 @@ One table per environment, on-demand capacity, point-in-time recovery, TTL attri
 | GSI3 stuck leases (sparse) | `PROC#<0..15>` | leaseUntil | Crash-recovery sweep over items in `processing` |
 | GSI4 run list (sparse) | `T#<t>#RUNS` | `<startedAt>#<runId>` | List a tenant's runs by start time (CR-033) |
 | GSI5 queued (sparse) | `QUEUED#<0..15>` | updatedAt | Safety-net sweep over items in `queued` whose job may be lost |
+| GSI5 merge files (sparse), CR-036 | `MERGEQ#<0..15>` | updatedAt | Lost-flush sweep over merge batch files waiting for their flush |
 
 ## Search index (OpenSearch)
 
@@ -85,7 +86,7 @@ Streams feed Amazon Data Firehose, which writes Apache Iceberg tables `artifacts
 - REQ-DB-005 Migrations are expand-then-contract: a release never needs old and new code to disagree about a column.
 - REQ-DB-006 Secrets never appear in any store. `channel.secret_ref` points to the SecretStore.
 - REQ-DB-007 Migrations are forward-only: drizzle-kit output plus hand-written SQL for RLS and roles. Re-running is a no-op. There are no down migrations; a bad release is fixed forward.
-- REQ-TRK-001 Only `packages/tracking` builds keys. Every tenant item’s partition key starts with `T#<tenantId>#`. System sweep indexes (GSI2, GSI3, GSI5) carry `tenantId` as an attribute.
+- REQ-TRK-001 Only `packages/tracking` builds keys. Every tenant item’s partition key starts with `T#<tenantId>#`. System sweep indexes (GSI2, GSI3, and both GSI5 families, `QUEUED#` and `MERGEQ#`) carry `tenantId` as an attribute.
 - REQ-TRK-002 Write budget: on the happy path, all stages included, at most 15 write units per document in a file of 500 documents and 28 for a single-document file. Each control number allocated adds 2 (CR-031). An integration test counts writes per scenario and fails above budget. Index writes fall outside this budget; each change request that adds an index records its index writes (CR-035).
 - REQ-TRK-003 Any key that can exceed 500 updates a second is sharded. Run counters use 16 shards summed on read. Counts are exact: the store applies each one in the same conditional transaction as the write it describes, and only a snapshot of all 16 shards proves that a run has no pending work (CR-031).
 - REQ-TRK-004 Items stay under 100 KB. Trees and error details over 4 KB go to S3 with a pointer.

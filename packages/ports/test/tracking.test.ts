@@ -120,6 +120,12 @@ describe('REQ-ARC-001 TrackingStore covers every section 7 item and index (Q-002
       Parameters<TrackingStore['listExpiredLeases']>[0]
     >();
   });
+  it('CR-036 REQ-TRK-001 listStaleMergeFiles pages GSI5 merge files by RunCounterShard', () => {
+    expectTypeOf<Returns<'listStaleMergeFiles'>>().toEqualTypeOf<KeyPage<Artifact>>();
+    expectTypeOf<Parameters<TrackingStore['listStaleMergeFiles']>>().toEqualTypeOf<
+      Parameters<TrackingStore['listStaleQueued']>
+    >();
+  });
   it('REQ-ACK-003 CR-034 updateAckState takes an acknowledgement-state change', () => {
     expectTypeOf<Returns<'updateAckState'>>().toEqualTypeOf<Artifact>();
     expectTypeOf<Parameters<TrackingStore['updateAckState']>[2]>().toEqualTypeOf<AckStateChange>();

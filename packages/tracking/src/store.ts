@@ -1159,6 +1159,30 @@ export class ItemTableTrackingStore implements TrackingStore {
     return this.#page(result, decodeArtifact);
   }
 
+  async listStaleMergeFiles(
+    shard: RunCounterShard,
+    before: string,
+    page?: KeyPageRequest,
+  ): Promise<KeyPage<Artifact>> {
+    parseInput(
+      z
+        .number()
+        .int()
+        .min(0)
+        .max(QUEUED_SHARDS - 1),
+      shard,
+      'merge file shard',
+    );
+    const skBelow = parseInput(isoSchema, before, 'merge file cut-off');
+    const result = await this.#table.queryIndex({
+      index: 'GSI5',
+      pk: indexPk.gsi5Merge(shard),
+      skBelow,
+      ...this.#pageRequest(page),
+    });
+    return this.#page(result, decodeArtifact);
+  }
+
   // ----- State entries (REQ-ST-001)
 
   async getState(tenantId: string, namespace: string, key: string): Promise<StateEntry | null> {

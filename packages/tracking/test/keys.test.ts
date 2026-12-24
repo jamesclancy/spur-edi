@@ -109,6 +109,27 @@ describe('REQ-TRK-001 keys of section 7 frozen', () => {
     expect(indexPk.gsi5(15)).toBe('QUEUED#15');
   });
 
+  it('CR-036 REQ-TRK-001 the GSI5 merge-file family is MERGEQ#<0..15> / updatedAt on the queued shard', () => {
+    const shardOfA = stableHash(A) % 16;
+    expect(indexKeys.gsi5Merge(A, '2026-12-21T12:00:00.000Z')).toEqual({
+      GSI5PK: `MERGEQ#${shardOfA}`,
+      GSI5SK: '2026-12-21T12:00:00.000Z',
+    });
+    expect(indexKeys.gsi5Merge(A, '2026-12-21T12:00:00.000Z').GSI5PK).toBe(
+      indexPk.gsi5Merge(queuedShard(A)),
+    );
+    expect(indexPk.gsi5Merge(0)).toBe('MERGEQ#0');
+    expect(indexPk.gsi5Merge(15)).toBe('MERGEQ#15');
+    for (const build of [
+      () => indexPk.gsi5Merge(16),
+      () => indexPk.gsi5Merge(-1),
+      () => indexPk.gsi5Merge(1.5),
+      () => indexKeys.gsi5Merge(A, '2026#x'),
+    ]) {
+      expect(build).toThrow(expect.objectContaining({ code: 'CONFIG_INVALID' }));
+    }
+  });
+
   it('REQ-TRK-003 run counter shards are N#00 to N#15', () => {
     const sks = Array.from({ length: 16 }, (_, i) => keys.runCounterShard(T, R, i).SK);
     expect(sks[0]).toBe('N#00');
@@ -255,9 +276,16 @@ describe('REQ-TRK-001 keys of section 7 frozen', () => {
     });
     expect(parseIndexPk('PROC#12')).toEqual({ index: 'GSI3', shard: 12 });
     expect(parseIndexPk(`T#${T}#RUNS`)).toEqual({ index: 'GSI4', tenantId: T });
-    expect(parseIndexPk('QUEUED#0')).toEqual({ index: 'GSI5', shard: 0 });
+    expect(parseIndexPk('QUEUED#0')).toEqual({ index: 'GSI5', family: 'queued', shard: 0 });
+    expect(parseIndexPk('MERGEQ#0')).toEqual({ index: 'GSI5', family: 'merge', shard: 0 });
     for (let shard = 0; shard < QUEUED_SHARDS; shard++) {
-      expect(parseIndexPk(indexPk.gsi5(shard))).toEqual({ index: 'GSI5', shard });
+      expect(parseIndexPk(indexPk.gsi5(shard))).toEqual({ index: 'GSI5', family: 'queued', shard });
+      // CR-036 REQ-TRK-001
+      expect(parseIndexPk(indexPk.gsi5Merge(shard))).toEqual({
+        index: 'GSI5',
+        family: 'merge',
+        shard,
+      });
     }
     expect(() => indexKeys.gsi4(T, '2026#x', A)).toThrow(
       expect.objectContaining({ code: 'CONFIG_INVALID' }),
@@ -267,6 +295,9 @@ describe('REQ-TRK-001 keys of section 7 frozen', () => {
       'QUEUED#16',
       'QUEUED#01',
       'QUEUED#',
+      'MERGEQ#16',
+      'MERGEQ#01',
+      'MERGEQ#',
       'ACKDUE#2026122113#8',
       'ACKDUE#20261221#1',
       'X',

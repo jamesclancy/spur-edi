@@ -1,4 +1,13 @@
 export {
+  type FlushRepair,
+  type FlushRepairDeps,
+  type FlushSweepDeps,
+  type FlushSweepOptions,
+  type FlushSweepResult,
+  repairFlush,
+  sweepLostFlushes,
+} from './flushes.ts';
+export {
   CLAIM_SECONDS,
   LEASE_SHARD_IDS,
   type LeaseSweepDeps,

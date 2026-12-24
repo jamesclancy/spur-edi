@@ -9,6 +9,11 @@ import type { EngineAdapters } from '../types.ts';
  * has no work left. It runs in the completion check before `completeRun` (CR-031). Repeating it is
  * harmless: a second flush job for a file finds no lease and is dropped (REQ-ENG-003), and a file
  * that is already flushed or being flushed gets none.
+ *
+ * The flush stage accepts these jobs while the run is still `running`, not `open`, at a snapshot of
+ * zero pending, and holds back any earlier one (WP-306c). If a job sent here is lost, the lost-flush
+ * sweep (`sweepLostFlushes`) sends it again once the run has ended more than
+ * `STALE_QUEUED_SECONDS` ago.
  */
 export async function flushRunBatches(
   { tracking, queue }: Pick<EngineAdapters, 'tracking' | 'queue'>,
