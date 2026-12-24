@@ -2,7 +2,7 @@
 Phase: P4 · Packages: tools/holdout-runner · Depends on: WP-314
 Requirements: CR-037 sections 1, 2, 3, 7, 15 and 16 (as approved); section 17 "Holdout scenarios"; `specs/holdout-format.md` (as amended by CR-037)
 
-> **Blocked until CR-037 is approved.** Build to CR-037 as approved and to `specs/holdout-format.md` once the spec owner has amended it. If the approved text differs from what is below, the approved text wins.
+> CR-037 was approved on 2026-12-24. Build to CR-037 as approved, and to `specs/holdout-format.md` once the spec owner has amended it; where they differ from the text below, they win.
 
 ## Goal
 The runner reads format 2 manifests and runs their `steps` in order, while format 1 manifests run exactly as before. This package delivers the schema of every format 2 field and the step engine with the step kinds that need no new stack control: `drop`, `wait`, `capture`, and `settleSeconds`. The other step kinds and expectations (`action`, `console`, `fault`, `clock`, `housekeeping`, bindings, new observations, new compare fields) are parsed and validated here; until their own package lands, a scenario that uses one fails at setup with `<feature> is not supported by this runner yet`, so it never passes (CR-037 principles).

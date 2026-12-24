@@ -2,7 +2,7 @@
 Phase: P4 · Packages: tools/holdout-runner · Depends on: WP-310c, WP-314k
 Requirements: CR-037 section 12 and decision points 2 and 5 (as approved); REQ-ACK-004, REQ-ENG-006, REQ-CON-006; section 8 deliver backoff; section 16 "Operations" (15-minute pass)
 
-> **Blocked until CR-037 is approved**, and dropped if decision point 2 rejects the clock hook.
+> CR-037 was approved on 2026-12-24, with decision point 2 (the clock hook of WP-310c) as suggested.
 
 ## Goal
 Scenarios can move their stack's clock forward and run the housekeeping pass now, so acknowledgement deadlines, overdue sweeps and delivery backoff are tested in seconds rather than in real time.

@@ -2,7 +2,7 @@
 Phase: P4 · Packages: tools/holdout-runner · Depends on: WP-314g, WP-314k, WP-408c
 Requirements: CR-037 section 11 and decision point 5 (as approved); REQ-ENG-003, REQ-ENG-006, REQ-CH-002, REQ-CH-005, REQ-CH-009, REQ-ACK-005, NFR-08; section 8 "Idempotency and leases", deliver backoff; section 17 "Digital twins" (Chaos Partner: "slow and flaky SFTP"), "Load and chaos" (killed workers, slow channels)
 
-> **Blocked until CR-037 is approved.** Build to CR-037 as approved.
+> CR-037 was approved on 2026-12-24. Build to CR-037 as approved.
 
 ## Goal
 Scenarios can stop and restart their worker, and make one channel's twin refuse connections, answer slowly, cut connections, answer an HTTP status, or send a chosen AS2 MDN, and then recover, all without touching any other scenario or the shared containers.

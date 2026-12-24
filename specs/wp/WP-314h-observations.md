@@ -2,7 +2,7 @@
 Phase: P4 · Packages: tools/holdout-runner · Depends on: WP-314f, WP-314e
 Requirements: CR-037 section 13 (as approved); REQ-CH-002, REQ-CH-005, REQ-CH-011, REQ-CH-012, REQ-ACK-004, REQ-ACK-005, REQ-API-011; section 17 "Holdout scenarios" (expected results)
 
-> **Blocked until CR-037 is approved.** Build to CR-037 as approved.
+> CR-037 was approved on 2026-12-24. Build to CR-037 as approved.
 
 ## Goal
 Scenarios can assert what format 1 cannot see: artifact events (warnings, send receipts, AS2 MDNs), archive copies, what happened to a remote file after pickup, runs and their status, channel health after refused logins, and acknowledgement state `none`.

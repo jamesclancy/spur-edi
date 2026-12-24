@@ -2,7 +2,7 @@
 Phase: P4 · Packages: tools/partner-simulator (src/capture.ts, src/service.ts, their tests), docker/README.md · Depends on: WP-408b
 Requirements: CR-037 section 11 (`status` faults, as approved); REQ-CH-009; section 17 "Digital twins" (Chaos Partner), "Load and chaos" (slow channels)
 
-> **Blocked until CR-037 is approved.** Build to CR-037 as approved.
+> CR-037 was approved on 2026-12-24. Build to CR-037 as approved.
 
 ## Goal
 A test tool can tell the partner simulator's capture area how to answer requests under a path: with a given status for the next n requests and then normally, after a delay, or by dropping the connection, so `http-out` retries, backoff and `CHANNEL_REJECTED` or `CHANNEL_UNREACHABLE` outcomes (REQ-CH-009) can be tested and recover.

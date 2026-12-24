@@ -1,9 +1,9 @@
 # CR-037: Holdout format 2: steps, user actions, faults, clock, bindings, observations and compare rules
 
-Raised by: Planner (holdout tooling) · Date: 2026-12-24 · Status: proposed
+Raised by: Planner (holdout tooling) · Date: 2026-12-24 · Status: approved (decision point 1 deferred)
 Changes: `specs/holdout-format.md` (approved 2026-12-23). This CR proposes the text. It does not edit that file, which the spec owner owns.
-Frozen contracts: none changed by this CR. Decision points 1, 4 and 7 below name the frozen contracts a later change would need. Point 2 is a test-only hook in the product, and point 3 is a dependency approval.
-Blocks: WP-314f, WP-314g, WP-314h, WP-314i, WP-314j, WP-314k, WP-314l, WP-314m, WP-314n, WP-314o, WP-310c, WP-408c. Each says "Blocked until CR-037 is approved" in its first lines.
+Frozen contracts: none changed by this CR. Decision points 1 and 6 below name the frozen contracts a later change would need; both are deferred. Point 2 is a test-only hook in the product, and point 3 is a dependency approval.
+Unblocked by the decision: WP-314f, WP-314g, WP-314h, WP-314i, WP-314j, WP-314k, WP-314l, WP-314m, WP-314n, WP-314o, WP-310c, WP-408c. Each says "CR-037 was approved on 2026-12-24." in its first lines. WP-522b applies decision point 7.
 Spec refs: section 1 rule 4; section 4 "Local topology", "Ports" (`Clock`, `JobQueue`); section 8 run modes, "Idempotency and leases", deliver stage and backoff; section 11 (channel types, local twins, REQ-CH-002, REQ-CH-003, REQ-CH-008, REQ-CH-009, REQ-CH-011, REQ-CH-012); section 12 (REQ-ACK-002, REQ-ACK-004, REQ-ACK-005); section 13 (REQ-API-009, REQ-API-010; `retryArtifacts`, `reprocessArtifacts`, `resendArtifacts`, `discardArtifacts`, `runRoute`, `publishMapping`); section 14 (screens, REQ-WEB-004, REQ-WEB-007); section 15 role matrix; section 17 "Holdout scenarios", "Digital twins", "Phase gates" (G4, G5); `specs/holdout-format.md`; Q-253, Q-287; WP-314, WP-522, ADR-011
 
 ## Problem
@@ -16,7 +16,7 @@ After the first run of the holdout sets on 2026-12-24, the scenario writer repor
 5. **Observations.** A scenario cannot assert that an acknowledgement was not sent or not expected, artifact events and warnings, archive copies (REQ-CH-012), transport receipts and AS2 MDNs (REQ-ACK-005), what happened to the remote file after pickup (REQ-CH-002 post-actions), http-in status codes, headers and idempotency (REQ-CH-008), http-out requests (REQ-CH-009), or refused inbound logins (REQ-CH-005, REQ-CH-011).
 6. **Generated values.** An inbound file cannot refer to a value the product generates, such as the interchange control number of the file a partner acknowledges (REQ-ACK-003).
 7. **Bindings.** Bundles carry absolute hosts, folders and paths, so every scenario that applies a bundle shares its remote folders, and nothing prepares a remote folder before a scenario starts (Q-287 point 2).
-8. **Bundle settings.** Some configuration cannot travel in a WP-522 bundle: automatic format detection on an inbound leg (`auto`, section 8 stage 2), the leg that delivers an acknowledgement (REQ-ACK-002, `acknowledgement.outboundLegId`), and tenant settings such as the default deadline (`defaultAckSlaMinutes`, REQ-ACK-004).
+8. **Bundle settings.** Some configuration cannot travel in a WP-522 bundle: the leg that delivers an acknowledgement (REQ-ACK-002, `acknowledgement.outboundLegId`), and tenant settings such as the default deadline (`defaultAckSlaMinutes`, REQ-ACK-004). Automatic format detection on an inbound leg (`auto`, section 8 stage 2) was also reported; it is deferred by decision point 1 and is not part of this CR.
 9. **Compare.** Merged files cannot be compared without regard to message order. An `ignore` entry cannot name a value that may be absent. XML, CSV and fixed-width files cannot be compared semantically by the runner yet (Q-287 point 3).
 10. **Isolation.** On the local target, scenarios share the stack's job queues, so scenarios that run in parallel interfere with each other, and a fault in one would reach the others.
 
@@ -290,7 +290,7 @@ The `semantic` rules for `xml`, `csv` and `fixed` stay as format 1 gives them. W
 - Builders may read the format and this CR; neither holds a scenario.
 
 ## Who applies it
-The spec owner, by editing `specs/holdout-format.md` with sections 1 to 16 as approved (or a planner on request). The runner packages implement it: WP-314f (format 2 schema, steps, captures, settle), WP-314g (bindings, preparation, tenant settings), WP-314h (observations), WP-314i (HTTP steps and checks), WP-314j (compare), WP-314k (isolation), WP-314l (operator actions and roles), WP-314m (console journeys and audits), WP-408c and WP-314n (faults), WP-310c and WP-314o (clock and housekeeping).
+The spec owner, by editing `specs/holdout-format.md` with sections 1 to 16 as approved (or a planner on request). WP-522b fixes acknowledgement legs in bundles (decision point 7). The runner packages implement it: WP-314f (format 2 schema, steps, captures, settle), WP-314g (bindings, preparation, tenant settings), WP-314h (observations), WP-314i (HTTP steps and checks), WP-314j (compare), WP-314k (isolation), WP-314l (operator actions and roles), WP-314m (console journeys and audits), WP-408c and WP-314n (faults), WP-310c and WP-314o (clock and housekeeping).
 
 ## Alternatives
 1. **YAML or a scripting language for scenarios.** Rejected: format 1 chose JSON with a version (choice 1), and a script would let scenarios depend on runner internals.
@@ -298,4 +298,12 @@ The spec owner, by editing `specs/holdout-format.md` with sections 1 to 16 as ap
 3. **Faults by stopping compose containers.** Rejected: containers are shared by every scenario and by developers; a per-scenario proxy reaches only one scenario.
 
 ## Decision
-Pending.
+Decided by the spec owner (Clancy) on 2026-12-24.
+- Approved: sections 1 to 16 of the proposed changes, and decision points 2 to 7 on their suggested options:
+  - 2: a test-only injected `Clock` for in-process callers, with no environment variable and no change to `pnpm dev` or AWS (WP-310c);
+  - 3: Playwright and `@axe-core/playwright` in `tools/holdout-runner`; the ADR-011 dependency table gains a row for them, edited with this decision (WP-314m);
+  - 4: per-scenario isolation: queues, an in-process API and a worker child process per scenario (WP-314k);
+  - 5: `fault`, `clock` and `housekeeping` steps are local only and fail on `--target aws`;
+  - 6: tenant settings on `--target aws` are deferred to Gate G6;
+  - 7: acknowledgement legs are fixed in bundles (WP-522b, Q-338); the manifest gets no `ackLeg` field.
+- Deferred: decision point 1, `auto` on an inbound leg, until a tenant needs it. No frozen-contract change is made, and neither this CR nor its packages add or test `auto` (Q-337).

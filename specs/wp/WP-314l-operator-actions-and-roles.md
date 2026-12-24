@@ -2,7 +2,7 @@
 Phase: P4 · Packages: tools/holdout-runner · Depends on: WP-314f, WP-314k, WP-504b
 Requirements: CR-037 section 9 (as approved); REQ-API-004, REQ-API-009, REQ-SEC-005; section 13 mutations `retryArtifacts`, `reprocessArtifacts`, `resendArtifacts`, `discardArtifacts`, `runRoute`, `publishMapping`, `testChannel`; section 15 role matrix; section 8 run modes (manual, retry, reprocess, resend)
 
-> **Blocked until CR-037 is approved.** Build to CR-037 as approved.
+> CR-037 was approved on 2026-12-24. Build to CR-037 as approved.
 
 ## Goal
 Scenarios can act as an operator, developer, viewer or admin of their tenant: retry, reprocess, resend (to the same or another channel), discard with a reason, run a route now, publish a mapping and test a channel, and can check that a role is refused. This gives set B its operator flows and set C its role checks below the console.

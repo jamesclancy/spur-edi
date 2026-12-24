@@ -2,7 +2,7 @@
 Phase: P4 · Packages: tools/holdout-runner · Depends on: WP-314f, WP-405c, WP-313b
 Requirements: CR-037 section 4 and decision point 4 (as approved); REQ-ARC-005, REQ-API-010; section 4 "Local topology"; section 17 "Holdout scenarios" ("Scenarios of one set may run in parallel; scenarios never share a tenant"); Q-287 point 1
 
-> **Blocked until CR-037 is approved.** Build to CR-037 as approved. If decision point 4 is decided for another isolation model, this package is re-planned.
+> CR-037 was approved on 2026-12-24, with decision point 4 (per-scenario isolation) as suggested.
 
 ## Goal
 Scenarios on the local target no longer interfere through the stack's shared job queues. Each scenario gets its own queue set, its own in-process API instance and its own worker, built from the same code as `pnpm dev` (REQ-ARC-005); its drops, operator actions and jobs reach only its own worker, so parallel scenarios cannot take each other's jobs, and a later fault or clock step in one scenario reaches no other. `exclusive: true` runs a scenario alone.

@@ -2,7 +2,7 @@
 Phase: P4 · Packages: tools/holdout-runner · Depends on: WP-314f
 Requirements: CR-037 section 14 (as approved); `specs/holdout-format.md` "Compare rules" (the `xml`, `csv` and `fixed` rows of format 1); REQ-GRM-010; section 8 merge batches; section 9 path syntax; Q-287 points 3 and 4
 
-> **Blocked until CR-037 is approved.** Build to CR-037 as approved. The `xml`, `csv` and `fixed` rules come from format 1, which is approved already; they are in this package because CSV and fixed-width need the `grammar` field CR-037 adds.
+> CR-037 was approved on 2026-12-24. The `xml`, `csv` and `fixed` rules come from format 1; they are in this package because CSV and fixed-width need the `grammar` field CR-037 adds.
 
 ## Goal
 The semantic compare covers every editype the format names, and can compare merged files without regard to message order and ignore values that may be absent. Today XML, CSV and fixed-width files fail with `cannot be compared semantically (editype not supported by this runner yet)` (Q-287 point 3).

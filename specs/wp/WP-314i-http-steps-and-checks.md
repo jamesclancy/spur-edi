@@ -2,7 +2,7 @@
 Phase: P4 · Packages: tools/holdout-runner · Depends on: WP-314f, WP-314d
 Requirements: CR-037 sections 7 (`drop` captures) and 8 (as approved); REQ-CH-008, REQ-CH-009, REQ-SEC-006; Q-052
 
-> **Blocked until CR-037 is approved.** Build to CR-037 as approved.
+> CR-037 was approved on 2026-12-24. Build to CR-037 as approved.
 
 ## Goal
 Scenarios can test `http-in` the way a partner meets it, refused logins, chosen headers, idempotent repeats and expected status codes included, and can check the method and headers of what `http-out` sent.

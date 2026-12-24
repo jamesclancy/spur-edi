@@ -1,8 +1,8 @@
 # WP-314m: Holdout format 2: console journeys and accessibility audits
-Phase: P5 · Packages: tools/holdout-runner, specs/adr/011-api-validation-and-observability-libraries.md (one table row, only as decision point 3 of CR-037 approves) · Depends on: WP-314l, WP-512, WP-528
+Phase: P5 · Packages: tools/holdout-runner · Depends on: WP-314l, WP-512, WP-528
 Requirements: CR-037 section 10 and decision point 3 (as approved); REQ-WEB-002, REQ-WEB-003, REQ-WEB-004, REQ-WEB-006, REQ-WEB-007; section 14 screens; section 15 role matrix; section 17 "End to end" layer, "Phase gates" (G5: "Holdout set C: 100% critical; accessibility audit has no serious issues")
 
-> **Blocked until CR-037 is approved.** Build to CR-037 as approved. Decision point 3 decides where the browser dependencies live; if it chooses the `apps/web` alternative, this package is re-planned.
+> CR-037 was approved on 2026-12-24, with decision point 3 as suggested: the browser dependencies live in the runner, and ADR-011 lists them.
 
 ## Goal
 Set C scenarios test console journeys, not only end states: the runner signs in to the web console as a member of the scenario's tenant with a given role, walks a journey by accessible roles and names, and runs WCAG 2.2 AA audits, with pointer or keyboard input, in light or dark theme.
@@ -20,7 +20,7 @@ Set C scenarios test console journeys, not only end states: the runner signs in 
 - `theme`: the console's own theme switch, or the user preference it honours.
 - `audit`: axe with WCAG 2.2 AA tags on the current page; any `serious` or `critical` violation fails the item with rule ids and counts only.
 - The console a journey uses must call the scenario's own API instance (WP-314k), or the journey's actions would put jobs on queues the scenario's worker does not read. For a scenario with `console` steps, the runner starts a console server of its own from the built web app (`next start` on a free loopback port), with `SPUR_API_URL` (read at start by `apps/web/src/server/env.ts`) set to the scenario's API and the stack's OIDC settings, and stops it with the scenario. If the built app turns out not to honour these at start time, the builder raises a question instead of changing `apps/web`.
-- Dependencies `@playwright/test` (or `playwright`) and `@axe-core/playwright` added to the runner, and the ADR-011 row extended to `tools/holdout-runner`, only as decision point 3 approves; the license gate passes.
+- Dependencies `@playwright/test` (or `playwright`) and `@axe-core/playwright` added to the runner, as the ADR-011 row for `tools/holdout-runner` allows (CR-037 decision point 3); the license gate passes.
 - Gate entry switched on (WP-314f).
 
 ## Acceptance criteria

@@ -2,7 +2,7 @@
 Phase: P4 · Packages: apps/worker (src/local/runtime.ts, src/local/start.ts, src/housekeeping.ts and their tests), apps/api (its local adapter factory, `src/local-adapters.ts`, and `startLocalApi` options, with tests) · Depends on: WP-310, WP-311, WP-313b
 Requirements: CR-037 decision point 2 (as approved); REQ-CON-006 (time through the `Clock` port), REQ-ARC-002, REQ-ARC-005; section 4 "Ports" (`Clock`), "Local topology"; section 16 "Operations" (the 15-minute housekeeping pass)
 
-> **Blocked until CR-037 is approved.** This is the test-only hook of CR-037 decision point 2. If the spec owner rejects the hook, this package and WP-314o are dropped.
+> CR-037 was approved on 2026-12-24. This is the test-only hook of its decision point 2, approved as suggested.
 
 ## Goal
 A process that builds the local worker or the local API itself (the holdout runner) can give it a `Clock` of its choosing, and can run the worker's housekeeping pass now. Nothing changes for `pnpm dev`, `pnpm dev:lite`, `spur run` or the Lambda entries: there is no environment variable and no default other than the system clock.
