@@ -1,7 +1,6 @@
 import { SpurError } from '@spur/domain';
 import type { Node, WriteResult } from '@spur/edi-core';
 import type {
-  Artifact,
   CompiledConfig,
   CompiledOutboundLeg,
   MergeBatch,
@@ -12,13 +11,7 @@ import type {
 import { z } from 'zod';
 import { readCdxRecord } from '../cdx/index.ts';
 import { contentTypeOf } from '../content-types.ts';
-import {
-  isConflict,
-  MAX_JOB_DELAY_SECONDS,
-  MERGE_BATCH_EVENT_CODE,
-  type MergeBatchRef,
-  mergedOutput,
-} from '../envelope/merge.ts';
+import { batchRefOf, isConflict, MAX_JOB_DELAY_SECONDS, mergedOutput } from '../envelope/merge.ts';
 import { type ControlLevel, controlNumber, STANDARD_LEVELS } from '../envelope/numbers.ts';
 import { PasswordCache } from '../envelope/passwords.ts';
 import { envelopeSettings } from '../envelope/profile.ts';
@@ -37,13 +30,6 @@ const NO_BATCH_DELAY_SECONDS = 30;
 const NO_BATCH_ATTEMPTS = 10;
 /** Member records read at the same time. */
 const READ_BATCH = 16;
-
-const refSchema = z.object({
-  mergeKey: z.string().min(1),
-  batchId: z.string().min(1),
-  legId: z.string().min(1),
-  policy: z.enum(['per-run', 'window']),
-});
 
 const recordSchema = z.union([
   z.object({ tree: z.custom<Node>((v) => typeof v === 'object' && v !== null) }),
@@ -70,7 +56,7 @@ async function flush(ctx: StageContext): Promise<StageOutcome | { requeue: Stage
   const { artifact, adapters, clock, job, config } = ctx;
   const { tracking } = adapters;
   const { tenantId } = artifact;
-  const ref = await batchOf(tracking, artifact);
+  const ref = await batchRefOf(tracking, tenantId, artifact.id);
   if (ref === undefined) {
     // The envelope step sends a window's flush job just before it records the batch.
     if (job.attempt >= NO_BATCH_ATTEMPTS) {
@@ -113,6 +99,7 @@ async function flush(ctx: StageContext): Promise<StageOutcome | { requeue: Stage
   const written = await writeMerged(ctx, leg, output.id, records);
   const rejected = issueError(written.issues);
   if (rejected !== undefined) {
+    // SPEC-Q-280: point 5. The batch stays `flushing` and its documents stay `ok`.
     return { status: 'error', error: { ...rejected.error, code: 'SERIALIZE_INVALID' } };
   }
   if (batch.status === 'flushing') await close(tracking, tenantId, batch, 'flushed');
@@ -158,25 +145,6 @@ async function flush(ctx: StageContext): Promise<StageOutcome | { requeue: Stage
       },
     ],
   };
-}
-
-/** The batch the file was opened for, from its `MERGE_BATCH` event. */
-async function batchOf(
-  tracking: Pick<TrackingStore, 'listEvents'>,
-  { tenantId, id }: Artifact,
-): Promise<MergeBatchRef | undefined> {
-  let cursor: string | undefined;
-  do {
-    const page = await tracking.listEvents(tenantId, id, cursor === undefined ? {} : { cursor });
-    const event = page.items.find((e) => e.code === MERGE_BATCH_EVENT_CODE);
-    if (event !== undefined) {
-      const parsed = refSchema.safeParse(event.data);
-      if (!parsed.success) throw new SpurError('INTERNAL', 'Damaged merge batch event');
-      return parsed.data;
-    }
-    cursor = page.cursor;
-  } while (cursor !== undefined);
-  return undefined;
 }
 
 /** Moves the batch on; a batch that an earlier run already moved is read again. */

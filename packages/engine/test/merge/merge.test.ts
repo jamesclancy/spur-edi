@@ -4,6 +4,7 @@ import { nameId } from '../../src/envelope/merge.ts';
 import {
   batchIdOf,
   createQueueHandler,
+  createRunFunctions,
   flushRunBatches,
   flushStage,
   LEASE_SECONDS,
@@ -402,6 +403,81 @@ describe('crash and late members', () => {
     await waitFor(world, handlers, 120, 10);
     const files = await deliveredFiles(world, delivered);
     expect(files.map((f) => orders(f.text)).sort()).toEqual([['PO-001'], ['PO-002']]);
+  });
+
+  /** The stuck-lease sweep (WP-311) for one file: its lease has expired and it is queued again. */
+  async function requeue(world: World, id: string): Promise<void> {
+    const { tracking } = world.adapters;
+    const leased = await tracking.getArtifact(TENANT, id);
+    expect(leased?.status).toBe('processing');
+    await tracking.transitionStatus(TENANT, id, {
+      from: 'processing',
+      to: 'queued',
+      expectVersion: leased?.version ?? 0,
+    });
+  }
+
+  // The third child write is the document's link to the batch file: it dies linked but not a member.
+  it.each([
+    ['tracking.addMergeMember', 1, 1],
+    ['tracking.writeChildGroups', 3, 0],
+  ] as const)(
+    'REQ-ENG-005 WP-306b a window envelope job that dies after %s #%i and runs again after its batch flushed sends the document once',
+    async (step, nth, early) => {
+      const world = await mergeWorld({ kind: 'window', windowSeconds: 60 }, () => [
+        x12Order('PO-001'),
+      ]);
+      const { handlers, delivered } = engine(world.deps);
+      const { ids } = await receiveRun(world);
+      const crashed = crashAfter(world, step, nth);
+      await processAll(world, ids, crashed.deps);
+      expect(crashed.calls.filter((c) => c === step)).toHaveLength(nth);
+      // The window's flush runs before the sweep requeues the job.
+      await waitFor(world, handlers, 90, 10);
+      expect(delivered).toHaveLength(early);
+
+      world.adapters.clock.advanceSeconds(LEASE_SECONDS + 1);
+      for (const id of ids) await requeue(world, id);
+      expect(await processAll(world, ids)).toEqual([]);
+      await waitFor(world, handlers, 120, 10);
+
+      const files = await deliveredFiles(world, delivered);
+      expect(files.flatMap((f) => orders(f.text))).toEqual(['PO-001']);
+      const [doc] = await outboundDocuments(world, ids[0] ?? '');
+      expect(doc).toMatchObject({ status: 'ok' });
+      expect(world.adapters.queue.deadLetters('flush')).toEqual([]);
+    },
+  );
+
+  it('REQ-ENG-005 WP-306b a per-run document merged before its file failed is not merged again by the retry', async () => {
+    const world = await mergeWorld({ kind: 'per-run' }, () => [x12Order('PO-001')]);
+    const { handlers, delivered } = engine(world.deps);
+    const { ids } = await receiveRun(world);
+    // The first add is the batch file's run index entry, the second the document.
+    const crashed = crashAfter(world, 'tracking.addMergeMember', 2);
+    await processAll(world, ids, crashed.deps);
+    expect(crashed.calls).toContain('tracking.addMergeMember');
+    // The job failed for good: the file is in error and an operator retries it in a new run.
+    const { tracking } = world.adapters;
+    const [id] = ids as [string];
+    const leased = await tracking.getArtifact(TENANT, id);
+    await tracking.transitionStatus(TENANT, id, {
+      from: 'processing',
+      to: 'error',
+      expectVersion: leased?.version ?? 0,
+    });
+    const retried = await createRunFunctions(world.deps).retryArtifacts(TENANT, ids, 'user-1');
+    expect(retried.problems).toEqual([]);
+    await pumpAll(world, handlers);
+    await waitFor(world, handlers, 60, 10);
+
+    // The documents stay in the first run, which completes when its counts reach zero.
+    const [doc] = await outboundDocuments(world, id);
+    expect(doc).toMatchObject({ status: 'ok' });
+    await checkRun(world.deps, TENANT, doc?.runId ?? '');
+    await pumpAll(world, handlers);
+    const files = await deliveredFiles(world, delivered);
+    expect(files.flatMap((f) => orders(f.text))).toEqual(['PO-001']);
   });
 
   it('WP-306b a document of an editype without a form for several documents is refused', async () => {

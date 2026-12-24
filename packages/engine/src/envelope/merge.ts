@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
 import { childId, isSpurError, SPUR_ID_NAMESPACE, SpurError } from '@spur/domain';
-import type { Artifact, MergeBatch, NewArtifact, NewArtifactEvent } from '@spur/ports';
+import type {
+  Artifact,
+  MergeBatch,
+  NewArtifact,
+  NewArtifactEvent,
+  TrackingStore,
+} from '@spur/ports';
+import { z } from 'zod';
 import type { CommitInput } from '../commit.ts';
 import { sendJobs } from '../jobs.ts';
 import type { MergeWrite } from '../types.ts';
@@ -102,25 +109,51 @@ export function mergedOutput(file: Pick<Artifact, 'tenantId' | 'id' | 'createdAt
   return { id, key: `t/${file.tenantId}/out/${day}/${id}` };
 }
 
+const refSchema = z.object({
+  mergeKey: z.string().min(1),
+  batchId: z.string().min(1),
+  legId: z.string().min(1),
+  policy: z.enum(['per-run', 'window']),
+});
+
 /** What the `MERGE_BATCH` event holds. */
-export interface MergeBatchRef {
-  mergeKey: string;
-  batchId: string;
-  legId: string;
-  policy: 'per-run' | 'window';
+export type MergeBatchRef = z.infer<typeof refSchema>;
+
+/** The batch a file was opened for, from its `MERGE_BATCH` event; undefined for any other file. */
+export async function batchRefOf(
+  tracking: Pick<TrackingStore, 'listEvents'>,
+  tenantId: string,
+  id: string,
+): Promise<MergeBatchRef | undefined> {
+  let cursor: string | undefined;
+  do {
+    const page = await tracking.listEvents(tenantId, id, cursor === undefined ? {} : { cursor });
+    const event = page.items.find((e) => e.code === MERGE_BATCH_EVENT_CODE);
+    if (event !== undefined) {
+      const parsed = refSchema.safeParse(event.data);
+      if (!parsed.success) throw new SpurError('INTERNAL', 'Damaged merge batch event');
+      return parsed.data;
+    }
+    cursor = page.cursor;
+  } while (cursor !== undefined);
+  return undefined;
 }
 
 /**
  * Adds the documents to their batches. Commit step after the children, before the next jobs: the
  * documents and the chunk object exist, and the leased artifact still holds its run open. Each call
- * is safe to repeat: members are idempotent per document and batch.
+ * is safe to repeat (REQ-ENG-005): a document that is a member of any batch already is left out, so
+ * a re-run never adds it to a second batch after its first one closed, nor under another run's key
+ * after an operator retry.
  */
 export async function commitMerges(
   input: CommitInput,
   merges: readonly MergeWrite[],
 ): Promise<void> {
+  const merged = await mergedDocuments(input, merges);
   const groups = new Map<string, MergeWrite[]>();
   for (const merge of merges) {
+    if (merged.has(merge.documentId)) continue;
     const { leg, file } = merge;
     const key = mergeKeyOf({
       policy: leg.mergePolicy.kind,
@@ -134,6 +167,77 @@ export async function commitMerges(
     groups.set(key, [...(groups.get(key) ?? []), merge]);
   }
   for (const [mergeKey, group] of groups) await join(input, mergeKey, group);
+}
+
+/**
+ * The documents that are members of a batch already. `join` links a document to its batch's file
+ * before it adds the member, so every member has a link: each file the document links to names its
+ * batch, and the batch's member list says whether the document got in. A link without a member is
+ * left by a crash between the two writes, or by an add the batch refused; that document joins again.
+ */
+async function mergedDocuments(
+  { adapters: { tracking }, artifact: { tenantId } }: CommitInput,
+  merges: readonly MergeWrite[],
+): Promise<Set<string>> {
+  const refs = new Map<string, Promise<MergeBatchRef | undefined>>();
+  const members = new Map<string, Promise<Set<string>>>();
+  const memberIds = async ({ mergeKey, batchId }: MergeBatchRef): Promise<Set<string>> => {
+    const ids = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const page = await tracking.listMergeMembers(
+        tenantId,
+        mergeKey,
+        batchId,
+        cursor === undefined ? {} : { cursor },
+      );
+      for (const member of page.items) ids.add(member.artifactId);
+      cursor = page.cursor;
+    } while (cursor !== undefined);
+    return ids;
+  };
+  const isMember = async (documentId: string): Promise<boolean> => {
+    let cursor: string | undefined;
+    do {
+      const page = await tracking.listChildren(
+        tenantId,
+        documentId,
+        cursor === undefined ? {} : { cursor },
+      );
+      for (const link of page.items) {
+        if (link.kind !== 'file') continue;
+        const ref = cached(refs, link.childId, () => batchRefOf(tracking, tenantId, link.childId));
+        const found = await ref;
+        if (found === undefined) continue;
+        const key = `${found.mergeKey}|${found.batchId}`;
+        if ((await cached(members, key, () => memberIds(found))).has(documentId)) return true;
+      }
+      cursor = page.cursor;
+    } while (cursor !== undefined);
+    return false;
+  };
+  const merged = new Set<string>();
+  for (let start = 0; start < merges.length; start += MEMBER_BATCH) {
+    await Promise.all(
+      merges.slice(start, start + MEMBER_BATCH).map(async ({ documentId }) => {
+        if (await isMember(documentId)) merged.add(documentId);
+      }),
+    );
+  }
+  return merged;
+}
+
+function cached<T>(
+  cache: Map<string, Promise<T>>,
+  key: string,
+  load: () => Promise<T>,
+): Promise<T> {
+  let value = cache.get(key);
+  if (value === undefined) {
+    value = load();
+    cache.set(key, value);
+  }
+  return value;
 }
 
 async function join(input: CommitInput, mergeKey: string, merges: MergeWrite[]): Promise<void> {
@@ -170,8 +274,13 @@ async function join(input: CommitInput, mergeKey: string, merges: MergeWrite[]):
       continue;
     }
     const file = await ensureFile(input, mergeKey, batch, first);
+    // Links first: a member always has one, so a re-run finds it (`mergedDocuments`). The file
+    // exists, so only links are written.
+    await tracking.writeChildGroups(
+      tenantId,
+      remaining.map((merge) => ({ parentId: merge.documentId, children: [file] })),
+    );
     const refused: MergeWrite[] = [];
-    const added: MergeWrite[] = [];
     for (let start = 0; start < remaining.length; start += MEMBER_BATCH) {
       await Promise.all(
         remaining.slice(start, start + MEMBER_BATCH).map(async (merge) => {
@@ -182,20 +291,12 @@ async function join(input: CommitInput, mergeKey: string, merges: MergeWrite[]):
               artifactId: merge.documentId,
               ref: merge.ref,
             });
-            added.push(merge);
           } catch (error) {
             // The batch moved to `flushing` (AC5), or the write met another on the batch item.
             if (!isConflict(error)) throw error;
             refused.push(merge);
           }
         }),
-      );
-    }
-    if (added.length > 0) {
-      // Each document links to the file it went into; the file exists, so only links are written.
-      await tracking.writeChildGroups(
-        tenantId,
-        added.map((merge) => ({ parentId: merge.documentId, children: [file] })),
       );
     }
     remaining = refused;

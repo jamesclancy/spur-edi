@@ -345,7 +345,10 @@ Legs with merge policy `per-run` or `window` (WP-306b, section 8 stage 4) write 
   `MERGE_BATCH`, names the batch, because a job carries only an artifact id. Each document links to it.
 - **Commit** (step 4): open the batch, create the file, then, if it has no `MERGE_BATCH` event yet, send
   a `window` batch's delayed flush job or add a `per-run` batch's file to the run's index batch
-  (`runIndexOf`), and record the event. Then add the members (idempotent per document) and the links.
+  (`runIndexOf`), and record the event. Then link each document to the file, and only then add it as a
+  member (idempotent per document), so every member has a link. Before any of this, a document that
+  already is a member of the batch of a file it links to is left out: a job run again after the batch
+  closed, or after an operator retry moved the work to another run's key, never merges it twice.
 - **Flush trigger.** A `window` batch's flush job is delayed until the window ends; the queue delays at
   most 900 s, so a longer window is waited for in steps. A `per-run` batch is flushed by the completion
   check: once the run has no work left, it sends a flush job for each file in the run's index batch.
