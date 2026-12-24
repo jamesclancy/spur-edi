@@ -12,6 +12,7 @@ const portEntrySchema = z.union([
   z.looseObject({
     host_ip: z.string().optional(),
     published: z.union([z.string(), z.number()]).optional(),
+    target: z.union([z.string(), z.number()]).optional(),
   }),
 ]);
 const composeSchema = z.looseObject({
@@ -20,6 +21,8 @@ const composeSchema = z.looseObject({
     z.looseObject({
       image: z.string().optional(),
       ports: z.array(portEntrySchema).optional(),
+      environment: z.union([z.record(z.string(), z.unknown()), z.array(z.string())]).optional(),
+      volumes: z.array(z.unknown()).optional(),
     }),
   ),
 });
@@ -85,6 +88,8 @@ export interface HostPortBinding {
   service: string;
   raw: string;
   hostIp?: string;
+  /** The container side, without a `/tcp` or `/udp` suffix. */
+  containerPort: string;
   /** The variables the host side is built from (two for a range). */
   variables: PortVariable[];
 }
@@ -118,6 +123,7 @@ export function hostPortBindings(compose: ComposeFile): HostPortBinding[] {
           service,
           raw: JSON.stringify(entry),
           ...(entry.host_ip ? { hostIp: entry.host_ip } : {}),
+          containerPort: String(entry.target ?? ''),
           variables: [...published.matchAll(VARIABLE)].map(([, name, def]) => ({
             name: name ?? '',
             ...(def === undefined ? {} : { default: def }),
@@ -133,6 +139,7 @@ export function hostPortBindings(compose: ComposeFile): HostPortBinding[] {
         service,
         raw,
         ...(hostIp ? { hostIp } : {}),
+        containerPort: (parts[parts.length - 1] ?? '').replace(/\/(tcp|udp)$/, ''),
         variables: [...hostPart.matchAll(VARIABLE)].map(([, name, def]) => ({
           name: name ?? '',
           ...(def === undefined ? {} : { default: def }),
@@ -225,6 +232,85 @@ export function credentialProblems(files: readonly TextFile[]): string[] {
         problems.push(`${file.path}:${index + 1}: ${key} is not marked dev-only`);
       }
     });
+  }
+  return problems;
+}
+
+/** A service's environment as name to string, from either compose form. */
+function environmentOf(def: ComposeFile['services'][string]): Record<string, string> {
+  const env = def.environment;
+  if (env === undefined) return {};
+  if (Array.isArray(env)) {
+    return Object.fromEntries(
+      env.map((entry) => {
+        const eq = entry.indexOf('=');
+        return eq < 0 ? [entry, ''] : [entry.slice(0, eq), entry.slice(eq + 1)];
+      }),
+    );
+  }
+  return Object.fromEntries(Object.entries(env).map(([k, v]) => [k, String(v ?? '')]));
+}
+
+/** The container ports of the plain mail protocols: SMTP without TLS is checked separately. */
+const PLAIN_MAIL_PORTS = new Set(['143', '110', '3143', '3110']);
+export const MAIL_TLS_MOUNT = './mail-tls:/spur-mail-tls:ro';
+
+/**
+ * WP-406b AC4 (REQ-SEC-004): the mail twins take no clear text from the host. Mailpit requires
+ * STARTTLS with the dev-only pair; GreenMail publishes only IMAPS (3993) and POP3S (3995), from
+ * `SPUR_GREENMAIL_IMAPS_PORT` and `SPUR_GREENMAIL_POP3S_PORT`, with the dev-only keystore.
+ */
+export function mailTlsProblems(compose: ComposeFile): string[] {
+  const problems: string[] = [];
+  const mailpit = compose.services.mailpit;
+  const greenmail = compose.services.greenmail;
+  const bindings = hostPortBindings(compose);
+  if (!mailpit) problems.push('mailpit: missing');
+  else {
+    const env = environmentOf(mailpit);
+    if (env.MP_SMTP_REQUIRE_STARTTLS !== 'true') {
+      problems.push('mailpit: MP_SMTP_REQUIRE_STARTTLS is not "true"');
+    }
+    for (const name of ['MP_SMTP_TLS_CERT', 'MP_SMTP_TLS_KEY']) {
+      if (!/^\/spur-mail-tls\/dev-only-[^/]+\.pem$/.test(env[name] ?? '')) {
+        problems.push(`mailpit: ${name} is not a dev-only file in /spur-mail-tls`);
+      }
+    }
+    if (env.MP_SMTP_AUTH_ALLOW_INSECURE === 'true') {
+      problems.push('mailpit: MP_SMTP_AUTH_ALLOW_INSECURE allows a login without TLS');
+    }
+    if (!(mailpit.volumes ?? []).includes(MAIL_TLS_MOUNT)) {
+      problems.push(`mailpit: does not mount ${MAIL_TLS_MOUNT}`);
+    }
+  }
+  if (!greenmail) problems.push('greenmail: missing');
+  else {
+    const published = bindings.filter((b) => b.service === 'greenmail');
+    for (const b of published) {
+      if (PLAIN_MAIL_PORTS.has(b.containerPort)) {
+        problems.push(`greenmail: publishes plain mail port ${b.containerPort}`);
+      }
+    }
+    const expected = [
+      ['3993', 'SPUR_GREENMAIL_IMAPS_PORT'],
+      ['3995', 'SPUR_GREENMAIL_POP3S_PORT'],
+    ] as const;
+    for (const [port, variable] of expected) {
+      const found = published.some(
+        (b) => b.containerPort === port && b.variables.some((v) => v.name === variable),
+      );
+      if (!found) problems.push(`greenmail: does not publish ${port} from ${variable}`);
+    }
+    const opts = (environmentOf(greenmail).GREENMAIL_OPTS ?? '').split(/\s+/);
+    for (const flag of ['-Dgreenmail.setup.test.imaps', '-Dgreenmail.setup.test.pop3s']) {
+      if (!opts.includes(flag)) problems.push(`greenmail: GREENMAIL_OPTS lacks ${flag}`);
+    }
+    if (!opts.some((o) => /^-Dgreenmail\.tls\.keystore\.file=\/spur-mail-tls\/dev-only-/.test(o))) {
+      problems.push('greenmail: keystore is not a dev-only file in /spur-mail-tls');
+    }
+    if (!(greenmail.volumes ?? []).includes(MAIL_TLS_MOUNT)) {
+      problems.push(`greenmail: does not mount ${MAIL_TLS_MOUNT}`);
+    }
   }
   return problems;
 }

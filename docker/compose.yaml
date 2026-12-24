@@ -140,17 +140,21 @@ services:
       timeout: 3s
       retries: 60
 
+  # Mail twins (WP-406b): TLS only on the host, with the dev-only pair in mail-tls/ (REQ-SEC-004).
   mailpit:
     image: axllent/mailpit:v1.35.1
     environment:
       MP_SMTP_AUTH_ACCEPT_ANY: "true"
-      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+      MP_SMTP_TLS_CERT: /spur-mail-tls/dev-only-server.pem
+      MP_SMTP_TLS_KEY: /spur-mail-tls/dev-only-server-key.pem
+      MP_SMTP_REQUIRE_STARTTLS: "true"
       MP_DATABASE: /data/mailpit.db
     ports:
       - "127.0.0.1:${SPUR_MAILPIT_SMTP_PORT:-1025}:1025"
       - "127.0.0.1:${SPUR_MAILPIT_UI_PORT:-8025}:8025"
     volumes:
       - mailpit-data:/data
+      - ./mail-tls:/spur-mail-tls:ro
     healthcheck:
       test: ["CMD", "/mailpit", "readyz"]
       interval: 2s
@@ -160,12 +164,18 @@ services:
   greenmail:
     image: greenmail/standalone:2.1.18
     environment:
+      # Plain IMAP stays inside the container for the health check only; it is not published.
       GREENMAIL_OPTS: >-
-        -Dgreenmail.setup.test.imap -Dgreenmail.setup.test.pop3 -Dgreenmail.hostname=0.0.0.0
+        -Dgreenmail.setup.test.imap -Dgreenmail.setup.test.imaps -Dgreenmail.setup.test.pop3s
+        -Dgreenmail.hostname=0.0.0.0
+        -Dgreenmail.tls.keystore.file=/spur-mail-tls/dev-only-server.p12
+        -Dgreenmail.tls.keystore.password=dev-only-greenmail-keystore
         -Dgreenmail.users=${SPUR_GREENMAIL_USER:-spur}:${SPUR_GREENMAIL_PASSWORD:-dev-only-greenmail}@spur.local
     ports:
-      - "127.0.0.1:${SPUR_GREENMAIL_IMAP_PORT:-3143}:3143"
-      - "127.0.0.1:${SPUR_GREENMAIL_POP3_PORT:-3110}:3110"
+      - "127.0.0.1:${SPUR_GREENMAIL_IMAPS_PORT:-3993}:3993"
+      - "127.0.0.1:${SPUR_GREENMAIL_POP3S_PORT:-3995}:3995"
+    volumes:
+      - ./mail-tls:/spur-mail-tls:ro
     healthcheck:
       test:
         [
