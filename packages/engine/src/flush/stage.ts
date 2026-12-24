@@ -14,6 +14,8 @@ import { contentTypeOf } from '../content-types.ts';
 import { batchRefOf, isConflict, MAX_JOB_DELAY_SECONDS, mergedOutput } from '../envelope/merge.ts';
 import {
   type ControlLevel,
+  type ControlLimits,
+  controlLimits,
   controlNumber,
   recordGroupNumbers,
   STANDARD_LEVELS,
@@ -312,13 +314,21 @@ async function writeMerged(
   });
   const settings = envelopeSettings(config, leg, editype, toPartnerId);
   const at = new Date(artifact.createdAt);
-  const next = numbering(adapters.tracking, artifact.tenantId, editype, toPartnerId, outputId);
+  const limits = controlLimits(settings);
+  const next = numbering(
+    adapters.tracking,
+    artifact.tenantId,
+    editype,
+    toPartnerId,
+    outputId,
+    limits,
+  );
   if (settings.editype === 'x12') {
     const isa = await next('isa', 0);
     // One group per functional id, in order of first use.
     const byId = new Map<string, Content[]>();
     for (const content of contents) {
-      const id = functionalId(content.tree, content.grammar);
+      const id = functionalId(content, settings);
       byId.set(id, [...(byId.get(id) ?? []), content]);
     }
     const groups = [];
@@ -349,7 +359,8 @@ async function writeMerged(
 
 /**
  * Control numbers of the merged file (REQ-ENV-003): the file owns the allocations, and the call
- * index is the group's or the document's place, so a re-run reads the same numbers back.
+ * index is the group's or the document's place, so a re-run reads the same numbers back. `limits`
+ * are the profile's wrap-around limits.
  */
 function numbering(
   tracking: Pick<TrackingStore, 'allocateCounter'>,
@@ -357,13 +368,14 @@ function numbering(
   standard: 'x12' | 'edifact',
   partnerId: string,
   fileId: string,
+  limits: ControlLimits,
 ): (level: ControlLevel, callIndex: number) => Promise<string> {
   const levels: readonly ControlLevel[] = STANDARD_LEVELS[standard];
   return async (level, callIndex) => {
     if (!levels.includes(level)) throw new SpurError('INTERNAL', 'Unknown control level');
     const key = `ctl:${standard}:${level}:${partnerId}`;
     const value = await tracking.allocateCounter(tenantId, key, { artifactId: fileId, callIndex });
-    return controlNumber(level, value);
+    return controlNumber(level, value, limits);
   };
 }
 

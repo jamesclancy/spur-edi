@@ -202,6 +202,11 @@ passes the registered channel types as `EngineDeps.channels`.
   writes again. So does a retry when a later document's side effects failed. A mapping that skips what
   its state says it has seen then skips the document. Allocations that did commit are safe: a re-run
   that reads them back gets the same numbers.
+  **Warning:** in a job with several documents, side effects are committed one document at a time, so
+  a counter `CONFLICT` on a later document re-sends the whole job (Q-273, Q-303, WP-301c), and each
+  re-run applies the state writes of the documents that already committed again. With 20 free
+  re-sends and 4 receives, that is up to 24 times instead of 4. A mapping that counts or accumulates
+  in state over such a job over-counts.
 - **Changed chunk objects (Q-272).** If a mapping's output depends on state it also writes, a re-run
   after step 2 lays the chunk object out differently. The re-run finds the first object with other
   bytes and ends in `error` `PAYLOAD_MISMATCH` before it writes a child, so no child points at wrong
@@ -326,7 +331,7 @@ batch (see "Merge batches").
 | --- | --- |
 | No leg matches | `NO_OUTBOUND_LEG` |
 | The writer rejects the tree | `SERIALIZE_INVALID`, with the writer's issues |
-| No profile, an incomplete one, an unknown password reference or an unknown GS01 | `CONFIG_INVALID` |
+| No profile, an incomplete one, an unknown password reference, or a transaction set with no GS01 | `CONFIG_INVALID` |
 | An EDI document without a receiving partner | `PARTNER_UNKNOWN` |
 
 - **Profile.** Key by key, highest first: the receiver's own profile, the profile the leg names, the
@@ -334,6 +339,16 @@ batch (see "Merge batches").
 - **Control numbers.** Counters `ctl:x12:isa|gs|st:<partnerId>` and `ctl:edifact:unb|unh:<partnerId>`.
   The file artifact owns the allocations, so a re-run gets the same numbers. Each document is first
   written with trial numbers, so a rejected one uses none up. `controlRef` is ISA13 or UNB 0020.
+- **Wrap-around limits.** `controlNumberLimits` (`isa`, `gs`, `st` for X12; `unb`, `unh` for EDIFACT)
+  sets the highest number a level writes; the one after it is 1, with the same padding. Unset means
+  the highest number the element holds. Changing a limit changes the next number written; the counter
+  is never reset (Q-274, Q-335). Merged files use the same limits.
+- **GS01.** 850, 810, 856, 997 and 999 have derived functional ids (`PO`, `IN`, `SH`, `FA`) that a
+  profile cannot change. Other X12 transaction sets take theirs from `functionalIds`, a map from the
+  transaction set id to GS01, for example `{ "855": "PR" }`. A set in neither is `CONFIG_INVALID`.
+  A merged file has one group per GS01, in order of first use.
+- **Layers.** Both fields are nested objects: a higher profile layer replaces either as a whole, like
+  `separators` (Q-335).
 - **Dates** in the envelope are the time the inbound file was received, in UTC. A re-run must give the
   same bytes.
 - **Passwords.** The profile holds SecretStore references (Q-199). The entry's `password` field is

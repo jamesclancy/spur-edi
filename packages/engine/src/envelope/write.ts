@@ -1,4 +1,4 @@
-import { type CompleteEnvelopeSettings, SpurError } from '@spur/domain';
+import { type CompleteEnvelopeSettings, SpurError, X12_FUNCTIONAL_IDS } from '@spur/domain';
 import {
   type EdifactInterchangeHeader,
   type Issue,
@@ -14,15 +14,6 @@ import type { ControlNumbers } from './numbers.ts';
 export type X12Settings = Extract<CompleteEnvelopeSettings, { editype: 'x12' }>;
 export type EdifactSettings = Extract<CompleteEnvelopeSettings, { editype: 'edifact' }>;
 export type Content = Pick<OutboundDocument, 'tree' | 'grammar'>;
-
-/** GS01 by transaction set (REQ-ENV-001). SPEC-Q-274: point 3, other sets have no place to say it. */
-const FUNCTIONAL_IDS = new Map([
-  ['850', 'PO'],
-  ['810', 'IN'],
-  ['856', 'SH'],
-  ['997', 'FA'],
-  ['999', 'FA'],
-]);
 
 /** One X12 document in an interchange of its own (REQ-ENV-001). `at` is written in UTC. */
 export function writeX12(
@@ -66,7 +57,7 @@ export function writeX12Groups(
       date,
       time,
       groups: groups.map(({ controlNumber, documents }) => ({
-        functionalId: functionalId((documents[0] ?? first).tree, (documents[0] ?? first).grammar),
+        functionalId: functionalId(documents[0] ?? first, settings),
         controlNumber,
         documents: documents.map((d) => ({ tree: d.tree, controlNumber: d.controlNumber })),
       })),
@@ -139,12 +130,25 @@ function stamp(at: Date): { date: string; time: string } {
   return { date: digits.slice(0, 8), time: digits.slice(8, 12) };
 }
 
-/** GS01 of a transaction set, or CONFIG_INVALID. */
-export function functionalId(tree: Node, { grammar, records }: EffectiveGrammar): string {
+/**
+ * GS01 of a document's transaction set (REQ-ENV-001), or CONFIG_INVALID: the derived id of 850, 810,
+ * 856, 997 and 999 first, then the profile's `functionalIds`. SPEC-Q-335: point 2. The profile cannot
+ * change a derived id; the schema refuses those keys.
+ */
+export function functionalId(
+  { tree, grammar: { grammar, records } }: Content,
+  { functionalIds }: Pick<X12Settings, 'functionalIds'>,
+): string {
   const st = firstRecord(tree, 'ST');
   const written = st?.f[records.get('ST')?.fields?.[0]?.id ?? 'ST01'];
   const set = typeof written === 'string' ? written : grammar.syntax?.transactionSetId;
-  const id = FUNCTIONAL_IDS.get(set ?? '');
+  const key = set ?? '';
+  const derived = Object.hasOwn(X12_FUNCTIONAL_IDS, key) ? X12_FUNCTIONAL_IDS[key] : undefined;
+  const id =
+    derived ??
+    (functionalIds !== undefined && Object.hasOwn(functionalIds, key)
+      ? functionalIds[key]
+      : undefined);
   if (id !== undefined) return id;
   throw new SpurError(
     'CONFIG_INVALID',

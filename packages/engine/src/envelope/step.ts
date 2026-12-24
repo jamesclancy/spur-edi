@@ -26,7 +26,9 @@ import { selectOutboundLeg } from './leg.ts';
 import {
   allocateNumbers,
   type ControlLevel,
+  type ControlLimits,
   type ControlNumbers,
+  controlLimits,
   recordGroupNumbers,
   STANDARD_LEVELS,
   TRIAL_NUMBERS,
@@ -56,6 +58,8 @@ interface Envelope {
     readonly standard: EdiEditype;
     readonly partnerId: string;
     readonly levels?: readonly ControlLevel[];
+    /** The profile's wrap-around limits (Q-274 point 2). */
+    readonly limits: ControlLimits;
   };
   readonly test: boolean;
   write(numbers: ControlNumbers): WriteResult;
@@ -139,9 +143,17 @@ class EnvelopeStep implements DocumentStep {
     const id = childId(artifact.id, 'enveloped', 0);
     let controlRef: string | undefined;
     if (envelope.numbered !== undefined) {
-      const { standard, partnerId, levels } = envelope.numbered;
+      const { standard, partnerId, levels, limits } = envelope.numbered;
       const { tracking } = stage.adapters;
-      const numbers = await allocateNumbers(tracking, tenantId, standard, partnerId, id, levels);
+      const numbers = await allocateNumbers(
+        tracking,
+        tenantId,
+        standard,
+        partnerId,
+        id,
+        levels,
+        limits,
+      );
       written = envelope.write(numbers);
       controlRef = numbers[STANDARD_LEVELS[standard][0]];
       if (standard === 'x12' && (levels ?? STANDARD_LEVELS.x12).includes('gs')) {
@@ -243,7 +255,7 @@ class EnvelopeStep implements DocumentStep {
       throw new SpurError('PARTNER_UNKNOWN', 'An EDI document needs a receiving partner');
     }
     const settings = envelopeSettings(stage.config, leg, editype, toPartnerId);
-    const numbered = { standard: editype, partnerId: toPartnerId };
+    const numbered = { standard: editype, partnerId: toPartnerId, limits: controlLimits(settings) };
     // SPEC-Q-274: point 6. The time the inbound file arrived, so a re-run gives the same bytes.
     const at = new Date(file.createdAt);
     if (settings.editype === 'x12') {

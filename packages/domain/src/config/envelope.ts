@@ -9,7 +9,47 @@ const isaText = (max: number) => z.string().min(1).max(max);
 /** X12 versions supported in v1 (REQ-ENV-001). */
 export const X12_VERSIONS = ['00401', '00501'] as const;
 
-/** REQ-ENV-001. ISA15 comes from the artifact's test flag and GS01 from the transaction set, so neither is stored. */
+/** GS01 derived from the transaction set (REQ-ENV-001). A profile cannot change these (Q-335). */
+export const X12_FUNCTIONAL_IDS: Readonly<Record<string, string>> = Object.freeze({
+  '850': 'PO',
+  '810': 'IN',
+  '856': 'SH',
+  '997': 'FA',
+  '999': 'FA',
+});
+
+/** The highest number ISA13, GS06 and ST02 hold (REQ-ENV-003). */
+export const X12_CONTROL_NUMBER_MAX = 999_999_999;
+/** The highest number UNB 0020 and UNH 0062 hold (REQ-ENV-003). */
+export const EDIFACT_CONTROL_NUMBER_MAX = 99_999_999_999_999;
+
+const limit = (max: number) => z.number().int().min(1).max(max).optional();
+
+/**
+ * GS01 for a transaction set the engine derives none for (REQ-ENV-001, Q-274 point 3). SPEC-Q-335:
+ * the derived ids cannot be changed, so their keys are refused.
+ */
+const functionalIds = z
+  .record(
+    z.string().regex(/^[0-9]{3}$/, 'A transaction set id of three digits'),
+    z.string().regex(/^[A-Z]{2}$/, 'Two upper-case letters'),
+  )
+  .superRefine((ids, ctx) => {
+    for (const set of Object.keys(ids)) {
+      if (Object.hasOwn(X12_FUNCTIONAL_IDS, set)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [set],
+          message: `The functional id of transaction set ${set} is derived and cannot be set`,
+        });
+      }
+    }
+  });
+
+/**
+ * REQ-ENV-001. ISA15 comes from the artifact's test flag, so it is not stored. GS01 is derived from
+ * the transaction set; only sets without a derived id take theirs from `functionalIds`.
+ */
 const x12Fields = {
   editype: z.literal('x12'),
   /** ISA01 */
@@ -42,6 +82,19 @@ const x12Fields = {
   applicationReceiverCode: isaText(15),
   /** GS08, for example 005010 or 004010 */
   gsVersion: isaText(12),
+  /**
+   * Wrap-around limit per level (REQ-ENV-003, Q-274 point 2): the number after the limit is 1. Unset
+   * means the highest number the element holds.
+   */
+  controlNumberLimits: z
+    .strictObject({
+      isa: limit(X12_CONTROL_NUMBER_MAX),
+      gs: limit(X12_CONTROL_NUMBER_MAX),
+      st: limit(X12_CONTROL_NUMBER_MAX),
+    })
+    .optional(),
+  /** GS01 by transaction set, for sets other than 850, 810, 856, 997 and 999. */
+  functionalIds: functionalIds.optional(),
 };
 
 const edifactParty = z.strictObject({
@@ -105,6 +158,16 @@ const edifactFields = {
       decimal: z.enum(['.', ',']),
       release: char,
       segment: char,
+    })
+    .optional(),
+  /**
+   * Wrap-around limit per level (REQ-ENV-003, Q-274 point 2): the number after the limit is 1. Unset
+   * means the highest number the element holds.
+   */
+  controlNumberLimits: z
+    .strictObject({
+      unb: limit(EDIFACT_CONTROL_NUMBER_MAX),
+      unh: limit(EDIFACT_CONTROL_NUMBER_MAX),
     })
     .optional(),
 };

@@ -242,6 +242,77 @@ describe('X12', () => {
     expect(controlNumber('st', 1_000_000_001n)).toBe('0002');
     expect(controlNumber('unb', 100_000_000_000_000n)).toBe('1');
   });
+
+  it('REQ-ENV-003 Q-274 Q-335 a profile limit wraps its level only, with the same width', () => {
+    const limits = { isa: 99_999, st: 9_999 };
+    expect(controlNumber('isa', 99_999n, limits)).toBe('000099999');
+    expect(controlNumber('isa', 100_000n, limits)).toBe('000000001');
+    expect(controlNumber('st', 10_000n, limits)).toBe('0001');
+    expect(controlNumber('st', 29_997n, limits)).toBe('9999');
+    expect(controlNumber('gs', 100_000n, limits)).toBe('100000');
+    expect(controlNumber('unh', 3n, { unh: 2 })).toBe('1');
+  });
+
+  const x12Profiles = (over: Partial<typeof X12_SETTINGS>) => ({
+    envelopeProfiles: [profile('p-x12', { ...X12_SETTINGS, ...over })],
+  });
+
+  it('REQ-ENV-003 REQ-CNT-001 Q-274 AC4 ST02 wraps at the profile limit and the counter goes on', async () => {
+    const world = await outboundWorld(
+      [x12Order()],
+      x12Profiles({ controlNumberLimits: { st: 9999 } }),
+    );
+    const { tracking } = world.adapters;
+    await tracking.resetCounter(TENANT, `ctl:x12:st:${BUYER}`, 9998n);
+    const segment = (text: string | undefined, tag: string) =>
+      text
+        ?.split('~')
+        .map((s) => s.split('*'))
+        .find((s) => s[0] === tag);
+    const first = (await send(world, ordersFile(false, '1'))).contents[0];
+    expect(segment(first, 'ST')?.[2]).toBe('9999');
+    expect(segment(first, 'SE')?.[2]).toBe('9999');
+    const second = (await send(world, ordersFile(false, '2'))).contents[0];
+    expect(segment(second, 'ST')?.[2]).toBe('0001');
+    expect(segment(second, 'SE')?.[2]).toBe('0001');
+    expect(await counter(world, `ctl:x12:st:${BUYER}`)).toBe(10000n);
+    expect(isa13(first)).toBe('000000001');
+    expect(isa13(second)).toBe('000000002');
+  });
+
+  it('REQ-ENV-001 Q-274 AC6 an 855 takes GS01 from the profile and parses back', async () => {
+    const world = await outboundWorld(
+      [x12Order('PO-1', '855'), x12Order('PO-2', '850')],
+      x12Profiles({ functionalIds: { '855': 'PR', '860': 'PC' } }),
+    );
+    const { documents, contents } = await send(world);
+    expect(documents.map((d) => d.status)).toEqual(['ok', 'ok']);
+    const bySet = new Map(contents.map((text) => [text.split('~')[2]?.split('*')[1], text]));
+    const gs01 = (set: string) => bySet.get(set)?.split('~')[1]?.split('*')[1];
+    expect(gs01('855')).toBe('PR');
+    expect(gs01('850')).toBe('PO');
+    const demo855 = { ...DEMO_850, syntax: { ...DEMO_850.syntax, transactionSetId: '855' } };
+    const parsed = tokenizeX12(Buffer.from(bySet.get('855') ?? ''), demo855);
+    expect([...parsed.records].map((r) => r.id)).toEqual(['ST', 'ZHD', 'ZTT', 'SE']);
+    expect(parsed.issues).toEqual([]);
+  });
+
+  it('REQ-ENV-001 Q-274 AC6 without the entry an 855 is still CONFIG_INVALID', async () => {
+    const world = await outboundWorld(
+      [x12Order('PO-1', '855')],
+      x12Profiles({ functionalIds: { '860': 'PC' } }),
+    );
+    const { documents } = await send(world);
+    expect(documents[0]).toMatchObject({
+      status: 'error',
+      error: {
+        code: 'CONFIG_INVALID',
+        message: 'No functional id (GS01) is known for the transaction set',
+        details: { transactionSet: '855' },
+      },
+    });
+    expect(await counter(world, `ctl:x12:isa:${BUYER}`)).toBeNull();
+  });
 });
 
 describe('EDIFACT', () => {
@@ -397,6 +468,26 @@ describe('re-runs and concurrency', () => {
       expect(new Set(jobs.map((j) => j.artifactId))).toEqual(new Set([files[0]?.id]));
     },
   );
+
+  it('REQ-ENV-003 REQ-ENG-004 Q-274 AC8 with a limit a re-run after a crash writes the same bytes', async () => {
+    const world = await outboundWorld([x12Order()], {
+      envelopeProfiles: [profile('p-x12', { ...X12_SETTINGS, controlNumberLimits: { st: 9999 } })],
+    });
+    await world.adapters.tracking.resetCounter(TENANT, `ctl:x12:st:${BUYER}`, 9999n);
+    const { id } = await receive(world, ordersFile());
+    const { deps } = crashAfter(world, 'tracking.writeChildGroups', 1);
+    await processJob(world, id, deps);
+    const before = (await readOutbound(world, id)).contents;
+    expect(before).toHaveLength(1);
+    world.adapters.clock.advanceSeconds(LEASE_SECONDS + 1);
+    expect(await sweepExpiredLeases(world)).toEqual([id]);
+    expect(await processJob(world, id)).toEqual([]);
+    const { documents, contents } = await readOutbound(world, id);
+    expect(documents).toMatchObject([{ status: 'ok' }]);
+    expect(contents).toEqual(before);
+    expect(contents[0]?.split('~')[2]).toBe('ST*850*0001');
+    expect(await counter(world, `ctl:x12:st:${BUYER}`)).toBe(10000n);
+  });
 
   it('REQ-CNT-001 REQ-ENV-003 AC7 100 concurrent steps get 100 distinct ISA13 without gaps', async () => {
     const world = await outboundWorld([x12Order()]);

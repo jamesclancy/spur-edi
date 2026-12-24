@@ -197,11 +197,15 @@ export function fromFormValue(raw: JsonSchema, form: unknown): unknown {
     case 'object': {
       if (!isRecord(form)) return undefined;
       const out: Record<string, unknown> = {};
+      const req = new Set(s.required ?? []);
       for (const [key, child] of Object.entries(s.properties ?? {})) {
         // A fixed `const` property renders no field, so the form (which unregisters fields it
         // does not render) drops it; an object always carries it, such as an envelope's editype.
         const fixed = kindOf(child) === 'const';
         const v = fixed ? unwrap(child).const : fromFormValue(child, form[key]);
+        // SPEC-Q-345: an optional record without rows is left out, not sent as `{}`. In an
+        // envelope profile layer `{}` would replace the inherited `functionalIds` (Q-335 point 4).
+        if (!req.has(key) && kindOf(unwrap(child)) === 'record' && isEmptyRecord(v)) continue;
         if (v !== undefined) out[key] = v;
       }
       return out;
@@ -293,4 +297,8 @@ export function secretFieldsSchema(
     ),
     required: fields.filter((f) => f.required).map((f) => f.name),
   };
+}
+
+function isEmptyRecord(value: unknown): boolean {
+  return isRecord(value) && Object.keys(value).length === 0;
 }

@@ -291,3 +291,106 @@ describe('EDIFACT optional envelope elements', () => {
     expect(completeEnvelopeSettingsSchema.safeParse(resolved).success).toBe(true);
   });
 });
+
+describe('wrap-around limits and functional ids (Q-274 points 2 and 3)', () => {
+  const layer = (settings: object) => envelopeProfileSettingsSchema.safeParse(settings).success;
+  const complete = (settings: object) => completeEnvelopeSettingsSchema.safeParse(settings).success;
+
+  it('REQ-ENV-003 Q-274 AC1 controlNumberLimits parse as a layer and as complete settings', () => {
+    const x12 = { ...X12, controlNumberLimits: { isa: 99999, st: 9999 } };
+    const edifact = { ...EDIFACT, controlNumberLimits: { unh: 999999 } };
+    expect(completeEnvelopeSettingsSchema.parse(x12)).toEqual(x12);
+    expect(completeEnvelopeSettingsSchema.parse(edifact)).toEqual(edifact);
+    expect(x12EnvelopeSettingsSchema.parse(x12)).toEqual(x12);
+    expect(edifactEnvelopeSettingsSchema.parse(edifact)).toEqual(edifact);
+    expect(layer({ editype: 'x12', controlNumberLimits: { isa: 99999, st: 9999 } })).toBe(true);
+    expect(layer({ editype: 'edifact', controlNumberLimits: { unh: 999999 } })).toBe(true);
+    expect(complete({ ...X12, controlNumberLimits: { isa: 999_999_999, gs: 1 } })).toBe(true);
+    expect(complete({ ...EDIFACT, controlNumberLimits: { unb: 99_999_999_999_999 } })).toBe(true);
+  });
+
+  it.each([
+    ['x12', 'isa', 0],
+    ['x12', 'gs', -5],
+    ['x12', 'st', 99.5],
+    ['x12', 'st', 1_000_000_000],
+    ['x12', 'isa', '9999'],
+    ['edifact', 'unb', 0],
+    ['edifact', 'unh', 1.5],
+    ['edifact', 'unh', 100_000_000_000_000],
+  ] as const)('REQ-ENV-003 Q-274 AC1 a %s %s limit of %j is refused', (editype, level, value) => {
+    const base = editype === 'x12' ? X12 : EDIFACT;
+    expect(complete({ ...base, controlNumberLimits: { [level]: value } })).toBe(false);
+    expect(layer({ editype, controlNumberLimits: { [level]: value } })).toBe(false);
+  });
+
+  it('REQ-ENV-003 Q-274 AC1 an unknown level or one of the other standard is refused', () => {
+    expect(complete({ ...X12, controlNumberLimits: { isa: 5, ge: 5 } })).toBe(false);
+    expect(complete({ ...X12, controlNumberLimits: { unh: 5 } })).toBe(false);
+    expect(layer({ editype: 'x12', controlNumberLimits: { unb: 5 } })).toBe(false);
+    expect(complete({ ...EDIFACT, controlNumberLimits: { st: 5 } })).toBe(false);
+    expect(layer({ editype: 'edifact', controlNumberLimits: { isa: 5 } })).toBe(false);
+  });
+
+  it('REQ-ENV-001 Q-274 Q-335 AC2 functionalIds for other transaction sets parse', () => {
+    const x12 = { ...X12, functionalIds: { '855': 'PR', '860': 'PC' } };
+    expect(completeEnvelopeSettingsSchema.parse(x12)).toEqual(x12);
+    expect(layer({ editype: 'x12', functionalIds: { '855': 'PR', '860': 'PC' } })).toBe(true);
+  });
+
+  it.each([
+    [{ '85': 'PR' }],
+    [{ '8555': 'PR' }],
+    [{ ABC: 'PR' }],
+    [{ '855': 'pr' }],
+    [{ '855': 'P' }],
+    [{ '855': 'PRX' }],
+    [{ '855': 'P1' }],
+    [{ '850': 'PO' }],
+    [{ '810': 'XX' }],
+    [{ '856': 'SH' }],
+    [{ '997': 'FA' }],
+    [{ '855': 'PR', '999': 'FA' }],
+  ])('REQ-ENV-001 Q-274 Q-335 AC2 functionalIds %j is refused', (ids) => {
+    expect(complete({ ...X12, functionalIds: ids })).toBe(false);
+    expect(layer({ editype: 'x12', functionalIds: ids })).toBe(false);
+  });
+
+  it('REQ-ENV-001 Q-335 AC2 a derived key names its transaction set in the issue', () => {
+    const parsed = completeEnvelopeSettingsSchema.safeParse({
+      ...X12,
+      functionalIds: { '850': 'PO' },
+    });
+    expect(parsed.error?.issues).toMatchObject([{ path: ['functionalIds', '850'] }]);
+  });
+
+  it('REQ-ENV-001 Q-274 AC2 an EDIFACT profile with functionalIds is refused', () => {
+    expect(complete({ ...EDIFACT, functionalIds: { '855': 'PR' } })).toBe(false);
+    expect(layer({ editype: 'edifact', functionalIds: { '855': 'PR' } })).toBe(false);
+  });
+
+  it('REQ-ENV-005 Q-335 AC3 a higher layer replaces controlNumberLimits and functionalIds whole', () => {
+    const resolved = resolveEnvelopeSettings(
+      null,
+      {
+        ...X12,
+        controlNumberLimits: { isa: 99999, st: 9999 },
+        functionalIds: { '855': 'PR', '860': 'PC' },
+      },
+      { editype: 'x12', controlNumberLimits: { gs: 500 }, functionalIds: { '861': 'RC' } },
+    );
+    expect(resolved).toEqual({
+      ...X12,
+      controlNumberLimits: { gs: 500 },
+      functionalIds: { '861': 'RC' },
+    });
+    expect(complete(resolved)).toBe(true);
+    const edifact = resolveEnvelopeSettings(
+      { ...EDIFACT, controlNumberLimits: { unb: 10, unh: 20 } },
+      null,
+      { editype: 'edifact', controlNumberLimits: { unh: 30 } },
+    );
+    expect(edifact).toMatchObject({ controlNumberLimits: { unh: 30 } });
+    expect(edifact).not.toHaveProperty('controlNumberLimits.unb');
+  });
+});
