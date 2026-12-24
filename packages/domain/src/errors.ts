@@ -67,7 +67,7 @@ export const ERROR_CATALOGUE = {
   MAPPING_LIMIT: {
     severity: 'error',
     retryable: false,
-    help: 'The mapping script went past a per-document limit (output documents, chain depth or state writes). The message names the limit.',
+    help: 'The mapping script went past a per-document limit (output documents, chain depth, state writes or side-effect items). The message names the limit.',
   },
   MAPPING_FAILED: {
     severity: 'error',
