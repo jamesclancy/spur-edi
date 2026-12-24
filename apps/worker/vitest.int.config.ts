@@ -6,7 +6,11 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['test/int/**/*.int.test.ts'],
-    globalSetup: ['../../packages/adapters-aws/test/global-setup.ts'],
+    globalSetup: [
+      '../../packages/adapters-aws/test/global-setup.ts',
+      // PostgreSQL for the dev seed test (test/int/dev-seed.int.test.ts).
+      '../../packages/db/test/global-setup.ts',
+    ],
     testTimeout: 120_000,
     hookTimeout: 300_000,
   },
