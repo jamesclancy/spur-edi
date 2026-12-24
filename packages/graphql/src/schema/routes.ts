@@ -224,7 +224,7 @@ const DryRunResult = builder.objectRef<DryRunResultShape>('DryRunResult').implem
 });
 
 /**
- * SPEC-Q-294: `DryRunResult` has no `errors` field, so a user error of `dryRunRoute` is a
+ * SPEC-Q-298: `DryRunResult` has no `errors` field, so a user error of `dryRunRoute` is a
  * BAD_USER_INPUT GraphQL error whose extensions carry the `UserError` fields (`field`, `reason`).
  */
 function userInputError({ field, code, message }: UserErrorShape): GraphQLError {
