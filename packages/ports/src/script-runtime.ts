@@ -54,6 +54,22 @@ export interface ScriptContextData {
   };
 }
 
+/** The three kinds of hook script (REQ-SCR-012, CR-030). Must equal `HookKind` in `@spur/mapping-sdk`. */
+export type HookKind = 'outboundFilename' | 'routeFilter' | 'envelopeOverride';
+
+/** What a filename hook sees about the outbound file: the SDK's `HookFileInfo` as plain data (CR-030). */
+export interface HookFileInfoData {
+  editype: Editype;
+  messageType: string;
+  artifactId: string;
+  controlRef?: string;
+  businessRef?: string;
+  /** From `ctx.emit(doc, { filenameHint })`. */
+  filenameHint?: string;
+  /** The channel template's rendered name, when the channel has one. */
+  templateName?: string;
+}
+
 export interface ScriptInput {
   /** The input document artifact; counter allocations are keyed by it (REQ-SCR-007). */
   artifactId: string;
@@ -63,6 +79,13 @@ export interface ScriptInput {
   chainDepth: number;
   /** Seed for the replaced `Math.random` (REQ-SCR-004, REQ-SCR-009). */
   randomSeed: string;
+  /**
+   * Present when `bundle.kind === 'hook'` (CR-030). `document` carries the document for
+   * `routeFilter` and `envelopeOverride`; `file` describes the outbound file for
+   * `outboundFilename`. A hook bundle's default export must be a `defineHook` result whose `kind`
+   * matches `hook.kind`; otherwise the outcome is `MAPPING_ERROR`.
+   */
+  hook?: { kind: HookKind; file?: HookFileInfoData };
 }
 
 /**
@@ -135,6 +158,12 @@ export interface ScriptResult {
   emitted: ScriptOutputDocument[];
   chained: ScriptChainedDocument[];
   businessRef?: string;
+  /**
+   * The hook's return value, for a hook bundle (CR-030): a filename, a predicate or envelope
+   * field overrides. The runtime validates it against `input.hook.kind`; an invalid value is
+   * `MAPPING_ERROR` with the hook's source location.
+   */
+  hookValue?: string | boolean | Record<string, string>;
   logs: ScriptLogEntry[];
   /** Buffered; the caller commits them with TrackingStore.commitSideEffects, or drops them. */
   sideEffects: SideEffects;
