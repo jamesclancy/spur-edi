@@ -700,3 +700,50 @@ ctx.skip('still running');`;
     expect(closed).toBe(1);
   });
 });
+
+describe('WP-202b side-effect items in the test bench', () => {
+  // 101 state keys: one more side-effect item than one document can commit (Q-271).
+  const mapping = {
+    source: mappingSource(
+      "for (let i = 0; i < 101; i++) ctx.state.set('ns', 'k' + i, i);\nreturn ctx.newDoc();",
+    ),
+    from: ORDERS,
+    to: ACME,
+  };
+
+  it('REQ-SCR-011 Q-271 AC4 a case whose mapping makes 101 items reports error MAPPING_LIMIT', async () => {
+    // SPEC-Q-310: a case cannot expect an error outcome (Q-227 `expect` holds ok, skip or fail),
+    // so whatever the case expects, it fails with the error, as Q-238 AC6 has it for fail.
+    const report = await run({
+      mapping,
+      cases: [
+        testCase('expects-ok'),
+        testCase('expects-fail', { ctxFixture: { expect: { outcome: 'fail' } } }),
+      ],
+    });
+    expect(report).toMatchObject({ passed: 0, failed: 2 });
+    for (const id of ['expects-ok', 'expects-fail']) {
+      expect(byId(report, id)).toMatchObject({
+        passed: false,
+        diff: null,
+        output: null,
+        error: {
+          code: 'MAPPING_LIMIT',
+          message:
+            "The mapping's counters and state writes need more than 100 items; one document can commit 100",
+          file: 'mapping.ts',
+          line: 7,
+        },
+      });
+    }
+  });
+
+  it('REQ-SCR-011 Q-271 AC4 the same mapping at 100 items passes its ok case', async () => {
+    const report = await run({
+      mapping: { ...mapping, source: mapping.source.replace('i < 101', 'i < 100') },
+      cases: [testCase('a')],
+    });
+    expect(byId(report, 'a')).toMatchObject({ error: null });
+    expect(byId(report, 'a').diff).not.toMatch(/outcome/);
+  });
+});

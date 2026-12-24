@@ -154,6 +154,20 @@ export const memoryOutcome = (kind: 'memory' | 'stack', limit: number): ErrorOut
  * An uncaught script error: `FIELD_MISSING` or `MAPPING_LIMIT` when the SDK raised them, otherwise
  * `MAPPING_ERROR`, located through the source map (REQ-SCR-008).
  */
+/** Where in the TypeScript source an error was thrown, when its stack and the map tell. */
+export function thrownLocation(
+  thrown: ThrownError,
+  sourceMap: string | undefined,
+): ErrorOutcome['location'] {
+  if (thrown.stack === undefined || sourceMap === undefined) return undefined;
+  try {
+    return topSourceLocation(sourceMap, thrown.stack) ?? undefined;
+  } catch {
+    // An unreadable source map loses the location, not the outcome.
+    return undefined;
+  }
+}
+
 export function thrownOutcome(
   thrown: ThrownError,
   sourceMap: string | undefined,
@@ -172,14 +186,7 @@ export function thrownOutcome(
     0,
     MAX_MESSAGE,
   );
-  let location: ErrorOutcome['location'];
-  if (thrown.stack !== undefined && sourceMap !== undefined) {
-    try {
-      location = topSourceLocation(sourceMap, thrown.stack) ?? undefined;
-    } catch {
-      // An unreadable source map loses the location, not the outcome.
-    }
-  }
+  const location = thrownLocation(thrown, sourceMap);
   return location === undefined
     ? { kind: 'error', code, message }
     : { kind: 'error', code, message, location };

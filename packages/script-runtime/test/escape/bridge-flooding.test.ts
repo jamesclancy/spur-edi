@@ -32,9 +32,10 @@ describeEscapeCategory('bridge flooding', [
     source: mapping(`    for (;;) ctx.state.get('ns', 'k');`),
   },
   {
-    name: 'a tight loop on counters.next',
-    expect: 'MAPPING_TIMEOUT',
-    source: mapping(`    for (;;) ctx.counters.next('seq');`),
+    name: 'a tight loop on counters.next stops at the side-effect items, caught or not',
+    expect: 'MAPPING_LIMIT',
+    source: mapping(`    for (;;) { try { ctx.counters.next('seq'); } catch { /* swallowed */ } }`),
+    verify: expectMessage(/more than 100 items/),
   },
   {
     name: 'a tight loop on log keeps at most the capped entries',
