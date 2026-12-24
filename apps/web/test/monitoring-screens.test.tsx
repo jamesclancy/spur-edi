@@ -316,7 +316,10 @@ describe('Dashboard', () => {
             errors: 1,
           },
         ],
-        errorsByCode: [{ key: 'PARSE_SYNTAX', count: 2 }],
+        errorsByCode: [
+          { key: 'PARSE_SYNTAX', count: 2 },
+          { key: 'ACK_REJECTED', count: 1 },
+        ],
       },
       channels: [
         {
@@ -340,6 +343,10 @@ describe('Dashboard', () => {
     expect(screen.getByRole('link', { name: 'PARSE_SYNTAX: 2' }).getAttribute('href')).toContain(
       'code=PARSE_SYNTAX',
     );
+    const rejected = screen.getByRole('link', { name: 'ACK_REJECTED: 1' }).getAttribute('href');
+    expect(rejected).toContain('/t/acme/errors?');
+    expect(rejected).toContain('rejected.code=ACK_REJECTED');
+    expect(new URLSearchParams(rejected?.split('?')[1]).has('code')).toBe(false);
     expect(screen.getByRole('link', { name: 'SFTP-IN' }).getAttribute('href')).toContain(
       'channelId=c1',
     );
