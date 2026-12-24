@@ -15,7 +15,7 @@ import type {
 } from '@spur/ports';
 import { z } from 'zod';
 import type { Item } from '../item-table.ts';
-import { keys } from '../keys.ts';
+import { indexKeys, keys } from '../keys.ts';
 import {
   bigintSchema,
   blobRefSchema,
@@ -83,6 +83,8 @@ const runItemSchema = newRunSchema.extend({
 export function encodeRun(run: Run, retention: Retention): Item {
   return compact({
     ...keys.run(run.tenantId, run.id),
+    // GSI4 run list (CR-033); completeRun rewrites the item, so the index follows status.
+    ...indexKeys.gsi4(run.tenantId, run.startedAt, run.id),
     type: 'run',
     tenantId: run.tenantId,
     id: run.id,

@@ -1,4 +1,4 @@
-import { DIRECTIONS, ERROR_CODES, STATUSES } from '@spur/domain';
+import { ARTIFACT_KINDS, DIRECTIONS, ERROR_CODES, STATUSES } from '@spur/domain';
 import type { ArtifactFilter, PageRequest, StatsSpec } from '@spur/ports';
 import { decodeCursor } from './cursor.ts';
 import {
@@ -46,6 +46,24 @@ function createdAtRange(from: string, to: string): Clause {
   return { range: { createdAt: { gte: from, lt: to } } };
 }
 
+/** Matches chunk files (Q-259): inbound files with a parent (CR-033). */
+const CHUNK_FILE: Clause = {
+  bool: {
+    filter: [
+      { term: { kind: 'file' } },
+      { term: { direction: 'in' } },
+      { exists: { field: 'parentIds' } },
+    ],
+  },
+};
+const NOT_CHUNK_FILE: Clause = { bool: { must_not: [CHUNK_FILE] } };
+
+/**
+ * Partner terms read per direction for `topPartners`; the breakdown is exact while a tenant has
+ * at most this many partners per direction in the window (CR-033).
+ */
+export const PARTNER_TERMS_SIZE = 1000;
+
 function refClause(field: 'businessRef' | 'controlRef', match: RefMatch): Clause {
   // Values are lower-cased already; the keyword field has a lowercase normalizer.
   return match.prefix
@@ -78,6 +96,7 @@ function filterClauses(f: NormalizedFilter): Clause[] {
   }
   if (f.test !== undefined) clauses.push({ term: { test: f.test } });
   if (f.ackState !== undefined) clauses.push({ terms: { ackState: f.ackState } });
+  if (!f.includeChunks) clauses.push(NOT_CHUNK_FILE);
   clauses.push(createdAtRange(f.from, f.to));
   return clauses;
 }
@@ -102,17 +121,38 @@ export function buildQuery(
   return tenantScoped(tenantId, filterClauses(f), rest);
 }
 
+function partnerTerms(direction: 'in' | 'out', field: 'fromPartnerId' | 'toPartnerId'): Clause {
+  return {
+    filter: { bool: { filter: [{ term: { direction } }, NOT_CHUNK_FILE] } },
+    aggs: {
+      partners: {
+        terms: { field, size: PARTNER_TERMS_SIZE },
+        aggs: { errors: { filter: { term: { status: 'error' } } } },
+      },
+    },
+  };
+}
+
 /**
  * Search request for `SearchIndex.aggregate`: a UTC date histogram on `createdAt` with counts
- * by status and direction per bucket, and counts by error code over the window (CR-001).
- * Empty buckets are left out.
+ * by status and direction per bucket, and counts by error code over the window (CR-001). Each
+ * bucket also counts kind by direction without chunk files, sent outbound files and overdue
+ * acknowledgements; `topPartners` adds per-partner counts (CR-033). Empty buckets are left out.
  */
 export function buildStats(tenantId: string, spec: StatsSpec): SearchRequest {
   const s = normalizeStatsSpec(spec);
+  const partners =
+    s.topPartners === undefined
+      ? {}
+      : {
+          partnersIn: partnerTerms('in', 'fromPartnerId'),
+          partnersOut: partnerTerms('out', 'toPartnerId'),
+        };
   return tenantScoped(tenantId, [createdAtRange(s.from, s.to)], {
     size: 0,
     track_total_hits: false,
     aggs: {
+      ...partners,
       buckets: {
         date_histogram: {
           field: 'createdAt',
@@ -123,6 +163,27 @@ export function buildStats(tenantId: string, spec: StatsSpec): SearchRequest {
         aggs: {
           byStatus: { terms: { field: 'status', size: STATUSES.length } },
           byDirection: { terms: { field: 'direction', size: DIRECTIONS.length } },
+          byKind: {
+            filter: NOT_CHUNK_FILE,
+            aggs: {
+              kinds: {
+                terms: { field: 'kind', size: ARTIFACT_KINDS.length },
+                aggs: { directions: { terms: { field: 'direction', size: DIRECTIONS.length } } },
+              },
+            },
+          },
+          filesSent: {
+            filter: {
+              bool: {
+                filter: [
+                  { term: { kind: 'file' } },
+                  { term: { direction: 'out' } },
+                  { term: { stage: 'sent' } },
+                ],
+              },
+            },
+          },
+          ackOverdue: { filter: { term: { ackState: 'overdue' } } },
         },
       },
       errorsByCode: { terms: { field: 'error.code', size: ERROR_CODES.length } },

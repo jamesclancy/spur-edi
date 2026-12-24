@@ -19,6 +19,7 @@ import type {
   Clock,
   ConfigSnapshots,
   ScriptRuntime,
+  SearchIndex,
   SecretStore,
   TrackingStore,
 } from '@spur/ports';
@@ -31,6 +32,7 @@ import { configPublisher } from './config-shared.ts';
 import { trackingCountersSource } from './counters.ts';
 import { databaseGrammarsSource } from './grammars.ts';
 import { databaseMappingsSource, databaseMappingTestsSource } from './mappings.ts';
+import { searchStatsSource, trackingRunsSource } from './monitoring.ts';
 import { databasePartnersSource } from './partners.ts';
 import { databaseRoutesSource } from './routes.ts';
 import { databaseRulesSource } from './rules.ts';
@@ -38,15 +40,15 @@ import { databaseRulesSource } from './rules.ts';
 /**
  * The areas that read and write the real stores, per request principal (WP-505: members, keys,
  * audit and counters; WP-522: config bundles; WP-503: grammars, mappings and code lists;
- * WP-502: partners and channels; WP-502b: routes and translation rules). Areas left out stay on the mock world until their work package lands.
+ * WP-502: partners and channels; WP-502b: routes and translation rules; WP-504: artifacts, runs
+ * and statistics). Areas left out stay on the mock world until their work package lands.
  */
 export function realSources(deps: {
   db: Database;
-  tracking: Pick<
-    TrackingStore,
-    'listCounters' | 'getCounter' | 'resetCounter' | 'createRun' | 'addRunCounts' | 'completeRun'
-  >;
+  tracking: TrackingStore;
   blobs: Pick<BlobStore, 'put' | 'presignGet' | 'get'>;
+  /** Artifact lists and dashboard statistics (WP-504, REQ-API-011). */
+  search: Pick<SearchIndex, 'query' | 'aggregate'>;
   /** Config snapshots an applied import publishes to (WP-012). */
   snapshots: ConfigSnapshots;
   clock: Clock;
@@ -114,8 +116,10 @@ export function realSources(deps: {
     registry: deps.channelRegistry,
     secrets: deps.secrets,
     egressAddresses: deps.egressAddresses ?? [],
+    tracking: deps.tracking,
     ...(deps.logger ? { logger: deps.logger } : {}),
   };
+  const monitoring = { tracking: deps.tracking, search: deps.search, blobs: deps.blobs };
   return (principal) => ({
     partners: databasePartnersSource(partners, principal.tenantId),
     channels: databaseChannelsSource(channels, principal.tenantId),
@@ -123,6 +127,8 @@ export function realSources(deps: {
     rules: databaseRulesSource(rules, principal.tenantId),
     admin: databaseAdminSource(repos, principal.tenantId, deps.clock),
     counters: trackingCountersSource(deps.tracking, principal.tenantId),
+    runs: trackingRunsSource(monitoring, principal.tenantId),
+    stats: searchStatsSource(deps.search, principal.tenantId),
     bundles: databaseBundlesSource(bundles, principal.tenantId),
     grammars: databaseGrammarsSource(grammars, principal.tenantId),
     mappings: databaseMappingsSource(mappingsArea, principal),

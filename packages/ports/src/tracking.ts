@@ -179,6 +179,16 @@ export interface Run {
 }
 export type NewRun = Pick<Run, 'id' | 'trigger' | 'routeId' | 'open' | 'startedAt'>;
 
+/** `runs(filter)` of section 13; the tenant id is passed separately (CR-033). */
+export interface RunListFilter {
+  trigger?: RunTrigger[];
+  status?: Run['status'][];
+  routeId?: string;
+  /** ISO 8601 instants on `startedAt`, inclusive `from`, exclusive `to`. */
+  from?: string;
+  to?: string;
+}
+
 /** Run counter shard item, `T#<t>#R#<runId>` / `N#<00..15>` (REQ-TRK-003). */
 export type RunCounterShard = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15;
 export interface RunCounts {
@@ -343,6 +353,12 @@ export interface TrackingStore {
   // Runs
   createRun(tenantId: string, run: NewRun): Promise<Run>;
   getRun(tenantId: string, runId: string): Promise<Run | null>;
+  /**
+   * GSI4 (CR-033): the tenant's runs that match `filter`, newest `startedAt` first (ties broken by
+   * id, descending). A page holds at most `page.limit` runs and can hold fewer before the last
+   * page; `cursor` is absent only on the last page. Never returns another tenant's runs.
+   */
+  listRuns(tenantId: string, filter: RunListFilter, page?: KeyPageRequest): Promise<KeyPage<Run>>;
   /** Clears `open`. Idempotent; NOT_FOUND for an unknown run. The caller then checks for zero. */
   sealRun(tenantId: string, runId: string): Promise<void>;
   /** Only for runs that own no artifacts (config import). `pending` is not accepted. */

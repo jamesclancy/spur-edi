@@ -32,3 +32,32 @@ describeTrackingStore('DynamoDB adapter against DynamoDB Local', async () => {
     advanceSeconds: async (s) => clock.advanceSeconds(s),
   };
 });
+
+describe('CR-033 listRuns with a forged cursor on DynamoDB Local', () => {
+  // apps/api maps exactly these two rejections to BAD_USER_INPUT (WP-504 review); this pins them.
+  const store = () =>
+    createDynamoTrackingStore({ tableName, clientConfig, clock: new TestClock(new Date()) });
+  const tenant = randomUUID();
+  const cursorOf = (value: unknown) =>
+    Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
+
+  it('REQ-API-002 a cursor that is not a key of the index is a ValidationException', async () => {
+    const runs = store();
+    await runs.createRun(tenant, {
+      id: randomUUID(),
+      trigger: 'manual',
+      startedAt: new Date().toISOString(),
+    });
+    for (const forged of [{ PK: 'x', SK: 'y' }, { nope: 1 }]) {
+      await expect(
+        runs.listRuns(tenant, {}, { limit: 1, cursor: cursorOf(forged) }),
+      ).rejects.toMatchObject({ name: 'ValidationException' });
+    }
+  });
+
+  it('REQ-API-002 a cursor that is not a key object is CONFIG_INVALID', async () => {
+    await expect(
+      store().listRuns(tenant, {}, { limit: 1, cursor: 'not a cursor' }),
+    ).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
+  });
+});

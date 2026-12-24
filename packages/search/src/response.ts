@@ -1,5 +1,12 @@
 import { SpurError } from '@spur/domain';
-import type { ArtifactIndexDoc, Page, StatsBucket, StatsResult } from '@spur/ports';
+import type {
+  ArtifactIndexDoc,
+  KindDirection,
+  Page,
+  PartnerCount,
+  StatsBucket,
+  StatsResult,
+} from '@spur/ports';
 import { z } from 'zod';
 import { encodeCursor } from './cursor.ts';
 
@@ -21,6 +28,16 @@ const termsSchema = z.object({
   buckets: z.array(z.object({ key: z.string(), doc_count: z.number().int() })),
 });
 
+const countSchema = z.object({ doc_count: z.number().int() });
+
+const partnerTermsSchema = z.object({
+  partners: z.object({
+    buckets: z.array(
+      z.object({ key: z.string(), doc_count: z.number().int(), errors: countSchema }),
+    ),
+  }),
+});
+
 const statsResponseSchema = z.object({
   aggregations: z.object({
     buckets: z.object({
@@ -30,10 +47,19 @@ const statsResponseSchema = z.object({
           doc_count: z.number().int(),
           byStatus: termsSchema,
           byDirection: termsSchema,
+          byKind: z.object({
+            kinds: z.object({
+              buckets: z.array(z.object({ key: z.string(), directions: termsSchema })),
+            }),
+          }),
+          filesSent: countSchema,
+          ackOverdue: countSchema,
         }),
       ),
     }),
     errorsByCode: termsSchema,
+    partnersIn: partnerTermsSchema.optional(),
+    partnersOut: partnerTermsSchema.optional(),
   }),
 });
 
@@ -63,8 +89,47 @@ export function parseSearchResponse(body: unknown, first: number): Page<Artifact
   return page;
 }
 
-/** Turns a `buildStats` response into a `StatsResult`. */
-export function parseStatsResponse(body: unknown): StatsResult {
+function kindDirections(
+  kinds: { key: string; directions: z.infer<typeof termsSchema> }[],
+): Partial<Record<KindDirection, number>> {
+  const out: Partial<Record<KindDirection, number>> = {};
+  for (const k of kinds) {
+    for (const d of k.directions.buckets) out[`${k.key}:${d.key}` as KindDirection] = d.doc_count;
+  }
+  return out;
+}
+
+/** In + out descending, then partner id ascending; the first `top` (CR-033). */
+export function topPartnerCounts(counts: Iterable<PartnerCount>, top: number): PartnerCount[] {
+  return [...counts]
+    .sort(
+      (a, b) =>
+        b.in + b.out - (a.in + a.out) ||
+        (a.partnerId < b.partnerId ? -1 : a.partnerId > b.partnerId ? 1 : 0),
+    )
+    .slice(0, top);
+}
+
+function partnerCounts(
+  aggs: z.infer<typeof statsResponseSchema>['aggregations'],
+  top: number,
+): PartnerCount[] {
+  const byId = new Map<string, PartnerCount>();
+  const add = (side: 'in' | 'out', terms: z.infer<typeof partnerTermsSchema> | undefined) => {
+    for (const b of terms?.partners.buckets ?? []) {
+      const c = byId.get(b.key) ?? { partnerId: b.key, in: 0, out: 0, errors: 0 };
+      c[side] += b.doc_count;
+      c.errors += b.errors.doc_count;
+      byId.set(b.key, c);
+    }
+  };
+  add('in', aggs.partnersIn);
+  add('out', aggs.partnersOut);
+  return topPartnerCounts(byId.values(), top);
+}
+
+/** Turns a `buildStats` response into a `StatsResult`; `topPartners` as in the spec. */
+export function parseStatsResponse(body: unknown, topPartners?: number): StatsResult {
   const parsed = statsResponseSchema.safeParse(body);
   if (!parsed.success) throw unexpected('aggregation', parsed.error);
   const aggs = parsed.data.aggregations;
@@ -75,6 +140,11 @@ export function parseStatsResponse(body: unknown): StatsResult {
       byStatus: counts(b.byStatus),
       byDirection: counts(b.byDirection),
       total: b.doc_count,
+      byKindDirection: kindDirections(b.byKind.kinds.buckets),
+      filesSent: b.filesSent.doc_count,
+      ackOverdue: b.ackOverdue.doc_count,
     }));
-  return { buckets, errorsByCode: counts(aggs.errorsByCode) };
+  const result: StatsResult = { buckets, errorsByCode: counts(aggs.errorsByCode) };
+  if (topPartners !== undefined) result.byPartner = partnerCounts(aggs, topPartners);
+  return result;
 }
