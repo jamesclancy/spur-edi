@@ -77,10 +77,30 @@ pnpm load --channel folder --folder /tmp/spur-load --rate 50 --duration 60   # l
 
 The report names failures by persona, scenario and symptom only, never by payload content (section 17). Persona definitions are in `tools/partner-simulator/personas/`; sample documents for seed 1 are in `tools/partner-simulator/fixtures/`.
 
-- **AS2 stub**: `SPUR_AS2_STUB_DIR` (default `docker/as2-stub/`, git-ignored) is bind-mounted at `/data/as2-stub`; point the worker's `LocalAs2Transport` and stub inbox at the same folder.
+- **AS2 stub**: `SPUR_AS2_STUB_DIR` (default `docker/as2-stub/`, git-ignored) is bind-mounted at `/data/as2-stub`; the local worker reads the same variable (see "Channels the local worker serves").
 - **SFTP host keys**: `SPUR_SIM_SFTP_HOST_KEYS` (comma-separated SHA-256 fingerprints) pins the twin's host keys; compose sets the dev-only pins, unset means the same pins, and a value with no fingerprint stops the simulator at startup. It never connects unpinned.
 - **FlatFile Inc**: set `SPUR_SIM_HTTP_IN_URL` to its http-in channel on the host API, for example `http://host.docker.internal:4000/inbound/<tenant>/<channel>`, and its `http-out` channel to `http://127.0.0.1:4980/webhooks/flatfile`. Until it is set, FlatFile Inc reports `http-in unreachable`.
 - **Load generator** (`pnpm load --help`): N synthetic partners send files at a target rate, in `steady` or `burst` mode, through the folder, SFTP, http-in or S3 twin, deterministic per `--seed`. It reports files sent, achieved rate, errors and send-side p50, p95 and p99 latency (NFR-02, local only; staging load tests are WP-608). Its SFTP sessions pin the twin's host keys: `SPUR_LOAD_SFTP_HOST_KEYS` (comma-separated SHA-256 fingerprints) defaults to the dev-only keys in `docker/sftp/dev-only-host-keys/`, and a value with no fingerprint is refused.
+
+## Channels the local worker serves
+
+The local worker (`pnpm dev`, `pnpm dev:lite`, `spur run`) registers every channel type that has a local twin (section 11, WP-310b):
+
+| Type | In | Out | Local twin |
+| --- | --- | --- | --- |
+| `localdir` | folder watch, poll | yes | a folder on the host |
+| `sftp` | poll | yes | `sftp` |
+| `ftp`, `ftps` | poll | yes | `ftp` |
+| `imap`, `pop3` | poll | | `mailpit` |
+| `smtp` | | yes | `mailpit` |
+| `http-in` | served by the API | | |
+| `http-out` | | yes | any HTTP server, for example the partner simulator |
+| `as2` | stub inbox watch, poll | yes, with a synthetic MDN | the AS2 folder stub |
+| `s3` | inbox poll (`pnpm dev` only) | yes (`pnpm dev` only) | `s3` |
+
+`ses-in` has no twin and is not registered (Q-339). Pull channels are polled on their channel's cron schedule.
+
+The AS2 stub root is `SPUR_AS2_STUB_DIR`: absolute, or relative to the working directory (default `docker/as2-stub`). `pnpm dev` sets it to the checkout's `docker/as2-stub/`, and reads a relative value against `docker/`, as Compose does for the simulator's bind mount. The worker sends into `outbox/<connectorId>/` and records the synthetic MDN on the outbound file, and watches `inbox/<channelId>/` of each inbound `as2` channel. The worker does not create the root: when it is missing or not writable, the worker starts anyway, logs `worker.as2_stub_unavailable` once, and every `as2` send fails with `CONFIG_INVALID`.
 
 ## S3-compatible server (Q-012)
 

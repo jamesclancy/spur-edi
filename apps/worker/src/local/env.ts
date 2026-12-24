@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { SEED_IDS } from '@spur/db';
 import { SpurError } from '@spur/domain';
 import { z } from 'zod';
@@ -46,6 +47,15 @@ export const localWorkerEnvSchema = z.object({
   SPUR_WATCH_RESCAN_MS: ms(30_000),
   /** How often the `s3` inbox twin lists the inbox prefixes (local runtime only). */
   SPUR_S3_INBOX_POLL_MS: ms(2_000),
+  /**
+   * Root of the AS2 folder stub (WP-407), shared with the partner simulator: absolute, or relative
+   * to the working directory. `pnpm dev` sets it to the checkout's `docker/as2-stub`.
+   */
+  SPUR_AS2_STUB_DIR: z
+    .string()
+    .min(1)
+    .default('docker/as2-stub')
+    .transform((dir) => resolve(dir)),
   /**
    * Lowers the queued safety net's age limit for local runs and tests (CR-035 Decision 1), in
    * seconds; unset means `STALE_QUEUED_SECONDS`. The `aws` Lambda entry never reads it.
