@@ -1,0 +1,28 @@
+{
+  "code": "contrl_0013",
+  "name": "Service segment tag, coded",
+  "columns": ["meaning"],
+  "entries": {
+    "UNA": {
+      "meaning": "UNA Service string advice"
+    },
+    "UNB": {
+      "meaning": "UNB Interchange header segment"
+    },
+    "UNE": {
+      "meaning": "UNE Functional group trailer segment"
+    },
+    "UNG": {
+      "meaning": "UNG Functional group header segment"
+    },
+    "UNH": {
+      "meaning": "UNH Message header segment"
+    },
+    "UNT": {
+      "meaning": "UNT Message trailer segment"
+    },
+    "UNZ": {
+      "meaning": "UNZ Interchange trailer segment"
+    }
+  }
+}

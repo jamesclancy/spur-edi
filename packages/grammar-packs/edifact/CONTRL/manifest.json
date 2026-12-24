@@ -1,0 +1,41 @@
+{
+  "format": 1,
+  "release": "CONTRL_22",
+  "source": {
+    "label": "UN/EDIFACT Syntax and service report message (CONTRL), version 2 release 2",
+    "document": "TRADE/WP.4/R.1186",
+    "title": "Syntax and service report message (CONTRL)",
+    "date": "1996-01-08",
+    "transmittedBy": "Syntax Development Group (SDG), as status 0 for information",
+    "syntaxVersions": ["1", "2", "3"],
+    "note": "The page headers of the document read TRADE/WP.4/R.1183; its cover page reads TRADE/WP.4/R.1186. unece.org refuses automated clients, so the document was downloaded in a browser by the spec owner and is kept outside the repository (Q-276).",
+    "files": [
+      {
+        "name": "r1186.pdf",
+        "sha256": "ccbab44590a6bc797ce50f4417272ffe1aef0d3a629c7bc0ff99a9a261c3412d",
+        "required": true
+      }
+    ]
+  },
+  "messages": ["CONTRL_22"],
+  "codeLists": ["contrl_0013", "contrl_0083", "contrl_0085"],
+  "cut": [],
+  "files": [
+    {
+      "path": "CONTRL_22.json",
+      "sha256": "89da040e8b886b1620f38397d9feded35d022b66ecdceda7b8c26c719826b711"
+    },
+    {
+      "path": "codes/contrl_0013.json",
+      "sha256": "23fd288e7b22b731223fd8fdf53827c37bf8cccc0eeafdb9ee77ed97be09b6cd"
+    },
+    {
+      "path": "codes/contrl_0083.json",
+      "sha256": "33d2f0c4d8c0bbd460e905860503e522eec61b28e0de0676c62946dbce73d94b"
+    },
+    {
+      "path": "codes/contrl_0085.json",
+      "sha256": "4038e23217475b76e2a6f01027ab7265e0fb4d5b5b45b21fdb0af173d83b5046"
+    }
+  ]
+}

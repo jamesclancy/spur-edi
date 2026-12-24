@@ -1,0 +1,642 @@
+{
+  "grammar": 1,
+  "editype": "edifact",
+  "messageType": "CONTRL_22",
+  "version": 1,
+  "extends": null,
+  "title": "Syntax and service report message (UN/EDIFACT CONTRL, version 2 release 2)",
+  "description": "CONTRL is a message syntactically acknowledging or rejecting, with error indication, a received interchange, functional group or message.\n\nA CONTRL message can be used to: a) acknowledge or reject a received interchange, functional group or message and list any errors contained therein, or b) indicate only the receipt of an interchange.",
+  "notes": "From TRADE/WP.4/R.1186, Syntax and service report message (CONTRL), 8 January 1996: message type CONTRL, version 2, release 2, controlling agency UN. It can be used for version 1, 2 or 3 of the EDIFACT syntax (ISO 9735). See manifest.json for the document and its checksum. The codes of 0013, 0083 and 0085 are in the code lists of this pack; the fields do not reference them, so the engine can write a CONTRL for a tenant that has not loaded them.",
+  "syntax": {
+    "charset": "UNOC",
+    "separators": {
+      "segment": "'",
+      "element": "+",
+      "component": ":",
+      "repetition": "*",
+      "release": "?"
+    },
+    "decimalMark": ".",
+    "strictness": {
+      "unknownRecord": "error",
+      "length": "error",
+      "mandatory": "error",
+      "codes": "warn"
+    }
+  },
+  "envelope": {
+    "kind": "edifact",
+    "documentStart": "UNH",
+    "documentEnd": "UNT"
+  },
+  "structure": [
+    {
+      "record": "UNH",
+      "min": 1,
+      "max": 1,
+      "description": "A service segment starting and uniquely identifying a message. The message type code for Syntax and service report message is CONTRL.\n\nNote: Syntax and service report messages conforming to this document must contain the following data in segment UNH, composite S009:\n\nData element 0065 CONTRL 0052 2 0054 2 0051 UN"
+    },
+    {
+      "record": "UCI",
+      "min": 1,
+      "max": 1,
+      "description": "A segment identifying the interchange being responded to (the subject interchange). It also indicates interchange receipt, acknowledgement or rejection (action taken) of the UNA, UNB and UNZ segments, and identify any error related to these segments. Depending on the action code, it may also indicate the action taken on the functional groups and messages within that interchange.\n\nThe subject interchange is identified by copying its Interchange Sender, Interchange Recipient, and Interchange Control Reference data elements into the identical data elements in this segment. An erroneous or missing UNA, UNB or UNZ segment may be identified. If UNG or UNH are identified, the error relates to some functional group or message. If no segment is identified, the error relates the complete interchange, unless the error code identifies some other position."
+    },
+    {
+      "group": "SG1",
+      "title": "Segment group 1",
+      "description": "A group of segments sent in response to a message in the subject interchange identified in the UCI segment. This segment group is only used if the subject interchange does not contain functional groups.",
+      "min": 0,
+      "max": 999999,
+      "children": [
+        {
+          "record": "UCM",
+          "min": 1,
+          "max": 1,
+          "description": "A segment identifying a message in the subject interchange, indicating that message's acknowledgement or rejection (action taken), and identifying any error related to the UNH and UNT segments. The message is identified by copying its Message Identifier and Message Reference Number data elements into the identical data elements in this segment. An erroneous or missing UNH or UNT segment may be identified. If no segment is identified and segment group 2 is not present, the error relates to the complete message, unless the error code identifies some other position."
+        },
+        {
+          "group": "SG2",
+          "title": "Segment group 2",
+          "description": "A group of segments sent in response to a segment containing one or more errors, and which was part of the message identified by the UCM segment in segment group 1.",
+          "min": 0,
+          "max": 999,
+          "children": [
+            {
+              "record": "UCS",
+              "min": 1,
+              "max": 1,
+              "description": "A segment identifying a segment in the message, indicating that this segment contains an error, and identifying any error related to the complete segment."
+            },
+            {
+              "record": "UCD",
+              "min": 0,
+              "max": 99,
+              "description": "A segment identifying an erroneous simple, composite or component data element in the segment identified by the UCS segment in segment group 2, and identifying the nature of the error."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "group": "SG3",
+      "title": "Segment group 3",
+      "description": "A group of segments sent in response to a functional group in the subject interchange identified in the UCI segment. This segment group is only used if the subject interchange contains functional groups.",
+      "min": 0,
+      "max": 999999,
+      "children": [
+        {
+          "record": "UCF",
+          "min": 1,
+          "max": 1,
+          "description": "A segment identifying a functional group in the subject interchange. It also indicates acknowledgement or rejection (action taken) of the UNG and UNE segments, and identifies any error related to these segments. Depending on the action code, it may also indicate the action taken on the messages within that functional group.\n\nThe functional group is identified by copying its Application Sender's Identification, Application Recipient's identification, and Functional Group Reference Number data elements into the identical data elements in this segment. An erroneous or missing UNG or UNE segment may be identified. If UNH is identified, the error relates to some message. If no segment is identified, the error relates the complete functional group, unless the error code identifies some other position."
+        },
+        {
+          "group": "SG4",
+          "title": "Segment group 4",
+          "description": "A group of segments sent in response to a message in the functional group identified in segment group 3.",
+          "min": 0,
+          "max": 999999,
+          "children": [
+            {
+              "record": "UCM",
+              "min": 1,
+              "max": 1,
+              "description": "A segment identifying a message in the subject interchange, indicating that message's acknowledgement or rejection (action taken), and identifying any error related to the UNH and UNT segments. The message is identified by copying its Message Identifier and Message Reference Number data elements into the identical data elements in this segment. An erroneous or missing UNH or UNT segment may be identified. If no segment is identified and segment group 5 is not present, the error relates to the complete message, unless the error code identifies some other position."
+            },
+            {
+              "group": "SG5",
+              "title": "Segment group 5",
+              "description": "A group of segments sent in response to a segment containing one or more errors, and which was part of the message identified by the UCM segment in segment group 4.",
+              "min": 0,
+              "max": 999,
+              "children": [
+                {
+                  "record": "UCS",
+                  "min": 1,
+                  "max": 1,
+                  "description": "A segment identifying a segment in the message, indicating that this segment contains an error, and identifying any error related to the complete segment."
+                },
+                {
+                  "record": "UCD",
+                  "min": 0,
+                  "max": 99,
+                  "description": "A segment identifying an erroneous simple, composite or component data element in the segment identified by the UCS segment in segment group 5, and identifying the nature of the error."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "record": "UNT",
+      "min": 1,
+      "max": 1,
+      "description": "A service segment ending a message, giving the total number of segments in the message and the control reference number of the message."
+    }
+  ],
+  "records": {
+    "UNH": {
+      "title": "Message header",
+      "description": "To head, identify and specify a message.",
+      "fields": [
+        {
+          "id": "0062",
+          "title": "Message reference number",
+          "description": "Unique message reference assigned by the sender.",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        },
+        {
+          "id": "S009",
+          "title": "Message identifier",
+          "description": "Identification of the type, version etc. of the message being interchanged.",
+          "req": true,
+          "composite": [
+            {
+              "id": "0065",
+              "title": "Message type",
+              "description": "Code identifying a type of message and assigned by its controlling agency.",
+              "req": true,
+              "type": "AN",
+              "max": 6
+            },
+            {
+              "id": "0052",
+              "title": "Message version number",
+              "description": "Version number of a message type.",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "0054",
+              "title": "Message release number",
+              "description": "Release number within the current message type version number (0052).",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "0051",
+              "title": "Controlling agency",
+              "description": "Code identifying the agency controlling the specification, maintenance and publication of the message type.",
+              "req": true,
+              "type": "AN",
+              "max": 2
+            },
+            {
+              "id": "0057",
+              "title": "Association assigned code",
+              "description": "Code, assigned by the association responsible for the design and maintenance of the message type concerned, which further identifies the message.",
+              "type": "AN",
+              "max": 6
+            }
+          ]
+        },
+        {
+          "id": "0068",
+          "title": "Common access reference",
+          "description": "Reference serving as a key to relate all subsequent transfers of data to the same business case or file.",
+          "type": "AN",
+          "max": 35
+        },
+        {
+          "id": "S010",
+          "title": "Status of the transfer",
+          "description": "Statement that the message is one in a sequence of transfers relating to the same topic.",
+          "composite": [
+            {
+              "id": "0070",
+              "title": "Sequence of transfers",
+              "description": "Number assigned by the sender indicating that the message is an addition or change of a previously sent message relating to the same topic.",
+              "req": true,
+              "type": "R",
+              "max": 2
+            },
+            {
+              "id": "0073",
+              "title": "First and last transfer",
+              "description": "Indication used for the first and last message in a sequence of the same type of message relating to the same topic.",
+              "type": "A",
+              "min": 1,
+              "max": 1
+            }
+          ]
+        }
+      ]
+    },
+    "UCI": {
+      "title": "Interchange response",
+      "description": "To identify the subject interchange, to indicate interchange receipt, to indicate acknowledgement or rejection (action taken) of the UNA, UNB and UNZ segments, and to identify any error related to these segments. Depending on the action code, it may also indicate the action taken on the functional groups and messages within that interchange.",
+      "fields": [
+        {
+          "id": "0020",
+          "title": "Interchange control reference",
+          "description": "Unique reference assigned by the sender to an interchange.",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        },
+        {
+          "id": "S002",
+          "title": "Interchange sender",
+          "description": "Identification of the sender of the interchange.",
+          "req": true,
+          "composite": [
+            {
+              "id": "0004",
+              "title": "Sender identification",
+              "description": "Name or coded representation of the sender of a data interchange.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "0007",
+              "title": "Identification code qualifier",
+              "description": "Qualifier referring to the source of codes for the identifiers of interchanging partners.",
+              "type": "AN",
+              "max": 4
+            },
+            {
+              "id": "0008",
+              "title": "Address for reverse routing",
+              "description": "Address specified by the sender of an interchange to be included by the recipient in the response interchanges to facilitate internal routing.",
+              "type": "AN",
+              "max": 14
+            }
+          ]
+        },
+        {
+          "id": "S003",
+          "title": "Interchange recipient",
+          "description": "Identification of the recipient of the interchange.",
+          "req": true,
+          "composite": [
+            {
+              "id": "0010",
+              "title": "Recipient identification",
+              "description": "Name or coded representation of the recipient of a data interchange.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "0007",
+              "title": "Identification code qualifier",
+              "description": "Qualifier referring to the source of codes for the identifiers of interchanging partners.",
+              "type": "AN",
+              "max": 4
+            },
+            {
+              "id": "0014",
+              "title": "Routing address",
+              "description": "Address specified by the recipient of an interchange to be included by the sender and used by the recipient for routing of received interchanges inside his organization.",
+              "type": "AN",
+              "max": 14
+            }
+          ]
+        },
+        {
+          "id": "0083",
+          "title": "Action, coded",
+          "description": "A code indicating acknowledgement, or rejection (the action taken) of a subject interchange, or part of the subject interchange. Codes: code list contrl_0083 of this pack (R.1186 5.5).",
+          "req": true,
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "0085",
+          "title": "Syntax error, coded",
+          "description": "A code indicating the error detected. Codes: code list contrl_0085 of this pack (R.1186 5.5).",
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "0013",
+          "title": "Service segment tag, coded",
+          "description": "Code identifying a service segment. Codes: code list contrl_0013 of this pack (R.1186 5.5).",
+          "type": "A",
+          "min": 3,
+          "max": 3
+        },
+        {
+          "id": "S011",
+          "title": "Data element identification",
+          "description": "Identification of the position for an erroneous data element. This can be the position of a simple or composite data element in the definition of a segment or a component data element in the definition a composite data element.",
+          "composite": [
+            {
+              "id": "0098",
+              "title": "Erroneous data element position in segment",
+              "description": "The numerical count position of the simple or composite data element in error. The segment code and each following simple or composite data element defined in the segment description shall cause the count to be incremented. The segment tag has position number 1.",
+              "req": true,
+              "type": "R",
+              "max": 3
+            },
+            {
+              "id": "0104",
+              "title": "Erroneous component data element position",
+              "description": "The numerical count position of the component data element in error. Each component data element position defined in the composite data element description shall cause the count to be incremented. The count starts at 1.",
+              "type": "R",
+              "max": 3
+            }
+          ]
+        }
+      ]
+    },
+    "UCM": {
+      "title": "Message response",
+      "description": "To identify a message in the subject interchange, and to indicate that message's acknowledgement or rejection (action taken), and to identify any error related to the UNH and UNT segments.",
+      "fields": [
+        {
+          "id": "0062",
+          "title": "Message reference number",
+          "description": "Unique message reference assigned by the sender.",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        },
+        {
+          "id": "S009",
+          "title": "Message identifier",
+          "description": "Identification of the type, version etc. of the message being interchanged.",
+          "req": true,
+          "composite": [
+            {
+              "id": "0065",
+              "title": "Message type",
+              "description": "Code identifying a type of message and assigned by its controlling agency.",
+              "req": true,
+              "type": "AN",
+              "max": 6
+            },
+            {
+              "id": "0052",
+              "title": "Message version number",
+              "description": "Version number of a message type.",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "0054",
+              "title": "Message release number",
+              "description": "Release number within the current message type version number (0052).",
+              "req": true,
+              "type": "AN",
+              "max": 3
+            },
+            {
+              "id": "0051",
+              "title": "Controlling agency",
+              "description": "Code identifying the agency controlling the specification, maintenance and publication of the message type.",
+              "req": true,
+              "type": "AN",
+              "max": 2
+            },
+            {
+              "id": "0057",
+              "title": "Association assigned code",
+              "description": "Code, assigned by the association responsible for the design and maintenance of the message type concerned, which further identifies the message.",
+              "type": "AN",
+              "max": 6
+            }
+          ]
+        },
+        {
+          "id": "0083",
+          "title": "Action, coded",
+          "description": "A code indicating acknowledgement, or rejection (the action taken) of a subject interchange, or part of the subject interchange. Codes: code list contrl_0083 of this pack (R.1186 5.5).",
+          "req": true,
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "0085",
+          "title": "Syntax error, coded",
+          "description": "A code indicating the error detected. Codes: code list contrl_0085 of this pack (R.1186 5.5).",
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "0013",
+          "title": "Service segment tag, coded",
+          "description": "Code identifying a service segment. Codes: code list contrl_0013 of this pack (R.1186 5.5).",
+          "type": "A",
+          "min": 3,
+          "max": 3
+        },
+        {
+          "id": "S011",
+          "title": "Data element identification",
+          "description": "Identification of the position for an erroneous data element. This can be the position of a simple or composite data element in the definition of a segment or a component data element in the definition a composite data element.",
+          "composite": [
+            {
+              "id": "0098",
+              "title": "Erroneous data element position in segment",
+              "description": "The numerical count position of the simple or composite data element in error. The segment code and each following simple or composite data element defined in the segment description shall cause the count to be incremented. The segment tag has position number 1.",
+              "req": true,
+              "type": "R",
+              "max": 3
+            },
+            {
+              "id": "0104",
+              "title": "Erroneous component data element position",
+              "description": "The numerical count position of the component data element in error. Each component data element position defined in the composite data element description shall cause the count to be incremented. The count starts at 1.",
+              "type": "R",
+              "max": 3
+            }
+          ]
+        }
+      ]
+    },
+    "UCS": {
+      "title": "Segment error indication",
+      "description": "To identify either a segment containing an error or a missing segment, and to identify any error related to the complete segment.",
+      "fields": [
+        {
+          "id": "0096",
+          "title": "Segment position in message",
+          "description": "The numerical count position of a specific segment that is within the actual received message. The numbering starts with, and includes, the UNH segment as segment number 1. To identify a segment that contains an error, this is the numerical count position of that segment. To report that a segment is missing, this is the numerical count position of the last segment that was processed before the position where the missing segment was expected to be. A missing segment group is denoted by identifying the first segment in the group as missing.",
+          "req": true,
+          "type": "R",
+          "max": 6
+        },
+        {
+          "id": "0085",
+          "title": "Syntax error, coded",
+          "description": "A code indicating the error detected. Codes: code list contrl_0085 of this pack (R.1186 5.5).",
+          "type": "AN",
+          "max": 3
+        }
+      ]
+    },
+    "UCD": {
+      "title": "Data element error indication",
+      "description": "To identify an erroneous simple, composite or component data element, and to identify the nature of the error.",
+      "fields": [
+        {
+          "id": "0085",
+          "title": "Syntax error, coded",
+          "description": "A code indicating the error detected. Codes: code list contrl_0085 of this pack (R.1186 5.5).",
+          "req": true,
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "S011",
+          "title": "Data element identification",
+          "description": "Identification of the position for an erroneous data element. This can be the position of a simple or composite data element in the definition of a segment or a component data element in the definition a composite data element.",
+          "req": true,
+          "composite": [
+            {
+              "id": "0098",
+              "title": "Erroneous data element position in segment",
+              "description": "The numerical count position of the simple or composite data element in error. The segment code and each following simple or composite data element defined in the segment description shall cause the count to be incremented. The segment tag has position number 1.",
+              "req": true,
+              "type": "R",
+              "max": 3
+            },
+            {
+              "id": "0104",
+              "title": "Erroneous component data element position",
+              "description": "The numerical count position of the component data element in error. Each component data element position defined in the composite data element description shall cause the count to be incremented. The count starts at 1.",
+              "type": "R",
+              "max": 3
+            }
+          ]
+        }
+      ]
+    },
+    "UCF": {
+      "title": "Functional group response",
+      "description": "To identify a functional group in the subject interchange and to indicate acknowledgement or rejection (action taken) of the UNG and UNE segments, and to identify any error related to these segments. Depending on the action code, it may also indicate the action taken on the messages within that functional group.",
+      "fields": [
+        {
+          "id": "0048",
+          "title": "Functional group reference number",
+          "description": "Reference number for the functional group assigned by and unique within the sender's division, department etc.",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        },
+        {
+          "id": "S006",
+          "title": "Application sender's identification",
+          "description": "Identification of the sender's division, department etc. from which a group of messages is sent.",
+          "req": true,
+          "composite": [
+            {
+              "id": "0040",
+              "title": "Sender identification",
+              "description": "Name or code identifying the originating division, department etc. within the sender's organization.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "0007",
+              "title": "Sender identification qualifier",
+              "description": "Qualifier referring to the source of codes for the identifiers of interchanging partners.",
+              "type": "AN",
+              "max": 4
+            }
+          ]
+        },
+        {
+          "id": "S007",
+          "title": "Application recipients identification",
+          "description": "Identification of the recipient's division, department etc. for which a group of messages is intended.",
+          "req": true,
+          "composite": [
+            {
+              "id": "0044",
+              "title": "Recipient's identification",
+              "description": "Name or code identifying the division, department etc. within the recipient's organization for which the group of messages is intended.",
+              "req": true,
+              "type": "AN",
+              "max": 35
+            },
+            {
+              "id": "0007",
+              "title": "Recipients identification qualifier",
+              "description": "Qualifier referring to the source of codes for the identifiers of interchanging partners.",
+              "type": "AN",
+              "max": 4
+            }
+          ]
+        },
+        {
+          "id": "0083",
+          "title": "Action, coded",
+          "description": "A code indicating acknowledgement, or rejection (the action taken) of a subject interchange, or part of the subject interchange. Codes: code list contrl_0083 of this pack (R.1186 5.5).",
+          "req": true,
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "0085",
+          "title": "Syntax error, coded",
+          "description": "A code indicating the error detected. Codes: code list contrl_0085 of this pack (R.1186 5.5).",
+          "type": "AN",
+          "max": 3
+        },
+        {
+          "id": "0013",
+          "title": "Service segment tag, coded",
+          "description": "Code identifying a service segment. Codes: code list contrl_0013 of this pack (R.1186 5.5).",
+          "type": "A",
+          "min": 3,
+          "max": 3
+        },
+        {
+          "id": "S011",
+          "title": "Data element identification",
+          "description": "Identification of the position for an erroneous data element. This can be the position of a simple or composite data element in the definition of a segment or a component data element in the definition a composite data element.",
+          "composite": [
+            {
+              "id": "0098",
+              "title": "Erroneous data element position in segment",
+              "description": "The numerical count position of the simple or composite data element in error. The segment code and each following simple or composite data element defined in the segment description shall cause the count to be incremented. The segment tag has position number 1.",
+              "req": true,
+              "type": "R",
+              "max": 3
+            },
+            {
+              "id": "0104",
+              "title": "Erroneous component data element position",
+              "description": "The numerical count position of the component data element in error. Each component data element position defined in the composite data element description shall cause the count to be incremented. The count starts at 1.",
+              "type": "R",
+              "max": 3
+            }
+          ]
+        }
+      ]
+    },
+    "UNT": {
+      "title": "Message trailer",
+      "description": "To end and check the completeness of a message.",
+      "fields": [
+        {
+          "id": "0074",
+          "title": "Number of segments in the message",
+          "description": "Control count of number of segments in a message.",
+          "req": true,
+          "type": "R",
+          "max": 6
+        },
+        {
+          "id": "0062",
+          "title": "Message reference number",
+          "description": "Unique message reference assigned by the sender.",
+          "req": true,
+          "type": "AN",
+          "max": 14
+        }
+      ]
+    }
+  }
+}
