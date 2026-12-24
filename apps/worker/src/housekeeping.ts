@@ -8,6 +8,7 @@ import {
   housekeepingKindSchema,
   type LogSink,
   type MetricsSink,
+  parseStaleQueuedSeconds,
   type RetentionProbe,
   runHousekeeping,
 } from '@spur/engine';
@@ -21,6 +22,12 @@ export interface HousekeepingOptions {
   log: LogSink;
   metrics: MetricsSink;
   retentionProbes?: readonly RetentionProbe[];
+  /**
+   * Overrides the queued safety net's age limit, `STALE_QUEUED_SECONDS` (CR-035 Decision 1): a
+   * positive integer of seconds, else `CONFIG_INVALID`. Only the local runner and tests set it; the
+   * `aws` Lambda entry (`buildHousekeeping`) cannot.
+   */
+  staleQueuedSeconds?: number;
 }
 
 /** The housekeeping job over the worker's adapters (section 4 Lambda `housekeeping`). */
@@ -30,6 +37,10 @@ export function createHousekeeping(
 ): Housekeeping {
   const { tracking, queue, clock } = adapters;
   const { log, metrics, retentionProbes } = options;
+  const staleQueuedSeconds =
+    options.staleQueuedSeconds === undefined
+      ? undefined
+      : parseStaleQueuedSeconds(options.staleQueuedSeconds);
   return (kind) =>
     runHousekeeping(
       {
@@ -39,6 +50,7 @@ export function createHousekeeping(
         log,
         metrics: createMetrics(metrics, clock),
         ...(retentionProbes === undefined ? {} : { retentionProbes }),
+        ...(staleQueuedSeconds === undefined ? {} : { staleQueuedSeconds }),
       },
       kind,
     );

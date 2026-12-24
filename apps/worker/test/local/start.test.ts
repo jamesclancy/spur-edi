@@ -74,6 +74,20 @@ describe('startLocalWorker (WP-310)', () => {
     });
   });
 
+  it('CR-035 AC13 SPUR_STALE_QUEUED_SECONDS lowers the age limit locally and must be a positive integer', () => {
+    expect(
+      parseLocalWorkerEnv({ SPUR_RUNTIME: 'memory' }).SPUR_STALE_QUEUED_SECONDS,
+    ).toBeUndefined();
+    expect(
+      parseLocalWorkerEnv({ SPUR_RUNTIME: 'memory', SPUR_STALE_QUEUED_SECONDS: '60' }),
+    ).toMatchObject({ SPUR_STALE_QUEUED_SECONDS: 60 });
+    for (const value of ['0', '-5', '1.5', 'soon']) {
+      expect(() =>
+        parseLocalWorkerEnv({ SPUR_RUNTIME: 'memory', SPUR_STALE_QUEUED_SECONDS: value }),
+      ).toThrow(expect.objectContaining({ code: 'CONFIG_INVALID' }));
+    }
+  });
+
   it('WP-310 under memory without a publisher it needs SPUR_DATABASE_URL', async () => {
     const setup = await demoSetup();
     await expect(startLocalWorker(setup.env, { log: silentLog })).rejects.toMatchObject({

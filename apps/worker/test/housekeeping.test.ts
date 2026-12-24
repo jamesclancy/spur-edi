@@ -1,4 +1,6 @@
 // WP-311: the `housekeeping` Lambda entry and the local runner's two schedules.
+
+import { readFile } from 'node:fs/promises';
 import { createMemoryTrackingStore, MemoryJobQueue, TestClock } from '@spur/adapters-local';
 import type { HousekeepingKind, HousekeepingResult } from '@spur/engine';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -26,7 +28,16 @@ function memoryAdapters() {
 const done = (kind: HousekeepingKind): HousekeepingResult =>
   kind === 'daily'
     ? { kind, cutoffs: { payloads: '', metadata: '' }, counts: {}, failed: [] }
-    : { kind, requeued: 0, skipped: 0, unroutable: 0, overdue: 0 };
+    : {
+        kind,
+        requeued: 0,
+        skipped: 0,
+        unroutable: 0,
+        queuedResent: 0,
+        queuedSkipped: 0,
+        queuedUnroutable: 0,
+        overdue: 0,
+      };
 
 afterEach(() => {
   vi.useRealTimers();
@@ -92,9 +103,62 @@ describe('housekeeping Lambda', () => {
     );
   });
 
+  it('CR-035 AC13 the queued age limit is 1800 s unless the local runner or a test lowers it', async () => {
+    const queuedFor = async (seconds: number, staleQueuedSeconds?: number) => {
+      const adapters = memoryAdapters();
+      await adapters.tracking.createArtifact(TENANT, {
+        id: ID,
+        kind: 'file',
+        direction: 'in',
+        stage: 'received',
+        runId: RUN,
+      });
+      adapters.clock.advanceSeconds(seconds);
+      const { log } = recordingLog();
+      const run = createHousekeeping(adapters, {
+        log,
+        metrics: () => {},
+        ...(staleQueuedSeconds === undefined ? {} : { staleQueuedSeconds }),
+      });
+      return run('every15m');
+    };
+    expect(await queuedFor(1800)).toMatchObject({ queuedResent: 0 });
+    expect(await queuedFor(1801)).toMatchObject({ queuedResent: 1 });
+    expect(await queuedFor(61, 60)).toMatchObject({ queuedResent: 1 });
+  });
+
+  it.each([0, -1, 1.5, Number.NaN])(
+    'CR-035 AC13 an age-limit override that is not a positive integer is CONFIG_INVALID: %s',
+    (staleQueuedSeconds) => {
+      const { log } = recordingLog();
+      expect(() =>
+        createHousekeeping(memoryAdapters(), { log, metrics: () => {}, staleQueuedSeconds }),
+      ).toThrow(expect.objectContaining({ code: 'CONFIG_INVALID' }));
+    },
+  );
+
+  it('CR-035 AC13 the Lambda entry takes no age-limit override and ignores the local variable', async () => {
+    const { log } = recordingLog();
+    const options = { log, metrics: () => {}, staleQueuedSeconds: 60 };
+    // @ts-expect-error the Lambda entry has no override (CR-035 Decision 1).
+    const typed: Parameters<typeof buildHousekeeping>[1] = { staleQueuedSeconds: 60 };
+    void typed;
+    const run = buildHousekeeping(
+      { SPUR_RUNTIME: 'memory', SPUR_STALE_QUEUED_SECONDS: '60' },
+      options as Parameters<typeof buildHousekeeping>[1],
+    );
+    expect(await run('every15m')).toMatchObject({ kind: 'every15m', queuedResent: 0 });
+    const source = await readFile(
+      new URL('../src/lambda/housekeeping.ts', import.meta.url),
+      'utf8',
+    );
+    expect(source).toContain('buildHousekeeping(process.env)');
+    expect(source).not.toMatch(/staleQueued|STALE_QUEUED/i);
+  });
+
   it('REQ-ARC-002 SPUR_RUNTIME memory builds the housekeeping job', async () => {
     const { log } = recordingLog();
-    const run = buildHousekeeping({ SPUR_RUNTIME: 'memory' }, { log });
+    const run = buildHousekeeping({ SPUR_RUNTIME: 'memory' }, { log, metrics: () => {} });
     expect(await run('every15m')).toMatchObject({ kind: 'every15m', requeued: 0 });
     const probed = buildHousekeeping(
       { SPUR_RUNTIME: 'memory' },

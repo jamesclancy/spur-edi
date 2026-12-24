@@ -1,7 +1,12 @@
 // Shared by the housekeeping tests: the real sweep's dependencies over a framework world, with a
 // record of every job it sends.
 import type { Job, JobQueue, QueueName } from '@spur/ports';
-import { createMetrics, type HousekeepingDeps, type LeaseSweepDeps } from '../../src/index.ts';
+import {
+  createMetrics,
+  type HousekeepingDeps,
+  type LeaseSweepDeps,
+  type QueuedSweepDeps,
+} from '../../src/index.ts';
 import type { World } from '../framework/support.ts';
 
 export interface Sent {
@@ -23,6 +28,11 @@ export function recordingQueue(world: World, sent: Sent[]): JobQueue {
 }
 
 export function sweepDeps(world: World, sent: Sent[] = []): LeaseSweepDeps {
+  const { tracking } = world.adapters;
+  return { tracking, queue: recordingQueue(world, sent), log: world.deps.log };
+}
+
+export function queuedDeps(world: World, sent: Sent[] = []): QueuedSweepDeps {
   const { tracking } = world.adapters;
   return { tracking, queue: recordingQueue(world, sent), log: world.deps.log };
 }

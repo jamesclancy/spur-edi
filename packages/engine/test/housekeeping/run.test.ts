@@ -8,6 +8,7 @@ import {
   LEASE_SECONDS,
   type RetentionProbe,
   runHousekeeping,
+  STALE_QUEUED_SECONDS,
 } from '../../src/index.ts';
 import { createWorld, newFile, RUN, TENANT, type World } from '../framework/support.ts';
 import { housekeepingDeps, type Sent } from './support.ts';
@@ -52,6 +53,9 @@ describe('every 15 minutes', () => {
       requeued: 0,
       skipped: 0,
       unroutable: 0,
+      queuedResent: 0,
+      queuedSkipped: 0,
+      queuedUnroutable: 0,
       overdue: 1,
     });
     expect(await read(due)).toMatchObject({ ackState: 'overdue', status: 'ok' });
@@ -94,6 +98,7 @@ describe('every 15 minutes', () => {
         listExpiredLeases: async () => {
           throw new Error('index down');
         },
+        listStaleQueued: tracking.listStaleQueued.bind(tracking),
         transitionStatus: tracking.transitionStatus.bind(tracking),
         takeLease: tracking.takeLease.bind(tracking),
         listAckDue: tracking.listAckDue.bind(tracking),
@@ -106,6 +111,122 @@ describe('every 15 minutes', () => {
     expect(world.lines).toContainEqual(
       expect.objectContaining({ level: 'error', message: 'housekeeping.leases_failed' }),
     );
+  });
+
+  it('CR-035 AC14 one 15-minute run re-sends a stale queued item, emits QueuedResent and logs housekeeping.queued_swept', async () => {
+    const lost = await newFile(world);
+    world.adapters.clock.advanceSeconds(STALE_QUEUED_SECONDS + 1);
+    const sent: Sent[] = [];
+    expect(await runHousekeeping(housekeepingDeps(world, sent), 'every15m')).toEqual({
+      kind: 'every15m',
+      requeued: 0,
+      skipped: 0,
+      unroutable: 0,
+      queuedResent: 1,
+      queuedSkipped: 0,
+      queuedUnroutable: 0,
+      overdue: 0,
+    });
+    expect(sent.map((s) => [s.queue, s.job.artifactId])).toEqual([['process', lost]]);
+    const emitted = world.metrics.filter((m) => 'QueuedResent' in m);
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).toMatchObject({ QueuedResent: 1 });
+    // No artifact or tenant dimension.
+    expect(emitted[0]).not.toHaveProperty('tenantId');
+    expect(emitted[0]).not.toHaveProperty('artifactId');
+    expect(world.lines).toContainEqual(
+      expect.objectContaining({ message: 'housekeeping.queued_swept', resent: 1 }),
+    );
+    expect(world.lines).toContainEqual(
+      expect.objectContaining({ message: 'housekeeping.done', queuedResent: 1, failed: 0 }),
+    );
+  });
+
+  it('CR-035 AC14 the lease sweep runs before the queued sweep, so an item it requeues is not re-sent twice', async () => {
+    const stuck = await newFile(world);
+    await world.adapters.tracking.takeLease(TENANT, stuck, { stage: 'received' }, LEASE_SECONDS);
+    world.adapters.clock.advanceSeconds(STALE_QUEUED_SECONDS + 1);
+    const sent: Sent[] = [];
+    expect(await runHousekeeping(housekeepingDeps(world, sent), 'every15m')).toMatchObject({
+      requeued: 1,
+      queuedResent: 0,
+    });
+    expect(sent.map((s) => s.job.artifactId)).toEqual([stuck]);
+  });
+
+  it('CR-035 AC14 each sweep runs when another fails; the first error is thrown after all three', async () => {
+    const lost = await newFile(world);
+    const due = await awaitingAck(60_000);
+    world.adapters.clock.advanceSeconds(STALE_QUEUED_SECONDS + 1);
+    const { tracking } = world.adapters;
+    const bound = {
+      listExpiredLeases: tracking.listExpiredLeases.bind(tracking),
+      listStaleQueued: tracking.listStaleQueued.bind(tracking),
+      transitionStatus: tracking.transitionStatus.bind(tracking),
+      takeLease: tracking.takeLease.bind(tracking),
+      listAckDue: tracking.listAckDue.bind(tracking),
+      updateAckState: tracking.updateAckState.bind(tracking),
+      appendEvents: tracking.appendEvents.bind(tracking),
+    };
+    // The lease sweep fails: the queued and overdue sweeps still run.
+    const sent: Sent[] = [];
+    const leasesDown = housekeepingDeps(world, sent, {
+      tracking: {
+        ...bound,
+        listExpiredLeases: async () => {
+          throw new Error('GSI3 down');
+        },
+      },
+    });
+    await expect(runHousekeeping(leasesDown, 'every15m')).rejects.toThrow('GSI3 down');
+    expect(sent.map((s) => s.job.artifactId)).toEqual([lost]);
+    expect((await read(due)).ackState).toBe('overdue');
+    expect(world.metrics).toContainEqual(expect.objectContaining({ QueuedResent: 1 }));
+
+    // The queued sweep fails: the overdue sweep still runs, and QueuedResent is 0.
+    const other = await awaitingAck(60_000);
+    world.adapters.clock.advanceSeconds(120);
+    const queuedDown = housekeepingDeps(world, [], {
+      tracking: {
+        ...bound,
+        listStaleQueued: async () => {
+          throw new Error('GSI5 down');
+        },
+      },
+    });
+    await expect(runHousekeeping(queuedDown, 'every15m')).rejects.toThrow('GSI5 down');
+    expect((await read(other)).ackState).toBe('overdue');
+    expect(world.lines).toContainEqual(
+      expect.objectContaining({ level: 'error', message: 'housekeeping.queued_failed' }),
+    );
+    expect(world.lines).toContainEqual(
+      expect.objectContaining({ message: 'housekeeping.done', failed: 1, overdue: 1 }),
+    );
+    expect(world.metrics.filter((m) => 'QueuedResent' in m).map((m) => m.QueuedResent)).toEqual([
+      1, 0,
+    ]);
+
+    // Both fail: the first error is thrown.
+    const bothDown = housekeepingDeps(world, [], {
+      tracking: {
+        ...bound,
+        listExpiredLeases: async () => {
+          throw new Error('GSI3 down');
+        },
+        listStaleQueued: async () => {
+          throw new Error('GSI5 down');
+        },
+      },
+    });
+    await expect(runHousekeeping(bothDown, 'every15m')).rejects.toThrow('GSI3 down');
+  });
+
+  it('CR-035 AC13 the pass takes its age-limit override', async () => {
+    await newFile(world);
+    world.adapters.clock.advanceSeconds(120);
+    expect(
+      await runHousekeeping(housekeepingDeps(world, [], { staleQueuedSeconds: 60 }), 'every15m'),
+    ).toMatchObject({ queuedResent: 1 });
   });
 
   it('REQ-ENG-005 AC3 an unknown kind is rejected', async () => {
