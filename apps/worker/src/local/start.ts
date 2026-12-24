@@ -1,9 +1,8 @@
 import { createAwsS3ClientFactory, parseLocalStackEnv } from '@spur/adapters-aws';
 import { createMemoryTrackingStore } from '@spur/adapters-local';
-import { createChannelRegistry, registerLocaldirChannel, registerS3Channel } from '@spur/channels';
 import { compileTenantConfig } from '@spur/config-compiler';
 import { createDbClient } from '@spur/db';
-import { createChannelSettingsRegistry, SpurError } from '@spur/domain';
+import { SpurError } from '@spur/domain';
 import {
   createRunFunctions,
   errorFields,
@@ -20,6 +19,7 @@ import {
 } from '../housekeeping.ts';
 import { stdoutLog, stdoutMetrics } from '../stdout.ts';
 import { createWorker } from '../worker.ts';
+import { buildLocalChannelRegistry } from './channels.ts';
 import { type LocalWorkerEnv, parseLocalWorkerEnv } from './env.ts';
 import { gateHandlers } from './limit.ts';
 import { buildLocalRuntime, type LocalRuntime } from './runtime.ts';
@@ -140,11 +140,10 @@ export async function startLocalWorker(
     await publish?.(adapters, env.SPUR_WORKER_TENANTS);
     await startSchedules(adapters, env.SPUR_WORKER_TENANTS, log);
 
-    const channels = createChannelRegistry(createChannelSettingsRegistry());
-    registerLocaldirChannel(channels);
+    // One registry for the stage handlers and the run functions.
+    const channels = buildLocalChannelRegistry(runtime.runtime, s3);
     let inbox: InboxBucket | undefined;
     if (runtime.runtime === 'local') {
-      registerS3Channel(channels, { clientFactory: s3, allowEndpointOverride: true });
       const stack = parseLocalStackEnv(source);
       inbox = {
         bucket: stack.SPUR_S3_BUCKET,
@@ -166,7 +165,7 @@ export async function startLocalWorker(
       flush: env.SPUR_WORKER_FLUSH_CONCURRENCY,
       deliver: env.SPUR_WORKER_DELIVER_CONCURRENCY,
     });
-    const runs = createRunFunctions({ adapters, log, metrics });
+    const runs = createRunFunctions({ adapters, channels, log, metrics });
     const sources = await startEventSources({
       runs,
       configSnapshots: adapters.configSnapshots,

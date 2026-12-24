@@ -1,3 +1,4 @@
+export * from './channels.ts';
 export * from './demo.ts';
 export * from './dev-env.ts';
 export * from './env.ts';

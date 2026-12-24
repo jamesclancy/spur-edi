@@ -29,8 +29,8 @@ export interface ReceiveDeps
   extends Pick<EngineDeps, 'adapters' | 'log' | 'metrics' | 'beforeRunCompletes'> {
   /** Size cap in bytes; `maxFileBytesFrom(env)` reads it. Default 50 MB (NFR-06). */
   maxFileBytes?: number;
-  /** Channel types the process registered; `runRoute` reads which of them poll (SPEC-Q-302). */
-  channels?: EngineDeps['channels'];
+  /** Channel types the process registered; `runRoute` polls only those whose adapter has `poll`. */
+  channels: EngineDeps['channels'];
 }
 
 const DAY_SECONDS = 86_400;

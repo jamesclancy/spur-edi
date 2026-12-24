@@ -2,7 +2,7 @@ import { MemoryS3Server } from '@spur/channels/testing';
 import { DEMO_IDS, DEMO_SAMPLE_ORDERS } from '@spur/db';
 import { createRunFunctions } from '@spur/engine';
 import { describe, expect, it, vi } from 'vitest';
-import { demoConfig, startEventSources } from '../../src/local/index.ts';
+import { buildLocalChannelRegistry, demoConfig, startEventSources } from '../../src/local/index.ts';
 import {
   demoSetup,
   indexedInboundFiles,
@@ -23,7 +23,14 @@ describe('startEventSources inbox twin (WP-310)', () => {
     server.createBucket('payloads');
     const key = `t/${TENANT}/inbox/${DEMO_IDS.channels.in}/upload-1.edi`;
     server.putObject('payloads', key, Buffer.from(DEMO_SAMPLE_ORDERS));
-    const runs = createRunFunctions({ adapters, log: silentLog, metrics: () => {} });
+    const runs = createRunFunctions({
+      adapters,
+      channels: buildLocalChannelRegistry('memory', () => {
+        throw new Error('no S3 client');
+      }),
+      log: silentLog,
+      metrics: () => {},
+    });
     const watch = vi.spyOn(runs, 'watchFolder');
     const start = () =>
       startEventSources({

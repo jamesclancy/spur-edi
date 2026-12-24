@@ -2,9 +2,28 @@
 // handler polls the route's inbound channels into it.
 import { mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createChannelStateStore, registerHttpChannels } from '@spur/channels';
-import type { CompiledChannel, CompiledConfig, Job, ReceivedJob } from '@spur/ports';
+import {
+  type AnyInboundAdapter,
+  type ChannelRegistry,
+  createChannelRegistry,
+  createChannelStateStore,
+  createSesInInboundAdapter,
+  registerHttpChannels,
+  registerLocaldirChannel,
+  registerS3Channel,
+} from '@spur/channels';
+import { createChannelSettingsRegistry } from '@spur/domain';
+import type {
+  CompiledChannel,
+  CompiledConfig,
+  CompiledInboundLeg,
+  CompiledRoute,
+  Job,
+  ReceivedJob,
+} from '@spur/ports';
 import { describe, expect, it, vi } from 'vitest';
+import { createRunFunctions } from '../../src/index.ts';
+import { pollableChannels } from '../../src/runs/receive.ts';
 import { TENANT } from '../framework/support.ts';
 import { CHANNEL, interchange, ordersMessage, ROUTE } from '../parse/support.ts';
 import { SMALL } from '../receive/support.ts';
@@ -189,21 +208,18 @@ describe('WP-309d runRoute', () => {
     expect(world.jobs).toEqual([]);
   });
 
-  it('SPEC-Q-302 WP-309d AC4 without a channel registry, a push-only route is refused too', async () => {
+  it('Q-302 WP-309d AC4 WP-309e AC7 the registry decides: a push-only route is refused, a polling one starts', async () => {
     const world = await scheduledWorld();
     await feedRoute(world, [
       { ...world.channel, id: PUSHED, code: 'in-c5', type: 'http-in', settings: {} },
     ]);
-    const { createRunFunctions } = await import('../../src/index.ts');
-    const { channels: _, ...withoutRegistry } = world.deps;
-    const runs = createRunFunctions(withoutRegistry);
-    await expect(runs.runRoute(TENANT, ROUTE, ACTOR)).rejects.toMatchObject({
+    // The registry has no `http-in` adapter at all here; one without `poll` is refused the same way.
+    await expect(world.runs.runRoute(TENANT, ROUTE, ACTOR)).rejects.toMatchObject({
       code: 'CONFIG_INVALID',
       details: { mode: 'poll' },
     });
-    // A polling type is accepted without a registry; the worker's registry decides the poll.
     await feedRoute(world, [world.channel]);
-    expect(await runs.runRoute(TENANT, ROUTE, ACTOR)).toMatchObject({ trigger: 'manual' });
+    expect(await world.runs.runRoute(TENANT, ROUTE, ACTOR)).toMatchObject({ trigger: 'manual' });
   });
 
   it('REQ-API-009 WP-309d AC4 invalid arguments are CONFIG_INVALID', async () => {
@@ -374,5 +390,133 @@ describe('WP-309d redelivered manual jobs', () => {
       expect.objectContaining({ message: 'ingest.unexpected_run', trigger: 'event' }),
     );
     expect(await readdir(world.folders.in)).toEqual(['a.edi']);
+  });
+});
+
+/** A registry with these inbound adapters only. */
+function registryOf(...adapters: AnyInboundAdapter[]): ChannelRegistry {
+  const registry = createChannelRegistry(createChannelSettingsRegistry());
+  for (const adapter of adapters) registry.registerInbound(adapter);
+  return registry;
+}
+
+/** An inbound adapter of `type` that polls, or only receives pushed files. */
+function adapterOf(type: string, polls: boolean): AnyInboundAdapter {
+  const { poll, ...rest } = createSesInInboundAdapter();
+  return { ...rest, type, ...(polls ? { poll } : {}) };
+}
+
+/** `ses-in` as the test registry has it: no `poll`, as an AWS worker without a local inbox. */
+function pushOnlySesIn(): AnyInboundAdapter {
+  const { poll: _, ...rest } = createSesInInboundAdapter();
+  return rest;
+}
+
+describe('WP-309e pollableChannels decides from the registry', () => {
+  const ch = (id: string, type: string, direction: 'in' | 'out' = 'in'): CompiledChannel => ({
+    id,
+    code: id,
+    name: id,
+    direction,
+    type,
+    settings: {},
+    timezone: 'UTC',
+    archive: false,
+  });
+  const leg = (channelId: string, seq: number) =>
+    ({ id: `leg-${seq}`, channelId, seq, unknownPartnerPolicy: 'error' }) as CompiledInboundLeg;
+
+  it('REQ-CH-002 Q-302 Q-300 WP-309e AC1 keeps active inbound channels whose adapter polls, in seq order, each once', () => {
+    const channels = [
+      ch('a', 'localdir'),
+      ch('b', 'http-in'),
+      ch('c', 'sftp'),
+      ch('d', 'unregistered'),
+      ch('e', 'localdir', 'out'),
+      ch('f', 'ses-in'),
+    ];
+    const config = { channels } as CompiledConfig;
+    const route = {
+      inbound: [
+        leg('c', 3),
+        leg('a', 2),
+        leg('b', 1),
+        leg('d', 4),
+        leg('e', 5),
+        leg('gone', 6),
+        leg('a', 7),
+        leg('f', 8),
+      ],
+    } as CompiledRoute;
+    const registry = registryOf(
+      adapterOf('localdir', true),
+      adapterOf('http-in', false),
+      adapterOf('sftp', true),
+      pushOnlySesIn(),
+    );
+    expect(pollableChannels(config, route, registry).map((c) => c.id)).toEqual(['a', 'c']);
+  });
+
+  it('Q-302 WP-309e AC1 an adapter with poll counts whatever its type is called, http-in included', () => {
+    const config = { channels: [ch('b', 'http-in')] } as CompiledConfig;
+    const route = { inbound: [leg('b', 1)] } as CompiledRoute;
+    expect(pollableChannels(config, route, registryOf(adapterOf('http-in', true)))).toHaveLength(1);
+    expect(pollableChannels(config, route, registryOf())).toEqual([]);
+  });
+});
+
+describe('WP-309e runRoute with the process registry', () => {
+  const runsWith = (world: ScheduledWorld, channels: ChannelRegistry) =>
+    createRunFunctions({ ...world.deps, channels });
+
+  it('REQ-API-009 Q-302 WP-309e AC2 an s3-only route polls when its adapter can', async () => {
+    const world = await scheduledWorld();
+    await feedRoute(world, [
+      { ...world.channel, id: PUSHED, code: 'in-c5', type: 's3', settings: { bucket: 'b' } },
+    ]);
+    const registry = createChannelRegistry(createChannelSettingsRegistry());
+    registerS3Channel(registry, {
+      clientFactory: () => {
+        throw new Error('not used');
+      },
+    });
+    const run = await runsWith(world, registry).runRoute(TENANT, ROUTE, ACTOR);
+    expect(run).toMatchObject({ trigger: 'manual', routeId: ROUTE, open: true });
+    expect(ingestJobs(world)).toEqual([expect.objectContaining({ artifactId: PUSHED })]);
+  });
+
+  it('REQ-API-009 Q-300 WP-309e AC2 a ses-in-only route is CONFIG_INVALID when its adapter cannot poll', async () => {
+    const world = await scheduledWorld();
+    await feedRoute(world, [
+      { ...world.channel, id: PUSHED, code: 'in-c5', type: 'ses-in', settings: {} },
+    ]);
+    const createRun = vi.spyOn(world.adapters.tracking, 'createRun');
+    const runs = runsWith(world, registryOf(pushOnlySesIn()));
+    await expect(runs.runRoute(TENANT, ROUTE, ACTOR)).rejects.toMatchObject({
+      code: 'CONFIG_INVALID',
+      details: { routeId: ROUTE, mode: 'poll' },
+    });
+    expect(createRun).not.toHaveBeenCalled();
+    expect(world.jobs).toEqual([]);
+  });
+
+  it('Q-300 WP-309e AC3 a route fed only by a type the registry lacks is CONFIG_INVALID and writes no run', async () => {
+    const world = await scheduledWorld();
+    const createRun = vi.spyOn(world.adapters.tracking, 'createRun');
+    // The route's `localdir` channel, under a registry that registers only `http-in`.
+    const registry = createChannelRegistry(createChannelSettingsRegistry());
+    registerHttpChannels(registry, { clock: world.adapters.clock });
+    await expect(runsWith(world, registry).runRoute(TENANT, ROUTE, ACTOR)).rejects.toMatchObject({
+      code: 'CONFIG_INVALID',
+      details: { mode: 'poll' },
+    });
+    expect(createRun).not.toHaveBeenCalled();
+    expect(world.jobs).toEqual([]);
+
+    const local = createChannelRegistry(createChannelSettingsRegistry());
+    registerLocaldirChannel(local);
+    expect(await runsWith(world, local).runRoute(TENANT, ROUTE, ACTOR)).toMatchObject({
+      trigger: 'manual',
+    });
   });
 });

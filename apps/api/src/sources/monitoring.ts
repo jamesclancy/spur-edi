@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream';
-import type { IncomingFile } from '@spur/channels';
+import type { ChannelRegistry, IncomingFile } from '@spur/channels';
 import { ERROR_CATALOGUE, type ErrorCode, isErrorCode, isSpurError } from '@spur/domain';
 import {
   checkRun,
@@ -296,6 +296,8 @@ export interface ActionDeps {
   adapters: EngineAdapters;
   log: LogSink;
   metrics: MetricsSink;
+  /** The API's channel types; `runRoute` polls only a route whose adapters can poll (Q-302). */
+  channels: ChannelRegistry;
   /** Built once over `adapters` when absent. */
   runs?: RunFunctions;
 }

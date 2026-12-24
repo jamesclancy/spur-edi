@@ -134,7 +134,8 @@ export async function submitInbound(
  * Polls a route's inbound channels now (section 8 "Manual": "Same as scheduled", Q-297 point 3).
  * Creates an open `manual` run for the route and sends one `ingest` job that names it; the ingest
  * handler polls the route's pollable channels into the run and then seals it (CR-031). The run is
- * returned while the poll is still queued (REQ-API-009).
+ * returned while the poll is still queued (REQ-API-009). The process's channel registry decides
+ * which channels can poll (`pollableChannels`); a route with none is refused (Q-300 point 1).
  */
 export async function runRoute(
   context: RunContext,
@@ -152,7 +153,7 @@ export async function runRoute(
   }
   const [first] = pollableChannels(config, route, context.deps.channels);
   if (first === undefined) {
-    // SPEC-Q-300: a route that only push channels feed cannot be polled, and no run is written.
+    // SPEC-Q-300: a route that no pollable channel feeds cannot be polled, and no run is written.
     throw new SpurError('CONFIG_INVALID', 'The route has no inbound channel that can be polled', {
       details: { routeId: id, mode: 'poll' },
     });
@@ -193,25 +194,17 @@ export async function runRoute(
 }
 
 /**
- * Inbound channel types that never poll, for a caller that passes no channel registry (the API and
- * `spur run` today). SPEC-Q-302.
- */
-const PUSH_ONLY_TYPES: ReadonlySet<string> = new Set(['http-in', 'as2']);
-
-/**
  * The channels a manual poll of the route polls: its inbound legs in `seq` order, each active
- * inbound channel of the snapshot once, if its type can poll. With a registry, a type polls when its
- * adapter has `poll`; without one, unless it is a known push-only type (SPEC-Q-302).
+ * inbound channel of the snapshot once, if the process's registry has an inbound adapter for its
+ * type with `poll` (Q-302 point 1). A type the registry lacks, or whose adapter only receives
+ * pushed files, is left out.
  */
 export function pollableChannels(
   config: CompiledConfig,
   route: CompiledRoute,
-  registry: ChannelRegistry | undefined,
+  registry: ChannelRegistry,
 ): CompiledChannel[] {
-  const canPoll = (type: string): boolean =>
-    registry === undefined
-      ? !PUSH_ONLY_TYPES.has(type)
-      : registry.inbound(type)?.poll !== undefined;
+  const canPoll = (type: string): boolean => registry.inbound(type)?.poll !== undefined;
   const found: CompiledChannel[] = [];
   for (const leg of [...route.inbound].sort((a, b) => a.seq - b.seq)) {
     const channel = config.channels.find((c) => c.id === leg.channelId && c.direction === 'in');
