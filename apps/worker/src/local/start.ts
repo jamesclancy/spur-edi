@@ -13,9 +13,11 @@ import {
   type RunFunctions,
   syncSchedules,
 } from '@spur/engine';
-import type { AdapterSet } from '@spur/ports';
+import type { AdapterSet, Clock } from '@spur/ports';
 import {
   createHousekeeping,
+  createHousekeepingPasses,
+  type HousekeepingPasses,
   type HousekeepingTimers,
   startHousekeepingSchedules,
 } from '../housekeeping.ts';
@@ -44,12 +46,27 @@ export interface LocalWorkerOptions {
   startTimeoutMs?: number;
   /** Default true: the every-15-minutes and daily housekeeping schedules (WP-311). */
   housekeeping?: boolean;
+  /**
+   * The `Clock` of the runtime the worker builds (REQ-CON-006, CR-037 decision point 2). Default
+   * the system clock; ignored when `runtime` is passed, whose adapters carry their own. For
+   * in-process callers only: no environment variable sets it.
+   */
+  clock?: Clock;
 }
+
+/** Runs a housekeeping pass now (CR-037 decision point 2). */
+export type LocalHousekeeping = Pick<HousekeepingPasses, 'every15m' | 'daily'>;
 
 export interface LocalWorker {
   runtime: LocalRuntime;
   runs: RunFunctions;
   sources: EventSources;
+  /**
+   * Runs a housekeeping pass now, on the runtime's clock. It shares the schedules' guards: a pass
+   * of the same kind in flight is waited for first, so two never run at once. Available whether
+   * or not the schedules run.
+   */
+  housekeeping: LocalHousekeeping;
   /** Stops the sources, waits for the jobs in flight and closes what the worker opened. */
   stop(): Promise<void>;
 }
@@ -132,6 +149,7 @@ export async function startLocalWorker(
     (await buildLocalRuntime(env.SPUR_RUNTIME, source, {
       logger: log,
       ...(options.startTimeoutMs === undefined ? {} : { startTimeoutMs: options.startTimeoutMs }),
+      ...(options.clock === undefined ? {} : { clock: options.clock }),
     }));
   const { adapters } = runtime;
   const s3 = createAwsS3ClientFactory();
@@ -201,30 +219,32 @@ export async function startLocalWorker(
       throw error;
     });
 
+    const passes = createHousekeepingPasses(
+      createHousekeeping(adapters, {
+        log,
+        metrics,
+        ...(env.SPUR_STALE_QUEUED_SECONDS === undefined
+          ? {}
+          : { staleQueuedSeconds: env.SPUR_STALE_QUEUED_SECONDS }),
+      }),
+      log,
+    );
     const housekeeping: HousekeepingTimers | undefined =
       options.housekeeping === false
         ? undefined
-        : startHousekeepingSchedules(
-            createHousekeeping(adapters, {
-              log,
-              metrics,
-              ...(env.SPUR_STALE_QUEUED_SECONDS === undefined
-                ? {}
-                : { staleQueuedSeconds: env.SPUR_STALE_QUEUED_SECONDS }),
-            }),
-            log,
-            adapters.clock,
-          );
+        : startHousekeepingSchedules(passes, log, adapters.clock);
 
     let stopping: Promise<void> | undefined;
     return {
       runtime,
       runs,
       sources,
+      housekeeping: { every15m: passes.every15m, daily: passes.daily },
       stop() {
         stopping ??= (async () => {
           await sources.close();
           await housekeeping?.stop();
+          await passes.idle();
           gated.close();
           await stopConsumer();
           s3.destroy();
