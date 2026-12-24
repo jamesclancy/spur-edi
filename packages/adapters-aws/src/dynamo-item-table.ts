@@ -265,16 +265,16 @@ export class DynamoItemTable implements ItemTable {
     const index = indexDefinition(request.index);
     const p = new Placeholders();
     let expression = `${p.name(index.partitionKey)} = ${p.value(request.pk)}`;
-    const sk = p.name(index.sortKey);
+    const sk = () => p.name(index.sortKey);
     const { skAtLeast, skBelow } = request;
     if (skAtLeast !== undefined && skBelow !== undefined) {
       // BETWEEN is inclusive. Callers whose sort keys extend the bound (CR-033 run keys
       // `<startedAt>#<runId>` against an instant) never store a key equal to `skBelow`.
-      expression += ` AND ${sk} BETWEEN ${p.value(skAtLeast)} AND ${p.value(skBelow)}`;
+      expression += ` AND ${sk()} BETWEEN ${p.value(skAtLeast)} AND ${p.value(skBelow)}`;
     } else if (skBelow !== undefined) {
-      expression += ` AND ${sk} < ${p.value(skBelow)}`;
+      expression += ` AND ${sk()} < ${p.value(skBelow)}`;
     } else if (skAtLeast !== undefined) {
-      expression += ` AND ${sk} >= ${p.value(skAtLeast)}`;
+      expression += ` AND ${sk()} >= ${p.value(skAtLeast)}`;
     }
     const out = await this.#send(() =>
       this.#client.send(
