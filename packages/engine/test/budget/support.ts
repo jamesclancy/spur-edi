@@ -4,6 +4,7 @@
 import { MemoryItemTable } from '@spur/adapters-local';
 import type { Clock, JobHandler, QueueName, TrackingStore } from '@spur/ports';
 import { createTrackingStore, type ItemTable, WriteMeter } from '@spur/tracking';
+import { expect } from 'vitest';
 import { TENANT } from '../framework/support.ts';
 import { artifact } from '../parse/support.ts';
 import {
@@ -20,7 +21,7 @@ const isPollState = (pk: unknown): boolean => String(pk).includes('#ST#sys.chann
 
 /**
  * The memory table behind two write meters: one for the poll's channel state, which a poll pays once
- * however many files it finds, and one for everything else (SPEC-Q-281).
+ * however many files it finds, and one for everything else (Q-281).
  */
 export function meteredTable(clock: Clock): {
   table: ItemTable;
@@ -55,8 +56,13 @@ export interface Metered {
   reset(): void;
 }
 
-/** A tracking store factory for `scheduledWorld` whose writes are metered. */
-export function metered(): Metered {
+/**
+ * A tracking store factory for `scheduledWorld` whose writes are metered. `extraWrites` makes the
+ * flow pay that many more units: the parse stage writes one more item with the first control number it
+ * records, so a test can show that the budget check catches a flow one unit over budget.
+ */
+export function metered(options: { extraWrites?: number } = {}): Metered {
+  let extra = options.extraWrites ?? 0;
   let meters: ReturnType<typeof meteredTable> | undefined;
   let numbers = 0;
   const need = () => {
@@ -68,8 +74,10 @@ export function metered(): Metered {
       meters = meteredTable(clock);
       const store = createTrackingStore({ table: meters.table, clock });
       const record = store.recordControlNumber.bind(store);
+      const table = meters.table;
       store.recordControlNumber = async (...args) => {
         numbers++;
+        for (; extra > 0; extra--) await table.put({ PK: `T#${TENANT}#EXTRA`, SK: `X#${extra}` });
         return record(...args);
       };
       return store;
@@ -91,6 +99,18 @@ export function metered(): Metered {
  */
 export function writeBudget(documents: 1 | 500, controlNumbers: number): number {
   return (documents === 1 ? 28 : 15 * documents) + 2 * controlNumbers;
+}
+
+/**
+ * The REQ-TRK-002 check of AC5: the flow's own writes within `writeBudget`, and the poll's channel state
+ * within 4 units, paid once per poll and outside the per-file budget (Q-281).
+ */
+export function expectWithinBudget(meter: Metered, documents: 1 | 500): void {
+  // The interchange number and one message number per document (REQ-ENV-004).
+  const numbers = meter.controlNumbers();
+  expect(numbers).toBe(1 + documents);
+  expect(meter.pipeline().units).toBeLessThanOrEqual(writeBudget(documents, numbers));
+  expect(meter.poll().units).toBeLessThanOrEqual(4);
 }
 
 /**

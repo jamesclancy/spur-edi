@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { interchange, ordersMessage } from '../parse/support.ts';
 import { type ScheduledWorld, scheduledWorld, tick, workerHandlers } from '../runs/support.ts';
-import { metered, outcomeOf, twice, writeBudget } from './support.ts';
+import { expectWithinBudget, metered, outcomeOf, twice, writeBudget } from './support.ts';
 
 const fileOf = (documents: number): string =>
   interchange(Array.from({ length: documents }, (_, i) => ordersMessage(`${i + 1}`)));
@@ -23,8 +23,8 @@ async function drain(world: ScheduledWorld, duplicate: Delivery): Promise<void> 
 }
 
 /** One tick that finds one file of `documents` documents, metered from the tick to delivery. */
-async function pollOne(documents: 1 | 500) {
-  const meter = metered();
+async function pollOne(documents: 1 | 500, extraWrites = 0) {
+  const meter = metered({ extraWrites });
   const world = await scheduledWorld({ tracking: meter.tracking });
   await world.drop('orders.edi', fileOf(documents));
   meter.reset();
@@ -48,20 +48,24 @@ describe('REQ-TRK-002 write budget, all stages included', () => {
           open: undefined,
         },
       ]);
-      // The interchange number and one message number per document (REQ-ENV-004).
-      const numbers = meter.controlNumbers();
-      expect(numbers).toBe(1 + documents);
-      expect(meter.pipeline().units).toBeLessThanOrEqual(writeBudget(documents, numbers));
-      // SPEC-Q-281: the poll's channel state is paid once per poll and has a budget of its own.
-      expect(meter.poll().units).toBeLessThanOrEqual(4);
+      expectWithinBudget(meter, documents);
     },
     60_000,
   );
 
-  it('REQ-TRK-002 AC5 the budget check fails one unit above budget', () => {
+  it('REQ-TRK-002 AC5 the budget check fails when the flow writes one unit above budget', async () => {
     expect(writeBudget(1, 2)).toBe(32);
     expect(writeBudget(500, 501)).toBe(8_502);
-    expect(() => expect(33).toBeLessThanOrEqual(writeBudget(1, 2))).toThrow();
+    const { meter: exact } = await pollOne(1);
+    const { world, meter: over } = await pollOne(1, 1);
+    // The extra write changes nothing else: the file is still sent and its run is ok.
+    expect(await outcomeOf(world)).toMatchObject({ sent: 1, runs: [{ status: 'ok' }] });
+    expect(over.pipeline().units).toBe(exact.pipeline().units + 1);
+    expect(over.poll().units).toBe(exact.poll().units);
+    // The single-document flow measures exactly its budget, so one unit more fails the check.
+    expect(exact.pipeline().units).toBe(writeBudget(1, 2));
+    expect(() => expectWithinBudget(exact, 1)).not.toThrow();
+    expect(() => expectWithinBudget(over, 1)).toThrow();
   });
 });
 
