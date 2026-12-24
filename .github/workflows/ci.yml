@@ -1,7 +1,7 @@
 # Section 17 PR gates: 1 typecheck and lint, 2 unit tests, 4 contract checks and
 # 5 license allowlist (all in `pnpm verify`, run here as four shards), 6 osv-scanner,
 # 7 commit checks; plus the G0 local stack job (WP-002), the integration tests, one runner
-# per package, and the web e2e.
+# per package, and the web e2e. Spec-only changes run only the commit checks (see `changes`).
 name: ci
 
 on:
@@ -21,11 +21,72 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Decides whether the change touches anything that a check reads. Spec-only changes (plans,
+  # questions, gate reports, the factory's own prompts) skip the test jobs; the summary jobs
+  # below still report success, so every commit on main gets a complete, passing run.
+  #
+  # Spec-only paths: specs/**, the root AGENTS.md, CLAUDE.md and README.md, and the
+  # spur-factory skill's SKILL.md and roles/*.md. No test, tool or build step reads them.
+  # Spec files that tests or repo:check do read are not spec-only, so they still run everything:
+  #   specs/adr/**                  repo:check adr-check, tools/repo-checks tests
+  #   specs/cr/**                   grammar checksum contract test, graphql schema-contract
+  #   specs/sections/05-*, 20-*     tools/repo-checks ADR tests
+  #   specs/sections/10-*           grammar typegen and script-runtime tests (section 10 example)
+  # A new test or tool that reads another spec file must add it to READERS.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          # Only commits and trees are needed to list changed files.
+          filter: blob:none
+      - name: List changed files outside the spec-only paths
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          QUEUE_HEAD: ${{ github.event.merge_group.head_sha }}
+          SPEC_ONLY: '^(specs/.+|AGENTS\.md|CLAUDE\.md|README\.md|\.claude/skills/spur-factory/(SKILL\.md|roles/[^/]+\.md))$'
+          READERS: "^specs/(adr/|cr/|sections/(05|10|20)-)"
+        run: |
+          case "$EVENT" in
+            pull_request) range="$PR_BASE...$PR_HEAD" ;;
+            push) range="$PUSH_BEFORE..$GITHUB_SHA" ;;
+            merge_group) range="$QUEUE_BASE..$QUEUE_HEAD" ;;
+            *) range="" ;;
+          esac
+          # No usable base (new branch, force push, other event): run everything.
+          if [ -z "$range" ] || ! files=$(git diff --name-only --no-renames "$range" 2>/dev/null); then
+            echo "No base to compare ($EVENT ${range:-none}); running every job."
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf 'Changed files (%s):\n%s\n' "$range" "$files"
+          # The first changed file that a check reads or that is not spec-only, if any.
+          code=$(printf '%s\n' "$files" | grep -E "$READERS" | head -n 1 || true)
+          [ -n "$code" ] || code=$(printf '%s\n' "$files" | grep -vE "$SPEC_ONLY" | head -n 1 || true)
+          if [ -z "$files" ] || [ -n "$code" ]; then
+            echo "Not spec-only (first: ${code:-empty diff}); running every job."
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Spec-only change; skipping the test jobs."
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # `pnpm verify` on four runners (tools/repo-checks/src/verify-shard.ts): the codec tests,
   # the script sandbox tests, the other unit and contract tests, and the rest (typecheck,
   # lint, build, license and repo checks).
   verify:
     name: verify (${{ matrix.shard }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -88,6 +149,8 @@ jobs:
 
   osv:
     name: osv-scanner
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -116,6 +179,8 @@ jobs:
   # packages that have integration tests, so each one gets its own runner.
   stack-plan:
     name: stack plan
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.changes.outputs.run }}
@@ -225,6 +290,8 @@ jobs:
   # builds the console and starts its own mock API, so files never share state.
   web-e2e:
     name: web e2e (${{ matrix.shard }}/5)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -285,15 +352,19 @@ jobs:
   # One stable check name for the integration tests, whatever packages the matrix holds.
   integration-result:
     name: integration tests
-    needs: [stack-plan, integration]
+    needs: [changes, stack-plan, integration]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Check the integration matrix
         env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
           PLAN: ${{ needs.stack-plan.result }}
           RESULT: ${{ needs.integration.result }}
         run: |
+          [ "$CHANGES" = "success" ] || { echo "changes: $CHANGES"; exit 1; }
+          if [ "$CODE" != "true" ]; then echo "Spec-only change; integration tests skipped."; exit 0; fi
           echo "stack plan: $PLAN; integration matrix: $RESULT"
           [ "$PLAN" = "success" ] || exit 1
           [ "$RESULT" = "success" ] || [ "$RESULT" = "skipped" ]
@@ -301,13 +372,17 @@ jobs:
   # One stable check name for the web e2e shards.
   web-e2e-result:
     name: web e2e
-    needs: web-e2e
+    needs: [changes, web-e2e]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Check the web e2e shards
         env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
           RESULT: ${{ needs.web-e2e.result }}
         run: |
+          [ "$CHANGES" = "success" ] || { echo "changes: $CHANGES"; exit 1; }
+          if [ "$CODE" != "true" ]; then echo "Spec-only change; web e2e skipped."; exit 0; fi
           echo "web e2e shards: $RESULT"
           [ "$RESULT" = "success" ]
