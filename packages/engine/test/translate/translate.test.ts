@@ -283,7 +283,7 @@ describe('mapping errors', () => {
       'MAPPING_MEMORY',
       'a memory bomb',
       // The bomb reaches the 64 MB cap in a few 8 MB allocations, so little CPU is spent before it.
-      // The CPU budget is measured on a wall clock (SPEC-Q-286), so on a loaded runner a slower
+      // The CPU budget is measured on a wall clock (SPEC-Q-288), so on a loaded runner a slower
       // bomb could reach it first: a larger budget keeps memory, not time, the limit this case
       // reaches, as in script-runtime's memory-bomb escape suite. The memory limit is the default.
       `const all: Uint8Array[] = []; for (;;) all.push(new Uint8Array(8 * 1024 * 1024).fill(1));`,
