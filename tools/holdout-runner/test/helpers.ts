@@ -39,6 +39,14 @@ export function manifest(over: Record<string, unknown> = {}): Record<string, unk
   };
 }
 
+/** A format 2 manifest's overrides: steps instead of inbound (CR-037 section 3). */
+export const v2 = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  format: 2,
+  inbound: undefined,
+  steps: [{ do: 'drop', channel: 'in', file: 'inbound/orders.edi' }],
+  ...over,
+});
+
 /** Writes `sets/<set>/<name>/` with a manifest and the files it names. */
 export async function writeScenario(
   root: string,
