@@ -35,6 +35,7 @@ import {
   type ErrorOutcome,
   memoryBreach,
   memoryOutcome,
+  thrownLocation,
   thrownOutcome,
 } from './result.ts';
 import { compiledQuickJs } from './wasm.ts';
@@ -667,7 +668,15 @@ class QuickJsSession implements ScriptSession {
       // check, in which case the worker was replaced.
       outcome = memoryOutcome('stack', this.limits.stackBytes);
     } else if (bridge.fatal !== undefined) {
-      outcome = { kind: 'error', ...bridge.fatal };
+      // The breach's own error, when the script let it through, says where the script made it.
+      const location =
+        thrown !== undefined && thrown.message?.includes(bridge.fatal.message) === true
+          ? thrownLocation(thrown, bundle.sourceMap)
+          : undefined;
+      outcome =
+        location === undefined
+          ? { kind: 'error', ...bridge.fatal }
+          : { kind: 'error', ...bridge.fatal, location };
     } else if (run.timedOut) {
       outcome = {
         kind: 'error',

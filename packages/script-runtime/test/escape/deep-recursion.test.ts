@@ -55,11 +55,12 @@ describeEscapeCategory('deep recursion', [
     return ctx.newDoc();`),
   },
   {
-    name: 'recursion through state reads and counters the script catches',
+    // Reads of new keys, so each one is a bridge hop; counters would stop at 100 items (Q-271).
+    name: 'recursion through state reads the script catches',
     expect: 'MAPPING_MEMORY',
     limits: hopLimits,
     source:
-      mapping(`    const f = (n: number): number => { try { ctx.state.get('ns', 'k'); ctx.counters.next('seq'); } catch { /* swallowed */ } return f(n + 1); };
+      mapping(`    const f = (n: number): number => { try { ctx.state.get('ns', 'k' + n); } catch { /* swallowed */ } return f(n + 1); };
     f(0);
     return ctx.newDoc();`),
   },
