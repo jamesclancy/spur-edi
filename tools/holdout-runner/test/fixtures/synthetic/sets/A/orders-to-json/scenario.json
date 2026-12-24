@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "set": "A",
+  "tags": ["critical"],
+  "description": "Synthetic: an ORDERS D96A dropped into the demo folder becomes the section 10 JSON order.",
+  "bundle": "bundle.zip",
+  "inbound": [{ "channel": "demo-in", "file": "inbound/orders.edi" }],
+  "expect": {
+    "outbound": [
+      { "channel": "demo-out", "name": "*", "file": "expected/order.json", "compare": "semantic" }
+    ],
+    "artifacts": [
+      { "match": { "kind": "file", "direction": "in", "filename": "orders.edi" }, "status": "ok" }
+    ]
+  },
+  "timeBudgetSeconds": 30
+}

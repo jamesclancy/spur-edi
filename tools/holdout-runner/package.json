@@ -1,0 +1,36 @@
+{
+  "name": "@spur/holdout-runner",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Runs the holdout scenarios of specs/holdout-format.md from a path outside this repository against the local stack, and later AWS staging, and prints a pass-rate report per set (WP-314).",
+  "bin": {
+    "spur-holdout": "./src/cli/spur-holdout.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:int": "vitest run --config vitest.int.config.ts"
+  },
+  "dependencies": {
+    "@spur/adapters-local": "workspace:*",
+    "@spur/channels": "workspace:*",
+    "@spur/config-compiler": "workspace:*",
+    "@spur/db": "workspace:*",
+    "@spur/domain": "workspace:*",
+    "@spur/engine": "workspace:*",
+    "@spur/ports": "workspace:*",
+    "@spur/worker": "workspace:*",
+    "decimal.js": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@spur/api": "workspace:*",
+    "@spur/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
