@@ -1,4 +1,5 @@
 import type { JobHandler, QueueName } from '@spur/ports';
+import { createAckMatchStep } from './acks/match.ts';
 import { deliverStage } from './deliver/stage.ts';
 import { createEnvelopeStep } from './envelope/index.ts';
 import { flushStage } from './flush/index.ts';
@@ -8,12 +9,13 @@ import { createDocumentStage, createProcessStage } from './parse/index.ts';
 import { createTranslateStep } from './translate/index.ts';
 import type { EngineDeps, StageDefinition } from './types.ts';
 
+const ackMatch = createAckMatchStep();
 const translate = createTranslateStep();
 const envelope = createEnvelopeStep();
 
 /** Every stage of the engine. A stage package adds its definition here and nowhere else. */
 export const STAGE_DEFINITIONS: readonly StageDefinition[] = [
-  createProcessStage([translate, envelope]),
+  createProcessStage([ackMatch, translate, envelope]),
   createDocumentStage('parsed', [translate, envelope]),
   createDocumentStage('translated', [envelope]),
   flushStage,
