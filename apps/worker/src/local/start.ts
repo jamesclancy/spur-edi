@@ -11,6 +11,11 @@ import {
   type RunFunctions,
 } from '@spur/engine';
 import type { AdapterSet } from '@spur/ports';
+import {
+  createHousekeeping,
+  type HousekeepingTimers,
+  startHousekeepingSchedules,
+} from '../housekeeping.ts';
 import { stdoutLog, stdoutMetrics } from '../stdout.ts';
 import { createWorker } from '../worker.ts';
 import { type LocalWorkerEnv, parseLocalWorkerEnv } from './env.ts';
@@ -33,6 +38,8 @@ export interface LocalWorkerOptions {
   publishSnapshots?: SnapshotPublisher;
   /** How long each compose service has to answer at start. */
   startTimeoutMs?: number;
+  /** Default true: the every-15-minutes and daily housekeeping schedules (WP-311). */
+  housekeeping?: boolean;
 }
 
 export interface LocalWorker {
@@ -80,7 +87,8 @@ function databasePublisher(env: LocalWorkerEnv, log: LogSink): SnapshotPublisher
 /**
  * The local worker process (section 4 local topology, section 6 `apps/worker`): the adapter set of
  * `SPUR_RUNTIME`, the four job queues through `JobConsumer` with the same handlers as the Lambda
- * entries (REQ-ARC-005), node-cron schedules and the event sources of the snapshots' channels.
+ * entries (REQ-ARC-005), node-cron schedules, the housekeeping schedules (WP-311) and the event
+ * sources of the snapshots' channels.
  */
 export async function startLocalWorker(
   source: Record<string, string | undefined>,
@@ -147,6 +155,15 @@ export async function startLocalWorker(
       throw error;
     });
 
+    const housekeeping: HousekeepingTimers | undefined =
+      options.housekeeping === false
+        ? undefined
+        : startHousekeepingSchedules(
+            createHousekeeping(adapters, { log, metrics }),
+            log,
+            adapters.clock,
+          );
+
     let stopping: Promise<void> | undefined;
     return {
       runtime,
@@ -155,6 +172,7 @@ export async function startLocalWorker(
       stop() {
         stopping ??= (async () => {
           await sources.close();
+          await housekeeping?.stop();
           gated.close();
           await stopConsumer();
           s3.destroy();
