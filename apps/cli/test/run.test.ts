@@ -221,4 +221,44 @@ describe('spur run (WP-310)', () => {
     const run = await adapters.tracking.getRun(DEMO_IDS.tenant, runId ?? '');
     expect(run).toMatchObject({ id: runId, trigger: expect.anything() });
   });
+
+  it('WP-310 a stack that cannot be reached exits 1 with the reason, not 2', async () => {
+    let err = '';
+    const code = await main(['run', '--file', 'orders.edi', '--channel', DEMO_CODES.in], {
+      stdout() {},
+      stderr: (t) => {
+        err += t;
+      },
+      cwd: root,
+      connect: async () => {
+        throw new Error('the local stack did not answer: dynamodb (localhost:8000)');
+      },
+    });
+    expect(code).toBe(1);
+    expect(err).toContain('could not reach the local stack');
+    expect(err).toContain('dynamodb');
+    expect(err).not.toContain('Usage:');
+  });
+
+  it('WP-310 a tracking failure during --wait exits 1 with the reason and still closes', async () => {
+    const { target, closed } = await demoTarget();
+    await writeFile(join(root, 'orders.edi'), DEMO_SAMPLE_ORDERS);
+    const broken: RunTarget = {
+      ...target,
+      tracking: {
+        // The memory store is a class: its methods are not own properties to spread.
+        getRun: (tenantId, runId) => target.tracking.getRun(tenantId, runId),
+        getRunCounts: async () => {
+          throw new Error('tracking table unreachable');
+        },
+      },
+    };
+    const result = await spur(
+      ['run', '--file', 'orders.edi', '--channel', DEMO_CODES.in, '--wait'],
+      broken,
+    );
+    expect(result.code).toBe(1);
+    expect(result.err).toMatch(/could not read run [0-9a-f-]{36}: tracking table unreachable/);
+    expect(closed()).toBe(true);
+  });
 });

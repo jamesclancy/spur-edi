@@ -157,6 +157,12 @@ async function awaitEnd(
   }
 }
 
+/** `CODE: message` for a SpurError, the message otherwise. */
+const reason = (error: unknown): string => {
+  if (isSpurError(error)) return `${error.code}: ${error.message}`;
+  return error instanceof Error ? error.message : String(error);
+};
+
 const countsLine = ({ pending, ok, error }: RunCounts): string =>
   `pending ${pending}, ok ${ok}, error ${error}`;
 
@@ -177,7 +183,14 @@ export async function runCommand(
     io.stdout(RUN_USAGE);
     return EXIT_OK;
   }
-  const target = await connect();
+  let target: RunTarget;
+  try {
+    target = await connect();
+  } catch (error) {
+    // Not a usage error: the stack is down or did not answer (the start check names the service).
+    io.stderr(`spur: could not reach the local stack: ${reason(error)}\n`);
+    return EXIT_FAILED;
+  }
   try {
     let run: Run;
     try {
@@ -187,20 +200,24 @@ export async function runCommand(
         io.stderr(`spur: ${error.message}\n`);
         return EXIT_USAGE;
       }
-      if (!isSpurError(error)) throw error;
-      io.stderr(`spur: the run did not start: ${error.code}: ${error.message}\n`);
+      io.stderr(`spur: the run did not start: ${reason(error)}\n`);
       return EXIT_FAILED;
     }
     io.stdout(`run ${run.id} started\n`);
     if (!request.wait) return EXIT_OK;
-    const ended = await awaitEnd(target, run, request.timeoutMs, io.pollMs ?? 500);
-    if (ended === undefined) {
-      io.stderr(`spur: run ${run.id} is still running after ${request.timeoutMs / 1000} s\n`);
+    try {
+      const ended = await awaitEnd(target, run, request.timeoutMs, io.pollMs ?? 500);
+      if (ended === undefined) {
+        io.stderr(`spur: run ${run.id} is still running after ${request.timeoutMs / 1000} s\n`);
+        return EXIT_FAILED;
+      }
+      const counts = await target.tracking.getRunCounts(run.tenantId, run.id, { snapshot: true });
+      io.stdout(`run ${run.id} ${ended.status}: ${countsLine(counts)}\n`);
+      return ended.status === 'ok' ? EXIT_OK : EXIT_FAILED;
+    } catch (error) {
+      io.stderr(`spur: could not read run ${run.id}: ${reason(error)}\n`);
       return EXIT_FAILED;
     }
-    const counts = await target.tracking.getRunCounts(run.tenantId, run.id, { snapshot: true });
-    io.stdout(`run ${run.id} ${ended.status}: ${countsLine(counts)}\n`);
-    return ended.status === 'ok' ? EXIT_OK : EXIT_FAILED;
   } finally {
     await target.close();
   }
