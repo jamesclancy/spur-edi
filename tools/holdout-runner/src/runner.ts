@@ -1,3 +1,4 @@
+import { grammarBook } from './compare/grammars.ts';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { SystemClock } from '@spur/adapters-local';
@@ -121,11 +122,15 @@ export async function runScenario(
   const captures = new Map<string, string>();
   const resolve = resolver(captures);
 
+  // CR-037 section 14: grammars come from the bundle, read only when an entry names one.
+  let bundle: Uint8Array | undefined;
+  const grammars = grammarBook(() => bundle);
   let session: Session;
   try {
+    bundle = await file(m.bundle);
     session = await target.open({
       name: scenario.name,
-      bundle: await file(m.bundle),
+      bundle,
       secrets: m.secrets ?? {},
       channels: channelsOf(scenario),
     });
@@ -135,7 +140,7 @@ export async function runScenario(
   /** Unmet expectations and the outbound match, read once. */
   const evaluate = async () => {
     const seen = await observe(session);
-    const matched = outboundSymptoms(m, seen.outbound, expected);
+    const matched = outboundSymptoms(m, seen.outbound, expected, grammars);
     const unmet = [...matched.symptoms, ...artifactSymptoms(m, seen.artifacts, resolve)];
     return { ...seen, matched, unmet };
   };
@@ -150,7 +155,7 @@ export async function runScenario(
     if (steps !== undefined) {
       // CR-037 section 3: the budget runs from the start of the first step.
       const failed = await runSteps(
-        { session, file, now, sleep: pause, pollMs, deadline, captures },
+        { session, file, now, sleep: pause, pollMs, deadline, captures, grammars },
         steps,
       );
       if (failed !== undefined) {

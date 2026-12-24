@@ -27,9 +27,9 @@ export const FEATURES = {
   'capture from drop': false,
   'outbound http': false,
   /** WP-314j */
-  'outbound order unordered': false,
-  'outbound grammar': false,
-  'optional ignore entries': false,
+  'outbound order unordered': true,
+  'outbound grammar': true,
+  'optional ignore entries': true,
   /** WP-314k */
   exclusive: false,
   /** WP-314l */
