@@ -1,6 +1,7 @@
 import {
   type ByteRange,
   type CodecGrammar,
+  type DocumentBoundary,
   EDIFACT_SYNTAX_IDS,
   type EdifactInterchangeInfo,
   encode,
@@ -54,7 +55,9 @@ export function fileIssues(
     // The record cap: more than 499,999 messages reach it, and the checks go on past it.
     .filter((i) => i.severity === 'error' && i.code !== 'PARSE_STRUCTURE')
     .map((i) => outline.inFile(i));
-  if (errors.length > 0) return errors;
+  // Q-276 point 4: the CONTRL rejects such an interchange whole (0085 code 30), so none of it goes on.
+  const mixed = editype === 'edifact' ? interchanges.flatMap(mixedIssue) : [];
+  if (mixed.length > 0 || errors.length > 0) return [...mixed, ...errors];
   if (interchanges.length === 0) return [broken('The file holds no interchange', 0)];
   if (messages.length === outline.emptied.size) return [];
   // The codec accepts a message after a UNZ, but no interchange lists it: it would be lost.
@@ -62,6 +65,21 @@ export function fileIssues(
   return stray === undefined
     ? []
     : [outline.inFile(broken('Message is outside an interchange', stray.range.start))];
+}
+
+/**
+ * An EDIFACT interchange whose messages are partly in functional groups and partly outside any:
+ * an error of the interchange itself (R.1186 0085 code 30). The envelope scan accepts it, and its
+ * UNZ counts only the groups.
+ */
+export const mixesGroupsAndMessages = ({ groups, documents }: InterchangeInfo): boolean =>
+  groups.length > 0 && documents.some((d) => d.group === undefined);
+
+function mixedIssue(interchange: InterchangeInfo): Issue[] {
+  if (!mixesGroupsAndMessages(interchange)) return [];
+  const loose = interchange.documents.find((d) => d.group === undefined) as DocumentBoundary;
+  const message = 'Interchange mixes functional groups with messages outside any group';
+  return [broken(message, loose.range.start)];
 }
 
 const broken = (message: string, offset: number): Issue => ({

@@ -1,0 +1,19 @@
+{
+  "code": "contrl_0083",
+  "name": "Action, coded",
+  "columns": ["meaning", "description"],
+  "entries": {
+    "4": {
+      "meaning": "This level and all lower levels rejected",
+      "description": "The corresponding referenced-level and all its lower referenced-levels are rejected. One or more errors are reported at this reporting-level or a lower reporting-level."
+    },
+    "7": {
+      "meaning": "This level acknowledged, next lower level acknowledged if not explicitly rejected",
+      "description": "The corresponding referenced-level is acknowledged. All messages or functional groups at the next lower referenced-level are acknowledged except those explicitly reported as rejected at the next lower reporting-level in this CONTRL message."
+    },
+    "8": {
+      "meaning": "Interchange received",
+      "description": "Indication of interchange receipt, see clause 3."
+    }
+  }
+}
