@@ -87,7 +87,14 @@ export type RecordRef = (record: number) => ArtifactBlobRef;
 
 export type StepOutcome = Pick<
   StageOutcome,
-  'payloads' | 'children' | 'childResults' | 'sideEffects' | 'jobs' | 'events' | 'otherEvents'
+  | 'payloads'
+  | 'children'
+  | 'childResults'
+  | 'sideEffects'
+  | 'merges'
+  | 'jobs'
+  | 'events'
+  | 'otherEvents'
 > & {
   /** What the step adds to the document's own artifact, for example status `ok`. */
   document?: Pick<NewArtifact, 'status' | 'businessRef' | 'mappingVersionId'>;
@@ -437,6 +444,7 @@ export function mergeOutcomes(outcomes: readonly StepOutcome[]): StepOutcome {
     children: [{ artifacts }, ...own.filter((c) => c.parentId !== undefined)],
     childResults: outcomes.flatMap((o) => o.childResults ?? []),
     sideEffects: outcomes.flatMap((o) => o.sideEffects ?? []),
+    merges: outcomes.flatMap((o) => o.merges ?? []),
     jobs: outcomes.flatMap((o) => o.jobs ?? []),
     events: outcomes.flatMap((o) => o.events ?? []),
     otherEvents: outcomes.flatMap((o) => o.otherEvents ?? []),

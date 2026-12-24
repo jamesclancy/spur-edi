@@ -6,6 +6,16 @@ export { as2ObjectKey, withAs2ObjectNames } from './deliver/as2.ts';
 export { BACKOFF_MINUTES } from './deliver/backoff.ts';
 export { deliverStage, SENT_EVENT_CODE } from './deliver/stage.ts';
 export { createEnvelopeStep, selectOutboundLeg } from './envelope/index.ts';
+export {
+  batchIdOf,
+  MERGE_BATCH_EVENT_CODE,
+  type MergeBatchRef,
+  type MergeKeyParts,
+  mergeFileIdOf,
+  mergeKeyOf,
+  runIndexOf,
+} from './envelope/merge.ts';
+export { flushRunBatches, flushStage, MERGED_EVENT_CODE } from './flush/index.ts';
 export * from './handler.ts';
 export * from './jobs.ts';
 export * from './logging.ts';

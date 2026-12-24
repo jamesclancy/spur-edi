@@ -11,9 +11,9 @@ import type { EffectiveGrammar } from '@spur/grammar';
 import type { OutboundDocument } from '../parse/stage.ts';
 import type { ControlNumbers } from './numbers.ts';
 
-type X12Settings = Extract<CompleteEnvelopeSettings, { editype: 'x12' }>;
-type EdifactSettings = Extract<CompleteEnvelopeSettings, { editype: 'edifact' }>;
-type Content = Pick<OutboundDocument, 'tree' | 'grammar'>;
+export type X12Settings = Extract<CompleteEnvelopeSettings, { editype: 'x12' }>;
+export type EdifactSettings = Extract<CompleteEnvelopeSettings, { editype: 'edifact' }>;
+export type Content = Pick<OutboundDocument, 'tree' | 'grammar'>;
 
 /** GS01 by transaction set (REQ-ENV-001). SPEC-Q-274: point 3, other sets have no place to say it. */
 const FUNCTIONAL_IDS = new Map([
@@ -26,28 +26,52 @@ const FUNCTIONAL_IDS = new Map([
 
 /** One X12 document in an interchange of its own (REQ-ENV-001). `at` is written in UTC. */
 export function writeX12(
-  { tree, grammar }: Content,
+  content: Content,
   settings: X12Settings,
   numbers: ControlNumbers,
+  options: { test: boolean; at: Date },
+): WriteResult {
+  const group = {
+    controlNumber: numbers.gs,
+    documents: [{ ...content, controlNumber: numbers.st }],
+  };
+  return writeX12Groups([group], settings, numbers.isa, options);
+}
+
+/** Documents of one X12 functional group, each with its ST02. */
+export interface X12Group {
+  /** GS06. */
+  controlNumber: string;
+  documents: readonly (Content & { controlNumber: string })[];
+}
+
+/**
+ * X12 documents in one interchange (REQ-ENV-001), a group per GS01 in the given order; the writer
+ * fills counts and trailers. Every document of a group must have the group's functional id.
+ */
+export function writeX12Groups(
+  groups: readonly X12Group[],
+  settings: X12Settings,
+  isa: string,
   { test, at }: { test: boolean; at: Date },
 ): WriteResult {
+  const first = groups[0]?.documents[0];
+  if (first === undefined) throw new SpurError('INTERNAL', 'An interchange needs a document');
   const { date, time } = stamp(at);
   return writeX12Interchange(
     {
       settings,
       test,
-      controlNumber: numbers.isa,
+      controlNumber: isa,
       date,
       time,
-      groups: [
-        {
-          functionalId: functionalId(tree, grammar),
-          controlNumber: numbers.gs,
-          documents: [{ tree, controlNumber: numbers.st }],
-        },
-      ],
+      groups: groups.map(({ controlNumber, documents }) => ({
+        functionalId: functionalId((documents[0] ?? first).tree, (documents[0] ?? first).grammar),
+        controlNumber,
+        documents: documents.map((d) => ({ tree: d.tree, controlNumber: d.controlNumber })),
+      })),
     },
-    grammar.grammar,
+    first.grammar.grammar,
   );
 }
 
@@ -115,7 +139,8 @@ function stamp(at: Date): { date: string; time: string } {
   return { date: digits.slice(0, 8), time: digits.slice(8, 12) };
 }
 
-function functionalId(tree: Node, { grammar, records }: EffectiveGrammar): string {
+/** GS01 of a transaction set, or CONFIG_INVALID. */
+export function functionalId(tree: Node, { grammar, records }: EffectiveGrammar): string {
   const st = firstRecord(tree, 'ST');
   const written = st?.f[records.get('ST')?.fields?.[0]?.id ?? 'ST01'];
   const set = typeof written === 'string' ? written : grammar.syntax?.transactionSetId;

@@ -1,5 +1,6 @@
 import { assertTransition, isSpurError, type JobMessage, SpurError } from '@spur/domain';
 import type { Artifact, Job, NewArtifactEvent, QueueName, StageResult } from '@spur/ports';
+import { commitMerges } from './envelope/merge.ts';
 import { sendJobs } from './jobs.ts';
 import { errorFields, type LogSink } from './logging.ts';
 import type { TraceContext } from './trace.ts';
@@ -24,7 +25,7 @@ export interface CommitInput {
 
 /**
  * Commits a stage outcome in the REQ-ENG-005 order as amended by Q-257 and Q-261: side effects,
- * payload objects, child items and links, settled children, next jobs, then the leased artifact's
+ * payload objects, child items and links, settled children, merge members, next jobs, then the leased artifact's
  * conditional flip. Every step may be repeated, so a crash anywhere is repaired by running the job
  * again. A counter that another job moved fails the first step, before anything is stored.
  *
@@ -62,6 +63,7 @@ export async function commitStage(input: CommitInput, outcome: StageOutcome): Pr
     const batch = childResults.slice(start, start + CHILD_RESULT_BATCH);
     await Promise.all(batch.map((child) => settleChild(input, child)));
   }
+  if ((outcome.merges ?? []).length > 0) await commitMerges(input, outcome.merges ?? []);
   await sendNextJobs(input, outcome);
   await adapters.tracking.completeStage(tenantId, id, result);
 
