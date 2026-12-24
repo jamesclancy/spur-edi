@@ -21,7 +21,8 @@ export interface SetReport {
   criticalPassRate: number;
   threshold: { critical: number; overall?: number };
   meetsGate: boolean;
-  failures: { scenario: string; description: string; symptoms: string[] }[];
+  /** `step` is the number of the failed step, when a step failed (CR-037 section 15). */
+  failures: { scenario: string; description: string; symptoms: string[]; step?: number }[];
 }
 
 export interface Report {
@@ -60,7 +61,12 @@ export function buildReport(results: readonly ScenarioResult[], target: string):
       meetsGate: meetsCritical && meetsOverall,
       failures: of
         .filter((r) => !r.passed)
-        .map((r) => ({ scenario: r.name, description: r.description, symptoms: r.symptoms })),
+        .map((r) => ({
+          scenario: r.name,
+          description: r.description,
+          symptoms: r.symptoms,
+          ...(r.step === undefined ? {} : { step: r.step }),
+        })),
     };
   });
   return { target, sets: reports, passed: reports.every((s) => s.meetsGate) };
