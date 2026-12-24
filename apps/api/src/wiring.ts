@@ -4,9 +4,9 @@ import {
   type Logger,
   OidcTokenVerifier,
 } from '@spur/adapters-local';
-import { createHttpInHandler, type HttpInHandler } from '@spur/channels';
-import { createReferenceSink } from '@spur/channels/testing';
+import type { HttpInHandler } from '@spur/channels';
 import { createAuditRepository, createDbClient, createIdentityRepository } from '@spur/db';
+import { createRunFunctions, type ReceiveDeps, type RunFunctions } from '@spur/engine';
 import { dbAuditWriter } from './audit.ts';
 import { createAuthenticator } from './auth.ts';
 import { apiChannelRegistry } from './channel-registry.ts';
@@ -22,6 +22,8 @@ export interface Api {
   yoga: ApiServer;
   /** WP-405 `http-in` handler for the local server (Q-052 point 1). */
   inbound: HttpInHandler;
+  /** The adapters the API runs on; a local worker in the same process consumes their queue. */
+  adapters: LocalAdapterSet;
   close(): Promise<void>;
 }
 
@@ -64,6 +66,9 @@ export function buildApi(
     clock: adapters.clock,
     localdir: env.SPUR_ENV !== 'production',
   });
+  // One set of run functions for the monitoring actions and `http-in` (WP-405c).
+  const engine = { adapters, channels: channelRegistry, log: logger, metrics: stdoutMetrics };
+  const runs = createRunFunctions(engine);
   const repo = createIdentityRepository(db.db);
   const audit = createAuditRepository(db.db);
   const verifier = new OidcTokenVerifier({
@@ -96,7 +101,7 @@ export function buildApi(
       ...(schedules === undefined ? {} : { schedules }),
       logger,
       // WP-504b: the monitoring actions start runs through the WP-309 run functions.
-      engine: { adapters, channels: channelRegistry, log: logger, metrics: stdoutMetrics },
+      engine: { ...engine, runs },
     }),
     logger,
     // Adapters were constructed above, so readiness is the database answering.
@@ -105,8 +110,8 @@ export function buildApi(
       return true;
     },
   });
-  const inbound = createInboundHandler(adapters, logger);
-  return { env, yoga, inbound, close: () => db.close() };
+  const inbound = createInboundHandler({ ...engine, runs });
+  return { env, yoga, inbound, adapters, close: () => db.close() };
 }
 
 /**
@@ -132,17 +137,12 @@ export async function startLocalApi(
 
 /**
  * The WP-405 `http-in` handler over the local adapters (REQ-API-010, Q-052 point 1). It
- * authenticates each call itself; the API server passes the request through unchanged.
+ * authenticates each call itself; the API server passes the request through unchanged. Each
+ * request gets an event run, and the engine's receive sink (WP-302) stores the file and sends its
+ * job to the adapters' queue, which the local worker consumes (WP-405c, section 8 "Event").
  */
-export function createInboundHandler(adapters: LocalAdapterSet, logger: Logger): HttpInHandler {
-  return createHttpInHandler({
-    config: adapters.configSnapshots,
-    secrets: adapters.secrets,
-    // The engine's receive sink (WP-302) replaces the reference sink when it lands.
-    sink: createReferenceSink(adapters),
-    tracking: adapters.tracking,
-    blobs: adapters.blobs,
-    clock: adapters.clock,
-    logger,
-  });
+export function createInboundHandler(
+  engine: ReceiveDeps & { runs?: RunFunctions | undefined },
+): HttpInHandler {
+  return (engine.runs ?? createRunFunctions(engine)).httpInHandler();
 }

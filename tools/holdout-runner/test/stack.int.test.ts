@@ -36,6 +36,7 @@ import { tempRoot } from './helpers.ts';
 
 const silent: LogSink = { info() {}, warn() {}, error() {} };
 const FIXTURES = new URL('./fixtures/synthetic/', import.meta.url);
+const FIXTURES_2 = new URL('./fixtures/synthetic-2/', import.meta.url);
 
 let database: TestDatabase;
 let owner: DbClient;
@@ -219,5 +220,30 @@ describe('WP-314 holdout runner on the local stack', () => {
       const mine = events.filter((e) => e.includes(tenant)).map((e) => e.split(' ')[0]);
       expect(mine).toEqual(['worker', 'open', 'drop']);
     }
+  });
+
+  it('WP-314f AC3 AC4 AC5 a format 2 scenario waits, captures, substitutes and settles on localdir twins', async () => {
+    const bundle = await exportDemoBundle();
+    const root = await tempRoot();
+    await cp(FIXTURES_2, root, { recursive: true });
+    await writeFile(join(root, 'sets', 'A', 'orders-steps', 'bundle.zip'), bundle);
+    const target = createLocalTarget({
+      apiUrl,
+      db: app.db,
+      startWorker: localWorkerStarter({ env, db: app.db, log: silent, runtime }),
+    });
+    const out: string[] = [];
+    const reportFile = join(await tempRoot(), 'report.json');
+    const code = await main(['run', '--scenarios', root, '--set', 'A', '--report', reportFile], {
+      env: {},
+      out: (t) => out.push(t),
+      err: (t) => out.push(t),
+      target: async () => target,
+    });
+    const report = JSON.parse(await readFile(reportFile, 'utf8'));
+    expect(report.sets[0]).toMatchObject({ total: 1, passed: 1, failures: [] });
+    expect(code).toBe(0);
+    // The captured order number is never printed.
+    expect(out.join('')).not.toContain('PO-DEMO-1');
   });
 });
