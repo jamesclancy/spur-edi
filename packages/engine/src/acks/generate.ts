@@ -17,6 +17,7 @@ import type {
 } from '@spur/ports';
 import { toArtifactError } from '../handler.ts';
 import type { GrammarLookup, InboundLeg } from '../parse/config.ts';
+import { mixesGroupsAndMessages } from '../parse/envelope.ts';
 import { issueError } from '../parse/issues.ts';
 import { type EnvelopeFacts, envelopeFacts, PartnerLookup } from '../parse/partners.ts';
 import { type EdiEditype, unhIdentifier } from '../parse/plan.ts';
@@ -27,7 +28,7 @@ import type {
   RecordRef,
   StepOutcome,
 } from '../parse/stage.ts';
-import { contrlTree, mixesGroupsAndMessages } from './contrl.ts';
+import { contrlTree } from './contrl.ts';
 import {
   type AckStatus,
   type DocumentAck,

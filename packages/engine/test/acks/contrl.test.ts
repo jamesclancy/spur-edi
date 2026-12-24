@@ -7,6 +7,7 @@ import { TENANT } from '../framework/support.ts';
 import {
   BUYER,
   compiled,
+  documentsOf,
   grammarRow,
   interchange,
   ORDERS,
@@ -114,12 +115,31 @@ describe('WP-308a CONTRL generation', () => {
       const input = interchange([group, ordersMessage('2')]);
       // UNZ counting the one group, as the codec reads it, and counting both entries.
       for (const unz of ['UNZ+1+IC1', 'UNZ+2+IC1']) {
-        const { documents, contents } = await acknowledge(world, input.replace('UNZ+2+IC1', unz));
-        expect(documents).toHaveLength(1);
+        const sent = await acknowledge(world, input.replace('UNZ+2+IC1', unz));
+        const { id, file, documents, contents } = sent;
         expect(body(contents[0])).toEqual([`${UCI}+4+30`]);
+        // The engine rejects the interchange too, so a resend is not processed twice.
+        const error = { code: 'ENVELOPE_INVALID', message: expect.stringContaining('mixes') };
+        expect(file, unz).toMatchObject({ status: 'error', error });
+        const children = await documentsOf(world, id);
+        expect(children.filter((c) => c.direction === 'in' && c.kind === 'document')).toEqual([]);
+        // Nothing goes on to translation: the CONTRL is the only document sent.
+        expect(documents.map((d) => d.messageType)).toEqual(['CONTRL']);
       }
     },
   );
+
+  it('AC1 REQ-ACK-001 Q-276 point 7 an envelope error in UNE fails the file and rejects the interchange without 0013', async () => {
+    const world = await ackWorld(contrl('message'));
+    const input = grouped([ordersMessage('1'), ordersMessage('2')]).replace('UNE+2+G1', 'UNE+5+G1');
+    const { id, file, documents, contents } = await acknowledge(world, input);
+    expect(file).toMatchObject({ status: 'error', error: { code: 'ENVELOPE_INVALID' } });
+    const children = await documentsOf(world, id);
+    expect(children.filter((c) => c.direction === 'in' && c.kind === 'document')).toEqual([]);
+    expect(documents.map((d) => d.messageType)).toEqual(['CONTRL']);
+    // Annex C allows no UNE in UCI 0013, so the UCI names no segment; there is no UCF (Q-276 point 7 open).
+    expect(body(contents[0])).toEqual([`${UCI}+4+29`]);
+  });
 
   it('AC1 REQ-ACK-001 message level answers an interchange with functional groups in segment group 3', async () => {
     const world = await ackWorld(contrl('message'));
@@ -217,7 +237,9 @@ describe('WP-308a CONTRL generation', () => {
     const { id, file, documents, contents } = await acknowledge(world, input);
     expect(file.status).toBe('ok');
     expect(documents).toMatchObject([{ status: 'ok', messageType: 'CONTRL' }]);
-    expect(contents[0]).toMatch(/^UNB\+UNOC:3\+SPUR:ZZ\+DEMOBUYER:ZZ\+[^']+'UNH\+1\+CONTRL:2:2:UN'/);
+    expect(contents[0]).toMatch(
+      /^UNB\+UNOC:3\+SPUR:ZZ\+DEMOBUYER:ZZ\+[^']+'UNH\+1\+CONTRL:2:2:UN'/,
+    );
     expect(body(contents[0])).toEqual([
       `${UCI}+7`,
       `UCM+1+${ORDERS_ID}+7`,

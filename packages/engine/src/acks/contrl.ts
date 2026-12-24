@@ -1,6 +1,7 @@
 import { SpurError } from '@spur/domain';
 import type { EdifactInterchangeInfo, FieldValue, Issue, Node } from '@spur/edi-core';
 import type { EffectiveGrammar, GroupNode, StructureNode } from '@spur/grammar';
+import { mixesGroupsAndMessages } from '../parse/envelope.ts';
 import type { DocumentAck, ElementNote, SegmentNote } from './results.ts';
 
 // The CONTRL message of TRADE/WP.4/R.1186 (8 January 1996), version 2 release 2. Section numbers
@@ -8,7 +9,6 @@ import type { DocumentAck, ElementNote, SegmentNote } from './results.ts';
 
 /** The message identifier of a CONTRL (4.1, UNH). */
 const IDENTIFIER = { '0065': 'CONTRL', '0052': '2', '0054': '2', '0051': 'UN' };
-
 
 /** Data element 0083 (5.5). */
 const REJECTED = '4';
@@ -79,13 +79,6 @@ export interface ContrlAck {
   /** Set for a file that failed as a whole: its errors in this interchange. */
   readonly failed?: readonly Issue[];
 }
-
-/**
- * An interchange whose messages are partly in functional groups and partly outside any: an error
- * of the interchange itself (0085 code 30), so the whole interchange is rejected.
- */
-export const mixesGroupsAndMessages = ({ groups, documents }: EdifactInterchangeInfo): boolean =>
-  groups.length > 0 && documents.some((d) => d.group === undefined);
 
 /**
  * The CONTRL for one interchange (REQ-ACK-001). Message level reports every message. Interchange
