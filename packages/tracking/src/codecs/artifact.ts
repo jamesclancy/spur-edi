@@ -154,10 +154,25 @@ function errorAttribute(error: ArtifactError | undefined): Item | undefined {
 }
 
 /**
+ * Whether an artifact carries the GSI5 keys (CR-035): every `queued` item, except a merge batch's
+ * file waiting at `translated` for its flush, which has no job by design and must never be sent one
+ * early. Q-294 (decided): only that file is left out, a `counted: false` artifact at `translated`;
+ * the merged interchange file at `enveloped`, also `counted: false`, carries the keys like any other.
+ */
+export function isQueuedListed(
+  artifact: Pick<Artifact, 'status' | 'stage'>,
+  counted: boolean,
+): boolean {
+  return artifact.status === 'queued' && (counted || artifact.stage !== 'translated');
+}
+
+/**
  * Artifact item with its sparse index keys: GSI1 for outbound artifacts with a partner and a
- * control reference, GSI2 while `ackState = expected`, GSI3 while `processing` under a lease.
- * The item always carries `tenantId`, which the system sweeps over GSI2 and GSI3 need. `counted`
- * is stored only when false and is not part of `Artifact` (CR-031); read it with `isCounted`.
+ * control reference, GSI2 while `ackState = expected`, GSI3 while `processing` under a lease, GSI5
+ * while `queued` (see `isQueuedListed`), keyed on this write's `updatedAt`.
+ * The item always carries `tenantId`, which the system sweeps over GSI2, GSI3 and GSI5 need.
+ * `counted` is stored only when false and is not part of `Artifact` (CR-031); read it with
+ * `isCounted`.
  */
 export function encodeArtifact(artifact: Artifact, retention: Retention, counted = true): Item {
   assertInline('tree', artifact.tree);
@@ -174,6 +189,7 @@ export function encodeArtifact(artifact: Artifact, retention: Retention, counted
     a.status === 'processing' && a.leaseUntil !== undefined
       ? indexKeys.gsi3(a.id, a.leaseUntil)
       : undefined;
+  const gsi5 = isQueuedListed(a, counted) ? indexKeys.gsi5(a.id, a.updatedAt) : undefined;
   return assertItemSize(
     compact({
       ...keys.artifact(a.tenantId, a.id),
@@ -211,6 +227,7 @@ export function encodeArtifact(artifact: Artifact, retention: Retention, counted
       ...gsi1,
       ...gsi2,
       ...gsi3,
+      ...gsi5,
       ttl: ttlAfterDays(a.createdAt, retention.metadataDays),
     }),
   );

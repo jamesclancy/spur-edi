@@ -443,6 +443,17 @@ export interface TrackingStore {
     before: string,
     page?: KeyPageRequest,
   ): Promise<KeyPage<Artifact>>;
+  /**
+   * GSI5 (CR-035): items with `status = queued` whose last write was before `before`, all tenants,
+   * oldest first. A merge batch's file (`counted: false`, CR-031) is never listed. The index is
+   * eventually consistent: a listed item may have moved on, so callers act through conditional
+   * writes only.
+   */
+  listStaleQueued(
+    shard: RunCounterShard,
+    before: string,
+    page?: KeyPageRequest,
+  ): Promise<KeyPage<Artifact>>;
 
   // State entries (REQ-ST-001)
   getState(tenantId: string, namespace: string, key: string): Promise<StateEntry | null>;

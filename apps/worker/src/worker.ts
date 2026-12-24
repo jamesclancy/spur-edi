@@ -64,16 +64,20 @@ export function buildWorker(
   return createWorker(adapters, options);
 }
 
-/** Builds the adapter set named by `SPUR_RUNTIME` and the housekeeping job over it. */
+/**
+ * Builds the adapter set named by `SPUR_RUNTIME` and the housekeeping job over it: the Lambda entry.
+ * It takes no age-limit override, so the queued safety net runs at `STALE_QUEUED_SECONDS` (CR-035
+ * Decision 1).
+ */
 export function buildHousekeeping(
   env: Record<string, string | undefined>,
-  options: Partial<HousekeepingOptions> = {},
+  options: Partial<Omit<HousekeepingOptions, 'staleQueuedSeconds'>> = {},
 ): Housekeeping {
   const log = options.log ?? stdoutLog;
   const adapters = createAdapters(env.SPUR_RUNTIME as Runtime, env, { logger: log });
   return createHousekeeping(adapters, {
-    ...options,
     log,
     metrics: options.metrics ?? stdoutMetrics,
+    ...(options.retentionProbes === undefined ? {} : { retentionProbes: options.retentionProbes }),
   });
 }

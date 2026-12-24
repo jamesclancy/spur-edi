@@ -46,6 +46,11 @@ export const localWorkerEnvSchema = z.object({
   SPUR_WATCH_RESCAN_MS: ms(30_000),
   /** How often the `s3` inbox twin lists the inbox prefixes (local runtime only). */
   SPUR_S3_INBOX_POLL_MS: ms(2_000),
+  /**
+   * Lowers the queued safety net's age limit for local runs and tests (CR-035 Decision 1), in
+   * seconds; unset means `STALE_QUEUED_SECONDS`. The `aws` Lambda entry never reads it.
+   */
+  SPUR_STALE_QUEUED_SECONDS: z.coerce.number().int().positive().optional(),
 });
 export type LocalWorkerEnv = z.infer<typeof localWorkerEnvSchema>;
 

@@ -31,7 +31,7 @@ function fakeClient(script: (command: unknown, describes: number) => unknown): {
 }
 
 describe('section 7 local table bootstrap from table.ts', () => {
-  it('section 7 CreateTable input has the keys, four GSIs, streams and on-demand billing', () => {
+  it('section 7 CR-035 CreateTable input has the keys, five GSIs, streams and on-demand billing', () => {
     const input = createTableInput('t1');
     expect(input).toMatchObject({
       TableName: 't1',
@@ -47,8 +47,16 @@ describe('section 7 local table bootstrap from table.ts', () => {
       'GSI2',
       'GSI3',
       'GSI4',
+      'GSI5',
     ]);
-    expect(input.AttributeDefinitions).toHaveLength(10);
+    expect(input.AttributeDefinitions).toHaveLength(12);
+    expect(input.GlobalSecondaryIndexes?.find((i) => i.IndexName === 'GSI5')).toMatchObject({
+      KeySchema: [
+        { AttributeName: 'GSI5PK', KeyType: 'HASH' },
+        { AttributeName: 'GSI5SK', KeyType: 'RANGE' },
+      ],
+      Projection: { ProjectionType: 'ALL' },
+    });
   });
 
   it('section 7 creates a missing table, waits for it and turns on TTL', async () => {
@@ -73,7 +81,7 @@ describe('section 7 local table bootstrap from table.ts', () => {
     ]);
   });
 
-  it('CR-033 an existing table without GSI4 gains it by UpdateTable', async () => {
+  it('CR-033 CR-035 an existing table without GSI4 and GSI5 gains each by UpdateTable', async () => {
     const indexes = ['GSI1', 'GSI2', 'GSI3'].map((IndexName) => ({ IndexName }));
     const updates: unknown[] = [];
     const { client, sent } = fakeClient((command) => {
@@ -81,20 +89,22 @@ describe('section 7 local table bootstrap from table.ts', () => {
       return { Table: { GlobalSecondaryIndexes: indexes } };
     });
     expect(await bootstrapTrackingTable(client, 't1')).toBe(false);
-    expect(sent).toEqual(['DescribeTableCommand', 'UpdateTableCommand']);
-    expect(updates).toEqual([
-      expect.objectContaining({
-        AttributeDefinitions: [
-          { AttributeName: 'GSI4PK', AttributeType: 'S' },
-          { AttributeName: 'GSI4SK', AttributeType: 'S' },
-        ],
-        GlobalSecondaryIndexUpdates: [{ Create: expect.objectContaining({ IndexName: 'GSI4' }) }],
-      }),
-    ]);
+    expect(sent).toEqual(['DescribeTableCommand', 'UpdateTableCommand', 'UpdateTableCommand']);
+    expect(updates).toEqual(
+      ['GSI4', 'GSI5'].map((index) =>
+        expect.objectContaining({
+          AttributeDefinitions: [
+            { AttributeName: `${index}PK`, AttributeType: 'S' },
+            { AttributeName: `${index}SK`, AttributeType: 'S' },
+          ],
+          GlobalSecondaryIndexUpdates: [{ Create: expect.objectContaining({ IndexName: index }) }],
+        }),
+      ),
+    );
   });
 
   it('section 7 leaves an existing table alone and rethrows other errors', async () => {
-    const all = ['GSI1', 'GSI2', 'GSI3', 'GSI4'].map((IndexName) => ({ IndexName }));
+    const all = ['GSI1', 'GSI2', 'GSI3', 'GSI4', 'GSI5'].map((IndexName) => ({ IndexName }));
     const existing = fakeClient(() => ({ Table: { GlobalSecondaryIndexes: all } }));
     expect(await bootstrapTrackingTable(existing.client, 't1')).toBe(false);
     expect(existing.sent).toEqual(['DescribeTableCommand']);

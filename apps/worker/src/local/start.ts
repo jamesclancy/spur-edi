@@ -187,7 +187,13 @@ export async function startLocalWorker(
       options.housekeeping === false
         ? undefined
         : startHousekeepingSchedules(
-            createHousekeeping(adapters, { log, metrics }),
+            createHousekeeping(adapters, {
+              log,
+              metrics,
+              ...(env.SPUR_STALE_QUEUED_SECONDS === undefined
+                ? {}
+                : { staleQueuedSeconds: env.SPUR_STALE_QUEUED_SECONDS }),
+            }),
             log,
             adapters.clock,
           );

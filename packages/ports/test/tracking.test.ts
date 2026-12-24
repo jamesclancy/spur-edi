@@ -108,13 +108,17 @@ describe('REQ-ARC-001 TrackingStore covers every section 7 item and index (Q-002
     expectTypeOf<Returns<'getConfigPointer'>>().toEqualTypeOf<ConfigPointer | null>();
     expectTypeOf<Parameters<TrackingStore['setConfigPointer']>[2]>().toEqualTypeOf<number | null>();
   });
-  it('REQ-ENG-060 GSI1, GSI2 and GSI3 queries', () => {
+  it('REQ-ENG-060 CR-035 GSI1, GSI2, GSI3 and GSI5 queries', () => {
     expectTypeOf<Returns<'findByControlRef'>>().toEqualTypeOf<Artifact[]>();
     expectTypeOf<Returns<'listAckDue'>>().toEqualTypeOf<KeyPage<Artifact>>();
     expectTypeOf<Parameters<TrackingStore['listAckDue']>[1]>().toEqualTypeOf<
       0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
     >();
     expectTypeOf<Returns<'listExpiredLeases'>>().toEqualTypeOf<KeyPage<Artifact>>();
+    expectTypeOf<Returns<'listStaleQueued'>>().toEqualTypeOf<KeyPage<Artifact>>();
+    expectTypeOf<Parameters<TrackingStore['listStaleQueued']>[0]>().toEqualTypeOf<
+      Parameters<TrackingStore['listExpiredLeases']>[0]
+    >();
   });
   it('REQ-ACK-003 CR-034 updateAckState takes an acknowledgement-state change', () => {
     expectTypeOf<Returns<'updateAckState'>>().toEqualTypeOf<Artifact>();

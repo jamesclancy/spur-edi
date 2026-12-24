@@ -120,7 +120,7 @@ describe('completion', () => {
     expect((await runOf(world, RUN)).status).toBe('ok');
   });
 
-  it('CR-031 AC8a a run with several roots does not complete before it is sealed', async () => {
+  it('CR-031 Q-295 AC8a a run with several roots is sealed before any of them can finish, and completes when the last one does', async () => {
     const world = await flowWorld({ mapping: mappingSource("throw new Error('broken');") });
     const ids: string[] = [];
     for (const n of [1, 2]) {
@@ -133,18 +133,22 @@ describe('completion', () => {
     const { tracking } = world.adapters;
     const seal = tracking.sealRun.bind(tracking);
     const before: unknown[] = [];
+    world.jobs.length = 0;
     vi.spyOn(tracking, 'sealRun').mockImplementation(async (tenantId, runId) => {
-      // Every root finishes while the run is still open.
+      // No root's job is out yet, so none can finish while the run is open (Q-295).
       await work(world);
       const { status, open, counts } = await runOf(world, runId);
-      before.push(status, open, counts);
+      before.push(status, open, counts, world.jobs.length);
       await seal(tenantId, runId);
     });
     const { run } = await world.runs.retryArtifacts(TENANT, ids, ACTOR);
-    const counts = { pending: 0, ok: 6, error: 0 };
-    expect(before).toEqual(['running', true, counts]);
-    expect(run.status).toBe('ok');
-    expect(await runOf(world, run.id)).toMatchObject({ status: 'ok', counts });
+    expect(before).toEqual(['running', true, { pending: 2, ok: 0, error: 0 }, 0]);
+    expect(run.status).toBe('running');
+    await work(world);
+    expect(await runOf(world, run.id)).toMatchObject({
+      status: 'ok',
+      counts: { pending: 0, ok: 6, error: 0 },
+    });
   });
 });
 

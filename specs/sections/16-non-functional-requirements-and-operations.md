@@ -21,9 +21,9 @@ Targets are sized for 10 million documents a day (about 115 a second on average)
 ## Observability
 
 - Logs: JSON through Powertools Logger, with the correlation fields in REQ-CON-008. Payload content is never logged.
-- Metrics (EMF, namespace `Spur`): FilesReceived, DocumentsParsed, DocumentsTranslated, FilesSent, Errors by code, AckOverdue, StageDurationMs, MappingDurationMs, QueueAgeSeconds, ChannelPollFailures, IndexLagSeconds, WriteUnitsPerDocument.
+- Metrics (EMF, namespace `Spur`): FilesReceived, DocumentsParsed, DocumentsTranslated, FilesSent, Errors by code, AckOverdue, StageDurationMs, MappingDurationMs, QueueAgeSeconds, ChannelPollFailures, IndexLagSeconds, WriteUnitsPerDocument, QueuedResent.
 - Traces: OpenTelemetry; `traceparent` travels in every job message, so one inbound file is one trace across stages.
-- Alarms: any DLQ message, oldest queue message over 5 minutes, error rate over 5% in 15 minutes, three failed polls on a channel, overdue acknowledgements, DynamoDB throttling, Streams iterator age over 60 seconds, OpenSearch cluster health not green, Aurora capacity at maximum.
+- Alarms: any DLQ message, oldest queue message over 5 minutes, error rate over 5% in 15 minutes, three failed polls on a channel, overdue acknowledgements, DynamoDB throttling, Streams iterator age over 60 seconds, OpenSearch cluster health not green, Aurora capacity at maximum, any item re-sent by the queued safety net (`QueuedResent` above zero).
 - Tenant alert rules: email or webhook (for example Slack) on chosen error codes, partners or overdue acknowledgements.
 - A runbook in `docs/runbooks/` for every alarm.
 

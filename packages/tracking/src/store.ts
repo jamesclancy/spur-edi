@@ -116,6 +116,7 @@ import {
   keys,
   LEASE_SHARDS,
   prefixes,
+  QUEUED_SHARDS,
   RUN_COUNTER_SHARDS,
   stableHash,
 } from './keys.ts';
@@ -410,6 +411,8 @@ export class ItemTableTrackingStore implements TrackingStore {
                 ...indexKeys.gsi3(id, leaseUntil),
               },
               add: { version: 1 },
+              // A leased item is no longer `queued` (CR-035).
+              remove: ['GSI5PK', 'GSI5SK'],
             },
             {
               and: [
@@ -1126,6 +1129,30 @@ export class ItemTableTrackingStore implements TrackingStore {
     const result = await this.#table.queryIndex({
       index: 'GSI3',
       pk: indexPk.gsi3(shard),
+      skBelow,
+      ...this.#pageRequest(page),
+    });
+    return this.#page(result, decodeArtifact);
+  }
+
+  async listStaleQueued(
+    shard: RunCounterShard,
+    before: string,
+    page?: KeyPageRequest,
+  ): Promise<KeyPage<Artifact>> {
+    parseInput(
+      z
+        .number()
+        .int()
+        .min(0)
+        .max(QUEUED_SHARDS - 1),
+      shard,
+      'queued shard',
+    );
+    const skBelow = parseInput(isoSchema, before, 'queued cut-off');
+    const result = await this.#table.queryIndex({
+      index: 'GSI5',
+      pk: indexPk.gsi5(shard),
       skBelow,
       ...this.#pageRequest(page),
     });
