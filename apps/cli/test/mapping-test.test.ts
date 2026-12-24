@@ -146,6 +146,7 @@ describe('WP-205 spur mapping test exit codes', () => {
 
   // The regression of #207: a static import of the local worker runtime loaded over two thousand
   // modules at the start of every command and pushed the test above past its time limit in CI.
+  // `--help` also loads no test bench, sandbox or grammar loader: only `spur mapping test` does.
   it('WP-310 the bin loads neither the worker runtime nor the database unless spur run connects', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'spur-cli-wp310-'));
     temps.push(dir);
@@ -155,12 +156,16 @@ describe('WP-205 spur mapping test exit codes', () => {
       [
         "import { registerHooks } from 'node:module';",
         'const heavy = new Set();',
+        'const bench = new Set();',
         'registerHooks({ load(url, context, next) {',
         '  const m = /\\/(apps\\/worker|packages\\/db|node_modules\\/@spur\\/(?:worker|db))\\//.exec(url);',
         '  if (m) heavy.add(m[1]);',
+        '  const b = /\\/(?:packages|node_modules\\/@spur)\\/(script-runtime|grammar|edi-core)\\//.exec(url);',
+        '  if (b) bench.add(b[1]);',
         '  return next(url, context);',
         '} });',
-        "process.on('exit', () => process.stderr.write('heavy-modules:' + [...heavy].join(',') + '\\n'));",
+        "process.on('exit', () => process.stderr.write('heavy-modules:' + [...heavy].join(',') + '\\n'",
+        "  + 'bench-modules:' + [...bench].sort().join(',') + '\\n'));",
         '',
       ].join('\n'),
     );
@@ -174,8 +179,10 @@ describe('WP-205 spur mapping test exit codes', () => {
     );
     expect(ok.stdout).toContain('2 passed, 0 failed');
     expect(ok.stderr).toContain('heavy-modules:\n');
+    expect(ok.stderr).toContain('bench-modules:edi-core,grammar,script-runtime\n');
     const help = await run(process.execPath, ['--import', hook, BIN, '--help'], opts);
     expect(help.stderr).toContain('heavy-modules:\n');
+    expect(help.stderr).toContain('bench-modules:\n');
   });
 });
 
