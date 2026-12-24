@@ -76,6 +76,9 @@ export interface Decimal {
 export type DecimalValue = string | number | Decimal;
 
 // @public
+export function defineHook<H extends HookDef>(def: H): H;
+
+// @public
 export function defineMapping<From extends string = string, To extends string = string>(
 def: MappingDef<From, To>,
 ): MappingDef<From, To>;
@@ -125,6 +128,13 @@ export interface DocNode<M extends string = string> {
 export type Editype = 'edifact' | 'x12' | 'xml' | 'json' | 'csv' | 'fixed' | 'raw';
 
 // @public
+export interface EnvelopeOverrideHook {
+    fields(doc: Doc, ctx: HookContext): Record<string, string>;
+    // (undocumented)
+    kind: 'envelopeOverride';
+}
+
+// @public
 export type FieldOf<M extends string> = [M] extends [keyof MessageTypes]
 ? MessageTypes[M] extends { fields: infer F extends string }
 ? F
@@ -139,6 +149,57 @@ export interface Fields {
 
 // @public
 export type FieldValue = string | number | Decimal | null | undefined;
+
+// @public
+export interface HookContext {
+    // (undocumented)
+    codes: MapContext['codes'];
+    // (undocumented)
+    readonly envelope: {
+        controlRef?: string;
+        test: boolean;
+        sender?: Identifier;
+        receiver?: Identifier;
+    };
+    // (undocumented)
+    fail(code: string, message: string): never;
+    // (undocumented)
+    fmt: MapContext['fmt'];
+    // (undocumented)
+    log: MapContext['log'];
+    // (undocumented)
+    now(): string;
+    // (undocumented)
+    readonly partners: { from: PartnerInfo; to: PartnerInfo };
+    // (undocumented)
+    readonly route: { code: string };
+    // (undocumented)
+    state: { get<T = unknown>(ns: string, key: string): T | null };
+}
+
+// @public
+export type HookDef = OutboundFilenameHook | RouteFilterHook | EnvelopeOverrideHook;
+
+// @public
+export interface HookFileInfo {
+    // (undocumented)
+    readonly artifactId: string;
+    // (undocumented)
+    readonly businessRef?: string;
+    // (undocumented)
+    readonly controlRef?: string;
+    // (undocumented)
+    readonly editype: Editype;
+    // (undocumented)
+    readonly filenameHint?: string;
+    // (undocumented)
+    readonly messageType: string;
+    // (undocumented)
+    readonly templateName?: string; // the channel template's rendered name, when the channel has one
+}
+
+// @public
+export type HookKind = 'outboundFilename' | 'routeFilter' | 'envelopeOverride';
 
 // @public
 export interface Identifier {
@@ -213,6 +274,14 @@ export interface MappingDef<From extends string = string, To extends string = st
 export interface MessageTypes {}
 
 // @public
+export interface OutboundFilenameHook {
+    // (undocumented)
+    filename(file: HookFileInfo, ctx: HookContext): string;
+    // (undocumented)
+    kind: 'outboundFilename';
+}
+
+// @public
 export interface PartnerInfo {
     // (undocumented)
     readonly attributes: Readonly<Record<string, unknown>>;
@@ -228,5 +297,13 @@ export type PathOf<M extends string> = [M] extends [keyof MessageTypes]
 ? P
 : string
 : string;
+
+// @public
+export interface RouteFilterHook {
+    // (undocumented)
+    kind: 'routeFilter';
+    // (undocumented)
+    matches(doc: Doc, ctx: HookContext): boolean;
+}
 
 ```
