@@ -104,7 +104,8 @@ describe('keyset pages over a store that stops short (REQ-API-002, CR-033)', () 
       const found: number[] = [];
       const stop = Math.min(items.length, at + step);
       for (; at < stop && found.length < limit; at++) {
-        if (items[at]!.match) found.push(items[at]!.id);
+        const item = items[at];
+        if (item?.match) found.push(item.id);
       }
       const more = at < items.length;
       return { items: found, endCursor: more ? String(at) : null, hasNextPage: more };
@@ -115,7 +116,10 @@ describe('keyset pages over a store that stops short (REQ-API-002, CR-033)', () 
     const ids: number[] = [];
     let after: string | null = null;
     for (let pages = 0; pages < 100; pages++) {
-      const page = await keysetPage<number>({ first, after }, read);
+      const page: Awaited<ReturnType<typeof keysetPage<number>>> = await keysetPage<number>(
+        { first, after },
+        read,
+      );
       ids.push(...page.edges.map((e) => e.node));
       if (!page.pageInfo.hasNextPage) return ids;
       // Relay clients continue from endCursor; it must be set whenever there is a next page.
@@ -151,7 +155,7 @@ describe('keyset pages over a store that stops short (REQ-API-002, CR-033)', () 
       };
     };
     const first = await keysetPage<number>({ first: 3 }, read);
-    const mid = first.edges[1]!.cursor;
+    const mid = first.edges[1]?.cursor ?? null;
     const resumed = await keysetPage<number>({ first: 2, after: mid }, read);
     expect(resumed.edges).toEqual([]);
     expect(resumed.pageInfo.hasNextPage).toBe(true);
