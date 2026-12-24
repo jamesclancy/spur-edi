@@ -30,9 +30,9 @@ export async function localTargetFromEnv(
   env: Record<string, string | undefined>,
 ): Promise<Target> {
   if (name === 'aws') {
-    // SPEC-Q-286 point 5: the API has no tenant creation for staging yet; G6 work.
+    // SPEC-Q-287 point 5: the API has no tenant creation for staging yet; G6 work.
     throw new UsageError(
-      '--target aws is not available yet (Q-286); staging runs are Gate G6 work',
+      '--target aws is not available yet (Q-287); staging runs are Gate G6 work',
     );
   }
   const parsed = envSchema.safeParse(env);

@@ -64,7 +64,7 @@ export async function tenantArtifacts(
 }
 
 /**
- * Starts the WP-310 local worker for one scenario tenant (SPEC-Q-286 point 1). It publishes the
+ * Starts the WP-310 local worker for one scenario tenant (SPEC-Q-287 point 1). It publishes the
  * tenant's snapshot first, compiled from PostgreSQL after the secrets are stored, so the channels
  * carry their secret references; the handlers are those of `pnpm dev` (REQ-ARC-005).
  */

@@ -1,5 +1,5 @@
 // `ignore` entries of an expected outbound file (specs/holdout-format.md "Compare rules").
-// SPEC-Q-286 point 4: an entry is a node path in section 9 syntax, optionally followed by `:` and
+// SPEC-Q-287 point 4: an entry is a node path in section 9 syntax, optionally followed by `:` and
 // a field. Without the leg's grammar, group steps cannot be resolved, so the last step names the
 // record (an EDI segment tag or a JSON key) and earlier steps narrow JSON objects only. An EDI
 // field is positional (`2` or `2.1`, 1-based); a JSON field is a key.

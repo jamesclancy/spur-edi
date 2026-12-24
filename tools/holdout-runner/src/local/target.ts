@@ -38,7 +38,7 @@ export interface LocalTargetOptions {
   db?: Database;
   /**
    * Starts the event sources and job consumers for a fresh tenant once its configuration is
-   * applied. SPEC-Q-286 point 1: the `pnpm dev` worker starts its sources only for the tenants
+   * applied. SPEC-Q-287 point 1: the `pnpm dev` worker starts its sources only for the tenants
    * it was started with, so the runner starts them for each scenario's tenant.
    */
   startWorker(tenantId: string): Promise<TenantWorker>;
@@ -161,7 +161,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         if (!setup.channels.includes(channel.code) && channel.direction !== 'out') continue;
         if (channel.type !== 'localdir' || channel.folder === undefined) {
           if (setup.channels.includes(channel.code)) {
-            // SPEC-Q-286 point 2: other twins come with WP-314b.
+            // SPEC-Q-287 point 2: other twins come with WP-314b.
             throw new SetupError(
               `channel ${channel.code}: the local target has no twin for type ${channel.type} yet`,
             );
