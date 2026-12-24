@@ -7,10 +7,10 @@ import { fileURLToPath } from 'node:url';
 import type { Editype } from '@spur/domain';
 import {
   type EffectiveGrammar,
+  GrammarCache,
   type GrammarDocument,
   type GrammarFormat,
   type GrammarSource,
-  GrammarCache,
   grammarSource,
   loadGrammar,
   parseGrammar,
@@ -19,8 +19,7 @@ import { readBundleArchive } from '@spur/graphql';
 import { z } from 'zod';
 
 export type GrammarLookup =
-  | { found: true; grammar: EffectiveGrammar }
-  | { found: false; reason: 'missing' | 'invalid' };
+  { found: true; grammar: EffectiveGrammar } | { found: false; reason: 'missing' | 'invalid' };
 
 /** Looks a grammar up by its bundle key. */
 export type GrammarBook = (key: string) => GrammarLookup;
@@ -58,6 +57,7 @@ interface SampleEntry {
   format: GrammarFormat;
 }
 
+// SPEC-Q-415 point 5: the shared packs are the @spur/grammar-packs files.
 /**
  * The shared packs as a grammar source, read on first lookup of a message type: the UN/EDIFACT
  * D.96A pack and CONTRL, then the sample grammars (the order apps/cli uses, SPEC-Q-242).

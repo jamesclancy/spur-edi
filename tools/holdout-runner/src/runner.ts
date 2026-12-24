@@ -1,4 +1,3 @@
-import { grammarBook } from './compare/grammars.ts';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { SystemClock } from '@spur/adapters-local';
@@ -10,6 +9,7 @@ import {
   type Outbound,
   outboundSymptoms,
 } from './checks.ts';
+import { grammarBook } from './compare/grammars.ts';
 import { UsageError } from './errors.ts';
 import { FEATURES, type Feature, unsupported } from './features.ts';
 import { insideFolder, type Scenario, type SetId } from './manifest.ts';

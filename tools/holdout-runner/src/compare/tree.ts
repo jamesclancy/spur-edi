@@ -5,7 +5,7 @@ import type { FieldValue, Node } from '@spur/edi-core';
 import { type IgnoreRule, picks } from './ignore.ts';
 
 /** A record or group name safe for a symptom: a grammar id, never a value. */
-const SAFE_NAME = /^[A-Za-z_@][\w.:\-]{0,63}$/;
+const SAFE_NAME = /^[A-Za-z_@][\w.:-]{0,63}$/;
 const named = (rec: string) => (SAFE_NAME.test(rec) ? ` ${rec}` : '');
 
 /** A field address: `id`, `id.sub` or `id[n]` (section 9, `C516[1].5025` style). */
@@ -91,6 +91,7 @@ function firstDifference(got: Node, want: Node): string | undefined {
   return undefined;
 }
 
+// SPEC-Q-415 point 2: the multiset is the root's children.
 /**
  * Compares two grammar trees: in order, or the root's children as a multiset (the records and
  * groups of a merged file, CR-037 section 14). A symptom fragment, or undefined when equal.

@@ -3,8 +3,8 @@
 // the manifest, never payload content, file contents or expected values (section 17).
 
 import { interchanges, parseEdi } from './compare/edi.ts';
-import { compareFiles } from './compare/index.ts';
 import type { GrammarBook } from './compare/grammars.ts';
+import { compareFiles } from './compare/index.ts';
 import { CAPTURE_TOKEN } from './format2.ts';
 import type { Manifest, Match } from './manifest.ts';
 import type { ArtifactView, OutboundFile } from './target.ts';

@@ -25,23 +25,22 @@ const fail = (): never => {
   throw new NotWellFormed('not well-formed');
 };
 
-const NAME = /^[A-Za-z_][\w.\-]*(?::[A-Za-z_][\w.\-]*)?/;
+const NAME = /^[A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?/;
 const ENTITIES: Record<string, string> = { lt: '<', gt: '>', amp: '&', apos: "'", quot: '"' };
 
 function decode(bytes: Uint8Array): string {
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
   const head = Buffer.from(bytes.subarray(0, 200)).toString('latin1');
-  const declared = /^(?:\uFEFF|\xEF\xBB\xBF)?<\?xml[^>]*encoding\s*=\s*["']([A-Za-z0-9._-]+)["']/.exec(
-    head,
-  )?.[1];
+  const declared =
+    /^(?:\uFEFF|\xEF\xBB\xBF)?<\?xml[^>]*encoding\s*=\s*["']([A-Za-z0-9._-]+)["']/.exec(head)?.[1];
   const label = declared ?? 'utf-8';
   const text = new TextDecoder(label, { fatal: true }).decode(bytes);
   return text.replace(/^\uFEFF/, '');
 }
 
-function unescape(text: string): string {
-  return text.replace(/&([^;&\s]*);|&/g, (whole, ref: string | undefined) => {
+function expandRefs(text: string): string {
+  return text.replace(/&([^;&\s]*);|&/g, (_whole, ref: string | undefined) => {
     if (ref === undefined) return fail();
     if (ref.startsWith('#x')) return codePoint(Number.parseInt(ref.slice(2), 16), ref.slice(2));
     if (ref.startsWith('#')) return codePoint(Number.parseInt(ref.slice(1), 10), ref.slice(1));
@@ -129,7 +128,7 @@ function read(src: string): XElem {
         i++;
         const value = skipTo(quote as string);
         if (value.includes('<')) fail();
-        raw.push([name, unescape(value.replace(/[\t\n]/g, ' '))]);
+        raw.push([name, expandRefs(value.replace(/[\t\n]/g, ' '))]);
       }
       const selfClosing = src.startsWith('/>', i);
       i += selfClosing ? 2 : 1;
@@ -174,7 +173,7 @@ function read(src: string): XElem {
         if (chunk.trim() !== '') fail();
       } else {
         if (chunk.includes(']]>')) fail();
-        open.text.push(unescape(chunk));
+        open.text.push(expandRefs(chunk));
       }
     }
   }
@@ -221,6 +220,7 @@ function emptied(e: XElem): XElem {
   return { uri: e.uri, local: e.local, attrs: new Map(), children: [] };
 }
 
+// SPEC-Q-415 point 4: steps match local names, from below the root.
 /** Applies one ignore rule to the tree, in place. Steps start below the root (section 9). */
 export function dropXml(root: XElem, rule: IgnoreRule): void {
   let steps = rule.steps;
@@ -273,7 +273,7 @@ function apply(parent: XElem, steps: IgnoreRule['steps'], rule: IgnoreRule): voi
 // --- compare ----------------------------------------------------------------------------------
 
 /** A name safe for a symptom: an XML name of the file, never text or attribute values. */
-const SAFE_NAME = /^[A-Za-z_][\w.\-]{0,63}$/;
+const SAFE_NAME = /^[A-Za-z_][\w.-]{0,63}$/;
 const named = (local: string) => (SAFE_NAME.test(local) ? ` ${local}` : '');
 
 /** Stable text of a subtree, for the multiset compare (attribute order ignored). */
@@ -313,11 +313,7 @@ function firstDifference(got: XElem, want: XElem): string | undefined {
 }
 
 /** Compares two XML trees: in order, or the children of the root as a multiset. */
-export function compareXmlTrees(
-  got: XElem,
-  want: XElem,
-  unordered: boolean,
-): string | undefined {
+export function compareXmlTrees(got: XElem, want: XElem, unordered: boolean): string | undefined {
   if (!unordered) return firstDifference(got, want);
   const shell = (e: XElem): XElem => ({ ...e, children: [] });
   const head = firstDifference(shell(got), shell(want));

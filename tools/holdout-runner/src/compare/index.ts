@@ -61,7 +61,7 @@ export function compareFiles(
     if (editype === 'csv' || editype === 'fixed' || editype === 'xml') {
       return compareWithGrammar(produced, expected, found.grammar, rules, unordered);
     }
-    // x12, edifact and json are read without one (CR-037 section 14); entries stay positional.
+    // SPEC-Q-415 point 3: x12, edifact and json are read without one (CR-037 section 14); entries stay positional.
   }
   const want = Buffer.from(expected).toString('utf8');
   const got = Buffer.from(produced).toString('utf8');
@@ -114,7 +114,8 @@ function compareXml(
   unordered: boolean,
 ): CompareResult {
   const b = parseXml(expected);
-  if (b === undefined) return differs('cannot be compared: the expected file is not well-formed XML');
+  if (b === undefined)
+    return differs('cannot be compared: the expected file is not well-formed XML');
   const a = parseXml(produced);
   if (a === undefined) return differs('differs (not well-formed XML)');
   for (const rule of rules) {
@@ -125,7 +126,12 @@ function compareXml(
   return how === undefined ? SAME : differs(how);
 }
 
-function compareEdi(got: string, want: string, rules: IgnoreRule[], unordered: boolean): CompareResult {
+function compareEdi(
+  got: string,
+  want: string,
+  rules: IgnoreRule[],
+  unordered: boolean,
+): CompareResult {
   const a = parseEdi(got);
   const b = parseEdi(want);
   if (b === undefined)
@@ -158,6 +164,7 @@ const tagOf = (s: Segment): string => (/^[A-Z][A-Z0-9]{1,2}$/.test(s.tag) ? ` ${
 const MESSAGE_START = new Set(['ST', 'UNH']);
 const MESSAGE_END = new Set(['SE', 'UNT']);
 
+// SPEC-Q-415 point 1: counts are restated, never dropped.
 /**
  * Removes the segments `?` entries name (CR-037 section 14). Their presence is not compared, so
  * the segment count of a message they left (SE01, UNT 0074) is restated as the count after the
@@ -202,6 +209,7 @@ function withoutOptional(segments: Segment[], rules: IgnoreRule[]): Segment[] {
 
 type Unit = { segment: Segment } | { message: Segment[] };
 
+// SPEC-Q-415 point 6: an interchange without UNG is one group.
 /** Envelope segments in place, and each run of messages between them as one group. */
 function units(segments: Segment[]): Unit[] {
   const out: Unit[] = [];
@@ -252,7 +260,8 @@ function compareUnordered(left: Segment[], right: Segment[]): CompareResult {
       continue;
     }
     group++;
-    if (!('messages' in x)) return differs(`differs (unordered compare: group ${group} has no messages)`);
+    if (!('messages' in x))
+      return differs(`differs (unordered compare: group ${group} has no messages)`);
     const sorted = (m: string[]) => [...m].sort();
     const xs = sorted(x.messages);
     const ys = sorted(y.messages);
