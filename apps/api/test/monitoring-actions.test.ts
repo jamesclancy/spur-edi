@@ -29,6 +29,7 @@ import type {
 } from '@spur/ports';
 import { graphql } from 'graphql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { apiChannelRegistry } from '../src/channel-registry.ts';
 import { engineActionsSource, trackingRunsSource } from '../src/sources/monitoring.ts';
 
 // WP-504b: the actions over the real WP-309 run functions on the memory adapter set (AC1 to AC6).
@@ -135,7 +136,12 @@ async function gql(
     // The run functions never run a mapping.
     scripts: {} as ScriptRuntime,
   };
-  const deps = { adapters, log: { info() {}, warn() {}, error() {} }, metrics: () => {} };
+  const deps = {
+    adapters,
+    channels: apiChannelRegistry({ clock, localdir: true }),
+    log: { info() {}, warn() {}, error() {} },
+    metrics: () => {},
+  };
   const runs = { ...createRunFunctions(deps), ...runsOverride };
   const p = principal(tenantId, role);
   const world = createMockWorld();
