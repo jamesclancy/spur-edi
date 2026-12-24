@@ -1,5 +1,12 @@
 import { type AcknowledgementSettings, childId, isSpurError } from '@spur/domain';
-import type { ByteRange, DocumentBoundary, InterchangeInfo, Issue, Node } from '@spur/edi-core';
+import type {
+  ByteRange,
+  DocumentBoundary,
+  EdifactInterchangeInfo,
+  InterchangeInfo,
+  Issue,
+  Node,
+} from '@spur/edi-core';
 import type { EffectiveGrammar } from '@spur/grammar';
 import type {
   ArtifactError,
@@ -12,7 +19,7 @@ import { toArtifactError } from '../handler.ts';
 import type { GrammarLookup, InboundLeg } from '../parse/config.ts';
 import { issueError } from '../parse/issues.ts';
 import { type EnvelopeFacts, envelopeFacts, PartnerLookup } from '../parse/partners.ts';
-import type { EdiEditype } from '../parse/plan.ts';
+import { type EdiEditype, unhIdentifier } from '../parse/plan.ts';
 import type {
   DocumentStep,
   OutboundDocument,
@@ -20,6 +27,7 @@ import type {
   RecordRef,
   StepOutcome,
 } from '../parse/stage.ts';
+import { CONTRL_SYNTAX_VERSIONS, contrlTree } from './contrl.ts';
 import {
   type AckStatus,
   type DocumentAck,
@@ -53,7 +61,6 @@ export interface AckInput {
 }
 
 type Settle = (ref: RecordRef) => StepOutcome[];
-type X12Settings = Extract<AcknowledgementSettings, { ta1?: unknown }>;
 type Made = { tree: Node; grammar: EffectiveGrammar; messageType: string };
 
 /**
@@ -99,7 +106,7 @@ class Acknowledger {
     let slot = 0;
     for (const interchange of this.#input.interchanges) {
       if (this.#input.editype === 'x12') this.#x12(interchange, slot);
-      else this.#edifact(interchange);
+      else this.#edifact(interchange as EdifactInterchangeInfo, slot);
       slot += 1 + interchange.groups.length;
     }
   }
@@ -174,15 +181,39 @@ class Acknowledger {
     }
   }
 
-  /** Until WP-308a a CONTRL that is due is only a warning on the inbound file. */
-  #edifact(interchange: InterchangeInfo): void {
-    const settings = this.#settings(envelopeFacts('edifact', interchange), undefined);
+  /**
+   * One CONTRL per interchange (WP-308a). An interchange of CONTRL messages alone is not answered,
+   * and CONTRL messages among others are left out of the answer (R.1186 1.3.7).
+   */
+  #edifact(interchange: EdifactInterchangeInfo, slot: number): void {
+    const facts = envelopeFacts('edifact', interchange);
+    const settings = this.#settings(facts, undefined);
     const documents = interchange.documents.filter((d) => d.messageType !== 'CONTRL');
     if (settings?.kind !== 'edifact-contrl' || documents.length === 0) return;
-    if (!this.#owns(interchange.documents)) return;
-    if (this.#due(settings, worst(this.#answer(documents).map((a) => a.status)))) {
-      this.#warn('CONTRL', 'Spur cannot generate CONTRL yet.');
+    if (interchange.edifact.reference === '' || !this.#owns(interchange.documents)) return;
+    const failed = this.#failedIn(interchange);
+    const acks = this.#answer(documents);
+    const status = failed === undefined ? worst(acks.map((a) => a.status)) : 'rejected';
+    if (!this.#due(settings, status)) return;
+    const { syntaxVersion } = interchange.edifact;
+    if (!CONTRL_SYNTAX_VERSIONS.has(syntaxVersion)) {
+      // Q-276 point 8: the CONTRL of R.1186 is for syntax versions 1 to 3.
+      const reason = `Spur sends CONTRL for syntax versions 1 to 3, not ${syntaxVersion.slice(0, 1)}.`;
+      this.#warn('CONTRL', reason);
+      return;
     }
+    const grammar = this.#grammar('CONTRL', CONTRL_VERSION);
+    if (grammar === undefined) return;
+    const { bytes } = this.#input;
+    this.#add(facts, undefined, slot, settings, () => {
+      const messages = acks.map((ack) => ({
+        ...ack,
+        identifier: unhIdentifier(bytes, interchange, ack.boundary),
+      }));
+      const { level } = settings;
+      const tree = contrlTree({ level, interchange, messages, ...(failed && { failed }) }, grammar);
+      return { tree, grammar, messageType: 'CONTRL' };
+    });
   }
 
   /** The sender's settings, by the identifiers of the interchange or group. */
@@ -275,9 +306,9 @@ class Acknowledger {
 
   #add(
     facts: EnvelopeFacts,
-    group: number,
+    group: number | undefined,
     slot: number,
-    settings: X12Settings,
+    settings: AcknowledgementSettings,
     make: () => Made,
   ): void {
     const { context, inbound, editype } = this.#input;
@@ -344,4 +375,14 @@ export const legGone = (outboundLegId: string) =>
     details: { outboundLegId },
   }) satisfies ArtifactError;
 
-const typeOf = ({ kind }: X12Settings): '997' | '999' => (kind === 'x12-997' ? '997' : '999');
+/** UNH S009 0052 and 0054 of the CONTRL in the grammar packs: version 2, release 2. */
+export const CONTRL_VERSION = '22';
+
+type X12Settings = Extract<AcknowledgementSettings, { ta1?: unknown }>;
+
+function typeOf(settings: X12Settings): '997' | '999';
+function typeOf(settings: AcknowledgementSettings): '997' | '999' | 'CONTRL';
+function typeOf({ kind }: AcknowledgementSettings): '997' | '999' | 'CONTRL' {
+  if (kind === 'edifact-contrl') return 'CONTRL';
+  return kind === 'x12-997' ? '997' : '999';
+}

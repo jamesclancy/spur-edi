@@ -209,7 +209,8 @@ class EnvelopeStep implements DocumentStep {
       return { numbered, test, write: (n) => writeX12(doc, settings, n, { test, at }) };
     }
     const passwords: NonNullable<EdifactInterchangeHeader['passwords']> = {};
-    const { recipientReferenceRef, groups } = settings;
+    const edifact = forContrl(settings, doc);
+    const { recipientReferenceRef, groups } = edifact;
     if (recipientReferenceRef !== undefined) {
       passwords.recipient = await this.#password(recipientReferenceRef, 'recipientReferenceRef');
     }
@@ -218,8 +219,8 @@ class EnvelopeStep implements DocumentStep {
       passwords.application = await this.#password(groups.applicationPasswordRef, setting);
     }
     // SPEC-Q-274: point 7. A test document never goes out as production.
-    const testIndicator = settings.testIndicator || test;
-    const marked = { ...settings, testIndicator };
+    const testIndicator = edifact.testIndicator || test;
+    const marked = { ...edifact, testIndicator };
     return {
       numbered,
       test: testIndicator,
@@ -257,3 +258,15 @@ class EnvelopeStep implements DocumentStep {
 const fail =
   ({ id, stage }: NewArtifact, error: () => ArtifactError): Settle =>
   () => ({ childResults: [{ artifactId: id, stage, status: 'error', error: error() }] });
+
+type EdifactProfile = Extract<ReturnType<typeof envelopeSettings>, { editype: 'edifact' }>;
+
+/**
+ * A CONTRL is never sent in a functional group, and nothing answers a CONTRL (R.1186 1.3, 1.3.7), so
+ * its interchange has no UNG and asks for no acknowledgement.
+ */
+function forContrl(settings: EdifactProfile, { artifact }: OutboundDocument): EdifactProfile {
+  if (artifact.messageType !== 'CONTRL') return settings;
+  const { groups: _groups, acknowledgementRequest: _request, ...rest } = settings;
+  return rest;
+}
