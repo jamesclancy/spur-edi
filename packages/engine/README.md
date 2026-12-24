@@ -56,15 +56,16 @@ dropped. So each chunk of a file has an artifact of its own (Q-259).
 A crash before the flip leaves the artifact `processing`. Once the lease expires, the stuck-lease
 sweep (WP-311) sends the job again and the re-run repeats each step without effect.
 
-A payload key that names an artifact of the commit and already exists counts as written: the stored
-object stays, and so do children that exist. The framework does not compare them with the new ones.
-**So a body must give the same bytes and offsets on every run**, whether the first run crashed or
-failed with a retryable error. If a run dies between steps 2 and 3 and the next one lays its object
-out differently, the new children point into the old object. Take times from the artifact
-(`createdAt`), not from the clock, when they end up in a payload.
+A payload key that names an artifact of the commit and already exists is read back and compared by
+SHA-256 (Q-272). Equal bytes count as written: the stored object stays, and so do children that
+exist. Other bytes fail the job with `PAYLOAD_MISMATCH`, which is not retryable, so the artifact is
+`error` on that receive and no child of the re-run is written; side effects the run already
+committed stay. **So a body must give the same bytes and offsets on every run**, whether the first
+run crashed or failed with a retryable error. Take times from the artifact (`createdAt`), not from
+the clock, when they end up in a payload.
 
 Counter values may go into payloads and child items. If another artifact moves the counter first, step
-1 fails with `CONFLICT` before anything is stored, and the retry computes a new number. After a crash
+1 fails with `CONFLICT` before anything is stored, and the re-send (see "Retries") computes a new number. After a crash
 the re-run reads its own allocations back and computes the same number. A job that fails for good after
 step 1 has used up its numbers, so a sequence can have gaps (Q-261).
 
@@ -75,10 +76,18 @@ step 1 has used up its numbers, so a sequence can have gaps (Q-261).
 | Retryable `SpurError`, or any other error (`INTERNAL`), before the fourth receive | Lease released, message fails, the queue delivers it again |
 | The same on the fourth receive (`ATTEMPT_LIMIT`) | Artifact `error` with the code, and an `error` event |
 | Non-retryable `SpurError` | Artifact `error` at once |
+| `CONFLICT` of a side-effect commit that holds a counter call, while the job's `attempt` is below 20 | Job sent again with `attempt + 1` after 1 to 10 seconds; no receive or `Errors` metric is used up |
 | The artifact's version moved (another run took an expired lease) | Acknowledged; the other run owns it |
 | The failure itself cannot be recorded | Message fails, artifact stays `processing` for the sweep |
 
 The limit is below the queues' `maxReceiveCount` of 5, so the artifact is marked before a DLQ move.
+
+Chunk jobs of one file that share a counter collide in step 1. The loser is sent again on the same
+queue, with the same stage and chunk, logging `stage.counter_conflict_resent` with `attempt` and
+`delaySeconds` (Q-273, Q-303). The delay is `counterConflictDelay(artifactId, attempt)`: whole seconds
+from a hash, so the chunks spread and a run can be repeated. From `attempt` 20
+(`COUNTER_CONFLICT_RESENDS`) such a conflict is an ordinary retryable error. A `CONFLICT` of a commit
+with state writes only, or of any later step, always uses up a receive.
 
 A body can also return `{ requeue: { delaySeconds, attempt, events } }` instead of an outcome. The
 framework records the events, sends the artifact's own job again with the delay, then puts the
@@ -188,14 +197,15 @@ passes the registered channel types as `EngineDeps.channels`.
   writes again. So does a retry when a later document's side effects failed. A mapping that skips what
   its state says it has seen then skips the document. Allocations that did commit are safe: a re-run
   that reads them back gets the same numbers.
-- **Damaged references (Q-272, open).** If a mapping's output depends on state it also writes, a re-run
-  after step 2 lays the chunk object out differently, but the first object is kept. Children the re-run
-  creates then have wrong offsets, and reading them fails with `Damaged chunk object record`. After a
-  crash between steps 2 and 3 that is every tree and output of the chunk, also those of documents that
-  use no state. The re-run reports nothing and the file ends `ok`.
+- **Changed chunk objects (Q-272).** If a mapping's output depends on state it also writes, a re-run
+  after step 2 lays the chunk object out differently. The re-run finds the first object with other
+  bytes and ends in `error` `PAYLOAD_MISMATCH` before it writes a child, so no child points at wrong
+  offsets; after a crash between steps 2 and 3 the file is `error`, not `ok` with unreadable outputs.
+  The file has to be reprocessed. The state gap itself (records of the state a run read or wrote,
+  Q-272 option 3) stays open.
 - **Configuration.** A re-run loads the current snapshot. If a grammar changed after a crash between
-  steps 2 and 3, the trees can differ from the stored object, and the new children then point into
-  the old one.
+  steps 2 and 3, the trees can differ from the stored object; the re-run then ends in `error`
+  `PAYLOAD_MISMATCH` as above.
 - **Events.** The framework appends an outcome's events after the flip, so they never repeat, but a
   crash or a failed append at that point loses them. The artifact keeps its status and error. Events
   a body appends itself can repeat.
