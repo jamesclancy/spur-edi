@@ -265,8 +265,16 @@ export class DynamoItemTable implements ItemTable {
     const index = indexDefinition(request.index);
     const p = new Placeholders();
     let expression = `${p.name(index.partitionKey)} = ${p.value(request.pk)}`;
-    if (request.skBelow !== undefined) {
-      expression += ` AND ${p.name(index.sortKey)} < ${p.value(request.skBelow)}`;
+    const sk = () => p.name(index.sortKey);
+    const { skAtLeast, skBelow } = request;
+    if (skAtLeast !== undefined && skBelow !== undefined) {
+      // BETWEEN is inclusive. Callers whose sort keys extend the bound (CR-033 run keys
+      // `<startedAt>#<runId>` against an instant) never store a key equal to `skBelow`.
+      expression += ` AND ${sk()} BETWEEN ${p.value(skAtLeast)} AND ${p.value(skBelow)}`;
+    } else if (skBelow !== undefined) {
+      expression += ` AND ${sk()} < ${p.value(skBelow)}`;
+    } else if (skAtLeast !== undefined) {
+      expression += ` AND ${sk()} >= ${p.value(skAtLeast)}`;
     }
     const out = await this.#send(() =>
       this.#client.send(
@@ -276,6 +284,7 @@ export class DynamoItemTable implements ItemTable {
           KeyConditionExpression: expression,
           ...placeholderInput(p),
           Limit: request.limit,
+          ...(request.descending === true ? { ScanIndexForward: false } : {}),
           ...(request.startKey === undefined ? {} : { ExclusiveStartKey: request.startKey }),
         }),
       ),

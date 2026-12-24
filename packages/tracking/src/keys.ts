@@ -28,7 +28,7 @@ export const ITEM_TYPES = [
 export type ItemType = (typeof ITEM_TYPES)[number];
 
 /** The three sparse indexes of section 7. */
-export const INDEX_NAMES = ['GSI1', 'GSI2', 'GSI3'] as const;
+export const INDEX_NAMES = ['GSI1', 'GSI2', 'GSI3', 'GSI4'] as const;
 export type IndexName = (typeof INDEX_NAMES)[number];
 
 /** Number of run counter shards (REQ-TRK-003). */
@@ -240,6 +240,10 @@ export interface Gsi3Key {
   GSI3PK: string;
   GSI3SK: string;
 }
+export interface Gsi4Key {
+  GSI4PK: string;
+  GSI4SK: string;
+}
 
 export const indexKeys = {
   /** GSI1 ack match: `T#<t>#CTL#<partnerId>#<controlRef>` / createdAt. */
@@ -260,6 +264,13 @@ export const indexKeys = {
   gsi3(artifactId: string, leaseUntil: string): Gsi3Key {
     return { GSI3PK: indexPk.gsi3(leaseShard(artifactId)), GSI3SK: part('leaseUntil', leaseUntil) };
   },
+  /** GSI4 run list (CR-033): `T#<t>#RUNS` / `<startedAt>#<runId>`. */
+  gsi4(tenantId: string, startedAt: string, runId: string): Gsi4Key {
+    return {
+      GSI4PK: indexPk.gsi4(tenantId),
+      GSI4SK: `${part('startedAt', startedAt)}${SEP}${part('runId', runId)}`,
+    };
+  },
 } as const;
 
 export const indexPk = {
@@ -276,6 +287,9 @@ export const indexPk = {
   },
   gsi3(shard: number): string {
     return `PROC${SEP}${intPart('shard', shard, 0, LEASE_SHARDS - 1)}`;
+  },
+  gsi4(tenantId: string): string {
+    return `${tenantPrefix(tenantId)}RUNS`;
   },
 } as const;
 
@@ -407,7 +421,8 @@ export function parseItemKey(key: ItemKey): ParsedItemKey {
 export type ParsedIndexPk =
   | { index: 'GSI1'; tenantId: string; partnerId: string; controlRef: string }
   | { index: 'GSI2'; bucket: string; shard: number }
-  | { index: 'GSI3'; shard: number };
+  | { index: 'GSI3'; shard: number }
+  | { index: 'GSI4'; tenantId: string };
 
 /** Parses an index partition key back to its index and inputs; throws on anything else. */
 export function parseIndexPk(pk: string): ParsedIndexPk {
@@ -426,6 +441,9 @@ export function parseIndexPk(pk: string): ParsedIndexPk {
   }
   if (p.length === 2 && p[0] === 'PROC' && /^(\d|1[0-5])$/.test(p[1] as string)) {
     return { index: 'GSI3', shard: Number(p[1]) };
+  }
+  if (p.length === 3 && p[0] === 'T' && p[1] !== '' && p[2] === 'RUNS') {
+    return { index: 'GSI4', tenantId: p[1] as string };
   }
   throw new SpurError('INTERNAL', 'Not a section 7 index key', { details: { pk } });
 }

@@ -68,11 +68,12 @@ export function buildApi(
     blobs: adapters.blobs,
     auditWriter: dbAuditWriter(audit),
     // WP-502: partners and channels; WP-503: grammars, mappings and code lists; WP-505: members,
-    // keys, audit and counters; WP-522: config bundles.
+    // keys, audit and counters; WP-522: config bundles; WP-504: artifacts, runs and stats.
     sources: realSources({
       db: db.db,
       tracking: adapters.tracking,
       blobs: adapters.blobs,
+      search: adapters.search,
       snapshots: adapters.configSnapshots,
       clock: adapters.clock,
       sourceEnv: env.SPUR_ENV,

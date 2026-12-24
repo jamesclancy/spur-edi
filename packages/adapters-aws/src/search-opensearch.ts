@@ -164,7 +164,7 @@ export class OpenSearchIndex implements SearchIndex {
 
   async aggregate(tenantId: string, spec: StatsSpec): Promise<StatsResult> {
     const body = await this.#search('aggregate', buildStats(tenantId, spec));
-    return parseStatsResponse(body);
+    return parseStatsResponse(body, spec.topPartners);
   }
 
   async #search(operation: string, request: SearchRequest): Promise<unknown> {

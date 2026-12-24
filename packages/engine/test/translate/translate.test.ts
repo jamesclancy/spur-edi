@@ -29,6 +29,7 @@ import {
   mappingSource,
   orderNumber,
   publish,
+  type RunOptions,
   readJob,
   ruleFor,
   runJob,
@@ -41,6 +42,15 @@ import {
 
 const orders = (...refs: string[]) => interchange(refs.map((r) => ordersMessage(r)));
 const MAPPING = { mappingId: 'm1', versionId: 'm1-v3' };
+/** REQ-SCR-003 defaults, as the translate step uses them. */
+const DEFAULT_SCRIPT_LIMITS = {
+  memoryBytes: 64 * 1024 * 1024,
+  cpuMillis: 5_000,
+  stackBytes: 1024 * 1024,
+  maxOutputDocuments: 10_000,
+  maxChainDepth: 5,
+  maxStateWrites: 1_000,
+};
 const COUNT = `const n = ctx.counters.next('invoice'); return order(n);`;
 
 const numbersOf = async (world: World, outputs: Parameters<typeof treeOf>[1][][]) =>
@@ -267,12 +277,17 @@ describe('mapping errors', () => {
     });
   });
 
-  it.each([
+  it.each<[string, string, string, RunOptions?]>([
     ['MAPPING_TIMEOUT', 'an infinite loop', 'for (;;) {}'],
     [
       'MAPPING_MEMORY',
       'a memory bomb',
-      `const all: string[] = []; for (let i = 0; ; i++) all.push(String(i).repeat(1_000_000));`,
+      // The bomb reaches the 64 MB cap in a few 8 MB allocations, so little CPU is spent before it.
+      // The CPU budget is measured on a wall clock (SPEC-Q-288), so on a loaded runner a slower
+      // bomb could reach it first: a larger budget keeps memory, not time, the limit this case
+      // reaches, as in script-runtime's memory-bomb escape suite. The memory limit is the default.
+      `const all: Uint8Array[] = []; for (;;) all.push(new Uint8Array(8 * 1024 * 1024).fill(1));`,
+      { limits: { ...DEFAULT_SCRIPT_LIMITS, cpuMillis: 60_000 } },
     ],
     [
       'MAPPING_LIMIT',
@@ -282,9 +297,9 @@ describe('mapping errors', () => {
     ['FIELD_MISSING', 'a missing required field', `inn.require('BGM', '9999');`],
   ])(
     'REQ-SCR-003 Q-246 Q-247 AC5 %s for %s, and the next document still runs',
-    async (code, _what, bad) => {
+    async (code, _what, bad, options) => {
       const world = await bodyWorld(`if (po === 'PO-1') { ${bad} }\n return order(po);`);
-      const { documents, outputs } = await translate(world, orders('1', '2'));
+      const { documents, outputs } = await translate(world, orders('1', '2'), options);
       expect(documents).toMatchObject([
         { status: 'error', error: { code, details: MAPPING } },
         { status: 'ok' },

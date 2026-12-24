@@ -15,14 +15,20 @@ import type {
   JobConsumer,
   JobHandler,
   JobQueue,
+  KeyPage,
+  KeyPageRequest,
+  KindDirection,
   Mailer,
   MailMessage,
   NewArtifact,
   Page,
   PageRequest,
+  PartnerCount,
   PresignPutMeta,
   Principal,
   QueueName,
+  Run,
+  RunListFilter,
   ScheduleStore,
   ScriptBundle,
   ScriptHost,
@@ -35,6 +41,7 @@ import type {
   SearchIndex,
   SecretStore,
   StageResult,
+  StatsBucket,
   StatsResult,
   StatsSpec,
   TokenVerifier,
@@ -121,6 +128,23 @@ describe('REQ-ARC-001 section 4 port signatures', () => {
 
   it('REQ-ARC-001 CR-001 StatsResult carries error-code counts for the whole window', () => {
     expectTypeOf<StatsResult['errorsByCode']>().toEqualTypeOf<Partial<Record<ErrorCode, number>>>();
+  });
+
+  it('REQ-ARC-001 CR-033 run list, stats by kind and direction, partners and chunk filter', () => {
+    expectTypeOf<TrackingStore['listRuns']>().toEqualTypeOf<
+      (tenantId: string, filter: RunListFilter, page?: KeyPageRequest) => Promise<KeyPage<Run>>
+    >();
+    expectTypeOf<StatsBucket['byKindDirection']>().toEqualTypeOf<
+      Partial<Record<KindDirection, number>>
+    >();
+    expectTypeOf<KindDirection>().toEqualTypeOf<
+      'file:in' | 'file:out' | 'document:in' | 'document:out'
+    >();
+    expectTypeOf<StatsBucket['filesSent']>().toEqualTypeOf<number>();
+    expectTypeOf<StatsBucket['ackOverdue']>().toEqualTypeOf<number>();
+    expectTypeOf<StatsResult['byPartner']>().toEqualTypeOf<PartnerCount[] | undefined>();
+    expectTypeOf<StatsSpec['topPartners']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<ArtifactFilter['includeChunks']>().toEqualTypeOf<boolean | undefined>();
   });
 
   it('REQ-ARC-001 ConfigSnapshots, ScheduleStore and SecretStore', () => {
