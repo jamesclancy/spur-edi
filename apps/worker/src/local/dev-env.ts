@@ -59,3 +59,36 @@ export function devEnvironment(
   merged.SPUR_RUNTIME = mode === 'full' ? 'local' : 'memory';
   return merged;
 }
+
+/** A command and its arguments, run from the repository root. */
+export type DevStep = readonly [command: string, args: string[]];
+
+/**
+ * The setup steps `pnpm dev` runs before it starts the API, worker and console: start and check
+ * the services, build the workspace dependencies, migrate and seed the database, seed the demo
+ * route and generate the console's GraphQL types.
+ */
+export function devSetupSteps(mode: DevMode): DevStep[] {
+  const lite = mode === 'lite';
+  return [
+    ['pnpm', ['stack:up', ...(lite ? ['postgres'] : [])]],
+    ['pnpm', ['stack:health', ...(lite ? ['--only', 'postgres'] : [])]],
+    [
+      'pnpm',
+      [
+        'exec',
+        'turbo',
+        'run',
+        'build',
+        '--filter=@spur/api^...',
+        '--filter=@spur/worker^...',
+        '--filter=@spur/web^...',
+        '--output-logs=errors-only',
+      ],
+    ],
+    ['pnpm', ['--filter', '@spur/db', 'migrate', 'up']],
+    ['pnpm', ['--filter', '@spur/db', 'seed']],
+    ['node', ['apps/worker/src/cli/dev-seed.ts']],
+    ['pnpm', ['--filter', '@spur/web', 'run', 'codegen']],
+  ];
+}
