@@ -145,14 +145,20 @@ runtime.setInterruptHandler(() => {
 
 const post = (message: WorkerMessage) => port.postMessage(message);
 
-/** A blocking hop: the host answers on the replies port, then wakes this thread. */
 /** The id of the document being run; every hop carries it. */
 let runId = 0;
 
+/**
+ * A blocking hop: the host posts the reply on the replies port, stores 1 in `SIGNAL_REPLY`, then
+ * notifies. A wake is only a hint, never proof of a reply: when the host thread is descheduled
+ * between its store and its notify, this thread sees the 1 without sleeping, takes the reply and
+ * may already wait for its next hop when the late notify arrives. So it waits until the flag is
+ * set, which the host does only after the reply is posted.
+ */
 function hop(fn: BridgeFunction | typeof START_MAPPING, args: WireValue[]): HopReply {
   Atomics.store(signal, SIGNAL_REPLY, 0);
   post({ type: 'call', id: runId, fn, args });
-  Atomics.wait(signal, SIGNAL_REPLY, 0);
+  while (Atomics.load(signal, SIGNAL_REPLY) === 0) Atomics.wait(signal, SIGNAL_REPLY, 0);
   const received = receiveMessageOnPort(config.replies);
   if (received === undefined) {
     bridgeFault ??= new Error('The script host sent no reply to a bridge call');

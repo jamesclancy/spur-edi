@@ -463,6 +463,8 @@ class QuickJsSession implements ScriptSession {
     // Bridge breaches and host failures are fatal: the run is interrupted even if the script
     // catches the error (REQ-SCR-003, REQ-SCR-012).
     if (bridge.fatal !== undefined || bridge.hostFailure !== undefined) this.interrupt(handle);
+    // The reply is posted before the flag is set: the worker waits for the flag, not for the
+    // notify, which may arrive late (see `hop` in worker.ts).
     handle.replies.postMessage(reply);
     Atomics.store(handle.signal, SIGNAL_REPLY, 1);
     Atomics.notify(handle.signal, SIGNAL_REPLY);
