@@ -1,8 +1,9 @@
 import type { ChannelRegistry } from '@spur/channels';
-import type { JobChunk, JobMessage, Stage } from '@spur/domain';
+import type { Editype, JobChunk, JobMessage, MergePolicy, Stage } from '@spur/domain';
 import type {
   AdapterSet,
   Artifact,
+  ArtifactBlobRef,
   ArtifactError,
   ArtifactFields,
   BlobMeta,
@@ -30,8 +31,8 @@ export interface EngineDeps {
   /** Channel types the worker registered at start-up. */
   channels: ChannelRegistry;
   /**
-   * Runs once a run has no work left and before it completes: the flush of `per-run` merge batches
-   * (WP-306b). It must be safe to repeat (CR-031).
+   * Runs once a run has no work left and before it completes, after the engine has sent the flush
+   * jobs of the run's `per-run` merge batches (WP-306b). It must be safe to repeat (CR-031).
    */
   beforeRunCompletes?: (adapters: EngineAdapters, run: Run) => Promise<void>;
   log: LogSink;
@@ -96,6 +97,30 @@ export interface NextJob {
   delaySeconds?: number;
 }
 
+/**
+ * An outbound document to add to a merge batch (section 8 stage 4, WP-306b). The document is created,
+ * or is the leased artifact, before the member is added.
+ */
+export interface MergeWrite {
+  documentId: string;
+  /** The document's serialized form: an `output` record of a chunk object. */
+  ref: ArtifactBlobRef;
+  leg: {
+    id: string;
+    channelId: string;
+    mergePolicy: Exclude<MergePolicy, { kind: 'none' }>;
+  };
+  /** What the batch's file carries: the merge key's parts, and the rest of the first document's. */
+  file: {
+    editype: Editype;
+    messageType?: string;
+    toPartnerId?: string;
+    fromPartnerId?: string;
+    routeId?: string;
+    test: boolean;
+  };
+}
+
 /** Puts the leased artifact back to `queued` and sends its own job again after a delay. */
 export interface StageRequeue {
   /** 1 to 900 seconds; long enough that the job cannot arrive before the lease is released. */
@@ -118,6 +143,8 @@ export interface StageOutcome {
   /** Children of this outcome to put in `error` or `discarded`, each with an event. */
   childResults?: ChildResult[];
   sideEffects?: DocumentSideEffects[];
+  /** Documents to add to merge batches, after the children and before the next jobs. */
+  merges?: MergeWrite[];
   jobs?: NextJob[];
   /** Appended after the flip, so a re-run never repeats them. */
   events?: NewArtifactEvent[];

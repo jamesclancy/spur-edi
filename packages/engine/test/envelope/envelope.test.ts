@@ -20,7 +20,16 @@ import {
   TENANT,
   type World,
 } from '../framework/support.ts';
-import { BUYER, compiled, issuesOf, ORDERS, ROUTE, receive, SUPPLIER } from '../parse/support.ts';
+import {
+  BUYER,
+  compiled,
+  documentsOf,
+  issuesOf,
+  ORDERS,
+  ROUTE,
+  receive,
+  SUPPLIER,
+} from '../parse/support.ts';
 import { jsonOrder, publish } from '../translate/support.ts';
 import {
   DEMO_850,
@@ -103,12 +112,17 @@ describe('merge none', () => {
     expect(byNumber.sort()).toEqual(['000000001 A', '000000002 B']);
   });
 
-  it('REQ-ENG-040 a document whose leg merges stays at translated', async () => {
+  it('REQ-ENG-040 WP-306b a document whose leg merges is ok and waits in its batch', async () => {
     const legs = [outLeg({ mergePolicy: { kind: 'per-run' } })];
     const world = await outboundWorld([x12Order()], { legs });
-    const { documents, files } = await send(world);
-    expect(documents).toMatchObject([{ stage: 'translated', status: 'queued' }]);
-    expect(files).toEqual([]);
+    const { id } = await receive(world, ordersFile());
+    expect(await processJob(world, id)).toEqual([]);
+    const [parsed] = await documentsOf(world, id);
+    const documents = await documentsOf(world, parsed?.id ?? '');
+    expect(documents).toMatchObject([{ stage: 'translated', status: 'ok' }]);
+    expect(await documentsOf(world, documents[0]?.id ?? '')).toMatchObject([
+      { kind: 'file', direction: 'out', stage: 'translated', status: 'queued' },
+    ]);
     expect(await deliverJobs(world)).toEqual([]);
     expect(await counter(world, `ctl:x12:isa:${BUYER}`)).toBeNull();
   });

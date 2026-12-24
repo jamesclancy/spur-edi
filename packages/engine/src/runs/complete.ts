@@ -1,4 +1,5 @@
 import { isSpurError } from '@spur/domain';
+import { flushRunBatches } from '../flush/run.ts';
 import type { EngineDeps } from '../types.ts';
 
 export type RunCheckDeps = Pick<EngineDeps, 'adapters' | 'beforeRunCompletes'>;
@@ -22,6 +23,9 @@ export async function checkRun(
   if (run === null || run.status !== 'running' || run.open === true) return;
   const counts = await tracking.getRunCounts(tenantId, runId, { snapshot: true });
   if (counts.pending !== 0) return;
+  // The run's `per-run` merge batches go before the run completes, so a check that dies in between
+  // is repeated and sends them again (CR-031).
+  await flushRunBatches(adapters, run);
   await beforeRunCompletes?.(adapters, run);
   try {
     await tracking.completeRun(tenantId, runId, {

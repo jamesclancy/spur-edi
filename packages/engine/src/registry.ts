@@ -1,6 +1,7 @@
 import type { JobHandler, QueueName } from '@spur/ports';
 import { deliverStage } from './deliver/stage.ts';
 import { createEnvelopeStep } from './envelope/index.ts';
+import { flushStage } from './flush/index.ts';
 import { createQueueHandler } from './handler.ts';
 import { correlationOf, withCorrelation } from './logging.ts';
 import { createDocumentStage, createProcessStage } from './parse/index.ts';
@@ -15,6 +16,7 @@ export const STAGE_DEFINITIONS: readonly StageDefinition[] = [
   createProcessStage([translate, envelope]),
   createDocumentStage('parsed', [translate, envelope]),
   createDocumentStage('translated', [envelope]),
+  flushStage,
   deliverStage,
 ];
 
