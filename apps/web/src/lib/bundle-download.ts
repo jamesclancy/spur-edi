@@ -1,5 +1,7 @@
 // The bundle download link (WP-512, REQ-API-005): the console presigns a bundle's URL only when an
 // admin follows the link, so a URL is never older than its 5-minute validity.
+// SPEC-Q-299: section 13 has no one-bundle query, so this reads (and the API audits) the URL of
+// every bundle of the tenant on each click.
 import { z } from 'zod';
 import { GraphQLRequestError } from './graphql';
 
