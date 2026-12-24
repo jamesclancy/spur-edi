@@ -181,7 +181,11 @@ type Outcome = string | { exact: string } | undefined;
 
 async function wait(env: StepEnv, step: StepOf<'wait'>, n: number): Promise<Outcome> {
   const begun = env.now();
-  const end = step.timeoutSeconds === undefined ? env.deadline : begun + step.timeoutSeconds * 1000;
+  // The time budget bounds every wait: a timeoutSeconds past it ends at the budget (CR-037 section 3).
+  const end =
+    step.timeoutSeconds === undefined
+      ? env.deadline
+      : Math.min(begun + step.timeoutSeconds * 1000, env.deadline);
   for (;;) {
     let unmet: string[];
     try {

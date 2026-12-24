@@ -24,13 +24,15 @@ function fakeTime() {
 
 interface Timed<T> {
   at: number;
+  until?: number;
   item: T;
 }
 
 /** What the fake stack does with a drop: items to show at a time from now (ms). */
 type React = (drop: { channel: string; name: string; bytes: Uint8Array }) => {
   outbound?: { channel: string; file: OutboundFile; after: number }[];
-  artifacts?: { artifact: ArtifactView; after: number }[];
+  /** `until`, if given, is when the artifact stops showing (ms from now), as when its state moves on. */
+  artifacts?: { artifact: ArtifactView; after: number; until?: number }[];
 };
 
 /** A target whose stack shows outbound files and artifacts at times of the fake clock. */
@@ -53,7 +55,11 @@ function timedTarget(now: () => number, react: React = () => ({})) {
           for (const o of r.outbound ?? [])
             outbound.push({ at: now() + o.after, item: { channel: o.channel, file: o.file } });
           for (const a of r.artifacts ?? [])
-            artifacts.push({ at: now() + a.after, item: a.artifact });
+            artifacts.push({
+              at: now() + a.after,
+              ...(a.until === undefined ? {} : { until: now() + a.until }),
+              item: a.artifact,
+            });
         },
         async outbound(channel) {
           return outbound
@@ -61,7 +67,9 @@ function timedTarget(now: () => number, react: React = () => ({})) {
             .map((o) => o.item.file);
         },
         async artifacts() {
-          return artifacts.filter((a) => a.at <= now()).map((a) => a.item);
+          return artifacts
+            .filter((a) => a.at <= now() && (a.until === undefined || now() < a.until))
+            .map((a) => a.item);
         },
         async close() {},
       };
@@ -154,6 +162,29 @@ describe('step engine (CR-037 sections 3 and 7, WP-314f)', () => {
       time.options,
     );
     expect(rest.symptoms[0]).toBe('step 2: wait did not hold within 4 s');
+  });
+
+  it('WP-314f AC3 a wait whose timeoutSeconds runs past the time budget fails once the budget has passed', async () => {
+    const time = fakeTime();
+    // The output appears at 50 s, after the 30 s budget but within the wait's 100 s.
+    const target = timedTarget(time.now, (d) =>
+      d.name === 'a.edi' ? { outbound: [out('a.json', OUTPUT, 50_000)] } : {},
+    );
+    const result = await runScenario(
+      target,
+      await scenario({
+        steps: [dropA, waitOut({ timeoutSeconds: 100 }), dropB],
+        timeBudgetSeconds: 30,
+      }),
+      time.options,
+    );
+    expect(result).toMatchObject({
+      passed: false,
+      step: 2,
+      symptoms: ['step 2: wait did not hold within 30 s'],
+    });
+    expect(target.drops.map((d) => d.name)).toEqual(['a.edi']);
+    expect(time.now() - 1_000_000).toBeLessThan(50_000);
   });
 
   it('WP-314f AC3 a step whose delay passes the budget fails without running', async () => {
@@ -418,6 +449,24 @@ describe('step engine (CR-037 sections 3 and 7, WP-314f)', () => {
       time.options,
     );
     expect(result.symptoms).toEqual(['artifacts still queued or processing after 5 s']);
+  });
+
+  it('WP-314f AC5 work that starts during the settle period, goes idle, and settles again passes', async () => {
+    const time = fakeTime();
+    const result = await runScenario(
+      timedTarget(time.now, () => ({
+        artifacts: [
+          // Shows during the first settle period (0-2 s), and is done at 3 s.
+          { artifact: artifact({ status: 'processing' }), after: 1_000, until: 3_000 },
+          { artifact: artifact({}), after: 3_000 },
+        ],
+      })),
+      await scenario({ steps: [dropA], settleSeconds: 2, timeBudgetSeconds: 10 }),
+      time.options,
+    );
+    expect(result).toMatchObject({ passed: true, symptoms: [] });
+    // Idle at 3 s, then a second settle period of 2 s.
+    expect(time.now() - 1_000_000).toBeGreaterThanOrEqual(5_000);
   });
 
   it('WP-314f AC6 a step kind or feature this build lacks fails at setup and never passes', async () => {
