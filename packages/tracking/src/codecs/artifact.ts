@@ -167,9 +167,23 @@ export function isQueuedListed(
 }
 
 /**
+ * Whether an artifact carries the `MERGEQ#` keys in GSI5 instead (CR-036): a merge batch's file
+ * waiting for its flush, `queued`, `counted: false`, at `translated` (Q-294). An artifact carries at
+ * most one GSI5 key pair, so it is listed by `listStaleQueued` or by `listStaleMergeFiles`, never
+ * both.
+ */
+export function isMergeFileListed(
+  artifact: Pick<Artifact, 'status' | 'stage'>,
+  counted: boolean,
+): boolean {
+  return artifact.status === 'queued' && !counted && artifact.stage === 'translated';
+}
+
+/**
  * Artifact item with its sparse index keys: GSI1 for outbound artifacts with a partner and a
  * control reference, GSI2 while `ackState = expected`, GSI3 while `processing` under a lease, GSI5
- * while `queued` (see `isQueuedListed`), keyed on this write's `updatedAt`.
+ * while `queued` (`QUEUED#`, see `isQueuedListed`; or `MERGEQ#` for a merge batch's waiting file,
+ * see `isMergeFileListed`), keyed on this write's `updatedAt`.
  * The item always carries `tenantId`, which the system sweeps over GSI2, GSI3 and GSI5 need.
  * `counted` is stored only when false and is not part of `Artifact` (CR-031); read it with
  * `isCounted`.
@@ -189,7 +203,11 @@ export function encodeArtifact(artifact: Artifact, retention: Retention, counted
     a.status === 'processing' && a.leaseUntil !== undefined
       ? indexKeys.gsi3(a.id, a.leaseUntil)
       : undefined;
-  const gsi5 = isQueuedListed(a, counted) ? indexKeys.gsi5(a.id, a.updatedAt) : undefined;
+  const gsi5 = isQueuedListed(a, counted)
+    ? indexKeys.gsi5(a.id, a.updatedAt)
+    : isMergeFileListed(a, counted)
+      ? indexKeys.gsi5Merge(a.id, a.updatedAt)
+      : undefined;
   return assertItemSize(
     compact({
       ...keys.artifact(a.tenantId, a.id),

@@ -33,9 +33,9 @@ function stripComments(source: string): string {
   return out;
 }
 
-const PATTERN = /(?<![A-Za-z0-9_])(ACKDUE#|PROC#|QUEUED#|T#)/g;
+const PATTERN = /(?<![A-Za-z0-9_])(ACKDUE#|PROC#|QUEUED#|MERGEQ#|T#)/g;
 
-/** The tracking-key literals (`T#`, `ACKDUE#`, `PROC#`, `QUEUED#`) in code outside comments. */
+/** The tracking-key literals (`T#`, `ACKDUE#`, `PROC#`, `QUEUED#`, `MERGEQ#`) in code outside comments. */
 export function findKeyLiterals(source: string): string[] {
   return [...stripComments(source).matchAll(PATTERN)].map((m) => m[1] as string);
 }

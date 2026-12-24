@@ -56,6 +56,10 @@ describe('every 15 minutes', () => {
       queuedResent: 0,
       queuedSkipped: 0,
       queuedUnroutable: 0,
+      flushResent: 0,
+      flushSkipped: 0,
+      flushNotDue: 0,
+      flushUnknown: 0,
       overdue: 1,
     });
     expect(await read(due)).toMatchObject({ ackState: 'overdue', status: 'ok' });
@@ -104,6 +108,11 @@ describe('every 15 minutes', () => {
         listAckDue: tracking.listAckDue.bind(tracking),
         updateAckState: tracking.updateAckState.bind(tracking),
         appendEvents: tracking.appendEvents.bind(tracking),
+        listStaleMergeFiles: tracking.listStaleMergeFiles.bind(tracking),
+        getArtifact: tracking.getArtifact.bind(tracking),
+        listEvents: tracking.listEvents.bind(tracking),
+        getMergeBatch: tracking.getMergeBatch.bind(tracking),
+        getRun: tracking.getRun.bind(tracking),
       },
     });
     await expect(runHousekeeping(deps, 'every15m')).rejects.toThrow('index down');
@@ -125,6 +134,10 @@ describe('every 15 minutes', () => {
       queuedResent: 1,
       queuedSkipped: 0,
       queuedUnroutable: 0,
+      flushResent: 0,
+      flushSkipped: 0,
+      flushNotDue: 0,
+      flushUnknown: 0,
       overdue: 0,
     });
     expect(sent.map((s) => [s.queue, s.job.artifactId])).toEqual([['process', lost]]);
@@ -167,6 +180,11 @@ describe('every 15 minutes', () => {
       listAckDue: tracking.listAckDue.bind(tracking),
       updateAckState: tracking.updateAckState.bind(tracking),
       appendEvents: tracking.appendEvents.bind(tracking),
+      listStaleMergeFiles: tracking.listStaleMergeFiles.bind(tracking),
+      getArtifact: tracking.getArtifact.bind(tracking),
+      listEvents: tracking.listEvents.bind(tracking),
+      getMergeBatch: tracking.getMergeBatch.bind(tracking),
+      getRun: tracking.getRun.bind(tracking),
     };
     // The lease sweep fails: the queued and overdue sweeps still run.
     const sent: Sent[] = [];

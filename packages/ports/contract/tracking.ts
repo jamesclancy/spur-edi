@@ -1369,6 +1369,136 @@ export function describeTrackingStore(
       expect([...listed].sort()).toEqual([...ids].sort());
     });
 
+    // ----- GSI5, merge batch files waiting for their flush (CR-036)
+
+    /** Ids of this tenant's items listed by `listStaleMergeFiles`, over all 16 shards. */
+    const staleMergeFiles = async (before: string, limit = 50, of = tenant): Promise<string[]> => {
+      const ids: string[] = [];
+      for (let shard = 0; shard < 16; shard++) {
+        let cursor: string | undefined;
+        do {
+          const page = await store.listStaleMergeFiles(shard as RunCounterShard, before, {
+            limit,
+            ...(cursor === undefined ? {} : { cursor }),
+          });
+          ids.push(...page.items.filter((i) => i.tenantId === of).map((i) => i.id));
+          cursor = page.cursor;
+        } while (cursor !== undefined);
+      }
+      return ids;
+    };
+    const batchFile = (overrides: Partial<NewArtifact> = {}): NewArtifact =>
+      newFile({
+        kind: 'file',
+        direction: 'out',
+        stage: 'translated',
+        counted: false,
+        ...overrides,
+      });
+
+    it('CR-036 REQ-TRK-001 listStaleMergeFiles lists a waiting batch file only when its last write is before the cut-off', async () => {
+      const a = await store.createArtifact(tenant, batchFile());
+      expect(await staleMergeFiles(iso(-1))).toEqual([]);
+      expect(await staleMergeFiles(iso())).toEqual([]);
+      expect(await staleMergeFiles(iso(1))).toEqual([a.id]);
+    });
+
+    it('CR-036 Q-294 a batch file is never listed by listStaleQueued, a merged file at enveloped and a counted item never by listStaleMergeFiles', async () => {
+      const file = await store.createArtifact(tenant, batchFile());
+      const merged = await store.createArtifact(tenant, batchFile({ stage: 'enveloped' }));
+      const counted = await store.createArtifact(
+        tenant,
+        newFile({ kind: 'file', direction: 'out', stage: 'translated' }),
+      );
+      const inbound = await store.createArtifact(tenant, newFile());
+      await h.advanceSeconds(5);
+      expect(await staleMergeFiles(iso())).toEqual([file.id]);
+      expect((await staleQueued(iso())).sort()).toEqual([merged.id, counted.id, inbound.id].sort());
+    });
+
+    it('CR-036 REQ-ENG-003 takeLease removes a batch file from the merge family and a move back to queued lists it with the new time', async () => {
+      const a = await store.createArtifact(tenant, batchFile());
+      await h.advanceSeconds(10);
+      const lease = await store.takeLease(tenant, a.id, { stage: 'translated' }, LEASE_SECONDS);
+      expect(lease).not.toBeNull();
+      expect(await staleMergeFiles(iso(1))).toEqual([]);
+      await h.advanceSeconds(10);
+      const back = await store.transitionStatus(tenant, a.id, {
+        from: 'processing',
+        to: 'queued',
+        expectVersion: (lease as Artifact).version,
+      });
+      expect(await staleMergeFiles(iso())).toEqual([]);
+      expect(await staleMergeFiles(iso(1))).toEqual([a.id]);
+      expect(await staleQueued(iso(1))).toEqual([]);
+
+      // An expired lease taken again and released the same way.
+      const again = await store.takeLease(tenant, a.id, { stage: 'translated' }, LEASE_SECONDS);
+      expect(again?.version).toBe(back.version + 1);
+      await h.advanceSeconds(LEASE_SECONDS + 10);
+      expect(await staleMergeFiles(iso())).toEqual([]);
+      await store.transitionStatus(tenant, a.id, {
+        from: 'processing',
+        to: 'queued',
+        expectVersion: (again as Artifact).version,
+      });
+      expect(await staleMergeFiles(iso(1))).toEqual([a.id]);
+
+      for (const status of ['ok', 'error'] as const) {
+        const b = await store.createArtifact(tenant, batchFile());
+        const held = await store.takeLease(tenant, b.id, { stage: 'translated' }, LEASE_SECONDS);
+        await store.completeStage(tenant, b.id, {
+          status,
+          expectVersion: (held as Artifact).version,
+          ...(status === 'error' ? { error: { code: 'INTERNAL', message: 'x' } } : {}),
+        });
+      }
+      await h.advanceSeconds(LEASE_SECONDS + 10);
+      expect(await staleMergeFiles(iso())).toEqual([a.id]);
+      expect(await staleQueued(iso())).toEqual([]);
+    });
+
+    it('CR-036 REQ-TRK-001 listStaleMergeFiles lists items of every tenant with their tenantId', async () => {
+      const other = randomUUID();
+      const a = await store.createArtifact(tenant, batchFile());
+      const b = await store.createArtifact(other, batchFile());
+      await h.advanceSeconds(1);
+      expect(await staleMergeFiles(iso())).toEqual([a.id]);
+      expect(await staleMergeFiles(iso(), 50, other)).toEqual([b.id]);
+      const found: Artifact[] = [];
+      for (let shard = 0; shard < 16; shard++) {
+        const items = await allPages((p) =>
+          store.listStaleMergeFiles(shard as RunCounterShard, iso(), p),
+        );
+        found.push(...items.filter((i) => i.id === a.id || i.id === b.id));
+      }
+      expect(Object.fromEntries(found.map((i) => [i.id, i.tenantId]))).toEqual({
+        [a.id]: tenant,
+        [b.id]: other,
+      });
+    });
+
+    it('CR-036 REQ-CON-003 listStaleMergeFiles rejects a shard outside 0..15 and a cut-off that is not ISO 8601 UTC', async () => {
+      for (const shard of [-1, 16, 1.5]) {
+        await expectSpurError(
+          store.listStaleMergeFiles(shard as RunCounterShard, iso()),
+          'CONFIG_INVALID',
+        );
+      }
+      for (const before of ['yesterday', '2026-12-24T10:00:00+01:00', '2026-12-24']) {
+        await expectSpurError(store.listStaleMergeFiles(0, before), 'CONFIG_INVALID');
+      }
+    });
+
+    it('CR-036 REQ-TRK-003 paging listStaleMergeFiles with a cursor returns every item once', async () => {
+      const ids: string[] = [];
+      for (let n = 0; n < 40; n++) ids.push((await store.createArtifact(tenant, batchFile())).id);
+      await h.advanceSeconds(1);
+      const listed = await staleMergeFiles(iso(), 2);
+      expect(listed).toHaveLength(ids.length);
+      expect([...listed].sort()).toEqual([...ids].sort());
+    });
+
     // ----- Config pointer (REQ-ARC-006)
 
     it('REQ-ARC-006 setConfigPointer checks the previous version', async () => {

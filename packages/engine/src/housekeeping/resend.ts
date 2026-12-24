@@ -15,7 +15,8 @@ import { chunkJobFor } from '../receive/index.ts';
 import { newTraceparent } from '../trace.ts';
 
 // Claim, send, move (WP-311b, Q-286 point 2): the steps the stuck-lease sweep (GSI3) and the queued
-// safety net (GSI5, CR-035) share, so that wherever a sweep dies no item is left without a job.
+// safety net (GSI5, CR-035) share, and the lost-flush sweep (GSI5 `MERGEQ#`, CR-036, WP-306c), so
+// that wherever a sweep dies no item is left without a job.
 
 /**
  * The 16 shards of GSI3 (`PROC#<0..15>`) and GSI5 (`QUEUED#<0..15>`), taken from the port's shard
@@ -102,7 +103,7 @@ export async function resendShards(deps: ResendDeps, sweep: ResendSweep): Promis
         limit: PAGE_LIMIT,
         ...(cursor === undefined ? {} : { cursor }),
       });
-      const failures = await resendPage(deps, sweep.events, page.items, counts);
+      const failures = await resendItems(deps, sweep.events, page.items, counts);
       if (failures.length > 0) throw failures[0];
       cursor = page.cursor;
     } while (cursor !== undefined);
@@ -111,12 +112,13 @@ export async function resendShards(deps: ResendDeps, sweep: ResendSweep): Promis
 }
 
 /**
- * Claims, sends and moves one page. A failure never stops the page half-way: an item whose claim
- * fails is skipped (it is still where its index lists it); every queue is tried, and the items of
- * a queue whose send fails keep their claim, so the stuck-lease sweep finds them once it has run
- * out. The errors are returned for the caller to throw once the page is done.
+ * Claims, sends and moves a list of items, such as one page, adding to `counts`. A failure never
+ * stops the list half-way: an item whose claim fails is skipped (it is still where its index lists
+ * it); every queue is tried, and the items of a queue whose send fails keep their claim, so the
+ * stuck-lease sweep finds them once it has run out. The errors are returned for the caller to throw
+ * once the list is done. The lost-flush sweep (WP-306c) calls it with one file at a time.
  */
-async function resendPage(
+export async function resendItems(
   deps: ResendDeps,
   events: ResendEvents,
   items: readonly Artifact[],

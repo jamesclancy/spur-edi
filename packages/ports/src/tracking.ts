@@ -454,6 +454,18 @@ export interface TrackingStore {
     before: string,
     page?: KeyPageRequest,
   ): Promise<KeyPage<Artifact>>;
+  /**
+   * GSI5 merge files (CR-036): merge batch files (`queued`, `counted: false`, stage `translated`,
+   * CR-031) whose last write was before `before`, all tenants, oldest first. Being listed does not
+   * make a file's flush due: the caller decides that from its batch and run. The index is
+   * eventually consistent: a listed item may have moved on, so callers act through conditional
+   * writes only.
+   */
+  listStaleMergeFiles(
+    shard: RunCounterShard,
+    before: string,
+    page?: KeyPageRequest,
+  ): Promise<KeyPage<Artifact>>;
 
   // State entries (REQ-ST-001)
   getState(tenantId: string, namespace: string, key: string): Promise<StateEntry | null>;
