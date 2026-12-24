@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { SystemClock } from '@spur/adapters-local';
 import { isTempName } from '@spur/channels';
 import {
@@ -109,6 +109,7 @@ export async function createScenarioTenant(
 export function createLocalTarget(options: LocalTargetOptions): Target {
   const fetchFn = options.fetch ?? fetch;
   const clock = options.clock ?? new SystemClock();
+  const folders = folderClaims();
   return {
     async open(setup: ScenarioSetup): Promise<Session> {
       let created: { tenantId: string; key: string };
@@ -168,19 +169,31 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
           }
           continue;
         }
-        await mkdir(channel.folder, { recursive: true });
-        if ((await files(channel.folder)).length > 0) {
-          throw new SetupError(`the twin folder of channel ${channel.code} is not empty`);
-        }
-        twins.set(channel.code, channel.folder);
+        twins.set(channel.code, resolve(channel.folder));
       }
       for (const code of setup.channels) {
         if (!channels.has(code)) throw new SetupError(`the bundle has no channel ${code}`);
       }
 
-      const worker = await options.startWorker(tenantId).catch(() => {
-        throw new SetupError('starting the worker for the scenario tenant failed');
-      });
+      // SPEC-Q-287 point 2: scenarios that apply the same bundle share its twin folders, so a
+      // scenario waits until no open session holds one of them. Otherwise a parallel scenario's
+      // worker could take this one's drop, or its output could satisfy this one's expectations.
+      const release = await folders.claim([...new Set(twins.values())]);
+      let worker: TenantWorker;
+      try {
+        for (const [code, folder] of twins) {
+          await mkdir(folder, { recursive: true });
+          if ((await files(folder)).length > 0) {
+            throw new SetupError(`the twin folder of channel ${code} is not empty`);
+          }
+        }
+        worker = await options.startWorker(tenantId).catch(() => {
+          throw new SetupError('starting the worker for the scenario tenant failed');
+        });
+      } catch (error) {
+        release();
+        throw error;
+      }
       const folderOf = (code: string): string => {
         const folder = twins.get(code);
         if (folder === undefined) throw new SetupError(`channel ${code} has no twin`);
@@ -224,17 +237,48 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
           }));
         },
         async close() {
-          await worker.stop();
-          // The twins are the runner's: empty them so the next run starts clean.
-          for (const folder of new Set(twins.values())) {
-            for (const name of await files(folder).catch(() => [])) {
-              await unlink(join(folder, name)).catch(() => {});
+          try {
+            await worker.stop();
+            // The twins are the runner's: empty them so the next run starts clean.
+            for (const folder of new Set(twins.values())) {
+              for (const name of await files(folder).catch(() => [])) {
+                await unlink(join(folder, name)).catch(() => {});
+              }
             }
+          } finally {
+            release();
           }
         },
       };
     },
     async close() {},
+  };
+}
+
+/**
+ * The twin folders held by open sessions of one target. `claim` waits until none of the given
+ * folders is held, then holds them all at once (so two scenarios never wait on each other) and
+ * returns the release; releasing twice is harmless.
+ */
+function folderClaims(): { claim(folders: readonly string[]): Promise<() => void> } {
+  const held = new Map<string, Promise<void>>();
+  return {
+    async claim(wanted) {
+      for (;;) {
+        const busy = wanted.flatMap((f) => held.get(f) ?? []);
+        if (busy.length === 0) break;
+        await Promise.race(busy);
+      }
+      let done!: () => void;
+      const released = new Promise<void>((r) => {
+        done = r;
+      });
+      for (const folder of wanted) held.set(folder, released);
+      return () => {
+        for (const folder of wanted) if (held.get(folder) === released) held.delete(folder);
+        done();
+      };
+    },
   };
 }
 

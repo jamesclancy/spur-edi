@@ -33,6 +33,19 @@ export interface RunOptions {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, ms)));
 
+/** Sleeps `ms`, or less when `stop` aborts first. */
+const sleepUnless = (ms: number, stop: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (stop.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      stop.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, Math.max(0, ms));
+    stop.addEventListener('abort', done);
+  });
+
 /** A safe description of a failure: SetupError messages only, never another error's text. */
 const safe = (error: unknown): string =>
   error instanceof SetupError ? error.message : 'unexpected error (see the stack logs)';
@@ -101,7 +114,8 @@ export async function runScenario(
   } catch (error) {
     return result([`setup failed: ${safe(error)}`]);
   }
-  let finished = false;
+  // Ends the session for the drops: none after it, and no wait for a later drop's delay.
+  const stop = new AbortController();
   try {
     const start = now();
     const firstDrop = start + (m.inbound[0]?.afterSeconds ?? 0) * 1000;
@@ -110,9 +124,9 @@ export async function runScenario(
     let dropped = false;
     const drops = (async () => {
       for (const item of m.inbound) {
-        await sleep(start + item.afterSeconds * 1000 - now());
+        await sleepUnless(start + item.afterSeconds * 1000 - now(), stop.signal);
         // No drop into a session that has ended.
-        if (finished) return;
+        if (stop.signal.aborted) return;
         await session.drop(item.channel, item.name ?? basename(item.file), await file(item.file));
       }
       dropped = true;
@@ -139,6 +153,8 @@ export async function runScenario(
       await sleep(Math.min(pollMs, deadline - now()));
     }
     const allDropped = dropped;
+    // The budget has passed: drops still waiting for their delay are skipped, not awaited.
+    stop.abort();
     await drops;
     if (dropFailure !== undefined) return result([dropFailure]);
     const within = `within ${m.timeBudgetSeconds} s`;
@@ -148,7 +164,7 @@ export async function runScenario(
     // Section 17 time budget: what did not hold, and that the budget passed.
     return result(unmet.map((s) => `${s} ${within}`));
   } finally {
-    finished = true;
+    stop.abort();
     await session.close().catch(() => {});
   }
 }

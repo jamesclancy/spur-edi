@@ -118,6 +118,23 @@ describe('runner (format "Running", section 17)', () => {
     expect(result.symptoms).toEqual(['inbound files not all dropped within 0.1 s']);
   });
 
+  it('AC4 a drop scheduled long after the budget does not hold the run past it', async () => {
+    const begun = Date.now();
+    const result = await runScenario(
+      fakeTarget(),
+      await one({
+        inbound: [
+          { channel: 'in', file: 'inbound/orders.edi' },
+          { channel: 'in', file: 'inbound/orders.edi', name: 'late.edi', afterSeconds: 30 },
+        ],
+        timeBudgetSeconds: 0.1,
+      }),
+      fast,
+    );
+    expect(result.symptoms).toEqual(['inbound files not all dropped within 0.1 s']);
+    expect(Date.now() - begun).toBeLessThan(5_000);
+  });
+
   it('AC3a outbound checks run once expectations hold: a duplicate delivery fails the scenario', async () => {
     const result = await runScenario(
       fakeTarget((drop, stack) => {

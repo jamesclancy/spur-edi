@@ -303,6 +303,56 @@ describe('local target (WP-314 deliverables, REQ-API-009)', () => {
   });
 });
 
+describe('parallel scenarios on the local target (Q-287 point 2, --concurrency)', () => {
+  it('AC6 two concurrent scenarios that share twin folders run one after the other, never side by side', async () => {
+    const api = await fakeApi();
+    let tenants = 0;
+    api.options.createTenant = async () => ({ tenantId: `tenant-${++tenants}`, key: 'spur_key' });
+    const target = createLocalTarget(api.options);
+    const first = await target.open(setup());
+    let secondOpen = false;
+    const opening = target.open(setup({ name: 'orders-b' })).then((s) => {
+      secondOpen = true;
+      return s;
+    });
+    // The second scenario's tenant is configured, but its worker waits for the shared twins.
+    await new Promise((r) => setTimeout(r, 100));
+    expect(secondOpen).toBe(false);
+    expect(api.workers).toEqual(['start tenant-1']);
+
+    // While the first runs, its output is its own: the second cannot see or remove it.
+    await first.drop('in', 'a.edi', Buffer.from('a'));
+    await writeFile(join(api.folders.out, 'a.json'), '{}');
+    expect((await first.outbound('out')).map((f) => f.name)).toEqual(['a.json']);
+    await first.close();
+
+    const second = await opening;
+    expect(api.workers).toEqual(['start tenant-1', 'stop tenant-1', 'start tenant-2']);
+    // The first scenario's files are gone before the second starts watching.
+    expect(await second.outbound('out')).toEqual([]);
+    expect(await readdir(api.folders.in)).toEqual([]);
+    await second.close();
+    await target.close();
+  });
+
+  it('AC6 a scenario whose setup fails after it took the twins releases them', async () => {
+    const api = await fakeApi();
+    let starts = 0;
+    const startWorker = api.options.startWorker;
+    api.options.startWorker = async (tenantId) => {
+      if (++starts === 1) throw new Error('no queue');
+      return startWorker(tenantId);
+    };
+    const target = createLocalTarget(api.options);
+    await expect(target.open(setup())).rejects.toThrow('starting the worker');
+    const session = await target.open(setup());
+    await session.close();
+    // A second close changes nothing, and the twins are free again.
+    await session.close();
+    await (await target.open(setup())).close();
+  });
+});
+
 describe('target from the environment (format "Running")', () => {
   it('AC7 --target aws and an incomplete local environment are usage errors', async () => {
     await expect(localTargetFromEnv('aws', {})).rejects.toBeInstanceOf(UsageError);
