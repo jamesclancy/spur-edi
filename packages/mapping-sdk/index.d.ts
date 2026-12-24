@@ -236,3 +236,84 @@ export interface MapContext<To extends string = string> {
   /** Fails the document with `MAPPING_FAILED` and the tenant's code. */
   fail(code: string, message: string): never;
 }
+
+/**
+ * The three kinds of hook script (REQ-SCR-012, CR-030).
+ * @public
+ */
+export type HookKind = 'outboundFilename' | 'routeFilter' | 'envelopeOverride';
+
+/**
+ * Read-only context for hooks: no counters, no state writes, no emit, chain or skip (REQ-SCR-012).
+ * @public
+ */
+export interface HookContext {
+  readonly route: { code: string };
+  readonly partners: { from: PartnerInfo; to: PartnerInfo };
+  readonly envelope: {
+    controlRef?: string;
+    test: boolean;
+    sender?: Identifier;
+    receiver?: Identifier;
+  };
+  codes: MapContext['codes'];
+  state: { get<T = unknown>(ns: string, key: string): T | null };
+  log: MapContext['log'];
+  now(): string;
+  fmt: MapContext['fmt'];
+  fail(code: string, message: string): never;
+}
+
+/**
+ * What a filename hook sees about the outbound file.
+ * @public
+ */
+export interface HookFileInfo {
+  readonly editype: Editype;
+  readonly messageType: string;
+  readonly artifactId: string;
+  readonly controlRef?: string;
+  readonly businessRef?: string;
+  readonly filenameHint?: string; // from ctx.emit(doc, { filenameHint })
+  readonly templateName?: string; // the channel template's rendered name, when the channel has one
+}
+
+/**
+ * A hook that names an outbound file.
+ * @public
+ */
+export interface OutboundFilenameHook {
+  kind: 'outboundFilename';
+  filename(file: HookFileInfo, ctx: HookContext): string;
+}
+
+/**
+ * A hook that decides whether an outbound leg sends a document.
+ * @public
+ */
+export interface RouteFilterHook {
+  kind: 'routeFilter';
+  matches(doc: Doc, ctx: HookContext): boolean;
+}
+
+/**
+ * A hook that overrides envelope fields.
+ * @public
+ */
+export interface EnvelopeOverrideHook {
+  kind: 'envelopeOverride';
+  /** Field address (for example `ISA06`, `UNB.S002.0004`) to value; only addresses the profile allows. */
+  fields(doc: Doc, ctx: HookContext): Record<string, string>;
+}
+
+/**
+ * A hook module's default export.
+ * @public
+ */
+export type HookDef = OutboundFilenameHook | RouteFilterHook | EnvelopeOverrideHook;
+
+/**
+ * Declares a hook. The literal `kind` of `def` is kept in the result.
+ * @public
+ */
+export function defineHook<H extends HookDef>(def: H): H;

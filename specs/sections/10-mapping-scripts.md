@@ -88,6 +88,36 @@ export interface MapContext {
   skip(reason: string): never;                              // input becomes 'discarded'
   fail(code: string, message: string): never;               // MAPPING_FAILED with tenant code
 }
+// Hook entry points (CR-030)
+export type HookKind = 'outboundFilename' | 'routeFilter' | 'envelopeOverride';
+export interface HookContext {                              // read-only: no counters, state writes, emit, chain or skip
+  readonly route: { code: string };
+  readonly partners: { from: PartnerInfo; to: PartnerInfo };
+  readonly envelope: { controlRef?: string; test: boolean; sender?: Identifier; receiver?: Identifier };
+  codes: MapContext['codes'];
+  state: { get<T = unknown>(ns: string, key: string): T | null };
+  log: MapContext['log'];
+  now(): string;
+  fmt: MapContext['fmt'];
+  fail(code: string, message: string): never;
+}
+export interface HookFileInfo {                             // what a filename hook sees about the outbound file
+  readonly editype: Editype;
+  readonly messageType: string;
+  readonly artifactId: string;
+  readonly controlRef?: string;
+  readonly businessRef?: string;
+  readonly filenameHint?: string;                           // from ctx.emit(doc, { filenameHint })
+  readonly templateName?: string;                           // the channel template's rendered name, when the channel has one
+}
+export interface OutboundFilenameHook { kind: 'outboundFilename'; filename(file: HookFileInfo, ctx: HookContext): string }
+export interface RouteFilterHook { kind: 'routeFilter'; matches(doc: Doc, ctx: HookContext): boolean }
+export interface EnvelopeOverrideHook {
+  kind: 'envelopeOverride';
+  fields(doc: Doc, ctx: HookContext): Record<string, string>; // field address (ISA06, UNB.S002.0004) to value; only addresses the profile allows
+}
+export type HookDef = OutboundFilenameHook | RouteFilterHook | EnvelopeOverrideHook;
+export function defineHook<H extends HookDef>(def: H): H;
 ```
 
 Typed paths: `index.d.ts` also exports an empty `interface MessageTypes {}`. `Doc` and `DocNode` take an optional message-type parameter that defaults to `string`, and `MappingDef` passes its `from` and `to` message types to `map`. Grammar-generated types (REQ-GRM-013) augment `MessageTypes`, so wrong paths and fields fail type-checking. Without augmentation every signature is exactly as written above.
@@ -105,7 +135,7 @@ Typed paths: `index.d.ts` also exports an empty `interface MessageTypes {}`. `Do
 - REQ-SCR-009 Determinism: the same input, configuration versions and clock produce byte-identical output.
 - REQ-SCR-010 Published mapping versions are immutable. Rules use the latest published version unless pinned. Each translated artifact records the mapping version id.
 - REQ-SCR-011 Test bench: test cases hold an input file, a context fixture and an expected output. `testMapping` runs all cases and returns per-case diffs. Publishing is blocked while any case fails, unless an admin overrides with a recorded reason.
-- REQ-SCR-012 Hook scripts use the same runtime: outbound filename functions, route filter predicates, envelope field overrides. Hooks get read-only context and no counters or state writes.
+- REQ-SCR-012 Hook scripts use the same runtime: outbound filename functions, route filter predicates, envelope field overrides. Hooks get read-only context and no counters or state writes. Entry points: `defineHook` (CR-030).
 - REQ-SCR-013 Platform plugins are trusted code: new channel types and editypes are TypeScript packages in the monorepo implementing `ChannelAdapter` or `EditypeCodec`. Tenants cannot upload them.
 - REQ-SCR-014 Performance budget: a 1,000-line ORDERS to JSON mapping runs in under 300 ms warm on a 1,024 MB arm64 Lambda. It is measured on that Lambda in P6 (WP-610); if QuickJS misses it there, ADR-004 switches the `ScriptRuntime` port to isolated-vm. Gate G2 records the local benchmark only (D-05, Q-251).
 - REQ-SCR-015 A sandbox escape suite (prototype tricks on bridged values, `Function` constructor, infinite loops, memory bombs, huge strings, deep recursion, bridge flooding) MUST stay contained on every build.
