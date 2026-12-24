@@ -113,6 +113,14 @@ describe('local worker clock (WP-310c)', () => {
     expect(await worker.housekeeping.daily()).toMatchObject({ kind: 'daily' });
   });
 
+  it('WP-310c housekeeping.every15m and .daily reject after stop', async () => {
+    const setup = await demoSetup();
+    const worker = await startDemoWorker(setup, { clock: new TestClock(), housekeeping: false });
+    await worker.stop();
+    await expect(worker.housekeeping.every15m()).rejects.toMatchObject({ code: 'INTERNAL' });
+    await expect(worker.housekeeping.daily()).rejects.toMatchObject({ code: 'INTERNAL' });
+  });
+
   it('WP-310c AC4 without a clock option the runtime keeps the system clock', async () => {
     const setup = await demoSetup();
     const worker = await startDemoWorker(setup, { housekeeping: false });

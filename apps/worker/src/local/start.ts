@@ -64,7 +64,7 @@ export interface LocalWorker {
   /**
    * Runs a housekeeping pass now, on the runtime's clock. It shares the schedules' guards: a pass
    * of the same kind in flight is waited for first, so two never run at once. Available whether
-   * or not the schedules run.
+   * or not the schedules run. Rejects once `stop()` has been called.
    */
   housekeeping: LocalHousekeeping;
   /** Stops the sources, waits for the jobs in flight and closes what the worker opened. */
@@ -235,11 +235,21 @@ export async function startLocalWorker(
         : startHousekeepingSchedules(passes, log, adapters.clock);
 
     let stopping: Promise<void> | undefined;
+    // After stop() the adapters are closing or closed, so a run-now pass is refused.
+    const unlessStopped =
+      (pass: () => ReturnType<LocalHousekeeping['every15m']>) =>
+      (): ReturnType<LocalHousekeeping['every15m']> =>
+        stopping === undefined
+          ? pass()
+          : Promise.reject(new SpurError('INTERNAL', 'The local worker has stopped'));
     return {
       runtime,
       runs,
       sources,
-      housekeeping: { every15m: passes.every15m, daily: passes.daily },
+      housekeeping: {
+        every15m: unlessStopped(passes.every15m),
+        daily: unlessStopped(passes.daily),
+      },
       stop() {
         stopping ??= (async () => {
           await sources.close();
