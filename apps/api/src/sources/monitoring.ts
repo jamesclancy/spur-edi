@@ -1,15 +1,32 @@
-import { ERROR_CATALOGUE, isErrorCode, isSpurError } from '@spur/domain';
-import { readCdxRecord } from '@spur/engine';
+import type { Readable } from 'node:stream';
+import type { IncomingFile } from '@spur/channels';
+import { ERROR_CATALOGUE, type ErrorCode, isErrorCode, isSpurError } from '@spur/domain';
 import {
+  checkRun,
+  createRunFunctions,
+  type EngineAdapters,
+  type LogSink,
+  type MetricsSink,
+  type RunFunctions,
+  readCdxRecord,
+} from '@spur/engine';
+import {
+  type ActionsSource,
   type ArtifactEventRec,
   type ArtifactRec,
   apiError,
   type CursorPage,
+  DISCARD_REFUSED,
+  DISCARDED_EVENT_CODE,
+  type DiscardResult,
   forbidden,
+  type Principal,
+  type RunActionResult,
   type RunRec,
   type RunsSource,
   type StatsPointShape,
   type StatsSource,
+  type UserErrorShape,
 } from '@spur/graphql';
 import type {
   Artifact,
@@ -135,6 +152,23 @@ async function storeCursorInput<T>(cursor: string | null, read: () => Promise<T>
   }
 }
 
+/** A tracking-store run as the GraphQL record, with its counts. */
+async function runRecordOf(
+  tracking: Pick<TrackingStore, 'getRunCounts'>,
+  tenantId: string,
+  run: Run,
+): Promise<RunRec> {
+  return {
+    id: run.id,
+    trigger: run.trigger,
+    status: run.status,
+    routeId: run.routeId ?? null,
+    startedAt: run.startedAt,
+    endedAt: run.endedAt ?? null,
+    counts: await tracking.getRunCounts(tenantId, run.id),
+  };
+}
+
 /**
  * Artifacts and runs of one request's tenant (WP-504): lists from the search index, everything
  * else from the tracking store (REQ-API-011, REQ-TRK-005). The tenant id comes from the
@@ -143,15 +177,7 @@ async function storeCursorInput<T>(cursor: string | null, read: () => Promise<T>
 export function trackingRunsSource(deps: MonitoringDeps, tenantId: string | null): RunsSource {
   const tenant = tenantOf(tenantId);
   const { tracking } = deps;
-  const runRecord = async (run: Run): Promise<RunRec> => ({
-    id: run.id,
-    trigger: run.trigger,
-    status: run.status,
-    routeId: run.routeId ?? null,
-    startedAt: run.startedAt,
-    endedAt: run.endedAt ?? null,
-    counts: await tracking.getRunCounts(tenant(), run.id),
-  });
+  const runRecord = (run: Run) => runRecordOf(tracking, tenant(), run);
   const getArtifact = (id: string) => tracking.getArtifact(tenant(), id);
   return {
     ...(deps.traceNodeCap === undefined ? {} : { traceNodeCap: deps.traceNodeCap }),
@@ -261,6 +287,206 @@ export function searchStatsSource(
           count: count ?? 0,
         })),
       };
+    },
+  };
+}
+
+/** What the actions need: the API's adapter set, as the WP-309 run functions use it. */
+export interface ActionDeps {
+  adapters: EngineAdapters;
+  log: LogSink;
+  metrics: MetricsSink;
+  /** Built once over `adapters` when absent. */
+  runs?: RunFunctions;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Errors of a run function that are the caller's, not the server's (REQ-API-004). */
+const USER_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
+  'NOT_FOUND',
+  'CONFIG_INVALID',
+  'ILLEGAL_TRANSITION',
+  'CONFLICT',
+  'FIELD_INVALID',
+  'FILE_TOO_LARGE',
+]);
+
+const unknownId = (index: number): UserErrorShape => ({
+  field: ['ids', String(index)],
+  code: 'NOT_FOUND',
+  message: 'No artifact has this id',
+});
+
+/**
+ * A user error on `field` for an error of the caller's making (`fieldOf` picks the field by code);
+ * anything else is thrown again, so it is an INTERNAL GraphQL error.
+ */
+function userError(error: unknown, fieldOf: (code: ErrorCode) => string): UserErrorShape {
+  if (isSpurError(error) && USER_CODES.has(error.code)) {
+    return { field: [fieldOf(error.code)], code: error.code, message: error.message };
+  }
+  throw error;
+}
+
+/**
+ * The WP-504b actions over the WP-309 run functions (section 8 "Run modes"), for one request's
+ * principal. The tenant comes from the principal only and is the only tenant any store call gets
+ * (REQ-SEC-001); the actor is the API key id or else the user id.
+ */
+export function engineActionsSource(deps: ActionDeps, principal: Principal): ActionsSource {
+  const tenant = tenantOf(principal.tenantId);
+  const actor = principal.apiKeyId ?? principal.userId;
+  const { adapters } = deps;
+  const { tracking, clock } = adapters;
+  const runs = deps.runs ?? createRunFunctions(deps);
+  const record = (run: Run) => runRecordOf(tracking, tenant(), run);
+
+  /** A run that starts or not; its error becomes a user error. */
+  async function single(
+    start: () => Promise<Run>,
+    fieldOf: (code: ErrorCode) => string,
+  ): Promise<RunActionResult> {
+    try {
+      return { run: await record(await start()), errors: [] };
+    } catch (error) {
+      return { run: null, errors: [userError(error, fieldOf)] };
+    }
+  }
+
+  /**
+   * One bulk run over the ids that can name an artifact; each `ItemProblem` becomes a user error at
+   * the id's index in the caller's list (REQ-API-004). A malformed id is an unknown one.
+   */
+  async function bulk(
+    ids: readonly string[],
+    start: (
+      valid: string[],
+    ) => Promise<{ run: Run; problems: { index: number; code: ErrorCode; message: string }[] }>,
+    fieldOf: (code: ErrorCode) => string = () => 'ids',
+  ): Promise<RunActionResult> {
+    const errors: UserErrorShape[] = [];
+    const valid: { id: string; index: number }[] = [];
+    ids.forEach((id, index) => {
+      if (UUID.test(id)) valid.push({ id, index });
+      else errors.push(unknownId(index));
+    });
+    if (valid.length === 0) return { run: null, errors };
+    let started: Awaited<ReturnType<typeof start>>;
+    try {
+      started = await start(valid.map((v) => v.id));
+    } catch (error) {
+      return { run: null, errors: [...errors, userError(error, fieldOf)] };
+    }
+    for (const p of started.problems) {
+      const index = valid[p.index]?.index ?? p.index;
+      errors.push({ field: ['ids', String(index)], code: p.code, message: p.message });
+    }
+    errors.sort((a, b) => Number(a.field?.[1]) - Number(b.field?.[1]));
+    return { run: await record(started.run), errors };
+  }
+
+  return {
+    // SPEC-Q-297: the WP-309 run function refuses poll runs today; its error is passed through.
+    runRoute: (routeId) =>
+      single(
+        () => runs.runRoute(tenant(), routeId, actor),
+        () => 'routeId',
+      ),
+
+    async submitInbound(channelId, uploadKey) {
+      let body: Readable;
+      try {
+        body = await adapters.blobs.get(uploadKey);
+      } catch (error) {
+        if (isSpurError(error) && error.code === 'NOT_FOUND') {
+          return {
+            run: null,
+            errors: [
+              {
+                field: ['uploadKey'],
+                code: 'NOT_FOUND',
+                message: 'Nothing was uploaded to this key',
+              },
+            ],
+          };
+        }
+        throw error;
+      }
+      // SPEC-Q-297: the BlobStore port cannot read the filename the upload was signed with, so
+      // the file is named by its upload id.
+      const file: IncomingFile = {
+        remoteId: uploadKey,
+        name: uploadKey.slice(uploadKey.lastIndexOf('/') + 1),
+        open: async () => body,
+      };
+      try {
+        return await single(
+          () => runs.submitInbound(tenant(), { channelId, file }, actor),
+          (code) => (code === 'NOT_FOUND' || code === 'CONFIG_INVALID' ? 'channelId' : 'uploadKey'),
+        );
+      } finally {
+        body.destroy();
+      }
+    },
+
+    retryArtifacts: (ids) => bulk(ids, (valid) => runs.retryArtifacts(tenant(), valid, actor)),
+    reprocessArtifacts: (ids) => bulk(ids, (valid) => runs.reprocessFiles(tenant(), valid, actor)),
+    resendArtifacts: (ids, channelId) =>
+      bulk(
+        ids,
+        (valid) => runs.resendFiles(tenant(), valid, channelId ?? undefined, actor),
+        () => 'channelId',
+      ),
+
+    async discardArtifacts(ids, reason): Promise<DiscardResult> {
+      const errors: UserErrorShape[] = [];
+      const discardedIds: string[] = [];
+      const touchedRuns = new Set<string>();
+      const seen = new Set<string>();
+      for (const [index, id] of ids.entries()) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const a = UUID.test(id) ? await tracking.getArtifact(tenant(), id) : null;
+        if (a === null) {
+          errors.push(unknownId(index));
+          continue;
+        }
+        if (a.status !== 'queued' && a.status !== 'error') {
+          errors.push({
+            field: ['ids', String(index)],
+            code: 'ILLEGAL_TRANSITION',
+            message: DISCARD_REFUSED,
+          });
+          continue;
+        }
+        try {
+          // Section 8 status table: operator discard, conditional on the version read.
+          await tracking.transitionStatus(tenant(), id, {
+            from: a.status,
+            to: 'discarded',
+            expectVersion: a.version,
+          });
+        } catch (error) {
+          const e = userError(error, () => 'ids');
+          errors.push({ ...e, field: ['ids', String(index)] });
+          continue;
+        }
+        await tracking.appendEvents(tenant(), id, [
+          {
+            at: clock.now().toISOString(),
+            level: 'info',
+            code: DISCARDED_EVENT_CODE,
+            message: 'Discarded by an operator',
+            data: { reason, actor, from: a.status },
+          },
+        ]);
+        discardedIds.push(id);
+        touchedRuns.add(a.runId);
+      }
+      // A discard can end the last piece of work of a run (CR-031).
+      for (const runId of touchedRuns) await checkRun(deps, tenant(), runId);
+      return { affected: discardedIds.length, discardedIds, errors };
     },
   };
 }

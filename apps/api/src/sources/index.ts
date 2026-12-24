@@ -13,6 +13,7 @@ import {
   createRulesRepository,
   type Database,
 } from '@spur/db';
+import { createRunFunctions } from '@spur/engine';
 import type { BaseLogger, Principal, Sources } from '@spur/graphql';
 import type {
   BlobStore,
@@ -32,7 +33,12 @@ import { configPublisher } from './config-shared.ts';
 import { trackingCountersSource } from './counters.ts';
 import { databaseGrammarsSource } from './grammars.ts';
 import { databaseMappingsSource, databaseMappingTestsSource } from './mappings.ts';
-import { searchStatsSource, trackingRunsSource } from './monitoring.ts';
+import {
+  type ActionDeps,
+  engineActionsSource,
+  searchStatsSource,
+  trackingRunsSource,
+} from './monitoring.ts';
 import { databasePartnersSource } from './partners.ts';
 import { databaseRoutesSource } from './routes.ts';
 import { databaseRulesSource } from './rules.ts';
@@ -69,6 +75,11 @@ export function realSources(deps: {
    */
   schedules?: ScheduleSync;
   logger?: BaseLogger;
+  /**
+   * The WP-309 run functions' adapters, for the monitoring actions (WP-504b). The actions stay on
+   * the mock world when absent.
+   */
+  engine?: ActionDeps;
 }): (principal: Principal) => Partial<Sources> {
   const snapshots =
     deps.schedules === undefined
@@ -130,6 +141,10 @@ export function realSources(deps: {
     ...(deps.logger ? { logger: deps.logger } : {}),
   };
   const monitoring = { tracking: deps.tracking, search: deps.search, blobs: deps.blobs };
+  const engine = deps.engine && {
+    ...deps.engine,
+    runs: deps.engine.runs ?? createRunFunctions(deps.engine),
+  };
   return (principal) => ({
     partners: databasePartnersSource(partners, principal.tenantId),
     channels: databaseChannelsSource(channels, principal.tenantId),
@@ -138,6 +153,7 @@ export function realSources(deps: {
     admin: databaseAdminSource(repos, principal.tenantId, deps.clock),
     counters: trackingCountersSource(deps.tracking, principal.tenantId),
     runs: trackingRunsSource(monitoring, principal.tenantId),
+    ...(engine ? { actions: engineActionsSource(engine, principal) } : {}),
     stats: searchStatsSource(deps.search, principal.tenantId),
     bundles: databaseBundlesSource(bundles, principal.tenantId),
     grammars: databaseGrammarsSource(grammars, principal.tenantId),

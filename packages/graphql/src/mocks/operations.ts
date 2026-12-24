@@ -20,6 +20,8 @@ export interface MockOperation {
 const from = '2026-12-21T00:00:00Z';
 const to = '2026-12-21T23:59:59Z';
 const uploadKey = 'uploads/mock/sample.edi';
+/** An inbound staging key of the first fixture tenant (Q-073), as `submitInbound` requires. */
+const inboundKey = `t/${I.tenant[0]}/uploads/inbound/01940000-0000-7000-8000-00000000c0e1`;
 /** A config-bundle staging key of the first fixture tenant (Q-073), as the resolvers require. */
 const bundleKey = `t/${I.tenant[0]}/uploads/config_bundle/01940000-0000-7000-8000-00000000c0de`;
 /** Sample and code-list CSV staging keys of the first fixture tenant (Q-073). */
@@ -114,7 +116,7 @@ const MUTATION_ARGS: Record<string, Record<string, unknown>> = {
   importCodeListCsv: { codeListId: I.codeList[0], uploadKey: csvKey, mode: 'MERGE' },
   resetCounter: { key: counterKey, value: 1, confirm: counterKey },
   createUpload: { purpose: 'INBOUND', filename: 'orders.edi' },
-  submitInbound: { channelId: I.channel[1], uploadKey },
+  submitInbound: { channelId: I.channel[1], uploadKey: inboundKey },
   runRoute: { routeId: I.route[0] },
   retryArtifacts: { ids: [I.artifact[5]] },
   reprocessArtifacts: { ids: [I.artifact[1]] },
