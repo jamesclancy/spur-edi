@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createQuickJsRuntime, type QuickJsRuntimeOptions } from '../../src/index.ts';
 import {
   createQuickJsRuntimeForTests,
+  MAX_STACK_BYTES,
   WALL_CLOCK_ALLOWANCE_MILLIS,
   WORKER_STACK_FACTOR,
   workerCounts,
@@ -171,6 +172,27 @@ describe('WP-529 worker-thread sessions', () => {
     expect(full / quarter).toBeLessThan(4.5);
     expect(workerStackMb(1024 * 1024)).toBe(WORKER_STACK_FACTOR);
     expect(workerStackMb(64 * 1024)).toBe(4);
+  });
+
+  it('REQ-SCR-003 Q-252 AC2 a session at the 4 MB cap runs a mapping ok and a recursion past it ends MAPPING_MEMORY', async () => {
+    const session = await open({ stackBytes: MAX_STACK_BYTES, cpuMillis: 60_000 });
+    await expectOk(session);
+    const before = workerCounts();
+    const result = await session.run(
+      await compileBundle(
+        mapping(
+          '    return deeper(0);',
+          'function deeper(n: number): number { return deeper(n + 1) + 1; }',
+        ),
+      ),
+      scriptInput(),
+      fakeScriptHost(),
+    );
+    expect(result.outcome).toMatchObject({ kind: 'error', code: 'MAPPING_MEMORY' });
+    expect((result.outcome as { message: string }).message).toMatch(/stackBytes/);
+    await expectOk(session);
+    // QuickJS's own check fired, not a worker failure: the worker was kept.
+    expect(workerCounts().started).toBe(before.started);
   });
 
   it('REQ-SCR-003 Q-235 fallback: a V8 stack overflow in the worker is MAPPING_MEMORY and replaces the worker', async () => {

@@ -123,11 +123,12 @@ export type CpuSource = (threadCpuMillis: number) => number;
 const positiveInt = z.number().int().positive();
 
 /**
- * The largest `stackBytes` a session accepts: 8 times the REQ-SCR-003 default of 1 MB (the spec
- * sets no tenant maximum for the stack). The worker reserves `WORKER_STACK_FACTOR` times this
- * (384 MB of address space at the cap), so an unbounded value would ask for absurd thread stacks.
+ * The largest `stackBytes` a session accepts: 4 MB, the largest value measured to work (Q-252,
+ * decided 2026-12-24). At 8 MB the worker thread fails at setup and every run ends `INTERNAL`;
+ * 1, 2 and 4 MB work. The worker reserves `WORKER_STACK_FACTOR` times this (192 MB of address
+ * space at the cap). `open` refuses anything above it with `CONFIG_INVALID` (REQ-CON-003).
  */
-export const MAX_STACK_BYTES = 8 * 1024 * 1024;
+export const MAX_STACK_BYTES = 4 * 1024 * 1024;
 /** REQ-SCR-003 limits, validated at `open` (REQ-CON-003). */
 export const scriptLimitsSchema = z.strictObject({
   memoryBytes: positiveInt,
