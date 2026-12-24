@@ -1,4 +1,10 @@
-import { type AckState, assertTransition, runTriggerSchema, SpurError, stageSchema } from '@spur/domain';
+import {
+  type AckState,
+  assertTransition,
+  runTriggerSchema,
+  SpurError,
+  stageSchema,
+} from '@spur/domain';
 import type {
   AckDueShard,
   AckStateChange,
