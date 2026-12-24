@@ -7,8 +7,10 @@ import type {
   KeyPage,
   KeyPageRequest,
   NewArtifact,
+  Run,
   RunCounterShard,
   RunCounts,
+  RunListFilter,
   SideEffects,
   StatusChange,
   TrackingStore,
@@ -632,6 +634,89 @@ export function describeTrackingStore(
         store.completeRun(tenant, randomUUID(), { status: 'ok', endedAt: iso() }),
         'NOT_FOUND',
       );
+    });
+
+    // ----- Run list (CR-033, GSI4)
+
+    const seedRuns = async () => {
+      const specs = [
+        { trigger: 'schedule', routeId: 'r1', at: 0, complete: 'ok' },
+        { trigger: 'manual', routeId: 'r1', at: 60, complete: 'error' },
+        { trigger: 'retry', at: 120 },
+        { trigger: 'schedule', routeId: 'r2', at: 180 },
+        { trigger: 'resend', routeId: 'r1', at: 240, complete: 'ok' },
+      ] as const;
+      const runs = [];
+      for (const s of specs) {
+        const run = await store.createRun(tenant, {
+          id: randomUUID(),
+          trigger: s.trigger,
+          startedAt: iso(s.at),
+          ...('routeId' in s ? { routeId: s.routeId } : {}),
+        });
+        runs.push(
+          'complete' in s
+            ? await store.completeRun(tenant, run.id, {
+                status: s.complete,
+                endedAt: iso(s.at + 5),
+              })
+            : run,
+        );
+      }
+      return runs;
+    };
+    const idsOf = (runs: { id: string }[]) => runs.map((r) => r.id);
+
+    it('REQ-SEC-001 CR-033 listRuns filters by trigger, status, route and time, newest first', async () => {
+      const [r0, r1, r2, r3, r4] = (await seedRuns()) as [Run, Run, Run, Run, Run];
+      const list = (filter: RunListFilter) => allPages((p) => store.listRuns(tenant, filter, p));
+      expect(idsOf(await list({}))).toEqual(idsOf([r4, r3, r2, r1, r0]));
+      expect(idsOf(await list({ trigger: ['schedule'] }))).toEqual(idsOf([r3, r0]));
+      expect(idsOf(await list({ status: ['running'] }))).toEqual(idsOf([r3, r2]));
+      expect(idsOf(await list({ status: ['ok', 'error'] }))).toEqual(idsOf([r4, r1, r0]));
+      expect(idsOf(await list({ routeId: 'r1' }))).toEqual(idsOf([r4, r1, r0]));
+      expect(idsOf(await list({ from: iso(60), to: iso(180) }))).toEqual(idsOf([r2, r1]));
+      expect(idsOf(await list({ from: iso(180) }))).toEqual(idsOf([r4, r3]));
+      expect(idsOf(await list({ to: iso(60) }))).toEqual(idsOf([r0]));
+      expect(
+        idsOf(await list({ trigger: ['schedule', 'manual'], routeId: 'r1', from: iso(30) })),
+      ).toEqual(idsOf([r1]));
+      expect(await list({ from: iso(1000), to: iso(2000) })).toEqual([]);
+      expect(await list({ from: iso(60), to: iso(60) })).toEqual([]);
+      // Runs keep their status in the index after completeRun.
+      expect((await list({ routeId: 'r1' }))[0]).toEqual(r4);
+    });
+
+    it('REQ-SEC-001 CR-033 listRuns pages with limit and cursor and never lists another tenant', async () => {
+      const runs = await seedRuns();
+      const other = randomUUID();
+      await store.createRun(other, { id: randomUUID(), trigger: 'manual', startedAt: iso(30) });
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      let pages = 0;
+      do {
+        const page = await store.listRuns(
+          tenant,
+          {},
+          { limit: 2, ...(cursor === undefined ? {} : { cursor }) },
+        );
+        expect(page.items.length).toBeLessThanOrEqual(2);
+        seen.push(...idsOf(page.items));
+        cursor = page.cursor;
+        pages += 1;
+      } while (cursor !== undefined && pages < 10);
+      expect(cursor).toBeUndefined();
+      expect(seen).toEqual(idsOf(runs).reverse());
+      const filtered = await store.listRuns(tenant, { trigger: ['schedule'] }, { limit: 1 });
+      expect(filtered.items).toHaveLength(1);
+      expect(filtered.cursor).toBeDefined();
+      const rest = await allPages((p) =>
+        store.listRuns(tenant, { trigger: ['schedule'] }, { ...p, cursor: filtered.cursor }),
+      );
+      expect(idsOf([...filtered.items, ...rest])).toEqual(idsOf([runs[3], runs[0]] as Run[]));
+      expect((await allPages((p) => store.listRuns(other, {}, p))).map((r) => r.tenantId)).toEqual([
+        other,
+      ]);
     });
 
     // ----- Merge batches

@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type {
   ArtifactFilter,
   ArtifactIndexDoc,
+  KindDirection,
+  PartnerCount,
   SearchIndex,
   StatsBucket,
   StatsResult,
@@ -165,6 +167,9 @@ function bucketStart(createdAt: string, bucket: StatsSpec['bucket']): string {
   return bucket === 'hour' ? `${iso.slice(0, 13)}:00:00.000Z` : `${iso.slice(0, 10)}T00:00:00.000Z`;
 }
 
+const isChunk = (d: ArtifactIndexDoc) =>
+  d.kind === 'file' && d.direction === 'in' && d.parentIds.length > 0;
+
 /** The statistics computed directly from documents, for comparison with `aggregate`. */
 export function expectedStats(docs: readonly ArtifactIndexDoc[], spec: StatsSpec): StatsResult {
   const inWindow = docs.filter(
@@ -174,17 +179,45 @@ export function expectedStats(docs: readonly ArtifactIndexDoc[], spec: StatsSpec
   );
   const byStart = new Map<string, StatsBucket>();
   const errorsByCode: Partial<Record<ErrorCode, number>> = {};
+  const partners = new Map<string, PartnerCount>();
   for (const d of inWindow) {
     const start = bucketStart(d.createdAt, spec.bucket);
-    const b = byStart.get(start) ?? { start, byStatus: {}, byDirection: {}, total: 0 };
+    const b = byStart.get(start) ?? {
+      start,
+      byStatus: {},
+      byDirection: {},
+      total: 0,
+      byKindDirection: {},
+      filesSent: 0,
+      ackOverdue: 0,
+    };
     b.total += 1;
     b.byStatus[d.status] = (b.byStatus[d.status] ?? 0) + 1;
     b.byDirection[d.direction] = (b.byDirection[d.direction] ?? 0) + 1;
+    if (!isChunk(d)) {
+      const kd: KindDirection = `${d.kind}:${d.direction}`;
+      b.byKindDirection[kd] = (b.byKindDirection[kd] ?? 0) + 1;
+      const partnerId = d.direction === 'in' ? d.fromPartnerId : d.toPartnerId;
+      if (partnerId !== undefined) {
+        const c = partners.get(partnerId) ?? { partnerId, in: 0, out: 0, errors: 0 };
+        c[d.direction] += 1;
+        if (d.status === 'error') c.errors += 1;
+        partners.set(partnerId, c);
+      }
+    }
+    if (d.kind === 'file' && d.direction === 'out' && d.stage === 'sent') b.filesSent += 1;
+    if (d.ackState === 'overdue') b.ackOverdue += 1;
     byStart.set(start, b);
     if (d.error !== undefined) errorsByCode[d.error.code] = (errorsByCode[d.error.code] ?? 0) + 1;
   }
   const buckets = [...byStart.values()].sort((a, b) => (a.start < b.start ? -1 : 1));
-  return { buckets, errorsByCode };
+  const result: StatsResult = { buckets, errorsByCode };
+  if (spec.topPartners !== undefined) {
+    result.byPartner = [...partners.values()]
+      .sort((a, b) => b.in + b.out - (a.in + a.out) || (a.partnerId < b.partnerId ? -1 : 1))
+      .slice(0, spec.topPartners);
+  }
+  return result;
 }
 
 /** REQ-ARC-003 shared SearchIndex suite (section 7, REQ-SRCH-002, REQ-SEC-001). */
@@ -412,10 +445,22 @@ export function describeSearchIndex(
           for (let i = 0; i < 5; i++) {
             n += 1;
             const status = statuses[n % statuses.length] as Status;
+            const direction = directions[n % 2] as Direction;
+            const partner = `p${n % 3}`;
             const fields: DocFields = {
               createdAt: `${hour}:${String((i * 11) % 60).padStart(2, '0')}:07.000Z`,
               status,
-              direction: directions[n % 2] as Direction,
+              direction,
+              kind: n % 3 === 0 ? 'document' : 'file',
+              stage: n % 4 === 1 ? 'sent' : 'parsed',
+              ackState: n % 5 === 0 ? 'overdue' : 'none',
+              // CR-033: every seventh document is a chunk file (an inbound file with a parent).
+              parentIds: n % 7 === 0 ? [randomUUID()] : [],
+              ...(n % 6 === 5
+                ? {}
+                : direction === 'in'
+                  ? { fromPartnerId: partner }
+                  : { toPartnerId: partner }),
             };
             if (status === 'error') {
               fields.error = { code: codes[n % codes.length] as ErrorCode, message: 'failed' };
@@ -467,6 +512,70 @@ export function describeSearchIndex(
           errorsByCode: {},
         });
       });
+
+      it('CR-033 aggregate counts kind by direction without chunks, sent files and overdue acks', async () => {
+        const docs = seedStats(tenantA);
+        await h.index.upsert(docs);
+        const spec: StatsSpec = { from: STATS_FROM, to: STATS_TO, bucket: 'day' };
+        const result = await h.index.aggregate(tenantA, spec);
+        const sum = (pick: (b: StatsBucket) => number) =>
+          result.buckets.reduce((n, b) => n + pick(b), 0);
+        const inWindow = docs.filter((d) => d.createdAt >= STATS_FROM && d.createdAt < STATS_TO);
+        const chunks = inWindow.filter(isChunk).length;
+        expect(chunks).toBeGreaterThan(0);
+        expect(sum((b) => b.byKindDirection['file:in'] ?? 0)).toBe(
+          inWindow.filter((d) => d.kind === 'file' && d.direction === 'in').length - chunks,
+        );
+        expect(sum((b) => b.filesSent)).toBeGreaterThan(0);
+        expect(sum((b) => b.ackOverdue)).toBe(
+          inWindow.filter((d) => d.ackState === 'overdue').length,
+        );
+        expect(result.byPartner).toBeUndefined();
+      });
+
+      it('CR-033 topPartners returns the top N partners over the window', async () => {
+        const docs = seedStats(tenantA);
+        await h.index.upsert(docs);
+        for (const topPartners of [1, 2, 50]) {
+          const spec: StatsSpec = { from: STATS_FROM, to: STATS_TO, bucket: 'hour', topPartners };
+          const result = await h.index.aggregate(tenantA, spec);
+          expect(result).toEqual(expectedStats(docs, spec));
+          expect(result.byPartner).toHaveLength(Math.min(topPartners, 3));
+        }
+        await expectSpurError(
+          h.index.aggregate(tenantA, {
+            from: STATS_FROM,
+            to: STATS_TO,
+            bucket: 'day',
+            topPartners: 51,
+          }),
+          'FIELD_INVALID',
+        );
+      });
+    });
+
+    it('CR-033 query leaves chunk files out unless includeChunks is set', async () => {
+      const parent = makeIndexDoc(tenantA, { kind: 'file', direction: 'in' });
+      const chunk = makeIndexDoc(tenantA, {
+        kind: 'file',
+        direction: 'in',
+        parentIds: [parent.id],
+      });
+      const outFile = makeIndexDoc(tenantA, {
+        kind: 'file',
+        direction: 'out',
+        parentIds: [parent.id],
+      });
+      const doc = makeIndexDoc(tenantA, { parentIds: [chunk.id] });
+      await h.index.upsert([parent, chunk, outFile, doc]);
+      const without = await h.index.query(tenantA, { ...WINDOW, kind: 'file' }, {});
+      expect(ids(without.items)).toEqual(ids([parent, outFile]));
+      expect(without.totalCount ?? without.items.length).toBe(2);
+      const all = await h.index.query(tenantA, { ...WINDOW, includeChunks: true }, {});
+      expect(ids(all.items)).toEqual(ids([parent, chunk, outFile, doc]));
+      expect(ids((await h.index.query(tenantA, WINDOW, {})).items)).toEqual(
+        ids([parent, outFile, doc]),
+      );
     });
 
     it('REQ-SRCH-002 invalid filters, cursors and specs are rejected', async () => {

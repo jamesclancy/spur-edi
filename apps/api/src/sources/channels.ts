@@ -1,5 +1,6 @@
 import {
   type ChannelRegistry,
+  createChannelStateStore,
   testChannel,
   validateFilenameTemplate,
   validateSecretInput,
@@ -17,7 +18,7 @@ import {
   type UserErrorShape,
   validate,
 } from '@spur/graphql';
-import type { CompiledChannel, SecretStore } from '@spur/ports';
+import type { CompiledChannel, SecretStore, TrackingStore } from '@spur/ports';
 import {
   type ConfigArea,
   changeConfig,
@@ -34,6 +35,8 @@ export interface ChannelsDeps extends ConfigArea {
   secrets: SecretStore;
   egressAddresses: readonly string[];
   logger?: BaseLogger;
+  /** The Q-049 channel health entries, source of `lastSuccessAt` (CR-033); null when absent. */
+  tracking?: TrackingStore;
 }
 
 /** Time zone of a channel that names none (SPEC-Q-268: the column is required). */
@@ -43,7 +46,6 @@ const toRec = ({ secretRef, ...row }: ChannelRow): ChannelRec => ({
   ...row,
   direction: row.direction as Direction,
   hasSecret: secretRef !== null,
-  // Q-078: null until channel last success is recorded on the poll state.
   lastSuccessAt: null,
 });
 
@@ -128,10 +130,20 @@ export function databaseChannelsSource(
   const inTenant = <T>(fn: (tx: TenantTx) => Promise<T>) =>
     withTenant(deps.db, tenantOf(tenantId), fn);
   const read = async (tx: TenantTx, id: string) => (await repo.getMany(tx, [id]))[0] ?? null;
+  // CR-033: `lastSuccessAt` comes from the channel's Q-049 health entry in the tracking store.
+  const withHealth = async (rec: ChannelRec): Promise<ChannelRec> => {
+    if (deps.tracking === undefined) return rec;
+    const state = createChannelStateStore(deps.tracking, clock, tenantOf(tenantId));
+    return { ...rec, lastSuccessAt: (await state.getHealth(rec.id)).lastSuccessAt };
+  };
+  const healthOf = <T extends ChannelRec | null>(recs: T[]) =>
+    Promise.all(recs.map((r) => (r === null ? r : withHealth(r)))) as Promise<T[]>;
 
   return {
-    getChannels: (ids) => inTenant(async (tx) => inOrder(ids, await repo.getMany(tx, ids), toRec)),
-    list: (direction) => inTenant(async (tx) => (await repo.list(tx, direction)).map(toRec)),
+    getChannels: async (ids) =>
+      healthOf(await inTenant(async (tx) => inOrder(ids, await repo.getMany(tx, ids), toRec))),
+    list: async (direction) =>
+      healthOf(await inTenant(async (tx) => (await repo.list(tx, direction)).map(toRec))),
 
     async upsert(input, record) {
       const errors = channelInputErrors(registry, input);

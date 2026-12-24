@@ -272,6 +272,7 @@ export class MemoryItemTable implements ItemTable {
       i.SK as string,
     ];
     const start = request.startKey === undefined ? undefined : tuple(request.startKey);
+    const order = request.descending === true ? -1 : 1;
     const cmp = (a: [string, string, string], b: [string, string, string]): number => {
       for (let k = 0; k < 3; k++) {
         if ((a[k] as string) < (b[k] as string)) return -1;
@@ -286,11 +287,12 @@ export class MemoryItemTable implements ItemTable {
         const sk = item[index.sortKey];
         if (typeof sk !== 'string') continue;
         if (request.skBelow !== undefined && !(sk < request.skBelow)) continue;
-        if (start !== undefined && cmp(tuple(item), start) <= 0) continue;
+        if (request.skAtLeast !== undefined && sk < request.skAtLeast) continue;
+        if (start !== undefined && cmp(tuple(item), start) * order <= 0) continue;
         matches.push(item);
       }
     }
-    matches.sort((a, b) => cmp(tuple(a), tuple(b)));
+    matches.sort((a, b) => cmp(tuple(a), tuple(b)) * order);
     return this.#pageOf(matches, request.limit, (i) => ({
       PK: i.PK as string,
       SK: i.SK as string,

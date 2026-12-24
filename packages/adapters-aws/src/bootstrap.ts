@@ -5,6 +5,7 @@ import {
   type DynamoDBClient,
   ResourceInUseException,
   ResourceNotFoundException,
+  UpdateTableCommand,
   UpdateTimeToLiveCommand,
   waitUntilTableExists,
 } from '@aws-sdk/client-dynamodb';
@@ -44,8 +45,9 @@ export function createTableInput(
 }
 
 /**
- * Creates the tracking table from table.ts if it is missing, then turns on TTL. Local and test
- * use only: in AWS the table comes from CDK (WP-601), which also turns on point-in-time recovery.
+ * Creates the tracking table from table.ts if it is missing, then turns on TTL. An existing table
+ * gains any index of table.ts it lacks, one `UpdateTable` each (CR-033 GSI4). Local and test use
+ * only: in AWS the table comes from CDK (WP-601), which also turns on point-in-time recovery.
  * Returns true when it created the table.
  */
 export async function bootstrapTrackingTable(
@@ -53,7 +55,8 @@ export async function bootstrapTrackingTable(
   tableName: string,
 ): Promise<boolean> {
   try {
-    await client.send(new DescribeTableCommand({ TableName: tableName }));
+    const found = await client.send(new DescribeTableCommand({ TableName: tableName }));
+    await addMissingIndexes(client, tableName, found.Table?.GlobalSecondaryIndexes ?? []);
     return false;
   } catch (error) {
     if (!(error instanceof ResourceNotFoundException)) throw error;
@@ -72,4 +75,24 @@ export async function bootstrapTrackingTable(
     }),
   );
   return true;
+}
+
+async function addMissingIndexes(
+  client: DynamoDBClient,
+  tableName: string,
+  existing: readonly { IndexName?: string | undefined }[],
+): Promise<void> {
+  const have = new Set(existing.map((i) => i.IndexName));
+  const input = createTableInput(tableName);
+  for (const index of input.GlobalSecondaryIndexes ?? []) {
+    if (have.has(index.IndexName)) continue;
+    const names = new Set(index.KeySchema?.map((k) => k.AttributeName));
+    await client.send(
+      new UpdateTableCommand({
+        TableName: tableName,
+        AttributeDefinitions: input.AttributeDefinitions?.filter((a) => names.has(a.AttributeName)),
+        GlobalSecondaryIndexUpdates: [{ Create: index }],
+      }),
+    );
+  }
 }

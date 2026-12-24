@@ -63,6 +63,7 @@ import type {
   TranslationResolutionShape,
   UploadsSource,
 } from './index.ts';
+import { mockRunsSource, mockStatsSource } from './mock-monitoring.ts';
 
 const pick = <T extends { id: string }>(list: readonly T[], ids: readonly string[]) =>
   ids.map((id) => list.find((r) => r.id === id) ?? null);
@@ -882,8 +883,8 @@ export function createMockSources(
     mappingTests: mockMappingTestsSource(clock),
     codeLists: mockCodeListsSource(data, clock),
     counters: mockCountersSource(data),
-    runs: { getRuns: async (ids) => pick(data().runs, ids) },
-    stats: {},
+    runs: mockRunsSource(data, clock),
+    stats: mockStatsSource(data),
     admin: mockAdminSource(world, tenantId, data, clock),
     bundles: mockBundlesSource(world, tenantId, data, clock),
     uploads: mockUploadsSource(clock),

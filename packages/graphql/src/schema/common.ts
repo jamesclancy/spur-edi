@@ -246,3 +246,81 @@ export function page<T>(
 ) {
   return resolveArrayConnection(connectionArgs(args), items);
 }
+
+const keysetCursorSchema = z.strictObject({
+  a: z.string().min(1).nullable(),
+  s: z
+    .number()
+    .int()
+    .min(0)
+    .max(2 * MAX_PAGE_SIZE),
+});
+
+/** Most items one keyset read asks a store for, skipped ones included (the search index's cap). */
+const KEYSET_READ_CAP = 500;
+
+/**
+ * Edge cursor of a keyset page: the store cursor the page was read after (`a`) and how many of
+ * its items to skip (`s`). The last edge carries the store's own end cursor, so paging with
+ * `pageInfo.endCursor` never re-reads; any edge's cursor resumes right after that edge.
+ */
+const encodeKeyset = (a: string | null, s: number) =>
+  Buffer.from(JSON.stringify({ a, s }), 'utf8').toString('base64url');
+
+function decodeKeyset(cursor: string): { a: string | null; s: number } {
+  try {
+    return keysetCursorSchema.parse(JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')));
+  } catch {
+    throw new GraphQLError('Invalid cursor', { extensions: { code: 'BAD_USER_INPUT' } });
+  }
+}
+
+/**
+ * One Relay page over a keyset store read (REQ-API-002): `first` defaults to 50 and is clamped
+ * to 200; `read` gets the store cursor and how many items to return.
+ */
+export async function keysetPage<T>(
+  args: { first?: number | null; after?: string | null },
+  read: (
+    after: string | null,
+    limit: number,
+  ) => Promise<{ items: T[]; endCursor: string | null; hasNextPage: boolean }>,
+) {
+  const { a, s } = args.after == null ? { a: null, s: 0 } : decodeKeyset(args.after);
+  // A page resumed from a middle edge may come out shorter, never longer, than asked.
+  const first = Math.min(args.first ?? DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, KEYSET_READ_CAP - s);
+  const empty = { hasPreviousPage: s > 0 || a !== null, startCursor: null, endCursor: null };
+  if (first === 0) {
+    const probe = await read(a, s + 1);
+    return {
+      edges: [],
+      pageInfo: { ...empty, hasNextPage: probe.items.length > s || probe.hasNextPage },
+    };
+  }
+  const found = await read(a, s + first);
+  const items = found.items.slice(s, s + first);
+  const hasNextPage = found.items.length > s + first || found.hasNextPage;
+  const lastIsEnd = found.items.length === s + items.length && found.endCursor !== null;
+  const edges = items.map((node, i) => ({
+    node,
+    cursor:
+      i === items.length - 1 && lastIsEnd
+        ? encodeKeyset(found.endCursor, 0)
+        : encodeKeyset(a, s + i + 1),
+  }));
+  // A store may stop reading before it fills a page (a sparse filter over a bounded scan) and
+  // hand back fewer items than were skipped, even none. Everything before its cursor has been
+  // read, so the page still ends there and a client can go on from it.
+  const endCursor =
+    edges.at(-1)?.cursor ??
+    (found.endCursor !== null && found.items.length <= s ? encodeKeyset(found.endCursor, 0) : null);
+  return {
+    edges,
+    pageInfo: {
+      hasNextPage,
+      hasPreviousPage: empty.hasPreviousPage,
+      startCursor: edges[0]?.cursor ?? null,
+      endCursor,
+    },
+  };
+}

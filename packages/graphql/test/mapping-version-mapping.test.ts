@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createMockWorld, FIXTURE_IDS } from '../src/mocks/fixtures.ts';
-import type { ArtifactRec, MappingRec } from '../src/records.ts';
+import type { MappingRec, MockArtifactRec } from '../src/records.ts';
 import { createStubContext } from '../src/stub-context.ts';
 import { run } from './helpers.ts';
 
@@ -15,7 +15,7 @@ const WINDOW = 'filter: { from: "2000-01-01T00:00:00Z", to: "2100-01-01T00:00:00
 function spiedContext() {
   const world = createMockWorld();
   const ctx = createStubContext(world);
-  const template = ctx.data.artifacts[0] as ArtifactRec;
+  const template = ctx.data.artifacts[0] as MockArtifactRec;
   const mappings: MappingRec[] = [0, 1, 2].map((m) => ({
     id: mid(m),
     code: `M${m}`,

@@ -1,6 +1,7 @@
 import { getNamedType, isObjectType } from 'graphql';
 import { describe, expect, it } from 'vitest';
 import { createMockWorld, FIXTURE_IDS } from '../src/mocks/fixtures.ts';
+import { keysetPage } from '../src/schema/common.ts';
 import { schema } from '../src/schema/index.ts';
 import { createStubContext } from '../src/stub-context.ts';
 import { run } from './helpers.ts';
@@ -92,5 +93,82 @@ describe('connections (REQ-API-002)', () => {
     );
     expect(result.errors).toBeUndefined();
     expect(result.data.codeList.entries.edges).toEqual([{ node: { key: 'KG' } }]);
+  });
+});
+
+describe('keyset pages over a store that stops short (REQ-API-002, CR-033)', () => {
+  /** A store read that stops after each `step` items it scans and returns only matches. */
+  function sparseStore(items: { id: number; match: boolean }[], step: number) {
+    return async (after: string | null, limit: number) => {
+      let at = after === null ? 0 : Number(after);
+      const found: number[] = [];
+      const stop = Math.min(items.length, at + step);
+      for (; at < stop && found.length < limit; at++) {
+        const item = items[at];
+        if (item?.match) found.push(item.id);
+      }
+      const more = at < items.length;
+      return { items: found, endCursor: more ? String(at) : null, hasNextPage: more };
+    };
+  }
+
+  async function drain(read: ReturnType<typeof sparseStore>, first: number) {
+    const ids: number[] = [];
+    let after: string | null = null;
+    for (let pages = 0; pages < 100; pages++) {
+      const page: Awaited<ReturnType<typeof keysetPage<number>>> = await keysetPage<number>(
+        { first, after },
+        read,
+      );
+      ids.push(...page.edges.map((e) => e.node));
+      if (!page.pageInfo.hasNextPage) return ids;
+      // Relay clients continue from endCursor; it must be set whenever there is a next page.
+      expect(page.pageInfo.endCursor).not.toBeNull();
+      after = page.pageInfo.endCursor;
+    }
+    throw new Error('did not finish');
+  }
+
+  it('CR-033 REQ-API-002 AC13 an empty page with a next page still gives an endCursor', async () => {
+    const items = Array.from({ length: 31 }, (_, i) => ({ id: i, match: i === 30 }));
+    const read = sparseStore(items, 10);
+    const page = await keysetPage<number>({ first: 2 }, read);
+    expect(page.edges).toEqual([]);
+    expect(page.pageInfo.hasNextPage).toBe(true);
+    expect(page.pageInfo.endCursor).not.toBeNull();
+    expect(await drain(read, 2)).toEqual([30]);
+  });
+
+  it('CR-033 REQ-API-002 AC13 a middle-edge cursor that reads back fewer items still resumes', async () => {
+    // First read returns 3 matches from the first 10 scanned; resuming after the first edge
+    // re-reads with a smaller limit and the store may stop short of the skipped items.
+    let calls = 0;
+    const read = async (after: string | null, limit: number) => {
+      calls++;
+      if (after === null && calls === 1)
+        return { items: [1, 2, 3], endCursor: '10', hasNextPage: true };
+      if (after === null) return { items: [1], endCursor: '5', hasNextPage: true };
+      return {
+        items: after === '5' ? [2, 3].slice(0, limit) : [],
+        endCursor: null,
+        hasNextPage: false,
+      };
+    };
+    const first = await keysetPage<number>({ first: 3 }, read);
+    const mid = first.edges[1]?.cursor ?? null;
+    const resumed = await keysetPage<number>({ first: 2, after: mid }, read);
+    expect(resumed.edges).toEqual([]);
+    expect(resumed.pageInfo.hasNextPage).toBe(true);
+    expect(resumed.pageInfo.endCursor).not.toBeNull();
+    const next = await keysetPage<number>({ first: 2, after: resumed.pageInfo.endCursor }, read);
+    expect(next.edges.map((e) => e.node)).toEqual([2, 3]);
+  });
+
+  it('REQ-API-002 drains every match across short store pages', async () => {
+    const items = Array.from({ length: 95 }, (_, i) => ({ id: i, match: i % 7 === 0 }));
+    const want = items.filter((i) => i.match).map((i) => i.id);
+    for (const first of [1, 2, 3, 50]) {
+      expect(await drain(sparseStore(items, 10), first)).toEqual(want);
+    }
   });
 });

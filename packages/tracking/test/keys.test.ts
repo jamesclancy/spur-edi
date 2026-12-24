@@ -75,7 +75,7 @@ describe('REQ-TRK-001 keys of section 7 frozen', () => {
     }
   });
 
-  it('REQ-TRK-001 golden key for each of the 3 indexes', () => {
+  it('REQ-TRK-001 golden key for each of the 4 indexes', () => {
     const shardOfA = stableHash(A);
     const golden = {
       GSI1: [
@@ -89,6 +89,10 @@ describe('REQ-TRK-001 keys of section 7 frozen', () => {
       GSI3: [
         indexKeys.gsi3(A, '2026-12-21T12:05:00.000Z'),
         { GSI3PK: `PROC#${shardOfA % 16}`, GSI3SK: '2026-12-21T12:05:00.000Z' },
+      ],
+      GSI4: [
+        indexKeys.gsi4(T, '2026-12-21T12:00:00.000Z', A),
+        { GSI4PK: `T#${T}#RUNS`, GSI4SK: `2026-12-21T12:00:00.000Z#${A}` },
       ],
     };
     expect(Object.keys(golden)).toEqual([...INDEX_NAMES]);
@@ -235,6 +239,10 @@ describe('REQ-TRK-001 keys of section 7 frozen', () => {
       shard: 7,
     });
     expect(parseIndexPk('PROC#12')).toEqual({ index: 'GSI3', shard: 12 });
+    expect(parseIndexPk(`T#${T}#RUNS`)).toEqual({ index: 'GSI4', tenantId: T });
+    expect(() => indexKeys.gsi4(T, '2026#x', A)).toThrow(
+      expect.objectContaining({ code: 'CONFIG_INVALID' }),
+    );
     for (const pk of ['PROC#16', 'ACKDUE#2026122113#8', 'ACKDUE#20261221#1', 'X']) {
       expect(() => parseIndexPk(pk)).toThrow(expect.objectContaining({ code: 'INTERNAL' }));
     }

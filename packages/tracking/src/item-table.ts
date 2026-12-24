@@ -50,6 +50,10 @@ export interface IndexQueryRequest {
   pk: string;
   /** Only items whose index sort key is strictly below this value. */
   skBelow?: string;
+  /** Only items whose index sort key is at or above this value. */
+  skAtLeast?: string;
+  /** Descending index sort-key order instead of ascending. */
+  descending?: boolean;
   limit: number;
   startKey?: StartKey;
 }
@@ -92,7 +96,7 @@ export interface ItemTable {
   delete(key: ItemKey, condition?: Condition): Promise<void>;
   /** Items of one partition in ascending sort-key order, optionally with a sort-key prefix. */
   query(request: QueryRequest): Promise<Page<Item>>;
-  /** Items of one index partition in ascending index sort-key order. */
+  /** Items of one index partition in index sort-key order, ascending unless `descending`. */
   queryIndex(request: IndexQueryRequest): Promise<Page<Item>>;
   /** Unconditional puts, at most MAX_BATCH_ITEMS; retries unprocessed items itself. */
   batchWrite(items: Item[]): Promise<void>;

@@ -4,6 +4,7 @@ import {
   createMemoryTrackingStore,
   MemoryBlobStore,
   MemoryConfigSnapshots,
+  MemorySearchIndex,
   MemorySecretStore,
   OidcTokenVerifier,
 } from '@spur/adapters-local';
@@ -136,6 +137,7 @@ export async function startConfigEnv(env: IntegrationEnv, prefix: string): Promi
       db: app.db,
       tracking: createMemoryTrackingStore({ clock }),
       blobs,
+      search: new MemorySearchIndex(),
       snapshots,
       clock,
       secrets,

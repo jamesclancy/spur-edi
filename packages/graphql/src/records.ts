@@ -259,10 +259,13 @@ export interface ArtifactRec {
   ackState: AckState;
   ackDueAt: Time | null;
   parentIds: Id[];
-  events: ArtifactEventRec[];
-  tree: Json;
   createdAt: Time;
   updatedAt: Time;
+}
+/** A mock world artifact: its events and document tree travel with it (WP-504 reads them apart). */
+export interface MockArtifactRec extends ArtifactRec {
+  events: ArtifactEventRec[];
+  tree: Json;
 }
 
 export interface AuditEventRec {
@@ -309,7 +312,7 @@ export interface TenantData {
   codeLists: MockCodeListRec[];
   counters: CounterRec[];
   runs: RunRec[];
-  artifacts: ArtifactRec[];
+  artifacts: MockArtifactRec[];
   apiKeys: ApiKeyRec[];
   auditEvents: AuditEventRec[];
   configBundles: ConfigBundleRec[];

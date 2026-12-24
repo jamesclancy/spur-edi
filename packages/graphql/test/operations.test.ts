@@ -261,9 +261,9 @@ describe('stub behaviour', () => {
     expect(new Set(nodes.map((n) => n.status)).size).toBe(6);
   });
 
-  it('REQ-API-011 stats count artifacts per bucket', async () => {
+  it('REQ-API-011 stats count artifacts per bucket, to exclusive', async () => {
     const result = await run(
-      'query { stats(from: "2026-12-21T08:00:00Z", to: "2026-12-21T11:00:00Z", bucket: HOUR) { totals { errors ackOverdue documents } series { at } errorsByCode { key count } } }',
+      'query { stats(from: "2026-12-21T08:00:00Z", to: "2026-12-21T12:00:00Z", bucket: HOUR) { totals { errors ackOverdue documents } series { at } errorsByCode { key count } } }',
     );
     expect(result.data?.stats.series).toHaveLength(4);
     expect(result.data?.stats.totals).toEqual({ errors: 1, ackOverdue: 1, documents: 4 });

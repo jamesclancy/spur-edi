@@ -1,4 +1,5 @@
 import { builder } from '../builder.ts';
+import type { StatsPointShape } from '../sources/index.ts';
 import { vocabEnum } from './common.ts';
 
 const StatsBucketEnum = vocabEnum('StatsBucket', ['hour', 'day']);
@@ -56,41 +57,52 @@ const Stats = builder.objectRef<StatsShape>('Stats').implement({
 });
 
 const BUCKET_MS = { hour: 3_600_000, day: 86_400_000 } as const;
-/** At most this many points, so a wide range cannot make the stub allocate without bound. */
-const MAX_POINTS = 400;
+/** Empty buckets are filled in up to this many points; a wider range lists non-empty ones only. */
+export const MAX_FILLED_POINTS = 1000;
+
+/** The series with an empty point for every bucket of the range that has none. */
+function filled(points: StatsPointShape[], from: string, to: string, bucket: 'hour' | 'day') {
+  const step = BUCKET_MS[bucket];
+  const byAt = new Map(points.map((p) => [Date.parse(p.at), p]));
+  const end = Date.parse(to);
+  const first = Math.floor(Date.parse(from) / step) * step;
+  if ((end - first) / step <= MAX_FILLED_POINTS) {
+    for (let at = first; at < end; at += step) {
+      if (!byAt.has(at)) {
+        byAt.set(at, {
+          at: new Date(at).toISOString(),
+          filesReceived: 0,
+          documents: 0,
+          filesSent: 0,
+          errors: 0,
+          ackOverdue: 0,
+        });
+      }
+    }
+  }
+  return [...byAt.entries()].sort((a, b) => a[0] - b[0]).map(([, p]) => p);
+}
 
 builder.queryFields((t) => ({
   stats: t.field({
     type: Stats,
+    // CR-033: one point per UTC bucket up to MAX_FILLED_POINTS points (non-empty buckets only
+    // past that); totals are the sums of the series.
     description: 'Counts from the search index (REQ-API-011).',
     args: {
       from: t.arg({ type: 'DateTime', required: true }),
       to: t.arg({ type: 'DateTime', required: true }),
       bucket: t.arg({ type: StatsBucketEnum, required: true }),
     },
-    resolve: (_, { from, to, bucket }, ctx) => {
-      const inRange = ctx.data.artifacts.filter((a) => a.createdAt >= from && a.createdAt <= to);
-      const start = Date.parse(from);
-      const step = BUCKET_MS[bucket];
-      const series: Point[] = [];
-      for (let at = start; at <= Date.parse(to) && series.length < MAX_POINTS; at += step) {
-        const rows = inRange.filter((a) => {
-          const time = Date.parse(a.createdAt);
-          return time >= at && time < at + step;
-        });
-        series.push({
-          at: new Date(at).toISOString(),
-          filesReceived: rows.filter((a) => a.kind === 'file' && a.direction === 'in').length,
-          documents: rows.filter((a) => a.kind === 'document').length,
-          filesSent: rows.filter((a) => a.kind === 'file' && a.stage === 'sent').length,
-          errors: rows.filter((a) => a.status === 'error').length,
-        });
-      }
-      const sum = (k: keyof Omit<Point, 'at'>) => series.reduce((n, p) => n + p[k], 0);
-      const codes = new Map<string, number>();
-      for (const a of inRange) {
-        if (a.error) codes.set(a.error.code, (codes.get(a.error.code) ?? 0) + 1);
-      }
+    resolve: async (_, { from, to, bucket }, ctx) => {
+      const read = await ctx.sources.stats.read({
+        from: new Date(from).toISOString(),
+        to: new Date(to).toISOString(),
+        bucket,
+      });
+      const points = filled(read.points, from, to, bucket);
+      const series: Point[] = points.map(({ ackOverdue: _overdue, ...p }) => p);
+      const sum = (k: keyof Omit<StatsPointShape, 'at'>) => points.reduce((n, p) => n + p[k], 0);
       return {
         from,
         to,
@@ -101,10 +113,10 @@ builder.queryFields((t) => ({
           documents: sum('documents'),
           filesSent: sum('filesSent'),
           errors: sum('errors'),
-          ackOverdue: inRange.filter((a) => a.ackState === 'overdue').length,
+          ackOverdue: sum('ackOverdue'),
         },
         series,
-        errorsByCode: [...codes].map(([key, count]) => ({ key, count })),
+        errorsByCode: read.errorsByCode,
       };
     },
   }),

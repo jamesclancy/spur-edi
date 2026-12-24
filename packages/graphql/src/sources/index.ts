@@ -1,8 +1,20 @@
-import type { Direction, Editype, PresignPutMetaLike, Role } from '@spur/domain';
+import type {
+  AckState,
+  ArtifactKind,
+  Direction,
+  Editype,
+  PresignPutMetaLike,
+  Role,
+  RunTrigger,
+  Stage,
+  Status,
+} from '@spur/domain';
 import DataLoader from 'dataloader';
 import type { AuditEntry } from '../audit.ts';
 import type {
   ApiKeyRec,
+  ArtifactEventRec,
+  ArtifactRec,
   AuditEventRec,
   ChannelRec,
   CodeListEntryRec,
@@ -24,6 +36,7 @@ import type {
   RouteRec,
   RuleRec,
   RunRec,
+  RunStatus,
   TenantRec,
   UserRec,
 } from '../records.ts';
@@ -416,13 +429,101 @@ export interface CountersSource {
   reset(key: string, value: bigint): Promise<void>;
 }
 
-/** Artifacts and runs (WP-504 adds artifact reads from the tracking store and search index). */
-export interface RunsSource {
-  getRuns(ids: readonly string[]): Promise<(RunRec | null)[]>;
+/** GraphQL `ArtifactFilter` after validation, times as ISO instants (section 13). */
+export interface ArtifactListFilter {
+  kind?: ArtifactKind;
+  direction?: Direction;
+  stage?: Stage[];
+  status?: Status[];
+  partnerId?: string;
+  routeId?: string;
+  channelId?: string;
+  messageType?: string;
+  businessRef?: string;
+  controlRef?: string;
+  filename?: string;
+  test?: boolean;
+  ackState?: AckState[];
+  /** Inclusive. */
+  from: string;
+  /** Exclusive. */
+  to: string;
 }
 
-/** Dashboard statistics (WP-505 adds the search-index reads); no relation needs a batch. */
-export type StatsSource = Record<never, never>;
+/** GraphQL `RunFilter` after validation, times as ISO instants on `startedAt`. */
+export interface RunListArgs {
+  trigger?: RunTrigger[];
+  status?: RunStatus[];
+  routeId?: string;
+  /** Inclusive. */
+  from?: string;
+  /** Exclusive. */
+  to?: string;
+}
+
+/** One keyset page read from a store: `endCursor` continues after the last item. */
+export interface CursorPage<T> {
+  items: T[];
+  endCursor: string | null;
+  hasNextPage: boolean;
+}
+
+/**
+ * Artifacts and runs of the request's tenant (WP-504). Lists read the search index; single
+ * artifacts, lineage, events and runs read the tracking store, so they show current state while
+ * the index catches up (REQ-API-011, REQ-TRK-005). The tenant comes from the principal only.
+ */
+export interface RunsSource {
+  /** Most nodes `trace` returns; the API default applies when absent. */
+  traceNodeCap?: number;
+  getRuns(ids: readonly string[]): Promise<(RunRec | null)[]>;
+  /** Newest first (CR-033 `listRuns`); `after` is a previous page's `endCursor`. */
+  listRuns(filter: RunListArgs, first: number, after: string | null): Promise<CursorPage<RunRec>>;
+  /** Tracking store reads, one per id. */
+  getArtifacts(ids: readonly string[]): Promise<(ArtifactRec | null)[]>;
+  /** The children of each parent from the tracking store, one list per id. */
+  childrenOf(parentIds: readonly string[]): Promise<ArtifactRec[][]>;
+  /** The search index, newest first; chunk files (Q-259) are left out. */
+  searchArtifacts(
+    filter: ArtifactListFilter,
+    first: number,
+    after: string | null,
+  ): Promise<CursorPage<ArtifactRec>>;
+  /** State changes and errors, oldest first. */
+  eventsOf(artifactId: string): Promise<ArtifactEventRec[]>;
+  /** A document's tree from its chunk object, one ranged GET (REQ-BLOB-005); null otherwise. */
+  tree(artifactId: string): Promise<unknown>;
+  /** A GET URL for the artifact's bytes, presigned for `ttlSeconds`; null without payload. */
+  downloadUrl(artifactId: string, ttlSeconds: number): Promise<string | null>;
+}
+
+/** `stats(from, to, bucket)` input. */
+export interface StatsArgs {
+  from: string;
+  to: string;
+  bucket: 'hour' | 'day';
+}
+
+/** One bucket of counts, the `StatsPoint` fields plus overdue acknowledgements. */
+export interface StatsPointShape {
+  at: string;
+  filesReceived: number;
+  documents: number;
+  filesSent: number;
+  errors: number;
+  ackOverdue: number;
+}
+
+/** Non-empty buckets in time order and error codes over the window (CR-001, CR-033). */
+export interface StatsReadShape {
+  points: StatsPointShape[];
+  errorsByCode: { key: string; count: number }[];
+}
+
+/** Dashboard statistics from the search index (WP-504, REQ-API-011). */
+export interface StatsSource {
+  read(args: StatsArgs): Promise<StatsReadShape>;
+}
 
 /**
  * Writes the audit row of a change inside the source's transaction (REQ-API-008): the resolver
@@ -600,6 +701,10 @@ export interface Loaders {
   mapping: DataLoader<string, MappingRec | null>;
   mappingVersion: DataLoader<string, MappingVersionRec | null>;
   run: DataLoader<string, RunRec | null>;
+  /** An artifact from the tracking store (REQ-TRK-005). */
+  artifact: DataLoader<string, ArtifactRec | null>;
+  /** The children of an artifact, keyed by parent id. */
+  childrenOf: DataLoader<string, ArtifactRec[]>;
   /** Entries of a code list matching a search (`CodeList.entries`). */
   codeListEntries: DataLoader<CodeListEntriesKey, CodeListEntryRec[], string>;
 }
@@ -651,6 +756,8 @@ export function createLoaders(sources: Sources): Loaders {
     mapping: new DataLoader((ids) => sources.mappings.getMappings(ids)),
     mappingVersion: new DataLoader((ids) => sources.mappings.getMappingVersions(ids)),
     run: new DataLoader((ids) => sources.runs.getRuns(ids)),
+    artifact: new DataLoader((ids) => sources.runs.getArtifacts(ids)),
+    childrenOf: new DataLoader((ids) => sources.runs.childrenOf(ids)),
     codeListEntries: new DataLoader((keys) => entriesBatch(sources.codeLists, keys), {
       cacheKeyFn: (k) => JSON.stringify([k.listId, k.search]),
     }),

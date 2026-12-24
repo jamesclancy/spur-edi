@@ -9,7 +9,7 @@ import {
   stageSchema,
   statusSchema,
 } from '@spur/domain';
-import type { ArtifactFilter, PageRequest, StatsSpec } from '@spur/ports';
+import type { ArtifactFilter, ArtifactIndexDoc, PageRequest, StatsSpec } from '@spur/ports';
 import { z } from 'zod';
 
 // Boundary validation for the SearchIndex inputs (AGENTS.md: Zod at the boundary). Both the
@@ -73,6 +73,7 @@ export const artifactFilterSchema = z
     ackState: z.array(ackStateSchema).optional(),
     from: instant,
     to: instant,
+    includeChunks: z.boolean().optional(),
   })
   .strict()
   .refine((f) => f.from < f.to, { message: 'from must be before to', path: ['to'] });
@@ -84,8 +85,16 @@ export const pageRequestSchema = z
   })
   .strict();
 
+/** Most partners `StatsSpec.topPartners` may ask for (CR-033). */
+export const MAX_TOP_PARTNERS = 50;
+
 export const statsSpecSchema = z
-  .object({ from: instant, to: instant, bucket: z.enum(['hour', 'day']) })
+  .object({
+    from: instant,
+    to: instant,
+    bucket: z.enum(['hour', 'day']),
+    topPartners: z.number().int().min(1).max(MAX_TOP_PARTNERS).optional(),
+  })
   .strict()
   .refine((s) => s.from < s.to, { message: 'from must be before to', path: ['to'] });
 
@@ -111,6 +120,8 @@ export interface NormalizedFilter {
   from: string;
   /** ISO 8601 UTC, exclusive. */
   to: string;
+  /** False leaves chunk files out (CR-033). */
+  includeChunks: boolean;
 }
 
 export interface NormalizedPage {
@@ -138,7 +149,7 @@ export function normalizeFilter(filter: ArtifactFilter): NormalizedFilter {
   const parsed = artifactFilterSchema.safeParse(filter);
   if (!parsed.success) throw invalid('artifact filter', parsed.error);
   const f = parsed.data;
-  const out: NormalizedFilter = { from: f.from, to: f.to };
+  const out: NormalizedFilter = { from: f.from, to: f.to, includeChunks: f.includeChunks === true };
   if (f.kind !== undefined) out.kind = f.kind;
   if (f.direction !== undefined) out.direction = f.direction;
   if (f.stage !== undefined && f.stage.length > 0) out.stage = f.stage;
@@ -153,6 +164,23 @@ export function normalizeFilter(filter: ArtifactFilter): NormalizedFilter {
   if (f.test !== undefined) out.test = f.test;
   if (f.ackState !== undefined && f.ackState.length > 0) out.ackState = f.ackState;
   return out;
+}
+
+/**
+ * A chunk file (Q-259, CR-033): an inbound `file` artifact with a parent. Root inbound files have
+ * none, so these are the only inbound files that do.
+ */
+export function isChunkFile(
+  d: Pick<ArtifactIndexDoc, 'kind' | 'direction' | 'parentIds'>,
+): boolean {
+  return d.kind === 'file' && d.direction === 'in' && d.parentIds.length > 0;
+}
+
+/** The partner a stats breakdown counts an artifact under (CR-033). */
+export function statsPartnerOf(
+  d: Pick<ArtifactIndexDoc, 'direction' | 'fromPartnerId' | 'toPartnerId'>,
+): string | undefined {
+  return d.direction === 'in' ? d.fromPartnerId : d.toPartnerId;
 }
 
 export function normalizePage(page: PageRequest): NormalizedPage {

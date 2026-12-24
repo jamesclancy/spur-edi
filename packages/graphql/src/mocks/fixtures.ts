@@ -1,4 +1,4 @@
-import type { ArtifactRec, TenantData, World } from '../records.ts';
+import type { MockArtifactRec, TenantData, World } from '../records.ts';
 import { MOCK_TEST_FILE_KEYS, MOCK_TEST_IDS } from './mapping-tests.ts';
 
 // Deterministic mock data: two tenants, one to three records per type, artifacts in every
@@ -45,10 +45,10 @@ const at = (hour: number, minute = 0) =>
 /** The stub clock's time: after every fixture timestamp. */
 export const FIXTURE_NOW = at(12);
 
-type ArtifactSeed = Pick<ArtifactRec, 'kind' | 'direction' | 'stage' | 'status'> &
-  Partial<ArtifactRec>;
+type ArtifactSeed = Pick<MockArtifactRec, 'kind' | 'direction' | 'stage' | 'status'> &
+  Partial<MockArtifactRec>;
 
-function artifact(n: number, seed: ArtifactSeed): ArtifactRec {
+function artifact(n: number, seed: ArtifactSeed): MockArtifactRec {
   return {
     id: I.artifact[n - 1] ?? '',
     editype: 'edifact',

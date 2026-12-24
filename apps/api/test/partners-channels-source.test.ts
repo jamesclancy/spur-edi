@@ -1,4 +1,5 @@
-import { MemorySecretStore } from '@spur/adapters-local';
+import { createMemoryTrackingStore, MemorySecretStore } from '@spur/adapters-local';
+import { createChannelStateStore } from '@spur/channels';
 import {
   createFakeInboundAdapter,
   createFakeOutboundAdapter,
@@ -211,7 +212,7 @@ describe('WP-502 partners source', () => {
   });
 });
 
-function channelsSetup() {
+function channelsSetup(tracking?: ReturnType<typeof createMemoryTrackingStore>) {
   const rows: ChannelRow[] = [];
   const repo: ChannelsRepository = {
     list: async (_tx, direction) =>
@@ -235,7 +236,10 @@ function channelsSetup() {
   registry.registerOutbound(createFakeOutboundAdapter(remote));
   const secrets = new MemorySecretStore();
   const deps = { db, clock, publisher: h.publisher, channels: repo, registry, secrets };
-  const source = databaseChannelsSource({ ...deps, egressAddresses: ['192.0.2.1'] }, T.acme);
+  const source = databaseChannelsSource(
+    { ...deps, egressAddresses: ['192.0.2.1'], ...(tracking ? { tracking } : {}) },
+    T.acme,
+  );
   return { ...h, source, rows, secrets, remote };
 }
 const out = {
@@ -289,6 +293,17 @@ describe('WP-502 channels source', () => {
     expect(await source.test(NOBODY)).toBeNull();
     expect(source.egressAddresses()).toEqual(['192.0.2.1']);
     expect(calls.publish).toBe(4);
+  });
+
+  it('REQ-CH-011 CR-033 lastSuccessAt comes from the channel health entry', async () => {
+    const tracking = createMemoryTrackingStore({ clock });
+    const { source, record } = channelsSetup(tracking);
+    const made = ok(await source.upsert(out, record));
+    expect(made.lastSuccessAt).toBeNull();
+    await createChannelStateStore(tracking, clock, T.acme).recordPollSuccess(made.id);
+    const [read] = await source.getChannels([made.id]);
+    expect(read?.lastSuccessAt).toBe(clock.now().toISOString());
+    expect((await source.list('out'))[0]?.lastSuccessAt).toBe(clock.now().toISOString());
   });
 
   it('REQ-SEC-003 a change that cannot be audited leaves the stored secret alone', async () => {

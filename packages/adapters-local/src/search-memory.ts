@@ -2,8 +2,10 @@ import type { ErrorCode } from '@spur/domain';
 import type {
   ArtifactFilter,
   ArtifactIndexDoc,
+  KindDirection,
   Page,
   PageRequest,
+  PartnerCount,
   SearchIndex,
   StatsBucket,
   StatsResult,
@@ -15,6 +17,7 @@ import {
   decodeCursor,
   encodeCursor,
   filenameTokens,
+  isChunkFile,
   type NormalizedFilter,
   normalizeFilter,
   normalizePage,
@@ -22,7 +25,9 @@ import {
   parseTenantId,
   refMatches,
   sortKeyOf,
+  statsPartnerOf,
   toIndexDoc,
+  topPartnerCounts,
 } from '@spur/search';
 
 /**
@@ -84,6 +89,7 @@ export class MemorySearchIndex implements SearchIndex {
     const to = Date.parse(s.to);
     const byStart = new Map<number, StatsBucket>();
     const errorsByCode: Partial<Record<ErrorCode, number>> = {};
+    const partners = new Map<string, PartnerCount>();
     for (const d of this.#docs(tenant)) {
       const at = Date.parse(d.createdAt);
       if (at < from || at >= to) continue;
@@ -95,18 +101,35 @@ export class MemorySearchIndex implements SearchIndex {
           byStatus: {},
           byDirection: {},
           total: 0,
+          byKindDirection: {},
+          filesSent: 0,
+          ackOverdue: 0,
         };
         byStart.set(startMs, bucket);
       }
       bucket.total += 1;
       bucket.byStatus[d.status] = (bucket.byStatus[d.status] ?? 0) + 1;
       bucket.byDirection[d.direction] = (bucket.byDirection[d.direction] ?? 0) + 1;
+      if (d.kind === 'file' && d.direction === 'out' && d.stage === 'sent') bucket.filesSent += 1;
+      if (d.ackState === 'overdue') bucket.ackOverdue += 1;
       if (d.error !== undefined) {
         errorsByCode[d.error.code] = (errorsByCode[d.error.code] ?? 0) + 1;
       }
+      if (isChunkFile(d)) continue;
+      const kd: KindDirection = `${d.kind}:${d.direction}`;
+      bucket.byKindDirection[kd] = (bucket.byKindDirection[kd] ?? 0) + 1;
+      const partnerId = statsPartnerOf(d);
+      if (partnerId === undefined) continue;
+      const c = partners.get(partnerId) ?? { partnerId, in: 0, out: 0, errors: 0 };
+      c[d.direction] += 1;
+      if (d.status === 'error') c.errors += 1;
+      partners.set(partnerId, c);
     }
     const buckets = [...byStart.entries()].sort((a, b) => a[0] - b[0]).map(([, b]) => b);
-    return { buckets, errorsByCode };
+    const result: StatsResult = { buckets, errorsByCode };
+    if (s.topPartners !== undefined)
+      result.byPartner = topPartnerCounts(partners.values(), s.topPartners);
+    return result;
   }
 
   #docs(tenantId: string): ArtifactIndexDoc[] {
@@ -132,6 +155,7 @@ function equalsIfSet<T>(wanted: T | undefined, value: T | undefined): boolean {
 
 /** The in-memory reading of every `ArtifactFilter` field; mirrors query-builder.ts. */
 function matches(d: ArtifactIndexDoc, f: NormalizedFilter): boolean {
+  if (!f.includeChunks && isChunkFile(d)) return false;
   const at = Date.parse(d.createdAt);
   if (at < Date.parse(f.from) || at >= Date.parse(f.to)) return false;
   if (!equalsIfSet(f.kind, d.kind) || !equalsIfSet(f.direction, d.direction)) return false;
