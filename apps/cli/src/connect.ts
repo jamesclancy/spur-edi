@@ -1,5 +1,10 @@
+import { createAwsS3ClientFactory } from '@spur/adapters-aws';
 import { createRunFunctions, type LogSink } from '@spur/engine';
-import { buildLocalRuntime, type LocalRuntime } from '@spur/worker/local';
+import {
+  buildLocalChannelRegistry,
+  buildLocalRuntime,
+  type LocalRuntime,
+} from '@spur/worker/local';
 import type { RunTarget } from './run.ts';
 
 // The run functions keep their logs to themselves: the command prints what the user needs.
@@ -9,14 +14,21 @@ const quiet: LogSink = { info() {}, warn() {}, error() {} };
  * `spur run` over one local runtime. The runtime's tracking store feeds its in-process indexer
  * (section 4 local topology), so the manual run and the inbound file that `submitInbound` writes
  * in this process reach the search index too; `close()` waits for the indexer before it returns.
+ * The channel registry is the one the local worker of the same runtime builds, so `runRoute`
+ * refuses a route that worker could not poll (Q-302 point 1).
  */
 export function runTargetOf(runtime: LocalRuntime): RunTarget {
   const { adapters } = runtime;
+  const s3 = createAwsS3ClientFactory();
+  const channels = buildLocalChannelRegistry(runtime.runtime, s3);
   return {
-    runs: createRunFunctions({ adapters, log: quiet, metrics: () => {} }),
+    runs: createRunFunctions({ adapters, channels, log: quiet, metrics: () => {} }),
     tracking: adapters.tracking,
     configSnapshots: adapters.configSnapshots,
-    close: () => runtime.close(),
+    close: async () => {
+      s3.destroy();
+      await runtime.close();
+    },
   };
 }
 

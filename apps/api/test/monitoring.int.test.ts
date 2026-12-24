@@ -27,6 +27,7 @@ import type { Artifact, ScriptRuntime, SearchIndex, TrackingStore } from '@spur/
 import { toIndexDoc } from '@spur/search';
 import { graphql } from 'graphql';
 import { beforeAll, describe, expect, inject, it } from 'vitest';
+import { apiChannelRegistry } from '../src/channel-registry.ts';
 import {
   engineActionsSource,
   searchStatsSource,
@@ -83,7 +84,12 @@ async function gql(tenantId: string, source: string): Promise<Result> {
     // The run functions never run a mapping.
     scripts: {} as ScriptRuntime,
   };
-  const deps = { adapters, log: { info() {}, warn() {}, error() {} }, metrics: () => {} };
+  const deps = {
+    adapters,
+    channels: apiChannelRegistry({ clock, localdir: true }),
+    log: { info() {}, warn() {}, error() {} },
+    metrics: () => {},
+  };
   const world = createMockWorld();
   const contextValue = createContext({
     principal,
