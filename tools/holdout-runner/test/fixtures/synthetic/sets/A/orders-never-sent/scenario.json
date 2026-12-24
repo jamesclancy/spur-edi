@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "set": "A",
+  "tags": ["standard"],
+  "description": "Synthetic: expects a file the demo route never writes, so it fails on its time budget.",
+  "bundle": "bundle.zip",
+  "inbound": [{ "channel": "demo-in", "file": "inbound/orders.edi" }],
+  "expect": {
+    "outbound": [
+      {
+        "channel": "demo-out",
+        "name": "never-*.edi",
+        "file": "expected/never.edi",
+        "compare": "byte"
+      }
+    ],
+    "extraOutbound": [{ "channel": "demo-out", "name": "*" }]
+  },
+  "timeBudgetSeconds": 5
+}

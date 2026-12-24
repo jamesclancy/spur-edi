@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "set": "A",
+  "tags": ["critical"],
+  "description": "Synthetic: the artifacts of one dropped ORDERS D96A reach their final stages.",
+  "bundle": "bundle.zip",
+  "inbound": [{ "channel": "demo-in", "file": "inbound/orders.edi", "name": "po-1.edi" }],
+  "expect": {
+    "extraOutbound": [{ "channel": "demo-out", "name": "*" }],
+    "artifacts": [
+      {
+        "match": { "kind": "file", "direction": "in", "filename": "po-1.edi" },
+        "count": 1,
+        "status": "ok",
+        "stage": "received"
+      },
+      {
+        "match": { "kind": "document", "direction": "in" },
+        "count": 1,
+        "status": "ok",
+        "stage": "parsed"
+      },
+      {
+        "match": { "kind": "document", "direction": "out" },
+        "count": 1,
+        "status": "ok",
+        "stage": "translated"
+      },
+      {
+        "match": { "kind": "file", "direction": "out", "channel": "demo-out" },
+        "count": 1,
+        "status": "ok",
+        "stage": "sent"
+      }
+    ]
+  },
+  "timeBudgetSeconds": 30
+}

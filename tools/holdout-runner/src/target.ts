@@ -1,0 +1,60 @@
+/** An outbound file a twin holds. */
+export interface OutboundFile {
+  name: string;
+  bytes: Uint8Array;
+}
+
+/** What the runner reads of an artifact of the scenario's tenant (lower-case enum values). */
+export interface ArtifactView {
+  kind: string;
+  direction: string;
+  status: string;
+  stage: string;
+  ackState: string;
+  filename?: string | undefined;
+  messageType?: string | undefined;
+  businessRef?: string | undefined;
+  controlRef?: string | undefined;
+  /** Code of the artifact's channel. */
+  channel?: string | undefined;
+  errorCode?: string | undefined;
+  tenantCode?: string | undefined;
+}
+
+/** What a target needs to set up one scenario. */
+export interface ScenarioSetup {
+  name: string;
+  bundle: Uint8Array;
+  secrets: Record<string, Record<string, string>>;
+  /** Every channel code the manifest names, so the target can reach their twins. */
+  channels: string[];
+}
+
+/** One scenario's fresh tenant on a stack, with its twins. */
+export interface Session {
+  readonly tenantId: string;
+  /** Codes of every outbound channel of the tenant whose twin the runner reads. */
+  readonly outboundChannels: readonly string[];
+  /** Drops an inbound file into the twin of an inbound channel. */
+  drop(channel: string, name: string, bytes: Uint8Array): Promise<void>;
+  /** The files the twin of an outbound channel holds now. */
+  outbound(channel: string): Promise<OutboundFile[]>;
+  /** The tenant's artifacts now. */
+  artifacts(): Promise<ArtifactView[]>;
+  close(): Promise<void>;
+}
+
+/**
+ * A stack the runner can run scenarios on (`local` or `aws`). `open` creates a fresh tenant,
+ * applies the bundle through preview and apply, stores the secrets and makes the twins ready,
+ * all before the first drop (section 17 config bundle, REQ-API-009).
+ */
+export interface Target {
+  open(setup: ScenarioSetup): Promise<Session>;
+  close(): Promise<void>;
+}
+
+/** A setup failure whose message is safe for the report: no payload, values or secrets. */
+export class SetupError extends Error {
+  override readonly name = 'SetupError';
+}
