@@ -19,6 +19,9 @@ const request = async (path: string, session?: SessionData) => {
   return req;
 };
 
+/** What a client component's fetch sends to /api/graphql. */
+const SAME_ORIGIN = { origin: 'http://localhost:3000', 'content-type': 'application/json' };
+
 beforeEach(() => {
   refreshTokens.mockReset();
 });
@@ -33,7 +36,9 @@ describe('REQ-WEB-002 proxy.ts route protection', () => {
   });
 
   it('REQ-WEB-002 an unauthenticated GraphQL call gets 401, not a redirect', async () => {
-    const res = await proxy(await request('/api/graphql'));
+    const req = await request('/api/graphql');
+    for (const [name, value] of Object.entries(SAME_ORIGIN)) req.headers.set(name, value);
+    const res = await proxy(req);
     expect(res.status).toBe(401);
   });
 
@@ -89,5 +94,57 @@ describe('REQ-WEB-002 proxy.ts route protection', () => {
     expect(
       unstable_doesMiddlewareMatch({ config, url: 'http://localhost:3000/_next/static/a.js' }),
     ).toBe(false);
+  });
+});
+
+describe('R-06 proxy.ts checks the GraphQL request before it touches the session', () => {
+  const nearExpiry: SessionData = { accessToken: 'a1', refreshToken: 'r1', expiresAt: nowSeconds };
+  const post = async (headers: Record<string, string>, session?: SessionData) => {
+    const req = await request('/api/graphql', session);
+    const sent = new NextRequest(req.url, {
+      method: 'POST',
+      headers: { ...Object.fromEntries(req.headers), ...headers },
+      body: '{}',
+    });
+    return proxy(sent);
+  };
+
+  beforeEach(() => {
+    refreshTokens.mockResolvedValue({ access_token: 'a2', expiresIn: () => 3600 });
+  });
+
+  it('R-06 a signed-out and a signed-in cross-site POST both get 403 without reading the session', async () => {
+    for (const session of [undefined, nearExpiry]) {
+      const origins: Record<string, string>[] = [{ origin: 'https://evil.example' }, {}];
+      for (const origin of origins) {
+        const res = await post({ 'content-type': 'application/json', ...origin }, session);
+        expect(res.status).toBe(403);
+        expect(await res.json()).toEqual({
+          errors: [{ message: 'Cross-origin request refused', extensions: { code: 'FORBIDDEN' } }],
+        });
+        // No refresh, no cookie set or cleared, and the request goes no further.
+        expect(res.headers.get('set-cookie')).toBeNull();
+        expect(res.headers.get('x-middleware-next')).toBeNull();
+        expect(res.headers.get('x-frame-options')).toBe('DENY');
+      }
+    }
+    expect(refreshTokens).not.toHaveBeenCalled();
+  });
+
+  it('R-06 a same-origin POST that is not JSON gets 415 without reading the session', async () => {
+    const res = await post(
+      { origin: SAME_ORIGIN.origin, 'content-type': 'text/plain' },
+      nearExpiry,
+    );
+    expect(res.status).toBe(415);
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(refreshTokens).not.toHaveBeenCalled();
+  });
+
+  it('R-06 a same-origin JSON POST goes on to session protection and refresh as before', async () => {
+    const res = await post(SAME_ORIGIN, nearExpiry);
+    expect(res.headers.get('x-middleware-next')).toBe('1');
+    expect(refreshTokens).toHaveBeenCalledWith('r1');
+    expect(res.cookies.get(SESSION_COOKIE)?.value).toBeTruthy();
   });
 });

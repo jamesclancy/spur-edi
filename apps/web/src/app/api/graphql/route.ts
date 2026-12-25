@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { z } from 'zod';
 import { TENANT_SLUG } from '../../../lib/graphql';
 import { webEnv } from '../../../server/env';
+import { checkGraphQLRequest } from '../../../server/graphql-request-check';
 import { isSignedIn, type SessionData, sessionOptions } from '../../../server/session';
 
 const bodySchema = z.strictObject({
@@ -12,11 +13,7 @@ const bodySchema = z.strictObject({
   documentId: z.string().max(200).optional(),
 });
 
-const DEFAULT_CODE: Record<number, string> = {
-  401: 'UNAUTHENTICATED',
-  403: 'FORBIDDEN',
-  502: 'INTERNAL',
-};
+const DEFAULT_CODE: Record<number, string> = { 401: 'UNAUTHENTICATED', 502: 'INTERNAL' };
 
 const json = (status: number, message: string) =>
   Response.json(
@@ -24,24 +21,16 @@ const json = (status: number, message: string) =>
     { status },
   );
 
-/** `application/json`, with or without parameters such as `charset`. */
-const isJson = (contentType: string | null) =>
-  contentType?.split(';', 1)[0]?.trim().toLowerCase() === 'application/json';
-
 /**
  * Same-origin GraphQL endpoint for client components (REQ-WEB-001). It adds the session's bearer
  * token and the tenant header, so the token never reaches the browser. proxy.ts refreshes first.
  * Before the session or the body is read, a request from another origin, or without an Origin,
  * and a body that is not JSON are refused (R-06): defence in depth behind the SameSite=Lax cookie.
- * The answers never echo the request's values.
+ * proxy.ts has already run the same check before it touched the session.
  */
 export async function POST(request: Request): Promise<Response> {
-  if (request.headers.get('origin') !== webEnv().appOrigin) {
-    return json(403, 'Cross-origin request refused');
-  }
-  if (!isJson(request.headers.get('content-type'))) {
-    return json(415, 'Content-Type must be application/json');
-  }
+  const refused = checkGraphQLRequest(request.headers, webEnv().appOrigin);
+  if (refused) return refused;
   const session = await getIronSession<SessionData>(await cookies(), sessionOptions());
   if (!isSignedIn(session)) return json(401, 'Not signed in');
   const body = bodySchema.safeParse(await request.json().catch(() => null));

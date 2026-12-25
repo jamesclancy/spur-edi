@@ -6,7 +6,22 @@ const DEV_SESSION_SECRET = 'dev-only-session-secret-change-me-0123456789';
 /** SPUR_S3_ENDPOINT's default in the local stack (packages/adapters-aws). */
 const LOCAL_STORAGE_ORIGIN = 'http://127.0.0.1:7070';
 
-/** A comma-separated list of http(s) URLs, reduced to their origins. */
+/**
+ * One CSP source origin and nothing else: `https://` (or `http://` for a loopback address or a
+ * single-label compose name), a host that may start with `*.`, and an optional port. No path,
+ * query, credentials, quotes or separators, since the value goes into the CSP unchanged (R-06).
+ */
+const ORIGIN =
+  /^(?:https:\/\/(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*|http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|[a-z0-9-]+))(?::\d{1,5})?$/;
+const origin = z
+  .string()
+  .transform((s) => s.toLowerCase())
+  .refine((s) => ORIGIN.test(s), {
+    // Never echo the value: it is configuration, and the message reaches logs.
+    message: 'Each entry must be an origin: scheme, host and optional port only',
+  });
+
+/** A comma-separated list of origins. */
 const originList = z
   .string()
   .transform((list) =>
@@ -15,7 +30,7 @@ const originList = z
       .map((s) => s.trim())
       .filter((s) => s !== ''),
   )
-  .pipe(z.array(z.url({ protocol: /^https?$/ }).transform((url) => new URL(url).origin)));
+  .pipe(z.array(origin));
 
 const envSchema = z
   .object({
@@ -51,6 +66,7 @@ const envSchema = z
     }
     const app = new URL(env.APP_URL);
     const localStorage = new URL(env.SPUR_S3_ENDPOINT ?? LOCAL_STORAGE_ORIGIN).origin;
+    const local = origin.safeParse(localStorage);
     return {
       ...env,
       redirectUrl: env.OIDC_REDIRECT_URL ?? new URL('/auth/callback', app).href,
@@ -58,7 +74,8 @@ const envSchema = z
       /** The only Origin the same-origin GraphQL route accepts (R-06). */
       appOrigin: app.origin,
       storageOrigins:
-        env.SPUR_STORAGE_ORIGINS ?? (env.NODE_ENV === 'production' ? [] : [localStorage]),
+        env.SPUR_STORAGE_ORIGINS ??
+        (env.NODE_ENV === 'production' || !local.success ? [] : [local.data]),
       /** Off for a localhost origin: drives the cookie `Secure` flag and HSTS (REQ-SEC-004). */
       secureCookies: !['localhost', '127.0.0.1', '[::1]'].includes(app.hostname),
     };

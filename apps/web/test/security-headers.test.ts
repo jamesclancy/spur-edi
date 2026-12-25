@@ -147,15 +147,20 @@ describe('R-06 SPEC-Q-480 connections go to the console and the payload store on
     return directives(res.headers.get('content-security-policy')).get('connect-src');
   };
 
-  it('R-06 SPEC-Q-480 configured storage origins are added to connect-src, reduced to origins', async () => {
+  it('R-06 SPEC-Q-480 configured storage origins are added to connect-src', async () => {
     expect(
       await connect({
         NODE_ENV: 'production',
         SESSION_SECRET: 'x'.repeat(32),
         SPUR_STORAGE_ORIGINS:
-          'https://payloads.s3.eu-west-1.amazonaws.com/some/path?x=1, https://b.example',
+          'https://payloads.s3.eu-west-1.amazonaws.com, https://*.example:8443,HTTPS://B.Example',
       }),
-    ).toEqual(["'self'", 'https://payloads.s3.eu-west-1.amazonaws.com', 'https://b.example']);
+    ).toEqual([
+      "'self'",
+      'https://payloads.s3.eu-west-1.amazonaws.com',
+      'https://*.example:8443',
+      'https://b.example',
+    ]);
   });
 
   it('R-06 SPEC-Q-480 production without SPUR_STORAGE_ORIGINS connects to the console only', async () => {
@@ -171,10 +176,50 @@ describe('R-06 SPEC-Q-480 connections go to the console and the payload store on
     ]);
   });
 
-  it('R-06 SPEC-Q-480 a storage origin that is not an http(s) URL is a configuration error', async () => {
+  it('R-06 SPEC-Q-480 a storage entry that is not an origin is refused without echoing it', async () => {
     const { parseWebEnv } = await import('../src/server/env');
-    for (const bad of ['not a url', 'javascript:alert(1)', "https://a.example 'unsafe-inline'"]) {
-      expect(() => parseWebEnv({ SPUR_STORAGE_ORIGINS: bad }), bad).toThrow();
+    for (const bad of [
+      'not a url',
+      'javascript:alert(1)',
+      'https://a.example;worker-src',
+      "https://a.example'x'",
+      "https://a.example 'unsafe-inline'",
+      "https://a.example,'unsafe-inline'",
+      'https://a.example/path',
+      'https://a.example/',
+      'https://a.example?x=1',
+      'https://a.example#x',
+      'https://user:pw@a.example',
+      'https://a.*.example',
+      'http://payloads.example.com',
+      'ftp://a.example',
+      'https://a.example:99999x',
+    ]) {
+      const error = (() => {
+        try {
+          parseWebEnv({ SPUR_STORAGE_ORIGINS: bad });
+        } catch (e) {
+          return String(e instanceof Error ? e.message : e);
+        }
+        return null;
+      })();
+      expect(error, bad).not.toBeNull();
+      expect(error, bad).toContain('Each entry must be an origin');
+      expect(error, bad).not.toContain(bad);
     }
+  });
+
+  it('R-06 SPEC-Q-480 http is allowed for loopback and compose names only', async () => {
+    const { parseWebEnv } = await import('../src/server/env');
+    const origins = (value: string) =>
+      parseWebEnv({ SPUR_STORAGE_ORIGINS: value, NODE_ENV: 'test' }).storageOrigins;
+    expect(
+      origins('http://127.0.0.1:7070, http://localhost:9000, http://[::1]:1, http://s3:7070'),
+    ).toEqual([
+      'http://127.0.0.1:7070',
+      'http://localhost:9000',
+      'http://[::1]:1',
+      'http://s3:7070',
+    ]);
   });
 });

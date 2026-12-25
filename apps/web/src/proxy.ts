@@ -2,12 +2,14 @@ import { sealData, unsealData } from 'iron-session';
 import { type NextRequest, NextResponse } from 'next/server';
 import { systemClock } from './server/clock';
 import { webEnv } from './server/env';
+import { checkGraphQLRequest } from './server/graphql-request-check';
 import { refreshTokens } from './server/oidc';
 import { contentSecurityPolicy, newNonce, securityHeaders } from './server/security-headers';
 import { ensureFresh, isSignedIn, type SessionData, sessionOptions } from './server/session';
 
 /** Paths that need a session; login, callback and logout stay public. */
 const PROTECTED = /^\/(?:$|t(?:\/|$)|api\/graphql$)/;
+const GRAPHQL = '/api/graphql';
 
 /**
  * Every console response gets the browser security headers (R-06). The CSP's script nonce is
@@ -20,9 +22,15 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   const csp = contentSecurityPolicy(nonce, env.storageOrigins);
   request.headers.set('content-security-policy', csp);
   request.headers.set('x-nonce', nonce);
-  const response = PROTECTED.test(request.nextUrl.pathname)
-    ? await protect(request)
-    : NextResponse.next({ request: { headers: request.headers } });
+  const { pathname } = request.nextUrl;
+  // The GraphQL route's Origin and Content-Type check runs before the session is read or a token
+  // refreshed, so a cross-site request can neither probe the session nor cause a refresh (R-06).
+  const refused = pathname === GRAPHQL ? checkGraphQLRequest(request.headers, env.appOrigin) : null;
+  const response = refused
+    ? new NextResponse(refused.body, refused)
+    : PROTECTED.test(pathname)
+      ? await protect(request)
+      : NextResponse.next({ request: { headers: request.headers } });
   for (const [name, value] of securityHeaders(csp, { secure: env.secureCookies })) {
     response.headers.set(name, value);
   }
