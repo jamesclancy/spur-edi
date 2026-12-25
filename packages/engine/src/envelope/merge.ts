@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { childId, isSpurError, SPUR_ID_NAMESPACE, SpurError } from '@spur/domain';
+import { childId, isSpurError, mergeBatchCap, SPUR_ID_NAMESPACE, SpurError } from '@spur/domain';
 import type {
   Artifact,
   MergeBatch,
@@ -33,6 +33,15 @@ import type { MergeWrite } from '../types.ts';
 // `STALE_QUEUED_SECONDS` has passed, a `per-run` batch once its run ended that long ago, and a batch
 // left `flushing` once its file is that old. The flush stage itself holds back a flush that reaches
 // an open `per-run` batch while its run may still add documents.
+//
+// A batch holds at most `maxDocuments` documents and `maxBytes` bytes (CR-040 section 1, option B).
+// The join adds, in input order, the documents that fit the counts it read from the batch item. When
+// the next document would pass a limit, or the batch is full, it closes the batch (`open` to
+// `flushing`) and sends its flush job with no delay; the flush stage flushes a `flushing` batch at
+// once, also a `per-run` one whose run is still open (CR-040 open point 3). The documents left go to
+// the next generation. Joins that run at the same time each check the counts they read, so a batch
+// can end above its limits by what the others added in between (Q-447). If a join dies between the
+// close and the flush job, the lost-flush sweep sends the job once the batch file is overdue.
 
 /** Code of the event on a batch's file that names its batch. */
 export const MERGE_BATCH_EVENT_CODE = 'MERGE_BATCH';
@@ -40,8 +49,11 @@ export const MERGE_BATCH_EVENT_CODE = 'MERGE_BATCH';
 /** The queue's longest delay (`JobQueue` port). Longer waits are delayed again in steps. */
 export const MAX_JOB_DELAY_SECONDS = 900;
 
-/** Tries to open a batch and join it before the job gives up and runs again. */
+/** Rounds in a row in which every add was refused before the job gives up and runs again. */
 const JOIN_ATTEMPTS = 20;
+
+/** How far past the generation it proposed a join looks for the generation of an open batch. */
+const GENERATION_LOOKAHEAD = 1_000;
 
 /** Members added at the same time. */
 const MEMBER_BATCH = 25;
@@ -171,7 +183,9 @@ export async function commitMerges(
       test: file.test,
       runId: input.artifact.runId,
     });
-    groups.set(key, [...(groups.get(key) ?? []), merge]);
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [merge]);
+    else group.push(merge);
   }
   for (const [mergeKey, group] of groups) await join(input, mergeKey, group);
 }
@@ -253,16 +267,28 @@ async function join(input: CommitInput, mergeKey: string, merges: MergeWrite[]):
   const { tenantId } = artifact;
   const [first] = merges as [MergeWrite];
   const policy = first.leg.mergePolicy;
+  const { maxDocuments, maxBytes } = mergeBatchCap(policy);
+  // The envelope step fails such a document first. Should one get here, no batch could ever hold
+  // it, and the loop below would open and close empty batches without end.
+  const tooLarge = merges.find((merge) => merge.size > maxBytes);
+  if (tooLarge !== undefined) {
+    throw new SpurError('FILE_TOO_LARGE', 'A document is larger than the merge batch cap', {
+      details: { documentId: tooLarge.documentId, size: tooLarge.size, maxBytes },
+    });
+  }
   const now = clock.now().getTime();
   const slot = policy.kind === 'window' ? Math.floor(now / 1000 / policy.windowSeconds) : 0;
   const flushAt =
     policy.kind === 'window'
       ? new Date(now + policy.windowSeconds * 1000).toISOString()
       : undefined;
+  // Input order: the place of each document, so refused ones go back where they were.
+  const order = new Map(merges.map((merge, i) => [merge.documentId, i]));
   let remaining = merges;
   let generation = 0;
-  for (let attempt = 0; remaining.length > 0; attempt++) {
-    if (attempt >= JOIN_ATTEMPTS) {
+  let stalled = 0;
+  while (remaining.length > 0) {
+    if (stalled >= JOIN_ATTEMPTS) {
       throw new SpurError('INTERNAL', 'No open merge batch could be joined', {
         details: { mergeKey, documents: remaining.length },
       });
@@ -280,35 +306,118 @@ async function join(input: CommitInput, mergeKey: string, merges: MergeWrite[]):
       generation += 1;
       continue;
     }
+    // The open batch may be a later generation than the one proposed.
+    generation = generationOf(mergeKey, slot, batch.batchId, generation) ?? generation;
     const file = await ensureFile(input, mergeKey, batch, first);
-    // Links first: a member always has one, so a re-run finds it (`mergedDocuments`). The file
-    // exists, so only links are written.
-    await tracking.writeChildGroups(
-      tenantId,
-      remaining.map((merge) => ({ parentId: merge.documentId, children: [file] })),
-    );
-    const refused: MergeWrite[] = [];
-    for (let start = 0; start < remaining.length; start += MEMBER_BATCH) {
-      await Promise.all(
-        remaining.slice(start, start + MEMBER_BATCH).map(async (merge) => {
-          try {
-            await tracking.addMergeMember(tenantId, {
-              mergeKey,
-              batchId: batch.batchId,
-              artifactId: merge.documentId,
-              ref: merge.ref,
-              size: merge.size,
-            });
-          } catch (error) {
-            // The batch moved to `flushing` (AC5), or the write met another on the batch item.
-            if (!isConflict(error)) throw error;
-            refused.push(merge);
-          }
-        }),
-      );
+
+    // The documents that fit the counts read (CR-040 section 1), in input order.
+    let count = batch.memberCount;
+    let bytes = batch.bytes;
+    let fits = 0;
+    for (const merge of remaining) {
+      if (count + 1 > maxDocuments || bytes + merge.size > maxBytes) break;
+      count += 1;
+      bytes += merge.size;
+      fits += 1;
     }
-    remaining = refused;
+    const taken = remaining.slice(0, fits);
+    const left = remaining.slice(fits);
+    const refused = taken.length === 0 ? [] : await addMembers(input, mergeKey, batch, file, taken);
+    if (refused.length === 0 && (left.length > 0 || count >= maxDocuments)) {
+      // Full: close it and flush it now. The documents left join the next generation.
+      await closeFull(input, mergeKey, batch, file);
+      generation += 1;
+    }
+    stalled = taken.length > 0 && refused.length === taken.length ? stalled + 1 : 0;
+    remaining = [...refused, ...left].sort(
+      (a, b) => (order.get(a.documentId) ?? 0) - (order.get(b.documentId) ?? 0),
+    );
   }
+}
+
+/** The generation of `batchId` in the slot, looked for from `from` on; undefined if not found. */
+function generationOf(
+  mergeKey: string,
+  slot: number,
+  batchId: string,
+  from: number,
+): number | undefined {
+  for (let g = from; g < from + GENERATION_LOOKAHEAD; g++) {
+    if (batchIdOf(mergeKey, slot, g) === batchId) return g;
+  }
+  return undefined;
+}
+
+/** Links the documents to the batch file, then adds them; returns those the batch refused. */
+async function addMembers(
+  { adapters: { tracking }, artifact: { tenantId } }: CommitInput,
+  mergeKey: string,
+  batch: MergeBatch,
+  { file }: BatchFile,
+  merges: readonly MergeWrite[],
+): Promise<MergeWrite[]> {
+  // Links first: a member always has one, so a re-run finds it (`mergedDocuments`). The file
+  // exists, so only links are written.
+  await tracking.writeChildGroups(
+    tenantId,
+    merges.map((merge) => ({ parentId: merge.documentId, children: [file] })),
+  );
+  const refused: MergeWrite[] = [];
+  for (let start = 0; start < merges.length; start += MEMBER_BATCH) {
+    await Promise.all(
+      merges.slice(start, start + MEMBER_BATCH).map(async (merge) => {
+        try {
+          await tracking.addMergeMember(tenantId, {
+            mergeKey,
+            batchId: batch.batchId,
+            artifactId: merge.documentId,
+            ref: merge.ref,
+            size: merge.size,
+          });
+        } catch (error) {
+          // The batch moved to `flushing` (AC5), or the write met another on the batch item.
+          if (!isConflict(error)) throw error;
+          refused.push(merge);
+        }
+      }),
+    );
+  }
+  return refused;
+}
+
+/**
+ * Closes a full batch and sends its flush job with no delay (CR-040 section 1). A batch someone else
+ * closed already is left to them: the join that closed it, or the flush that is running on it.
+ */
+async function closeFull(
+  input: CommitInput,
+  mergeKey: string,
+  batch: MergeBatch,
+  { file, runId }: BatchFile,
+): Promise<void> {
+  const { adapters, artifact, trace } = input;
+  const { tenantId } = artifact;
+  try {
+    await adapters.tracking.closeMergeBatch(tenantId, mergeKey, batch.batchId, 'flushing');
+  } catch (error) {
+    if (!isConflict(error)) throw error;
+    return;
+  }
+  const job = {
+    tenantId,
+    artifactId: file.id,
+    stage: 'translated' as const,
+    attempt: 0,
+    runId,
+    traceparent: trace.traceparent,
+  };
+  await sendJobs(adapters.queue, 'flush', [job]);
+}
+
+/** A batch's file, and the run its flush jobs carry. */
+interface BatchFile {
+  file: NewArtifact;
+  runId: string;
 }
 
 /**
@@ -322,7 +431,7 @@ async function ensureFile(
   mergeKey: string,
   batch: MergeBatch,
   first: MergeWrite,
-): Promise<NewArtifact> {
+): Promise<BatchFile> {
   const { adapters, artifact, trace } = input;
   const { tracking, clock, queue } = adapters;
   const { tenantId, runId } = artifact;
@@ -350,7 +459,7 @@ async function ensureFile(
     if (stored === null) throw new SpurError('INTERNAL', 'The merge batch file was not created');
   }
   const { items } = await tracking.listEvents(tenantId, id);
-  if (items.some((e) => e.code === MERGE_BATCH_EVENT_CODE)) return file;
+  if (items.some((e) => e.code === MERGE_BATCH_EVENT_CODE)) return { file, runId: stored.runId };
 
   const policy = leg.mergePolicy;
   if (policy.kind === 'window') {
@@ -391,7 +500,7 @@ async function ensureFile(
     data: { ...ref, ...(policy.kind === 'window' ? { windowSeconds: policy.windowSeconds } : {}) },
   };
   await tracking.appendEvents(tenantId, id, [event]);
-  return file;
+  return { file, runId: stored.runId };
 }
 
 export const isConflict = (error: unknown): boolean =>
