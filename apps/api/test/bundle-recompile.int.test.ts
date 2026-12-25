@@ -522,4 +522,35 @@ describe('WP-538 AC11 versions the target holds as published are never rewritten
       `Mapping ${CODE} version 1 differs from the published version in this tenant`,
     );
   });
+
+  it('Q-660 a target draft compiled by an older release is the same draft and is kept', async () => {
+    const target = await emptyTenant();
+    await importInto(target, tampered());
+    await withTenant(ctx.owner.db, target.id, (tx) =>
+      tx.execute(
+        sql`update mapping_version set compiled_js = compiled_js || '\n// older', sdk_version = '0.0.0-older' where status = 'draft'`,
+      ),
+    );
+    const before = await storedVersions(target.id, CODE);
+    expect(before[1]?.sdk_version).toBe('0.0.0-older');
+    const again = await preview(target, tampered());
+    expect(again.body.errors).toBeUndefined();
+    expect(again.body.data?.previewConfigImport.changes).toEqual([]);
+    const result = await apply(
+      target,
+      again.key,
+      again.body.data?.previewConfigImport.diffHash ?? '',
+    );
+    expect(result.errors).toEqual([]);
+    expect(await storedVersions(target.id, CODE)).toEqual(before);
+    // A draft with another source is still refused.
+    const other = rebuilt(tampered(), ([m]) => {
+      const source = `${DRAFT_SOURCE}// other\n`;
+      const draft = (m as BundleMapping).draft as Version;
+      (m as BundleMapping).draft = { ...draft, source, sourceHash: sourceHash(source) };
+    });
+    const refused = await preview(target, other);
+    expect(codes(refused.body)).toEqual(['BAD_USER_INPUT']);
+    expect(refused.body.errors?.[0]?.message).toContain('differs from the bundle');
+  });
 });

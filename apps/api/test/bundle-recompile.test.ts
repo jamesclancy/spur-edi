@@ -9,6 +9,7 @@ import {
   BUNDLE_MAX_SOURCE_BYTES,
   mappingAuditImage,
   recompileBundleMappings,
+  sameAuthoredVersion,
   withStoredVersions,
 } from '../src/sources/bundle-recompile.ts';
 import { databaseMappingsSource, MAPPING_ENTRY_PATH } from '../src/sources/mappings.ts';
@@ -196,13 +197,14 @@ describe('WP-538 bundle recompile', () => {
     expect(most).toBe(1);
   });
 
-  it('Q-657 AC9 REQ-SEC-007 more than 2,000 compiles is refused before the first compile', async () => {
+  it('Q-657 AC9 REQ-SEC-007 more than 1,000 compiles is refused before the first compile', async () => {
+    expect(BUNDLE_MAX_COMPILES).toBe(1_000);
     const compile = vi.fn();
     const versions = Array.from({ length: BUNDLE_MAX_COMPILES }, (_, i) => version(i + 1, SOURCE));
     const over = bundleOf(mapping('M1', versions, version(BUNDLE_MAX_COMPILES + 1, SOURCE)));
     expect(await refusal(recompileBundleMappings(over, compile))).toEqual({
       code: 'CONFIG_INVALID',
-      message: `The bundle holds 2001 mapping versions and drafts; the limit is ${BUNDLE_MAX_COMPILES}`,
+      message: 'The bundle holds 1001 mapping versions and drafts; the limit is 1000',
     });
     expect(compile).not.toHaveBeenCalled();
   });
@@ -302,5 +304,26 @@ describe('WP-538 bundle recompile', () => {
     expect(JSON.stringify(audited)).not.toContain('defineMapping');
     expect(mappingAuditImage(null)).toBeNull();
     expect(mappingAuditImage({ code: 'P' })).toEqual({ code: 'P' });
+  });
+
+  it('Q-657 AC9 exactly 1,000 compiles is within the limit', async () => {
+    const compile = vi.fn(async (source: string) =>
+      runtime.compileMapping({ entry: { path: MAPPING_ENTRY_PATH, source } }),
+    );
+    const versions = Array.from({ length: BUNDLE_MAX_COMPILES - 1 }, (_, i) =>
+      version(i + 1, 'export default 1;'),
+    );
+    const at = bundleOf(mapping('M1', versions, version(BUNDLE_MAX_COMPILES, 'export default 1;')));
+    await recompileBundleMappings(at, compile);
+    expect(compile).toHaveBeenCalledTimes(BUNDLE_MAX_COMPILES);
+  });
+
+  it('Q-660 a version whose notes differ from the target one is not the same version', () => {
+    const stored = version(1, SOURCE, { compiledJs: 'old compiler', notes: 'first' });
+    const target = bundleOf(mapping('M1', [stored]));
+    const incoming = bundleOf(mapping('M1', [version(1, SOURCE, { notes: 'other' })]));
+    expect(withStoredVersions(incoming, target)).toBe(incoming);
+    expect(sameAuthoredVersion(stored, version(1, SOURCE, { notes: 'first' }))).toBe(true);
+    expect(sameAuthoredVersion(stored, version(1, SOURCE, { notes: 'other' }))).toBe(false);
   });
 });

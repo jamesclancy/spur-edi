@@ -9,7 +9,7 @@ import { compileMappingSource } from './mappings.ts';
 // (REQ-SCR-001, REQ-SEC-003; closes Q-217 point 8).
 
 /** Most mapping versions and drafts one bundle may cause to be compiled (Q-657). */
-export const BUNDLE_MAX_COMPILES = 2_000;
+export const BUNDLE_MAX_COMPILES = 1_000;
 /** Most bytes of mapping source, UTF-8, one bundle may cause to be compiled (Q-657). */
 export const BUNDLE_MAX_SOURCE_BYTES = 64 * 1024 * 1024;
 
@@ -115,6 +115,14 @@ const COMPILED_FIELDS = ['compiledJs', 'sourceMap', 'sdkVersion'] as const;
 
 const authored = (v: BundleMappingVersion) =>
   JSON.stringify([v.version, v.source, v.sourceHash, v.notes]);
+
+/**
+ * Whether two mapping versions are the same version: equal number, source, source hash and notes.
+ * Only the compiled fields, which another compiler release fills differently, may differ (Q-660).
+ */
+// SPEC-Q-660
+export const sameAuthoredVersion = (a: BundleMappingVersion, b: BundleMappingVersion): boolean =>
+  authored(a) === authored(b);
 
 /**
  * Returns `bundle` with each mapping version the target already holds with the same source and
