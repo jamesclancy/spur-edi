@@ -308,6 +308,41 @@ describe('WP-324 a tenant grammar shadows a shared one of the same name and vers
     expect(zhd(plain.at('x12', 'TENANT_850', 1))).toEqual(['ZHD01', 'ZHD02', 'ZHD03']);
   });
 
+  it('WP-324 REQ-GRM-002 a stored tenant grammar that extends its own name and version fails cleanly', () => {
+    const self: GrammarDocument = { ...TENANT_850, extends: 'x12/DEMO_850@1' };
+    const loop = lookup([grammarRow(DEMO_850), grammarRow(self, TENANT)]);
+    const invalid = expect.objectContaining({ code: 'GRAMMAR_INVALID' });
+    expect(() => loop.at('x12', 'DEMO_850', 1)).toThrow(invalid);
+    expect(() => loop.find('x12', 'DEMO_850')).toThrow(invalid);
+    const overlay = (messageType: string, base: string): GrammarDocument => ({
+      grammar: 1,
+      editype: 'x12',
+      messageType,
+      version: 1,
+      extends: `x12/${base}@1`,
+      records: {},
+    });
+    const cycle = lookup([grammarRow(overlay('A', 'B'), TENANT), grammarRow(overlay('B', 'A'))]);
+    expect(() => cycle.at('x12', 'A', 1)).toThrow(invalid);
+    expect(() => cycle.at('x12', 'B', 1)).toThrow(invalid);
+  });
+
+  it('WP-324 Q-282 a document whose tenant grammar extends itself ends GRAMMAR_INVALID, not a hang', async () => {
+    const self: GrammarDocument = { ...ORDERS, extends: 'edifact/ORDERS_D96A@1' };
+    const grammars = [...ALL_GRAMMARS.map((g) => grammarRow(g)), grammarRow(self, TENANT)];
+    const { file } = await parseFile(
+      await parseWorld({ grammars }),
+      interchange([ordersMessage('1')]),
+    );
+    expect(file).toMatchObject({
+      status: 'error',
+      error: {
+        code: 'GRAMMAR_INVALID',
+        message: 'Grammar overlay cycle through edifact/ORDERS_D96A@1',
+      },
+    });
+  });
+
   it('REQ-GRM-002 AC5 parse uses the tenant grammar', async () => {
     const strict = structuredClone(ORDERS);
     const fields = strict.records?.BGM?.fields ?? [];
