@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Editype } from '@spur/domain';
+import { type Editype, readBundleArchive } from '@spur/domain';
 import {
   type EffectiveGrammar,
   GrammarCache,
@@ -15,7 +15,6 @@ import {
   loadGrammar,
   parseGrammar,
 } from '@spur/grammar';
-import { readBundleArchive } from '@spur/graphql';
 import { z } from 'zod';
 
 export type GrammarLookup =

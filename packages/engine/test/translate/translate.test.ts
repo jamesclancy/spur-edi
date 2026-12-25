@@ -210,7 +210,8 @@ describe('outputs', () => {
     expect(keys.size).toBe(1);
     const index = readCdxIndex(await object(world, [...keys][0]));
     expect(index.filter((r) => r.kind === 'tree')).toHaveLength(500);
-    expect(index.filter((r) => r.kind === 'output')).toHaveLength(500);
+    // Each tree and output is followed by the `output` record that names its grammar (WP-324).
+    expect(index.filter((r) => r.kind === 'output')).toHaveLength(1500);
   });
 
   it('section 8 a passthrough route is not translated', async () => {
@@ -592,7 +593,11 @@ describe('side effects', () => {
       expect(outputs.map((o) => o.length)).toEqual([1, 0, 1]);
       expect(await numbersOf(world, outputs)).toEqual(['1', '2']);
       const index = readCdxIndex(await object(world, documents[0]?.tree?.key));
-      expect(index.map((r) => r.kind)).toEqual(['tree', 'output', 'tree', 'tree', 'output']);
+      // Each tree and output is followed by the `output` record that names its grammar (WP-324).
+      const named = (kind: string) => [kind, 'output'];
+      expect(index.map((r) => r.kind)).toEqual(
+        [named('tree'), named('output'), named('tree'), named('tree'), named('output')].flat(),
+      );
       const { tracking } = world.adapters;
       expect(await allocated(world, documents[1]?.id)).toEqual([]);
       expect(await tracking.getCounter(TENANT, 'invoice')).toBe(2n);
@@ -667,8 +672,10 @@ describe('sessions and store reads', () => {
     const { runtime, sessions } = stubRuntime(() => ({ outputs: [jsonOrder('1')] }));
     // The writer refuses the output, which fails the whole job.
     const append = vi.spyOn(CdxWriter.prototype, 'append');
+    // The first document's tree and the record that names its grammar.
     append
       .mockImplementationOnce(() => 0)
+      .mockImplementationOnce(() => 1)
       .mockImplementationOnce(() => {
         throw new Error('full');
       });

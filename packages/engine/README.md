@@ -497,6 +497,11 @@ index. Integers are big-endian.
 An object has at most 500 `tree` records and 16,000,000 bytes, index included. `output` records count
 only towards the bytes (Q-265). The writer refuses more with `FILE_TOO_LARGE`.
 
+Each stored tree of a document (a `tree` record, or a translate output's `output` record) is followed
+by an `output` record of the same artifact, `{ "grammar": { "messageType", "version" } }`: the grammar
+the tree was checked with. A retry writes the document with that grammar again (SPEC-Q-540, WP-324).
+An object written before WP-324 has no such record; a retry then looks the grammar up as before.
+
 ## Logs and metrics
 
 `ctx.log` adds `tenantId`, `runId`, `artifactId`, `stage` and `traceId` to every line. Never pass it

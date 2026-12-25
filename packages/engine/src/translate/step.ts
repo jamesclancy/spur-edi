@@ -26,6 +26,7 @@ import type {
   RecordRef,
   StepOutcome,
 } from '../parse/stage.ts';
+import { appendGrammar } from '../parse/stage.ts';
 import { ChainEffects, type ChainStep, chainDetails } from './chain.ts';
 import { JobReads } from './reads.ts';
 import { type SnapshotIndex, SnapshotIndexes } from './snapshot.ts';
@@ -297,10 +298,13 @@ class TranslateStep implements DocumentStep {
       });
     }
     // An output that does not fit the object fails the file: later trees would not fit either.
-    const stored = outputs.map(({ artifact: output, tree }) => ({
-      output,
-      record: this.#context.cdx.append('output', output.id, tree),
-    }));
+    const { cdx } = this.#context;
+    const stored = outputs.map(({ artifact: output, tree, grammar }) => {
+      const record = cdx.append('output', output.id, tree);
+      // SPEC-Q-540: a retry from `translated` writes the output with this grammar again.
+      appendGrammar(cdx, output.id, grammar);
+      return { output, record };
+    });
     outbound.push(...outputs);
     const sideEffects = effects.all;
     this.#reads.add(sideEffects);

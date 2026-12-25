@@ -2,7 +2,7 @@ import { access, mkdir, readdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TestClock } from '@spur/adapters-local';
 import { MemoryS3Server } from '@spur/channels/testing';
-import { buildBundleArchive } from '@spur/graphql';
+import { buildBundleArchive } from '@spur/domain';
 import type { Artifact } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
 import { replaceTokens, TokenError } from '../src/bindings.ts';

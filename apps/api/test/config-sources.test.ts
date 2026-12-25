@@ -267,6 +267,47 @@ describe('WP-503 grammars source', () => {
     ).rejects.toThrow('down');
   });
 
+  it('WP-324 REQ-GRM-002 a draft cannot extend a grammar of its own name and version', async () => {
+    const { source, record, rows } = grammarsSetup();
+    const draft = await source.saveDraft(
+      { editype: 'json', messageType: 'acme_order_v1', extendsId: SHARED, body: overlay },
+      record,
+    );
+    if (!('ok' in draft)) throw new Error('not saved');
+    expect(draft.ok.version).toBe(2);
+    // A newer shared pack adds version 2 while the draft is open.
+    const pack2 = '01940000-0000-7000-8000-00000000a003';
+    const shared = rows.find((r) => r.id === SHARED) as GrammarRow;
+    rows.push({ ...shared, id: pack2, version: 2, body: { ...jsonPack, version: 2 } });
+    const input = {
+      id: draft.ok.id,
+      editype: 'json' as const,
+      messageType: 'acme_order_v1',
+      body: overlay,
+    };
+    expect(await source.saveDraft({ ...input, extendsId: pack2 }, record)).toMatchObject({
+      errors: [
+        {
+          field: ['input', 'extendsId'],
+          code: 'CONFIG_INVALID',
+          message: 'A grammar cannot extend a grammar of its own name and version',
+        },
+      ],
+    });
+    // Saved before this check: publish refuses it and publishes nothing.
+    Object.assign(rows.find((r) => r.id === draft.ok.id) as GrammarRow, { extendsId: pack2 });
+    expect(await source.publish(draft.ok.id, record)).toMatchObject({
+      errors: [
+        {
+          field: ['id'],
+          code: 'CONFIG_INVALID',
+          message: 'A grammar cannot extend a grammar of its own name and version',
+        },
+      ],
+    });
+    expect(rows.find((r) => r.id === draft.ok.id)?.status).toBe('draft');
+  });
+
   it('AC3 publish: next version, compile before commit, snapshot after; refusals publish nothing', async () => {
     const { source, record, calls, audits, rows } = grammarsSetup();
     expect(await source.publish('missing', record)).toBeNull();

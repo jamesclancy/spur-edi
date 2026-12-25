@@ -27,6 +27,7 @@ import type {
   Secrets,
   SendReceipt,
 } from '../types.ts';
+import { drain, readCapped } from './body.ts';
 import {
   HTTP_OUT_TYPE,
   type HttpOutAuth,
@@ -37,11 +38,14 @@ import {
   isSuccess,
   REQUIRED_SECRETS,
 } from './settings.ts';
+import { TokenCache } from './token-cache.ts';
 
 /** A cached token is renewed this long before it expires. */
 export const TOKEN_EXPIRY_MARGIN_SECONDS = 60;
 /** Largest response body read for `storeResponse`; the 50 MB file cap of section 4. */
 export const MAX_RESPONSE_BYTES = 50 * 1024 * 1024;
+/** Largest token endpoint answer read; anything larger is not a token (R-12). */
+export const MAX_TOKEN_RESPONSE_BYTES = 64 * 1024;
 
 export interface HttpOutDeps {
   /** Time for the token cache (REQ-CON-006). */
@@ -73,16 +77,13 @@ const tokenResponseSchema = z.object({
   expires_in: z.coerce.number().nonnegative().optional(),
 });
 
-/** Node and undici error codes that are worth another attempt within one send. */
-const RETRYABLE_CODES = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'EPIPE',
-  'EAI_AGAIN',
-  'UND_ERR_SOCKET',
-  'UND_ERR_CONNECT_TIMEOUT',
-  'UND_ERR_CLOSED',
-]);
+/**
+ * Node and undici error codes that prove the request never reached the remote, so another
+ * attempt within one send cannot deliver the file twice (R-12, REQ-ENG-006). A reset, broken
+ * pipe or closed socket can come after the remote read the request: it ends the send, and the
+ * deliver job's backoff decides (REQ-ENG-050..055).
+ */
+const RETRYABLE_CODES = new Set(['ECONNREFUSED', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
 const TIMEOUT_CODES = new Set([
   'UND_ERR_HEADERS_TIMEOUT',
   'UND_ERR_BODY_TIMEOUT',
@@ -122,26 +123,6 @@ function refusal(status: number, headers: Record<string, unknown>, bytes: number
   return new SpurError('CHANNEL_REJECTED', 'The remote refused the file', {
     details: { status, contentType, responseBytes: bytes },
   });
-}
-
-async function readCapped(body: Dispatcher.ResponseData['body'], max: number): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of body) {
-    size += (chunk as Buffer).length;
-    if (size > max) {
-      body.destroy();
-      throw new SpurError('FILE_TOO_LARGE', 'The response body is larger than the size cap');
-    }
-    chunks.push(chunk as Buffer);
-  }
-  return Buffer.concat(chunks);
-}
-
-async function drain(body: Dispatcher.ResponseData['body']): Promise<number> {
-  let size = 0;
-  for await (const chunk of body) size += (chunk as Buffer).length;
-  return size;
 }
 
 function requireSecrets(auth: HttpOutAuth, secrets: Secrets): void {
@@ -198,7 +179,7 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
     }
   }
   /** Token cache by endpoint, client and scopes; values never leave this closure. */
-  const tokens = new Map<string, { token: string; expiresAt: number }>();
+  const tokens = new TokenCache(deps.clock);
 
   const cacheKey = (auth: Extract<HttpOutAuth, { kind: 'oauth2ClientCredentials' }>, s: Secrets) =>
     createHash('sha256')
@@ -260,9 +241,21 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
         details: { status: statusCode },
       });
     }
+    let raw: Buffer;
+    try {
+      raw = await readCapped(response.body, MAX_TOKEN_RESPONSE_BYTES);
+    } catch (error) {
+      if (isSpurError(error) && error.code === 'FILE_TOO_LARGE') {
+        // Not parsed: an answer this large is not a token (R-12).
+        throw new SpurError('CHANNEL_REJECTED', 'The token endpoint answer is too large', {
+          details: { maxBytes: MAX_TOKEN_RESPONSE_BYTES },
+        });
+      }
+      throw toChannelError(transportError(error));
+    }
     let parsed: z.infer<typeof tokenResponseSchema>;
     try {
-      parsed = tokenResponseSchema.parse(await response.body.json());
+      parsed = tokenResponseSchema.parse(JSON.parse(raw.toString('utf8')));
     } catch {
       throw new SpurError('CHANNEL_AUTH', 'The token endpoint returned no usable access token');
     }
@@ -297,9 +290,7 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
         return { header: `Bearer ${secrets.token}`, cached: false };
       case 'oauth2ClientCredentials': {
         const hit = tokens.get(cacheKey(auth, secrets));
-        if (hit !== undefined && hit.expiresAt > deps.clock.now().getTime()) {
-          return { header: `Bearer ${hit.token}`, cached: true };
-        }
+        if (hit !== undefined) return { header: `Bearer ${hit}`, cached: true };
         const token = await fetchToken(
           auth,
           secrets,

@@ -1,30 +1,24 @@
-import { createHash } from 'node:crypto';
 import type { Role } from '@spur/domain';
-import { unzipSync, zipSync } from 'fflate';
+import * as domain from '@spur/domain';
 import { describe, expect, it } from 'vitest';
 import {
-  BUNDLE_FILES,
-  BUNDLE_MAX_BYTES,
-  BUNDLE_MAX_UNZIPPED_BYTES,
   type BundleContent,
   buildBundleArchive,
   bundleKey,
-  canonicalJson,
   configDiff,
   diffHashOf,
-  readBundleArchive,
 } from '../src/bundles.ts';
+import * as graphql from '../src/index.ts';
 import { createMockWorld, FIXTURE_IDS as I } from '../src/mocks/fixtures.ts';
 import type { World } from '../src/records.ts';
 import { createStubContext, fixedClock, STUB_PRINCIPAL } from '../src/stub-context.ts';
 import { run } from './helpers.ts';
 
-// WP-522 bundle serialization and the bundle resolvers over the mock sources; the Postgres
+// WP-522 bundle import diff and the bundle resolvers over the mock sources; the Postgres
 // source is covered by apps/api/test/bundles.int.test.ts.
 
 const [acme, globex] = I.tenant as unknown as [string, string];
 const BUNDLE_A = '01940000-0000-7000-8000-00000000b001';
-const BUNDLE_B = '01940000-0000-7000-8000-00000000b002';
 const FIXED = '2026-12-22T10:00:00.000Z';
 
 const content = (): BundleContent => ({
@@ -49,49 +43,30 @@ const meta = (bundleId: string, exportedAt: string) => ({
   scope: 'all' as const,
 });
 
-describe('WP-522 bundle serialization', () => {
-  it('REQ-SEC-003 canonicalJson sorts object keys at every level and keeps array order', () => {
-    expect(canonicalJson({ b: [{ d: 1, c: 2 }], a: null, u: undefined })).toBe(
-      '{\n  "a": null,\n  "b": [\n    {\n      "c": 2,\n      "d": 1\n    }\n  ]\n}\n',
-    );
-    expect(canonicalJson({ x: 1, y: 2 })).toBe(canonicalJson({ y: 2, x: 1 }));
-  });
-
-  it('AC1 two archives of the same content differ only in the manifest id and time', () => {
-    const a = buildBundleArchive(content(), meta(BUNDLE_A, '2026-12-22T10:00:00.000Z'));
-    const b = buildBundleArchive(content(), meta(BUNDLE_B, '2026-12-22T11:00:00.000Z'));
-    const fa = unzipSync(a.bytes);
-    const fb = unzipSync(b.bytes);
-    expect(Object.keys(fa)).toEqual([...Object.values(BUNDLE_FILES), 'manifest.json']);
-    for (const name of Object.values(BUNDLE_FILES)) expect(fa[name]).toEqual(fb[name]);
-    const { bundleId: _a, exportedAt: _ta, ...restA } = a.manifest;
-    const { bundleId: _b, exportedAt: _tb, ...restB } = b.manifest;
-    expect(restA).toEqual(restB);
-    // Same meta, same bytes: the zip carries no clock-dependent field.
-    const again = buildBundleArchive(content(), meta(BUNDLE_A, '2026-12-22T10:00:00.000Z'));
-    expect(Buffer.from(again.bytes).equals(Buffer.from(a.bytes))).toBe(true);
-  });
-
-  it('Q-076 the manifest has format version, counts and the SHA-256 of each file', () => {
-    const { bytes, manifest } = buildBundleArchive(content(), meta(BUNDLE_A, FIXED));
-    const files = unzipSync(bytes);
-    expect(manifest).toMatchObject({
-      formatVersion: 1,
-      sourceTenant: 'acme',
-      scope: 'all',
-      counts: { partners: 2, channels: 1, routes: 0 },
-    });
-    const partners = files['partners.json'] as Uint8Array;
-    expect(manifest.files['partners.json']).toBe(
-      createHash('sha256').update(partners).digest('hex'),
-    );
-    expect(JSON.parse(Buffer.from(files['manifest.json'] as Uint8Array).toString())).toEqual(
-      manifest,
-    );
-  });
-
+describe('WP-522 bundle storage and the WP-536 re-exports', () => {
   it('REQ-BLOB-001 bundles live under t/<tenantId>/bundles/<bundleId>.zip', () => {
     expect(bundleKey(acme, BUNDLE_A)).toBe(`t/${acme}/bundles/${BUNDLE_A}.zip`);
+  });
+
+  // The archive format moved to @spur/domain (SPEC-Q-571); its tests are in
+  // packages/domain/test/bundle-archive.test.ts. This package re-exports it for one release.
+  it('REQ-API-009 WP-536 the archive names re-exported here are the @spur/domain ones', () => {
+    expect(graphql.buildBundleArchive).toBe(domain.buildBundleArchive);
+    expect(graphql.readBundleArchive).toBe(domain.readBundleArchive);
+    expect(graphql.canonicalJson).toBe(domain.canonicalJson);
+    expect(graphql.BUNDLE_FILES).toBe(domain.BUNDLE_FILES);
+    expect(graphql.BUNDLE_FORMAT_VERSION).toBe(domain.BUNDLE_FORMAT_VERSION);
+    expect(graphql.BUNDLE_MAX_BYTES).toBe(domain.BUNDLE_MAX_BYTES);
+    expect(graphql.BUNDLE_MAX_UNZIPPED_BYTES).toBe(domain.BUNDLE_MAX_UNZIPPED_BYTES);
+  });
+
+  it('REQ-API-009 WP-536 an archive built here reads back with @spur/domain', () => {
+    const { bytes, manifest } = buildBundleArchive(content(), meta(BUNDLE_A, FIXED));
+    expect(domain.readBundleArchive(bytes)).toEqual({
+      ok: true,
+      manifest,
+      content: JSON.parse(JSON.stringify(content())),
+    });
   });
 });
 
@@ -186,54 +161,6 @@ const empty = (): BundleContent => ({
   grammars: [],
   mappings: [],
   codeLists: [],
-});
-
-/** An archive whose files are replaced after the manifest was built. */
-function tampered(change: (files: Record<string, Uint8Array>) => void): Uint8Array {
-  const files = unzipSync(buildBundleArchive(content(), meta(BUNDLE_A, FIXED)).bytes);
-  change(files);
-  return zipSync(files);
-}
-const utf8 = (value: unknown) => new Uint8Array(Buffer.from(JSON.stringify(value)));
-
-describe('WP-522 reading an uploaded bundle', () => {
-  it('Q-076 readBundleArchive reads an exported archive back', () => {
-    const { bytes, manifest } = buildBundleArchive(content(), meta(BUNDLE_A, FIXED));
-    const read = readBundleArchive(bytes);
-    expect(read).toEqual({ ok: true, manifest, content: JSON.parse(JSON.stringify(content())) });
-  });
-
-  it.each([
-    ['bytes that are not a zip', () => new Uint8Array([1, 2, 3]), 'not a zip archive'],
-    [
-      'a file changed after export',
-      () => tampered((f) => (f['partners.json'] = utf8([{ code: 'EVIL' }]))),
-      'partners.json does not match its manifest checksum',
-    ],
-    [
-      'another format version',
-      () =>
-        tampered((f) => {
-          const m = JSON.parse(Buffer.from(f['manifest.json'] as Uint8Array).toString());
-          f['manifest.json'] = utf8({ ...m, formatVersion: 2 });
-        }),
-      'Unsupported bundle format version; expected 1',
-    ],
-    [
-      'a file outside the format',
-      () => tampered((f) => (f['secrets.json'] = utf8({}))),
-      'holds files that are not part of the format',
-    ],
-    [
-      'a missing entity file',
-      () => tampered((f) => delete f['routes.json']),
-      'The bundle has no routes.json',
-    ],
-  ])('Q-076 readBundleArchive refuses %s', (_, bytes, message) => {
-    const read = readBundleArchive(bytes());
-    expect(read.ok).toBe(false);
-    expect(read.ok ? '' : read.message).toContain(message);
-  });
 });
 
 describe('WP-522 canonical import diff', () => {
@@ -360,59 +287,6 @@ describe('WP-522 import resolvers', () => {
   });
 });
 
-/** Sets the declared uncompressed size of one zip entry, in its local and central headers. */
-function declareSize(zip: Uint8Array, name: string, size: number): Uint8Array {
-  const out = new Uint8Array(zip);
-  const view = new DataView(out.buffer);
-  const nameBytes = Buffer.from(name);
-  for (let i = 0; i + 46 < out.length; i++) {
-    const sig = view.getUint32(i, true);
-    const local = sig === 0x04034b50;
-    const central = sig === 0x02014b50;
-    if (!local && !central) continue;
-    const nameAt = i + (local ? 30 : 46);
-    const length = view.getUint16(i + (local ? 26 : 28), true);
-    if (
-      length === nameBytes.length &&
-      nameBytes.equals(Buffer.from(out.subarray(nameAt, nameAt + length)))
-    ) {
-      view.setUint32(i + (local ? 22 : 24), size, true);
-    }
-  }
-  return out;
-}
-
-describe('WP-522 REQ-SEC-003 upload limits and integrity', () => {
-  it('SPEC-Q-217 a staged bundle over 64 MiB is refused before it is unpacked', () => {
-    const read = readBundleArchive(new Uint8Array(BUNDLE_MAX_BYTES + 1));
-    expect(read).toEqual({ ok: false, message: 'The bundle is too large' });
-  });
-
-  it('SPEC-Q-217 entries declaring more than 256 MiB in total are refused without inflating', () => {
-    const bytes = buildBundleArchive(content(), meta(BUNDLE_A, FIXED)).bytes;
-    const huge = declareSize(bytes, 'partners.json', BUNDLE_MAX_UNZIPPED_BYTES + 1);
-    expect(readBundleArchive(huge)).toEqual({ ok: false, message: 'The bundle is too large' });
-  });
-
-  it('REQ-SEC-003 an entry that understates its size fails its checksum', () => {
-    const bytes = buildBundleArchive(content(), meta(BUNDLE_A, FIXED)).bytes;
-    const read = readBundleArchive(declareSize(bytes, 'partners.json', 10));
-    expect(read).toEqual({
-      ok: false,
-      message: 'partners.json does not match its manifest checksum',
-    });
-  });
-
-  it('SPEC-Q-217 a file that repeats an entity code is refused', () => {
-    const repeated = { ...content(), partners: [{ code: 'BIGBOX' }, { code: 'BIGBOX' }] };
-    const bytes = buildBundleArchive(repeated, meta(BUNDLE_A, FIXED)).bytes;
-    expect(readBundleArchive(bytes)).toEqual({
-      ok: false,
-      message: 'partners.json repeats an entity code',
-    });
-  });
-});
-
 describe('WP-522c Q-380 acknowledgement legs the bundle drops, and manifest warnings', () => {
   const leg = (route: string, seq: number) => ({
     acknowledgement: { kind: 'x12-997', when: 'always', outboundLeg: { route, seq } },
@@ -497,40 +371,4 @@ describe('WP-522c Q-380 acknowledgement legs the bundle drops, and manifest warn
     const withP = configDiff(bundleOfR(1, 2), target(), 'selected');
     expect(diffHashOf(withP)).not.toBe(diffHashOf(routeOnly));
   });
-
-  it('Q-380 AC6 dangling legs are written sorted into the manifest, and only when there are some', () => {
-    const { bytes, manifest } = buildBundleArchive(content(), meta(BUNDLE_A, FIXED), {
-      danglingAckLegs: ['Q', 'BIGBOX', 'Q'],
-    });
-    expect(manifest.warnings).toEqual({ danglingAckLegs: ['BIGBOX', 'Q'] });
-    const written = JSON.parse(
-      Buffer.from(unzipSync(bytes)['manifest.json'] as Uint8Array).toString(),
-    );
-    expect(written.warnings).toEqual({ danglingAckLegs: ['BIGBOX', 'Q'] });
-    for (const warnings of [undefined, {}, { danglingAckLegs: [] }]) {
-      const built = buildBundleArchive(content(), meta(BUNDLE_A, FIXED), warnings);
-      expect('warnings' in built.manifest).toBe(false);
-      expect(text(unzipSync(built.bytes)['manifest.json'])).not.toContain('warnings');
-      expect(
-        Buffer.from(built.bytes).equals(
-          Buffer.from(buildBundleArchive(content(), meta(BUNDLE_A, FIXED)).bytes),
-        ),
-      ).toBe(true);
-    }
-  });
-
-  it('Q-380 AC7 a manifest with or without warnings reads back, format version 1', () => {
-    const old = readBundleArchive(buildBundleArchive(content(), meta(BUNDLE_A, FIXED)).bytes);
-    expect(old.ok && old.manifest.warnings).toBeUndefined();
-    expect(old.ok && old.manifest.formatVersion).toBe(1);
-    const warned = readBundleArchive(
-      buildBundleArchive(content(), meta(BUNDLE_A, FIXED), { danglingAckLegs: ['Q'] }).bytes,
-    );
-    expect(warned.ok && warned.manifest).toMatchObject({
-      formatVersion: 1,
-      warnings: { danglingAckLegs: ['Q'] },
-    });
-  });
 });
-
-const text = (bytes: Uint8Array | undefined) => Buffer.from(bytes ?? []).toString('utf8');
