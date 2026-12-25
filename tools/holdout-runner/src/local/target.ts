@@ -145,6 +145,8 @@ export interface ScenarioTenant {
   key: string;
   /** API keys by role; `admin` is `key`. Without them operator actions fail (tests only). */
   keys?: Partial<Record<Role, string>>;
+  /** The tenant's slug, for console paths (WP-314m). */
+  slug?: string;
 }
 
 /** The seeded users the runner acts as, by the role their membership of each tenant gets. */
@@ -195,11 +197,12 @@ export async function createScenarioTenant(
   const keyId = randomUUID();
   const key = generateApiKeyFor(keyId);
   const admin = SEED_IDS.users.admin;
+  const slug = `holdout-${tenantId.slice(0, 8)}`;
   let roleKeys: Record<keyof typeof ROLE_USERS, string> | undefined;
   await withTenant(db, tenantId, async (tx) => {
     await insertValidated(tx, tenant, {
       id: tenantId,
-      slug: `holdout-${tenantId.slice(0, 8)}`,
+      slug,
       name: `Holdout ${name}`.slice(0, 120),
       // WP-314g, CR-037 decision point 6: `tenant.settings`, checked with its schema at load and
       // again by insertValidated.
@@ -218,7 +221,7 @@ export async function createScenarioTenant(
     // WP-314l: a member and a key per role, for `action` steps (CR-037 section 9).
     roleKeys = await addRoleMembers(tx, tenantId);
   });
-  return { tenantId, key, keys: { admin: key, ...roleKeys } };
+  return { tenantId, key, keys: { admin: key, ...roleKeys }, slug };
 }
 
 /** A stack every scenario shares: one API, a worker per tenant, nothing to delete (tests). */
@@ -567,6 +570,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     return {
       tenantId,
       apiBase: stack.apiBase,
+      ...(created.slug === undefined ? {} : { tenantSlug: created.slug }),
       async graphql(role, query, variables) {
         const key = role === 'admin' ? created.key : created.keys?.[role];
         if (key === undefined) throw new SetupError(`the scenario tenant has no ${role} key`);
