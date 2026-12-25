@@ -32,6 +32,9 @@ const envSchema = z
       ...env,
       redirectUrl: env.OIDC_REDIRECT_URL ?? new URL('/auth/callback', app).href,
       sessionSecret: env.SESSION_SECRET ?? DEV_SESSION_SECRET,
+      /** The only Origin the same-origin GraphQL route accepts (R-06). */
+      appOrigin: app.origin,
+      /** Off for a localhost origin: drives the cookie `Secure` flag and HSTS (REQ-SEC-004). */
       secureCookies: !['localhost', '127.0.0.1', '[::1]'].includes(app.hostname),
     };
   });

@@ -1,4 +1,5 @@
 import { sealData, unsealData } from 'iron-session';
+import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server';
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionData } from '../src/server/session';
@@ -78,7 +79,15 @@ describe('REQ-WEB-002 proxy.ts route protection', () => {
     expect(res.cookies.get(SESSION_COOKIE)?.value).toBe('');
   });
 
-  it('REQ-WEB-002 login, callback and static assets are public', () => {
-    expect(config.matcher).toEqual(['/', '/t/:path*', '/api/graphql']);
+  it('REQ-WEB-002 login, callback and static assets are public', async () => {
+    // The proxy runs on public paths too, for the security headers (R-06), but lets them through.
+    for (const path of ['/auth/login?returnTo=%2F', '/auth/callback?code=c', '/auth/logout']) {
+      const res = await proxy(await request(path));
+      expect(res.headers.get('x-middleware-next'), path).toBe('1');
+      expect(res.headers.get('set-cookie'), path).toBeNull();
+    }
+    expect(
+      unstable_doesMiddlewareMatch({ config, url: 'http://localhost:3000/_next/static/a.js' }),
+    ).toBe(false);
   });
 });

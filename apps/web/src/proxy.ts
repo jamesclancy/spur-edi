@@ -3,14 +3,38 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { systemClock } from './server/clock';
 import { webEnv } from './server/env';
 import { refreshTokens } from './server/oidc';
+import { contentSecurityPolicy, newNonce, securityHeaders } from './server/security-headers';
 import { ensureFresh, isSignedIn, type SessionData, sessionOptions } from './server/session';
+
+/** Paths that need a session; login, callback and logout stay public. */
+const PROTECTED = /^\/(?:$|t(?:\/|$)|api\/graphql$)/;
+
+/**
+ * Every console response gets the browser security headers (R-06). The CSP's script nonce is
+ * also set on the request, where Next.js reads it to sign its own inline scripts and the root
+ * layout reads `x-nonce` for the theme script.
+ */
+export async function proxy(request: NextRequest): Promise<NextResponse> {
+  const env = webEnv();
+  const nonce = newNonce();
+  const csp = contentSecurityPolicy(nonce, env.NODE_ENV === 'development');
+  request.headers.set('content-security-policy', csp);
+  request.headers.set('x-nonce', nonce);
+  const response = PROTECTED.test(request.nextUrl.pathname)
+    ? await protect(request)
+    : NextResponse.next({ request: { headers: request.headers } });
+  for (const [name, value] of securityHeaders(csp, { secure: env.secureCookies })) {
+    response.headers.set(name, value);
+  }
+  return response;
+}
 
 /**
  * Route protection (REQ-WEB-002). Unauthenticated requests go to sign-in with a return URL.
  * A token near expiry is refreshed here, the only place before rendering that may set cookies,
  * and the new cookie is passed on to the same request so server components use the new token.
  */
-export async function proxy(request: NextRequest): Promise<NextResponse> {
+async function protect(request: NextRequest): Promise<NextResponse> {
   const options = sessionOptions();
   const raw = request.cookies.get(options.cookieName)?.value;
   const data: SessionData = raw
@@ -22,7 +46,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     ? await ensureFresh(data, systemClock, webEnv().SPUR_TOKEN_REFRESH_SECONDS, refreshTokens)
     : null;
   if (fresh === null) return signIn(request, options.cookieName);
-  if (!fresh.refreshed) return NextResponse.next();
+  if (!fresh.refreshed) return NextResponse.next({ request: { headers: request.headers } });
   const sealed = await sealData(fresh.data, { password: options.password, ttl: options.ttl });
   request.cookies.set(options.cookieName, sealed);
   const response = NextResponse.next({ request: { headers: request.headers } });
@@ -44,5 +68,5 @@ function signIn(request: NextRequest, cookieName: string): NextResponse {
   return response;
 }
 
-// Public paths (auth routes, static assets) are outside the matcher.
-export const config = { matcher: ['/', '/t/:path*', '/api/graphql'] };
+// Every page and route handler, for the security headers; hashed static assets are left out.
+export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'] };
