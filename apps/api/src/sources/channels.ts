@@ -1,6 +1,8 @@
 import {
   type ChannelRegistry,
   createChannelStateStore,
+  DESTINATION_REFUSED_MESSAGE,
+  type DestinationPolicy,
   testChannel,
   validateFilenameTemplate,
   validateSecretInput,
@@ -28,12 +30,15 @@ import {
   refuseIf,
   tenantOf,
 } from './config-shared.ts';
+import { channelDestinationIssues } from './destinations.ts';
 
 export interface ChannelsDeps extends ConfigArea {
   channels: ChannelsRepository;
   registry: ChannelRegistry;
   secrets: SecretStore;
   egressAddresses: readonly string[];
+  /** The policy the registry was built with (REQ-SEC-012); off when absent. */
+  destinations?: DestinationPolicy;
   logger?: BaseLogger;
   /** The Q-049 channel health entries, source of `lastSuccessAt` (CR-033); null when absent. */
   tracking?: TrackingStore;
@@ -220,6 +225,26 @@ export function databaseChannelsSource(
       // The connection test runs outside the transaction: it can take seconds.
       const channel = await inTenant((tx) => read(tx, id));
       if (channel === null) return null;
+      // A refused literal address in stored settings (saved before the policy, or seeded) gets
+      // the connect-time answer, not the schema's CONFIG_INVALID, so every refused address
+      // answers alike (REQ-CH-005 as amended, Q-465). Nothing connects. Stored `http://` stays
+      // CONFIG_INVALID from the adapter, as Q-465 decided. // SPEC-Q-585
+      const refused = channelDestinationIssues(deps.destinations, channel.type, channel.settings);
+      if (refused.some((issue) => issue.kind === 'address')) {
+        deps.logger?.warn('channel.test', {
+          channelId: channel.id,
+          type: channel.type,
+          ok: false,
+          errorCode: 'CHANNEL_UNREACHABLE',
+          latencyMs: null,
+        });
+        return {
+          ok: false,
+          latencyMs: null,
+          errorCode: 'CHANNEL_UNREACHABLE',
+          message: DESTINATION_REFUSED_MESSAGE,
+        };
+      }
       return testChannel(toCompiled(channel), {
         registry,
         secrets: deps.secrets,

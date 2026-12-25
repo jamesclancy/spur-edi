@@ -1,5 +1,13 @@
+import { destinationPolicySchema } from '@spur/channels';
 import { SpurError } from '@spur/domain';
 import { z } from 'zod';
+
+/** A comma-separated list, trimmed, empty entries dropped. */
+const commaList = (v: string | undefined) =>
+  (v ?? '')
+    .split(',')
+    .map((a) => a.trim())
+    .filter((a) => a !== '');
 
 /** Environment of the API entry points, validated at the boundary (REQ-CON-003). */
 export const apiEnvSchema = z
@@ -31,6 +39,16 @@ export const apiEnvSchema = z
           .filter((a) => a !== ''),
       )
       .pipe(z.array(z.union([z.ipv4(), z.ipv6()]))),
+    /**
+     * Comma-separated CIDRs (IPv4 and IPv6) that channels may reach even though they are
+     * special-purpose, for partners on a private link: one list per environment, set by the
+     * operator (REQ-SEC-012, CR-038 open point 2). Used only where the policy is enforced (`aws`).
+     */
+    SPUR_CHANNEL_ALLOWED_NETWORKS: z
+      .string()
+      .optional()
+      .transform(commaList)
+      .pipe(destinationPolicySchema.shape.allowedNetworks),
     /** Cost limit per operation (REQ-API-007, Q-075 point 3). */
     SPUR_API_MAX_COST: z.coerce.number().int().positive().default(10_000),
     /**

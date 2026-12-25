@@ -149,7 +149,11 @@ describe('AC16 REQ-API-010 Q-052 POST /inbound/{tenant}/{channel} on the local s
       graphql: testServer().yoga,
       inbound: createInboundHandler({
         adapters,
-        channels: apiChannelRegistry({ clock: adapters.clock, localdir: false }),
+        channels: apiChannelRegistry({
+          clock: adapters.clock,
+          localdir: false,
+          destinations: { enforce: false, allowedNetworks: [] },
+        }),
         log: captureLogger(),
         metrics: () => {},
       }),
