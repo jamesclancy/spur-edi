@@ -188,6 +188,9 @@ export async function runScenario(
     let unmet: string[] = [];
     for (;;) {
       if (dropFailure !== undefined) return result([dropFailure]);
+      // Read before the observation starts: one that began while a drop was still running can
+      // miss what that drop caused (a second delivery), so it never decides the result.
+      const droppedBefore = dropped;
       let seen: Awaited<ReturnType<typeof evaluate>>;
       try {
         seen = await evaluate();
@@ -195,7 +198,7 @@ export async function runScenario(
         return result([`reading the stack failed: ${safe(error)}`]);
       }
       unmet = seen.unmet;
-      if (dropped && unmet.length === 0 && !busy(seen.artifacts)) {
+      if (droppedBefore && unmet.length === 0 && !busy(seen.artifacts)) {
         const final = finalOutboundSymptoms(m, seen.outbound, seen.matched.used);
         if (final.length > 0 || settleMs === 0) return result(final);
         // CR-037 section 3: wait, then every expectation must still hold.
