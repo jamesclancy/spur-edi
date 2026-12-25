@@ -3,7 +3,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OutboundChannelAdapter } from '@spur/channels';
-import type { Artifact, CompiledChannel, CompiledPartner, NewArtifact } from '@spur/ports';
+import type {
+  Artifact,
+  CompiledChannel,
+  CompiledMappingBundle,
+  CompiledPartner,
+  NewArtifact,
+} from '@spur/ports';
+import { compileMapping } from '@spur/script-runtime';
 import { onTestFinished } from 'vitest';
 import { z } from 'zod';
 import { createEngineHandlers, type EngineDeps } from '../../src/index.ts';
@@ -132,4 +139,41 @@ export function scripted(
   };
   world.deps.channels.registerOutbound(adapter);
   return seen;
+}
+
+/** A filename hook module whose `filename(file, ctx)` has this body. */
+export const hookSource = (body: string): string => `import { defineHook } from '@spur/mapping-sdk';
+export default defineHook({
+  kind: 'outboundFilename',
+  filename(file, ctx) {
+${body}
+  },
+});
+`;
+
+/** Compiles a hook with the WP-201 compiler into the snapshot bundle of mapping `code`. */
+export async function hookBundle(
+  code: string,
+  body: string,
+  version = 1,
+): Promise<CompiledMappingBundle> {
+  const compiled = await compileMapping({
+    entry: { path: 'mapping.ts', source: hookSource(body) },
+  });
+  if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+  const { compiledJs, sourceMap, sdkVersion, sourceHash } = compiled;
+  return {
+    mappingId: `${code}-id`,
+    mappingVersionId: `${code}-v${version}`,
+    code,
+    version,
+    fromEditype: 'x12',
+    fromMessageType: '850',
+    toEditype: 'x12',
+    toMessageType: '850',
+    compiledJs,
+    sourceMap,
+    sdkVersion,
+    sourceHash,
+  };
 }
