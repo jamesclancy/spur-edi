@@ -1,5 +1,5 @@
 import { SpurError } from '@spur/domain';
-import type { AdapterSet, Runtime } from '@spur/ports';
+import type { AdapterSet, Clock, Runtime } from '@spur/ports';
 import { createQuickJsRuntime } from '@spur/script-runtime';
 import { z } from 'zod';
 import { MemoryBlobStore } from './blob-memory.ts';
@@ -71,6 +71,12 @@ export interface CreateAdaptersOptions {
    * set's `search` and `clock` afterwards. `local` and `aws` throw whether or not it is set.
    */
   onTrackingChange?: (records: TrackingChangeRecord[]) => void;
+  /**
+   * The set's `Clock` (REQ-CON-006), which every adapter that reads the time uses. Default the
+   * system clock. Only in-process callers (tests, the holdout runner) set it; no environment
+   * variable does (CR-037 decision point 2).
+   */
+  clock?: Clock;
 }
 
 /**
@@ -92,7 +98,7 @@ export function createAdapters(
   }
   const config = parseAdapterEnv(env);
   const logger = options.logger ?? silentLogger;
-  const clock = new SystemClock();
+  const clock = options.clock ?? new SystemClock();
   const queue = new MemoryJobQueue({
     clock,
     logger,

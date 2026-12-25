@@ -6,6 +6,7 @@ import type { HousekeepingKind, HousekeepingResult } from '@spur/engine';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createHousekeeping,
+  createHousekeepingPasses,
   HOUSEKEEPING_SCHEDULES,
   housekeepingHandler,
   startHousekeepingSchedules,
@@ -248,5 +249,141 @@ describe('local schedules', () => {
     expect(calls).toBe(2);
     expect(lines.filter((l) => l.message === 'housekeeping.failed')).toHaveLength(2);
     await timers.stop();
+  });
+});
+
+/** A housekeeping job whose passes end only when released; counts passes running at once. */
+function gatedJob() {
+  const calls: HousekeepingKind[] = [];
+  const releases: (() => void)[] = [];
+  const active = new Map<HousekeepingKind, number>();
+  let maxActive = 0;
+  const run = async (kind: HousekeepingKind) => {
+    calls.push(kind);
+    const now = (active.get(kind) ?? 0) + 1;
+    active.set(kind, now);
+    maxActive = Math.max(maxActive, now);
+    await new Promise<void>((resolve) => releases.push(resolve));
+    active.set(kind, (active.get(kind) ?? 1) - 1);
+    return done(kind);
+  };
+  return {
+    run,
+    calls,
+    maxActive: () => maxActive,
+    release: () => releases.shift()?.(),
+    pending: () => releases.length,
+  };
+}
+
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+describe('run-now housekeeping (WP-310c)', () => {
+  it('WP-310c AC3 a run-now pass while the scheduled pass runs waits for it, then runs alone', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const clock = new TestClock('2026-12-24T10:00:00.000Z');
+    const { log } = recordingLog();
+    const job = gatedJob();
+    const passes = createHousekeepingPasses(job.run, log);
+    const timers = startHousekeepingSchedules(passes, log, clock);
+    clock.advanceSeconds(15 * 60);
+    await vi.advanceTimersByTimeAsync(15 * MINUTE);
+    expect(job.calls).toEqual(['every15m']);
+
+    let result: HousekeepingResult | undefined;
+    const now = passes.every15m().then((r) => {
+      result = r;
+    });
+    await flush();
+    // Still the scheduled pass alone.
+    expect(job.calls).toEqual(['every15m']);
+    job.release();
+    await flush();
+    expect(job.calls).toEqual(['every15m', 'every15m']);
+    expect(result).toBeUndefined();
+    job.release();
+    await now;
+    expect(result).toMatchObject({ kind: 'every15m' });
+    expect(job.maxActive()).toBe(1);
+    await timers.stop();
+  });
+
+  it('WP-310c AC3 a scheduled tick while a run-now pass runs is skipped', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const clock = new TestClock('2026-12-24T10:00:00.000Z');
+    const { log, lines } = recordingLog();
+    const job = gatedJob();
+    const passes = createHousekeepingPasses(job.run, log);
+    const timers = startHousekeepingSchedules(passes, log, clock);
+    const now = passes.every15m();
+    await flush();
+    clock.advanceSeconds(15 * 60);
+    await vi.advanceTimersByTimeAsync(15 * MINUTE);
+    expect(job.calls).toEqual(['every15m']);
+    expect(lines).toContainEqual(
+      expect.objectContaining({ message: 'housekeeping.skipped', kind: 'every15m' }),
+    );
+    job.release();
+    await now;
+    const stopped = timers.stop();
+    await stopped;
+    expect(job.maxActive()).toBe(1);
+  });
+
+  it('WP-310c AC3 two run-now passes of one kind run one after the other; kinds do not wait on each other', async () => {
+    const { log } = recordingLog();
+    const job = gatedJob();
+    const passes = createHousekeepingPasses(job.run, log);
+    const first = passes.every15m();
+    const second = passes.every15m();
+    const daily = passes.daily();
+    await flush();
+    expect(job.calls).toEqual(['every15m', 'daily']);
+    // Each release ends the oldest pass in flight.
+    job.release();
+    await first;
+    await flush();
+    expect(job.calls).toEqual(['every15m', 'daily', 'every15m']);
+    job.release();
+    await daily;
+    job.release();
+    await second;
+    expect(job.maxActive()).toBe(1);
+    await passes.idle();
+  });
+
+  it('WP-310c AC3 a failed run-now pass rejects with its error and frees the guard', async () => {
+    const { log } = recordingLog();
+    let fail = true;
+    const passes = createHousekeepingPasses(async (kind) => {
+      if (fail) {
+        fail = false;
+        throw new Error('boom');
+      }
+      return done(kind);
+    }, log);
+    await expect(passes.every15m()).rejects.toThrow('boom');
+    await expect(passes.every15m()).resolves.toMatchObject({ kind: 'every15m' });
+    await passes.idle();
+  });
+
+  it('WP-310c AC3 stop waits for a run-now pass in flight', async () => {
+    const clock = new TestClock('2026-12-24T10:00:00.000Z');
+    const { log } = recordingLog();
+    const job = gatedJob();
+    const passes = createHousekeepingPasses(job.run, log);
+    const timers = startHousekeepingSchedules(passes, log, clock);
+    const now = passes.daily();
+    await flush();
+    let stopped = false;
+    const stopping = timers.stop().then(() => {
+      stopped = true;
+    });
+    await flush();
+    expect(stopped).toBe(false);
+    job.release();
+    await now;
+    await stopping;
+    expect(stopped).toBe(true);
   });
 });

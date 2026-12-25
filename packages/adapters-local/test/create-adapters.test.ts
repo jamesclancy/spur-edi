@@ -5,6 +5,7 @@ import {
   createAdapters,
   MemorySearchIndex,
   parseAdapterEnv,
+  TestClock,
   type TrackingChangeRecord,
 } from '../src/index.ts';
 
@@ -31,6 +32,22 @@ describe('REQ-ARC-002 createAdapters', () => {
     expect(set.consumer).toBe(set.queue);
     expect(set.search).toBeInstanceOf(MemorySearchIndex);
     expect(set.clock.now()).toBeInstanceOf(Date);
+  });
+
+  it('REQ-CON-006 CR-037 memory uses a clock passed in for every adapter that reads the time', async () => {
+    const clock = new TestClock('2026-06-01T10:00:00.000Z');
+    const set = createAdapters('memory', {}, { clock });
+    expect(set.clock).toBe(clock);
+    const artifact = await set.tracking.createArtifact('0190a000-0000-7000-8000-00000000000b', {
+      id: '0190a000-0000-7000-8000-0000000000a1',
+      kind: 'file',
+      direction: 'in',
+      stage: 'received',
+      runId: '0190a000-0000-7000-8000-0000000000b1',
+    });
+    expect(artifact.createdAt).toBe('2026-06-01T10:00:00.000Z');
+    const url = await set.blobs.presignGet('k', 60);
+    expect(url).toContain(String(Date.parse('2026-06-01T10:01:00.000Z') / 1000));
   });
 
   it('REQ-CON-003 memory reads static tokens from the environment', async () => {
