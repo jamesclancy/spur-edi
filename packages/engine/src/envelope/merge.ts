@@ -297,6 +297,7 @@ async function join(input: CommitInput, mergeKey: string, merges: MergeWrite[]):
               batchId: batch.batchId,
               artifactId: merge.documentId,
               ref: merge.ref,
+              size: merge.size,
             });
           } catch (error) {
             // The batch moved to `flushing` (AC5), or the write met another on the batch item.
@@ -372,6 +373,8 @@ async function ensureFile(
       ...index,
       artifactId: id,
       ref: { key: mergedOutput(stored).key },
+      // The run index member names a batch file, not a document (CR-040).
+      size: 0,
     });
   }
   const ref: MergeBatchRef = {
