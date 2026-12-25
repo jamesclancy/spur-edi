@@ -12,6 +12,7 @@ import {
   firstFields,
   RUN_AT,
   runBody,
+  runHookBody,
   TENANT,
   UOM,
 } from './helpers.ts';
@@ -467,25 +468,22 @@ describe('WP-204 context services', () => {
   it('REQ-SCR-012 AC11 a hook reads codes, state and now but cannot allocate counters or write state', async () => {
     const { host, tracking } = contextEnv();
     await tracking.putState(TENANT, { namespace: 'n', key: 'k', value: 'v' }, null);
-    const reads = await runBody(
-      writes(
-        `{ uom: ctx.codes.lookup('uom', 'PCE'), state: ctx.state.get('n', 'k'), now: ctx.now() }`,
-      ),
+    const reads = await runHookBody(
+      `    return { ISA06: String(ctx.codes.lookup('uom', 'PCE')), ISA07: String(ctx.state.get('n', 'k')), GS02: ctx.now() };`,
       host(),
-      { kind: 'hook' },
     );
     expect(reads.outcome).toEqual({ kind: 'ok' });
-    expect(firstFields(reads)).toEqual({ uom: 'EA', state: 'v', now: RUN_AT });
+    expect(reads.hookValue).toEqual({ ISA06: 'EA', ISA07: 'v', GS02: RUN_AT });
     for (const call of [
-      `ctx.counters.next('inv')`,
-      `ctx.state.set('n', 'k', 1)`,
-      `ctx.state.delete('n', 'k')`,
+      `__spurHost.counterNext('inv', 'never')`,
+      `__spurHost.stateSet('n', 'k', '1')`,
+      `__spurHost.stateDelete('n', 'k')`,
     ]) {
+      // HookContext has no counters or state writes (CR-030); the bridge refuses them too.
       // Caught or not, the write ends the run.
-      const result = await runBody(
-        `    try { ${call}; } catch { /* ignored */ }\n    return ctx.newDoc();`,
+      const result = await runHookBody(
+        `    try { (globalThis as any).${call}; } catch { /* ignored */ }\n    return {};`,
         host(),
-        { kind: 'hook' },
       );
       expectError(result, 'MAPPING_ERROR', /hook.*REQ-SCR-012/);
     }

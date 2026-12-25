@@ -243,6 +243,8 @@ export class RunBridge {
    * `maxOutputDocuments`, so one document cannot chain without bound.
    */
   chain(): void {
+    // CR-030, SPEC-Q-390: a hook has no ctx.chain; reaching the bridge anyway is MAPPING_ERROR.
+    this.refuseInHook('chain documents');
     const { chainDepth, limits } = this.options;
     this.chainCalls += 1;
     if (chainDepth >= limits.maxChainDepth) {

@@ -7,7 +7,7 @@ import type {
   ScriptSession,
   TrackingStore,
 } from '@spur/ports';
-import { DEFAULT_SCRIPT_LIMITS, mapping, scriptInput } from '@spur/ports/contract';
+import { DEFAULT_SCRIPT_LIMITS, hook, hookInput, mapping, scriptInput } from '@spur/ports/contract';
 // adapters-local depends on this package, so its memory store is imported from source (a package
 // dependency would be a cycle), as edi-core does with test-fixtures.
 import { TestClock } from '../../../adapters-local/src/clock.ts';
@@ -98,6 +98,24 @@ export async function runBody(
   }
   const input = scriptInput({ artifactId: options.artifactId ?? ARTIFACT, ...options.input });
   return (await sharedSession()).run(await bundle, input, host);
+}
+
+/**
+ * Runs an `envelopeOverride` hook body (see `hook` in @spur/ports/contract; `doc` and `ctx` in
+ * scope) for an artifact on a host (CR-030).
+ */
+export async function runHookBody(body: string, host: ScriptHost): Promise<ScriptResult> {
+  const id = `hook\u0000${body}`;
+  let bundle = bundles.get(id);
+  if (bundle === undefined) {
+    bundle = compileBundle(hook('envelopeOverride', body), 'hook');
+    bundles.set(id, bundle);
+  }
+  return (await sharedSession()).run(
+    await bundle,
+    hookInput('envelopeOverride', { artifactId: ARTIFACT }),
+    host,
+  );
 }
 
 /** The fields of the first record of the first output, as the mapping wrote them. */
