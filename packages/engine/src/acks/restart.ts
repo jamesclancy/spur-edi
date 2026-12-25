@@ -4,7 +4,7 @@ import type { Artifact, CompiledConfig, CompiledOutboundLeg } from '@spur/ports'
 import type { GrammarLookup } from '../parse/config.ts';
 import { envelopeFacts } from '../parse/partners.ts';
 import { registry } from '../parse/stage.ts';
-import { CONTRL_VERSION, legGone, outboundLeg } from './generate.ts';
+import { acknowledgementLeg, CONTRL_VERSION, legGone } from './generate.ts';
 import { TA1_GRAMMAR } from './x12.ts';
 
 /** An acknowledgement is an outbound document made from the received file itself. */
@@ -16,15 +16,18 @@ export const isAcknowledgement = (artifact: Artifact, file: Artifact): boolean =
  * settings of the partner, and the grammar the group it answers asks for.
  */
 export function acknowledgementSource(
-  { id, messageType, toPartnerId }: Artifact,
+  artifact: Artifact,
   file: Artifact,
   bytes: Uint8Array,
   config: CompiledConfig,
   grammars: GrammarLookup,
 ): { grammar: EffectiveGrammar; parentId: string; leg?: CompiledOutboundLeg } {
+  const { id, messageType, toPartnerId, routeId } = artifact;
   const partner = config.partners.find((p) => p.id === toPartnerId);
   const legId = partner?.attributes.acknowledgement?.outboundLegId;
-  const leg = legId === undefined ? undefined : outboundLeg(config, legId);
+  // WP-320: the leg the generator set, found again, so a restart runs no filter hook either.
+  const route = config.routes.find((r) => r.id === routeId);
+  const leg = acknowledgementLeg(config, route, artifact, legId);
   if (legId !== undefined && leg === undefined) {
     const { code, message, details } = legGone(legId);
     throw new SpurError(code, message, { details });

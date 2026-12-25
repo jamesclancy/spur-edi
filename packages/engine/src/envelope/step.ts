@@ -12,7 +12,13 @@ import {
   serializeDocument,
   type WriteResult,
 } from '@spur/edi-core';
-import type { ArtifactError, CompiledOutboundLeg, CompiledRoute, NewArtifact } from '@spur/ports';
+import type {
+  ArtifactError,
+  CompiledOutboundLeg,
+  CompiledRoute,
+  NewArtifact,
+  ScriptDocument,
+} from '@spur/ports';
 import { TA1_GRAMMAR } from '../acks/x12.ts';
 import { contentTypeOf } from '../content-types.ts';
 import { toArtifactError } from '../handler.ts';
@@ -37,7 +43,7 @@ import type {
   StepOutcome,
 } from '../parse/stage.ts';
 import type { MergeWrite } from '../types.ts';
-import { selectOutboundLeg } from './leg.ts';
+import { chooseOutboundLeg } from './leg.ts';
 import {
   allocateNumbers,
   type ControlLevel,
@@ -83,7 +89,7 @@ interface Envelope {
 class EnvelopeStep implements DocumentStep {
   readonly #context: ProcessContext;
   readonly #passwords: PasswordCache;
-  /** Runs the envelope override hooks of the job in one script session, opened at the first. */
+  /** Runs the job's filter and override hooks in one script session, opened at the first. */
   #hooks: HookRunner | undefined;
 
   constructor(context: ProcessContext) {
@@ -93,6 +99,12 @@ class EnvelopeStep implements DocumentStep {
 
   run({ inbound: { route } }: ParsedDocument, outbound: OutboundDocument[]): Promise<Settle> {
     return this.send(route, outbound);
+  }
+
+  #runner(): HookRunner {
+    const { job, config, adapters, log } = this.#context.stage;
+    this.#hooks ??= new HookRunner({ tenantId: job.tenantId, config, adapters, log });
+    return this.#hooks;
   }
 
   async close(): Promise<void> {
@@ -118,9 +130,13 @@ class EnvelopeStep implements DocumentStep {
   }
 
   async #document(route: CompiledRoute, doc: OutboundDocument): Promise<Settle> {
-    const { stage } = this.#context;
     const { artifact } = doc;
-    const leg = doc.leg ?? selectOutboundLeg(route, artifact, stage.config);
+    let leg: CompiledOutboundLeg | undefined;
+    try {
+      leg = await this.#leg(route, doc);
+    } catch (cause) {
+      return this.#failed(artifact, cause);
+    }
     if (leg === undefined) {
       const { editype, messageType, toPartnerId, test = false } = artifact;
       return fail(artifact, () => ({
@@ -140,21 +156,67 @@ class EnvelopeStep implements DocumentStep {
       const merges = leg.mergePolicy.kind !== 'none' && doc.grammar !== TA1_GRAMMAR;
       return await (merges ? this.#merge(route, doc, leg) : this.#file(route, doc, leg));
     } catch (cause) {
-      const error = isSpurError(cause)
-        ? cause
-        : new SpurError('INTERNAL', 'The document could not be enveloped', { cause });
-      // As in translate (Q-270): the queue delivers the job again; after that only this one fails.
-      if (error.retryable && !stage.lastAttempt) throw error;
-      stage.log.warn('envelope.failed', errorFields(cause));
-      return fail(artifact, () => {
-        const failure = toArtifactError(error);
-        // SPEC-Q-390: `ctx.fail` in an override hook keeps the tenant's code.
-        if (isHookError(error) && error.tenantCode !== undefined) {
-          failure.tenantCode = error.tenantCode;
-        }
-        return failure;
-      });
+      return this.#failed(artifact, cause);
     }
+  }
+
+  /** Fails only this document; a retryable error is thrown for the queue to deliver the job again. */
+  #failed(artifact: NewArtifact, cause: unknown): Settle {
+    const { stage } = this.#context;
+    const error = isSpurError(cause)
+      ? cause
+      : new SpurError('INTERNAL', 'The document could not be enveloped', { cause });
+    // As in translate (Q-270): the queue delivers the job again; after that only this one fails.
+    if (error.retryable && !stage.lastAttempt) throw error;
+    stage.log.warn('envelope.failed', errorFields(cause));
+    return fail(artifact, () => {
+      const failure = toArtifactError(error);
+      // SPEC-Q-390: `ctx.fail` in a hook keeps the tenant's code.
+      if (isHookError(error) && error.tenantCode !== undefined) {
+        failure.tenantCode = error.tenantCode;
+      }
+      return failure;
+    });
+  }
+
+  /**
+   * The document's leg: the one it carries (an acknowledgement on its partner's leg, never filtered),
+   * else the first by `seq` whose filters match and whose filter hook, if any, returns `true`
+   * (section 8 stage 4, CR-030 decision 1). A failing hook throws its `HookError` (CR-030
+   * decision 3, SPEC-Q-390); the document does not fall through to the next leg.
+   */
+  #leg(route: CompiledRoute, doc: OutboundDocument): Promise<CompiledOutboundLeg | undefined> {
+    if (doc.leg !== undefined) return Promise.resolve(doc.leg);
+    const { stage, file } = this.#context;
+    const { config } = stage;
+    const { artifact, tree } = doc;
+    // As a mapping sees its input: the message type of the grammar (section 8 stage 2).
+    const { editype, messageType } = doc.grammar.grammar;
+    const document: ScriptDocument = { editype, messageType, tree };
+    // Nothing is numbered yet, so no control reference, sender or receiver. The hook's clock is the
+    // time the inbound file arrived, as for envelope dates, so a re-run decides the same way
+    // (REQ-SCR-009, SPEC-Q-274 point 6).
+    const at = file.createdAt;
+    const context = {
+      route: { code: route.code },
+      partners: {
+        from: hookPartner(config, artifact.fromPartnerId),
+        to: hookPartner(config, artifact.toPartnerId),
+      },
+      envelope: { test: artifact.test ?? false },
+    };
+    return chooseOutboundLeg(route, artifact, config, (ref) =>
+      this.#runner().run({
+        ref,
+        kind: 'routeFilter',
+        document,
+        context,
+        clock: { now: () => new Date(at) },
+        artifactId: artifact.id,
+        // The document's id is a UUIDv5, so a re-run draws the same numbers (REQ-SCR-009).
+        randomSeed: artifact.id,
+      }),
+    );
   }
 
   async #file(
@@ -365,12 +427,11 @@ class EnvelopeStep implements DocumentStep {
     at: Date,
   ): Promise<CompleteEnvelopeSettings> {
     const { stage } = this.#context;
-    const { config, adapters, log, job } = stage;
+    const { config } = stage;
     const { id, fromPartnerId, toPartnerId, test = false } = doc.artifact;
     const { grammar } = doc.grammar;
-    this.#hooks ??= new HookRunner({ tenantId: job.tenantId, config, adapters, log });
     const kind = 'envelopeOverride';
-    const values = await this.#hooks.run({
+    const values = await this.#runner().run({
       ref,
       kind,
       // As a mapping sees its input: the message type of the grammar (section 8 stage 2).
