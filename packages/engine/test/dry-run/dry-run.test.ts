@@ -2,7 +2,7 @@ import { createMemoryTrackingStore, MemoryBlobStore } from '@spur/adapters-local
 import type { CompiledChannel, CompiledConfig } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
 import { DRY_RUN_PREVIEW_BYTES, type DryRunDeps, dryRunRoute, previewOf } from '../../src/index.ts';
-import { channel as outChannel } from '../deliver/support.ts';
+import { hookBundle, channel as outChannel } from '../deliver/support.ts';
 import {
   EDIFACT_SETTINGS,
   edifactOrder,
@@ -130,6 +130,29 @@ describe('dryRunRoute', () => {
     const { outputs } = await run(world);
     expect(outputs.map((o) => o.filename)).toEqual(['BUYER_acme_order_v1.json']);
   });
+
+  it.each([
+    [
+      'names the output',
+      "    return ctx.partners.to.code + '_' + file.messageType + '.json';",
+      'BUYER_acme_order_v1.json',
+    ],
+    ['fails: the output has no name', "    throw new Error('no name');", null],
+  ])(
+    'WP-504c WP-319 AC9 a channel filename hook %s as the deliver stage would',
+    async (_name, body, expected) => {
+      const world = await routeWorld();
+      const { channels, mappingBundles } = await world.adapters.configSnapshots.current(TENANT);
+      const settings = { ...OUT.settings, filenameHook: { mapping: 'NAME' } };
+      await publish(world, {
+        channels: channels.map((c) => (c.id === OUT_CHANNEL ? { ...c, settings } : c)),
+        mappingBundles: [...mappingBundles, await hookBundle('NAME', body)],
+      });
+      const { ok, outputs } = await run(world);
+      expect(ok).toBe(true);
+      expect(outputs.map((o) => o.filename)).toEqual([expected]);
+    },
+  );
 
   it('WP-504 AC10 WP-504c AC2 dryRunRoute writes nothing to the real stores and moves no counter', async () => {
     const world = await routeWorld();

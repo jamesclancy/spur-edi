@@ -3,7 +3,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OutboundChannelAdapter } from '@spur/channels';
-import type { Artifact, CompiledChannel, CompiledPartner, NewArtifact } from '@spur/ports';
+import type {
+  Artifact,
+  CompiledChannel,
+  CompiledMappingBundle,
+  CompiledPartner,
+  NewArtifact,
+} from '@spur/ports';
+import { compileMapping } from '@spur/script-runtime';
 import { onTestFinished } from 'vitest';
 import { z } from 'zod';
 import { createEngineHandlers, type EngineDeps } from '../../src/index.ts';
@@ -50,15 +57,22 @@ export async function deliverWorld(
   return createWorld({ channels: [channel(over)], partners });
 }
 
-/** An outbound file at `enveloped` with its bytes stored, and its deliver job sent. */
-export async function enveloped(world: World, over: Partial<NewArtifact> = {}): Promise<void> {
+/**
+ * An outbound file at `enveloped` with its bytes stored, and its deliver job sent. With `parentId`
+ * it is written as that artifact's child, as a merged output is of its batch file.
+ */
+export async function enveloped(
+  world: World,
+  over: Partial<NewArtifact> = {},
+  parentId?: string,
+): Promise<void> {
   const { blobs, tracking } = world.adapters;
   await blobs.put(OUT_KEY, Buffer.from(BODY), {
     tenantId: TENANT,
     artifactId: FILE,
     contentType: 'application/edi-x12',
   });
-  await tracking.createArtifact(TENANT, {
+  const created: NewArtifact = {
     id: FILE,
     kind: 'file',
     direction: 'out',
@@ -71,7 +85,9 @@ export async function enveloped(world: World, over: Partial<NewArtifact> = {}): 
     channelId: CHANNEL,
     blob: { key: OUT_KEY },
     ...over,
-  });
+  };
+  if (parentId === undefined) await tracking.createArtifact(TENANT, created);
+  else await tracking.writeChildren(TENANT, parentId, [created]);
   await sendJob(world);
 }
 
@@ -132,4 +148,41 @@ export function scripted(
   };
   world.deps.channels.registerOutbound(adapter);
   return seen;
+}
+
+/** A filename hook module whose `filename(file, ctx)` has this body. */
+export const hookSource = (body: string): string => `import { defineHook } from '@spur/mapping-sdk';
+export default defineHook({
+  kind: 'outboundFilename',
+  filename(file, ctx) {
+${body}
+  },
+});
+`;
+
+/** Compiles a hook with the WP-201 compiler into the snapshot bundle of mapping `code`. */
+export async function hookBundle(
+  code: string,
+  body: string,
+  version = 1,
+): Promise<CompiledMappingBundle> {
+  const compiled = await compileMapping({
+    entry: { path: 'mapping.ts', source: hookSource(body) },
+  });
+  if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+  const { compiledJs, sourceMap, sdkVersion, sourceHash } = compiled;
+  return {
+    mappingId: `${code}-id`,
+    mappingVersionId: `${code}-v${version}`,
+    code,
+    version,
+    fromEditype: 'x12',
+    fromMessageType: '850',
+    toEditype: 'x12',
+    toMessageType: '850',
+    compiledJs,
+    sourceMap,
+    sdkVersion,
+    sourceHash,
+  };
 }

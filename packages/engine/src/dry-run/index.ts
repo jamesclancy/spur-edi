@@ -1,10 +1,5 @@
 import { Readable } from 'node:stream';
-import {
-  type ChannelRegistry,
-  checkFilename,
-  createCounterAllocator,
-  renderFilename,
-} from '@spur/channels';
+import { type ChannelRegistry, checkFilename } from '@spur/channels';
 import { childId, type Editype, isSpurError, SpurError } from '@spur/domain';
 import type {
   Artifact,
@@ -16,6 +11,7 @@ import type {
   JobQueue,
 } from '@spur/ports';
 import { readCdxRecord } from '../cdx/index.ts';
+import { nameOf } from '../deliver/name.ts';
 import { ATTEMPT_LIMIT, createQueueHandler, toArtifactError } from '../handler.ts';
 import type { LogSink } from '../logging.ts';
 import type { IssueDetail } from '../parse/issues.ts';
@@ -329,28 +325,19 @@ async function bytesOf({ blobs }: EngineAdapters, file: Artifact): Promise<Uint8
 }
 
 /**
- * The deliver stage's name (REQ-CH-001, Q-267): a template's counters come from the scratch store,
- * so they are placeholders too (Q-291).
+ * The deliver stage's name (REQ-CH-001, Q-267), its filename hook included (WP-319): a template's
+ * counters and the hook's state come from the scratch stores, so they are placeholders too (Q-291).
+ * A name that cannot be made, by a failing template or hook, is null.
  */
 async function filenameOf(
-  { tracking }: EngineAdapters,
+  adapters: EngineAdapters,
   config: CompiledConfig,
   file: Artifact,
 ): Promise<string | null> {
   const channel = config.channels.find((c) => c.id === file.channelId);
-  const partner = config.partners.find((p) => p.id === file.toPartnerId);
-  const { tenantId, id, messageType, controlRef, businessRef } = file;
   try {
-    if (channel?.filenameTemplate === undefined) return checkFilename(file.filename ?? id);
-    return await renderFilename(
-      channel.filenameTemplate,
-      { partner: partner?.code, messageType, controlRef, businessRef, artifactId: id },
-      {
-        clock: { now: () => new Date(file.createdAt) },
-        timezone: channel.timezone,
-        counter: createCounterAllocator(tracking, tenantId, id),
-      },
-    );
+    if (channel === undefined) return checkFilename(file.filename ?? file.id);
+    return await nameOf({ config, adapters, log: silent }, channel, file);
   } catch (error) {
     if (isSpurError(error)) return null;
     throw error;

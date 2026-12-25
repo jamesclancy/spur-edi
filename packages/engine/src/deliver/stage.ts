@@ -2,10 +2,7 @@ import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import {
   AS2_CHANNEL_TYPE,
-  checkFilename,
-  createCounterAllocator,
   type OutgoingFile,
-  renderFilename,
   resolveSecrets,
   type SendReceipt,
   toChannelError,
@@ -21,6 +18,7 @@ import type {
 import { putOnce } from '../commit.ts';
 import { contentTypeOf } from '../content-types.ts';
 import { LEASE_SECONDS, toArtifactError } from '../handler.ts';
+import { type HookError, isHookError } from '../hooks/index.ts';
 import { errorFields } from '../logging.ts';
 import type {
   NotRunContext,
@@ -32,6 +30,7 @@ import type {
 import { ackExpectation, expectsAck } from './ack.ts';
 import { as2ObjectKey } from './as2.ts';
 import { deliveryHistory, nextRetry, type UploadData, waitFor } from './backoff.ts';
+import { nameOf } from './name.ts';
 
 /** Code of the artifact event that holds a send's receipt. */
 export const SENT_EVENT_CODE = 'SENT';
@@ -107,7 +106,14 @@ async function attempt(
   const settings = ctx.channels.parseSettings(channel.type, 'out', channel.settings);
   const secrets = await resolveSecrets(channel, adapters.secrets, adapter);
   const partner = ctx.config.partners.find((p) => p.id === artifact.toPartnerId);
-  const filename = waiting?.filename ?? (await nameOf(ctx, channel, partner));
+  // SPEC-Q-389: a channel's filename hook names the file; see `nameOf`.
+  let filename: string;
+  try {
+    filename = waiting?.filename ?? (await nameOf(ctx, channel, artifact));
+  } catch (error) {
+    if (!isHookError(error)) throw error;
+    return hookFailed(ctx, error, upload);
+  }
   // An attempt that left no event crashed, failed after its upload, or could not store the event.
   // Whether it sent the file is unknown.
   const mayHaveSent = !upload.first && history.uploadStarted !== false;
@@ -164,29 +170,6 @@ function outboundChannel({ artifact, config }: StageContext): CompiledChannel {
   return channel;
 }
 
-/**
- * The remote name (REQ-CH-001, Q-267). A template always wins. Dates come from the artifact's
- * creation time and counters from its own allocations, so a repeated run gets the same name. Without
- * one, a passthrough file has the name it arrived with, and any other file is named by its id.
- */
-async function nameOf(
-  { artifact, adapters }: StageContext,
-  channel: CompiledChannel,
-  partner: CompiledPartner | undefined,
-): Promise<string> {
-  const { tenantId, id, messageType, controlRef, businessRef } = artifact;
-  if (channel.filenameTemplate === undefined) return checkFilename(artifact.filename ?? id);
-  return renderFilename(
-    channel.filenameTemplate,
-    { partner: partner?.code, messageType, controlRef, businessRef, artifactId: id },
-    {
-      clock: { now: () => new Date(artifact.createdAt) },
-      timezone: channel.timezone,
-      counter: createCounterAllocator(adapters.tracking, tenantId, id),
-    },
-  );
-}
-
 async function outgoingFile(
   ctx: StageContext,
   channel: CompiledChannel,
@@ -230,6 +213,18 @@ async function readBytes(
   const chunks: Buffer[] = [];
   for await (const chunk of await adapters.blobs.get(key, range)) chunks.push(Buffer.from(chunk));
   return Buffer.concat(chunks);
+}
+
+/**
+ * CR-030 decision 3, SPEC-Q-390: a failing filename hook ends the file in `error` before anything is
+ * sent. The mapping codes are not retryable (REQ-ENG-007) and the backoff is for channel failures,
+ * so no retry is scheduled; an operator retry runs the hook again.
+ */
+function hookFailed(ctx: StageContext, error: HookError, upload: Upload): StageOutcome {
+  ctx.log.error('deliver.hook_failed', errorFields(error));
+  const failure = toArtifactError(error);
+  if (error.tenantCode !== undefined) failure.tenantCode = error.tenantCode;
+  return { status: 'error', error: failure, events: upload.first ? [notSentEvent(ctx)] : [] };
 }
 
 /** Waits for the next retry, or ends in `error` when the code or the schedule allows none. */
