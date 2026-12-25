@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import { createMemoryTrackingStore, MemoryBlobStore, TestClock } from '@spur/adapters-local';
 import { createChannelSettingsRegistry, isSpurError, SpurError } from '@spur/domain';
@@ -20,6 +21,7 @@ import {
   sftpConnectConfig,
   toSftpConnectError,
   toSftpOperationError,
+  watchConnection,
 } from '../src/sftp/index.ts';
 import { createChannelStateStore } from '../src/state.ts';
 import { testChannel } from '../src/test-connection.ts';
@@ -372,6 +374,7 @@ describe('sftp error mapping', () => {
       [new Error('All configured authentication methods failed'), 'CHANNEL_AUTH'],
       [Object.assign(new Error('x'), { code: 'ERR_BAD_AUTH' }), 'CHANNEL_AUTH'],
       [new Error('Timed out while waiting for handshake'), 'CHANNEL_UNREACHABLE'],
+      [new Error('getConnection: Connection lost before handshake'), 'CHANNEL_UNREACHABLE'],
       [
         Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
         'CHANNEL_UNREACHABLE',
@@ -403,7 +406,27 @@ describe('sftp error mapping', () => {
       'CHANNEL_UNREACHABLE',
     );
     expect(toSftpOperationError(new ChannelFailure('timeout')).code).toBe('CHANNEL_UNREACHABLE');
+    // ssh2 answers every pending request with this, and no code, when the connection drops.
+    expect(toSftpOperationError(new Error('No response from server'))).toMatchObject({
+      code: 'CHANNEL_UNREACHABLE',
+      details: { failure: 'reset' },
+    });
     expect(toSftpOperationError(new Error('No such file')).code).toBe('INTERNAL');
+  });
+
+  it('REQ-CH-005 watchConnection settles waiters when the SSH connection closes', async () => {
+    const ssh = new EventEmitter();
+    const watch = watchConnection(ssh);
+    const early: string[] = [];
+    watch.onLost(() => early.push('early'));
+    expect(watch.isLost()).toBe(false);
+    ssh.emit('close');
+    expect(watch.isLost()).toBe(true);
+    expect(early).toEqual(['early']);
+    await expect(watch.lost).rejects.toMatchObject({ kind: 'reset' });
+    const late: string[] = [];
+    watch.onLost(() => late.push('late'));
+    expect(late).toEqual(['late']);
   });
 });
 
