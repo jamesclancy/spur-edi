@@ -221,6 +221,14 @@ function CreateChannel({ schemas, onClose }: { schemas: ChannelFormSchema[]; onC
   );
 }
 
+/**
+ * Warnings keyed on the channel type, shown above its form (CR-038 open point 3). Keyed on the
+ * type, so no form code is written per field.
+ */
+const CHANNEL_TYPE_WARNINGS: Readonly<Record<string, string>> = {
+  ftp: 'Plain FTP is not encrypted: the connection, credentials included, can be read on the network. Use ftps or sftp where the partner supports it.',
+};
+
 function ChannelForm({
   schemas,
   type,
@@ -239,30 +247,40 @@ function ChannelForm({
   const generated = schemaFor(schemas, type, direction);
   // A stored type that no registered adapter knows still gets a form: settings as JSON.
   const schema = channelFormSchema(generated?.settings ?? { type: 'object' }, direction);
+  const warning = Object.hasOwn(CHANNEL_TYPE_WARNINGS, type)
+    ? CHANNEL_TYPE_WARNINGS[type]
+    : undefined;
   return (
-    <SchemaForm
-      schema={schema}
-      label={channel ? `Channel ${channel.code}` : `New ${type} channel`}
-      value={channel ? channelFormValues(channel) : undefined}
-      readOnly={!canEdit}
-      onSubmit={async (values) => {
-        const result = await send(UpsertChannelMutation, {
-          input: {
-            ...(values as { code: string; name: string }),
-            settings: values.settings ?? {},
-            id: channel?.id,
-            type,
-            direction,
-          },
-        });
-        const errors = formErrors(result.upsertChannel.errors);
-        if (errors.length === 0) {
-          done();
-          onSaved?.();
-        }
-        return errors;
-      }}
-    />
+    <>
+      {warning === undefined ? null : (
+        <p role="note" className="mb-4 rounded-md border border-border px-3 py-2 text-sm">
+          {warning}
+        </p>
+      )}
+      <SchemaForm
+        schema={schema}
+        label={channel ? `Channel ${channel.code}` : `New ${type} channel`}
+        value={channel ? channelFormValues(channel) : undefined}
+        readOnly={!canEdit}
+        onSubmit={async (values) => {
+          const result = await send(UpsertChannelMutation, {
+            input: {
+              ...(values as { code: string; name: string }),
+              settings: values.settings ?? {},
+              id: channel?.id,
+              type,
+              direction,
+            },
+          });
+          const errors = formErrors(result.upsertChannel.errors);
+          if (errors.length === 0) {
+            done();
+            onSaved?.();
+          }
+          return errors;
+        }}
+      />
+    </>
   );
 }
 

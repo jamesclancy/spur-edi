@@ -184,7 +184,11 @@ export class FakeRepo implements IdentityRepository {
 /** What the channels area needs beside the database (WP-502). */
 export const channelDeps = () => ({
   secrets: new MemorySecretStore(),
-  channelRegistry: apiChannelRegistry({ clock, localdir: false }),
+  channelRegistry: apiChannelRegistry({
+    clock,
+    localdir: false,
+    destinations: { enforce: false, allowedNetworks: [] },
+  }),
 });
 
 export interface LogLine {

@@ -21,7 +21,7 @@ const unused = (): never => {
  */
 export function createFormRegistry(): ChannelRegistry {
   const registry = createChannelRegistry(createChannelSettingsRegistry());
-  // WP-531: forms read the schema only; the policy does not change its shape.
+  // Forms read the schema only; the destination policy does not change its shape (WP-531).
   const destinations = { enforce: false, allowedNetworks: [] };
   registerHttpChannels(registry, { clock: { now: () => new Date(0) }, destinations });
   registerLocaldirChannel(registry);

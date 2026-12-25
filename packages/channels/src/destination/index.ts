@@ -1,3 +1,4 @@
+export { type DestinationRuntime, destinationPolicyFor } from './factory.ts';
 export {
   type CheckedConnector,
   type CheckedConnectorOptions,

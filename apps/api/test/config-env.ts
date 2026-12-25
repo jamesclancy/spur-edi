@@ -9,6 +9,7 @@ import {
   OidcTokenVerifier,
   OidcUserinfoClient,
 } from '@spur/adapters-local';
+import type { DestinationPolicy, DestinationResolver } from '@spur/channels';
 import {
   createFakeInboundAdapter,
   createFakeOutboundAdapter,
@@ -80,6 +81,10 @@ export async function startConfigEnv(
   prefix: string,
   /** The API's schedule sync (WP-309c); off when absent, as under `local` and `memory`. */
   schedules?: ScheduleSync,
+  /** The destination policy and resolver of the channel registry (WP-531); off when absent. */
+  channels: { destinations: DestinationPolicy; resolve?: DestinationResolver } = {
+    destinations: { enforce: false, allowedNetworks: [] },
+  },
 ): Promise<ConfigEnv> {
   const clock = { now: () => new Date() };
   const database = `${prefix}_${randomBytes(6).toString('hex')}`;
@@ -126,7 +131,7 @@ export async function startConfigEnv(
   const snapshots = new MemoryConfigSnapshots();
   const logger = captureLogger();
   const secrets = new MemorySecretStore({ logger });
-  const channelRegistry = apiChannelRegistry({ clock, localdir: false });
+  const channelRegistry = apiChannelRegistry({ clock, localdir: false, ...channels });
   // The WP-401 test adapter: channel type `fake`, both directions.
   const remote = new FakeRemote({ clock });
   channelRegistry.registerInbound(createFakeInboundAdapter(remote));
@@ -152,6 +157,7 @@ export async function startConfigEnv(
       clock,
       secrets,
       channelRegistry,
+      destinations: channels.destinations,
       egressAddresses: ['203.0.113.7', '2001:db8::7'],
       ...(schedules === undefined ? {} : { schedules }),
       logger,

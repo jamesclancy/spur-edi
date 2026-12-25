@@ -206,7 +206,11 @@ describe('WP-405c REQ-CH-008 section 8 "Event" http-in on the local API reaches 
     const stop = await adapters.consumer.start(
       createEngineHandlers({
         adapters,
-        channels: apiChannelRegistry({ clock: adapters.clock, localdir: true }),
+        channels: apiChannelRegistry({
+          clock: adapters.clock,
+          localdir: true,
+          destinations: { enforce: false, allowedNetworks: [] },
+        }),
         log: captureLogger(),
         metrics: () => {},
       }),

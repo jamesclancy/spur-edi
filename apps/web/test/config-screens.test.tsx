@@ -207,6 +207,28 @@ describe('REQ-WEB-009 forms generated from settings schemas (AC1)', () => {
   });
 });
 
+describe('CR-038 open point 3 the plain ftp warning (WP-531 AC7)', () => {
+  it.each(['IN', 'OUT'])(
+    'CR-038 WP-531 AC7 the %s channel form warns that ftp is not encrypted, not for ftps or sftp',
+    async (direction) => {
+      renderChannels('ADMIN');
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'New channel' }));
+      const dialog = within(screen.getByRole('dialog'));
+      await user.selectOptions(dialog.getByLabelText('Direction'), direction);
+      await user.selectOptions(dialog.getByLabelText('Type'), 'ftp');
+      const note = dialog.getByRole('note');
+      expect(note.textContent).toMatch(/not encrypted/);
+      expect(note.textContent).toMatch(/credentials/);
+      expect(note.textContent).toMatch(/ftps or sftp/);
+      for (const type of ['ftps', 'sftp']) {
+        await user.selectOptions(dialog.getByLabelText('Type'), type);
+        expect(dialog.queryByRole('note')).toBeNull();
+      }
+    },
+  );
+});
+
 describe('REQ-CH-004 channel secrets (AC2)', () => {
   it('REQ-CH-004 a developer does not see Set secret', () => {
     renderChannels('DEVELOPER');

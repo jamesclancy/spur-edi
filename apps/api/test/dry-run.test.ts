@@ -152,7 +152,11 @@ async function world() {
     blobs: record('blobs', blobs, calls),
     secrets: record('secrets', new MemorySecretStore(), calls),
     runtime: createQuickJsRuntime(),
-    channelRegistry: apiChannelRegistry({ clock, localdir: true }),
+    channelRegistry: apiChannelRegistry({
+      clock,
+      localdir: true,
+      destinations: { enforce: false, allowedNetworks: [] },
+    }),
     clock,
   };
   return { deps, calls, key, blobs };

@@ -1,4 +1,4 @@
-import type { ChannelRegistry } from '@spur/channels';
+import type { ChannelRegistry, DestinationPolicy } from '@spur/channels';
 import {
   createApiKeysRepository,
   createAuditRepository,
@@ -68,6 +68,11 @@ export function realSources(deps: {
   secrets: SecretStore;
   /** Channel types: settings schemas, secret fields and connection tests (WP-401). */
   channelRegistry: ChannelRegistry;
+  /**
+   * The destination policy the channel registry was built with (REQ-SEC-012), for the channels
+   * of an imported bundle (REQ-CH-013). Off when absent, as under `local` and `memory`.
+   */
+  destinations?: DestinationPolicy;
   /** Fixed outbound addresses of this deployment (REQ-ARC-004). */
   egressAddresses?: readonly string[];
   /**
@@ -100,6 +105,7 @@ export function realSources(deps: {
     snapshots,
     tracking: deps.tracking,
     sourceEnv: deps.sourceEnv ?? 'local',
+    ...(deps.destinations === undefined ? {} : { destinations: deps.destinations }),
   };
   const publisher = configPublisher({ ...deps, snapshots });
   const codeListsRepo = createCodeListsRepository();
@@ -147,6 +153,7 @@ export function realSources(deps: {
     registry: deps.channelRegistry,
     secrets: deps.secrets,
     egressAddresses: deps.egressAddresses ?? [],
+    ...(deps.destinations === undefined ? {} : { destinations: deps.destinations }),
     tracking: deps.tracking,
     ...(deps.logger ? { logger: deps.logger } : {}),
   };

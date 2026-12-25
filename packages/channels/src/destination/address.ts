@@ -77,11 +77,21 @@ export function parseIp(input: string): IpAddress | undefined {
   return value === undefined ? undefined : { family: 4, value };
 }
 
-/** Parses `address/prefix`. Host bits must be zero, so a typo is not silently widened. */
+/** Four decimal octets without leading zeros: the only IPv4 spelling a network may use. */
+const DOTTED_QUAD = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+
+/**
+ * Parses `address/prefix`. Host bits must be zero, so a typo is not silently widened. Unlike
+ * `parseIp`, an IPv4 network must be four plain decimal octets and the prefix has no leading
+ * zero: `012.0.0.0/8` (octal 10), `0xa.0.0.0/8`, `167772160/8` or `10.20.0/16` would otherwise be
+ * read by URL host rules as another network than the operator wrote.
+ */
 export function parseNetwork(cidr: string): IpNetwork | undefined {
-  const match = /^([^/]+)\/(\d{1,3})$/.exec(cidr);
+  const match = /^([^/]+)\/(0|[1-9]\d{0,2})$/.exec(cidr);
   if (match === null) return undefined;
-  const address = parseIp(match[1] as string);
+  const text = match[1] as string;
+  if (!text.includes(':') && !DOTTED_QUAD.test(text)) return undefined;
+  const address = parseIp(text);
   if (address === undefined) return undefined;
   const prefix = Number(match[2]);
   const bits = BITS[address.family];

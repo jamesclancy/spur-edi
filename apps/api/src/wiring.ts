@@ -5,7 +5,7 @@ import {
   OidcTokenVerifier,
   OidcUserinfoClient,
 } from '@spur/adapters-local';
-import type { HttpInHandler } from '@spur/channels';
+import { destinationPolicyFor, type HttpInHandler } from '@spur/channels';
 import {
   connectionConfigFor,
   createAuditRepository,
@@ -67,10 +67,13 @@ export function buildApi(
   const db = createDbClient({ ...connection, applicationName: 'spur-api' });
   // Q-289 point 2: only under `aws` does the API keep the poll schedules in step.
   const schedules = scheduleSyncFor(env.SPUR_RUNTIME, adapters);
+  // REQ-SEC-012, CR-038: enforced under `aws`, off under `local` and `memory`.
+  const destinations = destinationPolicyFor(env.SPUR_RUNTIME, env.SPUR_CHANNEL_ALLOWED_NETWORKS);
   // One registry for the channel sources and the run functions (Q-302 point 1).
   const channelRegistry = apiChannelRegistry({
     clock: adapters.clock,
     localdir: env.SPUR_ENV !== 'production',
+    destinations,
   });
   // One set of run functions for the monitoring actions and `http-in` (WP-405c).
   const engine = { adapters, channels: channelRegistry, log: logger, metrics: stdoutMetrics };
@@ -115,6 +118,7 @@ export function buildApi(
       sourceEnv: env.SPUR_ENV,
       secrets: adapters.secrets,
       channelRegistry,
+      destinations,
       egressAddresses: env.SPUR_EGRESS_ADDRESSES,
       ...(schedules === undefined ? {} : { schedules }),
       logger,

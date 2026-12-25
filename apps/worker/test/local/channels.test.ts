@@ -43,6 +43,22 @@ describe('WP-309e the local channel registry', () => {
     expect(memory.inbound('localdir')?.poll).toBeDefined();
   });
 
+  it('CR-038 REQ-SEC-012 WP-531 AC5 the local registry is built with the destination policy off', () => {
+    const sftp = {
+      host: '127.0.0.1',
+      port: 2222,
+      username: 'spur',
+      hostKeys: [`SHA256:${'A'.repeat(43)}`],
+      outboundPath: '/upload',
+    };
+    const http = { url: 'http://127.0.0.1:8080/in', auth: { kind: 'basic' } };
+    for (const runtime of ['local', 'memory'] as const) {
+      const registry = buildLocalChannelRegistry(runtime, unusedS3);
+      expect(() => registry.parseSettings('sftp', 'out', sftp)).not.toThrow();
+      expect(() => registry.parseSettings('http-out', 'out', http)).not.toThrow();
+    }
+  });
+
   it('REQ-API-009 REQ-ARC-002 WP-309e AC5 an s3 route is pollable under local and refused under memory', async () => {
     const setup = await demoSetup();
     const { adapters } = await memoryRuntime(setup);
