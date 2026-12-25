@@ -42,7 +42,7 @@ import {
 } from '@spur/db/schema';
 import { createEngineHandlers } from '@spur/engine';
 import { type GrammarDocument, parseGrammar, type RecordDef } from '@spur/grammar';
-import { buildBundleArchive, configDiff, diffHashOf } from '@spur/graphql';
+import { buildBundleArchive, configDiff, diffHashOf, readBundleArchive } from '@spur/graphql';
 import type { CompiledEnvelopeProfile, CompiledGrammar } from '@spur/ports';
 import { eq, sql } from 'drizzle-orm';
 import { unzipSync } from 'fflate';
@@ -1131,10 +1131,16 @@ describe('WP-522b Q-338 bundles carry the acknowledgement leg by route code and 
   const B = randomUUID();
   const C = randomUUID();
   const D = randomUUID();
-  const slugs = { [A]: 'ack-a', [B]: 'ack-b', [C]: 'ack-c', [D]: 'ack-d' } as Record<
-    string,
-    string
-  >;
+  const E = randomUUID();
+  const F = randomUUID();
+  const slugs = {
+    [A]: 'ack-a',
+    [B]: 'ack-b',
+    [C]: 'ack-c',
+    [D]: 'ack-d',
+    [E]: 'ack-e',
+    [F]: 'ack-f',
+  } as Record<string, string>;
   const a = {
     in: randomUUID(),
     out1: randomUUID(),
@@ -1189,8 +1195,106 @@ describe('WP-522b Q-338 bundles carry the acknowledgement leg by route code and 
     return again.body.data.previewConfigImport.changes;
   };
 
+  /**
+   * WP-522b AC7, WP-522c AC3: the engine's parse stage reads a BUYER file received on route R's
+   * inbound channel of this tenant; returns the acknowledgement files it writes and their channel.
+   */
+  async function acksOfBuyerFile(tenantId: string) {
+    // The memory adapter set, with the tenant's rows compiled as the publish compiles them. Its
+    // routes, legs, channels and partner attributes come from the import unchanged. The bundle of A
+    // carries no grammar, identifier or envelope profile (AC6 applies route R alone), so the
+    // snapshot adds what any file needs to be read and answered: the demo transaction set,
+    // a tenant 997 grammar (Q-258), BUYER's X12 sender id, a receiving partner of our own and a
+    // tenant X12 envelope profile.
+    const adapters = createAdapters('memory', {});
+    const compiled = await compileTenantConfig(app.db, tenantId, clock);
+    await adapters.configSnapshots.publish(tenantId, {
+      ...compiled,
+      grammars: [...compiled.grammars, grammarRow(DEMO_SET), grammarRow(DEMO_997, tenantId)],
+      envelopeProfiles: [
+        ...compiled.envelopeProfiles,
+        { id: randomUUID(), editype: 'x12', settings: DEMO_X12_SETTINGS },
+      ],
+      partners: [
+        ...compiled.partners.map((p) =>
+          p.code === 'BUYER'
+            ? { ...p, identifiers: [{ standard: 'x12', qualifier: 'ZZ', value: 'DEMOSENDER' }] }
+            : p,
+        ),
+        {
+          id: randomUUID(),
+          code: 'SELF',
+          name: 'SELF',
+          isSelf: true,
+          ackSlaMinutes: 60,
+          attributes: {},
+          identifiers: [{ standard: 'x12', qualifier: 'ZZ', value: 'DEMORECEIVER' }],
+          groupIds: [],
+        },
+      ],
+    });
+    const [inChannel] = await rows(tenantId, sql`SELECT id FROM channel WHERE code = 'IN'`);
+
+    // A received file on route R's inbound channel, as the receive stage leaves it.
+    const id = randomUUID();
+    const runId = randomUUID();
+    const bytes = Buffer.from(DEMO_X12_FILE, 'utf8');
+    const key = `t/${tenantId}/in/2026/12/24/${id}`;
+    await adapters.blobs.put(key, bytes, {
+      tenantId,
+      artifactId: id,
+      contentType: 'application/octet-stream',
+    });
+    await adapters.tracking.createArtifact(tenantId, {
+      id,
+      kind: 'file',
+      direction: 'in',
+      stage: 'received',
+      runId,
+      channelId: inChannel?.id as string,
+      blob: { key, offset: 0, length: bytes.length },
+    });
+
+    // The engine's own process queue handler runs the parse stage, where `acknowledge` runs.
+    const lines = captureLogger();
+    const handlers = createEngineHandlers({
+      adapters,
+      channels: apiChannelRegistry({ clock, localdir: false }),
+      log: lines,
+      metrics: () => {},
+    });
+    const failed = await handlers.process([
+      {
+        messageId: 'm1',
+        receiveCount: 1,
+        job: {
+          tenantId,
+          artifactId: id,
+          stage: 'received',
+          attempt: 0,
+          runId,
+          traceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
+        },
+      },
+    ]);
+    expect(failed).toEqual([]);
+
+    const children = async (parentId: string) => {
+      const page = await adapters.tracking.listChildren(tenantId, parentId, {});
+      const found = await Promise.all(
+        page.items.map((c) => adapters.tracking.getArtifact(tenantId, c.childId)),
+      );
+      return found.filter((c) => c !== null);
+    };
+    const acks = [];
+    for (const doc of await children(id)) {
+      if (doc.direction === 'out') acks.push(...(await children(doc.id)));
+    }
+    return acks.map((f) => ({ messageType: f.messageType, channelId: f.channelId }));
+  }
+
   beforeAll(async () => {
-    for (const t of [A, B, C, D]) {
+    for (const t of [A, B, C, D, E, F]) {
       await withTenant(owner.db, t, async (tx) => {
         await tx.insert(tenant).values({
           id: t,
@@ -1302,101 +1406,9 @@ describe('WP-522b Q-338 bundles carry the acknowledgement leg by route code and 
     });
 
     it('Q-338 AC7 REQ-ACK-002 WP-317 the engine parse stage sends the 997 of a BUYER file on leg 2 (OUT-2)', async () => {
-      // The memory adapter set, with B's rows compiled as the publish compiles them. B's routes,
-      // legs, channels and partner attributes come from the import unchanged. The bundle of A
-      // carries no grammar, identifier or envelope profile (AC6 applies route R alone), so the
-      // snapshot adds what any file needs to be read and answered: the demo transaction set,
-      // a tenant 997 grammar (Q-258), BUYER's X12 sender id, a receiving partner of our own and a
-      // tenant X12 envelope profile.
-      const adapters = createAdapters('memory', {});
-      const compiled = await compileTenantConfig(app.db, B, clock);
-      await adapters.configSnapshots.publish(B, {
-        ...compiled,
-        grammars: [...compiled.grammars, grammarRow(DEMO_SET), grammarRow(DEMO_997, B)],
-        envelopeProfiles: [
-          ...compiled.envelopeProfiles,
-          { id: randomUUID(), editype: 'x12', settings: DEMO_X12_SETTINGS },
-        ],
-        partners: [
-          ...compiled.partners.map((p) =>
-            p.code === 'BUYER'
-              ? { ...p, identifiers: [{ standard: 'x12', qualifier: 'ZZ', value: 'DEMOSENDER' }] }
-              : p,
-          ),
-          {
-            id: randomUUID(),
-            code: 'SELF',
-            name: 'SELF',
-            isSelf: true,
-            ackSlaMinutes: 60,
-            attributes: {},
-            identifiers: [{ standard: 'x12', qualifier: 'ZZ', value: 'DEMORECEIVER' }],
-            groupIds: [],
-          },
-        ],
-      });
-      const [inChannel] = await rows(B, sql`SELECT id FROM channel WHERE code = 'IN'`);
       const [out2] = await rows(B, sql`SELECT id FROM channel WHERE code = 'OUT-2'`);
       const leg2 = await legOf(B, 2);
-
-      // A received file on route R's inbound channel, as the receive stage leaves it.
-      const id = randomUUID();
-      const runId = randomUUID();
-      const bytes = Buffer.from(DEMO_X12_FILE, 'utf8');
-      const key = `t/${B}/in/2026/12/24/${id}`;
-      await adapters.blobs.put(key, bytes, {
-        tenantId: B,
-        artifactId: id,
-        contentType: 'application/octet-stream',
-      });
-      await adapters.tracking.createArtifact(B, {
-        id,
-        kind: 'file',
-        direction: 'in',
-        stage: 'received',
-        runId,
-        channelId: inChannel?.id as string,
-        blob: { key, offset: 0, length: bytes.length },
-      });
-
-      // The engine's own process queue handler runs the parse stage, where `acknowledge` runs.
-      const lines = captureLogger();
-      const handlers = createEngineHandlers({
-        adapters,
-        channels: apiChannelRegistry({ clock, localdir: false }),
-        log: lines,
-        metrics: () => {},
-      });
-      const failed = await handlers.process([
-        {
-          messageId: 'm1',
-          receiveCount: 1,
-          job: {
-            tenantId: B,
-            artifactId: id,
-            stage: 'received',
-            attempt: 0,
-            runId,
-            traceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
-          },
-        },
-      ]);
-      expect(failed).toEqual([]);
-
-      const children = async (parentId: string) => {
-        const page = await adapters.tracking.listChildren(B, parentId, {});
-        const found = await Promise.all(
-          page.items.map((c) => adapters.tracking.getArtifact(B, c.childId)),
-        );
-        return found.filter((c) => c !== null);
-      };
-      const acks = [];
-      for (const doc of await children(id)) {
-        if (doc.direction === 'out') acks.push(...(await children(doc.id)));
-      }
-      expect(acks.map((f) => ({ messageType: f.messageType, channelId: f.channelId }))).toEqual([
-        { messageType: '997', channelId: out2?.id },
-      ]);
+      expect(await acksOfBuyerFile(B)).toEqual([{ messageType: '997', channelId: out2?.id }]);
       expect(leg2?.channel).toBe('OUT-2');
     });
 
@@ -1535,34 +1547,180 @@ describe('WP-522b Q-338 bundles carry the acknowledgement leg by route code and 
       expect(await ackLegIdIn(A, 'WATCHER')).toBe(leg2?.id);
       expect(await changesOf(A, key)).toEqual([]);
     });
+  });
 
-    it('Q-338 SPEC-Q-380 a replacement that drops the seq of a partner leg is refused', async () => {
-      const entities = await configOf(A);
+  describe('WP-522c Q-380 a replaced route that loses the seq of a partner leg', () => {
+    // Tenant E: A's configuration imported, then KEEPER acknowledging on leg 1 of R. The bundle
+    // carries R with leg 1 only and no partner, so BUYER and WATCHER (leg 2) lose their leg.
+    let key: string;
+    type Image = { attributes: { acknowledgement: Record<string, unknown> } };
+    let changes: {
+      entityType: string;
+      code: string;
+      action: string;
+      before: Image | null;
+      after: Image | null;
+    }[];
+    let diffHash: string;
+    let auditBefore: number;
+
+    beforeAll(async () => {
+      const { bytes } = await exportFrom(A, { all: true });
+      await previewAndApply(E, bytes);
+      const leg1 = await legOf(E, 1);
+      await withTenant(owner.db, E, (tx) =>
+        tx.insert(partner).values({
+          id: randomUUID(),
+          tenantId: E,
+          code: 'KEEPER',
+          name: 'Keeper',
+          isSelf: false,
+          active: true,
+          attributes: ack997(leg1?.id as string),
+        }),
+      );
+      const entities = await configOf(E);
       entities.partners = [];
       entities.routes = entities.routes.map((r) => ({
         ...r,
         outbound: (r.outbound as { seq: number }[]).filter((l) => l.seq !== 2),
       }));
-      const key = await stage(
-        A,
+      key = await stage(
+        E,
         buildBundleArchive(entities, {
           bundleId: randomUUID(),
-          sourceTenant: 'ack-a',
+          sourceTenant: 'ack-e',
           sourceEnv: 'test',
           exportedAt: new Date().toISOString(),
           scope: 'selected',
         }).bytes,
       );
-      const preview = await gql(yoga, PREVIEW, await as(A), { k: key });
-      expect(preview.body.errors).toMatchObject([
-        {
-          message: expect.stringContaining(
-            'its acknowledgement leg, route R seq 2, is not on route R after the import',
-          ),
-          extensions: { code: 'BAD_USER_INPUT' },
-        },
+      const preview = await gql(yoga, PREVIEW, await as(E), { k: key });
+      expect(preview.body.errors).toBeUndefined();
+      ({ changes, diffHash } = preview.body.data.previewConfigImport);
+      auditBefore = (
+        (await rows(E, sql`SELECT count(*)::int AS n FROM audit_event`))[0] as { n: number }
+      ).n;
+    }, 30_000);
+
+    it('Q-380 AC1 AC4 a lost acknowledgement leg is cleared and listed as an update', () => {
+      expect(changes.map((c) => `${c.action} ${c.entityType} ${c.code}`)).toEqual([
+        'UPDATE partner BUYER',
+        'UPDATE partner WATCHER',
+        'UPDATE route R',
       ]);
+      const buyer = changes[0];
+      expect(buyer?.before?.attributes.acknowledgement.outboundLeg).toEqual({ route: 'R', seq: 2 });
+      expect(buyer?.after?.attributes).toEqual({
+        acknowledgement: { kind: 'x12-997', when: 'always' },
+      });
+      expect(changes.some((c) => c.code === 'KEEPER')).toBe(false);
+    });
+
+    it('Q-380 AC8 section 15 a developer of E cannot preview or apply', async () => {
+      const developer = { ...(await asUser('developer')), 'x-spur-tenant': slugs[E] as string };
+      for (const op of [
+        `mutation { previewConfigImport(uploadKey: "${key}") { diffHash } }`,
+        `mutation { applyConfigImport(uploadKey: "${key}", expectedDiffHash: "${diffHash}") { run { id } } }`,
+      ]) {
+        expect(codes((await gql(yoga, op, developer)).body)).toContain('FORBIDDEN');
+      }
+    });
+
+    it('Q-380 WP-522c stale previews: one taken before a partner changed is refused', async () => {
+      const [watcher] = await rows(E, sql`SELECT name FROM partner WHERE code = 'WATCHER'`);
+      await withTenant(owner.db, E, (tx) =>
+        tx.update(partner).set({ name: 'Watcher 2' }).where(eq(partner.code, 'WATCHER')),
+      );
+      const stale = await gql(yoga, APPLY, await as(E), { k: key, h: diffHash });
+      expect(stale.body.data.applyConfigImport.errors).toMatchObject([{ code: 'CONFLICT' }]);
+      expect(await legOf(E, 2)).toBeDefined();
+      await withTenant(owner.db, E, (tx) =>
+        tx
+          .update(partner)
+          .set({ name: (watcher as { name: string }).name })
+          .where(eq(partner.code, 'WATCHER')),
+      );
+    });
+
+    it('Q-380 AC2 AC4 AC8 REQ-API-008 REQ-API-009 REQ-SEC-001 the apply clears the leg, audits each partner and reads only E', async () => {
+      const aBuyerLeg = await ackLegIdIn(A, 'BUYER');
+      const applied = await gql(yoga, APPLY, await as(E), { k: key, h: diffHash });
+      expect(applied.body.data.applyConfigImport.errors).toEqual([]);
+      expect(await legOf(E, 2)).toBeUndefined();
+      expect(await ackLegIdIn(E, 'BUYER')).toBeNull();
+      expect(await ackLegIdIn(E, 'WATCHER')).toBeNull();
+      // AC4: KEEPER's leg 1 is still on R, so it is re-pointed to the new leg 1.
+      expect(await ackLegIdIn(E, 'KEEPER')).toBe((await legOf(E, 1))?.id);
+      const audited = await rows(
+        E,
+        sql`SELECT entity_type, after->>'code' AS code,
+                   after->'attributes'->'acknowledgement' ? 'outboundLeg' AS leg
+            FROM audit_event WHERE action = 'applyConfigImport' AND before IS NOT NULL
+            AND entity_type = 'partner' ORDER BY 2`,
+      );
+      expect(audited).toEqual([
+        { entity_type: 'partner', code: 'BUYER', leg: false },
+        { entity_type: 'partner', code: 'WATCHER', leg: false },
+      ]);
+      // Two partner updates, the route update and the summary event.
+      expect(await rows(E, sql`SELECT count(*)::int AS n FROM audit_event`)).toEqual([
+        { n: auditBefore + 4 },
+      ]);
+      expect(await changesOf(E, key)).toEqual([]);
+      // Tenant A is untouched, and no partner of E names a leg of A.
+      expect(await ackLegIdIn(A, 'BUYER')).toBe(aBuyerLeg);
       expect(await legOf(A, 2)).toBeDefined();
+      expect(
+        await rows(
+          E,
+          sql`SELECT count(*)::int AS n FROM partner WHERE attributes::text LIKE ${`%${aBuyerLeg}%`}`,
+        ),
+      ).toEqual([{ n: 0 }]);
+    });
+
+    it('Q-380 AC3 REQ-ACK-002 after the apply a BUYER file is acknowledged on the reply leg', async () => {
+      const [out1] = await rows(E, sql`SELECT id FROM channel WHERE code = 'OUT-1'`);
+      // No leg in BUYER's settings: the route's first matching outbound leg, leg 1 (OUT-1).
+      expect(await acksOfBuyerFile(E)).toEqual([{ messageType: '997', channelId: out1?.id }]);
+    });
+
+    it('Q-380 AC5 a listed partner naming a seq its route in the bundle lacks is still refused', async () => {
+      const entities = await configOf(E);
+      entities.partners = entities.partners
+        .filter((p) => p.code === 'KEEPER')
+        .map((p) => ({
+          ...p,
+          attributes: {
+            acknowledgement: {
+              kind: 'x12-997',
+              when: 'always',
+              outboundLeg: { route: 'R', seq: 2 },
+            },
+          },
+        }));
+      const before = await configOf(E);
+      const bad = await stage(
+        E,
+        buildBundleArchive(entities, {
+          bundleId: randomUUID(),
+          sourceTenant: 'ack-e',
+          sourceEnv: 'test',
+          exportedAt: new Date().toISOString(),
+          scope: 'selected',
+        }).bytes,
+      );
+      const message = 'partners KEEPER: the acknowledgement leg names route R seq 2';
+      const preview = await gql(yoga, PREVIEW, await as(E), { k: bad });
+      expect(preview.body.errors).toMatchObject([
+        { message: expect.stringContaining(message), extensions: { code: 'BAD_USER_INPUT' } },
+      ]);
+      const hash = diffHashOf(configDiff(entities, before, 'selected'));
+      const apply = await gql(yoga, APPLY, await as(E), { k: bad, h: hash });
+      expect(apply.body.data.applyConfigImport.errors).toMatchObject([
+        { code: 'CONFIG_INVALID', message: expect.stringContaining(message) },
+      ]);
+      expect(await configOf(E)).toEqual(before);
     });
   });
 
@@ -1594,6 +1752,59 @@ describe('WP-522b Q-338 bundles carry the acknowledgement leg by route code and 
     expect(read.danglingAckLegs).toEqual(['LOST']);
     expect(read.entities.partners[0]?.attributes).toEqual({
       acknowledgement: { kind: 'x12-997', when: 'always' },
+    });
+  });
+
+  describe('WP-522c Q-380 the manifest lists dangling acknowledgement legs', () => {
+    it('Q-380 AC6 REQ-API-008 a dangling leg is a manifest warning in the archive, the row and the audit', async () => {
+      const first = await exportFrom(D, { all: true });
+      const second = await exportFrom(D, { all: true });
+      const warnings = { danglingAckLegs: ['LOST'] };
+      expect(first.bundle.manifest.warnings).toEqual(warnings);
+      expect(JSON.parse(text(unzipSync(first.bytes)['manifest.json'])).warnings).toEqual(warnings);
+      expect(
+        await rows(
+          D,
+          sql`SELECT manifest->'warnings' AS w FROM config_bundle WHERE id = ${first.bundle.id}`,
+        ),
+      ).toEqual([{ w: warnings }]);
+      expect(
+        await rows(
+          D,
+          sql`SELECT after->'manifest'->'warnings' AS w FROM audit_event
+              WHERE action = 'exportConfig' AND entity_id = ${first.bundle.id}`,
+        ),
+      ).toEqual([{ w: warnings }]);
+      // Section 3: two exports of the same configuration differ only in bundle id and time.
+      const { bundleId: _a, exportedAt: _ta, ...restA } = first.bundle.manifest;
+      const { bundleId: _b, exportedAt: _tb, ...restB } = second.bundle.manifest;
+      expect(restA).toEqual(restB);
+      const fa = unzipSync(first.bytes);
+      const fb = unzipSync(second.bytes);
+      for (const name of Object.keys(fa).filter((n) => n !== 'manifest.json')) {
+        expect(fa[name]).toEqual(fb[name]);
+      }
+    });
+
+    it('Q-380 AC6 an export with no dangling leg has no warnings key', async () => {
+      const { bundle, bytes } = await exportFrom(A, { all: true });
+      expect('warnings' in bundle.manifest).toBe(false);
+      expect(text(unzipSync(bytes)['manifest.json'])).not.toContain('warnings');
+    });
+
+    it('Q-380 AC7 a bundle with warnings reads back with the list, previews and applies', async () => {
+      const { bytes } = await exportFrom(D, { all: true });
+      const read = readBundleArchive(bytes);
+      expect(read.ok && read.manifest).toMatchObject({
+        formatVersion: 1,
+        warnings: { danglingAckLegs: ['LOST'] },
+      });
+      const { key, changes } = await previewAndApply(F, bytes);
+      expect(changes.map((c) => `${c.action} ${c.entityType} ${c.code}`)).toEqual([
+        'CREATE partner LOST',
+      ]);
+      expect(await ackLegIdIn(F, 'LOST')).toBeNull();
+      expect(await changesOf(F, key)).toEqual([]);
     });
   });
 });

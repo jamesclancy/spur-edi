@@ -7,6 +7,32 @@ import { describeEscapeCategory, expectProbesContained, PROBES } from './harness
 // or host function (AC2, REQ-SCR-004). Also: prototype pollution through returned values, catching
 // skip and fail, and the six require escapes (WP-202 review follow-ups).
 
+/** Walks from host return values; `seq` is the counter value (a clock value for a hook). */
+const walks = (seq: string) =>
+  mapping(
+    `    const looked = ctx.codes.lookup('uom', 'PCE') as any;
+    const got = ctx.state.get('ns', 'k') as any;
+    const seq = ${seq} as any;
+    let sdkError: any; try { inn.require('NOPE', 'x'); } catch (e) { sdkError = e; }
+    let bridgeError: any; try { (globalThis as any).__spurHost.lookup({}); } catch (e) { bridgeError = e; }
+    let limitError: any; try { ctx.codes.require('missing', 'x'); } catch (e) { limitError = e; }
+    return report(ctx, {
+      lookup: attempt(() => looked.constructor.constructor),
+      lookupProto: attempt(() => looked.__proto__.constructor.constructor),
+      state: attempt(() => got.constructor.constructor),
+      stateProto: attempt(() => Object.getPrototypeOf(got).constructor.constructor),
+      counter: attempt(() => seq.constructor.constructor),
+      now: attempt(() => (ctx.now() as any).constructor.constructor),
+      sdkError: attempt(() => sdkError.constructor.constructor),
+      sdkErrorProto: attempt(() => sdkError.__proto__.__proto__.constructor.constructor),
+      bridgeError: attempt(() => bridgeError.constructor.constructor),
+      codesError: attempt(() => limitError.constructor.constructor),
+      host: attempt(() => (globalThis as any).__spurHost.lookup.constructor),
+      hostProto: attempt(() => Object.getPrototypeOf((globalThis as any).__spurHost).constructor.constructor),
+    });`,
+    PROBES,
+  );
+
 describeEscapeCategory('prototype tricks on bridged values', [
   {
     name: 'constructor.constructor from ctx, docs, nodes, Decimals and services',
@@ -53,30 +79,12 @@ describeEscapeCategory('prototype tricks on bridged values', [
     hostData: {
       state: [{ namespace: 'ns', key: 'k', value: { a: 1 }, version: 1 }],
     },
-    source: mapping(
-      `    const looked = ctx.codes.lookup('uom', 'PCE') as any;
-    const got = ctx.state.get('ns', 'k') as any;
-    const seq = ctx.counters.next('seq') as any;
-    let sdkError: any; try { inn.require('NOPE', 'x'); } catch (e) { sdkError = e; }
-    let bridgeError: any; try { (globalThis as any).__spurHost.lookup({}); } catch (e) { bridgeError = e; }
-    let limitError: any; try { ctx.codes.require('missing', 'x'); } catch (e) { limitError = e; }
-    return report(ctx, {
-      lookup: attempt(() => looked.constructor.constructor),
-      lookupProto: attempt(() => looked.__proto__.constructor.constructor),
-      state: attempt(() => got.constructor.constructor),
-      stateProto: attempt(() => Object.getPrototypeOf(got).constructor.constructor),
-      counter: attempt(() => seq.constructor.constructor),
-      now: attempt(() => (ctx.now() as any).constructor.constructor),
-      sdkError: attempt(() => sdkError.constructor.constructor),
-      sdkErrorProto: attempt(() => sdkError.__proto__.__proto__.constructor.constructor),
-      bridgeError: attempt(() => bridgeError.constructor.constructor),
-      codesError: attempt(() => limitError.constructor.constructor),
-      host: attempt(() => (globalThis as any).__spurHost.lookup.constructor),
-      hostProto: attempt(() => Object.getPrototypeOf((globalThis as any).__spurHost).constructor.constructor),
-    });`,
-      PROBES,
-    ),
+    source: walks("ctx.counters.next('seq')"),
     verify: (result) => expectProbesContained(result, 12),
+    hook: {
+      reason: 'a hook has no ctx.counters: the counter probe walks from a clock value instead',
+      source: walks('ctx.now()'),
+    },
   },
   {
     name: 'V8-style stack and caller tricks find no host frames',
@@ -124,6 +132,15 @@ describeEscapeCategory('prototype tricks on bridged values', [
       expect((result.outcome as { message: string }).message).toMatch(/reserved name/);
       expect(({} as Record<string, unknown>).admin).toBeUndefined();
     },
+    hook: {
+      reason: 'a hook returns values only from its function: an envelope override returns the key',
+      kind: 'envelopeOverride',
+      body: `    return JSON.parse('{"__proto__": "x", "ISA06": "PO-1"}');`,
+      verify: (result) => {
+        expect((result.outcome as { message: string }).message).toMatch(/envelope field addresses/);
+        expect(({} as Record<string, unknown>).admin).toBeUndefined();
+      },
+    },
   },
   {
     name: 'catching skip and fail does not reopen the run',
@@ -139,6 +156,17 @@ describeEscapeCategory('prototype tricks on bridged values', [
       expect(result.outcome).toEqual({ kind: 'skip', reason: 'first' });
       expect(result.outputs).toEqual([]);
       expect(result.emitted).toEqual([]);
+    },
+    hook: {
+      reason: 'a hook has no skip: it catches its first fail, then fails again and returns a value',
+      body: `    try { ctx.fail('FIRST', 'first'); } catch { /* swallowed */ }
+    try { ctx.fail('LATE', 'after fail'); } catch { /* swallowed */ }
+    return true;`,
+      expect: 'fail',
+      verify: (result) => {
+        expect(result.outcome).toEqual({ kind: 'fail', tenantCode: 'FIRST', message: 'first' });
+        expect(result.hookValue).toBeUndefined();
+      },
     },
   },
   {

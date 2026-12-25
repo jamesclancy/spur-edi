@@ -40,11 +40,12 @@ export interface IncomingFile { remoteId: string; name: string; size?: number; m
 - REQ-CH-002 Inbound polling: list, filter by glob or regex, skip files still being written (size unchanged across two listings or older than a minimum age), download, store, then run the post-action (delete, move, or leave and remember). The remote file is never touched before the store commits.
 - REQ-CH-003 Duplicates: a file with the same channel, name and SHA-256 seen within the window (default 30 days) follows the channel policy: skip, error `DUPLICATE_FILE`, or allow.
 - REQ-CH-004 Secrets live only in the SecretStore. The UI treats secret fields as write-only, and the API never returns them.
-- REQ-CH-005 `testChannel` connects, authenticates and lists or sends a probe, and returns latency and a typed error.
+- REQ-CH-005 `testChannel` connects, authenticates and lists or sends a probe, and returns latency and a typed error. `testChannel` applies REQ-SEC-012 before it connects, and a refused destination is reported with the same code and message for every refused address, so the answer does not tell internal hosts apart.
 - REQ-CH-006 SFTP pins the server host key; FTPS validates certificates with optional pinning. Unknown keys fail with `CHANNEL_AUTH`.
 - REQ-CH-007 One poller per channel at a time, enforced by a lease in the database. Per-channel concurrency and rate limits are configurable.
 - REQ-CH-008 `http-in` stores the body before replying `202 Accepted` with the artifact id. It supports API key, HMAC signature and mTLS on a custom domain, and honours an `Idempotency-Key` header.
-- REQ-CH-009 `http-out` supports basic, bearer and OAuth2 client-credentials auth, configurable success codes and timeout. The response body MAY be stored as an inbound artifact, for synchronous acknowledgements.
+- REQ-CH-009 `http-out` supports basic, bearer and OAuth2 client-credentials auth, configurable success codes and timeout. The response body MAY be stored as an inbound artifact, for synchronous acknowledgements. Under runtime `aws`, `url` and `authUrl` must be `https`. `http-out` does not follow redirects.
 - REQ-CH-010 AS2 uses Transfer Family profiles, agreements and connectors referenced by id in channel settings. MDN results arrive through EventBridge and are recorded on the outbound artifact.
 - REQ-CH-011 Three consecutive poll failures raise a channel-health alert. The dashboard shows each channel’s last success.
 - REQ-CH-012 Optional archive copies every file of a channel to the archive prefix with its own retention.
+- REQ-CH-013 Channel hosts: the settings of `sftp`, `ftp`, `ftps`, `http-out`, `smtp`, `imap` and `pop3` name a host, never a destination inside the deployment. REQ-SEC-012 is enforced at connect time, not only when settings are saved.
