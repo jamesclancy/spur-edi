@@ -434,6 +434,19 @@ describe('REQ-WEB-004 partners CRUD controls (AC4)', () => {
   });
 });
 
+describe('REQ-WEB-004 Q-506 removing a partner identifier', () => {
+  it('REQ-WEB-004 Q-506 removing every identifier from a partner sends identifiers: []', async () => {
+    renderPartners('DEVELOPER');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit GLOBEX' }));
+    await user.click(screen.getByRole('button', { name: 'Remove identifiers 1' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.map((c) => c.op)).toEqual(['UpsertPartner']));
+    // SPEC-Q-506: `identifiers` has a schema default, so an empty list is sent and clears them.
+    expect(calls[0]?.variables).toMatchObject({ input: { id: 'p1', identifiers: [] } });
+  });
+});
+
 describe('WP-317 AC6 CR-032 partner acknowledgement settings in the console', () => {
   it('REQ-ACK-004 WP-317 AC6 emptying the deadline clears it and the checkbox saves', async () => {
     renderPartners('DEVELOPER');
@@ -518,13 +531,8 @@ describe('REQ-WEB-009 envelope profiles per partner and editype (AC1, AC4)', () 
         id: 'e1',
         partnerId: 'p1',
         editype: 'X12',
-        // SPEC-Q-440: the generated form sends an untouched optional array as [].
-        settings: {
-          editype: 'x12',
-          senderId: 'ACME',
-          receiverId: 'GLOBEX',
-          overridableFields: [],
-        },
+        // SPEC-Q-440: an untouched optional list is left out under Q-440's decision (WP-318 AC10).
+        settings: { editype: 'x12', senderId: 'ACME', receiverId: 'GLOBEX' },
       },
     });
     expect(refresh).toHaveBeenCalled();
@@ -544,8 +552,8 @@ describe('REQ-WEB-009 envelope profiles per partner and editype (AC1, AC4)', () 
       input: {
         partnerId: 'p1',
         editype: 'EDIFACT',
-        // SPEC-Q-440: the generated form sends an untouched optional array as [].
-        settings: { editype: 'edifact', syntaxIdentifier: 'UNOC', overridableFields: [] },
+        // SPEC-Q-440: an untouched optional list is left out under Q-440's decision (WP-318 AC10).
+        settings: { editype: 'edifact', syntaxIdentifier: 'UNOC' },
       },
     });
     expect(dialog.queryByRole('form', { name: 'New EDIFACT envelope profile' })).toBeNull();
@@ -660,6 +668,34 @@ describe('WP-318 hook settings in the generated forms (AC10)', () => {
     expect(input.settings).not.toHaveProperty('filenameHook');
   });
 
+  it('REQ-WEB-009 Q-440 saving an untouched http-out channel sends no successCodes', async () => {
+    const out: ChannelRow = {
+      ...sftp,
+      id: 'c3',
+      code: 'GLOBEX-HTTP',
+      direction: 'OUT',
+      type: 'http-out',
+      settings: { url: 'https://edi.globex.test/in' },
+      scheduleCron: null,
+    };
+    const developer: Role = 'DEVELOPER';
+    render(
+      <TenantProviders tenant="acme" role={developer}>
+        <ChannelsScreen channels={[out]} egressAddresses={[]} schemas={schemas.channels} />
+      </TenantProviders>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit GLOBEX-HTTP' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.map((c) => c.op)).toEqual(['UpsertChannel']));
+    const { input } = (calls[0]?.variables ?? {}) as {
+      input: { settings: Record<string, unknown> };
+    };
+    expect(input.settings).toMatchObject({ url: 'https://edi.globex.test/in' });
+    // SPEC-Q-440: absent means 2xx; an untouched list is not sent as [] (which fails min(1)).
+    expect(input.settings).not.toHaveProperty('successCodes');
+  });
+
   it('REQ-WEB-009 Q-345 saving an untouched envelope profile sends no overrideHook (SPEC-Q-440)', async () => {
     renderPartners('DEVELOPER');
     const user = userEvent.setup();
@@ -671,9 +707,9 @@ describe('WP-318 hook settings in the generated forms (AC10)', () => {
       input: { settings: Record<string, unknown> };
     };
     expect(input.settings).not.toHaveProperty('overrideHook');
-    // SPEC-Q-440: packages/ui sends an optional array without rows as []; the question asks for
-    // it to be left out like an empty optional record (Q-345).
-    expect(input.settings).toEqual({ editype: 'x12', senderId: 'ACME', overridableFields: [] });
+    // SPEC-Q-440: an optional list without rows is left out under Q-440's decision, like an empty
+    // optional record (Q-345).
+    expect(input.settings).toEqual({ editype: 'x12', senderId: 'ACME' });
   });
 });
 
