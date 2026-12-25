@@ -66,13 +66,15 @@ beforeAll(async () => {
     },
     ready: async () => true,
   });
-  api = createServer(yoga);
-  await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve));
-  process.env.SPUR_API_URL = `http://127.0.0.1:${(api.address() as AddressInfo).port}/graphql`;
+  const server = createServer(yoga);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  api = server;
+  process.env.SPUR_API_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/graphql`;
 });
 
 afterAll(async () => {
-  if (api) await new Promise((resolve) => api.close(resolve));
+  const server = api;
+  if (server) await new Promise((resolve) => server.close(resolve));
 });
 
 describe('REQ-API-006 Q-581 the built console talks to the production API', () => {
