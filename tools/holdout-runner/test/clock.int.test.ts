@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -246,6 +247,65 @@ describe('WP-314o clock and housekeeping steps on the local target', () => {
     const [lines = []] = [...rec.logs.values()];
     const retries = lines.filter((l) => l.event === 'deliver.retry');
     expect(retries).toHaveLength(1);
+    await target.close();
+  });
+
+  it('WP-314n AC1 REQ-ENG-003 a worker killed while it delivers a file is restarted past the lease and a housekeeping pass, and the file is delivered exactly once', async () => {
+    const { bundle, root } = await ackBundle();
+    const out = join(root, 'out');
+    // A FIFO at the upload's temporary name (`.<name>.spur-tmp`, REQ-ENG-006) holds the delivery
+    // in `processing`, under its lease, until the worker is killed. The twin ignores temporary
+    // names, so the folder still counts as empty.
+    const fifo = join(out, '.orders.edi.spur-tmp');
+    const rec = recordingParts();
+    const local = createLocalTarget({ db: app.db, openStack: stackOpener(env, rec.parts) });
+    const faults: string[] = [];
+    /** What the runner last read from BIGBOX's channel: its final check. */
+    let delivered: string[] = [];
+    const target: Target = {
+      kind: 'local',
+      async open(setup) {
+        const session = await local.open(setup);
+        execFileSync('mkfifo', [fifo]);
+        return {
+          ...session,
+          tenantId: session.tenantId,
+          outboundChannels: session.outboundChannels,
+          drop: (c, n, b) => session.drop(c, n, b),
+          async outbound(c) {
+            const files = await session.outbound(c);
+            if (c === 'ack-out') delivered = files.map((f) => f.name);
+            return files;
+          },
+          artifacts: () => session.artifacts(),
+          async fault(step) {
+            faults.push(`${step.fault} ${step.state}`);
+            // Gone before the new worker starts, so its delivery can write.
+            if (step.fault === 'worker' && step.state === 'running')
+              await rm(fifo, { force: true });
+            await session.fault?.(step);
+          },
+          close: () => session.close(),
+        };
+      },
+      close: () => local.close(),
+    };
+    const result = await runFixture('killed-worker', bundle, target);
+    if (result.set?.passed !== 1) {
+      console.error(JSON.stringify(result.set?.failures));
+      for (const [tenant, lines] of rec.logs) {
+        console.error(tenant, lines.map((l) => `${l.level} ${l.event}`).join('\n'));
+      }
+    }
+    expect(result.set).toMatchObject({ total: 1, passed: 1, failures: [] });
+    expect(result.code).toBe(0);
+    expect(faults).toEqual(['worker stopped', 'worker running']);
+    // Exactly once: one file on BIGBOX's channel once everything settled.
+    expect(delivered).toEqual(['orders.edi']);
+    // The restarted worker took the killed delivery over once its lease had run out on the moved
+    // clock: from the job's redelivery or from the stuck-lease sweep, whichever came first.
+    const [lines = []] = [...rec.logs.values()];
+    expect(lines.filter((l) => l.event === 'housekeeping.done')).toHaveLength(1);
     await target.close();
   });
 
