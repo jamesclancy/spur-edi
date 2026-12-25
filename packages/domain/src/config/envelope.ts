@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SpurError } from '../errors.ts';
+import { hookReferenceSchema } from './hooks.ts';
 import { withoutSecretKeys } from './secrets.ts';
 
 const char = z.string().length(1);
@@ -44,6 +45,98 @@ const functionalIds = z
         });
       }
     }
+  });
+
+/**
+ * SPEC-Q-387: the envelope addresses an X12 profile may list for its override hook, each mapped to
+ * the settings field the override replaces (a dotted path into the settings).
+ */
+export const X12_OVERRIDABLE_ADDRESSES: Readonly<Record<string, string>> = Object.freeze({
+  ISA01: 'authorizationQualifier',
+  ISA02: 'authorizationInformation',
+  ISA03: 'securityQualifier',
+  ISA04: 'securityInformation',
+  ISA05: 'senderQualifier',
+  ISA06: 'senderId',
+  ISA07: 'receiverQualifier',
+  ISA08: 'receiverId',
+  GS02: 'applicationSenderCode',
+  GS03: 'applicationReceiverCode',
+});
+
+/**
+ * X12 addresses the engine owns and a profile can never list (CR-030 decision 2, SPEC-Q-387):
+ * control numbers, counts, and envelope dates and times.
+ */
+export const X12_ENGINE_OWNED_ADDRESSES: readonly string[] = Object.freeze([
+  'ISA13',
+  'GS06',
+  'ST02',
+  'SE01',
+  'GE01',
+  'IEA01',
+  'ISA09',
+  'ISA10',
+  'GS04',
+  'GS05',
+]);
+
+/** SPEC-Q-387: the EDIFACT addresses a profile may list, each mapped to the field it replaces. */
+export const EDIFACT_OVERRIDABLE_ADDRESSES: Readonly<Record<string, string>> = Object.freeze({
+  'UNB.S002.0004': 'sender.id',
+  'UNB.S002.0007': 'sender.qualifier',
+  'UNB.S002.0008': 'sender.routing',
+  'UNB.S003.0010': 'recipient.id',
+  'UNB.S003.0007': 'recipient.qualifier',
+  'UNB.S003.0014': 'recipient.routing',
+  'UNB.0026': 'applicationReference',
+  'UNB.0029': 'processingPriority',
+  'UNB.0032': 'agreementId',
+  'UNG.S006.0040': 'groups.sender.id',
+  'UNG.S006.0007': 'groups.sender.qualifier',
+  'UNG.S007.0044': 'groups.recipient.id',
+  'UNG.S007.0007': 'groups.recipient.qualifier',
+});
+
+/** EDIFACT addresses the engine owns (CR-030 decision 2, SPEC-Q-387). */
+export const EDIFACT_ENGINE_OWNED_ADDRESSES: readonly string[] = Object.freeze([
+  'UNB.0020',
+  'UNG.0048',
+  'UNH.0062',
+  'UNT.0074',
+  'UNE.0060',
+  'UNZ.0036',
+  'UNB.S004.0017',
+  'UNB.S004.0019',
+  'UNG.S004.0017',
+  'UNG.S004.0019',
+]);
+
+/**
+ * `overridableFields` of one editype: unique addresses from its listable set. An engine-owned
+ * address is refused as engine-owned (CR-030 decision 2); any other unlisted one as unknown.
+ */
+const overridableFields = (listable: Readonly<Record<string, string>>, owned: readonly string[]) =>
+  z.array(z.string()).superRefine((addresses, ctx) => {
+    const seen = new Set<string>();
+    addresses.forEach((address, i) => {
+      if (owned.includes(address)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [i],
+          message: `${address} is engine-owned and cannot be overridden`,
+        });
+      } else if (!Object.hasOwn(listable, address)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [i],
+          message: `${address} is not an address a profile may list for an override hook`,
+        });
+      } else if (seen.has(address)) {
+        ctx.addIssue({ code: 'custom', path: [i], message: `${address} is listed twice` });
+      }
+      seen.add(address);
+    });
   });
 
 /**
@@ -95,6 +188,13 @@ const x12Fields = {
     .optional(),
   /** GS01 by transaction set, for sets other than 850, 810, 856, 997 and 999. */
   functionalIds: functionalIds.optional(),
+  /** The hook that may override the listed addresses (CR-030 decision 4, SPEC-Q-385). */
+  overrideHook: hookReferenceSchema.optional(),
+  /** Addresses the override hook may set (CR-030 decision 2, SPEC-Q-387). */
+  overridableFields: overridableFields(
+    X12_OVERRIDABLE_ADDRESSES,
+    X12_ENGINE_OWNED_ADDRESSES,
+  ).optional(),
 };
 
 const edifactParty = z.strictObject({
@@ -169,7 +269,13 @@ const edifactFields = {
       unb: limit(EDIFACT_CONTROL_NUMBER_MAX),
       unh: limit(EDIFACT_CONTROL_NUMBER_MAX),
     })
-    .optional(),
+    .optional() /** The hook that may override the listed addresses (CR-030 decision 4, SPEC-Q-385). */,
+  overrideHook: hookReferenceSchema.optional(),
+  /** Addresses the override hook may set (CR-030 decision 2, SPEC-Q-387). */
+  overridableFields: overridableFields(
+    EDIFACT_OVERRIDABLE_ADDRESSES,
+    EDIFACT_ENGINE_OWNED_ADDRESSES,
+  ).optional(),
 };
 
 /** A complete X12 profile, as resolved for serialization. */

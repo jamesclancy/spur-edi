@@ -15,7 +15,13 @@ import type {
   routeOutbound,
   translationRule,
 } from '@spur/db/schema';
-import { DEFAULT_ACK_SLA_MINUTES, SpurError, type TenantSettings } from '@spur/domain';
+import {
+  DEFAULT_ACK_SLA_MINUTES,
+  hookReferenceSchema,
+  outboundLegFiltersSchema,
+  SpurError,
+  type TenantSettings,
+} from '@spur/domain';
 import type {
   Clock,
   CompiledChannel,
@@ -37,7 +43,8 @@ import { parseCompiledConfig } from './schema.ts';
 /**
  * The configuration rows of one tenant, as read by `compileTenantConfig`. The reader has
  * already dropped inactive partners, channels, routes and rules and every grammar that is not
- * published; mapping versions are the published versions of the rules' mappings.
+ * published; mappings and versions are those of the rules' mappings and of the mappings hook
+ * references name (`hookMappingCodes`), versions published only.
  */
 export interface ConfigRows {
   partners: (typeof partner.$inferSelect)[];
@@ -151,6 +158,163 @@ export function resolveRuleVersions(
     resolved.set(rule.id, version);
   }
   return resolved;
+}
+
+/** Where a hook reference was found: the entity, the setting and the mapping code it names. */
+export interface HookUse {
+  entity: 'channel' | 'route' | 'envelopeProfile';
+  id: string;
+  /** The entity's code; envelope profiles have none. */
+  code?: string;
+  setting: string;
+  mapping: string;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const OVERRIDE_HOOK = 'overrideHook';
+const FILENAME_HOOK = 'filenameHook';
+const LEG_FILTERS = 'outboundLegFilters';
+
+const describeUse = (use: Omit<HookUse, 'mapping'>): string =>
+  use.entity === 'channel'
+    ? `Channel ${use.code}`
+    : use.entity === 'route'
+      ? `Route ${use.code}`
+      : `Envelope profile ${use.id}`;
+
+const useDetails = (use: Omit<HookUse, 'mapping'>) => ({
+  entity: use.entity,
+  id: use.id,
+  ...(use.code === undefined ? {} : { code: use.code }),
+  setting: use.setting,
+});
+
+/**
+ * Mapping codes the hook settings of these rows name, read without validation, so the reader can
+ * load those mappings. `collectHookUses` validates the same settings.
+ */
+export function hookMappingCodes(
+  rows: Pick<ConfigRows, 'channels' | 'routes' | 'envelopeProfiles'>,
+): string[] {
+  const code = (ref: unknown) =>
+    isObject(ref) && typeof ref.mapping === 'string' ? [ref.mapping.trim()] : [];
+  const settings = (value: unknown) => (isObject(value) ? value : {});
+  const codes = [
+    ...rows.channels
+      .filter((c) => c.direction === 'out')
+      .flatMap((c) => code(settings(c.settings)[FILENAME_HOOK])),
+    ...rows.routes.flatMap((r) => {
+      const filters = settings(r.settings)[LEG_FILTERS];
+      return Array.isArray(filters) ? filters.flatMap((f) => code(settings(f).hook)) : [];
+    }),
+    ...rows.envelopeProfiles.flatMap((e) => code(settings(e.settings)[OVERRIDE_HOOK])),
+  ];
+  return [...new Set(codes)].sort(compareStrings);
+}
+
+/**
+ * Every hook reference in outbound channels, routes and envelope profiles (CR-030 decision 4,
+ * SPEC-Q-385, SPEC-Q-386). Inbound channels carry none: their settings schemas refuse it. A
+ * malformed reference, or a leg filter whose `seq` is not an outbound leg of its route in
+ * `legs`, is CONFIG_INVALID naming the entity and the setting.
+ */
+export function collectHookUses(
+  rows: Pick<ConfigRows, 'channels' | 'routes' | 'envelopeProfiles'>,
+  legs: ConfigRows['outbound'],
+): HookUse[] {
+  const uses: HookUse[] = [];
+  const reference = (where: Omit<HookUse, 'mapping'>, value: unknown): void => {
+    const parsed = hookReferenceSchema.safeParse(value);
+    if (!parsed.success) {
+      throw new SpurError(
+        'CONFIG_INVALID',
+        `${describeUse(where)} setting ${where.setting} is not a valid hook reference`,
+        { details: useDetails(where) },
+      );
+    }
+    uses.push({ ...where, mapping: parsed.data.mapping });
+  };
+  const settings = (value: unknown) => (isObject(value) ? value : {});
+
+  for (const c of rows.channels) {
+    const value = settings(c.settings)[FILENAME_HOOK];
+    if (c.direction !== 'out' || value === undefined) continue;
+    reference({ entity: 'channel', id: c.id, code: c.code, setting: FILENAME_HOOK }, value);
+  }
+
+  const legSeqs = new Map<string, Set<number>>();
+  for (const leg of legs) {
+    const seqs = legSeqs.get(leg.routeId) ?? new Set<number>();
+    seqs.add(leg.seq);
+    legSeqs.set(leg.routeId, seqs);
+  }
+  for (const r of rows.routes) {
+    const value = settings(r.settings)[LEG_FILTERS];
+    if (value === undefined) continue;
+    const where = { entity: 'route', id: r.id, code: r.code, setting: LEG_FILTERS } as const;
+    const parsed = outboundLegFiltersSchema.safeParse(value);
+    if (!parsed.success) {
+      throw new SpurError('CONFIG_INVALID', `Route ${r.code} setting ${LEG_FILTERS} is not valid`, {
+        details: useDetails(where),
+      });
+    }
+    for (const filter of parsed.data) {
+      // SPEC-Q-386: the leg is named by its seq.
+      if (!legSeqs.get(r.id)?.has(filter.seq)) {
+        throw new SpurError(
+          'CONFIG_INVALID',
+          `Route ${r.code} setting ${LEG_FILTERS} names outbound leg ${filter.seq}, which the route does not have`,
+          { details: { ...useDetails(where), seq: filter.seq } },
+        );
+      }
+      uses.push({
+        ...where,
+        setting: `${LEG_FILTERS}[seq=${filter.seq}].hook`,
+        mapping: filter.hook.mapping,
+      });
+    }
+  }
+
+  for (const e of rows.envelopeProfiles) {
+    const value = settings(e.settings)[OVERRIDE_HOOK];
+    if (value === undefined) continue;
+    reference({ entity: 'envelopeProfile', id: e.id, setting: OVERRIDE_HOOK }, value);
+  }
+  return uses;
+}
+
+/**
+ * The latest published version of each mapping a hook names (SPEC-Q-385: hooks are not pinned).
+ * A code that names no mapping of the tenant, or a mapping with no published version, is
+ * CONFIG_INVALID naming the entity, the setting and the code.
+ */
+export function resolveHookVersions(
+  uses: HookUse[],
+  mappings: ConfigRows['mappings'],
+  publishedVersions: ConfigRows['publishedVersions'],
+): ConfigRows['publishedVersions'] {
+  const byCode = new Map(mappings.map((m) => [m.code, m]));
+  const latest = new Map<string, ConfigRows['publishedVersions'][number]>();
+  for (const v of publishedVersions) {
+    const best = latest.get(v.mappingId);
+    if (best === undefined || v.version > best.version) latest.set(v.mappingId, v);
+  }
+  return uses.map((use) => {
+    const m = byCode.get(use.mapping);
+    const version = m === undefined ? undefined : latest.get(m.id);
+    if (version === undefined) {
+      throw new SpurError(
+        'CONFIG_INVALID',
+        m === undefined
+          ? `${describeUse(use)} setting ${use.setting} names mapping ${use.mapping}, which does not exist`
+          : `${describeUse(use)} setting ${use.setting} names mapping ${use.mapping}, which has no published version`,
+        { details: { ...useDetails(use), mapping: use.mapping } },
+      );
+    }
+    return version;
+  });
 }
 
 /**
@@ -360,8 +524,18 @@ export function assembleConfig(
     )
     .sort(byKey((r) => [r.fromEditype, r.fromMessageType, r.alt, r.id]));
 
+  // SPEC-Q-385: hook mappings run their latest published version. A leg filter names a leg of
+  // the route even when the leg's channel or partner is inactive (SPEC-Q-028), so the seq check
+  // reads the legs before any were dropped.
+  const hookVersions = resolveHookVersions(
+    collectHookUses(rows, input.outbound),
+    rows.mappings,
+    rows.publishedVersions,
+  );
   const mappingsById = new Map(rows.mappings.map((m) => [m.id, m]));
-  const referenced = new Map([...resolved.values()].map((v) => [v.id, v]));
+  const referenced = new Map(
+    [...resolved.values(), ...hookVersions].map((v) => [v.id, v] as const),
+  );
   const mappingBundles = [...referenced.values()]
     .map((v): CompiledMappingBundle => {
       const m = mappingsById.get(v.mappingId);
