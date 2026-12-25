@@ -7,6 +7,8 @@ import type { SecretField } from '../types.ts';
 export const HTTP_OUT_TYPE = 'http-out';
 
 const httpUrl = z.url({ protocol: /^https?$/ }).refine((u) => {
+  // Zod runs this refinement even when z.url() failed; that failure is already reported.
+  if (!URL.canParse(u)) return true;
   const url = new URL(u);
   return url.username === '' && url.password === '';
 }, 'Credentials belong in the channel secret, not the URL');
@@ -125,8 +127,11 @@ export function httpOutDestinationIssues(
   }
   const issues: DestinationSettingsIssue[] = [];
   for (const [path, value] of urls) {
+    // A value that is not a URL, or not http(s), is already reported by the base schema.
+    if (!URL.canParse(value)) continue;
     const url = new URL(value);
-    if (url.protocol !== 'https:') {
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') continue;
+    if (url.protocol === 'http:') {
       issues.push({ path, kind: 'scheme', message: 'Use https: http:// is not allowed here' });
       continue;
     }
