@@ -1,0 +1,105 @@
+{
+  "format": 2,
+  "set": "B",
+  "tags": ["critical"],
+  "description": "Synthetic: the worker is killed while the ORDERS to BIGBOX is being delivered; past the lease and a housekeeping pass, the restarted worker delivers it exactly once.",
+  "bundle": "bundle.zip",
+  "steps": [
+    {
+      "do": "drop",
+      "channel": "ack-in",
+      "file": "inbound/orders.edi"
+    },
+    {
+      "do": "wait",
+      "until": {
+        "artifacts": [
+          {
+            "match": {
+              "kind": "file",
+              "direction": "out",
+              "channel": "ack-out"
+            },
+            "count": 1,
+            "status": "processing"
+          }
+        ]
+      }
+    },
+    {
+      "do": "fault",
+      "fault": "worker",
+      "state": "stopped"
+    },
+    {
+      "do": "clock",
+      "advanceSeconds": 1200
+    },
+    {
+      "do": "fault",
+      "fault": "worker",
+      "state": "running"
+    },
+    {
+      "do": "housekeeping"
+    },
+    {
+      "do": "clock",
+      "advanceSeconds": 120
+    },
+    {
+      "do": "wait",
+      "until": {
+        "artifacts": [
+          {
+            "match": {
+              "kind": "file",
+              "direction": "out",
+              "channel": "ack-out"
+            },
+            "count": 1,
+            "stage": "sent",
+            "status": "ok"
+          }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "artifacts": [
+      {
+        "match": {
+          "kind": "file",
+          "direction": "out",
+          "channel": "ack-out"
+        },
+        "count": 1,
+        "stage": "sent",
+        "status": "ok"
+      }
+    ],
+    "extraOutbound": [
+      {
+        "channel": "ack-out",
+        "name": "orders.edi"
+      },
+      {
+        "channel": "ack-contrl",
+        "name": "*"
+      }
+    ],
+    "events": [
+      {
+        "match": {
+          "kind": "file",
+          "direction": "out",
+          "channel": "ack-out"
+        },
+        "code": "SENT",
+        "count": 1
+      }
+    ]
+  },
+  "settleSeconds": 5,
+  "timeBudgetSeconds": 120
+}

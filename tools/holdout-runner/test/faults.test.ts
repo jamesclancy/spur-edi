@@ -457,9 +457,9 @@ describe('the worker fault (WP-314n deliverable 1)', () => {
     let n = 0;
     const parts: StackParts = {
       ...fake.parts,
-      async startWorker(env, tenantId) {
+      async startWorker(env, tenantId, control) {
         const id = ++n;
-        const base = await fake.parts.startWorker(env, tenantId);
+        const base = await fake.parts.startWorker(env, tenantId, control);
         return Object.assign(base, { runs: async () => [`runs of worker ${id}`] });
       },
     };

@@ -1,0 +1,89 @@
+{
+  "format": 2,
+  "set": "B",
+  "tags": ["critical"],
+  "description": "Synthetic: the first delivery to BIGBOX fails, and a clock step past its one-minute backoff brings the retry, which is sent once.",
+  "bundle": "bundle.zip",
+  "steps": [
+    {
+      "do": "drop",
+      "channel": "ack-in",
+      "file": "inbound/orders.edi"
+    },
+    {
+      "do": "wait",
+      "until": {
+        "artifacts": [
+          {
+            "match": {
+              "kind": "file",
+              "direction": "out",
+              "channel": "ack-contrl"
+            },
+            "count": 1,
+            "stage": "sent",
+            "status": "ok"
+          }
+        ]
+      }
+    },
+    {
+      "do": "clock",
+      "advanceSeconds": 90
+    },
+    {
+      "do": "wait",
+      "until": {
+        "artifacts": [
+          {
+            "match": {
+              "kind": "file",
+              "direction": "out",
+              "channel": "ack-out"
+            },
+            "count": 1,
+            "stage": "sent",
+            "status": "ok"
+          }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "artifacts": [
+      {
+        "match": {
+          "kind": "file",
+          "direction": "out",
+          "channel": "ack-out"
+        },
+        "count": 1,
+        "stage": "sent",
+        "status": "ok"
+      }
+    ],
+    "extraOutbound": [
+      {
+        "channel": "ack-out",
+        "name": "orders.edi"
+      },
+      {
+        "channel": "ack-contrl",
+        "name": "*"
+      }
+    ],
+    "events": [
+      {
+        "match": {
+          "kind": "file",
+          "direction": "out",
+          "channel": "ack-out"
+        },
+        "code": "SENT",
+        "count": 1
+      }
+    ]
+  },
+  "settleSeconds": 3,
+  "timeBudgetSeconds": 50
+}

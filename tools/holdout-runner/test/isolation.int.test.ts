@@ -229,6 +229,13 @@ const alive = (pid: number) => {
   }
 };
 
+/**
+ * The queues left by this file's scenarios. Other test files of the run (WP-314o) share the
+ * ElasticMQ container and make queues of their own at the same time.
+ */
+const ownQueues = (names: readonly string[]) =>
+  names.filter((q) => /^spur-holdout-(one|two|broken|http-drop)-[0-9a-f]{8}-/.test(q));
+
 const tenantsIn = (lines: readonly WorkerLogLine[]) =>
   new Set(lines.flatMap((l) => (typeof l.tenantId === 'string' ? [l.tenantId] : [])));
 
@@ -288,7 +295,7 @@ describe('WP-314k per-scenario queues, API and worker on the local target', () =
       expect(devLines.some((l) => l.includes(tenant))).toBe(false);
     }
     // AC4: no scenario queue and no worker process remains, the failed setup's included.
-    expect((await rec.queues.list()).filter((q) => !q.includes(adminToken))).toEqual([]);
+    expect(ownQueues(await rec.queues.list())).toEqual([]);
     expect(rec.pids.filter(alive)).toEqual([]);
   });
 
@@ -394,6 +401,6 @@ describe('WP-314k per-scenario queues, API and worker on the local target', () =
     // Ctrl-C closes the target with the session still open.
     await target.close();
     expect(rec.pids.filter(alive)).toEqual([]);
-    expect((await rec.queues.list()).filter((q) => !q.includes(adminToken))).toEqual([]);
+    expect(ownQueues(await rec.queues.list())).toEqual([]);
   });
 });

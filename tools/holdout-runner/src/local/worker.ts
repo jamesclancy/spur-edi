@@ -8,13 +8,24 @@ import type {
   ArtifactEvent,
   Clock,
   ConfigSnapshots,
+  JobQueue,
   ScheduleStore,
   SearchIndex,
   TrackingStore,
 } from '@spur/ports';
-import { type LocalRuntime, startLocalWorker } from '@spur/worker/local';
+import { buildLocalRuntime, type LocalRuntime, startLocalWorker } from '@spur/worker/local';
+import { tenantSweeps } from '../clock.ts';
 import type { EventView } from '../target.ts';
 import type { TenantWorker, WorkerArtifact, WorkerRun } from './target.ts';
+
+/**
+ * The clock control of a scenario's worker (WP-314o, CR-037 decision point 2): the runtime is
+ * built on `clock`, its queue wrapped by `queue`, and its housekeeping sweeps kept on the tenant.
+ */
+export interface WorkerControl {
+  clock: Clock;
+  queue(inner: JobQueue): JobQueue;
+}
 
 export interface WorkerStarterOptions {
   env: Record<string, string | undefined>;
@@ -22,6 +33,30 @@ export interface WorkerStarterOptions {
   log: LogSink;
   /** A runtime shared with other processes in this one (tests); default built from `env`. */
   runtime?: LocalRuntime;
+  /** Ignored with `runtime`. */
+  control?: WorkerControl;
+}
+
+/** The runtime of a controlled worker: built here, so it is closed here too. */
+async function controlledRuntime(
+  options: WorkerStarterOptions,
+  control: WorkerControl,
+  tenantId: string,
+): Promise<LocalRuntime> {
+  const runtime = await buildLocalRuntime(
+    options.env.SPUR_RUNTIME === 'memory' ? 'memory' : 'local',
+    options.env,
+    { logger: options.log, clock: control.clock },
+  );
+  const { adapters } = runtime;
+  return {
+    ...runtime,
+    adapters: {
+      ...adapters,
+      queue: control.queue(adapters.queue),
+      tracking: tenantSweeps(adapters.tracking, tenantId),
+    },
+  };
 }
 
 const DAY_MS = 86_400_000;
@@ -208,22 +243,32 @@ export function localWorkerStarter(options: WorkerStarterOptions) {
   return async (
     tenantId: string,
   ): Promise<TenantWorker & { adapters: Pick<AdapterSet, 'tracking' | 'clock'> }> => {
-    const worker = await startLocalWorker(
-      { ...options.env, SPUR_WORKER_TENANTS: tenantId },
-      {
-        log: options.log,
-        metrics: () => {},
-        ...(options.runtime === undefined ? {} : { runtime: options.runtime }),
-        publishSnapshots: async (adapters, tenants) => {
-          for (const id of tenants) {
-            await publishTenantConfig(
-              { db: options.db, snapshots: adapters.configSnapshots, clock: adapters.clock },
-              id,
-            );
-          }
+    const control = options.runtime === undefined ? options.control : undefined;
+    const owned =
+      control === undefined ? undefined : await controlledRuntime(options, control, tenantId);
+    const runtime = options.runtime ?? owned;
+    let worker: Awaited<ReturnType<typeof startLocalWorker>>;
+    try {
+      worker = await startLocalWorker(
+        { ...options.env, SPUR_WORKER_TENANTS: tenantId },
+        {
+          log: options.log,
+          metrics: () => {},
+          ...(runtime === undefined ? {} : { runtime }),
+          publishSnapshots: async (adapters, tenants) => {
+            for (const id of tenants) {
+              await publishTenantConfig(
+                { db: options.db, snapshots: adapters.configSnapshots, clock: adapters.clock },
+                id,
+              );
+            }
+          },
         },
-      },
-    );
+      );
+    } catch (error) {
+      await owned?.close().catch(() => {});
+      throw error;
+    }
     return {
       async stop() {
         try {
@@ -233,12 +278,17 @@ export function localWorkerStarter(options: WorkerStarterOptions) {
           }
         } finally {
           await worker.stop();
+          await owned?.close();
         }
       },
       artifacts: (read) =>
         tenantArtifactsWithEvents(worker.runtime.adapters, tenantId, read?.events === true),
       runs: () => tenantRuns(worker.runtime.adapters, tenantId),
       channelHealth: (ids) => tenantChannelHealth(worker.runtime.adapters, tenantId, ids),
+      // WP-314o: the 15-minute pass now, on the worker's clock (CR-037 section 12).
+      housekeeping: async () => {
+        await worker.housekeeping.every15m();
+      },
       // WP-314n: the stores an `mdn` fault records the stub's MDN with (as2-mdn.ts).
       adapters: worker.runtime.adapters,
     };
