@@ -173,12 +173,16 @@ async function asAcme<T>(query: string, variables: Record<string, unknown> = {})
 }
 
 /** Moves acme's demo channels onto the http twins and exports the configuration as a bundle. */
-async function httpBundle(auth: 'apiKey' | 'hmac', capturePath: string): Promise<Uint8Array> {
+async function httpBundle(
+  auth: 'apiKey' | 'hmac',
+  capturePath: string,
+  inSettings: Record<string, unknown> = {},
+): Promise<Uint8Array> {
   const upsert = `mutation HoldoutTwin($input: ChannelInput!) {
     upsertChannel(input: $input) { channel { id } errors { code field } }
   }`;
   for (const [id, code, direction, type, settings] of [
-    [DEMO_IDS.channels.in, 'demo-in', 'IN', 'http-in', { auth }],
+    [DEMO_IDS.channels.in, 'demo-in', 'IN', 'http-in', { auth, ...inSettings }],
     [
       DEMO_IDS.channels.out,
       'demo-out',
@@ -366,5 +370,100 @@ describe('WP-314d holdout runner on the http-in and http-out twins', () => {
     // The twins were emptied after the scenarios.
     const left = await fetch(`${simulator.url}/_captures?prefix=/capture/`);
     expect(((await left.json()) as { captures: unknown[] }).captures).toEqual([]);
+  });
+});
+
+describe('WP-314i http drop options and request checks on the local API', () => {
+  it('REQ-CH-008 REQ-CH-009 REQ-SEC-006 AC1 AC2 AC3 AC4 AC5 AC6 refused logins, a refused content type, an idempotent repeat and a conflict, a drop capture and the http-out method and header checks pass', async () => {
+    const scenarios = await tempRoot();
+    const folder = join(scenarios, 'sets', 'B', 'flatfile-http-steps');
+    await mkdir(join(folder, 'inbound'), { recursive: true });
+    await mkdir(join(folder, 'expected'), { recursive: true });
+    await writeFile(
+      join(folder, 'bundle.zip'),
+      await httpBundle('hmac', '/capture/holdout/steps/confirm', {
+        allowedContentTypes: ['text/csv'],
+      }),
+    );
+    await writeFile(join(folder, 'inbound', 'orders.csv'), CSV);
+    await writeFile(join(folder, 'inbound', 'other.csv'), CSV.replace('LIN,2', 'LIN,3'));
+    await writeFile(join(folder, 'expected', 'confirmation.json'), CONFIRMATION);
+    const idempotencyKey = `holdout-int-key-${randomUUID()}`;
+    const drop = (http: Record<string, unknown>, file = 'inbound/orders.csv', id?: string) => ({
+      do: 'drop',
+      ...(id === undefined ? {} : { id }),
+      channel: 'demo-in',
+      file,
+      http,
+    });
+    await writeFile(
+      join(folder, 'scenario.json'),
+      JSON.stringify({
+        format: 2,
+        set: 'B',
+        tags: ['critical'],
+        description: 'Synthetic: http-in drops with chosen credentials and headers.',
+        bundle: 'bundle.zip',
+        secrets: { 'demo-in': { hmacKey: HMAC_KEY } },
+        steps: [
+          drop({ auth: 'none', expectStatus: 401 }),
+          drop({ auth: 'wrong', expectStatus: 401 }),
+          drop({ headers: { 'Content-Type': 'application/xml' }, expectStatus: 415 }),
+          drop({ idempotencyKey }, 'inbound/orders.csv', 'first'),
+          drop({ idempotencyKey, sameArtifactAs: 'first' }),
+          drop({ idempotencyKey, expectStatus: 409 }, 'inbound/other.csv'),
+          { do: 'capture', name: 'first-id', from: { drop: 'first', field: 'artifactId' } },
+        ],
+        expect: {
+          outbound: [
+            {
+              channel: 'demo-out',
+              name: '*',
+              file: 'expected/confirmation.json',
+              compare: 'semantic',
+              http: { method: 'POST', headers: { 'Content-Type': 'application/json*' } },
+            },
+          ],
+          artifacts: [
+            { match: { kind: 'file', direction: 'in' }, count: 1 },
+            { match: { kind: 'file', direction: 'in', filename: 'orders.csv' }, status: 'ok' },
+            // AC5, Q-550: the captured artifactId names the drop's own artifact on the real stack.
+            {
+              match: { id: '{{capture:first-id}}', kind: 'file', filename: 'orders.csv' },
+              count: 1,
+              status: 'ok',
+            },
+            { match: { id: '{{capture:first-id}}', direction: 'out' }, count: 0 },
+          ],
+        },
+        timeBudgetSeconds: 60,
+      }),
+    );
+
+    const target = createLocalTarget({
+      apiUrl,
+      db: app.db,
+      startWorker: localWorkerStarter({ env, db: app.db, log: silent, runtime }),
+      twins: { ...defaultTwinDrivers, ...httpTwinDrivers({ twinUrl: simulator.url }) },
+    });
+    const out: string[] = [];
+    const reportFile = join(await tempRoot(), 'report.json');
+    const code = await main(
+      ['run', '--scenarios', scenarios, '--set', 'B', '--report', reportFile],
+      {
+        env: {},
+        out: (t) => out.push(t),
+        err: (t) => out.push(t),
+        target: async () => target,
+      },
+    );
+    const report = JSON.parse(await readFile(reportFile, 'utf8'));
+    expect(report.sets[0]).toMatchObject({ set: 'B', total: 1, passed: 1, failures: [] });
+    expect(code).toBe(0);
+    // AC6: no key, signature, header value or payload in the output.
+    const printed = out.join('') + JSON.stringify(report);
+    for (const leak of [HMAC_KEY, idempotencyKey, 'sha256=', 'application/xml', ORDER_NUMBER]) {
+      expect(printed).not.toContain(leak);
+    }
   });
 });

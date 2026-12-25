@@ -5,7 +5,11 @@ import { DRY_RUN_PREVIEW_BYTES, type DryRunDeps, dryRunRoute, previewOf } from '
 import { hookBundle, channel as outChannel } from '../deliver/support.ts';
 import {
   EDIFACT_SETTINGS,
+  EU_CHANNEL,
   edifactOrder,
+  euLegs,
+  filterBundle,
+  ONLY_EU,
   OUT_CHANNEL,
   outLeg,
   profile,
@@ -234,6 +238,31 @@ describe('dryRunRoute', () => {
     const result = await run(world, sample(2));
     expect(result.ok).toBe(true);
     expect(result.outputs).toHaveLength(2);
+  });
+
+  it('WP-320 AC8 WP-504c dryRunRoute reports the leg a route filter hook picks', async () => {
+    const world = await routeWorld(COUNTING, {
+      outbound: euLegs(),
+      envelopeProfiles: [profile('p-edifact', EDIFACT_SETTINGS)],
+    });
+    const { channels, routes, mappingBundles } =
+      await world.adapters.configSnapshots.current(TENANT);
+    await publish(world, {
+      channels: [...channels, outChannel({ id: EU_CHANNEL, code: 'EU' })],
+      mappingBundles: [...mappingBundles, await filterBundle('ONLY_EU', ONLY_EU)],
+      routes: routes.map((r) => ({
+        ...r,
+        mode: 'passthrough',
+        settings: { outboundLegFilters: [{ seq: 1, hook: { mapping: 'ONLY_EU' } }] },
+      })),
+    });
+    const eu = ordersMessage('1').replace('+PO-1+', '+EU-1+');
+    const result = await run(world, Buffer.from(interchange([eu, ordersMessage('2')])));
+    expect(result).toMatchObject({ ok: true, documents: 2, error: null });
+    const byRef = Object.fromEntries(
+      result.outputs.map((o) => [/BGM\+220\+([^+']+)/.exec(o.preview ?? '')?.[1], o.channelId]),
+    );
+    expect(byRef).toEqual({ 'EU-1': EU_CHANNEL, 'PO-2': OUT_CHANNEL });
   });
 
   it('WP-504c AC6 two dry runs of one sample return the same result', async () => {

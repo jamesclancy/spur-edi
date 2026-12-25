@@ -64,6 +64,17 @@ request (`auth: hmac`, Q-052). The `Content-Type` is the channel's first `allowe
 entry, else `application/octet-stream` (Q-490). Anything but `202` fails the drop with
 `http-in drop on channel <code> answered <status>`; the key, signature and body are never printed.
 
+A format 2 `drop` step on an `http-in` channel may give `http` (CR-037 section 8, WP-314i):
+`auth` (`secret` by default; `none` sends no credentials; `wrong` sends a key, or a signature made
+with a key, that cannot match), `headers` (added after the default `Content-Type`, names compared
+case-insensitively; the authentication headers are refused when the manifest loads),
+`idempotencyKey` (sent as `Idempotency-Key`), `expectStatus` (default `202`; any other answer fails
+the step with `step <n> (drop): http-in answered <status>, expected <status>`) and `sameArtifactAs`
+(the `id` of an earlier drop step whose answer's `artifactId` this one must equal). `http` on any
+other channel type fails the step. The answer's `artifactId` is kept under the step's `id` for a
+`capture` step with `from.drop`; it is never printed. A later `match` may name that artifact as
+`"id": "{{capture:<name>}}"`; a literal `id` is refused at load (Q-550).
+
 `http-out` channels must send to the partner simulator's HTTP twin (WP-408b), whose base URL is
 `SPUR_HOLDOUT_HTTP_TWIN_URL` (default `http://127.0.0.1:4980`, the compose `partner-simulator`):
 an https URL, or plain http only on a loopback address, `localhost` or a compose service name
@@ -83,6 +94,10 @@ when the scenario ends. That delete takes every path the channel's path is a pre
 `http-out` URLs of scenarios that may run at the same time should not be prefixes of one another
 (`/capture/a` and `/capture/ab`); reads are always exact.
 
+An `expect.outbound` entry may give `http` (format 2): `method` (`POST` or `PUT`) and `headers`
+(header name to glob, names compared case-insensitively) are checked against the captured request.
+A file that fails them is named with the method or the header name, never a header value.
+
 ## Console journeys (`console` steps)
 
 A `console` step (CR-037 section 10, WP-314m) walks the web console in headless Chromium
@@ -100,8 +115,9 @@ binary). It needs:
 For a scenario with `console` steps the runner starts a console server of its own at the first
 journey: `next start` of the built app on a free loopback port, with `SPUR_API_URL` set to the
 scenario's API instance, `OIDC_ISSUER` from `SPUR_OIDC_ISSUER`, and a fresh `SESSION_SECRET`. It
-stops with the scenario. Until Q-581 is settled the console reaches the API through a small bridge
-in the runner that turns the build's persisted document ids into document text. One browser serves
+stops with the scenario. The scenario's API instance loads the web build's persisted-document
+manifest (`SPUR_PERSISTED_DOCUMENTS`, the build's `src/gql/persisted-documents.json` unless the
+environment names manifests), since the built console sends document ids only. One browser serves
 the run; each journey gets a fresh context, in the step's `theme` (the `prefers-color-scheme` the
 console honours), and signs in through the stack's OIDC flow.
 

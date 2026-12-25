@@ -325,7 +325,7 @@ describe('crash and late members', () => {
 
   it.each([
     ['tracking.closeMergeBatch', 1],
-    ['tracking.allocateCounter', 2],
+    ['tracking.allocateCounterRange', 2],
     ['tracking.closeMergeBatch', 2],
     ['blobs.put', 1],
     ['tracking.writeChildGroups', 1],
