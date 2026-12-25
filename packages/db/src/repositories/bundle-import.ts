@@ -16,6 +16,7 @@ import {
   GRAMMAR_STATUSES,
   grammar,
   mapping,
+  mappingTestCase,
   mappingVersion,
   partner,
   partnerGroup,
@@ -217,6 +218,27 @@ const versionSchema = z.strictObject({
   sourceHash: text,
   notes: nullableText,
 });
+/**
+ * Standard base64 (RFC 4648 section 4) with padding. Checked with a linear scan rather than one
+ * regular expression with nested repetition, as a file may be megabytes long.
+ */
+const base64 = z
+  .string()
+  .refine(
+    (v) => v.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(v),
+    'Test case files are standard base64 with padding',
+  );
+const testCaseSchema = z
+  .strictObject({
+    name: text,
+    ctxFixture: json,
+    input: base64.optional(),
+    expected: base64.optional(),
+  })
+  .refine(
+    (c) => (c.input === undefined) === (c.expected === undefined),
+    'A test case carries both input and expected, or neither',
+  );
 const mappingSchema = z.strictObject({
   code,
   name: text,
@@ -226,8 +248,12 @@ const mappingSchema = z.strictObject({
   toMessageType: text,
   currentVersion: int.nullable(),
   versions: z.array(versionSchema).superRefine(unique((v) => String(v.version), 'version')),
-  // Metadata only; never imported (SPEC-Q-217).
-  testCases: z.array(z.strictObject({ name: text, ctxFixture: json })).optional(),
+  // WP-537, Q-526: one draft version, numbered above every published one. Never exported
+  // (SPEC-Q-572); an older bundle has none.
+  draft: versionSchema.optional(),
+  // Without `input` and `expected`, metadata only and never imported (SPEC-Q-217, Q-217 point 1);
+  // with both (WP-537, Q-526), the test case is created where the target has none of its name.
+  testCases: z.array(testCaseSchema).optional(),
 });
 const codeListSchema = z.strictObject({
   code,
@@ -265,12 +291,21 @@ const derivedCode: Partial<Record<BundleEntityType, (e: Record<string, unknown>)
   grammars: (e) => `${e.editype as string}/${e.messageType as string}/${e.version as number}`,
 };
 
+/** Limits the API applies to bundle content beyond the database rules. */
+export interface BundleLimits {
+  /** Largest test case file, decoded, as `saveMappingTestCase` accepts it (WP-537). */
+  testFileMaxBytes?: number;
+}
+
 /**
  * Checks every entity of an uploaded bundle against the export shape (strict: an unknown field,
  * such as a `secretRef`, is refused) and its derived code. Settings lose any secret key, so an
  * import never takes a secret from a bundle (REQ-SEC-003). Throws CONFIG_INVALID.
  */
-export function parseBundleEntities(content: Record<BundleEntityType, unknown>): BundleEntities {
+export function parseBundleEntities(
+  content: Record<BundleEntityType, unknown>,
+  limits: BundleLimits = {},
+): BundleEntities {
   const out = {} as BundleEntities;
   for (const type of BUNDLE_ENTITY_TYPES) {
     const parsed = z.array(ENTITY_SCHEMAS[type]).safeParse(content[type]);
@@ -290,7 +325,7 @@ export function parseBundleEntities(content: Record<BundleEntityType, unknown>):
       if (derive !== undefined && derive(e) !== base) {
         throw new SpurError('CONFIG_INVALID', `${type} entry ${e.code} has the wrong code`);
       }
-      if (type === 'mappings') checkSourceHashes(e as z.infer<typeof mappingSchema>);
+      if (type === 'mappings') checkMapping(e as z.infer<typeof mappingSchema>, limits);
       return cleanSecrets(type, e);
     });
     out[type] = entities;
@@ -321,16 +356,60 @@ const identifierKey = (i: { standard: string; qualifier: string; value: string }
  * until the script compiler exists; then import recompiles it.
  */
 // SPEC-Q-217 (point 8): compiled scripts are taken from the bundle until the compiler lands.
-function checkSourceHashes(m: z.infer<typeof mappingSchema>) {
+// WP-537: the draft follows the same rule, is numbered above every published version of the
+// bundle, and its test case files are within the API's limit with one name each.
+function checkMapping(m: z.infer<typeof mappingSchema>, limits: BundleLimits) {
+  const hashOk = (v: { source: string; sourceHash: string }) =>
+    createHash('sha256').update(v.source).digest('hex') === v.sourceHash;
   for (const v of m.versions) {
-    if (createHash('sha256').update(v.source).digest('hex') !== v.sourceHash) {
+    if (!hashOk(v)) {
       throw new SpurError(
         'CONFIG_INVALID',
         `mappings ${m.code} version ${v.version} has a sourceHash that is not the SHA-256 of its source`,
       );
     }
   }
+  if (m.draft !== undefined) {
+    if (!hashOk(m.draft)) {
+      throw new SpurError(
+        'CONFIG_INVALID',
+        `mappings ${m.code} draft version ${m.draft.version} has a sourceHash that is not the SHA-256 of its source`,
+      );
+    }
+    const draftVersion = m.draft.version;
+    if (m.versions.some((v) => v.version >= draftVersion)) {
+      throw new SpurError(
+        'CONFIG_INVALID',
+        `mappings ${m.code} draft version ${draftVersion} is not above every published version`,
+      );
+    }
+  }
+  const named = new Set<string>();
+  for (const c of m.testCases ?? []) {
+    if (c.input === undefined || c.expected === undefined) continue;
+    if (named.has(c.name)) {
+      throw new SpurError('CONFIG_INVALID', `mappings ${m.code} repeats the test case ${c.name}`);
+    }
+    named.add(c.name);
+    const max = limits.testFileMaxBytes;
+    if (max === undefined) continue;
+    for (const [file, b64] of [
+      ['input', c.input],
+      ['expected', c.expected],
+    ] as const) {
+      if (decodedLength(b64) > max) {
+        throw new SpurError(
+          'CONFIG_INVALID',
+          `mappings ${m.code} test case ${c.name}: the ${file} file is larger than ${max} bytes`,
+        );
+      }
+    }
+  }
 }
+
+/** The byte length a checked base64 text decodes to, without decoding it. */
+const decodedLength = (b64: string) =>
+  (b64.length / 4) * 3 - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0);
 
 function cleanSecrets(type: BundleEntityType, e: Record<string, unknown> & { code: string }) {
   if (type === 'channels' || type === 'envelopeProfiles') {
@@ -367,6 +446,11 @@ export interface ApplyOptions {
   actorId: string;
   now: Date;
   newId: () => string;
+  /**
+   * WP-537: ids for mappings the import creates, by code, so test files stored before the
+   * transaction can be keyed by the mapping id. Others take `newId()`.
+   */
+  mappingIds?: ReadonlyMap<string, string>;
 }
 
 const TABLES: Record<BundleEntityType, string> = {
@@ -476,7 +560,7 @@ export async function applyConfigImport(
     }
     const isNew = id === undefined;
     if (id === undefined) {
-      id = options.newId();
+      id = (type === 'mappings' ? options.mappingIds?.get(c) : undefined) ?? options.newId();
       ids[type].set(c, id);
     }
     const after = change.after ?? {};
@@ -981,4 +1065,214 @@ async function writeLegs(
       })),
     );
   }
+}
+
+// WP-537 (Q-526, Q-582): a mapping's draft version and test cases with bytes. The import diff
+// and the entity writes above see the mapping without them; these functions read the target's
+// drafts and test cases for the API to compare, and write the ones the API planned.
+
+/** The fields of a mapping version as a bundle carries it. */
+export type BundleMappingVersion = z.infer<typeof versionSchema>;
+
+/** One test case of a bundle with its decoded files. */
+export interface BundleTestCaseFiles {
+  name: string;
+  ctxFixture: unknown;
+  input: Uint8Array;
+  expected: Uint8Array;
+}
+
+/** What a bundle mapping carries beyond the entity: its draft and test cases with files. */
+export interface BundleMappingExtras {
+  mapping: string;
+  draft: BundleMappingVersion | null;
+  testCases: BundleTestCaseFiles[];
+}
+
+/**
+ * Splits checked bundle entities (from `parseBundleEntities`) into the entities the import diff
+ * compares, each mapping without its draft and with test case metadata only, and the extras of
+ * every mapping that has a draft or test case files, by mapping code. A bundle without either
+ * gives back equal entities and no extras.
+ */
+export function splitMappingExtras(entities: BundleEntities): {
+  core: BundleEntities;
+  extras: BundleMappingExtras[];
+} {
+  const extras: BundleMappingExtras[] = [];
+  const mappings = (entities.mappings as z.infer<typeof mappingSchema>[]).map((m) => {
+    const { draft, testCases, ...rest } = m;
+    const files: BundleTestCaseFiles[] = [];
+    for (const c of testCases ?? []) {
+      if (c.input === undefined || c.expected === undefined) continue;
+      files.push({
+        name: c.name,
+        ctxFixture: c.ctxFixture,
+        input: new Uint8Array(Buffer.from(c.input, 'base64')),
+        expected: new Uint8Array(Buffer.from(c.expected, 'base64')),
+      });
+    }
+    if (draft !== undefined || files.length > 0) {
+      extras.push({ mapping: m.code, draft: draft ?? null, testCases: files });
+    }
+    if (testCases === undefined) return rest;
+    return {
+      ...rest,
+      testCases: testCases.map((c) => ({ name: c.name, ctxFixture: c.ctxFixture })),
+    };
+  });
+  return { core: { ...entities, mappings }, extras };
+}
+
+/** A test case of the target, by mapping code; its files stay in the blob store. */
+export interface TargetTestCase {
+  mapping: string;
+  name: string;
+  ctxFixture: unknown;
+  inputBlobKey: string;
+  expectedBlobKey: string;
+}
+
+/** The target's drafts and test cases, by mapping code (WP-537). */
+export interface TargetMappingExtras {
+  drafts: Map<string, BundleMappingVersion>;
+  testCases: TargetTestCase[];
+}
+
+/** Reads the tenant's mapping drafts and test cases in the caller's tenant transaction. */
+export async function readMappingExtras(tx: TenantTx): Promise<TargetMappingExtras> {
+  const mappings = await tx.select({ id: mapping.id, code: mapping.code }).from(mapping);
+  const codeOf = new Map(mappings.map((m) => [m.id, m.code]));
+  const drafts = await tx
+    .select({
+      mappingId: mappingVersion.mappingId,
+      version: mappingVersion.version,
+      source: mappingVersion.source,
+      compiledJs: mappingVersion.compiledJs,
+      sourceMap: mappingVersion.sourceMap,
+      sdkVersion: mappingVersion.sdkVersion,
+      sourceHash: mappingVersion.sourceHash,
+      notes: mappingVersion.notes,
+    })
+    .from(mappingVersion)
+    .where(eq(mappingVersion.status, 'draft'));
+  const cases = await tx
+    .select({
+      mappingId: mappingTestCase.mappingId,
+      name: mappingTestCase.name,
+      ctxFixture: mappingTestCase.ctxFixture,
+      inputBlobKey: mappingTestCase.inputBlobKey,
+      expectedBlobKey: mappingTestCase.expectedBlobKey,
+    })
+    .from(mappingTestCase);
+  const out: TargetMappingExtras = { drafts: new Map(), testCases: [] };
+  for (const { mappingId, ...version } of drafts) {
+    const code = codeOf.get(mappingId);
+    if (code !== undefined) out.drafts.set(code, version);
+  }
+  for (const { mappingId, ...c } of cases) {
+    const code = codeOf.get(mappingId);
+    if (code !== undefined) out.testCases.push({ mapping: code, ...c });
+  }
+  return out;
+}
+
+/** A draft version the import writes. */
+export interface ImportMappingDraft {
+  mapping: string;
+  version: BundleMappingVersion;
+}
+
+/** A test case the import writes; its files are already stored under the keys. */
+export interface ImportMappingTestCase {
+  mapping: string;
+  id: string;
+  name: string;
+  ctxFixture: unknown;
+  inputBlobKey: string;
+  expectedBlobKey: string;
+}
+
+/** A written draft or test case, for the audit log. */
+export interface AppliedMappingExtra {
+  table: 'mapping_version' | 'mapping_test_case';
+  mapping: string;
+  /** The test case name; absent for a draft. */
+  name?: string;
+  entityId: string;
+}
+
+/**
+ * Writes planned drafts (status `draft`, `created_by` the importing user) and test cases in the
+ * caller's tenant transaction, after `applyConfigImport` wrote the mappings. Mappings resolve by
+ * code through `ids`. Throws CONFIG_INVALID when a mapping already has a draft or the draft's
+ * version number is taken; the caller's transaction then rolls back (Q-217 point 2).
+ */
+export async function applyMappingExtras(
+  tx: TenantTx,
+  tenantId: string,
+  ids: BundleIds,
+  extras: { drafts: readonly ImportMappingDraft[]; testCases: readonly ImportMappingTestCase[] },
+  options: ApplyOptions,
+): Promise<AppliedMappingExtra[]> {
+  const t = tenantId.toLowerCase();
+  const applied: AppliedMappingExtra[] = [];
+  const mappingIdOf = (c: string) => ids.mappings.get(c) ?? unknownRef('the import', 'mapping', c);
+  if (extras.drafts.length > 0) {
+    const versions = await tx
+      .select({
+        id: mappingVersion.id,
+        mappingId: mappingVersion.mappingId,
+        version: mappingVersion.version,
+        status: mappingVersion.status,
+      })
+      .from(mappingVersion);
+    for (const draft of extras.drafts) {
+      const owner = `mappings ${draft.mapping}`;
+      const mappingId = mappingIdOf(draft.mapping);
+      const own = versions.filter((v) => v.mappingId === mappingId);
+      if (own.some((v) => v.status === 'draft')) {
+        throw new SpurError('CONFIG_INVALID', `${owner} already has a draft in this tenant`);
+      }
+      if (own.some((v) => v.version >= draft.version.version)) {
+        throw new SpurError(
+          'CONFIG_INVALID',
+          `${owner} draft version ${draft.version.version} is not above every published version in this tenant`,
+        );
+      }
+      const id = options.newId();
+      try {
+        await tx.insert(mappingVersion).values({
+          id,
+          tenantId: t,
+          mappingId,
+          ...draft.version,
+          status: 'draft',
+          createdBy: options.actorId,
+          createdAt: options.now,
+        });
+      } catch (error) {
+        throw withOwner(owner, error);
+      }
+      applied.push({ table: 'mapping_version', mapping: draft.mapping, entityId: id });
+    }
+  }
+  for (const c of extras.testCases) {
+    const owner = `mappings ${c.mapping} test case ${c.name}`;
+    try {
+      await insertValidated(tx, mappingTestCase, {
+        id: c.id,
+        tenantId: t,
+        mappingId: mappingIdOf(c.mapping),
+        name: c.name,
+        ctxFixture: c.ctxFixture as Record<string, unknown>,
+        inputBlobKey: c.inputBlobKey,
+        expectedBlobKey: c.expectedBlobKey,
+      });
+    } catch (error) {
+      throw withOwner(owner, error);
+    }
+    applied.push({ table: 'mapping_test_case', mapping: c.mapping, name: c.name, entityId: c.id });
+  }
+  return applied;
 }
