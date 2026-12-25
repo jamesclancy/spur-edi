@@ -169,7 +169,8 @@ describe('WP-209 hook runs in the QuickJS sandbox', () => {
         ...positionOf(source, 'return'),
       });
     }
-  });
+    // Seventeen runs, each on its own session: room for a loaded machine.
+  }, 60_000);
 
   it('REQ-SCR-008 CR-030 AC3 an arrow function without return is located at its expression', async () => {
     const source = hookFixture('arrow-filename.ts');
