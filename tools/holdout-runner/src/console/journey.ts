@@ -25,8 +25,13 @@ export interface AuditViolation {
 
 /** What a journey does with the browser page; browser.ts implements it with Playwright. */
 export interface ConsolePage {
-  /** Opens a path of the console (no origin). */
-  goto(path: string): Promise<void>;
+  /**
+   * Opens a path of the console (no origin); resolves to the HTTP status of the page's main
+   * document, or undefined when the browser loaded none (a navigation within the page).
+   */
+  goto(path: string): Promise<number | undefined>;
+  /** True when the page has a main landmark with text, as every console screen has. */
+  hasContent(): Promise<boolean>;
   /** How many elements the query finds now. */
   count(query: Query): Promise<number>;
   /** Activates the one element with the pointer. */
@@ -206,7 +211,14 @@ async function runItem(env: JourneyEnv, item: JourneyItem): Promise<void> {
       if (error instanceof JourneyFailure) throw error;
       throw new JourneyFailure('reading the stack failed');
     }
-    await act('opening the page', () => page.goto(path));
+    let status: number | undefined;
+    await act('opening the page', async () => {
+      status = await page.goto(path);
+    });
+    // An error page is no screen: a journey or audit on it never passes (review of #304).
+    if (status !== undefined && status >= 400) {
+      throw new JourneyFailure(`the page answered HTTP ${status}`);
+    }
     return;
   }
   if ('click' in item) {
@@ -292,6 +304,12 @@ async function runItem(env: JourneyEnv, item: JourneyItem): Promise<void> {
   }
   // `audit` (REQ-WEB-007): serious and critical violations fail, named by rule id and count only.
   await act('waiting for the page', () => page.settle(wait));
+  // An empty or error page has nothing for axe to flag, so it would pass vacuously.
+  let content = false;
+  await act('reading the page', async () => {
+    content = await page.hasContent();
+  });
+  if (!content) throw new JourneyFailure('the page has no main landmark with text to audit');
   let violations: AuditViolation[] = [];
   await act('the accessibility audit', async () => {
     violations = await page.audit();

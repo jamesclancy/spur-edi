@@ -16,7 +16,14 @@ const page = (title: string, body: string, style = '') => `<!doctype html>
 <style>body { background: #fff; color: #111; } ${style}</style></head>
 <body><main><h1>${title}</h1>${body}</main></body></html>`;
 
+const page404 = `<!doctype html><html lang="en"><head><title>404: This page could not be found.</title>
+</head><body><div><h1>404</h1><div><h2>This page could not be found.</h2></div></div></body></html>`;
+
 const PAGES: Record<string, string> = {
+  // 200, but nothing to audit: no main landmark, and an empty body.
+  '/t/demo/blank':
+    '<!doctype html><html lang="en"><head><title>Blank</title></head><body></body></html>',
+  '/t/demo/no-main': page404,
   // A clean page: a list with one row, a labelled field and a button reachable by Tab.
   '/t/demo/errors': page(
     'Errors',
@@ -54,7 +61,13 @@ const chrome = browsers(process.env);
 beforeAll(async () => {
   server = createServer((req, res) => {
     const html = PAGES[new URL(req.url ?? '/', 'http://x').pathname];
-    if (html === undefined) res.writeHead(404).end();
+    const path = new URL(req.url ?? '/', 'http://x').pathname;
+    if (path === '/t/demo/missing') {
+      // As Next answers an unknown path: a 404 with a page that has no main landmark.
+      res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(page404);
+    } else if (path === '/t/demo/broken') res.writeHead(500).end();
+    else if (html === undefined) res.writeHead(404).end();
     else res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -94,6 +107,20 @@ const gotoPath = (path: string): JourneyItem =>
   ({ goto: { screen: path } }) as unknown as JourneyItem;
 
 describe('WP-314m journeys in Chromium', () => {
+  it('WP-314m AC5 goto fails on a 404 or 500 page; audit refuses a page with nothing to audit', async () => {
+    expect(await journey([gotoPath('missing'), { audit: {} }])).toBe(
+      'item 1 (goto): the page answered HTTP 404',
+    );
+    expect(await journey([gotoPath('broken'), { audit: {} }])).toBe(
+      'item 1 (goto): the page answered HTTP 500',
+    );
+    for (const path of ['blank', 'no-main']) {
+      expect(await journey([gotoPath(path), { audit: {} }])).toBe(
+        'item 2 (audit): the page has no main landmark with text to audit',
+      );
+    }
+  });
+
   it('WP-314m AC1 AC4 a journey fills, checks and retries by role and label, with the pointer and with the keyboard', async () => {
     const items: JourneyItem[] = [
       errors,

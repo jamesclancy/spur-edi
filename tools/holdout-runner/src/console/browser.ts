@@ -34,7 +34,14 @@ function locate(page: Page, query: Query): Locator {
 export function playwrightPage(page: Page, waitMs: number = ITEM_WAIT_MS): ConsolePage {
   return {
     async goto(path) {
-      await page.goto(path, { waitUntil: 'domcontentloaded' });
+      const response = await page.goto(path, { waitUntil: 'domcontentloaded' });
+      return response?.status();
+    },
+    async hasContent() {
+      const main = page.getByRole('main');
+      if ((await main.count()) === 0) return false;
+      const texts = await main.allInnerTexts();
+      return texts.some((t) => t.trim() !== '');
     },
     count: (query) => locate(page, query).count(),
     async click(query) {

@@ -207,16 +207,38 @@ export async function artifactIdOf(
 export function consoleRunner(options: ConsoleRunnerOptions): ConsoleRunner {
   const pages = options.pages ?? chromiumPages(options.env);
   const start = options.startServer ?? startConsoleServer;
+  /**
+   * Stops of the console servers not stopped yet. On Ctrl-C the runner exits before each
+   * scenario's cleanup, so `close` stops them all and no `next start` keeps its port (#304).
+   */
+  const live = new Set<() => Promise<void>>();
+  let closed = false;
   return {
     open(session) {
       let server: Promise<ConsoleServer> | undefined;
+      let stop: (() => Promise<void>) | undefined;
       return {
         async journey(step, run) {
           const slug = session.tenantSlug;
           if (session.apiBase === undefined || slug === undefined) {
             return 'the console is not available on this target';
           }
-          server ??= start({ apiUrl: `${session.apiBase}/graphql`, env: options.env });
+          if (server === undefined) {
+            if (closed) return 'the run was interrupted before the journey started';
+            const starting = start({ apiUrl: `${session.apiBase}/graphql`, env: options.env });
+            server = starting;
+            let stopping: Promise<void> | undefined;
+            const once = (): Promise<void> => {
+              stopping ??= (async () => {
+                live.delete(once);
+                const started = await starting.catch(() => undefined);
+                await started?.close().catch(() => {});
+              })();
+              return stopping;
+            };
+            stop = once;
+            live.add(once);
+          }
           let base: string;
           try {
             base = (await server).base;
@@ -251,11 +273,14 @@ export function consoleRunner(options: ConsoleRunnerOptions): ConsoleRunner {
           }
         },
         async close() {
-          const started = await server?.catch(() => undefined);
-          await started?.close();
+          await stop?.();
         },
       };
     },
-    close: () => pages.close(),
+    async close() {
+      closed = true;
+      await Promise.all([...live].map((s) => s()));
+      await pages.close();
+    },
   };
 }

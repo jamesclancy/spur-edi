@@ -16,8 +16,9 @@ const journeys = consoleRunner({ env: process.env });
 closeOnInterrupt(
   process,
   async () => {
-    await target?.close();
+    // Console servers first: they call the scenarios' APIs, which the target stops.
     await journeys.close();
+    await target?.close();
   },
   (code) => process.exit(code),
 );

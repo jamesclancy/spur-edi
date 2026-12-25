@@ -20,8 +20,9 @@ import {
   reachByKeyboard,
   runJourney,
 } from '../src/console/journey.ts';
-import { consoleEnv, startConsoleServer } from '../src/console/server.ts';
+import { consoleEnv, startConsoleServer, webManifest } from '../src/console/server.ts';
 import { FEATURES, unsupported } from '../src/features.ts';
+import { scenarioStackEnv } from '../src/local/env.ts';
 import { loadScenarios } from '../src/manifest.ts';
 import { runScenario } from '../src/runner.ts';
 import type { GraphqlAnswer, Role, Session } from '../src/target.ts';
@@ -53,7 +54,12 @@ const IDS = {
   artifact: '01940000-0000-7000-8000-00000000bbbb',
 };
 
-function fakePage(screens: Record<string, El[]>, clock: { t: number }) {
+function fakePage(
+  screens: Record<string, El[]>,
+  clock: { t: number },
+  statuses: Record<string, number> = {},
+  empty: Set<string> = new Set(),
+) {
   let path = '';
   let focus = -1;
   const log: string[] = [];
@@ -80,7 +86,10 @@ function fakePage(screens: Record<string, El[]>, clock: { t: number }) {
       path = p;
       focus = -1;
       log.push(`goto ${p}`);
+      return statuses[p] ?? 200;
     },
+    // A page with content: a main landmark with text, as every console screen has.
+    hasContent: async () => (screens[path] ?? []).length > 0 && !empty.has(path),
     count: async (q) => find(q).length,
     async click(q) {
       log.push(`click ${theOne(q).name}`);
@@ -152,6 +161,26 @@ const retryJourney: JourneyItem[] = [
 ];
 
 describe('WP-314m journey items on a fake page', () => {
+  it('WP-314m AC5 goto fails on an error answer for the page, naming the status only', async () => {
+    const clock = { t: 0 };
+    const { page } = fakePage({ [ERRORS]: errorsScreen() }, clock, { [ERRORS]: 500 });
+    expect(await runJourney(journeyEnv(page, clock), [{ goto: { screen: 'errors' } }])).toBe(
+      'item 1 (goto): the page answered HTTP 500',
+    );
+    const missing = fakePage({}, clock, { '/t/holdout-1/runs': 404 });
+    expect(await runJourney(journeyEnv(missing.page, clock), [{ goto: { screen: 'runs' } }])).toBe(
+      'item 1 (goto): the page answered HTTP 404',
+    );
+  });
+
+  it('WP-314m AC5 audit refuses a page without a main landmark with text, so it never passes vacuously', async () => {
+    const clock = { t: 0 };
+    const { page } = fakePage({ [ERRORS]: errorsScreen() }, clock, {}, new Set([ERRORS]));
+    expect(
+      await runJourney(journeyEnv(page, clock), [{ goto: { screen: 'errors' } }, { audit: {} }]),
+    ).toBe('item 2 (audit): the page has no main landmark with text to audit');
+  });
+
   it('WP-314m AC1 the retry journey opens Errors, sees one row, selects it and presses Retry', async () => {
     const clock = { t: 0 };
     const { page, log } = fakePage({ [ERRORS]: errorsScreen() }, clock);
@@ -666,5 +695,76 @@ describe('WP-314m console server', () => {
       name: 'Local Operator',
     });
     expect(seededUser('viewer').email).toBe('viewer@spur.local');
+  });
+});
+
+describe('WP-314m console servers on interrupt', () => {
+  it('WP-314m closing the runner stops every console server still open, and starts no more', async () => {
+    const { pages } = recordingPages({ [ERRORS]: errorsScreen() });
+    let started = 0;
+    const stopped: number[] = [];
+    let pagesClosed = false;
+    const runner = consoleRunner({
+      env: {},
+      pages: {
+        ...pages,
+        close: async () => {
+          pagesClosed = true;
+        },
+      },
+      startServer: async () => {
+        const n = ++started;
+        return {
+          base: `http://127.0.0.1:${n}`,
+          close: async () => void stopped.push(n),
+        };
+      },
+    });
+    const run = {
+      resolve: (m: Record<string, string | undefined>) => m,
+      now: () => 0,
+      sleep: async () => {},
+    };
+    const step = { do: 'console' as const, journey: [{ goto: { screen: 'errors' as const } }] };
+    const first = runner.open(fakeSession({}));
+    const second = runner.open(fakeSession({}));
+    const done = runner.open(fakeSession({}));
+    for (const scenario of [first, second, done]) {
+      expect(await scenario.journey(step, run)).toBeUndefined();
+    }
+    // One scenario ended normally; the other two are cut off by Ctrl-C (runScenario never closes them).
+    await done.close();
+    expect(stopped).toEqual([3]);
+    await runner.close();
+    expect(stopped.sort()).toEqual([1, 2, 3]);
+    expect(pagesClosed).toBe(true);
+    // Closing a scenario after the runner, or the runner again, stops nothing twice.
+    await first.close();
+    await runner.close();
+    expect(stopped).toHaveLength(3);
+    expect(await runner.open(fakeSession({})).journey(step, run)).toBe(
+      'the run was interrupted before the journey started',
+    );
+    expect(started).toBe(3);
+  });
+});
+
+describe('WP-314m scenario API environment', () => {
+  it('WP-314m each scenario API loads the web build manifest unless the environment names one', () => {
+    const yes = () => true;
+    expect(scenarioStackEnv({ PATH: '/bin' }, '/stub', '/web/m.json', yes)).toEqual({
+      PATH: '/bin',
+      SPUR_AS2_STUB_DIR: '/stub',
+      SPUR_PERSISTED_DOCUMENTS: '/web/m.json',
+    });
+    expect(
+      scenarioStackEnv({ SPUR_PERSISTED_DOCUMENTS: '/mine.json' }, '/stub', '/web/m.json', yes)
+        .SPUR_PERSISTED_DOCUMENTS,
+    ).toBe('/mine.json');
+    // An unbuilt console has no manifest: the API starts without one.
+    expect(scenarioStackEnv({}, '/stub', '/web/m.json', () => false)).not.toHaveProperty(
+      'SPUR_PERSISTED_DOCUMENTS',
+    );
+    expect(webManifest('/w')).toBe('/w/src/gql/persisted-documents.json');
   });
 });
