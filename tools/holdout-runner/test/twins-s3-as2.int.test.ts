@@ -17,8 +17,9 @@ import {
 import { apiKey } from '@spur/db/schema';
 import { parseGrammar } from '@spur/grammar';
 import { demoRouteInput } from '@spur/worker/local';
+import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import type {} from '../../../packages/adapters-aws/test/global-setup.ts';
+import { composeElasticMqImage } from '../../../packages/adapters-aws/test/global-setup.ts';
 import type {} from '../../../packages/db/test/global-setup.ts';
 import { migratedDatabase, type TestDatabase } from '../../../packages/db/test/helpers.ts';
 import { main } from '../src/cli.ts';
@@ -37,7 +38,8 @@ import { tempRoot } from './helpers.ts';
 // WP-314c AC1 and AC2 on the compose services (Testcontainers, random host ports), as the CLI runs
 // them: each scenario on its own queues, API instance and `SPUR_RUNTIME=local` worker child
 // process (WP-314k), the `s3` twin on the local S3 server and the `as2` twin on an AS2 stub root
-// that the runner passes to the worker. Run as set C of the synthetic fixtures.
+// that the runner passes to the worker. Run as set C of the synthetic fixtures. The queues live on
+// an ElasticMQ of this file's own: isolation.int.test.ts checks that no other runner queue exists.
 
 const FIXTURES = new URL('./fixtures/synthetic/', import.meta.url);
 
@@ -50,6 +52,8 @@ let env: Record<string, string>;
 let admin: ApiInstance;
 let adminToken: string;
 let key: string;
+let elasticMq: StartedTestContainer;
+let sqsEndpoint: string;
 
 const url = (c: TestDatabase['app']) =>
   `postgres://${c.user}:${encodeURIComponent(String(c.password))}@${c.host}:${c.port}/${c.database}`;
@@ -124,6 +128,11 @@ beforeAll(async () => {
   scratch = await mkdtemp(join(tmpdir(), 'spur-holdout-twins-'));
   stubRoot = join(scratch, 'as2');
   await mkdir(stubRoot);
+  elasticMq = await new GenericContainer(composeElasticMqImage())
+    .withExposedPorts(9324)
+    .withWaitStrategy(Wait.forListeningPorts())
+    .start();
+  sqsEndpoint = `http://${elasticMq.getHost()}:${elasticMq.getMappedPort(9324)}`;
   const id = randomUUID();
   const credentials = inject('s3Credentials');
   env = {
@@ -134,7 +143,7 @@ beforeAll(async () => {
     SPUR_AWS_SECRET_ACCESS_KEY: credentials.secretAccessKey,
     SPUR_S3_ENDPOINT: inject('s3Endpoint'),
     SPUR_S3_BUCKET: `b-${id}`,
-    SPUR_SQS_ENDPOINT: inject('sqsEndpoint'),
+    SPUR_SQS_ENDPOINT: sqsEndpoint,
     SPUR_SQS_WAIT_SECONDS: '1',
     SPUR_QUEUE_VISIBILITY_SECONDS: '5',
     SPUR_DYNAMODB_ENDPOINT: inject('dynamoEndpoint'),
@@ -153,9 +162,10 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await admin?.close();
-  await sqsQueues(env.SPUR_SQS_ENDPOINT)
+  await sqsQueues(sqsEndpoint)
     .delete(holdoutQueueNames(adminToken))
     .catch(() => {});
+  await elasticMq?.stop();
   await owner?.close();
   await app?.close();
   if (scratch !== undefined) await rm(scratch, { recursive: true, force: true });
@@ -170,7 +180,7 @@ async function runSetC(root: string) {
   const twins = localTwinsFromEnv(env, stubRoot);
   const target = createLocalTarget({
     db: app.db,
-    openStack: stackOpener(env, localStackParts(inject('sqsEndpoint'), keep)),
+    openStack: stackOpener(env, localStackParts(sqsEndpoint, keep)),
     twins: twins.twins,
   });
   const out: string[] = [];
