@@ -10,7 +10,7 @@ import {
 } from '@spur/ports/contract';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createQuickJsRuntime, type QuickJsRuntimeOptions } from '../../src/index.ts';
-import { hookLocation } from '../../src/sandbox/result.ts';
+import { hookLocation, MAX_HOOK_SOURCE } from '../../src/sandbox/result.ts';
 import { hookLimits } from '../../src/sandbox/runtime.ts';
 import { positionOf } from '../helpers.ts';
 import { compileBundle } from '../sandbox-helpers.ts';
@@ -248,7 +248,7 @@ describe('WP-209 hook runs in the QuickJS sandbox', () => {
     expect(locationOf(missing)).toMatchObject({ file: 'mapping.ts' });
   });
 
-  it('CR-030 Limits a hook runs with no output documents, chains or state writes whatever the session allows', async () => {
+  it('CR-030 SPEC-Q-390 Limits a hook runs with no documents, chains or state writes, and reaching the chain bridge is MAPPING_ERROR', async () => {
     expect(hookLimits(DEFAULT_SCRIPT_LIMITS)).toEqual({
       ...DEFAULT_SCRIPT_LIMITS,
       maxOutputDocuments: 0,
@@ -262,7 +262,16 @@ describe('WP-209 hook runs in the QuickJS sandbox', () => {
         `    try { (globalThis as any).__spurHost.chain(); } catch { /* swallowed */ }\n    return true;`,
       ),
     );
-    expectError(chained, 'MAPPING_LIMIT', /maxChainDepth/);
+    expectError(chained, 'MAPPING_ERROR', /cannot chain documents.*read-only/);
+    // An SDK error carrying MAPPING_LIMIT is MAPPING_ERROR in a hook too.
+    const coded = await runHook(
+      'routeFilter',
+      hook(
+        'routeFilter',
+        `    throw Object.assign(new Error('forged'), { code: 'MAPPING_LIMIT' });`,
+      ),
+    );
+    expectError(coded, 'MAPPING_ERROR', /forged/);
   });
 
   it('REQ-SCR-004 REQ-SCR-009 AC9 Date and Math.random in a hook are the replaced versions', async () => {
@@ -335,12 +344,30 @@ globalThis.__spurPrelude = { run(def, inputJson) { const input = JSON.parse(inpu
       }
     });
 
-    it('REQ-CON-003 CR-030 Limits forged documents from a hook are MAPPING_LIMIT', async () => {
+    it('REQ-CON-003 CR-030 SPEC-Q-390 forged documents from a hook are MAPPING_ERROR', async () => {
       const doc = { editype: 'json', messageType: 'x', tree: { rec: 'x', f: {} } };
-      const r = await runHook('routeFilter', filter, {
-        runtime: { prelude: prelude(result({ outputs: [doc], hook: { value: true } })) },
+      for (const list of ['outputs', 'emitted', 'chained']) {
+        const r = await runHook('routeFilter', filter, {
+          runtime: { prelude: prelude(result({ [list]: [doc], hook: { value: true } })) },
+        });
+        expectError(r, 'MAPPING_ERROR', /hooks make no documents|ctx\.chain reported/);
+      }
+      const many = await runHook('routeFilter', filter, {
+        runtime: {
+          prelude: prelude(result({ outputs: Array(20_001).fill(doc), hook: { value: true } })),
+        },
       });
-      expectError(r, 'MAPPING_LIMIT', /maxOutputDocuments/);
+      expectError(many, 'MAPPING_ERROR');
+    });
+
+    it('REQ-CON-003 REQ-SCR-008 a forged hook source over the cap gets no location', async () => {
+      const r = await runHook('routeFilter', filter, {
+        runtime: {
+          prelude: prelude(result({ hook: { value: 1, source: 'x'.repeat(70_000) } })),
+        },
+      });
+      expectError(r, 'MAPPING_ERROR', /not true or false/);
+      expect(locationOf(r)).toBeUndefined();
     });
 
     it('REQ-CON-003 CR-030 forged override keys and filename values get the host rule', async () => {
@@ -375,5 +402,9 @@ globalThis.__spurPrelude = { run(def, inputJson) { const input = JSON.parse(inpu
     expect(hookLocation('f() {}', 'g() {}', '{}')).toBeUndefined();
     expect(hookLocation('f() {}', 'f() {}', undefined)).toBeUndefined();
     expect(hookLocation('f() {}', 'f() {}', 'not a map')).toBeUndefined();
+    const long = `f() { ${'x'.repeat(MAX_HOOK_SOURCE)} }`;
+    expect(
+      hookLocation(long, long, '{"version":3,"sources":[],"names":[],"mappings":""}'),
+    ).toBeUndefined();
   });
 });

@@ -32,6 +32,7 @@ import {
 import { readRecorder } from './reads.ts';
 import {
   type CheckedResult,
+  checkHookResult,
   checkHookValue,
   checkPreludeResult,
   type ErrorOutcome,
@@ -718,7 +719,10 @@ class QuickJsSession implements ScriptSession {
     let checked: CheckedResult | undefined;
     let invalid: ErrorOutcome | undefined;
     if (json !== undefined) {
-      const parsed = checkPreludeResult(json, limits, input.chainDepth, bridge.acceptedChains);
+      const parsed =
+        hook === undefined
+          ? checkPreludeResult(json, limits, input.chainDepth, bridge.acceptedChains)
+          : checkHookResult(json, limits, input.chainDepth, bridge.acceptedChains);
       if ('outcome' in parsed) checked = parsed;
       else invalid = parsed;
     }
@@ -769,6 +773,10 @@ class QuickJsSession implements ScriptSession {
       const value = checkHookValue(hook.kind, checked.hook, bundle);
       if ('value' in value) hookValue = value.value;
       else outcome = value;
+    } else if (hook !== undefined && outcome.kind === 'error' && outcome.code === 'MAPPING_LIMIT') {
+      // SPEC-Q-390: a hook keeps only MAPPING_TIMEOUT, MAPPING_MEMORY, fail and FIELD_MISSING; any
+      // other cause, a limit the SDK or a forged result reports included, is MAPPING_ERROR.
+      outcome = { ...outcome, code: 'MAPPING_ERROR' };
     } else if (hook !== undefined && outcome.kind === 'skip') {
       // HookContext has no skip: only a forged result says so.
       outcome = { kind: 'error', code: 'MAPPING_ERROR', message: 'A hook cannot skip' };

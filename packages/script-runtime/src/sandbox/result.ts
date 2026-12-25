@@ -138,6 +138,33 @@ export function checkPreludeResult(
   return result as CheckedResult;
 }
 
+/**
+ * `checkPreludeResult` for a hook run (CR-030, SPEC-Q-390): a hook makes no documents, so a result
+ * with any is `MAPPING_ERROR`, never a document limit.
+ */
+export function checkHookResult(
+  json: string,
+  limits: ScriptLimits,
+  chainDepth: number,
+  acceptedChains: number,
+): CheckedResult | ErrorOutcome {
+  const checked = checkPreludeResult(
+    json,
+    {
+      ...limits,
+      maxOutputDocuments: Number.MAX_SAFE_INTEGER,
+      maxChainDepth: Number.MAX_SAFE_INTEGER,
+    },
+    chainDepth,
+    acceptedChains,
+  );
+  if (!('outputs' in checked)) return checked;
+  if (checked.outputs.length + checked.emitted.length + checked.chained.length > 0) {
+    return mappingError('A hook returned documents; hooks make no documents (CR-030)');
+  }
+  return checked;
+}
+
 /** What the sandbox reported about an uncaught error; every field may be missing. */
 export interface ThrownError {
   name?: string | undefined;
@@ -209,6 +236,9 @@ export function thrownOutcome(
     : { kind: 'error', code, message, location };
 }
 
+/** The longest hook function source the host searches the bundle for (the prelude's cap too). */
+export const MAX_HOOK_SOURCE = 65_536;
+
 /** Q-387: an X12 envelope field address, segment id and two-digit position (`ISA06`). */
 export const X12_ADDRESS = /^[A-Z][A-Z0-9]{1,2}[0-9]{2}$/;
 /**
@@ -247,7 +277,14 @@ export function hookLocation(
   compiledJs: string,
   sourceMap: string | undefined,
 ): ErrorOutcome['location'] {
-  if (source === undefined || source === '' || sourceMap === undefined) return undefined;
+  if (
+    source === undefined ||
+    source === '' ||
+    source.length > MAX_HOOK_SOURCE ||
+    sourceMap === undefined
+  ) {
+    return undefined;
+  }
   const start = compiledJs.indexOf(source);
   if (start < 0) return undefined;
   const returns = [...source.matchAll(/\breturn\b/g)];

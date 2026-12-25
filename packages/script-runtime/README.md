@@ -157,7 +157,7 @@ await tracking.commitSideEffects(tenantId, artifactId, result.sideEffects); // W
 | CPU past `cpuMillis` (interrupt handler, checked again after the run); wall clock past `cpuMillis` plus `WALL_CLOCK_ALLOWANCE_MILLIS` (the worker is terminated, Q-237) | `MAPPING_TIMEOUT` |
 | Memory past `memoryBytes` (the WebAssembly memory cap, Q-247); stack past `stackBytes`, also in a bridge call or while reading a thrown value (Q-235) | `MAPPING_MEMORY` |
 | `outputs`, `emitted` and `chained` together over `maxOutputDocuments`, or more than `maxOutputDocuments` `ctx.chain` calls (Q-246); more than `maxStateWrites` state writes; `ctx.chain` at `chainDepth === maxChainDepth` | `MAPPING_LIMIT` (Q-228) |
-| A counter allocation or state write in a hook bundle (REQ-SCR-012, Q-232) | `MAPPING_ERROR` |
+| A counter allocation, state write or chain call in a hook bundle (REQ-SCR-012, Q-232) | `MAPPING_ERROR` |
 | A hook bundle's export is not a `defineHook` result of `input.hook.kind`, a mapping bundle is given `input.hook`, or a hook returns an invalid value (CR-030) | `MAPPING_ERROR` (see [Hook runs](#hook-runs)) |
 | A `ScriptHost` method throws or rejects (a store outage) | `run` rejects with `SpurError` `INTERNAL` (retryable), cause attached |
 | An uncaught error | `MAPPING_ERROR`, or `FIELD_MISSING` / `MAPPING_LIMIT` when the SDK set that `code`; `location` from the source map |
@@ -219,7 +219,9 @@ await tracking.commitSideEffects(tenantId, artifactId, result.sideEffects); // W
 
 A bundle of kind `hook` (REQ-SCR-012, CR-030) runs in the same sandbox, with the same memory, CPU
 and stack limits as opened. `maxOutputDocuments`, `maxChainDepth` and `maxStateWrites` are 0 for
-it, whatever the session's limits (`hookLimits`, CR-030 "Limits").
+it, whatever the session's limits (`hookLimits`, CR-030 "Limits"). A hook never ends
+`MAPPING_LIMIT` (SPEC-Q-390): the bridge refuses its counter, state write and chain calls, a result
+with documents is refused as such, and any other `MAPPING_LIMIT` becomes `MAPPING_ERROR`.
 
 - **Input.** `input.hook` is required (`run` rejects with `CONFIG_INVALID` without it), and an
   `outboundFilename` hook also needs `input.hook.file` (`HookFileInfoData`). A mapping bundle given
@@ -248,13 +250,14 @@ A value that fails is `MAPPING_ERROR`; the message names the hook kind and the r
 value. Its `location` is the hook function's `return`: the prelude sends the function's source
 text, the host finds it in the compiled bundle and maps the position through the source map. With
 exactly one `return` that is the location; an arrow function without one points at its
-expression; otherwise the function itself.
+expression; otherwise the function itself. Source text over 64 KiB (`MAX_HOOK_SOURCE`, checked
+by the prelude and again by the host) gives no location.
 
 Hook errors (CR-030 decision 3, SPEC-Q-390):
 
 | Cause | Outcome |
 | --- | --- |
-| A thrown error, a wrong export or kind, an invalid return, a counter or state write | `MAPPING_ERROR` |
+| A thrown error, a wrong export or kind, an invalid return, a counter allocation, state write or `chain` bridge call, documents in the result, and any other limit or `code` the SDK or a forged result reports (`MAPPING_LIMIT` included) | `MAPPING_ERROR` |
 | CPU or wall clock past the limit | `MAPPING_TIMEOUT` |
 | Memory or stack past the limit | `MAPPING_MEMORY` |
 | `ctx.fail(code, message)` | `fail` (the caller's `MAPPING_FAILED` with the tenant code) |
@@ -294,7 +297,7 @@ the worker. A message left over from a run that has already ended is ignored.
 | `lookup(list, key, column?)`, `reverse(list, value, column?)` | `host.codes` |
 | `now()` | `host.now()` |
 | `log(level, message, dataJson?)` | capped, then `host.log` |
-| `chain()` | called by `ctx.chain` first; `MAPPING_LIMIT` at `chainDepth === maxChainDepth` |
+| `chain()` | called by `ctx.chain` first; `MAPPING_LIMIT` at `chainDepth === maxChainDepth`; refused in a hook (`MAPPING_ERROR`) |
 | `counterNext(key, reset?)` (async) | adds the reset suffix (`key@CCYYMMDD` daily, `key@CCYY` yearly) from `host.now()` (Q-240), then `host.counters.allocation`, else `host.counters.read` plus one per call; buffered as a `CounterCall` |
 | `stateGet(ns, key)` (async) | `host.state.get`, overlaid with this document's writes; JSON text or null |
 | `stateSet(ns, key, json, ttlSeconds?)`, `stateDelete(ns, key)` (async) | buffered as a `StateWrite` with `expectVersion` from `host.state.get`; values at most 64 KB. Only the last write per key is kept, in the place of the first and with the version read before it, so `commitSideEffects` (one write per key) accepts the buffer; `maxStateWrites` still counts every call |
