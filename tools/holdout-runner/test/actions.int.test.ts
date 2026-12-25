@@ -21,7 +21,9 @@ import {
   withTenant,
 } from '@spur/db';
 import { apiKey } from '@spur/db/schema';
+import { type BundleContent, buildBundleArchive, readBundleArchive } from '@spur/domain';
 import type { LogSink } from '@spur/engine';
+import { compileMapping } from '@spur/script-runtime';
 import { buildLocalRuntime, demoRouteInput, type LocalRuntime } from '@spur/worker/local';
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -46,6 +48,10 @@ const INBOUND = new URL(
 );
 const EXPECTED = new URL(
   './fixtures/synthetic/sets/A/orders-to-json/expected/order.json',
+  import.meta.url,
+);
+const MAPPING_SOURCE = new URL(
+  '../../../packages/test-fixtures/mappings/samples/edifact-orders-to-json/mapping.ts',
   import.meta.url,
 );
 const REASON = 'holdout-discard-reason-text';
@@ -153,6 +159,63 @@ async function exportBundle(): Promise<Uint8Array> {
   const chunks: Buffer[] = [];
   for await (const chunk of stream) chunks.push(chunk as Buffer);
   return Buffer.concat(chunks);
+}
+
+const DEMO_MAPPING = 'DEMO-ORDERS-JSON';
+/** The draft's order number: the demo mapping's with a suffix, so its output differs. */
+const DRAFT_SUFFIX = '-V2';
+
+/**
+ * WP-537 (Q-526): the exported bundle with a draft of the demo mapping and two test cases that
+ * pass against it (the synthetic order and the draft's expected JSON), as a scenario author
+ * builds one.
+ */
+async function withDraft(bundle: Uint8Array): Promise<{ bytes: Uint8Array; expected: string }> {
+  const read = readBundleArchive(bundle);
+  if (!read.ok) throw new Error(read.message);
+  const original = await readFile(MAPPING_SOURCE, 'utf8');
+  const source = original.replace('orderNumber: po,', `orderNumber: \`\${po}${DRAFT_SUFFIX}\`,`);
+  expect(source).not.toBe(original);
+  const compiled = await compileMapping({ entry: { path: 'mapping.ts', source } });
+  if (!compiled.ok) throw new Error('the draft does not compile');
+  const order = JSON.parse(await readFile(EXPECTED, 'utf8'));
+  order.header.orderNumber = `${order.header.orderNumber}${DRAFT_SUFFIX}`;
+  const expected = `${JSON.stringify(order, null, 2)}\n`;
+  const input = (await readFile(INBOUND)).toString('base64');
+  const testCase = (name: string) => ({
+    name,
+    ctxFixture: { partners: { from: { code: 'RETAILCO' } } },
+    input,
+    expected: Buffer.from(expected).toString('base64'),
+  });
+  const mappings = read.content.mappings.map((m) => {
+    if (m.code !== DEMO_MAPPING) return m;
+    const versions = m.versions as { version: number }[];
+    return {
+      ...m,
+      draft: {
+        version: Math.max(0, ...versions.map((v) => v.version)) + 1,
+        source,
+        compiledJs: compiled.compiledJs,
+        sourceMap: compiled.sourceMap,
+        sdkVersion: compiled.sdkVersion,
+        sourceHash: compiled.sourceHash,
+        notes: null,
+      },
+      testCases: [testCase('order'), testCase('order-again')],
+    };
+  });
+  expect(mappings).not.toEqual(read.content.mappings);
+  const { manifest } = read;
+  const content: BundleContent = { ...read.content, mappings };
+  const meta = {
+    bundleId: randomUUID(),
+    sourceTenant: manifest.sourceTenant,
+    sourceEnv: manifest.sourceEnv,
+    exportedAt: manifest.exportedAt,
+    scope: manifest.scope,
+  };
+  return { bytes: buildBundleArchive(content, meta).bytes, expected };
 }
 
 /** Writes a format 2 scenario of set B with the synthetic order and its expected JSON. */
@@ -337,27 +400,36 @@ describe('WP-314l operator actions and roles on the local stack', () => {
       ],
       expect: { artifacts: [{ match: outFile, count: 1, status: 'discarded' }] },
     });
-    // AC5: an operator is below publishMapping's minimum. SPEC-Q-526: a bundle carries no draft,
-    // so a developer's publish on a bundle tenant is refused with CONFLICT.
-    await writeScenario(root, 'publish-by-role', bundle, {
+    // AC5, WP-537 AC3: an operator is below publishMapping's minimum; a developer publishes the
+    // bundle's draft, whose test cases came with the bundle and pass, and the next file is
+    // translated with the new version.
+    const drafted = await withDraft(bundle);
+    await writeScenario(root, 'publish-by-role', drafted.bytes, {
       steps: [
         {
           do: 'action',
           action: 'publishMapping',
-          target: { mapping: 'DEMO-ORDERS-JSON' },
+          target: { mapping: DEMO_MAPPING },
           as: 'operator',
           expect: 'forbidden',
         },
         {
           do: 'action',
           action: 'publishMapping',
-          target: { mapping: 'DEMO-ORDERS-JSON' },
+          target: { mapping: DEMO_MAPPING },
           as: 'developer',
-          expect: 'refused',
-          code: 'CONFLICT',
         },
+        drop,
+        { do: 'wait', until: { artifacts: [{ match: outFile, stage: 'sent' }] } },
       ],
+      expect: {
+        outbound: [{ ...json('demo-out'), file: 'expected/order-v2.json' }],
+      },
     });
+    await writeFile(
+      join(root, 'sets', 'B', 'publish-by-role', 'expected', 'order-v2.json'),
+      drafted.expected,
+    );
 
     const local = createLocalTarget({
       apiUrl,
