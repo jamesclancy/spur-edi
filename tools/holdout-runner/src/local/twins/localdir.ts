@@ -1,9 +1,10 @@
-import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import type { OutboundFile } from '../../target.ts';
 import {
   notEmpty,
+  relocated,
   type TwinChannel,
   type TwinDriver,
   tempNameOf,
@@ -51,6 +52,20 @@ export function createLocaldirDriver(): TwinDriver {
       for (const name of await files(folder).catch(() => [])) {
         await unlink(join(folder, name)).catch(() => {});
       }
+    },
+    folders: {
+      at: (channel, folder) => relocated(channel, 'folder', folder),
+      exists: (_channel, _secrets, folder) =>
+        stat(resolve(folder)).then(
+          () => true,
+          (error: unknown) => {
+            if ((error as { code?: unknown }).code === 'ENOENT') return false;
+            throw error;
+          },
+        ),
+      async remove(_channel, _secrets, folder) {
+        await rm(resolve(folder), { recursive: true, force: true });
+      },
     },
     async close() {},
   };
