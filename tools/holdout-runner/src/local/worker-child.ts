@@ -2,11 +2,14 @@
 // (child.ts) with the scenario's environment and its tenant id as the only argument. It runs the
 // `pnpm dev` worker for that tenant (REQ-ARC-005), writes its log lines as JSON on stdout, and
 // answers the runner over IPC: artifact reads and stop.
+
+import type { StubMdnMode } from '@spur/channels';
 import { createDbClient } from '@spur/db';
 import { isSpurError } from '@spur/domain';
 import type { LogSink } from '@spur/engine';
 import { z } from 'zod';
-import type { ToChild } from './child.ts';
+import { installMdnOverride, type MdnDeps, mdnModesSchema } from './as2-mdn.ts';
+import { AS2_MDN_VARIABLE, type ToChild } from './child.ts';
 import type { TenantWorker } from './target.ts';
 import { localWorkerStarter } from './worker.ts';
 
@@ -30,7 +33,22 @@ const send = (message: Record<string, unknown>) =>
 const message = z.discriminatedUnion('op', [
   z.object({ op: z.literal('artifacts'), id: z.number() }),
   z.object({ op: z.literal('stop') }),
+  z.object({ op: z.literal('mdn'), id: z.number(), modes: mdnModesSchema }),
 ]) satisfies z.ZodType<ToChild>;
+
+// WP-314n `mdn` faults: the modes this scenario's runner set, from the start and then by message.
+let mdnModes: Readonly<Record<string, StubMdnMode>> = (() => {
+  const parsed = mdnModesSchema.safeParse(JSON.parse(process.env[AS2_MDN_VARIABLE] ?? '{}'));
+  return parsed.success ? parsed.data : {};
+})();
+let startedWith!: (deps: MdnDeps) => void;
+installMdnOverride(
+  () => mdnModes,
+  new Promise<MdnDeps>((resolve) => {
+    startedWith = resolve;
+  }),
+  log,
+);
 
 // Ctrl-C in a terminal reaches the whole process group: the runner stops this process itself,
 // after the scenario's session has closed.
@@ -43,7 +61,9 @@ const db = createDbClient({
 });
 let worker: TenantWorker;
 try {
-  worker = await localWorkerStarter({ env: process.env, db: db.db, log })(tenantId);
+  const started = await localWorkerStarter({ env: process.env, db: db.db, log })(tenantId);
+  startedWith(started.adapters);
+  worker = started;
 } catch (error) {
   await send({ op: 'failed', reason: reasonOf(error) });
   await db.close().catch(() => {});
@@ -68,6 +88,11 @@ process.on('message', (raw: unknown) => {
   const m = parsed.data;
   if (m.op === 'stop') {
     void stop();
+    return;
+  }
+  if (m.op === 'mdn') {
+    mdnModes = m.modes;
+    void send({ op: 'mdn-set', id: m.id });
     return;
   }
   worker.artifacts().then(
