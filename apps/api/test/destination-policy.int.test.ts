@@ -7,7 +7,8 @@ import {
 } from '@spur/channels';
 import { type BundleEntities, createBundlesRepository, withTenant } from '@spur/db';
 import { channel } from '@spur/db/schema';
-import { buildBundleArchive, configDiff, diffHashOf } from '@spur/graphql';
+import { buildBundleArchive } from '@spur/domain';
+import { configDiff, diffHashOf } from '@spur/graphql';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { parseApiEnv } from '../src/config.ts';
