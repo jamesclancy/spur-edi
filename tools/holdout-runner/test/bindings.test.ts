@@ -1,4 +1,4 @@
-import { access, readdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TestClock } from '@spur/adapters-local';
 import { MemoryS3Server } from '@spur/channels/testing';
@@ -7,7 +7,7 @@ import type { Artifact } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
 import { replaceTokens, TokenError } from '../src/bindings.ts';
 import { FEATURES } from '../src/features.ts';
-import { createLocalTarget, type LocalTargetOptions } from '../src/local/target.ts';
+import { createLocalTarget, type LocalTargetOptions, locationClaims } from '../src/local/target.ts';
 import type { TwinChannel, TwinDrivers } from '../src/local/twins/driver.ts';
 import { createFtpDriver } from '../src/local/twins/ftp.ts';
 import { defaultTwinDrivers } from '../src/local/twins/index.ts';
@@ -105,9 +105,9 @@ describe('bindings at load (exit 2)', () => {
     expect(
       await loadError({ channels: { in: { settings: { inboundPath: '/u/{tenant}' } } } }),
     ).toBe('Scenario bound: invalid manifest (channels.in.settings.inboundPath: unknown token)');
-    expect(await loadError({ channels: { in: { prepare: { folders: ['/u/{scenario'] } } } })).toBe(
-      'Scenario bound: invalid manifest (channels.in.prepare.folders.0: unknown token)',
-    );
+    expect(
+      await loadError({ channels: { in: { prepare: { folders: ['/u/{scenario}/{x'] } } } }),
+    ).toBe('Scenario bound: invalid manifest (channels.in.prepare.folders.0: unknown token)');
     expect(await loadError({ channels: { in: { settings: { url: '{twin.url}/x' } } } })).toBe(
       'Scenario bound: invalid manifest (channels.in: {twin.url} not available for type sftp)',
     );
@@ -691,5 +691,162 @@ describe('prepared folders and files (CR-037 section 5)', () => {
         bindings: { out: prepareOf(['/a'], []) },
       }),
     ).rejects.toThrow('channel out: the http-out twin has no folders');
+  });
+});
+
+// Review of #286: a prepared folder is the scenario's own, made by the runner, and only what the
+// runner made is removed.
+describe('prepared folders are the scenario own (review of #286)', () => {
+  const prepareOf = (
+    folders: string[],
+    files: { name: string; folder?: string; bytes: Uint8Array }[] = [],
+  ): ChannelBinding => ({ prepare: { folders, files } });
+
+  it('WP-314g a prepared folder without a {scenario} segment, with a . or .. segment or a backslash is an invalid scenario', async () => {
+    const rule =
+      'a prepared folder needs a {scenario} segment and no ., .. or empty segment or backslash';
+    for (const [folder, at] of [
+      ['/upload/shared', 0],
+      ['/upload/{scenario}/../in', 0],
+      ['/upload/./{scenario}', 0],
+      ['..\\{scenario}', 0],
+      ['/upload//{scenario}', 0],
+      ['/etc', 0],
+    ] as const) {
+      expect(await loadError({ channels: { in: { prepare: { folders: [folder] } } } })).toBe(
+        `Scenario bound: invalid manifest (channels.in.prepare.folders.${at}: ${rule})`,
+      );
+    }
+    // The reviewer's probe: a shared parent of a channel location.
+    expect(
+      await loadError({
+        channels: {
+          in: {
+            settings: { inboundPath: '/upload/shared/in' },
+            prepare: { folders: ['/upload/shared'] },
+          },
+        },
+      }),
+    ).toContain(`channels.in.prepare.folders.0: ${rule}`);
+    await expect(
+      load({
+        channels: { in: { prepare: { folders: ['/upload/{scenario}', 'done/{scenario}/'] } } },
+      }),
+    ).resolves.toMatchObject({ name: 'bound' });
+  });
+
+  it('WP-314g localdir: a prepared folder that already exists fails the setup and is left as it was', async () => {
+    const root = await tempRoot();
+    const api = fakeApi([
+      {
+        id: 'c1',
+        code: 'in',
+        direction: 'IN',
+        type: 'localdir',
+        settings: { folder: join(root, 'in') },
+      },
+    ]);
+    const target = createLocalTarget(api.options(defaultTwinDrivers));
+    // A folder that is there before the scenario, with a file in it (an earlier run's, or anyone's).
+    const existing = join(root, 'kept');
+    await mkdir(existing);
+    await writeFile(join(existing, 'theirs.edi'), 'THEIRS');
+    const error = await target
+      .open({
+        name: 'prep',
+        bundle: Buffer.from('zip'),
+        secrets: {},
+        channels: ['in'],
+        bindings: { in: prepareOf([join(root, 'own-{scenario}'), existing]) },
+      })
+      .then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+    expect((error as Error).message).toBe('channel in: a prepared folder already exists');
+    expect(await readdir(existing)).toEqual(['theirs.edi']);
+    // The folder the runner made before the refusal is gone again.
+    expect((await readdir(root)).filter((f) => f.startsWith('own-'))).toEqual([]);
+    expect(api.events.some((e) => e.startsWith('worker'))).toBe(false);
+  });
+
+  it('WP-314g sftp: a prepared folder that already exists fails the setup and is left as it was, even when empty', async () => {
+    const remote = new MemoryRemote();
+    remote.write('/upload/kept/theirs.edi', 'THEIRS');
+    remote.mkdirs('/upload/empty');
+    const api = fakeApi([
+      { id: 'c1', code: 'in', direction: 'IN', type: 'sftp', settings: sftpSettings(remote) },
+    ]);
+    const target = createLocalTarget(
+      api.options({ ...defaultTwinDrivers, sftp: () => createSftpDriver(memorySftp(remote)) }),
+    );
+    for (const existing of ['/upload/kept', '/upload/empty']) {
+      await expect(
+        target.open({
+          name: 'prep',
+          bundle: Buffer.from('zip'),
+          secrets: { in: { password: remote.password } },
+          channels: ['in'],
+          bindings: { in: prepareOf(['/upload/own-{scenario}', existing]) },
+        }),
+      ).rejects.toThrow('channel in: a prepared folder already exists');
+    }
+    expect(remote.files.get('/upload/kept/theirs.edi')?.toString()).toBe('THEIRS');
+    expect(remote.dirs.has('/upload/empty')).toBe(true);
+    expect([...remote.dirs].filter((d) => d.startsWith('/upload/own-'))).toEqual([]);
+    expect(remote.ops.some((op) => op.startsWith('rmdir /upload/kept'))).toBe(false);
+  });
+
+  it('WP-314g a prepared parent of the channel location is removed with what the scenario put in it, and nothing beside it', async () => {
+    const root = await tempRoot();
+    const api = fakeApi([
+      {
+        id: 'c1',
+        code: 'in',
+        direction: 'IN',
+        type: 'localdir',
+        settings: { folder: join(root, 'in') },
+      },
+    ]);
+    await mkdir(join(root, 'sibling'));
+    await writeFile(join(root, 'sibling', 'theirs.edi'), 'THEIRS');
+    const target = createLocalTarget(api.options(defaultTwinDrivers));
+    const own = join(root, '{scenario}');
+    const session = await target.open({
+      name: 'prep',
+      bundle: Buffer.from('zip'),
+      secrets: {},
+      channels: ['in'],
+      bindings: { in: { settings: { folder: join(own, 'in') }, ...prepareOf([own]) } },
+    });
+    await session.drop('in', 'a.edi', Buffer.from('A'));
+    await session.close();
+    expect((await readdir(root)).sort()).toEqual(['sibling']);
+    expect(await readdir(join(root, 'sibling'))).toEqual(['theirs.edi']);
+  });
+
+  it('WP-314g claim keys of a parent and a child location overlap', async () => {
+    const claims = locationClaims();
+    for (const [first, second] of [
+      ['/data/a', '/data/a/b'],
+      ['sftp://h:22/upload/a/b', 'sftp://h:22/upload/a'],
+      ['s3://bucket/in/', 's3://bucket/in/x/'],
+    ] as const) {
+      const release = await claims.claim([first]);
+      let got = false;
+      const waiting = claims.claim([second]).then((r) => {
+        got = true;
+        return r;
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(got).toBe(false);
+      release();
+      (await waiting)();
+    }
+    // Siblings and names that only share a prefix do not overlap.
+    const a = await claims.claim(['/data/a']);
+    const b = await claims.claim(['/data/ab', '/data/b']);
+    a();
+    b();
   });
 });

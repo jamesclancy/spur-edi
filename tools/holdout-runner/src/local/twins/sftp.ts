@@ -201,6 +201,10 @@ export function createSftpDriver(
     folders: {
       at: (channel, folder) =>
         relocated(channel, channel.direction === 'in' ? 'inboundPath' : 'outboundPath', folder),
+      exists: (channel, secrets, folder) =>
+        step(channel, secrets, 'check a prepared folder', async (client) => {
+          return (await client.exists(folder)) !== false;
+        }),
       remove: (channel, secrets, folder) =>
         step(channel, secrets, 'remove a prepared folder', async (client) => {
           if ((await client.exists(folder)) === 'd') await client.rmdir(folder, true);

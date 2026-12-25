@@ -224,6 +224,20 @@ export function createFtpDriver(factory: FtpTwinClientFactory = basicFtpClientFa
     folders: {
       at: (channel, folder) =>
         relocated(channel, channel.direction === 'in' ? 'inboundPath' : 'outboundPath', folder),
+      exists: (channel, secrets, folder) =>
+        step(channel, secrets, 'check a prepared folder', async (client) => {
+          // Entering it answers 550 when it is not there; go back so paths keep their base.
+          const home = await client.pwd();
+          const found = await client.cd(folder).then(
+            () => true,
+            (error: unknown) => {
+              if ((error as { code?: unknown } | undefined)?.code !== 550) throw error;
+              return false;
+            },
+          );
+          if (found) await client.cd(home);
+          return found;
+        }),
       remove: (channel, secrets, folder) =>
         step(channel, secrets, 'remove a prepared folder', async (client) => {
           // A folder that is gone already is refused with 550: nothing to remove.

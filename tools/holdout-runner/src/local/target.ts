@@ -387,8 +387,10 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       await closeDrivers();
       throw error;
     }
+    /** The prepared folders this session made: the only ones it ever removes (review of #286). */
+    const madeFolders: typeof folders = [];
     const removeFolders = async (): Promise<void> => {
-      for (const { twin, folder } of [...folders].reverse()) {
+      for (const { twin, folder } of madeFolders.splice(0).reverse()) {
         await twin.driver.folders?.remove(twin.channel, twin.secrets, folder).catch(() => {});
       }
     };
@@ -405,7 +407,20 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     /** Twins a prepared file went into: cleaned when the setup fails after it. */
     const placed = new Set<Twin>();
     try {
-      for (const { twin, at } of folders) {
+      for (const prepared of folders) {
+        const { twin, at, folder } = prepared;
+        const support = twin.driver.folders as TwinFolders;
+        // A folder that is there already is not the scenario's: refused, and never removed.
+        // A parent of a folder this session made just now was made by it too.
+        const made = madeFolders.some((c) => c.twin === twin && isUnder(c.folder, folder));
+        const there =
+          !made &&
+          (await guard(twin, 'check a prepared folder', () =>
+            support.exists(twin.channel, twin.secrets, folder),
+          ));
+        if (there)
+          throw new SetupError(`channel ${twin.channel.code}: a prepared folder already exists`);
+        madeFolders.push(prepared);
         await guard(twin, 'prepare a folder', () => twin.driver.prepare(at, twin.secrets));
       }
       for (const twin of twins.values()) {
@@ -620,7 +635,10 @@ export function locationClaims(): { claim(keys: readonly string[]): Promise<() =
   return {
     async claim(wanted) {
       for (;;) {
-        const busy = wanted.flatMap((k) => held.get(k) ?? []);
+        // A parent and a child location overlap (review of #286).
+        const busy = [...held].flatMap(([key, until]) =>
+          wanted.some((k) => overlaps(k, key)) ? [until] : [],
+        );
         if (busy.length === 0) break;
         await Promise.race(busy);
       }
@@ -636,6 +654,16 @@ export function locationClaims(): { claim(keys: readonly string[]): Promise<() =
     },
   };
 }
+
+/** `child` is `parent` or a path below it; a final `/` does not count. */
+function isUnder(child: string, parent: string): boolean {
+  const c = child.replace(/\/+$/, '');
+  const p = parent.replace(/\/+$/, '');
+  return c === p || c.startsWith(`${p}/`);
+}
+
+/** Two claim keys overlap when one location is the other or below it. */
+const overlaps = (a: string, b: string): boolean => isUnder(a, b) || isUnder(b, a);
 
 /** Attempts of one artifact read, and the pause after the first failure. */
 const READ_ATTEMPTS = 3;

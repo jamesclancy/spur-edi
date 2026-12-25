@@ -60,7 +60,12 @@ export interface TwinFolders {
    * folder) and `drop` (which places a file) work on the folder.
    */
   at(channel: TwinChannel, folder: string): TwinChannel;
-  /** Removes the folder and everything in it; a folder that is gone already is fine. */
+  /** Whether the folder is there already: the runner then refuses it and never removes it. */
+  exists(channel: TwinChannel, secrets: TwinSecrets, folder: string): Promise<boolean>;
+  /**
+   * Removes the folder and everything in it; a folder that is gone already is fine. Called only
+   * for folders the runner made in this session.
+   */
   remove(channel: TwinChannel, secrets: TwinSecrets, folder: string): Promise<void>;
 }
 

@@ -479,6 +479,23 @@ function checkBindingTokens(node: unknown, path: PropertyKey[], ctx: z.Refinemen
     checkBindingTokens(value, [...path, Array.isArray(node) ? Number(key) : key], ctx);
 }
 
+const PREPARED_FOLDER_RULE =
+  'a prepared folder needs a {scenario} segment and no ., .. or empty segment or backslash';
+
+/**
+ * A prepared folder is the scenario's own (review of #286): a path with a segment that holds
+ * `{scenario}`, so it names no folder of another scenario, the bundle or the host, and with no
+ * `.`, `..` or empty segment or backslash, so it cannot step out of it. A leading `/` and a final
+ * `/` (an `s3` prefix) are allowed.
+ */
+// SPEC-Q-521: CR-037 section 5 gives prepared folders as absolute paths, so they stay allowed.
+export function isScenarioFolder(folder: string): boolean {
+  if (folder.includes('\\') || folder.includes('\0')) return false;
+  const segments = folder.replace(/^\//, '').replace(/\/$/, '').split('/');
+  if (segments.some((s) => s === '' || s === '.' || s === '..')) return false;
+  return segments.some((s) => s.includes('{scenario}'));
+}
+
 function crossFieldRules(m: Omit<Manifest2, never>, ctx: z.RefinementCtx): void {
   if (m.inbound !== undefined && m.steps !== undefined)
     issue(ctx, ['steps'], 'give inbound or steps, not both');
@@ -512,6 +529,10 @@ function crossFieldRules(m: Omit<Manifest2, never>, ctx: z.RefinementCtx): void 
     // REQ-DB-006: secrets stay in `secrets`; a binding never carries one.
     for (const path of findSecretKeys(binding.settings ?? {}))
       issue(ctx, [...at, 'settings', ...path], 'secret-named key; secrets go in secrets');
+    (binding.prepare?.folders ?? []).forEach((folder, i) => {
+      if (!isScenarioFolder(folder))
+        issue(ctx, [...at, 'prepare', 'folders', i], PREPARED_FOLDER_RULE);
+    });
     const folders = new Set(binding.prepare?.folders ?? []);
     (binding.prepare?.files ?? []).forEach((f, i) => {
       if (f.folder !== undefined && !folders.has(f.folder))

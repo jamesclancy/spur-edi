@@ -121,10 +121,15 @@ export function createS3Driver(options: S3TwinOptions): TwinDriver {
       }
     },
     // A folder is a key prefix: it exists once a key is under it, so nothing is created.
-    // SPEC-Q-520 point 2: removing it deletes every object under the prefix.
+    // SPEC-Q-520 point 2: removing it deletes every object directly under the prefix (`list`
+    // returns those only).
     folders: {
       at: (channel, folder) =>
         relocated(channel, channel.direction === 'in' ? 'prefix' : 'keyPrefix', folder),
+      async exists(channel, _secrets, folder) {
+        const l = locationOf(channel);
+        return (await clientOf(l).list(l.bucket, normalizePrefix(folder), 1)).length > 0;
+      },
       async remove(channel, _secrets, folder) {
         const l = locationOf(channel);
         const client = clientOf(l);
