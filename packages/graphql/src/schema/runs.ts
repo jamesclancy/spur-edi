@@ -183,7 +183,8 @@ Artifact.implement({
       type: 'JSON',
       nullable: true,
       // One ranged read of the chunk object (REQ-BLOB-005).
-      description: 'Documents only; audited once per artifact per request.',
+      description: 'Documents only.',
+      // REQ-SEC-008 (R-07): audited once per artifact per request.
       resolve: async (a, _, ctx) => {
         if (a.kind !== 'document') return null;
         const tree = await ctx.sources.runs.tree(a.id);
