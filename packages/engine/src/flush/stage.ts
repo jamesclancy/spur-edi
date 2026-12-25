@@ -50,8 +50,8 @@ const recordSchema = z.union([
  * interchange goes into a new outbound file, the file's child, which the deliver job leases:
  * SPEC-Q-282: point 1.
  *
- * Every step is safe to repeat. Numbers are allocated by the outbound file's id and the document's
- * place, so a re-run writes the same bytes (REQ-ENG-005, REQ-ENV-003).
+ * Every step is safe to repeat. Numbers are taken as one range per level, owned by the outbound
+ * file's id, so a re-run writes the same bytes (REQ-ENG-005, REQ-ENV-003, CR-040).
  *
  * The stage holds back an early flush of an open `per-run` batch (WP-306c): while the batch's run
  * may still add documents, the file is requeued with the longest delay and the batch stays open, so
@@ -315,7 +315,7 @@ async function writeMerged(
   const settings = envelopeSettings(config, leg, editype, toPartnerId);
   const at = new Date(artifact.createdAt);
   const limits = controlLimits(settings);
-  const next = numbering(
+  const range = numbering(
     adapters.tracking,
     artifact.tenantId,
     editype,
@@ -324,20 +324,22 @@ async function writeMerged(
     limits,
   );
   if (settings.editype === 'x12') {
-    const isa = await next('isa', 0);
-    // One group per functional id, in order of first use.
+    // One group per functional id, in order of first use; each group keeps its members in order.
     const byId = new Map<string, Content[]>();
     for (const content of contents) {
       const id = functionalId(content, settings);
-      byId.set(id, [...(byId.get(id) ?? []), content]);
+      const members = byId.get(id);
+      if (members === undefined) byId.set(id, [content]);
+      else members.push(content);
     }
+    const isa = (await range('isa', 1))(0);
+    const gs = await range('gs', byId.size);
+    const st = await range('st', contents.length);
     const groups = [];
-    let st = 0;
+    let offset = 0;
     for (const [index, members] of [...byId.values()].entries()) {
-      const documents = [];
-      for (const content of members)
-        documents.push({ ...content, controlNumber: await next('st', st++) });
-      groups.push({ controlNumber: await next('gs', index), documents });
+      const documents = members.map((content) => ({ ...content, controlNumber: st(offset++) }));
+      groups.push({ controlNumber: gs(index), documents });
     }
     const groupNumbers = groups.map((g) => g.controlNumber);
     return {
@@ -346,11 +348,9 @@ async function writeMerged(
       groupNumbers,
     };
   }
-  const unb = await next('unb', 0);
-  const documents = [];
-  for (const [index, content] of contents.entries()) {
-    documents.push({ ...content, reference: await next('unh', index) });
-  }
+  const unb = (await range('unb', 1))(0);
+  const unh = await range('unh', contents.length);
+  const documents = contents.map((content, index) => ({ ...content, reference: unh(index) }));
   const passwords = await new PasswordCache(adapters.secrets).edifact(settings);
   // SPEC-Q-274: point 7. A test document never goes out as production.
   const marked = { ...settings, testIndicator: settings.testIndicator || test };
@@ -358,24 +358,27 @@ async function writeMerged(
 }
 
 /**
- * Control numbers of the merged file (REQ-ENV-003): the file owns the allocations, and the call
- * index is the group's or the document's place, so a re-run reads the same numbers back. `limits`
- * are the profile's wrap-around limits.
+ * Control numbers of the merged file (REQ-ENV-003, CR-040): one range per level and key, owned by
+ * the file with call index 0, so a flush costs a fixed number of counter calls and a re-run reads
+ * the same first values back (REQ-ENG-005). A closed batch's member list is final, so a re-run asks
+ * for the same `count`. The returned function gives the number at an offset in the range, through
+ * the profile's wrap-around `limits`; a range that crosses a limit needs nothing more (Q-274, Q-335).
  */
 function numbering(
-  tracking: Pick<TrackingStore, 'allocateCounter'>,
+  tracking: Pick<TrackingStore, 'allocateCounterRange'>,
   tenantId: string,
   standard: 'x12' | 'edifact',
   partnerId: string,
   fileId: string,
   limits: ControlLimits,
-): (level: ControlLevel, callIndex: number) => Promise<string> {
+): (level: ControlLevel, count: number) => Promise<(offset: number) => string> {
   const levels: readonly ControlLevel[] = STANDARD_LEVELS[standard];
-  return async (level, callIndex) => {
+  return async (level, count) => {
     if (!levels.includes(level)) throw new SpurError('INTERNAL', 'Unknown control level');
     const key = `ctl:${standard}:${level}:${partnerId}`;
-    const value = await tracking.allocateCounter(tenantId, key, { artifactId: fileId, callIndex });
-    return controlNumber(level, value, limits);
+    const owner = { artifactId: fileId, callIndex: 0 };
+    const first = await tracking.allocateCounterRange(tenantId, key, owner, count);
+    return (offset) => controlNumber(level, first + BigInt(offset), limits);
   };
 }
 
