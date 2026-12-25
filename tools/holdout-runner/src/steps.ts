@@ -1,9 +1,10 @@
 // The step engine of format 2 (CR-037 sections 3 and 7): runs `steps` in order, each after its
 // `delaySeconds`, inside the time budget from the start of the first step. This build runs
-// `drop`, `wait` and `capture`; the feature gate keeps scenarios with other kinds from starting.
+// `drop`, `wait`, `capture` and `action` (actions.ts); the feature gate keeps scenarios with other kinds from starting.
 // Symptoms name the step number, its kind, channels and match fields, never a file's content or
 // a captured value (section 17 reporting rule).
 import { basename } from 'node:path';
+import { actionStep } from './actions.ts';
 import {
   artifactSymptoms,
   describeMatch,
@@ -269,6 +270,8 @@ export async function runSteps(
     if (step.do === 'drop') outcome = await drop(env, step);
     else if (step.do === 'wait') outcome = await wait(env, step, n);
     else if (step.do === 'capture') outcome = await capture(env, step);
+    else if (step.do === 'action')
+      outcome = await actionStep({ ...env, resolve: resolver(env.captures) }, step);
     // The feature gate stops scenarios with other step kinds before they start.
     else outcome = `step ${step.do} is not supported by this runner yet`;
     if (typeof outcome === 'string') return fail(outcome);
