@@ -15,7 +15,7 @@ import { renderSubject } from '../src/smtp/subject.ts';
 import { testChannel } from '../src/test-connection.ts';
 import type { OutgoingFile, Secrets } from '../src/types.ts';
 import { createStaticSecretStore } from '../testing/index.ts';
-import { captureLogger, SECRET_REF, TENANT } from './helpers.ts';
+import { captureLogger, OFF, SECRET_REF, TENANT } from './helpers.ts';
 import { serialized } from './mail-helpers.ts';
 import { type SmtpStub, type SmtpStubOptions, startSmtpStub } from './smtp-stub.ts';
 import { testCertificate } from './tls-cert.ts';
@@ -23,7 +23,7 @@ import { testCertificate } from './tls-cert.ts';
 const SECRET = 'smtp-secret-value-789';
 const BYTES = Uint8Array.from({ length: 512 }, (_, i) => i % 256);
 const clock = new TestClock('2026-12-21T15:30:00.000Z');
-const adapter = createSmtpOutboundAdapter();
+const adapter = createSmtpOutboundAdapter(OFF);
 
 let stub: SmtpStub | undefined;
 afterEach(async () => {

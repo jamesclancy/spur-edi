@@ -8,10 +8,13 @@ export * from './inbound.ts';
 export * from './outbound.ts';
 export * from './settings.ts';
 
-/** Registers `sftp` in both directions (section 11). */
+/**
+ * Registers `sftp` in both directions (section 11). `options.destinations` is required
+ * (REQ-SEC-012, CR-038), so a registry built without a policy does not type-check.
+ */
 export function registerSftpChannel(
   registry: Pick<ChannelRegistry, 'registerInbound' | 'registerOutbound'>,
-  options: SftpAdapterOptions = {},
+  options: SftpAdapterOptions,
 ): void {
   registry.registerInbound(createSftpInboundAdapter(options));
   registry.registerOutbound(createSftpOutboundAdapter(options));

@@ -31,7 +31,7 @@ import { JobReads } from './reads.ts';
 import { type SnapshotIndex, SnapshotIndexes } from './snapshot.ts';
 
 /** REQ-SCR-003, per document. */
-const DEFAULT_LIMITS: ScriptLimits = {
+export const DEFAULT_LIMITS: ScriptLimits = {
   memoryBytes: 64 * 1024 * 1024,
   cpuMillis: 5_000,
   stackBytes: 1024 * 1024,

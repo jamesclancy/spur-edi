@@ -1,5 +1,6 @@
 import { isSpurError, SpurError } from '@spur/domain';
 import { ImapFlow } from 'imapflow';
+import { connectTarget, type DestinationOptions } from '../destination/index.ts';
 import { ChannelFailure, toChannelError } from '../errors.ts';
 import { type MailConnectionSettings, mailPort, mailTlsOptions } from '../mail/settings.ts';
 import type { Secrets } from '../types.ts';
@@ -39,9 +40,29 @@ export interface ImapSession {
 export interface ImapConnectSettings extends MailConnectionSettings {
   mailbox: string;
   maxMessageBytes: number;
+  /**
+   * The name TLS verifies when `host` is the checked address; absent, `host` is the name.
+   * Set by `checkedImapConnect`.
+   */
+  servername?: string | undefined;
 }
 
 export type ImapConnect = (s: ImapConnectSettings, secrets: Secrets) => Promise<ImapSession>;
+
+/**
+ * `connect` behind the destination policy (REQ-SEC-012, CR-038): every connection (poll,
+ * post-action, test) resolves the host and checks each address first. The connect function is
+ * given the checked address as `host` and the configured name as `servername`.
+ */
+export function checkedImapConnect(options: DestinationOptions, connect: ImapConnect): ImapConnect {
+  return async (s, secrets) => {
+    const target = await connectTarget(options, s.host);
+    return connect(
+      { ...s, host: target.host, servername: target.servername ?? s.servername },
+      secrets,
+    );
+  };
+}
 
 const TIMEOUT_CODES = new Set([
   'CONNECT_TIMEOUT',
@@ -96,12 +117,14 @@ const wrap = async <T>(work: () => Promise<T>): Promise<T> => {
 
 /** Connects with imapflow, authenticates and selects the mailbox. */
 export const connectImap: ImapConnect = async (s, secrets) => {
+  // The configured name verifies the certificate; the socket goes to `s.host`.
+  const named = { host: s.servername ?? s.host, caCertificate: s.caCertificate };
   const client = new ImapFlow({
     host: s.host,
     port: mailPort(s, IMAP_DEFAULT_PORTS),
     secure: s.security === 'tls',
     ...(s.security === 'starttls' ? { doSTARTTLS: true } : {}),
-    tls: mailTlsOptions(s),
+    tls: mailTlsOptions(named, { host: s.host }),
     auth: { user: secrets.username ?? '', pass: secrets.password ?? '' },
     logger: false,
     disableAutoIdle: true,

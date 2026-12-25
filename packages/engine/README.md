@@ -176,7 +176,22 @@ passes the registered channel types as `EngineDeps.channels`.
   retry event carries the name, so a template changed between retries has no effect. Without a
   template, a passthrough file whose inbound file holds one document keeps its original name, and any
   other file is named by its artifact id (Q-267). The original name must pass `checkFilename`; one
-  with a path separator or a control character ends in `CONFIG_INVALID`.
+  with a path separator or a control character ends in `CONFIG_INVALID`. A resend is named by the
+  channel it goes out on, with dates from the `createdAt` of the file it repeats.
+- **Filename hook (REQ-CH-001, CR-030, WP-319).** A channel whose settings name a `filenameHook`
+  (`{ "mapping": "<code>" }`) sends each file under the name the hook returns. The hook is the
+  snapshot bundle with that code and the highest version (Q-385). It wins over the template, whose
+  rendered name it gets as `file.templateName`, and over a passthrough file's original name
+  (SPEC-Q-389). It sees the file's editype, message type, id and references, the route code, the
+  partners, `envelope.controlRef` and `envelope.test`; `filenameHint` and the envelope identifiers
+  are unset. `ctx.now()` reads the time naming dates come from, and `Math.random` is seeded by the
+  file id, so a retry gets the same name. The name passes the same check as the template's, then the
+  temporary name and the skip rule apply as for any name. A hook that fails ends the file in `error`
+  before anything is sent, with no backoff: `MAPPING_ERROR`, `MAPPING_TIMEOUT`, `MAPPING_MEMORY`,
+  `MAPPING_FAILED` (with the tenant code) or `FIELD_MISSING`, with `details { hookKind, mappingId,
+  versionId, line, column }` (SPEC-Q-390). A code with no bundle in the snapshot is `CONFIG_INVALID`.
+  An operator retry runs the hook again. `dryRunRoute` shows the hook's name, or null when it fails.
+  `HookRunner` and `callHook` in `src/hooks/` run any hook kind this way.
 - **Skip rule (REQ-ENG-006, Q-267).** `OutgoingFile.mayHaveSent` tells an adapter that it may skip when
   the name exists with the same size. It is false on the first attempt, told by the artifact's version:
   1 when created, 2 under its first lease. It is also false when every earlier attempt recorded that it
