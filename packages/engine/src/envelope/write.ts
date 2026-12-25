@@ -79,7 +79,9 @@ export function writeTa1(
     { grammar: 1, editype: 'x12', messageType: 'TA1', version: 1 },
   );
   const { element, segment } = settings.separators;
-  // Numbers and codes of this engine or of an ISA that was read: no separator can be in them.
+  // TA104 and TA105 are codes of this engine. TA101 to TA103 are copied from the inbound ISA, and the
+  // acknowledgement step makes no TA1 unless each is the digits of its ISA format and holds none of
+  // the separators of these settings (Q-446). So no separator can be in them.
   const values = Object.values(tree.c?.[0]?.f ?? {});
   const text = Buffer.from(`${['TA1', ...values].join(element)}${segment}`, 'latin1');
   return {

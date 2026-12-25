@@ -15,6 +15,8 @@ import type {
   NewArtifact,
   NewArtifactEvent,
 } from '@spur/ports';
+import { selectOutboundLeg } from '../envelope/leg.ts';
+import { envelopeSettings } from '../envelope/profile.ts';
 import { toArtifactError } from '../handler.ts';
 import type { GrammarLookup, InboundLeg } from '../parse/config.ts';
 import { mixesGroupsAndMessages } from '../parse/envelope.ts';
@@ -38,7 +40,13 @@ import {
   unparsed,
   worst,
 } from './results.ts';
-import { element, groupAckTree, interchangeAckTree, TA1_GRAMMAR } from './x12.ts';
+import {
+  element,
+  groupAckTree,
+  interchangeAckTree,
+  TA1_GRAMMAR,
+  unwritableTa1Field,
+} from './x12.ts';
 
 /** Code of the event that says an acknowledgement was due and could not be made. */
 export const ACK_NOT_SENT_EVENT_CODE = 'ACK_NOT_SENT';
@@ -155,7 +163,12 @@ class Acknowledger {
     ) {
       // Q-258: without a tenant grammar no X12 acknowledgement goes out, a TA1 neither.
       const grammar = this.#grammar(typeOf(first), facts.groupVersion(0));
-      if (grammar !== undefined) {
+      const field = grammar && unwritableTa1Field(interchange, this.#separators(facts, first));
+      if (field !== undefined) {
+        // SPEC-Q-446: the field is named, never the value (REQ-CON-008).
+        const reason = `${field} would copy a value of the inbound ISA that is not of its format or holds a separator of the outbound envelope.`;
+        this.#warn('TA1', reason, { field });
+      } else if (grammar !== undefined) {
         this.#add(facts, 0, slot, first, () => ({
           tree: interchangeAckTree(interchange, failed),
           grammar: TA1_GRAMMAR,
@@ -174,8 +187,12 @@ class Acknowledger {
       const grammar = this.#grammar(type, facts.groupVersion(index));
       if (grammar === undefined) continue;
       const own = failed && { failed: issuesWithin(failed, group) };
+      // SPEC-Q-445: ST03 of a 999 is the GS08 of the group it is written in.
+      const convention =
+        type === '999' ? this.#envelope(facts, index, settings, type)?.gsVersion : undefined;
+      const named = convention === undefined ? {} : { convention };
       this.#add(facts, index, slot + 1 + index, settings, () => ({
-        tree: groupAckTree({ type, group, sets: acks, status, ...own }, grammar),
+        tree: groupAckTree({ type, group, sets: acks, status, ...own, ...named }, grammar),
         grammar,
         messageType: type,
       }));
@@ -290,13 +307,52 @@ class Acknowledger {
     }
   }
 
-  #warn(type: string, reason: string): void {
+  /** The separators a TA1 for the sender is written with; none when its envelope is not known. */
+  #separators(facts: EnvelopeFacts, settings: AcknowledgementSettings): string[] {
+    const envelope = this.#envelope(facts, 0, settings, 'TA1');
+    if (envelope === undefined) return [];
+    const { element, component, segment } = envelope.separators;
+    return [element, component, segment, envelope.repetitionSeparator];
+  }
+
+  /**
+   * The X12 envelope settings an acknowledgement of the sender is written with, those of its leg, as
+   * the envelope step finds them. Undefined when the leg or settings are not found; the envelope step
+   * reports that.
+   */
+  #envelope(
+    facts: EnvelopeFacts,
+    group: number,
+    settings: AcknowledgementSettings,
+    messageType: string,
+  ): X12Envelope | undefined {
+    const { inbound, context } = this.#input;
+    const { config } = context.stage;
+    const { fromPartnerId: toPartnerId } = this.#partners.resolve(facts.parties(group), 0);
+    if (toPartnerId === undefined) return undefined;
+    const { outboundLegId } = settings;
+    const doc = { editype: 'x12', messageType, toPartnerId, test: facts.test } as const;
+    const leg =
+      outboundLegId === undefined
+        ? selectOutboundLeg(inbound.route, doc, config)
+        : outboundLeg(config, outboundLegId);
+    if (leg === undefined) return undefined;
+    try {
+      const envelope = envelopeSettings(config, leg, 'x12', toPartnerId);
+      return envelope.editype === 'x12' ? envelope : undefined;
+    } catch (error) {
+      if (!isSpurError(error) || error.code !== 'CONFIG_INVALID') throw error;
+      return undefined;
+    }
+  }
+
+  #warn(type: string, reason: string, data: Record<string, string> = {}): void {
     this.#events.set(type, {
       at: this.#input.context.stage.clock.now().toISOString(),
       level: 'warn',
       code: ACK_NOT_SENT_EVENT_CODE,
       message: `No ${type} acknowledgement was sent. ${reason}`,
-      data: { messageType: type },
+      data: { messageType: type, ...data },
     });
   }
 
@@ -375,6 +431,7 @@ export const legGone = (outboundLegId: string) =>
 export const CONTRL_VERSION = '22';
 
 type X12Settings = Extract<AcknowledgementSettings, { ta1?: unknown }>;
+type X12Envelope = Extract<ReturnType<typeof envelopeSettings>, { editype: 'x12' }>;
 
 function typeOf(settings: X12Settings): '997' | '999';
 function typeOf(settings: AcknowledgementSettings): '997' | '999' | 'CONTRL';

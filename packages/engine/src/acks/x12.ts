@@ -170,6 +170,11 @@ export interface GroupAck {
   readonly status: AckStatus;
   /** Set for a file that failed as a whole: its errors in this group. */
   readonly failed?: readonly Issue[];
+  /**
+   * ST03 of a 999: the GS08 of the group it is written in (SPEC-Q-445). Written only when the
+   * grammar's ST record declares a third element.
+   */
+  readonly convention?: string;
 }
 
 /** The 997 or 999 for one functional group (REQ-ACK-001). */
@@ -220,7 +225,7 @@ export function groupAckTree(ack: GroupAck, grammar: EffectiveGrammar): Node {
     rec: grammar.grammar.messageType,
     f: {},
     c: [
-      node('ST', type, '0001'),
+      node('ST', type, '0001', type === '999' ? ack.convention : undefined),
       node(
         at.groupResponse,
         element(header, 'GS01'),
@@ -276,6 +281,30 @@ export const TA1_GRAMMAR: EffectiveGrammar = loadGrammar(
   grammarSource([TA1]),
 ).compiled;
 
+/** TA101 to TA103: the ISA element each copies, and the digits that element has. */
+const TA1_COPIES = [
+  ['TA101', 'ISA13', 9],
+  ['TA102', 'ISA09', 6],
+  ['TA103', 'ISA10', 4],
+] as const;
+
+/**
+ * The first TA1 field whose value, copied from the inbound ISA, is not the digits of its ISA format
+ * or holds one of `separators`, those the TA1 is written with. X12 has no release character, so such
+ * a value cannot be written (R-13). SPEC-Q-446: then no TA1 is sent.
+ */
+export function unwritableTa1Field(
+  { header }: InterchangeInfo,
+  separators: readonly string[],
+): string | undefined {
+  for (const [field, id, digits] of TA1_COPIES) {
+    const value = element(header.fields, id) ?? '';
+    const format = new RegExp(`^[0-9]{${digits}}$`);
+    if (!format.test(value) || separators.some((s) => value.includes(s))) return field;
+  }
+  return undefined;
+}
+
 /** The TA1 for one interchange. `failed` holds the envelope errors of a file that failed. */
 export function interchangeAckTree(
   { header }: InterchangeInfo,
@@ -284,7 +313,7 @@ export function interchangeAckTree(
   const { fields } = header;
   const [first] = (failed ?? []).filter(({ recordId }) => recordId === 'IEA');
   const code = (first && codeOf(INTERCHANGE_CODES, first)) ?? INVALID_STRUCTURE;
-  const values = ['ISA13', 'ISA09', 'ISA10'].map((id) => element(fields, id));
+  const values = TA1_COPIES.map(([, id]) => element(fields, id));
   const status = failed === undefined ? ['A', NO_ERROR] : ['R', code];
   return { rec: 'TA1', f: {}, c: [put(TA1_GRAMMAR, 'TA1', [...values, ...status])] };
 }
