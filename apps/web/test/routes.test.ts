@@ -42,6 +42,9 @@ const { ShellMeQuery } = await import('../src/lib/me-query');
 const fetchMock = vi.fn();
 vi.stubGlobal('fetch', fetchMock);
 
+/** What a client component's fetch sends: the console's own Origin and a JSON body. */
+const SAME_ORIGIN = { origin: 'http://localhost:3000', 'content-type': 'application/json' };
+
 async function signIn() {
   const start = await login.GET(
     new Request('http://localhost:3000/auth/login?returnTo=%2Ft%2Facme%2Fruns'),
@@ -147,7 +150,7 @@ describe('REQ-WEB-001 bearer token stays on the server', () => {
       new Request('http://localhost:3000/api/graphql', {
         method: 'POST',
         body,
-        headers: { 'x-spur-tenant': 'globex' },
+        headers: { ...SAME_ORIGIN, 'x-spur-tenant': 'globex' },
       }),
     );
     expect(res.status).toBe(200);
@@ -162,7 +165,11 @@ describe('REQ-WEB-001 bearer token stays on the server', () => {
   it('REQ-WEB-001 the same-origin handler refuses bad input and missing sessions', async () => {
     const post = (body: string, headers: Record<string, string> = {}) =>
       graphqlRoute.POST(
-        new Request('http://localhost:3000/api/graphql', { method: 'POST', body, headers }),
+        new Request('http://localhost:3000/api/graphql', {
+          method: 'POST',
+          body,
+          headers: { ...SAME_ORIGIN, ...headers },
+        }),
       );
     expect((await post('{}')).status).toBe(401);
     await signIn();
@@ -175,11 +182,85 @@ describe('REQ-WEB-001 bearer token stays on the server', () => {
     await signIn();
     fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'));
     const res = await graphqlRoute.POST(
-      new Request('http://localhost:3000/api/graphql', { method: 'POST', body: '{}' }),
+      new Request('http://localhost:3000/api/graphql', {
+        method: 'POST',
+        body: '{}',
+        headers: SAME_ORIGIN,
+      }),
     );
     expect(res.status).toBe(502);
     expect(await res.json()).toEqual({
       errors: [{ message: 'The Spur API could not be reached', extensions: { code: 'INTERNAL' } }],
     });
+  });
+});
+
+describe('R-06 the same-origin GraphQL route checks Origin and Content-Type', () => {
+  const body = JSON.stringify({
+    operationName: 'ShellMe',
+    documentId: 'sha256:abc',
+    variables: {},
+  });
+  const post = (headers: Record<string, string>) =>
+    graphqlRoute.POST(
+      new Request('http://localhost:3000/api/graphql', { method: 'POST', body, headers }),
+    );
+
+  it('R-06 the GraphQL route refuses a foreign Origin with 403 and never calls the API', async () => {
+    await signIn();
+    fetchMock.mockClear();
+    const res = await post({ ...SAME_ORIGIN, origin: 'https://evil.example' });
+    expect(res.status).toBe(403);
+    const answer = await res.json();
+    expect(answer).toEqual({
+      errors: [{ message: 'Cross-origin request refused', extensions: { code: 'FORBIDDEN' } }],
+    });
+    expect(JSON.stringify(answer)).not.toContain('evil');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('R-06 the GraphQL route refuses a request with no Origin with 403', async () => {
+    await signIn();
+    fetchMock.mockClear();
+    expect((await post({ 'content-type': 'application/json' })).status).toBe(403);
+    // Same host on another port or scheme is another origin.
+    expect((await post({ ...SAME_ORIGIN, origin: 'http://localhost:3001' })).status).toBe(403);
+    expect((await post({ ...SAME_ORIGIN, origin: 'https://localhost:3000' })).status).toBe(403);
+    expect((await post({ ...SAME_ORIGIN, origin: 'null' })).status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('R-06 the GraphQL route refuses a body that is not JSON with 415', async () => {
+    await signIn();
+    fetchMock.mockClear();
+    for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data']) {
+      const res = await post({ ...SAME_ORIGIN, 'content-type': type });
+      expect(res.status, type).toBe(415);
+      const answer = await res.json();
+      expect(answer).toEqual({
+        errors: [
+          {
+            message: 'Content-Type must be application/json',
+            extensions: { code: 'BAD_USER_INPUT' },
+          },
+        ],
+      });
+    }
+    expect((await post({ origin: SAME_ORIGIN.origin })).status).toBe(415);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('R-06 the checks come before the session, so a signed-out cross-site request learns nothing', async () => {
+    const res = await post({ ...SAME_ORIGIN, origin: 'https://evil.example' });
+    expect(res.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('R-06 REQ-WEB-001 a same-origin JSON POST works as before, charset allowed', async () => {
+    await signIn();
+    fetchMock.mockClear();
+    const res = await post({ ...SAME_ORIGIN, 'content-type': 'Application/JSON; charset=utf-8' });
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { z } from 'zod';
 import { TENANT_SLUG } from '../../../lib/graphql';
 import { webEnv } from '../../../server/env';
+import { checkGraphQLRequest } from '../../../server/graphql-request-check';
 import { isSignedIn, type SessionData, sessionOptions } from '../../../server/session';
 
 const bodySchema = z.strictObject({
@@ -23,8 +24,13 @@ const json = (status: number, message: string) =>
 /**
  * Same-origin GraphQL endpoint for client components (REQ-WEB-001). It adds the session's bearer
  * token and the tenant header, so the token never reaches the browser. proxy.ts refreshes first.
+ * Before the session or the body is read, a request from another origin, or without an Origin,
+ * and a body that is not JSON are refused (R-06): defence in depth behind the SameSite=Lax cookie.
+ * proxy.ts has already run the same check before it touched the session.
  */
 export async function POST(request: Request): Promise<Response> {
+  const refused = checkGraphQLRequest(request.headers, webEnv().appOrigin);
+  if (refused) return refused;
   const session = await getIronSession<SessionData>(await cookies(), sessionOptions());
   if (!isSignedIn(session)) return json(401, 'Not signed in');
   const body = bodySchema.safeParse(await request.json().catch(() => null));

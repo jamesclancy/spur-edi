@@ -214,3 +214,43 @@ test('REQ-WEB-007 every navigation entry and the tenant switcher work by keyboar
     'page',
   );
 });
+
+test('R-06 the signed-in dashboard renders under the CSP and the browser reports no violation', async ({
+  page,
+}) => {
+  const violations: string[] = [];
+  page.on('console', (msg) => {
+    if (/Content[- ]Security[- ]Policy/i.test(msg.text())) violations.push(msg.text());
+  });
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (e) => {
+      console.error(
+        `Content Security Policy violation: ${e.violatedDirective} ${e.blockedURI} ${e.sourceFile}:${e.lineNumber}:${e.columnNumber}`,
+      );
+    });
+  });
+  await signIn(page);
+  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+  await page.getByRole('button', { name: /Switch tenant/ }).waitFor();
+  await page.waitForLoadState('networkidle');
+  // The nonce'd theme script ran: it sets the color scheme before first paint.
+  expect(await page.evaluate(() => document.documentElement.style.colorScheme)).toMatch(
+    /^(light|dark)$/,
+  );
+
+  // Every script in the served HTML is allowed by the policy it was served with.
+  const res = await page.request.get('/t/acme/');
+  const csp = res.headers()['content-security-policy'] ?? '';
+  expect(csp).toContain("frame-ancestors 'none'");
+  expect(res.headers()['x-frame-options']).toBe('DENY');
+  const nonce = /'nonce-([^']+)'/.exec(csp)?.[1];
+  expect(nonce).toBeTruthy();
+  const scripts = [...(await res.text()).matchAll(/<script\b([^>]*)>/g)].map((m) => m[1] ?? '');
+  expect(scripts.length).toBeGreaterThan(0);
+  for (const attrs of scripts) {
+    const src = /\bsrc="([^"]+)"/.exec(attrs)?.[1];
+    if (src) expect(new URL(src, res.url()).origin).toBe(new URL(res.url()).origin);
+    else expect(attrs).toContain(`nonce="${nonce}"`);
+  }
+  expect(violations).toEqual([]);
+});

@@ -3,6 +3,35 @@ import { z } from 'zod';
 
 const DEV_SESSION_SECRET = 'dev-only-session-secret-change-me-0123456789';
 
+/** SPUR_S3_ENDPOINT's default in the local stack (packages/adapters-aws). */
+const LOCAL_STORAGE_ORIGIN = 'http://127.0.0.1:7070';
+
+/**
+ * One CSP source origin and nothing else: `https://` (or `http://` for a loopback address or a
+ * single-label compose name), a host that may start with `*.`, and an optional port. No path,
+ * query, credentials, quotes or separators, since the value goes into the CSP unchanged (R-06).
+ */
+const ORIGIN =
+  /^(?:https:\/\/(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*|http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|[a-z0-9-]+))(?::\d{1,5})?$/;
+const origin = z
+  .string()
+  .transform((s) => s.toLowerCase())
+  .refine((s) => ORIGIN.test(s), {
+    // Never echo the value: it is configuration, and the message reaches logs.
+    message: 'Each entry must be an origin: scheme, host and optional port only',
+  });
+
+/** A comma-separated list of origins. */
+const originList = z
+  .string()
+  .transform((list) =>
+    list
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s !== ''),
+  )
+  .pipe(z.array(origin));
+
 const envSchema = z
   .object({
     NODE_ENV: z.string().default('development'),
@@ -16,6 +45,14 @@ const envSchema = z
     OIDC_REDIRECT_URL: z.url().optional(),
     OIDC_SCOPE: z.string().default('openid email profile offline_access'),
     SESSION_SECRET: z.string().min(32).optional(),
+    /**
+     * Origins of the payload store's presigned URLs, comma separated: the browser uploads to and
+     * downloads from them directly, so the CSP's connect-src must name them (R-06, SPEC-Q-480).
+     * Outside production it defaults to the local stack's S3 endpoint.
+     */
+    SPUR_STORAGE_ORIGINS: originList.optional(),
+    /** The local stack's S3 endpoint, when a dev run moved it (packages/adapters-aws). */
+    SPUR_S3_ENDPOINT: z.url().optional(),
     /** Refresh the access token when it expires within this many seconds (REQ-WEB-002). */
     SPUR_TOKEN_REFRESH_SECONDS: z.coerce.number().int().min(0).default(60),
   })
@@ -28,10 +65,18 @@ const envSchema = z
       );
     }
     const app = new URL(env.APP_URL);
+    const localStorage = new URL(env.SPUR_S3_ENDPOINT ?? LOCAL_STORAGE_ORIGIN).origin;
+    const local = origin.safeParse(localStorage);
     return {
       ...env,
       redirectUrl: env.OIDC_REDIRECT_URL ?? new URL('/auth/callback', app).href,
       sessionSecret: env.SESSION_SECRET ?? DEV_SESSION_SECRET,
+      /** The only Origin the same-origin GraphQL route accepts (R-06). */
+      appOrigin: app.origin,
+      storageOrigins:
+        env.SPUR_STORAGE_ORIGINS ??
+        (env.NODE_ENV === 'production' || !local.success ? [] : [local.data]),
+      /** Off for a localhost origin: drives the cookie `Secure` flag and HSTS (REQ-SEC-004). */
       secureCookies: !['localhost', '127.0.0.1', '[::1]'].includes(app.hostname),
     };
   });
