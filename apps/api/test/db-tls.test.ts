@@ -41,7 +41,7 @@ describe('WP-533 AC6 AC7 database TLS', () => {
     }
   });
 
-  it.each(['sslmode=disable', 'sslmode=allow', 'sslmode=prefer', 'ssl=false'])(
+  it.each(['sslmode=disable', 'sslmode=allow', 'sslmode=prefer', 'ssl=false', 'ssl='])(
     'R-08 REQ-SEC-004 under aws a URL with %s stops start-up with CONFIG_INVALID',
     (query) => {
       let error: unknown;

@@ -77,19 +77,32 @@ export function createDbClient(input: unknown): DbClient {
 /** Adapter set of the process (REQ-ARC-002). */
 export type DbRuntime = 'aws' | 'local' | 'memory';
 
-/** URL settings that turn TLS off, make it optional or skip the certificate check (R-08). */
-const WEAK_TLS: Record<string, readonly string[]> = {
-  sslmode: ['disable', 'allow', 'prefer', 'no-verify'],
-  ssl: ['false', '0', 'no-verify'],
-  // SPEC-Q-475: libpq semantics make `sslmode=require` skip the certificate check.
-  uselibpqcompat: ['true'],
+/**
+ * The only values a URL may give its TLS settings under `aws` (R-08). Any other value, an empty
+ * one included, is refused: node-postgres lets URL settings override the `ssl` option, and reads
+ * `ssl=` as TLS off. SPEC-Q-475: `uselibpqcompat` is refused with any value, because libpq
+ * semantics make `sslmode=require` skip the certificate check.
+ */
+const SAFE_TLS: Record<string, readonly string[]> = {
+  ssl: ['true', '1'],
+  sslmode: ['require', 'verify-ca', 'verify-full'],
+  uselibpqcompat: [],
 };
+
+function weakTls(variable: string, setting: string): SpurError {
+  return new SpurError(
+    'CONFIG_INVALID',
+    `${variable} must not turn database TLS off or make it optional under SPUR_RUNTIME=aws (${setting})`,
+    { details: { variable, setting } },
+  );
+}
 
 /**
  * The connection config for a database URL under a runtime. Under `aws` the server certificate is
- * always verified (`ssl: true`, REQ-SEC-004), and a URL whose settings turn TLS off or make it
- * optional is CONFIG_INVALID; the error names `variable`, never the URL, which holds a password.
- * Under `local` and `memory` the URL is used as it is (the local container has no TLS).
+ * always verified (`ssl: true`, REQ-SEC-004): a URL TLS setting outside the allow-list, or a URL
+ * that node-postgres would not turn into verified TLS, is CONFIG_INVALID. The error names
+ * `variable` and the setting, never the URL, which holds a password. Under `local` and `memory`
+ * the URL is used as it is (the local container has no TLS).
  */
 export function connectionConfigFor(
   runtime: DbRuntime,
@@ -98,15 +111,26 @@ export function connectionConfigFor(
 ): { connectionString: string; ssl?: true } {
   if (runtime !== 'aws') return { connectionString: url };
   const query = url.includes('?') ? url.slice(url.indexOf('?') + 1).split('#')[0] : '';
-  for (const [name, value] of new URLSearchParams(query)) {
-    const weak = WEAK_TLS[name.toLowerCase()];
-    if (weak?.includes(value.trim().toLowerCase())) {
-      throw new SpurError(
-        'CONFIG_INVALID',
-        `${variable} must not turn database TLS off or make it optional under SPUR_RUNTIME=aws (${name.toLowerCase()})`,
-        { details: { variable, setting: name.toLowerCase() } },
-      );
-    }
+  for (const [rawName, value] of new URLSearchParams(query)) {
+    const name = rawName.toLowerCase();
+    const safe = SAFE_TLS[name];
+    if (safe !== undefined && !safe.includes(value)) throw weakTls(variable, name);
   }
-  return { connectionString: url, ssl: true };
+  const config = { connectionString: url, ssl: true as const };
+  // Belt and braces: what node-postgres itself makes of the URL merged over `ssl: true`.
+  // Building a client parses the config without connecting.
+  let ssl: unknown;
+  try {
+    ssl = new pg.Client(toPoolConfig(config)).ssl;
+  } catch {
+    // Settings node-postgres refuses (for example a CA file it cannot read); its message may
+    // quote the URL, so it is not passed on.
+    throw weakTls(variable, 'tls');
+  }
+  // `true` and an object without `rejectUnauthorized: false` both verify the certificate.
+  const verified =
+    ssl === true ||
+    (typeof ssl === 'object' && ssl !== null && Reflect.get(ssl, 'rejectUnauthorized') !== false);
+  if (!verified) throw weakTls(variable, 'tls');
+  return config;
 }

@@ -1,4 +1,5 @@
 import { SpurError } from '@spur/domain';
+import pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import {
   connectionConfigFor,
@@ -63,9 +64,25 @@ describe('connectionConfigFor (WP-533)', () => {
     expect(toPoolConfig(connectionConfigFor('aws', URL_OK)).ssl).toEqual({
       rejectUnauthorized: true,
     });
-    for (const strict of ['sslmode=require', 'sslmode=verify-full', 'ssl=true']) {
+    for (const strict of [
+      'sslmode=require',
+      'sslmode=verify-full',
+      'sslmode=verify-ca',
+      'ssl=true',
+      'ssl=1',
+      'ssl=true&sslmode=verify-full',
+      'application_name=x',
+    ]) {
       const url = `${URL_OK}?${strict}`;
-      expect(connectionConfigFor('aws', url)).toEqual({ connectionString: url, ssl: true });
+      const config = connectionConfigFor('aws', url);
+      expect(config).toEqual({ connectionString: url, ssl: true });
+      // What node-postgres makes of it, URL settings merged over the ssl option: verified TLS.
+      // The typings say boolean; at run time it is `true` or the TLS options object.
+      const ssl: unknown = new pg.Client(toPoolConfig(config)).ssl;
+      expect(ssl, strict).toBeTruthy();
+      if (typeof ssl === 'object' && ssl !== null) {
+        expect(Reflect.get(ssl, 'rejectUnauthorized'), strict).not.toBe(false);
+      }
     }
   });
 
@@ -80,6 +97,15 @@ describe('connectionConfigFor (WP-533)', () => {
     'ssl=0',
     'ssl=no-verify',
     'uselibpqcompat=true&sslmode=require',
+    // Allow-list: anything but ssl=true|1 and sslmode=require|verify-ca|verify-full is refused.
+    'ssl=',
+    'ssl=off',
+    'ssl=%20',
+    'ssl=yes',
+    'ssl=true&ssl=',
+    'sslmode=',
+    'sslmode=strict',
+    'uselibpqcompat=false',
   ])('R-08 REQ-SEC-004 under aws a URL with %s is CONFIG_INVALID without the URL', (query) => {
     let error: unknown;
     try {
