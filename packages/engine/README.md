@@ -337,7 +337,8 @@ job's chunk object. Rules, bundles and partners are indexed once per snapshot ve
 ## Envelope
 
 `createEnvelopeStep()` follows translate. For each outbound document it takes the first outbound leg by
-`seq` whose filters match (`selectOutboundLeg`). With merge policy `none` it writes one file under
+`seq` whose filters match and whose filter hook, if it has one, accepts the document
+(`chooseOutboundLeg`). With merge policy `none` it writes one file under
 `t/<tenant>/out/<yyyy>/<mm>/<dd>/<fileArtifactId>` (a retry adds its run id, see "Runs"), creates a `file` artifact at `enveloped` and sends
 its deliver job. The document ends `ok`. A document of a leg that merges also ends `ok`: it joins a merge
 batch (see "Merge batches").
@@ -348,6 +349,20 @@ batch (see "Merge batches").
 | The writer rejects the tree | `SERIALIZE_INVALID`, with the writer's issues |
 | No profile, an incomplete one, an unknown password reference, or a transaction set with no GS01 | `CONFIG_INVALID` |
 | An EDI document without a receiving partner | `PARTNER_UNKNOWN` |
+| A leg's filter hook throws or returns no boolean | `MAPPING_ERROR` with `details.hookKind` `routeFilter` (Q-390: limits, `ctx.fail` and `require` keep their own codes; a hook mapping missing from the snapshot is `CONFIG_INVALID`) |
+
+- **Filter hooks** (CR-030 decision 1, WP-320). `route.settings.outboundLegFilters` names a
+  `routeFilter` hook per outbound leg, keyed by the leg's `seq`:
+  `[{ "seq": 1, "hook": { "mapping": "ONLY_EU" } }]` (SPEC-Q-386). A leg whose filters match and that
+  has a hook is chosen only when the hook's `matches(doc, ctx)` returns `true`; else the step tries
+  the next leg by `seq`, and a document no leg takes ends `NO_OUTBOUND_LEG`. Hooks run only for legs
+  whose other filters matched, in `seq` order, up to the leg chosen. A document that already carries
+  its leg is never filtered, and every generated acknowledgement carries one (see "Acknowledgements"). The hook sees the route code,
+  the partners and `envelope.test`; no control reference, sender or receiver, since nothing is
+  numbered yet. `ctx.now()` is the time the inbound file arrived, so a re-run picks the same legs. A
+  failing hook fails only its document, with the Q-390 code and `details { hookKind, mappingId,
+  versionId, line, column }`; it never falls through to the next leg. The hooks of a job share one
+  script session.
 
 - **Profile.** Key by key, highest first: the receiver's own profile, the profile the leg names, the
   oldest profile of the editype without a partner (Q-274, open).
@@ -433,6 +448,10 @@ Legs with merge policy `per-run` or `window` (WP-306b, section 8 stage 4) write 
 After the last document, the process job answers the sending partner as `attributes.acknowledgement` says
 (REQ-ACK-001, REQ-ACK-002). `src/acks/` builds the trees; the envelope step sends them (`DocumentStep.send`)
 through the configured leg, or the first leg of the route that matches the acknowledgement.
+Route filter hooks never apply to acknowledgements (WP-320). The generator picks the leg once
+(`acknowledgementLeg`, without hooks), reads the 999 ST03 (Q-445) and the TA1 separator check (Q-446)
+from that leg's profile, and sets the leg on the document. The envelope step then writes it with
+the same profile. A restart finds the leg again the same way.
 
 - **997 and 999**: one per functional group. The grammar comes from the tenant, and the records are found
   by their place in it, not by segment id (Q-276). Without a grammar nothing goes out, a TA1 neither, and

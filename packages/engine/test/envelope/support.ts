@@ -13,7 +13,7 @@ import type {
   ScriptRuntime,
   ScriptSession,
 } from '@spur/ports';
-import { createQuickJsRuntime } from '@spur/script-runtime';
+import { compileMapping, createQuickJsRuntime } from '@spur/script-runtime';
 import {
   createEnvelopeStep,
   createProcessStage,
@@ -221,6 +221,53 @@ export async function deliverJobs(world: World): Promise<Job[]> {
   while ((await world.adapters.queue.pump({ ...handlers, deliver })) > 0);
   return jobs;
 }
+
+/** WP-320: the channel of the first leg of `euLegs`. */
+export const EU_CHANNEL = '01900000-0000-7000-8000-0000000000c5';
+
+/** A route filter hook with this body (CR-030 `RouteFilterHook`). */
+export const filterSource = (
+  body: string,
+): string => `import { defineHook } from '@spur/mapping-sdk';
+export default defineHook({
+  kind: 'routeFilter',
+  matches(doc, ctx) {
+${body}
+  },
+});
+`;
+
+/** Compiles a route filter hook into the snapshot bundle of mapping `code`. */
+export async function filterBundle(code: string, body: string): Promise<CompiledMappingBundle> {
+  const compiled = await compileMapping({
+    entry: { path: 'mapping.ts', source: filterSource(body) },
+  });
+  if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+  const { compiledJs, sourceMap, sdkVersion, sourceHash } = compiled;
+  return {
+    mappingId: `${code}-id`,
+    mappingVersionId: `${code}-v1`,
+    code,
+    version: 1,
+    fromEditype: 'edifact',
+    fromMessageType: 'ORDERS_D96A',
+    toEditype: 'edifact',
+    toMessageType: 'ORDERS_D96A',
+    compiledJs,
+    sourceMap,
+    sdkVersion,
+    sourceHash,
+  };
+}
+
+/** WP-320 AC1: a route filter hook that takes documents whose BGM 1004 starts with `EU`. */
+export const ONLY_EU = "return (doc.value('BGM', '1004') ?? '').startsWith('EU');";
+
+/** WP-320 AC1: leg 1 on the EU channel, leg 2 on the default one, both matching everything. */
+export const euLegs = (over: Partial<CompiledOutboundLeg> = {}): CompiledOutboundLeg[] => [
+  outLeg({ id: 'eu', seq: 1, channelId: EU_CHANNEL, ...over }),
+  outLeg({ id: 'rest', seq: 2 }),
+];
 
 /** An envelope override hook module whose `fields(doc, ctx)` has this body (CR-030). */
 export const overrideSource = (
