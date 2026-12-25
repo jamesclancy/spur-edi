@@ -251,7 +251,13 @@ const isAddress = (key: string): boolean => X12_ADDRESS.test(key) || EDIFACT_ADD
 
 const filenameValue = z.string().refine(isRemoteFilename);
 const filterValue = z.boolean();
-const overrideValue = z.record(z.string().refine(isAddress), z.string());
+// Zod's record drops a `__proto__` key without checking it, so the keys are checked first.
+const overrideValue = z
+  .custom<object>(
+    (v) =>
+      typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).every(isAddress),
+  )
+  .pipe(z.record(z.string().refine(isAddress), z.string()));
 
 const VALUE_RULES: Record<HookKind, { schema: z.ZodType; rule: string }> = {
   outboundFilename: {

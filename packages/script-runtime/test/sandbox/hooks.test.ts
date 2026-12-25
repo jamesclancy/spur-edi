@@ -379,6 +379,14 @@ globalThis.__spurPrelude = { run(def, inputJson) { const input = JSON.parse(inpu
         },
       );
       expectError(override, 'MAPPING_ERROR', /envelope field addresses/);
+      // JSON text with a __proto__ key: Zod's record alone would drop it unchecked.
+      const proto = await runHook('envelopeOverride', hook('envelopeOverride', '    return {};'), {
+        runtime: {
+          prelude: `globalThis.__spurSdk = { defineHook: (d) => d };
+globalThis.__spurPrelude = { run() { return '{"outcome":{"kind":"ok"},"outputs":[],"emitted":[],"chained":[],"hook":{"value":{"__proto__":"x","ISA06":"A"}}}'; } };`,
+        },
+      });
+      expectError(proto, 'MAPPING_ERROR', /envelope field addresses/);
       const name = await runHook('outboundFilename', hook('outboundFilename', `    return 'x';`), {
         runtime: { prelude: prelude(result({ hook: { value: '..' } })) },
       });
