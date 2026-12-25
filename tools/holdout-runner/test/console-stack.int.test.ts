@@ -27,6 +27,7 @@ import type {} from '../../../packages/db/test/global-setup.ts';
 import { migratedDatabase, type TestDatabase } from '../../../packages/db/test/helpers.ts';
 import { main } from '../src/cli.ts';
 import { type ConsoleRunner, consoleRunner } from '../src/console/index.ts';
+import { webManifest } from '../src/console/server.ts';
 import { createLocalTarget } from '../src/local/target.ts';
 import { localWorkerStarter } from '../src/local/worker.ts';
 import type { GraphqlAnswer, Role, Target } from '../src/target.ts';
@@ -268,8 +269,13 @@ beforeAll(async () => {
     SPUR_QUEUE_VISIBILITY_SECONDS: '1',
   };
   runtime = await buildLocalRuntime('memory', env, { logger: silent });
-  // The console's user tokens come from this run's mock-oauth2-server.
-  api = buildApi({ ...env, PORT: '0', SPUR_OIDC_ISSUER: issuer }, silent, runtime.adapters);
+  // The console's user tokens come from this run's mock-oauth2-server, and the built console
+  // sends persisted document ids only, so the API loads the web manifest (as local/env.ts does).
+  api = buildApi(
+    { ...env, PORT: '0', SPUR_OIDC_ISSUER: issuer, SPUR_PERSISTED_DOCUMENTS: webManifest() },
+    silent,
+    runtime.adapters,
+  );
   apiServer = await startLocalServer({ graphql: api.yoga, port: 0, host: '127.0.0.1' });
   apiUrl = `http://127.0.0.1:${(apiServer.address() as AddressInfo).port}/graphql`;
 });
