@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { SystemClock } from '@spur/adapters-local';
-import type { ChannelHealth } from '@spur/channels';
+import type { ChannelHealth, StubMdnMode } from '@spur/channels';
 import {
   type Database,
   generateApiKeyFor,
@@ -14,6 +14,7 @@ import { apiKey, membership, tenant } from '@spur/db/schema';
 import type { Artifact, Clock } from '@spur/ports';
 import { z } from 'zod';
 import { replaceTokens, TokenError, tokenValues } from '../bindings.ts';
+import { PROXY_TYPES } from '../faults.ts';
 import { isScenarioFolder, scenarioRoot } from '../format2.ts';
 import {
   type ArchiveCopy,
@@ -30,6 +31,8 @@ import {
   type Target,
 } from '../target.ts';
 import { createApiClient, type Fetch, graphqlAnswer, refuseErrors, userErrors } from './api.ts';
+import { faultControl } from './fault-control.ts';
+import { type FaultProxy, startFaultProxy } from './fault-proxy.ts';
 import { type ScenarioStack, type StackOpener, scenarioToken } from './stack.ts';
 import {
   defaultTwinDrivers,
@@ -58,6 +61,10 @@ export interface TenantWorker {
   runs?(): Promise<WorkerRun[]>;
   /** The health of each channel, through the worker's channel state store (WP-314h). */
   channelHealth?(channelIds: readonly string[]): Promise<Record<string, ChannelHealth>>;
+  /** WP-314n: ends the worker at once, as a crash would, without waiting for jobs in flight. */
+  kill?(): Promise<void>;
+  /** WP-314n: the AS2 stub MDN modes by connector id (`mdn` faults). */
+  setAs2Mdn?(modes: Readonly<Record<string, StubMdnMode>>): Promise<void>;
 }
 
 /**
@@ -115,6 +122,8 @@ export interface LocalTargetOptions {
   twins?: TwinDrivers;
   /** Where the tenant's archive copies are (WP-314h). Without it `expect.archives` fails. */
   archives?: ArchiveStore;
+  /** Starts a fault proxy to a twin (WP-314n). Default `startFaultProxy`. */
+  faultProxy?: (target: { host: string; port: number }) => Promise<FaultProxy>;
 }
 
 const channelsSchema = z.object({
@@ -288,9 +297,12 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         await closeStack().catch(() => {});
         throw refuseClosed();
       }
+      // WP-314n: the session's fault proxies, closed with it or when its setup fails.
+      const proxies = new Map<string, FaultProxy>();
       try {
-        return await openSession(setup, stack, closeStack, token);
+        return await openSession(setup, stack, closeStack, token, proxies);
       } catch (error) {
+        for (const proxy of proxies.values()) await proxy.close().catch(() => {});
         await closeStack().catch(() => {});
         throw error;
       }
@@ -309,6 +321,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     stack: ScenarioStack,
     closeStack: () => Promise<void>,
     token: string,
+    proxies: Map<string, FaultProxy>,
   ): Promise<Session> {
     let created: ScenarioTenant;
     try {
@@ -362,7 +375,33 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
 
     let bound: Map<string, BoundPrepare>;
     try {
-      bound = await bindChannels(api, setup.bindings ?? {}, channels, rowOf, driverFor, token);
+      // WP-314n: a proxy before each faulted channel of a proxied type, to the twin the bundle names.
+      for (const code of setup.faultChannels ?? []) {
+        const channel = channels.get(code);
+        if (channel === undefined || !PROXY_TYPES.includes(channel.type)) continue;
+        const twin = driverFor(channel.type)?.tokens?.(channel) ?? {};
+        if (twin.host === undefined || twin.port === undefined) {
+          throw new SetupError(
+            `channel ${code}: the ${channel.type} twin has no host and port to proxy`,
+          );
+        }
+        const start = options.faultProxy ?? startFaultProxy;
+        proxies.set(
+          code,
+          await start({ host: twin.host, port: twin.port }).catch(() => {
+            throw new SetupError(`channel ${code}: starting the fault proxy failed`);
+          }),
+        );
+      }
+      bound = await bindChannels(
+        api,
+        setup.bindings ?? {},
+        channels,
+        rowOf,
+        driverFor,
+        token,
+        proxies,
+      );
     } catch (error) {
       await closeDrivers();
       throw error;
@@ -519,6 +558,12 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       throw error;
     }
     let sessionClosed = false;
+    const faults = faultControl({
+      stack,
+      channels,
+      proxies,
+      statusFaultOf: (code) => twins.get(code)?.driver.statusFault,
+    });
     return {
       tenantId,
       apiBase: stack.apiBase,
@@ -640,10 +685,13 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         }
         return guard(twin, 'list a folder', () => list(twin.channel, twin.secrets, at));
       },
+      fault: (step) => faults.apply(step),
       async close() {
         if (sessionClosed) return;
         sessionClosed = true;
         try {
+          // WP-314n: every fault ends with the scenario, before the worker stops.
+          await faults.end();
           await worker.stop();
           // The twins are the runner's: empty them so the next run starts clean, also when the
           // scenario failed.
@@ -655,6 +703,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
           await removeFolders();
         } finally {
           await closeDrivers();
+          for (const proxy of proxies.values()) await proxy.close().catch(() => {});
           release();
           await closeStack();
         }
@@ -690,6 +739,7 @@ async function bindChannels(
   rows: ReadonlyMap<string, { name?: string | undefined; direction: string }>,
   driverFor: (type: string) => TwinDriver | undefined,
   scenario: string,
+  proxies: ReadonlyMap<string, { host: string; port: number }> = new Map(),
 ): Promise<Map<string, BoundPrepare>> {
   const out = new Map<string, BoundPrepare>();
   for (const [code, binding] of Object.entries(bindings)) {
@@ -698,17 +748,25 @@ async function bindChannels(
     if (channel === undefined || row === undefined) {
       throw new SetupError(`the bundle has no channel ${code}`);
     }
-    const values = tokenValues(scenario, driverFor(channel.type)?.tokens?.(channel) ?? {});
-    const replace = <T>(value: T): T => {
+    const twin = driverFor(channel.type)?.tokens?.(channel) ?? {};
+    const values = tokenValues(scenario, twin);
+    // WP-314n: with a fault proxy, the product reaches the twin through it (CR-037 section 5);
+    // the runner's own drops and reads still go to the twin, so a fault never stops them.
+    const proxy = proxies.get(code);
+    const productValues =
+      proxy === undefined
+        ? values
+        : tokenValues(scenario, { ...twin, host: proxy.host, port: proxy.port });
+    const replace = <T>(value: T, by = values): T => {
       try {
-        return replaceTokens(value, values);
+        return replaceTokens(value, by);
       } catch (error) {
         if (error instanceof TokenError) throw new SetupError(`channel ${code}: ${error.message}`);
         throw error;
       }
     };
     if (binding.settings !== undefined) {
-      const settings = { ...channel.settings, ...replace(binding.settings) };
+      const settings = { ...channel.settings, ...replace(binding.settings, productValues) };
       const { upsertChannel } = await api.request(
         `mutation HoldoutBind($input: ChannelInput!) {
           upsertChannel(input: $input) { channel { settings } errors { code field } }
@@ -737,7 +795,10 @@ async function bindChannels(
       if (upsertChannel.channel == null) {
         throw new SetupError(`channel ${code}: upsertChannel returned no channel`);
       }
-      channel.settings = upsertChannel.channel.settings;
+      channel.settings =
+        proxy === undefined
+          ? upsertChannel.channel.settings
+          : { ...upsertChannel.channel.settings, ...replace(binding.settings) };
     }
     if (binding.prepare !== undefined) {
       const folders = replace(binding.prepare.folders);

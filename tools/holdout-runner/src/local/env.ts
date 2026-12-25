@@ -189,9 +189,10 @@ const stderrWorkerLog = (line: WorkerLogLine): void => {
  */
 export async function inProcessApi(env: Record<string, string | undefined>): Promise<ApiInstance> {
   // Loaded on first use: the CLI's usage errors need none of the API's modules.
-  const [{ startLocalApi }, { startLocalServer }] = await Promise.all([
+  const [{ startLocalApi }, { startLocalServer }, { tenantArtifacts }] = await Promise.all([
     import('@spur/api/src/wiring.ts'),
     import('@spur/api/src/node-adapter.ts'),
+    import('./worker.ts'),
   ]);
   const quiet = {
     info: () => {},
@@ -216,6 +217,8 @@ export async function inProcessApi(env: Record<string, string | undefined>): Pro
   const port = typeof address === 'object' && address !== null ? address.port : 0;
   return {
     base: `http://127.0.0.1:${port}`,
+    // WP-314n: read through the API's stores while a `worker` fault has the worker stopped.
+    artifacts: (tenantId) => tenantArtifacts(api.adapters, tenantId),
     async close() {
       await new Promise<void>((resolve) => {
         server.close(() => resolve());

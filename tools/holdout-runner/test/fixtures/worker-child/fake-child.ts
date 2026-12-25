@@ -16,9 +16,15 @@ if (tenant === 'fail') {
 } else if (tenant === 'hang') {
   setInterval(() => {}, 1000);
 } else {
+  // WP-314n: the MDN modes, from the environment and then from `mdn` messages.
+  let mdn: unknown = JSON.parse(process.env.SPUR_HOLDOUT_AS2_MDN ?? '{}');
   process.on(
     'message',
-    (m: { op: string; id?: number; events?: boolean; channelIds?: string[] }) => {
+    (m: { op: string; id?: number; events?: boolean; channelIds?: string[]; modes?: unknown }) => {
+      if (m.op === 'mdn') {
+        mdn = m.modes;
+        send({ op: 'mdn-set', id: m.id });
+      }
       // WP-314h: runs and channel health; artifacts with events when asked for.
       if (m.op === 'runs') {
         if (tenant === 'broken') send({ op: 'error', id: m.id, reason: 'TypeError' });
@@ -30,7 +36,9 @@ if (tenant === 'fail') {
         );
         send({ op: 'result', id: m.id, value });
       }
-      if (m.op === 'artifacts' && m.events === true) {
+      if (m.op === 'artifacts' && tenant === 'mdn') {
+        send({ op: 'artifacts', id: m.id, artifacts: [{ id: 'a1', mdn }] });
+      } else if (m.op === 'artifacts' && m.events === true) {
         send({ op: 'artifacts', id: m.id, artifacts: [{ id: 'a1', events: [] }] });
       } else if (m.op === 'artifacts') {
         if (tenant === 'broken') send({ op: 'error', id: m.id, reason: 'TypeError' });
