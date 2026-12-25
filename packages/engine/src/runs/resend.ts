@@ -1,6 +1,7 @@
 import { idempotentArtifactId } from '@spur/channels';
 import { SpurError } from '@spur/domain';
 import type { Artifact, NewArtifact } from '@spur/ports';
+import { channelNamesFiles } from '../deliver/name.ts';
 import { newTraceparent } from '../trace.ts';
 import { type BulkRun, bulkRun, discardRoot } from './bulk.ts';
 import { actorInput, idInput, parseArgument, type RunContext } from './deps.ts';
@@ -35,12 +36,14 @@ export async function resendFiles(
   if (target !== undefined) outbound(target);
 
   /**
-   * Q-267: the name to keep when no template gives one. After the send, `filename` is the name that
-   * was used: the artifact's id, a rendered name, or the original name of a passthrough file.
+   * Q-267: the name to keep when no template or hook gives one. After the send, `filename` is the
+   * name that was used: the artifact's id, a rendered or hook name, or the original name of a
+   * passthrough file.
    */
   const originalName = ({ id, channelId: sentOn, filename }: Artifact): string | undefined => {
-    const templated = channels.find((c) => c.id === sentOn)?.filenameTemplate !== undefined;
-    return templated || filename === id ? undefined : filename;
+    const sentVia = channels.find((c) => c.id === sentOn);
+    const named = sentVia !== undefined && channelNamesFiles(sentVia);
+    return named || filename === id ? undefined : filename;
   };
 
   return bulkRun(context, tenant, 'resend', ids, async (file, run) => {
