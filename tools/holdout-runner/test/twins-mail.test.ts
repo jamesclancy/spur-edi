@@ -430,7 +430,7 @@ function fakeMailpitApi(requests: string[], bodies: string[]) {
   return (req: IncomingMessage, res: ServerResponse) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
-    req.on('end', () => {
+    req.on('end', (): void => {
       const url = new URL(req.url ?? '/', 'http://x');
       requests.push(`${req.method} ${url.pathname}${url.search}`);
       if (chunks.length > 0) bodies.push(Buffer.concat(chunks).toString());
@@ -443,14 +443,12 @@ function fakeMailpitApi(requests: string[], bodies: string[]) {
           Created: `2026-12-24T10:00:00.${String(i).padStart(3, '0')}Z`,
           To: i === 0 ? null : [{ Name: '', Address: ADDRESS }],
         }));
-        return json({ messages_count: all.length, messages: all.slice(start, start + 250) });
-      }
-      if (url.pathname === '/mp/api/v1/message/id1') {
-        return json({ Attachments: [{ PartID: '2', FileName: 'order.json', Size: 7 }] });
-      }
-      if (url.pathname === '/mp/api/v1/message/id1/part/2') return res.end('{"a":1}');
-      if (url.pathname === '/mp/api/v1/messages' && req.method === 'DELETE') return res.end('ok');
-      res.writeHead(404).end('not found');
+        json({ messages_count: all.length, messages: all.slice(start, start + 250) });
+      } else if (url.pathname === '/mp/api/v1/message/id1') {
+        json({ Attachments: [{ PartID: '2', FileName: 'order.json', Size: 7 }] });
+      } else if (url.pathname === '/mp/api/v1/message/id1/part/2') res.end('{"a":1}');
+      else if (url.pathname === '/mp/api/v1/messages' && req.method === 'DELETE') res.end('ok');
+      else res.writeHead(404).end('not found');
     });
   };
 }

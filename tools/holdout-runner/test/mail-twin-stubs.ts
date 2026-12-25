@@ -12,7 +12,10 @@ export class MemoryGreenMail {
   /** Makes the next connection fail with this error. */
   failNext: unknown;
 
-  constructor(readonly users: Record<string, string> = { spur: 'mail-pass' }) {
+  readonly users: Record<string, string>;
+
+  constructor(users: Record<string, string> = { spur: 'mail-pass' }) {
+    this.users = users;
     for (const user of Object.keys(users)) this.boxes.set(`${user}/INBOX`, []);
   }
 
