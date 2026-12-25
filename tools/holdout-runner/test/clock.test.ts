@@ -6,6 +6,7 @@ import {
   delayingQueue,
   HeldSends,
   MAX_ADVANCE_SECONDS,
+  MIN_HOLD_MS,
   OffsetClock,
   tenantSweeps,
 } from '../src/clock.ts';
@@ -250,7 +251,7 @@ describe('clock control per scenario stack (WP-314o deliverables 1, 3 and 4)', (
     expect(workerA.offsets).toEqual([3_700_000]);
     expect(workerB.offsets).toEqual([]);
     // The held send of A waits out its real-time floor, then goes; B's stays held.
-    await new Promise((r) => setTimeout(r, 1_100));
+    await new Promise((r) => setTimeout(r, MIN_HOLD_MS + 100));
     await a.advanceClock?.(1);
     expect(innerA.sent.map((s) => s.jobs[0])).toEqual([job('now'), job('a')]);
     expect(innerB.sent).toEqual([]);
@@ -261,7 +262,7 @@ describe('clock control per scenario stack (WP-314o deliverables 1, 3 and 4)', (
     await b.close();
     await expect(a.advanceClock?.(1)).rejects.toThrow('closed');
     await expect(b.housekeeping?.()).rejects.toThrow('closed');
-  });
+  }, 20_000);
 
   it('WP-314o a restarted worker starts with the clock advanced so far', async () => {
     const fake = clockParts();

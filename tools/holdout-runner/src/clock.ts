@@ -67,10 +67,12 @@ export function delayingQueue(inner: JobQueue, hold: Hold): JobQueue {
 /**
  * A held send arrives no sooner than this after it was held, however far a clock step moves.
  * The product sends a retry before it releases the artifact's lease (`requeueStage`), so a job
- * that arrived at once would find the lease held and be dropped as a duplicate (backoff.ts
- * `MIN_STEP_SECONDS`).
+ * that arrived at once would find the lease held and be dropped as a duplicate. The product
+ * guards that race with a minimum retry delay of 30 s (backoff.ts `MIN_STEP_SECONDS`); a clock
+ * step removes the delay, so the runner keeps this much of it in real time: enough for the
+ * lease release on a loaded machine, short enough that a scenario does not wait out the 30 s.
  */
-export const MIN_HOLD_MS = 1_000;
+export const MIN_HOLD_MS = 5_000;
 
 /** After a release that failed, the next try. */
 const RETRY_MS = 1_000;

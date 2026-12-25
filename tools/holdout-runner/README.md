@@ -40,7 +40,7 @@ advance (`src/clock.ts`). A `clock` step adds its `advanceSeconds` (more than 0,
 and never moves time back. The worker child gets the new offset over IPC, and starts with it after
 a restart. A queue send with `delaySeconds` is held in the runner's process until the scenario
 clock reaches its due time, then sent without delay. Real time passing sends it as the queue delay
-would, and a `clock` step sends every held send it passes, no sooner than 1 second after the hold.
+would, and a `clock` step sends every held send it passes, no sooner than 5 seconds after the hold.
 Held sends survive a worker kill. A `housekeeping` step runs the worker's 15-minute pass now and
 waits for it. The worker's sweeps see only the scenario's tenant (Q-605). On `--target aws`
 both steps fail with `step <n> (<do>): not available on target aws`.
