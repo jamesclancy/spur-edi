@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type {
   Artifact,
   CompiledTranslationRule,
   NewArtifact,
   ScriptOutputDocument,
 } from '@spur/ports';
+import { fixturesRoot } from '@spur/test-fixtures';
 import { describe, expect, it } from 'vitest';
 import {
   ACK_AMBIGUOUS_EVENT_CODE,
@@ -44,7 +47,7 @@ import {
 } from '../parse/support.ts';
 import { work } from '../runs/support.ts';
 import { publish } from '../translate/support.ts';
-import { ACK_997, ACK_999, CONTRL } from './support.ts';
+import { ACK_997, ACK_999, ACK_999_ST03, CONTRL } from './support.ts';
 
 // WP-308b: inbound 997, 999 and CONTRL matched to the files we sent (REQ-ACK-003, CR-034), and the
 // overdue sweep (REQ-ACK-004). The acknowledgement grammars are the invented-set ones of WP-308a:
@@ -52,11 +55,14 @@ import { ACK_997, ACK_999, CONTRL } from './support.ts';
 
 const HOUR = 3_600_000;
 
-async function matchWorld(outputs: ScriptOutputDocument[] = []): Promise<World> {
+async function matchWorld(
+  outputs: ScriptOutputDocument[] = [],
+  acks = [ACK_997, ACK_999],
+): Promise<World> {
   return outboundWorld(outputs, {
     grammars: [
       ...[ORDERS, X12_SET, DEMO_850, CONTRL].map((g) => grammarRow(g)),
-      ...[ACK_997, ACK_999].map((g) => grammarRow(g, TENANT)),
+      ...acks.map((g) => grammarRow(g, TENANT)),
     ],
   });
 }
@@ -239,6 +245,17 @@ describe('WP-308b acknowledgement matching', () => {
       ok: 1,
       error: 0,
     });
+  });
+
+  it('WP-308d AC6 REQ-ACK-003 Q-445 a 999 with ST03, as the AC1 golden writes it, still matches', async () => {
+    const golden = join(fixturesRoot(), 'x12-acks', '999-st03', 'expected-output.x12');
+    const set = /ST\*999\*.*~SE\*\d+\*\d+~/.exec(readFileSync(golden, 'latin1'))?.[0];
+    expect(set).toMatch(/^ST\*999\*0001\*005010X231A1~ZGR\*ZZ\*11\*005010~/);
+    const world = await matchWorld([], [ACK_997, ACK_999_ST03]);
+    const file = await sentFile(world, { gs06: '11', ackState: 'expected' });
+    const ack = await ingest(world, x12Interchange(set ?? ''));
+    expect(ack.messageType).toBe(ACK_999_ST03.messageType);
+    expect(await read(world, file.id)).toMatchObject({ ackState: 'partial', status: 'ok' });
   });
 
   it('AC2 REQ-ACK-003 without a group status the set statuses decide', async () => {

@@ -116,6 +116,22 @@ export const ACK_999: GrammarDocument = {
   records: { ...ACK_997.records, ZGR: fields('ZGR', 3), ZEN: fields('ZEN', 4, 1) },
 };
 
+/** The 999 records with an ST record that declares ST03, the implementation convention (Q-445). */
+const SET_ST = X12_SET.records?.ST as RecordDef;
+
+export const ACK_999_ST03: GrammarDocument = {
+  ...ACK_999,
+  records: {
+    ...ACK_999.records,
+    ST: {
+      fields: [
+        ...(SET_ST.fields ?? []),
+        { id: 'ST03', title: 'Implementation convention reference', type: 'AN', min: 1, max: 35 },
+      ],
+    },
+  },
+};
+
 export const ACK_LEG = outLeg({ id: '01900000-0000-7000-8000-0000000000f1', seq: 9 });
 
 export async function ackWorld(
