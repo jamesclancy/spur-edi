@@ -15,3 +15,14 @@ or into the one closest to it.
 
 The WP-531 item "a host name that does not resolve gets a different message from a refused address" was not
 covered by WP-531, so it was added there as AC9 (with Q-573) rather than noted here.
+
+## Where the P6 plan put each note (2026-12-25)
+
+| # | Work package |
+| --- | --- |
+| 1 | WP-603 (deliverable 4, AC3) |
+| 2 | WP-606 (deliverable 3, AC4); the API's database credentials also follow Q-692 (WP-602b, WP-604b) |
+| 3 | WP-606 (deliverable 4, AC5); WP-602b AC3 |
+| 4 | WP-603b (Cognito sits there, as section 18 places it; `SPUR_OIDC_USERINFO_URI` set from the pool) |
+| 5 | WP-601 (channel subnets and NACLs), WP-602 (function placement); Q-701 |
+| 6 | WP-604b (deliverable 4, AC4 and AC5) |
