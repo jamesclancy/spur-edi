@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
-import { signIn } from './helpers.ts';
+import { axeBlocking, signIn } from './helpers.ts';
 
 // WP-512 admin screens against the WP-008 mock API (AC1 to AC6, AC9). Ada is Admin in acme and
 // Viewer in globex; Otto is an Operator in acme. The mock world lasts for the run, so names carry
@@ -9,16 +8,6 @@ import { signIn } from './helpers.ts';
 const RUN = Date.now().toString(36).slice(-5).toUpperCase();
 const OTTO = 'otto@acme.example';
 const ADMIN_PATHS = ['admin/users', 'admin/api-keys', 'admin/bundles', 'admin/audit'] as const;
-
-async function axe(page: Page, where: string) {
-  const result = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  const blocking = result.violations.filter(
-    (v) => v.impact === 'serious' || v.impact === 'critical',
-  );
-  expect(blocking.map((v) => `${where}: ${v.id} ${v.help}`)).toEqual([]);
-}
 
 /** Variables of the console's GraphQL requests through /api/graphql, by operation name. */
 function graphqlCalls(page: Page): { op: string; variables: Record<string, unknown> }[] {
@@ -376,12 +365,12 @@ for (const scheme of ['light', 'dark'] as const) {
     await interceptUploads(page);
     await signIn(page, '/t/acme/admin/users');
     await expect(page.getByRole('table', { name: 'Members' })).toBeVisible();
-    await axe(page, `users (${scheme})`);
+    await axeBlocking(page, `users (${scheme})`);
     await page.goto('/t/acme/admin/api-keys');
     await expect(page.getByRole('table', { name: 'API keys' })).toBeVisible();
-    await axe(page, `api keys (${scheme})`);
+    await axeBlocking(page, `api keys (${scheme})`);
     await page.getByRole('button', { name: 'Create API key' }).click();
-    await axe(page, `create key dialog (${scheme})`);
+    await axeBlocking(page, `create key dialog (${scheme})`);
     await page.keyboard.press('Escape');
     await page.goto('/t/acme/admin/bundles');
     await page.getByLabel('Chosen entities').check();
@@ -394,12 +383,12 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Upload and preview' }).click();
     await page.getByText('Create IMPORTED').click();
     await expect(page.getByRole('region', { name: 'IMPORTED before and after' })).toBeVisible();
-    await axe(page, `bundles with diff (${scheme})`);
+    await axeBlocking(page, `bundles with diff (${scheme})`);
     await page.goto('/t/acme/admin/audit');
     await page
       .getByRole('button', { name: /Show changes/ })
       .first()
       .click();
-    await axe(page, `audit with a row open (${scheme})`);
+    await axeBlocking(page, `audit with a row open (${scheme})`);
   });
 }

@@ -3,7 +3,6 @@
 // fixtures, since the mock API's grammar bodies are placeholders and its parseSample has no issues.
 // WP-516 adds publish and the reference page on the same fixtures.
 import { readFile } from 'node:fs/promises';
-import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 import {
   globexOverlay,
@@ -14,7 +13,13 @@ import {
   packGrammar,
   publishedGrammar,
 } from '../test/fixtures/grammars.ts';
-import { signIn, watchCspViolations } from './helpers.ts';
+import {
+  axeBlocking,
+  expectNameContainsText,
+  labelInNameViolations,
+  signIn,
+  watchCspViolations,
+} from './helpers.ts';
 
 interface Seen {
   operations: { operationName: string; variables: Record<string, unknown> }[];
@@ -217,7 +222,8 @@ test('REQ-GRM-017 the tree preview shows the merged structure and each note’s 
   await mockGrammarApi(page);
   await openEditor(page, OVERLAY_ID);
   const tree = page.getByRole('tree', { name: 'Grammar structure' });
-  const uns = tree.getByRole('treeitem', { name: /^UNS/ });
+  await tree.getByRole('treeitem', { name: /^UNS/ }).click();
+  const uns = page.getByRole('region', { name: /^Details of UNS/ });
   await expect(uns.getByText('description, notes · Overlay ORDERS_GLOBEX v2')).toBeVisible();
   // The record's own badge comes first; its field 0081 has one of the same text.
   await expect(
@@ -226,7 +232,7 @@ test('REQ-GRM-017 the tree preview shows the merged structure and each note’s 
   await expect(uns).toContainText('<script>');
   const sg2 = tree.getByRole('treeitem', { name: /^SG2 Parties/ });
   await sg2.click();
-  await expect(sg2.getByRole('treeitem')).toHaveCount(1);
+  await expect(tree.getByRole('treeitem', { level: 2 })).toHaveCount(1);
   expect(await page.evaluate(() => (window as { __pwned?: number }).__pwned)).toBeUndefined();
   const hrefs = await page
     .locator('main a[href]')
@@ -327,15 +333,7 @@ for (const scheme of ['light', 'dark'] as const) {
   }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await mockGrammarApi(page);
-    const check = async (label: string) => {
-      const result = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-        .analyze();
-      const blocking = result.violations.filter(
-        (v) => v.impact === 'serious' || v.impact === 'critical',
-      );
-      expect(blocking.map((v) => `${label}: ${v.id} ${v.help} ${v.nodes[0]?.target}`)).toEqual([]);
-    };
+    const check = (label: string) => axeBlocking(page, label);
     await page.goto('/t/acme/config/grammars');
     await page.getByRole('table', { name: 'Grammars' }).getByRole('link').first().waitFor();
     await check('list');
@@ -346,16 +344,6 @@ for (const scheme of ['light', 'dark'] as const) {
     await openEditor(page, PACK_ID);
     await check('shared pack');
   });
-}
-
-async function blockingAxe(page: Page, label: string) {
-  const result = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  const blocking = result.violations.filter(
-    (v) => v.impact === 'serious' || v.impact === 'critical',
-  );
-  expect(blocking.map((v) => `${label}: ${v.id} ${v.help} ${v.nodes[0]?.target}`)).toEqual([]);
 }
 
 test('REQ-WEB-004 publish asks for confirmation, calls publishGrammar, and the version opens read-only', async ({
@@ -450,10 +438,50 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.goto(`${editorPath(OVERLAY_ID)}/reference`);
     await page.getByTestId('grammar-reference').locator('h1').waitFor();
     await page.waitForLoadState('networkidle');
-    await blockingAxe(page, 'reference page');
+    await axeBlocking(page, 'reference page');
     await openEditor(page, OVERLAY_ID);
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
     await page.getByRole('dialog').waitFor();
-    await blockingAxe(page, 'publish dialog');
+    await axeBlocking(page, 'publish dialog');
+  });
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`REQ-WEB-007 SC 2.5.3 each grammar tree item's name contains its visible text and starts with its segment id in the ${scheme} theme`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await mockGrammarApi(page);
+    await openEditor(page, OVERLAY_ID);
+    const tree = page.getByRole('tree', { name: 'Grammar structure' });
+    // Two levels: both groups open, by keyboard, and an item of the second level selected.
+    await tree.getByRole('treeitem', { name: /^SG2 Parties/ }).focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(tree.getByRole('treeitem', { name: /^NAD/ })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    const sg25 = tree.getByRole('treeitem', { name: /^SG25/ });
+    await expect(sg25).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(sg25).toHaveAttribute('aria-expanded', 'true');
+    await expect(sg25).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press(' ');
+    const lin = tree.getByRole('treeitem', { name: /^LIN/ });
+    await expect(lin).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('region', { name: /^Details of LIN/ })).toBeVisible();
+    await expect(tree.getByRole('treeitem', { level: 2 })).toHaveCount(3);
+    const ids = ['UNH', 'BGM', 'DTM', 'SG2', 'NAD', 'SG25', 'LIN', 'QTY', 'UNS', 'UNT'];
+    const items = tree.getByRole('treeitem');
+    await expect(items).toHaveCount(ids.length);
+    for (const [i, id] of ids.entries()) {
+      await expect(items.nth(i)).toHaveAccessibleName(new RegExp(`^${id}\\b`));
+      await expectNameContainsText(items.nth(i));
+    }
+    await page.keyboard.press('Home');
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(items.last()).toBeFocused();
+    expect(await labelInNameViolations(page, 'grammar tree')).toEqual([]);
   });
 }

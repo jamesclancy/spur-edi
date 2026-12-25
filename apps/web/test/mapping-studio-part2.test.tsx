@@ -17,6 +17,7 @@ import {
   overlayGrammar,
   SECTION_10_MAPPING,
 } from './fixtures/grammars';
+import { nameContainsText } from './fixtures/label-in-name';
 
 vi.mock('next/dynamic', () => ({
   default: () =>
@@ -374,10 +375,23 @@ describe('WP-528 history (AC2)', () => {
   it('REQ-SCR-010 a diff between a version and the draft renders side by side', async () => {
     const user = userEvent.setup();
     await renderStudio();
-    await user.click(screen.getByRole('button', { name: 'Compare version 1 with the draft' }));
+    await user.click(screen.getByRole('button', { name: 'Diff version 1 with the draft' }));
     const diff = screen.getByRole('region', { name: 'Diff between version 1 and the draft' });
     expect(diff.querySelector('del')?.textContent).toContain("'1229'");
     expect(diff.querySelector('ins')?.textContent).toContain("'1082'");
+  });
+
+  it("REQ-WEB-007 SC 2.5.3 the Diff and Open buttons' names contain their visible text", async () => {
+    const user = userEvent.setup();
+    await renderStudio();
+    const diff = screen.getByRole('button', { name: 'Diff version 1 with the draft' });
+    const open = screen.getByRole('button', { name: 'Open version 1' });
+    for (const control of [diff, open]) {
+      const name = control.getAttribute('aria-label') ?? '';
+      expect(nameContainsText(name, control.textContent ?? ''), name).toBe(true);
+    }
+    await user.click(diff);
+    expect(diff.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('REQ-SCR-010 a published version opens read-only', async () => {

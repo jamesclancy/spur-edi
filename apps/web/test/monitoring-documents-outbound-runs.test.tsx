@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { nameContainsText } from './fixtures/label-in-name';
 
 const nav = vi.hoisted(() => ({ search: '', push: vi.fn() }));
 vi.mock('next/navigation', () => ({
@@ -309,7 +310,7 @@ describe('role gating', () => {
     expect(await screen.findByText(/Resend started run run-new \(RESEND/)).toBeTruthy();
     expect(last('ResendArtifacts')).toEqual({ ids: ['a1'], channelId: null });
     expect(
-      screen.getByRole('button', { name: 'Resend out-2.edi to another channel' }),
+      screen.getByRole('button', { name: 'Resend to… another channel: out-2.edi' }),
     ).toBeTruthy();
     cleanup();
     renderAs('OPERATOR', <RunsScreen />);
@@ -347,11 +348,25 @@ describe('role gating', () => {
 });
 
 describe('Outbound resend to another channel', () => {
+  it("REQ-WEB-007 SC 2.5.3 each row action's name contains its visible text and names the file", async () => {
+    renderAs('OPERATOR', <OutboundScreen />);
+    const resendTo = await screen.findByRole('button', {
+      name: 'Resend to… another channel: out-1.edi',
+    });
+    const resend = screen.getByRole('button', { name: 'Resend out-1.edi' });
+    const trace = screen.getByRole('link', { name: 'Open trace for out-1.edi' });
+    for (const control of [resendTo, resend, trace]) {
+      const name = control.getAttribute('aria-label') ?? '';
+      expect(nameContainsText(name, control.textContent ?? ''), name).toBe(true);
+    }
+    expect(resendTo.getAttribute('aria-label')?.startsWith(resendTo.textContent ?? '')).toBe(true);
+  });
+
   it('AC6 lists only outbound channels other than the current one and passes the chosen channelId to resendArtifacts', async () => {
     const user = userEvent.setup();
     renderAs('OPERATOR', <OutboundScreen />);
     await user.click(
-      await screen.findByRole('button', { name: 'Resend out-1.edi to another channel' }),
+      await screen.findByRole('button', { name: 'Resend to… another channel: out-1.edi' }),
     );
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByRole('option', { name: /SFTP-OUT/ });

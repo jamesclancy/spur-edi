@@ -1,23 +1,12 @@
 import { readFileSync } from 'node:fs';
-import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
-import { signIn } from './helpers.ts';
+import { axeBlocking, signIn } from './helpers.ts';
 
 // WP-523 Code lists against the WP-008 mock API, whose in-memory world lasts for the run: codes
 // carry a per-run suffix so a rerun on the same server does not collide.
 const RUN = Date.now().toString(36).slice(-5).toUpperCase();
 const UOM = 'f5000000-0000-4000-8000-000000000001';
 const MISSING = '00000000-0000-4000-8000-000000000999';
-
-async function axe(page: Page, where: string) {
-  const result = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  const blocking = result.violations.filter(
-    (v) => v.impact === 'serious' || v.impact === 'critical',
-  );
-  expect(blocking.map((v) => `${where}: ${v.id} ${v.help}`)).toEqual([]);
-}
 
 /** Variables of the console's GraphQL requests through /api/graphql, by operation name. */
 function graphqlCalls(page: Page): { op: string; variables: Record<string, unknown> }[] {
@@ -164,22 +153,22 @@ for (const scheme of ['light', 'dark'] as const) {
   }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, '/t/acme/config/code-lists');
-    await axe(page, 'code lists');
+    await axeBlocking(page, 'code lists');
     await page.getByRole('button', { name: 'New code list' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('dialog').getByRole('alert').first()).toBeVisible();
-    await axe(page, 'code list form with errors');
+    await axeBlocking(page, 'code list form with errors');
     await page.keyboard.press('Escape');
     await page.goto(`/t/acme/config/code-lists/${UOM}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Code list UOM' })).toBeVisible();
-    await axe(page, 'code list item page');
+    await axeBlocking(page, 'code list item page');
     await page.getByRole('button', { name: 'Edit entry EA' }).click();
-    await axe(page, 'entry form');
+    await axeBlocking(page, 'entry form');
     await page.keyboard.press('Escape');
     await page.goto(`/t/globex/config/code-lists/${UOM}`);
-    await axe(page, 'read-only code list');
+    await axeBlocking(page, 'read-only code list');
     await page.goto(`/t/acme/config/code-lists/${MISSING}`);
-    await axe(page, 'code list not found');
+    await axeBlocking(page, 'code list not found');
   });
 }
 

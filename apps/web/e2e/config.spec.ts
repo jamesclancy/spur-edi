@@ -1,20 +1,9 @@
-import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, test } from '@playwright/test';
-import { signIn } from './helpers.ts';
+import { expect, test } from '@playwright/test';
+import { axeBlocking, signIn } from './helpers.ts';
 
 // WP-509 against the WP-008 mock API, whose in-memory world lasts for the run: names carry a
 // per-run suffix so a rerun on the same server does not collide.
 const RUN = Date.now().toString(36).slice(-5).toUpperCase();
-
-async function axe(page: Page, where: string) {
-  const result = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  const blocking = result.violations.filter(
-    (v) => v.impact === 'serious' || v.impact === 'critical',
-  );
-  expect(blocking.map((v) => `${where}: ${v.id} ${v.help}`)).toEqual([]);
-}
 
 test('REQ-WEB-004 partners are created and edited end to end and the list shows the result', async ({
   page,
@@ -144,27 +133,27 @@ for (const scheme of ['light', 'dark'] as const) {
   }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, '/t/acme/config/partners');
-    await axe(page, 'partners');
+    await axeBlocking(page, 'partners');
     await page.getByRole('button', { name: 'New partner' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Add identifiers' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('dialog').getByRole('alert').first()).toBeVisible();
-    await axe(page, 'partner form with errors');
+    await axeBlocking(page, 'partner form with errors');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'New group' }).click();
     await expect(
       page.getByRole('dialog').getByRole('button', { name: /^Add / }).first(),
     ).toBeVisible();
-    await axe(page, 'group form');
+    await axeBlocking(page, 'group form');
     await page.keyboard.press('Escape');
 
     await page.goto('/t/acme/config/channels');
-    await axe(page, 'channels');
+    await axeBlocking(page, 'channels');
     await page.getByRole('button', { name: 'Edit SFTP-IN' }).click();
-    await axe(page, 'channel form');
+    await axeBlocking(page, 'channel form');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Set secret for SFTP-IN' }).click();
-    await axe(page, 'secret form');
+    await axeBlocking(page, 'secret form');
   });
 }
 
@@ -197,19 +186,19 @@ for (const scheme of ['light', 'dark'] as const) {
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('tab', { name: 'Groups' }).click();
     await expect(dialog.getByRole('form', { name: 'Groups of GLOBEX' })).toBeVisible();
-    await axe(page, 'partner groups tab');
+    await axeBlocking(page, 'partner groups tab');
 
     await dialog.getByRole('tab', { name: 'Envelope profiles' }).click();
     await expect(dialog.getByRole('form', { name: 'EDIFACT envelope profile' })).toBeVisible();
     await dialog.getByRole('button', { name: 'Add envelope profile' }).click();
     await expect(dialog.getByRole('form', { name: 'New X12 envelope profile' })).toBeVisible();
-    await axe(page, 'partner envelope profiles tab');
+    await axeBlocking(page, 'partner envelope profiles tab');
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
 
     await page.getByRole('button', { name: 'Delete GLOBEX' }).click();
     await expect(page.getByRole('dialog', { name: 'Delete partner GLOBEX' })).toBeVisible();
-    await axe(page, 'delete partner dialog');
+    await axeBlocking(page, 'delete partner dialog');
     await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
     await expect(page.getByRole('dialog')).toBeHidden();
   });
