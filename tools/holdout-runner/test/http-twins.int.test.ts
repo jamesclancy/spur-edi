@@ -427,6 +427,13 @@ describe('WP-314i http drop options and request checks on the local API', () => 
           artifacts: [
             { match: { kind: 'file', direction: 'in' }, count: 1 },
             { match: { kind: 'file', direction: 'in', filename: 'orders.csv' }, status: 'ok' },
+            // AC5, Q-550: the captured artifactId names the drop's own artifact on the real stack.
+            {
+              match: { id: '{{capture:first-id}}', kind: 'file', filename: 'orders.csv' },
+              count: 1,
+              status: 'ok',
+            },
+            { match: { id: '{{capture:first-id}}', direction: 'out' }, count: 0 },
           ],
         },
         timeBudgetSeconds: 60,

@@ -22,6 +22,12 @@ import {
 } from './schema.ts';
 
 const id = z.string().regex(NAME);
+
+/**
+ * A format 2 match: the format 1 fields plus `id`, which takes a captured value only, so no
+ * scenario holds a literal id (Q-550); the capture rule is checked in `checkMatchTokens`.
+ */
+const match2 = z.strictObject({ ...matchSchema.shape, id: z.string().optional() });
 /** Marks an issue message the loader may print: it names a rule, never a value. */
 const NAMED = { named: true } as const;
 const code = z.string().min(1);
@@ -57,14 +63,14 @@ const runMatch = z.strictObject({
 
 const expectEntries = {
   outbound: z.array(outbound2),
-  artifacts: z.array(z.strictObject(artifactEntry)),
+  artifacts: z.array(z.strictObject({ ...artifactEntry, match: match2 })),
   acks: z.array(
-    z.strictObject({ match: matchSchema, count, ackState: z.enum([...ACK_STATES, 'none']) }),
+    z.strictObject({ match: match2, count, ackState: z.enum([...ACK_STATES, 'none']) }),
   ),
-  errors: z.array(z.strictObject(errorEntry)),
+  errors: z.array(z.strictObject({ ...errorEntry, match: match2 })),
   events: z.array(
     z.strictObject({
-      match: matchSchema,
+      match: match2,
       level: z.enum(['info', 'warn', 'error']).optional(),
       code: errorCode.optional(),
       count,
@@ -190,7 +196,7 @@ const captureStep = z.strictObject({
       field: z.string().min(1),
     }),
     z.strictObject({
-      artifact: matchSchema,
+      artifact: match2,
       field: z.enum(['controlRef', 'businessRef', 'filename', 'messageType']),
     }),
     z.strictObject({ drop: id, field: z.literal('artifactId') }),
@@ -215,7 +221,7 @@ const actionStep = z
       'testChannel',
     ]),
     target: z.union([
-      z.strictObject({ match: matchSchema, count }),
+      z.strictObject({ match: match2, count }),
       z.strictObject({ route: code }),
       z.strictObject({ mapping: code }),
       z.strictObject({ channel: code }),
@@ -288,7 +294,7 @@ const journeyItem = z.union([
           code,
         }),
       }),
-      z.strictObject({ trace: z.strictObject({ match: matchSchema }) }),
+      z.strictObject({ trace: z.strictObject({ match: match2 }) }),
     ]),
   }),
   z.strictObject({ click: roleName }),
@@ -451,6 +457,10 @@ function checkMatchTokens(
 ): void {
   eachMatch(node, path, (match, at) => {
     for (const [key, value] of Object.entries(match)) {
+      if (key === 'id' && typeof value === 'string' && !CAPTURE_TOKEN.test(value)) {
+        issue(ctx, [...at, key], 'id takes a captured value only');
+        continue;
+      }
       if (typeof value !== 'string' || !value.includes('{{')) continue;
       const token = CAPTURE_TOKEN.exec(value);
       if (token === null) issue(ctx, [...at, key], 'unknown token');

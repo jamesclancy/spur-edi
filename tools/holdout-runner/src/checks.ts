@@ -28,9 +28,11 @@ const MATCH_KEYS = [
   'businessRef',
   'controlRef',
   'channel',
+  // Format 2, by a capture only (Q-550).
+  'id',
 ] as const;
 /** Values that may come from payload content are named but not shown. */
-const HIDDEN = new Set(['businessRef', 'controlRef']);
+const HIDDEN = new Set(['businessRef', 'controlRef', 'id']);
 
 export function matches(artifact: ArtifactView, match: Match): boolean {
   return MATCH_KEYS.every((k) => match[k] === undefined || artifact[k] === match[k]);

@@ -440,31 +440,41 @@ describe('WP-314i capture from a drop', () => {
     return t;
   }
 
-  // SPEC-Q-550: no match field holds an artifact id; the product names a request that carries no
-  // file name by its artifact id, so `filename` is the field a drop's artifactId can meet.
-  it('REQ-CH-008 AC5 a capture of a drop step artifactId is usable in a later expect.artifacts match', async () => {
-    const id = '0190a8f0-0000-7000-8000-0000000000a7';
-    const steps = [
-      drop({}, 'inbound/orders.csv', 'posted'),
-      { do: 'capture', name: 'posted-id', from: { drop: 'posted', field: 'artifactId' } },
-    ];
-    const expectId = {
-      artifacts: [{ match: { filename: '{{capture:posted-id}}' }, count: 1 }],
-    };
-    const { result, text } = await run(fakeTarget([{ status: 202, artifactId: id }], id), {
-      steps,
-      expect: expectId,
+  it('REQ-CH-008 AC5 Q-550 a captured drop artifactId matched by id picks that one artifact of the route; never printed', async () => {
+    const { target: t, route } = await target({ auth: 'apiKey' });
+    const { result, text } = await run(t, {
+      steps: [
+        drop({}, 'inbound/orders.csv', 'posted'),
+        drop({}, 'inbound/other.csv', 'later'),
+        { do: 'capture', name: 'posted-id', from: { drop: 'posted', field: 'artifactId' } },
+        { do: 'capture', name: 'later-id', from: { drop: 'later', field: 'artifactId' } },
+      ],
+      expect: {
+        artifacts: [
+          { match: { id: '{{capture:posted-id}}', filename: 'orders.csv' }, count: 1 },
+          { match: { id: '{{capture:later-id}}', filename: 'orders.csv' }, count: 0 },
+          { match: { kind: 'file' }, count: 2 },
+        ],
+      },
     });
     passed(result);
-    expect(text).not.toContain(id);
-    const other = await run(fakeTarget([{ status: 202, artifactId: id }], 'another'), {
-      steps,
-      expect: expectId,
+    expect(route.received).toHaveLength(2);
+    for (const r of route.received) expect(text).not.toContain(r.artifactId);
+  });
+
+  it('REQ-CH-008 AC5 Q-550 an unmet id match is described as captured, never by its value', async () => {
+    const { target: t, route } = await target({ auth: 'apiKey' });
+    const { result, text } = await run(t, {
+      steps: [
+        drop({}, 'inbound/orders.csv', 'posted'),
+        { do: 'capture', name: 'posted-id', from: { drop: 'posted', field: 'artifactId' } },
+      ],
+      expect: { artifacts: [{ match: { id: '{{capture:posted-id}}', direction: 'out' } }] },
     });
-    expect(other.result.symptoms).toEqual([
-      'artifact filename=(captured): expected 1 match, got 0 within 2 s',
+    expect(result.symptoms).toEqual([
+      'artifact direction=out id=(captured): expected at least 1 match, got 0 within 2 s',
     ]);
-    expect(other.text).not.toContain(id);
+    expect(text).not.toContain(route.received[0]?.artifactId);
   });
 
   it('REQ-CH-008 AC5 a capture from a drop answered without an artifactId fails the capture step', async () => {

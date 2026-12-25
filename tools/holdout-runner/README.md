@@ -72,7 +72,8 @@ case-insensitively; the authentication headers are refused when the manifest loa
 the step with `step <n> (drop): http-in answered <status>, expected <status>`) and `sameArtifactAs`
 (the `id` of an earlier drop step whose answer's `artifactId` this one must equal). `http` on any
 other channel type fails the step. The answer's `artifactId` is kept under the step's `id` for a
-`capture` step with `from.drop`; it is never printed.
+`capture` step with `from.drop`; it is never printed. A later `match` may name that artifact as
+`"id": "{{capture:<name>}}"`; a literal `id` is refused at load (Q-550).
 
 `http-out` channels must send to the partner simulator's HTTP twin (WP-408b), whose base URL is
 `SPUR_HOLDOUT_HTTP_TWIN_URL` (default `http://127.0.0.1:4980`, the compose `partner-simulator`):
