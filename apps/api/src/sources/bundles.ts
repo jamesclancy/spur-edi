@@ -2,12 +2,15 @@ import type { DestinationPolicy } from '@spur/channels';
 import { compileTenantConfig, publishTenantConfig } from '@spur/config-compiler';
 import {
   applyConfigImport,
+  applyMappingExtras,
   type BundleEntities,
   type BundleIds,
+  type BundleMappingExtras,
   type BundlesRepository,
   type ConfigBundleRow,
   type Database,
   parseBundleEntities,
+  splitMappingExtras,
   type TenantTx,
   type TransactionRunner,
   withTenant,
@@ -37,8 +40,18 @@ import {
   type RunRec,
 } from '@spur/graphql';
 import type { BlobStore, Clock, ConfigSnapshots, TrackingStore } from '@spur/ports';
+import {
+  DRAFT_CHANGE_TYPE,
+  EMPTY_PLAN,
+  ExtrasIds,
+  type ExtrasPlan,
+  planMappingExtras,
+  storeTestFiles,
+  TEST_CASE_CHANGE_TYPE,
+} from './bundle-mapping-extras.ts';
 import { compiledRules, tieErrors } from './config-shared.ts';
 import { channelDestinationIssues } from './destinations.ts';
+import { TEST_FILE_MAX_BYTES } from './mappings.ts';
 
 export interface BundlesDeps {
   db: Database;
@@ -101,12 +114,22 @@ const ALL = {
 
 interface LoadedBundle {
   manifest: BundleManifest;
+  /** The entities the canonical diff compares: mappings without drafts or test files. */
   entities: BundleEntities;
+  /** WP-537: drafts and test cases with files, by mapping code. */
+  extras: BundleMappingExtras[];
 }
 interface ImportDiff {
+  /** Every change, as the preview lists it and the diff hash covers it. */
   changes: ConfigChangeRec[];
+  /** The entity changes `applyConfigImport` writes. */
+  entityChanges: ConfigChangeRec[];
+  /** The drafts and test cases written after the entities (WP-537). */
+  plan: ExtrasPlan;
   diffHash: string;
   ids: BundleIds;
+  /** Ids for the mappings the import creates, which the test file keys already name. */
+  mappingIds: ReadonlyMap<string, string>;
 }
 
 /** Thrown to roll back the preview's trial apply. */
@@ -235,12 +258,14 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
       if ('invalid' in loaded) return loaded;
       try {
         return await withTenant(db, tenant(), async (tx) => {
-          const { changes, diffHash, ids } = await diffIn(tx, loaded);
+          const diff = await diffIn(tx, loaded, new ExtrasIds(() => newId(deps.clock)));
+          const { changes, diffHash } = diff;
           // A trial apply and compile, rolled back, so the preview reports what apply would
           // refuse (unknown references, invalid settings, a configuration that cannot compile).
+          // Its test case rows name keys that are never stored.
           await tx
             .transaction(async (trial) => {
-              await applyIn(trial, ids, changes, deps.clock.now());
+              await applyIn(trial, diff, deps.clock.now());
               throw new TrialRollback();
             })
             .catch((error: unknown) => {
@@ -260,16 +285,26 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
       if ('invalid' in loaded) return loaded;
       const runId = newId(deps.clock);
       const startedAt = deps.clock.now();
+      const extrasIds = new ExtrasIds(() => newId(deps.clock));
       let applied: number;
       try {
+        if (loaded.extras.length > 0) {
+          // WP-537, REQ-BLOB-001: test files are stored before the transaction whose rows name
+          // them, and only for a bundle the preview's hash still describes, so a refused or
+          // stale import stores none. The transaction plans again with the same ids and keys.
+          const before = await withTenant(db, tenant(), (tx) => diffIn(tx, loaded, extrasIds));
+          if (before.diffHash !== expectedDiffHash) return { stale: true };
+          await storeTestFiles(blobs, tenant(), before.plan);
+        }
         const outcome = await withTenant<{ stale: true } | { applied: number }>(
           db,
           tenant(),
           async (tx) => {
             await bundles.lockImport(tx, tenant());
-            const { changes, diffHash, ids } = await diffIn(tx, loaded);
+            const diff = await diffIn(tx, loaded, extrasIds);
+            const { changes, diffHash } = diff;
             if (diffHash !== expectedDiffHash) return { stale: true as const };
-            const written = await applyIn(tx, ids, changes, startedAt, actorId);
+            const written = await applyIn(tx, diff, startedAt, actorId);
             for (const { change, entityId, table } of written) {
               await record(
                 {
@@ -324,28 +359,50 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
     const read = readBundleArchive(bytes);
     if (!read.ok) return { invalid: read.message };
     try {
-      return { manifest: read.manifest, entities: parseBundleEntities(read.content) };
+      const parsed = parseBundleEntities(read.content, { testFileMaxBytes: TEST_FILE_MAX_BYTES });
+      const { core, extras } = splitMappingExtras(parsed);
+      return { manifest: read.manifest, entities: core, extras };
     } catch (error) {
       if (isBundleFault(error)) return { invalid: error.message };
       throw error;
     }
   }
 
-  async function diffIn(tx: TenantTx, loaded: LoadedBundle): Promise<ImportDiff> {
+  async function diffIn(
+    tx: TenantTx,
+    loaded: LoadedBundle,
+    extrasIds: ExtrasIds,
+  ): Promise<ImportDiff> {
     const target = await bundles.readConfig(tx, tenant(), ALL);
     if (!target.ok) throw new Error('readConfig of the whole tenant reported missing ids');
-    const changes = configDiff(loaded.entities, target.entities, loaded.manifest.scope);
-    return { changes, diffHash: diffHashOf(changes), ids: target.ids };
+    const entityChanges = configDiff(loaded.entities, target.entities, loaded.manifest.scope);
+    const plan =
+      loaded.extras.length === 0
+        ? EMPTY_PLAN
+        : await planMappingExtras(tx, {
+            tenantId: tenant(),
+            bundleId: loaded.manifest.bundleId,
+            extras: loaded.extras,
+            target,
+            blobs,
+            ids: extrasIds,
+          });
+    // WP-537: the drafts and test cases follow the entity changes; a bundle without them
+    // gives the same changes and hash as before.
+    const changes = plan.changes.length === 0 ? entityChanges : [...entityChanges, ...plan.changes];
+    return {
+      changes,
+      entityChanges,
+      plan,
+      diffHash: diffHashOf(changes),
+      ids: target.ids,
+      mappingIds: extrasIds.mappings,
+    };
   }
 
   /** Writes the changes and compiles the result, so a configuration that cannot compile fails. */
-  async function applyIn(
-    tx: TenantTx,
-    ids: BundleIds,
-    changes: readonly ConfigChangeRec[],
-    now: Date,
-    actorId = SYSTEM_ACTOR,
-  ) {
+  async function applyIn(tx: TenantTx, diff: ImportDiff, now: Date, actorId = SYSTEM_ACTOR) {
+    const { ids, entityChanges: changes, plan } = diff;
     const refused = bundleChannelDestinationFault(deps.destinations, changes);
     if (refused !== undefined) throw refused;
     const byKey = new Map<string, ConfigChangeRec>();
@@ -360,20 +417,38 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
         after: change.after as Record<string, unknown> | null,
       };
     });
-    const written = await importer.apply(tx, tenant(), ids, imports, {
+    const options = {
       actorId,
       now,
       newId: () => newId(deps.clock),
-    });
+      ...(diff.mappingIds.size === 0 ? {} : { mappingIds: diff.mappingIds }),
+    };
+    const written = await importer.apply(tx, tenant(), ids, imports, options);
+    const extras =
+      plan.changes.length === 0 ? [] : await applyMappingExtras(tx, tenant(), ids, plan, options);
     const compiled = compiledRules(await importer.compile(tx, tenant()));
     // Q-262: an import that would make two active rules tie is refused like any bad bundle.
     const ties = compiled === undefined ? [] : tieErrors(compiled, ['uploadKey']);
     if (ties.length > 0) throw new ImportTie(ties.map((t) => t.message).join('; '));
-    return written.map((w) => ({
-      change: byKey.get(`${w.type}/${w.code}`) as ConfigChangeRec,
-      entityId: w.entityId,
-      table: w.table,
-    }));
+    const extraChange = new Map(plan.changes.map((c) => [`${c.entityType}/${c.code}`, c]));
+    return [
+      ...written.map((w) => ({
+        change: byKey.get(`${w.type}/${w.code}`) as ConfigChangeRec,
+        entityId: w.entityId,
+        table: w.table,
+      })),
+      // WP-537, REQ-API-008: the audit entry of a draft or test case is its change: hashes and
+      // sizes, never the source or the files (REQ-CON-008).
+      ...extras.map((x) => ({
+        change: extraChange.get(
+          x.name === undefined
+            ? `${DRAFT_CHANGE_TYPE}/${x.mapping}`
+            : `${TEST_CASE_CHANGE_TYPE}/${x.mapping}/${x.name}`,
+        ) as ConfigChangeRec,
+        entityId: x.entityId,
+        table: x.table,
+      })),
+    ];
   }
 
   /** The import's run, created and completed at once (Q-076 point 3). */
