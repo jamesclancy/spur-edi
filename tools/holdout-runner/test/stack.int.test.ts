@@ -788,10 +788,22 @@ describe('WP-314e holdout runner on the smtp, imap and pop3 twins', () => {
     },
   });
 
-  it('REQ-SEC-004 AC1 AC2 AC6 synthetic imap and pop3 scenarios pass: each mail drop is polled on its schedule and the translated file is found as an smtp attachment', async () => {
+  /**
+   * Runs the synthetic mail scenarios of `types` with the demo route's inbound channel on
+   * `mailbox` (`imap` only), and checks that they pass and leave nothing behind.
+   */
+  async function runMailSet(types: readonly ('imap' | 'pop3')[], mailbox = 'INBOX') {
     const root = await tempRoot();
-    await cp(FIXTURES_MAIL, root, { recursive: true });
-    for (const type of ['imap', 'pop3'] as const) {
+    for (const type of types) {
+      await cp(
+        new URL(`sets/B/orders-${type}/`, FIXTURES_MAIL),
+        join(root, 'sets', 'B', `orders-${type}`),
+        {
+          recursive: true,
+        },
+      );
+    }
+    for (const type of types) {
       const upsert = `mutation HoldoutTwin($input: ChannelInput!) {
         upsertChannel(input: $input) { channel { id } errors { code field } }
       }`;
@@ -802,7 +814,7 @@ describe('WP-314e holdout runner on the smtp, imap and pop3 twins', () => {
         caCertificate: MAIL_CA,
         minAgeSeconds: 0,
         postAction: 'delete',
-        ...(type === 'imap' ? { mailbox: 'INBOX' } : {}),
+        ...(type === 'imap' ? { mailbox } : {}),
       };
       const outbound = {
         host: mailpit.getHost(),
@@ -867,10 +879,15 @@ describe('WP-314e holdout runner on the smtp, imap and pop3 twins', () => {
       target: async () => target,
     });
     const report = JSON.parse(await readFile(reportFile, 'utf8'));
-    if (report.sets[0]?.passed !== 2) {
+    if (report.sets[0]?.passed !== types.length) {
       console.error(`worker log (${log.lines.length} lines):\n${log.lines.join('\n')}`);
     }
-    expect(report.sets[0]).toMatchObject({ set: 'B', total: 2, passed: 2, failures: [] });
+    expect(report.sets[0]).toMatchObject({
+      set: 'B',
+      total: types.length,
+      passed: types.length,
+      failures: [],
+    });
     expect(code).toBe(0);
     // AC6: no secret, address, subject or content in the output.
     const printed = out.join('') + JSON.stringify(report);
@@ -889,6 +906,15 @@ describe('WP-314e holdout runner on the smtp, imap and pop3 twins', () => {
       settings: { to: [MAIL_TO] },
     };
     expect(await smtp.list(outChannel, {})).toEqual([]);
+  }
+
+  it('REQ-SEC-004 AC1 AC2 AC6 synthetic imap and pop3 scenarios pass: each mail drop is polled on its schedule and the translated file is found as an smtp attachment', async () => {
+    await runMailSet(['imap', 'pop3']);
+  });
+
+  it('Q-395 point 1 WP-541 AC7 an imap channel naming a mailbox GreenMail does not have is prepared, the drop is appended to it, and the channel receives it', async () => {
+    const mailbox = `Holdout-${randomUUID().slice(0, 8)}`;
+    await runMailSet(['imap'], mailbox);
   });
 
   it('REQ-SEC-004 AC3 AC4 the mail twins: a message left in the mailbox fails the setup and is removed by clean; a twin without TLS or a CA the twin does not chain to fails', async () => {

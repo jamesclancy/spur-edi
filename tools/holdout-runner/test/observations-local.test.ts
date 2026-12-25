@@ -415,6 +415,55 @@ describe('observations on the local target session (WP-314h)', () => {
     await target.close();
   });
 
+  it('WP-541 REQ-CH-012 archives after clock steps list every month up to the moved clock', async () => {
+    const remote = new MemoryRemote();
+    const api = await fakeApi(remote);
+    const listed: string[] = [];
+    const archives: ArchiveStore = {
+      async list(prefix) {
+        listed.push(prefix);
+        return [];
+      },
+      read: async () => Buffer.from(''),
+    };
+    const clock = new TestClock(new Date('2026-12-24T00:00:00Z'));
+    const { apiUrl = '', startWorker } = api.options;
+    if (startWorker === undefined) throw new Error('no worker');
+    const advanced: number[] = [];
+    const target = createLocalTarget({
+      ...api.options,
+      archives,
+      clock,
+      // A stack with clock control: the scenario's clock moves, the system clock does not.
+      openStack: async () => ({
+        apiUrl,
+        apiBase: new URL(apiUrl).origin,
+        startWorker,
+        advanceClock: async (seconds) => {
+          advanced.push(seconds);
+        },
+        close: async () => {},
+      }),
+    });
+    const session = await target.open({
+      name: 'archive',
+      bundle: Buffer.from('zip'),
+      secrets: { in: { password: TWIN_SECRET } },
+      channels: ['in'],
+    });
+    await session.advanceClock?.(30 * 86_400);
+    await session.advanceClock?.(30 * 86_400);
+    expect(advanced).toEqual([30 * 86_400, 30 * 86_400]);
+    await session.archives?.('in');
+    expect(listed).toEqual([
+      't/tenant-1/archive/c1/2026/12/',
+      't/tenant-1/archive/c1/2027/01/',
+      't/tenant-1/archive/c1/2027/02/',
+    ]);
+    await session.close();
+    await target.close();
+  });
+
   it('REQ-CH-012 AC2 archives lists the tenant prefix of the channel for each month of the scenario; failures name the channel only', async () => {
     const remote = new MemoryRemote();
     const api = await fakeApi(remote);

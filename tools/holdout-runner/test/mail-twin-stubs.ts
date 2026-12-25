@@ -1,16 +1,34 @@
-import type {
-  MailboxConnect,
-  MailboxConnectOptions,
-  MailboxSession,
+import {
+  type ImapClient,
+  imapSession,
+  type MailboxConnect,
+  type MailboxConnectOptions,
 } from '../src/local/twins/mailbox.ts';
 import type { MailpitClient, MailpitClientOptions } from '../src/local/twins/smtp.ts';
 
-/** An in-memory GreenMail: mailboxes of raw messages per user, and every connection's options. */
+/** An IMAP command answered `NO`, as imapflow throws it: with the response code, if any. */
+function answeredNo(code: string | undefined): Error {
+  return Object.assign(new Error('Command failed'), {
+    responseStatus: 'NO',
+    ...(code === undefined ? {} : { serverResponseCode: code }),
+  });
+}
+
+/**
+ * An in-memory GreenMail behind the real `imapSession`: mailboxes of raw messages per user, and
+ * every connection's options. Like GreenMail, a `SELECT` of a missing mailbox is a plain `NO`.
+ */
 export class MemoryGreenMail {
   readonly boxes = new Map<string, Buffer[]>();
   readonly connections: MailboxConnectOptions[] = [];
   /** Makes the next connection fail with this error. */
   failNext: unknown;
+  /** The response code of a `SELECT` of a missing mailbox; none, as GreenMail answers. */
+  missingCode: string | undefined;
+  /** Mailboxes that exist and are listed, whose `SELECT` the server refuses with a plain `NO`. */
+  readonly refused = new Set<string>();
+  /** How many `LIST` commands were sent. */
+  lists = 0;
 
   readonly users: Record<string, string>;
 
@@ -33,23 +51,44 @@ export class MemoryGreenMail {
     if (this.users[options.user] !== options.pass) {
       throw Object.assign(new Error('Authentication failed'), { authenticationFailed: true });
     }
-    const key = (mailbox: string) => `${options.user}/${mailbox}`;
-    const session: MailboxSession = {
-      count: async (mailbox) => this.boxes.get(key(mailbox))?.length ?? false,
-      create: async (mailbox) => {
+    const user = options.user;
+    const key = (mailbox: string) => `${user}/${mailbox}`;
+    let selected: string | undefined;
+    const client: ImapClient = {
+      mailboxOpen: async (mailbox) => {
+        const box = this.boxes.get(key(mailbox));
+        if (box === undefined) throw answeredNo(this.missingCode);
+        if (this.refused.has(mailbox)) throw answeredNo(undefined);
+        selected = mailbox;
+        return { exists: box.length };
+      },
+      list: async () => {
+        this.lists++;
+        return [...this.boxes.keys()]
+          .filter((k) => k.startsWith(`${user}/`))
+          .map((k) => ({
+            path: k.slice(user.length + 1),
+            delimiter: '/',
+            flags: new Set<string>(),
+          }));
+      },
+      mailboxCreate: async (mailbox) => {
         this.boxes.set(key(mailbox), []);
       },
       append: async (mailbox, raw) => {
         const box = this.boxes.get(key(mailbox));
-        if (box === undefined) throw new Error('no such mailbox');
+        if (box === undefined) throw answeredNo('TRYCREATE');
         box.push(raw);
+        return { destination: mailbox };
       },
-      clear: async (mailbox) => {
-        this.boxes.get(key(mailbox))?.splice(0);
+      messageDelete: async () => {
+        if (selected !== undefined) this.boxes.get(key(selected))?.splice(0);
+        return true;
       },
-      close: async () => {},
+      logout: async () => {},
+      close: () => {},
     };
-    return session;
+    return imapSession(client);
   };
 }
 

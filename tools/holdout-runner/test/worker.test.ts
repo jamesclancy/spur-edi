@@ -4,11 +4,13 @@ import {
   MemoryScheduleStore,
   MemorySearchIndex,
   SystemClock,
+  TestClock,
 } from '@spur/adapters-local';
 import { scheduleIdOf, scheduleTarget } from '@spur/engine';
-import type { ArtifactIndexDoc } from '@spur/ports';
+import type { ArtifactFilter, ArtifactIndexDoc, TrackingStore } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
-import { removeTenantSchedules, tenantArtifacts } from '../src/local/worker.ts';
+import { MAX_ADVANCE_SECONDS, OffsetClock } from '../src/clock.ts';
+import { removeTenantSchedules, stackStartMs, tenantArtifacts } from '../src/local/worker.ts';
 
 describe('artifact reads of the local target (format "expect.artifacts")', () => {
   it('AC5 artifacts come from the tracking store: index hits are read again, and their lineage walked', async () => {
@@ -58,6 +60,79 @@ describe('artifact reads of the local target (format "expect.artifacts")', () =>
     expect(found[0]?.status).toBe(stored.status);
     expect(stored.status).not.toBe('error');
     expect(await tenantArtifacts({ search, tracking, clock }, randomUUID())).toEqual([]);
+  });
+});
+
+/** A file artifact of `tenant`, created now on the store's clock and indexed as it is. */
+async function indexedFile(
+  tracking: TrackingStore,
+  search: MemorySearchIndex,
+  tenant: string,
+  runId: string,
+  filename: string,
+): Promise<string> {
+  const id = randomUUID();
+  await tracking.createArtifact(tenant, {
+    id,
+    kind: 'file',
+    direction: 'in',
+    stage: 'received',
+    runId,
+    filename,
+  });
+  const stored = await tracking.getArtifact(tenant, id);
+  if (stored === null) throw new Error('no artifact');
+  const { blob: _b, tree: _t, leaseUntil: _l, ...doc } = stored;
+  await search.upsert([doc]);
+  return id;
+}
+
+describe('artifact reads after clock steps (WP-541, HB-6)', () => {
+  it('CR-037 sections 12 and 13 Q-287 point 6 AC1 every artifact is found after clock steps of 30, 60 and 90 days', async () => {
+    const real = new TestClock('2026-12-25T09:00:00.000Z');
+    const clock = new OffsetClock(0, real);
+    const index = new MemorySearchIndex();
+    const filters: ArtifactFilter[] = [];
+    const search = Object.assign(Object.create(index) as MemorySearchIndex, {
+      query: (
+        tenantId: string,
+        filter: ArtifactFilter,
+        page: Parameters<MemorySearchIndex['query']>[2],
+      ) => {
+        filters.push(filter);
+        return index.query(tenantId, filter, page);
+      },
+    });
+    const tracking = createMemoryTrackingStore({ clock });
+    const tenant = randomUUID();
+    const runId = randomUUID();
+    await tracking.createRun(tenant, {
+      id: runId,
+      trigger: 'event',
+      open: true,
+      startedAt: clock.now().toISOString(),
+    });
+    const startedAtMs = stackStartMs(clock);
+    const ids = [await indexedFile(tracking, index, tenant, runId, 'start.edi')];
+    real.advanceSeconds(60);
+    clock.advance(MAX_ADVANCE_SECONDS);
+    ids.push(await indexedFile(tracking, index, tenant, runId, 'after-30.edi'));
+    clock.advance(MAX_ADVANCE_SECONDS);
+    real.advanceSeconds(60);
+    clock.advance(MAX_ADVANCE_SECONDS);
+    ids.push(await indexedFile(tracking, index, tenant, runId, 'after-90.edi'));
+
+    const found = await tenantArtifacts({ search, tracking, clock }, tenant, startedAtMs);
+    expect(found.map((a) => a.id).sort()).toEqual([...ids].sort());
+    const window = filters.at(-1);
+    if (window === undefined) throw new Error('no query');
+    const day = 86_400_000;
+    expect(Date.parse(window.from)).toBeGreaterThanOrEqual(startedAtMs - day);
+    expect(Date.parse(window.from)).toBeLessThanOrEqual(startedAtMs);
+    expect(Date.parse(window.to)).toBeGreaterThanOrEqual(clock.now().getTime() + day);
+    // Without a remembered start, the clock's time less its advance is the start.
+    const again = await tenantArtifacts({ search, tracking, clock }, tenant);
+    expect(again.map((a) => a.id).sort()).toEqual([...ids].sort());
   });
 });
 

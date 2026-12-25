@@ -1,0 +1,53 @@
+{
+  "format": 2,
+  "set": "B",
+  "tags": ["critical"],
+  "description": "Synthetic (WP-541): a file and a file from an unknown sender are dropped, then the clock moves 30 days twice; every artifact, acknowledgement and error from before the steps is still seen.",
+  "bundle": "bundle.zip",
+  "steps": [
+    { "do": "drop", "channel": "ack-in", "file": "inbound/orders.edi" },
+    { "do": "drop", "channel": "ack-in", "file": "inbound/unknown.edi" },
+    {
+      "do": "wait",
+      "until": {
+        "acks": [
+          {
+            "match": { "kind": "file", "direction": "out", "channel": "ack-out" },
+            "count": 1,
+            "ackState": "expected"
+          }
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "until": { "errors": [{ "match": { "direction": "in" }, "code": "PARTNER_UNKNOWN" }] }
+    },
+    { "do": "clock", "advanceSeconds": 2592000 },
+    { "do": "clock", "advanceSeconds": 2592000 }
+  ],
+  "expect": {
+    "artifacts": [
+      { "match": { "kind": "file", "direction": "in", "filename": "orders.edi" }, "count": 1 },
+      { "match": { "kind": "file", "direction": "in", "filename": "unknown.edi" }, "count": 1 },
+      {
+        "match": { "kind": "file", "direction": "out", "channel": "ack-out" },
+        "count": 1,
+        "stage": "sent"
+      }
+    ],
+    "acks": [
+      {
+        "match": { "kind": "file", "direction": "out", "channel": "ack-out" },
+        "count": 1,
+        "ackState": "expected"
+      }
+    ],
+    "errors": [{ "match": { "direction": "in" }, "code": "PARTNER_UNKNOWN" }],
+    "extraOutbound": [
+      { "channel": "ack-out", "name": "*" },
+      { "channel": "ack-contrl", "name": "*" }
+    ]
+  },
+  "timeBudgetSeconds": 120
+}

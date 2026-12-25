@@ -66,35 +66,62 @@ export function mailboxTlsOptions(
   };
 }
 
-/** Real connections: imapflow, with no logger so nothing of the session is written anywhere. */
-export const imapflowConnect: MailboxConnect = async (o) => {
-  const client = new ImapFlow({
-    host: o.host,
-    port: o.port,
-    secure: o.secure,
-    ...(o.secure ? {} : { doSTARTTLS: true }),
-    tls: o.tls,
-    auth: { user: o.user, pass: o.pass },
-    logger: false,
-    disableAutoIdle: true,
-    connectionTimeout: o.timeoutMs,
-    greetingTimeout: o.timeoutMs,
-    socketTimeout: o.timeoutMs * 4,
-  });
-  client.on('error', () => {});
-  try {
-    await client.connect();
-  } catch (error) {
-    client.close();
-    throw error;
-  }
+/** The part of an imapflow client a mailbox session uses; unit tests pass a stand-in. */
+export interface ImapClient {
+  mailboxOpen(path: string): Promise<{ exists: number }>;
+  list(options: { listOnly: true }): Promise<ImapListEntry[]>;
+  mailboxCreate(path: string): Promise<unknown>;
+  /** False when the server refused the message. */
+  append(path: string, content: Buffer): Promise<unknown>;
+  messageDelete(range: string): Promise<unknown>;
+  logout(): Promise<void>;
+  close(): void;
+}
+
+/** One mailbox of a `LIST` answer, as imapflow gives it. */
+export interface ImapListEntry {
+  path: string;
+  delimiter?: string | undefined;
+  flags?: Set<string> | undefined;
+}
+
+/** True when a `LIST` entry is `mailbox`, with the server's delimiter in place of `/` or `.`. */
+function sameMailbox(entry: ImapListEntry, mailbox: string): boolean {
+  if (mailbox.toUpperCase() === 'INBOX') return entry.path.toUpperCase() === 'INBOX';
+  if (entry.path === mailbox) return true;
+  const d = entry.delimiter;
+  return d !== undefined && d !== '' && entry.path === mailbox.replace(/[/.]/g, d);
+}
+
+/**
+ * SPEC-Q-395 point 1: whether a failed `SELECT` of `mailbox` means it does not exist. Yes when
+ * the server says `NONEXISTENT`, or when it answers a plain `NO` (GreenMail gives no response
+ * code) and a `LIST` shows no such mailbox. Anything else, a `NO` for a mailbox the `LIST` shows
+ * (a permission error) included, is a failure, so a refusal is never taken for a missing mailbox.
+ */
+async function missingMailbox(
+  client: ImapClient,
+  mailbox: string,
+  error: unknown,
+): Promise<boolean> {
+  const e = (error ?? {}) as { serverResponseCode?: unknown; responseStatus?: unknown };
+  if (e.serverResponseCode === 'NONEXISTENT') return true;
+  if (e.responseStatus !== 'NO' || e.serverResponseCode !== undefined) return false;
+  const listed = await client.list({ listOnly: true });
+  return !listed.some(
+    (entry) =>
+      sameMailbox(entry, mailbox) &&
+      ![...(entry.flags ?? [])].some((f) => f.toUpperCase() === '\\NONEXISTENT'),
+  );
+}
+
+/** A mailbox session on a logged-in IMAP client: `count`, `clear` and `prepare` share one rule. */
+export function imapSession(client: ImapClient): MailboxSession {
   const open = async (mailbox: string): Promise<number | false> => {
     try {
       return (await client.mailboxOpen(mailbox)).exists;
     } catch (error) {
-      if ((error as { serverResponseCode?: unknown }).serverResponseCode === 'NONEXISTENT') {
-        return false;
-      }
+      if (await missingMailbox(client, mailbox, error)) return false;
       throw error;
     }
   };
@@ -118,6 +145,31 @@ export const imapflowConnect: MailboxConnect = async (o) => {
       }
     },
   };
+}
+
+/** Real connections: imapflow, with no logger so nothing of the session is written anywhere. */
+export const imapflowConnect: MailboxConnect = async (o) => {
+  const client = new ImapFlow({
+    host: o.host,
+    port: o.port,
+    secure: o.secure,
+    ...(o.secure ? {} : { doSTARTTLS: true }),
+    tls: o.tls,
+    auth: { user: o.user, pass: o.pass },
+    logger: false,
+    disableAutoIdle: true,
+    connectionTimeout: o.timeoutMs,
+    greetingTimeout: o.timeoutMs,
+    socketTimeout: o.timeoutMs * 4,
+  });
+  client.on('error', () => {});
+  try {
+    await client.connect();
+  } catch (error) {
+    client.close();
+    throw error;
+  }
+  return imapSession(client);
 };
 
 const mailConnection = {

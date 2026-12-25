@@ -62,20 +62,42 @@ async function controlledRuntime(
 const DAY_MS = 86_400_000;
 
 /**
+ * When the scenario's stack started, on its clock before any `clock` step (WP-541): the clock's
+ * time less the advance it carries. An `OffsetClock` (clock.ts) carries `offsetMs`; any other
+ * clock carries none. A worker restarted after a `worker` fault starts on the moved clock, so its
+ * start is the system time of the restart, still before any artifact a later step creates.
+ */
+export function stackStartMs(clock: Clock): number {
+  const offset = (clock as { offsetMs?: unknown }).offsetMs;
+  return clock.now().getTime() - (typeof offset === 'number' ? offset : 0);
+}
+
+/**
+ * The search window of a tenant's artifacts (WP-541, HB-6): from one day before the stack
+ * started to one day after the scenario clock's time now. `clock` steps add up without a limit
+ * (30 days each, WP-314o), so a window around the clock's time alone loses what came before them.
+ */
+export function artifactWindow(clock: Clock, startedAtMs: number): { from: string; to: string } {
+  const now = clock.now().getTime();
+  return {
+    from: new Date(Math.min(startedAtMs, now) - DAY_MS).toISOString(),
+    to: new Date(now + DAY_MS).toISOString(),
+  };
+}
+
+/**
  * Every artifact of a tenant (format "expect.artifacts": read through the tracking store). The
  * search index finds them; each is then read again from the tracking store, and the lineage below
  * it walked there too, so states are current and artifacts the index has not caught up with yet
- * are still seen.
+ * are still seen. `startedAtMs` is when the scenario's stack started (`stackStartMs`); by default
+ * the clock's time now less its advance.
  */
 export async function tenantArtifacts(
   deps: { search: SearchIndex; tracking: TrackingStore; clock: Clock },
   tenantId: string,
+  startedAtMs: number = stackStartMs(deps.clock),
 ): Promise<Artifact[]> {
-  const now = deps.clock.now().getTime();
-  const filter = {
-    from: new Date(now - DAY_MS).toISOString(),
-    to: new Date(now + DAY_MS).toISOString(),
-  };
+  const filter = artifactWindow(deps.clock, startedAtMs);
   const ids: string[] = [];
   let after: string | undefined;
   do {
@@ -151,8 +173,9 @@ export async function tenantArtifactsWithEvents(
   deps: { search: SearchIndex; tracking: TrackingStore; clock: Clock },
   tenantId: string,
   events: boolean,
+  startedAtMs?: number,
 ): Promise<WorkerArtifact[]> {
-  const artifacts = await tenantArtifacts(deps, tenantId);
+  const artifacts = await tenantArtifacts(deps, tenantId, startedAtMs);
   if (!events) return artifacts;
   const out: WorkerArtifact[] = [];
   for (const a of artifacts) {
@@ -269,6 +292,8 @@ export function localWorkerStarter(options: WorkerStarterOptions) {
       await owned?.close().catch(() => {});
       throw error;
     }
+    // WP-541: the artifact window starts before the stack did, however far the clock moves.
+    const startedAtMs = stackStartMs(control?.clock ?? worker.runtime.adapters.clock);
     return {
       async stop() {
         try {
@@ -282,7 +307,12 @@ export function localWorkerStarter(options: WorkerStarterOptions) {
         }
       },
       artifacts: (read) =>
-        tenantArtifactsWithEvents(worker.runtime.adapters, tenantId, read?.events === true),
+        tenantArtifactsWithEvents(
+          worker.runtime.adapters,
+          tenantId,
+          read?.events === true,
+          startedAtMs,
+        ),
       runs: () => tenantRuns(worker.runtime.adapters, tenantId),
       channelHealth: (ids) => tenantChannelHealth(worker.runtime.adapters, tenantId, ids),
       // WP-314o: the 15-minute pass now, on the worker's clock (CR-037 section 12).

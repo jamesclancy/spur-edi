@@ -30,8 +30,12 @@ export interface ConsolePage {
    * document, or undefined when the browser loaded none (a navigation within the page).
    */
   goto(path: string): Promise<number | undefined>;
-  /** True when the page has a main landmark with text, as every console screen has. */
-  hasContent(): Promise<boolean>;
+  /**
+   * Which parts of the page show text to assistive technology: a main landmark, as every console
+   * screen has, and an open `dialog` or `alertdialog`. An open modal dialog hides the rest of the
+   * page from the accessibility tree, main landmark included (WP-541).
+   */
+  content(): Promise<{ main: boolean; dialog: boolean }>;
   /** How many elements the query finds now. */
   count(query: Query): Promise<number>;
   /** Activates the one element with the pointer. */
@@ -304,12 +308,16 @@ async function runItem(env: JourneyEnv, item: JourneyItem): Promise<void> {
   }
   // `audit` (REQ-WEB-007): serious and critical violations fail, named by rule id and count only.
   await act('waiting for the page', () => page.settle(wait));
-  // An empty or error page has nothing for axe to flag, so it would pass vacuously.
+  // An empty or error page has nothing for axe to flag, so it would pass vacuously. A page with
+  // an open modal dialog is audited whole: the dialog and whatever the dialog leaves exposed.
   let content = false;
   await act('reading the page', async () => {
-    content = await page.hasContent();
+    const found = await page.content();
+    content = found.main || found.dialog;
   });
-  if (!content) throw new JourneyFailure('the page has no main landmark with text to audit');
+  if (!content) {
+    throw new JourneyFailure('the page has no main landmark or open dialog with text to audit');
+  }
   let violations: AuditViolation[] = [];
   await act('the accessibility audit', async () => {
     violations = await page.audit();

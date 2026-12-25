@@ -19,7 +19,48 @@ const page = (title: string, body: string, style = '') => `<!doctype html>
 const page404 = `<!doctype html><html lang="en"><head><title>404: This page could not be found.</title>
 </head><body><div><h1>404</h1><div><h2>This page could not be found.</h2></div></div></body></html>`;
 
+/**
+ * A screen with a confirm dialog, built as the console's Radix dialog is (packages/ui
+ * DialogContent): opening it puts the dialog in a portal at the end of the body and hides
+ * everything else from the accessibility tree with aria-hidden, main landmark included (WP-541).
+ * `inDialog` is extra markup inside the dialog, to inject a violation.
+ */
+const dialogPage = (inDialog = '') => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Outbound</title>
+<style>
+  body { background: #fff; color: #111; }
+  .overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); }
+  [role=dialog] { position: fixed; top: 20%; left: 20%; background: #fff; color: #111;
+    padding: 1rem; }
+  button { background: #fff; color: #111; border: 1px solid #111; }
+  @media (prefers-color-scheme: dark) {
+    body, [role=dialog], button { background: #111; color: #eee; border-color: #eee; }
+  }
+</style></head>
+<body><div id="app"><main><h1>Outbound</h1><p>${PAGE_TEXT}</p>
+<button id="discard">Discard</button></main></div>
+<script>
+  document.getElementById('discard').addEventListener('click', () => {
+    document.getElementById('app').setAttribute('aria-hidden', 'true');
+    const overlay = document.createElement('div');
+    overlay.className = 'overlay';
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-labelledby', 'confirm-title');
+    dialog.setAttribute('aria-describedby', 'confirm-text');
+    dialog.tabIndex = -1;
+    dialog.innerHTML = '<h2 id="confirm-title">Discard this file?</h2>' +
+      '<p id="confirm-text">The file is not sent again.</p>' +
+      '<button>Cancel</button> <button>Discard file</button>' + ${JSON.stringify(inDialog)};
+    document.body.append(overlay, dialog);
+    dialog.querySelector('button').focus();
+  });
+</script></body></html>`;
+
 const PAGES: Record<string, string> = {
+  '/t/demo/outbound': dialogPage(),
+  // The same dialog with a button that has no accessible name inside it.
+  '/t/demo/outbound-broken': dialogPage('<button style="width:32px;height:32px"></button>'),
   // 200, but nothing to audit: no main landmark, and an empty body.
   '/t/demo/blank':
     '<!doctype html><html lang="en"><head><title>Blank</title></head><body></body></html>',
@@ -116,7 +157,7 @@ describe('WP-314m journeys in Chromium', () => {
     );
     for (const path of ['blank', 'no-main']) {
       expect(await journey([gotoPath(path), { audit: {} }])).toBe(
-        'item 2 (audit): the page has no main landmark with text to audit',
+        'item 2 (audit): the page has no main landmark or open dialog with text to audit',
       );
     }
   });
@@ -164,6 +205,38 @@ describe('WP-314m journeys in Chromium', () => {
       // The heading keeps the light theme's dark text too: two nodes on black.
       'item 2 (audit): audit found serious or critical violations: color-contrast (2 nodes)',
     );
+  });
+
+  it('REQ-WEB-007 CR-037 section 10 AC4 audit runs while a console modal dialog is open, in the light and the dark theme', async () => {
+    const open: JourneyItem[] = [
+      gotoPath('outbound'),
+      { click: { role: 'button', name: 'Discard' } },
+      { see: { role: 'dialog', name: 'Discard this file?', count: 1 } },
+      // The dialog hides the main landmark: the page is still audited, never taken for empty.
+      { notSee: { role: 'main', name: '*' } },
+      { audit: {} },
+    ];
+    expect(await journey(open, { theme: 'light' })).toBeUndefined();
+    expect(await journey(open, { theme: 'dark' })).toBeUndefined();
+  });
+
+  it('REQ-WEB-007 CR-037 sections 10 and 15 AC4 a serious violation inside the open dialog fails the audit with its rule id only', async () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const symptom = await journey(
+        [
+          gotoPath('outbound-broken'),
+          { click: { role: 'button', name: 'Discard' } },
+          { see: { role: 'dialog', name: 'Discard this file?', count: 1 } },
+          { audit: {} },
+        ],
+        { theme },
+      );
+      expect(symptom).toBe(
+        'item 4 (audit): audit found serious or critical violations: button-name (1 node)',
+      );
+      expect(symptom).not.toContain(PAGE_TEXT);
+      expect(symptom).not.toContain('Discard');
+    }
   });
 
   it('WP-314m AC7 failures name the item and what it looked for, never page text or field values', async () => {
