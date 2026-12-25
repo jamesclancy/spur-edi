@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createImapInboundAdapter } from '../src/imap/adapter.ts';
 import { type ImapConnect, type ImapSearch, toImapError } from '../src/imap/client.ts';
+import { OFF } from './helpers.ts';
 import { mailWithAttachments, NO_ATTACHMENTS } from './mail-fixtures.ts';
 import { mailPollHarness, serialized } from './mail-helpers.ts';
 
@@ -70,7 +71,7 @@ const SETTINGS = { host: 'imap.partner.example', security: 'tls' };
 
 function setup() {
   const server = fakeServer();
-  const h = mailPollHarness(createImapInboundAdapter({ connect: server.connect }), {
+  const h = mailPollHarness(createImapInboundAdapter({ ...OFF, connect: server.connect }), {
     username: 'spur',
     password: SECRET,
   });
@@ -215,7 +216,7 @@ describe('imap adapter (WP-406)', () => {
       if (calls > 1) server.state.uidValidity = '8';
       return connect(s, secrets);
     }) as ImapConnect;
-    const adapter = createImapInboundAdapter({ connect: (s, x) => server.connect(s, x) });
+    const adapter = createImapInboundAdapter({ ...OFF, connect: (s, x) => server.connect(s, x) });
     const h2 = mailPollHarness(adapter, { username: 'spur', password: SECRET });
     expect(await h2.poll({ ...SETTINGS, postAction: 'delete' })).toMatchObject({ received: 2 });
     expect(server.messages.has(uid)).toBe(true);
@@ -240,7 +241,7 @@ describe('imap adapter (WP-406)', () => {
   });
 
   it('REQ-CH-002 settings require moveTo for move and accept a search filter', () => {
-    const schema = createImapInboundAdapter().settings;
+    const schema = createImapInboundAdapter(OFF).settings;
     expect(schema.safeParse({ ...SETTINGS, postAction: 'move' }).success).toBe(false);
     const parsed = schema.parse({ ...SETTINGS, search: { from: 'orders@partner.example' } });
     expect(parsed).toMatchObject({ mailbox: 'INBOX', postAction: 'leave', minAgeSeconds: 0 });

@@ -21,7 +21,7 @@ import {
   describeOutboundChannel,
   type InboundChannelHarness,
 } from '../testing/index.ts';
-import { captureLogger, TENANT } from './helpers.ts';
+import { captureLogger, OFF, TENANT } from './helpers.ts';
 import { mailWithAttachments } from './mail-fixtures.ts';
 import { mailPollHarness, serialized } from './mail-helpers.ts';
 import { testCertificate } from './tls-cert.ts';
@@ -259,11 +259,11 @@ const imapSettings = () => ({ host, port: imapsPort, security: 'tls', caCertific
 const pop3Settings = () => ({ host, port: pop3sPort, security: 'tls', caCertificate: ca() });
 
 describeInboundChannel('imap (GreenMail)', () =>
-  mailboxHarness('imapuser', IMAP_PASSWORD, createImapInboundAdapter(), imapSettings(), true),
+  mailboxHarness('imapuser', IMAP_PASSWORD, createImapInboundAdapter(OFF), imapSettings(), true),
 );
 
 describeInboundChannel('pop3 (GreenMail)', () =>
-  mailboxHarness('popuser', POP3_PASSWORD, createPop3InboundAdapter(), pop3Settings(), false),
+  mailboxHarness('popuser', POP3_PASSWORD, createPop3InboundAdapter(OFF), pop3Settings(), false),
 );
 
 async function mailpitMessages(): Promise<{ ID: string }[]> {
@@ -311,7 +311,7 @@ describeOutboundChannel('smtp (Mailpit)', async () => {
     return found;
   };
   return {
-    adapter: createSmtpOutboundAdapter(),
+    adapter: createSmtpOutboundAdapter(OFF),
     settings: smtpSettings(),
     secrets: { username: 'spur', password: SMTP_PASSWORD },
     wrongSecrets: { username: 'spur', password: 'not-the-password' },
@@ -337,7 +337,7 @@ describe('mail channels against their twins (WP-406)', () => {
 
   it('REQ-CH-001 smtp: a sent file arrives as one attachment with recipients, subject and exact bytes', async () => {
     await fetch(`${mailpitApi}/messages`, { method: 'DELETE' });
-    const adapter = createSmtpOutboundAdapter();
+    const adapter = createSmtpOutboundAdapter(OFF);
     const settings = adapter.settings.parse(smtpSettings());
     const file: OutgoingFile = {
       artifactId: '0190a8f0-0000-7000-8000-0000000000b7',
@@ -378,7 +378,7 @@ describe('mail channels against their twins (WP-406)', () => {
       const h = await mailboxHarness(
         'imapuser',
         IMAP_PASSWORD,
-        createImapInboundAdapter(),
+        createImapInboundAdapter(OFF),
         imapSettings(),
         true,
       );
@@ -427,7 +427,7 @@ describe('mail channels against their twins (WP-406)', () => {
     const h = await mailboxHarness(
       'popuser',
       POP3_PASSWORD,
-      createPop3InboundAdapter(),
+      createPop3InboundAdapter(OFF),
       pop3Settings(),
       false,
     );
@@ -454,13 +454,13 @@ describe('mail channels against their twins (WP-406)', () => {
   });
 
   it('REQ-SEC-004 imap and pop3 STARTTLS connect and authenticate on the plain ports', async () => {
-    const imap = mailPollHarness(createImapInboundAdapter(), {
+    const imap = mailPollHarness(createImapInboundAdapter(OFF), {
       username: 'imapuser',
       password: IMAP_PASSWORD,
     });
     const starttls = { host, security: 'starttls', caCertificate: ca() };
     expect(await imap.test({ ...starttls, port: imapPort })).toMatchObject({ ok: true });
-    const pop3 = mailPollHarness(createPop3InboundAdapter(), {
+    const pop3 = mailPollHarness(createPop3InboundAdapter(OFF), {
       username: 'popuser',
       password: POP3_PASSWORD,
     });
@@ -469,8 +469,8 @@ describe('mail channels against their twins (WP-406)', () => {
 
   it('REQ-CH-005 wrong credentials give CHANNEL_AUTH and a closed port CHANNEL_UNREACHABLE, without secrets', async () => {
     const cases = [
-      [createImapInboundAdapter(), imapSettings(), 'imapuser'],
-      [createPop3InboundAdapter(), pop3Settings(), 'popuser'],
+      [createImapInboundAdapter(OFF), imapSettings(), 'imapuser'],
+      [createPop3InboundAdapter(OFF), pop3Settings(), 'popuser'],
     ] as const;
     for (const [adapter, settings, user] of cases) {
       const h = mailPollHarness(adapter, { username: user, password: 'wrong-password-xyz' });

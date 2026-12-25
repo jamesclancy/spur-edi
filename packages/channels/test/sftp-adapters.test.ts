@@ -25,7 +25,7 @@ import { createChannelStateStore } from '../src/state.ts';
 import { testChannel } from '../src/test-connection.ts';
 import type { IncomingFile, OutgoingFile } from '../src/types.ts';
 import { createReferenceSink, createStaticSecretStore, FakeRemote } from '../testing/index.ts';
-import { captureLogger, TENANT } from './helpers.ts';
+import { captureLogger, OFF, TENANT } from './helpers.ts';
 import { MEMORY_FINGERPRINT, memorySftp } from './sftp-memory.ts';
 
 const PASSWORD = 'sftp-unit-secret-password';
@@ -70,7 +70,7 @@ function outgoing(filename: string, bytes: Uint8Array): OutgoingFile {
 
 describe('sftp settings', () => {
   const registry = createChannelRegistry(createChannelSettingsRegistry());
-  registerSftpChannel(registry);
+  registerSftpChannel(registry, OFF);
 
   it('REQ-CH-006 settings without hostKeys are rejected with CONFIG_INVALID', () => {
     for (const direction of ['in', 'out'] as const) {
@@ -141,7 +141,7 @@ describe('sftp adapters over a memory session', () => {
   function inbound(settings: Record<string, unknown> = {}, idleCloseMs = 0) {
     const env = setup();
     const registry = createChannelRegistry(createChannelSettingsRegistry());
-    registerSftpChannel(registry, { connect: env.connect, idleCloseMs });
+    registerSftpChannel(registry, { ...OFF, connect: env.connect, idleCloseMs });
     const tracking = createMemoryTrackingStore({ clock: env.clock });
     const blobs = new MemoryBlobStore({ clock: env.clock });
     const logger = captureLogger();
@@ -194,7 +194,7 @@ describe('sftp adapters over a memory session', () => {
     expect(env.stats.authAttempts).toBe(0);
     expect(env.remote.connections).toBe(0);
 
-    const adapter = createSftpInboundAdapter({ connect: env.connect });
+    const adapter = createSftpInboundAdapter({ ...OFF, connect: env.connect });
     const settings = env.registry.parseSettings('sftp', 'in', env.ch.settings);
     const error = await adapter.test(settings as never, { password: PASSWORD }).catch((e) => e);
     expect(error).toBeInstanceOf(SpurError);
@@ -269,7 +269,7 @@ describe('sftp adapters over a memory session', () => {
   it('REQ-CH-002 afterStore for a file from elsewhere opens and closes its own connection', async () => {
     const env = setup();
     env.remote.put('in/x.edi', new Uint8Array([1]));
-    const adapter = createSftpInboundAdapter({ connect: env.connect });
+    const adapter = createSftpInboundAdapter({ ...OFF, connect: env.connect });
     const s = createChannelRegistry(createChannelSettingsRegistry());
     s.registerInbound(adapter);
     const settings = s.parseSettings('sftp', 'in', {
@@ -301,7 +301,7 @@ describe('sftp adapters over a memory session', () => {
   describe('outbound', () => {
     function outbound(settings: Record<string, unknown> = {}) {
       const env = setup();
-      const adapter = createSftpOutboundAdapter({ connect: env.connect });
+      const adapter = createSftpOutboundAdapter({ ...OFF, connect: env.connect });
       const registry = createChannelRegistry(createChannelSettingsRegistry());
       registry.registerOutbound(adapter);
       const ch = channel('out', { ...connection, outboundPath: 'out', ...settings });
