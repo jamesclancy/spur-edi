@@ -11,6 +11,7 @@ import SftpClient from 'ssh2-sftp-client';
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { tempName } from '../src/filename.ts';
 import { type CommonInboundSettings, pollChannel } from '../src/index.ts';
 import { createChannelRegistry } from '../src/registry.ts';
 import {
@@ -315,6 +316,19 @@ describe('sftp against the atmoz/sftp twin', () => {
       include: { kind: 'regex', pattern: '^ORDERS_\\d+\\.EDI$' },
     });
     expect(regex.sink.received.map((r) => r.filename)).toEqual(['ORDERS_2.EDI']);
+  });
+
+  it('REQ-CH-002 an sftp poll skips a temporary upload name and leaves it on delete (WP-415 AC1, AC4)', async () => {
+    const base = await freshFolders();
+    const temp = tempName('orders.edi');
+    for (const name of [temp, 'orders2.edi']) {
+      await driver.put(Buffer.from(CONTRACT_BYTES), `${base}/in/${name}`);
+    }
+    const e = env(base);
+    const { result, sink } = await e.poll({ minAgeSeconds: 0, postAction: 'delete' });
+    expect(result).toMatchObject({ received: 1, failed: 0, skipped: { unstable: 0 } });
+    expect(sink.received.map((r) => r.filename)).toEqual(['orders2.edi']);
+    expect(await names(`${base}/in`)).toEqual([temp]);
   });
 
   it('REQ-CH-002 a download read late and slowly is still byte-exact', async () => {

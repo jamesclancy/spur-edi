@@ -1,23 +1,32 @@
 import { randomBytes, X509Certificate } from 'node:crypto';
 import { createServer } from 'node:net';
-import { createMemoryTrackingStore, MemoryBlobStore, SystemClock } from '@spur/adapters-local';
+import {
+  createMemoryTrackingStore,
+  MemoryBlobStore,
+  SystemClock,
+  TestClock,
+} from '@spur/adapters-local';
 import { createChannelSettingsRegistry } from '@spur/domain';
 import type { CompiledChannel } from '@spur/ports';
 import { Client } from 'basic-ftp';
 import { getContainerRuntimeClient } from 'testcontainers';
 import { describe, expect, inject, it } from 'vitest';
+import { tempName } from '../src/filename.ts';
 import { createFtpChannelAdapters, type FtpClientFactory } from '../src/ftp/index.ts';
+import { pollChannel } from '../src/poll.ts';
 import { createChannelRegistry } from '../src/registry.ts';
+import { createChannelStateStore } from '../src/state.ts';
 import { testChannel } from '../src/test-connection.ts';
 import {
   CONTRACT_BYTES,
+  createReferenceSink,
   createStaticSecretStore,
   describeInboundChannel,
   describeOutboundChannel,
   type InboundChannelHarness,
   type OutboundChannelHarness,
 } from '../testing/index.ts';
-import { OFF } from './helpers.ts';
+import { captureLogger, OFF, TENANT } from './helpers.ts';
 
 // WP-404 integration tests against the pure-ftpd twin pinned in docker/compose.yaml, started by
 // test/ftp-global-setup.ts with Testcontainers on random host ports.
@@ -341,4 +350,60 @@ describe('ftp and ftps against the pure-ftpd twin (WP-404)', () => {
     const result = await testFtps({ tlsMode: 'implicit', caCertificate: twin.certificatePem });
     expect(result).toMatchObject({ ok: false, errorCode: 'CHANNEL_UNREACHABLE' });
   });
+});
+
+describe('ftp and ftps polls skip temporary upload names (WP-415)', () => {
+  for (const mode of ['plain', 'explicit'] as const) {
+    it(`REQ-CH-002 an ${typeOf(mode)} poll skips a temporary upload name and leaves it on delete (AC2, AC4)`, async () => {
+      const folder = await freshFolder('in');
+      const temp = tempName('orders.edi');
+      await writeRemote(`${folder}/in/${temp}`, CONTRACT_BYTES);
+      await writeRemote(`${folder}/in/orders2.edi`, CONTRACT_BYTES);
+      // Control: the server lists the temporary name, so the adapter is what leaves it out.
+      const raw = new Client(30_000);
+      try {
+        await raw.access({
+          host: twin.host,
+          port: twin.port,
+          user: twin.username,
+          password: twin.password,
+        });
+        expect((await raw.list(`${folder}/in`)).map((e) => e.name).sort()).toEqual([
+          temp,
+          'orders2.edi',
+        ]);
+      } finally {
+        raw.close();
+      }
+
+      // Ahead of the twin's clock, so a file written now is old enough for `minAgeSeconds: 0`.
+      const ahead = new TestClock(new Date(Date.now() + 60_000));
+      const tracking = createMemoryTrackingStore({ clock: ahead });
+      const sink = createReferenceSink({
+        blobs: new MemoryBlobStore({ clock: ahead }),
+        tracking,
+        clock: ahead,
+      });
+      const type = typeOf(mode);
+      const ch = channel(type, 'in', {
+        ...connection(mode),
+        inboundPath: `${folder}/in`,
+        minAgeSeconds: 0,
+        postAction: 'delete',
+      });
+      const result = await pollChannel(ch, {
+        tenantId: TENANT,
+        registry: registryFor().registry,
+        secrets,
+        state: createChannelStateStore(tracking, ahead, TENANT),
+        sink,
+        clock: ahead,
+        logger: captureLogger(),
+        runId: '0190a8f0-0000-7000-8000-0000000000f5',
+      });
+      expect(result).toMatchObject({ received: 1, failed: 0, skipped: { unstable: 0 } });
+      expect(sink.received.map((r) => r.filename)).toEqual(['orders2.edi']);
+      expect(await listRemote(`${folder}/in`)).toEqual([temp]);
+    });
+  }
 });
