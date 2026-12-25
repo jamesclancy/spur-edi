@@ -205,7 +205,10 @@ export const MANIFEST = fileURLToPath(
   new URL('./fixtures/persisted-documents.json', import.meta.url),
 );
 
-/** The manifest key of a document: its SHA-256 hex hash, as WP-506 configures codegen. */
+/**
+ * A document's SHA-256 hex hash: the API's manifest key, and the bare-hex form of the
+ * `sha256:<hex>` id WP-506's codegen writes (Q-581).
+ */
 export const hashOf = (text: string) => createHash('sha256').update(text).digest('hex');
 
 /** Base URL of the memory BlobStore's presigned URLs in tests. */
@@ -226,6 +229,8 @@ export function testServer(
     blobs?: Pick<BlobStore, 'presignPut'>;
     /** Documents trusted beside the fixture manifest, for production-mode tests. */
     documents?: readonly string[];
+    /** Manifest files loaded beside the fixture manifest, as `SPUR_PERSISTED_DOCUMENTS` lists them. */
+    manifests?: readonly string[];
   } = {},
 ) {
   const repo = options.repo ?? new FakeRepo();
@@ -236,7 +241,9 @@ export function testServer(
     [T.acme]: world.data[a as string],
     [T.globex]: world.data[b as string],
   } as typeof world.data;
-  const persistedDocuments = new Map(loadPersistedDocuments([MANIFEST]));
+  const persistedDocuments = new Map(
+    loadPersistedDocuments([MANIFEST, ...(options.manifests ?? [])]),
+  );
   for (const text of options.documents ?? []) persistedDocuments.set(hashOf(text), text);
   const yoga = createApiServer({
     authenticator:

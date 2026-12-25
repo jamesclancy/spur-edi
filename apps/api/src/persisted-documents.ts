@@ -2,19 +2,34 @@ import { readFileSync } from 'node:fs';
 import { SpurError } from '@spur/domain';
 import { z } from 'zod';
 
-/** Hash to document text, merged from every loaded manifest (REQ-API-006). */
+/** Bare SHA-256 hex hash to document text, merged from every loaded manifest (REQ-API-006). */
 export type PersistedDocuments = ReadonlyMap<string, string>;
+
+/** A persisted document id: `sha256:<hex>` as GraphQL Codegen writes it, or the bare hex. */
+const DOCUMENT_ID = /^(?:sha256:)?([0-9a-f]{64})$/;
+
+/**
+ * The one place a persisted document id is normalised (Q-581): the GraphQL Codegen client preset
+ * with `hashAlgorithm: 'sha256'` (WP-506) keys its manifest and sends `documentId` as
+ * `sha256:<hex>`, while APQ-style clients send the bare hex. Both name the same document, so
+ * manifests are stored and lookups made by the bare hex. Null for anything else.
+ */
+export function persistedDocumentKey(id: string): string | null {
+  return DOCUMENT_ID.exec(id)?.[1] ?? null;
+}
 
 /**
  * The GraphQL Codegen client preset `persistedDocuments` output (WP-506):
- * `{ "<sha256 hex>": "<document text>" }`.
+ * `{ "sha256:<hex>": "<document text>" }`. Bare hex keys are accepted too.
  */
 export const persistedManifestSchema = z.record(
-  z.string().regex(/^[0-9a-f]{64}$/, 'A SHA-256 hex hash'),
+  z.string().regex(DOCUMENT_ID, 'A SHA-256 hash, as sha256:<hex> or bare hex'),
   z.string().min(1),
 );
 
-/** Parses one manifest; CONFIG_INVALID names the source, never a document. */
+/**
+ * Parses one manifest into bare-hex keys; CONFIG_INVALID names the source, never a document.
+ */
 export function parsePersistedManifest(json: unknown, source: string): Map<string, string> {
   const parsed = persistedManifestSchema.safeParse(json);
   if (!parsed.success) {
@@ -22,7 +37,13 @@ export function parsePersistedManifest(json: unknown, source: string): Map<strin
       details: { source, problems: parsed.error.issues.map((i) => i.message).slice(0, 5) },
     });
   }
-  return new Map(Object.entries(parsed.data));
+  const documents = new Map<string, string>();
+  for (const [id, text] of Object.entries(parsed.data)) {
+    // The schema checked every key, so each one normalises.
+    const key = persistedDocumentKey(id);
+    if (key !== null) documents.set(key, text);
+  }
+  return documents;
 }
 
 /** Loads and merges the manifests of the web and CLI builds (`SPUR_PERSISTED_DOCUMENTS`). */

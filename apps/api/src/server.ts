@@ -22,7 +22,7 @@ import type { BlobStore, Clock } from '@spur/ports';
 import { getOperationAST, NoSchemaIntrospectionCustomRule } from 'graphql';
 import { createYoga, type GraphQLParams, type Plugin, useReadinessCheck } from 'graphql-yoga';
 import type { Authenticator } from './auth.ts';
-import type { PersistedDocuments } from './persisted-documents.ts';
+import { type PersistedDocuments, persistedDocumentKey } from './persisted-documents.ts';
 
 export interface ApiServerDeps {
   authenticator: Authenticator;
@@ -105,8 +105,9 @@ function useOperationLimits(limits: Partial<OperationLimits>, production: boolea
 }
 
 /**
- * The manifest key of a persisted operation: `documentId` as the web client sends it (GraphQL
- * Codegen client preset, WP-506), or an APQ-style `extensions.persistedQuery.sha256Hash`.
+ * The persisted id of an operation: `documentId` as the web client sends it (GraphQL Codegen
+ * client preset, WP-506: `sha256:<hex>`), or an APQ-style `extensions.persistedQuery.sha256Hash`
+ * (bare hex). `persistedDocumentKey` turns either into the manifest key (Q-581).
  */
 function persistedId(params: GraphQLParams): string | null {
   const documentId = (params as { documentId?: unknown }).documentId;
@@ -130,7 +131,10 @@ function useTrustedDocuments(production: boolean, documents: PersistedDocuments)
   return usePersistedOperations({
     allowArbitraryOperations: !production,
     extractPersistedOperationId: persistedId,
-    getPersistedOperation: (key) => documents.get(key) ?? null,
+    getPersistedOperation: (id) => {
+      const key = persistedDocumentKey(id);
+      return key === null ? null : (documents.get(key) ?? null);
+    },
     customErrors: {
       notFound: badRequest('Unknown persisted document'),
       keyNotFound: badRequest('A persisted document id is required'),
