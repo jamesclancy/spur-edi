@@ -494,15 +494,15 @@ describe('step engine (CR-037 sections 3 and 7, WP-314f)', () => {
     const gated = await runScenario(
       timedTarget(time.now),
       await scenario({
-        steps: [dropA],
+        steps: [{ ...dropA, http: {} }],
         tenant: { settings: {} },
-        expect: { runs: [{ match: {} }] },
       }),
       time.options,
     );
+    // WP-314h implements expect.runs; drop http waits for WP-314i.
     expect(gated.symptoms).toEqual([
       'setup failed: tenant.settings is not supported by this runner yet',
-      'setup failed: expect.runs is not supported by this runner yet',
+      'setup failed: drop http is not supported by this runner yet',
     ]);
   });
 });

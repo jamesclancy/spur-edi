@@ -1,8 +1,8 @@
 import { type ChildProcess, fork } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import type { Artifact } from '@spur/ports';
+import type { ChannelHealth } from '@spur/channels';
 import { z } from 'zod';
-import type { TenantWorker } from './target.ts';
+import type { TenantWorker, WorkerArtifact, WorkerRun } from './target.ts';
 
 // The runner side of the worker child process (WP-314k deliverable 3): `worker-child.ts` runs
 // `startLocalWorker` for one tenant and answers over IPC. In a process of its own, a fault step
@@ -31,12 +31,18 @@ const fromChild = z.discriminatedUnion('op', [
   z.object({ op: z.literal('ready') }),
   z.object({ op: z.literal('failed'), reason: z.string() }),
   z.object({ op: z.literal('artifacts'), id: z.number(), artifacts: z.array(z.unknown()) }),
+  // WP-314h: the answer to a runs or health read.
+  z.object({ op: z.literal('result'), id: z.number(), value: z.unknown() }),
   z.object({ op: z.literal('error'), id: z.number(), reason: z.string() }),
 ]);
 const logLine = z.looseObject({ level: z.string(), event: z.string() });
 
 /** Messages the runner sends; `worker-child.ts` reads them. */
-export type ToChild = { op: 'artifacts'; id: number } | { op: 'stop' };
+export type ToChild =
+  | { op: 'artifacts'; id: number; events?: boolean }
+  | { op: 'runs'; id: number }
+  | { op: 'health'; id: number; channelIds: string[] }
+  | { op: 'stop' };
 
 /**
  * Starts the worker of `tenantId` in a child Node process with `env` (the scenario's environment)
@@ -74,7 +80,10 @@ export async function spawnWorker(
     if (child.exitCode !== null || child.signalCode !== null) resolve();
     else child.once('exit', () => resolve());
   });
-  const pending = new Map<number, { resolve(a: Artifact[]): void; reject(e: Error): void }>();
+  const pending = new Map<
+    number,
+    { what: string; resolve(value: unknown): void; reject(e: Error): void }
+  >();
   let ready!: () => void;
   let failed!: (error: Error) => void;
   const started = new Promise<void>((resolve, reject) => {
@@ -90,8 +99,10 @@ export async function spawnWorker(
     else {
       const call = pending.get(m.id);
       pending.delete(m.id);
-      if (m.op === 'artifacts') call?.resolve(m.artifacts as Artifact[]);
-      else call?.reject(new Error(`reading artifacts failed: ${m.reason}`));
+      if (m.op === 'artifacts') call?.resolve(m.artifacts);
+      else if (m.op === 'result') call?.resolve(m.value);
+      else if (call !== undefined)
+        call.reject(new Error(`reading ${call.what} failed: ${m.reason}`));
     }
   });
   child.once('error', (error) => failed(error));
@@ -120,16 +131,27 @@ export async function spawnWorker(
 
   let nextId = 0;
   let stopping: Promise<void> | undefined;
+  /** Sends one read and resolves with its answer; the child's values are its own (WP-314h). */
+  const ask = <T>(message: (id: number) => ToChild): Promise<T> => {
+    const id = nextId++;
+    return new Promise<T>((resolve, reject) => {
+      if (!child.connected) return reject(new Error('the worker exited'));
+      const sent = message(id);
+      pending.set(id, { what: sent.op, resolve: (value) => resolve(value as T), reject });
+      child.send(sent);
+    });
+  };
   return {
     pid: child.pid,
-    artifacts() {
-      const id = nextId++;
-      return new Promise<Artifact[]>((resolve, reject) => {
-        if (!child.connected) return reject(new Error('the worker exited'));
-        pending.set(id, { resolve, reject });
-        child.send({ op: 'artifacts', id } satisfies ToChild);
-      });
-    },
+    artifacts: (read) =>
+      ask<WorkerArtifact[]>((id) => ({
+        op: 'artifacts',
+        id,
+        ...(read?.events === true ? { events: true } : {}),
+      })),
+    runs: () => ask<WorkerRun[]>((id) => ({ op: 'runs', id })),
+    channelHealth: (ids) =>
+      ask<Record<string, ChannelHealth>>((id) => ({ op: 'health', id, channelIds: [...ids] })),
     stop() {
       stopping ??= (async () => {
         if (child.connected) child.send({ op: 'stop' } satisfies ToChild);

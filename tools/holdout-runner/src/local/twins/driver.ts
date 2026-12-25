@@ -41,6 +41,13 @@ export interface TwinDriver {
   clean(channel: TwinChannel, secrets: TwinSecrets): Promise<void>;
   /** Closes whatever connections the driver holds. Never throws. */
   close(): Promise<void>;
+  /**
+   * The names of the files in the channel's location, or in `folder` when given, top level only,
+   * never under a temporary name (WP-314h `expect.remote`). `folder` is read as the channel's own
+   * `moveTo` would be. A folder that does not exist holds no files. Absent on types without
+   * folders.
+   */
+  listFolder?(channel: TwinChannel, secrets: TwinSecrets, folder?: string): Promise<string[]>;
 }
 
 /** What a driver knows of its session (WP-314e, WP-314d). */

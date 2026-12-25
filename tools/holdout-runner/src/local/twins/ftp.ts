@@ -218,6 +218,8 @@ export function createFtpDriver(factory: FtpTwinClientFactory = basicFtpClientFa
           await client.remove(remoteJoin(s.location, name)).catch(() => {});
         }
       }),
+    listFolder: (channel, secrets, folder) =>
+      step(channel, secrets, 'list a folder', (client, s) => names(client, folder ?? s.location)),
     async close() {
       const connections = [...open.values()];
       open.clear();

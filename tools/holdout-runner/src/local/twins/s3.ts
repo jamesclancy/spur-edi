@@ -113,6 +113,11 @@ export function createS3Driver(options: S3TwinOptions): TwinDriver {
         await client.delete(l.bucket, object.key).catch(() => {});
       }
     },
+    async listFolder(channel, _secrets, folder) {
+      const l = locationOf(channel);
+      const at = folder === undefined ? l : { ...l, prefix: normalizePrefix(folder) };
+      return (await visibleKeys(clientOf(at), at)).map(baseName).sort();
+    },
     async close() {},
   };
 }

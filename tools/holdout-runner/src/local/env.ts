@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { TargetName } from '../cli.ts';
 import { UsageError } from '../manifest.ts';
 import type { Target } from '../target.ts';
+import { s3ArchiveStore } from './archives.ts';
 import { type ChildWorker, spawnWorker, type WorkerLogLine } from './child.ts';
 import {
   type ApiInstance,
@@ -16,7 +17,7 @@ import {
   sqsQueues,
   stackOpener,
 } from './stack.ts';
-import { createLocalTarget } from './target.ts';
+import { type ArchiveStore, createLocalTarget } from './target.ts';
 import { httpTwinDrivers } from './twins/http.ts';
 import { DEFAULT_HTTP_TWIN_URL } from './twins/http-out.ts';
 import { localTwinDrivers, mailTwinDrivers, type TwinDrivers } from './twins/index.ts';
@@ -78,7 +79,7 @@ async function usableFolder(dir: string): Promise<boolean> {
 export function localTwinsFromEnv(
   env: Record<string, string | undefined>,
   stubRoot: string,
-): { twins: TwinDrivers; close(): void } {
+): { twins: TwinDrivers; archives: ArchiveStore; close(): void } {
   let stack: ReturnType<typeof parseLocalStackEnv>;
   try {
     stack = parseLocalStackEnv(env);
@@ -101,6 +102,20 @@ export function localTwinsFromEnv(
         },
       },
     }),
+    // WP-314h: archive copies are in the stack's own bucket, read with the stack's credentials.
+    archives: s3ArchiveStore(
+      clientFactory,
+      {
+        region: stack.SPUR_AWS_REGION,
+        endpoint: stack.SPUR_S3_ENDPOINT,
+        forcePathStyle: stack.SPUR_S3_FORCE_PATH_STYLE,
+        credentials: {
+          accessKeyId: stack.SPUR_AWS_ACCESS_KEY_ID,
+          secretAccessKey: stack.SPUR_AWS_SECRET_ACCESS_KEY,
+        },
+      },
+      stack.SPUR_S3_BUCKET,
+    ),
     close: () => clientFactory.destroy(),
   };
 }
@@ -260,6 +275,7 @@ export async function localTargetFromEnv(
   const target = createLocalTarget({
     db: db.db,
     openStack: stackOpener(workerEnv, localStackParts(parsed.data.SPUR_SQS_ENDPOINT)),
+    archives: twins.archives,
     twins: {
       ...twins.twins,
       ...mailTwinDrivers({

@@ -16,18 +16,34 @@ if (tenant === 'fail') {
 } else if (tenant === 'hang') {
   setInterval(() => {}, 1000);
 } else {
-  process.on('message', (m: { op: string; id?: number }) => {
-    if (m.op === 'artifacts') {
-      if (tenant === 'broken') send({ op: 'error', id: m.id, reason: 'TypeError' });
-      else
-        send({
-          op: 'artifacts',
-          id: m.id,
-          artifacts: [{ id: 'a1', tenantId: tenant, createdAt: new Date(0) }],
-        });
-    }
-    if (m.op === 'stop' && tenant !== 'stubborn') process.exit(0);
-  });
+  process.on(
+    'message',
+    (m: { op: string; id?: number; events?: boolean; channelIds?: string[] }) => {
+      // WP-314h: runs and channel health; artifacts with events when asked for.
+      if (m.op === 'runs') {
+        if (tenant === 'broken') send({ op: 'error', id: m.id, reason: 'TypeError' });
+        else send({ op: 'result', id: m.id, value: [{ trigger: 'manual', status: 'error' }] });
+      }
+      if (m.op === 'health') {
+        const value = Object.fromEntries(
+          (m.channelIds ?? []).map((c) => [c, { consecutiveFailures: 1 }]),
+        );
+        send({ op: 'result', id: m.id, value });
+      }
+      if (m.op === 'artifacts' && m.events === true) {
+        send({ op: 'artifacts', id: m.id, artifacts: [{ id: 'a1', events: [] }] });
+      } else if (m.op === 'artifacts') {
+        if (tenant === 'broken') send({ op: 'error', id: m.id, reason: 'TypeError' });
+        else
+          send({
+            op: 'artifacts',
+            id: m.id,
+            artifacts: [{ id: 'a1', tenantId: tenant, createdAt: new Date(0) }],
+          });
+      }
+      if (m.op === 'stop' && tenant !== 'stubborn') process.exit(0);
+    },
+  );
   if (tenant === 'stubborn') setInterval(() => {}, 1000);
   send({ op: 'ready' });
 }

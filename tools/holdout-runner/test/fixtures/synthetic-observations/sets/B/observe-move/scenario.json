@@ -1,0 +1,26 @@
+{
+  "format": 2,
+  "set": "B",
+  "tags": ["standard"],
+  "description": "Synthetic: with post-action move, the picked-up ORDERS is gone from the inbound folder and present in the moved-to folder.",
+  "bundle": "bundle.zip",
+  "steps": [
+    { "do": "drop", "channel": "demo-in", "file": "inbound/orders.edi" },
+    {
+      "do": "wait",
+      "until": {
+        "remote": [
+          { "channel": "demo-in", "name": "orders.edi", "state": "present", "folder": "done" }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "extraOutbound": [{ "channel": "demo-out", "name": "*" }],
+    "remote": [
+      { "channel": "demo-in", "name": "orders.edi", "state": "absent" },
+      { "channel": "demo-in", "name": "orders.edi", "state": "present", "folder": "done" }
+    ]
+  },
+  "timeBudgetSeconds": 30
+}

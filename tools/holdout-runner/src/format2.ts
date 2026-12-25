@@ -477,6 +477,12 @@ function checkBindingTokens(node: unknown, path: PropertyKey[], ctx: z.Refinemen
     checkBindingTokens(value, [...path, Array.isArray(node) ? Number(key) : key], ctx);
 }
 
+/** True when the only `{...}` token in `value` is `{scenario}`, and no brace stands alone. */
+function onlyScenarioToken(value: string): boolean {
+  if (!(value.match(/\{[^{}]*\}/g) ?? []).every((t) => t === '{scenario}')) return false;
+  return !/[{}]/.test(value.replace(/\{[^{}]*\}/g, ''));
+}
+
 function crossFieldRules(m: Omit<Manifest2, never>, ctx: z.RefinementCtx): void {
   if (m.inbound !== undefined && m.steps !== undefined)
     issue(ctx, ['steps'], 'give inbound or steps, not both');
@@ -504,6 +510,20 @@ function crossFieldRules(m: Omit<Manifest2, never>, ctx: z.RefinementCtx): void 
     }
   });
   checkMatchTokens(m.expect, ['expect'], captures, ctx);
+  // WP-314h: a remote folder is a bound or prepared folder, so `{scenario}` is its only token.
+  const folders: [unknown, PropertyKey[]][] = [
+    [m.expect.remote, ['expect', 'remote']],
+    ...(m.steps ?? []).map((s, i): [unknown, PropertyKey[]] => [
+      s.do === 'wait' ? s.until.remote : undefined,
+      ['steps', i, 'until', 'remote'],
+    ]),
+  ];
+  for (const [entries, at] of folders) {
+    (Array.isArray(entries) ? (entries as { folder?: string }[]) : []).forEach((r, j) => {
+      if (r.folder !== undefined && !onlyScenarioToken(r.folder))
+        issue(ctx, [...at, j, 'folder'], 'unknown token');
+    });
+  }
   for (const [channel, binding] of Object.entries(m.channels ?? {}))
     checkBindingTokens(binding, ['channels', channel], ctx);
 }
