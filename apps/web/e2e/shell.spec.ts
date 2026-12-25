@@ -1,6 +1,5 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { apiRequests, JWT, manifest, signIn, watchCspViolations } from './helpers.ts';
+import { apiRequests, axeBlocking, JWT, manifest, signIn, watchCspViolations } from './helpers.ts';
 
 test('REQ-WEB-002 an unauthenticated visit to /t/<slug>/ signs in with PKCE and returns to the page', async ({
   page,
@@ -164,13 +163,7 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(
         scheme === 'dark',
       );
-      const result = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-        .analyze();
-      const blocking = result.violations.filter(
-        (v) => v.impact === 'serious' || v.impact === 'critical',
-      );
-      expect(blocking.map((v) => `${path}: ${v.id} ${v.help}`)).toEqual([]);
+      await axeBlocking(page, path);
     }
   });
 }

@@ -136,7 +136,7 @@ export function MappingHistory({
                       <Button
                         variant="ghost"
                         aria-pressed={compare === v.version}
-                        aria-label={`Compare version ${v.version} with the draft`}
+                        aria-label={`Diff version ${v.version} with the draft`}
                         onClick={() => setCompare(compare === v.version ? null : v.version)}
                       >
                         Diff

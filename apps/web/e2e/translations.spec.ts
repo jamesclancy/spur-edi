@@ -1,21 +1,10 @@
-import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, test } from '@playwright/test';
-import { signIn } from './helpers.ts';
+import { expect, test } from '@playwright/test';
+import { axeBlocking, signIn } from './helpers.ts';
 
 // WP-515 Translations against the WP-008 mock API, whose in-memory world lasts for the run: names
 // carry a per-run suffix so a rerun on the same server does not collide.
 const RUN = Date.now().toString(36).slice(-5).toUpperCase();
 const MISSING = '00000000-0000-4000-8000-000000000999';
-
-async function axe(page: Page, where: string) {
-  const result = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  const blocking = result.violations.filter(
-    (v) => v.impact === 'serious' || v.impact === 'critical',
-  );
-  expect(blocking.map((v) => `${where}: ${v.id} ${v.help}`)).toEqual([]);
-}
 
 test('REQ-WEB-004 translation rules are created and edited end to end and the list shows the result', async ({
   page,
@@ -103,23 +92,23 @@ for (const scheme of ['light', 'dark'] as const) {
   }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, '/t/acme/config/translations');
-    await axe(page, 'translations');
+    await axeBlocking(page, 'translations');
     const tester = page.getByRole('form', { name: 'Which rule fires' });
     await tester.getByLabel(/^From editype/).selectOption('EDIFACT');
     await tester.getByLabel(/^From message type/).fill('ORDERS');
     await tester.getByRole('button', { name: 'Find rule' }).click();
     await expect(page.getByRole('table', { name: 'Candidates' })).toBeVisible();
-    await axe(page, 'rule tester result');
+    await axeBlocking(page, 'rule tester result');
     await page.getByRole('button', { name: 'New rule' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('dialog').getByRole('alert').first()).toBeVisible();
-    await axe(page, 'rule form with errors');
+    await axeBlocking(page, 'rule form with errors');
     await page.keyboard.press('Escape');
     await page.getByRole('link', { name: 'EDIFACT ORDERS' }).first().click();
     await expect(page.getByRole('heading', { name: /^Translation rule/ })).toBeVisible();
-    await axe(page, 'rule item page');
+    await axeBlocking(page, 'rule item page');
     await page.goto(`/t/acme/config/translations/${MISSING}`);
-    await axe(page, 'rule not found');
+    await axeBlocking(page, 'rule not found');
   });
 }
 

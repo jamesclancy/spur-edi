@@ -77,13 +77,66 @@ describe('grammar tree model (WP-510 AC3)', () => {
 describe('GrammarTree component (WP-510 AC3, AC4, AC8)', () => {
   it('REQ-GRM-017 overlay note shows its layer', () => {
     render(<GrammarTree tree={buildGrammarTree(resolved())} />);
-    const uns = screen.getByRole('treeitem', { name: /^UNS/ });
-    expect(within(uns).getByText(/notes.*Overlay ORDERS_GLOBEX v2/)).toBeTruthy();
-    expect(within(uns).getByText('Globex always sends S.')).toBeTruthy();
+    fireEvent.click(screen.getByText('UNS'));
+    const details = screen.getByRole('region', { name: /^Details of UNS/ });
+    expect(within(details).getByText(/notes.*Overlay ORDERS_GLOBEX v2/)).toBeTruthy();
+    expect(within(details).getByText('Globex always sends S.')).toBeTruthy();
+  });
+
+  it('REQ-WEB-007 SC 2.5.3 each tree item is named by its own visible header, starting with its segment id', () => {
+    render(<GrammarTree tree={buildGrammarTree(resolved())} />);
+    const tree = screen.getByRole('tree');
+    // Two levels: both groups open.
+    for (const group of [/^SG2 Parties/, /^SG25/]) {
+      screen.getByRole('treeitem', { name: group }).focus();
+      fireEvent.keyDown(tree, { key: 'ArrowRight' });
+    }
+    const items = screen.getAllByRole('treeitem');
+    expect(items.map((i) => i.getAttribute('aria-level'))).toEqual([
+      '1',
+      '1',
+      '1',
+      '1',
+      '2',
+      '1',
+      '2',
+      '2',
+      '1',
+      '1',
+    ]);
+    for (const item of items) {
+      // No separate name: the accessible name is the item's own visible text, so it always
+      // contains it, and no item holds another item, documentation or fields.
+      expect(item.hasAttribute('aria-label')).toBe(false);
+      expect(item.hasAttribute('aria-labelledby')).toBe(false);
+      expect(within(item).queryAllByRole('treeitem')).toEqual([]);
+      expect(within(item).queryAllByRole('listitem')).toEqual([]);
+    }
+    const nad = screen.getByRole('treeitem', { name: 'NAD Party (Globex) record · 1..1' });
+    expect(nad.getAttribute('aria-posinset')).toBe('1');
+    expect(nad.getAttribute('aria-setsize')).toBe('1');
+    expect(screen.getByRole('treeitem', { name: /^QTY/ }).getAttribute('aria-posinset')).toBe('2');
+    expect(screen.getByRole('treeitem', { name: /^UNS/ }).textContent).not.toContain(
+      'Globex always sends S.',
+    );
+  });
+
+  it('REQ-GRM-017 the selected item shows its documentation and fields beside the tree', () => {
+    render(<GrammarTree tree={buildGrammarTree(resolved())} />);
+    expect(screen.queryByRole('region', { name: /^Details of/ })).toBeNull();
+    const bgm = screen.getByRole('treeitem', { name: /^BGM/ });
+    bgm.focus();
+    fireEvent.keyDown(screen.getByRole('tree'), { key: 'Enter' });
+    expect(bgm.getAttribute('aria-selected')).toBe('true');
+    const details = screen.getByRole('region', { name: /^Details of BGM/ });
+    expect(within(details).getByText('C002')).toBeTruthy();
+    expect(within(details).getByText('1001')).toBeTruthy();
+    expect(within(details).getAllByText(/Base pack ORDERS_D96A v1/).length).toBeGreaterThan(0);
   });
 
   it('REQ-GRM-015 a <script> or javascript: link in a description is not executed or linked', () => {
     const { container } = render(<GrammarTree tree={buildGrammarTree(resolved())} />);
+    fireEvent.click(screen.getByText('UNS'));
     expect(container.querySelector('script')).toBeNull();
     for (const a of container.querySelectorAll('a')) {
       expect(a.getAttribute('href')).toMatch(/^(https?:|mailto:)/);
@@ -101,11 +154,11 @@ describe('GrammarTree component (WP-510 AC3, AC4, AC8)', () => {
     expect(items().filter((i) => i.tabIndex === 0)).toHaveLength(1);
     first.focus();
     fireEvent.keyDown(tree, { key: 'ArrowDown' });
-    expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^BGM/);
+    expect(document.activeElement).toBe(screen.getByRole('treeitem', { name: /^BGM/ }));
     fireEvent.keyDown(tree, { key: 'End' });
-    expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^UNT/);
+    expect(document.activeElement).toBe(screen.getByRole('treeitem', { name: /^UNT/ }));
     fireEvent.keyDown(tree, { key: 'Home' });
-    expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^UNH/);
+    expect(document.activeElement).toBe(screen.getByRole('treeitem', { name: /^UNH/ }));
     // Groups open with ArrowRight and close with ArrowLeft.
     const sg2 = screen.getByRole('treeitem', { name: /^SG2 Parties/ });
     sg2.focus();
@@ -113,7 +166,7 @@ describe('GrammarTree component (WP-510 AC3, AC4, AC8)', () => {
     fireEvent.keyDown(tree, { key: 'ArrowRight' });
     expect(sg2.getAttribute('aria-expanded')).toBe('true');
     fireEvent.keyDown(tree, { key: 'ArrowRight' });
-    expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^NAD/);
+    expect(document.activeElement).toBe(screen.getByRole('treeitem', { name: /^NAD/ }));
     fireEvent.keyDown(tree, { key: 'ArrowLeft' });
     expect(document.activeElement).toBe(sg2);
     fireEvent.keyDown(tree, { key: 'ArrowLeft' });

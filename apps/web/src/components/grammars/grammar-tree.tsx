@@ -1,6 +1,6 @@
 'use client';
 import { cn, focusRing, Markdown } from '@spur/ui';
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { DocBadge, GrammarTreeModel, TreeField, TreeNode } from '../../lib/grammars/tree';
 
 /** Badges naming the layer each documentation property came from (REQ-GRM-017). */
@@ -55,7 +55,14 @@ function FieldList({ fields }: { fields: readonly TreeField[] }) {
   );
 }
 
-const labelOf = (n: TreeNode) => `${n.id}${n.title ? ` ${n.title}` : ''}`;
+/** A visible item of the flat tree, with its place among its siblings. */
+interface Visible {
+  node: TreeNode;
+  parent: string | null;
+  level: number;
+  posinset: number;
+  setsize: number;
+}
 
 function ancestorsOf(key: string): string[] {
   const parts = key.slice('structure:'.length).split('/');
@@ -70,17 +77,22 @@ export interface GrammarTreeProps {
 
 /**
  * The resolved grammar as a collapsible WAI-ARIA tree (REQ-WEB-007): Arrow keys move and open or
- * close groups, Home and End jump, Enter and Space select. One item is in the tab order.
+ * close groups, Home and End jump, Enter and Space select. One item is in the tab order. The
+ * selected item's documentation and fields show in the details panel below the tree.
  */
 export function GrammarTree({ tree, selectedKey = null, onSelect }: GrammarTreeProps) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [focusKey, setFocusKey] = useState<string | null>(null);
+  // The selected item, shown in the details panel; follows `selectedKey` when the parent sets it.
+  const [picked, setPicked] = useState<string | null>(selectedKey);
   const refs = useRef(new Map<string, HTMLLIElement>());
+  const detailsId = useId();
 
   useEffect(() => {
     if (!selectedKey) return;
     setExpanded((prev) => new Set([...prev, ...ancestorsOf(selectedKey)]));
     setFocusKey(selectedKey);
+    setPicked(selectedKey);
   }, [selectedKey]);
 
   useEffect(() => {
@@ -88,14 +100,14 @@ export function GrammarTree({ tree, selectedKey = null, onSelect }: GrammarTreeP
   }, [selectedKey]);
 
   const visible = useMemo(() => {
-    const out: { node: TreeNode; parent: string | null }[] = [];
-    const walk = (nodes: readonly TreeNode[], parent: string | null) => {
-      for (const node of nodes) {
-        out.push({ node, parent });
-        if (expanded.has(node.key)) walk(node.children, node.key);
-      }
+    const out: Visible[] = [];
+    const walk = (nodes: readonly TreeNode[], parent: string | null, level: number) => {
+      nodes.forEach((node, i) => {
+        out.push({ node, parent, level, posinset: i + 1, setsize: nodes.length });
+        if (expanded.has(node.key)) walk(node.children, node.key, level + 1);
+      });
     };
-    walk(tree.nodes, null);
+    walk(tree.nodes, null, 1);
     return out;
   }, [tree, expanded]);
 
@@ -106,6 +118,10 @@ export function GrammarTree({ tree, selectedKey = null, onSelect }: GrammarTreeP
     if (!key) return;
     setFocusKey(key);
     refs.current.get(key)?.focus();
+  };
+  const select = (key: string) => {
+    setPicked(key);
+    onSelect?.(key);
   };
   const toggle = (key: string, open: boolean) =>
     setExpanded((prev) => {
@@ -119,7 +135,7 @@ export function GrammarTree({ tree, selectedKey = null, onSelect }: GrammarTreeP
     const active = (document.activeElement as HTMLElement | null)?.dataset.key;
     const at = visible.findIndex((v) => v.node.key === active);
     if (at < 0) return;
-    const entry = visible[at] as { node: TreeNode; parent: string | null };
+    const entry = visible[at] as Visible;
     const { node } = entry;
     const hasChildren = node.children.length > 0;
     let handled = true;
@@ -147,7 +163,7 @@ export function GrammarTree({ tree, selectedKey = null, onSelect }: GrammarTreeP
       case 'Enter':
       case ' ':
         if (hasChildren) toggle(node.key, !expanded.has(node.key));
-        onSelect?.(node.key);
+        select(node.key);
         break;
       default:
         handled = false;
@@ -155,11 +171,16 @@ export function GrammarTree({ tree, selectedKey = null, onSelect }: GrammarTreeP
     if (handled) event.preventDefault();
   };
 
-  const renderNode = (node: TreeNode, level: number) => {
+  const renderItem = ({ node, level, posinset, setsize }: Visible) => {
     const open = expanded.has(node.key);
     const hasChildren = node.children.length > 0;
-    const selected = node.key === selectedKey;
+    const selected = node.key === picked;
+    // SC 2.5.3 Label in Name (WP-540): an item holds only its header line and takes its name from
+    // that content, so the name is exactly what is visible and starts with the segment id. The
+    // items are flat, their nesting given by aria-level, aria-posinset and aria-setsize, so an
+    // open group does not hold its children's text; documentation and fields are in the details.
     return (
+      // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard handling lives on the tree.
       <li
         key={node.key}
         ref={(el) => {
@@ -167,51 +188,41 @@ export function GrammarTree({ tree, selectedKey = null, onSelect }: GrammarTreeP
           else refs.current.delete(node.key);
         }}
         role="treeitem"
-        aria-label={labelOf(node)}
         aria-level={level}
+        aria-posinset={posinset}
+        aria-setsize={setsize}
         aria-expanded={hasChildren ? open : undefined}
         aria-selected={selected}
+        aria-controls={selected ? detailsId : undefined}
         data-key={node.key}
         tabIndex={node.key === tabKey ? 0 : -1}
         onFocus={(e) => {
           if (e.target === e.currentTarget) setFocusKey(node.key);
         }}
-        className={cn('rounded', focusRing)}
-      >
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: the treeitem handles keys; this only mirrors click. */}
-        {/* biome-ignore lint/a11y/useKeyWithClickEvents: keyboard handling lives on the tree. */}
-        <div
-          className={cn(
-            'flex flex-col gap-1 rounded px-2 py-1',
-            selected && 'bg-muted outline outline-2 outline-accent',
-          )}
-          onClick={() => {
-            if (hasChildren) toggle(node.key, !open);
-            focus(node.key);
-            onSelect?.(node.key);
-          }}
-        >
-          <span className="flex flex-wrap items-baseline gap-2">
-            {hasChildren && <span aria-hidden>{open ? '▾' : '▸'}</span>}
-            <span className="font-mono font-semibold">{node.id}</span>
-            {node.title && <span>{node.title}</span>}
-            <span className="text-xs text-fg-muted">
-              {node.kind} · {node.occurs}
-              {node.usage ? ` · ${node.usage}` : ''}
-            </span>
-          </span>
-          <Docs node={node} />
-          <FieldList fields={node.fields} />
-        </div>
-        {hasChildren && open && (
-          // biome-ignore lint/a11y/useSemanticElements: the WAI-ARIA tree pattern nests a group.
-          <ul role="group" className="ml-4 flex flex-col gap-1">
-            {node.children.map((c) => renderNode(c, level + 1))}
-          </ul>
+        onClick={() => {
+          if (hasChildren) toggle(node.key, !open);
+          focus(node.key);
+          select(node.key);
+        }}
+        style={{ marginInlineStart: `${(level - 1) * 1}rem` }}
+        className={cn(
+          'flex cursor-pointer flex-wrap items-baseline gap-2 rounded px-2 py-1',
+          focusRing,
+          selected && 'bg-muted outline outline-2 outline-accent',
         )}
+      >
+        {hasChildren && <span aria-hidden>{open ? '▾' : '▸'}</span>}
+        <span className="font-mono font-semibold">{node.id}</span>
+        {node.title && <span>{node.title}</span>}
+        <span className="text-xs text-fg-muted">
+          {node.kind} · {node.occurs}
+          {node.usage ? ` · ${node.usage}` : ''}
+        </span>
       </li>
     );
   };
+
+  const details = picked ? tree.index.get(picked) : undefined;
 
   return (
     <div className="flex flex-col gap-2">
@@ -234,8 +245,26 @@ export function GrammarTree({ tree, selectedKey = null, onSelect }: GrammarTreeP
         onKeyDown={onKeyDown}
         className="flex flex-col gap-1"
       >
-        {tree.nodes.map((n) => renderNode(n, 1))}
+        {visible.map(renderItem)}
       </ul>
+      {details ? (
+        <section
+          id={detailsId}
+          aria-labelledby={`${detailsId}-h`}
+          className="flex flex-col gap-1 rounded border border-border p-2"
+        >
+          <h3 id={`${detailsId}-h`} className="font-semibold">
+            Details of <span className="font-mono">{details.id}</span>
+            {details.title ? ` ${details.title}` : ''}
+          </h3>
+          <Docs node={details} />
+          <FieldList fields={details.fields} />
+        </section>
+      ) : (
+        <p id={detailsId} className="text-sm text-fg-muted">
+          Select an item to see its documentation and fields.
+        </p>
+      )}
     </div>
   );
 }

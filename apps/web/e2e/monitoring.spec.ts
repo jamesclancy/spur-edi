@@ -1,6 +1,5 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { signIn } from './helpers.ts';
+import { axeBlocking, signIn } from './helpers.ts';
 
 // The mock API's fixtures are dated 2026-12-21, so every URL carries an explicit window.
 const WINDOW = 'from=2026-12-21T00%3A00%3A00Z&to=2026-12-21T23%3A59%3A59Z';
@@ -186,22 +185,11 @@ for (const scheme of ['light', 'dark'] as const) {
       if (path.includes('/errors')) {
         await page.getByRole('cell', { name: 'ACK_REJECTED', exact: true }).waitFor();
       }
-      const result = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-        .analyze();
-      const blocking = result.violations.filter(
-        (v) => v.impact === 'serious' || v.impact === 'critical',
-      );
-      expect(blocking.map((v) => `${path}: ${v.id} ${v.help}`)).toEqual([]);
+      await axeBlocking(page, path);
     }
     await page.keyboard.press('Control+k');
     await page.getByRole('combobox').fill('GLOBEX');
     await page.getByRole('option').first().waitFor();
-    const palette = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
-    expect(
-      palette.violations
-        .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-        .map((v) => v.id),
-    ).toEqual([]);
+    await axeBlocking(page, 'palette', '[role="dialog"]');
   });
 }

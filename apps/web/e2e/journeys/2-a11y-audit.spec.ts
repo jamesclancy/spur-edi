@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
-import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
+import { AXE_TAGS, axeAnalyze, isBlocking } from '../helpers.ts';
 
 // Gate G5 accessibility audit (WP-512 AC8, REQ-WEB-007): an axe pass over every section 14 screen
 // in the light and dark themes on the local stack, written to one report,
@@ -9,7 +9,6 @@ import { expect, type Page, test } from '@playwright/test';
 // item their list links to, so the audit needs no fixed ids. Run after the journeys, which leave a
 // sent file and its trace behind.
 
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'];
 const REPORT = new URL('../a11y-report.json', import.meta.url);
 const ADMIN_SUB = '00000000-0000-4000-8000-00000000a001';
 
@@ -119,7 +118,7 @@ test('REQ-WEB-007 AC8 @e2e-stack every section 14 screen passes axe in both them
       expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(
         theme === 'dark',
       );
-      const result = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+      const result = await axeAnalyze(page);
       entries.push({
         screen: s.screen,
         path,
@@ -142,7 +141,7 @@ test('REQ-WEB-007 AC8 @e2e-stack every section 14 screen passes axe in both them
     workPackage: 'WP-512',
     generatedAt: new Date().toISOString(),
     target: 'pnpm dev (local stack, real API)',
-    axeTags: TAGS,
+    axeTags: AXE_TAGS,
     themes: ['light', 'dark'],
     screens: SCREENS.map((s) => s.screen),
     summary: {
@@ -156,9 +155,7 @@ test('REQ-WEB-007 AC8 @e2e-stack every section 14 screen passes axe in both them
   };
   await writeFile(REPORT, `${JSON.stringify(report, null, 2)}\n`);
   const blocking = entries.flatMap((e) =>
-    e.violations
-      .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-      .map((v) => `${e.screen} (${e.theme}): ${v.id} ${v.help}`),
+    e.violations.filter(isBlocking).map((v) => `${e.screen} (${e.theme}): ${v.id} ${v.help}`),
   );
   expect(blocking).toEqual([]);
 });

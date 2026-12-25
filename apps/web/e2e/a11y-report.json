@@ -1,11 +1,12 @@
 {
   "gate": "G5",
   "workPackage": "WP-512",
-  "generatedAt": "2026-12-24T15:05:14.634Z",
+  "generatedAt": "2026-12-25T20:37:35.238Z",
   "target": "pnpm dev (local stack, real API)",
   "axeTags": [
     "wcag2a",
     "wcag2aa",
+    "wcag21a",
     "wcag21aa",
     "wcag22aa"
   ],
@@ -81,7 +82,7 @@
     },
     {
       "screen": "Trace",
-      "path": "/t/acme/trace/36cca422-130f-59e3-bba1-636b5faa8229",
+      "path": "/t/acme/trace/09118b4a-aa9e-5a90-8688-151ff12082f0",
       "theme": "light",
       "violations": []
     },
@@ -237,7 +238,7 @@
     },
     {
       "screen": "Trace",
-      "path": "/t/acme/trace/36cca422-130f-59e3-bba1-636b5faa8229",
+      "path": "/t/acme/trace/09118b4a-aa9e-5a90-8688-151ff12082f0",
       "theme": "dark",
       "violations": []
     },

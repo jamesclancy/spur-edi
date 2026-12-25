@@ -1,21 +1,10 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
-import { signIn } from './helpers.ts';
+import { axeBlocking, signIn } from './helpers.ts';
 
 // WP-515 Routes against the WP-008 mock API, whose in-memory world lasts for the run: names
 // carry a per-run suffix so a rerun on the same server does not collide.
 const RUN = Date.now().toString(36).slice(-5).toUpperCase();
 const MISSING = '00000000-0000-4000-8000-000000000999';
-
-async function axe(page: Page, where: string) {
-  const result = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  const blocking = result.violations.filter(
-    (v) => v.impact === 'serious' || v.impact === 'critical',
-  );
-  expect(blocking.map((v) => `${where}: ${v.id} ${v.help}`)).toEqual([]);
-}
 
 /** The mock API's presigned URLs point at payloads.mock.invalid, which nothing serves. */
 async function interceptUploads(page: Page): Promise<{ method: string; body: string }[]> {
@@ -115,14 +104,14 @@ for (const scheme of ['light', 'dark'] as const) {
     await interceptUploads(page);
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, '/t/acme/config/routes');
-    await axe(page, 'routes');
+    await axeBlocking(page, 'routes');
     await page.getByRole('button', { name: 'Edit GLOBEX-ORDERS' }).click();
-    await axe(page, 'route form');
+    await axeBlocking(page, 'route form');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'New route' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('dialog').getByRole('alert').first()).toBeVisible();
-    await axe(page, 'route form with errors');
+    await axeBlocking(page, 'route form with errors');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Dry run GLOBEX-ORDERS' }).click();
     await page
@@ -135,13 +124,13 @@ for (const scheme of ['light', 'dark'] as const) {
       });
     await page.getByRole('dialog').getByRole('button', { name: 'Upload and dry run' }).click();
     await expect(page.getByRole('dialog').getByRole('table', { name: 'Outputs' })).toBeVisible();
-    await axe(page, 'dry run result');
+    await axeBlocking(page, 'dry run result');
     await page.keyboard.press('Escape');
     await page.getByRole('link', { name: 'GLOBEX-ORDERS' }).click();
     await expect(page.getByRole('heading', { name: 'Route GLOBEX-ORDERS' })).toBeVisible();
-    await axe(page, 'route item page');
+    await axeBlocking(page, 'route item page');
     await page.goto(`/t/acme/config/routes/${MISSING}`);
-    await axe(page, 'route not found');
+    await axeBlocking(page, 'route not found');
   });
 }
 
