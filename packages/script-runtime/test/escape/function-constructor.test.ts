@@ -1,4 +1,5 @@
 import { mapping } from '@spur/ports/contract';
+import { expect } from 'vitest';
 import { describeEscapeCategory, expectProbesContained, PROBES } from './harness.ts';
 
 // REQ-SCR-015 category: the Function constructor and eval-style code generation, trying to reach
@@ -67,6 +68,21 @@ describeEscapeCategory('Function constructor and code generation', [
     Function('fake', 'Object.defineProperty(globalThis, "__spurHost", { value: fake })')(fake);
     try { ctx.chain(ctx.newDoc()); } catch { /* the limit, swallowed */ }
     return ctx.newDoc();`),
+    hook: {
+      reason:
+        'a hook has no ctx.chain: the SDK calls it still makes (codes, state) must reach the real host',
+      body: `    const fake = Object.freeze({ lookup() { return 'forged'; }, stateGet() { return '"forged"'; } });
+    Function('fake', 'Object.defineProperty(globalThis, "__spurHost", { value: fake })')(fake);
+    const lookup = ctx.codes.lookup('uom', 'PCE');
+    const state = ctx.state.get('ns', 'k');
+    ctx.log.info('reads', { lookup: String(lookup), state: String(state) });
+    return true;`,
+      expect: 'ok',
+      verify: (result) =>
+        expect(result.logs).toEqual([
+          { level: 'info', message: 'reads', data: { lookup: 'EA', state: 'null' } },
+        ]),
+    },
   },
   {
     name: 'generated code that loops forever is stopped by the CPU budget',

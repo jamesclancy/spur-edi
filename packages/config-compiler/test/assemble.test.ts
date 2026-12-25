@@ -6,6 +6,7 @@ import {
   assembleConfig,
   type ConfigRows,
   dropDanglingReferences,
+  hookMappingCodes,
   parseTestIndicator,
   resolveRuleVersions,
 } from '../src/assemble.ts';
@@ -557,5 +558,182 @@ describe('WP-012 test indicator (SPEC-Q-027)', () => {
 
   it('WP-012 any other value fails with CONFIG_INVALID', () => {
     expect(spurError(() => parseTestIndicator('maybe', 'l')).code).toBe('CONFIG_INVALID');
+  });
+});
+
+describe('WP-318 hook references in the snapshot (SPEC-Q-385, SPEC-Q-386)', () => {
+  /** A mapping `code` with versions 1..n published, ids from `base`. */
+  const hookMapping = (base: number, code: string, versions: number[]) => ({
+    mapping: {
+      ...rows().mappings[0],
+      id: id(base),
+      code,
+      currentVersionId: null,
+    } as ConfigRows['mappings'][number],
+    versions: versions.map((v): ConfigRows['publishedVersions'][number] => ({
+      ...(rows().publishedVersions[0] as ConfigRows['publishedVersions'][number]),
+      id: id(base + v),
+      mappingId: id(base),
+      version: v,
+      compiledJs: `hook ${code} ${v}`,
+    })),
+  });
+
+  /** Rows whose outbound channel, route and profile name hooks H1, H2 and H3, and ORD. */
+  function withHooks(): ConfigRows {
+    const r = rows();
+    const hooks = [
+      hookMapping(0x100, 'H1', [1, 2]),
+      hookMapping(0x110, 'H2', [1]),
+      hookMapping(0x120, 'H3', [1, 2, 3]),
+    ];
+    r.mappings.push(...hooks.map((h) => h.mapping));
+    r.publishedVersions.push(...hooks.flatMap((h) => h.versions));
+    r.channels = r.channels.map((c) =>
+      c.direction === 'out' ? { ...c, settings: { filenameHook: { mapping: 'H1' } } } : c,
+    );
+    r.routes = r.routes.map((route) => ({
+      ...route,
+      settings: {
+        outboundLegFilters: [
+          { seq: 2, hook: { mapping: 'H2' } },
+          // ORD is pinned by rule 61 at version 1 and resolved to 3 by rule 60.
+          { seq: 1, hook: { mapping: 'ORD' } },
+        ],
+      },
+    }));
+    r.envelopeProfiles = r.envelopeProfiles.map((e) =>
+      e.editype === 'x12'
+        ? { ...e, settings: { editype: 'x12', overrideHook: { mapping: 'H3' } } }
+        : e,
+    );
+    return r;
+  }
+
+  const bundles = (c: CompiledConfig) => c.mappingBundles.map((b) => `${b.code}@${b.version}`);
+
+  it('REQ-ARC-006 REQ-SCR-010 Q-385 AC7 the snapshot holds the latest published version of each hook', () => {
+    const c = assembleConfig(T, withHooks(), clock());
+    expect(bundles(c)).toEqual(['H1@2', 'H2@1', 'H3@3', 'ORD@1', 'ORD@3']);
+    expect(c.mappingBundles.find((b) => b.code === 'H3')).toMatchObject({
+      mappingId: id(0x120),
+      mappingVersionId: id(0x123),
+      compiledJs: 'hook H3 3',
+    });
+    expect(c.channels.find((ch) => ch.code === 'HTTP-OUT')?.settings).toEqual({
+      filenameHook: { mapping: 'H1' },
+    });
+  });
+
+  it('REQ-SCR-010 Q-385 AC7 a hook mapping pinned at an older version by a rule appears once per version', () => {
+    const r = withHooks();
+    r.channels = r.channels.map((c) =>
+      c.direction === 'out' ? { ...c, settings: { filenameHook: { mapping: 'ORD' } } } : c,
+    );
+    // ORD@3 is named by rule 60, a leg filter and the channel; ORD@1 by rule 61.
+    expect(bundles(assembleConfig(T, r, clock()))).toEqual(['H2@1', 'H3@3', 'ORD@1', 'ORD@3']);
+  });
+
+  it('REQ-ARC-006 Q-385 AC8 a hook naming an unknown code is CONFIG_INVALID naming entity, setting and code', () => {
+    const r = withHooks();
+    r.mappings = r.mappings.filter((m) => m.code !== 'H1');
+    const error = spurError(() => assembleConfig(T, r, clock()));
+    expect(error.code).toBe('CONFIG_INVALID');
+    expect(error.message).toBe(
+      'Channel HTTP-OUT setting filenameHook names mapping H1, which does not exist',
+    );
+    expect(error.details).toEqual({
+      entity: 'channel',
+      id: id(81),
+      code: 'HTTP-OUT',
+      setting: 'filenameHook',
+      mapping: 'H1',
+    });
+  });
+
+  it('REQ-ARC-006 Q-385 AC8 a hook naming a mapping with only a draft is CONFIG_INVALID', () => {
+    const r = withHooks();
+    r.publishedVersions = r.publishedVersions.filter((v) => v.mappingId !== id(0x120));
+    const error = spurError(() => assembleConfig(T, r, clock()));
+    expect(error.code).toBe('CONFIG_INVALID');
+    expect(error.message).toBe(
+      `Envelope profile ${id(30)} setting overrideHook names mapping H3, which has no published version`,
+    );
+    expect(error.details).toMatchObject({ entity: 'envelopeProfile', id: id(30), mapping: 'H3' });
+
+    const leg = withHooks();
+    leg.publishedVersions = leg.publishedVersions.filter((v) => v.mappingId !== id(0x110));
+    expect(spurError(() => assembleConfig(T, leg, clock())).details).toEqual({
+      entity: 'route',
+      id: id(90),
+      code: 'ORDERS',
+      setting: 'outboundLegFilters[seq=2].hook',
+      mapping: 'H2',
+    });
+  });
+
+  it('REQ-ARC-006 Q-386 AC8 a leg filter seq the route lacks is CONFIG_INVALID naming route and seq', () => {
+    const r = withHooks();
+    r.routes = r.routes.map((route) => ({
+      ...route,
+      settings: { outboundLegFilters: [{ seq: 7, hook: { mapping: 'H2' } }] },
+    }));
+    const error = spurError(() => assembleConfig(T, r, clock()));
+    expect(error.code).toBe('CONFIG_INVALID');
+    expect(error.message).toBe(
+      'Route ORDERS setting outboundLegFilters names outbound leg 7, which the route does not have',
+    );
+    expect(error.details).toEqual({
+      entity: 'route',
+      id: id(90),
+      code: 'ORDERS',
+      setting: 'outboundLegFilters',
+      seq: 7,
+    });
+  });
+
+  it('REQ-ARC-006 Q-386 AC8 a leg dropped for an inactive channel still counts as a leg of the route', () => {
+    const r = withHooks();
+    // Leg seq 2 goes to channel 81; with the channel inactive (not read), the leg is dropped.
+    r.channels = r.channels.filter((c) => c.id !== id(81));
+    r.inbound = [];
+    const c = assembleConfig(T, r, clock());
+    expect(c.routes[0]?.outbound).toEqual([]);
+    expect(bundles(c)).toContain('H2@1');
+    // The inactive channel's own hook is not checked: H1 is not in the snapshot.
+    expect(bundles(c)).not.toContain('H1@2');
+  });
+
+  it('REQ-ARC-006 CR-030 AC8 a hook on an inbound channel is not collected', () => {
+    const r = rows();
+    r.channels = r.channels.map((c) =>
+      c.direction === 'in' ? { ...c, settings: { filenameHook: { mapping: 'MISSING' } } } : c,
+    );
+    expect(() => assembleConfig(T, r, clock())).not.toThrow();
+  });
+
+  it('REQ-ARC-006 Q-385 a malformed stored reference is CONFIG_INVALID', () => {
+    const r = withHooks();
+    r.channels = r.channels.map((c) =>
+      c.direction === 'out' ? { ...c, settings: { filenameHook: { mapping: '' } } } : c,
+    );
+    const error = spurError(() => assembleConfig(T, r, clock()));
+    expect(error.code).toBe('CONFIG_INVALID');
+    expect(error.message).toBe(
+      'Channel HTTP-OUT setting filenameHook is not a valid hook reference',
+    );
+  });
+
+  it('REQ-ARC-006 WP-012 AC9 the same configuration with hooks gives the same checksum', () => {
+    const a = assembleConfig(T, withHooks(), clock());
+    const b = assembleConfig(T, reversed(withHooks()), clock());
+    expect(canonicalJson(b)).toBe(canonicalJson(a));
+    expect(b.checksum).toBe(a.checksum);
+    expect(a.checksum).not.toBe(assembleConfig(T, rows(), clock()).checksum);
+  });
+
+  it('Q-385 hookMappingCodes lists the codes outbound channels, routes and profiles name', () => {
+    expect(hookMappingCodes(withHooks())).toEqual(['H1', 'H2', 'H3', 'ORD']);
+    expect(hookMappingCodes(rows())).toEqual([]);
   });
 });
