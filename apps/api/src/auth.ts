@@ -44,6 +44,8 @@ export interface AuthDeps {
   profiles: Pick<MembersRepository, 'refreshProfile'>;
   /** Failure reasons only, never an email or a userinfo body (REQ-CON-008). */
   logger?: Logger;
+  /** Bound on the in-process refresh map; default 10,000 (tests lower it). */
+  maxTrackedSubjects?: number;
 }
 
 /** A stored profile older than this is refreshed from userinfo (CR-039 open point 3). */
@@ -51,7 +53,7 @@ export const PROFILE_REFRESH_MS = 24 * 60 * 60 * 1000;
 /** After a userinfo failure the next request of that subject tries again after this. */
 export const PROFILE_RETRY_MS = 60 * 1000;
 /** Bound on the in-process refresh map (CR-039 option A); the oldest entry goes first. */
-const MAX_TRACKED_SUBJECTS = 10_000;
+export const MAX_TRACKED_SUBJECTS = 10_000;
 
 interface Profile {
   email: string;
@@ -150,12 +152,13 @@ export function createAuthenticator({
   userinfo,
   profiles,
   logger,
+  maxTrackedSubjects = MAX_TRACKED_SUBJECTS,
 }: AuthDeps): Authenticator {
   /** When each subject's profile is next due for a refresh, in epoch ms (CR-039 option A). */
   const nextRefresh = new Map<string, number>();
   const remember = (subject: string, at: number) => {
     nextRefresh.delete(subject);
-    if (nextRefresh.size >= MAX_TRACKED_SUBJECTS) {
+    if (nextRefresh.size >= maxTrackedSubjects) {
       const oldest = nextRefresh.keys().next().value;
       if (oldest !== undefined) nextRefresh.delete(oldest);
     }

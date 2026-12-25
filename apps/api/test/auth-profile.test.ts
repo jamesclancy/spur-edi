@@ -2,6 +2,7 @@ import { SpurError } from '@spur/domain';
 import { describe, expect, it } from 'vitest';
 import {
   createAuthenticator,
+  MAX_TRACKED_SUBJECTS,
   PROFILE_REFRESH_MS,
   PROFILE_RETRY_MS,
   profileOf,
@@ -11,13 +12,21 @@ import { captureLogger, FakeRepo, FakeUserinfo, NOW, sign, U, verifier } from '.
 // CR-039 option A, REQ-SEC-013: the email comes from userinfo only, and only when verified. A
 // fake userinfo and a fake clock drive the in-process refresh (CR-039 open point 3).
 
-function setup() {
+function setup(maxTrackedSubjects?: number) {
   const repo = new FakeRepo();
   const userinfo = new FakeUserinfo();
   const logger = captureLogger();
   let now = NOW.getTime();
   const clock = { now: () => new Date(now) };
-  const auth = createAuthenticator({ verifier, repo, clock, userinfo, profiles: repo, logger });
+  const auth = createAuthenticator({
+    verifier,
+    repo,
+    clock,
+    userinfo,
+    profiles: repo,
+    logger,
+    ...(maxTrackedSubjects === undefined ? {} : { maxTrackedSubjects }),
+  });
   const signIn = async (claims: Record<string, unknown> = {}) => {
     const session = await auth.authenticate(
       new Headers({ authorization: `Bearer ${await sign(claims)}` }),
@@ -165,5 +174,18 @@ describe('CR-039 REQ-SEC-013 profile refresh at sign-in', () => {
     const text = JSON.stringify(logger.lines);
     expect(text).not.toMatch(/@/);
     expect(text).not.toContain('Leak');
+  });
+
+  it('CR-039 option A the refresh map is bounded and evicts the subject seen longest ago', async () => {
+    expect(MAX_TRACKED_SUBJECTS).toBe(10_000);
+    const { userinfo, signIn } = setup(2);
+    await signIn({ sub: 'sub-1' });
+    await signIn({ sub: 'sub-2' });
+    await signIn({ sub: 'sub-1' }); // still tracked: no call
+    expect(userinfo.calls.map((c) => c.subject)).toEqual(['sub-1', 'sub-2']);
+    await signIn({ sub: 'sub-3' }); // evicts sub-1, the oldest entry
+    await signIn({ sub: 'sub-2' }); // still tracked: no call
+    await signIn({ sub: 'sub-1' }); // evicted: refreshed again
+    expect(userinfo.calls.map((c) => c.subject)).toEqual(['sub-1', 'sub-2', 'sub-3', 'sub-1']);
   });
 });
