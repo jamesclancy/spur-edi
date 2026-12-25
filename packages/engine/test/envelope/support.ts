@@ -6,10 +6,14 @@ import type {
   Artifact,
   CompiledConfig,
   CompiledEnvelopeProfile,
+  CompiledMappingBundle,
   CompiledOutboundLeg,
   Job,
   ScriptOutputDocument,
+  ScriptRuntime,
+  ScriptSession,
 } from '@spur/ports';
+import { createQuickJsRuntime } from '@spur/script-runtime';
 import {
   createEnvelopeStep,
   createProcessStage,
@@ -216,4 +220,69 @@ export async function deliverJobs(world: World): Promise<Job[]> {
   };
   while ((await world.adapters.queue.pump({ ...handlers, deliver })) > 0);
   return jobs;
+}
+
+/** An envelope override hook module whose `fields(doc, ctx)` has this body (CR-030). */
+export const overrideSource = (
+  body: string,
+): string => `import { defineHook } from '@spur/mapping-sdk';
+export default defineHook({
+  kind: 'envelopeOverride',
+  fields(doc, ctx) {
+${body}
+  },
+});
+`;
+
+/** Compiles an override hook into the snapshot bundle of mapping `code` (WP-321). */
+export const overrideBundle = (code: string, body: string): Promise<CompiledMappingBundle> =>
+  bundle(overrideSource(body), { id: code });
+
+/**
+ * The world with its stubbed mapping runtime kept for mappings and a real QuickJS runtime for hook
+ * bundles, so that a hook's source runs as it would in production.
+ */
+export function withHookRuntime(world: World): World & { hookRuns: () => number } {
+  const real = createQuickJsRuntime();
+  const stub = world.adapters.scripts;
+  let runs = 0;
+  const scripts: ScriptRuntime = {
+    async open(limits) {
+      const mappings = await stub.open(limits);
+      let hooks: Promise<ScriptSession> | undefined;
+      return {
+        async run(script, input, host) {
+          if (script.kind !== 'hook') return mappings.run(script, input, host);
+          runs += 1;
+          hooks ??= real.open(limits);
+          return (await hooks).run(script, input, host);
+        },
+        async close() {
+          await mappings.close();
+          if (hooks !== undefined) await (await hooks).close();
+        },
+      };
+    },
+  };
+  const adapters = { ...world.adapters, scripts };
+  return { ...world, adapters, deps: { ...world.deps, adapters }, hookRuns: () => runs };
+}
+
+/**
+ * A world whose mapping writes `outputs` and whose snapshot has these hooks and settings; code lists
+ * are added to those of the world.
+ */
+export async function hookWorld(
+  outputs: ScriptOutputDocument[],
+  hooks: CompiledMappingBundle[],
+  over: Partial<CompiledConfig> & { legs?: CompiledOutboundLeg[] } = {},
+): Promise<World & { hookRuns: () => number }> {
+  const { codeLists = [], ...rest } = over;
+  const world = await outboundWorld(outputs, rest);
+  const config = await world.adapters.configSnapshots.current(TENANT);
+  await publish(world, {
+    mappingBundles: [...config.mappingBundles, ...hooks],
+    codeLists: [...config.codeLists, ...codeLists],
+  });
+  return withHookRuntime(world);
 }
