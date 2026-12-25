@@ -117,7 +117,7 @@ const sent = (remoteName: string) => ({
 
 /** Every line the report shows, text and JSON, for the AC6 checks. */
 function printed(results: Awaited<ReturnType<typeof runScenario>>[]): string {
-  const report = buildReport(results);
+  const report = buildReport(results, 'local');
   return formatReport(report) + JSON.stringify(report);
 }
 

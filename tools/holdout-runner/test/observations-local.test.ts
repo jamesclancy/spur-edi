@@ -13,7 +13,7 @@ import {
   createLocalTarget,
   type LocalTargetOptions,
   monthsBetween,
-  type WorkerArtifact,
+  type TenantWorker,
 } from '../src/local/target.ts';
 import type { TwinChannel } from '../src/local/twins/driver.ts';
 import { createFtpDriver } from '../src/local/twins/ftp.ts';
@@ -317,11 +317,7 @@ async function fakeApi(remote: MemoryRemote, worker: Partial<WorkerLike> = {}) {
   return { root, options };
 }
 
-interface WorkerLike {
-  artifacts(read?: { events?: boolean }): Promise<WorkerArtifact[]>;
-  runs(): Promise<{ trigger: string; status: string; route?: string }[]>;
-  channelHealth(ids: readonly string[]): Promise<Record<string, unknown>>;
-}
+type WorkerLike = Omit<TenantWorker, 'stop'>;
 
 describe('observations on the local target session (WP-314h)', () => {
   it('REQ-CH-005 REQ-CH-011 AC4 a channel only observed is held but never logged in to, so a wrong secret starts; its health and runs are read through the worker', async () => {
