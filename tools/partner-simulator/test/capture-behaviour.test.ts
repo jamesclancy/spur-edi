@@ -188,7 +188,11 @@ describe('capture area behaviours (WP-408c)', () => {
 
     async function send(s: { url: string }, path: string, extra: Record<string, unknown> = {}) {
       const clock = new TestClock('2026-12-24T10:00:00.000Z');
-      const adapter = createHttpOutAdapter({ clock, sleep: async () => {} });
+      const adapter = createHttpOutAdapter({
+        clock,
+        sleep: async () => {},
+        destinations: { enforce: false, allowedNetworks: [] },
+      });
       const settings = httpOutSettingsSchema.parse({ url: `${s.url}${path}`, ...extra });
       const channel: CompiledChannel = {
         id: '0190a8f0-0000-7000-8000-0000000000e1',

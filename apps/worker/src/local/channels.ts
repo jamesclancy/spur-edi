@@ -72,6 +72,8 @@ export function buildLocalChannelRegistry(
   registerFtpChannels(registry);
   registerHttpChannels(registry, {
     clock,
+    // WP-531: the destination policy from configuration; off under local and memory.
+    destinations: { enforce: false, allowedNetworks: [] },
     ...(options.sink === undefined ? {} : { sink: options.sink }),
     ...(adapters === undefined ? {} : { config: adapters.configSnapshots }),
   });

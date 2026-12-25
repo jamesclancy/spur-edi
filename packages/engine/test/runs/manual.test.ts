@@ -195,7 +195,10 @@ describe('WP-309d runRoute', () => {
 
   it('SPEC-Q-300 WP-309d AC4 a route fed only by push channels is CONFIG_INVALID and writes no run', async () => {
     const world = await scheduledWorld();
-    registerHttpChannels(world.deps.channels, { clock: world.adapters.clock });
+    registerHttpChannels(world.deps.channels, {
+      clock: world.adapters.clock,
+      destinations: { enforce: false, allowedNetworks: [] },
+    });
     await feedRoute(world, [
       { ...world.channel, id: PUSHED, code: 'in-c5', type: 'http-in', settings: {} },
     ]);
@@ -505,7 +508,10 @@ describe('WP-309e runRoute with the process registry', () => {
     const createRun = vi.spyOn(world.adapters.tracking, 'createRun');
     // The route's `localdir` channel, under a registry that registers only `http-in`.
     const registry = createChannelRegistry(createChannelSettingsRegistry());
-    registerHttpChannels(registry, { clock: world.adapters.clock });
+    registerHttpChannels(registry, {
+      clock: world.adapters.clock,
+      destinations: { enforce: false, allowedNetworks: [] },
+    });
     await expect(runsWith(world, registry).runRoute(TENANT, ROUTE, ACTOR)).rejects.toMatchObject({
       code: 'CONFIG_INVALID',
       details: { mode: 'poll' },

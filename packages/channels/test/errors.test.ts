@@ -37,6 +37,11 @@ describe('toChannelError', () => {
     ['broken pipe', errno('EPIPE'), 'CHANNEL_UNREACHABLE'],
     ['reset class', new ChannelFailure('reset'), 'CHANNEL_UNREACHABLE'],
     [
+      'refused destination (CR-038 REQ-SEC-012)',
+      new ChannelFailure('destination', 'host.example pa55'),
+      'CHANNEL_UNREACHABLE',
+    ],
+    [
       'remote refused the file',
       new ChannelFailure('rejected', '553 not allowed'),
       'CHANNEL_REJECTED',

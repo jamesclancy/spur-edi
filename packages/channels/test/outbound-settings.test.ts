@@ -20,7 +20,10 @@ const unused = (): never => {
 /** Every channel type packages/channels provides, for settings checks only. */
 function allChannels(): ChannelRegistry {
   const registry = createChannelRegistry(createChannelSettingsRegistry());
-  registerHttpChannels(registry, { clock: { now: () => new Date(0) } });
+  registerHttpChannels(registry, {
+    clock: { now: () => new Date(0) },
+    destinations: { enforce: false, allowedNetworks: [] },
+  });
   registerLocaldirChannel(registry);
   registerS3Channel(registry, { clientFactory: unused });
   registerSftpChannel(registry);

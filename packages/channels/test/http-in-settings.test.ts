@@ -12,7 +12,10 @@ import { createChannelRegistry } from '../src/registry.ts';
 function registries() {
   const settings = createChannelSettingsRegistry();
   const registry = createChannelRegistry(settings);
-  registerHttpChannels(registry, { clock: new TestClock() });
+  registerHttpChannels(registry, {
+    clock: new TestClock(),
+    destinations: { enforce: false, allowedNetworks: [] },
+  });
   return { settings, registry };
 }
 

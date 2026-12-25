@@ -412,7 +412,10 @@ describe('outbound sends without a rename: abort (WP-410)', () => {
       server.close();
     });
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
-    const adapter = createHttpOutAdapter({ clock });
+    const adapter = createHttpOutAdapter({
+      clock,
+      destinations: { enforce: false, allowedNetworks: [] },
+    });
     const settings = { url, auth: { kind: 'none' } };
     const receipt = await send(adapter, settings, {}, outgoing(), controller.signal);
     expect(receipt.remoteName).toBe(NAME);
@@ -430,7 +433,13 @@ describe('outbound sends without a rename: abort (WP-410)', () => {
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
     const settings = { url, auth: { kind: 'none' }, maxRetries: 1, retryDelaySeconds: 30 };
     const { code, took } = await abortAfter(200, (signal) =>
-      send(createHttpOutAdapter({ clock }), settings, {}, outgoing(), signal),
+      send(
+        createHttpOutAdapter({ clock, destinations: { enforce: false, allowedNetworks: [] } }),
+        settings,
+        {},
+        outgoing(),
+        signal,
+      ),
     );
     expect(code).toBe('CHANNEL_UNREACHABLE');
     expect(took).toBeLessThan(1_000);

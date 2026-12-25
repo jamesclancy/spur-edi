@@ -29,6 +29,8 @@ const ARTIFACT = '0190a8f0-0000-7000-8000-0000000000a9';
 const PAYLOAD = 'ISA*00*SECRETPAYLOAD~GS*IN~';
 const PASSWORD = 'basic-password-value-789';
 const BEARER = 'static-bearer-token-value-000';
+/** The policy is off: these tests run against loopback twins (CR-038 "Compatibility"). */
+const DESTINATIONS_OFF = { enforce: false, allowedNetworks: [] } as const;
 
 const outChannel = (settings: Record<string, unknown>): CompiledChannel => ({
   id: OUT_CH,
@@ -87,6 +89,7 @@ async function setup() {
   const sleeps: number[] = [];
   const adapter = createHttpOutAdapter({
     clock,
+    destinations: DESTINATIONS_OFF,
     sink,
     config: snapshots,
     sleep: async (ms) => {
@@ -307,7 +310,7 @@ describe('http-out adapter', () => {
   });
 
   it('REQ-CH-009 storeResponse without a sink or with an outbound response channel is CONFIG_INVALID', async () => {
-    const bare = createHttpOutAdapter({ clock: h.clock });
+    const bare = createHttpOutAdapter({ clock: h.clock, destinations: DESTINATIONS_OFF });
     const s = h.settings({ storeResponse: true, responseChannelId: IN_CH });
     const ctx = {
       tenantId: TENANT,
@@ -364,7 +367,7 @@ describe('http-out settings', () => {
     expect(httpOutSettingsSchema.safeParse({ ...base, storeResponse: true }).success).toBe(false);
     expect(httpOutSettingsSchema.safeParse({ ...base, testProbe: 'token' }).success).toBe(false);
     const registry = createChannelRegistry(createChannelSettingsRegistry());
-    registerHttpChannels(registry, { clock: new TestClock() });
+    registerHttpChannels(registry, { clock: new TestClock(), destinations: DESTINATIONS_OFF });
     expect(() =>
       registry.parseSettings('http-out', 'out', { ...base, headers: { 'X-Api-Key': 'k' } }),
     ).toThrow();
@@ -381,7 +384,7 @@ describe('http-out settings', () => {
 
   it('REQ-CH-005 http-in test connection checks the secret for its auth kind', async () => {
     const registry = createChannelRegistry(createChannelSettingsRegistry());
-    registerHttpChannels(registry, { clock: new TestClock() });
+    registerHttpChannels(registry, { clock: new TestClock(), destinations: DESTINATIONS_OFF });
     const deps = (values: Record<string, string>) => ({
       registry,
       secrets: createStaticSecretStore({ 'channel/http-out': values }),
@@ -402,7 +405,7 @@ describeOutboundChannel('http-out', async () => {
   twin.expectAuth = `Bearer ${BEARER}`;
   const clock = new TestClock('2026-12-21T10:00:00.000Z');
   return {
-    adapter: createHttpOutAdapter({ clock, sleep: async () => {} }),
+    adapter: createHttpOutAdapter({ clock, sleep: async () => {}, destinations: DESTINATIONS_OFF }),
     settings: { url: `${twin.url}/partner`, auth: { kind: 'bearer' } },
     secrets: { token: BEARER },
     wrongSecrets: { token: 'wrong' },
