@@ -1,6 +1,11 @@
 import { SpurError } from '@spur/domain';
 import { describe, expect, it } from 'vitest';
-import { createDbClient, parseDbConnectionConfig, toPoolConfig } from '../src/client.ts';
+import {
+  connectionConfigFor,
+  createDbClient,
+  parseDbConnectionConfig,
+  toPoolConfig,
+} from '../src/client.ts';
 
 describe('createDbClient (WP-005)', () => {
   it('REQ-CON-003 a connection config is validated with Zod at the boundary', () => {
@@ -48,4 +53,63 @@ describe('createDbClient (WP-005)', () => {
     await client.close();
     expect(() => createDbClient({})).toThrow(SpurError);
   });
+});
+
+describe('connectionConfigFor (WP-533)', () => {
+  const URL_OK = 'postgres://spur_app:s3cret-pw@db.internal:5432/spur';
+
+  it('R-08 REQ-SEC-004 under aws the connection verifies the server certificate', () => {
+    expect(connectionConfigFor('aws', URL_OK)).toEqual({ connectionString: URL_OK, ssl: true });
+    expect(toPoolConfig(connectionConfigFor('aws', URL_OK)).ssl).toEqual({
+      rejectUnauthorized: true,
+    });
+    for (const strict of ['sslmode=require', 'sslmode=verify-full', 'ssl=true']) {
+      const url = `${URL_OK}?${strict}`;
+      expect(connectionConfigFor('aws', url)).toEqual({ connectionString: url, ssl: true });
+    }
+  });
+
+  it.each([
+    'sslmode=disable',
+    'sslmode=allow',
+    'sslmode=prefer',
+    'ssl=false',
+    'SSLMODE=Disable',
+    'application_name=x&sslmode=prefer',
+    'sslmode=no-verify',
+    'ssl=0',
+    'ssl=no-verify',
+    'uselibpqcompat=true&sslmode=require',
+  ])('R-08 REQ-SEC-004 under aws a URL with %s is CONFIG_INVALID without the URL', (query) => {
+    let error: unknown;
+    try {
+      connectionConfigFor('aws', `${URL_OK}?${query}`);
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(SpurError);
+    expect((error as SpurError).code).toBe('CONFIG_INVALID');
+    expect((error as SpurError).message).toContain('SPUR_DATABASE_URL');
+    const shown = JSON.stringify({
+      m: (error as SpurError).message,
+      j: (error as SpurError).toJSON(),
+    });
+    expect(shown).not.toContain('s3cret-pw');
+    expect(shown).not.toContain('db.internal');
+  });
+
+  it('R-08 the error names the variable the caller gives', () => {
+    expect(() =>
+      connectionConfigFor('aws', `${URL_OK}?sslmode=disable`, 'SPUR_MIGRATION_DATABASE_URL'),
+    ).toThrow(/SPUR_MIGRATION_DATABASE_URL/);
+  });
+
+  it.each(['local', 'memory'] as const)(
+    'R-08 under %s the config is the URL alone, whatever it says about TLS',
+    (runtime) => {
+      expect(connectionConfigFor(runtime, URL_OK)).toEqual({ connectionString: URL_OK });
+      const off = `${URL_OK}?sslmode=disable`;
+      expect(connectionConfigFor(runtime, off)).toEqual({ connectionString: off });
+    },
+  );
 });

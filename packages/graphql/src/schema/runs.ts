@@ -32,6 +32,33 @@ import { MappingVersion } from './mappings.ts';
 import { Partner } from './partners.ts';
 import { Route } from './routes.ts';
 
+/** Tree views audited so far, per request context: one entry per artifact per request. */
+const treeViews = new WeakMap<SpurContext, Map<string, Promise<void>>>();
+
+/**
+ * REQ-SEC-008 (R-07): viewing a tree is audited like a payload download, with no payload
+ * content. A request that reads the same tree twice writes one entry.
+ */
+function auditTreeView(ctx: SpurContext, a: ArtifactRec): Promise<void> {
+  let seen = treeViews.get(ctx);
+  if (seen === undefined) {
+    seen = new Map();
+    treeViews.set(ctx, seen);
+  }
+  let pending = seen.get(a.id);
+  if (pending === undefined) {
+    pending = ctx.audit.record({
+      action: 'artifact.view',
+      entityType: 'artifact',
+      entityId: a.id,
+      before: null,
+      after: { kind: a.kind },
+    });
+    seen.set(a.id, pending);
+  }
+  return pending;
+}
+
 const RunStatusEnum = vocabEnum('RunStatus', ['running', 'ok', 'error']);
 const EventLevelEnum = vocabEnum('EventLevel', ['info', 'warn', 'error']);
 
@@ -156,8 +183,13 @@ Artifact.implement({
       type: 'JSON',
       nullable: true,
       // One ranged read of the chunk object (REQ-BLOB-005).
-      description: 'Documents only.',
-      resolve: (a, _, ctx) => (a.kind === 'document' ? ctx.sources.runs.tree(a.id) : null),
+      description: 'Documents only; audited once per artifact per request.',
+      resolve: async (a, _, ctx) => {
+        if (a.kind !== 'document') return null;
+        const tree = await ctx.sources.runs.tree(a.id);
+        if (tree !== null) await auditTreeView(ctx, a);
+        return tree;
+      },
     }),
     createdAt: t.expose('createdAt', { type: 'DateTime' }),
     updatedAt: t.expose('updatedAt', { type: 'DateTime' }),

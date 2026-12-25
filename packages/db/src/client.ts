@@ -73,3 +73,40 @@ export function createDbClient(input: unknown): DbClient {
   const db = drizzle(pool, { schema });
   return { db, pool, close: () => pool.end() };
 }
+
+/** Adapter set of the process (REQ-ARC-002). */
+export type DbRuntime = 'aws' | 'local' | 'memory';
+
+/** URL settings that turn TLS off, make it optional or skip the certificate check (R-08). */
+const WEAK_TLS: Record<string, readonly string[]> = {
+  sslmode: ['disable', 'allow', 'prefer', 'no-verify'],
+  ssl: ['false', '0', 'no-verify'],
+  // SPEC-Q-475: libpq semantics make `sslmode=require` skip the certificate check.
+  uselibpqcompat: ['true'],
+};
+
+/**
+ * The connection config for a database URL under a runtime. Under `aws` the server certificate is
+ * always verified (`ssl: true`, REQ-SEC-004), and a URL whose settings turn TLS off or make it
+ * optional is CONFIG_INVALID; the error names `variable`, never the URL, which holds a password.
+ * Under `local` and `memory` the URL is used as it is (the local container has no TLS).
+ */
+export function connectionConfigFor(
+  runtime: DbRuntime,
+  url: string,
+  variable = 'SPUR_DATABASE_URL',
+): { connectionString: string; ssl?: true } {
+  if (runtime !== 'aws') return { connectionString: url };
+  const query = url.includes('?') ? url.slice(url.indexOf('?') + 1).split('#')[0] : '';
+  for (const [name, value] of new URLSearchParams(query)) {
+    const weak = WEAK_TLS[name.toLowerCase()];
+    if (weak?.includes(value.trim().toLowerCase())) {
+      throw new SpurError(
+        'CONFIG_INVALID',
+        `${variable} must not turn database TLS off or make it optional under SPUR_RUNTIME=aws (${name.toLowerCase()})`,
+        { details: { variable, setting: name.toLowerCase() } },
+      );
+    }
+  }
+  return { connectionString: url, ssl: true };
+}
