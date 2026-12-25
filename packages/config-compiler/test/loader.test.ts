@@ -1,10 +1,10 @@
 import { SpurError } from '@spur/domain';
 import type { TrackingStore } from '@spur/ports';
 import { makeConfig } from '@spur/ports/contract';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createSnapshotLoader } from '../src/loader.ts';
 import { BlobConfigSnapshots, snapshotKey } from '../src/snapshots.ts';
-import { memoryPorts } from './helpers.ts';
+import { memoryPorts, snapshotCopies } from './helpers.ts';
 
 const A = '0190a000-0000-7000-8000-00000000000a';
 
@@ -64,13 +64,36 @@ describe('WP-012 snapshot loader', () => {
     expect(afterPublish - before).toBeGreaterThan(0);
   });
 
-  it('REQ-ARC-006 WP-012 loads within the TTL return copies', async () => {
-    const { snapshots, clock } = setup();
+  it('R-03 REQ-CON-006 WP-323 AC5 with a TTL and a fake clock the loader returns the same object within the TTL and reads the pointer after it', async () => {
+    const { snapshots, clock, pointerReads } = setup();
     await snapshots.publish(A, makeConfig(A, 'v1'));
     const loader = createSnapshotLoader(snapshots, { pointerTtlMs: 1000, clock });
-    (await loader.load(A)).codeLists.length = 0;
-    (await loader.load(A)).codeLists.length = 0;
-    expect((await loader.load(A)).codeLists).toHaveLength(1);
+    const clone = vi.spyOn(globalThis, 'structuredClone');
+    const first = await loader.load(A);
+    const readsAfterFirst = pointerReads();
+    clock.advance(500);
+    expect(await loader.load(A)).toBe(first);
+    expect(pointerReads()).toBe(readsAfterFirst);
+    expect(Object.isFrozen(first)).toBe(true);
+    clock.advance(500);
+    const again = await loader.load(A);
+    expect(pointerReads()).toBe(readsAfterFirst + 1);
+    expect(again).toBe(first);
+    await snapshots.publish(A, makeConfig(A, 'v2'));
+    clock.advance(1000);
+    const next = await loader.load(A);
+    expect(next).not.toBe(first);
+    expect(next.checksum).toBe('v2');
+    expect(snapshotCopies(clone)).toBe(0);
+    clone.mockRestore();
+  });
+
+  it('R-03 REQ-ARC-006 WP-323 the loader with the default TTL returns the shared snapshot', async () => {
+    const { snapshots } = setup();
+    await snapshots.publish(A, makeConfig(A, 'v1'));
+    const loader = createSnapshotLoader(snapshots);
+    expect(await loader.load(A)).toBe(await loader.load(A));
+    expect(await loader.load(A)).toBe(await snapshots.current(A));
   });
 
   it('REQ-CON-006 WP-012 a TTL without a clock, or a bad TTL, is rejected', () => {

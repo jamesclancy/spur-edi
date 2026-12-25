@@ -1,6 +1,7 @@
 import type { Readable } from 'node:stream';
 import { createMemoryTrackingStore, MemoryBlobStore, TestClock } from '@spur/adapters-local';
 import type { BlobMeta, BlobRef, BlobStore, TrackingStore } from '@spur/ports';
+import type { MockInstance } from 'vitest';
 
 /** A memory blob store that counts calls per method and key. */
 export class SpyBlobStore implements BlobStore {
@@ -36,4 +37,14 @@ export class SpyBlobStore implements BlobStore {
 export function memoryPorts(): { blobs: SpyBlobStore; tracking: TrackingStore; clock: TestClock } {
   const clock = new TestClock('2026-12-21T12:00:00.000Z');
   return { blobs: new SpyBlobStore(), tracking: createMemoryTrackingStore({ clock }), clock };
+}
+
+/**
+ * Calls of a `structuredClone` spy that copied a compiled config. The memory tracking store
+ * clones the small pointer record on read; that is not a snapshot copy.
+ */
+export function snapshotCopies(clone: MockInstance<typeof structuredClone>): number {
+  return clone.mock.calls.filter(([value]) => {
+    return typeof value === 'object' && value !== null && 'codeLists' in value;
+  }).length;
 }

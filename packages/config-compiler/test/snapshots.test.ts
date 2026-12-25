@@ -4,17 +4,18 @@ import { zstdCompressSync } from 'node:zlib';
 import { SpurError } from '@spur/domain';
 import type { CompiledConfig, ConfigPointer, TrackingStore } from '@spur/ports';
 import { makeConfig } from '@spur/ports/contract';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { canonicalJson } from '../src/canonical.ts';
 import {
   BlobConfigSnapshots,
   decodeSnapshot,
+  deepFreeze,
   encodeSnapshot,
   SNAPSHOT_CONTENT_TYPE,
   snapshotArtifactId,
   snapshotKey,
 } from '../src/snapshots.ts';
-import { memoryPorts, SpyBlobStore } from './helpers.ts';
+import { memoryPorts, SpyBlobStore, snapshotCopies } from './helpers.ts';
 
 const A = '0190a000-0000-7000-8000-00000000000a';
 const B = '0190a000-0000-7000-8000-00000000000b';
@@ -296,15 +297,132 @@ describe('WP-012 current and its cache', () => {
     expect(snapshots.cachedVersions()).toEqual([]);
   });
 
-  it('REQ-ARC-006 WP-012 current returns copies, never the cached object itself', async () => {
-    const { snapshots } = setup();
-    await snapshots.publish(A, makeConfig(A, 'a1'));
-    const first = await snapshots.current(A);
-    first.codeLists.length = 0;
-    expect((await snapshots.current(A)).codeLists).toHaveLength(1);
-  });
-
   it('WP-012 a cache size below 1 is rejected', () => {
     expect(() => setup({ cacheTenants: 0 })).toThrow(SpurError);
   });
+});
+
+/** A config of about `bytes` bytes of canonical JSON, spread over code list entries. */
+function bigConfig(tenantId: string, bytes: number): CompiledConfig {
+  const base = makeConfig(tenantId, 'big');
+  const entries: Record<string, Record<string, string>> = {};
+  const row = { x12: 'EA'.padEnd(40, 'x'), edifact: 'PCE'.padEnd(40, 'y') };
+  const perEntry = canonicalJson({ K0000000: row }).length;
+  for (let i = 0; i < Math.ceil((bytes * 1.05) / perEntry); i++) {
+    entries[`K${String(i).padStart(7, '0')}`] = { ...row };
+  }
+  return {
+    ...base,
+    codeLists: [{ id: 'cl-big', code: 'big', name: 'Big', columns: ['x12', 'edifact'], entries }],
+  };
+}
+
+describe('WP-323 shared frozen snapshots', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('R-03 REQ-ARC-006 WP-323 AC1 current returns the cached snapshot without a copy', async () => {
+    const { snapshots } = setup();
+    await snapshots.publish(A, makeConfig(A, 'a1'));
+    const first = await snapshots.current(A);
+    const clone = vi.spyOn(globalThis, 'structuredClone');
+    const second = await snapshots.current(A);
+    const third = await snapshots.current(A);
+    expect(second).toBe(first);
+    expect(third).toBe(first);
+    expect(snapshotCopies(clone)).toBe(0);
+  });
+
+  it('R-03 REQ-ARC-006 WP-323 AC1 a fresh load is not copied either', async () => {
+    const { snapshots } = setup();
+    await snapshots.publish(A, makeConfig(A, 'a1'));
+    const clone = vi.spyOn(globalThis, 'structuredClone');
+    const first = await snapshots.current(A);
+    expect(await snapshots.current(A)).toBe(first);
+    expect(snapshotCopies(clone)).toBe(0);
+  });
+
+  it('R-03 WP-323 AC2 the snapshot and its nested objects and arrays are frozen', async () => {
+    const { snapshots } = setup();
+    await snapshots.publish(A, makeConfig(A, 'a1'));
+    const config = await snapshots.current(A);
+    const codeList = config.codeLists[0];
+    if (codeList === undefined) throw new Error('fixture has a code list');
+    expect(Object.isFrozen(config)).toBe(true);
+    expect(Object.isFrozen(config.codeLists)).toBe(true);
+    expect(Object.isFrozen(codeList.entries)).toBe(true);
+    expect(() => {
+      (config as { checksum: string }).checksum = 'changed';
+    }).toThrow(TypeError);
+    expect(() => {
+      (codeList.entries.PCE as Record<string, string>).x12 = 'PC';
+    }).toThrow(TypeError);
+    expect(() => {
+      config.routes.push(config.routes[0] as never);
+    }).toThrow(TypeError);
+    expect(() => {
+      codeList.columns.push('edifact');
+    }).toThrow(TypeError);
+    expect(() => {
+      delete (codeList.entries as Record<string, unknown>).PCE;
+    }).toThrow(TypeError);
+    expect((await snapshots.current(A)).codeLists[0]?.entries.PCE).toEqual({ x12: 'EA' });
+  });
+
+  it('R-03 REQ-ARC-006 WP-323 AC3 a new version replaces the cached object and the old one is unchanged', async () => {
+    const { snapshots } = setup();
+    await snapshots.publish(A, makeConfig(A, 'a1'));
+    const old = await snapshots.current(A);
+    const oldCopy = structuredClone(old);
+    await snapshots.publish(A, makeConfig(A, 'a2'));
+    const next = await snapshots.current(A);
+    expect(next).not.toBe(old);
+    expect(next.version).toBe(2);
+    expect(next.checksum).toBe('a2');
+    expect(Object.isFrozen(next)).toBe(true);
+    expect(await snapshots.current(A)).toBe(next);
+    expect(old).toEqual(oldCopy);
+    expect(old.version).toBe(1);
+  });
+
+  it('R-03 REQ-ARC-006 WP-323 AC4 ten overlapping current calls for an uncached version download once', async () => {
+    const { snapshots, blobs } = setup();
+    await snapshots.publish(A, makeConfig(A, 'a1'));
+    const results = await Promise.all(Array.from({ length: 10 }, () => snapshots.current(A)));
+    expect(blobs.gets).toEqual([snapshotKey(A, 1)]);
+    for (const result of results) expect(result).toBe(results[0]);
+  });
+
+  it('R-03 WP-323 deepFreeze freezes nested values in place and skips primitives', () => {
+    const value = { a: [{ b: 1 }], c: 'x', d: null };
+    expect(deepFreeze(value)).toBe(value);
+    expect(Object.isFrozen(value.a[0])).toBe(true);
+    expect(deepFreeze(3)).toBe(3);
+    expect(deepFreeze(null)).toBe(null);
+  });
+
+  it('R-03 WP-323 AC7 current on a cached 5 MB snapshot takes no copy (micro-benchmark, not timed in CI)', async () => {
+    const { snapshots } = setup();
+    const config = bigConfig(A, 5 * 1024 * 1024);
+    expect(canonicalJson(config).length).toBeGreaterThanOrEqual(5 * 1024 * 1024);
+    await snapshots.publish(A, config);
+    const cached = await snapshots.current(A);
+    const clone = vi.spyOn(globalThis, 'structuredClone');
+    const rounds = 20;
+    const start = performance.now();
+    for (let i = 0; i < rounds; i++) expect(await snapshots.current(A)).toBe(cached);
+    const sharedMs = (performance.now() - start) / rounds;
+    expect(snapshotCopies(clone)).toBe(0);
+    clone.mockRestore();
+    // What every call cost before WP-323: one structuredClone of the cached snapshot.
+    const copyStart = performance.now();
+    structuredClone(cached);
+    const copyMs = performance.now() - copyStart;
+    if (process.env.SPUR_BENCH === '1') {
+      process.stdout.write(
+        `WP-323 AC7 5 MB snapshot: copy per call ${copyMs.toFixed(2)} ms, shared ${sharedMs.toFixed(4)} ms\n`,
+      );
+    }
+  }, 60_000);
 });
