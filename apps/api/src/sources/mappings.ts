@@ -25,7 +25,13 @@ import {
   type UserErrorShape,
 } from '@spur/graphql';
 import type { BlobStore, Clock, ScriptRuntime } from '@spur/ports';
-import { compileMapping, MAX_SOURCE_BYTES, SDK_VERSION, sourceHash } from '@spur/script-runtime';
+import {
+  type CompileResult,
+  compileMapping,
+  MAX_SOURCE_BYTES,
+  SDK_VERSION,
+  sourceHash,
+} from '@spur/script-runtime';
 import {
   type MappingTestCaseResult,
   parseCtxFixture,
@@ -45,6 +51,15 @@ import { storedBody } from './grammars.ts';
 
 /** The entry file name compile errors and script errors report (the test bench's default). */
 export const MAPPING_ENTRY_PATH = 'mapping.ts';
+
+/**
+ * Compiles one mapping source as `saveMappingDraft` does before `publishMapping`: entry path
+ * `MAPPING_ENTRY_PATH`, no `@lib/*` modules, the compiler's import allowlist and 1 MB limit
+ * (REQ-SCR-001, REQ-SEC-007). Bundle import calls it too (WP-538), so the two cannot drift.
+ */
+export function compileMappingSource(source: string): Promise<CompileResult> {
+  return compileMapping({ entry: { path: MAPPING_ENTRY_PATH, source } });
+}
 /** Largest test-case file copied from staging (SPEC-Q-250). */
 export const TEST_FILE_MAX_BYTES = 10 * 1024 * 1024;
 /** `expected_blob_key` of a case with no expected file; the column is not null (SPEC-Q-250). */
@@ -244,9 +259,7 @@ export function databaseMappingsSource(
 
     async saveDraft(input, record) {
       // REQ-SCR-001, REQ-SEC-007: the import allowlist and the 1 MB limit are the compiler's.
-      const compiled = await compileMapping({
-        entry: { path: MAPPING_ENTRY_PATH, source: input.source },
-      });
+      const compiled = await compileMappingSource(input.source);
       const compileErrors = compiled.ok ? [] : compiled.diagnostics.map(compileError);
       // SPEC-Q-250 point 1: a draft that does not compile is saved with its source and no
       // bundle, and its compile errors are returned. A source over the limit is not stored.
