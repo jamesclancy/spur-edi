@@ -5,18 +5,20 @@ import type { MergePolicy } from '@spur/domain';
 import { childId } from '@spur/domain';
 import type { Job, MergeBatch, ScriptOutputDocument } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
+import { commitMerges } from '../../src/envelope/merge.ts';
 import {
   batchIdOf,
   type EngineDeps,
   LEASE_SECONDS,
   MERGED_EVENT_CODE,
   mergeFileIdOf,
+  mergeKeyOf,
 } from '../../src/index.ts';
 import { ordersFile, x12Order } from '../envelope/support.ts';
 import { crashAfter, events, TENANT, type World } from '../framework/support.ts';
+import { documentsOf } from '../parse/support.ts';
 import { jsonOrder } from '../translate/support.ts';
 import {
-  batchFileOf,
   batchOf,
   deliveredFiles,
   engine,
@@ -67,11 +69,13 @@ function recordingFlushes(world: World, runId?: string) {
   return sent;
 }
 
-/** The merge key and slot of the batches the inbound file's documents joined. */
+/** The merge key of the batches the inbound file's documents joined, from one that merged. */
 async function keyOf(world: World, inboundId: string) {
-  const [doc] = await outboundDocuments(world, inboundId);
-  const ref = await batchOf(world, await batchFileOf(world, doc?.id ?? ''));
-  return ref.mergeKey;
+  for (const doc of await outboundDocuments(world, inboundId)) {
+    const [file] = (await documentsOf(world, doc.id)).filter((a) => a.kind === 'file');
+    if (file !== undefined) return (await batchOf(world, file)).mergeKey;
+  }
+  throw new Error(`no document of ${inboundId} merged`);
 }
 
 /** Every generation of the slot, in order, with its member document ids. */
@@ -296,6 +300,41 @@ describe('the cap in bytes', () => {
     );
     expect(parsed.map((o) => o.header.orderNumber).sort()).toEqual(['PO-1', 'PO-2']);
     expect(await tracking.getRun(TENANT, runId)).toMatchObject({ status: 'error' });
+  });
+});
+
+describe('the join guard', () => {
+  it('CR-040 REQ-ENG-041 AC4 a join given a document over maxBytes fails with FILE_TOO_LARGE and opens no batch', async () => {
+    const policy = { kind: 'per-run', maxBytes: 100 } as const;
+    const world = await mergeWorld(policy, () => []);
+    const { runId } = await receiveRun(world);
+    const merge = (documentId: string, size: number) => ({
+      documentId,
+      size,
+      ref: { key: `t/${TENANT}/chunk`, offset: 0, length: size },
+      leg: { id: 'out', channelId: 'c-out', mergePolicy: policy },
+      file: { editype: 'x12' as const, test: false },
+    });
+    const small = merge(childId(runId, 'translated', 0), 50);
+    const big = merge(childId(runId, 'translated', 1), 101);
+    const input = {
+      adapters: world.adapters,
+      artifact: { tenantId: TENANT, runId },
+      trace: { traceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01' },
+    } as unknown as Parameters<typeof commitMerges>[0];
+    const failed = await commitMerges(input, [small, big]).catch((e: unknown) => e);
+    expect(failed).toMatchObject({
+      code: 'FILE_TOO_LARGE',
+      details: { documentId: big.documentId, size: 101, maxBytes: 100 },
+    });
+    const mergeKey = mergeKeyOf({
+      policy: 'per-run',
+      legId: 'out',
+      editype: 'x12',
+      test: false,
+      runId,
+    });
+    expect(await generations(world, mergeKey)).toEqual([]);
   });
 });
 

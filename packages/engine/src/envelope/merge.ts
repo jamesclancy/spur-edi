@@ -268,6 +268,14 @@ async function join(input: CommitInput, mergeKey: string, merges: MergeWrite[]):
   const [first] = merges as [MergeWrite];
   const policy = first.leg.mergePolicy;
   const { maxDocuments, maxBytes } = mergeBatchCap(policy);
+  // The envelope step fails such a document first. Should one get here, no batch could ever hold
+  // it, and the loop below would open and close empty batches without end.
+  const tooLarge = merges.find((merge) => merge.size > maxBytes);
+  if (tooLarge !== undefined) {
+    throw new SpurError('FILE_TOO_LARGE', 'A document is larger than the merge batch cap', {
+      details: { documentId: tooLarge.documentId, size: tooLarge.size, maxBytes },
+    });
+  }
   const now = clock.now().getTime();
   const slot = policy.kind === 'window' ? Math.floor(now / 1000 / policy.windowSeconds) : 0;
   const flushAt =
