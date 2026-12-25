@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, request } from '@playwright/test';
 import type { RecordedRequest } from './recorder.ts';
 
@@ -54,4 +55,41 @@ export async function watchCspViolations(page: Page): Promise<string[]> {
     });
   });
   return violations;
+}
+
+/** axe-core is not a direct dependency, so its types come through @axe-core/playwright. */
+export type AxeResults = Awaited<ReturnType<AxeBuilder['analyze']>>;
+
+/**
+ * The axe tags every console audit runs (REQ-WEB-007, WP-540): WCAG 2.0, 2.1 and 2.2 at levels A
+ * and AA, the holdout runner's set. `wcag21a` carries SC 2.5.3 Label in Name
+ * (`label-content-name-mismatch`).
+ */
+export const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+/** Runs axe with {@link AXE_TAGS} over the page, or only over `include` when given. */
+export async function axeAnalyze(page: Page, include?: string): Promise<AxeResults> {
+  const builder = new AxeBuilder({ page }).withTags(AXE_TAGS);
+  return (include ? builder.include(include) : builder).analyze();
+}
+
+/** Serious and critical violations block a page. */
+export const isBlocking = (v: { impact?: string | null }) =>
+  v.impact === 'serious' || v.impact === 'critical';
+
+/** The blocking violations on the page (or in `include`), one line each, prefixed by `where`. */
+export async function axeViolations(
+  page: Page,
+  where: string,
+  include?: string,
+): Promise<string[]> {
+  const result = await axeAnalyze(page, include);
+  return result.violations
+    .filter(isBlocking)
+    .map((v) => `${where}: ${v.id} ${v.help} ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
+}
+
+/** Fails the test when the page (or `include`) has a serious or critical axe violation. */
+export async function axeBlocking(page: Page, where: string, include?: string): Promise<void> {
+  expect(await axeViolations(page, where, include)).toEqual([]);
 }

@@ -1,6 +1,5 @@
-import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, test } from '@playwright/test';
-import { signIn } from './helpers.ts';
+import { expect, test } from '@playwright/test';
+import { axeViolations, signIn } from './helpers.ts';
 
 // The mock API's fixtures are dated 2026-12-21, so every URL carries an explicit window.
 const WINDOW = 'from=2026-12-21T00%3A00%3A00Z&to=2026-12-21T23%3A59%3A59Z';
@@ -150,14 +149,6 @@ test('section 14 Outbound resend to another channel and Documents views by keybo
   await expect(page.getByRole('button', { name: 'Download raw bytes' })).toBeVisible();
 });
 
-async function blocking(page: Page, label: string, include?: string) {
-  const builder = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']);
-  const result = await (include ? builder.include(include) : builder).analyze();
-  return result.violations
-    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-    .map((v) => `${label}: ${v.id} ${v.help}`);
-}
-
 for (const scheme of ['light', 'dark'] as const) {
   test(`REQ-WEB-007 Documents, Outbound and Runs pass axe in the ${scheme} theme`, async ({
     page,
@@ -168,7 +159,7 @@ for (const scheme of ['light', 'dark'] as const) {
     for (const path of ['documents', 'outbound', 'runs']) {
       await page.goto(`/t/acme/${path}?${WINDOW}`);
       await page.getByRole('table').getByRole('row').nth(1).waitFor();
-      found.push(...(await blocking(page, path)));
+      found.push(...(await axeViolations(page, path)));
     }
     await page.goto(`/t/acme/documents?${WINDOW}`);
     await page
@@ -177,7 +168,7 @@ for (const scheme of ['light', 'dark'] as const) {
       .click();
     await page.getByRole('tab', { name: 'Tree' }).click();
     await page.getByRole('tabpanel').getByText('segments').waitFor();
-    found.push(...(await blocking(page, 'documents details')));
+    found.push(...(await axeViolations(page, 'documents details')));
     await page.goto(`/t/acme/outbound?${WINDOW}`);
     await page
       .getByRole('button', { name: /to another channel/ })
@@ -187,7 +178,7 @@ for (const scheme of ['light', 'dark'] as const) {
       .getByRole('dialog')
       .getByRole('option', { name: /AS2-OUT/ })
       .waitFor({ state: 'attached' });
-    found.push(...(await blocking(page, 'resend dialog', '[role="dialog"]')));
+    found.push(...(await axeViolations(page, 'resend dialog', '[role="dialog"]')));
     expect(found).toEqual([]);
   });
 }

@@ -4,14 +4,13 @@
 // and JSON order samples, and point the mapping at ORDERS_D96A with the section 10 example as its
 // draft. Everything else reaches the mock API. Role-specific behaviour is in the component tests,
 // since the mock API runs every request as an admin.
-import AxeBuilder from '@axe-core/playwright';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
   MOCK_TEST_FILE_KEYS,
   MOCK_TEST_FILES,
 } from '../../../packages/graphql/src/mocks/mapping-tests.ts';
 import { jsonOrderGrammar, packGrammar, SECTION_10_MAPPING } from '../test/fixtures/grammars.ts';
-import { signIn, watchCspViolations } from './helpers.ts';
+import { axeBlocking, signIn, watchCspViolations } from './helpers.ts';
 
 /** MOCK_TEST_IDS.mapping in packages/graphql/src/mocks/mapping-tests.ts. */
 const MAPPING_ID = 'f1000000-0000-4000-8000-000000000002';
@@ -109,16 +108,6 @@ const markers = async (page: Page) =>
     startColumn: number;
     message: string;
   }[];
-
-async function blockingAxe(page: Page, label: string) {
-  const result = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  const blocking = result.violations.filter(
-    (v) => v.impact === 'serious' || v.impact === 'critical',
-  );
-  expect(blocking.map((v) => `${label}: ${v.id} ${v.help} ${v.nodes[0]?.target}`)).toEqual([]);
-}
 
 test.beforeEach(async ({ page }) => {
   await signIn(page);
@@ -290,19 +279,19 @@ for (const scheme of ['light', 'dark'] as const) {
     await mockStudio(page);
     await page.goto('/t/acme/config/mappings');
     await page.getByRole('link', { name: 'ACME-ORDER-JSON' }).waitFor();
-    await blockingAxe(page, 'list');
+    await axeBlocking(page, 'list');
     await page.getByRole('link', { name: 'ACME-ORDER-JSON' }).click();
     await page.locator('.monaco-editor').first().waitFor();
     await page.getByRole('button', { name: 'Run tests' }).click();
     await page.getByRole('button', { name: 'Two-line order, unit codes (failed)' }).click();
     await page.waitForLoadState('networkidle');
-    await blockingAxe(page, 'studio');
+    await axeBlocking(page, 'studio');
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
     await page
       .getByRole('dialog')
       .getByText(/test cases fail/)
       .waitFor();
-    await blockingAxe(page, 'publish dialog');
+    await axeBlocking(page, 'publish dialog');
   });
 }
 
@@ -517,18 +506,18 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.getByRole('region', { name: 'Produced output' }).waitFor();
     await page.getByRole('button', { name: /^LIN Line item/ }).hover();
     await page.waitForLoadState('networkidle');
-    await blockingAxe(page, 'trees and warnings');
+    await axeBlocking(page, 'trees and warnings');
     await page.goto(historyPath);
     await page.getByRole('button', { name: 'Compare version 1 with the draft' }).click();
-    await blockingAxe(page, 'history');
+    await axeBlocking(page, 'history');
     await page.getByRole('button', { name: 'Add test case' }).click();
     await page.getByRole('dialog', { name: 'Add test case' }).waitFor();
-    await blockingAxe(page, 'test case dialog');
+    await axeBlocking(page, 'test case dialog');
     await page.keyboard.press('Escape');
     await page.goto('/t/acme/config/mappings');
     await page.getByRole('button', { name: 'New mapping' }).click();
     await page.getByRole('dialog', { name: 'New mapping' }).waitFor();
-    await blockingAxe(page, 'new mapping dialog');
+    await axeBlocking(page, 'new mapping dialog');
   });
 }
 

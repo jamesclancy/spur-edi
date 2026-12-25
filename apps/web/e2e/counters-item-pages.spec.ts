@@ -1,6 +1,5 @@
-import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, test } from '@playwright/test';
-import { signIn } from './helpers.ts';
+import { expect, test } from '@playwright/test';
+import { axeBlocking, signIn } from './helpers.ts';
 
 // WP-523 Counters and state and the partner and channel item pages against the WP-008 mock API.
 // Mock fixture ids (packages/graphql/src/mocks/fixtures.ts).
@@ -8,16 +7,6 @@ const GLOBEX = 'b1000000-0000-4000-8000-000000000002';
 const AS2_OUT = 'c1000000-0000-4000-8000-000000000003';
 const MISSING = '00000000-0000-4000-8000-000000000999';
 const UNB = `ctl:edifact:unb:${GLOBEX}`;
-
-async function axe(page: Page, where: string) {
-  const result = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  const blocking = result.violations.filter(
-    (v) => v.impact === 'serious' || v.impact === 'critical',
-  );
-  expect(blocking.map((v) => `${where}: ${v.id} ${v.help}`)).toEqual([]);
-}
 
 test('REQ-CNT-002 AC9 an admin resets a counter after typing its key', async ({ page }) => {
   await signIn(page, '/t/acme/config/counters');
@@ -62,7 +51,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, '/t/globex/config/counters');
     await expect(page.getByRole('table', { name: 'Counters' })).toBeVisible();
-    await axe(page, 'counters (viewer)');
+    await axeBlocking(page, 'counters (viewer)');
   });
 }
 
@@ -106,14 +95,14 @@ for (const scheme of ['light', 'dark'] as const) {
   }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, '/t/acme/config/counters');
-    await axe(page, 'counters');
+    await axeBlocking(page, 'counters');
     await page
       .getByRole('button', { name: /^Reset / })
       .first()
       .click();
     await page.getByRole('dialog').getByRole('button', { name: 'Reset counter' }).click();
     await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible();
-    await axe(page, 'reset with errors');
+    await axeBlocking(page, 'reset with errors');
     await page.keyboard.press('Escape');
     for (const path of [
       `/t/acme/config/partners/${GLOBEX}`,
@@ -125,7 +114,7 @@ for (const scheme of ['light', 'dark'] as const) {
     ]) {
       await page.goto(path);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-      await axe(page, path);
+      await axeBlocking(page, path);
     }
   });
 }

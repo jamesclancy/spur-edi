@@ -3,7 +3,6 @@
 // fixtures, since the mock API's grammar bodies are placeholders and its parseSample has no issues.
 // WP-516 adds publish and the reference page on the same fixtures.
 import { readFile } from 'node:fs/promises';
-import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 import {
   globexOverlay,
@@ -14,7 +13,7 @@ import {
   packGrammar,
   publishedGrammar,
 } from '../test/fixtures/grammars.ts';
-import { signIn, watchCspViolations } from './helpers.ts';
+import { axeBlocking, signIn, watchCspViolations } from './helpers.ts';
 
 interface Seen {
   operations: { operationName: string; variables: Record<string, unknown> }[];
@@ -327,15 +326,7 @@ for (const scheme of ['light', 'dark'] as const) {
   }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await mockGrammarApi(page);
-    const check = async (label: string) => {
-      const result = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-        .analyze();
-      const blocking = result.violations.filter(
-        (v) => v.impact === 'serious' || v.impact === 'critical',
-      );
-      expect(blocking.map((v) => `${label}: ${v.id} ${v.help} ${v.nodes[0]?.target}`)).toEqual([]);
-    };
+    const check = (label: string) => axeBlocking(page, label);
     await page.goto('/t/acme/config/grammars');
     await page.getByRole('table', { name: 'Grammars' }).getByRole('link').first().waitFor();
     await check('list');
@@ -346,16 +337,6 @@ for (const scheme of ['light', 'dark'] as const) {
     await openEditor(page, PACK_ID);
     await check('shared pack');
   });
-}
-
-async function blockingAxe(page: Page, label: string) {
-  const result = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  const blocking = result.violations.filter(
-    (v) => v.impact === 'serious' || v.impact === 'critical',
-  );
-  expect(blocking.map((v) => `${label}: ${v.id} ${v.help} ${v.nodes[0]?.target}`)).toEqual([]);
 }
 
 test('REQ-WEB-004 publish asks for confirmation, calls publishGrammar, and the version opens read-only', async ({
@@ -450,10 +431,10 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.goto(`${editorPath(OVERLAY_ID)}/reference`);
     await page.getByTestId('grammar-reference').locator('h1').waitFor();
     await page.waitForLoadState('networkidle');
-    await blockingAxe(page, 'reference page');
+    await axeBlocking(page, 'reference page');
     await openEditor(page, OVERLAY_ID);
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
     await page.getByRole('dialog').waitFor();
-    await blockingAxe(page, 'publish dialog');
+    await axeBlocking(page, 'publish dialog');
   });
 }

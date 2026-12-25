@@ -1,6 +1,5 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
-import { signIn } from './helpers.ts';
+import { axeBlocking, signIn } from './helpers.ts';
 
 // WP-008 mock lineage: inbound file 1 → document 2 → translated 3 → enveloped 4 → sent 5, with a
 // superseded parse 7 under 1, a translation 8 under 2 and an enveloped file 9 under 3.
@@ -241,15 +240,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(page.getByTestId('lineage-graph').getByTestId('trace-node')).toHaveCount(
       TRACED.length,
     );
-    const check = async (what: string) => {
-      const result = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-        .analyze();
-      const blocking = result.violations.filter(
-        (v) => v.impact === 'serious' || v.impact === 'critical',
-      );
-      expect(blocking.map((v) => `${what}: ${v.id} ${v.help} ${v.nodes[0]?.target}`)).toEqual([]);
-    };
+    const check = (what: string) => axeBlocking(page, what);
     await check('graph');
     await page.getByRole('tab', { name: 'List' }).click();
     await expect(page.getByTestId('lineage-list')).toBeVisible();
