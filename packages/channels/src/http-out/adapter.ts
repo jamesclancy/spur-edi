@@ -2,9 +2,17 @@ import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { isSpurError, SPUR_ID_NAMESPACE, SpurError } from '@spur/domain';
 import type { Clock, CompiledChannel, ConfigSnapshots } from '@spur/ports';
-import { type Dispatcher, request } from 'undici';
+import { Agent, type Dispatcher, request } from 'undici';
 import { v5 as uuidv5 } from 'uuid';
 import { z } from 'zod';
+import {
+  assertDestinationPolicy,
+  createCheckedConnector,
+  type DestinationPolicy,
+  DestinationRefused,
+  type DestinationResolver,
+  resolveChecked,
+} from '../destination/index.ts';
 import { ChannelFailure, toChannelError } from '../errors.ts';
 import type { ReceiveSink } from '../sink.ts';
 import { openSource, sendTimeout, throwIfStopped } from '../stop.ts';
@@ -20,8 +28,9 @@ import {
   HTTP_OUT_TYPE,
   type HttpOutAuth,
   type HttpOutSettings,
+  httpOutDestinationIssues,
   httpOutSecretFields,
-  httpOutSettingsSchema,
+  httpOutSettingsSchemaFor,
   isSuccess,
   REQUIRED_SECRETS,
 } from './settings.ts';
@@ -38,7 +47,18 @@ export interface HttpOutDeps {
   sink?: ReceiveSink;
   /** Needed only for `storeResponse`: finds the inbound channel by `responseChannelId`. */
   config?: Pick<ConfigSnapshots, 'current'>;
-  /** undici dispatcher; default the global one. */
+  /**
+   * Where the adapter may connect (REQ-SEC-012, CR-038). Required, so an adapter cannot be
+   * built without a decision; local runtimes pass `{ enforce: false, allowedNetworks: [] }`.
+   */
+  destinations: DestinationPolicy;
+  /** Name resolution for the destination check; default the system resolver. Tests fake it. */
+  resolve?: DestinationResolver;
+  /**
+   * undici dispatcher; default an Agent whose connector applies `destinations` to every
+   * connection. A caller-supplied dispatcher gets the same check on the resolved address
+   * before each request.
+   */
   dispatcher?: Dispatcher;
   /** Waits between retries; tests pass a fake. */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -140,7 +160,43 @@ export const responseArtifactId = (artifactId: string): string =>
  * storage of the response body as an inbound artifact through the ReceiveSink.
  */
 export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<HttpOutSettings> {
+  const policy = deps.destinations;
+  // A malformed policy fails here, when the adapter is built, never at connect.
+  assertDestinationPolicy(policy);
   const sleep = deps.sleep ?? defaultSleep;
+  const lookupOptions = deps.resolve === undefined ? {} : { resolve: deps.resolve };
+  const dispatcher =
+    deps.dispatcher ?? new Agent({ connect: createCheckedConnector(policy, lookupOptions) });
+
+  /** Every request of the adapter (delivery, token, probe) goes through the policy. */
+  async function call(
+    url: string,
+    options: Omit<Dispatcher.RequestOptions, 'origin' | 'path'>,
+  ): Promise<Dispatcher.ResponseData> {
+    if (deps.dispatcher !== undefined && policy.enforce) {
+      // The caller's dispatcher has no checked connector: check the resolved address first,
+      // so a test dispatcher cannot skip the policy by accident.
+      await resolveChecked(policy, new URL(url).hostname, lookupOptions);
+    }
+    // Redirects are never followed (REQ-CH-009 as amended): undici's request does not follow
+    // them without a redirect interceptor, and a 3xx is judged by successCodes.
+    return request(url, { ...options, dispatcher });
+  }
+
+  /**
+   * Settings saved before the policy changed are refused before any connection
+   * (REQ-CH-009 as amended, REQ-SEC-004). Only the scheme rule gives CONFIG_INVALID here; a
+   * refused literal address is left to the connect-time check, so it gets the same code and
+   * message as every other refused address (REQ-CH-005 as amended). // SPEC-Q-465
+   */
+  function assertSettingsAllowed(settings: HttpOutSettings): void {
+    const issues = httpOutDestinationIssues(policy, settings).filter((i) => i.kind === 'scheme');
+    if (issues.length > 0) {
+      throw new SpurError('CONFIG_INVALID', 'Channel settings need https under this runtime', {
+        details: { fields: issues.map((i) => i.path.join('.')) },
+      });
+    }
+  }
   /** Token cache by endpoint, client and scopes; values never leave this closure. */
   const tokens = new Map<string, { token: string; expiresAt: number }>();
 
@@ -163,7 +219,7 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
     if (auth.scopes.length > 0) form.set('scope', auth.scopes.join(' '));
     let response: Dispatcher.ResponseData;
     try {
-      response = await request(auth.authUrl, {
+      response = await call(auth.authUrl, {
         method: 'POST',
         headers: {
           authorization: `Basic ${basic}`,
@@ -173,7 +229,6 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
         body: form.toString(),
         headersTimeout: timeoutMs,
         bodyTimeout: timeoutMs,
-        ...(deps.dispatcher === undefined ? {} : { dispatcher: deps.dispatcher }),
         ...(signal === undefined ? {} : { signal }),
       });
     } catch (error) {
@@ -288,6 +343,7 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
     settings: HttpOutSettings,
     secrets: Secrets,
   ): Promise<SendReceipt> {
+    assertSettingsAllowed(settings);
     requireSecrets(settings.auth, secrets);
     const startedAt = ctx.clock.now();
     const timeoutMs = settings.timeoutSeconds * 1000;
@@ -298,7 +354,7 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
       const auth = await authorization(settings, secrets, ctx.signal);
       let response: Dispatcher.ResponseData;
       try {
-        response = await request(settings.url, {
+        response = await call(settings.url, {
           method: settings.method,
           headers: {
             ...settings.headers,
@@ -311,9 +367,17 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
           headersTimeout: timeoutMs,
           bodyTimeout: timeoutMs,
           signal: ctx.signal,
-          ...(deps.dispatcher === undefined ? {} : { dispatcher: deps.dispatcher }),
         });
       } catch (error) {
+        if (error instanceof DestinationRefused) {
+          // The reason code only: never the host, address or URL (REQ-CON-004, REQ-CON-008).
+          ctx.logger.warn('http-out.destination-refused', {
+            channelId: ctx.channel.id,
+            artifactId: file.artifactId,
+            reason: error.reason,
+          });
+          throw toChannelError(error);
+        }
         const code = codeOf(error);
         const retry =
           code !== undefined && RETRYABLE_CODES.has(code) && attempt <= settings.maxRetries;
@@ -394,6 +458,7 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
   }
 
   async function test(settings: HttpOutSettings, secrets: Secrets): Promise<ChannelTestResult> {
+    assertSettingsAllowed(settings);
     requireSecrets(settings.auth, secrets);
     const timeoutMs = settings.timeoutSeconds * 1000;
     if (settings.testProbe === 'token' && settings.auth.kind === 'oauth2ClientCredentials') {
@@ -402,7 +467,7 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
       const auth = await authorization(settings, secrets);
       let response: Dispatcher.ResponseData;
       try {
-        response = await request(settings.url, {
+        response = await call(settings.url, {
           method: settings.testProbe === 'OPTIONS' ? 'OPTIONS' : 'HEAD',
           headers: {
             ...settings.headers,
@@ -410,7 +475,6 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
           },
           headersTimeout: timeoutMs,
           bodyTimeout: timeoutMs,
-          ...(deps.dispatcher === undefined ? {} : { dispatcher: deps.dispatcher }),
         });
       } catch (error) {
         throw toChannelError(transportError(error));
@@ -435,7 +499,7 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
 
   return {
     type: HTTP_OUT_TYPE,
-    settings: httpOutSettingsSchema,
+    settings: httpOutSettingsSchemaFor(policy),
     secretFields: httpOutSecretFields,
     supportsRename: false,
     send,
