@@ -33,9 +33,11 @@ export {
   runIndexOf,
 } from './envelope/merge.ts';
 export {
+  createFlushStage,
   type FlushDue,
   type FlushDueInput,
   type FlushNotDueReason,
+  type FlushOptions,
   flushDue,
   flushRunBatches,
   flushStage,
