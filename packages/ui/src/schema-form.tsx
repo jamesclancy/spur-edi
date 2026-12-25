@@ -413,6 +413,9 @@ function arrayRules(schema: JsonSchema, label: string, required: boolean) {
   return {
     validate: (rows: unknown[]) => {
       const n = rows?.length ?? 0;
+      // SPEC-Q-505: an optional list with no rows is left out on save (SPEC-Q-440), so its
+      // minItems does not apply; without this an untouched `min(1)` list blocks every save.
+      if (!required && n === 0) return true;
       if (min > 0 && n < min) return `${label}: add at least ${min}`;
       if (schema.maxItems !== undefined && n > schema.maxItems)
         return `${label}: at most ${schema.maxItems}`;
