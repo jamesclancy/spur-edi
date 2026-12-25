@@ -83,8 +83,8 @@ function stackEnv(): Record<string, string> {
  * A fresh acknowledgement fixture tenant (BIGBOX acknowledges within 60 minutes), exported as an
  * admin would through the admin API; returns the bundle and the fixture's folders root.
  */
-async function ackBundle(): Promise<{ bundle: Uint8Array; root: string }> {
-  const fixture = await seedAckFixture(app.db, { bigboxSlaMinutes: 60 });
+async function ackBundle(bigboxSlaMinutes = 60): Promise<{ bundle: Uint8Array; root: string }> {
+  const fixture = await seedAckFixture(app.db, { bigboxSlaMinutes });
   fixtureRoots.push(fixture.root);
   const response = await fetch(`${admin.base}/graphql`, {
     method: 'POST',
@@ -200,6 +200,40 @@ describe('WP-314o clock and housekeeping steps on the local target', () => {
     const [lines = []] = [...rec.logs.values()];
     expect(lines.some((l) => l.event === 'acks.sweep_done' && l.level === 'info')).toBe(true);
     await target.close();
+  });
+
+  it('CR-037 section 13 expect.artifacts WP-541 AC2 artifacts, acks and errors from before two 30-day clock steps are still seen', async () => {
+    // BIGBOX's deadline is past both steps, so the file stays expected (no housekeeping step).
+    const { bundle } = await ackBundle(200_000);
+    const rec = recordingParts();
+    const target = createLocalTarget({ db: app.db, openStack: stackOpener(env, rec.parts) });
+    let seen: ArtifactView[] = [];
+    const reading: Target = {
+      kind: 'local',
+      async open(setup) {
+        const session = await target.open(setup);
+        return {
+          ...session,
+          async artifacts(read) {
+            seen = await session.artifacts(read);
+            return seen;
+          },
+        };
+      },
+      close: () => target.close(),
+    };
+    const result = await runFixture('artifacts-after-clock', bundle, reading);
+    if (result.set?.passed !== 1) {
+      console.error(JSON.stringify(result.set?.failures));
+      for (const [tenant, lines] of rec.logs) {
+        console.error(tenant, lines.map((l) => `${l.level} ${l.event}`).join('\n'));
+      }
+    }
+    expect(result.set).toMatchObject({ total: 1, passed: 1, failures: [] });
+    expect(result.code).toBe(0);
+    // The last read, after both steps, still held both inbound files.
+    expect(seen.filter((a) => a.kind === 'file' && a.direction === 'in')).toHaveLength(2);
+    await reading.close();
   });
 
   it('WP-314o AC2 REQ-ENG-006 a delivery that failed once is retried after a clock step past its backoff, not after a minute, and sent once', async () => {

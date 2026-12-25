@@ -201,7 +201,7 @@ export async function inProcessApi(
     { buildApi },
     { createLocalApiAdapters },
     { startLocalServer },
-    { tenantArtifactsWithEvents, tenantRuns, tenantChannelHealth },
+    { tenantArtifactsWithEvents, tenantRuns, tenantChannelHealth, stackStartMs },
   ] = await Promise.all([
     import('@spur/api/src/wiring.ts'),
     import('@spur/api/src/local-adapters.ts'),
@@ -247,11 +247,13 @@ export async function inProcessApi(
   }
   const address = server.address();
   const port = typeof address === 'object' && address !== null ? address.port : 0;
+  // WP-541: the API starts with the scenario's stack, before any `clock` step moves its clock.
+  const startedAtMs = stackStartMs(control?.clock ?? api.adapters.clock);
   return {
     base: `http://127.0.0.1:${port}`,
     // WP-314n: read through the API's stores while a `worker` fault has the worker stopped.
     artifacts: (tenantId, read) =>
-      tenantArtifactsWithEvents(api.adapters, tenantId, read?.events === true),
+      tenantArtifactsWithEvents(api.adapters, tenantId, read?.events === true, startedAtMs),
     // WP-314h: runs and channel health the same way, while the worker is stopped.
     runs: (tenantId) => tenantRuns(api.adapters, tenantId),
     channelHealth: (tenantId, ids) => tenantChannelHealth(api.adapters, tenantId, ids),
