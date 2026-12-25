@@ -19,6 +19,7 @@ const capturesSchema = z.object({
   captures: z.array(
     z.object({
       id: z.string().min(1),
+      method: z.string().min(1).optional(),
       path: z.string(),
       query: z.string().default(''),
       headers: z.record(z.string(), z.string()).default({}),
@@ -130,6 +131,10 @@ export function createHttpOutDriver(options: HttpOutTwinOptions): TwinDriver {
         files.push({
           name: captureFileName(capture, i + 1),
           bytes: Buffer.from(await response.arrayBuffer()),
+          // Header names arrive lower-cased (WP-408b); values are compared, never printed.
+          ...(capture.method === undefined
+            ? {}
+            : { http: { method: capture.method.toUpperCase(), headers: capture.headers } }),
         });
       }
       return files;

@@ -2,7 +2,7 @@ import { SystemClock } from '@spur/adapters-local';
 import { API_KEY_HEADER, hmacSignature, SIGNATURE_HEADER, TIMESTAMP_HEADER } from '@spur/channels';
 import type { Clock } from '@spur/ports';
 import { z } from 'zod';
-import { SetupError } from '../../target.ts';
+import { type DropAnswer, type HttpDropOptions, SetupError } from '../../target.ts';
 import type { Fetch } from '../api.ts';
 import {
   type TwinChannel,
@@ -28,6 +28,12 @@ const settingsSchema = z.looseObject({
 const SECRET_FIELD = { apiKey: 'apiKey', hmac: 'hmacKey' } as const;
 
 const DEFAULT_CONTENT_TYPE = 'application/octet-stream';
+
+/** The route's `202` answer (WP-405): the artifact id only is read. */
+const answerSchema = z.looseObject({ artifactId: z.string().min(1) });
+
+/** A credential that cannot match `secret`: the secret with one more character (CR-037 section 8). */
+const wrongOf = (secret: string): string => `${secret}~`;
 
 /**
  * The `http-in` twin (WP-314d): the scenario's own API route `POST /inbound/{tenant}/{channel}`,
@@ -61,6 +67,63 @@ export function createHttpInDriver(
     return { tenantId, apiBase: context.apiBase };
   };
 
+  /**
+   * Posts the bytes as the partner would, with the step's `http` options (CR-037 section 8), and
+   * returns the route's answer whatever its status.
+   */
+  async function send(
+    channel: TwinChannel,
+    secrets: TwinSecrets,
+    name: string,
+    bytes: Uint8Array,
+    http: HttpDropOptions = {},
+  ): Promise<DropAnswer> {
+    const { s, secret } = secretOf(channel, secrets);
+    const { tenantId, apiBase } = routeOf(channel);
+    const url = new URL(
+      `/inbound/${encodeURIComponent(tenantId)}/${encodeURIComponent(channel.id)}`,
+      new URL(apiBase).origin,
+    );
+    url.searchParams.set('filename', name);
+    // SPEC-Q-490: a channel that lists content types gets its first one; otherwise the CR-037
+    // section 8 default. A step's own headers come after, names compared case-insensitively.
+    const headers: Record<string, string> = {
+      'content-type': s.allowedContentTypes?.[0] ?? DEFAULT_CONTENT_TYPE,
+    };
+    for (const [header, value] of Object.entries(http.headers ?? {})) {
+      headers[header.toLowerCase()] = value;
+    }
+    if (http.idempotencyKey !== undefined) headers['idempotency-key'] = http.idempotencyKey;
+    const auth = http.auth ?? 'secret';
+    if (auth !== 'none') {
+      const key = auth === 'wrong' ? wrongOf(secret) : secret;
+      if (s.auth === 'apiKey') {
+        headers[API_KEY_HEADER] = key;
+      } else {
+        // Signed just before the request, so it lies well within the 5-minute window.
+        const timestamp = String(Math.floor(clock.now().getTime() / 1000));
+        headers[TIMESTAMP_HEADER] = timestamp;
+        headers[SIGNATURE_HEADER] = hmacSignature(key, timestamp, bytes);
+      }
+    }
+    let status: number;
+    let artifactId: string | undefined;
+    try {
+      const response = await fetchFn(url.toString(), {
+        method: 'POST',
+        headers,
+        body: Buffer.from(bytes),
+      });
+      status = response.status;
+      // The answer's body is read for its artifact id only: it is never reported.
+      const body: unknown = await response.json().catch(() => undefined);
+      if (status === 202) artifactId = answerSchema.safeParse(body).data?.artifactId;
+    } catch {
+      throw twinError(channel, 'the http-in route could not be reached');
+    }
+    return { status, artifactId };
+  }
+
   return {
     needsSecret: true,
     claimKey: (channel) => `http-in:${tenantOf(channel)}/${channel.id}`,
@@ -69,44 +132,13 @@ export function createHttpInDriver(
       routeOf(channel);
     },
     async drop(channel, secrets, name, bytes) {
-      const { s, secret } = secretOf(channel, secrets);
-      const { tenantId, apiBase } = routeOf(channel);
-      const url = new URL(
-        `/inbound/${encodeURIComponent(tenantId)}/${encodeURIComponent(channel.id)}`,
-        new URL(apiBase).origin,
-      );
-      url.searchParams.set('filename', name);
-      // SPEC-Q-490: a channel that lists content types gets its first one; otherwise the CR-037
-      // section 8 default.
-      const headers: Record<string, string> = {
-        'content-type': s.allowedContentTypes?.[0] ?? DEFAULT_CONTENT_TYPE,
-      };
-      if (s.auth === 'apiKey') {
-        headers[API_KEY_HEADER] = secret;
-      } else {
-        // Signed just before the request, so it lies well within the 5-minute window.
-        const timestamp = String(Math.floor(clock.now().getTime() / 1000));
-        headers[TIMESTAMP_HEADER] = timestamp;
-        headers[SIGNATURE_HEADER] = hmacSignature(secret, timestamp, bytes);
-      }
-      let status: number;
-      try {
-        const response = await fetchFn(url.toString(), {
-          method: 'POST',
-          headers,
-          body: Buffer.from(bytes),
-        });
-        status = response.status;
-        // The answer's body is read and dropped: it is never reported.
-        await response.arrayBuffer().catch(() => undefined);
-      } catch {
-        throw twinError(channel, 'the http-in route could not be reached');
-      }
+      const { status } = await send(channel, secrets, name, bytes);
       if (status !== 202) {
         // The status only: never the key, the signature, a header or the body (AC3, AC5).
         throw new SetupError(`http-in drop on channel ${channel.code} answered ${status}`);
       }
     },
+    send,
     async list(channel) {
       throw twinError(channel, 'http-in is not an outbound type');
     },

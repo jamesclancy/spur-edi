@@ -55,6 +55,40 @@ describe('format 2 manifest (CR-037 sections 1 to 14, WP-314f)', () => {
     expect(err).not.toContain(VALUE);
   });
 
+  it('WP-314i Q-550 a match names an artifact id by a capture only: a literal id or an unknown capture is refused at load', async () => {
+    const literal = await cli(v2({ expect: { artifacts: [{ match: { id: VALUE }, count: 1 }] } }));
+    expect(literal.code).toBe(2);
+    expect(literal.err).toContain('expect.artifacts.0.match.id: id takes a captured value only');
+    expect(literal.err).not.toContain(VALUE);
+    const unknown = await cli(
+      v2({ expect: { artifacts: [{ match: { id: '{{capture:nowhere}}' } }] } }),
+    );
+    expect(unknown.code).toBe(2);
+    expect(unknown.err).toContain('expect.artifacts.0.match.id: capture used before it is defined');
+    const inStep = await cli(
+      v2({ steps: [{ do: 'wait', until: { errors: [{ match: { id: VALUE }, code: 'X' }] } }] }),
+    );
+    expect(inStep.err).toContain('steps.0.until.errors.0.match.id: id takes a captured value only');
+    // Format 1 has no captures, so it has no id field either.
+    const one = await cli({ expect: { artifacts: [{ match: { id: '{{capture:x}}' } }] } });
+    expect(one.code).toBe(2);
+    expect(one.err).toContain('unknown field id');
+    // A defined capture loads.
+    const root = await tempRoot();
+    await writeScenario(
+      root,
+      'ok',
+      v2({
+        steps: [
+          { do: 'drop', id: 'd', channel: 'in', file: 'inbound/orders.edi' },
+          { do: 'capture', name: 'c', from: { drop: 'd', field: 'artifactId' } },
+        ],
+        expect: { artifacts: [{ match: { id: '{{capture:c}}' }, count: 1 }] },
+      }),
+    );
+    expect((await loadScenarios(root))[0]?.manifest.format).toBe(2);
+  });
+
   it('WP-314f AC2 a capture used before it is defined is rejected, in a match or a template', async () => {
     const capture = {
       do: 'capture',

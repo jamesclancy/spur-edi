@@ -71,6 +71,14 @@ Holdout scenarios live in the separate `spur-holdout` repository, which only the
 | `expect.errors` | no | Error codes on matching artifacts, from the section 8 catalogue; `tenantCode` may be given for `MAPPING_FAILED`. |
 | `timeBudgetSeconds` | yes | Time from the first drop until every expectation holds. The scenario fails once this passes. |
 
+### Format 2: `id` in `match` (Q-550)
+In a format 2 manifest (CR-037), every `match` object may also give `id`, the artifact's id, but
+only as a captured value: `"id": "{{capture:<name>}}"`, for example the `artifactId` an `http-in`
+drop step was answered with (CR-037 section 7, `from.drop`). A literal id, or a capture that is not
+defined before the `match` that uses it, is refused at load (exit 2), so scenarios never hold ids
+(choice 7). Format 1 has no `id` field. The report shows the field as `id=(captured)`, never its
+value.
+
 ## Twin channels
 
 An inbound or outbound channel code in the manifest refers to a channel in the bundle. Its type picks the twin:
@@ -139,7 +147,7 @@ Exit code 0 when every chosen set meets its threshold, 1 otherwise, 2 for usage 
 4. The bundle is the WP-522 export zip, applied to a fresh tenant through preview and apply. Channel secrets, which bundles never carry, come from the manifest's `secrets` field, and only twin credentials go there.
 5. The semantic compare ignores control numbers and envelope dates and times, and compares counts. The per-editype rules are as listed above, plus `ignore` paths per expected file.
 6. Outbound file names may be globs.
-7. The artifact, acknowledgement and error expectations match by artifact fields (kind, direction, filename, message type, business or control reference) rather than by ids, because ids are generated.
+7. The artifact, acknowledgement and error expectations match by artifact fields (kind, direction, filename, message type, business or control reference) rather than by ids, because ids are generated. Format 2 may match an `id` only by a captured value (Q-550).
 8. The time budget runs from the first drop until every expectation holds.
 9. The scenario path comes from `--scenarios` or `SPUR_HOLDOUT_DIR` and must be outside the repository.
 10. Report format, failure symptom wording and exit codes 0, 1 and 2.
