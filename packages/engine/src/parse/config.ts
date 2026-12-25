@@ -2,6 +2,7 @@ import { type Editype, SpurError } from '@spur/domain';
 import {
   type EffectiveGrammar,
   type GrammarDocument,
+  type GrammarSource,
   grammarSource,
   loadGrammar,
 } from '@spur/grammar';
@@ -42,26 +43,35 @@ export interface EnvelopeType {
   readonly version: string | undefined;
 }
 
-/** Grammars of one snapshot. Each is resolved at most once per job. */
+/**
+ * Grammars of one snapshot. Each is resolved at most once per job.
+ *
+ * Tenant first (REQ-GRM-002): a tenant grammar shadows a shared one of the same name, at every
+ * version. A name without a version gives the tenant's newest, else the newest shared one; a name
+ * with a version gives the tenant's grammar of that version, else the shared one. Base layers that
+ * a grammar extends are looked up by the same rule.
+ */
 export class GrammarLookup {
   readonly #docs: readonly GrammarDocument[];
-  readonly #tenantDocs: readonly GrammarDocument[];
+  readonly #source: GrammarSource;
   readonly #loaded = new Map<string, EffectiveGrammar | undefined>();
 
   constructor(config: CompiledConfig) {
     const body = (g: CompiledConfig['grammars'][number]) => g.body as unknown as GrammarDocument;
-    this.#tenantDocs = config.grammars.filter((g) => g.tenantId !== undefined).map(body);
+    const tenant = config.grammars.filter((g) => g.tenantId !== undefined).map(body);
     const shared = config.grammars.filter((g) => g.tenantId === undefined).map(body);
-    this.#docs = [...this.#tenantDocs, ...shared];
+    this.#docs = [...tenant, ...shared];
+    const own = grammarSource(tenant);
+    const packs = grammarSource(shared);
+    this.#source = (editype, messageType, version) =>
+      own(editype, messageType, version) ?? packs(editype, messageType, version);
   }
 
   /** The tenant's newest grammar of the message type, else the newest shared one. */
   find(editype: Editype, messageType: string): EffectiveGrammar | undefined {
     const key = `${editype}/${messageType}`;
     if (!this.#loaded.has(key)) {
-      const top =
-        grammarSource(this.#tenantDocs)(editype, messageType) ??
-        grammarSource(this.#docs)(editype, messageType);
+      const top = this.#source(editype, messageType);
       this.#loaded.set(key, top && this.at(editype, messageType, top.version));
     }
     return this.#loaded.get(key);
@@ -69,13 +79,14 @@ export class GrammarLookup {
 
   /**
    * The grammar of this name at this version, loaded as `find` loads the version it picks, so a
-   * grammar `find` gave is found again by its own name and version. Undefined when the snapshot no
-   * longer holds that version.
+   * grammar `find` gave is found again by its own name and version: the tenant's, when both the
+   * tenant and a shared pack hold that name and version. Undefined when the snapshot no longer holds
+   * that version.
    */
   at(editype: Editype, messageType: string, version: number): EffectiveGrammar | undefined {
     const key = `${editype}/${messageType}@${version}`;
     if (!this.#loaded.has(key)) {
-      const source = grammarSource(this.#docs);
+      const source = this.#source;
       this.#loaded.set(
         key,
         source(editype, messageType, version) &&
