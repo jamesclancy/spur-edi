@@ -26,6 +26,7 @@ import { type Content, functionalId, writeEdifact, writeX12Groups } from '../env
 import { GrammarLookup } from '../parse/config.ts';
 import { issueError } from '../parse/issues.ts';
 import { isEdi } from '../parse/plan.ts';
+import { DEFAULT_MAX_FILE_BYTES } from '../receive/limits.ts';
 import type { StageContext, StageDefinition, StageOutcome, StageRequeue } from '../types.ts';
 
 /** Code of the event on a batch's file that says how many documents it merged. */
@@ -51,7 +52,8 @@ const recordSchema = z.union([
  * SPEC-Q-282: point 1.
  *
  * Every step is safe to repeat. Numbers are taken as one range per level, owned by the outbound
- * file's id, so a re-run writes the same bytes (REQ-ENG-005, REQ-ENV-003, CR-040).
+ * file's id, so a re-run writes the same bytes (REQ-ENG-005, REQ-ENV-003, CR-040). A merged file
+ * above the file cap is neither stored nor sent: the file ends in `FILE_TOO_LARGE` (NFR-06).
  *
  * The stage holds back an early flush of an open `per-run` batch (WP-306c): while the batch's run
  * may still add documents, the file is requeued with the longest delay and the batch stays open, so
@@ -60,13 +62,26 @@ const recordSchema = z.union([
  * is lost, the lost-flush sweep of the `every15m` housekeeping pass (`sweepLostFlushes`) sends it
  * again once it is overdue (`flushDue`).
  */
-export const flushStage: StageDefinition = {
-  queue: 'flush',
-  stage: 'translated',
-  run: flush,
-};
+export const flushStage: StageDefinition = createFlushStage();
 
-async function flush(ctx: StageContext): Promise<StageOutcome | { requeue: StageRequeue }> {
+export interface FlushOptions {
+  /**
+   * Size cap of a merged file in bytes; `maxFileBytesFrom(env)` reads it, as for the receive sink.
+   * Default 50 MB (NFR-06, section 4).
+   */
+  maxFileBytes?: number;
+}
+
+/** The `flush` stage with the worker's file cap; `flushStage` is it with the default cap. */
+export function createFlushStage(options: FlushOptions = {}): StageDefinition {
+  const maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
+  return { queue: 'flush', stage: 'translated', run: (ctx) => flush(ctx, maxFileBytes) };
+}
+
+async function flush(
+  ctx: StageContext,
+  maxFileBytes: number,
+): Promise<StageOutcome | { requeue: StageRequeue }> {
   const { artifact, adapters, clock, job, config } = ctx;
   const { tracking } = adapters;
   const { tenantId } = artifact;
@@ -126,6 +141,23 @@ async function flush(ctx: StageContext): Promise<StageOutcome | { requeue: Stage
     return { status: 'error', error: { ...rejected.error, code: 'SERIALIZE_INVALID' } };
   }
   const { bytes, controlRef, groupNumbers = [] } = written;
+  if (bytes.length > maxFileBytes) {
+    // SPEC-Q-447: NFR-06 at the flush. Nothing is stored or sent; as for SERIALIZE_INVALID the
+    // batch stays `flushing` and its documents stay `ok` (Q-282 point 5).
+    return {
+      status: 'error',
+      error: {
+        code: 'FILE_TOO_LARGE',
+        message: 'The merged file is larger than the size cap',
+        details: {
+          batchId,
+          bytes: bytes.length,
+          maxBytes: maxFileBytes,
+          documents: members.length,
+        },
+      },
+    };
+  }
   const { runId, editype, messageType, fromPartnerId, toPartnerId, routeId, test } = artifact;
   if (toPartnerId !== undefined && groupNumbers.length > 0) {
     await recordGroupNumbers(tracking, tenantId, toPartnerId, output.id, groupNumbers);

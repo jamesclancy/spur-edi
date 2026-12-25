@@ -1,6 +1,14 @@
-// WP-306f: the flush takes control numbers as ranges, one per level and key (CR-040 section 2).
+// WP-306f: the flush takes control numbers as ranges, one per level and key (CR-040 section 2), and
+// refuses a merged file above the configured file cap (NFR-06, Q-447).
 import { describe, expect, it } from 'vitest';
-import { createQueueHandler, type EngineDeps, flushStage, LEASE_SECONDS } from '../../src/index.ts';
+import {
+  createFlushStage,
+  createQueueHandler,
+  type EngineDeps,
+  flushStage,
+  LEASE_SECONDS,
+  MERGED_EVENT_CODE,
+} from '../../src/index.ts';
 import {
   EDIFACT_SETTINGS,
   edifactOrder,
@@ -8,12 +16,15 @@ import {
   X12_SETTINGS,
   x12Order,
 } from '../envelope/support.ts';
-import { received, TENANT, type World } from '../framework/support.ts';
+import { events, received, TENANT, type World } from '../framework/support.ts';
 import { BUYER } from '../parse/support.ts';
 import {
+  batchFileOf,
+  batchOf,
   deliveredFiles,
   engine,
   mergeWorld,
+  outboundDocuments,
   processAll,
   pumpAll,
   receiveRun,
@@ -305,5 +316,62 @@ describe('counter ranges (CR-040 section 2)', () => {
       tracking.allocateCounterRange(TENANT, `ctl:x12:st:${BUYER}`, owner, 3),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
     expect(await tracking.getCounter(TENANT, `ctl:x12:st:${BUYER}`)).toBe(2n);
+  });
+});
+
+describe('the file cap at the flush (NFR-06, Q-447)', () => {
+  it('CR-040 NFR-06 Q-447 AC6 a merged file above the cap ends in FILE_TOO_LARGE, nothing stored or sent', async () => {
+    const world = await mergeWorld({ kind: 'per-run' }, () => [
+      x12Order('A'),
+      x12Order('B'),
+      x12Order('C'),
+    ]);
+    const { job, inboundId } = await oneFlushJob(world);
+    const fileId = (job as { artifactId: string }).artifactId;
+    const stored: string[] = [];
+    const blobs = new Proxy(world.adapters.blobs, {
+      get(target, name) {
+        const member: unknown = Reflect.get(target, name);
+        if (typeof member !== 'function') return member;
+        return (...args: unknown[]) => {
+          if (name === 'put') stored.push(String(args[0]));
+          return member.apply(target, args);
+        };
+      },
+    });
+    const deps = { ...world.deps, adapters: { ...world.deps.adapters, blobs } };
+    const capped = createFlushStage({ maxFileBytes: 200 });
+    expect(await createQueueHandler('flush', [capped], deps)([received(job)])).toEqual([]);
+    const { handlers, delivered } = engine(world.deps);
+    await pumpAll(world, handlers);
+
+    const { tracking } = world.adapters;
+    expect(await tracking.getArtifact(TENANT, fileId)).toMatchObject({
+      status: 'error',
+      error: { code: 'FILE_TOO_LARGE', details: { maxBytes: 200 } },
+    });
+    expect(stored).toEqual([]);
+    expect(delivered).toEqual([]);
+    const docs = await outboundDocuments(world, inboundId);
+    expect(docs.map((d) => d.status)).toEqual(['ok', 'ok', 'ok']);
+    const { batch } = await batchOf(world, await batchFileOf(world, docs[0]?.id ?? ''));
+    expect(batch?.status).toBe('flushing');
+    expect((await events(world, fileId)).map((e) => e.code)).not.toContain(MERGED_EVENT_CODE);
+  });
+
+  it('CR-040 NFR-06 AC6 a merged file at the cap is written and sent', async () => {
+    const make = () => [x12Order('A'), x12Order('B')];
+    const probe = await mergeWorld({ kind: 'per-run' }, make);
+    const [sized] = await flushAndDeliver(probe, (await oneFlushJob(probe)).job);
+    const size = Buffer.byteLength(sized?.text ?? '');
+
+    const world = await mergeWorld({ kind: 'per-run' }, make);
+    const { job } = await oneFlushJob(world);
+    const capped = createFlushStage({ maxFileBytes: size });
+    expect(await createQueueHandler('flush', [capped], world.deps)([received(job)])).toEqual([]);
+    const { handlers, delivered } = engine(world.deps);
+    await pumpAll(world, handlers);
+    const [file] = await deliveredFiles(world, delivered);
+    expect(Buffer.byteLength(file?.text ?? '')).toBe(size);
   });
 });
