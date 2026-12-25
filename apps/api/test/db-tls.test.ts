@@ -23,7 +23,8 @@ afterEach(() => {
 /** buildApi with memory adapters, so only the database config depends on the runtime. */
 function build(runtime: 'aws' | 'local' | 'memory', url: string) {
   return buildApi(
-    { SPUR_DATABASE_URL: url, SPUR_RUNTIME: runtime },
+    // WP-535: under aws the OIDC issuer must be https.
+    { SPUR_DATABASE_URL: url, SPUR_RUNTIME: runtime, SPUR_OIDC_ISSUER: 'https://idp.example/pool' },
     captureLogger(),
     createAdapters('memory', {}),
   );

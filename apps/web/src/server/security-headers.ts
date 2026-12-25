@@ -17,9 +17,9 @@ export function newNonce(): string {
 export function contentSecurityPolicy(nonce: string, storageOrigins: readonly string[]): string {
   return [
     "default-src 'self'",
-    // SPEC-Q-481: the grammar validator (Ajv in @spur/grammar) compiles its schema with
-    // `new Function` in the browser, so the grammar editor and mapping studio need 'unsafe-eval'.
-    `script-src 'self' 'nonce-${nonce}' 'unsafe-eval'`,
+    // No 'unsafe-eval' (Q-481): the grammar validator ships precompiled and Zod runs jitless in
+    // the browser (instrumentation-client.ts).
+    `script-src 'self' 'nonce-${nonce}'`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",

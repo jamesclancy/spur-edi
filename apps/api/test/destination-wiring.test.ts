@@ -28,7 +28,8 @@ const VALUE = '10.20.0.0/99';
 
 function build(source: Record<string, string>) {
   return buildApi(
-    { SPUR_DATABASE_URL: DB, ...source },
+    // WP-535: under aws the OIDC issuer must be https; the default is the local http one.
+    { SPUR_DATABASE_URL: DB, SPUR_OIDC_ISSUER: 'https://idp.example/pool', ...source },
     captureLogger(),
     createAdapters('memory', {}),
   );
@@ -112,6 +113,7 @@ describe('WP-531 AC3 an operator allowed network gets past the policy', () => {
     const env = parseApiEnv({
       SPUR_DATABASE_URL: DB,
       SPUR_RUNTIME: 'aws',
+      SPUR_OIDC_ISSUER: 'https://idp.example/pool',
       SPUR_CHANNEL_ALLOWED_NETWORKS: networks,
     });
     return destinationPolicyFor(env.SPUR_RUNTIME, env.SPUR_CHANNEL_ALLOWED_NETWORKS);
