@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
   createAdapters,
@@ -47,6 +47,7 @@ import { createEngineHandlers } from '@spur/engine';
 import { type GrammarDocument, parseGrammar, type RecordDef } from '@spur/grammar';
 import { configDiff, diffHashOf } from '@spur/graphql';
 import type { CompiledEnvelopeProfile, CompiledGrammar } from '@spur/ports';
+import { compileMapping } from '@spur/script-runtime';
 import { eq, sql } from 'drizzle-orm';
 import { unzipSync } from 'fflate';
 import pg from 'pg';
@@ -56,6 +57,7 @@ import { createAuthenticator } from '../src/auth.ts';
 import { apiChannelRegistry } from '../src/channel-registry.ts';
 import { createApiServer } from '../src/server.ts';
 import { realSources } from '../src/sources/index.ts';
+import { MAPPING_ENTRY_PATH } from '../src/sources/mappings.ts';
 import { captureLogger, channelDeps, gql } from './fakes.ts';
 
 // WP-522 AC1, AC5 and AC6 (export and configBundles) against Testcontainers Postgres (WP-005
@@ -93,8 +95,14 @@ const ids = {
   list: randomUUID(),
 };
 
+const PUBLISHED_SOURCE = 'export default () => {}';
+
 /** Acme gets one of every configuration entity, a channel secret reference among them. */
 async function seedAcmeConfig(db: DbClient['db']) {
+  const published = await compileMapping({
+    entry: { path: MAPPING_ENTRY_PATH, source: PUBLISHED_SOURCE },
+  });
+  if (!published.ok) throw new Error('the fixture mapping does not compile');
   await withTenant(db, T.acme, async (tx) => {
     const t = T.acme;
     await tx.insert(channel).values([
@@ -178,10 +186,12 @@ async function seedAcmeConfig(db: DbClient['db']) {
         tenantId: t,
         mappingId: ids.mapping,
         version: 1,
-        source: 'export default () => {}',
-        compiledJs: 'module.exports = () => {}',
-        sdkVersion: '1.0.0',
-        sourceHash: createHash('sha256').update('export default () => {}').digest('hex'),
+        source: PUBLISHED_SOURCE,
+        // WP-538: import stores the compiler's output, so the fixture holds it too.
+        compiledJs: published.compiledJs,
+        sourceMap: published.sourceMap,
+        sdkVersion: published.sdkVersion,
+        sourceHash: published.sourceHash,
         status: 'published',
         createdBy: U.admin,
         createdAt: new Date('2026-12-01T00:00:00Z'),

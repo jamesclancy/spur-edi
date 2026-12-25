@@ -13,6 +13,7 @@ import { canonicalJson, isSpurError, SpurError } from '@spur/domain';
 import type { ConfigChangeRec } from '@spur/graphql';
 import type { BlobStore } from '@spur/ports';
 import { parseCtxFixture } from '@spur/script-runtime/test-bench';
+import { sameAuthoredVersion } from './bundle-recompile.ts';
 import { readBlob } from './config-shared.ts';
 import { NO_EXPECTED_FILE, TEST_FILE_MAX_BYTES, testFileKey } from './mappings.ts';
 
@@ -151,7 +152,9 @@ export async function planMappingExtras(
     if (extra.draft !== null) {
       const have = stored.drafts.get(code);
       if (have !== undefined) {
-        if (canonicalJson(have) !== canonicalJson(extra.draft)) {
+        // SPEC-Q-660: a draft with the same source and notes is the same draft, whichever
+        // compiler release made the target's script; the target keeps its stored copy.
+        if (!sameAuthoredVersion(have, extra.draft)) {
           throw new SpurError(
             'CONFIG_INVALID',
             `${owner} has a draft in this tenant that differs from the bundle's draft; publish or discard it first`,

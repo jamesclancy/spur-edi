@@ -49,6 +49,11 @@ import {
   storeTestFiles,
   TEST_CASE_CHANGE_TYPE,
 } from './bundle-mapping-extras.ts';
+import {
+  mappingAuditImage,
+  recompileBundleMappings,
+  withStoredVersions,
+} from './bundle-recompile.ts';
 import { compiledRules, tieErrors } from './config-shared.ts';
 import { channelDestinationIssues } from './destinations.ts';
 import { TEST_FILE_MAX_BYTES } from './mappings.ts';
@@ -306,13 +311,16 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
             if (diffHash !== expectedDiffHash) return { stale: true as const };
             const written = await applyIn(tx, diff, startedAt, actorId);
             for (const { change, entityId, table } of written) {
+              // REQ-CON-008: a mapping is audited without its source and scripts (WP-538).
+              const image =
+                bundleTypeOf(change.entityType) === 'mappings' ? mappingAuditImage : same;
               await record(
                 {
                   action: 'applyConfigImport',
                   entityType: table,
                   entityId,
-                  before: change.before as Record<string, unknown> | null,
-                  after: change.after as Record<string, unknown> | null,
+                  before: image(change.before as Record<string, unknown> | null),
+                  after: image(change.after as Record<string, unknown> | null),
                 },
                 tx,
               );
@@ -360,7 +368,11 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
     if (!read.ok) return { invalid: read.message };
     try {
       const parsed = parseBundleEntities(read.content, { testFileMaxBytes: TEST_FILE_MAX_BYTES });
-      const { core, extras } = splitMappingExtras(parsed);
+      // WP-538, Q-655: every mapping version and draft is compiled from its source and carries
+      // that compile from here on, so the diff, the hash and the writes never hold the bundle's
+      // script. Preview and apply both pass here, outside any transaction.
+      const recompiled = await recompileBundleMappings(parsed);
+      const { core, extras } = splitMappingExtras(recompiled);
       return { manifest: read.manifest, entities: core, extras };
     } catch (error) {
       if (isBundleFault(error)) return { invalid: error.message };
@@ -375,7 +387,9 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
   ): Promise<ImportDiff> {
     const target = await bundles.readConfig(tx, tenant(), ALL);
     if (!target.ok) throw new Error('readConfig of the whole tenant reported missing ids');
-    const entityChanges = configDiff(loaded.entities, target.entities, loaded.manifest.scope);
+    // SPEC-Q-660: a version the target holds with the same source is compared as stored.
+    const entities = withStoredVersions(loaded.entities, target.entities);
+    const entityChanges = configDiff(entities, target.entities, loaded.manifest.scope);
     const plan =
       loaded.extras.length === 0
         ? EMPTY_PLAN
@@ -479,6 +493,8 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
     };
   }
 }
+
+const same = <T>(value: T): T => value;
 
 /** Created-by of mapping versions in the preview's trial apply, which is always rolled back. */
 const SYSTEM_ACTOR = '00000000-0000-0000-0000-000000000000';

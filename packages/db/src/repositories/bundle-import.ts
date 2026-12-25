@@ -352,10 +352,10 @@ const identifierKey = (i: { standard: string; qualifier: string; value: string }
 
 /**
  * REQ-SCR-001: a published version's `sourceHash` must be the SHA-256 of its `source`, so the
- * source the preview shows is the one the version claims. `compiledJs` is taken from the bundle
- * until the script compiler exists; then import recompiles it.
+ * source the preview shows is the one the version claims. The check still guards direct callers
+ * of the repository; the API compiles every version and draft from its source before calling it
+ * and stores that compile, never the bundle's script (WP-538, Q-217 point 8, Q-655).
  */
-// SPEC-Q-217 (point 8): compiled scripts are taken from the bundle until the compiler lands.
 // WP-537: the draft follows the same rule, is numbered above every published version of the
 // bundle, and its test case files are within the API's limit with one name each.
 function checkMapping(m: z.infer<typeof mappingSchema>, limits: BundleLimits) {
