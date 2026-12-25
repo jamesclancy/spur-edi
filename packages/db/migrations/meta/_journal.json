@@ -36,6 +36,13 @@
       "when": 1798068269519,
       "tag": "0004_partner_ack_sla_nullable",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798154669519,
+      "tag": "0005_user_profile_refresh",
+      "breakpoints": true
     }
   ]
 }

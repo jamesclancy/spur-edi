@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { generateApiKeyFor } from '@spur/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAuthenticator } from '../src/auth.ts';
-import { clock, FakeRepo, KEY_IDS, verifier } from './fakes.ts';
+import { clock, FakeRepo, FakeUserinfo, KEY_IDS, verifier } from './fakes.ts';
 
 // WP-533 (R-05): the API key check never blocks the event loop, and a key that cannot
 // authenticate costs no hash. Timing is proved by spies, not by the clock.
@@ -47,7 +47,13 @@ describe('WP-533 AC1 AC2 AC3 API key check', () => {
     ],
   ])('R-05 REQ-API-003 %s is refused before any hash', async (_, key) => {
     const repo = new FakeRepo();
-    const auth = createAuthenticator({ verifier, repo, clock });
+    const auth = createAuthenticator({
+      verifier,
+      repo,
+      clock,
+      userinfo: new FakeUserinfo(),
+      profiles: repo,
+    });
     const raw = key(repo);
     const spies = hashSpies();
     expect(await codeOf(auth.authenticate(new Headers({ 'x-api-key': raw })))).toBe(
@@ -60,7 +66,13 @@ describe('WP-533 AC1 AC2 AC3 API key check', () => {
 
   it('R-05 REQ-API-003 revoked, unknown and wrong keys get the same answer', async () => {
     const repo = new FakeRepo();
-    const auth = createAuthenticator({ verifier, repo, clock });
+    const auth = createAuthenticator({
+      verifier,
+      repo,
+      clock,
+      userinfo: new FakeUserinfo(),
+      profiles: repo,
+    });
     const answers = await Promise.all(
       [
         repo.rawKeys.revoked,
@@ -84,7 +96,13 @@ describe('WP-533 AC1 AC2 AC3 API key check', () => {
     const repo = new FakeRepo();
     const stored = repo.keys.find((k) => k.id === KEY_IDS.adminByAdmin);
     expect(stored?.keyHash).toMatch(/^sha256\$/);
-    const auth = createAuthenticator({ verifier, repo, clock });
+    const auth = createAuthenticator({
+      verifier,
+      repo,
+      clock,
+      userinfo: new FakeUserinfo(),
+      profiles: repo,
+    });
     const spies = hashSpies();
     const session = await auth.authenticate(
       new Headers({ 'x-api-key': repo.rawKeys.adminByAdmin }),
@@ -97,7 +115,13 @@ describe('WP-533 AC1 AC2 AC3 API key check', () => {
 
   it('R-05 REQ-SEC-005 a wrong key with a valid id is UNAUTHENTICATED', async () => {
     const repo = new FakeRepo();
-    const auth = createAuthenticator({ verifier, repo, clock });
+    const auth = createAuthenticator({
+      verifier,
+      repo,
+      clock,
+      userinfo: new FakeUserinfo(),
+      profiles: repo,
+    });
     const wrong = generateApiKeyFor(KEY_IDS.adminByAdmin);
     expect(await codeOf(auth.authenticate(new Headers({ 'x-api-key': wrong })))).toBe(
       'UNAUTHENTICATED',
@@ -109,7 +133,13 @@ describe('WP-533 AC1 AC2 AC3 API key check', () => {
     const row = repo.keys.find((k) => k.id === KEY_IDS.adminByAdmin);
     if (!row) throw new Error('fixture key missing');
     row.keyHash = legacyScryptHash(repo.rawKeys.adminByAdmin);
-    const auth = createAuthenticator({ verifier, repo, clock });
+    const auth = createAuthenticator({
+      verifier,
+      repo,
+      clock,
+      userinfo: new FakeUserinfo(),
+      profiles: repo,
+    });
     const spies = hashSpies();
     const session = await auth.authenticate(
       new Headers({ 'x-api-key': repo.rawKeys.adminByAdmin }),

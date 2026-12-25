@@ -121,3 +121,5 @@ type UserError { field: [String!], code: String!, message: String! }
 ```
 
 The planner expands every type referenced above into full definitions in WP-008. Field names above are binding.
+
+`inviteUser` (CR-039, REQ-SEC-013): Adds a membership for the one user whose verified email matches. A user without a verified email is never matched; the answer is `USER_NOT_FOUND`, the same as for an address nobody has signed in with.

@@ -7,9 +7,24 @@ import { SystemClock } from './clock.ts';
 /** Who the bearer is, as the identity provider says; the API adds tenant and role (Q-070). */
 export interface VerifiedIdentity {
   subject: string;
+  /**
+   * The token's own `email` claim, for information only: REQ-SEC-013 never stores an email
+   * taken from an access token alone; the API reads it from userinfo (CR-039).
+   */
   email?: string;
+  /** The token's `email_verified` claim; absent when the token has none. */
+  emailVerified?: boolean;
   name?: string;
 }
+
+/**
+ * `email_verified` as a boolean. Some providers send the strings `"true"` and `"false"`; any
+ * other value reads as not verified (REQ-SEC-013, CR-039).
+ */
+export const emailVerifiedClaim = z
+  .unknown()
+  .optional()
+  .transform((v) => (v === undefined ? undefined : v === true || v === 'true'));
 
 /**
  * Verifies an OIDC access token. The frozen `TokenVerifier` port returns a tenant-scoped
@@ -46,6 +61,7 @@ const claimsSchema = z.object({
   client_id: z.string().optional(),
   token_use: z.string().optional(),
   email: z.string().optional(),
+  email_verified: emailVerifiedClaim,
   name: z.string().optional(),
 });
 
@@ -97,7 +113,15 @@ export class OidcTokenVerifier implements IdentityVerifier {
     }
     const claims = claimsSchema.safeParse(payload);
     if (!claims.success) throw invalid('claims');
-    const { sub, aud, client_id: clientId, token_use: tokenUse, email, name } = claims.data;
+    const {
+      sub,
+      aud,
+      client_id: clientId,
+      token_use: tokenUse,
+      email,
+      email_verified: emailVerified,
+      name,
+    } = claims.data;
     const audiences = aud === undefined ? [] : [aud].flat();
     const audienceOk =
       audiences.length > 0
@@ -109,6 +133,7 @@ export class OidcTokenVerifier implements IdentityVerifier {
     return {
       subject: sub,
       ...(email === undefined ? {} : { email }),
+      ...(emailVerified === undefined ? {} : { emailVerified }),
       ...(name === undefined ? {} : { name }),
     };
   }

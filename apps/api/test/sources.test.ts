@@ -44,6 +44,7 @@ function repos() {
       else members.push({ ...row });
     },
     userIdsByEmail: async (email) => (email === 'bob@acme.test' ? [U.bob] : []),
+    refreshProfile: async () => {},
   };
   const apiKeysRepo: ApiKeysRepository = {
     list: async () => keys,

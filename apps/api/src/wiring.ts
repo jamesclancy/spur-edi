@@ -3,6 +3,7 @@ import {
   type LocalAdapterSet,
   type Logger,
   OidcTokenVerifier,
+  OidcUserinfoClient,
 } from '@spur/adapters-local';
 import type { HttpInHandler } from '@spur/channels';
 import {
@@ -10,6 +11,7 @@ import {
   createAuditRepository,
   createDbClient,
   createIdentityRepository,
+  createMembersRepository,
 } from '@spur/db';
 import { createRunFunctions, type ReceiveDeps, type RunFunctions } from '@spur/engine';
 import { dbAuditWriter } from './audit.ts';
@@ -49,7 +51,7 @@ function write(level: string, message: string, data?: Record<string, unknown>) {
 
 /**
  * Builds the API from the environment: adapters by `SPUR_RUNTIME` (REQ-ARC-002), the database
- * identity, audit and admin repositories, the OIDC verifier, the persisted-document manifests
+ * identity, audit and admin repositories, the OIDC verifier and userinfo client, the persisted-document manifests
  * and the Yoga instance.
  */
 export function buildApi(
@@ -81,8 +83,20 @@ export function buildApi(
     ...(env.SPUR_OIDC_JWKS_URI ? { jwksUri: env.SPUR_OIDC_JWKS_URI } : {}),
     clock: adapters.clock,
   });
+  // CR-039, REQ-SEC-013: a user's email comes only from userinfo, and only when verified.
+  const userinfo = new OidcUserinfoClient({
+    issuer: env.SPUR_OIDC_ISSUER,
+    ...(env.SPUR_OIDC_USERINFO_URI ? { userinfoUri: env.SPUR_OIDC_USERINFO_URI } : {}),
+  });
   const yoga = createApiServer({
-    authenticator: createAuthenticator({ verifier, repo, clock: adapters.clock }),
+    authenticator: createAuthenticator({
+      verifier,
+      repo,
+      clock: adapters.clock,
+      userinfo,
+      profiles: createMembersRepository(db.db),
+      logger,
+    }),
     clock: adapters.clock,
     production: env.SPUR_ENV === 'production',
     persistedDocuments: loadPersistedDocuments(env.SPUR_PERSISTED_DOCUMENTS),

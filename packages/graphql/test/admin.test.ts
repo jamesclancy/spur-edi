@@ -127,6 +127,21 @@ describe('AC2 Q-072 inviteUser and setRole', () => {
     });
   });
 
+  it.each(['', '   '])(
+    'CR-039 REQ-SEC-013 a user without a verified email (stored as empty) is never matched: %j',
+    async (email) => {
+      const world = createMockWorld();
+      const id = '01940000-0000-7000-8000-00000000c039';
+      world.users.push({ id, email: '', name: '' });
+      const before = JSON.stringify(world.memberships);
+      const r = await run(INVITE, { email }, as('admin', world, globex));
+      expect(r.data?.inviteUser.membership).toBeNull();
+      expect(r.data?.inviteUser.errors).toHaveLength(1);
+      expect(r.data?.inviteUser.errors[0].field).toEqual(['email']);
+      expect(JSON.stringify(world.memberships)).toBe(before);
+    },
+  );
+
   it('REQ-SEC-008 setRole changes the role and audits old and new', async () => {
     const world = createMockWorld();
     const r = await run(

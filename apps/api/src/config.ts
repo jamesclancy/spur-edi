@@ -18,6 +18,8 @@ export const apiEnvSchema = z
     SPUR_OIDC_ISSUER: z.url().default('http://localhost:8080/spur-local'),
     SPUR_OIDC_AUDIENCE: z.string().min(1).default('spur-api'),
     SPUR_OIDC_JWKS_URI: z.url().optional(),
+    /** Userinfo URL; default from the issuer's discovery document (CR-039, REQ-SEC-013). */
+    SPUR_OIDC_USERINFO_URI: z.url().optional(),
     /** Comma-separated fixed outbound addresses (NAT Elastic IPs in AWS), REQ-ARC-004. */
     SPUR_EGRESS_ADDRESSES: z
       .string()
