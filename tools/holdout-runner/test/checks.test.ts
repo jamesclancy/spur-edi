@@ -42,6 +42,16 @@ describe('outbound checks (format "Outbound checks")', () => {
     ]);
   });
 
+  it('WP-314c AC3 two files under one name (two AS2 stub sends) are two files: the second fails', () => {
+    const m = parse();
+    const outbound = new Map([['out', [file('order.json'), file('order.json')]]]);
+    const matched = outboundSymptoms(m, outbound, [Buffer.from(OUTPUT)]);
+    expect(matched.symptoms).toEqual([]);
+    expect(finalOutboundSymptoms(m, outbound, matched.used)).toEqual([
+      'expected outbound file 1 on channel out delivered more than once',
+    ]);
+  });
+
   it('AC3a a scenario fails when a file appears that neither expect.outbound nor expect.extraOutbound covers', () => {
     const m = parse({
       expect: {

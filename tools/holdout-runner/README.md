@@ -35,7 +35,11 @@ time.
 
 Environment: `SPUR_RUNTIME=local`, `SPUR_DATABASE_URL` (as `spur_app`), and the adapter variables
 of the local stack (`SPUR_S3_*`, `SPUR_SQS_ENDPOINT`, `SPUR_DYNAMODB_*`, `SPUR_OPENSEARCH_URL`,
-`SPUR_SECRETS_FILE`), whose defaults match `docker/compose.yaml`. `SPUR_SQS_*_URL` are set per
+`SPUR_SECRETS_FILE`), whose defaults match `docker/compose.yaml`, and `SPUR_AS2_STUB_DIR`, the AS2
+folder stub (default `docker/as2-stub`, resolved against the current folder, so run from the
+repository root or set it). The runner refuses to start unless it is a writable folder, and passes
+the resolved folder to each scenario's worker. The `s3` twin signs with the stack's `SPUR_AWS_*`
+credentials and needs each `s3` channel to name the local S3 server in its `endpoint` setting. `SPUR_SQS_*_URL` are set per
 scenario by the runner. `SPUR_HOLDOUT_API_URL` is no longer read and is ignored. The runner
 deletes queues with unsigned SQS calls (Q-420), so `SPUR_SQS_ENDPOINT` must be the local ElasticMQ:
 a loopback address, `localhost` or a compose service name. Any other endpoint, AWS above all, is
@@ -49,6 +53,35 @@ settings name only the POP3S port. Drops into `imap` and `pop3` channels go over
 or later, checked against the channel's `caCertificate`, as the channel's user.
 
 Worker warnings and errors go to stderr as JSON lines; the report goes to stdout.
+
+## HTTP twins (`http-in`, `http-out`)
+
+`http-in` drops go to the scenario's own API instance: `POST /inbound/<tenantId>/<channelId>?filename=<name>`
+with the bytes as the body, authenticated as the partner would be from the manifest's `secrets`
+for the channel: `apiKey` in `X-Spur-Api-Key` (`auth: apiKey`), or `hmacKey` for a signature over
+`<timestamp>.<raw body>` in `X-Spur-Timestamp` and `X-Spur-Signature`, made just before the
+request (`auth: hmac`, Q-052). The `Content-Type` is the channel's first `allowedContentTypes`
+entry, else `application/octet-stream` (Q-490). Anything but `202` fails the drop with
+`http-in drop on channel <code> answered <status>`; the key, signature and body are never printed.
+
+`http-out` channels must send to the partner simulator's HTTP twin (WP-408b), whose base URL is
+`SPUR_HOLDOUT_HTTP_TWIN_URL` (default `http://127.0.0.1:4980`, the compose `partner-simulator`):
+an https URL, or plain http only on a loopback address, `localhost` or a compose service name
+(as for the mail twins, Q-495), with no credentials, query or fragment.
+The channel's `url` must have the same origin (scheme, host and port as written: `localhost` is
+not `127.0.0.1`) and a path under `<base path>/capture/`; otherwise the scenario's setup fails with
+`channel <code>: url is not on the HTTP twin`. The runner reads the requests captured on exactly
+that path through `/_captures`, oldest first, bodies unchanged, and names each one:
+
+1. its `filename` query parameter, else
+2. the file name of its `Content-Disposition` header (`filename*` before `filename`), else
+3. its position among the path's captures: `1`, `2`, ...
+
+This is the format 2 rule of CR-037 section 6; format 1 uses it too (Q-336 point 3). A scenario
+starts only when its path holds no captures, and the runner deletes the captures under the path
+when the scenario ends. That delete takes every path the channel's path is a prefix of, so the
+`http-out` URLs of scenarios that may run at the same time should not be prefixes of one another
+(`/capture/a` and `/capture/ab`); reads are always exact.
 
 ## Memory and `--concurrency`
 

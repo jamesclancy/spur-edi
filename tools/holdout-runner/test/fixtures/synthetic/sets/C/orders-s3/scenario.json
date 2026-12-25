@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "set": "C",
+  "tags": ["critical"],
+  "description": "Synthetic: an ORDERS D96A dropped on the s3 twin is polled on its schedule and delivered as JSON on the s3 twin.",
+  "bundle": "bundle.zip",
+  "secrets": {
+    "demo-in": { "accessKeyId": "set-by-the-test", "secretAccessKey": "set-by-the-test" },
+    "demo-out": { "accessKeyId": "set-by-the-test", "secretAccessKey": "set-by-the-test" }
+  },
+  "inbound": [{ "channel": "demo-in", "file": "inbound/orders.edi" }],
+  "expect": {
+    "outbound": [
+      { "channel": "demo-out", "name": "*", "file": "expected/order.json", "compare": "semantic" }
+    ],
+    "artifacts": [
+      { "match": { "kind": "file", "direction": "in", "filename": "orders.edi" }, "status": "ok" }
+    ]
+  },
+  "timeBudgetSeconds": 60
+}
