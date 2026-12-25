@@ -59,7 +59,10 @@ export function writeX12Groups(
       groups: groups.map(({ controlNumber, documents }) => ({
         functionalId: functionalId(documents[0] ?? first, settings),
         controlNumber,
-        documents: documents.map((d) => ({ tree: d.tree, controlNumber: d.controlNumber })),
+        documents: documents.map((d) => ({
+          tree: withConvention(d, settings.gsVersion),
+          controlNumber: d.controlNumber,
+        })),
       })),
     },
     first.grammar.grammar,
@@ -79,13 +82,31 @@ export function writeTa1(
     { grammar: 1, editype: 'x12', messageType: 'TA1', version: 1 },
   );
   const { element, segment } = settings.separators;
-  // Numbers and codes of this engine or of an ISA that was read: no separator can be in them.
+  // TA104 and TA105 are codes of this engine. TA101 to TA103 are copied from the inbound ISA, and the
+  // acknowledgement step makes no TA1 unless each is the digits of its ISA format and holds none of
+  // the separators of these settings (Q-446). So no separator can be in them.
   const values = Object.values(tree.c?.[0]?.f ?? {});
   const text = Buffer.from(`${['TA1', ...values].join(element)}${segment}`, 'latin1');
   return {
     bytes: Buffer.concat([bytes.subarray(0, ISA_BYTES), text, bytes.subarray(ISA_BYTES)]),
     issues,
   };
+}
+
+/**
+ * A 999 names its implementation convention in ST03 when its grammar declares that element: the GS08
+ * of the group it is written in (SPEC-Q-445). Any other set, a grammar whose ST has two elements, or an
+ * ST03 the document already has, is left as it is.
+ */
+function withConvention({ tree, grammar: { records } }: Content, gsVersion: string): Node {
+  const [set, , convention] = records.get('ST')?.fields ?? [];
+  if (set === undefined || convention === undefined) return tree;
+  const c = tree.c?.map((node) =>
+    node.rec === 'ST' && node.f[set.id] === '999' && node.f[convention.id] === undefined
+      ? { ...node, f: { ...node.f, [convention.id]: gsVersion } }
+      : node,
+  );
+  return c === undefined ? tree : { ...tree, c };
 }
 
 /** The fixed length of an ISA with its segment terminator. */

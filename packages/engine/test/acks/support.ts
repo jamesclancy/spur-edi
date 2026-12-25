@@ -123,7 +123,7 @@ export const ACK_999_ST03: GrammarDocument = {
     ...ACK_999.records,
     ST: {
       fields: [
-        ...((X12_SET.records?.ST as RecordDef).fields ?? []),
+        ...((X12_SET.records?.ST as RecordDef).fields as Field[]),
         { id: 'ST03', title: 'Implementation convention reference', type: 'AN', min: 1, max: 35 },
       ],
     },
