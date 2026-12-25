@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { attachmentName, parseMailMessage } from '../src/mail/mime.ts';
+import { OFF } from './helpers.ts';
 import {
   INLINE_WITH_FILENAME,
   mailWithAttachments,
@@ -93,7 +94,7 @@ describe('mail channel registration (WP-406)', () => {
     const { createChannelRegistry } = await import('../src/registry.ts');
     const { registerMailChannels } = await import('../src/index.ts');
     const registry = createChannelRegistry(createChannelSettingsRegistry());
-    registerMailChannels(registry);
+    registerMailChannels(registry, OFF);
     expect(registry.types()).toEqual([
       { type: 'imap', directions: ['in'] },
       { type: 'pop3', directions: ['in'] },
