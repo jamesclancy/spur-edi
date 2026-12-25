@@ -1,5 +1,5 @@
 # WP-321: Envelope field override hooks (CR-030 decision 2)
-Phase: P3 · Packages: packages/engine (src/envelope/step.ts, src/envelope/profile.ts, src/envelope/write.ts only if the overridden settings must pass through it, src/hooks/ from WP-319, README.md, tests) · Depends on: WP-319, WP-306, WP-306b, WP-306d, WP-308, WP-308a
+Phase: P3 · Packages: packages/engine (src/envelope/step.ts, src/envelope/profile.ts, src/envelope/write.ts only if the overridden settings must pass through it, src/hooks/ from WP-319, README.md, tests) · Depends on: WP-319, WP-306, WP-306b, WP-306d, WP-308, WP-308a, WP-509b
 Requirements: REQ-SCR-012, REQ-SCR-003, REQ-SCR-008, REQ-SCR-009, REQ-ENV-001, REQ-ENV-002, REQ-ENV-003, REQ-ENV-005, REQ-ENG-040..047, REQ-ENG-004, REQ-ACK-001; section 8 stage 4, "Error codes"; CR-030 (`EnvelopeOverrideHook`, "Limits") and decisions 2, 3 and 4; Q-387, Q-388, Q-390 (conservative readings); Q-199, Q-335
 
 ## Goal
