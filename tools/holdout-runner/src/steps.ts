@@ -1,8 +1,8 @@
 // The step engine of format 2 (CR-037 sections 3 and 7): runs `steps` in order, each after its
 // `delaySeconds`, inside the time budget from the start of the first step. This build runs
-// `drop` (with the `http` options of section 8), `wait`, `capture`, `action` (actions.ts), and
-// `clock` and `housekeeping` (section 12, WP-314o); the feature gate keeps scenarios with other
-// kinds from starting.
+// `drop` (with the `http` options of section 8), `wait`, `capture`, `action` (actions.ts),
+// `fault` (WP-314n), and `clock` and `housekeeping` (section 12, WP-314o); the feature gate keeps
+// scenarios with other kinds from starting.
 // Symptoms name the step number, its kind, channels and match fields, never a file's content or
 // a captured value (section 17 reporting rule).
 import { basename } from 'node:path';
@@ -42,7 +42,8 @@ export interface StepEnv {
   captures: Map<string, string>;
   /** The grammars `expect.outbound` entries name (CR-037 section 14). */
   grammars?: GrammarBook;
-  /** The target's kind: `clock` and `housekeeping` steps are local only (decision point 5). */
+  /** The target's kind: `fault`, `clock` and `housekeeping` steps are local only (CR-037
+   * decision point 5). */
   target?: 'local' | 'aws' | undefined;
 }
 
@@ -292,6 +293,19 @@ async function capture(
   return undefined;
 }
 
+/** Starts or clears a fault in the scenario's own stack (CR-037 section 11, WP-314n). */
+async function fault(env: StepEnv, step: StepOf<'fault'>): Promise<string | undefined> {
+  // CR-037 decision point 5: staging has no faults.
+  if (env.target === 'aws') return 'not available on target aws';
+  if (env.session.fault === undefined) return 'faults are not available on this target';
+  try {
+    await env.session.fault(step);
+  } catch (error) {
+    return safe(error);
+  }
+  return undefined;
+}
+
 /**
  * Moves the scenario's clock, or runs its housekeeping pass now, on its own stack (CR-037
  * section 12, WP-314o). Local target only (decision point 5).
@@ -345,6 +359,7 @@ export async function runSteps(
     else if (step.do === 'capture') outcome = await capture(env, step, answers);
     else if (step.do === 'action')
       outcome = await actionStep({ ...env, resolve: resolver(env.captures) }, step);
+    else if (step.do === 'fault') outcome = await fault(env, step);
     else if (step.do === 'clock' || step.do === 'housekeeping')
       outcome = await clockStep(env, step);
     // The feature gate stops scenarios with other step kinds before they start.

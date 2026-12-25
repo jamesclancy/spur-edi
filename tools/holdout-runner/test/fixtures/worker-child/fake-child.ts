@@ -24,40 +24,51 @@ if (tenant === 'fail') {
       `${JSON.stringify({ level: 'info', event, tenantId: tenant, ...fields })}\n`,
     );
   log('clock.offset', { offset });
-  process.on('message', (m: { op: string; id?: number; offsetMs?: number; ok?: boolean }) => {
-    if (m.op === 'clock') {
-      offset = m.offsetMs ?? offset;
-      log('clock.offset', { offset });
-      send({ op: 'done', id: m.id });
-    }
-    if (m.op === 'held') {
-      log('held', { ok: m.ok });
-      // The hold carried the id of the housekeeping call it belongs to.
-      send(m.ok ? { op: 'done', id: m.id } : { op: 'error', id: m.id, reason: 'Error' });
-    }
-    if (m.op === 'housekeeping') {
-      if (tenant === 'broken') send({ op: 'error', id: m.id, reason: 'SpurError' });
-      else if (tenant === 'holder')
-        send({
-          op: 'hold',
-          id: m.id,
-          queue: 'deliver',
-          jobs: [{ stage: 'deliver' }],
-          delaySeconds: 60,
-        });
-      else send({ op: 'done', id: m.id });
-    }
-    if (m.op === 'artifacts') {
-      if (tenant === 'broken') send({ op: 'error', id: m.id, reason: 'TypeError' });
-      else
-        send({
-          op: 'artifacts',
-          id: m.id,
-          artifacts: [{ id: 'a1', tenantId: tenant, createdAt: new Date(0) }],
-        });
-    }
-    if (m.op === 'stop' && tenant !== 'stubborn') process.exit(0);
-  });
+  // WP-314n: the MDN modes, from the environment and then from `mdn` messages.
+  let mdn: unknown = JSON.parse(process.env.SPUR_HOLDOUT_AS2_MDN ?? '{}');
+  process.on(
+    'message',
+    (m: { op: string; id?: number; modes?: unknown; offsetMs?: number; ok?: boolean }) => {
+      if (m.op === 'mdn') {
+        mdn = m.modes;
+        send({ op: 'mdn-set', id: m.id });
+      }
+      if (m.op === 'clock') {
+        offset = m.offsetMs ?? offset;
+        log('clock.offset', { offset });
+        send({ op: 'done', id: m.id });
+      }
+      if (m.op === 'held') {
+        log('held', { ok: m.ok });
+        // The hold carried the id of the housekeeping call it belongs to.
+        send(m.ok ? { op: 'done', id: m.id } : { op: 'error', id: m.id, reason: 'Error' });
+      }
+      if (m.op === 'housekeeping') {
+        if (tenant === 'broken') send({ op: 'error', id: m.id, reason: 'SpurError' });
+        else if (tenant === 'holder')
+          send({
+            op: 'hold',
+            id: m.id,
+            queue: 'deliver',
+            jobs: [{ stage: 'deliver' }],
+            delaySeconds: 60,
+          });
+        else send({ op: 'done', id: m.id });
+      }
+      if (m.op === 'artifacts' && tenant === 'mdn') {
+        send({ op: 'artifacts', id: m.id, artifacts: [{ id: 'a1', mdn }] });
+      } else if (m.op === 'artifacts') {
+        if (tenant === 'broken') send({ op: 'error', id: m.id, reason: 'TypeError' });
+        else
+          send({
+            op: 'artifacts',
+            id: m.id,
+            artifacts: [{ id: 'a1', tenantId: tenant, createdAt: new Date(0) }],
+          });
+      }
+      if (m.op === 'stop' && tenant !== 'stubborn') process.exit(0);
+    },
+  );
   if (tenant === 'stubborn') setInterval(() => {}, 1000);
   send({ op: 'ready' });
 }

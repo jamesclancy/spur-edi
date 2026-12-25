@@ -2,6 +2,7 @@ import { publishTenantConfig } from '@spur/config-compiler';
 import type { Database } from '@spur/db';
 import { type LogSink, scheduleIdOf } from '@spur/engine';
 import type {
+  AdapterSet,
   Artifact,
   Clock,
   JobQueue,
@@ -136,7 +137,9 @@ export async function removeTenantSchedules(
  * carry their secret references; the handlers are those of `pnpm dev` (REQ-ARC-005).
  */
 export function localWorkerStarter(options: WorkerStarterOptions) {
-  return async (tenantId: string): Promise<TenantWorker> => {
+  return async (
+    tenantId: string,
+  ): Promise<TenantWorker & { adapters: Pick<AdapterSet, 'tracking' | 'clock'> }> => {
     const control = options.runtime === undefined ? options.control : undefined;
     const owned =
       control === undefined ? undefined : await controlledRuntime(options, control, tenantId);
@@ -180,6 +183,8 @@ export function localWorkerStarter(options: WorkerStarterOptions) {
       housekeeping: async () => {
         await worker.housekeeping.every15m();
       },
+      // WP-314n: the stores an `mdn` fault records the stub's MDN with (as2-mdn.ts).
+      adapters: worker.runtime.adapters,
     };
   };
 }

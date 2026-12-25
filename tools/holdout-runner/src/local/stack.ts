@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import type { Clock, JobQueue } from '@spur/ports';
+import type { StubMdnMode } from '@spur/channels';
+import type { Artifact, Clock, JobQueue } from '@spur/ports';
 import { HeldSends, type Hold, OffsetClock } from '../clock.ts';
 import type { Fetch } from './api.ts';
+import { AS2_MDN_VARIABLE } from './child.ts';
 import type { TenantWorker } from './target.ts';
 
 // CR-037 section 4, decision point 4 (WP-314k): on the local target each scenario has its own
@@ -77,8 +79,21 @@ export interface ScenarioStack {
   readonly apiUrl: string;
   /** The base URL of that instance: `http-in` drops go to `<apiBase>/inbound/...`. */
   readonly apiBase: string;
-  /** Starts the scenario's worker for its tenant; once per stack. */
+  /**
+   * Starts the scenario's worker for its tenant; once per stack. While a `worker` fault has it
+   * stopped, the returned worker reads artifacts through the scenario's API instance.
+   */
   startWorker(tenantId: string): Promise<TenantWorker>;
+  /**
+   * WP-314n `fault: worker`: `stopped` kills the worker at once, as a crash would; `running`
+   * starts a new one for the tenant on the same queues. Both are idempotent.
+   */
+  setWorker?(state: 'stopped' | 'running'): Promise<void>;
+  /**
+   * WP-314n `mdn` fault: the MDN the AS2 stub of the scenario's worker reports for the next sends
+   * of a connector; `undefined` gives the stub its normal answer back. Kept across restarts.
+   */
+  setAs2Mdn?(connectorId: string, mode: StubMdnMode | undefined): Promise<void>;
   /**
    * Moves the scenario's clock forward (WP-314o): the API's at once, then the worker's, then
    * sends every held send the move reached. Resolves once they are sent. Absent on a stack
@@ -111,6 +126,8 @@ export interface ApiInstance {
   /** For example http://127.0.0.1:41234 (no trailing slash). */
   base: string;
   close(): Promise<void>;
+  /** A tenant's artifacts through the instance's stores, while its worker is stopped (WP-314n). */
+  artifacts?(tenantId: string): Promise<Artifact[]>;
 }
 
 /** The parts a stack is built from; tests pass fakes. */
@@ -152,9 +169,28 @@ export function stackOpener(
       await parts.deleteQueues(names).catch(() => {});
       throw error;
     }
+    let tenant: string | undefined;
+    /** The running worker; undefined before the start, and while a fault has it stopped. */
     let worker: TenantWorker | undefined;
-    let starting: Promise<TenantWorker> | undefined;
     let closing: Promise<void> | undefined;
+    /** Worker starts, kills and MDN changes, one at a time and in order (WP-314n). */
+    let queue: Promise<unknown> = Promise.resolve();
+    const serial = <T>(work: () => Promise<T>): Promise<T> => {
+      const run = queue.then(work, work);
+      queue = run.catch(() => {});
+      return run;
+    };
+    const mdn: Record<string, StubMdnMode> = {};
+    const launch = async (tenantId: string): Promise<void> => {
+      const env =
+        Object.keys(mdn).length === 0 ? own : { ...own, [AS2_MDN_VARIABLE]: JSON.stringify(mdn) };
+      // WP-314o: a restarted worker starts on the clock as far as it has moved, and hands its
+      // delayed sends to this stack's holder, which a kill leaves alone.
+      worker = await parts.startWorker(env, tenantId, {
+        clockOffsetMs: clock.offsetMs,
+        hold: (queue, jobs, delaySeconds) => held.hold(queue, jobs, delaySeconds),
+      });
+    };
     const step = async (event: string, run: () => Promise<void>) => {
       try {
         await run();
@@ -162,39 +198,99 @@ export function stackOpener(
         parts.warn?.(event, { token, error: error instanceof Error ? error.name : 'unknown' });
       }
     };
+    const refuseClosed = () => new Error('the scenario stack is closed');
     return {
       apiUrl: `${api.base}/graphql`,
       apiBase: api.base,
       async startWorker(tenantId) {
-        if (closing !== undefined) throw new Error('the scenario stack is closed');
-        if (starting !== undefined) throw new Error('the scenario worker has started already');
-        starting = parts.startWorker(own, tenantId, {
-          clockOffsetMs: clock.offsetMs,
-          hold: (queue, jobs, delaySeconds) => held.hold(queue, jobs, delaySeconds),
+        if (closing !== undefined) throw refuseClosed();
+        if (tenant !== undefined) throw new Error('the scenario worker has started already');
+        tenant = tenantId;
+        await serial(() => launch(tenantId));
+        const own: Pick<TenantWorker, 'stop' | 'artifacts'> = {
+          stop: () =>
+            serial(async () => {
+              const running = worker;
+              worker = undefined;
+              await running?.stop();
+            }),
+          artifacts: (...args: Parameters<TenantWorker['artifacts']>) => {
+            if (worker !== undefined) return worker.artifacts(...args);
+            if (api.artifacts !== undefined) return api.artifacts(tenantId);
+            return Promise.reject(new Error('the scenario worker is stopped'));
+          },
+        };
+        // The handle outlives restarts (WP-314n), so every other member of the worker (reads other
+        // packages add to TenantWorker, such as runs or channel health) is forwarded to whichever
+        // worker runs now: a new member needs no change here. While the worker is stopped, such
+        // a call is refused rather than answered from a dead process.
+        return new Proxy(own as TenantWorker, {
+          get(target, prop, receiver) {
+            if (prop in target) return Reflect.get(target, prop, receiver);
+            // Not a thenable, so awaiting the handle never calls into the worker.
+            if (prop === 'then' || typeof prop === 'symbol') return undefined;
+            const current = worker as (TenantWorker & Record<PropertyKey, unknown>) | undefined;
+            const value = current?.[prop];
+            if (typeof value === 'function') return value.bind(current);
+            if (value !== undefined || current !== undefined) return value;
+            return () => Promise.reject(new Error('the scenario worker is stopped'));
+          },
         });
-        worker = await starting;
-        return worker;
+      },
+      setWorker(state) {
+        return serial(async () => {
+          if (closing !== undefined) throw refuseClosed();
+          if (tenant === undefined) throw new Error('the scenario worker has not started');
+          if (state === 'running') {
+            if (worker === undefined) await launch(tenant);
+            return;
+          }
+          const running = worker;
+          worker = undefined;
+          if (running === undefined) return;
+          if (running.kill === undefined) throw new Error('the scenario worker cannot be killed');
+          await running.kill();
+        });
+      },
+      setAs2Mdn(connectorId, mode) {
+        return serial(async () => {
+          if (mode === undefined) delete mdn[connectorId];
+          else mdn[connectorId] = mode;
+          if (worker === undefined) return;
+          if (worker.setAs2Mdn === undefined)
+            throw new Error('the scenario worker has no AS2 stub');
+          await worker.setAs2Mdn({ ...mdn });
+        });
       },
       async advanceClock(seconds) {
-        if (closing !== undefined) throw new Error('the scenario stack is closed');
+        if (closing !== undefined) throw refuseClosed();
         clock.advance(seconds);
-        if (worker !== undefined) {
+        // A worker starting meanwhile starts with the new offset.
+        await serial(async () => {
+          if (worker === undefined) return;
           if (worker.setClockOffset === undefined) throw new Error('the worker has no clock');
           await worker.setClockOffset(clock.offsetMs);
-        }
+        });
         await held.release();
       },
-      async housekeeping() {
-        if (closing !== undefined) throw new Error('the scenario stack is closed');
-        if (worker === undefined) throw new Error('the scenario worker has not started');
-        if (worker.housekeeping === undefined) throw new Error('the worker has no housekeeping');
-        await worker.housekeeping();
+      housekeeping() {
+        return serial(async () => {
+          if (closing !== undefined) throw refuseClosed();
+          if (tenant === undefined) throw new Error('the scenario worker has not started');
+          if (worker === undefined) throw new Error('the scenario worker is stopped');
+          if (worker.housekeeping === undefined) throw new Error('the worker has no housekeeping');
+          await worker.housekeeping();
+        });
       },
       close() {
         closing ??= (async () => {
           // A worker still starting is stopped once it has.
-          const running = worker ?? (await starting?.catch(() => undefined));
-          if (running !== undefined) await step('holdout.worker_stop_failed', () => running.stop());
+          await serial(async () => {
+            const running = worker;
+            worker = undefined;
+            if (running !== undefined)
+              await step('holdout.worker_stop_failed', () => running.stop());
+          });
           held.close();
           await step('holdout.api_stop_failed', () => api.close());
           await step('holdout.queue_delete_failed', () => parts.deleteQueues(names));

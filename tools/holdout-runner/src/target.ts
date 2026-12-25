@@ -1,3 +1,5 @@
+import type { FaultStep } from './faults.ts';
+
 /** An outbound file a twin holds. */
 export interface OutboundFile {
   name: string;
@@ -54,6 +56,11 @@ export interface ScenarioSetup {
   tenantSettings?: Record<string, unknown>;
   /** `channels.<code>` bindings and preparation, with tokens still in them (WP-314g). */
   bindings?: Record<string, ChannelBinding>;
+  /**
+   * Channels that channel faults name (WP-314n): those of a proxied type get a fault proxy, and
+   * their `{twin.host}` and `{twin.port}` name it.
+   */
+  faultChannels?: string[];
 }
 
 /** One channel's binding and preparation (CR-037 section 5), files read from the scenario. */
@@ -110,6 +117,11 @@ export interface Session {
    * that role's API key (CR-037 section 9). Absent on a target that cannot act yet.
    */
   graphql?(role: Role, query: string, variables: Record<string, unknown>): Promise<GraphqlAnswer>;
+  /**
+   * Starts or clears a fault (CR-037 section 11, WP-314n) in this scenario only. Absent on a target
+   * without faults. Every fault ends when the session closes.
+   */
+  fault?(step: FaultStep): Promise<void>;
   /**
    * Moves the clock of this scenario's API and worker forward by `seconds` and sends the delayed
    * queue sends it reaches (CR-037 section 12, WP-314o). Absent on a target without clock control.

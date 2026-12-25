@@ -1,5 +1,6 @@
 import { type ChildProcess, fork } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import type { StubMdnMode } from '@spur/channels';
 import type { Artifact, Job, QueueName } from '@spur/ports';
 import { z } from 'zod';
 import type { Hold } from '../clock.ts';
@@ -33,9 +34,17 @@ export interface SpawnOptions {
 /** A worker in a child process. */
 export interface ChildWorker extends TenantWorker {
   readonly pid: number | undefined;
+  kill(): Promise<void>;
+  setAs2Mdn(modes: Readonly<Record<string, StubMdnMode>>): Promise<void>;
   setClockOffset(offsetMs: number): Promise<void>;
   housekeeping(): Promise<void>;
 }
+
+/**
+ * The AS2 stub MDN modes by connector id a worker child starts with, as JSON (WP-314n). Read by
+ * `worker-child.ts` only, never by the product.
+ */
+export const AS2_MDN_VARIABLE = 'SPUR_HOLDOUT_AS2_MDN';
 
 /**
  * The clock offset a worker child starts with, in ms (WP-314o). Read by `worker-child.ts` only,
@@ -50,6 +59,7 @@ const fromChild = z.discriminatedUnion('op', [
   z.object({ op: z.literal('failed'), reason: z.string() }),
   z.object({ op: z.literal('artifacts'), id: z.number(), artifacts: z.array(z.unknown()) }),
   z.object({ op: z.literal('error'), id: z.number(), reason: z.string() }),
+  z.object({ op: z.literal('mdn-set'), id: z.number() }),
   z.object({ op: z.literal('done'), id: z.number() }),
   z.object({
     op: z.literal('hold'),
@@ -65,6 +75,7 @@ const logLine = z.looseObject({ level: z.string(), event: z.string() });
 export type ToChild =
   | { op: 'artifacts'; id: number }
   | { op: 'stop' }
+  | { op: 'mdn'; id: number; modes: Record<string, StubMdnMode> }
   | { op: 'clock'; id: number; offsetMs: number }
   | { op: 'housekeeping'; id: number }
   | { op: 'held'; id: number; ok: boolean };
@@ -139,7 +150,7 @@ export async function spawnWorker(
       pending.delete(m.id);
       if (entry === undefined) return;
       if (m.op === 'artifacts') entry.resolve(m.artifacts as Artifact[]);
-      else if (m.op === 'done') entry.resolve(undefined);
+      else if (m.op === 'done' || m.op === 'mdn-set') entry.resolve(undefined);
       else entry.reject(new Error(`${entry.what} failed: ${m.reason}`));
     }
   });
@@ -180,6 +191,10 @@ export async function spawnWorker(
   return {
     pid: child.pid,
     artifacts: () => call<Artifact[]>('reading artifacts', (id) => ({ op: 'artifacts', id })),
+    /** WP-314n `fault: worker`: SIGKILL, as a crash would; jobs in flight are left as they are. */
+    kill,
+    setAs2Mdn: (modes) =>
+      call<void>('setting the MDN mode', (id) => ({ op: 'mdn', id, modes: { ...modes } })),
     setClockOffset: (offsetMs) =>
       call<void>('setting the clock', (id) => ({ op: 'clock', id, offsetMs })),
     housekeeping: () => call<void>('the housekeeping pass', (id) => ({ op: 'housekeeping', id })),

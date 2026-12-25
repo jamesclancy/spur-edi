@@ -181,11 +181,13 @@ export async function inProcessApi(
   control?: ApiControl,
 ): Promise<ApiInstance> {
   // Loaded on first use: the CLI's usage errors need none of the API's modules.
-  const [{ buildApi }, { createLocalApiAdapters }, { startLocalServer }] = await Promise.all([
-    import('@spur/api/src/wiring.ts'),
-    import('@spur/api/src/local-adapters.ts'),
-    import('@spur/api/src/node-adapter.ts'),
-  ]);
+  const [{ buildApi }, { createLocalApiAdapters }, { startLocalServer }, { tenantArtifacts }] =
+    await Promise.all([
+      import('@spur/api/src/wiring.ts'),
+      import('@spur/api/src/local-adapters.ts'),
+      import('@spur/api/src/node-adapter.ts'),
+      import('./worker.ts'),
+    ]);
   const quiet = {
     info: () => {},
     warn: (message: string, data?: Record<string, unknown>) => stderrLog.warn(message, data ?? {}),
@@ -227,6 +229,8 @@ export async function inProcessApi(
   const port = typeof address === 'object' && address !== null ? address.port : 0;
   return {
     base: `http://127.0.0.1:${port}`,
+    // WP-314n: read through the API's stores while a `worker` fault has the worker stopped.
+    artifacts: (tenantId) => tenantArtifacts(api.adapters, tenantId),
     async close() {
       await new Promise<void>((resolve) => {
         server.close(() => resolve());

@@ -1,14 +1,17 @@
 // The worker child process of one scenario (WP-314k deliverable 3), started by `spawnWorker`
 // (child.ts) with the scenario's environment and its tenant id as the only argument. It runs the
 // `pnpm dev` worker for that tenant (REQ-ARC-005), writes its log lines as JSON on stdout, and
-// answers the runner over IPC: artifact reads, clock moves, housekeeping passes and stop. Its
-// delayed queue sends go to the runner, which holds them on the scenario clock (WP-314o).
+// answers the runner over IPC: artifact reads, clock moves, housekeeping passes, MDN modes and
+// stop. Its delayed queue sends go to the runner, which holds them on the scenario clock (WP-314o).
+
+import type { StubMdnMode } from '@spur/channels';
 import { createDbClient } from '@spur/db';
 import { isSpurError } from '@spur/domain';
 import type { LogSink } from '@spur/engine';
 import { z } from 'zod';
 import { delayingQueue, OffsetClock } from '../clock.ts';
-import { CLOCK_OFFSET_VARIABLE, type ToChild } from './child.ts';
+import { installMdnOverride, type MdnDeps, mdnModesSchema } from './as2-mdn.ts';
+import { AS2_MDN_VARIABLE, CLOCK_OFFSET_VARIABLE, type ToChild } from './child.ts';
 import type { TenantWorker } from './target.ts';
 import { localWorkerStarter } from './worker.ts';
 
@@ -32,10 +35,25 @@ const send = (message: Record<string, unknown>) =>
 const message = z.discriminatedUnion('op', [
   z.object({ op: z.literal('artifacts'), id: z.number() }),
   z.object({ op: z.literal('stop') }),
+  z.object({ op: z.literal('mdn'), id: z.number(), modes: mdnModesSchema }),
   z.object({ op: z.literal('clock'), id: z.number(), offsetMs: z.number() }),
   z.object({ op: z.literal('housekeeping'), id: z.number() }),
   z.object({ op: z.literal('held'), id: z.number(), ok: z.boolean() }),
 ]) satisfies z.ZodType<ToChild>;
+
+// WP-314n `mdn` faults: the modes this scenario's runner set, from the start and then by message.
+let mdnModes: Readonly<Record<string, StubMdnMode>> = (() => {
+  const parsed = mdnModesSchema.safeParse(JSON.parse(process.env[AS2_MDN_VARIABLE] ?? '{}'));
+  return parsed.success ? parsed.data : {};
+})();
+let startedWith!: (deps: MdnDeps) => void;
+installMdnOverride(
+  () => mdnModes,
+  new Promise<MdnDeps>((resolve) => {
+    startedWith = resolve;
+  }),
+  log,
+);
 
 // WP-314o: the scenario clock, as far ahead as the runner says, and the delayed sends handed to
 // the runner, each answered over IPC.
@@ -63,12 +81,14 @@ const db = createDbClient({
 });
 let worker: TenantWorker;
 try {
-  worker = await localWorkerStarter({
+  const started = await localWorkerStarter({
     env: process.env,
     db: db.db,
     log,
     control: { clock, queue: (inner) => delayingQueue(inner, hold) },
   })(tenantId);
+  startedWith(started.adapters);
+  worker = started;
 } catch (error) {
   await send({ op: 'failed', reason: reasonOf(error) });
   await db.close().catch(() => {});
@@ -93,6 +113,11 @@ process.on('message', (raw: unknown) => {
   const m = parsed.data;
   if (m.op === 'stop') {
     void stop();
+    return;
+  }
+  if (m.op === 'mdn') {
+    mdnModes = m.modes;
+    void send({ op: 'mdn-set', id: m.id });
     return;
   }
   if (m.op === 'held') {

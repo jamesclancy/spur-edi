@@ -37,7 +37,7 @@ export const FEATURES = {
   /** WP-314m */
   'step console': false,
   /** WP-314n */
-  'step fault': false,
+  'step fault': true,
   /** WP-314o */
   'step clock': true,
   'step housekeeping': true,
