@@ -143,6 +143,38 @@ describe('Routes (AC4, AC6)', () => {
     });
   });
 
+  it('WP-306e REQ-WEB-009 a rename saves each leg merge policy with its caps unchanged', async () => {
+    const window = { kind: 'window', windowSeconds: 300, maxDocuments: 100, maxBytes: 1_000_000 };
+    const perRun = { kind: 'per-run', maxDocuments: 50 };
+    const capped: RouteRow = {
+      ...route,
+      outbound: [
+        { ...route.outbound[0], mergePolicy: window } as RouteRow['outbound'][number],
+        {
+          ...route.outbound[0],
+          id: 'ro-2',
+          seq: 1,
+          mergePolicy: perRun,
+        } as RouteRow['outbound'][number],
+      ],
+    };
+    wrap('DEVELOPER', <RoutesScreen routes={[capped]} choices={choices} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit GLOBEX-ORDERS' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.clear(dialog.getByLabelText(/^Name/));
+    await user.type(dialog.getByLabelText(/^Name/), 'Renamed');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    const [call] = calls;
+    const { input } = (call?.variables ?? {}) as { input: { name: string; outbound: unknown[] } };
+    expect(input.name).toBe('Renamed');
+    expect(input.outbound.map((l) => (l as { mergePolicy: unknown }).mergePolicy)).toEqual([
+      window,
+      perRun,
+    ]);
+  });
+
   it('REQ-WEB-004 a rename keeps stored references the choices cannot list', async () => {
     const unlisted: RouteRow = {
       ...route,

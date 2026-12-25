@@ -35,3 +35,23 @@ export function manifest(): Record<string, string> {
     readFileSync(new URL('../src/gql/persisted-documents.json', import.meta.url), 'utf8'),
   );
 }
+
+/**
+ * Collects the CSP violations the page reports (R-06, Q-481): the browser's own console messages
+ * and every `securitypolicyviolation` event, including one for a caught `new Function` probe.
+ * Call it before the first navigation.
+ */
+export async function watchCspViolations(page: Page): Promise<string[]> {
+  const violations: string[] = [];
+  page.on('console', (msg) => {
+    if (/Content[- ]Security[- ]Policy|unsafe-eval/i.test(msg.text())) violations.push(msg.text());
+  });
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (e) => {
+      console.error(
+        `Content Security Policy violation: ${e.violatedDirective} ${e.blockedURI} ${e.sourceFile}:${e.lineNumber}:${e.columnNumber}`,
+      );
+    });
+  });
+  return violations;
+}

@@ -1,3 +1,4 @@
+import { fromFormValue, toFormValue } from '@spur/ui';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RoutingOptionsQuery, RoutingPartnersQuery } from '../src/gql/graphql';
 import {
@@ -122,6 +123,26 @@ describe('routing form choices (WP-515)', () => {
       inbound: [{ channelId: '', messageType: null, unknownPartnerPolicy: 'ERROR', seq: 0 }],
       outbound: [{ channelId: 'c3', testIndicator: true, mergePolicy: { kind: 'none' }, seq: 0 }],
     });
+  });
+
+  it('WP-306e REQ-WEB-009 a stored merge cap survives the form round trip into routeInput', () => {
+    const c = routingChoices(options, partners);
+    const schema = routeFormSchema(c);
+    const policies = [
+      { kind: 'window', windowSeconds: 300, maxDocuments: 100, maxBytes: 1_000_000 },
+      { kind: 'per-run', maxDocuments: 100 },
+      { kind: 'window', windowSeconds: 60 },
+      { kind: 'none' },
+    ];
+    const stored = {
+      code: 'R',
+      name: 'Route',
+      mode: 'TRANSLATE',
+      inbound: [],
+      outbound: policies.map((mergePolicy) => ({ channelId: 'AS2-OUT', mergePolicy })),
+    };
+    const values = fromFormValue(schema, toFormValue(schema, stored)) as Record<string, unknown>;
+    expect(routeInput(values, c).outbound.map((l) => l.mergePolicy)).toEqual(policies);
   });
 
   it('REQ-WEB-009 merge policy and schedule as list text', () => {

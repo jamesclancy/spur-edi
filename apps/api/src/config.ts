@@ -9,6 +9,9 @@ const commaList = (v: string | undefined) =>
     .map((a) => a.trim())
     .filter((a) => a !== '');
 
+/** The OIDC URLs that must be https under `SPUR_RUNTIME=aws` (REQ-SEC-004). */
+const OIDC_URLS = ['SPUR_OIDC_ISSUER', 'SPUR_OIDC_JWKS_URI', 'SPUR_OIDC_USERINFO_URI'] as const;
+
 /** Environment of the API entry points, validated at the boundary (REQ-CON-003). */
 export const apiEnvSchema = z
   .object({
@@ -68,6 +71,22 @@ export const apiEnvSchema = z
   .refine((e) => e.SPUR_ENV !== 'production' || e.SPUR_PERSISTED_DOCUMENTS.length > 0, {
     path: ['SPUR_PERSISTED_DOCUMENTS'],
     message: 'Production needs at least one persisted-document manifest',
+  })
+  .superRefine((e, ctx) => {
+    // REQ-SEC-004 (WP-535): in a deployment a bearer token or signing key never crosses the
+    // network in clear text. `local` and `memory` keep http for the mock-oauth2-server. The issue
+    // names the variable only, never its value.
+    if (e.SPUR_RUNTIME !== 'aws') return;
+    for (const name of OIDC_URLS) {
+      const value = e[name];
+      if (value !== undefined && new URL(value).protocol !== 'https:') {
+        ctx.addIssue({
+          code: 'custom',
+          path: [name],
+          message: 'Must be https under SPUR_RUNTIME=aws',
+        });
+      }
+    }
   });
 export type ApiEnv = z.infer<typeof apiEnvSchema>;
 

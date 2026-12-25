@@ -1,3 +1,4 @@
+import { MAX_MERGE_BYTES, MAX_MERGE_DOCUMENTS } from '@spur/domain';
 import type { JsonSchema } from '@spur/ui';
 import type {
   ConfigRoutesQuery,
@@ -94,17 +95,43 @@ export const editype = (description?: string): JsonSchema => ({
   description,
 });
 
+/**
+ * The optional caps of a merge batch (CR-040). The form shows them so that saving a leg keeps a
+ * stored cap: a key the form does not render would be dropped (WP-306e follow-up, WP-535).
+ */
+const MERGE_CAPS: Record<string, JsonSchema> = {
+  maxDocuments: {
+    type: 'integer',
+    minimum: 1,
+    maximum: MAX_MERGE_DOCUMENTS,
+    title: 'Max documents',
+    description: `Most documents in one merged file; not set means ${MAX_MERGE_DOCUMENTS}.`,
+  },
+  maxBytes: {
+    type: 'integer',
+    minimum: 1,
+    maximum: MAX_MERGE_BYTES,
+    title: 'Max bytes',
+    description: `Most bytes in one merged file; not set means ${MAX_MERGE_BYTES}.`,
+  },
+};
+
 const MERGE_POLICY: JsonSchema = {
   title: 'Merge policy',
   description: 'How documents for the same partner are merged into one outbound file.',
   oneOf: [
     { type: 'object', properties: { kind: { const: 'none' } }, required: ['kind'] },
-    { type: 'object', properties: { kind: { const: 'per-run' } }, required: ['kind'] },
+    {
+      type: 'object',
+      properties: { kind: { const: 'per-run' }, ...MERGE_CAPS },
+      required: ['kind'],
+    },
     {
       type: 'object',
       properties: {
         kind: { const: 'window' },
         windowSeconds: { type: 'integer', minimum: 1, maximum: 86_400, title: 'Window seconds' },
+        ...MERGE_CAPS,
       },
       required: ['kind', 'windowSeconds'],
     },

@@ -23,6 +23,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
+    "generate:validator": "node scripts/generate-validator.ts",
     "test": "vitest run",
     "test:contract": "vitest run --config vitest.contract.config.ts"
   },

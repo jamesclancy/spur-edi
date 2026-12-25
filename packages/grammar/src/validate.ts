@@ -1,9 +1,10 @@
 // Grammar loader front door (REQ-GRM-001): every grammar, YAML or JSON, is checked
 // against schema/grammar.v1.json here. Pure: no I/O (REQ-CON-002).
 import { SpurError } from '@spur/domain';
-import { Ajv2020, type ErrorObject } from 'ajv/dist/2020.js';
+import type { ErrorObject } from 'ajv/dist/2020.js';
 import { parseDocument } from 'yaml';
 import grammarSchema from '../schema/grammar.v1.json' with { type: 'json' };
+import precompiledValidator from './generated/grammar-validator.ts';
 import type { GrammarDocument, GrammarIssue, StructureNode } from './types.ts';
 
 export { grammarSchema };
@@ -27,18 +28,15 @@ export const X12_ONLY_SYNTAX_KEYS = ['transactionSetId', 'x12Version'] as const;
  */
 export const MAX_NESTING_DEPTH = 128;
 
-// Absolute URI per RFC 3986: a scheme, a colon, then no whitespace.
-const URI = /^[A-Za-z][A-Za-z0-9+.-]*:\S+$/;
-const isUri = (value: string): boolean => URI.test(value);
+interface SchemaValidator {
+  (value: unknown): boolean;
+  errors?: ErrorObject[] | null;
+}
 
-const ajv = new Ajv2020({
-  allErrors: true,
-  strict: true,
-  strictTypes: false,
-  strictRequired: false,
-});
-ajv.addFormat('uri', { type: 'string', validate: isUri });
-const validateSchema = ajv.compile(grammarSchema);
+// Ajv standalone code generated from the schema by scripts/generate-validator.ts with the options
+// and `uri` format in validator-options.ts: no `new Function` at run time, so the console's CSP
+// needs no 'unsafe-eval' (Q-481).
+const validateSchema = precompiledValidator as unknown as SchemaValidator;
 
 const escapePointer = (token: string): string => token.replace(/~/g, '~0').replace(/\//g, '~1');
 

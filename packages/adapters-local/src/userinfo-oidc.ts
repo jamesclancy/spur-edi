@@ -1,6 +1,6 @@
 import { SpurError } from '@spur/domain';
 import { z } from 'zod';
-import { emailVerifiedClaim } from './token-oidc.ts';
+import { emailVerifiedClaim, leavesHttps } from './token-oidc.ts';
 
 /** What the identity provider's userinfo endpoint says about the bearer (CR-039). */
 export interface Userinfo {
@@ -19,16 +19,21 @@ export interface UserinfoClient {
   fetchUserinfo(accessToken: string, subject: string): Promise<Userinfo>;
 }
 
-export const oidcUserinfoConfigSchema = z.object({
-  /** Issuer URL, as for the verifier; its discovery document names `userinfo_endpoint`. */
-  issuer: z.url(),
-  /** Userinfo URL; default from the issuer's OpenID discovery document. */
-  userinfoUri: z.url().optional(),
-  /** Per-call limit, discovery included. */
-  timeoutMs: z.int().positive().max(30_000).default(3000),
-  /** Largest answer read; a userinfo answer is a few hundred bytes. */
-  maxBytes: z.int().positive().max(1_048_576).default(65_536),
-});
+export const oidcUserinfoConfigSchema = z
+  .object({
+    /** Issuer URL, as for the verifier; its discovery document names `userinfo_endpoint`. */
+    issuer: z.url(),
+    /** Userinfo URL; default from the issuer's OpenID discovery document. */
+    userinfoUri: z.url().optional(),
+    /** Per-call limit, discovery included. */
+    timeoutMs: z.int().positive().max(30_000).default(3000),
+    /** Largest answer read; a userinfo answer is a few hundred bytes. */
+    maxBytes: z.int().positive().max(1_048_576).default(65_536),
+  })
+  .refine((c) => c.userinfoUri === undefined || !leavesHttps(c.issuer, c.userinfoUri), {
+    path: ['userinfoUri'],
+    message: 'Must be https when the issuer is',
+  });
 export type OidcUserinfoConfig = z.input<typeof oidcUserinfoConfigSchema>;
 
 const userinfoSchema = z.object({
@@ -169,6 +174,10 @@ export class OidcUserinfoClient implements UserinfoClient {
     );
     const parsed = discoverySchema.safeParse(document);
     if (!parsed.success) throw new UserinfoFailure('discovery');
+    // REQ-SEC-004: the bearer token never goes to an http endpoint of an https issuer.
+    if (leavesHttps(this.#config.issuer, parsed.data.userinfo_endpoint)) {
+      throw new UserinfoFailure('discovery');
+    }
     return parsed.data.userinfo_endpoint;
   }
 }

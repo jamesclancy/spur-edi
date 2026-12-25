@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { apiRequests, JWT, manifest, signIn } from './helpers.ts';
+import { apiRequests, JWT, manifest, signIn, watchCspViolations } from './helpers.ts';
 
 test('REQ-WEB-002 an unauthenticated visit to /t/<slug>/ signs in with PKCE and returns to the page', async ({
   page,
@@ -215,20 +215,10 @@ test('REQ-WEB-007 every navigation entry and the tenant switcher work by keyboar
   );
 });
 
-test('R-06 the signed-in dashboard renders under the CSP and the browser reports no violation', async ({
+test('R-06 Q-481 the signed-in dashboard renders under the CSP and the browser reports no violation', async ({
   page,
 }) => {
-  const violations: string[] = [];
-  page.on('console', (msg) => {
-    if (/Content[- ]Security[- ]Policy/i.test(msg.text())) violations.push(msg.text());
-  });
-  await page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      console.error(
-        `Content Security Policy violation: ${e.violatedDirective} ${e.blockedURI} ${e.sourceFile}:${e.lineNumber}:${e.columnNumber}`,
-      );
-    });
-  });
+  const violations = await watchCspViolations(page);
   await signIn(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
   await page.getByRole('button', { name: /Switch tenant/ }).waitFor();
@@ -242,6 +232,10 @@ test('R-06 the signed-in dashboard renders under the CSP and the browser reports
   const res = await page.request.get('/t/acme/');
   const csp = res.headers()['content-security-policy'] ?? '';
   expect(csp).toContain("frame-ancestors 'none'");
+  // Q-481: no eval for anything, and inline script only with the nonce.
+  const scriptSrc = csp.split(';').find((d) => d.trim().startsWith('script-src')) ?? '';
+  expect(csp).not.toContain("'unsafe-eval'");
+  expect(scriptSrc).not.toContain("'unsafe-inline'");
   expect(res.headers()['x-frame-options']).toBe('DENY');
   const nonce = /'nonce-([^']+)'/.exec(csp)?.[1];
   expect(nonce).toBeTruthy();
