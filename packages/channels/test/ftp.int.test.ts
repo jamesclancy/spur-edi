@@ -17,6 +17,7 @@ import {
   type InboundChannelHarness,
   type OutboundChannelHarness,
 } from '../testing/index.ts';
+import { OFF } from './helpers.ts';
 
 // WP-404 integration tests against the pure-ftpd twin pinned in docker/compose.yaml, started by
 // test/ftp-global-setup.ts with Testcontainers on random host ports.
@@ -119,7 +120,7 @@ function inboundHarness(mode: Mode): () => Promise<InboundChannelHarness> {
   return async () => {
     const folder = await freshFolder('in', 'done');
     const { factory } = instrumented();
-    const adapters = createFtpChannelAdapters({ clientFactory: factory });
+    const adapters = createFtpChannelAdapters({ ...OFF, clientFactory: factory });
     const settings = { ...connection(mode), inboundPath: `${folder}/in` };
     return {
       adapter: mode === 'plain' ? adapters.ftpInbound : adapters.ftpsInbound,
@@ -145,7 +146,7 @@ function outboundHarness(mode: Mode): () => Promise<OutboundChannelHarness> {
   return async () => {
     const folder = await freshFolder('out');
     const { factory, log } = instrumented();
-    const adapters = createFtpChannelAdapters({ clientFactory: factory });
+    const adapters = createFtpChannelAdapters({ ...OFF, clientFactory: factory });
     const settings = { ...connection(mode), outboundPath: `${folder}/out` };
     return {
       adapter: mode === 'plain' ? adapters.ftpOutbound : adapters.ftpsOutbound,
@@ -190,7 +191,7 @@ function channel(type: string, direction: 'in' | 'out', settings: Record<string,
 function registryFor(factory?: FtpClientFactory) {
   const registry = createChannelRegistry(createChannelSettingsRegistry());
   const adapters = createFtpChannelAdapters(
-    factory === undefined ? {} : { clientFactory: factory },
+    factory === undefined ? OFF : { ...OFF, clientFactory: factory },
   );
   registry.registerInbound(adapters.ftpInbound);
   registry.registerOutbound(adapters.ftpOutbound);

@@ -8,7 +8,7 @@ import { createChannelRegistry } from '../src/registry.ts';
 import { connectSftp, hostKeyFingerprint, registerSftpChannel } from '../src/sftp/index.ts';
 import { testChannel } from '../src/test-connection.ts';
 import { createStaticSecretStore } from '../testing/index.ts';
-import { captureLogger } from './helpers.ts';
+import { captureLogger, OFF } from './helpers.ts';
 import { ed25519KeyPair } from './ssh-keys.ts';
 
 // The real ssh2 client against an in-process ssh2 server on a random port: shows that the
@@ -126,7 +126,7 @@ function channel(settings: Record<string, unknown>): CompiledChannel {
 }
 
 const registry = createChannelRegistry(createChannelSettingsRegistry());
-registerSftpChannel(registry);
+registerSftpChannel(registry, OFF);
 const logger = captureLogger();
 const run = (settings: Record<string, unknown>, secrets: Record<string, string>) =>
   testChannel(channel(settings), {
@@ -197,5 +197,32 @@ describe('sftp over ssh2 (in-process server)', () => {
     for (const secret of [PASSWORD, 'wrong-password-value', strangerKey.private, 'not a key']) {
       expect(text).not.toContain(secret);
     }
+  });
+});
+
+describe('sftp under an enforced destination policy (WP-413)', () => {
+  // Loopback is allowed through an operator network so the in-process server can be reached;
+  // the name resolves to it through a fake resolver.
+  const policed = createChannelRegistry(createChannelSettingsRegistry());
+  registerSftpChannel(policed, {
+    destinations: { enforce: true, allowedNetworks: ['127.0.0.1/32'] },
+    resolve: async () => [{ address: '127.0.0.1', family: 4 }],
+  });
+  const runPoliced = (settings: Record<string, unknown>) =>
+    testChannel(channel({ host: 'sftp.partner.test', ...settings }), {
+      registry: policed,
+      secrets: createStaticSecretStore({ [SECRET_REF]: { password: PASSWORD } }),
+      clock: new TestClock(),
+    });
+
+  it('REQ-CH-006 REQ-SEC-012 the pinned host key still applies: the right key connects, a wrong one gives CHANNEL_AUTH (AC6)', async () => {
+    expect(await runPoliced({})).toMatchObject({ ok: true, errorCode: null });
+    authAttempts.length = 0;
+    expect(await runPoliced({ hostKeys: [OTHER_PIN] })).toMatchObject({
+      ok: false,
+      errorCode: 'CHANNEL_AUTH',
+      message: 'The remote host key is unknown or does not match the pinned key',
+    });
+    expect(authAttempts).toEqual([]);
   });
 });

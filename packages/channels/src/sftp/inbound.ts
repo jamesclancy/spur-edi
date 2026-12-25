@@ -1,3 +1,8 @@
+import {
+  connectTarget,
+  type DestinationOptions,
+  withDestinationHost,
+} from '../destination/index.ts';
 import type { InboundChannelAdapter, IncomingFile } from '../types.ts';
 import { connectSftp, createSessionHolder, type SftpConnect } from './client.ts';
 import { remoteJoin } from './paths.ts';
@@ -7,14 +12,32 @@ import {
   sftpInboundSettingsSchema,
 } from './settings.ts';
 
-export interface SftpAdapterOptions {
-  /** Opens a connection; tests replace it. Default: `connectSftp`. */
+export interface SftpAdapterOptions extends DestinationOptions {
+  /**
+   * Opens a connection; tests replace it. Default: `connectSftp`. It is given the address that
+   * passed the destination policy as `host`, never the configured name (REQ-SEC-012).
+   */
   connect?: SftpConnect;
   /** How long a poll's shared connection stays open with nothing using it. Default 2 s. */
   idleCloseMs?: number;
 }
 
 export const DEFAULT_IDLE_CLOSE_MS = 2_000;
+
+/**
+ * `connect` behind the destination policy (REQ-SEC-012, CR-038): every connection (poll,
+ * post-action, send, test) resolves the host and checks each address first, then connects to
+ * the checked address. Host key pinning is unchanged: it does not depend on the name.
+ */
+export function checkedSftpConnect(
+  options: Pick<SftpAdapterOptions, 'destinations' | 'resolve' | 'connect'>,
+): SftpConnect {
+  const connect = options.connect ?? connectSftp;
+  return async (s, secrets, signal) => {
+    const target = await connectTarget(options, s.host);
+    return connect({ ...s, host: target.host }, secrets, signal);
+  };
+}
 
 const OK = { ok: true, latencyMs: null, errorCode: null, message: null } as const;
 
@@ -24,16 +47,16 @@ const OK = { ok: true, latencyMs: null, errorCode: null, message: null } as cons
  * one poll share one connection (see `createSessionHolder`).
  */
 export function createSftpInboundAdapter(
-  options: SftpAdapterOptions = {},
+  options: SftpAdapterOptions,
 ): InboundChannelAdapter<SftpInboundSettings> {
-  const connect = options.connect ?? connectSftp;
+  const connect = checkedSftpConnect(options);
   const idleCloseMs = options.idleCloseMs ?? DEFAULT_IDLE_CLOSE_MS;
   // The poll's connection, found again by `afterStore` from the file it listed.
   const holders = new WeakMap<IncomingFile, ReturnType<typeof createSessionHolder>>();
 
   return {
     type: 'sftp',
-    settings: sftpInboundSettingsSchema,
+    settings: withDestinationHost(sftpInboundSettingsSchema, options.destinations),
     secretFields: SFTP_SECRET_FIELDS,
     async *poll(_ctx, s, secrets) {
       const holder = createSessionHolder(() => connect(s, secrets), idleCloseMs);

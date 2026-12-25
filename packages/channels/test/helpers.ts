@@ -120,3 +120,6 @@ export const runId = (n: number): string =>
   `0190a8f0-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 
 export const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+/** The destination policy of local runtimes: off, every address allowed (CR-038). */
+export const OFF = { destinations: { enforce: false, allowedNetworks: [] } } as const;

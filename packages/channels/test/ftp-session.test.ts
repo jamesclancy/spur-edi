@@ -12,6 +12,7 @@ import {
   toFtpChannelError,
 } from '../src/ftp/session.ts';
 import { StubFtpError, StubFtpServer } from './ftp-stub.ts';
+import { OFF } from './helpers.ts';
 
 const settings = { host: 'localhost', username: 'spur', timeoutMs: 1_000 };
 
@@ -130,7 +131,11 @@ describe('ftps TLS options (REQ-CH-006, REQ-SEC-004)', () => {
 describe('openFtpSession steps', () => {
   it('REQ-CH-005 plain ftp: connect, OPTS UTF8, login, defaults; no TLS', async () => {
     const server = new StubFtpServer();
-    const client = await openFtpSession(settings, { password: 'stub-pass' }, server.factory);
+    const client = await openFtpSession(
+      settings,
+      { password: 'stub-pass' },
+      { ...OFF, clientFactory: server.factory },
+    );
     client.close();
     expect(server.calls).toEqual([
       'new:1000',
@@ -147,7 +152,7 @@ describe('openFtpSession steps', () => {
     const client = await openFtpSession(
       { ...settings, tlsMode: 'explicit', port: 2121 },
       { password: 'stub-pass' },
-      server.factory,
+      { ...OFF, clientFactory: server.factory },
     );
     client.close();
     expect(server.calls.slice(1, 4)).toEqual([
@@ -163,7 +168,7 @@ describe('openFtpSession steps', () => {
     const client = await openFtpSession(
       { ...settings, tlsMode: 'implicit' },
       { password: 'stub-pass' },
-      server.factory,
+      { ...OFF, clientFactory: server.factory },
     );
     client.close();
     expect(server.calls[1]).toBe('connectImplicitTLS:localhost:990');
@@ -174,7 +179,7 @@ describe('openFtpSession steps', () => {
   it('REQ-CH-005 wrong password gives CHANNEL_AUTH and closes the client', async () => {
     const server = new StubFtpServer();
     await expect(
-      openFtpSession(settings, { password: 'nope' }, server.factory),
+      openFtpSession(settings, { password: 'nope' }, { ...OFF, clientFactory: server.factory }),
     ).rejects.toMatchObject({ code: 'CHANNEL_AUTH' });
     expect(server.closed).toBe(1);
   });
@@ -186,7 +191,7 @@ describe('openFtpSession steps', () => {
       openFtpSession(
         { ...settings, tlsMode: 'explicit' },
         { password: 'stub-pass' },
-        server.factory,
+        { ...OFF, clientFactory: server.factory },
       ),
     ).rejects.toMatchObject({ code: 'CHANNEL_UNREACHABLE' });
   });
@@ -224,7 +229,7 @@ describe('basic-ftp against local sockets (REQ-CH-005)', () => {
       openFtpSession(
         { ...settings, host: '127.0.0.1', port },
         { password: 'x' },
-        basicFtpClientFactory,
+        { ...OFF, clientFactory: basicFtpClientFactory },
       ),
     ).rejects.toMatchObject({ code: 'CHANNEL_UNREACHABLE', details: { failure: 'connect' } });
   });
@@ -235,7 +240,7 @@ describe('basic-ftp against local sockets (REQ-CH-005)', () => {
       openFtpSession(
         { ...settings, host: '127.0.0.1', port },
         { password: 'x' },
-        basicFtpClientFactory,
+        { ...OFF, clientFactory: basicFtpClientFactory },
       ),
     ).rejects.toMatchObject({ code: 'CHANNEL_UNREACHABLE', details: { failure: 'timeout' } });
   });
@@ -254,7 +259,7 @@ describe('basic-ftp against local sockets (REQ-CH-005)', () => {
       openFtpSession(
         { ...settings, host: '127.0.0.1', port },
         { password: 'x' },
-        basicFtpClientFactory,
+        { ...OFF, clientFactory: basicFtpClientFactory },
       ),
     ).rejects.toMatchObject({ code: 'CHANNEL_AUTH' });
   });
