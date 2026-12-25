@@ -67,6 +67,16 @@ export interface TwinDriver {
   readonly folders?: TwinFolders;
   /** The `{twin.*}` token values of a channel (CR-037 section 5), from its bundle settings. */
   tokens?(channel: TwinChannel): TwinTokens;
+  /** `status` channel faults (CR-037 section 11, WP-314n), for twins that answer HTTP. */
+  readonly statusFault?: StatusFault;
+}
+
+/** How a twin that answers HTTP serves a `status` fault on one channel's path (WP-408c). */
+export interface StatusFault {
+  /** Answers `status` to the next `times` requests (all of them when absent), then recovers. */
+  set(channel: TwinChannel, status: number, times?: number): Promise<void>;
+  /** Ends the channel's fault at once; none is fine. */
+  clear(channel: TwinChannel): Promise<void>;
 }
 
 /** What a twin with folders does with a scenario's prepared folders (WP-314g). */
