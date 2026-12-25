@@ -1,4 +1,7 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { type AddressInfo, createServer, type Server } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createAdapters, MemorySecretStore } from '@spur/adapters-local';
 import {
   checkAddress,
@@ -13,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as registryModule from '../src/channel-registry.ts';
 import { parseApiEnv } from '../src/config.ts';
 import { buildApi } from '../src/wiring.ts';
-import { captureLogger, clock } from './fakes.ts';
+import { captureLogger, clock, offlineChannelClients } from './fakes.ts';
 
 // WP-531 deliverables 2 and 3: SPUR_CHANNEL_ALLOWED_NETWORKS and the policy buildApi passes.
 
@@ -147,6 +150,7 @@ describe('WP-531 AC3 an operator allowed network gets past the policy', () => {
     const runWith = (networks: string) =>
       testChannel(channel, {
         registry: registryModule.apiChannelRegistry({
+          ...offlineChannelClients,
           clock,
           localdir: false,
           destinations: policyOf(networks),
@@ -161,5 +165,85 @@ describe('WP-531 AC3 an operator allowed network gets past the policy', () => {
     const allowed = await runWith('10.20.0.0/16,127.0.0.0/8');
     expect(allowed.message).not.toBe(DESTINATION_REFUSED_MESSAGE);
     expect(connections).toBeGreaterThan(0);
+  });
+});
+
+describe('WP-539 buildApi passes the s3 and as2 clients of its runtime (Q-666)', () => {
+  const builtRegistry = () => vi.mocked(registryModule.apiChannelRegistry).mock.results.at(-1);
+  const as2Out: CompiledChannel = {
+    id: '0190a8f0-0000-7000-8000-000000000539',
+    code: 'AS2-OUT',
+    name: 'AS2',
+    direction: 'out',
+    type: 'as2',
+    settings: {
+      connectorId: 'c-0123456789abcdef0',
+      localProfileId: 'p-0123456789abcdef0',
+      partnerProfileId: 'p-0123456789abcdef1',
+    } as CompiledChannel['settings'],
+    timezone: 'UTC',
+    archive: false,
+    secretRef: 'channel/as2',
+  };
+  const testAs2 = async () => {
+    const secrets = new MemorySecretStore();
+    await secrets.put('channel/as2', {});
+    const registry = builtRegistry()?.value as Parameters<typeof testChannel>[1]['registry'];
+    return testChannel(as2Out, { registry, secrets, clock });
+  };
+  const s3Refusal = (factory: unknown) => {
+    try {
+      (factory as () => unknown)();
+    } catch (error) {
+      return isSpurError(error) ? `${error.code}: ${error.message}` : 'other';
+    }
+    return 'none';
+  };
+
+  it.each(['local', 'memory'] as const)(
+    'REQ-CH-005 Q-666 under %s the as2 stub of SPUR_AS2_STUB_DIR answers the connection test',
+    async (runtime) => {
+      const stub = await mkdtemp(join(tmpdir(), 'b539-wiring-'));
+      const api = build({ SPUR_RUNTIME: runtime, SPUR_AS2_STUB_DIR: stub });
+      try {
+        expect(passed()?.as2.inbox).toBeDefined();
+        expect(await testAs2()).toMatchObject({ ok: true, errorCode: null });
+      } finally {
+        await api.close();
+        await rm(stub, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it('REQ-CON-008 Q-666 an unusable SPUR_AS2_STUB_DIR does not stop the API; the as2 test fails typed', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'b539-wiring-'));
+    await writeFile(join(dir, 'file'), 'x');
+    const api = build({ SPUR_RUNTIME: 'memory', SPUR_AS2_STUB_DIR: join(dir, 'file', 'stub') });
+    try {
+      const result = await testAs2();
+      expect(result.ok).toBe(false);
+      expect(result.errorCode).toMatch(/^CHANNEL_/);
+      expect(result.message).not.toContain(dir);
+    } finally {
+      await api.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('REQ-CH-005 REQ-SEC-012 Q-666 s3 has the endpoint override under local only, and no client under memory', async () => {
+    const local = build({ SPUR_RUNTIME: 'local' });
+    expect(passed()?.s3.allowEndpointOverride).toBe(true);
+    await local.close();
+    const memory = build({ SPUR_RUNTIME: 'memory' });
+    expect(passed()?.s3.allowEndpointOverride).toBeUndefined();
+    expect(s3Refusal(passed()?.s3.clientFactory)).toBe(
+      'CONFIG_INVALID: s3 channels need SPUR_RUNTIME=local',
+    );
+    await memory.close();
+    const aws = build({ SPUR_RUNTIME: 'aws' });
+    expect(passed()?.s3.allowEndpointOverride).toBeUndefined();
+    expect(s3Refusal(passed()?.s3.clientFactory)).toMatch(/^CONFIG_INVALID/);
+    expect(passed()?.as2.inbox).toBeUndefined();
+    await aws.close();
   });
 });

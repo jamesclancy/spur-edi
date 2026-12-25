@@ -15,7 +15,7 @@ import {
   type IdentityRepository,
   type UserMembershipRow,
 } from '@spur/db';
-import type { Role } from '@spur/domain';
+import { type Role, SpurError } from '@spur/domain';
 import {
   type AuditWriter,
   createMockWorld,
@@ -32,7 +32,7 @@ import {
   SignJWT,
 } from 'jose';
 import { type Authenticator, createAuthenticator } from '../src/auth.ts';
-import { apiChannelRegistry } from '../src/channel-registry.ts';
+import { type ApiChannelClients, apiChannelRegistry } from '../src/channel-registry.ts';
 import { loadPersistedDocuments } from '../src/persisted-documents.ts';
 import { createApiServer } from '../src/server.ts';
 
@@ -181,10 +181,20 @@ export class FakeRepo implements IdentityRepository {
   }
 }
 
+const offline = (): never => {
+  throw new SpurError('CONFIG_INVALID', 'This test registry has no client for the type');
+};
+/** `s3` and `as2` clients for tests that never connect over them: every call is CONFIG_INVALID. */
+export const offlineChannelClients: ApiChannelClients = {
+  s3: { clientFactory: offline },
+  as2: { transport: { startSend: offline, describeConnector: offline }, resolveObjectKey: offline },
+};
+
 /** What the channels area needs beside the database (WP-502). */
 export const channelDeps = () => ({
   secrets: new MemorySecretStore(),
   channelRegistry: apiChannelRegistry({
+    ...offlineChannelClients,
     clock,
     localdir: false,
     destinations: { enforce: false, allowedNetworks: [] },

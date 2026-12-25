@@ -31,6 +31,7 @@ import { graphql } from 'graphql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiChannelRegistry } from '../src/channel-registry.ts';
 import { engineActionsSource, trackingRunsSource } from '../src/sources/monitoring.ts';
+import { offlineChannelClients } from './fakes.ts';
 
 // WP-504b: the actions over the real WP-309 run functions on the memory adapter set (AC1 to AC6).
 
@@ -139,6 +140,7 @@ async function gql(
   const deps = {
     adapters,
     channels: apiChannelRegistry({
+      ...offlineChannelClients,
       clock,
       localdir: true,
       destinations: { enforce: false, allowedNetworks: [] },

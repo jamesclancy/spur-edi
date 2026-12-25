@@ -36,7 +36,7 @@ import { apiChannelRegistry } from '../src/channel-registry.ts';
 import { createApiServer } from '../src/server.ts';
 import { realSources } from '../src/sources/index.ts';
 import type { ScheduleSync } from '../src/sources/schedules.ts';
-import { captureLogger } from './fakes.ts';
+import { captureLogger, offlineChannelClients } from './fakes.ts';
 import type { IntegrationEnv } from './global-setup.ts';
 
 // The WP-503 integration environment: a fresh database on the Testcontainers Postgres (WP-005
@@ -131,7 +131,12 @@ export async function startConfigEnv(
   const snapshots = new MemoryConfigSnapshots();
   const logger = captureLogger();
   const secrets = new MemorySecretStore({ logger });
-  const channelRegistry = apiChannelRegistry({ clock, localdir: false, ...channels });
+  const channelRegistry = apiChannelRegistry({
+    ...offlineChannelClients,
+    clock,
+    localdir: false,
+    ...channels,
+  });
   // The WP-401 test adapter: channel type `fake`, both directions.
   const remote = new FakeRemote({ clock });
   channelRegistry.registerInbound(createFakeInboundAdapter(remote));

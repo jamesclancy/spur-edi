@@ -11,7 +11,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { apiChannelRegistry } from '../src/channel-registry.ts';
 import { startLocalServer } from '../src/node-adapter.ts';
 import { type Api, startLocalApi } from '../src/wiring.ts';
-import { captureLogger } from './fakes.ts';
+import { captureLogger, offlineChannelClients } from './fakes.ts';
 
 // WP-405c: `POST /inbound/{tenant}/{channel}` on the local API hands the file to the engine, over
 // the memory adapter set that `startLocalApi` builds for `pnpm dev:lite`.
@@ -207,6 +207,7 @@ describe('WP-405c REQ-CH-008 section 8 "Event" http-in on the local API reaches 
       createEngineHandlers({
         adapters,
         channels: apiChannelRegistry({
+          ...offlineChannelClients,
           clock: adapters.clock,
           localdir: true,
           destinations: { enforce: false, allowedNetworks: [] },
