@@ -43,6 +43,41 @@ export interface ArtifactView {
   channel?: string | undefined;
   errorCode?: string | undefined;
   tenantCode?: string | undefined;
+  /**
+   * The artifact's events (WP-314h), read only when asked for: level, code, and the data with its
+   * values as strings, for matching only. Messages are never read; data values are never printed.
+   */
+  events?: EventView[] | undefined;
+}
+
+/** One artifact event as the runner matches it (CR-037 section 13 `expect.events`). */
+export interface EventView {
+  level: string;
+  code?: string | undefined;
+  data: Record<string, string>;
+}
+
+/** A run of the scenario's tenant (CR-037 section 13 `expect.runs`); a run carries no channel. */
+export interface RunView {
+  trigger: string;
+  status: string;
+  /** The code of the run's route, when it has one. */
+  route?: string | undefined;
+}
+
+/** A channel's health (REQ-CH-011), as the worker's channel state store keeps it. */
+export interface ChannelHealthView {
+  consecutiveFailures: number;
+  lastSuccess: boolean;
+  /** The code of the latest failure. */
+  lastErrorCode?: string | undefined;
+}
+
+/** One archive copy of a channel's file (REQ-CH-012): its key's last segment, and its bytes. */
+export interface ArchiveCopy {
+  /** `<filename>` or `<filename>.<artifactId>` (section 7). Never printed. */
+  name: string;
+  read(): Promise<Uint8Array>;
 }
 
 /** What a target needs to set up one scenario. */
@@ -52,6 +87,11 @@ export interface ScenarioSetup {
   secrets: Record<string, Record<string, string>>;
   /** Every channel code the manifest names, so the target can reach their twins. */
   channels: string[];
+  /**
+   * Channels of `channels` whose twin the runner holds but never logs in to: the manifest only
+   * observes their health or runs, for example with a wrong secret (WP-314h, SPEC-Q-546).
+   */
+  observeOnly?: string[];
   /** `tenant.settings`, written into the fresh tenant before the bundle (WP-314g). */
   tenantSettings?: Record<string, unknown>;
   /** `channels.<code>` bindings and preparation, with tokens still in them (WP-314g). */
@@ -112,8 +152,19 @@ export interface Session {
   ): Promise<DropAnswer | undefined>;
   /** The files the twin of an outbound channel holds now. */
   outbound(channel: string): Promise<OutboundFile[]>;
-  /** The tenant's artifacts now. */
-  artifacts(): Promise<ArtifactView[]>;
+  /** The tenant's artifacts now; with `events`, each with its events (WP-314h). */
+  artifacts(options?: { events?: boolean }): Promise<ArtifactView[]>;
+  /** The tenant's runs now (WP-314h). Absent on a target that cannot read them. */
+  runs?(): Promise<RunView[]>;
+  /** The health of a channel of the tenant (WP-314h). Absent on a target that cannot read it. */
+  channelHealth?(channel: string): Promise<ChannelHealthView>;
+  /** The archive copies of a channel's files under the tenant's archive prefix (WP-314h). */
+  archives?(channel: string): Promise<ArchiveCopy[]>;
+  /**
+   * The names of the files on an inbound channel's twin, in its own folder or in `folder` (with
+   * the `{scenario}` token as the bindings have it) (WP-314h). Names and paths are never printed.
+   */
+  remote?(channel: string, folder?: string): Promise<string[]>;
   /**
    * Sends one GraphQL operation to the scenario's API as a member of its tenant with `role`, with
    * that role's API key (CR-037 section 9). Absent on a target that cannot act yet.

@@ -198,6 +198,12 @@ export function createSftpDriver(
           await client.delete(remoteJoin(s.location, name)).catch(() => {});
         }
       }),
+    listFolder: (channel, secrets, folder) =>
+      step(channel, secrets, 'list a folder', async (client, s) => {
+        const at = folder ?? s.location;
+        if ((await client.exists(at)) !== 'd') return [];
+        return names(client, at);
+      }),
     folders: {
       at: (channel, folder) =>
         relocated(channel, channel.direction === 'in' ? 'inboundPath' : 'outboundPath', folder),

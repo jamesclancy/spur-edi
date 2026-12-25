@@ -86,7 +86,11 @@ async function gql(tenantId: string, source: string): Promise<Result> {
   };
   const deps = {
     adapters,
-    channels: apiChannelRegistry({ clock, localdir: true }),
+    channels: apiChannelRegistry({
+      clock,
+      localdir: true,
+      destinations: { enforce: false, allowedNetworks: [] },
+    }),
     log: { info() {}, warn() {}, error() {} },
     metrics: () => {},
   };

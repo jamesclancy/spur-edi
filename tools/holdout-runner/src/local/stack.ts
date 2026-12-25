@@ -1,9 +1,8 @@
 import { randomBytes } from 'node:crypto';
-import type { StubMdnMode } from '@spur/channels';
-import type { Artifact } from '@spur/ports';
+import type { ChannelHealth, StubMdnMode } from '@spur/channels';
 import type { Fetch } from './api.ts';
 import { AS2_MDN_VARIABLE } from './child.ts';
-import type { TenantWorker } from './target.ts';
+import type { TenantWorker, WorkerArtifact, WorkerRun } from './target.ts';
 
 // CR-037 section 4, decision point 4 (WP-314k): on the local target each scenario has its own
 // job queues, its own API instance in the runner's process and its own worker in a child process,
@@ -104,8 +103,18 @@ export interface ApiInstance {
   /** For example http://127.0.0.1:41234 (no trailing slash). */
   base: string;
   close(): Promise<void>;
-  /** A tenant's artifacts through the instance's stores, while its worker is stopped (WP-314n). */
-  artifacts?(tenantId: string): Promise<Artifact[]>;
+  /**
+   * A tenant's artifacts through the instance's stores, while its worker is stopped (WP-314n);
+   * with `events`, each with its events (WP-314h).
+   */
+  artifacts?(tenantId: string, read?: { events?: boolean }): Promise<WorkerArtifact[]>;
+  /** A tenant's runs through the instance's stores, while its worker is stopped (WP-314h). */
+  runs?(tenantId: string): Promise<WorkerRun[]>;
+  /** Channel health through the instance's stores, while its worker is stopped (WP-314h). */
+  channelHealth?(
+    tenantId: string,
+    channelIds: readonly string[],
+  ): Promise<Record<string, ChannelHealth>>;
 }
 
 /** The parts a stack is built from; tests pass fakes. */
@@ -161,6 +170,7 @@ export function stackOpener(
         parts.warn?.(event, { token, error: error instanceof Error ? error.name : 'unknown' });
       }
     };
+    const noRead = (what: string) => new Error(`the scenario worker cannot read ${what}`);
     const refuseClosed = () => new Error('the scenario stack is closed');
     return {
       apiUrl: `${api.base}/graphql`,
@@ -170,7 +180,8 @@ export function stackOpener(
         if (tenant !== undefined) throw new Error('the scenario worker has started already');
         tenant = tenantId;
         await serial(() => launch(tenantId));
-        const own: Pick<TenantWorker, 'stop' | 'artifacts'> = {
+        const stopped = () => Promise.reject(new Error('the scenario worker is stopped'));
+        const own: Pick<TenantWorker, 'stop' | 'artifacts' | 'runs' | 'channelHealth'> = {
           stop: () =>
             serial(async () => {
               const running = worker;
@@ -179,8 +190,22 @@ export function stackOpener(
             }),
           artifacts: (...args: Parameters<TenantWorker['artifacts']>) => {
             if (worker !== undefined) return worker.artifacts(...args);
-            if (api.artifacts !== undefined) return api.artifacts(tenantId);
-            return Promise.reject(new Error('the scenario worker is stopped'));
+            if (api.artifacts !== undefined) return api.artifacts(tenantId, ...args);
+            return stopped();
+          },
+          // WP-314h: runs and channel health read through the API's stores while a fault has the
+          // worker stopped, as artifacts do.
+          runs: () => {
+            if (worker !== undefined) return worker.runs?.() ?? Promise.reject(noRead('runs'));
+            if (api.runs !== undefined) return api.runs(tenantId);
+            return stopped();
+          },
+          channelHealth: (ids) => {
+            if (worker !== undefined) {
+              return worker.channelHealth?.(ids) ?? Promise.reject(noRead('channel health'));
+            }
+            if (api.channelHealth !== undefined) return api.channelHealth(tenantId, ids);
+            return stopped();
           },
         };
         // The handle outlives restarts (WP-314n), so every other member of the worker (reads other

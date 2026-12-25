@@ -14,7 +14,9 @@ import type { ConsoleRunner, ConsoleScenario } from './console/index.ts';
 import { UsageError } from './errors.ts';
 import { faultChannels } from './faults.ts';
 import { FEATURES, type Feature, unsupported } from './features.ts';
+import type { Expect2 } from './format2.ts';
 import { insideFolder, type Scenario, type SetId } from './manifest.ts';
+import { needsEvents, type Observations, observationSymptoms } from './observations.ts';
 import { resolver, runSteps, safe } from './steps.ts';
 import type { ArtifactView, ChannelBinding, Session, Target } from './target.ts';
 
@@ -59,22 +61,36 @@ const sleepUnless = (ms: number, stop: AbortSignal) =>
     stop.addEventListener('abort', done);
   });
 
-/** Every channel code a manifest names. */
-function channelsOf(scenario: Scenario): string[] {
+/** The `expect` of a manifest and of its wait steps, for format 2; none for format 1. */
+function observationsOf(scenario: Scenario): Partial<Expect2>[] {
   const m = scenario.manifest;
-  return [
-    ...new Set([
-      ...(m.inbound ?? []).map((i) => i.channel),
-      ...(m.format === 2
-        ? (m.steps ?? []).flatMap((s) => (s.do === 'drop' ? [s.channel] : []))
-        : []),
-      ...(m.expect.outbound ?? []).map((o) => o.channel),
-      ...(m.expect.extraOutbound ?? []).map((o) => o.channel),
-      ...Object.keys(m.secrets ?? {}),
-      ...(m.format === 2 ? Object.keys(m.channels ?? {}) : []),
-      ...(m.format === 2 ? faultChannels(m) : []),
+  if (m.format !== 2) return [];
+  return [m.expect, ...(m.steps ?? []).flatMap((s) => (s.do === 'wait' ? [s.until] : []))];
+}
+
+/** Every channel code a manifest names, and those it only observes the health of (WP-314h). */
+function channelsOf(scenario: Scenario): { channels: string[]; observeOnly: string[] } {
+  const m = scenario.manifest;
+  const observations = observationsOf(scenario);
+  const touched = new Set([
+    ...(m.inbound ?? []).map((i) => i.channel),
+    ...(m.format === 2 ? (m.steps ?? []).flatMap((s) => (s.do === 'drop' ? [s.channel] : [])) : []),
+    ...(m.expect.outbound ?? []).map((o) => o.channel),
+    ...(m.expect.extraOutbound ?? []).map((o) => o.channel),
+    ...observations.flatMap((e) => [
+      ...(e.remote ?? []).map((r) => r.channel),
+      ...(e.outbound ?? []).map((o) => o.channel),
     ]),
-  ];
+    // WP-314n: channels with faults are reached through their twins.
+    ...(m.format === 2 ? faultChannels(m) : []),
+    // WP-314g: bound and prepared channels are reached through their twins.
+    ...(m.format === 2 ? Object.keys(m.channels ?? {}) : []),
+  ]);
+  // SPEC-Q-546: a channel the manifest names only for its health is never logged in to by the
+  // runner, so a scenario can give it a wrong secret.
+  const health = new Set(observations.flatMap((e) => (e.channels ?? []).map((c) => c.channel)));
+  const channels = [...new Set([...touched, ...Object.keys(m.secrets ?? {}), ...health])];
+  return { channels, observeOnly: channels.filter((c) => health.has(c) && !touched.has(c)) };
 }
 
 /** The manifest's `channels` with the prepared files read from the scenario folder (WP-314g). */
@@ -108,11 +124,12 @@ async function bindingsOf(
 
 async function observe(
   session: Session,
+  events: boolean,
 ): Promise<{ outbound: Outbound; artifacts: ArtifactView[] }> {
   const outbound = new Map<string, Awaited<ReturnType<Session['outbound']>>>();
   for (const channel of session.outboundChannels)
     outbound.set(channel, await session.outbound(channel));
-  return { outbound, artifacts: await session.artifacts() };
+  return { outbound, artifacts: await session.artifacts(events ? { events } : undefined) };
 }
 
 /**
@@ -165,13 +182,14 @@ export async function runScenario(
   let bundle: Uint8Array | undefined;
   const grammars = grammarBook(() => bundle);
   let session: Session;
+  const named = channelsOf(scenario);
   try {
     bundle = await file(m.bundle);
     session = await target.open({
       name: scenario.name,
       bundle,
       secrets: m.secrets ?? {},
-      channels: channelsOf(scenario),
+      ...named,
       ...(m.format === 2 && m.tenant !== undefined
         ? { tenantSettings: m.tenant.settings as Record<string, unknown> }
         : {}),
@@ -184,10 +202,20 @@ export async function runScenario(
     return result([`setup failed: ${safe(error)}`]);
   }
   /** Unmet expectations and the outbound match, read once. */
+  const observations: Observations = m.format === 2 ? m.expect : {};
   const evaluate = async () => {
-    const seen = await observe(session);
+    const seen = await observe(session, needsEvents(observations));
     const matched = outboundSymptoms(m, seen.outbound, expected, grammars);
-    const unmet = [...matched.symptoms, ...artifactSymptoms(m, seen.artifacts, resolve)];
+    const unmet = [
+      ...matched.symptoms,
+      ...artifactSymptoms(m, seen.artifacts, resolve),
+      // WP-314h: events, archives, remote files, runs and channel health (CR-037 section 13).
+      ...(await observationSymptoms(
+        { session, file, grammars, resolve },
+        observations,
+        seen.artifacts,
+      )),
+    ];
     return { ...seen, matched, unmet };
   };
   // WP-314m: the scenario's console server starts at its first journey and stops with it.
