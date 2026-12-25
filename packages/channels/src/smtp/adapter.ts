@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { commonOutboundShape } from '../common-settings.ts';
 import {
   type ConnectTarget,
-  connectTarget,
+  connectEach,
+  connectTargets,
   type DestinationOptions,
   withDestinationHost,
 } from '../destination/index.ts';
@@ -86,8 +87,27 @@ function requireCredentialPair(secrets: Secrets): void {
   }
 }
 
-/** A nodemailer transport to the checked address; TLS verifies the configured host name. */
-function transport(s: MailConnectionSettings, secrets: Secrets, target: ConnectTarget) {
+/**
+ * A failure that may move on to the next address (WP-414): nodemailer names the connect and
+ * greeting step `CONN`, before STARTTLS and authentication; of those, only a refused or
+ * unreachable address, a timeout or an error greeting, never a certificate or TLS failure.
+ */
+export function smtpConnectStepMovesOn(error: unknown): boolean {
+  if ((error as { command?: unknown } | null | undefined)?.command !== 'CONN') return false;
+  const failure = (toSmtpError(error).details as { failure?: unknown } | undefined)?.failure;
+  return failure === 'connect' || failure === 'timeout';
+}
+
+/**
+ * A nodemailer transport to the checked address; TLS verifies the configured host name.
+ * `connectTimeoutMs` bounds the connect and the greeting: a later address gets what is left.
+ */
+function transport(
+  s: MailConnectionSettings,
+  secrets: Secrets,
+  target: ConnectTarget,
+  connectTimeoutMs: number = s.timeoutMs,
+) {
   const { username, password } = secrets;
   return nodemailer.createTransport({
     host: target.host,
@@ -96,8 +116,8 @@ function transport(s: MailConnectionSettings, secrets: Secrets, target: ConnectT
     requireTLS: s.security === 'starttls',
     tls: mailTlsOptions(s, target),
     ...(username === undefined ? {} : { auth: { user: username, pass: password ?? '' } }),
-    connectionTimeout: s.timeoutMs,
-    greetingTimeout: s.timeoutMs,
+    connectionTimeout: connectTimeoutMs,
+    greetingTimeout: connectTimeoutMs,
     socketTimeout: s.timeoutMs,
     // Closing drops what is still buffered, so a stopped send writes nothing more.
     socketCloseTimeout: 0,
@@ -109,14 +129,15 @@ function transport(s: MailConnectionSettings, secrets: Secrets, target: ConnectT
 /**
  * Outbound `smtp`: one message per file, the file as its only attachment. `options.destinations`
  * is required (REQ-SEC-012, CR-038): each send and test resolves the relay host, checks every
- * address and connects to the checked one.
+ * address and connects to the checked addresses in order, the next one only when the connect
+ * step fails, within the timeout in all (WP-414).
  */
 export function createSmtpOutboundAdapter(
   options: DestinationOptions,
 ): OutboundChannelAdapter<SmtpOutboundSettings> {
-  const open = async (s: SmtpOutboundSettings, secrets: Secrets) => {
+  const targetsFor = async (s: SmtpOutboundSettings, secrets: Secrets) => {
     requireCredentialPair(secrets);
-    return transport(s, secrets, await connectTarget(options, s.host));
+    return connectTargets(options, s.host);
   };
   return {
     type: SMTP_CHANNEL_TYPE,
@@ -128,40 +149,56 @@ export function createSmtpOutboundAdapter(
       throwIfStopped(signal);
       const startedAt = ctx.clock.now();
       const subject = await renderSubject(s.subject, file, ctx);
-      const mailer = await sendStep(signal, () => open(s, secrets));
-      const cancel = new AbortController();
+      const targets = await sendStep(signal, () => targetsFor(s, secrets));
       let messageId: string;
       try {
-        const content = await openSource(signal, file);
-        const message = {
-          from: s.from,
-          to: s.to,
-          ...(s.cc === undefined ? {} : { cc: s.cc }),
-          subject,
-          text: s.body,
-          attachments: [
-            {
-              filename: file.filename,
-              content,
-              contentType: file.contentType ?? 'application/octet-stream',
-            },
-          ],
-          signal: cancel.signal,
-        };
-        const info = await sendStep(signal, () => mailer.sendMail(message), {
-          stop: () => {
-            // Once the whole file is read, the relay may already have the message: wait for its reply.
-            if (content.readableEnded) return;
-            cancel.abort();
-            content.destroy();
+        const info = await connectEach(
+          targets,
+          s.timeoutMs,
+          async (target, remainingMs) => {
+            const mailer = transport(s, secrets, target, remainingMs);
+            const cancel = new AbortController();
+            let content: Awaited<ReturnType<typeof openSource>> | undefined;
+            try {
+              // Each attempt reads the file afresh: a failed connect may have opened it.
+              const source = await openSource(signal, file);
+              content = source;
+              const message = {
+                from: s.from,
+                to: s.to,
+                ...(s.cc === undefined ? {} : { cc: s.cc }),
+                subject,
+                text: s.body,
+                attachments: [
+                  {
+                    filename: file.filename,
+                    content: source,
+                    contentType: file.contentType ?? 'application/octet-stream',
+                  },
+                ],
+                signal: cancel.signal,
+              };
+              return await sendStep(signal, () => mailer.sendMail(message), {
+                stop: () => {
+                  // Once the whole file is read, the relay may already have the message: wait for its reply.
+                  if (source.readableEnded) return;
+                  cancel.abort();
+                  source.destroy();
+                },
+              });
+            } catch (error) {
+              if (content !== undefined && !content.readableEnded) content.destroy();
+              throw error;
+            } finally {
+              cancel.abort();
+              mailer.close();
+            }
           },
-        });
+          { movesOn: smtpConnectStepMovesOn, signal },
+        );
         messageId = String(info.messageId);
       } catch (error) {
         throw toSmtpError(error);
-      } finally {
-        cancel.abort();
-        mailer.close();
       }
       return {
         remoteName: file.filename,
@@ -172,13 +209,23 @@ export function createSmtpOutboundAdapter(
       };
     },
     async test(s, secrets) {
-      const mailer = await open(s, secrets);
+      const targets = await targetsFor(s, secrets);
       try {
-        await mailer.verify();
+        await connectEach(
+          targets,
+          s.timeoutMs,
+          async (target, remainingMs) => {
+            const mailer = transport(s, secrets, target, remainingMs);
+            try {
+              await mailer.verify();
+            } finally {
+              mailer.close();
+            }
+          },
+          { movesOn: smtpConnectStepMovesOn },
+        );
       } catch (error) {
         throw toSmtpError(error);
-      } finally {
-        mailer.close();
       }
       return { ok: true, latencyMs: null, errorCode: null, message: null };
     },

@@ -1,6 +1,6 @@
 import { isSpurError, SpurError } from '@spur/domain';
 import { ImapFlow } from 'imapflow';
-import { connectTarget, type DestinationOptions } from '../destination/index.ts';
+import { connectEach, connectTargets, type DestinationOptions } from '../destination/index.ts';
 import { ChannelFailure, toChannelError } from '../errors.ts';
 import { type MailConnectionSettings, mailPort, mailTlsOptions } from '../mail/settings.ts';
 import type { Secrets } from '../types.ts';
@@ -45,6 +45,11 @@ export interface ImapConnectSettings extends MailConnectionSettings {
    * Set by `checkedImapConnect`.
    */
   servername?: string | undefined;
+  /**
+   * Limit for the connect and the greeting; absent, `timeoutMs`. Set by `checkedImapConnect`
+   * for a later address, which gets what is left of the timeout.
+   */
+  connectTimeoutMs?: number | undefined;
 }
 
 export type ImapConnect = (s: ImapConnectSettings, secrets: Secrets) => Promise<ImapSession>;
@@ -52,14 +57,23 @@ export type ImapConnect = (s: ImapConnectSettings, secrets: Secrets) => Promise<
 /**
  * `connect` behind the destination policy (REQ-SEC-012, CR-038): every connection (poll,
  * post-action, test) resolves the host and checks each address first. The connect function is
- * given the checked address as `host` and the configured name as `servername`.
+ * given a checked address as `host` and the configured name as `servername`; the addresses are
+ * tried in order, the next one only when one refuses the connection or cannot be reached,
+ * within the timeout in all (WP-414).
  */
 export function checkedImapConnect(options: DestinationOptions, connect: ImapConnect): ImapConnect {
   return async (s, secrets) => {
-    const target = await connectTarget(options, s.host);
-    return connect(
-      { ...s, host: target.host, servername: target.servername ?? s.servername },
-      secrets,
+    const targets = await connectTargets(options, s.host);
+    return connectEach(targets, s.timeoutMs, (target, remainingMs) =>
+      connect(
+        {
+          ...s,
+          host: target.host,
+          servername: target.servername ?? s.servername,
+          ...(remainingMs < s.timeoutMs ? { connectTimeoutMs: remainingMs } : {}),
+        },
+        secrets,
+      ),
     );
   };
 }
@@ -128,8 +142,8 @@ export const connectImap: ImapConnect = async (s, secrets) => {
     auth: { user: secrets.username ?? '', pass: secrets.password ?? '' },
     logger: false,
     disableAutoIdle: true,
-    connectionTimeout: s.timeoutMs,
-    greetingTimeout: s.timeoutMs,
+    connectionTimeout: s.connectTimeoutMs ?? s.timeoutMs,
+    greetingTimeout: s.connectTimeoutMs ?? s.timeoutMs,
     socketTimeout: s.timeoutMs * 4,
     maxLiteralSize: s.maxMessageBytes + 1024,
   });

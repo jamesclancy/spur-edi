@@ -14,6 +14,8 @@ export interface Pop3Options {
   tls: ConnectionOptions;
   /** Limit for connecting and for each reply. */
   timeoutMs: number;
+  /** Limit for connecting only, when shorter: what a later address has left (WP-414). */
+  connectTimeoutMs?: number | undefined;
   /** Largest multi-line reply accepted; a larger one fails as rejected. */
   maxReplyBytes: number;
 }
@@ -207,7 +209,7 @@ function openSocket(options: Pop3Options): Promise<Socket> {
       options.security === 'tls'
         ? tlsConnect({ ...options.tls, host: options.host, port: options.port })
         : netConnect({ host: options.host, port: options.port });
-    socket.setTimeout(options.timeoutMs);
+    socket.setTimeout(options.connectTimeoutMs ?? options.timeoutMs);
     const onError = (error: Error) => {
       socket.destroy();
       reject(error);

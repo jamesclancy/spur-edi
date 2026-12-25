@@ -12,12 +12,15 @@ import {
   type DestinationPolicy,
   DestinationRefused,
   type DestinationResolver,
+  logDestinationRefused,
+  type RefusalScope,
 } from '../destination/index.ts';
 import { ChannelFailure, toChannelError } from '../errors.ts';
 import type { ReceiveSink } from '../sink.ts';
 import { openSource, sendTimeout, throwIfStopped } from '../stop.ts';
 import type {
   ChannelCtx,
+  ChannelTestCtx,
   ChannelTestResult,
   OutboundChannelAdapter,
   OutgoingFile,
@@ -202,11 +205,18 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
       .update([auth.authUrl, s.clientId, s.clientSecret, auth.scopes.join(' ')].join('\n'))
       .digest('hex');
 
+  /**
+   * Requests a token. `scope` names the channel for the log lines of a refused request
+   * (WP-414, PR #275 follow-up): `channel.destination-refused` with operation `token` when the
+   * policy refuses the endpoint, `http-out.token-refused` with the status when the endpoint
+   * answers with an error. Never the URL, client id, secret or body.
+   */
   async function fetchToken(
     auth: Extract<HttpOutAuth, { kind: 'oauth2ClientCredentials' }>,
     secrets: Secrets,
     timeoutMs: number,
-    signal?: AbortSignal,
+    signal: AbortSignal | undefined,
+    scope: RefusalScope | undefined,
   ): Promise<string> {
     // RFC 6749 section 4.4 with client_secret_basic (section 2.3.1): form-encoded id and secret.
     const basic = Buffer.from(
@@ -229,9 +239,17 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
         ...(signal === undefined ? {} : { signal }),
       });
     } catch (error) {
-      throw toChannelError(transportError(error));
+      const mapped = toChannelError(transportError(error));
+      logDestinationRefused(scope, 'token', mapped);
+      throw mapped;
     }
     const { statusCode } = response;
+    if (statusCode < 200 || statusCode > 299) {
+      scope?.logger.warn('http-out.token-refused', {
+        ...(scope.channelId === undefined ? {} : { channelId: scope.channelId }),
+        status: statusCode,
+      });
+    }
     if (statusCode >= 500 || statusCode === 429) {
       await drain(response.body);
       throw new ChannelFailure('connect');
@@ -263,7 +281,8 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
   async function authorization(
     settings: HttpOutSettings,
     secrets: Secrets,
-    signal?: AbortSignal,
+    signal: AbortSignal | undefined,
+    scope: RefusalScope | undefined,
   ): Promise<{ header?: string; cached: boolean }> {
     const auth = settings.auth;
     switch (auth.kind) {
@@ -281,7 +300,13 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
         if (hit !== undefined && hit.expiresAt > deps.clock.now().getTime()) {
           return { header: `Bearer ${hit.token}`, cached: true };
         }
-        const token = await fetchToken(auth, secrets, settings.timeoutSeconds * 1000, signal);
+        const token = await fetchToken(
+          auth,
+          secrets,
+          settings.timeoutSeconds * 1000,
+          signal,
+          scope,
+        );
         return { header: `Bearer ${token}`, cached: false };
       }
     }
@@ -346,9 +371,14 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
     const timeoutMs = settings.timeoutSeconds * 1000;
     let refetched = false;
     let attempt = 0;
+    const scope: RefusalScope = {
+      channelId: ctx.channel.id,
+      channelType: ctx.channel.type,
+      logger: ctx.logger,
+    };
     for (;;) {
       attempt += 1;
-      const auth = await authorization(settings, secrets, ctx.signal);
+      const auth = await authorization(settings, secrets, ctx.signal, scope);
       let response: Dispatcher.ResponseData;
       try {
         response = await call(settings.url, {
@@ -373,7 +403,9 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
             artifactId: file.artifactId,
             reason: error.reason,
           });
-          throw toChannelError(error);
+          const mapped = toChannelError(error);
+          logDestinationRefused(scope, 'send', mapped);
+          throw mapped;
         }
         const code = codeOf(error);
         const retry =
@@ -454,14 +486,18 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
     }
   }
 
-  async function test(settings: HttpOutSettings, secrets: Secrets): Promise<ChannelTestResult> {
+  async function test(
+    settings: HttpOutSettings,
+    secrets: Secrets,
+    ctx?: ChannelTestCtx,
+  ): Promise<ChannelTestResult> {
     assertSettingsAllowed(settings);
     requireSecrets(settings.auth, secrets);
     const timeoutMs = settings.timeoutSeconds * 1000;
     if (settings.testProbe === 'token' && settings.auth.kind === 'oauth2ClientCredentials') {
-      await fetchToken(settings.auth, secrets, timeoutMs);
+      await fetchToken(settings.auth, secrets, timeoutMs, undefined, ctx);
     } else {
-      const auth = await authorization(settings, secrets);
+      const auth = await authorization(settings, secrets, undefined, ctx);
       let response: Dispatcher.ResponseData;
       try {
         response = await call(settings.url, {
