@@ -189,7 +189,8 @@ export function createAuthenticator({
   async function fromApiKey(raw: string): Promise<Session> {
     const id = apiKeyIdOf(raw);
     const row = id === null ? null : await repo.apiKeyById(id);
-    if (row === null || !verifyApiKey(raw, row.keyHash) || row.revokedAt !== null) {
+    // R-05: an unknown or revoked key is refused before any hash; all three answers are the same.
+    if (row === null || row.revokedAt !== null || !(await verifyApiKey(raw, row.keyHash))) {
       throw unauthenticated();
     }
     const creatorRole = await repo.roleOf(row.tenantId, row.createdBy);

@@ -10,7 +10,10 @@ export const apiEnvSchema = z
     SPUR_RUNTIME: z.enum(['aws', 'local', 'memory']).default('memory'),
     PORT: z.coerce.number().int().min(0).max(65_535).default(4000),
     HOST: z.string().min(1).default('127.0.0.1'),
-    /** Connection as spur_app, for example `postgres://spur_app:...@127.0.0.1:5432/spur`. */
+    /**
+     * Connection as spur_app, for example `postgres://spur_app:...@127.0.0.1:5432/spur`. Under
+     * `aws` it must not turn TLS off or make it optional (R-08, `connectionConfigFor`).
+     */
     SPUR_DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'A postgres:// URL'),
     SPUR_OIDC_ISSUER: z.url().default('http://localhost:8080/spur-local'),
     SPUR_OIDC_AUDIENCE: z.string().min(1).default('spur-api'),

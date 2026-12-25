@@ -311,7 +311,7 @@ describe('AC3 REQ-SEC-005 API keys', () => {
     const { rows } = await withTenant(owner.db, T.acme, (tx) =>
       tx.execute(sql`SELECT * FROM api_key WHERE id = ${key.id}::uuid`),
     );
-    expect(rows[0]?.key_hash).toMatch(/^scrypt\$/);
+    expect(rows[0]?.key_hash).toMatch(/^sha256\$/);
     expect(JSON.stringify(rows)).not.toContain(secret);
 
     const listed = await gql(yoga, '{ apiKeys { id name revokedAt } }', admin);

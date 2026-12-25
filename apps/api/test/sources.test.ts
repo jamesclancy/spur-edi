@@ -145,7 +145,7 @@ describe('WP-505 database admin source', () => {
       { name: 'ci', scopes: ['viewer'], createdById: U.ada },
       record,
     );
-    expect(verifyApiKey(secret, r.keys[0]?.keyHash ?? '')).toBe(true);
+    expect(await verifyApiKey(secret, r.keys[0]?.keyHash ?? '')).toBe(true);
     expect(apiKey).toMatchObject({ name: 'ci', revokedAt: null, createdById: U.ada });
     expect(JSON.stringify(entries)).not.toContain(secret);
     expect(await source.apiKeys()).toEqual([apiKey]);
