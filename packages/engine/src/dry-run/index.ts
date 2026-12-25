@@ -174,9 +174,10 @@ export async function dryRunRoute(deps: DryRunDeps, input: DryRunInput): Promise
   try {
     const sink = createReceiveSink(engine);
     const name = input.filename ?? 'sample';
+    // WP-539 AC9: the sink takes the channel as given, so its archive is turned off here too.
     ({ artifactId: fileId } = await sink.receive(
       tenantId,
-      channel,
+      { ...channel, archive: false },
       {
         remoteId: 'dry-run',
         name,

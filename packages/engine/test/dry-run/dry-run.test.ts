@@ -271,6 +271,28 @@ describe('dryRunRoute', () => {
     const second = await run(world, sample(2));
     expect(second).toEqual(first);
   });
+
+  it('REQ-CH-012 WP-539 AC9 a dry run writes no archive copy, inbound or outbound', async () => {
+    const world = await routeWorld('return order(po);', {
+      channels: [
+        { ...IN_CHANNEL, archive: true },
+        { ...OUT, archive: true },
+      ],
+    });
+    const { deps } = spied(world);
+    const keys: string[] = [];
+    const { blobs } = deps.scratch;
+    const put = blobs.put.bind(blobs);
+    blobs.put = async (key, body, meta) => {
+      keys.push(key);
+      return put(key, body, meta);
+    };
+    const result = await dryRunRoute(deps, { tenantId: TENANT, routeId: ROUTE, bytes: sample() });
+    expect(result.ok).toBe(true);
+    expect(result.outputs).toHaveLength(1);
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys.filter((k) => k.includes('/archive/'))).toEqual([]);
+  });
 });
 
 describe('previewOf', () => {
