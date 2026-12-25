@@ -2,9 +2,12 @@
 // and checked it with: a tenant grammar (here an overlay of the shared one), at the version the
 // document was checked against, even when a newer version is published before the batch flushes.
 import type { GrammarDocument } from '@spur/grammar';
-import type { ScriptOutputDocument } from '@spur/ports';
+import type { CompiledConfig, ScriptOutputDocument } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
-import { x12Order } from '../envelope/support.ts';
+import { memberGrammar } from '../../src/flush/stage.ts';
+import { GrammarLookup } from '../../src/parse/config.ts';
+import { ACK_999, CONTRL } from '../acks/support.ts';
+import { DEMO_850, x12Order } from '../envelope/support.ts';
 import { TENANT, type World } from '../framework/support.ts';
 import { grammarRow } from '../parse/support.ts';
 import { publish } from '../translate/support.ts';
@@ -90,5 +93,41 @@ describe('WP-306b merged documents of a tenant grammar', () => {
     expect(zhd(files[0]?.text ?? '')).toEqual([['ZHD', 'PO-1', '20261221', 'TENANT']]);
     const documents = await outboundDocuments(world, first.ids[0] as string);
     expect(documents.map((d) => d.status)).toEqual(['ok']);
+  });
+});
+
+describe('WP-306b SPEC-Q-540 the grammar of a merge member', () => {
+  const lookup = () =>
+    new GrammarLookup({
+      grammars: [
+        grammarRow(DEMO_850),
+        grammarRow(CONTRL),
+        grammarRow(WITH_NOTE, TENANT),
+        grammarRow(WITHOUT_NOTE, TENANT),
+        grammarRow(ACK_999, TENANT),
+      ],
+    } as Pick<CompiledConfig, 'grammars'> as CompiledConfig);
+  const id = ({ grammar }: { grammar: GrammarDocument }) =>
+    `${grammar.messageType}@${grammar.version}`;
+
+  it('WP-306b a member is written with the grammar version its record names', () => {
+    const named = { messageType: 'DEMO_850', version: 2 };
+    expect(id(memberGrammar(lookup(), 'x12', 'DEMO_850', named))).toBe('DEMO_850@2');
+    const ack = { messageType: 'DEMO_999', version: 1 };
+    expect(id(memberGrammar(lookup(), 'x12', '999', ack))).toBe('DEMO_999@1');
+  });
+
+  it('WP-306b a version the snapshot no longer holds gives the newest of the name', () => {
+    const named = { messageType: 'DEMO_850', version: 9 };
+    expect(id(memberGrammar(lookup(), 'x12', 'DEMO_850', named))).toBe('DEMO_850@3');
+  });
+
+  it('WP-306b a record that names no grammar gets the one its message type, or its acknowledgement, names', () => {
+    expect(id(memberGrammar(lookup(), 'x12', 'DEMO_850', undefined))).toBe('DEMO_850@3');
+    expect(id(memberGrammar(lookup(), 'x12', '999', undefined))).toBe('DEMO_999@1');
+    expect(id(memberGrammar(lookup(), 'edifact', 'CONTRL', undefined))).toBe('CONTRL_22@1');
+    expect(() => memberGrammar(lookup(), 'x12', 'NONE', undefined)).toThrow(
+      expect.objectContaining({ code: 'CONFIG_INVALID' }),
+    );
   });
 });

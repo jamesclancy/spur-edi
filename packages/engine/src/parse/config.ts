@@ -62,11 +62,24 @@ export class GrammarLookup {
       const top =
         grammarSource(this.#tenantDocs)(editype, messageType) ??
         grammarSource(this.#docs)(editype, messageType);
+      this.#loaded.set(key, top && this.at(editype, messageType, top.version));
+    }
+    return this.#loaded.get(key);
+  }
+
+  /**
+   * The grammar of this name at this version, loaded as `find` loads the version it picks, so a
+   * grammar `find` gave is found again by its own name and version. Undefined when the snapshot no
+   * longer holds that version.
+   */
+  at(editype: Editype, messageType: string, version: number): EffectiveGrammar | undefined {
+    const key = `${editype}/${messageType}@${version}`;
+    if (!this.#loaded.has(key)) {
+      const source = grammarSource(this.#docs);
       this.#loaded.set(
         key,
-        top &&
-          loadGrammar({ editype, messageType, version: top.version }, grammarSource(this.#docs))
-            .compiled,
+        source(editype, messageType, version) &&
+          loadGrammar({ editype, messageType, version }, source).compiled,
       );
     }
     return this.#loaded.get(key);

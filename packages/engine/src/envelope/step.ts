@@ -223,8 +223,11 @@ class EnvelopeStep implements DocumentStep {
       return fail(artifact, issues.add(artifact.id, { ...rejected, error }));
     }
     // EDI keeps the tree: the flush writes every document into one interchange with its numbers.
+    // It also names the grammar the document was written and checked with, which the flush writes
+    // it with again: an acknowledgement's grammar is not the one named after its message type.
+    const { messageType: grammarName, version } = doc.grammar.grammar;
     const body: MergedRecord = isEdi(editype)
-      ? { tree: doc.tree }
+      ? { tree: doc.tree, grammar: { messageType: grammarName, version } }
       : { base64: Buffer.from(written.bytes).toString('base64') };
     const record = cdx.append('output', artifact.id, body);
     const { messageType, toPartnerId, fromPartnerId, routeId } = artifact;
@@ -284,8 +287,12 @@ class EnvelopeStep implements DocumentStep {
   }
 }
 
-/** An `output` record of a document that waits in a merge batch. */
-type MergedRecord = { tree: Node } | { base64: string };
+/**
+ * An `output` record of a document that waits in a merge batch: an EDI tree with the name and
+ * version of its grammar, or the bytes of a document of another editype.
+ */
+type MergedRecord =
+  { tree: Node; grammar: { messageType: string; version: number } } | { base64: string };
 
 const fail =
   ({ id, stage }: NewArtifact, error: () => ArtifactError): Settle =>
