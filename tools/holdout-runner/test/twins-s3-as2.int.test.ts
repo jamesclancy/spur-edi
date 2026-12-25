@@ -42,6 +42,7 @@ import { tempRoot } from './helpers.ts';
 // an ElasticMQ of this file's own: isolation.int.test.ts checks that no other runner queue exists.
 
 const FIXTURES = new URL('./fixtures/synthetic/', import.meta.url);
+const FIXTURES_OBSERVE = new URL('./fixtures/synthetic-observations/', import.meta.url);
 
 let database: TestDatabase;
 let owner: DbClient;
@@ -255,7 +256,7 @@ describe('WP-314c holdout runner on the s3 and as2 twins', () => {
     }
   });
 
-  it('REQ-CH-010 REQ-ACK-005 AC2 an X12 file dropped into an as2 inbound channel is found on the as2 outbound channel, and its outbound file artifact is sent', async () => {
+  it('REQ-CH-010 REQ-ACK-005 AC2 an X12 file dropped into an as2 inbound channel is found on the as2 outbound channel, and its outbound file artifact is sent; WP-314h AC1 with one AS2_MDN info event', async () => {
     // The fictional X12 sample, translated to the XML sample order by the WP-207 sample mapping,
     // on a route between two `as2` channels on the stub (the BigBox persona's path, section 17).
     const grammarIds: string[] = [];
@@ -360,21 +361,24 @@ describe('WP-314c holdout runner on the s3 and as2 twins', () => {
     const root = await tempRoot();
     const folder = join(root, 'sets', 'C', 'bigbox-as2');
     await cp(new URL('sets/C/bigbox-as2/', FIXTURES), folder, { recursive: true });
-    await writeFile(
-      join(folder, 'bundle.zip'),
-      await exportBundle({
-        routeIds: [route.upsertRoute.route.id],
-        channelIds: [inId, outId],
-        // The sample's ISA names acme's seeded X12 identifiers of BigBox and of itself.
-        partnerIds: [SEED_IDS.partners.acme.bigbox, SEED_IDS.partners.acme.self],
-        grammarIds,
-        mappingIds: [mappingId],
-        ruleIds: [rule.upsertTranslationRule.translationRule.id],
-      }),
-    );
+    // WP-314h AC1: the same route, checked for the AS2_MDN info event of the stub's positive MDN.
+    const mdnFolder = join(root, 'sets', 'C', 'bigbox-as2-mdn');
+    await cp(new URL('sets/C/bigbox-as2-mdn/', FIXTURES_OBSERVE), mdnFolder, { recursive: true });
+    const bundle = await exportBundle({
+      routeIds: [route.upsertRoute.route.id],
+      channelIds: [inId, outId],
+      // The sample's ISA names acme's seeded X12 identifiers of BigBox and of itself.
+      partnerIds: [SEED_IDS.partners.acme.bigbox, SEED_IDS.partners.acme.self],
+      grammarIds,
+      mappingIds: [mappingId],
+      ruleIds: [rule.upsertTranslationRule.translationRule.id],
+    });
+    await writeFile(join(folder, 'bundle.zip'), bundle);
+    await writeFile(join(mdnFolder, 'bundle.zip'), bundle);
 
     const { code, report } = await runSetC(root);
-    expect(report.sets[0]).toMatchObject({ set: 'C', total: 1, passed: 1, failures: [] });
+    if (report.sets[0]?.passed !== 2) console.error(JSON.stringify(report.sets[0]?.failures));
+    expect(report.sets[0]).toMatchObject({ set: 'C', total: 2, passed: 2, failures: [] });
     expect(code).toBe(0);
     // The scenario's transfer and its tenant's inbox are removed at the end.
     expect(await readdir(join(stubRoot, 'outbox', connectorId))).toEqual([]);

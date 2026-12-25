@@ -18,24 +18,40 @@ if (tenant === 'fail') {
 } else {
   // WP-314n: the MDN modes, from the environment and then from `mdn` messages.
   let mdn: unknown = JSON.parse(process.env.SPUR_HOLDOUT_AS2_MDN ?? '{}');
-  process.on('message', (m: { op: string; id?: number; modes?: unknown }) => {
-    if (m.op === 'mdn') {
-      mdn = m.modes;
-      send({ op: 'mdn-set', id: m.id });
-    }
-    if (m.op === 'artifacts' && tenant === 'mdn') {
-      send({ op: 'artifacts', id: m.id, artifacts: [{ id: 'a1', mdn }] });
-    } else if (m.op === 'artifacts') {
-      if (tenant === 'broken') send({ op: 'error', id: m.id, reason: 'TypeError' });
-      else
-        send({
-          op: 'artifacts',
-          id: m.id,
-          artifacts: [{ id: 'a1', tenantId: tenant, createdAt: new Date(0) }],
-        });
-    }
-    if (m.op === 'stop' && tenant !== 'stubborn') process.exit(0);
-  });
+  process.on(
+    'message',
+    (m: { op: string; id?: number; events?: boolean; channelIds?: string[]; modes?: unknown }) => {
+      if (m.op === 'mdn') {
+        mdn = m.modes;
+        send({ op: 'mdn-set', id: m.id });
+      }
+      // WP-314h: runs and channel health; artifacts with events when asked for.
+      if (m.op === 'runs') {
+        if (tenant === 'broken') send({ op: 'error', id: m.id, reason: 'TypeError' });
+        else send({ op: 'result', id: m.id, value: [{ trigger: 'manual', status: 'error' }] });
+      }
+      if (m.op === 'health') {
+        const value = Object.fromEntries(
+          (m.channelIds ?? []).map((c) => [c, { consecutiveFailures: 1 }]),
+        );
+        send({ op: 'result', id: m.id, value });
+      }
+      if (m.op === 'artifacts' && tenant === 'mdn') {
+        send({ op: 'artifacts', id: m.id, artifacts: [{ id: 'a1', mdn }] });
+      } else if (m.op === 'artifacts' && m.events === true) {
+        send({ op: 'artifacts', id: m.id, artifacts: [{ id: 'a1', events: [] }] });
+      } else if (m.op === 'artifacts') {
+        if (tenant === 'broken') send({ op: 'error', id: m.id, reason: 'TypeError' });
+        else
+          send({
+            op: 'artifacts',
+            id: m.id,
+            artifacts: [{ id: 'a1', tenantId: tenant, createdAt: new Date(0) }],
+          });
+      }
+      if (m.op === 'stop' && tenant !== 'stubborn') process.exit(0);
+    },
+  );
   if (tenant === 'stubborn') setInterval(() => {}, 1000);
   send({ op: 'ready' });
 }

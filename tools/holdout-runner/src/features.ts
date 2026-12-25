@@ -16,12 +16,12 @@ export const FEATURES = {
   'channels settings': true,
   'channels prepare': true,
   /** WP-314h */
-  'expect.events': false,
-  'expect.archives': false,
-  'expect.remote': false,
-  'expect.runs': false,
-  'expect.channels': false,
-  'ackState none': false,
+  'expect.events': true,
+  'expect.archives': true,
+  'expect.remote': true,
+  'expect.runs': true,
+  'expect.channels': true,
+  'ackState none': true,
   /** WP-314i */
   'drop http': true,
   'capture from drop': true,

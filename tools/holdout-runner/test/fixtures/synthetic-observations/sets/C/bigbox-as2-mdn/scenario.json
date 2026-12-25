@@ -1,0 +1,35 @@
+{
+  "format": 2,
+  "set": "C",
+  "tags": ["critical"],
+  "description": "Synthetic: an X12 demo order sent as XML through the AS2 stub gets one positive MDN, recorded as an AS2_MDN info event on its outbound file.",
+  "bundle": "bundle.zip",
+  "steps": [
+    { "do": "drop", "channel": "bigbox-in", "file": "inbound/po.x12" },
+    {
+      "do": "wait",
+      "until": {
+        "events": [{ "match": { "kind": "file", "direction": "out" }, "code": "AS2_MDN" }]
+      }
+    }
+  ],
+  "expect": {
+    "outbound": [
+      { "channel": "bigbox-out", "name": "*", "file": "expected/order.xml", "compare": "semantic" }
+    ],
+    "events": [
+      {
+        "match": { "kind": "file", "direction": "out", "channel": "bigbox-out" },
+        "code": "AS2_MDN",
+        "level": "info",
+        "count": 1
+      },
+      {
+        "match": { "kind": "file", "direction": "out", "channel": "bigbox-out" },
+        "code": "SENT",
+        "count": 1
+      }
+    ]
+  },
+  "timeBudgetSeconds": 60
+}

@@ -1,0 +1,26 @@
+{
+  "format": 2,
+  "set": "B",
+  "tags": ["standard"],
+  "description": "Synthetic: with post-action leave, the picked-up ORDERS stays in the inbound folder.",
+  "bundle": "bundle.zip",
+  "steps": [
+    { "do": "drop", "channel": "demo-in", "file": "inbound/orders.edi" },
+    {
+      "do": "wait",
+      "until": {
+        "artifacts": [
+          {
+            "match": { "kind": "file", "direction": "in", "filename": "orders.edi" },
+            "status": "ok"
+          }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "extraOutbound": [{ "channel": "demo-out", "name": "*" }],
+    "remote": [{ "channel": "demo-in", "name": "orders.edi", "state": "present" }]
+  },
+  "timeBudgetSeconds": 30
+}

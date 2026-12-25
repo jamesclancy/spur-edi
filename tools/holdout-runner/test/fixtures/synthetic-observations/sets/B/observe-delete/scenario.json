@@ -1,0 +1,49 @@
+{
+  "format": 2,
+  "set": "B",
+  "tags": ["critical"],
+  "description": "Synthetic: a dropped ORDERS is deleted after pickup, archived once, sent with a SENT receipt, and expects no acknowledgement.",
+  "bundle": "bundle.zip",
+  "steps": [
+    { "do": "drop", "channel": "demo-in", "file": "inbound/orders.edi" },
+    {
+      "do": "wait",
+      "until": { "events": [{ "match": { "kind": "file", "direction": "out" }, "code": "SENT" }] }
+    }
+  ],
+  "expect": {
+    "outbound": [
+      { "channel": "demo-out", "name": "*", "file": "expected/order.json", "compare": "semantic" }
+    ],
+    "artifacts": [
+      { "match": { "kind": "file", "direction": "in", "filename": "orders.edi" }, "status": "ok" }
+    ],
+    "events": [
+      {
+        "match": { "kind": "file", "direction": "out", "channel": "demo-out" },
+        "code": "SENT",
+        "level": "info",
+        "count": 1
+      },
+      {
+        "match": { "kind": "file", "direction": "out" },
+        "code": "SENT",
+        "data": { "remoteName": "????????-????-????-????-????????????" },
+        "count": 1
+      }
+    ],
+    "acks": [{ "match": { "kind": "file", "direction": "out" }, "ackState": "none", "count": 1 }],
+    "archives": [
+      {
+        "channel": "demo-in",
+        "name": "orders.edi",
+        "count": 1,
+        "file": "inbound/orders.edi",
+        "compare": "byte"
+      }
+    ],
+    "remote": [{ "channel": "demo-in", "name": "orders.edi", "state": "absent" }],
+    "runs": [{ "match": { "route": "DEMO-ORDERS" }, "status": "ok" }]
+  },
+  "timeBudgetSeconds": 30
+}

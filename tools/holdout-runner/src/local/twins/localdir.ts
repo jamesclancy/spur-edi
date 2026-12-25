@@ -53,6 +53,14 @@ export function createLocaldirDriver(): TwinDriver {
         await unlink(join(folder, name)).catch(() => {});
       }
     },
+    async listFolder(channel, _secrets, folder) {
+      // The product resolves `moveTo` against the channel's folder; so does the runner.
+      const at = folder === undefined ? folderOf(channel) : resolve(folderOf(channel), folder);
+      return files(at).catch((error: unknown) => {
+        if ((error as { code?: unknown }).code === 'ENOENT') return [];
+        throw error;
+      });
+    },
     folders: {
       at: (channel, folder) => relocated(channel, 'folder', folder),
       exists: (_channel, _secrets, folder) =>
