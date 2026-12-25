@@ -419,6 +419,10 @@ describe('sftp error mapping', () => {
     const watch = watchConnection(ssh);
     const early: string[] = [];
     watch.onLost(() => early.push('early'));
+    const unsubscribe = watch.onLost(() => early.push('unsubscribed'));
+    expect(watch.listenerCount()).toBe(2);
+    unsubscribe();
+    expect(watch.listenerCount()).toBe(1);
     expect(watch.isLost()).toBe(false);
     ssh.emit('close');
     expect(watch.isLost()).toBe(true);

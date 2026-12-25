@@ -230,14 +230,19 @@ export interface ConnectionWatch {
   readonly isLost: () => boolean;
   /** Rejects with a `reset` ChannelFailure once the connection has closed. */
   readonly lost: Promise<never>;
-  onLost(listener: () => void): void;
+  /**
+   * Calls `listener` once the connection closes (at once if it has). Returns the unsubscribe
+   * function: every user calls it when it finishes, so a poll that shares one connection over
+   * many files does not keep each file's streams alive until the connection closes.
+   */
+  onLost(listener: () => void): () => void;
   /** Listeners still waiting for the close. */
   listenerCount(): number;
 }
 
 export function watchConnection(connection: Pick<NodeJS.EventEmitter, 'once'>): ConnectionWatch {
   let isLost = false;
-  const listeners: (() => void)[] = [];
+  const listeners = new Set<() => void>();
   let reject: (error: ChannelFailure) => void = () => {};
   const lost = new Promise<never>((_, r) => {
     reject = r;
@@ -247,16 +252,26 @@ export function watchConnection(connection: Pick<NodeJS.EventEmitter, 'once'>): 
   connection.once('close', () => {
     isLost = true;
     reject(new ChannelFailure('reset'));
-    for (const listener of listeners.splice(0)) listener();
+    const waiting = [...listeners];
+    listeners.clear();
+    for (const listener of waiting) listener();
   });
   return {
     isLost: () => isLost,
     lost,
     onLost(listener) {
-      if (isLost) listener();
-      else listeners.push(listener);
+      if (isLost) {
+        listener();
+        return () => {};
+      }
+      // A wrapper, so the same function registered twice is still two subscriptions.
+      const once = (): void => listener();
+      listeners.add(once);
+      return () => {
+        listeners.delete(once);
+      };
     },
-    listenerCount: () => listeners.length,
+    listenerCount: () => listeners.size,
   };
 }
 
@@ -267,13 +282,27 @@ export function createSftpSession(
   destroy: () => void,
   connection: ConnectionWatch = watchConnection(client.client),
 ): SftpSession {
+  /** Rejects with `reset` if the connection closes before `stop` is called. */
+  const untilLost = (onLost: () => void = () => {}) => {
+    let stop: () => void = () => {};
+    const lost = new Promise<never>((_, reject) => {
+      stop = connection.onLost(() => {
+        onLost();
+        reject(new ChannelFailure('reset'));
+      });
+    });
+    lost.catch(() => {});
+    return { lost, stop };
+  };
   const op = async <T>(work: () => Promise<T>): Promise<T> => {
+    const watch = untilLost();
     try {
-      if (connection.isLost()) throw new ChannelFailure('reset');
-      return await withTimeout(Promise.race([work(), connection.lost]), timeoutMs);
+      return await withTimeout(Promise.race([work(), watch.lost]), timeoutMs);
     } catch (error) {
       if (error instanceof ChannelFailure && error.kind === 'timeout') destroy();
       throw toSftpOperationError(error);
+    } finally {
+      watch.stop();
     }
   };
   const sftp = () => {
@@ -326,10 +355,11 @@ export function createSftpSession(
         dog.stop();
       });
       // A download cut short never ends normally, so a partial file is never taken as whole.
-      connection.onLost(() => {
+      const unsubscribe = connection.onLost(() => {
         if (!ended) out.destroy(toSftpOperationError(new ChannelFailure('reset')));
       });
       out.once('close', () => {
+        unsubscribe();
         dog.stop();
         source.destroy();
       });
@@ -360,15 +390,17 @@ export function createSftpSession(
       // closing its handle. The loss settles the write; the streams are destroyed so the
       // source is released.
       piping.catch(() => {});
-      const onLost = connection.lost.catch((error: unknown) => {
+      const watch = untilLost(() => {
         for (const stream of [source, progress, target]) stream.destroy();
-        throw error;
       });
-      return Promise.race([piping, onLost])
+      return Promise.race([piping, watch.lost])
         .catch((error: unknown) => {
           throw toSftpOperationError(controller.signal.aborted ? controller.signal.reason : error);
         })
-        .finally(dog.stop);
+        .finally(() => {
+          watch.stop();
+          dog.stop();
+        });
     },
     rename: (from, to, overwrite) => op(() => renameRemote(client, from, to, overwrite)),
     delete: (path) =>
