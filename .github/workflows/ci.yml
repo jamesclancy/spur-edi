@@ -224,9 +224,18 @@ jobs:
       - name: Install Chromium
         if: matrix.package == '@spur/holdout-runner' && steps.browsers.outputs.cache-hit != 'true'
         run: pnpm --filter @spur/holdout-runner exec playwright install --with-deps chromium
-      - name: Install Chromium system libraries
+      # As in web e2e: apt only when a library Chromium links against is missing.
+      - name: Install Chromium system libraries if any are missing
         if: matrix.package == '@spur/holdout-runner' && steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @spur/holdout-runner exec playwright install-deps chromium
+        run: |
+          missing=$(find ~/.cache/ms-playwright -type f \( -name chrome -o -name chrome-headless-shell \) \
+            -exec ldd {} \; | grep 'not found' | sort -u || true)
+          if [ -n "$missing" ]; then
+            printf 'Missing libraries:\n%s\n' "$missing"
+            pnpm --filter @spur/holdout-runner exec playwright install-deps chromium
+          else
+            echo "Every library Chromium links against is present."
+          fi
       - name: Integration tests
         env:
           PACKAGE: ${{ matrix.package }}
