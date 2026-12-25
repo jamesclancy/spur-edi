@@ -572,6 +572,8 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       statusFaultOf: (code) => twins.get(code)?.driver.statusFault,
     });
     const advanceClock = stack.advanceClock?.bind(stack);
+    /** How far `clock` steps moved the scenario's clock: archive keys carry its month (WP-541). */
+    let advancedMs = 0;
     const housekeeping = stack.housekeeping?.bind(stack);
     return {
       tenantId,
@@ -617,10 +619,12 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       ...(advanceClock === undefined
         ? {}
         : {
-            advanceClock: (seconds: number) =>
-              advanceClock(seconds).catch(() => {
+            advanceClock: async (seconds: number) => {
+              await advanceClock(seconds).catch(() => {
                 throw new SetupError('moving the scenario clock failed');
-              }),
+              });
+              advancedMs += Math.round(seconds * 1000);
+            },
           }),
       ...(housekeeping === undefined
         ? {}
@@ -679,7 +683,8 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         const base = `t/${tenantId}/archive/${channel.id}/`;
         const copies: ArchiveCopy[] = [];
         try {
-          for (const month of monthsBetween(openedAt, clock.now())) {
+          const until = new Date(clock.now().getTime() + advancedMs);
+          for (const month of monthsBetween(openedAt, until)) {
             for (const key of await store.list(`${base}${month}`)) {
               copies.push({
                 name: key.slice(key.lastIndexOf('/') + 1),

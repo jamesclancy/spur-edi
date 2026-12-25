@@ -184,6 +184,59 @@ describe('mail drops on the imap and pop3 twins (WP-314e)', () => {
     expect(mail.box(USER, 'Orders')).toEqual([]);
   });
 
+  it('Q-395 point 1 AC6 a mailbox the server answers with a plain NO and does not list is created; NONEXISTENT too; a listed mailbox refused, or a refused login, fails', async () => {
+    // GreenMail: a plain NO, no response code.
+    const mail = new MemoryGreenMail();
+    const driver = createMailboxDriver({ connect: mail.connect });
+    expect(mail.box(USER, 'Orders')).toBeUndefined();
+    await driver.prepare(imapChannel(), SECRETS);
+    expect(mail.box(USER, 'Orders')).toEqual([]);
+    expect(mail.lists).toBe(1);
+    // Created, and then found empty.
+    await driver.prepare(imapChannel(), SECRETS);
+    expect(mail.lists).toBe(1);
+    await driver.drop(imapChannel(), SECRETS, 'a.edi', Buffer.from('a'));
+    expect(mail.box(USER, 'Orders')).toHaveLength(1);
+    // `clear` uses the same rule: a missing mailbox has nothing to clear.
+    await driver.clean(imapChannel({ mailbox: 'Gone' }), SECRETS);
+    expect(mail.box(USER, 'Gone')).toBeUndefined();
+
+    const nonexistent = new MemoryGreenMail();
+    nonexistent.missingCode = 'NONEXISTENT';
+    const second = createMailboxDriver({ connect: nonexistent.connect });
+    await second.prepare(imapChannel(), SECRETS);
+    expect(nonexistent.box(USER, 'Orders')).toEqual([]);
+    expect(nonexistent.lists).toBe(0);
+
+    // A NO for a mailbox that LIST shows is a refusal, never a missing mailbox.
+    const refusing = new MemoryGreenMail();
+    refusing.boxes.set(`${USER}/Orders`, []);
+    refusing.refused.add('Orders');
+    const third = createMailboxDriver({ connect: refusing.connect });
+    expect(await failure(third.prepare(imapChannel(), SECRETS))).toBe(
+      'channel mail-in: the imap twin failed to prepare the location',
+    );
+    expect(await failure(third.clean(imapChannel(), SECRETS))).toBe(
+      'channel mail-in: the imap twin failed to clean',
+    );
+    // Another response code is a failure too, whatever LIST shows.
+    const other = new MemoryGreenMail();
+    other.missingCode = 'NOPERM';
+    expect(
+      await failure(
+        createMailboxDriver({ connect: other.connect }).prepare(imapChannel(), SECRETS),
+      ),
+    ).toBe('channel mail-in: the imap twin failed to prepare the location');
+    expect(other.box(USER, 'Orders')).toBeUndefined();
+    // A refused login fails the setup with its own symptom, and creates nothing.
+    expect(
+      await failure(
+        driver.prepare(imapChannel({ mailbox: 'New' }), { username: USER, password: 'x' }),
+      ),
+    ).toBe('channel mail-in: twin refused the login');
+    expect(mail.box(USER, 'New')).toBeUndefined();
+  });
+
   it('WP-314e claim keys name the account mailbox: mail:<host>:<user>:<mailbox>, shared by imap INBOX and pop3', () => {
     const driver = createMailboxDriver({ connect: new MemoryGreenMail().connect });
     expect(driver.claimKey(imapChannel({ host: 'Mail.Twin.Example' }), SECRETS)).toBe(
