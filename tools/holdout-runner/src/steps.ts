@@ -1,6 +1,6 @@
 // The step engine of format 2 (CR-037 sections 3 and 7): runs `steps` in order, each after its
 // `delaySeconds`, inside the time budget from the start of the first step. This build runs
-// `drop`, `wait`, `capture` and `action` (actions.ts); the feature gate keeps scenarios with other kinds from starting.
+// `drop`, `wait`, `capture`, `action` (actions.ts) and `console` (console/); the feature gate keeps scenarios with other kinds from starting.
 // Symptoms name the step number, its kind, channels and match fields, never a file's content or
 // a captured value (section 17 reporting rule).
 import { basename } from 'node:path';
@@ -16,6 +16,7 @@ import {
 import { parseEdi, sniffEdi } from './compare/edi.ts';
 import type { GrammarBook } from './compare/grammars.ts';
 import { parseIgnore, picks } from './compare/ignore.ts';
+import type { ConsoleScenario } from './console/index.ts';
 import { CAPTURE_IN_TEXT, CAPTURE_TOKEN, type Step } from './format2.ts';
 import type { Match } from './manifest.ts';
 import { type Session, SetupError } from './target.ts';
@@ -40,6 +41,8 @@ export interface StepEnv {
   captures: Map<string, string>;
   /** The grammars `expect.outbound` entries name (CR-037 section 14). */
   grammars?: GrammarBook;
+  /** The scenario's console, for `console` steps (WP-314m); absent when the run has none. */
+  console?: ConsoleScenario;
 }
 
 /** Never equal to an artifact field: what a capture token stands for before its capture ran. */
@@ -272,6 +275,11 @@ export async function runSteps(
     else if (step.do === 'capture') outcome = await capture(env, step);
     else if (step.do === 'action')
       outcome = await actionStep({ ...env, resolve: resolver(env.captures) }, step);
+    else if (step.do === 'console')
+      outcome =
+        env.console === undefined
+          ? 'the console is not available on this target'
+          : await env.console.journey(step, { ...env, resolve: resolver(env.captures) });
     // The feature gate stops scenarios with other step kinds before they start.
     else outcome = `step ${step.do} is not supported by this runner yet`;
     if (typeof outcome === 'string') return fail(outcome);

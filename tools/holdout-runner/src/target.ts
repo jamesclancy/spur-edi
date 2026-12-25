@@ -70,6 +70,8 @@ export interface Session {
    * go (CR-037 section 4); local target only.
    */
   readonly apiBase?: string;
+  /** The tenant's slug: console screens live under `/t/<slug>` (WP-314m); local target only. */
+  readonly tenantSlug?: string;
   /** Drops an inbound file into the twin of an inbound channel. */
   drop(channel: string, name: string, bytes: Uint8Array): Promise<void>;
   /** The files the twin of an outbound channel holds now. */

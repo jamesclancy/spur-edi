@@ -10,6 +10,7 @@ import {
   outboundSymptoms,
 } from './checks.ts';
 import { grammarBook } from './compare/grammars.ts';
+import type { ConsoleRunner, ConsoleScenario } from './console/index.ts';
 import { UsageError } from './errors.ts';
 import { FEATURES, type Feature, unsupported } from './features.ts';
 import { insideFolder, type Scenario, type SetId } from './manifest.ts';
@@ -38,6 +39,8 @@ export interface RunOptions {
   sleep?: (ms: number) => Promise<void>;
   /** The feature gate; default this build's table (features.ts). */
   features?: Readonly<Record<Feature, boolean>>;
+  /** Console journeys (WP-314m); without it a `console` step fails. */
+  console?: ConsoleRunner;
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, ms)));
@@ -184,6 +187,10 @@ export async function runScenario(
     const unmet = [...matched.symptoms, ...artifactSymptoms(m, seen.artifacts, resolve)];
     return { ...seen, matched, unmet };
   };
+  // WP-314m: the scenario's console server starts at its first journey and stops with it.
+  const consoleScenario: ConsoleScenario | undefined = steps?.some((s) => s.do === 'console')
+    ? options.console?.open(session)
+    : undefined;
   // Ends the session for the drops: none after it, and no wait for a later drop's delay.
   const stop = new AbortController();
   try {
@@ -195,7 +202,17 @@ export async function runScenario(
     if (steps !== undefined) {
       // CR-037 section 3: the budget runs from the start of the first step.
       const failed = await runSteps(
-        { session, file, now, sleep: pause, pollMs, deadline, captures, grammars },
+        {
+          session,
+          file,
+          now,
+          sleep: pause,
+          pollMs,
+          deadline,
+          captures,
+          grammars,
+          ...(consoleScenario === undefined ? {} : { console: consoleScenario }),
+        },
         steps,
       );
       if (failed !== undefined) {
@@ -275,6 +292,7 @@ export async function runScenario(
     return result(unmet.map((s) => `${s} ${within}`));
   } finally {
     stop.abort();
+    await consoleScenario?.close().catch(() => {});
     await session.close().catch(() => {});
   }
 }

@@ -6,13 +6,19 @@
 // SPUR_RUNTIME=local, plus the adapter variables of the local stack and SPUR_AS2_STUB_DIR (default
 // docker/as2-stub); see the README.
 import { closeOnInterrupt, main } from '../cli.ts';
+import { consoleRunner } from '../console/index.ts';
 import { localTargetFromEnv } from '../local/env.ts';
 import type { Target } from '../target.ts';
 
 let target: Target | undefined;
+// WP-314m: one browser for the run's console journeys, started at the first journey.
+const journeys = consoleRunner({ env: process.env });
 closeOnInterrupt(
   process,
-  async () => target?.close(),
+  async () => {
+    await target?.close();
+    await journeys.close();
+  },
   (code) => process.exit(code),
 );
 
@@ -20,6 +26,7 @@ process.exitCode = await main(process.argv.slice(2), {
   env: process.env,
   out: (text) => process.stdout.write(text),
   err: (text) => process.stderr.write(text),
+  run: { console: journeys },
   target: async (name, env) => {
     target = await localTargetFromEnv(name, env);
     return target;

@@ -1,4 +1,4 @@
-import { constants } from 'node:fs';
+import { constants, existsSync } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createAwsS3ClientFactory, parseLocalStackEnv } from '@spur/adapters-aws';
@@ -6,6 +6,7 @@ import { createDbClient } from '@spur/db';
 import type { LogSink } from '@spur/engine';
 import { z } from 'zod';
 import type { TargetName } from '../cli.ts';
+import { webManifest } from '../console/server.ts';
 import { UsageError } from '../manifest.ts';
 import type { Target } from '../target.ts';
 import { type ChildWorker, spawnWorker, type WorkerLogLine } from './child.ts';
@@ -256,7 +257,15 @@ export async function localTargetFromEnv(
     applicationName: 'spur-holdout',
   });
   // Each scenario's worker gets the resolved stub folder and the stack's S3 variables (WP-314c).
-  const workerEnv = { ...env, SPUR_AS2_STUB_DIR: stubRoot };
+  // WP-314m: the built console sends persisted documents only, so the scenario's API instance
+  // knows the web build's manifest unless the environment names manifests itself.
+  const workerEnv = {
+    ...env,
+    SPUR_AS2_STUB_DIR: stubRoot,
+    ...(env.SPUR_PERSISTED_DOCUMENTS || !existsSync(webManifest())
+      ? {}
+      : { SPUR_PERSISTED_DOCUMENTS: webManifest() }),
+  };
   const target = createLocalTarget({
     db: db.db,
     openStack: stackOpener(workerEnv, localStackParts(parsed.data.SPUR_SQS_ENDPOINT)),
