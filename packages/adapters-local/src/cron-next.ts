@@ -15,6 +15,9 @@ interface LocalParts {
   second: number;
 }
 
+const laterInDay = (hour: number, minute: number, second: number, bound: LocalParts): boolean =>
+  hour * 3600 + minute * 60 + second > bound.hour * 3600 + bound.minute * 60 + bound.second;
+
 const asc = (values: readonly (number | string)[]): number[] =>
   values.filter((v): v is number => typeof v === 'number').sort((a, b) => a - b);
 
@@ -23,7 +26,15 @@ const asc = (values: readonly (number | string)[]): number[] =>
  * node-cron's own `getNextRun` reads wall time only, so this walks local days in the schedule's
  * time zone and tries only the second, minute and hour values the expression allows; node-cron's
  * `match` stays the judge of every candidate (day of month, `L`, `#`, weekday, month).
+ *
+ * It follows node-cron 4's own next-run walk, which drives the wall-time path, so a schedule
+ * fires at the same instants with and without an injected clock.
  */
+// SPEC-Q-448: at a DST fall-back each repeated local time is one candidate, as in node-cron's
+// walk, so it fires once, not once per occurrence. node-cron takes the instant `guess - offset at
+// guess` reads back to (the first occurrence in New York, the second in Berlin), and a repeated
+// hour of an every-15-minutes poll is skipped in one of its two occurrences.
+
 export class CronNextMatcher {
   readonly #task: ScheduledTask;
   readonly #format: Intl.DateTimeFormat;
@@ -81,6 +92,9 @@ export class CronNextMatcher {
       for (const minute of this.#minutes) {
         if (lower !== undefined && hour === lower.hour && minute < lower.minute) continue;
         for (const second of this.#seconds) {
+          // Like node-cron, only wall times later in the day than the start count on its first
+          // day, so a time repeated at a DST fall-back is not tried again from its second hour.
+          if (lower !== undefined && !laterInDay(hour, minute, second, lower)) continue;
           const local = { year, month, day, hour, minute, second };
           const ts = this.#toInstant(local);
           if (ts <= baseMs) continue;
@@ -114,13 +128,21 @@ export class CronNextMatcher {
     return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - ms;
   }
 
-  /** The instant a local wall time names in the schedule's zone (one of two in a DST fold). */
+  /**
+   * The instant a local wall time names in the schedule's zone, chosen as node-cron 4 does: in a
+   * DST fold, the first of `guess - offset` candidates that reads back to the wall time; in a DST
+   * gap, where neither does, the later candidate.
+   */
   #toInstant(p: LocalParts): number {
     const guess = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
     const first = this.#offset(guess);
-    const ts = guess - first;
-    const second = this.#offset(ts);
-    return second === first ? ts : guess - second;
+    const candidate1 = guess - first;
+    const second = this.#offset(candidate1);
+    if (second === first) return candidate1;
+    const candidate2 = guess - second;
+    if (this.#sameParts(this.#parts(candidate1), p)) return candidate1;
+    if (this.#sameParts(this.#parts(candidate2), p)) return candidate2;
+    return Math.max(candidate1, candidate2);
   }
 
   #sameParts(a: LocalParts, b: LocalParts): boolean {

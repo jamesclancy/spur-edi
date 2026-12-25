@@ -163,13 +163,26 @@ describe('REQ-ARC-002 node-cron ScheduleStore', () => {
       await store.upsert('leap', '0 0 12 29 2 *', 'UTC', makeJob(1));
       await store.upsert('last', '0 30 6 L * *', 'Europe/Berlin', makeJob(2));
       await store.upsert('second-monday', '0 0 0 * * MON#2', 'America/New_York', makeJob(3));
-      await store.upsert('dst-gap', '0 30 2 * * *', 'Europe/Berlin', makeJob(4));
       expect(store.nextRun('leap')?.toISOString()).toBe('2040-02-29T12:00:00.000Z');
       // 31 March 2036, 06:30 CEST.
       expect(store.nextRun('last')?.toISOString()).toBe('2036-03-31T04:30:00.000Z');
       // Monday 10 March 2036, midnight EDT.
       expect(store.nextRun('second-monday')?.toISOString()).toBe('2036-03-10T04:00:00.000Z');
-      expect(store.nextRun('dst-gap')?.toISOString()).toBe('2036-03-01T01:30:00.000Z');
+    });
+
+    it('SPEC-Q-425 a daily time in a DST gap is skipped that day and fires the next', async () => {
+      const queue = new RecordingQueue();
+      // 02:30 CET on 29 March 2036; Berlin skips 02:00 to 03:00 on 30 March.
+      const clock = new TestClock('2036-03-29T01:30:00.000Z');
+      const store = new CronScheduleStore({ queue, clock, tickMs: 10 });
+      stores.push(store);
+      await store.upsert('dst-gap', '0 30 2 * * *', 'Europe/Berlin', makeJob(4));
+      expect(store.nextRun('dst-gap')?.toISOString()).toBe('2036-03-31T00:30:00.000Z');
+      clock.set('2036-03-31T00:29:59.000Z');
+      await new Promise((r) => setTimeout(r, 60));
+      expect(queue.sent).toEqual([]);
+      clock.set('2036-03-31T00:30:00.000Z');
+      await expect.poll(() => queue.sent.length, { timeout: 2000, interval: 10 }).toBe(1);
     });
 
     it('WP-310c skips a matching second while the last send is still in flight', async () => {
