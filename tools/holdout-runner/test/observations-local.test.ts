@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { createMemoryTrackingStore, SystemClock, TestClock } from '@spur/adapters-local';
@@ -28,7 +28,7 @@ import {
   tenantRuns,
 } from '../src/local/worker.ts';
 import { tempRoot } from './helpers.ts';
-import { MemoryRemote, memoryFtp, memorySftp } from './twin-stubs.ts';
+import { ftpReply, MemoryRemote, memoryFtp, memorySftp } from './twin-stubs.ts';
 
 // WP-314h on the local target: the worker's reads (events, runs, channel health), the archive
 // stores, the twins' folder listings, and the session that joins them.
@@ -245,6 +245,13 @@ describe('twin folder listings (WP-314h expect.remote)', () => {
     const ftpIn = { ...sftpIn(), type: 'ftp' };
     expect(await ftp.listFolder?.(ftpIn, secrets)).toEqual(['left.edi']);
     expect(await ftp.listFolder?.(ftpIn, secrets, '/upload/done')).toEqual(['moved.edi']);
+    remote.failures.set('list', ftpReply(550));
+    expect(await ftp.listFolder?.(ftpIn, secrets, '/upload/none')).toEqual([]);
+    remote.failures.set('list', ftpReply(421));
+    await expect(ftp.listFolder?.(ftpIn, secrets, '/upload/none')).rejects.toThrow(
+      'channel in: the ftp twin failed to list a folder',
+    );
+    remote.failures.delete('list');
     await ftp.close();
   });
 
@@ -320,6 +327,24 @@ async function fakeApi(remote: MemoryRemote, worker: Partial<WorkerLike> = {}) {
 type WorkerLike = Omit<TenantWorker, 'stop'>;
 
 describe('observations on the local target session (WP-314h)', () => {
+  it('REQ-CH-011 SPEC-Q-546 an outbound channel named only for its health is prepared and cleaned as before, so a route delivering to it leaves nothing for the next scenario', async () => {
+    const remote = new MemoryRemote();
+    const api = await fakeApi(remote);
+    const target = createLocalTarget(api.options);
+    const session = await target.open({
+      name: 'health-out',
+      bundle: Buffer.from('zip'),
+      secrets: { in: { password: TWIN_SECRET } },
+      channels: ['in', 'out'],
+      observeOnly: ['out'],
+    });
+    await writeFile(join(api.root, 'out', 'delivered.json'), '{}');
+    expect((await session.outbound('out')).map((f) => f.name)).toEqual(['delivered.json']);
+    await session.close();
+    expect(await readdir(join(api.root, 'out'))).toEqual([]);
+    await target.close();
+  });
+
   it('REQ-CH-005 REQ-CH-011 AC4 a channel only observed is held but never logged in to, so a wrong secret starts; its health and runs are read through the worker', async () => {
     const remote = new MemoryRemote();
     const asked: string[] = [];
@@ -380,6 +405,12 @@ describe('observations on the local target session (WP-314h)', () => {
     await expect(session.remote?.('out')).rejects.toThrow(
       'channel out: expect.remote reads inbound channels only',
     );
+    // Checked again once the token is in: a folder that is not the scenario's own is refused.
+    for (const folder of ['../etc', '/etc', 'done']) {
+      await expect(session.remote?.('in', folder)).rejects.toThrow(
+        "channel in: the remote folder is not the scenario's own",
+      );
+    }
     await session.close();
     await target.close();
   });

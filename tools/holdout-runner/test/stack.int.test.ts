@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -366,7 +366,8 @@ describe('WP-314h observations on the localdir twins', () => {
     await cp(new URL('sets/B/', FIXTURES_OBSERVE), join(root, 'sets', 'B'), { recursive: true });
     const scenarios: [string, Record<string, unknown>][] = [
       ['observe-delete', { postAction: 'delete' }],
-      ['observe-move', { postAction: 'move', moveTo: 'done' }],
+      // The binding moves files into a prepared `{scenario}` folder (WP-314g), removed at the end.
+      ['observe-move', { postAction: 'delete' }],
       ['observe-leave', { postAction: 'leave' }],
       ['observe-archive-twice', { postAction: 'delete' }],
     ];
@@ -375,6 +376,10 @@ describe('WP-314h observations on the localdir twins', () => {
         await demoInLocaldir(settings, true);
         await writeFile(join(root, 'sets', 'B', name, 'bundle.zip'), await exportDemoBundle());
       }
+      // The prepared folder is absolute: the demo inbound folder is this run's temp folder.
+      const moveManifest = join(root, 'sets', 'B', 'observe-move', 'scenario.json');
+      const moveText = await readFile(moveManifest, 'utf8');
+      await writeFile(moveManifest, moveText.replaceAll('DEMO_INBOUND', join(demoRoot, 'inbound')));
       const log = recordingLog();
       const target = createLocalTarget({
         apiUrl,
@@ -415,8 +420,11 @@ describe('WP-314h observations on the localdir twins', () => {
       }
     } finally {
       await demoInLocaldir({ postAction: 'delete' }, false);
-      await rm(join(demoRoot, 'inbound', 'done'), { recursive: true, force: true });
     }
+    // The runner removed the prepared folder it made.
+    expect((await readdir(join(demoRoot, 'inbound'))).filter((n) => n.startsWith('done-'))).toEqual(
+      [],
+    );
   });
 });
 

@@ -316,7 +316,12 @@ describe('expect.remote (WP-314h)', () => {
         expect: {
           remote: [
             { channel: 'del-in', name: REMOTE_NAME, state: 'absent' },
-            { channel: 'move-in', name: REMOTE_NAME, state: 'present', folder: REMOTE_PATH },
+            {
+              channel: 'move-in',
+              name: REMOTE_NAME,
+              state: 'present',
+              folder: `${REMOTE_PATH}/{scenario}`,
+            },
           ],
         },
       }),
@@ -331,6 +336,44 @@ describe('expect.remote (WP-314h)', () => {
     expect(text).not.toContain('SECRET-PATH');
   });
 
+  for (const folder of ['../../../etc', '/etc', '..', 'done', 'a/../{scenario}', 'x\\{scenario}']) {
+    it(`REQ-CH-002 a remote folder outside the scenario's own folders is an invalid scenario: ${folder}`, async () => {
+      for (const where of ['expect', 'wait'] as const) {
+        const root = await tempRoot();
+        const entry = { channel: 'in', name: '*', state: 'present', folder };
+        await writeScenario(
+          root,
+          'bad-folder',
+          v2(
+            where === 'expect'
+              ? { expect: { remote: [entry] } }
+              : {
+                  steps: [
+                    { do: 'drop', channel: 'in', file: 'inbound/orders.edi' },
+                    { do: 'wait', until: { remote: [entry] } },
+                  ],
+                },
+          ),
+        );
+        await expect(loadScenarios(root)).rejects.toThrow(
+          /folder: a remote folder needs a \{scenario\} segment/,
+        );
+      }
+    });
+  }
+
+  it('REQ-CH-002 a remote folder with a {scenario} segment, absolute or relative, is valid', async () => {
+    for (const folder of ['/upload/{scenario}/done', 'done-{scenario}', 'out/{scenario}/']) {
+      const root = await tempRoot();
+      await writeScenario(
+        root,
+        'good-folder',
+        v2({ expect: { remote: [{ channel: 'in', name: '*', state: 'present', folder }] } }),
+      );
+      await expect(loadScenarios(root)).resolves.toHaveLength(1);
+    }
+  });
+
   it('REQ-CH-002 a remote folder with a token other than {scenario} is an invalid scenario', async () => {
     const root = await tempRoot();
     await writeScenario(
@@ -338,7 +381,9 @@ describe('expect.remote (WP-314h)', () => {
       'bad-folder',
       v2({
         expect: {
-          remote: [{ channel: 'in', name: '*', state: 'present', folder: '/x/{twin.host}' }],
+          remote: [
+            { channel: 'in', name: '*', state: 'present', folder: '/x/{scenario}/{twin.host}' },
+          ],
         },
       }),
     );

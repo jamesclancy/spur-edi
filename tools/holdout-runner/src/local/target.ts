@@ -415,7 +415,10 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         driver,
         secrets: secrets ?? {},
         key,
-        observeOnly: setup.observeOnly?.includes(channel.code) === true,
+        // SPEC-Q-546: inbound only; an outbound twin is prepared and cleaned, since a route may
+        // deliver to it.
+        observeOnly:
+          channel.direction === 'in' && setup.observeOnly?.includes(channel.code) === true,
       });
     }
     for (const code of setup.channels) {
@@ -610,6 +613,10 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
           throw new SetupError(`channel ${code}: the ${twin.channel.type} twin has no folders`);
         }
         const at = folder?.replaceAll('{scenario}', token);
+        // Checked again with the token in (review of #296): never a folder of another scenario.
+        if (at !== undefined && !isScenarioFolder(at, token)) {
+          throw new SetupError(`channel ${code}: the remote folder is not the scenario's own`);
+        }
         return guard(twin, 'list a folder', () => list(twin.channel, twin.secrets, at));
       },
       async close() {

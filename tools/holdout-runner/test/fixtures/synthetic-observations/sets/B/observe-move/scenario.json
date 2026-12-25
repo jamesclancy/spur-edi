@@ -2,15 +2,26 @@
   "format": 2,
   "set": "B",
   "tags": ["standard"],
-  "description": "Synthetic: with post-action move, the picked-up ORDERS is gone from the inbound folder and present in the moved-to folder.",
+  "description": "Synthetic: with post-action move to a prepared folder, the picked-up ORDERS is gone from the inbound folder and present in the prepared folder.",
   "bundle": "bundle.zip",
+  "channels": {
+    "demo-in": {
+      "settings": { "postAction": "move", "moveTo": "DEMO_INBOUND/done-{scenario}" },
+      "prepare": { "folders": ["DEMO_INBOUND/done-{scenario}"] }
+    }
+  },
   "steps": [
     { "do": "drop", "channel": "demo-in", "file": "inbound/orders.edi" },
     {
       "do": "wait",
       "until": {
         "remote": [
-          { "channel": "demo-in", "name": "orders.edi", "state": "present", "folder": "done" }
+          {
+            "channel": "demo-in",
+            "name": "orders.edi",
+            "state": "present",
+            "folder": "DEMO_INBOUND/done-{scenario}"
+          }
         ]
       }
     }
@@ -19,7 +30,12 @@
     "extraOutbound": [{ "channel": "demo-out", "name": "*" }],
     "remote": [
       { "channel": "demo-in", "name": "orders.edi", "state": "absent" },
-      { "channel": "demo-in", "name": "orders.edi", "state": "present", "folder": "done" }
+      {
+        "channel": "demo-in",
+        "name": "orders.edi",
+        "state": "present",
+        "folder": "DEMO_INBOUND/done-{scenario}"
+      }
     ]
   },
   "timeBudgetSeconds": 30

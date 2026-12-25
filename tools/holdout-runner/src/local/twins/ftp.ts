@@ -222,7 +222,13 @@ export function createFtpDriver(factory: FtpTwinClientFactory = basicFtpClientFa
         }
       }),
     listFolder: (channel, secrets, folder) =>
-      step(channel, secrets, 'list a folder', (client, s) => names(client, folder ?? s.location)),
+      step(channel, secrets, 'list a folder', (client, s) =>
+        // A folder that is not there (550) holds no files.
+        names(client, folder ?? s.location).catch((error: unknown) => {
+          if ((error as { code?: unknown } | undefined)?.code !== 550) throw error;
+          return [];
+        }),
+      ),
     folders: {
       at: (channel, folder) =>
         relocated(channel, channel.direction === 'in' ? 'inboundPath' : 'outboundPath', folder),
