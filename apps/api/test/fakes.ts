@@ -205,7 +205,10 @@ export const MANIFEST = fileURLToPath(
   new URL('./fixtures/persisted-documents.json', import.meta.url),
 );
 
-/** The manifest key of a document: its SHA-256 hex hash, as WP-506 configures codegen. */
+/**
+ * A document's SHA-256 hex hash: the API's manifest key, and the bare-hex form of the
+ * `sha256:<hex>` id WP-506's codegen writes (Q-581).
+ */
 export const hashOf = (text: string) => createHash('sha256').update(text).digest('hex');
 
 /** Base URL of the memory BlobStore's presigned URLs in tests. */

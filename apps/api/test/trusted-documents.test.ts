@@ -18,7 +18,7 @@ const DOWN = 'postgres://spur_app:dev-only@127.0.0.1:1/spur';
 describe('AC8 REQ-API-006 trusted documents', () => {
   it('REQ-API-006 the fixture manifest is in the codegen persistedDocuments format', () => {
     const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<string, string>;
-    for (const [hash, text] of Object.entries(manifest)) expect(hash).toBe(hashOf(text));
+    for (const [id, text] of Object.entries(manifest)) expect(id).toBe(`sha256:${hashOf(text)}`);
     expect(loadPersistedDocuments([MANIFEST]).get(hashOf(ME))).toBe(ME);
   });
 
