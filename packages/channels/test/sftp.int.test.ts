@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createMemoryTrackingStore, MemoryBlobStore, TestClock } from '@spur/adapters-local';
 import { createChannelSettingsRegistry, SpurError } from '@spur/domain';
@@ -11,7 +11,7 @@ import SftpClient from 'ssh2-sftp-client';
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { type CommonInboundSettings, pollChannel } from '../src/index.ts';
+import { type CommonInboundSettings, pollChannel, toChannelError } from '../src/index.ts';
 import { createChannelRegistry } from '../src/registry.ts';
 import {
   connectSftp,
@@ -32,6 +32,7 @@ import {
   readAll,
   stallingFile,
 } from '../testing/index.ts';
+import { type CutProxy, startCutProxy } from './cut-proxy.ts';
 import { captureLogger, OFF, TENANT } from './helpers.ts';
 import { ed25519KeyPair } from './ssh-keys.ts';
 
@@ -492,5 +493,225 @@ describe('sftp against the atmoz/sftp twin', () => {
         expect(text).not.toContain(secret);
       }
     });
+  });
+});
+
+// A connection dropped mid-operation is a channel outage, not a product fault: the poll or send
+// fails with CHANNEL_UNREACHABLE (retryable), never INTERNAL (found on PR #299). The drop is real:
+// a TCP proxy in front of the twin destroys both sockets while the transfer runs.
+describe('sftp connection dropped mid-operation (REQ-CH-005)', () => {
+  let proxy: CutProxy;
+  const dropRegistry = createChannelRegistry(createChannelSettingsRegistry());
+  const dropLogger = captureLogger();
+  /** 1.5 MB with a pattern, so a payload leak is recognisable and a truncation detectable. */
+  const big = Uint8Array.from({ length: 1_500_000 }, (_, i) => (i * 31 + (i >> 8)) % 256);
+
+  beforeAll(async () => {
+    proxy = await startCutProxy(host, port);
+    registerSftpChannel(dropRegistry, { ...OFF, idleCloseMs: 200 });
+  });
+  afterAll(async () => {
+    await proxy?.close();
+  });
+
+  const viaProxy = () => ({ host: proxy.host, port: proxy.port });
+
+  function pollViaProxy(
+    base: string,
+    sink: Parameters<typeof pollChannel>[1]['sink'],
+    registry = dropRegistry,
+  ) {
+    const clock = clockNow();
+    const tracking = createMemoryTrackingStore({ clock });
+    return pollChannel(
+      channel('in', {
+        ...viaProxy(),
+        inboundPath: `${base}/in`,
+        minAgeSeconds: 0,
+        postAction: 'delete',
+        operationTimeoutMs: 20_000,
+      }),
+      {
+        tenantId: TENANT,
+        registry,
+        secrets: createStaticSecretStore({ [SECRET_REF]: { password: PASSWORD } }),
+        state: createChannelStateStore(tracking, clock, TENANT),
+        sink,
+        clock,
+        logger: dropLogger,
+        runId: '0190a8f0-0000-7000-8000-0000000000e1',
+      },
+    );
+  }
+
+  /** The catalogue error a caught failure becomes, with nothing secret or from the payload. */
+  function expectSafeUnreachable(error: unknown): void {
+    const mapped = toChannelError(error);
+    expect(mapped.code).toBe('CHANNEL_UNREACHABLE');
+    const text = JSON.stringify({
+      message: mapped.message,
+      details: mapped.details,
+      logs: dropLogger.lines,
+    });
+    const payload = Buffer.from(big);
+    for (const secret of [
+      PASSWORD,
+      payload.toString('base64').slice(1_000, 1_100),
+      payload.subarray(4_096, 4_160).toString('latin1'),
+    ]) {
+      expect(text).not.toContain(secret);
+    }
+  }
+
+  it.each(['close', 'reset'] as const)(
+    'REQ-CH-005 a connection dropped (%s) mid-download fails the poll with CHANNEL_UNREACHABLE and nothing is received',
+    async (how) => {
+      const base = await freshFolders();
+      await driver.put(Buffer.from(big), `${base}/in/DROP.edi`);
+      const clock = clockNow();
+      const blobs = new MemoryBlobStore({ clock });
+      const reference = createReferenceSink({
+        blobs,
+        tracking: createMemoryTrackingStore({ clock }),
+        clock,
+      });
+      let caught: unknown;
+      const sink: typeof reference = {
+        received: reference.received,
+        async receive(tenantId, ch, file, opts) {
+          try {
+            return await reference.receive(
+              tenantId,
+              ch,
+              {
+                ...file,
+                async open() {
+                  const source = await file.open();
+                  let dropped = false;
+                  // Cut after the first chunk arrived: the download is under way.
+                  const cutting = new Transform({
+                    transform(chunk, _encoding, done) {
+                      if (!dropped) {
+                        dropped = true;
+                        proxy.cut(how);
+                      }
+                      done(null, chunk);
+                    },
+                  });
+                  source.on('error', (error) => cutting.destroy(error));
+                  return source.pipe(cutting);
+                },
+              },
+              opts,
+            );
+          } catch (error) {
+            caught = error;
+            throw error;
+          }
+        },
+      } as typeof reference;
+      const result = await pollViaProxy(base, sink);
+      expect(result).toMatchObject({ received: 0, failed: 1, errorCode: 'CHANNEL_UNREACHABLE' });
+      expect(reference.received).toEqual([]);
+      expectSafeUnreachable(caught);
+      // The remote file is left in place for the next poll (post-action `delete` did not run).
+      expect(await names(`${base}/in`)).toEqual(['DROP.edi']);
+    },
+  );
+
+  it('REQ-CH-005 a connection dropped during the listing fails the poll with CHANNEL_UNREACHABLE', async () => {
+    const base = await freshFolders();
+    await driver.put(Buffer.from(CONTRACT_BYTES), `${base}/in/LIST.edi`);
+    const registry = createChannelRegistry(createChannelSettingsRegistry());
+    // Connect through the proxy, then drop the connection before the listing is answered.
+    const cutAfterConnect: SftpConnect = async (s, secrets, signal) => {
+      const session = await connectSftp(s, secrets, signal);
+      proxy.cut();
+      return session;
+    };
+    registerSftpChannel(registry, { ...OFF, idleCloseMs: 200, connect: cutAfterConnect });
+    const reference = createReferenceSink({
+      blobs: new MemoryBlobStore({ clock: clockNow() }),
+      tracking: createMemoryTrackingStore({ clock: clockNow() }),
+      clock: clockNow(),
+    });
+    const result = await pollViaProxy(base, reference, registry);
+    expect(result).toMatchObject({ received: 0, errorCode: 'CHANNEL_UNREACHABLE' });
+
+    const adapter = createSftpInboundAdapter({ ...OFF, connect: cutAfterConnect });
+    const settings = registry.parseSettings('sftp', 'in', {
+      ...connection(),
+      ...viaProxy(),
+      inboundPath: `${base}/in`,
+    });
+    const listing = (async () => {
+      for await (const _ of adapter.poll?.(
+        {
+          tenantId: TENANT,
+          channel: channel('in', {}),
+          runId: 'r',
+          clock: clockNow(),
+          logger: dropLogger,
+          signal: new AbortController().signal,
+        },
+        settings as never,
+        { password: PASSWORD },
+      ) ?? []) {
+        // Nothing is listed.
+      }
+    })();
+    const error = await listing.then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toMatchObject({ code: 'CHANNEL_UNREACHABLE' });
+    expectSafeUnreachable(error);
+  });
+
+  it('REQ-CH-005 REQ-ENG-006 a connection dropped mid-upload fails the send with CHANNEL_UNREACHABLE and leaves no final name', async () => {
+    const base = await freshFolders();
+    const settings = registry.parseSettings('sftp', 'out', {
+      ...connection(),
+      ...viaProxy(),
+      outboundPath: `${base}/out`,
+      operationTimeoutMs: 20_000,
+    });
+    const chunk = 64 * 1024;
+    let sent = 0;
+    const file: OutgoingFile = {
+      ...outgoing('UPLOAD.edi', big),
+      open: async () =>
+        Readable.from(
+          (function* () {
+            for (let at = 0; at < big.length; at += chunk) {
+              // Cut once a few chunks are on the wire: the upload is under way.
+              if (++sent === 4) proxy.cut();
+              yield Buffer.from(big.subarray(at, at + chunk));
+            }
+          })(),
+        ),
+    };
+    const error = await createSftpOutboundAdapter(OFF)
+      .send(
+        {
+          tenantId: TENANT,
+          channel: channel('out', {}),
+          runId: 'r',
+          clock: clockNow(),
+          logger: dropLogger,
+          signal: new AbortController().signal,
+        },
+        file,
+        settings as never,
+        { password: PASSWORD },
+      )
+      .then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+    expect(error).toMatchObject({ code: 'CHANNEL_UNREACHABLE' });
+    expectSafeUnreachable(error);
+    // A partial upload never reaches the final name, so it is never taken as delivered.
+    expect(await names(`${base}/out`)).not.toContain('UPLOAD.edi');
   });
 });
