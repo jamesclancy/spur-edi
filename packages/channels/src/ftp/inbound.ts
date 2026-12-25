@@ -1,4 +1,5 @@
 import { PassThrough, type Readable, Writable } from 'node:stream';
+import { isTempName } from '../filename.ts';
 import type { InboundChannelAdapter, IncomingFile, Secrets } from '../types.ts';
 import {
   type FtpSessionDeps,
@@ -60,8 +61,9 @@ async function download(
 
 /**
  * Inbound adapter shared by `ftp` and `ftps` (REQ-CH-002): one session lists the inbound
- * folder; each file downloads over its own session; post-actions run in `afterStore`, which
- * `pollChannel` calls only after the sink has stored the file.
+ * folder, leaving out names made by `tempName` (uploads still in progress, WP-415); each file
+ * downloads over its own session; post-actions run in `afterStore`, which `pollChannel` calls
+ * only after the sink has stored the file.
  */
 export function createFtpInboundAdapter<S extends InboundSettings>(
   type: 'ftp' | 'ftps',
@@ -77,7 +79,7 @@ export function createFtpInboundAdapter<S extends InboundSettings>(
         client.list(s.inboundPath),
       );
       for (const entry of entries) {
-        if (!entry.isFile) continue;
+        if (!entry.isFile || isTempName(entry.name)) continue;
         const remoteId = remoteJoin(s.inboundPath, entry.name);
         const file: IncomingFile = {
           remoteId,

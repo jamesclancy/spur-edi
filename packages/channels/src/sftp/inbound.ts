@@ -3,6 +3,7 @@ import {
   type DestinationOptions,
   withDestinationHost,
 } from '../destination/index.ts';
+import { isTempName } from '../filename.ts';
 import type { InboundChannelAdapter, IncomingFile } from '../types.ts';
 import { connectSftp, createSessionHolder, type SftpConnect } from './client.ts';
 import { remoteJoin } from './paths.ts';
@@ -43,8 +44,10 @@ const OK = { ok: true, latencyMs: null, errorCode: null, message: null } as cons
 
 /**
  * Inbound `sftp` (section 11, REQ-CH-002): lists the inbound folder (not recursive) and yields
- * its regular files with a lazy download stream. The listing, downloads and post-actions of
- * one poll share one connection (see `createSessionHolder`).
+ * its regular files with a lazy download stream. Names made by `tempName` are uploads still
+ * in progress and are left out (WP-415), so no stability check, receive or post-action sees
+ * them. The listing, downloads and post-actions of one poll share one connection (see
+ * `createSessionHolder`).
  */
 export function createSftpInboundAdapter(
   options: SftpAdapterOptions,
@@ -62,7 +65,7 @@ export function createSftpInboundAdapter(
       const holder = createSessionHolder(() => connect(s, secrets), idleCloseMs);
       const entries = await holder.use((session) => session.list(s.inboundPath));
       for (const entry of entries) {
-        if (entry.type !== 'file') continue;
+        if (entry.type !== 'file' || isTempName(entry.name)) continue;
         const remoteId = remoteJoin(s.inboundPath, entry.name);
         const file: IncomingFile = {
           remoteId,

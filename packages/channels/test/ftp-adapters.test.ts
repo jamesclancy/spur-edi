@@ -181,6 +181,69 @@ describe('ftp inbound with a stubbed client (REQ-CH-002)', () => {
   });
 });
 
+describe.each(['ftp', 'ftps'] as const)('%s inbound temporary upload names (WP-415)', (type) => {
+  const TEMP = tempName('orders.edi');
+
+  it(`REQ-CH-002 an ${type} poll skips a temporary upload name (AC2)`, async () => {
+    const s = setup(type);
+    s.server.files.set(`/in/${TEMP}`, { bytes: bytes('T'), modifiedAt: OLD });
+    s.server.files.set('/in/orders2.edi', { bytes: bytes('O'), modifiedAt: OLD });
+    const result = await s.poll({ minAgeSeconds: 0 });
+    expect(s.sink.received.map((r) => r.filename)).toEqual(['orders2.edi']);
+    expect(result).toMatchObject({
+      received: 1,
+      failed: 0,
+      skipped: { filtered: 0, remembered: 0, unstable: 0, limit: 0 },
+    });
+    expect(s.server.calls.filter((c) => c.includes('spur-tmp'))).toEqual([]);
+    const done = s.logger.lines.find((l) => l.message === 'channel.poll.done');
+    expect(done?.data).toMatchObject({
+      received: 1,
+      skipped: { filtered: 0, remembered: 0, unstable: 0, limit: 0 },
+    });
+  });
+
+  it(`REQ-CH-002 an ${type} poll picks up the renamed file under the stability rule (AC3)`, async () => {
+    const s = setup(type);
+    const young = new Date('2026-06-01T09:59:50Z');
+    s.server.files.set(`/in/${TEMP}`, { bytes: bytes('AB'), modifiedAt: young });
+    const settings = { minAgeSeconds: 3600 };
+    expect(await s.poll(settings)).toMatchObject({ received: 0, skipped: { unstable: 0 } });
+    const file = s.server.files.get(`/in/${TEMP}`);
+    s.server.files.delete(`/in/${TEMP}`);
+    if (file !== undefined) s.server.files.set('/in/orders.edi', file);
+    expect(await s.poll(settings)).toMatchObject({ received: 0, skipped: { unstable: 1 } });
+    expect(await s.poll(settings)).toMatchObject({ received: 1, skipped: { unstable: 0 } });
+    expect(s.sink.received.map((r) => r.filename)).toEqual(['orders.edi']);
+  });
+
+  it.each([{ postAction: 'delete' }, { postAction: 'move', moveTo: '/done' }])(
+    `REQ-CH-002 an ${type} post-action $postAction leaves the temporary file (AC4)`,
+    async (over) => {
+      const s = setup(type);
+      s.server.files.set(`/in/${TEMP}`, { bytes: bytes('T'), modifiedAt: OLD });
+      s.server.files.set('/in/orders2.edi', { bytes: bytes('O'), modifiedAt: OLD });
+      expect(await s.poll({ minAgeSeconds: 0, ...over })).toMatchObject({ received: 1, failed: 0 });
+      expect([...s.server.files.keys()]).toEqual([
+        `/in/${TEMP}`,
+        ...(over.moveTo ? ['/done/orders2.edi'] : []),
+      ]);
+      expect(s.server.calls.filter((c) => c.includes('spur-tmp'))).toEqual([]);
+    },
+  );
+
+  it(`REQ-CH-002 an ${type} poll still takes names that only resemble a temporary name (AC5)`, async () => {
+    const s = setup(type);
+    for (const name of ['orders.spur-tmp', '..spur-tmp'])
+      s.server.files.set(`/in/${name}`, { bytes: bytes('X'), modifiedAt: OLD });
+    expect(await s.poll({ minAgeSeconds: 0 })).toMatchObject({ received: 2 });
+    expect(s.sink.received.map((r) => r.filename).sort()).toEqual([
+      '..spur-tmp',
+      'orders.spur-tmp',
+    ]);
+  });
+});
+
 describe('ftp outbound with a stubbed client (REQ-CH-001, REQ-ENG-006)', () => {
   it('REQ-CH-001 uploads to a temporary name then renames to the final name', async () => {
     const s = setup();

@@ -268,6 +268,65 @@ describe('sftp adapters over a memory session', () => {
     expect(env.stats.open).toBe(0);
   });
 
+  describe('temporary upload names (WP-415)', () => {
+    const TEMP = tempName('orders.edi');
+
+    it('REQ-CH-002 an sftp poll skips a temporary upload name (AC1)', async () => {
+      const env = inbound();
+      env.remote.put(`in/${TEMP}`, new Uint8Array([1]));
+      env.remote.put('in/orders2.edi', new Uint8Array([2]));
+      const sink = env.referenceSink();
+      const result = await env.poll(sink);
+      expect(sink.received.map((r) => r.filename)).toEqual(['orders2.edi']);
+      expect(result).toMatchObject({
+        received: 1,
+        failed: 0,
+        skipped: { filtered: 0, remembered: 0, unstable: 0, limit: 0 },
+      });
+      const done = env.logger.lines.find((l) => l.message === 'channel.poll.done');
+      expect(done?.data).toMatchObject({
+        received: 1,
+        skipped: { filtered: 0, remembered: 0, unstable: 0, limit: 0 },
+      });
+    });
+
+    it('REQ-CH-002 an sftp poll picks up the renamed file under the stability rule (AC3)', async () => {
+      const env = inbound({ minAgeSeconds: 3600 });
+      env.remote.put(`in/${TEMP}`, new Uint8Array([1, 2]));
+      expect(await env.poll()).toMatchObject({ received: 0, skipped: { unstable: 0 } });
+      env.remote.rename(`in/${TEMP}`, 'in/orders.edi');
+      // First sighting of the final name, too young: unstable; unchanged next time: received.
+      expect(await env.poll()).toMatchObject({ received: 0, skipped: { unstable: 1 } });
+      const sink = env.referenceSink();
+      expect(await env.poll(sink)).toMatchObject({ received: 1, skipped: { unstable: 0 } });
+      expect(sink.received.map((r) => r.filename)).toEqual(['orders.edi']);
+    });
+
+    it.each([{ postAction: 'delete' }, { postAction: 'move', moveTo: 'done' }])(
+      'REQ-CH-002 an sftp post-action $postAction leaves the temporary file (AC4)',
+      async (s) => {
+        const env = inbound(s);
+        env.remote.put(`in/${TEMP}`, new Uint8Array([1]));
+        env.remote.put('in/orders2.edi', new Uint8Array([2]));
+        expect(await env.poll()).toMatchObject({ received: 1, failed: 0 });
+        expect(env.remote.list('in')).toEqual([`in/${TEMP}`]);
+        expect(env.remote.log.every((op) => !JSON.stringify(op).includes('spur-tmp'))).toBe(true);
+      },
+    );
+
+    it('REQ-CH-002 an sftp poll still takes names that only resemble a temporary name (AC5)', async () => {
+      const env = inbound();
+      for (const name of ['orders.spur-tmp', '..spur-tmp'])
+        env.remote.put(`in/${name}`, new Uint8Array([1]));
+      const sink = env.referenceSink();
+      expect(await env.poll(sink)).toMatchObject({ received: 2 });
+      expect(sink.received.map((r) => r.filename).sort()).toEqual([
+        '..spur-tmp',
+        'orders.spur-tmp',
+      ]);
+    });
+  });
+
   it('REQ-CH-002 afterStore for a file from elsewhere opens and closes its own connection', async () => {
     const env = setup();
     env.remote.put('in/x.edi', new Uint8Array([1]));
