@@ -12,6 +12,7 @@ import {
 import { grammarBook } from './compare/grammars.ts';
 import type { ConsoleRunner, ConsoleScenario } from './console/index.ts';
 import { UsageError } from './errors.ts';
+import { faultChannels } from './faults.ts';
 import { FEATURES, type Feature, unsupported } from './features.ts';
 import { insideFolder, type Scenario, type SetId } from './manifest.ts';
 import { resolver, runSteps, safe } from './steps.ts';
@@ -71,6 +72,7 @@ function channelsOf(scenario: Scenario): string[] {
       ...(m.expect.extraOutbound ?? []).map((o) => o.channel),
       ...Object.keys(m.secrets ?? {}),
       ...(m.format === 2 ? Object.keys(m.channels ?? {}) : []),
+      ...(m.format === 2 ? faultChannels(m) : []),
     ]),
   ];
 }
@@ -176,6 +178,7 @@ export async function runScenario(
       ...(m.format === 2 && m.channels !== undefined
         ? { bindings: await bindingsOf(m.channels, file) }
         : {}),
+      ...(m.format === 2 && faultChannels(m).length > 0 ? { faultChannels: faultChannels(m) } : {}),
     });
   } catch (error) {
     return result([`setup failed: ${safe(error)}`]);
@@ -212,6 +215,7 @@ export async function runScenario(
           captures,
           grammars,
           ...(consoleScenario === undefined ? {} : { console: consoleScenario }),
+          target: target.kind,
         },
         steps,
       );
