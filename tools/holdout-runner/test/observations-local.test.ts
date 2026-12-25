@@ -536,3 +536,39 @@ describe('worker child reads (WP-314h)', () => {
     }
   });
 });
+
+describe('scenario stack worker (WP-314h)', () => {
+  it('REQ-CH-011 AC4 the stack hands the worker on with its runs, health and event reads', async () => {
+    const { stackOpener } = await import('../src/local/stack.ts');
+    const reads: string[] = [];
+    const open = stackOpener(
+      {},
+      {
+        startApi: async () => ({ base: 'http://127.0.0.1:1', close: async () => {} }),
+        deleteQueues: async () => {},
+        startWorker: async () => ({
+          stop: async () => {},
+          artifacts: async (read) => {
+            reads.push(`artifacts ${read?.events === true}`);
+            return [];
+          },
+          runs: async () => {
+            reads.push('runs');
+            return [];
+          },
+          channelHealth: async () => {
+            reads.push('health');
+            return {};
+          },
+        }),
+      },
+    );
+    const stack = await open('token');
+    const worker = await stack.startWorker('tenant-1');
+    await worker.artifacts({ events: true });
+    await worker.runs?.();
+    await worker.channelHealth?.(['c1']);
+    expect(reads).toEqual(['artifacts true', 'runs', 'health']);
+    await stack.close();
+  });
+});

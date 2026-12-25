@@ -537,6 +537,27 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
           twin.driver.drop(twin.channel, twin.secrets, name, bytes),
         );
       },
+      async dropAnswered(code, name, bytes, http) {
+        const twin = twinOf(code);
+        const send = twin.driver.send;
+        if (send === undefined) {
+          if (http !== undefined) {
+            throw new SetupError(`channel ${code}: http applies to http-in channels only`);
+          }
+          await guard(twin, 'drop a file', () =>
+            twin.driver.drop(twin.channel, twin.secrets, name, bytes),
+          );
+          return undefined;
+        }
+        const answer = await guard(twin, 'drop a file', () =>
+          send(twin.channel, twin.secrets, name, bytes, http ?? {}),
+        );
+        // A drop without `http` must be accepted, as a format 1 drop must (CR-037 section 8).
+        if (http === undefined && answer.status !== 202) {
+          throw new SetupError(`http-in drop on channel ${code} answered ${answer.status}`);
+        }
+        return answer;
+      },
       async outbound(code): Promise<OutboundFile[]> {
         const twin = twinOf(code);
         return guard(twin, 'list the location', () => twin.driver.list(twin.channel, twin.secrets));

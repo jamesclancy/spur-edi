@@ -1,6 +1,7 @@
 // The step engine of format 2 (CR-037 sections 3 and 7): runs `steps` in order, each after its
 // `delaySeconds`, inside the time budget from the start of the first step. This build runs
-// `drop`, `wait`, `capture` and `action` (actions.ts); the feature gate keeps scenarios with other kinds from starting.
+// `drop` (with the `http` options of section 8), `wait`, `capture` and `action` (actions.ts); the
+// feature gate keeps scenarios with other kinds from starting.
 // Symptoms name the step number, its kind, channels and match fields, never a file's content or
 // a captured value (section 17 reporting rule).
 import { basename } from 'node:path';
@@ -19,7 +20,7 @@ import { parseIgnore, picks } from './compare/ignore.ts';
 import { CAPTURE_IN_TEXT, CAPTURE_TOKEN, type Step } from './format2.ts';
 import type { Match } from './manifest.ts';
 import { needsEvents, observationSymptoms } from './observations.ts';
-import { type Session, SetupError } from './target.ts';
+import { type DropAnswer, type Session, SetupError } from './target.ts';
 
 /** A failed step: its number (1-based) and the symptom for the report. */
 export interface StepFailure {
@@ -185,17 +186,56 @@ async function unmetOf(env: StepEnv, step: StepOf<'wait'>): Promise<string[]> {
   ];
 }
 
-async function drop(env: StepEnv, step: StepOf<'drop'>): Promise<string | undefined> {
+/** The answers of the drop steps so far, by step id (CR-037 sections 7 and 8). Never printed. */
+type Answers = Map<string, DropAnswer>;
+
+/** The `http-in` status a drop must get when its step names none (CR-037 section 8). */
+const DEFAULT_STATUS = 202;
+
+async function drop(
+  env: StepEnv,
+  step: StepOf<'drop'>,
+  answers: Answers,
+): Promise<string | undefined> {
   let bytes = await env.file(step.file);
   if (step.substitute === true) {
     const done = substitute(bytes, env.captures);
     if ('symptom' in done) return done.symptom;
     bytes = done.bytes;
   }
+  const http = step.http;
+  const name = step.name ?? basename(step.file);
+  let answer: DropAnswer | undefined;
   try {
-    await env.session.drop(step.channel, step.name ?? basename(step.file), bytes);
+    if (env.session.dropAnswered !== undefined) {
+      answer = await env.session.dropAnswered(
+        step.channel,
+        name,
+        bytes,
+        http === undefined
+          ? undefined
+          : { auth: http.auth, headers: http.headers, idempotencyKey: http.idempotencyKey },
+      );
+    } else if (http !== undefined) {
+      return 'http drops are not available on this target';
+    } else {
+      await env.session.drop(step.channel, name, bytes);
+    }
   } catch (error) {
     return `dropping the file failed: ${safe(error)}`;
+  }
+  if (step.id !== undefined && answer !== undefined) answers.set(step.id, answer);
+  if (http === undefined) return undefined;
+  if (answer === undefined) return 'http applies to http-in channels only';
+  // Statuses only: never a header, a key, a signature, the body or the artifact id (AC6).
+  const want = http.expectStatus ?? DEFAULT_STATUS;
+  if (answer.status !== want) return `http-in answered ${answer.status}, expected ${want}`;
+  if (http.sameArtifactAs !== undefined) {
+    const first = answers.get(http.sameArtifactAs)?.artifactId;
+    if (first === undefined) return `drop step ${http.sameArtifactAs} has no artifactId`;
+    if (answer.artifactId !== first) {
+      return `the answer's artifactId differs from that of drop step ${http.sameArtifactAs}`;
+    }
   }
   return undefined;
 }
@@ -226,7 +266,11 @@ async function wait(env: StepEnv, step: StepOf<'wait'>, n: number): Promise<Outc
   }
 }
 
-async function capture(env: StepEnv, step: StepOf<'capture'>): Promise<string | undefined> {
+async function capture(
+  env: StepEnv,
+  step: StepOf<'capture'>,
+  answers: Answers,
+): Promise<string | undefined> {
   const from = step.from;
   let value: string | undefined;
   try {
@@ -249,8 +293,9 @@ async function capture(env: StepEnv, step: StepOf<'capture'>): Promise<string | 
       value = found[0]?.[from.field];
       if (value === undefined || value === '') return `the artifact has no ${from.field}`;
     } else {
-      // The feature gate stops scenarios that capture from a drop before they start (WP-314i).
-      return 'capture from drop is not supported by this runner yet';
+      // The artifact id an earlier http-in drop was answered with (CR-037 section 7).
+      value = answers.get(from.drop)?.artifactId;
+      if (value === undefined) return `drop step ${from.drop} was answered with no artifactId`;
     }
   } catch (error) {
     return `reading the stack failed: ${safe(error)}`;
@@ -267,6 +312,7 @@ export async function runSteps(
   env: StepEnv,
   steps: readonly Step[],
 ): Promise<StepFailure | undefined> {
+  const answers: Answers = new Map();
   for (const [i, step] of steps.entries()) {
     const n = i + 1;
     const fail = (symptom: string): StepFailure => ({
@@ -282,9 +328,9 @@ export async function runSteps(
       await env.sleep(delay);
     }
     let outcome: Outcome;
-    if (step.do === 'drop') outcome = await drop(env, step);
+    if (step.do === 'drop') outcome = await drop(env, step, answers);
     else if (step.do === 'wait') outcome = await wait(env, step, n);
-    else if (step.do === 'capture') outcome = await capture(env, step);
+    else if (step.do === 'capture') outcome = await capture(env, step, answers);
     else if (step.do === 'action')
       outcome = await actionStep({ ...env, resolve: resolver(env.captures) }, step);
     // The feature gate stops scenarios with other step kinds before they start.

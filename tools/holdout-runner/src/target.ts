@@ -2,6 +2,24 @@
 export interface OutboundFile {
   name: string;
   bytes: Uint8Array;
+  /** The request an `http-out` twin captured: its method and headers (CR-037 section 8). */
+  http?: { method: string; headers: Readonly<Record<string, string>> };
+}
+
+/**
+ * The `http` options of a drop on an `http-in` channel (CR-037 section 8). Given, the drop
+ * returns the route's answer whatever its status; the step judges it.
+ */
+export interface HttpDropOptions {
+  auth?: 'secret' | 'none' | 'wrong' | undefined;
+  headers?: Readonly<Record<string, string>> | undefined;
+  idempotencyKey?: string | undefined;
+}
+
+/** What an `http-in` route answered a drop: its status and `artifactId`, never printed. */
+export interface DropAnswer {
+  status: number;
+  artifactId?: string | undefined;
 }
 
 /** What the runner reads of an artifact of the scenario's tenant (lower-case enum values). */
@@ -112,6 +130,17 @@ export interface Session {
   readonly apiBase?: string;
   /** Drops an inbound file into the twin of an inbound channel. */
   drop(channel: string, name: string, bytes: Uint8Array): Promise<void>;
+  /**
+   * Drops as `drop` does, and returns the route's answer when the channel's twin is `http-in`
+   * (undefined for other twins). `http` applies to `http-in` channels only (CR-037 section 8).
+   * Absent on a target that cannot report answers yet.
+   */
+  dropAnswered?(
+    channel: string,
+    name: string,
+    bytes: Uint8Array,
+    http?: HttpDropOptions,
+  ): Promise<DropAnswer | undefined>;
   /** The files the twin of an outbound channel holds now. */
   outbound(channel: string): Promise<OutboundFile[]>;
   /** The tenant's artifacts now; with `events`, each with its events (WP-314h). */

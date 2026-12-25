@@ -32,7 +32,11 @@ export const matchSchema = z.strictObject({
   controlRef: z.string().optional(),
   channel: z.string().optional(),
 });
-export type Match = z.infer<typeof matchSchema>;
+/**
+ * A match as the checks read it: format 2 may also name an artifact `id`, by a capture only
+ * (Q-550).
+ */
+export type Match = z.infer<typeof matchSchema> & { id?: string | undefined };
 
 export const count = z.number().int().min(0).optional();
 
