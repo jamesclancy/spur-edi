@@ -51,6 +51,8 @@ export function installMdnOverride(
   ) {
     const mode = modes()[connectorId];
     if (mode === undefined || !hints.mdnExpected) {
+      // The channel asks for no MDN (`mdnExpected: false`), so the fault cannot change this send.
+      if (mode !== undefined) logger.warn('holdout.as2_mdn_fault_unused', { connectorId });
       return original.call(this, connectorId, objectKey, hints, signal);
     }
     const stores = await deps;

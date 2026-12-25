@@ -23,9 +23,9 @@ export const FEATURES = {
   'expect.channels': false,
   'ackState none': false,
   /** WP-314i */
-  'drop http': false,
-  'capture from drop': false,
-  'outbound http': false,
+  'drop http': true,
+  'capture from drop': true,
+  'outbound http': true,
   /** WP-314j */
   'outbound order unordered': true,
   'outbound grammar': true,

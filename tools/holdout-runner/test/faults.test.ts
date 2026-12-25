@@ -452,6 +452,29 @@ describe('the worker fault (WP-314n deliverable 1)', () => {
     expect(fake.events).toEqual(['worker 1 start tenant-1', 'worker 1 kill', 'api stop', 'delete']);
   });
 
+  it('WP-314n the worker handle forwards every other member to the worker running now, across a restart', async () => {
+    const fake = fakeParts();
+    let n = 0;
+    const parts: StackParts = {
+      ...fake.parts,
+      async startWorker(env, tenantId) {
+        const id = ++n;
+        const base = await fake.parts.startWorker(env, tenantId);
+        return Object.assign(base, { runs: async () => [`runs of worker ${id}`] });
+      },
+    };
+    const stack = await stackOpener({}, parts)('tok');
+    const handle = (await stack.startWorker('tenant-1')) as TenantWorker & {
+      runs(): Promise<string[]>;
+    };
+    expect(await handle.runs()).toEqual(['runs of worker 1']);
+    await stack.setWorker?.('stopped');
+    await expect(handle.runs()).rejects.toThrow('the scenario worker is stopped');
+    await stack.setWorker?.('running');
+    expect(await handle.runs()).toEqual(['runs of worker 2']);
+    await stack.close();
+  });
+
   it('WP-314n AC5 an MDN mode reaches the running worker and is kept for the worker started after a stop', async () => {
     const fake = fakeParts();
     const stack = await stackOpener({}, fake.parts)('tok');
@@ -741,7 +764,8 @@ describe('mdn faults on the AS2 stub (WP-314n deliverable 3)', () => {
     onTestFinished(() => rm(stubRoot, { recursive: true, force: true }));
     const tracking = createMemoryTrackingStore({ clock });
     const blobs = new MemoryBlobStore({ clock });
-    const logger = { info() {}, warn() {}, error() {} };
+    const warnings: string[] = [];
+    const logger = { info() {}, warn: (event: string) => void warnings.push(event), error() {} };
     await blobs.put(OUT_KEY, Buffer.from('UNB+...'), {
       tenantId: TENANT,
       artifactId: ARTIFACT,
@@ -803,5 +827,12 @@ describe('mdn faults on the AS2 stub (WP-314n deliverable 3)', () => {
     const after = (await tracking.listEvents(TENANT, ARTIFACT)).items;
     expect(after).toHaveLength(2);
     expect(after[1]).toMatchObject({ level: 'info', data: { mdnStatus: 'positive' } });
+
+    // A send that expects no MDN cannot take the fault: a warning says so.
+    expect(warnings).toEqual([]);
+    modes = { [CONNECTOR]: 'negative' };
+    await transport.startSend(CONNECTOR, OUT_KEY, { ...hints, mdnExpected: false });
+    expect((await tracking.listEvents(TENANT, ARTIFACT)).items).toHaveLength(2);
+    expect(warnings).toEqual(['holdout.as2_mdn_fault_unused']);
   });
 });

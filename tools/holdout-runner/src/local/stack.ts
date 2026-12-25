@@ -170,19 +170,35 @@ export function stackOpener(
         if (tenant !== undefined) throw new Error('the scenario worker has started already');
         tenant = tenantId;
         await serial(() => launch(tenantId));
-        return {
+        const own: Pick<TenantWorker, 'stop' | 'artifacts'> = {
           stop: () =>
             serial(async () => {
               const running = worker;
               worker = undefined;
               await running?.stop();
             }),
-          artifacts: () => {
-            if (worker !== undefined) return worker.artifacts();
+          artifacts: (...args: Parameters<TenantWorker['artifacts']>) => {
+            if (worker !== undefined) return worker.artifacts(...args);
             if (api.artifacts !== undefined) return api.artifacts(tenantId);
             return Promise.reject(new Error('the scenario worker is stopped'));
           },
         };
+        // The handle outlives restarts (WP-314n), so every other member of the worker (reads other
+        // packages add to TenantWorker, such as runs or channel health) is forwarded to whichever
+        // worker runs now: a new member needs no change here. While the worker is stopped, such
+        // a call is refused rather than answered from a dead process.
+        return new Proxy(own as TenantWorker, {
+          get(target, prop, receiver) {
+            if (prop in target) return Reflect.get(target, prop, receiver);
+            // Not a thenable, so awaiting the handle never calls into the worker.
+            if (prop === 'then' || typeof prop === 'symbol') return undefined;
+            const current = worker as (TenantWorker & Record<PropertyKey, unknown>) | undefined;
+            const value = current?.[prop];
+            if (typeof value === 'function') return value.bind(current);
+            if (value !== undefined || current !== undefined) return value;
+            return () => Promise.reject(new Error('the scenario worker is stopped'));
+          },
+        });
       },
       setWorker(state) {
         return serial(async () => {

@@ -28,9 +28,11 @@ const MATCH_KEYS = [
   'businessRef',
   'controlRef',
   'channel',
+  // Format 2, by a capture only (Q-550).
+  'id',
 ] as const;
 /** Values that may come from payload content are named but not shown. */
-const HIDDEN = new Set(['businessRef', 'controlRef']);
+const HIDDEN = new Set(['businessRef', 'controlRef', 'id']);
 
 export function matches(artifact: ArtifactView, match: Match): boolean {
   return MATCH_KEYS.every((k) => match[k] === undefined || artifact[k] === match[k]);
@@ -134,6 +136,33 @@ export interface OutboundMatch {
   used: Map<string, Set<OutboundFile>>;
 }
 
+/** An `expect.outbound` entry's `http` check (CR-037 section 8). */
+export interface HttpCheck {
+  method?: string | undefined;
+  headers?: Readonly<Record<string, string>> | undefined;
+}
+
+/**
+ * Why a captured request does not meet an entry's `http` check; undefined when it does. Header
+ * names are compared case-insensitively; the reason names the method and header names only,
+ * never a header value (CR-037 sections 8 and 15).
+ */
+export function httpMismatch(file: OutboundFile, check: HttpCheck): string | undefined {
+  if (file.http === undefined) return 'was not captured from an http request';
+  if (check.method !== undefined && file.http.method !== check.method) {
+    return `was sent with method ${file.http.method}, expected ${check.method}`;
+  }
+  const sent = new Map(Object.entries(file.http.headers).map(([k, v]) => [k.toLowerCase(), v]));
+  for (const [name, pattern] of Object.entries(check.headers ?? {})) {
+    const value = sent.get(name.toLowerCase());
+    if (value === undefined) return `was sent without header ${name.toLowerCase()}`;
+    if (!globToRegExp(pattern).test(value)) {
+      return `was sent with header ${name.toLowerCase()} not matching`;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Each `expect.outbound` entry takes one produced file on its channel whose name matches and
  * which compares equal (format "Outbound checks" 1).
@@ -160,8 +189,13 @@ export function outboundSymptoms(
     }
     let reason = '';
     for (const file of candidates) {
-      // CR-037 section 14: format 2 entries may carry `order` and `grammar`.
-      const extra = entry as { order?: 'strict' | 'unordered'; grammar?: string };
+      // CR-037 sections 8 and 14: format 2 entries may carry `http`, `order` and `grammar`.
+      const extra = entry as { order?: 'strict' | 'unordered'; grammar?: string; http?: HttpCheck };
+      const http = extra.http === undefined ? undefined : httpMismatch(file, extra.http);
+      if (http !== undefined) {
+        reason ||= http;
+        continue;
+      }
       const result = compareFiles(file.bytes, expected[i] ?? new Uint8Array(), entry.compare, {
         ...(entry.ignore === undefined ? {} : { ignore: entry.ignore }),
         ...(extra.order === undefined ? {} : { order: extra.order }),
