@@ -5,4 +5,4 @@ export {
   flushDue,
 } from './overdue.ts';
 export { flushRunBatches } from './run.ts';
-export { flushStage, MERGED_EVENT_CODE } from './stage.ts';
+export { createFlushStage, type FlushOptions, flushStage, MERGED_EVENT_CODE } from './stage.ts';
