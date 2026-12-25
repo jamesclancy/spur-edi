@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { misplacedTwinTokens } from './bindings.ts';
 import { parseIgnore } from './compare/ignore.ts';
 import { UsageError } from './errors.ts';
+import { faultProblems, faultSteps } from './faults.ts';
 import { CAPTURE_IN_TEXT, type Manifest2, manifest2Schema } from './format2.ts';
 import { isInside } from './paths.ts';
 import {
@@ -144,22 +145,30 @@ async function checkTemplates(m: Manifest2, folder: string, name: string): Promi
 
 /**
  * Every bound channel is a channel of the bundle, and its `{twin.*}` tokens fit its type (CR-037
- * section 5). A bundle that cannot be read is left to the setup, which refuses it.
+ * section 5); every channel fault fits its channel (CR-037 section 11, WP-314n). A bundle that
+ * cannot be read is left to the setup, which refuses it.
  */
-async function checkBindings(m: Manifest2, folder: string, name: string): Promise<void> {
-  if (m.channels === undefined) return;
+async function checkChannels(m: Manifest2, folder: string, name: string): Promise<void> {
+  if (m.channels === undefined && faultSteps(m).length === 0) return;
   const read = readBundleArchive(await readFile(insideFolder(folder, m.bundle, name)));
   if (!read.ok) return;
-  const types = new Map(read.content.channels.map((c) => [c.code, String(c.type)]));
+  const channels = new Map(
+    read.content.channels.map((c) => [
+      c.code,
+      { type: String(c.type), direction: String(c.direction) },
+    ]),
+  );
   const invalid = (rule: string) => new UsageError(`Scenario ${name}: invalid manifest (${rule})`);
-  for (const [code, binding] of Object.entries(m.channels)) {
-    const type = types.get(code);
+  for (const [code, binding] of Object.entries(m.channels ?? {})) {
+    const type = channels.get(code)?.type;
     if (type === undefined) throw invalid(`channels.${code}: names no channel of the bundle`);
     const misplaced = misplacedTwinTokens(binding, type);
     if (misplaced.length > 0) {
       throw invalid(`channels.${code}: ${misplaced.join(', ')} not available for type ${type}`);
     }
   }
+  const problems = faultProblems(m, channels);
+  if (problems.length > 0) throw invalid(problems.join('; '));
 }
 
 /** One schema issue as `path`, `path: unknown field x` or `path: <rule>`; never a value. */
@@ -205,7 +214,7 @@ export async function loadScenario(folder: string, set: SetId): Promise<Scenario
   }
   if (manifest.format === 2) {
     await checkTemplates(manifest, folder, name);
-    await checkBindings(manifest, folder, name);
+    await checkChannels(manifest, folder, name);
   }
   return { name, set, critical: manifest.tags[0] === 'critical', folder, manifest };
 }

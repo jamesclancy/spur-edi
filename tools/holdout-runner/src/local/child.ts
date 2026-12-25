@@ -1,5 +1,6 @@
 import { type ChildProcess, fork } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import type { StubMdnMode } from '@spur/channels';
 import type { Artifact } from '@spur/ports';
 import { z } from 'zod';
 import type { TenantWorker } from './target.ts';
@@ -25,18 +26,30 @@ export interface SpawnOptions {
 /** A worker in a child process. */
 export interface ChildWorker extends TenantWorker {
   readonly pid: number | undefined;
+  kill(): Promise<void>;
+  setAs2Mdn(modes: Readonly<Record<string, StubMdnMode>>): Promise<void>;
 }
+
+/**
+ * The AS2 stub MDN modes by connector id a worker child starts with, as JSON (WP-314n). Read by
+ * `worker-child.ts` only, never by the product.
+ */
+export const AS2_MDN_VARIABLE = 'SPUR_HOLDOUT_AS2_MDN';
 
 const fromChild = z.discriminatedUnion('op', [
   z.object({ op: z.literal('ready') }),
   z.object({ op: z.literal('failed'), reason: z.string() }),
   z.object({ op: z.literal('artifacts'), id: z.number(), artifacts: z.array(z.unknown()) }),
   z.object({ op: z.literal('error'), id: z.number(), reason: z.string() }),
+  z.object({ op: z.literal('mdn-set'), id: z.number() }),
 ]);
 const logLine = z.looseObject({ level: z.string(), event: z.string() });
 
 /** Messages the runner sends; `worker-child.ts` reads them. */
-export type ToChild = { op: 'artifacts'; id: number } | { op: 'stop' };
+export type ToChild =
+  | { op: 'artifacts'; id: number }
+  | { op: 'stop' }
+  | { op: 'mdn'; id: number; modes: Record<string, StubMdnMode> };
 
 /**
  * Starts the worker of `tenantId` in a child Node process with `env` (the scenario's environment)
@@ -75,6 +88,7 @@ export async function spawnWorker(
     else child.once('exit', () => resolve());
   });
   const pending = new Map<number, { resolve(a: Artifact[]): void; reject(e: Error): void }>();
+  const mdnCalls = new Map<number, { resolve(): void; reject(e: Error): void }>();
   let ready!: () => void;
   let failed!: (error: Error) => void;
   const started = new Promise<void>((resolve, reject) => {
@@ -87,7 +101,10 @@ export async function spawnWorker(
     const m = parsed.data;
     if (m.op === 'ready') ready();
     else if (m.op === 'failed') failed(new Error(`the worker did not start: ${m.reason}`));
-    else {
+    else if (m.op === 'mdn-set') {
+      mdnCalls.get(m.id)?.resolve();
+      mdnCalls.delete(m.id);
+    } else {
       const call = pending.get(m.id);
       pending.delete(m.id);
       if (m.op === 'artifacts') call?.resolve(m.artifacts as Artifact[]);
@@ -97,8 +114,10 @@ export async function spawnWorker(
   child.once('error', (error) => failed(error));
   void exited.then(() => {
     failed(new Error('the worker exited'));
-    for (const call of pending.values()) call.reject(new Error('the worker exited'));
+    for (const call of [...pending.values(), ...mdnCalls.values()])
+      call.reject(new Error('the worker exited'));
     pending.clear();
+    mdnCalls.clear();
   });
 
   const kill = async () => {
@@ -128,6 +147,16 @@ export async function spawnWorker(
         if (!child.connected) return reject(new Error('the worker exited'));
         pending.set(id, { resolve, reject });
         child.send({ op: 'artifacts', id } satisfies ToChild);
+      });
+    },
+    /** WP-314n `fault: worker`: SIGKILL, as a crash would; jobs in flight are left as they are. */
+    kill,
+    setAs2Mdn(modes) {
+      const id = nextId++;
+      return new Promise<void>((resolve, reject) => {
+        if (!child.connected) return reject(new Error('the worker exited'));
+        mdnCalls.set(id, { resolve, reject });
+        child.send({ op: 'mdn', id, modes: { ...modes } } satisfies ToChild);
       });
     },
     stop() {

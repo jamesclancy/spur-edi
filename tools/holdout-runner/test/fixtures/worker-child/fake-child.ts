@@ -16,8 +16,16 @@ if (tenant === 'fail') {
 } else if (tenant === 'hang') {
   setInterval(() => {}, 1000);
 } else {
-  process.on('message', (m: { op: string; id?: number }) => {
-    if (m.op === 'artifacts') {
+  // WP-314n: the MDN modes, from the environment and then from `mdn` messages.
+  let mdn: unknown = JSON.parse(process.env.SPUR_HOLDOUT_AS2_MDN ?? '{}');
+  process.on('message', (m: { op: string; id?: number; modes?: unknown }) => {
+    if (m.op === 'mdn') {
+      mdn = m.modes;
+      send({ op: 'mdn-set', id: m.id });
+    }
+    if (m.op === 'artifacts' && tenant === 'mdn') {
+      send({ op: 'artifacts', id: m.id, artifacts: [{ id: 'a1', mdn }] });
+    } else if (m.op === 'artifacts') {
       if (tenant === 'broken') send({ op: 'error', id: m.id, reason: 'TypeError' });
       else
         send({
