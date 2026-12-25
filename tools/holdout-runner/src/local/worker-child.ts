@@ -1,12 +1,14 @@
 // The worker child process of one scenario (WP-314k deliverable 3), started by `spawnWorker`
 // (child.ts) with the scenario's environment and its tenant id as the only argument. It runs the
 // `pnpm dev` worker for that tenant (REQ-ARC-005), writes its log lines as JSON on stdout, and
-// answers the runner over IPC: artifact reads and stop.
+// answers the runner over IPC: artifact reads, clock moves, housekeeping passes and stop. Its
+// delayed queue sends go to the runner, which holds them on the scenario clock (WP-314o).
 import { createDbClient } from '@spur/db';
 import { isSpurError } from '@spur/domain';
 import type { LogSink } from '@spur/engine';
 import { z } from 'zod';
-import type { ToChild } from './child.ts';
+import { delayingQueue, OffsetClock } from '../clock.ts';
+import { CLOCK_OFFSET_VARIABLE, type ToChild } from './child.ts';
 import type { TenantWorker } from './target.ts';
 import { localWorkerStarter } from './worker.ts';
 
@@ -30,7 +32,25 @@ const send = (message: Record<string, unknown>) =>
 const message = z.discriminatedUnion('op', [
   z.object({ op: z.literal('artifacts'), id: z.number() }),
   z.object({ op: z.literal('stop') }),
+  z.object({ op: z.literal('clock'), id: z.number(), offsetMs: z.number() }),
+  z.object({ op: z.literal('housekeeping'), id: z.number() }),
+  z.object({ op: z.literal('held'), id: z.number(), ok: z.boolean() }),
 ]) satisfies z.ZodType<ToChild>;
+
+// WP-314o: the scenario clock, as far ahead as the runner says, and the delayed sends handed to
+// the runner, each answered over IPC.
+const clock = new OffsetClock(Number(process.env[CLOCK_OFFSET_VARIABLE] ?? 0) || 0);
+const holds = new Map<number, { resolve(): void; reject(e: Error): void }>();
+let nextHold = 0;
+const hold = (queue: string, jobs: unknown[], delaySeconds: number) =>
+  new Promise<void>((resolve, reject) => {
+    if (process.send === undefined || !process.connected) {
+      return reject(new Error('the runner is gone'));
+    }
+    const id = nextHold++;
+    holds.set(id, { resolve, reject });
+    process.send({ op: 'hold', id, queue, jobs, delaySeconds });
+  });
 
 // Ctrl-C in a terminal reaches the whole process group: the runner stops this process itself,
 // after the scenario's session has closed.
@@ -43,7 +63,12 @@ const db = createDbClient({
 });
 let worker: TenantWorker;
 try {
-  worker = await localWorkerStarter({ env: process.env, db: db.db, log })(tenantId);
+  worker = await localWorkerStarter({
+    env: process.env,
+    db: db.db,
+    log,
+    control: { clock, queue: (inner) => delayingQueue(inner, hold) },
+  })(tenantId);
 } catch (error) {
   await send({ op: 'failed', reason: reasonOf(error) });
   await db.close().catch(() => {});
@@ -70,6 +95,29 @@ process.on('message', (raw: unknown) => {
     void stop();
     return;
   }
+  if (m.op === 'held') {
+    const pending = holds.get(m.id);
+    holds.delete(m.id);
+    if (m.ok) pending?.resolve();
+    else pending?.reject(new Error('the runner did not hold the send'));
+    return;
+  }
+  if (m.op === 'clock') {
+    clock.setOffset(m.offsetMs);
+    void send({ op: 'done', id: m.id });
+    return;
+  }
+  if (m.op === 'housekeeping') {
+    const pass = worker.housekeeping?.() ?? Promise.reject(new Error('no housekeeping'));
+    pass.then(
+      () => send({ op: 'done', id: m.id }),
+      (error: unknown) => {
+        log.warn('holdout.housekeeping_failed', { tenantId, error: reasonOf(error) });
+        return send({ op: 'error', id: m.id, reason: reasonOf(error) });
+      },
+    );
+    return;
+  }
   worker.artifacts().then(
     (artifacts) => send({ op: 'artifacts', id: m.id, artifacts }),
     (error: unknown) => {
@@ -79,5 +127,9 @@ process.on('message', (raw: unknown) => {
   );
 });
 // The runner went away (killed, or its IPC closed): stop rather than run on alone.
-process.on('disconnect', () => void stop());
+process.on('disconnect', () => {
+  for (const pending of holds.values()) pending.reject(new Error('the runner is gone'));
+  holds.clear();
+  void stop();
+});
 await send({ op: 'ready' });

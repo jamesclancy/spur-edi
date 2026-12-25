@@ -39,8 +39,8 @@ export const FEATURES = {
   /** WP-314n */
   'step fault': false,
   /** WP-314o */
-  'step clock': false,
-  'step housekeeping': false,
+  'step clock': true,
+  'step housekeeping': true,
 } satisfies Record<string, boolean>;
 export type Feature = keyof typeof FEATURES;
 

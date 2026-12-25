@@ -110,6 +110,16 @@ export interface Session {
    * that role's API key (CR-037 section 9). Absent on a target that cannot act yet.
    */
   graphql?(role: Role, query: string, variables: Record<string, unknown>): Promise<GraphqlAnswer>;
+  /**
+   * Moves the clock of this scenario's API and worker forward by `seconds` and sends the delayed
+   * queue sends it reaches (CR-037 section 12, WP-314o). Absent on a target without clock control.
+   */
+  advanceClock?(seconds: number): Promise<void>;
+  /**
+   * Runs the 15-minute housekeeping pass now on this scenario's worker and waits for it (CR-037
+   * section 12, WP-314o). Absent on a target without it.
+   */
+  housekeeping?(): Promise<void>;
   close(): Promise<void>;
 }
 

@@ -10,11 +10,13 @@ import { UsageError } from '../manifest.ts';
 import type { Target } from '../target.ts';
 import { type ChildWorker, spawnWorker, type WorkerLogLine } from './child.ts';
 import {
+  type ApiControl,
   type ApiInstance,
   DEFAULT_SQS_ENDPOINT,
   type StackParts,
   sqsQueues,
   stackOpener,
+  type WorkerControl,
 } from './stack.ts';
 import { createLocalTarget } from './target.ts';
 import { httpTwinDrivers } from './twins/http.ts';
@@ -171,11 +173,17 @@ const stderrWorkerLog = (line: WorkerLogLine): void => {
 /**
  * Starts an API instance in this process on a free loopback port, from `apps/api` as `pnpm dev`
  * builds it (REQ-ARC-005): the `local` adapter set on `env`, whose bootstrap creates the queues.
+ * With `control` (WP-314o) the set runs on the scenario's clock, and its queue is wrapped so that
+ * delayed sends are held on that clock, as `startLocalApi` would build it with a `clock`.
  */
-export async function inProcessApi(env: Record<string, string | undefined>): Promise<ApiInstance> {
+export async function inProcessApi(
+  env: Record<string, string | undefined>,
+  control?: ApiControl,
+): Promise<ApiInstance> {
   // Loaded on first use: the CLI's usage errors need none of the API's modules.
-  const [{ startLocalApi }, { startLocalServer }] = await Promise.all([
+  const [{ buildApi }, { createLocalApiAdapters }, { startLocalServer }] = await Promise.all([
     import('@spur/api/src/wiring.ts'),
+    import('@spur/api/src/local-adapters.ts'),
     import('@spur/api/src/node-adapter.ts'),
   ]);
   const quiet = {
@@ -184,8 +192,25 @@ export async function inProcessApi(env: Record<string, string | undefined>): Pro
     error: (message: string, data?: Record<string, unknown>) =>
       stderrLog.error(message, data ?? {}),
   };
-  const api = await startLocalApi({ ...env, PORT: '0', HOST: '127.0.0.1' }, quiet);
+  const source: Record<string, string | undefined> = { ...env, PORT: '0', HOST: '127.0.0.1' };
+  const local = await createLocalApiAdapters(
+    source.SPUR_RUNTIME === 'memory' ? 'memory' : 'local',
+    source,
+    quiet,
+    control === undefined ? {} : { clock: control.clock },
+  );
+  const adapters =
+    control === undefined
+      ? local.adapters
+      : { ...local.adapters, queue: control.queue(local.adapters.queue) };
+  let api: ReturnType<typeof buildApi>;
   let server: Awaited<ReturnType<typeof startLocalServer>>;
+  try {
+    api = buildApi(source, quiet, adapters);
+  } catch (error) {
+    await local.close();
+    throw error;
+  }
   try {
     server = await startLocalServer({
       graphql: api.yoga,
@@ -195,6 +220,7 @@ export async function inProcessApi(env: Record<string, string | undefined>): Pro
     });
   } catch (error) {
     await api.close();
+    await local.close();
     throw error;
   }
   const address = server.address();
@@ -207,6 +233,7 @@ export async function inProcessApi(env: Record<string, string | undefined>): Pro
         server.closeAllConnections();
       });
       await api.close();
+      await local.close();
     },
   };
 }
@@ -216,12 +243,21 @@ export function localStackParts(
   sqsEndpoint: string,
   onWorkerLog: (line: WorkerLogLine) => void = stderrWorkerLog,
 ): StackParts & {
-  startWorker(env: Record<string, string | undefined>, t: string): Promise<ChildWorker>;
+  startWorker(
+    env: Record<string, string | undefined>,
+    t: string,
+    control: WorkerControl,
+  ): Promise<ChildWorker>;
 } {
   const queues = sqsQueues(sqsEndpoint);
   return {
     startApi: inProcessApi,
-    startWorker: (env, tenantId) => spawnWorker(env, tenantId, { onLog: onWorkerLog }),
+    startWorker: (env, tenantId, control) =>
+      spawnWorker(env, tenantId, {
+        onLog: onWorkerLog,
+        clockOffsetMs: control.clockOffsetMs,
+        onHold: control.hold,
+      }),
     deleteQueues: (names) => queues.delete(names),
     warn: (event, fields) => stderrLog.warn(event, fields),
   };

@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import type { Clock, JobQueue } from '@spur/ports';
+import { HeldSends, type Hold, OffsetClock } from '../clock.ts';
 import type { Fetch } from './api.ts';
 import type { TenantWorker } from './target.ts';
 
@@ -77,8 +79,29 @@ export interface ScenarioStack {
   readonly apiBase: string;
   /** Starts the scenario's worker for its tenant; once per stack. */
   startWorker(tenantId: string): Promise<TenantWorker>;
+  /**
+   * Moves the scenario's clock forward (WP-314o): the API's at once, then the worker's, then
+   * sends every held send the move reached. Resolves once they are sent. Absent on a stack
+   * without clock control (the shared stack of tests).
+   */
+  advanceClock?(seconds: number): Promise<void>;
+  /** Runs the worker's 15-minute housekeeping pass now and waits for it (WP-314o). */
+  housekeeping?(): Promise<void>;
   /** Stops the worker, then the API, then deletes the queues. Safe to call again. */
   close(): Promise<void>;
+}
+
+/** What an API instance runs on (WP-314o): the scenario's clock and its queue wrapper. */
+export interface ApiControl {
+  clock: Clock;
+  /** Wraps the instance's queue, so its delayed sends are held on the scenario clock. */
+  queue(inner: JobQueue): JobQueue;
+}
+
+/** What a worker starts with (WP-314o): the clock's advance so far, and the holder of sends. */
+export interface WorkerControl {
+  clockOffsetMs: number;
+  hold: Hold;
 }
 
 export type StackOpener = (token: string) => Promise<ScenarioStack>;
@@ -92,8 +115,12 @@ export interface ApiInstance {
 
 /** The parts a stack is built from; tests pass fakes. */
 export interface StackParts {
-  startApi(env: Record<string, string | undefined>): Promise<ApiInstance>;
-  startWorker(env: Record<string, string | undefined>, tenantId: string): Promise<TenantWorker>;
+  startApi(env: Record<string, string | undefined>, control: ApiControl): Promise<ApiInstance>;
+  startWorker(
+    env: Record<string, string | undefined>,
+    tenantId: string,
+    control: WorkerControl,
+  ): Promise<TenantWorker>;
   deleteQueues(names: readonly string[]): Promise<void>;
   /** A cleanup step that failed; the stack carries on with the next one. */
   warn?(event: string, fields: Record<string, unknown>): void;
@@ -111,10 +138,16 @@ export function stackOpener(
   return async (token) => {
     const own = scenarioEnv(env, token);
     const names = holdoutQueueNames(token);
+    // WP-314o: this scenario's clock and held sends, in no other scenario's stack (section 4).
+    const clock = new OffsetClock();
+    const held = new HeldSends(clock, {
+      warn: (event, fields) => parts.warn?.(event, { token, ...fields }),
+    });
     let api: ApiInstance;
     try {
-      api = await parts.startApi(own);
+      api = await parts.startApi(own, { clock, queue: (inner) => held.wrap(inner) });
     } catch (error) {
+      held.close();
       // The bootstrap may have created some queues before the API failed.
       await parts.deleteQueues(names).catch(() => {});
       throw error;
@@ -135,15 +168,34 @@ export function stackOpener(
       async startWorker(tenantId) {
         if (closing !== undefined) throw new Error('the scenario stack is closed');
         if (starting !== undefined) throw new Error('the scenario worker has started already');
-        starting = parts.startWorker(own, tenantId);
+        starting = parts.startWorker(own, tenantId, {
+          clockOffsetMs: clock.offsetMs,
+          hold: (queue, jobs, delaySeconds) => held.hold(queue, jobs, delaySeconds),
+        });
         worker = await starting;
         return worker;
+      },
+      async advanceClock(seconds) {
+        if (closing !== undefined) throw new Error('the scenario stack is closed');
+        clock.advance(seconds);
+        if (worker !== undefined) {
+          if (worker.setClockOffset === undefined) throw new Error('the worker has no clock');
+          await worker.setClockOffset(clock.offsetMs);
+        }
+        await held.release();
+      },
+      async housekeeping() {
+        if (closing !== undefined) throw new Error('the scenario stack is closed');
+        if (worker === undefined) throw new Error('the scenario worker has not started');
+        if (worker.housekeeping === undefined) throw new Error('the worker has no housekeeping');
+        await worker.housekeeping();
       },
       close() {
         closing ??= (async () => {
           // A worker still starting is stopped once it has.
           const running = worker ?? (await starting?.catch(() => undefined));
           if (running !== undefined) await step('holdout.worker_stop_failed', () => running.stop());
+          held.close();
           await step('holdout.api_stop_failed', () => api.close());
           await step('holdout.queue_delete_failed', () => parts.deleteQueues(names));
         })();

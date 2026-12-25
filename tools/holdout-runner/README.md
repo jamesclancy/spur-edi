@@ -33,6 +33,18 @@ Ctrl-C: scenarios still starting are waited for and torn down, and no new scenar
 A scenario with `exclusive: true` (format 2) runs with no other scenario of the run at the same
 time.
 
+## Clock and housekeeping steps (WP-314o)
+
+Each scenario's API and worker run on a clock of their own: the system time plus the scenario's
+advance (`src/clock.ts`). A `clock` step adds its `advanceSeconds` (more than 0, at most 30 days)
+and never moves time back. The worker child gets the new offset over IPC, and starts with it after
+a restart. A queue send with `delaySeconds` is held in the runner's process until the scenario
+clock reaches its due time, then sent without delay. Real time passing sends it as the queue delay
+would, and a `clock` step sends every held send it passes, no sooner than 1 second after the hold.
+Held sends survive a worker kill. A `housekeeping` step runs the worker's 15-minute pass now and
+waits for it. The worker's sweeps see only the scenario's tenant (Q-605). On `--target aws`
+both steps fail with `step <n> (<do>): not available on target aws`.
+
 Environment: `SPUR_RUNTIME=local`, `SPUR_DATABASE_URL` (as `spur_app`), and the adapter variables
 of the local stack (`SPUR_S3_*`, `SPUR_SQS_ENDPOINT`, `SPUR_DYNAMODB_*`, `SPUR_OPENSEARCH_URL`,
 `SPUR_SECRETS_FILE`), whose defaults match `docker/compose.yaml`, and `SPUR_AS2_STUB_DIR`, the AS2

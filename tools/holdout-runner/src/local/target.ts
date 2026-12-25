@@ -40,6 +40,10 @@ export interface TenantWorker {
   stop(): Promise<void>;
   /** The tenant's artifacts, current as the tracking store holds them. */
   artifacts(): Promise<Artifact[]>;
+  /** Runs the 15-minute housekeeping pass now and waits for it (WP-314o). */
+  housekeeping?(): Promise<void>;
+  /** Sets how far the worker's clock is ahead of the system clock (WP-314o). */
+  setClockOffset?(offsetMs: number): Promise<void>;
 }
 
 export interface LocalTargetOptions {
@@ -460,6 +464,8 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       throw error;
     }
     let sessionClosed = false;
+    const advanceClock = stack.advanceClock?.bind(stack);
+    const housekeeping = stack.housekeeping?.bind(stack);
     return {
       tenantId,
       apiBase: stack.apiBase,
@@ -499,6 +505,23 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         }
         return answer;
       },
+      // WP-314o: clock and housekeeping steps reach this scenario's own stack only.
+      ...(advanceClock === undefined
+        ? {}
+        : {
+            advanceClock: (seconds: number) =>
+              advanceClock(seconds).catch(() => {
+                throw new SetupError('moving the scenario clock failed');
+              }),
+          }),
+      ...(housekeeping === undefined
+        ? {}
+        : {
+            housekeeping: () =>
+              housekeeping().catch(() => {
+                throw new SetupError('the housekeeping pass failed (see the stack logs)');
+              }),
+          }),
       async outbound(code): Promise<OutboundFile[]> {
         const twin = twinOf(code);
         return guard(twin, 'list the location', () => twin.driver.list(twin.channel, twin.secrets));

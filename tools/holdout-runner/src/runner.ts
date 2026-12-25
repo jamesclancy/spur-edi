@@ -195,7 +195,17 @@ export async function runScenario(
     if (steps !== undefined) {
       // CR-037 section 3: the budget runs from the start of the first step.
       const failed = await runSteps(
-        { session, file, now, sleep: pause, pollMs, deadline, captures, grammars },
+        {
+          session,
+          file,
+          now,
+          sleep: pause,
+          pollMs,
+          deadline,
+          captures,
+          grammars,
+          target: target.kind,
+        },
         steps,
       );
       if (failed !== undefined) {

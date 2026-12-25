@@ -473,8 +473,6 @@ describe('step engine (CR-037 sections 3 and 7, WP-314f)', () => {
     const steps: Record<string, unknown>[] = [
       { do: 'console', journey: [{ audit: {} }] },
       { do: 'fault', fault: 'worker', state: 'stopped' },
-      { do: 'clock', advanceSeconds: 60 },
-      { do: 'housekeeping' },
     ];
     for (const step of steps) {
       const time = fakeTime();

@@ -1,0 +1,51 @@
+{
+  "format": 2,
+  "set": "B",
+  "tags": ["critical"],
+  "description": "Synthetic: BIGBOX acknowledges our files within 60 minutes; once the clock is 3,700 seconds on and housekeeping has run, the passed-through ORDERS is overdue.",
+  "bundle": "bundle.zip",
+  "steps": [
+    { "do": "drop", "channel": "ack-in", "file": "inbound/orders.edi" },
+    {
+      "do": "wait",
+      "until": {
+        "acks": [
+          {
+            "match": { "kind": "file", "direction": "out", "channel": "ack-out" },
+            "count": 1,
+            "ackState": "expected"
+          }
+        ]
+      }
+    },
+    { "do": "clock", "advanceSeconds": 3700 },
+    { "do": "housekeeping" },
+    {
+      "do": "wait",
+      "timeoutSeconds": 10,
+      "until": {
+        "acks": [
+          {
+            "match": { "kind": "file", "direction": "out", "channel": "ack-out" },
+            "count": 1,
+            "ackState": "overdue"
+          }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "acks": [
+      {
+        "match": { "kind": "file", "direction": "out", "channel": "ack-out" },
+        "count": 1,
+        "ackState": "overdue"
+      }
+    ],
+    "extraOutbound": [
+      { "channel": "ack-out", "name": "*" },
+      { "channel": "ack-contrl", "name": "*" }
+    ]
+  },
+  "timeBudgetSeconds": 90
+}

@@ -1,7 +1,8 @@
 // The step engine of format 2 (CR-037 sections 3 and 7): runs `steps` in order, each after its
 // `delaySeconds`, inside the time budget from the start of the first step. This build runs
-// `drop` (with the `http` options of section 8), `wait`, `capture` and `action` (actions.ts); the
-// feature gate keeps scenarios with other kinds from starting.
+// `drop` (with the `http` options of section 8), `wait`, `capture`, `action` (actions.ts), and
+// `clock` and `housekeeping` (section 12, WP-314o); the feature gate keeps scenarios with other
+// kinds from starting.
 // Symptoms name the step number, its kind, channels and match fields, never a file's content or
 // a captured value (section 17 reporting rule).
 import { basename } from 'node:path';
@@ -41,6 +42,8 @@ export interface StepEnv {
   captures: Map<string, string>;
   /** The grammars `expect.outbound` entries name (CR-037 section 14). */
   grammars?: GrammarBook;
+  /** The target's kind: `clock` and `housekeeping` steps are local only (decision point 5). */
+  target?: 'local' | 'aws' | undefined;
 }
 
 /** Never equal to an artifact field: what a capture token stands for before its capture ran. */
@@ -290,6 +293,30 @@ async function capture(
 }
 
 /**
+ * Moves the scenario's clock, or runs its housekeeping pass now, on its own stack (CR-037
+ * section 12, WP-314o). Local target only (decision point 5).
+ */
+async function clockStep(
+  env: StepEnv,
+  step: StepOf<'clock'> | StepOf<'housekeeping'>,
+): Promise<string | undefined> {
+  if (env.target === 'aws') return 'not available on target aws';
+  const session = env.session;
+  try {
+    if (step.do === 'clock') {
+      if (session.advanceClock === undefined) return 'clock steps are not available on this target';
+      await session.advanceClock(step.advanceSeconds);
+    } else {
+      if (session.housekeeping === undefined) return 'housekeeping is not available on this target';
+      await session.housekeeping();
+    }
+  } catch (error) {
+    return safe(error);
+  }
+  return undefined;
+}
+
+/**
  * Runs the steps in order. The first failure ends the run of steps and is returned; later steps
  * do not run (CR-037 section 3).
  */
@@ -318,6 +345,8 @@ export async function runSteps(
     else if (step.do === 'capture') outcome = await capture(env, step, answers);
     else if (step.do === 'action')
       outcome = await actionStep({ ...env, resolve: resolver(env.captures) }, step);
+    else if (step.do === 'clock' || step.do === 'housekeeping')
+      outcome = await clockStep(env, step);
     // The feature gate stops scenarios with other step kinds before they start.
     else outcome = `step ${step.do} is not supported by this runner yet`;
     if (typeof outcome === 'string') return fail(outcome);
