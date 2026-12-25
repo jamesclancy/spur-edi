@@ -24,6 +24,7 @@ import {
 import { attachmentNames, createSmtpDriver, mailpitHttpClient } from '../src/local/twins/smtp.ts';
 import { UsageError } from '../src/manifest.ts';
 import { SetupError } from '../src/target.ts';
+import { tempRoot } from './helpers.ts';
 import { MemoryGreenMail, MemoryMailpit } from './mail-twin-stubs.ts';
 
 const TLS_DIR = new URL('../../../docker/mail-tls/', import.meta.url);
@@ -570,7 +571,12 @@ describe('mail twin environment (WP-314e)', () => {
       },
       { SPUR_HOLDOUT_MAILPIT_API_URL: 'http://mailpit:8025' },
     ]) {
-      const target = await localTargetFromEnv('local', { ...base, ...env });
+      // WP-314c: the runner also needs a writable AS2 stub folder.
+      const target = await localTargetFromEnv('local', {
+        ...base,
+        SPUR_AS2_STUB_DIR: await tempRoot(),
+        ...env,
+      });
       await target.close();
     }
   });

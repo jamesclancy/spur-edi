@@ -4,13 +4,15 @@ import type { Artifact } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
 import { localTargetFromEnv } from '../src/local/env.ts';
 import { createLocalTarget, type LocalTargetOptions } from '../src/local/target.ts';
+import { createAs2Driver } from '../src/local/twins/as2.ts';
+import type { TwinChannel, TwinDriver } from '../src/local/twins/driver.ts';
 import { createFtpDriver } from '../src/local/twins/ftp.ts';
 import { createSftpDriver } from '../src/local/twins/sftp.ts';
 import { loadScenarios, UsageError } from '../src/manifest.ts';
 import { runScenario, runScenarios } from '../src/runner.ts';
 import { SetupError } from '../src/target.ts';
 import { OUTPUT, SECRET_PAYLOAD, tempRoot, writeScenario } from './helpers.ts';
-import { MemoryRemote, memoryFtp, memorySftp } from './twin-stubs.ts';
+import { MemoryRemote, memoryFtp, memorySftp, stubSend } from './twin-stubs.ts';
 
 interface Call {
   op: string;
@@ -561,6 +563,7 @@ describe('target from the environment (format "Running")', () => {
     const target = await localTargetFromEnv('local', {
       SPUR_DATABASE_URL: 'postgres://u:p@localhost:1/db',
       SPUR_RUNTIME: 'local',
+      SPUR_AS2_STUB_DIR: await tempRoot(),
     });
     await target.close();
   });
@@ -592,6 +595,7 @@ describe('target from the environment (format "Running")', () => {
         await expect(result, endpoint).rejects.toThrow('never AWS');
       }
       expect(calls).toEqual([]);
+      const stub = await tempRoot();
       for (const endpoint of [
         'http://127.0.0.1:9324',
         'http://localhost:9324',
@@ -603,6 +607,7 @@ describe('target from the environment (format "Running")', () => {
           SPUR_DATABASE_URL: 'postgres://u:p@localhost:1/db',
           SPUR_RUNTIME: 'local',
           SPUR_SQS_ENDPOINT: endpoint,
+          SPUR_AS2_STUB_DIR: stub,
         });
         await target.close();
       }
@@ -610,6 +615,45 @@ describe('target from the environment (format "Running")', () => {
     } finally {
       globalThis.fetch = realFetch;
     }
+  });
+
+  it('WP-314c SPUR_AS2_STUB_DIR is validated at start and names the variable, never the path', async () => {
+    const base = { SPUR_DATABASE_URL: 'postgres://u:p@localhost:1/db', SPUR_RUNTIME: 'local' };
+    const missing = join(await tempRoot(), 'no-such-stub');
+    const error = await localTargetFromEnv('local', { ...base, SPUR_AS2_STUB_DIR: missing }).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(UsageError);
+    expect((error as Error).message).toContain('SPUR_AS2_STUB_DIR');
+    expect((error as Error).message).not.toContain(missing);
+    await expect(localTargetFromEnv('local', { ...base, SPUR_AS2_STUB_DIR: '' })).rejects.toThrow(
+      'SPUR_AS2_STUB_DIR',
+    );
+    await expect(
+      localTargetFromEnv('local', {
+        ...base,
+        SPUR_AS2_STUB_DIR: await tempRoot(),
+        SPUR_S3_ENDPOINT: 'not a url',
+      }),
+    ).rejects.toThrow('SPUR_S3_ENDPOINT');
+  });
+});
+
+describe('runner sources (AGENTS.md)', () => {
+  it('WP-314c AC5 no module of the runner imports an AWS SDK package directly', async () => {
+    const src = new URL('../src/', import.meta.url);
+    const files = (await readdir(src, { recursive: true })).filter((f) => f.endsWith('.ts'));
+    expect(files.length).toBeGreaterThan(10);
+    for (const file of files) {
+      const text = await readFile(new URL(file, src), 'utf8');
+      // import … from, export … from, a side-effect import, import() and require().
+      expect(text, file).not.toMatch(/\bfrom\s*['"]@aws-sdk\//);
+      expect(text, file).not.toMatch(/\bimport\s*['"]@aws-sdk\//);
+      expect(text, file).not.toMatch(/\b(import|require)\s*\(\s*['"`]@aws-sdk\//);
+    }
+    const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+    const deps = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies });
+    expect(deps.filter((d) => d.startsWith('@aws-sdk/'))).toEqual([]);
   });
 });
 
@@ -840,5 +884,202 @@ describe('remote twins on the local target (WP-314b)', () => {
     expect(order[0]).toBe(order[2]?.replace('stop', 'start'));
     expect(order[3]).toBe(order[5]?.replace('stop', 'start'));
     expect(new Set([order[0], order[3]])).toEqual(new Set(['start tenant-1', 'start tenant-2']));
+  });
+});
+
+const CONNECTOR = 'c-0123456789abcdef0';
+const AS2_PROFILES = {
+  localProfileId: 'p-0123456789abcdef0',
+  partnerProfileId: 'p-0123456789abcdef1',
+};
+
+/**
+ * A fake API whose bundle has an `as2` inbound and outbound channel on the folder stub at
+ * `stubRoot`; `react` is the stack's answer to a drop (what the worker would send).
+ */
+async function as2Api(
+  stubRoot: string,
+  react: (drop: { channel: TwinChannel; name: string }) => Promise<void>,
+) {
+  let listed = 0;
+  const api = await fakeApi({
+    HoldoutChannels: () => ({
+      channels: [
+        {
+          // One channel id per applied bundle, as each scenario tenant's import makes its own.
+          id: `in-${++listed}`,
+          code: 'in',
+          direction: 'IN',
+          type: 'as2',
+          settings: {
+            agreementId: 'a-0123456789abcdef0',
+            serverId: 's-0123456789abcdef0',
+            ...AS2_PROFILES,
+          },
+        },
+        {
+          id: 'c-out',
+          code: 'out',
+          direction: 'OUT',
+          type: 'as2',
+          settings: { connectorId: CONNECTOR, ...AS2_PROFILES },
+        },
+      ],
+    }),
+  });
+  let tenants = 0;
+  api.options.createTenant = async () => ({ tenantId: `tenant-${++tenants}`, key: 'k' });
+  api.options.twins = {
+    as2: (): TwinDriver => {
+      const driver = createAs2Driver({ stubRoot });
+      return {
+        ...driver,
+        async drop(channel, secrets, name, bytes) {
+          await driver.drop(channel, secrets, name, bytes);
+          await react({ channel, name });
+        },
+      };
+    },
+  };
+  return api;
+}
+
+describe('as2 twin on the local target (WP-314c)', () => {
+  it('REQ-CH-010 REQ-ACK-005 AC2 an X12 file dropped on an as2 inbound channel is expected on the as2 outbound channel, and the outbound file artifact is sent', async () => {
+    const stubRoot = await tempRoot();
+    let transfers = 0;
+    const api = await as2Api(stubRoot, async () => {
+      await stubSend(stubRoot, CONNECTOR, `T${++transfers}`, 'order.json', OUTPUT);
+    });
+    const startWorker = api.options.startWorker as NonNullable<LocalTargetOptions['startWorker']>;
+    api.options.startWorker = async (tenantId) => ({
+      ...(await startWorker(tenantId)),
+      artifacts: async () => [
+        artifact({ id: 'f1', channelId: 'in-1', filename: 'po.x12' }),
+        artifact({
+          id: 'f2',
+          direction: 'out',
+          stage: 'sent',
+          channelId: 'c-out',
+          ackState: 'accepted',
+        }),
+      ],
+    });
+    const root = await tempRoot();
+    await writeScenario(
+      root,
+      'bigbox',
+      {
+        secrets: undefined,
+        inbound: [{ channel: 'in', file: 'inbound/po.x12' }],
+        expect: {
+          outbound: [
+            { channel: 'out', name: '*.json', file: 'expected/order.json', compare: 'byte' },
+          ],
+          artifacts: [
+            { match: { kind: 'file', direction: 'in', channel: 'in' }, status: 'ok' },
+            {
+              match: { kind: 'file', direction: 'out', channel: 'out' },
+              count: 1,
+              status: 'ok',
+              stage: 'sent',
+            },
+          ],
+        },
+      },
+      { 'inbound/po.x12': 'ISA*00*SYNTHETIC~' },
+    );
+    const [scenario] = await loadScenarios(root);
+    const result = await runScenario(createLocalTarget(api.options), scenario as never, {
+      pollMs: 10,
+    });
+    expect(result.symptoms).toEqual([]);
+    expect(result.passed).toBe(true);
+    // The inbox and the scenario's transfer are removed at the end.
+    expect(await readdir(join(stubRoot, 'inbox'))).toEqual([]);
+    expect(await readdir(join(stubRoot, 'outbox', CONNECTOR))).toEqual([]);
+  });
+
+  it('AC3 manifest.json is never an outbound file, and a file sent twice through the stub fails No unexpected files', async () => {
+    const stubRoot = await tempRoot();
+    const api = await as2Api(stubRoot, async () => {
+      await stubSend(stubRoot, CONNECTOR, 'T1', 'order.json', OUTPUT);
+      await stubSend(stubRoot, CONNECTOR, 'T2', 'order.json', OUTPUT);
+    });
+    const root = await tempRoot();
+    await writeScenario(root, 'twice', {
+      secrets: undefined,
+      expect: {
+        outbound: [{ channel: 'out', name: '*', file: 'expected/order.json', compare: 'byte' }],
+      },
+    });
+    const [scenario] = await loadScenarios(root);
+    const result = await runScenario(createLocalTarget(api.options), scenario as never, {
+      pollMs: 10,
+    });
+    expect(result.passed).toBe(false);
+    // Only the second copy is unexpected: the manifests of both sends are not files.
+    expect(result.symptoms).toEqual([
+      'expected outbound file 1 on channel out delivered more than once',
+    ]);
+  });
+
+  it("AC4 two parallel scenarios on the same connector id never overlap, and each drops into its own tenant's stub inbox", async () => {
+    const stubRoot = await tempRoot();
+    const order: string[] = [];
+    const inboxes: string[] = [];
+    const api = await as2Api(stubRoot, async ({ channel, name }) => {
+      order.push(`landed ${name}`);
+      inboxes.push(channel.id);
+      // Only this scenario's file is in the inbox of its channel.
+      expect(await readdir(join(stubRoot, 'inbox', channel.id))).toEqual([name]);
+      setTimeout(() => void stubSend(stubRoot, CONNECTOR, `T-${name}`, `${name}.json`, OUTPUT), 30);
+    });
+    const startWorker = api.options.startWorker as NonNullable<LocalTargetOptions['startWorker']>;
+    api.options.startWorker = async (tenantId) => {
+      order.push(`start ${tenantId}`);
+      const worker = await startWorker(tenantId);
+      return {
+        ...worker,
+        stop: async () => {
+          order.push(`stop ${tenantId}`);
+          await worker.stop();
+        },
+      };
+    };
+    const root = await tempRoot();
+    for (const name of ['first', 'second']) {
+      await writeScenario(root, name, {
+        secrets: undefined,
+        inbound: [{ channel: 'in', file: 'inbound/orders.edi', name: `${name}.x12` }],
+        expect: {
+          outbound: [
+            { channel: 'out', name: '*.json', file: 'expected/order.json', compare: 'byte' },
+          ],
+        },
+        timeBudgetSeconds: 1,
+      });
+    }
+    const results = await runScenarios(
+      createLocalTarget(api.options),
+      await loadScenarios(root),
+      2,
+      {
+        pollMs: 10,
+      },
+    );
+    expect(results.map((r) => [r.name, r.passed, r.symptoms])).toEqual([
+      ['first', true, []],
+      ['second', true, []],
+    ]);
+    expect(order.map((e) => e.split(' ')[0])).toEqual([
+      'start',
+      'landed',
+      'stop',
+      'start',
+      'landed',
+      'stop',
+    ]);
+    expect(new Set(inboxes).size).toBe(2);
   });
 });

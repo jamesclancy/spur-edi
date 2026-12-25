@@ -1521,6 +1521,9 @@ importers:
 
   tools/holdout-runner:
     dependencies:
+      '@spur/adapters-aws':
+        specifier: workspace:*
+        version: link:../../packages/adapters-aws
       '@spur/adapters-local':
         specifier: workspace:*
         version: link:../../packages/adapters-local

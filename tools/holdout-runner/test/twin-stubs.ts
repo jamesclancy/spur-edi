@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { Readable, type Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { AccessOptions } from 'basic-ftp';
@@ -213,4 +215,26 @@ export function memoryFtp(remote: MemoryRemote): {
     };
   };
   return { factory, sessions };
+}
+
+/**
+ * One send as the WP-407 AS2 stub records it: `<root>/outbox/<connectorId>/<transferId>/` with the
+ * sent file and, once it is complete, `manifest.json`.
+ */
+export async function stubSend(
+  root: string,
+  connectorId: string,
+  transferId: string,
+  filename: string,
+  body: string,
+  options: { manifest?: boolean } = {},
+): Promise<void> {
+  const folder = join(root, 'outbox', connectorId, transferId);
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, filename), body);
+  if (options.manifest === false) return;
+  await writeFile(
+    join(folder, 'manifest.json'),
+    JSON.stringify({ transferId, connectorId, filename, size: body.length, mdn: 'positive' }),
+  );
 }
