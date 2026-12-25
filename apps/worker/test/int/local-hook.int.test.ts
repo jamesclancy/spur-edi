@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import * as aws from '@spur/adapters-aws';
+// AC5 needs both processes' code against one stack; the API app has no stack job of its own.
+import { createLocalApiAdapters } from '@spur/api/local-adapters';
 import { makeConfig } from '@spur/ports/contract';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { stackEnv } from '../../../../packages/adapters-aws/test/int/stack-env.ts';
-// AC5 needs both processes' code against one stack; the API app has no stack job of its own.
-import { createLocalApiAdapters } from '../../../api/src/local-adapters.ts';
 import { buildLocalRuntime } from '../../src/local/index.ts';
 import { silentLog } from '../local/support.ts';
 
