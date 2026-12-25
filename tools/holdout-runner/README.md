@@ -35,7 +35,11 @@ time.
 
 Environment: `SPUR_RUNTIME=local`, `SPUR_DATABASE_URL` (as `spur_app`), and the adapter variables
 of the local stack (`SPUR_S3_*`, `SPUR_SQS_ENDPOINT`, `SPUR_DYNAMODB_*`, `SPUR_OPENSEARCH_URL`,
-`SPUR_SECRETS_FILE`), whose defaults match `docker/compose.yaml`. `SPUR_SQS_*_URL` are set per
+`SPUR_SECRETS_FILE`), whose defaults match `docker/compose.yaml`, and `SPUR_AS2_STUB_DIR`, the AS2
+folder stub (default `docker/as2-stub`, resolved against the current folder, so run from the
+repository root or set it). The runner refuses to start unless it is a writable folder, and passes
+the resolved folder to each scenario's worker. The `s3` twin signs with the stack's `SPUR_AWS_*`
+credentials and needs each `s3` channel to name the local S3 server in its `endpoint` setting. `SPUR_SQS_*_URL` are set per
 scenario by the runner. `SPUR_HOLDOUT_API_URL` is no longer read and is ignored. The runner
 deletes queues with unsigned SQS calls (Q-420), so `SPUR_SQS_ENDPOINT` must be the local ElasticMQ:
 a loopback address, `localhost` or a compose service name. Any other endpoint, AWS above all, is

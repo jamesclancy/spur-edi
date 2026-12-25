@@ -204,6 +204,8 @@ export interface MergeBatch {
   status: 'open' | 'flushing' | 'flushed';
   flushAt?: string;
   memberCount: number;
+  /** The sum of the members' `size`. */
+  bytes: number;
 }
 
 /** Merge member item, `T#<t>#MB#<mergeKey>` / `M#<batchId>#<artifactId>`. */
@@ -212,6 +214,8 @@ export interface MergeMember {
   batchId: string;
   artifactId: string;
   ref: ArtifactBlobRef;
+  /** The serialized document's size in bytes. */
+  size: number;
 }
 
 /** Counter item, `T#<t>#CTR#<key>` / `META`. */
@@ -413,6 +417,18 @@ export interface TrackingStore {
     tenantId: string,
     key: string,
     owner: { artifactId: string; callIndex: number },
+  ): Promise<bigint>;
+  /**
+   * Takes `count` consecutive values of the counter in one atomic step and returns the first.
+   * Idempotent per owner, as `allocateCounter`: a repeat with the same owner returns the same
+   * first value and takes nothing. A repeat with the same owner and another `count` is CONFLICT.
+   * `count` is 1 to 100,000.
+   */
+  allocateCounterRange(
+    tenantId: string,
+    key: string,
+    owner: { artifactId: string; callIndex: number },
+    count: number,
   ): Promise<bigint>;
   getCounter(tenantId: string, key: string): Promise<bigint | null>;
   listCounters(
