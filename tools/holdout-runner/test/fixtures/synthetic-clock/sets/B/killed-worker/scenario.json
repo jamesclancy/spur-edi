@@ -81,11 +81,22 @@
     "extraOutbound": [
       {
         "channel": "ack-out",
-        "name": "*"
+        "name": "orders.edi"
       },
       {
         "channel": "ack-contrl",
         "name": "*"
+      }
+    ],
+    "events": [
+      {
+        "match": {
+          "kind": "file",
+          "direction": "out",
+          "channel": "ack-out"
+        },
+        "code": "SENT",
+        "count": 1
       }
     ]
   },

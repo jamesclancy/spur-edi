@@ -208,6 +208,8 @@ describe('WP-314o clock and housekeeping steps on the local target', () => {
     const rec = recordingParts();
     const local = createLocalTarget({ db: app.db, openStack: stackOpener(env, rec.parts) });
     let requeuedAt = 0;
+    /** What the runner last read from BIGBOX's channel: its final check. */
+    let delivered: string[] = [];
     // The bundle's BIGBOX folder is missing until the clock step, so the first delivery fails
     // (CHANNEL_UNREACHABLE) and waits for its one-minute backoff step (section 8).
     const target: Target = {
@@ -221,8 +223,12 @@ describe('WP-314o clock and housekeeping steps on the local target', () => {
           tenantId: session.tenantId,
           outboundChannels: session.outboundChannels,
           drop: (c, n, b) => session.drop(c, n, b),
-          outbound: (c) => session.outbound(c),
-          artifacts: () => session.artifacts(),
+          async outbound(c) {
+            const files = await session.outbound(c);
+            if (c === 'ack-out') delivered = files.map((f) => f.name);
+            return files;
+          },
+          artifacts: (read) => session.artifacts(read),
           async advanceClock(seconds) {
             const requeued = await until(
               async () => lines().find((l) => l.event === 'stage.requeued'),
@@ -247,6 +253,9 @@ describe('WP-314o clock and housekeeping steps on the local target', () => {
     const [lines = []] = [...rec.logs.values()];
     const retries = lines.filter((l) => l.event === 'deliver.retry');
     expect(retries).toHaveLength(1);
+    // One file under its one name; the scenario's expect.events pins one SENT event, and its
+    // extraOutbound allows no other name on the channel.
+    expect(delivered).toEqual(['orders.edi']);
     await target.close();
   });
 
@@ -277,7 +286,7 @@ describe('WP-314o clock and housekeeping steps on the local target', () => {
             if (c === 'ack-out') delivered = files.map((f) => f.name);
             return files;
           },
-          artifacts: () => session.artifacts(),
+          artifacts: (read) => session.artifacts(read),
           async fault(step) {
             faults.push(`${step.fault} ${step.state}`);
             // Gone before the new worker starts, so its delivery can write.
@@ -300,7 +309,9 @@ describe('WP-314o clock and housekeeping steps on the local target', () => {
     expect(result.set).toMatchObject({ total: 1, passed: 1, failures: [] });
     expect(result.code).toBe(0);
     expect(faults).toEqual(['worker stopped', 'worker running']);
-    // Exactly once: one file on BIGBOX's channel once everything settled.
+    // Exactly once: the scenario's expect.events holds one SENT event on the file across both
+    // workers (a second send would overwrite the same name, so the listing alone cannot tell),
+    // and the channel holds that one name.
     expect(delivered).toEqual(['orders.edi']);
     // The restarted worker took the killed delivery over once its lease had run out on the moved
     // clock: from the job's redelivery or from the stuck-lease sweep, whichever came first.
