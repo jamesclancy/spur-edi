@@ -17,7 +17,7 @@ const PROTECTED = /^\/(?:$|t(?:\/|$)|api\/graphql$)/;
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const env = webEnv();
   const nonce = newNonce();
-  const csp = contentSecurityPolicy(nonce, env.NODE_ENV === 'development');
+  const csp = contentSecurityPolicy(nonce, env.storageOrigins);
   request.headers.set('content-security-policy', csp);
   request.headers.set('x-nonce', nonce);
   const response = PROTECTED.test(request.nextUrl.pathname)

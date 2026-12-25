@@ -84,6 +84,8 @@ try {
         NODE_ENV: 'production',
         APP_URL: baseUrl,
         SPUR_API_URL: `${api.url}/graphql`,
+        // The mock API presigns payload URLs on this origin; the tests intercept them.
+        SPUR_STORAGE_ORIGINS: 'https://payloads.mock.invalid',
         OIDC_ISSUER: `http://127.0.0.1:${oidc.getMappedPort(8080)}/spur-local`,
         SESSION_SECRET: randomBytes(32).toString('hex'),
         // mock-oauth2-server issues one-hour tokens; refreshing within 3,590 s of expiry makes any

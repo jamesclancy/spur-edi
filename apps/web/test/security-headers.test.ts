@@ -51,7 +51,8 @@ describe('R-06 console security headers', () => {
     expect(csp.get('base-uri')).toEqual(["'self'"]);
     expect(csp.get('form-action')).toEqual(["'self'"]);
     expect(csp.get('default-src')).toEqual(["'self'"]);
-    expect(csp.get('connect-src')).toEqual(["'self'"]);
+    // Outside production the local stack's S3 endpoint, where presigned uploads go.
+    expect(csp.get('connect-src')).toEqual(["'self'", 'http://127.0.0.1:7070']);
     expect(res.headers.get('x-frame-options')).toBe('DENY');
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     expect(res.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
@@ -96,6 +97,8 @@ describe('R-06 console security headers', () => {
     expect(nonce).toMatch(/^'nonce-[A-Za-z0-9+/]{22,}={0,2}'$/);
     expect(scripts).toContain("'self'");
     expect(scripts).not.toContain("'unsafe-inline'");
+    // SPEC-Q-481: Ajv in @spur/grammar compiles the grammar schema in the browser.
+    expect(scripts).toContain("'unsafe-eval'");
     expect(second.headers.get('content-security-policy')).not.toContain(nonce);
     // Next.js reads the request's CSP header to put the nonce on its own scripts.
     expect(first.headers.get('x-middleware-request-content-security-policy')).toBe(
@@ -132,6 +135,46 @@ describe('R-06 REQ-SEC-004 HSTS outside localhost', () => {
       const res = await proxy(await request('/t/acme/', signedIn));
       expect(res.headers.get('strict-transport-security'), appUrl).toBeNull();
       expect(res.headers.get('x-frame-options')).toBe('DENY');
+    }
+  });
+});
+
+describe('R-06 SPEC-Q-480 connections go to the console and the payload store only', () => {
+  const connect = async (env: Record<string, string>) => {
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    const { proxy, request } = await loadProxy('https://console.example');
+    const res = await proxy(await request('/auth/login'));
+    return directives(res.headers.get('content-security-policy')).get('connect-src');
+  };
+
+  it('R-06 SPEC-Q-480 configured storage origins are added to connect-src, reduced to origins', async () => {
+    expect(
+      await connect({
+        NODE_ENV: 'production',
+        SESSION_SECRET: 'x'.repeat(32),
+        SPUR_STORAGE_ORIGINS:
+          'https://payloads.s3.eu-west-1.amazonaws.com/some/path?x=1, https://b.example',
+      }),
+    ).toEqual(["'self'", 'https://payloads.s3.eu-west-1.amazonaws.com', 'https://b.example']);
+  });
+
+  it('R-06 SPEC-Q-480 production without SPUR_STORAGE_ORIGINS connects to the console only', async () => {
+    expect(await connect({ NODE_ENV: 'production', SESSION_SECRET: 'x'.repeat(32) })).toEqual([
+      "'self'",
+    ]);
+  });
+
+  it('R-06 SPEC-Q-480 a dev run follows a moved local S3 endpoint', async () => {
+    expect(await connect({ SPUR_S3_ENDPOINT: 'http://127.0.0.1:41234' })).toEqual([
+      "'self'",
+      'http://127.0.0.1:41234',
+    ]);
+  });
+
+  it('R-06 SPEC-Q-480 a storage origin that is not an http(s) URL is a configuration error', async () => {
+    const { parseWebEnv } = await import('../src/server/env');
+    for (const bad of ['not a url', 'javascript:alert(1)', "https://a.example 'unsafe-inline'"]) {
+      expect(() => parseWebEnv({ SPUR_STORAGE_ORIGINS: bad }), bad).toThrow();
     }
   });
 });

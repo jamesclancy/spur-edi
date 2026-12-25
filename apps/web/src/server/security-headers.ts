@@ -9,19 +9,21 @@ export function newNonce(): string {
 }
 
 /**
- * Same origin only: the browser never talks to the API or the identity provider directly, except
- * by the sign-in redirect, which is navigation. Inline style attributes stay allowed because React
- * server rendering, Monaco and React Flow emit them; inline scripts need the nonce.
+ * The browser never talks to the API or the identity provider directly, except by the sign-in
+ * redirect, which is navigation; it connects to the console itself and to the payload store's
+ * presigned URLs only. Inline style attributes stay allowed because React server rendering, Monaco
+ * and React Flow emit them; inline scripts need the nonce.
  */
-export function contentSecurityPolicy(nonce: string, dev: boolean): string {
+export function contentSecurityPolicy(nonce: string, storageOrigins: readonly string[]): string {
   return [
     "default-src 'self'",
-    // React's development build evaluates code for its error overlay and call stacks.
-    `script-src 'self' 'nonce-${nonce}'${dev ? " 'unsafe-eval'" : ''}`,
+    // SPEC-Q-481: the grammar validator (Ajv in @spur/grammar) compiles its schema with
+    // `new Function` in the browser, so the grammar editor and mapping studio need 'unsafe-eval'.
+    `script-src 'self' 'nonce-${nonce}' 'unsafe-eval'`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    "connect-src 'self'",
+    ["connect-src 'self'", ...storageOrigins].join(' '),
     // Monaco's language workers are bundled chunks served from the console itself.
     "worker-src 'self' blob:",
     "object-src 'none'",
