@@ -36,6 +36,8 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@spur/partner-simulator": "workspace:*",
+    "@spur/script-runtime": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",

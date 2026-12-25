@@ -17,6 +17,8 @@ import {
   stackOpener,
 } from './stack.ts';
 import { createLocalTarget } from './target.ts';
+import { httpTwinDrivers } from './twins/http.ts';
+import { DEFAULT_HTTP_TWIN_URL } from './twins/http-out.ts';
 import { localTwinDrivers, mailTwinDrivers, type TwinDrivers } from './twins/index.ts';
 import { DEFAULT_GREENMAIL_IMAPS, parseHostPort } from './twins/mailbox.ts';
 import { DEFAULT_MAILPIT_API_URL } from './twins/smtp.ts';
@@ -46,6 +48,15 @@ const envSchema = z.object({
     .min(1)
     .default('docker/as2-stub')
     .transform((dir) => resolve(dir)),
+  // WP-314d: the partner-simulator HTTP twin that `http-out` channels must point at. As for the
+  // mail twins (Q-495): https, or http only to a local endpoint.
+  SPUR_HOLDOUT_HTTP_TWIN_URL: z
+    .url({ protocol: /^https?$/, error: 'an http(s) URL of the partner simulator' })
+    .refine((v) => v.startsWith('https://') || (v.startsWith('http://') && isLocalEndpoint(v)), {
+      error: 'an https URL, or an http URL on a loopback address, localhost or a compose service',
+    })
+    .refine(isPlainBase, { error: 'a base URL without credentials, query or fragment' })
+    .default(DEFAULT_HTTP_TWIN_URL),
 });
 
 /** True when `dir` is a folder the runner can read and write. */
@@ -109,6 +120,13 @@ const mailEnvSchema = z.object({
     .refine((v) => parseHostPort(v) !== undefined, { error: 'host:port' })
     .default(DEFAULT_GREENMAIL_IMAPS),
 });
+
+/** True for a base URL the twin paths can be put under: no credentials, query or fragment. */
+function isPlainBase(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.username === '' && url.password === '' && url.search === '' && url.hash === '';
+}
 
 /**
  * SPEC-Q-420: the runner deletes its queues with unsigned SQS calls, so they may go only to a
@@ -248,6 +266,7 @@ export async function localTargetFromEnv(
         smtp: { apiUrl: mail.data.SPUR_HOLDOUT_MAILPIT_API_URL },
         mailbox: { greenmailImaps: mail.data.SPUR_HOLDOUT_GREENMAIL_IMAPS },
       }),
+      ...httpTwinDrivers({ twinUrl: parsed.data.SPUR_HOLDOUT_HTTP_TWIN_URL }),
     },
   });
   return {

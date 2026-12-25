@@ -43,10 +43,14 @@ export interface TwinDriver {
   close(): Promise<void>;
 }
 
-/** What a driver knows of its session (WP-314e). */
+/** What a driver knows of its session (WP-314e, WP-314d). */
 export interface TwinDriverContext {
   /** The CR-037 `{scenario}` token of the session (`scenarioToken`). */
   scenario: string;
+  /** The scenario's tenant (WP-314d: the `http-in` route is per tenant). */
+  tenantId?: string | undefined;
+  /** Base URL of the scenario's own API instance, where `http-in` drops go (CR-037 section 4). */
+  apiBase?: string | undefined;
 }
 
 /** Makes the driver of one type for one session. */

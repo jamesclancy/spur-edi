@@ -255,7 +255,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       let driver = drivers.get(type);
       const factory = twinDrivers[type];
       if (driver === undefined && factory !== undefined) {
-        driver = factory({ scenario: token });
+        driver = factory({ scenario: token, tenantId, apiBase: stack.apiBase });
         drivers.set(type, driver);
       }
       return driver;

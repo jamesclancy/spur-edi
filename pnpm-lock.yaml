@@ -1582,6 +1582,12 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
+      '@spur/partner-simulator':
+        specifier: workspace:*
+        version: link:../partner-simulator
+      '@spur/script-runtime':
+        specifier: workspace:*
+        version: link:../../packages/script-runtime
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
