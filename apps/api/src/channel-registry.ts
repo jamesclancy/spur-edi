@@ -26,14 +26,12 @@ const notWired = (type: string) => (): never => {
  */
 export function apiChannelRegistry(options: { clock: Clock; localdir: boolean }): ChannelRegistry {
   const registry = createChannelRegistry(createChannelSettingsRegistry());
-  registerHttpChannels(registry, {
-    clock: options.clock,
-    // WP-531: the destination policy from configuration (REQ-SEC-012).
-    destinations: { enforce: false, allowedNetworks: [] },
-  });
-  registerSftpChannel(registry);
-  registerFtpChannels(registry);
-  registerMailChannels(registry);
+  // WP-531: the destination policy from configuration (REQ-SEC-012).
+  const destinations = { enforce: false, allowedNetworks: [] };
+  registerHttpChannels(registry, { clock: options.clock, destinations });
+  registerSftpChannel(registry, { destinations });
+  registerFtpChannels(registry, { destinations });
+  registerMailChannels(registry, { destinations });
   registerS3Channel(registry, { clientFactory: notWired('s3') });
   registerAs2Channel(registry, {
     transport: { startSend: notWired('as2'), describeConnector: notWired('as2') },

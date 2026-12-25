@@ -2,6 +2,12 @@ import { isSpurError, SpurError } from '@spur/domain';
 import nodemailer from 'nodemailer';
 import { z } from 'zod';
 import { commonOutboundShape } from '../common-settings.ts';
+import {
+  type ConnectTarget,
+  connectTarget,
+  type DestinationOptions,
+  withDestinationHost,
+} from '../destination/index.ts';
 import { ChannelFailure, toChannelError } from '../errors.ts';
 import {
   type MailConnectionSettings,
@@ -72,19 +78,23 @@ export function toSmtpError(error: unknown): SpurError {
   return toChannelError(kind === undefined ? error : new ChannelFailure(kind));
 }
 
-function transport(s: MailConnectionSettings, secrets: Secrets) {
-  const { username, password } = secrets;
-  if ((username === undefined) !== (password === undefined)) {
+function requireCredentialPair(secrets: Secrets): void {
+  if ((secrets.username === undefined) !== (secrets.password === undefined)) {
     throw new SpurError('CONFIG_INVALID', 'Set both smtp credential fields or neither', {
       details: { fields: ['username', 'password'] },
     });
   }
+}
+
+/** A nodemailer transport to the checked address; TLS verifies the configured host name. */
+function transport(s: MailConnectionSettings, secrets: Secrets, target: ConnectTarget) {
+  const { username, password } = secrets;
   return nodemailer.createTransport({
-    host: s.host,
+    host: target.host,
     port: mailPort(s, SMTP_DEFAULT_PORTS),
     secure: s.security === 'tls',
     requireTLS: s.security === 'starttls',
-    tls: mailTlsOptions(s),
+    tls: mailTlsOptions(s, target),
     ...(username === undefined ? {} : { auth: { user: username, pass: password ?? '' } }),
     connectionTimeout: s.timeoutMs,
     greetingTimeout: s.timeoutMs,
@@ -96,11 +106,21 @@ function transport(s: MailConnectionSettings, secrets: Secrets) {
   });
 }
 
-/** Outbound `smtp`: one message per file, the file as its only attachment. */
-export function createSmtpOutboundAdapter(): OutboundChannelAdapter<SmtpOutboundSettings> {
+/**
+ * Outbound `smtp`: one message per file, the file as its only attachment. `options.destinations`
+ * is required (REQ-SEC-012, CR-038): each send and test resolves the relay host, checks every
+ * address and connects to the checked one.
+ */
+export function createSmtpOutboundAdapter(
+  options: DestinationOptions,
+): OutboundChannelAdapter<SmtpOutboundSettings> {
+  const open = async (s: SmtpOutboundSettings, secrets: Secrets) => {
+    requireCredentialPair(secrets);
+    return transport(s, secrets, await connectTarget(options, s.host));
+  };
   return {
     type: SMTP_CHANNEL_TYPE,
-    settings: smtpOutboundSettingsSchema,
+    settings: withDestinationHost(smtpOutboundSettingsSchema, options.destinations),
     secretFields: SMTP_SECRET_FIELDS,
     supportsRename: false,
     async send(ctx, file, s, secrets) {
@@ -108,7 +128,7 @@ export function createSmtpOutboundAdapter(): OutboundChannelAdapter<SmtpOutbound
       throwIfStopped(signal);
       const startedAt = ctx.clock.now();
       const subject = await renderSubject(s.subject, file, ctx);
-      const mailer = transport(s, secrets);
+      const mailer = await sendStep(signal, () => open(s, secrets));
       const cancel = new AbortController();
       let messageId: string;
       try {
@@ -152,7 +172,7 @@ export function createSmtpOutboundAdapter(): OutboundChannelAdapter<SmtpOutbound
       };
     },
     async test(s, secrets) {
-      const mailer = transport(s, secrets);
+      const mailer = await open(s, secrets);
       try {
         await mailer.verify();
       } catch (error) {

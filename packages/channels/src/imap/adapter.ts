@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { inboundSettingsSchema } from '../common-settings.ts';
+import { type DestinationOptions, withDestinationHost } from '../destination/index.ts';
 import { type ListedMessage, mailFiles, mailPartStored } from '../mail/inbound.ts';
 import { MAIL_SECRET_FIELDS, mailConnectionShape, mailInboundShape } from '../mail/settings.ts';
 import type { InboundChannelAdapter, Secrets } from '../types.ts';
-import { connectImap, type ImapConnect } from './client.ts';
+import { checkedImapConnect, connectImap, type ImapConnect } from './client.ts';
 
 // Section 11 row `imap` (WP-406): read attachments from a mailbox over IMAP with TLS.
 
@@ -31,8 +32,8 @@ export const imapInboundSettingsSchema = inboundSettingsSchema({
 });
 export type ImapInboundSettings = z.infer<typeof imapInboundSettingsSchema>;
 
-export interface ImapAdapterOptions {
-  /** Replaces imapflow, for tests. */
+export interface ImapAdapterOptions extends DestinationOptions {
+  /** Replaces imapflow, for tests. It is given the checked address as `host`. */
   connect?: ImapConnect;
 }
 
@@ -43,9 +44,9 @@ interface ImapMessage extends ListedMessage {
 
 /** Inbound `imap`: one file per attachment; the post-action runs once all are stored. */
 export function createImapInboundAdapter(
-  options: ImapAdapterOptions = {},
+  options: ImapAdapterOptions,
 ): InboundChannelAdapter<ImapInboundSettings> {
-  const connect = options.connect ?? connectImap;
+  const connect = checkedImapConnect(options, options.connect ?? connectImap);
 
   const finish = async (s: ImapInboundSettings, secrets: Secrets, m: ImapMessage) => {
     if (s.postAction === 'leave') return;
@@ -63,7 +64,7 @@ export function createImapInboundAdapter(
 
   return {
     type: IMAP_CHANNEL_TYPE,
-    settings: imapInboundSettingsSchema,
+    settings: withDestinationHost(imapInboundSettingsSchema, options.destinations),
     secretFields: MAIL_SECRET_FIELDS,
     async *poll(ctx, s, secrets) {
       const session = await connect(s, secrets);

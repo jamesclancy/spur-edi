@@ -17,7 +17,7 @@ import { createChannelStateStore } from '../src/state.ts';
 import type { ChannelCtx, OutgoingFile } from '../src/types.ts';
 import { createReferenceSink, createStaticSecretStore, readAll } from '../testing/index.ts';
 import { StubFtpError, StubFtpServer } from './ftp-stub.ts';
-import { bytes, captureLogger, runId, SECRET_REF, TENANT } from './helpers.ts';
+import { bytes, captureLogger, OFF, runId, SECRET_REF, TENANT } from './helpers.ts';
 
 const PASSWORD = 'stub-pass';
 const OLD = new Date('2026-06-01T09:00:00Z');
@@ -26,7 +26,7 @@ function setup(type: 'ftp' | 'ftps' = 'ftp') {
   const clock = new TestClock('2026-06-01T10:00:00.000Z');
   const server = new StubFtpServer();
   const registry = createChannelRegistry(createChannelSettingsRegistry());
-  const adapters = registerFtpChannels(registry, { clientFactory: server.factory });
+  const adapters = registerFtpChannels(registry, { ...OFF, clientFactory: server.factory });
   const tracking = createMemoryTrackingStore({ clock });
   const blobs = new MemoryBlobStore({ clock });
   const sink = createReferenceSink({ blobs, tracking, clock });
