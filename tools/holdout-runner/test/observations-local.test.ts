@@ -538,37 +538,74 @@ describe('worker child reads (WP-314h)', () => {
 });
 
 describe('scenario stack worker (WP-314h)', () => {
-  it('REQ-CH-011 AC4 the stack hands the worker on with its runs, health and event reads', async () => {
+  it('REQ-CH-011 AC4 the stack worker handle reads runs, health and events from the running worker, and through the API while a fault has it stopped', async () => {
     const { stackOpener } = await import('../src/local/stack.ts');
     const reads: string[] = [];
+    let n = 0;
     const open = stackOpener(
       {},
       {
-        startApi: async () => ({ base: 'http://127.0.0.1:1', close: async () => {} }),
-        deleteQueues: async () => {},
-        startWorker: async () => ({
-          stop: async () => {},
-          artifacts: async (read) => {
-            reads.push(`artifacts ${read?.events === true}`);
+        startApi: async () => ({
+          base: 'http://127.0.0.1:1',
+          close: async () => {},
+          artifacts: async (tenantId, read) => {
+            reads.push(`api artifacts ${tenantId} ${read?.events === true}`);
             return [];
           },
-          runs: async () => {
-            reads.push('runs');
+          runs: async (tenantId) => {
+            reads.push(`api runs ${tenantId}`);
             return [];
           },
-          channelHealth: async () => {
-            reads.push('health');
+          channelHealth: async (tenantId, ids) => {
+            reads.push(`api health ${tenantId} ${ids.join()}`);
             return {};
           },
         }),
+        deleteQueues: async () => {},
+        startWorker: async () => {
+          const id = ++n;
+          return {
+            stop: async () => {},
+            kill: async () => {},
+            artifacts: async (read) => {
+              reads.push(`worker ${id} artifacts ${read?.events === true}`);
+              return [];
+            },
+            runs: async () => {
+              reads.push(`worker ${id} runs`);
+              return [];
+            },
+            channelHealth: async (ids) => {
+              reads.push(`worker ${id} health ${ids.join()}`);
+              return {};
+            },
+          };
+        },
       },
     );
     const stack = await open('token');
     const worker = await stack.startWorker('tenant-1');
-    await worker.artifacts({ events: true });
-    await worker.runs?.();
-    await worker.channelHealth?.(['c1']);
-    expect(reads).toEqual(['artifacts true', 'runs', 'health']);
+    const readAll = async () => {
+      await worker.artifacts({ events: true });
+      await worker.runs?.();
+      await worker.channelHealth?.(['c1']);
+    };
+    await readAll();
+    await stack.setWorker?.('stopped');
+    await readAll();
+    await stack.setWorker?.('running');
+    await readAll();
+    expect(reads).toEqual([
+      'worker 1 artifacts true',
+      'worker 1 runs',
+      'worker 1 health c1',
+      'api artifacts tenant-1 true',
+      'api runs tenant-1',
+      'api health tenant-1 c1',
+      'worker 2 artifacts true',
+      'worker 2 runs',
+      'worker 2 health c1',
+    ]);
     await stack.close();
   });
 });

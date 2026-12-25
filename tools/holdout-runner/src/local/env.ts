@@ -189,7 +189,11 @@ const stderrWorkerLog = (line: WorkerLogLine): void => {
  */
 export async function inProcessApi(env: Record<string, string | undefined>): Promise<ApiInstance> {
   // Loaded on first use: the CLI's usage errors need none of the API's modules.
-  const [{ startLocalApi }, { startLocalServer }, { tenantArtifacts }] = await Promise.all([
+  const [
+    { startLocalApi },
+    { startLocalServer },
+    { tenantArtifactsWithEvents, tenantRuns, tenantChannelHealth },
+  ] = await Promise.all([
     import('@spur/api/src/wiring.ts'),
     import('@spur/api/src/node-adapter.ts'),
     import('./worker.ts'),
@@ -218,7 +222,11 @@ export async function inProcessApi(env: Record<string, string | undefined>): Pro
   return {
     base: `http://127.0.0.1:${port}`,
     // WP-314n: read through the API's stores while a `worker` fault has the worker stopped.
-    artifacts: (tenantId) => tenantArtifacts(api.adapters, tenantId),
+    artifacts: (tenantId, read) =>
+      tenantArtifactsWithEvents(api.adapters, tenantId, read?.events === true),
+    // WP-314h: runs and channel health the same way, while the worker is stopped.
+    runs: (tenantId) => tenantRuns(api.adapters, tenantId),
+    channelHealth: (tenantId, ids) => tenantChannelHealth(api.adapters, tenantId, ids),
     async close() {
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
