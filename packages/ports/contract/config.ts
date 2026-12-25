@@ -29,6 +29,63 @@ export function makeConfig(tenantId: string, checksum: string): CompiledConfig {
   };
 }
 
+/** Runs `write`; a write into a frozen snapshot throws TypeError, which is allowed. */
+function tryWrite(write: () => void): void {
+  try {
+    write();
+  } catch (error) {
+    expect(error).toBeInstanceOf(TypeError);
+  }
+}
+
+/**
+ * The write case of the suite (WP-323, WP-325): publishes a snapshot, changes the object given to
+ * `publish`, then writes into a returned snapshot at the top level, into a nested object (a code
+ * list's entries) and into a nested array (its columns). An adapter may return a full copy or a
+ * shared, deep-frozen object; either way a fresh read must still hold what was published. A
+ * shallow or partial copy fails. Exported so that a test can show it catches such an adapter.
+ */
+export async function expectSnapshotUnchangedByWrites(
+  snapshots: ConfigSnapshots,
+  tenantId: string = TENANT_A,
+): Promise<void> {
+  const config = makeConfig(tenantId, 'a1');
+  await snapshots.publish(tenantId, config);
+  config.checksum = 'mutated';
+  const codeList = config.codeLists[0];
+  if (codeList !== undefined) {
+    codeList.columns.push('edifact');
+    codeList.entries.PCE = { x12: 'mutated' };
+  }
+  const published = { ...makeConfig(tenantId, 'a1'), version: 1 };
+  expect(await snapshots.current(tenantId)).toEqual(published);
+
+  const read = await snapshots.current(tenantId);
+  tryWrite(() => {
+    read.checksum = 'written';
+  });
+  tryWrite(() => {
+    read.codeLists.length = 0;
+  });
+  const again = await snapshots.current(tenantId);
+  const nested = again.codeLists[0];
+  expect(nested).toBeDefined();
+  tryWrite(() => {
+    const pce = nested?.entries.PCE;
+    if (pce !== undefined) pce.x12 = 'written';
+  });
+  tryWrite(() => {
+    if (nested !== undefined) nested.entries.BOX = { x12: 'BX' };
+  });
+  tryWrite(() => {
+    nested?.columns.push('written');
+  });
+  tryWrite(() => {
+    if (nested !== undefined) nested.columns[0] = 'written';
+  });
+  expect(await snapshots.current(tenantId)).toEqual(published);
+}
+
 /** REQ-ARC-003 shared ConfigSnapshots suite (REQ-ARC-006). */
 export function describeConfigSnapshots(
   name: string,
@@ -76,21 +133,8 @@ export function describeConfigSnapshots(
       await expectSpurError(h.snapshots.current(TENANT_A), 'NOT_FOUND');
     });
 
-    it('REQ-ARC-006 a published snapshot cannot be changed through a returned object', async () => {
-      const config = makeConfig(TENANT_A, 'a1');
-      await h.snapshots.publish(TENANT_A, config);
-      config.checksum = 'mutated';
-      const read = await h.snapshots.current(TENANT_A);
-      // An adapter may return a copy or a shared frozen object (WP-323); a write into a frozen
-      // snapshot throws TypeError, and either way the published snapshot stays as it was.
-      try {
-        read.codeLists.length = 0;
-      } catch (error) {
-        expect(error).toBeInstanceOf(TypeError);
-      }
-      const again = await h.snapshots.current(TENANT_A);
-      expect(again.checksum).toBe('a1');
-      expect(again.codeLists).toHaveLength(1);
+    it('REQ-ARC-006 WP-325 a published snapshot cannot be changed through a returned object', async () => {
+      await expectSnapshotUnchangedByWrites(h.snapshots);
     });
   });
 }
