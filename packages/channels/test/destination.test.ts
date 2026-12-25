@@ -7,10 +7,12 @@ import {
   checkAddress,
   createCheckedLookup,
   DESTINATION_RANGES,
+  DESTINATION_REFUSED_MESSAGE,
   type DestinationPolicy,
   DestinationRefused,
   type DestinationResolver,
   literalAddressIssue,
+  resolveChecked,
 } from '../src/destination/index.ts';
 import { toChannelError } from '../src/errors.ts';
 
@@ -285,8 +287,21 @@ describe('destination policy: checked lookup', () => {
     expect(one).toEqual({ address: '2606:4700:4700::1111', family: 6 });
   });
 
-  it('CR-038 REQ-SEC-012 a resolution failure keeps its DNS class', async () => {
-    const error = await attempt(createCheckedLookup(ON, { resolve }), 'missing.partner.test');
+  it('Q-573 REQ-CH-005 WP-531 AC9 an enforced policy answers a name that does not resolve as a refusal', async () => {
+    const lookup = createCheckedLookup(ON, { resolve });
+    const missing = toChannelError(await attempt(lookup, 'missing.partner.test'));
+    const refused = toChannelError(await attempt(lookup, 'internal.partner.test'));
+    expect(missing.toJSON()).toEqual(refused.toJSON());
+    expect(missing.message).toBe(DESTINATION_REFUSED_MESSAGE);
+    expect(JSON.stringify(missing.toJSON())).not.toMatch(/partner\.test/);
+    const empty = await resolveChecked(ON, 'empty.partner.test', { resolve: async () => [] }).catch(
+      (e: unknown) => e,
+    );
+    expect(toChannelError(empty).toJSON()).toEqual(refused.toJSON());
+  });
+
+  it('CR-038 REQ-SEC-012 with the policy off a resolution failure keeps its DNS class', async () => {
+    const error = await attempt(createCheckedLookup(OFF, { resolve }), 'missing.partner.test');
     expect(toChannelError(error).code).toBe('CHANNEL_UNREACHABLE');
     expect(toChannelError(error).details).toEqual({ failure: 'dns' });
   });
