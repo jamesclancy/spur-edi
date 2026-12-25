@@ -115,7 +115,8 @@ describe('chained outputs', () => {
     expect(await numbersOf(world, found)).toEqual(['PO-1-B']);
     // The chained document itself is not stored.
     const object = await readAll(await world.adapters.blobs.get(document?.tree?.key ?? ''));
-    expect(readCdxIndex(object).map((r) => r.kind)).toEqual(['tree', 'output']);
+    // Each followed by the `output` record that names its grammar (WP-324).
+    expect(readCdxIndex(object).map((r) => r.kind)).toEqual(['tree', 'output', 'output', 'output']);
     expect(world.metrics.filter((m) => 'DocumentsTranslated' in m)).toMatchObject([
       { DocumentsTranslated: 1 },
     ]);
