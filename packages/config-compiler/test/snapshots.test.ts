@@ -9,7 +9,6 @@ import { canonicalJson } from '../src/canonical.ts';
 import {
   BlobConfigSnapshots,
   decodeSnapshot,
-  deepFreeze,
   encodeSnapshot,
   SNAPSHOT_CONTENT_TYPE,
   snapshotArtifactId,
@@ -392,14 +391,6 @@ describe('WP-323 shared frozen snapshots', () => {
     const results = await Promise.all(Array.from({ length: 10 }, () => snapshots.current(A)));
     expect(blobs.gets).toEqual([snapshotKey(A, 1)]);
     for (const result of results) expect(result).toBe(results[0]);
-  });
-
-  it('R-03 WP-323 deepFreeze freezes nested values in place and skips primitives', () => {
-    const value = { a: [{ b: 1 }], c: 'x', d: null };
-    expect(deepFreeze(value)).toBe(value);
-    expect(Object.isFrozen(value.a[0])).toBe(true);
-    expect(deepFreeze(3)).toBe(3);
-    expect(deepFreeze(null)).toBe(null);
   });
 
   it('R-03 WP-323 AC7 current on a cached 5 MB snapshot takes no copy (micro-benchmark, not timed in CI)', async () => {

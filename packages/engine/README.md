@@ -365,7 +365,9 @@ batch (see "Merge batches").
   script session.
 
 - **Profile.** Key by key, highest first: the receiver's own profile, the profile the leg names, the
-  oldest profile of the editype without a partner (Q-274, open).
+  oldest profile of the editype without a partner. Q-274 is decided (2026-12-24): its conservative
+  readings stand, so a leg may also name the receiver's own profile, and a named profile of another
+  partner or editype is `CONFIG_INVALID`.
 - **Control numbers.** Counters `ctl:x12:isa|gs|st:<partnerId>` and `ctl:edifact:unb|unh:<partnerId>`.
   The file artifact owns the allocations, so a re-run gets the same numbers. Each document is first
   written with trial numbers, so a rejected one uses none up. `controlRef` is ISA13 or UNB 0020.
