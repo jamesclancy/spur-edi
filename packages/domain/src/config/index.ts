@@ -12,6 +12,7 @@ import { partnerAttributesSchema } from './partner.ts';
 import { mergePolicySchema, routeSettingsSchema } from './route.ts';
 import { tenantSettingsSchema } from './tenant.ts';
 
+export * from './bundle-archive.ts';
 export * from './channel.ts';
 export * from './envelope.ts';
 export * from './hooks.ts';
