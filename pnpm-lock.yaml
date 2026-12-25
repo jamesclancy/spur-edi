@@ -1557,9 +1557,6 @@ importers:
       '@spur/grammar-packs':
         specifier: workspace:*
         version: link:../../packages/grammar-packs
-      '@spur/graphql':
-        specifier: workspace:*
-        version: link:../../packages/graphql
       '@spur/ports':
         specifier: workspace:*
         version: link:../../packages/ports
