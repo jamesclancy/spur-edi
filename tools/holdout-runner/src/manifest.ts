@@ -1,6 +1,6 @@
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, resolve, sep } from 'node:path';
-import { readBundleArchive } from '@spur/graphql';
+import { readBundleArchive } from '@spur/domain';
 import { z } from 'zod';
 import { misplacedTwinTokens } from './bindings.ts';
 import { parseIgnore } from './compare/ignore.ts';

@@ -965,6 +965,9 @@ importers:
 
   packages/domain:
     dependencies:
+      fflate:
+        specifier: 'catalog:'
+        version: 0.8.3
       uuid:
         specifier: 'catalog:'
         version: 14.0.3
@@ -1554,9 +1557,6 @@ importers:
       '@spur/grammar-packs':
         specifier: workspace:*
         version: link:../../packages/grammar-packs
-      '@spur/graphql':
-        specifier: workspace:*
-        version: link:../../packages/graphql
       '@spur/ports':
         specifier: workspace:*
         version: link:../../packages/ports

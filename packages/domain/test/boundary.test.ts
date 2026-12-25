@@ -51,7 +51,8 @@ describe('package boundary', () => {
         expect(IO_MODULES, `${file} imports ${specifier}`).not.toContain(bare);
         expect(specifier.startsWith('@aws-sdk/'), `${file} imports ${specifier}`).toBe(false);
         expect(
-          specifier.startsWith('.') || ['zod', 'uuid'].includes(specifier),
+          // WP-536 (SPEC-Q-571): fflate for the config bundle archive.
+          specifier.startsWith('.') || ['zod', 'uuid', 'fflate'].includes(specifier),
           `${file} imports ${specifier}`,
         ).toBe(true);
       }
@@ -59,7 +60,19 @@ describe('package boundary', () => {
   });
 
   it('REQ-CON-002 depends only on the allowed runtime packages', () => {
-    const allowed = ['decimal.js', 'uuid', 'zod'];
+    const allowed = ['decimal.js', 'fflate', 'uuid', 'zod'];
     for (const dep of Object.keys(pkg.dependencies)) expect(allowed).toContain(dep);
+  });
+
+  it('REQ-CON-002 WP-536 AC4 imports no GraphQL, Pothos or database package', () => {
+    const banned = /^(@spur\/(graphql|db|api)|@pothos\/|graphql$|drizzle-orm|postgres$|pg$)/;
+    const deps = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies });
+    for (const dep of deps) expect(banned.test(dep), `package.json lists ${dep}`).toBe(false);
+    for (const [file, source] of Object.entries(sources)) {
+      for (const specifier of importsOf(source)) {
+        expect(banned.test(specifier), `${file} imports ${specifier}`).toBe(false);
+      }
+    }
+    expect(Object.keys(sources)).toContain('../src/config/bundle-archive.ts');
   });
 });

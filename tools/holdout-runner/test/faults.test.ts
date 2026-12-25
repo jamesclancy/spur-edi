@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMemoryTrackingStore, MemoryBlobStore, TestClock } from '@spur/adapters-local';
 import { AS2_STUB_MANIFEST, LocalAs2Transport } from '@spur/channels';
-import { buildBundleArchive } from '@spur/graphql';
+import { buildBundleArchive } from '@spur/domain';
 import { startSimulatorService } from '@spur/partner-simulator/src/service.ts';
 import { WebhookInbox } from '@spur/partner-simulator/src/webhook.ts';
 import type { Artifact } from '@spur/ports';

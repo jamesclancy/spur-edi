@@ -2,8 +2,8 @@
 // 14, specs/holdout-format.md "Compare rules"). Synthetic files written from the WP-006 sample
 // grammars, never holdout files.
 import { readFileSync } from 'node:fs';
+import { type BundleContent, buildBundleArchive } from '@spur/domain';
 import { parseGrammar } from '@spur/grammar';
-import { type BundleContent, buildBundleArchive } from '@spur/graphql';
 import { describe, expect, it } from 'vitest';
 import { bundleGrammars, grammarBook } from '../src/compare/grammars.ts';
 import { type CompareOptions, compareFiles } from '../src/compare/index.ts';

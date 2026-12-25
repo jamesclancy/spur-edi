@@ -25,7 +25,6 @@
     "@spur/engine": "workspace:*",
     "@spur/grammar": "workspace:*",
     "@spur/grammar-packs": "workspace:*",
-    "@spur/graphql": "workspace:*",
     "@spur/ports": "workspace:*",
     "@spur/worker": "workspace:*",
     "basic-ftp": "catalog:",

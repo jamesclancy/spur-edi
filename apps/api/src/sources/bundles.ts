@@ -12,14 +12,19 @@ import {
   type TransactionRunner,
   withTenant,
 } from '@spur/db';
-import { isSpurError, newId, SpurError } from '@spur/domain';
+import {
+  BUNDLE_MAX_BYTES,
+  type BundleManifest,
+  buildBundleArchive,
+  isSpurError,
+  newId,
+  readBundleArchive,
+  SpurError,
+} from '@spur/domain';
 import {
   apiError,
   BUNDLE_CONTENT_TYPE,
-  BUNDLE_MAX_BYTES,
-  type BundleManifest,
   type BundlesSource,
-  buildBundleArchive,
   bundleExportedAudit,
   bundleKey,
   bundleTypeOf,
@@ -30,7 +35,6 @@ import {
   forbidden,
   type ImportInvalid,
   type RunRec,
-  readBundleArchive,
 } from '@spur/graphql';
 import type { BlobStore, Clock, ConfigSnapshots, TrackingStore } from '@spur/ports';
 import { compiledRules, tieErrors } from './config-shared.ts';

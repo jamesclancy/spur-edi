@@ -42,9 +42,10 @@ import {
   tenant,
   translationRule,
 } from '@spur/db/schema';
+import { buildBundleArchive, readBundleArchive } from '@spur/domain';
 import { createEngineHandlers } from '@spur/engine';
 import { type GrammarDocument, parseGrammar, type RecordDef } from '@spur/grammar';
-import { buildBundleArchive, configDiff, diffHashOf, readBundleArchive } from '@spur/graphql';
+import { configDiff, diffHashOf } from '@spur/graphql';
 import type { CompiledEnvelopeProfile, CompiledGrammar } from '@spur/ports';
 import { eq, sql } from 'drizzle-orm';
 import { unzipSync } from 'fflate';
