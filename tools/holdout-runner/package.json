@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@spur/adapters-local": "workspace:*",
+    "@spur/api": "workspace:*",
     "@spur/channels": "workspace:*",
     "@spur/config-compiler": "workspace:*",
     "@spur/db": "workspace:*",
@@ -26,14 +27,18 @@
     "@spur/graphql": "workspace:*",
     "@spur/ports": "workspace:*",
     "@spur/worker": "workspace:*",
+    "basic-ftp": "catalog:",
     "decimal.js": "catalog:",
+    "imapflow": "catalog:",
+    "nodemailer": "catalog:",
+    "ssh2-sftp-client": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@spur/api": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
+    "testcontainers": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

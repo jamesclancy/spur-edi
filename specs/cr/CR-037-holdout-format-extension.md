@@ -307,3 +307,6 @@ Decided by the spec owner (Clancy) on 2026-12-24.
   - 6: tenant settings on `--target aws` are deferred to Gate G6;
   - 7: acknowledgement legs are fixed in bundles (WP-522b, Q-338); the manifest gets no `ackLeg` field.
 - Deferred: decision point 1, `auto` on an inbound leg, until a tenant needs it. No frozen-contract change is made, and neither this CR nor its packages add or test `auto` (Q-337).
+
+## Note (2026-12-24)
+Decided by the spec owner (Clancy): a message the runner drops into an imap or pop3 mailbox comes from a fixed runner address, as WP-314e and Q-336 say. This supersedes the line above that says it comes from the scenario token's address.

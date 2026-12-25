@@ -1,0 +1,83 @@
+// The worker child process of one scenario (WP-314k deliverable 3), started by `spawnWorker`
+// (child.ts) with the scenario's environment and its tenant id as the only argument. It runs the
+// `pnpm dev` worker for that tenant (REQ-ARC-005), writes its log lines as JSON on stdout, and
+// answers the runner over IPC: artifact reads and stop.
+import { createDbClient } from '@spur/db';
+import { isSpurError } from '@spur/domain';
+import type { LogSink } from '@spur/engine';
+import { z } from 'zod';
+import type { ToChild } from './child.ts';
+import type { TenantWorker } from './target.ts';
+import { localWorkerStarter } from './worker.ts';
+
+const line =
+  (level: string) =>
+  (event: string, fields?: Record<string, unknown>): void => {
+    process.stdout.write(`${JSON.stringify({ level, event, ...fields })}\n`);
+  };
+const log: LogSink = { info: line('info'), warn: line('warn'), error: line('error') };
+
+/** The error's catalogue code or name only: a message can quote configuration values. */
+const reasonOf = (error: unknown): string =>
+  isSpurError(error) ? error.code : error instanceof Error ? error.name : 'unknown';
+
+const send = (message: Record<string, unknown>) =>
+  new Promise<void>((resolve) => {
+    if (process.send === undefined || !process.connected) return resolve();
+    process.send(message, undefined, {}, () => resolve());
+  });
+
+const message = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('artifacts'), id: z.number() }),
+  z.object({ op: z.literal('stop') }),
+]) satisfies z.ZodType<ToChild>;
+
+// Ctrl-C in a terminal reaches the whole process group: the runner stops this process itself,
+// after the scenario's session has closed.
+process.on('SIGINT', () => {});
+
+const tenantId = process.argv[2] ?? '';
+const db = createDbClient({
+  connectionString: process.env.SPUR_DATABASE_URL ?? '',
+  applicationName: 'spur-holdout-worker',
+});
+let worker: TenantWorker;
+try {
+  worker = await localWorkerStarter({ env: process.env, db: db.db, log })(tenantId);
+} catch (error) {
+  await send({ op: 'failed', reason: reasonOf(error) });
+  await db.close().catch(() => {});
+  process.exit(1);
+}
+
+let stopping: Promise<void> | undefined;
+const stop = () => {
+  stopping ??= (async () => {
+    await worker.stop().catch((error: unknown) => {
+      log.error('holdout.worker_stop_failed', { error: reasonOf(error) });
+    });
+    await db.close().catch(() => {});
+    process.exit(0);
+  })();
+  return stopping;
+};
+
+process.on('message', (raw: unknown) => {
+  const parsed = message.safeParse(raw);
+  if (!parsed.success) return;
+  const m = parsed.data;
+  if (m.op === 'stop') {
+    void stop();
+    return;
+  }
+  worker.artifacts().then(
+    (artifacts) => send({ op: 'artifacts', id: m.id, artifacts }),
+    (error: unknown) => {
+      log.warn('holdout.artifacts_failed', { tenantId, error: reasonOf(error) });
+      return send({ op: 'error', id: m.id, reason: reasonOf(error) });
+    },
+  );
+});
+// The runner went away (killed, or its IPC closed): stop rather than run on alone.
+process.on('disconnect', () => void stop());
+await send({ op: 'ready' });

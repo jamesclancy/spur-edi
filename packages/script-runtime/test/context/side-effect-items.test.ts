@@ -1,7 +1,7 @@
 import { MAX_SIDE_EFFECT_ITEMS } from '@spur/domain';
 import type { ScriptResult } from '@spur/ports';
 import { afterAll, describe, expect, it } from 'vitest';
-import { ARTIFACT, closeSession, contextEnv, runBody, TENANT } from './helpers.ts';
+import { ARTIFACT, closeSession, contextEnv, runBody, runHookBody, TENANT } from './helpers.ts';
 
 // WP-202b: the sandbox counts the side-effect items of a run as ChainEffects.items does (one per
 // state key written, one per counter call, one per counter) and stops at the 101st (Q-271).
@@ -140,7 +140,10 @@ describe('WP-202b side-effect items in the sandbox', () => {
 
   it('REQ-SCR-012 Q-271 hooks make no side effects and are unaffected', async () => {
     const { host } = contextEnv();
-    const result = await runBody(body(`ctx.state.set('n', 'k', 1);`), host(), { kind: 'hook' });
+    const result = await runHookBody(
+      `    (globalThis as any).__spurHost.stateSet('n', 'k', '1');\n    return {};`,
+      host(),
+    );
     expect(result.outcome).toMatchObject({ kind: 'error', code: 'MAPPING_ERROR' });
   });
 });
