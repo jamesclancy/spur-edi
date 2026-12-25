@@ -1,4 +1,11 @@
-import { childId, isSpurError, mergeBatchCap, SpurError } from '@spur/domain';
+import {
+  type CompleteEnvelopeSettings,
+  childId,
+  type HookReference,
+  isSpurError,
+  mergeBatchCap,
+  SpurError,
+} from '@spur/domain';
 import {
   createCodecRegistry,
   type Node,
@@ -9,6 +16,14 @@ import type { ArtifactError, CompiledOutboundLeg, CompiledRoute, NewArtifact } f
 import { TA1_GRAMMAR } from '../acks/x12.ts';
 import { contentTypeOf } from '../content-types.ts';
 import { toArtifactError } from '../handler.ts';
+import {
+  findHookBundle,
+  HookError,
+  HookRunner,
+  hookDetails,
+  hookPartner,
+  isHookError,
+} from '../hooks/index.ts';
 import { errorFields } from '../logging.ts';
 import { issueError } from '../parse/issues.ts';
 import { type EdiEditype, isEdi } from '../parse/plan.ts';
@@ -34,7 +49,7 @@ import {
   TRIAL_NUMBERS,
 } from './numbers.ts';
 import { PasswordCache } from './passwords.ts';
-import { envelopeSettings } from './profile.ts';
+import { envelopeSettings, overriddenSettings, overrideHookProfileId } from './profile.ts';
 import { writeEdifact, writeTa1, writeX12 } from './write.ts';
 
 const codecs = createCodecRegistry();
@@ -68,6 +83,8 @@ interface Envelope {
 class EnvelopeStep implements DocumentStep {
   readonly #context: ProcessContext;
   readonly #passwords: PasswordCache;
+  /** Runs the envelope override hooks of the job in one script session, opened at the first. */
+  #hooks: HookRunner | undefined;
 
   constructor(context: ProcessContext) {
     this.#context = context;
@@ -76,6 +93,12 @@ class EnvelopeStep implements DocumentStep {
 
   run({ inbound: { route } }: ParsedDocument, outbound: OutboundDocument[]): Promise<Settle> {
     return this.send(route, outbound);
+  }
+
+  async close(): Promise<void> {
+    const hooks = this.#hooks;
+    this.#hooks = undefined;
+    await hooks?.close();
   }
 
   async send(route: CompiledRoute, outbound: readonly OutboundDocument[]): Promise<Settle> {
@@ -115,7 +138,7 @@ class EnvelopeStep implements DocumentStep {
     try {
       // A TA1 answers one interchange and is never merged. SPEC-Q-282: point 3.
       const merges = leg.mergePolicy.kind !== 'none' && doc.grammar !== TA1_GRAMMAR;
-      return await (merges ? this.#merge(doc, leg) : this.#file(doc, leg));
+      return await (merges ? this.#merge(route, doc, leg) : this.#file(route, doc, leg));
     } catch (cause) {
       const error = isSpurError(cause)
         ? cause
@@ -123,15 +146,26 @@ class EnvelopeStep implements DocumentStep {
       // As in translate (Q-270): the queue delivers the job again; after that only this one fails.
       if (error.retryable && !stage.lastAttempt) throw error;
       stage.log.warn('envelope.failed', errorFields(cause));
-      return fail(artifact, () => toArtifactError(error));
+      return fail(artifact, () => {
+        const failure = toArtifactError(error);
+        // SPEC-Q-390: `ctx.fail` in an override hook keeps the tenant's code.
+        if (isHookError(error) && error.tenantCode !== undefined) {
+          failure.tenantCode = error.tenantCode;
+        }
+        return failure;
+      });
     }
   }
 
-  async #file(doc: OutboundDocument, leg: CompiledOutboundLeg): Promise<Settle> {
+  async #file(
+    route: CompiledRoute,
+    doc: OutboundDocument,
+    leg: CompiledOutboundLeg,
+  ): Promise<Settle> {
     const { stage, file: source, single, retryRunId, issues } = this.#context;
     const { tenantId } = stage.job;
     const { artifact } = doc;
-    const envelope = await this.#envelope(doc, leg);
+    const envelope = await this.#envelope(route, doc, leg);
     // Written once without numbers of its own, so that a rejected document uses none up.
     let written = envelope.write(TRIAL_NUMBERS);
     const rejected = issueError(written.issues);
@@ -202,7 +236,11 @@ class EnvelopeStep implements DocumentStep {
   }
 
   /** Serializes the document for its merge batch; the flush job numbers and wraps it. */
-  async #merge(doc: OutboundDocument, leg: CompiledOutboundLeg): Promise<Settle> {
+  async #merge(
+    route: CompiledRoute,
+    doc: OutboundDocument,
+    leg: CompiledOutboundLeg,
+  ): Promise<Settle> {
     const { cdx, issues } = this.#context;
     const { artifact } = doc;
     const { editype } = doc.grammar.grammar;
@@ -214,7 +252,7 @@ class EnvelopeStep implements DocumentStep {
         details: { editype, legId: leg.id },
       });
     }
-    const envelope = await this.#envelope(doc, leg);
+    const envelope = await this.#envelope(route, doc, leg);
     // The same check as for a file of its own, so that a rejected document never joins a batch.
     const written = envelope.write(TRIAL_NUMBERS);
     const rejected = issueError(written.issues);
@@ -254,7 +292,11 @@ class EnvelopeStep implements DocumentStep {
     return (ref) => ({ merges: [{ ...merge, ref: ref(record) }], finished: [artifact.id] });
   }
 
-  async #envelope(doc: OutboundDocument, leg: CompiledOutboundLeg): Promise<Envelope> {
+  async #envelope(
+    route: CompiledRoute,
+    doc: OutboundDocument,
+    leg: CompiledOutboundLeg,
+  ): Promise<Envelope> {
     const { stage, file } = this.#context;
     const { toPartnerId, test = false } = doc.artifact;
     const { editype } = doc.grammar.grammar;
@@ -265,10 +307,23 @@ class EnvelopeStep implements DocumentStep {
       // SPEC-Q-274: point 5. Profiles and control numbers are kept per receiving partner.
       throw new SpurError('PARTNER_UNKNOWN', 'An EDI document needs a receiving partner');
     }
-    const settings = envelopeSettings(stage.config, leg, editype, toPartnerId);
-    const numbered = { standard: editype, partnerId: toPartnerId, limits: controlLimits(settings) };
+    let settings = envelopeSettings(stage.config, leg, editype, toPartnerId);
     // SPEC-Q-274: point 6. The time the inbound file arrived, so a re-run gives the same bytes.
     const at = new Date(file.createdAt);
+    // SPEC-Q-388: a TA1 has its own writer and never runs the hook.
+    if (settings.overrideHook !== undefined && doc.grammar !== TA1_GRAMMAR) {
+      if (leg.mergePolicy.kind !== 'none') {
+        // SPEC-Q-388: point 1. The envelope is never written without the configured overrides.
+        throw new SpurError('CONFIG_INVALID', 'envelope override hooks need merge policy none', {
+          details: {
+            legId: leg.id,
+            profileId: overrideHookProfileId(stage.config, leg, editype, toPartnerId) ?? null,
+          },
+        });
+      }
+      settings = await this.#override(route, doc, settings, settings.overrideHook, at);
+    }
+    const numbered = { standard: editype, partnerId: toPartnerId, limits: controlLimits(settings) };
     if (settings.editype === 'x12') {
       if (doc.grammar === TA1_GRAMMAR) {
         const levels = ['isa'] as const;
@@ -291,6 +346,52 @@ class EnvelopeStep implements DocumentStep {
       write: ({ unb, unh }) =>
         writeEdifact([{ ...doc, reference: unh }], marked, unb, { at, passwords }),
     };
+  }
+
+  /**
+   * Runs the profile's override hook on the document and writes its values into the settings
+   * (CR-030 decision 2, REQ-SCR-012). It runs before any number is allocated, so a failing hook
+   * uses none up (CR-030 decision 3, REQ-ENV-003). The clock is the envelope time and the seed the
+   * document's id, so a re-run gets the same values (REQ-SCR-009).
+   */
+  async #override(
+    route: CompiledRoute,
+    doc: OutboundDocument,
+    settings: CompleteEnvelopeSettings,
+    ref: HookReference,
+    at: Date,
+  ): Promise<CompleteEnvelopeSettings> {
+    const { stage } = this.#context;
+    const { config, adapters, log, job } = stage;
+    const { id, fromPartnerId, toPartnerId, test = false } = doc.artifact;
+    const { grammar } = doc.grammar;
+    this.#hooks ??= new HookRunner({ tenantId: job.tenantId, config, adapters, log });
+    const kind = 'envelopeOverride';
+    const values = await this.#hooks.run({
+      ref,
+      kind,
+      // As a mapping sees its input: the message type of the grammar (section 8 stage 2).
+      document: { editype: grammar.editype, messageType: grammar.messageType, tree: doc.tree },
+      context: {
+        route: { code: route.code },
+        partners: {
+          from: hookPartner(config, fromPartnerId),
+          to: hookPartner(config, toPartnerId),
+        },
+        envelope: { test },
+      },
+      clock: { now: () => new Date(at) },
+      artifactId: id,
+      randomSeed: id,
+    });
+    return overriddenSettings(settings, values, (address, message, details = {}) => {
+      const bundle = findHookBundle(config, ref, kind);
+      return new HookError('MAPPING_ERROR', message, {
+        ...hookDetails(bundle, kind),
+        address,
+        ...details,
+      });
+    });
   }
 }
 
