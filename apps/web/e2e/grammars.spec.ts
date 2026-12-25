@@ -14,7 +14,7 @@ import {
   packGrammar,
   publishedGrammar,
 } from '../test/fixtures/grammars.ts';
-import { signIn } from './helpers.ts';
+import { signIn, watchCspViolations } from './helpers.ts';
 
 interface Seen {
   operations: { operationName: string; variables: Record<string, unknown> }[];
@@ -157,6 +157,30 @@ test('REQ-GRM-001 invalid YAML shows a marker with the schema path; fixing it cl
   await page.keyboard.type('exa');
   await page.keyboard.press('Control+Space');
   await expect(page.locator('.suggest-widget').getByText('example')).toBeVisible();
+});
+
+test('Q-481 REQ-GRM-001 the grammar editor validates as the user types under a CSP without eval, with no violation', async ({
+  page,
+}) => {
+  const violations = await watchCspViolations(page);
+  await mockGrammarApi(page);
+  const res = await page.goto(editorPath(OVERLAY_ID));
+  expect(res?.headers()['content-security-policy']).not.toContain("'unsafe-eval'");
+  await page.locator('.monaco-editor').first().waitFor();
+  await expect(page.getByText('No schema problems.')).toBeVisible();
+  await page.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press('Control+End');
+  // The precompiled validator (packages/grammar) reports the unknown key as it is typed.
+  await page.keyboard.type('colour: blue');
+  await expect(
+    page.getByText(/line \d+ \/colour: must NOT have additional properties/),
+  ).toBeVisible();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.press('Delete');
+  await expect(page.getByText('No schema problems.')).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(violations).toEqual([]);
 });
 
 test('REQ-API-004 save sends the parsed body, and a UserError body path becomes a marker on its node', async ({

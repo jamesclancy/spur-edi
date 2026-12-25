@@ -11,7 +11,7 @@ import {
   MOCK_TEST_FILES,
 } from '../../../packages/graphql/src/mocks/mapping-tests.ts';
 import { jsonOrderGrammar, packGrammar, SECTION_10_MAPPING } from '../test/fixtures/grammars.ts';
-import { signIn } from './helpers.ts';
+import { signIn, watchCspViolations } from './helpers.ts';
 
 /** MOCK_TEST_IDS.mapping in packages/graphql/src/mocks/mapping-tests.ts. */
 const MAPPING_ID = 'f1000000-0000-4000-8000-000000000002';
@@ -122,6 +122,24 @@ async function blockingAxe(page: Page, label: string) {
 
 test.beforeEach(async ({ page }) => {
   await signIn(page);
+});
+
+test('Q-481 REQ-GRM-001 the mapping studio loads and checks types under a CSP without eval, with no violation', async ({
+  page,
+}) => {
+  test.slow();
+  const violations = await watchCspViolations(page);
+  await mockStudio(page, {
+    source: SECTION_10_MAPPING.replace("inn.all('SG25/LIN')", "inn.all('SG25/LINX')"),
+  });
+  const res = await page.goto(studioPath);
+  expect(res?.headers()['content-security-policy']).not.toContain("'unsafe-eval'");
+  await page.locator('.monaco-editor').first().waitFor();
+  // The grammar types are generated and checked in the browser: the wrong path is reported.
+  const problems = page.getByTestId('mapping-problems');
+  await expect(problems).toContainText('"SG25/LINX"', { timeout: 30_000 });
+  await page.waitForLoadState('networkidle');
+  expect(violations).toEqual([]);
 });
 
 test('REQ-GRM-013 a wrong path or field is a type error', async ({ page }) => {

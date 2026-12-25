@@ -97,14 +97,33 @@ describe('R-06 console security headers', () => {
     expect(nonce).toMatch(/^'nonce-[A-Za-z0-9+/]{22,}={0,2}'$/);
     expect(scripts).toContain("'self'");
     expect(scripts).not.toContain("'unsafe-inline'");
-    // SPEC-Q-481: Ajv in @spur/grammar compiles the grammar schema in the browser.
-    expect(scripts).toContain("'unsafe-eval'");
     expect(second.headers.get('content-security-policy')).not.toContain(nonce);
     // Next.js reads the request's CSP header to put the nonce on its own scripts.
     expect(first.headers.get('x-middleware-request-content-security-policy')).toBe(
       first.headers.get('content-security-policy'),
     );
     expect(first.headers.get('x-middleware-request-x-nonce')).toBe(nonce?.slice(7, -1));
+  });
+
+  it('Q-481 REQ-WEB-002 the console CSP allows no eval and no inline script on any response', async () => {
+    for (const appUrl of ['http://localhost:3000', 'https://console.example']) {
+      const { proxy, request } = await loadProxy(appUrl);
+      for (const res of [
+        await proxy(await request('/t/acme/', signedIn)),
+        await proxy(await request('/t/acme/config/grammars/g1', signedIn)),
+        await proxy(await request('/t/acme/config/mappings/m1', signedIn)),
+        await proxy(await request('/t/acme/runs')),
+        await proxy(await request('/auth/login')),
+        await proxy(await request('/api/graphql', signedIn)),
+      ]) {
+        const csp = res.headers.get('content-security-policy') ?? '';
+        const scripts = directives(csp).get('script-src');
+        expect(scripts, appUrl).toContain("'self'");
+        expect(csp, appUrl).not.toContain("'unsafe-eval'");
+        expect(csp, appUrl).not.toContain("'wasm-unsafe-eval'");
+        expect(scripts, appUrl).not.toContain("'unsafe-inline'");
+      }
+    }
   });
 
   it('R-06 a signed-out page visit still redirects, with the headers', async () => {
