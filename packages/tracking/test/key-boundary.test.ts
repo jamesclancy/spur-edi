@@ -8,7 +8,9 @@ import { findKeyLiterals } from './key-literals.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const SOURCE_DIRS = ['src', 'contract', 'schema'];
-const SKIP = new Set(['node_modules', 'dist', 'coverage', '.turbo', 'test', 'fixtures']);
+// cdk.out holds synthesized templates and, from WP-602, bundled function code that includes
+// packages/tracking itself (WP-601).
+const SKIP = new Set(['node_modules', 'dist', 'coverage', '.turbo', 'test', 'fixtures', 'cdk.out']);
 
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
