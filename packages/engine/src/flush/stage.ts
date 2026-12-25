@@ -1,5 +1,6 @@
 import { SpurError } from '@spur/domain';
 import type { Node, WriteResult } from '@spur/edi-core';
+import type { EffectiveGrammar } from '@spur/grammar';
 import type {
   CompiledConfig,
   CompiledOutboundLeg,
@@ -9,6 +10,7 @@ import type {
   TrackingStore,
 } from '@spur/ports';
 import { z } from 'zod';
+import { CONTRL_VERSION } from '../acks/generate.ts';
 import { readCdxRecord } from '../cdx/index.ts';
 import { contentTypeOf } from '../content-types.ts';
 import { batchRefOf, isConflict, MAX_JOB_DELAY_SECONDS, mergedOutput } from '../envelope/merge.ts';
@@ -25,7 +27,7 @@ import { envelopeSettings } from '../envelope/profile.ts';
 import { type Content, functionalId, writeEdifact, writeX12Groups } from '../envelope/write.ts';
 import { GrammarLookup } from '../parse/config.ts';
 import { issueError } from '../parse/issues.ts';
-import { isEdi } from '../parse/plan.ts';
+import { type EdiEditype, isEdi } from '../parse/plan.ts';
 import type { StageContext, StageDefinition, StageOutcome, StageRequeue } from '../types.ts';
 
 /** Code of the event on a batch's file that says how many documents it merged. */
@@ -39,7 +41,13 @@ const NO_BATCH_ATTEMPTS = 10;
 const READ_BATCH = 16;
 
 const recordSchema = z.union([
-  z.object({ tree: z.custom<Node>((v) => typeof v === 'object' && v !== null) }),
+  z.object({
+    tree: z.custom<Node>((v) => typeof v === 'object' && v !== null),
+    // Absent in a record written before the envelope step named the grammar.
+    grammar: z
+      .object({ messageType: z.string().min(1), version: z.number().int().positive() })
+      .optional(),
+  }),
   z.object({ base64: z.base64() }),
 ]);
 
@@ -254,6 +262,11 @@ function legOf(config: CompiledConfig, legId: string): CompiledOutboundLeg {
 }
 
 type MergedRecord = z.infer<typeof recordSchema>;
+/** The name and version of a member's grammar, as its record gives them. */
+export interface MemberGrammar {
+  readonly messageType: string;
+  readonly version: number;
+}
 
 async function readRecords(
   { adapters }: StageContext,
@@ -307,10 +320,10 @@ async function writeMerged(
   if (toPartnerId === undefined) {
     throw new SpurError('PARTNER_UNKNOWN', 'An EDI document needs a receiving partner');
   }
-  const grammar = new GrammarLookup(config).get(editype, messageType);
+  const grammars = new GrammarLookup(config);
   const contents: Content[] = records.map((r) => {
     if (!('tree' in r)) throw new SpurError('INTERNAL', 'Damaged EDI member');
-    return { tree: r.tree, grammar };
+    return { tree: r.tree, grammar: memberGrammar(grammars, editype, messageType, r.grammar) };
   });
   const settings = envelopeSettings(config, leg, editype, toPartnerId);
   const at = new Date(artifact.createdAt);
@@ -356,6 +369,42 @@ async function writeMerged(
   const marked = { ...settings, testIndicator: settings.testIndicator || test };
   return { ...writeEdifact(documents, marked, unb, { at, passwords }), controlRef: unb };
 }
+
+/**
+ * The grammar a member is written with: the one the envelope step wrote and checked it with, by the
+ * name and version its record gives (SPEC-Q-540). The message type of the documents does not name
+ * their grammar: a 997, 999 or CONTRL has the grammar of its transaction set or version, found by
+ * `GrammarLookup.forEnvelope` (WP-308), and a tenant may publish a newer version while a batch
+ * waits. When the snapshot no longer holds that version, the newest grammar of that name is used.
+ * A record without a grammar, from before this change, gets the grammar its message type names, or
+ * for an acknowledgement the one the acknowledgement step would find.
+ */
+export function memberGrammar(
+  grammars: GrammarLookup,
+  editype: EdiEditype,
+  messageType: string,
+  named: MemberGrammar | undefined,
+): EffectiveGrammar {
+  // SPEC-Q-540
+  if (named !== undefined) {
+    return (
+      grammars.at(editype, named.messageType, named.version) ??
+      grammars.get(editype, named.messageType)
+    );
+  }
+  const own = grammars.find(editype, messageType);
+  if (own !== undefined) return own;
+  if (editype === 'x12' && ACK_TYPES.has(messageType)) {
+    return grammars.forEnvelope('x12', { type: messageType, version: undefined });
+  }
+  if (editype === 'edifact' && messageType === 'CONTRL') {
+    return grammars.forEnvelope('edifact', { type: messageType, version: CONTRL_VERSION });
+  }
+  return grammars.get(editype, messageType);
+}
+
+/** X12 acknowledgements whose grammar is found by transaction set. */
+const ACK_TYPES: ReadonlySet<string> = new Set(['997', '999']);
 
 /**
  * Control numbers of the merged file (REQ-ENV-003): the file owns the allocations, and the call
