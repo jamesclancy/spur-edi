@@ -157,13 +157,18 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
         if (!read.ok) return { missing: read.missing };
         const id = newId(clock);
         const createdAt = clock.now();
-        const { bytes, manifest } = buildBundleArchive(read.entities, {
-          bundleId: id,
-          sourceTenant: read.tenantSlug,
-          sourceEnv: deps.sourceEnv,
-          exportedAt: createdAt.toISOString(),
-          scope: scope.all ? 'all' : 'selected',
-        });
+        const { bytes, manifest } = buildBundleArchive(
+          read.entities,
+          {
+            bundleId: id,
+            sourceTenant: read.tenantSlug,
+            sourceEnv: deps.sourceEnv,
+            exportedAt: createdAt.toISOString(),
+            scope: scope.all ? 'all' : 'selected',
+          },
+          // WP-522c, Q-380 point 2: the manifest says which partners lost a dangling leg.
+          { danglingAckLegs: read.danglingAckLegs },
+        );
         const version = await bundles.nextVersion(tx, tenant());
         const blobKey = bundleKey(tenant(), id);
         // REQ-BLOB-001: one new object per bundle; the row commits only after it is stored.

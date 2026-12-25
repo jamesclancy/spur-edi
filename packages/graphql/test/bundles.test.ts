@@ -412,3 +412,125 @@ describe('WP-522 REQ-SEC-003 upload limits and integrity', () => {
     });
   });
 });
+
+describe('WP-522c Q-380 acknowledgement legs the bundle drops, and manifest warnings', () => {
+  const leg = (route: string, seq: number) => ({
+    acknowledgement: { kind: 'x12-997', when: 'always', outboundLeg: { route, seq } },
+  });
+  const noLeg = { acknowledgement: { kind: 'x12-997', when: 'always' } };
+  const routeR = (...seqs: number[]) => ({
+    code: 'R',
+    name: 'R',
+    outbound: seqs.map((seq) => ({ seq, channel: `OUT-${seq}` })),
+  });
+  const target = () => {
+    const t = empty();
+    t.partners = [
+      { code: 'P', name: 'P', active: true, attributes: leg('R', 3) },
+      { code: 'STAYS', name: 'Stays', active: true, attributes: leg('R', 2) },
+      { code: 'ELSEWHERE', name: 'Elsewhere', active: true, attributes: leg('S', 3) },
+    ];
+    t.routes = [routeR(1, 2, 3), { code: 'S', name: 'S', outbound: [{ seq: 3 }] }];
+    return t;
+  };
+  const bundleOfR = (...seqs: number[]) => {
+    const b = empty();
+    b.routes = [routeR(...seqs)];
+    return b;
+  };
+
+  it('Q-380 AC1 a lost acknowledgement leg is cleared and listed as an update', () => {
+    const changes = configDiff(bundleOfR(1, 2), target(), 'selected');
+    expect(changes).toEqual([
+      {
+        entityType: 'partner',
+        code: 'P',
+        action: 'update',
+        before: { code: 'P', name: 'P', active: true, attributes: leg('R', 3) },
+        after: { code: 'P', name: 'P', active: true, attributes: noLeg },
+      },
+      {
+        entityType: 'route',
+        code: 'R',
+        action: 'update',
+        before: routeR(1, 2, 3),
+        after: routeR(1, 2),
+      },
+    ]);
+  });
+
+  it('Q-380 AC4 a partner whose seq is still on the new route gets no update', () => {
+    const changes = configDiff(bundleOfR(1, 2, 3, 4), target(), 'selected');
+    expect(changes.map((c) => `${c.action} ${c.entityType} ${c.code}`)).toEqual(['update route R']);
+  });
+
+  it('Q-380 AC5 a partner the bundle lists is compared as today, never cleared', () => {
+    const bundle = bundleOfR(1, 2);
+    bundle.partners = [{ code: 'P', name: 'P renamed', active: true, attributes: leg('R', 3) }];
+    const changes = configDiff(bundle, target(), 'selected');
+    expect(changes.find((c) => c.code === 'P')).toEqual({
+      entityType: 'partner',
+      code: 'P',
+      action: 'update',
+      before: { code: 'P', name: 'P', active: true, attributes: leg('R', 3) },
+      after: { code: 'P', name: 'P renamed', active: true, attributes: leg('R', 3) },
+    });
+    expect(changes.filter((c) => c.entityType === 'partner')).toHaveLength(1);
+  });
+
+  it('Q-380 SPEC-Q-430 an all bundle deletes an active partner rather than updating it', () => {
+    const changes = configDiff(bundleOfR(1, 2), target(), 'all');
+    expect(changes.filter((c) => c.code === 'P').map((c) => c.action)).toEqual(['delete']);
+    const inactive = target();
+    inactive.partners = inactive.partners.map((p) => ({ ...p, active: false }));
+    expect(
+      configDiff(bundleOfR(1, 2), inactive, 'all')
+        .filter((c) => c.code === 'P')
+        .map((c) => c.action),
+    ).toEqual(['update']);
+  });
+
+  it('Q-380 AC3 the diff hash covers the cleared partner', () => {
+    const without = target();
+    without.partners = without.partners.filter((p) => p.code !== 'P');
+    const routeOnly = configDiff(bundleOfR(1, 2), without, 'selected');
+    const withP = configDiff(bundleOfR(1, 2), target(), 'selected');
+    expect(diffHashOf(withP)).not.toBe(diffHashOf(routeOnly));
+  });
+
+  it('Q-380 AC6 dangling legs are written sorted into the manifest, and only when there are some', () => {
+    const { bytes, manifest } = buildBundleArchive(content(), meta(BUNDLE_A, FIXED), {
+      danglingAckLegs: ['Q', 'BIGBOX', 'Q'],
+    });
+    expect(manifest.warnings).toEqual({ danglingAckLegs: ['BIGBOX', 'Q'] });
+    const written = JSON.parse(
+      Buffer.from(unzipSync(bytes)['manifest.json'] as Uint8Array).toString(),
+    );
+    expect(written.warnings).toEqual({ danglingAckLegs: ['BIGBOX', 'Q'] });
+    for (const warnings of [undefined, {}, { danglingAckLegs: [] }]) {
+      const built = buildBundleArchive(content(), meta(BUNDLE_A, FIXED), warnings);
+      expect('warnings' in built.manifest).toBe(false);
+      expect(text(unzipSync(built.bytes)['manifest.json'])).not.toContain('warnings');
+      expect(
+        Buffer.from(built.bytes).equals(
+          Buffer.from(buildBundleArchive(content(), meta(BUNDLE_A, FIXED)).bytes),
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it('Q-380 AC7 a manifest with or without warnings reads back, format version 1', () => {
+    const old = readBundleArchive(buildBundleArchive(content(), meta(BUNDLE_A, FIXED)).bytes);
+    expect(old.ok && old.manifest.warnings).toBeUndefined();
+    expect(old.ok && old.manifest.formatVersion).toBe(1);
+    const warned = readBundleArchive(
+      buildBundleArchive(content(), meta(BUNDLE_A, FIXED), { danglingAckLegs: ['Q'] }).bytes,
+    );
+    expect(warned.ok && warned.manifest).toMatchObject({
+      formatVersion: 1,
+      warnings: { danglingAckLegs: ['Q'] },
+    });
+  });
+});
+
+const text = (bytes: Uint8Array | undefined) => Buffer.from(bytes ?? []).toString('utf8');
