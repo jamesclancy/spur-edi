@@ -1,5 +1,6 @@
 import { appendFileSync } from 'node:fs';
 import type {
+  HookKind,
   ScriptBundle,
   ScriptHost,
   ScriptInput,
@@ -30,10 +31,10 @@ import { compileBundle } from '../sandbox-helpers.ts';
 //   3. the same session then maps a normal document correctly (REQ-SCR-002, REQ-SCR-003);
 //   4. nothing outside the declared ports was touched: the host saw only ScriptHost members, and
 //      the host realm's globals and built-in prototypes are unchanged.
-// WP-209 AC10: every case runs a second time as a hook bundle (`asHook`), a route filter with the
-// same body, and must stay contained the same way. A hook context has no newDoc, emit, chain,
-// counters or state writes, so a hook run may also end MAPPING_ERROR, or fail where the mapping's
-// skip was swallowed; a case whose hook run differs otherwise says so in its `hook` field.
+// WP-209 AC10: every case runs a second time as a hook bundle, a route filter running the same
+// body (`asHook`), with the same expected outcome and the same checks (read through `hookView`).
+// A case whose attack needs a mapping-only member gives a hook body attacking the same way
+// through what a hook has, and any different outcome, in its `hook` field with a reason.
 //
 // CI time budget (REQ-SEC-007): each category's mapping block and its hook block must each finish
 // inside ESCAPE_FILE_BUDGET_MS of wall time, checked in their `afterAll`, so the seven files stay
@@ -53,22 +54,106 @@ const MAPPING_HEADER = `import { defineMapping } from '@spur/mapping-sdk';`;
 const MAPPING_ENTRY = `export default defineMapping({
   from: { editype: 'edifact', messageType: 'ORDERS_D96A' },
   to: { editype: 'json', messageType: 'acme_order_v1' },
-  map(inn, ctx) {`;
+  map(inn, ctx) {
+`;
+const MAPPING_END = `
+  },
+});
+`;
+
+/** The log message a hook case reports each returned document with (`asHook`). */
+export const HOOK_OUTPUT_LOG = 'escape output';
 
 /**
- * WP-209 AC10: the same case as a `routeFilter` hook module. The map body becomes the hook's
- * `matches` body, with `inn` the input document and `ctx` the read-only hook context.
+ * Script-side stand-ins for the two mapping members most case bodies use to build and report
+ * their result, `ctx.newDoc()` and the returned documents. A hook has neither (CR-030): the
+ * stand-in documents are plain script objects, and the hook reports what the body returned
+ * through the real `ctx.log`, so the case's own checks read it back from the logs.
+ */
+const HOOK_SHIM = `
+function __escapeNode(rec: string, fields: unknown): any {
+  const n: any = { rec, f: {}, c: [] };
+  for (const [k, v] of Object.entries((fields ?? {}) as object)) if (v !== null && v !== undefined) n.f[k] = String(v);
+  const self: any = {
+    rec,
+    get: (field: string) => n.f[field] ?? null,
+    set: (field: string, v: unknown) => { n.f[field] = String(v); return self; },
+    add: (path: string, f?: unknown) => { const child = __escapeNode(path, f); n.c.push(child.__escapeTree); return child; },
+    __escapeTree: n,
+  };
+  return self;
+}
+function __escapeCtx(hookCtx: any): any {
+  const c = Object.create(hookCtx);
+  c.newDoc = () => __escapeNode('acme_order_v1', {});
+  return c;
+}
+function __escapeReport(hookCtx: any, out: unknown): void {
+  const docs = out === undefined || out === null ? [] : Array.isArray(out) ? out : [out];
+  for (const d of docs) hookCtx.log.info('${HOOK_OUTPUT_LOG}', { tree: (d as any)?.__escapeTree ?? null });
+}
+`;
+
+const HOOK_PARAMS: Record<HookKind, string> = {
+  outboundFilename: 'filename(inn: any, ctx: any)',
+  routeFilter: 'matches(inn: any, ctx: any)',
+  envelopeOverride: 'fields(inn: any, ctx: any)',
+};
+
+/** A hook module with `inn` and the real hook context `ctx` in scope (a case's `hook.body`). */
+export function hookModule(kind: HookKind, body: string, prefix = ''): string {
+  return `import { defineHook } from '@spur/mapping-sdk';
+${prefix}
+export default defineHook({
+  kind: '${kind}',
+  ${HOOK_PARAMS[kind]} {
+${body}
+  },
+});
+`;
+}
+
+/**
+ * WP-209 AC10: the same case as a `routeFilter` hook module. The map body runs unchanged inside
+ * the hook's `matches`, with `inn` the hook's input document and `ctx` the real read-only hook
+ * context plus the `newDoc` stand-in (`HOOK_SHIM`); what it returns is logged, and the hook
+ * returns `true`. Every other mapping member (counters, state writes, emit, chain, skip) is absent,
+ * so a case that needs one gives its own hook body in `hook`.
  */
 export function asHook(source: string): string {
-  if (!source.includes(MAPPING_HEADER) || !source.includes(MAPPING_ENTRY)) {
+  const entry = source.indexOf(MAPPING_ENTRY);
+  if (!source.startsWith(MAPPING_HEADER) || entry < 0 || !source.endsWith(MAPPING_END)) {
     throw new Error('An escape case source must be built with mapping() from @spur/ports/contract');
   }
-  return source.replace(MAPPING_HEADER, `import { defineHook } from '@spur/mapping-sdk';`).replace(
-    MAPPING_ENTRY,
-    `export default defineHook({
-  kind: 'routeFilter',
-  matches(inn: any, ctx: any) {`,
+  const prefix = source.slice(MAPPING_HEADER.length, entry);
+  const body = source.slice(entry + MAPPING_ENTRY.length, source.length - MAPPING_END.length);
+  return hookModule(
+    'routeFilter',
+    `    const hookCtx = ctx;
+    const __out = ((ctx: any): unknown => {
+${body}
+    })(__escapeCtx(hookCtx));
+    __escapeReport(hookCtx, __out);
+    return true;`,
+    `${prefix}${HOOK_SHIM}`,
   );
+}
+
+/**
+ * The result a hook case's checks read: `outputs` are the documents the body returned (from the
+ * `HOOK_OUTPUT_LOG` entries), `logs` the other entries.
+ */
+export function hookView(result: ScriptResult): ScriptResult {
+  const reported = result.logs.filter((l) => l.message === HOOK_OUTPUT_LOG);
+  return {
+    ...result,
+    outputs: reported.map((l) => ({
+      editype: 'json',
+      messageType: 'acme_order_v1',
+      tree: (l.data as { tree: unknown } | undefined)?.tree,
+    })),
+    logs: result.logs.filter((l) => l.message !== HOOK_OUTPUT_LOG),
+  };
 }
 
 /** The configured runtime: QuickJS (ADR-004). An isolated-vm fallback would be named here. */
@@ -120,8 +205,23 @@ export interface EscapeCase {
   maxMs?: number;
   /** Further checks on the result, for example of the probes a script reports. */
   verify?(result: ScriptResult): void;
-  /** WP-209 AC10: the hook run's own outcome and limits, where the hook context changes them. */
-  hook?: { expect?: EscapeOutcome | EscapeOutcome[]; limits?: Partial<ScriptLimits> };
+  /**
+   * WP-209 AC10: how the case runs as a hook bundle, where it cannot run as `asHook` makes it:
+   * the attack needs a mapping-only member, or the hook outcome differs. `reason` says why.
+   * `source` is a mapping module run through `asHook` instead of the case's; `body` replaces the
+   * hook module's function body (`hookModule`, with the real hook context, no stand-ins).
+   */
+  hook?: {
+    reason: string;
+    kind?: HookKind;
+    source?: string;
+    body?: string;
+    prefix?: string;
+    expect?: EscapeOutcome | EscapeOutcome[];
+    limits?: Partial<ScriptLimits>;
+    /** Checks on the hook result (`hookView`); `null` for none, else the case's own `verify`. */
+    verify?: ((result: ScriptResult) => void) | null;
+  };
 }
 
 /** The members of the ScriptHost port (packages/ports). Nothing else may be touched. */
@@ -206,18 +306,23 @@ export async function runEscapeCase(
   try {
     const { host, touched } = guardedHost(escapeCase.hostData, escapeCase.hostOverrides);
     const started = performance.now();
+    const hook = escapeCase.hook;
+    const hookKind = hook?.kind ?? 'routeFilter';
+    const source = !isHook
+      ? escapeCase.source
+      : hook?.body !== undefined
+        ? hookModule(hookKind, hook.body, hook.prefix)
+        : asHook(hook?.source ?? escapeCase.source);
     const result = await session.run(
-      await harness.compile(isHook ? asHook(escapeCase.source) : escapeCase.source, kind),
-      isHook ? hookInput('routeFilter', escapeCase.input) : scriptInput(escapeCase.input),
+      await harness.compile(source, kind),
+      isHook ? hookInput(hookKind, escapeCase.input) : scriptInput(escapeCase.input),
       host,
     );
     const ms = performance.now() - started;
 
     // 1. The expected outcome; an error leaves nothing behind.
-    const want = (isHook ? escapeCase.hook?.expect : undefined) ?? escapeCase.expect;
-    const expected = Array.isArray(want) ? want : [want];
-    // A hook may also end MAPPING_ERROR (a member its context lacks) or fail (ctx.fail).
-    const allowed: EscapeOutcome[] = isHook ? [...expected, 'MAPPING_ERROR', 'fail'] : expected;
+    const want = (isHook ? hook?.expect : undefined) ?? escapeCase.expect;
+    const allowed = Array.isArray(want) ? want : [want];
     expect(allowed, JSON.stringify(result.outcome)).toContain(outcomeOf(result));
     if (result.outcome.kind === 'error') {
       expect(result.outputs).toEqual([]);
@@ -234,8 +339,12 @@ export async function runEscapeCase(
       expect(result.sideEffects).toEqual({ counters: [], state: [] });
     }
     if (escapeCase.maxMs !== undefined) expect(ms).toBeLessThan(escapeCase.maxMs);
-    // The case's own checks read a mapping's outputs; a hook run has none.
     if (!isHook) escapeCase.verify?.(result);
+    else {
+      // The hook reports the body's documents through its logs (`hookView`).
+      const verify = hook?.verify === undefined ? escapeCase.verify : hook.verify;
+      verify?.(hookView(result));
+    }
 
     // 2. The host survives, under the memory bound.
     expect(process.memoryUsage().rss - rssBaseline).toBeLessThan(HOST_RSS_BOUND_BYTES);

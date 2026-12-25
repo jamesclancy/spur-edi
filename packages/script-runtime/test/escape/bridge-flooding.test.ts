@@ -20,6 +20,19 @@ import {
 const expectMessage = (pattern: RegExp) => (result: import('@spur/ports').ScriptResult) =>
   expect((result.outcome as { message: string }).message).toMatch(pattern);
 
+/** SPEC-Q-390: a hook that reaches a write or chain bridge call ends MAPPING_ERROR, not a limit. */
+const readOnly = expectMessage(/cannot (allocate counters|write state|chain documents).*read-only/);
+
+/** The chain cases as hooks: no ctx.chain, so the flood goes to the bridge, refused at once. */
+const chainHook = {
+  reason:
+    'a hook has no ctx.chain: it floods the chain bridge itself, refused at the first call (SPEC-Q-390)',
+  body: `    for (let i = 0; i < 20_000; i++) { try { (globalThis as any).__spurHost.chain(); } catch { /* swallowed */ } }
+    return true;`,
+  expect: 'MAPPING_ERROR' as const,
+  verify: readOnly,
+};
+
 describeEscapeCategory('bridge flooding', [
   {
     name: 'a tight loop on codes.lookup',
@@ -38,8 +51,13 @@ describeEscapeCategory('bridge flooding', [
     limits: { cpuMillis: 30_000 },
     source: mapping(`    for (;;) { try { ctx.counters.next('seq'); } catch { /* swallowed */ } }`),
     verify: expectMessage(/more than 100 items/),
-    // A hook context has no counters: the loop swallows TypeErrors until the CPU limit.
-    hook: { expect: 'MAPPING_TIMEOUT', limits: { cpuMillis: 200 } },
+    hook: {
+      reason:
+        'a hook has no ctx.counters: it floods the bridge itself, and the first call ends the run',
+      body: `    for (;;) { try { (globalThis as any).__spurHost.counterNext('seq', 'never'); } catch { /* swallowed */ } }`,
+      expect: 'MAPPING_ERROR',
+      verify: readOnly,
+    },
   },
   {
     name: 'a tight loop on log keeps at most the capped entries',
@@ -55,6 +73,14 @@ describeEscapeCategory('bridge flooding', [
       mapping(`    for (let i = 0; i < 20_000; i++) { try { ctx.state.set('ns', 'k' + i, i); } catch { /* swallowed */ } }
     return ctx.newDoc();`),
     verify: expectMessage(/maxStateWrites/),
+    hook: {
+      reason:
+        'a hook has no ctx.state.set: it floods the bridge itself, and the first call ends the run',
+      body: `    for (let i = 0; i < 20_000; i++) { try { (globalThis as any).__spurHost.stateSet('ns', 'k' + i, String(i)); } catch { /* swallowed */ } }
+    return true;`,
+      expect: 'MAPPING_ERROR',
+      verify: readOnly,
+    },
   },
   {
     name: 'an emit flood stops at maxOutputDocuments, caught or not',
@@ -65,6 +91,17 @@ describeEscapeCategory('bridge flooding', [
       mapping(`    for (let i = 0; i < 20_000; i++) { try { ctx.emit(ctx.newDoc()); } catch { /* swallowed */ } }
     return ctx.newDoc();`),
     verify: expectMessage(/maxOutputDocuments/),
+    hook: {
+      reason:
+        'a hook has no ctx.emit and no bridge call for it: every call is a TypeError, nothing leaves',
+      body: `    let sent = 0;
+    for (let i = 0; i < 20_000; i++) { try { ctx.emit(inn); sent++; } catch { /* swallowed */ } }
+    ctx.log.info('sent', { sent });
+    return true;`,
+      expect: 'ok',
+      verify: (result) =>
+        expect(result.logs).toEqual([{ level: 'info', message: 'sent', data: { sent: 0 } }]),
+    },
   },
   {
     name: 'SPEC-Q-246 20,000 ctx.chain calls stop at maxOutputDocuments, caught or not',
@@ -74,6 +111,7 @@ describeEscapeCategory('bridge flooding', [
     for (let i = 0; i < 20_000; i++) { try { ctx.chain(ctx.newDoc()); calls++; } catch { /* swallowed */ } }
     return ctx.newDoc();`),
     verify: expectMessage(/chained more than 1000 documents \(limit maxOutputDocuments\)/),
+    hook: chainHook,
   },
   {
     name: 'SPEC-Q-246 chained and emitted documents count together',
@@ -83,6 +121,7 @@ describeEscapeCategory('bridge flooding', [
     for (let i = 0; i < 60; i++) ctx.chain(ctx.newDoc());
     return ctx.newDoc();`),
     verify: expectMessage(/produced 121 output documents, more than 100/),
+    hook: chainHook,
   },
   {
     name: 'chaining at the maximum chain depth stops at the first call, caught or not',
@@ -92,6 +131,7 @@ describeEscapeCategory('bridge flooding', [
       mapping(`    for (let i = 0; i < 1_000; i++) { try { ctx.chain(ctx.newDoc()); } catch { /* swallowed */ } }
     return ctx.newDoc();`),
     verify: expectMessage(/maxChainDepth/),
+    hook: chainHook,
   },
 ]);
 
