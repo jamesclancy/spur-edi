@@ -9,7 +9,7 @@ change (Q-698). The `migrate` function accepts `{ "command": "create-tenant", "s
 verified email exists it makes them admin and, if `apiKeyName` is given, creates an admin-scoped API
 key created by that admin and returns its value once; it audits each change as a system actor. `spur admin create-tenant`
 invokes it with the operator's own AWS credentials. The holdout runner's `aws` target (WP-608d) uses
-the same command. Marked `// SPEC-Q-698` until the question is decided.
+the same command. Q-698 is decided as this reading; mark the code `// Q-698`.
 
 ## Inputs
 - WP-606 migrate entry and owner credentials; `packages/db` identity functions (`spur_app_user_ids_by_email`, verified emails only, case-insensitive), `withTenant`, audit repository.

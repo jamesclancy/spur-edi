@@ -47,7 +47,7 @@ retention. Proven offline by assertion tests and the runbook test.
 - Assertion tests per environment; the runbook test; a test that the error-rate expression references only metrics the code emits.
 
 ## Out of scope
-- Tenant alert rules (Q-700). New application metrics (Q-702). Cost reporting and budget alarms (WP-608c). Deploying (Q-690).
+- Tenant alert rules (Q-700, decided: P7 backlog). New application metrics (Q-702). Cost reporting and budget alarms (WP-608c). Deploying (Q-690).
 
 ## Size
 About 900 to 1,300 changed lines including runbooks.

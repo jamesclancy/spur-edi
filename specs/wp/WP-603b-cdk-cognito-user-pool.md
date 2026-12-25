@@ -22,7 +22,7 @@ note 4 let the planner choose.
 2. **Federation settings**: a construct option to add SAML or OIDC identity providers from config, whose attribute mapping maps `email` and `email_verified` only from the provider's verified claim; a provider whose config has no verified-email mapping fails synth (CR-039 option D). No provider is added by default.
 3. **Hosted domain** (Cognito domain prefix or custom domain from config) and a **confidential app client**: authorization code grant only, scopes `openid email profile`, callback and logout URLs from the console domain, token validity from config, prevent user existence errors on.
 4. **Wiring**: the client secret is stored into `spur/<env>/web/oidc-client-secret` (read by WP-603's loader); issuer, client id and audience values flow into the `api` and web server environments; `SPUR_OIDC_USERINFO_URI` is set to the pool's userinfo endpoint (P6 note 4).
-5. A note in `infra/cdk/README.md` and a P7 backlog line that per-tenant MFA is not enforced (Q-699).
+5. A note in `infra/cdk/README.md` that per-tenant MFA is not enforced; the gap is already in `specs/backlog/P7.md` (Q-699, decided: P7 backlog).
 
 ## Acceptance criteria
 - [ ] AC1 The user pool requires email, auto-verifies it, and does not let a user with an unverified email sign in (CR-039 option D, REQ-SEC-013).

@@ -1,6 +1,6 @@
 # WP-603: CDK web via OpenNext, domains, CloudFront and WAF
 Phase: P6 · Packages: infra/cdk, apps/web (`package.json` build script, `open-next.config.ts`, a secrets loader in `src/server/`, their tests), apps/api (`src/lambda-adapter.ts` origin header check and its test) · Depends on: WP-601, WP-602b, WP-506, WP-534, WP-535
-Requirements: REQ-WEB-001, REQ-SEC-004, REQ-SEC-006, REQ-CH-008 (mTLS on a custom domain), REQ-API-010, NFR-07; section 4 (Next.js via OpenNext: CloudFront, Lambda, S3); ADR-008, ADR-009; P6 note 1 (Q-480); R-11; Q-692, Q-694, Q-695
+Requirements: REQ-WEB-001, REQ-SEC-004, REQ-SEC-006, REQ-CH-008 (mTLS on a custom domain), REQ-API-010, NFR-07; section 4 (Next.js via OpenNext: CloudFront, Lambda, S3); ADR-008, ADR-009; P6 note 1 (Q-480); R-11; Q-692, Q-694 (decided: CloudFront and WAF with an origin secret; a separate mTLS domain without WAF), Q-695
 
 ## Goal
 The console and the API are reachable on the environment's domains. `apps/web` builds with the
