@@ -1,7 +1,9 @@
-import type { TwinDrivers } from './driver.ts';
+import type { TwinDriverFactory, TwinDrivers } from './driver.ts';
 import { createFtpDriver } from './ftp.ts';
 import { createLocaldirDriver } from './localdir.ts';
+import { createMailboxDriver, type MailboxTwinOptions } from './mailbox.ts';
 import { createSftpDriver } from './sftp.ts';
+import { createSmtpDriver, type SmtpTwinOptions } from './smtp.ts';
 
 export * from './driver.ts';
 
@@ -16,3 +18,18 @@ export const defaultTwinDrivers: TwinDrivers = {
   ftp: () => createFtpDriver(),
   ftps: () => createFtpDriver(),
 };
+
+/** Where the runner reaches the mail twins (WP-314e). */
+export interface MailTwinOptions {
+  smtp?: SmtpTwinOptions;
+  mailbox?: MailboxTwinOptions;
+}
+
+/**
+ * The `smtp`, `imap` and `pop3` twin drivers (WP-314e): Mailpit through its HTTP API, GreenMail over
+ * IMAP with TLS. The local target adds them with the endpoints of the runner's environment.
+ */
+export function mailTwinDrivers(options: MailTwinOptions = {}): TwinDrivers {
+  const mailbox: TwinDriverFactory = (context) => createMailboxDriver(options.mailbox, context);
+  return { smtp: () => createSmtpDriver(options.smtp), imap: mailbox, pop3: mailbox };
+}
