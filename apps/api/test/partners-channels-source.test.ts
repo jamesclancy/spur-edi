@@ -230,7 +230,11 @@ function channelsSetup(tracking?: ReturnType<typeof createMemoryTrackingStore>) 
     setSecretRef: async (_tx, id, secretRef) => put(rows, { id, secretRef } as ChannelRow),
   };
   const h = harness();
-  const registry = apiChannelRegistry({ clock, localdir: false });
+  const registry = apiChannelRegistry({
+    clock,
+    localdir: false,
+    destinations: { enforce: false, allowedNetworks: [] },
+  });
   const remote = new FakeRemote({ clock });
   registry.registerInbound(createFakeInboundAdapter(remote));
   registry.registerOutbound(createFakeOutboundAdapter(remote));
@@ -319,7 +323,7 @@ describe('WP-502 channels source', () => {
 
   it('REQ-CH-001 the registry has every section 11 type; localdir only when asked', () => {
     const types = (localdir: boolean) =>
-      apiChannelRegistry({ clock, localdir })
+      apiChannelRegistry({ clock, localdir, destinations: { enforce: false, allowedNetworks: [] } })
         .types()
         .map((t) => t.type);
     expect(types(false)).toEqual(expect.arrayContaining(['sftp', 'ftp', 's3', 'as2', 'imap']));

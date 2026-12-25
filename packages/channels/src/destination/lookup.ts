@@ -18,6 +18,16 @@ export interface CheckedLookupOptions {
 }
 
 /**
+ * A name that does not resolve. Under an enforced policy it is refused like a refused address,
+ * with the same code and message, so a tenant cannot tell an internal name that exists from one
+ * that does not (REQ-CH-005 as amended, Q-573). With the policy off it keeps its DNS class, so a
+ * developer sees the typo.
+ */
+function unresolved(policy: DestinationPolicy, error: unknown): unknown {
+  return policy.enforce ? new DestinationRefused('unresolved') : error;
+}
+
+/**
  * Resolves a host name and checks every address against the policy (REQ-SEC-012). If any
  * address is refused the whole name is refused, so a name with one public and one private
  * address fails and DNS rebinding between addresses cannot pick the private one.
@@ -28,12 +38,22 @@ export async function resolveChecked(
   options: CheckedLookupOptions = {},
 ): Promise<LookupAddress[]> {
   const bare = hostname.replace(/^\[(.*)\]$/, '$1');
-  const addresses: LookupAddress[] =
-    isIP(bare) !== 0
-      ? [{ address: bare, family: isIP(bare) }]
-      : [...(await (options.resolve ?? systemResolver)(bare))];
+  let addresses: LookupAddress[];
+  try {
+    addresses =
+      isIP(bare) !== 0
+        ? [{ address: bare, family: isIP(bare) }]
+        : [...(await (options.resolve ?? systemResolver)(bare))];
+  } catch (error) {
+    if (policy.enforce) options.onRefused?.('unresolved');
+    throw unresolved(policy, error);
+  }
   if (addresses.length === 0) {
-    throw Object.assign(new Error('The host name has no address'), { code: 'ENOTFOUND' });
+    if (policy.enforce) options.onRefused?.('unresolved');
+    throw unresolved(
+      policy,
+      Object.assign(new Error('The host name has no address'), { code: 'ENOTFOUND' }),
+    );
   }
   for (const { address } of addresses) {
     const result = checkAddress(policy, address);
@@ -67,7 +87,8 @@ export function createCheckedLookup(
           const error = Object.assign(new Error('The host name has no address of that family'), {
             code: 'ENOTFOUND',
           });
-          callback(error, '', 0);
+          if (policy.enforce) options.onRefused?.('unresolved');
+          callback(unresolved(policy, error) as NodeJS.ErrnoException, '', 0);
           return;
         }
         if (lookupOptions.all === true) {
