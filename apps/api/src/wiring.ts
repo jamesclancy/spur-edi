@@ -16,7 +16,7 @@ import {
 import { createRunFunctions, type ReceiveDeps, type RunFunctions } from '@spur/engine';
 import { dbAuditWriter } from './audit.ts';
 import { createAuthenticator } from './auth.ts';
-import { apiChannelRegistry } from './channel-registry.ts';
+import { apiChannelClients, apiChannelRegistry } from './channel-registry.ts';
 import { type ApiEnv, parseApiEnv } from './config.ts';
 import { createLocalApiAdapters, type LocalApiAdapterOptions } from './local-adapters.ts';
 import { loadPersistedDocuments } from './persisted-documents.ts';
@@ -70,10 +70,16 @@ export function buildApi(
   // REQ-SEC-012, CR-038: enforced under `aws`, off under `local` and `memory`.
   const destinations = destinationPolicyFor(env.SPUR_RUNTIME, env.SPUR_CHANNEL_ALLOWED_NETWORKS);
   // One registry for the channel sources and the run functions (Q-302 point 1).
+  // Q-666: `s3` and `as2` get the clients of this runtime's worker.
   const channelRegistry = apiChannelRegistry({
     clock: adapters.clock,
     localdir: env.SPUR_ENV !== 'production',
     destinations,
+    ...apiChannelClients(env.SPUR_RUNTIME, {
+      as2StubRoot: env.SPUR_AS2_STUB_DIR,
+      adapters,
+      logger,
+    }),
   });
   // One set of run functions for the monitoring actions and `http-in` (WP-405c).
   const engine = { adapters, channels: channelRegistry, log: logger, metrics: stdoutMetrics };

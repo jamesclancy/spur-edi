@@ -10,6 +10,7 @@ import {
 import { createSnapshotLoader } from '@spur/config-compiler';
 import { SpurError } from '@spur/domain';
 import type { Artifact, CompiledChannel, Job } from '@spur/ports';
+import { archiveCopy, archiveKey } from '../archive.ts';
 import { planChunks } from '../chunks.ts';
 import { type CommitInput, commitStage } from '../commit.ts';
 import { LEASE_SECONDS } from '../handler.ts';
@@ -23,7 +24,7 @@ import { childTrace, newTraceparent } from '../trace.ts';
 import type { EngineDeps, StageOutcome } from '../types.ts';
 import { fanOutChunks } from './chunk-artifacts.ts';
 import { DEFAULT_MAX_FILE_BYTES, readCapped } from './limits.ts';
-import { archiveCopy, archiveKey, inboundKey, sha256Hex, storeInbound } from './objects.ts';
+import { inboundKey, sha256Hex, storeInbound } from './objects.ts';
 
 export interface ReceiveDeps
   extends Pick<EngineDeps, 'adapters' | 'log' | 'metrics' | 'beforeRunCompletes'> {

@@ -58,7 +58,7 @@ import { apiChannelRegistry } from '../src/channel-registry.ts';
 import { createApiServer } from '../src/server.ts';
 import { realSources } from '../src/sources/index.ts';
 import { MAPPING_ENTRY_PATH } from '../src/sources/mappings.ts';
-import { captureLogger, channelDeps, gql } from './fakes.ts';
+import { captureLogger, channelDeps, gql, offlineChannelClients } from './fakes.ts';
 
 // WP-522 AC1, AC5 and AC6 (export and configBundles) against Testcontainers Postgres (WP-005
 // migrations and seed, as spur_app under RLS), the memory blob store and mock-oauth2-server
@@ -1275,6 +1275,7 @@ describe('WP-522b Q-338 bundles carry the acknowledgement leg by route code and 
     const handlers = createEngineHandlers({
       adapters,
       channels: apiChannelRegistry({
+        ...offlineChannelClients,
         clock,
         localdir: false,
         destinations: { enforce: false, allowedNetworks: [] },
