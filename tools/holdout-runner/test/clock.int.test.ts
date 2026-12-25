@@ -294,6 +294,8 @@ describe('WP-314o clock and housekeeping steps on the local target', () => {
       await b.close();
       await target.close();
     }
-    expect((await rec.queues.list()).filter((q) => !q.includes(adminToken))).toEqual([]);
+    // Other test files make queues on the same ElasticMQ at the same time: this test's only.
+    const own = (await rec.queues.list()).filter((q) => /^spur-holdout-clock-[ab]-/.test(q));
+    expect(own).toEqual([]);
   });
 });
