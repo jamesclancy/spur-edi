@@ -144,6 +144,8 @@ export function createHttpOutDriver(options: HttpOutTwinOptions): TwinDriver {
         method: 'DELETE',
       });
     },
+    // CR-037 section 5: `{twin.url}` is the twin's base URL; channels bind `url` below it.
+    tokens: () => ({ url: `${base.origin}${basePath}` }),
     async close() {},
   };
 }

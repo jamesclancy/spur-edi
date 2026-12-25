@@ -12,9 +12,9 @@ export const FEATURES = {
   'step capture': true,
   settleSeconds: true,
   /** WP-314g */
-  'tenant.settings': false,
-  'channels settings': false,
-  'channels prepare': false,
+  'tenant.settings': true,
+  'channels settings': true,
+  'channels prepare': true,
   /** WP-314h */
   'expect.events': false,
   'expect.archives': false,

@@ -357,7 +357,7 @@ describe('a flush that started (REQ-ENG-005, REQ-ENV-003)', () => {
 
     // The flush dies after its second number; the stuck-lease sweep queues the file again, and
     // that job is lost too.
-    const crashed = crashAfter(world, 'tracking.allocateCounter', 2);
+    const crashed = crashAfter(world, 'tracking.allocateCounterRange', 2);
     await createQueueHandler('flush', [flushStage], crashed.deps)([received(job)]);
     const file = await read(world, job.artifactId);
     expect((await batchOf(world, file)).batch).toMatchObject({ status: 'flushing' });

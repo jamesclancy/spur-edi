@@ -164,7 +164,7 @@ export function hookPartner(
  * SPEC-Q-385: the bundle with the reference's code and the highest version. A translation rule may
  * pin an older version of the same mapping, so the snapshot can hold more than one.
  */
-function findHookBundle(
+export function findHookBundle(
   config: Pick<CompiledConfig, 'mappingBundles'>,
   ref: HookReference,
   kind: HookKind,
