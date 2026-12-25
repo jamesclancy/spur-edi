@@ -31,7 +31,7 @@ export const FEATURES = {
   'outbound grammar': true,
   'optional ignore entries': true,
   /** WP-314k */
-  exclusive: false,
+  exclusive: true,
   /** WP-314l */
   'step action': false,
   /** WP-314m */

@@ -10,7 +10,7 @@ export const USAGE = `Usage: spur-holdout run --scenarios <path> [--set A|B|C|D]
                         [--report <file>] [--concurrency <n>]
   --scenarios    scenario root outside this repository (default: SPUR_HOLDOUT_DIR)
   --set          run one set (default: every set under sets/)
-  --target       local (default, pnpm dev) or aws (staging, Gate G6)
+  --target       local (default, the compose stack) or aws (staging, Gate G6)
   --report       also write the report as JSON to this file
   --concurrency  scenarios at a time (default 1); each runs in its own tenant
 Exit codes: 0 every chosen set meets its gate, 1 a set misses it, 2 usage error or invalid scenario.
@@ -94,6 +94,23 @@ async function run(argv: readonly string[], deps: CliDeps): Promise<number> {
     }
   }
   return report.passed ? 0 : 1;
+}
+
+/**
+ * Ctrl-C (WP-314k AC4): closes the target, which stops every scenario's worker and API and deletes
+ * its queues, then exits with 130. A second Ctrl-C exits at once.
+ */
+export function closeOnInterrupt(
+  signals: { once(event: 'SIGINT', listener: () => void): unknown },
+  close: () => Promise<void>,
+  exit: (code: number) => void,
+): void {
+  signals.once('SIGINT', () => {
+    signals.once('SIGINT', () => exit(130));
+    close()
+      .catch(() => {})
+      .finally(() => exit(130));
+  });
 }
 
 function parse(argv: readonly string[]) {

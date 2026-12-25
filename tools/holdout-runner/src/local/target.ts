@@ -20,6 +20,7 @@ import {
   type Target,
 } from '../target.ts';
 import { createApiClient, type Fetch, refuseErrors, userErrors } from './api.ts';
+import { type ScenarioStack, type StackOpener, scenarioToken } from './stack.ts';
 import {
   defaultTwinDrivers,
   type TwinChannel,
@@ -36,8 +37,13 @@ export interface TenantWorker {
 }
 
 export interface LocalTargetOptions {
-  /** The local API's GraphQL endpoint, for example http://localhost:4000/graphql. */
-  apiUrl: string;
+  /**
+   * Opens each scenario's own queues, API instance and worker (CR-037 section 4, WP-314k). Without
+   * it, every scenario shares the API at `apiUrl` and the workers of `startWorker` (tests only).
+   */
+  openStack?: StackOpener;
+  /** A shared API's GraphQL endpoint, used only without `openStack`. */
+  apiUrl?: string;
   /** The database as spur_app: fresh tenants are created through it (dev seed rows). */
   db?: Database;
   /**
@@ -45,7 +51,7 @@ export interface LocalTargetOptions {
    * applied. SPEC-Q-287 point 1: the `pnpm dev` worker starts its sources only for the tenants
    * it was started with, so the runner starts them for each scenario's tenant.
    */
-  startWorker(tenantId: string): Promise<TenantWorker>;
+  startWorker?(tenantId: string): Promise<TenantWorker>;
   fetch?: Fetch;
   /** Default the system clock. */
   clock?: Clock;
@@ -103,181 +109,266 @@ export async function createScenarioTenant(
   return { tenantId, key };
 }
 
-/** The local target (`--target local`): the `pnpm dev` API and a worker per scenario tenant. */
+/** A stack every scenario shares: one API, a worker per tenant, nothing to delete (tests). */
+function sharedStack(options: LocalTargetOptions): StackOpener {
+  const { apiUrl, startWorker } = options;
+  if (apiUrl === undefined || startWorker === undefined) {
+    throw new Error('createLocalTarget needs openStack, or apiUrl and startWorker');
+  }
+  return async () => {
+    let worker: TenantWorker | undefined;
+    return {
+      apiUrl,
+      apiBase: new URL(apiUrl).origin,
+      startWorker: async (tenantId) => {
+        const started = await startWorker(tenantId);
+        let stopping: Promise<void> | undefined;
+        worker = {
+          ...started,
+          stop: () => {
+            stopping ??= started.stop();
+            return stopping;
+          },
+        };
+        return worker;
+      },
+      close: async () => worker?.stop(),
+    };
+  };
+}
+
+/**
+ * The local target (`--target local`): per scenario a tenant, and its own queues, API instance
+ * and worker (CR-037 section 4), stopped and deleted when its session closes.
+ */
 export function createLocalTarget(options: LocalTargetOptions): Target {
   const fetchFn = options.fetch ?? fetch;
   const clock = options.clock ?? new SystemClock();
   const locations = locationClaims();
   const twinDrivers = options.twins ?? defaultTwinDrivers;
+  const openStack = options.openStack ?? sharedStack(options);
+  /** Stacks not closed yet, for `close` after an interrupt (WP-314k AC4). */
+  const live = new Set<ScenarioStack>();
+  /** Stacks still opening: `close` waits for them, then closes them too (WP-314k AC4). */
+  const opening = new Set<Promise<unknown>>();
+  /** Set by `close`: no stack opens after it, so a Ctrl-C leaves no queues behind. */
+  let closed = false;
+  const refuseClosed = (): SetupError =>
+    new SetupError('the run was interrupted before the scenario started');
   return {
     async open(setup: ScenarioSetup): Promise<Session> {
-      let created: { tenantId: string; key: string };
-      try {
-        const db = options.db;
-        const create =
-          options.createTenant ??
-          (db === undefined ? undefined : (n: string) => createScenarioTenant(db, n, clock));
-        if (create === undefined) throw new Error('no database');
-        created = await create(setup.name);
-      } catch {
-        throw new SetupError('creating the scenario tenant failed');
-      }
-      const { tenantId } = created;
-      const api = createApiClient(options.apiUrl, created.key, fetchFn);
-      await applyBundle(api, setup.bundle, fetchFn, clock, options.applyTimeoutMs ?? 60_000);
-
-      const { channels: rows } = await api.request(
-        'query HoldoutChannels { channels { id code direction type settings } }',
-        {},
-        channelsSchema,
+      if (closed) throw refuseClosed();
+      const pending = openStack(scenarioToken(setup.name)).then((s) => {
+        live.add(s);
+        return s;
+      });
+      const tracked = pending.then(
+        () => {},
+        () => {},
       );
-      const channels = new Map<string, TwinChannel>();
-      for (const row of rows) {
-        channels.set(row.code, {
-          id: row.id,
-          code: row.code,
-          direction: row.direction.toLowerCase() === 'in' ? 'in' : 'out',
-          type: row.type,
-          settings: row.settings,
-        });
-      }
-      for (const [code, secret] of Object.entries(setup.secrets)) {
-        const channel = channels.get(code);
-        if (channel === undefined) throw new SetupError(`the bundle has no channel ${code}`);
-        const { setChannelSecret } = await api.request(
-          `mutation HoldoutSecret($id: ID!, $secret: JSON!) {
-            setChannelSecret(channelId: $id, secret: $secret) { errors { code field } }
-          }`,
-          { id: channel.id, secret },
-          z.object({ setChannelSecret: z.object({ errors: userErrors }) }),
-        );
-        refuseErrors(`setChannelSecret for channel ${code}`, setChannelSecret.errors);
-      }
-
-      // Twins of every channel the manifest names and every outbound channel (WP-314b).
-      const drivers = new Map<string, TwinDriver>();
-      const driverFor = (type: string): TwinDriver | undefined => {
-        let driver = drivers.get(type);
-        const factory = twinDrivers[type];
-        if (driver === undefined && factory !== undefined) {
-          driver = factory();
-          drivers.set(type, driver);
-        }
-        return driver;
-      };
-      const twins = new Map<string, Twin>();
-      for (const channel of channels.values()) {
-        const named = setup.channels.includes(channel.code);
-        if (!named && channel.direction !== 'out') continue;
-        const driver = driverFor(channel.type);
-        if (driver === undefined) {
-          if (named) {
-            // SPEC-Q-287 point 2: types without a driver yet (WP-314c to WP-314e).
-            throw new SetupError(
-              `channel ${channel.code}: the local target has no twin for type ${channel.type} yet`,
-            );
-          }
-          continue;
-        }
-        const secrets = setup.secrets[channel.code];
-        // SPEC-Q-395 point 2: an outbound channel the manifest does not name, and whose twin needs
-        // a secret it does not give, is not read: the stack could not deliver to it either.
-        if (!named && driver.needsSecret && secrets === undefined) continue;
-        let key: string;
-        try {
-          key = driver.claimKey(channel);
-        } catch (error) {
-          if (!named) continue;
-          throw error;
-        }
-        twins.set(channel.code, { channel, driver, secrets: secrets ?? {}, key });
-      }
-      for (const code of setup.channels) {
-        if (!channels.has(code)) throw new SetupError(`the bundle has no channel ${code}`);
-      }
-      const closeDrivers = async (): Promise<void> => {
-        for (const driver of drivers.values()) await driver.close().catch(() => {});
-      };
-
-      // SPEC-Q-287 point 2: scenarios that apply the same bundle share its twin locations, so a
-      // scenario waits until no open session holds one of them. Otherwise a parallel scenario's
-      // worker could take this one's drop, or its output could satisfy this one's expectations.
-      const release = await locations.claim([...new Set([...twins.values()].map((t) => t.key))]);
-      let worker: TenantWorker;
+      opening.add(tracked);
+      void tracked.finally(() => opening.delete(tracked));
+      let stack: ScenarioStack;
       try {
-        for (const twin of twins.values()) {
-          await guard(twin, 'prepare the location', () =>
-            twin.driver.prepare(twin.channel, twin.secrets),
-          );
-        }
-        worker = await options.startWorker(tenantId).catch(() => {
-          throw new SetupError('starting the worker for the scenario tenant failed');
-        });
+        stack = await pending;
+      } catch {
+        throw new SetupError('starting the API and queues of the scenario failed');
+      }
+      const closeStack = async () => {
+        await stack.close();
+        live.delete(stack);
+      };
+      if (closed) {
+        // `close` ran while this stack was opening: it closes the stack too (closing twice is safe).
+        await closeStack().catch(() => {});
+        throw refuseClosed();
+      }
+      try {
+        return await openSession(setup, stack, closeStack);
       } catch (error) {
-        await closeDrivers();
-        release();
+        await closeStack().catch(() => {});
         throw error;
       }
-      const twinOf = (code: string): Twin => {
-        const twin = twins.get(code);
-        if (twin === undefined) throw new SetupError(`channel ${code} has no twin`);
-        return twin;
-      };
-      let closed = false;
-      return {
-        tenantId,
-        outboundChannels: [...channels.values()]
-          .filter((c) => c.direction === 'out' && twins.has(c.code))
-          .map((c) => c.code)
-          .sort(),
-        async drop(code, name, bytes) {
-          const twin = twinOf(code);
-          await guard(twin, 'drop a file', () =>
-            twin.driver.drop(twin.channel, twin.secrets, name, bytes),
-          );
-        },
-        async outbound(code): Promise<OutboundFile[]> {
-          const twin = twinOf(code);
-          return guard(twin, 'list the location', () =>
-            twin.driver.list(twin.channel, twin.secrets),
-          );
-        },
-        async artifacts(): Promise<ArtifactView[]> {
-          const codes = new Map([...channels.values()].map((c) => [c.id, c.code]));
-          return (await worker.artifacts()).map((a) => ({
-            kind: a.kind,
-            direction: a.direction,
-            stage: a.stage,
-            status: a.status,
-            ackState: a.ackState,
-            filename: a.filename,
-            messageType: a.messageType,
-            businessRef: a.businessRef,
-            controlRef: a.controlRef,
-            channel: a.channelId === undefined ? undefined : codes.get(a.channelId),
-            errorCode: a.error?.code,
-            tenantCode: a.error?.tenantCode,
-          }));
-        },
-        async close() {
-          if (closed) return;
-          closed = true;
-          try {
-            await worker.stop();
-            // The twins are the runner's: empty them so the next run starts clean, also when the
-            // scenario failed.
-            for (const twin of twins.values()) {
-              await twin.driver.clean(twin.channel, twin.secrets).catch(() => {});
-            }
-          } finally {
-            await closeDrivers();
-            release();
-          }
-        },
-      };
     },
-    async close() {},
+    async close() {
+      closed = true;
+      // A stack that is opening joins `live` before its entry in `opening` settles.
+      await Promise.all([...opening]);
+      await Promise.all([...live].map((s) => s.close().catch(() => {})));
+      live.clear();
+    },
   };
+
+  async function openSession(
+    setup: ScenarioSetup,
+    stack: ScenarioStack,
+    closeStack: () => Promise<void>,
+  ): Promise<Session> {
+    let created: { tenantId: string; key: string };
+    try {
+      const db = options.db;
+      const create =
+        options.createTenant ??
+        (db === undefined ? undefined : (n: string) => createScenarioTenant(db, n, clock));
+      if (create === undefined) throw new Error('no database');
+      created = await create(setup.name);
+    } catch {
+      throw new SetupError('creating the scenario tenant failed');
+    }
+    const { tenantId } = created;
+    const api = createApiClient(stack.apiUrl, created.key, fetchFn);
+    await applyBundle(api, setup.bundle, fetchFn, clock, options.applyTimeoutMs ?? 60_000);
+
+    const { channels: rows } = await api.request(
+      'query HoldoutChannels { channels { id code direction type settings } }',
+      {},
+      channelsSchema,
+    );
+    const channels = new Map<string, TwinChannel>();
+    for (const row of rows) {
+      channels.set(row.code, {
+        id: row.id,
+        code: row.code,
+        direction: row.direction.toLowerCase() === 'in' ? 'in' : 'out',
+        type: row.type,
+        settings: row.settings,
+      });
+    }
+    for (const [code, secret] of Object.entries(setup.secrets)) {
+      const channel = channels.get(code);
+      if (channel === undefined) throw new SetupError(`the bundle has no channel ${code}`);
+      const { setChannelSecret } = await api.request(
+        `mutation HoldoutSecret($id: ID!, $secret: JSON!) {
+            setChannelSecret(channelId: $id, secret: $secret) { errors { code field } }
+          }`,
+        { id: channel.id, secret },
+        z.object({ setChannelSecret: z.object({ errors: userErrors }) }),
+      );
+      refuseErrors(`setChannelSecret for channel ${code}`, setChannelSecret.errors);
+    }
+
+    // Twins of every channel the manifest names and every outbound channel (WP-314b).
+    const drivers = new Map<string, TwinDriver>();
+    const driverFor = (type: string): TwinDriver | undefined => {
+      let driver = drivers.get(type);
+      const factory = twinDrivers[type];
+      if (driver === undefined && factory !== undefined) {
+        driver = factory();
+        drivers.set(type, driver);
+      }
+      return driver;
+    };
+    const twins = new Map<string, Twin>();
+    for (const channel of channels.values()) {
+      const named = setup.channels.includes(channel.code);
+      if (!named && channel.direction !== 'out') continue;
+      const driver = driverFor(channel.type);
+      if (driver === undefined) {
+        if (named) {
+          // SPEC-Q-287 point 2: types without a driver yet (WP-314c to WP-314e).
+          throw new SetupError(
+            `channel ${channel.code}: the local target has no twin for type ${channel.type} yet`,
+          );
+        }
+        continue;
+      }
+      const secrets = setup.secrets[channel.code];
+      // SPEC-Q-395 point 2: an outbound channel the manifest does not name, and whose twin needs
+      // a secret it does not give, is not read: the stack could not deliver to it either.
+      if (!named && driver.needsSecret && secrets === undefined) continue;
+      let key: string;
+      try {
+        key = driver.claimKey(channel);
+      } catch (error) {
+        if (!named) continue;
+        throw error;
+      }
+      twins.set(channel.code, { channel, driver, secrets: secrets ?? {}, key });
+    }
+    for (const code of setup.channels) {
+      if (!channels.has(code)) throw new SetupError(`the bundle has no channel ${code}`);
+    }
+    const closeDrivers = async (): Promise<void> => {
+      for (const driver of drivers.values()) await driver.close().catch(() => {});
+    };
+
+    // SPEC-Q-287 point 2: scenarios that apply the same bundle share its twin locations, so a
+    // scenario waits until no open session holds one of them. Otherwise a parallel scenario's
+    // worker could take this one's drop, or its output could satisfy this one's expectations.
+    const release = await locations.claim([...new Set([...twins.values()].map((t) => t.key))]);
+    let worker: TenantWorker;
+    try {
+      for (const twin of twins.values()) {
+        await guard(twin, 'prepare the location', () =>
+          twin.driver.prepare(twin.channel, twin.secrets),
+        );
+      }
+      worker = await stack.startWorker(tenantId).catch(() => {
+        throw new SetupError('starting the worker for the scenario tenant failed');
+      });
+    } catch (error) {
+      await closeDrivers();
+      release();
+      throw error;
+    }
+    const twinOf = (code: string): Twin => {
+      const twin = twins.get(code);
+      if (twin === undefined) throw new SetupError(`channel ${code} has no twin`);
+      return twin;
+    };
+    let sessionClosed = false;
+    return {
+      tenantId,
+      apiBase: stack.apiBase,
+      outboundChannels: [...channels.values()]
+        .filter((c) => c.direction === 'out' && twins.has(c.code))
+        .map((c) => c.code)
+        .sort(),
+      async drop(code, name, bytes) {
+        const twin = twinOf(code);
+        await guard(twin, 'drop a file', () =>
+          twin.driver.drop(twin.channel, twin.secrets, name, bytes),
+        );
+      },
+      async outbound(code): Promise<OutboundFile[]> {
+        const twin = twinOf(code);
+        return guard(twin, 'list the location', () => twin.driver.list(twin.channel, twin.secrets));
+      },
+      async artifacts(): Promise<ArtifactView[]> {
+        const codes = new Map([...channels.values()].map((c) => [c.id, c.code]));
+        return (await readArtifacts(worker)).map((a) => ({
+          kind: a.kind,
+          direction: a.direction,
+          stage: a.stage,
+          status: a.status,
+          ackState: a.ackState,
+          filename: a.filename,
+          messageType: a.messageType,
+          businessRef: a.businessRef,
+          controlRef: a.controlRef,
+          channel: a.channelId === undefined ? undefined : codes.get(a.channelId),
+          errorCode: a.error?.code,
+          tenantCode: a.error?.tenantCode,
+        }));
+      },
+      async close() {
+        if (sessionClosed) return;
+        sessionClosed = true;
+        try {
+          await worker.stop();
+          // The twins are the runner's: empty them so the next run starts clean, also when the
+          // scenario failed.
+          for (const twin of twins.values()) {
+            await twin.driver.clean(twin.channel, twin.secrets).catch(() => {});
+          }
+        } finally {
+          await closeDrivers();
+          release();
+          await closeStack();
+        }
+      },
+    };
+  }
 }
 
 interface Twin {
@@ -325,6 +416,25 @@ export function locationClaims(): { claim(keys: readonly string[]): Promise<() =
       };
     },
   };
+}
+
+/** Attempts of one artifact read, and the pause after the first failure. */
+const READ_ATTEMPTS = 3;
+const READ_RETRY_MS = 300;
+
+/**
+ * The tenant's artifacts through its worker. On the compose stack a fresh search index can answer
+ * 503 while its shards start, so a failed read is tried again before it fails the scenario.
+ */
+async function readArtifacts(worker: TenantWorker): Promise<Artifact[]> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await worker.artifacts();
+    } catch (error) {
+      if (attempt >= READ_ATTEMPTS) throw error;
+      await new Promise((r) => setTimeout(r, READ_RETRY_MS * attempt));
+    }
+  }
 }
 
 const runSchema = z.object({ id: z.string(), status: z.string() });

@@ -1,0 +1,204 @@
+import { randomBytes } from 'node:crypto';
+import type { Fetch } from './api.ts';
+import type { TenantWorker } from './target.ts';
+
+// CR-037 section 4, decision point 4 (WP-314k): on the local target each scenario has its own
+// job queues, its own API instance in the runner's process and its own worker in a child process,
+// built from the same code as `pnpm dev` (REQ-ARC-005).
+
+/** The four job queues of section 8, as the local stack names them. */
+export const JOB_QUEUES = ['ingest', 'process', 'flush', 'deliver'] as const;
+export type JobQueueName = (typeof JOB_QUEUES)[number];
+
+const QUEUE_VARIABLES: Record<JobQueueName, string> = {
+  ingest: 'SPUR_SQS_INGEST_URL',
+  process: 'SPUR_SQS_PROCESS_URL',
+  flush: 'SPUR_SQS_FLUSH_URL',
+  deliver: 'SPUR_SQS_DELIVER_URL',
+};
+
+/** The prefix of every queue the runner creates; nothing else uses it. */
+export const HOLDOUT_QUEUE_PREFIX = 'spur-holdout-';
+
+/** The compose stack's ElasticMQ, as `packages/adapters-aws` defaults it. */
+export const DEFAULT_SQS_ENDPOINT = 'http://127.0.0.1:9324';
+
+/**
+ * The CR-037 `{scenario}` token: unique to one scenario in one run, lower-case letters, digits and
+ * `-`. A slug of the scenario's name, for people reading queue lists, and a random part.
+ */
+export function scenarioToken(
+  name: string,
+  random: string = randomBytes(4).toString('hex'),
+): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 30)
+    .replace(/-+$/, '');
+  return slug === '' ? random : `${slug}-${random}`;
+}
+
+/** `spur-holdout-<token>-<queue>`, within the SQS name limit of 80 with its `-dlq`. */
+export function holdoutQueueName(token: string, queue: JobQueueName): string {
+  return `${HOLDOUT_QUEUE_PREFIX}${token}-${queue}`;
+}
+
+export function queueUrl(endpoint: string, name: string): string {
+  return new URL(`/000000000000/${name}`, endpoint).href;
+}
+
+/** The names the bootstrap creates for a scenario: each job queue and its dead-letter queue. */
+export function holdoutQueueNames(token: string): string[] {
+  return JOB_QUEUES.flatMap((q) => {
+    const name = holdoutQueueName(token, q);
+    return [name, `${name}-dlq`];
+  });
+}
+
+/** The runner's environment with the scenario's four queue URLs (`SPUR_SQS_*_URL`). */
+export function scenarioEnv(
+  env: Record<string, string | undefined>,
+  token: string,
+): Record<string, string | undefined> {
+  const endpoint = env.SPUR_SQS_ENDPOINT || DEFAULT_SQS_ENDPOINT;
+  const queues = Object.fromEntries(
+    JOB_QUEUES.map((q) => [QUEUE_VARIABLES[q], queueUrl(endpoint, holdoutQueueName(token, q))]),
+  );
+  return { ...env, ...queues };
+}
+
+/** One scenario's processes: its API instance and, once the tenant is configured, its worker. */
+export interface ScenarioStack {
+  /** The GraphQL endpoint of the scenario's API instance. */
+  readonly apiUrl: string;
+  /** The base URL of that instance: `http-in` drops go to `<apiBase>/inbound/...`. */
+  readonly apiBase: string;
+  /** Starts the scenario's worker for its tenant; once per stack. */
+  startWorker(tenantId: string): Promise<TenantWorker>;
+  /** Stops the worker, then the API, then deletes the queues. Safe to call again. */
+  close(): Promise<void>;
+}
+
+export type StackOpener = (token: string) => Promise<ScenarioStack>;
+
+/** A running API instance on a loopback port. */
+export interface ApiInstance {
+  /** For example http://127.0.0.1:41234 (no trailing slash). */
+  base: string;
+  close(): Promise<void>;
+}
+
+/** The parts a stack is built from; tests pass fakes. */
+export interface StackParts {
+  startApi(env: Record<string, string | undefined>): Promise<ApiInstance>;
+  startWorker(env: Record<string, string | undefined>, tenantId: string): Promise<TenantWorker>;
+  deleteQueues(names: readonly string[]): Promise<void>;
+  /** A cleanup step that failed; the stack carries on with the next one. */
+  warn?(event: string, fields: Record<string, unknown>): void;
+}
+
+/**
+ * Opens scenario stacks on `env` (the runner's environment): the queue set of the token, an API
+ * instance on it (whose adapter bootstrap creates the queues) and, on request, the worker. On any
+ * failure while opening, what was started is stopped and the queues are deleted again.
+ */
+export function stackOpener(
+  env: Record<string, string | undefined>,
+  parts: StackParts,
+): StackOpener {
+  return async (token) => {
+    const own = scenarioEnv(env, token);
+    const names = holdoutQueueNames(token);
+    let api: ApiInstance;
+    try {
+      api = await parts.startApi(own);
+    } catch (error) {
+      // The bootstrap may have created some queues before the API failed.
+      await parts.deleteQueues(names).catch(() => {});
+      throw error;
+    }
+    let worker: TenantWorker | undefined;
+    let starting: Promise<TenantWorker> | undefined;
+    let closing: Promise<void> | undefined;
+    const step = async (event: string, run: () => Promise<void>) => {
+      try {
+        await run();
+      } catch (error) {
+        parts.warn?.(event, { token, error: error instanceof Error ? error.name : 'unknown' });
+      }
+    };
+    return {
+      apiUrl: `${api.base}/graphql`,
+      apiBase: api.base,
+      async startWorker(tenantId) {
+        if (closing !== undefined) throw new Error('the scenario stack is closed');
+        if (starting !== undefined) throw new Error('the scenario worker has started already');
+        starting = parts.startWorker(own, tenantId);
+        worker = await starting;
+        return worker;
+      },
+      close() {
+        closing ??= (async () => {
+          // A worker still starting is stopped once it has.
+          const running = worker ?? (await starting?.catch(() => undefined));
+          if (running !== undefined) await step('holdout.worker_stop_failed', () => running.stop());
+          await step('holdout.api_stop_failed', () => api.close());
+          await step('holdout.queue_delete_failed', () => parts.deleteQueues(names));
+        })();
+        return closing;
+      },
+    };
+  };
+}
+
+// --- queues through the SQS JSON protocol ------------------------------------------------------
+// The runner may not import the AWS SDK (AGENTS.md), and the bootstrap of packages/adapters-aws
+// only creates queues; ElasticMQ answers the SQS JSON protocol without a signature. SPEC-Q-420.
+
+async function sqsCall(
+  fetchFn: Fetch,
+  endpoint: string,
+  action: string,
+  body: Record<string, unknown>,
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const response = await fetchFn(endpoint, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/x-amz-json-1.0',
+      'x-amz-target': `AmazonSQS.${action}`,
+    },
+    body: JSON.stringify(body),
+  });
+  const parsed = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  return { status: response.status, body: parsed };
+}
+
+const missingQueue = (body: Record<string, unknown>) =>
+  /QueueDoesNotExist|NonExistentQueue/.test(String(body.__type ?? body.code ?? ''));
+
+/** Deletes and lists the runner's queues on the compose stack's ElasticMQ. */
+export function sqsQueues(endpoint: string = DEFAULT_SQS_ENDPOINT, fetchFn: Fetch = fetch) {
+  return {
+    /** Deletes each queue; one that does not exist is skipped. Throws after trying them all. */
+    async delete(names: readonly string[]): Promise<void> {
+      const failed: string[] = [];
+      for (const name of names) {
+        const result = await sqsCall(fetchFn, endpoint, 'DeleteQueue', {
+          QueueUrl: queueUrl(endpoint, name),
+        }).catch(() => undefined);
+        if (result === undefined) failed.push(name);
+        else if (result.status >= 300 && !missingQueue(result.body)) failed.push(name);
+      }
+      if (failed.length > 0) throw new Error(`deleting ${failed.length} queue(s) failed`);
+    },
+    /** The names of the queues whose name starts with `prefix`. */
+    async list(prefix: string = HOLDOUT_QUEUE_PREFIX): Promise<string[]> {
+      const result = await sqsCall(fetchFn, endpoint, 'ListQueues', { QueueNamePrefix: prefix });
+      if (result.status >= 300) throw new Error(`listing queues failed (HTTP ${result.status})`);
+      const urls = Array.isArray(result.body.QueueUrls) ? result.body.QueueUrls : [];
+      return urls.map((u) => String(u).split('/').at(-1) ?? '').sort();
+    },
+  };
+}

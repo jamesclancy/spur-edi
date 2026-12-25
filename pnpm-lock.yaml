@@ -1524,6 +1524,9 @@ importers:
       '@spur/adapters-local':
         specifier: workspace:*
         version: link:../../packages/adapters-local
+      '@spur/api':
+        specifier: workspace:*
+        version: link:../../apps/api
       '@spur/channels':
         specifier: workspace:*
         version: link:../../packages/channels
@@ -1570,9 +1573,6 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@spur/api':
-        specifier: workspace:*
-        version: link:../../apps/api
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
