@@ -185,6 +185,23 @@ describe('REQ-ARC-002 node-cron ScheduleStore', () => {
       await expect.poll(() => queue.sent.length, { timeout: 2000, interval: 10 }).toBe(1);
     });
 
+    it('SPEC-Q-425 after the clock moves back, it fires nothing then, and fires the next match', async () => {
+      const queue = new RecordingQueue();
+      const clock = new TestClock('2036-03-01T10:00:00.000Z');
+      const store = new CronScheduleStore({ queue, clock, tickMs: 10 });
+      stores.push(store);
+      await store.upsert('nine', '0 0 9 * * *', 'UTC', makeJob(1));
+      expect(store.nextRun('nine')?.toISOString()).toBe('2036-03-02T09:00:00.000Z');
+      await new Promise((r) => setTimeout(r, 40));
+      clock.set('2036-03-01T08:00:00.000Z');
+      await expect
+        .poll(() => store.nextRun('nine')?.toISOString(), { timeout: 2000, interval: 10 })
+        .toBe('2036-03-01T09:00:00.000Z');
+      expect(queue.sent).toEqual([]);
+      clock.set('2036-03-01T09:00:00.000Z');
+      await expect.poll(() => queue.sent.length, { timeout: 2000, interval: 10 }).toBe(1);
+    });
+
     it('WP-310c skips a matching second while the last send is still in flight', async () => {
       let release: (() => void) | undefined;
       let calls = 0;

@@ -90,6 +90,8 @@ export class CronScheduleStore implements ScheduleStore {
   readonly #clock: Clock | undefined;
   readonly #tickMs: number;
   #timer: ReturnType<typeof setInterval> | undefined;
+  /** Clock-driven only: the clock time the last tick read. */
+  #lastNow: Date | undefined;
 
   constructor(options: CronScheduleStoreOptions) {
     this.#queue = options.queue;
@@ -117,7 +119,9 @@ export class CronScheduleStore implements ScheduleStore {
       timezone: entry.timezone,
     });
     const matcher = new CronNextMatcher(entry.cron, entry.timezone, task);
-    const next = matcher.nextAfter(this.#clock.now());
+    const now = this.#clock.now();
+    const next = matcher.nextAfter(now);
+    this.#lastNow ??= now;
     this.#tasks.set(id, { entry, task, matcher, next, busy: false });
     this.#startTimer(this.#clock);
   }
@@ -157,6 +161,7 @@ export class CronScheduleStore implements ScheduleStore {
     if (this.#timer === undefined) return;
     clearInterval(this.#timer);
     this.#timer = undefined;
+    this.#lastNow = undefined;
   }
 
   /**
@@ -165,10 +170,17 @@ export class CronScheduleStore implements ScheduleStore {
    * tick's work does not grow with the size of a clock jump.
    */
   // SPEC-Q-425: a forward jump over any number of matching times fires the schedule once.
-  // A clock that stands still or moves back never reaches the next match, so it fires nothing.
+  // A clock that stands still or moves back fires nothing. After a move back, each schedule's
+  // next match is searched again from the new time, so matches before the old next one still fire.
   #tick(clock: Clock): void {
     const now = clock.now();
+    const movedBack = this.#lastNow !== undefined && now < this.#lastNow;
+    this.#lastNow = now;
     for (const slot of this.#tasks.values()) {
+      if (movedBack && slot.matcher !== undefined) {
+        slot.next = slot.matcher.nextAfter(now);
+        continue;
+      }
       if (slot.matcher === undefined || !slot.next || now < slot.next) continue;
       slot.next = slot.matcher.nextAfter(now);
       // A match while the last send is in flight is skipped, like node-cron's `noOverlap`.
