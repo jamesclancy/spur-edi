@@ -3,7 +3,8 @@
 // name and version.
 import type { GrammarDocument } from '@spur/grammar';
 import type { Artifact, CompiledConfig, CompiledGrammar } from '@spur/ports';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { CdxWriter, readCdxIndex } from '../../src/cdx/index.ts';
 import { createRunFunctions, LEASE_SECONDS } from '../../src/index.ts';
 import { GrammarLookup } from '../../src/parse/config.ts';
 import { documentGrammar } from '../../src/parse/restart.ts';
@@ -35,7 +36,7 @@ import {
   pushAndWork,
   work,
 } from '../runs/support.ts';
-import { publish } from '../translate/support.ts';
+import { jsonOrder, publish } from '../translate/support.ts';
 import {
   ALL_GRAMMARS,
   artifact,
@@ -241,6 +242,95 @@ describe('WP-324 a retried document keeps its grammar', () => {
     expect(done).toMatchObject({ status: 'ok', stage: 'translated' });
     expect(expected).toContain('ZHD*PO-1*20261221~');
     expect(await envelopedText(world, done)).toBe(expected);
+  });
+});
+
+/**
+ * Runs `fn` while the engine writes chunk objects as it did before WP-324: `appendGrammar` writes
+ * nothing, so a stored tree is followed by whatever record came next.
+ */
+async function inOldLayout<T>(fn: () => Promise<T>): Promise<T> {
+  const append = CdxWriter.prototype.append;
+  const spy = vi.spyOn(CdxWriter.prototype, 'append').mockImplementation(function (
+    this: CdxWriter,
+    kind,
+    artifactId,
+    body,
+  ) {
+    const keys = typeof body === 'object' && body !== null ? Object.keys(body) : [];
+    if (kind === 'output' && keys.length === 1 && keys[0] === 'grammar') return -1;
+    return append.call(this, kind, artifactId, body);
+  });
+  try {
+    return await fn();
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+/** The kinds and artifact ids of the records of the chunk object a stored tree is in. */
+async function layoutOf(world: World, document: Artifact): Promise<string[]> {
+  const key = document.tree?.key ?? '';
+  const index = readCdxIndex(await readAll(await world.adapters.blobs.get(key)));
+  return index.map((e) => `${e.kind}:${e.artifactId}`);
+}
+
+describe('WP-324 AC4 a document stored before WP-324 is retried as before', () => {
+  it('Q-540 AC4 a document retried from parsed, whose tree is followed by the next tree, takes the lookup of its file plan', async () => {
+    const world = await flowWorld();
+    await setConfig(world, ({ routes }) => ({
+      routes: routes.map((r) => ({ ...r, mode: 'passthrough', outbound: [] })),
+    }));
+    const file = await inOldLayout(() =>
+      pushAndWork(world, interchange([ordersMessage('1'), ordersMessage('2')])),
+    );
+    const [first, second] = await documentsOf(world, file.id);
+    if (first === undefined || second === undefined) throw new Error('two documents expected');
+    expect(first).toMatchObject({ stage: 'parsed', error: { code: 'NO_OUTBOUND_LEG' } });
+    // The layout main writes: one tree after the other, no grammar records.
+    expect(await layoutOf(world, first)).toEqual([`tree:${first.id}`, `tree:${second.id}`]);
+
+    // As before WP-324: the plan finds the newest grammar, here the tenant's version 2.
+    await repairPassthrough(world, withTenant(ORDERS_V2));
+    await retry(world, first.id);
+    await work(world);
+    expect(await artifact(world, first.id)).toMatchObject({ status: 'ok', stage: 'parsed' });
+    const sent = Object.values(await filesIn(world.folders.out));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("BGM+220+9+PO-1'");
+  });
+
+  it('Q-540 AC4 a document retried from translated, whose tree is followed by another merged member, takes the lookup by message type', async () => {
+    const world = await outboundWorld([x12Order('PO-1'), jsonOrder('PO-7')], {
+      legs: [outLeg({ editype: 'x12', mergePolicy: { kind: 'per-run' } })],
+    });
+    const file = await inOldLayout(() => pushFile(world));
+    const outputs = atStage(await descendants(world, file), 'translated');
+    const x12 = outputs.find((o) => o.editype === 'x12');
+    const json = outputs.find((o) => o.editype === 'json');
+    if (x12 === undefined || json === undefined) throw new Error('two outputs expected');
+    expect(json).toMatchObject({ status: 'error', error: { code: 'NO_OUTBOUND_LEG' } });
+    // The JSON output's tree is followed by the X12 output's merge record, `{ tree, grammar }`,
+    // which names DEMO_850@1: not the JSON document's grammar.
+    const layout = await layoutOf(world, json);
+    expect(layout.slice(layout.indexOf(`output:${json.id}`))).toEqual([
+      `output:${json.id}`,
+      `output:${x12.id}`,
+    ]);
+
+    await setConfig(world, (c) => ({
+      routes: c.routes.map((r) => ({
+        ...r,
+        outbound: [...r.outbound, outLeg({ id: 'json', editype: 'json', seq: 2 })],
+      })),
+    }));
+    await retry(world, json.id);
+    await work(world);
+    const done = await artifact(world, json.id);
+    expect(done).toMatchObject({ status: 'ok', stage: 'translated' });
+    expect(JSON.parse(await envelopedText(world, done))).toMatchObject({
+      header: { orderNumber: 'PO-7' },
+    });
   });
 });
 
