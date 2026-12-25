@@ -41,6 +41,13 @@ deletes queues with unsigned SQS calls (Q-420), so `SPUR_SQS_ENDPOINT` must be t
 a loopback address, `localhost` or a compose service name. Any other endpoint, AWS above all, is
 a usage error.
 
+The mail twins (WP-314e): `SPUR_HOLDOUT_MAILPIT_API_URL` (default `http://127.0.0.1:8025`) is
+where the runner reads what `smtp` channels sent; it must be `https`, or `http` on a loopback
+address, `localhost` or a compose service name (Q-495). `SPUR_HOLDOUT_GREENMAIL_IMAPS` (default
+`127.0.0.1:3993`) is the IMAPS endpoint of the GreenMail behind `pop3` channels, since their
+settings name only the POP3S port. Drops into `imap` and `pop3` channels go over IMAP with TLS 1.2
+or later, checked against the channel's `caCertificate`, as the channel's user.
+
 Worker warnings and errors go to stderr as JSON lines; the report goes to stdout.
 
 ## Memory and `--concurrency`

@@ -1,5 +1,6 @@
 import { idSchema } from '@spur/domain';
 import { z } from 'zod';
+import { commonOutboundShape } from '../common-settings.ts';
 import { type DestinationPolicy, literalAddressIssue } from '../destination/index.ts';
 import type { SecretField } from '../types.ts';
 
@@ -58,6 +59,7 @@ export type HttpOutAuth = z.infer<typeof httpOutAuthSchema>;
 /** `http-out` settings (REQ-CH-009). Default success codes: 200 to 299. */
 export const httpOutSettingsSchema = z
   .strictObject({
+    ...commonOutboundShape,
     url: httpUrl,
     method: z.enum(['POST', 'PUT']).default('POST'),
     headers: headersSchema.default({}),

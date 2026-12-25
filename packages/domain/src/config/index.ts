@@ -14,6 +14,7 @@ import { tenantSettingsSchema } from './tenant.ts';
 
 export * from './channel.ts';
 export * from './envelope.ts';
+export * from './hooks.ts';
 export * from './json.ts';
 export * from './misc.ts';
 export * from './partner.ts';
