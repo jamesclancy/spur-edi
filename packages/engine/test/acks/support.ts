@@ -117,13 +117,15 @@ export const ACK_999: GrammarDocument = {
 };
 
 /** The 999 records with an ST record that declares ST03, the implementation convention (Q-445). */
+const SET_ST = X12_SET.records?.ST as RecordDef;
+
 export const ACK_999_ST03: GrammarDocument = {
   ...ACK_999,
   records: {
     ...ACK_999.records,
     ST: {
       fields: [
-        ...((X12_SET.records?.ST as RecordDef).fields as Field[]),
+        ...(SET_ST.fields ?? []),
         { id: 'ST03', title: 'Implementation convention reference', type: 'AN', min: 1, max: 35 },
       ],
     },
