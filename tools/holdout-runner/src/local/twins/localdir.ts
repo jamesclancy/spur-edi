@@ -1,9 +1,10 @@
-import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import type { OutboundFile } from '../../target.ts';
 import {
   notEmpty,
+  relocated,
   type TwinChannel,
   type TwinDriver,
   tempNameOf,
@@ -59,6 +60,21 @@ export function createLocaldirDriver(): TwinDriver {
         if ((error as { code?: unknown }).code === 'ENOENT') return [];
         throw error;
       });
+    },
+    folders: {
+      at: (channel, folder) => relocated(channel, 'folder', folder),
+      exists: (_channel, _secrets, folder) =>
+        // lstat: a link at the path is there, even when it points nowhere.
+        lstat(resolve(folder)).then(
+          () => true,
+          (error: unknown) => {
+            if ((error as { code?: unknown }).code === 'ENOENT') return false;
+            throw error;
+          },
+        ),
+      async remove(_channel, _secrets, folder) {
+        await rm(resolve(folder), { recursive: true, force: true });
+      },
     },
     async close() {},
   };

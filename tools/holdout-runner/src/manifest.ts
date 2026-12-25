@@ -1,6 +1,8 @@
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, resolve, sep } from 'node:path';
+import { readBundleArchive } from '@spur/graphql';
 import { z } from 'zod';
+import { misplacedTwinTokens } from './bindings.ts';
 import { parseIgnore } from './compare/ignore.ts';
 import { UsageError } from './errors.ts';
 import { CAPTURE_IN_TEXT, type Manifest2, manifest2Schema } from './format2.ts';
@@ -140,6 +142,26 @@ async function checkTemplates(m: Manifest2, folder: string, name: string): Promi
   }
 }
 
+/**
+ * Every bound channel is a channel of the bundle, and its `{twin.*}` tokens fit its type (CR-037
+ * section 5). A bundle that cannot be read is left to the setup, which refuses it.
+ */
+async function checkBindings(m: Manifest2, folder: string, name: string): Promise<void> {
+  if (m.channels === undefined) return;
+  const read = readBundleArchive(await readFile(insideFolder(folder, m.bundle, name)));
+  if (!read.ok) return;
+  const types = new Map(read.content.channels.map((c) => [c.code, String(c.type)]));
+  const invalid = (rule: string) => new UsageError(`Scenario ${name}: invalid manifest (${rule})`);
+  for (const [code, binding] of Object.entries(m.channels)) {
+    const type = types.get(code);
+    if (type === undefined) throw invalid(`channels.${code}: names no channel of the bundle`);
+    const misplaced = misplacedTwinTokens(binding, type);
+    if (misplaced.length > 0) {
+      throw invalid(`channels.${code}: ${misplaced.join(', ')} not available for type ${type}`);
+    }
+  }
+}
+
 /** One schema issue as `path`, `path: unknown field x` or `path: <rule>`; never a value. */
 function describeIssue(i: z.core.$ZodIssue): string {
   const path = i.path.join('.') || '(root)';
@@ -181,7 +203,10 @@ export async function loadScenario(folder: string, set: SetId): Promise<Scenario
       throw new UsageError(`Scenario ${name}: ${(error as Error).message}`);
     }
   }
-  if (manifest.format === 2) await checkTemplates(manifest, folder, name);
+  if (manifest.format === 2) {
+    await checkTemplates(manifest, folder, name);
+    await checkBindings(manifest, folder, name);
+  }
   return { name, set, critical: manifest.tags[0] === 'critical', folder, manifest };
 }
 

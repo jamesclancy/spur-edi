@@ -13,9 +13,12 @@ import {
 import { apiKey, membership, tenant } from '@spur/db/schema';
 import type { Artifact, Clock } from '@spur/ports';
 import { z } from 'zod';
+import { replaceTokens, TokenError, tokenValues } from '../bindings.ts';
+import { isScenarioFolder, scenarioRoot } from '../format2.ts';
 import {
   type ArchiveCopy,
   type ArtifactView,
+  type ChannelBinding,
   type ChannelHealthView,
   type EventView,
   type OutboundFile,
@@ -33,6 +36,7 @@ import {
   type TwinChannel,
   type TwinDriver,
   type TwinDrivers,
+  type TwinFolders,
   type TwinSecrets,
 } from './twins/index.ts';
 
@@ -103,8 +107,8 @@ export interface LocalTargetOptions {
   fetch?: Fetch;
   /** Default the system clock. */
   clock?: Clock;
-  /** Default `createScenarioTenant` on `db`. */
-  createTenant?: (name: string) => Promise<ScenarioTenant>;
+  /** Default `createScenarioTenant` on `db`; `settings` is the manifest's `tenant.settings`. */
+  createTenant?: (name: string, settings: Record<string, unknown>) => Promise<ScenarioTenant>;
   /** How long an applied import may run. Default 60 s. */
   applyTimeoutMs?: number;
   /** Twin drivers by channel type (WP-314b). Default `defaultTwinDrivers`. */
@@ -118,6 +122,7 @@ const channelsSchema = z.object({
     z.object({
       id: z.string(),
       code: z.string(),
+      name: z.string().optional(),
       direction: z.string(),
       type: z.string(),
       settings: z.record(z.string(), z.unknown()),
@@ -175,6 +180,7 @@ export async function createScenarioTenant(
   db: Database,
   name: string,
   clock: Clock,
+  settings: Record<string, unknown> = {},
 ): Promise<ScenarioTenant> {
   const tenantId = randomUUID();
   const keyId = randomUUID();
@@ -186,7 +192,9 @@ export async function createScenarioTenant(
       id: tenantId,
       slug: `holdout-${tenantId.slice(0, 8)}`,
       name: `Holdout ${name}`.slice(0, 120),
-      settings: {},
+      // WP-314g, CR-037 decision point 6: `tenant.settings`, checked with its schema at load and
+      // again by insertValidated.
+      settings,
       createdAt: clock.now(),
     });
     await tx.insert(membership).values({ tenantId, userId: admin, role: 'admin' });
@@ -251,6 +259,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
   const refuseClosed = (): SetupError =>
     new SetupError('the run was interrupted before the scenario started');
   return {
+    kind: 'local',
     async open(setup: ScenarioSetup): Promise<Session> {
       if (closed) throw refuseClosed();
       const token = scenarioToken(setup.name);
@@ -306,9 +315,12 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       const db = options.db;
       const create =
         options.createTenant ??
-        (db === undefined ? undefined : (n: string) => createScenarioTenant(db, n, clock));
+        (db === undefined
+          ? undefined
+          : (n: string, settings: Record<string, unknown>) =>
+              createScenarioTenant(db, n, clock, settings));
       if (create === undefined) throw new Error('no database');
-      created = await create(setup.name);
+      created = await create(setup.name, setup.tenantSettings ?? {});
     } catch {
       throw new SetupError('creating the scenario tenant failed');
     }
@@ -318,11 +330,12 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     await applyBundle(api, setup.bundle, fetchFn, clock, options.applyTimeoutMs ?? 60_000);
 
     const { channels: rows } = await api.request(
-      'query HoldoutChannels { channels { id code direction type settings } }',
+      'query HoldoutChannels { channels { id code name direction type settings } }',
       {},
       channelsSchema,
     );
     const channels = new Map<string, TwinChannel>();
+    const rowOf = new Map(rows.map((row) => [row.code, row]));
     for (const row of rows) {
       channels.set(row.code, {
         id: row.id,
@@ -331,6 +344,28 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         type: row.type,
         settings: row.settings,
       });
+    }
+    // Twins of every channel the manifest names and every outbound channel (WP-314b).
+    const drivers = new Map<string, TwinDriver>();
+    const driverFor = (type: string): TwinDriver | undefined => {
+      let driver = drivers.get(type);
+      const factory = twinDrivers[type];
+      if (driver === undefined && factory !== undefined) {
+        driver = factory({ scenario: token, tenantId, apiBase: stack.apiBase });
+        drivers.set(type, driver);
+      }
+      return driver;
+    };
+    const closeDrivers = async (): Promise<void> => {
+      for (const driver of drivers.values()) await driver.close().catch(() => {});
+    };
+
+    let bound: Map<string, BoundPrepare>;
+    try {
+      bound = await bindChannels(api, setup.bindings ?? {}, channels, rowOf, driverFor, token);
+    } catch (error) {
+      await closeDrivers();
+      throw error;
     }
     for (const [code, secret] of Object.entries(setup.secrets)) {
       const channel = channels.get(code);
@@ -345,18 +380,12 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       refuseErrors(`setChannelSecret for channel ${code}`, setChannelSecret.errors);
     }
 
-    // Twins of every channel the manifest names and every outbound channel (WP-314b).
-    const drivers = new Map<string, TwinDriver>();
-    const driverFor = (type: string): TwinDriver | undefined => {
-      let driver = drivers.get(type);
-      const factory = twinDrivers[type];
-      if (driver === undefined && factory !== undefined) {
-        driver = factory({ scenario: token, tenantId, apiBase: stack.apiBase });
-        drivers.set(type, driver);
-      }
-      return driver;
-    };
     const twins = new Map<string, Twin>();
+    const twinOf = (code: string): Twin => {
+      const twin = twins.get(code);
+      if (twin === undefined) throw new SetupError(`channel ${code} has no twin`);
+      return twin;
+    };
     for (const channel of channels.values()) {
       const named = setup.channels.includes(channel.code);
       if (!named && channel.direction !== 'out') continue;
@@ -390,37 +419,102 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       });
     }
     for (const code of setup.channels) {
-      if (!channels.has(code)) throw new SetupError(`the bundle has no channel ${code}`);
+      if (!channels.has(code)) {
+        await closeDrivers();
+        throw new SetupError(`the bundle has no channel ${code}`);
+      }
     }
-    const closeDrivers = async (): Promise<void> => {
-      for (const driver of drivers.values()) await driver.close().catch(() => {});
+
+    // WP-314g: prepared folders, each on its channel's twin, moved there by the driver.
+    const folders: { twin: Twin; folder: string; at: TwinChannel; key: string }[] = [];
+    try {
+      for (const [code, prepare] of bound) {
+        const twin = twinOf(code);
+        const { folders: support } = twin.driver;
+        if (prepare.folders.length > 0 && support === undefined) {
+          throw new SetupError(`channel ${code}: the ${twin.channel.type} twin has no folders`);
+        }
+        for (const folder of prepare.folders) {
+          const at = (support as TwinFolders).at(twin.channel, folder);
+          folders.push({ twin, folder, at, key: twin.driver.claimKey(at, twin.secrets) });
+        }
+      }
+    } catch (error) {
+      await closeDrivers();
+      throw error;
+    }
+    /** The prepared folders this session made: the only ones it ever removes (review of #286). */
+    const madeFolders: typeof folders = [];
+    const removeFolders = async (): Promise<void> => {
+      for (const { twin, folder } of madeFolders.splice(0).reverse()) {
+        await twin.driver.folders?.remove(twin.channel, twin.secrets, folder).catch(() => {});
+      }
     };
 
     // SPEC-Q-287 point 2: scenarios that apply the same bundle share its twin locations, so a
     // scenario waits until no open session holds one of them. Otherwise a parallel scenario's
     // worker could take this one's drop, or its output could satisfy this one's expectations.
-    const release = await locations.claim([...new Set([...twins.values()].map((t) => t.key))]);
+    // WP-314g: the keys come from the bound settings, and prepared folders are held too, so
+    // locations bound with `{scenario}` never wait for another scenario.
+    const release = await locations.claim([
+      ...new Set([...[...twins.values()].map((t) => t.key), ...folders.map((f) => f.key)]),
+    ]);
     let worker: TenantWorker;
+    /** Twins a prepared file went into: cleaned when the setup fails after it. */
+    const placed = new Set<Twin>();
     try {
+      for (const prepared of folders) {
+        const { twin, folder } = prepared;
+        const support = twin.driver.folders as TwinFolders;
+        // Review of #288: the `{scenario}` folder first, so the one `mkdir -p` makes is removed too.
+        const root = scenarioRoot(folder, token);
+        const steps =
+          root === folder
+            ? [prepared]
+            : [{ ...prepared, folder: root, at: support.at(twin.channel, root) }, prepared];
+        for (const step of steps) {
+          // Made by this session already (the same twin and folder, checked absent then).
+          if (madeFolders.some((c) => c.twin === twin && c.folder === step.folder)) continue;
+          // Every other folder that is there already is not the scenario's: refused, never removed.
+          const there = await guard(twin, 'check a prepared folder', () =>
+            support.exists(twin.channel, twin.secrets, step.folder),
+          );
+          if (there)
+            throw new SetupError(`channel ${twin.channel.code}: a prepared folder already exists`);
+          madeFolders.push(step);
+          await guard(twin, 'prepare a folder', () => twin.driver.prepare(step.at, twin.secrets));
+        }
+      }
       for (const twin of twins.values()) {
         if (twin.observeOnly) continue;
         await guard(twin, 'prepare the location', () =>
           twin.driver.prepare(twin.channel, twin.secrets),
         );
       }
+      for (const [code, prepare] of bound) {
+        const twin = twinOf(code);
+        for (const file of prepare.files) {
+          const at =
+            file.folder === undefined
+              ? twin.channel
+              : (twin.driver.folders as TwinFolders).at(twin.channel, file.folder);
+          placed.add(twin);
+          await guard(twin, 'place a prepared file', () =>
+            twin.driver.drop(at, twin.secrets, file.name, file.bytes),
+          );
+        }
+      }
       worker = await stack.startWorker(tenantId).catch(() => {
         throw new SetupError('starting the worker for the scenario tenant failed');
       });
     } catch (error) {
+      for (const twin of placed)
+        await twin.driver.clean(twin.channel, twin.secrets).catch(() => {});
+      await removeFolders();
       await closeDrivers();
       release();
       throw error;
     }
-    const twinOf = (code: string): Twin => {
-      const twin = twins.get(code);
-      if (twin === undefined) throw new SetupError(`channel ${code} has no twin`);
-      return twin;
-    };
     let sessionClosed = false;
     return {
       tenantId,
@@ -453,6 +547,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
           stage: a.stage,
           status: a.status,
           ackState: a.ackState,
+          ackDueAt: a.ackDueAt,
           filename: a.filename,
           messageType: a.messageType,
           businessRef: a.businessRef,
@@ -528,6 +623,8 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
             if (twin.observeOnly) continue;
             await twin.driver.clean(twin.channel, twin.secrets).catch(() => {});
           }
+          // WP-314g: prepared folders go too, with whatever the scenario left in them.
+          await removeFolders();
         } finally {
           await closeDrivers();
           release();
@@ -536,6 +633,103 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       },
     };
   }
+}
+
+/** A bound channel's preparation, tokens replaced (CR-037 section 5). */
+interface BoundPrepare {
+  folders: string[];
+  files: { name: string; folder?: string | undefined; bytes: Uint8Array }[];
+}
+
+const bindPayload = z.object({
+  upsertChannel: z.object({
+    channel: z.object({ settings: z.record(z.string(), z.unknown()) }).nullish(),
+    errors: userErrors,
+  }),
+});
+
+/**
+ * Applies the manifest's channel bindings after the bundle (CR-037 section 5, WP-314g): replaces
+ * the tokens (`{scenario}` per scenario, `{twin.*}` from the driver of the channel's type), saves
+ * the merged settings with `upsertChannel`, which checks them against the type's schema, and
+ * updates `channels` in place. Returns each bound channel's preparation, tokens replaced. A
+ * refusal names the channel and the field paths only.
+ */
+async function bindChannels(
+  api: ReturnType<typeof createApiClient>,
+  bindings: Readonly<Record<string, ChannelBinding>>,
+  channels: Map<string, TwinChannel>,
+  rows: ReadonlyMap<string, { name?: string | undefined; direction: string }>,
+  driverFor: (type: string) => TwinDriver | undefined,
+  scenario: string,
+): Promise<Map<string, BoundPrepare>> {
+  const out = new Map<string, BoundPrepare>();
+  for (const [code, binding] of Object.entries(bindings)) {
+    const channel = channels.get(code);
+    const row = rows.get(code);
+    if (channel === undefined || row === undefined) {
+      throw new SetupError(`the bundle has no channel ${code}`);
+    }
+    const values = tokenValues(scenario, driverFor(channel.type)?.tokens?.(channel) ?? {});
+    const replace = <T>(value: T): T => {
+      try {
+        return replaceTokens(value, values);
+      } catch (error) {
+        if (error instanceof TokenError) throw new SetupError(`channel ${code}: ${error.message}`);
+        throw error;
+      }
+    };
+    if (binding.settings !== undefined) {
+      const settings = { ...channel.settings, ...replace(binding.settings) };
+      const { upsertChannel } = await api.request(
+        `mutation HoldoutBind($input: ChannelInput!) {
+          upsertChannel(input: $input) { channel { settings } errors { code field } }
+        }`,
+        {
+          input: {
+            id: channel.id,
+            code,
+            name: row.name ?? code,
+            direction: row.direction,
+            type: channel.type,
+            settings,
+          },
+        },
+        bindPayload,
+      );
+      if (upsertChannel.errors.length > 0) {
+        const fields = upsertChannel.errors.map((e) => {
+          const path = e.field ?? [];
+          return (path[0] === 'input' ? path.slice(1) : path).join('.') || 'settings';
+        });
+        throw new SetupError(
+          `channel ${code}: the binding was refused at ${[...new Set(fields)].join(', ')}`,
+        );
+      }
+      if (upsertChannel.channel == null) {
+        throw new SetupError(`channel ${code}: upsertChannel returned no channel`);
+      }
+      channel.settings = upsertChannel.channel.settings;
+    }
+    if (binding.prepare !== undefined) {
+      const folders = replace(binding.prepare.folders);
+      // Review of #288: the Q-521 rule holds for the folders as the twin gets them.
+      if (folders.some((f) => !isScenarioFolder(f, scenario))) {
+        throw new SetupError(
+          `channel ${code}: a prepared folder breaks the folder rule after its tokens are replaced`,
+        );
+      }
+      out.set(code, {
+        folders,
+        files: binding.prepare.files.map((f) => ({
+          name: f.name,
+          folder: f.folder === undefined ? undefined : replace(f.folder),
+          bytes: f.bytes,
+        })),
+      });
+    }
+  }
+  return out;
 }
 
 interface Twin {
@@ -570,7 +764,10 @@ export function locationClaims(): { claim(keys: readonly string[]): Promise<() =
   return {
     async claim(wanted) {
       for (;;) {
-        const busy = wanted.flatMap((k) => held.get(k) ?? []);
+        // A parent and a child location overlap (review of #286).
+        const busy = [...held].flatMap(([key, until]) =>
+          wanted.some((k) => overlaps(k, key)) ? [until] : [],
+        );
         if (busy.length === 0) break;
         await Promise.race(busy);
       }
@@ -586,6 +783,16 @@ export function locationClaims(): { claim(keys: readonly string[]): Promise<() =
     },
   };
 }
+
+/** `child` is `parent` or a path below it; a final `/` does not count. */
+function isUnder(child: string, parent: string): boolean {
+  const c = child.replace(/\/+$/, '');
+  const p = parent.replace(/\/+$/, '');
+  return c === p || c.startsWith(`${p}/`);
+}
+
+/** Two claim keys overlap when one location is the other or below it. */
+const overlaps = (a: string, b: string): boolean => isUnder(a, b) || isUnder(b, a);
 
 /** Attempts of one artifact read, and the pause after the first failure. */
 const READ_ATTEMPTS = 3;

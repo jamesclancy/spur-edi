@@ -16,7 +16,7 @@ import type { Expect2 } from './format2.ts';
 import { insideFolder, type Scenario, type SetId } from './manifest.ts';
 import { needsEvents, type Observations, observationSymptoms } from './observations.ts';
 import { resolver, runSteps, safe } from './steps.ts';
-import type { ArtifactView, Session, Target } from './target.ts';
+import type { ArtifactView, ChannelBinding, Session, Target } from './target.ts';
 
 export interface ScenarioResult {
   name: string;
@@ -77,12 +77,43 @@ function channelsOf(scenario: Scenario): { channels: string[]; observeOnly: stri
       ...(e.remote ?? []).map((r) => r.channel),
       ...(e.outbound ?? []).map((o) => o.channel),
     ]),
+    // WP-314g: bound and prepared channels are reached through their twins.
+    ...(m.format === 2 ? Object.keys(m.channels ?? {}) : []),
   ]);
   // SPEC-Q-546: a channel the manifest names only for its health is never logged in to by the
   // runner, so a scenario can give it a wrong secret.
   const health = new Set(observations.flatMap((e) => (e.channels ?? []).map((c) => c.channel)));
   const channels = [...new Set([...touched, ...Object.keys(m.secrets ?? {}), ...health])];
   return { channels, observeOnly: channels.filter((c) => health.has(c) && !touched.has(c)) };
+}
+
+/** The manifest's `channels` with the prepared files read from the scenario folder (WP-314g). */
+async function bindingsOf(
+  channels: NonNullable<Extract<Scenario['manifest'], { format: 2 }>['channels']>,
+  file: (rel: string) => Promise<Buffer>,
+): Promise<Record<string, ChannelBinding>> {
+  const out: Record<string, ChannelBinding> = {};
+  for (const [code, binding] of Object.entries(channels)) {
+    const prepare = binding.prepare;
+    out[code] = {
+      ...(binding.settings === undefined ? {} : { settings: binding.settings }),
+      ...(prepare === undefined
+        ? {}
+        : {
+            prepare: {
+              folders: prepare.folders ?? [],
+              files: await Promise.all(
+                (prepare.files ?? []).map(async (f) => ({
+                  name: f.name,
+                  folder: f.folder,
+                  bytes: await file(f.file),
+                })),
+              ),
+            },
+          }),
+    };
+  }
+  return out;
 }
 
 async function observe(
@@ -132,6 +163,10 @@ export async function runScenario(
   if (missing.length > 0) {
     return result(missing.map((f) => `setup failed: ${f} is not supported by this runner yet`));
   }
+  // CR-037 decision point 6: tenant settings on staging wait for a G6 change.
+  if (m.format === 2 && m.tenant !== undefined && target.kind === 'aws') {
+    return result(['setup failed: tenant settings: not available on target aws']);
+  }
   const steps = m.format === 2 ? m.steps : undefined;
   const settleMs = (m.format === 2 ? (m.settleSeconds ?? 0) : 0) * 1000;
   const captures = new Map<string, string>();
@@ -149,6 +184,12 @@ export async function runScenario(
       bundle,
       secrets: m.secrets ?? {},
       ...named,
+      ...(m.format === 2 && m.tenant !== undefined
+        ? { tenantSettings: m.tenant.settings as Record<string, unknown> }
+        : {}),
+      ...(m.format === 2 && m.channels !== undefined
+        ? { bindings: await bindingsOf(m.channels, file) }
+        : {}),
     });
   } catch (error) {
     return result([`setup failed: ${safe(error)}`]);
