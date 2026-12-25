@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -290,6 +290,62 @@ describe('WP-314k per-scenario queues, API and worker on the local target', () =
     // AC4: no scenario queue and no worker process remains, the failed setup's included.
     expect((await rec.queues.list()).filter((q) => !q.includes(adminToken))).toEqual([]);
     expect(rec.pids.filter(alive)).toEqual([]);
+  });
+
+  it("WP-314g AC7 SPEC-Q-421 one bundle whose channels are bound to different folders runs as two scenarios at once, neither seeing the other's files", async () => {
+    const root = await tempRoot();
+    const bound = join(scratch, 'bound');
+    for (const name of ['one', 'two']) {
+      const folder = join(root, 'sets', 'A', name);
+      await cp(new URL('sets/A/orders-to-json/', FIXTURES), folder, { recursive: true });
+      // One bundle for both: the first export of the demo route.
+      await writeFile(join(folder, 'bundle.zip'), bundles[0] as Uint8Array);
+      const manifestFile = join(folder, 'scenario.json');
+      const { inbound, ...manifest } = JSON.parse(await readFile(manifestFile, 'utf8'));
+      const own = join(bound, '{scenario}');
+      await writeFile(
+        manifestFile,
+        JSON.stringify({
+          ...manifest,
+          format: 2,
+          steps: inbound.map((i: Record<string, unknown>) => ({ do: 'drop', ...i })),
+          channels: {
+            'demo-in': {
+              settings: { folder: join(own, 'in') },
+              prepare: { folders: [own, join(own, 'in'), join(own, 'out')] },
+            },
+            'demo-out': { settings: { folder: join(own, 'out') } },
+          },
+        }),
+      );
+    }
+
+    const rec = recordingParts();
+    const target = createLocalTarget({ db: app.db, openStack: stackOpener(env, rec.parts) });
+    const out: string[] = [];
+    const reportFile = join(await tempRoot(), 'report.json');
+    const code = await main(
+      ['run', '--scenarios', root, '--set', 'A', '--concurrency', '2', '--report', reportFile],
+      { env: {}, out: (t) => out.push(t), err: (t) => out.push(t), target: async () => target },
+    );
+    if (code === 2) throw new Error(out.join(''));
+    const report = JSON.parse(await readFile(reportFile, 'utf8'));
+    // Each passes, so each found its one output file and nothing it did not expect.
+    expect(report.sets[0]).toMatchObject({ set: 'A', total: 2, passed: 2, failures: [] });
+    expect(code).toBe(0);
+    // At once: each worker started before the other stopped, each on its own tenant's jobs.
+    const [a, b] = rec.spans;
+    expect(a && b && a.start < (b.end ?? 0) && b.start < (a.end ?? 0)).toBe(true);
+    for (const [tenant, lines] of rec.logs) {
+      expect([...tenantsIn(lines)]).toEqual([tenant]);
+      expect(lines.some((l) => l.event === 'stage.done' && l.tenantId === tenant)).toBe(true);
+    }
+    // The bound folders are gone, and the bundle's own folders took no file.
+    expect(await readdir(bound)).toEqual([]);
+    for (const folder of ['inbound', 'outbound']) {
+      const names = await readdir(join(scratch, 'demo-1', folder)).catch(() => []);
+      expect(names).toEqual([]);
+    }
   });
 
   it('WP-314k AC3 AC4 an http-in drop reaches the scenario API, and its ingest job the scenario worker; closing the target cleans up', async () => {

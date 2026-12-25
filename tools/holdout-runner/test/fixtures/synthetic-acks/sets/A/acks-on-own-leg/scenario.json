@@ -1,0 +1,73 @@
+{
+  "format": 2,
+  "set": "A",
+  "tags": ["critical"],
+  "description": "Synthetic: an ORDERS from RETAILCO is passed through to BIGBOX; its CONTRL goes out on the partner's own acknowledgement leg, and BIGBOX's acknowledgement is due after the tenant default deadline.",
+  "bundle": "bundle.zip",
+  "tenant": {
+    "settings": {
+      "defaultAckSlaMinutes": 90
+    }
+  },
+  "steps": [
+    {
+      "do": "drop",
+      "channel": "ack-in",
+      "file": "inbound/orders.edi"
+    }
+  ],
+  "expect": {
+    "artifacts": [
+      {
+        "match": {
+          "kind": "file",
+          "direction": "in",
+          "filename": "orders.edi"
+        },
+        "status": "ok"
+      },
+      {
+        "match": {
+          "kind": "file",
+          "direction": "out",
+          "channel": "ack-contrl"
+        },
+        "count": 1,
+        "stage": "sent",
+        "status": "ok"
+      },
+      {
+        "match": {
+          "kind": "file",
+          "direction": "out",
+          "channel": "ack-out"
+        },
+        "count": 1,
+        "stage": "sent",
+        "status": "ok"
+      }
+    ],
+    "acks": [
+      {
+        "match": {
+          "kind": "file",
+          "direction": "out",
+          "channel": "ack-out"
+        },
+        "count": 1,
+        "ackState": "expected"
+      }
+    ],
+    "extraOutbound": [
+      {
+        "channel": "ack-out",
+        "name": "*"
+      },
+      {
+        "channel": "ack-contrl",
+        "name": "*"
+      }
+    ]
+  },
+  "timeBudgetSeconds": 60
+}

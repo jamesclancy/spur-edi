@@ -97,6 +97,15 @@ export class MemoryRemote {
   remove(path: string): void {
     if (!this.files.delete(abs(path))) throw new Error(`No such file ${path}`);
   }
+
+  /** Removes a folder and everything under it (WP-314g). */
+  removeTree(path: string): void {
+    const dir = abs(path);
+    if (!this.dirs.has(dir)) throw Object.assign(new Error(`No such folder ${path}`), { code: 2 });
+    const inside = (p: string) => p === dir || p.startsWith(`${dir}/`);
+    for (const p of [...this.files.keys()]) if (inside(p)) this.files.delete(p);
+    for (const p of [...this.dirs]) if (inside(p)) this.dirs.delete(p);
+  }
 }
 
 /** ssh2-sftp-client over a MemoryRemote: host key first, then the login, as an SSH server. */
@@ -144,6 +153,10 @@ export function memorySftp(remote: MemoryRemote): SftpTwinClientFactory {
     async delete(path) {
       remote.step('delete', path);
       remote.remove(path);
+    },
+    async rmdir(path) {
+      remote.step('rmdir', path);
+      remote.removeTree(path);
     },
     async end() {
       remote.ended++;
@@ -208,6 +221,11 @@ export function memoryFtp(remote: MemoryRemote): {
       async remove(path) {
         remote.step('delete', path);
         remote.remove(at(path));
+      },
+      async removeDir(path) {
+        remote.step('removeDir', path);
+        if (!remote.dirs.has(abs(at(path)))) throw ftpReply(550);
+        remote.removeTree(at(path));
       },
       close() {
         remote.ended++;

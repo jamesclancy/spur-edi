@@ -270,6 +270,7 @@ export async function localTargetFromEnv(
     },
   });
   return {
+    kind: 'local',
     open: (setup) => target.open(setup),
     async close() {
       await target.close();

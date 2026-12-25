@@ -1,0 +1,30 @@
+{
+  "format": 2,
+  "set": "B",
+  "tags": ["critical"],
+  "description": "Synthetic: the sftp bundle with its folders bound per scenario, so two scenarios that apply it run at once.",
+  "bundle": "bundle.zip",
+  "secrets": {
+    "demo-in": { "password": "set-by-the-test" },
+    "demo-out": { "password": "set-by-the-test" }
+  },
+  "channels": {
+    "demo-in": {
+      "settings": { "inboundPath": "/upload/{scenario}/in" },
+      "prepare": {
+        "folders": ["/upload/{scenario}", "/upload/{scenario}/in", "/upload/{scenario}/out"]
+      }
+    },
+    "demo-out": { "settings": { "outboundPath": "/upload/{scenario}/out" } }
+  },
+  "steps": [{ "do": "drop", "channel": "demo-in", "file": "inbound/orders.edi" }],
+  "expect": {
+    "outbound": [
+      { "channel": "demo-out", "name": "*", "file": "expected/order.json", "compare": "semantic" }
+    ],
+    "artifacts": [
+      { "match": { "kind": "file", "direction": "in", "filename": "orders.edi" }, "status": "ok" }
+    ]
+  },
+  "timeBudgetSeconds": 60
+}

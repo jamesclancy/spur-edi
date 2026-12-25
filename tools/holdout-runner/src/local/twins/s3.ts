@@ -8,7 +8,14 @@ import {
 } from '@spur/channels';
 import { z } from 'zod';
 import type { OutboundFile } from '../../target.ts';
-import { notEmpty, type TwinChannel, type TwinDriver, twinError, twinSettings } from './driver.ts';
+import {
+  notEmpty,
+  relocated,
+  type TwinChannel,
+  type TwinDriver,
+  twinError,
+  twinSettings,
+} from './driver.ts';
 
 /**
  * The local stack's S3 credentials (`SPUR_AWS_*`): the twin always signs with these, since a
@@ -112,6 +119,33 @@ export function createS3Driver(options: S3TwinOptions): TwinDriver {
       for (const object of await client.list(l.bucket, l.prefix).catch(() => [])) {
         await client.delete(l.bucket, object.key).catch(() => {});
       }
+    },
+    // A folder is a key prefix: it exists once a key is under it, so nothing is created.
+    // SPEC-Q-520 point 2: removing it deletes every object directly under the prefix (`list`
+    // returns those only).
+    folders: {
+      at: (channel, folder) =>
+        relocated(channel, channel.direction === 'in' ? 'prefix' : 'keyPrefix', folder),
+      async exists(channel, _secrets, folder) {
+        const l = locationOf(channel);
+        return (await clientOf(l).list(l.bucket, normalizePrefix(folder), 1)).length > 0;
+      },
+      async remove(channel, _secrets, folder) {
+        const l = locationOf(channel);
+        const client = clientOf(l);
+        const prefix = normalizePrefix(folder);
+        if (prefix === '') return;
+        for (const object of await client.list(l.bucket, prefix)) {
+          await client.delete(l.bucket, object.key);
+        }
+      },
+    },
+    tokens(channel) {
+      const { endpoint } = twinSettings(channel, settingsSchema);
+      if (endpoint === undefined || !URL.canParse(endpoint)) return {};
+      const url = new URL(endpoint);
+      const port = url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
+      return { host: url.hostname, port };
     },
     async close() {},
   };
