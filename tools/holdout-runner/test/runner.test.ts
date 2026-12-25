@@ -149,6 +149,61 @@ describe('runner (format "Running", section 17)', () => {
     ]);
   });
 
+  it('AC3a a read taken before the last drop returned never passes the scenario: a duplicate delivered while it ran still fails', async () => {
+    // The stack writes the first copy, then holds the drop open until the runner has read the
+    // outbound channel; the second copy lands and the drop returns while that read is in flight.
+    const outbound: { name: string; bytes: Buffer }[] = [];
+    let release!: () => void;
+    const reading = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let dropDone: Promise<void> | undefined;
+    let held = false;
+    const target: Target = {
+      async open() {
+        return {
+          tenantId: 't1',
+          outboundChannels: ['out'],
+          drop(): Promise<void> {
+            dropDone = (async () => {
+              outbound.push({ name: 'order-1.json', bytes: Buffer.from(OUTPUT) });
+              await reading;
+              outbound.push({ name: 'order-2.json', bytes: Buffer.from(OUTPUT) });
+            })();
+            return dropDone;
+          },
+          async outbound() {
+            const snapshot = [...outbound];
+            // The first read that sees the first copy: the drop finishes before it returns.
+            if (dropDone !== undefined && !held) {
+              held = true;
+              release();
+              await dropDone;
+            }
+            return snapshot;
+          },
+          artifacts: async () => [],
+          close: async () => {},
+        };
+      },
+      close: async () => {},
+    };
+    const result = await runScenario(
+      target,
+      await one({
+        expect: {
+          outbound: [
+            { channel: 'out', name: '*.json', file: 'expected/order.json', compare: 'semantic' },
+          ],
+        },
+      }),
+      fast,
+    );
+    expect(result.symptoms).toEqual([
+      'expected outbound file 1 on channel out delivered more than once',
+    ]);
+  });
+
   it('format setup and drop failures fail the scenario without quoting other errors', async () => {
     const failing = (error: Error): Target => ({
       open: async () => {
