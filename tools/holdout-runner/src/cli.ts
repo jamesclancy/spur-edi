@@ -84,6 +84,7 @@ async function run(argv: readonly string[], deps: CliDeps): Promise<number> {
     report = buildReport(results, targetName);
   } finally {
     await target.close();
+    await deps.run?.console?.close();
   }
   deps.out(formatReport(report));
   if (values.report !== undefined) {

@@ -1,4 +1,4 @@
-import { constants } from 'node:fs';
+import { constants, existsSync } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createAwsS3ClientFactory, parseLocalStackEnv } from '@spur/adapters-aws';
@@ -6,6 +6,7 @@ import { createDbClient } from '@spur/db';
 import type { LogSink } from '@spur/engine';
 import { z } from 'zod';
 import type { TargetName } from '../cli.ts';
+import { webManifest } from '../console/server.ts';
 import { UsageError } from '../manifest.ts';
 import type { Target } from '../target.ts';
 import { s3ArchiveStore } from './archives.ts';
@@ -253,6 +254,26 @@ export function localStackParts(
   };
 }
 
+/**
+ * The environment of each scenario's API and worker: the resolved stub folder and the stack's S3
+ * variables (WP-314c), and, since the built console sends persisted document ids only, the web
+ * build's manifest for the API unless the environment names manifests itself (WP-314m).
+ */
+export function scenarioStackEnv(
+  env: Record<string, string | undefined>,
+  stubRoot: string,
+  manifest: string = webManifest(),
+  exists: (path: string) => boolean = existsSync,
+): Record<string, string | undefined> {
+  return {
+    ...env,
+    SPUR_AS2_STUB_DIR: stubRoot,
+    ...(env.SPUR_PERSISTED_DOCUMENTS || !exists(manifest)
+      ? {}
+      : { SPUR_PERSISTED_DOCUMENTS: manifest }),
+  };
+}
+
 /** The target of `--target`, configured from the environment (exit 2 when it cannot be). */
 export async function localTargetFromEnv(
   name: TargetName,
@@ -281,8 +302,7 @@ export async function localTargetFromEnv(
     connectionString: parsed.data.SPUR_DATABASE_URL,
     applicationName: 'spur-holdout',
   });
-  // Each scenario's worker gets the resolved stub folder and the stack's S3 variables (WP-314c).
-  const workerEnv = { ...env, SPUR_AS2_STUB_DIR: stubRoot };
+  const workerEnv = scenarioStackEnv(env, stubRoot);
   const target = createLocalTarget({
     db: db.db,
     openStack: stackOpener(workerEnv, localStackParts(parsed.data.SPUR_SQS_ENDPOINT)),
