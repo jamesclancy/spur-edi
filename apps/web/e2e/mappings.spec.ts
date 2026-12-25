@@ -10,7 +10,13 @@ import {
   MOCK_TEST_FILES,
 } from '../../../packages/graphql/src/mocks/mapping-tests.ts';
 import { jsonOrderGrammar, packGrammar, SECTION_10_MAPPING } from '../test/fixtures/grammars.ts';
-import { axeBlocking, signIn, watchCspViolations } from './helpers.ts';
+import {
+  axeBlocking,
+  expectNameContainsText,
+  labelInNameViolations,
+  signIn,
+  watchCspViolations,
+} from './helpers.ts';
 
 /** MOCK_TEST_IDS.mapping in packages/graphql/src/mocks/mapping-tests.ts. */
 const MAPPING_ID = 'f1000000-0000-4000-8000-000000000002';
@@ -397,7 +403,7 @@ test('REQ-SCR-010 history lists every version, diffs one against the draft, and 
   await expect(table.getByRole('row')).toHaveCount(3);
   await expect(table.getByRole('row').nth(1)).toContainText('v2draft');
   await expect(table.getByRole('row').nth(2)).toContainText('v1publishedFirst release');
-  await page.getByRole('button', { name: 'Compare version 1 with the draft' }).click();
+  await page.getByRole('button', { name: 'Diff version 1 with the draft' }).click();
   const diff = page.getByRole('region', { name: 'Diff between version 1 and the draft' });
   await expect(diff.locator('del')).toContainText('export default () => {};');
   await expect(diff.locator('ins')).toContainText('export default (doc) => doc;');
@@ -508,7 +514,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.waitForLoadState('networkidle');
     await axeBlocking(page, 'trees and warnings');
     await page.goto(historyPath);
-    await page.getByRole('button', { name: 'Compare version 1 with the draft' }).click();
+    await page.getByRole('button', { name: 'Diff version 1 with the draft' }).click();
     await axeBlocking(page, 'history');
     await page.getByRole('button', { name: 'Add test case' }).click();
     await page.getByRole('dialog', { name: 'Add test case' }).waitFor();
@@ -557,7 +563,7 @@ test('REQ-WEB-007 the history pane works by keyboard only', async ({ page }) => 
   await page.locator('.monaco-editor').first().waitFor();
   // From the end of the page, Shift+Tab walks back into the history table.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  const compare = page.getByRole('button', { name: 'Compare version 1 with the draft' });
+  const compare = page.getByRole('button', { name: 'Diff version 1 with the draft' });
   await tabTo(page, compare, { back: true });
   await page.keyboard.press('Enter');
   await expect(compare).toHaveAttribute('aria-pressed', 'true');
@@ -633,3 +639,29 @@ test('REQ-SCR-011 an admin publishes a failing draft with an override reason', a
     overrideReason: 'Partner fix due Monday',
   });
 });
+
+// The mock API serves Acme's data to every tenant; Ada is an Admin in acme and a
+// Viewer (read-only) in globex.
+for (const scheme of ['light', 'dark'] as const) {
+  for (const [role, tenant] of [
+    ['an editor', 'acme'],
+    ['a read-only role', 'globex'],
+  ] as const) {
+    test(`REQ-WEB-007 SC 2.5.3 the mapping history compare button's name contains its visible text for ${role} in the ${scheme} theme`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto(`/t/${tenant}/config/mappings/${HISTORY_ID}`);
+      await page.locator('.monaco-editor').first().waitFor();
+      await page.getByRole('table', { name: 'Mapping versions' }).waitFor();
+      expect(await labelInNameViolations(page, 'history')).toEqual([]);
+      const compare = page.getByRole('button', { name: 'Diff version 1 with the draft' });
+      await expectNameContainsText(compare);
+      await expectNameContainsText(page.getByRole('button', { name: 'Open version 1' }));
+      await compare.click();
+      await expect(compare).toHaveAttribute('aria-pressed', 'true');
+      await page.getByRole('region', { name: 'Diff between version 1 and the draft' }).waitFor();
+      expect(await labelInNameViolations(page, 'comparison')).toEqual([]);
+    });
+  }
+}

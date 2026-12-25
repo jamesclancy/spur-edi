@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, request } from '@playwright/test';
+import { expect, type Locator, type Page, request } from '@playwright/test';
 import type { RecordedRequest } from './recorder.ts';
 
 export const JWT = /eyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/;
@@ -92,4 +92,24 @@ export async function axeViolations(
 /** Fails the test when the page (or `include`) has a serious or critical axe violation. */
 export async function axeBlocking(page: Page, where: string, include?: string): Promise<void> {
   expect(await axeViolations(page, where, include)).toEqual([]);
+}
+
+/** The `label-content-name-mismatch` violations only, for the SC 2.5.3 tests (WP-540). */
+export async function labelInNameViolations(page: Page, where: string): Promise<string[]> {
+  return (await axeViolations(page, where)).filter((line) =>
+    line.startsWith(`${where}: label-content-name-mismatch `),
+  );
+}
+
+/**
+ * Asserts that a control's accessible name, as the browser's accessibility tree computes it,
+ * contains its visible text (SC 2.5.3 Label in Name), ignoring case and punctuation as axe does.
+ */
+export async function expectNameContainsText(control: Locator): Promise<void> {
+  // Words hold only letters and digits, so they need no escaping in the pattern.
+  const words = (await control.innerText()).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  expect(words.length).toBeGreaterThan(0);
+  await expect(control).toHaveAccessibleName(
+    new RegExp(`(^|[^\\p{L}\\p{N}])${words.join('[^\\p{L}\\p{N}]+')}($|[^\\p{L}\\p{N}])`, 'iu'),
+  );
 }

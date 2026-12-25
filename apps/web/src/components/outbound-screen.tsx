@@ -104,7 +104,8 @@ export function OutboundScreen() {
             <RoleGate capability="resend">
               <Button
                 variant="secondary"
-                aria-label={`Resend ${name} to another channel`}
+                // SC 2.5.3 Label in Name: the name starts with the visible text.
+                aria-label={`Resend to… another channel: ${name}`}
                 onClick={() => setMoving(row.original)}
               >
                 Resend to…

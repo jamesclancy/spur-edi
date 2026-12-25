@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { axeViolations, signIn } from './helpers.ts';
+import { axeViolations, expectNameContainsText, labelInNameViolations, signIn } from './helpers.ts';
 
 // The mock API's fixtures are dated 2026-12-21, so every URL carries an explicit window.
 const WINDOW = 'from=2026-12-21T00%3A00%3A00Z&to=2026-12-21T23%3A59%3A59Z';
@@ -120,7 +120,7 @@ test('section 14 Outbound resend to another channel and Documents views by keybo
   // The first outbound file has no channel yet, so AS2-OUT is offered; GLOBEX-000000017.edi
   // already went out on AS2-OUT, the only outbound channel, so its list is empty.
   await page
-    .getByRole('button', { name: /to another channel/ })
+    .getByRole('button', { name: /^Resend to… another channel: / })
     .first()
     .focus();
   await page.keyboard.press('Enter');
@@ -171,7 +171,7 @@ for (const scheme of ['light', 'dark'] as const) {
     found.push(...(await axeViolations(page, 'documents details')));
     await page.goto(`/t/acme/outbound?${WINDOW}`);
     await page
-      .getByRole('button', { name: /to another channel/ })
+      .getByRole('button', { name: /^Resend to… another channel: / })
       .first()
       .click();
     await page
@@ -180,5 +180,21 @@ for (const scheme of ['light', 'dark'] as const) {
       .waitFor({ state: 'attached' });
     found.push(...(await axeViolations(page, 'resend dialog', '[role="dialog"]')));
     expect(found).toEqual([]);
+  });
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`REQ-WEB-007 SC 2.5.3 the outbound resend-to button's name contains its visible text in the ${scheme} theme`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    // Ada is an Admin in acme, a role that may resend.
+    await signIn(page, `/t/acme/outbound?${WINDOW}`);
+    await page.getByRole('table').getByRole('row').nth(1).waitFor();
+    const resendTo = page.getByRole('button', { name: /^Resend to… another channel: / }).first();
+    await expectNameContainsText(resendTo);
+    await expectNameContainsText(page.getByRole('button', { name: /^Resend (?!to)/ }).first());
+    await expectNameContainsText(page.getByRole('link', { name: /^Open trace for / }).first());
+    expect(await labelInNameViolations(page, 'outbound')).toEqual([]);
   });
 }
