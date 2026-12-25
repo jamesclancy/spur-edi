@@ -3,6 +3,7 @@ import { ImapFlow } from 'imapflow';
 import { connectEach, connectTargets, type DestinationOptions } from '../destination/index.ts';
 import { ChannelFailure, toChannelError } from '../errors.ts';
 import { type MailConnectionSettings, mailPort, mailTlsOptions } from '../mail/settings.ts';
+import { withTimeout } from '../test-connection.ts';
 import type { Secrets } from '../types.ts';
 
 // The part of imapflow the `imap` channel uses, behind an interface so unit tests can replace
@@ -46,8 +47,9 @@ export interface ImapConnectSettings extends MailConnectionSettings {
    */
   servername?: string | undefined;
   /**
-   * Limit for the connect and the greeting; absent, `timeoutMs`. Set by `checkedImapConnect`
-   * for a later address, which gets what is left of the timeout.
+   * Limit for the whole connect (TCP, TLS, greeting and login, which imapflow runs as one
+   * step); absent, the usual timeouts apply. Set by `checkedImapConnect` for a later address,
+   * which gets what is left of the timeout (WP-414, Q-625).
    */
   connectTimeoutMs?: number | undefined;
 }
@@ -158,7 +160,11 @@ export const connectImap: ImapConnect = async (s, secrets) => {
   };
   const mailbox = await wrap(async () => {
     try {
-      await client.connect();
+      const connecting = client.connect();
+      // A later address: the connect as a whole gets only what is left of the timeout.
+      await (s.connectTimeoutMs === undefined
+        ? connecting
+        : withTimeout(connecting, s.connectTimeoutMs));
       return await client.mailboxOpen(s.mailbox);
     } catch (error) {
       client.close();

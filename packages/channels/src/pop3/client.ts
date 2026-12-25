@@ -1,6 +1,7 @@
 import { connect as netConnect, type Socket } from 'node:net';
 import { type ConnectionOptions, connect as tlsConnect } from 'node:tls';
 import { ChannelFailure } from '../errors.ts';
+import { withTimeout } from '../test-connection.ts';
 
 // Q-050 (answered): a minimal POP3 client written from RFC 1939 (USER, PASS, STAT, LIST, UIDL,
 // RETR, DELE, QUIT) and RFC 2595 (STLS). Failures are ChannelFailures or Node socket errors,
@@ -14,7 +15,10 @@ export interface Pop3Options {
   tls: ConnectionOptions;
   /** Limit for connecting and for each reply. */
   timeoutMs: number;
-  /** Limit for connecting only, when shorter: what a later address has left (WP-414). */
+  /**
+   * Limit for the connect and the greeting together, when shorter: what a later address has
+   * left of the timeout (WP-414, Q-625). STLS and the login then get `timeoutMs` as usual.
+   */
   connectTimeoutMs?: number | undefined;
   /** Largest multi-line reply accepted; a larger one fails as rejected. */
   maxReplyBytes: number;
@@ -230,9 +234,16 @@ export async function connectPop3(
   username: string,
   password: string,
 ): Promise<Pop3Session> {
+  const started = performance.now();
   const connection = new Pop3Connection(await openSocket(options), options);
   try {
-    await expectOk(connection.request(undefined), 'connect');
+    const greeting = expectOk(connection.request(undefined), 'connect');
+    if (options.connectTimeoutMs === undefined) await greeting;
+    else {
+      // The greeting gets only what the connect left of the limit.
+      const left = Math.max(1, options.connectTimeoutMs - (performance.now() - started));
+      await withTimeout(greeting, left);
+    }
     if (options.security === 'starttls') {
       await expectOk(connection.request('STLS'), 'tls');
       await connection.startTls();

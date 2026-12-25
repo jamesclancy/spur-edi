@@ -87,22 +87,46 @@ function requireCredentialPair(secrets: Secrets): void {
   }
 }
 
+/** Socket errors that only the TCP connect itself reports: the address refused or is unreachable. */
+const TCP_CONNECT_CODES = new Set([
+  'ECONNREFUSED',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EHOSTDOWN',
+  'EADDRNOTAVAIL',
+]);
+/** nodemailer timeouts (its `timeoutType`) that end an attempt before the server greeted. */
+const PRE_GREETING_TIMEOUTS = new Set(['CONNECT_TIMEOUT', 'GREETING_TIMEOUT']);
+
 /**
- * A failure that may move on to the next address (WP-414): nodemailer names the connect and
- * greeting step `CONN`, before STARTTLS and authentication; of those, only a refused or
- * unreachable address, a timeout or an error greeting, never a certificate or TLS failure.
+ * A failure that may move on to the next address (WP-414): only one before the server greeted,
+ * that is a TCP connect error (`syscall: connect`) or a connect or greeting timeout. nodemailer
+ * tags `command: 'CONN'` on any connection failure, also a close or timeout after EHLO, AUTH or
+ * the message data, so the command alone does not say the session never started; trying another
+ * address then could send the credentials again or deliver the message twice.
  */
 export function smtpConnectStepMovesOn(error: unknown): boolean {
-  if ((error as { command?: unknown } | null | undefined)?.command !== 'CONN') return false;
-  const failure = (toSmtpError(error).details as { failure?: unknown } | undefined)?.failure;
-  return failure === 'connect' || failure === 'timeout';
+  const e = (error ?? {}) as {
+    command?: unknown;
+    code?: unknown;
+    syscall?: unknown;
+    originalCode?: unknown;
+    timeoutType?: unknown;
+  };
+  if (e.command !== 'CONN') return false;
+  if (e.code === 'ESOCKET') {
+    return e.syscall === 'connect' && TCP_CONNECT_CODES.has(String(e.originalCode));
+  }
+  return e.code === 'ETIMEDOUT' && PRE_GREETING_TIMEOUTS.has(String(e.timeoutType));
 }
 
 /**
  * A nodemailer transport to the checked address; TLS verifies the configured host name.
- * `connectTimeoutMs` bounds the connect and the greeting: a later address gets what is left.
+ * `connectTimeoutMs` is nodemailer's `connectionTimeout`, which bounds the whole setup (TCP
+ * connect, greeting and TLS upgrade) as one deadline: a later address gets what is left.
+ * Exported for tests.
  */
-function transport(
+export function smtpTransport(
   s: MailConnectionSettings,
   secrets: Secrets,
   target: ConnectTarget,
@@ -156,7 +180,7 @@ export function createSmtpOutboundAdapter(
           targets,
           s.timeoutMs,
           async (target, remainingMs) => {
-            const mailer = transport(s, secrets, target, remainingMs);
+            const mailer = smtpTransport(s, secrets, target, remainingMs);
             const cancel = new AbortController();
             let content: Awaited<ReturnType<typeof openSource>> | undefined;
             try {
@@ -215,7 +239,7 @@ export function createSmtpOutboundAdapter(
           targets,
           s.timeoutMs,
           async (target, remainingMs) => {
-            const mailer = transport(s, secrets, target, remainingMs);
+            const mailer = smtpTransport(s, secrets, target, remainingMs);
             try {
               await mailer.verify();
             } finally {

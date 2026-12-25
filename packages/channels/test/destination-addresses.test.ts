@@ -1,6 +1,9 @@
 import { type AddressInfo, createServer, type Server, type Socket } from 'node:net';
+import { Readable } from 'node:stream';
 import { createServer as createTlsServer } from 'node:tls';
+import { TestClock } from '@spur/adapters-local';
 import { isSpurError, type SpurError } from '@spur/domain';
+import type { CompiledChannel } from '@spur/ports';
 import ssh2 from 'ssh2';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -14,6 +17,7 @@ import {
   ftpInboundSettingsSchema,
   ftpsInboundSettingsSchema,
 } from '../src/ftp/index.ts';
+import { connectImap } from '../src/imap/client.ts';
 import {
   createImapInboundAdapter,
   createPop3InboundAdapter,
@@ -22,11 +26,14 @@ import {
   pop3InboundSettingsSchema,
   smtpOutboundSettingsSchema,
 } from '../src/mail/index.ts';
+import { connectPop3 } from '../src/pop3/client.ts';
 import {
   createSftpInboundAdapter,
   hostKeyFingerprint,
   sftpInboundSettingsSchema,
 } from '../src/sftp/index.ts';
+import { smtpTransport } from '../src/smtp/adapter.ts';
+import type { ChannelCtx, OutgoingFile } from '../src/types.ts';
 import { startFtpTlsStub } from './ftp-tls-stub.ts';
 import { startPop3Stub } from './pop3-stub.ts';
 import { startSmtpStub } from './smtp-stub.ts';
@@ -478,5 +485,245 @@ describe('errors of the address attempts (WP-414)', () => {
     for (const leak of ['localhost', V4, '::1', String(port), PASSWORD, WRONG]) {
       expect(written).not.toContain(leak);
     }
+  });
+});
+
+/**
+ * An implicit-TLS SMTP server (RFC 5321, RFC 4954) that closes the connection without a word
+ * at one stage: right after AUTH, or after the message data (before its reply).
+ */
+async function startClosingSmtp(closeAfter: 'auth' | 'data'): Promise<Twin> {
+  const { cert, key } = testCertificate();
+  let connections = 0;
+  const server = createTlsServer({ cert, key }, (socket) => {
+    track(socket);
+    const send = (text: string) => socket.write(`${text}\r\n`);
+    let buffer = '';
+    let data = false;
+    socket.on('data', (chunk: Buffer) => {
+      buffer += chunk.toString('latin1');
+      for (let end = buffer.indexOf('\r\n'); end !== -1; end = buffer.indexOf('\r\n')) {
+        const line = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (data) {
+          if (line !== '.') continue;
+          data = false;
+          if (closeAfter === 'data') socket.destroy();
+          else send('250 queued');
+          continue;
+        }
+        const verb = (line.split(' ')[0] ?? '').toUpperCase();
+        if (verb === 'EHLO' || verb === 'HELO') send('250-twin\r\n250 AUTH PLAIN');
+        else if (verb === 'AUTH') {
+          if (closeAfter === 'auth') socket.destroy();
+          else send('235 ok');
+        } else if (verb === 'DATA') {
+          data = true;
+          send('354 go on');
+        } else if (verb === 'QUIT') {
+          send('221 bye');
+          socket.end();
+        } else send('250 ok');
+      }
+    });
+    send('220 twin ready');
+  });
+  server.on('connection', () => {
+    connections++;
+  });
+  await new Promise<void>((done) => server.listen(0, V4, done));
+  return {
+    port: (server.address() as AddressInfo).port,
+    connections: () => connections,
+    close: async () => {
+      for (const socket of sockets) socket.destroy();
+      await closeServer(server);
+    },
+  };
+}
+
+describe('smtp never tries another address once the session has started (WP-414)', () => {
+  const clock = new TestClock('2026-12-25T10:00:00.000Z');
+  const smtp = createSmtpOutboundAdapter(options);
+  const settings = (port: number) =>
+    smtpOutboundSettingsSchema.parse({
+      host: 'localhost',
+      port,
+      caCertificate: CERT,
+      from: 'spur@sender.example',
+      to: ['edi@partner.example'],
+      timeoutMs: 2_000,
+    });
+  const secrets = { username: 'spur', password: PASSWORD };
+  const bytes = Buffer.from('UNA:+.? PAYLOAD');
+  const file: OutgoingFile = {
+    artifactId: '0190a8f0-0000-7000-8000-0000000000a7',
+    filename: 'INVOIC_7.edi',
+    size: bytes.length,
+    sha256: '0'.repeat(64),
+    open: async () => Readable.from([bytes]),
+  };
+  const ctx = (s: unknown): ChannelCtx => ({
+    tenantId: '0190a8f0-0000-7000-8000-000000000001',
+    channel: {
+      id: '0190a8f0-0000-7000-8000-0000000000c7',
+      code: 'smtp-out',
+      name: 'smtp',
+      direction: 'out',
+      type: 'smtp',
+      settings: s as CompiledChannel['settings'],
+      secretRef: 'channel/smtp',
+      timezone: 'UTC',
+      archive: false,
+    },
+    runId: '0190a8f0-0000-7000-8000-0000000000f7',
+    clock,
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    signal: new AbortController().signal,
+  });
+
+  it('REQ-CH-006 smtp test and send do not try the next address after a silent close following AUTH (AC3)', async () => {
+    const twin = await started(startClosingSmtp('auth'));
+    const second = await started(listener(V6, twin.port));
+    order = [V4, V6];
+    const s = settings(twin.port);
+    const tested = await failure(smtp.test(s, secrets));
+    expect(tested.code).toBe('CHANNEL_UNREACHABLE');
+    const sent = await failure(smtp.send(ctx(s), file, s, secrets));
+    expect(sent.code).toBe('CHANNEL_UNREACHABLE');
+    expect(twin.connections?.()).toBe(2);
+    expect(second.count()).toBe(0);
+  });
+
+  it('REQ-ENG-006 smtp send does not try the next address after a silent close following the message data (AC3)', async () => {
+    const twin = await started(startClosingSmtp('data'));
+    const second = await started(listener(V6, twin.port));
+    order = [V4, V6];
+    const s = settings(twin.port);
+    const sent = await failure(smtp.send(ctx(s), file, s, secrets));
+    expect(sent.code).toBe('CHANNEL_UNREACHABLE');
+    expect(twin.connections?.()).toBe(1);
+    expect(second.count()).toBe(0);
+  });
+});
+
+describe('a later address gets only what is left of the connect timeout (WP-414, Q-625)', () => {
+  /** A listener that greets with `greeting` after `delayMs`, then never answers. */
+  async function slowGreeter(
+    host: string,
+    greeting: string | undefined,
+    delayMs: number,
+    tls = false,
+    port = 0,
+  ) {
+    const { cert, key } = testCertificate();
+    const onSocket = (socket: Socket) => {
+      track(socket);
+      socket.resume();
+      if (greeting !== undefined) {
+        setTimeout(() => socket.writable && socket.write(`${greeting}\r\n`), delayMs);
+      }
+    };
+    const server = tls ? createTlsServer({ cert, key }, onSocket) : createServer(onSocket);
+    await new Promise<void>((done) => server.listen({ port, host }, done));
+    const value = {
+      port: (server.address() as AddressInfo).port,
+      close: async () => {
+        for (const socket of sockets) socket.destroy();
+        await closeServer(server);
+      },
+    };
+    stops.push(value.close);
+    return value;
+  }
+
+  it('REQ-SEC-012 Q-625 pop3 holds a later attempt, greeting included, to the time left (AC4)', async () => {
+    // First address: connects, then refuses with an error greeting late, which moves on.
+    const first = await slowGreeter(V6, '-ERR busy', 600, true);
+    // Second address: connects and never greets.
+    await slowGreeter(V4, undefined, 0, true, first.port);
+    order = [V6, V4];
+    const startedAt = performance.now();
+    const error = await failure(
+      createPop3InboundAdapter(options).test(
+        pop3InboundSettingsSchema.parse({
+          host: 'localhost',
+          port: first.port,
+          caCertificate: CERT,
+          timeoutMs: 1_000,
+        }),
+        { username: 'spur', password: PASSWORD },
+      ),
+    );
+    expect(error.code).toBe('CHANNEL_UNREACHABLE');
+    expect(performance.now() - startedAt).toBeLessThan(1_000 + 400);
+  });
+
+  it('REQ-SEC-012 Q-625 pop3 bounds the connect and the greeting together by the time left (AC4)', async () => {
+    // Connects and never greets: without the limit the greeting alone could take 5 s.
+    const stub = await slowGreeter(V4, undefined, 0, true);
+    const startedAt = performance.now();
+    const error = await failure(
+      connectPop3(
+        {
+          host: V4,
+          port: stub.port,
+          security: 'tls',
+          tls: { ca: CERT, servername: 'localhost' },
+          timeoutMs: 5_000,
+          connectTimeoutMs: 400,
+          maxReplyBytes: 1024,
+        },
+        'spur',
+        PASSWORD,
+      ),
+    );
+    expect(error).toMatchObject({ code: 'CHANNEL_UNREACHABLE', details: { failure: 'timeout' } });
+    expect(performance.now() - startedAt).toBeLessThan(400 + 400);
+  });
+
+  it('REQ-SEC-012 Q-625 imap bounds a later connect as a whole by the time left (AC4)', async () => {
+    // Greets at once, then never answers: imapflow would wait for its socket timeout.
+    const stub = await slowGreeter(V4, '* OK [CAPABILITY IMAP4rev1] ready', 0, true);
+    const startedAt = performance.now();
+    const error = await failure(
+      connectImap(
+        {
+          host: V4,
+          servername: 'localhost',
+          port: stub.port,
+          security: 'tls',
+          caCertificate: CERT,
+          timeoutMs: 5_000,
+          connectTimeoutMs: 400,
+          mailbox: 'INBOX',
+          maxMessageBytes: 1024,
+        } as Parameters<typeof connectImap>[0],
+        { username: 'spur', password: PASSWORD },
+      ),
+    );
+    expect(error).toMatchObject({ code: 'CHANNEL_UNREACHABLE', details: { failure: 'timeout' } });
+    expect(performance.now() - startedAt).toBeLessThan(400 + 400);
+  });
+
+  it('REQ-SEC-012 Q-625 smtp bounds a later setup (connect, greeting, TLS) by the time left (AC4)', async () => {
+    const stub = await slowGreeter(V4, undefined, 0, true);
+    const s = smtpOutboundSettingsSchema.parse({
+      host: 'localhost',
+      port: stub.port,
+      caCertificate: CERT,
+      from: 'spur@sender.example',
+      to: ['edi@partner.example'],
+      timeoutMs: 5_000,
+    });
+    const mailer = smtpTransport(s, {}, { host: V4, servername: 'localhost' }, 400);
+    const startedAt = performance.now();
+    const error = await mailer.verify().then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    mailer.close();
+    expect(error).toMatchObject({ code: 'ETIMEDOUT' });
+    expect(performance.now() - startedAt).toBeLessThan(400 + 400);
   });
 });
