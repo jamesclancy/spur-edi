@@ -16,6 +16,7 @@
   "dependencies": {
     "@spur/adapters-aws": "workspace:*",
     "@spur/adapters-local": "workspace:*",
+    "@spur/api": "workspace:*",
     "@spur/channels": "workspace:*",
     "@spur/config-compiler": "workspace:*",
     "@spur/db": "workspace:*",
@@ -33,7 +34,6 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@spur/api": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",

@@ -11,10 +11,8 @@ import { SetupError } from '../src/target.ts';
 import { tempRoot } from './helpers.ts';
 import { stubSend } from './twin-stubs.ts';
 
+const ENDPOINT = 'http://s3.twin.example:7070';
 const STACK: S3TwinStack = {
-  region: 'us-east-1',
-  endpoint: 'http://s3.stack.example:7070',
-  forcePathStyle: true,
   credentials: { accessKeyId: 'stack-key', secretAccessKey: 'stack-secret' },
 };
 const BUCKET = 'partner-bucket';
@@ -35,7 +33,7 @@ const s3Channel = (over: Partial<TwinChannel> = {}, settings = {}): TwinChannel 
   code: 'bucket-in',
   direction: 'in',
   type: 's3',
-  settings: { bucket: BUCKET, prefix: 'in', keyPrefix: 'out/', ...settings },
+  settings: { bucket: BUCKET, endpoint: ENDPOINT, prefix: 'in', keyPrefix: 'out/', ...settings },
   ...over,
 });
 
@@ -101,10 +99,11 @@ describe('s3 twin (WP-314c)', () => {
     expect(Buffer.from(server.readObject(BUCKET, 'in/orders.edi') ?? []).toString()).toBe(
       'payload',
     );
-    // Credentials, endpoint and path style come from the local stack; the bundle carries none.
+    // Credentials come from the local stack, the bundle carries none; the endpoint is the
+    // channel's, and path style and region default as the worker's s3 adapter does.
     expect(server.configs.every((c) => c.credentials?.accessKeyId === 'stack-key')).toBe(true);
     expect(server.configs[0]).toMatchObject({
-      endpoint: STACK.endpoint,
+      endpoint: ENDPOINT,
       forcePathStyle: true,
       region: 'us-east-1',
     });
@@ -124,7 +123,7 @@ describe('s3 twin (WP-314c)', () => {
     await driver.close();
   });
 
-  it('WP-314c claim key is s3://<bucket>/<prefix>; a channel endpoint wins over the stack one', async () => {
+  it('WP-314c claim key is s3://<bucket>/<prefix>; the channel endpoint and region are used', async () => {
     const server = s3Server();
     const driver = createS3Driver({ clientFactory: server.factory, stack: STACK });
     expect(driver.claimKey(s3Channel())).toBe(`s3://${BUCKET}/in/`);
@@ -150,6 +149,11 @@ describe('s3 twin (WP-314c)', () => {
     );
     const invalid = await failure(driver.prepare(s3Channel({}, { bucket: 1 }), {}));
     expect(invalid).toBe('channel bucket-in: the s3 twin settings are invalid');
+    // Without an endpoint the worker would go to AWS: the twin refuses rather than guess.
+    expect(await failure(driver.prepare(s3Channel({}, { endpoint: undefined }), {}))).toBe(
+      'channel bucket-in: the s3 twin needs the channel endpoint of the local S3 server',
+    );
+    expect(() => driver.claimKey(s3Channel({}, { endpoint: undefined }))).toThrow(SetupError);
     await expect(driver.prepare(s3Channel({}, { bucket: 'no-such-bucket' }), {})).rejects.toThrow();
     expect(invalid).not.toContain(BUCKET);
   });

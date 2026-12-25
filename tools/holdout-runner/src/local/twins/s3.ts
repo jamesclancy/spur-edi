@@ -8,16 +8,13 @@ import {
 } from '@spur/channels';
 import { z } from 'zod';
 import type { OutboundFile } from '../../target.ts';
-import { notEmpty, type TwinChannel, type TwinDriver, twinSettings } from './driver.ts';
+import { notEmpty, type TwinChannel, type TwinDriver, twinError, twinSettings } from './driver.ts';
 
 /**
- * The local stack's S3 connection (`SPUR_S3_ENDPOINT`, `SPUR_AWS_*`): the twin's credentials are
- * always these, since a bundle carries none (WP-314c).
+ * The local stack's S3 credentials (`SPUR_AWS_*`): the twin always signs with these, since a
+ * bundle carries none (WP-314c).
  */
 export interface S3TwinStack {
-  region: string;
-  endpoint: string;
-  forcePathStyle: boolean;
   credentials: { accessKeyId: string; secretAccessKey: string };
 }
 
@@ -27,8 +24,8 @@ export interface S3TwinOptions {
   stack: S3TwinStack;
 }
 
-// The connection fields of section 11 row `s3`; a channel's own endpoint and region win, so the
-// twin talks to the server the worker talks to.
+// The connection fields of section 11 row `s3`, with the defaults of the worker's s3 adapter, so
+// the twin talks to the server the worker talks to.
 const settingsSchema = z.looseObject({
   bucket: z.string().min(3).max(63),
   region: z.string().min(1).optional(),
@@ -62,17 +59,18 @@ async function bytesOf(stream: Readable): Promise<Buffer> {
 export function createS3Driver(options: S3TwinOptions): TwinDriver {
   const locationOf = (channel: TwinChannel): S3Location => {
     const s = twinSettings(channel, settingsSchema);
-    const { stack } = options;
-    const endpoint = s.endpoint ?? stack.endpoint;
+    // Without an endpoint the worker's channel goes to AWS itself; the twin never does.
+    if (s.endpoint === undefined) {
+      throw twinError(channel, 'the s3 twin needs the channel endpoint of the local S3 server');
+    }
     return {
       bucket: s.bucket,
       prefix: normalizePrefix((channel.direction === 'in' ? s.prefix : s.keyPrefix) ?? ''),
       config: {
-        region: s.region ?? stack.region,
-        endpoint,
-        forcePathStyle:
-          s.forcePathStyle ?? (s.endpoint === undefined ? stack.forcePathStyle : true),
-        credentials: stack.credentials,
+        region: s.region ?? 'us-east-1',
+        endpoint: s.endpoint,
+        forcePathStyle: s.forcePathStyle ?? true,
+        credentials: options.stack.credentials,
       },
     };
   };

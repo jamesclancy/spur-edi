@@ -1,6 +1,7 @@
 import { createServer } from 'node:net';
 import * as local from '@spur/adapters-local';
 import { describe, expect, it, vi } from 'vitest';
+import { parseApiEnv } from '../src/config.ts';
 import { createLocalApiAdapters } from '../src/local-adapters.ts';
 import { startLocalApi } from '../src/wiring.ts';
 import { captureLogger } from './fakes.ts';
@@ -87,6 +88,66 @@ describe('local API adapters (WP-310)', () => {
     const api = await startLocalApi({ SPUR_DATABASE_URL: DOWN_DB }, captureLogger());
     try {
       expect((await api.yoga.fetch('http://api/healthz')).status).toBe(200);
+    } finally {
+      await api.close();
+    }
+  });
+});
+
+/** Names a clock offset or fake time variable could have. */
+const CLOCK_VARIABLE = /CLOCK|OFFSET|FAKE_?TIME|TIME_?SHIFT|NOW/;
+
+describe('local API clock (WP-310c, CR-037 decision point 2)', () => {
+  it('WP-310c AC1 REQ-CON-006 the memory API adapters and their indexer use a clock passed in', async () => {
+    const clock = new local.TestClock('2026-06-01T11:00:00.000Z');
+    const api = await createLocalApiAdapters('memory', {}, captureLogger(), { clock });
+    try {
+      expect(api.adapters.clock).toBe(clock);
+      const artifact = await api.adapters.tracking.createArtifact(TENANT, {
+        id: '01900000-0000-7000-8000-0000000000a3',
+        kind: 'file',
+        direction: 'in',
+        stage: 'received',
+        runId: '01900000-0000-7000-8000-0000000000b3',
+      });
+      expect(artifact.createdAt).toBe('2026-06-01T11:00:00.000Z');
+    } finally {
+      await api.close();
+    }
+  });
+
+  it('WP-310c AC1 startLocalApi passes its clock option to the local adapters', async () => {
+    const clock = new local.TestClock('2026-06-01T11:00:00.000Z');
+    const api = await startLocalApi({ SPUR_DATABASE_URL: DOWN_DB }, captureLogger(), { clock });
+    try {
+      expect(api.adapters.clock).toBe(clock);
+    } finally {
+      await api.close();
+    }
+  });
+
+  it('WP-310c AC4 without a clock option the API adapters keep the system clock', async () => {
+    const api = await startLocalApi({ SPUR_DATABASE_URL: DOWN_DB }, captureLogger());
+    try {
+      expect(api.adapters.clock).toBeInstanceOf(local.SystemClock);
+    } finally {
+      await api.close();
+    }
+  });
+
+  it('WP-310c no API environment variable sets a clock offset', async () => {
+    const env = parseApiEnv({
+      SPUR_DATABASE_URL: DOWN_DB,
+      SPUR_CLOCK_OFFSET_MS: '3600000',
+      SPUR_FAKE_NOW: '2030-01-01T00:00:00.000Z',
+    });
+    expect(Object.keys(env).filter((k) => CLOCK_VARIABLE.test(k))).toEqual([]);
+    const api = await startLocalApi(
+      { SPUR_DATABASE_URL: DOWN_DB, SPUR_CLOCK_OFFSET_MS: '3600000' },
+      captureLogger(),
+    );
+    try {
+      expect(Math.abs(api.adapters.clock.now().getTime() - Date.now())).toBeLessThan(60_000);
     } finally {
       await api.close();
     }
