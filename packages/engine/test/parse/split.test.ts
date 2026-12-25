@@ -199,7 +199,8 @@ describe('chunk jobs', () => {
       Array.from({ length: 500 }, (_, i) => `${501 + i}`),
     );
     expect(documents[0]?.tree?.key).toBe(chunkKey(file, 1));
-    expect(readCdxIndex(await objects(world, file, 1))).toHaveLength(500);
+    // Each tree and the record that names its grammar (WP-324).
+    expect(readCdxIndex(await objects(world, file, 1))).toHaveLength(1000);
     await expect(objects(world, file, 0)).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
     await processFile(world, ids[0] as string, { chunk: chunks[0] as JobChunk });

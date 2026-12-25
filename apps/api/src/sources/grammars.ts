@@ -245,6 +245,9 @@ export function databaseGrammarsSource(
               await grammars.maxVersion(tx, input.editype, input.messageType),
             ),
           };
+          if (base !== null && extendsOwnVersion(identity, base)) {
+            refuse(['input', 'extendsId'], 'CONFIG_INVALID', SELF_VERSION);
+          }
           const body = storedBody(input.body, identity, base);
           try {
             validateGrammar(body);
@@ -328,6 +331,9 @@ export function databaseGrammarsSource(
             row.version,
             await grammars.maxVersion(tx, row.editype, row.messageType),
           );
+          if (base !== null && extendsOwnVersion({ ...row, version }, base)) {
+            refuse(['id'], 'CONFIG_INVALID', SELF_VERSION);
+          }
           const body = storedBody(row.body as Record<string, unknown>, { ...row, version }, base);
           const checksum = sha256Hex(canonicalJson(body));
           if (version !== row.version || checksum !== row.checksum) {
@@ -415,6 +421,25 @@ export function databaseGrammarsSource(
       };
     },
   };
+}
+
+/** Refusal message of `extendsOwnVersion`. */
+const SELF_VERSION = 'A grammar cannot extend a grammar of its own name and version';
+
+/**
+ * WP-324: tenant grammars are found before shared ones of the same name and version (REQ-GRM-002),
+ * so a tenant grammar whose base has its own editype, name and version would resolve to itself. A
+ * draft kept at its version can meet that case when a newer shared pack arrives (SPEC-Q-245).
+ */
+function extendsOwnVersion(
+  row: Pick<GrammarRow, 'editype' | 'messageType' | 'version'>,
+  base: Pick<GrammarRow, 'editype' | 'messageType' | 'version'>,
+): boolean {
+  return (
+    row.editype === base.editype &&
+    row.messageType === base.messageType &&
+    row.version === base.version
+  );
 }
 
 /**

@@ -1,4 +1,4 @@
-import { SpurError } from '@spur/domain';
+import { type Editype, SpurError } from '@spur/domain';
 import { codeListLookup, createFieldValidator, type Node } from '@spur/edi-core';
 import type { EffectiveGrammar } from '@spur/grammar';
 import type {
@@ -8,8 +8,9 @@ import type {
   NewArtifact,
   NewArtifactEvent,
 } from '@spur/ports';
+import { z } from 'zod';
 import { acknowledgementSource, isAcknowledgement } from '../acks/restart.ts';
-import { CdxWriter, readCdxRecord } from '../cdx/index.ts';
+import { CdxWriter, readCdxRecord, readNextCdxRecord } from '../cdx/index.ts';
 import { SKIPPED_EVENT_CODE } from '../commit.ts';
 import { toArtifactError } from '../handler.ts';
 import { readAll } from '../read-all.ts';
@@ -36,6 +37,7 @@ import {
   recordRef,
   registry,
   type StepOutcome,
+  type StoredGrammar,
 } from './stage.ts';
 
 /** What the steps need to know of a document, however it was read. */
@@ -80,7 +82,7 @@ export async function runDocument(
   const prefix = `${processPrefix(file)}/${id}/${artifact.runId}`;
   const cdx = new CdxWriter();
   const issues = new IssueObject(prefix, id);
-  const record = parseAgain ? appendTree(cdx, id, tree, failed) : undefined;
+  const record = parseAgain ? appendTree(cdx, id, tree, failed, grammar) : undefined;
   const failure = error === undefined ? duplicate && (() => duplicate) : issues.add(id, error);
 
   const settles: Awaited<ReturnType<ReturnType<ProcessStep>['run']>>[] = [];
@@ -193,6 +195,54 @@ async function storedTree({ artifact, adapters }: StageContext): Promise<Node> {
   return (await readCdxRecord(adapters.blobs, artifact.tree)) as Node;
 }
 
+const storedGrammarSchema = z
+  .object({
+    grammar: z.object({ messageType: z.string().min(1), version: z.number().int().positive() }),
+  })
+  .strict();
+
+/**
+ * SPEC-Q-540: the grammar the document's stored tree was checked with, from the record written
+ * right after the tree (`appendGrammar`). Undefined for a tree stored before WP-324.
+ */
+async function storedGrammar({
+  artifact,
+  adapters,
+}: StageContext): Promise<StoredGrammar | undefined> {
+  if (artifact.tree === undefined) return undefined;
+  const next = await readNextCdxRecord(adapters.blobs, artifact.tree);
+  if (next?.entry.kind !== 'output' || next.entry.artifactId !== artifact.id) return undefined;
+  const parsed = storedGrammarSchema.safeParse(next.body);
+  return parsed.success ? parsed.data.grammar : undefined;
+}
+
+/**
+ * The grammar a retried document is written with (SPEC-Q-540, as the flush's `memberGrammar`): the
+ * name and version stored with its tree; when the snapshot no longer holds that version, the newest
+ * grammar of the name. A document stored before WP-324 names no grammar: it gets the one its message
+ * type names, then for EDIFACT and X12 the one the envelope lookup finds for that type. The caller
+ * checks the tree against the grammar again (SPEC-Q-282 point 5).
+ */
+export function documentGrammar(
+  grammars: GrammarLookup,
+  editype: Editype,
+  messageType: string | undefined,
+  named: StoredGrammar | undefined,
+): EffectiveGrammar {
+  if (named !== undefined) {
+    return (
+      grammars.at(editype, named.messageType, named.version) ??
+      grammars.get(editype, named.messageType)
+    );
+  }
+  const own = messageType === undefined ? undefined : grammars.find(editype, messageType);
+  if (own !== undefined) return own;
+  if (messageType !== undefined && (editype === 'edifact' || editype === 'x12')) {
+    return grammars.forEnvelope(editype, { type: messageType, version: undefined });
+  }
+  return grammars.get(editype, messageType);
+}
+
 async function outputSource(
   context: StageContext,
   file: Artifact,
@@ -209,7 +259,9 @@ async function outputSource(
     const bytes = await readAll(await adapters.blobs.get(file.blob.key));
     sending = acknowledgementSource(artifact, file, bytes, config, grammars);
   } else {
-    sending = { grammar: grammars.get(editype, messageType) };
+    // SPEC-Q-540
+    const named = await storedGrammar(context);
+    sending = { grammar: documentGrammar(grammars, editype, messageType, named) };
   }
   // The grammar may have changed since the tree was checked.
   const error = issueError(validateFields(tree, sending.grammar, { mode: 'serialize' }));
@@ -244,10 +296,18 @@ async function inboundSource(
     );
   }
   const { single } = plan;
-  const { grammar, identifiers = {} } = found;
+  const { identifiers = {} } = found;
   if (artifact.stage !== 'received') {
+    // SPEC-Q-540: the stored tree goes on with the grammar it was checked with. Without a record of
+    // it, from before WP-324, with the grammar the file's plan finds now.
+    const named = await storedGrammar(context);
+    const grammar =
+      named === undefined
+        ? found.grammar
+        : documentGrammar(input.grammars, editype, found.grammar.grammar.messageType, named);
     return { tree: await storedTree(context), grammar, identifiers, single };
   }
+  const { grammar } = found;
   const { tree, issues } = parseRange(bytes, found, registry, validateFields);
   const { messageType } = grammar.grammar;
   // The policy may have changed. The file's own numbers are no repeats (Q-278).

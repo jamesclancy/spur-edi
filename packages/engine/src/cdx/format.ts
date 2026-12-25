@@ -43,6 +43,13 @@ export function encodeCdxHeader(entries: readonly CdxEntry[]): Buffer {
   return out;
 }
 
+/** The number of records of a chunk object, from its first `cdxHeaderLength(0)` bytes. */
+export function readCdxCount(bytes: Uint8Array): number {
+  const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.length < HEAD || !CDX_MAGIC.every((b, i) => view[i] === b)) throw damaged();
+  return view.readUInt32BE(CDX_MAGIC.length);
+}
+
 /** The index of a chunk object, from its bytes or any prefix that holds the whole header. */
 export function readCdxIndex(bytes: Uint8Array): CdxEntry[] {
   const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);

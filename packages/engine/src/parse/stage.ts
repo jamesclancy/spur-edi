@@ -260,7 +260,7 @@ export async function runProcess(
       const error = issueError(found);
       const duplicate = recorded?.errors.get(position);
       const failed = error !== undefined || duplicate !== undefined;
-      const record = appendTree(cdx, id, tree, failed);
+      const record = appendTree(cdx, id, tree, failed, grammar);
       const child: NewArtifact = {
         id,
         kind: 'document',
@@ -367,20 +367,58 @@ export function processPrefix({ tenantId, id, createdAt }: Artifact): string {
   return `t/${tenantId}/proc/${createdAt.slice(0, 10).replaceAll('-', '/')}/${id}`;
 }
 
-/** Adds a tree; the tree of a failed document is left out when it does not fit. */
+/**
+ * Appends a document's tree as a `tree` record, followed by the record that names its grammar
+ * (`appendGrammar`). Returns the tree's record number; undefined when a failed document's tree does
+ * not fit the object.
+ */
 export function appendTree(
   cdx: CdxWriter,
   id: string,
   tree: Node,
   failed: boolean,
+  grammar: EffectiveGrammar,
 ): number | undefined {
+  let record: number;
   try {
-    return cdx.append('tree', id, tree);
+    record = cdx.append('tree', id, tree);
   } catch (error) {
-    if (failed && isSpurError(error) && error.code === 'FILE_TOO_LARGE') return undefined;
+    if (tooLarge(failed, error)) return undefined;
     throw error;
   }
+  appendGrammar(cdx, id, grammar, failed);
+  return record;
 }
+
+/** The name and version of the grammar a stored tree was checked with (SPEC-Q-540). */
+export interface StoredGrammar {
+  readonly messageType: string;
+  readonly version: number;
+}
+
+/**
+ * SPEC-Q-540: appends, right after a document's stored tree, an `output` record of the same artifact
+ * that names the grammar the tree was checked with, `{ grammar: { messageType, version } }`. A retry
+ * writes the document with that grammar again (`parse/restart.ts`). The tree record and the artifact
+ * item stay as they are, so every reader of a stored tree is unchanged.
+ */
+export function appendGrammar(
+  cdx: CdxWriter,
+  id: string,
+  { grammar }: EffectiveGrammar,
+  failed = false,
+): void {
+  const named: StoredGrammar = { messageType: grammar.messageType, version: grammar.version };
+  try {
+    cdx.append('output', id, { grammar: named });
+  } catch (error) {
+    if (!tooLarge(failed, error)) throw error;
+  }
+}
+
+/** A failed document whose records do not fit is stored without them. */
+const tooLarge = (failed: boolean, error: unknown): boolean =>
+  failed && isSpurError(error) && error.code === 'FILE_TOO_LARGE';
 
 export const recordRef = (key: string, entry: CdxEntry | undefined): ArtifactBlobRef => {
   if (entry === undefined) throw new SpurError('INTERNAL', 'Unknown chunk object record');
