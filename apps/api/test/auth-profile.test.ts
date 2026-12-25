@@ -176,14 +176,14 @@ describe('CR-039 REQ-SEC-013 profile refresh at sign-in', () => {
     expect(text).not.toContain('Leak');
   });
 
-  it('CR-039 option A the refresh map is bounded and evicts the subject seen longest ago', async () => {
+  it('CR-039 option A the refresh map is bounded and evicts the subject refreshed longest ago', async () => {
     expect(MAX_TRACKED_SUBJECTS).toBe(10_000);
     const { userinfo, signIn } = setup(2);
     await signIn({ sub: 'sub-1' });
     await signIn({ sub: 'sub-2' });
     await signIn({ sub: 'sub-1' }); // still tracked: no call
     expect(userinfo.calls.map((c) => c.subject)).toEqual(['sub-1', 'sub-2']);
-    await signIn({ sub: 'sub-3' }); // evicts sub-1, the oldest entry
+    await signIn({ sub: 'sub-3' }); // evicts sub-1, refreshed longest ago
     await signIn({ sub: 'sub-2' }); // still tracked: no call
     await signIn({ sub: 'sub-1' }); // evicted: refreshed again
     expect(userinfo.calls.map((c) => c.subject)).toEqual(['sub-1', 'sub-2', 'sub-3', 'sub-1']);
