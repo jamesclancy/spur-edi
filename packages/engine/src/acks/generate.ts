@@ -12,6 +12,7 @@ import type {
   ArtifactError,
   CompiledConfig,
   CompiledOutboundLeg,
+  CompiledRoute,
   NewArtifact,
   NewArtifactEvent,
 } from '@spur/ports';
@@ -330,12 +331,8 @@ class Acknowledger {
     const { config } = context.stage;
     const { fromPartnerId: toPartnerId } = this.#partners.resolve(facts.parties(group), 0);
     if (toPartnerId === undefined) return undefined;
-    const { outboundLegId } = settings;
     const doc = { editype: 'x12', messageType, toPartnerId, test: facts.test } as const;
-    const leg =
-      outboundLegId === undefined
-        ? selectOutboundLeg(inbound.route, doc, config)
-        : outboundLeg(config, outboundLegId);
+    const leg = acknowledgementLeg(config, inbound.route, doc, settings.outboundLegId);
     if (leg === undefined) return undefined;
     try {
       const envelope = envelopeSettings(config, leg, 'x12', toPartnerId);
@@ -399,7 +396,9 @@ class Acknowledger {
       return;
     }
     const { outboundLegId } = settings;
-    const leg = outboundLegId === undefined ? undefined : outboundLeg(stage.config, outboundLegId);
+    // WP-320: the leg goes on the document, so the envelope step writes it with the settings read
+    // here (SPEC-Q-445, SPEC-Q-446) and runs no filter hook on it.
+    const leg = acknowledgementLeg(stage.config, inbound.route, artifact, outboundLegId);
     if (outboundLegId !== undefined && leg === undefined) {
       this.#failures.push({ artifact, error: () => legGone(outboundLegId) });
       return;
@@ -419,6 +418,22 @@ export const outboundLeg = (
   { routes }: CompiledConfig,
   id: string,
 ): CompiledOutboundLeg | undefined => routes.flatMap((r) => r.outbound).find((l) => l.id === id);
+
+/**
+ * The leg a generated acknowledgement goes out on: the one its settings name, else the first leg of
+ * the route whose filters match, without filter hooks (REQ-ACK-002, WP-320). The generator reads its
+ * envelope settings from this leg and sets it on the document, and a restart finds it again the
+ * same way, so the envelope step never picks another one.
+ */
+export function acknowledgementLeg(
+  config: CompiledConfig,
+  route: Pick<CompiledRoute, 'outbound'> | undefined,
+  doc: Parameters<typeof selectOutboundLeg>[1],
+  outboundLegId: string | undefined,
+): CompiledOutboundLeg | undefined {
+  if (outboundLegId !== undefined) return outboundLeg(config, outboundLegId);
+  return route === undefined ? undefined : selectOutboundLeg(route, doc, config);
+}
 
 export const legGone = (outboundLegId: string) =>
   ({
