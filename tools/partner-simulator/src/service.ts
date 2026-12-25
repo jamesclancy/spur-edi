@@ -69,10 +69,21 @@ async function readBody(req: IncomingMessage, limit = MAX_BODY_BYTES): Promise<B
   return Buffer.concat(chunks, size);
 }
 
-const captureQuerySchema = z.strictObject({
-  prefix: z.string().startsWith('/').max(4096).default(CAPTURE_PREFIX),
-  since: z.coerce.number().int().min(0).default(0),
-});
+/**
+ * `GET` and `DELETE /_captures` query: `prefix` (default `/capture/`) or the exact `path`
+ * (WP-408d), never both.
+ */
+const captureQuerySchema = z
+  .strictObject({
+    prefix: z.string().startsWith('/').max(4096).optional(),
+    path: z.string().startsWith('/').max(4096).optional(),
+    since: z.coerce.number().int().min(0).default(0),
+  })
+  .refine((q) => q.prefix === undefined || q.path === undefined)
+  .transform(({ prefix, path, since }) => ({
+    match: path === undefined ? (prefix ?? CAPTURE_PREFIX) : { path },
+    since,
+  }));
 
 const behaviourQuerySchema = z.strictObject({
   prefix: z.string().startsWith(CAPTURE_PREFIX).max(4096).default(CAPTURE_PREFIX),
@@ -215,7 +226,7 @@ export async function startSimulatorService(options: ServiceOptions): Promise<Si
     return send(res, 200, { prefix, ...parsed.data });
   }
 
-  /** The read-back API: list, read one body, delete by prefix. */
+  /** The read-back API: list, read one body, delete by prefix or exact path. */
   function readBack(req: IncomingMessage, res: ServerResponse, url: URL) {
     const rest = url.pathname.slice(CAPTURES_API.length);
     if (rest === '' || rest === '/') {
@@ -225,9 +236,9 @@ export async function startSimulatorService(options: ServiceOptions): Promise<Si
       const query = captureQuerySchema.safeParse(Object.fromEntries(url.searchParams));
       if (!query.success) return send(res, 400, { error: 'invalid capture query' });
       if (req.method === 'DELETE') {
-        return send(res, 200, { deleted: captures.delete(query.data.prefix) });
+        return send(res, 200, { deleted: captures.delete(query.data.match) });
       }
-      return send(res, 200, { captures: captures.list(query.data.prefix, query.data.since) });
+      return send(res, 200, { captures: captures.list(query.data.match, query.data.since) });
     }
     const body = /^\/([^/]+)\/body$/.exec(rest);
     if (!body || req.method !== 'GET') return send(res, 404, { error: 'not found' });

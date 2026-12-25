@@ -115,11 +115,11 @@ export function createHttpOutDriver(options: HttpOutTwinOptions): TwinDriver {
   }
 
   async function captures(channel: TwinChannel, path: string): Promise<CaptureSummary[]> {
-    const response = await call(channel, 'list', `${api}?prefix=${encodeURIComponent(path)}`);
+    // WP-408d: `path` takes only this exact path, never a longer one (`/capture/ab`).
+    const response = await call(channel, 'list', `${api}?path=${encodeURIComponent(path)}`);
     const parsed = capturesSchema.safeParse(await response.json().catch(() => undefined));
     if (!parsed.success) throw twinError(channel, 'the HTTP twin failed to list');
-    // The prefix also takes longer paths (`/capture/a` takes `/capture/ab`): only this path counts.
-    return parsed.data.captures.filter((c) => c.path === path);
+    return parsed.data.captures;
   }
 
   return {
@@ -151,13 +151,15 @@ export function createHttpOutDriver(options: HttpOutTwinOptions): TwinDriver {
       }
       return files;
     },
+    // WP-408d: deletes the captures of exactly this path, so a scenario running at the same time
+    // on a longer path (`/capture/ab` beside `/capture/a`) keeps its own.
     async clean(channel) {
-      await call(channel, 'clean', `${api}?prefix=${encodeURIComponent(pathOf(channel))}`, {
+      await call(channel, 'clean', `${api}?path=${encodeURIComponent(pathOf(channel))}`, {
         method: 'DELETE',
       });
     },
     // CR-037 section 11: `status` faults on the channel's path, through the WP-408c behaviours.
-    // Like the clean, a behaviour takes every path the channel's path is a prefix of.
+    // A behaviour takes every path the channel's path is a prefix of (WP-408c matches by prefix).
     statusFault: {
       async set(channel, status, times) {
         await call(channel, 'set a status fault', behaviourOf(channel), {

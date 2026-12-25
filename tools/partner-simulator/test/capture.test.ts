@@ -157,6 +157,92 @@ describe('capture area (WP-408b)', () => {
     expect((await list(s.url, '')).map((c) => c.path)).toEqual(['/capture/ab/1', '/capture/b/a/1']);
   });
 
+  it('WP-408d AC1 REQ-CH-009 a capture delete by path leaves longer paths and answers the count', async () => {
+    const { s } = await service();
+    for (const path of ['/capture/a', '/capture/ab', '/capture/a', '/capture/a/1']) {
+      expect((await call(s.url, path, 'POST', path)).status).toBe(200);
+    }
+    const deleted = await call(s.url, '/_captures?path=/capture/a', 'DELETE');
+    expect(deleted.status).toBe(200);
+    expect(json(deleted)).toEqual({ deleted: 2 });
+    expect((await list(s.url, '')).map((c) => c.path)).toEqual(['/capture/ab', '/capture/a/1']);
+    const none = await call(s.url, '/_captures?path=/capture/a', 'DELETE');
+    expect(json(none)).toEqual({ deleted: 0 });
+  });
+
+  it('WP-408d AC1 REQ-CH-009 with captures on /capture/a and /capture/ab, a delete by path /capture/a answers 1', async () => {
+    const { s } = await service();
+    for (const path of ['/capture/a', '/capture/ab']) {
+      expect((await call(s.url, path, 'POST', path)).status).toBe(200);
+    }
+    expect(json(await call(s.url, '/_captures?path=/capture/a', 'DELETE'))).toEqual({
+      deleted: 1,
+    });
+    expect((await list(s.url, '')).map((c) => c.path)).toEqual(['/capture/ab']);
+  });
+
+  it('WP-408d AC2 REQ-CH-009 a list by path holds only that exact path, since still applies', async () => {
+    const clock = { t: 1000 };
+    const { s } = await service(undefined, clock);
+    for (const path of ['/capture/a', '/capture/ab', '/capture/a/1']) {
+      expect((await call(s.url, path, 'POST', path)).status).toBe(200);
+    }
+    clock.t = 2000;
+    expect((await call(s.url, '/capture/a?filename=x', 'PUT', 'later')).status).toBe(200);
+    const exact = await list(s.url, '?path=/capture/a');
+    expect(exact.map((c) => [c.path, c.receivedAt])).toEqual([
+      ['/capture/a', 1000],
+      ['/capture/a', 2000],
+    ]);
+    expect((await list(s.url, '?path=/capture/a&since=1500')).map((c) => c.query)).toEqual([
+      'filename=x',
+    ]);
+    expect(await list(s.url, '?path=/capture/')).toEqual([]);
+  });
+
+  it('WP-408d AC2 prefix and path together, or a path not starting with /, answer 400', async () => {
+    const { s } = await service();
+    expect((await call(s.url, '/capture/a', 'POST', 'x')).status).toBe(200);
+    for (const method of ['GET', 'DELETE']) {
+      const both = await call(s.url, '/_captures?prefix=/capture/&path=/capture/a', method);
+      expect(both.status).toBe(400);
+      expect((await call(s.url, '/_captures?path=capture/a', method)).status).toBe(400);
+      expect((await call(s.url, '/_captures?path=', method)).status).toBe(400);
+    }
+    expect(await list(s.url, '')).toHaveLength(1);
+  });
+
+  it('WP-408d AC1 AC2 the store lists and deletes by exact path, keeping its byte count', () => {
+    const store = new CaptureStore();
+    const add = (path: string) =>
+      store.add({
+        method: 'POST',
+        path,
+        query: '',
+        headers: {},
+        body: Buffer.from(path),
+        receivedAt: 1,
+      });
+    add('/capture/a');
+    add('/capture/ab');
+    const before = store.size.bytes;
+    expect(store.list({ path: '/capture/a' }).map((c) => c.path)).toEqual(['/capture/a']);
+    expect(store.list('/capture/a').map((c) => c.path)).toEqual(['/capture/a', '/capture/ab']);
+    expect(store.delete({ path: '/capture/a' })).toBe(1);
+    expect(store.size).toEqual({
+      count: 1,
+      bytes:
+        before -
+        captureCost({
+          path: '/capture/a',
+          query: '',
+          headers: {},
+          body: Buffer.from('/capture/a'),
+        }),
+    });
+    expect(store.list({ path: '/capture/ab' })).toHaveLength(1);
+  });
+
   it('AC3 a 20 MB body is captured whole; a body over 50 MB gets 413 and is not listed', async () => {
     const { s } = await service();
     const big = pattern(20 * 1024 * 1024);

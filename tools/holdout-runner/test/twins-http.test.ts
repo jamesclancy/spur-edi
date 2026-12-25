@@ -361,7 +361,7 @@ describe('WP-314d http-out twin', () => {
       },
     });
     await driver.prepare(outChannel('http://twin.test:4980/sim/capture/x'), {});
-    expect(calls).toEqual(['http://twin.test:4980/sim/_captures?prefix=%2Fsim%2Fcapture%2Fx']);
+    expect(calls).toEqual(['http://twin.test:4980/sim/_captures?path=%2Fsim%2Fcapture%2Fx']);
     expect(await failure(driver.prepare(outChannel('http://twin.test:4980/capture/x'), {}))).toBe(
       'channel confirm-out: url is not on the HTTP twin',
     );
@@ -370,7 +370,12 @@ describe('WP-314d http-out twin', () => {
 
 describe('WP-314d runner on the http twins', () => {
   /** A fake GraphQL API for the local target: one http-in and one http-out channel. */
-  function targetOptions(apiBase: string, twin: string, secrets: { auth: 'apiKey' | 'hmac' }) {
+  function targetOptions(
+    apiBase: string,
+    twin: string,
+    secrets: { auth: 'apiKey' | 'hmac' },
+    outPath = '/capture/flatfile/confirm',
+  ) {
     const graphql: Record<string, () => unknown> = {
       HoldoutUpload: () => ({
         createUpload: { uploadKey: 'k', url: 'http://blobs.test/put', headers: {} },
@@ -380,7 +385,7 @@ describe('WP-314d runner on the http twins', () => {
       HoldoutChannels: () => ({
         channels: [
           { ...inChannel({ auth: secrets.auth }), direction: 'IN' },
-          { ...outChannel(`${twin}/capture/flatfile/confirm`, 'out'), direction: 'OUT' },
+          { ...outChannel(`${twin}${outPath}`, 'out'), direction: 'OUT' },
         ],
       }),
       HoldoutSecret: () => ({ setChannelSecret: { errors: [] } }),
@@ -411,19 +416,31 @@ describe('WP-314d runner on the http twins', () => {
     return options;
   }
 
-  async function run(options: { auth: 'apiKey' | 'hmac'; secret: string; times: number }) {
-    const twin = await simulator();
+  async function run(options: {
+    auth: 'apiKey' | 'hmac';
+    secret: string;
+    times: number;
+    /** The simulator to use; a new one by default. */
+    twin?: string;
+    /** The `http-out` channel's path on the twin. */
+    outPath?: string;
+    /** Runs after the confirmation is delivered, before the scenario reads it. */
+    afterDelivery?: () => Promise<void>;
+  }) {
+    const twin = options.twin ?? (await simulator());
+    const outPath = options.outPath ?? '/capture/flatfile/confirm';
     const api = await inboundStub({
       auth: options.auth,
       secret: options.auth === 'apiKey' ? API_KEY : HMAC_KEY,
       // The product's answer: the JSON confirmation by webhook, as many times as asked.
       accepted: async () => {
         for (let i = 0; i < options.times; i++) {
-          await deliver(`${twin}/capture/flatfile/confirm?filename=confirm.json`, OUTPUT);
+          await deliver(`${twin}${outPath}?filename=confirm.json`, OUTPUT);
         }
+        await options.afterDelivery?.();
       },
     });
-    const target = createLocalTarget(targetOptions(api.base, twin, options));
+    const target = createLocalTarget(targetOptions(api.base, twin, options, outPath));
     const root = await tempRoot();
     const field = options.auth === 'apiKey' ? 'apiKey' : 'hmacKey';
     await writeScenario(
@@ -497,6 +514,33 @@ describe('WP-314d runner on the http twins', () => {
       'expected outbound file 1 on channel out delivered more than once',
     ]);
     expectClean(JSON.stringify(result));
+  });
+  it('WP-408d AC3 AC4 REQ-CH-009 a scenario on /capture/a ending does not remove the captures of one running on /capture/ab, which still passes', async () => {
+    const twin = await simulator();
+    let first: Awaited<ReturnType<typeof run>> | undefined;
+    // The second scenario's confirmation is on the twin when the first runs and ends (and cleans).
+    const second = await run({
+      auth: 'apiKey',
+      secret: API_KEY,
+      times: 1,
+      twin,
+      outPath: '/capture/ab',
+      afterDelivery: async () => {
+        first = await run({
+          auth: 'hmac',
+          secret: HMAC_KEY,
+          times: 1,
+          twin,
+          outPath: '/capture/a',
+        });
+      },
+    });
+    expect(first?.result).toMatchObject({ passed: true, symptoms: [] });
+    expect(second.result).toMatchObject({ passed: true, symptoms: [] });
+    for (const result of [first?.result, second.result]) expectClean(JSON.stringify(result));
+    // Both scenarios cleaned their own path once they ended.
+    const left = await fetch(`${twin}/_captures?prefix=/capture/`);
+    expect(((await left.json()) as { captures: unknown[] }).captures).toEqual([]);
   });
 });
 

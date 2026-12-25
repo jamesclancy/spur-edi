@@ -48,6 +48,15 @@ export interface CaptureLimits {
   maxBytes: number;
 }
 
+/**
+ * Which captures a list or delete takes: a string is a path prefix (WP-408b), `{ path }` the one
+ * exact path (WP-408d), so `/capture/a` does not take `/capture/ab`.
+ */
+export type CaptureMatch = string | { path: string };
+
+const matches = (match: CaptureMatch, path: string): boolean =>
+  typeof match === 'string' ? path.startsWith(match) : path === match.path;
+
 const textBytes = (s: string): number => Buffer.byteLength(s, 'utf8');
 
 /** Bytes one capture counts against the store's byte bound. */
@@ -105,10 +114,10 @@ export class CaptureStore {
     return capture;
   }
 
-  /** Captures whose path starts with `prefix` and received at or after `since`, oldest first. */
-  list(prefix: string, since = 0): CaptureSummary[] {
+  /** Captures `match` takes and received at or after `since`, oldest first. */
+  list(match: CaptureMatch, since = 0): CaptureSummary[] {
     return this.#captures
-      .filter(({ capture }) => capture.path.startsWith(prefix) && capture.receivedAt >= since)
+      .filter(({ capture }) => matches(match, capture.path) && capture.receivedAt >= since)
       .map(({ capture: { body, ...rest } }) => ({ ...rest, size: body.length }));
   }
 
@@ -116,12 +125,12 @@ export class CaptureStore {
     return this.#captures.find(({ capture }) => capture.id === id)?.capture;
   }
 
-  /** Removes the captures whose path starts with `prefix`; returns how many. */
-  delete(prefix: string): number {
+  /** Removes the captures `match` takes; returns how many. */
+  delete(match: CaptureMatch): number {
     let removed = 0;
     for (let i = this.#captures.length - 1; i >= 0; i--) {
       const entry = this.#captures[i];
-      if (entry?.capture.path.startsWith(prefix)) {
+      if (entry && matches(match, entry.capture.path)) {
         this.#captures.splice(i, 1);
         this.#bytes -= entry.cost;
         removed++;
