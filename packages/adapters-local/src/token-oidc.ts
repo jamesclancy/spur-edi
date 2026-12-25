@@ -36,14 +36,29 @@ export interface IdentityVerifier {
   verifyIdentity(bearer: string): Promise<VerifiedIdentity>;
 }
 
-export const oidcVerifierConfigSchema = z.object({
-  /** Issuer URL exactly as in the token's `iss`, for example `http://localhost:8080/spur-local`. */
-  issuer: z.url(),
-  /** Expected `aud`, or `client_id` for Cognito access tokens (ADR-010). */
-  audience: z.string().min(1),
-  /** JWKS URL; default from the issuer's OpenID discovery document. */
-  jwksUri: z.url().optional(),
-});
+/**
+ * True when `endpoint` would leave https for an https `issuer` (REQ-SEC-004, WP-535). Under
+ * `SPUR_RUNTIME=aws` the issuer is https, so its JWKS and userinfo endpoints, configured or
+ * discovered, must be too; the local mock-oauth2-server issuer is http and keeps http endpoints.
+ */
+export function leavesHttps(issuer: string, endpoint: string): boolean {
+  const scheme = (url: string) => (URL.canParse(url) ? new URL(url).protocol : undefined);
+  return scheme(issuer) === 'https:' && scheme(endpoint) !== 'https:';
+}
+
+export const oidcVerifierConfigSchema = z
+  .object({
+    /** Issuer URL exactly as in the token's `iss`, for example `http://localhost:8080/spur-local`. */
+    issuer: z.url(),
+    /** Expected `aud`, or `client_id` for Cognito access tokens (ADR-010). */
+    audience: z.string().min(1),
+    /** JWKS URL; default from the issuer's OpenID discovery document. */
+    jwksUri: z.url().optional(),
+  })
+  .refine((c) => c.jwksUri === undefined || !leavesHttps(c.issuer, c.jwksUri), {
+    path: ['jwksUri'],
+    message: 'Must be https when the issuer is',
+  });
 export type OidcVerifierConfig = z.infer<typeof oidcVerifierConfigSchema>;
 
 export interface OidcVerifierOptions extends OidcVerifierConfig {
@@ -153,6 +168,9 @@ export class OidcTokenVerifier implements IdentityVerifier {
       const response = await fetch(`${base}/.well-known/openid-configuration`);
       if (!response.ok) throw new Error(`discovery returned ${response.status}`);
       uri = discoverySchema.parse(await response.json()).jwks_uri;
+      // Refused before any key request: nothing is fetched from the downgraded URL.
+      if (leavesHttps(this.#config.issuer, uri))
+        throw new Error('discovered jwks_uri is not https');
     }
     // jose caches the key set and refetches on an unknown kid, at most every 30 s.
     return createRemoteJWKSet(new URL(uri));

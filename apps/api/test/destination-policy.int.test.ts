@@ -34,7 +34,12 @@ const resolve: DestinationResolver = async (hostname) => {
 
 /** The policy exactly as buildApi derives it from the environment. */
 const policyFrom = (source: Record<string, string>) => {
-  const parsed = parseApiEnv({ SPUR_DATABASE_URL: 'postgres://unused/spur', ...source });
+  // WP-535: under aws the OIDC issuer must be https.
+  const parsed = parseApiEnv({
+    SPUR_DATABASE_URL: 'postgres://unused/spur',
+    SPUR_OIDC_ISSUER: 'https://idp.example/pool',
+    ...source,
+  });
   return destinationPolicyFor(parsed.SPUR_RUNTIME, parsed.SPUR_CHANNEL_ALLOWED_NETWORKS);
 };
 
