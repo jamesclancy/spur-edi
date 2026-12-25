@@ -1,11 +1,14 @@
 import { idSchema } from '@spur/domain';
 import { z } from 'zod';
 import { commonOutboundShape } from '../common-settings.ts';
+import { type DestinationPolicy, literalAddressIssue } from '../destination/index.ts';
 import type { SecretField } from '../types.ts';
 
 export const HTTP_OUT_TYPE = 'http-out';
 
 const httpUrl = z.url({ protocol: /^https?$/ }).refine((u) => {
+  // Zod runs this refinement even when z.url() failed; that failure is already reported.
+  if (!URL.canParse(u)) return true;
   const url = new URL(u);
   return url.username === '' && url.password === '';
 }, 'Credentials belong in the channel secret, not the URL');
@@ -98,6 +101,54 @@ export const httpOutSettingsSchema = z
     }
   });
 export type HttpOutSettings = z.infer<typeof httpOutSettingsSchema>;
+
+/** One settings field the destination policy refuses: its path and a fixed message. */
+export interface DestinationSettingsIssue {
+  path: readonly (string | number)[];
+  message: string;
+  /** `scheme` for `http://` under an enforced policy; `address` for a refused literal IP. */
+  kind: 'scheme' | 'address';
+}
+
+/**
+ * What the destination policy says about `url` and `authUrl` (REQ-CH-009 as amended,
+ * REQ-SEC-004, CR-038 sections 3 and 4): with `enforce` on both must be `https`, and a literal
+ * IP address the policy refuses is a field error. Host names pass; the connect-time check is
+ * the control.
+ */
+export function httpOutDestinationIssues(
+  policy: DestinationPolicy,
+  settings: Pick<HttpOutSettings, 'url' | 'auth'>,
+): DestinationSettingsIssue[] {
+  if (!policy.enforce) return [];
+  const urls: [readonly (string | number)[], string][] = [[['url'], settings.url]];
+  if (settings.auth.kind === 'oauth2ClientCredentials') {
+    urls.push([['auth', 'authUrl'], settings.auth.authUrl]);
+  }
+  const issues: DestinationSettingsIssue[] = [];
+  for (const [path, value] of urls) {
+    // A value that is not a URL, or not http(s), is already reported by the base schema.
+    if (!URL.canParse(value)) continue;
+    const url = new URL(value);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') continue;
+    if (url.protocol === 'http:') {
+      issues.push({ path, kind: 'scheme', message: 'Use https: http:// is not allowed here' });
+      continue;
+    }
+    const message = literalAddressIssue(policy, url.hostname);
+    if (message !== undefined) issues.push({ path, kind: 'address', message });
+  }
+  return issues;
+}
+
+/** `http-out` settings under a destination policy: the save-time schema of the adapter. */
+export function httpOutSettingsSchemaFor(policy: DestinationPolicy) {
+  return httpOutSettingsSchema.superRefine((s, ctx) => {
+    for (const issue of httpOutDestinationIssues(policy, s)) {
+      ctx.addIssue({ code: 'custom', path: [...issue.path], message: issue.message });
+    }
+  });
+}
 
 /** Secret fields per auth kind: username/password, token, clientId/clientSecret (REQ-CH-004). */
 export const httpOutSecretFields: readonly SecretField[] = [
