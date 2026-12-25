@@ -1,5 +1,6 @@
 export {
   type CheckedConnector,
+  type CheckedConnectorOptions,
   type CheckedLookupOptions,
   createCheckedConnector,
   createCheckedLookup,

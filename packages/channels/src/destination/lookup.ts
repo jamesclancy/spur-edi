@@ -1,5 +1,6 @@
 import { promises as dns, type LookupAddress } from 'node:dns';
 import { isIP, type LookupFunction } from 'node:net';
+import type { ConnectionOptions } from 'node:tls';
 import { buildConnector } from 'undici';
 import { checkAddress, type DestinationPolicy, DestinationRefused } from './policy.ts';
 
@@ -85,15 +86,31 @@ export function createCheckedLookup(
 export type CheckedConnector = buildConnector.connector;
 
 /**
+ * TLS trust and the connect timeout for the connector. Deliberately narrow: no `lookup`,
+ * `host` or `socketPath`, so options can never route a connection around the check.
+ */
+export type CheckedConnectorOptions = Pick<ConnectionOptions, 'ca' | 'cert' | 'key'> & {
+  timeout?: number;
+};
+
+/**
  * An undici connector that applies the policy to every connection of an Agent: a host name
  * goes through the checked lookup, and an IP literal (which Node connects to without a lookup)
  * is checked before the socket is created.
  */
 export function createCheckedConnector(
   policy: DestinationPolicy,
-  options: CheckedLookupOptions = {},
+  options: CheckedLookupOptions & { connect?: CheckedConnectorOptions } = {},
 ): CheckedConnector {
-  const connect = buildConnector({ lookup: createCheckedLookup(policy, options) });
+  // `lookup` goes last, so connector options can never replace the checked lookup.
+  const { ca, cert, key, timeout } = options.connect ?? {};
+  const connect = buildConnector({
+    ...(ca === undefined ? {} : { ca }),
+    ...(cert === undefined ? {} : { cert }),
+    ...(key === undefined ? {} : { key }),
+    ...(timeout === undefined ? {} : { timeout }),
+    lookup: createCheckedLookup(policy, options),
+  });
   return (opts, callback) => {
     if (isIP(opts.hostname) !== 0) {
       const result = checkAddress(policy, opts.hostname);

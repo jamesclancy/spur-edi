@@ -7,11 +7,11 @@ import { v5 as uuidv5 } from 'uuid';
 import { z } from 'zod';
 import {
   assertDestinationPolicy,
+  type CheckedConnectorOptions,
   createCheckedConnector,
   type DestinationPolicy,
   DestinationRefused,
   type DestinationResolver,
-  resolveChecked,
 } from '../destination/index.ts';
 import { ChannelFailure, toChannelError } from '../errors.ts';
 import type { ReceiveSink } from '../sink.ts';
@@ -55,11 +55,11 @@ export interface HttpOutDeps {
   /** Name resolution for the destination check; default the system resolver. Tests fake it. */
   resolve?: DestinationResolver;
   /**
-   * undici dispatcher; default an Agent whose connector applies `destinations` to every
-   * connection. A caller-supplied dispatcher gets the same check on the resolved address
-   * before each request.
+   * Socket options for the adapter's own undici connector, such as a test CA. The adapter
+   * always builds its Agent itself, with a connector that applies `destinations` to every
+   * connection at connect time, so no caller can hand it a dispatcher that skips the check.
    */
-  dispatcher?: Dispatcher;
+  connect?: CheckedConnectorOptions;
   /** Waits between retries; tests pass a fake. */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
@@ -165,19 +165,16 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
   assertDestinationPolicy(policy);
   const sleep = deps.sleep ?? defaultSleep;
   const lookupOptions = deps.resolve === undefined ? {} : { resolve: deps.resolve };
-  const dispatcher =
-    deps.dispatcher ?? new Agent({ connect: createCheckedConnector(policy, lookupOptions) });
+  // The only dispatcher: every connection (delivery, token, probe) is checked at connect time.
+  const dispatcher = new Agent({
+    connect: createCheckedConnector(policy, { ...lookupOptions, connect: deps.connect ?? {} }),
+  });
 
   /** Every request of the adapter (delivery, token, probe) goes through the policy. */
   async function call(
     url: string,
     options: Omit<Dispatcher.RequestOptions, 'origin' | 'path'>,
   ): Promise<Dispatcher.ResponseData> {
-    if (deps.dispatcher !== undefined && policy.enforce) {
-      // The caller's dispatcher has no checked connector: check the resolved address first,
-      // so a test dispatcher cannot skip the policy by accident.
-      await resolveChecked(policy, new URL(url).hostname, lookupOptions);
-    }
     // Redirects are never followed (REQ-CH-009 as amended): undici's request does not follow
     // them without a redirect interceptor, and a 3xx is judged by successCodes.
     return request(url, { ...options, dispatcher });
