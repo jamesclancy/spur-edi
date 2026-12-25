@@ -336,7 +336,9 @@ describe('format 2 manifest (CR-037 sections 1 to 14, WP-314f)', () => {
         },
         {
           do: 'wait',
-          until: { remote: [{ channel: 'c', name: '*', state: 'absent', folder: '/done' }] },
+          until: {
+            remote: [{ channel: 'c', name: '*', state: 'absent', folder: '/done/{scenario}' }],
+          },
         },
         {
           do: 'action',
