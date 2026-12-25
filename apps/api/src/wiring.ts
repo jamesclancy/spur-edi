@@ -16,7 +16,7 @@ import { dbAuditWriter } from './audit.ts';
 import { createAuthenticator } from './auth.ts';
 import { apiChannelRegistry } from './channel-registry.ts';
 import { type ApiEnv, parseApiEnv } from './config.ts';
-import { createLocalApiAdapters } from './local-adapters.ts';
+import { createLocalApiAdapters, type LocalApiAdapterOptions } from './local-adapters.ts';
 import { loadPersistedDocuments } from './persisted-documents.ts';
 import { type ApiServer, createApiServer } from './server.ts';
 import { realSources } from './sources/index.ts';
@@ -125,10 +125,12 @@ export function buildApi(
 export async function startLocalApi(
   source: Record<string, string | undefined>,
   logger: Logger = stdoutLogger,
+  /** `clock` (CR-037 decision point 2): the local adapters' clock, for in-process callers. */
+  options: LocalApiAdapterOptions = {},
 ): Promise<Api> {
   const env = parseApiEnv(source);
   if (env.SPUR_RUNTIME === 'aws') return buildApi(source, logger);
-  const local = await createLocalApiAdapters(env.SPUR_RUNTIME, source, logger);
+  const local = await createLocalApiAdapters(env.SPUR_RUNTIME, source, logger, options);
   const api = buildApi(source, logger, local.adapters);
   return {
     ...api,

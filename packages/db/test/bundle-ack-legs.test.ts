@@ -373,7 +373,38 @@ describe('WP-522b applyConfigImport resolves acknowledgement legs', () => {
     ]);
   });
 
-  it('Q-338 SPEC-Q-380 a replaced route that loses the seq of a partner leg is refused', async () => {
+  it('Q-380 WP-522c a lost leg is cleared by the partner update the diff lists', async () => {
+    const { run, statements } = await apply(
+      [
+        change('partners', 'OTHER', 'update', { ...PARTNER, code: 'OTHER', attributes: ack({}) }),
+        change('routes', 'R', 'update', ROUTE),
+      ],
+      {
+        before: [[LEG2, R1, 2]],
+        after: [[id(0x98), R1, 1]],
+        partners: [[P2, 'OTHER', ack({ outboundLegId: LEG2 })]],
+      },
+    );
+    await run();
+    const write = statements.find((s) => /^update "partner" set "code"/.test(s.sql));
+    expect(JSON.stringify(write?.params)).not.toContain('outboundLeg');
+    expect(partnerUpdates(statements)).toEqual([]);
+  });
+
+  it('Q-380 SPEC-Q-430 a partner the import deactivates has its lost leg cleared', async () => {
+    const { run, statements } = await apply(
+      [change('partners', 'OTHER', 'delete'), change('routes', 'R', 'update', ROUTE)],
+      {
+        before: [[LEG2, R1, 2]],
+        after: [[id(0x98), R1, 1]],
+        partners: [[P2, 'OTHER', ack({ outboundLegId: LEG2 })]],
+      },
+    );
+    await run();
+    expect(partnerUpdates(statements)).toEqual([[P2, ack({})]]);
+  });
+
+  it('Q-380 a lost leg of a partner the changes do not list is still refused', async () => {
     const { run } = await apply([change('routes', 'R', 'update', ROUTE)], {
       before: [[LEG2, R1, 2]],
       after: [[id(0x98), R1, 1]],

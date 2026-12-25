@@ -13,7 +13,7 @@ import {
 } from '@spur/adapters-local';
 import { BlobConfigSnapshots } from '@spur/config-compiler';
 import { SpurError } from '@spur/domain';
-import type { AdapterSet } from '@spur/ports';
+import type { AdapterSet, Clock } from '@spur/ports';
 import { createQuickJsRuntime } from '@spur/script-runtime';
 import type { TrackingChangeRecord } from '@spur/search';
 import { z } from 'zod';
@@ -146,6 +146,12 @@ export interface LocalStackOptions {
    * Without it the store reads no old images.
    */
   onTrackingChange?: (records: TrackingChangeRecord[]) => void | Promise<void>;
+  /**
+   * The set's `Clock` (REQ-CON-006), which the tracking store and every other adapter that reads
+   * the time uses. Default the system clock. Only in-process callers (tests, the holdout runner)
+   * set it; no environment variable does (CR-037 decision point 2).
+   */
+  clock?: Clock;
 }
 
 interface ServiceCheck {
@@ -214,7 +220,7 @@ export async function createLocalStackAdapters(
   const env = parseLocalStackEnv(source);
   const common = parseAdapterEnv(source);
   const logger = options.logger ?? silentLogger;
-  const clock = new SystemClock();
+  const clock = options.clock ?? new SystemClock();
   const queueUrls = localQueueUrls(env);
   const s3 = createLocalS3Client(env);
   const sqs = createLocalSqsClient(env);
@@ -264,7 +270,12 @@ export async function createLocalStackAdapters(
     clock,
     ...(options.onTrackingChange === undefined ? {} : { onChange: options.onTrackingChange }),
   });
-  const schedules = new CronScheduleStore({ queue, logger });
+  // Only an injected clock drives the schedules; without one node-cron keeps firing on wall time.
+  const schedules = new CronScheduleStore({
+    queue,
+    logger,
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+  });
   return {
     blobs,
     queue,
