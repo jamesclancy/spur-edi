@@ -1,3 +1,4 @@
+import type { GrammarDocument, RecordDef } from '@spur/grammar';
 import { describe, expect, it } from 'vitest';
 import { profile, X12_SETTINGS } from '../envelope/support.ts';
 import { events } from '../framework/support.ts';
@@ -17,6 +18,18 @@ import {
 const CONVENTION = '005010X231A1';
 const withConvention = {
   envelopeProfiles: [profile('p-x12', { ...X12_SETTINGS, gsVersion: CONVENTION })],
+};
+const ST = ACK_999_ST03.records?.ST as RecordDef;
+/** The 999 records with ST03 mandatory, as the X231A1 guide has it. */
+const ACK_999_ST03_REQUIRED: GrammarDocument = {
+  ...ACK_999_ST03,
+  records: {
+    ...ACK_999_ST03.records,
+    ST: {
+      ...ST,
+      fields: (ST.fields ?? []).map((f) => (f.id === 'ST03' ? { ...f, req: true } : f)),
+    },
+  },
 };
 const ta1997 = { kind: 'x12-997', when: 'always', ta1: true } as const;
 
@@ -53,6 +66,20 @@ describe('WP-308d ST03 of a generated 999', () => {
     const { contents } = await acknowledge(world, x12File([[demoSet('0001')]]));
     expect(contents).toHaveLength(1);
     expect(contents[0]).toContain(`*1*X*${CONVENTION}~ST*999*0001*${CONVENTION}~`);
+  });
+
+  it('AC1 R-10 Q-445 REQ-ACK-001 a 999 grammar with a mandatory ST03 gets it, in the stored tree too', async () => {
+    const world = await ackWorld({ kind: 'x12-999', when: 'always' }, withConvention, [
+      ACK_997,
+      ACK_999_ST03_REQUIRED,
+    ]);
+    const { documents, trees, contents } = await acknowledge(world, x12File([[demoSet('0001')]]));
+    expect(documents.map((d) => [d.messageType, d.status])).toEqual([['999', 'ok']]);
+    expect(trees[0]?.c?.[0]).toEqual({
+      rec: 'ST',
+      f: { ST01: '999', ST02: '0001', ST03: CONVENTION },
+    });
+    expect(contents[0]).toContain(`~ST*999*0001*${CONVENTION}~`);
   });
 
   it('AC2 R-10 REQ-ACK-001 a 997 is written as before, also when its grammar declares ST03', async () => {

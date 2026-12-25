@@ -187,8 +187,12 @@ class Acknowledger {
       const grammar = this.#grammar(type, facts.groupVersion(index));
       if (grammar === undefined) continue;
       const own = failed && { failed: issuesWithin(failed, group) };
+      // SPEC-Q-445: ST03 of a 999 is the GS08 of the group it is written in.
+      const convention =
+        type === '999' ? this.#envelope(facts, index, settings, type)?.gsVersion : undefined;
+      const named = convention === undefined ? {} : { convention };
       this.#add(facts, index, slot + 1 + index, settings, () => ({
-        tree: groupAckTree({ type, group, sets: acks, status, ...own }, grammar),
+        tree: groupAckTree({ type, group, sets: acks, status, ...own, ...named }, grammar),
         grammar,
         messageType: type,
       }));
@@ -303,30 +307,42 @@ class Acknowledger {
     }
   }
 
-  /**
-   * The separators a TA1 for the sender is written with: those of the envelope settings of its leg.
-   * None when the leg or settings are not found; the envelope step reports that.
-   */
+  /** The separators a TA1 for the sender is written with; none when its envelope is not known. */
   #separators(facts: EnvelopeFacts, settings: AcknowledgementSettings): string[] {
+    const envelope = this.#envelope(facts, 0, settings, 'TA1');
+    if (envelope === undefined) return [];
+    const { element, component, segment } = envelope.separators;
+    return [element, component, segment, envelope.repetitionSeparator];
+  }
+
+  /**
+   * The X12 envelope settings an acknowledgement of the sender is written with, those of its leg, as
+   * the envelope step finds them. Undefined when the leg or settings are not found; the envelope step
+   * reports that.
+   */
+  #envelope(
+    facts: EnvelopeFacts,
+    group: number,
+    settings: AcknowledgementSettings,
+    messageType: string,
+  ): X12Envelope | undefined {
     const { inbound, context } = this.#input;
     const { config } = context.stage;
-    const { fromPartnerId: toPartnerId } = this.#partners.resolve(facts.parties(0), 0);
-    if (toPartnerId === undefined) return [];
+    const { fromPartnerId: toPartnerId } = this.#partners.resolve(facts.parties(group), 0);
+    if (toPartnerId === undefined) return undefined;
     const { outboundLegId } = settings;
-    const doc = { editype: 'x12', messageType: 'TA1', toPartnerId, test: facts.test } as const;
+    const doc = { editype: 'x12', messageType, toPartnerId, test: facts.test } as const;
     const leg =
       outboundLegId === undefined
         ? selectOutboundLeg(inbound.route, doc, config)
         : outboundLeg(config, outboundLegId);
-    if (leg === undefined) return [];
+    if (leg === undefined) return undefined;
     try {
       const envelope = envelopeSettings(config, leg, 'x12', toPartnerId);
-      if (envelope.editype !== 'x12') return [];
-      const { element, component, segment } = envelope.separators;
-      return [element, component, segment, envelope.repetitionSeparator];
+      return envelope.editype === 'x12' ? envelope : undefined;
     } catch (error) {
       if (!isSpurError(error) || error.code !== 'CONFIG_INVALID') throw error;
-      return [];
+      return undefined;
     }
   }
 
@@ -415,6 +431,7 @@ export const legGone = (outboundLegId: string) =>
 export const CONTRL_VERSION = '22';
 
 type X12Settings = Extract<AcknowledgementSettings, { ta1?: unknown }>;
+type X12Envelope = Extract<ReturnType<typeof envelopeSettings>, { editype: 'x12' }>;
 
 function typeOf(settings: X12Settings): '997' | '999';
 function typeOf(settings: AcknowledgementSettings): '997' | '999' | 'CONTRL';

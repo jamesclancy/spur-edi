@@ -170,6 +170,11 @@ export interface GroupAck {
   readonly status: AckStatus;
   /** Set for a file that failed as a whole: its errors in this group. */
   readonly failed?: readonly Issue[];
+  /**
+   * ST03 of a 999: the GS08 of the group it is written in (SPEC-Q-445). Written only when the
+   * grammar's ST record declares a third element.
+   */
+  readonly convention?: string;
 }
 
 /** The 997 or 999 for one functional group (REQ-ACK-001). */
@@ -220,7 +225,7 @@ export function groupAckTree(ack: GroupAck, grammar: EffectiveGrammar): Node {
     rec: grammar.grammar.messageType,
     f: {},
     c: [
-      node('ST', type, '0001'),
+      node('ST', type, '0001', type === '999' ? ack.convention : undefined),
       node(
         at.groupResponse,
         element(header, 'GS01'),

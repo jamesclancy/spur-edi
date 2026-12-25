@@ -59,10 +59,7 @@ export function writeX12Groups(
       groups: groups.map(({ controlNumber, documents }) => ({
         functionalId: functionalId(documents[0] ?? first, settings),
         controlNumber,
-        documents: documents.map((d) => ({
-          tree: withConvention(d, settings.gsVersion),
-          controlNumber: d.controlNumber,
-        })),
+        documents: documents.map((d) => ({ tree: d.tree, controlNumber: d.controlNumber })),
       })),
     },
     first.grammar.grammar,
@@ -91,22 +88,6 @@ export function writeTa1(
     bytes: Buffer.concat([bytes.subarray(0, ISA_BYTES), text, bytes.subarray(ISA_BYTES)]),
     issues,
   };
-}
-
-/**
- * A 999 names its implementation convention in ST03 when its grammar declares that element: the GS08
- * of the group it is written in (SPEC-Q-445). Any other set, a grammar whose ST has two elements, or an
- * ST03 the document already has, is left as it is.
- */
-function withConvention({ tree, grammar: { records } }: Content, gsVersion: string): Node {
-  const [set, , convention] = records.get('ST')?.fields ?? [];
-  if (set === undefined || convention === undefined) return tree;
-  const c = tree.c?.map((node) =>
-    node.rec === 'ST' && node.f[set.id] === '999' && node.f[convention.id] === undefined
-      ? { ...node, f: { ...node.f, [convention.id]: gsVersion } }
-      : node,
-  );
-  return c === undefined ? tree : { ...tree, c };
 }
 
 /** The fixed length of an ISA with its segment terminator. */
