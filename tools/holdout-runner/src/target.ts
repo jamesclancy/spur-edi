@@ -6,6 +6,8 @@ export interface OutboundFile {
 
 /** What the runner reads of an artifact of the scenario's tenant (lower-case enum values). */
 export interface ArtifactView {
+  /** The artifact's id: operator actions pass it to the API (CR-037 section 9). Never printed. */
+  id?: string | undefined;
   kind: string;
   direction: string;
   status: string;
@@ -44,6 +46,18 @@ export interface ChannelBinding {
   };
 }
 
+/** The section 15 roles a scenario acts as (CR-037 section 9). */
+export type Role = 'admin' | 'developer' | 'operator' | 'viewer';
+
+/**
+ * A GraphQL answer as the runner reads it: `data`, and the `extensions.code` of each top-level
+ * error (REQ-API-004). Messages are dropped, so no value can reach a report.
+ */
+export interface GraphqlAnswer {
+  data?: unknown;
+  errors: string[];
+}
+
 /** One scenario's fresh tenant on a stack, with its twins. */
 export interface Session {
   readonly tenantId: string;
@@ -60,6 +74,11 @@ export interface Session {
   outbound(channel: string): Promise<OutboundFile[]>;
   /** The tenant's artifacts now. */
   artifacts(): Promise<ArtifactView[]>;
+  /**
+   * Sends one GraphQL operation to the scenario's API as a member of its tenant with `role`, with
+   * that role's API key (CR-037 section 9). Absent on a target that cannot act yet.
+   */
+  graphql?(role: Role, query: string, variables: Record<string, unknown>): Promise<GraphqlAnswer>;
   close(): Promise<void>;
 }
 
