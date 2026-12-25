@@ -64,6 +64,16 @@ request (`auth: hmac`, Q-052). The `Content-Type` is the channel's first `allowe
 entry, else `application/octet-stream` (Q-490). Anything but `202` fails the drop with
 `http-in drop on channel <code> answered <status>`; the key, signature and body are never printed.
 
+A format 2 `drop` step on an `http-in` channel may give `http` (CR-037 section 8, WP-314i):
+`auth` (`secret` by default; `none` sends no credentials; `wrong` sends a key, or a signature made
+with a key, that cannot match), `headers` (added after the default `Content-Type`, names compared
+case-insensitively; the authentication headers are refused when the manifest loads),
+`idempotencyKey` (sent as `Idempotency-Key`), `expectStatus` (default `202`; any other answer fails
+the step with `step <n> (drop): http-in answered <status>, expected <status>`) and `sameArtifactAs`
+(the `id` of an earlier drop step whose answer's `artifactId` this one must equal). `http` on any
+other channel type fails the step. The answer's `artifactId` is kept under the step's `id` for a
+`capture` step with `from.drop`; it is never printed.
+
 `http-out` channels must send to the partner simulator's HTTP twin (WP-408b), whose base URL is
 `SPUR_HOLDOUT_HTTP_TWIN_URL` (default `http://127.0.0.1:4980`, the compose `partner-simulator`):
 an https URL, or plain http only on a loopback address, `localhost` or a compose service name
@@ -82,6 +92,10 @@ starts only when its path holds no captures, and the runner deletes the captures
 when the scenario ends. That delete takes every path the channel's path is a prefix of, so the
 `http-out` URLs of scenarios that may run at the same time should not be prefixes of one another
 (`/capture/a` and `/capture/ab`); reads are always exact.
+
+An `expect.outbound` entry may give `http` (format 2): `method` (`POST` or `PUT`) and `headers`
+(header name to glob, names compared case-insensitively) are checked against the captured request.
+A file that fails them is named with the method or the header name, never a header value.
 
 ## Memory and `--concurrency`
 

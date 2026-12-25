@@ -1,6 +1,11 @@
 import { isTempName } from '@spur/channels';
 import type { z } from 'zod';
-import { type OutboundFile, SetupError } from '../../target.ts';
+import {
+  type DropAnswer,
+  type HttpDropOptions,
+  type OutboundFile,
+  SetupError,
+} from '../../target.ts';
 
 /** A channel of the scenario's tenant as the API returns it (`channels { ... settings }`). */
 export interface TwinChannel {
@@ -35,6 +40,17 @@ export interface TwinDriver {
    * SPEC-Q-336 point 1: a drop triggers no poll; a pull channel receives on its bundle schedule.
    */
   drop(channel: TwinChannel, secrets: TwinSecrets, name: string, bytes: Uint8Array): Promise<void>;
+  /**
+   * An `http-in` drop that returns the route's answer whatever its status, with the step's
+   * `http` options (CR-037 section 8). Only the `http-in` twin has it.
+   */
+  send?(
+    channel: TwinChannel,
+    secrets: TwinSecrets,
+    name: string,
+    bytes: Uint8Array,
+    http: HttpDropOptions,
+  ): Promise<DropAnswer>;
   /** The files in the location, top level only, never under a temporary name (REQ-ENG-006). */
   list(channel: TwinChannel, secrets: TwinSecrets): Promise<OutboundFile[]>;
   /** Removes the files the scenario left in the location, top level only. */
