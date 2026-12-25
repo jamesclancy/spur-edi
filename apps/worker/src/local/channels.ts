@@ -67,20 +67,21 @@ export function buildLocalChannelRegistry(
   const logger = options.logger ?? silent;
   const clock = adapters?.clock ?? new SystemClock();
   const registry = createChannelRegistry(createChannelSettingsRegistry());
+  // WP-531: the destination policy from configuration; off under local and memory.
+  const destinations = { enforce: false, allowedNetworks: [] };
   registerLocaldirChannel(registry);
-  registerSftpChannel(registry);
-  registerFtpChannels(registry);
+  registerSftpChannel(registry, { destinations });
+  registerFtpChannels(registry, { destinations });
   registerHttpChannels(registry, {
     clock,
-    // WP-531: the destination policy from configuration; off under local and memory.
-    destinations: { enforce: false, allowedNetworks: [] },
+    destinations,
     ...(options.sink === undefined ? {} : { sink: options.sink }),
     ...(adapters === undefined ? {} : { config: adapters.configSnapshots }),
   });
   // Not registerMailChannels: it would add `ses-in`, which has no local twin (Q-339).
-  registry.registerOutbound(createSmtpOutboundAdapter());
-  registry.registerInbound(createImapInboundAdapter());
-  registry.registerInbound(createPop3InboundAdapter());
+  registry.registerOutbound(createSmtpOutboundAdapter({ destinations }));
+  registry.registerInbound(createImapInboundAdapter({ destinations }));
+  registry.registerInbound(createPop3InboundAdapter({ destinations }));
   if (adapters !== undefined && as2StubRoot !== undefined) {
     const stub = new LocalAs2Transport({
       stubRoot: as2StubRoot,

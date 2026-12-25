@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createPop3InboundAdapter } from '../src/pop3/adapter.ts';
+import { OFF } from './helpers.ts';
 import { mailWithAttachments, NO_ATTACHMENTS } from './mail-fixtures.ts';
 import { mailPollHarness, serialized } from './mail-helpers.ts';
 import { type Pop3Stub, startPop3Stub } from './pop3-stub.ts';
@@ -23,7 +24,7 @@ async function setup() {
     caCertificate: testCertificate().cert,
     timeoutMs: 2_000,
   };
-  const h = mailPollHarness(createPop3InboundAdapter(), { username: 'spur', password: SECRET });
+  const h = mailPollHarness(createPop3InboundAdapter(OFF), { username: 'spur', password: SECRET });
   return { h, settings };
 }
 

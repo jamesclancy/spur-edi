@@ -1,7 +1,22 @@
 import type { Readable, Writable } from 'node:stream';
 import { type ConnectionOptions, checkServerIdentity, type PeerCertificate } from 'node:tls';
 import { isSpurError, type SpurError } from '@spur/domain';
-import { Client } from 'basic-ftp';
+import { Client, type FTPContext, type FTPResponse, type TransferStrategy } from 'basic-ftp';
+// basic-ftp exports its passive-mode strategies but not these parts of them; the data
+// connection below reuses them so TLS session reuse on data connections stays basic-ftp's.
+import {
+  connectForPassiveTransfer,
+  parseEpsvResponse,
+  parsePasvResponse,
+} from 'basic-ftp/dist/transfer.js';
+import {
+  assertAddressAllowed,
+  type ConnectTarget,
+  connectTarget,
+  type DestinationOptions,
+  type DestinationPolicy,
+  tlsServername,
+} from '../destination/index.ts';
 import { ChannelFailure, toChannelError } from '../errors.ts';
 import { throwIfStopped } from '../stop.ts';
 import type { Secrets } from '../types.ts';
@@ -36,10 +51,73 @@ export interface FtpClient {
   close(): void;
 }
 
-export type FtpClientFactory = (timeoutMs: number) => FtpClient;
+/** Makes one client; the policy is for the data connections the client opens itself. */
+export type FtpClientFactory = (timeoutMs: number, destinations: DestinationPolicy) => FtpClient;
 
-/** Real clients: basic-ftp with the channel's timeout. */
-export const basicFtpClientFactory: FtpClientFactory = (timeoutMs) => new Client(timeoutMs);
+/** The address of the control connection, which passed the policy when it was opened. */
+function controlAddress(ftp: FTPContext, policy: DestinationPolicy): string {
+  const address = ftp.socket.remoteAddress;
+  if (address === undefined) throw new ChannelFailure('reset');
+  const plain = address.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, '');
+  assertAddressAllowed(policy, plain);
+  return plain;
+}
+
+/**
+ * Passive mode behind the destination policy (REQ-SEC-012, CR-038 section 1 "FTP data
+ * connections"). EPSV first, then PASV, as basic-ftp does; the first that works is kept. The
+ * data connection always goes to the address of the control connection, which passed the policy
+ * at connect. A PASV answer that names another address is refused when the policy refuses that
+ * address, so no data connection is opened; one the policy allows is treated as a server behind
+ * NAT and the control address is used, as basic-ftp does by default (never a third host).
+ */
+export function checkedPassiveTransfer(policy: DestinationPolicy): TransferStrategy {
+  const epsv: TransferStrategy = async (ftp) => {
+    const res = await ftp.request('EPSV');
+    const port = parseEpsvResponse(res.message);
+    await connectForPassiveTransfer(controlAddress(ftp, policy), port, ftp);
+    return res;
+  };
+  const pasv: TransferStrategy = async (ftp) => {
+    const res = await ftp.request('PASV');
+    const named = parsePasvResponse(res.message);
+    const control = controlAddress(ftp, policy);
+    // SPEC-Q-530: another address must pass the policy; the data still goes to the control address.
+    if (named.host !== control) assertAddressAllowed(policy, named.host);
+    await connectForPassiveTransfer(control, named.port, ftp);
+    return res;
+  };
+  let chosen: TransferStrategy | undefined;
+  return async (ftp): Promise<FTPResponse> => {
+    if (chosen !== undefined) return chosen(ftp);
+    let last: unknown;
+    for (const strategy of [epsv, pasv]) {
+      try {
+        const res = await strategy(ftp);
+        chosen = strategy;
+        return res;
+      } catch (error) {
+        // A refusal (DestinationRefused is a ChannelFailure) ends the transfer; any other
+        // failure tries the next mode.
+        if (error instanceof ChannelFailure) throw error;
+        last = error;
+      }
+    }
+    throw last;
+  };
+}
+
+/** Real clients: basic-ftp with the channel's timeout and the checked passive mode. */
+export const basicFtpClientFactory: FtpClientFactory = (timeoutMs, destinations) => {
+  const client = new Client(timeoutMs);
+  client.prepareTransfer = checkedPassiveTransfer(destinations);
+  return client;
+};
+
+/** What opening a session needs: the client factory and the destination policy. */
+export interface FtpSessionDeps extends DestinationOptions {
+  clientFactory: FtpClientFactory;
+}
 
 /** Node error code given to a certificate that passed chain validation but matches no pin. */
 export const CERT_PIN_MISMATCH = 'ERR_SPUR_CERT_PIN_MISMATCH';
@@ -49,10 +127,17 @@ export const CERT_PIN_MISMATCH = 'ERR_SPUR_CERT_PIN_MISMATCH';
  * or `caCertificate`, the standard host name check, then the pin check when fingerprints are
  * set. basic-ftp reuses these options for every data connection, so the pin applies there too.
  */
-export function ftpsTlsOptions(s: FtpConnectionSettings): ConnectionOptions {
+export function ftpsTlsOptions(
+  s: FtpConnectionSettings,
+  target: ConnectTarget = { host: s.host, servername: tlsServername(s.host) },
+): ConnectionOptions {
   const pins = s.certificateFingerprints?.map(normalizeFingerprint);
+  // `host` is where the socket goes (the checked address under an enforced policy);
+  // `servername` keeps SNI and the certificate check on the configured name (REQ-CH-006).
+  const servername = target.servername;
   return {
-    host: s.host,
+    host: target.host,
+    ...(servername === undefined ? {} : { servername }),
     rejectUnauthorized: true,
     minVersion: s.minTlsVersion ?? 'TLSv1.2',
     ...(s.caCertificate === undefined ? {} : { ca: s.caCertificate }),
@@ -118,27 +203,31 @@ export async function ftpCommand<T>(work: () => Promise<T>): Promise<T> {
  * Opens a logged-in session: connect (TLS first for implicit), `AUTH TLS` for explicit, log
  * in, then binary mode and, under TLS, `PBSZ 0` and `PROT P` so data connections are TLS too.
  * The caller closes the client. Failures are catalogue errors. An abort of `signal` while the
- * session opens closes the client.
+ * session opens closes the client. The host is resolved and checked against the destination
+ * policy first, and the control connection goes to the checked address (REQ-SEC-012).
  */
 export async function openFtpSession(
   s: FtpConnectionSettings,
   secrets: Secrets,
-  factory: FtpClientFactory,
+  deps: FtpSessionDeps,
   signal?: AbortSignal,
 ): Promise<FtpClient> {
   if (signal !== undefined) throwIfStopped(signal);
-  const client = factory(s.timeoutMs);
+  const target = await connectTarget(deps, s.host);
+  if (signal !== undefined) throwIfStopped(signal);
+  const client = deps.clientFactory(s.timeoutMs, deps.destinations);
   const onAbort = (): void => client.close();
   signal?.addEventListener('abort', onAbort, { once: true });
   const port = controlPort(s);
   let step: FtpStep = 'connect';
   try {
     // SPEC-Q-102 (answered, option 2): implicit TLS is proven by stubbed-client unit tests in v1.
-    if (s.tlsMode === 'implicit') await client.connectImplicitTLS(s.host, port, ftpsTlsOptions(s));
-    else await client.connect(s.host, port);
+    if (s.tlsMode === 'implicit') {
+      await client.connectImplicitTLS(target.host, port, ftpsTlsOptions(s, target));
+    } else await client.connect(target.host, port);
     if (s.tlsMode === 'explicit') {
       step = 'tls';
-      await client.useTLS(ftpsTlsOptions(s));
+      await client.useTLS(ftpsTlsOptions(s, target));
     }
     step = 'command';
     await client.sendIgnoringError('OPTS UTF8 ON');
@@ -159,11 +248,11 @@ export async function openFtpSession(
 export async function withFtpSession<T>(
   s: FtpConnectionSettings,
   secrets: Secrets,
-  factory: FtpClientFactory,
+  deps: FtpSessionDeps,
   work: (client: FtpClient) => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {
-  const client = await openFtpSession(s, secrets, factory, signal);
+  const client = await openFtpSession(s, secrets, deps, signal);
   try {
     return await ftpCommand(() => work(client));
   } finally {

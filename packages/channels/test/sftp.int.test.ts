@@ -32,7 +32,7 @@ import {
   readAll,
   stallingFile,
 } from '../testing/index.ts';
-import { captureLogger, TENANT } from './helpers.ts';
+import { captureLogger, OFF, TENANT } from './helpers.ts';
 import { ed25519KeyPair } from './ssh-keys.ts';
 
 // WP-403 against the atmoz/sftp twin pinned in docker/compose.yaml (WP-002, Q-017), on a
@@ -139,7 +139,7 @@ describeInboundChannel('sftp (atmoz/sftp twin)', async () => {
   const base = await freshFolders();
   const clock = clockNow();
   return {
-    adapter: createSftpInboundAdapter({ idleCloseMs: 200 }),
+    adapter: createSftpInboundAdapter({ ...OFF, idleCloseMs: 200 }),
     settings: { ...connection(), inboundPath: `${base}/in` },
     secrets: { password: PASSWORD },
     wrongSecrets: { password: 'wrong-password' },
@@ -165,7 +165,7 @@ describeOutboundChannel('sftp (atmoz/sftp twin)', async () => {
   const base = await freshFolders();
   const { connect, ops } = recordingConnect(base);
   return {
-    adapter: createSftpOutboundAdapter({ connect }),
+    adapter: createSftpOutboundAdapter({ ...OFF, connect }),
     settings: { ...connection(), outboundPath: `${base}/out` },
     secrets: { password: PASSWORD },
     wrongSecrets: { password: 'wrong-password' },
@@ -211,7 +211,7 @@ function channel(direction: 'in' | 'out', settings: Record<string, unknown>): Co
 }
 
 const registry = createChannelRegistry(createChannelSettingsRegistry());
-registerSftpChannel(registry, { idleCloseMs: 200 });
+registerSftpChannel(registry, { ...OFF, idleCloseMs: 200 });
 const logger = captureLogger();
 const thrown: unknown[] = [];
 
@@ -321,7 +321,7 @@ describe('sftp against the atmoz/sftp twin', () => {
     const base = await freshFolders();
     const big = Uint8Array.from({ length: 300_000 }, (_, i) => (i * 7) % 256);
     await driver.put(Buffer.from(big), `${base}/in/big.edi`);
-    const adapter = createSftpInboundAdapter({ idleCloseMs: 0 });
+    const adapter = createSftpInboundAdapter({ ...OFF, idleCloseMs: 0 });
     const settings = registry.parseSettings('sftp', 'in', {
       ...connection(),
       inboundPath: `${base}/in`,
@@ -387,7 +387,7 @@ describe('sftp against the atmoz/sftp twin', () => {
       ...connection(),
       outboundPath: `${base}/out`,
     });
-    const sending = createSftpOutboundAdapter().send(
+    const sending = createSftpOutboundAdapter(OFF).send(
       {
         tenantId: TENANT,
         channel: channel('out', {}),
@@ -430,7 +430,7 @@ describe('sftp against the atmoz/sftp twin', () => {
       await exec(
         `mkfifo ${HOME}${base}/out/STUCK.edi && chown ${UID} ${HOME}${base}/out/STUCK.edi`,
       );
-      const adapter = createSftpOutboundAdapter();
+      const adapter = createSftpOutboundAdapter(OFF);
       const settings = registry.parseSettings('sftp', 'out', {
         ...connection(),
         outboundPath: `${base}/out`,
@@ -462,7 +462,7 @@ describe('sftp against the atmoz/sftp twin', () => {
       const base = await freshFolders();
       const e = env(base, { password: 'wrong-password-int' });
       thrown.push(
-        await createSftpInboundAdapter()
+        await createSftpInboundAdapter(OFF)
           .test(
             registry.parseSettings('sftp', 'in', {
               ...connection(),

@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import { inboundSettingsSchema } from '../common-settings.ts';
+import {
+  connectTarget,
+  type DestinationOptions,
+  withDestinationHost,
+} from '../destination/index.ts';
 import { mailFiles, mailPartStored } from '../mail/inbound.ts';
 import {
   MAIL_SECRET_FIELDS,
@@ -24,8 +29,8 @@ export const pop3InboundSettingsSchema = inboundSettingsSchema({
 });
 export type Pop3InboundSettings = z.infer<typeof pop3InboundSettingsSchema>;
 
-export interface Pop3AdapterOptions {
-  /** Replaces the client, for tests. */
+export interface Pop3AdapterOptions extends DestinationOptions {
+  /** Replaces the client, for tests. It is given the checked address as `host`. */
   connect?: typeof connectPop3;
 }
 
@@ -38,22 +43,26 @@ interface Pop3Message {
 
 /** Inbound `pop3`: one file per attachment; `delete` runs DELE and QUIT after the store. */
 export function createPop3InboundAdapter(
-  options: Pop3AdapterOptions = {},
+  options: Pop3AdapterOptions,
 ): InboundChannelAdapter<Pop3InboundSettings> {
   const connect = options.connect ?? connectPop3;
-  const open = (s: Pop3InboundSettings, secrets: Secrets): Promise<Pop3Session> =>
-    connect(
+  // Every connection (poll, delete, test) resolves the host and checks each address first,
+  // then connects to the checked address; TLS verifies the configured name (REQ-SEC-012).
+  const open = async (s: Pop3InboundSettings, secrets: Secrets): Promise<Pop3Session> => {
+    const target = await connectTarget(options, s.host);
+    return connect(
       {
-        host: s.host,
+        host: target.host,
         port: mailPort(s, POP3_DEFAULT_PORTS),
         security: s.security,
-        tls: mailTlsOptions(s),
+        tls: mailTlsOptions(s, target),
         timeoutMs: s.timeoutMs,
         maxReplyBytes: s.maxMessageBytes,
       },
       secrets.username ?? '',
       secrets.password ?? '',
     );
+  };
 
   const remove = async (s: Pop3InboundSettings, secrets: Secrets, uid: string) => {
     const session = await open(s, secrets);
@@ -68,7 +77,7 @@ export function createPop3InboundAdapter(
 
   return {
     type: POP3_CHANNEL_TYPE,
-    settings: pop3InboundSettingsSchema,
+    settings: withDestinationHost(pop3InboundSettingsSchema, options.destinations),
     secretFields: MAIL_SECRET_FIELDS,
     async *poll(ctx, s, secrets) {
       const session = await open(s, secrets);

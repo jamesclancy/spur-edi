@@ -18,7 +18,7 @@ import { createSmtpOutboundAdapter } from '../src/smtp/adapter.ts';
 import { testChannel } from '../src/test-connection.ts';
 import type { OutgoingFile } from '../src/types.ts';
 import { createStaticSecretStore } from '../testing/index.ts';
-import { captureLogger, SECRET_REF, TENANT } from './helpers.ts';
+import { captureLogger, OFF, SECRET_REF, TENANT } from './helpers.ts';
 import { mailWithAttachments } from './mail-fixtures.ts';
 import { mailPollHarness } from './mail-helpers.ts';
 
@@ -196,7 +196,7 @@ describe('mail channels against the compose mail twins (WP-406b)', () => {
 
   it('AC2 REQ-SEC-004 REQ-CH-005 smtp with starttls and the dev-only CA passes testChannel and sends one attachment', async () => {
     await fetch(`${mailpitApi()}/messages`, { method: 'DELETE' });
-    const adapter = createSmtpOutboundAdapter();
+    const adapter = createSmtpOutboundAdapter(OFF);
     const registry = createChannelRegistry(createChannelSettingsRegistry());
     registry.registerOutbound(adapter);
     const secrets = { username: 'spur', password: 'dev-only-any' };
@@ -244,8 +244,8 @@ describe('mail channels against the compose mail twins (WP-406b)', () => {
   });
 
   for (const [type, adapter, settings] of [
-    ['imap', createImapInboundAdapter(), imapSettings],
-    ['pop3', createPop3InboundAdapter(), pop3Settings],
+    ['imap', createImapInboundAdapter(OFF), imapSettings],
+    ['pop3', createPop3InboundAdapter(OFF), pop3Settings],
   ] as const) {
     it(`AC3 REQ-CH-005 ${type} with tls and the dev-only CA passes testChannel and receives an attachment`, async () => {
       const name = `ORDERS_${type}.edi`;

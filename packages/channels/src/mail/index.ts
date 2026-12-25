@@ -1,3 +1,4 @@
+import type { DestinationOptions } from '../destination/index.ts';
 import { createImapInboundAdapter, type ImapAdapterOptions } from '../imap/adapter.ts';
 import { createPop3InboundAdapter, type Pop3AdapterOptions } from '../pop3/adapter.ts';
 import type { ChannelRegistry } from '../registry.ts';
@@ -14,19 +15,27 @@ export * from './inbound.ts';
 export * from './mime.ts';
 export * from './settings.ts';
 
-export interface MailChannelOptions {
-  imap?: ImapAdapterOptions;
-  pop3?: Pop3AdapterOptions;
+/**
+ * `destinations` (required, REQ-SEC-012, CR-038) applies to `smtp`, `imap` and `pop3`; `ses-in`
+ * takes no partner host.
+ */
+export interface MailChannelOptions extends DestinationOptions {
+  imap?: Omit<ImapAdapterOptions, keyof DestinationOptions>;
+  pop3?: Omit<Pop3AdapterOptions, keyof DestinationOptions>;
   sesIn?: SesInAdapterOptions;
 }
 
 /** Registers `smtp` (out) and `imap`, `pop3`, `ses-in` (in), section 11. */
 export function registerMailChannels(
   registry: Pick<ChannelRegistry, 'registerInbound' | 'registerOutbound'>,
-  options: MailChannelOptions = {},
+  options: MailChannelOptions,
 ): void {
-  registry.registerOutbound(createSmtpOutboundAdapter());
-  registry.registerInbound(createImapInboundAdapter(options.imap));
-  registry.registerInbound(createPop3InboundAdapter(options.pop3));
+  const destinations: DestinationOptions = {
+    destinations: options.destinations,
+    ...(options.resolve === undefined ? {} : { resolve: options.resolve }),
+  };
+  registry.registerOutbound(createSmtpOutboundAdapter(destinations));
+  registry.registerInbound(createImapInboundAdapter({ ...options.imap, ...destinations }));
+  registry.registerInbound(createPop3InboundAdapter({ ...options.pop3, ...destinations }));
   registry.registerInbound(createSesInInboundAdapter(options.sesIn));
 }

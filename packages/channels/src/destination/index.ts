@@ -21,3 +21,11 @@ export {
   literalAddressIssue,
 } from './policy.ts';
 export { DESTINATION_RANGES, type DestinationRange, NAT64_PREFIX } from './ranges.ts';
+export {
+  assertAddressAllowed,
+  type ConnectTarget,
+  connectTarget,
+  type DestinationOptions,
+  tlsServername,
+  withDestinationHost,
+} from './target.ts';

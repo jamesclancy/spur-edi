@@ -21,17 +21,16 @@ const unused = (): never => {
  */
 export function createFormRegistry(): ChannelRegistry {
   const registry = createChannelRegistry(createChannelSettingsRegistry());
-  registerHttpChannels(registry, {
-    clock: { now: () => new Date(0) },
-    // WP-531: forms read the schema only; the policy does not change its shape.
-    destinations: { enforce: false, allowedNetworks: [] },
-  });
+  // WP-531: forms read the schema only; the policy does not change its shape.
+  const destinations = { enforce: false, allowedNetworks: [] };
+  registerHttpChannels(registry, { clock: { now: () => new Date(0) }, destinations });
   registerLocaldirChannel(registry);
   registerS3Channel(registry, { clientFactory: unused });
-  registerSftpChannel(registry);
-  registerFtpChannels(registry);
+  registerSftpChannel(registry, { destinations });
+  registerFtpChannels(registry, { destinations });
   registerAs2Channel(registry, { transport: unused as never, resolveObjectKey: unused });
   registerMailChannels(registry, {
+    destinations,
     imap: { connect: unused },
     pop3: { connect: unused },
     sesIn: { inbox: { bucket: 'unused', region: 'unused', clientFactory: unused } },

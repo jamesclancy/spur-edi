@@ -30,7 +30,7 @@ import {
   stallingFile,
 } from '../testing/index.ts';
 import { StubFtpServer } from './ftp-stub.ts';
-import { captureLogger, outboundChannel, runId, TENANT } from './helpers.ts';
+import { captureLogger, OFF, outboundChannel, runId, TENANT } from './helpers.ts';
 import { MEMORY_FINGERPRINT, memorySftp } from './sftp-memory.ts';
 import { startSmtpStub } from './smtp-stub.ts';
 import { testCertificate } from './tls-cert.ts';
@@ -57,6 +57,7 @@ function sftpHarness(hooks: Hooks = {}): Harness {
   const remote = new FakeRemote({ clock, password: PASSWORD });
   const { connect, stats } = memorySftp(remote);
   const adapter = createSftpOutboundAdapter({
+    ...OFF,
     connect: async (s, secrets, signal) => {
       const session: SftpSession = await connect(s, secrets, signal);
       return {
@@ -106,7 +107,7 @@ function ftpHarness(type: 'ftp' | 'ftps', hooks: Hooks = {}): Harness {
     };
     return client;
   };
-  const adapters = createFtpChannelAdapters({ clientFactory });
+  const adapters = createFtpChannelAdapters({ ...OFF, clientFactory });
   return {
     adapter: type === 'ftp' ? adapters.ftpOutbound : adapters.ftpsOutbound,
     settings: {
@@ -209,7 +210,7 @@ describeOutboundChannel('smtp (scripted relay)', async () => {
     return parsed.flatMap((m) => m.attachments);
   };
   return {
-    adapter: createSmtpOutboundAdapter(),
+    adapter: createSmtpOutboundAdapter(OFF),
     settings: smtpSettings(stub.port),
     secrets: { username: 'spur', password: 'pw' },
     checksExisting: false,
@@ -359,7 +360,7 @@ describe('outbound sends without a rename: abort (WP-410)', () => {
     const stub = await startSmtpStub({ security: 'tls', onMessage: () => controller.abort() });
     cleanups.push(() => stub.close());
     const secrets = { username: 'spur', password: 'pw' };
-    const adapter = createSmtpOutboundAdapter();
+    const adapter = createSmtpOutboundAdapter(OFF);
     const settings = smtpSettings(stub.port);
     const receipt = await send(adapter, settings, secrets, outgoing(), controller.signal);
     expect(receipt.remoteName).toBe(NAME);
@@ -464,15 +465,15 @@ describe('abort while the real clients connect (WP-410)', () => {
     return (server.address() as AddressInfo).port;
   }
   const base = { host: '127.0.0.1', username: 'spur' };
-  const ftp = createFtpChannelAdapters();
+  const ftp = createFtpChannelAdapters(OFF);
   const cases: [string, AnyOutboundAdapter, (port: number) => Record<string, unknown>][] = [
     [
       'sftp',
-      createSftpOutboundAdapter(),
+      createSftpOutboundAdapter(OFF),
       (port) => ({ ...base, port, hostKeys: [MEMORY_FINGERPRINT], outboundPath: '/out' }),
     ],
     ['ftp', ftp.ftpOutbound, (port) => ({ ...base, port, outboundPath: '/out' })],
-    ['smtp', createSmtpOutboundAdapter(), smtpSettings],
+    ['smtp', createSmtpOutboundAdapter(OFF), smtpSettings],
   ];
   for (const [type, adapter, settings] of cases) {
     it(`REQ-ENG-003 AC1 ${type} stops within a second and closes the socket`, async () => {

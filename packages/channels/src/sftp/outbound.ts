@@ -1,8 +1,8 @@
+import { withDestinationHost } from '../destination/index.ts';
 import { tempName } from '../filename.ts';
 import { openSource, sendStep, throwIfStopped, tidyStep } from '../stop.ts';
 import type { OutboundChannelAdapter } from '../types.ts';
-import { connectSftp } from './client.ts';
-import type { SftpAdapterOptions } from './inbound.ts';
+import { checkedSftpConnect, type SftpAdapterOptions } from './inbound.ts';
 import { remoteJoin } from './paths.ts';
 import {
   SFTP_SECRET_FIELDS,
@@ -19,12 +19,12 @@ const OK = { ok: true, latencyMs: null, errorCode: null, message: null } as cons
  * signal aborts, the partial file is removed over the same connection before it closes.
  */
 export function createSftpOutboundAdapter(
-  options: Pick<SftpAdapterOptions, 'connect'> = {},
+  options: Pick<SftpAdapterOptions, 'destinations' | 'resolve' | 'connect'>,
 ): OutboundChannelAdapter<SftpOutboundSettings> {
-  const connect = options.connect ?? connectSftp;
+  const connect = checkedSftpConnect(options);
   return {
     type: 'sftp',
-    settings: sftpOutboundSettingsSchema,
+    settings: withDestinationHost(sftpOutboundSettingsSchema, options.destinations),
     secretFields: SFTP_SECRET_FIELDS,
     supportsRename: true,
     async send(ctx, file, s, secrets) {

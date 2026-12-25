@@ -12,6 +12,7 @@ import {
   registerS3Channel,
   registerSftpChannel,
 } from '../src/index.ts';
+import { OFF } from './helpers.ts';
 
 const unused = (): never => {
   throw new Error('never runs in a settings test');
@@ -26,10 +27,11 @@ function allChannels(): ChannelRegistry {
   });
   registerLocaldirChannel(registry);
   registerS3Channel(registry, { clientFactory: unused });
-  registerSftpChannel(registry);
-  registerFtpChannels(registry);
+  registerSftpChannel(registry, OFF);
+  registerFtpChannels(registry, OFF);
   registerAs2Channel(registry, { transport: unused as never, resolveObjectKey: unused });
   registerMailChannels(registry, {
+    ...OFF,
     imap: { connect: unused },
     pop3: { connect: unused },
     sesIn: { inbox: { bucket: 'unused', region: 'unused', clientFactory: unused } },

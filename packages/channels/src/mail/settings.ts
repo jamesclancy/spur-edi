@@ -1,5 +1,6 @@
 import type { ConnectionOptions } from 'node:tls';
 import { z } from 'zod';
+import type { ConnectTarget } from '../destination/index.ts';
 import type { SecretField } from '../types.ts';
 import { MAX_MAIL_MESSAGE_BYTES } from './mime.ts';
 
@@ -73,12 +74,17 @@ export function mailPort(
   return s.port ?? defaults[s.security];
 }
 
-/** TLS options: chain and host name validation, TLS 1.2 or later (REQ-SEC-004). */
+/**
+ * TLS options: chain and host name validation, TLS 1.2 or later (REQ-SEC-004). `target` is
+ * where the socket goes (the checked address under an enforced destination policy); the
+ * server name for SNI and the certificate check stays the configured host (REQ-CH-006).
+ */
 export function mailTlsOptions(
   s: Pick<MailConnectionSettings, 'host' | 'caCertificate'>,
+  target: Pick<ConnectTarget, 'host'> = { host: s.host },
 ): ConnectionOptions {
   return {
-    host: s.host,
+    host: target.host,
     servername: /^[\d.]+$|:/.test(s.host) ? undefined : s.host,
     rejectUnauthorized: true,
     minVersion: 'TLSv1.2',

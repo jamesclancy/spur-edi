@@ -8,11 +8,12 @@ import {
 } from '../src/ftp/index.ts';
 import { createChannelRegistry } from '../src/registry.ts';
 import { validateSecretInput } from '../src/secrets.ts';
+import { OFF } from './helpers.ts';
 
 const registry = () => {
   const settingsRegistry = createChannelSettingsRegistry();
   const channels = createChannelRegistry(settingsRegistry);
-  registerFtpChannels(channels);
+  registerFtpChannels(channels, OFF);
   return { channels, settingsRegistry };
 };
 
@@ -151,7 +152,7 @@ describe('ftp and ftps settings (WP-404)', () => {
   });
 
   it('REQ-CH-001 adapters declare upload-then-rename support', () => {
-    const adapters = createFtpChannelAdapters();
+    const adapters = createFtpChannelAdapters(OFF);
     expect(adapters.ftpOutbound.supportsRename).toBe(true);
     expect(adapters.ftpsOutbound.supportsRename).toBe(true);
     expect(adapters.ftpsInbound.type).toBe('ftps');

@@ -1,7 +1,7 @@
 import { PassThrough, type Readable, Writable } from 'node:stream';
 import type { InboundChannelAdapter, IncomingFile, Secrets } from '../types.ts';
 import {
-  type FtpClientFactory,
+  type FtpSessionDeps,
   openFtpSession,
   remoteJoin,
   toFtpChannelError,
@@ -23,10 +23,10 @@ type InboundSettings = Omit<FtpsInboundSettings, 'tlsMode' | 'minTlsVersion'> &
 async function download(
   s: InboundSettings,
   secrets: Secrets,
-  factory: FtpClientFactory,
+  deps: FtpSessionDeps,
   path: string,
 ): Promise<Readable> {
-  const client = await openFtpSession(s, secrets, factory);
+  const client = await openFtpSession(s, secrets, deps);
   let open = true;
   const close = (): void => {
     if (open) client.close();
@@ -66,14 +66,14 @@ async function download(
 export function createFtpInboundAdapter<S extends InboundSettings>(
   type: 'ftp' | 'ftps',
   settings: InboundChannelAdapter<S>['settings'],
-  factory: FtpClientFactory,
+  deps: FtpSessionDeps,
 ): InboundChannelAdapter<S> {
   return {
     type,
     settings,
     secretFields: FTP_SECRET_FIELDS,
     async *poll(_ctx, s, secrets) {
-      const entries = await withFtpSession(s, secrets, factory, (client) =>
+      const entries = await withFtpSession(s, secrets, deps, (client) =>
         client.list(s.inboundPath),
       );
       for (const entry of entries) {
@@ -84,14 +84,14 @@ export function createFtpInboundAdapter<S extends InboundSettings>(
           name: entry.name,
           size: entry.size,
           ...(entry.modifiedAt === undefined ? {} : { modifiedAt: entry.modifiedAt }),
-          open: () => download(s, secrets, factory, remoteId),
+          open: () => download(s, secrets, deps, remoteId),
         };
         yield file;
       }
     },
     async afterStore(file, s, secrets) {
       if (s.postAction === 'leave') return;
-      await withFtpSession(s, secrets, factory, async (client) => {
+      await withFtpSession(s, secrets, deps, async (client) => {
         if (s.postAction === 'delete') await client.remove(file.remoteId);
         else if (s.moveTo !== undefined) {
           await client.rename(file.remoteId, remoteJoin(s.moveTo, file.name));
@@ -99,7 +99,7 @@ export function createFtpInboundAdapter<S extends InboundSettings>(
       });
     },
     async test(s, secrets) {
-      await withFtpSession(s, secrets, factory, (client) => client.list(s.inboundPath));
+      await withFtpSession(s, secrets, deps, (client) => client.list(s.inboundPath));
       return { ...OK };
     },
   };

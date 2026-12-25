@@ -4,7 +4,7 @@ import { openSource, sendStep, throwIfStopped } from '../stop.ts';
 import type { OutboundChannelAdapter, Secrets, SendReceipt } from '../types.ts';
 import {
   type FtpClient,
-  type FtpClientFactory,
+  type FtpSessionDeps,
   ftpCommand,
   openFtpSession,
   remoteJoin,
@@ -60,14 +60,14 @@ async function remoteSize(
 export function createFtpOutboundAdapter<S extends OutboundSettings>(
   type: 'ftp' | 'ftps',
   settings: OutboundChannelAdapter<S>['settings'],
-  factory: FtpClientFactory,
+  deps: FtpSessionDeps,
 ): OutboundChannelAdapter<S> {
   const removeStopped = async (s: S, secrets: Secrets, path: string): Promise<void> => {
     const limit = AbortSignal.timeout(CLEANUP_MS);
     await withFtpSession(
       s,
       secrets,
-      factory,
+      deps,
       (client) => sendStep(limit, () => client.remove(path), { stop: () => client.close() }),
       limit,
     ).catch(() => undefined);
@@ -85,7 +85,7 @@ export function createFtpOutboundAdapter<S extends OutboundSettings>(
       const target = s.supportsRename
         ? remoteJoin(s.outboundPath, tempName(file.filename))
         : finalPath;
-      const client = await sendStep(signal, () => openFtpSession(s, secrets, factory, signal), {
+      const client = await sendStep(signal, () => openFtpSession(s, secrets, deps, signal), {
         discard: (late) => late.close(),
       });
       let started = false;
@@ -149,7 +149,7 @@ export function createFtpOutboundAdapter<S extends OutboundSettings>(
       }
     },
     async test(s, secrets) {
-      await withFtpSession(s, secrets, factory, (client) => client.list(s.outboundPath));
+      await withFtpSession(s, secrets, deps, (client) => client.list(s.outboundPath));
       return { ...OK };
     },
   };
