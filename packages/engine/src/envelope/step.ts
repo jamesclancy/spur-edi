@@ -1,4 +1,4 @@
-import { childId, isSpurError, SpurError } from '@spur/domain';
+import { childId, isSpurError, mergeBatchCap, SpurError } from '@spur/domain';
 import {
   createCodecRegistry,
   type Node,
@@ -222,6 +222,16 @@ class EnvelopeStep implements DocumentStep {
       const error = { ...rejected.error, code: 'SERIALIZE_INVALID' as const };
       return fail(artifact, issues.add(artifact.id, { ...rejected, error }));
     }
+    const size = written.bytes.length;
+    const { maxBytes } = mergeBatchCap(policy);
+    if (size > maxBytes) {
+      // CR-040 section 1: a document that no batch can hold never joins one.
+      return fail(artifact, () => ({
+        code: 'FILE_TOO_LARGE',
+        message: 'The serialized document is larger than the merge batch cap',
+        details: { size, maxBytes, legId: leg.id },
+      }));
+    }
     // EDI keeps the tree: the flush writes every document into one interchange with its numbers.
     const body: MergedRecord = isEdi(editype)
       ? { tree: doc.tree }
@@ -230,7 +240,7 @@ class EnvelopeStep implements DocumentStep {
     const { messageType, toPartnerId, fromPartnerId, routeId } = artifact;
     const merge: Omit<MergeWrite, 'ref'> = {
       documentId: artifact.id,
-      size: written.bytes.length,
+      size,
       leg: { id: leg.id, channelId: leg.channelId, mergePolicy: policy },
       file: {
         editype,
