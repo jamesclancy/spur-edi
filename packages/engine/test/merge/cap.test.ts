@@ -304,7 +304,7 @@ describe('the cap in bytes', () => {
 });
 
 describe('the join guard', () => {
-  it('CR-040 REQ-ENG-041 AC4 a join given a document over maxBytes fails with FILE_TOO_LARGE and opens no batch', async () => {
+  it('REQ-CON-004 CR-040 WP-325 AC4 a join given a document over maxBytes on an empty batch fails with INTERNAL and writes no batch', async () => {
     const policy = { kind: 'per-run', maxBytes: 100 } as const;
     const world = await mergeWorld(policy, () => []);
     const { runId } = await receiveRun(world);
@@ -324,7 +324,7 @@ describe('the join guard', () => {
     } as unknown as Parameters<typeof commitMerges>[0];
     const failed = await commitMerges(input, [small, big]).catch((e: unknown) => e);
     expect(failed).toMatchObject({
-      code: 'FILE_TOO_LARGE',
+      code: 'INTERNAL',
       details: { documentId: big.documentId, size: 101, maxBytes: 100 },
     });
     const mergeKey = mergeKeyOf({
