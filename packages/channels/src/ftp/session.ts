@@ -158,7 +158,10 @@ export function ftpsTlsOptions(
 export type FtpStep = 'connect' | 'tls' | 'login' | 'command';
 
 const TIMEOUT_MESSAGE = /\bTimeout\b/;
-const RESET_MESSAGE = /Server sent FIN packet unexpectedly|Socket closed due to transmission error/;
+// basic-ftp reports a control connection the server closed in one of three ways: FIN seen,
+// socket error, or a close with neither (the last one was unclassified, so INTERNAL).
+const RESET_MESSAGE =
+  /Server sent FIN packet unexpectedly|Socket closed due to transmission error|Server closed connection unexpectedly/;
 
 function classify(error: unknown, step: FtpStep): ChannelFailure | undefined {
   if (error instanceof ChannelFailure || !(error instanceof Error)) return undefined;

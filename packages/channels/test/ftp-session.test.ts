@@ -69,6 +69,15 @@ describe('ftp error mapping (REQ-CH-005)', () => {
     expect(
       toFtpChannelError(new Error('Server sent FIN packet unexpectedly, closing connection.')),
     ).toMatchObject({ code: 'CHANNEL_UNREACHABLE', details: { failure: 'reset' } });
+    for (const message of [
+      'Server closed connection unexpectedly.',
+      'Client is closed because Server closed connection unexpectedly.',
+    ]) {
+      expect(toFtpChannelError(Object.assign(new Error(message), { code: '0' }))).toMatchObject({
+        code: 'CHANNEL_UNREACHABLE',
+        details: { failure: 'reset' },
+      });
+    }
     expect(toFtpChannelError(Object.assign(new Error('x'), { code: 'ECONNREFUSED' })).code).toBe(
       'CHANNEL_UNREACHABLE',
     );

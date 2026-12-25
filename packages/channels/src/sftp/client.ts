@@ -52,6 +52,8 @@ const NEVER = new AbortController().signal;
 
 const AUTH_FAILED = /authentication methods failed/i;
 const HANDSHAKE_TIMEOUT = /timed out while waiting for handshake/i;
+/** ssh2's error when the server closes the socket before its SSH banner (no error code). */
+const LOST_BEFORE_HANDSHAKE = /connection lost before handshake/i;
 const KEY_UNREADABLE =
   /cannot parse privatekey|unsupported key format|no passphrase given|bad passphrase|malformed/i;
 
@@ -67,6 +69,7 @@ export function toSftpConnectError(error: unknown, verifier?: HostKeyVerifier): 
     return toChannelError(new ChannelFailure('auth'));
   }
   if (HANDSHAKE_TIMEOUT.test(message)) return toChannelError(new ChannelFailure('timeout'));
+  if (LOST_BEFORE_HANDSHAKE.test(message)) return toChannelError(new ChannelFailure('reset'));
   if (KEY_UNREADABLE.test(message)) {
     return new SpurError('CONFIG_INVALID', 'The private key could not be read', {
       details: { field: 'privateKey' },
@@ -85,7 +88,13 @@ export function toSftpOperationError(error: unknown): SpurError {
   if (code === 'EACCES' || code === SFTP_PERMISSION_DENIED) {
     return toChannelError(new ChannelFailure('rejected'));
   }
-  if (/unexpected (end|close) event|no sftp connection/i.test(messageOf(error))) {
+  // ssh2 fails every request still pending when the connection closes with "No response from
+  // server" (no error code): a connection dropped mid-operation is an outage, not a fault.
+  if (
+    /unexpected (end|close) event|no sftp connection|no response from server/i.test(
+      messageOf(error),
+    )
+  ) {
     return toChannelError(new ChannelFailure('reset'));
   }
   return toChannelError(error);
@@ -209,16 +218,91 @@ export const connectSftp: SftpConnect = async (s, secrets, signal = NEVER) => {
     destroy();
     throw toSftpConnectError(error, verifier);
   }
-  return createSession(client, s.operationTimeoutMs, destroy);
+  return createSftpSession(client, s.operationTimeoutMs, destroy);
 };
 
-function createSession(client: SftpClient, timeoutMs: number, destroy: () => void): SftpSession {
+/**
+ * Watches an SSH connection for its close. ssh2 answers the requests pending at that moment
+ * with an error, but a request made after it (the next chunk of a paused download or upload,
+ * the close of a file handle) is never answered, so every operation also races `lost`.
+ */
+export interface ConnectionWatch {
+  readonly isLost: () => boolean;
+  /** Rejects with a `reset` ChannelFailure once the connection has closed. */
+  readonly lost: Promise<never>;
+  /**
+   * Calls `listener` once the connection closes (at once if it has). Returns the unsubscribe
+   * function: every user calls it when it finishes, so a poll that shares one connection over
+   * many files does not keep each file's streams alive until the connection closes.
+   */
+  onLost(listener: () => void): () => void;
+  /** Listeners still waiting for the close. */
+  listenerCount(): number;
+}
+
+export function watchConnection(connection: Pick<NodeJS.EventEmitter, 'once'>): ConnectionWatch {
+  let isLost = false;
+  const listeners = new Set<() => void>();
+  let reject: (error: ChannelFailure) => void = () => {};
+  const lost = new Promise<never>((_, r) => {
+    reject = r;
+  });
+  // Nothing may be waiting when a session that ended normally closes.
+  lost.catch(() => {});
+  connection.once('close', () => {
+    isLost = true;
+    reject(new ChannelFailure('reset'));
+    const waiting = [...listeners];
+    listeners.clear();
+    for (const listener of waiting) listener();
+  });
+  return {
+    isLost: () => isLost,
+    lost,
+    onLost(listener) {
+      if (isLost) {
+        listener();
+        return () => {};
+      }
+      // A wrapper, so the same function registered twice is still two subscriptions.
+      const once = (): void => listener();
+      listeners.add(once);
+      return () => {
+        listeners.delete(once);
+      };
+    },
+    listenerCount: () => listeners.size,
+  };
+}
+
+/** A session over a connected client; `connection` watches its close. Exported for tests. */
+export function createSftpSession(
+  client: SftpClient,
+  timeoutMs: number,
+  destroy: () => void,
+  connection: ConnectionWatch = watchConnection(client.client),
+): SftpSession {
+  /** Rejects with `reset` if the connection closes before `stop` is called. */
+  const untilLost = (onLost: () => void = () => {}) => {
+    let stop: () => void = () => {};
+    const lost = new Promise<never>((_, reject) => {
+      stop = connection.onLost(() => {
+        onLost();
+        reject(new ChannelFailure('reset'));
+      });
+    });
+    lost.catch(() => {});
+    return { lost, stop };
+  };
   const op = async <T>(work: () => Promise<T>): Promise<T> => {
+    const watch = untilLost();
     try {
-      return await withTimeout(work(), timeoutMs);
+      return await withTimeout(Promise.race([work(), watch.lost]), timeoutMs);
     } catch (error) {
       if (error instanceof ChannelFailure && error.kind === 'timeout') destroy();
       throw toSftpOperationError(error);
+    } finally {
+      watch.stop();
     }
   };
   const sftp = () => {
@@ -264,9 +348,18 @@ function createSession(client: SftpClient, timeoutMs: number, destroy: () => voi
           done(null, chunk);
         },
       });
+      let ended = false;
       source.on('error', (error: Error) => out.destroy(toSftpOperationError(error)));
-      source.once('end', dog.stop);
+      source.once('end', () => {
+        ended = true;
+        dog.stop();
+      });
+      // A download cut short never ends normally, so a partial file is never taken as whole.
+      const unsubscribe = connection.onLost(() => {
+        if (!ended) out.destroy(toSftpOperationError(new ChannelFailure('reset')));
+      });
       out.once('close', () => {
+        unsubscribe();
         dog.stop();
         source.destroy();
       });
@@ -275,6 +368,8 @@ function createSession(client: SftpClient, timeoutMs: number, destroy: () => voi
       return out;
     },
     write: (path, source, signal = NEVER) => {
+      if (connection.isLost())
+        return Promise.reject(toSftpOperationError(new ChannelFailure('reset')));
       const target = sftp().createWriteStream(path, { flags: 'w' });
       const controller = new AbortController();
       const dog = watchdog(timeoutMs, () => {
@@ -288,13 +383,24 @@ function createSession(client: SftpClient, timeoutMs: number, destroy: () => voi
         },
       });
       dog.kick();
-      return pipeline(source, progress, target, {
+      const piping = pipeline(source, progress, target, {
         signal: AbortSignal.any([signal, controller.signal]),
-      })
+      });
+      // After a drop the pipeline may never settle: the write stream waits for an answer to
+      // closing its handle. The loss settles the write; the streams are destroyed so the
+      // source is released.
+      piping.catch(() => {});
+      const watch = untilLost(() => {
+        for (const stream of [source, progress, target]) stream.destroy();
+      });
+      return Promise.race([piping, watch.lost])
         .catch((error: unknown) => {
           throw toSftpOperationError(controller.signal.aborted ? controller.signal.reason : error);
         })
-        .finally(dog.stop);
+        .finally(() => {
+          watch.stop();
+          dog.stop();
+        });
     },
     rename: (from, to, overwrite) => op(() => renameRemote(client, from, to, overwrite)),
     delete: (path) =>
