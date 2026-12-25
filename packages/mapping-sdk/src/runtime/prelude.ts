@@ -1,9 +1,8 @@
-import type { MappingDef } from '../../index.js';
-import { defineMapping } from './define.ts';
-import { runMapping, type SdkHost } from './run.ts';
+import { defineHook, defineMapping } from './define.ts';
+import { runScript, type SdkHost } from './run.ts';
 
 // Entry of the sandbox prelude bundle (`@spur/mapping-sdk/sandbox-prelude`), evaluated once per
-// context after the bridge and before the mapping bundle (packages/script-runtime/README.md).
+// context after the bridge and before the mapping or hook bundle (packages/script-runtime/README.md).
 
 const g = globalThis as unknown as {
   __spurHost: SdkHost;
@@ -11,7 +10,7 @@ const g = globalThis as unknown as {
   __spurPrelude: unknown;
 };
 const host = g.__spurHost;
-g.__spurSdk = Object.freeze({ defineMapping });
+g.__spurSdk = Object.freeze({ defineMapping, defineHook });
 g.__spurPrelude = Object.freeze({
-  run: (mapping: MappingDef, inputJson: string): string => runMapping(mapping, inputJson, host),
+  run: (exported: unknown, inputJson: string): string => runScript(exported, inputJson, host),
 });

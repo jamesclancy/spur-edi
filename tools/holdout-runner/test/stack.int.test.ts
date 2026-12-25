@@ -5,6 +5,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { startLocalServer } from '@spur/api/src/node-adapter.ts';
 import { buildApi } from '@spur/api/src/wiring.ts';
 import {
@@ -28,6 +29,9 @@ import type {} from '../../../packages/db/test/global-setup.ts';
 import { migratedDatabase, type TestDatabase } from '../../../packages/db/test/helpers.ts';
 import { main } from '../src/cli.ts';
 import { createLocalTarget } from '../src/local/target.ts';
+import { defaultTwinDrivers, mailTwinDrivers } from '../src/local/twins/index.ts';
+import { createMailboxDriver } from '../src/local/twins/mailbox.ts';
+import { createSmtpDriver } from '../src/local/twins/smtp.ts';
 import { localWorkerStarter } from '../src/local/worker.ts';
 import type { Target } from '../src/target.ts';
 import { tempRoot } from './helpers.ts';
@@ -430,5 +434,222 @@ describe('WP-314b holdout runner on the sftp, ftp and ftps twins', () => {
     for (const leak of [SFTP_PASSWORD, ftp.password, '/upload', 'orders-ftps/in']) {
       expect(printed).not.toContain(leak);
     }
+  });
+});
+
+// WP-314e AC1, AC2 and AC6: the demo route's channels moved onto the compose Mailpit and GreenMail
+// (the images docker/compose.yaml pins, with the committed dev-only TLS material, per file on
+// random ports): a file dropped as a mail attachment into an `imap` or `pop3` inbound channel,
+// polled on its schedule, comes out translated as an attachment on an `smtp` outbound channel.
+
+const MAIL_TLS = new URL('../../../docker/mail-tls/', import.meta.url);
+const MAIL_CA = readFileSync(new URL('dev-only-ca.pem', MAIL_TLS), 'utf8');
+const MAIL_USER = 'spur';
+const MAIL_PASSWORD = 'int-test-mail-password';
+const MAIL_TO = 'orders@partner.example';
+const FIXTURES_MAIL = new URL('./fixtures/synthetic-mail/', import.meta.url);
+
+/** The image docker/compose.yaml pins for one service. */
+function composeImage(service: string): string {
+  const compose = readFileSync(new URL('../../../docker/compose.yaml', import.meta.url), 'utf8');
+  const image = new RegExp(`^ {2}${service}:\\n {4}image: (\\S+)$`, 'm').exec(compose)?.[1];
+  if (image === undefined) throw new Error(`docker/compose.yaml has no ${service} image`);
+  return image;
+}
+
+describe('WP-314e holdout runner on the smtp, imap and pop3 twins', () => {
+  let mailpit: StartedTestContainer;
+  let greenmail: StartedTestContainer;
+  const tls = [{ source: fileURLToPath(MAIL_TLS), target: '/spur-mail-tls' }];
+
+  beforeAll(async () => {
+    [mailpit, greenmail] = await Promise.all([
+      new GenericContainer(composeImage('mailpit'))
+        .withEnvironment({
+          MP_SMTP_AUTH_ACCEPT_ANY: 'true',
+          MP_SMTP_TLS_CERT: '/spur-mail-tls/dev-only-server.pem',
+          MP_SMTP_TLS_KEY: '/spur-mail-tls/dev-only-server-key.pem',
+          MP_SMTP_REQUIRE_STARTTLS: 'true',
+        })
+        .withCopyDirectoriesToContainer(tls)
+        .withExposedPorts(1025, 8025)
+        .withWaitStrategy(Wait.forHttp('/readyz', 8025))
+        .start(),
+      new GenericContainer(composeImage('greenmail'))
+        .withEnvironment({
+          GREENMAIL_OPTS: [
+            '-Dgreenmail.setup.test.imaps -Dgreenmail.setup.test.pop3s',
+            '-Dgreenmail.hostname=0.0.0.0',
+            '-Dgreenmail.tls.keystore.file=/spur-mail-tls/dev-only-server.p12',
+            '-Dgreenmail.tls.keystore.password=dev-only-greenmail-keystore',
+            `-Dgreenmail.users=${MAIL_USER}:${MAIL_PASSWORD}@spur.local`,
+          ].join(' '),
+        })
+        .withCopyDirectoriesToContainer(tls)
+        .withExposedPorts(3993, 3995)
+        .withStartupTimeout(180_000)
+        .start(),
+    ]);
+    // GreenMail listens before its TLS endpoints answer: wait until IMAPS takes a login.
+    const probe = createMailboxDriver({ greenmailImaps: imapsEndpoint() });
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await probe.prepare(mailChannel('pop3'), { username: MAIL_USER, password: MAIL_PASSWORD });
+        break;
+      } catch (error) {
+        if (attempt >= 60) throw error;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+  });
+
+  afterAll(async () => {
+    await Promise.all([mailpit?.stop(), greenmail?.stop()]);
+  });
+
+  const imapsEndpoint = () => `${greenmail.getHost()}:${greenmail.getMappedPort(3993)}`;
+  const mailChannel = (type: 'imap' | 'pop3') => ({
+    id: 'probe',
+    code: 'probe',
+    direction: 'in' as const,
+    type,
+    settings: {
+      host: greenmail.getHost(),
+      port: greenmail.getMappedPort(type === 'imap' ? 3993 : 3995),
+      caCertificate: MAIL_CA,
+    },
+  });
+
+  it('REQ-SEC-004 AC1 AC2 AC6 synthetic imap and pop3 scenarios pass: each mail drop is polled on its schedule and the translated file is found as an smtp attachment', async () => {
+    const root = await tempRoot();
+    await cp(FIXTURES_MAIL, root, { recursive: true });
+    for (const type of ['imap', 'pop3'] as const) {
+      const upsert = `mutation HoldoutTwin($input: ChannelInput!) {
+        upsertChannel(input: $input) { channel { id } errors { code field } }
+      }`;
+      const inbound = {
+        host: greenmail.getHost(),
+        port: greenmail.getMappedPort(type === 'imap' ? 3993 : 3995),
+        security: 'tls',
+        caCertificate: MAIL_CA,
+        minAgeSeconds: 0,
+        postAction: 'delete',
+        ...(type === 'imap' ? { mailbox: 'INBOX' } : {}),
+      };
+      const outbound = {
+        host: mailpit.getHost(),
+        port: mailpit.getMappedPort(1025),
+        security: 'starttls',
+        caCertificate: MAIL_CA,
+        from: 'edi@spur.example',
+        to: [MAIL_TO],
+        subject: 'Spur {artifactId}',
+      };
+      for (const input of [
+        {
+          id: DEMO_IDS.channels.in,
+          code: 'demo-in',
+          name: 'demo-in',
+          direction: 'IN',
+          type,
+          settings: inbound,
+          scheduleCron: '* * * * * *',
+        },
+        {
+          id: DEMO_IDS.channels.out,
+          code: 'demo-out',
+          name: 'demo-out',
+          direction: 'OUT',
+          type: 'smtp',
+          settings: outbound,
+        },
+      ]) {
+        const data = await asAcme<{ upsertChannel: { errors: unknown[] } }>(upsert, { input });
+        expect(data.upsertChannel.errors).toEqual([]);
+      }
+      const folder = join(root, 'sets', 'B', `orders-${type}`);
+      await writeFile(join(folder, 'bundle.zip'), await exportDemoBundle());
+      const manifestFile = join(folder, 'scenario.json');
+      const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
+      manifest.secrets['demo-in'] = { username: MAIL_USER, password: MAIL_PASSWORD };
+      await writeFile(manifestFile, JSON.stringify(manifest));
+    }
+
+    const log = recordingLog();
+    const target = createLocalTarget({
+      apiUrl,
+      db: app.db,
+      startWorker: localWorkerStarter({ env, db: app.db, log, runtime }),
+      twins: {
+        ...defaultTwinDrivers,
+        ...mailTwinDrivers({
+          smtp: {
+            apiUrl: `http://${mailpit.getHost()}:${mailpit.getMappedPort(8025)}`,
+          },
+          mailbox: { greenmailImaps: imapsEndpoint() },
+        }),
+      },
+    });
+    const out: string[] = [];
+    const reportFile = join(await tempRoot(), 'report.json');
+    const code = await main(['run', '--scenarios', root, '--set', 'B', '--report', reportFile], {
+      env: {},
+      out: (t) => out.push(t),
+      err: (t) => out.push(t),
+      target: async () => target,
+    });
+    const report = JSON.parse(await readFile(reportFile, 'utf8'));
+    if (report.sets[0]?.passed !== 2) {
+      console.error(`worker log (${log.lines.length} lines):\n${log.lines.join('\n')}`);
+    }
+    expect(report.sets[0]).toMatchObject({ set: 'B', total: 2, passed: 2, failures: [] });
+    expect(code).toBe(0);
+    // AC6: no secret, address, subject or content in the output.
+    const printed = out.join('') + JSON.stringify(report);
+    for (const leak of [MAIL_PASSWORD, MAIL_TO, MAIL_USER, 'Spur holdout', 'PO-DEMO-1']) {
+      expect(printed).not.toContain(leak);
+    }
+    // AC4: the scenarios left nothing in the twins.
+    const smtp = createSmtpDriver({
+      apiUrl: `http://${mailpit.getHost()}:${mailpit.getMappedPort(8025)}`,
+    });
+    const outChannel = {
+      id: 'o',
+      code: 'o',
+      direction: 'out' as const,
+      type: 'smtp',
+      settings: { to: [MAIL_TO] },
+    };
+    expect(await smtp.list(outChannel, {})).toEqual([]);
+  });
+
+  it('REQ-SEC-004 AC3 AC4 the mail twins: a message left in the mailbox fails the setup and is removed by clean; a twin without TLS or a CA the twin does not chain to fails', async () => {
+    const secrets = { username: MAIL_USER, password: MAIL_PASSWORD };
+    const driver = createMailboxDriver({ greenmailImaps: imapsEndpoint() });
+    await driver.prepare(mailChannel('imap'), secrets);
+    await driver.drop(mailChannel('imap'), secrets, 'left.edi', Buffer.from('UNA'));
+    await expect(driver.prepare(mailChannel('pop3'), secrets)).rejects.toThrow(
+      'channel probe: the twin location is not empty',
+    );
+    await driver.clean(mailChannel('pop3'), secrets);
+    await driver.prepare(mailChannel('imap'), secrets);
+    // POP3S is not IMAP; the plain-text SMTP port of Mailpit offers no implicit TLS.
+    const plain = {
+      ...mailChannel('imap'),
+      settings: {
+        ...mailChannel('imap').settings,
+        host: mailpit.getHost(),
+        port: mailpit.getMappedPort(1025),
+        timeoutMs: 5_000,
+      },
+    };
+    await expect(driver.prepare(plain, secrets)).rejects.toThrow(
+      'channel probe: the imap twin could not be reached over TLS',
+    );
+    const noCa = { ...mailChannel('imap'), settings: { ...mailChannel('imap').settings } };
+    delete (noCa.settings as { caCertificate?: string }).caCertificate;
+    await expect(driver.prepare(noCa, secrets)).rejects.toThrow(
+      'channel probe: twin certificate does not match',
+    );
   });
 });

@@ -30,6 +30,8 @@
     "@spur/worker": "workspace:*",
     "basic-ftp": "catalog:",
     "decimal.js": "catalog:",
+    "imapflow": "catalog:",
+    "nodemailer": "catalog:",
     "ssh2-sftp-client": "catalog:",
     "zod": "catalog:"
   },

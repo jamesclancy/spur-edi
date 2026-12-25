@@ -795,3 +795,280 @@ describe('CR-032 acknowledgement deadline fallback against PostgreSQL', () => {
     }
   });
 });
+
+// On globex: the acme graph is changed by the publish tests above.
+describe('WP-318 hook references against PostgreSQL (SPEC-Q-385, SPEC-Q-386)', () => {
+  const HOOK = {
+    h1: 30,
+    h1v1: 31,
+    h1v2: 32,
+    h2: 33,
+    h2v1: 34,
+    h3: 35,
+    h3v1: 36,
+    h3v2: 37,
+    d: 38,
+    dv1: 39,
+  };
+  const id = (n: number) => gid('globex', n);
+
+  const hookRow = (n: number, code: string) => ({
+    id: id(n),
+    tenantId: GLOBEX,
+    code,
+    name: `Hook ${code}`,
+    fromEditype: 'json',
+    fromMessageType: 'hook',
+    toEditype: 'json',
+    toMessageType: 'hook',
+  });
+  const hookVersion = (n: number, mappingN: number, v: number, status: 'draft' | 'published') => ({
+    id: id(n),
+    tenantId: GLOBEX,
+    mappingId: id(mappingN),
+    version: v,
+    source: 'export default defineHook({});',
+    compiledJs: `var hook=${n};`,
+    sdkVersion: '1.0.0',
+    sourceHash: `hook-${n}`,
+    status,
+    createdBy: SEED_IDS.users.developer,
+    createdAt: clock.now(),
+  });
+
+  const settingsOf = async () =>
+    withTenant(app.db, GLOBEX, async (tx) => ({
+      channel: (
+        await tx
+          .select()
+          .from(channel)
+          .where(eq(channel.id, id(G.channelOut)))
+      )[0]?.settings,
+      old: (
+        await tx
+          .select()
+          .from(channel)
+          .where(eq(channel.id, id(G.channelInactive)))
+      )[0]?.settings,
+      route: (
+        await tx
+          .select()
+          .from(route)
+          .where(eq(route.id, id(G.route)))
+      )[0]?.settings,
+      profile: (
+        await tx
+          .select()
+          .from(envelopeProfile)
+          .where(eq(envelopeProfile.id, id(G.profile)))
+      )[0]?.settings,
+    }));
+  let original: Awaited<ReturnType<typeof settingsOf>>;
+
+  const setHooks = (hooks: {
+    channel?: unknown;
+    old?: unknown;
+    route?: unknown;
+    profile?: unknown;
+  }) =>
+    withTenant(app.db, GLOBEX, async (tx) => {
+      const merge = (base: unknown, extra: unknown) =>
+        extra === undefined ? base : { ...(base as object), ...(extra as object) };
+      await tx
+        .update(channel)
+        .set({ settings: merge(original.channel, hooks.channel) as Record<string, unknown> })
+        .where(eq(channel.id, id(G.channelOut)));
+      await tx
+        .update(channel)
+        .set({ settings: merge(original.old, hooks.old) as Record<string, unknown> })
+        .where(eq(channel.id, id(G.channelInactive)));
+      await tx
+        .update(route)
+        .set({ settings: merge(original.route, hooks.route) as Record<string, unknown> })
+        .where(eq(route.id, id(G.route)));
+      await tx
+        .update(envelopeProfile)
+        .set({ settings: merge(original.profile, hooks.profile) as Record<string, unknown> })
+        .where(eq(envelopeProfile.id, id(G.profile)));
+    });
+
+  const ALL = {
+    channel: { filenameHook: { mapping: 'H1' } },
+    route: { outboundLegFilters: [{ seq: 1, hook: { mapping: 'H2' } }] },
+    profile: { overrideHook: { mapping: 'H3' }, overridableFields: ['UNB.S002.0004'] },
+  };
+
+  const bundles = (c: CompiledConfig) =>
+    c.mappingBundles.map((b) => [b.code, b.version, b.mappingVersionId]);
+
+  async function compileError(): Promise<{ code: string; message: string; details: unknown }> {
+    try {
+      await compileTenantConfig(app.db, GLOBEX, clock);
+    } catch (error) {
+      return error as { code: string; message: string; details: unknown };
+    }
+    throw new Error('expected the compile to fail');
+  }
+
+  beforeAll(async () => {
+    original = await settingsOf();
+    await withTenant(app.db, GLOBEX, async (tx) => {
+      await tx
+        .insert(mapping)
+        .values([
+          hookRow(HOOK.h1, 'H1'),
+          hookRow(HOOK.h2, 'H2'),
+          hookRow(HOOK.h3, 'H3'),
+          hookRow(HOOK.d, 'DRAFT-ONLY'),
+        ]);
+      await tx
+        .insert(mappingVersion)
+        .values([
+          hookVersion(HOOK.h1v1, HOOK.h1, 1, 'published'),
+          hookVersion(HOOK.h1v2, HOOK.h1, 2, 'published'),
+          hookVersion(HOOK.h2v1, HOOK.h2, 1, 'published'),
+          hookVersion(HOOK.h3v1, HOOK.h3, 1, 'published'),
+          hookVersion(HOOK.h3v2, HOOK.h3, 2, 'draft'),
+          hookVersion(HOOK.dv1, HOOK.d, 1, 'draft'),
+        ]);
+    });
+  });
+
+  afterAll(async () => {
+    await setHooks({});
+    await withTenant(app.db, GLOBEX, async (tx) => {
+      for (const n of [HOOK.h1v1, HOOK.h1v2, HOOK.h2v1, HOOK.h3v1, HOOK.h3v2, HOOK.dv1]) {
+        await tx.delete(mappingVersion).where(eq(mappingVersion.id, id(n)));
+      }
+      for (const n of [HOOK.h1, HOOK.h2, HOOK.h3, HOOK.d]) {
+        await tx.delete(mapping).where(eq(mapping.id, id(n)));
+      }
+    });
+  });
+
+  it('REQ-ARC-006 REQ-SCR-010 Q-385 AC7 hooks named by a channel, a route and a profile reach mappingBundles at their latest published version', async () => {
+    const plain = await compileTenantConfig(app.db, GLOBEX, clock);
+    expect(plain.mappingBundles.map((b) => b.code)).toEqual(['ORDERS-JSON', 'ORDERS-JSON']);
+    await setHooks(ALL);
+    try {
+      const c = await compileTenantConfig(app.db, GLOBEX, clock);
+      expect(bundles(c)).toEqual([
+        ['H1', 2, id(HOOK.h1v2)],
+        ['H2', 1, id(HOOK.h2v1)],
+        ['H3', 1, id(HOOK.h3v1)],
+        ['ORDERS-JSON', 1, id(G.v1)],
+        ['ORDERS-JSON', 2, id(G.v2)],
+      ]);
+      expect(c.mappingBundles[0]).toMatchObject({ compiledJs: `var hook=${HOOK.h1v2};` });
+      expect(canonicalJson(c)).not.toContain(id(HOOK.h3v2));
+      expect(c.routes[0]?.settings).toEqual(ALL.route);
+      // AC9: the same configuration gives the same checksum.
+      expect((await compileTenantConfig(app.db, GLOBEX, clock)).checksum).toBe(c.checksum);
+    } finally {
+      await setHooks({});
+    }
+  });
+
+  it('REQ-SCR-010 Q-385 AC7 a hook mapping a rule pins at an older version appears once per version', async () => {
+    await setHooks({ ...ALL, channel: { filenameHook: { mapping: 'ORDERS-JSON' } } });
+    try {
+      const c = await compileTenantConfig(app.db, GLOBEX, clock);
+      expect(bundles(c)).toEqual([
+        ['H2', 1, id(HOOK.h2v1)],
+        ['H3', 1, id(HOOK.h3v1)],
+        ['ORDERS-JSON', 1, id(G.v1)],
+        ['ORDERS-JSON', 2, id(G.v2)],
+      ]);
+    } finally {
+      await setHooks({});
+    }
+  });
+
+  it('REQ-ARC-006 Q-385 AC8 an unknown code is CONFIG_INVALID naming entity and code, and the publish is refused', async () => {
+    await setHooks({
+      ...ALL,
+      route: { outboundLegFilters: [{ seq: 1, hook: { mapping: 'NOPE' } }] },
+    });
+    try {
+      const error = await compileError();
+      expect(error.code).toBe('CONFIG_INVALID');
+      expect(error.details).toEqual({
+        entity: 'route',
+        id: id(G.route),
+        code: 'ORDERS',
+        setting: 'outboundLegFilters[seq=1].hook',
+        mapping: 'NOPE',
+      });
+      const before = await tracking.getConfigPointer(GLOBEX);
+      await expect(publishTenantConfig(deps(), GLOBEX)).rejects.toMatchObject({
+        code: 'CONFIG_INVALID',
+      });
+      expect(await tracking.getConfigPointer(GLOBEX)).toEqual(before);
+    } finally {
+      await setHooks({});
+    }
+  });
+
+  it('REQ-ARC-006 Q-385 AC8 a mapping with only a draft is CONFIG_INVALID naming entity and code', async () => {
+    await setHooks({ ...ALL, channel: { filenameHook: { mapping: 'DRAFT-ONLY' } } });
+    try {
+      const error = await compileError();
+      expect(error.code).toBe('CONFIG_INVALID');
+      expect(error.message).toBe(
+        'Channel HTTP-OUT setting filenameHook names mapping DRAFT-ONLY, which has no published version',
+      );
+      expect(error.details).toMatchObject({ entity: 'channel', code: 'HTTP-OUT' });
+    } finally {
+      await setHooks({});
+    }
+  });
+
+  it('REQ-ARC-006 Q-386 AC8 an outboundLegFilters seq the route lacks is CONFIG_INVALID naming route and seq', async () => {
+    await setHooks({
+      ...ALL,
+      route: { outboundLegFilters: [{ seq: 4, hook: { mapping: 'H2' } }] },
+    });
+    try {
+      const error = await compileError();
+      expect(error.code).toBe('CONFIG_INVALID');
+      expect(error.details).toEqual({
+        entity: 'route',
+        id: id(G.route),
+        code: 'ORDERS',
+        setting: 'outboundLegFilters',
+        seq: 4,
+      });
+    } finally {
+      await setHooks({});
+    }
+  });
+
+  it('REQ-ARC-006 Q-385 AC8 an inactive channel or route is not checked', async () => {
+    await setHooks({ ...ALL, old: { filenameHook: { mapping: 'NOPE' } } });
+    const inactiveRoute = id(40);
+    try {
+      await withTenant(app.db, GLOBEX, (tx) =>
+        tx.insert(route).values({
+          id: inactiveRoute,
+          tenantId: GLOBEX,
+          code: 'RETIRED',
+          name: 'Retired route',
+          mode: 'translate',
+          active: false,
+          settings: { outboundLegFilters: [{ seq: 9, hook: { mapping: 'NOPE' } }] },
+        }),
+      );
+      const c = await compileTenantConfig(app.db, GLOBEX, clock);
+      expect(c.mappingBundles.map((b) => b.code)).toEqual([
+        'H1',
+        'H2',
+        'H3',
+        'ORDERS-JSON',
+        'ORDERS-JSON',
+      ]);
+    } finally {
+      await withTenant(app.db, GLOBEX, (tx) => tx.delete(route).where(eq(route.id, inactiveRoute)));
+      await setHooks({});
+    }
+  });
+});
