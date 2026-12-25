@@ -60,6 +60,27 @@ describe('REQ-API-003 REQ-SEC-002 OidcTokenVerifier', () => {
   });
 
   it.each([
+    [true, true],
+    ['true', true],
+    [false, false],
+    ['false', false],
+  ] as const)('CR-039 REQ-SEC-013 reads email_verified %j as %j', async (claim, expected) => {
+    const bearer = await token({ aud: AUDIENCE, email_verified: claim });
+    await expect(verifier.verifyIdentity(bearer)).resolves.toEqual({
+      subject: 'user-1',
+      email: 'ada@spur.local',
+      emailVerified: expected,
+      name: 'Ada',
+    });
+  });
+
+  it('CR-039 REQ-SEC-013 an email_verified that is neither a boolean nor true or false reads as not verified', async () => {
+    const bearer = await token({ aud: AUDIENCE, email_verified: 'yes' });
+    const identity = await verifier.verifyIdentity(bearer);
+    expect(identity.emailVerified).toBe(false);
+  });
+
+  it.each([
     ['expired', () => token({ aud: AUDIENCE, exp: seconds(NOW) - 1 })],
     ['not yet valid', () => token({ aud: AUDIENCE, nbf: seconds(NOW) + 600 })],
     ['wrongly signed', () => token({ aud: AUDIENCE }, other.privateKey)],

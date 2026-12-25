@@ -56,6 +56,8 @@ function oidcConfigWithNewcomer(): string {
       claims: {
         sub: randomUUID(),
         email: 'newcomer@spur.local',
+        // CR-039: an email counts only when verified, as for the seeded users.
+        email_verified: true,
         name: 'Newcomer',
         aud: 'spur-api',
       },

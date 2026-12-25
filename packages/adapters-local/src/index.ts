@@ -12,3 +12,4 @@ export * from './secrets.ts';
 export * from './token-oidc.ts';
 export * from './token-static.ts';
 export * from './tracking-memory.ts';
+export * from './userinfo-oidc.ts';

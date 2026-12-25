@@ -43,6 +43,14 @@ describe('WP-505 members repository', () => {
     expect(sqlOf()[2]).toBe('SELECT id FROM spur_app_user_ids_by_email($1)');
   });
 
+  it('CR-039 REQ-SEC-013 refreshProfile goes through the security-definer function', async () => {
+    const { db, sqlOf, statements } = fakeDb([[]]);
+    const repo = createMembersRepository(db);
+    await repo.refreshProfile('sub-1', 'Ada@X.test', 'Ada');
+    expect(sqlOf()[0]).toBe('SELECT spur_app_user_refresh_profile($1, $2, $3)');
+    expect(statements.at(-1)?.params).toEqual(['sub-1', 'Ada@X.test', 'Ada']);
+  });
+
   it('REQ-API-002 list ignores a cursor that is not a UUID', async () => {
     const { db, sqlOf } = fakeDb([[]]);
     const repo = createMembersRepository(db);
