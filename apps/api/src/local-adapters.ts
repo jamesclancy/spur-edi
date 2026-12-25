@@ -1,5 +1,6 @@
 import { createLocalStackAdapters } from '@spur/adapters-aws';
 import { createAdapters, type LocalAdapterSet, type Logger } from '@spur/adapters-local';
+import type { Clock } from '@spur/ports';
 import { createInProcessIndexer, type InProcessIndexer } from '@spur/search';
 
 /** The adapters of the local API process and the indexer fed by its tracking store. */
@@ -8,6 +9,15 @@ export interface LocalApiAdapters {
   indexer: InProcessIndexer;
   /** Waits for the indexer and closes the clients. */
   close(): Promise<void>;
+}
+
+export interface LocalApiAdapterOptions {
+  /**
+   * The set's `Clock` (REQ-CON-006): every adapter that reads the time and the indexer use it.
+   * Default the system clock. Only in-process callers (tests, the holdout runner) set it; no
+   * environment variable does (CR-037 decision point 2).
+   */
+  clock?: Clock;
 }
 
 /**
@@ -19,7 +29,9 @@ export async function createLocalApiAdapters(
   runtime: 'local' | 'memory',
   source: Record<string, string | undefined>,
   logger: Logger,
+  options: LocalApiAdapterOptions = {},
 ): Promise<LocalApiAdapters> {
+  const clock = options.clock === undefined ? {} : { clock: options.clock };
   const indexerOf = (adapters: Pick<LocalAdapterSet, 'search' | 'clock'>) =>
     createInProcessIndexer({
       search: adapters.search,
@@ -34,6 +46,7 @@ export async function createLocalApiAdapters(
   if (runtime === 'memory') {
     const adapters = createAdapters('memory', source, {
       logger,
+      ...clock,
       // The indexer never rejects.
       onTrackingChange: (records) => void indexer?.(records),
     });
@@ -43,6 +56,7 @@ export async function createLocalApiAdapters(
   }
   const set = await createLocalStackAdapters(source, {
     logger,
+    ...clock,
     onTrackingChange: (records) => indexer?.(records),
   });
   const localIndexer = indexerOf(set);

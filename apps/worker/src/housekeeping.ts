@@ -112,33 +112,84 @@ export interface HousekeepingTimers {
 }
 
 /**
+ * The housekeeping passes of one local process with their guards: at most one pass of each kind
+ * runs at a time, whether the schedule or a caller started it (WP-310c, CR-037 decision point 2).
+ */
+export interface HousekeepingPasses {
+  /**
+   * Runs the 15-minute pass now. A pass of the kind in flight is waited for first, then a fresh
+   * pass runs, so it sees the clock as it is when it starts. Rejects with the pass's error.
+   */
+  every15m(): Promise<HousekeepingResult>;
+  /** Runs the daily pass now, as `every15m` does. */
+  daily(): Promise<HousekeepingResult>;
+  /** A scheduled tick: skipped, with a warning, while a pass of the kind runs. Never rejects. */
+  tick(kind: HousekeepingKind): void;
+  /** Waits for every pass in flight. */
+  idle(): Promise<void>;
+}
+
+/** Wraps a housekeeping job in the guards shared by its schedules and run-now callers. */
+export function createHousekeepingPasses(run: Housekeeping, log: LogSink): HousekeepingPasses {
+  // Settles when the pass settles, never rejects.
+  const running = new Map<HousekeepingKind, Promise<void>>();
+  const start = (kind: HousekeepingKind): Promise<HousekeepingResult> => {
+    // A job that throws before its first await still settles the guard.
+    const pass = Promise.resolve().then(() => run(kind));
+    const settled = pass.then(
+      () => undefined,
+      () => undefined,
+    );
+    running.set(kind, settled);
+    void settled.then(() => {
+      if (running.get(kind) === settled) running.delete(kind);
+    });
+    return pass;
+  };
+  const now = async (kind: HousekeepingKind): Promise<HousekeepingResult> => {
+    // Another caller may start a pass while this one waits, so check again after each wait.
+    for (let inFlight = running.get(kind); inFlight; inFlight = running.get(kind)) {
+      await inFlight;
+    }
+    return start(kind);
+  };
+  return {
+    every15m: () => now('every15m'),
+    daily: () => now('daily'),
+    tick(kind) {
+      if (running.has(kind)) {
+        log.warn('housekeeping.skipped', { kind, reason: 'still running' });
+        return;
+      }
+      start(kind).catch((error: unknown) =>
+        log.error('housekeeping.failed', { kind, ...errorFields(error) }),
+      );
+    },
+    async idle() {
+      while (running.size > 0) await Promise.all(running.values());
+    },
+  };
+}
+
+/**
  * The local runner's housekeeping schedules: each pass runs at its next tick, and a tick that comes
- * while the same pass still runs is skipped. Errors are logged; the schedule goes on.
+ * while the same pass still runs, scheduled or run now through the same `HousekeepingPasses`, is
+ * skipped. Errors are logged; the schedule goes on.
  */
 export function startHousekeepingSchedules(
-  run: Housekeeping,
+  run: Housekeeping | HousekeepingPasses,
   log: LogSink,
   clock: Clock,
 ): HousekeepingTimers {
+  const passes = typeof run === 'function' ? createHousekeepingPasses(run, log) : run;
   const now = (): number => clock.now().getTime();
   const timers = new Map<HousekeepingKind, NodeJS.Timeout>();
-  const running = new Map<HousekeepingKind, Promise<void>>();
   let stopped = false;
   const arm = (schedule: HousekeepingSchedule): void => {
     if (stopped) return;
     const timer = setTimeout(() => {
       arm(schedule);
-      if (running.has(schedule.kind)) {
-        log.warn('housekeeping.skipped', { kind: schedule.kind, reason: 'still running' });
-        return;
-      }
-      const pass = run(schedule.kind).then(
-        () => undefined,
-        (error: unknown) =>
-          log.error('housekeeping.failed', { kind: schedule.kind, ...errorFields(error) }),
-      );
-      running.set(schedule.kind, pass);
-      void pass.finally(() => running.delete(schedule.kind));
+      passes.tick(schedule.kind);
     }, schedule.next(now()));
     timer.unref();
     timers.set(schedule.kind, timer);
@@ -149,7 +200,7 @@ export function startHousekeepingSchedules(
       stopped = true;
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
-      await Promise.all(running.values());
+      await passes.idle();
     },
   };
 }
