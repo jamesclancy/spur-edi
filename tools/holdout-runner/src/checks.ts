@@ -127,8 +127,11 @@ export type Outbound = ReadonlyMap<string, readonly OutboundFile[]>;
 /** Which produced file each `expect.outbound` entry took, and the symptoms of those not met. */
 export interface OutboundMatch {
   symptoms: string[];
-  /** Per channel, the names of the files the entries took. */
-  used: Map<string, Set<string>>;
+  /**
+   * Per channel, the files the entries took, by identity: an AS2 stub outbox can hold two sends
+   * under one name, and each is a file of its own (WP-314c).
+   */
+  used: Map<string, Set<OutboundFile>>;
 }
 
 /**
@@ -142,13 +145,13 @@ export function outboundSymptoms(
   grammars?: GrammarBook,
 ): OutboundMatch {
   const symptoms: string[] = [];
-  const used = new Map<string, Set<string>>();
+  const used = new Map<string, Set<OutboundFile>>();
   (manifest.expect.outbound ?? []).forEach((entry, i) => {
-    const taken = used.get(entry.channel) ?? new Set<string>();
+    const taken = used.get(entry.channel) ?? new Set<OutboundFile>();
     used.set(entry.channel, taken);
     const name = globToRegExp(entry.name);
     const candidates = (outbound.get(entry.channel) ?? []).filter(
-      (f) => name.test(f.name) && !taken.has(f.name),
+      (f) => name.test(f.name) && !taken.has(f),
     );
     const label = `expected outbound file ${i + 1} on channel ${entry.channel}`;
     if (candidates.length === 0) {
@@ -166,7 +169,7 @@ export function outboundSymptoms(
         ...(grammars === undefined ? {} : { grammars }),
       });
       if (result.equal) {
-        taken.add(file.name);
+        taken.add(file);
         return;
       }
       reason ||= result.reason;
@@ -184,7 +187,7 @@ export function outboundSymptoms(
 export function finalOutboundSymptoms(
   manifest: Pick<Manifest, 'expect'>,
   outbound: Outbound,
-  used: Map<string, Set<string>>,
+  used: Map<string, Set<OutboundFile>>,
 ): string[] {
   const out: string[] = [];
   const entries = manifest.expect.outbound ?? [];
@@ -192,7 +195,7 @@ export function finalOutboundSymptoms(
   for (const [channel, files] of [...outbound.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     let unexpected = 0;
     for (const file of files) {
-      if (used.get(channel)?.has(file.name)) continue;
+      if (used.get(channel)?.has(file)) continue;
       const again = entries.findIndex(
         (e) => e.channel === channel && globToRegExp(e.name).test(file.name),
       );

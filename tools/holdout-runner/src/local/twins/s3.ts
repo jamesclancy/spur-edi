@@ -1,0 +1,120 @@
+import { Readable } from 'node:stream';
+import {
+  isTempName,
+  normalizePrefix,
+  type S3ChannelClient,
+  type S3ClientConfig,
+  type S3ClientFactory,
+} from '@spur/channels';
+import { z } from 'zod';
+import type { OutboundFile } from '../../target.ts';
+import { notEmpty, type TwinChannel, type TwinDriver, twinSettings } from './driver.ts';
+
+/**
+ * The local stack's S3 connection (`SPUR_S3_ENDPOINT`, `SPUR_AWS_*`): the twin's credentials are
+ * always these, since a bundle carries none (WP-314c).
+ */
+export interface S3TwinStack {
+  region: string;
+  endpoint: string;
+  forcePathStyle: boolean;
+  credentials: { accessKeyId: string; secretAccessKey: string };
+}
+
+export interface S3TwinOptions {
+  /** `createAwsS3ClientFactory` from `@spur/adapters-aws`; unit tests pass a memory server's. */
+  clientFactory: S3ClientFactory;
+  stack: S3TwinStack;
+}
+
+// The connection fields of section 11 row `s3`; a channel's own endpoint and region win, so the
+// twin talks to the server the worker talks to.
+const settingsSchema = z.looseObject({
+  bucket: z.string().min(3).max(63),
+  region: z.string().min(1).optional(),
+  endpoint: z.string().min(1).optional(),
+  forcePathStyle: z.boolean().optional(),
+  prefix: z.string().optional(),
+  keyPrefix: z.string().optional(),
+});
+
+interface S3Location {
+  bucket: string;
+  /** The inbound `prefix` or the outbound `keyPrefix`, normalised to end in `/` unless empty. */
+  prefix: string;
+  config: S3ClientConfig;
+}
+
+const baseName = (key: string): string => key.slice(key.lastIndexOf('/') + 1);
+
+async function bytesOf(stream: Readable): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk as Uint8Array));
+  return Buffer.concat(chunks);
+}
+
+/**
+ * The `s3` twin (WP-314c): the channel's bucket on the local S3 server. A drop puts
+ * `<prefix><name>` (a put is atomic, so the poll never sees part of it); the outbound listing
+ * reads the objects directly under the channel's key prefix, without the temporary keys of sends
+ * in progress (REQ-ENG-006). Failures name the channel only; the target's guard words them.
+ */
+export function createS3Driver(options: S3TwinOptions): TwinDriver {
+  const locationOf = (channel: TwinChannel): S3Location => {
+    const s = twinSettings(channel, settingsSchema);
+    const { stack } = options;
+    const endpoint = s.endpoint ?? stack.endpoint;
+    return {
+      bucket: s.bucket,
+      prefix: normalizePrefix((channel.direction === 'in' ? s.prefix : s.keyPrefix) ?? ''),
+      config: {
+        region: s.region ?? stack.region,
+        endpoint,
+        forcePathStyle:
+          s.forcePathStyle ?? (s.endpoint === undefined ? stack.forcePathStyle : true),
+        credentials: stack.credentials,
+      },
+    };
+  };
+  const clientOf = (l: S3Location): S3ChannelClient => options.clientFactory(l.config);
+  const visibleKeys = async (client: S3ChannelClient, l: S3Location): Promise<string[]> =>
+    (await client.list(l.bucket, l.prefix))
+      .map((o) => o.key)
+      .filter((k) => !isTempName(baseName(k)));
+
+  return {
+    needsSecret: false,
+    claimKey(channel) {
+      const l = locationOf(channel);
+      return `s3://${l.bucket}/${l.prefix}`;
+    },
+    async prepare(channel) {
+      const l = locationOf(channel);
+      // A missing bucket fails here: the twin uses the bucket the bundle names, never makes one.
+      if ((await visibleKeys(clientOf(l), l)).length > 0) throw notEmpty(channel);
+    },
+    async drop(channel, _secrets, name, bytes) {
+      const l = locationOf(channel);
+      const body = Buffer.from(bytes);
+      await clientOf(l).put(l.bucket, `${l.prefix}${name}`, Readable.from([body]), body.length);
+    },
+    async list(channel): Promise<OutboundFile[]> {
+      const l = locationOf(channel);
+      const client = clientOf(l);
+      const files: OutboundFile[] = [];
+      for (const key of (await visibleKeys(client, l)).sort()) {
+        files.push({ name: baseName(key), bytes: await bytesOf(await client.get(l.bucket, key)) });
+      }
+      return files;
+    },
+    async clean(channel) {
+      const l = locationOf(channel);
+      const client = clientOf(l);
+      // Temporary keys too: a send stopped with the worker may leave one.
+      for (const object of await client.list(l.bucket, l.prefix).catch(() => [])) {
+        await client.delete(l.bucket, object.key).catch(() => {});
+      }
+    },
+    async close() {},
+  };
+}

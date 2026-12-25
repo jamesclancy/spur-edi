@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "set": "C",
+  "tags": ["critical"],
+  "description": "Synthetic: an X12 demo order dropped into the AS2 stub inbox is delivered as XML through the AS2 stub outbox, and its outbound file artifact is sent.",
+  "bundle": "bundle.zip",
+  "inbound": [{ "channel": "bigbox-in", "file": "inbound/po.x12" }],
+  "expect": {
+    "outbound": [
+      { "channel": "bigbox-out", "name": "*", "file": "expected/order.xml", "compare": "semantic" }
+    ],
+    "artifacts": [
+      { "match": { "kind": "file", "direction": "in", "channel": "bigbox-in" }, "status": "ok" },
+      {
+        "match": { "kind": "file", "direction": "out", "channel": "bigbox-out" },
+        "count": 1,
+        "status": "ok",
+        "stage": "sent"
+      }
+    ]
+  },
+  "timeBudgetSeconds": 60
+}
