@@ -10,8 +10,14 @@ import { createChannelSettingsRegistry, isSpurError, type SpurError } from '@spu
 import type { CompiledChannel, CompiledConfig } from '@spur/ports';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { registerHttpChannels } from '../src/http-channels.ts';
-import { createHttpOutAdapter, responseArtifactId } from '../src/http-out/adapter.ts';
+import {
+  createHttpOutAdapter,
+  MAX_TOKEN_RESPONSE_BYTES,
+  responseArtifactId,
+} from '../src/http-out/adapter.ts';
+import { readCapped } from '../src/http-out/body.ts';
 import { httpOutSettingsSchema } from '../src/http-out/settings.ts';
+import { TokenCache } from '../src/http-out/token-cache.ts';
 import { createChannelRegistry } from '../src/registry.ts';
 import { testChannel } from '../src/test-connection.ts';
 import type { ChannelCtx, OutgoingFile, Secrets } from '../src/types.ts';
@@ -345,6 +351,121 @@ describe('http-out adapter', () => {
     });
     expect(await h.adapter.test(token, secrets)).toMatchObject({ ok: true });
     expect(h.twin.seen.map((r) => r.method)).toEqual(['HEAD', 'OPTIONS', 'POST']);
+  });
+});
+
+describe('http-out token cap, token cache and retries (WP-405d)', () => {
+  let h: Awaited<ReturnType<typeof setup>>;
+  beforeEach(async () => {
+    h = await setup();
+  });
+  afterEach(async () => {
+    await h.twin.close();
+  });
+
+  const oauth = () =>
+    h.settings({
+      maxRetries: 3,
+      auth: { kind: 'oauth2ClientCredentials', authUrl: `${h.twin.url}/token` },
+    });
+  const clientSecrets = () => ({ clientId: h.twin.client.id, clientSecret: h.twin.client.secret });
+
+  it('R-12 AC1 a token answer over 64 KiB fails with CHANNEL_REJECTED and is not read to the end', async () => {
+    expect(MAX_TOKEN_RESPONSE_BYTES).toBe(64 * 1024);
+    h.twin.tokenStreamChunkBytes = 16 * 1024;
+    const error = await h.failure(h.send(oauth(), clientSecrets()));
+    expect(error.code).toBe('CHANNEL_REJECTED');
+    // The body never ends: the send returns only because the adapter stopped reading.
+    await expect.poll(() => h.twin.tokenStreamClosed).toBe(true);
+    expect(h.twin.partnerRequests()).toHaveLength(0);
+    noLeaks(JSON.stringify(error) + error.message + JSON.stringify(h.logger.lines));
+  });
+
+  it('R-12 AC1 the capped reader pulls no more than the cap plus one chunk', async () => {
+    const chunk = Buffer.alloc(1000, 0x61);
+    let pulled = 0;
+    const endless = new Readable({
+      read() {
+        pulled += chunk.length;
+        this.push(chunk);
+      },
+      highWaterMark: 1,
+    });
+    await expect(readCapped(endless, 4500)).rejects.toMatchObject({ code: 'FILE_TOO_LARGE' });
+    expect(endless.destroyed).toBe(true);
+    // The cap plus one chunk, plus the one chunk the stream may buffer ahead.
+    expect(pulled).toBeLessThanOrEqual(4500 + 2 * chunk.length);
+    expect((await readCapped(Readable.from([chunk, chunk]), 2000)).length).toBe(2000);
+  });
+
+  it('R-12 REQ-CON-006 AC2 an expired token entry is gone after the next read', () => {
+    const clock = new TestClock('2026-12-21T10:00:00.000Z');
+    const cache = new TokenCache(clock);
+    const at = (seconds: number) => clock.now().getTime() + seconds * 1000;
+    cache.set('a', { token: 'tok-a', expiresAt: at(10) });
+    cache.set('b', { token: 'tok-b', expiresAt: at(100) });
+    expect(cache.get('a')).toBe('tok-a');
+    clock.advanceSeconds(10);
+    expect(cache.get('a')).toBeUndefined();
+    expect(cache.has('a')).toBe(false);
+    expect(cache.size).toBe(1);
+    // Reading another key also drops expired entries.
+    cache.set('c', { token: 'tok-c', expiresAt: at(5) });
+    clock.advanceSeconds(6);
+    expect(cache.get('b')).toBe('tok-b');
+    expect(cache.has('c')).toBe(false);
+    // A write drops them too.
+    clock.advanceSeconds(100);
+    cache.set('d', { token: 'tok-d', expiresAt: at(50) });
+    expect(cache.has('b')).toBe(false);
+    expect(cache.size).toBe(1);
+  });
+
+  it('R-12 REQ-CON-006 AC2 the cache keeps 1,000 entries and drops the one that expires first', () => {
+    const clock = new TestClock('2026-12-21T10:00:00.000Z');
+    const cache = new TokenCache(clock);
+    expect(TokenCache.MAX_ENTRIES).toBe(1000);
+    const now = clock.now().getTime();
+    // Key 500 expires first; the others expire later the higher their index.
+    for (let i = 0; i < 1000; i += 1) {
+      const seconds = i === 500 ? 30 : 1000 + i;
+      cache.set(`k${i}`, { token: `tok-${i}`, expiresAt: now + seconds * 1000 });
+    }
+    expect(cache.size).toBe(1000);
+    // Replacing an entry when full drops nothing.
+    cache.set('k1', { token: 'tok-1b', expiresAt: now + 5000 * 1000 });
+    expect(cache.size).toBe(1000);
+    cache.set('k1000', { token: 'tok-1000', expiresAt: now + 9000 * 1000 });
+    expect(cache.size).toBe(1000);
+    expect(cache.has('k500')).toBe(false);
+    expect(cache.get('k1000')).toBe('tok-1000');
+    expect(cache.get('k1')).toBe('tok-1b');
+    expect(cache.get('k0')).toBe('tok-0');
+  });
+
+  it('R-12 REQ-ENG-006 AC3 a reset after the remote read the whole body is sent once', async () => {
+    h.twin.replies = Array.from({ length: 5 }, () => ({ status: 200, reset: true }));
+    const error = await h.failure(h.send(h.settings({ maxRetries: 3 })));
+    expect(error.code).toBe('CHANNEL_UNREACHABLE');
+    expect(error.details).toMatchObject({ failure: 'reset' });
+    expect(h.twin.partnerRequests()).toHaveLength(1);
+    expect(h.twin.partnerRequests()[0]?.body.toString()).toBe(PAYLOAD);
+    expect(h.sleeps).toEqual([]);
+    expect(h.logger.lines).toContainEqual(
+      expect.objectContaining({ message: 'http-out.attempt-failed' }),
+    );
+  });
+
+  it('REQ-CH-009 AC4 a port with no listener is retried maxRetries times; a 503 is retried', async () => {
+    const s = httpOutSettingsSchema.parse({ url: await closedPortUrl(), maxRetries: 3 });
+    const error = await h.failure(h.send(s));
+    expect(error.code).toBe('CHANNEL_UNREACHABLE');
+    expect(h.sleeps).toHaveLength(3);
+    h.sleeps.length = 0;
+    h.twin.replies = [{ status: 503 }, { status: 200 }];
+    await h.send(h.settings({ maxRetries: 3 }));
+    expect(h.twin.partnerRequests()).toHaveLength(2);
+    expect(h.sleeps).toHaveLength(1);
   });
 });
 

@@ -1,4 +1,4 @@
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 /** One request the partner twin saw. */
@@ -15,6 +15,8 @@ export interface TwinReply {
   headers?: Record<string, string>;
   /** Wait this long before answering, in real milliseconds. */
   delayMs?: number;
+  /** Read the whole request body, then destroy the socket without an answer. */
+  reset?: boolean;
 }
 
 /**
@@ -35,6 +37,12 @@ export class HttpTwin {
   /** Tokens `/partner` accepts (when `acceptIssuedTokens`). */
   validTokens = new Set<string>();
   acceptIssuedTokens = false;
+  /** When set, `/token` answers 200 and streams chunks of this many bytes until the client stops. */
+  tokenStreamChunkBytes: number | undefined;
+  /** Bytes `/token` has written in streaming mode. */
+  tokenBytesWritten = 0;
+  /** Set when the client closed a streaming `/token` answer. */
+  tokenStreamClosed = false;
   url = '';
   #server: Server | undefined;
 
@@ -46,6 +54,10 @@ export class HttpTwin {
         const body = Buffer.concat(chunks);
         const path = (req.url ?? '/').split('?')[0] ?? '/';
         this.seen.push({ method: req.method ?? '', path, headers: req.headers, body });
+        if (path === '/token' && this.tokenStreamChunkBytes !== undefined) {
+          this.#streamToken(res, this.tokenStreamChunkBytes);
+          return;
+        }
         if (path === '/token') {
           const expected = `Basic ${Buffer.from(`${this.client.id}:${this.client.secret}`).toString('base64')}`;
           if (req.headers.authorization !== expected) {
@@ -77,6 +89,10 @@ export class HttpTwin {
         }
         const reply =
           req.method === 'POST' || req.method === 'PUT' ? this.replies.shift() : undefined;
+        if (reply?.reset === true) {
+          req.socket.destroy();
+          return;
+        }
         const answer = () => {
           const status = reply?.status ?? 200;
           if (status >= 200 && status < 300 && (req.method === 'POST' || req.method === 'PUT')) {
@@ -95,6 +111,25 @@ export class HttpTwin {
     const { port } = this.#server.address() as AddressInfo;
     this.url = `http://127.0.0.1:${port}`;
     return this;
+  }
+
+  /** An endless 200 body: one chunk at a time, waiting for the socket to drain. */
+  #streamToken(res: ServerResponse, chunkBytes: number): void {
+    const chunk = Buffer.alloc(chunkBytes, 0x61);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.on('close', () => {
+      this.tokenStreamClosed = true;
+    });
+    const write = (): void => {
+      while (!res.destroyed) {
+        this.tokenBytesWritten += chunk.length;
+        if (!res.write(chunk)) {
+          res.once('drain', write);
+          return;
+        }
+      }
+    };
+    write();
   }
 
   partnerRequests(): SeenRequest[] {
