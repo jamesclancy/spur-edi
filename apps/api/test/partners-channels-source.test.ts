@@ -23,7 +23,7 @@ import { apiEnvSchema } from '../src/config.ts';
 import { databaseChannelsSource } from '../src/sources/channels.ts';
 import type { ConfigPublisher } from '../src/sources/config-shared.ts';
 import { databasePartnersSource } from '../src/sources/partners.ts';
-import { clock, T } from './fakes.ts';
+import { clock, offlineChannelClients, T } from './fakes.ts';
 
 // Unit tests of the WP-502 partner and channel sources over in-memory repositories;
 // partners-channels.int.test.ts runs them on Postgres.
@@ -231,6 +231,7 @@ function channelsSetup(tracking?: ReturnType<typeof createMemoryTrackingStore>) 
   };
   const h = harness();
   const registry = apiChannelRegistry({
+    ...offlineChannelClients,
     clock,
     localdir: false,
     destinations: { enforce: false, allowedNetworks: [] },
@@ -323,7 +324,12 @@ describe('WP-502 channels source', () => {
 
   it('REQ-CH-001 the registry has every section 11 type; localdir only when asked', () => {
     const types = (localdir: boolean) =>
-      apiChannelRegistry({ clock, localdir, destinations: { enforce: false, allowedNetworks: [] } })
+      apiChannelRegistry({
+        ...offlineChannelClients,
+        clock,
+        localdir,
+        destinations: { enforce: false, allowedNetworks: [] },
+      })
         .types()
         .map((t) => t.type);
     expect(types(false)).toEqual(expect.arrayContaining(['sftp', 'ftp', 's3', 'as2', 'imap']));

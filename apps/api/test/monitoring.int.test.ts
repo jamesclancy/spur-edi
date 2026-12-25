@@ -33,6 +33,7 @@ import {
   searchStatsSource,
   trackingRunsSource,
 } from '../src/sources/monitoring.ts';
+import { offlineChannelClients } from './fakes.ts';
 
 // WP-504b AC8 (integration): WP-504 AC1, AC2, AC4 and AC13 and a retryArtifacts round trip through
 // GraphQL over DynamoDB Local and OpenSearch, each on a random host port (section 17).
@@ -87,6 +88,7 @@ async function gql(tenantId: string, source: string): Promise<Result> {
   const deps = {
     adapters,
     channels: apiChannelRegistry({
+      ...offlineChannelClients,
       clock,
       localdir: true,
       destinations: { enforce: false, allowedNetworks: [] },

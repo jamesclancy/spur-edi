@@ -7,7 +7,7 @@ import { createQuickJsRuntime } from '@spur/script-runtime';
 import { describe, expect, it } from 'vitest';
 import { apiChannelRegistry } from '../src/channel-registry.ts';
 import { type DryRunDeps, routeDryRun } from '../src/sources/dry-run.ts';
-import { clock, T } from './fakes.ts';
+import { clock, offlineChannelClients, T } from './fakes.ts';
 
 // WP-504c: the real `RoutesSource.dryRun` over memory stores standing in for the real ones, each
 // call recorded, so a test sees what the dry run read and that it wrote nothing.
@@ -153,6 +153,7 @@ async function world() {
     secrets: record('secrets', new MemorySecretStore(), calls),
     runtime: createQuickJsRuntime(),
     channelRegistry: apiChannelRegistry({
+      ...offlineChannelClients,
       clock,
       localdir: true,
       destinations: { enforce: false, allowedNetworks: [] },

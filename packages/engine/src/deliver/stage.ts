@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import {
   AS2_CHANNEL_TYPE,
@@ -15,11 +14,13 @@ import type {
   CompiledPartner,
   NewArtifactEvent,
 } from '@spur/ports';
+import { archiveCopy, archiveKey } from '../archive.ts';
 import { putOnce } from '../commit.ts';
 import { contentTypeOf } from '../content-types.ts';
 import { LEASE_SECONDS, toArtifactError } from '../handler.ts';
 import { type HookError, isHookError } from '../hooks/index.ts';
 import { errorFields } from '../logging.ts';
+import { sha256Hex } from '../receive/objects.ts';
 import type {
   NotRunContext,
   StageContext,
@@ -194,13 +195,26 @@ async function outgoingFile(
     };
     await putOnce(adapters, artifact.tenantId, copy, new Set([owner]));
   }
+  const sha256 = sha256Hex(bytes);
+  if (channel.archive) {
+    // Q-665: send archives every file of the channel, as receive does. Q-667: the copy comes before
+    // the send: a failed copy fails the attempt before the upload, so it is never sent twice. The
+    // month is the artifact's creation month, so a retry in the next month finds its copy.
+    const key = archiveKey(artifact.tenantId, channel.id, new Date(artifact.createdAt), filename);
+    await archiveCopy(adapters.blobs, key, bytes, {
+      tenantId: artifact.tenantId,
+      artifactId: id,
+      contentType,
+      sha256,
+    });
+  }
   return {
     artifactId: id,
     templateValues: { partner: partner?.code, messageType, controlRef, businessRef },
     filename,
     contentType,
     size: bytes.length,
-    sha256: createHash('sha256').update(bytes).digest('hex'),
+    sha256,
     open: async () => Readable.from([bytes]),
   };
 }

@@ -9,7 +9,7 @@ import { apiChannelRegistry } from '../src/channel-registry.ts';
 import { type HttpApiEventV2, lambdaHandler, toRequest, toResult } from '../src/lambda-adapter.ts';
 import { startLocalServer } from '../src/node-adapter.ts';
 import { createInboundHandler } from '../src/wiring.ts';
-import { captureLogger, sign, T, testServer } from './fakes.ts';
+import { captureLogger, offlineChannelClients, sign, T, testServer } from './fakes.ts';
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -150,6 +150,7 @@ describe('AC16 REQ-API-010 Q-052 POST /inbound/{tenant}/{channel} on the local s
       inbound: createInboundHandler({
         adapters,
         channels: apiChannelRegistry({
+          ...offlineChannelClients,
           clock: adapters.clock,
           localdir: false,
           destinations: { enforce: false, allowedNetworks: [] },

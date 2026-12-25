@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { destinationPolicySchema } from '@spur/channels';
 import { SpurError } from '@spur/domain';
 import { z } from 'zod';
@@ -52,6 +53,16 @@ export const apiEnvSchema = z
       .optional()
       .transform(commaList)
       .pipe(destinationPolicySchema.shape.allowedNetworks),
+    /**
+     * Root of the AS2 folder stub (WP-407) under `local` and `memory`, as the worker reads it:
+     * absolute, or relative to the working directory (Q-666). An unusable folder does not stop the
+     * API; the `as2` connection test answers a typed error.
+     */
+    SPUR_AS2_STUB_DIR: z
+      .string()
+      .min(1)
+      .default('docker/as2-stub')
+      .transform((dir) => resolve(dir)),
     /** Cost limit per operation (REQ-API-007, Q-075 point 3). */
     SPUR_API_MAX_COST: z.coerce.number().int().positive().default(10_000),
     /**
