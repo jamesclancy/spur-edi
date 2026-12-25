@@ -357,7 +357,7 @@ batch (see "Merge batches").
   has a hook is chosen only when the hook's `matches(doc, ctx)` returns `true`; else the step tries
   the next leg by `seq`, and a document no leg takes ends `NO_OUTBOUND_LEG`. Hooks run only for legs
   whose other filters matched, in `seq` order, up to the leg chosen. A document that already carries
-  its leg (an acknowledgement on its partner's leg) is never filtered. The hook sees the route code,
+  its leg is never filtered, and every generated acknowledgement carries one (see "Acknowledgements"). The hook sees the route code,
   the partners and `envelope.test`; no control reference, sender or receiver, since nothing is
   numbered yet. `ctx.now()` is the time the inbound file arrived, so a re-run picks the same legs. A
   failing hook fails only its document, with the Q-390 code and `details { hookKind, mappingId,
@@ -448,6 +448,10 @@ Legs with merge policy `per-run` or `window` (WP-306b, section 8 stage 4) write 
 After the last document, the process job answers the sending partner as `attributes.acknowledgement` says
 (REQ-ACK-001, REQ-ACK-002). `src/acks/` builds the trees; the envelope step sends them (`DocumentStep.send`)
 through the configured leg, or the first leg of the route that matches the acknowledgement.
+Route filter hooks never apply to acknowledgements (WP-320). The generator picks the leg once
+(`acknowledgementLeg`, without hooks), reads the 999 ST03 (Q-445) and the TA1 separator check (Q-446)
+from that leg's profile, and sets the leg on the document. The envelope step then writes it with
+the same profile. A restart finds the leg again the same way.
 
 - **997 and 999**: one per functional group. The grammar comes from the tenant, and the records are found
   by their place in it, not by segment id (Q-276). Without a grammar nothing goes out, a TA1 neither, and

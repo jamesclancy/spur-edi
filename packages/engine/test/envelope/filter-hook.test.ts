@@ -3,10 +3,20 @@ import type { Node } from '@spur/edi-core';
 import type { ScriptOutputDocument, ScriptRuntime } from '@spur/ports';
 import { createQuickJsRuntime } from '@spur/script-runtime';
 import { describe, expect, it } from 'vitest';
+import { acknowledgementSource } from '../../src/acks/restart.ts';
 import { LEASE_SECONDS } from '../../src/index.ts';
-import { ACK_LEG, acknowledge, ackWorld, demoSet, x12File } from '../acks/support.ts';
+import { GrammarLookup } from '../../src/parse/config.ts';
+import {
+  ACK_997,
+  ACK_999_ST03,
+  ACK_LEG,
+  acknowledge,
+  ackWorld,
+  demoSet,
+  x12File,
+} from '../acks/support.ts';
 import { crashAfter, sweepExpiredLeases, TENANT, type World } from '../framework/support.ts';
-import { BUYER, documentsOf, receive, SUPPLIER } from '../parse/support.ts';
+import { BUYER, documentsOf, ROUTE, receive, SUPPLIER } from '../parse/support.ts';
 import { publish, withScripts } from '../translate/support.ts';
 import {
   EU_CHANNEL,
@@ -19,8 +29,10 @@ import {
   outboundWorld,
   outLeg,
   processJob,
+  profile,
   readOutbound,
   send,
+  X12_SETTINGS,
 } from './support.ts';
 
 const GROUP = '01900000-0000-7000-8000-0000000000d9';
@@ -176,6 +188,10 @@ describe('WP-320 route filter hooks', () => {
         code: 'MAPPING_ERROR',
         details: { hookKind: 'routeFilter', mappingId: 'PICKY-id', versionId: 'PICKY-v1' },
       });
+      if (body.startsWith('throw')) {
+        // The hook source's own position (section 8 "Error codes"): line 5 of `filterSource`.
+        expect(failed?.error?.details).toMatchObject({ line: 5, column: expect.any(Number) });
+      }
       expect(documents.map((d) => d.status).sort()).toEqual(['error', 'ok']);
       // The failed document does not fall through to leg 2; the other goes out on leg 1.
       expect(files).toHaveLength(1);
@@ -231,5 +247,71 @@ describe('WP-320 route filter hooks', () => {
     expect(await channelsByRef(world, id)).toEqual({ 'US-2': EU_CHANNEL });
     const { documents } = await readOutbound(world, id);
     expect(documents).toMatchObject([{ toPartnerId: BUYER }]);
+  });
+});
+
+/**
+ * Leg 1 and leg 2 match every acknowledgement and name profiles that differ in GS08 and in the
+ * repetition separator; a filter hook on leg 1 declines everything. The partner's acknowledgement
+ * settings name no leg.
+ */
+async function ackLegsWorld(settings: Parameters<typeof ackWorld>[0]): Promise<Hooked> {
+  const base = await ackWorld(
+    settings,
+    {
+      legs: [
+        outLeg({ id: 'a', seq: 1, channelId: EU_CHANNEL, envelopeProfileId: 'p-a' }),
+        outLeg({ id: 'b', seq: 2, envelopeProfileId: 'p-b' }),
+      ],
+      envelopeProfiles: [
+        profile('p-a', { ...X12_SETTINGS, gsVersion: '005010X231A1' }),
+        // A digit as repetition separator: the ISA13 a TA1 copies, 000000007, holds it.
+        profile('p-b', { ...X12_SETTINGS, gsVersion: '004010X999B2', repetitionSeparator: '7' }),
+      ],
+    },
+    [ACK_997, ACK_999_ST03],
+  );
+  return withFilters(base, { 1: ['NO', NEVER] });
+}
+
+const element = (text: string | undefined, segment: string, position: number) =>
+  new RegExp(`(?:^|~)${segment}\\*([^~]*)`).exec(text ?? '')?.[1]?.split('*')[position - 1];
+
+describe('WP-320 generated acknowledgements and filter hooks', () => {
+  it('SPEC-Q-445 REQ-ACK-002 a 999 without an outboundLegId keeps the leg it was made for: ST03 is its GS08', async () => {
+    const { world, runs } = await ackLegsWorld({ kind: 'x12-999', when: 'always' });
+    const { documents, files, contents } = await acknowledge(world, x12File([[demoSet('0001')]]));
+    expect(documents.map((d) => [d.messageType, d.status])).toEqual([['999', 'ok']]);
+    expect(files.map((f) => f.channelId)).toEqual([EU_CHANNEL]);
+    expect(element(contents[0], 'ST', 3)).toBe('005010X231A1');
+    expect(element(contents[0], 'ST', 3)).toBe(element(contents[0], 'GS', 8));
+    expect(runs).toEqual([]);
+  });
+
+  it('SPEC-Q-446 REQ-ACK-002 a TA1 is written with the separators it was checked against', async () => {
+    const { world, runs } = await ackLegsWorld({ kind: 'x12-997', when: 'always', ta1: true });
+    const { documents, files, contents } = await acknowledge(world, x12File([[demoSet('0001')]]));
+    expect(documents.map((d) => [d.messageType, d.status])).toEqual([
+      ['TA1', 'ok'],
+      ['997', 'ok'],
+    ]);
+    expect(files.map((f) => f.channelId)).toEqual([EU_CHANNEL, EU_CHANNEL]);
+    // ISA11, the repetition separator, is the one of the profile the TA1 values were checked with.
+    expect(element(contents[0], 'ISA', 11)).toBe('^');
+    expect(contents[0]).toContain('~TA1*000000007*261221*0930*A*000~');
+    expect(runs).toEqual([]);
+  });
+
+  it('REQ-ENG-004 WP-320 a restarted acknowledgement finds the same leg, without filter hooks', async () => {
+    const { world } = await ackLegsWorld({ kind: 'x12-997', when: 'always', ta1: true });
+    const config = await world.adapters.configSnapshots.current(TENANT);
+    const { file, documents } = await acknowledge(world, x12File([[demoSet('0001')]]));
+    const bytes = Buffer.from(x12File([[demoSet('0001')]]));
+    const grammars = new GrammarLookup(config);
+    for (const document of documents) {
+      expect(document.routeId).toBe(ROUTE);
+      const source = acknowledgementSource(document, file, bytes, config, grammars);
+      expect(source.leg?.id).toBe('a');
+    }
   });
 });
