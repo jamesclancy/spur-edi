@@ -51,6 +51,13 @@ const REFUSED: readonly [range: string, address: string][] = [
   ['fc00::/7', 'fd12:3456::1'],
   ['fe80::/10', 'fe80::1'],
   ['ff00::/8 multicast', 'ff02::1'],
+  ['::/96 IPv4-compatible loopback', '::7f00:1'],
+  ['::/96 IPv4-compatible private', '::a00:5'],
+  ['::ffff:0:0:0/96 IPv4-translated', '::ffff:0:7f00:1'],
+  ['64:ff9b:1::/48 local-use NAT64', '64:ff9b:1::a00:5'],
+  ['fec0::/10 site-local', 'fec0::1'],
+  ['3fff::/20', '3fff::1'],
+  ['5f00::/16', '5f00::1'],
   ['64:ff9b::/96 embedding loopback', '64:ff9b::127.0.0.1'],
 ];
 
