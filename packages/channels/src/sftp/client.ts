@@ -218,7 +218,7 @@ export const connectSftp: SftpConnect = async (s, secrets, signal = NEVER) => {
     destroy();
     throw toSftpConnectError(error, verifier);
   }
-  return createSession(client, s.operationTimeoutMs, destroy);
+  return createSftpSession(client, s.operationTimeoutMs, destroy);
 };
 
 /**
@@ -226,12 +226,16 @@ export const connectSftp: SftpConnect = async (s, secrets, signal = NEVER) => {
  * with an error, but a request made after it (the next chunk of a paused download or upload,
  * the close of a file handle) is never answered, so every operation also races `lost`.
  */
-export function watchConnection(connection: Pick<NodeJS.EventEmitter, 'once'>): {
+export interface ConnectionWatch {
   readonly isLost: () => boolean;
   /** Rejects with a `reset` ChannelFailure once the connection has closed. */
   readonly lost: Promise<never>;
   onLost(listener: () => void): void;
-} {
+  /** Listeners still waiting for the close. */
+  listenerCount(): number;
+}
+
+export function watchConnection(connection: Pick<NodeJS.EventEmitter, 'once'>): ConnectionWatch {
   let isLost = false;
   const listeners: (() => void)[] = [];
   let reject: (error: ChannelFailure) => void = () => {};
@@ -252,11 +256,17 @@ export function watchConnection(connection: Pick<NodeJS.EventEmitter, 'once'>): 
       if (isLost) listener();
       else listeners.push(listener);
     },
+    listenerCount: () => listeners.length,
   };
 }
 
-function createSession(client: SftpClient, timeoutMs: number, destroy: () => void): SftpSession {
-  const connection = watchConnection(client.client);
+/** A session over a connected client; `connection` watches its close. Exported for tests. */
+export function createSftpSession(
+  client: SftpClient,
+  timeoutMs: number,
+  destroy: () => void,
+  connection: ConnectionWatch = watchConnection(client.client),
+): SftpSession {
   const op = async <T>(work: () => Promise<T>): Promise<T> => {
     try {
       if (connection.isLost()) throw new ChannelFailure('reset');
