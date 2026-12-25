@@ -20,7 +20,7 @@ import {
 import { SpurError, type TenantSettings, tenantSettingsSchema } from '@spur/domain';
 import type { Clock, CompiledConfig } from '@spur/ports';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
-import { assembleConfig, type ConfigRows } from './assemble.ts';
+import { assembleConfig, type ConfigRows, hookMappingCodes } from './assemble.ts';
 
 /**
  * Reads one tenant's configuration inside `withTenant` (REQ-DB-001) and compiles it into a
@@ -29,7 +29,8 @@ import { assembleConfig, type ConfigRows } from './assemble.ts';
  *
  * Read: active partners with identifiers and group memberships, partner groups, envelope
  * profiles, published grammars (tenant and shared), active translation rules with the
- * published versions of their mappings, code lists with entries, active channels (`secret_ref`
+ * published versions of their mappings, the mappings hook references name by code with their
+ * published versions (SPEC-Q-385), code lists with entries, active channels (`secret_ref`
  * only, REQ-DB-006) and active routes with their legs. Not read: users, memberships, API keys,
  * audit events, config bundles, drafts and inactive rows.
  */
@@ -74,27 +75,6 @@ export async function compileTenantConfig(
       .select()
       .from(translationRule)
       .where(and(eq(translationRule.tenantId, t), eq(translationRule.active, true)));
-    const mappingIds = [...new Set(rules.map((r) => r.mappingId))];
-    const mappings =
-      mappingIds.length === 0
-        ? []
-        : await tx
-            .select()
-            .from(mapping)
-            .where(and(eq(mapping.tenantId, t), inArray(mapping.id, mappingIds)));
-    const publishedVersions =
-      mappingIds.length === 0
-        ? []
-        : await tx
-            .select()
-            .from(mappingVersion)
-            .where(
-              and(
-                eq(mappingVersion.tenantId, t),
-                eq(mappingVersion.status, 'published'),
-                inArray(mappingVersion.mappingId, mappingIds),
-              ),
-            );
     const codeLists = await tx.select().from(codeList).where(eq(codeList.tenantId, t));
     const codeListEntries = await tx
       .select()
@@ -123,6 +103,38 @@ export async function compileTenantConfig(
             .select()
             .from(routeOutbound)
             .where(and(eq(routeOutbound.tenantId, t), inArray(routeOutbound.routeId, routeIds)));
+    // SPEC-Q-385: the rules' mappings and the mappings hook references name, by code.
+    const ruleMappingIds = [...new Set(rules.map((r) => r.mappingId))];
+    const hookCodes = hookMappingCodes({ channels, routes, envelopeProfiles });
+    const mappings =
+      ruleMappingIds.length === 0 && hookCodes.length === 0
+        ? []
+        : await tx
+            .select()
+            .from(mapping)
+            .where(
+              and(
+                eq(mapping.tenantId, t),
+                or(
+                  ruleMappingIds.length === 0 ? undefined : inArray(mapping.id, ruleMappingIds),
+                  hookCodes.length === 0 ? undefined : inArray(mapping.code, hookCodes),
+                ),
+              ),
+            );
+    const mappingIds = mappings.map((m) => m.id);
+    const publishedVersions =
+      mappingIds.length === 0
+        ? []
+        : await tx
+            .select()
+            .from(mappingVersion)
+            .where(
+              and(
+                eq(mappingVersion.tenantId, t),
+                eq(mappingVersion.status, 'published'),
+                inArray(mappingVersion.mappingId, mappingIds),
+              ),
+            );
     return {
       partners,
       identifiers,

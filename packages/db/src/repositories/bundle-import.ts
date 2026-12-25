@@ -848,10 +848,29 @@ async function resolveAckLegs(
     }
     await setLeg(p.partnerId, p.attributes, legId);
   }
+  const deactivated = new Set(
+    ordered
+      .filter((x) => x.type === 'partners' && x.action === 'delete')
+      .map((x) => ids.partners.get(x.code)),
+  );
   for (const p of repoint) {
     const legId = legOf(p.routeId, p.seq);
+    if (legId === undefined && deactivated.has(p.id)) {
+      // SPEC-Q-430: a partner the import deactivates (listed and audited as a delete) has its
+      // lost leg cleared rather than left dangling.
+      await updateValidated(
+        tx,
+        partner,
+        { attributes: withAckLegId(p.attributes, undefined) },
+        eq(partner.id, p.id),
+      );
+      continue;
+    }
     if (legId === undefined) {
-      // SPEC-Q-380: refused rather than cleared, since the preview cannot list this partner.
+      // WP-522c, Q-380: the canonical diff lists every partner outside the bundle whose leg the
+      // import drops as an update without the leg, so it is written above and never re-pointed.
+      // Reaching this means the changes did not come from that diff: refused, never cleared
+      // unlisted.
       const routeCode = routes.find((r) => r.id === p.routeId)?.code ?? p.routeId;
       throw new SpurError(
         'CONFIG_INVALID',

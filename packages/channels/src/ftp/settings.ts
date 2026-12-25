@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { inboundSettingsSchema } from '../common-settings.ts';
+import { commonOutboundShape, inboundSettingsSchema } from '../common-settings.ts';
 import type { SecretField } from '../types.ts';
 
 // Settings of the `ftp` and `ftps` channel types (section 11, WP-404). Passive mode is always
@@ -57,6 +57,7 @@ const tlsShape = {
 
 const inboundShape = { ...baseShape, inboundPath: remotePath };
 const outboundShape = {
+  ...commonOutboundShape,
   ...baseShape,
   outboundPath: remotePath,
   /** Upload to a temporary name, then RNFR/RNTO to the final name (REQ-CH-001). */

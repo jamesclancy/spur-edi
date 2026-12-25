@@ -1524,6 +1524,9 @@ importers:
       '@spur/adapters-local':
         specifier: workspace:*
         version: link:../../packages/adapters-local
+      '@spur/api':
+        specifier: workspace:*
+        version: link:../../apps/api
       '@spur/channels':
         specifier: workspace:*
         version: link:../../packages/channels
@@ -1557,16 +1560,25 @@ importers:
       '@spur/worker':
         specifier: workspace:*
         version: link:../../apps/worker
+      basic-ftp:
+        specifier: 'catalog:'
+        version: 6.2.6
       decimal.js:
         specifier: 'catalog:'
         version: 10.6.0
+      imapflow:
+        specifier: 'catalog:'
+        version: 2.15.1
+      nodemailer:
+        specifier: 'catalog:'
+        version: 10.6.10
+      ssh2-sftp-client:
+        specifier: 'catalog:'
+        version: 13.0.1
       zod:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@spur/api':
-        specifier: workspace:*
-        version: link:../../apps/api
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
@@ -1576,6 +1588,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.1.2(vitest@5.1.2)
+      testcontainers:
+        specifier: 'catalog:'
+        version: 12.2.3(bare-buffer@3.7.4)
       typescript:
         specifier: 'catalog:'
         version: 5.9.3

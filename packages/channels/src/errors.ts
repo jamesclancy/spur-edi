@@ -15,6 +15,7 @@ export const CHANNEL_FAILURE_KINDS = [
   'timeout',
   'reset',
   'rejected',
+  'destination',
 ] as const;
 export type ChannelFailureKind = (typeof CHANNEL_FAILURE_KINDS)[number];
 
@@ -39,6 +40,8 @@ const KIND_CODE: Record<ChannelFailureKind, ErrorCode> = {
   timeout: 'CHANNEL_UNREACHABLE',
   reset: 'CHANNEL_UNREACHABLE',
   rejected: 'CHANNEL_REJECTED',
+  // REQ-SEC-012: a refused destination looks like any other unreachable host (CR-038 open point 4).
+  destination: 'CHANNEL_UNREACHABLE',
 };
 
 // Fixed messages: never the library's text, which can carry hostnames with credentials or
@@ -53,6 +56,7 @@ const KIND_MESSAGE: Record<ChannelFailureKind, string> = {
   timeout: 'The remote did not answer in time',
   reset: 'The remote closed the connection',
   rejected: 'The remote refused the file',
+  destination: 'The remote host is not an allowed destination',
 };
 
 /** Node and OpenSSL error codes by failure class. */
