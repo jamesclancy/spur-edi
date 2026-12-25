@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "set": "B",
+  "tags": ["critical"],
+  "description": "Synthetic: an ORDERS D96A dropped as a mail attachment into the pop3 twin is polled on its schedule and delivered as JSON attached to a mail on the smtp twin.",
+  "bundle": "bundle.zip",
+  "secrets": {
+    "demo-in": { "username": "set-by-the-test", "password": "set-by-the-test" },
+    "demo-out": { "username": "holdout", "password": "any-password-mailpit-accepts" }
+  },
+  "inbound": [{ "channel": "demo-in", "file": "inbound/orders.edi" }],
+  "expect": {
+    "outbound": [
+      { "channel": "demo-out", "name": "*", "file": "expected/order.json", "compare": "semantic" }
+    ],
+    "artifacts": [
+      { "match": { "kind": "file", "direction": "in", "filename": "orders.edi" }, "status": "ok" }
+    ]
+  },
+  "timeBudgetSeconds": 90
+}

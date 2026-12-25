@@ -13,6 +13,9 @@ import {
   stackOpener,
 } from './stack.ts';
 import { createLocalTarget } from './target.ts';
+import { defaultTwinDrivers, mailTwinDrivers } from './twins/index.ts';
+import { DEFAULT_GREENMAIL_IMAPS, parseHostPort } from './twins/mailbox.ts';
+import { DEFAULT_MAILPIT_API_URL } from './twins/smtp.ts';
 
 // WP-314k: the runner hosts each scenario's API and worker itself, so it needs the compose stack
 // (`pnpm stack:up`) and migrations, not a running `pnpm dev`. SPUR_HOLDOUT_API_URL is ignored.
@@ -30,6 +33,22 @@ const envSchema = z.object({
         '(a loopback address, localhost or a compose service name), never AWS',
     })
     .default(DEFAULT_SQS_ENDPOINT),
+});
+
+/** Where the runner reaches the mail twins (WP-314e); never echoed back in a usage error. */
+const mailEnvSchema = z.object({
+  // SPEC-Q-495 point 1: https, or http only to a local endpoint.
+  SPUR_HOLDOUT_MAILPIT_API_URL: z
+    .url()
+    .refine((v) => v.startsWith('https://') || (v.startsWith('http://') && isLocalEndpoint(v)), {
+      error: 'an https URL, or an http URL on a loopback address, localhost or a compose service',
+    })
+    .default(DEFAULT_MAILPIT_API_URL),
+  // The IMAPS endpoint of the GreenMail behind `pop3` channels (their settings name only POP3S).
+  SPUR_HOLDOUT_GREENMAIL_IMAPS: z
+    .string()
+    .refine((v) => parseHostPort(v) !== undefined, { error: 'host:port' })
+    .default(DEFAULT_GREENMAIL_IMAPS),
 });
 
 /**
@@ -143,8 +162,10 @@ export async function localTargetFromEnv(
     );
   }
   const parsed = envSchema.safeParse(env);
-  if (!parsed.success) {
-    const fields = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+  const mail = mailEnvSchema.safeParse(env);
+  if (!parsed.success || !mail.success) {
+    const issues = [...(parsed.error?.issues ?? []), ...(mail.error?.issues ?? [])];
+    const fields = issues.map((i) => `${i.path.join('.')}: ${i.message}`);
     throw new UsageError(`Invalid environment for --target local: ${fields.join('; ')}`);
   }
   const db = createDbClient({
@@ -154,6 +175,13 @@ export async function localTargetFromEnv(
   const target = createLocalTarget({
     db: db.db,
     openStack: stackOpener(env, localStackParts(parsed.data.SPUR_SQS_ENDPOINT)),
+    twins: {
+      ...defaultTwinDrivers,
+      ...mailTwinDrivers({
+        smtp: { apiUrl: mail.data.SPUR_HOLDOUT_MAILPIT_API_URL },
+        mailbox: { greenmailImaps: mail.data.SPUR_HOLDOUT_GREENMAIL_IMAPS },
+      }),
+    },
   });
   return {
     open: (setup) => target.open(setup),
