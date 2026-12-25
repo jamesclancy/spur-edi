@@ -18,7 +18,7 @@ const DOWN = 'postgres://spur_app:dev-only@127.0.0.1:1/spur';
 describe('AC8 REQ-API-006 trusted documents', () => {
   it('REQ-API-006 the fixture manifest is in the codegen persistedDocuments format', () => {
     const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<string, string>;
-    for (const [hash, text] of Object.entries(manifest)) expect(hash).toBe(hashOf(text));
+    for (const [id, text] of Object.entries(manifest)) expect(id).toBe(`sha256:${hashOf(text)}`);
     expect(loadPersistedDocuments([MANIFEST]).get(hashOf(ME))).toBe(ME);
   });
 
@@ -112,6 +112,36 @@ describe('AC8 REQ-API-006 REQ-CON-003 persisted-document configuration', () => {
     const bad = () => parsePersistedManifest({ 'not-a-hash': 'query Secret { me { id } }' }, 'x');
     expect(bad).toThrow(expect.objectContaining({ code: 'CONFIG_INVALID' }));
     expect(bad).not.toThrow(/Secret/);
+  });
+
+  it('REQ-API-006 Q-581 a manifest keyed by `sha256:<hex>`, as the web codegen writes it, loads', () => {
+    const merged = parsePersistedManifest({ [`sha256:${hashOf(ME)}`]: ME }, 'web.json');
+    expect([...merged.values()]).toEqual([ME]);
+    const bad = () => parsePersistedManifest({ [`sha1:${hashOf(ME)}`]: ME }, 'web.json');
+    expect(bad).toThrow(expect.objectContaining({ code: 'CONFIG_INVALID' }));
+    const short = () => parsePersistedManifest({ 'sha256:abc': ME }, 'web.json');
+    expect(short).toThrow(expect.objectContaining({ code: 'CONFIG_INVALID' }));
+  });
+
+  it('REQ-API-006 Q-581 production runs a document by `sha256:<hex>` and by bare hex alike', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'spur-q581-'));
+    try {
+      const path = join(dir, 'web.json');
+      writeFileSync(path, JSON.stringify({ [`sha256:${hashOf(ME)}`]: ME }));
+      const { yoga } = testServer({ production: true, manifests: [path] });
+      for (const documentId of [`sha256:${hashOf(ME)}`, hashOf(ME)]) {
+        const { status, body } = await gql(yoga, { documentId }, await acme());
+        expect(body.errors).toBeUndefined();
+        expect(status).toBe(200);
+        expect(body.data.me.user.id).toBeTruthy();
+      }
+      const fixture = await gql(yoga, { documentId: `sha256:${hashOf(AC7)}` }, await acme());
+      expect(fixture.body.errors).toBeUndefined();
+      const other = await gql(yoga, { documentId: `md5:${hashOf(ME)}` }, await acme());
+      expect(other.body.errors[0].message).toBe('Unknown persisted document');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('REQ-API-006 manifests of the web and CLI builds are merged', () => {
