@@ -1,6 +1,6 @@
 import type { Readable } from 'node:stream';
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
-import { SPUR_ID_NAMESPACE, SpurError } from '@spur/domain';
+import { deepFreeze, SPUR_ID_NAMESPACE, SpurError } from '@spur/domain';
 import type {
   BlobStore,
   CompiledConfig,
@@ -32,17 +32,6 @@ export function snapshotArtifactId(tenantId: string, version: number): string {
 /** The bytes of a snapshot object. */
 export function encodeSnapshot(config: CompiledConfig): Uint8Array {
   return new Uint8Array(zstdCompressSync(Buffer.from(canonicalJson(config), 'utf8')));
-}
-
-/**
- * Freezes `value` and every object and array reached from it, in place, and returns it. A
- * snapshot is plain JSON data (no cycles), so a recursive walk is enough. Already frozen
- * subtrees are skipped.
- */
-export function deepFreeze<T>(value: T): T {
-  if (typeof value !== 'object' || value === null || Object.isFrozen(value)) return value;
-  for (const child of Object.values(value)) deepFreeze(child);
-  return Object.freeze(value);
 }
 
 /** Decompresses and validates a snapshot object. */

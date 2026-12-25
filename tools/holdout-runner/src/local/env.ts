@@ -1,4 +1,4 @@
-import { constants } from 'node:fs';
+import { constants, existsSync } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createAwsS3ClientFactory, parseLocalStackEnv } from '@spur/adapters-aws';
@@ -6,16 +6,19 @@ import { createDbClient } from '@spur/db';
 import type { LogSink } from '@spur/engine';
 import { z } from 'zod';
 import type { TargetName } from '../cli.ts';
+import { webManifest } from '../console/server.ts';
 import { UsageError } from '../manifest.ts';
 import type { Target } from '../target.ts';
 import { s3ArchiveStore } from './archives.ts';
 import { type ChildWorker, spawnWorker, type WorkerLogLine } from './child.ts';
 import {
+  type ApiControl,
   type ApiInstance,
   DEFAULT_SQS_ENDPOINT,
   type StackParts,
   sqsQueues,
   stackOpener,
+  type WorkerControl,
 } from './stack.ts';
 import { type ArchiveStore, createLocalTarget } from './target.ts';
 import { httpTwinDrivers } from './twins/http.ts';
@@ -186,15 +189,22 @@ const stderrWorkerLog = (line: WorkerLogLine): void => {
 /**
  * Starts an API instance in this process on a free loopback port, from `apps/api` as `pnpm dev`
  * builds it (REQ-ARC-005): the `local` adapter set on `env`, whose bootstrap creates the queues.
+ * With `control` (WP-314o) the set runs on the scenario's clock, and its queue is wrapped so that
+ * delayed sends are held on that clock, as `startLocalApi` would build it with a `clock`.
  */
-export async function inProcessApi(env: Record<string, string | undefined>): Promise<ApiInstance> {
+export async function inProcessApi(
+  env: Record<string, string | undefined>,
+  control?: ApiControl,
+): Promise<ApiInstance> {
   // Loaded on first use: the CLI's usage errors need none of the API's modules.
   const [
-    { startLocalApi },
+    { buildApi },
+    { createLocalApiAdapters },
     { startLocalServer },
     { tenantArtifactsWithEvents, tenantRuns, tenantChannelHealth },
   ] = await Promise.all([
     import('@spur/api/src/wiring.ts'),
+    import('@spur/api/src/local-adapters.ts'),
     import('@spur/api/src/node-adapter.ts'),
     import('./worker.ts'),
   ]);
@@ -204,8 +214,25 @@ export async function inProcessApi(env: Record<string, string | undefined>): Pro
     error: (message: string, data?: Record<string, unknown>) =>
       stderrLog.error(message, data ?? {}),
   };
-  const api = await startLocalApi({ ...env, PORT: '0', HOST: '127.0.0.1' }, quiet);
+  const source: Record<string, string | undefined> = { ...env, PORT: '0', HOST: '127.0.0.1' };
+  const local = await createLocalApiAdapters(
+    source.SPUR_RUNTIME === 'memory' ? 'memory' : 'local',
+    source,
+    quiet,
+    control === undefined ? {} : { clock: control.clock },
+  );
+  const adapters =
+    control === undefined
+      ? local.adapters
+      : { ...local.adapters, queue: control.queue(local.adapters.queue) };
+  let api: ReturnType<typeof buildApi>;
   let server: Awaited<ReturnType<typeof startLocalServer>>;
+  try {
+    api = buildApi(source, quiet, adapters);
+  } catch (error) {
+    await local.close();
+    throw error;
+  }
   try {
     server = await startLocalServer({
       graphql: api.yoga,
@@ -215,6 +242,7 @@ export async function inProcessApi(env: Record<string, string | undefined>): Pro
     });
   } catch (error) {
     await api.close();
+    await local.close();
     throw error;
   }
   const address = server.address();
@@ -233,6 +261,7 @@ export async function inProcessApi(env: Record<string, string | undefined>): Pro
         server.closeAllConnections();
       });
       await api.close();
+      await local.close();
     },
   };
 }
@@ -242,14 +271,43 @@ export function localStackParts(
   sqsEndpoint: string,
   onWorkerLog: (line: WorkerLogLine) => void = stderrWorkerLog,
 ): StackParts & {
-  startWorker(env: Record<string, string | undefined>, t: string): Promise<ChildWorker>;
+  startWorker(
+    env: Record<string, string | undefined>,
+    t: string,
+    control: WorkerControl,
+  ): Promise<ChildWorker>;
 } {
   const queues = sqsQueues(sqsEndpoint);
   return {
     startApi: inProcessApi,
-    startWorker: (env, tenantId) => spawnWorker(env, tenantId, { onLog: onWorkerLog }),
+    startWorker: (env, tenantId, control) =>
+      spawnWorker(env, tenantId, {
+        onLog: onWorkerLog,
+        clockOffsetMs: control.clockOffsetMs,
+        onHold: control.hold,
+      }),
     deleteQueues: (names) => queues.delete(names),
     warn: (event, fields) => stderrLog.warn(event, fields),
+  };
+}
+
+/**
+ * The environment of each scenario's API and worker: the resolved stub folder and the stack's S3
+ * variables (WP-314c), and, since the built console sends persisted document ids only, the web
+ * build's manifest for the API unless the environment names manifests itself (WP-314m).
+ */
+export function scenarioStackEnv(
+  env: Record<string, string | undefined>,
+  stubRoot: string,
+  manifest: string = webManifest(),
+  exists: (path: string) => boolean = existsSync,
+): Record<string, string | undefined> {
+  return {
+    ...env,
+    SPUR_AS2_STUB_DIR: stubRoot,
+    ...(env.SPUR_PERSISTED_DOCUMENTS || !exists(manifest)
+      ? {}
+      : { SPUR_PERSISTED_DOCUMENTS: manifest }),
   };
 }
 
@@ -281,8 +339,7 @@ export async function localTargetFromEnv(
     connectionString: parsed.data.SPUR_DATABASE_URL,
     applicationName: 'spur-holdout',
   });
-  // Each scenario's worker gets the resolved stub folder and the stack's S3 variables (WP-314c).
-  const workerEnv = { ...env, SPUR_AS2_STUB_DIR: stubRoot };
+  const workerEnv = scenarioStackEnv(env, stubRoot);
   const target = createLocalTarget({
     db: db.db,
     openStack: stackOpener(workerEnv, localStackParts(parsed.data.SPUR_SQS_ENDPOINT)),

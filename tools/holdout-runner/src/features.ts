@@ -35,12 +35,12 @@ export const FEATURES = {
   /** WP-314l */
   'step action': true,
   /** WP-314m */
-  'step console': false,
+  'step console': true,
   /** WP-314n */
   'step fault': true,
   /** WP-314o */
-  'step clock': false,
-  'step housekeeping': false,
+  'step clock': true,
+  'step housekeeping': true,
 } satisfies Record<string, boolean>;
 export type Feature = keyof typeof FEATURES;
 

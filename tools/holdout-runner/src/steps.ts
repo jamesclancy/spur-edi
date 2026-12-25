@@ -1,7 +1,8 @@
 // The step engine of format 2 (CR-037 sections 3 and 7): runs `steps` in order, each after its
 // `delaySeconds`, inside the time budget from the start of the first step. This build runs
-// `drop` (with the `http` options of section 8), `wait`, `capture`, `action` (actions.ts) and
-// `fault` (WP-314n); the feature gate keeps scenarios with other kinds from starting.
+// `drop` (with the `http` options of section 8), `wait`, `capture`, `action` (actions.ts),
+// `console` (console/), `fault` (WP-314n), and `clock` and `housekeeping` (section 12, WP-314o);
+// the feature gate keeps scenarios with other kinds from starting.
 // Symptoms name the step number, its kind, channels and match fields, never a file's content or
 // a captured value (section 17 reporting rule).
 import { basename } from 'node:path';
@@ -17,6 +18,7 @@ import {
 import { parseEdi, sniffEdi } from './compare/edi.ts';
 import type { GrammarBook } from './compare/grammars.ts';
 import { parseIgnore, picks } from './compare/ignore.ts';
+import type { ConsoleScenario } from './console/index.ts';
 import { CAPTURE_IN_TEXT, CAPTURE_TOKEN, type Step } from './format2.ts';
 import type { Match } from './manifest.ts';
 import { needsEvents, observationSymptoms } from './observations.ts';
@@ -42,7 +44,10 @@ export interface StepEnv {
   captures: Map<string, string>;
   /** The grammars `expect.outbound` entries name (CR-037 section 14). */
   grammars?: GrammarBook;
-  /** The target's kind: `fault` steps are local only (CR-037 decision point 5). */
+  /** The scenario's console, for `console` steps (WP-314m); absent when the run has none. */
+  console?: ConsoleScenario;
+  /** The target's kind: `fault`, `clock` and `housekeeping` steps are local only (CR-037
+   * decision point 5). */
   target?: 'local' | 'aws' | undefined;
 }
 
@@ -320,6 +325,30 @@ async function fault(env: StepEnv, step: StepOf<'fault'>): Promise<string | unde
 }
 
 /**
+ * Moves the scenario's clock, or runs its housekeeping pass now, on its own stack (CR-037
+ * section 12, WP-314o). Local target only (decision point 5).
+ */
+async function clockStep(
+  env: StepEnv,
+  step: StepOf<'clock'> | StepOf<'housekeeping'>,
+): Promise<string | undefined> {
+  if (env.target === 'aws') return 'not available on target aws';
+  const session = env.session;
+  try {
+    if (step.do === 'clock') {
+      if (session.advanceClock === undefined) return 'clock steps are not available on this target';
+      await session.advanceClock(step.advanceSeconds);
+    } else {
+      if (session.housekeeping === undefined) return 'housekeeping is not available on this target';
+      await session.housekeeping();
+    }
+  } catch (error) {
+    return safe(error);
+  }
+  return undefined;
+}
+
+/**
  * Runs the steps in order. The first failure ends the run of steps and is returned; later steps
  * do not run (CR-037 section 3).
  */
@@ -348,9 +377,17 @@ export async function runSteps(
     else if (step.do === 'capture') outcome = await capture(env, step, answers);
     else if (step.do === 'action')
       outcome = await actionStep({ ...env, resolve: resolver(env.captures) }, step);
+    else if (step.do === 'console')
+      outcome =
+        env.console === undefined
+          ? 'the console is not available on this target'
+          : await env.console.journey(step, { ...env, resolve: resolver(env.captures) });
     else if (step.do === 'fault') outcome = await fault(env, step);
-    // The feature gate stops scenarios with other step kinds before they start.
-    else outcome = `step ${step.do} is not supported by this runner yet`;
+    else if (step.do === 'clock' || step.do === 'housekeeping')
+      outcome = await clockStep(env, step);
+    // Every kind is handled above, so `step` is `never` here; the feature gate stops scenarios
+    // with other step kinds before they start, and this line guards a kind added later.
+    else outcome = `step ${(step as { do: string }).do} is not supported by this runner yet`;
     if (typeof outcome === 'string') return fail(outcome);
     if (outcome !== undefined) return { step: n, symptom: outcome.exact };
   }

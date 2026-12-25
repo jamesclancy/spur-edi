@@ -135,6 +135,8 @@ export interface Session {
    * go (CR-037 section 4); local target only.
    */
   readonly apiBase?: string;
+  /** The tenant's slug: console screens live under `/t/<slug>` (WP-314m); local target only. */
+  readonly tenantSlug?: string;
   /** Drops an inbound file into the twin of an inbound channel. */
   drop(channel: string, name: string, bytes: Uint8Array): Promise<void>;
   /**
@@ -173,6 +175,16 @@ export interface Session {
    * without faults. Every fault ends when the session closes.
    */
   fault?(step: FaultStep): Promise<void>;
+  /**
+   * Moves the clock of this scenario's API and worker forward by `seconds` and sends the delayed
+   * queue sends it reaches (CR-037 section 12, WP-314o). Absent on a target without clock control.
+   */
+  advanceClock?(seconds: number): Promise<void>;
+  /**
+   * Runs the 15-minute housekeeping pass now on this scenario's worker and waits for it (CR-037
+   * section 12, WP-314o). Absent on a target without it.
+   */
+  housekeeping?(): Promise<void>;
   close(): Promise<void>;
 }
 

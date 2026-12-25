@@ -268,11 +268,12 @@ async function join(input: CommitInput, mergeKey: string, merges: MergeWrite[]):
   const [first] = merges as [MergeWrite];
   const policy = first.leg.mergePolicy;
   const { maxDocuments, maxBytes } = mergeBatchCap(policy);
-  // The envelope step fails such a document first. Should one get here, no batch could ever hold
-  // it, and the loop below would open and close empty batches without end.
+  // The envelope step fails such a document first with FILE_TOO_LARGE, so one that gets here is a
+  // bug (WP-325). No batch could ever hold it, and the loop below would open and close empty
+  // batches without end, so it fails before any batch is written.
   const tooLarge = merges.find((merge) => merge.size > maxBytes);
   if (tooLarge !== undefined) {
-    throw new SpurError('FILE_TOO_LARGE', 'A document is larger than the merge batch cap', {
+    throw new SpurError('INTERNAL', 'A document is larger than the merge batch cap', {
       details: { documentId: tooLarge.documentId, size: tooLarge.size, maxBytes },
     });
   }
@@ -306,8 +307,10 @@ async function join(input: CommitInput, mergeKey: string, merges: MergeWrite[]):
       generation += 1;
       continue;
     }
-    // The open batch may be a later generation than the one proposed.
-    generation = generationOf(mergeKey, slot, batch.batchId, generation) ?? generation;
+    // The open batch may be a later generation than the one proposed, or a batch of an earlier
+    // slot whose window job has not run yet (`openMergeBatch` returns any open batch of the key).
+    const found = generationOf(mergeKey, slot, batch.batchId, generation);
+    if (found !== undefined) generation = found;
     const file = await ensureFile(input, mergeKey, batch, first);
 
     // The documents that fit the counts read (CR-040 section 1), in input order.
@@ -324,9 +327,10 @@ async function join(input: CommitInput, mergeKey: string, merges: MergeWrite[]):
     const left = remaining.slice(fits);
     const refused = taken.length === 0 ? [] : await addMembers(input, mergeKey, batch, file, taken);
     if (refused.length === 0 && (left.length > 0 || count >= maxDocuments)) {
-      // Full: close it and flush it now. The documents left join the next generation.
+      // Full: close it and flush it now. The documents left join the next generation, or the
+      // first one of this slot when the closed batch was of an earlier slot (WP-325).
       await closeFull(input, mergeKey, batch, file);
-      generation += 1;
+      if (found !== undefined) generation += 1;
     }
     stalled = taken.length > 0 && refused.length === taken.length ? stalled + 1 : 0;
     remaining = [...refused, ...left].sort(

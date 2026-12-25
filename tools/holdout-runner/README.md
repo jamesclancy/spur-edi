@@ -33,6 +33,18 @@ Ctrl-C: scenarios still starting are waited for and torn down, and no new scenar
 A scenario with `exclusive: true` (format 2) runs with no other scenario of the run at the same
 time.
 
+## Clock and housekeeping steps (WP-314o)
+
+Each scenario's API and worker run on a clock of their own: the system time plus the scenario's
+advance (`src/clock.ts`). A `clock` step adds its `advanceSeconds` (more than 0, at most 30 days)
+and never moves time back. The worker child gets the new offset over IPC, and starts with it after
+a restart. A queue send with `delaySeconds` is held in the runner's process until the scenario
+clock reaches its due time, then sent without delay. Real time passing sends it as the queue delay
+would, and a `clock` step sends every held send it passes, no sooner than 5 seconds after the hold.
+Held sends survive a worker kill. A `housekeeping` step runs the worker's 15-minute pass now and
+waits for it. The worker's sweeps see only the scenario's tenant (Q-605). On `--target aws`
+both steps fail with `step <n> (<do>): not available on target aws`.
+
 Environment: `SPUR_RUNTIME=local`, `SPUR_DATABASE_URL` (as `spur_app`), and the adapter variables
 of the local stack (`SPUR_S3_*`, `SPUR_SQS_ENDPOINT`, `SPUR_DYNAMODB_*`, `SPUR_OPENSEARCH_URL`,
 `SPUR_SECRETS_FILE`), whose defaults match `docker/compose.yaml`, and `SPUR_AS2_STUB_DIR`, the AS2
@@ -89,14 +101,47 @@ that path through `/_captures`, oldest first, bodies unchanged, and names each o
 3. its position among the path's captures: `1`, `2`, ...
 
 This is the format 2 rule of CR-037 section 6; format 1 uses it too (Q-336 point 3). A scenario
-starts only when its path holds no captures, and the runner deletes the captures under the path
-when the scenario ends. That delete takes every path the channel's path is a prefix of, so the
-`http-out` URLs of scenarios that may run at the same time should not be prefixes of one another
-(`/capture/a` and `/capture/ab`); reads are always exact.
+starts only when its path holds no captures, and the runner deletes the captures on the path
+when the scenario ends. Reads and that delete take the exact path only (`DELETE /_captures?path=`),
+so a scenario on `/capture/a` never touches the captures of one on `/capture/ab`.
 
 An `expect.outbound` entry may give `http` (format 2): `method` (`POST` or `PUT`) and `headers`
 (header name to glob, names compared case-insensitively) are checked against the captured request.
 A file that fails them is named with the method or the header name, never a header value.
+
+## Console journeys (`console` steps)
+
+A `console` step (CR-037 section 10, WP-314m) walks the web console in headless Chromium
+(Playwright, from the workspace's browser install; `PLAYWRIGHT_CHROMIUM_EXECUTABLE` picks another
+binary). It needs:
+
+- the web app built: `pnpm turbo run build --filter=@spur/holdout-runner^...` builds `apps/web`
+  with the rest, since `@spur/web` is a dependency of the runner;
+- the compose stack's `mock-oauth2-server`, at `SPUR_OIDC_ISSUER` (default
+  `http://localhost:8080/spur-local`), which the scenario's API also verifies tokens with;
+- the development seed's users (`pnpm --filter @spur/db seed`): each scenario tenant makes the
+  seeded `developer@`, `operator@` and `viewer@spur.local` members with their role (WP-314l), and
+  `as` picks whom the journey signs in as (default `admin@spur.local`).
+
+For a scenario with `console` steps the runner starts a console server of its own at the first
+journey: `next start` of the built app on a free loopback port, with `SPUR_API_URL` set to the
+scenario's API instance, `OIDC_ISSUER` from `SPUR_OIDC_ISSUER`, and a fresh `SESSION_SECRET`. It
+stops with the scenario. The scenario's API instance loads the web build's persisted-document
+manifest (`SPUR_PERSISTED_DOCUMENTS`, the build's `src/gql/persisted-documents.json` unless the
+environment names manifests), since the built console sends document ids only. One browser serves
+the run; each journey gets a fresh context, in the step's `theme` (the `prefers-color-scheme` the
+console honours), and signs in through the stack's OIDC flow.
+
+Elements are found by role and accessible name, or by label, only. Each item waits up to 10 s.
+`input: keyboard` reaches a `click` target with `Tab` and `Shift+Tab` only and activates it with
+`Enter` (`Space` for checkboxes, radios and switches). `audit` runs axe with the WCAG 2.0, 2.1 and
+2.2 A and AA tags; a `serious` or `critical` violation fails the item, named by rule id and node
+count. `goto item` finds partners, channels, routes, mappings and code lists by code, grammars by
+`<editype>/<messageType>/<version>` and translation rules by their bundle key (Q-580). Symptoms
+name the step, the item number and kind, and the role and name or label looked for; never page
+text, field values, URLs or accessibility node details.
+
+A console server adds about one `next start` process per running scenario with console steps.
 
 ## Faults (`fault` steps, local target only)
 

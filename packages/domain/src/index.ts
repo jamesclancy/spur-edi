@@ -1,6 +1,7 @@
 export * from './config/index.ts';
 export * from './errors.ts';
 export * from './filename.ts';
+export * from './freeze.ts';
 export * from './ids.ts';
 export * from './job.ts';
 export * from './limits.ts';

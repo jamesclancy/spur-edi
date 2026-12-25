@@ -5,6 +5,7 @@ import { API_KEY_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER } from '@spur/channe
 import { findSecretKeys, tenantSettingsSchema } from '@spur/domain';
 import { z } from 'zod';
 import { tokensIn } from './bindings.ts';
+import { MAX_ADVANCE_SECONDS } from './clock.ts';
 import {
   ACK_STATES,
   artifactEntry,
@@ -372,7 +373,8 @@ const faultStep = z
 const clockStep = z.strictObject({
   ...stepBase,
   do: z.literal('clock'),
-  advanceSeconds: z.number().positive(),
+  // WP-314o: forward only, at most 30 days per step.
+  advanceSeconds: z.number().positive().max(MAX_ADVANCE_SECONDS),
 });
 const housekeepingStep = z.strictObject({ ...stepBase, do: z.literal('housekeeping') });
 

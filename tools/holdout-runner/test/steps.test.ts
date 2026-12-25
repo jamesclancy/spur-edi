@@ -470,26 +470,8 @@ describe('step engine (CR-037 sections 3 and 7, WP-314f)', () => {
   });
 
   it('WP-314f AC6 a step kind or feature this build lacks fails at setup and never passes', async () => {
-    const steps: Record<string, unknown>[] = [
-      { do: 'console', journey: [{ audit: {} }] },
-      // WP-314n implements fault steps (faults.test.ts).
-      { do: 'clock', advanceSeconds: 60 },
-      { do: 'housekeeping' },
-    ];
-    for (const step of steps) {
-      const time = fakeTime();
-      const target = timedTarget(time.now);
-      const result = await runScenario(
-        target,
-        await scenario({ steps: [dropA, step] }),
-        time.options,
-      );
-      expect(result).toMatchObject({
-        passed: false,
-        symptoms: [`setup failed: step ${step.do} is not supported by this runner yet`],
-      });
-      expect(target.opened()).toBe(0);
-    }
+    // Every step kind is implemented now: `console` by WP-314m (console.test.ts), `fault` by
+    // WP-314n (faults.test.ts), `clock` and `housekeeping` by WP-314o (clock.test.ts).
     // WP-314g, WP-314h and WP-314i implement tenant.settings, expect.runs and drop http.
     const time = fakeTime();
     const gated = await runScenario(

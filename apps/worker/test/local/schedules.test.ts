@@ -1,16 +1,17 @@
 // WP-309c: the local worker registers the snapshots' poll schedules with node-cron at start.
-import type { CronScheduleStore } from '@spur/adapters-local';
+import { type CronScheduleStore, TestClock } from '@spur/adapters-local';
 import { DEMO_IDS } from '@spur/db';
 import { scheduleIdOf } from '@spur/engine';
 import type { AdapterSet, CompiledConfig, Run } from '@spur/ports';
-import { describe, expect, it, vi } from 'vitest';
-import { demoConfig } from '../../src/local/index.ts';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { buildLocalRuntime, demoConfig } from '../../src/local/index.ts';
 import { recordingLog } from '../support.ts';
 import {
   type DemoSetup,
   demoSetup,
   dropSample,
   memoryRuntime,
+  silentLog,
   startDemoWorker,
   TENANT,
   waitFor,
@@ -139,5 +140,61 @@ describe('startLocalWorker schedules (WP-309c)', () => {
         .list()
         .map((e) => e.id),
     ).toEqual([scheduleIdOf(TENANT, CHANNEL)]);
+  });
+});
+
+describe('startLocalWorker stop on a shared runtime (WP-310d)', () => {
+  it('REQ-CH-002 WP-310d AC1 stopping a worker on a shared runtime removes its schedules', async () => {
+    const setup = await pollOnlySetup();
+    const clock = new TestClock('2026-06-01T10:00:00.000Z');
+    const runtime = await buildLocalRuntime('memory', setup.env, { logger: silentLog, clock });
+    onTestFinished(() => runtime.close());
+    const { adapters } = runtime;
+    const ticks: string[] = [];
+    const send = adapters.queue.send.bind(adapters.queue);
+    vi.spyOn(adapters.queue, 'send').mockImplementation(async (queue, jobs) => {
+      for (const job of jobs) {
+        if (queue === 'ingest' && job.artifactId === CHANNEL) ticks.push(job.tenantId);
+      }
+      return send(queue, jobs);
+    });
+    const polled = (tenantId: string) => async (a: AdapterSet) => {
+      const config = polledConfig(setup, a, '* * * * * *');
+      await a.configSnapshots.publish(tenantId, { ...config, tenantId });
+    };
+    const first = await startDemoWorker(setup, {
+      runtime,
+      housekeeping: false,
+      publishSnapshots: polled(TENANT),
+    });
+    const second = await startDemoWorker(
+      { ...setup, env: { ...setup.env, SPUR_WORKER_TENANTS: OTHER } },
+      { runtime, housekeeping: false, publishSnapshots: polled(OTHER) },
+    );
+    expect(
+      cronStore(adapters)
+        .list()
+        .map((e) => e.id)
+        .sort(),
+    ).toEqual([scheduleIdOf(TENANT, CHANNEL), scheduleIdOf(OTHER, CHANNEL)].sort());
+
+    // Both tenants' channels are polled on the fake clock.
+    clock.advance(1_000);
+    await waitFor(async () => (ticks.includes(TENANT) && ticks.includes(OTHER) ? true : undefined));
+
+    await first.stop();
+    expect(
+      cronStore(adapters)
+        .list()
+        .map((e) => e.id),
+    ).toEqual([scheduleIdOf(OTHER, CHANNEL)]);
+    ticks.length = 0;
+    clock.advance(1_000);
+    await waitFor(async () => (ticks.includes(OTHER) ? true : undefined));
+    clock.advance(1_000);
+    await waitFor(async () => (ticks.filter((t) => t === OTHER).length >= 2 ? true : undefined));
+    expect(ticks).not.toContain(TENANT);
+    await second.stop();
+    expect(cronStore(adapters).list()).toEqual([]);
   });
 });
