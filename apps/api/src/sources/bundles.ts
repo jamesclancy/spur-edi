@@ -1,3 +1,4 @@
+import type { DestinationPolicy } from '@spur/channels';
 import { compileTenantConfig, publishTenantConfig } from '@spur/config-compiler';
 import {
   applyConfigImport,
@@ -11,7 +12,7 @@ import {
   type TransactionRunner,
   withTenant,
 } from '@spur/db';
-import { isSpurError, newId } from '@spur/domain';
+import { isSpurError, newId, SpurError } from '@spur/domain';
 import {
   apiError,
   BUNDLE_CONTENT_TYPE,
@@ -33,6 +34,7 @@ import {
 } from '@spur/graphql';
 import type { BlobStore, Clock, ConfigSnapshots, TrackingStore } from '@spur/ports';
 import { compiledRules, tieErrors } from './config-shared.ts';
+import { channelDestinationIssues } from './destinations.ts';
 
 export interface BundlesDeps {
   db: Database;
@@ -47,6 +49,11 @@ export interface BundlesDeps {
   sourceEnv: string;
   /** The import's writes, compile check and publish; the real ones unless a test swaps them. */
   importer?: ConfigImporter;
+  /**
+   * The API's destination policy (REQ-SEC-012): a bundle channel it refuses is refused as a
+   * channel saved through `upsertChannel` would be (REQ-CH-013). Off when absent.
+   */
+  destinations?: DestinationPolicy;
 }
 
 /** What an import does to the stores besides reading them. */
@@ -103,6 +110,29 @@ class TrialRollback extends Error {}
 
 /** Thrown when the imported configuration would make two active rules tie (Q-262). */
 class ImportTie extends Error {}
+
+/**
+ * The save-time destination check of CR-038 section 3 on the channels of a bundle, as
+ * `upsertChannel` applies it through the settings schemas (REQ-CH-013). The bundle is refused
+ * with CONFIG_INVALID naming the channel code and the field, never the value (REQ-CON-008).
+ * // SPEC-Q-587
+ */
+export function bundleChannelDestinationFault(
+  policy: DestinationPolicy | undefined,
+  changes: readonly ConfigChangeRec[],
+): SpurError | undefined {
+  const problems: string[] = [];
+  for (const change of changes) {
+    if (bundleTypeOf(change.entityType) !== 'channels') continue;
+    const after = change.after as { type?: unknown; settings?: unknown } | null;
+    if (after === null || typeof after !== 'object') continue;
+    for (const issue of channelDestinationIssues(policy, after.type, after.settings)) {
+      problems.push(`channels ${change.code} settings.${issue.path.join('.')}: ${issue.message}`);
+    }
+  }
+  if (problems.length === 0) return undefined;
+  return new SpurError('CONFIG_INVALID', problems.join('; '), { details: { problems } });
+}
 
 /** A bundle fault as the API returns it. */
 const asInvalid = (error: unknown): ImportInvalid | null => {
@@ -312,6 +342,8 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
     now: Date,
     actorId = SYSTEM_ACTOR,
   ) {
+    const refused = bundleChannelDestinationFault(deps.destinations, changes);
+    if (refused !== undefined) throw refused;
     const byKey = new Map<string, ConfigChangeRec>();
     const imports = changes.map((change) => {
       const type = bundleTypeOf(change.entityType);

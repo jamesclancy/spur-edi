@@ -1263,7 +1263,11 @@ describe('WP-522b Q-338 bundles carry the acknowledgement leg by route code and 
     const lines = captureLogger();
     const handlers = createEngineHandlers({
       adapters,
-      channels: apiChannelRegistry({ clock, localdir: false }),
+      channels: apiChannelRegistry({
+        clock,
+        localdir: false,
+        destinations: { enforce: false, allowedNetworks: [] },
+      }),
       log: lines,
       metrics: () => {},
     });

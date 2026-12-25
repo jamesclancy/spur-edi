@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { TargetName } from '../cli.ts';
 import { UsageError } from '../manifest.ts';
 import type { Target } from '../target.ts';
+import { s3ArchiveStore } from './archives.ts';
 import { type ChildWorker, spawnWorker, type WorkerLogLine } from './child.ts';
 import {
   type ApiInstance,
@@ -16,7 +17,7 @@ import {
   sqsQueues,
   stackOpener,
 } from './stack.ts';
-import { createLocalTarget } from './target.ts';
+import { type ArchiveStore, createLocalTarget } from './target.ts';
 import { httpTwinDrivers } from './twins/http.ts';
 import { DEFAULT_HTTP_TWIN_URL } from './twins/http-out.ts';
 import { localTwinDrivers, mailTwinDrivers, type TwinDrivers } from './twins/index.ts';
@@ -78,7 +79,7 @@ async function usableFolder(dir: string): Promise<boolean> {
 export function localTwinsFromEnv(
   env: Record<string, string | undefined>,
   stubRoot: string,
-): { twins: TwinDrivers; close(): void } {
+): { twins: TwinDrivers; archives: ArchiveStore; close(): void } {
   let stack: ReturnType<typeof parseLocalStackEnv>;
   try {
     stack = parseLocalStackEnv(env);
@@ -101,6 +102,20 @@ export function localTwinsFromEnv(
         },
       },
     }),
+    // WP-314h: archive copies are in the stack's own bucket, read with the stack's credentials.
+    archives: s3ArchiveStore(
+      clientFactory,
+      {
+        region: stack.SPUR_AWS_REGION,
+        endpoint: stack.SPUR_S3_ENDPOINT,
+        forcePathStyle: stack.SPUR_S3_FORCE_PATH_STYLE,
+        credentials: {
+          accessKeyId: stack.SPUR_AWS_ACCESS_KEY_ID,
+          secretAccessKey: stack.SPUR_AWS_SECRET_ACCESS_KEY,
+        },
+      },
+      stack.SPUR_S3_BUCKET,
+    ),
     close: () => clientFactory.destroy(),
   };
 }
@@ -174,7 +189,11 @@ const stderrWorkerLog = (line: WorkerLogLine): void => {
  */
 export async function inProcessApi(env: Record<string, string | undefined>): Promise<ApiInstance> {
   // Loaded on first use: the CLI's usage errors need none of the API's modules.
-  const [{ startLocalApi }, { startLocalServer }, { tenantArtifacts }] = await Promise.all([
+  const [
+    { startLocalApi },
+    { startLocalServer },
+    { tenantArtifactsWithEvents, tenantRuns, tenantChannelHealth },
+  ] = await Promise.all([
     import('@spur/api/src/wiring.ts'),
     import('@spur/api/src/node-adapter.ts'),
     import('./worker.ts'),
@@ -203,7 +222,11 @@ export async function inProcessApi(env: Record<string, string | undefined>): Pro
   return {
     base: `http://127.0.0.1:${port}`,
     // WP-314n: read through the API's stores while a `worker` fault has the worker stopped.
-    artifacts: (tenantId) => tenantArtifacts(api.adapters, tenantId),
+    artifacts: (tenantId, read) =>
+      tenantArtifactsWithEvents(api.adapters, tenantId, read?.events === true),
+    // WP-314h: runs and channel health the same way, while the worker is stopped.
+    runs: (tenantId) => tenantRuns(api.adapters, tenantId),
+    channelHealth: (tenantId, ids) => tenantChannelHealth(api.adapters, tenantId, ids),
     async close() {
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
@@ -263,6 +286,7 @@ export async function localTargetFromEnv(
   const target = createLocalTarget({
     db: db.db,
     openStack: stackOpener(workerEnv, localStackParts(parsed.data.SPUR_SQS_ENDPOINT)),
+    archives: twins.archives,
     twins: {
       ...twins.twins,
       ...mailTwinDrivers({
