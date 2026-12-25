@@ -108,8 +108,13 @@ test('REQ-API-009 run route now by keyboard shows the run and its counts once it
   await expect(
     page.getByRole('status').filter({ hasText: /ended OK: 0 pending, 1 ok, 0 error/ }),
   ).toBeVisible({ timeout: 15_000 });
+  // admin.spec.ts's bundle import leaves a MANUAL run without a route in the run-long mock world.
   await expect(
-    page.getByRole('table', { name: 'Runs' }).getByRole('row').filter({ hasText: 'MANUAL' }),
+    page
+      .getByRole('table', { name: 'Runs' })
+      .getByRole('row')
+      .filter({ hasText: 'MANUAL' })
+      .filter({ hasText: 'GLOBEX-ORDERS' }),
   ).toContainText('OK');
 });
 
