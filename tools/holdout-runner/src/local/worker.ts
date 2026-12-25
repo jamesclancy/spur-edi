@@ -1,7 +1,14 @@
 import { publishTenantConfig } from '@spur/config-compiler';
 import type { Database } from '@spur/db';
 import { type LogSink, scheduleIdOf } from '@spur/engine';
-import type { Artifact, Clock, ScheduleStore, SearchIndex, TrackingStore } from '@spur/ports';
+import type {
+  AdapterSet,
+  Artifact,
+  Clock,
+  ScheduleStore,
+  SearchIndex,
+  TrackingStore,
+} from '@spur/ports';
 import { type LocalRuntime, startLocalWorker } from '@spur/worker/local';
 import type { TenantWorker } from './target.ts';
 
@@ -95,7 +102,9 @@ export async function removeTenantSchedules(
  * carry their secret references; the handlers are those of `pnpm dev` (REQ-ARC-005).
  */
 export function localWorkerStarter(options: WorkerStarterOptions) {
-  return async (tenantId: string): Promise<TenantWorker> => {
+  return async (
+    tenantId: string,
+  ): Promise<TenantWorker & { adapters: Pick<AdapterSet, 'tracking' | 'clock'> }> => {
     const worker = await startLocalWorker(
       { ...options.env, SPUR_WORKER_TENANTS: tenantId },
       {
@@ -124,6 +133,8 @@ export function localWorkerStarter(options: WorkerStarterOptions) {
         }
       },
       artifacts: () => tenantArtifacts(worker.runtime.adapters, tenantId),
+      // WP-314n: the stores an `mdn` fault records the stub's MDN with (as2-mdn.ts).
+      adapters: worker.runtime.adapters,
     };
   };
 }

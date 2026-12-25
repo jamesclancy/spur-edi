@@ -83,6 +83,34 @@ when the scenario ends. That delete takes every path the channel's path is a pre
 `http-out` URLs of scenarios that may run at the same time should not be prefixes of one another
 (`/capture/a` and `/capture/ab`); reads are always exact.
 
+## Faults (`fault` steps, local target only)
+
+`fault` steps (CR-037 section 11, WP-314n) reach only the scenario's own stack and twins, and every
+fault ends when the scenario ends, whether it passed or not. On `--target aws` a fault step fails
+with `step <n> (fault): not available on target aws`.
+
+- `fault: worker`, `state: stopped` kills the scenario's worker child process with `SIGKILL`, as a
+  crash would: jobs in flight are neither finished nor released, and their leases expire (section
+  8). Artifact reads go through the scenario's API instance meanwhile. `state: running` starts a
+  new worker child for the tenant on the same queues. Both are idempotent.
+- `down`, `slow` and `cut` go through a TCP fault proxy that the runner starts for each faulted
+  channel on a free loopback port, in front of the twin the bundle names. The scenario binds the
+  channel's `host` and `port` (or the `s3` `endpoint`) to `{twin.host}` and `{twin.port}`; the
+  product then reaches the twin through the proxy, while the runner's own drops and reads still
+  go to the twin, so a fault never stops them. `down` resets new connections and drops open ones;
+  `slow` adds `latencyMs` to every chunk both ways, with an optional `bytesPerSecond` cap; `cut`
+  drops each connection once `afterBytes` bytes have passed it; `clear` lets everything through.
+  Offered for `sftp` and `s3`; on `ftp`, `ftps`, `smtp`, `imap` and `pop3` a channel fault is an
+  invalid scenario with the reason (Q-591), and `localdir` has none.
+- `status` on an `http-out` channel sets a WP-408c behaviour on the channel's path of the HTTP twin
+  (`times` requests, or all until `clear`). Requests the twin answered with anything but `2xx` are
+  attempts, not outbound files: the runner reads only the deliveries.
+- `mdn` on an outbound `as2` channel sets the MDN the AS2 stub reports for the next sends of its
+  connector, in the scenario's worker only (Q-590), kept across a worker restart.
+
+A channel fault that does not fit its channel (not bound through the proxy, `status` off
+`http-out`, `mdn` off an outbound `as2` channel) is refused when the scenario loads (exit 2).
+
 ## Memory and `--concurrency`
 
 The runner does not detect a `--concurrency` the machine cannot hold. Measured on the WP-314k

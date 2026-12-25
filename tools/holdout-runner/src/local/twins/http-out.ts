@@ -22,6 +22,8 @@ const capturesSchema = z.object({
       path: z.string(),
       query: z.string().default(''),
       headers: z.record(z.string(), z.string()).default({}),
+      // WP-408c: the status the request was answered with; `null` when it was dropped.
+      answeredStatus: z.number().nullable().optional(),
     }),
   ),
 });
@@ -60,6 +62,14 @@ export function captureFileName(
 }
 
 /**
+ * True for a capture the twin answered as a delivery: with a `2xx` status, or by a simulator from
+ * before WP-408c. A request a `status` fault answered is an attempt, not an outbound file (WP-314n).
+ */
+const delivered = (c: CaptureSummary): boolean =>
+  c.answeredStatus === undefined ||
+  (c.answeredStatus !== null && c.answeredStatus >= 200 && c.answeredStatus < 300);
+
+/**
  * The `http-out` twin (WP-314d): the requests the partner-simulator HTTP twin captured on the
  * path of the channel's `url` (WP-408b), read back through `/_captures`. The `url` must lie under
  * the twin's capture prefix. Only captures on exactly that path are read, so another scenario's
@@ -71,6 +81,8 @@ export function createHttpOutDriver(options: HttpOutTwinOptions): TwinDriver {
   const basePath = base.pathname.replace(/\/+$/, '');
   const capturePrefix = `${basePath}/capture/`;
   const api = `${base.origin}${basePath}/_captures`;
+  const behaviourOf = (channel: TwinChannel) =>
+    `${api}/behaviour?prefix=${encodeURIComponent(pathOf(channel))}`;
 
   const pathOf = (channel: TwinChannel): string => {
     const { url } = twinSettings(channel, settingsSchema);
@@ -119,7 +131,7 @@ export function createHttpOutDriver(options: HttpOutTwinOptions): TwinDriver {
       throw twinError(channel, 'http-out is not an inbound type');
     },
     async list(channel): Promise<OutboundFile[]> {
-      const found = await captures(channel, pathOf(channel));
+      const found = (await captures(channel, pathOf(channel))).filter(delivered);
       const files: OutboundFile[] = [];
       for (const [i, capture] of found.entries()) {
         const response = await call(
@@ -138,6 +150,20 @@ export function createHttpOutDriver(options: HttpOutTwinOptions): TwinDriver {
       await call(channel, 'clean', `${api}?prefix=${encodeURIComponent(pathOf(channel))}`, {
         method: 'DELETE',
       });
+    },
+    // CR-037 section 11: `status` faults on the channel's path, through the WP-408c behaviours.
+    // Like the clean, a behaviour takes every path the channel's path is a prefix of.
+    statusFault: {
+      async set(channel, status, times) {
+        await call(channel, 'set a status fault', behaviourOf(channel), {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ status, times: times ?? null }),
+        });
+      },
+      async clear(channel) {
+        await call(channel, 'clear a status fault', behaviourOf(channel), { method: 'DELETE' });
+      },
     },
     // CR-037 section 5: `{twin.url}` is the twin's base URL; channels bind `url` below it.
     tokens: () => ({ url: `${base.origin}${basePath}` }),
