@@ -470,8 +470,8 @@ describe('step engine (CR-037 sections 3 and 7, WP-314f)', () => {
   });
 
   it('WP-314f AC6 a step kind or feature this build lacks fails at setup and never passes', async () => {
+    // `console` is implemented by WP-314m (console.test.ts).
     const steps: Record<string, unknown>[] = [
-      { do: 'console', journey: [{ audit: {} }] },
       // WP-314n implements fault steps (faults.test.ts).
       { do: 'clock', advanceSeconds: 60 },
       { do: 'housekeeping' },

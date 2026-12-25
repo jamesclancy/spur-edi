@@ -14,6 +14,8 @@
     "test:int": "vitest run --config vitest.int.config.ts"
   },
   "dependencies": {
+    "@axe-core/playwright": "catalog:",
+    "@playwright/test": "catalog:",
     "@spur/adapters-aws": "workspace:*",
     "@spur/adapters-local": "workspace:*",
     "@spur/api": "workspace:*",
@@ -26,6 +28,7 @@
     "@spur/grammar": "workspace:*",
     "@spur/grammar-packs": "workspace:*",
     "@spur/ports": "workspace:*",
+    "@spur/web": "workspace:*",
     "@spur/worker": "workspace:*",
     "basic-ftp": "catalog:",
     "decimal.js": "catalog:",
