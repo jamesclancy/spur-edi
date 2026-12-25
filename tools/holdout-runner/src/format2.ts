@@ -2,7 +2,9 @@
 // parsed and validated here; which of them this build runs is decided by the feature gate
 // (features.ts). Cross-field issues carry a message that names the rule, never a value.
 import { API_KEY_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER } from '@spur/channels';
+import { findSecretKeys, tenantSettingsSchema } from '@spur/domain';
 import { z } from 'zod';
+import { tokensIn } from './bindings.ts';
 import {
   ACK_STATES,
   artifactEntry,
@@ -401,7 +403,8 @@ export const manifest2Schema = z
     expect: expect2.default({}),
     settleSeconds: z.number().min(0).optional(),
     exclusive: z.boolean().optional(),
-    tenant: z.strictObject({ settings: z.record(z.string(), z.unknown()) }).optional(),
+    // WP-314g, CR-037 decision point 6: only keys the tenant settings schema defines.
+    tenant: z.strictObject({ settings: tenantSettingsSchema }).optional(),
     channels: z
       .record(
         code,
@@ -477,6 +480,33 @@ function checkBindingTokens(node: unknown, path: PropertyKey[], ctx: z.Refinemen
     checkBindingTokens(value, [...path, Array.isArray(node) ? Number(key) : key], ctx);
 }
 
+const PREPARED_FOLDER_RULE =
+  'a prepared folder needs a {scenario} segment and no ., .. or empty segment or backslash';
+
+/**
+ * A prepared folder is the scenario's own (review of #286): a path with a segment that holds
+ * `{scenario}`, so it names no folder of another scenario, the bundle or the host, and with no
+ * `.`, `..` or empty segment or backslash, so it cannot step out of it. A leading `/` and a final
+ * `/` (an `s3` prefix) are allowed.
+ */
+// SPEC-Q-521: CR-037 section 5 gives prepared folders as absolute paths, so they stay allowed.
+export function isScenarioFolder(folder: string, scenario = '{scenario}'): boolean {
+  if (folder.includes('\\') || folder.includes('\0')) return false;
+  const segments = folder.replace(/^\//, '').replace(/\/$/, '').split('/');
+  if (segments.some((s) => s === '' || s === '.' || s === '..')) return false;
+  return segments.some((s) => s.includes(scenario));
+}
+
+/**
+ * The part of a prepared folder up to its first segment that holds `scenario`: the folder the
+ * runner makes first, and removes last (review of #288). Call after `isScenarioFolder`.
+ */
+export function scenarioRoot(folder: string, scenario: string): string {
+  const segments = folder.split('/');
+  const at = segments.findIndex((s) => s.includes(scenario));
+  return segments.slice(0, at + 1).join('/');
+}
+
 function crossFieldRules(m: Omit<Manifest2, never>, ctx: z.RefinementCtx): void {
   if (m.inbound !== undefined && m.steps !== undefined)
     issue(ctx, ['steps'], 'give inbound or steps, not both');
@@ -504,6 +534,23 @@ function crossFieldRules(m: Omit<Manifest2, never>, ctx: z.RefinementCtx): void 
     }
   });
   checkMatchTokens(m.expect, ['expect'], captures, ctx);
-  for (const [channel, binding] of Object.entries(m.channels ?? {}))
-    checkBindingTokens(binding, ['channels', channel], ctx);
+  for (const [channel, binding] of Object.entries(m.channels ?? {})) {
+    const at = ['channels', channel];
+    checkBindingTokens(binding, at, ctx);
+    // REQ-DB-006: secrets stay in `secrets`; a binding never carries one.
+    for (const path of findSecretKeys(binding.settings ?? {}))
+      issue(ctx, [...at, 'settings', ...path], 'secret-named key; secrets go in secrets');
+    (binding.prepare?.folders ?? []).forEach((folder, i) => {
+      if (!isScenarioFolder(folder))
+        issue(ctx, [...at, 'prepare', 'folders', i], PREPARED_FOLDER_RULE);
+      // Review of #288: a `{twin.*}` value comes from the bundle and could hold `..`.
+      if ([...tokensIn(folder)].some((t) => t !== '{scenario}'))
+        issue(ctx, [...at, 'prepare', 'folders', i], 'only {scenario} may be used in prepare');
+    });
+    const folders = new Set(binding.prepare?.folders ?? []);
+    (binding.prepare?.files ?? []).forEach((f, i) => {
+      if (f.folder !== undefined && !folders.has(f.folder))
+        issue(ctx, [...at, 'prepare', 'files', i, 'folder'], 'names no prepared folder');
+    });
+  }
 }
