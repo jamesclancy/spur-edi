@@ -1,5 +1,6 @@
 import {
-  connectTarget,
+  connectEach,
+  connectTargets,
   type DestinationOptions,
   withDestinationHost,
 } from '../destination/index.ts';
@@ -28,15 +29,23 @@ export const DEFAULT_IDLE_CLOSE_MS = 2_000;
 /**
  * `connect` behind the destination policy (REQ-SEC-012, CR-038): every connection (poll,
  * post-action, send, test) resolves the host and checks each address first, then connects to
- * the checked address. Host key pinning is unchanged: it does not depend on the name.
+ * the checked addresses in order, moving on only when one refuses the connection or cannot be
+ * reached, within the connect timeout (WP-414). Host key pinning is unchanged: it does not
+ * depend on the name.
  */
 export function checkedSftpConnect(
   options: Pick<SftpAdapterOptions, 'destinations' | 'resolve' | 'connect'>,
 ): SftpConnect {
   const connect = options.connect ?? connectSftp;
   return async (s, secrets, signal) => {
-    const target = await connectTarget(options, s.host);
-    return connect({ ...s, host: target.host }, secrets, signal);
+    const targets = await connectTargets(options, s.host);
+    return connectEach(
+      targets,
+      s.connectTimeoutMs,
+      (target, connectTimeoutMs) =>
+        connect({ ...s, host: target.host, connectTimeoutMs }, secrets, signal),
+      signal === undefined ? {} : { signal },
+    );
   };
 }
 

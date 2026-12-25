@@ -4,17 +4,27 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export interface TestCertificate {
-  /** PEM certificate for `localhost` and 127.0.0.1, self-signed. */
+  /** PEM certificate, self-signed. */
   cert: string;
   /** PEM private key. Generated per test run, never committed. */
   key: string;
 }
 
-let cached: TestCertificate | undefined;
+const cache = new Map<string, TestCertificate>();
 
 /** A throwaway self-signed certificate made with the openssl command line tool. */
 export function testCertificate(): TestCertificate {
-  if (cached !== undefined) return cached;
+  return certificateFor('localhost', 'DNS:localhost,IP:127.0.0.1');
+}
+
+/**
+ * A throwaway self-signed certificate for the given subject alternative names, such as
+ * `DNS:partner.test` or `IP:127.0.0.1` only (WP-414: certificate checked against the name).
+ */
+export function certificateFor(commonName: string, subjectAltName: string): TestCertificate {
+  const key = `${commonName}|${subjectAltName}`;
+  const hit = cache.get(key);
+  if (hit !== undefined) return hit;
   const dir = mkdtempSync(join(tmpdir(), 'spur-mail-cert-'));
   try {
     execFileSync(
@@ -30,9 +40,9 @@ export function testCertificate(): TestCertificate {
         '-days',
         '2',
         '-subj',
-        '/CN=localhost',
+        `/CN=${commonName}`,
         '-addext',
-        'subjectAltName=DNS:localhost,IP:127.0.0.1',
+        `subjectAltName=${subjectAltName}`,
         '-keyout',
         join(dir, 'key.pem'),
         '-out',
@@ -40,11 +50,12 @@ export function testCertificate(): TestCertificate {
       ],
       { stdio: 'ignore' },
     );
-    cached = {
+    const made = {
       cert: readFileSync(join(dir, 'cert.pem'), 'utf8'),
       key: readFileSync(join(dir, 'key.pem'), 'utf8'),
     };
-    return cached;
+    cache.set(key, made);
+    return made;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

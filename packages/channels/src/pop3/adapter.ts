@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { inboundSettingsSchema } from '../common-settings.ts';
 import {
-  connectTarget,
+  connectEach,
+  connectTargets,
   type DestinationOptions,
   withDestinationHost,
 } from '../destination/index.ts';
@@ -47,20 +48,25 @@ export function createPop3InboundAdapter(
 ): InboundChannelAdapter<Pop3InboundSettings> {
   const connect = options.connect ?? connectPop3;
   // Every connection (poll, delete, test) resolves the host and checks each address first,
-  // then connects to the checked address; TLS verifies the configured name (REQ-SEC-012).
+  // then connects to the checked addresses in order, the next one only when one refuses the
+  // connection or cannot be reached, within the timeout in all (WP-414); TLS verifies the
+  // configured name (REQ-SEC-012).
   const open = async (s: Pop3InboundSettings, secrets: Secrets): Promise<Pop3Session> => {
-    const target = await connectTarget(options, s.host);
-    return connect(
-      {
-        host: target.host,
-        port: mailPort(s, POP3_DEFAULT_PORTS),
-        security: s.security,
-        tls: mailTlsOptions(s, target),
-        timeoutMs: s.timeoutMs,
-        maxReplyBytes: s.maxMessageBytes,
-      },
-      secrets.username ?? '',
-      secrets.password ?? '',
+    const targets = await connectTargets(options, s.host);
+    return connectEach(targets, s.timeoutMs, (target, remainingMs) =>
+      connect(
+        {
+          host: target.host,
+          port: mailPort(s, POP3_DEFAULT_PORTS),
+          security: s.security,
+          tls: mailTlsOptions(s, target),
+          timeoutMs: s.timeoutMs,
+          ...(remainingMs < s.timeoutMs ? { connectTimeoutMs: remainingMs } : {}),
+          maxReplyBytes: s.maxMessageBytes,
+        },
+        secrets.username ?? '',
+        secrets.password ?? '',
+      ),
     );
   };
 
