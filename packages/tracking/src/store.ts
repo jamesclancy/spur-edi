@@ -48,12 +48,14 @@ import {
   controlNumberSchema,
   counterIdentity,
   counterKeySchema,
+  counterRangeCountSchema,
   decodeArtifact,
   decodeChildLink,
   decodeConfigPointer,
   decodeControlNumber,
   decodeCounter,
   decodeCounterAllocation,
+  decodeCounterRange,
   decodeEvent,
   decodeInboundSeen,
   decodeMergeBatch,
@@ -846,6 +848,7 @@ export class ItemTableTrackingStore implements TrackingStore {
       batchId: parsed.batchId,
       status: 'open',
       memberCount: 0,
+      bytes: 0,
       ...(parsed.flushAt === undefined ? {} : { flushAt: parsed.flushAt }),
     };
     return onCondition(
@@ -875,7 +878,10 @@ export class ItemTableTrackingStore implements TrackingStore {
     return item === null ? null : decodeMergeBatch(item);
   }
 
-  /** Member put and count increment in one transaction; a repeated member is a no-op. */
+  /**
+   * Member put, count increment and size added to `bytes` in one transaction (CR-040: the size
+   * rides on the write that counts the member); a repeated member is a no-op.
+   */
   async addMergeMember(tenantId: string, input: MergeMember): Promise<void> {
     const member = parseInput(mergeMemberSchema, input, 'merge member') as MergeMember;
     try {
@@ -886,7 +892,7 @@ export class ItemTableTrackingStore implements TrackingStore {
         },
         {
           update: keys.mergeBatch(tenantId, member.mergeKey, member.batchId),
-          changes: { add: { memberCount: 1 } },
+          changes: { add: { memberCount: 1, bytes: member.size } },
           condition: { attr: 'status', op: '=', value: 'open' },
         },
       ]);
@@ -972,6 +978,60 @@ export class ItemTableTrackingStore implements TrackingStore {
         const winner = await this.#get(allocationKey);
         if (winner === null) throw conflict('Counter allocation changed', { key });
         return decodeCounterAllocation(winner).value;
+      },
+    );
+  }
+
+  /**
+   * CR-040: the three steps of `allocateCounter` with `ADD value :count`. The allocation item
+   * keeps the first value and `count`; a repeat with another `count` is CONFLICT.
+   */
+  async allocateCounterRange(
+    tenantId: string,
+    key: string,
+    owner: { artifactId: string; callIndex: number },
+    count: number,
+  ): Promise<bigint> {
+    parseInput(counterKeySchema, key, 'counter key');
+    const o = parseInput(
+      z.object({ artifactId: idSchema, callIndex: z.number().int().nonnegative() }),
+      owner,
+      'counter owner',
+    );
+    const n = parseInput(counterRangeCountSchema, count, 'counter range count');
+    const allocationKey = keys.counterAllocation(tenantId, o.artifactId, key, o.callIndex);
+    const stored = (item: Item): bigint => {
+      const range = decodeCounterRange(item);
+      if (range.count !== n) {
+        throw conflict('Counter allocation has another count', {
+          key,
+          callIndex: o.callIndex,
+          count: range.count,
+        });
+      }
+      return range.first;
+    };
+    const existing = await this.#get(allocationKey);
+    if (existing !== null) return stored(existing);
+    const counter = await this.#update(keys.counter(tenantId, key), {
+      set: counterIdentity(tenantId, key),
+      add: { value: n },
+    });
+    const first = decodeCounter(counter).value - BigInt(n) + 1n;
+    const allocation: CounterAllocation = { ...o, key, value: first };
+    return onCondition(
+      async () => {
+        await this.#put(
+          encodeCounterAllocation(tenantId, allocation, this.#now(), this.#retention, n),
+          this.#absent(),
+        );
+        return first;
+      },
+      // A concurrent call with the same owner won; its range stands.
+      async () => {
+        const winner = await this.#get(allocationKey);
+        if (winner === null) throw conflict('Counter allocation changed', { key });
+        return stored(winner);
       },
     );
   }

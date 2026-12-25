@@ -730,6 +730,7 @@ export function describeTrackingStore(
         batchId: b1,
         status: 'open',
         memberCount: 0,
+        bytes: 0,
         flushAt: iso(60),
       });
       expect(await store.openMergeBatch(tenant, mergeKey, { batchId: randomUUID() })).toEqual(
@@ -740,6 +741,7 @@ export function describeTrackingStore(
         batchId: b1,
         artifactId,
         ref: { key: 'chunk.cdx', offset: 0, length: 10 },
+        size: 10,
       }));
       for (const m of members) await store.addMergeMember(tenant, m);
       await store.addMergeMember(tenant, members[0] as (typeof members)[number]);
@@ -773,6 +775,66 @@ export function describeTrackingStore(
       expect(await store.getMergeBatch(tenant, mergeKey, randomUUID())).toBeNull();
     });
 
+    it('CR-040 REQ-TRK-002 addMergeMember adds the member size to the batch bytes once', async () => {
+      const mergeKey = `mk-${randomUUID()}`;
+      const batchId = randomUUID();
+      await store.openMergeBatch(tenant, mergeKey, { batchId });
+      const members = [10, 20, 30].map((size) => ({
+        mergeKey,
+        batchId,
+        artifactId: randomUUID(),
+        ref: { key: 'chunk.cdx', offset: 0, length: 4 },
+        size,
+      }));
+      for (const m of members) await store.addMergeMember(tenant, m);
+      expect(await store.getMergeBatch(tenant, mergeKey, batchId)).toMatchObject({
+        memberCount: 3,
+        bytes: 60,
+      });
+      const first = members[0] as (typeof members)[number];
+      await store.addMergeMember(tenant, first);
+      await store.addMergeMember(tenant, { ...first, size: 999 });
+      expect(await store.getMergeBatch(tenant, mergeKey, batchId)).toMatchObject({
+        memberCount: 3,
+        bytes: 60,
+      });
+      const listed = await allPages((p) => store.listMergeMembers(tenant, mergeKey, batchId, p));
+      expect(listed.map((m) => m.size).sort((a, b) => a - b)).toEqual([10, 20, 30]);
+
+      await store.closeMergeBatch(tenant, mergeKey, batchId, 'flushing');
+      await expectSpurError(
+        store.addMergeMember(tenant, { ...first, artifactId: randomUUID(), size: 40 }),
+        'CONFLICT',
+      );
+      expect(await store.getMergeBatch(tenant, mergeKey, batchId)).toMatchObject({
+        status: 'flushing',
+        memberCount: 3,
+        bytes: 60,
+      });
+    });
+
+    it('CR-040 REQ-CON-003 addMergeMember rejects a size that is not a non-negative integer', async () => {
+      const mergeKey = `mk-${randomUUID()}`;
+      const batchId = randomUUID();
+      await store.openMergeBatch(tenant, mergeKey, { batchId });
+      for (const size of [-1, 1.5, Number.NaN]) {
+        await expectSpurError(
+          store.addMergeMember(tenant, {
+            mergeKey,
+            batchId,
+            artifactId: randomUUID(),
+            ref: { key: 'chunk.cdx' },
+            size,
+          }),
+          'CONFIG_INVALID',
+        );
+      }
+      expect(await store.getMergeBatch(tenant, mergeKey, batchId)).toMatchObject({
+        memberCount: 0,
+        bytes: 0,
+      });
+    });
+
     // ----- Counters (REQ-SCR-007, REQ-CNT-001)
 
     it('REQ-SCR-007 allocateCounter is idempotent per artifact, key and call index', async () => {
@@ -804,6 +866,85 @@ export function describeTrackingStore(
         Array.from({ length: 50 }, (_, i) => BigInt(i + 1)),
       );
       expect(await store.getCounter(tenant, 'asn')).toBe(50n);
+    });
+
+    it('CR-040 REQ-CNT-001 a range of n returns the first value and the next single allocation takes first plus n', async () => {
+      await store.allocateCounter(tenant, 'po', { artifactId: randomUUID(), callIndex: 0 });
+      const artifactId = randomUUID();
+      const first = await store.allocateCounterRange(tenant, 'po', { artifactId, callIndex: 0 }, 5);
+      expect(first).toBe(2n);
+      expect(await store.getCounter(tenant, 'po')).toBe(6n);
+      expect(
+        await store.allocateCounter(tenant, 'po', { artifactId: randomUUID(), callIndex: 0 }),
+      ).toBe(first + 5n);
+      expect(
+        await store.allocateCounterRange(tenant, 'fresh', { artifactId, callIndex: 0 }, 1),
+      ).toBe(1n);
+      expect(await store.getCounter(tenant, 'fresh')).toBe(1n);
+      // A range is one allocation entry whose value is its first value.
+      const listed = await store.listCounterAllocations(tenant, artifactId);
+      expect(listed.sort((a, b) => a.key.localeCompare(b.key))).toEqual([
+        { artifactId, key: 'fresh', callIndex: 0, value: 1n },
+        { artifactId, key: 'po', callIndex: 0, value: 2n },
+      ]);
+    });
+
+    it('CR-040 REQ-CNT-001 a repeated range with the same owner returns its first value and takes nothing', async () => {
+      const owner = { artifactId: randomUUID(), callIndex: 3 };
+      const first = await store.allocateCounterRange(tenant, 'inv', owner, 10);
+      expect(first).toBe(1n);
+      expect(await store.allocateCounterRange(tenant, 'inv', owner, 10)).toBe(first);
+      expect(await store.getCounter(tenant, 'inv')).toBe(10n);
+      await expectSpurError(store.allocateCounterRange(tenant, 'inv', owner, 11), 'CONFLICT');
+      await expectSpurError(store.allocateCounterRange(tenant, 'inv', owner, 1), 'CONFLICT');
+      expect(await store.getCounter(tenant, 'inv')).toBe(10n);
+      // Another call index of the same artifact is another owner.
+      expect(await store.allocateCounterRange(tenant, 'inv', { ...owner, callIndex: 4 }, 2)).toBe(
+        11n,
+      );
+    });
+
+    it('CR-040 REQ-CNT-001 concurrent ranges never overlap and their union is contiguous', async () => {
+      await store.resetCounter(tenant, 'gs', 41n);
+      // Random sizes from 1 to 50: the property holds for any sizes.
+      const sizes = Array.from({ length: 20 }, () => 1 + Math.floor(Math.random() * 50));
+      const firsts = await Promise.all(
+        sizes.map((count, i) =>
+          store.allocateCounterRange(
+            tenant,
+            'gs',
+            { artifactId: randomUUID(), callIndex: i % 3 },
+            count,
+          ),
+        ),
+      );
+      const ranges = firsts
+        .map((first, i) => ({ first, count: BigInt(sizes[i] as number) }))
+        .sort((a, b) => (a.first < b.first ? -1 : 1));
+      let next = 42n;
+      for (const r of ranges) {
+        expect(r.first).toBe(next);
+        next += r.count;
+      }
+      const total = sizes.reduce((sum, n) => sum + n, 0);
+      expect(await store.getCounter(tenant, 'gs')).toBe(41n + BigInt(total));
+    });
+
+    it('CR-040 REQ-CON-003 a count that is not an integer from 1 to 100,000 is CONFIG_INVALID and takes nothing', async () => {
+      await store.allocateCounter(tenant, 'unh', { artifactId: randomUUID(), callIndex: 0 });
+      const artifactId = randomUUID();
+      for (const [i, count] of [0, 1.5, 100_001, -3, Number.NaN].entries()) {
+        await expectSpurError(
+          store.allocateCounterRange(tenant, 'unh', { artifactId, callIndex: i }, count),
+          'CONFIG_INVALID',
+        );
+      }
+      expect(await store.getCounter(tenant, 'unh')).toBe(1n);
+      expect(await store.listCounterAllocations(tenant, artifactId)).toEqual([]);
+      expect(
+        await store.allocateCounterRange(tenant, 'unh', { artifactId, callIndex: 9 }, 100_000),
+      ).toBe(2n);
+      expect(await store.getCounter(tenant, 'unh')).toBe(100_001n);
     });
 
     it('REQ-CNT-002 resetCounter, getCounter and listCounters by prefix', async () => {

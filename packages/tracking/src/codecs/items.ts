@@ -144,6 +144,8 @@ const mergeBatchItemSchema = z.object({
   status: z.enum(['open', 'flushing', 'flushed']),
   flushAt: isoSchema.optional(),
   memberCount: intSchema,
+  // CR-040: an item written before `bytes` existed decodes as 0.
+  bytes: intSchema.default(0),
 });
 
 export const mergeBatchInitSchema = z.object({
@@ -166,6 +168,7 @@ export function encodeMergeBatch(
     status: batch.status,
     flushAt: batch.flushAt,
     memberCount: batch.memberCount,
+    bytes: batch.bytes,
     ttl: ttlAfterDays(now, retention.mergeDays),
   });
 }
@@ -174,12 +177,17 @@ export function decodeMergeBatch(item: Item): MergeBatch {
   return decodeWith(mergeBatchItemSchema, item, 'mergeBatch') as MergeBatch;
 }
 
+/** Input of `addMergeMember`: `size` is the serialized document's bytes (CR-040). */
 export const mergeMemberSchema = z.object({
   mergeKey: textSchema,
   batchId: textSchema,
   artifactId: idSchema,
   ref: blobRefSchema,
+  size: z.number().int().nonnegative(),
 });
+
+// CR-040: an item written before `size` existed decodes as 0.
+const mergeMemberItemSchema = mergeMemberSchema.extend({ size: intSchema.default(0) });
 
 export function encodeMergeMember(
   tenantId: string,
@@ -195,12 +203,13 @@ export function encodeMergeMember(
     batchId: member.batchId,
     artifactId: member.artifactId,
     ref: jsonAttribute(member.ref, 'ref'),
+    size: member.size,
     ttl: ttlAfterDays(now, retention.mergeDays),
   });
 }
 
 export function decodeMergeMember(item: Item): MergeMember {
-  return decodeWith(mergeMemberSchema, item, 'mergeMember') as MergeMember;
+  return decodeWith(mergeMemberItemSchema, item, 'mergeMember') as MergeMember;
 }
 
 // ----- Counter `T#<t>#CTR#<key>` / `META` (never expires) and allocation `CTR#<key>#<callIndex>`
@@ -229,14 +238,23 @@ const allocationItemSchema = z.object({
   value: bigintSchema,
 });
 
-/** Allocation item; it expires with its artifact (metadata retention). */
+/** Most values one `allocateCounterRange` call takes (CR-040 open point 5). */
+export const MAX_COUNTER_RANGE = 100_000;
+
+export const counterRangeCountSchema = z.number().int().min(1).max(MAX_COUNTER_RANGE);
+
+/**
+ * Allocation item; it expires with its artifact (metadata retention). A range (CR-040) stores
+ * its first value as `value` and its `count`; a single allocation has no `count`.
+ */
 export function encodeCounterAllocation(
   tenantId: string,
   allocation: CounterAllocation,
   now: string,
   retention: Retention,
+  count?: number,
 ): Item {
-  return {
+  return compact({
     ...keys.counterAllocation(
       tenantId,
       allocation.artifactId,
@@ -249,12 +267,24 @@ export function encodeCounterAllocation(
     key: allocation.key,
     callIndex: allocation.callIndex,
     value: allocation.value,
+    count,
     ttl: ttlAfterDays(now, retention.metadataDays),
-  };
+  });
 }
 
+/** A range lists as one allocation whose `value` is its first value. */
 export function decodeCounterAllocation(item: Item): CounterAllocation {
   return decodeWith(allocationItemSchema, item, 'counterAllocation');
+}
+
+/** The allocation and how many values it took: 1 for a single allocation. */
+export function decodeCounterRange(item: Item): { first: bigint; count: number } {
+  const { value, count } = decodeWith(
+    allocationItemSchema.extend({ count: intSchema.default(1) }),
+    item,
+    'counterAllocation',
+  );
+  return { first: value, count };
 }
 
 // ----- Inbound seen `T#<t>#SEEN#<channelId>#<sha256>` / `<filename>`, duplicate window

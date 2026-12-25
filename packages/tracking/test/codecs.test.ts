@@ -10,6 +10,7 @@ import {
   decodeControlNumber,
   decodeCounter,
   decodeCounterAllocation,
+  decodeCounterRange,
   decodeEvent,
   decodeInboundSeen,
   decodeMergeBatch,
@@ -235,11 +236,17 @@ describe('REQ-TRK-001 item codecs round-trip and set ttl', () => {
       ok: 3,
       error: 1,
     });
-    const batch = { mergeKey: 'm', batchId: 'b', status: 'open' as const, memberCount: 0 };
+    const batch = {
+      mergeKey: 'm',
+      batchId: 'b',
+      status: 'open' as const,
+      memberCount: 0,
+      bytes: 0,
+    };
     const batchItem = encodeMergeBatch(T, batch, NOW, r);
     expect(batchItem.ttl).toBe(ttlAfterDays(NOW, 30));
     expect(decodeMergeBatch(batchItem)).toEqual(batch);
-    const member = { mergeKey: 'm', batchId: 'b', artifactId: A, ref: { key: 'k' } };
+    const member = { mergeKey: 'm', batchId: 'b', artifactId: A, ref: { key: 'k' }, size: 0 };
     expect(decodeMergeMember(encodeMergeMember(T, member, NOW, r))).toEqual(member);
     const counterItem = encodeCounter(T, 'c', 2n ** 60n);
     expect(counterItem.ttl).toBeUndefined();
@@ -293,6 +300,48 @@ describe('REQ-TRK-001 item codecs round-trip and set ttl', () => {
     ).toThrow(expect.objectContaining({ code: 'CONFIG_INVALID' }));
     const pointer = { version: 4, blobKey: 'k' };
     expect(decodeConfigPointer(encodeConfigPointer(T, pointer))).toEqual(pointer);
+  });
+
+  it('CR-040 REQ-TRK-002 merge batches carry bytes and members carry size', () => {
+    const r = DEFAULT_RETENTION;
+    const batch = {
+      mergeKey: 'm',
+      batchId: 'b',
+      status: 'open' as const,
+      memberCount: 3,
+      bytes: 60,
+    };
+    const batchItem = encodeMergeBatch(T, batch, NOW, r);
+    expect(batchItem.bytes).toBe(60);
+    expect(decodeMergeBatch(batchItem)).toEqual(batch);
+    expect(decodeMergeBatch({ ...batchItem, bytes: 60n })).toEqual(batch);
+    const member = { mergeKey: 'm', batchId: 'b', artifactId: A, ref: { key: 'k' }, size: 42 };
+    const memberItem = encodeMergeMember(T, member, NOW, r);
+    expect(memberItem.size).toBe(42);
+    expect(decodeMergeMember(memberItem)).toEqual(member);
+  });
+
+  it('CR-040 an item written before bytes and size existed decodes them as 0', () => {
+    const r = DEFAULT_RETENTION;
+    const batch = { mergeKey: 'm', batchId: 'b', status: 'flushing' as const, memberCount: 2 };
+    const { bytes: _bytes, ...oldBatch } = encodeMergeBatch(T, { ...batch, bytes: 9 }, NOW, r);
+    expect(decodeMergeBatch(oldBatch)).toEqual({ ...batch, bytes: 0 });
+    const member = { mergeKey: 'm', batchId: 'b', artifactId: A, ref: { key: 'k' } };
+    const { size: _size, ...oldMember } = encodeMergeMember(T, { ...member, size: 9 }, NOW, r);
+    expect(decodeMergeMember(oldMember)).toEqual({ ...member, size: 0 });
+  });
+
+  it('CR-040 REQ-CNT-001 a range allocation stores its first value and count and lists as one entry', () => {
+    const r = DEFAULT_RETENTION;
+    const allocation = { artifactId: A, key: 'c', callIndex: 0, value: 7n };
+    const rangeItem = encodeCounterAllocation(T, allocation, NOW, r, 25);
+    expect(rangeItem).toMatchObject({ value: 7n, count: 25 });
+    expect(decodeCounterAllocation(rangeItem)).toEqual(allocation);
+    expect(decodeCounterRange(rangeItem)).toEqual({ first: 7n, count: 25 });
+    // A single allocation has no count and takes one value.
+    const single = encodeCounterAllocation(T, allocation, NOW, r);
+    expect(single.count).toBeUndefined();
+    expect(decodeCounterRange(single)).toEqual({ first: 7n, count: 1 });
   });
 
   it('REQ-CON-003 inputs are validated at the boundary with readable messages', () => {

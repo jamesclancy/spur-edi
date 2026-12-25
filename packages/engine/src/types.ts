@@ -107,6 +107,8 @@ export interface MergeWrite {
   documentId: string;
   /** The document's serialized form: an `output` record of a chunk object. */
   ref: ArtifactBlobRef;
+  /** The serialized document's size in bytes, stored on its merge member (CR-040). SPEC-Q-450 */
+  size: number;
   leg: {
     id: string;
     channelId: string;
