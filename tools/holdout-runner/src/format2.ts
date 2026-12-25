@@ -492,6 +492,14 @@ function checkBindingTokens(node: unknown, path: PropertyKey[], ctx: z.Refinemen
     checkBindingTokens(value, [...path, Array.isArray(node) ? Number(key) : key], ctx);
 }
 
+/** True when the only `{...}` token in `value` is `{scenario}`, and no brace stands alone. */
+function onlyScenarioToken(value: string): boolean {
+  if (!(value.match(/\{[^{}]*\}/g) ?? []).every((t) => t === '{scenario}')) return false;
+  return !/[{}]/.test(value.replace(/\{[^{}]*\}/g, ''));
+}
+
+const REMOTE_FOLDER_RULE =
+  'a remote folder needs a {scenario} segment and no ., .. or empty segment or backslash';
 const PREPARED_FOLDER_RULE =
   'a prepared folder needs a {scenario} segment and no ., .. or empty segment or backslash';
 
@@ -546,6 +554,23 @@ function crossFieldRules(m: Omit<Manifest2, never>, ctx: z.RefinementCtx): void 
     }
   });
   checkMatchTokens(m.expect, ['expect'], captures, ctx);
+  // WP-314h: a remote folder is the scenario's own (a bound or prepared folder): `{scenario}` is
+  // its only token, and it follows the prepared folder rule.
+  const folders: [unknown, PropertyKey[]][] = [
+    [m.expect.remote, ['expect', 'remote']],
+    ...(m.steps ?? []).map((s, i): [unknown, PropertyKey[]] => [
+      s.do === 'wait' ? s.until.remote : undefined,
+      ['steps', i, 'until', 'remote'],
+    ]),
+  ];
+  for (const [entries, at] of folders) {
+    (Array.isArray(entries) ? (entries as { folder?: string }[]) : []).forEach((r, j) => {
+      if (r.folder === undefined) return;
+      if (!onlyScenarioToken(r.folder)) issue(ctx, [...at, j, 'folder'], 'unknown token');
+      // Review of #296: the scenario's own folder only, by the prepared folder rule (SPEC-Q-521).
+      else if (!isScenarioFolder(r.folder)) issue(ctx, [...at, j, 'folder'], REMOTE_FOLDER_RULE);
+    });
+  }
   for (const [channel, binding] of Object.entries(m.channels ?? {})) {
     const at = ['channels', channel];
     checkBindingTokens(binding, at, ctx);

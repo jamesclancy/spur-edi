@@ -485,19 +485,14 @@ describe('step engine (CR-037 sections 3 and 7, WP-314f)', () => {
       });
       expect(target.opened()).toBe(0);
     }
+    // WP-314g, WP-314h and WP-314i implement tenant.settings, expect.runs and drop http.
     const time = fakeTime();
     const gated = await runScenario(
       timedTarget(time.now),
-      await scenario({
-        steps: [dropA],
-        expect: { runs: [{ match: {} }] },
-      }),
+      await scenario({ steps: [dropA], expect: { runs: [{ match: {}, count: 0 }] } }),
       time.options,
     );
-    // WP-314g implements tenant.settings; expect.runs waits for WP-314h.
-    expect(gated.symptoms).toEqual([
-      'setup failed: expect.runs is not supported by this runner yet',
-    ]);
+    expect(gated.symptoms.filter((s) => s.includes('not supported'))).toEqual([]);
   });
 });
 

@@ -10,6 +10,7 @@ import {
   createLocalAs2Inbox,
   createPop3InboundAdapter,
   createSmtpOutboundAdapter,
+  destinationPolicyFor,
   LocalAs2Transport,
   type ReceiveSink,
   registerAs2Channel,
@@ -67,8 +68,10 @@ export function buildLocalChannelRegistry(
   const logger = options.logger ?? silent;
   const clock = adapters?.clock ?? new SystemClock();
   const registry = createChannelRegistry(createChannelSettingsRegistry());
-  // WP-531: the destination policy from configuration; off under local and memory.
-  const destinations = { enforce: false, allowedNetworks: [] };
+  // REQ-SEC-012, CR-038 "Compatibility": this registry exists under `local` and `memory` only, so
+  // the policy is off and the loopback twins work. The `aws` worker registry (WP-604) is built
+  // elsewhere and must pass the API's policy: destinationPolicyFor('aws', allowed networks).
+  const destinations = destinationPolicyFor(runtime, []);
   registerLocaldirChannel(registry);
   registerSftpChannel(registry, { destinations });
   registerFtpChannels(registry, { destinations });

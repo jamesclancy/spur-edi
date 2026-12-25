@@ -33,7 +33,9 @@ const send = (message: Record<string, unknown>) =>
   });
 
 const message = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('artifacts'), id: z.number() }),
+  z.object({ op: z.literal('artifacts'), id: z.number(), events: z.boolean().optional() }),
+  z.object({ op: z.literal('runs'), id: z.number() }),
+  z.object({ op: z.literal('health'), id: z.number(), channelIds: z.array(z.string()) }),
   z.object({ op: z.literal('stop') }),
   z.object({ op: z.literal('mdn'), id: z.number(), modes: mdnModesSchema }),
   z.object({ op: z.literal('clock'), id: z.number(), offsetMs: z.number() }),
@@ -143,13 +145,22 @@ process.on('message', (raw: unknown) => {
     );
     return;
   }
-  worker.artifacts().then(
-    (artifacts) => send({ op: 'artifacts', id: m.id, artifacts }),
-    (error: unknown) => {
-      log.warn('holdout.artifacts_failed', { tenantId, error: reasonOf(error) });
-      return send({ op: 'error', id: m.id, reason: reasonOf(error) });
-    },
-  );
+  const failed = (error: unknown) => {
+    log.warn('holdout.read_failed', { tenantId, op: m.op, error: reasonOf(error) });
+    return send({ op: 'error', id: m.id, reason: reasonOf(error) });
+  };
+  if (m.op === 'artifacts') {
+    worker
+      .artifacts(m.events === true ? { events: true } : undefined)
+      .then((artifacts) => send({ op: 'artifacts', id: m.id, artifacts }), failed);
+    return;
+  }
+  // WP-314h: runs and channel health through the worker's adapters.
+  const read =
+    m.op === 'runs'
+      ? (worker.runs?.() ?? Promise.reject(new Error('no runs')))
+      : (worker.channelHealth?.(m.channelIds) ?? Promise.reject(new Error('no health')));
+  read.then((value) => send({ op: 'result', id: m.id, value }), failed);
 });
 // The runner went away (killed, or its IPC closed): stop rather than run on alone.
 process.on('disconnect', () => {

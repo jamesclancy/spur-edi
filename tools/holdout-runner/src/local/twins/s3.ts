@@ -120,6 +120,11 @@ export function createS3Driver(options: S3TwinOptions): TwinDriver {
         await client.delete(l.bucket, object.key).catch(() => {});
       }
     },
+    async listFolder(channel, _secrets, folder) {
+      const l = locationOf(channel);
+      const at = folder === undefined ? l : { ...l, prefix: normalizePrefix(folder) };
+      return (await visibleKeys(clientOf(at), at)).map(baseName).sort();
+    },
     // A folder is a key prefix: it exists once a key is under it, so nothing is created.
     // SPEC-Q-520 point 2: removing it deletes every object directly under the prefix (`list`
     // returns those only).

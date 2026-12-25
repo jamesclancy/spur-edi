@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -30,7 +30,8 @@ import type {} from '../../../packages/channels/test/ftp-global-setup.ts';
 import type {} from '../../../packages/db/test/global-setup.ts';
 import { migratedDatabase, type TestDatabase } from '../../../packages/db/test/helpers.ts';
 import { main } from '../src/cli.ts';
-import { createLocalTarget } from '../src/local/target.ts';
+import { folderArchiveStore } from '../src/local/archives.ts';
+import { createLocalTarget, createScenarioTenant } from '../src/local/target.ts';
 import { defaultTwinDrivers, mailTwinDrivers } from '../src/local/twins/index.ts';
 import { createMailboxDriver } from '../src/local/twins/mailbox.ts';
 import { createSmtpDriver } from '../src/local/twins/smtp.ts';
@@ -318,6 +319,102 @@ describe('WP-314 holdout runner on the local stack', () => {
   });
 });
 
+// WP-314h AC1 to AC3, AC5 and AC6 on the demo route's localdir channels: events, archive copies,
+// remote files after each post-action, runs and acknowledgement state `none`, as set B of
+// test/fixtures/synthetic-observations. Archive copies are read from the memory runtime's blob
+// folder, where its FolderBlobStore writes them.
+const FIXTURES_OBSERVE = new URL('./fixtures/synthetic-observations/', import.meta.url);
+
+/** Sets acme's demo inbound channel back on its localdir folder with `settings`. */
+async function demoInLocaldir(settings: Record<string, unknown>, archive: boolean): Promise<void> {
+  const inboundFolder = join(demoRoot, 'inbound');
+  const data = await asAcme<{ upsertChannel: { errors: unknown[] } }>(
+    `mutation HoldoutLocal($input: ChannelInput!) {
+      upsertChannel(input: $input) { channel { id } errors { code field } }
+    }`,
+    {
+      input: {
+        id: DEMO_IDS.channels.in,
+        code: 'demo-in',
+        name: 'demo-in',
+        direction: 'IN',
+        type: 'localdir',
+        settings: { folder: inboundFolder, ...settings },
+        archive,
+      },
+    },
+  );
+  expect(data.upsertChannel.errors).toEqual([]);
+}
+
+describe('WP-314h observations on the localdir twins', () => {
+  it('REQ-CH-002 REQ-CH-012 REQ-ACK-004 REQ-ACK-005 AC1 AC2 AC3 AC5 AC6 events, archives, remote files after delete, move and leave, runs and ackState none', async () => {
+    const root = await tempRoot();
+    await cp(new URL('sets/B/', FIXTURES_OBSERVE), join(root, 'sets', 'B'), { recursive: true });
+    const scenarios: [string, Record<string, unknown>][] = [
+      ['observe-delete', { postAction: 'delete' }],
+      // The binding moves files into a prepared `{scenario}` folder (WP-314g), removed at the end.
+      ['observe-move', { postAction: 'delete' }],
+      ['observe-leave', { postAction: 'leave' }],
+      ['observe-archive-twice', { postAction: 'delete' }],
+    ];
+    try {
+      for (const [name, settings] of scenarios) {
+        await demoInLocaldir(settings, true);
+        await writeFile(join(root, 'sets', 'B', name, 'bundle.zip'), await exportDemoBundle());
+      }
+      // The prepared folder is absolute: the demo inbound folder is this run's temp folder.
+      const moveManifest = join(root, 'sets', 'B', 'observe-move', 'scenario.json');
+      const moveText = await readFile(moveManifest, 'utf8');
+      await writeFile(moveManifest, moveText.replaceAll('DEMO_INBOUND', join(demoRoot, 'inbound')));
+      const log = recordingLog();
+      const target = createLocalTarget({
+        apiUrl,
+        db: app.db,
+        startWorker: localWorkerStarter({ env, db: app.db, log, runtime }),
+        archives: folderArchiveStore(join(demoRoot, 'blobs')),
+      });
+      const out: string[] = [];
+      const reportFile = join(await tempRoot(), 'report.json');
+      const code = await main(['run', '--scenarios', root, '--set', 'B', '--report', reportFile], {
+        env: {},
+        out: (t) => out.push(t),
+        err: (t) => out.push(t),
+        target: async () => target,
+      });
+      const report = JSON.parse(await readFile(reportFile, 'utf8'));
+      if (report.sets[0]?.passed !== 3) {
+        console.error(`worker log (${log.lines.length} lines):\n${log.lines.join('\n')}`);
+        console.error(JSON.stringify(report.sets[0]?.failures));
+      }
+      // AC2: one archive copy, so count 2 fails; the other three pass.
+      expect(report.sets[0]).toMatchObject({
+        set: 'B',
+        total: 4,
+        passed: 3,
+        failures: [
+          {
+            scenario: 'observe-archive-twice',
+            symptoms: ['archive entry 1 on channel demo-in: expected 2 matches, got 1 within 8 s'],
+          },
+        ],
+      });
+      expect(code).toBe(1);
+      // AC6: no event data value, archive key or remote path in the output.
+      const printed = out.join('') + JSON.stringify(report);
+      for (const leak of [demoRoot, '/archive/', 'PO-DEMO-1']) {
+        expect(printed).not.toContain(leak);
+      }
+    } finally {
+      await demoInLocaldir({ postAction: 'delete' }, false);
+    }
+    // The runner removed the prepared folder it made.
+    expect((await readdir(join(demoRoot, 'inbound'))).filter((n) => n.startsWith('done-'))).toEqual(
+      [],
+    );
+  });
+});
+
 // WP-314b AC1 and AC2: the demo route's channels moved onto the compose SFTP and FTP twins (the
 // SFTP twin per file on a random port, the FTP twin once per run by the channels package's global
 // setup), each inbound channel polled on its own cron schedule, run as set B of synthetic
@@ -462,6 +559,56 @@ describe('WP-314b holdout runner on the sftp, ftp and ftps twins', () => {
     // AC7: nothing of the twins' hosts, paths or secrets reaches the output.
     const printed = out.join('') + JSON.stringify(report);
     for (const leak of [SFTP_PASSWORD, ftp.password, '/upload', 'orders-ftps/in']) {
+      expect(printed).not.toContain(leak);
+    }
+  });
+
+  it('REQ-CH-005 REQ-CH-011 AC4 an sftp inbound channel with a wrong secret shows CHANNEL_AUTH failures, and the manual run of its route ends error', async () => {
+    const root = await tempRoot();
+    await cp(new URL('./fixtures/synthetic-auth/', import.meta.url), root, { recursive: true });
+    await moveDemoChannels(
+      'sftp',
+      {
+        host: sftp.getHost(),
+        port: sftp.getMappedPort(22),
+        username: SFTP_USER,
+        hostKeys: sftpHostKeys,
+      },
+      { in: '/upload/auth-in', out: '/upload/auth-out' },
+    );
+    // SPEC-Q-545 point 1: a scheduled tick whose login fails writes no run, so the scenario runs the
+    // route (trigger manual) and checks that run; SPEC-Q-546: the runner never logs in with the
+    // wrong secret.
+    const folder = join(root, 'sets', 'B', 'sftp-wrong-secret');
+    await writeFile(join(folder, 'bundle.zip'), await exportDemoBundle());
+    const manifestFile = join(folder, 'scenario.json');
+    const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
+    manifest.secrets['demo-in'].password = `${SFTP_PASSWORD}-wrong`;
+    await writeFile(manifestFile, JSON.stringify(manifest));
+
+    const log = recordingLog();
+    const target = createLocalTarget({
+      apiUrl,
+      db: app.db,
+      startWorker: localWorkerStarter({ env, db: app.db, log, runtime }),
+    });
+    const out: string[] = [];
+    const reportFile = join(await tempRoot(), 'report.json');
+    const code = await main(['run', '--scenarios', root, '--set', 'B', '--report', reportFile], {
+      env: {},
+      out: (t) => out.push(t),
+      err: (t) => out.push(t),
+      target: async () => target,
+    });
+    const report = JSON.parse(await readFile(reportFile, 'utf8'));
+    if (report.sets[0]?.passed !== 1) {
+      console.error(`worker log (${log.lines.length} lines):\n${log.lines.join('\n')}`);
+      console.error(JSON.stringify(report.sets[0]?.failures));
+    }
+    expect(report.sets[0]).toMatchObject({ set: 'B', total: 1, passed: 1, failures: [] });
+    expect(code).toBe(0);
+    const printed = out.join('') + JSON.stringify(report);
+    for (const leak of [SFTP_PASSWORD, '/upload']) {
       expect(printed).not.toContain(leak);
     }
   });

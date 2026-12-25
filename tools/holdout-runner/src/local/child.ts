@@ -1,10 +1,10 @@
 import { type ChildProcess, fork } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import type { StubMdnMode } from '@spur/channels';
-import type { Artifact, Job, QueueName } from '@spur/ports';
+import type { ChannelHealth, StubMdnMode } from '@spur/channels';
+import type { Job, QueueName } from '@spur/ports';
 import { z } from 'zod';
 import type { Hold } from '../clock.ts';
-import type { TenantWorker } from './target.ts';
+import type { TenantWorker, WorkerArtifact, WorkerRun } from './target.ts';
 
 // The runner side of the worker child process (WP-314k deliverable 3): `worker-child.ts` runs
 // `startLocalWorker` for one tenant and answers over IPC. In a process of its own, a fault step
@@ -58,6 +58,8 @@ const fromChild = z.discriminatedUnion('op', [
   z.object({ op: z.literal('ready') }),
   z.object({ op: z.literal('failed'), reason: z.string() }),
   z.object({ op: z.literal('artifacts'), id: z.number(), artifacts: z.array(z.unknown()) }),
+  // WP-314h: the answer to a runs or health read.
+  z.object({ op: z.literal('result'), id: z.number(), value: z.unknown() }),
   z.object({ op: z.literal('error'), id: z.number(), reason: z.string() }),
   z.object({ op: z.literal('mdn-set'), id: z.number() }),
   z.object({ op: z.literal('done'), id: z.number() }),
@@ -73,7 +75,9 @@ const logLine = z.looseObject({ level: z.string(), event: z.string() });
 
 /** Messages the runner sends; `worker-child.ts` reads them. */
 export type ToChild =
-  | { op: 'artifacts'; id: number }
+  | { op: 'artifacts'; id: number; events?: boolean }
+  | { op: 'runs'; id: number }
+  | { op: 'health'; id: number; channelIds: string[] }
   | { op: 'stop' }
   | { op: 'mdn'; id: number; modes: Record<string, StubMdnMode> }
   | { op: 'clock'; id: number; offsetMs: number }
@@ -149,7 +153,8 @@ export async function spawnWorker(
       const entry = pending.get(m.id);
       pending.delete(m.id);
       if (entry === undefined) return;
-      if (m.op === 'artifacts') entry.resolve(m.artifacts as Artifact[]);
+      if (m.op === 'artifacts') entry.resolve(m.artifacts);
+      else if (m.op === 'result') entry.resolve(m.value);
       else if (m.op === 'done' || m.op === 'mdn-set') entry.resolve(undefined);
       else entry.reject(new Error(`${entry.what} failed: ${m.reason}`));
     }
@@ -190,7 +195,19 @@ export async function spawnWorker(
   };
   return {
     pid: child.pid,
-    artifacts: () => call<Artifact[]>('reading artifacts', (id) => ({ op: 'artifacts', id })),
+    artifacts: (read) =>
+      call<WorkerArtifact[]>('reading artifacts', (id) => ({
+        op: 'artifacts',
+        id,
+        ...(read?.events === true ? { events: true } : {}),
+      })),
+    runs: () => call<WorkerRun[]>('reading runs', (id) => ({ op: 'runs', id })),
+    channelHealth: (ids) =>
+      call<Record<string, ChannelHealth>>('reading health', (id) => ({
+        op: 'health',
+        id,
+        channelIds: [...ids],
+      })),
     /** WP-314n `fault: worker`: SIGKILL, as a crash would; jobs in flight are left as they are. */
     kill,
     setAs2Mdn: (modes) =>

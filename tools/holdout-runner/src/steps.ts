@@ -20,6 +20,7 @@ import type { GrammarBook } from './compare/grammars.ts';
 import { parseIgnore, picks } from './compare/ignore.ts';
 import { CAPTURE_IN_TEXT, CAPTURE_TOKEN, type Step } from './format2.ts';
 import type { Match } from './manifest.ts';
+import { needsEvents, observationSymptoms } from './observations.ts';
 import { type DropAnswer, type Session, SetupError } from './target.ts';
 
 /** A failed step: its number (1-based) and the symptom for the report. */
@@ -172,7 +173,21 @@ async function unmetOf(env: StepEnv, step: StepOf<'wait'>): Promise<string[]> {
       env.grammars,
     ).symptoms;
   }
-  return artifactSymptoms({ expect: until }, await env.session.artifacts(), resolve);
+  const artifacts = await env.session.artifacts(needsEvents(until) ? { events: true } : undefined);
+  return [
+    ...artifactSymptoms({ expect: until }, artifacts, resolve),
+    // WP-314h: `wait.until` accepts each observation (CR-037 section 3).
+    ...(await observationSymptoms(
+      {
+        session: env.session,
+        file: env.file,
+        resolve,
+        ...(env.grammars ? { grammars: env.grammars } : {}),
+      },
+      until,
+      artifacts,
+    )),
+  ];
 }
 
 /** The answers of the drop steps so far, by step id (CR-037 sections 7 and 8). Never printed. */
