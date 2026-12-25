@@ -13,6 +13,8 @@ export interface ArtifactView {
   status: string;
   stage: string;
   ackState: string;
+  /** When the partner's acknowledgement is due (REQ-ACK-004), for an `expected` one. */
+  ackDueAt?: string | undefined;
   filename?: string | undefined;
   messageType?: string | undefined;
   businessRef?: string | undefined;
@@ -30,6 +32,20 @@ export interface ScenarioSetup {
   secrets: Record<string, Record<string, string>>;
   /** Every channel code the manifest names, so the target can reach their twins. */
   channels: string[];
+  /** `tenant.settings`, written into the fresh tenant before the bundle (WP-314g). */
+  tenantSettings?: Record<string, unknown>;
+  /** `channels.<code>` bindings and preparation, with tokens still in them (WP-314g). */
+  bindings?: Record<string, ChannelBinding>;
+}
+
+/** One channel's binding and preparation (CR-037 section 5), files read from the scenario. */
+export interface ChannelBinding {
+  /** Values that replace the named keys of the channel's settings after the bundle. */
+  settings?: Record<string, unknown>;
+  prepare?: {
+    folders: string[];
+    files: { name: string; folder?: string | undefined; bytes: Uint8Array }[];
+  };
 }
 
 /** The section 15 roles a scenario acts as (CR-037 section 9). */
@@ -74,6 +90,8 @@ export interface Session {
  * all before the first drop (section 17 config bundle, REQ-API-009).
  */
 export interface Target {
+  /** Which stack this is; `aws` cannot take tenant settings yet (CR-037 decision point 6). */
+  readonly kind?: 'local' | 'aws';
   open(setup: ScenarioSetup): Promise<Session>;
   close(): Promise<void>;
 }
