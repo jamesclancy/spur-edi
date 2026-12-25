@@ -5,7 +5,12 @@ import {
   OidcTokenVerifier,
 } from '@spur/adapters-local';
 import type { HttpInHandler } from '@spur/channels';
-import { createAuditRepository, createDbClient, createIdentityRepository } from '@spur/db';
+import {
+  connectionConfigFor,
+  createAuditRepository,
+  createDbClient,
+  createIdentityRepository,
+} from '@spur/db';
 import { createRunFunctions, type ReceiveDeps, type RunFunctions } from '@spur/engine';
 import { dbAuditWriter } from './audit.ts';
 import { createAuthenticator } from './auth.ts';
@@ -54,11 +59,10 @@ export function buildApi(
   prebuilt?: LocalAdapterSet,
 ): Api {
   const env = parseApiEnv(source);
+  // R-08, REQ-SEC-004: under `aws` verified TLS only; checked before anything is built.
+  const connection = connectionConfigFor(env.SPUR_RUNTIME, env.SPUR_DATABASE_URL);
   const adapters = prebuilt ?? createAdapters(env.SPUR_RUNTIME, source, { logger });
-  const db = createDbClient({
-    connectionString: env.SPUR_DATABASE_URL,
-    applicationName: 'spur-api',
-  });
+  const db = createDbClient({ ...connection, applicationName: 'spur-api' });
   // Q-289 point 2: only under `aws` does the API keep the poll schedules in step.
   const schedules = scheduleSyncFor(env.SPUR_RUNTIME, adapters);
   // One registry for the channel sources and the run functions (Q-302 point 1).

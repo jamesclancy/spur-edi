@@ -92,7 +92,7 @@ describe('WP-501 identity functions (migration 0002)', () => {
       scopes: ['viewer'],
       revokedAt: null,
     });
-    expect(row?.keyHash).toMatch(/^scrypt\$/);
+    expect(row?.keyHash).toMatch(/^sha256\$/);
     expect(await repo.apiKeyById(randomUUID())).toBeNull();
   });
 

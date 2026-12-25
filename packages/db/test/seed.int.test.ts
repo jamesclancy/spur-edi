@@ -118,9 +118,9 @@ describe('WP-005 AC10 development seed', () => {
     const [globexKey] = await withTenant(owner.db, SEED_IDS.tenants.globex, (tx) =>
       tx.select().from(apiKey),
     );
-    expect(acmeKey?.keyHash).toMatch(/^scrypt\$/);
+    expect(acmeKey?.keyHash).toMatch(/^sha256\$/);
     expect(acmeKey?.keyHash).not.toBe(globexKey?.keyHash);
-    expect(verifyApiKey('not-the-key', acmeKey?.keyHash ?? '')).toBe(false);
+    expect(await verifyApiKey('not-the-key', acmeKey?.keyHash ?? '')).toBe(false);
   });
 });
 
