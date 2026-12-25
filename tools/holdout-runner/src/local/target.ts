@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { SystemClock } from '@spur/adapters-local';
+import type { ChannelHealth, StubMdnMode } from '@spur/channels';
 import {
   type Database,
   generateApiKeyFor,
@@ -13,18 +14,25 @@ import { apiKey, membership, tenant } from '@spur/db/schema';
 import type { Artifact, Clock } from '@spur/ports';
 import { z } from 'zod';
 import { replaceTokens, TokenError, tokenValues } from '../bindings.ts';
+import { PROXY_TYPES } from '../faults.ts';
 import { isScenarioFolder, scenarioRoot } from '../format2.ts';
 import {
+  type ArchiveCopy,
   type ArtifactView,
   type ChannelBinding,
+  type ChannelHealthView,
+  type EventView,
   type OutboundFile,
   type Role,
+  type RunView,
   type ScenarioSetup,
   type Session,
   SetupError,
   type Target,
 } from '../target.ts';
 import { createApiClient, type Fetch, graphqlAnswer, refuseErrors, userErrors } from './api.ts';
+import { faultControl } from './fault-control.ts';
+import { type FaultProxy, startFaultProxy } from './fault-proxy.ts';
 import { type ScenarioStack, type StackOpener, scenarioToken } from './stack.ts';
 import {
   defaultTwinDrivers,
@@ -35,11 +43,56 @@ import {
   type TwinSecrets,
 } from './twins/index.ts';
 
+/** An artifact as the worker reads it, with its events when they were asked for (WP-314h). */
+export type WorkerArtifact = Artifact & { events?: EventView[] };
+
+/** A run as the worker reads it: the route by its code (WP-314h). */
+export type WorkerRun = RunView;
+
 /** A running worker for one tenant: event sources and job consumers (WP-310). */
 export interface TenantWorker {
   stop(): Promise<void>;
-  /** The tenant's artifacts, current as the tracking store holds them. */
-  artifacts(): Promise<Artifact[]>;
+  /**
+   * The tenant's artifacts, current as the tracking store holds them; with `events`, each with
+   * its events (WP-314h).
+   */
+  artifacts(options?: { events?: boolean }): Promise<WorkerArtifact[]>;
+  /** The tenant's runs, through the worker's tracking store (WP-314h). */
+  runs?(): Promise<WorkerRun[]>;
+  /** The health of each channel, through the worker's channel state store (WP-314h). */
+  channelHealth?(channelIds: readonly string[]): Promise<Record<string, ChannelHealth>>;
+  /** WP-314n: ends the worker at once, as a crash would, without waiting for jobs in flight. */
+  kill?(): Promise<void>;
+  /** WP-314n: the AS2 stub MDN modes by connector id (`mdn` faults). */
+  setAs2Mdn?(modes: Readonly<Record<string, StubMdnMode>>): Promise<void>;
+}
+
+/**
+ * The object store under the tenant's archive prefix (section 7, WP-314h): the local S3 server on
+ * the compose stack, a blob folder on the memory runtime.
+ */
+export interface ArchiveStore {
+  /** The keys of the objects directly under `prefix`, which ends in `/`. */
+  list(prefix: string): Promise<string[]>;
+  read(key: string): Promise<Uint8Array>;
+}
+
+/** `yyyy/mm/` of each month from `from` to `to`, in UTC (the archive key's month, section 7). */
+export function monthsBetween(from: Date, to: Date): string[] {
+  const out: string[] = [];
+  let y = from.getUTCFullYear();
+  let m = from.getUTCMonth();
+  const endY = to.getUTCFullYear();
+  const endM = to.getUTCMonth();
+  while (y < endY || (y === endY && m <= endM)) {
+    out.push(`${y}/${String(m + 1).padStart(2, '0')}/`);
+    m++;
+    if (m === 12) {
+      m = 0;
+      y++;
+    }
+  }
+  return out;
 }
 
 export interface LocalTargetOptions {
@@ -67,6 +120,10 @@ export interface LocalTargetOptions {
   applyTimeoutMs?: number;
   /** Twin drivers by channel type (WP-314b). Default `defaultTwinDrivers`. */
   twins?: TwinDrivers;
+  /** Where the tenant's archive copies are (WP-314h). Without it `expect.archives` fails. */
+  archives?: ArchiveStore;
+  /** Starts a fault proxy to a twin (WP-314n). Default `startFaultProxy`. */
+  faultProxy?: (target: { host: string; port: number }) => Promise<FaultProxy>;
 }
 
 const channelsSchema = z.object({
@@ -240,9 +297,12 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         await closeStack().catch(() => {});
         throw refuseClosed();
       }
+      // WP-314n: the session's fault proxies, closed with it or when its setup fails.
+      const proxies = new Map<string, FaultProxy>();
       try {
-        return await openSession(setup, stack, closeStack, token);
+        return await openSession(setup, stack, closeStack, token, proxies);
       } catch (error) {
+        for (const proxy of proxies.values()) await proxy.close().catch(() => {});
         await closeStack().catch(() => {});
         throw error;
       }
@@ -261,6 +321,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     stack: ScenarioStack,
     closeStack: () => Promise<void>,
     token: string,
+    proxies: Map<string, FaultProxy>,
   ): Promise<Session> {
     let created: ScenarioTenant;
     try {
@@ -277,6 +338,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       throw new SetupError('creating the scenario tenant failed');
     }
     const { tenantId } = created;
+    const openedAt = clock.now();
     const api = createApiClient(stack.apiUrl, created.key, fetchFn);
     await applyBundle(api, setup.bundle, fetchFn, clock, options.applyTimeoutMs ?? 60_000);
 
@@ -313,7 +375,33 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
 
     let bound: Map<string, BoundPrepare>;
     try {
-      bound = await bindChannels(api, setup.bindings ?? {}, channels, rowOf, driverFor, token);
+      // WP-314n: a proxy before each faulted channel of a proxied type, to the twin the bundle names.
+      for (const code of setup.faultChannels ?? []) {
+        const channel = channels.get(code);
+        if (channel === undefined || !PROXY_TYPES.includes(channel.type)) continue;
+        const twin = driverFor(channel.type)?.tokens?.(channel) ?? {};
+        if (twin.host === undefined || twin.port === undefined) {
+          throw new SetupError(
+            `channel ${code}: the ${channel.type} twin has no host and port to proxy`,
+          );
+        }
+        const start = options.faultProxy ?? startFaultProxy;
+        proxies.set(
+          code,
+          await start({ host: twin.host, port: twin.port }).catch(() => {
+            throw new SetupError(`channel ${code}: starting the fault proxy failed`);
+          }),
+        );
+      }
+      bound = await bindChannels(
+        api,
+        setup.bindings ?? {},
+        channels,
+        rowOf,
+        driverFor,
+        token,
+        proxies,
+      );
     } catch (error) {
       await closeDrivers();
       throw error;
@@ -361,7 +449,16 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         if (!named) continue;
         throw error;
       }
-      twins.set(channel.code, { channel, driver, secrets: secrets ?? {}, key });
+      twins.set(channel.code, {
+        channel,
+        driver,
+        secrets: secrets ?? {},
+        key,
+        // SPEC-Q-546: inbound only; an outbound twin is prepared and cleaned, since a route may
+        // deliver to it.
+        observeOnly:
+          channel.direction === 'in' && setup.observeOnly?.includes(channel.code) === true,
+      });
     }
     for (const code of setup.channels) {
       if (!channels.has(code)) {
@@ -431,6 +528,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         }
       }
       for (const twin of twins.values()) {
+        if (twin.observeOnly) continue;
         await guard(twin, 'prepare the location', () =>
           twin.driver.prepare(twin.channel, twin.secrets),
         );
@@ -460,6 +558,12 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       throw error;
     }
     let sessionClosed = false;
+    const faults = faultControl({
+      stack,
+      channels,
+      proxies,
+      statusFaultOf: (code) => twins.get(code)?.driver.statusFault,
+    });
     return {
       tenantId,
       apiBase: stack.apiBase,
@@ -503,9 +607,9 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         const twin = twinOf(code);
         return guard(twin, 'list the location', () => twin.driver.list(twin.channel, twin.secrets));
       },
-      async artifacts(): Promise<ArtifactView[]> {
+      async artifacts(read): Promise<ArtifactView[]> {
         const codes = new Map([...channels.values()].map((c) => [c.id, c.code]));
-        return (await readArtifacts(worker)).map((a) => ({
+        return (await readArtifacts(worker, read?.events === true)).map((a) => ({
           id: a.id,
           kind: a.kind,
           direction: a.direction,
@@ -520,22 +624,86 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
           channel: a.channelId === undefined ? undefined : codes.get(a.channelId),
           errorCode: a.error?.code,
           tenantCode: a.error?.tenantCode,
+          ...(a.events === undefined ? {} : { events: a.events }),
         }));
       },
+      async runs(): Promise<RunView[]> {
+        if (worker.runs === undefined) throw new SetupError('the worker cannot read runs');
+        return worker.runs();
+      },
+      async channelHealth(code): Promise<ChannelHealthView> {
+        const channel = channels.get(code);
+        if (channel === undefined) throw new SetupError(`the bundle has no channel ${code}`);
+        if (worker.channelHealth === undefined) {
+          throw new SetupError('the worker cannot read channel health');
+        }
+        const h = (await worker.channelHealth([channel.id]))[channel.id];
+        return {
+          consecutiveFailures: h?.consecutiveFailures ?? 0,
+          lastSuccess: (h?.lastSuccessAt ?? null) !== null,
+          lastErrorCode: h?.lastErrorCode ?? undefined,
+        };
+      },
+      async archives(code): Promise<ArchiveCopy[]> {
+        const channel = channels.get(code);
+        if (channel === undefined) throw new SetupError(`the bundle has no channel ${code}`);
+        const store = options.archives;
+        if (store === undefined) throw new SetupError('the target has no archive store');
+        const base = `t/${tenantId}/archive/${channel.id}/`;
+        const copies: ArchiveCopy[] = [];
+        try {
+          for (const month of monthsBetween(openedAt, clock.now())) {
+            for (const key of await store.list(`${base}${month}`)) {
+              copies.push({
+                name: key.slice(key.lastIndexOf('/') + 1),
+                read: () =>
+                  store.read(key).catch(() => {
+                    throw new SetupError(`channel ${code}: reading an archive copy failed`);
+                  }),
+              });
+            }
+          }
+        } catch (error) {
+          if (error instanceof SetupError) throw error;
+          throw new SetupError(`channel ${code}: listing the archive failed`);
+        }
+        return copies;
+      },
+      async remote(code, folder) {
+        const twin = twinOf(code);
+        if (twin.channel.direction !== 'in') {
+          throw new SetupError(`channel ${code}: expect.remote reads inbound channels only`);
+        }
+        const list = twin.driver.listFolder?.bind(twin.driver);
+        if (list === undefined) {
+          throw new SetupError(`channel ${code}: the ${twin.channel.type} twin has no folders`);
+        }
+        const at = folder?.replaceAll('{scenario}', token);
+        // Checked again with the token in (review of #296): never a folder of another scenario.
+        if (at !== undefined && !isScenarioFolder(at, token)) {
+          throw new SetupError(`channel ${code}: the remote folder is not the scenario's own`);
+        }
+        return guard(twin, 'list a folder', () => list(twin.channel, twin.secrets, at));
+      },
+      fault: (step) => faults.apply(step),
       async close() {
         if (sessionClosed) return;
         sessionClosed = true;
         try {
+          // WP-314n: every fault ends with the scenario, before the worker stops.
+          await faults.end();
           await worker.stop();
           // The twins are the runner's: empty them so the next run starts clean, also when the
           // scenario failed.
           for (const twin of twins.values()) {
+            if (twin.observeOnly) continue;
             await twin.driver.clean(twin.channel, twin.secrets).catch(() => {});
           }
           // WP-314g: prepared folders go too, with whatever the scenario left in them.
           await removeFolders();
         } finally {
           await closeDrivers();
+          for (const proxy of proxies.values()) await proxy.close().catch(() => {});
           release();
           await closeStack();
         }
@@ -571,6 +739,7 @@ async function bindChannels(
   rows: ReadonlyMap<string, { name?: string | undefined; direction: string }>,
   driverFor: (type: string) => TwinDriver | undefined,
   scenario: string,
+  proxies: ReadonlyMap<string, { host: string; port: number }> = new Map(),
 ): Promise<Map<string, BoundPrepare>> {
   const out = new Map<string, BoundPrepare>();
   for (const [code, binding] of Object.entries(bindings)) {
@@ -579,17 +748,25 @@ async function bindChannels(
     if (channel === undefined || row === undefined) {
       throw new SetupError(`the bundle has no channel ${code}`);
     }
-    const values = tokenValues(scenario, driverFor(channel.type)?.tokens?.(channel) ?? {});
-    const replace = <T>(value: T): T => {
+    const twin = driverFor(channel.type)?.tokens?.(channel) ?? {};
+    const values = tokenValues(scenario, twin);
+    // WP-314n: with a fault proxy, the product reaches the twin through it (CR-037 section 5);
+    // the runner's own drops and reads still go to the twin, so a fault never stops them.
+    const proxy = proxies.get(code);
+    const productValues =
+      proxy === undefined
+        ? values
+        : tokenValues(scenario, { ...twin, host: proxy.host, port: proxy.port });
+    const replace = <T>(value: T, by = values): T => {
       try {
-        return replaceTokens(value, values);
+        return replaceTokens(value, by);
       } catch (error) {
         if (error instanceof TokenError) throw new SetupError(`channel ${code}: ${error.message}`);
         throw error;
       }
     };
     if (binding.settings !== undefined) {
-      const settings = { ...channel.settings, ...replace(binding.settings) };
+      const settings = { ...channel.settings, ...replace(binding.settings, productValues) };
       const { upsertChannel } = await api.request(
         `mutation HoldoutBind($input: ChannelInput!) {
           upsertChannel(input: $input) { channel { settings } errors { code field } }
@@ -618,7 +795,10 @@ async function bindChannels(
       if (upsertChannel.channel == null) {
         throw new SetupError(`channel ${code}: upsertChannel returned no channel`);
       }
-      channel.settings = upsertChannel.channel.settings;
+      channel.settings =
+        proxy === undefined
+          ? upsertChannel.channel.settings
+          : { ...upsertChannel.channel.settings, ...replace(binding.settings) };
     }
     if (binding.prepare !== undefined) {
       const folders = replace(binding.prepare.folders);
@@ -647,6 +827,8 @@ interface Twin {
   secrets: TwinSecrets;
   /** The location the scenario holds alone (`locationClaims`). */
   key: string;
+  /** Held, but never logged in to: the manifest only observes its health (SPEC-Q-546). */
+  observeOnly: boolean;
 }
 
 /** Runs a twin step; a failure that is not already safe names the channel, type and step only. */
@@ -709,10 +891,10 @@ const READ_RETRY_MS = 300;
  * The tenant's artifacts through its worker. On the compose stack a fresh search index can answer
  * 503 while its shards start, so a failed read is tried again before it fails the scenario.
  */
-async function readArtifacts(worker: TenantWorker): Promise<Artifact[]> {
+async function readArtifacts(worker: TenantWorker, events: boolean): Promise<WorkerArtifact[]> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await worker.artifacts();
+      return await worker.artifacts(events ? { events } : undefined);
     } catch (error) {
       if (attempt >= READ_ATTEMPTS) throw error;
       await new Promise((r) => setTimeout(r, READ_RETRY_MS * attempt));

@@ -21,9 +21,12 @@ export interface DestinationPolicy {
   readonly allowedNetworks: readonly string[];
 }
 
+// Strict CIDR syntax first (no octal, hex, short or integer IPv4 forms, no zero-padded prefix),
+// then `parseNetwork`, which also requires the host bits to be zero.
 const cidrSchema = z
   .string()
   .max(64)
+  .pipe(z.union([z.cidrv4(), z.cidrv6()], 'Expected a CIDR such as 10.0.0.0/8 or fd00::/8'))
   .refine((s) => parseNetwork(s) !== undefined, 'Expected a CIDR such as 10.0.0.0/8 or fd00::/8');
 
 export const destinationPolicySchema = z.strictObject({

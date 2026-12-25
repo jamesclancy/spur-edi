@@ -1,7 +1,7 @@
 // The step engine of format 2 (CR-037 sections 3 and 7): runs `steps` in order, each after its
 // `delaySeconds`, inside the time budget from the start of the first step. This build runs
-// `drop` (with the `http` options of section 8), `wait`, `capture` and `action` (actions.ts); the
-// feature gate keeps scenarios with other kinds from starting.
+// `drop` (with the `http` options of section 8), `wait`, `capture`, `action` (actions.ts) and
+// `fault` (WP-314n); the feature gate keeps scenarios with other kinds from starting.
 // Symptoms name the step number, its kind, channels and match fields, never a file's content or
 // a captured value (section 17 reporting rule).
 import { basename } from 'node:path';
@@ -19,6 +19,7 @@ import type { GrammarBook } from './compare/grammars.ts';
 import { parseIgnore, picks } from './compare/ignore.ts';
 import { CAPTURE_IN_TEXT, CAPTURE_TOKEN, type Step } from './format2.ts';
 import type { Match } from './manifest.ts';
+import { needsEvents, observationSymptoms } from './observations.ts';
 import { type DropAnswer, type Session, SetupError } from './target.ts';
 
 /** A failed step: its number (1-based) and the symptom for the report. */
@@ -41,6 +42,8 @@ export interface StepEnv {
   captures: Map<string, string>;
   /** The grammars `expect.outbound` entries name (CR-037 section 14). */
   grammars?: GrammarBook;
+  /** The target's kind: `fault` steps are local only (CR-037 decision point 5). */
+  target?: 'local' | 'aws' | undefined;
 }
 
 /** Never equal to an artifact field: what a capture token stands for before its capture ran. */
@@ -168,7 +171,21 @@ async function unmetOf(env: StepEnv, step: StepOf<'wait'>): Promise<string[]> {
       env.grammars,
     ).symptoms;
   }
-  return artifactSymptoms({ expect: until }, await env.session.artifacts(), resolve);
+  const artifacts = await env.session.artifacts(needsEvents(until) ? { events: true } : undefined);
+  return [
+    ...artifactSymptoms({ expect: until }, artifacts, resolve),
+    // WP-314h: `wait.until` accepts each observation (CR-037 section 3).
+    ...(await observationSymptoms(
+      {
+        session: env.session,
+        file: env.file,
+        resolve,
+        ...(env.grammars ? { grammars: env.grammars } : {}),
+      },
+      until,
+      artifacts,
+    )),
+  ];
 }
 
 /** The answers of the drop steps so far, by step id (CR-037 sections 7 and 8). Never printed. */
@@ -289,6 +306,19 @@ async function capture(
   return undefined;
 }
 
+/** Starts or clears a fault in the scenario's own stack (CR-037 section 11, WP-314n). */
+async function fault(env: StepEnv, step: StepOf<'fault'>): Promise<string | undefined> {
+  // CR-037 decision point 5: staging has no faults.
+  if (env.target === 'aws') return 'not available on target aws';
+  if (env.session.fault === undefined) return 'faults are not available on this target';
+  try {
+    await env.session.fault(step);
+  } catch (error) {
+    return safe(error);
+  }
+  return undefined;
+}
+
 /**
  * Runs the steps in order. The first failure ends the run of steps and is returned; later steps
  * do not run (CR-037 section 3).
@@ -318,6 +348,7 @@ export async function runSteps(
     else if (step.do === 'capture') outcome = await capture(env, step, answers);
     else if (step.do === 'action')
       outcome = await actionStep({ ...env, resolve: resolver(env.captures) }, step);
+    else if (step.do === 'fault') outcome = await fault(env, step);
     // The feature gate stops scenarios with other step kinds before they start.
     else outcome = `step ${step.do} is not supported by this runner yet`;
     if (typeof outcome === 'string') return fail(outcome);

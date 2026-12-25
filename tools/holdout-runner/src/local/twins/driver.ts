@@ -61,12 +61,29 @@ export interface TwinDriver {
   /** Closes whatever connections the driver holds. Never throws. */
   close(): Promise<void>;
   /**
+   * The names of the files in the channel's location, or in `folder` when given, top level only,
+   * never under a temporary name (WP-314h `expect.remote`). `folder` is read as the channel's own
+   * `moveTo` would be. A folder that does not exist holds no files. Absent on types without
+   * folders.
+   */
+  listFolder?(channel: TwinChannel, secrets: TwinSecrets, folder?: string): Promise<string[]>;
+  /**
    * Prepared folders (CR-037 section 5, WP-314g), for twins that have folders. A type without
    * them cannot take `prepare.folders`.
    */
   readonly folders?: TwinFolders;
   /** The `{twin.*}` token values of a channel (CR-037 section 5), from its bundle settings. */
   tokens?(channel: TwinChannel): TwinTokens;
+  /** `status` channel faults (CR-037 section 11, WP-314n), for twins that answer HTTP. */
+  readonly statusFault?: StatusFault;
+}
+
+/** How a twin that answers HTTP serves a `status` fault on one channel's path (WP-408c). */
+export interface StatusFault {
+  /** Answers `status` to the next `times` requests (all of them when absent), then recovers. */
+  set(channel: TwinChannel, status: number, times?: number): Promise<void>;
+  /** Ends the channel's fault at once; none is fine. */
+  clear(channel: TwinChannel): Promise<void>;
 }
 
 /** What a twin with folders does with a scenario's prepared folders (WP-314g). */

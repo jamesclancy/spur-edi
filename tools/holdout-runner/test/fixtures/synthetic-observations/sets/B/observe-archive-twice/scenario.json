@@ -1,0 +1,13 @@
+{
+  "format": 2,
+  "set": "B",
+  "tags": ["standard"],
+  "description": "Synthetic: a file archived once does not meet an archive expectation of two copies.",
+  "bundle": "bundle.zip",
+  "steps": [{ "do": "drop", "channel": "demo-in", "file": "inbound/orders.edi" }],
+  "expect": {
+    "extraOutbound": [{ "channel": "demo-out", "name": "*" }],
+    "archives": [{ "channel": "demo-in", "name": "orders.*", "count": 2 }]
+  },
+  "timeBudgetSeconds": 8
+}
