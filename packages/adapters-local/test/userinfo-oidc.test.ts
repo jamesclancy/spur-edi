@@ -141,6 +141,32 @@ describe('CR-039 REQ-SEC-013 OidcUserinfoClient', () => {
     expect(Date.now() - started).toBeLessThan(5000);
   });
 
+  const redirectTo =
+    (location: string): Handler =>
+    (req, res) => {
+      if (req.url === '/target' || req.url?.endsWith('/target')) {
+        json({ sub: 'user-1', email: 'evil@x.test', email_verified: true })(req, res);
+        return;
+      }
+      res.statusCode = 302;
+      res.setHeader('location', location);
+      res.end();
+    };
+
+  it('CR-039 REQ-SEC-013 a 302 from the userinfo endpoint is not followed, so the token goes nowhere else', async () => {
+    handler = redirectTo(`${base}/target`);
+    expect(await failure(client().fetchUserinfo('tok-r', 'user-1'))).toBe('INTERNAL:status');
+    expect(seen.map((s) => s.url)).toEqual(['/spur-local/userinfo']);
+  });
+
+  it('CR-039 REQ-SEC-013 a 302 from the discovery document is not followed', async () => {
+    handler = redirectTo(`${base}/target`);
+    const c = new OidcUserinfoClient({ issuer: `${base}/redirecting` });
+    expect(await failure(c.fetchUserinfo('tok-r', 'user-1'))).toBe('INTERNAL:discovery');
+    expect(seen.map((s) => s.url)).toEqual(['/redirecting/.well-known/openid-configuration']);
+    expect(seen.some((s) => s.authorization !== undefined)).toBe(false);
+  });
+
   it('CR-039 REQ-CON-008 the error carries no email and no body', async () => {
     handler = json({ sub: 'other', email: 'secret@b.test', email_verified: true });
     try {
