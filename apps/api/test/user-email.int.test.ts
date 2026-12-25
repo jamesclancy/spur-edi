@@ -12,7 +12,6 @@ import {
   createMembersRepository,
   type DbClient,
   migrateUp,
-  SEED_IDS,
   SEED_USERS,
   seed,
 } from '@spur/db';
@@ -28,7 +27,6 @@ import { captureLogger, channelDeps, FakeUserinfo, gql, NOW, sign, verifier } fr
 // CR-039 section 4 and WP-532 AC2, AC4, AC5 and AC8 end to end: tokens from the test issuer, a
 // fake userinfo, a fake clock, Testcontainers Postgres as spur_app and the real inviteUser.
 const env = inject('env');
-const T = SEED_IDS.tenants;
 const ADMIN_SUB = SEED_USERS[0]?.oidcSubject as string;
 
 let owner: DbClient;
