@@ -50,10 +50,10 @@ One table per environment, on-demand capacity, point-in-time recovery, TTL attri
 | Event | `T#<t>#A#<artifactId>` | `E#<isoTime>#<seq>` | level, code, message, data (state changes and errors only) | 90 days |
 | Run | `T#<t>#R#<runId>` | `META` | trigger, routeId, status, open (while roots may still be added), start and end | Metadata retention |
 | Run counter shard | `T#<t>#R#<runId>` | `N#<00..15>` | pending, ok, error (applied in the same transaction as the artifact write each describes, CR-031) | Metadata retention |
-| Merge batch | `T#<t>#MB#<mergeKey>` | `B#<batchId>` | status, flushAt, memberCount | 30 days |
-| Merge member | `T#<t>#MB#<mergeKey>` | `M#<batchId>#<artifactId>` | ref to the serialized document | 30 days |
+| Merge batch | `T#<t>#MB#<mergeKey>` | `B#<batchId>` | status, flushAt, memberCount, bytes (the sum of the members' size, CR-040) | 30 days |
+| Merge member | `T#<t>#MB#<mergeKey>` | `M#<batchId>#<artifactId>` | ref to the serialized document, size (its bytes, CR-040) | 30 days |
 | Counter | `T#<t>#CTR#<key>` | `META` | value (atomic `ADD`) | Never |
-| Counter allocation | `T#<t>#A#<artifactId>` | `CTR#<key>#<callIndex>` | value | With artifact |
+| Counter allocation | `T#<t>#A#<artifactId>` | `CTR#<key>#<callIndex>` | value (the first value of a range), count (for a range, CR-040) | With artifact |
 | Inbound seen | `T#<t>#SEEN#<channelId>#<sha256>` | `<filename>` | firstArtifactId, seenAt | Duplicate window |
 | Control number | `T#<t>#CN#<partnerId>#<standard>#<level>#<direction>` | `<value>` | artifactId (inbound numbers, REQ-ENV-004; outbound X12 group numbers, level `gs`, naming the file a 997 or 999 matches, CR-034) | Metadata retention |
 | State entry | `T#<t>#ST#<namespace>` | `<key>` | value, version; `sys.channel.<channelId>` / `health`: channel poll and delivery health (Q-049), the source of `Channel.lastSuccessAt` (CR-033) | Optional TTL |

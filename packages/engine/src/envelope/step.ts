@@ -230,6 +230,7 @@ class EnvelopeStep implements DocumentStep {
     const { messageType, toPartnerId, fromPartnerId, routeId } = artifact;
     const merge: Omit<MergeWrite, 'ref'> = {
       documentId: artifact.id,
+      size: written.bytes.length,
       leg: { id: leg.id, channelId: leg.channelId, mergePolicy: policy },
       file: {
         editype,

@@ -122,6 +122,121 @@ describe('REQ-WEB-009 SchemaForm', () => {
     expect(fromFormValue(required, { headers: [] })).toMatchObject({ headers: {} });
   });
 
+  // Shaped like the X12 envelope settings: `overridableFields` is an optional list (WP-318).
+  const envelope: JsonSchema = {
+    type: 'object',
+    properties: {
+      senderId: { type: 'string' },
+      overridableFields: { type: 'array', items: { type: 'string' } },
+    },
+  };
+
+  it('REQ-WEB-009 Q-440 an optional list without rows is left out, a required one is kept', () => {
+    // AC1: no rows, and only blank rows, both leave the key out.
+    expect(fromFormValue(envelope, { senderId: 'A', overridableFields: [] })).toEqual({
+      senderId: 'A',
+    });
+    expect(
+      fromFormValue(envelope, { overridableFields: [{ value: '' }, { value: '' }] }),
+    ).not.toHaveProperty('overridableFields');
+    // AC3: a required list with no rows still gives `[]`.
+    const required: JsonSchema = { ...envelope, required: ['overridableFields'] };
+    expect(fromFormValue(required, { overridableFields: [] })).toEqual({ overridableFields: [] });
+    expect(fromFormValue(required, { overridableFields: [{ value: '' }] })).toEqual({
+      overridableFields: [],
+    });
+  });
+
+  it('REQ-WEB-009 Q-440 an optional list with a non-blank row is kept in row order', () => {
+    // AC2
+    const form = { overridableFields: [{ value: 'ISA06' }, { value: '' }, { value: 'GS02' }] };
+    expect(fromFormValue(envelope, form)).toEqual({ overridableFields: ['ISA06', 'GS02'] });
+  });
+
+  it('REQ-WEB-009 Q-440 an optional list of objects without rows is left out, with a row kept', () => {
+    // AC4: `routes` is an optional list of objects in the WP-509 settings schema.
+    const base = { host: 'h', hostKeys: [{ value: 'SHA256:a' }] };
+    expect(fromFormValue(settings, { ...base, routes: [] })).not.toHaveProperty('routes');
+    expect(fromFormValue(settings, { ...base, routes: [{ path: '/in' }] })).toMatchObject({
+      routes: [{ path: '/in' }],
+    });
+  });
+
+  it('REQ-WEB-009 Q-500 a stored empty optional list is not kept when saved unchanged', () => {
+    // AC5: the form cannot tell an absent list from an empty one (Q-440 did not choose option 3),
+    // so a stored `[]` round-trips to no key. Set an explicit `[]` through the API (SPEC-Q-500).
+    const stored = { senderId: 'A', overridableFields: [] };
+    expect(toFormValue(envelope, stored)).toEqual(toFormValue(envelope, { senderId: 'A' }));
+    expect(fromFormValue(envelope, toFormValue(envelope, stored))).toEqual({ senderId: 'A' });
+  });
+
+  it('REQ-WEB-009 Q-440 the form submits no key for an untouched optional list', async () => {
+    // AC7
+    const onSubmit = renderForm({ value: { host: 'h', hostKeys: ['SHA256:x'] } });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]?.[0]).not.toHaveProperty('routes');
+    await user.click(screen.getByRole('button', { name: 'Add routes' }));
+    await user.type(screen.getByLabelText(/^Path/), '/in');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    expect(onSubmit.mock.calls[1]?.[0]).toMatchObject({ routes: [{ path: '/in' }] });
+  });
+
+  it('REQ-WEB-009 Q-506 an optional list with a schema default still gives []', () => {
+    const withDefault: JsonSchema = {
+      type: 'object',
+      properties: { identifiers: { type: 'array', default: [], items: { type: 'string' } } },
+    };
+    expect(fromFormValue(withDefault, { identifiers: [] })).toEqual({ identifiers: [] });
+    expect(fromFormValue(withDefault, { identifiers: [{ value: '' }] })).toEqual({
+      identifiers: [],
+    });
+  });
+
+  it('REQ-WEB-009 Q-440 an empty optional list nested in an object or variant is left out', () => {
+    const nested: JsonSchema = {
+      type: 'object',
+      properties: {
+        envelope,
+        auth: {
+          oneOf: [
+            {
+              type: 'object',
+              properties: {
+                kind: { const: 'oauth' },
+                scopes: { type: 'array', items: { type: 'string' } },
+              },
+              required: ['kind'],
+            },
+          ],
+        },
+      },
+    };
+    const form = { envelope: { senderId: 'A', overridableFields: [] }, auth: { scopes: [] } };
+    expect(fromFormValue(nested, form)).toEqual({
+      envelope: { senderId: 'A' },
+      auth: { kind: 'oauth' },
+    });
+  });
+
+  it('REQ-WEB-009 Q-505 an optional min(1) list with no rows does not block the save', async () => {
+    // Shaped like http-out `successCodes` and smtp `cc`: optional with minItems 1.
+    const codes: JsonSchema = {
+      type: 'object',
+      properties: {
+        url: { type: 'string' },
+        successCodes: { type: 'array', minItems: 1, items: { type: 'integer' } },
+      },
+      required: ['url'],
+    };
+    const onSubmit = renderForm({ schema: codes, value: { url: 'https://x.example' } });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ url: 'https://x.example' }));
+    // A required list keeps its minItems check ('REQ-WEB-007 client validation errors ...').
+  });
+
   it('REQ-WEB-009 switches union variants by their tag', async () => {
     const onSubmit = renderForm({ value: { host: 'h', hostKeys: ['SHA256:x'] } });
     const user = userEvent.setup();
