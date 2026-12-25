@@ -1,7 +1,8 @@
-import type { IdentityVerifier } from '@spur/adapters-local';
+import type { IdentityVerifier, Logger, Userinfo, UserinfoClient } from '@spur/adapters-local';
 import {
   apiKeyIdOf,
   type IdentityRepository,
+  type MembersRepository,
   type UserMembershipRow,
   verifyApiKey,
 } from '@spur/db';
@@ -37,6 +38,33 @@ export interface AuthDeps {
   verifier: IdentityVerifier;
   repo: IdentityRepository;
   clock: Clock;
+  /** The identity provider's userinfo, the only source of a user's email (REQ-SEC-013). */
+  userinfo: UserinfoClient;
+  /** Stores a refreshed email and name (CR-039, migration 0005). */
+  profiles: Pick<MembersRepository, 'refreshProfile'>;
+  /** Failure reasons only, never an email or a userinfo body (REQ-CON-008). */
+  logger?: Logger;
+}
+
+/** A stored profile older than this is refreshed from userinfo (CR-039 open point 3). */
+export const PROFILE_REFRESH_MS = 24 * 60 * 60 * 1000;
+/** After a userinfo failure the next request of that subject tries again after this. */
+export const PROFILE_RETRY_MS = 60 * 1000;
+/** Bound on the in-process refresh map (CR-039 option A); the oldest entry goes first. */
+const MAX_TRACKED_SUBJECTS = 10_000;
+
+interface Profile {
+  email: string;
+  name: string;
+}
+
+/**
+ * REQ-SEC-013: the email only when the provider states it is verified, '' otherwise; the name
+ * as given, or the verified email, or ''.
+ */
+export function profileOf(info: Userinfo): Profile {
+  const email = info.emailVerified === true && info.email !== undefined ? info.email : '';
+  return { email, name: info.name ?? email };
 }
 
 type Credential = { kind: 'api-key'; key: string } | { kind: 'bearer'; token: string };
@@ -115,7 +143,46 @@ const once = <T>(fn: () => Promise<T>): (() => Promise<T>) => {
  * The tenant comes from the verified identity and the membership table; the tenant header
  * only picks among the caller's own memberships.
  */
-export function createAuthenticator({ verifier, repo, clock }: AuthDeps): Authenticator {
+export function createAuthenticator({
+  verifier,
+  repo,
+  clock,
+  userinfo,
+  profiles,
+  logger,
+}: AuthDeps): Authenticator {
+  /** When each subject's profile is next due for a refresh, in epoch ms (CR-039 option A). */
+  const nextRefresh = new Map<string, number>();
+  const remember = (subject: string, at: number) => {
+    nextRefresh.delete(subject);
+    if (nextRefresh.size >= MAX_TRACKED_SUBJECTS) {
+      const oldest = nextRefresh.keys().next().value;
+      if (oldest !== undefined) nextRefresh.delete(oldest);
+    }
+    nextRefresh.set(subject, at);
+  };
+
+  /**
+   * The profile from userinfo when this subject is seen for the first time by this process or
+   * its last refresh is more than 24 hours old; null when not due or when userinfo fails. A
+   * failure never fails the request (CR-039 section 3).
+   */
+  async function dueProfile(token: string, subject: string, now: number): Promise<Profile | null> {
+    const due = nextRefresh.get(subject);
+    if (due !== undefined && now <= due) return null;
+    try {
+      const info = await userinfo.fetchUserinfo(token, subject);
+      // REQ-SEC-001: the client refuses another subject already; never trust it blindly.
+      if (info.subject !== subject) throw new Error('userinfo subject mismatch');
+      return profileOf(info);
+    } catch (error) {
+      remember(subject, now + PROFILE_RETRY_MS);
+      const reason = isSpurError(error) ? String(error.details?.reason ?? error.code) : 'subject';
+      logger?.warn('userinfo refresh failed', { reason });
+      return null;
+    }
+  }
+
   async function fromApiKey(raw: string): Promise<Session> {
     const id = apiKeyIdOf(raw);
     const row = id === null ? null : await repo.apiKeyById(id);
@@ -151,13 +218,23 @@ export function createAuthenticator({ verifier, repo, clock }: AuthDeps): Authen
       if (isSpurError(error) && error.code === 'NOT_FOUND') throw unauthenticated();
       throw error;
     }
-    const email = identity.email ?? '';
+    // REQ-SEC-013: the access token's own email is never stored; userinfo is the source.
+    const now = clock.now().getTime();
+    const profile = await dueProfile(token, identity.subject, now);
     const user = await repo.ensureUser({
       id: newId(clock),
       oidcSubject: identity.subject,
-      email,
-      name: identity.name ?? email,
+      email: profile?.email ?? '',
+      name: profile?.name ?? '',
     });
+    let self: UserRec = { id: user.id, email: user.email, name: user.name };
+    if (profile !== null) {
+      if (user.email !== profile.email || user.name !== profile.name) {
+        await profiles.refreshProfile(identity.subject, profile.email, profile.name);
+        self = { ...self, ...profile };
+      }
+      remember(identity.subject, now + PROFILE_REFRESH_MS);
+    }
     const memberships = await repo.membershipsOfUser(user.id);
     let chosen: UserMembershipRow | null = null;
     if (tenantHint !== null) {
@@ -173,7 +250,6 @@ export function createAuthenticator({ verifier, repo, clock }: AuthDeps): Authen
       tenantId: chosen?.tenantId ?? null,
       role: chosen?.role ?? null,
     };
-    const self: UserRec = { id: user.id, email: user.email, name: user.name };
     const all = async () => memberships;
     return { principal, identity: databaseIdentity(repo, principal, self, all) };
   }

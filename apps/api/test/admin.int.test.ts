@@ -5,11 +5,13 @@ import {
   MemoryConfigSnapshots,
   MemorySearchIndex,
   OidcTokenVerifier,
+  OidcUserinfoClient,
 } from '@spur/adapters-local';
 import {
   createAuditRepository,
   createDbClient,
   createIdentityRepository,
+  createMembersRepository,
   type DbClient,
   generateApiKeyFor,
   hashApiKey,
@@ -89,6 +91,8 @@ beforeAll(async () => {
       verifier: new OidcTokenVerifier({ issuer: `${env.oidc}/spur-local`, audience: 'spur-api' }),
       repo,
       clock,
+      userinfo: new OidcUserinfoClient({ issuer: `${env.oidc}/spur-local` }),
+      profiles: createMembersRepository(app.db),
     }),
     clock,
     production: false,

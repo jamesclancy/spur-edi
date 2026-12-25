@@ -29,3 +29,4 @@ Tenancy is enforced twice: in the application, and in each store through row-lev
 - REQ-SEC-009 Personal data: EDI payloads can contain names and addresses. Retention purge, per-tenant export, and per-tenant deletion are supported.
 - REQ-SEC-010 Supply chain: pinned lockfile, Renovate, osv-scanner, CycloneDX SBOM per build, license allowlist (section 17).
 - REQ-SEC-011 IAM: one role per Lambda, least privilege, no wildcard resources unless AWS requires them. Builder agents get no production credentials.
+- REQ-SEC-013 User email: a user's email is taken from the identity provider's ID token or userinfo endpoint, never from an access token alone. It is stored only when the provider states it is verified (`email_verified` is true); otherwise the user has no email. The email and name are refreshed at each sign-in. `inviteUser` matches verified emails only, compared without regard to case.

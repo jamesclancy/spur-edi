@@ -1,8 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { MemoryBlobStore, OidcTokenVerifier } from '@spur/adapters-local';
+import { MemoryBlobStore, OidcTokenVerifier, OidcUserinfoClient } from '@spur/adapters-local';
 import {
   createDbClient,
   createIdentityRepository,
+  createMembersRepository,
   type DbClient,
   generateApiKeyFor,
   hashApiKey,
@@ -88,7 +89,13 @@ beforeAll(async () => {
     audience: 'spur-api',
   });
   yoga = createApiServer({
-    authenticator: createAuthenticator({ verifier, repo, clock }),
+    authenticator: createAuthenticator({
+      verifier,
+      repo,
+      clock,
+      userinfo: new OidcUserinfoClient({ issuer: `${env.oidc}/spur-local` }),
+      profiles: createMembersRepository(app.db),
+    }),
     clock,
     production: false,
     blobs: new MemoryBlobStore({ clock }),

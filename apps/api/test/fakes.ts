@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { MemoryBlobStore, MemorySecretStore, OidcTokenVerifier } from '@spur/adapters-local';
+import {
+  MemoryBlobStore,
+  MemorySecretStore,
+  OidcTokenVerifier,
+  type Userinfo,
+  type UserinfoClient,
+} from '@spur/adapters-local';
 import {
   type ApiKeyAuthRow,
   type AppUserRow,
@@ -17,7 +23,14 @@ import {
   type OperationLimits,
 } from '@spur/graphql';
 import type { BlobStore } from '@spur/ports';
-import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose';
+import {
+  createLocalJWKSet,
+  decodeJwt,
+  exportJWK,
+  generateKeyPair,
+  type JWTPayload,
+  SignJWT,
+} from 'jose';
 import { type Authenticator, createAuthenticator } from '../src/auth.ts';
 import { apiChannelRegistry } from '../src/channel-registry.ts';
 import { loadPersistedDocuments } from '../src/persisted-documents.ts';
@@ -53,6 +66,7 @@ export function sign(claims: JWTPayload = {}, key = keyPair.privateKey): Promise
   return new SignJWT({
     sub: 'sub-ada',
     email: 'ada@acme.test',
+    email_verified: true,
     name: 'Ada',
     iss: ISSUER,
     aud: AUDIENCE,
@@ -64,6 +78,28 @@ export function sign(claims: JWTPayload = {}, key = keyPair.privateKey): Promise
 }
 
 export const verifier = new OidcTokenVerifier({ issuer: ISSUER, audience: AUDIENCE, keys, clock });
+
+/**
+ * A userinfo endpoint stand-in. By default it answers with the token's own claims, as the local
+ * mock-oauth2-server does; `answer` overrides it per call. Records every call.
+ */
+export class FakeUserinfo implements UserinfoClient {
+  calls: { token: string; subject: string }[] = [];
+  answer: ((token: string, subject: string) => Promise<Userinfo>) | undefined;
+
+  async fetchUserinfo(token: string, subject: string): Promise<Userinfo> {
+    this.calls.push({ token, subject });
+    if (this.answer) return this.answer(token, subject);
+    const claims = decodeJwt(token);
+    const verified = claims.email_verified;
+    return {
+      subject: String(claims.sub),
+      ...(typeof claims.email === 'string' ? { email: claims.email } : {}),
+      ...(verified === undefined ? {} : { emailVerified: verified === true }),
+      ...(typeof claims.name === 'string' ? { name: claims.name } : {}),
+    };
+  }
+}
 
 /** An in-memory IdentityRepository: Ada is admin of acme and viewer of globex. */
 export class FakeRepo implements IdentityRepository {
@@ -102,11 +138,15 @@ export class FakeRepo implements IdentityRepository {
     ];
   }
 
+  async refreshProfile(oidcSubject: string, email: string, name: string) {
+    const found = this.users.find((u) => u.oidcSubject === oidcSubject);
+    if (found) Object.assign(found, { email, name });
+  }
   async ensureUser(user: AppUserRow) {
     const found = this.users.find((u) => u.oidcSubject === user.oidcSubject);
-    if (found) return found;
+    if (found) return { ...found };
     this.users.push(user);
-    return user;
+    return { ...user };
   }
   async membershipsOfUser(userId: string): Promise<UserMembershipRow[]> {
     return this.memberships
@@ -180,6 +220,7 @@ export function testServer(
     repo?: FakeRepo;
     production?: boolean;
     authenticator?: Authenticator;
+    userinfo?: UserinfoClient;
     limits?: Partial<OperationLimits>;
     auditWriter?: AuditWriter;
     blobs?: Pick<BlobStore, 'presignPut'>;
@@ -198,7 +239,15 @@ export function testServer(
   const persistedDocuments = new Map(loadPersistedDocuments([MANIFEST]));
   for (const text of options.documents ?? []) persistedDocuments.set(hashOf(text), text);
   const yoga = createApiServer({
-    authenticator: options.authenticator ?? createAuthenticator({ verifier, repo, clock }),
+    authenticator:
+      options.authenticator ??
+      createAuthenticator({
+        verifier,
+        repo,
+        clock,
+        userinfo: options.userinfo ?? new FakeUserinfo(),
+        profiles: repo,
+      }),
     clock,
     production: options.production ?? false,
     persistedDocuments,
