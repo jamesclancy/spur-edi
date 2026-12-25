@@ -5,11 +5,13 @@ import {
   MemoryConfigSnapshots,
   MemorySearchIndex,
   OidcTokenVerifier,
+  OidcUserinfoClient,
 } from '@spur/adapters-local';
 import {
   createAuditRepository,
   createDbClient,
   createIdentityRepository,
+  createMembersRepository,
   type DbClient,
   generateApiKeyFor,
   hashApiKey,
@@ -89,6 +91,8 @@ beforeAll(async () => {
       verifier: new OidcTokenVerifier({ issuer: `${env.oidc}/spur-local`, audience: 'spur-api' }),
       repo,
       clock,
+      userinfo: new OidcUserinfoClient({ issuer: `${env.oidc}/spur-local` }),
+      profiles: createMembersRepository(app.db),
     }),
     clock,
     production: false,
@@ -231,6 +235,29 @@ describe('AC2 Q-072 setRole and inviteUser', () => {
     });
     expect(await count()).toBe(before);
     expect(await auditRows(T.acme, 'inviteUser')).toHaveLength(auditBefore);
+  });
+
+  it('CR-039 WP-532 AC10 REQ-SEC-013 the seeded admin gets the verified email through mock-oauth2-server userinfo', async () => {
+    // Clear the stored email: only userinfo can bring it back.
+    await owner.db.execute(
+      sql`UPDATE app_user SET email = '', name = '' WHERE id = ${U.admin}::uuid`,
+    );
+    // A fresh authenticator: the shared one has seen the admin already (CR-039 option A).
+    const fresh = createAuthenticator({
+      verifier: new OidcTokenVerifier({ issuer: `${env.oidc}/spur-local`, audience: 'spur-api' }),
+      repo: createIdentityRepository(app.db),
+      clock,
+      userinfo: new OidcUserinfoClient({ issuer: `${env.oidc}/spur-local` }),
+      profiles: createMembersRepository(app.db),
+    });
+    const session = await fresh.authenticate(new Headers(await asUser('admin')));
+    expect(await session.identity.getUsers([U.admin])).toEqual([
+      { id: U.admin, email: 'admin@spur.local', name: 'Local Admin' },
+    ]);
+    const { rows } = await owner.db.execute(
+      sql`SELECT email, name FROM app_user WHERE id = ${U.admin}::uuid`,
+    );
+    expect(rows).toEqual([{ email: 'admin@spur.local', name: 'Local Admin' }]);
   });
 
   it('Q-072 inviteUser adds a user who has signed in once', async () => {

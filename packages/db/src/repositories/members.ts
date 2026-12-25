@@ -30,6 +30,12 @@ export interface MembersRepository {
    * security-definer function of migration 0003; returns ids only.
    */
   userIdsByEmail(email: string): Promise<string[]>;
+  /**
+   * Sets the email and name of the app_user row with this OIDC subject, if there is one
+   * (CR-039, REQ-SEC-013). `email` is the verified email or ''. Goes through the
+   * security-definer function of migration 0005; app_user stays read-only otherwise (Q-004).
+   */
+  refreshProfile(oidcSubject: string, email: string, name: string): Promise<void>;
 }
 
 const memberRow = z
@@ -72,6 +78,11 @@ export function createMembersRepository(db: Database): MembersRepository {
     async userIdsByEmail(email) {
       const { rows } = await db.execute(sql`SELECT id FROM spur_app_user_ids_by_email(${email})`);
       return rows.map((r) => z.object({ id: z.string() }).parse(r).id);
+    },
+    async refreshProfile(oidcSubject, email, name) {
+      await db.execute(
+        sql`SELECT spur_app_user_refresh_profile(${oidcSubject}, ${email}, ${name})`,
+      );
     },
   };
 }
