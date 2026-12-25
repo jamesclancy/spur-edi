@@ -59,6 +59,8 @@ function fakePage(
   clock: { t: number },
   statuses: Record<string, number> = {},
   empty: Set<string> = new Set(),
+  /** Paths where a modal dialog with text is open; it hides the main landmark (WP-541). */
+  dialogs: Set<string> = new Set(),
 ) {
   let path = '';
   let focus = -1;
@@ -88,8 +90,12 @@ function fakePage(
       log.push(`goto ${p}`);
       return statuses[p] ?? 200;
     },
-    // A page with content: a main landmark with text, as every console screen has.
-    hasContent: async () => (screens[path] ?? []).length > 0 && !empty.has(path),
+    // A page with content: a main landmark with text, as every console screen has, unless an
+    // open modal dialog hides it; or the open dialog's own text.
+    content: async () => ({
+      main: (screens[path] ?? []).length > 0 && !empty.has(path) && !dialogs.has(path),
+      dialog: dialogs.has(path),
+    }),
     count: async (q) => find(q).length,
     async click(q) {
       log.push(`click ${theOne(q).name}`);
@@ -178,7 +184,56 @@ describe('WP-314m journey items on a fake page', () => {
     const { page } = fakePage({ [ERRORS]: errorsScreen() }, clock, {}, new Set([ERRORS]));
     expect(
       await runJourney(journeyEnv(page, clock), [{ goto: { screen: 'errors' } }, { audit: {} }]),
-    ).toBe('item 2 (audit): the page has no main landmark with text to audit');
+    ).toBe('item 2 (audit): the page has no main landmark or open dialog with text to audit');
+  });
+
+  it('CR-037 section 10 AC3 audit runs while a modal dialog hides the main landmark, and passes without serious issues', async () => {
+    const clock = { t: 0 };
+    const { page, setAudit } = fakePage(
+      { [ERRORS]: errorsScreen() },
+      clock,
+      {},
+      new Set([ERRORS]),
+      new Set([ERRORS]),
+    );
+    let audits = 0;
+    const counted: ConsolePage = {
+      ...page,
+      audit: async () => {
+        audits++;
+        return page.audit();
+      },
+    };
+    setAudit([{ id: 'region', impact: 'moderate', nodes: 2 }]);
+    const journey: JourneyItem[] = [{ goto: { screen: 'errors' } }, { audit: {} }];
+    expect(await runJourney(journeyEnv(counted, clock), journey)).toBeUndefined();
+    expect(audits).toBe(1);
+    // A page with neither a main landmark nor an open dialog with text still fails, unaudited.
+    const empty = fakePage({ [ERRORS]: errorsScreen() }, clock, {}, new Set([ERRORS]));
+    expect(await runJourney(journeyEnv(empty.page, clock), journey)).toBe(
+      'item 2 (audit): the page has no main landmark or open dialog with text to audit',
+    );
+  });
+
+  it('CR-037 section 3 Q-668 AC5 a failed audit ends the journey: the next item does not run', async () => {
+    const clock = { t: 0 };
+    const { page, log, setAudit } = fakePage(
+      { [ERRORS]: errorsScreen() },
+      clock,
+      {},
+      new Set(),
+      new Set([ERRORS]),
+    );
+    setAudit([{ id: 'aria-dialog-name', impact: 'serious', nodes: 1 }]);
+    const symptom = await runJourney(journeyEnv(page, clock), [
+      { goto: { screen: 'errors' } },
+      { audit: {} },
+      { click: { role: 'button', name: 'Retry selected (1)' } },
+    ]);
+    expect(symptom).toBe(
+      'item 2 (audit): audit found serious or critical violations: aria-dialog-name (1 node)',
+    );
+    expect(log.some((l) => l.startsWith('click'))).toBe(false);
   });
 
   it('WP-314m AC1 the retry journey opens Errors, sees one row, selects it and presses Retry', async () => {
@@ -649,6 +704,69 @@ describe('WP-314m console runner', () => {
       },
     });
     expect(bare.symptoms[0]).toBe('step 1 (console): the console is not available on this target');
+  });
+
+  it('CR-037 section 3 Q-668 AC5 a failed audit fails the scenario naming the audit item; no later item or step runs', async () => {
+    const root = await tempRoot();
+    await writeScenario(
+      root,
+      'console-audit',
+      v2({
+        set: 'C',
+        steps: [
+          {
+            do: 'console',
+            journey: [
+              { goto: { screen: 'errors' } },
+              { audit: {} },
+              { click: { role: 'button', name: 'Retry selected (1)' } },
+            ],
+          },
+          { do: 'console', journey: [{ goto: { screen: 'errors' } }] },
+        ],
+        expect: {},
+      }),
+    );
+    const [scenario] = await loadScenarios(root, 'C');
+    if (scenario === undefined) throw new Error('no scenario');
+    const logs: string[][] = [];
+    const pages: PageOpener = async (_context, use) => {
+      const fake = fakePage({ [ERRORS]: errorsScreen() }, { t: 0 });
+      fake.setAudit([{ id: 'color-contrast', impact: 'serious', nodes: 2 }]);
+      logs.push(fake.log);
+      return use(fake.page);
+    };
+    const runner = consoleRunner({
+      env: {},
+      pages: { open: pages, close: async () => {} },
+      startServer: async () => ({ base: 'http://127.0.0.1:2', close: async () => {} }),
+    });
+    const target = fakeTarget();
+    const slugged = {
+      ...target,
+      open: async (setup: Parameters<typeof target.open>[0]) => ({
+        ...(await target.open(setup)),
+        tenantSlug: 'holdout-1',
+        apiBase: 'http://127.0.0.1:1',
+      }),
+    };
+    let t = 0;
+    const result = await runScenario(slugged, scenario, {
+      console: runner,
+      clock: { now: () => new Date(t) },
+      sleep: async (ms) => {
+        t += ms;
+      },
+    });
+    expect(result).toMatchObject({
+      passed: false,
+      step: 1,
+      symptoms: [
+        'step 1 (console): item 2 (audit): audit found serious or critical violations: color-contrast (2 nodes)',
+      ],
+    });
+    // The click after the audit never ran, and the second console step never opened a page.
+    expect(logs).toEqual([[`goto ${ERRORS}`]]);
   });
 });
 

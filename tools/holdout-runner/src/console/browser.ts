@@ -30,6 +30,15 @@ function locate(page: Page, query: Query): Locator {
   });
 }
 
+/** True when one of the elements is visible and has text. */
+async function hasText(found: Locator): Promise<boolean> {
+  for (const element of await found.all()) {
+    if (!(await element.isVisible())) continue;
+    if ((await element.innerText()).trim() !== '') return true;
+  }
+  return false;
+}
+
 /** The ConsolePage of journey.ts on a Playwright page. */
 export function playwrightPage(page: Page, waitMs: number = ITEM_WAIT_MS): ConsolePage {
   return {
@@ -37,12 +46,13 @@ export function playwrightPage(page: Page, waitMs: number = ITEM_WAIT_MS): Conso
       const response = await page.goto(path, { waitUntil: 'domcontentloaded' });
       return response?.status();
     },
-    async hasContent() {
-      const main = page.getByRole('main');
-      if ((await main.count()) === 0) return false;
-      const texts = await main.allInnerTexts();
-      return texts.some((t) => t.trim() !== '');
-    },
+    // getByRole leaves out what the accessibility tree hides: the rest of the page while a modal
+    // dialog is open (WP-541), and a closed dialog.
+    content: async () => ({
+      main: await hasText(page.getByRole('main')),
+      dialog:
+        (await hasText(page.getByRole('dialog'))) || (await hasText(page.getByRole('alertdialog'))),
+    }),
     count: (query) => locate(page, query).count(),
     async click(query) {
       await locate(page, query).click({ timeout: waitMs });
