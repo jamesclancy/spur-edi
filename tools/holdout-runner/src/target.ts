@@ -35,6 +35,11 @@ export interface Session {
   readonly tenantId: string;
   /** Codes of every outbound channel of the tenant whose twin the runner reads. */
   readonly outboundChannels: readonly string[];
+  /**
+   * Base URL of the scenario's own API instance, where its `http-in` drops and operator actions
+   * go (CR-037 section 4); local target only.
+   */
+  readonly apiBase?: string;
   /** Drops an inbound file into the twin of an inbound channel. */
   drop(channel: string, name: string, bytes: Uint8Array): Promise<void>;
   /** The files the twin of an outbound channel holds now. */
