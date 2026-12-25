@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { inboundSettingsSchema } from '../common-settings.ts';
+import { commonOutboundShape, inboundSettingsSchema } from '../common-settings.ts';
 import type { SecretField } from '../types.ts';
 
 // Section 11 `sftp` row, REQ-CH-006: the server host key is pinned in the settings. Secrets
@@ -58,6 +58,7 @@ export type SftpInboundSettings = z.infer<typeof sftpInboundSettingsSchema>;
 
 /** Outbound `sftp`: the connection, the target folder and upload-then-rename (REQ-CH-001). */
 export const sftpOutboundSettingsSchema = z.strictObject({
+  ...commonOutboundShape,
   ...sftpConnectionShape,
   outboundPath: remotePath,
   supportsRename: z.boolean().default(SFTP_DEFAULTS.supportsRename),

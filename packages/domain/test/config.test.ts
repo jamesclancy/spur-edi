@@ -211,7 +211,7 @@ describe('partner.attributes', () => {
 });
 
 describe('route schemas', () => {
-  it('REQ-DB-004 route.settings is an empty strict object', () => {
+  it('REQ-DB-004 route.settings is a strict object', () => {
     expect(routeSettingsSchema.parse({})).toEqual({});
     expect(routeSettingsSchema.safeParse({ anything: 1 }).success).toBe(false);
   });

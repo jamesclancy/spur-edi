@@ -1,4 +1,4 @@
-import { SpurError } from '@spur/domain';
+import { type HookReference, hookReferenceSchema, SpurError } from '@spur/domain';
 import { z } from 'zod';
 
 // Settings every inbound channel type shares (REQ-CH-002, REQ-CH-007, Q-049). Each inbound
@@ -112,6 +112,33 @@ export const commonInboundSettingsSchema = z
 /** Reads the common inbound fields from a channel's settings. Fails with CONFIG_INVALID. */
 export function parseCommonInboundSettings(settings: unknown): CommonInboundSettings {
   const parsed = commonInboundSettingsSchema.safeParse(settings);
+  if (!parsed.success) {
+    throw new SpurError('CONFIG_INVALID', 'Invalid channel settings', {
+      details: { paths: parsed.error.issues.map((i) => i.path.join('.')) },
+    });
+  }
+  return parsed.data;
+}
+
+// Settings every outbound channel type shares (CR-030 decision 4). Each outbound type spreads
+// `commonOutboundShape` into its own strict schema; an inbound schema does not, so a filename
+// hook on an inbound channel is an unknown key and is refused with CONFIG_INVALID.
+
+export const commonOutboundShape = {
+  /** A hook that names the outbound file (CR-030 decision 4, SPEC-Q-385); WP-319 calls it. */
+  filenameHook: hookReferenceSchema.optional(),
+};
+
+export interface CommonOutboundSettings {
+  filenameHook?: HookReference | undefined;
+}
+
+/** The common fields alone, for reading them back from parsed settings of any outbound type. */
+export const commonOutboundSettingsSchema = z.object(commonOutboundShape);
+
+/** Reads the common outbound fields from a channel's settings. Fails with CONFIG_INVALID. */
+export function parseCommonOutboundSettings(settings: unknown): CommonOutboundSettings {
+  const parsed = commonOutboundSettingsSchema.safeParse(settings);
   if (!parsed.success) {
     throw new SpurError('CONFIG_INVALID', 'Invalid channel settings', {
       details: { paths: parsed.error.issues.map((i) => i.path.join('.')) },

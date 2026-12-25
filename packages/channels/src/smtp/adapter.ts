@@ -1,6 +1,7 @@
 import { isSpurError, SpurError } from '@spur/domain';
 import nodemailer from 'nodemailer';
 import { z } from 'zod';
+import { commonOutboundShape } from '../common-settings.ts';
 import { ChannelFailure, toChannelError } from '../errors.ts';
 import {
   type MailConnectionSettings,
@@ -22,6 +23,7 @@ export const SMTP_DEFAULT_PORTS = { tls: 465, starttls: 587 } as const;
 const addresses = z.array(z.email()).min(1).max(50);
 
 export const smtpOutboundSettingsSchema = z.strictObject({
+  ...commonOutboundShape,
   ...mailConnectionShape,
   from: z.email(),
   to: addresses,

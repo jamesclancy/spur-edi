@@ -1,8 +1,40 @@
 import { z } from 'zod';
+import { hookReferenceSchema } from './hooks.ts';
 import { withoutSecretKeys } from './secrets.ts';
 
-/** `route.settings`: no field is named by the spec yet, so it is an empty strict object (Q-009). */
-export const routeSettingsSchema = withoutSecretKeys(z.strictObject({}));
+/**
+ * The filter hook of one outbound leg (CR-030 decision 4). SPEC-Q-386: `route_outbound` has no
+ * settings column, so a leg's filter hook lives in `route.settings`, naming the leg by its `seq`
+ * (as acknowledgement legs are named in bundles), which survives a save with new leg ids.
+ */
+export const outboundLegFilterSchema = z.strictObject({
+  /** The `seq` of an outbound leg of this route; the config compiler checks the leg exists. */
+  seq: z.int().positive(),
+  hook: hookReferenceSchema,
+});
+export type OutboundLegFilter = z.infer<typeof outboundLegFilterSchema>;
+
+/** Filter hooks of a route's outbound legs, each leg at most once (SPEC-Q-386). */
+export const outboundLegFiltersSchema = z
+  .array(outboundLegFilterSchema)
+  .superRefine((list, ctx) => {
+    const seen = new Set<number>();
+    list.forEach((filter, i) => {
+      if (seen.has(filter.seq)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [i, 'seq'],
+          message: `Outbound leg ${filter.seq} already has a filter hook`,
+        });
+      }
+      seen.add(filter.seq);
+    });
+  });
+
+/** `route.settings` (Q-009): a strict object; its only field is `outboundLegFilters` (Q-386). */
+export const routeSettingsSchema = withoutSecretKeys(
+  z.strictObject({ outboundLegFilters: outboundLegFiltersSchema.optional() }),
+);
 export type RouteSettings = z.infer<typeof routeSettingsSchema>;
 
 /** Longest merge window: one day. */

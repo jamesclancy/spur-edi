@@ -518,7 +518,13 @@ describe('REQ-WEB-009 envelope profiles per partner and editype (AC1, AC4)', () 
         id: 'e1',
         partnerId: 'p1',
         editype: 'X12',
-        settings: { editype: 'x12', senderId: 'ACME', receiverId: 'GLOBEX' },
+        // SPEC-Q-440: the generated form sends an untouched optional array as [].
+        settings: {
+          editype: 'x12',
+          senderId: 'ACME',
+          receiverId: 'GLOBEX',
+          overridableFields: [],
+        },
       },
     });
     expect(refresh).toHaveBeenCalled();
@@ -538,7 +544,8 @@ describe('REQ-WEB-009 envelope profiles per partner and editype (AC1, AC4)', () 
       input: {
         partnerId: 'p1',
         editype: 'EDIFACT',
-        settings: { editype: 'edifact', syntaxIdentifier: 'UNOC' },
+        // SPEC-Q-440: the generated form sends an untouched optional array as [].
+        settings: { editype: 'edifact', syntaxIdentifier: 'UNOC', overridableFields: [] },
       },
     });
     expect(dialog.queryByRole('form', { name: 'New EDIFACT envelope profile' })).toBeNull();
@@ -586,6 +593,87 @@ describe('REQ-WEB-009 envelope profiles per partner and editype (AC1, AC4)', () 
     expect(sender.getAttribute('aria-invalid')).toBe('true');
     expect(document.getElementById(`${sender.id}-error`)?.textContent).toBe('Unknown sender');
     expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe('WP-318 hook settings in the generated forms (AC10)', () => {
+  beforeEach(() => {
+    responses.UpsertEnvelopeProfile = {
+      upsertEnvelopeProfile: { envelopeProfile: { id: 'e1' }, errors: [] },
+    };
+  });
+
+  it('REQ-WEB-009 CR-030 every outbound channel form has filenameHook and no inbound form has it', () => {
+    const out = schemas.channels.filter((c) => c.direction === 'OUT');
+    const inbound = schemas.channels.filter((c) => c.direction === 'IN');
+    expect(out.length).toBeGreaterThanOrEqual(8);
+    for (const c of out) expect(Object.keys(c.settings.properties ?? {})).toContain('filenameHook');
+    for (const c of inbound) {
+      expect(Object.keys(c.settings.properties ?? {})).not.toContain('filenameHook');
+    }
+    const sftpOut = out.find((c) => c.type === 'sftp');
+    render(<SchemaForm schema={channelFormSchema(sftpOut?.settings ?? {}, 'OUT')} label="out" />);
+    expect(screen.getByText(/^(Set )?Filename hook/i)).toBeTruthy();
+  });
+
+  it('REQ-WEB-009 CR-030 Q-387 the X12 and EDIFACT envelope forms show overrideHook and overridableFields', () => {
+    for (const [editype, schema] of Object.entries(schemas.envelope)) {
+      expect(Object.keys(schema.properties ?? {})).toEqual(
+        expect.arrayContaining(['overrideHook', 'overridableFields']),
+      );
+      render(<SchemaForm schema={schema} label={editype} />);
+      const form = within(screen.getByRole('form', { name: editype }));
+      expect(form.getAllByText(/^(Set )?Override hook/i).length).toBeGreaterThan(0);
+      expect(form.getAllByText(/^Overridable fields/i).length).toBeGreaterThan(0);
+      cleanup();
+    }
+  });
+
+  it('REQ-WEB-009 Q-345 saving an untouched outbound channel sends no filenameHook', async () => {
+    const out: ChannelRow = {
+      ...sftp,
+      id: 'c2',
+      code: 'GLOBEX-OUT',
+      direction: 'OUT',
+      settings: {
+        host: 'sftp.globex.test',
+        username: 'acme',
+        hostKeys: [`SHA256:${'a'.repeat(43)}`],
+        outboundPath: '/in',
+      },
+      scheduleCron: null,
+    };
+    const developer: Role = 'DEVELOPER';
+    render(
+      <TenantProviders tenant="acme" role={developer}>
+        <ChannelsScreen channels={[out]} egressAddresses={[]} schemas={schemas.channels} />
+      </TenantProviders>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit GLOBEX-OUT' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.map((c) => c.op)).toEqual(['UpsertChannel']));
+    const { input } = (calls[0]?.variables ?? {}) as {
+      input: { settings: Record<string, unknown> };
+    };
+    expect(input.settings).toMatchObject(out.settings as Record<string, unknown>);
+    expect(input.settings).not.toHaveProperty('filenameHook');
+  });
+
+  it('REQ-WEB-009 Q-345 saving an untouched envelope profile sends no overrideHook (SPEC-Q-440)', async () => {
+    renderPartners('DEVELOPER');
+    const user = userEvent.setup();
+    const dialog = await openPartnerTab(user, 'Envelope profiles');
+    const form = within(dialog.getByRole('form', { name: 'X12 envelope profile' }));
+    await user.click(form.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.map((c) => c.op)).toEqual(['UpsertEnvelopeProfile']));
+    const { input } = (calls[0]?.variables ?? {}) as {
+      input: { settings: Record<string, unknown> };
+    };
+    expect(input.settings).not.toHaveProperty('overrideHook');
+    // SPEC-Q-440: packages/ui sends an optional array without rows as []; the question asks for
+    // it to be left out like an empty optional record (Q-345).
+    expect(input.settings).toEqual({ editype: 'x12', senderId: 'ACME', overridableFields: [] });
   });
 });
 

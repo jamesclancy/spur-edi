@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { inboundSettingsSchema } from '../common-settings.ts';
+import { commonOutboundShape, inboundSettingsSchema } from '../common-settings.ts';
 import type { SecretField } from '../types.ts';
 
 // Section 11 row `s3`: a bucket prefix, read by S3 event or by polling, written by put.
@@ -52,6 +52,7 @@ export const s3InboundSettingsSchema = inboundSettingsSchema({
 export type S3InboundSettings = z.infer<typeof s3InboundSettingsSchema>;
 
 export const s3OutboundSettingsSchema = z.strictObject({
+  ...commonOutboundShape,
   ...connectionShape,
   /**
    * Prefix the final key is written under. Each send first reads the final key's metadata

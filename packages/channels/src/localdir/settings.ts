@@ -1,6 +1,6 @@
 import { isAbsolute, resolve } from 'node:path';
 import { z } from 'zod';
-import { inboundSettingsSchema } from '../common-settings.ts';
+import { commonOutboundShape, inboundSettingsSchema } from '../common-settings.ts';
 
 // Section 11 row `localdir`: folder watch in, write out. Development only, never deployed.
 
@@ -34,6 +34,7 @@ export const localdirInboundSettingsSchema = inboundSettingsSchema({
 export type LocaldirInboundSettings = z.infer<typeof localdirInboundSettingsSchema>;
 
 export const localdirOutboundSettingsSchema = z.strictObject({
+  ...commonOutboundShape,
   /** Folder outbound files are written to. */
   folder: folderSchema,
 });

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { inboundSettingsSchema } from '../common-settings.ts';
+import { commonOutboundShape, inboundSettingsSchema } from '../common-settings.ts';
 import type { SecretField } from '../types.ts';
 
 // Section 11 row `as2`, REQ-CH-010: Transfer Family profiles, agreements and connectors do the
@@ -29,6 +29,7 @@ const profileShape = {
  * certificate or key material included, is refused with CONFIG_INVALID by the registry.
  */
 export const as2OutboundSettingsSchema = z.strictObject({
+  ...commonOutboundShape,
   connectorId: as2ConnectorIdSchema,
   ...profileShape,
   /** Whether the partner returns an MDN; the local stub sends none when false. */
