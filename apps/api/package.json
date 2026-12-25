@@ -45,5 +45,9 @@
     "typescript": "catalog:",
     "vitest": "catalog:",
     "yaml": "catalog:"
+  },
+  "exports": {
+    "./local-adapters": "./src/local-adapters.ts",
+    "./src/*": "./src/*"
   }
 }

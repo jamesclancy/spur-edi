@@ -11,6 +11,7 @@ import {
   type LogSink,
   type MetricsSink,
   type RunFunctions,
+  scheduleIdOf,
   syncSchedules,
 } from '@spur/engine';
 import type { AdapterSet, Clock } from '@spur/ports';
@@ -37,7 +38,9 @@ export interface LocalWorkerOptions {
   metrics?: MetricsSink;
   /**
    * Default: built from the environment, and closed by `stop`. A runtime passed in is left open,
-   * so a test can stop the worker and start another on the same stores.
+   * so a test can stop the worker and start another on the same stores; `stop` then removes the
+   * poll schedules this worker added to it, so its tenants' channels are not polled after it
+   * stops (WP-310d). The schedules of a runtime the worker owns go when it is closed.
    */
   runtime?: LocalRuntime;
   /** Default under `memory`: compile each tenant from `SPUR_DATABASE_URL`. None under `local`. */
@@ -113,19 +116,43 @@ function databasePublisher(env: LocalWorkerEnv, log: LogSink): SnapshotPublisher
  * The node-cron schedules live and die with this process, so the record of what was applied must
  * too: `syncSchedules` skips a version it has applied already, and under `local` the tracking table
  * outlives the process, so a restart would find the version applied and register nothing.
+ *
+ * Returns the ids of the schedules it added, so `stop` can remove them from a shared runtime.
  */
 async function startSchedules(
   adapters: AdapterSet,
   tenants: readonly string[],
   log: LogSink,
-): Promise<void> {
+): Promise<string[]> {
   const applied = createMemoryTrackingStore({ clock: adapters.clock });
   const deps = { schedules: adapters.schedules, tracking: applied, log };
+  const ids: string[] = [];
   for (const tenantId of tenants) {
     try {
-      await syncSchedules(deps, tenantId, await adapters.configSnapshots.current(tenantId));
+      const result = await syncSchedules(
+        deps,
+        tenantId,
+        await adapters.configSnapshots.current(tenantId),
+      );
+      ids.push(...result.upserted.map((channelId) => scheduleIdOf(tenantId, channelId)));
     } catch (error) {
       log.warn('worker.schedules_failed', { tenantId, ...errorFields(error) });
+    }
+  }
+  return ids;
+}
+
+/** Removes the schedules a worker added to a runtime it does not own; a failure is logged. */
+async function removeSchedules(
+  adapters: AdapterSet,
+  ids: readonly string[],
+  log: LogSink,
+): Promise<void> {
+  for (const id of ids) {
+    try {
+      await adapters.schedules.remove(id);
+    } catch (error) {
+      log.warn('worker.schedule_remove_failed', { scheduleId: id, ...errorFields(error) });
     }
   }
 }
@@ -153,12 +180,13 @@ export async function startLocalWorker(
     }));
   const { adapters } = runtime;
   const s3 = createAwsS3ClientFactory();
+  let scheduleIds: string[] = [];
   try {
     const publish =
       options.publishSnapshots ??
       (env.SPUR_RUNTIME === 'memory' ? databasePublisher(env, log) : undefined);
     await publish?.(adapters, env.SPUR_WORKER_TENANTS);
-    await startSchedules(adapters, env.SPUR_WORKER_TENANTS, log);
+    scheduleIds = await startSchedules(adapters, env.SPUR_WORKER_TENANTS, log);
 
     // One registry for the stage handlers and the run functions.
     const as2StubRoot = await prepareAs2StubRoot(env.SPUR_AS2_STUB_DIR, log);
@@ -252,6 +280,8 @@ export async function startLocalWorker(
       },
       stop() {
         stopping ??= (async () => {
+          // Before the consumer stops, so no tick of this worker's tenants is queued after it.
+          if (!owned) await removeSchedules(adapters, scheduleIds, log);
           await sources.close();
           await housekeeping?.stop();
           await passes.idle();
@@ -267,6 +297,7 @@ export async function startLocalWorker(
   } catch (error) {
     s3.destroy();
     if (owned) await runtime.close();
+    else await removeSchedules(adapters, scheduleIds, log);
     throw error;
   }
 }
