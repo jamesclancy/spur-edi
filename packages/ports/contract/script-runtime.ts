@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type {
+  HookFileInfoData,
+  HookKind,
   ScriptBundle,
   ScriptHost,
   ScriptInput,
   ScriptLimits,
   ScriptLogEntry,
+  ScriptResult,
   ScriptRuntime,
   ScriptSession,
   StateEntry,
@@ -103,6 +106,46 @@ ${body}
   },
 });
 `;
+
+const HOOK_FUNCTION: Record<HookKind, string> = {
+  outboundFilename: 'filename(file, ctx)',
+  routeFilter: 'matches(doc, ctx)',
+  envelopeOverride: 'fields(doc, ctx)',
+};
+
+/** Wraps a hook function body in a hook module (CR-030): `file` or `doc`, and `ctx`, in scope. */
+export const hook = (kind: HookKind, body: string, prefix = ''): string =>
+  `import { defineHook } from '@spur/mapping-sdk';
+${prefix}
+export default defineHook({
+  kind: '${kind}',
+  ${HOOK_FUNCTION[kind]} {
+${body}
+  },
+});
+`;
+
+/** The outbound file a filename hook sees in the suite. */
+export const HOOK_FILE: HookFileInfoData = {
+  editype: 'x12',
+  messageType: '850',
+  artifactId: '0190a000-0000-7000-8000-0000000000c1',
+  controlRef: '000000123',
+};
+
+/** A hook run's input: a filename hook gets `HOOK_FILE` and the file's types with an empty tree. */
+export function hookInput(kind: HookKind, overrides: Partial<ScriptInput> = {}): ScriptInput {
+  if (kind !== 'outboundFilename') return scriptInput({ hook: { kind }, ...overrides });
+  return scriptInput({
+    document: {
+      editype: HOOK_FILE.editype,
+      messageType: HOOK_FILE.messageType,
+      tree: { rec: HOOK_FILE.messageType, f: {} },
+    },
+    hook: { kind, file: HOOK_FILE },
+    ...overrides,
+  });
+}
 
 const ECHO = mapping(`    const out = ctx.newDoc();
     out.add('header', { orderNumber: inn.require('BGM', '1004') });
@@ -475,38 +518,224 @@ export function describeScriptRuntime(
       expect(skipped.sideEffects.state).toHaveLength(2);
     });
 
-    it('REQ-SCR-012 AC9 a hook that allocates a counter or writes state gets MAPPING_ERROR', async () => {
-      for (const write of [
-        `ctx.counters.next('seq')`,
-        `ctx.state.set('ns', 'k', 1)`,
-        `ctx.state.delete('ns', 'k')`,
-      ]) {
-        const result = await runOnce(
-          mapping(`    try { ${write}; } catch { /* swallowed */ }\n    return ctx.newDoc();`),
-          { kind: 'hook' },
-        );
-        expect(result.outcome, write).toMatchObject({ kind: 'error', code: 'MAPPING_ERROR' });
-        expect(result.sideEffects, write).toEqual({ counters: [], state: [] });
+    const runHook = async (
+      kind: HookKind,
+      source: string,
+      options: {
+        input?: Partial<ScriptInput>;
+        host?: ScriptHost;
+        limits?: Partial<ScriptLimits>;
+      } = {},
+    ) => {
+      const session = await open(options.limits);
+      return session.run(
+        await h.compile(source, 'hook'),
+        hookInput(kind, options.input),
+        options.host ?? fakeScriptHost(),
+      );
+    };
+    const expectError = (result: ScriptResult, code: string, message?: RegExp) => {
+      expect(result.outcome).toMatchObject({ kind: 'error', code });
+      if (message !== undefined) {
+        expect((result.outcome as { message: string }).message).toMatch(message);
+      }
+      expect(result.hookValue).toBeUndefined();
+      expect(result.outputs).toEqual([]);
+      expect(result.sideEffects).toEqual({ counters: [], state: [] });
+    };
+
+    it('REQ-SCR-012 CR-030 AC1 a filename hook returns its name as hookValue and nothing else', async () => {
+      const result = await runHook(
+        'outboundFilename',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: the hook's own template literal.
+        hook('outboundFilename', '    return `ORD_${file.controlRef}.edi`;'),
+      );
+      expect(result).toEqual({
+        outcome: { kind: 'ok' },
+        hookValue: 'ORD_000000123.edi',
+        outputs: [],
+        emitted: [],
+        chained: [],
+        logs: [],
+        sideEffects: { counters: [], state: [] },
+      });
+    });
+
+    it('REQ-SCR-012 CR-030 AC2 a route filter decides from the document and an override returns fields', async () => {
+      const filter = hook('routeFilter', `    return doc.value('BGM', '1004') === 'PO-1';`);
+      const doc = (po: string) => ({
+        editype: 'edifact' as const,
+        messageType: 'ORDERS_D96A',
+        tree: { rec: 'ROOT', f: {}, c: [{ rec: 'BGM', f: { '1004': po } }] },
+      });
+      const yes = await runHook('routeFilter', filter, { input: { document: doc('PO-1') } });
+      expect(yes.outcome).toEqual({ kind: 'ok' });
+      expect(yes.hookValue).toBe(true);
+      const no = await runHook('routeFilter', filter, { input: { document: doc('PO-2') } });
+      expect(no.outcome).toEqual({ kind: 'ok' });
+      expect(no.hookValue).toBe(false);
+      const override = await runHook(
+        'envelopeOverride',
+        hook('envelopeOverride', `    return { ISA06: 'ACME' };`),
+      );
+      expect(override.outcome).toEqual({ kind: 'ok' });
+      expect(override.hookValue).toEqual({ ISA06: 'ACME' });
+      expect(override.outputs).toEqual([]);
+    });
+
+    it('REQ-SCR-012 CR-030 Q-387 AC3 a hook value that fails its kind check is MAPPING_ERROR with a location', async () => {
+      const cases: Array<[HookKind, string]> = [
+        ['outboundFilename', `''`],
+        ['outboundFilename', `'a/b'`],
+        ['outboundFilename', `'a'.repeat(256)`],
+        ['outboundFilename', `42 as unknown as string`],
+        ['routeFilter', `1 as unknown as boolean`],
+        ['routeFilter', `'true' as unknown as boolean`],
+        ['envelopeOverride', `['ACME'] as unknown as Record<string, string>`],
+        ['envelopeOverride', `{ ISA06: 5 } as unknown as Record<string, string>`],
+        ['envelopeOverride', `{ isa06: 'ACME' }`],
+      ];
+      for (const [kind, value] of cases) {
+        const source = hook(kind, `    return ${value};`);
+        const result = await runHook(kind, source);
+        expectError(result, 'MAPPING_ERROR', new RegExp(`${kind} hook returned`));
+        expect(result.outcome, value).toMatchObject({
+          location: {
+            file: 'mapping.ts',
+            line: source.split('\n').findIndex((l) => l.includes('return')) + 1,
+          },
+        });
       }
     });
 
-    it('REQ-SCR-012 AC9 a hook may read code lists, state, the clock and log', async () => {
+    it('REQ-SCR-012 CR-030 AC5 a wrong export, a wrong kind and a mapping given input.hook are MAPPING_ERROR', async () => {
+      const wrongExport = await runHook('routeFilter', ECHO);
+      expectError(wrongExport, 'MAPPING_ERROR', /defineMapping/);
+      const wrongKind = await runHook('outboundFilename', hook('routeFilter', '    return true;'));
+      expectError(wrongKind, 'MAPPING_ERROR', /routeFilter hook/);
+      const session = await open();
+      const mappingGivenHook = await session.run(
+        await h.compile(ECHO, 'mapping'),
+        scriptInput({ hook: { kind: 'routeFilter' } }),
+        fakeScriptHost(),
+      );
+      expectError(mappingGivenHook, 'MAPPING_ERROR');
+    });
+
+    it('REQ-SCR-012 CR-030 a hook bundle needs input.hook, and a filename hook its file (CONFIG_INVALID)', async () => {
+      const session = await open();
+      const filter = await h.compile(hook('routeFilter', '    return true;'), 'hook');
+      await expectSpurError(session.run(filter, scriptInput(), fakeScriptHost()), 'CONFIG_INVALID');
+      const name = await h.compile(hook('outboundFilename', `    return 'x';`), 'hook');
+      await expectSpurError(
+        session.run(name, scriptInput({ hook: { kind: 'outboundFilename' } }), fakeScriptHost()),
+        'CONFIG_INVALID',
+      );
+    });
+
+    it('REQ-SCR-012 Q-232 AC6 a hook context is read-only: no emit, chain, skip, newDoc, counters or state writes', async () => {
+      const absent = await runHook(
+        'routeFilter',
+        hook(
+          'routeFilter',
+          `    const c = ctx as any;
+    return [c.emit, c.chain, c.skip, c.newDoc, c.counters, c.setBusinessRef, c.state.set, c.state.delete].every((v) => v === undefined)
+      && Object.keys(ctx).sort().join(',') === 'codes,envelope,fail,fmt,log,now,partners,route,state';`,
+        ),
+      );
+      expect(absent.outcome).toEqual({ kind: 'ok' });
+      expect(absent.hookValue).toBe(true);
+      for (const call of [
+        `(ctx as any).counters.next('seq')`,
+        `(ctx as any).state.set('ns', 'k', 1)`,
+        `(ctx as any).emit(doc)`,
+        `(globalThis as any).__spurHost.counterNext('seq', 'never')`,
+        `(globalThis as any).__spurHost.stateSet('ns', 'k', '1')`,
+        `(globalThis as any).__spurHost.stateDelete('ns', 'k')`,
+      ]) {
+        const result = await runHook(
+          'routeFilter',
+          hook('routeFilter', `    try { ${call}; } catch { /* swallowed */ }\n    return true;`),
+        );
+        if (call.includes('__spurHost')) {
+          expectError(result, 'MAPPING_ERROR', /read-only/);
+        } else {
+          // A missing member is a TypeError; caught, the hook goes on and returns true.
+          expect(result.outcome, call).toEqual({ kind: 'ok' });
+          expect(result.sideEffects, call).toEqual({ counters: [], state: [] });
+        }
+      }
+      const uncaught = await runHook(
+        'routeFilter',
+        hook('routeFilter', `    (ctx as any).state.delete('ns', 'k');\n    return true;`),
+      );
+      expectError(uncaught, 'MAPPING_ERROR', /TypeError/);
+    });
+
+    it('REQ-SCR-012 AC6 a hook may read code lists, state, the clock and fmt, and log', async () => {
       const host = fakeScriptHost({
         codes: { units: { PCE: 'piece' } },
         state: [{ namespace: 'ns', key: 'k', value: 'v', version: 1 }],
       });
-      const result = await runOnce(
-        mapping(`    const out = ctx.newDoc();
-    out.add('read', { unit: ctx.codes.lookup('units', 'PCE'), code: ctx.codes.reverse('units', 'piece'), state: ctx.state.get('ns', 'k'), now: ctx.now() });
-    ctx.log.warn('hook ran');
-    return out;`),
-        { kind: 'hook', host },
+      const result = await runHook(
+        'envelopeOverride',
+        hook(
+          'envelopeOverride',
+          `    ctx.log.warn('hook ran', { n: 1 });
+    return {
+      ISA06: String(ctx.codes.lookup('units', 'PCE')),
+      ISA08: String(ctx.state.get('ns', 'k')),
+      GS02: ctx.now(),
+      GS03: ctx.fmt.pad('7', 3, '0'),
+    };`,
+        ),
+        { host },
       );
       expect(result.outcome).toEqual({ kind: 'ok' });
-      expect(result.outputs[0]?.tree).toMatchObject({
-        c: [{ f: { unit: 'piece', code: 'PCE', state: 'v', now: RUN_CLOCK } }],
+      expect(result.hookValue).toEqual({
+        ISA06: 'piece',
+        ISA08: 'v',
+        GS02: RUN_CLOCK,
+        GS03: '007',
       });
-      expect(host.logged).toEqual([{ level: 'warn', message: 'hook ran' }]);
+      expect(result.logs).toEqual([{ level: 'warn', message: 'hook ran', data: { n: 1 } }]);
+      expect(host.logged).toEqual(result.logs);
+    });
+
+    it('REQ-SCR-003 SPEC-Q-390 AC7 ctx.fail is a fail outcome and doc.require a FIELD_MISSING error', async () => {
+      const failed = await runHook(
+        'routeFilter',
+        hook('routeFilter', `    return ctx.fail('X1', 'm');`),
+      );
+      expect(failed.outcome).toEqual({ kind: 'fail', tenantCode: 'X1', message: 'm' });
+      expect(failed.hookValue).toBeUndefined();
+      const missing = await runHook(
+        'routeFilter',
+        hook('routeFilter', `    return doc.require('NOPE', '9999') === 'x';`),
+      );
+      expectError(missing, 'FIELD_MISSING');
+      const thrown = await runHook(
+        'routeFilter',
+        hook('routeFilter', `    throw new Error('boom');`),
+      );
+      expectError(thrown, 'MAPPING_ERROR', /boom/);
+    });
+
+    it('REQ-SCR-004 REQ-SCR-009 AC9 the same hook, input and clock give the same value', async () => {
+      const source = hook(
+        'outboundFilename',
+        `    return file.controlRef + '_' + new Date().toISOString().slice(0, 10) + '_' + Math.random().toString(36).slice(2, 8) + '.edi';`,
+      );
+      const first = await runHook('outboundFilename', source);
+      expect(first.outcome).toEqual({ kind: 'ok' });
+      expect(first.hookValue).toMatch(/^000000123_2026-12-22_[0-9a-z]+\.edi$/);
+      for (let i = 0; i < 2; i++) {
+        expect((await runHook('outboundFilename', source)).hookValue).toBe(first.hookValue);
+      }
+      const reseeded = await runHook('outboundFilename', source, {
+        input: { randomSeed: 'seed-2' },
+      });
+      expect(reseeded.hookValue).not.toBe(first.hookValue);
     });
 
     it('REQ-SCR-002 run after close fails with INTERNAL', async () => {

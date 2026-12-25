@@ -1,8 +1,8 @@
-import { SpurError } from '@spur/domain';
+import { hasIllegalFilenameCharacters, isRemoteFilename, SpurError } from '@spur/domain';
 import type { Clock, TrackingStore } from '@spur/ports';
 
 // REQ-CH-001 outbound filename templates. Hook-script names (REQ-SCR-012) are out of scope
-// here and belong to deliver (WP-307).
+// here and belong to deliver (WP-307); both use the remote filename rule of packages/domain.
 
 export const FILENAME_PLACEHOLDERS = [
   'partner',
@@ -42,10 +42,6 @@ export interface FilenameDeps {
   counter?: CounterAllocator;
 }
 
-/** Characters no remote file system or protocol here accepts in a name. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it rejects.
-const ILLEGAL = /[/\\:*?"<>|\u0000-\u001f\u007f]/;
-const MAX_NAME_LENGTH = 255;
 const DATE_FORMAT = /^(?:YYYY|YY|MM|DD|[-_.])+$/;
 const TIME_FORMAT = /^(?:HH|mm|ss|SSS|[-_.])+$/;
 const COUNTER_KEY = /^[A-Za-z0-9._-]{1,100}$/;
@@ -90,7 +86,7 @@ export function parseFilenameTemplate(template: string): FilenameToken[] {
 }
 
 function text(value: string): FilenameToken {
-  if (ILLEGAL.test(value)) {
+  if (hasIllegalFilenameCharacters(value)) {
     throw invalid('Filename template has characters not allowed in a remote filename');
   }
   return { kind: 'text', text: value };
@@ -193,7 +189,7 @@ export async function renderFilename(
         if (value === undefined || value === '') {
           throw invalid('Filename placeholder has no value', { placeholder: token.name });
         }
-        if (ILLEGAL.test(value)) {
+        if (hasIllegalFilenameCharacters(value)) {
           throw invalid('Filename value has characters not allowed in a remote filename', {
             placeholder: token.name,
           });
@@ -221,13 +217,8 @@ export async function renderFilename(
 
 /** Returns a remote name that is safe as one file in the channel's folder, else CONFIG_INVALID. */
 export function checkFilename(name: string): string {
-  if (
-    name === '' ||
-    name === '.' ||
-    name === '..' ||
-    name.length > MAX_NAME_LENGTH ||
-    ILLEGAL.test(name)
-  ) {
+  // The rule lives in packages/domain, shared with outbound filename hooks (CR-030).
+  if (!isRemoteFilename(name)) {
     throw invalid('The filename is not a valid remote filename');
   }
   return name;

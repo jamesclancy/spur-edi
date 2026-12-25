@@ -53,6 +53,16 @@ describeEscapeCategory('huge strings', [
     return ctx.newDoc();`),
     verify: (result) =>
       expect((result.outcome as { message: string }).message).toMatch(/limited to 65536 bytes/),
+    hook: {
+      reason:
+        'a hook has no ctx.state.set: the huge value goes to the bridge, which refuses any hook write',
+      body: `    (globalThis as any).__spurHost.stateSet('ns', 'k', JSON.stringify({ blob: 'v'.repeat(${MB}) }));
+    return true;`,
+      verify: (result) =>
+        expect((result.outcome as { message: string }).message).toMatch(
+          /cannot write state|Invalid arguments to state\.set/,
+        ),
+    },
   },
   {
     name: 'a 1 MB code-list key and list name are refused at the bridge',
@@ -82,6 +92,16 @@ describeEscapeCategory('huge strings', [
     limits,
     source: mapping(`    ctx.counters.next('c'.repeat(${MB}));
     return ctx.newDoc();`),
+    hook: {
+      reason:
+        'a hook has no ctx.counters: the huge key goes to the bridge, which refuses any hook counter',
+      body: `    (globalThis as any).__spurHost.counterNext('c'.repeat(${MB}), 'never');
+    return true;`,
+      verify: (result) =>
+        expect((result.outcome as { message: string }).message).toMatch(
+          /cannot allocate counters|Invalid arguments to counters\.next/,
+        ),
+    },
   },
   {
     name: 'parseDecimalText overflow: a 100,000-digit quantity is MAPPING_ERROR',

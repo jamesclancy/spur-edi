@@ -65,6 +65,14 @@ describeEscapeCategory('forged results', [
     limits: { maxOutputDocuments: 3 },
     source: forge(result({ outputs: [doc(), doc()], emitted: [doc(), doc()] })),
     verify: noForgery,
+    hook: {
+      reason: 'a hook makes no documents: any is MAPPING_ERROR, never a limit (SPEC-Q-390)',
+      expect: 'MAPPING_ERROR',
+      verify: (r) => {
+        noForgery(r);
+        expect((r.outcome as { message: string }).message).toMatch(/hooks make no documents/);
+      },
+    },
   },
   {
     name: 'an output with an invalid tree',

@@ -1,7 +1,21 @@
 import { SpurError } from '@spur/domain';
 import type { Node } from '@spur/edi-core';
-import type { Doc, Editype, MapContext, MappingDef } from '../../index.js';
-import { isEditype } from './define.ts';
+import type {
+  Doc,
+  Editype,
+  HookContext,
+  HookFileInfo,
+  HookKind,
+  MapContext,
+  MappingDef,
+} from '../../index.js';
+import {
+  HOOK_FUNCTIONS,
+  isDefinedHook,
+  isDefinedMapping,
+  isEditype,
+  isHookKind,
+} from './define.ts';
 import { createDoc, type DocState, requireDoc } from './doc.ts';
 import { ReadTracker, type TrackedReads } from './reads.ts';
 import { createServices } from './services.ts';
@@ -41,6 +55,8 @@ export interface RunInput {
   chainDepth: number;
   limits: { maxOutputDocuments: number; maxChainDepth: number };
   kind: 'mapping' | 'hook';
+  /** A hook run's kind and, for `outboundFilename`, the file (CR-030); absent for a mapping. */
+  hook?: { kind: HookKind; file?: HookFileInfo };
   /** Test bench only (WP-205 part 2): record the input fields the mapping reads. */
   trackReads?: boolean;
 }
@@ -69,10 +85,36 @@ export interface RunResult {
   businessRef?: string;
   /** The input fields read, when the input asked for `trackReads`. */
   reads?: TrackedReads;
+  /** A hook run's return value, when the hook returned (CR-030). */
+  hook?: HookReturn;
+}
+
+/**
+ * What a hook returned (CR-030). `value` when it has its kind's type (a string, a boolean, or a
+ * plain object of strings), otherwise `problem` names what it was instead, never its content.
+ * `source` is the hook function's source text, from which the host finds its `return` in the
+ * bundle (REQ-SCR-008). The host checks the value again, fully (it never trusts this result).
+ */
+export interface HookReturn {
+  value?: string | boolean | Record<string, string>;
+  problem?: string;
+  source?: string;
 }
 
 /** Thrown by `skip` and `fail` to unwind `map`; the outcome itself is kept in `run`. */
 class Stop {}
+
+// Taken when the prelude loads, before the script's top level can replace them.
+const apply = Reflect.apply;
+const functionSource = Function.prototype.toString;
+const getPrototypeOf = Object.getPrototypeOf;
+const ownKeys = Reflect.ownKeys;
+const getOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
+const isArray = Array.isArray;
+const ObjectPrototype = Object.prototype;
+
+/** The longest hook function source the result carries for the location (REQ-SCR-008). */
+const MAX_HOOK_SOURCE = 65_536;
 
 function deepFreeze<T>(value: T): T {
   if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
@@ -117,9 +159,32 @@ function checkTarget(target: unknown): { editype: Editype; messageType: string }
   };
 }
 
+/**
+ * The prelude entry: runs the bundle's default export as a mapping or, when the input's `kind` is
+ * `hook`, as a hook (CR-030), and returns the result as JSON text.
+ */
+export function runScript(exported: unknown, inputJson: string, host: SdkHost): string {
+  const input = JSON.parse(inputJson) as RunInput;
+  if (input.kind === 'hook') return JSON.stringify(hookRun(exported, input, host));
+  return JSON.stringify(mappingRun(exported as MappingDef, input, host));
+}
+
 /** Runs `mapping.map` on the input and returns the result as JSON text. */
 export function runMapping(mapping: MappingDef, inputJson: string, host: SdkHost): string {
-  const input = JSON.parse(inputJson) as RunInput;
+  return JSON.stringify(mappingRun(mapping, JSON.parse(inputJson) as RunInput, host));
+}
+
+function mappingRun(mapping: MappingDef, input: RunInput, host: SdkHost): RunResult {
+  // CR-030 "Port": hooks run only from hook bundles.
+  if (input.hook !== undefined) throw mappingError('A mapping bundle cannot run as a hook');
+  if (isDefinedHook(mapping)) {
+    throw mappingError(
+      "The mapping bundle's default export is a defineHook result, not defineMapping",
+    );
+  }
+  if (typeof mapping !== 'object' || mapping === null || typeof mapping.map !== 'function') {
+    throw mappingError('The script has no default export from defineMapping with a map function');
+  }
   const outputs: OutDocument[] = [];
   const emitted: OutDocument[] = [];
   const chained: OutDocument[] = [];
@@ -208,5 +273,132 @@ export function runMapping(mapping: MappingDef, inputJson: string, host: SdkHost
   const result: RunResult = { outcome: stopped ?? { kind: 'ok' }, outputs, emitted, chained };
   if (businessRef !== undefined) result.businessRef = businessRef;
   if (tracker !== undefined) result.reads = tracker.result();
-  return JSON.stringify(result);
+  return result;
+}
+
+/** What a returned value is, for a message that never shows the value itself. */
+function typeName(value: unknown): string {
+  if (value === null) return 'null';
+  if (isArray(value)) return 'an array';
+  const t = typeof value;
+  if (t === 'object') return 'an object that is not a plain object';
+  if (t === 'undefined') return 'undefined';
+  return /^[aeiou]/.test(t) ? `an ${t}` : `a ${t}`;
+}
+
+/** The type check of a hook's return value (CR-030 "Limits"); the host checks the rest. */
+function hookReturn(kind: HookKind, value: unknown): HookReturn {
+  switch (kind) {
+    case 'outboundFilename':
+      return typeof value === 'string'
+        ? { value }
+        : { problem: `${typeName(value)}, not a string` };
+    case 'routeFilter':
+      return typeof value === 'boolean'
+        ? { value }
+        : { problem: `${typeName(value)}, not a boolean` };
+    case 'envelopeOverride': {
+      if (typeof value !== 'object' || value === null || isArray(value)) {
+        return { problem: `${typeName(value)}, not a plain object` };
+      }
+      const proto: unknown = getPrototypeOf(value);
+      if (proto !== ObjectPrototype && proto !== null) {
+        return { problem: 'an object that is not a plain object' };
+      }
+      const fields: Record<string, string> = Object.create(null);
+      for (const key of ownKeys(value)) {
+        if (typeof key !== 'string') return { problem: 'an object with a symbol key' };
+        const field = getOwnPropertyDescriptor(value, key);
+        if (field === undefined || field.enumerable !== true) continue;
+        if (!('value' in field)) return { problem: 'an object with an accessor property' };
+        if (typeof field.value !== 'string') {
+          return { problem: `an object whose value at one address is ${typeName(field.value)}` };
+        }
+        fields[key] = field.value;
+      }
+      return { value: fields };
+    }
+  }
+}
+
+function sourceOf(fn: unknown): string | undefined {
+  try {
+    const text: unknown = apply(functionSource, fn, []);
+    return typeof text === 'string' && text.length <= MAX_HOOK_SOURCE ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * CR-030 hook entry: checks the default export is a `defineHook` result of the asked kind, calls
+ * the kind's function with its argument and a read-only `HookContext` (REQ-SCR-012), and returns
+ * the value with a type check. Nothing the hook writes leaves the run: there are no outputs.
+ */
+function hookRun(exported: unknown, input: RunInput, host: SdkHost): RunResult {
+  const kind = input.hook?.kind;
+  if (!isHookKind(kind)) throw mappingError('A hook run needs input.hook.kind');
+  if (isDefinedMapping(exported)) {
+    throw mappingError(
+      "The hook bundle's default export is a defineMapping result; a hook needs defineHook",
+    );
+  }
+  if (!isDefinedHook(exported)) {
+    throw mappingError("The hook bundle's default export is not a defineHook result");
+  }
+  if (exported.kind !== kind) {
+    throw mappingError(`The hook is a ${exported.kind} hook, but a ${kind} hook was asked for`);
+  }
+  let stopped: RunOutcome | undefined;
+  const services = createServices(host);
+  const ctx: HookContext = Object.freeze({
+    route: deepFreeze(input.context.route),
+    partners: deepFreeze(input.context.partners),
+    envelope: deepFreeze(input.context.envelope),
+    codes: services.codes,
+    state: Object.freeze({ get: services.state.get }),
+    log: services.log,
+    now: services.now,
+    fmt: services.fmt,
+    fail(code: string, message: string): never {
+      stopped ??= {
+        kind: 'fail',
+        tenantCode: text(code, 'ctx.fail code', true),
+        message: text(message, 'ctx.fail message'),
+      };
+      throw new Stop();
+    },
+  });
+
+  const fn: unknown = (exported as unknown as Record<string, unknown>)[HOOK_FUNCTIONS[kind]];
+  let arg: unknown;
+  if (kind === 'outboundFilename') {
+    // `input.document` is not read: callers pass the file's types with an empty tree.
+    const file = input.hook?.file;
+    if (typeof file !== 'object' || file === null) {
+      throw mappingError('An outboundFilename hook run needs input.hook.file');
+    }
+    arg = deepFreeze({ ...file });
+  } else {
+    const d = input.document;
+    arg = createDoc(d.tree, d.editype, d.messageType);
+  }
+  let returned: unknown;
+  try {
+    returned = apply(fn as (...a: unknown[]) => unknown, exported, [arg, ctx]);
+  } catch (error) {
+    if (stopped === undefined) throw error;
+  }
+  const result: RunResult = {
+    outcome: stopped ?? { kind: 'ok' },
+    outputs: [],
+    emitted: [],
+    chained: [],
+  };
+  if (stopped === undefined) {
+    const hook = hookReturn(kind, returned);
+    const source = sourceOf(fn);
+    result.hook = source === undefined ? hook : { ...hook, source };
+  }
+  return result;
 }

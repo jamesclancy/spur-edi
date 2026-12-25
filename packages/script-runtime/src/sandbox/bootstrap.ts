@@ -189,11 +189,12 @@ export const SEAL_SOURCE = `(function () {
   function invoke(input) {
     try {
       const exports = globalThis.__spurMapping;
-      const mapping = exports !== null && typeof exports === 'object' ? exports.default : undefined;
-      if (mapping === null || typeof mapping !== 'object' || typeof mapping.map !== 'function') {
-        throw new TypeError('The script has no default export from defineMapping with a map function');
+      const def = exports !== null && typeof exports === 'object' ? exports.default : undefined;
+      // A mapping has a map function, a hook a kind (CR-030); the prelude checks the rest.
+      if (def === null || typeof def !== 'object' || (typeof def.map !== 'function' && !('kind' in def))) {
+        throw new TypeError('The script has no default export from defineMapping or defineHook');
       }
-      const payload = run(mapping, input);
+      const payload = run(def, input);
       if (typeof payload !== 'string') throw new TypeError('The SDK prelude returned no JSON text');
       return { kind: 'result', payload };
     } catch (e) {
