@@ -1,0 +1,119 @@
+import { isTempName } from '@spur/channels';
+import type { z } from 'zod';
+import { type OutboundFile, SetupError } from '../../target.ts';
+
+/** A channel of the scenario's tenant as the API returns it (`channels { ... settings }`). */
+export interface TwinChannel {
+  id: string;
+  code: string;
+  direction: 'in' | 'out';
+  type: string;
+  settings: Record<string, unknown>;
+}
+
+/** The manifest's secret of one channel (`password`, or `privateKey` with `passphrase`). */
+export type TwinSecrets = Readonly<Record<string, string>>;
+
+/**
+ * What the local target does with the twin of one channel type (WP-314b). The location is the
+ * channel's folder or remote path: the inbound path of an inbound channel, the outbound path of an
+ * outbound one. Every failure is a `SetupError` whose message names the channel code and type
+ * only: never a host, a path, a secret or a file's bytes (section 17 reporting rule).
+ */
+export interface TwinDriver {
+  /** True when the twin cannot be reached without the manifest's secret for the channel. */
+  readonly needsSecret: boolean;
+  /** The location a scenario must hold alone, for example `sftp://host:22/upload/in`. */
+  claimKey(channel: TwinChannel): string;
+  /** Connects and checks that the location exists (creating it if missing) and holds no files. */
+  prepare(channel: TwinChannel, secrets: TwinSecrets): Promise<void>;
+  /**
+   * Uploads to a temporary name in the location and renames, as a partner's upload lands.
+   * SPEC-Q-336 point 1: a drop triggers no poll; a pull channel receives on its bundle schedule.
+   */
+  drop(channel: TwinChannel, secrets: TwinSecrets, name: string, bytes: Uint8Array): Promise<void>;
+  /** The files in the location, top level only, never under a temporary name (REQ-ENG-006). */
+  list(channel: TwinChannel, secrets: TwinSecrets): Promise<OutboundFile[]>;
+  /** Removes the files the scenario left in the location, top level only. */
+  clean(channel: TwinChannel, secrets: TwinSecrets): Promise<void>;
+  /** Closes whatever connections the driver holds. Never throws. */
+  close(): Promise<void>;
+}
+
+/** Makes the driver of one type for one session. */
+export type TwinDriverFactory = () => TwinDriver;
+
+/** Driver factories by channel type. */
+export type TwinDrivers = Readonly<Record<string, TwinDriverFactory>>;
+
+/** The failure of a twin step, safe for the report. */
+export const twinError = (channel: Pick<TwinChannel, 'code'>, what: string): SetupError =>
+  new SetupError(`channel ${channel.code}: ${what}`);
+
+/** A non-empty location at the start of a scenario (Q-287 point 2). */
+export const notEmpty = (channel: Pick<TwinChannel, 'code'>): SetupError =>
+  twinError(channel, 'the twin location is not empty');
+
+/** Parses a channel's settings for its driver; invalid settings name the type only. */
+export function twinSettings<T>(channel: TwinChannel, schema: z.ZodType<T>): T {
+  const parsed = schema.safeParse(channel.settings);
+  if (!parsed.success) throw twinError(channel, `the ${channel.type} twin settings are invalid`);
+  return parsed.data;
+}
+
+/** The location of a channel: its inbound path when inbound, else its outbound path. */
+export const locationOf = (
+  channel: TwinChannel,
+  settings: { inboundPath?: string | undefined; outboundPath?: string | undefined },
+): string => {
+  const path = channel.direction === 'in' ? settings.inboundPath : settings.outboundPath;
+  if (path === undefined) {
+    throw twinError(channel, `the ${channel.type} twin settings are invalid`);
+  }
+  return path;
+};
+
+/** The names of a listing a scenario reads or cleans: regular files without temporary names. */
+export const visibleFiles = (entries: readonly { name: string; isFile: boolean }[]): string[] =>
+  entries
+    .filter((e) => e.isFile && !isTempName(e.name))
+    .map((e) => e.name)
+    .sort();
+
+/** The temporary name an upload goes to before its rename (the watchers and polls skip it). */
+export const tempNameOf = (name: string): string => `.${name}.spur-tmp`;
+
+/** Joins a remote folder and a name with one `/`. */
+export const remoteJoin = (folder: string, name: string): string =>
+  folder.endsWith('/') ? `${folder}${name}` : `${folder}/${name}`;
+
+/**
+ * A remote location in one comparable form: `<scheme>://<host>:<port>/<path>`. A relative path is
+ * relative to the account's home, so it is qualified with the user name.
+ */
+export function remoteClaimKey(
+  scheme: string,
+  host: string,
+  port: number,
+  username: string,
+  path: string,
+): string {
+  const segments: string[] = [];
+  for (const part of path.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') segments.pop();
+    else segments.push(part);
+  }
+  const base = path.startsWith('/') ? '' : `~${username}/`;
+  return `${scheme}://${host.toLowerCase()}:${port}/${base}${segments.join('/')}`;
+}
+
+/** Runs tasks one after another: an FTP control connection carries one command at a time. */
+export function serial(): <T>(task: () => Promise<T>) => Promise<T> {
+  let tail: Promise<unknown> = Promise.resolve();
+  return (task) => {
+    const run = tail.then(task, task);
+    tail = run.catch(() => {});
+    return run;
+  };
+}

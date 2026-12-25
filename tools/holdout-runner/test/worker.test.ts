@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { createMemoryTrackingStore, MemorySearchIndex, SystemClock } from '@spur/adapters-local';
+import {
+  createMemoryTrackingStore,
+  MemoryScheduleStore,
+  MemorySearchIndex,
+  SystemClock,
+} from '@spur/adapters-local';
+import { scheduleIdOf, scheduleTarget } from '@spur/engine';
 import type { ArtifactIndexDoc } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
-import { tenantArtifacts } from '../src/local/worker.ts';
+import { removeTenantSchedules, tenantArtifacts } from '../src/local/worker.ts';
 
 describe('artifact reads of the local target (format "expect.artifacts")', () => {
   it('AC5 artifacts come from the tracking store: index hits are read again, and their lineage walked', async () => {
@@ -52,5 +58,39 @@ describe('artifact reads of the local target (format "expect.artifacts")', () =>
     expect(found[0]?.status).toBe(stored.status);
     expect(stored.status).not.toBe('error');
     expect(await tenantArtifacts({ search, tracking, clock }, randomUUID())).toEqual([]);
+  });
+});
+
+describe('a scenario worker on a shared runtime (WP-314b)', () => {
+  it("REQ-CH-002 AC1 stopping removes only that tenant's poll schedules, so a finished scenario stops polling", async () => {
+    const schedules = new MemoryScheduleStore();
+    const [done, next] = [randomUUID(), randomUUID()];
+    const [inbound, outbound, other] = [randomUUID(), randomUUID(), randomUUID()];
+    for (const [tenant, channel] of [
+      [done, inbound],
+      [next, other],
+    ] as const) {
+      await schedules.upsert(
+        scheduleIdOf(tenant, channel),
+        '* * * * * *',
+        'UTC',
+        scheduleTarget(tenant, channel),
+      );
+    }
+    const configSnapshots = {
+      current: async (tenantId: string) => {
+        expect(tenantId).toBe(done);
+        return {
+          channels: [
+            { id: inbound, direction: 'in' as const },
+            { id: outbound, direction: 'out' as const },
+          ],
+        };
+      },
+    };
+
+    await removeTenantSchedules({ schedules, configSnapshots }, done);
+
+    expect(schedules.list().map((e) => e.id)).toEqual([scheduleIdOf(next, other)]);
   });
 });

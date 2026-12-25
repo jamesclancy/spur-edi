@@ -1,7 +1,7 @@
 import { publishTenantConfig } from '@spur/config-compiler';
 import type { Database } from '@spur/db';
-import type { LogSink } from '@spur/engine';
-import type { Artifact, Clock, SearchIndex, TrackingStore } from '@spur/ports';
+import { type LogSink, scheduleIdOf } from '@spur/engine';
+import type { Artifact, Clock, ScheduleStore, SearchIndex, TrackingStore } from '@spur/ports';
 import { type LocalRuntime, startLocalWorker } from '@spur/worker/local';
 import type { TenantWorker } from './target.ts';
 
@@ -63,6 +63,32 @@ export async function tenantArtifacts(
   return [...found.values()];
 }
 
+/** The part of the runtime that `removeTenantSchedules` reads and changes. */
+export interface TenantScheduleDeps {
+  schedules: Pick<ScheduleStore, 'remove'>;
+  configSnapshots: {
+    current(tenantId: string): Promise<{ channels: readonly { id: string; direction: string }[] }>;
+  };
+}
+
+/**
+ * Removes the poll schedules of a tenant's inbound channels. `startLocalWorker` adds them to the
+ * runtime's scheduler, and its `stop` closes the scheduler only with a runtime it owns. On a shared
+ * runtime a finished scenario's channels would keep polling every tick and take the ingest slots
+ * from the next scenario's worker (WP-314b: the last scenario of a run was never polled).
+ */
+export async function removeTenantSchedules(
+  adapters: TenantScheduleDeps,
+  tenantId: string,
+): Promise<void> {
+  const config = await adapters.configSnapshots.current(tenantId);
+  for (const channel of config.channels) {
+    if (channel.direction === 'in') {
+      await adapters.schedules.remove(scheduleIdOf(tenantId, channel.id));
+    }
+  }
+}
+
 /**
  * Starts the WP-310 local worker for one scenario tenant (SPEC-Q-287 point 1). It publishes the
  * tenant's snapshot first, compiled from PostgreSQL after the secrets are stored, so the channels
@@ -87,7 +113,16 @@ export function localWorkerStarter(options: WorkerStarterOptions) {
       },
     );
     return {
-      stop: () => worker.stop(),
+      async stop() {
+        try {
+          // A shared runtime outlives the worker, and so would the tenant's schedules.
+          if (options.runtime !== undefined) {
+            await removeTenantSchedules(worker.runtime.adapters, tenantId);
+          }
+        } finally {
+          await worker.stop();
+        }
+      },
       artifacts: () => tenantArtifacts(worker.runtime.adapters, tenantId),
     };
   };
