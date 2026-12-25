@@ -423,10 +423,7 @@ export function databaseGrammarsSource(
   };
 }
 
-/**
- * A draft's version (SPEC-Q-245): a new draft is the highest version plus one; an existing draft
- * keeps its number unless a later version has appeared since, and then moves above it.
- */
+/** Refusal message of `extendsOwnVersion`. */
 const SELF_VERSION = 'A grammar cannot extend a grammar of its own name and version';
 
 /**
@@ -445,6 +442,10 @@ function extendsOwnVersion(
   );
 }
 
+/**
+ * A draft's version (SPEC-Q-245): a new draft is the highest version plus one; an existing draft
+ * keeps its number unless a later version has appeared since, and then moves above it.
+ */
 export function nextDraftVersion(current: number | null, maxVersion: number): number {
   return current !== null && current >= maxVersion ? current : maxVersion + 1;
 }

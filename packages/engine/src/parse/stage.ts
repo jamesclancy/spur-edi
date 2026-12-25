@@ -367,7 +367,6 @@ export function processPrefix({ tenantId, id, createdAt }: Artifact): string {
   return `t/${tenantId}/proc/${createdAt.slice(0, 10).replaceAll('-', '/')}/${id}`;
 }
 
-/** Adds a tree; the tree of a failed document is left out when it does not fit. */
 /**
  * Appends a document's tree as a `tree` record, followed by the record that names its grammar
  * (`appendGrammar`). Returns the tree's record number; undefined when a failed document's tree does
