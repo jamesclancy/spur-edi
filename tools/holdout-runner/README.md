@@ -89,10 +89,9 @@ that path through `/_captures`, oldest first, bodies unchanged, and names each o
 3. its position among the path's captures: `1`, `2`, ...
 
 This is the format 2 rule of CR-037 section 6; format 1 uses it too (Q-336 point 3). A scenario
-starts only when its path holds no captures, and the runner deletes the captures under the path
-when the scenario ends. That delete takes every path the channel's path is a prefix of, so the
-`http-out` URLs of scenarios that may run at the same time should not be prefixes of one another
-(`/capture/a` and `/capture/ab`); reads are always exact.
+starts only when its path holds no captures, and the runner deletes the captures on the path
+when the scenario ends. Reads and that delete take the exact path only (`DELETE /_captures?path=`),
+so a scenario on `/capture/a` never touches the captures of one on `/capture/ab`.
 
 An `expect.outbound` entry may give `http` (format 2): `method` (`POST` or `PUT`) and `headers`
 (header name to glob, names compared case-insensitively) are checked against the captured request.
