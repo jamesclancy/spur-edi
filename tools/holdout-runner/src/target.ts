@@ -13,6 +13,8 @@ export interface ArtifactView {
   status: string;
   stage: string;
   ackState: string;
+  /** When the partner's acknowledgement is due (REQ-ACK-004), for an `expected` one. */
+  ackDueAt?: string | undefined;
   filename?: string | undefined;
   messageType?: string | undefined;
   businessRef?: string | undefined;

@@ -484,6 +484,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
           stage: a.stage,
           status: a.status,
           ackState: a.ackState,
+          ackDueAt: a.ackDueAt,
           filename: a.filename,
           messageType: a.messageType,
           businessRef: a.businessRef,
