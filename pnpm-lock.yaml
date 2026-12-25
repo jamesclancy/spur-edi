@@ -1566,6 +1566,12 @@ importers:
       decimal.js:
         specifier: 'catalog:'
         version: 10.6.0
+      imapflow:
+        specifier: 'catalog:'
+        version: 2.15.1
+      nodemailer:
+        specifier: 'catalog:'
+        version: 10.6.10
       ssh2-sftp-client:
         specifier: 'catalog:'
         version: 13.0.1
