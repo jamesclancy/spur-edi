@@ -4,8 +4,10 @@ import { createMemoryTrackingStore, MemoryBlobStore } from '@spur/adapters-local
 import type { BundleEntities, BundlesRepository, Database, ImportChange } from '@spur/db';
 import { type BundleContent, buildBundleArchive, SpurError } from '@spur/domain';
 import type { AuditEntry } from '@spur/graphql';
+import { sourceHash } from '@spur/script-runtime';
 import { describe, expect, it } from 'vitest';
 import { type ConfigImporter, databaseBundlesSource } from '../src/sources/bundles.ts';
+import { compileMappingSource } from '../src/sources/mappings.ts';
 import { clock, T, U } from './fakes.ts';
 
 // Unit tests of the WP-522 import paths of the Postgres bundles source over in-memory stores and
@@ -283,5 +285,86 @@ describe('WP-522 bundles source: apply', () => {
       null,
     );
     await expect(source.previewImport(key)).rejects.toThrow('Choose a tenant first');
+  });
+});
+
+// WP-538: the import compiles every mapping version from its source before the diff, so the
+// preview, the hash and the writes carry the fresh compile, never the bundle's script.
+const MAPPING_SOURCE = `import { defineMapping } from '@spur/mapping-sdk';
+export default defineMapping((input) => input);
+`;
+const mappingWith = (fields: Record<string, unknown>, source = MAPPING_SOURCE) => ({
+  code: 'M1',
+  name: 'M',
+  fromEditype: 'json',
+  fromMessageType: 'in',
+  toEditype: 'json',
+  toMessageType: 'out',
+  currentVersion: 1,
+  versions: [
+    {
+      version: 1,
+      source,
+      compiledJs: 'globalThis.TAMPERED = 1;',
+      sourceMap: null,
+      sdkVersion: '9.9.9',
+      sourceHash: sourceHash(source),
+      notes: null,
+      ...fields,
+    },
+  ],
+});
+const mappingArchive = (fields: Record<string, unknown> = {}, source?: string) =>
+  archive({ mappings: [mappingWith(fields, source)] } as unknown as Partial<BundleContent>);
+
+describe('WP-538 bundles source: mapping scripts are recompiled', () => {
+  it('Q-655 REQ-SEC-003 the preview and the writes carry the fresh compile, never the bundle script', async () => {
+    const compiled = await compileMappingSource(MAPPING_SOURCE);
+    if (!compiled.ok) throw new Error('the test source does not compile');
+    const s = setup();
+    const key = await s.stage(mappingArchive());
+    const diff = await s.source.previewImport(key);
+    if ('invalid' in diff) throw new Error(diff.invalid);
+    const expected = {
+      compiledJs: compiled.compiledJs,
+      sourceMap: compiled.sourceMap,
+      sdkVersion: compiled.sdkVersion,
+      sourceHash: compiled.sourceHash,
+    };
+    expect(diff.changes[0]?.after).toMatchObject({ versions: [expected] });
+    expect(JSON.stringify(diff.changes)).not.toContain('TAMPERED');
+    const result = await s.source.applyImport(key, diff.diffHash, U.ada, s.record);
+    expect('run' in result).toBe(true);
+    expect(s.calls.apply.at(-1)?.[0]?.after).toMatchObject({ versions: [expected] });
+    expect(JSON.stringify(s.calls.apply)).not.toContain('TAMPERED');
+    expect(JSON.stringify(s.audits)).not.toContain('TAMPERED');
+  });
+
+  it('Q-655 AC6 REQ-API-009 bundles differing only in compiled fields give the same changes and hash', async () => {
+    const s = setup();
+    const a = await s.source.previewImport(await s.stage(mappingArchive()));
+    const b = await s.source.previewImport(
+      await s.stage(mappingArchive({ compiledJs: null, sourceMap: 'x', sdkVersion: '0.0.1' })),
+    );
+    const c = await s.source.previewImport(
+      await s.stage(mappingArchive({}, `${MAPPING_SOURCE}// changed\n`)),
+    );
+    if ('invalid' in a || 'invalid' in b || 'invalid' in c) throw new Error('expected diffs');
+    expect(b).toEqual(a);
+    expect(c.diffHash).not.toBe(a.diffHash);
+  });
+
+  it('Q-656 AC3 a version that does not compile is invalid at preview and apply; nothing is written', async () => {
+    const s = setup();
+    const key = await s.stage(mappingArchive({}, 'export default {'));
+    const invalid = {
+      invalid: expect.stringMatching(
+        /^mappings M1 version 1 does not compile at line 1 column \d+$/,
+      ),
+    };
+    expect(await s.source.previewImport(key)).toEqual(invalid);
+    expect(await s.source.applyImport(key, 'h', U.ada, s.record)).toEqual(invalid);
+    expect(s.calls).toMatchObject({ apply: [], compile: 0, publish: 0 });
+    expect(s.audits).toEqual([]);
   });
 });
