@@ -4,7 +4,7 @@ import {
   parseCommonOutboundSettings,
   renderFilename,
 } from '@spur/channels';
-import { type HookReference, isRemoteFilename } from '@spur/domain';
+import type { HookReference } from '@spur/domain';
 import type { Artifact, CompiledChannel, CompiledConfig, HookFileInfoData } from '@spur/ports';
 import { callHook, type HookDeps, HookError, hookPartner } from '../hooks/index.ts';
 import type { LogSink } from '../logging.ts';
@@ -89,7 +89,7 @@ async function hookName(
   };
   const route = config.routes.find((r) => r.id === file.routeId);
   const deps: HookDeps = { tenantId: file.tenantId, config, adapters, log };
-  const name = await callHook(deps, {
+  return callHook(deps, {
     ref,
     kind: 'outboundFilename',
     file: info,
@@ -109,15 +109,10 @@ async function hookName(
     // The id is a UUIDv5, so a re-run draws the same numbers (REQ-SCR-009).
     randomSeed: file.id,
   });
-  if (!isRemoteFilename(name)) {
-    // The runtime checks the name already; this guards a runtime that did not.
-    throw new HookError('MAPPING_ERROR', 'The outboundFilename hook returned an invalid name', {
-      hookKind: 'outboundFilename',
-      mapping: ref.mapping,
-    });
-  }
-  return name;
 }
+
+const isSentFile = ({ kind, direction, stage }: Artifact): boolean =>
+  kind === 'file' && direction === 'out' && stage === 'sent';
 
 /**
  * When the file was created. A resend is a new file artifact, a child of the file it repeats
@@ -132,7 +127,8 @@ async function nameTime(
     const [parentId] = current.parentIds;
     if (parentId === undefined) break;
     const parent = await tracking.getArtifact(current.tenantId, parentId);
-    if (parent === null || parent.kind !== 'file' || parent.direction !== 'out') break;
+    // Only a sent file is resent; a merged output's parent, its batch file, is never sent.
+    if (parent === null || !isSentFile(parent)) break;
     current = parent;
   }
   return current.createdAt;

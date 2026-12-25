@@ -15,8 +15,9 @@ import type {
 } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
 import { BACKOFF_MINUTES, createRunFunctions, type EngineDeps } from '../../src/index.ts';
-import { createWorld, events, TENANT, type World } from '../framework/support.ts';
+import { createWorld, events, RUN, TENANT, type World } from '../framework/support.ts';
 import {
+  CHANNEL,
   channel,
   enveloped,
   FILE,
@@ -35,6 +36,25 @@ const SELF = '01900000-0000-7000-8000-0000000000a2';
 const ROUTE = '01900000-0000-7000-8000-0000000000e1';
 const RETRY_RUN = '01900000-0000-7000-8000-0000000000aa';
 const TOTAL_MINUTES = BACKOFF_MINUTES.reduce((a, b) => a + b, 0);
+const BATCH = '01900000-0000-7000-8000-0000000000b1';
+
+/**
+ * A merge batch file opened at 10:00 (an outbound file that stays at `translated`), and its merged
+ * output, created three hours later as the batch file's child.
+ */
+async function mergedFile(world: World): Promise<void> {
+  await world.adapters.tracking.createArtifact(TENANT, {
+    id: BATCH,
+    kind: 'file',
+    direction: 'out',
+    stage: 'translated',
+    runId: RUN,
+    editype: 'x12',
+    channelId: CHANNEL,
+  });
+  world.adapters.clock.advanceSeconds(3 * 3600);
+  await enveloped(world, {}, BATCH);
+}
 
 const route: CompiledRoute = {
   id: ROUTE,
@@ -422,4 +442,46 @@ it('REQ-CH-001 AC10 a channel without a hook still names by its template', async
   await envelopedFile(world);
   await pump(world);
   expect(await readdir(folder)).toEqual(['BIGBOX_000000017']);
+});
+
+describe('the time a name is made with', () => {
+  it('REQ-CH-001 Q-267 AC10 a merged file is named with its own time, not its batch file time', async () => {
+    const { channel: out, folder } = await hookChannel(
+      { filenameTemplate: 'm_{time:HHmmss}.x12' },
+      null,
+    );
+    const world = await hookWorld([out], []);
+    await mergedFile(world);
+    await pump(world);
+    expect(await readdir(folder)).toEqual(['m_130000.x12']);
+  });
+
+  it('REQ-CH-001 Q-267 AC3 a merged file hook clock is its own time', async () => {
+    const { channel: out, folder } = await hookChannel();
+    const world = await hookWorld(
+      [out],
+      [await hookBundle('NAME', "    return 'h_' + ctx.now().slice(11, 19).replace(/:/g, '');")],
+    );
+    await mergedFile(world);
+    await pump(world);
+    expect(await readdir(folder)).toEqual(['h_130000']);
+  });
+
+  it('section 8 Resend AC3 a resend of a merged file uses the merged file time', async () => {
+    const { channel: out, folder } = await hookChannel(
+      { filenameTemplate: 'm_{time:HHmmss}.x12' },
+      null,
+    );
+    const { channel: other, folder: otherFolder } = await hookChannel(
+      { id: OTHER_CHANNEL, code: 'OTHER', filenameTemplate: 'r_{time:HHmmss}.x12' },
+      null,
+    );
+    const world = await hookWorld([out, other], []);
+    await mergedFile(world);
+    await pump(world);
+    expect(await readdir(folder)).toEqual(['m_130000.x12']);
+    world.adapters.clock.advanceSeconds(3600);
+    await resend(world, OTHER_CHANNEL);
+    expect(await readdir(otherFolder)).toEqual(['r_130000.x12']);
+  });
 });

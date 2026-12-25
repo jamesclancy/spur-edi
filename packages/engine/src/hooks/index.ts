@@ -1,4 +1,4 @@
-import { type HookReference, isSpurError, SpurError } from '@spur/domain';
+import { type HookReference, isRemoteFilename, isSpurError, SpurError } from '@spur/domain';
 import type {
   Clock,
   CompiledConfig,
@@ -195,7 +195,7 @@ function placeholderDocument(file: HookFileInfoData | undefined): ScriptDocument
 }
 
 const VALUE_TYPES: Record<HookKind, (value: unknown) => boolean> = {
-  outboundFilename: (value) => typeof value === 'string',
+  outboundFilename: (value) => typeof value === 'string' && isRemoteFilename(value),
   routeFilter: (value) => typeof value === 'boolean',
   envelopeOverride: (value) =>
     typeof value === 'object' &&
@@ -212,7 +212,7 @@ function checkedValue<K extends HookKind>(
   const { outcome, hookValue } = result;
   if (outcome.kind !== 'ok') throw outcomeError(outcome, bundle, kind);
   if (!VALUE_TYPES[kind](hookValue)) {
-    // The runtime checks the value against its kind; this guards a runtime that did not.
+    // The runtime checks the value against its kind (a filename too); this guards one that did not.
     throw new HookError(
       'MAPPING_ERROR',
       `The ${kind} hook returned no valid value`,

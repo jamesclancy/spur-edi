@@ -57,15 +57,22 @@ export async function deliverWorld(
   return createWorld({ channels: [channel(over)], partners });
 }
 
-/** An outbound file at `enveloped` with its bytes stored, and its deliver job sent. */
-export async function enveloped(world: World, over: Partial<NewArtifact> = {}): Promise<void> {
+/**
+ * An outbound file at `enveloped` with its bytes stored, and its deliver job sent. With `parentId`
+ * it is written as that artifact's child, as a merged output is of its batch file.
+ */
+export async function enveloped(
+  world: World,
+  over: Partial<NewArtifact> = {},
+  parentId?: string,
+): Promise<void> {
   const { blobs, tracking } = world.adapters;
   await blobs.put(OUT_KEY, Buffer.from(BODY), {
     tenantId: TENANT,
     artifactId: FILE,
     contentType: 'application/edi-x12',
   });
-  await tracking.createArtifact(TENANT, {
+  const created: NewArtifact = {
     id: FILE,
     kind: 'file',
     direction: 'out',
@@ -78,7 +85,9 @@ export async function enveloped(world: World, over: Partial<NewArtifact> = {}): 
     channelId: CHANNEL,
     blob: { key: OUT_KEY },
     ...over,
-  });
+  };
+  if (parentId === undefined) await tracking.createArtifact(TENANT, created);
+  else await tracking.writeChildren(TENANT, parentId, [created]);
   await sendJob(world);
 }
 
