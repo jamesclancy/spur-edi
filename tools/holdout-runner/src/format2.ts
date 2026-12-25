@@ -4,6 +4,7 @@
 import { API_KEY_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER } from '@spur/channels';
 import { findSecretKeys, tenantSettingsSchema } from '@spur/domain';
 import { z } from 'zod';
+import { tokensIn } from './bindings.ts';
 import {
   ACK_STATES,
   artifactEntry,
@@ -489,11 +490,21 @@ const PREPARED_FOLDER_RULE =
  * `/` (an `s3` prefix) are allowed.
  */
 // SPEC-Q-521: CR-037 section 5 gives prepared folders as absolute paths, so they stay allowed.
-export function isScenarioFolder(folder: string): boolean {
+export function isScenarioFolder(folder: string, scenario = '{scenario}'): boolean {
   if (folder.includes('\\') || folder.includes('\0')) return false;
   const segments = folder.replace(/^\//, '').replace(/\/$/, '').split('/');
   if (segments.some((s) => s === '' || s === '.' || s === '..')) return false;
-  return segments.some((s) => s.includes('{scenario}'));
+  return segments.some((s) => s.includes(scenario));
+}
+
+/**
+ * The part of a prepared folder up to its first segment that holds `scenario`: the folder the
+ * runner makes first, and removes last (review of #288). Call after `isScenarioFolder`.
+ */
+export function scenarioRoot(folder: string, scenario: string): string {
+  const segments = folder.split('/');
+  const at = segments.findIndex((s) => s.includes(scenario));
+  return segments.slice(0, at + 1).join('/');
 }
 
 function crossFieldRules(m: Omit<Manifest2, never>, ctx: z.RefinementCtx): void {
@@ -532,6 +543,9 @@ function crossFieldRules(m: Omit<Manifest2, never>, ctx: z.RefinementCtx): void 
     (binding.prepare?.folders ?? []).forEach((folder, i) => {
       if (!isScenarioFolder(folder))
         issue(ctx, [...at, 'prepare', 'folders', i], PREPARED_FOLDER_RULE);
+      // Review of #288: a `{twin.*}` value comes from the bundle and could hold `..`.
+      if ([...tokensIn(folder)].some((t) => t !== '{scenario}'))
+        issue(ctx, [...at, 'prepare', 'folders', i], 'only {scenario} may be used in prepare');
     });
     const folders = new Set(binding.prepare?.folders ?? []);
     (binding.prepare?.files ?? []).forEach((f, i) => {

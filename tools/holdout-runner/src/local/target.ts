@@ -13,6 +13,7 @@ import { apiKey, membership, tenant } from '@spur/db/schema';
 import type { Artifact, Clock } from '@spur/ports';
 import { z } from 'zod';
 import { replaceTokens, TokenError, tokenValues } from '../bindings.ts';
+import { isScenarioFolder, scenarioRoot } from '../format2.ts';
 import {
   type ArtifactView,
   type ChannelBinding,
@@ -408,20 +409,26 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     const placed = new Set<Twin>();
     try {
       for (const prepared of folders) {
-        const { twin, at, folder } = prepared;
+        const { twin, folder } = prepared;
         const support = twin.driver.folders as TwinFolders;
-        // A folder that is there already is not the scenario's: refused, and never removed.
-        // A parent of a folder this session made just now was made by it too.
-        const made = madeFolders.some((c) => c.twin === twin && isUnder(c.folder, folder));
-        const there =
-          !made &&
-          (await guard(twin, 'check a prepared folder', () =>
-            support.exists(twin.channel, twin.secrets, folder),
-          ));
-        if (there)
-          throw new SetupError(`channel ${twin.channel.code}: a prepared folder already exists`);
-        madeFolders.push(prepared);
-        await guard(twin, 'prepare a folder', () => twin.driver.prepare(at, twin.secrets));
+        // Review of #288: the `{scenario}` folder first, so the one `mkdir -p` makes is removed too.
+        const root = scenarioRoot(folder, token);
+        const steps =
+          root === folder
+            ? [prepared]
+            : [{ ...prepared, folder: root, at: support.at(twin.channel, root) }, prepared];
+        for (const step of steps) {
+          // Made by this session already (the same twin and folder, checked absent then).
+          if (madeFolders.some((c) => c.twin === twin && c.folder === step.folder)) continue;
+          // Every other folder that is there already is not the scenario's: refused, never removed.
+          const there = await guard(twin, 'check a prepared folder', () =>
+            support.exists(twin.channel, twin.secrets, step.folder),
+          );
+          if (there)
+            throw new SetupError(`channel ${twin.channel.code}: a prepared folder already exists`);
+          madeFolders.push(step);
+          await guard(twin, 'prepare a folder', () => twin.driver.prepare(step.at, twin.secrets));
+        }
       }
       for (const twin of twins.values()) {
         await guard(twin, 'prepare the location', () =>
@@ -593,8 +600,15 @@ async function bindChannels(
       channel.settings = upsertChannel.channel.settings;
     }
     if (binding.prepare !== undefined) {
+      const folders = replace(binding.prepare.folders);
+      // Review of #288: the Q-521 rule holds for the folders as the twin gets them.
+      if (folders.some((f) => !isScenarioFolder(f, scenario))) {
+        throw new SetupError(
+          `channel ${code}: a prepared folder breaks the folder rule after its tokens are replaced`,
+        );
+      }
       out.set(code, {
-        folders: replace(binding.prepare.folders),
+        folders,
         files: binding.prepare.files.map((f) => ({
           name: f.name,
           folder: f.folder === undefined ? undefined : replace(f.folder),

@@ -1,4 +1,4 @@
-import { access, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, readdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TestClock } from '@spur/adapters-local';
 import { MemoryS3Server } from '@spur/channels/testing';
@@ -688,7 +688,7 @@ describe('prepared folders and files (CR-037 section 5)', () => {
         bundle: Buffer.from('zip'),
         secrets: {},
         channels: ['out'],
-        bindings: { out: prepareOf(['/a'], []) },
+        bindings: { out: prepareOf(['/a/{scenario}'], []) },
       }),
     ).rejects.toThrow('channel out: the http-out twin has no folders');
   });
@@ -735,6 +735,33 @@ describe('prepared folders are the scenario own (review of #286)', () => {
     ).resolves.toMatchObject({ name: 'bound' });
   });
 
+  /**
+   * The driver of `type` from `twins`, whose `folders.exists` first lets `appear` put a folder in
+   * place: the scenario's folder names hold its random `{scenario}` value, so a folder that is
+   * "already there" can only be made once that value is known.
+   */
+  const withAppearing = (
+    twins: TwinDrivers,
+    type: string,
+    appear: (folder: string) => Promise<void> | void,
+  ): TwinDrivers => ({
+    ...twins,
+    [type]: (context) => {
+      const driver = (twins[type] as NonNullable<TwinDrivers[string]>)(context);
+      const folders = driver.folders as NonNullable<typeof driver.folders>;
+      return {
+        ...driver,
+        folders: {
+          ...folders,
+          exists: async (channel, secrets, folder) => {
+            await appear(folder);
+            return folders.exists(channel, secrets, folder);
+          },
+        },
+      };
+    },
+  });
+
   it('WP-314g localdir: a prepared folder that already exists fails the setup and is left as it was', async () => {
     const root = await tempRoot();
     const api = fakeApi([
@@ -746,18 +773,24 @@ describe('prepared folders are the scenario own (review of #286)', () => {
         settings: { folder: join(root, 'in') },
       },
     ]);
-    const target = createLocalTarget(api.options(defaultTwinDrivers));
-    // A folder that is there before the scenario, with a file in it (an earlier run's, or anyone's).
-    const existing = join(root, 'kept');
-    await mkdir(existing);
-    await writeFile(join(existing, 'theirs.edi'), 'THEIRS');
+    // A folder that is there before the runner makes it, with a file in it (anyone's).
+    let existing = '';
+    const twins = withAppearing(defaultTwinDrivers, 'localdir', async (folder) => {
+      if (!folder.includes('kept-')) return;
+      existing = folder;
+      await mkdir(folder, { recursive: true });
+      await writeFile(join(folder, 'theirs.edi'), 'THEIRS');
+    });
+    const target = createLocalTarget(api.options(twins));
     const error = await target
       .open({
         name: 'prep',
         bundle: Buffer.from('zip'),
         secrets: {},
         channels: ['in'],
-        bindings: { in: prepareOf([join(root, 'own-{scenario}'), existing]) },
+        bindings: {
+          in: prepareOf([join(root, 'own-{scenario}'), join(root, 'kept-{scenario}')]),
+        },
       })
       .then(
         () => undefined,
@@ -772,29 +805,38 @@ describe('prepared folders are the scenario own (review of #286)', () => {
 
   it('WP-314g sftp: a prepared folder that already exists fails the setup and is left as it was, even when empty', async () => {
     const remote = new MemoryRemote();
-    remote.write('/upload/kept/theirs.edi', 'THEIRS');
-    remote.mkdirs('/upload/empty');
     const api = fakeApi([
       { id: 'c1', code: 'in', direction: 'IN', type: 'sftp', settings: sftpSettings(remote) },
     ]);
-    const target = createLocalTarget(
-      api.options({ ...defaultTwinDrivers, sftp: () => createSftpDriver(memorySftp(remote)) }),
+    const existing: string[] = [];
+    const twins = withAppearing(
+      { ...defaultTwinDrivers, sftp: () => createSftpDriver(memorySftp(remote)) },
+      'sftp',
+      (folder) => {
+        if (folder.includes('kept-')) remote.write(`${folder}/theirs.edi`, 'THEIRS');
+        else if (folder.includes('empty-')) remote.mkdirs(folder);
+        else return;
+        existing.push(folder);
+      },
     );
-    for (const existing of ['/upload/kept', '/upload/empty']) {
+    const target = createLocalTarget(api.options(twins));
+    for (const other of ['/upload/kept-{scenario}', '/upload/empty-{scenario}']) {
       await expect(
         target.open({
           name: 'prep',
           bundle: Buffer.from('zip'),
           secrets: { in: { password: remote.password } },
           channels: ['in'],
-          bindings: { in: prepareOf(['/upload/own-{scenario}', existing]) },
+          bindings: { in: prepareOf(['/upload/own-{scenario}', other]) },
         }),
       ).rejects.toThrow('channel in: a prepared folder already exists');
     }
-    expect(remote.files.get('/upload/kept/theirs.edi')?.toString()).toBe('THEIRS');
-    expect(remote.dirs.has('/upload/empty')).toBe(true);
+    const [kept, empty] = existing as [string, string];
+    expect(remote.files.get(`${kept}/theirs.edi`)?.toString()).toBe('THEIRS');
+    expect(remote.dirs.has(empty)).toBe(true);
     expect([...remote.dirs].filter((d) => d.startsWith('/upload/own-'))).toEqual([]);
-    expect(remote.ops.some((op) => op.startsWith('rmdir /upload/kept'))).toBe(false);
+    expect(remote.ops.some((op) => op.startsWith(`rmdir ${kept}`))).toBe(false);
+    expect(remote.ops.some((op) => op.startsWith(`rmdir ${empty}`))).toBe(false);
   });
 
   it('WP-314g a prepared parent of the channel location is removed with what the scenario put in it, and nothing beside it', async () => {
@@ -848,5 +890,98 @@ describe('prepared folders are the scenario own (review of #286)', () => {
     const b = await claims.claim(['/data/ab', '/data/b']);
     a();
     b();
+  });
+});
+
+// Review of #288: a prepared folder keeps the Q-521 rule after its tokens are replaced.
+describe('prepared folders after token replacement (review of #288)', () => {
+  it('WP-314g a {twin.*} token in prepare is an invalid scenario', async () => {
+    expect(
+      await loadError({
+        channels: { in: { prepare: { folders: ['/upload/{scenario}/{twin.host}'] } } },
+      }),
+    ).toBe(
+      'Scenario bound: invalid manifest (channels.in.prepare.folders.0: only {scenario} may be used in prepare)',
+    );
+  });
+
+  it('WP-314g sftp: a bundle host with .. cannot turn a prepared folder into an existing tree, which is kept', async () => {
+    const remote = new MemoryRemote();
+    remote.write('/upload/theirs/keep.edi', 'KEEP');
+    const api = fakeApi([
+      {
+        id: 'c1',
+        code: 'in',
+        direction: 'IN',
+        type: 'sftp',
+        settings: { ...sftpSettings(remote), host: '../../upload/theirs' },
+      },
+    ]);
+    const target = createLocalTarget(
+      api.options({ ...defaultTwinDrivers, sftp: () => createSftpDriver(memorySftp(remote)) }),
+    );
+    // The target takes the manifest as loaded; this one never passes load, so the target checks too.
+    await expect(
+      target.open({
+        name: 'prep',
+        bundle: Buffer.from('zip'),
+        secrets: { in: { password: remote.password } },
+        channels: ['in'],
+        bindings: {
+          in: {
+            settings: { host: SFTP_HOST },
+            prepare: {
+              folders: ['/upload/{scenario}/{twin.host}/x', '/upload/{scenario}/{twin.host}'],
+              files: [],
+            },
+          },
+        },
+      }),
+    ).rejects.toThrow('channel in: a prepared folder breaks the folder rule after its tokens');
+    expect(remote.files.get('/upload/theirs/keep.edi')?.toString()).toBe('KEEP');
+    expect(remote.ops.some((op) => op.startsWith('rmdir'))).toBe(false);
+  });
+
+  it('WP-314g every prepared folder is checked; the {scenario} folder the runner made is removed too', async () => {
+    const root = await tempRoot();
+    const api = fakeApi([
+      {
+        id: 'c1',
+        code: 'in',
+        direction: 'IN',
+        type: 'localdir',
+        settings: { folder: join(root, 'in') },
+      },
+    ]);
+    const target = createLocalTarget(api.options(defaultTwinDrivers));
+    const session = await target.open({
+      name: 'prep',
+      bundle: Buffer.from('zip'),
+      secrets: {},
+      channels: ['in'],
+      bindings: {
+        in: { prepare: { folders: [join(root, '{scenario}', 'deep', 'er')], files: [] } },
+      },
+    });
+    expect((await readdir(root)).filter((f) => f.startsWith('prep-'))).toHaveLength(1);
+    await session.close();
+    expect((await readdir(root)).filter((f) => f.startsWith('prep-'))).toEqual([]);
+  });
+});
+
+describe('localdir prepared folders do not follow links (review of #288)', () => {
+  it('WP-314g a link at a prepared path is there, even when it points nowhere', async () => {
+    const root = await tempRoot();
+    await symlink(join(root, 'nowhere'), join(root, 'link'));
+    const driver = defaultTwinDrivers.localdir?.();
+    const channel: TwinChannel = {
+      id: 'c1',
+      code: 'in',
+      direction: 'in',
+      type: 'localdir',
+      settings: { folder: join(root, 'in') },
+    };
+    expect(await driver?.folders?.exists(channel, {}, join(root, 'link'))).toBe(true);
+    expect(await driver?.folders?.exists(channel, {}, join(root, 'absent'))).toBe(false);
   });
 });
