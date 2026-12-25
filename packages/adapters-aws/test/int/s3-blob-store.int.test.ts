@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { presignPutHeaders } from '@spur/domain';
-import type { BlobMeta, PresignPutMeta } from '@spur/ports';
+import type { BlobMeta } from '@spur/ports';
 import { type BlobStoreHarness, describeBlobStore, readAll } from '@spur/ports/contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -10,6 +10,7 @@ import {
   parseLocalStackEnv,
   S3BlobStore,
 } from '../../src/index.ts';
+import { headObject, overwriteObject, s3BlobStoreHarness } from '../s3-contract-harness.ts';
 import { stackEnv } from './stack-env.ts';
 
 // WP-313 AC1, AC3 and AC4 against the local S3 server pinned in docker/compose.yaml.
@@ -24,80 +25,16 @@ const meta: BlobMeta = {
 };
 const bytes = (text: string) => new TextEncoder().encode(text);
 
-const head = (bucket: string, key: string) =>
-  client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
-
-/** Replaces an object behind the store's back, keeping its metadata. */
-async function overwrite(bucket: string, key: string, body: Uint8Array): Promise<void> {
-  const { Metadata } = await head(bucket, key);
-  await client.send(
-    new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, Metadata: Metadata ?? {} }),
-  );
-}
-
-/**
- * The suite reads an absolute `expires` parameter, which the memory and folder URLs carry; a
- * SigV4 URL says the same as X-Amz-Date plus X-Amz-Expires. This copy adds it for the suite only.
- * The tests below use the store's own URLs.
- */
-class ContractS3BlobStore extends S3BlobStore {
-  readonly signed = new Map<string, { url: string; meta: PresignPutMeta | undefined }>();
-
-  override async presignGet(key: string, ttlSeconds: number): Promise<string> {
-    return withExpires(await super.presignGet(key, ttlSeconds));
-  }
-
-  override async presignPut(key: string, ttlSeconds: number, meta?: PresignPutMeta) {
-    const url = await super.presignPut(key, ttlSeconds, meta);
-    this.signed.set(key, { url, meta });
-    return withExpires(url);
-  }
-}
-
-function withExpires(signed: string): string {
-  const url = new URL(signed);
-  const date = (url.searchParams.get('X-Amz-Date') ?? '').replace(
-    /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/,
-    '$1-$2-$3T$4:$5:$6Z',
-  );
-  const expires = Date.parse(date) / 1000 + Number(url.searchParams.get('X-Amz-Expires'));
-  url.searchParams.set('expires', String(expires));
-  return url.href;
-}
-
-const signedHeaders = (url: string) =>
-  (new URL(url).searchParams.get('X-Amz-SignedHeaders') ?? '').split(';');
+const head = (bucket: string, key: string) => headObject(client, bucket, key);
+const overwrite = (bucket: string, key: string, body: Uint8Array) =>
+  overwriteObject(client, bucket, key, body);
 
 describeBlobStore(
   'S3BlobStore against the local S3 server',
   async (): Promise<BlobStoreHarness> => {
     const bucket = `c-${randomUUID()}`;
     await bootstrapBucket(client, bucket);
-    const store = new ContractS3BlobStore({ client, bucket });
-    return {
-      store,
-      // Changes the size too, which is what a ranged read can detect.
-      tamper: async (key) => {
-        const body = await readAll(await store.get(key));
-        await overwrite(bucket, key, new Uint8Array([...body, 0]));
-      },
-      // Signed header values are not in the URL, so upload through it and read what S3 stored.
-      presignedMeta: async (key) => {
-        const signed = store.signed.get(key);
-        if (signed === undefined || signedHeaders(signed.url).join() === 'host') return undefined;
-        const response = await fetch(signed.url, {
-          method: 'PUT',
-          headers: presignPutHeaders(signed.meta),
-          body: 'x',
-        });
-        expect(response.status).toBe(200);
-        const stored = await head(bucket, key);
-        return {
-          filename: decodeURIComponent(stored.Metadata?.filename ?? ''),
-          contentType: stored.ContentType ?? '',
-        };
-      },
-    };
+    return s3BlobStoreHarness(client, bucket);
   },
 );
 

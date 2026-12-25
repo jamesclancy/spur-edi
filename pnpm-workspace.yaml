@@ -7,8 +7,13 @@ packages:
 catalog:
   "@aws-sdk/client-dynamodb": 3.1194.0
   "@aws-sdk/client-s3": 3.1194.0
+  # WP-604: Scheduler, Secrets Manager and SES adapters; default credential chain for SigV4.
+  "@aws-sdk/client-scheduler": 3.1194.0
+  "@aws-sdk/client-secrets-manager": 3.1194.0
+  "@aws-sdk/client-sesv2": 3.1194.0
   "@aws-sdk/client-sqs": 3.1194.0
   "@aws-sdk/client-transfer": 3.1194.0
+  "@aws-sdk/credential-providers": 3.1194.0
   "@aws-sdk/lib-dynamodb": 3.1194.0
   "@aws-sdk/s3-request-presigner": 3.1194.0
   "@axe-core/playwright": 4.14.1
