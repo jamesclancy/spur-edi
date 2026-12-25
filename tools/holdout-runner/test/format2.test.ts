@@ -423,8 +423,9 @@ describe('format 2 manifest (CR-037 sections 1 to 14, WP-314f)', () => {
     expect(featuresOf(m)).toEqual(Object.keys(FEATURES));
     // A later package flips its entry; this build implements drop, wait, capture and settle.
     expect(unsupported(m)).not.toContain('step drop');
-    expect(unsupported(m, { ...FEATURES, 'step action': true })).not.toContain('step action');
-    expect(unsupported(m)).toContain('step action');
+    expect(unsupported(m, { ...FEATURES, 'step action': false })).toContain('step action');
+    // WP-314l switched the action step on.
+    expect(unsupported(m)).not.toContain('step action');
     expect(await readFile(join(scenario?.folder ?? '', 'scenario.json'), 'utf8')).toContain(
       '"format":2',
     );

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SetupError } from '../target.ts';
+import { type GraphqlAnswer, SetupError } from '../target.ts';
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -44,6 +44,39 @@ export function createApiClient(url: string, apiKey: string, fetchFn: Fetch = fe
       if (!parsed.success) throw new SetupError(`${operation} returned an unexpected shape`);
       return parsed.data;
     },
+  };
+}
+
+/**
+ * Sends one operation and returns its answer as is: `data` and the codes of top-level errors
+ * (REQ-API-004), for operator actions whose refusal is the expected outcome (CR-037 section 9).
+ * Only a failed request or a body that is not GraphQL throws.
+ */
+export async function graphqlAnswer(
+  url: string,
+  apiKey: string,
+  query: string,
+  variables: Record<string, unknown>,
+  fetchFn: Fetch = fetch,
+): Promise<GraphqlAnswer> {
+  const operation = /(?:query|mutation)\s+(\w+)/.exec(query)?.[1] ?? 'request';
+  let body: { data?: unknown; errors?: { extensions?: { code?: unknown } }[] };
+  try {
+    const response = await fetchFn(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ query, variables }),
+    });
+    body = (await response.json()) as typeof body;
+  } catch {
+    throw new SetupError(`the API did not answer ${operation}`);
+  }
+  if (body === null || typeof body !== 'object') {
+    throw new SetupError(`the API did not answer ${operation}`);
+  }
+  return {
+    data: body.data ?? undefined,
+    errors: (body.errors ?? []).map((e) => String(e.extensions?.code ?? 'ERROR')),
   };
 }
 

@@ -33,7 +33,7 @@ export const FEATURES = {
   /** WP-314k */
   exclusive: true,
   /** WP-314l */
-  'step action': false,
+  'step action': true,
   /** WP-314m */
   'step console': false,
   /** WP-314n */

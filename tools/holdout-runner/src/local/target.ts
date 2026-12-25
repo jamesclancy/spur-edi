@@ -6,6 +6,7 @@ import {
   hashApiKey,
   insertValidated,
   SEED_IDS,
+  type TenantTx,
   withTenant,
 } from '@spur/db';
 import { apiKey, membership, tenant } from '@spur/db/schema';
@@ -14,12 +15,13 @@ import { z } from 'zod';
 import {
   type ArtifactView,
   type OutboundFile,
+  type Role,
   type ScenarioSetup,
   type Session,
   SetupError,
   type Target,
 } from '../target.ts';
-import { createApiClient, type Fetch, refuseErrors, userErrors } from './api.ts';
+import { createApiClient, type Fetch, graphqlAnswer, refuseErrors, userErrors } from './api.ts';
 import { type ScenarioStack, type StackOpener, scenarioToken } from './stack.ts';
 import {
   defaultTwinDrivers,
@@ -56,7 +58,7 @@ export interface LocalTargetOptions {
   /** Default the system clock. */
   clock?: Clock;
   /** Default `createScenarioTenant` on `db`. */
-  createTenant?: (name: string) => Promise<{ tenantId: string; key: string }>;
+  createTenant?: (name: string) => Promise<ScenarioTenant>;
   /** How long an applied import may run. Default 60 s. */
   applyTimeoutMs?: number;
   /** Twin drivers by channel type (WP-314b). Default `defaultTwinDrivers`. */
@@ -75,6 +77,48 @@ const channelsSchema = z.object({
   ),
 });
 
+/** A scenario's fresh tenant: its id, the admin key, and a key per role (CR-037 section 9). */
+export interface ScenarioTenant {
+  tenantId: string;
+  key: string;
+  /** API keys by role; `admin` is `key`. Without them operator actions fail (tests only). */
+  keys?: Partial<Record<Role, string>>;
+}
+
+/** The seeded users the runner acts as, by the role their membership of each tenant gets. */
+const ROLE_USERS = {
+  developer: SEED_IDS.users.developer,
+  operator: SEED_IDS.users.operator,
+  viewer: SEED_IDS.users.viewer,
+} as const;
+
+/**
+ * Adds the seeded developer, operator and viewer users to a fresh tenant with their roles, and an
+ * API key per role created by that user with that role's scope, so the key acts with that role
+ * (`effectiveKeyRole`, section 15). Returns the keys by role.
+ */
+async function addRoleMembers(
+  tx: TenantTx,
+  tenantId: string,
+): Promise<Record<keyof typeof ROLE_USERS, string>> {
+  const keys = {} as Record<keyof typeof ROLE_USERS, string>;
+  for (const [role, userId] of Object.entries(ROLE_USERS) as [keyof typeof ROLE_USERS, string][]) {
+    const keyId = randomUUID();
+    const key = generateApiKeyFor(keyId);
+    await tx.insert(membership).values({ tenantId, userId, role });
+    await tx.insert(apiKey).values({
+      id: keyId,
+      tenantId,
+      name: `Holdout runner (${role})`,
+      scopes: [role],
+      createdBy: userId,
+      keyHash: hashApiKey(key),
+    });
+    keys[role] = key;
+  }
+  return keys;
+}
+
 /**
  * Creates a tenant for one scenario with an admin API key, as the dev seed creates its tenants:
  * the tenant row, the seeded admin user's membership and a key, under row-level security.
@@ -83,11 +127,12 @@ export async function createScenarioTenant(
   db: Database,
   name: string,
   clock: Clock,
-): Promise<{ tenantId: string; key: string }> {
+): Promise<ScenarioTenant> {
   const tenantId = randomUUID();
   const keyId = randomUUID();
   const key = generateApiKeyFor(keyId);
   const admin = SEED_IDS.users.admin;
+  let roleKeys: Record<keyof typeof ROLE_USERS, string> | undefined;
   await withTenant(db, tenantId, async (tx) => {
     await insertValidated(tx, tenant, {
       id: tenantId,
@@ -105,8 +150,10 @@ export async function createScenarioTenant(
       createdBy: admin,
       keyHash: hashApiKey(key),
     });
+    // WP-314l: a member and a key per role, for `action` steps (CR-037 section 9).
+    roleKeys = await addRoleMembers(tx, tenantId);
   });
-  return { tenantId, key };
+  return { tenantId, key, keys: { admin: key, ...roleKeys } };
 }
 
 /** A stack every scenario shares: one API, a worker per tenant, nothing to delete (tests). */
@@ -206,7 +253,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     closeStack: () => Promise<void>,
     token: string,
   ): Promise<Session> {
-    let created: { tenantId: string; key: string };
+    let created: ScenarioTenant;
     try {
       const db = options.db;
       const create =
@@ -322,6 +369,11 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     return {
       tenantId,
       apiBase: stack.apiBase,
+      async graphql(role, query, variables) {
+        const key = role === 'admin' ? created.key : created.keys?.[role];
+        if (key === undefined) throw new SetupError(`the scenario tenant has no ${role} key`);
+        return graphqlAnswer(stack.apiUrl, key, query, variables, fetchFn);
+      },
       outboundChannels: [...channels.values()]
         .filter((c) => c.direction === 'out' && twins.has(c.code))
         .map((c) => c.code)
@@ -339,6 +391,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       async artifacts(): Promise<ArtifactView[]> {
         const codes = new Map([...channels.values()].map((c) => [c.id, c.code]));
         return (await readArtifacts(worker)).map((a) => ({
+          id: a.id,
           kind: a.kind,
           direction: a.direction,
           stage: a.stage,

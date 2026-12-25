@@ -471,7 +471,6 @@ describe('step engine (CR-037 sections 3 and 7, WP-314f)', () => {
 
   it('WP-314f AC6 a step kind or feature this build lacks fails at setup and never passes', async () => {
     const steps: Record<string, unknown>[] = [
-      { do: 'action', action: 'runRoute', target: { route: 'r' } },
       { do: 'console', journey: [{ audit: {} }] },
       { do: 'fault', fault: 'worker', state: 'stopped' },
       { do: 'clock', advanceSeconds: 60 },
