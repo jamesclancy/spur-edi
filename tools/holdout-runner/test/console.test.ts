@@ -1,7 +1,10 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
+import { readManifest, startBridge, withDocumentText } from '../src/console/bridge.ts';
 import { seededUser } from '../src/console/browser.ts';
 import {
   artifactIdOf,
@@ -666,5 +669,80 @@ describe('WP-314m console server', () => {
       name: 'Local Operator',
     });
     expect(seededUser('viewer').email).toBe('viewer@spur.local');
+  });
+});
+
+describe('WP-314m document bridge (SPEC-Q-581)', () => {
+  const documents = new Map([['sha256:abc', 'query Me { me { id } }']]);
+
+  it('WP-314m a known document id becomes its text; anything else passes unchanged', () => {
+    const replaced = withDocumentText(
+      Buffer.from(JSON.stringify({ operationName: 'Me', variables: {}, documentId: 'sha256:abc' })),
+      documents,
+    );
+    expect(JSON.parse(replaced.toString())).toEqual({
+      operationName: 'Me',
+      variables: {},
+      query: 'query Me { me { id } }',
+    });
+    for (const body of [
+      '{"documentId":"sha256:other"}',
+      '{"query":"{ me { id } }"}',
+      'not json',
+      '[]',
+    ]) {
+      expect(withDocumentText(Buffer.from(body), documents).toString()).toBe(body);
+    }
+  });
+
+  it('WP-314m the bridge forwards the console request with its auth and tenant headers', async () => {
+    const seen: { headers: Record<string, unknown>; body: string }[] = [];
+    const upstream = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        seen.push({ headers: req.headers, body: Buffer.concat(chunks).toString() });
+        res.writeHead(200, { 'content-type': 'application/graphql-response+json' });
+        res.end('{"data":{"me":null}}');
+      });
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    onTestFinished(() => void upstream.close());
+    const port = (upstream.address() as AddressInfo).port;
+    const bridge = await startBridge(`http://127.0.0.1:${port}/graphql`, documents);
+    onTestFinished(() => bridge.close());
+    const response = await fetch(bridge.url, {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer token',
+        'content-type': 'application/json',
+        'x-spur-tenant': 'holdout-1',
+        cookie: 'never-passed',
+      },
+      body: JSON.stringify({ documentId: 'sha256:abc' }),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/graphql-response+json');
+    expect(await response.json()).toEqual({ data: { me: null } });
+    expect(seen[0]?.headers).toMatchObject({
+      authorization: 'Bearer token',
+      'x-spur-tenant': 'holdout-1',
+    });
+    expect(seen[0]?.headers).not.toHaveProperty('cookie');
+    expect(JSON.parse(seen[0]?.body ?? '')).toEqual({ query: 'query Me { me { id } }' });
+    upstream.close();
+    const down = await fetch(bridge.url, { method: 'POST', body: '{}' });
+    expect(down.status).toBe(502);
+  });
+
+  it('WP-314m the web manifest is read as document id to text', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'spur-holdout-manifest-'));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    await writeFile(join(dir, 'm.json'), JSON.stringify({ 'sha256:abc': 'query A { a }' }));
+    expect(await readManifest(join(dir, 'm.json'))).toEqual(
+      new Map([['sha256:abc', 'query A { a }']]),
+    );
+    await writeFile(join(dir, 'bad.json'), JSON.stringify({ x: 1 }));
+    await expect(readManifest(join(dir, 'bad.json'))).rejects.toThrow('no valid');
   });
 });

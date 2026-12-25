@@ -1,6 +1,7 @@
 // The step engine of format 2 (CR-037 sections 3 and 7): runs `steps` in order, each after its
 // `delaySeconds`, inside the time budget from the start of the first step. This build runs
-// `drop`, `wait`, `capture`, `action` (actions.ts) and `console` (console/); the feature gate keeps scenarios with other kinds from starting.
+// `drop`, `wait`, `capture`, `action` (actions.ts) and `console` (console/); the feature gate
+// keeps scenarios with other kinds from starting.
 // Symptoms name the step number, its kind, channels and match fields, never a file's content or
 // a captured value (section 17 reporting rule).
 import { basename } from 'node:path';

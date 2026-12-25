@@ -83,6 +83,39 @@ when the scenario ends. That delete takes every path the channel's path is a pre
 `http-out` URLs of scenarios that may run at the same time should not be prefixes of one another
 (`/capture/a` and `/capture/ab`); reads are always exact.
 
+## Console journeys (`console` steps)
+
+A `console` step (CR-037 section 10, WP-314m) walks the web console in headless Chromium
+(Playwright, from the workspace's browser install; `PLAYWRIGHT_CHROMIUM_EXECUTABLE` picks another
+binary). It needs:
+
+- the web app built: `pnpm turbo run build --filter=@spur/holdout-runner^...` builds `apps/web`
+  with the rest, since `@spur/web` is a dependency of the runner;
+- the compose stack's `mock-oauth2-server`, at `SPUR_OIDC_ISSUER` (default
+  `http://localhost:8080/spur-local`), which the scenario's API also verifies tokens with;
+- the development seed's users (`pnpm --filter @spur/db seed`): each scenario tenant makes the
+  seeded `developer@`, `operator@` and `viewer@spur.local` members with their role (WP-314l), and
+  `as` picks whom the journey signs in as (default `admin@spur.local`).
+
+For a scenario with `console` steps the runner starts a console server of its own at the first
+journey: `next start` of the built app on a free loopback port, with `SPUR_API_URL` set to the
+scenario's API instance, `OIDC_ISSUER` from `SPUR_OIDC_ISSUER`, and a fresh `SESSION_SECRET`. It
+stops with the scenario. Until Q-581 is settled the console reaches the API through a small bridge
+in the runner that turns the build's persisted document ids into document text. One browser serves
+the run; each journey gets a fresh context, in the step's `theme` (the `prefers-color-scheme` the
+console honours), and signs in through the stack's OIDC flow.
+
+Elements are found by role and accessible name, or by label, only. Each item waits up to 10 s.
+`input: keyboard` reaches a `click` target with `Tab` and `Shift+Tab` only and activates it with
+`Enter` (`Space` for checkboxes, radios and switches). `audit` runs axe with the WCAG 2.0, 2.1 and
+2.2 A and AA tags; a `serious` or `critical` violation fails the item, named by rule id and node
+count. `goto item` finds partners, channels, routes, mappings and code lists by code, grammars by
+`<editype>/<messageType>/<version>` and translation rules by their bundle key (Q-580). Symptoms
+name the step, the item number and kind, and the role and name or label looked for; never page
+text, field values, URLs or accessibility node details.
+
+A console server adds about one `next start` process per running scenario with console steps.
+
 ## Memory and `--concurrency`
 
 The runner does not detect a `--concurrency` the machine cannot hold. Measured on the WP-314k

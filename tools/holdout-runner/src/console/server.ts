@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { SetupError } from '../target.ts';
+import { readManifest, startBridge } from './bridge.ts';
 
 /** The local stack's OIDC issuer, as apps/api and apps/web default it. */
 export const DEFAULT_OIDC_ISSUER = 'http://localhost:8080/spur-local';
@@ -19,7 +20,7 @@ export function webAppDir(): string {
   return dirname(require.resolve('@spur/web/package.json'));
 }
 
-/** The persisted-document manifest of the web build: the API must know it (REQ-API-006). */
+/** The persisted-document manifest of the web build (REQ-API-006). */
 export function webManifest(dir: string = webAppDir()): string {
   return join(dir, 'src', 'gql', 'persisted-documents.json');
 }
@@ -96,16 +97,29 @@ export async function startConsoleServer(options: ConsoleServerOptions): Promise
     );
   }
   const next = createRequire(join(dir, 'package.json')).resolve('next/dist/bin/next');
+  let documents: ReadonlyMap<string, string>;
+  try {
+    documents = await readManifest(webManifest(dir));
+  } catch {
+    throw new SetupError('the web console build has no persisted-document manifest');
+  }
+  // SPEC-Q-581: the console calls the scenario's API through the document bridge.
+  const bridge = await startBridge(options.apiUrl, documents);
   const port = await freePort();
   const child = spawn(
     process.execPath,
     [next, 'start', '--port', String(port), '--hostname', '127.0.0.1'],
-    { cwd: dir, env: consoleEnv(options, port), stdio: 'ignore' },
+    { cwd: dir, env: consoleEnv({ ...options, apiUrl: bridge.url }, port), stdio: 'ignore' },
   );
+  const stopAll = async () => {
+    await stop(child);
+    await bridge.close();
+  };
   const base = `http://127.0.0.1:${port}`;
   const deadline = performance.now() + (options.startMs ?? 90_000);
   for (;;) {
     if (child.exitCode !== null || child.signalCode !== null) {
+      await bridge.close();
       throw new SetupError('the console server exited while starting');
     }
     const up = await fetch(`${base}/auth/login`, { redirect: 'manual' }).then(
@@ -114,7 +128,7 @@ export async function startConsoleServer(options: ConsoleServerOptions): Promise
     );
     if (up) break;
     if (performance.now() >= deadline) {
-      await stop(child);
+      await stopAll();
       throw new SetupError('the console server did not start in time');
     }
     await new Promise((r) => setTimeout(r, 250));
@@ -123,7 +137,7 @@ export async function startConsoleServer(options: ConsoleServerOptions): Promise
   return {
     base,
     close() {
-      closing ??= stop(child);
+      closing ??= stopAll();
       return closing;
     },
   };
