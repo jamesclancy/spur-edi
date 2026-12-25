@@ -40,18 +40,45 @@ export type RouteSettings = z.infer<typeof routeSettingsSchema>;
 /** Longest merge window: one day. */
 export const MAX_MERGE_WINDOW_SECONDS = 86_400;
 
-/** `route_outbound.merge_policy` (section 8, Q-009). */
+/** Most documents in one merge batch (CR-040 open point 1). A leg may set a lower `maxDocuments`. */
+export const MAX_MERGE_DOCUMENTS = 5_000;
+
+/**
+ * Most bytes of serialized documents in one merge batch (CR-040 open point 1): 40 MB, below the
+ * 50 MB file cap of NFR-06, which leaves room for the envelope. A leg may set a lower `maxBytes`.
+ */
+export const MAX_MERGE_BYTES = 40 * 1024 * 1024;
+
+/** The optional cap of a merging leg (CR-040 section 1); absent keys mean the platform defaults. */
+const mergeCapShape = {
+  maxDocuments: z.int().min(1).max(MAX_MERGE_DOCUMENTS).optional(),
+  maxBytes: z.int().min(1).max(MAX_MERGE_BYTES).optional(),
+};
+
+/** `route_outbound.merge_policy` (section 8, Q-009, CR-040). */
 export const mergePolicySchema = withoutSecretKeys(
   z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('none') }),
-    z.strictObject({ kind: z.literal('per-run') }),
+    z.strictObject({ kind: z.literal('per-run'), ...mergeCapShape }),
     z.strictObject({
       kind: z.literal('window'),
       windowSeconds: z.int().min(1).max(MAX_MERGE_WINDOW_SECONDS),
+      ...mergeCapShape,
     }),
   ]),
 );
 export type MergePolicy = z.infer<typeof mergePolicySchema>;
+
+/** The cap of a merge batch under `policy`: the leg's values, or the platform defaults (CR-040). */
+export function mergeBatchCap(policy: Exclude<MergePolicy, { kind: 'none' }>): {
+  maxDocuments: number;
+  maxBytes: number;
+} {
+  return {
+    maxDocuments: Math.min(policy.maxDocuments ?? MAX_MERGE_DOCUMENTS, MAX_MERGE_DOCUMENTS),
+    maxBytes: Math.min(policy.maxBytes ?? MAX_MERGE_BYTES, MAX_MERGE_BYTES),
+  };
+}
 
 /** `route_inbound.unknown_partner_policy` values (REQ-PRT-001). */
 export const unknownPartnerPolicySchema = z.enum(['error', 'accept']);

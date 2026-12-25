@@ -10,6 +10,9 @@ import {
   findSecretKeys,
   isSecretKey,
   JSONB_COLUMN_SCHEMAS,
+  MAX_MERGE_BYTES,
+  MAX_MERGE_DOCUMENTS,
+  mergeBatchCap,
   mergePolicySchema,
   partnerAttributesSchema,
   redactSecrets,
@@ -236,6 +239,50 @@ describe('route schemas', () => {
     ]) {
       expect(mergePolicySchema.safeParse(v).success).toBe(false);
     }
+  });
+
+  it('CR-040 REQ-ENG-040 AC9 merge_policy accepts maxDocuments and maxBytes within the limits', () => {
+    for (const v of [
+      { kind: 'per-run', maxDocuments: 1 },
+      { kind: 'per-run', maxDocuments: 5_000, maxBytes: 41_943_040 },
+      { kind: 'window', windowSeconds: 60, maxBytes: 1 },
+      { kind: 'window', windowSeconds: 60, maxDocuments: 3, maxBytes: 1000 },
+    ]) {
+      expect(mergePolicySchema.parse(v)).toEqual(v);
+      // Q-009: the jsonb column keeps the keys through a save and a load.
+      expect(mergePolicySchema.parse(JSON.parse(JSON.stringify(v)))).toEqual(v);
+    }
+    expect(MAX_MERGE_DOCUMENTS).toBe(5_000);
+    expect(MAX_MERGE_BYTES).toBe(40 * 1024 * 1024);
+  });
+
+  it.each([
+    [{ kind: 'per-run', maxDocuments: 5_001 }, 'maxDocuments'],
+    [{ kind: 'per-run', maxBytes: 41_943_041 }, 'maxBytes'],
+    [{ kind: 'per-run', maxDocuments: 0 }, 'maxDocuments'],
+    [{ kind: 'window', windowSeconds: 60, maxBytes: 0 }, 'maxBytes'],
+    [{ kind: 'per-run', maxDocuments: 2.5 }, 'maxDocuments'],
+    [{ kind: 'window', windowSeconds: 60, maxBytes: 100.5 }, 'maxBytes'],
+  ] as const)('CR-040 REQ-ENG-040 AC9 merge_policy refuses %j with a field error', (v, field) => {
+    const result = mergePolicySchema.safeParse(v);
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((i) => i.path)).toEqual([[field]]);
+  });
+
+  it('CR-040 REQ-ENG-040 AC9 merge_policy refuses the cap on none', () => {
+    expect(mergePolicySchema.safeParse({ kind: 'none', maxDocuments: 3 }).success).toBe(false);
+    expect(mergePolicySchema.safeParse({ kind: 'none', maxBytes: 3 }).success).toBe(false);
+  });
+
+  it('CR-040 REQ-ENG-040 AC9 a leg without the keys means the platform defaults', () => {
+    expect(mergeBatchCap({ kind: 'per-run' })).toEqual({
+      maxDocuments: MAX_MERGE_DOCUMENTS,
+      maxBytes: MAX_MERGE_BYTES,
+    });
+    expect(mergeBatchCap({ kind: 'window', windowSeconds: 60, maxDocuments: 3 })).toEqual({
+      maxDocuments: 3,
+      maxBytes: MAX_MERGE_BYTES,
+    });
   });
 
   it('REQ-PRT-001 unknown_partner_policy is error or accept', () => {
