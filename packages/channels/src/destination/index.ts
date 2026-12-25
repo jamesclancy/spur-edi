@@ -23,10 +23,20 @@ export {
 } from './policy.ts';
 export { DESTINATION_RANGES, type DestinationRange, NAT64_PREFIX } from './ranges.ts';
 export {
+  destinationRefusalOf,
+  logDestinationRefused,
+  type RefusalOperation,
+  type RefusalScope,
+} from './refusal-log.ts';
+export {
   assertAddressAllowed,
+  type ConnectEachOptions,
   type ConnectTarget,
+  connectEach,
   connectTarget,
+  connectTargets,
   type DestinationOptions,
+  isConnectFailure,
   tlsServername,
   withDestinationHost,
 } from './target.ts';

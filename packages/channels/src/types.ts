@@ -112,6 +112,17 @@ export interface ChannelTestResult {
   message: string | null;
 }
 
+/**
+ * The channel a connection test runs for, given by `testChannel` when it has a logger, so an
+ * adapter can log what it refused with the channel id (WP-414). Optional: tests call adapters
+ * without it.
+ */
+export interface ChannelTestCtx {
+  channelId: string;
+  channelType: string;
+  logger: ChannelLogger;
+}
+
 /** Inbound adapter, as section 11, plus the write-only secret fields (REQ-CH-004). */
 export interface InboundChannelAdapter<S> {
   type: string;
@@ -119,7 +130,7 @@ export interface InboundChannelAdapter<S> {
   secretFields: readonly SecretField[];
   poll?(ctx: ChannelCtx, s: S, secrets: Secrets): AsyncIterable<IncomingFile>;
   afterStore?(file: IncomingFile, s: S, secrets: Secrets): Promise<void>;
-  test(s: S, secrets: Secrets): Promise<ChannelTestResult>;
+  test(s: S, secrets: Secrets, ctx?: ChannelTestCtx): Promise<ChannelTestResult>;
 }
 
 /** Outbound adapter, as section 11, plus secret fields and rename support (REQ-CH-001). */
@@ -130,7 +141,7 @@ export interface OutboundChannelAdapter<S> {
   /** True when the protocol can upload to a temporary name and rename (REQ-CH-001, REQ-ENG-006). */
   supportsRename: boolean;
   send(ctx: ChannelCtx, file: OutgoingFile, s: S, secrets: Secrets): Promise<SendReceipt>;
-  test(s: S, secrets: Secrets): Promise<ChannelTestResult>;
+  test(s: S, secrets: Secrets, ctx?: ChannelTestCtx): Promise<ChannelTestResult>;
 }
 
 // The registry stores adapters of any settings type; `S` is erased there and recovered by

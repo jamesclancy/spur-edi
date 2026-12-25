@@ -12,13 +12,15 @@ import {
 import {
   assertAddressAllowed,
   type ConnectTarget,
-  connectTarget,
+  connectEach,
+  connectTargets,
   type DestinationOptions,
   type DestinationPolicy,
   tlsServername,
 } from '../destination/index.ts';
 import { ChannelFailure, toChannelError } from '../errors.ts';
 import { throwIfStopped } from '../stop.ts';
+import { withTimeout } from '../test-connection.ts';
 import type { Secrets } from '../types.ts';
 import { controlPort, type FtpConnectionSettings, normalizeFingerprint } from './settings.ts';
 
@@ -203,11 +205,22 @@ export async function ftpCommand<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /**
+ * A failure of the connect step that may move on to the next address: the address refused the
+ * connection or could not be reached, it timed out, or it greeted with an error. All of these
+ * come before AUTH TLS and the login.
+ */
+const connectStepMovesOn = (error: unknown): boolean => {
+  const failure = (error as SpurError).details?.failure;
+  return failure === 'connect' || failure === 'timeout';
+};
+
+/**
  * Opens a logged-in session: connect (TLS first for implicit), `AUTH TLS` for explicit, log
  * in, then binary mode and, under TLS, `PBSZ 0` and `PROT P` so data connections are TLS too.
  * The caller closes the client. Failures are catalogue errors. An abort of `signal` while the
  * session opens closes the client. The host is resolved and checked against the destination
- * policy first, and the control connection goes to the checked address (REQ-SEC-012).
+ * policy first, and the control connection goes to the checked addresses in order: the next
+ * one only when the connect step fails, within `timeoutMs` in all (REQ-SEC-012, WP-414).
  */
 export async function openFtpSession(
   s: FtpConnectionSettings,
@@ -216,18 +229,50 @@ export async function openFtpSession(
   signal?: AbortSignal,
 ): Promise<FtpClient> {
   if (signal !== undefined) throwIfStopped(signal);
-  const target = await connectTarget(deps, s.host);
+  const targets = await connectTargets(deps, s.host);
   if (signal !== undefined) throwIfStopped(signal);
-  const client = deps.clientFactory(s.timeoutMs, deps.destinations);
-  const onAbort = (): void => client.close();
+  let client: FtpClient | undefined;
+  const onAbort = (): void => client?.close();
   signal?.addEventListener('abort', onAbort, { once: true });
   const port = controlPort(s);
-  let step: FtpStep = 'connect';
   try {
-    // SPEC-Q-102 (answered, option 2): implicit TLS is proven by stubbed-client unit tests in v1.
-    if (s.tlsMode === 'implicit') {
-      await client.connectImplicitTLS(target.host, port, ftpsTlsOptions(s, target));
-    } else await client.connect(target.host, port);
+    const target = await connectEach(
+      targets,
+      s.timeoutMs,
+      async (next, remainingMs) => {
+        const attempt = deps.clientFactory(s.timeoutMs, deps.destinations);
+        client = attempt;
+        try {
+          // SPEC-Q-102 (answered, option 2): implicit TLS is proven by stubbed-client unit tests in v1.
+          const connecting =
+            s.tlsMode === 'implicit'
+              ? attempt.connectImplicitTLS(next.host, port, ftpsTlsOptions(s, next))
+              : attempt.connect(next.host, port);
+          // A later address gets only what is left of the timeout.
+          await (remainingMs < s.timeoutMs ? withTimeout(connecting, remainingMs) : connecting);
+          return next;
+        } catch (error) {
+          attempt.close();
+          throw toFtpChannelError(error, 'connect');
+        }
+      },
+      { movesOn: connectStepMovesOn, ...(signal === undefined ? {} : { signal }) },
+    );
+    return await login(client as FtpClient, s, secrets, target);
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+  }
+}
+
+/** The steps after the connect: `AUTH TLS` for explicit, login, then binary mode. */
+async function login(
+  client: FtpClient,
+  s: FtpConnectionSettings,
+  secrets: Secrets,
+  target: ConnectTarget,
+): Promise<FtpClient> {
+  let step: FtpStep = 'command';
+  try {
     if (s.tlsMode === 'explicit') {
       step = 'tls';
       await client.useTLS(ftpsTlsOptions(s, target));
@@ -242,8 +287,6 @@ export async function openFtpSession(
   } catch (error) {
     client.close();
     throw toFtpChannelError(error, step);
-  } finally {
-    signal?.removeEventListener('abort', onAbort);
   }
 }
 

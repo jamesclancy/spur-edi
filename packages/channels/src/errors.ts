@@ -115,5 +115,20 @@ export function toChannelError(error: unknown): SpurError {
       details: { errorName: error instanceof Error ? error.name : typeof error },
     });
   }
-  return new SpurError(KIND_CODE[kind], KIND_MESSAGE[kind], { details: { failure: kind } });
+  const mapped = new SpurError(KIND_CODE[kind], KIND_MESSAGE[kind], { details: { failure: kind } });
+  if (error instanceof ChannelFailure) origins.set(mapped, error);
+  return mapped;
+}
+
+/**
+ * The classified failure a catalogue error was made from, kept out of the error itself so it
+ * never reaches a client or a serialised error; a structured log line reads it, such as the
+ * reason code of a destination refusal (WP-414).
+ */
+const origins = new WeakMap<SpurError, ChannelFailure>();
+
+/** The ChannelFailure itself, or the one `toChannelError` turned into this error. */
+export function channelFailureOf(error: unknown): ChannelFailure | undefined {
+  if (error instanceof ChannelFailure) return error;
+  return isSpurError(error) ? origins.get(error) : undefined;
 }
