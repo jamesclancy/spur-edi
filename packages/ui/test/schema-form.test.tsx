@@ -184,6 +184,43 @@ describe('REQ-WEB-009 SchemaForm', () => {
     expect(onSubmit.mock.calls[1]?.[0]).toMatchObject({ routes: [{ path: '/in' }] });
   });
 
+  it('REQ-WEB-009 Q-506 an optional list with a schema default still gives []', () => {
+    const withDefault: JsonSchema = {
+      type: 'object',
+      properties: { identifiers: { type: 'array', default: [], items: { type: 'string' } } },
+    };
+    expect(fromFormValue(withDefault, { identifiers: [] })).toEqual({ identifiers: [] });
+    expect(fromFormValue(withDefault, { identifiers: [{ value: '' }] })).toEqual({
+      identifiers: [],
+    });
+  });
+
+  it('REQ-WEB-009 Q-440 an empty optional list nested in an object or variant is left out', () => {
+    const nested: JsonSchema = {
+      type: 'object',
+      properties: {
+        envelope,
+        auth: {
+          oneOf: [
+            {
+              type: 'object',
+              properties: {
+                kind: { const: 'oauth' },
+                scopes: { type: 'array', items: { type: 'string' } },
+              },
+              required: ['kind'],
+            },
+          ],
+        },
+      },
+    };
+    const form = { envelope: { senderId: 'A', overridableFields: [] }, auth: { scopes: [] } };
+    expect(fromFormValue(nested, form)).toEqual({
+      envelope: { senderId: 'A' },
+      auth: { kind: 'oauth' },
+    });
+  });
+
   it('REQ-WEB-009 Q-505 an optional min(1) list with no rows does not block the save', async () => {
     // Shaped like http-out `successCodes` and smtp `cc`: optional with minItems 1.
     const codes: JsonSchema = {

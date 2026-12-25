@@ -209,8 +209,11 @@ export function fromFormValue(raw: JsonSchema, form: unknown): unknown {
         // SPEC-Q-440: an optional list without rows (after blank rows are dropped) is left out too,
         // not sent as `[]`, which would replace an inherited `overridableFields` (Q-335 point 4).
         // The form cannot keep a stored `[]` either; set one through the API (SPEC-Q-500).
+        // SPEC-Q-506: a list with a schema default keeps sending `[]`, so emptying a partner's
+        // `identifiers` still clears them; only an optional list without a default is left out.
         const emptyList = Array.isArray(v) && v.length === 0;
-        if (!req.has(key) && kindOf(unwrap(child)) === 'array' && emptyList) continue;
+        const noDefault = unwrap(child).default === undefined;
+        if (!req.has(key) && kindOf(unwrap(child)) === 'array' && emptyList && noDefault) continue;
         if (v !== undefined) out[key] = v;
       }
       return out;

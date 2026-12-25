@@ -434,6 +434,19 @@ describe('REQ-WEB-004 partners CRUD controls (AC4)', () => {
   });
 });
 
+describe('REQ-WEB-004 Q-506 removing a partner identifier', () => {
+  it('REQ-WEB-004 Q-506 removing every identifier from a partner sends identifiers: []', async () => {
+    renderPartners('DEVELOPER');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit GLOBEX' }));
+    await user.click(screen.getByRole('button', { name: 'Remove identifiers 1' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.map((c) => c.op)).toEqual(['UpsertPartner']));
+    // SPEC-Q-506: `identifiers` has a schema default, so an empty list is sent and clears them.
+    expect(calls[0]?.variables).toMatchObject({ input: { id: 'p1', identifiers: [] } });
+  });
+});
+
 describe('WP-317 AC6 CR-032 partner acknowledgement settings in the console', () => {
   it('REQ-ACK-004 WP-317 AC6 emptying the deadline clears it and the checkbox saves', async () => {
     renderPartners('DEVELOPER');
