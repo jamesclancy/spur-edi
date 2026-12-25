@@ -87,6 +87,7 @@ export function createCheckedLookup(
           const error = Object.assign(new Error('The host name has no address of that family'), {
             code: 'ENOTFOUND',
           });
+          if (policy.enforce) options.onRefused?.('unresolved');
           callback(unresolved(policy, error) as NodeJS.ErrnoException, '', 0);
           return;
         }

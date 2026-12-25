@@ -166,6 +166,16 @@ describe('WP-531 testChannel under SPUR_RUNTIME=aws', () => {
     expect(remote.count()).toBe(before);
   });
 
+  it('CR-038 Q-465 SPEC-Q-585 stored http:// with a refused literal token URL stays CONFIG_INVALID', async () => {
+    const id = await seeded(aws, 'http-out', {
+      url: `http://127.0.0.1:${remote.port}/in`,
+      auth: { kind: 'oauth2ClientCredentials', authUrl: 'https://10.0.0.5/token', scopes: [] },
+    });
+    const result = await testOf(aws, id);
+    expect(answer(result)).toMatchObject({ ok: false, errorCode: 'CONFIG_INVALID' });
+    expect(JSON.stringify(result)).not.toMatch(/127\.0\.0\.1|10\.0\.0\.5/);
+  });
+
   it('Q-573 REQ-CH-005 REQ-CON-008 AC9 a host name that does not resolve answers exactly as a refused address', async () => {
     const ids = [
       await seeded(aws, 'sftp', sftpSettings('no-such-host.partner.test')),

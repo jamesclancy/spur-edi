@@ -46,7 +46,18 @@ describe('WP-531 AC4 SPUR_CHANNEL_ALLOWED_NETWORKS', () => {
     ).toEqual(['10.20.0.0/16', 'fd00:1::/32']);
   });
 
-  it.each([VALUE, '10.20.0.1/16', 'partner.example/24', '10.20.0.0'])(
+  it.each([
+    VALUE,
+    '10.20.0.1/16',
+    'partner.example/24',
+    '10.20.0.0',
+    // Non-standard IPv4 forms that URL host parsing would widen or reinterpret.
+    '012.0.0.0/8',
+    '0xa.0.0.0/8',
+    '167772160/8',
+    '10.20.0/16',
+    '10.20.0.0/016',
+  ])(
     'CR-038 AC4 a malformed entry (%s) stops the API at start with CONFIG_INVALID, without the value',
     (value) => {
       let caught: unknown;

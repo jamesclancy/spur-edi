@@ -315,4 +315,18 @@ describe('destination policy: checked lookup', () => {
     await attempt(lookup, 'internal.partner.test');
     expect(reasons).toEqual([['private-use']]);
   });
+
+  it('Q-573 WP-531 every unresolved path reports unresolved to onRefused when enforced', async () => {
+    const reasons: unknown[] = [];
+    const lookup = createCheckedLookup(ON, {
+      resolve: resolverOf({ 'v4only.partner.test': ['93.184.216.34'] }),
+      onRefused: (...args) => reasons.push(args),
+    });
+    const noFamily = await new Promise<unknown>((done) =>
+      lookup('v4only.partner.test', { family: 6 }, (error) => done(error)),
+    );
+    expect(toChannelError(noFamily).message).toBe(DESTINATION_REFUSED_MESSAGE);
+    await attempt(lookup, 'missing.partner.test');
+    expect(reasons).toEqual([['unresolved'], ['unresolved']]);
+  });
 });

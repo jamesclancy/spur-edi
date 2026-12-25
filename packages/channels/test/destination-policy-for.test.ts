@@ -1,6 +1,10 @@
 import { isSpurError } from '@spur/domain';
 import { describe, expect, it } from 'vitest';
-import { checkAddress, destinationPolicyFor } from '../src/destination/index.ts';
+import {
+  buildDestinationPolicy,
+  checkAddress,
+  destinationPolicyFor,
+} from '../src/destination/index.ts';
 
 describe('destinationPolicyFor (WP-531 deliverable 1)', () => {
   it('CR-038 REQ-SEC-012 REQ-ARC-002 enforces under aws and not under local or memory', () => {
@@ -28,5 +32,30 @@ describe('destinationPolicyFor (WP-531 deliverable 1)', () => {
     }
     expect(isSpurError(caught) && caught.code).toBe('CONFIG_INVALID');
     expect(JSON.stringify((caught as { toJSON(): unknown }).toJSON())).not.toContain('10.0.0.1');
+  });
+
+  it.each([
+    '012.0.0.0/8',
+    '0xa.0.0.0/8',
+    '167772160/8',
+    '10.20.0/16',
+    '10.20.0.0/016',
+    'fd00::/08',
+  ])(
+    'CR-038 an allowed network in a non-standard form (%s) is refused, not reinterpreted',
+    (cidr) => {
+      expect(() => buildDestinationPolicy({ enforce: true, allowedNetworks: [cidr] })).toThrow(
+        expect.objectContaining({ code: 'CONFIG_INVALID' }),
+      );
+      expect(() => destinationPolicyFor('aws', [cidr])).toThrow();
+    },
+  );
+
+  it('CR-038 standard IPv4 and IPv6 CIDRs are accepted', () => {
+    const policy = buildDestinationPolicy({
+      enforce: true,
+      allowedNetworks: ['10.20.0.0/16', '0.0.0.0/0', 'fd00:1::/32', '::ffff:10.0.0.0/104'],
+    });
+    expect(policy.allowedNetworks).toHaveLength(4);
   });
 });

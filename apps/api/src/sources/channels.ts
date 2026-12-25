@@ -230,7 +230,9 @@ export function databaseChannelsSource(
       // answers alike (REQ-CH-005 as amended, Q-465). Nothing connects. Stored `http://` stays
       // CONFIG_INVALID from the adapter, as Q-465 decided. // SPEC-Q-585
       const refused = channelDestinationIssues(deps.destinations, channel.type, channel.settings);
-      if (refused.some((issue) => issue.kind === 'address')) {
+      // A scheme issue wins, so stored `http://` stays CONFIG_INVALID whatever else is refused.
+      const scheme = refused.some((issue) => issue.kind === 'scheme');
+      if (!scheme && refused.some((issue) => issue.kind === 'address')) {
         deps.logger?.warn('channel.test', {
           channelId: channel.id,
           type: channel.type,
