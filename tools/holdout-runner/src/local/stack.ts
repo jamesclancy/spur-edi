@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { ChannelHealth, StubMdnMode } from '@spur/channels';
-import type { Artifact, Clock, JobQueue } from '@spur/ports';
+import type { Clock, JobQueue } from '@spur/ports';
 import { HeldSends, type Hold, OffsetClock } from '../clock.ts';
 import type { Fetch } from './api.ts';
 import { AS2_MDN_VARIABLE } from './child.ts';

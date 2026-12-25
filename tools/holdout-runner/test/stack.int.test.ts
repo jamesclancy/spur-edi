@@ -31,7 +31,7 @@ import type {} from '../../../packages/db/test/global-setup.ts';
 import { migratedDatabase, type TestDatabase } from '../../../packages/db/test/helpers.ts';
 import { main } from '../src/cli.ts';
 import { folderArchiveStore } from '../src/local/archives.ts';
-import { createLocalTarget, createScenarioTenant } from '../src/local/target.ts';
+import { createLocalTarget } from '../src/local/target.ts';
 import { defaultTwinDrivers, mailTwinDrivers } from '../src/local/twins/index.ts';
 import { createMailboxDriver } from '../src/local/twins/mailbox.ts';
 import { createSmtpDriver } from '../src/local/twins/smtp.ts';
