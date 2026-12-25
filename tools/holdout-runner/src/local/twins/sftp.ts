@@ -5,6 +5,7 @@ import { type OutboundFile, SetupError } from '../../target.ts';
 import {
   locationOf,
   notEmpty,
+  relocated,
   remoteClaimKey,
   remoteJoin,
   type TwinChannel,
@@ -40,6 +41,8 @@ export interface SftpTwinClient {
   rename(from: string, to: string): Promise<unknown>;
   get(path: string): Promise<Buffer | unknown>;
   delete(path: string): Promise<unknown>;
+  /** Removes a folder; with `recursive`, everything in it too (WP-314g prepared folders). */
+  rmdir(path: string, recursive: boolean): Promise<unknown>;
   end(): Promise<unknown>;
 }
 
@@ -195,6 +198,18 @@ export function createSftpDriver(
           await client.delete(remoteJoin(s.location, name)).catch(() => {});
         }
       }),
+    folders: {
+      at: (channel, folder) =>
+        relocated(channel, channel.direction === 'in' ? 'inboundPath' : 'outboundPath', folder),
+      remove: (channel, secrets, folder) =>
+        step(channel, secrets, 'remove a prepared folder', async (client) => {
+          if ((await client.exists(folder)) === 'd') await client.rmdir(folder, true);
+        }),
+    },
+    tokens(channel) {
+      const s = twinSettings(channel, settingsSchema);
+      return { host: s.host, port: s.port };
+    },
     async close() {
       const clients = [...open.values()];
       open.clear();

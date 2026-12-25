@@ -2,6 +2,7 @@
 // parsed and validated here; which of them this build runs is decided by the feature gate
 // (features.ts). Cross-field issues carry a message that names the rule, never a value.
 import { API_KEY_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER } from '@spur/channels';
+import { findSecretKeys, tenantSettingsSchema } from '@spur/domain';
 import { z } from 'zod';
 import {
   ACK_STATES,
@@ -401,7 +402,8 @@ export const manifest2Schema = z
     expect: expect2.default({}),
     settleSeconds: z.number().min(0).optional(),
     exclusive: z.boolean().optional(),
-    tenant: z.strictObject({ settings: z.record(z.string(), z.unknown()) }).optional(),
+    // WP-314g, CR-037 decision point 6: only keys the tenant settings schema defines.
+    tenant: z.strictObject({ settings: tenantSettingsSchema }).optional(),
     channels: z
       .record(
         code,
@@ -504,6 +506,16 @@ function crossFieldRules(m: Omit<Manifest2, never>, ctx: z.RefinementCtx): void 
     }
   });
   checkMatchTokens(m.expect, ['expect'], captures, ctx);
-  for (const [channel, binding] of Object.entries(m.channels ?? {}))
-    checkBindingTokens(binding, ['channels', channel], ctx);
+  for (const [channel, binding] of Object.entries(m.channels ?? {})) {
+    const at = ['channels', channel];
+    checkBindingTokens(binding, at, ctx);
+    // REQ-DB-006: secrets stay in `secrets`; a binding never carries one.
+    for (const path of findSecretKeys(binding.settings ?? {}))
+      issue(ctx, [...at, 'settings', ...path], 'secret-named key; secrets go in secrets');
+    const folders = new Set(binding.prepare?.folders ?? []);
+    (binding.prepare?.files ?? []).forEach((f, i) => {
+      if (f.folder !== undefined && !folders.has(f.folder))
+        issue(ctx, [...at, 'prepare', 'files', i, 'folder'], 'names no prepared folder');
+    });
+  }
 }

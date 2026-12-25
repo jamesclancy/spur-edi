@@ -6,6 +6,7 @@ import { type OutboundFile, SetupError } from '../../target.ts';
 import {
   locationOf,
   notEmpty,
+  relocated,
   remoteClaimKey,
   remoteJoin,
   serial,
@@ -30,6 +31,8 @@ export interface FtpTwinClient {
   downloadTo(destination: Writable, path: string): Promise<unknown>;
   rename(from: string, to: string): Promise<unknown>;
   remove(path: string): Promise<unknown>;
+  /** Removes a folder and everything in it, back in the folder it started in (WP-314g). */
+  removeDir(path: string): Promise<unknown>;
   close(): void;
 }
 
@@ -218,6 +221,21 @@ export function createFtpDriver(factory: FtpTwinClientFactory = basicFtpClientFa
           await client.remove(remoteJoin(s.location, name)).catch(() => {});
         }
       }),
+    folders: {
+      at: (channel, folder) =>
+        relocated(channel, channel.direction === 'in' ? 'inboundPath' : 'outboundPath', folder),
+      remove: (channel, secrets, folder) =>
+        step(channel, secrets, 'remove a prepared folder', async (client) => {
+          // A folder that is gone already is refused with 550: nothing to remove.
+          await client.removeDir(folder).catch((error: unknown) => {
+            if ((error as { code?: unknown } | undefined)?.code !== 550) throw error;
+          });
+        }),
+    },
+    tokens(channel) {
+      const s = settingsOf(channel);
+      return { host: s.host, port: s.port };
+    },
     async close() {
       const connections = [...open.values()];
       open.clear();

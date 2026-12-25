@@ -14,7 +14,7 @@ import { UsageError } from './errors.ts';
 import { FEATURES, type Feature, unsupported } from './features.ts';
 import { insideFolder, type Scenario, type SetId } from './manifest.ts';
 import { resolver, runSteps, safe } from './steps.ts';
-import type { ArtifactView, Session, Target } from './target.ts';
+import type { ArtifactView, ChannelBinding, Session, Target } from './target.ts';
 
 export interface ScenarioResult {
   name: string;
@@ -67,8 +67,38 @@ function channelsOf(scenario: Scenario): string[] {
       ...(m.expect.outbound ?? []).map((o) => o.channel),
       ...(m.expect.extraOutbound ?? []).map((o) => o.channel),
       ...Object.keys(m.secrets ?? {}),
+      ...(m.format === 2 ? Object.keys(m.channels ?? {}) : []),
     ]),
   ];
+}
+
+/** The manifest's `channels` with the prepared files read from the scenario folder (WP-314g). */
+async function bindingsOf(
+  channels: NonNullable<Extract<Scenario['manifest'], { format: 2 }>['channels']>,
+  file: (rel: string) => Promise<Buffer>,
+): Promise<Record<string, ChannelBinding>> {
+  const out: Record<string, ChannelBinding> = {};
+  for (const [code, binding] of Object.entries(channels)) {
+    const prepare = binding.prepare;
+    out[code] = {
+      ...(binding.settings === undefined ? {} : { settings: binding.settings }),
+      ...(prepare === undefined
+        ? {}
+        : {
+            prepare: {
+              folders: prepare.folders ?? [],
+              files: await Promise.all(
+                (prepare.files ?? []).map(async (f) => ({
+                  name: f.name,
+                  folder: f.folder,
+                  bytes: await file(f.file),
+                })),
+              ),
+            },
+          }),
+    };
+  }
+  return out;
 }
 
 async function observe(
@@ -117,6 +147,10 @@ export async function runScenario(
   if (missing.length > 0) {
     return result(missing.map((f) => `setup failed: ${f} is not supported by this runner yet`));
   }
+  // CR-037 decision point 6: tenant settings on staging wait for a G6 change.
+  if (m.format === 2 && m.tenant !== undefined && target.kind === 'aws') {
+    return result(['setup failed: tenant settings: not available on target aws']);
+  }
   const steps = m.format === 2 ? m.steps : undefined;
   const settleMs = (m.format === 2 ? (m.settleSeconds ?? 0) : 0) * 1000;
   const captures = new Map<string, string>();
@@ -133,6 +167,12 @@ export async function runScenario(
       bundle,
       secrets: m.secrets ?? {},
       channels: channelsOf(scenario),
+      ...(m.format === 2 && m.tenant !== undefined
+        ? { tenantSettings: m.tenant.settings as Record<string, unknown> }
+        : {}),
+      ...(m.format === 2 && m.channels !== undefined
+        ? { bindings: await bindingsOf(m.channels, file) }
+        : {}),
     });
   } catch (error) {
     return result([`setup failed: ${safe(error)}`]);

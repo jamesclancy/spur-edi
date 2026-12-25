@@ -6,8 +6,10 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SystemClock } from '@spur/adapters-local';
 import { startLocalServer } from '@spur/api/src/node-adapter.ts';
 import { buildApi } from '@spur/api/src/wiring.ts';
+import { compileTenantConfig } from '@spur/config-compiler';
 import {
   createDbClient,
   type DbClient,
@@ -262,6 +264,33 @@ describe('WP-314 holdout runner on the local stack', () => {
     }
   });
 
+  it('WP-314g AC3 REQ-ACK-004 tenant.settings.defaultAckSlaMinutes reaches the scenario tenant: a partner without its own deadline gets it', async () => {
+    const bundle = await exportDemoBundle();
+    const target = createLocalTarget({
+      apiUrl,
+      db: app.db,
+      startWorker: localWorkerStarter({ env, db: app.db, log: silent, runtime }),
+    });
+    const session = await target.open({
+      name: 'ack deadline',
+      bundle,
+      secrets: {},
+      channels: ['demo-in', 'demo-out'],
+      tenantSettings: { defaultAckSlaMinutes: 90 },
+    });
+    try {
+      // The deadline the deliver stage adds to the send time of a file the partner acknowledges
+      // (CR-032): the compiled partner's, which falls back to the tenant default.
+      const compiled = await compileTenantConfig(app.db, session.tenantId, new SystemClock());
+      const partners = compiled.partners.filter((p) => !p.isSelf);
+      expect(partners.length).toBeGreaterThan(0);
+      for (const partner of partners) expect(partner.ackSlaMinutes).toBe(90);
+    } finally {
+      await session.close();
+      await target.close();
+    }
+  });
+
   it('WP-314f AC3 AC4 AC5 a format 2 scenario waits, captures, substitutes and settles on localdir twins', async () => {
     const bundle = await exportDemoBundle();
     const root = await tempRoot();
@@ -434,6 +463,97 @@ describe('WP-314b holdout runner on the sftp, ftp and ftps twins', () => {
     for (const leak of [SFTP_PASSWORD, ftp.password, '/upload', 'orders-ftps/in']) {
       expect(printed).not.toContain(leak);
     }
+  });
+});
+
+// WP-314g AC1: one bundle of the demo route on the SFTP twin, applied by two scenarios whose
+// folders are bound to `/upload/{scenario}/...`: they run side by side, and both pass.
+const FIXTURES_BINDINGS = new URL('./fixtures/synthetic-bindings/', import.meta.url);
+
+describe('WP-314g channel bindings on the sftp twin', () => {
+  let sftp: StartedTestContainer;
+  let sftpHostKeys: string[];
+
+  beforeAll(async () => {
+    sftp = await new GenericContainer(composeSftpImage())
+      .withCommand([`${SFTP_USER}:${SFTP_PASSWORD}:1001::upload`])
+      .withExposedPorts(22)
+      .withWaitStrategy(Wait.forLogMessage(/Server listening on/))
+      .start();
+    const prints = await sftp.exec([
+      'sh',
+      '-c',
+      'for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done',
+    ]);
+    sftpHostKeys = [...prints.output.matchAll(/SHA256:[A-Za-z0-9+/]{43}/g)].map((m) => m[0]);
+  });
+
+  afterAll(async () => {
+    await sftp?.stop();
+  });
+
+  it('WP-314g AC1 AC2 two scenarios of one bundle bound to /upload/{scenario} run in parallel without waiting, both pass, and their folders are gone after', async () => {
+    const connection = {
+      host: sftp.getHost(),
+      port: sftp.getMappedPort(22),
+      username: SFTP_USER,
+      hostKeys: sftpHostKeys,
+    };
+    // The bundle's own folders: shared by every scenario that does not bind them.
+    await moveDemoChannels('sftp', connection, { in: '/upload/in', out: '/upload/out' });
+    const bundle = await exportDemoBundle();
+    const root = await tempRoot();
+    await cp(FIXTURES_BINDINGS, root, { recursive: true });
+    for (const name of ['bound-one', 'bound-two']) {
+      const folder = join(root, 'sets', 'B', name);
+      await writeFile(join(folder, 'bundle.zip'), bundle);
+      const manifestFile = join(folder, 'scenario.json');
+      const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
+      for (const secret of Object.values(manifest.secrets) as { password: string }[]) {
+        secret.password = SFTP_PASSWORD;
+      }
+      await writeFile(manifestFile, JSON.stringify(manifest));
+    }
+
+    const log = recordingLog();
+    const spans: { start: number; end?: number }[] = [];
+    const starter = localWorkerStarter({ env, db: app.db, log, runtime });
+    const target = createLocalTarget({
+      apiUrl,
+      db: app.db,
+      startWorker: async (tenantId) => {
+        const worker = await starter(tenantId);
+        const span: { start: number; end?: number } = { start: Date.now() };
+        spans.push(span);
+        return {
+          ...worker,
+          stop: async () => {
+            await worker.stop();
+            span.end ??= Date.now();
+          },
+        };
+      },
+    });
+    const out: string[] = [];
+    const reportFile = join(await tempRoot(), 'report.json');
+    const code = await main(
+      ['run', '--scenarios', root, '--set', 'B', '--concurrency', '2', '--report', reportFile],
+      { env: {}, out: (t) => out.push(t), err: (t) => out.push(t), target: async () => target },
+    );
+    if (code === 2) throw new Error(out.join(''));
+    const report = JSON.parse(await readFile(reportFile, 'utf8'));
+    if (report.sets[0]?.passed !== 2) {
+      console.error(`worker log (${log.lines.length} lines):\n${log.lines.join('\n')}`);
+    }
+    expect(report.sets[0]).toMatchObject({ set: 'B', total: 2, passed: 2, failures: [] });
+    expect(code).toBe(0);
+    // Side by side: each worker started before the other stopped.
+    const [a, b] = spans;
+    expect(a && b && a.start < (b.end ?? 0) && b.start < (a.end ?? 0)).toBe(true);
+    // The prepared folders are gone, and the bundle's own folders were never used.
+    const listing = await sftp.exec(['sh', '-c', 'ls -A /home/spur/upload']);
+    expect(listing.output.trim()).toBe('');
+    expect(out.join('') + JSON.stringify(report)).not.toContain(SFTP_PASSWORD);
   });
 });
 
