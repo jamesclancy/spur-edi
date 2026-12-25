@@ -384,6 +384,27 @@ batch (see "Merge batches").
 - **Passwords.** The profile holds SecretStore references (Q-199). The entry's `password` field is
   written to UNB S005 or UNG 0058. Errors name the setting, never the value.
 - **Test flag.** ISA15 follows the document. UNB 0035 is set when the document or the profile says test.
+- **Override hooks** (WP-321, CR-030 decision 2). When the resolved profile names an `overrideHook`
+  (a mapping code, Q-385), the step runs that `envelopeOverride` hook on the outbound document before
+  any number is allocated. The hook sees the document, the route's code, the document's partners and
+  `envelope.test`; its clock is the envelope time and its random seed the document's id, so a re-run
+  gives the same bytes. Each address it returns must be in the profile's `overridableFields`, and its
+  value replaces the settings field the address maps to; the result must pass the complete settings
+  schema. An empty object changes nothing.
+  - Addresses a profile may list (Q-387): X12 `ISA01` to `ISA08`, `GS02`, `GS03`; EDIFACT
+    `UNB.S002.0004`, `.0007`, `.0008`, `UNB.S003.0010`, `.0007`, `.0014`, `UNB.0026`, `UNB.0029`,
+    `UNB.0032`, and `UNG.S006.0040`, `UNG.S006.0007`, `UNG.S007.0044`, `UNG.S007.0007`
+    (`X12_OVERRIDABLE_ADDRESSES`, `EDIFACT_OVERRIDABLE_ADDRESSES` in `@spur/domain`). Control numbers,
+    counts, dates and times, the test indicator and passwords always come from the engine.
+  - An address the profile does not list, or a value the schema refuses (an ISA06 of 16 characters),
+    is `MAPPING_ERROR` naming the `address`. A failing hook ends the document with its Q-390 code
+    (`MAPPING_ERROR`, `MAPPING_FAILED` with the tenant code, `MAPPING_TIMEOUT`, `MAPPING_MEMORY`,
+    `FIELD_MISSING`) and `details { hookKind: 'envelopeOverride', mappingId, versionId, line, column }`.
+    No control number is used up.
+  - Only for merge policy `none` (Q-388). A document whose leg merges and whose profile names a hook
+    ends `error` `CONFIG_INVALID` "envelope override hooks need merge policy none", with `legId` and
+    `profileId`; it never joins a batch. Generated 997, 999 and CONTRL documents run the hook like any
+    other; a TA1 never does.
 
 ## Merge batches
 

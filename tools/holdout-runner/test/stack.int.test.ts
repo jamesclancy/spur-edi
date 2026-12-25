@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
@@ -6,20 +6,36 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SystemClock } from '@spur/adapters-local';
 import { startLocalServer } from '@spur/api/src/node-adapter.ts';
 import { buildApi } from '@spur/api/src/wiring.ts';
+import { compileTenantConfig } from '@spur/config-compiler';
 import {
   createDbClient,
   type DbClient,
+  DEMO_CODE_LISTS,
   DEMO_IDS,
   generateApiKeyFor,
   hashApiKey,
+  insertValidated,
   SEED_IDS,
   seed,
   seedDemoRoute,
   withTenant,
 } from '@spur/db';
-import { apiKey } from '@spur/db/schema';
+import {
+  apiKey,
+  channel,
+  codeList,
+  codeListEntry,
+  envelopeProfile,
+  grammar,
+  partner,
+  partnerIdentifier,
+  route,
+  routeInbound,
+  routeOutbound,
+} from '@spur/db/schema';
 import type { LogSink } from '@spur/engine';
 import { buildLocalRuntime, demoRouteInput, type LocalRuntime } from '@spur/worker/local';
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
@@ -28,12 +44,12 @@ import type {} from '../../../packages/channels/test/ftp-global-setup.ts';
 import type {} from '../../../packages/db/test/global-setup.ts';
 import { migratedDatabase, type TestDatabase } from '../../../packages/db/test/helpers.ts';
 import { main } from '../src/cli.ts';
-import { createLocalTarget } from '../src/local/target.ts';
+import { createLocalTarget, createScenarioTenant } from '../src/local/target.ts';
 import { defaultTwinDrivers, mailTwinDrivers } from '../src/local/twins/index.ts';
 import { createMailboxDriver } from '../src/local/twins/mailbox.ts';
 import { createSmtpDriver } from '../src/local/twins/smtp.ts';
 import { localWorkerStarter } from '../src/local/worker.ts';
-import type { Target } from '../src/target.ts';
+import type { ArtifactView, Target } from '../src/target.ts';
 import { tempRoot } from './helpers.ts';
 
 // WP-314 AC1, AC4 to AC6: the synthetic set of test/fixtures/synthetic (the dev seed's demo route:
@@ -262,6 +278,33 @@ describe('WP-314 holdout runner on the local stack', () => {
     }
   });
 
+  it('WP-314g AC3 REQ-ACK-004 tenant.settings.defaultAckSlaMinutes reaches the scenario tenant: a partner without its own deadline gets it', async () => {
+    const bundle = await exportDemoBundle();
+    const target = createLocalTarget({
+      apiUrl,
+      db: app.db,
+      startWorker: localWorkerStarter({ env, db: app.db, log: silent, runtime }),
+    });
+    const session = await target.open({
+      name: 'ack deadline',
+      bundle,
+      secrets: {},
+      channels: ['demo-in', 'demo-out'],
+      tenantSettings: { defaultAckSlaMinutes: 90 },
+    });
+    try {
+      // The deadline the deliver stage adds to the send time of a file the partner acknowledges
+      // (CR-032): the compiled partner's, which falls back to the tenant default.
+      const compiled = await compileTenantConfig(app.db, session.tenantId, new SystemClock());
+      const partners = compiled.partners.filter((p) => !p.isSelf);
+      expect(partners.length).toBeGreaterThan(0);
+      for (const partner of partners) expect(partner.ackSlaMinutes).toBe(90);
+    } finally {
+      await session.close();
+      await target.close();
+    }
+  });
+
   it('WP-314f AC3 AC4 AC5 a format 2 scenario waits, captures, substitutes and settles on localdir twins', async () => {
     const bundle = await exportDemoBundle();
     const root = await tempRoot();
@@ -434,6 +477,97 @@ describe('WP-314b holdout runner on the sftp, ftp and ftps twins', () => {
     for (const leak of [SFTP_PASSWORD, ftp.password, '/upload', 'orders-ftps/in']) {
       expect(printed).not.toContain(leak);
     }
+  });
+});
+
+// WP-314g AC1: one bundle of the demo route on the SFTP twin, applied by two scenarios whose
+// folders are bound to `/upload/{scenario}/...`: they run side by side, and both pass.
+const FIXTURES_BINDINGS = new URL('./fixtures/synthetic-bindings/', import.meta.url);
+
+describe('WP-314g channel bindings on the sftp twin', () => {
+  let sftp: StartedTestContainer;
+  let sftpHostKeys: string[];
+
+  beforeAll(async () => {
+    sftp = await new GenericContainer(composeSftpImage())
+      .withCommand([`${SFTP_USER}:${SFTP_PASSWORD}:1001::upload`])
+      .withExposedPorts(22)
+      .withWaitStrategy(Wait.forLogMessage(/Server listening on/))
+      .start();
+    const prints = await sftp.exec([
+      'sh',
+      '-c',
+      'for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done',
+    ]);
+    sftpHostKeys = [...prints.output.matchAll(/SHA256:[A-Za-z0-9+/]{43}/g)].map((m) => m[0]);
+  });
+
+  afterAll(async () => {
+    await sftp?.stop();
+  });
+
+  it('WP-314g AC1 AC2 two scenarios of one bundle bound to /upload/{scenario} run in parallel without waiting, both pass, and their folders are gone after', async () => {
+    const connection = {
+      host: sftp.getHost(),
+      port: sftp.getMappedPort(22),
+      username: SFTP_USER,
+      hostKeys: sftpHostKeys,
+    };
+    // The bundle's own folders: shared by every scenario that does not bind them.
+    await moveDemoChannels('sftp', connection, { in: '/upload/in', out: '/upload/out' });
+    const bundle = await exportDemoBundle();
+    const root = await tempRoot();
+    await cp(FIXTURES_BINDINGS, root, { recursive: true });
+    for (const name of ['bound-one', 'bound-two']) {
+      const folder = join(root, 'sets', 'B', name);
+      await writeFile(join(folder, 'bundle.zip'), bundle);
+      const manifestFile = join(folder, 'scenario.json');
+      const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
+      for (const secret of Object.values(manifest.secrets) as { password: string }[]) {
+        secret.password = SFTP_PASSWORD;
+      }
+      await writeFile(manifestFile, JSON.stringify(manifest));
+    }
+
+    const log = recordingLog();
+    const spans: { start: number; end?: number }[] = [];
+    const starter = localWorkerStarter({ env, db: app.db, log, runtime });
+    const target = createLocalTarget({
+      apiUrl,
+      db: app.db,
+      startWorker: async (tenantId) => {
+        const worker = await starter(tenantId);
+        const span: { start: number; end?: number } = { start: Date.now() };
+        spans.push(span);
+        return {
+          ...worker,
+          stop: async () => {
+            await worker.stop();
+            span.end ??= Date.now();
+          },
+        };
+      },
+    });
+    const out: string[] = [];
+    const reportFile = join(await tempRoot(), 'report.json');
+    const code = await main(
+      ['run', '--scenarios', root, '--set', 'B', '--concurrency', '2', '--report', reportFile],
+      { env: {}, out: (t) => out.push(t), err: (t) => out.push(t), target: async () => target },
+    );
+    if (code === 2) throw new Error(out.join(''));
+    const report = JSON.parse(await readFile(reportFile, 'utf8'));
+    if (report.sets[0]?.passed !== 2) {
+      console.error(`worker log (${log.lines.length} lines):\n${log.lines.join('\n')}`);
+    }
+    expect(report.sets[0]).toMatchObject({ set: 'B', total: 2, passed: 2, failures: [] });
+    expect(code).toBe(0);
+    // Side by side: each worker started before the other stopped.
+    const [a, b] = spans;
+    expect(a && b && a.start < (b.end ?? 0) && b.start < (a.end ?? 0)).toBe(true);
+    // The prepared folders are gone, and the bundle's own folders were never used.
+    const listing = await sftp.exec(['sh', '-c', 'ls -A /home/spur/upload']);
+    expect(listing.output.trim()).toBe('');
+    expect(out.join('') + JSON.stringify(report)).not.toContain(SFTP_PASSWORD);
   });
 });
 
@@ -651,5 +785,277 @@ describe('WP-314e holdout runner on the smtp, imap and pop3 twins', () => {
     await expect(driver.prepare(noCa, secrets)).rejects.toThrow(
       'channel probe: twin certificate does not match',
     );
+  });
+});
+
+// WP-314g AC3 and AC6: a bundle of a passthrough route from a tenant of its own. RETAILCO's CONTRL
+// goes out on leg 2 (its acknowledgement leg, WP-522b), not on the reply leg 1; BIGBOX, which
+// acknowledges our files and has no deadline of its own, gets the passed-through ORDERS on leg 1.
+// The scenario's fresh tenant has `defaultAckSlaMinutes: 90`.
+const FIXTURES_ACKS = new URL('./fixtures/synthetic-acks/', import.meta.url);
+const CONTRL_22 = JSON.parse(
+  readFileSync(
+    new URL('../../../packages/grammar-packs/edifact/CONTRL/CONTRL_22.json', import.meta.url),
+    'utf8',
+  ),
+) as Record<string, unknown>;
+
+/** Seeds the fixture tenant's rows and returns its id, admin key and folders root. */
+async function seedAckFixture(): Promise<{ tenantId: string; key: string; root: string }> {
+  const clock = new SystemClock();
+  const { tenantId, key } = await createScenarioTenant(app.db, 'ack fixture', clock);
+  const root = await mkdtemp(join(tmpdir(), 'spur-holdout-acks-'));
+  const { orders } = (await demoRouteInput(root)).grammars;
+  const rowId = () => randomUUID();
+  const partners = { self: rowId(), retailco: rowId(), bigbox: rowId() };
+  const channels = { in: rowId(), out: rowId(), contrl: rowId() };
+  const routeId = rowId();
+  const legs = { reply: rowId(), ack: rowId() };
+  const checksum = (body: unknown) =>
+    createHash('sha256').update(JSON.stringify(body)).digest('hex');
+  await withTenant(app.db, tenantId, async (tx) => {
+    for (const g of [orders, CONTRL_22 as unknown as typeof orders]) {
+      await insertValidated(tx, grammar, {
+        id: rowId(),
+        tenantId,
+        editype: String(g.editype),
+        messageType: String(g.messageType),
+        version: Number(g.version),
+        status: 'published',
+        extendsId: null,
+        body: (g.body ?? g) as Record<string, unknown>,
+        checksum: checksum(g.body ?? g),
+      });
+    }
+    for (const [code, values] of Object.entries(DEMO_CODE_LISTS)) {
+      const listId = rowId();
+      await tx
+        .insert(codeList)
+        .values({ id: listId, tenantId, code, name: code, columns: [], updatedAt: clock.now() });
+      await insertValidated(
+        tx,
+        codeListEntry,
+        values.map((value) => ({ tenantId, listId, key: value, values: {} })),
+      );
+    }
+    const partnerRows = [
+      [partners.self, 'SELF', true, {}, '7000000000001'],
+      [
+        partners.retailco,
+        'RETAILCO',
+        false,
+        {
+          acknowledgement: {
+            kind: 'edifact-contrl',
+            level: 'interchange',
+            when: 'always',
+            outboundLegId: legs.ack,
+          },
+        },
+        '7000000000002',
+      ],
+      [partners.bigbox, 'BIGBOX', false, { acknowledgesOurFiles: true }, '7000000000003'],
+    ] as const;
+    for (const [id, code, isSelf, attributes, gln] of partnerRows) {
+      await insertValidated(tx, partner, {
+        id,
+        tenantId,
+        code,
+        name: code,
+        isSelf,
+        active: true,
+        ackSlaMinutes: null,
+        attributes,
+      });
+      await tx.insert(partnerIdentifier).values({
+        id: rowId(),
+        tenantId,
+        partnerId: id,
+        standard: 'edifact',
+        qualifier: '14',
+        value: gln,
+      });
+    }
+    await insertValidated(tx, envelopeProfile, {
+      id: rowId(),
+      tenantId,
+      partnerId: null,
+      editype: 'edifact',
+      settings: {
+        editype: 'edifact',
+        unaEmission: 'never',
+        syntaxIdentifier: 'UNOC',
+        syntaxVersion: '3',
+        sender: { id: '7000000000001', qualifier: '14' },
+        recipient: { id: '7000000000003', qualifier: '14' },
+        testIndicator: false,
+      },
+    });
+    // RETAILCO's own recipient id, so its CONTRL is an interchange to RETAILCO (REQ-ENV-005).
+    await insertValidated(tx, envelopeProfile, {
+      id: rowId(),
+      tenantId,
+      partnerId: partners.retailco,
+      editype: 'edifact',
+      settings: { editype: 'edifact', recipient: { id: '7000000000002', qualifier: '14' } },
+    });
+    const localdir = (id: string, code: string, direction: 'in' | 'out', folder: string) => ({
+      id,
+      tenantId,
+      code,
+      name: code,
+      direction,
+      type: 'localdir',
+      settings: direction === 'in' ? { folder, postAction: 'delete' } : { folder },
+      secretRef: null,
+      scheduleCron: null,
+      timezone: 'UTC',
+      filenameTemplate: null,
+      archive: false,
+      active: true,
+    });
+    for (const c of [
+      localdir(channels.in, 'ack-in', 'in', join(root, 'in')),
+      localdir(channels.out, 'ack-out', 'out', join(root, 'out')),
+      localdir(channels.contrl, 'ack-contrl', 'out', join(root, 'contrl')),
+    ]) {
+      await insertValidated(tx, channel, c);
+    }
+    await insertValidated(tx, route, {
+      id: routeId,
+      tenantId,
+      code: 'ACK-PASS',
+      name: 'Passthrough with an acknowledgement leg',
+      mode: 'passthrough',
+      active: true,
+      settings: {},
+    });
+    await tx.insert(routeInbound).values({
+      id: rowId(),
+      tenantId,
+      routeId,
+      channelId: channels.in,
+      editype: 'edifact',
+      messageType: null,
+      fixedFromPartnerId: null,
+      fixedToPartnerId: null,
+      unknownPartnerPolicy: 'error',
+      seq: 1,
+    });
+    for (const [id, channelId, seq, messageType] of [
+      [legs.reply, channels.out, 1, null],
+      [legs.ack, channels.contrl, 2, 'CONTRL'],
+    ] as const) {
+      await insertValidated(tx, routeOutbound, {
+        id,
+        tenantId,
+        routeId,
+        channelId,
+        editype: messageType === null ? null : 'edifact',
+        messageType,
+        toPartnerId: null,
+        toGroupId: null,
+        testIndicator: null,
+        envelopeProfileId: null,
+        mergePolicy: { kind: 'none' },
+        seq,
+      });
+    }
+  });
+  return { tenantId, key, root };
+}
+
+describe('WP-314g acknowledgements in the scenario tenant', () => {
+  it('WP-314g AC3 AC6 REQ-ACK-002 REQ-ACK-004 the CONTRL goes out on the partner leg, and the passed-through file is due after the tenant default', async () => {
+    const fixture = await seedAckFixture();
+    try {
+      // The fixture tenant's configuration, exported as an admin would.
+      const response = await fetch(apiUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${fixture.key}` },
+        body: JSON.stringify({
+          query:
+            'mutation { exportConfig(scope: { all: true }) { bundle { id } errors { code field } } }',
+        }),
+      });
+      const body = (await response.json()) as {
+        data?: { exportConfig: { bundle: { id: string } | null; errors: unknown[] } };
+        errors?: unknown;
+      };
+      if (body.data?.exportConfig.bundle == null) throw new Error(JSON.stringify(body));
+      const id = body.data.exportConfig.bundle.id;
+      const stream = await runtime.adapters.blobs.get(`t/${fixture.tenantId}/bundles/${id}.zip`);
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream) chunks.push(chunk as Buffer);
+      const bundle = Buffer.concat(chunks);
+      // The leg travels by route code and seq, never by the fixture tenant's id (WP-522b).
+      expect(bundle.includes(Buffer.from(fixture.tenantId))).toBe(false);
+
+      const root = await tempRoot();
+      await cp(FIXTURES_ACKS, root, { recursive: true });
+      await writeFile(join(root, 'sets', 'A', 'acks-on-own-leg', 'bundle.zip'), bundle);
+
+      const log = recordingLog();
+      const local = createLocalTarget({
+        apiUrl,
+        db: app.db,
+        startWorker: localWorkerStarter({ env, db: app.db, log, runtime }),
+      });
+      // Keeps the last artifact read of the scenario, to check `ackDueAt` after the run.
+      let last: ArtifactView[] = [];
+      let tenant = '';
+      const target: Target = {
+        kind: 'local',
+        async open(setup) {
+          const session = await local.open(setup);
+          tenant = session.tenantId;
+          return {
+            ...session,
+            tenantId: session.tenantId,
+            outboundChannels: session.outboundChannels,
+            drop: (c, n, b) => session.drop(c, n, b),
+            outbound: (c) => session.outbound(c),
+            artifacts: async () => {
+              last = await session.artifacts();
+              return last;
+            },
+            close: () => session.close(),
+          };
+        },
+        close: () => local.close(),
+      };
+      const before = Date.now();
+      const out: string[] = [];
+      const reportFile = join(await tempRoot(), 'report.json');
+      const code = await main(['run', '--scenarios', root, '--set', 'A', '--report', reportFile], {
+        env: {},
+        out: (t) => out.push(t),
+        err: (t) => out.push(t),
+        target: async () => target,
+      });
+      const after = Date.now();
+      if (code === 2) throw new Error(out.join(''));
+      const report = JSON.parse(await readFile(reportFile, 'utf8'));
+      if (report.sets[0]?.passed !== 1) {
+        console.error(`worker log (${log.lines.length} lines):\n${log.lines.join('\n')}`);
+        console.error(JSON.stringify(report.sets[0]?.failures));
+      }
+      // AC6: one file on the acknowledgement leg's channel, sent; AC3: the expect.acks entry holds.
+      expect(report.sets[0]).toMatchObject({ total: 1, passed: 1, failures: [] });
+      expect(code).toBe(0);
+      expect(tenant).not.toBe(fixture.tenantId);
+      // AC6: the acknowledgement leg's file is the CONTRL, and none went out on the reply leg.
+      const contrl = last.filter((a) => a.kind === 'file' && a.channel === 'ack-contrl');
+      const reply = last.filter((a) => a.kind === 'file' && a.channel === 'ack-out');
+      expect(contrl.map((a) => a.messageType)).toEqual(['CONTRL']);
+      expect(reply.map((a) => a.messageType)).not.toContain('CONTRL');
+      // AC3: BIGBOX's file is due 90 minutes (the tenant default) after it was sent.
+      const due = Date.parse(reply[0]?.ackDueAt ?? '');
+      const minutes = 90 * 60_000;
+      expect(due).toBeGreaterThanOrEqual(before + minutes);
+      expect(due).toBeLessThanOrEqual(after + minutes);
+    } finally {
+      await rm(fixture.root, { recursive: true, force: true });
+    }
   });
 });

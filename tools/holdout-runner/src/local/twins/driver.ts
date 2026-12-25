@@ -1,6 +1,9 @@
 import { isTempName } from '@spur/channels';
 import type { z } from 'zod';
+import type { TwinTokens } from '../../bindings.ts';
 import { type OutboundFile, SetupError } from '../../target.ts';
+
+export type { TwinTokens } from '../../bindings.ts';
 
 /** A channel of the scenario's tenant as the API returns it (`channels { ... settings }`). */
 export interface TwinChannel {
@@ -41,7 +44,36 @@ export interface TwinDriver {
   clean(channel: TwinChannel, secrets: TwinSecrets): Promise<void>;
   /** Closes whatever connections the driver holds. Never throws. */
   close(): Promise<void>;
+  /**
+   * Prepared folders (CR-037 section 5, WP-314g), for twins that have folders. A type without
+   * them cannot take `prepare.folders`.
+   */
+  readonly folders?: TwinFolders;
+  /** The `{twin.*}` token values of a channel (CR-037 section 5), from its bundle settings. */
+  tokens?(channel: TwinChannel): TwinTokens;
 }
+
+/** What a twin with folders does with a scenario's prepared folders (WP-314g). */
+export interface TwinFolders {
+  /**
+   * The channel with its location moved to `folder`, so `claimKey`, `prepare` (which creates the
+   * folder) and `drop` (which places a file) work on the folder.
+   */
+  at(channel: TwinChannel, folder: string): TwinChannel;
+  /** Whether the folder is there already: the runner then refuses it and never removes it. */
+  exists(channel: TwinChannel, secrets: TwinSecrets, folder: string): Promise<boolean>;
+  /**
+   * Removes the folder and everything in it; a folder that is gone already is fine. Called only
+   * for folders the runner made in this session.
+   */
+  remove(channel: TwinChannel, secrets: TwinSecrets, folder: string): Promise<void>;
+}
+
+/** The channel with the settings key of its location set to `folder`. */
+export const relocated = (channel: TwinChannel, key: string, folder: string): TwinChannel => ({
+  ...channel,
+  settings: { ...channel.settings, [key]: folder },
+});
 
 /** What a driver knows of its session (WP-314e, WP-314d). */
 export interface TwinDriverContext {
