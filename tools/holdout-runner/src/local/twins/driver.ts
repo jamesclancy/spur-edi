@@ -40,8 +40,16 @@ export interface TwinDriver {
   close(): Promise<void>;
 }
 
+/** What a driver may need of the scenario it serves (WP-314d). */
+export interface TwinContext {
+  /** The scenario's tenant. */
+  tenantId: string;
+  /** Origin of the scenario's own API instance, where `http-in` drops go (CR-037 section 4). */
+  apiBase?: string | undefined;
+}
+
 /** Makes the driver of one type for one session. */
-export type TwinDriverFactory = () => TwinDriver;
+export type TwinDriverFactory = (context: TwinContext) => TwinDriver;
 
 /** Driver factories by channel type. */
 export type TwinDrivers = Readonly<Record<string, TwinDriverFactory>>;

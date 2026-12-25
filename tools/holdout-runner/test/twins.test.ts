@@ -59,7 +59,7 @@ describe('twin driver registry and claim keys (WP-314b)', () => {
   it('WP-314b the local target has drivers for localdir, sftp, ftp and ftps only', () => {
     expect(Object.keys(defaultTwinDrivers).sort()).toEqual(['ftp', 'ftps', 'localdir', 'sftp']);
     for (const factory of Object.values(defaultTwinDrivers)) {
-      const driver = factory();
+      const driver = factory({ tenantId: 't1' });
       expect(typeof driver.claimKey).toBe('function');
       void driver.close();
     }

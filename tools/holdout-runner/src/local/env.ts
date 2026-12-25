@@ -13,6 +13,9 @@ import {
   stackOpener,
 } from './stack.ts';
 import { createLocalTarget } from './target.ts';
+import { httpTwinDrivers } from './twins/http.ts';
+import { DEFAULT_HTTP_TWIN_URL } from './twins/http-out.ts';
+import { defaultTwinDrivers } from './twins/index.ts';
 
 // WP-314k: the runner hosts each scenario's API and worker itself, so it needs the compose stack
 // (`pnpm stack:up`) and migrations, not a running `pnpm dev`. SPUR_HOLDOUT_API_URL is ignored.
@@ -30,7 +33,19 @@ const envSchema = z.object({
         '(a loopback address, localhost or a compose service name), never AWS',
     })
     .default(DEFAULT_SQS_ENDPOINT),
+  // WP-314d: the partner-simulator HTTP twin that `http-out` channels must point at.
+  SPUR_HOLDOUT_HTTP_TWIN_URL: z
+    .url({ protocol: /^https?$/, error: 'an http(s) URL of the partner simulator' })
+    .refine(isPlainBase, { error: 'a base URL without credentials, query or fragment' })
+    .default(DEFAULT_HTTP_TWIN_URL),
 });
+
+/** True for a base URL the twin paths can be put under: no credentials, query or fragment. */
+function isPlainBase(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.username === '' && url.password === '' && url.search === '' && url.hash === '';
+}
 
 /**
  * SPEC-Q-420: the runner deletes its queues with unsigned SQS calls, so they may go only to a
@@ -154,6 +169,10 @@ export async function localTargetFromEnv(
   const target = createLocalTarget({
     db: db.db,
     openStack: stackOpener(env, localStackParts(parsed.data.SPUR_SQS_ENDPOINT)),
+    twins: {
+      ...defaultTwinDrivers,
+      ...httpTwinDrivers({ twinUrl: parsed.data.SPUR_HOLDOUT_HTTP_TWIN_URL }),
+    },
   });
   return {
     open: (setup) => target.open(setup),

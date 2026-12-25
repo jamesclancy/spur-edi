@@ -43,6 +43,33 @@ a usage error.
 
 Worker warnings and errors go to stderr as JSON lines; the report goes to stdout.
 
+## HTTP twins (`http-in`, `http-out`)
+
+`http-in` drops go to the scenario's own API instance: `POST /inbound/<tenantId>/<channelId>?filename=<name>`
+with the bytes as the body, authenticated as the partner would be from the manifest's `secrets`
+for the channel: `apiKey` in `X-Spur-Api-Key` (`auth: apiKey`), or `hmacKey` for a signature over
+`<timestamp>.<raw body>` in `X-Spur-Timestamp` and `X-Spur-Signature`, made just before the
+request (`auth: hmac`, Q-052). The `Content-Type` is the channel's first `allowedContentTypes`
+entry, else `application/octet-stream` (Q-490). Anything but `202` fails the drop with
+`http-in drop on channel <code> answered <status>`; the key, signature and body are never printed.
+
+`http-out` channels must send to the partner simulator's HTTP twin (WP-408b), whose base URL is
+`SPUR_HOLDOUT_HTTP_TWIN_URL` (default `http://127.0.0.1:4980`, the compose `partner-simulator`).
+The channel's `url` must have the same origin (scheme, host and port as written: `localhost` is
+not `127.0.0.1`) and a path under `<base path>/capture/`; otherwise the scenario's setup fails with
+`channel <code>: url is not on the HTTP twin`. The runner reads the requests captured on exactly
+that path through `/_captures`, oldest first, bodies unchanged, and names each one:
+
+1. its `filename` query parameter, else
+2. the file name of its `Content-Disposition` header (`filename*` before `filename`), else
+3. its position among the path's captures: `1`, `2`, ...
+
+This is the format 2 rule of CR-037 section 6; format 1 uses it too (Q-336 point 3). A scenario
+starts only when its path holds no captures, and the runner deletes the captures under the path
+when the scenario ends. That delete takes every path the channel's path is a prefix of, so the
+`http-out` URLs of scenarios that may run at the same time should not be prefixes of one another
+(`/capture/a` and `/capture/ab`); reads are always exact.
+
 ## Memory and `--concurrency`
 
 The runner does not detect a `--concurrency` the machine cannot hold. Measured on the WP-314k
