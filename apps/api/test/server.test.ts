@@ -4,7 +4,19 @@ import { FIXTURE_IDS } from '@spur/graphql';
 import { generateKeyPair } from 'jose';
 import { describe, expect, it } from 'vitest';
 import { createAuthenticator, effectiveKeyRole } from '../src/auth.ts';
-import { clock, FakeRepo, FakeUserinfo, gql, KEY_IDS, NOW, sign, T, testServer, U, verifier } from './fakes.ts';
+import {
+  clock,
+  FakeRepo,
+  FakeUserinfo,
+  gql,
+  KEY_IDS,
+  NOW,
+  sign,
+  T,
+  testServer,
+  U,
+  verifier,
+} from './fakes.ts';
 
 const ME = '{ me { user { id email } memberships { role tenant { id slug name } } } }';
 const PARTNERS = '{ partners { edges { node { id code } } } }';

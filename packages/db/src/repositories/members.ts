@@ -80,7 +80,9 @@ export function createMembersRepository(db: Database): MembersRepository {
       return rows.map((r) => z.object({ id: z.string() }).parse(r).id);
     },
     async refreshProfile(oidcSubject, email, name) {
-      await db.execute(sql`SELECT spur_app_user_refresh_profile(${oidcSubject}, ${email}, ${name})`);
+      await db.execute(
+        sql`SELECT spur_app_user_refresh_profile(${oidcSubject}, ${email}, ${name})`,
+      );
     },
   };
 }

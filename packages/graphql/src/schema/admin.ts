@@ -414,6 +414,8 @@ builder.mutationFields((t) => ({
       const v = validate(emailSchema, email.trim(), ['email']);
       if (!v.ok) return failed('membership', v.errors);
       // Q-072 (v1): only a person who has signed in once can be added; no email is sent.
+      // REQ-SEC-013 (CR-039): stored emails are verified ones; a user without one is stored with
+      // '' and is never matched, because the input schema refuses '' (USER_NOT_FOUND otherwise).
       const ids = await ctx.sources.admin.userIdsByEmail(v.value);
       // SPEC-Q-213: app_user.email is not unique; several matches are a CONFLICT, not a guess.
       if (ids.length !== 1) {

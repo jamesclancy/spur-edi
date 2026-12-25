@@ -58,7 +58,12 @@ describe('CR-039 REQ-SEC-013 migration 0005 spur_app_user_refresh_profile', () =
     try {
       expect(await sqlState(client.query("UPDATE app_user SET email = 'x@x.test'"))).toBe('42501');
       expect(
-        await sqlState(client.query("INSERT INTO app_user (id, oidc_subject, email, name) VALUES ($1, 's', '', '')", [C])),
+        await sqlState(
+          client.query(
+            "INSERT INTO app_user (id, oidc_subject, email, name) VALUES ($1, 's', '', '')",
+            [C],
+          ),
+        ),
       ).toBe('42501');
     } finally {
       await client.end();
