@@ -14,6 +14,7 @@
     "test:int": "vitest run --config vitest.int.config.ts"
   },
   "dependencies": {
+    "@spur/adapters-aws": "workspace:*",
     "@spur/adapters-local": "workspace:*",
     "@spur/api": "workspace:*",
     "@spur/channels": "workspace:*",
@@ -29,6 +30,8 @@
     "@spur/worker": "workspace:*",
     "basic-ftp": "catalog:",
     "decimal.js": "catalog:",
+    "imapflow": "catalog:",
+    "nodemailer": "catalog:",
     "ssh2-sftp-client": "catalog:",
     "zod": "catalog:"
   },

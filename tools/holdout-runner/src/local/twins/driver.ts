@@ -23,8 +23,11 @@ export type TwinSecrets = Readonly<Record<string, string>>;
 export interface TwinDriver {
   /** True when the twin cannot be reached without the manifest's secret for the channel. */
   readonly needsSecret: boolean;
-  /** The location a scenario must hold alone, for example `sftp://host:22/upload/in`. */
-  claimKey(channel: TwinChannel): string;
+  /**
+   * The location a scenario must hold alone, for example `sftp://host:22/upload/in`. `secrets` is
+   * the manifest's secret for the channel, for twins whose location is the account (WP-314e).
+   */
+  claimKey(channel: TwinChannel, secrets?: TwinSecrets): string;
   /** Connects and checks that the location exists (creating it if missing) and holds no files. */
   prepare(channel: TwinChannel, secrets: TwinSecrets): Promise<void>;
   /**
@@ -40,16 +43,18 @@ export interface TwinDriver {
   close(): Promise<void>;
 }
 
-/** What a driver may need of the scenario it serves (WP-314d). */
-export interface TwinContext {
-  /** The scenario's tenant. */
-  tenantId: string;
-  /** Origin of the scenario's own API instance, where `http-in` drops go (CR-037 section 4). */
+/** What a driver knows of its session (WP-314e, WP-314d). */
+export interface TwinDriverContext {
+  /** The CR-037 `{scenario}` token of the session (`scenarioToken`). */
+  scenario: string;
+  /** The scenario's tenant (WP-314d: the `http-in` route is per tenant). */
+  tenantId?: string | undefined;
+  /** Base URL of the scenario's own API instance, where `http-in` drops go (CR-037 section 4). */
   apiBase?: string | undefined;
 }
 
 /** Makes the driver of one type for one session. */
-export type TwinDriverFactory = (context: TwinContext) => TwinDriver;
+export type TwinDriverFactory = (context?: TwinDriverContext) => TwinDriver;
 
 /** Driver factories by channel type. */
 export type TwinDrivers = Readonly<Record<string, TwinDriverFactory>>;

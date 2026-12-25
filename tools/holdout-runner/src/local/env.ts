@@ -1,3 +1,7 @@
+import { constants } from 'node:fs';
+import { access, stat } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { createAwsS3ClientFactory, parseLocalStackEnv } from '@spur/adapters-aws';
 import { createDbClient } from '@spur/db';
 import type { LogSink } from '@spur/engine';
 import { z } from 'zod';
@@ -15,7 +19,9 @@ import {
 import { createLocalTarget } from './target.ts';
 import { httpTwinDrivers } from './twins/http.ts';
 import { DEFAULT_HTTP_TWIN_URL } from './twins/http-out.ts';
-import { defaultTwinDrivers } from './twins/index.ts';
+import { localTwinDrivers, mailTwinDrivers, type TwinDrivers } from './twins/index.ts';
+import { DEFAULT_GREENMAIL_IMAPS, parseHostPort } from './twins/mailbox.ts';
+import { DEFAULT_MAILPIT_API_URL } from './twins/smtp.ts';
 
 // WP-314k: the runner hosts each scenario's API and worker itself, so it needs the compose stack
 // (`pnpm stack:up`) and migrations, not a running `pnpm dev`. SPUR_HOLDOUT_API_URL is ignored.
@@ -33,11 +39,86 @@ const envSchema = z.object({
         '(a loopback address, localhost or a compose service name), never AWS',
     })
     .default(DEFAULT_SQS_ENDPOINT),
-  // WP-314d: the partner-simulator HTTP twin that `http-out` channels must point at.
+  /**
+   * Root of the AS2 folder stub (WP-407), with the worker's default: the `as2` twin drops into
+   * and reads from it, and each scenario's worker gets the same folder (WP-314c).
+   */
+  SPUR_AS2_STUB_DIR: z
+    .string()
+    .min(1)
+    .default('docker/as2-stub')
+    .transform((dir) => resolve(dir)),
+  // WP-314d: the partner-simulator HTTP twin that `http-out` channels must point at. As for the
+  // mail twins (Q-495): https, or http only to a local endpoint.
   SPUR_HOLDOUT_HTTP_TWIN_URL: z
     .url({ protocol: /^https?$/, error: 'an http(s) URL of the partner simulator' })
+    .refine((v) => v.startsWith('https://') || (v.startsWith('http://') && isLocalEndpoint(v)), {
+      error: 'an https URL, or an http URL on a loopback address, localhost or a compose service',
+    })
     .refine(isPlainBase, { error: 'a base URL without credentials, query or fragment' })
     .default(DEFAULT_HTTP_TWIN_URL),
+});
+
+/** True when `dir` is a folder the runner can read and write. */
+async function usableFolder(dir: string): Promise<boolean> {
+  try {
+    if (!(await stat(dir)).isDirectory()) return false;
+    await access(dir, constants.R_OK | constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The twin drivers of the local target on the local stack (WP-314c): `s3` with the stack's S3
+ * credentials (`SPUR_AWS_*`), and `as2` on the AS2 stub at `stubRoot`. `close` releases the S3
+ * clients. An invalid stack environment is a usage error naming variables only.
+ */
+export function localTwinsFromEnv(
+  env: Record<string, string | undefined>,
+  stubRoot: string,
+): { twins: TwinDrivers; close(): void } {
+  let stack: ReturnType<typeof parseLocalStackEnv>;
+  try {
+    stack = parseLocalStackEnv(env);
+  } catch (error) {
+    throw new UsageError(
+      `Invalid environment for --target local: ${error instanceof Error ? error.message : 'the local stack'}`,
+    );
+  }
+  const clientFactory = createAwsS3ClientFactory();
+  return {
+    twins: localTwinDrivers({
+      as2: { stubRoot },
+      s3: {
+        clientFactory,
+        stack: {
+          credentials: {
+            accessKeyId: stack.SPUR_AWS_ACCESS_KEY_ID,
+            secretAccessKey: stack.SPUR_AWS_SECRET_ACCESS_KEY,
+          },
+        },
+      },
+    }),
+    close: () => clientFactory.destroy(),
+  };
+}
+
+/** Where the runner reaches the mail twins (WP-314e); never echoed back in a usage error. */
+const mailEnvSchema = z.object({
+  // SPEC-Q-495 point 1: https, or http only to a local endpoint.
+  SPUR_HOLDOUT_MAILPIT_API_URL: z
+    .url()
+    .refine((v) => v.startsWith('https://') || (v.startsWith('http://') && isLocalEndpoint(v)), {
+      error: 'an https URL, or an http URL on a loopback address, localhost or a compose service',
+    })
+    .default(DEFAULT_MAILPIT_API_URL),
+  // The IMAPS endpoint of the GreenMail behind `pop3` channels (their settings name only POP3S).
+  SPUR_HOLDOUT_GREENMAIL_IMAPS: z
+    .string()
+    .refine((v) => parseHostPort(v) !== undefined, { error: 'host:port' })
+    .default(DEFAULT_GREENMAIL_IMAPS),
 });
 
 /** True for a base URL the twin paths can be put under: no credentials, query or fragment. */
@@ -158,19 +239,33 @@ export async function localTargetFromEnv(
     );
   }
   const parsed = envSchema.safeParse(env);
-  if (!parsed.success) {
-    const fields = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+  const mail = mailEnvSchema.safeParse(env);
+  if (!parsed.success || !mail.success) {
+    const issues = [...(parsed.error?.issues ?? []), ...(mail.error?.issues ?? [])];
+    const fields = issues.map((i) => `${i.path.join('.')}: ${i.message}`);
     throw new UsageError(`Invalid environment for --target local: ${fields.join('; ')}`);
   }
+  const stubRoot = parsed.data.SPUR_AS2_STUB_DIR;
+  if (!(await usableFolder(stubRoot))) {
+    // The variable only, never the path (section 17 reporting rule).
+    throw new UsageError('SPUR_AS2_STUB_DIR is not a writable folder; create it or set another');
+  }
+  const twins = localTwinsFromEnv(env, stubRoot);
   const db = createDbClient({
     connectionString: parsed.data.SPUR_DATABASE_URL,
     applicationName: 'spur-holdout',
   });
+  // Each scenario's worker gets the resolved stub folder and the stack's S3 variables (WP-314c).
+  const workerEnv = { ...env, SPUR_AS2_STUB_DIR: stubRoot };
   const target = createLocalTarget({
     db: db.db,
-    openStack: stackOpener(env, localStackParts(parsed.data.SPUR_SQS_ENDPOINT)),
+    openStack: stackOpener(workerEnv, localStackParts(parsed.data.SPUR_SQS_ENDPOINT)),
     twins: {
-      ...defaultTwinDrivers,
+      ...twins.twins,
+      ...mailTwinDrivers({
+        smtp: { apiUrl: mail.data.SPUR_HOLDOUT_MAILPIT_API_URL },
+        mailbox: { greenmailImaps: mail.data.SPUR_HOLDOUT_GREENMAIL_IMAPS },
+      }),
       ...httpTwinDrivers({ twinUrl: parsed.data.SPUR_HOLDOUT_HTTP_TWIN_URL }),
     },
   });
@@ -178,6 +273,7 @@ export async function localTargetFromEnv(
     open: (setup) => target.open(setup),
     async close() {
       await target.close();
+      twins.close();
       await db.close();
     },
   };

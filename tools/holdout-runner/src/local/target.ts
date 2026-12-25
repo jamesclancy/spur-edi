@@ -158,7 +158,8 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
   return {
     async open(setup: ScenarioSetup): Promise<Session> {
       if (closed) throw refuseClosed();
-      const pending = openStack(scenarioToken(setup.name)).then((s) => {
+      const token = scenarioToken(setup.name);
+      const pending = openStack(token).then((s) => {
         live.add(s);
         return s;
       });
@@ -184,7 +185,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         throw refuseClosed();
       }
       try {
-        return await openSession(setup, stack, closeStack);
+        return await openSession(setup, stack, closeStack, token);
       } catch (error) {
         await closeStack().catch(() => {});
         throw error;
@@ -203,6 +204,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     setup: ScenarioSetup,
     stack: ScenarioStack,
     closeStack: () => Promise<void>,
+    token: string,
   ): Promise<Session> {
     let created: { tenantId: string; key: string };
     try {
@@ -253,7 +255,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       let driver = drivers.get(type);
       const factory = twinDrivers[type];
       if (driver === undefined && factory !== undefined) {
-        driver = factory({ tenantId, apiBase: stack.apiBase });
+        driver = factory({ scenario: token, tenantId, apiBase: stack.apiBase });
         drivers.set(type, driver);
       }
       return driver;
@@ -278,7 +280,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       if (!named && driver.needsSecret && secrets === undefined) continue;
       let key: string;
       try {
-        key = driver.claimKey(channel);
+        key = driver.claimKey(channel, secrets ?? {});
       } catch (error) {
         if (!named) continue;
         throw error;

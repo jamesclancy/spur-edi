@@ -501,9 +501,10 @@ describe('WP-314d runner on the http twins', () => {
 });
 
 describe('WP-314d runner environment', () => {
-  const base = { SPUR_DATABASE_URL: 'postgres://u:p@localhost:1/db', SPUR_RUNTIME: 'local' };
+  const env = { SPUR_DATABASE_URL: 'postgres://u:p@localhost:1/db', SPUR_RUNTIME: 'local' };
 
   it('WP-314d SPUR_HOLDOUT_HTTP_TWIN_URL defaults to the compose simulator and is validated at start', async () => {
+    const base = { ...env, SPUR_AS2_STUB_DIR: await tempRoot() };
     expect(DEFAULT_HTTP_TWIN_URL).toBe('http://127.0.0.1:4980');
     await (await localTargetFromEnv('local', base)).close();
     await (
@@ -512,11 +513,19 @@ describe('WP-314d runner environment', () => {
         SPUR_HOLDOUT_HTTP_TWIN_URL: 'http://partner-simulator:4980',
       })
     ).close();
+    await (
+      await localTargetFromEnv('local', {
+        ...base,
+        SPUR_HOLDOUT_HTTP_TWIN_URL: 'https://twin.example',
+      })
+    ).close();
     for (const bad of [
       'not a url',
       'ftp://127.0.0.1:4980',
       'http://user:pw@127.0.0.1:4980',
       'http://127.0.0.1:4980/?x=1',
+      // Plain http only to a local endpoint (as for the mail twins, Q-495).
+      'http://partner.example:4980',
     ]) {
       const error = await localTargetFromEnv('local', {
         ...base,

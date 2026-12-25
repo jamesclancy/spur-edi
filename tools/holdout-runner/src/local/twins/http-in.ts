@@ -6,8 +6,8 @@ import { SetupError } from '../../target.ts';
 import type { Fetch } from '../api.ts';
 import {
   type TwinChannel,
-  type TwinContext,
   type TwinDriver,
+  type TwinDriverContext,
   type TwinSecrets,
   twinError,
   twinSettings,
@@ -36,7 +36,7 @@ const DEFAULT_CONTENT_TYPE = 'application/octet-stream';
  * listing; the route is per tenant, so its claim is the scenario's own.
  */
 export function createHttpInDriver(
-  context: TwinContext,
+  context: Partial<TwinDriverContext> = {},
   options: HttpInTwinOptions = {},
 ): TwinDriver {
   const fetchFn = options.fetch ?? fetch;
@@ -51,19 +51,29 @@ export function createHttpInDriver(
     return { s, secret };
   };
 
+  const tenantOf = (channel: TwinChannel): string => {
+    if (context.tenantId === undefined) throw twinError(channel, 'the stack has no API route');
+    return context.tenantId;
+  };
+  const routeOf = (channel: TwinChannel): { tenantId: string; apiBase: string } => {
+    const tenantId = tenantOf(channel);
+    if (context.apiBase === undefined) throw twinError(channel, 'the stack has no API route');
+    return { tenantId, apiBase: context.apiBase };
+  };
+
   return {
     needsSecret: true,
-    claimKey: (channel) => `http-in:${context.tenantId}/${channel.id}`,
+    claimKey: (channel) => `http-in:${tenantOf(channel)}/${channel.id}`,
     async prepare(channel, secrets) {
       secretOf(channel, secrets);
-      if (context.apiBase === undefined) throw twinError(channel, 'the stack has no API route');
+      routeOf(channel);
     },
     async drop(channel, secrets, name, bytes) {
       const { s, secret } = secretOf(channel, secrets);
-      if (context.apiBase === undefined) throw twinError(channel, 'the stack has no API route');
+      const { tenantId, apiBase } = routeOf(channel);
       const url = new URL(
-        `/inbound/${encodeURIComponent(context.tenantId)}/${encodeURIComponent(channel.id)}`,
-        new URL(context.apiBase).origin,
+        `/inbound/${encodeURIComponent(tenantId)}/${encodeURIComponent(channel.id)}`,
+        new URL(apiBase).origin,
       );
       url.searchParams.set('filename', name);
       // SPEC-Q-490: a channel that lists content types gets its first one; otherwise the CR-037
