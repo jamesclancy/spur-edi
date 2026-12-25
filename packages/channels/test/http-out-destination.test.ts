@@ -29,6 +29,7 @@ const resolve: DestinationResolver = async (hostname) => {
   const table: Record<string, string> = {
     'internal.partner.test': '10.0.0.5',
     'loop.partner.test': '127.0.0.1',
+    localhost: '127.0.0.1',
   };
   const address = table[hostname];
   if (address === undefined) throw Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' });
@@ -160,21 +161,13 @@ describe('http-out destination policy', () => {
     expect(twin.seen).toEqual([]);
   });
 
-  it('CR-038 REQ-SEC-012 a caller-supplied dispatcher cannot skip the policy', async () => {
-    const dispatcher = new Agent();
-    try {
-      const adapter = createHttpOutAdapter({ clock, destinations: ON, resolve, dispatcher });
-      for (const host of ['127.0.0.1', 'loop.partner.test']) {
-        const s = stored({ url: `https://${host}:${port}/partner`, maxRetries: 0 });
-        expect((await failure(adapter.send(ctx(s), file(), s, {}))).code).toBe(
-          'CHANNEL_UNREACHABLE',
-        );
-        expect((await failure(adapter.test(s, {}))).code).toBe('CHANNEL_UNREACHABLE');
-      }
-      expect(twin.seen).toEqual([]);
-    } finally {
-      await dispatcher.close();
-    }
+  it('CR-038 REQ-SEC-012 a caller cannot hand the adapter a dispatcher or connector options that skip the check', () => {
+    // @ts-expect-error no dispatcher dep: the adapter's own Agent checks every connection.
+    createHttpOutAdapter({ clock, destinations: ON, dispatcher: new Agent() });
+    // @ts-expect-error connector options cannot carry a lookup.
+    createHttpOutAdapter({ clock, destinations: ON, connect: { lookup: () => {} } });
+    // @ts-expect-error connector options cannot route to a socket path.
+    createHttpOutAdapter({ clock, destinations: ON, connect: { socketPath: '/tmp/x.sock' } });
   });
 
   it('CR-038 REQ-CON-004 REQ-CON-008 a refusal never writes the host, address or URL (AC9)', async () => {
@@ -279,32 +272,74 @@ describe('http-out destination policy', () => {
     expect(twin.seen).toEqual([]);
   });
 
-  it('CR-038 REQ-SEC-012 an address in an allowed network passes the policy and reaches the remote', async () => {
+  it('CR-038 REQ-SEC-012 an address in an allowed network passes the policy and is delivered at connect time', async () => {
     const cert = testCertificate();
     let connections = 0;
-    const server: HttpsServer = createHttpsServer({ cert: cert.cert, key: cert.key }, (_q, r) =>
-      r.end(),
-    );
+    const paths: string[] = [];
+    const server: HttpsServer = createHttpsServer({ cert: cert.cert, key: cert.key }, (q, r) => {
+      paths.push(q.url ?? '');
+      q.resume();
+      q.on('end', () => r.end());
+    });
     server.on('connection', () => {
       connections += 1;
     });
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
     const tlsPort = (server.address() as AddressInfo).port;
     try {
-      const adapter = createHttpOutAdapter({
+      const s = stored({ url: `https://localhost:${tlsPort}/partner`, maxRetries: 0 });
+      // Trusted CA and an allowed network: the delivery reaches the remote.
+      const allowed = createHttpOutAdapter({
+        clock,
+        destinations: { enforce: true, allowedNetworks: ['127.0.0.0/8'] },
+        resolve,
+        connect: { ca: cert.cert },
+      });
+      await allowed.send(ctx(s), file(), s, {});
+      expect(paths).toEqual(['/partner']);
+      // The same trusted CA without the allowed network: refused before any socket.
+      const before = connections;
+      const refused = createHttpOutAdapter({
+        clock,
+        destinations: ON,
+        resolve,
+        connect: { ca: cert.cert },
+      });
+      expect((await failure(refused.send(ctx(s), file(), s, {}))).details).toEqual({
+        failure: 'destination',
+      });
+      expect(connections).toBe(before);
+      // An allowed network with an untrusted certificate: the failure is TLS, not the policy.
+      const untrusted = createHttpOutAdapter({
         clock,
         destinations: { enforce: true, allowedNetworks: ['127.0.0.0/8'] },
         resolve,
       });
-      const s = stored({ url: `https://loop.partner.test:${tlsPort}/partner` });
-      // The self-signed certificate is not trusted: the failure is TLS, not the policy.
-      const error = await failure(adapter.test(s, {}));
+      const error = await failure(untrusted.test(s, {}));
       expect(error.details).not.toEqual({ failure: 'destination' });
-      expect(connections).toBe(1);
+      expect(connections).toBe(before + 1);
     } finally {
       server.closeAllConnections();
       await new Promise<void>((done) => server.close(() => done()));
     }
+  });
+
+  it('CR-038 REQ-CH-009 the enforced schema returns field errors for a malformed url or authUrl', () => {
+    const schema = httpOutSettingsSchemaFor(ON);
+    const paths = (input: unknown) => {
+      const result = schema.safeParse(input);
+      return result.success ? [] : result.error.issues.map((i) => i.path.join('.'));
+    };
+    expect(paths({ url: 'not a url' })).toEqual(['url']);
+    expect(httpOutSettingsSchema.safeParse({ url: 'not a url' }).success).toBe(false);
+    expect(paths({ url: 'nope', maxRetries: -1 }).sort()).toEqual(['maxRetries', 'url']);
+    expect(paths({ url: 'ftp://partner.example/' })).toEqual(['url']);
+    expect(
+      paths({
+        url: 'https://partner.example/in',
+        auth: { kind: 'oauth2ClientCredentials', authUrl: 'nope' },
+      }),
+    ).toEqual(['auth.authUrl']);
   });
 
   it('CR-038 REQ-SEC-012 registerHttpChannels without a destination policy does not type-check (AC10)', () => {
