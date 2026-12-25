@@ -10,8 +10,10 @@ export default defineConfig({
   resolve: { alias: [{ find: /^graphql$/, replacement: 'graphql/index.js' }] },
   test: {
     include: ['test/**/*.int.test.ts'],
+    // PostgreSQL, and the compose FTP twin on random ports (WP-314b), shared with their packages.
     globalSetup: [
       '../../packages/db/test/global-setup.ts',
+      '../../packages/channels/test/ftp-global-setup.ts',
       // WP-314k: DynamoDB Local, OpenSearch, the S3 server and ElasticMQ for the `local` stack.
       '../../packages/adapters-aws/test/global-setup.ts',
     ],

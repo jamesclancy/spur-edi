@@ -27,13 +27,16 @@
     "@spur/graphql": "workspace:*",
     "@spur/ports": "workspace:*",
     "@spur/worker": "workspace:*",
+    "basic-ftp": "catalog:",
     "decimal.js": "catalog:",
+    "ssh2-sftp-client": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@spur/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
+    "testcontainers": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }
