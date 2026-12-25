@@ -12,7 +12,10 @@ export interface SnapshotLoaderOptions {
 }
 
 export interface SnapshotLoader {
-  /** The tenant's current compiled config, a copy the caller may change. */
+  /**
+   * The tenant's current compiled config: the snapshot store's shared object, returned without a
+   * copy (R-03). With `BlobConfigSnapshots` it is deep-frozen; treat it as read-only.
+   */
   load(tenantId: string): Promise<CompiledConfig>;
 }
 
@@ -42,9 +45,9 @@ export function createSnapshotLoader(
     async load(tenantId) {
       const now = clock.now().getTime();
       const entry = fresh.get(tenantId);
-      if (entry !== undefined && now - entry.readAt < ttl) return structuredClone(entry.config);
+      if (entry !== undefined && now - entry.readAt < ttl) return entry.config;
       const config = await snapshots.current(tenantId);
-      fresh.set(tenantId, { readAt: now, config: structuredClone(config) });
+      fresh.set(tenantId, { readAt: now, config });
       return config;
     },
   };

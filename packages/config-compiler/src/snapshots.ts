@@ -34,6 +34,17 @@ export function encodeSnapshot(config: CompiledConfig): Uint8Array {
   return new Uint8Array(zstdCompressSync(Buffer.from(canonicalJson(config), 'utf8')));
 }
 
+/**
+ * Freezes `value` and every object and array reached from it, in place, and returns it. A
+ * snapshot is plain JSON data (no cycles), so a recursive walk is enough. Already frozen
+ * subtrees are skipped.
+ */
+export function deepFreeze<T>(value: T): T {
+  if (typeof value !== 'object' || value === null || Object.isFrozen(value)) return value;
+  for (const child of Object.values(value)) deepFreeze(child);
+  return Object.freeze(value);
+}
+
 /** Decompresses and validates a snapshot object. */
 export function decodeSnapshot(bytes: Uint8Array): CompiledConfig {
   return parseCompiledConfig(JSON.parse(zstdDecompressSync(bytes).toString('utf8')));
@@ -81,7 +92,9 @@ export class BlobConfigSnapshots implements ConfigSnapshots {
   /**
    * Reads the pointer and returns that version, from the cache when it is there, otherwise
    * downloaded (the blob store verifies the SHA-256, REQ-BLOB-002), decompressed, validated and
-   * cached. Each call returns a copy, so callers cannot change the cached snapshot.
+   * cached (R-03). The result is the cached object itself, shared by every caller and
+   * deep-frozen: it is read-only, and a write into it throws `TypeError`. A caller that needs a
+   * changed config copies only the part it changes.
    */
   async current(tenantId: string): Promise<CompiledConfig> {
     const pointer = await this.#tracking.getConfigPointer(tenantId);
@@ -91,8 +104,8 @@ export class BlobConfigSnapshots implements ConfigSnapshots {
       });
     }
     const cached = this.#cache.get(tenantId, pointer.version);
-    if (cached !== undefined) return structuredClone(cached);
-    return structuredClone(await this.#load(tenantId, pointer));
+    if (cached !== undefined) return cached;
+    return this.#load(tenantId, pointer);
   }
 
   /** One download per tenant and version, even when calls overlap. */
@@ -125,6 +138,7 @@ export class BlobConfigSnapshots implements ConfigSnapshots {
         details: { ...details, snapshotVersion: config.version },
       });
     }
+    deepFreeze(config);
     this.#cache.set(config);
     return config;
   }

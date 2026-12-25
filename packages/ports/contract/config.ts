@@ -81,7 +81,13 @@ export function describeConfigSnapshots(
       await h.snapshots.publish(TENANT_A, config);
       config.checksum = 'mutated';
       const read = await h.snapshots.current(TENANT_A);
-      read.codeLists.length = 0;
+      // An adapter may return a copy or a shared frozen object (WP-323); a write into a frozen
+      // snapshot throws TypeError, and either way the published snapshot stays as it was.
+      try {
+        read.codeLists.length = 0;
+      } catch (error) {
+        expect(error).toBeInstanceOf(TypeError);
+      }
       const again = await h.snapshots.current(TENANT_A);
       expect(again.checksum).toBe('a1');
       expect(again.codeLists).toHaveLength(1);
