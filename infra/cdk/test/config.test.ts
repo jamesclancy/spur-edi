@@ -44,7 +44,7 @@ describe('REQ-CON-003 environment config', () => {
     expect(messageOf(() => parseEnvironmentConfig(withObs({ periodSeconds: 90 })))).toMatch(
       /observability\.periodSeconds/,
     );
-    // SPEC-Q-810: Metrics Insights reads three hours of data at most.
+    // Q-810: Metrics Insights reads three hours of data at most.
     expect(
       messageOf(() => parseEnvironmentConfig(withObs({ channelPollWindowSeconds: 14_400 }))),
     ).toMatch(/observability\.channelPollWindowSeconds/);

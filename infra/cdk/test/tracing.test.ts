@@ -8,7 +8,7 @@ type Resource = { Properties: Record<string, unknown> };
 
 /**
  * CDK's own deploy-time handlers (the console's asset upload): they run only during a deploy and
- * handle no inbound file, so they carry no ADOT layer (SPEC-Q-811). They still get retention.
+ * handle no inbound file, so they carry no ADOT layer (Q-811). They still get retention.
  */
 const DEPLOY_TIME = /^CustomCDKBucketDeployment/;
 

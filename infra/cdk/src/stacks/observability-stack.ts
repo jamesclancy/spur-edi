@@ -84,7 +84,7 @@ const DASHBOARD_METRICS: readonly [MetricName, readonly ('SUM' | 'AVG' | 'MAX')[
 /**
  * A Metrics Insights query over every dimension set of one `Spur` metric. The code emits them
  * with dimensions (`Stage`, `Code`, `ChannelType`, ...) whose values are open-ended, so a plain
- * metric cannot sum them and alarms cannot use SEARCH (SPEC-Q-810).
+ * metric cannot sum them and alarms cannot use SEARCH (Q-810).
  */
 const insights = (name: MetricName, period: Duration, stat: 'SUM' | 'AVG' | 'MAX' = 'SUM') =>
   new MathExpression({
@@ -257,7 +257,7 @@ export class ObservabilityStack extends SpurStack {
     });
     this.alarm('error-rate', undefined, errorRate, ERROR_RATE_PERCENT, GT, 'Error rate over 5%');
 
-    // REQ-CH-011, SPEC-Q-810: the metric has no channel dimension, so three failures of any
+    // REQ-CH-011, Q-810: the metric has no channel dimension, so three failures of any
     // channels within the window raise it.
     const polls = insights('ChannelPollFailures', Duration.seconds(pollWindowSeconds));
     this.alarm(

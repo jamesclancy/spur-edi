@@ -5,7 +5,7 @@
 ## What it means
 
 Over the last 15 minutes, more than 5% of the work failed. The formula (metric math over Metrics
-Insights queries, SPEC-Q-810):
+Insights queries, Q-810):
 
     error rate (%) = 100 * Errors / (FilesReceived + DocumentsParsed)
 

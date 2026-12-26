@@ -268,7 +268,7 @@ const LAYER_ARN = /^arn:aws:lambda:([a-z]{2}(?:-[a-z]+)+-\d):(\d{12}):layer:[A-Z
  * The AWS Distro for OpenTelemetry layer for Node.js on arm64 in us-east-1 (Q-777), the release
  * the committed configs pin: the ARN AWS publishes in aws-observability/aws-otel-lambda
  * (`nodejs/sample-apps/aws-sdk/deploy/wrapper/layer_arm64.tf`). This legacy layer's page is
- * deprecated in favour of the ADOT Application Signals layers; SPEC-Q-811 records the G6 checks.
+ * deprecated in favour of the ADOT Application Signals layers; Q-811 records the G6 checks.
  */
 export const ADOT_LAYER_ARN =
   'arn:aws:lambda:us-east-1:901920570463:layer:aws-otel-nodejs-arm64-ver-1-30-2:6';
@@ -281,7 +281,7 @@ const observability = z.strictObject({
   periodSeconds: alarmPeriod(3600).default(300),
   /**
    * REQ-CH-011: the window in which three failed polls raise the alarm. At most three hours, the
-   * span of data a Metrics Insights query reads (SPEC-Q-810).
+   * span of data a Metrics Insights query reads (Q-810).
    */
   channelPollWindowSeconds: alarmPeriod(10_800).default(3600),
   /** The ADOT Lambda layer for Node.js on arm64, version pinned (section 16 traces). */

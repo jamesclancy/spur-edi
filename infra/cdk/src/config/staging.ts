@@ -57,7 +57,7 @@ export const staging: EnvironmentConfigInput = {
     alarmEmails: [],
     periodSeconds: 300,
     channelPollWindowSeconds: 3600,
-    // SPEC-Q-811: the ADOT JavaScript layer for arm64, pinned; confirm the release at G6.
+    // Q-811: the ADOT JavaScript layer for arm64, pinned; confirm the release at G6.
     adotLayerArn: ADOT_LAYER_ARN,
   },
   indexerStream: { batchSize: 100, maxBatchingWindowSeconds: 1, retryAttempts: 10 },

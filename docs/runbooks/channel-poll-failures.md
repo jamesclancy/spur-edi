@@ -8,7 +8,7 @@ one hour, REQ-CH-011).
 
 Polls of inbound channels failed. The metric has a `channelType` dimension but no channel id (the
 id would make it high in cardinality), so three failures of any channels raise the alarm, which
-is earlier than REQ-CH-011's three consecutive failures of one channel (SPEC-Q-810). The console
+is earlier than REQ-CH-011's three consecutive failures of one channel (Q-810). The console
 shows each channel's health and last success.
 
 ## First checks

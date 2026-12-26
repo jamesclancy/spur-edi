@@ -35,7 +35,7 @@ export class KeysStack extends SpurStack {
     const arn = (service: string, name: string) =>
       `arn:${Aws.PARTITION}:${service}:${this.region}:${this.account}:${name}`;
     // SNS and SQS put the topic or queue ARN in the encryption context of every data key; a
-    // service principal acting for itself has no kms:ViaService value (SPEC-Q-812).
+    // service principal acting for itself has no kms:ViaService value (Q-812).
     const publisher = (service: string, contextKey: string, resourceArn: string) =>
       new PolicyStatement({
         effect: Effect.ALLOW,

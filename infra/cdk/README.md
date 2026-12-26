@@ -26,7 +26,7 @@ has active X-Ray tracing and the ADOT layer from `observability.adotLayerArn`, s
 `AWS_LAMBDA_EXEC_WRAPPER=/opt/otel-handler`, so one inbound file is one trace across stages
 (section 16). Each role gets `xray:PutTraceSegments` and `xray:PutTelemetryRecords` on `*`, which
 have no resource-level permissions. CDK's deploy-time handlers (the console asset upload, the SES
-activation) are not traced (SPEC-Q-811). Every function log group has `logRetentionDays`, and no
+activation) are not traced (Q-811). Every function log group has `logRetentionDays`, and no
 log group has a subscription.
 
 Every function gets the `aws` adapter environment of `awsAdapterEnvSchema` (WP-604b) with
@@ -90,7 +90,7 @@ three environments with dummy account ids and checks them with `aws-cdk-lib/asse
 | `observability.alarmEmails` | Email addresses subscribed to the alarm topic; default none. |
 | `observability.periodSeconds` | Period of the alarms whose window section 16 does not give (default 300). |
 | `observability.channelPollWindowSeconds` | Window in which three failed polls raise the alarm (default 3600, at most 10800: Metrics Insights reads three hours, REQ-CH-011). |
-| `observability.adotLayerArn` | The ADOT Node.js arm64 layer version, in the config's region (SPEC-Q-811). |
+| `observability.adotLayerArn` | The ADOT Node.js arm64 layer version, in the config's region (Q-811). |
 | `indexerStream` | The indexer's stream `batchSize`, `maxBatchingWindowSeconds` and `retryAttempts`. |
 | `channelAllowedNetworks` | Operator CIDRs channels may reach (`SPUR_CHANNEL_ALLOWED_NETWORKS`, REQ-SEC-012); default none. |
 | `mailSender`, `oidc.issuer`, `oidc.audience` | `SPUR_SES_SENDER` and `SPUR_OIDC_*`; placeholders until WP-603 and WP-603b (Q-730). |
