@@ -1,4 +1,4 @@
-import type { ChannelRegistry, DestinationPolicy } from '@spur/channels';
+import type { ChannelRegistry, ChannelTestResult, DestinationPolicy } from '@spur/channels';
 import {
   createApiKeysRepository,
   createAuditRepository,
@@ -18,6 +18,7 @@ import type { BaseLogger, Principal, Sources } from '@spur/graphql';
 import type {
   BlobStore,
   Clock,
+  CompiledChannel,
   ConfigSnapshots,
   ScriptRuntime,
   SearchIndex,
@@ -75,6 +76,10 @@ export function realSources(deps: {
   destinations?: DestinationPolicy;
   /** Fixed outbound addresses of this deployment (REQ-ARC-004). */
   egressAddresses?: readonly string[];
+  /** Under `aws`: the deployment's own buckets, which `s3` channels may not name (Q-704). */
+  deploymentBuckets?: readonly string[];
+  /** Under `aws`: the connection test in the channel function (Q-725). */
+  channelTester?: (channel: CompiledChannel) => Promise<ChannelTestResult>;
   /**
    * Set under the `aws` runtime only (`scheduleSyncFor`): each snapshot publish then syncs the
    * tenant's poll schedules (Q-289 point 2).
@@ -156,6 +161,8 @@ export function realSources(deps: {
     ...(deps.destinations === undefined ? {} : { destinations: deps.destinations }),
     tracking: deps.tracking,
     ...(deps.logger ? { logger: deps.logger } : {}),
+    ...(deps.deploymentBuckets === undefined ? {} : { deploymentBuckets: deps.deploymentBuckets }),
+    ...(deps.channelTester === undefined ? {} : { tester: deps.channelTester }),
   };
   const monitoring = { tracking: deps.tracking, search: deps.search, blobs: deps.blobs };
   const engine = deps.engine && {

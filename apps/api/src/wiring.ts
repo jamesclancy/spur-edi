@@ -1,4 +1,11 @@
 import {
+  type ChannelTester,
+  createAwsAdapters,
+  deploymentBucketsOf,
+  parseAwsChannelEnv,
+  uploadHeadersFor,
+} from '@spur/adapters-aws';
+import {
   createAdapters,
   type LocalAdapterSet,
   type Logger,
@@ -49,6 +56,24 @@ function write(level: string, message: string, data?: Record<string, unknown>) {
   process.stdout.write(`${JSON.stringify({ level, message, ...data })}\n`);
 }
 
+export interface BuildApiOptions {
+  /**
+   * Under `aws`, the connection test in the channel-subnet function (Q-725), for example
+   * `createLambdaChannelTester` from @spur/adapters-aws. Ignored under `local` and `memory`,
+   * where the test runs in this process.
+   */
+  channelTester?: ChannelTester;
+}
+
+/** The `aws` connection test when no tester is given: it never connects from the API (Q-725). */
+// SPEC-Q-726: the Lambda invoke client is given by the entry point (WP-602b) once Q-726 is decided.
+const testsNotConfigured: ChannelTester = async () => ({
+  ok: false,
+  latencyMs: null,
+  errorCode: 'CONFIG_INVALID',
+  message: 'Connection tests are not configured on this server',
+});
+
 /**
  * Builds the API from the environment: adapters by `SPUR_RUNTIME` (REQ-ARC-002), the database
  * identity, audit and admin repositories, the OIDC verifier and userinfo client, the persisted-document manifests
@@ -57,13 +82,23 @@ function write(level: string, message: string, data?: Record<string, unknown>) {
 export function buildApi(
   source: Record<string, string | undefined>,
   logger: Logger = stdoutLogger,
-  /** Built by the caller, as `startLocalApi` does; default `createAdapters` for `SPUR_RUNTIME`. */
+  /**
+   * Built by the caller, as `startLocalApi` does; default `createAwsAdapters` under `aws` and
+   * `createAdapters` otherwise (WP-604b deliverable 3).
+   */
   prebuilt?: LocalAdapterSet,
+  options: BuildApiOptions = {},
 ): Api {
   const env = parseApiEnv(source);
   // R-08, REQ-SEC-004: under `aws` verified TLS only; checked before anything is built.
   const connection = connectionConfigFor(env.SPUR_RUNTIME, env.SPUR_DATABASE_URL);
-  const adapters = prebuilt ?? createAdapters(env.SPUR_RUNTIME, source, { logger });
+  // The region, buckets and tagging the `aws` channel clients and uploads need (WP-604b).
+  const aws = env.SPUR_RUNTIME === 'aws' ? parseAwsChannelEnv(source) : undefined;
+  const adapters =
+    prebuilt ??
+    (env.SPUR_RUNTIME === 'aws'
+      ? createAwsAdapters(source, { logger })
+      : createAdapters(env.SPUR_RUNTIME, source, { logger }));
   const db = createDbClient({ ...connection, applicationName: 'spur-api' });
   // Q-289 point 2: only under `aws` does the API keep the poll schedules in step.
   const schedules = scheduleSyncFor(env.SPUR_RUNTIME, adapters);
@@ -79,6 +114,15 @@ export function buildApi(
       as2StubRoot: env.SPUR_AS2_STUB_DIR,
       adapters,
       logger,
+      ...(aws === undefined
+        ? {}
+        : {
+            aws: {
+              region: aws.SPUR_AWS_REGION,
+              payloadBucket: aws.SPUR_S3_BUCKET,
+              deploymentBuckets: deploymentBucketsOf(aws),
+            },
+          }),
     }),
   });
   // One set of run functions for the monitoring actions and `http-in` (WP-405c).
@@ -111,6 +155,8 @@ export function buildApi(
     persistedDocuments: loadPersistedDocuments(env.SPUR_PERSISTED_DOCUMENTS),
     limits: { maxCost: env.SPUR_API_MAX_COST },
     blobs: adapters.blobs,
+    // Q-716: with retention tagging on, the console must also send the staging tag header.
+    ...(aws?.SPUR_S3_RETENTION_TAGS ? { uploadHeaders: uploadHeadersFor(true) } : {}),
     auditWriter: dbAuditWriter(audit),
     // WP-502: partners and channels; WP-503: grammars, mappings and code lists; WP-505: members,
     // keys, audit and counters; WP-522: config bundles; WP-504: artifacts, runs and stats.
@@ -126,6 +172,13 @@ export function buildApi(
       channelRegistry,
       destinations,
       egressAddresses: env.SPUR_EGRESS_ADDRESSES,
+      // Q-704 and Q-725: under `aws`, no deployment bucket for `s3`, and the test runs elsewhere.
+      ...(aws === undefined
+        ? {}
+        : {
+            deploymentBuckets: deploymentBucketsOf(aws),
+            channelTester: options.channelTester ?? testsNotConfigured,
+          }),
       ...(schedules === undefined ? {} : { schedules }),
       logger,
       // WP-504b: the monitoring actions start runs through the WP-309 run functions.

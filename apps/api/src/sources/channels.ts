@@ -1,5 +1,6 @@
 import {
   type ChannelRegistry,
+  type ChannelTestResult,
   createChannelStateStore,
   DESTINATION_REFUSED_MESSAGE,
   type DestinationPolicy,
@@ -42,6 +43,13 @@ export interface ChannelsDeps extends ConfigArea {
   logger?: BaseLogger;
   /** The Q-049 channel health entries, source of `lastSuccessAt` (CR-033); null when absent. */
   tracking?: TrackingStore;
+  /** The deployment's own buckets, refused for `s3` channels under `aws` (Q-704). */
+  deploymentBuckets?: readonly string[];
+  /**
+   * Runs the connection test elsewhere: under `aws`, in the channel function (Q-725). The test
+   * runs in this process through the registry when absent.
+   */
+  tester?: (channel: CompiledChannel) => Promise<ChannelTestResult>;
 }
 
 /** Time zone of a channel that names none (SPEC-Q-268: the column is required). */
@@ -229,7 +237,12 @@ export function databaseChannelsSource(
       // the connect-time answer, not the schema's CONFIG_INVALID, so every refused address
       // answers alike (REQ-CH-005 as amended, Q-465). Nothing connects. Stored `http://` stays
       // CONFIG_INVALID from the adapter, as Q-465 decided. // SPEC-Q-585
-      const refused = channelDestinationIssues(deps.destinations, channel.type, channel.settings);
+      const refused = channelDestinationIssues(
+        deps.destinations,
+        channel.type,
+        channel.settings,
+        deps.deploymentBuckets,
+      );
       // A scheme issue wins, so stored `http://` stays CONFIG_INVALID whatever else is refused.
       const scheme = refused.some((issue) => issue.kind === 'scheme');
       if (!scheme && refused.some((issue) => issue.kind === 'address')) {
@@ -247,6 +260,8 @@ export function databaseChannelsSource(
           message: DESTINATION_REFUSED_MESSAGE,
         };
       }
+      // Q-725: under `aws` the channel function connects, never this process.
+      if (deps.tester !== undefined) return deps.tester(toCompiled(channel));
       return testChannel(toCompiled(channel), {
         registry,
         secrets: deps.secrets,
