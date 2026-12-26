@@ -773,6 +773,9 @@ importers:
       '@spur/api':
         specifier: workspace:*
         version: link:../../apps/api
+      '@spur/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
       '@spur/indexer':
         specifier: workspace:*
         version: link:../../apps/indexer

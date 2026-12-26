@@ -99,8 +99,11 @@ describe.each(ENVIRONMENT_NAMES)('migrate stack (%s)', (env) => {
         'SPUR_DATABASE_APP_SECRET_ARN',
         'SPUR_DATABASE_HOST',
         'SPUR_DATABASE_CA_FILE',
+        // WP-605: the ADOT layer's handler wrapper.
+        'AWS_LAMBDA_EXEC_WRAPPER',
       ].sort(),
     );
+    expect(vars.AWS_LAMBDA_EXEC_WRAPPER).toBe('/opt/otel-handler');
     expect(vars.SPUR_RUNTIME).toBe('aws');
     expect(vars.SPUR_AWS_REGION).toBe(config.region);
     expect(json(vars.SPUR_DATABASE_OWNER_SECRET_ARN)).toMatch(/OwnerSecret/);
@@ -174,7 +177,22 @@ describe.each(ENVIRONMENT_NAMES)('migrate stack (%s)', (env) => {
     const prefixes = new Set(
       statements().flatMap((s) => asArray(s.Action).map((a) => a.split(':')[0])),
     );
-    expect([...prefixes].sort()).toEqual(['ec2', 'es', 'kms', 'logs', 'secretsmanager']);
+    expect([...prefixes].sort()).toEqual(['ec2', 'es', 'kms', 'logs', 'secretsmanager', 'xray']);
+    // WP-605: active tracing writes to X-Ray, and nothing more there.
+    expect(
+      statements()
+        .flatMap((s) => asArray(s.Action))
+        .filter((a) => a.startsWith('xray:')),
+    ).toEqual(['xray:PutTraceSegments', 'xray:PutTelemetryRecords']);
+    expect(
+      statements().filter((s) => asArray(s.Action).some((a) => a.startsWith('xray:'))),
+    ).toEqual([
+      {
+        Effect: 'Allow',
+        Action: ['xray:PutTraceSegments', 'xray:PutTelemetryRecords'],
+        Resource: '*',
+      },
+    ]);
     expect(wildcardResourceViolations(template())).toEqual([]);
   });
 

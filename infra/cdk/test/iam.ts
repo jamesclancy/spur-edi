@@ -11,6 +11,9 @@ export const WILDCARD_RESOURCE_ALLOW_LIST: Readonly<Record<string, string>> = {
   'dynamodb:ListStreams': 'no resource-level permissions',
   // Activates the SES receipt rule set (WP-602c); the action has no resource-level permissions.
   'ses:SetActiveReceiptRuleSet': 'no resource-level permissions',
+  // Active tracing (WP-605): X-Ray's write actions have no resource-level permissions.
+  'xray:PutTraceSegments': 'no resource-level permissions',
+  'xray:PutTelemetryRecords': 'no resource-level permissions',
   ...Object.fromEntries(
     VPC_ACCESS_ACTIONS.map((action) => [
       action,

@@ -192,13 +192,16 @@ describe.each(ENVIRONMENT_NAMES)('web stack (%s)', (env) => {
       .map(({ statement }) => statement);
     expect(statements.map((s) => s.Action)).toEqual([
       ['logs:CreateLogStream', 'logs:PutLogEvents'],
+      // WP-605: active tracing.
+      ['xray:PutTraceSegments', 'xray:PutTelemetryRecords'],
       'secretsmanager:GetSecretValue',
       'kms:Decrypt',
     ]);
-    expect(json(statements[1]?.Resource)).toMatch(
+    expect(json(statements[2]?.Resource)).toMatch(
       /SessionSecret.*OidcClientSecret.*OriginSecret.*ConsoleMarker/,
     );
-    expect(statements[2]?.Condition).toEqual({
+    expect(statements[1]?.Resource).toBe('*');
+    expect(statements[3]?.Condition).toEqual({
       StringEquals: { 'kms:ViaService': ['secretsmanager.us-east-1.amazonaws.com'] },
     });
     // Every role has a fixed name.

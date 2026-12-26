@@ -27,6 +27,32 @@ describe('REQ-CON-003 environment config', () => {
     expect(config.natGateways).toBe(config.availabilityZones.length);
   });
 
+  it('WP-605 section 16 the ADOT layer must be a layer version in the region, and periods whole minutes', () => {
+    const observability = valid().observability as Record<string, unknown>;
+    const withObs = (patch: Record<string, unknown>) => ({
+      ...valid(),
+      observability: { ...observability, ...patch },
+    });
+    const elsewhere =
+      'arn:aws:lambda:eu-west-1:901920570463:layer:aws-otel-nodejs-arm64-ver-1-30-2:6';
+    expect(messageOf(() => parseEnvironmentConfig(withObs({ adotLayerArn: elsewhere })))).toMatch(
+      /observability\.adotLayerArn: must be a layer in us-east-1/,
+    );
+    expect(
+      messageOf(() => parseEnvironmentConfig(withObs({ adotLayerArn: 'aws-otel-nodejs' }))),
+    ).toMatch(/observability\.adotLayerArn/);
+    expect(messageOf(() => parseEnvironmentConfig(withObs({ periodSeconds: 90 })))).toMatch(
+      /observability\.periodSeconds/,
+    );
+    // Q-810: Metrics Insights reads three hours of data at most.
+    expect(
+      messageOf(() => parseEnvironmentConfig(withObs({ channelPollWindowSeconds: 14_400 }))),
+    ).toMatch(/observability\.channelPollWindowSeconds/);
+    expect(messageOf(() => parseEnvironmentConfig(withObs({ alarmEmails: ['ops'] })))).toMatch(
+      /observability\.alarmEmails/,
+    );
+  });
+
   it('REQ-CON-003 AC9 a bad CIDR fails with a message naming vpcCidr', () => {
     const config = { ...valid(), vpcCidr: '10.0.0.300/16' };
     expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/vpcCidr/);

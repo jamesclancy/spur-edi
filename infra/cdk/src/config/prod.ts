@@ -1,4 +1,4 @@
-import type { EnvironmentConfigInput } from './schema.ts';
+import { ADOT_LAYER_ARN, type EnvironmentConfigInput } from './schema.ts';
 
 export const prod: EnvironmentConfigInput = {
   envName: 'prod',
@@ -56,6 +56,14 @@ export const prod: EnvironmentConfigInput = {
     ses: { active: false, domains: [], mailboxes: [] },
   },
   logRetentionDays: 365,
+  observability: {
+    // Subscribed by the operator; none committed.
+    alarmEmails: [],
+    periodSeconds: 300,
+    channelPollWindowSeconds: 3600,
+    // Q-811: the ADOT JavaScript layer for arm64, pinned; confirm the release at G6.
+    adotLayerArn: ADOT_LAYER_ARN,
+  },
   indexerStream: { batchSize: 100, maxBatchingWindowSeconds: 1, retryAttempts: 10 },
   // Q-730: the sender is in the environment's zone (a placeholder until the first deploy, Q-776);
   // the OIDC issuer and audience stay placeholders until WP-603b sets them from Cognito.
