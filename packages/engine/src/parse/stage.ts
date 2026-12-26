@@ -343,6 +343,9 @@ export async function closeSteps(
 }
 
 export function planFile(input: PlanInput, editype: Editype): ReturnType<typeof planEdi> {
+  // An editype without a registered codec (raw, or a v1.1 one before its codec lands) fails the
+  // file with CONFIG_INVALID naming the editype, before any grammar lookup (CR-043).
+  input.registry.get(editype);
   return isEdi(editype) ? planEdi(input, editype) : planPlain(input, editype);
 }
 

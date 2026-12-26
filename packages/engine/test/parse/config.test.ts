@@ -1,5 +1,6 @@
 // Legs, editype detection, grammars, partners and errors of the parse step.
 import { readFileSync } from 'node:fs';
+import type { Editype } from '@spur/domain';
 import { MAX_TREE_NODES, scanEdifactEnvelope } from '@spur/edi-core';
 import type { GrammarDocument } from '@spur/grammar';
 import type { Artifact } from '@spur/ports';
@@ -85,6 +86,47 @@ describe('inbound leg and editype', () => {
     const { failed, file, documents } = await run(input, setup);
     expect(failed).toEqual([]);
     expect(file).toMatchObject({ status: 'error', error: { code: 'CONFIG_INVALID' } });
+    expect(documents).toEqual([]);
+  });
+
+  it('section-8 CR-043 sniffEditype knows TRADACOMS, IDoc and xlsx, never template', () => {
+    const sniff = (input: string | Uint8Array) => sniffEditype(bytesOf(input));
+    expect(sniff("STX=ANA:1+5000000000000:SENDER'")).toBe('tradacoms');
+    expect(sniff('EDI_DC40  800000000000000123456')).toBe('idoc');
+    expect(sniff(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]))).toBe('xlsx');
+    expect(sniff('\uFEFF\r\nSTX=ANA:1')).toBe('tradacoms');
+    // Near misses stay undetected; EDI_DC40 and the zip signature count only at offset 0.
+    const misses = ['stx=', 'STX+', 'EDI_DC', 'EDI_DC4', 'PK', 'PK\u0005\u0006', ' EDI_DC40'];
+    expect(misses.map(sniff)).toEqual(misses.map(() => undefined));
+    expect(sniff(new Uint8Array([0x0a, 0x50, 0x4b, 0x03, 0x04]))).toBeUndefined();
+    const templateLike = ['{{#each LIN}}', 'Order {{HDR/orderNumber}}', 'Dear customer'];
+    expect(templateLike.map(sniff)).not.toContain('template');
+  });
+
+  it.each([
+    ['tradacoms', "STX=ANA:1+SENDER+RECEIVER+261226:120000+1'"],
+    ['idoc', 'EDI_DC40  800000000000000123456'],
+    ['xlsx', 'PK\u0003\u0004'],
+    ['template', 'Order PO-1'],
+  ])(
+    'section-8 CR-043 a %s leg without a codec ends the file CONFIG_INVALID naming the editype',
+    async (editype, input) => {
+      const { failed, file, documents } = await run(input, {
+        leg: { editype: editype as Editype, messageType: 'ZZ' },
+      });
+      expect(failed).toEqual([]);
+      expect(file).toMatchObject({ status: 'error', error: { code: 'CONFIG_INVALID' } });
+      expect(file.error?.message).toContain(editype);
+      expect(documents).toEqual([]);
+    },
+  );
+
+  it('section-8 CR-043 a sniffed TRADACOMS file without a codec is CONFIG_INVALID naming tradacoms', async () => {
+    const { file, documents } = await run("STX=ANA:1+SENDER+RECEIVER+261226:120000+1'", {
+      leg: { messageType: 'ZZ' },
+    });
+    expect(file).toMatchObject({ status: 'error', error: { code: 'CONFIG_INVALID' } });
+    expect(file.error?.message).toContain('tradacoms');
     expect(documents).toEqual([]);
   });
 
