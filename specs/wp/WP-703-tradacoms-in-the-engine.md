@@ -7,7 +7,8 @@ TRADACOMS files flow end to end. On the way in, partners are resolved from the S
 receiver codes, each MHD..MTR message becomes a document artifact, and inbound transmission references
 are checked as control-number items (REQ-ENV-004) under `standard: 'tradacoms'`. On the way out, a
 TRADACOMS envelope profile (tenant default, editype default, partner override, REQ-ENV-005) supplies the
-STX fields; transmission and message references come from counters (REQ-ENV-003); merge policies
+STX fields; transmission references come from a counter (REQ-ENV-003), and MHD message references
+run 1..n within each transmission (Q-825); merge policies
 `none`, `per-run` and `window` wrap documents into one transmission, with BAT..EOB when the profile asks
 for it.
 
@@ -17,13 +18,13 @@ for it.
 ## Deliverables
 1. `tradacomsProfileSchema` in `packages/domain` with the Q-741 point 3 fields; profile inheritance as for EDIFACT and X12.
 2. Parse: partner resolution and inbound control numbers for TRADACOMS; documents carry message type and reference.
-3. Envelope and flush: TRADACOMS envelope writing for all merge policies, counter keys `ctl:tradacoms:transmission:<partnerId>` and `ctl:tradacoms:message:<partnerId>` with wrap-around limits from the profile.
+3. Envelope and flush: TRADACOMS envelope writing for all merge policies, counter key `ctl:tradacoms:transmission:<partnerId>` with a wrap-around limit from the profile; MHD message references numbered 1..n within each transmission, with no counter (Q-825, amending Q-741 point 4).
 4. Acknowledgement generation and matching skip TRADACOMS (Q-741 point 5) without error.
 
 ## Acceptance criteria
 - [ ] AC1 End-to-end test on the memory stack: a TRADACOMS file with three messages for a known partner yields three documents with the resolved partners, translated by a test mapping into a TRADACOMS outbound file with a valid STX..END (section 8).
 - [ ] AC2 An inbound transmission reference seen before follows the partner's duplicate policy: warn, or `DUPLICATE_CONTROL_NUMBER` (REQ-ENV-004).
-- [ ] AC3 Outbound transmission and message references come from the named counters and wrap at the profile limit (REQ-ENV-003).
+- [ ] AC3 Outbound transmission references come from the named counter and wrap at the profile limit (REQ-ENV-003); MHD message references run 1..n within each outbound transmission, including merged ones (Q-825).
 - [ ] AC4 `per-run` and `window` merges put several documents into one transmission with a correct END count, and BAT..EOB only when the profile asks for it (REQ-ENG-040..047).
 - [ ] AC5 Profile inheritance: a partner override replaces only the fields it sets (REQ-ENV-005).
 - [ ] AC6 An unknown STX sender follows the route's unknown-partner policy, as for EDIFACT (`PARTNER_UNKNOWN`).

@@ -8,7 +8,8 @@ and the section 9 text of WP-701b describe: STX..END transmissions, optional BAT
 functional groups, and MHD..MTR messages as documents, with the fixed separators, the release
 character and the `=` tag separator. `scanEnvelope` finds transmissions, batches and message
 boundaries without building trees, so the parse stage can chunk large files (REQ-ENG-008). The reader
-checks MTR segment counts and the END message count and reports mismatches as `ENVELOPE_INVALID`
+checks MTR segment counts, the END message count and the 1..n MHD message reference sequence (Q-825)
+and reports mismatches as `ENVELOPE_INVALID`
 issues with the REQ-GRM-004 fields. Builders work from section 9 (WP-701b), and may read only the sources Q-740 names, for syntax only.
 
 ## Inputs
@@ -25,7 +26,7 @@ issues with the REQ-GRM-004 fields. Builders work from section 9 (WP-701b), and 
 ## Acceptance criteria
 - [ ] AC1 Golden cases: parse then write gives byte-equal output for canonical input and a semantically equal tree for non-canonical input (REQ-GRM-006).
 - [ ] AC2 `scanEnvelope` returns one interchange per STX..END, one group per BAT..EOB and one document boundary per MHD..MTR with its message type and reference, as byte ranges that `tokenize` of each range reproduces (REQ-ENG-008).
-- [ ] AC3 A wrong MTR segment count or END message count gives an `ENVELOPE_INVALID` issue with record id, segment number and byte offset (REQ-GRM-004).
+- [ ] AC3 A wrong MTR segment count, END message count or MHD message reference sequence gives an `ENVELOPE_INVALID` issue with record id, segment number and byte offset (REQ-GRM-004).
 - [ ] AC4 A release character before a separator keeps the separator in the value; the writer escapes it again (REQ-GRM-010).
 - [ ] AC5 A character outside the grammar's charset is a `FIELD_INVALID` error on write (REQ-GRM-009).
 - [ ] AC6 The property suite of WP-112 (random trees through write and parse) passes for the sample grammar.

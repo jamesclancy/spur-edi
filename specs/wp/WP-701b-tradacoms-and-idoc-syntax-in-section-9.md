@@ -1,7 +1,7 @@
 # WP-701b: TRADACOMS and IDoc syntax descriptions in section 9
 Phase: P7 · Packages: specs/sections/09-grammar-system.md (two new subsections only), specs/sections/08-processing-pipeline.md (sniffing sentence, if WP-701 has not already added it) · Depends on: WP-701
 Requirements: section 9 (grammar document, per-editype extras, REQ-GRM-007 and REQ-GRM-008 as the pattern); section 2 (`idoc`, `tradacoms` in v1.1); CR-043; Q-740 (decided 2026-12-26), Q-741, Q-742
-Start condition: the AGENTS.md "Clean room" allowed list names the two Q-740 sources (a change for the spec owner to make). A builder that finds this unmet reports BLOCKED and stops; the factory's status script reads only WP ids, so it may list this package as ready.
+Start condition: met. The AGENTS.md "Clean room" allowed list names the two Q-740 sources (AGENTS.md line 12, added by the spec owner on 2026-12-26).
 
 ## Goal
 Section 9 holds a short, self-contained syntax description of TRADACOMS and of the SAP IDoc flat file,

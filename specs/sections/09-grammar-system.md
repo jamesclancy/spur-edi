@@ -66,6 +66,62 @@ records:
 - `envelope` is optional; CSV, fixed, XML and JSON grammars have none. When present it needs `kind` (`edifact` or `x12`), `documentStart` and `documentEnd` (Q-018).
 - `example` is a string; quote numeric examples in YAML, as in `example: "220"` (Q-018).
 
+### TRADACOMS
+
+Per-editype extras for `tradacoms` (Q-741). This section describes the syntax and the envelope only. Spur ships no TRADACOMS message definitions; customers supply grammars, and samples and tests wrap an invented message type, such as `WIDGET` version `1`, in a real envelope (Q-740).
+
+- **Nesting.** A transmission runs from `STX` to `END`. It holds messages, each from `MHD` to `MTR`. A transmission usually carries one file (a run of messages of one business type), but partners may agree to send several files in one transmission. The source does not describe batches (`BAT` to `EOB`). The reader takes `BAT` and `EOB` as the start and end of a functional group and checks no count on them. The writer emits them only when the profile asks for them (Q-741 point 3, Q-825).
+- **Segments.** A segment is its tag, the tag separator `=`, one or more elements separated by `+`, and the segment terminator `'`. An element may be a composite whose components are separated by `:`. An empty element or component that comes before one with data is kept as an empty position, as in `SEG=++DATA'`. Trailing empty elements and components are left out on write (REQ-GRM-010). On read, the full set of trailing separators is also accepted.
+- **Separators.** There are five special characters, all fixed, and no header changes them: `=` tag separator, `+` element separator, `:` component separator, `'` segment terminator and `?` release character. The grammar sets `syntax.separators` to `{ segment: "'", element: "+", component: ":", release: "?", tag: "=" }`. The source does not say whether line breaks may come between segments. The reader skips a CR, LF or CRLF directly after `'`, and the writer emits none (Q-825).
+- **Release character.** In data, `?` goes before any of the five special characters, `?` itself included: `O'NEIL` is sent as `O?'NEIL`. The release character does not count towards the element's length. The writer escapes all five; the reader drops each `?` and keeps the character after it as data.
+- **Values.** The character set is basic ASCII: upper-case letters, digits, space and a few punctuation marks. Lower-case letters are customary in text. Text elements carry no trailing spaces or padding. Numeric elements are integers or have a fixed number of implied decimal places, so they carry no decimal point. They have no leading zeros, a minus sign goes before a negative number, and trailing decimal zeros are kept: 12.50 in an element with four decimals is sent as `125000`. The grammar's `N` type with `decimals` describes such elements.
+- **`STX` elements.** In order: (1) syntax rules identifier, a composite of identifier `X(4)` and version `9(1)`; (2) sender, a composite of code (a location number, `X(14)`) and name `X(35)`, at least one of the two present; (3) receiver, the same composite with the code required; (4) transmission date, a composite of date `YYMMDD` and optional time `HHMMSS`; (5) sender's transmission reference `X(14)`, required; (6) receiver's transmission reference `X(14)`, optional; (7) application reference `X(14)`, optional; (8) transmission priority code `X(1)`, optional. For example, `STX=ANAA:1+5012345000017:SENDER CO+5012345000024:RECEIVER CO+261226+TX0001++WIDGET'` carries the invented application reference `WIDGET`. The engine resolves partners from the codes in elements 2 and 3 and checks element 5 for duplicates (REQ-ENV-004). The envelope profile sets element 1's identifier, and elements 2, 3, 5 (from the counter, Q-741 point 4), 6, 7 and 8. The identifier `ANAA` means the transmission ends with a reconciliation message. The reader accepts any identifier with version `1` (Q-825).
+- **`MHD` and `MTR`.** `MHD` element 1 is the message reference, numeric `9(12)`: a running count of the messages in the transmission, 1 for the first and n for the last, across batches. The writer numbers the messages this way; no counter is used. The reader checks the sequence, and a gap or repeat is `ENVELOPE_INVALID` (Q-825, amending Q-741 point 4). Element 2 is a composite of message type `X(6)` and version `9(1)`. `MTR` element 1 is the segment count `9(10)`, which includes `MHD` and `MTR`: a message of `MHD`, one data segment and `MTR` has count 3.
+- **`END`.** Element 1 is the number of messages in the transmission, `9(5)`. It counts every `MHD` to `MTR` message, the reconciliation message included. It also counts messages inside batches (Q-825).
+- **Reconciliation message.** A transmission may end, just before `END`, with a reconciliation message of type `RSGRSG`. It repeats the sender's transmission reference and the receiver's code from `STX`, so a receiver can check the transmission's integrity. It is a message like any other: it has a message reference, it counts in `END`, and the engine treats it as a document (Q-741 point 1). The reader does not check it against `STX`, and the writer does not add it (Q-825).
+- **Documents.** A document is one message, `MHD` to `MTR`. Its message type joins the MHD type and version with `_`: an MHD type `WIDGET` with version `1` gives message type `WIDGET_1`. Header and trailer messages of a file are documents like any other. The reader treats a batch as a functional group. Envelope: `{ kind: tradacoms, documentStart: MHD, documentEnd: MTR }`.
+- **Counts.** The reader checks each `MTR` count, the `END` count and the `MHD` message reference sequence against what it read. A mismatch is `ENVELOPE_INVALID` (REQ-GRM-004). The writer fills both counts. The syntax has no test indicator; the leg's test flag selects the profile (Q-741).
+- **Detection.** `auto` takes `STX=` as TRADACOMS (section 8 stage 2).
+
+Sources: BIC, "UK Trade Transmission Structure (TRADACOMS)", January 2023, https://bic.org.uk/wp-content/uploads/2023/01/WDO_UK-Trade-Transmission-Structure-TRADACOMS.pdf (Q-825), for the segment structure, special characters, value rules, and the `STX`, `MHD`, `MTR` and `END` layouts. No public page of the GS1 UK TRADACOMS manual could be reached. The GS1 UK pages checked held no syntax: https://www.gs1uk.org/support/our-standards/standards-library/gs1-edi/tradacoms, https://www.gs1uk.org/insights/news/ending-support-for-tradacoms, https://www.gs1uk.org/knowledge-hub/standards/can-gs1-uk-support-me-with-tradacoms.
+
+### SAP IDoc (flat file)
+
+Per-editype extras for `idoc` (Q-742). `idoc` is the flat file of IDoc record type version 40 only; IDoc XML uses the `xml` editype and an XML grammar. This section describes the record layout and the envelope only. Spur ships no SAP IDoc type definitions; customers supply grammars, and samples and tests use an invented basic type, such as `ZWIDGET01`, inside a real control record (Q-740).
+
+- **Records.** A file holds one or more IDocs, and each line is one record. An IDoc is one control record followed by its data records. A control record carries `EDI_DC40` in `TABNAM`. The data records belong to the IDoc whose number they carry in `DOCNUM`.
+- **Documents.** Each control record starts a document. The document ends before the next control record or at the end of the file. Envelope: `kind: idoc`, with `EDI_DC40` as `documentStart` (CR-043). The message type is the basic type `IDOCTYP` when the extension `CIMTYP` is blank, and `<IDOCTYP>_<CIMTYP>` when it is set (Q-826).
+- **Provisional positions (Q-826).** The "Data Formatting" source lists each record's fields in order with their lengths, but no source describes the flat file itself. The positions below assume a record is its fields joined in that order with no separators. They count from 1. The source does not say how a record ends or how unused characters are padded (Q-826).
+
+| Record | Field | Start | Length | Meaning |
+|---|---|---|---|---|
+| control | `TABNAM` | 1 | 10 | `EDI_DC40` |
+| control | `DOCNUM` | 14 | 16 | IDoc number |
+| control | `RCVPOR` | 45 | 10 | receiver port |
+| control | `RCVPRT` | 55 | 2 | receiver partner type |
+| control | `RCVPRN` | 57 | 10 | receiver partner number |
+| control | `SNDPOR` | 179 | 10 | sender port |
+| control | `SNDPRT` | 189 | 2 | sender partner type |
+| control | `SNDPRN` | 191 | 10 | sender partner number |
+| control | `MESTYP` | 418 | 6 | logical message type |
+| control | `IDOCTYP` | 424 | 8 | basic type |
+| control | `CIMTYP` | 432 | 8 | extension |
+| data | `TABNAM` | 1 | 10 | structure name |
+| data | `DOCNUM` | 14 | 16 | IDoc number |
+| data | `SEGNUM` | 30 | 6 | segment number |
+| data | `SEGNAM` | 36 | 10 | segment name |
+| data | `PSGNUM` | 46 | 6 | parent segment number |
+| data | `HLEVEL` | 52 | 2 | hierarchy level |
+| data | `SDATA` | 56 | 1000 | segment data area |
+
+- **Lengths.** The control record is 464 characters. The other control fields keep their source positions and are written blank: `MANDT` 11, `DOCREL` 30, `STATUS` 34, `DOCTYP` 36, `DIRECT` 44, `RCVSAD` 67, `RCVLAD` 88, `STD` 158, `STDVRS` 159, `STDMES` 165, `MESCOD` 171, `MESFCT` 174, `OUTMOD` 177, `TEST` 178, `SNDSAD` 201, `SNDLAD` 222, `REFINT` 292, `REFGRP` 306, `REFMES` 320, `ARCKEY` 334, `CREDAT` 404, `CRETIM` 412, `RCVPFC` 440, `SNDPFC` 442, `SERIAL` 444 (20) and `EXPRSS` 464 (1). The data record has a 55-character header: `MANDT` at 11 and the empty `DTINT2` at 54 complete it. Its segment data area holds at most 1000 characters.
+- **Segments.** The grammar describes data segments as fixed-width records. Each record id is the value of `SEGNAM`. A field's `start` counts from the first character of `SDATA`, which is position 1.
+- **Envelope data.** The engine resolves partners from `SNDPRN` with `SNDPRT` and from `RCVPRN` with `RCVPRT`. The envelope profile sets the sender and receiver partner number, partner type and port, and `MESTYP`, `IDOCTYP` and `CIMTYP`.
+- **Writer.** The writer writes `TABNAM` and takes `DOCNUM` from the counter `ctl:idoc:document:<partnerId>` (Q-742). It numbers data records in order in `SEGNUM`. It fills `PSGNUM` and `HLEVEL` from the tree and repeats `DOCNUM` in each data record. On read, `DOCNUM` is not checked for duplicates; the file dedupe of REQ-CH-003 applies. No acknowledgements.
+- **Detection.** `auto` takes `EDI_DC40` at offset 0 as IDoc (section 8 stage 2).
+
+Sources (SAP Help Portal): "Data Formatting", https://help.sap.com/doc/saphelp_scm700_ehp02/7.0.2/en-US/82/cecb53ad377114e10000000a174cb4/content.htm (field order, formats and lengths of `EDI_DC40` and `EDI_DD40`; one control record and its data records per IDoc, joined by `DOCNUM`); "Fields of the IDoc Control Record", https://help.sap.com/saphelp_aii710/helpdata/en/13/95244269625633e10000000a155106/content.htm (`TABNAM` constant `EDI_DC40`; partner, port and type fields).
+
 ## Documentation in grammars
 
 Grammars carry their own help text, so whoever writes a mapping sees what each record and field means, whether it is needed, and what a value looks like, right where they work.

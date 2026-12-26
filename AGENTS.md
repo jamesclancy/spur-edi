@@ -12,6 +12,8 @@
 - Also allowed, for syntax only (Q-740): the public GS1 UK TRADACOMS manual pages and the SAP Help Portal
   pages describing the IDoc record type version 40 control and data record layout. Never a translator's code,
   grammars or mappings; Spur ships no TRADACOMS or IDoc message definitions.
+- Also allowed, for TRADACOMS syntax only (Q-825): BIC's "UK Trade Transmission Structure (TRADACOMS)" PDF,
+  https://bic.org.uk/wp-content/uploads/2023/01/WDO_UK-Trade-Transmission-Structure-TRADACOMS.pdf
 - List the sources you consulted in your PR description.
 
 ## Scope
