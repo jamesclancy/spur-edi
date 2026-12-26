@@ -278,6 +278,40 @@ const edifactFields = {
   ).optional(),
 };
 
+/** The highest IDoc number `DOCNUM` holds: 16 digits (section 9), past a JSON number's range. */
+export const IDOC_NUMBER_MAX = 9_999_999_999_999_999n;
+
+/** One side of an IDoc control record: port, partner type and partner number (section 9). */
+const idocParty = z.strictObject({
+  /** SNDPOR or RCVPOR */
+  port: z.string().min(1).max(10),
+  /** SNDPRT or RCVPRT, for example LS */
+  partnerType: z.string().min(1).max(2),
+  /** SNDPRN or RCVPRN */
+  partnerNumber: z.string().min(1).max(10),
+});
+
+/**
+ * Section 9 "Envelope data" (WP-704): the control record fields a profile sets. DOCNUM comes from
+ * the counter `ctl:idoc:document:<partnerId>` (Q-742 point 5).
+ */
+const idocFields = {
+  editype: z.literal('idoc'),
+  sender: idocParty,
+  receiver: idocParty,
+  /** MESTYP, the logical message type */
+  messageType: z.string().min(1).max(6),
+  /** IDOCTYP, the basic type */
+  basicType: z.string().min(1).max(8),
+  /** CIMTYP, the extension */
+  extension: z.string().min(1).max(8).optional(),
+  /** Wrap-around limit of the IDoc number (REQ-ENV-003); unset means `IDOC_NUMBER_MAX`. */
+  controlNumberLimits: z.strictObject({ document: limit(Number.MAX_SAFE_INTEGER) }).optional(),
+};
+
+/** A complete IDoc profile, as resolved for serialization. */
+export const idocProfileSchema = z.strictObject(idocFields);
+
 /** A complete X12 profile, as resolved for serialization. */
 export const x12EnvelopeSettingsSchema = z.strictObject(x12Fields);
 /** A complete EDIFACT profile, as resolved for serialization. */
@@ -293,7 +327,11 @@ const secretKeysFirst = <T extends z.ZodType>(schema: T) =>
   withoutSecretKeys(z.unknown()).pipe(schema);
 
 export const completeEnvelopeSettingsSchema = secretKeysFirst(
-  z.discriminatedUnion('editype', [x12EnvelopeSettingsSchema, edifactEnvelopeSettingsSchema]),
+  z.discriminatedUnion('editype', [
+    x12EnvelopeSettingsSchema,
+    edifactEnvelopeSettingsSchema,
+    idocProfileSchema,
+  ]),
 );
 export type CompleteEnvelopeSettings = z.infer<typeof completeEnvelopeSettingsSchema>;
 
@@ -305,6 +343,7 @@ export const envelopeProfileSettingsSchema = secretKeysFirst(
   z.discriminatedUnion('editype', [
     x12EnvelopeSettingsSchema.partial().required({ editype: true }),
     edifactEnvelopeSettingsSchema.partial().required({ editype: true }),
+    idocProfileSchema.partial().required({ editype: true }),
   ]),
 );
 export type EnvelopeProfileSettings = z.infer<typeof envelopeProfileSettingsSchema>;

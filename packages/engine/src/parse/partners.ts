@@ -91,12 +91,12 @@ export interface ResolvedPartners {
 /** Finds partners by envelope identifier in the config snapshot (REQ-PRT-001). */
 export class PartnerLookup {
   readonly #byIdentifier = new Map<string, string>();
-  readonly #standard: 'edifact' | 'x12';
+  readonly #standard: 'edifact' | 'x12' | 'idoc';
   readonly #policy: UnknownPartnerPolicy;
 
   constructor(
     partners: readonly CompiledPartner[],
-    standard: 'edifact' | 'x12',
+    standard: 'edifact' | 'x12' | 'idoc',
     policy: UnknownPartnerPolicy,
   ) {
     this.#standard = standard;

@@ -104,7 +104,6 @@ describe('inbound leg and editype', () => {
   });
 
   it.each([
-    ['idoc', 'EDI_DC40  800000000000000123456'],
     ['xlsx', 'PK\u0003\u0004'],
     ['template', 'Order PO-1'],
   ])(
@@ -120,12 +119,10 @@ describe('inbound leg and editype', () => {
     },
   );
 
-  it('section-8 CR-043 a sniffed IDoc file without a codec is CONFIG_INVALID naming idoc', async () => {
-    const { file, documents } = await run('EDI_DC40  800000000000000123456', {
-      leg: { messageType: 'ZZ' },
-    });
+  it('section-8 CR-043 a sniffed xlsx file without a codec is CONFIG_INVALID naming xlsx', async () => {
+    const { file, documents } = await run('PK\u0003\u0004', { leg: { messageType: 'ZZ' } });
     expect(file).toMatchObject({ status: 'error', error: { code: 'CONFIG_INVALID' } });
-    expect(file.error?.message).toContain('idoc');
+    expect(file.error?.message).toContain('xlsx');
     expect(documents).toEqual([]);
   });
 

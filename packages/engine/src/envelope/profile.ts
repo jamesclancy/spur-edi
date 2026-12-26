@@ -8,6 +8,10 @@ import {
 } from '@spur/domain';
 import type { CompiledConfig, CompiledEnvelopeProfile, CompiledOutboundLeg } from '@spur/ports';
 import type { EdiEditype } from '../parse/plan.ts';
+import type { EnvelopeStandard } from './numbers.ts';
+
+/** Settings of the EDI editypes, the only ones with an override hook. */
+export type EdiSettings = Exclude<CompleteEnvelopeSettings, { editype: 'idoc' }>;
 
 /**
  * The complete envelope settings for a receiver (REQ-ENV-005), or CONFIG_INVALID.
@@ -19,6 +23,18 @@ export function envelopeSettings(
   config: Pick<CompiledConfig, 'envelopeProfiles'>,
   leg: Pick<CompiledOutboundLeg, 'envelopeProfileId'>,
   editype: EdiEditype,
+  toPartnerId: string,
+): EdiSettings;
+export function envelopeSettings(
+  config: Pick<CompiledConfig, 'envelopeProfiles'>,
+  leg: Pick<CompiledOutboundLeg, 'envelopeProfileId'>,
+  editype: EnvelopeStandard,
+  toPartnerId: string,
+): CompleteEnvelopeSettings;
+export function envelopeSettings(
+  config: Pick<CompiledConfig, 'envelopeProfiles'>,
+  leg: Pick<CompiledOutboundLeg, 'envelopeProfileId'>,
+  editype: EnvelopeStandard,
   toPartnerId: string,
 ): CompleteEnvelopeSettings {
   const layers = envelopeLayers(config, leg, editype, toPartnerId);
@@ -39,7 +55,7 @@ export function envelopeSettings(
 function envelopeLayers(
   { envelopeProfiles }: Pick<CompiledConfig, 'envelopeProfiles'>,
   { envelopeProfileId }: Pick<CompiledOutboundLeg, 'envelopeProfileId'>,
-  editype: EdiEditype,
+  editype: EnvelopeStandard,
   toPartnerId: string,
 ): (CompiledEnvelopeProfile | undefined)[] {
   const profiles = envelopeProfiles
@@ -85,11 +101,11 @@ export type OverrideRefusal = (
  * `ignored` is told its address, so that an override never switches UNG/UNE wrapping on.
  */
 export function overriddenSettings(
-  settings: CompleteEnvelopeSettings,
+  settings: EdiSettings,
   values: Readonly<Record<string, string>>,
   refuse: OverrideRefusal,
   ignored: (address: string) => void = () => {},
-): CompleteEnvelopeSettings {
+): EdiSettings {
   const entries = Object.entries(values);
   if (entries.length === 0) return settings;
   const fields =
@@ -114,7 +130,8 @@ export function overriddenSettings(
   }
   if (paths.length === 0) return settings;
   const parsed = completeEnvelopeSettingsSchema.safeParse(changed);
-  if (parsed.success) return parsed.data;
+  // The editype was copied from `settings`, so the result is of the same variant.
+  if (parsed.success) return parsed.data as EdiSettings;
   const issues = parsed.error.issues.map((i) => i.path.map(String));
   const [first] = paths;
   const blamed = paths.find(([, path]) => issues.some((issue) => related(issue, path))) ?? first;

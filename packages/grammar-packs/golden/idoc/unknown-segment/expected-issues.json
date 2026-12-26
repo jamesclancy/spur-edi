@@ -1,0 +1,12 @@
+[
+  {
+    "code": "PARSE_STRUCTURE",
+    "severity": "error",
+    "kind": "record.unknown",
+    "message": "Record Z9ODD is not defined in the grammar structure",
+    "recordId": "Z9ODD",
+    "nodePath": "LINES[1]/Z9ODD[1]",
+    "segment": 4,
+    "offset": 2577
+  }
+]

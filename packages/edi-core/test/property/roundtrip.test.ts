@@ -20,6 +20,7 @@ import {
   fillEdifactCounts,
   fillTradacomsCounts,
   fillX12Counts,
+  idocRecords,
   tradacomsRecords,
   x12Records,
 } from './envelopes.ts';
@@ -66,6 +67,8 @@ const SUITES: readonly Suite[] = [
   { editype: 'edifact', options: { records: edifactRecords }, fill: fillEdifactCounts },
   // Fixed-width values are padded, so edge spaces would read back as padding.
   { editype: 'fixed', options: { edgeSpaces: false, signed: false } },
+  // WP-704 AC6: IDoc segments are fixed-width records behind a control record.
+  { editype: 'idoc', options: { records: idocRecords, edgeSpaces: false, signed: false } },
   { editype: 'json' },
   // WP-702 AC6.
   { editype: 'tradacoms', options: { records: tradacomsRecords }, fill: fillTradacomsCounts },

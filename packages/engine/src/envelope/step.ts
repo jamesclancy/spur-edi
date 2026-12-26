@@ -1,11 +1,4 @@
-import {
-  type CompleteEnvelopeSettings,
-  childId,
-  type HookReference,
-  isSpurError,
-  mergeBatchCap,
-  SpurError,
-} from '@spur/domain';
+import { childId, type HookReference, isSpurError, mergeBatchCap, SpurError } from '@spur/domain';
 import {
   createCodecRegistry,
   type Node,
@@ -25,7 +18,7 @@ import { toArtifactError } from '../handler.ts';
 import { HookRunner, hookPartner, isHookError } from '../hooks/index.ts';
 import { errorFields } from '../logging.ts';
 import { issueError } from '../parse/issues.ts';
-import { type EdiEditype, isEdi } from '../parse/plan.ts';
+import { isEdi } from '../parse/plan.ts';
 import type {
   DocumentStep,
   OutboundDocument,
@@ -43,14 +36,15 @@ import {
   type ControlLimits,
   type ControlNumbers,
   controlLimits,
+  type EnvelopeStandard,
   recordGroupNumbers,
   STANDARD_LEVELS,
   TRIAL_NUMBERS,
 } from './numbers.ts';
 import { overrideSettings } from './override.ts';
 import { PasswordCache } from './passwords.ts';
-import { envelopeSettings } from './profile.ts';
-import { writeEdifact, writeTa1, writeX12 } from './write.ts';
+import { type EdiSettings, envelopeSettings } from './profile.ts';
+import { writeEdifact, writeIdoc, writeTa1, writeX12 } from './write.ts';
 
 const codecs = createCodecRegistry();
 
@@ -70,7 +64,7 @@ type Settle = (ref: RecordRef) => StepOutcome;
 interface Envelope {
   /** Absent for a format without an envelope. */
   readonly numbered?: {
-    readonly standard: EdiEditype;
+    readonly standard: EnvelopeStandard;
     readonly partnerId: string;
     readonly levels?: readonly ControlLevel[];
     /** The profile's wrap-around limits (Q-274 point 2). */
@@ -359,14 +353,23 @@ class EnvelopeStep implements DocumentStep {
     const { stage, file } = this.#context;
     const { toPartnerId, test = false } = doc.artifact;
     const { editype } = doc.grammar.grammar;
-    if (!isEdi(editype)) {
+    if (!isEdi(editype) && editype !== 'idoc') {
       return { test, write: () => serializeDocument(doc.tree, doc.grammar, { registry: codecs }) };
     }
     if (toPartnerId === undefined) {
       // SPEC-Q-274: point 5. Profiles and control numbers are kept per receiving partner.
       throw new SpurError('PARTNER_UNKNOWN', 'An EDI document needs a receiving partner');
     }
-    let settings = envelopeSettings(stage.config, leg, editype, toPartnerId);
+    const resolved = envelopeSettings(stage.config, leg, editype, toPartnerId);
+    if (resolved.editype === 'idoc') {
+      // WP-704: DOCNUM from `ctl:idoc:document:<partnerId>`; IDoc has no override hook or test flag.
+      return {
+        numbered: { standard: 'idoc', partnerId: toPartnerId, limits: controlLimits(resolved) },
+        test,
+        write: ({ document }) => writeIdoc(doc, resolved, document, codecs),
+      };
+    }
+    let settings: EdiSettings = resolved;
     // SPEC-Q-274: point 6. The time the inbound file arrived, so a re-run gives the same bytes.
     const at = new Date(file.createdAt);
     // SPEC-Q-388: a TA1 has its own writer and never runs the hook. Q-748: for a merging leg the
@@ -411,10 +414,10 @@ class EnvelopeStep implements DocumentStep {
   #override(
     route: CompiledRoute,
     doc: OutboundDocument,
-    settings: CompleteEnvelopeSettings,
+    settings: EdiSettings,
     ref: HookReference,
     at: Date,
-  ): Promise<CompleteEnvelopeSettings> {
+  ): Promise<EdiSettings> {
     const { config, log } = this.#context.stage;
     const { id, fromPartnerId, toPartnerId, test = false } = doc.artifact;
     const { grammar } = doc.grammar;

@@ -120,7 +120,7 @@ function tokenOf(line: Line, layout: FixedLayout, issues: IssueLog): RecordToken
   return { id: record.rec, fields: fieldsOf(record, chars, layout), ...at };
 }
 
-function fieldsOf(
+export function fieldsOf(
   record: RecordLayout,
   chars: readonly string[],
   layout: FixedLayout,

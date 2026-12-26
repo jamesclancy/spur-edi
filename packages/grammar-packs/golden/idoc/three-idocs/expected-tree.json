@@ -1,0 +1,134 @@
+[
+  {
+    "rec": "ZZDEMO01",
+    "f": {},
+    "c": [
+      {
+        "rec": "EDI_DC40",
+        "f": {
+          "DOCNUM": "101",
+          "RCVPOR": "SAPDEMO",
+          "RCVPRT": "LS",
+          "RCVPRN": "DEMORCV",
+          "SNDPOR": "SPURPORT",
+          "SNDPRT": "LS",
+          "SNDPRN": "DEMOSND",
+          "MESTYP": "ZDEMO",
+          "IDOCTYP": "ZZDEMO01"
+        }
+      },
+      {
+        "rec": "Z1HEAD",
+        "f": {
+          "ORDNO": "DEMO-101",
+          "ORDDT": "20261221"
+        }
+      },
+      {
+        "rec": "LINES",
+        "f": {},
+        "c": [
+          {
+            "rec": "Z1ITEM",
+            "f": {
+              "LINENO": "1",
+              "ITEM": {
+                "CODE": "ACME-42",
+                "UNIT": "EA"
+              },
+              "QTY": "5"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "rec": "ZZDEMO01",
+    "f": {},
+    "c": [
+      {
+        "rec": "EDI_DC40",
+        "f": {
+          "DOCNUM": "102",
+          "RCVPOR": "SAPDEMO",
+          "RCVPRT": "LS",
+          "RCVPRN": "DEMORCV",
+          "SNDPOR": "SPURPORT",
+          "SNDPRT": "LS",
+          "SNDPRN": "DEMOSND",
+          "MESTYP": "ZDEMO",
+          "IDOCTYP": "ZZDEMO01"
+        }
+      },
+      {
+        "rec": "Z1HEAD",
+        "f": {
+          "ORDNO": "DEMO-102",
+          "ORDDT": "20261221"
+        }
+      },
+      {
+        "rec": "LINES",
+        "f": {},
+        "c": [
+          {
+            "rec": "Z1ITEM",
+            "f": {
+              "LINENO": "1",
+              "ITEM": {
+                "CODE": "ACME-42",
+                "UNIT": "EA"
+              },
+              "QTY": "5"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "rec": "ZZDEMO01",
+    "f": {},
+    "c": [
+      {
+        "rec": "EDI_DC40",
+        "f": {
+          "DOCNUM": "103",
+          "RCVPOR": "SAPDEMO",
+          "RCVPRT": "LS",
+          "RCVPRN": "DEMORCV",
+          "SNDPOR": "SPURPORT",
+          "SNDPRT": "LS",
+          "SNDPRN": "DEMOSND",
+          "MESTYP": "ZDEMO",
+          "IDOCTYP": "ZZDEMO01"
+        }
+      },
+      {
+        "rec": "Z1HEAD",
+        "f": {
+          "ORDNO": "DEMO-103",
+          "ORDDT": "20261221"
+        }
+      },
+      {
+        "rec": "LINES",
+        "f": {},
+        "c": [
+          {
+            "rec": "Z1ITEM",
+            "f": {
+              "LINENO": "1",
+              "ITEM": {
+                "CODE": "ACME-42",
+                "UNIT": "EA"
+              },
+              "QTY": "5"
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

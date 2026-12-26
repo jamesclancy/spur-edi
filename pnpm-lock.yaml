@@ -1291,6 +1291,9 @@ importers:
       '@spur/mapping-sdk':
         specifier: workspace:*
         version: link:../mapping-sdk
+      '@spur/test-fixtures':
+        specifier: workspace:*
+        version: link:../test-fixtures
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig

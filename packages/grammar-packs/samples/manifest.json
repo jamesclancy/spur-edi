@@ -63,7 +63,7 @@
       "messageType": "ZZDEMO01",
       "format": "yaml",
       "source": "original (fictional)",
-      "sha256": "85346df3d7bf2e5349f9809429f62b175d94af476298e0596131a0e3b3f38a64"
+      "sha256": "7f147421f1674bffa5257b52b943c5f7919a874060996de1b67755f39d86b99a"
     },
     {
       "path": "xlsx/acme_order_v1.sample.yaml",

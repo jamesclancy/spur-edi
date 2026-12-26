@@ -3,6 +3,7 @@ import {
   completeEnvelopeSettingsSchema,
   edifactEnvelopeSettingsSchema,
   envelopeProfileSettingsSchema,
+  idocProfileSchema,
   resolveEnvelopeSettings,
   x12EnvelopeSettingsSchema,
 } from '../src/config/envelope.ts';
@@ -392,5 +393,40 @@ describe('wrap-around limits and functional ids (Q-274 points 2 and 3)', () => {
     );
     expect(edifact).toMatchObject({ controlNumberLimits: { unh: 30 } });
     expect(edifact).not.toHaveProperty('controlNumberLimits.unb');
+  });
+});
+
+describe('IDoc envelope profile (WP-704, section 9 "Envelope data")', () => {
+  const IDOC = {
+    editype: 'idoc',
+    sender: { port: 'SPURPORT', partnerType: 'LS', partnerNumber: 'SPUR' },
+    receiver: { port: 'SAPDEMO', partnerType: 'LS', partnerNumber: 'DEMORCV' },
+    messageType: 'ZDEMO',
+    basicType: 'ZZDEMO01',
+  } as const;
+
+  it('REQ-ENV-005 AC4 idocProfileSchema accepts a complete profile with an optional extension', () => {
+    expect(idocProfileSchema.parse(IDOC)).toEqual(IDOC);
+    const withExtension = { ...IDOC, extension: 'ZEXT1', controlNumberLimits: { document: 999 } };
+    expect(completeEnvelopeSettingsSchema.parse(withExtension)).toEqual(withExtension);
+  });
+
+  it('REQ-ENV-005 AC4 control record lengths are enforced and unknown keys refused', () => {
+    const long = { ...IDOC, sender: { ...IDOC.sender, partnerNumber: 'X'.repeat(11) } };
+    expect(idocProfileSchema.safeParse(long).success).toBe(false);
+    expect(idocProfileSchema.safeParse({ ...IDOC, basicType: 'ZZDEMO012' }).success).toBe(false);
+    expect(idocProfileSchema.safeParse({ ...IDOC, docnum: '1' }).success).toBe(false);
+  });
+
+  it('REQ-ENV-005 AC4 IDoc layers merge key by key, a partner side replaced whole', () => {
+    const partner = envelopeProfileSettingsSchema.parse({
+      editype: 'idoc',
+      receiver: { port: 'P2', partnerType: 'KU', partnerNumber: 'BUYER' },
+    });
+    const merged = resolveEnvelopeSettings(IDOC, null, partner);
+    expect(completeEnvelopeSettingsSchema.parse(merged)).toEqual({
+      ...IDOC,
+      receiver: { port: 'P2', partnerType: 'KU', partnerNumber: 'BUYER' },
+    });
   });
 });
