@@ -98,7 +98,7 @@ three environments with dummy account ids and checks them with `aws-cdk-lib/asse
 | `auth.domain` | The hosted sign-in domain: `{ prefix }` (a Cognito domain, unique in the region) or `{ customDomain }` (a host in the zone, with a certificate and an alias record). |
 | `auth.passwordPolicy` | Minimum length (default 12), required character classes (all on), temporary password validity (3 days). |
 | `auth.threatProtection` | `off` (Essentials plan), `audit` or `enforced` (Plus plan, Cognito threat protection). |
-| `auth.tokenValidity` | Access and ID token minutes (default 60), refresh token days (default 30). |
+| `auth.tokenValidity` | Access and ID token minutes (default 60), refresh token days (default 30; 7 in `staging` and `prod`). |
 | `auth.identityProviders` | SAML (`metadataUrl`) or OIDC (`issuer`, `clientId`, `scopes`) providers; none by default. Each must map `attributeMapping.email` and `attributeMapping.emailVerified`, or synth fails naming the provider (CR-039 option D). An OIDC provider's client secret is read at deploy from `spur/<env>/auth/idp/<name>`, which the operator creates. |
 | `deletionProtection` | Stack termination protection, and deletion protection of the cluster and the table; must be true in `staging` and `prod`. |
 | `removalPolicy` | `retain` or `destroy` for the key, bucket and Elastic IPs; must be `retain` in `staging` and `prod`. |
@@ -138,7 +138,12 @@ the same issuer and client id as `OIDC_ISSUER` and `OIDC_CLIENT_ID`, and `OIDC_S
 profile`, the client's scopes.
 
 The console client allows only the authorization code grant, with the callback
-`https://<console>/auth/callback` and the logout URL `https://<console>/`. Its secret is copied
+`https://<console>/auth/callback` and the logout URL `https://<console>/`. Cognito's discovery
+publishes no end-session or revocation endpoint, so the console gets the hosted domain as
+`OIDC_HOSTED_DOMAIN`: sign-out clears the console session, revokes the refresh token at
+`<domain>/oauth2/revoke`, and ends the hosted-login session at
+`<domain>/logout?client_id=<client id>&logout_uri=https://<console>/` (the CSP's `form-action`
+allows that domain). Its secret is copied
 by CloudFormation from the client into `spur/<env>/web/oidc-client` (the template holds a
 `Fn::GetAtt` only, never the value); the console reads it through the secrets extension.
 

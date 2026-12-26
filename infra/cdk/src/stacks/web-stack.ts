@@ -136,6 +136,9 @@ export class WebStack extends SpurStack {
         OIDC_ISSUER: props.auth.issuer,
         OIDC_CLIENT_ID: props.auth.clientId,
         OIDC_SCOPE: CONSOLE_OAUTH_SCOPES.join(' '),
+        // Sign-out ends the Cognito session at <domain>/logout, whose logout_uri, the console's
+        // root, is the client's logout URL; the refresh token is revoked there too.
+        OIDC_HOSTED_DOMAIN: props.auth.hostedDomainUrl,
         // Q-692: ARNs only; the values are read through the extension at start.
         SPUR_WEB_SESSION_SECRET_ARN: this.sessionSecret.secretArn,
         SPUR_WEB_OIDC_CLIENT_SECRET_ARN: this.oidcClientSecret.secretArn,

@@ -88,6 +88,11 @@ export class AuthStack extends SpurStack {
   readonly issuer: string;
   /** `SPUR_OIDC_AUDIENCE` and `OIDC_CLIENT_ID`: Cognito access tokens carry it as `client_id`. */
   readonly clientId: string;
+  /**
+   * The hosted domain's origin (`OIDC_HOSTED_DOMAIN`): the console signs out at its `/logout` and
+   * revokes refresh tokens at its `/oauth2/revoke`, which Cognito's discovery does not publish.
+   */
+  readonly hostedDomainUrl: string;
   /** `SPUR_OIDC_USERINFO_URI` (P6 note 4): the hosted domain's userinfo endpoint. */
   readonly userinfoUri: string;
 
@@ -137,7 +142,7 @@ export class AuthStack extends SpurStack {
       this.domain = this.userPool.addDomain('Domain', {
         cognitoDomain: { domainPrefix: auth.domain.prefix },
       });
-      this.userinfoUri = `https://${auth.domain.prefix}.auth.${config.region}.amazoncognito.com/oauth2/userInfo`;
+      this.hostedDomainUrl = `https://${auth.domain.prefix}.auth.${config.region}.amazoncognito.com`;
     } else {
       const domainName = auth.domain.customDomain;
       const zone = hostedZoneOf(this, config);
@@ -154,8 +159,9 @@ export class AuthStack extends SpurStack {
         recordName: domainName,
         target: RecordTarget.fromAlias(new UserPoolDomainTarget(this.domain)),
       });
-      this.userinfoUri = `https://${domainName}/oauth2/userInfo`;
+      this.hostedDomainUrl = `https://${domainName}`;
     }
+    this.userinfoUri = `${this.hostedDomainUrl}/oauth2/userInfo`;
 
     const { tokenValidity } = auth;
     this.consoleClient = this.userPool.addClient('ConsoleClient', {
@@ -194,7 +200,7 @@ export class AuthStack extends SpurStack {
     this.clientId = this.consoleClient.userPoolClientId;
 
     new CfnOutput(this, 'HostedDomain', {
-      value: this.userinfoUri.replace(/\/oauth2\/userInfo$/, ''),
+      value: this.hostedDomainUrl,
       description: 'The hosted sign-in domain',
     });
   }

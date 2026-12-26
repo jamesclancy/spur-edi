@@ -86,12 +86,19 @@ export const stubWebCode = (): NextSiteCode => {
  * The keys and auth stacks alone, for a config variant (federation, self sign-up, a custom
  * domain): faster than a whole app, and cleaned up with the other assemblies.
  */
-export function synthAuthStack(config: EnvironmentConfig): Template {
+export function synthAuthStackWithStack(config: EnvironmentConfig): {
+  template: Template;
+  stack: AuthStack;
+} {
   const app = new App({ outdir: tempDir('b603b-auth-'), context: { ...SPUR_APP_CONTEXT } });
   const env = { account: config.account, region: config.region };
   const keys = new KeysStack(app, 'keys', { env, config });
-  const auth = new AuthStack(app, 'auth', { env, config, key: keys.key });
-  return Template.fromStack(auth);
+  const stack = new AuthStack(app, 'auth', { env, config, key: keys.key });
+  return { template: Template.fromStack(stack), stack };
+}
+
+export function synthAuthStack(config: EnvironmentConfig): Template {
+  return synthAuthStackWithStack(config).template;
 }
 
 export interface SynthResult {

@@ -15,7 +15,12 @@ import {
   federatedAttributeMapping,
 } from '../src/stacks/auth-stack.ts';
 import { identityStatements, wildcardResourceViolations } from './iam.ts';
-import { ENVIRONMENT_NAMES, synthAuthStack, synthEnvironment } from './synth.ts';
+import {
+  ENVIRONMENT_NAMES,
+  synthAuthStack,
+  synthAuthStackWithStack,
+  synthEnvironment,
+} from './synth.ts';
 
 // WP-603b: the Cognito user pool, the console's app client and the OIDC wiring (ADR-010).
 
@@ -295,6 +300,18 @@ describe.each(ENVIRONMENT_NAMES)('auth stack (%s)', (env) => {
     expect(Object.keys(vars)).not.toContain('OIDC_CLIENT_SECRET');
   });
 
+  it('WP-603b REQ-WEB-002 sign-out: the console gets the hosted domain, and the logout_uri it sends is the client logout URL', () => {
+    const { templates } = synthEnvironment(env);
+    const vars = variablesOf(templates.web, `spur-${env}-web-server`);
+    const hosted = `https://${prefix}.auth.${config.region}.amazoncognito.com`;
+    expect(vars.OIDC_HOSTED_DOMAIN).toBe(hosted);
+    expect(`${vars.OIDC_HOSTED_DOMAIN}/oauth2/userInfo`).toBe(userinfo);
+    expect(only(template(), 'AWS::Cognito::UserPoolDomain')[1].Properties.Domain).toBe(prefix);
+    // The console's /auth/logout sends logout_uri = new URL('/', APP_URL).href.
+    const logoutUri = new URL('/', String(vars.APP_URL)).href;
+    expect(client()[1].Properties.LogoutURLs).toEqual([logoutUri]);
+  });
+
   it('WP-603b REQ-SEC-011 the auth stack has no role, no policy and no Resource "*"', () => {
     expect(resources(template(), 'AWS::IAM::Role')).toEqual([]);
     expect(resources(template(), 'AWS::IAM::Policy')).toEqual([]);
@@ -375,9 +392,11 @@ describe('WP-603b auth config variants', () => {
     const config = variant('prod', (auth) => {
       auth.domain = { customDomain: 'auth.spur.invalid' };
     });
-    const t = synthAuthStack(config);
+    const { template: t, stack } = synthAuthStackWithStack(config);
     const [, domain] = only(t, 'AWS::Cognito::UserPoolDomain');
     expect(domain.Properties.Domain).toBe('auth.spur.invalid');
+    expect(stack.hostedDomainUrl).toBe('https://auth.spur.invalid');
+    expect(stack.userinfoUri).toBe('https://auth.spur.invalid/oauth2/userInfo');
     const [certId, cert] = only(t, 'AWS::CertificateManager::Certificate');
     expect(cert.Properties).toMatchObject({
       DomainName: 'auth.spur.invalid',
