@@ -1,5 +1,5 @@
 # partner-simulator image for the local stack (WP-408, Q-013). Build context: the repository root.
-# DEVELOPMENT ONLY. The base image is pinned by version and digest (section 5); Renovate bumps it.
+# DEVELOPMENT ONLY. The base image is pinned by version and digest (section 5); Dependabot bumps it.
 FROM node:24.24.0-alpine3.25@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
 
 WORKDIR /spur
