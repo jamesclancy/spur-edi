@@ -25,6 +25,20 @@ vi.mock('../src/sources/index.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/sources/index.ts')>();
   return { ...actual, realSources: vi.fn(actual.realSources) };
 });
+// Q-726: the Lambda invoke is replaced by a recorder, so no test can reach AWS.
+const invoked = vi.hoisted(() => [] as { region: string; functionName: string; payload: string }[]);
+vi.mock('@spur/adapters-aws', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@spur/adapters-aws')>();
+  return {
+    ...actual,
+    createAwsLambdaInvoke:
+      ({ region }: { region: string }) =>
+      async ({ functionName, payload }: { functionName: string; payload: string }) => {
+        invoked.push({ region, functionName, payload });
+        return { payload: '{"ok":true,"latencyMs":7,"errorCode":null,"message":null}' };
+      },
+  };
+});
 vi.mock('../src/server.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/server.ts')>();
   return { ...actual, createApiServer: vi.fn(actual.createApiServer) };
@@ -116,6 +130,48 @@ describe('Q-725 the API aws build runs testChannel in the channel function', () 
     const channel = { id: 'c1' } as CompiledChannel;
     expect(await test?.(channel)).toEqual(result);
     expect(tester).toHaveBeenCalledWith(channel);
+  });
+
+  it('REQ-CH-005 Q-725 Q-726 under aws SPUR_CHANNEL_TEST_FUNCTION routes the test to that function', async () => {
+    invoked.length = 0;
+    build({ ...AWS, SPUR_CHANNEL_TEST_FUNCTION: 'spur-test-channel-test' });
+    const channel = {
+      id: '0190a8f0-0000-7000-8000-000000000726',
+      code: 'P',
+      name: 'P',
+      direction: 'out',
+      type: 'sftp',
+      settings: { host: 'partner.example' },
+      timezone: 'UTC',
+      archive: false,
+    } as unknown as CompiledChannel;
+    expect(await passedSources()?.channelTester?.(channel)).toEqual({
+      ok: true,
+      latencyMs: 7,
+      errorCode: null,
+      message: null,
+    });
+    expect(invoked).toHaveLength(1);
+    expect(invoked[0]).toMatchObject({
+      region: 'eu-west-1',
+      functionName: 'spur-test-channel-test',
+    });
+    expect(JSON.parse(invoked[0]?.payload ?? '')).toMatchObject({ channel: { id: channel.id } });
+  });
+
+  it('section 4 AC2 under aws an SDK endpoint variable stops the API before any client exists', () => {
+    for (const name of ['AWS_ENDPOINT_URL', 'AWS_ENDPOINT_URL_S3']) {
+      const value = 'http://127.0.0.1:1/override';
+      let caught: unknown;
+      try {
+        build({ ...AWS, [name]: value });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toMatchObject({ code: 'CONFIG_INVALID' });
+      expect((caught as Error).message).toContain(name);
+      expect((caught as Error).message).not.toContain(value);
+    }
   });
 
   it('REQ-CH-005 Q-725 Q-701 under aws without a tester the test answers CONFIG_INVALID and connects nowhere', async () => {

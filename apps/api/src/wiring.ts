@@ -1,6 +1,8 @@
 import {
   type ChannelTester,
   createAwsAdapters,
+  createAwsLambdaInvoke,
+  createLambdaChannelTester,
   deploymentBucketsOf,
   parseAwsChannelEnv,
   uploadHeadersFor,
@@ -58,21 +60,40 @@ function write(level: string, message: string, data?: Record<string, unknown>) {
 
 export interface BuildApiOptions {
   /**
-   * Under `aws`, the connection test in the channel-subnet function (Q-725), for example
-   * `createLambdaChannelTester` from @spur/adapters-aws. Ignored under `local` and `memory`,
-   * where the test runs in this process.
+   * Under `aws`, the connection test in the channel-subnet function (Q-725). Default: the
+   * function named by `SPUR_CHANNEL_TEST_FUNCTION`, invoked with the Lambda client (Q-726).
+   * Ignored under `local` and `memory`, where the test runs in this process.
    */
   channelTester?: ChannelTester;
 }
 
-/** The `aws` connection test when no tester is given: it never connects from the API (Q-725). */
-// SPEC-Q-726: the Lambda invoke client is given by the entry point (WP-602b) once Q-726 is decided.
+/**
+ * The `aws` connection test when neither a tester nor `SPUR_CHANNEL_TEST_FUNCTION` is given: it
+ * never connects from the API (Q-725).
+ */
 const testsNotConfigured: ChannelTester = async () => ({
   ok: false,
   latencyMs: null,
   errorCode: 'CONFIG_INVALID',
   message: 'Connection tests are not configured on this server',
 });
+
+// Q-726: the Lambda client lives in @spur/adapters-aws only.
+/**
+ * Q-725, Q-726: under `aws` the connection test invokes the function named by
+ * `SPUR_CHANNEL_TEST_FUNCTION` through the Lambda client of @spur/adapters-aws.
+ */
+function awsChannelTester(
+  aws: { SPUR_AWS_REGION: string; SPUR_CHANNEL_TEST_FUNCTION?: string | undefined },
+  logger: Logger,
+): ChannelTester {
+  if (aws.SPUR_CHANNEL_TEST_FUNCTION === undefined) return testsNotConfigured;
+  return createLambdaChannelTester({
+    functionName: aws.SPUR_CHANNEL_TEST_FUNCTION,
+    invoke: createAwsLambdaInvoke({ region: aws.SPUR_AWS_REGION }),
+    logger,
+  });
+}
 
 /**
  * Builds the API from the environment: adapters by `SPUR_RUNTIME` (REQ-ARC-002), the database
@@ -177,7 +198,7 @@ export function buildApi(
         ? {}
         : {
             deploymentBuckets: deploymentBucketsOf(aws),
-            channelTester: options.channelTester ?? testsNotConfigured,
+            channelTester: options.channelTester ?? awsChannelTester(aws, logger),
           }),
       ...(schedules === undefined ? {} : { schedules }),
       logger,
