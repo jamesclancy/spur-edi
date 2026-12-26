@@ -33,9 +33,13 @@ misnamed.
 
 ## Operational runbooks
 
-Procedures that belong to no alarm. The planned ones are `deploy.md` (WP-606),
-`g6-verification.md` (WP-608c) and `control-number-gaps.md` (WP-715); each is linked here when its
-work package adds it. Notes that need no procedure stay in `infra/cdk/README.md` ("Operations
+Procedures that belong to no alarm, each on the runbook test's reasoned list:
+
+- [deploy.md](deploy.md): the tag-to-staging-to-prod deploy, migrate, and recovering a bad
+  release (WP-606).
+
+`g6-verification.md` (WP-608c) and `control-number-gaps.md` (WP-715) are planned; each is linked
+here when its work package adds it. Notes that need no procedure stay in `infra/cdk/README.md` ("Operations
 notes").
 
 ## Log queries

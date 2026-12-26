@@ -42,4 +42,6 @@ jobs:
       - name: Build the packages edi-core depends on
         run: pnpm turbo run build --filter=@spur/edi-core^...
       - name: Property suite with 100,000 cases per grammar
-        run: pnpm --filter @spur/edi-core run test:property ${{ matrix.suite }}
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: pnpm --filter @spur/edi-core run test:property "$SUITE"

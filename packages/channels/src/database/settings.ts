@@ -1,0 +1,207 @@
+import { z } from 'zod';
+import { commonOutboundShape, inboundSettingsSchema } from '../common-settings.ts';
+import type { SecretField } from '../types.ts';
+import { DATABASE_DIALECTS, type DatabaseDialectName } from './dialect.ts';
+import { scanSql } from './sql.ts';
+
+// Section 11 `database` row (v1.1), Q-745: connection, TLS, the inbound query with a watermark
+// or an `update` post-action, and the outbound table, column map and insert or upsert mode.
+// The password and an optional CA certificate are SecretStore fields (REQ-CH-004).
+
+export const DATABASE_DEFAULTS = {
+  connectTimeoutMs: 20_000,
+  statementTimeoutMs: 30_000,
+  maxRows: 10_000,
+} as const;
+
+const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
+const IDENTIFIER_MESSAGE = 'Expected an identifier: a letter or _, then letters, digits or _';
+
+/** A column name: strict, so quoting it can never change the statement (Q-745 point 5). */
+export const databaseIdentifierSchema = z.string().regex(IDENTIFIER, IDENTIFIER_MESSAGE);
+
+/** A table, optionally schema-qualified (`schema.table`), each part a strict identifier. */
+export const databaseTableSchema = z
+  .string()
+  .regex(/^[A-Za-z_][A-Za-z0-9_]{0,62}(?:\.[A-Za-z_][A-Za-z0-9_]{0,62})?$/, IDENTIFIER_MESSAGE);
+
+/**
+ * A host name or an IP address, never a URL: a `postgres://user:password@host` value is
+ * refused, so no credential can sit in the settings (REQ-CH-004).
+ */
+const hostSchema = z
+  .string()
+  .min(1)
+  .max(253)
+  .regex(
+    /^(?:[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\.)*[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?$|^\[?[0-9A-Fa-f:.]+\]?$/,
+    'Expected a host name or an IP address, not a URL',
+  );
+
+const NAME = /^\P{Cc}+$/u;
+
+/** Connection fields both directions share. */
+export const databaseConnectionShape = {
+  dialect: z.enum(DATABASE_DIALECTS).default('postgres'),
+  host: hostSchema,
+  /** Default: the dialect's port (5432 for PostgreSQL). */
+  port: z.number().int().min(1).max(65_535).optional(),
+  database: z.string().min(1).max(128).regex(NAME, 'Control characters are not allowed'),
+  user: z.string().min(1).max(128).regex(NAME, 'Control characters are not allowed'),
+  /** Verified TLS (REQ-SEC-004). Turning it off is refused under runtime `aws`. */
+  tls: z.boolean().default(true),
+  connectTimeoutMs: z
+    .number()
+    .int()
+    .min(100)
+    .max(300_000)
+    .default(DATABASE_DEFAULTS.connectTimeoutMs),
+  /** Limit for one statement on the server (Q-745 point 5). */
+  statementTimeoutMs: z
+    .number()
+    .int()
+    .min(1_000)
+    .max(900_000)
+    .default(DATABASE_DEFAULTS.statementTimeoutMs),
+};
+
+export interface DatabaseConnectionSettings {
+  dialect: DatabaseDialectName;
+  host: string;
+  port?: number | undefined;
+  database: string;
+  user: string;
+  tls: boolean;
+  connectTimeoutMs: number;
+  statementTimeoutMs: number;
+}
+
+const statement = z.string().min(1).max(20_000);
+
+export const DATABASE_POST_ACTIONS = ['none', 'update'] as const;
+
+const inboundShape = {
+  ...databaseConnectionShape,
+  /** One SELECT; `:watermark` is the only parameter (Q-745 point 1). */
+  query: statement,
+  /** Result column whose highest value read is kept and passed as `:watermark` next time. */
+  watermarkColumn: databaseIdentifierSchema.optional(),
+  /** `:watermark` before the first stored file; default null. */
+  initialWatermark: z.string().min(1).max(200).optional(),
+  /** `none` keeps a watermark; `update` runs `update` once per row read, after the store. */
+  postAction: z.enum(DATABASE_POST_ACTIONS).default('none'),
+  /** One UPDATE whose `:name` parameters are columns of the row read. */
+  update: statement.optional(),
+  /** Most rows in one file (Q-745 point 2). */
+  maxRows: z.number().int().positive().max(100_000).default(DATABASE_DEFAULTS.maxRows),
+  /** Rows are complete when committed, so nothing waits for a second listing. */
+  minAgeSeconds: z.number().int().nonnegative().max(86_400).default(0),
+};
+
+type InboundShape = z.infer<z.ZodObject<typeof inboundShape>>;
+
+function checkStatement(
+  sql: string | undefined,
+  keyword: string,
+  path: string,
+  ctx: z.RefinementCtx,
+) {
+  if (sql === undefined) return undefined;
+  const scan = scanSql(sql);
+  if (scan.firstWord !== keyword || scan.semicolon) {
+    ctx.addIssue({
+      code: 'custom',
+      path: [path],
+      message: `Expected one ${keyword.toUpperCase()} statement without ;`,
+    });
+  }
+  if (scan.unsupported) {
+    ctx.addIssue({
+      code: 'custom',
+      path: [path],
+      message: "E'…' escape strings and $ quoting are not supported; use standard '…' strings",
+    });
+  }
+  return scan;
+}
+
+function refineInbound(s: InboundShape, ctx: z.RefinementCtx): void {
+  const query = checkStatement(s.query, 'select', 'query', ctx);
+  const names = new Set(query?.names);
+  if ([...names].some((name) => name !== 'watermark')) {
+    ctx.addIssue({ code: 'custom', path: ['query'], message: 'The only parameter is :watermark' });
+  }
+  if (s.watermarkColumn !== undefined && !names.has('watermark')) {
+    ctx.addIssue({ code: 'custom', path: ['query'], message: 'The query must use :watermark' });
+  }
+  if (s.watermarkColumn === undefined && names.has('watermark')) {
+    ctx.addIssue({ code: 'custom', path: ['watermarkColumn'], message: 'Set watermarkColumn' });
+  }
+  if (s.postAction === 'none' && s.watermarkColumn === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['watermarkColumn'],
+      message: 'A watermark column is required unless postAction is update',
+    });
+  }
+  if (s.postAction === 'update' && s.update === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['update'], message: 'update is required for update' });
+  }
+  if (s.postAction !== 'update' && s.update !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['update'], message: 'update needs postAction update' });
+  }
+  if (s.initialWatermark !== undefined && s.watermarkColumn === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['initialWatermark'], message: 'Set watermarkColumn' });
+  }
+  checkStatement(s.update, 'update', 'update', ctx);
+}
+
+/** Inbound `database`: the connection, the query and the watermark or post-action. */
+export const databaseInboundSettingsSchema = inboundSettingsSchema(inboundShape).superRefine(
+  (s, ctx) => refineInbound(s as InboundShape, ctx),
+);
+export type DatabaseInboundSettings = z.infer<typeof databaseInboundSettingsSchema>;
+
+/** Outbound `database`: the connection, the table, the column map and the write mode. */
+export const databaseOutboundSettingsSchema = z
+  .strictObject({
+    ...commonOutboundShape,
+    ...databaseConnectionShape,
+    table: databaseTableSchema,
+    /** JSON field to column; absent, each row's own keys are the columns. */
+    columns: z
+      .array(
+        z.strictObject({ field: z.string().min(1).max(200), column: databaseIdentifierSchema }),
+      )
+      .min(1)
+      .max(500)
+      .optional(),
+    mode: z.enum(['insert', 'upsert']).default('insert'),
+    /** Columns of the unique key an upsert matches on (Q-745 point 4). */
+    keyColumns: z.array(databaseIdentifierSchema).min(1).max(32).optional(),
+  })
+  .superRefine((s, ctx) => {
+    if (s.mode === 'upsert' && s.keyColumns === undefined) {
+      ctx.addIssue({ code: 'custom', path: ['keyColumns'], message: 'Upsert needs keyColumns' });
+    }
+    if (s.mode !== 'upsert' && s.keyColumns !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['keyColumns'], message: 'Only used with upsert' });
+    }
+    const mapped = s.columns?.map((c) => c.column);
+    if (mapped !== undefined && new Set(mapped).size !== mapped.length) {
+      ctx.addIssue({ code: 'custom', path: ['columns'], message: 'A column is mapped twice' });
+    }
+    if (mapped !== undefined && s.keyColumns?.some((k) => !mapped.includes(k))) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['keyColumns'],
+        message: 'Every key column must be a mapped column',
+      });
+    }
+  });
+export type DatabaseOutboundSettings = z.infer<typeof databaseOutboundSettingsSchema>;
+
+export const DATABASE_SECRET_FIELDS: readonly SecretField[] = [
+  { name: 'password', required: true, description: 'Database password' },
+  { name: 'caCert', required: false, description: 'PEM CA certificate to trust (pinned)' },
+];

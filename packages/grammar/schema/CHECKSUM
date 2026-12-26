@@ -1,4 +1,4 @@
 # SHA-256 of grammar.v1.json, a frozen contract (REQ-GRM-001, AGENTS.md).
 # Change the schema only through a change request: update this line and name the CR,
 # for example "<sha256>  grammar.v1.json  CR-007". test:contract checks both.
-58e2f303622ffdb60ebf716e5df6bce37e0ec1cc6ee97de443550865d0d16c4d  grammar.v1.json  CR-028
+ecef11cd70bbfdbe7b36ffa90c7973086e55e2abfd3b66428f3299cb22d920a6  grammar.v1.json  CR-043

@@ -35,6 +35,20 @@ export type SpurFunctionEnvironment = { readonly SPUR_RUNTIME: 'aws' } & {
   readonly [K in keyof AwsAdapterEnvInput]: string;
 };
 
+/**
+ * The `migrate` function's environment (WP-606, Q-780): no queue, table or bucket, so its stack
+ * needs no code stack and deploys before them.
+ */
+export interface MigrateFunctionEnvironment {
+  readonly SPUR_RUNTIME: 'aws';
+  readonly SPUR_AWS_REGION: string;
+  readonly SPUR_OPENSEARCH_URL: string;
+  readonly SPUR_DATABASE_OWNER_SECRET_ARN: string;
+  readonly SPUR_DATABASE_APP_SECRET_ARN: string;
+  readonly SPUR_DATABASE_HOST: string;
+  readonly SPUR_DATABASE_CA_FILE: string;
+}
+
 /** Size of one function, from the environment config. */
 export interface FunctionSize {
   readonly memoryMiB: number;
@@ -49,8 +63,13 @@ export interface SpurFunctionProps {
   readonly entry: FunctionEntry;
   readonly code: FunctionCodeFactory;
   readonly size: FunctionSize;
-  /** The `aws` adapter environment, plus the function's own variables (the API's, WP-602b). */
-  readonly environment: SpurFunctionEnvironment & { readonly [name: string]: string };
+  /**
+   * The `aws` adapter environment, plus the function's own variables (the API's, WP-602b), or
+   * the `migrate` environment.
+   */
+  readonly environment: (SpurFunctionEnvironment | MigrateFunctionEnvironment) & {
+    readonly [name: string]: string;
+  };
   /**
    * In the VPC: `poll-channel`, `job-deliver` and the connection test in the channel subnets,
    * the API and `inbound-http` in the application subnets (section 4).
@@ -192,12 +211,81 @@ export function forbiddenEnvironmentVariable(name: string): string | undefined {
   return undefined;
 }
 
+/** What an unresolved part of a value (a reference, a dynamic reference) stands for in its text. */
+const TOKEN_TEXT = 'TOKEN';
+
+/**
+ * A CloudFormation dynamic reference (`{{resolve:secretsmanager:…}}`, `{{resolve:ssm-secure:…}}`,
+ * `{{resolve:ssm:…}}`), resolved at deploy time; `SecretValue.secretsManager` renders as one.
+ */
+const DYNAMIC_REFERENCE = /\{\{\s*resolve:[\s\S]*?\}\}/gi;
+
+/** `text` with each dynamic reference replaced by `TOKEN`. */
+export const withoutDynamicReferences = (text: string): string =>
+  text.replace(DYNAMIC_REFERENCE, TOKEN_TEXT);
+
+/** The only `sslmode` that verifies the server's name and certificate (REQ-SEC-004). */
+const STRONG_SSLMODE = 'verify-full';
+
+/**
+ * Values no function may carry (P6 note 3, Q-692, REQ-SEC-004): a database URL, connection
+ * string or `PGSSLMODE` weaker than `sslmode=verify-full`, and credentials inside any URL.
+ * `value` is a literal or the JSON of an unresolved token.
+ */
+export function forbiddenEnvironmentValue(name: string, value: string): string | undefined {
+  if (name.toUpperCase() === 'PGSSLMODE' && value !== STRONG_SSLMODE) {
+    return `sets sslmode ${value}, weaker than ${STRONG_SSLMODE}`;
+  }
+  // Anywhere in the value: after other text or whitespace, and with a token as user or password.
+  // A dynamic reference may hold `/` and `:` (a secret name, an SSM path), so it reads as `TOKEN`.
+  // A user part alone (`https://TOKEN@host`) is a credential too; `?` and `#` end the authority.
+  if (/[a-z][a-z0-9+.-]*:\/\/[^/?#@\s"]+@/i.test(withoutDynamicReferences(value))) {
+    return 'carries credentials in a URL';
+  }
+  // node-postgres decodes parameter names, so `ssl%6Dode` is `sslmode` too.
+  let decoded = value;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    // Not percent-encoded text; check it as it is.
+  }
+  const sslmodes = [...decoded.matchAll(/sslmode=([^&\s"]*)/gi)].map((m) => m[1] ?? '');
+  const weak = sslmodes.find((mode) => mode !== STRONG_SSLMODE);
+  if (weak !== undefined) return `sets sslmode ${weak}, weaker than ${STRONG_SSLMODE}`;
+  if (/postgres(ql)?:\/\//i.test(value) && sslmodes.length === 0) {
+    return `is a database URL without sslmode=${STRONG_SSLMODE}`;
+  }
+  return undefined;
+}
+
+/**
+ * A rendered environment value as the text it becomes at deploy time: `Fn::Join` parts are
+ * joined, `Fn::Sub` keeps its template, and any other intrinsic (`Ref`, `Fn::GetAtt`, a
+ * `{{resolve:…}}` reference inside one) stands in as `TOKEN`, as does a `{{resolve:…}}` dynamic
+ * reference in any string part. So `postgres://u:${secret}@h`
+ * reads `postgres://u:TOKEN@h`, and the value checks see the URL whole.
+ */
+export function renderedText(value: unknown): string {
+  if (typeof value === 'string') return withoutDynamicReferences(value);
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (typeof value === 'object' && value !== null) {
+    const join = (value as Record<string, unknown>)['Fn::Join'];
+    if (Array.isArray(join) && typeof join[0] === 'string' && Array.isArray(join[1])) {
+      return join[1].map(renderedText).join(join[0]);
+    }
+    const sub = (value as Record<string, unknown>)['Fn::Sub'];
+    if (typeof sub === 'string') return withoutDynamicReferences(sub);
+    if (Array.isArray(sub) && typeof sub[0] === 'string') return withoutDynamicReferences(sub[0]);
+  }
+  return TOKEN_TEXT;
+}
+
 /** The CloudFormation type the guard inspects, whichever construct made the resource. */
 const LAMBDA_FUNCTION_TYPE = 'AWS::Lambda::Function';
 
 /**
- * Fails synth when any Lambda function in the app has a forbidden environment variable (P6
- * note 3, REQ-SEC-003). It matches resources by CloudFormation type, so an L1 or raw
+ * Fails synth when any Lambda function in the app has a forbidden environment variable or value
+ * (P6 note 3, REQ-SEC-003, REQ-SEC-004). It matches resources by CloudFormation type, so an L1 or raw
  * `CfnResource` is covered, and reads the rendered properties, so escape-hatch overrides
  * (`addPropertyOverride`) are seen. `buildSpurApp` adds it to the app with
  * `AspectPriority.READONLY`, so it runs after every mutating aspect.
@@ -207,11 +295,22 @@ export class FunctionEnvironmentGuard implements IAspect {
     if (!CfnResource.isCfnResource(node) || node.cfnResourceType !== LAMBDA_FUNCTION_TYPE) return;
     const stack = Stack.of(node);
     const rendered = stack.resolve(node._toCloudFormation()) as {
-      Resources?: Record<string, { Properties?: { Environment?: { Variables?: object } } }>;
+      Resources?: Record<
+        string,
+        { Properties?: { Environment?: { Variables?: Record<string, unknown> } } }
+      >;
     };
     for (const resource of Object.values(rendered.Resources ?? {})) {
-      for (const name of Object.keys(resource.Properties?.Environment?.Variables ?? {})) {
-        const reason = forbiddenEnvironmentVariable(name);
+      const variables = resource.Properties?.Environment?.Variables ?? {};
+      for (const [name, value] of Object.entries(variables)) {
+        const text = renderedText(value);
+        // The joined text, and for an intrinsic also its JSON (an `Fn::If` branch, for one).
+        const reason =
+          forbiddenEnvironmentVariable(name) ??
+          forbiddenEnvironmentValue(name, text) ??
+          (typeof value === 'string'
+            ? undefined
+            : forbiddenEnvironmentValue(name, JSON.stringify(value)));
         if (reason !== undefined) {
           throw new Error(`${node.node.path}: environment variable ${name} ${reason}`);
         }
