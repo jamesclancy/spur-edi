@@ -804,6 +804,9 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
+      '@spur/db':
+        specifier: workspace:*
+        version: link:../db
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
