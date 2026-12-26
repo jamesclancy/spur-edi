@@ -770,6 +770,9 @@ importers:
       mailparser:
         specifier: 'catalog:'
         version: 3.15.7
+      node-cron:
+        specifier: 'catalog:'
+        version: 4.6.0
       testcontainers:
         specifier: 'catalog:'
         version: 12.2.3(bare-buffer@3.7.4)

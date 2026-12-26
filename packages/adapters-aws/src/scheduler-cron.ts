@@ -8,6 +8,8 @@ interface FieldSpec {
   max: number;
   names?: readonly string[];
   nameOffset?: number;
+  /** Where a reversed range wraps, if not at `max` (day of week wraps after 6, as in node-cron). */
+  wrapMax?: number;
 }
 
 const DAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
@@ -26,12 +28,40 @@ const MONTH_NAMES = [
   'dec',
 ] as const;
 
+const FULL_NAMES: Readonly<Record<string, string>> = {
+  sun: 'sunday',
+  mon: 'monday',
+  tue: 'tuesday',
+  wed: 'wednesday',
+  thu: 'thursday',
+  fri: 'friday',
+  sat: 'saturday',
+  jan: 'january',
+  feb: 'february',
+  mar: 'march',
+  apr: 'april',
+  may: 'may',
+  jun: 'june',
+  jul: 'july',
+  aug: 'august',
+  sep: 'september',
+  oct: 'october',
+  nov: 'november',
+  dec: 'december',
+};
+
 const MINUTE: FieldSpec = { name: 'minute', min: 0, max: 59 };
 const HOUR: FieldSpec = { name: 'hour', min: 0, max: 23 };
 const DAY_OF_MONTH: FieldSpec = { name: 'day of month', min: 1, max: 31 };
 const MONTH: FieldSpec = { name: 'month', min: 1, max: 12, names: MONTH_NAMES, nameOffset: 1 };
 // 0 and 7 are both Sunday, as in node-cron.
-const DAY_OF_WEEK: FieldSpec = { name: 'day of week', min: 0, max: 7, names: DAY_NAMES };
+const DAY_OF_WEEK: FieldSpec = {
+  name: 'day of week',
+  min: 0,
+  max: 7,
+  names: DAY_NAMES,
+  wrapMax: 6,
+};
 
 /** EventBridge Scheduler allows at most 256 characters in a schedule expression. */
 const MAX_EXPRESSION = 256;
@@ -44,7 +74,9 @@ function refuse(cron: string, reason: string): SpurError {
 
 function parseValue(text: string, spec: FieldSpec): number | undefined {
   if (/^\d+$/.test(text)) return Number(text);
-  const index = spec.names?.indexOf(text.toLowerCase()) ?? -1;
+  const lower = text.toLowerCase();
+  // Short (`mon`, `jan`) and full (`monday`, `january`) names, as node-cron reads them.
+  const index = spec.names?.findIndex((n) => lower === n || lower === FULL_NAMES[n]) ?? -1;
   return index < 0 ? undefined : index + (spec.nameOffset ?? 0);
 }
 
@@ -67,13 +99,25 @@ function expandField(text: string, spec: FieldSpec): Set<number> | undefined {
       from = parseValue(a, spec);
       to = parseValue(b, spec);
     } else {
+      // node-cron rejects a step on a single value (`5/10`), so it is refused here too.
+      if (stepText !== undefined) return undefined;
       from = parseValue(base, spec);
-      // `5/10` runs from 5 to the end of the field.
-      to = stepText === undefined ? from : spec.max;
+      to = from;
     }
     if (from === undefined || to === undefined || step < 1) return undefined;
-    if (from < spec.min || to > spec.max || from > to) return undefined;
-    for (let v = from; v <= to; v += step) values.add(v);
+    if (from < spec.min || from > spec.max || to < spec.min || to > spec.max) return undefined;
+    if (from <= to) {
+      for (let v = from; v <= to; v += step) values.add(v);
+      continue;
+    }
+    // node-cron reads a reversed range as wrapping past the end (`50-10` minutes, `fri-sun`).
+    const wrapMax = spec.wrapMax ?? spec.max;
+    const size = wrapMax - spec.min + 1;
+    const span = (((to - from) % size) + size) % size;
+    for (let offset = 0; offset <= span; offset += step) {
+      const v = from + offset;
+      values.add(v > wrapMax ? v - size : v);
+    }
   }
   return values;
 }

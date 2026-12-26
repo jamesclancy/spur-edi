@@ -6,6 +6,7 @@ import {
 } from '@aws-sdk/client-scheduler';
 import type { Job } from '@spur/ports';
 import { expectSpurError, makeJob } from '@spur/ports/contract';
+import cron from 'node-cron';
 import { describe, expect, it } from 'vitest';
 import { EventBridgeScheduleStore, scheduleNameOf, toSchedulerCron } from '../src/index.ts';
 
@@ -55,8 +56,13 @@ describe('EventBridge Scheduler cron conversion (WP-604)', () => {
     expect(toSchedulerCron('0 0 * * 5-7')).toBe('cron(0 0 ? * SUN,FRI,SAT *)');
     expect(toSchedulerCron('0 0 * * 0,7')).toBe('cron(0 0 ? * SUN *)');
     expect(toSchedulerCron('10-20/5 9-17 * * MON,wed')).toBe('cron(10,15,20 9-17 ? * MON,WED *)');
-    expect(toSchedulerCron('0 12 5/10 * *')).toBe('cron(0 12 5,15,25 * ? *)');
+    expect(toSchedulerCron('0 9 * january-march monday')).toBe('cron(0 9 ? 1-3 MON *)');
     expect(toSchedulerCron('0 0 * * 0-6')).toBe('cron(0 0 * * ? *)');
+    // Reversed ranges wrap, as node-cron reads them.
+    expect(toSchedulerCron('58-1 * * * *')).toBe('cron(0,1,58,59 * * * ? *)');
+    expect(toSchedulerCron('0 0 * * fri-sun')).toBe('cron(0 0 ? * SUN,FRI,SAT *)');
+    expect(toSchedulerCron('0 0 * * 7-0')).toBe('cron(0 0 ? * SUN *)');
+    expect(toSchedulerCron('0 22-2 * * *')).toBe('cron(0 0-2,22,23 * * ? *)');
   });
 
   it('Q-289 AC4 a cron Scheduler cannot express is CONFIG_INVALID', () => {
@@ -68,12 +74,64 @@ describe('EventBridge Scheduler cron conversion (WP-604)', () => {
       '0 0 * * 1#2',
       '@daily',
       '60 * * * *',
-      '5-1 * * * *',
       '*/0 * * * *',
       '1-2-3 * * * *',
       '0 0 * foo *',
+      '0 12 5/10 * *',
+      '5/15 * * * *',
     ]) {
       expect(() => toSchedulerCron(cron), cron).toThrow(
+        expect.objectContaining({ code: 'CONFIG_INVALID' }),
+      );
+    }
+  });
+
+  it('Q-289 AC4 the converter accepts exactly the crons node-cron accepts, in these forms', () => {
+    // Every form the converter handles, and nearby ones it refuses: the two must agree, so a cron
+    // never runs under one runtime and fails under the other.
+    const forms = [
+      '*/5 * * * *',
+      '*/1 * * * *',
+      '0 * * * *',
+      '2 * * * *',
+      '*/15 * * * *',
+      '0 6 * * 1-5',
+      '30 8 1,15 * *',
+      '0 0 * jan-mar sun',
+      '0 9 * january-march monday',
+      '0 0 * * 5-7',
+      '0 0 * * 0,7',
+      '10-20/5 9-17 * * MON,wed',
+      '0 0 * * 0-6',
+      '0 12 5/10 * *',
+      '5/15 * * * *',
+      '60 * * * *',
+      '5-1 * * * *',
+      '58-1/2 * * * *',
+      '0 0 * * fri-sun',
+      '0 0 * * 7-0',
+      '0 0 31-1 * *',
+      '0 0 * foo *',
+      '0 0 * * 8',
+      '0 0 0 * *',
+      '1-2-3 * * * *',
+      '*/0 * * * *',
+      'every minute',
+    ];
+    for (const form of forms) {
+      let converted = true;
+      try {
+        toSchedulerCron(form);
+      } catch {
+        converted = false;
+      }
+      expect(converted, form).toBe(cron.validate(form));
+    }
+    // node-cron extensions the converter refuses on purpose (seconds, L, W, #): refused, never
+    // accepted with another meaning.
+    for (const form of ['0 0 0 * * *', '0 0 L * *', '0 0 15W * *', '0 0 * * 1#2']) {
+      expect(cron.validate(form), form).toBe(true);
+      expect(() => toSchedulerCron(form), form).toThrow(
         expect.objectContaining({ code: 'CONFIG_INVALID' }),
       );
     }
@@ -164,6 +222,11 @@ describe('EventBridgeScheduleStore requests (WP-604)', () => {
       'CONFIG_INVALID',
     );
     await expectSpurError(store.upsert('', '* * * * *', 'UTC', job), 'CONFIG_INVALID');
+    // JSON escapes can push the description past Scheduler's 512 characters.
+    await expectSpurError(
+      store.upsert('\u0001'.repeat(100), '* * * * *', 'UTC', job),
+      'CONFIG_INVALID',
+    );
     expect(sent).toEqual([]);
   });
 

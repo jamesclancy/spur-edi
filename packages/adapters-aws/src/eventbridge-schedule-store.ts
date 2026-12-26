@@ -12,6 +12,9 @@ import { z } from 'zod';
 import { awsErrorInfo, classifyAwsError } from './aws-errors.ts';
 import { scheduleNameOf, toSchedulerCron } from './scheduler-cron.ts';
 
+/** EventBridge Scheduler allows at most 512 characters in a description. */
+const MAX_DESCRIPTION = 512;
+
 const arn = z.string().regex(/^arn:aws[a-z-]*:[a-z0-9-]+:/, 'An ARN');
 
 const optionsSchema = z.object({
@@ -83,10 +86,16 @@ export class EventBridgeScheduleStore implements ScheduleStore {
         details: { id },
       });
     }
+    const Description = JSON.stringify({ id, cron });
+    if (Description.length > MAX_DESCRIPTION) {
+      throw new SpurError('CONFIG_INVALID', 'Schedule id and cron are too long for Scheduler', {
+        details: { id },
+      });
+    }
     return {
       Name: scheduleNameOf(id),
       GroupName: this.#options.groupName,
-      Description: JSON.stringify({ id, cron }),
+      Description,
       ScheduleExpression: toSchedulerCron(cron),
       ScheduleExpressionTimezone: parsed.data.timezone,
       FlexibleTimeWindow: { Mode: 'OFF' },
