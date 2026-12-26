@@ -7,7 +7,8 @@ import { INDEX_TEMPLATE_NAME, ISM_POLICY_ID } from '@spur/search';
 import { App, Aspects, Stack } from 'aws-cdk-lib';
 import type { Template } from 'aws-cdk-lib/assertions';
 import { Code, Function as LambdaFunction, Runtime } from 'aws-cdk-lib/aws-lambda';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { buildSpurApp, SPUR_APP_CONTEXT } from '../src/app.ts';
 import { loadEnvironmentConfig } from '../src/config/index.ts';
 import {
@@ -24,6 +25,10 @@ import { API_FUNCTION_ENTRIES } from '../src/stacks/api-stack.ts';
 import { MIGRATE_FUNCTION_ENTRY } from '../src/stacks/migrate-stack.ts';
 import { type PolicyStatementJson, wildcardResourceViolations } from './iam.ts';
 import { DUMMY_ACCOUNTS, ENVIRONMENT_NAMES, stubFunctionCode, synthEnvironment } from './synth.ts';
+
+// The first synth of each environment and the guard synths are CPU-heavy; CI runners under load
+// need longer than the shared 20 s.
+vi.setConfig({ testTimeout: 60_000 });
 
 type Resource = { Type: string; Properties: Record<string, unknown> };
 
@@ -286,6 +291,63 @@ describe('P6 note 3 REQ-SEC-004 AC5 the guard refuses weak database TLS in any f
     });
     Aspects.of(stack).add(new FunctionEnvironmentGuard());
     expect(() => app.synth()).toThrow(/SPUR_REPORTING_DB.*sslmode/);
+  });
+
+  /** Synthesizes one guarded function whose variable `X` is built by `value` in its stack. */
+  const synthWith = (value: (stack: Stack) => string) => {
+    const app = new App({ outdir: tempDir('b606-guard-') });
+    const stack = new Stack(app, 'Guarded');
+    new LambdaFunction(stack, 'F', {
+      runtime: Runtime.NODEJS_24_X,
+      handler: 'index.handler',
+      code: Code.fromInline('export const handler = () => {};'),
+      environment: { X: value(stack) },
+    });
+    Aspects.of(stack).add(new FunctionEnvironmentGuard());
+    return () => app.synth();
+  };
+  const password = (stack: Stack) =>
+    new Secret(stack, 'S').secretValueFromJson('password').unsafeUnwrap();
+
+  it('P6 note 3 Q-692 AC5 credentials in a URL fail synth when built from a CDK token (postgres)', () => {
+    const bad = synthWith(
+      (stack) =>
+        `postgres://spur_app:${password(stack)}@db.example.invalid/spur?sslmode=verify-full`,
+    );
+    expect(bad).toThrow(/X carries credentials in a URL/);
+  });
+
+  it('P6 note 3 Q-692 AC5 credentials in a URL fail synth when built from a CDK token (https)', () => {
+    expect(
+      synthWith((stack) => `https://admin:${password(stack)}@search.example.invalid/`),
+    ).toThrow(/X carries credentials in a URL/);
+    expect(synthWith((stack) => `https://${password(stack)}:x@search.example.invalid/`)).toThrow(
+      /X carries credentials in a URL/,
+    );
+  });
+
+  it('P6 note 3 Q-692 AC5 credentials in a URL fail after leading whitespace or other text', () => {
+    expect(synthWith(() => ' https://user:secret@example.invalid/')).toThrow(
+      /credentials in a URL/,
+    );
+    for (const value of [
+      ' https://user:secret@example.invalid/',
+      '\tftp://user:secret@example.invalid/',
+      'endpoint=https://user:secret@example.invalid/',
+    ]) {
+      expect(forbiddenEnvironmentValue('X', value)).toBe('carries credentials in a URL');
+    }
+    // A percent-encoded parameter name is still a weak sslmode.
+    expect(
+      forbiddenEnvironmentValue(
+        'X',
+        'postgres://db.example.invalid/spur?sslmode=verify-full&ssl%6Dode=disable',
+      ),
+    ).toMatch(/sslmode disable/);
+    // A token without credentials is fine.
+    expect(() =>
+      synthWith((stack) => `https://${new Secret(stack, 'H').secretArn}.example.invalid/`)(),
+    ).not.toThrow();
   });
 
   it('P6 note 3 AC5 in the real app, PGSSLMODE=require on migrate fails synth, and the real stacks pass', () => {

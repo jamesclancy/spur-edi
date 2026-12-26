@@ -177,16 +177,48 @@ export function forbiddenEnvironmentValue(name: string, value: string): string |
   if (name.toUpperCase() === 'PGSSLMODE' && value !== STRONG_SSLMODE) {
     return `sets sslmode ${value}, weaker than ${STRONG_SSLMODE}`;
   }
-  if (/^[a-z][a-z0-9+.-]*:\/\/[^/@\s"]*:[^/@\s"]*@/i.test(value)) {
+  // Anywhere in the value: after other text or whitespace, and with a token as user or password.
+  if (/[a-z][a-z0-9+.-]*:\/\/[^/@\s"]*:[^/@\s"]*@/i.test(value)) {
     return 'carries credentials in a URL';
   }
-  const sslmodes = [...value.matchAll(/sslmode=([^&\s"]*)/gi)].map((m) => m[1] ?? '');
+  // node-postgres decodes parameter names, so `ssl%6Dode` is `sslmode` too.
+  let decoded = value;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    // Not percent-encoded text; check it as it is.
+  }
+  const sslmodes = [...decoded.matchAll(/sslmode=([^&\s"]*)/gi)].map((m) => m[1] ?? '');
   const weak = sslmodes.find((mode) => mode !== STRONG_SSLMODE);
   if (weak !== undefined) return `sets sslmode ${weak}, weaker than ${STRONG_SSLMODE}`;
   if (/postgres(ql)?:\/\//i.test(value) && sslmodes.length === 0) {
     return `is a database URL without sslmode=${STRONG_SSLMODE}`;
   }
   return undefined;
+}
+
+/** What an unresolved part of a value (a reference, a dynamic reference) stands for in its text. */
+const TOKEN_TEXT = 'TOKEN';
+
+/**
+ * A rendered environment value as the text it becomes at deploy time: `Fn::Join` parts are
+ * joined, `Fn::Sub` keeps its template, and any other intrinsic (`Ref`, `Fn::GetAtt`, a
+ * `{{resolve:…}}` reference inside one) stands in as `TOKEN`. So `postgres://u:${secret}@h`
+ * reads `postgres://u:TOKEN@h`, and the value checks see the URL whole.
+ */
+export function renderedText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (typeof value === 'object' && value !== null) {
+    const join = (value as Record<string, unknown>)['Fn::Join'];
+    if (Array.isArray(join) && typeof join[0] === 'string' && Array.isArray(join[1])) {
+      return join[1].map(renderedText).join(join[0]);
+    }
+    const sub = (value as Record<string, unknown>)['Fn::Sub'];
+    if (typeof sub === 'string') return sub;
+    if (Array.isArray(sub) && typeof sub[0] === 'string') return sub[0];
+  }
+  return TOKEN_TEXT;
 }
 
 /** The CloudFormation type the guard inspects, whichever construct made the resource. */
@@ -212,8 +244,14 @@ export class FunctionEnvironmentGuard implements IAspect {
     for (const resource of Object.values(rendered.Resources ?? {})) {
       const variables = resource.Properties?.Environment?.Variables ?? {};
       for (const [name, value] of Object.entries(variables)) {
-        const text = typeof value === 'string' ? value : JSON.stringify(value);
-        const reason = forbiddenEnvironmentVariable(name) ?? forbiddenEnvironmentValue(name, text);
+        const text = renderedText(value);
+        // The joined text, and for an intrinsic also its JSON (an `Fn::If` branch, for one).
+        const reason =
+          forbiddenEnvironmentVariable(name) ??
+          forbiddenEnvironmentValue(name, text) ??
+          (typeof value === 'string'
+            ? undefined
+            : forbiddenEnvironmentValue(name, JSON.stringify(value)));
         if (reason !== undefined) {
           throw new Error(`${node.node.path}: environment variable ${name} ${reason}`);
         }
