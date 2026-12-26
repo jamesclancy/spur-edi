@@ -56,7 +56,7 @@ async function writeRules(tx: TenantTx, tenant: string, rules: AlertRule[]): Pro
   }
 }
 
-// SPEC-Q-806: alert webhook URLs live in their own `alert/` ref namespace.
+// Q-806: alert webhook URLs live in their own `alert/` ref namespace.
 const webhookRef = (tenant: string, clock: ConfigArea['clock']) =>
   `alert/${tenant}/${newId(clock)}`;
 
@@ -97,7 +97,7 @@ export function databaseAlertRulesSource(
         },
         {
           field: ['rules'],
-          // SPEC-Q-805: the SecretStore port cannot delete, so a removed rule's URL is replaced
+          // Q-805: the SecretStore port cannot delete, so a removed rule's URL is replaced
           // by an empty value. Last, so a refused change leaves every URL in place.
           beforeCommit: () => Promise.all(dropped.map((ref) => deps.secrets.put(ref, {}))),
         },
