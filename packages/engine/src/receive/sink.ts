@@ -195,7 +195,7 @@ async function settle(
   }
   const fanOut = plan();
   if (fanOut === undefined) {
-    await sendJobs(adapters.queue, processQueueOf(receipt.artifact, limits), [job]);
+    await sendJobs(adapters.queue, processQueueOf(receipt.artifact, limits, adapters.clock.now()), [job]);
     return false;
   }
   await commitLeased(receipt, LEASE_SECONDS, fanOut);
@@ -214,14 +214,14 @@ async function resendQueued(
 ): Promise<void> {
   const first = await adapters.tracking.getArtifact(job.tenantId, firstId);
   if (first?.status !== 'queued' || first.stage !== 'received') return;
-  await sendJobs(adapters.queue, processQueueOf(first, limits), [
+  await sendJobs(adapters.queue, processQueueOf(first, limits, adapters.clock.now()), [
     rootJob(first, trace.traceparent),
   ]);
 }
 
 /** `large` for a queued file above the Lambda cap (CR-044), `process` otherwise. */
-const processQueueOf = (file: Artifact, limits: FileLimits): QueueName =>
-  hasLargePath(limits) && isAboveLambdaCap(file, limits) ? 'large' : 'process';
+const processQueueOf = (file: Artifact, limits: FileLimits, now: Date): QueueName =>
+  hasLargePath(limits) && isAboveLambdaCap(file, limits, now) ? 'large' : 'process';
 
 /** REQ-CH-003 `skip` and `error`: the duplicate ends here, with no process job. */
 async function refuse(

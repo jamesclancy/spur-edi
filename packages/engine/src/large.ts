@@ -37,10 +37,21 @@ export const mayBeLarge = (queue: QueueName, stage: Stage, chunked: boolean): bo
   !chunked && LARGE_STAGES.get(queue) === stage;
 
 /**
- * Whether a queued file is above the Lambda cap, by the size its blob reference records: every
- * outbound file has one, and a received file above the cap gets one at receive.
+ * Whether a file waiting for its job is above the Lambda cap, by the size its blob reference
+ * records: every outbound file has one, and a received file above the cap gets one at receive.
+ * Waiting is `queued`, or `processing` with a lease that ended: a sweep that sent the job and died
+ * before moving the item back, or a job SQS delivered twice (#346 review). A live lease is left to
+ * the job that holds it.
  */
-export function isAboveLambdaCap(artifact: Artifact | null, limits: FileLimits): boolean {
-  const length = artifact?.blob?.length;
-  return artifact?.status === 'queued' && length !== undefined && length > limits.maxFileBytes;
+export function isAboveLambdaCap(
+  artifact: Artifact | null,
+  limits: FileLimits,
+  now: Date,
+): boolean {
+  if (artifact === null) return false;
+  const { status, leaseUntil, blob } = artifact;
+  const waiting =
+    status === 'queued' ||
+    (status === 'processing' && leaseUntil !== undefined && leaseUntil < now.toISOString());
+  return waiting && blob?.length !== undefined && blob.length > limits.maxFileBytes;
 }

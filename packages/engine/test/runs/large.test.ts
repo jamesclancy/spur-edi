@@ -227,4 +227,28 @@ describe('the large path after a restart (#346 review)', () => {
     expect(await runOf(world, run.id)).toMatchObject({ status: 'ok' });
   });
 
+  it('REQ-ENG-003 CR-044 a job of a large file left processing with an expired lease is passed on to large', async () => {
+    const world = await largeWorld(SMALL_BYTES - 1);
+    const file = await push(world, SMALL);
+    const [first] = world.jobs;
+    if (first === undefined) throw new Error('no job');
+    // A sweep that sent the job and died before moving the item back to queued.
+    await world.adapters.tracking.takeLease(TENANT, file.id, { stage: 'received' }, 1);
+    world.adapters.clock.advanceSeconds(5);
+    // Drop the original large job, so only a forwarded one can run the file.
+    const none = async () => [];
+    await world.adapters.queue.pump({
+      ingest: none,
+      process: none,
+      flush: none,
+      deliver: none,
+      large: none,
+    });
+    world.jobs.length = 0;
+    await world.adapters.queue.send('process', [first.job]);
+    await work(world);
+    expect(queues(world).slice(0, 2)).toEqual(['process', 'large']);
+    expect(await artifact(world, file.id)).toMatchObject({ status: 'ok' });
+    expect(Object.keys(await filesIn(world.folders.out))).toHaveLength(1);
+  });
 });

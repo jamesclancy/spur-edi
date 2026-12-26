@@ -154,7 +154,7 @@ async function passToLarge(
   if (!hasLargePath(limits)) return undefined;
   try {
     const artifact = await deps.adapters.tracking.getArtifact(job.tenantId, job.artifactId);
-    if (!isAboveLambdaCap(artifact, limits)) return undefined;
+    if (!isAboveLambdaCap(artifact, limits, deps.adapters.clock.now())) return undefined;
     await sendJobs(deps.adapters.queue, 'large', [job]);
     log.info('job.to_large', { ...fields, bytes: artifact?.blob?.length });
     return 'ack';
