@@ -5,12 +5,17 @@
 // 72 characters), so its update commits are skipped. Both must hold: a `chore(deps)`,
 // `chore(deps-dev)` or `ci(deps)` bump header, and Dependabot's sign-off trailer. The
 // attribution check still verifies the author is Dependabot's exact GitHub App identity.
+// In a PR, CI sets SPUR_PR_AUTHOR to the PR author's login; the skip then also needs that
+// login to be `dependabot[bot]`, so a human PR cannot forge the header and trailer.
 const DEPENDABOT_HEADER = /^(?:chore\(deps(?:-dev)?\)|ci\(deps\)): bump /;
 const DEPENDABOT_SIGN_OFF = /^Signed-off-by: dependabot\[bot\] <support@github\.com>$/m;
 
 /** @param {string} message */
-export const isDependabotCommit = (message) =>
-  DEPENDABOT_HEADER.test(message) && DEPENDABOT_SIGN_OFF.test(message);
+export const isDependabotCommit = (message) => {
+  const prAuthor = process.env.SPUR_PR_AUTHOR;
+  if (prAuthor !== undefined && prAuthor !== 'dependabot[bot]') return false;
+  return DEPENDABOT_HEADER.test(message) && DEPENDABOT_SIGN_OFF.test(message);
+};
 
 /** @type {import('@commitlint/types').UserConfig} */
 export default {

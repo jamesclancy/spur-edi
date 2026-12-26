@@ -145,18 +145,30 @@ export function checkText(text: string): string[] {
  * CR-045: Dependabot is the one bot allowed to author a commit. Only its exact GitHub App
  * identity, name and email together, is exempt; any other spelling stays a bot identity.
  * The message checks (AI co-author trailers, attribution lines) still apply to its commits.
+ * Git identities are not authenticated, so in a PR the exemption also needs the PR to have
+ * been opened by the `dependabot[bot]` login (`prAuthor`, from the GitHub event in CI).
  */
 const DEPENDABOT_NAME = 'dependabot[bot]';
 const DEPENDABOT_EMAIL = '49699333+dependabot[bot]@users.noreply.github.com';
+export const DEPENDABOT_LOGIN = 'dependabot[bot]';
 
-function isDependabot(name: string, email: string): boolean {
+export interface CheckOptions {
+  /**
+   * Login of the PR author. Undefined outside a PR (no PR context): the identity alone
+   * decides. When set, the Dependabot exemption applies only if it is `dependabot[bot]`.
+   */
+  prAuthor?: string | undefined;
+}
+
+function isDependabot(name: string, email: string, options: CheckOptions): boolean {
+  if (options.prAuthor !== undefined && options.prAuthor !== DEPENDABOT_LOGIN) return false;
   return name === DEPENDABOT_NAME && email === DEPENDABOT_EMAIL;
 }
 
-export function checkCommit(commit: CommitInfo): string[] {
+export function checkCommit(commit: CommitInfo, options: CheckOptions = {}): string[] {
   const problems: string[] = [];
-  const authorExempt = isDependabot(commit.authorName, commit.authorEmail);
-  const committerExempt = isDependabot(commit.committerName, commit.committerEmail);
+  const authorExempt = isDependabot(commit.authorName, commit.authorEmail, options);
+  const committerExempt = isDependabot(commit.committerName, commit.committerEmail, options);
   const identities = [
     ['author name', commit.authorName, authorExempt],
     ['author email', commit.authorEmail, authorExempt],
@@ -194,9 +206,13 @@ export function parseGitLog(raw: string): CommitInfo[] {
 }
 
 /** Checks every commit in a git revision range such as `origin/main..HEAD`. */
-export function checkCommitRange(range: string, cwd: string): CommitFinding[] {
+export function checkCommitRange(
+  range: string,
+  cwd: string,
+  options: CheckOptions = {},
+): CommitFinding[] {
   const raw = git(['log', `--format=${GIT_LOG_FORMAT}`, range, '--'], cwd);
   return parseGitLog(raw)
-    .map((commit) => ({ sha: commit.sha, problems: checkCommit(commit) }))
+    .map((commit) => ({ sha: commit.sha, problems: checkCommit(commit, options) }))
     .filter((finding) => finding.problems.length > 0);
 }

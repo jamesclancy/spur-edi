@@ -1,6 +1,6 @@
 import lint from '@commitlint/lint';
 import load from '@commitlint/load';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { repoRoot } from './helpers.ts';
 
 type Loaded = Awaited<ReturnType<typeof load>>;
@@ -106,6 +106,36 @@ describe('commitlint config', () => {
       const result = await check(`feat(engine): ${'a'.repeat(70)}\n\n${signOff}`);
       expect(result.valid).toBe(false);
       expect(result.errors).toContain('header-max-length');
+    });
+
+    it('CR-045 commitlint still checks a header with the deps bump after its start', async () => {
+      const header = `feat(engine): ${'a'.repeat(60)} chore(deps): bump x from 1.0.0 to 1.0.1`;
+      const result = await check(`${header}\n\n${signOff}`);
+      expect(result.valid).toBe(false);
+      expect(result.errors).toContain('header-max-length');
+    });
+
+    describe('with SPUR_PR_AUTHOR set by CI', () => {
+      const saved = process.env.SPUR_PR_AUTHOR;
+      afterEach(() => {
+        if (saved === undefined) delete process.env.SPUR_PR_AUTHOR;
+        else process.env.SPUR_PR_AUTHOR = saved;
+      });
+
+      it('CR-045 commitlint skips a Dependabot commit in a PR opened by dependabot[bot]', async () => {
+        process.env.SPUR_PR_AUTHOR = 'dependabot[bot]';
+        expect((await check(`${longHeader}\n\n${signOff}`)).valid).toBe(true);
+      });
+
+      it.each(['ada', 'dependabot', ''])(
+        'CR-045 commitlint lints a Dependabot-looking commit in a PR opened by %j',
+        async (login) => {
+          process.env.SPUR_PR_AUTHOR = login;
+          const result = await check(`${longHeader}\n\n${signOff}`);
+          expect(result.valid).toBe(false);
+          expect(result.errors).toContain('header-max-length');
+        },
+      );
     });
 
     it('CR-045 commitlint still checks a deps bump with a lookalike sign-off', async () => {
