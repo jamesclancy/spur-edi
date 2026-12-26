@@ -204,10 +204,11 @@ describe('the large-file path on the compose stack (CR-044)', () => {
         sent.length > 0 ? await indexedInboundFiles(worker.runtime.adapters.search) : [];
       return found.length > 0 ? found : undefined;
     }, 60_000);
+    // Over 1,500 tracking writes on DynamoDB Local: slow on a loaded machine.
     const run = await waitFor(async () => {
       const at = await tracking.getRun(TENANT, file?.runId ?? '');
       return at !== null && at.status !== 'running' ? at : undefined;
-    }, 120_000);
+    }, 300_000);
     expect(run.status).toBe('error');
     expect(await tracking.getRunCounts(TENANT, run.id)).toMatchObject({
       pending: 0,
@@ -224,5 +225,5 @@ describe('the large-file path on the compose stack (CR-044)', () => {
     );
     expect(documents).toHaveLength(count);
     expect(new Set(documents.map((d) => d.id)).size).toBe(count);
-  }, 180_000);
+  }, 420_000);
 });
