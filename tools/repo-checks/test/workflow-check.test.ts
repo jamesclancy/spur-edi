@@ -287,4 +287,121 @@ describe('workflow check (WP-606 deliverable 7)', () => {
       ),
     ).toContainEqual(expect.stringMatching(/deploy\.yml: anchore\/sbom-action@.*version comment/));
   });
+  it.each(['github.ref_name', 'github.event.head_commit.message', 'inputs.ref', 'env.SPUR_ENV'])(
+    'section 16 an expression of %s inside a run script fails: values go through env',
+    (inner) => {
+      for (const name of ['deploy.yml', 'ci.yml']) {
+        const problems = added(
+          withChanged(name, (w) => {
+            const [first] = Object.values(w.jobs);
+            first?.steps?.push({ name: 'echo', run: `echo "${expr(inner)}"` });
+          }),
+        );
+        expect(problems).toContainEqual(
+          expect.stringMatching(new RegExp(`^${name.replace('.', '\\.')}: .*run script.*env`)),
+        );
+      }
+    },
+  );
+
+  it.each(['test', 'staging', 'prod'])(
+    'section 16 the %s job keeps its own concurrency group and never cancels a running deploy',
+    (id) => {
+      const removed = added(withChanged('deploy.yml', (w) => delete job(w, id).concurrency));
+      expect(removed).toContainEqual(expect.stringMatching(new RegExp(`job ${id}.*concurrency`)));
+      const cancelling = added(
+        withChanged('deploy.yml', (w) => {
+          (job(w, id).concurrency as Record<string, unknown>)['cancel-in-progress'] = true;
+        }),
+      );
+      expect(cancelling).toContainEqual(
+        expect.stringMatching(new RegExp(`job ${id}.*concurrency`)),
+      );
+      const shared = added(
+        withChanged('deploy.yml', (w) => {
+          for (const other of ['test', 'staging', 'prod']) {
+            (job(w, other).concurrency as Record<string, unknown>).group = 'deploy';
+          }
+        }),
+      );
+      expect(shared).toContainEqual(expect.stringMatching(/concurrency/));
+    },
+  );
+
+  it.each(['test', 'staging', 'prod'])(
+    'Q-690 AC6 the %s job condition is exactly the flag and its ref: an || or an extra term fails',
+    (id) => {
+      for (const change of [
+        (c: string) => c.replace(' && ', ' || '),
+        (c: string) => `${c} || github.event_name == 'push'`,
+        (c: string) => `(${c}) || true`,
+      ]) {
+        const problems = added(
+          withChanged('deploy.yml', (w) => {
+            const j = job(w, id);
+            j.if = change(String(j.if));
+          }),
+        );
+        expect(problems).toContainEqual(
+          expect.stringMatching(new RegExp(`job ${id}.*must run only if`)),
+        );
+      }
+      // Whitespace alone is not a change.
+      expect(
+        added(
+          withChanged('deploy.yml', (w) => {
+            const j = job(w, id);
+            j.if = `  ${String(j.if).replace(' && ', '   &&\n ')} `;
+          }),
+        ).filter((p) => !p.includes('version comment')),
+      ).toEqual([]);
+    },
+  );
+
+  it('section 16 REQ-DB-005 AC7 the migrate invoke must be synchronous: --invocation-type Event fails', () => {
+    for (const type of ['Event', 'DryRun']) {
+      expect(
+        added(
+          withText('deploy.yml', /--invocation-type RequestResponse/, `--invocation-type ${type}`),
+        ),
+      ).toContainEqual(expect.stringMatching(/job test.*RequestResponse/));
+    }
+    expect(added(withText('deploy.yml', /--invocation-type RequestResponse /, ''))).toContainEqual(
+      expect.stringMatching(/job test.*RequestResponse/),
+    );
+  });
+
+  it.each(['staging', 'prod'])(
+    'section 16 the %s job refuses a tag whose commit is not on main, before it holds credentials',
+    (id) => {
+      const isGuard = (s: Step) => (s.run ?? '').includes('merge-base --is-ancestor');
+      expect(
+        added(
+          withChanged('deploy.yml', (w) =>
+            job(w, id).steps?.splice(stepIndex(job(w, id), isGuard), 1),
+          ),
+        ),
+      ).toContainEqual(expect.stringMatching(new RegExp(`job ${id}.*on main`)));
+      // After the credentials step: too late.
+      expect(
+        added(
+          withChanged('deploy.yml', (w) => {
+            const steps = job(w, id).steps ?? [];
+            const [guard] = steps.splice(stepIndex(job(w, id), isGuard), 1);
+            const creds = stepIndex(job(w, id), (s) => (s.uses ?? '').startsWith('aws-actions/'));
+            if (guard) steps.splice(creds + 1, 0, guard);
+          }),
+        ),
+      ).toContainEqual(expect.stringMatching(new RegExp(`job ${id}.*on main`)));
+      // A shallow checkout cannot see main's history.
+      expect(
+        added(
+          withChanged('deploy.yml', (w) => {
+            const checkout = (job(w, id).steps ?? [])[0];
+            if (checkout?.with) delete checkout.with['fetch-depth'];
+          }),
+        ),
+      ).toContainEqual(expect.stringMatching(new RegExp(`job ${id}.*fetch-depth`)));
+    },
+  );
 });

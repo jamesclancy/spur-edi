@@ -7,13 +7,16 @@ import { z } from 'zod';
  * Every workflow: third-party actions pinned to a full commit SHA with a version comment (which
  * Dependabot updates with the SHA, CR-045); no `pull_request_target`; `id-token: write` and the
  * AWS credentials action only in the deploy jobs of `deploy.yml`; a pull request workflow names
- * no secret but `GITHUB_TOKEN` and no AWS key.
+ * no secret but `GITHUB_TOKEN` and no AWS key; no `run:` script holds a `github`, `inputs` or
+ * `env` expression (script injection), so such values go through `env:`.
  *
- * `deploy.yml`: push to main and `v*` tags only; workflow permissions `contents: read`; a job
+ * `deploy.yml`: push to main and `v*` tags only; each deploy job's `if` exactly the enable flag and
+ * its ref, a concurrency group per environment that never cancels, staging and prod refusing a
+ * tag whose commit is not on main; workflow permissions `contents: read`; a job
  * that says why nothing deployed while `SPUR_DEPLOY_ENABLED` is not `true`; jobs `test`
  * (main), `staging` and `prod` (tags, prod after staging) in their GitHub environments, each
  * checking the flag, assuming its role through OIDC only, building a CycloneDX SBOM before it
- * holds credentials, and running `migrate`, failing on its error, after the data stacks deploy
+ * holds credentials, and running `migrate` synchronously, failing on its error, after the data stacks deploy
  * and before the new code is switched in. No secrets and no `set -x`.
  */
 
@@ -47,6 +50,7 @@ type Step = z.infer<typeof stepSchema>;
 
 const jobSchema = z.looseObject({
   if: z.unknown().optional(),
+  concurrency: z.unknown().optional(),
   needs: z.union([z.string(), z.array(z.string())]).optional(),
   environment: z.union([z.string(), z.looseObject({ name: z.string() })]).optional(),
   permissions: z.unknown().optional(),
@@ -123,6 +127,16 @@ function checkAnyWorkflow(file: WorkflowFile, workflow: Workflow): string[] {
       problems.push(`${file.name}: job ${id} assumes an AWS role; only deploy jobs may`);
     }
   }
+  for (const [id, job] of Object.entries(workflow.jobs)) {
+    for (const step of job.steps ?? []) {
+      const found = (step.run ?? '').match(/\$\{\{\s*(github|inputs|env)\b[^}]*\}\}/);
+      if (found !== null) {
+        problems.push(
+          `${file.name}: job ${id} puts ${found[0]} in a run script; pass it through env: instead`,
+        );
+      }
+    }
+  }
   if (triggers.includes('pull_request') || triggers.includes('merge_group')) {
     const secrets = [...file.text.matchAll(/secrets\.([A-Za-z_][A-Za-z0-9_]*)/g)]
       .map((m) => m[1])
@@ -155,11 +169,25 @@ function checkDeployJob(id: keyof typeof DEPLOY_JOBS, job: Job | undefined): str
   if (job === undefined) return [`${where} is missing`];
   const problems: string[] = [];
   const rule = DEPLOY_JOBS[id];
-  const condition = typeof job.if === 'string' ? job.if : '';
-  if (!condition.includes(ENABLED)) {
-    problems.push(`${where} must run only if ${ENABLED} (SPUR_DEPLOY_ENABLED, Q-690)`);
+  // Exactly the flag and the ref, whitespace aside: no `||`, no extra term (Q-690).
+  const expected = `${ENABLED} && ${rule.ref}`;
+  const condition = typeof job.if === 'string' ? job.if.replace(/\s+/g, ' ').trim() : '';
+  if (condition !== expected) {
+    problems.push(`${where} must run only if ${expected} (SPUR_DEPLOY_ENABLED, Q-690)`);
   }
-  if (!condition.includes(rule.ref)) problems.push(`${where} must run only if ${rule.ref}`);
+  // One deploy per environment at a time, and a running one is never cancelled half-way.
+  const concurrency = job.concurrency as Record<string, unknown> | undefined;
+  if (
+    typeof concurrency !== 'object' ||
+    concurrency === null ||
+    typeof concurrency.group !== 'string' ||
+    !concurrency.group.includes(id) ||
+    concurrency['cancel-in-progress'] !== false
+  ) {
+    problems.push(
+      `${where} needs a concurrency group of its own environment with cancel-in-progress: false`,
+    );
+  }
   if (environmentOf(job) !== id) {
     problems.push(`${where} must run in the GitHub environment ${id} (environment ${id})`);
   }
@@ -198,6 +226,24 @@ function checkDeployJob(id: keyof typeof DEPLOY_JOBS, job: Job | undefined): str
     problems.push(`${where} must build a CycloneDX SBOM before it assumes the AWS role`);
   }
 
+  if (rule.ref.includes('refs/tags/')) {
+    // A tag run uses the tagged commit's workflow: refuse commits that never reached main.
+    const guard = index(
+      (s) =>
+        /\bgit merge-base --is-ancestor\b/.test(s.run ?? '') &&
+        /origin\/main\b/.test(s.run ?? '') &&
+        /\bexit 1\b/.test(s.run ?? '') &&
+        s.if === undefined &&
+        s['continue-on-error'] === undefined,
+    );
+    if (guard === -1 || credentials === -1 || guard > credentials) {
+      problems.push(`${where} must refuse a tag whose commit is not on main, before credentials`);
+    }
+    const checkout = steps.find((s) => usesAction(s, 'actions/checkout'));
+    if (checkout?.with?.['fetch-depth'] !== 0) {
+      problems.push(`${where}: checkout needs fetch-depth: 0 to see main's history`);
+    }
+  }
   const deployMigrate = index(isMigrateDeploy);
   const invoke = index(isMigrateInvoke);
   const switchIn = index(isSwitch);
@@ -219,6 +265,11 @@ function checkDeployJob(id: keyof typeof DEPLOY_JOBS, job: Job | undefined): str
     !/\bexit 1\b/.test(run.run ?? '')
   ) {
     problems.push(`${where}: a failed migrate must fail the job (check FunctionError, exit 1)`);
+  }
+  // Synchronous only: with `Event` the CLI returns before migrate ran, and FunctionError is empty.
+  const types = [...(run?.run ?? '').matchAll(/--invocation-type[=\s]+(\S+)/g)].map((m) => m[1]);
+  if (types.length !== 1 || types[0] !== 'RequestResponse') {
+    problems.push(`${where}: the migrate invoke must be --invocation-type RequestResponse`);
   }
   for (const [name, step] of [
     ['migrate deploy', steps[deployMigrate]],
@@ -264,6 +315,12 @@ function checkDeployWorkflow(file: WorkflowFile, workflow: Workflow): string[] {
   }
   for (const id of Object.keys(DEPLOY_JOBS) as (keyof typeof DEPLOY_JOBS)[]) {
     problems.push(...checkDeployJob(id, workflow.jobs[id]));
+  }
+  const groups = Object.keys(DEPLOY_JOBS).map(
+    (id) => (workflow.jobs[id]?.concurrency as { group?: unknown } | undefined)?.group,
+  );
+  if (new Set(groups).size !== groups.length) {
+    problems.push(`${DEPLOY_WORKFLOW}: each environment needs its own concurrency group`);
   }
   return problems;
 }

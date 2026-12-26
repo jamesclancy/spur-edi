@@ -12,23 +12,34 @@ release goes wrong (section 16 "Operations", WP-606).
 
 Each deploy job runs in this order. `tools/repo-checks` fails CI if the order changes.
 
-1. Install and synthesize the cloud assembly for the environment, once (`cdk.out`).
-2. Build the CycloneDX SBOM of the repository and keep it as a build artifact
+1. For `staging` and `prod`: refuse the tag unless its commit is on `main`
+   (`git merge-base --is-ancestor`). A tag run uses the workflow of the tagged commit, so this
+   stops a tag on an unreviewed commit before the job holds any credentials.
+2. Install and synthesize the cloud assembly for the environment, once (`cdk.out`).
+3. Build the CycloneDX SBOM of the repository and keep it as a build artifact
    (`sbom-<env>.cdx.json`, REQ-SEC-010). This runs before the job holds any AWS credentials.
-3. Assume the environment's deploy role through GitHub OIDC. There are no long-lived keys and
+4. Assume the environment's deploy role through GitHub OIDC. There are no long-lived keys and
    no secrets.
-4. Deploy `spur-<env>-migrate`. CDK also deploys the stacks it imports from (keys, network,
-   data, search). No application code changes in this step.
-5. Invoke `spur-<env>-migrate` with `{"command":"migrate"}`. It:
+5. Deploy `spur-<env>-migrate`. CDK also deploys the stacks it imports from (keys, network,
+   data, search) first, so any change to those stacks rolls out before `migrate` runs and before
+   the new code goes live. Those stacks follow expand-then-contract too: the running code must
+   keep working with them (Q-781). No application code changes in this step.
+6. Invoke `spur-<env>-migrate` synchronously (`--invocation-type RequestResponse`) with
+   `{"command":"migrate"}`. It:
    - reads the owner and app database secrets;
    - creates `spur_app` if it is missing and sets its password from `spur/<env>/db/app`;
+   - fails if `spur_app` could step around row-level security: SUPERUSER, BYPASSRLS or CREATEROLE,
+     or membership, direct or not, of `spur_owner`, `rds_superuser` or a role with those attributes;
    - applies the pending migrations under an advisory lock;
    - installs the OpenSearch index template and ISM policy.
 
    The job stops here if the invocation returns `FunctionError`. The step prints only the applied
    migration ids and the search names.
-6. `cdk deploy --all` from the same assembly. This is the step that puts the new workers, api and inbound
-   code live (Q-781).
+7. `cdk deploy --all` from the same assembly. This is the step that puts the new workers, api and
+   inbound code live (Q-781).
+
+Each environment has its own concurrency group, and a running deploy is never cancelled by a
+newer one; the newer run waits.
 
 ## Turning it on (Q-690)
 
@@ -50,7 +61,13 @@ Nothing deploys until the spec owner does all of this:
    - limit `staging` and `prod` to `v*` tags and `test` to `main`;
    - set these environment variables in each: `SPUR_AWS_DEPLOY_ROLE_ARN`, `SPUR_AWS_ACCOUNT_ID`,
      `SPUR_AWS_REGION`, and `SPUR_AWS_AZS` when the region is not the config's.
-5. Set the repository variable `SPUR_DEPLOY_ENABLED` to `true`.
+5. Keep the tag ruleset "Protect release tags" (Settings → Rules → Rulesets, created by the spec
+   owner on 2026-12-26). It targets `refs/tags/v*` and lets only repository admins create,
+   update or delete those tags. Without it, anyone with write access could push a `v*` tag and get
+   `staging` credentials: the environment's tag filter and the role's `sub` condition both allow
+   any `v*` tag. The workflow's own check that the tag's commit is on `main` is the second layer.
+   Required reviewers on `staging` as well are optional.
+6. Set the repository variable `SPUR_DEPLOY_ENABLED` to `true`.
 
 While `SPUR_DEPLOY_ENABLED` is not `true`, only the `deploys disabled` job runs. It prints a notice
 and holds no credentials.
