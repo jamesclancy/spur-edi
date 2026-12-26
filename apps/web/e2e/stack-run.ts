@@ -8,12 +8,14 @@
 // By default it starts its own isolated copy: a unique Compose project on random free host ports,
 // the API and console on random ports, and demo folders and blobs in a temporary directory, so
 // it never collides with a developer stack or another builder. It stops everything afterwards.
+// E2E_STACK_PROJECT_PREFIX changes the Compose project's prefix (default spur-e2e).
 // E2E_STACK_URL=http://localhost:3000 runs the journeys against a `pnpm dev` that is already up
 // instead (E2E_STACK_DEMO_DIR then names its demo folder, default .data/demo).
-// E2E_STACK_KEEP=1 leaves the started stack running and prints its URLs.
+// E2E_STACK_KEEP=1 leaves the started stack running and prints its URLs; E2E_STACK_LOG=<file>
+// appends the stack's output to that file as well.
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,12 +35,19 @@ const isFree = (port: number): Promise<boolean> =>
     server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
   });
 
+/**
+ * Host ports a developer's own `pnpm dev` or console preview may hold even while they are free at
+ * the moment of the check: never handed out, so a restart of that stack never meets ours.
+ */
+const RESERVED: readonly (readonly [number, number])[] = [[42_400, 42_999]];
+const reserved = (port: number) => RESERVED.some(([lo, hi]) => port >= lo && port <= hi);
+
 /** `size` consecutive free ports not yet handed out. */
 async function freeRange(size: number, taken: Set<number>): Promise<number> {
   for (;;) {
     const base = 20_000 + Math.floor(Math.random() * 40_000);
     const ports = Array.from({ length: size }, (_, i) => base + i);
-    if (ports.some((p) => taken.has(p))) continue;
+    if (ports.some((p) => taken.has(p) || reserved(p))) continue;
     if ((await Promise.all(ports.map(isFree))).every(Boolean)) {
       for (const p of ports) taken.add(p);
       return base;
@@ -84,7 +93,7 @@ if (process.env.E2E_STACK_URL) {
 const dir = mkdtempSync(join(tmpdir(), 'spur-e2e-stack-'));
 const taken = new Set<number>();
 const env: Record<string, string> = {
-  COMPOSE_PROJECT_NAME: `spur-e2e-${randomBytes(4).toString('hex')}`,
+  COMPOSE_PROJECT_NAME: `${process.env.E2E_STACK_PROJECT_PREFIX ?? 'spur-e2e'}-${randomBytes(4).toString('hex')}`,
   SPUR_AS2_STUB_DIR: join(dir, 'as2-stub'),
   SPUR_DEMO_DIR: join(dir, 'demo'),
   SPUR_BLOB_DIR: join(dir, 'blobs'),
@@ -118,8 +127,11 @@ const devEnv: NodeJS.ProcessEnv = {
   ...devEnvironment('full', repo, { ...base, ...env }),
 };
 const log: string[] = [];
+// E2E_STACK_LOG=<file> also appends every line of the stack's output to that file.
+const logFile = process.env.E2E_STACK_LOG;
 const keep = (name: string) => (chunk: Buffer) => {
   log.push(`[${name}] ${chunk.toString('utf8')}`);
+  if (logFile) appendFileSync(logFile, `[${name}] ${chunk.toString('utf8')}`);
   if (log.length > 400) log.shift();
 };
 
