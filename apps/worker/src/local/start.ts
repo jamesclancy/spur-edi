@@ -10,6 +10,7 @@ import {
   errorFields,
   fileLimitsFrom,
   type LogSink,
+  largeAttemptLimitFrom,
   type MetricsSink,
   type RunFunctions,
   scheduleIdOf,
@@ -225,13 +226,22 @@ export async function startLocalWorker(
       };
     }
 
-    const gated = gateHandlers(createWorker(adapters, { channels, log, metrics, limits }), {
-      ingest: env.SPUR_WORKER_INGEST_CONCURRENCY,
-      process: env.SPUR_WORKER_PROCESS_CONCURRENCY,
-      flush: env.SPUR_WORKER_FLUSH_CONCURRENCY,
-      deliver: env.SPUR_WORKER_DELIVER_CONCURRENCY,
-      large: env.SPUR_WORKER_LARGE_CONCURRENCY,
-    });
+    const gated = gateHandlers(
+      createWorker(adapters, {
+        channels,
+        log,
+        metrics,
+        limits,
+        largeAttemptLimit: largeAttemptLimitFrom(source),
+      }),
+      {
+        ingest: env.SPUR_WORKER_INGEST_CONCURRENCY,
+        process: env.SPUR_WORKER_PROCESS_CONCURRENCY,
+        flush: env.SPUR_WORKER_FLUSH_CONCURRENCY,
+        deliver: env.SPUR_WORKER_DELIVER_CONCURRENCY,
+        large: env.SPUR_WORKER_LARGE_CONCURRENCY,
+      },
+    );
     const runs = createRunFunctions({ adapters, channels, log, metrics, ...limits });
     const sources = await startEventSources({
       runs,

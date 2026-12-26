@@ -46,6 +46,11 @@ export interface EngineDeps {
   largeFileMaxBytes?: number;
   /** The lease of a `large` job in seconds (CR-044). Default `LARGE_LEASE_SECONDS`, 4 hours. */
   largeLeaseSeconds?: number;
+  /**
+   * Attempts of a `large` job before its file fails (CR-048); `largeAttemptLimitFrom(env)` reads
+   * it. Default `DEFAULT_LARGE_ATTEMPT_LIMIT`, 3.
+   */
+  largeAttemptLimit?: number;
 }
 
 /** What a stage body gets. The artifact is leased: its status is `processing`. */

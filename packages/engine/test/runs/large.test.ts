@@ -1,13 +1,18 @@
 // CR-044: files above the Lambda cap go through the `large` queue, on the memory adapters.
+import { SpurError } from '@spur/domain';
 import type { CompiledChannel } from '@spur/ports';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createEngineHandlers,
   createRunFunctions,
+  DEFAULT_LARGE_ATTEMPT_LIMIT,
   DEFAULT_LARGE_FILE_MAX_BYTES,
+  type EngineDeps,
   fileLimitsFrom,
   LEASE_SECONDS,
+  largeAttemptLimitFrom,
   largeFileMaxBytesFrom,
+  type StageDefinition,
   sweepExpiredLeases,
 } from '../../src/index.ts';
 import { createWorld, jobFor, newFile, received, stage, TENANT } from '../framework/support.ts';
@@ -280,5 +285,101 @@ describe('a large job longer than the base lease (#346 review)', () => {
     world.adapters.clock.advanceSeconds(3600);
     expect(await world.adapters.queue.pump(handlers)).toBe(0);
     expect(runs).toBe(1);
+  });
+});
+
+describe('the large attempt cap (Q-800 revised, CR-048)', () => {
+  const unreachable = () => new SpurError('CHANNEL_UNREACHABLE', 'partner down');
+
+  async function capWorld(
+    run: (n: number, lastAttempt: boolean) => Promise<object>,
+    over: Partial<EngineDeps> = {},
+  ) {
+    const world = await createWorld();
+    const id = await newFile(world);
+    let n = 0;
+    const handlers = createEngineHandlers({ ...world.deps, ...over }, [
+      stage(async ({ lastAttempt }) => {
+        n += 1;
+        return (await run(n, lastAttempt)) as Awaited<ReturnType<StageDefinition['run']>>;
+      }),
+    ]);
+    // Each Fargate task gets a fresh message: receive count 1 every time (Q-800).
+    const attempt = () => handlers.large([received(jobFor(id), 1)]);
+    return { world, id, attempt, calls: () => n };
+  }
+
+  it('Q-800 CR-048 a persistently failing large job stops after 3 attempts with its own error', async () => {
+    const seen: boolean[] = [];
+    const { world, id, attempt, calls } = await capWorld(async (_n, last) => {
+      seen.push(last);
+      throw unreachable();
+    });
+    expect(DEFAULT_LARGE_ATTEMPT_LIMIT).toBe(3);
+    expect(await attempt()).toEqual(['m1']);
+    expect(await attempt()).toEqual(['m1']);
+    expect(await attempt()).toEqual([]);
+    expect(seen).toEqual([false, false, true]);
+    expect(await artifact(world, id)).toMatchObject({
+      status: 'error',
+      attempt: 3,
+      error: { code: 'CHANNEL_UNREACHABLE' },
+    });
+    expect(await attempt()).toEqual([]);
+    expect(calls()).toBe(3);
+  });
+
+  it('Q-800 CR-048 the cap is configurable', async () => {
+    const { world, id, attempt, calls } = await capWorld(
+      async () => {
+        throw unreachable();
+      },
+      { largeAttemptLimit: 1 },
+    );
+    expect(await attempt()).toEqual([]);
+    expect(await artifact(world, id)).toMatchObject({ status: 'error' });
+    expect(calls()).toBe(1);
+    expect(largeAttemptLimitFrom({})).toBe(3);
+    expect(largeAttemptLimitFrom({ SPUR_LARGE_ATTEMPT_LIMIT: '5' })).toBe(5);
+    for (const bad of ['0', '-1', 'x', '1.5']) {
+      expect(() => largeAttemptLimitFrom({ SPUR_LARGE_ATTEMPT_LIMIT: bad })).toThrow(
+        /SPUR_LARGE_ATTEMPT_LIMIT/,
+      );
+    }
+  });
+
+  it('Q-800 CR-048 a large job that succeeds on attempt 2 finishes normally', async () => {
+    const { world, id, attempt, calls } = await capWorld(async (n) => {
+      if (n === 1) throw unreachable();
+      return {};
+    });
+    expect(await attempt()).toEqual(['m1']);
+    expect(await attempt()).toEqual([]);
+    expect(await artifact(world, id)).toMatchObject({ status: 'ok', attempt: 2 });
+    expect(calls()).toBe(2);
+  });
+
+  it('Q-800 CR-048 attempts that died without settling count, and the next one fails the file', async () => {
+    const { world, id, attempt, calls } = await capWorld(async () => ({}));
+    const { tracking, clock } = world.adapters;
+    for (let i = 0; i < 3; i++) {
+      // A task that took the lease and died: out of memory, the task timeout.
+      await tracking.takeLease(TENANT, id, { stage: 'received', countAttempt: true }, 1);
+      clock.advanceSeconds(2);
+    }
+    expect(await attempt()).toEqual([]);
+    expect(await artifact(world, id)).toMatchObject({
+      status: 'error',
+      error: { code: 'INTERNAL', details: { attempts: 3 } },
+    });
+    expect(calls()).toBe(0);
+  });
+
+  it('Q-800 CR-048 jobs on other queues count no attempts', async () => {
+    const world = await createWorld();
+    const id = await newFile(world);
+    const handlers = createEngineHandlers(world.deps, [stage(async () => ({}))]);
+    expect(await handlers.process([received(jobFor(id), 1)])).toEqual([]);
+    expect(await artifact(world, id)).toMatchObject({ status: 'ok', attempt: 0 });
   });
 });

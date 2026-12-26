@@ -48,6 +48,15 @@ describe('SPUR_RUNTIME', () => {
       );
     },
   );
+
+  it('CR-048 SPUR_LARGE_ATTEMPT_LIMIT must be a positive whole number', () => {
+    const env = { SPUR_RUNTIME: 'memory', SPUR_LARGE_ATTEMPT_LIMIT: '0' };
+    expect(() => buildWorker(env, { channels: channelRegistry() })).toThrow(
+      expect.objectContaining({ code: 'CONFIG_INVALID' }),
+    );
+    const ok = { ...env, SPUR_LARGE_ATTEMPT_LIMIT: '2' };
+    expect(Object.keys(buildWorker(ok, { channels: channelRegistry() }))).toContain('large');
+  });
 });
 
 describe('a queue without a stage', () => {

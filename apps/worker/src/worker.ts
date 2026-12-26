@@ -9,6 +9,7 @@ import {
   type FileLimits,
   fileLimitsFrom,
   type LogSink,
+  largeAttemptLimitFrom,
   type MetricsSink,
   type StageDefinition,
 } from '@spur/engine';
@@ -30,6 +31,8 @@ export interface WorkerOptions {
   stages?: readonly StageDefinition[];
   /** The size caps; `fileLimitsFrom(env)` reads them. Default: 50 MB and no large-file path. */
   limits?: FileLimits;
+  /** Attempts of a `large` job (CR-048); `largeAttemptLimitFrom(env)` reads it. Default 3. */
+  largeAttemptLimit?: number;
 }
 
 /**
@@ -39,7 +42,15 @@ export interface WorkerOptions {
  */
 export function createWorker(adapters: EngineAdapters, options: WorkerOptions): Worker {
   const { channels, log = stdoutLog, metrics = stdoutMetrics, stages, limits } = options;
-  const deps: EngineDeps = { adapters, channels, log, metrics, ...limits };
+  const { largeAttemptLimit } = options;
+  const deps: EngineDeps = {
+    adapters,
+    channels,
+    log,
+    metrics,
+    ...limits,
+    ...(largeAttemptLimit === undefined ? {} : { largeAttemptLimit }),
+  };
   // The stage list has nothing on `ingest`, so the engine warns that the queue has no handler;
   // the tick handler below serves it, so that one line would only mislead.
   const quiet: LogSink = {
@@ -73,6 +84,7 @@ export function buildWorker(
 ): Worker {
   return createWorker(adaptersFor(env, options.log ?? stdoutLog), {
     limits: fileLimitsFrom(env),
+    largeAttemptLimit: largeAttemptLimitFrom(env),
     ...options,
   });
 }

@@ -33,6 +33,7 @@ import {
   type FileLimits,
   fileLimitsFrom,
   type LogSink,
+  largeAttemptLimitFrom,
   type MetricsSink,
   withAs2ObjectNames,
 } from '@spur/engine';
@@ -186,7 +187,13 @@ export function buildLambdaContainer(
   });
   const runs = createRunFunctions({ adapters, channels, log, metrics, ...limits });
   return {
-    worker: createWorker(adapters, { channels, log, metrics, limits }),
+    worker: createWorker(adapters, {
+      channels,
+      log,
+      metrics,
+      limits,
+      largeAttemptLimit: largeAttemptLimitFrom(env),
+    }),
     channels,
     adapters,
     receiveEvent: createReceiveEventHandler({

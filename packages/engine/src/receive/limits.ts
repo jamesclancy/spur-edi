@@ -33,6 +33,18 @@ export function largeFileMaxBytesFrom(env: Env): number {
 }
 
 /**
+ * Default number of `large` attempts of one job before its file fails (CR-048, Q-800 revised). It
+ * keeps the spirit of the queues' `maxReceiveCount` and of `ATTEMPT_LIMIT` while bounding a file that
+ * always fails to 3 Fargate tasks.
+ */
+export const DEFAULT_LARGE_ATTEMPT_LIMIT = 3;
+
+/** `SPUR_LARGE_ATTEMPT_LIMIT` from the worker's environment; CONFIG_INVALID on a bad value. */
+export function largeAttemptLimitFrom(env: Env): number {
+  return bytesFrom(env, 'SPUR_LARGE_ATTEMPT_LIMIT', DEFAULT_LARGE_ATTEMPT_LIMIT);
+}
+
+/**
  * Both caps of a worker (CR-044): files up to `maxFileBytes` run on Lambda, files above it and up
  * to `largeFileMaxBytes` on the `large` queue. Equal caps turn the large-file path off.
  */
