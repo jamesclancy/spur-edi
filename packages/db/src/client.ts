@@ -74,6 +74,14 @@ export function createDbClient(input: unknown): DbClient {
   return { db, pool, close: () => pool.end() };
 }
 
+/**
+ * A Drizzle client on one session (WP-606b): every statement, transactions included, runs on
+ * that connection. The caller owns the session and releases it.
+ */
+export function databaseOn(session: pg.PoolClient | pg.Client): Database {
+  return drizzle(session, { schema });
+}
+
 /** Adapter set of the process (REQ-ARC-002). */
 export type DbRuntime = 'aws' | 'local' | 'memory';
 

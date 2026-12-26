@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OpenSearchTransport } from '@spur/adapters-aws';
+import type { CreateTenantInput, CreateTenantResult } from '@spur/db';
 import { type Migration, sha256 } from '@spur/db';
 import { INDEX_TEMPLATE_NAME, ISM_POLICY_ID } from '@spur/search';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -88,6 +89,7 @@ function fakeDatabase(roleFlags: RoleFlags = CLEAN) {
         applied.set(String(params[0]), String(params[1]));
       }
       if (text.includes('FROM pg_roles')) return { rows: [roleFlags] };
+      if (text.includes("to_regclass('spur_meta.migration')")) return { rows: [{ present: true }] };
       return { rows: [] };
     },
   };
@@ -324,6 +326,143 @@ describe('migrate Lambda (WP-606 deliverable 1)', () => {
     ]) {
       expect(query).toContain(term);
     }
+  });
+});
+
+const TENANT_ID = '5b0c8c55-2a3e-5f43-9d55-0b6a1c2f3e4d';
+const API_KEY = `spur_${'cd'.repeat(16)}${'Z'.repeat(43)}`;
+
+/** The migrate handler with a recording bootstrap in place of the database function. */
+function tenantSetup(answer: Partial<CreateTenantResult> = {}) {
+  const t = setup();
+  const calls: { input: CreateTenantInput; session: MigrateConnection }[] = [];
+  const options: MigrateHandlerOptions = {
+    ...t.options,
+    createTenant: async (session, input) => {
+      calls.push({ input, session });
+      return {
+        tenantId: TENANT_ID,
+        slug: input.slug,
+        created: true,
+        adminAssigned: true,
+        ...answer,
+      };
+    },
+  };
+  return { ...t, calls, handler: createMigrateHandler(t.env, options) };
+}
+
+const CREATE = {
+  command: 'create-tenant',
+  slug: 'holdout-d-01',
+  name: 'Holdout D 01',
+  adminEmail: 'Runner.Person@Example.com',
+} as const;
+
+describe('migrate Lambda create-tenant command (WP-606b deliverable 2, Q-698)', () => {
+  it('Q-698 AC1 runs the bootstrap on the owner session over verify-full, and returns its result', async () => {
+    const t = tenantSetup();
+    // The schema must be current: migrate runs first, as the deploy workflow does.
+    await t.handler({ command: 'migrate' });
+    const statementsBefore = t.database.statements.length;
+
+    const result = await t.handler({ ...CREATE, apiKeyName: 'holdout' });
+    expect(result).toEqual({
+      command: 'create-tenant',
+      tenantId: TENANT_ID,
+      slug: 'holdout-d-01',
+      created: true,
+      adminAssigned: true,
+    });
+    expect(t.calls.map((c) => c.input)).toEqual([
+      {
+        slug: 'holdout-d-01',
+        name: 'Holdout D 01',
+        adminEmail: 'Runner.Person@Example.com',
+        apiKeyName: 'holdout',
+      },
+    ]);
+    const config = t.database.connections.at(-1);
+    expect(config?.ssl).toBe(true);
+    const url = new URL(config?.connectionString ?? '');
+    expect(url.username).toBe('spur_owner');
+    expect(url.searchParams.get('sslmode')).toBe('verify-full');
+    // It neither sets spur_app's password nor migrates, and the session is closed.
+    const mine = t.database.statements.slice(statementsBefore);
+    expect(mine.some((s) => s.startsWith('ALTER ROLE'))).toBe(false);
+    expect(mine.some((s) => s.includes('pg_advisory_lock'))).toBe(false);
+    expect(t.database.closed()).toBe(2);
+  });
+
+  it('REQ-SEC-001 AC1 create-tenant also refuses to run when spur_app could bypass row-level security', async () => {
+    const t = setup({ roleFlags: { ...CLEAN, risky: ['rds_superuser'] } });
+    let called = false;
+    const handler = createMigrateHandler(t.env, {
+      ...t.options,
+      createTenant: async () => {
+        called = true;
+        throw new Error('not reached');
+      },
+    });
+    await expect(handler(CREATE)).rejects.toMatchObject({ code: 'INTERNAL' });
+    expect(called).toBe(false);
+    expect(t.database.closed()).toBe(1);
+  });
+
+  it('REQ-DB-007 Q-698 create-tenant refuses with CONFLICT while migrations are pending', async () => {
+    const t = tenantSetup();
+    await expect(t.handler(CREATE)).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(t.calls).toEqual([]);
+    expect(t.database.applied.size).toBe(0);
+  });
+
+  it('REQ-SEC-005 the API key is returned once and never logged; the email is logged masked only', async () => {
+    const t = tenantSetup({ apiKey: API_KEY });
+    await t.handler({ command: 'migrate' });
+    const result = await t.handler({ ...CREATE, apiKeyName: 'holdout' });
+    expect(result).toMatchObject({ command: 'create-tenant', apiKey: API_KEY });
+    const logs = t.lines.join('\n');
+    expect(logs).not.toContain(API_KEY);
+    expect(logs.toLowerCase()).not.toContain('runner.person');
+    expect(logs).toContain('R***@Example.com');
+    expect(logs).toContain(TENANT_ID);
+  });
+
+  it.each<[string, Record<string, unknown>, string]>([
+    ['a bad slug', { ...CREATE, slug: 'Bad Slug' }, 'slug'],
+    ['a missing slug', { ...CREATE, slug: undefined }, 'slug'],
+    ['an empty name', { ...CREATE, name: '   ' }, 'name'],
+    ['a name too long', { ...CREATE, name: 'n'.repeat(201) }, 'name'],
+    ['a bad email', { ...CREATE, adminEmail: 'runner.person@' }, 'adminEmail'],
+    ['an empty key name', { ...CREATE, apiKeyName: '' }, 'apiKeyName'],
+    ['an unknown field', { ...CREATE, role: 'admin' }, 'role'],
+  ])(
+    'REQ-CON-003 AC4 %s is refused with CONFIG_INVALID naming the field, before any secret is read',
+    async (_, event, field) => {
+      const t = tenantSetup();
+      let caught: unknown;
+      try {
+        await t.handler(event);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toMatchObject({ code: 'CONFIG_INVALID', details: { fields: [field] } });
+      expect((caught as Error).message).toContain(field);
+      // Field names only: the email is never echoed.
+      expect(JSON.stringify(caught)).not.toContain('runner.person');
+      expect((caught as Error).message).not.toContain('runner.person');
+      expect(t.secrets.reads).toEqual([]);
+      expect(t.calls).toEqual([]);
+    },
+  );
+
+  it('REQ-CON-003 AC4 migrate keeps refusing extra fields', async () => {
+    const t = tenantSetup();
+    await expect(t.handler({ command: 'migrate', slug: 'x' })).rejects.toMatchObject({
+      code: 'CONFIG_INVALID',
+      details: { fields: ['slug'] },
+    });
+    expect(t.secrets.reads).toEqual([]);
   });
 });
 
