@@ -403,10 +403,16 @@ batch (see "Merge batches").
     (`MAPPING_ERROR`, `MAPPING_FAILED` with the tenant code, `MAPPING_TIMEOUT`, `MAPPING_MEMORY`,
     `FIELD_MISSING`) and `details { hookKind: 'envelopeOverride', mappingId, versionId, line, column }`.
     No control number is used up.
-  - Only for merge policy `none` (Q-388). A document whose leg merges and whose profile names a hook
-    ends `error` `CONFIG_INVALID` "envelope override hooks need merge policy none", with `legId` and
-    `profileId`; it never joins a batch. Generated 997, 999 and CONTRL documents run the hook like any
-    other; a TA1 never does.
+  - Merged files (Q-748): a document whose leg merges joins its batch without running the hook. The
+    flush job reads the profile at flush time and, if it names a hook, runs it once per batch on the
+    first member in member order, before any number is taken; its values apply to the whole
+    interchange. A hook error fails the merged file with the hook's code (the batch stays
+    `flushing`). Each process job and each flush job that runs hooks opens one hook session and
+    always closes it. Generated 997, 999 and CONTRL documents run the hook like any other; a TA1
+    never does.
+  - The UNG addresses apply only when the EDIFACT profile has `groups`. Without it they are left out,
+    with a warning log line `envelope.override_ignored` naming the `field`, so an override never
+    switches UNG/UNE wrapping on (WP-714).
 
 ## Merge batches
 
