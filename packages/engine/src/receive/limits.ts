@@ -6,22 +6,54 @@ import { z } from 'zod';
 /** Default file size cap, 50 MB (NFR-06, section 4). SPEC-Q-254 */
 export const DEFAULT_MAX_FILE_BYTES = 50 * 1024 * 1024;
 
-const envSchema = z.object({
-  SPUR_MAX_FILE_BYTES: z
-    .string()
-    .regex(/^\d+$/)
-    .transform(Number)
-    .pipe(z.int().positive())
-    .default(DEFAULT_MAX_FILE_BYTES),
-});
+/** Default large-file cap, 2 GiB (CR-044 open point 2). */
+export const DEFAULT_LARGE_FILE_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+
+const bytes = (fallback: number) =>
+  z.string().regex(/^\d+$/).transform(Number).pipe(z.int().positive()).default(fallback);
+
+type Env = Record<string, string | undefined>;
+
+function bytesFrom(env: Env, name: string, fallback: number): number {
+  const parsed = bytes(fallback).safeParse(env[name]);
+  if (!parsed.success) {
+    throw new SpurError('CONFIG_INVALID', `${name} must be a positive whole number`);
+  }
+  return parsed.data;
+}
 
 /** The size cap from the worker's environment. Fails with CONFIG_INVALID on a bad value. */
-export function maxFileBytesFrom(env: Record<string, string | undefined>): number {
-  const parsed = envSchema.safeParse(env);
-  if (!parsed.success) {
-    throw new SpurError('CONFIG_INVALID', 'SPUR_MAX_FILE_BYTES must be a positive whole number');
+export function maxFileBytesFrom(env: Env): number {
+  return bytesFrom(env, 'SPUR_MAX_FILE_BYTES', DEFAULT_MAX_FILE_BYTES);
+}
+
+/** The large-file cap (CR-044) from the worker's environment, read like `maxFileBytesFrom`. */
+export function largeFileMaxBytesFrom(env: Env): number {
+  return bytesFrom(env, 'SPUR_LARGE_FILE_MAX_BYTES', DEFAULT_LARGE_FILE_MAX_BYTES);
+}
+
+/**
+ * Both caps of a worker (CR-044): files up to `maxFileBytes` run on Lambda, files above it and up
+ * to `largeFileMaxBytes` on the `large` queue. Equal caps turn the large-file path off.
+ */
+export interface FileLimits {
+  maxFileBytes: number;
+  largeFileMaxBytes: number;
+}
+
+/** Both caps from the environment; a large-file cap below the Lambda cap is CONFIG_INVALID. */
+export function fileLimitsFrom(env: Env): FileLimits {
+  const limits = {
+    maxFileBytes: maxFileBytesFrom(env),
+    largeFileMaxBytes: largeFileMaxBytesFrom(env),
+  };
+  if (limits.largeFileMaxBytes < limits.maxFileBytes) {
+    throw new SpurError(
+      'CONFIG_INVALID',
+      'SPUR_LARGE_FILE_MAX_BYTES must not be below SPUR_MAX_FILE_BYTES',
+    );
   }
-  return parsed.data.SPUR_MAX_FILE_BYTES;
+  return limits;
 }
 
 /** Downloads a file, stopping with FILE_TOO_LARGE at the first byte over the cap. */

@@ -140,7 +140,13 @@ export function stage(
 /** Handlers for `pump`: one handler on `process`, nothing expected elsewhere. */
 export function onProcess(handler: JobHandler): Record<QueueName, JobHandler> {
   const unexpected: JobHandler = async (batch) => batch.map((m) => m.messageId);
-  return { ingest: unexpected, process: handler, flush: unexpected, deliver: unexpected };
+  return {
+    ingest: unexpected,
+    process: handler,
+    flush: unexpected,
+    deliver: unexpected,
+    large: unexpected,
+  };
 }
 
 /** Pumps until the queues are quiet, moving the clock past the visibility timeout each round. */

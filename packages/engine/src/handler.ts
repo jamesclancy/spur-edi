@@ -10,6 +10,8 @@ import {
 } from '@spur/domain';
 import type { Artifact, ArtifactError, JobHandler, QueueName, ReceivedJob } from '@spur/ports';
 import { type CommitInput, commitStage, isCounterConflict, requeueStage } from './commit.ts';
+import { sendJobs } from './jobs.ts';
+import { fileLimitsOf, hasLargePath, isAboveLambdaCap, mayBeLarge } from './large.ts';
 import { correlationOf, errorFields, type LogSink, withCorrelation } from './logging.ts';
 import { createMetrics, type Metrics } from './metrics.ts';
 import { MAX_DETAILS_BYTES } from './parse/issues.ts';
@@ -106,6 +108,10 @@ async function handleMessage(
     log.error('job.no_handler', { queue, messageId, code: 'INTERNAL' });
     return 'fail';
   }
+  if (mayBeLarge(queue, job.stage, job.chunk !== undefined)) {
+    const passed = await passToLarge(job, deps, log, { queue, messageId });
+    if (passed !== undefined) return passed;
+  }
 
   let artifact: Artifact | null;
   try {
@@ -131,6 +137,31 @@ async function handleMessage(
   const run = { definition, job, artifact, receiveCount, snapshots, log, deps };
   const verdict = await runStage(run);
   return verdict === 'ack' ? checkRunOf(deps, job, log, artifact.runId) : verdict;
+}
+
+/**
+ * CR-044: a retry, a resend, the queued sweep or the envelope step sends the job of a file above
+ * the Lambda cap to `process` or `deliver`; it moves on to `large` without a lease, so nothing on
+ * the artifact changes. Undefined when the job stays here.
+ */
+async function passToLarge(
+  job: JobMessage,
+  deps: EngineDeps,
+  log: LogSink,
+  fields: { queue: QueueName; messageId: string },
+): Promise<Verdict | undefined> {
+  const limits = fileLimitsOf(deps);
+  if (!hasLargePath(limits)) return undefined;
+  try {
+    const artifact = await deps.adapters.tracking.getArtifact(job.tenantId, job.artifactId);
+    if (!isAboveLambdaCap(artifact, limits)) return undefined;
+    await sendJobs(deps.adapters.queue, 'large', [job]);
+    log.info('job.to_large', { ...fields, bytes: artifact?.blob?.length });
+    return 'ack';
+  } catch (error) {
+    log.error('job.to_large_failed', { ...fields, ...errorFields(error) });
+    return 'fail';
+  }
 }
 
 /**

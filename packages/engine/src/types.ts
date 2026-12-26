@@ -37,6 +37,13 @@ export interface EngineDeps {
   log: LogSink;
   /** Receives one EMF JSON line per metric; stdout in Lambda, an array in tests. */
   metrics: MetricsSink;
+  /** The Lambda size cap in bytes; `maxFileBytesFrom(env)` reads it. Default 50 MB (NFR-06). */
+  maxFileBytes?: number;
+  /**
+   * The large-file cap (CR-044); `largeFileMaxBytesFrom(env)` reads it. Files above
+   * `maxFileBytes` and up to this run on the `large` queue. Default `maxFileBytes`: no large path.
+   */
+  largeFileMaxBytes?: number;
 }
 
 /** What a stage body gets. The artifact is leased: its status is `processing`. */
