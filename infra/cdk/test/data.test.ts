@@ -201,6 +201,9 @@ describe.each(ENVIRONMENT_NAMES)('data stack (%s)', (name) => {
     for (const template of Object.values(templates)) {
       const json = template.toJSON();
       for (const value of credentialValues(json)) {
+        // WP-603b AC5: the console client's secret, read by CloudFormation from the app client.
+        const getAtt = (value as { 'Fn::GetAtt'?: [string, string] } | null)?.['Fn::GetAtt'];
+        if (getAtt?.[1] === 'ClientSecret') continue;
         // A credential property may only hold a dynamic reference resolved by CloudFormation.
         expect(literalOf(value)).toMatch(/^\{\{resolve:secretsmanager:[^{}]+\}\}$/);
       }

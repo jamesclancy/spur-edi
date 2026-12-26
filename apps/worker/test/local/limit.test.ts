@@ -15,7 +15,7 @@ const job = (n: number): ReceivedJob => ({
   },
 });
 
-const limits: Record<QueueName, number> = { ingest: 1, process: 2, flush: 1, deliver: 3 };
+const limits: Record<QueueName, number> = { ingest: 1, process: 2, flush: 1, deliver: 3, large: 1 };
 
 function recording() {
   let inFlight = 0;
@@ -36,7 +36,13 @@ describe('gateHandlers (WP-310, Q-247)', () => {
   it('Q-247 runs each queue on at most its number of lanes and keeps every failure', async () => {
     const r = recording();
     const { handlers } = gateHandlers(
-      { ingest: r.handler, process: r.handler, flush: r.handler, deliver: r.handler },
+      {
+        ingest: r.handler,
+        process: r.handler,
+        flush: r.handler,
+        deliver: r.handler,
+        large: r.handler,
+      },
       limits,
     );
     const failed = await handlers.process([1, 2, 3, 4, 5].map(job));
@@ -48,7 +54,13 @@ describe('gateHandlers (WP-310, Q-247)', () => {
   it('WP-310 a closed gate starts no job and reports the rest failed for a later delivery', async () => {
     const r = recording();
     const gated = gateHandlers(
-      { ingest: r.handler, process: r.handler, flush: r.handler, deliver: r.handler },
+      {
+        ingest: r.handler,
+        process: r.handler,
+        flush: r.handler,
+        deliver: r.handler,
+        large: r.handler,
+      },
       limits,
     );
     const running = gated.handlers.ingest([1, 2, 4].map(job));
@@ -63,7 +75,13 @@ describe('gateHandlers (WP-310, Q-247)', () => {
       return [];
     };
     const { handlers } = gateHandlers(
-      { ingest: throwing, process: throwing, flush: throwing, deliver: throwing },
+      {
+        ingest: throwing,
+        process: throwing,
+        flush: throwing,
+        deliver: throwing,
+        large: throwing,
+      },
       limits,
     );
     expect(await handlers.deliver([1, 2, 4].map(job))).toEqual(['m2']);

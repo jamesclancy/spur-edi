@@ -26,7 +26,11 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   request.headers.delete(CONSOLE_ORIGIN_HEADER);
   const env = webEnv();
   const nonce = newNonce();
-  const csp = contentSecurityPolicy(nonce, env.storageOrigins);
+  const csp = contentSecurityPolicy(
+    nonce,
+    env.storageOrigins,
+    env.OIDC_HOSTED_DOMAIN === undefined ? [] : [env.OIDC_HOSTED_DOMAIN],
+  );
   request.headers.set('content-security-policy', csp);
   request.headers.set('x-nonce', nonce);
   const { pathname } = request.nextUrl;

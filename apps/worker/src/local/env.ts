@@ -22,6 +22,8 @@ export const localWorkerEnvSchema = z.object({
   SPUR_WORKER_PROCESS_CONCURRENCY: concurrency(2),
   SPUR_WORKER_FLUSH_CONCURRENCY: concurrency(1),
   SPUR_WORKER_DELIVER_CONCURRENCY: concurrency(4),
+  /** The `large` queue (CR-044): one file of up to 2 GiB per job, so one at a time by default. */
+  SPUR_WORKER_LARGE_CONCURRENCY: concurrency(1),
   /** Comma-separated tenant ids whose event sources the worker starts; default the seeded ones. */
   SPUR_WORKER_TENANTS: z
     .string()

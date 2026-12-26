@@ -78,7 +78,8 @@ describe('REQ-ARC-001 section 4 port signatures', () => {
     expectTypeOf<JobConsumer['start']>().toEqualTypeOf<
       (handlers: Record<QueueName, JobHandler>) => Promise<() => Promise<void>>
     >();
-    expectTypeOf<QueueName>().toEqualTypeOf<'ingest' | 'process' | 'flush' | 'deliver'>();
+    // CR-044 adds `large`.
+    expectTypeOf<QueueName>().toEqualTypeOf<'ingest' | 'process' | 'flush' | 'deliver' | 'large'>();
     expectTypeOf<Job>().toEqualTypeOf<JobMessage>();
     expectTypeOf<ReturnType<JobHandler>>().toEqualTypeOf<Promise<string[]>>();
   });
@@ -91,7 +92,7 @@ describe('REQ-ARC-001 section 4 port signatures', () => {
       (
         tenantId: string,
         id: string,
-        expect: { stage: Stage },
+        expect: { stage: Stage; countAttempt?: boolean },
         leaseSeconds: number,
       ) => Promise<Artifact | null>
     >();
@@ -207,6 +208,7 @@ describe('REQ-ARC-001 section 4 port signatures', () => {
       | 'partners'
       | 'partnerGroups'
       | 'channels'
+      | 'alertRules'
     >();
     expectTypeOf<CompiledConfig['channels'][number]>().toHaveProperty('secretRef');
     expectTypeOf<CompiledConfig['channels'][number]>().not.toHaveProperty('secret');

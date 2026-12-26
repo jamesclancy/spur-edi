@@ -4,6 +4,7 @@ import type { CompiledCodeList, CompiledEnvelopeProfile } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
 import { LEASE_SECONDS } from '../../src/index.ts';
 import { crashAfter, sweepExpiredLeases, TENANT, type World } from '../framework/support.ts';
+import { outboundDocuments } from '../merge/support.ts';
 import { BUYER, compiled, documentsOf, ORDERS, receive } from '../parse/support.ts';
 import {
   deliverJobs,
@@ -216,7 +217,7 @@ describe('WP-321 envelope override hooks', () => {
     expect(await counters(world)).toEqual([null, null, null]);
   });
 
-  it('SPEC-Q-388 AC6 a per-run leg whose profile has an override hook is CONFIG_INVALID', async () => {
+  it('Q-748 WP-714 AC1 a per-run leg whose profile has an override hook joins its batch; the hook waits for the flush', async () => {
     const world = await hookWorld(
       [x12Order()],
       [await overrideBundle('ENV', returns({ ISA06: 'EUDIVISION' }))],
@@ -227,20 +228,14 @@ describe('WP-321 envelope override hooks', () => {
     );
     const { id } = await receive(world, ordersFile());
     expect(await processJob(world, id)).toEqual([]);
-    const { documents } = await readOutbound(world, id);
-    expect(documents).toMatchObject([
-      {
-        status: 'error',
-        error: {
-          code: 'CONFIG_INVALID',
-          message: 'envelope override hooks need merge policy none',
-          details: { legId: 'out', profileId: 'p-x12' },
-        },
-      },
+    const documents = await outboundDocuments(world, id);
+    expect(documents).toMatchObject([{ status: 'ok' }]);
+    // The document waits in its batch: its child is the batch file, not an enveloped file.
+    expect(await documentsOf(world, documents[0]?.id ?? '')).toMatchObject([
+      { kind: 'file', stage: 'translated' },
     ]);
-    // No merge member: the document has no batch file, and the hook never ran.
-    expect(await documentsOf(world, documents[0]?.id ?? '')).toEqual([]);
     expect(world.hookRuns()).toBe(0);
+    expect(world.hookSessions()).toEqual({ opened: 0, closed: 0 });
     expect(await counters(world)).toEqual([null, null, null]);
   });
 
@@ -299,5 +294,100 @@ describe('WP-321 envelope override hooks', () => {
     expect(documents).toMatchObject([{ status: 'ok' }]);
     expect(segment(contents[0], 'ISA')[6]).toBe('SPUR           ');
     expect(world.hookRuns()).toBe(0);
+  });
+});
+
+const UNG_IDS = ['UNG.S006.0040', 'UNG.S007.0044'];
+const GROUPS = { sender: { id: 'GRPSPUR' }, recipient: { id: 'GRPBUYER' } };
+
+/** An EDIFACT profile with the override hook, listing the UNG ids, with or without groups. */
+const edifactHooked = (groups?: typeof GROUPS): CompiledEnvelopeProfile =>
+  profile('p-edifact', {
+    ...EDIFACT_SETTINGS,
+    overrideHook: HOOK,
+    overridableFields: UNG_IDS,
+    ...(groups === undefined ? {} : { groups }),
+  });
+
+const setsUngIds = returns({ 'UNG.S006.0040': 'HOOKSENDER', 'UNG.S007.0044': 'HOOKRECIP' });
+
+describe('WP-714 override hooks and UNG groups', () => {
+  it('REQ-ENV-002 WP-714 AC3 a hook setting both UNG ids in a profile without groups writes no UNG/UNE and warns', async () => {
+    const world = await hookWorld([edifactOrder()], [await overrideBundle('ENV', setsUngIds)], {
+      envelopeProfiles: [edifactHooked()],
+    });
+    const { documents, contents } = await send(world);
+    expect(documents).toMatchObject([{ status: 'ok' }]);
+    expect(contents[0]).not.toMatch(/'UNG\+/);
+    expect(contents[0]).not.toMatch(/'UNE\+/);
+    expect(contents[0]).not.toContain('HOOK');
+    const ignored = world.lines.filter((l) => l.message === 'envelope.override_ignored');
+    expect(ignored).toMatchObject([
+      { level: 'warn', field: 'UNG.S006.0040' },
+      { level: 'warn', field: 'UNG.S007.0044' },
+    ]);
+    expect(JSON.stringify(ignored)).not.toContain('HOOK');
+  });
+
+  it('REQ-ENV-002 WP-714 AC3 with groups the hook UNG ids are written in UNG', async () => {
+    const world = await hookWorld([edifactOrder()], [await overrideBundle('ENV', setsUngIds)], {
+      envelopeProfiles: [edifactHooked(GROUPS)],
+    });
+    const { documents, contents } = await send(world);
+    expect(documents).toMatchObject([{ status: 'ok' }]);
+    expect(contents[0]).toMatch(/'UNG\+ORDERS\+HOOKSENDER\+HOOKRECIP\+/);
+    expect(contents[0]).toMatch(/'UNE\+1\+/);
+    expect(world.lines.filter((l) => l.message === 'envelope.override_ignored')).toEqual([]);
+  });
+});
+
+describe('WP-714 hook sessions of the process job', () => {
+  it('REQ-SCR-012 WP-714 AC4 two documents run the hook in one session, closed after the job', async () => {
+    const world = await hookWorld(
+      [x12Order('PO-1'), x12Order('PO-2')],
+      [await overrideBundle('ENV', returns({ ISA06: 'EUDIVISION' }))],
+      { envelopeProfiles: [x12Hooked()] },
+    );
+    const { documents } = await send(world);
+    expect(documents.map((d) => d.status)).toEqual(['ok', 'ok']);
+    expect(world.hookRuns()).toBe(2);
+    expect(world.hookSessions()).toEqual({ opened: 1, closed: 1 });
+  });
+
+  it('REQ-SCR-012 WP-714 AC4 a failing hook still closes its one session', async () => {
+    const world = await hookWorld(
+      [x12Order('PO-1'), x12Order('PO-2')],
+      [await overrideBundle('ENV', `throw new Error('no region');`)],
+      { envelopeProfiles: [x12Hooked()] },
+    );
+    const { documents } = await send(world);
+    expect(documents.map((d) => d.error?.code)).toEqual(['MAPPING_ERROR', 'MAPPING_ERROR']);
+    expect(world.hookSessions()).toEqual({ opened: 1, closed: 1 });
+  });
+
+  it('REQ-SCR-012 WP-714 AC4 a job that fails after the hook ran still closes its one session', async () => {
+    const world = await hookWorld(
+      [x12Order()],
+      [await overrideBundle('ENV', returns({ ISA06: 'EUDIVISION' }))],
+      { envelopeProfiles: [x12Hooked()] },
+    );
+    const { tracking } = world.adapters;
+    tracking.allocateCounter = async () => {
+      throw new Error('store down');
+    };
+    tracking.allocateCounterRange = async () => {
+      throw new Error('store down');
+    };
+    const { id } = await receive(world, ordersFile());
+    await processJob(world, id);
+    expect(world.hookRuns()).toBe(1);
+    expect(world.hookSessions()).toEqual({ opened: 1, closed: 1 });
+  });
+
+  it('REQ-ENV-005 WP-714 AC4 a job whose profile names no hook opens no hook session', async () => {
+    const world = await hookWorld([x12Order()], [], {});
+    const { documents } = await send(world);
+    expect(documents).toMatchObject([{ status: 'ok' }]);
+    expect(world.hookSessions()).toEqual({ opened: 0, closed: 0 });
   });
 });

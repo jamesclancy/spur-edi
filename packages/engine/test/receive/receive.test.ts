@@ -426,6 +426,7 @@ it('REQ-ENG-002 an empty file is stored, and its process job settles it', async 
     process: processHandler(world),
     flush: async () => [],
     deliver: async () => [],
+    large: async () => [],
   });
   expect((await artifact(world, file.id)).error?.code).toBe('CONFIG_INVALID');
 });

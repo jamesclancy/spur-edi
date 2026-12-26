@@ -39,6 +39,7 @@ type Query {
   members(first: Int, after: String): MembershipConnection!
   apiKeys: [ApiKey!]!
   configBundles: [ConfigBundle!]!
+  alertRules: [AlertRule!]!   # CR-042
 }
 
 type Mutation {
@@ -76,6 +77,8 @@ type Mutation {
   setRole(userId: ID!, role: Role!): MembershipPayload!
   createApiKey(name: String!, scopes: [String!]!): ApiKeySecret!
   revokeApiKey(id: ID!): DeletePayload!
+  setAlertRules(rules: [AlertRuleInput!]!): AlertRulesPayload!   # CR-042
+  setAlertRuleWebhook(name: String!, url: String!): AlertRulesPayload!   # CR-042
 }
 
 type Artifact {

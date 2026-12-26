@@ -58,7 +58,14 @@ function recorder(queue: QueueName, fail: (job: ReceivedJob) => boolean = () => 
   const idle: JobHandler = async () => [];
   return {
     batches,
-    handlers: { ingest: idle, process: idle, flush: idle, deliver: idle, [queue]: handler },
+    handlers: {
+      ingest: idle,
+      process: idle,
+      flush: idle,
+      deliver: idle,
+      large: idle,
+      [queue]: handler,
+    },
     received: () => batches.flat(),
   };
 }
@@ -169,6 +176,32 @@ export function describeJobQueue(
       expect(r.received().map((j) => j.receiveCount)).toEqual([1, 2, 3, 4, 5]);
       const [body] = await h.deadLetters('flush');
       expect(JSON.parse(body ?? '{}')).toEqual(makeJob(7));
+    });
+
+    it('REQ-ARC-003 CR-044 delivers a large job only to the large handler', async () => {
+      const r = recorder('large');
+      const others = recorder('process');
+      r.handlers.process = others.handlers.process;
+      await start(r);
+      await h.queue.send('large', [makeJob(1)]);
+      await eventually(() => expect(r.received()).toHaveLength(1));
+      expect(r.received()[0]?.job).toEqual(makeJob(1));
+      expect(r.received()[0]?.receiveCount).toBe(1);
+      await sleep(50);
+      expect(others.received()).toHaveLength(0);
+    });
+
+    it('REQ-ARC-003 CR-044 moves a large job to its DLQ after 5 receives', async () => {
+      const r = recorder('large', () => true);
+      await start(r);
+      await h.queue.send('large', [makeJob(8)]);
+      for (let receive = 1; receive <= 5; receive++) {
+        await eventually(() => expect(r.received()).toHaveLength(receive));
+        await h.advanceSeconds(h.visibilityTimeoutSeconds + 1);
+      }
+      await eventually(async () => expect(await h.deadLetters('large')).toHaveLength(1));
+      const [body] = await h.deadLetters('large');
+      expect(JSON.parse(body ?? '{}')).toEqual(makeJob(8));
     });
 
     it('REQ-ENG-002 a handler that throws fails its whole batch', async () => {

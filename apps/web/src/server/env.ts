@@ -45,6 +45,16 @@ const envSchema = z
     OIDC_CLIENT_SECRET: z.string().min(1).optional(),
     OIDC_REDIRECT_URL: z.url().optional(),
     OIDC_SCOPE: z.string().default('openid email profile offline_access'),
+    /**
+     * The Cognito hosted domain's origin (WP-603b). Its discovery publishes no end-session or
+     * revocation endpoint, so sign-out uses `<domain>/logout` and `<domain>/oauth2/revoke`.
+     */
+    OIDC_HOSTED_DOMAIN: z
+      .url({ protocol: /^https$/ })
+      .refine((u) => new URL(u).origin === u, {
+        message: 'OIDC_HOSTED_DOMAIN must be an https origin without a path',
+      })
+      .optional(),
     SESSION_SECRET: z.string().min(32).optional(),
     /**
      * Origins of the payload store's presigned URLs, comma separated: the browser uploads to and

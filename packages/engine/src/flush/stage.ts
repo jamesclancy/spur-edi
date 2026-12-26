@@ -4,6 +4,7 @@ import type { EffectiveGrammar } from '@spur/grammar';
 import type {
   CompiledConfig,
   CompiledOutboundLeg,
+  CompiledRoute,
   MergeBatch,
   MergeMember,
   NewArtifact,
@@ -22,9 +23,12 @@ import {
   recordGroupNumbers,
   STANDARD_LEVELS,
 } from '../envelope/numbers.ts';
+import { overrideSettings } from '../envelope/override.ts';
 import { PasswordCache } from '../envelope/passwords.ts';
 import { envelopeSettings } from '../envelope/profile.ts';
 import { type Content, functionalId, writeEdifact, writeX12Groups } from '../envelope/write.ts';
+import { toArtifactError } from '../handler.ts';
+import { HookRunner, hookPartner, isHookError } from '../hooks/index.ts';
 import { GrammarLookup } from '../parse/config.ts';
 import { issueError } from '../parse/issues.ts';
 import { type EdiEditype, isEdi } from '../parse/plan.ts';
@@ -57,7 +61,8 @@ const recordSchema = z.union([
  * file, closes the batch (`open` to `flushing`), reads every member, writes one interchange with
  * fresh control numbers, closes the batch (`flushed`) and completes the file at `enveloped`. The
  * interchange goes into a new outbound file, the file's child, which the deliver job leases:
- * SPEC-Q-282: point 1.
+ * SPEC-Q-282: point 1. When the profile names an envelope override hook, it runs once for the batch
+ * (Q-748; see `writeMerged`).
  *
  * Every step is safe to repeat. Numbers are taken as one range per level, owned by the outbound
  * file's id, so a re-run writes the same bytes (REQ-ENG-005, REQ-ENV-003, CR-040). A merged file
@@ -139,10 +144,24 @@ async function flush(
     };
   }
 
-  const leg = legOf(config, ref.legId);
+  const { route, leg } = legOf(config, ref.legId);
   const output = mergedOutput(artifact);
   const records = await readRecords(ctx, members);
-  const written = await writeMerged(ctx, leg, output.id, records);
+  // Q-748: one hook session for the flush job, opened only if the profile names a hook, and
+  // always closed.
+  const hooks = new HookRunner({ tenantId, config, adapters, log: ctx.log });
+  let written: Merged;
+  try {
+    written = await writeMerged(ctx, { route, leg }, output.id, members, records, hooks);
+  } catch (error) {
+    // Q-748: a hook error fails the merged file with the hook's code (SPEC-Q-390 tenant code).
+    if (!isHookError(error)) throw error;
+    const failure = toArtifactError(error);
+    if (error.tenantCode !== undefined) failure.tenantCode = error.tenantCode;
+    return { status: 'error', error: failure };
+  } finally {
+    await hooks.close();
+  }
   const rejected = issueError(written.issues);
   if (rejected !== undefined) {
     // SPEC-Q-282: point 5. The batch stays `flushing` and its documents stay `ok`.
@@ -283,10 +302,16 @@ async function membersOf(
   return members;
 }
 
-function legOf(config: CompiledConfig, legId: string): CompiledOutboundLeg {
+/** The batch's leg and the route it belongs to. */
+interface LegOf {
+  readonly route: CompiledRoute;
+  readonly leg: CompiledOutboundLeg;
+}
+
+function legOf(config: CompiledConfig, legId: string): LegOf {
   for (const route of config.routes) {
     const leg = route.outbound.find((l) => l.id === legId);
-    if (leg !== undefined) return leg;
+    if (leg !== undefined) return { route, leg };
   }
   throw new SpurError('CONFIG_INVALID', 'The outbound leg of the merge batch no longer exists', {
     details: { legId },
@@ -327,12 +352,18 @@ interface Merged extends WriteResult {
 /**
  * One file for all documents: one interchange for EDI, a JSON array for JSON (Q-249). The time in
  * the envelope is when the batch's file was created, so a re-run writes the same bytes.
+ *
+ * Q-748: when the profile, read now, names an override hook, it runs once for the batch on its
+ * first member in member order, before any number is taken (REQ-ENV-003), and its values apply to
+ * the whole interchange.
  */
 async function writeMerged(
   ctx: StageContext,
-  leg: CompiledOutboundLeg,
+  { route, leg }: LegOf,
   outputId: string,
+  members: readonly MergeMember[],
   records: readonly MergedRecord[],
+  hooks: HookRunner,
 ): Promise<Merged> {
   const { artifact, config, adapters } = ctx;
   const { editype, messageType, toPartnerId, test } = artifact;
@@ -357,8 +388,33 @@ async function writeMerged(
     if (!('tree' in r)) throw new SpurError('INTERNAL', 'Damaged EDI member');
     return { tree: r.tree, grammar: memberGrammar(grammars, editype, messageType, r.grammar) };
   });
-  const settings = envelopeSettings(config, leg, editype, toPartnerId);
+  let settings = envelopeSettings(config, leg, editype, toPartnerId);
   const at = new Date(artifact.createdAt);
+  const [first] = contents;
+  const [firstMember] = members;
+  if (settings.overrideHook !== undefined && first !== undefined && firstMember !== undefined) {
+    // Q-748
+    const { grammar } = first.grammar;
+    settings = await overrideSettings({
+      runner: hooks,
+      config,
+      log: ctx.log,
+      settings,
+      ref: settings.overrideHook,
+      // As a mapping sees its input: the message type of the grammar (section 8 stage 2).
+      document: { editype: grammar.editype, messageType: grammar.messageType, tree: first.tree },
+      context: {
+        route: { code: route.code },
+        partners: {
+          from: hookPartner(config, artifact.fromPartnerId),
+          to: hookPartner(config, toPartnerId),
+        },
+        envelope: { test: test ?? false },
+      },
+      at,
+      documentId: firstMember.artifactId,
+    });
+  }
   const limits = controlLimits(settings);
   const range = numbering(
     adapters.tracking,

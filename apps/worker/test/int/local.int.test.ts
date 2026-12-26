@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Artifact, JobQueue } from '@spur/ports';
+import { DEMO_SAMPLE_ORDERS } from '@spur/db';
+import type { Artifact, CompiledConfig, JobQueue } from '@spur/ports';
 import { describe, expect, inject, it, onTestFinished } from 'vitest';
 // The containers' endpoints, provided by its global setup (vitest.int.config.ts).
 import type {} from '../../../../packages/adapters-aws/test/global-setup.ts';
@@ -40,6 +41,7 @@ function stackEnv(): Record<string, string> {
     SPUR_SQS_PROCESS_URL: queue('process'),
     SPUR_SQS_FLUSH_URL: queue('flush'),
     SPUR_SQS_DELIVER_URL: queue('deliver'),
+    SPUR_SQS_LARGE_URL: queue('large'),
     SPUR_SQS_WAIT_SECONDS: '1',
     SPUR_DYNAMODB_ENDPOINT: inject('dynamoEndpoint'),
     SPUR_DYNAMODB_TABLE: `t-${id}`,
@@ -62,18 +64,18 @@ const DEMO_LINEAGE = [
   { kind: 'file', direction: 'out', stage: 'sent', status: 'ok' },
 ];
 
-async function stackSetup(): Promise<DemoSetup> {
-  return demoSetup({ ...stackEnv(), SPUR_QUEUE_VISIBILITY_SECONDS: '2' });
+async function stackSetup(over: Record<string, string> = {}): Promise<DemoSetup> {
+  return demoSetup({ ...stackEnv(), SPUR_QUEUE_VISIBILITY_SECONDS: '2', ...over });
 }
 
 /** Publishes the demo snapshot to the stack, as the dev seed does. */
-async function publishDemo(setup: DemoSetup): Promise<void> {
+async function publishDemo(setup: DemoSetup, over: Partial<CompiledConfig> = {}): Promise<void> {
   const runtime = await buildLocalRuntime('local', setup.env, { logger: silentLog });
   try {
-    await runtime.adapters.configSnapshots.publish(
-      TENANT,
-      demoConfig(setup.input, runtime.adapters.clock),
-    );
+    await runtime.adapters.configSnapshots.publish(TENANT, {
+      ...demoConfig(setup.input, runtime.adapters.clock),
+      ...over,
+    });
   } finally {
     await runtime.close();
   }
@@ -167,4 +169,64 @@ describe('local worker on the compose stack (WP-310)', () => {
     expect(all.map(shape)).toEqual(DEMO_LINEAGE.slice(1));
     expect(await outboundFiles(setup)).toHaveLength(1);
   });
+});
+
+/** The demo interchange with `count` copies of its ORDERS message, numbered 1 to `count`. */
+function demoInterchange(count: number): string {
+  const start = DEMO_SAMPLE_ORDERS.indexOf('UNH+');
+  const end = DEMO_SAMPLE_ORDERS.indexOf('UNZ+');
+  const message = DEMO_SAMPLE_ORDERS.slice(start, end);
+  const messages = Array.from({ length: count }, (_, i) =>
+    message.replace('UNH+1+', `UNH+${i + 1}+`).replace("UNT+11+1'", `UNT+11+${i + 1}'`),
+  );
+  return `${DEMO_SAMPLE_ORDERS.slice(0, start)}${messages.join('')}UNZ+${count}+DEMO0001'\n`;
+}
+
+describe('the large-file path on the compose stack (CR-044)', () => {
+  it('REQ-ENG-008 CR-044 AC3 a file above the lowered Lambda cap is scanned on large, split into chunks on process, and each document is processed once', async () => {
+    // 501 documents make two chunks (REQ-ENG-008: at most 500 per chunk).
+    const count = 501;
+    const setup = await stackSetup({ SPUR_MAX_FILE_BYTES: '1000' });
+    // Without translation rules each document ends in NO_TRANSLATION, which keeps this fast.
+    await publishDemo(setup, { translationRules: [] });
+    const worker = await startDemoWorker(setup, { publishSnapshots: async () => {} });
+    const { tracking, queue } = worker.runtime.adapters;
+    const sent: { name: string; chunk: number | undefined; artifactId: string }[] = [];
+    const send = queue.send.bind(queue);
+    queue.send = (async (name, jobs, opts) => {
+      await send(name, jobs, opts);
+      sent.push(...jobs.map((j) => ({ name, chunk: j.chunk?.index, artifactId: j.artifactId })));
+    }) as JobQueue['send'];
+
+    await dropSample(setup, 'many.edi', demoInterchange(count));
+    // The search index is shared with the other tests, so the file is found by its large job.
+    const file = await waitFor(async () => {
+      const [first] = sent;
+      if (first === undefined) return undefined;
+      return (await tracking.getArtifact(TENANT, first.artifactId)) ?? undefined;
+    }, 60_000);
+    // Over 1,500 tracking writes on DynamoDB Local: slow on a loaded machine, so poll gently.
+    const run = await waitFor(async () => {
+      const at = await tracking.getRun(TENANT, file.runId);
+      if (at !== null && at.status !== 'running') return at;
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      return undefined;
+    }, 300_000);
+    expect(run.status).toBe('error');
+    expect(await tracking.getRunCounts(TENANT, run.id)).toMatchObject({
+      pending: 0,
+      ok: 1 + 2,
+      error: count,
+    });
+    expect(sent[0]).toMatchObject({ name: 'large', chunk: undefined });
+    expect(
+      sent.filter((s) => s.chunk !== undefined).map(({ name, chunk }) => ({ name, chunk })),
+    ).toEqual([
+      { name: 'process', chunk: 0 },
+      { name: 'process', chunk: 1 },
+    ]);
+    const documents = (await lineage(tracking, file.id)).filter((a) => a.kind === 'document');
+    expect(documents).toHaveLength(count);
+    expect(new Set(documents.map((d) => d.id)).size).toBe(count);
+  }, 420_000);
 });

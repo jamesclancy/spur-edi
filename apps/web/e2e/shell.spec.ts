@@ -12,6 +12,23 @@ test('REQ-WEB-002 an unauthenticated visit to /t/<slug>/ signs in with PKCE and 
   await expect(page.getByRole('heading', { level: 1, name: 'Runs' })).toBeVisible();
 });
 
+test('REQ-WEB-001 WP-603b AC8 sign-in and sign-out use the pool client settings: code grant, openid email profile, its callback and logout URLs', async ({
+  page,
+}) => {
+  const base = process.env.E2E_BASE_URL ?? '';
+  const authorize = await signIn(page, '/t/acme/runs');
+  expect(authorize.searchParams.get('response_type')).toBe('code');
+  expect(authorize.searchParams.get('scope')).toBe('openid email profile');
+  expect(authorize.searchParams.get('redirect_uri')).toBe(`${base}/auth/callback`);
+  expect(authorize.searchParams.get('client_id')).toBe('spur-web');
+  await expect(page.getByRole('heading', { level: 1, name: 'Runs' })).toBeVisible();
+  const logout = await page.request.post('/auth/logout', { maxRedirects: 0 });
+  expect(logout.status()).toBe(303);
+  const endSession = new URL(logout.headers().location ?? '');
+  expect(endSession.pathname).toMatch(/\/spur-local\//);
+  expect(endSession.searchParams.get('post_logout_redirect_uri')).toBe(`${base}/`);
+});
+
 test('REQ-WEB-001 client JavaScript cannot read any token', async ({ page, context }) => {
   const bodies: string[] = [];
   page.on('response', async (res) => {
@@ -149,6 +166,8 @@ const PAGES = [
   '/t/acme/config/partners',
   '/t/globex/config/partners',
   '/t/acme/admin/audit',
+  // CR-042: the alert rules screen under Admin.
+  '/t/acme/admin/alert-rules',
   '/',
   '/t/initech/',
 ];
@@ -174,7 +193,8 @@ test('REQ-WEB-007 every navigation entry and the tenant switcher work by keyboar
   await signIn(page);
   const nav = page.getByRole('navigation', { name: 'Main' });
   const titles = await nav.getByRole('link').allTextContents();
-  expect(titles).toHaveLength(19);
+  // Section 14 screens, two entries for Users and keys, and Alert rules (CR-042).
+  expect(titles).toHaveLength(20);
   const reached = new Set<string>();
   let switcher = false;
   for (let i = 0; i < 40 && reached.size < titles.length; i++) {
