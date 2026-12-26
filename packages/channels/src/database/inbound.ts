@@ -54,29 +54,78 @@ interface Pending {
 const HEADER = '{"rows":[';
 const FOOTER = ']}';
 
-/** Rows as one document under the cap, keeping order: the first row that does not fit ends it. */
-function documentCollector(maxBytes: number) {
+/**
+ * Rows as one document of at most `maxRows` rows under the byte cap, keeping order. The first
+ * row that does not fit, by count or by size, ends it and is kept as `next`: proof that the
+ * poll was capped, and the value a tie at the boundary is checked against.
+ */
+function documentCollector(maxRows: number, maxBytes: number) {
   const parts: string[] = [];
   let bytes = Buffer.byteLength(HEADER) + Buffer.byteLength(FOOTER);
-  let full = false;
+  let next: DatabaseRow | undefined;
+  let tooLarge = false;
   return {
     accept(row: DatabaseRow): boolean {
-      if (full) return false;
+      if (next !== undefined) return false;
       const text = JSON.stringify(row);
       const size = Buffer.byteLength(text) + (parts.length > 0 ? 1 : 0);
-      if (bytes + size > maxBytes) {
-        full = true;
+      if (parts.length >= maxRows || bytes + size > maxBytes) {
+        tooLarge = parts.length === 0;
+        next = row;
         return false;
       }
       parts.push(text);
       bytes += size;
       return true;
     },
-    get full() {
-      return full;
+    get next() {
+      return next;
     },
-    bytes: () => Buffer.from(`${HEADER}${parts.join(',')}${FOOTER}`, 'utf8'),
+    get tooLarge() {
+      return tooLarge;
+    },
+    /** The document of the first `count` rows accepted. */
+    bytes: (count: number) =>
+      Buffer.from(`${HEADER}${parts.slice(0, count).join(',')}${FOOTER}`, 'utf8'),
   };
+}
+
+const unordered = () =>
+  new SpurError(
+    'CONFIG_INVALID',
+    'A capped poll needs rows ordered by the watermark column; add ORDER BY to the query',
+    { details: { field: 'query' } },
+  );
+
+/**
+ * The rows a capped watermark poll may store (Q-745 point 2, REQ-CH-002). The next poll reads
+ * rows strictly above the stored watermark, so rows tied on the last value must all be in one
+ * file: when the first row left out ties with the last row read, the whole tie group is held
+ * back for the next poll. A capped result must be in non-decreasing watermark order, or the
+ * rows left out could lie below the watermark and never be read. If every row read ties, one
+ * file cannot hold the group: the poll fails with CONFIG_INVALID (raise `maxRows` or the size
+ * cap) rather than skip rows or read the same rows forever.
+ */
+function keptRows(rows: DatabaseRow[], next: DatabaseRow, column: string): DatabaseRow[] {
+  const values = [...rows, next].map((row) => row[column] ?? null);
+  for (const [i, value] of values.entries()) {
+    const before = i === 0 ? undefined : values[i - 1];
+    if (value === null) throw unordered();
+    if (before !== undefined && before !== null && compareWatermarks(value, before) < 0) {
+      throw unordered();
+    }
+  }
+  const last = values[rows.length - 1] as DatabaseValue;
+  if (compareWatermarks(values[rows.length] as DatabaseValue, last) !== 0) return rows;
+  const kept = rows.filter((row) => compareWatermarks(row[column] as DatabaseValue, last) < 0);
+  if (kept.length === 0) {
+    throw new SpurError(
+      'CONFIG_INVALID',
+      'More rows share one watermark value than one file holds; raise maxRows or the size cap',
+      { details: { field: 'maxRows' } },
+    );
+  }
+  return kept;
 }
 
 const stamp = (date: Date): string => date.toISOString().replace(/[-:.]/g, '');
@@ -126,25 +175,31 @@ export function createDatabaseInboundAdapter(
     ),
     secretFields: DATABASE_SECRET_FIELDS,
     async *poll(ctx, s, secrets) {
-      const collector = documentCollector(maxBytes);
+      // One row more than `maxRows` is asked for, so a poll knows whether it was capped.
+      const collector = documentCollector(s.maxRows, maxBytes);
       const start = await startWatermark(s, ctx.poll);
-      const rows = await read(s, secrets, start, s.maxRows, collector.accept, ctx.signal);
-      if (rows.length === 0) {
-        if (collector.full) {
+      const fetched = await read(s, secrets, start, s.maxRows + 1, collector.accept, ctx.signal);
+      if (fetched.length === 0) {
+        if (collector.tooLarge) {
           throw new SpurError('FILE_TOO_LARGE', 'One row is larger than the file size cap', {
             details: { maxBytes },
           });
         }
         return;
       }
+      let rows = fetched;
       let watermark: DatabaseValue | undefined;
       if (s.watermarkColumn !== undefined) {
         const column = s.watermarkColumn;
-        if (!rows.every((row) => Object.hasOwn(row, column))) {
+        const next = collector.next;
+        if (
+          ![...rows, ...(next === undefined ? [] : [next])].every((r) => Object.hasOwn(r, column))
+        ) {
           throw new SpurError('CONFIG_INVALID', 'The query result has no watermark column', {
             details: { field: 'watermarkColumn' },
           });
         }
+        if (next !== undefined) rows = keptRows(rows, next, column);
         watermark = rows
           .map((row) => row[column] as DatabaseValue)
           .filter((value) => value !== null)
@@ -153,7 +208,7 @@ export function createDatabaseInboundAdapter(
             start,
           );
       }
-      const bytes = collector.bytes();
+      const bytes = collector.bytes(rows.length);
       const now = ctx.clock.now();
       const file: IncomingFile = {
         remoteId: `database:${ctx.runId}:${now.toISOString()}`,
