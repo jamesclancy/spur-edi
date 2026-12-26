@@ -6,6 +6,7 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import { bundleEntry, copyEntryFiles, isRuntimeFile } from '../src/functions/bundle.ts';
 import { API_FUNCTION_ENTRIES } from '../src/stacks/api-stack.ts';
 import { RECEIVE_EVENT_ENTRY } from '../src/stacks/inbound-stack.ts';
+import { MIGRATE_FUNCTION_ENTRY } from '../src/stacks/migrate-stack.ts';
 import { FUNCTION_ENTRIES } from '../src/stacks/workers-stack.ts';
 
 /** A complete `aws` environment with placeholder values; nothing is called at load. */
@@ -38,6 +39,12 @@ const mod = await import(url.href);
 const fromQuickJs = createRequire(createRequire(url).resolve('quickjs-emscripten'));
 const wasm = fromQuickJs.resolve('@jitl/quickjs-wasmfile-release-asyncify/wasm');
 console.log(JSON.stringify({ handler: typeof mod.handler, wasm, wasmExists: existsSync(wasm) }));
+`;
+
+/** Loads a bundle's handler only. */
+const PROBE_HANDLER = `
+const mod = await import(new URL('./dist/index.js', 'file://' + process.cwd() + '/').href);
+console.log(JSON.stringify({ handler: typeof mod.handler }));
 `;
 
 describe('REQ-ARC-005 AC11 function bundle', () => {
@@ -110,6 +117,26 @@ describe('REQ-ARC-005 AC11 function bundle', () => {
       });
     }
   }, 180_000);
+
+  it('REQ-DB-007 P6 note 2 bundles migrate with its migrations and the CA file, and @spur/db finds them from the bundle', () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'b606-bundle-')));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    bundleEntry(MIGRATE_FUNCTION_ENTRY, dir);
+    expect(existsSync(join(dir, 'certs', 'database-ca.pem'))).toBe(true);
+    // The handler loads without AWS access or any variable (it reads them on first invocation).
+    const output = execFileSync(process.execPath, ['--input-type=module', '-e', PROBE_HANDLER], {
+      cwd: dir,
+      env: { PATH: process.env.PATH ?? '', AWS_EC2_METADATA_DISABLED: 'true' },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    expect(JSON.parse(output.trim().split('\n').at(-1) ?? '{}')).toEqual({ handler: 'function' });
+    // @spur/db's defaultMigrationsDir looks in `../migrations/` from the bundled dist/index.js.
+    expect(existsSync(join(dir, 'dist', '..', 'migrations', 'meta', '_journal.json'))).toBe(true);
+    for (const file of MIGRATE_FUNCTION_ENTRY.files ?? []) {
+      expect(existsSync(join(dir, file.to))).toBe(true);
+    }
+  }, 120_000);
 
   it('REQ-API-006 a missing entry file fails the bundle, naming it', () => {
     const dir = mkdtempSync(join(tmpdir(), 'b602b-files-'));

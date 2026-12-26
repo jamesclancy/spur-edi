@@ -21,6 +21,23 @@ export const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url))
 /** The file the Lambda runtime loads: `dist/index.js`, ESM through the asset's package.json. */
 export const BUNDLE_HANDLER = 'dist/index.handler';
 
+// SPEC-Q-782: Amazon Trust Services roots plus the RDS global bundle, in one committed file.
+/**
+ * The CA bundle of the functions that connect to Aurora (`api`, `migrate`; P6 note 2), as
+ * `SPUR_DATABASE_CA_FILE` and so `sslrootcert` with `sslmode=verify-full`. node-postgres then
+ * trusts only this file, so it holds both chains (Q-782): the Amazon Trust Services roots 1 to 4
+ * (https://www.amazontrust.com/repository/), for RDS Proxy's ACM certificate, then the Amazon RDS
+ * global bundle (https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem), for the
+ * cluster writer. Public certificates only.
+ */
+export const DATABASE_CA_FILE = {
+  from: 'infra/cdk/certs/database-ca.pem',
+  to: 'certs/database-ca.pem',
+} as const;
+
+/** Where `DATABASE_CA_FILE` sits in a function (`/var/task`). */
+export const DATABASE_CA_PATH = `/var/task/${DATABASE_CA_FILE.to}`;
+
 export interface FunctionEntry {
   /** The entry file, relative to the repository root. */
   readonly path: string;

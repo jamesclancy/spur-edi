@@ -709,6 +709,9 @@ importers:
       '@spur/adapters-aws':
         specifier: workspace:*
         version: link:../../packages/adapters-aws
+      '@spur/search':
+        specifier: workspace:*
+        version: link:../../packages/search
       '@spur/tracking':
         specifier: workspace:*
         version: link:../../packages/tracking

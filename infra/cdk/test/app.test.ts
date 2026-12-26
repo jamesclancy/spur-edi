@@ -37,7 +37,18 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
     const { assembly } = synthEnvironment(name);
     expect(assembly.manifest.missing ?? []).toEqual([]);
     expect(assembly.stacks.map((s) => s.stackName).sort()).toEqual(
-      ['keys', 'network', 'storage', 'data', 'tracking', 'search', 'workers', 'api', 'inbound']
+      [
+        'keys',
+        'network',
+        'storage',
+        'data',
+        'tracking',
+        'search',
+        'migrate',
+        'workers',
+        'api',
+        'inbound',
+      ]
         .map((stack) => `spur-${name}-${stack}`)
         .sort(),
     );
@@ -57,6 +68,7 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
       'data',
       'tracking',
       'search',
+      'migrate',
       'workers',
       'api',
       'inbound',

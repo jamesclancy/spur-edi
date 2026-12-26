@@ -12,12 +12,14 @@ const context = (key: string): string | undefined => {
   return typeof value === 'string' && value !== '' ? value : undefined;
 };
 const list = (value: string | undefined) => value?.split(',').map((item) => item.trim());
+// The deploy workflow passes unset repository variables as empty strings: those mean "not set".
+const variable = (name: string): string | undefined => process.env[name] || undefined;
 
 try {
   const config = loadEnvironmentConfig(context('env') ?? '(none)', {
-    account: context('account') ?? process.env.SPUR_AWS_ACCOUNT_ID,
-    region: context('region') ?? process.env.SPUR_AWS_REGION,
-    availabilityZones: list(context('azs') ?? process.env.SPUR_AWS_AZS),
+    account: context('account') ?? variable('SPUR_AWS_ACCOUNT_ID'),
+    region: context('region') ?? variable('SPUR_AWS_REGION'),
+    availabilityZones: list(context('azs') ?? variable('SPUR_AWS_AZS')),
     payloadBucketName: context('payloadBucketName'),
     consoleOrigins: list(context('consoleOrigin')),
   });

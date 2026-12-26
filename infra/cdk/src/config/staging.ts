@@ -38,6 +38,7 @@ export const staging: EnvironmentConfigInput = {
     jobIngest: { memoryMiB: 1024, timeoutSeconds: 300 },
     api: { memoryMiB: 1024, timeoutSeconds: 29, provisionedConcurrency: 0 },
     inboundHttp: { memoryMiB: 1024, timeoutSeconds: 29 },
+    migrate: { memoryMiB: 512, timeoutSeconds: 600 },
   },
   inbound: {
     transfer: {

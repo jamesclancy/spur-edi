@@ -25,6 +25,20 @@ export type SpurFunctionEnvironment = { readonly SPUR_RUNTIME: 'aws' } & {
   readonly [K in keyof AwsAdapterEnvInput]: string;
 };
 
+/**
+ * The `migrate` function's environment (WP-606, Q-780): no queue, table or bucket, so its stack
+ * needs no code stack and deploys before them.
+ */
+export interface MigrateFunctionEnvironment {
+  readonly SPUR_RUNTIME: 'aws';
+  readonly SPUR_AWS_REGION: string;
+  readonly SPUR_OPENSEARCH_URL: string;
+  readonly SPUR_DATABASE_OWNER_SECRET_ARN: string;
+  readonly SPUR_DATABASE_APP_SECRET_ARN: string;
+  readonly SPUR_DATABASE_HOST: string;
+  readonly SPUR_DATABASE_CA_FILE: string;
+}
+
 /** Size of one function, from the environment config. */
 export interface FunctionSize {
   readonly memoryMiB: number;
@@ -39,8 +53,13 @@ export interface SpurFunctionProps {
   readonly entry: FunctionEntry;
   readonly code: FunctionCodeFactory;
   readonly size: FunctionSize;
-  /** The `aws` adapter environment, plus the function's own variables (the API's, WP-602b). */
-  readonly environment: SpurFunctionEnvironment & { readonly [name: string]: string };
+  /**
+   * The `aws` adapter environment, plus the function's own variables (the API's, WP-602b), or
+   * the `migrate` environment.
+   */
+  readonly environment: (SpurFunctionEnvironment | MigrateFunctionEnvironment) & {
+    readonly [name: string]: string;
+  };
   /**
    * In the VPC: `poll-channel`, `job-deliver` and the connection test in the channel subnets,
    * the API and `inbound-http` in the application subnets (section 4).
@@ -146,12 +165,36 @@ export function forbiddenEnvironmentVariable(name: string): string | undefined {
   return undefined;
 }
 
+/** The only `sslmode` that verifies the server's name and certificate (REQ-SEC-004). */
+const STRONG_SSLMODE = 'verify-full';
+
+/**
+ * Values no function may carry (P6 note 3, Q-692, REQ-SEC-004): a database URL, connection
+ * string or `PGSSLMODE` weaker than `sslmode=verify-full`, and credentials inside any URL.
+ * `value` is a literal or the JSON of an unresolved token.
+ */
+export function forbiddenEnvironmentValue(name: string, value: string): string | undefined {
+  if (name.toUpperCase() === 'PGSSLMODE' && value !== STRONG_SSLMODE) {
+    return `sets sslmode ${value}, weaker than ${STRONG_SSLMODE}`;
+  }
+  if (/^[a-z][a-z0-9+.-]*:\/\/[^/@\s"]*:[^/@\s"]*@/i.test(value)) {
+    return 'carries credentials in a URL';
+  }
+  const sslmodes = [...value.matchAll(/sslmode=([^&\s"]*)/gi)].map((m) => m[1] ?? '');
+  const weak = sslmodes.find((mode) => mode !== STRONG_SSLMODE);
+  if (weak !== undefined) return `sets sslmode ${weak}, weaker than ${STRONG_SSLMODE}`;
+  if (/postgres(ql)?:\/\//i.test(value) && sslmodes.length === 0) {
+    return `is a database URL without sslmode=${STRONG_SSLMODE}`;
+  }
+  return undefined;
+}
+
 /** The CloudFormation type the guard inspects, whichever construct made the resource. */
 const LAMBDA_FUNCTION_TYPE = 'AWS::Lambda::Function';
 
 /**
- * Fails synth when any Lambda function in the app has a forbidden environment variable (P6
- * note 3, REQ-SEC-003). It matches resources by CloudFormation type, so an L1 or raw
+ * Fails synth when any Lambda function in the app has a forbidden environment variable or value
+ * (P6 note 3, REQ-SEC-003, REQ-SEC-004). It matches resources by CloudFormation type, so an L1 or raw
  * `CfnResource` is covered, and reads the rendered properties, so escape-hatch overrides
  * (`addPropertyOverride`) are seen. `buildSpurApp` adds it to the app with
  * `AspectPriority.READONLY`, so it runs after every mutating aspect.
@@ -161,11 +204,16 @@ export class FunctionEnvironmentGuard implements IAspect {
     if (!CfnResource.isCfnResource(node) || node.cfnResourceType !== LAMBDA_FUNCTION_TYPE) return;
     const stack = Stack.of(node);
     const rendered = stack.resolve(node._toCloudFormation()) as {
-      Resources?: Record<string, { Properties?: { Environment?: { Variables?: object } } }>;
+      Resources?: Record<
+        string,
+        { Properties?: { Environment?: { Variables?: Record<string, unknown> } } }
+      >;
     };
     for (const resource of Object.values(rendered.Resources ?? {})) {
-      for (const name of Object.keys(resource.Properties?.Environment?.Variables ?? {})) {
-        const reason = forbiddenEnvironmentVariable(name);
+      const variables = resource.Properties?.Environment?.Variables ?? {};
+      for (const [name, value] of Object.entries(variables)) {
+        const text = typeof value === 'string' ? value : JSON.stringify(value);
+        const reason = forbiddenEnvironmentVariable(name) ?? forbiddenEnvironmentValue(name, text);
         if (reason !== undefined) {
           throw new Error(`${node.node.path}: environment variable ${name} ${reason}`);
         }
