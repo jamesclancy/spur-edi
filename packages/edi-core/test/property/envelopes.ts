@@ -89,3 +89,34 @@ export function fillX12Counts(tree: Node): Node {
   if (iea !== undefined) iea.f = { ...iea.f, IEA01: String(groups.length) };
   return tree;
 }
+
+export const tradacomsRecords: Readonly<Record<string, fc.Arbitrary<GeneratedFields>>> = {
+  STX: fc.constant({
+    syntax: { code: 'ANAA', version: '1' },
+    from: { code: '5012345000017', name: 'DEMO SENDER' },
+    unto: { code: '5012345000024', name: 'DEMO RECEIVER' },
+    date: { date: '261226' },
+    senderRef: 'TX0001',
+    appRef: 'ZZDEMO',
+  }),
+  MHD: fc.constant({ msgRef: '0', type: { code: 'ZZDEMO', version: '1' } }),
+  MTR: fc.constant({ segmentCount: '0' }),
+  END: fc.constant({ messageCount: '0' }),
+};
+
+/**
+ * Numbers the messages 1..n (Q-825) and fills MTR segment counts (MHD and MTR included) and the
+ * END message count.
+ */
+export function fillTradacomsCounts(tree: Node): Node {
+  const messages = (tree.c ?? []).filter((n) => n.rec === 'MESSAGE');
+  messages.forEach((message, i) => {
+    const mhd = message.c?.find((n) => n.rec === 'MHD');
+    const mtr = message.c?.find((n) => n.rec === 'MTR');
+    if (mhd !== undefined) mhd.f = { ...mhd.f, msgRef: String(i + 1) };
+    if (mtr !== undefined) mtr.f = { segmentCount: String(countRecords(message)) };
+  });
+  const end = tree.c?.find((n) => n.rec === 'END');
+  if (end !== undefined) end.f = { messageCount: String(messages.length) };
+  return tree;
+}

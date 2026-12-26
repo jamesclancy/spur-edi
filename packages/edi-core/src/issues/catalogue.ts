@@ -152,6 +152,13 @@ export const ISSUE_KINDS = {
     message: (p) =>
       `The control reference in trailer ${p.recordId} does not match header ${p.header}`,
   }),
+  // Q-825: TRADACOMS MHD message references run 1..n within each transmission.
+  'envelope.sequenceMismatch': kind<RecordParams>({
+    code: 'ENVELOPE_INVALID',
+    subject: 'record',
+    message: (p) =>
+      `The message reference in ${p.recordId} does not continue the transmission's 1..n sequence`,
+  }),
 } as const;
 
 export type IssueKind = keyof typeof ISSUE_KINDS;

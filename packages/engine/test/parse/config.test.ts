@@ -104,7 +104,6 @@ describe('inbound leg and editype', () => {
   });
 
   it.each([
-    ['tradacoms', "STX=ANA:1+SENDER+RECEIVER+261226:120000+1'"],
     ['idoc', 'EDI_DC40  800000000000000123456'],
     ['xlsx', 'PK\u0003\u0004'],
     ['template', 'Order PO-1'],
@@ -121,12 +120,12 @@ describe('inbound leg and editype', () => {
     },
   );
 
-  it('section-8 CR-043 a sniffed TRADACOMS file without a codec is CONFIG_INVALID naming tradacoms', async () => {
-    const { file, documents } = await run("STX=ANA:1+SENDER+RECEIVER+261226:120000+1'", {
+  it('section-8 CR-043 a sniffed IDoc file without a codec is CONFIG_INVALID naming idoc', async () => {
+    const { file, documents } = await run('EDI_DC40  800000000000000123456', {
       leg: { messageType: 'ZZ' },
     });
     expect(file).toMatchObject({ status: 'error', error: { code: 'CONFIG_INVALID' } });
-    expect(file.error?.message).toContain('tradacoms');
+    expect(file.error?.message).toContain('idoc');
     expect(documents).toEqual([]);
   });
 

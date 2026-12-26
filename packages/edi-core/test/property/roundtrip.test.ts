@@ -15,7 +15,14 @@ import {
   serializeDocument,
   treeEquals,
 } from '../../src/index.ts';
-import { edifactRecords, fillEdifactCounts, fillX12Counts, x12Records } from './envelopes.ts';
+import {
+  edifactRecords,
+  fillEdifactCounts,
+  fillTradacomsCounts,
+  fillX12Counts,
+  tradacomsRecords,
+  x12Records,
+} from './envelopes.ts';
 import {
   asNode,
   codeLists,
@@ -60,6 +67,8 @@ const SUITES: readonly Suite[] = [
   // Fixed-width values are padded, so edge spaces would read back as padding.
   { editype: 'fixed', options: { edgeSpaces: false, signed: false } },
   { editype: 'json' },
+  // WP-702 AC6.
+  { editype: 'tradacoms', options: { records: tradacomsRecords }, fill: fillTradacomsCounts },
   { editype: 'x12', options: { records: x12Records }, fill: fillX12Counts },
   { editype: 'xml' },
 ];
@@ -83,9 +92,16 @@ describe('WP-112 property round trip per sample grammar', () => {
   }
 });
 
-/** Sets every trailer count (UNT 0074, SE01, GE01, IEA01) to 0. */
+/** Sets every trailer count (UNT 0074, SE01, GE01, IEA01, MTR, END) to 0. */
 function withWrongCounts(node: Node): Node {
-  const counts: Record<string, string> = { UNT: '0074', SE: 'SE01', GE: 'GE01', IEA: 'IEA01' };
+  const counts: Record<string, string> = {
+    UNT: '0074',
+    SE: 'SE01',
+    GE: 'GE01',
+    IEA: 'IEA01',
+    MTR: 'segmentCount',
+    END: 'messageCount',
+  };
   const key = counts[node.rec];
   if (key !== undefined) node.f[key] = '0';
   for (const child of node.c ?? []) withWrongCounts(child);

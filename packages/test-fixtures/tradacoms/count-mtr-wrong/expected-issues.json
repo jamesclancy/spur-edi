@@ -1,0 +1,12 @@
+[
+  {
+    "code": "ENVELOPE_INVALID",
+    "severity": "error",
+    "kind": "envelope.countMismatch",
+    "message": "The count in trailer MTR does not match the segments counted",
+    "recordId": "MTR",
+    "nodePath": "MTR[1]",
+    "segment": 5,
+    "offset": 150
+  }
+]

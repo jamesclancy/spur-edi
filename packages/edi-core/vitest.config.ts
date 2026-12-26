@@ -24,6 +24,8 @@ export default mergeConfig(spurTestConfig({ coverageThreshold: 90 }), {
         'src/codecs/xml/**': { lines: 90, branches: 90 },
         // Section 18 (WP-108 AC9): 90% lines and branches for the EDIFACT codec module.
         'src/codecs/edifact/**': { lines: 90, branches: 90 },
+        // WP-702: the same bar for the TRADACOMS codec module.
+        'src/codecs/tradacoms/**': { lines: 90, branches: 90 },
       },
     },
   },
