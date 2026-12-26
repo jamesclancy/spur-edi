@@ -40,3 +40,4 @@ export {
   tlsServername,
   withDestinationHost,
 } from './target.ts';
+export { createWebhookClient, type WebhookClient, type WebhookClientOptions } from './webhook.ts';
