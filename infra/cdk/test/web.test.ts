@@ -63,6 +63,47 @@ describe.each(ENVIRONMENT_NAMES)('web stack (%s)', (env) => {
     expect(behaviour.ResponseHeadersPolicyId).toBeUndefined();
   });
 
+  it('WP-603 RC1 the console distribution has its own web ACL with a rate rule per browser IP', () => {
+    const [aclId, acl] = only(template(), 'AWS::WAFv2::WebACL');
+    expect(acl.Properties).toMatchObject({
+      Name: `spur-${env}-console`,
+      Scope: 'CLOUDFRONT',
+      DefaultAction: { Allow: {} },
+    });
+    expect(json(distribution().WebACLId)).toContain(aclId);
+    const rules = acl.Properties.Rules as {
+      Name: string;
+      Action: unknown;
+      Statement: { RateBasedStatement: Record<string, unknown> };
+    }[];
+    expect(rules.map((r) => r.Name)).toEqual(['PerIp']);
+    expect(rules[0]?.Action).toEqual({ Block: {} });
+    // Keyed on the viewer's address at this edge, the browser itself; no scope-down.
+    expect(rules[0]?.Statement.RateBasedStatement).toEqual({
+      Limit: config.edge.waf.consolePerIpLimit,
+      EvaluationWindowSec: config.edge.waf.evaluationWindowSeconds,
+      AggregateKeyType: 'IP',
+    });
+  });
+
+  it('WP-603 Q-775 CloudFront sends the origin secret to the server function, resolved at deploy', () => {
+    const origins = distribution().Origins as {
+      Id: string;
+      OriginCustomHeaders?: { HeaderName: string; HeaderValue: unknown }[];
+    }[];
+    const behaviour = distribution().DefaultCacheBehavior as Record<string, unknown>;
+    const origin = origins.find((o) => o.Id === behaviour.TargetOriginId);
+    const headers = origin?.OriginCustomHeaders ?? [];
+    expect(headers.map((h) => h.HeaderName)).toEqual(['x-spur-origin-secret']);
+    const value = json(headers[0]?.HeaderValue);
+    expect(value).toContain('{{resolve:secretsmanager:');
+    expect(value).toMatch(/OriginSecret/);
+    // The S3 assets origin gets no secret.
+    for (const other of origins.filter((o) => o !== origin)) {
+      expect(other.OriginCustomHeaders).toBeUndefined();
+    }
+  });
+
   it('WP-603 AC2 static assets come from a private bucket through origin access control', () => {
     const t = template();
     const [bucketId, bucket] = only(t, 'AWS::S3::Bucket');
@@ -118,13 +159,17 @@ describe.each(ENVIRONMENT_NAMES)('web stack (%s)', (env) => {
       s.Properties,
     ]);
     expect(secrets.map(([, p]) => (p as { Name: string }).Name).sort()).toEqual([
+      `spur/${env}/web/console-marker`,
       `spur/${env}/web/oidc-client`,
+      `spur/${env}/web/origin`,
       `spur/${env}/web/session`,
     ]);
     for (const [, p] of secrets) expect(json((p as { KmsKeyId: unknown }).KmsKeyId)).toMatch(/Key/);
     const vars = variables();
     expect(json(vars.SPUR_WEB_SESSION_SECRET_ARN)).toMatch(/SessionSecret/);
     expect(json(vars.SPUR_WEB_OIDC_CLIENT_SECRET_ARN)).toMatch(/OidcClientSecret/);
+    expect(json(vars.SPUR_WEB_ORIGIN_SECRET_ARN)).toMatch(/OriginSecret/);
+    expect(json(vars.SPUR_WEB_CONSOLE_MARKER_ARN)).toMatch(/ConsoleMarker/);
     // The Parameters and Secrets extension serves them (Q-692 point 3).
     expect(json(server()[1].Properties.Layers)).toMatch(
       /AWS-Parameters-and-Secrets-Lambda-Extension-Arm64/,
@@ -150,7 +195,9 @@ describe.each(ENVIRONMENT_NAMES)('web stack (%s)', (env) => {
       'secretsmanager:GetSecretValue',
       'kms:Decrypt',
     ]);
-    expect(json(statements[1]?.Resource)).toMatch(/SessionSecret.*OidcClientSecret/);
+    expect(json(statements[1]?.Resource)).toMatch(
+      /SessionSecret.*OidcClientSecret.*OriginSecret.*ConsoleMarker/,
+    );
     expect(statements[2]?.Condition).toEqual({
       StringEquals: { 'kms:ViaService': ['secretsmanager.us-east-1.amazonaws.com'] },
     });

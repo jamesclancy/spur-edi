@@ -2,7 +2,11 @@ import type { Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { loadEnvironmentConfig, parseEnvironmentConfig } from '../src/config/index.ts';
 import { test as testConfig } from '../src/config/test.ts';
-import { ORIGIN_SECRET_HEADER } from '../src/stacks/edge-stack.ts';
+import {
+  COMMON_RULE_SET_BODY_RULES,
+  CONSOLE_MARKER_HEADER,
+  ORIGIN_SECRET_HEADER,
+} from '../src/stacks/edge-stack.ts';
 import { wildcardResourceViolations } from './iam.ts';
 import { ENVIRONMENT_NAMES, synthEnvironment } from './synth.ts';
 
@@ -27,6 +31,24 @@ type Cfn = Record<string, any>;
 
 type Rule = { Name: string; Priority: number; Statement: Cfn; Action?: unknown };
 
+/**
+ * How WAF evaluates the byte match statements used here (header name case-insensitive; transform
+ * NONE; an absent header never matches), so a rule's scope can be checked against requests.
+ */
+function wafByteMatch(statement: Cfn, header: string | undefined): boolean {
+  if (header === undefined) return false;
+  expect(statement.TextTransformations).toEqual([{ Priority: 0, Type: 'NONE' }]);
+  const search = String(statement.SearchString);
+  switch (statement.PositionalConstraint) {
+    case 'EXACTLY':
+      return header === search;
+    case 'STARTS_WITH':
+      return header.startsWith(search);
+    default:
+      throw new Error(`unmodelled constraint ${statement.PositionalConstraint}`);
+  }
+}
+
 describe.each(ENVIRONMENT_NAMES)('edge stack (%s)', (env) => {
   const config = loadEnvironmentConfig(env);
   const template = () => synthEnvironment(env).templates.edge;
@@ -40,7 +62,12 @@ describe.each(ENVIRONMENT_NAMES)('edge stack (%s)', (env) => {
     const [aclId, acl] = only(template(), 'AWS::WAFv2::WebACL');
     expect(acl.Properties).toMatchObject({ Scope: 'CLOUDFRONT', DefaultAction: { Allow: {} } });
     expect(json(distribution().WebACLId)).toContain(aclId);
-    expect(rules().map((r) => r.Name)).toEqual(['InboundPerPath', 'PerIp', 'AwsCommonRuleSet']);
+    expect(rules().map((r) => r.Name)).toEqual([
+      'InboundPerPath',
+      'PerIp',
+      'AwsCommonRuleSet',
+      'AwsCommonRuleSetInbound',
+    ]);
   });
 
   it('WP-603 AC5 REQ-SEC-006 Q-694 a rate rule aggregated on the URI path, scoped to /inbound/, with the configured limit', () => {
@@ -52,8 +79,16 @@ describe.each(ENVIRONMENT_NAMES)('edge stack (%s)', (env) => {
       EvaluationWindowSec: config.edge.waf.evaluationWindowSeconds,
       AggregateKeyType: 'CUSTOM_KEYS',
     });
+    // Decoded before lower case, so `/inbound/a%2Fb` and `/inbound/a/b` share a counter.
     expect(rate.CustomKeys).toEqual([
-      { UriPath: { TextTransformations: [{ Priority: 0, Type: 'LOWERCASE' }] } },
+      {
+        UriPath: {
+          TextTransformations: [
+            { Priority: 0, Type: 'URL_DECODE' },
+            { Priority: 1, Type: 'LOWERCASE' },
+          ],
+        },
+      },
     ]);
     expect(rate.ScopeDownStatement.ByteMatchStatement).toMatchObject({
       FieldToMatch: { UriPath: {} },
@@ -62,37 +97,94 @@ describe.each(ENVIRONMENT_NAMES)('edge stack (%s)', (env) => {
     });
   });
 
-  it('WP-603 AC5 a general rate rule per IP and the managed common rule set (not on http-in bodies)', () => {
+  it('WP-603 AC5 a general rate rule per IP on every path', () => {
     const perIp = rules().find((r) => r.Name === 'PerIp') as Rule;
+    expect(perIp.Action).toEqual({ Block: {} });
     expect(perIp.Statement.RateBasedStatement).toMatchObject({
       Limit: config.edge.waf.perIpLimit,
       AggregateKeyType: 'IP',
     });
-    const common = rules().find((r) => r.Name === 'AwsCommonRuleSet') as Rule;
-    const group = common.Statement.ManagedRuleGroupStatement;
-    expect(group).toMatchObject({ VendorName: 'AWS', Name: 'AWSManagedRulesCommonRuleSet' });
-    expect(group.ScopeDownStatement.NotStatement.Statement.ByteMatchStatement.SearchString).toBe(
+  });
+
+  it('WP-603 RC1 console-marked requests are not counted by the API per-IP rule; a wrong marker is', () => {
+    const rate = (rules().find((r) => r.Name === 'PerIp') as Rule).Statement.RateBasedStatement;
+    // Counted = scope-down matches = NOT (the console header equals the marker exactly).
+    const match = rate.ScopeDownStatement.NotStatement.Statement.ByteMatchStatement;
+    expect(match).toMatchObject({
+      FieldToMatch: { SingleHeader: { Name: CONSOLE_MARKER_HEADER } },
+      PositionalConstraint: 'EXACTLY',
+      TextTransformations: [{ Priority: 0, Type: 'NONE' }],
+    });
+    // The marker is the web stack's secret, resolved at deploy: never a literal in the template.
+    const search = json(match.SearchString);
+    expect(search).toContain('{{resolve:secretsmanager:');
+    expect(search).toMatch(/ConsoleMarker/);
+    expect(search).toContain('SecretString');
+    const counted = (header: string | undefined) => {
+      const marker = 'the-marker';
+      const statement = { ...match, SearchString: marker };
+      return !wafByteMatch(statement, header);
+    };
+    expect(counted('the-marker')).toBe(false);
+    expect(counted('the-markerX')).toBe(true);
+    expect(counted('THE-MARKER')).toBe(true);
+    expect(counted('')).toBe(true);
+    expect(counted(undefined)).toBe(true);
+  });
+
+  it('WP-603 AC5 the managed common rule set everywhere, with only its body rules counting on http-in', () => {
+    const groupOf = (name: string) =>
+      (rules().find((r) => r.Name === name) as Rule).Statement.ManagedRuleGroupStatement;
+    const common = groupOf('AwsCommonRuleSet');
+    expect(common).toMatchObject({ VendorName: 'AWS', Name: 'AWSManagedRulesCommonRuleSet' });
+    expect(common.ScopeDownStatement.NotStatement.Statement.ByteMatchStatement.SearchString).toBe(
       '/inbound/',
     );
-    expect(group.RuleActionOverrides).toEqual([
+    expect(common.RuleActionOverrides).toEqual([
       { Name: 'SizeRestrictions_BODY', ActionToUse: { Count: {} } },
     ]);
+    const inbound = groupOf('AwsCommonRuleSetInbound');
+    expect(inbound).toMatchObject({ VendorName: 'AWS', Name: 'AWSManagedRulesCommonRuleSet' });
+    expect(inbound.ScopeDownStatement.ByteMatchStatement).toMatchObject({
+      PositionalConstraint: 'STARTS_WITH',
+      SearchString: '/inbound/',
+    });
+    // Header, URI and query rules still block on /inbound/; only the body rules count.
+    expect(inbound.RuleActionOverrides).toEqual(
+      COMMON_RULE_SET_BODY_RULES.map((name) => ({ Name: name, ActionToUse: { Count: {} } })),
+    );
+    for (const name of inbound.RuleActionOverrides.map((o: { Name: string }) => o.Name)) {
+      expect(name).toMatch(/_BODY$/);
+    }
   });
 
   it('WP-603 AC5 Q-694 point 3 the limits come from config', () => {
     const custom = parseEnvironmentConfig({
       ...testConfig,
-      edge: { waf: { inboundPerPathLimit: 42, perIpLimit: 4242, evaluationWindowSeconds: 60 } },
+      edge: {
+        waf: {
+          inboundPerPathLimit: 42,
+          perIpLimit: 4242,
+          consolePerIpLimit: 424,
+          evaluationWindowSeconds: 60,
+        },
+      },
     });
     expect(custom.edge.waf).toEqual({
       inboundPerPathLimit: 42,
       perIpLimit: 4242,
+      consolePerIpLimit: 424,
       evaluationWindowSeconds: 60,
     });
     // Documented defaults when an environment names none.
     const { edge: _edge, ...withoutEdge } = testConfig;
     expect(parseEnvironmentConfig(withoutEdge).edge).toEqual({
-      waf: { inboundPerPathLimit: 600, perIpLimit: 3000, evaluationWindowSeconds: 300 },
+      waf: {
+        inboundPerPathLimit: 600,
+        perIpLimit: 3000,
+        consolePerIpLimit: 3000,
+        evaluationWindowSeconds: 300,
+      },
       throttle: { rateLimit: 500, burstLimit: 1000 },
     });
     expect(() =>

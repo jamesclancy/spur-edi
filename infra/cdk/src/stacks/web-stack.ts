@@ -12,10 +12,12 @@ import {
 import { CloudFrontTarget } from 'aws-cdk-lib/aws-route53-targets';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
+import { CfnWebACL } from 'aws-cdk-lib/aws-wafv2';
 import type { Construct } from 'constructs';
 import type { EnvironmentConfig } from '../config/index.ts';
 import { NextSite, type NextSiteCode } from '../constructs/next-site.ts';
 import { removalPolicyOf, SpurStack, type SpurStackProps } from './common.ts';
+import { ORIGIN_SECRET_HEADER, wafVisibility } from './edge-stack.ts';
 import { grantKey } from './grants.ts';
 
 /** The environment's hosted zone by id and name: no lookup at synth (WP-603 deliverable 7). */
@@ -54,6 +56,14 @@ export class WebStack extends SpurStack {
   readonly site: NextSite;
   readonly sessionSecret: Secret;
   readonly oidcClientSecret: Secret;
+  /** What CloudFront sends to the server function (Q-775); the console's proxy requires it. */
+  readonly originSecret: Secret;
+  /**
+   * What the server sends with its API calls; the API web ACL's per-IP rule leaves such requests
+   * out, since they all come from a few shared Lambda addresses (the console ACL limits browsers).
+   */
+  readonly consoleMarker: Secret;
+  readonly webAcl: CfnWebACL;
 
   constructor(scope: Construct, id: string, props: WebStackProps) {
     super(scope, id, props);
@@ -80,6 +90,22 @@ export class WebStack extends SpurStack {
       removalPolicy,
     });
 
+    const edgeSecret = (id: string, secretName: string, description: string) =>
+      new Secret(this, id, {
+        secretName: `spur/${config.envName}/web/${secretName}`,
+        description: `spur ${config.envName}: ${description}`,
+        encryptionKey: key,
+        generateSecretString: { passwordLength: 64, excludePunctuation: true },
+        removalPolicy,
+      });
+    this.originSecret = edgeSecret('OriginSecret', 'origin', 'CloudFront origin header (Q-775)');
+    this.consoleMarker = edgeSecret(
+      'ConsoleMarker',
+      'console-marker',
+      'console marker for the API',
+    );
+    this.webAcl = new CfnWebACL(this, 'ConsoleWebAcl', consoleWebAclProps(config));
+
     const zone = hostedZoneOf(this, config);
     const certificate = new Certificate(this, 'ConsoleCertificate', {
       domainName: domains.console,
@@ -95,6 +121,9 @@ export class WebStack extends SpurStack {
       removalPolicy,
       domainName: domains.console,
       certificate,
+      webAclId: this.webAcl.attrArn,
+      // A dynamic reference, resolved at deploy: the value is not in the template (Q-775).
+      originHeaders: { [ORIGIN_SECRET_HEADER]: this.originSecret.secretValue.unsafeUnwrap() },
       environment: {
         SPUR_RUNTIME: 'aws',
         APP_URL: `https://${domains.console}`,
@@ -109,6 +138,8 @@ export class WebStack extends SpurStack {
         // Q-692: ARNs only; the values are read through the extension at start.
         SPUR_WEB_SESSION_SECRET_ARN: this.sessionSecret.secretArn,
         SPUR_WEB_OIDC_CLIENT_SECRET_ARN: this.oidcClientSecret.secretArn,
+        SPUR_WEB_ORIGIN_SECRET_ARN: this.originSecret.secretArn,
+        SPUR_WEB_CONSOLE_MARKER_ARN: this.consoleMarker.secretArn,
       },
     });
 
@@ -118,7 +149,12 @@ export class WebStack extends SpurStack {
       new PolicyStatement({
         effect: Effect.ALLOW,
         actions: ['secretsmanager:GetSecretValue'],
-        resources: [this.sessionSecret.secretArn, this.oidcClientSecret.secretArn],
+        resources: [
+          this.sessionSecret.secretArn,
+          this.oidcClientSecret.secretArn,
+          this.originSecret.secretArn,
+          this.consoleMarker.secretArn,
+        ],
       }),
     );
     grantKey(role, { keyArn: key.keyArn, region: this.region }, { decrypt: ['secretsmanager'] });
@@ -135,4 +171,37 @@ export class WebStack extends SpurStack {
       description: 'The console',
     });
   }
+}
+
+/**
+ * The console's web ACL: a rate limit per browser IP, the real viewer address at this edge. It
+ * replaces, for console traffic, the API ACL's per-IP rule, which would otherwise count every
+ * user's calls against the few shared addresses the server function calls from.
+ */
+export function consoleWebAclProps(
+  config: EnvironmentConfig,
+): ConstructorParameters<typeof CfnWebACL>[2] {
+  const { waf } = config.edge;
+  return {
+    name: `spur-${config.envName}-console`,
+    description: `spur ${config.envName}: console rate limit per browser IP`,
+    scope: 'CLOUDFRONT',
+    defaultAction: { allow: {} },
+    visibilityConfig: wafVisibility(`spur-${config.envName}-console`),
+    rules: [
+      {
+        name: 'PerIp',
+        priority: 0,
+        action: { block: {} },
+        statement: {
+          rateBasedStatement: {
+            limit: waf.consolePerIpLimit,
+            evaluationWindowSec: waf.evaluationWindowSeconds,
+            aggregateKeyType: 'IP',
+          },
+        },
+        visibilityConfig: wafVisibility('ConsolePerIp'),
+      },
+    ],
+  };
 }

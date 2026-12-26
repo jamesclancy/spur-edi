@@ -111,7 +111,7 @@ describe('REQ-CON-003 environment config', () => {
     expect(messageOf(() => loadEnvironmentConfig('test', { region: 'eu-west-1' }))).toMatch(
       /availabilityZones/,
     );
-    // SPEC-Q-777: the edge stacks need us-east-1 (CloudFront certificates, CLOUDFRONT web ACLs).
+    // Q-777: the edge stacks need us-east-1 (CloudFront certificates, CLOUDFRONT web ACLs).
     expect(
       messageOf(() =>
         loadEnvironmentConfig('test', {

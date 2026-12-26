@@ -75,8 +75,10 @@ const edge = z.strictObject({
     .strictObject({
       /** REQ-SEC-006: requests per window to one `/inbound/{tenant}/{channel}` path. */
       inboundPerPathLimit: wafLimit.default(600),
-      /** Requests per window from one client IP, to any path. */
+      /** Requests per window from one client IP, to any API path (console calls excluded). */
       perIpLimit: wafLimit.default(3000),
+      /** Requests per window from one browser IP to the console (its own web ACL). */
+      consolePerIpLimit: wafLimit.default(3000),
       evaluationWindowSeconds: z
         .number()
         .refine((n) => (WAF_WINDOWS as readonly number[]).includes(n), {
@@ -331,7 +333,7 @@ export const environmentConfigSchema = z
         message: `not in region ${config.region}: ${outside.join(', ')}`,
       });
     }
-    // SPEC-Q-777: CloudFront certificates and CLOUDFRONT-scope web ACLs exist only in us-east-1,
+    // Q-777: CloudFront certificates and CLOUDFRONT-scope web ACLs exist only in us-east-1,
     // and the edge stacks create them beside their origins.
     if (config.region !== 'us-east-1') {
       ctx.addIssue({

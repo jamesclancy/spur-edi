@@ -68,6 +68,10 @@ export interface NextSiteProps {
   readonly domainName: string;
   /** A certificate in us-east-1 for `domainName` (CloudFront). */
   readonly certificate: ICertificate;
+  /** Headers CloudFront adds to every request for the server (the Q-775 origin guard). */
+  readonly originHeaders: Readonly<Record<string, string>>;
+  /** The console's web ACL (scope CLOUDFRONT). */
+  readonly webAclId: string;
 }
 
 /**
@@ -119,8 +123,9 @@ export class NextSite extends Construct {
       paramsAndSecrets: SECRETS_EXTENSION,
       environment: { ...props.environment },
     });
-    // SPEC-Q-775: a public function URL. CloudFront origin access control signs requests to a
-    // function URL, but then every POST must carry its body's SHA-256, which browsers do not send.
+    // Q-775: a public function URL. CloudFront origin access control signs requests to a function
+    // URL, but then every POST must carry its body's SHA-256, which browsers do not send. So
+    // CloudFront sends `originHeaders` instead, which the console's proxy requires.
     const url = this.server.addFunctionUrl({ authType: FunctionUrlAuthType.NONE });
 
     const assetsOrigin = S3BucketOrigin.withOriginAccessControl(this.bucket, {
@@ -130,11 +135,15 @@ export class NextSite extends Construct {
       comment: `${props.name}: console`,
       domainNames: [props.domainName],
       certificate: props.certificate,
+      webAclId: props.webAclId,
       // REQ-SEC-004: TLS 1.2 or later for viewers.
       minimumProtocolVersion: SecurityPolicyProtocol.TLS_V1_2_2021,
       httpVersion: HttpVersion.HTTP2_AND_3,
       defaultBehavior: {
-        origin: new FunctionUrlOrigin(url, { readTimeout: Duration.seconds(props.timeoutSeconds) }),
+        origin: new FunctionUrlOrigin(url, {
+          readTimeout: Duration.seconds(props.timeoutSeconds),
+          customHeaders: { ...props.originHeaders },
+        }),
         viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         allowedMethods: AllowedMethods.ALLOW_ALL,
         cachePolicy: CachePolicy.CACHING_DISABLED,

@@ -115,17 +115,19 @@ export function buildSpurApp(
     functionCode: options.functionCode,
     description: `spur ${config.envName}: HTTP API, api and inbound-http functions`,
   });
-  const edge = new EdgeStack(app, name('edge'), {
-    ...common,
-    api,
-    description: `spur ${config.envName}: API CloudFront, WAF and the http-in mTLS domain`,
-  });
   const web = new WebStack(app, name('web'), {
     ...common,
     key: keys.key,
     payloadBucket: storage.payloadBucket,
     webCode: options.webCode,
     description: `spur ${config.envName}: console (OpenNext on CloudFront, S3 and Lambda)`,
+  });
+  const edge = new EdgeStack(app, name('edge'), {
+    ...common,
+    api,
+    // The API web ACL's per-IP rule leaves the console server's marked calls out.
+    consoleMarker: web.consoleMarker,
+    description: `spur ${config.envName}: API CloudFront, WAF and the http-in mTLS domain`,
   });
 
   const inbound = new InboundStack(app, name('inbound'), {

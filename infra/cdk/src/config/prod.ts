@@ -56,11 +56,11 @@ export const prod: EnvironmentConfigInput = {
   },
   logRetentionDays: 365,
   indexerStream: { batchSize: 100, maxBatchingWindowSeconds: 1, retryAttempts: 10 },
-  // Q-730: the sender is in the environment's zone (a placeholder until SPEC-Q-776 is answered);
+  // Q-730: the sender is in the environment's zone (a placeholder until the first deploy, Q-776);
   // the OIDC issuer and audience stay placeholders until WP-603b sets them from Cognito.
   mailSender: 'noreply@spur.invalid',
   oidc: { issuer: 'https://auth.spur.invalid', audience: 'spur-prod' },
-  // SPEC-Q-776: placeholders under the reserved .invalid domain until the spec owner names the
+  // Q-776: placeholders under the reserved .invalid domain until the spec owner names the
   // real zone. consoleOrigins must include the console's origin.
   domains: {
     hostedZoneId: 'Z0000000000PLACEHOLDER',
@@ -70,7 +70,12 @@ export const prod: EnvironmentConfigInput = {
   },
   // Q-694 point 3: the documented defaults, spelt out.
   edge: {
-    waf: { inboundPerPathLimit: 600, perIpLimit: 3000, evaluationWindowSeconds: 300 },
+    waf: {
+      inboundPerPathLimit: 600,
+      perIpLimit: 3000,
+      consolePerIpLimit: 3000,
+      evaluationWindowSeconds: 300,
+    },
     throttle: { rateLimit: 500, burstLimit: 1000 },
   },
   mtls: { domain: 'mtls.spur.invalid', truststoreKey: 'truststore.pem' },
