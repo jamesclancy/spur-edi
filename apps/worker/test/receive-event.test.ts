@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { createAdapters } from '@spur/adapters-local';
 import type { IncomingFile, ReceiveSink } from '@spur/channels';
 import { MemoryS3Server } from '@spur/channels/testing';
@@ -86,9 +87,11 @@ async function setup(options: { failSink?: boolean } = {}) {
     metrics: () => {},
   });
   const files: IncomingFile[] = [];
+  const runIds: string[] = [];
   const sink: ReceiveSink = {
     receive(tenantId, channel, file, opts) {
       files.push(file);
+      runIds.push(opts.runId);
       if (options.failSink === true) throw new Error('tracking unavailable');
       return runs.eventSink.receive(tenantId, channel, file, opts);
     },
@@ -103,7 +106,7 @@ async function setup(options: { failSink?: boolean } = {}) {
     log,
   });
   const put = (key: string) => server.putObject(BUCKET, key, Buffer.from(BYTES));
-  return { adapters, handle, files, lines, put };
+  return { adapters, handle, files, lines, put, runIds };
 }
 
 /** No log line holds the key, the file name or the bytes. */
@@ -145,6 +148,22 @@ describe('job-ingest S3 inbox events (WP-602c AC1)', () => {
     const first = await handle(s3Event(key));
     const again = await handle(s3Event(key));
     expect(again).toEqual(first);
+  });
+
+  it('NFR-08 WP-602c AC1 each event gets its own run id, and a retry of one event keeps it', async () => {
+    const { handle, put, runIds } = await setup();
+    const key = inboxKey(S3_CHANNEL, 'orders.edi');
+    put(key);
+    const first = s3Event(key);
+    const second = { ...s3Event(key), id: '27793124-05d4-b198-2fde-7ededc63b104' };
+    await handle(first);
+    await handle(structuredClone(first));
+    await handle(second);
+    const [a, retry, b] = runIds;
+    expect(a).toBeDefined();
+    expect(retry).toBe(a);
+    expect(b).toBeDefined();
+    expect(b).not.toBe(a);
   });
 
   it.each([
@@ -247,11 +266,24 @@ describe('job-ingest AS2 MDN events (WP-602c AC3)', () => {
 });
 
 describe('job-ingest unknown events and failures (WP-602c AC4)', () => {
+  const secretName = 'acme-secret-orders.edi';
+  const secretKey = inboxKey(S3_CHANNEL, secretName);
   it.each([
-    ['an S3 Object Deleted event', { ...s3Event('x'), 'detail-type': 'Object Deleted' }],
-    ['another source', { id: 'e-1', source: 'aws.ec2', 'detail-type': 'X', detail: {} }],
-    ['an SQS batch', { Records: [{ body: BYTES }] }],
-    ['not an object', BYTES],
+    ['an S3 Object Deleted event', { ...s3Event(secretKey), 'detail-type': 'Object Deleted' }],
+    [
+      'an unknown Transfer Family detail type',
+      {
+        ...structuredClone(as2Payload),
+        'detail-type': 'AS2 Something New',
+        detail: { ...structuredClone(as2Payload).detail, 'file-key': secretKey, body: BYTES },
+      },
+    ],
+    [
+      'another source',
+      { id: 'e-1', source: 'aws.ec2', 'detail-type': 'X', detail: { key: secretKey, body: BYTES } },
+    ],
+    ['an SQS batch', { Records: [{ body: BYTES, key: secretKey }] }],
+    ['not an object', `${BYTES}${secretKey}`],
   ])(
     'REQ-CON-008 WP-602c AC4 %s is dropped with a log line without payload content',
     async (_, event) => {
@@ -259,7 +291,7 @@ describe('job-ingest unknown events and failures (WP-602c AC4)', () => {
       await expect(handle(event)).resolves.toMatchObject({ outcome: 'ignored' });
       expect(files).toEqual([]);
       expect(lines).toContainEqual(expect.objectContaining({ message: 'receive_event.ignored' }));
-      expectNoPayload(lines, 'orders.edi');
+      expectNoPayload(lines, secretKey, secretName, 'invoice.edi', '<msg-1@bigbox>');
     },
   );
 
@@ -291,19 +323,44 @@ describe('job-ingest unknown events and failures (WP-602c AC4)', () => {
 });
 
 describe('the inbox client (Q-704)', () => {
-  it('Q-704 WP-602c reads only inbox objects of the payload bucket and nothing else', async () => {
+  const setupReader = () => {
     const server = new MemoryS3Server({ clock: createAdapters('memory', {}).clock });
     server.createBucket(BUCKET);
     server.putObject(BUCKET, inboxKey(S3_CHANNEL, 'a'), Buffer.from(BYTES));
-    server.putObject(BUCKET, `t/${TENANT}/config/1.json.zst`, Buffer.from(BYTES));
-    const client = inboxReader(
-      server.factory({ region: 'us-east-1', forcePathStyle: true }),
-      BUCKET,
-    );
-    await expect(client.get(BUCKET, inboxKey(S3_CHANNEL, 'a'))).resolves.toBeDefined();
-    expect(() => client.get(BUCKET, `t/${TENANT}/config/1.json.zst`)).toThrow('inbox');
-    expect(() => client.get('other', inboxKey(S3_CHANNEL, 'a'))).toThrow('inbox');
-    expect(() => client.list(BUCKET, `t/${TENANT}/`)).toThrow('inbox');
-    expect(() => client.delete(BUCKET, inboxKey(S3_CHANNEL, 'a'))).toThrow('inbox');
+    return inboxReader(server.factory({ region: 'us-east-1', forcePathStyle: true }), BUCKET);
+  };
+
+  it('Q-704 WP-602c reads an inbox object of the payload bucket', async () => {
+    await expect(setupReader().get(BUCKET, inboxKey(S3_CHANNEL, 'a'))).resolves.toBeDefined();
+  });
+
+  it.each([
+    ['a config object', `t/${TENANT}/config/1.json.zst`],
+    ['a received copy', `t/${TENANT}/in/2026-12-26/x`],
+    ['a key deeper than the inbox', inboxKey(S3_CHANNEL, 'processed/x.json')],
+    ['the inbox folder itself', `t/${TENANT}/inbox/${S3_CHANNEL}/`],
+    ['a channel folder without a file', `t/${TENANT}/inbox/${S3_CHANNEL}`],
+    ['a look-alike folder', `t/${TENANT}/inboxes/${S3_CHANNEL}/a`],
+    ['a key outside t/', `inbox/${S3_CHANNEL}/a`],
+  ])('Q-704 WP-602c get refuses %s', (_, key) => {
+    expect(() => setupReader().get(BUCKET, key)).toThrow('inbox');
+  });
+
+  it('Q-704 WP-602c get refuses another bucket', () => {
+    expect(() => setupReader().get('other', inboxKey(S3_CHANNEL, 'a'))).toThrow('inbox');
+  });
+
+  it('Q-704 REQ-SEC-011 WP-602c every operation other than get is refused', () => {
+    const client = setupReader();
+    const key = inboxKey(S3_CHANNEL, 'a');
+    const calls: [string, () => unknown][] = [
+      ['list', () => client.list(BUCKET, `t/${TENANT}/inbox/${S3_CHANNEL}/`)],
+      ['put', () => client.put(BUCKET, key, Readable.from([Buffer.from(BYTES)]), 8)],
+      ['copy', () => client.copy(BUCKET, key, inboxKey(S3_CHANNEL, 'b'))],
+      ['delete', () => client.delete(BUCKET, key)],
+      ['head', () => client.head(BUCKET, key)],
+      ['headBucket', () => client.headBucket(BUCKET)],
+    ];
+    for (const [name, call] of calls) expect(call, name).toThrow('inbox');
   });
 });

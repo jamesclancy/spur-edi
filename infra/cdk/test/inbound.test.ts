@@ -331,7 +331,7 @@ describe('SES receipt rules from config (WP-602c AC8)', () => {
       const channel = mailboxes[i]?.channelId;
       expect(action?.S3Action.ObjectKeyPrefix).toBe(`t/${TENANT}/inbox/${channel}/`);
       expect(text(action?.S3Action.BucketName)).toBe('<bucket>');
-      // SPEC-Q-767: no client-side KmsKeyArn; the bucket's SSE-KMS encrypts the object.
+      // Q-767: no client-side KmsKeyArn; the bucket's SSE-KMS encrypts the object.
       expect(action?.S3Action.KmsKeyArn).toBeUndefined();
       expect(JSON.stringify(action?.S3Action.IamRoleArn)).toContain('SesInboundRole');
     }
@@ -365,6 +365,22 @@ describe('SES receipt rules from config (WP-602c AC8)', () => {
         mailboxes: [{ ...mailboxes[0], recipient: 'x@other.example' }],
       }),
     ).toThrow(/inbound\.ses\.mailboxes\.0\.recipient/);
+  });
+
+  it.each([
+    ['the same address', 'orders@in.example.com'],
+    ['the same address in another case', 'Orders@IN.example.com'],
+  ])('REQ-SEC-001 Q-766 WP-602c AC8 %s in two mailboxes is refused', (_, second) => {
+    const other = '01900000-0000-7000-8000-000000000002';
+    expect(() =>
+      synthWith({
+        domains: ['in.example.com'],
+        mailboxes: [
+          { recipient: 'orders@in.example.com', tenantId: TENANT, channelId: CHANNEL_A },
+          { recipient: second, tenantId: other, channelId: CHANNEL_B },
+        ],
+      }),
+    ).toThrow(/inbound\.ses\.mailboxes\.1\.recipient: each address has one mailbox/);
   });
 
   it('WP-602c AC8 the rule set is activated only when the config says so', () => {

@@ -155,7 +155,7 @@ const inbound = z.strictObject({
     /** The mail domains SES receives for; verification and MX records are configuration. */
     domains: z.array(mailDomain).default([]),
     /**
-     * SPEC-Q-766: one address per `ses-in` channel; its mail goes to that channel's inbox prefix
+     * Q-766: one address per `ses-in` channel; its mail goes to that channel's inbox prefix
      * `t/<tenantId>/inbox/<channelId>/`. The address must be in one of `domains`.
      */
     mailboxes: z
@@ -294,7 +294,19 @@ export const environmentConfigSchema = z
     }
     const domains = new Set(config.inbound.ses.domains);
     const channels = new Set<string>();
+    const recipients = new Set<string>();
     config.inbound.ses.mailboxes.forEach((mailbox, i) => {
+      // SES matches recipients case-insensitively and runs every matching rule: one address in
+      // two mailboxes would store each message in both channels' inboxes, across tenants.
+      const recipient = mailbox.recipient.toLowerCase();
+      if (recipients.has(recipient)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['inbound', 'ses', 'mailboxes', i, 'recipient'],
+          message: 'each address has one mailbox (compared ignoring case)',
+        });
+      }
+      recipients.add(recipient);
       const domain = mailbox.recipient.slice(mailbox.recipient.lastIndexOf('@') + 1);
       if (!domains.has(domain.toLowerCase())) {
         ctx.addIssue({

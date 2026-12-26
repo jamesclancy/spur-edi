@@ -61,7 +61,7 @@ export const AS2_DETAIL_TYPES = [
 /** Transfer Family's ports: SFTP, and AS2 over HTTP. */
 export const TRANSFER_PORTS = { SFTP: 22, AS2: 5080 } as const;
 
-/** What `job-ingest` reads in the payload bucket, below `t/<tenantId>/` (SPEC-Q-768). */
+/** What `job-ingest` reads in the payload bucket, below `t/<tenantId>/` (Q-768). */
 export const JOB_INGEST_READS = ['inbox', 'config', 'in', 'archive'] as const;
 /** What `job-ingest` writes: the received copy and, for channels with `archive`, the archive. */
 export const JOB_INGEST_WRITES = ['in', 'archive'] as const;
@@ -284,8 +284,8 @@ export class InboundStack extends SpurStack {
 
   /**
    * The SES receipt rule set (deliverable 6): one rule per configured mailbox, which stores the
-   * raw message in its `ses-in` channel's inbox prefix (SPEC-Q-766). The bucket's default SSE-KMS
-   * with the environment key encrypts it (SPEC-Q-767). Inactive unless the config activates it.
+   * raw message in its `ses-in` channel's inbox prefix (Q-766). The bucket's default SSE-KMS
+   * with the environment key encrypts it (Q-767). Inactive unless the config activates it.
    */
   private createMailRuleSet(props: InboundStackProps): string {
     const { config } = props;

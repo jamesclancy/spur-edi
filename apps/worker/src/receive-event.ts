@@ -37,7 +37,7 @@ const MDN_DETAIL_TYPES: ReadonlySet<string> = new Set([
 /**
  * Channel types whose inbox objects the S3 path leaves alone: `as2` files are received from
  * the payload event, which carries the AS2 ids (Q-134); `ses-in` objects are raw messages that
- * the channel's poll splits into attachments (SPEC-Q-765).
+ * the channel's poll splits into attachments (Q-765).
  */
 const NOT_FROM_S3_EVENTS: ReadonlySet<string> = new Set([AS2_CHANNEL_TYPE, SES_IN_CHANNEL_TYPE]);
 
@@ -153,7 +153,7 @@ export function createReceiveEventHandler(
     }
     const { bucket, object: created } = parsed.data;
     if (bucket.name !== deps.bucket) return ignore('bucket');
-    // SPEC-Q-769: the key is used as given, not URL-decoded.
+    // Q-769: the key is used as given, not URL-decoded.
     const object = inboxObject(bucket.name, created.key, created.size);
     if (object === undefined) return ignore('key');
     const channel = await inboundChannel(deps, object);
