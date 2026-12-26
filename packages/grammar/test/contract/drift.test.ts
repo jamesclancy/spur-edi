@@ -8,6 +8,7 @@ import {
   type Documentation,
   type Editype,
   type Envelope,
+  type EnvelopeKind,
   FIELD_TYPES,
   type GrammarDocument,
   type GrammarRefObject,
@@ -103,6 +104,8 @@ describe('schema-to-types drift', () => {
       'namespaces',
       'transactionSetId',
       'x12Version',
+      'sheet',
+      'template',
     ]);
     const separators = keys<Separators>()([
       'segment',
@@ -110,6 +113,7 @@ describe('schema-to-types drift', () => {
       'component',
       'repetition',
       'release',
+      'tag',
     ]);
     const strictness = keys<Strictness>()(['unknownRecord', 'length', 'mandatory', 'codes']);
     const envelope = keys<Envelope>()(['kind', 'documentStart', 'documentEnd']);
@@ -137,7 +141,7 @@ describe('schema-to-types drift', () => {
     expect(props(defs.grammarRefObject)).toEqual(sorted(ref));
   });
 
-  it('REQ-GRM-001 enums match', () => {
+  it('REQ-GRM-001 CR-043 enums match', () => {
     const editypes: Record<Editype, true> = {
       edifact: true,
       x12: true,
@@ -146,8 +150,22 @@ describe('schema-to-types drift', () => {
       csv: true,
       fixed: true,
       raw: true,
+      idoc: true,
+      tradacoms: true,
+      xlsx: true,
+      template: true,
     };
     expect((defs.editype as { enum: string[] }).enum).toEqual(Object.keys(editypes));
+    // CR-043: the envelope kinds.
+    const kinds: Record<EnvelopeKind, true> = {
+      edifact: true,
+      x12: true,
+      tradacoms: true,
+      idoc: true,
+    };
+    const envelopeProps = (defs.envelope as { properties: Record<string, { enum: string[] }> })
+      .properties;
+    expect(envelopeProps.kind?.enum).toEqual(Object.keys(kinds));
     expect((defs.fieldType as { enum: string[] }).enum).toEqual([...FIELD_TYPES]);
     expect((defs.usage as { enum: string[] }).enum).toEqual([...USAGES]);
     // CR-028: the grammar's X12 versions are the ones the envelope settings know.
