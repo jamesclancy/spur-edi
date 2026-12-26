@@ -220,7 +220,7 @@ describe('WP-604b deliverable 3 runtime selection', () => {
 });
 
 describe('the large-file path under aws (CR-044)', () => {
-  it('CR-044 SPEC-Q-800 is on with the large queue URL and off without it', () => {
+  it('CR-044 Q-800 is on with the large queue URL and off without it', () => {
     const caps = { SPUR_MAX_FILE_BYTES: '1000', SPUR_LARGE_FILE_MAX_BYTES: '5000' };
     const withLarge = { ...AWS_ENV, ...caps, SPUR_SQS_LARGE_URL: `${QUEUE}-large` };
     expect(awsFileLimits(withLarge, parseAwsAdapterEnv(withLarge))).toEqual({

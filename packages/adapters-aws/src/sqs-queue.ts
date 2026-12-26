@@ -30,7 +30,7 @@ const delaySchema = z.int().min(0).max(900);
 /**
  * The URL of each job queue. `large` (CR-044) may be absent until its infrastructure is deployed
  * (WP-709b): a send to it then fails with CONFIG_INVALID and the consumer leaves it alone.
- * SPEC-Q-800
+ * Q-800
  */
 export type QueueUrls = Readonly<Record<Exclude<QueueName, 'large'>, string> & { large?: string }>;
 

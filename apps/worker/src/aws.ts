@@ -104,7 +104,7 @@ export function buildAwsChannelRegistry(options: AwsChannelRegistryOptions): Cha
 /**
  * The size caps of the `aws` worker (CR-044). Without the `large` queue's URL, which WP-709b
  * deploys, the large-file path stays off: a file above the Lambda cap fails with FILE_TOO_LARGE
- * as in v1 instead of waiting on a queue that does not exist. SPEC-Q-800
+ * as in v1 instead of waiting on a queue that does not exist. Q-800
  */
 export function awsFileLimits(
   source: Record<string, string | undefined>,

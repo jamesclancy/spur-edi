@@ -63,7 +63,7 @@ export const awsAdapterEnvSchema = z.object({
   SPUR_SQS_PROCESS_URL: httpsUrl,
   SPUR_SQS_FLUSH_URL: httpsUrl,
   SPUR_SQS_DELIVER_URL: httpsUrl,
-  /** The `large` queue (CR-044); optional until WP-709b deploys it. SPEC-Q-800 */
+  /** The `large` queue (CR-044); optional until WP-709b deploys it. Q-800 */
   SPUR_SQS_LARGE_URL: httpsUrl.optional(),
   /** The `ingest` queue each poll schedule sends its tick to. */
   SPUR_SQS_INGEST_ARN: arn,

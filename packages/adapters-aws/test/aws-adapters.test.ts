@@ -129,7 +129,7 @@ describe('awsAdapterEnvSchema (WP-604b deliverable 1)', () => {
     }
   });
 
-  it('CR-044 SPEC-Q-800 SPUR_SQS_LARGE_URL is optional, and https when set', () => {
+  it('CR-044 Q-800 SPUR_SQS_LARGE_URL is optional, and https when set', () => {
     expect(parseAwsAdapterEnv(AWS_ENV).SPUR_SQS_LARGE_URL).toBeUndefined();
     const large = `${AWS_ENV.SPUR_SQS_DELIVER_URL}-large`;
     expect(parseAwsAdapterEnv({ ...AWS_ENV, SPUR_SQS_LARGE_URL: large }).SPUR_SQS_LARGE_URL).toBe(

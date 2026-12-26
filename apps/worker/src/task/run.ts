@@ -20,7 +20,7 @@ const envSchema = z.object({
   }),
   /**
    * How often the queue has handed the message out, so the engine ends a job in `error` before
-   * the DLQ takes it (section 8). The Pipe passes the SQS attribute; default 1. SPEC-Q-800
+   * the DLQ takes it (section 8). The Pipe passes the SQS attribute; default 1. Q-800
    */
   SPUR_JOB_RECEIVE_COUNT: z
     .string()
