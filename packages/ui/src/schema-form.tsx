@@ -132,6 +132,23 @@ export function SchemaForm({
 
 const join = (name: string, key: string) => (name ? `${name}.${key}` : key);
 
+/**
+ * The field's value when it mounts, for the server HTML. react-hook-form fills registered fields
+ * only once the browser has hydrated, so without this the server-rendered form is empty until
+ * then, and stays empty if hydration never happens. Call it after `register(name)`, which puts
+ * the stored value (or an appended row's value) in the form values. Read once: later renders
+ * leave the DOM to react-hook-form.
+ */
+function useInitialValue(name: string): unknown {
+  const { getValues } = useFormContext();
+  const [initial] = useState(() => getValues(name) as unknown);
+  return initial;
+}
+
+/** `defaultValue` for a text input, textarea or select; nothing when the form has no value. */
+const initialText = (v: unknown) =>
+  typeof v === 'string' || typeof v === 'number' ? { defaultValue: String(v) } : {};
+
 interface NodeProps {
   schema: JsonSchema;
   name: string;
@@ -225,6 +242,8 @@ function VariantFields({ schema, name, prefix }: NodeProps) {
   const key = discriminatorOf(options) as string;
   const tagName = join(name, key);
   const { register } = useFormContext();
+  const tagField = register(tagName);
+  const initialTag = useInitialValue(tagName);
   const tag = useWatch({ name: tagName });
   const option = variantFor(schema, { [key]: tag }) ?? options[0] ?? {};
   const id = `${prefix}-${tagName}`;
@@ -232,7 +251,7 @@ function VariantFields({ schema, name, prefix }: NodeProps) {
     <>
       <div className="flex flex-col gap-1 text-sm">
         <label htmlFor={id}>{humanize(key)}</label>
-        <select id={id} className={control} {...register(tagName)}>
+        <select id={id} className={control} {...initialText(initialTag)} {...tagField}>
           {options.map((o) => {
             const v = String(o.properties?.[key]?.const);
             return (
@@ -348,12 +367,20 @@ function LeafField({
     'aria-required': required || undefined,
   };
   const field = register(name, rulesFor(schema, label, required));
+  const initial = useInitialValue(name);
   const triState = kind === 'boolean' && !required && schema.default === undefined;
   if (kind === 'boolean' && !triState) {
     return (
       <div className="flex flex-col gap-1 text-sm">
         <div className="flex items-center gap-2">
-          <input id={id} type="checkbox" className={focusRing} {...aria} {...field} />
+          <input
+            id={id}
+            type="checkbox"
+            className={focusRing}
+            defaultChecked={initial === true}
+            {...aria}
+            {...field}
+          />
           <label htmlFor={id}>{label}</label>
         </div>
         <Help id={id} text={help} error={error} />
@@ -369,7 +396,7 @@ function LeafField({
         ]
       : (schema.enum ?? []).map((v) => [String(v), String(v)]);
     input = (
-      <select id={id} className={control} {...aria} {...field}>
+      <select id={id} className={control} {...initialText(initial)} {...aria} {...field}>
         {(!required || schema.default === undefined) && (
           <option value="">{required ? 'Choose…' : 'Not set'}</option>
         )}
@@ -381,7 +408,16 @@ function LeafField({
       </select>
     );
   } else if (kind === 'json') {
-    input = <textarea id={id} rows={4} className={cn(control, 'font-mono')} {...aria} {...field} />;
+    input = (
+      <textarea
+        id={id}
+        rows={4}
+        className={cn(control, 'font-mono')}
+        {...initialText(initial)}
+        {...aria}
+        {...field}
+      />
+    );
   } else {
     input = (
       <input
@@ -391,6 +427,7 @@ function LeafField({
         autoComplete={schema.writeOnly ? 'new-password' : 'off'}
         inputMode={kind === 'number' ? 'decimal' : undefined}
         placeholder={schema.default !== undefined ? String(schema.default) : undefined}
+        {...initialText(initial)}
         {...aria}
         {...field}
       />
@@ -481,7 +518,6 @@ function ArrayField({ schema, name, label, required, prefix }: FieldProps) {
 
 function RecordField({ schema, name, label, prefix }: FieldProps) {
   const value = typeof schema.additionalProperties === 'object' ? schema.additionalProperties : {};
-  const { register } = useFormContext();
   const { fields, append, remove } = useFieldArray({ name });
   const keyRules: RegisterOptions = { required: 'Name is required' };
   if (schema.propertyNames?.pattern)
@@ -498,7 +534,7 @@ function RecordField({ schema, name, label, prefix }: FieldProps) {
         return (
           <div key={f.id} className="flex items-end gap-2">
             <RecordKey id={keyId} name={`${name}.${i}.key`} label={`${label} ${i + 1} name`}>
-              <input id={keyId} className={control} {...register(`${name}.${i}.key`, keyRules)} />
+              <RecordKeyInput id={keyId} name={`${name}.${i}.key`} rules={keyRules} />
             </RecordKey>
             <LeafField
               schema={unwrap(value)}
@@ -521,6 +557,13 @@ function RecordField({ schema, name, label, prefix }: FieldProps) {
       </div>
     </fieldset>
   );
+}
+
+function RecordKeyInput({ id, name, rules }: { id: string; name: string; rules: RegisterOptions }) {
+  const { register } = useFormContext();
+  const field = register(name, rules);
+  const initial = useInitialValue(name);
+  return <input id={id} className={control} {...initialText(initial)} {...field} />;
 }
 
 function RecordKey({
