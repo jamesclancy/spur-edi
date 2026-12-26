@@ -323,7 +323,7 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
     for (const s of statements) {
       for (const action of asArray(s.Action)) {
         expect(action).toMatch(
-          /^(es:ESHttp|dynamodb:(DescribeStream|GetRecords|GetShardIterator|ListStreams)$|sqs:|kms:|logs:|xray:Put(TraceSegments|TelemetryRecords)$)/,
+          /^(es:ESHttp|dynamodb:(DescribeStream|GetRecords|GetShardIterator|ListStreams|GetItem|PutItem)$|sqs:|kms:|logs:|xray:Put(TraceSegments|TelemetryRecords)$|s3:GetObject$|secretsmanager:GetSecretValue$|ses:SendEmail$)/,
         );
       }
     }
@@ -377,6 +377,8 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
     for (const role of [...readers, 'housekeeping', 'indexer', 'poll-scheduler']) {
       const resources = roleStatements(template(), roleIdByName(role))
         .filter((s) => asArray(s.Action).some((a) => a.startsWith('secretsmanager:')))
+        // The alert prefix (Q-806) has its own test below.
+        .filter((s) => !JSON.stringify(s.Resource).includes(`:secret:spur/${env}/alerts/`))
         .flatMap((s) => {
           expect(s.Action).toBe('secretsmanager:GetSecretValue');
           return asArray(s.Resource);
@@ -396,6 +398,48 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
     }
   });
 
+  it('WP-713 AC8 AC10 Q-806 the indexer sends email from the sender only and reads only the alert webhook secret prefix', () => {
+    const statements = roleStatements(template(), roleIdByName('indexer'));
+    const secrets = statements.filter((s) =>
+      asArray(s.Action).some((a) => a.startsWith('secretsmanager:')),
+    );
+    // Literal: the partition, then this account's alert prefix and nothing wider.
+    const alertArn = `:secretsmanager:${config.region}:${DUMMY_ACCOUNTS[env]}:secret:spur/${env}/alerts/*`;
+    expect(secrets.map((s) => [s.Action, s.Resource])).toEqual([
+      [
+        'secretsmanager:GetSecretValue',
+        { 'Fn::Join': ['', ['arn:', { Ref: 'AWS::Partition' }, alertArn]] },
+      ],
+    ]);
+    const ses = statements.filter((s) => asArray(s.Action).some((a) => a.startsWith('ses:')));
+    expect(ses).toHaveLength(1);
+    expect(ses[0]).toMatchObject({
+      Action: 'ses:SendEmail',
+      Condition: { StringEquals: { 'ses:FromAddress': config.mailSender } },
+    });
+    expect(JSON.stringify(ses[0]?.Resource)).toContain(
+      `:ses:${config.region}:${DUMMY_ACCOUNTS[env]}:identity/*`,
+    );
+    // Snapshot objects only, and the throttle and pointer items without any index.
+    const s3 = statements.filter((s) => asArray(s.Action).some((a) => a.startsWith('s3:')));
+    expect(s3.map((s) => [s.Action, JSON.stringify(s.Resource)])).toEqual([
+      ['s3:GetObject', expect.stringContaining('/t/*/config/*')],
+    ]);
+    const table = statements.filter((s) =>
+      asArray(s.Action).some((a) => a === 'dynamodb:GetItem' || a === 'dynamodb:PutItem'),
+    );
+    expect(table.map((s) => s.Action)).toEqual([['dynamodb:GetItem', 'dynamodb:PutItem']]);
+    expect(JSON.stringify(table[0]?.Resource)).not.toContain('index');
+  });
+
+  it('WP-713 the indexer gets the console URL and every function the alert secret prefix', () => {
+    const [, indexer] = functionsOf(template(), env).indexer as [string, Resource];
+    const variables = (indexer.Properties.Environment as { Variables: Record<string, string> })
+      .Variables;
+    expect(variables.SPUR_CONSOLE_URL).toBe(`https://${config.domains.console}`);
+    expect(variables.SPUR_ALERT_SECRETS_PREFIX).toBe(`spur/${env}/alerts/`);
+  });
+
   it('REQ-SEC-011 KMS: only Decrypt and GenerateDataKey, on the environment key, through the services each role uses', () => {
     const engine = {
       decrypt: ['dynamodb', 's3', 'secretsmanager', 'sqs'],
@@ -407,7 +451,7 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
       'job-flush': engine,
       'job-deliver': engine,
       housekeeping: { decrypt: ['dynamodb', 'sqs'], generate: ['sqs'] },
-      indexer: { decrypt: ['dynamodb', 'sqs'], generate: ['sqs'] },
+      indexer: { decrypt: ['dynamodb', 's3', 'secretsmanager', 'sqs'], generate: ['sqs'] },
       'channel-test': { decrypt: ['secretsmanager'], generate: [] },
       'poll-scheduler': { decrypt: ['sqs'], generate: ['sqs'] },
       'housekeeping-scheduler': { decrypt: [], generate: [] },
