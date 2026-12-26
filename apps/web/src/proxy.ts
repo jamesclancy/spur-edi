@@ -4,6 +4,7 @@ import { systemClock } from './server/clock';
 import { webEnv } from './server/env';
 import { checkGraphQLRequest } from './server/graphql-request-check';
 import { refreshTokens } from './server/oidc';
+import { primeWebSecrets } from './server/secrets';
 import { contentSecurityPolicy, newNonce, securityHeaders } from './server/security-headers';
 import { ensureFresh, isSignedIn, type SessionData, sessionOptions } from './server/session';
 
@@ -17,6 +18,8 @@ const GRAPHQL = '/api/graphql';
  * layout reads `x-nonce` for the theme script.
  */
 export async function proxy(request: NextRequest): Promise<NextResponse> {
+  // Q-692: under `aws` the session and OIDC secrets are read once per container first.
+  await primeWebSecrets();
   const env = webEnv();
   const nonce = newNonce();
   const csp = contentSecurityPolicy(nonce, env.storageOrigins);
