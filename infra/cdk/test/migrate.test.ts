@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
 import { INDEX_TEMPLATE_NAME, ISM_POLICY_ID } from '@spur/search';
-import { App, Aspects, Stack } from 'aws-cdk-lib';
+import { App, Aspects, SecretValue, Stack } from 'aws-cdk-lib';
 import type { Template } from 'aws-cdk-lib/assertions';
 import { Code, Function as LambdaFunction, Runtime } from 'aws-cdk-lib/aws-lambda';
 import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
@@ -348,6 +348,44 @@ describe('P6 note 3 REQ-SEC-004 AC5 the guard refuses weak database TLS in any f
     expect(() =>
       synthWith((stack) => `https://${new Secret(stack, 'H').secretArn}.example.invalid/`)(),
     ).not.toThrow();
+  });
+
+  it('P6 note 3 Q-692 AC5 credentials in a URL fail when the password is a {{resolve:…}} dynamic reference', () => {
+    const secretsManager = '{{resolve:secretsmanager:spur/test/db/app:SecretString:password}}';
+    const ssmSecure = '{{resolve:ssm-secure:/spur/pw:1}}';
+    for (const reference of [secretsManager, ssmSecure]) {
+      // As a plain string, and inside Fn::Join parts next to a token.
+      expect(
+        synthWith(
+          () => `postgres://spur_app:${reference}@db.example.invalid/spur?sslmode=verify-full`,
+        ),
+      ).toThrow(/X carries credentials in a URL/);
+      expect(
+        synthWith(
+          (stack) =>
+            `https://${new Secret(stack, 'U').secretName}:${reference}@search.example.invalid/`,
+        ),
+      ).toThrow(/X carries credentials in a URL/);
+      expect(forbiddenEnvironmentValue('X', `https://${reference}:x@search.example.invalid/`)).toBe(
+        'carries credentials in a URL',
+      );
+    }
+    // SecretValue.secretsManager by name renders as a dynamic reference too.
+    expect(
+      synthWith(
+        () =>
+          `https://admin:${SecretValue.secretsManager('spur/test/db/app', { jsonField: 'password' }).unsafeUnwrap()}@search.example.invalid/`,
+      ),
+    ).toThrow(/X carries credentials in a URL/);
+    // A user part alone is a credential; an @ after the authority is not.
+    expect(forbiddenEnvironmentValue('X', `https://${ssmSecure}@api.example.invalid/`)).toBe(
+      'carries credentials in a URL',
+    );
+    expect(
+      forbiddenEnvironmentValue('X', 'https://api.example.invalid/notify?to=ops@example.invalid'),
+    ).toBeUndefined();
+    // A dynamic reference with no credentials around it is fine.
+    expect(() => synthWith(() => `${secretsManager}`)()).not.toThrow();
   });
 
   it('P6 note 3 AC5 in the real app, PGSSLMODE=require on migrate fails synth, and the real stacks pass', () => {

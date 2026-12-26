@@ -165,6 +165,19 @@ export function forbiddenEnvironmentVariable(name: string): string | undefined {
   return undefined;
 }
 
+/** What an unresolved part of a value (a reference, a dynamic reference) stands for in its text. */
+const TOKEN_TEXT = 'TOKEN';
+
+/**
+ * A CloudFormation dynamic reference (`{{resolve:secretsmanager:…}}`, `{{resolve:ssm-secure:…}}`,
+ * `{{resolve:ssm:…}}`), resolved at deploy time; `SecretValue.secretsManager` renders as one.
+ */
+const DYNAMIC_REFERENCE = /\{\{\s*resolve:[\s\S]*?\}\}/gi;
+
+/** `text` with each dynamic reference replaced by `TOKEN`. */
+export const withoutDynamicReferences = (text: string): string =>
+  text.replace(DYNAMIC_REFERENCE, TOKEN_TEXT);
+
 /** The only `sslmode` that verifies the server's name and certificate (REQ-SEC-004). */
 const STRONG_SSLMODE = 'verify-full';
 
@@ -178,7 +191,9 @@ export function forbiddenEnvironmentValue(name: string, value: string): string |
     return `sets sslmode ${value}, weaker than ${STRONG_SSLMODE}`;
   }
   // Anywhere in the value: after other text or whitespace, and with a token as user or password.
-  if (/[a-z][a-z0-9+.-]*:\/\/[^/@\s"]*:[^/@\s"]*@/i.test(value)) {
+  // A dynamic reference may hold `/` and `:` (a secret name, an SSM path), so it reads as `TOKEN`.
+  // A user part alone (`https://TOKEN@host`) is a credential too; `?` and `#` end the authority.
+  if (/[a-z][a-z0-9+.-]*:\/\/[^/?#@\s"]+@/i.test(withoutDynamicReferences(value))) {
     return 'carries credentials in a URL';
   }
   // node-postgres decodes parameter names, so `ssl%6Dode` is `sslmode` too.
@@ -197,17 +212,15 @@ export function forbiddenEnvironmentValue(name: string, value: string): string |
   return undefined;
 }
 
-/** What an unresolved part of a value (a reference, a dynamic reference) stands for in its text. */
-const TOKEN_TEXT = 'TOKEN';
-
 /**
  * A rendered environment value as the text it becomes at deploy time: `Fn::Join` parts are
  * joined, `Fn::Sub` keeps its template, and any other intrinsic (`Ref`, `Fn::GetAtt`, a
- * `{{resolve:…}}` reference inside one) stands in as `TOKEN`. So `postgres://u:${secret}@h`
+ * `{{resolve:…}}` reference inside one) stands in as `TOKEN`, as does a `{{resolve:…}}` dynamic
+ * reference in any string part. So `postgres://u:${secret}@h`
  * reads `postgres://u:TOKEN@h`, and the value checks see the URL whole.
  */
 export function renderedText(value: unknown): string {
-  if (typeof value === 'string') return value;
+  if (typeof value === 'string') return withoutDynamicReferences(value);
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   if (typeof value === 'object' && value !== null) {
     const join = (value as Record<string, unknown>)['Fn::Join'];
@@ -215,8 +228,8 @@ export function renderedText(value: unknown): string {
       return join[1].map(renderedText).join(join[0]);
     }
     const sub = (value as Record<string, unknown>)['Fn::Sub'];
-    if (typeof sub === 'string') return sub;
-    if (Array.isArray(sub) && typeof sub[0] === 'string') return sub[0];
+    if (typeof sub === 'string') return withoutDynamicReferences(sub);
+    if (Array.isArray(sub) && typeof sub[0] === 'string') return withoutDynamicReferences(sub[0]);
   }
   return TOKEN_TEXT;
 }
