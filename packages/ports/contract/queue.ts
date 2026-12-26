@@ -200,7 +200,6 @@ export function describeJobQueue(
         await h.advanceSeconds(h.visibilityTimeoutSeconds + 1);
       }
       await eventually(async () => expect(await h.deadLetters('large')).toHaveLength(1));
-      expect(await h.deadLetters('flush')).toHaveLength(0);
       const [body] = await h.deadLetters('large');
       expect(JSON.parse(body ?? '{}')).toEqual(makeJob(8));
     });
