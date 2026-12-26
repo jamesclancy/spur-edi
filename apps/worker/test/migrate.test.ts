@@ -62,7 +62,16 @@ function fakeSecrets(secrets: Record<string, { username: string; password: strin
 }
 
 /** Just enough of PostgreSQL for `migrateUp` and the role statements. */
-function fakeDatabase(roleFlags = { rolsuper: false, rolbypassrls: false }) {
+/** What the privilege query answers for spur_app: its attributes and the risky roles it is in. */
+interface RoleFlags {
+  rolsuper: boolean;
+  rolbypassrls: boolean;
+  rolcreaterole: boolean;
+  risky: string[];
+}
+const CLEAN: RoleFlags = { rolsuper: false, rolbypassrls: false, rolcreaterole: false, risky: [] };
+
+function fakeDatabase(roleFlags: RoleFlags = CLEAN) {
   const applied = new Map<string, string>();
   const statements: string[] = [];
   const connections: { connectionString: string; ssl?: true }[] = [];
@@ -114,9 +123,7 @@ function fakeSearch() {
   return { store, transport };
 }
 
-function setup(
-  overrides: { appUser?: string; roleFlags?: { rolsuper: boolean; rolbypassrls: boolean } } = {},
-) {
+function setup(overrides: { appUser?: string; roleFlags?: RoleFlags } = {}) {
   const ownerPassword = password();
   const appPassword = password();
   // New ARNs per test: databaseUrlFromSecret keeps one URL per secret and host.
@@ -253,6 +260,8 @@ describe('migrate Lambda (WP-606 deliverable 1)', () => {
       { ...ENV, SPUR_DATABASE_OWNER_SECRET_ARN: undefined },
       { ...ENV, SPUR_OPENSEARCH_URL: 'http://search.invalid' },
       { ...ENV, SPUR_DATABASE_CA_FILE: 'relative.pem' },
+      // Q-780: required, so a missing file is named at start, not seen as a TLS error later.
+      { ...ENV, SPUR_DATABASE_CA_FILE: undefined },
     ];
     for (const source of cases) {
       const t = setup();
@@ -282,13 +291,39 @@ describe('migrate Lambda (WP-606 deliverable 1)', () => {
     expect(t.database.applied.size).toBe(0);
   });
 
-  it('REQ-SEC-001 AC1 fails when spur_app can bypass row-level security, and closes the session', async () => {
-    const t = setup({ roleFlags: { rolsuper: false, rolbypassrls: true } });
-    await expect(createMigrateHandler(t.env, t.options)({})).rejects.toMatchObject({
-      code: 'INTERNAL',
-    });
-    expect(t.database.applied.size).toBe(0);
-    expect(t.database.closed()).toBe(1);
+  it.each<[string, Partial<RoleFlags>]>([
+    ['BYPASSRLS', { rolbypassrls: true }],
+    ['SUPERUSER', { rolsuper: true }],
+    ['CREATEROLE', { rolcreaterole: true }],
+    ['membership of spur_owner (direct or not)', { risky: ['spur_owner'] }],
+    ['membership of rds_superuser', { risky: ['rds_superuser'] }],
+    ['membership of a role with BYPASSRLS', { risky: ['ops_bypass'] }],
+  ])(
+    'REQ-SEC-001 AC1 fails when spur_app has %s, before migrating, and closes the session',
+    async (_, flags) => {
+      const t = setup({ roleFlags: { ...CLEAN, ...flags } });
+      await expect(createMigrateHandler(t.env, t.options)({})).rejects.toMatchObject({
+        code: 'INTERNAL',
+      });
+      expect(t.database.applied.size).toBe(0);
+      expect(t.database.closed()).toBe(1);
+    },
+  );
+
+  it('REQ-SEC-001 AC1 the privilege query follows role membership with pg_has_role', async () => {
+    const t = setup();
+    await createMigrateHandler(t.env, t.options)({});
+    const query = t.database.statements.find((s) => s.includes('FROM pg_roles a')) ?? '';
+    expect(query).toContain("pg_has_role(a.oid, r.oid, 'MEMBER')");
+    for (const term of [
+      'spur_owner',
+      'rds_superuser',
+      'r.rolsuper',
+      'r.rolbypassrls',
+      'r.rolcreaterole',
+    ]) {
+      expect(query).toContain(term);
+    }
   });
 });
 

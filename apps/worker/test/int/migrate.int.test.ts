@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { openSearchTransport } from '@spur/adapters-aws';
 import { loadMigrations } from '@spur/db';
 import { INDEX_TEMPLATE_NAME, ISM_POLICY_ID } from '@spur/search';
@@ -56,6 +57,10 @@ async function setup() {
       SPUR_DATABASE_OWNER_SECRET_ARN: OWNER_ARN,
       SPUR_DATABASE_APP_SECRET_ARN: APP_ARN,
       SPUR_DATABASE_HOST: server.host,
+      // The committed bundle: node-postgres reads it when it parses the URL (the test drops TLS).
+      SPUR_DATABASE_CA_FILE: fileURLToPath(
+        new URL('../../../../infra/cdk/certs/database-ca.pem', import.meta.url),
+      ),
     },
     {
       secrets,
@@ -67,7 +72,7 @@ async function setup() {
       logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
     },
   );
-  return { db, handler };
+  return { db, handler, server };
 }
 
 describe('migrate Lambda on PostgreSQL and OpenSearch (WP-606 AC2)', () => {
@@ -108,6 +113,36 @@ describe('migrate Lambda on PostgreSQL and OpenSearch (WP-606 AC2)', () => {
     ]) {
       const { statusCode } = await search.request({ method: 'GET', path }, { ignore: [404] });
       expect({ path, statusCode }).toEqual({ path, statusCode: 200 });
+    }
+  });
+  it('REQ-SEC-001 AC2 fails when spur_app is, through another role, a member of a BYPASSRLS role', async () => {
+    const { handler, server } = await setup();
+    const admin = {
+      host: server.host,
+      port: server.port,
+      database: 'postgres',
+      user: 'postgres',
+      password: server.superuserPassword,
+    };
+    // spur_app -> b606_mid -> b606_bypass (BYPASSRLS). Membership alone does not pass the
+    // attribute on, so the other tests that log in as spur_app are not affected meanwhile.
+    await withClient(admin, async (c) => {
+      await c.query('CREATE ROLE b606_bypass NOLOGIN BYPASSRLS');
+      await c.query('CREATE ROLE b606_mid NOLOGIN');
+      await c.query('GRANT b606_bypass TO b606_mid');
+      await c.query('GRANT b606_mid TO spur_app');
+    });
+    try {
+      await expect(handler({ command: 'migrate' })).rejects.toMatchObject({
+        code: 'INTERNAL',
+        details: { memberOf: ['b606_bypass'] },
+      });
+    } finally {
+      await withClient(admin, async (c) => {
+        await c.query('REVOKE b606_mid FROM spur_app');
+        await c.query('DROP ROLE b606_mid');
+        await c.query('DROP ROLE b606_bypass');
+      });
     }
   });
 });

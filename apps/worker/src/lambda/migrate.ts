@@ -31,7 +31,7 @@ const APP_ROLE = 'spur_app';
 
 const secretArn = z.string().regex(/^arn:aws[a-z-]*:secretsmanager:/, 'Not a secret ARN');
 
-// SPEC-Q-780: a narrow environment and its own parse, so the migrate stack needs no code stack.
+// Q-780: a narrow environment and its own parse, so the migrate stack needs no code stack.
 /**
  * The migrate function's environment (Q-780): the region and search endpoint as the `aws`
  * adapter set validates them, the two database secrets, the cluster writer and the CA file.
@@ -47,7 +47,7 @@ const migrateEnvSchema = z.object({
   /** The cluster writer: the advisory lock needs one stable session, so not RDS Proxy. */
   SPUR_DATABASE_HOST: z.string().min(1).max(253),
   /** The CA bundle the server certificate is verified against (P6 note 2). */
-  SPUR_DATABASE_CA_FILE: z.string().startsWith('/').optional(),
+  SPUR_DATABASE_CA_FILE: z.string().startsWith('/'),
 });
 type MigrateEnv = z.infer<typeof migrateEnvSchema>;
 
@@ -155,12 +155,28 @@ export function scramSha256Verifier(
   return `SCRAM-SHA-256$${iterations}:${salt.toString('base64')}$${storedKey.toString('base64')}:${serverKey.toString('base64')}`;
 }
 
+/**
+ * spur_app's own attributes, and the roles it is a member of, directly or through other roles
+ * (`pg_has_role … 'MEMBER'`), that would let it step around row-level security with `SET ROLE`:
+ * the table owner spur_owner, rds_superuser, and any role with SUPERUSER, BYPASSRLS or CREATEROLE.
+ */
+const PRIVILEGE_QUERY = `SELECT a.rolsuper, a.rolbypassrls, a.rolcreaterole,
+  ARRAY(
+    SELECT r.rolname::text FROM pg_roles r
+    WHERE r.oid <> a.oid
+      AND pg_has_role(a.oid, r.oid, 'MEMBER')
+      AND (r.rolname IN ('spur_owner', 'rds_superuser') OR r.rolsuper OR r.rolbypassrls OR r.rolcreaterole)
+    ORDER BY 1
+  ) AS risky
+FROM pg_roles a WHERE a.rolname = $1`;
+
 const VERIFIER = /^SCRAM-SHA-256\$\d+:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/;
 
 /**
  * Creates spur_app if it does not exist (Aurora has only the master user, spur_owner) with the
  * defaults: no superuser, no BYPASSRLS. Then sets its password from the app secret, and checks
- * that it still cannot bypass row-level security (REQ-SEC-001). The defaults are not restated:
+ * that it still cannot bypass row-level security, itself or through a role it is a member of
+ * (REQ-SEC-001). The defaults are not restated:
  * only a superuser may name those attributes, and Aurora's master user is not one.
  */
 async function ensureAppRole(client: Queryable, password: string): Promise<void> {
@@ -172,15 +188,25 @@ END $$`);
   const verifier = scramSha256Verifier(password);
   if (!VERIFIER.test(verifier)) throw new SpurError('INTERNAL', 'Bad password verifier');
   await client.query(`ALTER ROLE ${APP_ROLE} WITH LOGIN PASSWORD '${verifier}'`);
-  const { rows } = await client.query<{ rolsuper: boolean; rolbypassrls: boolean }>(
-    'SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = $1',
-    [APP_ROLE],
-  );
+  const { rows } = await client.query<{
+    rolsuper: boolean;
+    rolbypassrls: boolean;
+    rolcreaterole: boolean;
+    risky: string[];
+  }>(PRIVILEGE_QUERY, [APP_ROLE]);
   const flags = rows[0];
-  if (flags === undefined || flags.rolsuper || flags.rolbypassrls) {
-    throw new SpurError('INTERNAL', `${APP_ROLE} must not be a superuser or bypass RLS`, {
-      details: { role: APP_ROLE },
-    });
+  if (
+    flags === undefined ||
+    flags.rolsuper ||
+    flags.rolbypassrls ||
+    flags.rolcreaterole ||
+    flags.risky.length > 0
+  ) {
+    throw new SpurError(
+      'INTERNAL',
+      `${APP_ROLE} must not be a superuser, bypass RLS, create roles or be a member of a role that can`,
+      { details: { role: APP_ROLE, memberOf: flags?.risky ?? [] } },
+    );
   }
 }
 
@@ -212,7 +238,7 @@ export function createMigrateHandler(
     region: env.SPUR_AWS_REGION,
     logger,
     ...(options.secrets === undefined ? {} : { client: options.secrets }),
-    ...(env.SPUR_DATABASE_CA_FILE === undefined ? {} : { sslRootCert: env.SPUR_DATABASE_CA_FILE }),
+    sslRootCert: env.SPUR_DATABASE_CA_FILE,
   };
   let transport = options.transport;
 
