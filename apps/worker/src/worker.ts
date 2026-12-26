@@ -1,3 +1,4 @@
+import { createAwsAdapters } from '@spur/adapters-aws';
 import { createAdapters } from '@spur/adapters-local';
 import type { ChannelRegistry } from '@spur/channels';
 import {
@@ -9,7 +10,7 @@ import {
   type MetricsSink,
   type StageDefinition,
 } from '@spur/engine';
-import type { JobHandler, QueueName, Runtime } from '@spur/ports';
+import type { AdapterSet, JobHandler, QueueName, Runtime } from '@spur/ports';
 import { createHousekeeping, type Housekeeping, type HousekeepingOptions } from './housekeeping.ts';
 import { stdoutLog, stdoutMetrics } from './stdout.ts';
 
@@ -49,19 +50,24 @@ export function createWorker(adapters: EngineAdapters, options: WorkerOptions): 
 }
 
 /**
+ * The adapter set named by `SPUR_RUNTIME` (REQ-ARC-002): `createAwsAdapters` under `aws`,
+ * `createAdapters` otherwise, which validates the value.
+ */
+export function adaptersFor(env: Record<string, string | undefined>, log: LogSink): AdapterSet {
+  if (env.SPUR_RUNTIME === 'aws') return createAwsAdapters(env, { logger: log });
+  return createAdapters(env.SPUR_RUNTIME as Runtime, env, { logger: log });
+}
+
+/**
  * Builds the adapter set named by `SPUR_RUNTIME` and the worker over it (REQ-ARC-002). There is
  * no default: a worker that fell back to memory adapters would acknowledge jobs it cannot see.
- * Throws `CONFIG_INVALID` when the value is missing, unknown or has no adapters yet.
+ * Throws `CONFIG_INVALID` when the value is missing or unknown, or its environment is invalid.
  */
 export function buildWorker(
   env: Record<string, string | undefined>,
   options: WorkerOptions,
 ): Worker {
-  // createAdapters validates the value.
-  const adapters = createAdapters(env.SPUR_RUNTIME as Runtime, env, {
-    logger: options.log ?? stdoutLog,
-  });
-  return createWorker(adapters, options);
+  return createWorker(adaptersFor(env, options.log ?? stdoutLog), options);
 }
 
 /**
@@ -74,8 +80,7 @@ export function buildHousekeeping(
   options: Partial<Omit<HousekeepingOptions, 'staleQueuedSeconds'>> = {},
 ): Housekeeping {
   const log = options.log ?? stdoutLog;
-  const adapters = createAdapters(env.SPUR_RUNTIME as Runtime, env, { logger: log });
-  return createHousekeeping(adapters, {
+  return createHousekeeping(adaptersFor(env, log), {
     log,
     metrics: options.metrics ?? stdoutMetrics,
     ...(options.retentionProbes === undefined ? {} : { retentionProbes: options.retentionProbes }),

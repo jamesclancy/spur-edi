@@ -69,8 +69,8 @@ export function buildLocalChannelRegistry(
   const clock = adapters?.clock ?? new SystemClock();
   const registry = createChannelRegistry(createChannelSettingsRegistry());
   // REQ-SEC-012, CR-038 "Compatibility": this registry exists under `local` and `memory` only, so
-  // the policy is off and the loopback twins work. The `aws` worker registry (WP-604) is built
-  // elsewhere and must pass the API's policy: destinationPolicyFor('aws', allowed networks).
+  // the policy is off and the loopback twins work. The `aws` worker registry is
+  // `buildAwsChannelRegistry` (src/aws.ts), with the API's policy (P6 note 6).
   const destinations = destinationPolicyFor(runtime, []);
   registerLocaldirChannel(registry);
   registerSftpChannel(registry, { destinations });

@@ -726,6 +726,11 @@ export interface UploadsSource {
    * BlobStore port's `PresignPutMeta`.
    */
   presignPut(key: string, ttlSeconds: number, meta: PresignPutMetaLike): Promise<string>;
+  /**
+   * The headers the URL for `key` is signed with, which the client must send; `presignPutHeaders`
+   * of `meta` when absent. The `aws` store adds its retention tag header (Q-716).
+   */
+  headers?(key: string, meta: PresignPutMetaLike): Record<string, string>;
 }
 
 /**

@@ -59,7 +59,9 @@ const MISSING: Record<Exclude<Runtime, 'memory'>, string[]> = {
   local: [
     'S3, SQS, DynamoDB and OpenSearch need the AWS SDK, so build this set with createLocalStackAdapters from @spur/adapters-aws',
   ],
-  aws: ['every AWS adapter (WP-604)'],
+  aws: [
+    'the AWS adapters need the AWS SDK, so build this set with createAwsAdapters from @spur/adapters-aws',
+  ],
 };
 
 export interface CreateAdaptersOptions {
@@ -83,7 +85,7 @@ export interface CreateAdaptersOptions {
  * Builds the adapter set for `runtime` (REQ-ARC-002). `memory` is complete; its `scripts` port is
  * the QuickJS sandbox (WP-202). `local` always throws and points to `createLocalStackAdapters` in
  * `@spur/adapters-aws` (WP-313): its adapters need the AWS SDK, which this package may not import.
- * `aws` throws until WP-604.
+ * `aws` throws likewise and points to `createAwsAdapters` (WP-604b).
  */
 export function createAdapters(
   runtime: Runtime,

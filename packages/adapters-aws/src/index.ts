@@ -1,13 +1,17 @@
 // AWS SDK imports live only in this package and infra/ (AGENTS.md). WP-010 adds the DynamoDB
 // tracking adapter, WP-011 the OpenSearch SearchIndex adapter, WP-402 the s3 channel client,
 // WP-407 the Transfer Family AS2 transport, WP-313 the S3 BlobStore, the SQS queue and the `local`
-// adapter set; WP-604 adds the rest.
+// adapter set; WP-604 adds the rest, and WP-604b the `aws` adapter set.
 export * from './as2-transfer-transport.ts';
+export * from './aws-adapters.ts';
 export * from './aws-errors.ts';
 export * from './bootstrap.ts';
+export * from './channel-test.ts';
+export * from './database-url.ts';
 export * from './dynamo-item-table.ts';
 export * from './eventbridge-schedule-store.ts';
 export * from './expressions.ts';
+export * from './lambda-invoke.ts';
 export * from './local-bootstrap.ts';
 export * from './local-stack.ts';
 export * from './s3-blob-store.ts';

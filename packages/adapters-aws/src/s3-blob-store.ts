@@ -130,7 +130,7 @@ export function retentionClassOf(key: string): RetentionClass | undefined {
  * The tag header a presigned PUT to `key` is signed with when retention tagging is on, which the
  * uploader must send with the headers of `presignPutHeaders` (Q-703, Q-073).
  */
-// SPEC-Q-716: the API's PresignedUpload.headers do not carry this header yet (WP-604b follow-up).
+// Q-716: the `aws` set's `uploadHeaders` adds it to the API's PresignedUpload.headers.
 export function retentionTagHeaders(key: string): Record<string, string> {
   const retention = retentionClassOf(key);
   return retention === undefined ? {} : { 'x-amz-tagging': `${RETENTION_TAG}=${retention}` };

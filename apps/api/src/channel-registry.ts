@@ -1,8 +1,11 @@
-import { createAwsS3ClientFactory } from '@spur/adapters-aws';
+import {
+  AwsAs2TransferTransport,
+  createAwsS3ClientFactory,
+  type TransferSender,
+} from '@spur/adapters-aws';
 import {
   type As2InboundOptions,
   type As2OutboundOptions,
-  type As2Transport,
   type ChannelLogger,
   type ChannelRegistry,
   createChannelRegistry,
@@ -72,8 +75,15 @@ export interface ApiChannelClientDeps {
   as2StubRoot: string;
   adapters: Pick<AdapterSet, 'blobs' | 'tracking' | 'clock'>;
   logger: ChannelLogger;
-  /** The `s3` client factory under `local`; default the AWS SDK one. Tests replace it. */
+  /** The `s3` client factory under `local` and `aws`; default the AWS SDK one. Tests replace it. */
   s3ClientFactory?: S3ClientFactory;
+  /**
+   * Under `aws`, required: the region, the payload bucket `as2` sends from, and the buckets `s3`
+   * channels may not name (Q-704). From `parseAwsChannelEnv`.
+   */
+  aws?: { region: string; payloadBucket: string; deploymentBuckets: readonly string[] };
+  /** The Transfer Family client under `aws`; default a new one. Tests replace it. */
+  as2Client?: TransferSender;
 }
 
 /** The `s3` client of a runtime whose worker has no `s3` (Q-666, AC4). */
@@ -83,15 +93,6 @@ const s3NeedsLocal: S3ClientFactory = () => {
   });
 };
 
-/** The `s3` and `as2` clients of the `aws` runtime until the AWS adapter set exists (WP-604). */
-const awsPending = (type: string) => (): never => {
-  throw new SpurError('CONFIG_INVALID', `The AWS ${type} client is not configured on this server`);
-};
-const awsAs2Pending: As2Transport = {
-  startSend: awsPending('as2'),
-  describeConnector: awsPending('as2'),
-};
-
 /**
  * Q-666: the `s3` and `as2` clients of the worker of the same runtime (`buildLocalChannelRegistry`
  * in apps/worker), so that `testChannel` and the API's run functions agree with what it can poll.
@@ -99,18 +100,35 @@ const awsAs2Pending: As2Transport = {
  *   on the folder stub.
  * - `memory`: `as2` on the folder stub; `s3` saves, but its client answers CONFIG_INVALID, as the
  *   `memory` worker has no `s3` and nothing could poll the channel.
- * - `aws`: `createAdapters('aws')` throws until the AWS adapter set (WP-604), so both clients
- *   answer CONFIG_INVALID. WP-604 passes `createAwsS3ClientFactory()` without the endpoint
- *   override (REQ-SEC-012) and `AwsAs2TransferTransport` on the AS2 bucket, with no stub inbox.
+ * - `aws` (WP-604b, as `buildAwsChannelRegistry` in apps/worker): `s3` on
+ *   `createAwsS3ClientFactory()` without the endpoint override (REQ-SEC-012), with the channel's
+ *   own credentials required and the deployment's buckets refused (Q-704); `as2` on
+ *   `AwsAs2TransferTransport` over the payload bucket, with no stub inbox.
  */
 export function apiChannelClients(
   runtime: 'aws' | 'local' | 'memory',
   deps: ApiChannelClientDeps,
 ): ApiChannelClients {
   if (runtime === 'aws') {
+    if (deps.aws === undefined) {
+      throw new SpurError('CONFIG_INVALID', 'The aws channel clients need the aws environment', {
+        details: { variable: 'SPUR_S3_BUCKET' },
+      });
+    }
+    const { region, payloadBucket, deploymentBuckets } = deps.aws;
+    const transfer = new AwsAs2TransferTransport({
+      bucket: payloadBucket,
+      region,
+      ...(deps.as2Client === undefined ? {} : { client: deps.as2Client }),
+    });
     return {
-      s3: { clientFactory: awsPending('s3') },
-      as2: { transport: awsAs2Pending, resolveObjectKey: awsPending('as2') },
+      // Q-704: no endpoint override, the channel's own credentials, no deployment bucket.
+      s3: {
+        clientFactory: deps.s3ClientFactory ?? createAwsS3ClientFactory(),
+        requireCredentials: true,
+        deploymentBuckets,
+      },
+      as2: { transport: withAs2ObjectNames(transfer), tracking: deps.adapters.tracking },
     };
   }
   const { adapters, as2StubRoot, logger } = deps;

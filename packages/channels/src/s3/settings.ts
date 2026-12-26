@@ -65,7 +65,10 @@ export const s3OutboundSettingsSchema = z.strictObject({
 });
 export type S3OutboundSettings = z.infer<typeof s3OutboundSettingsSchema>;
 
-/** Static credentials, optional: without them the runtime's own role is used. */
+/**
+ * Static credentials, optional: without them the runtime's own role is used under `local`. Under
+ * `aws` they are required (Q-704, `S3AdapterOptions.requireCredentials`).
+ */
 export const S3_SECRET_FIELDS: readonly SecretField[] = [
   { name: 'accessKeyId', required: false, description: 'Access key id' },
   { name: 'secretAccessKey', required: false, description: 'Secret access key' },

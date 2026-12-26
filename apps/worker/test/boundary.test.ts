@@ -7,6 +7,8 @@ const src = fileURLToPath(new URL('../src/', import.meta.url));
 const SPECIFIER = /(?:\bfrom|\bimport|\bimport\(|\brequire\()\s*['"]([^'"]+)['"]/g;
 /** What the Lambda entries and the handlers they share may import. */
 const LAMBDA = new Set([
+  // The `aws` adapter set (WP-604b): the only package besides infra/ that imports the AWS SDK.
+  '@spur/adapters-aws',
   '@spur/adapters-local',
   '@spur/channels',
   '@spur/domain',
