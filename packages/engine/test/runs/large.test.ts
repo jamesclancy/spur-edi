@@ -12,6 +12,7 @@ import { artifact, BUYER, CHANNEL, documentsOf, leg, SUPPLIER } from '../parse/s
 import { incoming, MANY, SMALL, THREE_CHUNKS } from '../receive/support.ts';
 import { bundle, publish, ruleFor } from '../translate/support.ts';
 import {
+  ACTOR,
   descendants,
   type FlowSetup,
   type FlowWorld,
@@ -209,4 +210,21 @@ export default defineMapping({
     // The lease let one of the two large jobs run; the other found none.
     expect(Object.keys(await filesIn(world.folders.out))).toHaveLength(1);
   });
+});
+
+describe('the large path after a restart (#346 review)', () => {
+  it('REQ-ENG-008 CR-044 a reprocessed large file keeps its size and runs on large', async () => {
+    const world = await largeWorld(SMALL_BYTES - 1);
+    const file = await push(world, SMALL);
+    await work(world);
+    world.jobs.length = 0;
+
+    const { run } = await world.runs.reprocessFiles(TENANT, [file.id], ACTOR);
+    await work(world);
+    expect(queues(world)).toContain('large');
+    const again = (await documentsOf(world, file.id)).find((a) => a.kind === 'file');
+    expect(again?.blob).toMatchObject({ length: SMALL_BYTES });
+    expect(await runOf(world, run.id)).toMatchObject({ status: 'ok' });
+  });
+
 });
