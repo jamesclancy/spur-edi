@@ -1,0 +1,187 @@
+import { tenant } from '@spur/db/schema';
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import {
+  type ConfigEnv,
+  codes,
+  headersFor,
+  probes,
+  type Role,
+  startConfigEnv,
+  T,
+} from './config-env.ts';
+import { gql } from './fakes.ts';
+
+// WP-712 (CR-042) against Testcontainers Postgres as spur_app under RLS, memory snapshots and
+// the memory secret store: alert rules in `tenant.settings`, the snapshot and webhook URLs.
+const env = inject('env');
+let ctx: ConfigEnv;
+let aws: ConfigEnv;
+const as = headersFor(env);
+const { rows, snapshotVersion, auditCount, lastAudit } = probes(() => ctx);
+
+beforeAll(async () => {
+  [ctx, aws] = await Promise.all([
+    startConfigEnv(env, 'spur_wp712'),
+    startConfigEnv(env, 'spur_wp712aws', undefined, undefined, true),
+  ]);
+});
+afterAll(async () => {
+  await Promise.all([ctx?.close(), aws?.close()]);
+});
+
+const FIELDS = 'name errorCodes partnerIds ackOverdue notifyKind emailTo webhookSet';
+const LIST = `{ alertRules { ${FIELDS} } }`;
+const SET = `mutation ($rules: [AlertRuleInput!]!) {
+  setAlertRules(rules: $rules) { rules { ${FIELDS} } errors { field code message } }
+}`;
+const WEBHOOK = `mutation ($name: String!, $url: String!) {
+  setAlertRuleWebhook(name: $name, url: $url) { rules { ${FIELDS} } errors { field code message } }
+}`;
+
+const email = { name: 'Mail', ackOverdue: true, notifyKind: 'EMAIL', emailTo: ['ops@example.com'] };
+const hook = { name: 'Slack', errorCodes: ['CHANNEL_AUTH'], notifyKind: 'WEBHOOK' };
+
+const call = async (
+  query: string,
+  variables: Record<string, unknown> = {},
+  role: Role = 'admin',
+  on: ConfigEnv = ctx,
+) => (await gql(on.yoga, query, await as(role), variables)).body;
+
+const storedSettings = async () =>
+  (await rows(T.acme, sql`select settings from ${tenant}`))[0]?.settings as Record<string, unknown>;
+
+describe('WP-712 AC1 setAlertRules', () => {
+  it('REQ-ARC-006 REQ-SEC-008 WP-712 AC1 replaces the rules, publishes them and audits', async () => {
+    const version = await snapshotVersion(T.acme);
+    const audits = await auditCount(T.acme, 'setAlertRules', T.acme);
+    const body = await call(SET, { rules: [email, hook] });
+    expect(body.data.setAlertRules.errors).toEqual([]);
+    expect(body.data.setAlertRules.rules.map((r: { name: string }) => r.name)).toEqual([
+      'Mail',
+      'Slack',
+    ]);
+    expect(await snapshotVersion(T.acme)).toBe(version + 1);
+    const expected = [
+      {
+        name: 'Mail',
+        on: { ackOverdue: true },
+        notify: { kind: 'email', to: ['ops@example.com'] },
+      },
+      { name: 'Slack', on: { errorCodes: ['CHANNEL_AUTH'] }, notify: { kind: 'webhook' } },
+    ];
+    expect((await ctx.snapshots.current(T.acme)).alertRules).toEqual(expected);
+    expect((await storedSettings()).alertRules).toEqual(expected);
+    expect(await auditCount(T.acme, 'setAlertRules', T.acme)).toBe(audits + 1);
+    expect((await lastAudit(T.acme, 'setAlertRules', T.acme)).after).toEqual({
+      alertRules: expected,
+    });
+    // Tenant B is untouched.
+    const other = await rows(T.globex, sql`select settings from ${tenant}`);
+    expect(JSON.stringify(other)).not.toContain('Slack');
+  });
+});
+
+describe('WP-712 AC2 invalid rules', () => {
+  it('REQ-CON-003 WP-712 AC2 errors with paths, no write, no snapshot, no audit', async () => {
+    await call(SET, { rules: [email] });
+    const before = [await snapshotVersion(T.acme), await storedSettings()];
+    const audits = await auditCount(T.acme, 'setAlertRules', T.acme);
+    const body = await call(SET, {
+      rules: [
+        { name: 'x', notifyKind: 'EMAIL', emailTo: ['a@example.com'] },
+        { ...email, name: 'y', errorCodes: ['NOPE'] },
+      ],
+    });
+    expect(
+      body.data.setAlertRules.errors.map((e: { field: string[] }) => e.field.join('.')),
+    ).toEqual(['rules.0', 'rules.1.errorCodes.0']);
+    expect([await snapshotVersion(T.acme), await storedSettings()]).toEqual(before);
+    expect(await auditCount(T.acme, 'setAlertRules', T.acme)).toBe(audits);
+  });
+});
+
+describe('WP-712 AC3 webhook URLs', () => {
+  it('REQ-CH-004 REQ-SEC-003 WP-712 AC3 the URL is only in the SecretStore', async () => {
+    await call(SET, { rules: [email, hook] });
+    const url = 'https://hooks.example.com/services/T0/B0/secret-part-712';
+    const set = await call(WEBHOOK, { name: 'Slack', url });
+    expect(set.data.setAlertRuleWebhook.errors).toEqual([]);
+    const list = await call(LIST, {}, 'viewer');
+    expect(list.data.alertRules.find((r: { name: string }) => r.name === 'Slack')).toMatchObject({
+      webhookSet: true,
+    });
+    const config = await ctx.snapshots.current(T.acme);
+    const rule = config.alertRules.find((r) => r.name === 'Slack');
+    const ref = rule?.notify.kind === 'webhook' ? rule.notify.urlSecretRef : undefined;
+    expect(ref).toMatch(new RegExp(`^alert/${T.acme}/`));
+    expect(await ctx.secrets.get(ref as string)).toEqual({ url });
+
+    // A replace keeping the name keeps the URL; removing the rule drops it.
+    const kept = await call(SET, { rules: [hook] });
+    expect(kept.data.setAlertRules.rules[0].webhookSet).toBe(true);
+    expect(await ctx.secrets.get(ref as string)).toEqual({ url });
+    await call(SET, { rules: [email] });
+    expect(await ctx.secrets.get(ref as string)).toEqual({});
+
+    const events = await rows(T.acme, sql`select * from audit_event`);
+    for (const seen of [
+      set,
+      list,
+      kept,
+      config,
+      events,
+      await storedSettings(),
+      ctx.logger.lines,
+    ]) {
+      expect(JSON.stringify(seen)).not.toContain('secret-part-712');
+    }
+  });
+
+  it('REQ-CON-003 WP-712 AC3 an unknown rule or an email rule is a user error', async () => {
+    await call(SET, { rules: [email] });
+    const url = 'https://hooks.example.com/x';
+    for (const [name, code] of [
+      ['Nope', 'NOT_FOUND'],
+      ['Mail', 'CONFLICT'],
+    ]) {
+      const body = await call(WEBHOOK, { name, url });
+      expect(body.data.setAlertRuleWebhook.errors).toMatchObject([{ field: ['name'], code }]);
+    }
+  });
+});
+
+describe('WP-712 AC4 https under runtime aws', () => {
+  it('REQ-SEC-012 WP-712 AC4 an http webhook URL is refused under aws, accepted otherwise', async () => {
+    const url = 'http://hooks.example.com/x';
+    for (const on of [aws, ctx]) await call(SET, { rules: [hook] }, 'admin', on);
+    const refused = await call(WEBHOOK, { name: 'Slack', url }, 'admin', aws);
+    expect(refused.data.setAlertRuleWebhook).toMatchObject({
+      rules: null,
+      errors: [{ field: ['url'], code: 'CONFIG_INVALID' }],
+    });
+    expect(JSON.stringify(refused)).not.toContain(url);
+    const ok = await call(
+      WEBHOOK,
+      { name: 'Slack', url: 'https://hooks.example.com/x' },
+      'admin',
+      aws,
+    );
+    expect(ok.data.setAlertRuleWebhook.errors).toEqual([]);
+    const local = await call(WEBHOOK, { name: 'Slack', url }, 'admin', ctx);
+    expect(local.data.setAlertRuleWebhook.errors).toEqual([]);
+  });
+});
+
+describe('WP-712 AC5 roles', () => {
+  it.each(['developer', 'operator', 'viewer'] as const)(
+    'REQ-SEC-003 WP-712 AC5 a %s reads alertRules and gets FORBIDDEN on both mutations',
+    async (role) => {
+      expect((await call(LIST, {}, role)).errors).toBeUndefined();
+      expect(codes(await call(SET, { rules: [email] }, role))).toEqual(['FORBIDDEN']);
+      const url = 'https://hooks.example.com/x';
+      expect(codes(await call(WEBHOOK, { name: 'Slack', url }, role))).toEqual(['FORBIDDEN']);
+    },
+  );
+});

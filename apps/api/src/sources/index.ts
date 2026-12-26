@@ -27,6 +27,7 @@ import type {
 } from '@spur/ports';
 import { createQuickJsRuntime } from '@spur/script-runtime';
 import { databaseAdminSource } from './admin.ts';
+import { databaseAlertRulesSource } from './alerts.ts';
 import { databaseBundlesSource } from './bundles.ts';
 import { databaseChannelsSource } from './channels.ts';
 import { databaseCodeListsSource, tenantCodeLists } from './code-lists.ts';
@@ -65,8 +66,10 @@ export function realSources(deps: {
   sourceEnv?: string;
   /** The mapping test bench's sandbox; a QuickJS runtime when absent (WP-202). */
   runtime?: ScriptRuntime;
-  /** Channel secrets (REQ-CH-004). */
+  /** Channel secrets (REQ-CH-004) and alert webhook URLs (CR-042). */
   secrets: SecretStore;
+  /** Set under runtime `aws`: alert webhook URLs must be `https` (CR-042). */
+  httpsWebhooksOnly?: boolean;
   /** Channel types: settings schemas, secret fields and connection tests (WP-401). */
   channelRegistry: ChannelRegistry;
   /**
@@ -164,6 +167,11 @@ export function realSources(deps: {
     ...(deps.deploymentBuckets === undefined ? {} : { deploymentBuckets: deps.deploymentBuckets }),
     ...(deps.channelTester === undefined ? {} : { tester: deps.channelTester }),
   };
+  const alerts = {
+    ...partners,
+    secrets: deps.secrets,
+    httpsOnly: deps.httpsWebhooksOnly ?? false,
+  };
   const monitoring = { tracking: deps.tracking, search: deps.search, blobs: deps.blobs };
   const engine = deps.engine && {
     ...deps.engine,
@@ -190,5 +198,6 @@ export function realSources(deps: {
       { ...configArea, codeLists: codeListsRepo },
       principal.tenantId,
     ),
+    alerts: databaseAlertRulesSource(alerts, principal.tenantId),
   });
 }
