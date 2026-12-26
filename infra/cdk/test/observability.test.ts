@@ -154,6 +154,25 @@ describe.each(ENVIRONMENT_NAMES)('observability stack (%s)', (env) => {
     }
   });
 
+  it('section 16 AC1 no alarm that treats missing data as missing or breaching fills gaps in its math', () => {
+    // FILL turns an absent data point into a value, so the alarm could never reach the
+    // missing-data state its handling asks for (a deleted or unreachable target reads as OK).
+    const strict = alarms().filter(({ props }) =>
+      ['missing', 'breaching'].includes(String(props.TreatMissingData)),
+    );
+    expect(strict.length).toBeGreaterThan(0);
+    for (const { props } of strict) {
+      const fills = queries(props).filter((m) => /\bFILL\s*\(/i.test(m.Expression ?? ''));
+      expect({ name: props.AlarmName, fills: fills.map((m) => m.Expression) }).toEqual({
+        name: props.AlarmName,
+        fills: [],
+      });
+    }
+    expect(queries(only('opensearch-cluster-health')).find((m) => m.ReturnData !== false)).toEqual(
+      expect.objectContaining({ Expression: 'MAX([yellow, red])' }),
+    );
+  });
+
   it('section 16 AC1 the error rate is Errors over FilesReceived plus DocumentsParsed, above 5% in 15 minutes', () => {
     const props = only('error-rate');
     expect(props).toMatchObject({ Threshold: 5, ComparisonOperator: 'GreaterThanThreshold' });

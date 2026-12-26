@@ -300,7 +300,9 @@ export class ObservabilityStack extends SpurStack {
     // OpenSearch: yellow or red.
     const domain = this.domain;
     const health = new MathExpression({
-      expression: 'MAX([FILL(yellow, 0), FILL(red, 0)])',
+      // No FILL: with both metrics absent (domain gone or unreachable) there is no data point,
+      // so the alarm goes to INSUFFICIENT_DATA instead of reading 0 and staying OK.
+      expression: 'MAX([yellow, red])',
       usingMetrics: {
         yellow: this.max('AWS/ES', 'ClusterStatus.yellow', domain),
         red: this.max('AWS/ES', 'ClusterStatus.red', domain),

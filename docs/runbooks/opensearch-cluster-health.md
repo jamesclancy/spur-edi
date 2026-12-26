@@ -7,6 +7,8 @@ when `ClusterStatus.yellow` or `ClusterStatus.red` of `spur-<env>-search` reache
 
 Yellow: replica shards are unassigned; searches work, but a node loss could lose data. Red: a
 primary shard is unassigned; some searches fail and writes to that index fail.
+INSUFFICIENT_DATA: the domain reports no `ClusterStatus` at all, so it is deleted, renamed or
+unreachable; treat it like red.
 
 ## First checks
 
