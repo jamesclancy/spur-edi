@@ -1,0 +1,150 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CfnResource, type Stack, TagManager } from 'aws-cdk-lib';
+import type { IConstruct } from 'constructs';
+import { describe, expect, it } from 'vitest';
+import { ENVIRONMENT_NAMES, synthEnvironment } from './synth.ts';
+
+const packageDir = fileURLToPath(new URL('..', import.meta.url));
+
+/** Environment for a child process with every AWS credential and profile variable removed. */
+function offlineEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!key.startsWith('AWS_') && !key.startsWith('CDK_')) env[key] = value;
+  }
+  return { ...env, AWS_EC2_METADATA_DISABLED: 'true' };
+}
+
+function cfnResources(root: IConstruct): CfnResource[] {
+  return root.node.findAll().filter((c): c is CfnResource => CfnResource.isCfnResource(c));
+}
+
+type TagList = { Key: string; Value: string }[] | Record<string, string>;
+
+function tagsOf(props: Record<string, unknown> | undefined): Record<string, string> {
+  const tags = (props?.Tags ?? props?.tags) as TagList | undefined;
+  if (tags === undefined) return {};
+  if (Array.isArray(tags)) return Object.fromEntries(tags.map((t) => [t.Key, t.Value]));
+  return tags;
+}
+
+describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
+  it('ADR-008 Q-690 AC1 synthesizes offline with no context lookups', () => {
+    const { assembly } = synthEnvironment(name);
+    expect(assembly.manifest.missing ?? []).toEqual([]);
+    expect(assembly.stacks.map((s) => s.stackName).sort()).toEqual(
+      [`spur-${name}-keys`, `spur-${name}-network`, `spur-${name}-storage`].sort(),
+    );
+    for (const stack of assembly.stacks) {
+      expect(stack.environment.account).not.toMatch(/unknown/);
+      expect(stack.environment.region).not.toMatch(/unknown/);
+    }
+  });
+
+  it('NFR-10 AC8 every resource that takes tags carries spur:env and spur:component', () => {
+    const { stacks, templates } = synthEnvironment(name);
+    let checked = 0;
+    for (const component of ['keys', 'network', 'storage'] as const) {
+      const stack: Stack = stacks[component];
+      const template = templates[component].toJSON() as {
+        Resources: Record<string, { Properties?: Record<string, unknown> }>;
+      };
+      for (const resource of cfnResources(stack)) {
+        if (!TagManager.isTaggable(resource)) continue;
+        const id = stack.getLogicalId(resource);
+        const tags = tagsOf(template.Resources[id]?.Properties);
+        expect({ id, env: tags['spur:env'], component: tags['spur:component'] }).toEqual({
+          id,
+          env: name,
+          component,
+        });
+        checked += 1;
+      }
+      expect(stack.tags.tagValues()).toMatchObject({
+        'spur:env': name,
+        'spur:component': component,
+      });
+    }
+    expect(checked).toBeGreaterThan(10);
+  });
+
+  it('Q-701 AC11 no EC2 instance or container task is defined in any subnet', () => {
+    const { templates } = synthEnvironment(name);
+    const forbidden = [
+      'AWS::EC2::Instance',
+      'AWS::EC2::LaunchTemplate',
+      'AWS::AutoScaling::AutoScalingGroup',
+      'AWS::ECS::TaskDefinition',
+      'AWS::ECS::Service',
+      'AWS::Batch::ComputeEnvironment',
+    ];
+    for (const template of Object.values(templates)) {
+      for (const type of forbidden) template.resourceCountIs(type, 0);
+    }
+  });
+
+  it('NFR-12 stacks are termination-protected where the config asks for deletion protection', () => {
+    const { stacks } = synthEnvironment(name);
+    for (const stack of Object.values(stacks)) {
+      expect((stack as Stack).terminationProtection).toBe(name !== 'test');
+    }
+  });
+});
+
+describe('ADR-008 Q-690 AC1 the app entry point', () => {
+  it.each(ENVIRONMENT_NAMES)(
+    'ADR-008 Q-690 AC1 bin/spur.ts synthesizes %s without credentials',
+    (name) => {
+      const outdir = mkdtempSync(join(tmpdir(), `b601-bin-${name}-`));
+      execFileSync(process.execPath, ['bin/spur.ts'], {
+        cwd: packageDir,
+        env: {
+          ...offlineEnv(),
+          CDK_OUTDIR: outdir,
+          CDK_CONTEXT_JSON: JSON.stringify({ env: name }),
+        },
+        stdio: 'pipe',
+      });
+      const manifest = JSON.parse(readFileSync(join(outdir, 'manifest.json'), 'utf8')) as {
+        missing?: unknown[];
+      };
+      expect(manifest.missing ?? []).toEqual([]);
+      expect(existsSync(join(outdir, `spur-${name}-network.template.json`))).toBe(true);
+    },
+    60_000,
+  );
+
+  it('REQ-CON-003 AC9 bin/spur.ts refuses a missing or unknown environment', () => {
+    for (const context of [{}, { env: 'dev' }]) {
+      let stderr = '';
+      try {
+        execFileSync(process.execPath, ['bin/spur.ts'], {
+          cwd: packageDir,
+          env: {
+            ...offlineEnv(),
+            CDK_OUTDIR: mkdtempSync(join(tmpdir(), 'b601-bin-bad-')),
+            CDK_CONTEXT_JSON: JSON.stringify(context),
+          },
+          stdio: 'pipe',
+        });
+      } catch (error) {
+        stderr = String((error as { stderr: Buffer }).stderr);
+      }
+      expect(stderr).toMatch(/test, staging, prod/);
+    }
+  }, 60_000);
+});
+
+describe('Q-690 AC12 README', () => {
+  it('Q-690 AC12 gives the synth, bootstrap and deploy commands for the test account', () => {
+    const readme = readFileSync(join(packageDir, 'README.md'), 'utf8');
+    expect(readme).toContain('pnpm --filter @spur/infra-cdk synth -c env=test');
+    expect(readme).toMatch(/cdk bootstrap aws:\/\/<test-account-id>\/<region>/);
+    expect(readme).toMatch(/cdk deploy --all -c env=test/);
+    expect(readme).toMatch(/G6/);
+  });
+});

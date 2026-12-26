@@ -1,0 +1,28 @@
+{
+  "name": "@spur/infra-cdk",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "AWS CDK v2 app for the spur environments (ADR-008, WP-601); synth runs offline, deploys are human-run (Q-690)",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "biome check .",
+    "test": "vitest run",
+    "synth": "cdk synth --quiet"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "catalog:",
+    "constructs": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "catalog:",
+    "@spur/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "aws-cdk": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
