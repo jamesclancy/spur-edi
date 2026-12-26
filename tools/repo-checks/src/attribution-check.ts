@@ -3,6 +3,7 @@ import { git } from './git.ts';
 /**
  * Section 17 gate 7 and REQ-CON-009: commits are authored and committed by the
  * human running the factory, with no AI co-author trailers or AI attribution.
+ * The one exception is Dependabot's update commits (CR-044).
  */
 
 export interface CommitInfo {
@@ -140,15 +141,30 @@ export function checkText(text: string): string[] {
   return problems;
 }
 
+/*
+ * CR-044: Dependabot is the one bot allowed to author a commit. Only its exact GitHub App
+ * identity, name and email together, is exempt; any other spelling stays a bot identity.
+ * The message checks (AI co-author trailers, attribution lines) still apply to its commits.
+ */
+const DEPENDABOT_NAME = 'dependabot[bot]';
+const DEPENDABOT_EMAIL = '49699333+dependabot[bot]@users.noreply.github.com';
+
+function isDependabot(name: string, email: string): boolean {
+  return name === DEPENDABOT_NAME && email === DEPENDABOT_EMAIL;
+}
+
 export function checkCommit(commit: CommitInfo): string[] {
   const problems: string[] = [];
+  const authorExempt = isDependabot(commit.authorName, commit.authorEmail);
+  const committerExempt = isDependabot(commit.committerName, commit.committerEmail);
   const identities = [
-    ['author name', commit.authorName],
-    ['author email', commit.authorEmail],
-    ['committer name', commit.committerName],
-    ['committer email', commit.committerEmail],
+    ['author name', commit.authorName, authorExempt],
+    ['author email', commit.authorEmail, authorExempt],
+    ['committer name', commit.committerName, committerExempt],
+    ['committer email', commit.committerEmail, committerExempt],
   ] as const;
-  for (const [label, value] of identities) {
+  for (const [label, value, exempt] of identities) {
+    if (exempt) continue;
     const machine = label.endsWith('email') ? isMachineEmail(value) : isMachineName(value);
     if (machine) problems.push(`${label} is a bot or AI identity: ${value}`);
   }

@@ -148,6 +148,74 @@ describe('attribution-check', () => {
     ).toEqual([]);
   });
 
+  const dependabot = {
+    authorName: 'dependabot[bot]',
+    authorEmail: '49699333+dependabot[bot]@users.noreply.github.com',
+    committerName: 'GitHub',
+    committerEmail: 'noreply@github.com',
+  };
+  const dependabotMessage =
+    'chore(deps): bump the aws-sdk group with 11 updates\n\n' +
+    'Bumps the aws-sdk group with 11 updates.\n\n' +
+    'Signed-off-by: dependabot[bot] <support@github.com>';
+
+  it('CR-044 attribution-check passes a Dependabot commit', () => {
+    expect(checkCommit(commit(dependabotMessage, dependabot))).toEqual([]);
+  });
+
+  it('CR-044 attribution-check passes Dependabot as committer too', () => {
+    expect(
+      checkCommit(
+        commit(dependabotMessage, {
+          ...dependabot,
+          committerName: dependabot.authorName,
+          committerEmail: dependabot.authorEmail,
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ['dependabot-bot', '49699333+dependabot[bot]@users.noreply.github.com'],
+    ['dependabot[bot]x', '49699333+dependabot[bot]@users.noreply.github.com'],
+    ['Dependabot[bot]', '49699333+dependabot[bot]@users.noreply.github.com'],
+    ['dependabot[bot]', 'dependabot[bot]@users.noreply.github.com'],
+    ['dependabot[bot]', '49699333+dependabot[bot]@users.noreply.github.com.evil.example'],
+    ['dependabot[bot]', '12345+ada@users.noreply.github.com'],
+    ['renovate[bot]', '29139614+renovate[bot]@users.noreply.github.com'],
+  ])('CR-044 attribution-check fails a Dependabot lookalike author (%s <%s>)', (name, email) => {
+    const problems = checkCommit(
+      commit(dependabotMessage, { ...dependabot, authorName: name, authorEmail: email }),
+    );
+    expect(problems.length).toBeGreaterThan(0);
+  });
+
+  it('CR-044 attribution-check fails a Dependabot commit with an AI co-author trailer', () => {
+    const problems = checkCommit(
+      commit(`${dependabotMessage}\nCo-authored-by: Claude <noreply@anthropic.com>`, dependabot),
+    );
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/Co-authored-by/);
+  });
+
+  it('CR-044 attribution-check fails a Dependabot commit with an AI attribution line', () => {
+    expect(
+      checkCommit(commit(`chore(deps): bump x\n\nGenerated with Claude Code`, dependabot)),
+    ).toHaveLength(1);
+  });
+
+  it('CR-044 attribution-check fails a bot committer on a Dependabot-authored commit', () => {
+    expect(
+      checkCommit(
+        commit(dependabotMessage, {
+          ...dependabot,
+          committerName: 'github-actions[bot]',
+          committerEmail: '41898282+github-actions[bot]@users.noreply.github.com',
+        }),
+      ),
+    ).toHaveLength(2);
+  });
+
   it('REQ-CON-009 attribution-check checks PR titles and bodies', () => {
     expect(checkText('feat(engine): add merge batch flush (WP-305)')).toEqual([]);
     expect(checkText(readFixture('commits', 'generated-with.txt'))).toHaveLength(1);

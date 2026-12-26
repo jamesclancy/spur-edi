@@ -72,6 +72,9 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: pnpm exec commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
       - name: commitlint over the PR title
+        # CR-044: Dependabot titles repeat its commit header, which can pass 72 characters.
+        # Its commits are still linted above; the attribution checks still run.
+        if: github.event.pull_request.user.login != 'dependabot[bot]'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: printf '%s\n' "$PR_TITLE" | pnpm exec commitlint --verbose
