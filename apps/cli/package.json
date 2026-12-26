@@ -4,13 +4,16 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "The `spur` command line: `spur mapping test <dir>` runs a mapping's test cases from a local folder, for CI (WP-205); `spur run` starts a manual run on the local stack (WP-310).",
+  "description": "The `spur` command line: `spur mapping test <dir>` runs a mapping's test cases from a local folder, for CI (WP-205); `spur run` starts a manual run on the local stack (WP-310); `spur config pull|diff|push` promotes configuration through the API (WP-607).",
   "bin": {
     "spur": "./src/bin.ts"
   },
   "scripts": {
+    "codegen": "graphql-codegen --config codegen.ts",
+    "manifest:update": "node scripts/update-manifest.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:int": "vitest run --config vitest.int.config.ts"
   },
   "dependencies": {
     "@spur/adapters-aws": "workspace:*",
@@ -25,10 +28,21 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@graphql-codegen/cli": "catalog:",
+    "@graphql-codegen/client-preset": "catalog:",
+    "@graphql-typed-document-node/core": "catalog:",
+    "@spur/adapters-local": "workspace:*",
+    "@spur/api": "workspace:*",
     "@spur/tsconfig": "workspace:*",
+    "@testcontainers/postgresql": "catalog:",
     "@types/node": "catalog:",
+    "@types/pg": "catalog:",
     "@vitest/coverage-v8": "catalog:",
+    "graphql": "catalog:",
+    "pg": "catalog:",
+    "testcontainers": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "yaml": "catalog:"
   }
 }

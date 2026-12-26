@@ -221,6 +221,10 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
       SPUR_OIDC_AUDIENCE: config.oidc.audience,
     });
     expect(json(vars.SPUR_CHANNEL_TEST_FUNCTION)).toMatch(/ChannelTest/);
+    // WP-607 AC5: the web console's and the CLI's trusted documents, both loaded (REQ-API-006).
+    expect(rendered.SPUR_PERSISTED_DOCUMENTS).toBe(
+      '/var/task/persisted/web.json,/var/task/persisted/cli.json',
+    );
     expect(variables('inbound-http').SPUR_CHANNEL_TEST_FUNCTION).toBeUndefined();
   });
 

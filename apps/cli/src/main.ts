@@ -2,7 +2,8 @@ import { SpurError } from '@spur/domain';
 import type { GrammarSource } from '@spur/grammar';
 import type { ConnectRunTarget } from './run.ts';
 
-// `spur`, the command line (section 6 `apps/cli`): `spur mapping test` and `spur run` (WP-310).
+// `spur`, the command line (section 6 `apps/cli`): `spur mapping test`, `spur run` (WP-310) and
+// `spur config pull | diff | push` (WP-607).
 // Exit codes for CI (section 18): 0 when every case passes, 1 when a case fails or the mapping does
 // not compile, 2 for usage errors and a folder or fixture that cannot be read. `spur run` keeps the
 // same meanings: 0 ok, 1 the run ended in error, 2 usage.
@@ -20,12 +21,19 @@ export interface CliIo {
   packs?: GrammarSource;
   /** Where `spur run` starts runs; defaults to the local stack from the environment. */
   connect?: ConnectRunTarget;
-  /** Between two looks at a running run (`spur run --wait`). */
+  /** Between two looks at a running run (`spur run --wait`, `spur config push`). */
   pollMs?: number;
+  /** `spur config` reads SPUR_API_KEY and SPUR_API_URL here; defaults to `process.env`. */
+  env?: Record<string, string | undefined>;
+  /** How `spur config` reaches the API; defaults to the global fetch. */
+  fetch?: (input: URL, init: RequestInit) => Promise<Response>;
+  /** How `spur config push` waits between polls; defaults to setTimeout. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export const USAGE = `Usage: spur mapping test <dir> [--json] [--case <name>]
        spur run <routeCode> | --file <path> --channel <code> (spur run --help)
+       spur config pull | diff | push ... (spur config --help)
 
 Runs the test cases of the mapping in <dir> and exits 0 when all pass.
 
@@ -86,6 +94,10 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
     const args = command === undefined ? rest : [command, ...rest];
     const { runCommand } = await import('./run.ts');
     return runCommand(args, io, io.connect ?? connectOnDemand);
+  }
+  if (group === 'config') {
+    const { configCommand } = await import('./config/command.ts');
+    return configCommand(command === undefined ? [] : [command, ...rest], io);
   }
   io.stderr(`spur: unknown command ${[group, command].filter(Boolean).join(' ')}\n\n${USAGE}`);
   return EXIT_USAGE;

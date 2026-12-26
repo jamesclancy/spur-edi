@@ -1,0 +1,8 @@
+{
+  "sha256:e17cbe38a3b40ee079953e1d61bb61fce04451e2a5e75dbe00bc8d734ca19346": "query CliPartnersByCode($search: String!) { partners(filter: {search: $search}, first: 100) { edges { node { code id } } } }",
+  "sha256:ba00e1b0d3e071912ad78f50e7efad757d5294bdbdb7e29a6c7f92a077ded80c": "mutation CliExportConfig($scope: ConfigScopeInput!) { exportConfig(scope: $scope) { bundle { downloadUrl id version } errors { code field message } } }",
+  "sha256:83a50d010fc7ac7df91ed14e74616bf98f85d8d7073833f47dd90c7e5973a159": "mutation CliCreateUpload($filename: String!) { createUpload(purpose: CONFIG_BUNDLE, filename: $filename) { headers uploadKey url } }",
+  "sha256:0593c46967fb127357126368c4d399b4492e2042999d17be11a9d0bda91086fd": "mutation CliPreviewConfigImport($uploadKey: String!) { previewConfigImport(uploadKey: $uploadKey) { changes { action after before code entityType } diffHash } }",
+  "sha256:1456a6804cb07cbc34ea4b4ff4e7db83cc78734d5df0bda95cf08488aa132e90": "mutation CliApplyConfigImport($expectedDiffHash: String!, $uploadKey: String!) { applyConfigImport(uploadKey: $uploadKey, expectedDiffHash: $expectedDiffHash) { errors { code field message } run { id status } } }",
+  "sha256:6165da330092f73ed989cf4fd84e4b867698a97af266352321dd003b40631081": "query CliRunStatus($id: ID!) { run(id: $id) { id status } }"
+}
