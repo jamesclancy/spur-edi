@@ -1,4 +1,5 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { access, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { BUNDLE_MAX_BYTES, isSecretKey, readBundleArchive } from '@spur/domain';
@@ -51,6 +52,7 @@ Options:
   --all                  pull: every configuration entity (the default)
   --partner <code>       pull: a partner and what it uses; repeat for more
   --out <file.zip>       pull: where to write the bundle
+  --force                pull: overwrite --out if it exists
   --json                 diff: print the diff as JSON
   --expect-hash <hash>   push: apply only if the target's diff hash is this one
   --yes                  push: apply the diff it prints without a hash
@@ -68,10 +70,12 @@ export interface ConfigIo {
   fetch?: Fetch;
   /** Between two looks at the import run. Default 1,000 ms. */
   pollMs?: number;
+  /** Waits between two looks at the import run; tests inject one. Default setTimeout. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /** How long `push` waits for the import run before it gives up (REQ-API-009). */
-const WAIT_LIMIT_MS = 30 * 60_000;
+export const WAIT_LIMIT_MS = 30 * 60_000;
 
 class UsageError extends Error {}
 
@@ -79,6 +83,9 @@ const SECRET_PLACEHOLDER = '[secret]';
 const REDACTED = '[redacted]';
 /** The query string of any URL, where a presigned URL carries its signature. */
 const URL_QUERY = /(https?:\/\/[^\s?#"']+)\?[^\s"']*/g;
+/** Control characters but tab and newline, so server text cannot drive the terminal. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point.
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 
 /**
  * Output that never carries the API key or a URL query string (REQ-SEC-003): every line the
@@ -87,7 +94,7 @@ const URL_QUERY = /(https?:\/\/[^\s?#"']+)\?[^\s"']*/g;
 function redacting(io: ConfigIo, apiKey: string | undefined): Pick<ConfigIo, 'stdout' | 'stderr'> {
   const clean = (text: string) => {
     const masked = apiKey ? text.split(apiKey).join(REDACTED) : text;
-    return masked.replace(URL_QUERY, `$1?${REDACTED}`);
+    return masked.replace(URL_QUERY, `$1?${REDACTED}`).replace(CONTROL, '');
   };
   return {
     stdout: (text) => io.stdout(clean(text)),
@@ -112,6 +119,7 @@ const OPTIONS = {
   all: { type: 'boolean' },
   partner: { type: 'string', multiple: true },
   out: { type: 'string' },
+  force: { type: 'boolean' },
   json: { type: 'boolean' },
   'expect-hash': { type: 'string' },
   yes: { type: 'boolean' },
@@ -121,7 +129,7 @@ const OPTIONS = {
 type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>;
 
 const ONLY: Record<string, readonly (keyof typeof OPTIONS)[]> = {
-  pull: ['api', 'all', 'partner', 'out', 'help'],
+  pull: ['api', 'all', 'partner', 'out', 'force', 'help'],
   diff: ['api', 'json', 'help'],
   push: ['api', 'expect-hash', 'yes', 'no-wait', 'help'],
 };
@@ -145,6 +153,7 @@ interface Context {
   out: Pick<ConfigIo, 'stdout' | 'stderr'>;
   cwd: string;
   pollMs: number;
+  sleep: (ms: number) => Promise<void>;
 }
 
 /** Runs `spur config <command> ...` and returns the exit code. */
@@ -183,6 +192,7 @@ export async function configCommand(argv: string[], io: ConfigIo): Promise<numbe
       out,
       cwd,
       pollMs: io.pollMs ?? 1000,
+      sleep: io.sleep ?? sleep,
     };
     if (command === 'pull') return await pull(ctx, values);
     if (file === undefined) throw new UsageError('give one bundle file');
@@ -253,6 +263,13 @@ async function pull(ctx: Context, values: Values['values']): Promise<number> {
   }
   if (values.out === undefined) throw new UsageError('pull needs --out <file.zip>');
   const path = resolve(ctx.cwd, values.out);
+  const exists = await access(path).then(
+    () => true,
+    () => false,
+  );
+  if (exists && values.force !== true) {
+    throw new UsageError(`${path} exists; give --force to overwrite it`);
+  }
   const scope =
     codes.length === 0 ? { all: true } : { partnerIds: await partnerIds(ctx.client, codes) };
   const result = await ctx.client.request(ExportConfigMutation, { scope }, exportSchema);
@@ -260,12 +277,11 @@ async function pull(ctx: Context, values: Values['values']): Promise<number> {
   if (fault !== undefined) throw fault;
   const bundle = result.exportConfig.bundle;
   if (bundle === null) throw new RemoteError('INTERNAL', 'The API exported no bundle');
-  const bytes = await transfer(ctx.fetch, bundle.downloadUrl, 'the bundle download URL', {
-    method: 'GET',
-  });
+  const bytes = await download(ctx.fetch, bundle.downloadUrl);
+  // The shared bundle checks (WP-522) before anything reaches --out.
   const read = readBundleArchive(bytes);
   if (!read.ok) throw new RemoteError('CONFIG_INVALID', `The downloaded bundle: ${read.message}`);
-  await writeFile(path, bytes);
+  await writeWhole(path, bytes);
   const counts = Object.entries(read.manifest.counts)
     .filter(([, n]) => Number(n) > 0)
     .map(([type, n]) => `${type} ${n}`)
@@ -276,13 +292,25 @@ async function pull(ctx: Context, values: Values['values']): Promise<number> {
   return EXIT_OK;
 }
 
+/** Writes beside the target and renames, so --out is never left partial. */
+async function writeWhole(path: string, bytes: Uint8Array): Promise<void> {
+  const temp = `${path}.${randomBytes(6).toString('hex')}.partial`;
+  try {
+    await writeFile(temp, bytes, { flag: 'wx' });
+    await rename(temp, path);
+  } catch (error) {
+    await rm(temp, { force: true });
+    throw error;
+  }
+}
+
 /** A GET or PUT to a presigned URL; the URL is never printed, only what it is for. */
 async function transfer(
   fetch: Fetch,
   raw: string,
   what: string,
   init: RequestInit,
-): Promise<Uint8Array> {
+): Promise<Response> {
   let url: URL;
   try {
     url = secureUrl(raw, what);
@@ -298,7 +326,45 @@ async function transfer(
   if (!response.ok) {
     throw new RemoteError('TRANSFER_FAILED', `${what} answered with status ${response.status}`);
   }
-  return new Uint8Array(await response.arrayBuffer());
+  return response;
+}
+
+const DOWNLOAD = 'the bundle download URL';
+const tooLarge = () =>
+  new RemoteError('TOO_LARGE', `${DOWNLOAD} sent more than ${BUNDLE_MAX_BYTES} bytes`);
+
+/**
+ * Downloads the bundle with the shared bundle size limit (BUNDLE_MAX_BYTES, WP-522): a stated
+ * Content-Length over it is refused before reading, and the body is read with a running count
+ * and cancelled once past it, so a missing or false Content-Length cannot get round it.
+ */
+async function download(fetch: Fetch, raw: string): Promise<Uint8Array> {
+  const response = await transfer(fetch, raw, DOWNLOAD, { method: 'GET' });
+  const stated = Number(response.headers.get('content-length') ?? Number.NaN);
+  if (stated > BUNDLE_MAX_BYTES) {
+    await response.body?.cancel();
+    throw tooLarge();
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = response.body?.getReader();
+  if (reader === undefined) return new Uint8Array();
+  for (;;) {
+    let next: ReadableStreamReadResult<Uint8Array>;
+    try {
+      next = await reader.read();
+    } catch {
+      throw new RemoteError('UNAVAILABLE', `${DOWNLOAD} broke off`);
+    }
+    if (next.done) break;
+    size += next.value.byteLength;
+    if (size > BUNDLE_MAX_BYTES) {
+      await reader.cancel();
+      throw tooLarge();
+    }
+    chunks.push(next.value);
+  }
+  return new Uint8Array(Buffer.concat(chunks));
 }
 
 const uploadSchema = z.object({
@@ -334,11 +400,12 @@ async function uploadAndPreview(
   const upload = (
     await ctx.client.request(CreateUploadMutation, { filename: file.name }, uploadSchema)
   ).createUpload;
-  await transfer(ctx.fetch, upload.url, 'the upload URL', {
+  const put = await transfer(ctx.fetch, upload.url, 'the upload URL', {
     method: 'PUT',
     headers: upload.headers,
     body: file.bytes,
   });
+  await put.body?.cancel();
   const preview = await ctx.client.request(
     PreviewConfigImportMutation,
     { uploadKey: upload.uploadKey },
@@ -394,7 +461,7 @@ const applySchema = z.object({
 });
 const runStatusSchema = z.object({ run: runSchema.nullable() });
 
-const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 async function push(ctx: Context, file: BundleFile, values: Values['values']): Promise<number> {
   const { uploadKey, preview } = await uploadAndPreview(ctx, file);
@@ -422,13 +489,14 @@ async function push(ctx: Context, file: BundleFile, values: Values['values']): P
   let run: z.infer<typeof runSchema> = applied.run;
   ctx.out.stdout(`run ${run.id} accepted\n`);
   if (values['no-wait'] === true) return EXIT_OK;
-  // REQ-API-009: the import is a run; poll it until it ends.
-  let polls = Math.ceil(WAIT_LIMIT_MS / Math.max(ctx.pollMs, 1));
+  // REQ-API-009: the import is a run; poll it until it ends, for at most WAIT_LIMIT_MS.
+  let waited = 0;
   while (run.status === 'RUNNING') {
-    if (polls-- <= 0) {
+    if (waited >= WAIT_LIMIT_MS) {
       throw new RemoteError('TIMEOUT', `run ${run.id} is still running; see the console`);
     }
-    await sleep(ctx.pollMs);
+    await ctx.sleep(ctx.pollMs);
+    waited += ctx.pollMs;
     const { run: next } = await ctx.client.request(RunStatusQuery, { id: run.id }, runStatusSchema);
     if (next === null) throw new RemoteError('NOT_FOUND', `run ${run.id} is not visible`);
     run = next;

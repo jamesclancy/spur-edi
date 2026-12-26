@@ -27,6 +27,8 @@ export interface CliIo {
   env?: Record<string, string | undefined>;
   /** How `spur config` reaches the API; defaults to the global fetch. */
   fetch?: (input: URL, init: RequestInit) => Promise<Response>;
+  /** How `spur config push` waits between polls; defaults to setTimeout. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export const USAGE = `Usage: spur mapping test <dir> [--json] [--case <name>]

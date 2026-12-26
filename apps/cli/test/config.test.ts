@@ -1,13 +1,15 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildBundleArchive, readBundleArchive } from '@spur/domain';
-import { afterAll, describe, expect, it } from 'vitest';
+import { BUNDLE_MAX_BYTES, buildBundleArchive, readBundleArchive } from '@spur/domain';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { graphqlEndpoint, persistedBody, secureUrl } from '../src/config/client.ts';
-import { CONFIG_USAGE, maskSecrets } from '../src/config/command.ts';
+import { CONFIG_USAGE, maskSecrets, WAIT_LIMIT_MS } from '../src/config/command.ts';
 import * as documents from '../src/config/documents.ts';
-import { runCli } from '../src/main.ts';
+import { type CliIo, runCli } from '../src/main.ts';
 
 // WP-607 unit tests: `spur config` against a fake API (fetch), AC2 to AC8.
 
@@ -59,13 +61,14 @@ interface Sent {
 type Answer = (variables: Record<string, unknown>) => unknown;
 
 /** A fake API: GraphQL answers by operation name, and the presigned URLs. */
-function fakeApi(answers: Record<string, Answer>) {
+function fakeApi(answers: Record<string, Answer>, blob?: (init: RequestInit) => Response) {
   const sent: Sent[] = [];
   const transfers: { method: string; url: string; headers: Headers }[] = [];
   const fetch = async (input: URL, init: RequestInit): Promise<Response> => {
     const url = input.href;
     if (url.startsWith('https://blobs.test/')) {
       transfers.push({ method: init.method ?? 'GET', url, headers: new Headers(init.headers) });
+      if (blob !== undefined) return blob(init);
       return init.method === 'PUT'
         ? new Response(null, { status: 200 })
         : new Response(new Uint8Array(bundle));
@@ -130,7 +133,12 @@ const ok = {
   CliRunStatus: () => ({ data: { run: { id: 'r-1', status: 'OK' } } }),
 } satisfies Record<string, Answer>;
 
-async function cli(argv: string[], api = fakeApi(ok), env: Record<string, string> = {}) {
+async function cli(
+  argv: string[],
+  api = fakeApi(ok),
+  env: Record<string, string> = {},
+  extra: Partial<CliIo> = {},
+) {
   let stdout = '';
   let stderr = '';
   const code = await runCli(argv, {
@@ -144,6 +152,7 @@ async function cli(argv: string[], api = fakeApi(ok), env: Record<string, string
     env: { SPUR_API_KEY: KEY, SPUR_API_URL: 'https://api.test', ...env },
     fetch: api.fetch,
     pollMs: 1,
+    ...extra,
   });
   return { code, stdout, stderr, api };
 }
@@ -430,5 +439,372 @@ describe('WP-607 AC7 usage errors', () => {
     expect(await usage(['config'])).toBe(CONFIG_USAGE);
     expect((await cli(['config', 'push', '--help'])).stdout).toBe(CONFIG_USAGE);
     expect((await cli(['config', '--help'])).code).toBe(0);
+  });
+});
+
+describe('WP-607 review: redirects are refused (REQ-SEC-003)', () => {
+  // A real HTTP server and the real fetch: every route answers with a redirect to a route that
+  // would succeed, so following any redirect makes the command pass.
+  let base = '';
+  const followed: string[] = [];
+  const server = createServer((req, res) => {
+    const path = req.url ?? '/';
+    if (path.startsWith('/moved')) {
+      followed.push(path);
+      if (path === '/moved/graphql') {
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify(ok.CliCreateUpload()));
+        return;
+      }
+      res.end(path === '/moved/download' ? Buffer.from(bundle) : '');
+      return;
+    }
+    req.resume();
+    const to =
+      path === '/graphql'
+        ? '/moved/graphql'
+        : path.startsWith('/put')
+          ? '/moved/put'
+          : '/moved/download';
+    res.writeHead(path.startsWith('/put') ? 307 : 302, { location: `${base}${to}` });
+    res.end();
+  });
+  beforeAll(async () => {
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(() => new Promise((done) => server.close(done)));
+
+  /** The fake API for GraphQL; presigned URLs go to the redirecting server. */
+  const via = (answers: Record<string, Answer>) => {
+    const api = fakeApi(answers);
+    const fetch = (input: URL, init: RequestInit) =>
+      input.origin === base ? globalThis.fetch(input, init) : api.fetch(input, init);
+    return { ...api, fetch };
+  };
+
+  it('review 1 an API call that is redirected fails with exit 1 and is not followed', async () => {
+    const { code, stderr } = await cli(
+      ['config', 'diff', 'bundle.zip'],
+      {
+        ...fakeApi(ok),
+        fetch: (input: URL, init: RequestInit) => globalThis.fetch(input, init),
+      },
+      { SPUR_API_URL: base },
+    );
+    expect(code).toBe(1);
+    expect(stderr).toContain('UNAVAILABLE: The API could not be reached (CliCreateUpload)');
+    expect(followed).not.toContain('/moved/graphql');
+  });
+
+  it('review 1 a redirected presigned upload fails with exit 1 and is not followed', async () => {
+    const api = via({
+      ...ok,
+      CliCreateUpload: () => ({
+        data: { createUpload: { uploadKey: 'k', url: `${base}/put?${SIGNATURE}`, headers: {} } },
+      }),
+    });
+    const { code, stderr } = await cli(['config', 'diff', 'bundle.zip'], api);
+    expect(code).toBe(1);
+    expect(stderr).toContain('UNAVAILABLE: the upload URL could not be reached');
+    expect(followed).not.toContain('/moved/put');
+    expect(api.sent.map((s) => s.operationName)).not.toContain('CliPreviewConfigImport');
+  });
+
+  it('review 1 a redirected presigned download fails with exit 1 and writes nothing', async () => {
+    const api = via({
+      ...ok,
+      CliExportConfig: () => ({
+        data: {
+          exportConfig: {
+            bundle: { id: 'b', version: 1, downloadUrl: `${base}/get?${SIGNATURE}` },
+            errors: [],
+          },
+        },
+      }),
+    });
+    const { code, stderr } = await cli(['config', 'pull', '--out', 'redirected.zip'], api);
+    expect(code).toBe(1);
+    expect(stderr).toContain('UNAVAILABLE: the bundle download URL could not be reached');
+    expect(followed).not.toContain('/moved/download');
+    expect(existsSync(join(dir, 'redirected.zip'))).toBe(false);
+  });
+});
+
+/**
+ * A body of `chunks` 1 MiB chunks (by default 16 MiB past the cap, so a missing cap fails the
+ * test instead of hanging it), counting how many were read before it was cancelled.
+ */
+function endless(chunks = BUNDLE_MAX_BYTES / (1024 * 1024) + 16) {
+  const state = { read: 0, cancelled: false };
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (state.read >= chunks) {
+        controller.close();
+        return;
+      }
+      state.read += 1;
+      controller.enqueue(new Uint8Array(1024 * 1024));
+    },
+    cancel() {
+      state.cancelled = true;
+    },
+  });
+  return { body, state };
+}
+
+const leftovers = (prefix: string) => readdirSync(dir).filter((f) => f.startsWith(prefix));
+
+describe('WP-607 review: the downloaded bundle', () => {
+  it('review 2 a download that is not a valid bundle exits 1 and leaves no file at --out', async () => {
+    const api = fakeApi(ok, () => new Response('PK not really a zip'));
+    const { code, stderr } = await cli(['config', 'pull', '--out', 'corrupt.zip'], api);
+    expect(code).toBe(1);
+    expect(stderr).toContain(
+      'CONFIG_INVALID: The downloaded bundle: The upload is not a zip archive',
+    );
+    expect(leftovers('corrupt.zip')).toEqual([]);
+  });
+
+  it('review 2 a bundle whose checksum does not match its manifest is never written', async () => {
+    const tampered = new Uint8Array(bundle);
+    // Flip a byte inside the stored entity files; the zip or the checksums no longer agree.
+    tampered[60] = (tampered[60] ?? 0) ^ 0xff;
+    const api = fakeApi(ok, () => new Response(tampered));
+    const { code } = await cli(['config', 'pull', '--out', 'tampered.zip'], api);
+    expect(code).toBe(1);
+    expect(leftovers('tampered.zip')).toEqual([]);
+  });
+
+  it('review 5 a stated Content-Length over BUNDLE_MAX_BYTES is refused before the body is read', async () => {
+    const { body, state } = endless();
+    const api = fakeApi(
+      ok,
+      () => new Response(body, { headers: { 'content-length': String(BUNDLE_MAX_BYTES + 1) } }),
+    );
+    const { code, stderr } = await cli(['config', 'pull', '--out', 'stated.zip'], api);
+    expect(code).toBe(1);
+    expect(stderr).toContain(
+      `TOO_LARGE: the bundle download URL sent more than ${BUNDLE_MAX_BYTES} bytes`,
+    );
+    expect(state.read).toBeLessThanOrEqual(1);
+    expect(leftovers('stated.zip')).toEqual([]);
+  });
+
+  it('review 5 without Content-Length the body is cut off just past BUNDLE_MAX_BYTES', async () => {
+    const { body, state } = endless();
+    const { code, stderr } = await cli(
+      ['config', 'pull', '--out', 'unstated.zip'],
+      fakeApi(ok, () => new Response(body)),
+    );
+    expect(code).toBe(1);
+    expect(stderr).toContain('TOO_LARGE');
+    expect(state.cancelled).toBe(true);
+    expect(state.read).toBeLessThanOrEqual(BUNDLE_MAX_BYTES / (1024 * 1024) + 3);
+    expect(leftovers('unstated.zip')).toEqual([]);
+  });
+
+  it('review 5 a Content-Length that lies (small) does not lift the cap', async () => {
+    const { body, state } = endless();
+    const api = fakeApi(ok, () => new Response(body, { headers: { 'content-length': '100' } }));
+    const { code, stderr } = await cli(['config', 'pull', '--out', 'lying.zip'], api);
+    expect(code).toBe(1);
+    expect(stderr).toContain('TOO_LARGE');
+    expect(state.cancelled).toBe(true);
+    expect(leftovers('lying.zip')).toEqual([]);
+  });
+
+  it('review 5 a bundle exactly at the limit is not refused for size', async () => {
+    const { body } = endless(BUNDLE_MAX_BYTES / (1024 * 1024));
+    const { stderr } = await cli(
+      ['config', 'pull', '--out', 'limit.zip'],
+      fakeApi(ok, () => new Response(body)),
+    );
+    expect(stderr).not.toContain('TOO_LARGE');
+    expect(stderr).toContain('CONFIG_INVALID');
+  });
+
+  it('review advisory pull refuses an existing --out without --force, and overwrites with it', async () => {
+    writeFileSync(join(dir, 'existing.zip'), 'keep me');
+    const refused = await cli(['config', 'pull', '--out', 'existing.zip']);
+    expect(refused.code).toBe(2);
+    expect(refused.stderr).toContain('exists; give --force to overwrite it');
+    expect(refused.api.sent).toEqual([]);
+    expect(readFileSync(join(dir, 'existing.zip'), 'utf8')).toBe('keep me');
+    const forced = await cli(['config', 'pull', '--out', 'existing.zip', '--force']);
+    expect(forced.code).toBe(0);
+    expect(readBundleArchive(readFileSync(join(dir, 'existing.zip'))).ok).toBe(true);
+    expect(leftovers('existing.zip')).toEqual(['existing.zip']);
+  });
+});
+
+describe('WP-607 review 3: every server response is validated with Zod', () => {
+  const malformed: [string, string[], Answer][] = [
+    [
+      'CliPartnersByCode',
+      ['pull', '--partner', 'ACME', '--out', 'z1.zip'],
+      () => ({ data: { partners: { edges: [{ node: { id: 1 } }] } } }),
+    ],
+    [
+      'CliExportConfig',
+      ['pull', '--out', 'z2.zip'],
+      () => ({
+        data: { exportConfig: { bundle: { id: 'b', version: '3', downloadUrl: 'x' }, errors: [] } },
+      }),
+    ],
+    [
+      'CliCreateUpload',
+      ['diff', 'bundle.zip'],
+      () => ({
+        data: { createUpload: { uploadKey: 'k', url: 'https://blobs.test/u', headers: { n: 1 } } },
+      }),
+    ],
+    [
+      'CliPreviewConfigImport',
+      ['diff', 'bundle.zip'],
+      () => ({
+        data: {
+          previewConfigImport: {
+            diffHash: HASH,
+            changes: [{ entityType: 'partner', code: 'A', action: 'MERGE' }],
+          },
+        },
+      }),
+    ],
+    [
+      'CliApplyConfigImport',
+      ['push', 'bundle.zip', '--yes'],
+      () => ({ data: { applyConfigImport: { run: { id: 'r-1', status: 'DONE' }, errors: [] } } }),
+    ],
+    ['CliRunStatus', ['push', 'bundle.zip', '--yes'], () => ({ data: { run: { status: 'OK' } } })],
+  ];
+  it.each(malformed)(
+    'review 3 a malformed %s result exits 1 and is not used',
+    async (name, argv, answer) => {
+      const api = fakeApi({ ...ok, [name]: answer });
+      const { code, stderr, stdout } = await cli(['config', ...argv], api);
+      expect(code).toBe(1);
+      expect(stderr).toBe(`spur config: INTERNAL: The API's ${name} result is not as expected\n`);
+      expect(stdout).not.toContain('ended');
+      const operations = api.sent.map((s) => s.operationName);
+      expect(operations.at(-1)).toBe(name);
+    },
+  );
+
+  it('review 3 a GraphQL envelope that is not one is refused', async () => {
+    const api = fakeApi({ ...ok, CliCreateUpload: () => ({ errors: 'nope' }) });
+    const { code, stderr } = await cli(['config', 'diff', 'bundle.zip'], api);
+    expect(code).toBe(1);
+    expect(stderr).toContain('no GraphQL result');
+  });
+
+  const refusedUrls: [string, string][] = [
+    ['plain http', 'http://blobs.example/x'],
+    ['credentials', 'https://user:pass@blobs.test/x'],
+    ['not a URL', 'blobs.test/x'],
+  ];
+  it.each(refusedUrls)(
+    'review 3 a downloadUrl with %s is refused and never fetched',
+    async (_, url) => {
+      const api = fakeApi({
+        ...ok,
+        CliExportConfig: () => ({
+          data: { exportConfig: { bundle: { id: 'b', version: 1, downloadUrl: url }, errors: [] } },
+        }),
+      });
+      const out = `refused-${_.replace(/\W/g, '')}.zip`;
+      const { code, stderr } = await cli(['config', 'pull', '--out', out], api);
+      expect(code).toBe(1);
+      expect(stderr).toMatch(/INTERNAL: the bundle download URL (must|is not)/);
+      expect(api.transfers).toEqual([]);
+      expect(existsSync(join(dir, out))).toBe(false);
+    },
+  );
+
+  it.each(refusedUrls)(
+    'review 3 an upload URL with %s is refused and never used',
+    async (_, url) => {
+      const api = fakeApi({
+        ...ok,
+        CliCreateUpload: () => ({ data: { createUpload: { uploadKey: 'k', url, headers: {} } } }),
+      });
+      const { code, stderr } = await cli(['config', 'diff', 'bundle.zip'], api);
+      expect(code).toBe(1);
+      expect(stderr).toMatch(/INTERNAL: the upload URL (must|is not)/);
+      expect(api.transfers).toEqual([]);
+      expect(api.sent.map((s) => s.operationName)).not.toContain('CliPreviewConfigImport');
+    },
+  );
+});
+
+describe('WP-607 review 4: the poll limit', () => {
+  it('review 4 REQ-API-009 push gives up after 30 minutes of a run that stays RUNNING', async () => {
+    const slept: number[] = [];
+    const sleep = async (ms: number) => {
+      slept.push(ms);
+    };
+    const api = fakeApi({
+      ...ok,
+      CliRunStatus: () => ({ data: { run: { id: 'r-1', status: 'RUNNING' } } }),
+    });
+    const { code, stderr } = await cli(
+      ['config', 'push', 'bundle.zip', '--yes'],
+      api,
+      {},
+      {
+        pollMs: 60_000,
+        sleep,
+      },
+    );
+    expect(code).toBe(1);
+    expect(stderr).toBe('spur config: TIMEOUT: run r-1 is still running; see the console\n');
+    expect(WAIT_LIMIT_MS).toBe(30 * 60_000);
+    expect(slept.reduce((a, b) => a + b, 0)).toBe(30 * 60_000);
+    expect(api.sent.filter((s) => s.operationName === 'CliRunStatus')).toHaveLength(30);
+  });
+
+  it('review 4 a run that ends just before the limit is reported', async () => {
+    let polls = 0;
+    const api = fakeApi({
+      ...ok,
+      CliRunStatus: () => ({
+        data: { run: { id: 'r-1', status: ++polls < 30 ? 'RUNNING' : 'OK' } },
+      }),
+    });
+    const { code, stdout } = await cli(
+      ['config', 'push', 'bundle.zip', '--yes'],
+      api,
+      {},
+      {
+        pollMs: 60_000,
+        sleep: async () => {},
+      },
+    );
+    expect(code).toBe(0);
+    expect(stdout).toContain('run r-1 ended ok');
+  });
+});
+
+describe('WP-607 review advisories', () => {
+  it('review advisory control and escape characters in server text are stripped', async () => {
+    const api = fakeApi({
+      ...ok,
+      CliPreviewConfigImport: () => ({
+        errors: [
+          {
+            message: 'bad\u001b[2J\u001b]0;pwned\u0007 bundle\r',
+            extensions: { code: 'BAD_USER_INPUT' },
+          },
+        ],
+      }),
+    });
+    const { stderr } = await cli(['config', 'diff', 'bundle.zip'], api);
+    expect(stderr).toBe('spur config: BAD_USER_INPUT: bad[2J]0;pwned bundle\n');
+    for (const c of ['\u001b', '\u0007', '\r']) expect(stderr).not.toContain(c);
+  });
+
+  it('review advisory [::1] counts as localhost', () => {
+    expect(graphqlEndpoint('http://[::1]:4000').href).toBe('http://[::1]:4000/graphql');
+    expect(() => secureUrl('http://[::2]:4000', '--api')).toThrow(/must use https/);
   });
 });
