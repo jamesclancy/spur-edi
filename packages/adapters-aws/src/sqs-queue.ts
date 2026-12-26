@@ -22,12 +22,31 @@ import {
 import { z } from 'zod';
 import { awsErrorInfo, awsFailure } from './aws-errors.ts';
 
-export const QUEUE_NAMES: readonly QueueName[] = ['ingest', 'process', 'flush', 'deliver'];
+export const QUEUE_NAMES: readonly QueueName[] = ['ingest', 'process', 'flush', 'deliver', 'large'];
 
 const MAX_BATCH: MaxJobBatch = 10;
 const delaySchema = z.int().min(0).max(900);
 
-export type QueueUrls = Readonly<Record<QueueName, string>>;
+/**
+ * The URL of each job queue. `large` (CR-044) may be absent until its infrastructure is deployed
+ * (WP-709b): a send to it then fails with CONFIG_INVALID and the consumer leaves it alone.
+ * SPEC-Q-800
+ */
+export type QueueUrls = Readonly<Record<Exclude<QueueName, 'large'>, string> & { large?: string }>;
+
+/** The queues that have a URL. */
+export const configuredQueues = (urls: QueueUrls): QueueName[] =>
+  QUEUE_NAMES.filter((q) => urls[q] !== undefined);
+
+function urlOf(urls: QueueUrls, queue: QueueName): string {
+  const url = urls[queue];
+  if (url === undefined) {
+    throw new SpurError('CONFIG_INVALID', `The ${queue} queue is not configured`, {
+      details: { queue },
+    });
+  }
+  return url;
+}
 
 export interface SqsJobQueueOptions {
   client: SQSClient;
@@ -63,6 +82,7 @@ export class SqsJobQueue implements JobQueue {
     if (!isQueueName(queue)) {
       throw new SpurError('CONFIG_INVALID', 'Unknown queue', { details: { queue } });
     }
+    const QueueUrl = urlOf(this.#urls, queue);
     const delay = delaySchema.safeParse(opts.delaySeconds ?? 0);
     if (!delay.success) {
       throw new SpurError('CONFIG_INVALID', 'delaySeconds must be an integer from 0 to 900', {
@@ -79,16 +99,21 @@ export class SqsJobQueue implements JobQueue {
       );
     });
     for (let start = 0; start < bodies.length; start += MAX_BATCH) {
-      await this.#sendBatch(queue, bodies.slice(start, start + MAX_BATCH), delay.data);
+      await this.#sendBatch(queue, QueueUrl, bodies.slice(start, start + MAX_BATCH), delay.data);
     }
   }
 
-  async #sendBatch(queue: QueueName, bodies: string[], DelaySeconds: number): Promise<void> {
+  async #sendBatch(
+    queue: QueueName,
+    QueueUrl: string,
+    bodies: string[],
+    DelaySeconds: number,
+  ): Promise<void> {
     let failed: { Code?: string | undefined }[];
     try {
       const out = await this.#client.send(
         new SendMessageBatchCommand({
-          QueueUrl: this.#urls[queue],
+          QueueUrl,
           Entries: bodies.map((MessageBody, i) => ({ Id: String(i), MessageBody, DelaySeconds })),
         }),
       );
@@ -143,7 +168,9 @@ export class SqsJobConsumer implements JobConsumer {
 
   async start(handlers: Record<QueueName, JobHandler>): Promise<() => Promise<void>> {
     const abort = new AbortController();
-    const loops = QUEUE_NAMES.map((q) => this.#consume(q, handlers[q], abort.signal));
+    const loops = configuredQueues(this.#urls).map((q) =>
+      this.#consume(q, handlers[q], abort.signal),
+    );
     return async () => {
       abort.abort();
       await Promise.all(loops);
@@ -156,7 +183,7 @@ export class SqsJobConsumer implements JobConsumer {
       try {
         const out = await this.#client.send(
           new ReceiveMessageCommand({
-            QueueUrl: this.#urls[queue],
+            QueueUrl: urlOf(this.#urls, queue),
             MaxNumberOfMessages: MAX_BATCH,
             WaitTimeSeconds: this.#waitTimeSeconds,
             MessageSystemAttributeNames: ['ApproximateReceiveCount'],
@@ -212,7 +239,7 @@ export class SqsJobConsumer implements JobConsumer {
     try {
       await this.#client.send(
         new ChangeMessageVisibilityCommand({
-          QueueUrl: this.#urls[queue],
+          QueueUrl: urlOf(this.#urls, queue),
           ReceiptHandle: message.ReceiptHandle,
           VisibilityTimeout: 0,
         }),
@@ -229,7 +256,7 @@ export class SqsJobConsumer implements JobConsumer {
     try {
       const out = await this.#client.send(
         new DeleteMessageBatchCommand({
-          QueueUrl: this.#urls[queue],
+          QueueUrl: urlOf(this.#urls, queue),
           Entries: messages.map((m, i) => ({ Id: String(i), ReceiptHandle: m.ReceiptHandle })),
         }),
       );

@@ -47,6 +47,7 @@ export const localStackEnvSchema = z.object({
   SPUR_SQS_PROCESS_URL: httpUrl.optional(),
   SPUR_SQS_FLUSH_URL: httpUrl.optional(),
   SPUR_SQS_DELIVER_URL: httpUrl.optional(),
+  SPUR_SQS_LARGE_URL: httpUrl.optional(),
   SPUR_SQS_WAIT_SECONDS: z.coerce.number().int().min(1).max(20).default(20),
   SPUR_DYNAMODB_ENDPOINT: httpUrl.default('http://127.0.0.1:8000'),
   SPUR_DYNAMODB_TABLE: z.string().min(3).max(255).default('spur-local-tracking'),
@@ -79,6 +80,7 @@ export function localQueueUrls(env: LocalStackEnv): QueueUrls {
     process: env.SPUR_SQS_PROCESS_URL ?? url('process'),
     flush: env.SPUR_SQS_FLUSH_URL ?? url('flush'),
     deliver: env.SPUR_SQS_DELIVER_URL ?? url('deliver'),
+    large: env.SPUR_SQS_LARGE_URL ?? url('large'),
   };
 }
 

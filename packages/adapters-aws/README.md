@@ -62,7 +62,7 @@ credential in `docker/.env`, set the matching variable here too.
 | `SPUR_S3_BUCKET` | `spur-local-payloads` | Payload bucket |
 | `SPUR_S3_FORCE_PATH_STYLE` | `true` | Bucket in the path instead of the host name |
 | `SPUR_SQS_ENDPOINT` | `http://127.0.0.1:9324` | ElasticMQ |
-| `SPUR_SQS_INGEST_URL`, `SPUR_SQS_PROCESS_URL`, `SPUR_SQS_FLUSH_URL`, `SPUR_SQS_DELIVER_URL` | `<SPUR_SQS_ENDPOINT>/000000000000/spur-local-<queue>` | Queue URLs |
+| `SPUR_SQS_INGEST_URL`, `SPUR_SQS_PROCESS_URL`, `SPUR_SQS_FLUSH_URL`, `SPUR_SQS_DELIVER_URL`, `SPUR_SQS_LARGE_URL` | `<SPUR_SQS_ENDPOINT>/000000000000/spur-local-<queue>` | Queue URLs |
 | `SPUR_SQS_WAIT_SECONDS` | `20` | Long-poll wait, 1 to 20 |
 | `SPUR_DYNAMODB_ENDPOINT` | `http://127.0.0.1:8000` | DynamoDB Local |
 | `SPUR_DYNAMODB_TABLE` | `spur-local-tracking` | Tracking table |

@@ -73,6 +73,40 @@ describe('SqsJobQueue', () => {
   });
 });
 
+describe('the large queue (CR-044)', () => {
+  it('CR-044 SPEC-Q-800 sends to large when its URL is set', async () => {
+    const { client, sent } = fakeClient(() => ({}));
+    const urls = { ...queueUrls, large: 'http://q/large' };
+    await new SqsJobQueue({ client, queueUrls: urls }).send('large', [makeJob(1)]);
+    expect((sent[0] as SendMessageBatchCommand).input.QueueUrl).toBe('http://q/large');
+  });
+
+  it('CR-044 SPEC-Q-800 without a URL a send to large fails with CONFIG_INVALID and sends nothing', async () => {
+    const { client, sent } = fakeClient(() => ({}));
+    await expect(
+      new SqsJobQueue({ client, queueUrls }).send('large', [makeJob(1)]),
+    ).rejects.toMatchObject({ code: 'CONFIG_INVALID', details: { queue: 'large' } });
+    expect(sent).toEqual([]);
+  });
+
+  it('CR-044 SPEC-Q-800 the consumer polls large only when its URL is set', async () => {
+    const polled = new Set<unknown>();
+    const { client } = fakeClient((command) => {
+      if (command instanceof ReceiveMessageCommand) polled.add(command.input.QueueUrl);
+      return undefined;
+    });
+    const idle: JobHandler = async () => [];
+    const handlers = { ingest: idle, process: idle, flush: idle, deliver: idle, large: idle };
+    for (const urls of [queueUrls, { ...queueUrls, large: 'http://q/large' }]) {
+      polled.clear();
+      const stop = await new SqsJobConsumer({ client, queueUrls: urls }).start(handlers);
+      await eventually(() => expect(polled.size).toBe(Object.keys(urls).length));
+      await stop();
+      expect([...polled].sort()).toEqual(Object.values(urls).sort());
+    }
+  });
+});
+
 /** Runs the consumer over one scripted receive on the ingest queue. */
 async function consume(
   first: unknown,
@@ -95,6 +129,7 @@ async function consume(
     process: idle,
     flush: idle,
     deliver: idle,
+    large: idle,
   };
   const consumer = new SqsJobConsumer({ client, queueUrls, errorBackoffMs: 1, logger });
   const stop = await consumer.start(handlers);

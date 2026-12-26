@@ -2,12 +2,34 @@ import { randomUUID } from 'node:crypto';
 import { CreateScheduleGroupCommand, SchedulerClient } from '@aws-sdk/client-scheduler';
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { CreateEmailIdentityCommand, SESv2Client } from '@aws-sdk/client-sesv2';
+import {
+  GetQueueUrlCommand,
+  ReceiveMessageCommand,
+  SendMessageCommand,
+  SQSClient,
+} from '@aws-sdk/client-sqs';
 import type { Logger } from '@spur/adapters-local';
-import type { MailMessage } from '@spur/ports';
-import { describeMailer, describeScheduleStore, describeSecretStore } from '@spur/ports/contract';
+import type { MailMessage, QueueName } from '@spur/ports';
+import {
+  describeJobQueue,
+  describeMailer,
+  describeScheduleStore,
+  describeSecretStore,
+  sleep,
+} from '@spur/ports/contract';
 import { type AddressObject, simpleParser } from 'mailparser';
 import { afterAll, describe, expect, inject, it } from 'vitest';
-import { EventBridgeScheduleStore, SecretsManagerSecretStore, SesMailer } from '../../src/index.ts';
+import {
+  bootstrapQueues,
+  EventBridgeScheduleStore,
+  QUEUE_NAMES,
+  type QueueUrls,
+  queueNameOf,
+  SecretsManagerSecretStore,
+  SesMailer,
+  SqsJobConsumer,
+  SqsJobQueue,
+} from '../../src/index.ts';
 import { listSchedules } from '../schedule-harness.ts';
 
 // WP-604 AC1, AC3 and AC5: the shared port contract suites against the moto server (Q-697).
@@ -24,8 +46,9 @@ const ACCOUNT = '123456789012';
 const secrets = new SecretsManagerClient(config);
 const scheduler = new SchedulerClient(config);
 const ses = new SESv2Client(config);
+const sqs = new SQSClient({ ...config, useQueueUrlAsEndpoint: false });
 afterAll(() => {
-  for (const client of [secrets, scheduler, ses]) client.destroy();
+  for (const client of [secrets, scheduler, ses, sqs]) client.destroy();
 });
 
 function spyLogger(): { logger: Logger; lines: string[] } {
@@ -44,6 +67,36 @@ describeSecretStore('SecretsManagerSecretStore against moto', async () => {
     logger,
   });
   return { store, logLines: () => lines };
+});
+
+// WP-709 AC8: every queue, `large` included (CR-044), with the URLs a deployment would set.
+describeJobQueue('SQS adapters against moto', async () => {
+  const prefix = `spur-${randomUUID().slice(0, 8)}`;
+  const queueUrls = Object.fromEntries(
+    QUEUE_NAMES.map((q) => [q, `https://sqs.eu-west-1.amazonaws.com/${ACCOUNT}/${prefix}-${q}`]),
+  ) as unknown as QueueUrls;
+  // The suite steps one second past the visibility timeout between redeliveries.
+  await bootstrapQueues(sqs, queueUrls, { visibilityTimeoutSeconds: 3 });
+  const dead = new Map<string, string>();
+  return {
+    queue: new SqsJobQueue({ client: sqs, queueUrls }),
+    consumer: new SqsJobConsumer({ client: sqs, queueUrls, waitTimeSeconds: 1 }),
+    visibilityTimeoutSeconds: 2,
+    advanceSeconds: (seconds) => sleep(seconds * 1000),
+    deadLetters: async (name: QueueName) => {
+      const dlq = await sqs.send(
+        new GetQueueUrlCommand({ QueueName: `${queueNameOf(queueUrls[name] ?? '')}-dlq` }),
+      );
+      const out = await sqs.send(
+        new ReceiveMessageCommand({ QueueUrl: dlq.QueueUrl, MaxNumberOfMessages: 10 }),
+      );
+      for (const m of out.Messages ?? []) dead.set(m.MessageId ?? '', m.Body ?? '');
+      return [...dead.values()];
+    },
+    sendRaw: async (name, body) => {
+      await sqs.send(new SendMessageCommand({ QueueUrl: queueUrls[name], MessageBody: body }));
+    },
+  };
 });
 
 describeScheduleStore('EventBridgeScheduleStore against moto', async () => {
