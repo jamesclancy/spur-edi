@@ -1,13 +1,9 @@
-import { createChannelRegistry } from '@spur/channels';
-import { createChannelSettingsRegistry } from '@spur/domain';
-import { buildWorker } from '../worker.ts';
+import { buildLambdaContainer } from '../aws.ts';
 
 /**
- * No channel type is registered: only the `memory` runtime builds here so far, and its set holds no
- * files to deliver. The change that adds the `aws` runtime (WP-604) must register the types too, or
- * each file to deliver ends in `error` with `NOT_FOUND`.
+ * Built when the module loads: once per Lambda container, reused by every invocation. Under
+ * `aws` it holds the `aws` adapter set and channel registry (WP-604b, P6 note 6); under `memory`
+ * it registers no channel type, as its set holds no files to deliver.
  */
-const channels = createChannelRegistry(createChannelSettingsRegistry());
-
-/** Built when the module loads: once per Lambda container, reused by every invocation. */
-export const worker = buildWorker(process.env, { channels });
+export const container = buildLambdaContainer(process.env);
+export const { worker } = container;

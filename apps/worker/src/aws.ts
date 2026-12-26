@@ -1,0 +1,162 @@
+import {
+  type AwsAdapterSet,
+  AwsAs2TransferTransport,
+  createAwsAdapters,
+  createAwsS3ClientFactory,
+  createChannelTestHandler,
+  parseAwsAdapterEnv,
+} from '@spur/adapters-aws';
+import {
+  type ChannelLogger,
+  type ChannelRegistry,
+  type ChannelTestResult,
+  createChannelRegistry,
+  type DestinationPolicy,
+  type DestinationResolver,
+  destinationPolicyFor,
+  type ReceiveSink,
+  registerAs2Channel,
+  registerFtpChannels,
+  registerHttpChannels,
+  registerMailChannels,
+  registerS3Channel,
+  registerSftpChannel,
+  type S3ClientFactory,
+} from '@spur/channels';
+import { createChannelSettingsRegistry } from '@spur/domain';
+import {
+  createReceiveSink,
+  type LogSink,
+  type MetricsSink,
+  withAs2ObjectNames,
+} from '@spur/engine';
+import type { AdapterSet } from '@spur/ports';
+import { stdoutLog, stdoutMetrics } from './stdout.ts';
+import { buildWorker, createWorker, type Worker } from './worker.ts';
+
+/**
+ * The destination policy of the `aws` worker: `destinationPolicyFor('aws', …)` over the same
+ * `SPUR_CHANNEL_ALLOWED_NETWORKS` the API reads (REQ-SEC-012, CR-038 open point 2, P6 note 6).
+ */
+export function awsDestinationPolicy(
+  source: Record<string, string | undefined>,
+): DestinationPolicy {
+  return destinationPolicyFor('aws', parseAwsAdapterEnv(source).SPUR_CHANNEL_ALLOWED_NETWORKS);
+}
+
+export interface AwsChannelRegistryOptions {
+  adapters: Pick<AdapterSet, 'blobs' | 'tracking' | 'clock' | 'configSnapshots'>;
+  env: AwsAdapterSet['env'];
+  deploymentBuckets: readonly string[];
+  /** The receive sink of `http-out` with `storeResponse`. */
+  sink?: ReceiveSink;
+  logger?: ChannelLogger;
+  /** Replaces the system resolver (tests). */
+  resolve?: DestinationResolver;
+  /** The `s3` client factory; default the AWS SDK one, without the endpoint override. */
+  s3ClientFactory?: S3ClientFactory;
+}
+
+/**
+ * The channel types of the `aws` worker (WP-604b deliverable 4): `s3`, `sftp`, `ftp`, `ftps`,
+ * `http-in` (settings only) and `http-out`, `smtp`, `imap`, `pop3`, `ses-in`, and `as2` on
+ * Transfer Family, all with the destination policy of `awsDestinationPolicy`. No `localdir`: it
+ * would read the function's own disk. `s3` channels use only their own credentials and never name
+ * a deployment bucket (Q-704). The API's `aws` registry makes the same client choices (Q-666).
+ */
+export function buildAwsChannelRegistry(options: AwsChannelRegistryOptions): ChannelRegistry {
+  const { adapters, env } = options;
+  const registry = createChannelRegistry(createChannelSettingsRegistry());
+  const destinations = {
+    destinations: destinationPolicyFor('aws', env.SPUR_CHANNEL_ALLOWED_NETWORKS),
+    ...(options.resolve === undefined ? {} : { resolve: options.resolve }),
+  };
+  registerHttpChannels(registry, {
+    clock: adapters.clock,
+    ...destinations,
+    config: adapters.configSnapshots,
+    ...(options.sink === undefined ? {} : { sink: options.sink }),
+  });
+  registerSftpChannel(registry, destinations);
+  registerFtpChannels(registry, destinations);
+  registerMailChannels(registry, destinations);
+  // Q-704: no endpoint override, credentials required, no deployment bucket.
+  registerS3Channel(registry, {
+    clientFactory: options.s3ClientFactory ?? createAwsS3ClientFactory(),
+    requireCredentials: true,
+    deploymentBuckets: options.deploymentBuckets,
+  });
+  registerAs2Channel(registry, {
+    transport: withAs2ObjectNames(
+      new AwsAs2TransferTransport({ bucket: env.SPUR_S3_BUCKET, region: env.SPUR_AWS_REGION }),
+    ),
+    tracking: adapters.tracking,
+  });
+  return registry;
+}
+
+/** What the Lambda container builds once and every invocation reuses. */
+export interface LambdaContainer {
+  worker: Worker;
+  channels: ChannelRegistry;
+}
+
+export interface AwsLambdaContainer extends LambdaContainer {
+  adapters: AwsAdapterSet;
+  /** The connection test the API invokes under `aws` (Q-725). */
+  channelTest: (event: unknown) => Promise<ChannelTestResult>;
+  close(): void;
+}
+
+export interface LambdaContainerOptions {
+  log?: LogSink;
+  metrics?: MetricsSink;
+  resolve?: DestinationResolver;
+}
+
+/**
+ * The worker of a Lambda container for `SPUR_RUNTIME` (REQ-ARC-002). Under `aws`: the `aws`
+ * adapter set, the `aws` channel registry (P6 note 6) and the connection test handler (Q-725).
+ * Under `memory` the container registers no channel type, as before: its set holds no files.
+ */
+export function buildLambdaContainer(
+  env: Record<string, string | undefined>,
+  options: LambdaContainerOptions = {},
+): LambdaContainer | AwsLambdaContainer {
+  const log = options.log ?? stdoutLog;
+  const metrics = options.metrics ?? stdoutMetrics;
+  if (env.SPUR_RUNTIME !== 'aws') {
+    const channels = createChannelRegistry(createChannelSettingsRegistry());
+    return { worker: buildWorker(env, { channels, log, metrics }), channels };
+  }
+  const adapters = createAwsAdapters(env, { logger: log });
+  // `http-out` with `storeResponse` receives into the stage handlers' sink, which needs the
+  // registry it is part of: the sink is made once the registry exists.
+  let receiveSink: ReceiveSink | undefined;
+  const sink: ReceiveSink = {
+    receive: (...args) => {
+      receiveSink ??= createReceiveSink({ adapters, channels, log, metrics });
+      return receiveSink.receive(...args);
+    },
+  };
+  const channels = buildAwsChannelRegistry({
+    adapters,
+    env: adapters.env,
+    deploymentBuckets: adapters.deploymentBuckets,
+    sink,
+    logger: log,
+    ...(options.resolve === undefined ? {} : { resolve: options.resolve }),
+  });
+  return {
+    worker: createWorker(adapters, { channels, log, metrics }),
+    channels,
+    adapters,
+    channelTest: createChannelTestHandler({
+      registry: channels,
+      secrets: adapters.secrets,
+      clock: adapters.clock,
+      logger: log,
+    }),
+    close: () => adapters.close(),
+  };
+}

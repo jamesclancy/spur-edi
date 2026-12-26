@@ -87,7 +87,7 @@ describe('REQ-ARC-002 createAdapters', () => {
         message: expect.stringMatching(/createLocalStackAdapters from @spur\/adapters-aws/),
       }),
     );
-    expect(() => createAdapters('aws', {})).toThrow(/WP-604/);
+    expect(() => createAdapters('aws', {})).toThrow(/createAwsAdapters from @spur\/adapters-aws/);
   });
 
   it('REQ-ARC-002 AC12 the memory scripts port runs a compiled mapping', async () => {
