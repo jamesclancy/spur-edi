@@ -66,6 +66,57 @@ records:
 - `envelope` is optional; CSV, fixed, XML and JSON grammars have none. When present it needs `kind` (`edifact` or `x12`), `documentStart` and `documentEnd` (Q-018).
 - `example` is a string; quote numeric examples in YAML, as in `example: "220"` (Q-018).
 
+### TRADACOMS
+
+Per-editype extras for `tradacoms` (Q-741). This section describes the syntax and the envelope only. Spur ships no TRADACOMS message definitions; customers supply grammars, and samples and tests wrap an invented message type, such as `WIDGET` version `1`, in a real envelope (Q-740).
+
+- **Nesting.** A transmission runs from `STX` to `END`. It holds messages, each from `MHD` to `MTR`. Messages may be grouped in batches, each from `BAT` to `EOB`. A transmission without batches holds its messages directly.
+- **Separators.** They are fixed, and no header changes them: segment terminator `'`, element separator `+`, component separator `:`, release character `?`. The tag separator `=` stands between a segment tag and its first element, as in `MHD=`. The grammar sets `syntax.separators` to `{ segment: "'", element: "+", component: ":", release: "?", tag: "=" }`.
+- **Release character.** On read, `?` before a separator makes it literal data. On write, the writer puts `?` before every separator character in a value. Whether `?` also escapes itself and the `=` tag separator is not yet settled (SPEC-Q-825).
+- **Documents.** A document is one message, `MHD` to `MTR`. Its message type joins the MHD type and version with `_`: an MHD type `WIDGET` with version `1` gives message type `WIDGET_1`. Header and trailer messages of a file are documents like any other. The reader treats a batch as a functional group. Envelope: `{ kind: tradacoms, documentStart: MHD, documentEnd: MTR }`.
+- **Counts.** The reader checks each `MTR` segment count against the segments it read, and the `END` message count against the messages in the transmission. A mismatch is `ENVELOPE_INVALID` (REQ-GRM-004). The writer fills both counts. Not yet settled: whether the MTR count includes `MHD` and `MTR`, whether the END count includes messages inside batches, and whether `EOB` carries a count (SPEC-Q-825).
+- **Envelope data.** From `STX` the engine reads the sender's and receiver's codes and names, the sender's and receiver's transmission references, the application reference and the transmission priority. It resolves partners from the sender and receiver codes, and checks the sender's transmission reference for duplicates (REQ-ENV-004). From each `MHD` it reads the message reference and the type and version. The syntax has no test indicator; the leg's test flag selects the profile (Q-741). The element and component that hold each of these values are not yet given here (SPEC-Q-825).
+- **Detection.** `auto` takes `STX=` as TRADACOMS (section 8 stage 2).
+
+Sources: no public page of the GS1 UK TRADACOMS manual could be reached (SPEC-Q-825). This text uses only Q-740, Q-741 and CR-043. The GS1 UK pages checked held no syntax: https://www.gs1uk.org/support/our-standards/standards-library/gs1-edi/tradacoms, https://www.gs1uk.org/insights/news/ending-support-for-tradacoms, https://www.gs1uk.org/knowledge-hub/standards/can-gs1-uk-support-me-with-tradacoms.
+
+### SAP IDoc (flat file)
+
+Per-editype extras for `idoc` (Q-742). `idoc` is the flat file of IDoc record type version 40 only; IDoc XML uses the `xml` editype and an XML grammar. This section describes the record layout and the envelope only. Spur ships no SAP IDoc type definitions; customers supply grammars, and samples and tests use an invented basic type, such as `ZWIDGET01`, inside a real control record (Q-740).
+
+- **Records.** A file holds one or more IDocs, and each line is one record. An IDoc is one control record followed by its data records. A control record carries `EDI_DC40` in `TABNAM`. The data records belong to the IDoc whose number they carry in `DOCNUM`.
+- **Documents.** Each control record starts a document. The document ends before the next control record or at the end of the file. Envelope: `kind: idoc`, with `EDI_DC40` as `documentStart` (CR-043). The message type is the basic type `IDOCTYP` when the extension `CIMTYP` is blank, and `<IDOCTYP>_<CIMTYP>` when it is set (SPEC-Q-826).
+- **Provisional positions (SPEC-Q-826).** The "Data Formatting" source lists each record's fields in order with their lengths, but no source describes the flat file itself. The positions below assume a record is its fields joined in that order with no separators. They count from 1. The source does not say how a record ends or how unused characters are padded (SPEC-Q-826).
+
+| Record | Field | Start | Length | Meaning |
+|---|---|---|---|---|
+| control | `TABNAM` | 1 | 10 | `EDI_DC40` |
+| control | `DOCNUM` | 14 | 16 | IDoc number |
+| control | `RCVPOR` | 45 | 10 | receiver port |
+| control | `RCVPRT` | 55 | 2 | receiver partner type |
+| control | `RCVPRN` | 57 | 10 | receiver partner number |
+| control | `SNDPOR` | 179 | 10 | sender port |
+| control | `SNDPRT` | 189 | 2 | sender partner type |
+| control | `SNDPRN` | 191 | 10 | sender partner number |
+| control | `MESTYP` | 418 | 6 | logical message type |
+| control | `IDOCTYP` | 424 | 8 | basic type |
+| control | `CIMTYP` | 432 | 8 | extension |
+| data | `TABNAM` | 1 | 10 | structure name |
+| data | `DOCNUM` | 14 | 16 | IDoc number |
+| data | `SEGNUM` | 30 | 6 | segment number |
+| data | `SEGNAM` | 36 | 10 | segment name |
+| data | `PSGNUM` | 46 | 6 | parent segment number |
+| data | `HLEVEL` | 52 | 2 | hierarchy level |
+| data | `SDATA` | 56 | 1000 | segment data area |
+
+- **Lengths.** The control record is 464 characters. The other control fields keep their source positions and are written blank: `MANDT` 11, `DOCREL` 30, `STATUS` 34, `DOCTYP` 36, `DIRECT` 44, `RCVSAD` 67, `RCVLAD` 88, `STD` 158, `STDVRS` 159, `STDMES` 165, `MESCOD` 171, `MESFCT` 174, `OUTMOD` 177, `TEST` 178, `SNDSAD` 201, `SNDLAD` 222, `REFINT` 292, `REFGRP` 306, `REFMES` 320, `ARCKEY` 334, `CREDAT` 404, `CRETIM` 412, `RCVPFC` 440, `SNDPFC` 442, `SERIAL` 444 (20) and `EXPRSS` 464 (1). The data record has a 55-character header: `MANDT` at 11 and the empty `DTINT2` at 54 complete it. Its segment data area holds at most 1000 characters.
+- **Segments.** The grammar describes data segments as fixed-width records. Each record id is the value of `SEGNAM`. A field's `start` counts from the first character of `SDATA`, which is position 1.
+- **Envelope data.** The engine resolves partners from `SNDPRN` with `SNDPRT` and from `RCVPRN` with `RCVPRT`. The envelope profile sets the sender and receiver partner number, partner type and port, and `MESTYP`, `IDOCTYP` and `CIMTYP`.
+- **Writer.** The writer writes `TABNAM` and takes `DOCNUM` from the counter `ctl:idoc:document:<partnerId>` (Q-742). It numbers data records in order in `SEGNUM`. It fills `PSGNUM` and `HLEVEL` from the tree and repeats `DOCNUM` in each data record. On read, `DOCNUM` is not checked for duplicates; the file dedupe of REQ-CH-003 applies. No acknowledgements.
+- **Detection.** `auto` takes `EDI_DC40` at offset 0 as IDoc (section 8 stage 2).
+
+Sources (SAP Help Portal): "Data Formatting", https://help.sap.com/doc/saphelp_scm700_ehp02/7.0.2/en-US/82/cecb53ad377114e10000000a174cb4/content.htm (field order, formats and lengths of `EDI_DC40` and `EDI_DD40`; one control record and its data records per IDoc, joined by `DOCNUM`); "Fields of the IDoc Control Record", https://help.sap.com/saphelp_aii710/helpdata/en/13/95244269625633e10000000a155106/content.htm (`TABNAM` constant `EDI_DC40`; partner, port and type fields).
+
 ## Documentation in grammars
 
 Grammars carry their own help text, so whoever writes a mapping sees what each record and field means, whether it is needed, and what a value looks like, right where they work.
