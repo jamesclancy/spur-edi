@@ -4,6 +4,7 @@
 import { App } from 'aws-cdk-lib';
 import { buildSpurApp, SPUR_APP_CONTEXT } from '../src/app.ts';
 import { EnvironmentConfigError, loadEnvironmentConfig } from '../src/config/index.ts';
+import { bundledFunctionCode } from '../src/functions/bundle.ts';
 
 const app = new App({ context: { ...SPUR_APP_CONTEXT } });
 const context = (key: string): string | undefined => {
@@ -20,7 +21,7 @@ try {
     payloadBucketName: context('payloadBucketName'),
     consoleOrigins: list(context('consoleOrigin')),
   });
-  buildSpurApp(app, config);
+  buildSpurApp(app, config, { functionCode: bundledFunctionCode });
   app.synth();
 } catch (error) {
   if (!(error instanceof EnvironmentConfigError)) throw error;

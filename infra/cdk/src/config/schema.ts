@@ -74,6 +74,50 @@ const search = z.strictObject({
   volumeSizeGiB: z.number().int().min(10).max(16384),
 });
 
+/** CloudWatch Logs retention values (days) that a log group accepts. */
+export const LOG_RETENTION_DAYS = [
+  1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288,
+  3653,
+] as const;
+
+const logRetentionDays = z
+  .number()
+  .refine(
+    (n) => (LOG_RETENTION_DAYS as readonly number[]).includes(n),
+    `must be one of ${LOG_RETENTION_DAYS.join(', ')}`,
+  );
+
+/** One Lambda function's size (WP-602 deliverable 2). Lambda allows 128 MB to 10,240 MB. */
+const functionSize = z.strictObject({
+  memoryMiB: z.number().int().min(128).max(10_240),
+  /** Lambda's limit is 900 seconds; queue visibility timeouts are six times this. */
+  timeoutSeconds: z.number().int().min(1).max(900),
+});
+
+/** A function in the channel subnets, with reserved concurrency (section 4). */
+const channelFunctionSize = functionSize.extend({
+  reservedConcurrency: z.number().int().min(1),
+});
+
+const functions = z.strictObject({
+  pollChannel: channelFunctionSize,
+  process: functionSize,
+  flush: functionSize,
+  deliver: channelFunctionSize,
+  housekeeping: functionSize,
+  indexer: functionSize,
+  /** Q-725: invoked synchronously by the API, so it must answer inside API Gateway's 30 s. */
+  channelTest: functionSize.extend({ timeoutSeconds: z.number().int().min(1).max(25) }),
+});
+
+/** The indexer's DynamoDB Streams event source (WP-602 deliverable 6). */
+const indexerStream = z.strictObject({
+  batchSize: z.number().int().min(1).max(10_000),
+  maxBatchingWindowSeconds: z.number().int().min(0).max(300),
+  /** Bounded: a poison record goes to the DLQ after this many retries. */
+  retryAttempts: z.number().int().min(0).max(10_000),
+});
+
 export const environmentConfigSchema = z
   .strictObject({
     envName: z.enum(ENVIRONMENT_NAMES),
@@ -104,6 +148,26 @@ export const environmentConfigSchema = z
     database,
     /** OpenSearch Service domain (WP-601b). */
     search,
+    /** Lambda functions of the workers stack (WP-602). */
+    functions,
+    /** Retention of every function's log group. */
+    logRetentionDays,
+    indexerStream,
+    /**
+     * Operator networks a channel may reach despite REQ-SEC-012 (`SPUR_CHANNEL_ALLOWED_NETWORKS`,
+     * the same value for the API and the workers, P6 note 6).
+     */
+    channelAllowedNetworks: z.array(z.union([z.cidrv4(), z.cidrv6()])).default([]),
+    /** `SPUR_SES_SENDER`, the From address of mail the deployment sends. */
+    mailSender: z.email(),
+    /**
+     * `SPUR_OIDC_ISSUER` and `SPUR_OIDC_AUDIENCE`, which `awsAdapterEnvSchema` requires on every
+     * function. Placeholders until WP-603b sets them from Cognito (SPEC-Q-730).
+     */
+    oidc: z.strictObject({
+      issuer: z.url({ protocol: /^https$/ }),
+      audience: z.string().min(1),
+    }),
     /** Stack termination protection, and deletion protection of the database and table. */
     deletionProtection: z.boolean(),
     /** What happens to stateful resources (key, bucket, Elastic IPs) when a stack is deleted. */

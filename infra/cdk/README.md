@@ -16,7 +16,13 @@ Each environment gets stacks named `spur-<env>-<stack>`. Every resource is tagge
 | `storage` | The payload bucket `spur-<env>-payloads`: SSE-KMS with the environment key, TLS 1.2 only, versioned, public access blocked, CORS for presigned PUT and GET from the console, and lifecycle rules by the `spur-retention` object tag (Q-703). |
 | `data` | Aurora PostgreSQL Serverless v2 (17.x from config) encrypted with the environment key, a writer and a reader in different AZs, `rds.force_ssl` on, in the application subnets (REQ-SEC-004, NFR-07, NFR-12). Secrets `spur/<env>/db/owner` (master, `spur_owner`) and `spur/<env>/db/app` (`spur_app`), KMS-encrypted (Q-692). RDS Proxy `spur-<env>-db-proxy`: TLS required, authenticates with the application secret only. The cluster's security group admits only RDS Proxy and migrate. Exports the endpoints, secret ARNs and the ARN pattern `spur/<env>/channels/*` reserved for channel secrets (WP-604). |
 | `tracking` | DynamoDB table `spur-<env>-tracking`, built by iterating `TRACKING_TABLE` from `@spur/tracking` (keys, GSIs, TTL, Streams with new and old images, on-demand, point-in-time recovery), encrypted with the environment key. No key name is typed in `infra/` (REQ-TRK-001). Exports the table name, ARN and stream ARN. |
+| `workers` | The job queues `spur-<env>-{ingest,process,flush,deliver}`, SSE-KMS with the environment key, each with a DLQ (`maxReceiveCount` 5, 14 days) and a visibility timeout six times its consumer's timeout. Functions `spur-<env>-<name>` (Node.js 24, arm64, esbuild ESM bundles, one fixed-name role each): `poll-channel` (ingest queue, Q-691) and `job-deliver` in the channel subnets with reserved concurrency; `job-process`, `job-flush`, `housekeeping` and `indexer` outside the VPC; `channel-test`, the API's connection test (Q-725), in the channel subnets. SQS sources use batch size 10 with `ReportBatchItemFailures`. Housekeeping runs every 15 minutes and daily from EventBridge Scheduler. The indexer reads the table stream (`TRIM_HORIZON`, bisect on error, bounded retries, on-failure DLQ) and is granted the domain through `SearchStack.grantReadWrite`. The poll schedule group `spur-<env>-polls` and its role, which may only send to the ingest queue (Q-289). `WorkersStack.grantChannelTestInvoke(role)` lets the API role (WP-602b) invoke `channel-test`. Exports the queue URLs and ARNs, DLQ ARNs, function names, the `channel-test` ARN, the schedule group and the scheduler role ARN. |
 | `search` | OpenSearch Service domain `spur-<env>-search`: zone awareness across the AZs, encryption at rest with the environment key, node-to-node encryption, HTTPS only with a TLS 1.2 policy, fine-grained access control off. The public endpoint takes IAM-signed requests only; the resource policy names the roles passed to `SearchStack.grantReadWrite(role)` (a role from another stack needs a fixed `roleName`). The index template and ISM policy are installed by `migrate` (WP-606). |
+
+Every function gets the `aws` adapter environment of `awsAdapterEnvSchema` (WP-604b) with
+`SPUR_RUNTIME=aws`, typed so a missing or misspelt variable fails to compile. Synth fails if any
+function in any stack sets `NODE_TLS_REJECT_UNAUTHORIZED`, `SPUR_DATABASE_URL`, a password, AWS
+access keys or an `AWS_ENDPOINT_URL*` override (P6 note 3).
 
 Network ACLs do not filter traffic to Amazon DNS or to the instance metadata service, so the
 channel NACL does not block the metadata service. The control for that is that Lambda has no
@@ -33,7 +39,9 @@ pnpm --filter @spur/infra-cdk synth -c env=staging
 pnpm --filter @spur/infra-cdk synth -c env=prod
 ```
 
-The templates land in `infra/cdk/cdk.out/`. `pnpm --filter @spur/infra-cdk test` synthesizes all
+`synth` first builds the workspace packages the functions import (their `dist`), then bundles
+each function entry with esbuild, offline. The QuickJS sandbox's worker file and WebAssembly
+binary are copied into each worker bundle. The templates land in `infra/cdk/cdk.out/`. `pnpm --filter @spur/infra-cdk test` synthesizes all
 three environments with dummy account ids and checks them with `aws-cdk-lib/assertions`.
 
 ## Environment config
@@ -59,6 +67,11 @@ three environments with dummy account ids and checks them with `aws-cdk-lib/asse
 | `search.dataNodes`, `search.dataNodeInstanceType` | Data nodes, a multiple of the number of AZs (at most three AZs). |
 | `search.masterNodes`, `search.masterNodeInstanceType` | Optional dedicated master nodes (3 or 5); set both or neither. |
 | `search.volumeSizeGiB` | gp3 volume per data node. |
+| `functions.<name>` | `memoryMiB` and `timeoutSeconds` per function; `reservedConcurrency` for `pollChannel` and `deliver`. `channelTest` times out within 25 s (the API waits for it). |
+| `logRetentionDays` | Retention of every function's log group (a CloudWatch Logs value). |
+| `indexerStream` | The indexer's stream `batchSize`, `maxBatchingWindowSeconds` and `retryAttempts`. |
+| `channelAllowedNetworks` | Operator CIDRs channels may reach (`SPUR_CHANNEL_ALLOWED_NETWORKS`, REQ-SEC-012); default none. |
+| `mailSender`, `oidc.issuer`, `oidc.audience` | `SPUR_SES_SENDER` and `SPUR_OIDC_*`; placeholders until WP-603 and WP-603b (Q-730). |
 | `deletionProtection` | Stack termination protection, and deletion protection of the cluster and the table; must be true in `staging` and `prod`. |
 | `removalPolicy` | `retain` or `destroy` for the key, bucket and Elastic IPs; must be `retain` in `staging` and `prod`. |
 

@@ -30,6 +30,20 @@ export const prod: EnvironmentConfigInput = {
     masterNodeInstanceType: 'm7g.large.search',
     volumeSizeGiB: 100,
   },
+  functions: {
+    pollChannel: { memoryMiB: 1024, timeoutSeconds: 300, reservedConcurrency: 50 },
+    process: { memoryMiB: 1024, timeoutSeconds: 300 },
+    flush: { memoryMiB: 1024, timeoutSeconds: 300 },
+    deliver: { memoryMiB: 1024, timeoutSeconds: 300, reservedConcurrency: 50 },
+    housekeeping: { memoryMiB: 512, timeoutSeconds: 300 },
+    indexer: { memoryMiB: 512, timeoutSeconds: 60 },
+    channelTest: { memoryMiB: 512, timeoutSeconds: 25 },
+  },
+  logRetentionDays: 365,
+  indexerStream: { batchSize: 100, maxBatchingWindowSeconds: 1, retryAttempts: 10 },
+  // Placeholders until WP-603 and WP-603b set the domain and Cognito (SPEC-Q-730).
+  mailSender: 'noreply@spur.invalid',
+  oidc: { issuer: 'https://auth.spur.invalid', audience: 'spur-prod' },
   deletionProtection: true,
   removalPolicy: 'retain',
 };

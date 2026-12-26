@@ -37,7 +37,7 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
     const { assembly } = synthEnvironment(name);
     expect(assembly.manifest.missing ?? []).toEqual([]);
     expect(assembly.stacks.map((s) => s.stackName).sort()).toEqual(
-      ['keys', 'network', 'storage', 'data', 'tracking', 'search']
+      ['keys', 'network', 'storage', 'data', 'tracking', 'search', 'workers']
         .map((stack) => `spur-${name}-${stack}`)
         .sort(),
     );
@@ -50,7 +50,16 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
   it('NFR-10 AC8 every resource that takes tags carries spur:env and spur:component', () => {
     const { stacks, templates } = synthEnvironment(name);
     let checked = 0;
-    for (const component of ['keys', 'network', 'storage', 'data', 'tracking', 'search'] as const) {
+    const components = [
+      'keys',
+      'network',
+      'storage',
+      'data',
+      'tracking',
+      'search',
+      'workers',
+    ] as const;
+    for (const component of components) {
       const stack: Stack = stacks[component];
       const template = templates[component].toJSON() as {
         Resources: Record<string, { Properties?: Record<string, unknown> }>;
@@ -116,7 +125,7 @@ describe('ADR-008 Q-690 AC1 the app entry point', () => {
         missing?: unknown[];
       };
       expect(manifest.missing ?? []).toEqual([]);
-      for (const stack of ['network', 'data', 'tracking', 'search']) {
+      for (const stack of ['network', 'data', 'tracking', 'search', 'workers']) {
         expect(existsSync(join(outdir, `spur-${name}-${stack}.template.json`))).toBe(true);
       }
     },
