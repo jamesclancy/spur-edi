@@ -7,8 +7,10 @@ import { z } from 'zod';
  * Every workflow: third-party actions pinned to a full commit SHA with a version comment (which
  * Dependabot updates with the SHA, CR-045); no `pull_request_target`; `id-token: write` and the
  * AWS credentials action only in the deploy jobs of `deploy.yml`; a pull request workflow names
- * no secret but `GITHUB_TOKEN` and no AWS key; no `run:` script holds a `github`, `inputs` or
- * `env` expression (script injection), so such values go through `env:`.
+ * no secret but `GITHUB_TOKEN` and no AWS key; no `run:` script holds an expression that names a
+ * context (`github`, `inputs`, `env`, `secrets`, `vars`, `steps`, `needs`, `matrix`) anywhere,
+ * even inside a function such as `format()` or `toJSON()`, and neither does the `script` of an
+ * `actions/github-script` step (script injection), so such values go through `env:`.
  *
  * `deploy.yml`: push to main and `v*` tags only; each deploy job's `if` exactly the enable flag and
  * its ref, a concurrency group per environment that never cancels, staging and prod refusing a
@@ -29,7 +31,17 @@ export interface WorkflowFile {
 export const DEPLOY_WORKFLOW = 'deploy.yml';
 const ENABLED = "vars.SPUR_DEPLOY_ENABLED == 'true'";
 const DISABLED = "vars.SPUR_DEPLOY_ENABLED != 'true'";
+/** Each `${{ … }}` expression in a text; group 1 is its body. */
+const EXPRESSION = /\$\{\{([\s\S]*?)\}\}/g;
+/**
+ * A context an attacker can shape, or whose value should reach a script only through `env:`,
+ * named anywhere in an expression body: as a whole word (not part of `runner.os` or
+ * `my-steps`), followed by property access, an index or nothing (`toJSON(github)`). Context
+ * names are case-insensitive in Actions expressions.
+ */
+const RUN_CONTEXT = /(?<![\w.-])(?:github|inputs|env|secrets|vars|steps|needs|matrix)(?![\w-])/i;
 const AWS_CREDENTIALS_ACTION = 'aws-actions/configure-aws-credentials';
+const GITHUB_SCRIPT_ACTION = 'actions/github-script';
 
 /** The deploy jobs: environment, the ref condition, and the job each must wait for. */
 const DEPLOY_JOBS = {
@@ -88,6 +100,12 @@ const environmentOf = (job: Job): string | undefined =>
 const usesAction = (step: Step, action: string) =>
   step.uses === action || step.uses?.startsWith(`${action}@`) === true;
 
+/** The `with: script:` input of a step, if it is text. */
+const scriptInput = (step: Step): string => {
+  const input = step.with?.script;
+  return typeof input === 'string' ? input : '';
+};
+
 /** `uses:` lines: a SHA and a `# vX` comment, so Dependabot can update both (CR-045). */
 function checkPins(file: WorkflowFile): string[] {
   const problems: string[] = [];
@@ -129,8 +147,12 @@ function checkAnyWorkflow(file: WorkflowFile, workflow: Workflow): string[] {
   }
   for (const [id, job] of Object.entries(workflow.jobs)) {
     for (const step of job.steps ?? []) {
-      const found = (step.run ?? '').match(/\$\{\{\s*(github|inputs|env)\b[^}]*\}\}/);
-      if (found !== null) {
+      // A `run:` script, and the script an `actions/github-script` step evaluates, are code.
+      const script = usesAction(step, GITHUB_SCRIPT_ACTION) ? scriptInput(step) : '';
+      const found = [...`${step.run ?? ''}\n${script}`.matchAll(EXPRESSION)].find((m) =>
+        RUN_CONTEXT.test(m[1] ?? ''),
+      );
+      if (found !== undefined) {
         problems.push(
           `${file.name}: job ${id} puts ${found[0]} in a run script; pass it through env: instead`,
         );

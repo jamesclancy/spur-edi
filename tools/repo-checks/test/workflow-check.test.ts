@@ -304,6 +304,58 @@ describe('workflow check (WP-606 deliverable 7)', () => {
     },
   );
 
+  it.each([
+    "format('{0}', github.ref_name)",
+    'toJSON(github.event)',
+    "join(fromJSON(format('[{0}]', toJSON(inputs.ref))), ',')",
+    'GITHUB.ref_name',
+    "github['ref_name']",
+    'secrets.DEPLOY_TOKEN',
+    'vars.SPUR_REGION',
+    'steps.plan.outputs.diff',
+    'needs.test.outputs.version',
+    'matrix.shard',
+    "contains(github.event.pull_request.labels.*.name, 'x') && env.SPUR_ENV",
+  ])('section 16 a run script expression that references a context anywhere fails: %s', (inner) => {
+    const problems = added(
+      withChanged('ci.yml', (w) => {
+        const [first] = Object.values(w.jobs);
+        first?.steps?.push({ name: 'echo', run: `echo "${expr(inner)}"` });
+      }),
+    );
+    expect(problems).toContainEqual(expect.stringMatching(/^ci\.yml: .*run script.*env/));
+  });
+
+  it('section 16 an actions/github-script script that references a context fails', () => {
+    const problems = added(
+      withChanged('ci.yml', (w) => {
+        const [first] = Object.values(w.jobs);
+        first?.steps?.push({
+          name: 'script',
+          uses: 'actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1',
+          with: { script: `core.info('${expr('toJSON(github.event.issue.title)')}')` },
+        });
+      }),
+    );
+    expect(problems).toContainEqual(expect.stringMatching(/^ci\.yml: .*run script.*env/));
+  });
+
+  it('section 16 a run script with no expression, or one naming no context, still passes', () => {
+    for (const run of [
+      'echo "$GITHUB_REF_NAME" "$SPUR_ENV"',
+      `echo "${expr('runner.os')}" "${expr("format('{0}', 'x')")}"`,
+    ]) {
+      const problems = added(
+        withChanged('ci.yml', (w) => {
+          const [first] = Object.values(w.jobs);
+          first?.steps?.push({ name: 'echo', run });
+        }),
+      );
+      // withChanged re-serializes the file (dropping version comments): look at run scripts only.
+      expect(problems.filter((p) => /run script/.test(p))).toEqual([]);
+    }
+  });
+
   it.each(['test', 'staging', 'prod'])(
     'section 16 the %s job keeps its own concurrency group and never cancels a running deploy',
     (id) => {
