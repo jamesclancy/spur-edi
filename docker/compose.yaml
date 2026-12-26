@@ -6,7 +6,7 @@ name: ${COMPOSE_PROJECT_NAME:-spur-local}
 
 services:
   postgres:
-    image: postgres:17.12-alpine
+    image: postgres:19.0-alpine
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${SPUR_POSTGRES_SUPERUSER_PASSWORD:-dev-only-postgres-superuser}
