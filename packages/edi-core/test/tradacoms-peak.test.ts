@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 const CHILD = fileURLToPath(new URL('./tradacoms-peak-child.ts', import.meta.url));
 const MIB = 1024 * 1024;
 
-function child(size: number, limitMib?: number) {
+function child(name: string, size: number, limitMib?: number) {
   const env = { ...process.env };
   delete env.NODE_OPTIONS;
   const node = [
@@ -20,6 +20,7 @@ function child(size: number, limitMib?: number) {
     '--max-semi-space-size=1',
     ...(limitMib === undefined ? [] : [`--max-old-space-size=${limitMib}`]),
     CHILD,
+    name,
     String(size),
   ];
   // At the lowest priority, so the child does not slow the suites running beside it.
@@ -27,19 +28,35 @@ function child(size: number, limitMib?: number) {
   return spawnSync(command as string, args, { encoding: 'utf8', env, maxBuffer: MIB });
 }
 
+/** Runs case `name` under the heap after setup plus three times its input; returns its result. */
+function withinFourTimes(name: string, size: number): Record<string, number> {
+  const free = child(name, size);
+  expect(free.status, free.stderr.slice(-2000)).toBe(0);
+  const { baseline, bytes } = JSON.parse(free.stdout) as { baseline: number; bytes: number };
+  const limit = Math.ceil(baseline / MIB) + Math.floor((3 * bytes) / MIB);
+  const bounded = child(name, size, limit);
+  expect(bounded.status, `${name} needs more than ${limit} MiB of heap`).toBe(0);
+  const result = JSON.parse(bounded.stdout) as Record<string, number>;
+  expect(result.bytes).toBeGreaterThanOrEqual(size);
+  expect(result.issues).toBe(0);
+  return result;
+}
+
 describe('WP-702 TRADACOMS peak memory', { timeout: 120_000 }, () => {
   it('REQ-GRM-005 AC7 tokenizing a generated 20 MB transmission stays under 4x the file size at peak', () => {
-    const size = 20 * 1000 * 1000;
-    const free = child(size);
-    expect(free.status, free.stderr.slice(-2000)).toBe(0);
-    const { baseline, bytes } = JSON.parse(free.stdout) as { baseline: number; bytes: number };
-    const limit = Math.ceil(baseline / MIB) + Math.floor((3 * bytes) / MIB);
-    const bounded = child(size, limit);
-    expect(bounded.status, `needs more than ${limit} MiB of heap`).toBe(0);
-    const result = JSON.parse(bounded.stdout) as Record<string, number>;
-    expect(result.bytes).toBeGreaterThanOrEqual(size);
-    expect(result.issues).toBe(0);
+    const result = withinFourTimes('orders', 20 * 1000 * 1000);
     expect(result.documents).toBe(result.messages);
     expect(result.records).toBe(23 * (result.messages as number) + 2);
+  });
+
+  it('untrusted input: REQ-GRM-005 legal 64 KB segments of release pairs, headers kept, stay under 4x at peak', () => {
+    const result = withinFourTimes('release', 18 * 1000 * 1000);
+    expect(result.interchanges).toBeGreaterThan(250);
+  });
+
+  it('REQ-GRM-005 60,000-character values with every record kept stay under 4x at peak', () => {
+    const result = withinFourTimes('long', 17 * 1000 * 1000);
+    expect(result.kept).toBe(result.records);
+    expect(result.documents).toBe(result.messages);
   });
 });

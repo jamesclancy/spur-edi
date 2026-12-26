@@ -29,6 +29,8 @@ export const TAG = /^[A-Z0-9]{3}$/;
 
 export const QUOTE = 0x27;
 export const RELEASE = 0x3f;
+const PLUS = 0x2b;
+const COLON = 0x3a;
 
 /** One segment body split: its tag, then each element as its components, releases removed. */
 export interface SplitSegment {
@@ -39,31 +41,42 @@ export interface SplitSegment {
 /**
  * Splits a decoded segment body (terminator excluded) at the unreleased separators. A body without
  * a tag separator is a tag with no elements. A release character drops out and keeps the next
- * character as data; one at the very end keeps nothing.
+ * character as data; one at the very end keeps nothing. Values are slices of the body, joined
+ * only where a release occurs, so no value is built one character at a time (REQ-GRM-005).
  */
 export function splitSegment(body: string): SplitSegment {
   const eq = body.indexOf('=');
   if (eq === -1) return { tag: body, elements: [] };
   const elements: string[][] = [];
   let components: string[] = [];
-  let current = '';
-  for (let i = eq + 1; i < body.length; i++) {
-    const ch = body[i] as string;
-    if (ch === '?') {
-      current += body[++i] ?? '';
-    } else if (ch === '+') {
-      components.push(current);
+  let start = eq + 1;
+  /** Pieces of the current value before its latest release, when it has one. */
+  let pieces: string[] | undefined;
+  const value = (end: number): string => {
+    if (pieces === undefined) return body.slice(start, end);
+    pieces.push(body.slice(start, end));
+    const joined = pieces.join('');
+    pieces = undefined;
+    return joined;
+  };
+  for (let i = start; i < body.length; i++) {
+    const ch = body.charCodeAt(i);
+    if (ch === RELEASE) {
+      pieces ??= [];
+      pieces.push(body.slice(start, i));
+      start = i + 1;
+      i++;
+    } else if (ch === PLUS) {
+      components.push(value(i));
       elements.push(components);
       components = [];
-      current = '';
-    } else if (ch === ':') {
-      components.push(current);
-      current = '';
-    } else {
-      current += ch;
+      start = i + 1;
+    } else if (ch === COLON) {
+      components.push(value(i));
+      start = i + 1;
     }
   }
-  components.push(current);
+  components.push(value(body.length));
   elements.push(components);
   return { tag: body.slice(0, eq), elements };
 }
