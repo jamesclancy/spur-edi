@@ -71,6 +71,8 @@ export const staging: EnvironmentConfigInput = {
     selfSignUp: false,
     domain: { prefix: 'spur-staging' },
     threatProtection: 'audit',
+    // A shorter refresh than the 30-day default for an admin console (PR #350 review).
+    tokenValidity: { refreshTokenDays: 7 },
     identityProviders: [],
   },
   // Q-776: placeholders under the reserved .invalid domain until the spec owner names the
