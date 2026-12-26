@@ -9,6 +9,7 @@ import {
 } from '@spur/search';
 import type { AttributeValue } from '@spur/tracking';
 import { z } from 'zod';
+import type { AlertEvaluator } from './alerts.ts';
 
 // A DynamoDB Streams event as Lambda delivers it, turned into tracking change records.
 
@@ -59,10 +60,11 @@ function parseImage(image: unknown): TrackingChangeRecord['newImage'] {
  * The indexer Lambda's handler. It returns the records that failed, so Lambda delivers again from
  * the first of them (`ReportBatchItemFailures`); repeating the ones that worked is harmless
  * because of the external versions. An event without readable keys or sequence numbers throws,
- * which fails the whole batch.
+ * which fails the whole batch. With `alerts`, the tenant alert rules are evaluated on the same
+ * changes once they are indexed (CR-042).
  */
 export function createStreamsHandler(
-  deps: IndexerDeps,
+  deps: IndexerDeps & { alerts?: AlertEvaluator },
 ): (event: unknown) => Promise<StreamsBatchResponse> {
   return async (event) => {
     const parsed = eventSchema.safeParse(event);
@@ -97,6 +99,9 @@ export function createStreamsHandler(
       }
     }
     const { failures } = await indexChanges(changes, deps);
+    // CR-042: alerts after the index write; the evaluator never rejects, so a failed
+    // notification never fails the batch.
+    await deps.alerts?.(changes);
     failed.push(...failures.map((f) => f.record.sequenceNumber));
     return { batchItemFailures: failed.map((itemIdentifier) => ({ itemIdentifier })) };
   };

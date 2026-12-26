@@ -81,6 +81,11 @@ export const awsAdapterEnvSchema = z.object({
   SPUR_SECRETS_PREFIX: z
     .string()
     .regex(/^[A-Za-z0-9/_+=.@-]+\/$/, 'Ends with / and uses secret name characters'),
+  /** Secret name prefix of alert webhook URLs, for example `spur/test/alerts/` (Q-806). */
+  SPUR_ALERT_SECRETS_PREFIX: z
+    .string()
+    .regex(/^[A-Za-z0-9/_+=.@-]+\/$/, 'Ends with / and uses secret name characters')
+    .optional(),
   SPUR_SECRETS_KMS_KEY_ID: z.string().min(1),
   SPUR_SCHEDULE_GROUP: z.string().regex(/^[0-9A-Za-z_.-]{1,64}$/, 'Not a schedule group name'),
   SPUR_SCHEDULER_ROLE_ARN: arn,
@@ -369,6 +374,9 @@ export function createAwsAdapters(
     secrets: new SecretsManagerSecretStore({
       client: clients.secrets,
       prefix: env.SPUR_SECRETS_PREFIX,
+      ...(env.SPUR_ALERT_SECRETS_PREFIX === undefined
+        ? {}
+        : { alertPrefix: env.SPUR_ALERT_SECRETS_PREFIX }),
       kmsKeyId: env.SPUR_SECRETS_KMS_KEY_ID,
       logger,
     }),

@@ -18,6 +18,8 @@ export const METRIC_UNITS = {
   WriteUnitsPerDocument: 'Count',
   /** Items the queued safety net re-sent in one 15-minute pass (CR-035 Decision 4). */
   QueuedResent: 'Count',
+  /** Tenant alert notifications that failed after their retry (CR-042). */
+  AlertDeliveryFailures: 'Count',
 } as const;
 export type MetricName = keyof typeof METRIC_UNITS;
 

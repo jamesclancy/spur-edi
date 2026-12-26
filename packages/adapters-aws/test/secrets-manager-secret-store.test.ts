@@ -5,6 +5,7 @@ import {
   type SecretsManagerClient,
 } from '@aws-sdk/client-secrets-manager';
 import type { Logger } from '@spur/adapters-local';
+import type { SecretStore } from '@spur/ports';
 import { expectSpurError } from '@spur/ports/contract';
 import { describe, expect, it } from 'vitest';
 import { SecretsManagerSecretStore } from '../src/index.ts';
@@ -21,7 +22,7 @@ const awsError = (name: string, status?: number) =>
     $metadata: status === undefined ? {} : { httpStatusCode: status },
   });
 
-function storeWith(respond: (command: unknown) => unknown) {
+function storeWith(respond: (command: unknown) => unknown, alertPrefix?: string) {
   const sent: unknown[] = [];
   const lines: string[] = [];
   const log = (level: string) => (message: string, data?: Record<string, unknown>) =>
@@ -38,6 +39,7 @@ function storeWith(respond: (command: unknown) => unknown) {
   const store = new SecretsManagerSecretStore({
     client,
     prefix: PREFIX,
+    ...(alertPrefix === undefined ? {} : { alertPrefix }),
     kmsKeyId: 'alias/spur-test',
     logger,
   });
@@ -112,6 +114,30 @@ describe('SecretsManagerSecretStore (WP-604)', () => {
       await expectSpurError(store.put(ref, SECRET), 'CONFIG_INVALID');
     }
     expect(store.secretName('channel/acme/c1')).toBe('spur/test/channels/acme/c1');
+    expect(sent).toEqual([]);
+  });
+
+  it('WP-713 AC9 Q-806 alert/ refs map to the alert prefix through the SecretStore port', async () => {
+    const stored = new Map<string, string>();
+    const { store, sent } = storeWith((c) => {
+      const input = (c as { input: { SecretId: string; SecretString?: string } }).input;
+      if (c instanceof PutSecretValueCommand) stored.set(input.SecretId, input.SecretString ?? '');
+      return c instanceof GetSecretValueCommand ? { SecretString: stored.get(input.SecretId) } : {};
+    }, 'spur/test/alerts/');
+    const port: SecretStore = store;
+    const ref = 'alert/0190a000-0000-7000-8000-00000000000a/0190a000-0000-7000-8000-0000000000f1';
+    expect(await port.put(ref, { url: 'https://hooks.example.com/x' })).toBe(ref);
+    expect(await port.get(ref)).toEqual({ url: 'https://hooks.example.com/x' });
+    const ids = sent.map((c) => (c as { input: { SecretId: string } }).input.SecretId);
+    expect(new Set(ids)).toEqual(new Set([`spur/test/alerts/${ref.slice('alert/'.length)}`]));
+    // Channel refs keep their own prefix; no alert ref reaches it.
+    expect(store.secretName('channel/acme/c1')).toBe('spur/test/channels/acme/c1');
+  });
+
+  it('WP-713 AC9 Q-806 without an alert prefix an alert/ ref is CONFIG_INVALID and sends nothing', async () => {
+    const { store, sent } = storeWith(() => ({}));
+    await expectSpurError(store.get('alert/acme/r1'), 'CONFIG_INVALID');
+    await expectSpurError(store.put('alert/acme/r1', SECRET), 'CONFIG_INVALID');
     expect(sent).toEqual([]);
   });
 

@@ -196,6 +196,7 @@ export class WorkersStack extends SpurStack {
       SPUR_DYNAMODB_TABLE: props.trackingTable.tableName,
       SPUR_OPENSEARCH_URL: `https://${props.search.domain.domainEndpoint}`,
       SPUR_SECRETS_PREFIX: secretNames(env).channelPrefix,
+      SPUR_ALERT_SECRETS_PREFIX: secretNames(env).alertPrefix,
       SPUR_SECRETS_KMS_KEY_ID: this.key.keyArn,
       SPUR_SCHEDULE_GROUP: this.pollScheduleGroupName,
       SPUR_SCHEDULER_ROLE_ARN: this.pollSchedulerRole.roleArn,
@@ -346,8 +347,12 @@ export class WorkersStack extends SpurStack {
       }),
     );
     // The stream (through DynamoDB) and its on-failure DLQ.
-    this.grantKey(functions.indexer.role, { decrypt: ['dynamodb', 'sqs'], generate: ['sqs'] });
+    this.grantKey(functions.indexer.role, {
+      decrypt: ['dynamodb', 'sqs', 's3', 'secretsmanager'],
+      generate: ['sqs'],
+    });
     props.search.grantReadWrite(functions.indexer.role);
+    this.grantIndexerAlerts(functions.indexer, config.domains.console, config.mailSender);
 
     // The connection test reads channel secrets only (Q-725).
     this.grantSecretsRead(functions.channelTest.role);
@@ -421,6 +426,48 @@ export class WorkersStack extends SpurStack {
         resources: [
           `arn:${Aws.PARTITION}:secretsmanager:${this.region}:${this.account}:secret:${channelPrefix}*`,
         ],
+      }),
+    );
+  }
+
+  /**
+   * CR-042 tenant alerts in the indexer (WP-713): the throttle state and config pointer items
+   * (no index), snapshot objects, alert webhook secrets read under `spur/<env>/alerts/` only
+   * (Q-806), and email from the deployment's sender address only.
+   */
+  private grantIndexerAlerts(indexer: SpurFunction, consoleHost: string, sender: string): void {
+    const { role } = indexer;
+    indexer.function.addEnvironment('SPUR_CONSOLE_URL', `https://${consoleHost}`);
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['dynamodb:GetItem', 'dynamodb:PutItem'],
+        resources: [this.tableArn],
+      }),
+    );
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['s3:GetObject'],
+        resources: [`${this.bucketArn}/t/*/config/*`],
+      }),
+    );
+    const { alertPrefix } = secretNames(this.config.envName);
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['secretsmanager:GetSecretValue'],
+        resources: [
+          `arn:${Aws.PARTITION}:secretsmanager:${this.region}:${this.account}:secret:${alertPrefix}*`,
+        ],
+      }),
+    );
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['ses:SendEmail'],
+        resources: [`arn:${Aws.PARTITION}:ses:${this.region}:${this.account}:identity/*`],
+        conditions: { StringEquals: { 'ses:FromAddress': sender } },
       }),
     );
   }
