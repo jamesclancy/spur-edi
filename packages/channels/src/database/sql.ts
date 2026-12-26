@@ -12,6 +12,12 @@ export interface SqlScan {
   semicolon: boolean;
   /** The first keyword, lower case (`select`, `update`), or '' when there is none. */
   firstWord: string;
+  /**
+   * True when the statement uses quoting this scanner does not model: `E'…'` escape strings
+   * (backslash escapes) or `$…$` (dollar quotes, positional parameters). Such statements are
+   * refused, so a quote the scanner misreads can never hide a `;`.
+   */
+  unsupported: boolean;
 }
 
 type Piece = { kind: 'text'; text: string } | { kind: 'param'; name: string };
@@ -19,10 +25,11 @@ type Piece = { kind: 'text'; text: string } | { kind: 'param'; name: string };
 const NAME_START = /[A-Za-z_]/;
 const NAME_PART = /[A-Za-z0-9_]/;
 
-function tokenize(sql: string): { pieces: Piece[]; semicolon: boolean } {
+function tokenize(sql: string): { pieces: Piece[]; semicolon: boolean; unsupported: boolean } {
   const pieces: Piece[] = [];
   let text = '';
   let semicolon = false;
+  let unsupported = false;
   let i = 0;
   const until = (end: string, from: number): number => {
     const at = sql.indexOf(end, from);
@@ -32,6 +39,11 @@ function tokenize(sql: string): { pieces: Piece[]; semicolon: boolean } {
     const c = sql.charAt(i);
     const next = sql.charAt(i + 1);
     let end = i + 1;
+    const prev = sql.charAt(i - 1);
+    // `E'…'` (any case) after a non-identifier character, and `$` that does not end an
+    // identifier (`price$`): escape strings, dollar quotes and `$1` are not modelled.
+    if (c === "'" && /[Ee]/.test(prev) && !NAME_PART.test(sql.charAt(i - 2))) unsupported = true;
+    if (c === '$' && !NAME_PART.test(prev)) unsupported = true;
     if (c === "'" || c === '"') {
       // A doubled quote inside is an escaped quote: scanning on finds the real end.
       end = i + 1;
@@ -60,15 +72,15 @@ function tokenize(sql: string): { pieces: Piece[]; semicolon: boolean } {
     i = end;
   }
   if (text !== '') pieces.push({ kind: 'text', text });
-  return { pieces, semicolon };
+  return { pieces, semicolon, unsupported };
 }
 
 /** Parameters, statement count and first keyword of a settings statement. */
 export function scanSql(sql: string): SqlScan {
-  const { pieces, semicolon } = tokenize(sql);
+  const { pieces, semicolon, unsupported } = tokenize(sql);
   const names = pieces.flatMap((p) => (p.kind === 'param' ? [p.name] : []));
   const first = /^\s*([A-Za-z]+)/.exec(sql);
-  return { names, semicolon, firstWord: first?.[1]?.toLowerCase() ?? '' };
+  return { names, semicolon, unsupported, firstWord: first?.[1]?.toLowerCase() ?? '' };
 }
 
 /**

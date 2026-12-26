@@ -115,6 +115,13 @@ function checkStatement(
       message: `Expected one ${keyword.toUpperCase()} statement without ;`,
     });
   }
+  if (scan.unsupported) {
+    ctx.addIssue({
+      code: 'custom',
+      path: [path],
+      message: "E'…' escape strings and $ quoting are not supported; use standard '…' strings",
+    });
+  }
   return scan;
 }
 
