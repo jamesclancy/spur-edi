@@ -2,12 +2,15 @@
 import type { CompiledChannel } from '@spur/ports';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  createEngineHandlers,
   createRunFunctions,
   DEFAULT_LARGE_FILE_MAX_BYTES,
   fileLimitsFrom,
+  LEASE_SECONDS,
   largeFileMaxBytesFrom,
+  sweepExpiredLeases,
 } from '../../src/index.ts';
-import { TENANT } from '../framework/support.ts';
+import { createWorld, jobFor, newFile, received, stage, TENANT } from '../framework/support.ts';
 import { artifact, BUYER, CHANNEL, documentsOf, leg, SUPPLIER } from '../parse/support.ts';
 import { incoming, MANY, SMALL, THREE_CHUNKS } from '../receive/support.ts';
 import { bundle, publish, ruleFor } from '../translate/support.ts';
@@ -250,5 +253,32 @@ describe('the large path after a restart (#346 review)', () => {
     expect(queues(world).slice(0, 2)).toEqual(['process', 'large']);
     expect(await artifact(world, file.id)).toMatchObject({ status: 'ok' });
     expect(Object.keys(await filesIn(world.folders.out))).toHaveLength(1);
+  });
+});
+
+describe('a large job longer than the base lease (#346 review)', () => {
+  it('REQ-ENG-003 CR-044 the sweep leaves a running large job alone and it finishes once', async () => {
+    const world = await createWorld();
+    const id = await newFile(world);
+    const sweeps: number[] = [];
+    let runs = 0;
+    const slow = stage(async () => {
+      runs += 1;
+      // Ten minutes in: past LEASE_SECONDS, well within the large lease.
+      world.adapters.clock.advanceSeconds(2 * LEASE_SECONDS);
+      const swept = await sweepExpiredLeases(
+        { tracking: world.adapters.tracking, queue: world.adapters.queue },
+        world.adapters.clock.now(),
+      );
+      sweeps.push(swept.requeued);
+      return {};
+    });
+    const handlers = createEngineHandlers(world.deps, [slow]);
+    expect(await handlers.large([received(jobFor(id))])).toEqual([]);
+    expect(sweeps).toEqual([0]);
+    expect(await artifact(world, id)).toMatchObject({ status: 'ok' });
+    world.adapters.clock.advanceSeconds(3600);
+    expect(await world.adapters.queue.pump(handlers)).toBe(0);
+    expect(runs).toBe(1);
   });
 });

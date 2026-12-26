@@ -37,6 +37,21 @@ export const mayBeLarge = (queue: QueueName, stage: Stage, chunked: boolean): bo
   !chunked && LARGE_STAGES.get(queue) === stage;
 
 /**
+ * The lease of a `large` job, in seconds (#346 review). The job may run far longer than
+ * `LEASE_SECONDS` and nothing renews a lease, so it takes one this long; WP-709b keeps the Fargate
+ * task's timeout below it. The stuck-lease sweep finds only leases that ended, so it leaves a
+ * running large job alone, and finds a dead one this long after it started.
+ */
+export const LARGE_LEASE_SECONDS = 4 * 60 * 60;
+
+/** The lease a job of this queue takes. */
+export const leaseSecondsOf = (
+  queue: QueueName,
+  base: number,
+  { largeLeaseSeconds = LARGE_LEASE_SECONDS }: Pick<EngineDeps, 'largeLeaseSeconds'>,
+): number => (queue === 'large' ? Math.max(largeLeaseSeconds, base) : base);
+
+/**
  * Whether a file waiting for its job is above the Lambda cap, by the size its blob reference
  * records: every outbound file has one, and a received file above the cap gets one at receive.
  * Waiting is `queued`, or `processing` with a lease that ended: a sweep that sent the job and died

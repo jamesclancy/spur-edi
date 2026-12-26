@@ -11,7 +11,13 @@ import {
 import type { Artifact, ArtifactError, JobHandler, QueueName, ReceivedJob } from '@spur/ports';
 import { type CommitInput, commitStage, isCounterConflict, requeueStage } from './commit.ts';
 import { sendJobs } from './jobs.ts';
-import { fileLimitsOf, hasLargePath, isAboveLambdaCap, mayBeLarge } from './large.ts';
+import {
+  fileLimitsOf,
+  hasLargePath,
+  isAboveLambdaCap,
+  leaseSecondsOf,
+  mayBeLarge,
+} from './large.ts';
 import { correlationOf, errorFields, type LogSink, withCorrelation } from './logging.ts';
 import { createMetrics, type Metrics } from './metrics.ts';
 import { MAX_DETAILS_BYTES } from './parse/issues.ts';
@@ -119,7 +125,7 @@ async function handleMessage(
       job.tenantId,
       job.artifactId,
       { stage: definition.stage },
-      LEASE_SECONDS,
+      leaseSecondsOf(queue, LEASE_SECONDS, deps),
     );
   } catch (error) {
     log.error('job.lease_failed', { queue, messageId, ...errorFields(error) });
