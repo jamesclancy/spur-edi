@@ -1775,16 +1775,46 @@ importers:
 
   tools/load-generator:
     dependencies:
+      '@spur/adapters-aws':
+        specifier: workspace:*
+        version: link:../../packages/adapters-aws
+      '@spur/adapters-local':
+        specifier: workspace:*
+        version: link:../../packages/adapters-local
+      '@spur/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@spur/ports':
+        specifier: workspace:*
+        version: link:../../packages/ports
       ssh2-sftp-client:
         specifier: 'catalog:'
         version: 13.0.1
+      uuid:
+        specifier: 'catalog:'
+        version: 14.0.3
       zod:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
+      '@spur/api':
+        specifier: workspace:*
+        version: link:../../apps/api
+      '@spur/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@spur/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
+      '@spur/grammar':
+        specifier: workspace:*
+        version: link:../../packages/grammar
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
+      '@spur/worker':
+        specifier: workspace:*
+        version: link:../../apps/worker
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.5

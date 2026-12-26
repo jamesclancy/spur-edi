@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Synthetic partners and files at a target rate through the local channel twins (WP-408, NFR-02 local burst)",
+  "description": "Synthetic partners and files at a target rate through the local channel twins (WP-408), the k6 scripts, index seeder and latency report of the NFR load tests (WP-608)",
   "bin": {
     "spur-load": "./src/cli/spur-load.ts"
   },
@@ -14,11 +14,21 @@
     "test:int": "vitest run --config vitest.int.config.ts"
   },
   "dependencies": {
+    "@spur/adapters-aws": "workspace:*",
+    "@spur/adapters-local": "workspace:*",
+    "@spur/domain": "workspace:*",
+    "@spur/ports": "workspace:*",
     "ssh2-sftp-client": "catalog:",
+    "uuid": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@spur/api": "workspace:*",
+    "@spur/db": "workspace:*",
+    "@spur/engine": "workspace:*",
+    "@spur/grammar": "workspace:*",
     "@spur/tsconfig": "workspace:*",
+    "@spur/worker": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "testcontainers": "catalog:",

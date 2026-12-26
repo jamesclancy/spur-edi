@@ -17,7 +17,8 @@ export function httpTarget(
           'idempotency-key': name,
           ...(options.apiKey ? { 'x-spur-api-key': options.apiKey } : {}),
         },
-        body: bytes,
+        // A plain Uint8Array: the DOM body type (from the API's types) refuses a Buffer.
+        body: new Uint8Array(bytes),
       });
       await response.arrayBuffer().catch(() => undefined);
       if (response.status < 200 || response.status > 299) {

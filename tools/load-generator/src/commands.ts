@@ -1,0 +1,364 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cpus, totalmem } from 'node:os';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import type { ArtifactIndexDoc, Run, SearchIndex, TrackingStore } from '@spur/ports';
+import { z } from 'zod';
+import type { LoadCliIo } from './cli.ts';
+import { parseLoadOptions } from './config.ts';
+import { checkFileSize, type FileSizeResult } from './file-size.ts';
+import { parseK6Summary } from './report/k6.ts';
+import { lineage } from './report/latency.ts';
+import { parseMetricExport } from './report/metrics.ts';
+import { evaluate, type ReportInput, renderReport, reportFileName } from './report/report.ts';
+import { seedIndex, seedTenantIds } from './seed-index/index.ts';
+import type { TargetChoice } from './stores.ts';
+import * as stores from './stores.ts';
+
+export const COMMANDS_USAGE = `Staging commands (Q-690); each takes --target local|aws (default local), and
+--target aws needs --env test|staging and --confirm:
+  spur-load seed-index [--tenants <n> | --tenant-ids <id,...>] [--days 90] [--docs <n>]
+      [--seed <s>] [--end <iso>] [--batch 1000] [--concurrency 4]
+  spur-load report --tenant <id> --run <from>/<to> [--k6-steady <json>] [--k6-burst <json>]
+      [--k6-queries <json>] [--index-lag <json>] [--cold-start <json>] [--dlq <json>]
+      [--file-size <json>] [--machine <text>] [--out <dir>]
+  spur-load file-size --tenant <id> --channel <folder|s3|http> [--cap <bytes>] [--timeout <s>]
+      [--folder <dir>] [--url <url>] [--api-key <key>] [--out <json>] [--json]
+`;
+
+class UsageError extends Error {}
+
+const REFUSAL =
+  'Refused: --target aws needs --env test|staging and --confirm (Q-690: a person with credentials runs staging; never production)';
+
+type Values = Record<string, string | boolean | undefined>;
+
+/** Parses `--name value` options and the boolean flags; --target, --env and --confirm always. */
+function argsOf(argv: string[], names: readonly string[], flags: readonly string[] = []): Values {
+  const options: Record<string, { type: 'string' | 'boolean' }> = {};
+  for (const name of ['target', 'env', ...names]) options[name] = { type: 'string' };
+  for (const flag of ['confirm', ...flags]) options[flag] = { type: 'boolean' };
+  return parseArgs({ args: argv, options }).values as Values;
+}
+
+/** The target of a staging command; AWS only with an environment and consent (AC6). */
+export function targetChoice(values: { target?: unknown; env?: unknown; confirm?: unknown }) {
+  const target = values.target ?? 'local';
+  if (target === 'local') return { target: 'local' } satisfies TargetChoice;
+  if (target !== 'aws') throw new UsageError('--target is local or aws');
+  if ((values.env !== 'test' && values.env !== 'staging') || values.confirm !== true) {
+    throw new UsageError(REFUSAL);
+  }
+  return { target: 'aws', env: values.env } satisfies TargetChoice;
+}
+
+function parsed<T extends z.ZodType>(schema: T, input: unknown): z.infer<T> {
+  const result = schema.safeParse(input);
+  if (!result.success) {
+    const paths = result.error.issues.map((i) => i.path.join('.') || '(options)');
+    throw new UsageError(`Invalid options: ${[...new Set(paths)].join(', ')}`);
+  }
+  return result.data;
+}
+
+const count = (max: number) => z.coerce.number().int().min(1).max(max);
+const uuidList = z
+  .string()
+  .transform((v) => v.split(',').map((t) => t.trim()))
+  .pipe(z.array(z.uuid()).min(1));
+
+const seedSchema = z.object({
+  tenants: count(10_000).default(10),
+  'tenant-ids': uuidList.optional(),
+  days: count(3_650).default(90),
+  docs: count(2_000_000_000).default(100_000),
+  seed: z
+    .string()
+    .regex(/^[A-Za-z0-9._-]{1,64}$/)
+    .default('1'),
+  end: z.iso.datetime({ offset: true }).optional(),
+  batch: count(10_000).default(1_000),
+  concurrency: count(64).default(4),
+});
+
+async function seedCommand(argv: string[], io: LoadCliIo): Promise<number> {
+  const values = argsOf(argv, Object.keys(seedSchema.shape));
+  const choice = targetChoice(values);
+  const o = parsed(seedSchema, values);
+  const day = Math.floor(io.wallClock().getTime() / 86_400_000) * 86_400_000;
+  const plan = {
+    seed: o.seed,
+    tenantIds: o['tenant-ids'] ?? seedTenantIds(o.seed, o.tenants),
+    days: o.days,
+    docs: o.docs,
+    end: o.end === undefined ? new Date(day) : new Date(o.end),
+  };
+  const opened = await (io.openSearch ?? stores.openSearch)(choice, io.env);
+  try {
+    const result = await seedIndex(opened.search, plan, {
+      batch: o.batch,
+      concurrency: o.concurrency,
+      onProgress: (n) => {
+        if (n % 1_000_000 === 0) io.err(`written ${n} documents\n`);
+      },
+    });
+    io.out(
+      `seeded ${result.docs} documents for ${plan.tenantIds.length} tenants over ${plan.days} days ` +
+        `(${result.batches} bulk writes, seed ${plan.seed})\n`,
+    );
+    return 0;
+  } finally {
+    await opened.close();
+  }
+}
+
+/** Every artifact created in the window, through the index, and the runs of the sent files. */
+export async function collectArtifacts(
+  s: { search: SearchIndex; tracking: TrackingStore },
+  tenantId: string,
+  window: { from: string; to: string },
+): Promise<{ artifacts: ArtifactIndexDoc[]; runs: Map<string, Pick<Run, 'trigger'>> }> {
+  const artifacts: ArtifactIndexDoc[] = [];
+  let after: string | undefined;
+  do {
+    const page = await s.search.query(
+      tenantId,
+      { ...window, includeChunks: true },
+      { first: 500, ...(after === undefined ? {} : { after }) },
+    );
+    artifacts.push(...page.items);
+    after = page.hasNextPage ? page.endCursor : undefined;
+  } while (after !== undefined);
+  const runIds = [
+    ...new Set(
+      artifacts.filter((a) => a.direction === 'out' && a.stage === 'sent').map((a) => a.runId),
+    ),
+  ];
+  const runs = new Map<string, Pick<Run, 'trigger'>>();
+  for (let i = 0; i < runIds.length; i += 16) {
+    const found = await Promise.all(
+      runIds.slice(i, i + 16).map((id) => s.tracking.getRun(tenantId, id)),
+    );
+    for (const run of found) if (run !== null) runs.set(run.id, run);
+  }
+  return { artifacts, runs };
+}
+
+// SPEC-Q-841: --run is an ISO 8601 interval <from>/<to>.
+const windowSchema = z
+  .string()
+  .transform((v) => v.split('/'))
+  .pipe(z.tuple([z.iso.datetime({ offset: true }), z.iso.datetime({ offset: true })]));
+const dlqSchema = z.record(z.string(), z.number().int().nonnegative());
+const fileSizeSchema = z.array(
+  z.object({
+    channel: z.string(),
+    size: z.enum(['cap', 'cap+1']),
+    bytes: z.number(),
+    outcome: z.string(),
+  }),
+);
+
+async function readJson(path: string): Promise<unknown> {
+  try {
+    return JSON.parse(await readFile(path, 'utf8'));
+  } catch {
+    throw new UsageError(`Cannot read JSON from ${path}`);
+  }
+}
+
+/** CPU, cores and memory of this machine; no host name. */
+const thisMachine = () =>
+  `${cpus()[0]?.model ?? 'unknown CPU'}, ${cpus().length} cores, ${Math.round(totalmem() / 2 ** 30)} GB`;
+
+async function reportCommand(argv: string[], io: LoadCliIo): Promise<number> {
+  const files = [
+    'k6-steady',
+    'k6-burst',
+    'k6-queries',
+    'index-lag',
+    'cold-start',
+    'dlq',
+    'file-size',
+  ];
+  const values = argsOf(argv, [...files, 'tenant', 'run', 'machine', 'out']);
+  const choice = targetChoice(values);
+  const tenantId = parsed(z.uuid(), values.tenant);
+  const [from, to] = parsed(windowSchema, values.run);
+  const read = async <T>(flag: string, parse: (json: unknown, source: string) => T) => {
+    const path = values[flag];
+    return typeof path === 'string' ? parse(await readJson(path), path) : undefined;
+  };
+  const k6 = {
+    steady: await read('k6-steady', parseK6Summary),
+    burst: await read('k6-burst', parseK6Summary),
+    queries: await read('k6-queries', parseK6Summary),
+  };
+  const input: ReportInput = {
+    target: choice.target,
+    ...(choice.target === 'aws' ? { env: choice.env } : {}),
+    machine: typeof values.machine === 'string' ? values.machine : thisMachine(),
+    generatedAt: io.wallClock().toISOString(),
+    window: { from, to },
+    k6: Object.fromEntries(Object.entries(k6).filter(([, v]) => v !== undefined)),
+  };
+  const lag = await read('index-lag', parseMetricExport);
+  if (lag !== undefined) input.indexLagP99Seconds = lag;
+  const cold = await read('cold-start', parseMetricExport);
+  if (cold !== undefined) input.coldStartP95Ms = cold;
+  const dlq = await read('dlq', (json) => parsed(dlqSchema, json));
+  if (dlq !== undefined) input.dlq = dlq;
+  const sizes = await read('file-size', (json) => parsed(fileSizeSchema, json));
+  if (sizes !== undefined) input.fileSize = sizes;
+
+  const opened = await (io.openStores ?? stores.openStores)(choice, io.env);
+  try {
+    const { artifacts, runs } = await collectArtifacts(opened, tenantId, input.window);
+    input.lineage = lineage(artifacts, runs);
+  } finally {
+    await opened.close();
+  }
+  const results = evaluate(input);
+  const dir = typeof values.out === 'string' ? values.out : 'docs/benchmarks';
+  await mkdir(dir, { recursive: true });
+  const path = join(dir, reportFileName(input));
+  await writeFile(path, renderReport(input, results));
+  io.out(`${results.map((r) => `${r.id} ${r.verdict}`).join(', ')}\nwrote ${path}\n`);
+  return results.some((r) => r.verdict === 'fail') ? 1 : 0;
+}
+
+/** Whether an outbound file sent after `inbound` came from it, following `parentIds` up. */
+async function sentFrom(
+  s: { search: SearchIndex; tracking: TrackingStore },
+  tenantId: string,
+  inbound: ArtifactIndexDoc,
+  to: string,
+): Promise<boolean> {
+  const filter = { kind: 'file' as const, direction: 'out' as const, from: inbound.createdAt, to };
+  const sent = await s.search.query(
+    tenantId,
+    { ...filter, stage: ['sent'], status: ['ok'] },
+    { first: 100 },
+  );
+  for (const out of sent.items) {
+    let level = out.parentIds;
+    for (let depth = 0; depth < 6 && level.length > 0; depth += 1) {
+      if (level.includes(inbound.id)) return true;
+      const parents = await Promise.all(level.map((id) => s.tracking.getArtifact(tenantId, id)));
+      level = parents.flatMap((p) => p?.parentIds ?? []);
+    }
+  }
+  return false;
+}
+
+// SPEC-Q-843: a file over the cap leaves no artifact, so it is `refused` here.
+/** What became of an inbound file: sent, its error code, refused (no artifact) or timeout. */
+export async function observeFile(
+  s: { search: SearchIndex; tracking: TrackingStore },
+  tenantId: string,
+  name: string,
+  io: LoadCliIo,
+  timeoutSeconds: number,
+): Promise<string> {
+  const now = io.wallClock().getTime();
+  const window = {
+    from: new Date(now - 86_400_000).toISOString(),
+    to: new Date(now + 86_400_000).toISOString(),
+  };
+  const filter = { ...window, kind: 'file' as const, direction: 'in' as const, filename: name };
+  let seen = false;
+  for (let tries = Math.max(1, Math.ceil(timeoutSeconds * 2)); tries > 0; tries -= 1) {
+    const page = await s.search.query(tenantId, filter, { first: 10 });
+    const inbound = page.items.find((a) => a.filename === name);
+    if (inbound !== undefined) {
+      seen = true;
+      if (inbound.status === 'error') return inbound.error?.code ?? 'error';
+      if (await sentFrom(s, tenantId, inbound, window.to)) return 'sent';
+    }
+    await io.sleep(500);
+  }
+  return seen ? 'timeout' : 'refused';
+}
+
+const fileSizeOptions = z.object({
+  tenant: z.uuid(),
+  channel: z.enum(['folder', 's3', 'http']),
+  cap: count(2 ** 31).default(50 * 1024 * 1024),
+  timeout: count(3_600).default(120),
+  seed: z
+    .string()
+    .regex(/^[A-Za-z0-9._-]{1,64}$/)
+    .default('1'),
+});
+
+async function fileSizeCommand(argv: string[], io: LoadCliIo): Promise<number> {
+  const names = [...Object.keys(fileSizeOptions.shape), 'folder', 'url', 'api-key', 'out'];
+  const values = argsOf(argv, names, ['json']);
+  const choice = targetChoice(values);
+  const o = parsed(fileSizeOptions, values);
+  let load: ReturnType<typeof parseLoadOptions>;
+  try {
+    load = parseLoadOptions({
+      channel: o.channel,
+      ...(values.folder === undefined ? {} : { folder: values.folder }),
+      ...(values.url === undefined ? {} : { url: values.url }),
+      ...(values['api-key'] === undefined ? {} : { apiKey: values['api-key'] }),
+    });
+  } catch (error) {
+    throw new UsageError((error as Error).message);
+  }
+  // main() always passes one.
+  const target = await (io.openTarget as NonNullable<LoadCliIo['openTarget']>)(load);
+  let results: FileSizeResult[];
+  try {
+    const opened = await (io.openStores ?? stores.openStores)(choice, io.env);
+    try {
+      results = await checkFileSize({
+        channel: o.channel,
+        cap: o.cap,
+        seed: o.seed,
+        target,
+        observe: (name) => observeFile(opened, o.tenant, name, io, o.timeout),
+      });
+    } finally {
+      await opened.close();
+    }
+  } finally {
+    await target.close();
+  }
+  if (typeof values.out === 'string') await writeFile(values.out, JSON.stringify(results, null, 2));
+  io.out(
+    values.json === true
+      ? `${JSON.stringify(results)}\n`
+      : results.map((r) => `${r.channel} ${r.size} (${r.bytes} bytes): ${r.outcome}\n`).join(''),
+  );
+  const nfr06 = evaluate({
+    target: choice.target,
+    machine: '',
+    generatedAt: '',
+    window: { from: '', to: '' },
+    fileSize: results,
+  }).find((r) => r.id === 'NFR-06');
+  return nfr06?.verdict === 'pass' ? 0 : 1;
+}
+
+export const COMMANDS: Record<string, (argv: string[], io: LoadCliIo) => Promise<number>> = {
+  'seed-index': seedCommand,
+  report: reportCommand,
+  'file-size': fileSizeCommand,
+};
+
+/** Runs a staging command; 2 for a usage error or a refusal. */
+export async function runCommand(name: string, argv: string[], io: LoadCliIo): Promise<number> {
+  const command = COMMANDS[name] as (argv: string[], io: LoadCliIo) => Promise<number>;
+  try {
+    return await command(argv, io);
+  } catch (error) {
+    const code = String((error as { code?: unknown }).code);
+    if (error instanceof UsageError || code.startsWith('ERR_PARSE_ARGS')) {
+      io.err(`${(error as Error).message}\n${COMMANDS_USAGE}`);
+      return 2;
+    }
+    throw error;
+  }
+}

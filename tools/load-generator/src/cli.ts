@@ -1,6 +1,8 @@
 import { parseArgs } from 'node:util';
+import { COMMANDS, COMMANDS_USAGE, runCommand } from './commands.ts';
 import { type LoadOptions, parseLoadOptions } from './config.ts';
 import { formatLoadReport, type LoadDeps, runLoad } from './run.ts';
+import type { OpenedSearch, OpenedStores, TargetChoice } from './stores.ts';
 import { folderTarget } from './targets/folder.ts';
 import { httpTarget } from './targets/http.ts';
 import { s3Target } from './targets/s3.ts';
@@ -26,7 +28,8 @@ SPUR_LOAD_SFTP_PASSWORD, SPUR_LOAD_SFTP_DIR, SPUR_LOAD_SFTP_HOST_KEYS (comma-sep
 host key fingerprints to pin; default the twin's dev-only keys), SPUR_LOAD_S3_ENDPOINT,
 SPUR_LOAD_S3_BUCKET, SPUR_LOAD_S3_PREFIX, SPUR_LOAD_S3_REGION, SPUR_LOAD_S3_ACCESS_KEY_ID and
 SPUR_LOAD_S3_SECRET_ACCESS_KEY; the defaults match docker/.env.example. Exit 1 on any send error.
-`;
+
+${COMMANDS_USAGE}`;
 
 export interface LoadCliIo {
   env: Record<string, string | undefined>;
@@ -34,6 +37,16 @@ export interface LoadCliIo {
   err(text: string): void;
   /** Opens the target; tests replace it. */
   openTarget?: (o: LoadOptions) => Promise<LoadTarget>;
+  /** The search index of a staging command's target; tests replace it. */
+  openSearch?: (
+    choice: TargetChoice,
+    env: Record<string, string | undefined>,
+  ) => Promise<OpenedSearch>;
+  /** The tracking store and search index of a staging command's target; tests replace it. */
+  openStores?: (
+    choice: TargetChoice,
+    env: Record<string, string | undefined>,
+  ) => Promise<OpenedStores>;
   now: () => number;
   wallClock: () => Date;
   sleep: (ms: number) => Promise<void>;
@@ -88,6 +101,13 @@ export function openTarget(o: LoadOptions, wallClock: () => Date): Promise<LoadT
 
 /** `spur-load`; returns the exit code. */
 export async function main(argv: readonly string[], io: LoadCliIo): Promise<number> {
+  const [command, ...rest] = argv;
+  if (command !== undefined && Object.hasOwn(COMMANDS, command)) {
+    return runCommand(command, rest, {
+      ...io,
+      openTarget: io.openTarget ?? ((o) => openTarget(o, io.wallClock)),
+    });
+  }
   let values: Record<string, string | boolean | undefined>;
   try {
     values = parseArgs({

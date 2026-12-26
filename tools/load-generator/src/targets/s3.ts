@@ -77,7 +77,8 @@ export function s3Target(o: S3TargetOptions): LoadTarget {
     async send(name, bytes) {
       const url = new URL(`${o.endpoint.replace(/\/+$/, '')}/${o.bucket}/${o.prefix}${name}`);
       const { host: _host, ...headers } = signS3Put(url, bytes, o);
-      const response = await doFetch(url, { method: 'PUT', headers, body: bytes });
+      // A plain Uint8Array: the DOM body type (from the API's types) refuses a Buffer.
+      const response = await doFetch(url, { method: 'PUT', headers, body: new Uint8Array(bytes) });
       await response.arrayBuffer().catch(() => undefined);
       if (response.status < 200 || response.status > 299)
         throw new Error(`S3 answered ${response.status}`);
