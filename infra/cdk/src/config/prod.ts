@@ -10,7 +10,7 @@ export const prod: EnvironmentConfigInput = {
   natGateways: 3,
   retention: {
     payloadDays: 90,
-    // Q-703: no default archive retention; each environment sets its own. SPEC-Q-711: values.
+    // Q-703: no default archive retention; each environment sets its own. Values decided in Q-711.
     archiveDays: 2555,
     noncurrentVersionDays: 30,
   },
