@@ -55,7 +55,7 @@ catalog:
   "@xyflow/react": 13.1.0
   ajv: 8.20.0
   # ADR-008: infrastructure as code (WP-601); the CLI is a dev dependency of infra/cdk only.
-  # SPEC-Q-710: both bundle BlueOak-1.0.0 code (minimatch, graceful-fs) the license gate cannot see.
+  # Q-710: both bundle BlueOak-1.0.0 code (minimatch, graceful-fs), allowed by the spec owner.
   aws-cdk: 2.1152.0
   aws-cdk-lib: 2.279.0
   basic-ftp: 6.2.6

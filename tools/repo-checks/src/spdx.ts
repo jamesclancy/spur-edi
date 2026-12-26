@@ -20,6 +20,8 @@ export const ALLOWED_LICENSES = [
   'CC0-1.0',
   'Unlicense',
   'MPL-2.0',
+  // Q-710: a permissive licence, allowed by the spec owner (aws-cdk-lib bundles such code).
+  'BlueOak-1.0.0',
 ] as const;
 
 const allowedLower = new Set<string>(ALLOWED_LICENSES.map((l) => l.toLowerCase()));
