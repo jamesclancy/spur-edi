@@ -47,6 +47,10 @@ export interface PollScope {
   remember(remoteId: string, size?: number, modifiedAt?: Date): Promise<void>;
   /** Counts a listed message skipped by the adapter in the poll summary. */
   skipped(reason: 'empty' | 'sender' | 'filtered' | 'remembered' | 'limit'): void;
+  /** A value the adapter kept between polls, such as the `database` watermark (WP-707). */
+  getValue(name: string): Promise<unknown>;
+  /** Keeps a small JSON value for later polls of this channel. */
+  putValue(name: string, value: unknown): Promise<void>;
 }
 
 /** A file listed on a pull channel (section 11). */
