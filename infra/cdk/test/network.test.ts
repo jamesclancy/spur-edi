@@ -175,6 +175,33 @@ describe.each(ENVIRONMENT_NAMES)('network stack (%s)', (name) => {
     expect(entries.filter((e) => e.Ipv6CidrBlock !== undefined).length).toBeLessThanOrEqual(20);
   });
 
+  it('REQ-SEC-012 Q-701 AC3 the channel NACL admits only return traffic and ICMP fragmentation-needed', () => {
+    const resources = synthEnvironment(name).templates.network.toJSON().Resources as Resources;
+    const aclId = aclOf(resources, subnetIds(resources, 'channel')[0] ?? '');
+    expect(aclId).toBeDefined();
+    const ingress = Object.values(resources)
+      .filter((r) => r.Type === 'AWS::EC2::NetworkAclEntry')
+      .map((r) => r.Properties ?? {})
+      .filter((p) => refOf(p.NetworkAclId) === aclId && p.Egress !== true);
+    const allows = ingress
+      .filter((e) => e.RuleAction === 'allow')
+      .map((e) => ({
+        cidr: e.CidrBlock ?? e.Ipv6CidrBlock,
+        protocol: e.Protocol,
+        ports: e.PortRange,
+        icmp: e.Icmp,
+      }));
+    // NACLs are stateless: without these, every channel connection and DNS answer is dropped.
+    expect(allows).toEqual(
+      expect.arrayContaining([
+        { cidr: '0.0.0.0/0', protocol: 6, ports: { From: 1024, To: 65535 }, icmp: undefined },
+        { cidr: '0.0.0.0/0', protocol: 17, ports: { From: 1024, To: 65535 }, icmp: undefined },
+        { cidr: '0.0.0.0/0', protocol: 1, ports: undefined, icmp: { Type: 3, Code: 4 } },
+      ]),
+    );
+    expect(allows).toHaveLength(3);
+  });
+
   it('Q-701 the application subnets keep the default NACL and route out through NAT', () => {
     const resources = synthEnvironment(name).templates.network.toJSON().Resources as Resources;
     const app = subnetIds(resources, 'application');

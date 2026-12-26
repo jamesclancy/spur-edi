@@ -15,6 +15,10 @@ Each environment gets stacks named `spur-<env>-<stack>`. Every resource is tagge
 | `network` | One VPC across the configured AZs: public subnets with a NAT gateway and Elastic IP per AZ (REQ-ARC-004), `application` subnets (API, `migrate`), `channel` subnets (`poll-channel`, `job-deliver`) whose network ACL denies the VPC CIDR and the private and special-purpose ranges of REQ-SEC-012 (CR-038, Q-701), S3 and DynamoDB gateway endpoints, and security groups for later stacks. Outputs: `NatElasticIp<n>` and `EgressAddresses` (comma-separated, for `SPUR_EGRESS_ADDRESSES`). |
 | `storage` | The payload bucket `spur-<env>-payloads`: SSE-KMS with the environment key, TLS 1.2 only, versioned, public access blocked, CORS for presigned PUT and GET from the console, and lifecycle rules by the `spur-retention` object tag (Q-703). |
 
+Network ACLs do not filter traffic to Amazon DNS or to the instance metadata service, so the
+channel NACL does not block the metadata service. The control for that is that Lambda has no
+metadata service and no EC2 instance or container task runs in the VPC (Q-701 point 3).
+
 Later work packages add the data, tracking, search, api, workers, inbound, web, auth and
 observability stacks (section 6).
 

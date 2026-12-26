@@ -120,8 +120,12 @@ export class NetworkStack extends SpurStack {
    * REQ-SEC-012 at the network layer (CR-038 option 3, Q-701 point 1): outbound traffic from the
    * channel subnets may reach the VPC resolver on port 53 and public addresses, never the VPC
    * CIDR or a private or special-purpose range. Network ACLs are stateless, so return traffic
-   * is admitted on the ephemeral ports. (AWS does not apply ACLs to Amazon DNS at all; the
-   * resolver rule keeps the intent explicit.)
+   * is admitted on the ephemeral ports.
+   *
+   * AWS does not apply network ACLs to traffic to Amazon DNS or the instance metadata service,
+   * so the resolver rule only states the intent, and the 169.254.0.0/16 and fc00::/7 denies do
+   * not block the metadata service. The real control there is that Lambda has no metadata
+   * service and no EC2 instance or task runs in these subnets (Q-701 point 3, AC11).
    */
   private channelNetworkAcl(vpcCidr: string): NetworkAcl {
     const acl = new NetworkAcl(this, 'ChannelAcl', {
@@ -187,6 +191,14 @@ export class NetworkStack extends SpurStack {
       ruleNumber: 101,
       cidr: AclCidr.anyIpv4(),
       traffic: AclTraffic.udpPortRange(1024, 65535),
+      direction: TrafficDirection.INGRESS,
+      ruleAction: Action.ALLOW,
+    });
+    // Path MTU discovery: routers answer an oversized packet with ICMP type 3 code 4.
+    acl.addEntry('FragmentationNeeded', {
+      ruleNumber: 102,
+      cidr: AclCidr.anyIpv4(),
+      traffic: AclTraffic.icmp({ type: 3, code: 4 }),
       direction: TrafficDirection.INGRESS,
       ruleAction: Action.ALLOW,
     });
