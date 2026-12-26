@@ -11,6 +11,13 @@ CREATE ROLE partner LOGIN PASSWORD :'partner_password'
 CREATE DATABASE partnerdb OWNER partner;
 REVOKE ALL ON DATABASE partnerdb FROM PUBLIC;
 GRANT CONNECT ON DATABASE partnerdb TO partner;
+-- Keep `partner` out of the configuration database: PUBLIC loses CONNECT on `spur` (the owner
+-- spur_owner keeps it, and spur_app is granted it). Skipped where `spur` does not exist.
+SELECT 'REVOKE CONNECT ON DATABASE spur FROM PUBLIC'
+  WHERE EXISTS (SELECT 1 FROM pg_database WHERE datname = 'spur') \gexec
+SELECT 'GRANT CONNECT ON DATABASE spur TO spur_app'
+  WHERE EXISTS (SELECT 1 FROM pg_database WHERE datname = 'spur')
+    AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'spur_app') \gexec
 SQL
 
 psql -v ON_ERROR_STOP=1 --username partner --dbname partnerdb -f /spur-partnerdb/seed.sql
