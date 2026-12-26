@@ -1,13 +1,14 @@
 import {
   type CompleteEnvelopeSettings,
   EDIFACT_CONTROL_NUMBER_MAX,
+  IDOC_NUMBER_MAX,
   X12_CONTROL_NUMBER_MAX,
 } from '@spur/domain';
 import type { TrackingStore } from '@spur/ports';
 import type { EdiEditype } from '../parse/plan.ts';
 
 /**
- * Control numbers per level: ISA13, GS06, ST02, UNB 0020 and UNH 0062 (REQ-ENV-003). `limit` is the
+ * Control numbers per level: ISA13, GS06, ST02, UNB 0020, UNH 0062 and IDoc DOCNUM (REQ-ENV-003). `limit` is the
  * highest number the element holds, used when the profile sets no lower one.
  */
 const LEVELS = {
@@ -16,6 +17,8 @@ const LEVELS = {
   st: { limit: BigInt(X12_CONTROL_NUMBER_MAX), width: 4 },
   unb: { limit: BigInt(EDIFACT_CONTROL_NUMBER_MAX), width: 1 },
   unh: { limit: BigInt(EDIFACT_CONTROL_NUMBER_MAX), width: 1 },
+  /** IDoc DOCNUM (Q-742 point 5); the codec fills it with zeros to 16 digits. */
+  document: { limit: IDOC_NUMBER_MAX, width: 1 },
 } as const;
 
 export type ControlLevel = keyof typeof LEVELS;
@@ -32,7 +35,11 @@ export function controlLimits({ controlNumberLimits }: CompleteEnvelopeSettings)
 export const STANDARD_LEVELS = {
   x12: ['isa', 'gs', 'st'],
   edifact: ['unb', 'unh'],
-} as const satisfies Record<EdiEditype, readonly ControlLevel[]>;
+  idoc: ['document'],
+} as const satisfies Record<EnvelopeStandard, readonly ControlLevel[]>;
+
+/** Standards with numbered envelopes: the EDI editypes and IDoc (`ctl:idoc:document:<partner>`). */
+export type EnvelopeStandard = EdiEditype | 'idoc';
 
 /**
  * A counter value as the element carries it: after the level's limit the number is 1 again, the
@@ -63,7 +70,7 @@ export const TRIAL_NUMBERS = Object.fromEntries(
 export async function allocateNumbers(
   tracking: Pick<TrackingStore, 'allocateCounter'>,
   tenantId: string,
-  standard: EdiEditype,
+  standard: EnvelopeStandard,
   partnerId: string,
   fileId: string,
   levels: readonly ControlLevel[] = STANDARD_LEVELS[standard],
