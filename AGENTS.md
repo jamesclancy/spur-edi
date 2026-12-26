@@ -9,6 +9,9 @@
 - Never open, fetch, search or copy source code, grammar files, plugins or example mappings
   from any third-party EDI translator, open source or commercial.
 - Allowed: this repo, UNECE UN/EDIFACT directories, public RFCs, docs of approved dependencies.
+- Also allowed, for syntax only (Q-740): the public GS1 UK TRADACOMS manual pages and the SAP Help Portal
+  pages describing the IDoc record type version 40 control and data record layout. Never a translator's code,
+  grammars or mappings; Spur ships no TRADACOMS or IDoc message definitions.
 - List the sources you consulted in your PR description.
 
 ## Scope
