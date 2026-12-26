@@ -37,7 +37,7 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
     const { assembly } = synthEnvironment(name);
     expect(assembly.manifest.missing ?? []).toEqual([]);
     expect(assembly.stacks.map((s) => s.stackName).sort()).toEqual(
-      ['keys', 'network', 'storage', 'data', 'tracking', 'search', 'workers']
+      ['keys', 'network', 'storage', 'data', 'tracking', 'search', 'workers', 'api']
         .map((stack) => `spur-${name}-${stack}`)
         .sort(),
     );
@@ -58,6 +58,7 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
       'tracking',
       'search',
       'workers',
+      'api',
     ] as const;
     for (const component of components) {
       const stack: Stack = stacks[component];
@@ -127,7 +128,7 @@ describe('ADR-008 Q-690 AC1 the app entry point', () => {
         missing?: unknown[];
       };
       expect(manifest.missing ?? []).toEqual([]);
-      for (const stack of ['network', 'data', 'tracking', 'search', 'workers']) {
+      for (const stack of ['network', 'data', 'tracking', 'search', 'workers', 'api']) {
         expect(existsSync(join(outdir, `spur-${name}-${stack}.template.json`))).toBe(true);
       }
     },

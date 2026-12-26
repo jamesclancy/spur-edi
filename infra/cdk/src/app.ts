@@ -2,6 +2,7 @@ import { type App, AspectPriority, Aspects, Tags } from 'aws-cdk-lib';
 import type { EnvironmentConfig } from './config/index.ts';
 import { FunctionEnvironmentGuard } from './constructs/spur-function.ts';
 import type { FunctionCodeFactory } from './functions/bundle.ts';
+import { ApiStack } from './stacks/api-stack.ts';
 import { DataStack } from './stacks/data-stack.ts';
 import { KeysStack } from './stacks/keys-stack.ts';
 import { NetworkStack } from './stacks/network-stack.ts';
@@ -26,6 +27,7 @@ export interface SpurStacks {
   readonly tracking: TrackingStack;
   readonly search: SearchStack;
   readonly workers: WorkersStack;
+  readonly api: ApiStack;
 }
 
 export interface SpurAppOptions {
@@ -94,7 +96,17 @@ export function buildSpurApp(
     description: `spur ${config.envName}: job queues, job functions, scheduler and indexer`,
   });
 
-  const stacks: SpurStacks = { keys, network, storage, data, tracking, search, workers };
+  const api = new ApiStack(app, name('api'), {
+    ...common,
+    network,
+    data,
+    search,
+    workers,
+    functionCode: options.functionCode,
+    description: `spur ${config.envName}: HTTP API, api and inbound-http functions`,
+  });
+
+  const stacks: SpurStacks = { keys, network, storage, data, tracking, search, workers, api };
   for (const [component, stack] of Object.entries(stacks)) {
     Tags.of(stack).add('spur:env', config.envName);
     Tags.of(stack).add('spur:component', component);
