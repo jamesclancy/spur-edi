@@ -4,6 +4,7 @@ import {
   BlockPublicAccess,
   Bucket,
   BucketEncryption,
+  type CfnBucket,
   HttpMethods,
   type LifecycleRule,
   ObjectOwnership,
@@ -74,5 +75,10 @@ export class StorageStack extends SpurStack {
         },
       ],
     });
+    // WP-602c deliverable 3: object events go to EventBridge, where one rule picks the inbox keys
+    // (`t/*/inbox/*`) for `job-ingest`. Set on the L1 bucket: CDK's `eventBridgeEnabled` would add
+    // a custom resource whose role may write notifications of every bucket.
+    const cfn = this.payloadBucket.node.defaultChild as CfnBucket;
+    cfn.notificationConfiguration = { eventBridgeConfiguration: { eventBridgeEnabled: true } };
   }
 }

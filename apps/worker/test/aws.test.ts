@@ -112,6 +112,14 @@ describe('WP-604b AC4 the worker Lambda container under aws', () => {
     expect('channelTest' in built && typeof built.channelTest).toBe('function');
   });
 
+  it('Q-691 WP-602c AC4 the aws container serves job-ingest and drops an unknown event', async () => {
+    const built = container() as AwsLambdaContainer;
+    await expect(built.receiveEvent({ source: 'x' })).resolves.toEqual({
+      outcome: 'ignored',
+      reason: 'shape',
+    });
+  });
+
   it('REQ-SEC-012 P6 note 6 AC4 a delivery to a host that resolves to a private address is CHANNEL_UNREACHABLE', async () => {
     const resolve: DestinationResolver = async () => [{ address: '10.0.0.5', family: 4 }];
     const error = await deliver(container(AWS_ENV, resolve), 'https://partner.example.test/in');

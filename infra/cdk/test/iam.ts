@@ -9,6 +9,8 @@ export const WILDCARD_RESOURCE_ALLOW_LIST: Readonly<Record<string, string>> = {
   // The DynamoDB Streams event source lists the table's streams; ListStreams has no
   // resource-level permissions.
   'dynamodb:ListStreams': 'no resource-level permissions',
+  // Activates the SES receipt rule set (WP-602c); the action has no resource-level permissions.
+  'ses:SetActiveReceiptRuleSet': 'no resource-level permissions',
   ...Object.fromEntries(
     VPC_ACCESS_ACTIONS.map((action) => [
       action,

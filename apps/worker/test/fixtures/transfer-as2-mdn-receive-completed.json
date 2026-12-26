@@ -1,0 +1,27 @@
+{
+  "version": "0",
+  "id": "c3d4e5f6-0718-4293-a4b5-c6d7e8f90a1b",
+  "detail-type": "AS2 MDN Receive Completed",
+  "source": "aws.transfer",
+  "account": "111122223333",
+  "time": "2026-12-26T00:00:00Z",
+  "region": "us-east-1",
+  "resources": ["arn:aws:transfer:us-east-1:111122223333:connector/c-1111aaaa2222bbbb3"],
+  "detail": {
+    "s3-attributes": {
+      "file-bucket": "spur-test-payloads",
+      "file-key": "/t/01900000-0000-7000-8000-000000000001/out/2026/12/26/01900000-0000-7000-8000-0000000000f1"
+    },
+    "connector-id": "c-1111aaaa2222bbbb3",
+    "transfer-id": "t-2222aaaa2222bbbb3",
+    "as2-from": "SPUR",
+    "as2-to": "BIGBOX",
+    "as2-message-id": "<msg-2@spur>",
+    "mdn-message-id": "<mdn-2@bigbox>",
+    "disposition": "automatic-action/MDN-sent-automatically; processed",
+    "mdn-type": "SYNC",
+    "status-code": "COMPLETED",
+    "start-timestamp": "2026-12-26T00:00:00Z",
+    "end-timestamp": "2026-12-26T00:00:01Z"
+  }
+}

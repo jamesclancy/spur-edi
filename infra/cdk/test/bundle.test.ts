@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { bundleEntry, copyEntryFiles, isRuntimeFile } from '../src/functions/bundle.ts';
 import { API_FUNCTION_ENTRIES } from '../src/stacks/api-stack.ts';
+import { RECEIVE_EVENT_ENTRY } from '../src/stacks/inbound-stack.ts';
 import { FUNCTION_ENTRIES } from '../src/stacks/workers-stack.ts';
 
 /** A complete `aws` environment with placeholder values; nothing is called at load. */
@@ -40,34 +41,41 @@ console.log(JSON.stringify({ handler: typeof mod.handler, wasm, wasmExists: exis
 `;
 
 describe('REQ-ARC-005 AC11 function bundle', () => {
-  it('REQ-ARC-005 AC11 bundles job-process with esbuild and the bundle loads its handler without AWS access', () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'b602-bundle-')));
-    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-    bundleEntry(FUNCTION_ENTRIES.process, dir);
-    expect(existsSync(join(dir, 'dist', 'index.js'))).toBe(true);
-    // The QuickJS worker thread entry sits next to the bundle (WP-202, ADR-004).
-    expect(existsSync(join(dir, 'dist', 'worker.js'))).toBe(true);
-    // Outside the repository, with no AWS variable or credential: a bare import that the bundle
-    // left out would fail here, as would any call to AWS at load.
-    const output = execFileSync(process.execPath, ['--input-type=module', '-e', PROBE], {
-      cwd: dir,
-      env: { PATH: process.env.PATH ?? '', AWS_EC2_METADATA_DISABLED: 'true', ...AWS_ENV },
-      encoding: 'utf8',
-      timeout: 60_000,
-    });
-    const result = JSON.parse(output.trim().split('\n').at(-1) ?? '{}') as {
-      handler: string;
-      wasm: string;
-      wasmExists: boolean;
-    };
-    expect(result.handler).toBe('function');
-    expect(result.wasmExists).toBe(true);
-    expect(result.wasm.startsWith(dir)).toBe(true);
-    // Only run-time files of the copied packages: no declarations, source maps or READMEs.
-    const copied = readdirSync(join(dir, 'node_modules'), { recursive: true }).map(String);
-    expect(copied.length).toBeGreaterThan(0);
-    expect(copied.filter((file) => !isRuntimeFile(file))).toEqual([]);
-  }, 120_000);
+  it.each([
+    ['job-process', FUNCTION_ENTRIES.process],
+    ['job-ingest (WP-602c)', RECEIVE_EVENT_ENTRY],
+  ])(
+    'REQ-ARC-005 AC11 bundles %s with esbuild and the bundle loads its handler without AWS access',
+    (_, entry) => {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), 'b602-bundle-')));
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+      bundleEntry(entry, dir);
+      expect(existsSync(join(dir, 'dist', 'index.js'))).toBe(true);
+      // The QuickJS worker thread entry sits next to the bundle (WP-202, ADR-004).
+      expect(existsSync(join(dir, 'dist', 'worker.js'))).toBe(true);
+      // Outside the repository, with no AWS variable or credential: a bare import that the bundle
+      // left out would fail here, as would any call to AWS at load.
+      const output = execFileSync(process.execPath, ['--input-type=module', '-e', PROBE], {
+        cwd: dir,
+        env: { PATH: process.env.PATH ?? '', AWS_EC2_METADATA_DISABLED: 'true', ...AWS_ENV },
+        encoding: 'utf8',
+        timeout: 60_000,
+      });
+      const result = JSON.parse(output.trim().split('\n').at(-1) ?? '{}') as {
+        handler: string;
+        wasm: string;
+        wasmExists: boolean;
+      };
+      expect(result.handler).toBe('function');
+      expect(result.wasmExists).toBe(true);
+      expect(result.wasm.startsWith(dir)).toBe(true);
+      // Only run-time files of the copied packages: no declarations, source maps or READMEs.
+      const copied = readdirSync(join(dir, 'node_modules'), { recursive: true }).map(String);
+      expect(copied.length).toBeGreaterThan(0);
+      expect(copied.filter((file) => !isRuntimeFile(file))).toEqual([]);
+    },
+    120_000,
+  );
 
   it('REQ-ARC-005 the copy filter drops declarations, source maps and READMEs and keeps code and licences', () => {
     for (const file of ['dist/index.d.ts', 'dist/index.d.mts', 'dist/index.js.map', 'README.md']) {

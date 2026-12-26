@@ -4,6 +4,7 @@ import { FunctionEnvironmentGuard } from './constructs/spur-function.ts';
 import type { FunctionCodeFactory } from './functions/bundle.ts';
 import { ApiStack } from './stacks/api-stack.ts';
 import { DataStack } from './stacks/data-stack.ts';
+import { InboundStack } from './stacks/inbound-stack.ts';
 import { KeysStack } from './stacks/keys-stack.ts';
 import { NetworkStack } from './stacks/network-stack.ts';
 import { SearchStack } from './stacks/search-stack.ts';
@@ -27,6 +28,7 @@ export interface SpurStacks {
   readonly tracking: TrackingStack;
   readonly search: SearchStack;
   readonly workers: WorkersStack;
+  readonly inbound: InboundStack;
   readonly api: ApiStack;
 }
 
@@ -106,7 +108,28 @@ export function buildSpurApp(
     description: `spur ${config.envName}: HTTP API, api and inbound-http functions`,
   });
 
-  const stacks: SpurStacks = { keys, network, storage, data, tracking, search, workers, api };
+  const inbound = new InboundStack(app, name('inbound'), {
+    ...common,
+    key: keys.key,
+    vpc: network.vpc,
+    payloadBucket: storage.payloadBucket,
+    trackingTable: tracking.table,
+    workers,
+    functionCode: options.functionCode,
+    description: `spur ${config.envName}: pushed-file edge (job-ingest, Transfer Family, SES)`,
+  });
+
+  const stacks: SpurStacks = {
+    keys,
+    network,
+    storage,
+    data,
+    tracking,
+    search,
+    workers,
+    api,
+    inbound,
+  };
   for (const [component, stack] of Object.entries(stacks)) {
     Tags.of(stack).add('spur:env', config.envName);
     Tags.of(stack).add('spur:component', component);

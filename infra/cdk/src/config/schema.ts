@@ -112,6 +112,8 @@ const functions = z.strictObject({
   indexer: functionSize,
   /** Q-725: invoked synchronously by the API, so it must answer inside API Gateway's 30 s. */
   channelTest: functionSize.extend({ timeoutSeconds: z.number().int().min(1).max(25) }),
+  /** WP-602c: receives pushed files and AS2 MDN events (Q-691). */
+  jobIngest: functionSize,
   /**
    * The API (WP-602b) behind API Gateway, which waits at most 30 s. `provisionedConcurrency`
    * keeps instances warm for NFR-11; 0 (the default) turns it off.
@@ -122,6 +124,57 @@ const functions = z.strictObject({
   }),
   /** `inbound-http` (WP-602b), also behind API Gateway. */
   inboundHttp: functionSize.extend({ timeoutSeconds: apiTimeout }),
+});
+
+/**
+ * Transfer Family security policies with TLS 1.2 or later and modern SSH ciphers only (REQ-SEC-004).
+ * Older policies, which allow CBC ciphers, SHA-1 MACs or TLS 1.0 and 1.1, are refused.
+ */
+export const TRANSFER_SECURITY_POLICIES = [
+  'TransferSecurityPolicy-2024-01',
+  'TransferSecurityPolicy-FIPS-2024-01',
+  'TransferSecurityPolicy-2025-03',
+  'TransferSecurityPolicy-FIPS-2025-03',
+] as const;
+
+const uuid = z.uuid();
+
+/** A mail domain SES receives for. */
+const mailDomain = z
+  .string()
+  .regex(/^(?!-)[a-z0-9-]{1,63}(\.(?!-)[a-z0-9-]{1,63})+$/, 'must be a lower-case domain name');
+
+/** The pushed-file edge (WP-602c): Transfer Family and SES inbound. */
+const inbound = z.strictObject({
+  transfer: z.strictObject({
+    /** The protocols of the one server; both by default. */
+    protocols: z
+      .array(z.enum(['SFTP', 'AS2']))
+      .min(1)
+      .refine((p) => new Set(p).size === p.length, 'must be distinct')
+      .default(['SFTP', 'AS2']),
+    /** `internet-facing`: public subnets with own Elastic IPs; `internal`: application subnets. */
+    endpoint: z.enum(['internet-facing', 'internal']),
+    securityPolicy: z.enum(TRANSFER_SECURITY_POLICIES),
+    /** Networks allowed to reach SFTP (22) and AS2 (5080). */
+    ingressCidrs: z.array(z.union([z.cidrv4(), z.cidrv6()])).min(1),
+  }),
+  ses: z.strictObject({
+    /**
+     * Activates the rule set. Only one rule set per region can be active, so it is created
+     * inactive unless this is true (WP-602c deliverable 6).
+     */
+    active: z.boolean().default(false),
+    /** The mail domains SES receives for; verification and MX records are configuration. */
+    domains: z.array(mailDomain).default([]),
+    /**
+     * Q-766: one address per `ses-in` channel; its mail goes to that channel's inbox prefix
+     * `t/<tenantId>/inbox/<channelId>/`. The address must be in one of `domains`.
+     */
+    mailboxes: z
+      .array(z.strictObject({ recipient: z.email(), tenantId: uuid, channelId: uuid }))
+      .default([]),
+  }),
 });
 
 /** The indexer's DynamoDB Streams event source (WP-602 deliverable 6). */
@@ -167,6 +220,7 @@ export const environmentConfigSchema = z
     /** Retention of every function's log group. */
     logRetentionDays,
     indexerStream,
+    inbound,
     /**
      * Operator networks a channel may reach despite REQ-SEC-012 (`SPUR_CHANNEL_ALLOWED_NETWORKS`,
      * the same value for the API and the workers, P6 note 6).
@@ -251,6 +305,38 @@ export const environmentConfigSchema = z
           'dedicated master nodes need both search.masterNodes and search.masterNodeInstanceType',
       });
     }
+    const domains = new Set(config.inbound.ses.domains);
+    const channels = new Set<string>();
+    const recipients = new Set<string>();
+    config.inbound.ses.mailboxes.forEach((mailbox, i) => {
+      // SES matches recipients case-insensitively and runs every matching rule: one address in
+      // two mailboxes would store each message in both channels' inboxes, across tenants.
+      const recipient = mailbox.recipient.toLowerCase();
+      if (recipients.has(recipient)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['inbound', 'ses', 'mailboxes', i, 'recipient'],
+          message: 'each address has one mailbox (compared ignoring case)',
+        });
+      }
+      recipients.add(recipient);
+      const domain = mailbox.recipient.slice(mailbox.recipient.lastIndexOf('@') + 1);
+      if (!domains.has(domain.toLowerCase())) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['inbound', 'ses', 'mailboxes', i, 'recipient'],
+          message: 'must be in one of inbound.ses.domains',
+        });
+      }
+      if (channels.has(mailbox.channelId)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['inbound', 'ses', 'mailboxes', i, 'channelId'],
+          message: 'each channel has one mailbox',
+        });
+      }
+      channels.add(mailbox.channelId);
+    });
     if (config.envName !== 'test') {
       if (config.removalPolicy !== 'retain') {
         ctx.addIssue({
