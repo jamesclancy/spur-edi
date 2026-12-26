@@ -1,4 +1,4 @@
-import { INDEX_NAMES, type IndexName, TRACKING_TABLE } from '@spur/tracking';
+import { INDEX_NAMES, type IndexName } from '@spur/tracking';
 import { Aws, CfnOutput, Duration } from 'aws-cdk-lib';
 import { type ITable, Table } from 'aws-cdk-lib/aws-dynamodb';
 import type { ISecurityGroup, IVpc } from 'aws-cdk-lib/aws-ec2';
@@ -15,7 +15,7 @@ import { StartingPosition } from 'aws-cdk-lib/aws-lambda';
 import { DynamoEventSource, SqsDlq, SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import { CfnSchedule, CfnScheduleGroup } from 'aws-cdk-lib/aws-scheduler';
-import { type CfnQueue, Queue, QueueEncryption, type QueueProps } from 'aws-cdk-lib/aws-sqs';
+import type { Queue, QueueProps } from 'aws-cdk-lib/aws-sqs';
 import type { Construct } from 'constructs';
 import {
   type FunctionSize,
@@ -25,6 +25,14 @@ import {
 import type { FunctionCodeFactory, FunctionEntry } from '../functions/bundle.ts';
 import { SpurStack, type SpurStackProps } from './common.ts';
 import { secretNames } from './data-stack.ts';
+import {
+  DLQ_RETENTION,
+  encryptedQueue,
+  grantKey,
+  grantSend,
+  grantTable,
+  type KeyUse,
+} from './grants.ts';
 import { SUBNET_GROUPS } from './network-stack.ts';
 import type { SearchStack } from './search-stack.ts';
 
@@ -65,32 +73,8 @@ export const HOUSEKEEPING_INDEXES: readonly IndexName[] = [
   INDEX_NAMES[4],
 ];
 
-/** Item and query actions the engine uses on the tracking table (`DynamoItemTable`). */
-const TABLE_ACTIONS = [
-  'dynamodb:GetItem',
-  'dynamodb:PutItem',
-  'dynamodb:UpdateItem',
-  'dynamodb:DeleteItem',
-  'dynamodb:BatchWriteItem',
-  'dynamodb:ConditionCheckItem',
-  'dynamodb:Query',
-];
-
 /** Object actions of the S3 blob store; puts carry the retention tag (Q-703). */
 const OBJECT_ACTIONS = ['s3:GetObject', 's3:PutObject', 's3:PutObjectTagging', 's3:DeleteObject'];
-
-/** The services that use the environment key on a role's behalf (`kms:ViaService`). */
-export type KeyService = 'sqs' | 's3' | 'dynamodb' | 'secretsmanager';
-
-/**
- * A role's use of the environment key: `kms:Decrypt` through the services it reads from, and
- * `kms:GenerateDataKey` through the services it writes to (SSE-KMS on SQS and S3). Nothing else:
- * no Encrypt, ReEncrypt or DescribeKey, and never the key directly.
- */
-export interface KeyUse {
-  readonly decrypt: readonly KeyService[];
-  readonly generate?: readonly KeyService[];
-}
 
 /** Engine stages read and write queues and objects, and read the table and channel secrets. */
 const ENGINE_KEY_USE: KeyUse = {
@@ -160,7 +144,7 @@ export class WorkersStack extends SpurStack {
     const dlq = (name: string) =>
       this.encryptedQueue(`${pascal(name)}Dlq`, {
         queueName: `spur-${env}-${name}-dlq`,
-        retentionPeriod: Duration.days(14),
+        retentionPeriod: DLQ_RETENTION,
       });
     const deadLetterQueues = { indexer: dlq('indexer') } as Record<JobQueueName | 'indexer', Queue>;
     const queues = {} as Record<JobQueueName, Queue>;
@@ -397,47 +381,12 @@ export class WorkersStack extends SpurStack {
     });
   }
 
-  /**
-   * A queue encrypted with the environment key. The key is set on the L1 resource so that CDK's
-   * queue grants add no unconditioned KMS statements; each role's key use is granted by
-   * `grantKey`, through the services it uses.
-   */
   private encryptedQueue(id: string, props: QueueProps): Queue {
-    const queue = new Queue(this, id, {
-      ...props,
-      encryption: QueueEncryption.UNENCRYPTED,
-      enforceSSL: true,
-    });
-    const cfn = queue.node.defaultChild as CfnQueue;
-    cfn.addPropertyDeletionOverride('SqsManagedSseEnabled');
-    cfn.kmsMasterKeyId = this.key.keyArn;
-    cfn.kmsDataKeyReusePeriodSeconds = 300;
-    return queue;
+    return encryptedQueue(this, id, this.key.keyArn, props);
   }
 
   private grantTable(role: IRole, indexes: 'all' | readonly IndexName[]): void {
-    const known = new Set(TRACKING_TABLE.indexes.map((i) => i.name));
-    const indexArns =
-      indexes === 'all'
-        ? [`${this.tableArn}/index/*`]
-        : indexes.map((name) => {
-            if (!known.has(name)) throw new Error(`the tracking table has no index ${name}`);
-            return `${this.tableArn}/index/${name}`;
-          });
-    role.addToPrincipalPolicy(
-      new PolicyStatement({
-        effect: Effect.ALLOW,
-        actions: TABLE_ACTIONS,
-        resources: [this.tableArn],
-      }),
-    );
-    role.addToPrincipalPolicy(
-      new PolicyStatement({
-        effect: Effect.ALLOW,
-        actions: ['dynamodb:Query'],
-        resources: indexArns,
-      }),
-    );
+    grantTable(role, this.tableArn, indexes);
   }
 
   private grantObjects(role: IRole): void {
@@ -451,13 +400,7 @@ export class WorkersStack extends SpurStack {
   }
 
   private grantSend(role: IRole, queue: Queue): void {
-    role.addToPrincipalPolicy(
-      new PolicyStatement({
-        effect: Effect.ALLOW,
-        actions: ['sqs:SendMessage', 'sqs:GetQueueAttributes', 'sqs:GetQueueUrl'],
-        resources: [queue.queueArn],
-      }),
-    );
+    grantSend(role, queue);
   }
 
   private grantSecretsRead(role: IRole): void {
@@ -474,29 +417,7 @@ export class WorkersStack extends SpurStack {
   }
 
   private grantKey(role: IRole, use: KeyUse): void {
-    const via = (services: readonly KeyService[]) => ({
-      StringEquals: {
-        'kms:ViaService': services.map((service) => `${service}.${this.region}.amazonaws.com`),
-      },
-    });
-    role.addToPrincipalPolicy(
-      new PolicyStatement({
-        effect: Effect.ALLOW,
-        actions: ['kms:Decrypt'],
-        resources: [this.key.keyArn],
-        conditions: via(use.decrypt),
-      }),
-    );
-    if (use.generate !== undefined && use.generate.length > 0) {
-      role.addToPrincipalPolicy(
-        new PolicyStatement({
-          effect: Effect.ALLOW,
-          actions: ['kms:GenerateDataKey'],
-          resources: [this.key.keyArn],
-          conditions: via(use.generate),
-        }),
-      );
-    }
+    grantKey(role, { keyArn: this.key.keyArn, region: this.region }, use);
   }
 
   /** Queue URLs and ARNs, DLQ ARNs and function names, for WP-602b and WP-605 alarms. */
