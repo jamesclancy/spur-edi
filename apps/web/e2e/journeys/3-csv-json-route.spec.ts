@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type Page, test } from '@playwright/test';
 import { buildBundleArchive } from '@spur/domain';
 import { parse as parseYaml } from 'yaml';
-import { passPresignedRequests, signIn } from './stack-helpers.ts';
+import { eventually, passPresignedRequests, signIn } from './stack-helpers.ts';
 
 // A CSV to JSON route built in the console from nothing and run several times, on the local stack
 // (`pnpm --filter @spur/web e2e:journey`, which starts its own `pnpm dev`): two new partners, two
@@ -161,12 +161,25 @@ const RUNS: { name: string; orders: Order[] }[] = [
   },
 ];
 
-test.describe.configure({ mode: 'serial' });
+// Six minutes a step, not the config's three: on a loaded machine a cold `next dev` can take
+// minutes to compile a screen on its first visit (translations, routes, the mapping studio).
+test.describe.configure({ mode: 'serial', timeout: 360_000 });
+
+/** A config item's detail page. */
+const DETAIL = (kind: string) => new RegExp(`/t/acme/config/${kind}/[0-9a-f-]{36}$`);
+/** A page that `next dev` may compile on its first visit (Monaco, detail pages). */
+const PAGE_TIMEOUT = 60_000;
 
 test.beforeAll(async () => {
   expect(DEMO_DIR, 'E2E_DEMO_DIR names the demo folder').not.toBe('');
   await mkdir(IN_DIR, { recursive: true });
   await mkdir(OUT_DIR, { recursive: true });
+});
+
+// Only this run's folders: against a running `pnpm dev` (E2E_STACK_URL) they would stay in
+// .data/demo; a stack the runner started removes its whole demo folder anyway.
+test.afterAll(async () => {
+  await rm(ROOT, { recursive: true, force: true });
 });
 
 /** The open dialog (a Next.js dev overlay may be a second `dialog`). */
@@ -186,19 +199,51 @@ async function drop(name: string, content: string) {
   await rename(tmp, join(IN_DIR, name));
 }
 
-/** Starts the route from the Runs screen and waits until the run ends; returns its status line. */
+/** How long a run may take, on a busy machine where one local-stack request can stall 60 s. */
+const RUN_TIMEOUT = 150_000;
+
+/**
+ * Starts the route from the Runs screen and waits until the run ends; returns its status and
+ * counts. The screen's "Run route now" result says how the run ended. It stops checking after
+ * about two minutes, and on a loaded machine a slow status request can hold it up, so when no
+ * final line shows in time the Runs list (reloaded) has the last word.
+ */
 async function runRoute(page: Page) {
   await page.goto('/t/acme/runs');
   await page
     .getByLabel('Route', { exact: true })
     .selectOption({ label: `${ROUTE} · ${ROUTE_NAME}` });
   await page.getByRole('button', { name: 'Run route now' }).click();
-  const ended = page.getByText(/^Run \S+ ended \w+: \d+ pending, \d+ ok, \d+ error$/);
-  await expect(ended).toBeVisible({ timeout: 150_000 });
-  const text = (await ended.textContent()) ?? '';
-  const [, id = '', status = '', ok = '', error = ''] =
-    /^Run (\S+) ended (\w+): \d+ pending, (\d+) ok, (\d+) error$/.exec(text) ?? [];
-  return { id, status, ok: Number(ok), error: Number(error) };
+  const final = /^Run (\S+) ended (\w+): \d+ pending, (\d+) ok, (\d+) error$/;
+  const ended = page.getByText(final);
+  const stopped = page.getByText(/^Run \S+ is still running after \d+ checks/);
+  try {
+    await expect(ended.or(stopped)).toBeVisible({ timeout: RUN_TIMEOUT });
+    if (await ended.isVisible()) {
+      const [, id = '', status = '', ok = '', error = ''] =
+        final.exec((await ended.textContent()) ?? '') ?? [];
+      return { id, status, ok: Number(ok), error: Number(error) };
+    }
+  } catch {
+    // Neither line in time: read the run from the list below.
+  }
+  // Columns: Started, Trigger, Route, Status, Pending, OK, Error, Duration.
+  const newest = page.getByRole('row').filter({ hasText: ROUTE }).first();
+  const cell = (n: number) => newest.getByRole('cell').nth(n);
+  await eventually(
+    page,
+    '/t/acme/runs',
+    async () => {
+      await expect(cell(3)).not.toHaveText('RUNNING', { timeout: 5_000 });
+    },
+    RUN_TIMEOUT,
+  );
+  return {
+    id: '',
+    status: ((await cell(3).textContent()) ?? '').trim(),
+    ok: Number(await cell(5).textContent()),
+    error: Number(await cell(6).textContent()),
+  };
 }
 
 /** The files in the outbound folder that are not in `before`, once `count` of them are there. */
@@ -210,7 +255,7 @@ async function newOutput(before: Set<string>, count: number): Promise<string[]> 
         found = (await readdir(OUT_DIR)).filter((f) => !before.has(f));
         return found.length;
       },
-      { timeout: 60_000 },
+      { timeout: RUN_TIMEOUT },
     )
     .toBe(count);
   return found;
@@ -314,11 +359,16 @@ test('section 17 @e2e-stack @csv-json-journey: import and publish the CSV gramma
   await page.goto('/t/acme/config/grammars');
   await page.getByLabel('Search').fill(CSV_TYPE);
   await page.getByRole('button', { name: 'Apply filters' }).click();
-  await page
-    .getByRole('link', { name: new RegExp(CSV_TYPE) })
-    .first()
-    .click();
-  await expect(page.getByRole('heading', { level: 1 })).toContainText(`E2E order ${RUN}`);
+  // Click only once the filtered list is there, then give a cold `next dev` time to compile the
+  // grammar page on its first visit.
+  await expect(page).toHaveURL(/[?&]search=/);
+  const link = page.getByRole('link', { name: new RegExp(CSV_TYPE) }).first();
+  await expect(link).toBeVisible();
+  await link.click();
+  await expect(page).toHaveURL(DETAIL('grammars'), { timeout: PAGE_TIMEOUT });
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(`E2E order ${RUN}`, {
+    timeout: PAGE_TIMEOUT,
+  });
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Publish version 1' }).click();
   await expect(page.getByText(`csv · ${CSV_TYPE} v1 · published`)).toBeVisible();
@@ -338,12 +388,12 @@ test('section 17 @e2e-stack @csv-json-journey: write, test and publish the mappi
   await dialog.getByLabel('To editype').selectOption('JSON');
   await dialog.getByLabel('To message type').fill(JSON_TYPE);
   await dialog.getByRole('button', { name: 'Create draft' }).click();
-  await expect(page).toHaveURL(/\/t\/acme\/config\/mappings\/[0-9a-f-]{36}$/);
+  await expect(page).toHaveURL(DETAIL('mappings'), { timeout: PAGE_TIMEOUT });
 
   // The studio's editor: replace the skeleton with the mapping, typed as one insertion so that
   // the editor adds no closing brackets of its own.
   const editor = page.locator('.monaco-editor').first();
-  await editor.waitFor();
+  await editor.waitFor({ timeout: PAGE_TIMEOUT });
   await editor.locator('.view-lines').click();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Delete');
@@ -427,14 +477,14 @@ test('section 17 @e2e-stack @csv-json-journey: the saved partner and route open 
     .filter({ hasText: SENDER })
     .getByRole('link', { name: SENDER })
     .click();
-  await expect(page).toHaveURL(/\/t\/acme\/config\/partners\/[0-9a-f-]{36}$/);
-  await expect(page.getByLabel(/^Code/)).toHaveValue(SENDER);
+  await expect(page).toHaveURL(DETAIL('partners'), { timeout: PAGE_TIMEOUT });
+  await expect(page.getByLabel(/^Code/)).toHaveValue(SENDER, { timeout: PAGE_TIMEOUT });
   await expect(page.getByLabel(/^Name/)).toHaveValue('E2E CSV sender');
 
   await page.goto('/t/acme/config/routes');
   await page.getByRole('row').filter({ hasText: ROUTE }).getByRole('link', { name: ROUTE }).click();
-  await expect(page).toHaveURL(/\/t\/acme\/config\/routes\/[0-9a-f-]{36}$/);
-  await expect(page.getByLabel(/^Code/)).toHaveValue(ROUTE);
+  await expect(page).toHaveURL(DETAIL('routes'), { timeout: PAGE_TIMEOUT });
+  await expect(page.getByLabel(/^Code/)).toHaveValue(ROUTE, { timeout: PAGE_TIMEOUT });
   const inbound = page.getByRole('group', { name: 'Inbound legs 1' });
   await expect(inbound.getByLabel(/^Message type/)).toHaveValue(CSV_TYPE);
 });
@@ -443,6 +493,7 @@ for (const [index, run] of RUNS.entries()) {
   test(`section 17 @e2e-stack @csv-json-journey: run ${index + 1}, ${run.name}, writes the JSON`, async ({
     page,
   }) => {
+    test.setTimeout(3 * RUN_TIMEOUT);
     const name = `orders-${RUN}-${index + 1}.csv`;
     const before = new Set(await readdir(OUT_DIR));
     await drop(name, csvOf(run.orders));
@@ -481,6 +532,8 @@ for (const [index, run] of RUNS.entries()) {
       await expect(docs.filter({ hasText: 'ERROR' })).toHaveCount(0);
     }
     // The CSV file's document, parsed from the sender; its reference is the last order's.
+    // Revisit once PR #338 (Q-770, setBusinessRef per emitted document) merges: this asserts
+    // today's behaviour for the input document and must be checked against the new rule.
     const last = run.orders.at(-1)?.po ?? '';
     const parsed = page
       .getByRole('row')
@@ -494,6 +547,7 @@ for (const [index, run] of RUNS.entries()) {
 test('section 17 @e2e-stack @csv-json-journey: a malformed CSV file ends its run in error', async ({
   page,
 }) => {
+  test.setTimeout(3 * RUN_TIMEOUT);
   const name = `broken-${RUN}.csv`;
   const before = new Set(await readdir(OUT_DIR));
   // An unknown record id and an order without its header: the CSV grammar refuses both.
