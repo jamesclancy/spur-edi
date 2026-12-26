@@ -39,6 +39,7 @@ import { firstFileId, keptEvents, retryRunOf } from './attempts.ts';
 import { findInboundLeg, GrammarLookup, type InboundLeg } from './config.ts';
 import { recordControlNumbers } from './control-numbers.ts';
 import { parseRange } from './document.ts';
+import { planIdoc } from './idoc.ts';
 import { type IssueError, issueError, withDetailsRef } from './issues.ts';
 import { type EnvelopeIdentifiers, isEdi, type PlanInput, planEdi, planPlain } from './plan.ts';
 
@@ -346,6 +347,7 @@ export function planFile(input: PlanInput, editype: Editype): ReturnType<typeof 
   // An editype without a registered codec (raw, or a v1.1 one before its codec lands) fails the
   // file with CONFIG_INVALID naming the editype, before any grammar lookup (CR-043).
   input.registry.get(editype);
+  if (editype === 'idoc') return planIdoc(input);
   return isEdi(editype) ? planEdi(input, editype) : planPlain(input, editype);
 }
 

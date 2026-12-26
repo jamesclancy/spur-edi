@@ -1,8 +1,11 @@
 import { type CompleteEnvelopeSettings, SpurError, X12_FUNCTIONAL_IDS } from '@spur/domain';
 import {
+  type CodecRegistry,
   type EdifactInterchangeHeader,
+  IDOC_CONTROL_RECORD,
   type Issue,
   type Node,
+  serializeDocument,
   type WriteResult,
   writeEdifactInterchange,
   writeX12Interchange,
@@ -13,6 +16,7 @@ import type { ControlNumbers } from './numbers.ts';
 
 export type X12Settings = Extract<CompleteEnvelopeSettings, { editype: 'x12' }>;
 export type EdifactSettings = Extract<CompleteEnvelopeSettings, { editype: 'edifact' }>;
+export type IdocSettings = Extract<CompleteEnvelopeSettings, { editype: 'idoc' }>;
 export type Content = Pick<OutboundDocument, 'tree' | 'grammar'>;
 
 /** One X12 document in an interchange of its own (REQ-ENV-001). `at` is written in UTC. */
@@ -181,4 +185,39 @@ function withReference(tree: Node, { records }: EffectiveGrammar, reference: str
     return { ...node, f: { ...node.f, [id]: reference } };
   });
   return c === undefined ? tree : { ...tree, c };
+}
+
+/**
+ * One IDoc (WP-704, section 9 "Envelope data"): its control record carries the profile's partners,
+ * ports and types, and `docnum` from the counter, in place of what the mapping put there.
+ */
+export function writeIdoc(
+  { tree, grammar }: Content,
+  settings: IdocSettings,
+  docnum: string,
+  registry: CodecRegistry,
+): WriteResult {
+  const [first, ...rest] = tree.c ?? [];
+  if (first?.rec !== IDOC_CONTROL_RECORD) {
+    const message = `An IDoc document must start with ${IDOC_CONTROL_RECORD}`;
+    return {
+      bytes: new Uint8Array(),
+      issues: [{ code: 'SERIALIZE_INVALID', severity: 'error', message }],
+    };
+  }
+  const { sender, receiver, messageType, basicType, extension } = settings;
+  const f = {
+    DOCNUM: docnum,
+    RCVPOR: receiver.port,
+    RCVPRT: receiver.partnerType,
+    RCVPRN: receiver.partnerNumber,
+    SNDPOR: sender.port,
+    SNDPRT: sender.partnerType,
+    SNDPRN: sender.partnerNumber,
+    MESTYP: messageType,
+    IDOCTYP: basicType,
+    ...(extension === undefined ? {} : { CIMTYP: extension }),
+  };
+  const control: Node = { rec: IDOC_CONTROL_RECORD, f };
+  return serializeDocument({ ...tree, c: [control, ...rest] }, grammar, { registry });
 }

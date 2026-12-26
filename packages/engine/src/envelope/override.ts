@@ -1,15 +1,15 @@
-import type { CompleteEnvelopeSettings, HookReference } from '@spur/domain';
+import type { HookReference } from '@spur/domain';
 import type { CompiledConfig, ScriptContextData, ScriptDocument } from '@spur/ports';
 import { findHookBundle, HookError, type HookRunner, hookDetails } from '../hooks/index.ts';
 import type { LogSink } from '../logging.ts';
-import { overriddenSettings } from './profile.ts';
+import { type EdiSettings, overriddenSettings } from './profile.ts';
 
 /** One run of a profile's envelope override hook. */
 export interface OverrideCall {
   readonly runner: HookRunner;
   readonly config: Pick<CompiledConfig, 'mappingBundles'>;
   readonly log: LogSink;
-  readonly settings: CompleteEnvelopeSettings;
+  readonly settings: EdiSettings;
   readonly ref: HookReference;
   /** The document the hook sees: the one enveloped, or a merge batch's first member (Q-748). */
   readonly document: ScriptDocument;
@@ -26,7 +26,7 @@ export interface OverrideCall {
  * (CR-030 decision 3, REQ-ENV-003). A value the profile has no place for (a UNG id without
  * `groups`) is left out with a warning that names the field, never its value (WP-714).
  */
-export async function overrideSettings(call: OverrideCall): Promise<CompleteEnvelopeSettings> {
+export async function overrideSettings(call: OverrideCall): Promise<EdiSettings> {
   const { runner, config, log, settings, ref, document, context, at, documentId } = call;
   const kind = 'envelopeOverride';
   const values = await runner.run({

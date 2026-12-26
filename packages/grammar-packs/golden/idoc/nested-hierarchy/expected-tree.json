@@ -1,0 +1,98 @@
+[
+  {
+    "rec": "ZZDEMO01",
+    "f": {},
+    "c": [
+      {
+        "rec": "EDI_DC40",
+        "f": {
+          "DOCNUM": "8",
+          "RCVPOR": "SAPDEMO",
+          "RCVPRT": "LS",
+          "RCVPRN": "DEMORCV",
+          "SNDPOR": "SPURPORT",
+          "SNDPRT": "LS",
+          "SNDPRN": "DEMOSND",
+          "MESTYP": "ZDEMO",
+          "IDOCTYP": "ZZDEMO01"
+        }
+      },
+      {
+        "rec": "Z1HEAD",
+        "f": {
+          "ORDNO": "DEMO-8",
+          "ORDDT": "20261221"
+        }
+      },
+      {
+        "rec": "LINES",
+        "f": {},
+        "c": [
+          {
+            "rec": "Z1ITEM",
+            "f": {
+              "LINENO": "1",
+              "ITEM": {
+                "CODE": "ACME-42",
+                "UNIT": "EA"
+              },
+              "QTY": "5"
+            }
+          },
+          {
+            "rec": "Z1NOTE",
+            "f": {
+              "TEXT": "Handle with care"
+            }
+          },
+          {
+            "rec": "Z1NOTE",
+            "f": {
+              "TEXT": "Keep dry"
+            }
+          }
+        ]
+      },
+      {
+        "rec": "LINES",
+        "f": {},
+        "c": [
+          {
+            "rec": "Z1ITEM",
+            "f": {
+              "LINENO": "2",
+              "ITEM": {
+                "CODE": "ACME-7",
+                "UNIT": "KG"
+              },
+              "QTY": "1.5"
+            }
+          }
+        ]
+      },
+      {
+        "rec": "LINES",
+        "f": {},
+        "c": [
+          {
+            "rec": "Z1ITEM",
+            "f": {
+              "LINENO": "3",
+              "ITEM": {
+                "CODE": "ACME-9",
+                "UNIT": "EA"
+              },
+              "QTY": "12"
+            }
+          },
+          {
+            "rec": "Z1NOTE",
+            "f": {
+              "TEXT": "Fragile"
+            }
+          }
+        ]
+      }
+    ]
+  }
+]
