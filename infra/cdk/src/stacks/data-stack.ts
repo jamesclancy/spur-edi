@@ -43,6 +43,8 @@ export function secretNames(envName: string) {
     app: `spur/${envName}/db/app`,
     /** Reserved for channel credentials (`SecretStore`, WP-604). */
     channelPrefix: `spur/${envName}/channels/`,
+    /** Alert webhook URLs (`alert/` refs, Q-806): the API writes, the indexer reads. */
+    alertPrefix: `spur/${envName}/alerts/`,
   };
 }
 
@@ -59,6 +61,8 @@ export class DataStack extends SpurStack {
   readonly appSecret: DatabaseSecret;
   /** `arn:...:secret:spur/<env>/channels/*`, for the IAM policies of later stacks. */
   readonly channelSecretArnPattern: string;
+  /** `arn:...:secret:spur/<env>/alerts/*` (Q-806). */
+  readonly alertSecretArnPattern: string;
 
   constructor(scope: Construct, id: string, props: DataStackProps) {
     super(scope, id, props);
@@ -182,6 +186,7 @@ export class DataStack extends SpurStack {
     });
 
     this.channelSecretArnPattern = `arn:${Aws.PARTITION}:secretsmanager:${config.region}:${config.account}:secret:${names.channelPrefix}*`;
+    this.alertSecretArnPattern = `arn:${Aws.PARTITION}:secretsmanager:${config.region}:${config.account}:secret:${names.alertPrefix}*`;
 
     const output = (outputId: string, value: string, description: string, exportName: string) =>
       new CfnOutput(this, outputId, {

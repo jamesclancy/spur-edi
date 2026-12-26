@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { CreateScheduleGroupCommand, SchedulerClient } from '@aws-sdk/client-scheduler';
-import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { CreateEmailIdentityCommand, SESv2Client } from '@aws-sdk/client-sesv2';
 import {
   GetQueueUrlCommand,
@@ -67,6 +67,25 @@ describeSecretStore('SecretsManagerSecretStore against moto', async () => {
     logger,
   });
   return { store, logLines: () => lines };
+});
+
+describe('WP-713 AC9 Q-806 alert webhook refs against moto', () => {
+  it('WP-713 AC9 an alert/ ref is stored and read under the alert prefix, not the channel prefix', async () => {
+    const run = `spur/test-${randomUUID()}`;
+    const store = new SecretsManagerSecretStore({
+      client: secrets,
+      prefix: `${run}/channels/`,
+      alertPrefix: `${run}/alerts/`,
+      kmsKeyId: 'alias/spur-test',
+    });
+    const value = { url: 'https://hooks.example.com/services/T0/B0/x' };
+    await store.put('alert/tenant-a/rule-1', value);
+    expect(await store.get('alert/tenant-a/rule-1')).toEqual(value);
+    const raw = await secrets.send(
+      new GetSecretValueCommand({ SecretId: `${run}/alerts/tenant-a/rule-1` }),
+    );
+    expect(JSON.parse(raw.SecretString ?? '')).toEqual(value);
+  });
 });
 
 // WP-709 AC8: every queue, `large` included (CR-044), with the URLs a deployment would set.

@@ -75,6 +75,8 @@ const DASHBOARD_METRICS: readonly [MetricName, readonly ('SUM' | 'AVG' | 'MAX')[
   ['AckOverdue', ['SUM']],
   ['ChannelPollFailures', ['SUM']],
   ['QueuedResent', ['SUM']],
+  // CR-042: tenant alert notifications that failed after their retry.
+  ['AlertDeliveryFailures', ['SUM']],
   ['StageDurationMs', ['AVG', 'MAX']],
   ['MappingDurationMs', ['AVG', 'MAX']],
   // NFR-05: index freshness.

@@ -178,9 +178,9 @@ export class ApiStack extends SpurStack {
 
   /**
    * The `api` role (REQ-SEC-011): the table (with Scan for counter lists, SPEC-Q-024), objects
-   * under `t/`, the queues its runs start, channel secrets read and write, the application secret
-   * only among the database secrets, poll schedules in the poll group, the search domain and the
-   * connection test function.
+   * under `t/`, the queues its runs start, channel secrets read and write, alert webhook secrets
+   * write (Q-806), the application secret only among the database secrets, poll schedules in the
+   * poll group, the search domain and the connection test function.
    */
   private grantApi({ config, data, search, workers }: ApiStackProps): void {
     const role = this.api.role;
@@ -196,6 +196,14 @@ export class ApiStack extends SpurStack {
         effect: Effect.ALLOW,
         actions: ['secretsmanager:CreateSecret', 'secretsmanager:PutSecretValue'],
         resources: [data.channelSecretArnPattern],
+      }),
+    );
+    // Q-806: alert webhook URLs are written (`setAlertRuleWebhook`), never read, by the API.
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['secretsmanager:CreateSecret', 'secretsmanager:PutSecretValue'],
+        resources: [data.alertSecretArnPattern],
       }),
     );
     role.addToPrincipalPolicy(

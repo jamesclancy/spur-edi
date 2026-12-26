@@ -192,6 +192,21 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
     expect(channelActions('inbound-http')).toEqual(['secretsmanager:GetSecretValue']);
   });
 
+  it('WP-713 AC10 Q-806 alert webhook secrets: api only writes under spur/<env>/alerts/, inbound-http has nothing there', () => {
+    const alertStatements = (name: string) =>
+      withAction(name, 'secretsmanager:').filter((s) => json(s.Resource).includes('/alerts/'));
+    const api = alertStatements('api');
+    expect(api.map((s) => asArray(s.Action).sort())).toEqual([
+      ['secretsmanager:CreateSecret', 'secretsmanager:PutSecretValue'],
+    ]);
+    const resources = asArray(api[0]?.Resource).map(json);
+    expect(resources).toHaveLength(1);
+    expect(resources[0]).toMatch(new RegExp(`:secret:spur/${env}/alerts/\\*"`));
+    // Exactly one wildcard, at the end of the alert prefix.
+    expect(resources[0]?.split('*')).toHaveLength(2);
+    expect(alertStatements('inbound-http')).toEqual([]);
+  });
+
   it('REQ-ARC-004 AC4 SPUR_EGRESS_ADDRESSES lists exactly the NAT Elastic IPs of the network stack', () => {
     const value = variables('api').SPUR_EGRESS_ADDRESSES as { 'Fn::Join': [string, unknown[]] };
     expect(value['Fn::Join'][0]).toBe(',');

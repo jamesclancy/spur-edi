@@ -423,6 +423,22 @@ describe('translation rules', () => {
 });
 
 describe('side effects', () => {
+  it('WP-713 CR-042 open point 7 a script state write to a sys. namespace is MAPPING_ERROR naming it', async () => {
+    const world = await bodyWorld(
+      `ctx.state.set('ns', 'k', 1); ctx.state.set('sys.alerts', 'r1', 'x'); return order(po);`,
+    );
+    const { documents, outputs } = await translate(world, orders('1'));
+    expect(documents[0]).toMatchObject({
+      status: 'error',
+      error: { code: 'MAPPING_ERROR', details: { namespace: 'sys.alerts' } },
+    });
+    expect(documents[0]?.error?.message).toContain('sys.alerts');
+    expect(outputs).toEqual([[]]);
+    const { tracking } = world.adapters;
+    expect(await tracking.getState(TENANT, 'sys.alerts', 'r1')).toBeNull();
+    expect(await tracking.getState(TENANT, 'ns', 'k')).toBeNull();
+  });
+
   it('REQ-SCR-006 REQ-SCR-007 AC6 counters and state commit once, and a retry repeats the number', async () => {
     const world = await bodyWorld(
       `const n = ctx.counters.next('invoice'); ctx.state.set('orders', po, n); return order(n);`,

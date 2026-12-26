@@ -10,8 +10,10 @@ import type { SecretStore } from '@spur/ports';
 import { z } from 'zod';
 import { awsErrorInfo, classifyAwsError } from './aws-errors.ts';
 
-/** The ref namespace this store serves; the API names channel secrets `channel/<tenant>/<id>`. */
+/** The ref namespaces this store serves; the API names channel secrets `channel/<tenant>/<id>`. */
 const CHANNEL_REF_PREFIX = 'channel/';
+/** Q-806: alert webhook URLs, `alert/<tenant>/<id>`, under their own secret name prefix. */
+const ALERT_REF_PREFIX = 'alert/';
 
 /** Lower-case words joined by single `-` or `/`, as the local secret stores accept. */
 const refSchema = z
@@ -20,11 +22,18 @@ const refSchema = z
   .regex(/^[a-z0-9]+(?:[-/][a-z0-9]+)*$/);
 const valueSchema = z.record(z.string(), z.string());
 
+const secretPrefix = z
+  .string()
+  .regex(/^[A-Za-z0-9/_+=.@-]+\/$/, 'Ends with / and uses secret name characters');
+
 const optionsSchema = z.object({
   /** Secret name prefix for channel secrets, for example `spur/test/channels/` (WP-601b). */
-  prefix: z
-    .string()
-    .regex(/^[A-Za-z0-9/_+=.@-]+\/$/, 'Ends with / and uses secret name characters'),
+  prefix: secretPrefix,
+  /**
+   * Secret name prefix for alert webhook URLs, for example `spur/test/alerts/` (Q-806). Without
+   * it `alert/` refs are refused like any other ref outside the prefix.
+   */
+  alertPrefix: secretPrefix.optional(),
   /** KMS key id, ARN or alias the store encrypts new secrets with. */
   kmsKeyId: z.string().min(1),
 });
@@ -36,12 +45,13 @@ export interface SecretsManagerSecretStoreOptions extends z.infer<typeof options
 
 /**
  * SecretStore on AWS Secrets Manager (REQ-SEC-003, REQ-DB-006). A ref `channel/<rest>` is the
- * secret `<prefix><rest>`; a value is one JSON object of strings. Errors and logs name the ref,
+ * secret `<prefix><rest>`, a ref `alert/<rest>` the secret `<alertPrefix><rest>`; a value is one JSON object of strings. Errors and logs name the ref,
  * never a value.
  */
 export class SecretsManagerSecretStore implements SecretStore {
   readonly #client: SecretsManagerClient;
   readonly #prefix: string;
+  readonly #alertPrefix: string | undefined;
   readonly #kmsKeyId: string;
   readonly #logger: Logger;
 
@@ -54,21 +64,26 @@ export class SecretsManagerSecretStore implements SecretStore {
     }
     this.#client = options.client;
     this.#prefix = parsed.data.prefix;
+    this.#alertPrefix = parsed.data.alertPrefix;
     this.#kmsKeyId = parsed.data.kmsKeyId;
     this.#logger = options.logger ?? silentLogger;
   }
 
   /** The secret name of a ref; CONFIG_INVALID for a malformed ref or one outside the prefix. */
-  // SPEC-Q-715: only `channel/` refs map into the channel prefix; any other ref is outside it.
+  // SPEC-Q-715: `channel/` refs map into the channel prefix and, Q-806, `alert/` refs into the
+  // alert prefix; any other ref is outside both.
   secretName(ref: string): string {
     const parsed = refSchema.safeParse(ref);
     if (!parsed.success) throw new SpurError('CONFIG_INVALID', 'Invalid secret ref');
-    if (!ref.startsWith(CHANNEL_REF_PREFIX)) {
-      throw new SpurError('CONFIG_INVALID', 'Secret ref is outside the configured prefix', {
-        details: { ref },
-      });
+    if (ref.startsWith(CHANNEL_REF_PREFIX)) {
+      return `${this.#prefix}${ref.slice(CHANNEL_REF_PREFIX.length)}`;
     }
-    return `${this.#prefix}${ref.slice(CHANNEL_REF_PREFIX.length)}`;
+    if (ref.startsWith(ALERT_REF_PREFIX) && this.#alertPrefix !== undefined) {
+      return `${this.#alertPrefix}${ref.slice(ALERT_REF_PREFIX.length)}`;
+    }
+    throw new SpurError('CONFIG_INVALID', 'Secret ref is outside the configured prefix', {
+      details: { ref },
+    });
   }
 
   async get(ref: string): Promise<Record<string, string>> {
