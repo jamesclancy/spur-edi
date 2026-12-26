@@ -1,7 +1,7 @@
 import { type App, AspectPriority, Aspects, Tags } from 'aws-cdk-lib';
 import type { EnvironmentConfig } from './config/index.ts';
 import type { NextSiteCode } from './constructs/next-site.ts';
-import { FunctionEnvironmentGuard } from './constructs/spur-function.ts';
+import { FunctionEnvironmentGuard, SpurFunction } from './constructs/spur-function.ts';
 import type { FunctionCodeFactory } from './functions/bundle.ts';
 import { ApiStack } from './stacks/api-stack.ts';
 import { DataStack } from './stacks/data-stack.ts';
@@ -143,9 +143,20 @@ export function buildSpurApp(
     description: `spur ${config.envName}: pushed-file edge (job-ingest, Transfer Family, SES)`,
   });
 
+  // Every function built so far, by its fixed name: a function a later package adds to any
+  // stack shows on the dashboard without listing it here.
+  const functionNames = [
+    ...app.node
+      .findAll()
+      .filter((c): c is SpurFunction => c instanceof SpurFunction)
+      .map((f) => f.functionName),
+    web.site.serverFunctionName,
+  ];
   const observability = new ObservabilityStack(app, name('observability'), {
     ...common,
     key: keys.key,
+    functionNames,
+    searchDomainName: search.domainName,
     description: `spur ${config.envName}: alarms, alarm topic and dashboard`,
   });
 

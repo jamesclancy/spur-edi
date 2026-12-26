@@ -4,19 +4,34 @@ import { describe, expect, it } from 'vitest';
 import { ENVIRONMENT_NAMES, synthEnvironment } from './synth.ts';
 
 const runbookDir = fileURLToPath(new URL('../../../docs/runbooks/', import.meta.url));
-/** The index; every other file in the folder is one alarm's runbook. */
+/** The index; every other file in the folder is a runbook. */
 const INDEX = 'README.md';
 
 /**
+ * Runbooks that belong to no alarm: operator procedures that work packages place here. Each
+ * names why. A listed file may not exist yet (its work package has not merged); once it exists,
+ * the index's "Operational runbooks" section must link it. Any other file must be an alarm's.
+ */
+const NON_ALARM_RUNBOOKS: Readonly<Record<string, string>> = {
+  'deploy.md': 'WP-606: the tag-to-staging-to-prod deploy and migrate procedure',
+  'g6-verification.md': 'WP-608c: the G6 checklist of steps that need a real account (Q-690)',
+  'control-number-gaps.md': 'WP-715: finding and closing gaps in partner control numbers',
+};
+
+/**
  * What does not match between the alarms (by `spur:alarm-id`) and the runbook files: alarms
- * without a runbook, and runbooks that name no alarm.
+ * without a runbook, and files that are neither an alarm's runbook nor on the allow-list.
  */
 function runbookMismatches(
   alarmIds: readonly string[],
   files: readonly string[],
 ): { missingRunbooks: string[]; orphanRunbooks: string[] } {
   const ids = new Set(alarmIds);
-  const named = new Set(files.filter((f) => f !== INDEX).map((f) => f.replace(/\.md$/, '')));
+  const named = new Set(
+    files
+      .filter((f) => f !== INDEX && NON_ALARM_RUNBOOKS[f] === undefined)
+      .map((f) => f.replace(/\.md$/, '')),
+  );
   return {
     missingRunbooks: [...ids].filter((id) => !named.has(id)).sort(),
     orphanRunbooks: [...named].filter((name) => !ids.has(name)).sort(),
@@ -39,6 +54,10 @@ function alarmIds(env: (typeof ENVIRONMENT_NAMES)[number]): string[] {
 }
 
 const files = () => readdirSync(runbookDir).sort();
+const index = () => readFileSync(`${runbookDir}${INDEX}`, 'utf8');
+/** The index's "Operational runbooks" section, up to the next heading of its level. */
+const operationalSection = (text: string): string =>
+  /^## Operational runbooks\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(text)?.[1] ?? '';
 
 describe.each(ENVIRONMENT_NAMES)('runbooks (%s)', (env) => {
   it('section 16 AC4 every alarm has a runbook and every runbook belongs to an alarm', () => {
@@ -49,10 +68,11 @@ describe.each(ENVIRONMENT_NAMES)('runbooks (%s)', (env) => {
 });
 
 describe('runbook contents', () => {
-  const runbooks = () => files().filter((f) => f !== INDEX);
+  const alarmRunbooks = () =>
+    files().filter((f) => f !== INDEX && NON_ALARM_RUNBOOKS[f] === undefined);
 
-  it('section 16 AC4 REQ-CON-008 each runbook names its alarm and has the required sections', () => {
-    for (const file of runbooks()) {
+  it('section 16 AC4 REQ-CON-008 each alarm runbook names its alarm and has the required sections', () => {
+    for (const file of alarmRunbooks()) {
       const text = readFileSync(`${runbookDir}${file}`, 'utf8');
       const id = file.replace(/\.md$/, '');
       expect({ file, names: text.includes(`\`spur:alarm-id\` = \`${id}\``) }).toEqual({
@@ -80,22 +100,41 @@ describe('runbook contents', () => {
     }
   });
 
-  it('section 16 AC4 the index links every runbook', () => {
-    const index = readFileSync(`${runbookDir}${INDEX}`, 'utf8');
-    for (const file of runbooks())
-      expect({ file, linked: index.includes(`(${file})`) }).toEqual({ file, linked: true });
+  it('section 16 AC4 the index links every alarm runbook', () => {
+    for (const file of alarmRunbooks()) {
+      expect({ file, linked: index().includes(`(${file})`) }).toEqual({ file, linked: true });
+    }
+  });
+
+  it('section 16 AC4 each listed non-alarm runbook that exists is linked under Operational runbooks', () => {
+    const section = operationalSection(index());
+    for (const file of files().filter((f) => NON_ALARM_RUNBOOKS[f] !== undefined)) {
+      expect({ file, linked: section.includes(`(${file})`) }).toEqual({ file, linked: true });
+    }
   });
 });
 
 describe('the runbook check itself', () => {
-  it('section 16 AC4 fails when an alarm has no runbook or a runbook has no alarm', () => {
+  it('section 16 AC4 fails when an alarm has no runbook or a file is neither an alarm runbook nor listed', () => {
     expect(runbookMismatches(['a', 'b'], ['README.md', 'a.md', 'c.md'])).toEqual({
       missingRunbooks: ['b'],
       orphanRunbooks: ['c'],
     });
+    expect(runbookMismatches(['a'], ['README.md', 'a.md', 'deploy.md'])).toEqual({
+      missingRunbooks: [],
+      orphanRunbooks: [],
+    });
+    // A listed file that does not exist yet changes nothing.
     expect(runbookMismatches(['a'], ['README.md', 'a.md'])).toEqual({
       missingRunbooks: [],
       orphanRunbooks: [],
     });
+  });
+
+  it('section 16 AC4 the Operational runbooks section is found up to the next heading', () => {
+    const text = '# R\n\n## Operational runbooks\n\n- [d](deploy.md)\n\n## Log queries\n\n(x.md)\n';
+    expect(operationalSection(text)).toContain('(deploy.md)');
+    expect(operationalSection(text)).not.toContain('(x.md)');
+    expect(operationalSection('# R\n\n- [d](deploy.md)\n')).toBe('');
   });
 });

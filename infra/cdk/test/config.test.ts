@@ -34,7 +34,7 @@ describe('REQ-CON-003 environment config', () => {
       observability: { ...observability, ...patch },
     });
     const elsewhere =
-      'arn:aws:lambda:eu-west-1:901920570463:layer:aws-otel-nodejs-arm64-ver-1-30-1:1';
+      'arn:aws:lambda:eu-west-1:901920570463:layer:aws-otel-nodejs-arm64-ver-1-30-2:6';
     expect(messageOf(() => parseEnvironmentConfig(withObs({ adotLayerArn: elsewhere })))).toMatch(
       /observability\.adotLayerArn: must be a layer in us-east-1/,
     );
@@ -44,6 +44,10 @@ describe('REQ-CON-003 environment config', () => {
     expect(messageOf(() => parseEnvironmentConfig(withObs({ periodSeconds: 90 })))).toMatch(
       /observability\.periodSeconds/,
     );
+    // SPEC-Q-810: Metrics Insights reads three hours of data at most.
+    expect(
+      messageOf(() => parseEnvironmentConfig(withObs({ channelPollWindowSeconds: 14_400 }))),
+    ).toMatch(/observability\.channelPollWindowSeconds/);
     expect(messageOf(() => parseEnvironmentConfig(withObs({ alarmEmails: ['ops'] })))).toMatch(
       /observability\.alarmEmails/,
     );

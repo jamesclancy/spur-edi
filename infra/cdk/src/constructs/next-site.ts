@@ -86,6 +86,8 @@ export interface NextSiteProps {
 export class NextSite extends Construct {
   readonly bucket: Bucket;
   readonly server: LambdaFunction;
+  /** The server function's fixed name, as a plain string (for the dashboard, WP-605). */
+  readonly serverFunctionName: string;
   readonly role: Role;
   readonly distribution: Distribution;
 
@@ -110,8 +112,9 @@ export class NextSite extends Construct {
       removalPolicy: props.removalPolicy,
     });
     logGroup.grantWrite(this.role);
+    this.serverFunctionName = `${props.name}-server`;
     this.server = new LambdaFunction(this, 'Server', {
-      functionName: `${props.name}-server`,
+      functionName: this.serverFunctionName,
       description: 'spur console: OpenNext server function',
       runtime: Runtime.NODEJS_24_X,
       architecture: Architecture.ARM_64,

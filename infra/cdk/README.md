@@ -89,7 +89,7 @@ three environments with dummy account ids and checks them with `aws-cdk-lib/asse
 | `logRetentionDays` | Retention of every function's log group (a CloudWatch Logs value). |
 | `observability.alarmEmails` | Email addresses subscribed to the alarm topic; default none. |
 | `observability.periodSeconds` | Period of the alarms whose window section 16 does not give (default 300). |
-| `observability.channelPollWindowSeconds` | Window in which three failed polls raise the alarm (default 3600, REQ-CH-011). |
+| `observability.channelPollWindowSeconds` | Window in which three failed polls raise the alarm (default 3600, at most 10800: Metrics Insights reads three hours, REQ-CH-011). |
 | `observability.adotLayerArn` | The ADOT Node.js arm64 layer version, in the config's region (SPEC-Q-811). |
 | `indexerStream` | The indexer's stream `batchSize`, `maxBatchingWindowSeconds` and `retryAttempts`. |
 | `channelAllowedNetworks` | Operator CIDRs channels may reach (`SPUR_CHANNEL_ALLOWED_NETWORKS`, REQ-SEC-012); default none. |
@@ -153,8 +153,8 @@ refuses a good request for longer than a container refresh:
 
 ## Operations notes
 
-These notes belong to no alarm, so they live here rather than in `docs/runbooks/`, whose files
-each belong to an alarm (WP-605).
+These notes need no procedure of their own, so they live here rather than in `docs/runbooks/`
+(WP-605).
 
 - **SES rule set activation.** With `inbound.ses.active`, the inbound stack activates its rule set
   through a custom resource. Deleting that resource (turning `active` off, or deleting the stack)

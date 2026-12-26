@@ -136,6 +136,24 @@ describe.each(ENVIRONMENT_NAMES)('observability stack (%s)', (env) => {
     expect(alarmed.sort()).toEqual(dlqs);
   });
 
+  it('section 4 section 16 AC2 no DLQ alarm treats a missing metric as OK, nor any alarm whose target always reports', () => {
+    // A missing metric on these means a wrong name or a broken target, never "all is well".
+    const missing = [
+      'dlq-messages',
+      'queue-oldest-message',
+      'opensearch-cluster-health',
+      'aurora-capacity-max',
+    ];
+    expect(byId('dlq-messages').length).toBeGreaterThan(0);
+    for (const { alarmId, props } of alarms()) {
+      const expected = missing.includes(alarmId as string) ? 'missing' : 'notBreaching';
+      expect({ name: props.AlarmName, treat: props.TreatMissingData }).toEqual({
+        name: props.AlarmName,
+        treat: expected,
+      });
+    }
+  });
+
   it('section 16 AC1 the error rate is Errors over FilesReceived plus DocumentsParsed, above 5% in 15 minutes', () => {
     const props = only('error-rate');
     expect(props).toMatchObject({ Threshold: 5, ComparisonOperator: 'GreaterThanThreshold' });

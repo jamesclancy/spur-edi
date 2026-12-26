@@ -52,20 +52,18 @@ type Dims = Record<string, string>;
 /** The application's metric namespace (section 16, `packages/engine/src/metrics.ts`). */
 const NAMESPACE = 'Spur';
 
-/** The functions of the app, by their short name (`spur-<env>-<name>`). */
-const FUNCTION_NAMES = [
-  'poll-channel',
-  'job-process',
-  'job-flush',
-  'job-deliver',
-  'housekeeping',
-  'indexer',
-  'channel-test',
-  'job-ingest',
-  'api',
-  'inbound-http',
-  'web-server',
-] as const;
+/**
+ * Alarms whose metric the target always reports while it exists, so a missing metric means a
+ * wrong name or a broken target: they show INSUFFICIENT_DATA rather than OK. SQS reports a queue
+ * while it is active (any message or any call in the last six hours), so an idle DLQ also shows
+ * INSUFFICIENT_DATA; a message arriving makes it active and the alarm fires.
+ */
+const MISSING_MEANS_BROKEN: ReadonlySet<AlarmId> = new Set<AlarmId>([
+  'dlq-messages',
+  'queue-oldest-message',
+  'opensearch-cluster-health',
+  'aurora-capacity-max',
+]);
 
 /** The emitted `Spur` metrics, with the statistics the dashboard shows. */
 const DASHBOARD_METRICS: readonly [MetricName, readonly ('SUM' | 'AVG' | 'MAX')[]][] = [
@@ -98,25 +96,33 @@ const insights = (name: MetricName, period: Duration, stat: 'SUM' | 'AVG' | 'MAX
 
 export interface ObservabilityStackProps extends SpurStackProps {
   readonly key: IKey;
+  /** Every function the app names (`spur-<env>-*`), for the dashboard's Lambda panels. */
+  readonly functionNames: readonly string[];
+  /** The OpenSearch domain's name, from the search stack (a plain string, not an import). */
+  readonly searchDomainName: string;
 }
 
 /**
  * Operator alarms, their topic and the dashboard (WP-605, section 16). Resources are named by
- * the fixed names of the other stacks rather than imported, so this stack exports nothing to
- * them and adds no deploy order beyond the key; the assertion tests check the names against the
- * synthesized stacks. Every alarm carries `spur:alarm-id`, which names its runbook in
+ * the other stacks' fixed names, passed as plain strings where the stacks expose them, never
+ * imported, so this stack adds no deploy order beyond the key. `test/alarm-targets.test.ts`
+ * checks every watched name against the synthesized stacks. Every alarm carries `spur:alarm-id`, which names its runbook in
  * `docs/runbooks/`.
  */
 export class ObservabilityStack extends SpurStack {
   readonly topic: Topic;
   private readonly period: Duration;
   private readonly envName: string;
+  private readonly functionNames: readonly string[];
+  private readonly domain: Dims;
 
   constructor(scope: Construct, id: string, props: ObservabilityStackProps) {
     super(scope, id, props);
     const { config } = props;
     const env = config.envName;
     this.envName = env;
+    this.functionNames = props.functionNames;
+    this.domain = { DomainName: props.searchDomainName, ClientId: this.account };
     this.period = Duration.seconds(config.observability.periodSeconds);
 
     // AC7: encrypted with the environment key; only this account's alarms may publish.
@@ -172,7 +178,9 @@ export class ObservabilityStack extends SpurStack {
       threshold,
       comparisonOperator: operator,
       evaluationPeriods: 1,
-      treatMissingData: TreatMissingData.NOT_BREACHING,
+      treatMissingData: MISSING_MEANS_BROKEN.has(alarmId)
+        ? TreatMissingData.MISSING
+        : TreatMissingData.NOT_BREACHING,
     });
     alarm.addAlarmAction(new SnsAction(this.topic));
     Tags.of(alarm).add('spur:alarm-id', alarmId);
@@ -290,7 +298,7 @@ export class ObservabilityStack extends SpurStack {
     this.alarm('indexer-iterator-age', undefined, iteratorAge, ITERATOR_AGE_MS, GT, 'Index lag');
 
     // OpenSearch: yellow or red.
-    const domain = { DomainName: this.name('search'), ClientId: this.account };
+    const domain = this.domain;
     const health = new MathExpression({
       expression: 'MAX([FILL(yellow, 0), FILL(red, 0)])',
       usingMetrics: {
@@ -327,13 +335,13 @@ export class ObservabilityStack extends SpurStack {
     const graph = (title: string, left: IMetric[]) =>
       new GraphWidget({ title, left, width, height: 6 });
     const lambda = (metricName: string, statistic: string) =>
-      FUNCTION_NAMES.map((fn) =>
-        this.metric('AWS/Lambda', metricName, { FunctionName: this.name(fn) }, statistic),
+      this.functionNames.map((fn) =>
+        this.metric('AWS/Lambda', metricName, { FunctionName: fn }, statistic),
       );
     const queues = (metricName: string, names: string[]) =>
       names.map((q) => this.max('AWS/SQS', metricName, { QueueName: q }));
     const table = { TableName: this.name('tracking') };
-    const domain = { DomainName: this.name('search'), ClientId: this.account };
+    const domain = this.domain;
     const cluster = { DBClusterIdentifier: this.name('db') };
 
     const dashboard = new Dashboard(this, 'Dashboard', { dashboardName: `spur-${this.envName}` });

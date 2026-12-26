@@ -12,6 +12,21 @@ type Resource = { Properties: Record<string, unknown> };
  */
 const DEPLOY_TIME = /^CustomCDKBucketDeployment/;
 
+/** The functions the app had when tracing came in (WP-605); later ones are checked as well. */
+const APP_FUNCTIONS = [
+  'poll-channel',
+  'job-process',
+  'job-flush',
+  'job-deliver',
+  'housekeeping',
+  'indexer',
+  'channel-test',
+  'job-ingest',
+  'api',
+  'inbound-http',
+  'web-server',
+];
+
 const asArray = <T>(value: T | T[] | undefined): T[] =>
   value === undefined ? [] : Array.isArray(value) ? value : [value];
 
@@ -27,8 +42,10 @@ describe.each(ENVIRONMENT_NAMES)('tracing and log retention (%s)', (env) => {
 
   it('section 16 AC5 every spur function has active tracing and the ADOT layer from config', () => {
     const traced = functions().filter(({ id }) => !DEPLOY_TIME.test(id));
-    // Seven workers, api, inbound-http, job-ingest and the console server.
-    expect(traced).toHaveLength(11);
+    // Every function the app names (`spur-<env>-*`); a function added later is covered too.
+    const names = traced.map(({ fn }) => fn.Properties.FunctionName);
+    expect(names.every((n) => typeof n === 'string' && n.startsWith(`spur-${env}-`))).toBe(true);
+    expect(names).toEqual(expect.arrayContaining(APP_FUNCTIONS.map((n) => `spur-${env}-${n}`)));
     for (const { id, fn } of traced) {
       const p = fn.Properties;
       expect({ id, tracing: p.TracingConfig }).toEqual({ id, tracing: { Mode: 'Active' } });
