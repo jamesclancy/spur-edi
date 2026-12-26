@@ -1,26 +1,47 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { SpurError } from '@spur/domain';
 import { z } from 'zod';
 
 /**
- * The console's two secrets (Q-692, REQ-SEC-003). Under `aws` they live in Secrets Manager
+ * The console's secrets (Q-692, REQ-SEC-003). Under `aws` they live in Secrets Manager
  * (`spur/<env>/web/*`, created by infra/cdk) and the function's environment holds only their
- * ARNs; elsewhere they come from the environment as before.
+ * ARNs. Elsewhere the session key and OIDC client secret come from the environment as before, and
+ * the two edge values do not exist:
+ * - `ORIGIN_SECRET`: the header CloudFront adds to every request for the console (Q-775), so a
+ *   request sent straight to the function URL, around the console's WAF, is refused;
+ * - `CONSOLE_MARKER`: the header the console server adds to its calls to the API, which the API
+ *   web ACL's per-IP rule leaves out (the console's own web ACL limits each browser instead).
  */
-export type WebSecretName = 'OIDC_CLIENT_SECRET' | 'SESSION_SECRET';
+export type WebSecretName =
+  'OIDC_CLIENT_SECRET' | 'SESSION_SECRET' | 'ORIGIN_SECRET' | 'CONSOLE_MARKER';
 export type WebSecrets = Partial<Record<WebSecretName, string>>;
+
+/** The secrets read from the environment outside `aws` (and refused there under `aws`). */
+const ENV_SECRETS = ['SESSION_SECRET', 'OIDC_CLIENT_SECRET'] as const;
 
 /** Which variable holds each secret's ARN under `aws`. */
 const ARN_VARIABLES: Readonly<Record<WebSecretName, string>> = {
   SESSION_SECRET: 'SPUR_WEB_SESSION_SECRET_ARN',
   OIDC_CLIENT_SECRET: 'SPUR_WEB_OIDC_CLIENT_SECRET_ARN',
+  ORIGIN_SECRET: 'SPUR_WEB_ORIGIN_SECRET_ARN',
+  CONSOLE_MARKER: 'SPUR_WEB_CONSOLE_MARKER_ARN',
 };
+
+/** The header CloudFront sends to the console's server function (Q-775). */
+export const CONSOLE_ORIGIN_HEADER = 'x-spur-origin-secret';
+/** The header the console server sends with its API calls (the API web ACL reads it). */
+export const CONSOLE_MARKER_HEADER = 'x-spur-console';
+
+const secretArn = z.string().regex(/^arn:aws[a-z-]*:secretsmanager:/);
 
 /** The Parameters and Secrets Lambda Extension's default port. */
 const DEFAULT_EXTENSION_PORT = 2773;
 
 const awsSourceSchema = z.object({
-  SPUR_WEB_SESSION_SECRET_ARN: z.string().regex(/^arn:aws[a-z-]*:secretsmanager:/),
-  SPUR_WEB_OIDC_CLIENT_SECRET_ARN: z.string().regex(/^arn:aws[a-z-]*:secretsmanager:/),
+  SPUR_WEB_SESSION_SECRET_ARN: secretArn,
+  SPUR_WEB_OIDC_CLIENT_SECRET_ARN: secretArn,
+  SPUR_WEB_ORIGIN_SECRET_ARN: secretArn,
+  SPUR_WEB_CONSOLE_MARKER_ARN: secretArn,
   /** Lambda sets it; the extension accepts only callers that present it. */
   AWS_SESSION_TOKEN: z.string().min(1),
   PARAMETERS_SECRETS_EXTENSION_HTTP_PORT: z.coerce
@@ -57,15 +78,13 @@ export async function loadWebSecrets(
 ): Promise<WebSecrets> {
   if (source.SPUR_RUNTIME !== 'aws') {
     const secrets: WebSecrets = {};
-    for (const name of Object.keys(ARN_VARIABLES) as WebSecretName[]) {
+    for (const name of ENV_SECRETS) {
       const value = source[name];
       if (value !== undefined) secrets[name] = value;
     }
     return secrets;
   }
-  const present = (Object.keys(ARN_VARIABLES) as WebSecretName[]).filter(
-    (name) => source[name] !== undefined,
-  );
+  const present = ENV_SECRETS.filter((name) => source[name] !== undefined);
   if (present.length > 0) {
     throw new SpurError(
       'CONFIG_INVALID',
@@ -107,8 +126,9 @@ export async function loadWebSecrets(
     }
     return answer.data.SecretString;
   };
-  const [session, oidc] = await Promise.all([read('SESSION_SECRET'), read('OIDC_CLIENT_SECRET')]);
-  return { SESSION_SECRET: session, OIDC_CLIENT_SECRET: oidc };
+  const names = Object.keys(ARN_VARIABLES) as WebSecretName[];
+  const values = await Promise.all(names.map(read));
+  return Object.fromEntries(names.map((name, i) => [name, values[i]])) as WebSecrets;
 }
 
 /** One cache per process, shared by every bundle Next.js loads (proxy and route handlers). */
@@ -159,4 +179,28 @@ export function primedWebSecrets(): WebSecrets | undefined {
 export function resetWebSecretsForTests(): void {
   const holder = globalThis as { [STATE]?: PrimeState };
   delete holder[STATE];
+}
+
+const digest = (value: string) => createHash('sha256').update(value).digest();
+
+/**
+ * Q-775: under `aws`, true only when the request carries CloudFront's origin secret (compared in
+ * constant time). It fails closed: before the secrets are loaded, or without the header, it is
+ * false. Outside `aws` there is no CloudFront and it is always true.
+ */
+export function hasConsoleOrigin(
+  headers: Headers,
+  source: Record<string, string | undefined> = process.env,
+): boolean {
+  if (source.SPUR_RUNTIME !== 'aws') return true;
+  const expected = primedWebSecrets()?.ORIGIN_SECRET;
+  const given = headers.get(CONSOLE_ORIGIN_HEADER);
+  if (expected === undefined || given === null) return false;
+  return timingSafeEqual(digest(given), digest(expected));
+}
+
+/** The console marker for a call to the API, when the secrets hold one (under `aws`). */
+export function consoleMarkerHeaders(): Record<string, string> {
+  const marker = primedWebSecrets()?.CONSOLE_MARKER;
+  return marker === undefined ? {} : { [CONSOLE_MARKER_HEADER]: marker };
 }

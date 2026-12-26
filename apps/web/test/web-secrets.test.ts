@@ -24,15 +24,28 @@ const SESSION_ARN =
 const OIDC_ARN =
   'arn:aws:secretsmanager:us-east-1:111111111111:secret:spur/test/web/oidc-client-AbCdEf';
 
+const ORIGIN_VALUE = 'console-origin-stand-in-0123456789';
+const MARKER_VALUE = 'console-marker-stand-in-0123456789';
+const ORIGIN_ARN = 'arn:aws:secretsmanager:us-east-1:111111111111:secret:spur/test/web/origin-Ab';
+const MARKER_ARN =
+  'arn:aws:secretsmanager:us-east-1:111111111111:secret:spur/test/web/console-marker-Ab';
+
 const AWS_SOURCE = {
   SPUR_RUNTIME: 'aws',
   SPUR_WEB_SESSION_SECRET_ARN: SESSION_ARN,
   SPUR_WEB_OIDC_CLIENT_SECRET_ARN: OIDC_ARN,
+  SPUR_WEB_ORIGIN_SECRET_ARN: ORIGIN_ARN,
+  SPUR_WEB_CONSOLE_MARKER_ARN: MARKER_ARN,
   AWS_SESSION_TOKEN: 'lambda-session-token',
 };
 
-/** A stand-in for the extension's endpoint: answers by secret id. */
-function extension(answers: Record<string, { status: number; body?: unknown }>) {
+/** A stand-in for the extension's endpoint: answers by secret id (the edge values by default). */
+function extension(given: Record<string, { status: number; body?: unknown }>) {
+  const answers: Record<string, { status: number; body?: unknown }> = {
+    [ORIGIN_ARN]: { status: 200, body: { SecretString: ORIGIN_VALUE } },
+    [MARKER_ARN]: { status: 200, body: { SecretString: MARKER_VALUE } },
+    ...given,
+  };
   const calls: { url: string; token: string | null }[] = [];
   const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
@@ -55,21 +68,27 @@ function captureLog() {
 afterEach(() => resetWebSecretsForTests());
 
 describe('WP-603 AC4 web secrets loader', () => {
-  it('WP-603 AC4 REQ-SEC-003 reads both secrets through the extension endpoint under aws', async () => {
+  it('WP-603 AC4 REQ-SEC-003 reads every web secret through the extension endpoint under aws', async () => {
     const ext = extension({
       [SESSION_ARN]: { status: 200, body: { SecretString: SESSION_VALUE } },
       [OIDC_ARN]: { status: 200, body: { SecretString: OIDC_VALUE } },
     });
     const { log, lines } = captureLog();
     const secrets = await loadWebSecrets(AWS_SOURCE, { fetch: ext.fetch, log });
-    expect(secrets).toEqual({ SESSION_SECRET: SESSION_VALUE, OIDC_CLIENT_SECRET: OIDC_VALUE });
-    expect(ext.calls).toHaveLength(2);
+    expect(secrets).toEqual({
+      SESSION_SECRET: SESSION_VALUE,
+      OIDC_CLIENT_SECRET: OIDC_VALUE,
+      ORIGIN_SECRET: ORIGIN_VALUE,
+      CONSOLE_MARKER: MARKER_VALUE,
+    });
+    expect(ext.calls).toHaveLength(4);
     for (const call of ext.calls) {
       expect(call.url).toMatch(/^http:\/\/localhost:2773\/secretsmanager\/get\?secretId=/);
       expect(call.token).toBe('lambda-session-token');
     }
     expect(lines.join('\n')).not.toContain(SESSION_VALUE);
     expect(lines.join('\n')).not.toContain(OIDC_VALUE);
+    expect(lines.join('\n')).not.toContain(MARKER_VALUE);
   });
 
   it('WP-603 AC4 uses the extension port Lambda sets', async () => {
@@ -164,10 +183,12 @@ describe('WP-603 AC4 web secrets loader', () => {
     });
     await primeWebSecrets(AWS_SOURCE, { fetch: good.fetch });
     await primeWebSecrets(AWS_SOURCE, { fetch: good.fetch });
-    expect(good.calls).toHaveLength(2);
+    expect(good.calls).toHaveLength(4);
     expect(primedWebSecrets()).toEqual({
       SESSION_SECRET: SESSION_VALUE,
       OIDC_CLIENT_SECRET: OIDC_VALUE,
+      ORIGIN_SECRET: ORIGIN_VALUE,
+      CONSOLE_MARKER: MARKER_VALUE,
     });
   });
 });
