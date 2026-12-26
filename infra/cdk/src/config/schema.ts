@@ -252,6 +252,38 @@ const inbound = z.strictObject({
   }),
 });
 
+/** A CloudWatch alarm period: whole minutes. */
+const alarmPeriod = (max: number) =>
+  z
+    .number()
+    .int()
+    .min(60)
+    .max(max)
+    .refine((n) => n % 60 === 0, 'must be a whole number of minutes, in seconds');
+
+/** An AWS-published Lambda layer version, by ARN. */
+const LAYER_ARN = /^arn:aws:lambda:([a-z]{2}(?:-[a-z]+)+-\d):(\d{12}):layer:[A-Za-z0-9_-]+:\d+$/;
+
+/**
+ * The AWS Distro for OpenTelemetry layer for Node.js on arm64 in us-east-1 (Q-777), the release
+ * the committed configs pin. SPEC-Q-811: confirm the release at G6 and move it forward with the
+ * runtime.
+ */
+export const ADOT_LAYER_ARN =
+  'arn:aws:lambda:us-east-1:901920570463:layer:aws-otel-nodejs-arm64-ver-1-30-1:1';
+
+/** Alarms, their topic and tracing (WP-605, section 16). */
+const observability = z.strictObject({
+  /** Email addresses subscribed to the alarm topic; none by default. */
+  alarmEmails: z.array(z.email()).default([]),
+  /** The period of alarms whose window section 16 does not give. */
+  periodSeconds: alarmPeriod(3600).default(300),
+  /** REQ-CH-011: the window in which three failed polls raise the alarm. */
+  channelPollWindowSeconds: alarmPeriod(86_400).default(3600),
+  /** The ADOT Lambda layer for Node.js on arm64, version pinned (section 16 traces). */
+  adotLayerArn: z.string().regex(LAYER_ARN, 'must be a Lambda layer version ARN'),
+});
+
 /** The indexer's DynamoDB Streams event source (WP-602 deliverable 6). */
 const indexerStream = z.strictObject({
   batchSize: z.number().int().min(1).max(10_000),
@@ -296,6 +328,8 @@ export const environmentConfigSchema = z
     logRetentionDays,
     indexerStream,
     inbound,
+    /** Alarm topic subscriptions, alarm periods and the ADOT layer (WP-605). */
+    observability,
     /**
      * Operator networks a channel may reach despite REQ-SEC-012 (`SPUR_CHANNEL_ALLOWED_NETWORKS`,
      * the same value for the API and the workers, P6 note 6).
@@ -340,6 +374,14 @@ export const environmentConfigSchema = z
         code: 'custom',
         path: ['region'],
         message: 'must be us-east-1: the edge stacks create CloudFront certificates and WAF there',
+      });
+    }
+    const layerRegion = LAYER_ARN.exec(config.observability.adotLayerArn)?.[1];
+    if (layerRegion !== undefined && layerRegion !== config.region) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['observability', 'adotLayerArn'],
+        message: `must be a layer in ${config.region}`,
       });
     }
     const inZone = (name: string) =>

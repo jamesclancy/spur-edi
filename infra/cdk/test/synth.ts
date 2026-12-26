@@ -95,6 +95,7 @@ export interface SynthResult {
     readonly inbound: Template;
     readonly edge: Template;
     readonly web: Template;
+    readonly observability: Template;
   };
 }
 
@@ -133,6 +134,7 @@ export function synthEnvironment(name: EnvironmentName): SynthResult {
       inbound: Template.fromStack(stacks.inbound),
       edge: Template.fromStack(stacks.edge),
       web: Template.fromStack(stacks.web),
+      observability: Template.fromStack(stacks.observability),
     },
   };
   cache.set(name, result);

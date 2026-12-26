@@ -49,6 +49,7 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
         'inbound',
         'edge',
         'web',
+        'observability',
       ]
         .map((stack) => `spur-${name}-${stack}`)
         .sort(),

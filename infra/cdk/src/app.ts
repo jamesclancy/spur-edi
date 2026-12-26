@@ -9,6 +9,7 @@ import { EdgeStack } from './stacks/edge-stack.ts';
 import { InboundStack } from './stacks/inbound-stack.ts';
 import { KeysStack } from './stacks/keys-stack.ts';
 import { NetworkStack } from './stacks/network-stack.ts';
+import { ObservabilityStack } from './stacks/observability-stack.ts';
 import { SearchStack } from './stacks/search-stack.ts';
 import { StorageStack } from './stacks/storage-stack.ts';
 import { TrackingStack } from './stacks/tracking-stack.ts';
@@ -35,6 +36,7 @@ export interface SpurStacks {
   readonly api: ApiStack;
   readonly edge: EdgeStack;
   readonly web: WebStack;
+  readonly observability: ObservabilityStack;
 }
 
 export interface SpurAppOptions {
@@ -141,6 +143,12 @@ export function buildSpurApp(
     description: `spur ${config.envName}: pushed-file edge (job-ingest, Transfer Family, SES)`,
   });
 
+  const observability = new ObservabilityStack(app, name('observability'), {
+    ...common,
+    key: keys.key,
+    description: `spur ${config.envName}: alarms, alarm topic and dashboard`,
+  });
+
   const stacks: SpurStacks = {
     keys,
     network,
@@ -153,6 +161,7 @@ export function buildSpurApp(
     inbound,
     edge,
     web,
+    observability,
   };
   for (const [component, stack] of Object.entries(stacks)) {
     Tags.of(stack).add('spur:env', config.envName);

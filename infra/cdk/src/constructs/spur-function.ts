@@ -4,11 +4,14 @@ import type { ISecurityGroup, IVpc } from 'aws-cdk-lib/aws-ec2';
 import { Effect, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import {
   Architecture,
+  type ILayerVersion,
   Function as LambdaFunction,
+  LayerVersion,
   ParamsAndSecretsLayerVersion,
   ParamsAndSecretsLogLevel,
   ParamsAndSecretsVersions,
   Runtime,
+  Tracing,
 } from 'aws-cdk-lib/aws-lambda';
 import { LogGroup, type RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { Construct, type IConstruct } from 'constructs';
@@ -74,6 +77,26 @@ export const SECRETS_EXTENSION = ParamsAndSecretsLayerVersion.fromVersion(
   { cacheEnabled: true, logLevel: ParamsAndSecretsLogLevel.WARN },
 );
 
+/** The ADOT layer's handler wrapper: it starts OpenTelemetry before the function's handler. */
+export const OTEL_WRAPPER = '/opt/otel-handler';
+
+/**
+ * Section 16 traces (WP-605): active X-Ray tracing and the ADOT layer from the config, whose
+ * wrapper sends the function's spans to X-Ray, so one inbound file is one trace across stages
+ * (the `traceparent` travels in job messages). `Tracing.ACTIVE` grants the role
+ * `xray:PutTraceSegments` and `xray:PutTelemetryRecords`, which have no resource-level
+ * permissions.
+ */
+export function tracingOptions(
+  scope: Construct,
+  adotLayerArn: string,
+): { tracing: Tracing; layers: ILayerVersion[] } {
+  return {
+    tracing: Tracing.ACTIVE,
+    layers: [LayerVersion.fromLayerVersionArn(scope, 'AdotLayer', adotLayerArn)],
+  };
+}
+
 /**
  * Lambda's network interface management for a function in a VPC. The Describe actions have no
  * resource-level permissions, and Lambda checks the execution role for the others on any
@@ -91,8 +114,8 @@ export const VPC_ACCESS_ACTIONS = [
 
 /**
  * One spur Lambda function (WP-602 deliverable 2): Node.js 24 on arm64, the entry's ESM bundle,
- * memory and timeout from the config, its own log group with the configured retention, and its
- * own role with a fixed name and no managed policy, so every permission is a visible statement.
+ * memory and timeout from the config, its own log group with the configured retention, active
+ * tracing with the ADOT layer (WP-605), and its own role with a fixed name and no managed policy, so every permission is a visible statement.
  */
 export class SpurFunction extends Construct {
   readonly function: LambdaFunction;
@@ -135,7 +158,8 @@ export class SpurFunction extends Construct {
       timeout: Duration.seconds(props.size.timeoutSeconds),
       role: this.role,
       logGroup: this.logGroup,
-      environment: { ...props.environment },
+      environment: { ...props.environment, AWS_LAMBDA_EXEC_WRAPPER: OTEL_WRAPPER },
+      ...tracingOptions(this, config.observability.adotLayerArn),
       ...(props.secretsExtension === true ? { paramsAndSecrets: SECRETS_EXTENSION } : {}),
       ...(props.reservedConcurrency === undefined
         ? {}
