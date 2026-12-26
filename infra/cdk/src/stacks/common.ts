@@ -1,0 +1,26 @@
+import { RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
+import type { Construct } from 'constructs';
+import type { EnvironmentConfig } from '../config/index.ts';
+
+export interface SpurStackProps extends StackProps {
+  readonly config: EnvironmentConfig;
+}
+
+/** A stack of one environment: its AZs come from the config, never from a lookup (Q-690). */
+export class SpurStack extends Stack {
+  readonly config: EnvironmentConfig;
+
+  constructor(scope: Construct, id: string, props: SpurStackProps) {
+    super(scope, id, props);
+    this.config = props.config;
+  }
+
+  override get availabilityZones(): string[] {
+    return [...this.config.availabilityZones];
+  }
+}
+
+/** The removal policy for stateful resources: retained in staging and prod (NFR-12). */
+export function removalPolicyOf(config: EnvironmentConfig): RemovalPolicy {
+  return config.removalPolicy === 'retain' ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY;
+}

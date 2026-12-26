@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ENVIRONMENT_NAMES,
+  ENVIRONMENTS,
+  EnvironmentConfigError,
+  loadEnvironmentConfig,
+  parseEnvironmentConfig,
+} from '../src/config/index.ts';
+
+const valid = () => structuredClone(ENVIRONMENTS.test) as Record<string, unknown>;
+
+function messageOf(fn: () => unknown): string {
+  try {
+    fn();
+  } catch (error) {
+    expect(error).toBeInstanceOf(EnvironmentConfigError);
+    return (error as Error).message;
+  }
+  throw new Error('expected the config to be refused');
+}
+
+describe('REQ-CON-003 environment config', () => {
+  it.each(ENVIRONMENT_NAMES)('REQ-CON-003 the committed %s config is valid', (name) => {
+    const config = loadEnvironmentConfig(name);
+    expect(config.envName).toBe(name);
+    expect(config.availabilityZones.length).toBeGreaterThanOrEqual(2);
+    expect(config.natGateways).toBe(config.availabilityZones.length);
+  });
+
+  it('REQ-CON-003 AC9 a bad CIDR fails with a message naming vpcCidr', () => {
+    const config = { ...valid(), vpcCidr: '10.0.0.300/16' };
+    expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/vpcCidr/);
+    const tooSmall = { ...valid(), vpcCidr: '10.0.0.0/28' };
+    expect(messageOf(() => parseEnvironmentConfig(tooSmall))).toMatch(/vpcCidr/);
+  });
+
+  it('REQ-CON-003 AC9 NFR-07 one AZ fails with a message naming availabilityZones', () => {
+    const config = { ...valid(), availabilityZones: ['us-east-1a'], natGateways: 1 };
+    expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/availabilityZones/);
+  });
+
+  it('REQ-CON-003 AC9 an AZ outside the region fails naming availabilityZones', () => {
+    const config = { ...valid(), availabilityZones: ['us-east-1a', 'eu-west-1b'] };
+    expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/availabilityZones/);
+  });
+
+  it('REQ-ARC-004 AC9 a NAT count other than one per AZ fails naming natGateways', () => {
+    const config = { ...valid(), natGateways: 1 };
+    expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/natGateways/);
+  });
+
+  it('REQ-BLOB-003 Q-703 AC7 AC9 a config without archive days fails naming retention.archiveDays', () => {
+    const config = valid();
+    const retention = { ...(config.retention as Record<string, unknown>) };
+    delete retention.archiveDays;
+    config.retention = retention;
+    expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/retention\.archiveDays/);
+  });
+
+  it('REQ-BLOB-003 AC7 payload retention defaults to 90 days', () => {
+    const config = valid();
+    const retention = { ...(config.retention as Record<string, unknown>) };
+    delete retention.payloadDays;
+    config.retention = retention;
+    expect(parseEnvironmentConfig(config).retention.payloadDays).toBe(90);
+  });
+
+  it('REQ-CON-003 AC9 a missing noncurrent-version window fails naming it', () => {
+    const config = valid();
+    const retention = { ...(config.retention as Record<string, unknown>) };
+    delete retention.noncurrentVersionDays;
+    config.retention = retention;
+    expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(
+      /retention\.noncurrentVersionDays/,
+    );
+  });
+
+  it('NFR-12 AC6 staging and prod must retain resources and protect stacks', () => {
+    const staging = { ...structuredClone(ENVIRONMENTS.staging), removalPolicy: 'destroy' };
+    expect(messageOf(() => parseEnvironmentConfig(staging))).toMatch(/removalPolicy/);
+    const prod = { ...structuredClone(ENVIRONMENTS.prod), deletionProtection: false };
+    expect(messageOf(() => parseEnvironmentConfig(prod))).toMatch(/deletionProtection/);
+  });
+
+  it('REQ-CON-003 AC9 a bad account id, bucket name or console origin names the field', () => {
+    expect(messageOf(() => parseEnvironmentConfig({ ...valid(), account: '12' }))).toMatch(
+      /account/,
+    );
+    expect(
+      messageOf(() => parseEnvironmentConfig({ ...valid(), payloadBucketName: 'Bad_Name' })),
+    ).toMatch(/payloadBucketName/);
+    expect(
+      messageOf(() =>
+        parseEnvironmentConfig({ ...valid(), consoleOrigins: ['http://console.example.com'] }),
+      ),
+    ).toMatch(/consoleOrigins/);
+  });
+
+  it('REQ-CON-003 the message names the environment', () => {
+    expect(messageOf(() => parseEnvironmentConfig({ ...valid(), vpcCidr: 'x' }))).toMatch(/"test"/);
+  });
+
+  it('REQ-CON-003 overrides replace account, region and AZs, and are validated too', () => {
+    const config = loadEnvironmentConfig('test', {
+      account: '123456789012',
+      region: 'eu-west-1',
+      availabilityZones: ['eu-west-1a', 'eu-west-1b'],
+    });
+    expect(config.account).toBe('123456789012');
+    expect(config.region).toBe('eu-west-1');
+    expect(messageOf(() => loadEnvironmentConfig('test', { region: 'eu-west-1' }))).toMatch(
+      /availabilityZones/,
+    );
+  });
+
+  it('REQ-CON-003 an unknown environment name is refused', () => {
+    expect(messageOf(() => loadEnvironmentConfig('dev'))).toMatch(/test, staging, prod/);
+  });
+
+  it('REQ-CON-003 the payload bucket name defaults to spur-<env>-payloads', () => {
+    expect(loadEnvironmentConfig('staging').payloadBucketName).toBe('spur-staging-payloads');
+  });
+});

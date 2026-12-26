@@ -1,0 +1,9 @@
+{
+  "app": "node bin/spur.ts",
+  "output": "cdk.out",
+  "notices": false,
+  "requireApproval": "broadening",
+  "context": {
+    "cli-telemetry": false
+  }
+}

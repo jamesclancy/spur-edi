@@ -2,6 +2,7 @@ packages:
   - apps/*
   - packages/*
   - tools/*
+  - infra/*
 
 # Shared versions for workspace packages; Renovate updates them in one place.
 catalog:
@@ -53,9 +54,14 @@ catalog:
   # WP-508: lineage graph (section 5 UI kit, ADR-009).
   "@xyflow/react": 13.1.0
   ajv: 8.20.0
+  # ADR-008: infrastructure as code (WP-601); the CLI is a dev dependency of infra/cdk only.
+  # Q-710: both bundle BlueOak-1.0.0 code (minimatch, graceful-fs), allowed by the spec owner.
+  aws-cdk: 2.1152.0
+  aws-cdk-lib: 2.279.0
   basic-ftp: 6.2.6
   clsx: 2.1.1
   cmdk: 1.1.1
+  constructs: 10.8.1
   dataloader: 2.2.3
   decimal.js: 10.6.0
   drizzle-kit: 0.31.11
