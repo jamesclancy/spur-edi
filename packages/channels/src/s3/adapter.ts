@@ -1,4 +1,6 @@
 import { SpurError } from '@spur/domain';
+import type { ZodType, z } from 'zod';
+import { DESTINATION_REFUSED_MESSAGE, DestinationRefused } from '../destination/policy.ts';
 import { isTempName, tempName } from '../filename.ts';
 import { openSource, sendStep, throwIfStopped, tidyStep } from '../stop.ts';
 import type {
@@ -27,6 +29,17 @@ export interface S3AdapterOptions {
    * server; in AWS a channel may not point the runtime's credentials at another host.
    */
   allowEndpointOverride?: boolean;
+  /**
+   * Q-704, under `aws`: the channel must carry its own credentials. Without them the adapter
+   * answers CHANNEL_AUTH and builds no client, so the runtime's own role is never used for a
+   * tenant's channel.
+   */
+  requireCredentials?: boolean;
+  /**
+   * Q-704, under `aws`: the deployment's own buckets. A channel naming one is refused at save
+   * (CONFIG_INVALID on `bucket`) and at connect (CHANNEL_UNREACHABLE, like any refused destination).
+   */
+  deploymentBuckets?: readonly string[];
 }
 
 type Connection = Pick<S3InboundSettings, 'region' | 'endpoint' | 'forcePathStyle'>;
@@ -35,7 +48,34 @@ const OK: ChannelTestResult = { ok: true, latencyMs: null, errorCode: null, mess
 
 const baseName = (key: string): string => key.slice(key.lastIndexOf('/') + 1);
 
-function connect(options: S3AdapterOptions, s: Connection, secrets: Secrets): S3ChannelClient {
+/** The message of an `s3` channel without credentials under `aws` (Q-704). */
+export const S3_NEEDS_CREDENTIALS =
+  'This channel needs credentials: set its access key id and secret access key';
+
+const DEPLOYMENT_BUCKET = 'deployment-bucket';
+
+/** The settings schema with the Q-704 save-time check: no deployment bucket. */
+function withoutDeploymentBuckets<S extends { bucket: string }>(
+  schema: ZodType<S>,
+  options: S3AdapterOptions,
+): ZodType<S> {
+  const own = options.deploymentBuckets ?? [];
+  if (own.length === 0) return schema;
+  return (schema as unknown as z.ZodType<S>).superRefine((settings, ctx) => {
+    if (own.includes(settings.bucket)) {
+      ctx.addIssue({ code: 'custom', path: ['bucket'], message: DESTINATION_REFUSED_MESSAGE });
+    }
+  }) as unknown as ZodType<S>;
+}
+
+function connect(
+  options: S3AdapterOptions,
+  s: Connection & { bucket: string },
+  secrets: Secrets,
+): S3ChannelClient {
+  // Q-704: refused before any client exists, so nothing reaches the bucket.
+  if (options.deploymentBuckets?.includes(s.bucket))
+    throw new DestinationRefused(DEPLOYMENT_BUCKET);
   if (s.endpoint !== undefined && options.allowEndpointOverride !== true) {
     throw new SpurError('CONFIG_INVALID', 'The s3 endpoint override is only for local runs', {
       details: { setting: 'endpoint' },
@@ -44,6 +84,11 @@ function connect(options: S3AdapterOptions, s: Connection, secrets: Secrets): S3
   const { accessKeyId, secretAccessKey } = secrets;
   if ((accessKeyId === undefined) !== (secretAccessKey === undefined)) {
     throw new SpurError('CONFIG_INVALID', 'Set both s3 credential fields or neither', {
+      details: { fields: ['accessKeyId', 'secretAccessKey'] },
+    });
+  }
+  if (options.requireCredentials === true && accessKeyId === undefined) {
+    throw new SpurError('CHANNEL_AUTH', S3_NEEDS_CREDENTIALS, {
       details: { fields: ['accessKeyId', 'secretAccessKey'] },
     });
   }
@@ -64,7 +109,7 @@ export function createS3InboundAdapter(
 ): InboundChannelAdapter<S3InboundSettings> {
   return {
     type: S3_CHANNEL_TYPE,
-    settings: s3InboundSettingsSchema,
+    settings: withoutDeploymentBuckets(s3InboundSettingsSchema, options),
     secretFields: S3_SECRET_FIELDS,
     async *poll(_ctx, s, secrets) {
       const client = connect(options, s, secrets);
@@ -103,7 +148,7 @@ export function createS3OutboundAdapter(
 ): OutboundChannelAdapter<S3OutboundSettings> {
   return {
     type: S3_CHANNEL_TYPE,
-    settings: s3OutboundSettingsSchema,
+    settings: withoutDeploymentBuckets(s3OutboundSettingsSchema, options),
     secretFields: S3_SECRET_FIELDS,
     supportsRename: true,
     async send(ctx, file, s, secrets) {
