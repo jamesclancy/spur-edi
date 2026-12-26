@@ -148,3 +148,71 @@ describe('R-06 proxy.ts checks the GraphQL request before it touches the session
     expect(res.cookies.get(SESSION_COOKIE)?.value).toBeTruthy();
   });
 });
+
+describe('WP-603 Q-775 proxy.ts refuses requests that did not come through CloudFront', () => {
+  const ORIGIN = 'console-origin-stand-in-0123456789abcdef';
+  const arn = (name: string) =>
+    `arn:aws:secretsmanager:us-east-1:111111111111:secret:spur/test/web/${name}`;
+  const values: Record<string, string> = {
+    [arn('session')]: 'session-secret-value-that-is-long-enough-0123456789',
+    [arn('oidc-client')]: 'oidc-client-secret-value',
+    [arn('origin')]: ORIGIN,
+    [arn('console-marker')]: 'console-marker-stand-in-0123456789',
+  };
+  const primeAws = async () => {
+    const { primeWebSecrets, resetWebSecretsForTests } = await import('../src/server/secrets');
+    resetWebSecretsForTests();
+    vi.stubEnv('SPUR_RUNTIME', 'aws');
+    await primeWebSecrets(
+      {
+        SPUR_RUNTIME: 'aws',
+        SPUR_WEB_SESSION_SECRET_ARN: arn('session'),
+        SPUR_WEB_OIDC_CLIENT_SECRET_ARN: arn('oidc-client'),
+        SPUR_WEB_ORIGIN_SECRET_ARN: arn('origin'),
+        SPUR_WEB_CONSOLE_MARKER_ARN: arn('console-marker'),
+        AWS_SESSION_TOKEN: 'token',
+      },
+      {
+        fetch: (async (url: string) =>
+          Response.json({
+            SecretString: values[new URL(url).searchParams.get('secretId') ?? ''],
+          })) as unknown as typeof fetch,
+      },
+    );
+    return resetWebSecretsForTests;
+  };
+
+  it('WP-603 Q-775 under aws a request without the origin header, or with a wrong one, gets 403', async () => {
+    const reset = await primeAws();
+    try {
+      expect((await proxy(await request('/t/acme/runs'))).status).toBe(403);
+      const wrong = await request('/t/acme/runs');
+      wrong.headers.set('x-spur-origin-secret', `${ORIGIN}x`);
+      expect((await proxy(wrong)).status).toBe(403);
+      const right = await request('/t/acme/runs');
+      right.headers.set('x-spur-origin-secret', ORIGIN);
+      const res = await proxy(right);
+      expect(res.status).toBe(307);
+      // The header goes no further than the check.
+      expect(right.headers.get('x-spur-origin-secret')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+      reset();
+    }
+  });
+
+  it('WP-603 the console marker is added to API calls only when loaded (under aws)', async () => {
+    const { consoleMarkerHeaders, resetWebSecretsForTests } = await import('../src/server/secrets');
+    resetWebSecretsForTests();
+    expect(consoleMarkerHeaders()).toEqual({});
+    const reset = await primeAws();
+    try {
+      expect(consoleMarkerHeaders()).toEqual({
+        'x-spur-console': 'console-marker-stand-in-0123456789',
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      reset();
+    }
+  });
+});

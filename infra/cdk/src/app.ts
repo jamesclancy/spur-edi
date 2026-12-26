@@ -1,15 +1,18 @@
 import { type App, AspectPriority, Aspects, Tags } from 'aws-cdk-lib';
 import type { EnvironmentConfig } from './config/index.ts';
+import type { NextSiteCode } from './constructs/next-site.ts';
 import { FunctionEnvironmentGuard } from './constructs/spur-function.ts';
 import type { FunctionCodeFactory } from './functions/bundle.ts';
 import { ApiStack } from './stacks/api-stack.ts';
 import { DataStack } from './stacks/data-stack.ts';
+import { EdgeStack } from './stacks/edge-stack.ts';
 import { InboundStack } from './stacks/inbound-stack.ts';
 import { KeysStack } from './stacks/keys-stack.ts';
 import { NetworkStack } from './stacks/network-stack.ts';
 import { SearchStack } from './stacks/search-stack.ts';
 import { StorageStack } from './stacks/storage-stack.ts';
 import { TrackingStack } from './stacks/tracking-stack.ts';
+import { WebStack } from './stacks/web-stack.ts';
 import { WorkersStack } from './stacks/workers-stack.ts';
 
 /**
@@ -30,6 +33,8 @@ export interface SpurStacks {
   readonly workers: WorkersStack;
   readonly inbound: InboundStack;
   readonly api: ApiStack;
+  readonly edge: EdgeStack;
+  readonly web: WebStack;
 }
 
 export interface SpurAppOptions {
@@ -38,6 +43,8 @@ export interface SpurAppOptions {
    * asset in tests, so synth stays fast.
    */
   readonly functionCode: FunctionCodeFactory;
+  /** The console's OpenNext output (`openNextCode`, what `bin/spur.ts` uses) or a stub in tests. */
+  readonly webCode: () => NextSiteCode;
 }
 
 /**
@@ -104,8 +111,23 @@ export function buildSpurApp(
     data,
     search,
     workers,
+    key: keys.key,
     functionCode: options.functionCode,
     description: `spur ${config.envName}: HTTP API, api and inbound-http functions`,
+  });
+  const web = new WebStack(app, name('web'), {
+    ...common,
+    key: keys.key,
+    payloadBucket: storage.payloadBucket,
+    webCode: options.webCode,
+    description: `spur ${config.envName}: console (OpenNext on CloudFront, S3 and Lambda)`,
+  });
+  const edge = new EdgeStack(app, name('edge'), {
+    ...common,
+    api,
+    // The API web ACL's per-IP rule leaves the console server's marked calls out.
+    consoleMarker: web.consoleMarker,
+    description: `spur ${config.envName}: API CloudFront, WAF and the http-in mTLS domain`,
   });
 
   const inbound = new InboundStack(app, name('inbound'), {
@@ -129,6 +151,8 @@ export function buildSpurApp(
     workers,
     api,
     inbound,
+    edge,
+    web,
   };
   for (const [component, stack] of Object.entries(stacks)) {
     Tags.of(stack).add('spur:env', config.envName);

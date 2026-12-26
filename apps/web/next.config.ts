@@ -16,6 +16,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   allowedDevOrigins: devOrigins(),
+  // No next/image optimiser: sharp is not installed (pnpm-workspace.yaml), and the OpenNext build
+  // deploys no image function (WP-603).
+  images: { unoptimized: true },
 };
 
 export default nextConfig;

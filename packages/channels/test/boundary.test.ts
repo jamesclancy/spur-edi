@@ -27,12 +27,14 @@ describe('packages/channels/src boundaries', () => {
 
 const repoRoot = join(import.meta.dirname, '..', '..', '..');
 const AWS_SDK_IMPORT = /(?:from\s+|import\(\s*|require\(\s*)['"]@aws-sdk\//;
-// Lint fixtures hold deliberate violations that prove the biome rule fires.
+// Lint fixtures hold deliberate violations that prove the biome rule fires. `.open-next` is the
+// console's generated OpenNext build (WP-603), which bundles OpenNext's own AWS SDK clients.
 const SKIP_DIRS = new Set([
   'node_modules',
   'dist',
   'coverage',
   '.turbo',
+  '.open-next',
   'fixtures',
   'lint-fixtures',
 ]);

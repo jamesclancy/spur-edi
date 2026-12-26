@@ -18,6 +18,8 @@ const TENANT = id(0x60a);
 const IN = id(0x6c1);
 const OUT = id(0x6c2);
 const API_KEY = 'api-key-for-the-wp-602b-test';
+/** The CloudFront origin header's value in these tests (Q-694); a stand-in, not a secret. */
+const ORIGIN = 'origin-header-stand-in-0123456789';
 
 /** The `aws` variables the entry reads; placeholders, not secrets. */
 const AWS_ENV: Record<string, string> = {
@@ -106,6 +108,7 @@ function post(body: Buffer, headers: Record<string, string> = {}): HttpApiEventV
       'content-type': 'application/octet-stream',
       'content-length': String(body.byteLength),
       'x-spur-api-key': API_KEY,
+      'x-spur-origin-secret': ORIGIN,
       ...headers,
     },
     body: body.toString('base64'),
@@ -131,7 +134,11 @@ describe('WP-602b Q-693 NFR-06 AC6 the inbound-http body cap', () => {
     const put = vi.spyOn(set.blobs, 'put');
     const send = vi.spyOn(set.queue, 'send');
     const current = vi.spyOn(set.configSnapshots, 'current');
-    const handler = createInboundLambda(AWS_ENV, { adapters: set, logger: captureLogger() });
+    const handler = createInboundLambda(AWS_ENV, {
+      adapters: set,
+      logger: captureLogger(),
+      originSecret: async () => ORIGIN,
+    });
     // The declared length is checked before the body is read; the body itself is small.
     const event = post(Buffer.from('UNA'), { 'content-length': String(AWS_INBOUND_BODY_CAP + 1) });
     const result = await handler(event);
@@ -145,7 +152,11 @@ describe('WP-602b Q-693 NFR-06 AC6 the inbound-http body cap', () => {
   it('Q-693 AC6 a body over the cap without a Content-Length is 413 and not received', async () => {
     const set = await adapters();
     const put = vi.spyOn(set.blobs, 'put');
-    const handler = createInboundLambda(AWS_ENV, { adapters: set, logger: captureLogger() });
+    const handler = createInboundLambda(AWS_ENV, {
+      adapters: set,
+      logger: captureLogger(),
+      originSecret: async () => ORIGIN,
+    });
     const event = post(Buffer.alloc(AWS_INBOUND_BODY_CAP + 1, 0x41));
     delete event.headers?.['content-length'];
     const result = await handler(event);
@@ -157,7 +168,11 @@ describe('WP-602b Q-693 NFR-06 AC6 the inbound-http body cap', () => {
   it('Q-693 NFR-06 AC6 a body exactly at the cap is received with 202', async () => {
     const set = await adapters();
     const send = vi.spyOn(set.queue, 'send');
-    const handler = createInboundLambda(AWS_ENV, { adapters: set, logger: captureLogger() });
+    const handler = createInboundLambda(AWS_ENV, {
+      adapters: set,
+      logger: captureLogger(),
+      originSecret: async () => ORIGIN,
+    });
     const result = await handler(post(Buffer.alloc(AWS_INBOUND_BODY_CAP, 0x41)));
     expect(result.statusCode).toBe(202);
     const { artifactId } = JSON.parse(result.body) as { artifactId: string };
@@ -171,7 +186,11 @@ describe('WP-602b Q-693 NFR-06 AC6 the inbound-http body cap', () => {
   it('Q-693 AC6 a channel maxBodyBytes below the cap stays the limit (the smaller one applies)', async () => {
     const set = await adapters({ maxBodyBytes: 1024 });
     const put = vi.spyOn(set.blobs, 'put');
-    const handler = createInboundLambda(AWS_ENV, { adapters: set, logger: captureLogger() });
+    const handler = createInboundLambda(AWS_ENV, {
+      adapters: set,
+      logger: captureLogger(),
+      originSecret: async () => ORIGIN,
+    });
     const result = await handler(post(Buffer.alloc(1025, 0x41)));
     expect(result.statusCode).toBe(413);
     expect(JSON.parse(result.body)).toMatchObject({ error: { code: 'FILE_TOO_LARGE' } });
@@ -217,7 +236,11 @@ describe('WP-602b REQ-ARC-005 REQ-CH-008 AC7 the inbound-http entry and the loca
 
     // The Lambda entry, over its own adapters.
     const lambda = await adapters();
-    const handler = createInboundLambda(AWS_ENV, { adapters: lambda, logger: captureLogger() });
+    const handler = createInboundLambda(AWS_ENV, {
+      adapters: lambda,
+      logger: captureLogger(),
+      originSecret: async () => ORIGIN,
+    });
     const viaLambda = await handler(post(body, { 'idempotency-key': key }));
 
     expect(viaLocal.status).toBe(202);
@@ -230,7 +253,11 @@ describe('WP-602b REQ-ARC-005 REQ-CH-008 AC7 the inbound-http entry and the loca
 
   it('REQ-API-010 the entry answers a path other than POST /inbound/{tenant}/{channel} with 404', async () => {
     const set = await adapters();
-    const handler = createInboundLambda(AWS_ENV, { adapters: set, logger: captureLogger() });
+    const handler = createInboundLambda(AWS_ENV, {
+      adapters: set,
+      logger: captureLogger(),
+      originSecret: async () => ORIGIN,
+    });
     const result = await handler({ ...post(Buffer.from('x')), rawPath: '/graphql' });
     expect(result.statusCode).toBe(404);
   });

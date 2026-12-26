@@ -9,11 +9,13 @@
     "codegen": "graphql-codegen --config codegen.ts && node scripts/emit-form-schemas.ts && node scripts/emit-mapping-sdk.ts",
     "dev": "next dev --port ${SPUR_WEB_PORT:-3000}",
     "build": "next build",
+    "build:aws": "node scripts/build-aws.ts",
     "start": "next start",
     "typecheck": "next typegen && tsc -p tsconfig.json",
     "test": "vitest run",
     "test:e2e": "node e2e/run.ts",
-    "e2e:journey": "E2E_STACK_PROJECT_PREFIX=spur-e2ej node e2e/stack-run.ts --grep @csv-json-journey"
+    "e2e:journey": "E2E_STACK_PROJECT_PREFIX=spur-e2ej node e2e/stack-run.ts --grep @csv-json-journey",
+    "test:int": "node scripts/build-aws.ts"
   },
   "dependencies": {
     "@monaco-editor/react": "catalog:",
@@ -40,6 +42,7 @@
     "@graphql-codegen/cli": "catalog:",
     "@graphql-codegen/client-preset": "catalog:",
     "@graphql-typed-document-node/core": "catalog:",
+    "@opennextjs/aws": "catalog:",
     "@playwright/test": "catalog:",
     "@spur/api": "workspace:*",
     "@spur/channels": "workspace:*",

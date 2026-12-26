@@ -18,7 +18,13 @@ import {
   wildcardActions,
   wildcardResourceViolations,
 } from './iam.ts';
-import { DUMMY_ACCOUNTS, ENVIRONMENT_NAMES, stubFunctionCode, synthEnvironment } from './synth.ts';
+import {
+  DUMMY_ACCOUNTS,
+  ENVIRONMENT_NAMES,
+  stubFunctionCode,
+  stubWebCode,
+  synthEnvironment,
+} from './synth.ts';
 
 type Resource = { Type: string; Properties: Record<string, unknown>; DependsOn?: string[] };
 
@@ -306,7 +312,10 @@ describe('SES receipt rules from config (WP-602c AC8)', () => {
       account: DUMMY_ACCOUNTS.test,
       inbound: { transfer: { ...base.inbound.transfer, ...transfer }, ses },
     });
-    const stacks = buildSpurApp(app, config, { functionCode: stubFunctionCode });
+    const stacks = buildSpurApp(app, config, {
+      functionCode: stubFunctionCode,
+      webCode: stubWebCode,
+    });
     app.synth();
     return Template.fromStack(stacks.inbound);
   }

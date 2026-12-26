@@ -59,6 +59,12 @@ Dependencies allowed in P5 work packages, each subject to the section 17 license
 
 `graphql-depth-limit` is not allowed: the GraphQL depth and cost rule is in-house, since Q-075 defines its own cost model (Q-069). The packages that sections 5 and 14 and ADR-009 name by product, with their official companion packages, are allowed in the P5 packages that use them (Q-069).
 
+Dependencies allowed in P6 work packages, each subject to the section 17 license gate:
+
+| Package | Allowed in | Source |
+| --- | --- | --- |
+| `@opennextjs/aws` (MIT), build time only | `apps/web` dev dependency, the OpenNext AWS build of the console (`build:aws`); the CDK construct that deploys its output is in-repo (WP-603) | Q-695 |
+
 ## Alternatives
 - Section 20 lists no decision or alternatives for these libraries. Section 5's reasons for each choice are: Yoga is built on the Fetch API and runs on Lambda and Node unchanged; Pothos gives type-safe resolvers; Zod gives one schema for API input, config JSON and channel settings; the channel clients are mature MIT or Apache-licensed clients; Powertools and ADOT give structured logs, EMF metrics and traces. The spec names no alternatives to compare.
 - The Rust codec alternative for EDI codecs is D-01, recorded in ADR-001.

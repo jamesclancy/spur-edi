@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "lint": "biome check .",
     "test": "vitest run",
-    "synth": "turbo run build --filter=@spur/infra-cdk^... --output-logs=errors-only && turbo run codegen --filter=@spur/web --output-logs=errors-only && cdk synth --quiet"
+    "synth": "turbo run build --filter=@spur/infra-cdk^... --output-logs=errors-only && pnpm --filter @spur/web build:aws && cdk synth --quiet"
   },
   "dependencies": {
     "@spur/adapters-aws": "workspace:*",

@@ -1,5 +1,6 @@
 import { SpurError } from '@spur/domain';
 import { z } from 'zod';
+import { primedWebSecrets } from './secrets';
 
 const DEV_SESSION_SECRET = 'dev-only-session-secret-change-me-0123456789';
 
@@ -90,8 +91,17 @@ export function parseWebEnv(source: Record<string, string | undefined>): WebEnv 
   return envSchema.parse(source);
 }
 
-/** Server configuration from process.env, validated at first use rather than at build time. */
+/**
+ * Server configuration from process.env, validated at first use rather than at build time. Under
+ * `aws` the two secrets come from `primeWebSecrets` (the proxy awaits it), never the environment
+ * (Q-692); before they are loaded this throws rather than fall back to a default.
+ */
 export function webEnv(): WebEnv {
-  cached ??= parseWebEnv(process.env);
+  if (cached !== undefined) return cached;
+  const secrets = primedWebSecrets();
+  if (process.env.SPUR_RUNTIME === 'aws' && secrets === undefined) {
+    throw new SpurError('INTERNAL', 'The web secrets are not loaded yet');
+  }
+  cached = parseWebEnv({ ...process.env, ...secrets });
   return cached;
 }

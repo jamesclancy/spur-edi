@@ -41,6 +41,7 @@ export const prod: EnvironmentConfigInput = {
     jobIngest: { memoryMiB: 1024, timeoutSeconds: 300 },
     api: { memoryMiB: 1024, timeoutSeconds: 29, provisionedConcurrency: 0 },
     inboundHttp: { memoryMiB: 1024, timeoutSeconds: 29 },
+    webServer: { memoryMiB: 1024, timeoutSeconds: 30 },
   },
   inbound: {
     transfer: {
@@ -55,9 +56,29 @@ export const prod: EnvironmentConfigInput = {
   },
   logRetentionDays: 365,
   indexerStream: { batchSize: 100, maxBatchingWindowSeconds: 1, retryAttempts: 10 },
-  // Placeholders until WP-603 and WP-603b set the domain and Cognito (Q-730).
+  // Q-730: the sender is in the environment's zone (a placeholder until the first deploy, Q-776);
+  // the OIDC issuer and audience stay placeholders until WP-603b sets them from Cognito.
   mailSender: 'noreply@spur.invalid',
   oidc: { issuer: 'https://auth.spur.invalid', audience: 'spur-prod' },
+  // Q-776: placeholders under the reserved .invalid domain until the spec owner names the
+  // real zone. consoleOrigins must include the console's origin.
+  domains: {
+    hostedZoneId: 'Z0000000000PLACEHOLDER',
+    zoneName: 'spur.invalid',
+    console: 'console.spur.invalid',
+    api: 'api.spur.invalid',
+  },
+  // Q-694 point 3: the documented defaults, spelt out.
+  edge: {
+    waf: {
+      inboundPerPathLimit: 600,
+      perIpLimit: 3000,
+      consolePerIpLimit: 3000,
+      evaluationWindowSeconds: 300,
+    },
+    throttle: { rateLimit: 500, burstLimit: 1000 },
+  },
+  mtls: { domain: 'mtls.spur.invalid', truststoreKey: 'truststore.pem' },
   deletionProtection: true,
   removalPolicy: 'retain',
 };

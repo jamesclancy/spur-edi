@@ -106,3 +106,33 @@ In `test` the removal policy is `destroy`: `cdk destroy --all -c env=test ...` d
 (after a 30-day wait) and the Elastic IPs, and fails on a bucket that still holds objects, so
 empty the bucket first. `staging` and `prod` retain the key, the bucket, the Elastic IPs, the
 cluster, the secrets, the table and the domain, and their stacks are termination-protected.
+
+## Edge secrets: who can see them and how to rotate them
+
+Three generated secrets guard the CloudFront edge (WP-603, Q-694, Q-775):
+
+| Secret | Sent by | Checked by |
+| --- | --- | --- |
+| `spur/<env>/edge/origin` | the API distribution, as `x-spur-origin-secret` | the `api` and `inbound-http` functions (constant-time) |
+| `spur/<env>/web/origin` | the console distribution, as `x-spur-origin-secret` | the console's `proxy.ts` (constant-time, fails closed) |
+| `spur/<env>/web/console-marker` | the console server, as `x-spur-console`, on its API calls | the API web ACL: its `PerIp` rule leaves requests with the exact marker out |
+
+The templates hold only `{{resolve:secretsmanager:...}}` references, and the functions read the
+values through the Parameters and Secrets extension. But CloudFormation resolves the references
+at deploy, so **the values are visible in plain text** to anyone who can read the distribution
+config (`cloudfront:GetDistributionConfig`) or the API web ACL (`wafv2:GetWebACL`), and in the
+CloudFront and WAF consoles. They are a second line, not credentials: the API still authenticates
+every request, and the console marker only moves console traffic from the API's per-IP budget to
+the console web ACL's per-IP rule (keyed on the browser's address). Keep those read permissions to
+operators, and rotate after anyone who held them leaves or a value may have leaked.
+
+The functions cache a value for the container's life, so rotate in this order, which never
+refuses a good request for longer than a container refresh:
+
+1. Write a new value: `aws secretsmanager put-secret-value --secret-id spur/<env>/edge/origin
+   --secret-string "$(openssl rand -hex 32)"` (likewise for the web secrets).
+2. `cdk deploy` the stack that sends it (`spur-<env>-edge` for both API values, `spur-<env>-web`
+   for the console origin), so CloudFront and WAF pick up the new value.
+3. Publish a new version of each checking function, or update its configuration, to drop the cached
+   value: `api` and `inbound-http` for the edge origin, `spur-<env>-web-server` for the web origin
+   and the marker. Until then, requests are refused with 403 (origin) or counted per IP (marker).

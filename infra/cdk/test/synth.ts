@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { Code } from 'aws-cdk-lib/aws-lambda';
+import { Source } from 'aws-cdk-lib/aws-s3-deployment';
 import type { CloudAssembly } from 'aws-cdk-lib/cx-api';
 import { buildSpurApp, SPUR_APP_CONTEXT, type SpurStacks } from '../src/app.ts';
 import {
@@ -11,6 +12,7 @@ import {
   type EnvironmentName,
   loadEnvironmentConfig,
 } from '../src/config/index.ts';
+import type { NextSiteCode } from '../src/constructs/next-site.ts';
 import type { FunctionCodeFactory } from '../src/functions/bundle.ts';
 
 export { ENVIRONMENT_NAMES };
@@ -24,18 +26,57 @@ export const DUMMY_ACCOUNTS: Record<EnvironmentName, string> = {
 
 let stubDir: string | undefined;
 
+/** Temp directories this module made: stub assets and cloud assemblies. */
+const madeDirs: string[] = [];
+const tempDir = (prefix: string): string => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  madeDirs.push(dir);
+  return dir;
+};
+
+/** Removes the stubs and assemblies of this test file (test/setup.ts runs it after each file). */
+export function removeSynthDirs(): void {
+  for (const dir of madeDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  stubDir = undefined;
+  webStubDir = undefined;
+  cache.clear();
+}
+
 /**
  * A stub asset in the bundle's layout (`dist/index.js`), so synth tests skip esbuild. Never
  * deployed: `bin/spur.ts` always bundles. One test bundles a real entry (bundle.test.ts).
  */
 export const stubFunctionCode: FunctionCodeFactory = () => {
   if (stubDir === undefined) {
-    stubDir = mkdtempSync(join(tmpdir(), 'b602-stub-'));
+    stubDir = tempDir('b602-stub-');
     mkdirSync(join(stubDir, 'dist'));
     writeFileSync(join(stubDir, 'package.json'), '{"type":"module"}\n');
     writeFileSync(join(stubDir, 'dist', 'index.js'), 'export const handler = async () => {};\n');
   }
   return Code.fromAsset(stubDir);
+};
+
+let webStubDir: string | undefined;
+
+/**
+ * A stub of the OpenNext output (`server-functions/default`, `assets`), so synth tests need no
+ * console build. `bin/spur.ts` uses the real one (`openNextCode`).
+ */
+export const stubWebCode = (): NextSiteCode => {
+  if (webStubDir === undefined) {
+    webStubDir = tempDir('b603-web-stub-');
+    mkdirSync(join(webStubDir, 'server'));
+    mkdirSync(join(webStubDir, 'assets', '_next', 'static'), { recursive: true });
+    writeFileSync(
+      join(webStubDir, 'server', 'index.mjs'),
+      'export const handler = async () => {};\n',
+    );
+    writeFileSync(join(webStubDir, 'assets', 'BUILD_ID'), 'stub\n');
+  }
+  return {
+    server: Code.fromAsset(join(webStubDir, 'server')),
+    assets: Source.asset(join(webStubDir, 'assets')),
+  };
 };
 
 export interface SynthResult {
@@ -52,6 +93,8 @@ export interface SynthResult {
     readonly workers: Template;
     readonly api: Template;
     readonly inbound: Template;
+    readonly edge: Template;
+    readonly web: Template;
   };
 }
 
@@ -65,11 +108,14 @@ export function synthEnvironment(name: EnvironmentName): SynthResult {
   const cached = cache.get(name);
   if (cached !== undefined) return cached;
   const app = new App({
-    outdir: mkdtempSync(join(tmpdir(), `b601-synth-${name}-`)),
+    outdir: tempDir(`b601-synth-${name}-`),
     context: { ...SPUR_APP_CONTEXT },
   });
   const config = loadEnvironmentConfig(name, { account: DUMMY_ACCOUNTS[name] });
-  const stacks = buildSpurApp(app, config, { functionCode: stubFunctionCode });
+  const stacks = buildSpurApp(app, config, {
+    functionCode: stubFunctionCode,
+    webCode: stubWebCode,
+  });
   const assembly = app.synth();
   const result: SynthResult = {
     app,
@@ -85,6 +131,8 @@ export function synthEnvironment(name: EnvironmentName): SynthResult {
       workers: Template.fromStack(stacks.workers),
       api: Template.fromStack(stacks.api),
       inbound: Template.fromStack(stacks.inbound),
+      edge: Template.fromStack(stacks.edge),
+      web: Template.fromStack(stacks.web),
     },
   };
   cache.set(name, result);

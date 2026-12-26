@@ -4,6 +4,7 @@ import { systemClock } from './server/clock';
 import { webEnv } from './server/env';
 import { checkGraphQLRequest } from './server/graphql-request-check';
 import { refreshTokens } from './server/oidc';
+import { CONSOLE_ORIGIN_HEADER, hasConsoleOrigin, primeWebSecrets } from './server/secrets';
 import { contentSecurityPolicy, newNonce, securityHeaders } from './server/security-headers';
 import { ensureFresh, isSignedIn, type SessionData, sessionOptions } from './server/session';
 
@@ -17,6 +18,12 @@ const GRAPHQL = '/api/graphql';
  * layout reads `x-nonce` for the theme script.
  */
 export async function proxy(request: NextRequest): Promise<NextResponse> {
+  // Q-692: under `aws` the console's secrets are read once per container first.
+  await primeWebSecrets();
+  // Q-775: under `aws` only CloudFront (and so the console's web ACL) may reach the server; a
+  // request sent straight to the function URL is refused. The header goes no further.
+  if (!hasConsoleOrigin(request.headers)) return new NextResponse(null, { status: 403 });
+  request.headers.delete(CONSOLE_ORIGIN_HEADER);
   const env = webEnv();
   const nonce = newNonce();
   const csp = contentSecurityPolicy(nonce, env.storageOrigins);
