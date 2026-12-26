@@ -11,6 +11,7 @@ declare module 'vitest' {
     s3Endpoint: string;
     s3Credentials: { accessKeyId: string; secretAccessKey: string };
     sqsEndpoint: string;
+    motoEndpoint: string;
   }
 }
 
@@ -110,16 +111,30 @@ function startElasticMq(): Promise<StartedTestContainer> {
     .start();
 }
 
+/**
+ * Q-697: the AWS API emulator for Secrets Manager, EventBridge Scheduler and SES, test-only (not
+ * in docker/compose.yaml). Apache-2.0; the tag is pinned so results do not drift.
+ */
+export const MOTO_IMAGE = 'docker.io/motoserver/moto:5.1.18';
+
+function startMoto(): Promise<StartedTestContainer> {
+  return new GenericContainer(MOTO_IMAGE)
+    .withExposedPorts(5000)
+    .withWaitStrategy(Wait.forHttp('/moto-api/data.json', 5000).forStatusCode(200))
+    .start();
+}
+
 const containers: StartedTestContainer[] = [];
 
-// One DynamoDB Local (in memory), OpenSearch, local S3 server and ElasticMQ per run, started in
-// parallel, each on a random host port and configured as the local stack configures it.
+// One DynamoDB Local (in memory), OpenSearch, local S3 server, ElasticMQ and moto per run, started
+// in parallel, each on a random host port and configured as the local stack configures it.
 export async function setup(project: TestProject): Promise<void> {
   const results = await Promise.allSettled([
     startDynamo(),
     startOpenSearch(),
     startS3(),
     startElasticMq(),
+    startMoto(),
   ]);
   for (const r of results) if (r.status === 'fulfilled') containers.push(r.value);
   const failed = results.find((r) => r.status === 'rejected');
@@ -127,7 +142,8 @@ export async function setup(project: TestProject): Promise<void> {
     await teardown();
     throw failed.reason;
   }
-  const [dynamo, opensearch, s3, elasticMq] = containers as [
+  const [dynamo, opensearch, s3, elasticMq, moto] = containers as [
+    StartedTestContainer,
     StartedTestContainer,
     StartedTestContainer,
     StartedTestContainer,
@@ -141,6 +157,7 @@ export async function setup(project: TestProject): Promise<void> {
   project.provide('s3Endpoint', `http://${s3.getHost()}:${s3.getMappedPort(7070)}`);
   project.provide('s3Credentials', S3_CREDENTIALS);
   project.provide('sqsEndpoint', `http://${elasticMq.getHost()}:${elasticMq.getMappedPort(9324)}`);
+  project.provide('motoEndpoint', `http://${moto.getHost()}:${moto.getMappedPort(5000)}`);
 }
 
 export async function teardown(): Promise<void> {

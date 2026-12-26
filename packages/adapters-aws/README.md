@@ -87,3 +87,41 @@ A request that AWS accepted before the abort cannot be taken back. If Transfer F
 `StartFileTransfer` but its answer had not arrived, the retry sends the AS2 file a second time. In
 the same short window an S3 object can still appear under its key; the retry then finds it or
 writes it again. Delivery is at least once (REQ-ENG-006).
+
+## AWS adapters (WP-604)
+
+WP-604b builds them into the `aws` adapter set; each takes its SDK client and the names it needs.
+
+| Port | Adapter | Notes |
+| --- | --- | --- |
+| `secrets` | `SecretsManagerSecretStore` | A ref `channel/<rest>` is the secret `<prefix><rest>`; other refs are `CONFIG_INVALID` (Q-715). New secrets use the configured KMS key. Errors and logs name the ref, never a value. |
+| `schedules` | `EventBridgeScheduleStore` | Each schedule sends its job JSON to the `ingest` queue ARN with the configured role, in its IANA time zone. `toSchedulerCron` converts the engine's five-field cron as node-cron reads it (names, wrapping reversed ranges); a cron node-cron rejects, one that restricts both day fields, or one with seconds, `L`, `W` or `#`, is `CONFIG_INVALID`. Ids that are not valid schedule names become `h.<sha-256>`. |
+| `mailer` | `SesMailer` | One raw MIME message per send (nodemailer's MIME builder), attachments included, from the configured verified sender unless the message has its own. |
+| `search` | `OpenSearchIndex` over `openSearchTransport(node, { sigv4: { region } })` | SigV4-signed for service `es` with the default credential chain; unsigned without `sigv4`. |
+| `blobs` | `S3BlobStore` with `retentionTags: true` | Tags each put with `spur-retention=payload`, `archive` or `staging` by key (none for `config/`, `bundles/`, `tests/`), and signs the tag header into presigned PUTs (`retentionTagHeaders(key)`, Q-703, Q-716). |
+
+Errors follow Q-019: caller input errors are `CONFIG_INVALID`; throttling, 5xx and network errors
+are retryable `INTERNAL`; refused access is `INTERNAL` with a message that names no value.
+
+`pnpm --filter @spur/adapters-aws test:int` runs the `SecretStore`, `ScheduleStore` and `Mailer`
+contract suites against a pinned `motoserver/moto` container (Q-697).
+
+## Contract suites against AWS (`test:aws`)
+
+`pnpm --filter @spur/adapters-aws test:aws` runs every AWS adapter's contract suite against real
+AWS, with credentials from the default provider chain (Q-690). It is a G6 checklist step for a
+human with test-account credentials; no CI workflow runs it. Without `SPUR_AWS_TEST_ACCOUNT` it
+prints that it skipped and exits 0.
+
+The run creates its own buckets, queues, tracking table and schedule groups, named
+`<prefix>-<run id>-…`, and deletes them afterwards. A suite whose variables are missing is skipped.
+
+| Variable | Needed for | Meaning |
+| --- | --- | --- |
+| `SPUR_AWS_TEST_ACCOUNT` | every suite | Test account id; without it nothing runs |
+| `SPUR_AWS_TEST_REGION` | every suite | Region |
+| `SPUR_AWS_TEST_NAME_PREFIX` | optional | Prefix of the resources the run creates; default `spur-awstest` |
+| `SPUR_AWS_TEST_OPENSEARCH_URL` | `SearchIndex` | Domain endpoint; requests are SigV4-signed |
+| `SPUR_AWS_TEST_SECRET_PREFIX`, `SPUR_AWS_TEST_KMS_KEY_ID` | `SecretStore` | Channel secret prefix (ends in `/`) and KMS key; the run's secrets are force-deleted after it |
+| `SPUR_AWS_TEST_SCHEDULER_ROLE_ARN`, `SPUR_AWS_TEST_INGEST_QUEUE_ARN` | `ScheduleStore` | Role Scheduler assumes, and the queue schedules target |
+| `SPUR_AWS_TEST_SES_SENDER` | `Mailer` | Verified sender; the suite sends to `ops@example.com`, so SES must be out of the sandbox |
