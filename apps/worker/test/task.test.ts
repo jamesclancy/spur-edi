@@ -2,7 +2,7 @@
 import { SpurError } from '@spur/domain';
 import type { StageDefinition } from '@spur/engine';
 import { describe, expect, it } from 'vitest';
-import { runLargeTask } from '../src/task/run.ts';
+import { runLargeTask, TASK_EXIT } from '../src/task/run.ts';
 import { createWorker } from '../src/worker.ts';
 import {
   artifactIds,
@@ -47,7 +47,7 @@ describe('the large task entry (CR-044)', () => {
     ]);
   });
 
-  it('CR-044 AC6 exits non-zero after a failure the queue should retry', async () => {
+  it('CR-044 AC6 exits 1 after a failure the queue should retry', async () => {
     const unreachable: StageDefinition = {
       ...ok,
       run: async () => {
@@ -56,11 +56,11 @@ describe('the large task entry (CR-044)', () => {
     };
     const { worker, log, lines } = await setup([unreachable]);
     const code = await runLargeTask({ SPUR_JOB: JSON.stringify(job()) }, { worker, log });
-    expect(code).not.toBe(0);
+    expect(code).toBe(1);
     expect(lines.find((l) => l.message === 'task.failed')).toMatchObject({ level: 'error' });
   });
 
-  it('CR-044 AC6 exits non-zero when the handler rejects', async () => {
+  it('CR-044 AC6 exits 1 when the handler rejects', async () => {
     const { log } = recordingLog();
     const worker = {
       large: async () => {
@@ -73,19 +73,24 @@ describe('the large task entry (CR-044)', () => {
       warn: log.warn,
       error: (m: string, d?: object) => void lines.push(JSON.stringify({ m, d })),
     };
-    expect(
-      await runLargeTask({ SPUR_JOB: JSON.stringify(job()) }, { worker, log: capture }),
-    ).not.toBe(0);
+    expect(await runLargeTask({ SPUR_JOB: JSON.stringify(job()) }, { worker, log: capture })).toBe(
+      1,
+    );
     expect(lines.join('\n')).not.toContain(SECRET);
   });
 
   it('CR-044 without a worker the task builds the container for SPUR_RUNTIME', async () => {
     const { log, lines } = recordingLog();
     const env = { SPUR_RUNTIME: 'memory', SPUR_JOB: JSON.stringify(job()) };
-    // The new memory set holds no artifact, so the job finds no lease.
+    // The new memory set holds no artifact, so the job finds no lease: held elsewhere, exit 0.
     expect(await runLargeTask(env, { log })).toBe(0);
     expect(lines.filter((l) => l.message === 'job.duplicate')).toMatchObject([{ queue: 'large' }]);
     expect(await runLargeTask({ ...env, SPUR_RUNTIME: 'cloud' }, { log })).toBe(2);
+    expect(await runLargeTask({ ...env, SPUR_RUNTIME: undefined }, { log })).toBe(2);
+  });
+
+  it('CR-044 the exit codes are 0 done, 1 retry, 2 invalid', () => {
+    expect(TASK_EXIT).toEqual({ ok: 0, failed: 1, invalid: 2 });
   });
 
   it('CR-044 the receive count comes from SPUR_JOB_RECEIVE_COUNT, default 1', async () => {
@@ -101,9 +106,7 @@ describe('the large task entry (CR-044)', () => {
     await runLargeTask({ SPUR_JOB }, { worker, log });
     await runLargeTask({ SPUR_JOB, SPUR_JOB_RECEIVE_COUNT: '4' }, { worker, log });
     expect(counts).toEqual([1, 4]);
-    expect(await runLargeTask({ SPUR_JOB, SPUR_JOB_RECEIVE_COUNT: 'x' }, { worker, log })).not.toBe(
-      0,
-    );
+    expect(await runLargeTask({ SPUR_JOB, SPUR_JOB_RECEIVE_COUNT: 'x' }, { worker, log })).toBe(2);
   });
 
   it.each([
@@ -112,7 +115,7 @@ describe('the large task entry (CR-044)', () => {
     ['not a job', JSON.stringify({ ...job(), tenantId: SECRET })],
     ['an unknown key', JSON.stringify({ ...job(), payload: SECRET })],
   ])(
-    'CR-044 AC7 an invalid SPUR_JOB (%s) exits non-zero with CONFIG_INVALID and no payload in the log',
+    'CR-044 AC7 an invalid SPUR_JOB (%s) exits 2 with CONFIG_INVALID and no payload in the log',
     async (_name, SPUR_JOB) => {
       const { worker, log, lines } = await setup();
       let ran = false;
@@ -123,7 +126,7 @@ describe('the large task entry (CR-044)', () => {
         },
       };
       const code = await runLargeTask({ SPUR_JOB }, { worker: watched, log });
-      expect(code).not.toBe(0);
+      expect(code).toBe(2);
       expect(ran).toBe(false);
       const task = lines.filter((l) => l.message.startsWith('task.'));
       expect(task).toMatchObject([
