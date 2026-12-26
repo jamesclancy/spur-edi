@@ -261,6 +261,14 @@ class TranslateStep implements DocumentStep {
         { limit },
       );
     }
+    // CR-042 open point 7: `sys.` namespaces belong to Spur (`sys.schedules`, `sys.alerts`).
+    const reserved = result.sideEffects.state.find((w) => w.namespace.startsWith('sys.'));
+    if (reserved !== undefined) {
+      const { namespace } = reserved;
+      const details = { ...mappingDetails(bundle, step), namespace };
+      const message = `The mapping wrote state in the reserved namespace ${namespace}`;
+      return fail(document, () => ({ code: 'MAPPING_ERROR', message, details }), bundle);
+    }
     effects.add(result.sideEffects);
     // REQ-SCR-003, REQ-ENG-005: the sandbox stops one run at 100 items; the documents of a chain
     // share the 100, so they are checked here, and the commit cannot fail the whole file.
