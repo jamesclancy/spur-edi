@@ -385,11 +385,16 @@ export class WorkersStack extends SpurStack {
     return encryptedQueue(this, id, this.key.keyArn, props);
   }
 
-  private grantTable(role: IRole, indexes: 'all' | readonly IndexName[]): void {
-    grantTable(role, this.tableArn, indexes);
+  // The grants below are also used by the api stack (WP-602b) for its own roles.
+  grantTable(
+    role: IRole,
+    indexes: 'all' | readonly IndexName[],
+    options: { readonly scan?: boolean } = {},
+  ): void {
+    grantTable(role, this.tableArn, indexes, options);
   }
 
-  private grantObjects(role: IRole): void {
+  grantObjects(role: IRole): void {
     role.addToPrincipalPolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
@@ -399,11 +404,11 @@ export class WorkersStack extends SpurStack {
     );
   }
 
-  private grantSend(role: IRole, queue: Queue): void {
+  grantSend(role: IRole, queue: Queue): void {
     grantSend(role, queue);
   }
 
-  private grantSecretsRead(role: IRole): void {
+  grantSecretsRead(role: IRole): void {
     const { channelPrefix } = secretNames(this.config.envName);
     role.addToPrincipalPolicy(
       new PolicyStatement({
@@ -416,7 +421,7 @@ export class WorkersStack extends SpurStack {
     );
   }
 
-  private grantKey(role: IRole, use: KeyUse): void {
+  grantKey(role: IRole, use: KeyUse): void {
     grantKey(role, { keyArn: this.key.keyArn, region: this.region }, use);
   }
 

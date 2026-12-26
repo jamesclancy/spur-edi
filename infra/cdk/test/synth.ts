@@ -50,6 +50,7 @@ export interface SynthResult {
     readonly tracking: Template;
     readonly search: Template;
     readonly workers: Template;
+    readonly api: Template;
     readonly inbound: Template;
   };
 }
@@ -82,6 +83,7 @@ export function synthEnvironment(name: EnvironmentName): SynthResult {
       tracking: Template.fromStack(stacks.tracking),
       search: Template.fromStack(stacks.search),
       workers: Template.fromStack(stacks.workers),
+      api: Template.fromStack(stacks.api),
       inbound: Template.fromStack(stacks.inbound),
     },
   };

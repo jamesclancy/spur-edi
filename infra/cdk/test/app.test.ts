@@ -37,7 +37,7 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
     const { assembly } = synthEnvironment(name);
     expect(assembly.manifest.missing ?? []).toEqual([]);
     expect(assembly.stacks.map((s) => s.stackName).sort()).toEqual(
-      ['keys', 'network', 'storage', 'data', 'tracking', 'search', 'workers', 'inbound']
+      ['keys', 'network', 'storage', 'data', 'tracking', 'search', 'workers', 'api', 'inbound']
         .map((stack) => `spur-${name}-${stack}`)
         .sort(),
     );
@@ -58,6 +58,7 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
       'tracking',
       'search',
       'workers',
+      'api',
       'inbound',
     ] as const;
     for (const component of components) {
@@ -128,11 +129,12 @@ describe('ADR-008 Q-690 AC1 the app entry point', () => {
         missing?: unknown[];
       };
       expect(manifest.missing ?? []).toEqual([]);
-      for (const stack of ['network', 'data', 'tracking', 'search', 'workers', 'inbound']) {
+      for (const stack of ['network', 'data', 'tracking', 'search', 'workers', 'api', 'inbound']) {
         expect(existsSync(join(outdir, `spur-${name}-${stack}.template.json`))).toBe(true);
       }
     },
-    60_000,
+    // Nine esbuild bundles per synth, the API's among them; shared CI runners are slow.
+    180_000,
   );
 
   it('REQ-CON-003 AC9 bin/spur.ts refuses a missing or unknown environment', () => {

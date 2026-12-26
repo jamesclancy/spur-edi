@@ -728,6 +728,9 @@ importers:
       '@biomejs/biome':
         specifier: 'catalog:'
         version: 2.6.11
+      '@spur/api':
+        specifier: workspace:*
+        version: link:../../apps/api
       '@spur/indexer':
         specifier: workspace:*
         version: link:../../apps/indexer

@@ -39,6 +39,8 @@ export const prod: EnvironmentConfigInput = {
     indexer: { memoryMiB: 512, timeoutSeconds: 60 },
     channelTest: { memoryMiB: 512, timeoutSeconds: 25 },
     jobIngest: { memoryMiB: 1024, timeoutSeconds: 300 },
+    api: { memoryMiB: 1024, timeoutSeconds: 29, provisionedConcurrency: 0 },
+    inboundHttp: { memoryMiB: 1024, timeoutSeconds: 29 },
   },
   inbound: {
     transfer: {

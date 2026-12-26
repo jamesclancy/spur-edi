@@ -1,5 +1,6 @@
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -25,6 +26,12 @@ export interface FunctionEntry {
   readonly path: string;
   /** True when the entry runs mapping scripts, so the bundle needs the QuickJS sandbox files. */
   readonly scriptSandbox: boolean;
+  /**
+   * Files copied into the asset beside the bundle, `from` relative to the repository root and
+   * `to` relative to the asset (the function's `/var/task`), such as the API's persisted-document
+   * manifest (REQ-API-006). A missing file fails the bundle.
+   */
+  readonly files?: readonly { readonly from: string; readonly to: string }[];
 }
 
 /** Makes a function's code from its entry: the esbuild bundle, or a stub in tests. */
@@ -100,6 +107,8 @@ function sandboxFiles(entryFile: string): { worker: string; packages: [string, s
  */
 export function bundleEntry(entry: FunctionEntry, outRoot?: string): string {
   const entryFile = join(REPO_ROOT, entry.path);
+  // Before the directory is made, so a missing file leaves nothing in the temp dir.
+  checkEntryFiles(entry);
   const assetDir = outRoot ?? mkdtempSync(join(tmpdir(), 'spur-lambda-'));
   const sandbox = entry.scriptSandbox ? sandboxFiles(entryFile) : undefined;
   buildSync({
@@ -120,12 +129,32 @@ export function bundleEntry(entry: FunctionEntry, outRoot?: string): string {
     join(assetDir, 'package.json'),
     `${JSON.stringify({ name: 'spur-function', version: '0.0.0', private: true, type: 'module' })}\n`,
   );
+  copyEntryFiles(entry, assetDir);
   for (const [name, source] of sandbox?.packages ?? []) {
     const target = join(assetDir, 'node_modules', name);
     mkdirSync(dirname(target), { recursive: true });
     cpSync(source, target, { recursive: true, dereference: true, filter: isRuntimeFile });
   }
   return assetDir;
+}
+
+/** Copies an entry's `files` into its asset directory; a missing file is an error naming it. */
+export function copyEntryFiles(entry: FunctionEntry, assetDir: string, root = REPO_ROOT): void {
+  checkEntryFiles(entry, root);
+  for (const file of entry.files ?? []) {
+    const from = join(root, file.from);
+    const target = join(assetDir, file.to);
+    mkdirSync(dirname(target), { recursive: true });
+    cpSync(from, target);
+  }
+}
+
+function checkEntryFiles(entry: FunctionEntry, root = REPO_ROOT): void {
+  for (const file of entry.files ?? []) {
+    if (!existsSync(join(root, file.from))) {
+      throw new Error(`${entry.path}: ${file.from} is missing; build it before synth`);
+    }
+  }
 }
 
 /** Type declarations, source maps and READMEs are not needed at run time; licences stay. */

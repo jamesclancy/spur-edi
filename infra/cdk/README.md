@@ -17,6 +17,7 @@ Each environment gets stacks named `spur-<env>-<stack>`. Every resource is tagge
 | `data` | Aurora PostgreSQL Serverless v2 (17.x from config) encrypted with the environment key, a writer and a reader in different AZs, `rds.force_ssl` on, in the application subnets (REQ-SEC-004, NFR-07, NFR-12). Secrets `spur/<env>/db/owner` (master, `spur_owner`) and `spur/<env>/db/app` (`spur_app`), KMS-encrypted (Q-692). RDS Proxy `spur-<env>-db-proxy`: TLS required, authenticates with the application secret only. The cluster's security group admits only RDS Proxy and migrate. Exports the endpoints, secret ARNs and the ARN pattern `spur/<env>/channels/*` reserved for channel secrets (WP-604). |
 | `tracking` | DynamoDB table `spur-<env>-tracking`, built by iterating `TRACKING_TABLE` from `@spur/tracking` (keys, GSIs, TTL, Streams with new and old images, on-demand, point-in-time recovery), encrypted with the environment key. No key name is typed in `infra/` (REQ-TRK-001). Exports the table name, ARN and stream ARN. |
 | `workers` | The job queues `spur-<env>-{ingest,process,flush,deliver}`, SSE-KMS with the environment key, each with a DLQ (`maxReceiveCount` 5, 14 days) and a visibility timeout six times its consumer's timeout. Functions `spur-<env>-<name>` (Node.js 24, arm64, esbuild ESM bundles, one fixed-name role each): `poll-channel` (ingest queue, Q-691) and `job-deliver` in the channel subnets with reserved concurrency; `job-process`, `job-flush`, `housekeeping` and `indexer` outside the VPC; `channel-test`, the API's connection test (Q-725), in the channel subnets. SQS sources use batch size 10 with `ReportBatchItemFailures`. Housekeeping runs every 15 minutes and daily from EventBridge Scheduler. The indexer reads the table stream (`TRIM_HORIZON`, bisect on error, bounded retries, on-failure DLQ) and is granted the domain through `SearchStack.grantReadWrite`. The poll schedule group `spur-<env>-polls` and its role, which may only send to the ingest queue (Q-289). `WorkersStack.grantChannelTestInvoke(role)` lets the API role (WP-602b) invoke `channel-test`. Exports the queue URLs and ARNs, DLQ ARNs, function names, the `channel-test` ARN, the schedule group and the scheduler role ARN. |
+| `api` | API Gateway HTTP API `spur-<env>-api` (payload format 2.0, JSON access logs to `/aws/apigateway/spur-<env>-api` without bodies or headers): `ANY /graphql`, `GET /healthz` and `GET /readyz` to `api`, `POST /inbound/{tenant}/{channel}` to `inbound-http` (REQ-API-010). Both functions run in the application subnets with the API security group (443 out, 5432 to RDS Proxy only, Q-701). `api` gets `SPUR_DATABASE_SECRET_ARN` (the application secret, the only database secret it may read) and `SPUR_DATABASE_HOST` (the RDS Proxy endpoint) instead of a URL (Q-692), `SPUR_ENV=production`, `SPUR_EGRESS_ADDRESSES` from the NAT Elastic IPs, the persisted-document manifest in its bundle, and `SPUR_CHANNEL_TEST_FUNCTION`; its role may manage schedules only in the poll group, pass only the poll scheduler role, read and write channel secrets, call the search domain and invoke `channel-test`. `inbound-http` refuses bodies over 4 MiB (Q-693) and needs no database. With `functions.api.provisionedConcurrency` above 0, API Gateway calls an alias with that provisioned concurrency (NFR-11). Outputs: the endpoint and API id, which WP-603 puts behind CloudFront and WAF (Q-694). |
 | `search` | OpenSearch Service domain `spur-<env>-search`: zone awareness across the AZs, encryption at rest with the environment key, node-to-node encryption, HTTPS only with a TLS 1.2 policy, fine-grained access control off. The public endpoint takes IAM-signed requests only; the resource policy names the roles passed to `SearchStack.grantReadWrite(role)` (a role from another stack needs a fixed `roleName`). The index template and ISM policy are installed by `migrate` (WP-606). |
 
 Every function gets the `aws` adapter environment of `awsAdapterEnvSchema` (WP-604b) with
@@ -35,7 +36,7 @@ Network ACLs do not filter traffic to Amazon DNS or to the instance metadata ser
 channel NACL does not block the metadata service. The control for that is that Lambda has no
 metadata service and no EC2 instance or container task runs in the VPC (Q-701 point 3).
 
-Later work packages add the api, workers, inbound, web, auth and observability stacks
+Later work packages add the inbound, web, auth and observability stacks
 (section 6).
 
 ## Synth
@@ -46,7 +47,8 @@ pnpm --filter @spur/infra-cdk synth -c env=staging
 pnpm --filter @spur/infra-cdk synth -c env=prod
 ```
 
-`synth` first builds the workspace packages the functions import (their `dist`), then bundles
+`synth` first builds the workspace packages the functions import (their `dist`) and runs the web
+codegen, whose persisted-document manifest goes into the `api` bundle (REQ-API-006), then bundles
 each function entry with esbuild, offline. The QuickJS sandbox's worker file and WebAssembly
 binary are copied into each worker bundle. The templates land in `infra/cdk/cdk.out/`. `pnpm --filter @spur/infra-cdk test` synthesizes all
 three environments with dummy account ids and checks them with `aws-cdk-lib/assertions`.
@@ -74,7 +76,7 @@ three environments with dummy account ids and checks them with `aws-cdk-lib/asse
 | `search.dataNodes`, `search.dataNodeInstanceType` | Data nodes, a multiple of the number of AZs (at most three AZs). |
 | `search.masterNodes`, `search.masterNodeInstanceType` | Optional dedicated master nodes (3 or 5); set both or neither. |
 | `search.volumeSizeGiB` | gp3 volume per data node. |
-| `functions.<name>` | `memoryMiB` and `timeoutSeconds` per function; `reservedConcurrency` for `pollChannel` and `deliver`. `channelTest` times out within 25 s (the API waits for it). |
+| `functions.<name>` | `memoryMiB` and `timeoutSeconds` per function; `reservedConcurrency` for `pollChannel` and `deliver`. `channelTest` times out within 25 s (the API waits for it); `api` and `inboundHttp` within 29 s (API Gateway's limit); `api.provisionedConcurrency` defaults to 0 (off). |
 | `logRetentionDays` | Retention of every function's log group (a CloudWatch Logs value). |
 | `indexerStream` | The indexer's stream `batchSize`, `maxBatchingWindowSeconds` and `retryAttempts`. |
 | `channelAllowedNetworks` | Operator CIDRs channels may reach (`SPUR_CHANNEL_ALLOWED_NETWORKS`, REQ-SEC-012); default none. |

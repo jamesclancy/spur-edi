@@ -70,6 +70,7 @@ export function grantTable(
   grantee: IGrantable,
   tableArn: string,
   indexes: 'all' | readonly IndexName[],
+  options: { readonly scan?: boolean } = {},
 ): void {
   const known = new Set(TRACKING_TABLE.indexes.map((i) => i.name));
   const indexArns =
@@ -79,7 +80,11 @@ export function grantTable(
           if (!known.has(name)) throw new Error(`the tracking table has no index ${name}`);
           return `${tableArn}/index/${name}`;
         });
-  allow(grantee, { actions: TABLE_ACTIONS, resources: [tableArn] });
+  // Scan only for the API's counter lists (SPEC-Q-024).
+  allow(grantee, {
+    actions: options.scan === true ? [...TABLE_ACTIONS, 'dynamodb:Scan'] : TABLE_ACTIONS,
+    resources: [tableArn],
+  });
   allow(grantee, { actions: ['dynamodb:Query'], resources: indexArns });
 }
 

@@ -100,6 +100,9 @@ const channelFunctionSize = functionSize.extend({
   reservedConcurrency: z.number().int().min(2),
 });
 
+/** API Gateway HTTP APIs time out an integration after 30 s; the function must answer first. */
+const apiTimeout = z.number().int().min(1).max(29);
+
 const functions = z.strictObject({
   pollChannel: channelFunctionSize,
   process: functionSize,
@@ -111,6 +114,16 @@ const functions = z.strictObject({
   channelTest: functionSize.extend({ timeoutSeconds: z.number().int().min(1).max(25) }),
   /** WP-602c: receives pushed files and AS2 MDN events (Q-691). */
   jobIngest: functionSize,
+  /**
+   * The API (WP-602b) behind API Gateway, which waits at most 30 s. `provisionedConcurrency`
+   * keeps instances warm for NFR-11; 0 (the default) turns it off.
+   */
+  api: functionSize.extend({
+    timeoutSeconds: apiTimeout,
+    provisionedConcurrency: z.number().int().min(0).default(0),
+  }),
+  /** `inbound-http` (WP-602b), also behind API Gateway. */
+  inboundHttp: functionSize.extend({ timeoutSeconds: apiTimeout }),
 });
 
 /**
