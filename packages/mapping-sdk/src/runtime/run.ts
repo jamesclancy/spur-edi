@@ -219,7 +219,7 @@ function mappingRun(mapping: MappingDef, input: RunInput, host: SdkHost): RunRes
         const value = stringOption(opts, key, 'ctx.emit');
         if (value !== undefined) extra[key] = value;
       }
-      // SPEC-Q-770: an emitted document takes the reference set before its emit, unless it names
+      // Q-770: an emitted document takes the reference set before its emit, unless it names
       // its own. One emitted before any `setBusinessRef` gets none here, and the host gives it the
       // run's last reference, as it does the returned documents.
       if (extra.businessRef === undefined && businessRef !== undefined) {
