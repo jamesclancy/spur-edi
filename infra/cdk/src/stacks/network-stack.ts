@@ -35,7 +35,7 @@ export interface SpurSecurityGroups {
   readonly api: SecurityGroup;
   readonly migrate: SecurityGroup;
   readonly channel: SecurityGroup;
-  /** Placeholder for RDS Proxy (WP-601b): admits only the API and migrate groups. */
+  /** RDS Proxy (WP-601b): admits only the API and migrate groups. */
   readonly rdsProxy: SecurityGroup;
 }
 
