@@ -6,6 +6,7 @@ import {
   createDatabaseOutboundAdapter,
   type DatabaseAdapterOptions,
   type DatabaseOutboundSettings,
+  type DatabaseRow,
   pgDialect,
   pgFailure,
   registerDatabaseChannel,
@@ -54,7 +55,7 @@ const channel = (direction: 'in' | 'out', settings: Record<string, unknown>): Co
 const order = (id: number) => ({ id: String(id), order_no: `PO-${id}` });
 
 function setup(
-  rows = [order(1), order(2), order(3)],
+  rows: DatabaseRow[] = [order(1), order(2), order(3)],
   options: Partial<DatabaseAdapterOptions> = {},
 ) {
   const fake = createFakeDialect(rows);
@@ -252,7 +253,7 @@ describe('WP-707 inbound database adapter', () => {
   it('NFR-06 WP-707 AC3 at most maxRows rows, the rest wait for the next poll', async () => {
     const s = setup([1, 2, 3, 4, 5].map(order));
     await s.poll({ ...IN_SETTINGS, maxRows: 2 });
-    expect(s.fake.state.selects[0]?.maxRows).toBe(2);
+    expect(s.fake.state.selects[0]?.maxRows).toBe(3);
     expect(await s.stored(0)).toEqual({ rows: [order(1), order(2)] });
     s.clock.advance(60_000);
     await s.poll({ ...IN_SETTINGS, maxRows: 2 });
@@ -497,5 +498,127 @@ describe('WP-707 destinations, TLS and connection tests', () => {
     const text = JSON.stringify([s.logger.lines, tested]);
     expect(text).not.toContain(PASSWORD);
     expect(text).toContain('channel.poll.done');
+  });
+});
+
+// The reviewer's bypass: an `E'…'` escape string hides a quote from a scanner that does not
+// know backslash escapes, so the `;` after it looks like part of a string.
+const BYPASS =
+  "select E'\\'' as a) q; commit; create table pwned(x int); select * from (select 1 as b --'";
+
+describe('WP-707 review: one statement only (Q-745 point 5)', () => {
+  it.each([
+    ['the E-string bypass', BYPASS],
+    [
+      'the dollar-quote bypass',
+      "select $$'$$ as a) q; commit; create table pwned(x int); select * from (select 1 as b --'",
+    ],
+    ['a dollar quote', 'SELECT $$x$$ AS a, id FROM t WHERE id > :watermark'],
+    ['a tagged dollar quote', 'SELECT $q$x$q$ AS a, id FROM t WHERE id > :watermark'],
+    ['an escape string', "SELECT e'x' AS a, id FROM t WHERE id > :watermark"],
+    ['a positional parameter', 'SELECT id FROM t WHERE id > $1 AND id > :watermark'],
+  ])('Q-745 point 5 WP-707 AC5 a query with %s is refused at save', (_, query) => {
+    // Without :watermark the query runs with no parameter at all, as in the review.
+    const { watermarkColumn: _w, ...connection } = IN_SETTINGS;
+    const settings = query.includes(':watermark')
+      ? { ...IN_SETTINGS, query }
+      : { ...connection, query, postAction: 'update', update: 'UPDATE o SET x = 1 WHERE id = :a' };
+    expect(settingsIssue(setup().registry, 'in', settings)).toContain('query');
+  });
+
+  it.each([
+    [
+      'the E-string bypass',
+      `UPDATE o SET x = E'\\'' WHERE id = :id; commit; create table pwned(x int); --'`,
+    ],
+    ['the dollar-quote bypass', "UPDATE o SET x = $$'$$ WHERE id = :id; commit; drop table o; --'"],
+  ])('Q-745 point 5 WP-707 AC5 an update with %s is refused at save', (_, update) => {
+    const { watermarkColumn: _w, ...connection } = IN_SETTINGS;
+    const settings = {
+      ...connection,
+      query: 'SELECT id FROM o ORDER BY id',
+      postAction: 'update',
+      update,
+    };
+    expect(settingsIssue(setup().registry, 'in', settings)).toContain('update');
+  });
+
+  it('Q-745 point 5 the scanner reports E-strings and dollar quotes as unsupported', () => {
+    expect(scanSql(BYPASS).unsupported).toBe(true);
+    expect(scanSql('SELECT $tag$x$tag$').unsupported).toBe(true);
+    expect(scanSql("SELECT 'it''s', \"a$b\", price$ FROM t WHERE x = :w").unsupported).toBe(false);
+  });
+});
+
+describe('WP-707 review: the watermark at a cap boundary (Q-745 points 2 and 3)', () => {
+  const tsRow = (id: number, ts: number) => ({ id: String(id), ts: String(ts) });
+  const TS = { ...IN_SETTINGS, watermarkColumn: 'ts' };
+  const ids = async (s: ReturnType<typeof setup>, i: number) =>
+    (await s.stored(i))?.rows.map((r) => (r as { id: string }).id);
+  const tieSetup = (options: Partial<DatabaseAdapterOptions> = {}) => {
+    const s = setup([tsRow(1, 1), tsRow(2, 2), tsRow(3, 2), tsRow(4, 2), tsRow(5, 3)], options);
+    s.fake.state.filterColumn = 'ts';
+    return s;
+  };
+
+  it('REQ-CH-002 NFR-06 WP-707 AC3 rows tied on the last watermark at maxRows wait for the next poll', async () => {
+    const s = tieSetup();
+    await s.poll({ ...TS, maxRows: 3 });
+    expect(await ids(s, 0)).toEqual(['1']);
+    s.clock.advance(60_000);
+    await s.poll({ ...TS, maxRows: 3 });
+    expect(await ids(s, 1)).toEqual(['2', '3', '4']);
+    s.clock.advance(60_000);
+    await s.poll({ ...TS, maxRows: 3 });
+    expect(await ids(s, 2)).toEqual(['5']);
+  });
+
+  it('REQ-CH-002 NFR-06 WP-707 AC3 rows tied on the last watermark at the size cap wait for the next poll', async () => {
+    const three = Buffer.byteLength(
+      JSON.stringify({ rows: [tsRow(1, 1), tsRow(2, 2), tsRow(3, 2)] }),
+    );
+    const s = tieSetup({ maxDocumentBytes: three + 2 });
+    await s.poll(TS);
+    expect(await ids(s, 0)).toEqual(['1']);
+    s.clock.advance(60_000);
+    await s.poll(TS);
+    expect(await ids(s, 1)).toEqual(['2', '3', '4']);
+    s.clock.advance(60_000);
+    await s.poll(TS);
+    expect(await ids(s, 2)).toEqual(['5']);
+  });
+
+  it('NFR-06 WP-707 AC3 a capped poll whose rows all tie fails with CONFIG_INVALID and stores nothing', async () => {
+    const s = setup([tsRow(1, 5), tsRow(2, 5), tsRow(3, 5)]);
+    s.fake.state.filterColumn = 'ts';
+    expect(await s.poll({ ...TS, maxRows: 2 })).toMatchObject({
+      received: 0,
+      errorCode: 'CONFIG_INVALID',
+    });
+    s.clock.advance(60_000);
+    await s.poll({ ...TS, maxRows: 2 });
+    expect(s.fake.state.selects[1]?.params).toEqual([null]);
+    expect(await s.poll({ ...TS, maxRows: 3 })).toMatchObject({ received: 1 });
+  });
+
+  it('Q-745 point 2 WP-707 AC3 a capped result not ordered by the watermark is CONFIG_INVALID', async () => {
+    const s = setup([order(3), order(1), order(2)]);
+    expect(await s.poll({ ...IN_SETTINGS, maxRows: 2 })).toMatchObject({
+      received: 0,
+      errorCode: 'CONFIG_INVALID',
+    });
+    s.clock.advance(60_000);
+    expect(await s.poll(IN_SETTINGS)).toMatchObject({ received: 1, failed: 0 });
+    expect(await s.stored(0)).toEqual({ rows: [order(3), order(1), order(2)] });
+  });
+
+  it('REQ-CH-002 NFR-08 WP-707 AC1 a failed store keeps the watermark and the next poll reads the same rows', async () => {
+    const s = setup();
+    s.sink.failNext = new SpurError('INTERNAL', 'store down');
+    expect(await s.poll()).toMatchObject({ received: 0, failed: 1 });
+    s.clock.advance(60_000);
+    expect(await s.poll()).toMatchObject({ received: 1, failed: 0 });
+    expect(s.fake.state.selects[1]?.params).toEqual([null]);
+    expect(await s.stored(0)).toEqual({ rows: [order(1), order(2), order(3)] });
   });
 });

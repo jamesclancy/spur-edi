@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { createConnection, createServer, type Socket } from 'node:net';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createMemoryTrackingStore, MemoryBlobStore, TestClock } from '@spur/adapters-local';
@@ -14,6 +14,7 @@ import {
   createDatabaseOutboundAdapter,
   type DatabaseAdapterOptions,
   type DatabaseOutboundSettings,
+  pgDialect,
   registerDatabaseChannel,
 } from '../src/database/index.ts';
 import { toChannelError } from '../src/errors.ts';
@@ -24,7 +25,10 @@ import { testChannel } from '../src/test-connection.ts';
 import type { OutgoingFile } from '../src/types.ts';
 import { createReferenceSink, createStaticSecretStore, readAll } from '../testing/index.ts';
 import { captureLogger, runId, TENANT } from './helpers.ts';
-import { testCertificate } from './tls-cert.ts';
+import { certificateFor } from './tls-cert.ts';
+
+// DNS:localhost only, no IP:127.0.0.1: a pass proves the check uses the configured name.
+const tlsCert = () => certificateFor('localhost', 'DNS:localhost');
 
 // WP-707 against the `partnerdb` twin of docker/compose.yaml: the compose Postgres image with
 // docker/postgres/init/20-partnerdb.sh and docker/postgres/partnerdb/seed.sql, on a random host
@@ -33,6 +37,7 @@ import { testCertificate } from './tls-cert.ts';
 const dockerDir = fileURLToPath(new URL('../../../docker/', import.meta.url));
 const PARTNER_PASSWORD = `pw-${randomBytes(12).toString('hex')}`;
 const SUPERUSER_PASSWORD = `su-${randomBytes(12).toString('hex')}`;
+const APP_PASSWORD = `app-${randomBytes(12).toString('hex')}`;
 const REF = 'channel/partnerdb';
 const OFF = { destinations: { enforce: false, allowedNetworks: [] } } as const;
 // Runtime `aws` for the twin: the policy is on, and loopback is let through as an operator's
@@ -60,14 +65,21 @@ let admin: pg.Client;
 
 beforeAll(async () => {
   const image = composePostgresImage();
-  const cert = testCertificate();
+  const cert = tlsCert();
   [twin, tlsServer] = await Promise.all([
     new GenericContainer(image)
       .withEnvironment({
         POSTGRES_PASSWORD: SUPERUSER_PASSWORD,
         SPUR_PARTNERDB_PASSWORD: PARTNER_PASSWORD,
+        SPUR_DB_OWNER_PASSWORD: SUPERUSER_PASSWORD,
+        SPUR_DB_APP_PASSWORD: APP_PASSWORD,
       })
       .withCopyFilesToContainer([
+        {
+          source: `${dockerDir}postgres/init/10-spur-roles.sh`,
+          target: '/docker-entrypoint-initdb.d/10-spur-roles.sh',
+          mode: 0o755,
+        },
         {
           source: `${dockerDir}postgres/init/20-partnerdb.sh`,
           target: '/docker-entrypoint-initdb.d/20-partnerdb.sh',
@@ -370,7 +382,7 @@ describe('WP-707 database channel against the partnerdb twin', () => {
     const pinned = await testChannel(channel('out', tlsTable), {
       registry,
       secrets: createStaticSecretStore({
-        [REF]: { password: SUPERUSER_PASSWORD, caCert: testCertificate().cert },
+        [REF]: { password: SUPERUSER_PASSWORD, caCert: tlsCert().cert },
       }),
       clock: new TestClock('2026-06-01T10:00:00.000Z'),
     });
@@ -404,5 +416,209 @@ describe('WP-707 database channel against the partnerdb twin', () => {
     const text = JSON.stringify([answers, s.logger.lines, wrong.logger.lines]);
     expect(text).not.toContain(PARTNER_PASSWORD);
     expect(text).toContain('CHANNEL_AUTH');
+  });
+});
+
+/** A TCP proxy to the twin that can stop forwarding: the server then never answers. */
+async function startFreezeProxy(upstreamPort: number) {
+  const sockets = new Set<Socket>();
+  let frozen = false;
+  const server = createServer((client) => {
+    const upstream = createConnection({ host, port: upstreamPort });
+    for (const s of [client, upstream]) {
+      sockets.add(s);
+      s.on('error', () => undefined);
+    }
+    client.on('data', (chunk: Buffer) => {
+      if (!frozen) upstream.write(chunk);
+    });
+    upstream.on('data', (chunk: Buffer) => {
+      if (!frozen) client.write(chunk);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    port: (server.address() as { port: number }).port,
+    freeze: () => {
+      frozen = true;
+    },
+    close: async () => {
+      for (const s of sockets) s.destroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+// The reviewer's bypass, run below the settings check, straight through the pg dialect.
+const BYPASS =
+  "select E'\\'' as a) q; commit; create table pwned(x int); select * from (select 1 as b --'";
+
+describe('WP-707 review fixes against the partnerdb twin', () => {
+  it('REQ-DB-001 WP-707 the partner role cannot connect to the configuration database', async () => {
+    const as = (user: string, password: string) =>
+      new pg.Client({ host, port, database: 'spur', user, password });
+    const partner = as('partner', PARTNER_PASSWORD);
+    await expect(partner.connect()).rejects.toMatchObject({ code: '42501' });
+    await partner.end().catch(() => undefined);
+    const app = as('spur_app', APP_PASSWORD);
+    await app.connect();
+    await app.end();
+  });
+
+  const connectTwin = (
+    overrides: { port?: number; statementTimeoutMs?: number; signal?: AbortSignal } = {},
+  ) =>
+    pgDialect.connect({
+      host,
+      servername: undefined,
+      port: overrides.port ?? port,
+      database: 'partnerdb',
+      user: 'partner',
+      password: PARTNER_PASSWORD,
+      tls: false,
+      connectTimeoutMs: 10_000,
+      statementTimeoutMs: overrides.statementTimeoutMs ?? 30_000,
+      ...(overrides.signal === undefined ? {} : { signal: overrides.signal }),
+    });
+  const pwned = async () =>
+    (await admin.query("SELECT to_regclass('public.pwned') AS t")).rows[0].t as string | null;
+
+  it('Q-745 point 5 WP-707 AC5 the bypass passes neither the settings nor the server', async () => {
+    await admin.query('DROP TABLE IF EXISTS pwned');
+    const registry = createChannelRegistry(createChannelSettingsRegistry());
+    registerDatabaseChannel(registry, OFF);
+    const settings = {
+      ...conn(),
+      query: BYPASS,
+      postAction: 'update',
+      update: 'UPDATE orders_out SET exported = true WHERE id = :b',
+    };
+    expect(() => registry.parseSettings('database', 'in', settings)).toThrow(
+      expect.objectContaining({ code: 'CONFIG_INVALID' }),
+    );
+    const session = await connectTwin();
+    try {
+      await session.begin({ readOnly: true });
+      const select = await session
+        .select(BYPASS, [], { maxRows: 10 })
+        .catch((e: unknown) => toChannelError(e));
+      expect(select).toMatchObject({ code: 'CHANNEL_REJECTED' });
+      await session.rollback();
+      const update = await session
+        .execute(
+          `UPDATE orders_out SET order_no = E'\\'' ; commit; create table pwned(x int); --'`,
+          [],
+        )
+        .catch((e: unknown) => toChannelError(e));
+      expect(update).toMatchObject({ code: 'CHANNEL_REJECTED' });
+    } finally {
+      await session.close();
+    }
+    expect(await pwned()).toBeNull();
+  });
+
+  it('NFR-08 WP-707 a server that stops answering fails the call within the deadline, and close is bounded', async () => {
+    const proxy = await startFreezeProxy(port);
+    try {
+      const session = await connectTwin({ port: proxy.port, statementTimeoutMs: 1_000 });
+      proxy.freeze();
+      const started = performance.now();
+      const error = await session
+        .select('SELECT 1 AS a', [], { maxRows: 1 })
+        .catch((e: unknown) => toChannelError(e));
+      expect(error).toMatchObject({ code: 'CHANNEL_UNREACHABLE' });
+      expect(performance.now() - started).toBeLessThan(15_000);
+      const closing = performance.now();
+      await session.close();
+      expect(performance.now() - closing).toBeLessThan(10_000);
+    } finally {
+      await proxy.close();
+    }
+  });
+
+  it('NFR-08 WP-707 a stopped poll ends a call to a server that stopped answering', async () => {
+    const proxy = await startFreezeProxy(port);
+    try {
+      const stop = new AbortController();
+      const session = await connectTwin({ port: proxy.port, signal: stop.signal });
+      proxy.freeze();
+      setTimeout(() => stop.abort(), 200);
+      const started = performance.now();
+      const error = await session
+        .select('SELECT 1 AS a', [], { maxRows: 1 })
+        .catch((e: unknown) => toChannelError(e));
+      expect(error).toMatchObject({ code: 'CHANNEL_UNREACHABLE' });
+      expect(performance.now() - started).toBeLessThan(5_000);
+      await session.close();
+    } finally {
+      await proxy.close();
+    }
+  });
+
+  it('REQ-CH-002 NFR-06 WP-707 AC3 rows tied on the last watermark at maxRows come in the next poll', async () => {
+    for (const [no, at] of [
+      ['PO-1', '2026-06-01T08:00:00Z'],
+      ['PO-2', '2026-06-01T09:00:00Z'],
+      ['PO-3', '2026-06-01T09:00:00Z'],
+      ['PO-4', '2026-06-01T09:00:00Z'],
+      ['PO-5', '2026-06-01T10:00:00Z'],
+    ]) {
+      await admin.query(
+        'INSERT INTO orders_out (order_no, amount, quantity, created_at) VALUES ($1, 1, 1, $2)',
+        [no, at],
+      );
+    }
+    const settings = {
+      ...conn(),
+      query:
+        'SELECT order_no, created_at FROM orders_out ' +
+        "WHERE created_at > COALESCE(:watermark::timestamptz, '-infinity') " +
+        'ORDER BY created_at, id',
+      watermarkColumn: 'created_at',
+      maxRows: 3,
+    };
+    const s = setup();
+    const polls: string[][] = [];
+    for (let i = 0; i < 3; i++) {
+      await s.poll(settings);
+      polls.push(((await s.stored(i))?.rows ?? []).map((r) => r.order_no as string));
+      s.clock.advance(60_000);
+    }
+    expect(polls).toEqual([['PO-1'], ['PO-2', 'PO-3', 'PO-4'], ['PO-5']]);
+  });
+
+  it('REQ-CH-002 NFR-06 WP-707 AC3 rows tied at the size cap come in the next poll', async () => {
+    await addOrders(1);
+    for (let i = 2; i <= 4; i++) {
+      await admin.query(
+        "INSERT INTO orders_out (order_no, amount, quantity, created_at) VALUES ($1, 1, 1, '2026-06-02T00:00:00Z')",
+        [`PO-${i}`],
+      );
+    }
+    const settings = {
+      ...conn(),
+      query:
+        'SELECT order_no, created_at FROM orders_out ' +
+        "WHERE created_at > COALESCE(:watermark::timestamptz, '-infinity') ORDER BY created_at",
+      watermarkColumn: 'created_at',
+    };
+    // Room for two rows: PO-1 and the first tied row. The tied row waits.
+    const one = Buffer.byteLength(
+      JSON.stringify({ order_no: 'PO-1', created_at: '2026-06-01T08:00:00.123456+00:00' }),
+    );
+    const s = setup({ maxDocumentBytes: 11 + 2 * one + 1 });
+    await s.poll(settings);
+    expect((await s.stored(0))?.rows.map((r) => r.order_no)).toEqual(['PO-1']);
+    s.clock.advance(60_000);
+    // Three tied rows do not fit one file: a typed failure, nothing skipped.
+    expect(await s.poll(settings)).toMatchObject({ received: 0, errorCode: 'CONFIG_INVALID' });
+    const big = setup({ maxDocumentBytes: 10_000 });
+    await big.poll(settings);
+    expect((await big.stored(0))?.rows.map((r) => r.order_no)).toEqual([
+      'PO-1',
+      'PO-2',
+      'PO-3',
+      'PO-4',
+    ]);
   });
 });

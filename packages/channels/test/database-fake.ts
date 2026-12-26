@@ -30,6 +30,8 @@ export function createFakeDialect(rows: DatabaseRow[] = []) {
     password: 'db-secret-password',
     /** Thrown by connect, when set. */
     connectError: undefined as unknown,
+    /** The column `params[0]` is compared with (the watermark column). */
+    filterColumn: 'id',
     /** Statement number (1-based) that fails with a constraint violation. */
     failAt: undefined as number | undefined,
   };
@@ -47,7 +49,7 @@ export function createFakeDialect(rows: DatabaseRow[] = []) {
           const out: DatabaseRow[] = [];
           for (const row of state.rows) {
             if (out.length >= maxRows) break;
-            if (after !== null && Number(row.id) <= Number(after)) continue;
+            if (after !== null && Number(row[state.filterColumn]) <= Number(after)) continue;
             if (accept !== undefined && !accept(row)) break;
             out.push(row);
           }
