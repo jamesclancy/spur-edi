@@ -35,6 +35,8 @@ export const staging: EnvironmentConfigInput = {
     housekeeping: { memoryMiB: 512, timeoutSeconds: 300 },
     indexer: { memoryMiB: 512, timeoutSeconds: 60 },
     channelTest: { memoryMiB: 512, timeoutSeconds: 25 },
+    api: { memoryMiB: 1024, timeoutSeconds: 29, provisionedConcurrency: 0 },
+    inboundHttp: { memoryMiB: 1024, timeoutSeconds: 29 },
   },
   logRetentionDays: 90,
   indexerStream: { batchSize: 100, maxBatchingWindowSeconds: 1, retryAttempts: 10 },

@@ -39,8 +39,12 @@ export interface SpurFunctionProps {
   readonly entry: FunctionEntry;
   readonly code: FunctionCodeFactory;
   readonly size: FunctionSize;
-  readonly environment: SpurFunctionEnvironment;
-  /** Only `poll-channel`, `job-deliver` and the connection test run in the VPC (section 4). */
+  /** The `aws` adapter environment, plus the function's own variables (the API's, WP-602b). */
+  readonly environment: SpurFunctionEnvironment & { readonly [name: string]: string };
+  /**
+   * In the VPC: `poll-channel`, `job-deliver` and the connection test in the channel subnets,
+   * the API and `inbound-http` in the application subnets (section 4).
+   */
   readonly vpc?: {
     readonly vpc: IVpc;
     readonly subnetGroupName: string;

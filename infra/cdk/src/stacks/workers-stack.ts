@@ -415,7 +415,12 @@ export class WorkersStack extends SpurStack {
     return queue;
   }
 
-  private grantTable(role: IRole, indexes: 'all' | readonly IndexName[]): void {
+  // The grants below are also used by the api stack (WP-602b) for its own roles.
+  grantTable(
+    role: IRole,
+    indexes: 'all' | readonly IndexName[],
+    options: { readonly scan?: boolean } = {},
+  ): void {
     const known = new Set(TRACKING_TABLE.indexes.map((i) => i.name));
     const indexArns =
       indexes === 'all'
@@ -427,7 +432,8 @@ export class WorkersStack extends SpurStack {
     role.addToPrincipalPolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
-        actions: TABLE_ACTIONS,
+        // Scan only for the API's counter lists (SPEC-Q-024).
+        actions: options.scan === true ? [...TABLE_ACTIONS, 'dynamodb:Scan'] : TABLE_ACTIONS,
         resources: [this.tableArn],
       }),
     );
@@ -440,7 +446,7 @@ export class WorkersStack extends SpurStack {
     );
   }
 
-  private grantObjects(role: IRole): void {
+  grantObjects(role: IRole): void {
     role.addToPrincipalPolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
@@ -450,7 +456,7 @@ export class WorkersStack extends SpurStack {
     );
   }
 
-  private grantSend(role: IRole, queue: Queue): void {
+  grantSend(role: IRole, queue: Queue): void {
     role.addToPrincipalPolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
@@ -460,7 +466,7 @@ export class WorkersStack extends SpurStack {
     );
   }
 
-  private grantSecretsRead(role: IRole): void {
+  grantSecretsRead(role: IRole): void {
     const { channelPrefix } = secretNames(this.config.envName);
     role.addToPrincipalPolicy(
       new PolicyStatement({
@@ -473,7 +479,7 @@ export class WorkersStack extends SpurStack {
     );
   }
 
-  private grantKey(role: IRole, use: KeyUse): void {
+  grantKey(role: IRole, use: KeyUse): void {
     const via = (services: readonly KeyService[]) => ({
       StringEquals: {
         'kms:ViaService': services.map((service) => `${service}.${this.region}.amazonaws.com`),

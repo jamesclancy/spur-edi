@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { bundleEntry, isRuntimeFile } from '../src/functions/bundle.ts';
+import { bundleEntry, copyEntryFiles, isRuntimeFile } from '../src/functions/bundle.ts';
+import { API_FUNCTION_ENTRIES } from '../src/stacks/api-stack.ts';
 import { FUNCTION_ENTRIES } from '../src/stacks/workers-stack.ts';
 
 /** A complete `aws` environment with placeholder values; nothing is called at load. */
@@ -80,5 +81,36 @@ describe('REQ-ARC-005 AC11 function bundle', () => {
     ]) {
       expect(isRuntimeFile(file)).toBe(true);
     }
+  });
+
+  it('REQ-ARC-005 REQ-API-006 bundles api with its persisted-document manifest and loads both handlers without AWS access', () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'b602b-bundle-')));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    bundleEntry(API_FUNCTION_ENTRIES.api, join(dir, 'api'));
+    bundleEntry(API_FUNCTION_ENTRIES.inboundHttp, join(dir, 'inbound'));
+    expect(existsSync(join(dir, 'api', 'persisted', 'web.json'))).toBe(true);
+    for (const asset of ['api', 'inbound']) {
+      const output = execFileSync(process.execPath, ['--input-type=module', '-e', PROBE], {
+        cwd: join(dir, asset),
+        env: { PATH: process.env.PATH ?? '', AWS_EC2_METADATA_DISABLED: 'true', ...AWS_ENV },
+        encoding: 'utf8',
+        timeout: 60_000,
+      });
+      expect(JSON.parse(output.trim().split('\n').at(-1) ?? '{}')).toMatchObject({
+        handler: 'function',
+        wasmExists: true,
+      });
+    }
+  }, 180_000);
+
+  it('REQ-API-006 a missing entry file fails the bundle, naming it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'b602b-files-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const entry = {
+      path: 'x.ts',
+      scriptSandbox: false,
+      files: [{ from: 'no/such.json', to: 'a.json' }],
+    };
+    expect(() => copyEntryFiles(entry, dir)).toThrow(/no\/such\.json is missing/);
   });
 });

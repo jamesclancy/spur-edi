@@ -21,6 +21,7 @@ import {
   createDbClient,
   createIdentityRepository,
   createMembersRepository,
+  type DbClient,
 } from '@spur/db';
 import { createRunFunctions, type ReceiveDeps, type RunFunctions } from '@spur/engine';
 import { dbAuditWriter } from './audit.ts';
@@ -40,6 +41,8 @@ export interface Api {
   inbound: HttpInHandler;
   /** The adapters the API runs on; a local worker in the same process consumes their queue. */
   adapters: LocalAdapterSet;
+  /** The database pool, so the Lambda entry can check it and see refused logins (Q-692). */
+  pool: DbClient['pool'];
   close(): Promise<void>;
 }
 
@@ -213,7 +216,7 @@ export function buildApi(
     },
   });
   const inbound = createInboundHandler({ ...engine, runs });
-  return { env, yoga, inbound, adapters, close: () => db.close() };
+  return { env, yoga, inbound, adapters, pool: db.pool, close: () => db.close() };
 }
 
 /**
