@@ -10,7 +10,7 @@ import {
   parseTestIndicator,
   resolveRuleVersions,
 } from '../src/assemble.ts';
-import { canonicalJson, configChecksum } from '../src/canonical.ts';
+import { canonicalJson, configChecksum, sha256Hex } from '../src/canonical.ts';
 
 const T = '0190a000-0000-7000-8000-00000000000a';
 const OTHER = '0190a000-0000-7000-8000-00000000000b';
@@ -285,6 +285,36 @@ function spurError(fn: () => unknown): SpurError {
   }
   throw new Error('expected a SpurError');
 }
+
+describe('WP-712 tenant alert rules in the snapshot (CR-042)', () => {
+  const alertRules = [
+    {
+      name: 'Partner errors',
+      on: { errorCodes: ['CHANNEL_AUTH' as const], partnerIds: [id(2)] },
+      notify: { kind: 'email' as const, to: ['ops@example.com'] },
+    },
+    {
+      name: 'Overdue acks',
+      on: { ackOverdue: true },
+      notify: { kind: 'webhook' as const, urlSecretRef: `alert/${T}/${id(90)}` },
+    },
+  ];
+
+  it('REQ-ARC-006 WP-712 AC1 the snapshot carries the tenant alert rules as set, in order', () => {
+    const config = assembleConfig(T, rows(), clock(), { alertRules });
+    expect(config.alertRules).toEqual(alertRules);
+    expect(findSecretKeys(config)).toEqual([]);
+  });
+
+  it('REQ-ARC-006 WP-712 AC6 no rules give an empty list and the checksum of a config without them', () => {
+    const none = assembleConfig(T, rows(), clock());
+    expect(none.alertRules).toEqual([]);
+    const { version: _v, checksum: _c, builtAt: _b, alertRules: _a, ...content } = none;
+    expect(none.checksum).toBe(sha256Hex(canonicalJson(content)));
+    const some = assembleConfig(T, rows(), clock(), { alertRules });
+    expect(some.checksum).not.toBe(none.checksum);
+  });
+});
 
 describe('CR-032 acknowledgement deadline fallback', () => {
   const withEmpty = (): ConfigRows => {

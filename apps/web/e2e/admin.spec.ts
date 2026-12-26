@@ -7,7 +7,13 @@ import { axeBlocking, signIn } from './helpers.ts';
 // a per-run suffix, and these tests never change Ada's own role.
 const RUN = Date.now().toString(36).slice(-5).toUpperCase();
 const OTTO = 'otto@acme.example';
-const ADMIN_PATHS = ['admin/users', 'admin/api-keys', 'admin/bundles', 'admin/audit'] as const;
+const ADMIN_PATHS = [
+  'admin/users',
+  'admin/api-keys',
+  'admin/bundles',
+  'admin/audit',
+  'admin/alert-rules',
+] as const;
 
 /** Variables of the console's GraphQL requests through /api/graphql, by operation name. */
 function graphqlCalls(page: Page): { op: string; variables: Record<string, unknown> }[] {

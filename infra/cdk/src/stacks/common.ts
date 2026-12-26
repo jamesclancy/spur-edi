@@ -24,3 +24,9 @@ export class SpurStack extends Stack {
 export function removalPolicyOf(config: EnvironmentConfig): RemovalPolicy {
   return config.removalPolicy === 'retain' ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY;
 }
+
+/** The environment's alarm topic (WP-605); the key policy names it before the topic exists. */
+export const alarmTopicName = (env: string): string => `spur-${env}-alarms`;
+
+/** The DLQ of the inbound EventBridge rules' targets (WP-605); named in the key policy too. */
+export const inboundEventsDlqName = (env: string): string => `spur-${env}-inbound-events-dlq`;

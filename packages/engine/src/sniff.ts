@@ -12,7 +12,7 @@ const PREFIXES: readonly (readonly [string, Editype])[] = [
   ['{', 'json'],
   ['[', 'json'],
 ];
-// SPEC-Q-790: these count only at offset 0, never after a byte order mark or white space.
+// Q-790: these count only at offset 0, never after a byte order mark or white space.
 /** Prefixes that must start the file at offset 0 (CR-043 point 5): the IDoc control record, the zip signature. */
 const AT_ZERO: readonly (readonly [string, Editype])[] = [
   ['EDI_DC40', 'idoc'],

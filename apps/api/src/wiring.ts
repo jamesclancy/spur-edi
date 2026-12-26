@@ -193,6 +193,8 @@ export function buildApi(
       clock: adapters.clock,
       sourceEnv: env.SPUR_ENV,
       secrets: adapters.secrets,
+      // CR-042: under `aws` an alert webhook URL must be https.
+      httpsWebhooksOnly: env.SPUR_RUNTIME === 'aws',
       channelRegistry,
       destinations,
       egressAddresses: env.SPUR_EGRESS_ADDRESSES,

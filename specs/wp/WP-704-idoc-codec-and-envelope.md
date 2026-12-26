@@ -30,7 +30,7 @@ the IDoc number from a counter. IDoc XML needs no work here (Q-742 point 1).
 Codec unit, golden and property tests; engine unit and memory-stack tests.
 
 ## Out of scope
-IDoc XML (the `xml` editype). SAP connectivity (RFC, ALE ports). Any real SAP IDoc type definition (Q-740). IDoc status records.
+IDoc XML (the `xml` editype). SAP connectivity (RFC, ALE ports). Any real SAP IDoc type definition (Q-740). IDoc status records. Confirming the section 9 IDoc positions: they stay provisional (Q-826); WP-704 is built to them, and they must be checked against a real IDoc flat file before production use.
 
 ## Size
 About 1,000 to 1,400 changed lines with tests and fixtures.

@@ -85,6 +85,8 @@ export async function startConfigEnv(
   channels: { destinations: DestinationPolicy; resolve?: DestinationResolver } = {
     destinations: { enforce: false, allowedNetworks: [] },
   },
+  /** CR-042: alert webhook URLs must be https, as under runtime `aws`. */
+  httpsWebhooksOnly = false,
 ): Promise<ConfigEnv> {
   const clock = { now: () => new Date() };
   const database = `${prefix}_${randomBytes(6).toString('hex')}`;
@@ -161,6 +163,7 @@ export async function startConfigEnv(
       snapshots,
       clock,
       secrets,
+      httpsWebhooksOnly,
       channelRegistry,
       destinations: channels.destinations,
       egressAddresses: ['203.0.113.7', '2001:db8::7'],

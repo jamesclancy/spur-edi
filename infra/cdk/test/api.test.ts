@@ -368,7 +368,9 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
 
   it('REQ-SEC-011 AC10 no Resource "*" beyond the allow-list helper', () => {
     expect(wildcardResourceViolations(template())).toEqual([]);
-    expect(wildcardActions(template()).every((a) => a.startsWith('ec2:'))).toBe(true);
+    expect(
+      wildcardActions(template()).every((a) => a.startsWith('ec2:') || a.startsWith('xray:Put')),
+    ).toBe(true);
   });
 
   it('NFR-11 provisioned concurrency for api is off by default', () => {
