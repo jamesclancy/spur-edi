@@ -24,7 +24,14 @@ afterEach(() => {
 function build(runtime: 'aws' | 'local' | 'memory', url: string) {
   return buildApi(
     // WP-535: under aws the OIDC issuer must be https.
-    { SPUR_DATABASE_URL: url, SPUR_RUNTIME: runtime, SPUR_OIDC_ISSUER: 'https://idp.example/pool' },
+    {
+      SPUR_DATABASE_URL: url,
+      SPUR_RUNTIME: runtime,
+      SPUR_OIDC_ISSUER: 'https://idp.example/pool',
+      // WP-604b: the aws channel clients name the region and the payload bucket.
+      SPUR_AWS_REGION: 'eu-west-1',
+      SPUR_S3_BUCKET: 'spur-test-payloads',
+    },
     captureLogger(),
     createAdapters('memory', {}),
   );

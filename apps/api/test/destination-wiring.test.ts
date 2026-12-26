@@ -32,7 +32,14 @@ const VALUE = '10.20.0.0/99';
 function build(source: Record<string, string>) {
   return buildApi(
     // WP-535: under aws the OIDC issuer must be https; the default is the local http one.
-    { SPUR_DATABASE_URL: DB, SPUR_OIDC_ISSUER: 'https://idp.example/pool', ...source },
+    {
+      SPUR_DATABASE_URL: DB,
+      SPUR_OIDC_ISSUER: 'https://idp.example/pool',
+      // WP-604b: the aws channel clients name the region and the payload bucket.
+      SPUR_AWS_REGION: 'eu-west-1',
+      SPUR_S3_BUCKET: 'spur-test-payloads',
+      ...source,
+    },
     captureLogger(),
     createAdapters('memory', {}),
   );
@@ -230,7 +237,7 @@ describe('WP-539 buildApi passes the s3 and as2 clients of its runtime (Q-666)',
     }
   });
 
-  it('REQ-CH-005 REQ-SEC-012 Q-666 s3 has the endpoint override under local only, and no client under memory', async () => {
+  it('REQ-CH-005 REQ-SEC-012 Q-666 Q-704 s3 has the endpoint override under local only, and no client under memory', async () => {
     const local = build({ SPUR_RUNTIME: 'local' });
     expect(passed()?.s3.allowEndpointOverride).toBe(true);
     await local.close();
@@ -242,7 +249,8 @@ describe('WP-539 buildApi passes the s3 and as2 clients of its runtime (Q-666)',
     await memory.close();
     const aws = build({ SPUR_RUNTIME: 'aws' });
     expect(passed()?.s3.allowEndpointOverride).toBeUndefined();
-    expect(s3Refusal(passed()?.s3.clientFactory)).toMatch(/^CONFIG_INVALID/);
+    // WP-604b: the AWS SDK factory, with the channel's own credentials required (Q-704).
+    expect(passed()?.s3.requireCredentials).toBe(true);
     expect(passed()?.as2.inbox).toBeUndefined();
     await aws.close();
   });

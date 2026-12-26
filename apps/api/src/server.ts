@@ -39,6 +39,11 @@ export interface ApiServerDeps {
   logger: Logger;
   /** Presigns upload URLs for the Q-073 staging keys (REQ-API-005). */
   blobs: Pick<BlobStore, 'presignPut'>;
+  /**
+   * The headers an upload URL is signed with, when the store signs more than `presignPutHeaders`:
+   * the `aws` set with retention tagging on adds the tag header (Q-716).
+   */
+  uploadHeaders?: UploadsSource['headers'];
   /** Depth 10 and cost 10,000 unless overridden (REQ-API-007, Q-075 point 3). */
   limits?: Partial<OperationLimits>;
   /** Where `ctx.audit` writes; the mock world's audit events when absent. */
@@ -145,10 +150,16 @@ function useTrustedDocuments(production: boolean, documents: PersistedDocuments)
 
 /**
  * Upload staging over the BlobStore port (REQ-API-005, Q-073). The metadata goes to the store,
- * which signs it into the presigned PUT (CR-025).
+ * which signs it into the presigned PUT (CR-025), with `headers` when it signs more (Q-716).
  */
-function blobUploadsSource(blobs: Pick<BlobStore, 'presignPut'>): UploadsSource {
-  return { presignPut: (key, ttlSeconds, meta) => blobs.presignPut(key, ttlSeconds, meta) };
+export function blobUploadsSource(
+  blobs: Pick<BlobStore, 'presignPut'>,
+  headers?: UploadsSource['headers'],
+): UploadsSource {
+  return {
+    presignPut: (key, ttlSeconds, meta) => blobs.presignPut(key, ttlSeconds, meta),
+    ...(headers === undefined ? {} : { headers }),
+  };
 }
 
 /**
@@ -158,7 +169,7 @@ function blobUploadsSource(blobs: Pick<BlobStore, 'presignPut'>): UploadsSource 
  */
 export function createApiServer(deps: ApiServerDeps) {
   const world = deps.world ?? createMockWorld();
-  const uploads = blobUploadsSource(deps.blobs);
+  const uploads = blobUploadsSource(deps.blobs, deps.uploadHeaders);
   return createYoga<Record<string, unknown>, SpurContext>({
     schema,
     graphqlEndpoint: '/graphql',
