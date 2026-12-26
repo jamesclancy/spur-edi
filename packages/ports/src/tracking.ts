@@ -51,6 +51,10 @@ export interface Artifact {
   channelId?: string;
   parentIds: string[];
   mappingVersionId?: string;
+  /**
+   * Lease takes counted with `countAttempt` at the current stage; 0 after a stage change
+   * (`completeStage` with `stage`) and after `error -> queued` (operator retry). CR-048.
+   */
   attempt: number;
   leaseUntil?: string;
   error?: ArtifactError;
@@ -318,10 +322,14 @@ export interface TrackingStore {
   getArtifact(tenantId: string, id: string): Promise<Artifact | null>;
   /** Root artifact (an inbound file); conditional put, returns the existing item on a repeat. */
   createArtifact(tenantId: string, artifact: NewArtifact): Promise<Artifact>;
+  /**
+   * With `countAttempt: true` the same conditional update also adds 1 to `attempt`, and the
+   * returned artifact carries the new count (CR-048). Without it nothing changes.
+   */
   takeLease(
     tenantId: string,
     id: string,
-    expect: { stage: Stage },
+    expect: { stage: Stage; countAttempt?: boolean },
     leaseSeconds: number,
   ): Promise<Artifact | null>;
   /** The one-group case of `writeChildGroups`. */

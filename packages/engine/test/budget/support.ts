@@ -136,6 +136,7 @@ export function twice(
     process: double(handlers.process),
     flush: double(handlers.flush),
     deliver: double(handlers.deliver),
+    large: double(handlers.large),
   };
 }
 

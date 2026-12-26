@@ -146,6 +146,98 @@ export function describeTrackingStore(
       expect(await store.takeLease(tenant, randomUUID(), { stage: 'received' }, 60)).toBeNull();
     });
 
+    // ----- Attempt count (CR-048)
+
+    const counted = (id: string, stage: Artifact['stage'] = 'received', seconds = LEASE_SECONDS) =>
+      store.takeLease(tenant, id, { stage, countAttempt: true }, seconds);
+
+    it('CR-048 takeLease with countAttempt adds 1 to attempt in the same update; without it nothing changes', async () => {
+      const a = await store.createArtifact(tenant, newFile());
+      const first = await counted(a.id, 'received', 60);
+      expect(first).toMatchObject({ status: 'processing', attempt: 1, version: 2 });
+      await h.advanceSeconds(61);
+      const second = await counted(a.id, 'received', 60);
+      expect(second).toMatchObject({ attempt: 2, version: 3 });
+      await h.advanceSeconds(61);
+      const plain = await store.takeLease(tenant, a.id, { stage: 'received' }, 60);
+      expect(plain).toMatchObject({ attempt: 2, version: 4 });
+      expect(await store.getArtifact(tenant, a.id)).toEqual(plain);
+    });
+
+    it('CR-048 a take that fails counts nothing, and of two counting takes only the winner counts', async () => {
+      const a = await store.createArtifact(tenant, newFile());
+      const results = await Promise.all([counted(a.id), counted(a.id)]);
+      const winners = results.filter((r) => r !== null);
+      expect(winners).toMatchObject([{ attempt: 1 }]);
+      expect(await counted(a.id)).toBeNull();
+      expect(await counted(a.id, 'parsed')).toBeNull();
+      expect(await store.getArtifact(tenant, a.id)).toEqual(winners[0]);
+    });
+
+    it('CR-048 a version conflict leaves the count unchanged', async () => {
+      const a = await store.createArtifact(tenant, newFile());
+      const lease = (await counted(a.id)) as Artifact;
+      await expectSpurError(
+        store.completeStage(tenant, a.id, {
+          status: 'ok',
+          stage: 'parsed',
+          expectVersion: lease.version - 1,
+        }),
+        'CONFLICT',
+      );
+      await expectSpurError(
+        store.transitionStatus(tenant, a.id, {
+          from: 'processing',
+          to: 'queued',
+          expectVersion: lease.version - 1,
+        }),
+        'CONFLICT',
+      );
+      expect(await store.getArtifact(tenant, a.id)).toEqual(lease);
+    });
+
+    it('CR-048 the count survives a move back to queued and resets on a stage change', async () => {
+      const a = await store.createArtifact(tenant, newFile());
+      const lease = (await counted(a.id)) as Artifact;
+      const back = await store.transitionStatus(tenant, a.id, {
+        from: 'processing',
+        to: 'queued',
+        expectVersion: lease.version,
+      });
+      expect(back).toMatchObject({ status: 'queued', attempt: 1 });
+      const again = (await counted(a.id)) as Artifact;
+      expect(again.attempt).toBe(2);
+      await store.completeStage(tenant, a.id, { status: 'ok', expectVersion: again.version });
+      expect(await store.getArtifact(tenant, a.id)).toMatchObject({ attempt: 2 });
+
+      const b = await store.createArtifact(tenant, newFile());
+      const bLease = (await counted(b.id)) as Artifact;
+      await store.completeStage(tenant, b.id, {
+        status: 'ok',
+        stage: 'parsed',
+        expectVersion: bLease.version,
+      });
+      expect(await store.getArtifact(tenant, b.id)).toMatchObject({ stage: 'parsed', attempt: 0 });
+    });
+
+    it('CR-048 an operator retry resets the count', async () => {
+      const a = await store.createArtifact(tenant, newFile());
+      const lease = (await counted(a.id)) as Artifact;
+      await store.completeStage(tenant, a.id, {
+        status: 'error',
+        error: { code: 'INTERNAL', message: 'x' },
+        expectVersion: lease.version,
+      });
+      expect(await store.getArtifact(tenant, a.id)).toMatchObject({ status: 'error', attempt: 1 });
+      const moved = await store.transitionStatus(tenant, a.id, {
+        from: 'error',
+        to: 'queued',
+        runId: randomUUID(),
+      });
+      expect(moved).toMatchObject({ status: 'queued', attempt: 0 });
+      expect(await store.getArtifact(tenant, a.id)).toEqual(moved);
+    });
+
     // ----- Children (REQ-ENG-004)
 
     it('REQ-ENG-004 writeChildren twice with the same UUIDv5 ids creates each child and link once', async () => {

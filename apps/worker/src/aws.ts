@@ -30,7 +30,10 @@ import { createChannelSettingsRegistry } from '@spur/domain';
 import {
   createReceiveSink,
   createRunFunctions,
+  type FileLimits,
+  fileLimitsFrom,
   type LogSink,
+  largeAttemptLimitFrom,
   type MetricsSink,
   withAs2ObjectNames,
 } from '@spur/engine';
@@ -102,6 +105,20 @@ export function buildAwsChannelRegistry(options: AwsChannelRegistryOptions): Cha
   return registry;
 }
 
+/**
+ * The size caps of the `aws` worker (CR-044). Without the `large` queue's URL, which WP-709b
+ * deploys, the large-file path stays off: a file above the Lambda cap fails with FILE_TOO_LARGE
+ * as in v1 instead of waiting on a queue that does not exist. Q-800
+ */
+export function awsFileLimits(
+  source: Record<string, string | undefined>,
+  env: AwsAdapterSet['env'],
+): FileLimits {
+  const limits = fileLimitsFrom(source);
+  if (env.SPUR_SQS_LARGE_URL !== undefined) return limits;
+  return { maxFileBytes: limits.maxFileBytes, largeFileMaxBytes: limits.maxFileBytes };
+}
+
 /** What the Lambda container builds once and every invocation reuses. */
 export interface LambdaContainer {
   worker: Worker;
@@ -143,12 +160,13 @@ export function buildLambdaContainer(
     return { worker: buildWorker(env, { channels, log, metrics }), channels };
   }
   const adapters = createAwsAdapters(env, { logger: log });
+  const limits = awsFileLimits(env, adapters.env);
   // `http-out` with `storeResponse` receives into the stage handlers' sink, which needs the
   // registry it is part of: the sink is made once the registry exists.
   let receiveSink: ReceiveSink | undefined;
   const sink: ReceiveSink = {
     receive: (...args) => {
-      receiveSink ??= createReceiveSink({ adapters, channels, log, metrics });
+      receiveSink ??= createReceiveSink({ adapters, channels, log, metrics, ...limits });
       return receiveSink.receive(...args);
     },
   };
@@ -167,9 +185,15 @@ export function buildLambdaContainer(
     region: adapters.env.SPUR_AWS_REGION,
     forcePathStyle: false,
   });
-  const runs = createRunFunctions({ adapters, channels, log, metrics });
+  const runs = createRunFunctions({ adapters, channels, log, metrics, ...limits });
   return {
-    worker: createWorker(adapters, { channels, log, metrics }),
+    worker: createWorker(adapters, {
+      channels,
+      log,
+      metrics,
+      limits,
+      largeAttemptLimit: largeAttemptLimitFrom(env),
+    }),
     channels,
     adapters,
     receiveEvent: createReceiveEventHandler({

@@ -99,6 +99,7 @@ describe('createLocalStackAdapters (WP-313)', () => {
       process: idle,
       flush: idle,
       deliver: idle,
+      large: idle,
       ingest: async (batch) => {
         received.push(...batch.map((j) => j.job.artifactId));
         return [];

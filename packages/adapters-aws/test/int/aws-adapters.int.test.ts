@@ -34,6 +34,7 @@ const env: Record<string, string> = {
   SPUR_SQS_PROCESS_URL: `${QUEUE}-process`,
   SPUR_SQS_FLUSH_URL: `${QUEUE}-flush`,
   SPUR_SQS_DELIVER_URL: `${QUEUE}-deliver`,
+  SPUR_SQS_LARGE_URL: `${QUEUE}-large`,
   SPUR_SQS_INGEST_ARN: `arn:aws:sqs:us-east-1:${ACCOUNT}:spur-${run}-ingest`,
   SPUR_DYNAMODB_TABLE: `spur-${run}-tracking`,
   SPUR_OPENSEARCH_URL: 'https://search-spur-test.us-east-1.es.amazonaws.com',
@@ -61,7 +62,7 @@ beforeAll(async () => {
     },
   });
   await bootstrapBucket(set.clients.s3, env.SPUR_S3_BUCKET ?? '');
-  for (const queue of ['ingest', 'process', 'flush', 'deliver']) {
+  for (const queue of ['ingest', 'process', 'flush', 'deliver', 'large']) {
     await set.clients.sqs.send(new CreateQueueCommand({ QueueName: `spur-${run}-${queue}` }));
   }
   await bootstrapTrackingTable(set.clients.dynamo, env.SPUR_DYNAMODB_TABLE ?? '');
@@ -80,6 +81,7 @@ describe('createAwsAdapters against the emulators (WP-604b)', () => {
       new Uint8Array([1, 2]),
     );
     await set.queue.send('deliver', [makeJob(1)]);
+    await set.queue.send('large', [makeJob(2)]);
     expect(
       await set.tracking.getArtifact(TENANT, '0190a000-0000-7000-8000-0000000000a9'),
     ).toBeNull();

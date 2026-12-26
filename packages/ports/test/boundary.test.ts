@@ -50,8 +50,8 @@ describe('REQ-ARC-002 type guards', () => {
     expect(['aws', 'local', 'memory'].every(isRuntime)).toBe(true);
     expect([undefined, 'AWS', 'prod', 1].some(isRuntime)).toBe(false);
   });
-  it('REQ-ENG-009 isQueueName accepts only the four job queues', () => {
-    expect(['ingest', 'process', 'flush', 'deliver'].every(isQueueName)).toBe(true);
+  it('REQ-ENG-009 CR-044 isQueueName accepts only the job queues, large included', () => {
+    expect(['ingest', 'process', 'flush', 'deliver', 'large'].every(isQueueName)).toBe(true);
     expect(['index', null, 2].some(isQueueName)).toBe(false);
   });
 });

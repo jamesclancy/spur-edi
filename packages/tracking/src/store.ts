@@ -392,10 +392,11 @@ export class ItemTableTrackingStore implements TrackingStore {
   async takeLease(
     tenantId: string,
     id: string,
-    expect: { stage: Artifact['stage'] },
+    expect: { stage: Artifact['stage']; countAttempt?: boolean },
     leaseSeconds: number,
   ): Promise<Artifact | null> {
     const stage = parseInput(stageSchema, expect.stage, 'expected stage');
+    const countAttempt = parseInput(z.boolean().optional(), expect.countAttempt, 'count attempt');
     parseInput(z.number().int().positive(), leaseSeconds, 'lease seconds');
     const now = this.#clock.now();
     const nowIso = now.toISOString();
@@ -412,7 +413,8 @@ export class ItemTableTrackingStore implements TrackingStore {
                 updatedAt: nowIso,
                 ...indexKeys.gsi3(id, leaseUntil),
               },
-              add: { version: 1 },
+              // CR-048: the attempt is counted in the same conditional update as the take.
+              add: countAttempt === true ? { version: 1, attempt: 1 } : { version: 1 },
               // A leased item is no longer `queued` (CR-035).
               remove: ['GSI5PK', 'GSI5SK'],
             },
@@ -494,11 +496,14 @@ export class ItemTableTrackingStore implements TrackingStore {
     }
     assertTransition(current.status, result.status);
     const { leaseUntil: _lease, error: _error, ...rest } = current;
+    const stage = result.stage ?? current.stage;
     const next: Artifact = {
       ...rest,
       ...result.fields,
       status: result.status,
-      stage: result.stage ?? current.stage,
+      stage,
+      // CR-048: attempts count per stage.
+      attempt: stage === current.stage ? current.attempt : 0,
       ...(result.status === 'error' && result.error !== undefined ? { error: result.error } : {}),
       version: current.version + 1,
       updatedAt: this.#now(),
@@ -548,6 +553,8 @@ export class ItemTableTrackingStore implements TrackingStore {
       status: change.to,
       stage: change.stage ?? current.stage,
       runId: change.runId ?? current.runId,
+      // CR-048: an operator retry starts counting again.
+      attempt: isRetry ? 0 : current.attempt,
       version: current.version + 1,
       updatedAt: this.#now(),
     };

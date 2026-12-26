@@ -51,9 +51,14 @@ describe('local stack environment', () => {
       process: 'http://127.0.0.1:9324/000000000000/spur-local-process',
       flush: 'http://127.0.0.1:9324/000000000000/spur-local-flush',
       deliver: 'http://127.0.0.1:9324/000000000000/spur-local-deliver',
+      large: 'http://127.0.0.1:9324/000000000000/spur-local-large',
     });
     const custom = parseLocalStackEnv({ SPUR_SQS_FLUSH_URL: 'http://q/1/f' });
     expect(localQueueUrls(custom).flush).toBe('http://q/1/f');
+    // CR-044: the compose stack's `large` queue unless SPUR_SQS_LARGE_URL names another.
+    expect(localQueueUrls(parseLocalStackEnv({ SPUR_SQS_LARGE_URL: 'http://q/1/l' })).large).toBe(
+      'http://q/1/l',
+    );
     expect(parseLocalStackEnv({ SPUR_S3_FORCE_PATH_STYLE: 'false' })).toMatchObject({
       SPUR_S3_FORCE_PATH_STYLE: false,
     });

@@ -10,9 +10,18 @@ import {
 } from '@spur/domain';
 import type { Artifact, ArtifactError, JobHandler, QueueName, ReceivedJob } from '@spur/ports';
 import { type CommitInput, commitStage, isCounterConflict, requeueStage } from './commit.ts';
+import { sendJobs } from './jobs.ts';
+import {
+  fileLimitsOf,
+  hasLargePath,
+  isAboveLambdaCap,
+  leaseSecondsOf,
+  mayBeLarge,
+} from './large.ts';
 import { correlationOf, errorFields, type LogSink, withCorrelation } from './logging.ts';
 import { createMetrics, type Metrics } from './metrics.ts';
 import { MAX_DETAILS_BYTES } from './parse/issues.ts';
+import { DEFAULT_LARGE_ATTEMPT_LIMIT } from './receive/limits.ts';
 import { checkRun } from './runs/complete.ts';
 import { childTrace } from './trace.ts';
 import type { EngineDeps, StageDefinition } from './types.ts';
@@ -106,14 +115,19 @@ async function handleMessage(
     log.error('job.no_handler', { queue, messageId, code: 'INTERNAL' });
     return 'fail';
   }
+  if (mayBeLarge(queue, job.stage, job.chunk !== undefined)) {
+    const passed = await passToLarge(job, deps, log, { queue, messageId });
+    if (passed !== undefined) return passed;
+  }
 
   let artifact: Artifact | null;
   try {
+    // CR-048: a `large` take counts the attempt, since every task gets a fresh message (Q-800).
     artifact = await deps.adapters.tracking.takeLease(
       job.tenantId,
       job.artifactId,
-      { stage: definition.stage },
-      LEASE_SECONDS,
+      { stage: definition.stage, ...(queue === 'large' ? { countAttempt: true } : {}) },
+      leaseSecondsOf(queue, LEASE_SECONDS, deps),
     );
   } catch (error) {
     log.error('job.lease_failed', { queue, messageId, ...errorFields(error) });
@@ -128,9 +142,38 @@ async function handleMessage(
     });
     return checkRunOf(deps, job, log);
   }
-  const run = { definition, job, artifact, receiveCount, snapshots, log, deps };
-  const verdict = await runStage(run);
+  const attempts = queue === 'large' ? largeAttemptsOf(artifact, deps) : undefined;
+  const run = { definition, job, artifact, receiveCount, attempts, snapshots, log, deps };
+  const verdict =
+    attempts !== undefined && artifact.attempt > attempts.limit
+      ? await failSpent(run)
+      : await runStage(run);
   return verdict === 'ack' ? checkRunOf(deps, job, log, artifact.runId) : verdict;
+}
+
+/**
+ * CR-044: a retry, a resend, the queued sweep or the envelope step sends the job of a file above
+ * the Lambda cap to `process` or `deliver`; it moves on to `large` without a lease, so nothing on
+ * the artifact changes. Undefined when the job stays here.
+ */
+async function passToLarge(
+  job: JobMessage,
+  deps: EngineDeps,
+  log: LogSink,
+  fields: { queue: QueueName; messageId: string },
+): Promise<Verdict | undefined> {
+  const limits = fileLimitsOf(deps);
+  if (!hasLargePath(limits)) return undefined;
+  try {
+    const artifact = await deps.adapters.tracking.getArtifact(job.tenantId, job.artifactId);
+    if (!isAboveLambdaCap(artifact, limits, deps.adapters.clock.now())) return undefined;
+    await sendJobs(deps.adapters.queue, 'large', [job]);
+    log.info('job.to_large', { ...fields, bytes: artifact?.blob?.length });
+    return 'ack';
+  } catch (error) {
+    log.error('job.to_large_failed', { ...fields, ...errorFields(error) });
+    return 'fail';
+  }
 }
 
 /**
@@ -154,11 +197,58 @@ async function checkRunOf(
   }
 }
 
+/** The count and limit of a `large` job's attempts (CR-048). */
+interface LargeAttempts {
+  limit: number;
+  /** This is the last attempt the limit allows. */
+  last: boolean;
+}
+
+function largeAttemptsOf(artifact: Artifact, deps: EngineDeps): LargeAttempts {
+  const limit = deps.largeAttemptLimit ?? DEFAULT_LARGE_ATTEMPT_LIMIT;
+  return { limit, last: artifact.attempt >= limit };
+}
+
+/** Whether this run may not be retried again: the receive count or the large attempt count. */
+const isLastAttempt = ({ receiveCount, attempts }: StageRun): boolean =>
+  receiveCount >= ATTEMPT_LIMIT || attempts?.last === true;
+
+/**
+ * CR-048: earlier `large` tasks of this job used up every attempt without settling (out of memory,
+ * the task timeout, a crash), so the stage is not run again and the file fails.
+ */
+async function failSpent(run: StageRun): Promise<Verdict> {
+  const { definition, job, artifact, log, deps, attempts } = run;
+  const { adapters } = deps;
+  const trace = childTrace(job.traceparent);
+  const commit: CommitInput = { adapters, artifact, job, trace, log, queue: definition.queue };
+  const metrics = createMetrics(deps.metrics, adapters.clock, { Stage: job.stage });
+  const spent = artifact.attempt - 1;
+  const error = new SpurError('INTERNAL', 'The large-file job used up its attempts', {
+    details: { attempts: spent },
+  });
+  try {
+    await commitStage(commit, { status: 'error', error: toArtifactError(error) });
+  } catch (settleError) {
+    if (isSpurError(settleError) && settleError.code === 'CONFLICT') {
+      log.warn('stage.lease_lost', { attempts: spent });
+      return 'ack';
+    }
+    log.error('stage.unsettled', { attempts: spent, settle: errorFields(settleError) });
+    return 'fail';
+  }
+  metrics.emit('Errors', 1, { Code: error.code });
+  log.error('stage.attempts_spent', { code: error.code, attempts: spent, limit: attempts?.limit });
+  return 'ack';
+}
+
 interface StageRun {
   definition: StageDefinition;
   job: JobMessage;
   artifact: Artifact;
   receiveCount: number;
+  /** Set for a job on the `large` queue. */
+  attempts: LargeAttempts | undefined;
   snapshots: SnapshotLoader;
   log: LogSink;
   deps: EngineDeps;
@@ -177,7 +267,7 @@ async function runStage(run: StageRun): Promise<Verdict> {
     const outcome = await definition.run({
       job,
       artifact,
-      lastAttempt: run.receiveCount >= ATTEMPT_LIMIT,
+      lastAttempt: isLastAttempt(run),
       config,
       adapters,
       channels: deps.channels,
@@ -217,16 +307,17 @@ async function loadConfig({ definition, job, artifact, snapshots, log, deps }: S
 
 /** The section 8 retry rule: release the lease for a redelivery, or end in `error`. */
 async function failStage(
-  { job, artifact, receiveCount, log, deps }: StageRun,
+  run: StageRun,
   commit: CommitInput,
   metrics: Metrics,
   cause: unknown,
 ): Promise<Verdict> {
+  const { job, artifact, receiveCount, log, deps } = run;
   const error = isSpurError(cause)
     ? cause
     : new SpurError('INTERNAL', 'Unexpected error in the stage', { cause });
   const resend = isCounterConflict(error) && job.attempt < COUNTER_CONFLICT_RESENDS;
-  const retry = error.retryable && receiveCount < ATTEMPT_LIMIT;
+  const retry = error.retryable && !isLastAttempt(run);
   const fields = { ...errorFields(cause), receiveCount };
   try {
     if (resend) {

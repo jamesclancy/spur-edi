@@ -55,7 +55,12 @@ export async function reprocessFiles(
         direction: 'in',
         stage: 'received',
         runId: run.id,
-        blob: { key: blob.key },
+        // The size routes a file above the Lambda cap to `large` (CR-044).
+        blob: {
+          key: blob.key,
+          ...(blob.offset === undefined ? {} : { offset: blob.offset }),
+          ...(blob.length === undefined ? {} : { length: blob.length }),
+        },
         ...(filename === undefined ? {} : { filename }),
         ...(channelId === undefined ? {} : { channelId }),
         ...(routeId === undefined ? {} : { routeId }),

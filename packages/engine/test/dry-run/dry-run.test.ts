@@ -172,7 +172,13 @@ describe('dryRunRoute', () => {
     expect(calls).toEqual(['configSnapshots.current']);
     expect(await tracking.getCounter(TENANT, 'invoice')).toBe(41n);
     const none = async () => [];
-    const queued = await queue.pump({ ingest: none, process: none, flush: none, deliver: none });
+    const queued = await queue.pump({
+      ingest: none,
+      process: none,
+      flush: none,
+      deliver: none,
+      large: none,
+    });
     expect(queued).toBe(0);
     expect((await tracking.getState(TENANT, 'orders', 'PO-1'))?.value).toBe('old');
     expect((await tracking.listRuns(TENANT, {})).items).toEqual([]);

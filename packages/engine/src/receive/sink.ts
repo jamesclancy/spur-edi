@@ -9,12 +9,13 @@ import {
 } from '@spur/channels';
 import { createSnapshotLoader } from '@spur/config-compiler';
 import { SpurError } from '@spur/domain';
-import type { Artifact, CompiledChannel, Job } from '@spur/ports';
+import type { Artifact, CompiledChannel, Job, QueueName } from '@spur/ports';
 import { archiveCopy, archiveKey } from '../archive.ts';
 import { planChunks } from '../chunks.ts';
 import { type CommitInput, commitStage } from '../commit.ts';
 import { LEASE_SECONDS } from '../handler.ts';
 import { sendJobs } from '../jobs.ts';
+import { fileLimitsOf, hasLargePath, isAboveLambdaCap } from '../large.ts';
 import { correlationOf, errorFields, withCorrelation } from '../logging.ts';
 import { createMetrics } from '../metrics.ts';
 import { inboundLegOf } from '../parse/config.ts';
@@ -23,13 +24,14 @@ import { sniffEditype } from '../sniff.ts';
 import { childTrace, newTraceparent } from '../trace.ts';
 import type { EngineDeps, StageOutcome } from '../types.ts';
 import { fanOutChunks } from './chunk-artifacts.ts';
-import { DEFAULT_MAX_FILE_BYTES, readCapped } from './limits.ts';
+import { type FileLimits, readCapped } from './limits.ts';
 import { inboundKey, sha256Hex, storeInbound } from './objects.ts';
 
 export interface ReceiveDeps
-  extends Pick<EngineDeps, 'adapters' | 'log' | 'metrics' | 'beforeRunCompletes'> {
-  /** Size cap in bytes; `maxFileBytesFrom(env)` reads it. Default 50 MB (NFR-06). */
-  maxFileBytes?: number;
+  extends Pick<
+    EngineDeps,
+    'adapters' | 'log' | 'metrics' | 'beforeRunCompletes' | 'maxFileBytes' | 'largeFileMaxBytes'
+  > {
   /** Channel types the process registered; `runRoute` polls only those whose adapter has `poll`. */
   channels: EngineDeps['channels'];
 }
@@ -49,7 +51,7 @@ const DUPLICATE_MESSAGE =
 export function createReceiveSink(deps: ReceiveDeps): ReceiveSink {
   const { adapters } = deps;
   const { blobs, tracking, clock } = adapters;
-  const maxFileBytes = deps.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
+  const limits = fileLimitsOf(deps);
   const snapshots = createSnapshotLoader(adapters.configSnapshots);
 
   return {
@@ -59,7 +61,9 @@ export function createReceiveSink(deps: ReceiveDeps): ReceiveSink {
       const found = await tracking.getArtifact(tenantId, id);
       if (found !== null && opts.artifactId !== undefined) throw idTaken(id);
 
-      const bytes = await readCapped(file, maxFileBytes, opts.signal);
+      // CR-044: up to the large-file cap; above the Lambda cap the file's jobs go to `large`.
+      const bytes = await readCapped(file, limits.largeFileMaxBytes, opts.signal);
+      const large = bytes.length > limits.maxFileBytes;
       const sha256 = sha256Hex(bytes);
       const now = clock.now();
       const meta = { tenantId, artifactId: id, contentType: 'application/octet-stream', sha256 };
@@ -81,7 +85,8 @@ export function createReceiveSink(deps: ReceiveDeps): ReceiveSink {
           // Without a route the process job fails the file with CONFIG_INVALID.
           ...(inbound === undefined ? {} : { routeId: inbound.route.id }),
           ...(legEditype === undefined ? {} : { editype: legEditype }),
-          blob: { key },
+          // The size lets a job of the file that reaches `process` pass it on to `large`.
+          blob: large ? { key, length: bytes.length } : { key },
         }));
       // Two callers used one id at the same time, and the other one created the artifact.
       if (artifact.runId !== opts.runId) throw idTaken(id);
@@ -103,8 +108,9 @@ export function createReceiveSink(deps: ReceiveDeps): ReceiveSink {
       let settled = true;
       if (artifact.status === 'queued' || artifact.status === 'processing') {
         const editype = legEditype ?? sniffEditype(bytes);
-        settled = await settle(receipt, settings, firstId, () =>
-          editype === undefined
+        // A large file is scanned and cut into chunks by its process job, on `large`.
+        settled = await settle(receipt, settings, firstId, limits, () =>
+          editype === undefined || large
             ? undefined
             : fanOutOf({ ...artifact, editype }, planChunks(bytes, editype)),
         );
@@ -176,11 +182,12 @@ async function settle(
   receipt: Receipt,
   { duplicatePolicy }: CommonInboundSettings,
   firstId: string | undefined,
+  limits: FileLimits,
   plan: () => StageOutcome | undefined,
 ): Promise<boolean> {
   const { adapters, job } = receipt;
   if (firstId !== undefined) {
-    await resendQueued(receipt, firstId);
+    await resendQueued(receipt, firstId, limits);
     if (duplicatePolicy !== 'allow') {
       await refuse(receipt, duplicatePolicy, firstId);
       return true;
@@ -188,7 +195,8 @@ async function settle(
   }
   const fanOut = plan();
   if (fanOut === undefined) {
-    await sendJobs(adapters.queue, 'process', [job]);
+    const queue = processQueueOf(receipt.artifact, limits, adapters.clock.now());
+    await sendJobs(adapters.queue, queue, [job]);
     return false;
   }
   await commitLeased(receipt, LEASE_SECONDS, fanOut);
@@ -200,11 +208,21 @@ async function settle(
  * inbound-seen item and the job leaves such a file, and its next poll arrives here as a duplicate.
  * If the job was not lost, the lease drops this one. SPEC-Q-269
  */
-async function resendQueued({ adapters, job, trace }: Receipt, firstId: string): Promise<void> {
+async function resendQueued(
+  { adapters, job, trace }: Receipt,
+  firstId: string,
+  limits: FileLimits,
+): Promise<void> {
   const first = await adapters.tracking.getArtifact(job.tenantId, firstId);
   if (first?.status !== 'queued' || first.stage !== 'received') return;
-  await sendJobs(adapters.queue, 'process', [rootJob(first, trace.traceparent)]);
+  await sendJobs(adapters.queue, processQueueOf(first, limits, adapters.clock.now()), [
+    rootJob(first, trace.traceparent),
+  ]);
 }
+
+/** `large` for a queued file above the Lambda cap (CR-044), `process` otherwise. */
+const processQueueOf = (file: Artifact, limits: FileLimits, now: Date): QueueName =>
+  hasLargePath(limits) && isAboveLambdaCap(file, limits, now) ? 'large' : 'process';
 
 /** REQ-CH-003 `skip` and `error`: the duplicate ends here, with no process job. */
 async function refuse(

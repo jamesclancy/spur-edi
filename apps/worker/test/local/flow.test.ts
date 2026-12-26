@@ -160,3 +160,25 @@ describe('local worker on the demo route (WP-310)', () => {
     });
   });
 });
+
+describe('the large-file path on the local worker (CR-044)', () => {
+  it('CR-044 AC3 dev:lite consumes the large queue: a file above the lowered Lambda cap is processed end to end', async () => {
+    const setup = await demoSetup({ SPUR_MAX_FILE_BYTES: '100' });
+    const worker = await startDemoWorker(setup);
+    const { tracking, search } = worker.runtime.adapters;
+
+    await dropSample(setup);
+    const name = await outboundFile(setup);
+    const written = JSON.parse(await readFile(join(setup.folders.outbound, name), 'utf8'));
+    expect(written).toMatchObject({ header: { orderNumber: 'PO-DEMO-1' } });
+    const [indexed] = await waitFor(async () => {
+      const found = await indexedInboundFiles(search);
+      return found.length > 0 ? found : undefined;
+    });
+    const file = await tracking.getArtifact(TENANT, indexed?.id ?? '');
+    // Only a file above the Lambda cap records its size: it went through `large`.
+    expect(file?.blob?.length).toBeGreaterThan(100);
+    const run = await finishedRun(tracking, file?.runId ?? '');
+    expect(run).toMatchObject({ status: 'ok', counts: { pending: 0, ok: 4, error: 0 } });
+  });
+});

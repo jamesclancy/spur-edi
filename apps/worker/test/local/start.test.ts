@@ -17,6 +17,7 @@ vi.mock('@spur/engine', async (original) => {
       process: vi.fn(h.process),
       flush: vi.fn(h.flush),
       deliver: vi.fn(h.deliver),
+      large: vi.fn(h.large),
     };
   };
   return { ...actual, createEngineHandlers: vi.fn(createEngineHandlers) };
@@ -72,6 +73,12 @@ describe('startLocalWorker (WP-310)', () => {
       SPUR_WORKER_PROCESS_CONCURRENCY: 2,
       SPUR_WORKER_TENANTS: [TENANT, '01940000-0000-7000-8000-000000000002'],
     });
+  });
+
+  it('CR-044 the large queue runs one job at a time by default, and the caps are validated at start', async () => {
+    expect(parseLocalWorkerEnv({ SPUR_RUNTIME: 'memory' }).SPUR_WORKER_LARGE_CONCURRENCY).toBe(1);
+    const setup = await demoSetup({ SPUR_MAX_FILE_BYTES: '100', SPUR_LARGE_FILE_MAX_BYTES: '99' });
+    await expect(startDemoWorker(setup)).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
   });
 
   it('CR-035 AC13 SPUR_STALE_QUEUED_SECONDS lowers the age limit locally and must be a positive integer', () => {
@@ -148,5 +155,8 @@ describe('startLocalWorker (WP-310)', () => {
     };
     await consumed?.deliver([received]);
     expect(engineHandlers.deliver).toHaveBeenCalledWith([received]);
+    // CR-044: the local worker consumes `large` with the engine's handler too.
+    await consumed?.large([received]);
+    expect(engineHandlers.large).toHaveBeenCalledWith([received]);
   });
 });

@@ -6,7 +6,7 @@ import {
   type SQSClient,
 } from '@aws-sdk/client-sqs';
 import { awsErrorInfo } from './aws-errors.ts';
-import { QUEUE_NAMES, type QueueUrls } from './sqs-queue.ts';
+import { configuredQueues, type QueueUrls } from './sqs-queue.ts';
 
 // Local and test use only, like bootstrapTrackingTable: in AWS these come from CDK (WP-601).
 
@@ -57,8 +57,8 @@ export async function bootstrapQueues(
   options: { visibilityTimeoutSeconds?: number } = {},
 ): Promise<string[]> {
   const created: string[] = [];
-  for (const queue of QUEUE_NAMES) {
-    const name = queueNameOf(queueUrls[queue]);
+  for (const queue of configuredQueues(queueUrls)) {
+    const name = queueNameOf(queueUrls[queue] ?? '');
     if (await queueExists(client, name)) continue;
     const dlq = await client.send(new CreateQueueCommand({ QueueName: `${name}-dlq` }));
     const attributes = await client.send(

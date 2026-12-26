@@ -27,7 +27,7 @@ afterAll(() => client.destroy());
 async function newQueues() {
   const queueUrls = localQueueUrls(parseLocalStackEnv(stackEnv()));
   const options = { visibilityTimeoutSeconds: STEP_SECONDS };
-  expect(await bootstrapQueues(client, queueUrls, options)).toHaveLength(4);
+  expect(await bootstrapQueues(client, queueUrls, options)).toHaveLength(5);
   expect(await bootstrapQueues(client, queueUrls, options)).toEqual([]);
   return {
     queueUrls,
@@ -47,7 +47,7 @@ describeJobQueue('SQS adapters against ElasticMQ', async () => {
     // Received messages stay hidden for a while, so collect them by id across calls.
     deadLetters: async (name: QueueName) => {
       const dlq = await client.send(
-        new GetQueueUrlCommand({ QueueName: `${queueNameOf(queueUrls[name])}-dlq` }),
+        new GetQueueUrlCommand({ QueueName: `${queueNameOf(queueUrls[name] ?? '')}-dlq` }),
       );
       const out = await client.send(
         new ReceiveMessageCommand({ QueueUrl: dlq.QueueUrl, MaxNumberOfMessages: 10 }),
@@ -71,6 +71,7 @@ describe('SQS adapters against ElasticMQ (WP-313)', () => {
       ingest: idle,
       flush: idle,
       deliver: idle,
+      large: idle,
       process: async (batch) => {
         sizes.push(batch.length);
         for (const { job } of batch) ids.add(job.artifactId);
@@ -97,6 +98,7 @@ describe('SQS adapters against ElasticMQ (WP-313)', () => {
       process: idle,
       flush: idle,
       deliver: idle,
+      large: idle,
       ingest: async () => {
         started = true;
         await new Promise<void>((resolve) => {

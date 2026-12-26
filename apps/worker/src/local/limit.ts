@@ -45,6 +45,7 @@ export function gateHandlers(
       process: gate(handlers.process, limits.process),
       flush: gate(handlers.flush, limits.flush),
       deliver: gate(handlers.deliver, limits.deliver),
+      large: gate(handlers.large, limits.large),
     },
     close() {
       closed = true;
