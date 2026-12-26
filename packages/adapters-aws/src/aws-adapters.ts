@@ -88,6 +88,14 @@ export const awsAdapterEnvSchema = z.object({
   SPUR_OIDC_AUDIENCE: z.string().min(1),
   SPUR_OIDC_JWKS_URI: httpsUrl.optional(),
   /**
+   * The channel-subnet function the API invokes for `testChannel` (Q-725, Q-726): a name or ARN.
+   * Without it the API's connection test answers CONFIG_INVALID.
+   */
+  SPUR_CHANNEL_TEST_FUNCTION: z
+    .string()
+    .regex(/^[A-Za-z0-9:_-]{1,170}$/, 'Not a Lambda function name or ARN')
+    .optional(),
+  /**
    * The operator's allowed networks, comma-separated CIDRs: the same variable and parsing as the
    * API's (REQ-SEC-012, CR-038 open point 2, P6 note 6).
    */
@@ -109,15 +117,31 @@ const LOCAL_ONLY = [
   'SPUR_S3_FORCE_PATH_STYLE',
 ] as const;
 
+/**
+ * The AWS SDK's own endpoint variables: `AWS_ENDPOINT_URL` and `AWS_ENDPOINT_URL_<SERVICE>`.
+ * Every SDK client without an explicit endpoint reads them, the tenant `s3` channel clients
+ * included, so under `aws` their presence stops start-up (section 4, AC2). Lambda never sets them.
+ */
+export function isSdkEndpointVariable(name: string): boolean {
+  return name === 'AWS_ENDPOINT_URL' || name.startsWith('AWS_ENDPOINT_URL_');
+}
+
+/** The variables refused under `aws`, by name only (their values are never read). */
+function refusedVariables(source: Record<string, string | undefined>): string[] {
+  const names = Object.keys(source).filter(
+    (name) => source[name] !== undefined && isSdkEndpointVariable(name),
+  );
+  for (const name of LOCAL_ONLY) if (source[name] !== undefined) names.push(name);
+  return names.sort().map((name) => `${name}: Not allowed under SPUR_RUNTIME=aws`);
+}
+
 /** Paths and messages only, never values: an environment value can be a secret. */
 export function parseAwsAdapterEnv(source: Record<string, string | undefined>): AwsAdapterEnv {
   const parsed = awsAdapterEnvSchema.safeParse(source);
   const problems = parsed.success
     ? []
     : parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
-  for (const name of LOCAL_ONLY) {
-    if (source[name] !== undefined) problems.push(`${name}: Not allowed under SPUR_RUNTIME=aws`);
-  }
+  problems.push(...refusedVariables(source));
   if (!parsed.success || problems.length > 0) {
     throw new SpurError(
       'CONFIG_INVALID',
@@ -139,14 +163,18 @@ export const awsChannelEnvSchema = awsAdapterEnvSchema.pick({
   SPUR_S3_BUCKET: true,
   SPUR_DEPLOYMENT_BUCKETS: true,
   SPUR_S3_RETENTION_TAGS: true,
+  SPUR_CHANNEL_TEST_FUNCTION: true,
 });
 export type AwsChannelEnv = z.infer<typeof awsChannelEnvSchema>;
 
 /** `awsChannelEnvSchema`, with CONFIG_INVALID naming paths, never values. */
 export function parseAwsChannelEnv(source: Record<string, string | undefined>): AwsChannelEnv {
   const parsed = awsChannelEnvSchema.safeParse(source);
-  if (parsed.success) return parsed.data;
-  const problems = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+  const problems = [
+    ...(parsed.success ? [] : parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`)),
+    ...refusedVariables(source),
+  ];
+  if (parsed.success && problems.length === 0) return parsed.data;
   throw new SpurError('CONFIG_INVALID', `Invalid aws channel environment: ${problems.join('; ')}`, {
     details: { problems },
   });

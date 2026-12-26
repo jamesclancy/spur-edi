@@ -8,6 +8,7 @@ import {
   createAwsAdapters,
   deploymentBucketsOf,
   parseAwsAdapterEnv,
+  parseAwsChannelEnv,
   uploadHeadersFor,
 } from '../src/index.ts';
 
@@ -135,12 +136,46 @@ describe('awsAdapterEnvSchema (WP-604b deliverable 1)', () => {
     'SPUR_SQS_ENDPOINT',
     'SPUR_DYNAMODB_ENDPOINT',
     'SPUR_S3_FORCE_PATH_STYLE',
-  ])('section 4 AC2 %s, a local-only override, is refused under aws without its value', (name) => {
-    const value = 'override-value-0042';
-    const error = thrown(() => parseAwsAdapterEnv({ ...AWS_ENV, [name]: value }));
-    expect(error.code).toBe('CONFIG_INVALID');
-    expect(error.message).toContain(name);
-    expect(JSON.stringify({ m: error.message, d: error.details })).not.toContain(value);
+    // The SDK's own endpoint variables, read by every client without an explicit endpoint.
+    'AWS_ENDPOINT_URL',
+    'AWS_ENDPOINT_URL_S3',
+    'AWS_ENDPOINT_URL_SECRETS_MANAGER',
+    'AWS_ENDPOINT_URL_LAMBDA',
+  ])(
+    'section 4 AC2 %s, an endpoint or key override, is refused under aws without its value',
+    (name) => {
+      const value = 'http://override-value-0042.example';
+      for (const parse of [parseAwsAdapterEnv, parseAwsChannelEnv]) {
+        const error = thrown(() => parse({ ...AWS_ENV, [name]: value }));
+        expect(error.code).toBe('CONFIG_INVALID');
+        expect(error.message).toContain(name);
+        expect(JSON.stringify({ m: error.message, d: error.details })).not.toContain(value);
+      }
+    },
+  );
+
+  it('section 4 AC2 with AWS_ENDPOINT_URL set no set is built and no request is redirected', async () => {
+    const requests: string[] = [];
+    const server = createServer((req, res) => {
+      requests.push(req.url ?? '');
+      res.end('{}');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const saved = process.env.AWS_ENDPOINT_URL;
+    process.env.AWS_ENDPOINT_URL = endpoint;
+    built.length = 0;
+    try {
+      const error = thrown(() => createAwsAdapters({ ...AWS_ENV, AWS_ENDPOINT_URL: endpoint }));
+      expect(error.code).toBe('CONFIG_INVALID');
+      expect(error.message).not.toContain(endpoint);
+      expect(built).toEqual([]);
+      expect(requests).toEqual([]);
+    } finally {
+      if (saved === undefined) delete process.env.AWS_ENDPOINT_URL;
+      else process.env.AWS_ENDPOINT_URL = saved;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   it('REQ-SEC-012 P6 note 6 SPUR_CHANNEL_ALLOWED_NETWORKS parses as the API parses it', () => {
