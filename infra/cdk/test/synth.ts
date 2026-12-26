@@ -9,11 +9,14 @@ import type { CloudAssembly } from 'aws-cdk-lib/cx-api';
 import { buildSpurApp, SPUR_APP_CONTEXT, type SpurStacks } from '../src/app.ts';
 import {
   ENVIRONMENT_NAMES,
+  type EnvironmentConfig,
   type EnvironmentName,
   loadEnvironmentConfig,
 } from '../src/config/index.ts';
 import type { NextSiteCode } from '../src/constructs/next-site.ts';
 import type { FunctionCodeFactory } from '../src/functions/bundle.ts';
+import { AuthStack } from '../src/stacks/auth-stack.ts';
+import { KeysStack } from '../src/stacks/keys-stack.ts';
 
 export { ENVIRONMENT_NAMES };
 
@@ -79,12 +82,25 @@ export const stubWebCode = (): NextSiteCode => {
   };
 };
 
+/**
+ * The keys and auth stacks alone, for a config variant (federation, self sign-up, a custom
+ * domain): faster than a whole app, and cleaned up with the other assemblies.
+ */
+export function synthAuthStack(config: EnvironmentConfig): Template {
+  const app = new App({ outdir: tempDir('b603b-auth-'), context: { ...SPUR_APP_CONTEXT } });
+  const env = { account: config.account, region: config.region };
+  const keys = new KeysStack(app, 'keys', { env, config });
+  const auth = new AuthStack(app, 'auth', { env, config, key: keys.key });
+  return Template.fromStack(auth);
+}
+
 export interface SynthResult {
   readonly app: App;
   readonly stacks: SpurStacks;
   readonly assembly: CloudAssembly;
   readonly templates: {
     readonly keys: Template;
+    readonly auth: Template;
     readonly network: Template;
     readonly storage: Template;
     readonly data: Template;
@@ -124,6 +140,7 @@ export function synthEnvironment(name: EnvironmentName): SynthResult {
     assembly,
     templates: {
       keys: Template.fromStack(stacks.keys),
+      auth: Template.fromStack(stacks.auth),
       network: Template.fromStack(stacks.network),
       storage: Template.fromStack(stacks.storage),
       data: Template.fromStack(stacks.data),

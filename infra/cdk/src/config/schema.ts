@@ -110,6 +110,91 @@ const mtls = z.strictObject({
   truststoreVersion: z.string().min(1).optional(),
 });
 
+/**
+ * A federated provider's attribute mapping (CR-039 option D): `email` and `email_verified` only,
+ * each from a claim or SAML attribute the provider sends. `emailVerified` is optional here so the
+ * refusal can name the provider (see `superRefine`); a provider without it fails synth.
+ */
+const federatedAttributeMapping = z.strictObject({
+  email: z.string().min(1),
+  emailVerified: z.string().min(1).optional(),
+});
+
+/** Cognito identity provider names: 3 to 32 characters, letters, digits and hyphens. */
+const providerName = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9-]{1,30}[A-Za-z0-9]$/, 'must be 3 to 32 letters, digits or hyphens')
+  .refine((name) => name.toLowerCase() !== 'cognito', 'must not be "Cognito"');
+
+const httpsUrl = z.url({ protocol: /^https$/ });
+
+/** A SAML or OIDC identity provider of the user pool (WP-603b deliverable 2). */
+const identityProvider = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('saml'),
+    name: providerName,
+    /** The IdP's metadata document. */
+    metadataUrl: httpsUrl,
+    attributeMapping: federatedAttributeMapping,
+  }),
+  z.strictObject({
+    type: z.literal('oidc'),
+    name: providerName,
+    issuer: httpsUrl,
+    clientId: z.string().min(1),
+    /** Scopes asked of the provider; `email` must be among them for the mapping to work. */
+    scopes: z.array(z.string().min(1)).min(1).default(['openid', 'email']),
+    attributeMapping: federatedAttributeMapping,
+  }),
+]);
+export type IdentityProviderConfig = z.output<typeof identityProvider>;
+
+/** A Cognito domain prefix: lower case, digits, hyphens; no reserved word. */
+const cognitoDomainPrefix = z
+  .string()
+  .regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/, 'must be lower case letters, digits and hyphens')
+  .refine((p) => !/aws|amazon|cognito/.test(p), 'must not contain aws, amazon or cognito');
+
+/** Cognito's token validity limits: access and ID 5 min to 1 day, refresh 1 hour to 10 years. */
+const tokenMinutes = z.number().int().min(5).max(1440);
+
+/**
+ * The Cognito user pool and the console's app client (WP-603b, ADR-010, Q-699).
+ */
+const auth = z.strictObject({
+  /** AC7: off unless the environment turns it on. */
+  selfSignUp: z.boolean().default(false),
+  /** The hosted sign-in domain: a Cognito prefix, or a custom host in the zone. */
+  domain: z.union([
+    z.strictObject({ prefix: cognitoDomainPrefix }),
+    z.strictObject({ customDomain: hostName }),
+  ]),
+  passwordPolicy: z
+    .strictObject({
+      minLength: z.number().int().min(8).max(99).default(12),
+      requireLowercase: z.boolean().default(true),
+      requireUppercase: z.boolean().default(true),
+      requireDigits: z.boolean().default(true),
+      requireSymbols: z.boolean().default(true),
+      tempPasswordValidityDays: z.number().int().min(1).max(365).default(3),
+    })
+    .prefault({}),
+  /**
+   * Threat protection for sign-in (Cognito's advanced security): `off` keeps the Essentials plan,
+   * `audit` and `enforced` need the Plus plan.
+   */
+  threatProtection: z.enum(['off', 'audit', 'enforced']),
+  tokenValidity: z
+    .strictObject({
+      accessTokenMinutes: tokenMinutes.default(60),
+      idTokenMinutes: tokenMinutes.default(60),
+      refreshTokenDays: z.number().int().min(1).max(3650).default(30),
+    })
+    .prefault({}),
+  /** Federation; none by default. */
+  identityProviders: z.array(identityProvider).default([]),
+});
+
 /** NFR-12: Aurora backups (and so point-in-time recovery) reach back 35 days in prod. */
 export const PROD_BACKUP_RETENTION_DAYS = 35;
 
@@ -262,6 +347,14 @@ const indexerStream = z.strictObject({
   retryAttempts: z.number().int().min(0).max(10_000),
 });
 
+/** CR-039 option D: why a federated provider without an `email_verified` mapping is refused. */
+export function missingEmailVerifiedMessage(provider: string): string {
+  return (
+    `identity provider "${provider}" must map email_verified from the provider's verified-email ` +
+    'claim (CR-039 option D)'
+  );
+}
+
 export const environmentConfigSchema = z
   .strictObject({
     envName: z.enum(ENVIRONMENT_NAMES),
@@ -306,13 +399,10 @@ export const environmentConfigSchema = z
     /** `SPUR_SES_SENDER`, the From address of mail the deployment sends. */
     mailSender: z.email(),
     /**
-     * `SPUR_OIDC_ISSUER` and `SPUR_OIDC_AUDIENCE`, which `awsAdapterEnvSchema` requires on every
-     * function. Placeholders until WP-603b sets them from Cognito (Q-730).
+     * The Cognito user pool; `SPUR_OIDC_*` and the console's `OIDC_*` come from it (WP-603b,
+     * Q-730).
      */
-    oidc: z.strictObject({
-      issuer: z.url({ protocol: /^https$/ }),
-      audience: z.string().min(1),
-    }),
+    auth,
     /** Route 53 zone and host names of the console and API (WP-603). */
     domains,
     /** WAF limits and stage throttling of the API edge (WP-603, Q-694). */
@@ -356,6 +446,32 @@ export const environmentConfigSchema = z
         });
       }
     }
+    if ('customDomain' in config.auth.domain && !inZone(config.auth.domain.customDomain)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['auth', 'domain', 'customDomain'],
+        message: `must be in the hosted zone ${config.domains.zoneName}`,
+      });
+    }
+    const providerNames = new Set<string>();
+    config.auth.identityProviders.forEach((provider, i) => {
+      // CR-039 option D: an email the provider has not verified must never reach a token.
+      if (provider.attributeMapping.emailVerified === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['auth', 'identityProviders', i, 'attributeMapping', 'emailVerified'],
+          message: missingEmailVerifiedMessage(provider.name),
+        });
+      }
+      if (providerNames.has(provider.name)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['auth', 'identityProviders', i, 'name'],
+          message: 'must be distinct',
+        });
+      }
+      providerNames.add(provider.name);
+    });
     if (config.mtls !== undefined && !inZone(config.mtls.domain)) {
       ctx.addIssue({
         code: 'custom',

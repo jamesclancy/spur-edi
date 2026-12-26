@@ -57,10 +57,17 @@ export const prod: EnvironmentConfigInput = {
   },
   logRetentionDays: 365,
   indexerStream: { batchSize: 100, maxBatchingWindowSeconds: 1, retryAttempts: 10 },
-  // Q-730: the sender is in the environment's zone (a placeholder until the first deploy, Q-776);
-  // the OIDC issuer and audience stay placeholders until WP-603b sets them from Cognito.
+  // Q-730: the sender is in the environment's zone (a placeholder until the first deploy, Q-776).
   mailSender: 'noreply@spur.invalid',
-  oidc: { issuer: 'https://auth.spur.invalid', audience: 'spur-prod' },
+  // WP-603b: the Cognito user pool. SPUR_OIDC_* and the console's OIDC_* come from it (Q-730).
+  // The domain prefix is global to the region; the spec owner may change it before the first
+  // deploy (Q-776).
+  auth: {
+    selfSignUp: false,
+    domain: { prefix: 'spur-prod' },
+    threatProtection: 'enforced',
+    identityProviders: [],
+  },
   // Q-776: placeholders under the reserved .invalid domain until the spec owner names the
   // real zone. consoleOrigins must include the console's origin.
   domains: {

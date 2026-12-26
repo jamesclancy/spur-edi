@@ -12,6 +12,7 @@ Each environment gets stacks named `spur-<env>-<stack>`. Every resource is tagge
 | Stack | Contents |
 | --- | --- |
 | `keys` | The environment's customer-managed KMS key, rotation on, alias `alias/spur-<env>` (REQ-SEC-003). |
+| `auth` | Cognito user pool `spur-<env>` (WP-603b, ADR-010): sign-in by email, email required and verified, optional TOTP MFA, its hosted domain, optional SAML or OIDC federation from config, and the console's confidential app client, whose secret goes into `spur/<env>/web/oidc-client`. See "Sign-in" below. |
 | `network` | One VPC across the configured AZs: public subnets with a NAT gateway and Elastic IP per AZ (REQ-ARC-004), `application` subnets (API, `migrate`), `channel` subnets (`poll-channel`, `job-deliver`) whose network ACL denies the VPC CIDR and the private and special-purpose ranges of REQ-SEC-012 (CR-038, Q-701), S3 and DynamoDB gateway endpoints, and security groups for later stacks. Outputs: `NatElasticIp<n>` and `EgressAddresses` (comma-separated, for `SPUR_EGRESS_ADDRESSES`). |
 | `storage` | The payload bucket `spur-<env>-payloads`: SSE-KMS with the environment key, TLS 1.2 only, versioned, public access blocked, CORS for presigned PUT and GET from the console, and lifecycle rules by the `spur-retention` object tag (Q-703). |
 | `data` | Aurora PostgreSQL Serverless v2 (17.x from config) encrypted with the environment key, a writer and a reader in different AZs, `rds.force_ssl` on, in the application subnets (REQ-SEC-004, NFR-07, NFR-12). Secrets `spur/<env>/db/owner` (master, `spur_owner`) and `spur/<env>/db/app` (`spur_app`), KMS-encrypted (Q-692). RDS Proxy `spur-<env>-db-proxy`: TLS required, authenticates with the application secret only. The cluster's security group admits only RDS Proxy and migrate. Exports the endpoints, secret ARNs and the ARN pattern `spur/<env>/channels/*` reserved for channel secrets (WP-604). |
@@ -36,8 +37,7 @@ Network ACLs do not filter traffic to Amazon DNS or to the instance metadata ser
 channel NACL does not block the metadata service. The control for that is that Lambda has no
 metadata service and no EC2 instance or container task runs in the VPC (Q-701 point 3).
 
-Later work packages add the inbound, web, auth and observability stacks
-(section 6).
+Later work packages add the observability stack (section 6).
 
 ## Synth
 
@@ -80,7 +80,13 @@ three environments with dummy account ids and checks them with `aws-cdk-lib/asse
 | `logRetentionDays` | Retention of every function's log group (a CloudWatch Logs value). |
 | `indexerStream` | The indexer's stream `batchSize`, `maxBatchingWindowSeconds` and `retryAttempts`. |
 | `channelAllowedNetworks` | Operator CIDRs channels may reach (`SPUR_CHANNEL_ALLOWED_NETWORKS`, REQ-SEC-012); default none. |
-| `mailSender`, `oidc.issuer`, `oidc.audience` | `SPUR_SES_SENDER` and `SPUR_OIDC_*`; placeholders until WP-603 and WP-603b (Q-730). |
+| `mailSender` | `SPUR_SES_SENDER`; a placeholder until the real zone is set (Q-730, Q-776). |
+| `auth.selfSignUp` | Lets people create their own account; off by default. |
+| `auth.domain` | The hosted sign-in domain: `{ prefix }` (a Cognito domain, unique in the region) or `{ customDomain }` (a host in the zone, with a certificate and an alias record). |
+| `auth.passwordPolicy` | Minimum length (default 12), required character classes (all on), temporary password validity (3 days). |
+| `auth.threatProtection` | `off` (Essentials plan), `audit` or `enforced` (Plus plan, Cognito threat protection). |
+| `auth.tokenValidity` | Access and ID token minutes (default 60), refresh token days (default 30). |
+| `auth.identityProviders` | SAML (`metadataUrl`) or OIDC (`issuer`, `clientId`, `scopes`) providers; none by default. Each must map `attributeMapping.email` and `attributeMapping.emailVerified`, or synth fails naming the provider (CR-039 option D). An OIDC provider's client secret is read at deploy from `spur/<env>/auth/idp/<name>`, which the operator creates. |
 | `deletionProtection` | Stack termination protection, and deletion protection of the cluster and the table; must be true in `staging` and `prod`. |
 | `removalPolicy` | `retain` or `destroy` for the key, bucket and Elastic IPs; must be `retain` in `staging` and `prod`. |
 
@@ -106,6 +112,36 @@ In `test` the removal policy is `destroy`: `cdk destroy --all -c env=test ...` d
 (after a 30-day wait) and the Elastic IPs, and fails on a bucket that still holds objects, so
 empty the bucket first. `staging` and `prod` retain the key, the bucket, the Elastic IPs, the
 cluster, the secrets, the table and the domain, and their stacks are termination-protected.
+
+## Sign-in
+
+The `auth` stack's user pool issues the tokens the API and the console verify with generic OIDC
+(ADR-010). Every function gets `SPUR_OIDC_ISSUER` (the pool's issuer,
+`https://cognito-idp.<region>.amazonaws.com/<pool id>`, whose discovery serves the JWKS) and
+`SPUR_OIDC_AUDIENCE` (the console client's id, which Cognito access tokens carry as
+`client_id`); the `api` function also gets `SPUR_OIDC_USERINFO_URI`, the hosted domain's
+`/oauth2/userInfo`, where it reads verified emails (P6 note 4, CR-039). The console server gets
+the same issuer and client id as `OIDC_ISSUER` and `OIDC_CLIENT_ID`, and `OIDC_SCOPE=openid email
+profile`, the client's scopes.
+
+The console client allows only the authorization code grant, with the callback
+`https://<console>/auth/callback` and the logout URL `https://<console>/`. Its secret is copied
+by CloudFormation from the client into `spur/<env>/web/oidc-client` (the template holds a
+`Fn::GetAtt` only, never the value); the console reads it through the secrets extension.
+
+The pool requires an email and confirms it by code before a self-registered account can sign in,
+and keeps a changed address unverified, and out of tokens, until it is confirmed. A federated
+provider must map `email_verified` from its own claim. These are a second layer: the API stores an
+email only when the token or userinfo says it is verified (REQ-SEC-013). Administrators who
+create users should send the invitation to the address and leave `email_verified` to Cognito
+(Q-815).
+
+**Per-tenant MFA is not enforced.** MFA is optional with TOTP for every user (Q-699); a tenant
+cannot yet require it. CR-041 (WP-711) adds that: a pre-token-generation trigger, event version
+2, puts the authentication method into the access token, and the API refuses a token without MFA
+for a tenant that requires it. Add the trigger to `AuthStack.userPool`; the pool's feature plan
+(Essentials or Plus) already allows access-token customization. Real sign-in against the
+deployed pool is a step of the G6 checklist (Q-690).
 
 ## Edge secrets: who can see them and how to rotate them
 

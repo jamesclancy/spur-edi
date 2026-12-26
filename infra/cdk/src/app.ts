@@ -4,6 +4,7 @@ import type { NextSiteCode } from './constructs/next-site.ts';
 import { FunctionEnvironmentGuard } from './constructs/spur-function.ts';
 import type { FunctionCodeFactory } from './functions/bundle.ts';
 import { ApiStack } from './stacks/api-stack.ts';
+import { AuthStack } from './stacks/auth-stack.ts';
 import { DataStack } from './stacks/data-stack.ts';
 import { EdgeStack } from './stacks/edge-stack.ts';
 import { InboundStack } from './stacks/inbound-stack.ts';
@@ -26,6 +27,7 @@ export const SPUR_APP_CONTEXT: Readonly<Record<string, unknown>> = {
 
 export interface SpurStacks {
   readonly keys: KeysStack;
+  readonly auth: AuthStack;
   readonly network: NetworkStack;
   readonly storage: StorageStack;
   readonly data: DataStack;
@@ -65,6 +67,11 @@ export function buildSpurApp(
   const keys = new KeysStack(app, name('keys'), {
     ...common,
     description: `spur ${config.envName}: customer-managed KMS key`,
+  });
+  const auth = new AuthStack(app, name('auth'), {
+    ...common,
+    key: keys.key,
+    description: `spur ${config.envName}: Cognito user pool and the console's app client`,
   });
   const network = new NetworkStack(app, name('network'), {
     ...common,
@@ -114,6 +121,7 @@ export function buildSpurApp(
     payloadBucket: storage.payloadBucket,
     trackingTable: tracking.table,
     search,
+    auth,
     functionCode: options.functionCode,
     description: `spur ${config.envName}: job queues, job functions, scheduler and indexer`,
   });
@@ -124,6 +132,7 @@ export function buildSpurApp(
     data,
     search,
     workers,
+    auth,
     key: keys.key,
     functionCode: options.functionCode,
     description: `spur ${config.envName}: HTTP API, api and inbound-http functions`,
@@ -132,6 +141,7 @@ export function buildSpurApp(
     ...common,
     key: keys.key,
     payloadBucket: storage.payloadBucket,
+    auth,
     webCode: options.webCode,
     description: `spur ${config.envName}: console (OpenNext on CloudFront, S3 and Lambda)`,
   });
@@ -160,6 +170,7 @@ export function buildSpurApp(
 
   const stacks: SpurStacks = {
     keys,
+    auth,
     network,
     storage,
     data,
