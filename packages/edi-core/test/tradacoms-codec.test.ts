@@ -5,6 +5,7 @@ import type { GrammarDocument } from '@spur/grammar';
 import * as fc from 'fast-check';
 import iconv from 'iconv-lite';
 import { describe, expect, it } from 'vitest';
+import { scanTradacomsWithIssues } from '../src/codecs/tradacoms/tokenizer.ts';
 import {
   createCodecRegistry,
   type Issue,
@@ -123,7 +124,7 @@ describe('WP-702 TRADACOMS reader', () => {
   });
 
   it('REQ-GRM-004 bad input gives issues: empty input, a bad tag, a segment outside a message, a missing terminator', () => {
-    expect(tokenize(' \r\n').issues).toMatchObject([{ code: 'PARSE_SYNTAX', offset: 3 }]);
+    expect(tokenize(' \r\n').issues).toMatchObject([{ code: 'PARSE_SYNTAX', offset: 0 }]);
     expect(codes(tokenize(`${STX}zz=1'END=0'`).issues)).toEqual(['PARSE_SYNTAX']);
     expect(tokenize(`${STX}ZHD=1'END=0'`).issues).toMatchObject([
       { code: 'ENVELOPE_INVALID', recordId: 'ZHD', segment: 2, offset: STX.length },
@@ -379,5 +380,65 @@ describe('WP-702 TRADACOMS writer', () => {
     const written = tradacomsCodec.write(tree, grammar);
     expect(written.issues.map((i) => i.field)).toEqual(['nope', 'orderNumber', 'item.bogus']);
     expect(text(written.bytes)).toBe("ZHD='ZLN=+A+++E'");
+  });
+});
+
+describe('WP-702 review: transmission bounds, line breaks and the scan', () => {
+  it('REQ-GRM-004 a message after END in a transmission input is ENVELOPE_INVALID per segment', () => {
+    const t = transmission(message(1));
+    const stray = message(5);
+    const { issues } = tokenize(t + stray);
+    expect(issues).toEqual(
+      ['MHD', 'ZHD', 'ZLN', 'MTR'].map((recordId, i) =>
+        expect.objectContaining({ code: 'ENVELOPE_INVALID', recordId, segment: 7 + i }),
+      ),
+    );
+    expect(issues[0]?.offset).toBe(t.length);
+    expect(scanTradacomsWithIssues(latin1(t + stray)).issues).toEqual(
+      issues.map((i) => ({ ...i, message: expect.any(String) })),
+    );
+  });
+
+  it('REQ-GRM-004 a message before the first STX is ENVELOPE_INVALID once the input has a transmission', () => {
+    const stray = message(9);
+    const { issues } = tokenize(stray + transmission(message(1)));
+    expect(issues.map((i) => [i.code, i.recordId, i.segment, i.offset])).toEqual([
+      ['ENVELOPE_INVALID', 'MHD', 1, 0],
+      ['ENVELOPE_INVALID', 'ZHD', 2, stray.indexOf('ZHD')],
+      ['ENVELOPE_INVALID', 'ZLN', 3, stray.indexOf('ZLN')],
+      ['ENVELOPE_INVALID', 'MTR', 4, stray.indexOf('MTR')],
+    ]);
+    // Without any STX the same message is a bare document range.
+    expect(tokenize(stray).issues).toEqual([]);
+  });
+
+  it('Q-825 only a line break directly after a terminator is skipped, not leading white space', () => {
+    expect(codes(tokenize(`\r\n${transmission(message(1))}`).issues)).toContain('PARSE_SYNTAX');
+    expect(codes(tokenize(` ${transmission(message(1))}`).issues)).toContain('PARSE_SYNTAX');
+  });
+
+  it('REQ-ENG-008 a transmission without END ends after its last segment', () => {
+    const t = transmission(message(1)).slice(0, -"END=1'".length);
+    const [ic] = scanTradacomsEnvelope(latin1(`${t}\r\n`));
+    expect(ic?.range).toEqual({ start: 0, end: t.length });
+    expect(tokenize(`${t}\r\n`).interchanges[0]?.range).toEqual({ start: 0, end: t.length });
+  });
+
+  it('REQ-ENG-008 the scan rejects the same bad tags as the tokenizer, four characters included', () => {
+    const input = latin1(transmission("MHD=1+ZZDEMO:1'ZHD=A+261221'ZHDX=1'ABCD'ZLN=1+A+3'MTR=4'"));
+    const scanned = scanTradacomsWithIssues(input);
+    const { issues } = tokenize(input);
+    expect(codes(issues)).toEqual(['PARSE_SYNTAX', 'PARSE_SYNTAX']);
+    expect(scanned.issues).toEqual(issues);
+  });
+
+  it('REQ-GRM-004 AC8 PARSE_SYNTAX issues count toward the cap', () => {
+    const bad = "zz=1'".repeat(MAX_CODEC_ISSUES + 20);
+    const { issues } = tokenize(transmission(`MHD=1+ZZDEMO:1'${bad}ZHD=A+261221'ZLN=1+A+3'MTR=4'`));
+    expect(issues).toHaveLength(MAX_CODEC_ISSUES + 1);
+    expect(issues.at(-1)).toMatchObject({
+      code: 'PARSE_SYNTAX',
+      message: `20 further issues were suppressed after the first ${MAX_CODEC_ISSUES}`,
+    });
   });
 });

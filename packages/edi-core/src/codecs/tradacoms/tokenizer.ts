@@ -16,7 +16,7 @@ import type {
 import { createIssue, type Issue, type IssueKind } from '../../issues/index.ts';
 import type { RecordToken } from '../../structure/tree-builder.ts';
 import type { FieldValue } from '../../tree/types.ts';
-import { IssueLog } from '../issue-log.ts';
+import { IssueLog, MAX_CODEC_ISSUES } from '../issue-log.ts';
 import { NodeBound, nodeBounds } from '../node-bound.ts';
 import {
   componentId,
@@ -176,9 +176,17 @@ const SCAN_GRAMMAR: GrammarDocument = {
  * segments are decoded and split; every other segment is read for its tag alone.
  */
 export function scanTradacomsEnvelope(input: Uint8Array): InterchangeInfo[] {
+  return scanTradacomsWithIssues(input).interchanges;
+}
+
+/** The envelope scan with the issues it found, for tests that compare it with the tokenizer. */
+export function scanTradacomsWithIssues(input: Uint8Array): {
+  interchanges: InterchangeInfo[];
+  issues: Issue[];
+} {
   const tokenizer = new Tokenizer(input, SCAN_GRAMMAR, {}, true);
   for (const _ of tokenizer.run());
-  return tokenizer.interchanges;
+  return { interchanges: tokenizer.interchanges, issues: tokenizer.log.issues };
 }
 
 class Tokenizer {
@@ -201,6 +209,11 @@ class Tokenizer {
   #tx: Transmission | undefined;
   #batch: { segment: Segment; token: RecordToken } | undefined;
   #msg: { segment: Segment; segments: number } | undefined;
+  /** True once an STX was read: message segments outside STX..END are then reported. */
+  #transmissions = false;
+  /** Message segments before the first STX, reported if one follows; then how many more. */
+  #held: Array<{ tag: string; number: number; offset: number }> = [];
+  #heldMore = 0;
 
   constructor(input: Uint8Array, grammar: GrammarDocument, limits: TradacomsLimits, scan: boolean) {
     this.#input = input;
@@ -220,15 +233,7 @@ class Tokenizer {
   *run(): Generator<RecordToken, void, undefined> {
     const input = this.#input;
     if (input[0] === 0xef && input[1] === 0xbb && input[2] === 0xbf) this.#pos = 3;
-    while (this.#pos < input.length && WHITE_SPACE.has(input[this.#pos] as number)) this.#pos++;
-    if (this.#pos >= input.length) {
-      this.log.push({
-        code: 'PARSE_SYNTAX',
-        severity: 'error',
-        message: 'The input holds no TRADACOMS segment',
-        offset: this.#pos,
-      });
-    }
+    const first = this.#pos;
     while (!this.#stopped) {
       const segment = this.#next();
       if (segment === undefined) break;
@@ -239,16 +244,28 @@ class Tokenizer {
       if (this.#stopped) break;
       this.#envelope(segment);
     }
+    if (this.#segments === 0) {
+      this.log.push({
+        code: 'PARSE_SYNTAX',
+        severity: 'error',
+        message: 'The input holds no TRADACOMS segment',
+        offset: first,
+      });
+    }
     if (!this.#stopped) this.#finish();
   }
 
   /** The envelope checks of one segment. */
   #envelope(segment: Segment): void {
     const tx = this.#tx;
+    if (tx === undefined && (segment.tag === 'MHD' || this.#msg !== undefined)) {
+      this.#outside(segment);
+    }
     if (tx !== undefined && segment.tag !== 'STX') tx.end = segment.end;
     switch (segment.tag) {
       case 'STX':
         this.#closeTransmission(segment);
+        this.#flushOutside();
         if (segment.elements[0]?.[1] !== '1') {
           this.#invalid('STX names a syntax version other than 1', segment);
         }
@@ -321,6 +338,38 @@ class Tokenizer {
           this.#invalid(`Segment ${segment.tag} is outside a message`, segment);
         }
     }
+  }
+
+  /**
+   * A message segment outside STX..END. Once the input has a transmission it is ENVELOPE_INVALID;
+   * before the first STX it is held, since an input without STX is bare messages (a document
+   * range), and reported when an STX follows.
+   */
+  #outside(segment: Segment): void {
+    const at = { tag: segment.tag, number: segment.number, offset: segment.offset };
+    if (this.#transmissions) this.#outsideIssue(at);
+    else if (this.#held.length <= MAX_CODEC_ISSUES) this.#held.push(at);
+    else this.#heldMore++;
+  }
+
+  #flushOutside(): void {
+    if (this.#transmissions) return;
+    this.#transmissions = true;
+    for (const at of this.#held) this.#outsideIssue(at);
+    const last = this.#held.at(-1);
+    for (; this.#heldMore > 0; this.#heldMore--) if (last) this.#outsideIssue(last);
+    this.#held = [];
+  }
+
+  #outsideIssue(at: { tag: string; number: number; offset: number }): void {
+    this.log.push({
+      code: 'ENVELOPE_INVALID',
+      severity: 'error',
+      message: `Segment ${at.tag} is outside a transmission`,
+      recordId: at.tag,
+      segment: at.number,
+      offset: at.offset,
+    });
   }
 
   /** Closes what is open when the input ends, each with its missing trailer reported. */
