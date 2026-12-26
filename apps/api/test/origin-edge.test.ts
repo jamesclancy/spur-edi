@@ -103,7 +103,10 @@ describe('WP-603 AC6 Q-694 requests that bypass CloudFront are refused', () => {
 
   it('WP-603 AC6 the header is removed before the application sees the request', async () => {
     const guarded = requireOrigin(ok, { secret: async () => ORIGIN });
-    const result = await guarded(event('/graphql', { [ORIGIN_SECRET_HEADER]: ORIGIN, a: '1' }));
+    const result = await guarded(
+      event('/graphql', { [ORIGIN_SECRET_HEADER]: ORIGIN, 'X-Spur-Console': 'marker', a: '1' }),
+    );
+    // The console marker (read only by the API web ACL) goes too.
     expect(JSON.parse(result.body)).toEqual({ a: '1' });
   });
 
@@ -253,5 +256,42 @@ describe('WP-603 AC7 REQ-CH-008 the mTLS domain', () => {
       originSecret: async () => ORIGIN,
     });
     expect((await withoutDomain(post({}, mtls))).statusCode).toBe(403);
+  });
+
+  /** Headers a caller might use to claim a certificate identity; only API Gateway's TLS counts. */
+  const forged = {
+    'x-client-subject': SUBJECT,
+    'x-client-cert-subject': SUBJECT,
+    'x-amzn-mtls-clientcert-subject': SUBJECT,
+    'x-ssl-client-s-dn': SUBJECT,
+    'x-forwarded-client-cert': `Subject="${SUBJECT}"`,
+  };
+
+  it('WP-603 AC7 REQ-CH-008 a forged identity header through CloudFront is ignored, so the mTLS channel refuses', async () => {
+    const handler = createInboundLambda(AWS_ENV, {
+      adapters: await adapters(),
+      logger: captureLogger(),
+      originSecret: async () => ORIGIN,
+    });
+    const result = await handler(post({ [ORIGIN_SECRET_HEADER]: ORIGIN, ...forged }));
+    expect(result.statusCode).toBe(401);
+    expect(JSON.parse(result.body)).toMatchObject({ error: { code: 'CHANNEL_AUTH' } });
+  });
+
+  it('WP-603 AC6 AC7 on the mTLS domain a request without a verified client certificate gets no identity and no exemption', async () => {
+    const handler = createInboundLambda(AWS_ENV, {
+      adapters: await adapters(),
+      logger: captureLogger(),
+      originSecret: async () => ORIGIN,
+    });
+    const noCert = { domainName: MTLS_DOMAIN };
+    // Not exempt from the origin check: without the header it is refused before any lookup.
+    expect((await handler(post(forged, noCert))).statusCode).toBe(403);
+    const empty = { domainName: MTLS_DOMAIN, authentication: { clientCert: { subjectDN: '' } } };
+    expect((await handler(post(forged, empty))).statusCode).toBe(403);
+    // With the origin header it is served, but forged headers give it no identity.
+    expect(
+      (await handler(post({ [ORIGIN_SECRET_HEADER]: ORIGIN, ...forged }, noCert))).statusCode,
+    ).toBe(401);
   });
 });

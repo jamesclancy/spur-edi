@@ -76,6 +76,14 @@ export function lambdaHandler(handler: FetchHandler) {
  */
 export const ORIGIN_SECRET_HEADER = 'x-spur-origin-secret';
 
+/**
+ * The header the console server adds to its API calls; only the API web ACL reads it (its per-IP
+ * rule leaves console traffic out). Removed with the origin header, so the app never sees either.
+ */
+export const CONSOLE_MARKER_HEADER = 'x-spur-console';
+
+const EDGE_HEADERS = new Set([ORIGIN_SECRET_HEADER, CONSOLE_MARKER_HEADER]);
+
 const digest = (value: string) => createHash('sha256').update(value).digest();
 
 /** The header's value, whatever its case. */
@@ -117,7 +125,7 @@ export interface OriginGuardOptions {
 /**
  * Refuses, with 403, every request without the CloudFront origin secret (WP-603 AC6, Q-694), and
  * removes the header from the rest so it never reaches the application. While the secret cannot be
- * read the answer is 503 and the next request tries again.
+ * read the answer is 503 and the next request tries again. The console marker goes too.
  */
 export function requireOrigin(
   handler: (event: HttpApiEventV2) => Promise<HttpApiResultV2>,
@@ -137,9 +145,7 @@ export function requireOrigin(
       if (!hasOriginSecret(event, expected)) return plainResult(403, 'Forbidden');
     }
     const headers = Object.fromEntries(
-      Object.entries(event.headers ?? {}).filter(
-        ([name]) => name.toLowerCase() !== ORIGIN_SECRET_HEADER,
-      ),
+      Object.entries(event.headers ?? {}).filter(([name]) => !EDGE_HEADERS.has(name.toLowerCase())),
     );
     return handler({ ...event, headers });
   };
