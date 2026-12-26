@@ -11,10 +11,21 @@
  */
 
 /**
- * The seven v1 editypes (Q-014). Must equal `Editype` in `@spur/domain`.
+ * The editypes of v1.1 (Q-014, CR-043). Must equal `Editype` in `@spur/domain`.
  * @public
  */
-export type Editype = 'edifact' | 'x12' | 'xml' | 'json' | 'csv' | 'fixed' | 'raw';
+export type Editype =
+  | 'edifact'
+  | 'x12'
+  | 'xml'
+  | 'json'
+  | 'csv'
+  | 'fixed'
+  | 'raw'
+  | 'idoc'
+  | 'tradacoms'
+  | 'xlsx'
+  | 'template';
 
 /**
  * Registry of message types with typed paths (REQ-GRM-013, Q-014). Empty here; grammar-generated

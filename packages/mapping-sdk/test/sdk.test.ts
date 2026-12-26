@@ -178,9 +178,19 @@ describe('section 10 SDK contract', () => {
     expectTypeOf(check).returns.toEqualTypeOf<DocNode>();
   });
 
-  it('Q-014 supporting types', () => {
+  it('Q-014 CR-043 supporting types', () => {
     expectTypeOf<Editype>().toEqualTypeOf<
-      'edifact' | 'x12' | 'xml' | 'json' | 'csv' | 'fixed' | 'raw'
+      | 'edifact'
+      | 'x12'
+      | 'xml'
+      | 'json'
+      | 'csv'
+      | 'fixed'
+      | 'raw'
+      | 'idoc'
+      | 'tradacoms'
+      | 'xlsx'
+      | 'template'
     >();
     expectTypeOf<PartnerInfo>().toHaveProperty('code').toEqualTypeOf<string>();
     expectTypeOf<PartnerInfo>().toHaveProperty('name').toEqualTypeOf<string>();

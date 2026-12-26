@@ -13,7 +13,8 @@ export const USAGES = ['required', 'recommended', 'optional', 'not-used'] as con
 export type Usage = (typeof USAGES)[number];
 
 export type StrictnessLevel = 'error' | 'warn';
-export type EnvelopeKind = 'edifact' | 'x12';
+/** Envelope kinds; `tradacoms` and `idoc` from CR-043. */
+export type EnvelopeKind = 'edifact' | 'x12' | 'tradacoms' | 'idoc';
 export type DecimalMark = '.' | ',';
 export type Align = 'left' | 'right';
 
@@ -48,6 +49,8 @@ export interface Separators {
   component?: string;
   repetition?: string;
   release?: string;
+  /** TRADACOMS: the character between a segment tag and its first element (CR-043). */
+  tag?: string;
 }
 
 export interface Strictness {
@@ -80,6 +83,10 @@ export interface Syntax {
   transactionSetId?: string;
   /** X12: the version this grammar describes, GS08 / ST03 family (CR-028). */
   x12Version?: X12Version;
+  /** xlsx: the worksheet, a name (1 to 31 characters) or a 1-based index; default the first (CR-043). */
+  sheet?: string | number;
+  /** template: the template text, at most 64 KiB; required in a base `template` grammar (CR-043). */
+  template?: string;
 }
 
 /** X12 versions a grammar may name in `syntax.x12Version` (CR-028). */

@@ -1,0 +1,61 @@
+# Sample grammar: an invented order confirmation rendered from a template. Original work
+# (Q-744, CR-043).
+grammar: 1
+editype: template
+messageType: acme_letter_v1
+version: 1
+extends: null
+title: ACME order confirmation (template)
+description: |
+  Invented order confirmation text. A mapping produces the `ORDER` tree described below;
+  the envelope step renders it through `syntax.template` (Q-744). Write only.
+usage: optional
+notes: Shows the template extra, a logic-less template text.
+seeAlso:
+  - urn:spur:cr:043
+syntax:
+  charset: UTF-8
+  template: |
+    Order {{HDR/orderNumber}} for {{HDR/buyer.name}}
+    {{#each LIN}}
+    - {{item}} x {{quantity}}
+    {{/each}}
+  strictness: { unknownRecord: error, length: error, mandatory: error, codes: warn }
+structure:
+  - group: ORDER
+    title: Order
+    description: One confirmed order with its lines.
+    usage: required
+    example: "Order PO-1 for ACME Buyer"
+    min: 1
+    max: 1
+    children:
+      - { record: HDR, min: 1, max: 1 }
+      - { record: LIN, min: 1, max: 9999 }
+records:
+  HDR:
+    title: Order header
+    description: The confirmed order.
+    fields:
+      - id: orderNumber
+        title: Order number
+        description: The buyer's order number.
+        type: AN
+        max: 35
+        req: true
+        usage: required
+        example: PO-1
+      - id: buyer
+        title: Buyer
+        description: Buyer name and city.
+        usage: recommended
+        example: "ACME Buyer|Springfield"
+        composite:
+          - { id: name, title: Buyer name, type: AN, max: 70, req: true, example: ACME Buyer }
+          - { id: city, title: Buyer city, type: AN, max: 35, example: Springfield }
+  LIN:
+    title: Order line
+    description: One confirmed item.
+    fields:
+      - { id: item, title: Item code, type: AN, max: 35, req: true }
+      - { id: quantity, title: Quantity, type: R, max: 15, req: true }
