@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { eventually, passPresignedRequests, signIn } from './stack-helpers.ts';
 
 // Section 17 end-to-end journeys on the local stack, against the real API, worker and console
 // (`pnpm test:e2e:stack`, which starts `pnpm dev`): sign in; configure a route; drop a file and
@@ -15,40 +16,6 @@ const ORDERS = join(DEMO_DIR, 'samples', 'orders.edi');
 
 test.describe.configure({ mode: 'serial' });
 
-/** The seeded users' subjects (docker/mock-oauth2-server/config.json, packages/db seed). */
-const USERS = {
-  'admin@spur.local': { sub: '00000000-0000-4000-8000-00000000a001', name: 'Local Admin' },
-} as const;
-
-/**
- * Signs in through mock-oauth2-server's login form as a seeded user. The form's claims field
- * carries the seeded subject: in the authorization code flow the server's request mappings do not
- * apply, so the subject would otherwise be the typed user name, which has no membership
- * (follow-up recorded in WP-512's PR).
- */
-async function signIn(
-  page: Page,
-  path = '/t/acme/',
-  user: keyof typeof USERS = 'admin@spur.local',
-) {
-  await page.goto(path);
-  await page.waitForURL(/\/spur-local\/authorize/);
-  await page.locator('input[name="username"]').fill(user);
-  const { sub, name } = USERS[user];
-  await page.locator('textarea[name="claims"]').fill(
-    JSON.stringify({
-      sub,
-      email: user,
-      email_verified: true,
-      name,
-      aud: ['spur-web', 'spur-api'],
-    }),
-  );
-  await page.locator('input[type="submit"], button[type="submit"]').first().click();
-  const want = new URL(path, 'http://x').pathname.replace(/\/$/, '');
-  await page.waitForURL((url) => url.pathname.replace(/\/$/, '') === want);
-}
-
 /** Drops a file into the demo route's inbound folder, as a partner would. */
 async function drop(name: string, content: string | Buffer) {
   expect(DEMO_DIR, 'E2E_DEMO_DIR names the demo folder').not.toBe('');
@@ -57,48 +24,6 @@ async function drop(name: string, content: string | Buffer) {
   await writeFile(tmp, content);
   const { rename } = await import('node:fs/promises');
   await rename(tmp, join(DEMO_DIR, 'inbound', name));
-}
-
-/**
- * Presigned S3 requests from the browser. The local stack's bucket has no CORS rules, so the
- * browser cannot PUT to it from the console's origin (follow-up recorded in WP-512's PR). The
- * request still goes to the local S3 server, sent by Playwright instead of the page, and the
- * answer gets the CORS headers the bucket should send.
- */
-async function passPresignedRequests(page: Page) {
-  const cors = {
-    'access-control-allow-origin': '*',
-    'access-control-allow-methods': 'GET, PUT',
-    'access-control-allow-headers': '*',
-  };
-  await page.route(/X-Amz-Signature=/, async (route) => {
-    if (route.request().method() === 'OPTIONS') {
-      await route.fulfill({ status: 204, headers: cors });
-      return;
-    }
-    const response = await route.fetch();
-    await route.fulfill({ response, headers: { ...response.headers(), ...cors } });
-  });
-}
-
-/** Reloads `path` until `check` passes: the worker polls and processes in the background. */
-async function eventually(
-  page: Page,
-  path: string,
-  check: () => Promise<void>,
-  timeoutMs = 120_000,
-) {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    await page.goto(path);
-    try {
-      await check();
-      return;
-    } catch (error) {
-      if (Date.now() > deadline) throw error;
-      await page.waitForTimeout(3_000);
-    }
-  }
 }
 
 test('section 17 @e2e-stack journey: sign in through the identity provider', async ({ page }) => {
