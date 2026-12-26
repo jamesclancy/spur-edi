@@ -2,12 +2,28 @@
   "$schema": "../../node_modules/turbo/schema.json",
   "extends": ["//"],
   "tasks": {
+    "codegen": {
+      "inputs": [
+        "codegen.ts",
+        "src/**/*.ts",
+        "!src/gql/**",
+        "$TURBO_ROOT$/apps/api/schema.graphql"
+      ],
+      "outputs": ["src/gql/**"]
+    },
+    "typecheck": {
+      "dependsOn": ["^build", "codegen"]
+    },
     "test": {
+      "dependsOn": ["^build", "codegen"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/test-fixtures/mappings/**",
         "$TURBO_ROOT$/packages/test-fixtures/edifact/orders-default/**"
       ]
+    },
+    "test:int": {
+      "dependsOn": ["^build", "codegen"]
     }
   }
 }

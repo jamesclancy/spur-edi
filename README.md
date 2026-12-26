@@ -137,6 +137,17 @@ pnpm --filter @spur/cli exec spur run DEMO-ORDERS --tenant acme
 
 A route run polls the route's inbound channels; it is refused with `CONFIG_INVALID` until scheduled runs land (WP-309b).
 
+`spur config` promotes configuration between environments through the GraphQL API (section 16, "Operations"). It takes an admin API key from `SPUR_API_KEY`, never from a flag, and the API from `--api` or `SPUR_API_URL`, which must be https unless the host is localhost. Pull a bundle from one environment, preview its diff against the next, then apply it with the diff hash you reviewed:
+
+```sh
+export SPUR_API_KEY=...   # from a secret manager, not typed into shell history
+pnpm --filter @spur/cli exec spur config pull --api https://api.test.example --all --out config.zip
+pnpm --filter @spur/cli exec spur config diff --api https://api.staging.example config.zip
+pnpm --filter @spur/cli exec spur config push --api https://api.staging.example config.zip --expect-hash <hash>
+```
+
+`push` prints the diff again and applies nothing when the target's hash differs from `--expect-hash`. `--yes` applies the printed diff without a hash. `push` then waits for the import run and exits 0 when it ends `ok`; with `--no-wait` it prints the run id and exits. The CLI sends its operations as persisted documents (hash only), so the API must load `apps/cli/persisted-documents.json` in `SPUR_PERSISTED_DOCUMENTS`. The deployed API does. Against `pnpm dev:api`, set it yourself. After you change an operation in `apps/cli/src/config/documents.ts`, run `pnpm --filter @spur/cli codegen` and then `pnpm --filter @spur/cli manifest:update`.
+
 The worker's concurrency per queue is set by `SPUR_WORKER_INGEST_CONCURRENCY`, `SPUR_WORKER_PROCESS_CONCURRENCY` (default 2: each mapping session takes about 80 MB), `SPUR_WORKER_FLUSH_CONCURRENCY` and `SPUR_WORKER_DELIVER_CONCURRENCY`. Ctrl+C stops the worker after the jobs in flight.
 
 Gates (spec section 17) and where they run:
