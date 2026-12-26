@@ -1,6 +1,6 @@
 # 5. Technology stack
 
-One language end to end: TypeScript on Node.js 24 LTS, with Next.js 16 in front and GraphQL Yoga on Lambda behind. Versions below are pinned in the lockfile and kept current by Renovate; each choice is an ADR in Phase 0.
+One language end to end: TypeScript on Node.js 24 LTS, with Next.js 16 in front and GraphQL Yoga on Lambda behind. Versions below are pinned in the lockfile and kept current by Dependabot, which waits 7 days after a release before proposing it (CR-044); each choice is an ADR in Phase 0.
 
 | Area | Choice | Version policy | Reason |
 | --- | --- | --- | --- |
