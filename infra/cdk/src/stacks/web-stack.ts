@@ -118,6 +118,7 @@ export class WebStack extends SpurStack {
       memoryMiB: config.functions.webServer.memoryMiB,
       timeoutSeconds: config.functions.webServer.timeoutSeconds,
       logRetentionDays: config.logRetentionDays,
+      adotLayerArn: config.observability.adotLayerArn,
       removalPolicy,
       domainName: domains.console,
       certificate,

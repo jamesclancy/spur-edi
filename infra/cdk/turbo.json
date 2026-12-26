@@ -4,7 +4,11 @@
   "tasks": {
     "test": {
       "dependsOn": ["^build", "@spur/web#codegen"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/cli/persisted-documents.json"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/cli/persisted-documents.json",
+        "$TURBO_ROOT$/docs/runbooks/**"
+      ]
     }
   }
 }

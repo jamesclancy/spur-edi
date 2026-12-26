@@ -1,0 +1,52 @@
+# A message is in a dead-letter queue
+
+`spur:alarm-id` = `dlq-messages`. One alarm per DLQ: `spur-<env>-dlq-messages-<queue>-dlq` for the
+`ingest`, `process`, `flush` and `deliver` job queues, `indexer` (stream batches), `job-ingest`
+(failed asynchronous invocations) and `inbound-events` (events EventBridge could not deliver to
+`job-ingest`). Fires on any visible message (`ApproximateNumberOfMessagesVisible` > 0). A missing metric is
+treated as missing: SQS stops reporting a queue after six idle hours, so an empty DLQ shows
+INSUFFICIENT_DATA, and the first message makes it report and fire.
+
+## What it means
+
+Work was given up on after its retries: a job received five times, an indexer batch past its retry
+limit, a pushed file whose receive failed three times, or an inbox or AS2 event EventBridge could not
+deliver for 24 hours. Nothing is lost while the message sits in the DLQ (14 days), but it is not
+being processed.
+
+## First checks
+
+- Dashboard `spur-<env>`: "DLQ messages", "Queue age", "Lambda errors" and "Lambda throttles".
+- Look at one message without removing it (`aws sqs receive-message --visibility-timeout 0`). Job
+  messages carry `tenantId`, `runId`, `artifactId`, `stage` and `traceparent`; never paste message
+  bodies into tickets.
+- Logs Insights on `/aws/lambda/spur-<env>-<function>` (the queue's consumer):
+  `fields @timestamp, message, code, tenantId, runId, artifactId, stage, traceId`
+  `| filter level = "error" | sort @timestamp desc | limit 50`
+- Follow one `traceId` in X-Ray to see which stage failed.
+
+## Likely causes
+
+- A deploy broke a handler (all messages, every tenant, from one time on).
+- A dependency was unavailable for longer than the retries: Aurora, OpenSearch, a partner server.
+- One poison message (one tenant, one artifact, the same `code` each time).
+- `job-ingest`: an inbox key that does not decode (Q-769), or a tracking or S3 permission error.
+- `inbound-events`: `job-ingest` throttled or deleted, or its resource policy changed.
+
+## Actions
+
+- Fix the cause first (roll back, restore the dependency), then redrive:
+  `aws sqs start-message-move-task --source-arn <dlq-arn>` moves messages back to the source queue
+  for job queues. Jobs are idempotent (NFR-09), so a redrive does not duplicate artifacts.
+- `indexer-dlq`: the messages describe stream shard ranges, not records, and cannot be redriven to
+  a stream. Rebuild the affected tenants' index entries from the tracking table instead.
+- `job-ingest-dlq` and `inbound-events-dlq`: the messages are the original events. Invoke
+  `spur-<env>-job-ingest` with each event's payload (`aws lambda invoke`), then delete it; a
+  repeated receive is a duplicate and is skipped (REQ-CH-003).
+- A poison message: retry the artifact from the console (`retryArtifacts`) once fixed, or delete the
+  message and record why.
+
+## Escalate
+
+To the engineering on-call when the DLQ keeps filling after a rollback, when more than one tenant
+is affected, or when messages are older than 7 days (half the DLQ retention).
