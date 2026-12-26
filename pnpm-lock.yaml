@@ -706,6 +706,9 @@ importers:
 
   infra/cdk:
     dependencies:
+      '@spur/adapters-aws':
+        specifier: workspace:*
+        version: link:../../packages/adapters-aws
       '@spur/tracking':
         specifier: workspace:*
         version: link:../../packages/tracking
@@ -715,6 +718,9 @@ importers:
       constructs:
         specifier: 'catalog:'
         version: 10.8.1
+      esbuild:
+        specifier: 'catalog:'
+        version: 0.28.2
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -722,9 +728,15 @@ importers:
       '@biomejs/biome':
         specifier: 'catalog:'
         version: 2.6.11
+      '@spur/indexer':
+        specifier: workspace:*
+        version: link:../../apps/indexer
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
+      '@spur/worker':
+        specifier: workspace:*
+        version: link:../../apps/worker
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.5

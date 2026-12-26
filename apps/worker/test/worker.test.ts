@@ -181,6 +181,16 @@ describe('Lambda entries', () => {
     expect(lines.every((l) => l.queue === queue)).toBe(true);
   });
 
+  it('Q-691 WP-602 poll-channel is the ingest queue handler', async () => {
+    vi.stubEnv('SPUR_RUNTIME', 'memory');
+    const pollChannel = await import('../src/lambda/poll-channel.ts');
+    const ingest = await import('../src/lambda/ingest.ts');
+    expect(pollChannel.handler).toBe(ingest.handler);
+    lines = [];
+    await pollChannel.handler({ Records: [{ messageId: 'm1' }] });
+    expect(lines).toMatchObject([{ message: 'sqs.malformed_record', queue: 'ingest' }]);
+  });
+
   it('REQ-ARC-002 the adapter set is built once per container and reused', async () => {
     vi.stubEnv('SPUR_RUNTIME', 'memory');
     const createAdapters = vi.fn((await import('@spur/adapters-local')).createAdapters);
