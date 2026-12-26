@@ -1,0 +1,236 @@
+# Section 16 CI/CD (WP-606): main deploys to test; a release tag v* deploys to staging, then to
+# prod after a required reviewer approves the prod environment. In each environment the data
+# stacks and `migrate` deploy first, `migrate` runs and must succeed, and only then does the new
+# code of the workers, api and inbound stacks go live (expand-then-contract, REQ-DB-005, Q-781).
+#
+# Q-690: nothing deploys until the spec owner sets the repository variable SPUR_DEPLOY_ENABLED
+# to `true` and creates the GitHub OIDC role of each environment (docs/runbooks/deploy.md).
+# No long-lived AWS keys and no secrets: each deploy job assumes its environment's role through
+# OIDC. Pull requests never run this workflow; tools/repo-checks (workflow-check.ts) enforces it.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  disabled:
+    name: deploys disabled
+    if: vars.SPUR_DEPLOY_ENABLED != 'true'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Explain why nothing deployed
+        run: echo "::notice title=deploy::Deploys are off. Set the repository variable SPUR_DEPLOY_ENABLED to true to enable them (Q-690, docs/runbooks/deploy.md)."
+
+  test:
+    name: deploy test
+    if: vars.SPUR_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: test
+    concurrency:
+      group: deploy-test
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SPUR_ENV: test
+      SPUR_AWS_ACCOUNT_ID: ${{ vars.SPUR_AWS_ACCOUNT_ID }}
+      SPUR_AWS_REGION: ${{ vars.SPUR_AWS_REGION }}
+      SPUR_AWS_AZS: ${{ vars.SPUR_AWS_AZS }}
+      # One attempt: the CLI must not invoke `migrate` a second time on a slow answer.
+      AWS_MAX_ATTEMPTS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Synthesize the cloud assembly
+        run: pnpm --filter @spur/infra-cdk synth -c env="$SPUR_ENV"
+      - name: CycloneDX SBOM (REQ-SEC-010)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: sbom-test.cdx.json
+          artifact-name: sbom-test.cdx.json
+          upload-release-assets: false
+          dependency-snapshot: false
+      - name: Assume the test deploy role (GitHub OIDC)
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.SPUR_AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.SPUR_AWS_REGION }}
+          role-session-name: spur-deploy-test-${{ github.run_id }}
+          mask-aws-account-id: true
+      - name: Deploy the data stacks and migrate
+        working-directory: infra/cdk
+        run: pnpm exec cdk deploy --app cdk.out "spur-$SPUR_ENV-migrate" --require-approval never
+      - name: Run migrate
+        run: |
+          aws lambda invoke --function-name "spur-$SPUR_ENV-migrate" \
+            --invocation-type RequestResponse --cli-binary-format raw-in-base64-out \
+            --payload '{"command":"migrate"}' \
+            --cli-read-timeout 900 migrate-result.json > migrate-status.json
+          if jq -e '.FunctionError' migrate-status.json > /dev/null; then
+            echo "::error title=migrate::migrate failed: $(jq -r '.errorType // "unknown"' migrate-result.json)"
+            exit 1
+          fi
+          jq -c '{applied, search}' migrate-result.json
+      - name: Switch in the new code
+        working-directory: infra/cdk
+        run: pnpm exec cdk deploy --app cdk.out --all --require-approval never
+
+  staging:
+    name: deploy staging
+    if: vars.SPUR_DEPLOY_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SPUR_ENV: staging
+      SPUR_AWS_ACCOUNT_ID: ${{ vars.SPUR_AWS_ACCOUNT_ID }}
+      SPUR_AWS_REGION: ${{ vars.SPUR_AWS_REGION }}
+      SPUR_AWS_AZS: ${{ vars.SPUR_AWS_AZS }}
+      AWS_MAX_ATTEMPTS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history: the next step checks the tag's commit is on main.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Refuse a tag whose commit is not on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "::error title=deploy::The tag's commit is not on main; release tags must point at reviewed commits."
+            exit 1
+          fi
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Synthesize the cloud assembly
+        run: pnpm --filter @spur/infra-cdk synth -c env="$SPUR_ENV"
+      - name: CycloneDX SBOM (REQ-SEC-010)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: sbom-staging.cdx.json
+          artifact-name: sbom-staging.cdx.json
+          upload-release-assets: false
+          dependency-snapshot: false
+      - name: Assume the staging deploy role (GitHub OIDC)
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.SPUR_AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.SPUR_AWS_REGION }}
+          role-session-name: spur-deploy-staging-${{ github.run_id }}
+          mask-aws-account-id: true
+      - name: Deploy the data stacks and migrate
+        working-directory: infra/cdk
+        run: pnpm exec cdk deploy --app cdk.out "spur-$SPUR_ENV-migrate" --require-approval never
+      - name: Run migrate
+        run: |
+          aws lambda invoke --function-name "spur-$SPUR_ENV-migrate" \
+            --invocation-type RequestResponse --cli-binary-format raw-in-base64-out \
+            --payload '{"command":"migrate"}' \
+            --cli-read-timeout 900 migrate-result.json > migrate-status.json
+          if jq -e '.FunctionError' migrate-status.json > /dev/null; then
+            echo "::error title=migrate::migrate failed: $(jq -r '.errorType // "unknown"' migrate-result.json)"
+            exit 1
+          fi
+          jq -c '{applied, search}' migrate-result.json
+      - name: Switch in the new code
+        working-directory: infra/cdk
+        run: pnpm exec cdk deploy --app cdk.out --all --require-approval never
+
+  prod:
+    name: deploy prod
+    needs: staging
+    if: vars.SPUR_DEPLOY_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    # Required reviewers on this environment are the manual approval of section 16.
+    environment: prod
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SPUR_ENV: prod
+      SPUR_AWS_ACCOUNT_ID: ${{ vars.SPUR_AWS_ACCOUNT_ID }}
+      SPUR_AWS_REGION: ${{ vars.SPUR_AWS_REGION }}
+      SPUR_AWS_AZS: ${{ vars.SPUR_AWS_AZS }}
+      AWS_MAX_ATTEMPTS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history: the next step checks the tag's commit is on main.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Refuse a tag whose commit is not on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "::error title=deploy::The tag's commit is not on main; release tags must point at reviewed commits."
+            exit 1
+          fi
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Synthesize the cloud assembly
+        run: pnpm --filter @spur/infra-cdk synth -c env="$SPUR_ENV"
+      - name: CycloneDX SBOM (REQ-SEC-010)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: sbom-prod.cdx.json
+          artifact-name: sbom-prod.cdx.json
+          upload-release-assets: false
+          dependency-snapshot: false
+      - name: Assume the prod deploy role (GitHub OIDC)
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.SPUR_AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.SPUR_AWS_REGION }}
+          role-session-name: spur-deploy-prod-${{ github.run_id }}
+          mask-aws-account-id: true
+      - name: Deploy the data stacks and migrate
+        working-directory: infra/cdk
+        run: pnpm exec cdk deploy --app cdk.out "spur-$SPUR_ENV-migrate" --require-approval never
+      - name: Run migrate
+        run: |
+          aws lambda invoke --function-name "spur-$SPUR_ENV-migrate" \
+            --invocation-type RequestResponse --cli-binary-format raw-in-base64-out \
+            --payload '{"command":"migrate"}' \
+            --cli-read-timeout 900 migrate-result.json > migrate-status.json
+          if jq -e '.FunctionError' migrate-status.json > /dev/null; then
+            echo "::error title=migrate::migrate failed: $(jq -r '.errorType // "unknown"' migrate-result.json)"
+            exit 1
+          fi
+          jq -c '{applied, search}' migrate-result.json
+      - name: Switch in the new code
+        working-directory: infra/cdk
+        run: pnpm exec cdk deploy --app cdk.out --all --require-approval never

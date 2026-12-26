@@ -197,6 +197,8 @@ const functions = z.strictObject({
   }),
   /** `inbound-http` (WP-602b), also behind API Gateway. */
   inboundHttp: functionSize.extend({ timeoutSeconds: apiTimeout }),
+  /** `migrate` (WP-606): the deploy workflow waits for it before new code goes live. */
+  migrate: functionSize,
   /** The console's OpenNext server function (WP-603), behind CloudFront (60 s origin timeout). */
   webServer: functionSize.extend({ timeoutSeconds: z.number().int().min(1).max(60) }),
 });
