@@ -3,7 +3,8 @@
   "extends": ["//"],
   "tasks": {
     "test": {
-      "dependsOn": ["^build", "@spur/web#codegen"]
+      "dependsOn": ["^build", "@spur/web#codegen"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/cli/persisted-documents.json"]
     }
   }
 }

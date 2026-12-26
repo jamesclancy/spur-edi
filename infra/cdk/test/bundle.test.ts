@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { bundleEntry, copyEntryFiles, isRuntimeFile } from '../src/functions/bundle.ts';
+import { bundleEntry, copyEntryFiles, isRuntimeFile, REPO_ROOT } from '../src/functions/bundle.ts';
 import { API_FUNCTION_ENTRIES } from '../src/stacks/api-stack.ts';
 import { FUNCTION_ENTRIES } from '../src/stacks/workers-stack.ts';
 
@@ -83,12 +83,15 @@ describe('REQ-ARC-005 AC11 function bundle', () => {
     }
   });
 
-  it('REQ-ARC-005 REQ-API-006 bundles api with its persisted-document manifest and loads both handlers without AWS access', () => {
+  it('REQ-ARC-005 REQ-API-006 WP-607 AC5 bundles api with the web and CLI manifests and loads both handlers without AWS access', () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'b602b-bundle-')));
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     bundleEntry(API_FUNCTION_ENTRIES.api, join(dir, 'api'));
     bundleEntry(API_FUNCTION_ENTRIES.inboundHttp, join(dir, 'inbound'));
     expect(existsSync(join(dir, 'api', 'persisted', 'web.json'))).toBe(true);
+    expect(readFileSync(join(dir, 'api', 'persisted', 'cli.json'), 'utf8')).toBe(
+      readFileSync(join(REPO_ROOT, 'apps/cli/persisted-documents.json'), 'utf8'),
+    );
     for (const asset of ['api', 'inbound']) {
       const output = execFileSync(process.execPath, ['--input-type=module', '-e', PROBE], {
         cwd: join(dir, asset),
