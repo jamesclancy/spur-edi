@@ -49,6 +49,16 @@ export interface MigrateFunctionEnvironment {
   readonly SPUR_DATABASE_CA_FILE: string;
 }
 
+/**
+ * The `analytics` function's environment (WP-609): it writes only to its Firehose stream, so it
+ * gets no queue, table, bucket or database variable.
+ */
+export interface AnalyticsFunctionEnvironment {
+  readonly SPUR_RUNTIME: 'aws';
+  readonly SPUR_AWS_REGION: string;
+  readonly SPUR_FIREHOSE_STREAM: string;
+}
+
 /** Size of one function, from the environment config. */
 export interface FunctionSize {
   readonly memoryMiB: number;
@@ -65,9 +75,13 @@ export interface SpurFunctionProps {
   readonly size: FunctionSize;
   /**
    * The `aws` adapter environment, plus the function's own variables (the API's, WP-602b), or
-   * the `migrate` environment.
+   * the `migrate` or `analytics` environment.
    */
-  readonly environment: (SpurFunctionEnvironment | MigrateFunctionEnvironment) & {
+  readonly environment: (
+    | SpurFunctionEnvironment
+    | MigrateFunctionEnvironment
+    | AnalyticsFunctionEnvironment
+  ) & {
     readonly [name: string]: string;
   };
   /**

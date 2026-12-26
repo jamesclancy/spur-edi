@@ -34,6 +34,7 @@ export const staging: EnvironmentConfigInput = {
     deliver: { memoryMiB: 1024, timeoutSeconds: 300, reservedConcurrency: 10 },
     housekeeping: { memoryMiB: 512, timeoutSeconds: 300 },
     indexer: { memoryMiB: 512, timeoutSeconds: 60 },
+    analytics: { memoryMiB: 512, timeoutSeconds: 60 },
     channelTest: { memoryMiB: 512, timeoutSeconds: 25 },
     jobIngest: { memoryMiB: 1024, timeoutSeconds: 300 },
     api: { memoryMiB: 1024, timeoutSeconds: 29, provisionedConcurrency: 0 },
@@ -62,6 +63,17 @@ export const staging: EnvironmentConfigInput = {
     adotLayerArn: ADOT_LAYER_ARN,
   },
   indexerStream: { batchSize: 100, maxBatchingWindowSeconds: 1, retryAttempts: 10 },
+  // WP-609: the analytics tables, Firehose buffering and the Athena scan limit per query.
+  analytics: {
+    versioned: true,
+    resultsDays: 30,
+    errorDays: 30,
+    noncurrentVersionDays: 7,
+    bufferIntervalSeconds: 300,
+    bufferSizeMiB: 128,
+    stream: { batchSize: 500, maxBatchingWindowSeconds: 5, retryAttempts: 10 },
+    bytesScannedCutoffBytes: 100 * 1024 ** 3,
+  },
   // Q-730: the sender is in the environment's zone (a placeholder until the first deploy, Q-776).
   mailSender: 'noreply@staging.spur.invalid',
   // WP-603b: the Cognito user pool. SPUR_OIDC_* and the console's OIDC_* come from it (Q-730).

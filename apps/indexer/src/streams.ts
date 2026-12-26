@@ -29,12 +29,14 @@ const headSchema = z.object({
   eventName: z.enum(['INSERT', 'MODIFY', 'REMOVE']),
   dynamodb: z.object({
     SequenceNumber: z.string().min(1),
+    /** Epoch seconds of the change; the analytics forwarder dates removals by it (WP-609). */
+    ApproximateCreationDateTime: z.number().optional(),
     Keys: z.object({ PK: z.object({ S: z.string() }), SK: z.object({ S: z.string() }) }),
     NewImage: z.unknown().optional(),
     OldImage: z.unknown().optional(),
   }),
 });
-const eventSchema = z.object({ Records: z.array(headSchema) });
+export const eventSchema = z.object({ Records: z.array(headSchema) });
 
 type StreamChange = TrackingChangeRecord & { sequenceNumber: string };
 
@@ -42,11 +44,11 @@ export interface StreamsBatchResponse {
   batchItemFailures: { itemIdentifier: string }[];
 }
 
-function problems(error: z.ZodError): string[] {
+export function problems(error: z.ZodError): string[] {
   return error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
 }
 
-function parseImage(image: unknown): TrackingChangeRecord['newImage'] {
+export function parseImage(image: unknown): TrackingChangeRecord['newImage'] {
   if (image === undefined) return undefined;
   const parsed = itemSchema.safeParse(image);
   if (parsed.success) return parsed.data;

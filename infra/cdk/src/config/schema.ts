@@ -268,6 +268,8 @@ const functions = z.strictObject({
   deliver: channelFunctionSize,
   housekeeping: functionSize,
   indexer: functionSize,
+  /** WP-609: the tracking table's stream to Data Firehose (Q-696). */
+  analytics: functionSize,
   /** Q-725: invoked synchronously by the API, so it must answer inside API Gateway's 30 s. */
   channelTest: functionSize.extend({ timeoutSeconds: z.number().int().min(1).max(25) }),
   /** WP-602c: receives pushed files and AS2 MDN events (Q-691). */
@@ -383,6 +385,24 @@ const indexerStream = z.strictObject({
   retryAttempts: z.number().int().min(0).max(10_000),
 });
 
+/** Athena's smallest per-query scan limit is 10 MB. */
+const ATHENA_MIN_CUTOFF_BYTES = 10 * 1024 * 1024;
+
+/** WP-609: analytics bucket, Firehose buffering, the forwarder's stream and Athena (section 7). */
+const analytics = z.strictObject({
+  versioned: z.boolean(),
+  /** Athena query results and Firehose error output expire; Iceberg files never do. */
+  resultsDays: days,
+  errorDays: days,
+  noncurrentVersionDays: days,
+  /** Firehose buffers to Iceberg for this long or this many MiB, whichever comes first. */
+  bufferIntervalSeconds: z.number().int().min(0).max(900),
+  bufferSizeMiB: z.number().int().min(1).max(128),
+  stream: indexerStream,
+  /** The workgroup cancels a query that scans more (Athena: at least 10 MB). */
+  bytesScannedCutoffBytes: z.number().int().min(ATHENA_MIN_CUTOFF_BYTES),
+});
+
 /** CR-039 option D: why a federated provider without an `email_verified` mapping is refused. */
 export function missingEmailVerifiedMessage(provider: string): string {
   return (
@@ -426,6 +446,7 @@ export const environmentConfigSchema = z
     /** Retention of every function's log group. */
     logRetentionDays,
     indexerStream,
+    analytics,
     inbound,
     /** Alarm topic subscriptions, alarm periods and the ADOT layer (WP-605). */
     observability,

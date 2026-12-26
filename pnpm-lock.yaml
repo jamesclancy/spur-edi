@@ -9,6 +9,9 @@ catalogs:
     '@aws-sdk/client-dynamodb':
       specifier: 3.1194.0
       version: 3.1194.0
+    '@aws-sdk/client-firehose':
+      specifier: 3.1194.0
+      version: 3.1194.0
     '@aws-sdk/client-lambda':
       specifier: 3.1194.0
       version: 3.1194.0
@@ -804,6 +807,9 @@ importers:
   packages/adapters-aws:
     dependencies:
       '@aws-sdk/client-dynamodb':
+        specifier: 'catalog:'
+        version: 3.1194.0
+      '@aws-sdk/client-firehose':
         specifier: 'catalog:'
         version: 3.1194.0
       '@aws-sdk/client-lambda':
@@ -2065,6 +2071,10 @@ packages:
 
   '@aws-sdk/client-dynamodb@3.984.0':
     resolution: {integrity: sha512-8/Oft9MWQtbG6p9f8eY5fsKC2CcO5YVDlwive8eUYS9mEbgnyQxm68OyH26WvsSTykQ9QkIbR+fOG56RsIBODw==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/client-firehose@3.1194.0':
+    resolution: {integrity: sha512-NNf+mn44E2+l8pSTJxrnHLykCWsDmocQgvTSev9Wsr90ai4aHXNUtvT1CPNGrztb9B180EmQRIT4p4jdLEgMGA==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-lambda@3.1194.0':
@@ -7708,6 +7718,17 @@ snapshots:
       '@smithy/util-retry': 4.6.2
       '@smithy/util-utf8': 4.5.2
       '@smithy/util-waiter': 4.6.2
+      tslib: 2.9.1
+
+  '@aws-sdk/client-firehose@3.1194.0':
+    dependencies:
+      '@aws-sdk/core': 3.982.2
+      '@aws-sdk/credential-provider-node': 3.973.2
+      '@aws-sdk/types': 3.975.2
+      '@smithy/core': 3.43.3
+      '@smithy/fetch-http-handler': 5.8.1
+      '@smithy/node-http-handler': 4.14.2
+      '@smithy/types': 4.21.0
       tslib: 2.9.1
 
   '@aws-sdk/client-lambda@3.1194.0':
