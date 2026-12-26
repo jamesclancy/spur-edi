@@ -249,7 +249,7 @@ export interface NewInboundSeen extends Omit<InboundSeen, 'firstArtifactId'> {
 /** Control number item, `T#<t>#CN#<partnerId>#<standard>#<level>#<direction>` / `<value>`. */
 export interface ControlNumberKey {
   partnerId: string;
-  standard: 'x12' | 'edifact';
+  standard: 'x12' | 'edifact' | 'tradacoms';
   /** For example `interchange`, `group`, `message`. */
   level: string;
   direction: Direction;
