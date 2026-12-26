@@ -65,6 +65,7 @@ function loadSample(editype: string): EffectiveGrammar {
     csv: ['csv/acme_order_v1.sample.yaml', 'yaml'],
     edifact: ['edifact/ORDERS_D96A.sample.yaml', 'yaml'],
     fixed: ['fixed/acme_order_v1.sample.yaml', 'yaml'],
+    idoc: ['idoc/ZZDEMO01.sample.yaml', 'yaml'],
     json: ['json/acme_order_v1.sample.json', 'json'],
     x12: ['x12/ZZ_DEMO_ORDER.sample.yaml', 'yaml'],
     xml: ['xml/acme_order_v1.sample.yaml', 'yaml'],

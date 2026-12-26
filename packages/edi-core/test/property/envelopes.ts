@@ -89,3 +89,15 @@ export function fillX12Counts(tree: Node): Node {
   if (iea !== undefined) iea.f = { ...iea.f, IEA01: String(groups.length) };
   return tree;
 }
+
+/** WP-704: an IDoc control record with fixed values; the writer fills the data record headers. */
+export const idocRecords: Readonly<Record<string, fc.Arbitrary<GeneratedFields>>> = {
+  EDI_DC40: fc.constant({
+    DOCNUM: '1',
+    SNDPRT: 'LS',
+    SNDPRN: 'DEMOSND',
+    RCVPRT: 'LS',
+    RCVPRN: 'DEMORCV',
+    IDOCTYP: 'ZZDEMO01',
+  }),
+};

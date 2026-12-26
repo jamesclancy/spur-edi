@@ -15,7 +15,13 @@ import {
   serializeDocument,
   treeEquals,
 } from '../../src/index.ts';
-import { edifactRecords, fillEdifactCounts, fillX12Counts, x12Records } from './envelopes.ts';
+import {
+  edifactRecords,
+  fillEdifactCounts,
+  fillX12Counts,
+  idocRecords,
+  x12Records,
+} from './envelopes.ts';
 import {
   asNode,
   codeLists,
@@ -59,6 +65,8 @@ const SUITES: readonly Suite[] = [
   { editype: 'edifact', options: { records: edifactRecords }, fill: fillEdifactCounts },
   // Fixed-width values are padded, so edge spaces would read back as padding.
   { editype: 'fixed', options: { edgeSpaces: false, signed: false } },
+  // WP-704 AC6: IDoc segments are fixed-width records behind a control record.
+  { editype: 'idoc', options: { records: idocRecords, edgeSpaces: false, signed: false } },
   { editype: 'json' },
   { editype: 'x12', options: { records: x12Records }, fill: fillX12Counts },
   { editype: 'xml' },
