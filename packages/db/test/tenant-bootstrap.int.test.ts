@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
-import { appUser, tenant } from '../schema/index.ts';
+import { appUser, membership, tenant } from '../schema/index.ts';
 import { verifyApiKey } from '../src/api-key.ts';
 import { createDbClient, type DbClient } from '../src/client.ts';
 import { createIdentityRepository } from '../src/identity.ts';
@@ -225,11 +225,12 @@ describe('WP-606b tenant bootstrap on PostgreSQL', () => {
       },
       { clock },
     );
+    // Q-833: the tenant has its admin, so a repeat assigns nobody and writes nothing.
     expect(again).toEqual({
       tenantId: result.tenantId,
       slug: result.slug,
       created: false,
-      adminAssigned: true,
+      adminAssigned: false,
     });
     expect((await snapshot(result.tenantId)).apiKey).toHaveLength(1);
   });
@@ -254,6 +255,141 @@ describe('WP-606b tenant bootstrap on PostgreSQL', () => {
     expect(results.filter((r) => r.apiKey !== undefined)).toHaveLength(1);
     const rows = await snapshot(tenantIdForSlug(s));
     expect(rows.tenant).toHaveLength(1);
+    expect(rows.membership).toHaveLength(1);
+    expect(rows.apiKey).toHaveLength(1);
+  });
+  /** A verified user of its own, so tests that assign admins do not share one. */
+  async function newUser(email: string): Promise<string> {
+    const id = randomUUID();
+    await owner.db.insert(appUser).values({ id, oidcSubject: randomUUID(), email, name: 'U' });
+    return id;
+  }
+
+  it('Q-832 AC2 AC6 two users sharing a verified email (in another case) assign nobody: no member, no key, only the tenant audited', async () => {
+    const s = slug();
+    await newUser(`shared-${s}@example.com`);
+    await newUser(`SHARED-${s}@Example.com`);
+    const result = await createTenantWithAdmin(
+      owner.db,
+      { slug: s, name: 'Shared', adminEmail: `shared-${s}@example.com`, apiKeyName: 'k' },
+      { clock },
+    );
+    expect(result).toEqual({
+      tenantId: tenantIdForSlug(s),
+      slug: s,
+      created: true,
+      adminAssigned: false,
+    });
+    const rows = await snapshot(result.tenantId);
+    expect(rows.membership).toEqual([]);
+    expect(rows.apiKey).toEqual([]);
+    expect(rows.audit.map((e) => e.action)).toEqual(['createTenant']);
+  });
+
+  it('Q-832 AC6 an existing non-admin member keeps the role: adminAssigned false, no key, nothing audited', async () => {
+    const s = slug();
+    const email = `member-${s}@example.com`;
+    const first = await createTenantWithAdmin(
+      owner.db,
+      { slug: s, name: 'Member', adminEmail: `nobody-${s}@example.com` },
+      { clock },
+    );
+    const userId = await newUser(email);
+    for (const role of ['viewer', 'operator', 'developer']) {
+      await withTenant(owner.db, first.tenantId, (tx) =>
+        tx
+          .insert(membership)
+          .values({ tenantId: first.tenantId, userId, role })
+          .onConflictDoUpdate({ target: [membership.tenantId, membership.userId], set: { role } }),
+      );
+      const before = await snapshot(first.tenantId);
+      const result = await createTenantWithAdmin(
+        owner.db,
+        { slug: s, name: 'Member', adminEmail: email, apiKeyName: 'k' },
+        { clock },
+      );
+      expect(result).toEqual({ ...first, created: false, adminAssigned: false });
+      expect(await snapshot(first.tenantId)).toEqual(before);
+      expect(before.membership).toEqual([{ tenant_id: first.tenantId, user_id: userId, role }]);
+    }
+  });
+
+  it('Q-833 REQ-SEC-005 a later call with another verified email assigns no second admin and mints no key', async () => {
+    const s = slug();
+    const firstAdmin = await newUser(`first-${s}@example.com`);
+    await newUser(`second-${s}@example.com`);
+    const made = await createTenantWithAdmin(
+      owner.db,
+      { slug: s, name: 'Once', adminEmail: `first-${s}@example.com`, apiKeyName: 'k1' },
+      { clock },
+    );
+    expect(made).toMatchObject({ adminAssigned: true, apiKey: expect.any(String) });
+    const before = await snapshot(made.tenantId);
+    const later = await createTenantWithAdmin(
+      owner.db,
+      { slug: s, name: 'Once', adminEmail: `second-${s}@example.com`, apiKeyName: 'k2' },
+      { clock },
+    );
+    expect(later).toEqual({
+      tenantId: made.tenantId,
+      slug: s,
+      created: false,
+      adminAssigned: false,
+    });
+    expect(await snapshot(made.tenantId)).toEqual(before);
+    expect(before.membership).toEqual([
+      { tenant_id: made.tenantId, user_id: firstAdmin, role: 'admin' },
+    ]);
+  });
+
+  it('Q-833 REQ-SEC-005 a later call naming the existing admin with a new key name mints nothing', async () => {
+    const s = slug();
+    await newUser(`admin-${s}@example.com`);
+    const made = await createTenantWithAdmin(
+      owner.db,
+      { slug: s, name: 'Once', adminEmail: `admin-${s}@example.com`, apiKeyName: 'k1' },
+      { clock },
+    );
+    const before = await snapshot(made.tenantId);
+    const later = await createTenantWithAdmin(
+      owner.db,
+      { slug: s, name: 'Once', adminEmail: `admin-${s}@example.com`, apiKeyName: 'another' },
+      { clock },
+    );
+    expect(later).not.toHaveProperty('apiKey');
+    expect(later.adminAssigned).toBe(false);
+    expect(await snapshot(made.tenantId)).toEqual(before);
+    expect(before.apiKey).toHaveLength(1);
+  });
+
+  it('Q-831 Q-833 concurrent calls on an existing tenant with no admin make exactly one admin and at most one key', async () => {
+    const s = slug();
+    const first = await createTenantWithAdmin(
+      owner.db,
+      { slug: s, name: 'Race', adminEmail: `nobody-${s}@example.com` },
+      { clock },
+    );
+    expect(first.adminAssigned).toBe(false);
+    const emails = await Promise.all(
+      [1, 2, 3, 4].map(async (n) => {
+        const email = `racer${n}-${s}@example.com`;
+        await newUser(email);
+        return email;
+      }),
+    );
+    const results = await Promise.all(
+      emails.map((adminEmail, n) =>
+        createTenantWithAdmin(
+          owner.db,
+          { slug: s, name: 'Race', adminEmail, apiKeyName: `k${n}` },
+          { clock },
+        ),
+      ),
+    );
+    expect(results.filter((r) => r.adminAssigned)).toHaveLength(1);
+    expect(results.filter((r) => r.apiKey !== undefined)).toHaveLength(1);
+    const rows = await snapshot(first.tenantId);
+    expect(rows.membership.filter((m) => m.role === 'admin')).toHaveLength(1);
     expect(rows.membership).toHaveLength(1);
     expect(rows.apiKey).toHaveLength(1);
   });

@@ -27,7 +27,7 @@ describe('WP-606b tenant bootstrap input', () => {
     // A slug shaped like a UUID would be ambiguous in x-spur-tenant, which takes either (Q-070).
     '0194aaaa-0000-7000-8000-000000000001',
     'abcdef01-2345-4678-9abc-def012345678',
-  ])('REQ-CON-003 AC4 SPEC-Q-830 refuses the slug %j', (s) => {
+  ])('REQ-CON-003 AC4 Q-830 refuses the slug %j', (s) => {
     expect(tenantSlugSchema.safeParse(s).success).toBe(false);
   });
 
@@ -62,7 +62,7 @@ describe('WP-606b tenant bootstrap input', () => {
     ).toEqual({ slug: 'ok-slug', name: 'Acme', adminEmail: 'Ops@Example.com', apiKeyName: 'ci' });
   });
 
-  it('Q-698 SPEC-Q-831 the tenant id is a UUIDv5 of the slug, the same on every call', () => {
+  it('Q-698 Q-831 the tenant id is a UUIDv5 of the slug, the same on every call', () => {
     const id = tenantIdForSlug('acme');
     expect(uuidV5Schema.safeParse(id).success).toBe(true);
     expect(tenantIdForSlug('acme')).toBe(id);

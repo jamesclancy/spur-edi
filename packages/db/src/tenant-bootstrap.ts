@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { type ClockLike, newId, SPUR_ID_NAMESPACE, SpurError } from '@spur/domain';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { auditEvent, membership, tenant } from '../schema/index.ts';
 import { generateApiKeyFor, hashApiKey } from './api-key.ts';
@@ -18,7 +18,7 @@ export const SYSTEM_ACTOR_ID = '00000000-0000-0000-0000-000000000000';
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
- * SPEC-Q-830: section 7 gives `slug text unique` and no format, so the conservative reading is a
+ * Q-830: section 7 gives `slug text unique` and no format, so the conservative reading is a
  * DNS label: 2 to 63 lower-case letters, digits and hyphens, starting with a letter and not ending
  * with a hyphen. A UUID-shaped slug is refused: `x-spur-tenant` takes a slug or an id (Q-070).
  */
@@ -47,7 +47,7 @@ export interface CreateTenantResult {
   slug: string;
   /** False when the slug's tenant existed already; it is then returned unchanged. */
   created: boolean;
-  /** True when the user with the verified email is the tenant's admin after the call. */
+  /** True only on the call that made the user with the verified email the first admin (Q-833). */
   adminAssigned: boolean;
   /** The new admin API key, present only on the call that made it (REQ-SEC-005). */
   apiKey?: string;
@@ -92,7 +92,7 @@ function uuidV5(name: string, namespace: string): string {
 }
 
 /**
- * SPEC-Q-831: the id of the tenant this command makes for a slug, a UUIDv5 of the slug. The
+ * Q-831: the id of the tenant this command makes for a slug, a UUIDv5 of the slug. The
  * owner cannot find a tenant by slug through row-level security, so the id is derived: a repeat
  * finds the same row, and concurrent calls insert the same key, which makes it idempotent.
  */
@@ -105,15 +105,16 @@ export interface CreateTenantOptions {
 }
 
 /**
- * Creates the tenant if its slug is new, otherwise returns it unchanged; makes the one user with
- * the verified email (REQ-SEC-013, compared without regard to case) its admin when they are not a
- * member yet; with `apiKeyName`, while that user is admin and the tenant has no key of that name,
- * creates an `["admin"]` key created by them and returns its value once (REQ-SEC-005). Each change
+ * Creates the tenant if its slug is new, otherwise returns it unchanged. While the tenant has no
+ * admin (Q-833), makes the one user with the verified email (REQ-SEC-013, compared without regard
+ * to case; Q-832) its admin, unless they are a member already; on that call only, with
+ * `apiKeyName`, creates an `["admin"]` key created by them and returns its value once
+ * (REQ-SEC-005). A tenant that has an admin gets nothing: no admin, no key, no write. Each change
  * is audited by the system actor (REQ-SEC-008). Run it as the owner role (Q-698).
  *
  * One transaction holds the tenant row's lock, so concurrent calls for a slug make one tenant,
- * one membership and one key. A slug held by a tenant this command did not make (its id is not
- * the slug's UUIDv5) is refused with CONFLICT.
+ * one admin and at most one key. A slug held by a tenant this command did not make (its id is
+ * not the slug's UUIDv5) is refused with CONFLICT.
  */
 export async function createTenantWithAdmin(
   db: Database,
@@ -163,29 +164,37 @@ export async function createTenantWithAdmin(
     const created = inserted.length > 0;
     if (created) await audit('createTenant', 'tenant', tenantId, { slug, name });
 
-    // SPEC-Q-832: only one verified match counts; two users sharing an email assign nobody.
+    const result: CreateTenantResult = { tenantId, slug, created, adminAssigned: false };
+    // Q-833: only the first admin is made here. Once the tenant has one, a call assigns nobody,
+    // mints no key and writes nothing, so an invoker of migrate cannot obtain an admin key for a
+    // tenant that is already in use.
+    const [anyAdmin] = await tx
+      .select({ userId: membership.userId })
+      .from(membership)
+      .where(and(eq(membership.tenantId, tenantId), eq(membership.role, 'admin')))
+      .limit(1);
+    if (anyAdmin !== undefined) return result;
+
+    // Q-832: only one verified match counts; two users sharing an email assign nobody.
     const { rows: users } = await tx.execute(
       sql`SELECT id FROM spur_app_user_ids_by_email(${adminEmail})`,
     );
-    const userId = users.length === 1 ? z.object({ id: z.string() }).parse(users[0]).id : null;
-    let adminAssigned = false;
-    if (userId !== null) {
-      const [member] = await tx
-        .select({ role: membership.role })
-        .from(membership)
-        .where(eq(membership.userId, userId));
-      if (member === undefined) {
-        await tx.insert(membership).values({ tenantId, userId, role: 'admin' });
-        await audit('createTenantAdmin', 'membership', userId, { userId, role: 'admin' });
-      }
-      // SPEC-Q-832: an existing member keeps the role they have; only an admin counts.
-      adminAssigned = member === undefined || member.role === 'admin';
-    }
+    if (users.length !== 1) return result;
+    const userId = z.object({ id: z.string() }).parse(users[0]).id;
+    const [member] = await tx
+      .select({ role: membership.role })
+      .from(membership)
+      .where(and(eq(membership.tenantId, tenantId), eq(membership.userId, userId)));
+    // Q-832: an existing member keeps the role they have; the command never changes a role.
+    if (member !== undefined) return result;
+    await tx.insert(membership).values({ tenantId, userId, role: 'admin' });
+    await audit('createTenantAdmin', 'membership', userId, { userId, role: 'admin' });
 
-    const result: CreateTenantResult = { tenantId, slug, created, adminAssigned };
-    if (apiKeyName === undefined || userId === null || !adminAssigned) return result;
+    // Q-833: a key only on the call that assigned this admin.
+    const assigned: CreateTenantResult = { ...result, adminAssigned: true };
+    if (apiKeyName === undefined) return assigned;
     const apiKeys = createApiKeysRepository();
-    if ((await apiKeys.list(tx)).some((k) => k.name === apiKeyName)) return result;
+    if ((await apiKeys.list(tx)).some((k) => k.name === apiKeyName)) return assigned;
     const keyId = newId(clock);
     const secret = generateApiKeyFor(keyId);
     await apiKeys.insert(tx, {
@@ -202,6 +211,6 @@ export async function createTenantWithAdmin(
       scopes: ['admin'],
       revokedAt: null,
     });
-    return { ...result, apiKey: secret };
+    return { ...assigned, apiKey: secret };
   });
 }
