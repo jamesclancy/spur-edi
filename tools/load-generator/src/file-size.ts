@@ -12,7 +12,7 @@ export interface FileSizeResult {
 
 const LF = 0x0a;
 
-/** The ORDERS D96A interchange of the k6 intake scripts (k6/lib/intake.js); synthetic values. */
+/** An ORDERS D96A interchange the passthrough route of the tests parses; synthetic values. */
 function baseOrders(seed: string): Buffer {
   const n = Number.parseInt(createHash('sha256').update(seed).digest('hex').slice(0, 8), 16);
   const text =

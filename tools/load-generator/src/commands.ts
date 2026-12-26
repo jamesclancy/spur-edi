@@ -7,20 +7,25 @@ import { z } from 'zod';
 import type { LoadCliIo } from './cli.ts';
 import { parseLoadOptions } from './config.ts';
 import { checkFileSize, type FileSizeResult } from './file-size.ts';
-import { parseK6Summary } from './report/k6.ts';
+import { DEFAULT_OPERATIONS, documentIds, runQueries } from './queries.ts';
 import { lineage } from './report/latency.ts';
 import { parseMetricExport } from './report/metrics.ts';
 import { evaluate, type ReportInput, renderReport, reportFileName } from './report/report.ts';
+import { parseIntakeSummary, parseQuerySummary } from './report/summary.ts';
 import { seedIndex, seedTenantIds } from './seed-index/index.ts';
 import type { TargetChoice } from './stores.ts';
 import * as stores from './stores.ts';
 
-export const COMMANDS_USAGE = `Staging commands (Q-690); each takes --target local|aws (default local), and
+export const COMMANDS_USAGE = `The console query mix (NFR-04) against an API with an API key and persisted documents:
+  spur-load queries --url <api>/graphql --api-key <key> --manifest <persisted-documents.json>
+      [--rate 20] [--duration 600] [--days 90] [--end <iso>] [--seed <s>] [--summary <json>]
+      [--list-op ArtifactList] [--search-op PaletteArtifacts] [--stats-op Dashboard]
+Staging commands (Q-690); each takes --target local|aws (default local), and
 --target aws needs --env test|staging and --confirm:
   spur-load seed-index [--tenants <n> | --tenant-ids <id,...>] [--days 90] [--docs <n>]
       [--seed <s>] [--end <iso>] [--batch 1000] [--concurrency 4]
-  spur-load report --tenant <id> --run <from>/<to> [--k6-steady <json>] [--k6-burst <json>]
-      [--k6-queries <json>] [--index-lag <json>] [--cold-start <json>] [--dlq <json>]
+  spur-load report --tenant <id> --run <from>/<to> [--steady <json>] [--burst <json>]
+      [--queries <json>] [--index-lag <json>] [--cold-start <json>] [--dlq <json>]
       [--file-size <json>] [--machine <text>] [--out <dir>]
   spur-load file-size --tenant <id> --channel <folder|s3|http> [--cap <bytes>] [--timeout <s>]
       [--folder <dir>] [--url <url>] [--api-key <key>] [--out <json>] [--json]
@@ -172,15 +177,7 @@ const thisMachine = () =>
   `${cpus()[0]?.model ?? 'unknown CPU'}, ${cpus().length} cores, ${Math.round(totalmem() / 2 ** 30)} GB`;
 
 async function reportCommand(argv: string[], io: LoadCliIo): Promise<number> {
-  const files = [
-    'k6-steady',
-    'k6-burst',
-    'k6-queries',
-    'index-lag',
-    'cold-start',
-    'dlq',
-    'file-size',
-  ];
+  const files = ['steady', 'burst', 'queries', 'index-lag', 'cold-start', 'dlq', 'file-size'];
   const values = argsOf(argv, [...files, 'tenant', 'run', 'machine', 'out']);
   const choice = targetChoice(values);
   const tenantId = parsed(z.uuid(), values.tenant);
@@ -189,10 +186,10 @@ async function reportCommand(argv: string[], io: LoadCliIo): Promise<number> {
     const path = values[flag];
     return typeof path === 'string' ? parse(await readJson(path), path) : undefined;
   };
-  const k6 = {
-    steady: await read('k6-steady', parseK6Summary),
-    burst: await read('k6-burst', parseK6Summary),
-    queries: await read('k6-queries', parseK6Summary),
+  const load = {
+    steady: await read('steady', parseIntakeSummary),
+    burst: await read('burst', parseIntakeSummary),
+    queries: await read('queries', parseQuerySummary),
   };
   const input: ReportInput = {
     target: choice.target,
@@ -200,7 +197,7 @@ async function reportCommand(argv: string[], io: LoadCliIo): Promise<number> {
     machine: typeof values.machine === 'string' ? values.machine : thisMachine(),
     generatedAt: io.wallClock().toISOString(),
     window: { from, to },
-    k6: Object.fromEntries(Object.entries(k6).filter(([, v]) => v !== undefined)),
+    load: Object.fromEntries(Object.entries(load).filter(([, v]) => v !== undefined)),
   };
   const lag = await read('index-lag', parseMetricExport);
   if (lag !== undefined) input.indexLagP99Seconds = lag;
@@ -342,10 +339,75 @@ async function fileSizeCommand(argv: string[], io: LoadCliIo): Promise<number> {
   return nfr06?.verdict === 'pass' ? 0 : 1;
 }
 
+const queryOptions = z.object({
+  url: z.url(),
+  'api-key': z.string().min(1),
+  manifest: z.string().min(1),
+  rate: z.coerce.number().positive().max(10_000).default(20),
+  duration: z.coerce.number().positive().max(86_400).default(600),
+  days: count(3_650).default(90),
+  end: z.iso.datetime({ offset: true }).optional(),
+  seed: z
+    .string()
+    .regex(/^[A-Za-z0-9._-]{1,64}$/)
+    .default('1'),
+  'max-in-flight': count(10_000).default(256),
+  'list-op': z.string().regex(/^\w+$/).default(DEFAULT_OPERATIONS.list),
+  'search-op': z.string().regex(/^\w+$/).default(DEFAULT_OPERATIONS.search),
+  'stats-op': z.string().regex(/^\w+$/).default(DEFAULT_OPERATIONS.stats),
+});
+const manifestSchema = z.record(z.string(), z.string());
+
+async function queriesCommand(argv: string[], io: LoadCliIo): Promise<number> {
+  const values = argsOf(argv, [...Object.keys(queryOptions.shape), 'summary'], ['json']);
+  const o = parsed(queryOptions, values);
+  let documents: ReturnType<typeof documentIds>;
+  try {
+    documents = documentIds(parsed(manifestSchema, await readJson(o.manifest)), {
+      list: o['list-op'],
+      search: o['search-op'],
+      stats: o['stats-op'],
+    });
+  } catch (error) {
+    throw new UsageError((error as Error).message);
+  }
+  const end = o.end === undefined ? io.wallClock().getTime() : Date.parse(o.end);
+  const window = {
+    from: new Date(end - o.days * 86_400_000).toISOString(),
+    to: new Date(end).toISOString(),
+  };
+  const summary = await runQueries(
+    {
+      url: o.url,
+      apiKey: o['api-key'],
+      documents,
+      rate: o.rate,
+      durationSeconds: o.duration,
+      window,
+      seed: o.seed,
+      maxInFlight: o['max-in-flight'],
+    },
+    { fetch: io.fetch ?? fetch, now: io.now, sleep: io.sleep },
+  );
+  if (typeof values.summary === 'string') {
+    await writeFile(values.summary, JSON.stringify(summary, null, 2));
+  }
+  const lines = Object.entries(summary.latencyMs).map(
+    ([kind, l]) => `${kind}: ${l.count} queries, p50 ${l.p50} ms, p95 ${l.p95} ms, p99 ${l.p99} ms`,
+  );
+  io.out(
+    values.json === true
+      ? `${JSON.stringify(summary)}\n`
+      : `${summary.requests} queries in ${summary.elapsedSeconds} s, ${summary.errors} failed\n${lines.join('\n')}\n`,
+  );
+  return summary.errors === 0 ? 0 : 1;
+}
+
 export const COMMANDS: Record<string, (argv: string[], io: LoadCliIo) => Promise<number>> = {
   'seed-index': seedCommand,
   report: reportCommand,
   'file-size': fileSizeCommand,
+  queries: queriesCommand,
 };
 
 /** Runs a staging command; 2 for a usage error or a refusal. */

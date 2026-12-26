@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import type { LoadOptions } from './config.ts';
-import { fileSetDigest, type LoadFile, loadFile } from './files.ts';
+import { type LoadFile, loadFile } from './files.ts';
 import { dueAt, percentile } from './schedule.ts';
 import type { LoadTarget } from './targets/types.ts';
 
@@ -39,7 +40,15 @@ export function plannedFiles(o: LoadOptions): LoadFile[] {
  * a send that is late starts at once, so the run catches up when the twin allows.
  */
 export async function runLoad(o: LoadOptions, deps: LoadDeps): Promise<LoadReport> {
-  const files = plannedFiles(o);
+  // Made one at a time, so a 24-hour run (NFR-01) never holds its whole file set.
+  const count = Math.max(1, Math.round(o.rate * o.duration));
+  const files = {
+    length: count,
+    *[Symbol.iterator]() {
+      for (let i = 0; i < count; i += 1) yield loadFile(o.seed, i, o.partners, o.lines);
+    },
+  };
+  const digest = createHash('sha256');
   const burstSize = o.burstSize ?? Math.max(1, Math.round(o.rate));
   const latencies: number[] = [];
   const inFlight = new Set<Promise<void>>();
@@ -47,6 +56,8 @@ export async function runLoad(o: LoadOptions, deps: LoadDeps): Promise<LoadRepor
   let lastEnd = 0;
   const start = deps.now();
   for (const file of files) {
+    // As fileSetDigest does, one file at a time.
+    digest.update(file.name).update('\0').update(createHash('sha256').update(file.bytes).digest());
     const wait = start + dueAt(file.index, o.rate, o.mode, burstSize) - deps.now();
     if (wait > 0) await deps.sleep(wait);
     while (inFlight.size >= o.maxInFlight) await Promise.race(inFlight);
@@ -88,7 +99,7 @@ export async function runLoad(o: LoadOptions, deps: LoadDeps): Promise<LoadRepor
       p99: round(percentile(sorted, 99)),
       max: round(sorted.at(-1) ?? 0),
     },
-    fileSetSha256: fileSetDigest(files),
+    fileSetSha256: digest.digest('hex'),
   };
 }
 

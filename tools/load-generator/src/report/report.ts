@@ -1,6 +1,6 @@
 import type { FileSizeResult } from '../file-size.ts';
-import type { K6Summary } from './k6.ts';
 import { type Lineage, summarize } from './latency.ts';
+import { type IntakeSummary, QUERY_KINDS, type QuerySummary } from './summary.ts';
 
 /** Section 16 targets. */
 export const NFR_TARGETS = {
@@ -36,7 +36,8 @@ export interface ReportInput {
   lineage?: Lineage;
   /** Messages per dead-letter queue at the end of the run. */
   dlq?: Record<string, number>;
-  k6?: { steady?: K6Summary; burst?: K6Summary; queries?: K6Summary };
+  /** Summaries of the load generator's runs (`spur-load --summary`, `spur-load queries`). */
+  load?: { steady?: IntakeSummary; burst?: IntakeSummary; queries?: QuerySummary };
   indexLagP99Seconds?: number[];
   coldStartP95Ms?: number[];
   fileSize?: FileSizeResult[];
@@ -53,14 +54,13 @@ const notMeasured = (id: string, target: string): NfrResult => ({
 const round = (n: number) => Math.round(n * 100) / 100;
 
 /** Accepted files, rate and failed requests of an intake run. */
-function intake(k6: K6Summary) {
-  const accepted = k6.value('spur_files_accepted', 'count') ?? 0;
-  const seconds = k6.durationSeconds;
+function intake(run: IntakeSummary) {
+  const seconds = run.elapsedSeconds;
   return {
-    accepted,
+    accepted: run.filesSent,
     seconds,
-    rate: seconds > 0 ? accepted / seconds : 0,
-    failed: k6.value('http_req_failed', 'passes') ?? 0,
+    rate: seconds > 0 ? run.filesSent / seconds : 0,
+    failed: run.errors,
   };
 }
 
@@ -73,9 +73,9 @@ function lossProblems(input: ReportInput): string[] {
 
 function nfr01(input: ReportInput): NfrResult {
   const target = '10 million documents a day for 24 hours';
-  const k6 = input.k6?.steady;
-  if (k6 === undefined) return notMeasured('NFR-01', target);
-  const run = intake(k6);
+  const summary = input.load?.steady;
+  if (summary === undefined) return notMeasured('NFR-01', target);
+  const run = intake(summary);
   const perDay = run.rate * 86_400;
   const problems = [
     ...(run.seconds < NFR_TARGETS.steadySeconds ? [`ran ${round(run.seconds)} s, not 24 h`] : []),
@@ -94,9 +94,9 @@ function nfr01(input: ReportInput): NfrResult {
 
 function nfr02(input: ReportInput): NfrResult {
   const target = '1,000 a second for 15 minutes, no loss, no DLQ messages';
-  const k6 = input.k6?.burst;
-  if (k6 === undefined) return notMeasured('NFR-02', target);
-  const run = intake(k6);
+  const summary = input.load?.burst;
+  if (summary === undefined) return notMeasured('NFR-02', target);
+  const run = intake(summary);
   const dead = Object.entries(input.dlq ?? {}).filter(([, n]) => n > 0);
   const problems = [
     ...(run.seconds < NFR_TARGETS.peakSeconds ? [`ran ${round(run.seconds)} s, not 15 min`] : []),
@@ -137,20 +137,18 @@ function nfr03(input: ReportInput): NfrResult {
 
 function nfr04(input: ReportInput): NfrResult {
   const target = 'p95 under 500 ms for filtered lists and searches';
-  const k6 = input.k6?.queries;
-  if (k6 === undefined) return notMeasured('NFR-04', target);
-  const p95 = (tag: string) => k6.value(`http_req_duration{query:${tag}}`, 'p(95)');
+  const summary = input.load?.queries;
+  if (summary === undefined) return notMeasured('NFR-04', target);
   const values: Record<string, number> = {};
   const problems: string[] = [];
-  for (const tag of ['list', 'search', 'stats']) {
-    const v = p95(tag);
+  for (const tag of QUERY_KINDS) {
+    const v = summary.latencyMs[tag]?.p95;
     if (v !== undefined) values[tag] = v;
     if (tag === 'stats') continue;
     if (v === undefined) problems.push(`no ${tag} queries`);
     else if (v >= NFR_TARGETS.queryP95Ms) problems.push(`${tag} p95 ${round(v)} ms`);
   }
-  const failed = k6.value('http_req_failed', 'passes') ?? 0;
-  if (failed > 0) problems.push(`${failed} requests failed`);
+  if (summary.errors > 0) problems.push(`${summary.errors} of ${summary.requests} queries failed`);
   const measured = Object.entries(values)
     .map(([tag, v]) => `${tag} p95 ${round(v)} ms`)
     .join(', ');

@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Synthetic partners and files at a target rate through the local channel twins (WP-408), the k6 scripts, index seeder and latency report of the NFR load tests (WP-608)",
+  "description": "Synthetic partners and files at a target rate through the local channel twins (WP-408), and the http-in intake, console query mix, index seeder and latency report of the NFR load tests (WP-608)",
   "bin": {
     "spur-load": "./src/cli/spur-load.ts"
   },

@@ -1,9 +1,9 @@
 import type { Artifact, Run } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
-import { parseK6Summary } from '../src/report/k6.ts';
 import { lineage } from '../src/report/latency.ts';
 import { parseMetricExport } from '../src/report/metrics.ts';
 import { evaluate, type ReportInput, renderReport, reportFileName } from '../src/report/report.ts';
+import { parseIntakeSummary, parseQuerySummary } from '../src/report/summary.ts';
 
 const T = '01940000-0000-7000-8000-00000000000a';
 const at = (seconds: number) => new Date(Date.UTC(2026, 11, 26, 0, 0, seconds)).toISOString();
@@ -52,32 +52,42 @@ function pair(i: number, inS: number, sentS: number, extra: Partial<Artifact> = 
 
 const runs = new Map<string, Pick<Run, 'trigger'>>();
 
-/** A k6 summary as handleSummary receives it (only the parts the report reads). */
-function k6(durationS: number, accepted: number, extra: Record<string, unknown> = {}) {
-  return parseK6Summary(
+/** An intake summary as `spur-load --summary` writes it (only the parts the report reads). */
+const intake = (seconds: number, sent: number, errors = 0) =>
+  parseIntakeSummary(
     {
-      state: { testRunDurationMs: durationS * 1000 },
-      metrics: {
-        spur_files_accepted: { type: 'counter', values: { count: accepted, rate: 0 } },
-        http_req_failed: { type: 'rate', values: { rate: 0, passes: 0, fails: accepted } },
-        ...extra,
+      kind: 'intake',
+      targetRate: 1000,
+      filesSent: sent,
+      errors,
+      elapsedSeconds: seconds,
+      latencyMs: { p50: 5, p95: 9, p99: 12, max: 20 },
+    },
+    'fixture',
+  );
+
+const stat = (p95: number) => ({ count: 10, p50: p95 / 2, p95, p99: p95, max: p95 });
+const queries = (listP95?: number, searchP95?: number, errors = 0) =>
+  parseQuerySummary(
+    {
+      kind: 'queries',
+      targetRate: 20,
+      requests: 100,
+      errors,
+      elapsedSeconds: 5,
+      latencyMs: {
+        ...(listP95 === undefined ? {} : { list: stat(listP95) }),
+        ...(searchP95 === undefined ? {} : { search: stat(searchP95) }),
+        stats: stat(120),
       },
     },
     'fixture',
   );
-}
-
-const queries = (listP95: number, searchP95: number) =>
-  k6(60, 0, {
-    'http_req_duration{query:list}': { type: 'trend', values: { 'p(95)': listP95 } },
-    'http_req_duration{query:search}': { type: 'trend', values: { 'p(95)': searchP95 } },
-    'http_req_duration{query:stats}': { type: 'trend', values: { 'p(95)': 120 } },
-  });
 
 const base: ReportInput = {
   target: 'aws',
   env: 'staging',
-  machine: 'k6 runner c7g.4xlarge',
+  machine: 'load host c7g.4xlarge',
   generatedAt: at(0),
   window: { from: at(0), to: at(3600) },
 };
@@ -161,7 +171,7 @@ describe('NFR-02 peak intake (AC4)', () => {
   const passing: ReportInput = {
     ...base,
     lineage: sent,
-    k6: { burst: k6(900, 900_000) },
+    load: { burst: intake(900, 900_000) },
     dlq: { ingest: 0, process: 0, flush: 0, deliver: 0 },
   };
 
@@ -185,15 +195,13 @@ describe('NFR-02 peak intake (AC4)', () => {
   it('NFR-02 AC4 no DLQ counts, no artifacts, a short run, a low rate or a failed request fail', () => {
     const { dlq: _dlq, ...noDlq } = passing;
     const { lineage: _lineage, ...noLineage } = passing;
-    const failedRequest = k6(900, 900_000, {
-      http_req_failed: { type: 'rate', values: { rate: 0.001, passes: 1, fails: 899_999 } },
-    });
+    const failedRequest = intake(900, 900_000, 1);
     for (const input of [
       noDlq,
       noLineage,
-      { ...passing, k6: { burst: k6(600, 600_000) } },
-      { ...passing, k6: { burst: k6(900, 899_000) } },
-      { ...passing, k6: { burst: failedRequest } },
+      { ...passing, load: { burst: intake(600, 600_000) } },
+      { ...passing, load: { burst: intake(900, 899_000) } },
+      { ...passing, load: { burst: failedRequest } },
     ]) {
       expect(verdict(input, 'NFR-02')?.verdict).toBe('fail');
     }
@@ -203,21 +211,23 @@ describe('NFR-02 peak intake (AC4)', () => {
 
 describe('NFR-01, NFR-04, NFR-05, NFR-06 and NFR-11 against section 16 (AC3)', () => {
   it('NFR-01 AC3 10 million documents a day over 24 hours passes; a short run fails', () => {
-    const day = { ...base, k6: { steady: k6(86_400, 10_000_000) } };
+    const day = { ...base, load: { steady: intake(86_400, 10_000_000) } };
     expect(verdict(day, 'NFR-01')?.verdict).toBe('pass');
-    expect(verdict({ ...base, k6: { steady: k6(30, 60) } }, 'NFR-01')?.verdict).toBe('fail');
+    expect(verdict({ ...base, load: { steady: intake(30, 60) } }, 'NFR-01')?.verdict).toBe('fail');
     expect(verdict(base, 'NFR-01')?.verdict).toBe('not measured');
   });
 
   it('NFR-04 AC3 list and search p95 under 500 ms pass; either at 500 ms fails', () => {
-    expect(verdict({ ...base, k6: { queries: queries(499, 120) } }, 'NFR-04')).toMatchObject({
+    expect(verdict({ ...base, load: { queries: queries(499, 120) } }, 'NFR-04')).toMatchObject({
       verdict: 'pass',
       values: { list: 499, search: 120, stats: 120 },
     });
-    expect(verdict({ ...base, k6: { queries: queries(120, 500) } }, 'NFR-04')?.verdict).toBe(
+    expect(verdict({ ...base, load: { queries: queries(120, 500) } }, 'NFR-04')?.verdict).toBe(
       'fail',
     );
-    expect(verdict({ ...base, k6: { queries: k6(60, 0) } }, 'NFR-04')?.verdict).toBe('fail');
+    expect(verdict({ ...base, load: { queries: queries() } }, 'NFR-04')?.verdict).toBe('fail');
+    const failed = verdict({ ...base, load: { queries: queries(100, 100, 2) } }, 'NFR-04');
+    expect(failed).toMatchObject({ verdict: 'fail', notes: '2 of 100 queries failed' });
   });
 
   it('NFR-05 AC3 NFR-11 AC3 metric exports: every period under the target passes', () => {
@@ -243,18 +253,19 @@ describe('NFR-01, NFR-04, NFR-05, NFR-06 and NFR-11 against section 16 (AC3)', (
     expect(verdict({ ...base, fileSize: wrong }, 'NFR-06')?.verdict).toBe('fail');
   });
 
-  it('AC3 a k6 summary that is not one is refused, naming the file only', () => {
-    expect(() => parseK6Summary({ metrics: 'x' }, 'steady.json')).toThrow(
-      'Not a k6 summary: steady.json',
+  it('AC3 a summary that is not one is refused, naming the file only', () => {
+    expect(() => parseIntakeSummary({ kind: 'queries' }, 'steady.json')).toThrow(
+      'Not an intake summary: steady.json',
     );
+    expect(() => parseQuerySummary({}, 'q.json')).toThrow('Not a query summary: q.json');
   });
 });
 
 describe('report target and evidence (AC7)', () => {
   it('AC7 a staging report names target and machine and is G6 evidence', () => {
-    const text = renderReport({ ...base, k6: { queries: queries(100, 100) } });
+    const text = renderReport({ ...base, load: { queries: queries(100, 100) } });
     expect(text).toContain('Target: aws (staging)');
-    expect(text).toContain('Machine: k6 runner c7g.4xlarge');
+    expect(text).toContain('Machine: load host c7g.4xlarge');
     expect(text).toContain('G6 evidence: yes');
     expect(text).toMatch(/\| NFR-04 \| .* \| pass \|/);
     expect(reportFileName(base)).toBe('load-staging-2026-12-26.md');

@@ -8,16 +8,10 @@ import { buildApi } from '@spur/api/src/wiring.ts';
 import { parseGrammar } from '@spur/grammar';
 import type { AdapterSet, CompiledChannel, CompiledConfig, SearchIndex } from '@spur/ports';
 import { buildLocalRuntime, type LocalWorker, startLocalWorker } from '@spur/worker/local';
-import { GenericContainer, Wait } from 'testcontainers';
-import { parseK6Summary } from '../src/report/k6.ts';
 
 // The local stack of the WP-608 integration tests: the WP-310 worker and the API with its
 // `http-in` handler in this process on one `pnpm dev:lite` adapter set (as the holdout runner's
 // stack.int.test.ts runs it), with a passthrough ORDERS route per tenant.
-
-/** k6 from its pinned image (section 5): AGPL-3.0, run as a separate program, not an npm dependency. */
-export const K6_IMAGE = 'docker.io/grafana/k6:1.8.3';
-const K6_DIR = join(import.meta.dirname, '../k6');
 
 export const id = (n: number) => `01940000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 export const HTTP_IN = id(0xc1);
@@ -159,6 +153,11 @@ export function passthroughConfig(
     partners: [
       partner(id(0xe1), 'BUYER', 'SPURBUYER'),
       partner(id(0xe2), 'SUPPLIER', 'SPURSUPPLIER'),
+      partner(id(0xe3), 'SPUR', 'SPUR'),
+      // The load generator's synthetic partners (`--partners`, default 10).
+      ...Array.from({ length: 10 }, (_, n) =>
+        partner(id(0xf00 + n), `LOADP${n}`, `LOADP${String(n).padStart(4, '0')}`),
+      ),
     ],
     partnerGroups: [],
     channels: [
@@ -256,37 +255,4 @@ export async function startLocalStack(o: StackOptions): Promise<LocalStack> {
       await runtime.close();
     },
   };
-}
-
-/**
- * Runs a k6 script of k6/ in the pinned container on the host network (so it reaches the API on
- * 127.0.0.1) and returns its summary, which the script prints as one log line.
- */
-export async function runK6(
-  script: string,
-  env: Record<string, string>,
-  files: { content: string; target: string }[] = [],
-) {
-  const chunks: string[] = [];
-  const container = await new GenericContainer(K6_IMAGE)
-    .withNetworkMode('host')
-    .withCopyDirectoriesToContainer([{ source: K6_DIR, target: '/scripts' }])
-    .withCopyContentToContainer(files)
-    .withEnvironment(env)
-    .withCommand(['run', '--quiet', '--no-color', `/scripts/${script}`])
-    .withLogConsumer((stream) => stream.on('data', (d: Buffer | string) => chunks.push(String(d))))
-    .withWaitStrategy(Wait.forLogMessage(/SPUR_K6_SUMMARY /))
-    .withStartupTimeout(240_000)
-    .start();
-  try {
-    // The summary line can arrive in more than one chunk.
-    for (let i = 0; i < 50 && !/SPUR_K6_SUMMARY \{.*\}\s*$/m.test(chunks.join('')); i += 1) {
-      await new Promise((r) => setTimeout(r, 100));
-    }
-  } finally {
-    await container.stop();
-  }
-  const line = /SPUR_K6_SUMMARY (\{.*\})\s*$/m.exec(chunks.join(''))?.[1];
-  if (line === undefined) throw new Error('k6 printed no summary');
-  return { json: JSON.parse(line) as unknown, summary: parseK6Summary(JSON.parse(line), script) };
 }

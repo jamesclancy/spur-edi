@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { COMMANDS, COMMANDS_USAGE, runCommand } from './commands.ts';
 import { type LoadOptions, parseLoadOptions } from './config.ts';
@@ -23,6 +24,8 @@ Sends synthetic partners' files at a target rate through a channel twin (NFR-02,
   --folder <dir>      folder channel: the watched folder
   --url <url>         http channel: the http-in channel URL; --api-key <key>
   --json              print the report as JSON
+  --summary <file>    write the report as the intake summary \`spur-load report\` reads
+                      (NFR-01 --steady, NFR-02 --burst; http channel)
 SFTP and S3 settings come from SPUR_LOAD_SFTP_HOST, SPUR_LOAD_SFTP_PORT, SPUR_LOAD_SFTP_USER,
 SPUR_LOAD_SFTP_PASSWORD, SPUR_LOAD_SFTP_DIR, SPUR_LOAD_SFTP_HOST_KEYS (comma-separated SHA-256
 host key fingerprints to pin; default the twin's dev-only keys), SPUR_LOAD_S3_ENDPOINT,
@@ -37,6 +40,8 @@ export interface LoadCliIo {
   err(text: string): void;
   /** Opens the target; tests replace it. */
   openTarget?: (o: LoadOptions) => Promise<LoadTarget>;
+  /** The fetch of `spur-load queries`; tests replace it. */
+  fetch?: typeof fetch;
   /** The search index of a staging command's target; tests replace it. */
   openSearch?: (
     choice: TargetChoice,
@@ -126,6 +131,7 @@ export async function main(argv: readonly string[], io: LoadCliIo): Promise<numb
         url: { type: 'string' },
         'api-key': { type: 'string' },
         json: { type: 'boolean' },
+        summary: { type: 'string' },
         help: { type: 'boolean', short: 'h' },
       },
     }).values;
@@ -175,7 +181,18 @@ export async function main(argv: readonly string[], io: LoadCliIo): Promise<numb
   }
   const deps: LoadDeps = { target, now: io.now, sleep: io.sleep };
   try {
+    const startedAt = io.wallClock().toISOString();
     const report = await runLoad(options, deps);
+    if (typeof values.summary === 'string') {
+      // The window to pass to `spur-load report --run` is startedAt/finishedAt and a margin.
+      const summary = {
+        kind: 'intake',
+        ...report,
+        startedAt,
+        finishedAt: io.wallClock().toISOString(),
+      };
+      await writeFile(values.summary, JSON.stringify(summary, null, 2));
+    }
     io.out(
       values.json === true ? `${JSON.stringify(report, null, 2)}\n` : formatLoadReport(report),
     );

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { OpenSearchIndex, openSearchTransport } from '@spur/adapters-aws';
@@ -22,24 +22,34 @@ import { main } from '../src/cli.ts';
 import { collectArtifacts } from '../src/commands.ts';
 import { lineage } from '../src/report/latency.ts';
 import { evaluate, renderReport } from '../src/report/report.ts';
-import { API_KEY, HTTP_IN, id, type LocalStack, runK6, startLocalStack } from './local-stack.ts';
+import { parseIntakeSummary, parseQuerySummary } from '../src/report/summary.ts';
+import { API_KEY, HTTP_IN, id, type LocalStack, startLocalStack } from './local-stack.ts';
 
-// WP-608 AC1 and AC2: the k6 scripts in the pinned k6 container against the local stack, briefly
-// and at a low rate (the machine is shared; design-scale runs are staging's, Q-690).
+// WP-608 AC1 and AC2: the load generator's http-in intake and console query mix against the local
+// stack, briefly and at a low rate (the machine is shared; design-scale runs are staging's, Q-690).
+// Q-844: the in-repo TypeScript load generator.
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterAll(async () => {
   while (cleanups.length > 0) await cleanups.pop()?.();
 });
 async function tempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'spur-k6-int-'));
+  const dir = await mkdtemp(join(tmpdir(), 'spur-nfr-int-'));
   cleanups.push(() => rm(dir, { recursive: true, force: true }));
   return dir;
 }
 const END = '2026-12-26T00:00:00.000Z';
+const realIo = () => ({
+  env: {},
+  out: () => undefined,
+  err: () => undefined,
+  now: () => performance.now(),
+  wallClock: () => new Date(Date.now()),
+  sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
+});
 
-describe('k6 intake against the local stack (AC1, NFR-01 and NFR-02 harness)', () => {
-  it('AC1 NFR-01 NFR-02 intake-steady.js runs 30 s at a low rate, every file is received and sent, and the report parses its summary', async () => {
+describe('http-in intake against the local stack (AC1, NFR-01 and NFR-02 harness)', () => {
+  it('AC1 NFR-01 NFR-02 constant-rate http-in intake runs 30 s at a low rate, every file is received and sent, and the report parses its summary', async () => {
     const root = await tempDir();
     const tenantId = id(0xa1);
     const outFolder = join(root, 'out');
@@ -47,17 +57,32 @@ describe('k6 intake against the local stack (AC1, NFR-01 and NFR-02 harness)', (
     cleanups.push(() => stack.close());
     const from = new Date(Date.now() - 60_000).toISOString();
 
-    const { summary } = await runK6('intake-steady.js', {
-      SPUR_K6_INTAKE_URL: `${stack.base}/inbound/${tenantId}/${HTTP_IN}`,
-      SPUR_K6_API_KEY: API_KEY,
-      SPUR_K6_RATE: '2',
-      SPUR_K6_DURATION: '30s',
-      SPUR_K6_RUN_ID: 'ac1',
-    });
-    const accepted = summary.value('spur_files_accepted', 'count') ?? 0;
-    expect(accepted).toBeGreaterThanOrEqual(58);
-    expect(summary.value('http_req_failed', 'passes')).toBe(0);
-    expect(summary.durationSeconds).toBeGreaterThanOrEqual(30);
+    const summaryFile = join(root, 'steady.json');
+    const code = await main(
+      [
+        '--channel',
+        'http',
+        '--url',
+        `${stack.base}/inbound/${tenantId}/${HTTP_IN}`,
+        '--api-key',
+        API_KEY,
+        '--rate',
+        '2',
+        '--duration',
+        '30',
+        '--seed',
+        'ac1',
+        '--summary',
+        summaryFile,
+      ],
+      realIo(),
+    );
+    expect(code).toBe(0);
+    const summary = parseIntakeSummary(JSON.parse(await readFile(summaryFile, 'utf8')), 'steady');
+    const accepted = summary.filesSent;
+    expect(accepted).toBe(60);
+    expect(summary.errors).toBe(0);
+    expect(summary.elapsedSeconds).toBeGreaterThanOrEqual(30);
 
     const stores = { search: stack.adapters.search, tracking: stack.adapters.tracking };
     const window = { from, to: new Date(Date.now() + 60_000).toISOString() };
@@ -65,7 +90,17 @@ describe('k6 intake against the local stack (AC1, NFR-01 and NFR-02 harness)', (
       async () => {
         const { artifacts, runs } = await collectArtifacts(stores, tenantId, window);
         const l = lineage(artifacts, runs);
-        expect(l).toMatchObject({ inboundFiles: accepted, sentFiles: accepted, missing: [] });
+        // Kinds, stages, statuses and error codes only, shown if the wait times out.
+        const states = new Map<string, number>();
+        for (const a of artifacts) {
+          const k = [a.kind, a.direction, a.stage, a.status, a.error?.code].join('/');
+          states.set(k, (states.get(k) ?? 0) + 1);
+        }
+        expect(l, JSON.stringify([...states])).toMatchObject({
+          inboundFiles: accepted,
+          sentFiles: accepted,
+          missing: [],
+        });
         return l;
       },
       { timeout: 120_000, interval: 500 },
@@ -79,7 +114,7 @@ describe('k6 intake against the local stack (AC1, NFR-01 and NFR-02 harness)', (
       window,
       lineage: result,
       dlq: stack.dlqCounts(),
-      k6: { steady: summary, burst: summary },
+      load: { steady: summary, burst: summary },
     };
     expect(input.dlq).toEqual({ ingest: 0, process: 0, flush: 0, deliver: 0 });
     const nfrs = Object.fromEntries(evaluate(input).map((r) => [r.id, r]));
@@ -91,7 +126,7 @@ describe('k6 intake against the local stack (AC1, NFR-01 and NFR-02 harness)', (
   });
 });
 
-describe('k6 console queries against a seeded index (AC2, NFR-04 harness)', () => {
+describe('console queries against a seeded index (AC2, NFR-04 harness)', () => {
   let opensearch: StartedTestContainer | undefined;
   let owner: DbClient | undefined;
   let app: DbClient | undefined;
@@ -101,7 +136,7 @@ describe('k6 console queries against a seeded index (AC2, NFR-04 harness)', () =
     await opensearch?.stop();
   });
 
-  it('AC2 NFR-04 the seeder writes a deterministic set to local OpenSearch and console-queries.js reports p95', async () => {
+  it('AC2 NFR-04 the seeder writes a deterministic set to local OpenSearch and the console query mix reports p95', async () => {
     const { image, environment } = composeOpenSearch();
     opensearch = await new GenericContainer(image)
       .withEnvironment(environment)
@@ -189,26 +224,37 @@ describe('k6 console queries against a seeded index (AC2, NFR-04 harness)', () =
     });
     cleanups.push(() => stack.close());
 
-    const { summary } = await runK6(
-      'console-queries.js',
-      {
-        SPUR_K6_API_URL: `${stack.base}/graphql`,
-        SPUR_K6_API_KEY: key,
-        SPUR_K6_MANIFEST: '/run/persisted-documents.json',
-        SPUR_K6_RATE: '4',
-        SPUR_K6_DURATION: '15s',
-        SPUR_K6_END: END,
-      },
-      [{ content: JSON.stringify(manifest), target: '/run/persisted-documents.json' }],
+    const queriesFile = join(root, 'queries.json');
+    const queriesCode = await main(
+      [
+        'queries',
+        '--url',
+        `${stack.base}/graphql`,
+        '--api-key',
+        key,
+        '--manifest',
+        manifestPath,
+        '--rate',
+        '4',
+        '--duration',
+        '15',
+        '--end',
+        END,
+        '--summary',
+        queriesFile,
+      ],
+      realIo(),
     );
+    const summary = parseQuerySummary(JSON.parse(await readFile(queriesFile, 'utf8')), 'queries');
     // Every query answered without errors, through persisted documents only.
-    expect(summary.value('checks', 'rate')).toBe(1);
+    expect(summary).toMatchObject({ requests: 60, errors: 0 });
+    expect(queriesCode).toBe(0);
     const nfr04 = evaluate({
       target: 'local',
       machine: 'test runner',
       generatedAt: END,
       window: { from: END, to: END },
-      k6: { queries: summary },
+      load: { queries: summary },
     }).find((r) => r.id === 'NFR-04');
     expect(nfr04?.values?.list).toBeGreaterThan(0);
     expect(nfr04?.values?.search).toBeGreaterThan(0);

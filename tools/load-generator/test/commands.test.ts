@@ -93,9 +93,9 @@ describe('staging commands refuse AWS without consent (AC6, Q-690)', () => {
     }
     for (const name of ['ci.yml', 'nightly.yml', 'codec-bench.yml', 'script-bench.yml']) {
       const text = readFileSync(join(dir, name), 'utf8');
-      expect(text, name).not.toMatch(/seed-index|k6 run|spur-load report/);
+      expect(text, name).not.toMatch(/seed-index|spur-load|pnpm load/);
     }
-    expect(readFileSync(join(dir, 'deploy.yml'), 'utf8')).not.toMatch(/spur-load|k6/);
+    expect(readFileSync(join(dir, 'deploy.yml'), 'utf8')).not.toMatch(/spur-load|pnpm load/);
   });
 });
 
@@ -152,8 +152,12 @@ describe('seed-index, report and file-size commands', () => {
     await writeFile(
       summary,
       JSON.stringify({
-        state: { testRunDurationMs: 30_000 },
-        metrics: { spur_files_accepted: { values: { count: 1 } } },
+        kind: 'intake',
+        targetRate: 1,
+        filesSent: 1,
+        errors: 0,
+        elapsedSeconds: 30,
+        latencyMs: { p50: 1, p95: 1, p99: 1, max: 1 },
       }),
     );
     const dlq = join(dir, 'dlq.json');
@@ -166,7 +170,7 @@ describe('seed-index, report and file-size commands', () => {
         T,
         '--run',
         '2026-12-25T00:00:00Z/2026-12-26T00:00:00Z',
-        '--k6-burst',
+        '--burst',
         summary,
         '--dlq',
         dlq,
