@@ -1,0 +1,75 @@
+{
+  "rec": "ZZDEMO_1",
+  "f": {},
+  "c": [
+    {
+      "rec": "STX",
+      "f": {
+        "syntax": {
+          "code": "ANAA",
+          "version": "1"
+        },
+        "from": {
+          "code": "5012345000017",
+          "name": "DEMO SENDER"
+        },
+        "unto": {
+          "code": "5012345000024",
+          "name": "DEMO RECEIVER"
+        },
+        "date": {
+          "date": "261226",
+          "time": "120000"
+        },
+        "senderRef": "TX0001",
+        "appRef": "ZZDEMO"
+      }
+    },
+    {
+      "rec": "MESSAGE",
+      "f": {},
+      "c": [
+        {
+          "rec": "MHD",
+          "f": {
+            "msgRef": "1",
+            "type": {
+              "code": "ZZDEMO",
+              "version": "1"
+            }
+          }
+        },
+        {
+          "rec": "ZHD",
+          "f": {
+            "orderNumber": "DEMO-1",
+            "orderDate": "261221"
+          }
+        },
+        {
+          "rec": "ZLN",
+          "f": {
+            "lineNumber": "1",
+            "item": {
+              "code": "ACME-40",
+              "text": "Widget"
+            },
+            "quantity": "3"
+          }
+        },
+        {
+          "rec": "MTR",
+          "f": {
+            "segmentCount": "4"
+          }
+        }
+      ]
+    },
+    {
+      "rec": "END",
+      "f": {
+        "messageCount": "1"
+      }
+    }
+  ]
+}

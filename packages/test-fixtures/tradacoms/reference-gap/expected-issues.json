@@ -1,0 +1,12 @@
+[
+  {
+    "code": "ENVELOPE_INVALID",
+    "severity": "error",
+    "kind": "envelope.sequenceMismatch",
+    "message": "The message reference in MHD does not continue the transmission's 1..n sequence",
+    "recordId": "MHD",
+    "nodePath": "MHD[2]",
+    "segment": 6,
+    "offset": 156
+  }
+]
