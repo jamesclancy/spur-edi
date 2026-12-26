@@ -3,7 +3,9 @@
 `spur:alarm-id` = `dlq-messages`. One alarm per DLQ: `spur-<env>-dlq-messages-<queue>-dlq` for the
 `ingest`, `process`, `flush` and `deliver` job queues, `indexer` (stream batches), `job-ingest`
 (failed asynchronous invocations) and `inbound-events` (events EventBridge could not deliver to
-`job-ingest`). Fires on any visible message (`ApproximateNumberOfMessagesVisible` > 0).
+`job-ingest`). Fires on any visible message (`ApproximateNumberOfMessagesVisible` > 0). A missing metric is
+treated as missing: SQS stops reporting a queue after six idle hours, so an empty DLQ shows
+INSUFFICIENT_DATA, and the first message makes it report and fire.
 
 ## What it means
 

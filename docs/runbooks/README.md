@@ -1,9 +1,11 @@
 # Runbooks
 
-One runbook per alarm of section 16 (WP-605). Each alarm in the `spur-<env>-observability` stack
-carries a `spur:alarm-id` tag, its name starts with `spur-<env>-<alarm-id>`, and its description
-names the runbook. `infra/cdk/test/runbooks.test.ts` fails when an alarm has no runbook here or a
-file here belongs to no alarm, so notes that belong to no alarm live in `infra/cdk/README.md`.
+One runbook per alarm of section 16 (WP-605), plus the operational runbooks listed below. Each
+alarm in the `spur-<env>-observability` stack carries a `spur:alarm-id` tag, its name starts with
+`spur-<env>-<alarm-id>`, and its description names the runbook. `infra/cdk/test/runbooks.test.ts`
+fails when an alarm has no runbook here, or when a file here is neither an alarm's runbook nor on
+the test's reasoned list of operational runbooks (`NON_ALARM_RUNBOOKS`). An operational runbook
+must be linked from the "Operational runbooks" section once it exists.
 
 Alarms notify the topic `spur-<env>-alarms` (encrypted with the environment key); subscribe email
 addresses with `observability.alarmEmails` in `infra/cdk/src/config/<env>.ts`. The dashboard is
@@ -22,6 +24,19 @@ addresses with `observability.alarmEmails` in `infra/cdk/src/config/<env>.ts`. T
 | `aurora-capacity-max` | Aurora at its maximum ACU | [aurora-capacity-max.md](aurora-capacity-max.md) |
 | `queued-resent` | any `QueuedResent` above zero (CR-035) | [queued-resent.md](queued-resent.md) |
 | `eventbridge-delivery-failed` | a rule or schedule delivery given up | [eventbridge-delivery-failed.md](eventbridge-delivery-failed.md) |
+
+Alarms on DLQs, job queue age, OpenSearch health and Aurora capacity treat a missing metric as
+missing: they show INSUFFICIENT_DATA rather than OK, because their targets report while they
+exist. An idle DLQ (no message and no call for six hours) stops reporting too, so
+INSUFFICIENT_DATA on a DLQ alarm is normal; on the other three it means the target is gone or
+misnamed.
+
+## Operational runbooks
+
+Procedures that belong to no alarm. The planned ones are `deploy.md` (WP-606),
+`g6-verification.md` (WP-608c) and `control-number-gaps.md` (WP-715); each is linked here when its
+work package adds it. Notes that need no procedure stay in `infra/cdk/README.md` ("Operations
+notes").
 
 ## Log queries
 
