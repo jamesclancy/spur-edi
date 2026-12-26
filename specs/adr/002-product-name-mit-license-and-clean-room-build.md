@@ -10,7 +10,7 @@ Spec refs: D-11; section 1 clean-room rules; section 17 PR gate 5 (license allow
 - Section 1: Spur is an original implementation built only from the spec. It must contain no source code, grammar files, plugins or mapping examples from any other EDI translator, so it can be released under MIT.
 - Section 20 risk: clean-room contamination, where an agent reads third-party EDI translator code, causes license or copyright exposure.
 - Section 17 gate 5: the dependency license allowlist is MIT, MIT-0, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, CC0-1.0, Unlicense and MPL-2.0 (unmodified). MIT-0 was added on 2026-12-21 by the spec owner's Q-130 decision. Anything else, including GPL, AGPL, LGPL, SSPL and unknown, fails.
-- REQ-SEC-010: pinned lockfile, Renovate (Dependabot since CR-044), osv-scanner, CycloneDX SBOM per build, license allowlist.
+- REQ-SEC-010: pinned lockfile, Renovate (Dependabot since CR-045), osv-scanner, CycloneDX SBOM per build, license allowlist.
 
 ## Decision
 - The product is Spur EDI, released under the MIT license. Every workspace `package.json` declares `"license": "MIT"`.

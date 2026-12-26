@@ -3,7 +3,7 @@ import { git } from './git.ts';
 /**
  * Section 17 gate 7 and REQ-CON-009: commits are authored and committed by the
  * human running the factory, with no AI co-author trailers or AI attribution.
- * The one exception is Dependabot's update commits (CR-044).
+ * The one exception is Dependabot's update commits (CR-045).
  */
 
 export interface CommitInfo {
@@ -142,7 +142,7 @@ export function checkText(text: string): string[] {
 }
 
 /*
- * CR-044: Dependabot is the one bot allowed to author a commit. Only its exact GitHub App
+ * CR-045: Dependabot is the one bot allowed to author a commit. Only its exact GitHub App
  * identity, name and email together, is exempt; any other spelling stays a bot identity.
  * The message checks (AI co-author trailers, attribution lines) still apply to its commits.
  */

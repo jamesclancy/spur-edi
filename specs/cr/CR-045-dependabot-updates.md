@@ -1,4 +1,4 @@
-# CR-044: Dependabot for dependency updates, with a 7-day cooldown and a gate 7 exemption
+# CR-045: Dependabot for dependency updates, with a 7-day cooldown and a gate 7 exemption
 
 Raised by: Clancy (spec owner) · Date: 2026-12-26 · Status: approved
 Frozen contracts: none. `packages/ports/src`, `packages/grammar/schema`, `packages/mapping-sdk/index.d.ts`, `apps/api/schema.graphql`, `packages/db/schema` and `packages/tracking/src/keys.ts` do not change.

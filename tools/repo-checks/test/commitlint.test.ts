@@ -83,7 +83,7 @@ describe('commitlint config', () => {
     ]);
   });
 
-  describe('CR-044 Dependabot commits', () => {
+  describe('CR-045 Dependabot commits', () => {
     const longHeader =
       'chore(deps): bump node from 24.24.0-alpine3.25 to 24.25.0-alpine3.25 in /tools/partner-simulator';
     const signOff = 'Signed-off-by: dependabot[bot] <support@github.com>';
@@ -92,23 +92,23 @@ describe('commitlint config', () => {
       `${longHeader}\n\nBumps node.\n\n${signOff}`,
       `chore(deps-dev): bump @microsoft/api-extractor-model-x from 7.56.1000 to 7.57.0000\n\n${signOff}`,
       `ci(deps): bump actions/checkout from 7.0.1 to 8.0.0 in the actions-minor-patch group xx\n\n${signOff}`,
-    ])('CR-044 commitlint skips a Dependabot update commit: %s', async (message) => {
+    ])('CR-045 commitlint skips a Dependabot update commit: %s', async (message) => {
       expect((await check(message)).valid).toBe(true);
     });
 
-    it('CR-044 commitlint still checks a long deps header without the Dependabot sign-off', async () => {
+    it('CR-045 commitlint still checks a long deps header without the Dependabot sign-off', async () => {
       const result = await check(longHeader);
       expect(result.valid).toBe(false);
       expect(result.errors).toContain('header-max-length');
     });
 
-    it('CR-044 commitlint still checks a signed-off commit whose header is not a deps bump', async () => {
+    it('CR-045 commitlint still checks a signed-off commit whose header is not a deps bump', async () => {
       const result = await check(`feat(engine): ${'a'.repeat(70)}\n\n${signOff}`);
       expect(result.valid).toBe(false);
       expect(result.errors).toContain('header-max-length');
     });
 
-    it('CR-044 commitlint still checks a deps bump with a lookalike sign-off', async () => {
+    it('CR-045 commitlint still checks a deps bump with a lookalike sign-off', async () => {
       const result = await check(
         `${longHeader}\n\nSigned-off-by: dependabot[bot]x <support@github.com>`,
       );

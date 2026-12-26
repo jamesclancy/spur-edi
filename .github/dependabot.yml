@@ -2,7 +2,7 @@
 # release before proposing it (cooldown), so a compromised release has a week to be caught
 # and pulled first. Cooldown covers version updates only; security updates are not delayed.
 # The ignore rules carry the old renovate.json constraints and the pins explained in
-# pnpm-workspace.yaml. CR-044 records the decision and the gate 7 exemption for these PRs.
+# pnpm-workspace.yaml. CR-045 records the decision and the gate 7 exemption for these PRs.
 version: 2
 updates:
   - package-ecosystem: npm

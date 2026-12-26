@@ -159,11 +159,11 @@ describe('attribution-check', () => {
     'Bumps the aws-sdk group with 11 updates.\n\n' +
     'Signed-off-by: dependabot[bot] <support@github.com>';
 
-  it('CR-044 attribution-check passes a Dependabot commit', () => {
+  it('CR-045 attribution-check passes a Dependabot commit', () => {
     expect(checkCommit(commit(dependabotMessage, dependabot))).toEqual([]);
   });
 
-  it('CR-044 attribution-check passes Dependabot as committer too', () => {
+  it('CR-045 attribution-check passes Dependabot as committer too', () => {
     expect(
       checkCommit(
         commit(dependabotMessage, {
@@ -183,14 +183,14 @@ describe('attribution-check', () => {
     ['dependabot[bot]', '49699333+dependabot[bot]@users.noreply.github.com.evil.example'],
     ['dependabot[bot]', '12345+ada@users.noreply.github.com'],
     ['renovate[bot]', '29139614+renovate[bot]@users.noreply.github.com'],
-  ])('CR-044 attribution-check fails a Dependabot lookalike author (%s <%s>)', (name, email) => {
+  ])('CR-045 attribution-check fails a Dependabot lookalike author (%s <%s>)', (name, email) => {
     const problems = checkCommit(
       commit(dependabotMessage, { ...dependabot, authorName: name, authorEmail: email }),
     );
     expect(problems.length).toBeGreaterThan(0);
   });
 
-  it('CR-044 attribution-check fails a Dependabot commit with an AI co-author trailer', () => {
+  it('CR-045 attribution-check fails a Dependabot commit with an AI co-author trailer', () => {
     const problems = checkCommit(
       commit(`${dependabotMessage}\nCo-authored-by: Claude <noreply@anthropic.com>`, dependabot),
     );
@@ -198,13 +198,13 @@ describe('attribution-check', () => {
     expect(problems[0]).toMatch(/Co-authored-by/);
   });
 
-  it('CR-044 attribution-check fails a Dependabot commit with an AI attribution line', () => {
+  it('CR-045 attribution-check fails a Dependabot commit with an AI attribution line', () => {
     expect(
       checkCommit(commit(`chore(deps): bump x\n\nGenerated with Claude Code`, dependabot)),
     ).toHaveLength(1);
   });
 
-  it('CR-044 attribution-check fails a bot committer on a Dependabot-authored commit', () => {
+  it('CR-045 attribution-check fails a bot committer on a Dependabot-authored commit', () => {
     expect(
       checkCommit(
         commit(dependabotMessage, {
