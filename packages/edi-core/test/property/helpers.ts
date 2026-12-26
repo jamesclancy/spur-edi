@@ -66,6 +66,7 @@ function loadSample(editype: string): EffectiveGrammar {
     edifact: ['edifact/ORDERS_D96A.sample.yaml', 'yaml'],
     fixed: ['fixed/acme_order_v1.sample.yaml', 'yaml'],
     json: ['json/acme_order_v1.sample.json', 'json'],
+    tradacoms: ['tradacoms/ZZDEMO_1.sample.yaml', 'yaml'],
     x12: ['x12/ZZ_DEMO_ORDER.sample.yaml', 'yaml'],
     xml: ['xml/acme_order_v1.sample.yaml', 'yaml'],
   };

@@ -1,0 +1,12 @@
+[
+  {
+    "code": "ENVELOPE_INVALID",
+    "severity": "error",
+    "kind": "envelope.countMismatch",
+    "message": "The count in trailer END does not match the messages counted",
+    "recordId": "END",
+    "nodePath": "END[1]",
+    "segment": 6,
+    "offset": 156
+  }
+]
