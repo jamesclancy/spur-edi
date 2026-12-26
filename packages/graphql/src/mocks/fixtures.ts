@@ -601,6 +601,15 @@ function acmeData(): TenantData {
         createdAt: at(5),
       },
     ],
+    // CR-042: an email rule and a webhook rule whose URL is not set yet.
+    alertRules: [
+      {
+        name: 'Channel auth',
+        on: { errorCodes: ['CHANNEL_AUTH'] },
+        notify: { kind: 'email', to: ['ops@acme.example'] },
+      },
+      { name: 'Overdue acks', on: { ackOverdue: true }, notify: { kind: 'webhook' } },
+    ],
   };
 }
 

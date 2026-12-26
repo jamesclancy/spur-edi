@@ -52,6 +52,7 @@ const SCREENS: Screen[] = [
   { screen: 'API keys', path: 'admin/api-keys' },
   { screen: 'Config bundles', path: 'admin/bundles' },
   { screen: 'Audit log', path: 'admin/audit' },
+  { screen: 'Alert rules', path: 'admin/alert-rules' },
 ];
 
 interface Finding {

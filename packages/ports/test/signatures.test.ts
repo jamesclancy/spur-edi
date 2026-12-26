@@ -207,6 +207,7 @@ describe('REQ-ARC-001 section 4 port signatures', () => {
       | 'partners'
       | 'partnerGroups'
       | 'channels'
+      | 'alertRules'
     >();
     expectTypeOf<CompiledConfig['channels'][number]>().toHaveProperty('secretRef');
     expectTypeOf<CompiledConfig['channels'][number]>().not.toHaveProperty('secret');

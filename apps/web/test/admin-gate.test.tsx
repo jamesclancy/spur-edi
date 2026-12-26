@@ -32,6 +32,7 @@ const pages = {
   'api-keys': (await import('../src/app/t/[tenant]/admin/api-keys/page')).default,
   bundles: (await import('../src/app/t/[tenant]/admin/bundles/page')).default,
   audit: (await import('../src/app/t/[tenant]/admin/audit/page')).default,
+  'alert-rules': (await import('../src/app/t/[tenant]/admin/alert-rules/page')).default,
 };
 const { GET } = await import('../src/app/t/[tenant]/admin/bundles/[id]/download/route');
 

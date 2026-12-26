@@ -1,5 +1,6 @@
 import type {
   AckState,
+  AlertRule,
   ArtifactKind,
   Direction,
   Editype,
@@ -299,6 +300,17 @@ export interface ConfigDiffRec {
   changes: ConfigChangeRec[];
 }
 
+/** `AlertRule` (CR-042): a rule as the API shows it, without its webhook reference. */
+export interface AlertRuleRec {
+  name: string;
+  errorCodes: string[] | null;
+  partnerIds: string[] | null;
+  ackOverdue: boolean;
+  notifyKind: 'email' | 'webhook';
+  emailTo: string[];
+  webhookSet: boolean;
+}
+
 /** One tenant's records. */
 export interface TenantData {
   partners: PartnerRec[];
@@ -316,6 +328,8 @@ export interface TenantData {
   apiKeys: ApiKeyRec[];
   auditEvents: AuditEventRec[];
   configBundles: ConfigBundleRec[];
+  /** `tenant.settings.alertRules` (CR-042); absent means none. */
+  alertRules?: AlertRule[];
 }
 
 export interface World {

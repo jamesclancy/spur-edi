@@ -74,6 +74,7 @@ function config(tenantId: string, routeId: string): CompiledConfig {
     version: 1,
     checksum: '',
     builtAt: '2026-12-21T00:00:00.000Z',
+    alertRules: [],
     routes: [
       {
         id: routeId,

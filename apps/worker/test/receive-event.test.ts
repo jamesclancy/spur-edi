@@ -62,6 +62,7 @@ async function setup(options: { failSink?: boolean } = {}) {
     version: 1,
     checksum: '',
     builtAt: '2026-12-26T00:00:00.000Z',
+    alertRules: [],
     routes: [],
     translationRules: [],
     grammars: [],

@@ -120,6 +120,25 @@ describe('WP-012 snapshot objects', () => {
   });
 });
 
+describe('WP-712 snapshots published before alert rules (CR-042)', () => {
+  it('REQ-ARC-006 WP-712 AC6 a snapshot object without alertRules loads with an empty list', async () => {
+    const { alertRules: _, ...older } = { ...makeConfig(A, 'v1'), version: 1 };
+    const bytes = new Uint8Array(zstdCompressSync(Buffer.from(canonicalJson(older), 'utf8')));
+    expect(decodeSnapshot(bytes).alertRules).toEqual([]);
+    const { snapshots, blobs } = setup();
+    await snapshots.publish(A, makeConfig(A, 'v1'));
+    const key = snapshotKey(A, 1);
+    // The object as a publish before CR-042 wrote it.
+    await blobs.inner.delete(key);
+    await blobs.inner.put(key, bytes, {
+      tenantId: A,
+      artifactId: snapshotArtifactId(A, 1),
+      contentType: SNAPSHOT_CONTENT_TYPE,
+    });
+    expect((await snapshots.current(A)).alertRules).toEqual([]);
+  });
+});
+
 describe('WP-012 concurrent publish', () => {
   it('REQ-ARC-006 WP-012 AC4 two concurrent publishes produce N+1 and N+2 and the pointer ends at N+2', async () => {
     const { snapshots, blobs, tracking } = setup();

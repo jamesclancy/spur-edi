@@ -74,6 +74,7 @@ function config(tenantId: string): CompiledConfig {
     version: 1,
     checksum: 'x',
     builtAt: START,
+    alertRules: [],
     routes: [],
     translationRules: [],
     grammars: [],

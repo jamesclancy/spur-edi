@@ -39,6 +39,7 @@ const config: CompiledConfig = {
   version: 0,
   checksum: 'x',
   builtAt: '2026-12-21T00:00:00.000Z',
+  alertRules: [],
   routes: [],
   translationRules: [],
   grammars: [],

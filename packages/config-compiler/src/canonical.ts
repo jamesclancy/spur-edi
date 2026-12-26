@@ -57,9 +57,13 @@ type PublicationFields = 'version' | 'checksum' | 'builtAt';
 
 /**
  * SHA-256 of the canonical JSON of the configuration content, without `version`, `checksum` and
- * `builtAt`: the same configuration always has the same checksum, whenever it is compiled.
+ * `builtAt`: the same configuration always has the same checksum, whenever it is compiled. An
+ * empty `alertRules` is left out, so a configuration without alert rules keeps the checksum it
+ * had before CR-042 added them.
  */
 export function configChecksum(config: Omit<CompiledConfig, PublicationFields>): string {
-  const { version: _v, checksum: _c, builtAt: _b, ...content } = config as CompiledConfig;
+  const { version: _v, checksum: _c, builtAt: _b, alertRules, ...rest } = config as CompiledConfig;
+  const content =
+    alertRules === undefined || alertRules.length === 0 ? rest : { ...rest, alertRules };
   return sha256Hex(canonicalJson(content));
 }

@@ -1,5 +1,6 @@
 import type {
   AckState,
+  AlertRule,
   ArtifactKind,
   Direction,
   Editype,
@@ -711,6 +712,23 @@ export interface BundlesSource {
   ): Promise<{ run: RunRec; published: boolean } | { stale: true } | ImportInvalid>;
 }
 
+/**
+ * Tenant alert rules (CR-042), kept in `tenant.settings`. Every change publishes a config
+ * snapshot whose `alertRules` the runtime reads (REQ-ARC-006). A webhook URL goes only to the
+ * SecretStore; the rules carry its reference, which the resolvers never return (REQ-CH-004).
+ */
+export interface AlertRulesSource {
+  list(): Promise<AlertRule[]>;
+  /**
+   * Replaces the rules, already checked with `alertRulesSchema` and holding no reference. A
+   * webhook rule keeps the stored reference of the rule with its name; the secrets of the
+   * references no rule keeps are dropped.
+   */
+  set(rules: AlertRule[], record: RecordAudit): Promise<SourceResult<AlertRule[]>>;
+  /** Stores the URL of the named webhook rule; the URL is already a valid http(s) URL. */
+  setWebhook(name: string, url: string, record: RecordAudit): Promise<SourceResult<AlertRule[]>>;
+}
+
 /** A staged bundle that cannot be imported, and why (no payload content in the message). */
 export interface ImportInvalid {
   invalid: string;
@@ -756,6 +774,7 @@ export interface Sources {
   admin: AdminSource;
   bundles: BundlesSource;
   uploads: UploadsSource;
+  alerts: AlertRulesSource;
 }
 
 /** Per-request DataLoaders, each over a batch method of its source (REQ-API-007). */

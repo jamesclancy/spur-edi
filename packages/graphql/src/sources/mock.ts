@@ -63,6 +63,7 @@ import type {
   TranslationResolutionShape,
   UploadsSource,
 } from './index.ts';
+import { mockAlertRulesSource } from './mock-alerts.ts';
 import { mockActionsSource, mockRunsSource, mockStatsSource } from './mock-monitoring.ts';
 
 const pick = <T extends { id: string }>(list: readonly T[], ids: readonly string[]) =>
@@ -903,5 +904,6 @@ export function createMockSources(
     admin: mockAdminSource(world, tenantId, data, clock),
     bundles: mockBundlesSource(world, tenantId, data, clock),
     uploads: mockUploadsSource(clock),
+    alerts: mockAlertRulesSource(data, tenantId, clock),
   };
 }

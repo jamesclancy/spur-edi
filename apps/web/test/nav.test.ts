@@ -25,7 +25,8 @@ const VIEWER = [
 ];
 const OPERATOR = [...VIEWER, 'Errors'];
 const DEVELOPER = [...OPERATOR];
-const ADMIN = [...DEVELOPER, 'Users', 'API keys', 'Config bundles', 'Audit log'];
+// CR-042: Alert rules is an Admin screen.
+const ADMIN = [...DEVELOPER, 'Users', 'API keys', 'Config bundles', 'Audit log', 'Alert rules'];
 
 const titles = (role: Parameters<typeof visibleScreens>[0]) =>
   visibleScreens(role)

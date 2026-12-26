@@ -3,6 +3,7 @@ export {
   apiKeyRevokedAudit,
   membershipAudit,
 } from './admin-helpers.ts';
+export * from './alert-rules.ts';
 export * from './audit.ts';
 export {
   type AuthScopes,

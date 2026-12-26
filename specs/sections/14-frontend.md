@@ -37,6 +37,7 @@ The console is a Next.js 16 App Router app that talks only to the GraphQL API. I
 | Users and keys | `/admin/users`, `/admin/api-keys` | Access | Invite, change role, create and revoke keys | Admin |
 | Config bundles | `/admin/bundles` | Promotion between environments | Export, upload, preview diff, apply | Admin |
 | Audit log | `/admin/audit` | Who changed what | Filter, export | Admin |
+| Alert rules | `/admin/alert-rules` | Tenant alert rules (section 16, CR-042) | Add, edit, remove; set or replace a webhook URL, never shown | Admin |
 
 Config screens (Partners, Channels, Routes, Translations, Grammars, Mapping studio, Code lists) open for every role and appear in every role's navigation. Below Developer they are read-only: create, edit, save, parse, test, publish, secret and reset controls are hidden (REQ-WEB-004), and the API enforces every check (Q-151, Q-147).
 

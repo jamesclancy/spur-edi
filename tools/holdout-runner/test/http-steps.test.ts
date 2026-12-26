@@ -61,6 +61,7 @@ async function inboundRoute(settings: Record<string, unknown>, product: Product 
     version: 0,
     checksum: 'x',
     builtAt: '2026-12-25T00:00:00.000Z',
+    alertRules: [],
     routes: [],
     translationRules: [],
     grammars: [],

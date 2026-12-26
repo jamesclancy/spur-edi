@@ -244,6 +244,7 @@ describe('WP-505 tracking counters source', () => {
     });
     expect(Object.keys(sources).sort()).toEqual([
       'admin',
+      'alerts',
       'bundles',
       'channels',
       'codeLists',

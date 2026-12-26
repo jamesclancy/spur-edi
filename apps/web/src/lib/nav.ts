@@ -35,6 +35,8 @@ export const SCREENS: readonly Screen[] = [
   { title: 'API keys', path: 'admin/api-keys', minRole: 'ADMIN', group: 'Admin' },
   { title: 'Config bundles', path: 'admin/bundles', minRole: 'ADMIN', group: 'Admin' },
   { title: 'Audit log', path: 'admin/audit', minRole: 'ADMIN', group: 'Admin' },
+  // CR-042: section 16 tenant alert rules; admins set them.
+  { title: 'Alert rules', path: 'admin/alert-rules', minRole: 'ADMIN', group: 'Admin' },
 ];
 
 /** Screens whose minimum role is at or below `role` (REQ-WEB-004). */

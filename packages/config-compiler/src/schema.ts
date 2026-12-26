@@ -1,4 +1,5 @@
 import {
+  alertRulesSchema,
   channelSettingsBaseSchema,
   codeListEntryValuesSchema,
   directionSchema,
@@ -161,6 +162,8 @@ export const compiledConfigSchema: z.ZodType<CompiledConfig> = withoutSecretKeys
     partners: z.array(partnerSchema),
     partnerGroups: z.array(partnerGroupSchema),
     channels: z.array(channelSchema),
+    // CR-042: a snapshot published before alert rules existed has none.
+    alertRules: alertRulesSchema.default([]),
   }),
 );
 

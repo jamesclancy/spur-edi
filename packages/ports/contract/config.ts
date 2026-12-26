@@ -26,6 +26,7 @@ export function makeConfig(tenantId: string, checksum: string): CompiledConfig {
     partners: [],
     partnerGroups: [],
     channels: [],
+    alertRules: [],
   };
 }
 

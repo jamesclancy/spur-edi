@@ -73,6 +73,7 @@ async function wiredApi() {
     version: 1,
     checksum: 'x',
     builtAt: deps.clock.now().toISOString(),
+    alertRules: [],
     routes: [route(POLLED, LOCALDIR), route(PUSHED, HTTP_IN)],
     translationRules: [],
     grammars: [],

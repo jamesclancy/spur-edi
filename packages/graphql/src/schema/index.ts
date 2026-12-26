@@ -14,5 +14,6 @@ import './counters.ts';
 import './runs.ts';
 import './stats.ts';
 import './uploads.ts';
+import './alerts.ts';
 
 export const schema = builder.toSchema({ sortSchema: false });

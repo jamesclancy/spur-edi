@@ -65,6 +65,7 @@ const config = (inSettings: Record<string, unknown>): CompiledConfig => ({
   version: 1,
   checksum: '',
   builtAt: '2026-12-26T00:00:00.000Z',
+  alertRules: [],
   routes: [
     {
       id: id(0x6d1),
