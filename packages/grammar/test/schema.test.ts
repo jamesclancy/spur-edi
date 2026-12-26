@@ -35,7 +35,7 @@ describe('grammar.v1.json', () => {
     expect(grammarSchema.properties.version).toMatchObject({ type: 'integer', minimum: 1 });
   });
 
-  it('REQ-GRM-001 lists every section 9 syntax property and per-editype extra', () => {
+  it('REQ-GRM-001 CR-043 lists every section 9 syntax property and per-editype extra', () => {
     const syntax = defs.syntax as Json;
     expect(propsOf(syntax).sort()).toEqual(
       [
@@ -52,6 +52,8 @@ describe('grammar.v1.json', () => {
         'namespaces',
         'transactionSetId',
         'x12Version',
+        'sheet',
+        'template',
       ].sort(),
     );
     const props = syntax.properties as Record<string, Json>;
@@ -61,6 +63,7 @@ describe('grammar.v1.json', () => {
       'component',
       'repetition',
       'release',
+      'tag',
     ]);
     expect(propsOf(props.strictness as Json)).toEqual([
       'unknownRecord',

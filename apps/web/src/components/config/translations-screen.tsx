@@ -5,7 +5,7 @@ import { useState } from 'react';
 import type { ResolveTranslationQuery as Resolution } from '../../gql/graphql';
 import { formErrors } from '../../lib/config-forms';
 import { configItemHref } from '../../lib/config-paths';
-import { EDITYPES, type RoutingChoices } from '../../lib/routing-forms';
+import { EDITYPES, editypeLabel, type RoutingChoices } from '../../lib/routing-forms';
 import { ResolveTranslationQuery, UpsertTranslationRuleMutation } from '../../lib/rule-documents';
 import {
   type RuleRow,
@@ -51,7 +51,7 @@ export function TranslationsScreen({ rules, choices }: TranslationsScreenProps) 
           {
             id: 'editype',
             label: 'From editype',
-            options: EDITYPES.map((e) => ({ value: e, label: e })),
+            options: EDITYPES.map((e) => ({ value: e, label: editypeLabel(e) })),
           },
           { id: 'messageType', label: 'Message type' },
           {

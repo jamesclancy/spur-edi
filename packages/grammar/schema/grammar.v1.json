@@ -82,11 +82,42 @@
           }
         }
       }
+    },
+    {
+      "$comment": "CR-043: a template grammar needs its template text. An overlay may leave it to its base (REQ-GRM-002, SPEC-Q-790).",
+      "if": {
+        "properties": { "editype": { "const": "template" }, "extends": { "type": "null" } },
+        "required": ["editype"]
+      },
+      "then": {
+        "required": ["syntax"],
+        "properties": { "syntax": { "required": ["template"] } }
+      }
+    },
+    {
+      "$comment": "CR-043: xlsx and template grammars have no envelope.",
+      "if": {
+        "properties": { "editype": { "enum": ["xlsx", "template"] } },
+        "required": ["editype"]
+      },
+      "then": { "properties": { "envelope": false } }
     }
   ],
   "$defs": {
     "editype": {
-      "enum": ["edifact", "x12", "xml", "json", "csv", "fixed", "raw"]
+      "enum": [
+        "edifact",
+        "x12",
+        "xml",
+        "json",
+        "csv",
+        "fixed",
+        "raw",
+        "idoc",
+        "tradacoms",
+        "xlsx",
+        "template"
+      ]
     },
     "messageType": {
       "type": "string",
@@ -130,7 +161,11 @@
             "element": { "$ref": "#/$defs/singleChar" },
             "component": { "$ref": "#/$defs/singleChar" },
             "repetition": { "$ref": "#/$defs/singleChar" },
-            "release": { "$ref": "#/$defs/singleChar" }
+            "release": { "$ref": "#/$defs/singleChar" },
+            "tag": {
+              "description": "TRADACOMS: the character between a segment tag and its first element (CR-043).",
+              "$ref": "#/$defs/singleChar"
+            }
           },
           "additionalProperties": false
         },
@@ -190,6 +225,18 @@
         "x12Version": {
           "description": "X12: the version this grammar describes (GS08 / ST03 family).",
           "enum": ["00401", "00501"]
+        },
+        "sheet": {
+          "description": "xlsx: the worksheet to read and write, a name (1 to 31 characters) or a 1-based index. Default: the first sheet (CR-043).",
+          "type": ["string", "integer"],
+          "minLength": 1,
+          "maxLength": 31,
+          "minimum": 1
+        },
+        "template": {
+          "description": "template: the template text, at most 64 KiB (65,536 characters) (CR-043).",
+          "type": "string",
+          "maxLength": 65536
         }
       },
       "additionalProperties": false
@@ -197,7 +244,7 @@
     "envelope": {
       "type": "object",
       "properties": {
-        "kind": { "enum": ["edifact", "x12"] },
+        "kind": { "enum": ["edifact", "x12", "tradacoms", "idoc"] },
         "documentStart": { "$ref": "#/$defs/recordId" },
         "documentEnd": { "$ref": "#/$defs/recordId" }
       },

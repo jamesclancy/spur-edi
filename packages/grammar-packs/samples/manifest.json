@@ -1,5 +1,5 @@
 {
-  "description": "One sample grammar per v1 editype with a grammar (raw has none, Q-007). sha256 is of the file bytes.",
+  "description": "One sample grammar per editype with a grammar (raw has none, Q-007; the v1.1 editypes from CR-043). sha256 is of the file bytes.",
   "samples": [
     {
       "path": "edifact/ORDERS_D96A.sample.yaml",
@@ -48,6 +48,38 @@
       "format": "json",
       "source": "original",
       "sha256": "b8dbe887d8a0c8adc97165f9c84c4404fd5cbb3b1cf8ad3c90168250ae70f7da"
+    },
+    {
+      "path": "tradacoms/ZZDEMO_1.sample.yaml",
+      "editype": "tradacoms",
+      "messageType": "ZZDEMO_1",
+      "format": "yaml",
+      "source": "original (fictional)",
+      "sha256": "856bcc636644b4979545652605e597e469fb9e9243bbd80366bace7ec4f3e607"
+    },
+    {
+      "path": "idoc/ZZDEMO01.sample.yaml",
+      "editype": "idoc",
+      "messageType": "ZZDEMO01",
+      "format": "yaml",
+      "source": "original (fictional)",
+      "sha256": "85346df3d7bf2e5349f9809429f62b175d94af476298e0596131a0e3b3f38a64"
+    },
+    {
+      "path": "xlsx/acme_order_v1.sample.yaml",
+      "editype": "xlsx",
+      "messageType": "acme_order_v1",
+      "format": "yaml",
+      "source": "original",
+      "sha256": "0b5961e7d9b09eeb2727668cfe2b812f275562bb5168f0aa5188eb2a726db818"
+    },
+    {
+      "path": "template/acme_letter_v1.sample.yaml",
+      "editype": "template",
+      "messageType": "acme_letter_v1",
+      "format": "yaml",
+      "source": "original",
+      "sha256": "45604ef8636b9ae75c07190c1e8d7de29baf36459f75e915e1fe77779f992852"
     }
   ]
 }

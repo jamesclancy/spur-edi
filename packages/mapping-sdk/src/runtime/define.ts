@@ -9,16 +9,20 @@ const EDITYPES: ReadonlySet<string> = new Set([
   'csv',
   'fixed',
   'raw',
+  'idoc',
+  'tradacoms',
+  'xlsx',
+  'template',
 ]);
 
-/** True for a valid editype (Q-014). */
+/** True for a valid editype (Q-014, CR-043). */
 export const isEditype = (value: unknown): boolean =>
   typeof value === 'string' && EDITYPES.has(value);
 
 function checkType(value: unknown, what: string): void {
   const t = value as { editype?: unknown; messageType?: unknown } | null;
   if (typeof t !== 'object' || t === null || !isEditype(t.editype)) {
-    throw mappingError(`defineMapping ${what}.editype must be one of the seven editypes`);
+    throw mappingError(`defineMapping ${what}.editype must be one of the editypes`);
   }
   if (typeof t.messageType !== 'string' || t.messageType.length === 0) {
     throw mappingError(`defineMapping ${what}.messageType must be a non-empty string`);

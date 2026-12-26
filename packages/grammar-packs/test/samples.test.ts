@@ -69,9 +69,20 @@ function recordIds(nodes: readonly StructureNode[]): string[] {
 }
 
 describe('sample grammars', () => {
-  it('REQ-GRM-001 has one sample per v1 editype with a grammar, and none for raw', () => {
+  it('REQ-GRM-001 CR-043 has one sample per editype with a grammar, and none for raw', () => {
     expect(manifest.samples.map((s) => s.editype).sort()).toEqual(
-      ['csv', 'edifact', 'fixed', 'json', 'x12', 'xml'].sort(),
+      [
+        'csv',
+        'edifact',
+        'fixed',
+        'json',
+        'x12',
+        'xml',
+        'idoc',
+        'tradacoms',
+        'xlsx',
+        'template',
+      ].sort(),
     );
     expect(manifest.samples.map((s) => s.path).sort()).toEqual(sampleFiles);
   });
@@ -114,9 +125,37 @@ describe('sample grammars', () => {
       path: 'edifact/ORDERS_D96A.sample.yaml',
       source: 'UNECE UN/EDIFACT D.96A directory',
     });
-    for (const entry of manifest.samples.filter((s) => !['edifact', 'x12'].includes(s.editype))) {
+    const fictional = ['x12', 'tradacoms', 'idoc'];
+    for (const entry of manifest.samples.filter(
+      (s) => !['edifact', ...fictional].includes(s.editype),
+    )) {
       expect(entry.source).toBe('original');
     }
+  });
+});
+
+describe('v1.1 samples (CR-043, Q-740)', () => {
+  it.each([
+    ['tradacoms', { kind: 'tradacoms', documentStart: 'MHD', documentEnd: 'MTR' }],
+    ['idoc', { kind: 'idoc', documentStart: 'EDI_DC40', documentEnd: 'EDI_DC40' }],
+  ])(
+    'REQ-GRM-001 CR-043 Q-740 the %s sample is a fictional message in a real envelope',
+    (editype, envelope) => {
+      const entry = byEditype(editype);
+      const doc = load(entry);
+      expect(doc.envelope).toEqual(envelope);
+      expect(doc.description).toMatch(/fictional/i);
+      expect(entry.source).toBe('original (fictional)');
+    },
+  );
+
+  it('REQ-GRM-001 CR-043 the xlsx sample names its sheet and the template sample its text', () => {
+    const xlsx = load(byEditype('xlsx'));
+    expect(xlsx.syntax?.sheet).toBe('Orders');
+    expect(xlsx.envelope).toBeUndefined();
+    const template = load(byEditype('template'));
+    expect(template.syntax?.template).toContain('{{#each LIN}}');
+    expect(template.envelope).toBeUndefined();
   });
 });
 

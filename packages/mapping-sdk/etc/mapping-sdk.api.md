@@ -125,7 +125,18 @@ export interface DocNode<M extends string = string> {
 }
 
 // @public
-export type Editype = 'edifact' | 'x12' | 'xml' | 'json' | 'csv' | 'fixed' | 'raw';
+export type Editype =
+| 'edifact'
+| 'x12'
+| 'xml'
+| 'json'
+| 'csv'
+| 'fixed'
+| 'raw'
+| 'idoc'
+| 'tradacoms'
+| 'xlsx'
+| 'template';
 
 // @public
 export interface EnvelopeOverrideHook {

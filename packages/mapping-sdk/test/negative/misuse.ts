@@ -33,10 +33,10 @@ defineMapping({
   map: () => 'done',
 });
 
-// Editype is closed to the seven v1 values (Q-014).
+// Editype is closed to the v1.1 values (Q-014, CR-043).
 defineMapping({
-  // @ts-expect-error 'idoc' is a v1.1 editype
-  from: { editype: 'idoc', messageType: 'ORDERS05' },
+  // @ts-expect-error 'idoc-xml' is not an editype
+  from: { editype: 'idoc-xml', messageType: 'ORDERS05' },
   to: { editype: 'json', messageType: 'acme_order_v1' },
   map: () => undefined,
 });

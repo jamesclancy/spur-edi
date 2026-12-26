@@ -151,7 +151,7 @@ function checkTarget(target: unknown): { editype: Editype; messageType: string }
   const t = target as { editype?: unknown; messageType?: unknown } | null;
   if (typeof t !== 'object' || t === null) throw mappingError('newDoc target must be an object');
   if (!isEditype(t.editype)) {
-    throw mappingError('newDoc target editype must be one of the seven editypes');
+    throw mappingError('newDoc target editype must be one of the editypes');
   }
   return {
     editype: t.editype as Editype,

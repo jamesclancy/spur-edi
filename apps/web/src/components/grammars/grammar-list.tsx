@@ -4,15 +4,14 @@ import { useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import type { Editype, GrammarListQuery as GrammarListResult } from '../../gql/graphql';
+import type { GrammarListQuery as GrammarListResult } from '../../gql/graphql';
 import { GrammarListQuery } from '../../lib/grammars/documents';
+import { EDITYPES, editypeLabel } from '../../lib/routing-forms';
 import { clientQuery } from '../client-graphql';
 import { useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
 
 type Row = GrammarListResult['grammars'][number];
-
-const EDITYPES: readonly Editype[] = ['EDIFACT', 'X12', 'XML', 'JSON', 'CSV', 'FIXED', 'RAW'];
 
 /** Grammars screen list: shared packs and tenant grammars (WP-510). Filters live in the URL. */
 export function GrammarList() {
@@ -39,7 +38,11 @@ export function GrammarList() {
       ),
     },
     { id: 'title', header: 'Title', cell: ({ row }) => row.original.title ?? '' },
-    { id: 'editype', header: 'Editype', cell: ({ row }) => row.original.editype.toLowerCase() },
+    {
+      id: 'editype',
+      header: 'Editype',
+      cell: ({ row }) => editypeLabel(row.original.editype.toLowerCase()),
+    },
     { id: 'version', header: 'Version', cell: ({ row }) => row.original.version },
     { id: 'status', header: 'Status', cell: ({ row }) => row.original.status.toLowerCase() },
     {
@@ -71,7 +74,7 @@ export function GrammarList() {
           rows={query.data?.grammars ?? []}
           pageInfo={{ hasNextPage: false }}
           filters={[
-            { id: 'editype', label: 'Editype (edifact, x12, …)' },
+            { id: 'editype', label: 'Editype (edifact, x12, xlsx, …)' },
             { id: 'search', label: 'Search' },
           ]}
         />

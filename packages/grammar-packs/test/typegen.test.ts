@@ -134,3 +134,30 @@ describe('D96A pack typegen (WP-206)', () => {
     TIME_BOUND_MS + 30_000,
   );
 });
+
+describe('v1.1 sample typegen (WP-701 AC8, CR-043)', () => {
+  const SAMPLES = fileURLToPath(new URL('../samples/', import.meta.url));
+  const paths = [
+    'tradacoms/ZZDEMO_1.sample.yaml',
+    'idoc/ZZDEMO01.sample.yaml',
+    'xlsx/acme_order_v1.sample.yaml',
+    'template/acme_letter_v1.sample.yaml',
+  ];
+  const samples = paths.map((p) => parseGrammar(readFileSync(join(SAMPLES, p), 'utf8'), 'yaml'));
+
+  it('REQ-GRM-013 CR-043 generates types for each new sample that type-check with the SDK', () => {
+    const source = grammarSource(samples);
+    const resolved = samples.map((d) =>
+      resolveGrammar({ editype: d.editype, messageType: d.messageType }, source),
+    );
+    const text = generateMessageTypes(resolved);
+    for (const doc of samples) expect(text).toContain(JSON.stringify(doc.messageType));
+    const errors = compile(
+      new Map([
+        [join(HERE, '__v11_generated__.d.ts'), text],
+        [join(HERE, '__v11_uses__.ts'), usesOf(samples)],
+      ]),
+    );
+    expect(errors).toEqual([]);
+  }, 60_000);
+});

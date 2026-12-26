@@ -46,6 +46,10 @@ describe('mapping SDK type tests', () => {
     expect(compile(['test/typed-paths/augmented.ts']).errors).toEqual([]);
   });
 
+  it('section-10 CR-043 WP-701 AC4 a mapping to xlsx compiles and one to excel does not', () => {
+    expect(compile(['test/editypes/v1-1.ts']).errors).toEqual([]);
+  });
+
   it('section-10 AC1 index.d.ts itself compiles without skipLibCheck', () => {
     expect(compile(['index.d.ts']).errors).toEqual([]);
   });

@@ -3,7 +3,20 @@ import { z } from 'zod';
 // Shared vocabulary (section 3 glossary, section 13 enums). Values are lower case here;
 // the GraphQL layer maps them to upper-case enum values.
 
-export const EDITYPES = ['edifact', 'x12', 'xml', 'json', 'csv', 'fixed', 'raw'] as const;
+/** The editypes of v1.1: the seven of v1, then `idoc`, `tradacoms`, `xlsx` and `template` (CR-043). */
+export const EDITYPES = [
+  'edifact',
+  'x12',
+  'xml',
+  'json',
+  'csv',
+  'fixed',
+  'raw',
+  'idoc',
+  'tradacoms',
+  'xlsx',
+  'template',
+] as const;
 export const editypeSchema = z.enum(EDITYPES);
 export type Editype = z.infer<typeof editypeSchema>;
 
