@@ -1,0 +1,64 @@
+# Sample grammar: an invented, generic order workbook. Original work (Q-743, CR-043).
+grammar: 1
+editype: xlsx
+messageType: acme_order_v1
+version: 1
+extends: null
+title: ACME order (Excel workbook)
+description: |
+  Invented, generic order workbook. The `Orders` sheet holds a header row, then one `HDR`
+  row per order and one `LIN` row per item. Column 1 holds the record id; rows map to
+  records as CSV lines do (Q-743).
+usage: optional
+notes: Shows the xlsx extras sheet, header and recordIdColumn.
+seeAlso:
+  - urn:spur:cr:043
+syntax:
+  sheet: Orders
+  header: true
+  recordIdColumn: 1
+  separators: { component: "|" }
+  decimalMark: "."
+  strictness: { unknownRecord: error, length: error, mandatory: error, codes: warn }
+structure:
+  - group: ORDER
+    title: Order
+    description: One order, its header row followed by its item rows.
+    usage: required
+    example: "HDR | PO-1 | 2026-12-21 | ACME Buyer|Springfield"
+    min: 1
+    max: 100000
+    children:
+      - { record: HDR, min: 1, max: 1 }
+      - { record: LIN, min: 1, max: 9999 }
+records:
+  HDR:
+    title: Order header
+    description: One per order. Starts a new order.
+    fields:
+      - { id: recordType, title: Record id, type: ID, min: 3, max: 3, req: true, example: HDR }
+      - id: orderNumber
+        title: Order number
+        description: The buyer's order number.
+        type: AN
+        max: 35
+        req: true
+        usage: required
+        example: PO-1
+      - { id: orderDate, title: Order date, type: DT, format: CCYY-MM-DD, req: true }
+      - id: buyer
+        title: Buyer
+        description: Buyer name and city, separated by `|`.
+        usage: recommended
+        example: "ACME Buyer|Springfield"
+        composite:
+          - { id: name, title: Buyer name, type: AN, max: 70, req: true, example: ACME Buyer }
+          - { id: city, title: Buyer city, type: AN, max: 35, example: Springfield }
+  LIN:
+    title: Order line
+    description: One ordered item.
+    fields:
+      - { id: recordType, title: Record id, type: ID, min: 3, max: 3, req: true, example: LIN }
+      - { id: lineNumber, title: Line number, type: N, decimals: 0, max: 6, req: true }
+      - { id: item, title: Item code, type: AN, max: 35, req: true }
+      - { id: quantity, title: Quantity, type: R, max: 15, req: true }
