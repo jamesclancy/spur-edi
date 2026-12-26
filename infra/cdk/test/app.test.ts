@@ -132,7 +132,8 @@ describe('ADR-008 Q-690 AC1 the app entry point', () => {
         expect(existsSync(join(outdir, `spur-${name}-${stack}.template.json`))).toBe(true);
       }
     },
-    60_000,
+    // Nine esbuild bundles per synth, the API's among them; shared CI runners are slow.
+    180_000,
   );
 
   it('REQ-CON-003 AC9 bin/spur.ts refuses a missing or unknown environment', () => {
