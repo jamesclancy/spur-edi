@@ -7,7 +7,13 @@ import { AccountRootPrincipal, Role, ServicePrincipal } from 'aws-cdk-lib/aws-ia
 import { describe, expect, it } from 'vitest';
 import { buildSpurApp, SPUR_APP_CONTEXT } from '../src/app.ts';
 import { loadEnvironmentConfig } from '../src/config/index.ts';
-import { DUMMY_ACCOUNTS, ENVIRONMENT_NAMES, stubFunctionCode, synthEnvironment } from './synth.ts';
+import {
+  DUMMY_ACCOUNTS,
+  ENVIRONMENT_NAMES,
+  stubFunctionCode,
+  stubWebCode,
+  synthEnvironment,
+} from './synth.ts';
 
 type Resource = { Properties: Record<string, unknown>; DeletionPolicy?: string };
 type Statement = { Effect: string; Principal?: unknown; Condition?: unknown; Action: unknown };
@@ -103,7 +109,10 @@ describe('REQ-SEC-011 AC6 SearchStack.grantReadWrite', () => {
       context: { ...SPUR_APP_CONTEXT },
     });
     const config = loadEnvironmentConfig('test', { account: DUMMY_ACCOUNTS.test });
-    const stacks = buildSpurApp(app, config, { functionCode: stubFunctionCode });
+    const stacks = buildSpurApp(app, config, {
+      functionCode: stubFunctionCode,
+      webCode: stubWebCode,
+    });
     const later = new Stack(app, 'spur-test-later', {
       env: { account: config.account, region: config.region },
     });

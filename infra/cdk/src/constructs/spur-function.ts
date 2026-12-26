@@ -2,7 +2,14 @@ import type { awsAdapterEnvSchema } from '@spur/adapters-aws';
 import { CfnResource, Duration, type IAspect, Stack } from 'aws-cdk-lib';
 import type { ISecurityGroup, IVpc } from 'aws-cdk-lib/aws-ec2';
 import { Effect, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
-import { Architecture, Function as LambdaFunction, Runtime } from 'aws-cdk-lib/aws-lambda';
+import {
+  Architecture,
+  Function as LambdaFunction,
+  ParamsAndSecretsLayerVersion,
+  ParamsAndSecretsLogLevel,
+  ParamsAndSecretsVersions,
+  Runtime,
+} from 'aws-cdk-lib/aws-lambda';
 import { LogGroup, type RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { Construct, type IConstruct } from 'constructs';
 import type { z } from 'zod';
@@ -51,7 +58,21 @@ export interface SpurFunctionProps {
     readonly securityGroups: readonly ISecurityGroup[];
   };
   readonly reservedConcurrency?: number;
+  /**
+   * Adds the AWS Parameters and Secrets Lambda Extension, so the function reads a secret over
+   * its local HTTP endpoint without the AWS SDK (Q-692 point 3, WP-603).
+   */
+  readonly secretsExtension?: boolean;
 }
+
+/**
+ * The Parameters and Secrets Lambda Extension (Q-692 point 3): a pinned release, cache on, warnings
+ * only in the log. CDK maps it to the AWS-published layer of the stack's region and architecture.
+ */
+export const SECRETS_EXTENSION = ParamsAndSecretsLayerVersion.fromVersion(
+  ParamsAndSecretsVersions.V1_0_103,
+  { cacheEnabled: true, logLevel: ParamsAndSecretsLogLevel.WARN },
+);
 
 /**
  * Lambda's network interface management for a function in a VPC. The Describe actions have no
@@ -115,6 +136,7 @@ export class SpurFunction extends Construct {
       role: this.role,
       logGroup: this.logGroup,
       environment: { ...props.environment },
+      ...(props.secretsExtension === true ? { paramsAndSecrets: SECRETS_EXTENSION } : {}),
       ...(props.reservedConcurrency === undefined
         ? {}
         : { reservedConcurrentExecutions: props.reservedConcurrency }),
