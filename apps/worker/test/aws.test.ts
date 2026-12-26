@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
 import { Readable } from 'node:stream';
+import { parseAwsAdapterEnv } from '@spur/adapters-aws';
 import { parseApiEnv } from '@spur/api/src/config.ts';
 import {
   type ChannelCtx,
@@ -15,7 +16,12 @@ import {
 } from '@spur/channels';
 import type { CompiledChannel } from '@spur/ports';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type AwsLambdaContainer, awsDestinationPolicy, buildLambdaContainer } from '../src/aws.ts';
+import {
+  type AwsLambdaContainer,
+  awsDestinationPolicy,
+  awsFileLimits,
+  buildLambdaContainer,
+} from '../src/aws.ts';
 import { buildHousekeeping, buildWorker } from '../src/worker.ts';
 
 // WP-604b deliverable 4 and P6 note 6: the worker Lambda container under `aws` registers every v1
@@ -229,5 +235,22 @@ describe('WP-604b deliverable 3 runtime selection', () => {
   it('REQ-ARC-002 AC10 under memory the container is the existing one', () => {
     const built = container({ SPUR_RUNTIME: 'memory' });
     expect(built.channels.types()).toEqual([]);
+  });
+});
+
+describe('the large-file path under aws (CR-044)', () => {
+  it('CR-044 Q-800 is on with the large queue URL and off without it', () => {
+    const caps = { SPUR_MAX_FILE_BYTES: '1000', SPUR_LARGE_FILE_MAX_BYTES: '5000' };
+    const withLarge = { ...AWS_ENV, ...caps, SPUR_SQS_LARGE_URL: `${QUEUE}-large` };
+    expect(awsFileLimits(withLarge, parseAwsAdapterEnv(withLarge))).toEqual({
+      maxFileBytes: 1000,
+      largeFileMaxBytes: 5000,
+    });
+    const without = { ...AWS_ENV, ...caps };
+    expect(awsFileLimits(without, parseAwsAdapterEnv(without))).toEqual({
+      maxFileBytes: 1000,
+      largeFileMaxBytes: 1000,
+    });
+    expect(Object.keys(container(withLarge).worker)).toContain('large');
   });
 });

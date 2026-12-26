@@ -4,6 +4,7 @@ import { deliverStage } from './deliver/stage.ts';
 import { createEnvelopeStep } from './envelope/index.ts';
 import { flushStage } from './flush/index.ts';
 import { createQueueHandler } from './handler.ts';
+import { largeDefinitions } from './large.ts';
 import { correlationOf, withCorrelation } from './logging.ts';
 import { createDocumentStage, createProcessStage } from './parse/index.ts';
 import { createTranslateStep } from './translate/index.ts';
@@ -33,7 +34,11 @@ export function createEngineHandlers(
   // No job yet, so the correlation fields are null.
   const log = withCorrelation(deps.log, correlationOf(undefined));
   const handler = (queue: QueueName): JobHandler => {
-    const own = definitions.filter((d) => d.queue === queue);
+    // CR-044: `large` runs the process and deliver stages of files above the Lambda cap.
+    const own =
+      queue === 'large'
+        ? largeDefinitions(definitions)
+        : definitions.filter((d) => d.queue === queue);
     if (own.length === 0) log.warn('engine.queue_without_handler', { queue });
     return createQueueHandler(queue, own, deps);
   };
@@ -42,5 +47,6 @@ export function createEngineHandlers(
     process: handler('process'),
     flush: handler('flush'),
     deliver: handler('deliver'),
+    large: handler('large'),
   };
 }

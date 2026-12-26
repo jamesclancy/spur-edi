@@ -138,7 +138,10 @@ describeJobQueue('SQS adapters against AWS', async () => {
   // The suite steps one second past the visibility timeout between redeliveries.
   await bootstrapQueues(sqs, queueUrls, { visibilityTimeoutSeconds: 3 });
   for (const q of QUEUE_NAMES) {
-    for (const name of [queueNameOf(queueUrls[q]), `${queueNameOf(queueUrls[q])}-dlq`]) {
+    for (const name of [
+      queueNameOf(queueUrls[q] ?? ''),
+      `${queueNameOf(queueUrls[q] ?? '')}-dlq`,
+    ]) {
       cleanups.push(async () => {
         const { QueueUrl } = await sqs.send(new GetQueueUrlCommand({ QueueName: name }));
         await sqs.send(new DeleteQueueCommand({ QueueUrl }));
@@ -153,7 +156,7 @@ describeJobQueue('SQS adapters against AWS', async () => {
     advanceSeconds: (seconds) => sleep(seconds * 1000),
     deadLetters: async (name: QueueName) => {
       const dlq = await sqs.send(
-        new GetQueueUrlCommand({ QueueName: `${queueNameOf(queueUrls[name])}-dlq` }),
+        new GetQueueUrlCommand({ QueueName: `${queueNameOf(queueUrls[name] ?? '')}-dlq` }),
       );
       const out = await sqs.send(
         new ReceiveMessageCommand({ QueueUrl: dlq.QueueUrl, MaxNumberOfMessages: 10 }),

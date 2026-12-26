@@ -35,7 +35,7 @@ interface Message {
   receiveCount: number;
 }
 
-const QUEUES: readonly QueueName[] = ['ingest', 'process', 'flush', 'deliver'];
+const QUEUES: readonly QueueName[] = ['ingest', 'process', 'flush', 'deliver', 'large'];
 const delaySchema = z.int().min(0).max(MAX_DELAY_SECONDS);
 
 /**
