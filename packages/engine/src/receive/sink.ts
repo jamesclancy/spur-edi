@@ -195,7 +195,8 @@ async function settle(
   }
   const fanOut = plan();
   if (fanOut === undefined) {
-    await sendJobs(adapters.queue, processQueueOf(receipt.artifact, limits, adapters.clock.now()), [job]);
+    const queue = processQueueOf(receipt.artifact, limits, adapters.clock.now());
+    await sendJobs(adapters.queue, queue, [job]);
     return false;
   }
   await commitLeased(receipt, LEASE_SECONDS, fanOut);
