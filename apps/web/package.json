@@ -12,7 +12,8 @@
     "start": "next start",
     "typecheck": "next typegen && tsc -p tsconfig.json",
     "test": "vitest run",
-    "test:e2e": "node e2e/run.ts"
+    "test:e2e": "node e2e/run.ts",
+    "e2e:journey": "E2E_STACK_PROJECT_PREFIX=spur-e2ej node e2e/stack-run.ts --grep @csv-json-journey"
   },
   "dependencies": {
     "@monaco-editor/react": "catalog:",
