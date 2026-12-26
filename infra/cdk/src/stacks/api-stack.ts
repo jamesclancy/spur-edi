@@ -9,8 +9,10 @@ import {
 } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import { Effect, PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import type { IKey } from 'aws-cdk-lib/aws-kms';
 import type { IFunction } from 'aws-cdk-lib/aws-lambda';
 import { LogGroup, type RetentionDays } from 'aws-cdk-lib/aws-logs';
+import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import type { Construct } from 'constructs';
 import { SpurFunction } from '../constructs/spur-function.ts';
 import {
@@ -53,7 +55,7 @@ export const API_FUNCTION_ENTRIES = {
  * One line of JSON per request (REQ-CON-008): no body, no header and nothing an authorizer or
  * API key adds, so no credential reaches the log.
  */
-const ACCESS_LOG_FORMAT = JSON.stringify({
+export const ACCESS_LOG_FORMAT = JSON.stringify({
   requestId: '$context.requestId',
   requestTime: '$context.requestTime',
   sourceIp: '$context.identity.sourceIp',
@@ -73,6 +75,7 @@ export interface ApiStackProps extends SpurStackProps {
   readonly data: DataStack;
   readonly search: SearchStack;
   readonly workers: WorkersStack;
+  readonly key: IKey;
   readonly functionCode: FunctionCodeFactory;
 }
 
@@ -80,12 +83,18 @@ export interface ApiStackProps extends SpurStackProps {
  * The API edge (WP-602b, section 4): an API Gateway HTTP API with `api` (GraphQL, `/healthz`,
  * `/readyz`) and `inbound-http` (`POST /inbound/{tenant}/{channel}`, REQ-API-010), both in the
  * application subnets with the API security group, so they leave on 443 and reach the database
- * only through RDS Proxy (Q-701). WP-603 puts CloudFront and WAF in front (Q-694).
+ * only through RDS Proxy (Q-701). CloudFront and WAF sit in front (the edge stack, WP-603, Q-694);
+ * both functions refuse requests without CloudFront's origin header.
  */
 export class ApiStack extends SpurStack {
   readonly httpApi: HttpApi;
   readonly api: SpurFunction;
   readonly inboundHttp: SpurFunction;
+  /**
+   * The value CloudFront sends as `x-spur-origin-secret` (Q-694): both functions refuse requests
+   * without it, so the WAF in front cannot be bypassed through the execute-api endpoint.
+   */
+  readonly originSecret: Secret;
 
   constructor(scope: Construct, id: string, props: ApiStackProps) {
     super(scope, id, props);
@@ -95,6 +104,15 @@ export class ApiStack extends SpurStack {
       subnetGroupName: SUBNET_GROUPS.application,
       securityGroups: [network.securityGroups.api],
     };
+    this.originSecret = new Secret(this, 'OriginSecret', {
+      secretName: `spur/${config.envName}/edge/origin`,
+      description: `spur ${config.envName}: CloudFront origin header for the HTTP API (Q-694)`,
+      encryptionKey: props.key,
+      generateSecretString: { passwordLength: 64, excludePunctuation: true },
+      removalPolicy: removalPolicyOf(config),
+    });
+    // Read by the Parameters and Secrets extension (WP-603 AC6); an ARN, never the value.
+    const origin = { SPUR_ORIGIN_SECRET_ARN: this.originSecret.secretArn };
 
     this.api = new SpurFunction(this, 'Api', {
       config,
@@ -104,8 +122,10 @@ export class ApiStack extends SpurStack {
       code: props.functionCode,
       size: config.functions.api,
       vpc,
+      secretsExtension: true,
       environment: {
         ...workers.adapterEnvironment,
+        ...origin,
         SPUR_ENV: 'production',
         // Q-692: the secret and the proxy, never a URL with the password.
         SPUR_DATABASE_SECRET_ARN: data.appSecret.secretArn,
@@ -130,7 +150,13 @@ export class ApiStack extends SpurStack {
       code: props.functionCode,
       size: config.functions.inboundHttp,
       vpc,
-      environment: workers.adapterEnvironment,
+      secretsExtension: true,
+      environment: {
+        ...workers.adapterEnvironment,
+        ...origin,
+        // REQ-CH-008: requests on this domain carry a client certificate API Gateway verified.
+        ...(config.mtls === undefined ? {} : { SPUR_MTLS_DOMAIN: config.mtls.domain }),
+      },
     });
 
     this.grantApi(props);
@@ -172,7 +198,7 @@ export class ApiStack extends SpurStack {
       new PolicyStatement({
         effect: Effect.ALLOW,
         actions: ['secretsmanager:GetSecretValue'],
-        resources: [data.appSecret.secretArn],
+        resources: [data.appSecret.secretArn, this.originSecret.secretArn],
       }),
     );
     workers.grantKey(role, {
@@ -206,13 +232,23 @@ export class ApiStack extends SpurStack {
     workers.grantChannelTestInvoke(role);
   }
 
-  /** `inbound-http` (REQ-SEC-011): what the receive sink writes, the process queue, keys read. */
+  /**
+   * `inbound-http` (REQ-SEC-011): what the receive sink writes, the process queue, keys read, the
+   * origin secret.
+   */
   private grantInbound({ workers }: ApiStackProps): void {
     const role = this.inboundHttp.role;
     workers.grantTable(role, 'all');
     workers.grantObjects(role);
     workers.grantSend(role, workers.queues.process);
     workers.grantSecretsRead(role);
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['secretsmanager:GetSecretValue'],
+        resources: [this.originSecret.secretArn],
+      }),
+    );
     workers.grantKey(role, {
       decrypt: ['sqs', 's3', 'dynamodb', 'secretsmanager'],
       generate: ['sqs', 's3'],
@@ -236,6 +272,8 @@ export class ApiStack extends SpurStack {
       httpApi,
       stageName: '$default',
       autoDeploy: true,
+      // Q-694 point 3: a ceiling behind the WAF rate rules.
+      throttle: { ...config.edge.throttle },
       accessLogSettings: {
         destination: new LogGroupLogDestination(accessLogs),
         format: AccessLogFormat.custom(ACCESS_LOG_FORMAT),
@@ -257,7 +295,7 @@ export class ApiStack extends SpurStack {
     });
     new CfnOutput(this, 'HttpApiEndpoint', {
       value: httpApi.apiEndpoint,
-      description: 'HTTP API endpoint; WP-603 puts CloudFront and WAF in front (Q-694)',
+      description: 'HTTP API endpoint; only CloudFront (origin header) is served (Q-694)',
       exportName: `spur-${config.envName}-http-api-endpoint`,
     });
     new CfnOutput(this, 'HttpApiId', {

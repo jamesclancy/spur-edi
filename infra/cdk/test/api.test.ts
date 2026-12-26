@@ -15,7 +15,13 @@ import {
   wildcardActions,
   wildcardResourceViolations,
 } from './iam.ts';
-import { DUMMY_ACCOUNTS, ENVIRONMENT_NAMES, stubFunctionCode, synthEnvironment } from './synth.ts';
+import {
+  DUMMY_ACCOUNTS,
+  ENVIRONMENT_NAMES,
+  stubFunctionCode,
+  stubWebCode,
+  synthEnvironment,
+} from './synth.ts';
 
 type Resource = { Type: string; Properties: Record<string, unknown> };
 
@@ -154,7 +160,7 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
     expect(variables('inbound-http').SPUR_DATABASE_SECRET_ARN).toBeUndefined();
   });
 
-  it('REQ-SEC-003 Q-692 AC3 api may read only the application secret among the database secrets; inbound-http none', () => {
+  it('REQ-SEC-003 Q-692 AC3 WP-603 AC6 api may read only the application secret among the database secrets, and the origin secret; inbound-http only the origin secret', () => {
     const reads = (name: string) =>
       withAction(name, 'secretsmanager:')
         .filter((s) => asArray(s.Action).includes('secretsmanager:GetSecretValue'))
@@ -164,9 +170,12 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
     expect(api.filter((r) => r.includes('/db/') || r.includes('Secret')).length).toBeGreaterThan(0);
     expect(api.filter((r) => !r.includes(`spur/${env}/channels/*`))).toEqual([
       expect.stringMatching(/AppSecret/),
+      expect.stringMatching(/OriginSecret/),
     ]);
     expect(json(statements('api'))).not.toMatch(/OwnerSecret|db\/owner/);
-    for (const r of reads('inbound-http')) expect(r).toContain(`spur/${env}/channels/*`);
+    expect(reads('inbound-http').filter((r) => !r.includes(`spur/${env}/channels/*`))).toEqual([
+      expect.stringMatching(/OriginSecret/),
+    ]);
   });
 
   it('REQ-SEC-011 channel secrets: api reads and writes under spur/<env>/channels/, inbound-http only reads', () => {
@@ -384,7 +393,10 @@ describe('NFR-11 provisioned concurrency for api', () => {
     const outdir = mkdtempSync(join(tmpdir(), 'b602b-synth-'));
     onTestFinished(() => rmSync(outdir, { recursive: true, force: true }));
     const app = new App({ outdir, context: { ...SPUR_APP_CONTEXT } });
-    const stacks = buildSpurApp(app, config, { functionCode: stubFunctionCode });
+    const stacks = buildSpurApp(app, config, {
+      functionCode: stubFunctionCode,
+      webCode: stubWebCode,
+    });
     const t = Template.fromStack(stacks.api);
     const [aliasId, alias] = resources(t, 'AWS::Lambda::Alias')[0] as [string, Resource];
     expect(alias.Properties.ProvisionedConcurrencyConfig).toEqual({
@@ -416,7 +428,10 @@ describe('REQ-SEC-011 SearchStack.grantSearch is read-only', () => {
     onTestFinished(() => rmSync(outdir, { recursive: true, force: true }));
     const app = new App({ outdir, context: { ...SPUR_APP_CONTEXT } });
     const config = loadEnvironmentConfig('test', { account: DUMMY_ACCOUNTS.test });
-    const stacks = buildSpurApp(app, config, { functionCode: stubFunctionCode });
+    const stacks = buildSpurApp(app, config, {
+      functionCode: stubFunctionCode,
+      webCode: stubWebCode,
+    });
     stacks.search[grant](stacks.api.inboundHttp.role);
     return identityStatements(Template.fromStack(stacks.api))
       .map((s) => s.statement)

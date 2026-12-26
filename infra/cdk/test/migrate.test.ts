@@ -24,7 +24,13 @@ import {
 import { API_FUNCTION_ENTRIES } from '../src/stacks/api-stack.ts';
 import { MIGRATE_FUNCTION_ENTRY } from '../src/stacks/migrate-stack.ts';
 import { type PolicyStatementJson, wildcardResourceViolations } from './iam.ts';
-import { DUMMY_ACCOUNTS, ENVIRONMENT_NAMES, stubFunctionCode, synthEnvironment } from './synth.ts';
+import {
+  DUMMY_ACCOUNTS,
+  ENVIRONMENT_NAMES,
+  stubFunctionCode,
+  stubWebCode,
+  synthEnvironment,
+} from './synth.ts';
 
 // The first synth of each environment and the guard synths are CPU-heavy; CI runners under load
 // need longer than the shared 20 s.
@@ -392,7 +398,10 @@ describe('P6 note 3 REQ-SEC-004 AC5 the guard refuses weak database TLS in any f
     const build = () => {
       const app = new App({ outdir: tempDir('b606-guard-'), context: { ...SPUR_APP_CONTEXT } });
       const config = loadEnvironmentConfig('test', { account: DUMMY_ACCOUNTS.test });
-      return { app, stacks: buildSpurApp(app, config, { functionCode: stubFunctionCode }) };
+      return {
+        app,
+        stacks: buildSpurApp(app, config, { functionCode: stubFunctionCode, webCode: stubWebCode }),
+      };
     };
     const bad = build();
     bad.stacks.migrate.migrate.function.addEnvironment('PGSSLMODE', 'require');

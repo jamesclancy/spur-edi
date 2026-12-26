@@ -39,6 +39,8 @@ catalog:
   "@microsoft/api-extractor": 7.56.1
   "@monaco-editor/react": 4.7.0
   "@opensearch-project/opensearch": 3.10.0
+  # WP-603, Q-695: the OpenNext AWS build adapter for apps/web (build-time only; ADR-011).
+  "@opennextjs/aws": 4.3.1
   "@playwright/test": 1.66.1
   "@pothos/core": 4.18.1
   "@pothos/plugin-dataloader": 4.5.0

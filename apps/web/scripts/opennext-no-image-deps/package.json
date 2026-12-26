@@ -1,0 +1,11 @@
+{
+  "name": "spur-opennext-no-image-deps",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Empty stand-in that OpenNext installs into the unused image function instead of sharp (WP-603).",
+  "bin": {
+    "spur-opennext-no-image-deps": "bin.js"
+  }
+}
