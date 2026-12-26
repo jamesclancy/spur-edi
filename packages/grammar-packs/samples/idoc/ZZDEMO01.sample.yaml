@@ -1,0 +1,88 @@
+# Sample grammar: an IDoc flat file (record type version 40) with an invented, fictional basic
+# type ZZDEMO01. Original work (Q-740, Q-742, CR-043).
+# The data segments Z1HEAD and Z1ITEM, their fields and their values are invented. Nothing here
+# is taken from an SAP IDoc type definition. The control record is illustrative; the IDoc codec
+# (WP-704) and section 9 define its layout.
+grammar: 1
+editype: idoc
+messageType: ZZDEMO01
+version: 1
+extends: null
+title: Demo order (fictional IDoc basic type)
+description: |
+  **Fictional** basic type for samples and tests only. It is not an SAP IDoc type. Each IDoc
+  starts with an `EDI_DC40` control record; the data segments `Z1HEAD` and `Z1ITEM` are
+  invented. Data segment field positions count from the start of the segment data area (Q-742).
+usage: optional
+notes: Spur ships no SAP IDoc type definitions; customers bring their own (Q-740).
+seeAlso:
+  - urn:spur:cr:043
+syntax:
+  charset: UTF-8
+  recordId: { start: 1, length: 30 }
+  decimalMark: "."
+  strictness: { unknownRecord: error, length: error, mandatory: error, codes: warn }
+envelope: { kind: idoc, documentStart: EDI_DC40, documentEnd: EDI_DC40 }
+structure:
+  - group: IDOC
+    title: IDoc
+    description: One control record followed by the IDoc's data segments.
+    usage: required
+    example: "EDI_DC40 ... Z1HEAD ... Z1ITEM ..."
+    min: 1
+    max: 99999
+    children:
+      - { record: EDI_DC40, min: 1, max: 1 }
+      - { record: Z1HEAD, min: 1, max: 1 }
+      - { record: Z1ITEM, min: 1, max: 9999 }
+records:
+  EDI_DC40:
+    title: Control record
+    description: Names the IDoc's basic type and its sender and receiver partners.
+    recordId: EDI_DC40
+    fields:
+      - { id: TABNAM, title: Record name, type: AN, start: 1, length: 10, req: true }
+      - { id: DOCNUM, title: IDoc number, type: N, start: 11, length: 16, req: true }
+      - { id: IDOCTYP, title: Basic type, type: AN, start: 27, length: 30, req: true }
+      - { id: SNDPRN, title: Sender partner number, type: AN, start: 57, length: 10 }
+      - { id: RCVPRN, title: Receiver partner number, type: AN, start: 67, length: 10 }
+  Z1HEAD:
+    title: Order header (invented)
+    description: One per IDoc. Carries the invented order number and date.
+    usage: required
+    example: "DEMO-1    20261221"
+    recordId: Z1HEAD
+    fields:
+      - id: ORDNO
+        title: Order number
+        description: The buyer's order number.
+        type: AN
+        start: 1
+        length: 10
+        req: true
+        usage: required
+        example: DEMO-1
+      - { id: ORDDT, title: Order date, type: DT, format: CCYYMMDD, start: 11, length: 8 }
+  Z1ITEM:
+    title: Order line (invented)
+    description: One ordered item.
+    recordId: Z1ITEM
+    fields:
+      - { id: POSNR, title: Line number, type: N, start: 1, length: 6, req: true }
+      - id: ITEM
+        title: Item
+        description: Item code and unit.
+        usage: required
+        example: "ACME-42   EA "
+        composite:
+          - {
+              id: MATNR,
+              title: Item code,
+              type: AN,
+              start: 7,
+              length: 10,
+              req: true,
+              example: ACME-42,
+            }
+          - { id: UNIT, title: Unit, type: AN, start: 17, length: 3, example: EA }
+      - { id: QTY, title: Quantity, type: R, start: 20, length: 15, req: true }

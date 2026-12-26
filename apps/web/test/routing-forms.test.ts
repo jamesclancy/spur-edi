@@ -2,6 +2,10 @@ import { fromFormValue, toFormValue } from '@spur/ui';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RoutingOptionsQuery, RoutingPartnersQuery } from '../src/gql/graphql';
 import {
+  EDITYPE_LABELS,
+  EDITYPES,
+  editypeLabel,
+  INBOUND_EDITYPES,
   mergePolicyText,
   type RouteRow,
   type RoutingPartner,
@@ -160,6 +164,35 @@ describe('routing form choices (WP-515)', () => {
       ],
     } as unknown as RouteRow;
     expect(routeSchedule(route)).toBe('SFTP-IN: 0 * * * * (UTC); HTTP-IN: on arrival');
+  });
+});
+
+describe('v1.1 editypes in the route form (WP-701, CR-043)', () => {
+  const form = routeFormSchema(routingChoices(options, partners));
+  const legEditypes = (side: 'inbound' | 'outbound') =>
+    form.properties?.[side]?.items?.properties?.editype?.enum;
+
+  it('WP-701 AC7 CR-043 outbound legs offer every editype, the four v1.1 ones included', () => {
+    expect(legEditypes('outbound')).toEqual([...EDITYPES]);
+    expect(legEditypes('outbound')).toEqual(
+      expect.arrayContaining(['IDOC', 'TRADACOMS', 'XLSX', 'TEMPLATE']),
+    );
+  });
+
+  it('WP-701 AC7 CR-043 inbound legs offer every editype but template (write only, Q-744)', () => {
+    expect(legEditypes('inbound')).toEqual([...INBOUND_EDITYPES]);
+    expect(INBOUND_EDITYPES).toEqual(EDITYPES.filter((e) => e !== 'TEMPLATE'));
+    expect(INBOUND_EDITYPES).toEqual(expect.arrayContaining(['IDOC', 'TRADACOMS', 'XLSX']));
+  });
+
+  it('WP-701 CR-043 the v1.1 editypes have their labels', () => {
+    expect([EDITYPE_LABELS.IDOC, EDITYPE_LABELS.TRADACOMS, EDITYPE_LABELS.XLSX]).toEqual([
+      'IDoc',
+      'TRADACOMS',
+      'Excel',
+    ]);
+    expect(editypeLabel('TEMPLATE')).toBe('Template');
+    expect(editypeLabel('EDIFACT')).toBe('EDIFACT');
   });
 });
 

@@ -1,0 +1,12 @@
+grammar: 1
+editype: tradacoms
+messageType: TEST
+version: 1
+syntax:
+  separators: { segment: "'", element: "+", component: ":", release: "?", tag: "==" }
+structure:
+  - { record: AAA, min: 1, max: 1 }
+records:
+  AAA:
+    fields:
+      - { id: "1", type: AN, max: 3 }

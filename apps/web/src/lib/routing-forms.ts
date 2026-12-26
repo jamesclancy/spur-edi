@@ -41,7 +41,26 @@ export const EDITYPES: readonly Editype[] = [
   'CSV',
   'FIXED',
   'RAW',
+  'IDOC',
+  'TRADACOMS',
+  'XLSX',
+  'TEMPLATE',
 ];
+
+/** Editypes an inbound leg may name: `template` is write only (CR-043, Q-744). */
+export const INBOUND_EDITYPES: readonly Editype[] = EDITYPES.filter((e) => e !== 'TEMPLATE');
+
+/** Display labels of the v1.1 editypes in pickers and lists (WP-701); the v1 ones show their value. */
+export const EDITYPE_LABELS: Readonly<Partial<Record<Editype, string>>> = {
+  IDOC: 'IDoc',
+  TRADACOMS: 'TRADACOMS',
+  XLSX: 'Excel',
+  TEMPLATE: 'Template',
+};
+
+/** The label of an editype given upper case (GraphQL) or lower case (domain); else the value as given. */
+export const editypeLabel = (editype: string): string =>
+  EDITYPE_LABELS[editype.toUpperCase() as Editype] ?? editype;
 
 /**
  * The `RoutingOptions` result and every page of `RoutingPartners` as form choices; groups come
@@ -89,8 +108,11 @@ export const pick = (title: string, choices: Choice[], description?: string): Js
   title,
   description,
 });
-export const editype = (description?: string): JsonSchema => ({
-  enum: [...EDITYPES],
+export const editype = (
+  description?: string,
+  editypes: readonly Editype[] = EDITYPES,
+): JsonSchema => ({
+  enum: [...editypes],
   title: 'Editype',
   description,
 });
@@ -155,7 +177,7 @@ export function routeFormSchema(c: RoutingChoices): JsonSchema {
           type: 'object',
           properties: {
             channelId: pick('Channel', c.inChannels),
-            editype: editype('Not set means auto-detect.'),
+            editype: editype('Not set means auto-detect.', INBOUND_EDITYPES),
             messageType: text('Message type'),
             fixedFromPartnerId: pick('Fixed from partner', c.partners),
             fixedToPartnerId: pick('Fixed to partner', c.partners),

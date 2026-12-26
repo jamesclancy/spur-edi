@@ -14,6 +14,7 @@ import {
   LocalAs2Transport,
   type ReceiveSink,
   registerAs2Channel,
+  registerDatabaseChannel,
   registerFtpChannels,
   registerHttpChannels,
   registerLocaldirChannel,
@@ -53,9 +54,9 @@ const unavailableTransport: As2Transport = {
 
 /**
  * The channel types a local worker registers (section 11 local twins): `localdir`, `sftp`, `ftp`,
- * `ftps`, `http-in` (settings only: the API serves it), `http-out`, `smtp`, `imap`, `pop3` and
- * `as2` on the folder stub in both runtimes, and `s3` under `SPUR_RUNTIME=local`, where the bucket
- * is the compose stack's and its endpoint may be overridden. `ses-in` has no twin (Q-339).
+ * `ftps`, `http-in` (settings only: the API serves it), `http-out`, `smtp`, `imap`, `pop3`,
+ * `database` (WP-707) and `as2` on the folder stub in both runtimes, and `s3` under
+ * `SPUR_RUNTIME=local`, where the bucket is the compose stack's and its endpoint may be overridden. `ses-in` has no twin (Q-339).
  * The worker's stage handlers and its run functions share one registry, and `spur run` builds the
  * same one, so `runRoute` refuses a route exactly when this worker could not poll it (Q-302 point 1).
  */
@@ -75,6 +76,8 @@ export function buildLocalChannelRegistry(
   registerLocaldirChannel(registry);
   registerSftpChannel(registry, { destinations });
   registerFtpChannels(registry, { destinations });
+  // WP-707: the `partnerdb` twin on loopback, without TLS; the policy is off here.
+  registerDatabaseChannel(registry, { destinations });
   registerHttpChannels(registry, {
     clock,
     destinations,
