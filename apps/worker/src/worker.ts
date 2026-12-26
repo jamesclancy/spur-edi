@@ -6,6 +6,8 @@ import {
   createIngestHandler,
   type EngineAdapters,
   type EngineDeps,
+  type FileLimits,
+  fileLimitsFrom,
   type LogSink,
   type MetricsSink,
   type StageDefinition,
@@ -26,6 +28,8 @@ export interface WorkerOptions {
   metrics?: MetricsSink;
   /** Defaults to the stages registered in `packages/engine`; tests pass their own. */
   stages?: readonly StageDefinition[];
+  /** The size caps; `fileLimitsFrom(env)` reads them. Default: 50 MB and no large-file path. */
+  limits?: FileLimits;
 }
 
 /**
@@ -34,8 +38,8 @@ export interface WorkerOptions {
  * it names, served by the engine's tick handler over the same dependencies as the other queues.
  */
 export function createWorker(adapters: EngineAdapters, options: WorkerOptions): Worker {
-  const { channels, log = stdoutLog, metrics = stdoutMetrics, stages } = options;
-  const deps: EngineDeps = { adapters, channels, log, metrics };
+  const { channels, log = stdoutLog, metrics = stdoutMetrics, stages, limits } = options;
+  const deps: EngineDeps = { adapters, channels, log, metrics, ...limits };
   // The stage list has nothing on `ingest`, so the engine warns that the queue has no handler;
   // the tick handler below serves it, so that one line would only mislead.
   const quiet: LogSink = {
@@ -67,7 +71,10 @@ export function buildWorker(
   env: Record<string, string | undefined>,
   options: WorkerOptions,
 ): Worker {
-  return createWorker(adaptersFor(env, options.log ?? stdoutLog), options);
+  return createWorker(adaptersFor(env, options.log ?? stdoutLog), {
+    limits: fileLimitsFrom(env),
+    ...options,
+  });
 }
 
 /**

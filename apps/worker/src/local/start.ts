@@ -8,6 +8,7 @@ import {
   createReceiveSink,
   createRunFunctions,
   errorFields,
+  fileLimitsFrom,
   type LogSink,
   type MetricsSink,
   type RunFunctions,
@@ -159,7 +160,7 @@ async function removeSchedules(
 
 /**
  * The local worker process (section 4 local topology, section 6 `apps/worker`): the adapter set of
- * `SPUR_RUNTIME`, the four job queues through `JobConsumer` with the same handlers as the Lambda
+ * `SPUR_RUNTIME`, the job queues (`large` included, CR-044) through `JobConsumer` with the same handlers as the Lambda
  * entries (REQ-ARC-005), node-cron schedules, the housekeeping schedules (WP-311) and the event
  * sources of the snapshots' channels.
  */
@@ -170,6 +171,8 @@ export async function startLocalWorker(
   const log = options.log ?? stdoutLog;
   const metrics = options.metrics ?? stdoutMetrics;
   const env = parseLocalWorkerEnv(source);
+  // CR-044: SPUR_MAX_FILE_BYTES and SPUR_LARGE_FILE_MAX_BYTES; `large` is consumed in process.
+  const limits = fileLimitsFrom(source);
   const owned = options.runtime === undefined;
   const runtime =
     options.runtime ??
@@ -195,7 +198,7 @@ export async function startLocalWorker(
     let receiveSink: ReceiveSink | undefined;
     const sink: ReceiveSink = {
       receive: (...args) => {
-        receiveSink ??= createReceiveSink({ adapters, channels, log, metrics });
+        receiveSink ??= createReceiveSink({ adapters, channels, log, metrics, ...limits });
         return receiveSink.receive(...args);
       },
     };
@@ -222,13 +225,14 @@ export async function startLocalWorker(
       };
     }
 
-    const gated = gateHandlers(createWorker(adapters, { channels, log, metrics }), {
+    const gated = gateHandlers(createWorker(adapters, { channels, log, metrics, limits }), {
       ingest: env.SPUR_WORKER_INGEST_CONCURRENCY,
       process: env.SPUR_WORKER_PROCESS_CONCURRENCY,
       flush: env.SPUR_WORKER_FLUSH_CONCURRENCY,
       deliver: env.SPUR_WORKER_DELIVER_CONCURRENCY,
+      large: env.SPUR_WORKER_LARGE_CONCURRENCY,
     });
-    const runs = createRunFunctions({ adapters, channels, log, metrics });
+    const runs = createRunFunctions({ adapters, channels, log, metrics, ...limits });
     const sources = await startEventSources({
       runs,
       configSnapshots: adapters.configSnapshots,

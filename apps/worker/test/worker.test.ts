@@ -18,7 +18,9 @@ import {
   TENANT,
 } from './support.ts';
 
-const QUEUES: QueueName[] = ['ingest', 'process', 'flush', 'deliver'];
+/** The queues with a Lambda entry; `large` runs as a Fargate task (CR-044). */
+const LAMBDA_QUEUES = ['ingest', 'process', 'flush', 'deliver'] as const;
+const QUEUES: QueueName[] = [...LAMBDA_QUEUES, 'large'];
 const allFailed = { batchItemFailures: messageIds.map((itemIdentifier) => ({ itemIdentifier })) };
 
 describe('SPUR_RUNTIME', () => {
@@ -147,7 +149,10 @@ describe('delivery', () => {
 
 describe('Lambda entries', () => {
   let lines: LogLine[];
-  const load: Record<QueueName, () => Promise<{ handler: ReturnType<typeof sqsHandler> }>> = {
+  const load: Record<
+    (typeof LAMBDA_QUEUES)[number],
+    () => Promise<{ handler: ReturnType<typeof sqsHandler> }>
+  > = {
     ingest: () => import('../src/lambda/ingest.ts'),
     process: () => import('../src/lambda/process.ts'),
     flush: () => import('../src/lambda/flush.ts'),
@@ -167,19 +172,22 @@ describe('Lambda entries', () => {
     vi.unstubAllEnvs();
   });
 
-  it.each(QUEUES)('REQ-ARC-005 AC3 job-%s calls the handler of its own queue', async (queue) => {
-    vi.stubEnv('SPUR_RUNTIME', 'memory');
-    const { handler } = await load[queue]();
-    lines = [];
-    await handler({ Records: [{ messageId: 'm1' }] });
-    expect(lines).toMatchObject([{ message: 'sqs.malformed_record', queue }]);
-    // The empty memory set has none of these artifacts, so with or without a stage on this queue
-    // the engine logs one line per job, naming the queue its handler was built for.
-    lines = [];
-    await handler(sqsEvent());
-    expect(lines).toHaveLength(10);
-    expect(lines.every((l) => l.queue === queue)).toBe(true);
-  });
+  it.each(LAMBDA_QUEUES)(
+    'REQ-ARC-005 AC3 job-%s calls the handler of its own queue',
+    async (queue) => {
+      vi.stubEnv('SPUR_RUNTIME', 'memory');
+      const { handler } = await load[queue]();
+      lines = [];
+      await handler({ Records: [{ messageId: 'm1' }] });
+      expect(lines).toMatchObject([{ message: 'sqs.malformed_record', queue }]);
+      // The empty memory set has none of these artifacts, so with or without a stage on this queue
+      // the engine logs one line per job, naming the queue its handler was built for.
+      lines = [];
+      await handler(sqsEvent());
+      expect(lines).toHaveLength(10);
+      expect(lines.every((l) => l.queue === queue)).toBe(true);
+    },
+  );
 
   it('Q-691 WP-602 poll-channel is the ingest queue handler', async () => {
     vi.stubEnv('SPUR_RUNTIME', 'memory');
