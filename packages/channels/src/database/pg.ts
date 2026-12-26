@@ -2,6 +2,7 @@ import { SpurError } from '@spur/domain';
 import pg from 'pg';
 import { ChannelFailure, type ChannelFailureKind } from '../errors.ts';
 import {
+  type DatabaseConnectOptions,
   type DatabaseDialect,
   type DatabaseRow,
   type DatabaseSession,
@@ -76,14 +77,69 @@ export function pgFailure(error: unknown): unknown {
 
 const quotePart = (part: string): string => `"${part.replaceAll('"', '""')}"`;
 
-function session(client: pg.Client): DatabaseSession {
-  const run = async (sql: string, params: readonly DatabaseValue[] = []) => {
-    try {
-      return await client.query(sql, [...params]);
-    } catch (error) {
-      throw pgFailure(error);
-    }
+/** Time a call may take beyond the server's statement timeout before the client gives up. */
+export const PG_DEADLINE_MARGIN_MS = 2_000;
+/** Longest wait for a clean disconnect before the socket is destroyed. */
+export const PG_CLOSE_LIMIT_MS = 5_000;
+
+// Every statement uses the extended protocol, which the server runs as exactly one statement
+// ("cannot insert multiple commands into a prepared statement"), whatever the settings
+// scanner thought (Q-745 point 5). pg's types do not list `queryMode`.
+const extended = (text: string, values: readonly DatabaseValue[]) =>
+  ({ text, values: [...values], queryMode: 'extended' }) as pg.QueryConfig;
+
+function session(client: pg.Client, options: DatabaseConnectOptions): DatabaseSession {
+  const { signal } = options;
+  const deadlineMs = options.statementTimeoutMs + PG_DEADLINE_MARGIN_MS;
+  let broken = false;
+  // Ends the connection at once: a server that stopped answering never sends the replies a
+  // clean end waits for. The pending query then fails and the session is unusable.
+  const destroy = (): void => {
+    broken = true;
+    const stream = (client as unknown as { connection?: { stream?: { destroy(): void } } })
+      .connection?.stream;
+    stream?.destroy();
   };
+
+  /**
+   * Runs one call with a client-side deadline and the poll's or send's abort signal: the
+   * server's statement timeout works only while it answers (NFR-08). On expiry or abort the
+   * socket is destroyed and the call fails as a timeout (CHANNEL_UNREACHABLE).
+   */
+  async function bounded<T>(start: () => Promise<T>): Promise<T> {
+    if (broken) throw new ChannelFailure('reset');
+    if (signal?.aborted) {
+      destroy();
+      throw new ChannelFailure('timeout');
+    }
+    let timer: NodeJS.Timeout | undefined;
+    let onAbort: (() => void) | undefined;
+    const stop = new Promise<never>((_, reject) => {
+      const fail = (): void => {
+        destroy();
+        reject(new ChannelFailure('timeout'));
+      };
+      timer = setTimeout(fail, deadlineMs);
+      onAbort = fail;
+      signal?.addEventListener('abort', fail, { once: true });
+    });
+    try {
+      return await Promise.race([start(), stop]);
+    } finally {
+      clearTimeout(timer);
+      if (onAbort !== undefined) signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
+  const run = (sql: string, params: readonly DatabaseValue[] = []) =>
+    bounded(async () => {
+      try {
+        return await client.query(extended(sql, params));
+      } catch (error) {
+        throw pgFailure(error);
+      }
+    });
+
   return {
     select(sql, params, { maxRows, accept }) {
       if (!Number.isSafeInteger(maxRows) || maxRows < 0) {
@@ -91,27 +147,30 @@ function session(client: pg.Client): DatabaseSession {
       }
       // The newline keeps a trailing `--` comment of the settings query from hiding the `)`.
       const text = `SELECT * FROM (\n${sql}\n) AS spur_rows LIMIT ${maxRows}`;
-      return new Promise<DatabaseRow[]>((resolve, reject) => {
-        const rows: DatabaseRow[] = [];
-        let open = true;
-        const query = new pg.Query<Record<string, unknown>>({ text, values: [...params] });
-        query.on('row', (raw: Record<string, unknown>) => {
-          if (!open) return;
-          const row: DatabaseRow = {};
-          for (const [key, value] of Object.entries(raw)) row[key] = toDatabaseValue(value);
-          if (accept !== undefined && !accept(row)) open = false;
-          else rows.push(row);
-        });
-        query.on('error', (error: unknown) => reject(pgFailure(error)));
-        query.on('end', () => resolve(rows));
-        client.query(query);
-      });
+      return bounded(
+        () =>
+          new Promise<DatabaseRow[]>((resolve, reject) => {
+            const rows: DatabaseRow[] = [];
+            let open = true;
+            const query = new pg.Query<Record<string, unknown>>(extended(text, params));
+            query.on('row', (raw: Record<string, unknown>) => {
+              if (!open) return;
+              const row: DatabaseRow = {};
+              for (const [key, value] of Object.entries(raw)) row[key] = toDatabaseValue(value);
+              if (accept !== undefined && !accept(row)) open = false;
+              else rows.push(row);
+            });
+            query.on('error', (error: unknown) => reject(pgFailure(error)));
+            query.on('end', () => resolve(rows));
+            client.query(query);
+          }),
+      );
     },
     async execute(sql, params) {
       return (await run(sql, params)).rowCount ?? 0;
     },
-    async begin(options) {
-      await run(options?.readOnly === true ? 'BEGIN TRANSACTION READ ONLY' : 'BEGIN');
+    async begin(opts) {
+      await run(opts?.readOnly === true ? 'BEGIN TRANSACTION READ ONLY' : 'BEGIN');
     },
     async commit() {
       await run('COMMIT');
@@ -120,7 +179,19 @@ function session(client: pg.Client): DatabaseSession {
       await run('ROLLBACK');
     },
     async close() {
-      await client.end().catch(() => undefined);
+      if (broken) return;
+      let timer: NodeJS.Timeout | undefined;
+      const limit = new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          destroy();
+          resolve();
+        }, PG_CLOSE_LIMIT_MS);
+      });
+      try {
+        await Promise.race([client.end().catch(() => undefined), limit]);
+      } finally {
+        clearTimeout(timer);
+      }
     },
   };
 }
@@ -149,6 +220,7 @@ export const pgDialect: DatabaseDialect = {
       // a callback, which would hide the row stream's error and end.
       statement_timeout: options.statementTimeoutMs,
       application_name: 'spur',
+      keepAlive: true,
       options: '-c TimeZone=UTC -c DateStyle=ISO',
       types,
     });
@@ -160,7 +232,7 @@ export const pgDialect: DatabaseDialect = {
       await client.end().catch(() => undefined);
       throw pgFailure(error);
     }
-    return session(client);
+    return session(client, options);
   },
   quoteIdentifier: (name) => name.split('.').map(quotePart).join('.'),
   placeholder: (index) => `$${index}`,

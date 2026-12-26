@@ -70,6 +70,7 @@ export async function openSession(
         tls: s.tls ? (caCert === undefined ? {} : { ca: caCert }) : false,
         connectTimeoutMs: remainingMs,
         statementTimeoutMs: s.statementTimeoutMs,
+        ...(signal === undefined ? {} : { signal }),
       }),
     signal === undefined ? {} : { signal },
   );

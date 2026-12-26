@@ -21,7 +21,10 @@ export interface DatabaseConnectOptions {
   /** False: no TLS (local twins only). Otherwise verified TLS, against `ca` when given. */
   tls: false | { ca?: string };
   connectTimeoutMs: number;
+  /** The server's limit per statement; the client gives up a little after it (NFR-08). */
   statementTimeoutMs: number;
+  /** The poll's or send's stop signal: an abort ends the session's pending call. */
+  signal?: AbortSignal;
 }
 
 export interface SelectOptions {
