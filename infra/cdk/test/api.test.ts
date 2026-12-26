@@ -9,7 +9,12 @@ import { buildSpurApp, SPUR_APP_CONTEXT } from '../src/app.ts';
 import { loadEnvironmentConfig, parseEnvironmentConfig } from '../src/config/index.ts';
 import { forbiddenEnvironmentVariable } from '../src/constructs/spur-function.ts';
 import { AWS_PERSISTED_DOCUMENTS } from '../src/stacks/api-stack.ts';
-import { type PolicyStatementJson, wildcardActions, wildcardResourceViolations } from './iam.ts';
+import {
+  identityStatements,
+  type PolicyStatementJson,
+  wildcardActions,
+  wildcardResourceViolations,
+} from './iam.ts';
 import { DUMMY_ACCOUNTS, ENVIRONMENT_NAMES, stubFunctionCode, synthEnvironment } from './synth.ts';
 
 type Resource = { Type: string; Properties: Record<string, unknown> };
@@ -303,14 +308,37 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
     }
   });
 
-  it('REQ-SRCH-001 REQ-SEC-011 the api role calls the search domain, which names it; inbound-http does not', () => {
-    expect(withAction('api', 'es:')).toHaveLength(1);
+  it('REQ-SRCH-001 REQ-SEC-011 the api role may only query the search domain (GET, HEAD, POST on _search); inbound-http not at all', () => {
+    const es = withAction('api', 'es:');
+    expect(es).toHaveLength(1);
+    expect(asArray(es[0]?.Action).sort()).toEqual([
+      'es:ESHttpGet',
+      'es:ESHttpHead',
+      'es:ESHttpPost',
+    ]);
+    const roleResources = asArray(es[0]?.Resource).map(json);
+    expect(roleResources).toHaveLength(1);
+    expect(roleResources[0]).toContain(`spur-${env}-search:`);
+    expect(roleResources[0]).toContain('"/*/_search"');
     expect(withAction('inbound-http', 'es:')).toEqual([]);
+    // The domain's resource policy: the api role's statement is read-only on _search too.
     const domain = Object.values(
       synthEnvironment(env).templates.search.findResources('AWS::OpenSearchService::Domain'),
     )[0] as Resource;
-    expect(json(domain.Properties.AccessPolicies)).toContain(`:role/spur-${env}-api"`);
-    expect(json(domain.Properties.AccessPolicies)).not.toContain(`:role/spur-${env}-inbound-http`);
+    const policy = domain.Properties.AccessPolicies as { Statement: PolicyStatementJson[] };
+    const apiStatements = policy.Statement.filter((st) =>
+      json((st as { Principal?: unknown }).Principal).includes(`:role/spur-${env}-api"`),
+    );
+    expect(apiStatements).toHaveLength(1);
+    expect(asArray(apiStatements[0]?.Action).sort()).toEqual([
+      'es:ESHttpGet',
+      'es:ESHttpHead',
+      'es:ESHttpPost',
+    ]);
+    expect(json(apiStatements[0]?.Resource)).toMatch(
+      new RegExp(`domain/spur-${env}-search/\\*/_search"`),
+    );
+    expect(json(policy)).not.toContain(`:role/spur-${env}-inbound-http`);
   });
 
   it('REQ-SEC-011 the table: api adds Scan (counter lists, SPEC-Q-024); objects under t/ only', () => {
@@ -374,5 +402,37 @@ describe('NFR-11 provisioned concurrency for api', () => {
         parseEnvironmentConfig({ ...base, functions: { ...base.functions, api } }),
       ).toThrow(new RegExp(field.replace('.', '\\.')));
     }
+  });
+});
+
+describe('REQ-SEC-011 SearchStack.grantSearch is read-only', () => {
+  /** A probe role granted with `grant`, and its es statement. */
+  const grantedWith = (grant: 'grantSearch' | 'grantReadWrite') => {
+    const outdir = mkdtempSync(join(tmpdir(), 'b602b-search-'));
+    onTestFinished(() => rmSync(outdir, { recursive: true, force: true }));
+    const app = new App({ outdir, context: { ...SPUR_APP_CONTEXT } });
+    const config = loadEnvironmentConfig('test', { account: DUMMY_ACCOUNTS.test });
+    const stacks = buildSpurApp(app, config, { functionCode: stubFunctionCode });
+    stacks.search[grant](stacks.api.inboundHttp.role);
+    return identityStatements(Template.fromStack(stacks.api))
+      .map((s) => s.statement)
+      .filter((s) => json(s.Action).includes('es:'));
+  };
+  const readOnly = (statements: PolicyStatementJson[]) =>
+    statements.every(
+      (s) =>
+        asArray(s.Action).every((a) =>
+          ['es:ESHttpGet', 'es:ESHttpHead', 'es:ESHttpPost'].includes(a),
+        ) && asArray(s.Resource).every((r) => json(r).includes('"/*/_search"')),
+    );
+
+  it('REQ-SEC-011 grantSearch gives GET, HEAD and POST on _search only', () => {
+    const statements = grantedWith('grantSearch');
+    expect(statements.length).toBeGreaterThan(0);
+    expect(readOnly(statements)).toBe(true);
+  });
+
+  it('REQ-SEC-011 the same check fails for grantReadWrite (PUT, DELETE and _bulk allowed)', () => {
+    expect(readOnly(grantedWith('grantReadWrite'))).toBe(false);
   });
 });

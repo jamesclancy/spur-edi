@@ -185,7 +185,8 @@ export class ApiStack extends SpurStack {
         conditions: { StringEquals: { 'iam:PassedToService': 'scheduler.amazonaws.com' } },
       }),
     );
-    search.grantReadWrite(role);
+    // Queries only: no index writes, no `_bulk` (the indexer writes).
+    search.grantSearch(role);
     workers.grantChannelTestInvoke(role);
   }
 
