@@ -81,8 +81,9 @@ describe('WP-602b Q-692 AC5 the api entry builds the database URL from the secre
         return api;
       },
     });
-    const result = await handler(event('/healthz'));
-    expect(result.statusCode).toBe(200);
+    // Any route but /healthz opens the database; Yoga answers an unknown path itself.
+    const result = await handler(event('/nope'));
+    expect(result.statusCode).toBe(404);
     expect(secrets.send).toHaveBeenCalledTimes(1);
     const api = opened[0] as Api;
     // What connectionConfigFor('aws', url) gives the pool: the URL, with verified TLS.
@@ -206,7 +207,7 @@ describe('WP-602b Q-692 a rotated database password', () => {
         return api;
       },
     });
-    expect((await handler(event('/healthz'))).statusCode).toBe(200);
+    expect((await handler(event('/graphql', 'POST'))).statusCode).toBe(200);
     expect(secrets.send).toHaveBeenCalledTimes(2);
     expect(built).toHaveLength(2);
     // The pool that was refused is closed.
@@ -234,5 +235,58 @@ describe('WP-602b REQ-API-010 AC8 health routes through the Lambda adapter', () 
     const down = await handler(event('/readyz'));
     expect(down.statusCode).toBe(503);
     expect(ping).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('WP-602b REQ-API-010 AC8 health routes through createApiLambda', () => {
+  /** The entry over a fake Api whose Yoga answers /readyz 200 once the database is open. */
+  const entry = (secrets: ReturnType<typeof fakeSecrets>, database: { up: boolean }) => {
+    const logger = captureLogger();
+    const build = vi.fn(() => fakeApi({ failure: null }));
+    const handler = createApiLambda(awsEnv(nextArn()), {
+      logger,
+      secrets,
+      build,
+      check: async () => {
+        if (!database.up)
+          throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+      },
+    });
+    return { handler, build, logger };
+  };
+
+  it('REQ-API-010 AC8 /healthz is 200 with the database down, and reads neither the secret nor the database', async () => {
+    const secrets = fakeSecrets();
+    const { handler, build } = entry(secrets, { up: false });
+    expect((await handler(event('/healthz'))).statusCode).toBe(200);
+    expect(secrets.send).not.toHaveBeenCalled();
+    expect(build).not.toHaveBeenCalled();
+  });
+
+  it('REQ-API-010 AC8 /readyz is 503 while the pool cannot open, and 200 once it can; each request tries again', async () => {
+    const secrets = fakeSecrets();
+    const database = { up: false };
+    const { handler, build, logger } = entry(secrets, database);
+    expect((await handler(event('/readyz'))).statusCode).toBe(503);
+    expect((await handler(event('/readyz'))).statusCode).toBe(503);
+    // The failure is not cached: both requests tried to open.
+    expect(build).toHaveBeenCalledTimes(2);
+    expect((await handler(event('/healthz'))).statusCode).toBe(200);
+    database.up = true;
+    expect((await handler(event('/readyz'))).statusCode).toBe(200);
+    expect(build).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(logger.lines)).not.toContain(PASSWORD);
+  });
+
+  it('REQ-API-010 AC8 /readyz is 503 when the secret cannot be read, and recovers', async () => {
+    const secrets = fakeSecrets();
+    secrets.send.mockRejectedValueOnce(
+      Object.assign(new Error('denied'), { name: 'AccessDeniedException' }),
+    );
+    const { handler, build } = entry(secrets, { up: true });
+    expect((await handler(event('/readyz'))).statusCode).toBe(503);
+    expect(build).not.toHaveBeenCalled();
+    expect((await handler(event('/readyz'))).statusCode).toBe(200);
+    expect(secrets.send).toHaveBeenCalledTimes(2);
   });
 });

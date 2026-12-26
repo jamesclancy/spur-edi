@@ -36,6 +36,12 @@ export interface ApiLambdaOptions {
   check?: (api: Api) => Promise<void>;
 }
 
+/** A failure's code or name for the log line; never its message, which could quote a value. */
+const errorCodeOf = (error: unknown): string => {
+  const { code, name } = (error ?? {}) as { code?: unknown; name?: unknown };
+  return typeof code === 'string' ? code : typeof name === 'string' ? name : 'unknown';
+};
+
 const selectOne = async (api: Api): Promise<void> => {
   await api.pool.query('select 1');
 };
@@ -72,9 +78,11 @@ function watchRefusedLogins(pool: Api['pool'], onRefused: () => void): void {
  * environment (an `AWS_ENDPOINT_URL*` override is refused before any secret is read) and the
  * database variables. On the first request it reads the application secret, builds the URL in
  * memory (`databaseUrlFromSecret`, through RDS Proxy with `sslmode=verify-full`), builds the API,
- * whose `connectionConfigFor` checks TLS again, and logs in once. The URL is never logged and
- * never written to the environment (Q-692). When the open pool's login is refused later, the
- * cached URL is dropped and the API rebuilt once with the secret read again.
+ * whose `connectionConfigFor` checks TLS again, and logs in once. `/healthz` is answered without
+ * any of that; `/readyz` is 503 while the open fails, and every later request tries again. The
+ * URL is never logged and never written to the environment (Q-692). When the open pool's login
+ * is refused later, the cached URL is dropped and the API rebuilt once with the secret read
+ * again.
  */
 export function createApiLambda(
   source: Record<string, string | undefined>,
@@ -141,7 +149,18 @@ export function createApiLambda(
   };
 
   return lambdaHandler(async (request) => {
-    const api = await ready();
+    const { pathname } = new URL(request.url);
+    // REQ-API-010: liveness needs neither the secret nor the database.
+    if (pathname === '/healthz') return new Response(null, { status: 200 });
+    let api: Api;
+    try {
+      api = await ready();
+    } catch (error) {
+      if (pathname !== '/readyz') throw error;
+      // Not ready while the secret or the pool cannot be opened; the next request tries again.
+      logger.warn('database.open_failed', { code: errorCodeOf(error) });
+      return new Response(null, { status: 503 });
+    }
     try {
       return await api.yoga.fetch(request);
     } finally {
