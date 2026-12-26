@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +37,20 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
     const { assembly } = synthEnvironment(name);
     expect(assembly.manifest.missing ?? []).toEqual([]);
     expect(assembly.stacks.map((s) => s.stackName).sort()).toEqual(
-      ['keys', 'network', 'storage', 'data', 'tracking', 'search', 'workers', 'api', 'inbound']
+      [
+        'keys',
+        'network',
+        'storage',
+        'data',
+        'tracking',
+        'search',
+        'migrate',
+        'workers',
+        'api',
+        'inbound',
+        'edge',
+        'web',
+      ]
         .map((stack) => `spur-${name}-${stack}`)
         .sort(),
     );
@@ -57,6 +70,7 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
       'data',
       'tracking',
       'search',
+      'migrate',
       'workers',
       'api',
       'inbound',
@@ -116,12 +130,20 @@ describe('ADR-008 Q-690 AC1 the app entry point', () => {
       const outdir = mkdtempSync(join(tmpdir(), `b601-bin-${name}-`));
       // The assembly holds every function bundle; remove it so test runs fill no temp space.
       onTestFinished(() => rmSync(outdir, { recursive: true, force: true }));
+      // A stand-in for the console's OpenNext output (WP-603), so no web build is needed.
+      const openNext = mkdtempSync(join(tmpdir(), 'b603-open-next-'));
+      onTestFinished(() => rmSync(openNext, { recursive: true, force: true }));
+      mkdirSync(join(openNext, 'server-functions', 'default'), { recursive: true });
+      mkdirSync(join(openNext, 'assets'));
+      writeFileSync(join(openNext, 'server-functions', 'default', 'index.mjs'), '');
+      writeFileSync(join(openNext, 'assets', 'BUILD_ID'), 'stub\n');
       execFileSync(process.execPath, ['bin/spur.ts'], {
         cwd: packageDir,
         env: {
           ...offlineEnv(),
           CDK_OUTDIR: outdir,
           CDK_CONTEXT_JSON: JSON.stringify({ env: name }),
+          SPUR_OPEN_NEXT_DIR: openNext,
         },
         stdio: 'pipe',
       });
@@ -129,7 +151,17 @@ describe('ADR-008 Q-690 AC1 the app entry point', () => {
         missing?: unknown[];
       };
       expect(manifest.missing ?? []).toEqual([]);
-      for (const stack of ['network', 'data', 'tracking', 'search', 'workers', 'api', 'inbound']) {
+      for (const stack of [
+        'network',
+        'data',
+        'tracking',
+        'search',
+        'workers',
+        'api',
+        'edge',
+        'web',
+        'inbound',
+      ]) {
         expect(existsSync(join(outdir, `spur-${name}-${stack}.template.json`))).toBe(true);
       }
     },

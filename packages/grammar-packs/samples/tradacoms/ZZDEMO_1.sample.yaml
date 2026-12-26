@@ -1,0 +1,117 @@
+# Sample grammar: a TRADACOMS-style transmission (STX, MHD..MTR, END) around an invented,
+# fictional message ZZDEMO version 1. Original work (Q-740, CR-043).
+# The body segments ZHD and ZLN, their fields and their values are invented. Nothing here is
+# taken from a TRADACOMS message definition. The envelope records are illustrative; the
+# TRADACOMS codec (WP-702) and section 9 define how they are read and written.
+grammar: 1
+editype: tradacoms
+messageType: ZZDEMO_1
+version: 1
+extends: null
+title: Demo order (fictional TRADACOMS message)
+description: |
+  **Fictional** message for samples and tests only. It is not a TRADACOMS message. The
+  transmission records (`STX`, `MHD`, `MTR`, `END`) follow the TRADACOMS syntax; the body
+  segments `ZHD` (header) and `ZLN` (line) are invented.
+usage: optional
+example: "MHD=1+ZZDEMO:1'ZHD=DEMO-1+261221'ZLN=1+ACME-42:Widget+3'MTR=4'"
+notes: Spur ships no TRADACOMS message definitions; customers bring their own (Q-740).
+seeAlso:
+  - urn:spur:cr:043
+syntax:
+  separators: { segment: "'", element: "+", component: ":", release: "?", tag: "=" }
+  decimalMark: "."
+  strictness: { unknownRecord: error, length: error, mandatory: error, codes: warn }
+envelope: { kind: tradacoms, documentStart: MHD, documentEnd: MTR }
+structure:
+  - { record: STX, min: 1, max: 1 }
+  - group: MESSAGE
+    title: Message
+    description: One MHD..MTR message holding one fictional demo order.
+    usage: required
+    example: "MHD=1+ZZDEMO:1' ... 'MTR=4'"
+    min: 1
+    max: 999999
+    children:
+      - { record: MHD, min: 1, max: 1 }
+      - { record: ZHD, min: 1, max: 1 }
+      - { record: ZLN, min: 1, max: 9999 }
+      - { record: MTR, min: 1, max: 1 }
+  - { record: END, min: 1, max: 1 }
+records:
+  STX:
+    title: Transmission start
+    description: Opens the transmission and names its sender and receiver.
+    fields:
+      - id: syntax
+        title: Syntax identifier
+        composite:
+          - { id: code, title: Syntax code, type: AN, max: 4, req: true }
+          - { id: version, title: Syntax version, type: N, max: 1, req: true }
+      - id: from
+        title: Sender
+        composite:
+          - { id: code, title: Sender code, type: AN, max: 14 }
+          - { id: name, title: Sender name, type: AN, max: 35 }
+      - id: unto
+        title: Receiver
+        composite:
+          - { id: code, title: Receiver code, type: AN, max: 14 }
+          - { id: name, title: Receiver name, type: AN, max: 35 }
+      - id: date
+        title: Transmission date and time
+        composite:
+          - { id: date, title: Date, type: DT, min: 6, max: 6, format: YYMMDD, req: true }
+          - { id: time, title: Time, type: TM, min: 6, max: 6, format: HHmmSS }
+      - { id: senderRef, title: Sender's transmission reference, type: AN, max: 14, req: true }
+      - { id: receiverRef, title: Receiver's transmission reference, type: AN, max: 14 }
+      - { id: appRef, title: Application reference, type: AN, max: 14 }
+  MHD:
+    title: Message header
+    description: Starts a message and names its type and version.
+    fields:
+      - { id: msgRef, title: Message reference, type: N, max: 12, req: true }
+      - id: type
+        title: Message type
+        composite:
+          - { id: code, title: Type, type: AN, max: 6, req: true }
+          - { id: version, title: Version, type: N, max: 1, req: true }
+  ZHD:
+    title: Order header (invented)
+    description: One per message. Carries the invented order number and date.
+    usage: required
+    example: "ZHD=DEMO-1+261221'"
+    fields:
+      - id: orderNumber
+        title: Order number
+        description: The buyer's order number.
+        type: AN
+        max: 17
+        req: true
+        usage: required
+        example: DEMO-1
+      - { id: orderDate, title: Order date, type: DT, min: 6, max: 6, format: YYMMDD, req: true }
+  ZLN:
+    title: Order line (invented)
+    description: One ordered item.
+    fields:
+      - { id: lineNumber, title: Line number, type: N, max: 6, req: true }
+      - id: item
+        title: Item
+        description: Item code and description.
+        usage: required
+        example: "ACME-42:Widget"
+        composite:
+          - { id: code, title: Item code, type: AN, max: 35, req: true, example: ACME-42 }
+          - { id: text, title: Item description, type: AN, max: 40, example: Widget }
+      - { id: quantity, title: Quantity, type: R, max: 15, req: true }
+  MTR:
+    title: Message trailer
+    description: Ends a message with its segment count.
+    fields:
+      - { id: segmentCount, title: Segments in the message, type: N, max: 10, req: true }
+  END:
+    title: Transmission end
+    description: Ends the transmission with its message count.
+    fields:
+      - { id: messageCount, title: Messages in the transmission, type: N, max: 5, req: true }

@@ -109,7 +109,7 @@ describe('WP-604b AC4 the worker Lambda container under aws', () => {
   it('REQ-SEC-012 P6 note 6 AC4 registers every listed type and not localdir', () => {
     const built = container();
     const types = Object.fromEntries(built.channels.types().map((t) => [t.type, t.directions]));
-    for (const type of ['s3', 'sftp', 'ftp', 'ftps', 'as2']) {
+    for (const type of ['s3', 'sftp', 'ftp', 'ftps', 'as2', 'database']) {
       expect(types[type], type).toEqual(expect.arrayContaining(['in', 'out']));
     }
     for (const type of ['http-out', 'smtp']) expect(types[type], type).toContain('out');
@@ -129,6 +129,25 @@ describe('WP-604b AC4 the worker Lambda container under aws', () => {
   it('REQ-SEC-012 P6 note 6 AC4 a delivery to a host that resolves to a private address is CHANNEL_UNREACHABLE', async () => {
     const resolve: DestinationResolver = async () => [{ address: '10.0.0.5', family: 4 }];
     const error = await deliver(container(AWS_ENV, resolve), 'https://partner.example.test/in');
+    expect(error?.code).toBe('CHANNEL_UNREACHABLE');
+    expect(error?.message).toBe(DESTINATION_REFUSED_MESSAGE);
+  });
+
+  it('REQ-SEC-004 REQ-SEC-012 WP-707 AC6 AC7 aws database needs TLS and refuses a private address', async () => {
+    const resolve: DestinationResolver = async () => [{ address: '10.0.0.5', family: 4 }];
+    const built = container(AWS_ENV, resolve);
+    const db = { host: 'db.partner.example.test', database: 'erp', user: 'spur', table: 'orders' };
+    expect(() => built.channels.parseSettings('database', 'out', { ...db, tls: false })).toThrow(
+      expect.objectContaining({ code: 'CONFIG_INVALID' }),
+    );
+    const settings = built.channels.parseSettings('database', 'out', db);
+    const error = await built.channels
+      .get('database', 'out')
+      .test(settings, { password: 'pw' })
+      .then(
+        () => undefined,
+        (e: unknown) => toChannelError(e),
+      );
     expect(error?.code).toBe('CHANNEL_UNREACHABLE');
     expect(error?.message).toBe(DESTINATION_REFUSED_MESSAGE);
   });

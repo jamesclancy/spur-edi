@@ -7,10 +7,16 @@ import {
   openWithDatabaseSecret,
   parseAwsAdapterEnv,
 } from '@spur/adapters-aws';
-import type { Logger } from '@spur/adapters-local';
+import { type Logger, SystemClock } from '@spur/adapters-local';
 import { SpurError } from '@spur/domain';
 import { z } from 'zod';
-import { type HttpApiEventV2, type HttpApiResultV2, lambdaHandler } from './lambda-adapter.ts';
+import {
+  type HttpApiEventV2,
+  type HttpApiResultV2,
+  lambdaHandler,
+  originSecretFromEnv,
+  requireOrigin,
+} from './lambda-adapter.ts';
 import { type Api, buildApi, stdoutLogger } from './wiring.ts';
 
 /** The variables that say where the database is, instead of `SPUR_DATABASE_URL` (Q-692). */
@@ -34,7 +40,17 @@ export interface ApiLambdaOptions {
   secrets?: DatabaseUrlOptions['client'];
   /** Proves the new pool can log in, so a refused login is seen at start; default one query. */
   check?: (api: Api) => Promise<void>;
+  /** The CloudFront origin secret (Q-694); default read through the Lambda extension. */
+  originSecret?: () => Promise<string>;
+  /** Time for the `/readyz` failure cache; default the system clock. */
+  clock?: { now(): Date };
 }
+
+/**
+ * After a failed open, `/readyz` answers 503 from memory for this long, so repeated readiness
+ * probes do not each read the secret and dial the database.
+ */
+export const READYZ_FAILURE_CACHE_MS = 5_000;
 
 /** A failure's code or name for the log line; never its message, which could quote a value. */
 const errorCodeOf = (error: unknown): string => {
@@ -106,6 +122,9 @@ export function createApiLambda(
   const logger = options.logger ?? stdoutLogger;
   const build = options.build ?? buildApi;
   const check = options.check ?? selectOne;
+  const originSecret = options.originSecret ?? originSecretFromEnv(source);
+  const clock = options.clock ?? new SystemClock();
+  let readyzFailedAt: number | undefined;
   const urlOptions: DatabaseUrlOptions = {
     region: aws.SPUR_AWS_REGION,
     logger,
@@ -148,19 +167,30 @@ export function createApiLambda(
     return current;
   };
 
-  return lambdaHandler(async (request) => {
+  const handle = lambdaHandler(async (request) => {
     const { pathname } = new URL(request.url);
     // REQ-API-010: liveness needs neither the secret nor the database.
     if (pathname === '/healthz') return new Response(null, { status: 200 });
+    const now = clock.now().getTime();
+    if (
+      pathname === '/readyz' &&
+      readyzFailedAt !== undefined &&
+      now - readyzFailedAt < READYZ_FAILURE_CACHE_MS
+    ) {
+      return new Response(null, { status: 503 });
+    }
     let api: Api;
     try {
       api = await ready();
     } catch (error) {
       if (pathname !== '/readyz') throw error;
-      // Not ready while the secret or the pool cannot be opened; the next request tries again.
+      // Not ready while the secret or the pool cannot be opened; requests after the short
+      // failure cache try again. The log line carries the error code only.
+      readyzFailedAt = now;
       logger.warn('database.open_failed', { code: errorCodeOf(error) });
       return new Response(null, { status: 503 });
     }
+    readyzFailedAt = undefined;
     try {
       return await api.yoga.fetch(request);
     } finally {
@@ -173,6 +203,11 @@ export function createApiLambda(
         await api.close().catch(() => undefined);
       }
     }
+  });
+  // WP-603 AC6, Q-694: only requests CloudFront forwarded (with its WAF in front) are served.
+  return requireOrigin(handle, {
+    secret: originSecret,
+    onUnavailable: (code) => logger.warn('origin.secret_unavailable', { code }),
   });
 }
 

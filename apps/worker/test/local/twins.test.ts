@@ -45,8 +45,9 @@ const AS2_IN = as2InboundSettingsSchema.parse({
   ...PROFILES,
 });
 
-const IN_TYPES = ['as2', 'ftp', 'ftps', 'http-in', 'imap', 'localdir', 'pop3', 'sftp'];
-const OUT_TYPES = ['as2', 'ftp', 'ftps', 'http-out', 'localdir', 'sftp', 'smtp'];
+// `database` (WP-707) polls the compose `partnerdb` twin.
+const IN_TYPES = ['as2', 'database', 'ftp', 'ftps', 'http-in', 'imap', 'localdir', 'pop3', 'sftp'];
+const OUT_TYPES = ['as2', 'database', 'ftp', 'ftps', 'http-out', 'localdir', 'sftp', 'smtp'];
 
 async function tempDir(prefix: string): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), prefix));
@@ -98,7 +99,7 @@ describe('WP-310b local worker twin channels', () => {
     expect(typesOf('memory')).toEqual({ in: IN_TYPES, out: OUT_TYPES });
     // Polled by the worker's schedules; http-in is pushed through the API, and ses-in has no twin.
     const memory = buildLocalChannelRegistry('memory', unusedS3);
-    for (const type of ['sftp', 'ftp', 'ftps', 'imap', 'pop3']) {
+    for (const type of ['sftp', 'ftp', 'ftps', 'imap', 'pop3', 'database']) {
       expect(memory.inbound(type)?.poll, type).toBeDefined();
     }
     expect(memory.inbound('http-in')?.poll).toBeUndefined();

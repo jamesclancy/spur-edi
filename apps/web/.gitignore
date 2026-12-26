@@ -6,3 +6,4 @@ playwright-report/
 src/generated/
 # Written by `next dev` (Next.js 16)
 AGENTS.md
+.open-next/

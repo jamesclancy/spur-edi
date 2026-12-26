@@ -50,7 +50,9 @@ jobs:
           restore-keys: |
             turbo-${{ runner.os }}-${{ matrix.shard }}-
             turbo-${{ runner.os }}-
-      - run: pnpm run verify:shard ${{ matrix.shard }}
+      - env:
+          SHARD: ${{ matrix.shard }}
+        run: pnpm run verify:shard "$SHARD"
 
   commits:
     name: commit checks

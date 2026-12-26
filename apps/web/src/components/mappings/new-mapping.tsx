@@ -16,12 +16,14 @@ import type { Editype } from '../../gql/graphql';
 import { SaveMappingDraftMutation } from '../../lib/mappings/documents';
 import type { UserErrorLike } from '../../lib/mappings/markers';
 import { mappingSkeleton } from '../../lib/mappings/types';
-import { EDITYPES } from '../../lib/routing-forms';
+import { EDITYPES, editypeLabel } from '../../lib/routing-forms';
 import { clientQuery } from '../client-graphql';
 import { useTenant } from '../providers';
 
 // Raw payloads have no grammar, so a mapping cannot read or write them.
 const MAPPING_EDITYPES = EDITYPES.filter((e) => e !== 'RAW');
+/** A mapping reads a parsed document, never a `template` one (write only, Q-744). */
+const SOURCE_EDITYPES = MAPPING_EDITYPES.filter((e) => e !== 'TEMPLATE');
 
 const select = 'h-9 rounded border border-border bg-bg px-2 text-sm';
 
@@ -88,15 +90,20 @@ export function NewMapping() {
       <Input id={`${id}-${name}`} name={name} required placeholder={placeholder} />
     </div>
   );
-  const editype = (name: string, label: string, initial: Editype) => (
+  const editype = (
+    name: string,
+    label: string,
+    initial: Editype,
+    editypes: readonly Editype[] = MAPPING_EDITYPES,
+  ) => (
     <div className="flex flex-col gap-1">
       <label htmlFor={`${id}-${name}`} className="font-medium">
         {label}
       </label>
       <select id={`${id}-${name}`} name={name} defaultValue={initial} className={select}>
-        {MAPPING_EDITYPES.map((e) => (
+        {editypes.map((e) => (
           <option key={e} value={e}>
-            {e.toLowerCase()}
+            {editypeLabel(e.toLowerCase())}
           </option>
         ))}
       </select>
@@ -125,7 +132,7 @@ export function NewMapping() {
         <form onSubmit={submit} className="mt-3 grid grid-cols-2 gap-3 text-sm">
           {field('code', 'Code', 'ORDERS-TO-JSON')}
           {field('name', 'Name')}
-          {editype('fromEditype', 'From editype', 'EDIFACT')}
+          {editype('fromEditype', 'From editype', 'EDIFACT', SOURCE_EDITYPES)}
           {field('fromMessageType', 'From message type', 'ORDERS_D96A')}
           {editype('toEditype', 'To editype', 'JSON')}
           {field('toMessageType', 'To message type', 'acme_order_v1')}

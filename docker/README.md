@@ -17,7 +17,7 @@ The stack works with Docker, and with rootless Podman through its Docker-compati
 
 | Service | Host port | Container port | Credentials source | Used by |
 | --- | --- | --- | --- | --- |
-| `postgres` | 5432 (`SPUR_POSTGRES_PORT`) | 5432 | `SPUR_POSTGRES_SUPERUSER_PASSWORD` (user `postgres`), `SPUR_DB_OWNER_PASSWORD` (`spur_owner`), `SPUR_DB_APP_PASSWORD` (`spur_app`) | Configuration database (section 7); migrations and seed data (WP-005); API |
+| `postgres` | 5432 (`SPUR_POSTGRES_PORT`) | 5432 | `SPUR_POSTGRES_SUPERUSER_PASSWORD` (user `postgres`), `SPUR_DB_OWNER_PASSWORD` (`spur_owner`), `SPUR_DB_APP_PASSWORD` (`spur_app`), `SPUR_PARTNERDB_PASSWORD` (`partner`) | Configuration database (section 7); migrations and seed data (WP-005); API; the `partnerdb` twin of the `database` channel (WP-707) |
 | `dynamodb-local` | 8000 (`SPUR_DYNAMODB_PORT`) | 8000 | `SPUR_AWS_ACCESS_KEY_ID`, `SPUR_AWS_SECRET_ACCESS_KEY` (any values are accepted; letters and digits only in the key id) | Tracking store (WP-010) |
 | `opensearch` | 9200 (`SPUR_OPENSEARCH_PORT`) | 9200 | None: security plugin disabled for local use only | Search index (WP-011) |
 | `s3` | 7070 (`SPUR_S3_PORT`) | 7070 | `SPUR_AWS_ACCESS_KEY_ID`, `SPUR_AWS_SECRET_ACCESS_KEY` (root user) | Object store: payloads, snapshots (WP-313) |
@@ -37,7 +37,7 @@ The stack works with Docker, and with rootless Podman through its Docker-compati
 
 ## Bootstrap
 
-- **postgres**: `postgres/init/10-spur-roles.sh` runs on first start (an empty volume). It creates the database `spur`, owned by `spur_owner`, and the application role `spur_app` with `NOBYPASSRLS` that does not own the database (REQ-DB-001). WP-005 grants privileges and runs migrations as `spur_owner`.
+- **postgres**: `postgres/init/10-spur-roles.sh` runs on first start (an empty volume). It creates the database `spur`, owned by `spur_owner`, and the application role `spur_app` with `NOBYPASSRLS` that does not own the database (REQ-DB-001). WP-005 grants privileges and runs migrations as `spur_owner`. `postgres/init/20-partnerdb.sh` then creates the `database` channel twin (WP-707): the database `partnerdb`, owned by its own role `partner`, never the configuration database's, with the tables of `postgres/partnerdb/seed.sql` (`orders_out` to read, `orders_in` to write). A channel on the twin uses host `127.0.0.1`, database `partnerdb`, user `partner` and `tls: false`. An existing volume does not get it: run `pnpm stack:reset` once.
 - **elasticmq**: `elasticmq/elasticmq.conf` creates `spur-local-ingest`, `spur-local-process`, `spur-local-flush`, `spur-local-deliver` and `spur-local-large` (CR-044), each with a `-dlq` queue and `maxReceiveCount` 5.
 - **s3**: `s3-init` creates `spur-local-payloads` (a 409 on later starts means it already exists).
 - **mock-oauth2-server**: `mock-oauth2-server/config.json` defines the issuer `spur-local` (discovery at `http://127.0.0.1:8080/spur-local/.well-known/openid-configuration`). Interactive login is on; the fixed users below get fixed subjects. Roles are not token claims: they come from tenant membership, which WP-005 seed data assigns to these subjects (section 15).

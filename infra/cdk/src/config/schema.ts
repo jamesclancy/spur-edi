@@ -37,6 +37,79 @@ const origin = z
   .string()
   .regex(/^https:\/\/[a-z0-9.-]+(:\d+)?$/, 'must be an https origin without a path');
 
+/** A DNS host name in lower case, such as console.example.com. */
+const hostName = z
+  .string()
+  .max(253)
+  .regex(
+    /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/,
+    'must be a lower-case DNS name such as console.example.com',
+  );
+
+/**
+ * The environment's domains (WP-603 deliverable 7). The hosted zone is named by id, so synth
+ * needs no lookup; certificates are validated by DNS in it.
+ */
+const domains = z.strictObject({
+  /** A Route 53 public hosted zone id; a placeholder in the committed files. */
+  hostedZoneId: z.string().regex(/^Z[A-Z0-9]{1,31}$/, 'must be a Route 53 hosted zone id'),
+  zoneName: hostName,
+  /** The console's CloudFront distribution. */
+  console: hostName,
+  /** The API's CloudFront distribution, with WAF (Q-694 point 1). */
+  api: hostName,
+});
+
+/** AWS WAF rate-based rules count requests over this window (seconds). */
+const WAF_WINDOWS = [60, 120, 300, 600] as const;
+
+/** A WAF rate limit: requests per evaluation window; WAF's minimum is 10. */
+const wafLimit = z.number().int().min(10).max(2_000_000_000);
+
+/**
+ * The API edge (Q-694 point 3): WAF limits and API Gateway stage throttling, with documented
+ * defaults.
+ */
+const edge = z.strictObject({
+  waf: z
+    .strictObject({
+      /** REQ-SEC-006: requests per window to one `/inbound/{tenant}/{channel}` path. */
+      inboundPerPathLimit: wafLimit.default(600),
+      /** Requests per window from one client IP, to any API path (console calls excluded). */
+      perIpLimit: wafLimit.default(3000),
+      /** Requests per window from one browser IP to the console (its own web ACL). */
+      consolePerIpLimit: wafLimit.default(3000),
+      evaluationWindowSeconds: z
+        .number()
+        .refine((n) => (WAF_WINDOWS as readonly number[]).includes(n), {
+          message: `must be one of ${WAF_WINDOWS.join(', ')}`,
+        })
+        .default(300),
+    })
+    .prefault({}),
+  /** The HTTP API stages' steady-state rate (requests per second) and burst. */
+  throttle: z
+    .strictObject({
+      rateLimit: z.number().positive().max(10_000).default(500),
+      burstLimit: z.number().int().positive().max(5_000).default(1000),
+    })
+    .prefault({}),
+});
+
+/**
+ * The regional custom domain with mutual TLS for `http-in` channels that require client
+ * certificates (REQ-CH-008, Q-694 point 2). Optional: without it there is no mTLS domain. The
+ * truststore (PEM bundle of the CAs partners' certificates chain to) is uploaded by the operator
+ * to the private truststore bucket the edge stack creates.
+ */
+const mtls = z.strictObject({
+  domain: hostName,
+  /** The truststore object's key in the truststore bucket. */
+  truststoreKey: z.string().regex(/^[A-Za-z0-9!_.*'()/-]{1,1024}$/, 'must be an S3 object key'),
+  /** Pins an object version; without it the latest version is read at each deploy. */
+  truststoreVersion: z.string().min(1).optional(),
+});
+
 /** NFR-12: Aurora backups (and so point-in-time recovery) reach back 35 days in prod. */
 export const PROD_BACKUP_RETENTION_DAYS = 35;
 
@@ -124,6 +197,10 @@ const functions = z.strictObject({
   }),
   /** `inbound-http` (WP-602b), also behind API Gateway. */
   inboundHttp: functionSize.extend({ timeoutSeconds: apiTimeout }),
+  /** `migrate` (WP-606): the deploy workflow waits for it before new code goes live. */
+  migrate: functionSize,
+  /** The console's OpenNext server function (WP-603), behind CloudFront (60 s origin timeout). */
+  webServer: functionSize.extend({ timeoutSeconds: z.number().int().min(1).max(60) }),
 });
 
 /**
@@ -236,6 +313,12 @@ export const environmentConfigSchema = z
       issuer: z.url({ protocol: /^https$/ }),
       audience: z.string().min(1),
     }),
+    /** Route 53 zone and host names of the console and API (WP-603). */
+    domains,
+    /** WAF limits and stage throttling of the API edge (WP-603, Q-694). */
+    edge: edge.prefault({}),
+    /** The mutual TLS domain for `http-in` (WP-603, REQ-CH-008); absent means none. */
+    mtls: mtls.optional(),
     /** Stack termination protection, and deletion protection of the database and table. */
     deletionProtection: z.boolean(),
     /** What happens to stateful resources (key, bucket, Elastic IPs) when a stack is deleted. */
@@ -250,6 +333,42 @@ export const environmentConfigSchema = z
         code: 'custom',
         path: ['availabilityZones'],
         message: `not in region ${config.region}: ${outside.join(', ')}`,
+      });
+    }
+    // Q-777: CloudFront certificates and CLOUDFRONT-scope web ACLs exist only in us-east-1,
+    // and the edge stacks create them beside their origins.
+    if (config.region !== 'us-east-1') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['region'],
+        message: 'must be us-east-1: the edge stacks create CloudFront certificates and WAF there',
+      });
+    }
+    const inZone = (name: string) =>
+      name === config.domains.zoneName || name.endsWith(`.${config.domains.zoneName}`);
+    const hosts = { console: config.domains.console, api: config.domains.api };
+    for (const [key, name] of Object.entries(hosts)) {
+      if (!inZone(name)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['domains', key],
+          message: `must be in the hosted zone ${config.domains.zoneName}`,
+        });
+      }
+    }
+    if (config.mtls !== undefined && !inZone(config.mtls.domain)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['mtls', 'domain'],
+        message: `must be in the hosted zone ${config.domains.zoneName}`,
+      });
+    }
+    // P6 note 1 and CORS: the console's own origin must be allowed to use presigned URLs.
+    if (!config.consoleOrigins.includes(`https://${config.domains.console}`)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['consoleOrigins'],
+        message: `must include https://${config.domains.console}`,
       });
     }
     if (new Set(config.availabilityZones).size !== config.availabilityZones.length) {

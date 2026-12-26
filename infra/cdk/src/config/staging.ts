@@ -38,6 +38,8 @@ export const staging: EnvironmentConfigInput = {
     jobIngest: { memoryMiB: 1024, timeoutSeconds: 300 },
     api: { memoryMiB: 1024, timeoutSeconds: 29, provisionedConcurrency: 0 },
     inboundHttp: { memoryMiB: 1024, timeoutSeconds: 29 },
+    migrate: { memoryMiB: 512, timeoutSeconds: 600 },
+    webServer: { memoryMiB: 1024, timeoutSeconds: 30 },
   },
   inbound: {
     transfer: {
@@ -52,9 +54,29 @@ export const staging: EnvironmentConfigInput = {
   },
   logRetentionDays: 90,
   indexerStream: { batchSize: 100, maxBatchingWindowSeconds: 1, retryAttempts: 10 },
-  // Placeholders until WP-603 and WP-603b set the domain and Cognito (Q-730).
+  // Q-730: the sender is in the environment's zone (a placeholder until the first deploy, Q-776);
+  // the OIDC issuer and audience stay placeholders until WP-603b sets them from Cognito.
   mailSender: 'noreply@staging.spur.invalid',
   oidc: { issuer: 'https://auth.staging.spur.invalid', audience: 'spur-staging' },
+  // Q-776: placeholders under the reserved .invalid domain until the spec owner names the
+  // real zone. consoleOrigins must include the console's origin.
+  domains: {
+    hostedZoneId: 'Z0000000000PLACEHOLDER',
+    zoneName: 'staging.spur.invalid',
+    console: 'console.staging.spur.invalid',
+    api: 'api.staging.spur.invalid',
+  },
+  // Q-694 point 3: the documented defaults, spelt out.
+  edge: {
+    waf: {
+      inboundPerPathLimit: 600,
+      perIpLimit: 3000,
+      consolePerIpLimit: 3000,
+      evaluationWindowSeconds: 300,
+    },
+    throttle: { rateLimit: 500, burstLimit: 1000 },
+  },
+  mtls: { domain: 'mtls.staging.spur.invalid', truststoreKey: 'truststore.pem' },
   deletionProtection: true,
   removalPolicy: 'retain',
 };
