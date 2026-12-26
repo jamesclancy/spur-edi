@@ -1,12 +1,15 @@
 # CR-048: Count the attempts of a `large` job on the artifact item
 
-Raised by: Builder (WP-709), from the revised Q-800 decision · Date: 2026-12-26 · Status: proposed
+Raised by: Builder (WP-709), from the revised Q-800 decision · Date: 2026-12-26 · Status: approved
 Frozen contracts: `packages/ports/src/tracking.ts` (`TrackingStore.takeLease`, `Artifact.attempt`
 semantics). `packages/tracking/src/keys.ts`, `apps/api/schema.graphql`, `packages/db/schema`,
 `packages/grammar/schema` and `packages/mapping-sdk/index.d.ts` do not change.
 Blocks: the attempt cap in WP-709 (PR #346, review round 2, item 5) and WP-709b turning the path on.
 Spec refs: section 7 (Artifact item: `attempt`), section 8 REQ-ENG-003, the section 8 retry rule;
 CR-035 (queued sweep); CR-044; Q-800.
+
+## Decision
+Approved by the spec owner (Clancy) on 2026-12-26.
 
 ## Problem
 Q-800 (revised 2026-12-26) keeps the queued sweep as the retry path of a failed `large` task, but
@@ -47,8 +50,8 @@ holders never count the same attempt. Without it nothing changes. Document on `A
   `error` with its own code (for example `CHANNEL_UNREACHABLE`), like any other failure.
 - A take whose count is already above the limit (earlier tasks died: out of memory, task timeout)
   does not run the stage and fails the file with `INTERNAL`, details `{ attempts }`.
-- A planned requeue (deliver backoff) moves the item back to `queued` without failing, so it does
-  not need a separate count; the cap counts tasks, which is what it bounds.
+- A planned requeue (deliver backoff) on `large` starts another task, so it counts like any other
+  attempt; the cap counts tasks, which is what it bounds.
 
 ### 3. Contract tests (`packages/ports/contract/tracking.ts`)
 Count on take, no count without the flag, reset on stage change and on operator retry, one count
