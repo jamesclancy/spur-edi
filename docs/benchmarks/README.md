@@ -64,7 +64,9 @@ a channel key and an API key.
    --days 90 --concurrency 16`.
 2. From a load host, run the intake against the staging `http-in` URL: NFR-02 with `--rate 1000
    --duration 900 --summary burst.json`, and NFR-01 with `--rate 116 --duration 86400 --summary
-   steady.json`, each with a new `--seed`. Run `pnpm load queries` (NFR-04) with the web build's
+   steady.json`, each with a new `--seed`. The route's tenant needs the generator's synthetic
+   partners (`LOADP0000` to `LOADP0009` for the default `--partners 10`, recipient `SPUR`), or the
+   files end in `PARTNER_UNKNOWN`. Run `pnpm load queries` (NFR-04) with the web build's
    manifest and an API key of a seeded tenant, `--summary queries.json`.
 3. Export the DLQ depth of each job queue after the run as `{"ingest": 0, "process": 0, ...}`, and
    `aws cloudwatch get-metric-data` for p99 `Spur/IndexLagSeconds` and p95 API `InitDuration`
