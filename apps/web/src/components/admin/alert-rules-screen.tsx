@@ -94,7 +94,7 @@ export function AlertRulesScreen({ rules }: { rules: AlertRuleRow[] }) {
                 {row.original.notifyKind === 'WEBHOOK' && (
                   <Button
                     variant="secondary"
-                    aria-label={`${row.original.webhookSet ? 'Replace' : 'Set'} webhook URL of ${row.original.name}`}
+                    aria-label={`${row.original.webhookSet ? 'Replace' : 'Set'} URL of ${row.original.name}`}
                     onClick={() => setWebhook(row.original)}
                   >
                     {row.original.webhookSet ? 'Replace URL' : 'Set URL'}

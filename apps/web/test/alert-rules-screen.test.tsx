@@ -93,9 +93,9 @@ describe('WP-712 AC7 alert rules screen', () => {
     const table = screen.getByRole('table', { name: 'Alert rules' });
     expect(within(table).getByRole('row', { name: /Slack/ }).textContent).toContain('URL set');
     expect(within(table).getByRole('row', { name: /Teams/ }).textContent).toContain('no URL set');
-    expect(screen.getByRole('button', { name: 'Replace webhook URL of Slack' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Set webhook URL of Teams' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /webhook URL of Mail/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Replace URL of Slack' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Set URL of Teams' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /URL of Mail/ })).toBeNull();
   });
 
   it('REQ-CH-004 REQ-SEC-003 WP-712 AC7 the webhook field is write-only', async () => {
@@ -105,7 +105,7 @@ describe('WP-712 AC7 alert rules screen', () => {
     // No document can read a URL back.
     expect(String(AlertRulesQuery)).not.toMatch(/\burl\b/);
     renderScreen();
-    await userEvent.click(screen.getByRole('button', { name: 'Replace webhook URL of Slack' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Replace URL of Slack' }));
     const field = screen.getByLabelText('New webhook URL') as HTMLInputElement;
     expect(field.type).toBe('password');
     expect(field.value).toBe('');
