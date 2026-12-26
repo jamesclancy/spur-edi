@@ -25,7 +25,6 @@ import {
   type S3ChannelClient,
   type S3ClientFactory,
 } from '@spur/channels';
-import { createSnapshotLoader } from '@spur/config-compiler';
 import { createChannelSettingsRegistry } from '@spur/domain';
 import {
   createReceiveSink,
@@ -171,7 +170,7 @@ export function buildLambdaContainer(
     channels,
     adapters,
     receiveEvent: createReceiveEventHandler({
-      snapshots: createSnapshotLoader(adapters.configSnapshots),
+      snapshots: { load: (tenantId) => adapters.configSnapshots.current(tenantId) },
       sink: runs.eventSink,
       inbox: options.inboxClient ?? ownInbox,
       bucket: adapters.env.SPUR_S3_BUCKET,

@@ -223,7 +223,8 @@ describe('job-ingest AS2 MDN events (WP-602c AC3)', () => {
     'REQ-CH-010 Q-053 Q-264 WP-602c AC3 %s for %s is appended on the outbound file',
     async (detailType, key, level, code) => {
       const { adapters, handle } = await withOutboundFile();
-      const extra = detailType === 'AS2 MDN Receive Completed' ? {} : { 'failure-code': 'X' };
+      const extra: Record<string, string> =
+        detailType === 'AS2 MDN Receive Completed' ? {} : { 'failure-code': 'X' };
 
       await expect(handle(mdnEvent(detailType, `/${key}`, extra))).resolves.toEqual({
         outcome: 'recorded',
