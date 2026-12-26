@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { openSearchTransport } from '@spur/adapters-aws';
-import { loadMigrations } from '@spur/db';
+import { loadMigrations, tenantIdForSlug } from '@spur/db';
 import { INDEX_TEMPLATE_NAME, ISM_POLICY_ID } from '@spur/search';
 import { describe, expect, inject, it } from 'vitest';
 // The containers' endpoints and PostgreSQL, provided by the global setups (vitest.int.config.ts).
@@ -144,5 +144,37 @@ describe('migrate Lambda on PostgreSQL and OpenSearch (WP-606 AC2)', () => {
         await c.query('DROP ROLE b606_bypass');
       });
     }
+  });
+  it('Q-698 WP-606b AC1 create-tenant creates the tenant on the migrated database and a repeat changes nothing', async () => {
+    const { db, handler } = await setup();
+    await handler({ command: 'migrate' });
+    const event = {
+      command: 'create-tenant',
+      slug: 'holdout-d-01',
+      name: 'Holdout D 01',
+      adminEmail: 'nobody@example.com',
+      apiKeyName: 'holdout',
+    } as const;
+    const first = await handler(event);
+    expect(first).toEqual({
+      command: 'create-tenant',
+      tenantId: tenantIdForSlug('holdout-d-01'),
+      slug: 'holdout-d-01',
+      created: true,
+      adminAssigned: false,
+    });
+    expect(await handler(event)).toEqual({ ...first, created: false });
+    const rows = await withClient(db.owner, async (c) => {
+      await c.query('BEGIN');
+      await c.query("SELECT set_config('app.tenant_id', $1, true)", [first.tenantId]);
+      const { rows } = await c.query<{ slug: string; actor_id: string }>(
+        'SELECT t.slug, a.actor_id FROM tenant t JOIN audit_event a ON a.tenant_id = t.id',
+      );
+      await c.query('ROLLBACK');
+      return rows;
+    });
+    expect(rows).toEqual([
+      { slug: 'holdout-d-01', actor_id: '00000000-0000-0000-0000-000000000000' },
+    ]);
   });
 });
