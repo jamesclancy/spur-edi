@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { bundleEntry } from '../src/functions/bundle.ts';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import { bundleEntry, isRuntimeFile } from '../src/functions/bundle.ts';
 import { FUNCTION_ENTRIES } from '../src/stacks/workers-stack.ts';
 
 /** A complete `aws` environment with placeholder values; nothing is called at load. */
@@ -41,6 +41,7 @@ console.log(JSON.stringify({ handler: typeof mod.handler, wasm, wasmExists: exis
 describe('REQ-ARC-005 AC11 function bundle', () => {
   it('REQ-ARC-005 AC11 bundles job-process with esbuild and the bundle loads its handler without AWS access', () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'b602-bundle-')));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     bundleEntry(FUNCTION_ENTRIES.process, dir);
     expect(existsSync(join(dir, 'dist', 'index.js'))).toBe(true);
     // The QuickJS worker thread entry sits next to the bundle (WP-202, ADR-004).
@@ -61,5 +62,23 @@ describe('REQ-ARC-005 AC11 function bundle', () => {
     expect(result.handler).toBe('function');
     expect(result.wasmExists).toBe(true);
     expect(result.wasm.startsWith(dir)).toBe(true);
+    // Only run-time files of the copied packages: no declarations, source maps or READMEs.
+    const copied = readdirSync(join(dir, 'node_modules'), { recursive: true }).map(String);
+    expect(copied.length).toBeGreaterThan(0);
+    expect(copied.filter((file) => !isRuntimeFile(file))).toEqual([]);
   }, 120_000);
+
+  it('REQ-ARC-005 the copy filter drops declarations, source maps and READMEs and keeps code and licences', () => {
+    for (const file of ['dist/index.d.ts', 'dist/index.d.mts', 'dist/index.js.map', 'README.md']) {
+      expect(isRuntimeFile(file)).toBe(false);
+    }
+    for (const file of [
+      'dist/index.js',
+      'dist/emscripten-module.wasm',
+      'LICENSE',
+      'package.json',
+    ]) {
+      expect(isRuntimeFile(file)).toBe(true);
+    }
+  });
 });

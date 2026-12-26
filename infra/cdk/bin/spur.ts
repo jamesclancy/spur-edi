@@ -4,7 +4,7 @@
 import { App } from 'aws-cdk-lib';
 import { buildSpurApp, SPUR_APP_CONTEXT } from '../src/app.ts';
 import { EnvironmentConfigError, loadEnvironmentConfig } from '../src/config/index.ts';
-import { bundledFunctionCode } from '../src/functions/bundle.ts';
+import { bundledFunctionCode, removeBundles } from '../src/functions/bundle.ts';
 
 const app = new App({ context: { ...SPUR_APP_CONTEXT } });
 const context = (key: string): string | undefined => {
@@ -27,4 +27,7 @@ try {
   if (!(error instanceof EnvironmentConfigError)) throw error;
   process.stderr.write(`${error.message}\n`);
   process.exitCode = 1;
+} finally {
+  // The assets are now in the cloud assembly; the bundle directories are not needed.
+  removeBundles();
 }

@@ -1,13 +1,8 @@
 import type { awsAdapterEnvSchema } from '@spur/adapters-aws';
-import { Duration, type IAspect, Stack } from 'aws-cdk-lib';
+import { CfnResource, Duration, type IAspect, Stack } from 'aws-cdk-lib';
 import type { ISecurityGroup, IVpc } from 'aws-cdk-lib/aws-ec2';
 import { Effect, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
-import {
-  Architecture,
-  CfnFunction,
-  Function as LambdaFunction,
-  Runtime,
-} from 'aws-cdk-lib/aws-lambda';
+import { Architecture, Function as LambdaFunction, Runtime } from 'aws-cdk-lib/aws-lambda';
 import { LogGroup, type RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { Construct, type IConstruct } from 'constructs';
 import type { z } from 'zod';
@@ -147,20 +142,29 @@ export function forbiddenEnvironmentVariable(name: string): string | undefined {
   return undefined;
 }
 
+/** The CloudFormation type the guard inspects, whichever construct made the resource. */
+const LAMBDA_FUNCTION_TYPE = 'AWS::Lambda::Function';
+
 /**
- * Fails synth when any Lambda function in the app, in any stack, has a forbidden environment
- * variable (P6 note 3, REQ-SEC-003). Applied to every stack by `buildSpurApp`.
+ * Fails synth when any Lambda function in the app has a forbidden environment variable (P6
+ * note 3, REQ-SEC-003). It matches resources by CloudFormation type, so an L1 or raw
+ * `CfnResource` is covered, and reads the rendered properties, so escape-hatch overrides
+ * (`addPropertyOverride`) are seen. `buildSpurApp` adds it to the app with
+ * `AspectPriority.READONLY`, so it runs after every mutating aspect.
  */
 export class FunctionEnvironmentGuard implements IAspect {
   visit(node: IConstruct): void {
-    if (!(node instanceof CfnFunction)) return;
-    const environment = Stack.of(node).resolve(node.environment) as
-      | { variables?: Record<string, unknown> }
-      | undefined;
-    for (const name of Object.keys(environment?.variables ?? {})) {
-      const reason = forbiddenEnvironmentVariable(name);
-      if (reason !== undefined) {
-        throw new Error(`${node.node.path}: environment variable ${name} ${reason}`);
+    if (!CfnResource.isCfnResource(node) || node.cfnResourceType !== LAMBDA_FUNCTION_TYPE) return;
+    const stack = Stack.of(node);
+    const rendered = stack.resolve(node._toCloudFormation()) as {
+      Resources?: Record<string, { Properties?: { Environment?: { Variables?: object } } }>;
+    };
+    for (const resource of Object.values(rendered.Resources ?? {})) {
+      for (const name of Object.keys(resource.Properties?.Environment?.Variables ?? {})) {
+        const reason = forbiddenEnvironmentVariable(name);
+        if (reason !== undefined) {
+          throw new Error(`${node.node.path}: environment variable ${name} ${reason}`);
+        }
       }
     }
   }

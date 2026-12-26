@@ -21,8 +21,15 @@ Each environment gets stacks named `spur-<env>-<stack>`. Every resource is tagge
 
 Every function gets the `aws` adapter environment of `awsAdapterEnvSchema` (WP-604b) with
 `SPUR_RUNTIME=aws`, typed so a missing or misspelt variable fails to compile. Synth fails if any
-function in any stack sets `NODE_TLS_REJECT_UNAUTHORIZED`, `SPUR_DATABASE_URL`, a password, AWS
-access keys or an `AWS_ENDPOINT_URL*` override (P6 note 3).
+function in any stack of the app sets `NODE_TLS_REJECT_UNAUTHORIZED`, `SPUR_DATABASE_URL`, a
+password, AWS access keys or an `AWS_ENDPOINT_URL*` override (P6 note 3). The check matches
+resources by type and reads their rendered properties, so escape-hatch overrides are caught.
+
+Each role uses the environment key only for `kms:Decrypt`, plus `kms:GenerateDataKey` where it
+writes, each limited by `kms:ViaService` to the services it uses (SQS, S3, DynamoDB, Secrets
+Manager). The queues name the key on the L1 resource, so CDK's queue grants add no key statements.
+`poll-channel` and `job-deliver` cap their SQS pollers at their reserved concurrency, so throttled
+batches cannot reach the DLQ without failing.
 
 Network ACLs do not filter traffic to Amazon DNS or to the instance metadata service, so the
 channel NACL does not block the metadata service. The control for that is that Lambda has no

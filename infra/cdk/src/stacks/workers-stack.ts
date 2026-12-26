@@ -15,7 +15,7 @@ import { StartingPosition } from 'aws-cdk-lib/aws-lambda';
 import { DynamoEventSource, SqsDlq, SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import { CfnSchedule, CfnScheduleGroup } from 'aws-cdk-lib/aws-scheduler';
-import { Queue, QueueEncryption } from 'aws-cdk-lib/aws-sqs';
+import { type CfnQueue, Queue, QueueEncryption, type QueueProps } from 'aws-cdk-lib/aws-sqs';
 import type { Construct } from 'constructs';
 import {
   type FunctionSize,
@@ -38,6 +38,8 @@ export const MAX_RECEIVE_COUNT = 5;
 export const VISIBILITY_TIMEOUT_FACTOR = 6;
 /** Section 4, NFR-09: ten messages per invocation, failures reported per message. */
 export const SQS_BATCH_SIZE = 10;
+/** Lambda's limit on an SQS event source's maximum concurrency (its minimum is 2). */
+const MAX_SQS_CONCURRENCY = 1000;
 
 /** Entry files of the functions, relative to the repository root. */
 export const FUNCTION_ENTRIES = {
@@ -77,14 +79,24 @@ const TABLE_ACTIONS = [
 /** Object actions of the S3 blob store; puts carry the retention tag (Q-703). */
 const OBJECT_ACTIONS = ['s3:GetObject', 's3:PutObject', 's3:PutObjectTagging', 's3:DeleteObject'];
 
-/** SSE-KMS on the bucket, queues, table, stream and secrets. */
-const KEY_ACTIONS = [
-  'kms:Decrypt',
-  'kms:Encrypt',
-  'kms:ReEncrypt*',
-  'kms:GenerateDataKey*',
-  'kms:DescribeKey',
-];
+/** The services that use the environment key on a role's behalf (`kms:ViaService`). */
+export type KeyService = 'sqs' | 's3' | 'dynamodb' | 'secretsmanager';
+
+/**
+ * A role's use of the environment key: `kms:Decrypt` through the services it reads from, and
+ * `kms:GenerateDataKey` through the services it writes to (SSE-KMS on SQS and S3). Nothing else:
+ * no Encrypt, ReEncrypt or DescribeKey, and never the key directly.
+ */
+export interface KeyUse {
+  readonly decrypt: readonly KeyService[];
+  readonly generate?: readonly KeyService[];
+}
+
+/** Engine stages read and write queues and objects, and read the table and channel secrets. */
+const ENGINE_KEY_USE: KeyUse = {
+  decrypt: ['sqs', 's3', 'dynamodb', 'secretsmanager'],
+  generate: ['sqs', 's3'],
+};
 
 /** The queues each engine stage sends jobs to (its own for delayed requeues). */
 const SENDS_TO = {
@@ -146,26 +158,20 @@ export class WorkersStack extends SpurStack {
       deliver: sizes.deliver,
     };
     const dlq = (name: string) =>
-      new Queue(this, `${pascal(name)}Dlq`, {
+      this.encryptedQueue(`${pascal(name)}Dlq`, {
         queueName: `spur-${env}-${name}-dlq`,
-        encryption: QueueEncryption.KMS,
-        encryptionMasterKey: this.key,
         retentionPeriod: Duration.days(14),
-        enforceSSL: true,
       });
     const deadLetterQueues = { indexer: dlq('indexer') } as Record<JobQueueName | 'indexer', Queue>;
     const queues = {} as Record<JobQueueName, Queue>;
     for (const name of JOB_QUEUES) {
       deadLetterQueues[name] = dlq(name);
-      queues[name] = new Queue(this, `${pascal(name)}Queue`, {
+      queues[name] = this.encryptedQueue(`${pascal(name)}Queue`, {
         queueName: `spur-${env}-${name}`,
-        encryption: QueueEncryption.KMS,
-        encryptionMasterKey: this.key,
         visibilityTimeout: Duration.seconds(
           VISIBILITY_TIMEOUT_FACTOR * consumerSizes[name].timeoutSeconds,
         ),
         deadLetterQueue: { queue: deadLetterQueues[name], maxReceiveCount: MAX_RECEIVE_COUNT },
-        enforceSSL: true,
       });
     }
     this.queues = queues;
@@ -176,7 +182,11 @@ export class WorkersStack extends SpurStack {
       name: `spur-${env}-polls`,
     });
     this.pollScheduleGroupName = pollGroup.ref;
-    this.pollSchedulerRole = this.schedulerRole('PollSchedulerRole', `spur-${env}-poll-scheduler`);
+    this.pollSchedulerRole = this.schedulerRole(
+      'PollSchedulerRole',
+      `spur-${env}-poll-scheduler`,
+      `schedule/spur-${env}-polls/*`,
+    );
     this.pollSchedulerRole.addToPrincipalPolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
@@ -184,13 +194,7 @@ export class WorkersStack extends SpurStack {
         resources: [queues.ingest.queueArn],
       }),
     );
-    this.pollSchedulerRole.addToPrincipalPolicy(
-      new PolicyStatement({
-        effect: Effect.ALLOW,
-        actions: ['kms:GenerateDataKey', 'kms:Decrypt'],
-        resources: [this.key.keyArn],
-      }),
-    );
+    this.grantKey(this.pollSchedulerRole, { decrypt: ['sqs'], generate: ['sqs'] });
 
     // The environment of the `aws` adapter set (WP-604b), the same for every function.
     this.adapterEnvironment = {
@@ -265,11 +269,19 @@ export class WorkersStack extends SpurStack {
       flush: functions.flush,
       deliver: functions.deliver,
     };
+    // Functions with reserved concurrency also cap their pollers: a throttled batch would still
+    // count as a receive and reach the DLQ without failing (Lambda's maximum concurrency).
+    const maxConcurrency: Partial<Record<JobQueueName, number>> = {
+      ingest: Math.min(sizes.pollChannel.reservedConcurrency, MAX_SQS_CONCURRENCY),
+      deliver: Math.min(sizes.deliver.reservedConcurrency, MAX_SQS_CONCURRENCY),
+    };
     for (const name of JOB_QUEUES) {
+      const cap = maxConcurrency[name];
       consumers[name].function.addEventSource(
         new SqsEventSource(queues[name], {
           batchSize: SQS_BATCH_SIZE,
           reportBatchItemFailures: true,
+          ...(cap === undefined ? {} : { maxConcurrency: cap }),
         }),
       );
     }
@@ -280,7 +292,7 @@ export class WorkersStack extends SpurStack {
       this.grantTable(role, 'all');
       this.grantObjects(role);
       this.grantSecretsRead(role);
-      this.grantKey(role);
+      this.grantKey(role, ENGINE_KEY_USE);
       for (const target of targets) this.grantSend(role, queues[target]);
     }
     // `as2` delivery goes through Transfer Family connectors (WP-604b).
@@ -295,11 +307,12 @@ export class WorkersStack extends SpurStack {
     // Housekeeping: the table through GSI2, GSI3 and GSI5, and re-sends to every queue.
     const housekeeping = functions.housekeeping;
     this.grantTable(housekeeping.role, HOUSEKEEPING_INDEXES);
-    this.grantKey(housekeeping.role);
+    this.grantKey(housekeeping.role, { decrypt: ['sqs', 'dynamodb'], generate: ['sqs'] });
     for (const name of JOB_QUEUES) this.grantSend(housekeeping.role, queues[name]);
     const housekeepingScheduler = this.schedulerRole(
       'HousekeepingSchedulerRole',
       `spur-${env}-housekeeping-scheduler`,
+      `schedule/default/spur-${env}-housekeeping-*`,
     );
     housekeepingScheduler.addToPrincipalPolicy(
       new PolicyStatement({
@@ -344,12 +357,13 @@ export class WorkersStack extends SpurStack {
         onFailure: new SqsDlq(deadLetterQueues.indexer),
       }),
     );
-    this.grantKey(functions.indexer.role);
+    // The stream (through DynamoDB) and its on-failure DLQ.
+    this.grantKey(functions.indexer.role, { decrypt: ['dynamodb', 'sqs'], generate: ['sqs'] });
     props.search.grantReadWrite(functions.indexer.role);
 
     // The connection test reads channel secrets only (Q-725).
     this.grantSecretsRead(functions.channelTest.role);
-    this.grantKey(functions.channelTest.role);
+    this.grantKey(functions.channelTest.role, { decrypt: ['secretsmanager'] });
 
     this.addOutputs();
   }
@@ -368,13 +382,37 @@ export class WorkersStack extends SpurStack {
     );
   }
 
-  private schedulerRole(id: string, roleName: string): Role {
+  /** A role EventBridge Scheduler assumes only for this account's schedules matching `schedules`. */
+  private schedulerRole(id: string, roleName: string, schedules: string): Role {
     return new Role(this, id, {
       roleName,
       assumedBy: new ServicePrincipal('scheduler.amazonaws.com', {
-        conditions: { StringEquals: { 'aws:SourceAccount': this.account } },
+        conditions: {
+          StringEquals: { 'aws:SourceAccount': this.account },
+          ArnLike: {
+            'aws:SourceArn': `arn:${Aws.PARTITION}:scheduler:${this.region}:${this.account}:${schedules}`,
+          },
+        },
       }),
     });
+  }
+
+  /**
+   * A queue encrypted with the environment key. The key is set on the L1 resource so that CDK's
+   * queue grants add no unconditioned KMS statements; each role's key use is granted by
+   * `grantKey`, through the services it uses.
+   */
+  private encryptedQueue(id: string, props: QueueProps): Queue {
+    const queue = new Queue(this, id, {
+      ...props,
+      encryption: QueueEncryption.UNENCRYPTED,
+      enforceSSL: true,
+    });
+    const cfn = queue.node.defaultChild as CfnQueue;
+    cfn.addPropertyDeletionOverride('SqsManagedSseEnabled');
+    cfn.kmsMasterKeyId = this.key.keyArn;
+    cfn.kmsDataKeyReusePeriodSeconds = 300;
+    return queue;
   }
 
   private grantTable(role: IRole, indexes: 'all' | readonly IndexName[]): void {
@@ -435,14 +473,30 @@ export class WorkersStack extends SpurStack {
     );
   }
 
-  private grantKey(role: IRole): void {
+  private grantKey(role: IRole, use: KeyUse): void {
+    const via = (services: readonly KeyService[]) => ({
+      StringEquals: {
+        'kms:ViaService': services.map((service) => `${service}.${this.region}.amazonaws.com`),
+      },
+    });
     role.addToPrincipalPolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
-        actions: KEY_ACTIONS,
+        actions: ['kms:Decrypt'],
         resources: [this.key.keyArn],
+        conditions: via(use.decrypt),
       }),
     );
+    if (use.generate !== undefined && use.generate.length > 0) {
+      role.addToPrincipalPolicy(
+        new PolicyStatement({
+          effect: Effect.ALLOW,
+          actions: ['kms:GenerateDataKey'],
+          resources: [this.key.keyArn],
+          conditions: via(use.generate),
+        }),
+      );
+    }
   }
 
   /** Queue URLs and ARNs, DLQ ARNs and function names, for WP-602b and WP-605 alarms. */

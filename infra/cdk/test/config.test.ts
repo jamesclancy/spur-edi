@@ -182,6 +182,14 @@ describe('WP-602 function config', () => {
     expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/functions\.channelTest/);
   });
 
+  it('section 4 a reserved concurrency below 2 fails naming functions.deliver', () => {
+    const config = valid();
+    const functions = structuredClone(config.functions) as Record<string, Record<string, number>>;
+    (functions.deliver as Record<string, number>).reservedConcurrency = 1;
+    config.functions = functions;
+    expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/functions\.deliver/);
+  });
+
   it('REQ-CON-003 a log retention CloudWatch does not accept fails naming logRetentionDays', () => {
     const config = { ...valid(), logRetentionDays: 10 };
     expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/logRetentionDays/);

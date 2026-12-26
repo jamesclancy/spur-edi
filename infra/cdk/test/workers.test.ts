@@ -1,5 +1,5 @@
 import { awsAdapterEnvSchema } from '@spur/adapters-aws';
-import { App, Aspects, Stack } from 'aws-cdk-lib';
+import { App, Aspects, CfnResource, Stack } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import { Code, Function as LambdaFunction, Runtime } from 'aws-cdk-lib/aws-lambda';
@@ -10,11 +10,7 @@ import {
   FunctionEnvironmentGuard,
   forbiddenEnvironmentVariable,
 } from '../src/constructs/spur-function.ts';
-import {
-  JOB_QUEUES,
-  MAX_RECEIVE_COUNT,
-  VISIBILITY_TIMEOUT_FACTOR,
-} from '../src/stacks/workers-stack.ts';
+import { JOB_QUEUES } from '../src/stacks/workers-stack.ts';
 import {
   identityStatements,
   type PolicyStatementJson,
@@ -116,7 +112,8 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
       ) as [string, Resource];
       expect(JSON.stringify(queue.Properties.KmsMasterKeyId)).toContain(`spur-${env}-keys`);
       const redrive = queue.Properties.RedrivePolicy as Record<string, unknown>;
-      expect(redrive.maxReceiveCount).toBe(MAX_RECEIVE_COUNT);
+      // Section 4 fixes the literal value.
+      expect(redrive.maxReceiveCount).toBe(5);
       const dlqId = queueId(t, `spur-${env}-${name}-dlq`);
       expect(redrive.deadLetterTargetArn).toEqual({ 'Fn::GetAtt': [dlqId, 'Arn'] });
       const dlq = t.toJSON().Resources[dlqId] as Resource;
@@ -157,6 +154,15 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
       expect(vpc.SubnetIds).toHaveLength(config.availabilityZones.length);
       for (const subnet of vpc.SubnetIds) expect(JSON.stringify(subnet)).toMatch(/channelSubnet/);
       expect(JSON.stringify(vpc.SecurityGroupIds)).toContain('ChannelSecurityGroup');
+      // Pollers never exceed the reserved concurrency, so throttles cannot push messages to the DLQ.
+      const [fid] = functionsOf(template(), env)[name] as [string, Resource];
+      const [, mapping] = resources(template(), 'AWS::Lambda::EventSourceMapping').find(
+        ([, m]) => JSON.stringify(m.Properties.FunctionName) === JSON.stringify({ Ref: fid }),
+      ) as [string, Resource];
+      const scaling = mapping.Properties.ScalingConfig as { MaximumConcurrency: number };
+      expect(scaling.MaximumConcurrency).toBeGreaterThanOrEqual(2);
+      expect(scaling.MaximumConcurrency).toBeLessThanOrEqual(reserved);
+      expect(scaling.MaximumConcurrency).toBe(Math.min(reserved, 1000));
     }
     for (const name of ['job-process', 'job-flush', 'housekeeping', 'indexer']) {
       expect(fn(name).Properties.VpcConfig).toBeUndefined();
@@ -213,9 +219,7 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
     for (const [queue, consumer] of Object.entries(CONSUMERS)) {
       const q = t.toJSON().Resources[queueId(t, `spur-${env}-${queue}`)] as Resource;
       const timeout = Number(fn(consumer).Properties.Timeout);
-      expect(Number(q.Properties.VisibilityTimeout)).toBeGreaterThanOrEqual(
-        VISIBILITY_TIMEOUT_FACTOR * timeout,
-      );
+      expect(Number(q.Properties.VisibilityTimeout)).toBeGreaterThanOrEqual(6 * timeout);
     }
   });
 
@@ -229,6 +233,12 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
     expect(String(byKind('daily')?.ScheduleExpression)).toMatch(/^cron\(\d+ \d+ \* \* \? \*\)$/);
     for (const s of schedules) {
       const target = s.Target as { Arn: unknown; RoleArn: { 'Fn::GetAtt': [string, string] } };
+      const trust = JSON.stringify(
+        (t.toJSON().Resources[target.RoleArn['Fn::GetAtt'][0]] as Resource).Properties
+          .AssumeRolePolicyDocument,
+      );
+      expect(trust).toContain('"aws:SourceAccount"');
+      expect(trust).toContain(`:schedule/default/spur-${env}-housekeeping-*`);
       expect(target.Arn).toEqual({ 'Fn::GetAtt': [hkId, 'Arn'] });
       const statements = roleStatements(t, target.RoleArn['Fn::GetAtt'][0]);
       expect(statements).toEqual([
@@ -259,9 +269,10 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
     const [roleId, role] = resources(t, 'AWS::IAM::Role').find(
       ([, r]) => r.Properties.RoleName === `spur-${env}-poll-scheduler`,
     ) as [string, Resource];
-    expect(JSON.stringify(role.Properties.AssumeRolePolicyDocument)).toContain(
-      'scheduler.amazonaws.com',
-    );
+    const trust = JSON.stringify(role.Properties.AssumeRolePolicyDocument);
+    expect(trust).toContain('scheduler.amazonaws.com');
+    expect(trust).toContain('"aws:SourceAccount"');
+    expect(trust).toContain(`:schedule/spur-${env}-polls/*`);
     const ingestId = queueId(t, `spur-${env}-ingest`);
     const statements = roleStatements(t, roleId);
     const sqs = statements.filter((s) => asArray(s.Action).some((a) => a.startsWith('sqs:')));
@@ -313,6 +324,114 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
       synthEnvironment(env).templates.search.findResources('AWS::OpenSearchService::Domain'),
     )[0] as Resource;
     expect(JSON.stringify(domain.Properties.AccessPolicies)).toContain(`:role/spur-${env}-indexer`);
+  });
+
+  /** The queues a role may send to, by queue name, from its `sqs:SendMessage` statements. */
+  const sendTargets = (roleId: string): string[] => {
+    const t = template();
+    const names = Object.fromEntries(
+      resources(t, 'AWS::SQS::Queue').map(([id, q]) => [id, String(q.Properties.QueueName)]),
+    );
+    return roleStatements(t, roleId)
+      .filter((s) => asArray(s.Action).includes('sqs:SendMessage'))
+      .flatMap((s) => asArray(s.Resource))
+      .map((r) => names[(r as { 'Fn::GetAtt': [string, string] })['Fn::GetAtt'][0]] ?? '?')
+      .map((name) => name.replace(`spur-${env}-`, ''))
+      .sort();
+  };
+  const roleIdByName = (roleName: string): string => {
+    const found = resources(template(), 'AWS::IAM::Role').find(
+      ([, r]) => r.Properties.RoleName === `spur-${env}-${roleName}`,
+    );
+    if (found === undefined) throw new Error(`no role ${roleName}`);
+    return found[0];
+  };
+
+  it('REQ-SEC-011 each role may send only to its own queues', () => {
+    const expected: Record<string, string[]> = {
+      'poll-channel': ['ingest', 'process'],
+      'job-process': ['deliver', 'flush', 'process'],
+      'job-flush': ['deliver', 'flush'],
+      'job-deliver': ['deliver', 'process'],
+      housekeeping: ['deliver', 'flush', 'ingest', 'process'],
+      indexer: ['indexer-dlq'],
+      'channel-test': [],
+      'poll-scheduler': ['ingest'],
+      'housekeeping-scheduler': [],
+    };
+    for (const [role, queues] of Object.entries(expected)) {
+      expect({ role, queues: sendTargets(roleIdByName(role)) }).toEqual({ role, queues });
+    }
+  });
+
+  it('REQ-SEC-011 Q-715 channel secrets are read only under spur/<env>/channels/ and only by the functions that use them', () => {
+    const readers = ['poll-channel', 'job-process', 'job-flush', 'job-deliver', 'channel-test'];
+    for (const role of [...readers, 'housekeeping', 'indexer', 'poll-scheduler']) {
+      const resources = roleStatements(template(), roleIdByName(role))
+        .filter((s) => asArray(s.Action).some((a) => a.startsWith('secretsmanager:')))
+        .flatMap((s) => {
+          expect(s.Action).toBe('secretsmanager:GetSecretValue');
+          return asArray(s.Resource);
+        })
+        .map((r) => JSON.stringify(r));
+      if (!readers.includes(role)) {
+        expect({ role, resources }).toEqual({ role, resources: [] });
+        continue;
+      }
+      expect(resources).toHaveLength(1);
+      const resource = resources[0] as string;
+      expect(resource).toContain(
+        `:secretsmanager:${config.region}:${DUMMY_ACCOUNTS[env]}:secret:spur/${env}/channels/*"`,
+      );
+      // Exactly one wildcard, at the end of the channel prefix.
+      expect(resource.split('*')).toHaveLength(2);
+    }
+  });
+
+  it('REQ-SEC-011 KMS: only Decrypt and GenerateDataKey, on the environment key, through the services each role uses', () => {
+    const engine = {
+      decrypt: ['dynamodb', 's3', 'secretsmanager', 'sqs'],
+      generate: ['s3', 'sqs'],
+    };
+    const expected: Record<string, { decrypt: string[]; generate: string[] }> = {
+      'poll-channel': engine,
+      'job-process': engine,
+      'job-flush': engine,
+      'job-deliver': engine,
+      housekeeping: { decrypt: ['dynamodb', 'sqs'], generate: ['sqs'] },
+      indexer: { decrypt: ['dynamodb', 'sqs'], generate: ['sqs'] },
+      'channel-test': { decrypt: ['secretsmanager'], generate: [] },
+      'poll-scheduler': { decrypt: ['sqs'], generate: ['sqs'] },
+      'housekeeping-scheduler': { decrypt: [], generate: [] },
+    };
+    const keyImport = {
+      'Fn::ImportValue': expect.stringMatching(new RegExp(`^spur-${env}-keys:`)),
+    };
+    for (const [role, use] of Object.entries(expected)) {
+      const kms = roleStatements(template(), roleIdByName(role)).filter((s) =>
+        asArray(s.Action).some((a) => a.startsWith('kms:')),
+      );
+      const services = (action: string) =>
+        kms
+          .filter((s) => asArray(s.Action).includes(action))
+          .flatMap((s) => {
+            expect(s.Resource).toEqual(keyImport);
+            const via = (s.Condition as { StringEquals: { 'kms:ViaService': string[] } })
+              .StringEquals['kms:ViaService'];
+            return asArray(via).map((v) => v.replace(`.${config.region}.amazonaws.com`, ''));
+          })
+          .sort();
+      for (const s of kms) {
+        for (const action of asArray(s.Action)) {
+          expect(['kms:Decrypt', 'kms:GenerateDataKey']).toContain(action);
+        }
+      }
+      expect({
+        role,
+        decrypt: services('kms:Decrypt'),
+        generate: services('kms:GenerateDataKey'),
+      }).toEqual({ role, ...use });
+    }
   });
 
   it('REQ-ARC-002 REQ-SEC-003 AC10 every environment satisfies awsAdapterEnvSchema with SPUR_RUNTIME=aws and holds no secret', () => {
@@ -416,6 +535,52 @@ describe('P6 note 3 FunctionEnvironmentGuard', () => {
     });
     Aspects.of(stack).add(new FunctionEnvironmentGuard());
     expect(() => app.synth()).toThrow(/NODE_TLS_REJECT_UNAUTHORIZED/);
+  });
+
+  /** The real app, with a hook to change it before synth. */
+  const realApp = () => {
+    const app = new App({ context: { ...SPUR_APP_CONTEXT } });
+    const config = loadEnvironmentConfig('test', { account: DUMMY_ACCOUNTS.test });
+    const stacks = buildSpurApp(app, config, { functionCode: stubFunctionCode });
+    const cfn = stacks.workers.functions.process.function.node.defaultChild as CfnResource;
+    return { app, stacks, cfn };
+  };
+
+  it('P6 note 3 buildSpurApp applies the guard: a forbidden variable in the real app fails synth', () => {
+    const { app, stacks } = realApp();
+    stacks.workers.functions.process.function.addEnvironment('NODE_TLS_REJECT_UNAUTHORIZED', '0');
+    expect(() => app.synth()).toThrow(/NODE_TLS_REJECT_UNAUTHORIZED/);
+  });
+
+  it('P6 note 3 an escape-hatch property override is caught', () => {
+    const { app, cfn } = realApp();
+    cfn.addPropertyOverride('Environment.Variables.NODE_TLS_REJECT_UNAUTHORIZED', '0');
+    expect(() => app.synth()).toThrow(/NODE_TLS_REJECT_UNAUTHORIZED/);
+  });
+
+  it('P6 note 3 an override added by a later aspect is caught', () => {
+    const { app, stacks } = realApp();
+    Aspects.of(stacks.workers).add({
+      visit(node) {
+        if (node === stacks.workers.functions.flush.function.node.defaultChild) {
+          (node as CfnResource).addPropertyOverride(
+            'Environment.Variables.NODE_TLS_REJECT_UNAUTHORIZED',
+            '0',
+          );
+        }
+      },
+    });
+    expect(() => app.synth()).toThrow(/NODE_TLS_REJECT_UNAUTHORIZED/);
+  });
+
+  it('P6 note 3 a raw CfnResource of type AWS::Lambda::Function in a new stack is caught', () => {
+    const { app } = realApp();
+    const later = new Stack(app, 'spur-test-later');
+    new CfnResource(later, 'Raw', {
+      type: 'AWS::Lambda::Function',
+      properties: { Environment: { Variables: { SPUR_DATABASE_URL: 'postgres://x' } } },
+    });
+    expect(() => app.synth()).toThrow(/SPUR_DATABASE_URL/);
   });
 
   it('P6 note 3 REQ-SEC-003 refuses database URLs, passwords, access keys and endpoint overrides', () => {

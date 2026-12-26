@@ -1,4 +1,12 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, parse } from 'node:path';
@@ -115,9 +123,14 @@ export function bundleEntry(entry: FunctionEntry, outRoot?: string): string {
   for (const [name, source] of sandbox?.packages ?? []) {
     const target = join(assetDir, 'node_modules', name);
     mkdirSync(dirname(target), { recursive: true });
-    cpSync(source, target, { recursive: true, dereference: true });
+    cpSync(source, target, { recursive: true, dereference: true, filter: isRuntimeFile });
   }
   return assetDir;
+}
+
+/** Type declarations, source maps and READMEs are not needed at run time; licences stay. */
+export function isRuntimeFile(path: string): boolean {
+  return !/(\.d\.[cm]?ts|\.map)$|(^|[/\\])README[^/\\]*$/i.test(path);
 }
 
 /** One bundle per entry and process: every environment of one synth shares it. */
@@ -132,3 +145,12 @@ export const bundledFunctionCode: FunctionCodeFactory = (entry) => {
   }
   return Code.fromAsset(dir);
 };
+
+/**
+ * Deletes the bundle directories made in this process. Synth copies each asset into the cloud
+ * assembly, so `bin/spur.ts` calls this after `app.synth()` to leave nothing in the temp dir.
+ */
+export function removeBundles(): void {
+  for (const dir of bundles.values()) rmSync(dir, { recursive: true, force: true });
+  bundles.clear();
+}

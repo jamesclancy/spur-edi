@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CfnResource, type Stack, TagManager } from 'aws-cdk-lib';
 import type { IConstruct } from 'constructs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { ENVIRONMENT_NAMES, synthEnvironment } from './synth.ts';
 
 const packageDir = fileURLToPath(new URL('..', import.meta.url));
@@ -112,6 +112,8 @@ describe('ADR-008 Q-690 AC1 the app entry point', () => {
     'ADR-008 Q-690 AC1 bin/spur.ts synthesizes %s without credentials',
     (name) => {
       const outdir = mkdtempSync(join(tmpdir(), `b601-bin-${name}-`));
+      // The assembly holds every function bundle; remove it so test runs fill no temp space.
+      onTestFinished(() => rmSync(outdir, { recursive: true, force: true }));
       execFileSync(process.execPath, ['bin/spur.ts'], {
         cwd: packageDir,
         env: {

@@ -41,7 +41,7 @@ export const prod: EnvironmentConfigInput = {
   },
   logRetentionDays: 365,
   indexerStream: { batchSize: 100, maxBatchingWindowSeconds: 1, retryAttempts: 10 },
-  // Placeholders until WP-603 and WP-603b set the domain and Cognito (SPEC-Q-730).
+  // Placeholders until WP-603 and WP-603b set the domain and Cognito (Q-730).
   mailSender: 'noreply@spur.invalid',
   oidc: { issuer: 'https://auth.spur.invalid', audience: 'spur-prod' },
   deletionProtection: true,

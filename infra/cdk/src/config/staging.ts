@@ -38,7 +38,7 @@ export const staging: EnvironmentConfigInput = {
   },
   logRetentionDays: 90,
   indexerStream: { batchSize: 100, maxBatchingWindowSeconds: 1, retryAttempts: 10 },
-  // Placeholders until WP-603 and WP-603b set the domain and Cognito (SPEC-Q-730).
+  // Placeholders until WP-603 and WP-603b set the domain and Cognito (Q-730).
   mailSender: 'noreply@staging.spur.invalid',
   oidc: { issuer: 'https://auth.staging.spur.invalid', audience: 'spur-staging' },
   deletionProtection: true,

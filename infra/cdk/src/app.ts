@@ -1,4 +1,4 @@
-import { type App, Aspects, Tags } from 'aws-cdk-lib';
+import { type App, AspectPriority, Aspects, Tags } from 'aws-cdk-lib';
 import type { EnvironmentConfig } from './config/index.ts';
 import { FunctionEnvironmentGuard } from './constructs/spur-function.ts';
 import type { FunctionCodeFactory } from './functions/bundle.ts';
@@ -96,10 +96,11 @@ export function buildSpurApp(
 
   const stacks: SpurStacks = { keys, network, storage, data, tracking, search, workers };
   for (const [component, stack] of Object.entries(stacks)) {
-    // P6 note 3: no function may turn off TLS checks or carry credentials.
-    Aspects.of(stack).add(new FunctionEnvironmentGuard());
     Tags.of(stack).add('spur:env', config.envName);
     Tags.of(stack).add('spur:component', component);
   }
+  // P6 note 3: no function in any stack of the app, present or added later, may turn off TLS
+  // checks or carry credentials. Read-only priority: it runs after every mutating aspect.
+  Aspects.of(app).add(new FunctionEnvironmentGuard(), { priority: AspectPriority.READONLY });
   return stacks;
 }

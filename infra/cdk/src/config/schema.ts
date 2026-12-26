@@ -96,7 +96,8 @@ const functionSize = z.strictObject({
 
 /** A function in the channel subnets, with reserved concurrency (section 4). */
 const channelFunctionSize = functionSize.extend({
-  reservedConcurrency: z.number().int().min(1),
+  /** At least 2: the SQS event source's maximum concurrency matches it, and Lambda's minimum is 2. */
+  reservedConcurrency: z.number().int().min(2),
 });
 
 const functions = z.strictObject({
@@ -162,7 +163,7 @@ export const environmentConfigSchema = z
     mailSender: z.email(),
     /**
      * `SPUR_OIDC_ISSUER` and `SPUR_OIDC_AUDIENCE`, which `awsAdapterEnvSchema` requires on every
-     * function. Placeholders until WP-603b sets them from Cognito (SPEC-Q-730).
+     * function. Placeholders until WP-603b sets them from Cognito (Q-730).
      */
     oidc: z.strictObject({
       issuer: z.url({ protocol: /^https$/ }),
