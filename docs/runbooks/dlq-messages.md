@@ -1,16 +1,16 @@
 # A message is in a dead-letter queue
 
 `spur:alarm-id` = `dlq-messages`. One alarm per DLQ: `spur-<env>-dlq-messages-<queue>-dlq` for the
-`ingest`, `process`, `flush` and `deliver` job queues, `indexer` (stream batches), `job-ingest`
-(failed asynchronous invocations) and `inbound-events` (events EventBridge could not deliver to
+`ingest`, `process`, `flush` and `deliver` job queues, `indexer` and `analytics` (stream batches),
+`job-ingest` (failed asynchronous invocations) and `inbound-events` (events EventBridge could not deliver to
 `job-ingest`). Fires on any visible message (`ApproximateNumberOfMessagesVisible` > 0). A missing metric is
 treated as missing: SQS stops reporting a queue after six idle hours, so an empty DLQ shows
 INSUFFICIENT_DATA, and the first message makes it report and fire.
 
 ## What it means
 
-Work was given up on after its retries: a job received five times, an indexer batch past its retry
-limit, a pushed file whose receive failed three times, or an inbox or AS2 event EventBridge could not
+Work was given up on after its retries: a job received five times, an indexer or analytics batch
+past its retry limit, a pushed file whose receive failed three times, or an inbox or AS2 event EventBridge could not
 deliver for 24 hours. Nothing is lost while the message sits in the DLQ (14 days), but it is not
 being processed.
 
@@ -30,6 +30,8 @@ being processed.
 - A deploy broke a handler (all messages, every tenant, from one time on).
 - A dependency was unavailable for longer than the retries: Aurora, OpenSearch, a partner server.
 - One poison message (one tenant, one artifact, the same `code` each time).
+- `analytics`: Firehose throttled or unavailable, the stream or its key policy changed, or the
+  function's role lost `firehose:PutRecordBatch`. Its log lines carry `errorCodes` and counts.
 - `job-ingest`: an inbox key that does not decode (Q-769), or a tracking or S3 permission error.
 - `inbound-events`: `job-ingest` throttled or deleted, or its resource policy changed.
 
@@ -40,6 +42,10 @@ being processed.
   for job queues. Jobs are idempotent (NFR-09), so a redrive does not duplicate artifacts.
 - `indexer-dlq`: the messages describe stream shard ranges, not records, and cannot be redriven to
   a stream. Rebuild the affected tenants' index entries from the tracking table instead.
+- `analytics-dlq`: also shard ranges, which cannot be redriven. The analytics tables miss those
+  changes, and no replay tool exists yet: once the cause is fixed, record the gap (the time range
+  in the message) for report readers. Records Firehose itself could not write to Iceberg are under `errors/` in
+  `spur-<env>-analytics` (see `docs/analytics/README.md`).
 - `job-ingest-dlq` and `inbound-events-dlq`: the messages are the original events. Invoke
   `spur-<env>-job-ingest` with each event's payload (`aws lambda invoke`), then delete it; a
   repeated receive is a duplicate and is skipped (REQ-CH-003).

@@ -7,6 +7,8 @@ packages:
 # Shared versions for workspace packages; Dependabot updates them in one place.
 catalog:
   "@aws-sdk/client-dynamodb": 3.1194.0
+  # WP-609: the Firehose writer of the analytics forwarder; adapters-aws only.
+  "@aws-sdk/client-firehose": 3.1194.0
   # Q-726: the API invokes the channel-test function (Q-725); adapters-aws only.
   "@aws-sdk/client-lambda": 3.1194.0
   "@aws-sdk/client-s3": 3.1194.0

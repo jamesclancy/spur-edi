@@ -3,6 +3,7 @@ import type { EnvironmentConfig } from './config/index.ts';
 import type { NextSiteCode } from './constructs/next-site.ts';
 import { FunctionEnvironmentGuard, SpurFunction } from './constructs/spur-function.ts';
 import type { FunctionCodeFactory } from './functions/bundle.ts';
+import { AnalyticsStack } from './stacks/analytics-stack.ts';
 import { ApiStack } from './stacks/api-stack.ts';
 import { AuthStack } from './stacks/auth-stack.ts';
 import { DataStack } from './stacks/data-stack.ts';
@@ -34,6 +35,7 @@ export interface SpurStacks {
   readonly data: DataStack;
   readonly tracking: TrackingStack;
   readonly search: SearchStack;
+  readonly analytics: AnalyticsStack;
   readonly migrate: MigrateStack;
   readonly workers: WorkersStack;
   readonly inbound: InboundStack;
@@ -102,6 +104,15 @@ export function buildSpurApp(
     ...common,
     key: keys.key,
     description: `spur ${config.envName}: OpenSearch domain`,
+  });
+
+  // WP-609: the table stream to Firehose, Iceberg tables and the Athena workgroup.
+  const analytics = new AnalyticsStack(app, name('analytics'), {
+    ...common,
+    key: keys.key,
+    trackingTable: tracking.table,
+    functionCode: options.functionCode,
+    description: `spur ${config.envName}: analytics (Firehose to Iceberg, Athena workgroup)`,
   });
 
   // Section 16: deployed and run before the code stacks, which depend on it (REQ-DB-005).
@@ -195,6 +206,7 @@ export function buildSpurApp(
     data,
     tracking,
     search,
+    analytics,
     migrate,
     workers,
     api,

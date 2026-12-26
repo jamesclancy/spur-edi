@@ -109,7 +109,7 @@ describe.each(ENVIRONMENT_NAMES)('observability stack (%s)', (env) => {
     expect(found.sort()).toEqual(JOB_QUEUES.map((q) => `spur-${env}-${q}`).sort());
   });
 
-  it('section 4 section 16 AC2 every DLQ in the app, the indexer and job-ingest on-failure queues included, alarms on any visible message', () => {
+  it('section 4 section 16 AC2 every DLQ in the app, the indexer, analytics and job-ingest on-failure queues included, alarms on any visible message', () => {
     const dlqs = Object.values(result().templates)
       .flatMap((t) => Object.values(t.findResources('AWS::SQS::Queue') as Record<string, Resource>))
       .map((q) => q.Properties.QueueName)
@@ -118,11 +118,12 @@ describe.each(ENVIRONMENT_NAMES)('observability stack (%s)', (env) => {
     expect(dlqs).toEqual(
       expect.arrayContaining([
         `spur-${env}-indexer-dlq`,
+        `spur-${env}-analytics-dlq`,
         `spur-${env}-job-ingest-dlq`,
         `spur-${env}-inbound-events-dlq`,
       ]),
     );
-    expect(dlqs).toHaveLength(JOB_QUEUES.length + 3);
+    expect(dlqs).toHaveLength(JOB_QUEUES.length + 4);
     const alarmed = byId('dlq-messages').map(({ props }) => {
       expect(props).toMatchObject({
         Namespace: 'AWS/SQS',

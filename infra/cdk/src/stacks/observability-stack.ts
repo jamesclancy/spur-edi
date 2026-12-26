@@ -213,11 +213,15 @@ export class ObservabilityStack extends SpurStack {
     return new MathExpression({ expression, usingMetrics: metrics, period: this.period, label });
   }
 
-  /** The queues with a DLQ alarm: the job queues', the indexer's and the edge's (section 4). */
+  /**
+   * The queues with a DLQ alarm: the job queues', the indexer's, the analytics forwarder's
+   * (WP-609) and the edge's (section 4).
+   */
   private deadLetterQueues(): string[] {
     return [
       ...JOB_QUEUES.map((q) => this.name(`${q}-dlq`)),
       this.name('indexer-dlq'),
+      this.name('analytics-dlq'),
       this.name('job-ingest-dlq'),
       inboundEventsDlqName(this.envName),
     ];

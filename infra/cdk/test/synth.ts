@@ -113,6 +113,7 @@ export interface SynthResult {
     readonly data: Template;
     readonly tracking: Template;
     readonly search: Template;
+    readonly analytics: Template;
     readonly migrate: Template;
     readonly workers: Template;
     readonly api: Template;
@@ -154,6 +155,7 @@ export function synthEnvironment(name: EnvironmentName): SynthResult {
       data: Template.fromStack(stacks.data),
       tracking: Template.fromStack(stacks.tracking),
       search: Template.fromStack(stacks.search),
+      analytics: Template.fromStack(stacks.analytics),
       migrate: Template.fromStack(stacks.migrate),
       workers: Template.fromStack(stacks.workers),
       api: Template.fromStack(stacks.api),
