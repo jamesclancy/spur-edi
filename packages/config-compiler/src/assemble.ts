@@ -615,10 +615,12 @@ export function assembleConfig(
     partnerGroups,
     channels,
   };
+  // CR-042: the rules as the tenant set them, in order.
+  const checksummed = { ...content, alertRules: tenantSettings.alertRules ?? [] };
   return parseCompiledConfig({
-    ...content,
+    ...checksummed,
     version: 0,
-    checksum: configChecksum(content),
+    checksum: configChecksum(checksummed),
     builtAt: clock.now().toISOString(),
   });
 }

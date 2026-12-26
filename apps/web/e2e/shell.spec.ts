@@ -149,6 +149,8 @@ const PAGES = [
   '/t/acme/config/partners',
   '/t/globex/config/partners',
   '/t/acme/admin/audit',
+  // CR-042: the alert rules screen under Admin.
+  '/t/acme/admin/alert-rules',
   '/',
   '/t/initech/',
 ];
@@ -174,7 +176,8 @@ test('REQ-WEB-007 every navigation entry and the tenant switcher work by keyboar
   await signIn(page);
   const nav = page.getByRole('navigation', { name: 'Main' });
   const titles = await nav.getByRole('link').allTextContents();
-  expect(titles).toHaveLength(19);
+  // Section 14 screens, two entries for Users and keys, and Alert rules (CR-042).
+  expect(titles).toHaveLength(20);
   const reached = new Set<string>();
   let switcher = false;
   for (let i = 0; i < 40 && reached.size < titles.length; i++) {

@@ -132,6 +132,19 @@ const MUTATION_ARGS: Record<string, Record<string, unknown>> = {
   setRole: { userId: I.user[1], role: 'DEVELOPER' },
   createApiKey: { name: 'CLI', scopes: ['viewer'] },
   revokeApiKey: { id: I.apiKey[0] },
+  // CR-042: the fixture tenant's webhook rule is kept, so the webhook mutation finds it.
+  setAlertRules: {
+    rules: [
+      {
+        name: 'Channel auth',
+        errorCodes: ['CHANNEL_AUTH'],
+        notifyKind: 'EMAIL',
+        emailTo: ['ops@acme.example'],
+      },
+      { name: 'Overdue acks', ackOverdue: true, notifyKind: 'WEBHOOK' },
+    ],
+  },
+  setAlertRuleWebhook: { name: 'Overdue acks', url: 'https://hooks.example.com/mock' },
 };
 
 const MAX_DEPTH = 2;

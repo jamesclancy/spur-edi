@@ -193,3 +193,9 @@ input ConfigScopeInput { all: Boolean, partnerIds: [ID!], channelIds: [ID!], rou
 type ConfigBundlePayload { bundle: ConfigBundle, errors: [UserError!]! }
 type ConfigDiff { diffHash: String!, changes: [ConfigChange!]! }
 type ConfigChange { entityType: String!, code: String!, action: ConfigChangeAction!, before: JSON, after: JSON }
+
+# ---- alert rules (CR-042) ----
+enum AlertNotifyKind { EMAIL WEBHOOK }
+type AlertRule { name: String!, errorCodes: [String!], partnerIds: [ID!], ackOverdue: Boolean!, notifyKind: AlertNotifyKind!, emailTo: [String!]!, webhookSet: Boolean! }
+input AlertRuleInput { name: String!, errorCodes: [String!], partnerIds: [ID!], ackOverdue: Boolean, notifyKind: AlertNotifyKind!, emailTo: [String!] }
+type AlertRulesPayload { rules: [AlertRule!], errors: [UserError!]! }

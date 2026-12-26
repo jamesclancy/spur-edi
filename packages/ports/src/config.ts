@@ -1,4 +1,5 @@
 import type {
+  AlertRule,
   ChannelSettings,
   CodeListEntryValues,
   Direction,
@@ -158,7 +159,11 @@ export interface CompiledConfig {
   partners: CompiledPartner[];
   partnerGroups: CompiledPartnerGroup[];
   channels: CompiledChannel[];
+  /** Tenant alert rules (section 16); webhook rules carry `urlSecretRef`, never a URL. */
+  alertRules: CompiledAlertRule[];
 }
+
+export type CompiledAlertRule = AlertRule; // from @spur/domain
 
 export interface ConfigSnapshots {
   /** Missing snapshot: SpurError NOT_FOUND. */

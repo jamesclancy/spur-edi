@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
+  ALERT_RULE_LIMITS,
+  alertRulesSchema,
   auditEventImageSchema,
   auditImage,
   channelSettingsBaseSchema,
@@ -166,6 +168,36 @@ describe('tenant.settings', () => {
       },
     ];
     for (const value of bad) expect(tenantSettingsSchema.safeParse(value).success).toBe(false);
+  });
+});
+
+describe('WP-712 alert rule limits (CR-042 open point 5)', () => {
+  const email = (name: string, to = ['ops@example.com']) => ({
+    name,
+    on: { ackOverdue: true },
+    notify: { kind: 'email', to },
+  });
+
+  it('REQ-CON-003 allows 50 rules of 20 recipients and refuses one more of each', () => {
+    const recipients = Array.from({ length: 20 }, (_, i) => `ops${i}@example.com`);
+    const rules = Array.from({ length: 50 }, (_, i) => email(`r${i}`, recipients));
+    expect(ALERT_RULE_LIMITS).toEqual({ rules: 50, recipients: 20 });
+    expect(alertRulesSchema.safeParse(rules).success).toBe(true);
+    expect(alertRulesSchema.safeParse([...rules, email('r50')]).success).toBe(false);
+    const tooMany = [email('r', [...recipients, 'one@example.com'])];
+    const issues = alertRulesSchema.safeParse(tooMany).error?.issues ?? [];
+    expect(issues.map((i) => i.path)).toEqual([[0, 'notify', 'to']]);
+  });
+
+  it('REQ-CON-003 refuses two rules with one name, on the second', () => {
+    const issues = alertRulesSchema.safeParse([email('A'), email('B'), email('A')]).error?.issues;
+    expect(issues?.map((i) => i.path)).toEqual([[2, 'name']]);
+  });
+
+  it('REQ-CH-004 a webhook rule may wait for its URL, and holds only a reference', () => {
+    const waiting = { name: 'w', on: { ackOverdue: true }, notify: { kind: 'webhook' } };
+    expect(alertRulesSchema.safeParse([waiting]).success).toBe(true);
+    expect(tenantSettingsSchema.safeParse({ alertRules: [waiting] }).success).toBe(true);
   });
 });
 
