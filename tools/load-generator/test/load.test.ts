@@ -151,7 +151,8 @@ describe('load generator (AC8, NFR-02 local)', () => {
     expect(f.name).toMatch(/^LOADP0002-0000012-\d{9}\.edi$/);
     const text = f.bytes.toString('latin1');
     expect(text).toMatch(/^UNA:\+\.\? 'UNB\+UNOC:3\+LOADP0002:ZZ\+SPUR:ZZ\+/);
-    expect(text).toContain("UNT+10+1'");
+    expect(text).toContain("UNT+11+1'");
+    expect(text).toContain("NAD+BY+LOADP0002::9'NAD+SU+SPUR::9'");
     expect(text.endsWith(`UNZ+1+${f.name.slice(18, 27)}'`)).toBe(true);
     expect(loadFile('x', 12, 5, 2)).toEqual(f);
     expect(partnerId(42)).toBe('LOADP0042');

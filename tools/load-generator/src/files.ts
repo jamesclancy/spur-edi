@@ -35,6 +35,9 @@ export function loadFile(seed: string, index: number, partners: number, lines: n
     `UNH+1+ORDERS:D:96A:UN'`,
     `BGM+220+PO${order}+9'`,
     `DTM+137:20261221:102'`,
+    // The parties group the ORDERS grammar requires (WP-608: files must parse to be sent).
+    `NAD+BY+${partnerId(partner)}::9'`,
+    `NAD+SU+SPUR::9'`,
   ];
   for (let line = 1; line <= lines; line += 1) {
     body.push(
@@ -42,7 +45,8 @@ export function loadFile(seed: string, index: number, partners: number, lines: n
       `QTY+21:${Number(digits(seed, `qty-${index}-${line}`, 3)) % 500 || 1}'`,
     );
   }
-  body.push(`UNS+S'`, `CNT+2:${lines}'`);
+  // No CNT: the sample ORDERS grammar has no such record, and unknown records are errors.
+  body.push(`UNS+S'`);
   body.push(`UNT+${body.length + 1}+1'`);
   const text = `UNA:+.? 'UNB+UNOC:3+${partnerId(partner)}:ZZ+SPUR:ZZ+261221:1200+${ref}'${body.join('')}UNZ+1+${ref}'`;
   const name = `${partnerId(partner)}-${String(index).padStart(7, '0')}-${ref}.edi`;
