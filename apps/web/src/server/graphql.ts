@@ -5,6 +5,7 @@ import { cache } from 'react';
 import { type Document, readResponse, requestBody, TENANT_SLUG } from '../lib/graphql';
 import { ShellMeQuery } from '../lib/me-query';
 import { webEnv } from './env';
+import { consoleMarkerHeaders } from './secrets';
 import { isSignedIn, type SessionData, sessionOptions } from './session';
 
 /** The session's access token; signs the user in again when there is none. */
@@ -26,6 +27,8 @@ export async function serverQuery<R, V>(
   const headers: Record<string, string> = {
     authorization: `Bearer ${await accessToken(options.tenant ? `/t/${options.tenant}` : '/')}`,
     'content-type': 'application/json',
+    // Kept off the API web ACL's per-IP budget, which the console's own web ACL replaces.
+    ...consoleMarkerHeaders(),
   };
   if (options.tenant && TENANT_SLUG.test(options.tenant)) headers['x-spur-tenant'] = options.tenant;
   const response = await fetch(webEnv().SPUR_API_URL, {

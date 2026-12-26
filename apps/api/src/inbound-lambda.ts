@@ -6,11 +6,15 @@ import { createAwsAdapters, deploymentBucketsOf, parseAwsAdapterEnv } from '@spu
 import type { Logger } from '@spur/adapters-local';
 import { destinationPolicyFor } from '@spur/channels';
 import type { AdapterSet } from '@spur/ports';
+import { z } from 'zod';
 import { apiChannelClients, apiChannelRegistry } from './channel-registry.ts';
 import {
+  clientIdentityOf,
   type HttpApiEventV2,
   type HttpApiResultV2,
-  lambdaHandler,
+  originSecretFromEnv,
+  requireOrigin,
+  toRequest,
   toResult,
 } from './lambda-adapter.ts';
 import { createInboundHandler, stdoutLogger } from './wiring.ts';
@@ -25,7 +29,12 @@ export interface InboundLambdaOptions {
   logger?: Logger;
   /** The adapter set; default `createAwsAdapters(source)`. Tests pass memory adapters. */
   adapters?: AdapterSet;
+  /** The CloudFront origin secret (Q-694); default read through the Lambda extension. */
+  originSecret?: () => Promise<string>;
 }
+
+/** The mutual TLS custom domain (REQ-CH-008), when the environment has one. */
+const mtlsEnvSchema = z.object({ SPUR_MTLS_DOMAIN: z.string().min(1).max(253).optional() });
 
 /** The http-in error answer, in the handler's own shape. */
 const tooLarge = (): Promise<HttpApiResultV2> =>
@@ -93,14 +102,30 @@ export function createInboundLambda(
       process.stdout.write(`${line}\n`);
     },
   });
-  const handle = lambdaHandler(inbound);
-  return async (event) => {
+  const { SPUR_MTLS_DOMAIN: mtlsDomain } = mtlsEnvSchema.parse(source);
+  /** A request API Gateway authenticated by mutual TLS on the mTLS domain (Q-694 point 2). */
+  const viaMtls = (event: HttpApiEventV2) =>
+    mtlsDomain !== undefined &&
+    event.requestContext.domainName === mtlsDomain &&
+    clientIdentityOf(event) !== undefined;
+  const handle = async (event: HttpApiEventV2): Promise<HttpApiResultV2> => {
     // Q-693: refused before the body is read.
     const declared = declaredLength(event);
     if (declared !== undefined && declared > AWS_INBOUND_BODY_CAP) return tooLarge();
     if (bodyBytes(event) > AWS_INBOUND_BODY_CAP) return tooLarge();
-    return handle(event);
+    // REQ-CH-008: the verified certificate subject is the http-in edge context; a request that
+    // came through CloudFront has none, so a channel that requires mTLS refuses it.
+    const clientIdentity = viaMtls(event) ? clientIdentityOf(event) : undefined;
+    return toResult(
+      await inbound(toRequest(event), clientIdentity === undefined ? {} : { clientIdentity }),
+    );
   };
+  // WP-603 AC6, Q-694: through CloudFront (origin secret) or the mTLS domain only.
+  return requireOrigin(handle, {
+    secret: options.originSecret ?? originSecretFromEnv(source),
+    exempt: viaMtls,
+    onUnavailable: (code) => logger.warn('origin.secret_unavailable', { code }),
+  });
 }
 
 let entry: ((event: HttpApiEventV2) => Promise<HttpApiResultV2>) | undefined;

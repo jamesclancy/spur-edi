@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { TENANT_SLUG } from '../../../lib/graphql';
 import { webEnv } from '../../../server/env';
 import { checkGraphQLRequest } from '../../../server/graphql-request-check';
+import { consoleMarkerHeaders } from '../../../server/secrets';
 import { isSignedIn, type SessionData, sessionOptions } from '../../../server/session';
 
 const bodySchema = z.strictObject({
@@ -38,6 +39,8 @@ export async function POST(request: Request): Promise<Response> {
   const headers: Record<string, string> = {
     authorization: `Bearer ${session.accessToken}`,
     'content-type': 'application/json',
+    // Kept off the API web ACL's per-IP budget, which the console's own web ACL replaces.
+    ...consoleMarkerHeaders(),
   };
   const tenant = request.headers.get('x-spur-tenant');
   if (tenant !== null) {
