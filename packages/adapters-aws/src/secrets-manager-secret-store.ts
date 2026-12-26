@@ -1,0 +1,150 @@
+import {
+  CreateSecretCommand,
+  GetSecretValueCommand,
+  PutSecretValueCommand,
+  type SecretsManagerClient,
+} from '@aws-sdk/client-secrets-manager';
+import { errorSummary, type Logger, silentLogger } from '@spur/adapters-local';
+import { SpurError } from '@spur/domain';
+import type { SecretStore } from '@spur/ports';
+import { z } from 'zod';
+import { awsErrorInfo, classifyAwsError } from './aws-errors.ts';
+
+/** The ref namespace this store serves; the API names channel secrets `channel/<tenant>/<id>`. */
+const CHANNEL_REF_PREFIX = 'channel/';
+
+/** Lower-case words joined by single `-` or `/`, as the local secret stores accept. */
+const refSchema = z
+  .string()
+  .max(200)
+  .regex(/^[a-z0-9]+(?:[-/][a-z0-9]+)*$/);
+const valueSchema = z.record(z.string(), z.string());
+
+const optionsSchema = z.object({
+  /** Secret name prefix for channel secrets, for example `spur/test/channels/` (WP-601b). */
+  prefix: z
+    .string()
+    .regex(/^[A-Za-z0-9/_+=.@-]+\/$/, 'Ends with / and uses secret name characters'),
+  /** KMS key id, ARN or alias the store encrypts new secrets with. */
+  kmsKeyId: z.string().min(1),
+});
+
+export interface SecretsManagerSecretStoreOptions extends z.infer<typeof optionsSchema> {
+  client: SecretsManagerClient;
+  logger?: Logger;
+}
+
+/**
+ * SecretStore on AWS Secrets Manager (REQ-SEC-003, REQ-DB-006). A ref `channel/<rest>` is the
+ * secret `<prefix><rest>`; a value is one JSON object of strings. Errors and logs name the ref,
+ * never a value.
+ */
+export class SecretsManagerSecretStore implements SecretStore {
+  readonly #client: SecretsManagerClient;
+  readonly #prefix: string;
+  readonly #kmsKeyId: string;
+  readonly #logger: Logger;
+
+  constructor(options: SecretsManagerSecretStoreOptions) {
+    const parsed = optionsSchema.safeParse(options);
+    if (!parsed.success) {
+      throw new SpurError('CONFIG_INVALID', 'Invalid Secrets Manager store options', {
+        details: { paths: parsed.error.issues.map((i) => i.path.join('.')) },
+      });
+    }
+    this.#client = options.client;
+    this.#prefix = parsed.data.prefix;
+    this.#kmsKeyId = parsed.data.kmsKeyId;
+    this.#logger = options.logger ?? silentLogger;
+  }
+
+  /** The secret name of a ref; CONFIG_INVALID for a malformed ref or one outside the prefix. */
+  // SPEC-Q-715: only `channel/` refs map into the channel prefix; any other ref is outside it.
+  secretName(ref: string): string {
+    const parsed = refSchema.safeParse(ref);
+    if (!parsed.success) throw new SpurError('CONFIG_INVALID', 'Invalid secret ref');
+    if (!ref.startsWith(CHANNEL_REF_PREFIX)) {
+      throw new SpurError('CONFIG_INVALID', 'Secret ref is outside the configured prefix', {
+        details: { ref },
+      });
+    }
+    return `${this.#prefix}${ref.slice(CHANNEL_REF_PREFIX.length)}`;
+  }
+
+  async get(ref: string): Promise<Record<string, string>> {
+    const SecretId = this.secretName(ref);
+    let text: string | undefined;
+    try {
+      text = (await this.#client.send(new GetSecretValueCommand({ SecretId }))).SecretString;
+    } catch (error) {
+      if (awsErrorInfo(error).name === 'ResourceNotFoundException') {
+        this.#logger.warn('secret.unknown_ref', { ref });
+        throw new SpurError('NOT_FOUND', 'Unknown secret ref', { details: { ref } });
+      }
+      throw this.#failure('get', ref, error);
+    }
+    const value = parseStored(text);
+    if (value === undefined) {
+      this.#logger.error('secret.malformed', { ref });
+      throw new SpurError('CONFIG_INVALID', 'Stored secret is not a JSON object of strings', {
+        details: { ref },
+      });
+    }
+    this.#logger.info('secret.read', { ref });
+    return value;
+  }
+
+  async put(ref: string, value: Record<string, string>): Promise<string> {
+    const SecretId = this.secretName(ref);
+    const parsed = valueSchema.safeParse(value);
+    if (!parsed.success) {
+      this.#logger.warn('secret.invalid_value', { ref });
+      throw new SpurError('CONFIG_INVALID', 'Secret value must be a record of strings', {
+        details: { ref, paths: parsed.error.issues.map((i) => i.path.join('.')) },
+      });
+    }
+    const SecretString = JSON.stringify(parsed.data);
+    try {
+      await this.#putValue(SecretId, SecretString);
+    } catch (error) {
+      throw this.#failure('put', ref, error);
+    }
+    this.#logger.info('secret.written', { ref });
+    return ref;
+  }
+
+  /** Writes a new version; creates the secret, encrypted with the configured key, if absent. */
+  async #putValue(SecretId: string, SecretString: string): Promise<void> {
+    try {
+      await this.#client.send(new PutSecretValueCommand({ SecretId, SecretString }));
+      return;
+    } catch (error) {
+      if (awsErrorInfo(error).name !== 'ResourceNotFoundException') throw error;
+    }
+    try {
+      await this.#client.send(
+        new CreateSecretCommand({ Name: SecretId, SecretString, KmsKeyId: this.#kmsKeyId }),
+      );
+    } catch (error) {
+      // Another writer created it in between: write the value as a new version.
+      if (awsErrorInfo(error).name !== 'ResourceExistsException') throw error;
+      await this.#client.send(new PutSecretValueCommand({ SecretId, SecretString }));
+    }
+  }
+
+  #failure(operation: string, ref: string, error: unknown): SpurError {
+    const mapped = classifyAwsError('Secrets Manager', operation, error, { ref });
+    this.#logger.error('secret.failed', { ref, operation, error: errorSummary(mapped) });
+    return mapped;
+  }
+}
+
+function parseStored(text: string | undefined): Record<string, string> | undefined {
+  if (text === undefined) return undefined;
+  try {
+    const parsed = valueSchema.safeParse(JSON.parse(text));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}

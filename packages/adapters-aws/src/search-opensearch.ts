@@ -1,5 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fromNodeProviderChain } from '@aws-sdk/credential-providers';
 import { Client } from '@opensearch-project/opensearch';
+import { AwsSigv4Signer } from '@opensearch-project/opensearch/aws-v3';
 import { SpurError } from '@spur/domain';
 import type {
   ArtifactFilter,
@@ -56,9 +58,45 @@ const optionsSchema = z.object({
   refresh: z.union([z.boolean(), z.literal('wait_for')]).optional(),
 });
 
-/** Builds the client transport for an endpoint. SigV4 signing for the managed domain is WP-601. */
-export function openSearchTransport(node: string): OpenSearchTransport {
-  return new Client({ node }).transport as unknown as OpenSearchTransport;
+/** AWS credentials as the SigV4 signer reads them. */
+export interface SigV4Credentials {
+  accessKeyId: string;
+  secretAccessKey: string;
+  sessionToken?: string;
+  expiration?: Date;
+}
+
+export interface OpenSearchTransportOptions {
+  /**
+   * Signs every request with SigV4 for the managed domain (ADR-005). Credentials come from the
+   * default provider chain unless `getCredentials` is given (tests). Unsigned when absent, as the
+   * local container expects.
+   */
+  sigv4?: {
+    region: string;
+    service?: 'es';
+    getCredentials?: () => Promise<SigV4Credentials>;
+  };
+}
+
+/** Builds the client transport for an endpoint, signed when `options.sigv4` is set. */
+export function openSearchTransport(
+  node: string,
+  options: OpenSearchTransportOptions = {},
+): OpenSearchTransport {
+  const { sigv4 } = options;
+  if (sigv4 === undefined) return new Client({ node }).transport as unknown as OpenSearchTransport;
+  if (!/^[a-z]{2}(-[a-z]+)+-\d+$/.test(sigv4.region)) {
+    throw new SpurError('CONFIG_INVALID', 'OpenSearch SigV4 needs an AWS region', {
+      details: { region: sigv4.region },
+    });
+  }
+  const signer = AwsSigv4Signer({
+    region: sigv4.region,
+    service: sigv4.service ?? 'es',
+    getCredentials: sigv4.getCredentials ?? fromNodeProviderChain(),
+  });
+  return new Client({ ...signer, node }).transport as unknown as OpenSearchTransport;
 }
 
 const bulkResponseSchema = z.object({

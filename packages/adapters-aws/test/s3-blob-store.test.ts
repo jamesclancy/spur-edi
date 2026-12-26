@@ -10,7 +10,7 @@ import {
 import type { BlobMeta } from '@spur/ports';
 import { readAll } from '@spur/ports/contract';
 import { describe, expect, it } from 'vitest';
-import { S3BlobStore } from '../src/index.ts';
+import { retentionClassOf, retentionTagHeaders, S3BlobStore } from '../src/index.ts';
 
 // Error mapping and request shape with a mocked client; the behaviour against a real server is
 // in test/int/s3-blob-store.int.test.ts.
@@ -33,7 +33,7 @@ const object = (body: Uint8Array, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-function storeWith(respond: (command: unknown) => unknown) {
+function storeWith(respond: (command: unknown) => unknown, retentionTags?: boolean) {
   const sent: unknown[] = [];
   const client = {
     send: async (command: unknown) => {
@@ -43,7 +43,8 @@ function storeWith(respond: (command: unknown) => unknown) {
       return result;
     },
   } as unknown as S3Client;
-  return { store: new S3BlobStore({ client, bucket: 'b' }), sent };
+  const options = retentionTags === undefined ? {} : { retentionTags };
+  return { store: new S3BlobStore({ client, bucket: 'b', ...options }), sent };
 }
 
 describe('S3BlobStore requests and error mapping', () => {
@@ -166,5 +167,64 @@ describe('S3BlobStore requests and error mapping', () => {
     await expect(
       store.presignPut(KEY, 60, { filename: 1 } as unknown as { filename: string }),
     ).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
+  });
+});
+
+describe('S3BlobStore retention tags (WP-604)', () => {
+  const CLASSES: [string, string | undefined][] = [
+    ['t/a/in/2026/12/25/f1', 'payload'],
+    ['t/a/proc/2026/12/25/f1/0.cdx', 'payload'],
+    ['t/a/out/2026/12/25/as2/f1/order.edi', 'payload'],
+    ['t/a/inbox/c1/u1', 'payload'],
+    ['t/a/archive/c1/2026/12/order.edi', 'archive'],
+    ['t/a/uploads/u1', 'staging'],
+    ['t/a/config/7.json.zst', undefined],
+    ['t/a/bundles/b1.zip', undefined],
+    ['t/a/tests/m1/c1/input', undefined],
+    ['elsewhere/in/x', undefined],
+  ];
+
+  it('REQ-BLOB-003 Q-703 AC7 put tags each key class with its spur-retention class', async () => {
+    for (const [key, retention] of CLASSES) {
+      expect(retentionClassOf(key), key).toBe(retention);
+      const { store, sent } = storeWith(() => ({}), true);
+      await store.put(key, BODY, meta);
+      const input = (sent[0] as PutObjectCommand).input;
+      if (retention === undefined) expect(input.Tagging, key).toBeUndefined();
+      else expect(input.Tagging, key).toBe(`spur-retention=${retention}`);
+    }
+  });
+
+  it('REQ-BLOB-002 Q-703 AC7 with retention tagging off no put carries a tag', async () => {
+    for (const [key] of CLASSES) {
+      for (const retentionTags of [undefined, false]) {
+        const { store, sent } = storeWith(() => ({}), retentionTags);
+        await store.put(key, BODY, meta);
+        expect((sent[0] as PutObjectCommand).input.Tagging, key).toBeUndefined();
+      }
+    }
+  });
+
+  it('Q-073 Q-703 AC7 a presigned staged upload is signed with the staging tag header', async () => {
+    const client = new S3Client({
+      region: 'us-east-1',
+      credentials: { accessKeyId: 'test', secretAccessKey: 'test' },
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+    });
+    const signedHeaders = async (store: S3BlobStore, key: string) => {
+      const url = new URL(await store.presignPut(key, 60, { filename: 'a.edi' }));
+      expect([...url.searchParams.keys()].some((k) => k.startsWith('x-amz-tagging'))).toBe(false);
+      return url.searchParams.get('X-Amz-SignedHeaders');
+    };
+    const tagged = new S3BlobStore({ client, bucket: 'b', retentionTags: true });
+    expect(await signedHeaders(tagged, 't/a/uploads/u1')).toBe(
+      'host;x-amz-meta-filename;x-amz-tagging',
+    );
+    expect(retentionTagHeaders('t/a/uploads/u1')).toEqual({
+      'x-amz-tagging': 'spur-retention=staging',
+    });
+    expect(await signedHeaders(tagged, 't/a/config/1.json.zst')).toBe('host;x-amz-meta-filename');
+    const untagged = new S3BlobStore({ client, bucket: 'b' });
+    expect(await signedHeaders(untagged, 't/a/uploads/u1')).toBe('host;x-amz-meta-filename');
   });
 });
