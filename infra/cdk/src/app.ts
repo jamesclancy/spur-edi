@@ -8,6 +8,7 @@ import { DataStack } from './stacks/data-stack.ts';
 import { EdgeStack } from './stacks/edge-stack.ts';
 import { InboundStack } from './stacks/inbound-stack.ts';
 import { KeysStack } from './stacks/keys-stack.ts';
+import { MigrateStack } from './stacks/migrate-stack.ts';
 import { NetworkStack } from './stacks/network-stack.ts';
 import { SearchStack } from './stacks/search-stack.ts';
 import { StorageStack } from './stacks/storage-stack.ts';
@@ -30,6 +31,7 @@ export interface SpurStacks {
   readonly data: DataStack;
   readonly tracking: TrackingStack;
   readonly search: SearchStack;
+  readonly migrate: MigrateStack;
   readonly workers: WorkersStack;
   readonly inbound: InboundStack;
   readonly api: ApiStack;
@@ -93,6 +95,17 @@ export function buildSpurApp(
     description: `spur ${config.envName}: OpenSearch domain`,
   });
 
+  // Section 16: deployed and run before the code stacks, which depend on it (REQ-DB-005).
+  const migrate = new MigrateStack(app, name('migrate'), {
+    ...common,
+    key: keys.key,
+    network,
+    data,
+    search,
+    functionCode: options.functionCode,
+    description: `spur ${config.envName}: migrate function`,
+  });
+
   const workers = new WorkersStack(app, name('workers'), {
     ...common,
     key: keys.key,
@@ -141,6 +154,10 @@ export function buildSpurApp(
     description: `spur ${config.envName}: pushed-file edge (job-ingest, Transfer Family, SES)`,
   });
 
+  workers.addDependency(migrate, 'migrate runs before new worker code goes live');
+  api.addDependency(migrate, 'migrate runs before new api code goes live');
+  inbound.addDependency(migrate, 'migrate runs before new job-ingest code goes live');
+
   const stacks: SpurStacks = {
     keys,
     network,
@@ -148,6 +165,7 @@ export function buildSpurApp(
     data,
     tracking,
     search,
+    migrate,
     workers,
     api,
     inbound,

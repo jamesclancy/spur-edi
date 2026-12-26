@@ -1,3 +1,4 @@
+import { INDEX_TEMPLATE_NAME, ISM_POLICY_ID } from '@spur/search';
 import { Aws, CfnOutput, Lazy, Stack, Token } from 'aws-cdk-lib';
 import { EbsDeviceVolumeType } from 'aws-cdk-lib/aws-ec2';
 import {
@@ -32,6 +33,13 @@ export const SEARCH_HTTP_ACTIONS = [
  * No PUT or DELETE, and the paths exclude `_bulk` and index or template writes.
  */
 export const SEARCH_READ_ACTIONS = ['es:ESHttpGet', 'es:ESHttpHead', 'es:ESHttpPost'] as const;
+
+/** What `bootstrapSearchIndex` calls: GET and PUT on the template and the ISM policy only. */
+export const SEARCH_BOOTSTRAP_ACTIONS = ['es:ESHttpGet', 'es:ESHttpPut'] as const;
+export const SEARCH_BOOTSTRAP_PATHS = [
+  `_index_template/${INDEX_TEMPLATE_NAME}`,
+  `_plugins/_ism/policies/${ISM_POLICY_ID}`,
+] as const;
 
 export interface SearchStackProps extends SpurStackProps {
   readonly key: IKey;
@@ -144,6 +152,30 @@ export class SearchStack extends SpurStack {
         effect: Effect.ALLOW,
         actions: [...SEARCH_READ_ACTIONS],
         resources: [`${this.domain.domainArn}/*/_search`],
+      }),
+    );
+  }
+
+  /**
+   * Lets a role install the index template and the ISM policy (`migrate`, WP-606): GET and PUT
+   * on those two paths only, in the role's policy and in the domain's resource policy. No
+   * document, index or `_bulk` access.
+   */
+  grantBootstrap(role: IRole): void {
+    const base = `arn:${Aws.PARTITION}:es:${this.region}:${this.account}:domain/${this.domainName}`;
+    this.accessStatements.push(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        principals: [new ArnPrincipal(this.principalArnOf(role))],
+        actions: [...SEARCH_BOOTSTRAP_ACTIONS],
+        resources: SEARCH_BOOTSTRAP_PATHS.map((path) => `${base}/${path}`),
+      }),
+    );
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: [...SEARCH_BOOTSTRAP_ACTIONS],
+        resources: SEARCH_BOOTSTRAP_PATHS.map((path) => `${this.domain.domainArn}/${path}`),
       }),
     );
   }

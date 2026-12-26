@@ -4,12 +4,13 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Repository gates: license allowlist, package.json rules, TODO ids, commit attribution, osv findings",
+  "description": "Repository gates: license allowlist, package.json rules, TODO ids, commit attribution, osv findings, workflow guards",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
   "dependencies": {
+    "yaml": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

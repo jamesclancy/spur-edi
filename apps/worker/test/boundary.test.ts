@@ -31,6 +31,8 @@ const LOCAL = new Set([
   '@spur/script-runtime',
   '@spur/search',
 ]);
+/** The `migrate` entry (WP-606) adds the migration runner and the index template names. */
+const MIGRATE = new Set([...LAMBDA, '@spur/db', '@spur/search']);
 const isLocal = (file: string) =>
   file === 'local.ts' || file.startsWith('local/') || file.startsWith('cli/');
 
@@ -48,7 +50,7 @@ it('AC6 apps/worker imports no AWS SDK package', () => {
   );
   expect(files.length).toBeGreaterThanOrEqual(8);
   for (const file of files) {
-    const allowed = isLocal(file) ? LOCAL : LAMBDA;
+    const allowed = isLocal(file) ? LOCAL : file === 'lambda/migrate.ts' ? MIGRATE : LAMBDA;
     expect(
       importsOf(file).filter((s) => !allowed.has(s)),
       file,

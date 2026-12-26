@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@spur/adapters-aws": "workspace:*",
+    "@spur/search": "workspace:*",
     "@spur/tracking": "workspace:*",
     "aws-cdk-lib": "catalog:",
     "constructs": "catalog:",

@@ -15,9 +15,9 @@ describe('WP-112 nightly property workflow', () => {
   it('AC3 section-17 runs on a schedule with SPUR_PROPERTY_RUNS=100000', () => {
     expect(workflow).toMatch(/^on:\n {2}schedule:\n {4}- cron: ["'][^"']+["']/m);
     expect(workflow).toMatch(/SPUR_PROPERTY_RUNS: ["']100000["']/);
-    expect(workflow).toMatch(
-      /run: pnpm --filter @spur\/edi-core run test:property \$\{\{ matrix\.suite \}\}/,
-    );
+    // The matrix value reaches the script through env:, never inline (section 16).
+    expect(workflow).toMatch(/SUITE: \$\{\{ matrix\.suite \}\}/);
+    expect(workflow).toMatch(/run: pnpm --filter @spur\/edi-core run test:property "\$SUITE"/);
   });
 
   it('AC3 section-17 covers every property suite file and lets no failure pass', () => {
