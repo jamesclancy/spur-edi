@@ -11,6 +11,7 @@ export * from './database-url.ts';
 export * from './dynamo-item-table.ts';
 export * from './eventbridge-schedule-store.ts';
 export * from './expressions.ts';
+export * from './lambda-invoke.ts';
 export * from './local-bootstrap.ts';
 export * from './local-stack.ts';
 export * from './s3-blob-store.ts';
