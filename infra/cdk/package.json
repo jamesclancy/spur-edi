@@ -12,6 +12,7 @@
     "synth": "cdk synth --quiet"
   },
   "dependencies": {
+    "@spur/tracking": "workspace:*",
     "aws-cdk-lib": "catalog:",
     "constructs": "catalog:",
     "zod": "catalog:"

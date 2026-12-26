@@ -37,7 +37,9 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
     const { assembly } = synthEnvironment(name);
     expect(assembly.manifest.missing ?? []).toEqual([]);
     expect(assembly.stacks.map((s) => s.stackName).sort()).toEqual(
-      [`spur-${name}-keys`, `spur-${name}-network`, `spur-${name}-storage`].sort(),
+      ['keys', 'network', 'storage', 'data', 'tracking', 'search']
+        .map((stack) => `spur-${name}-${stack}`)
+        .sort(),
     );
     for (const stack of assembly.stacks) {
       expect(stack.environment.account).not.toMatch(/unknown/);
@@ -48,14 +50,15 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
   it('NFR-10 AC8 every resource that takes tags carries spur:env and spur:component', () => {
     const { stacks, templates } = synthEnvironment(name);
     let checked = 0;
-    for (const component of ['keys', 'network', 'storage'] as const) {
+    for (const component of ['keys', 'network', 'storage', 'data', 'tracking', 'search'] as const) {
       const stack: Stack = stacks[component];
       const template = templates[component].toJSON() as {
         Resources: Record<string, { Properties?: Record<string, unknown> }>;
       };
       for (const resource of cfnResources(stack)) {
         if (!TagManager.isTaggable(resource)) continue;
-        const id = stack.getLogicalId(resource);
+        // resolve(), not getLogicalId(): a generated secret's logical id is overridden.
+        const id = stack.resolve(resource.logicalId) as string;
         const tags = tagsOf(template.Resources[id]?.Properties);
         expect({ id, env: tags['spur:env'], component: tags['spur:component'] }).toEqual({
           id,
@@ -113,7 +116,9 @@ describe('ADR-008 Q-690 AC1 the app entry point', () => {
         missing?: unknown[];
       };
       expect(manifest.missing ?? []).toEqual([]);
-      expect(existsSync(join(outdir, `spur-${name}-network.template.json`))).toBe(true);
+      for (const stack of ['network', 'data', 'tracking', 'search']) {
+        expect(existsSync(join(outdir, `spur-${name}-${stack}.template.json`))).toBe(true);
+      }
     },
     60_000,
   );

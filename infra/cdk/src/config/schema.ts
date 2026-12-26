@@ -37,6 +37,43 @@ const origin = z
   .string()
   .regex(/^https:\/\/[a-z0-9.-]+(:\d+)?$/, 'must be an https origin without a path');
 
+/** NFR-12: Aurora backups (and so point-in-time recovery) reach back 35 days in prod. */
+export const PROD_BACKUP_RETENTION_DAYS = 35;
+
+/** Aurora Serverless v2 capacity in ACUs, in steps of 0.5. */
+const acu = z
+  .number()
+  .min(0.5)
+  .max(256)
+  .refine((n) => Number.isInteger(n * 2), 'must be a multiple of 0.5');
+
+const database = z.strictObject({
+  /** ADR-003: Aurora's supported PostgreSQL 17 minor, e.g. 17.9. */
+  engineVersion: z.string().regex(/^17\.\d+$/, 'must be an Aurora PostgreSQL 17.x version'),
+  minCapacity: acu,
+  maxCapacity: acu,
+  /** NFR-12: 35 in prod; 1 to 35 elsewhere. */
+  backupRetentionDays: z.number().int().min(1).max(35),
+});
+
+/** An OpenSearch Service instance type such as r7g.large.search. */
+const searchInstanceType = z
+  .string()
+  .regex(/^[a-z0-9]+\.[a-z0-9]+\.search$/, 'must be an instance type such as r7g.large.search');
+
+const search = z.strictObject({
+  /** ADR-005: the latest OpenSearch version the service supports, e.g. 3.7. */
+  engineVersion: z.string().regex(/^\d+\.\d+$/, 'must be an OpenSearch version such as 3.7'),
+  /** Data nodes, spread evenly over the AZs (NFR-07). */
+  dataNodes: z.number().int().positive(),
+  dataNodeInstanceType: searchInstanceType,
+  /** Dedicated master nodes: three or five, or none. */
+  masterNodes: z.union([z.literal(3), z.literal(5)]).optional(),
+  masterNodeInstanceType: searchInstanceType.optional(),
+  /** gp3 volume per data node. */
+  volumeSizeGiB: z.number().int().min(10).max(16384),
+});
+
 export const environmentConfigSchema = z
   .strictObject({
     envName: z.enum(ENVIRONMENT_NAMES),
@@ -63,7 +100,11 @@ export const environmentConfigSchema = z
     payloadBucketName: bucketName.optional(),
     /** Console origins allowed to PUT and GET through presigned URLs (CORS). */
     consoleOrigins: z.array(origin).min(1),
-    /** Stack termination protection (later stacks add database deletion protection). */
+    /** Aurora PostgreSQL Serverless v2 (WP-601b). */
+    database,
+    /** OpenSearch Service domain (WP-601b). */
+    search,
+    /** Stack termination protection, and deletion protection of the database and table. */
     deletionProtection: z.boolean(),
     /** What happens to stateful resources (key, bucket, Elastic IPs) when a stack is deleted. */
     removalPolicy: z.enum(['retain', 'destroy']),
@@ -87,6 +128,49 @@ export const environmentConfigSchema = z
         code: 'custom',
         path: ['natGateways'],
         message: 'must equal the number of AZs (one NAT gateway per AZ)',
+      });
+    }
+    if (config.database.minCapacity > config.database.maxCapacity) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['database', 'minCapacity'],
+        message: 'must not exceed database.maxCapacity',
+      });
+    }
+    if (
+      config.envName === 'prod' &&
+      config.database.backupRetentionDays !== PROD_BACKUP_RETENTION_DAYS
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['database', 'backupRetentionDays'],
+        message: `must be ${PROD_BACKUP_RETENTION_DAYS} in prod (NFR-12)`,
+      });
+    }
+    const azCount = config.availabilityZones.length;
+    if (azCount > 3) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['search'],
+        message: 'OpenSearch zone awareness spans two or three AZs; configure at most three AZs',
+      });
+    }
+    if (config.search.dataNodes % azCount !== 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['search', 'dataNodes'],
+        message: `must be a multiple of the number of AZs (${azCount})`,
+      });
+    }
+    if (
+      (config.search.masterNodes === undefined) !==
+      (config.search.masterNodeInstanceType === undefined)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['search', 'masterNodeInstanceType'],
+        message:
+          'dedicated master nodes need both search.masterNodes and search.masterNodeInstanceType',
       });
     }
     if (config.envName !== 'test') {
