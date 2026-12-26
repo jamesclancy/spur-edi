@@ -107,7 +107,7 @@ export class AuthStack extends SpurStack {
       selfSignUpEnabled: auth.selfSignUp,
       // AC1, CR-039 option D: email is required and confirmed by code before a self-registered
       // account can sign in; a changed address stays unverified, and out of tokens, until
-      // confirmed. SPEC-Q-815: admin-created users rely on the API's verified-email rule.
+      // confirmed. Q-815: admin-created users rely on the API's verified-email rule.
       standardAttributes: { email: { required: true, mutable: true } },
       autoVerify: { email: true },
       keepOriginal: { email: true },
