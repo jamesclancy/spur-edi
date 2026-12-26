@@ -25,13 +25,14 @@ const ERRORS = 'errors/';
 const RESULTS = 'athena-results/';
 
 type Column = readonly [name: string, type: string];
+/** `name:type` pairs; a bare name is a string column. */
+const columns = (spec: string): Column[] =>
+  spec.split(/\s+/).map((c) => {
+    const [name = '', type = 'string'] = c.split(':');
+    return [name, type];
+  });
 /** Partition fields of both tables (section 7): tenant, and the day of `changed_at`. */
-const COMMON: readonly Column[] = [
-  ['tenant_id', 'string'],
-  ['day', 'date'],
-  ['changed_at', 'timestamptz'],
-  ['artifact_id', 'string'],
-];
+const COMMON = columns('tenant_id day:date changed_at:timestamptz artifact_id');
 /**
  * The columns of the rows `apps/indexer/src/analytics.ts` writes (SPEC-Q-850): ids, states,
  * codes and times, no payload. `destination_table` only routes a row and is not a column.
@@ -39,41 +40,14 @@ const COMMON: readonly Column[] = [
 export const ANALYTICS_COLUMNS: Readonly<Record<string, readonly Column[]>> = {
   artifacts: [
     ...COMMON,
-    ...(
-      [
-        'change',
-        'kind',
-        'direction',
-        'stage',
-        'status',
-        'editype',
-        'message_type',
-        'from_partner_id',
-        'to_partner_id',
-        'business_ref',
-        'control_ref',
-      ] as const
-    ).map((n): Column => [n, 'string']),
-    ['test', 'boolean'],
-    ...(['run_id', 'route_id', 'channel_id', 'parent_ids', 'mapping_version_id'] as const).map(
-      (n): Column => [n, 'string'],
+    ...columns(
+      'change kind direction stage status editype message_type from_partner_id to_partner_id ' +
+        'business_ref control_ref test:boolean run_id route_id channel_id parent_ids ' +
+        'mapping_version_id attempt:int error_code ack_state ack_due_at:timestamptz ' +
+        'version:long created_at:timestamptz updated_at:timestamptz',
     ),
-    ['attempt', 'int'],
-    ['error_code', 'string'],
-    ['ack_state', 'string'],
-    ['ack_due_at', 'timestamptz'],
-    ['version', 'long'],
-    ['created_at', 'timestamptz'],
-    ['updated_at', 'timestamptz'],
   ],
-  artifact_events: [
-    ...COMMON,
-    ['seq', 'int'],
-    ['level', 'string'],
-    ['code', 'string'],
-    ['message', 'string'],
-    ['data', 'string'],
-  ],
+  artifact_events: [...COMMON, ...columns('seq:int level code message data')],
 };
 const REQUIRED = new Set(COMMON.map(([name]) => name));
 
