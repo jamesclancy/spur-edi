@@ -21,7 +21,7 @@ export const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url))
 /** The file the Lambda runtime loads: `dist/index.js`, ESM through the asset's package.json. */
 export const BUNDLE_HANDLER = 'dist/index.handler';
 
-// SPEC-Q-782: Amazon Trust Services roots plus the RDS global bundle, in one committed file.
+// Q-782: Amazon Trust Services roots plus the RDS global bundle, in one committed file.
 /**
  * The CA bundle of the functions that connect to Aurora (`api`, `migrate`; P6 note 2), as
  * `SPUR_DATABASE_CA_FILE` and so `sslrootcert` with `sslmode=verify-full`. node-postgres then

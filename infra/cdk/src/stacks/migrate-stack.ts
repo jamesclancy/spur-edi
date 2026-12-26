@@ -51,7 +51,7 @@ export interface MigrateStackProps extends SpurStackProps {
   readonly functionCode: FunctionCodeFactory;
 }
 
-// SPEC-Q-781: the second `cdk deploy` switches the new code in, after migrate succeeds.
+// Q-781: the second `cdk deploy` switches the new code in, after migrate succeeds.
 /**
  * The `migrate` function (WP-606, section 16) in its own stack, which needs no code stack: the
  * deploy workflow deploys it with the data stacks, runs it, and only then deploys the workers,
