@@ -27,6 +27,12 @@ export const SEARCH_HTTP_ACTIONS = [
   'es:ESHttpDelete',
 ] as const;
 
+/**
+ * The read-only actions of `grantSearch`: a `_search` query is a GET or POST (HEAD for probes).
+ * No PUT or DELETE, and the paths exclude `_bulk` and index or template writes.
+ */
+export const SEARCH_READ_ACTIONS = ['es:ESHttpGet', 'es:ESHttpHead', 'es:ESHttpPost'] as const;
+
 export interface SearchStackProps extends SpurStackProps {
   readonly key: IKey;
 }
@@ -34,7 +40,7 @@ export interface SearchStackProps extends SpurStackProps {
 /**
  * The search index (section 7, ADR-005): an OpenSearch Service domain across the configured AZs,
  * encrypted, HTTPS only, with IAM access. Fine-grained access control is off; the resource policy
- * names only the roles granted through `grantReadWrite`. The endpoint is public because the
+ * names only the roles granted through `grantReadWrite` or `grantSearch`. The endpoint is public because the
  * indexer and ingest functions run outside the VPC and sign their requests (section 4).
  */
 export class SearchStack extends SpurStack {
@@ -114,6 +120,30 @@ export class SearchStack extends SpurStack {
         effect: Effect.ALLOW,
         actions: [...SEARCH_HTTP_ACTIONS],
         resources: [this.domain.domainArn, `${this.domain.domainArn}/*`],
+      }),
+    );
+  }
+
+  /**
+   * Lets a role run queries only (the API, WP-602b): the read actions on `<index>/_search`, the
+   * one path the API's search port calls (artifact search and stats), in the role's policy and in
+   * the domain's resource policy. Writes stay with `grantReadWrite` (the indexer).
+   */
+  grantSearch(role: IRole): void {
+    const base = `arn:${Aws.PARTITION}:es:${this.region}:${this.account}:domain/${this.domainName}`;
+    this.accessStatements.push(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        principals: [new ArnPrincipal(this.principalArnOf(role))],
+        actions: [...SEARCH_READ_ACTIONS],
+        resources: [`${base}/*/_search`],
+      }),
+    );
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: [...SEARCH_READ_ACTIONS],
+        resources: [`${this.domain.domainArn}/*/_search`],
       }),
     );
   }
