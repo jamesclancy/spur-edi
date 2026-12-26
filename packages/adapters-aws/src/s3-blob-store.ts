@@ -103,9 +103,47 @@ interface FetchedObject {
   contentRange: string | undefined;
 }
 
+/** The object tag that selects a bucket lifecycle rule (Q-703). */
+export const RETENTION_TAG = 'spur-retention';
+export type RetentionClass = 'payload' | 'archive' | 'staging';
+
+/** Retention class by the segment after `t/<tenantId>/` (section 7 object storage layout). */
+const RETENTION_BY_SEGMENT: Readonly<Record<string, RetentionClass>> = {
+  in: 'payload',
+  proc: 'payload',
+  out: 'payload',
+  inbox: 'payload',
+  archive: 'archive',
+  uploads: 'staging',
+};
+
+/**
+ * The retention class of a key, or undefined for keys that live as long as the configuration that
+ * points at them (`config/`, `bundles/`, `tests/`) and any key outside the layout (Q-703).
+ */
+export function retentionClassOf(key: string): RetentionClass | undefined {
+  const segment = /^t\/[^/]+\/([^/]+)\//.exec(key)?.[1];
+  return segment === undefined ? undefined : RETENTION_BY_SEGMENT[segment];
+}
+
+/**
+ * The tag header a presigned PUT to `key` is signed with when retention tagging is on, which the
+ * uploader must send with the headers of `presignPutHeaders` (Q-703, Q-073).
+ */
+// SPEC-Q-716: the API's PresignedUpload.headers do not carry this header yet (WP-604b follow-up).
+export function retentionTagHeaders(key: string): Record<string, string> {
+  const retention = retentionClassOf(key);
+  return retention === undefined ? {} : { 'x-amz-tagging': `${RETENTION_TAG}=${retention}` };
+}
+
 export interface S3BlobStoreOptions {
   client: S3Client;
   bucket: string;
+  /**
+   * Tags each object at `put`, and signs the tag into presigned PUTs, with its retention class
+   * (Q-703). Off by default: the local stack has no lifecycle rules.
+   */
+  retentionTags?: boolean;
 }
 
 /**
@@ -116,10 +154,18 @@ export interface S3BlobStoreOptions {
 export class S3BlobStore implements BlobStore {
   readonly #client: S3Client;
   readonly #bucket: string;
+  readonly #retentionTags: boolean;
 
   constructor(options: S3BlobStoreOptions) {
     this.#client = options.client;
     this.#bucket = options.bucket;
+    this.#retentionTags = options.retentionTags ?? false;
+  }
+
+  /** `Tagging` for a put or presigned PUT to `key`, when tagging is on and the key has a class. */
+  #tagging(key: string): { Tagging?: string } {
+    const header = this.#retentionTags ? retentionTagHeaders(key)['x-amz-tagging'] : undefined;
+    return header === undefined ? {} : { Tagging: header };
   }
 
   async put(key: string, body: Readable | Uint8Array, meta: BlobMeta): Promise<BlobRef> {
@@ -140,6 +186,7 @@ export class S3BlobStore implements BlobStore {
           ContentLength: bytes.length,
           ContentType: parsed.contentType,
           IfNoneMatch: '*',
+          ...this.#tagging(key),
           Metadata: {
             'tenant-id': parsed.tenantId,
             'artifact-id': parsed.artifactId,
@@ -244,7 +291,10 @@ export class S3BlobStore implements BlobStore {
     });
   }
 
-  /** Signs exactly the `presignPutHeaders(meta)` headers, which the client must send (CR-025). */
+  /**
+   * Signs exactly the `presignPutHeaders(meta)` headers, which the client must send (CR-025), and
+   * with retention tagging on also `retentionTagHeaders(key)`.
+   */
   async presignPut(key: string, ttlSeconds: number, meta?: PresignPutMeta): Promise<string> {
     assertKey(key);
     assertTtl(ttlSeconds);
@@ -257,7 +307,9 @@ export class S3BlobStore implements BlobStore {
         .filter(([name]) => name.startsWith(USER_METADATA_PREFIX))
         .map(([name, value]) => [name.slice(USER_METADATA_PREFIX.length), value]),
     );
+    const tagging = this.#tagging(key);
     const names = new Set(Object.keys(headers));
+    if (tagging.Tagging !== undefined) names.add('x-amz-tagging');
     return getSignedUrl(
       this.#client,
       new PutObjectCommand({
@@ -265,6 +317,7 @@ export class S3BlobStore implements BlobStore {
         Key: key,
         ...(contentType === undefined ? {} : { ContentType: contentType }),
         Metadata: metadata,
+        ...tagging,
       }),
       // By default the presigner leaves content-type unsigned and moves x-amz-* headers into the
       // query string, where the client would not have to send them.
