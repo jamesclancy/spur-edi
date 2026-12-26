@@ -33,14 +33,61 @@ export interface DatabaseUrlOptions {
   logger?: Logger;
 }
 
-/** One read per secret and host for the life of the container (Q-692). Failures are not kept. */
+/**
+ * One read per secret and host until invalidated (Q-692): a rotated secret is picked up through
+ * `invalidateDatabaseUrl` or `openWithDatabaseSecret`. Failures are not kept.
+ */
 const cache = new Map<string, Promise<string>>();
+
+const cacheKey = (secretArn: string, host: string, options: DatabaseUrlOptions): string =>
+  JSON.stringify([secretArn, host, options.port, options.database, options.sslRootCert]);
+
+/**
+ * Drops the cached URL, so the next `databaseUrlFromSecret` reads the secret again: the hook a
+ * pool calls when the database refuses the password after a rotation (Q-692).
+ */
+export function invalidateDatabaseUrl(
+  secretArn: string,
+  host: string,
+  options: DatabaseUrlOptions = {},
+): void {
+  cache.delete(cacheKey(secretArn, host, options));
+}
+
+/** Postgres refused the login: `28P01` invalid password, `28000` invalid authorization. */
+export function isDatabaseAuthFailure(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === '28P01' || code === '28000';
+}
+
+/**
+ * Opens what needs the database (a pool, checked with one query) with the URL from the secret.
+ * When the database refuses the login, as after a rotation, the cached URL is dropped, the
+ * secret read once more and `open` called once more with the new URL (Q-692). Any other failure,
+ * or a second refusal, is thrown as it is.
+ */
+export async function openWithDatabaseSecret<T>(
+  secretArn: string,
+  host: string,
+  open: (url: string) => Promise<T>,
+  options: DatabaseUrlOptions = {},
+): Promise<T> {
+  try {
+    return await open(await databaseUrlFromSecret(secretArn, host, options));
+  } catch (error) {
+    if (!isDatabaseAuthFailure(error)) throw error;
+    (options.logger ?? silentLogger).warn('database.secret_reread', { secretArn, host });
+    invalidateDatabaseUrl(secretArn, host, options);
+    return open(await databaseUrlFromSecret(secretArn, host, options));
+  }
+}
 
 /**
  * The `postgres://` URL of the application role, built in memory from its Secrets Manager secret
  * (Q-692): `sslmode=verify-full`, so `connectionConfigFor('aws', url)` accepts it and the server
  * certificate is verified (REQ-SEC-004). The secret is read once per container and the URL kept
- * in memory; neither is logged nor written to the environment. Errors name the field or the
+ * in memory until `invalidateDatabaseUrl` drops it; neither is logged nor written to the
+ * environment. Errors name the field or the
  * service error, never a value.
  */
 export function databaseUrlFromSecret(
@@ -55,13 +102,7 @@ export function databaseUrlFromSecret(
       }),
     );
   }
-  const key = JSON.stringify([
-    secretArn,
-    host,
-    options.port,
-    options.database,
-    options.sslRootCert,
-  ]);
+  const key = cacheKey(secretArn, host, options);
   let url = cache.get(key);
   if (url === undefined) {
     url = build(secretArn, host, options);

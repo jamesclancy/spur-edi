@@ -2,7 +2,12 @@ import type { GetSecretValueCommand } from '@aws-sdk/client-secrets-manager';
 import type { Logger } from '@spur/adapters-local';
 import { connectionConfigFor } from '@spur/db';
 import { describe, expect, it } from 'vitest';
-import { databaseUrlFromSecret } from '../src/index.ts';
+import {
+  databaseUrlFromSecret,
+  invalidateDatabaseUrl,
+  isDatabaseAuthFailure,
+  openWithDatabaseSecret,
+} from '../src/index.ts';
 
 // WP-604b deliverable 2 (Q-692): the database URL is built in memory from the application-role
 // secret, once per container. The secret below is a placeholder, not a credential.
@@ -98,5 +103,94 @@ describe('databaseUrlFromSecret (WP-604b deliverable 2)', () => {
       code: 'CONFIG_INVALID',
     });
     expect(sent).toEqual([]);
+  });
+});
+
+describe('databaseUrlFromSecret after a rotation (Q-692)', () => {
+  const ROTATED = 'Rotated-pa55word-692';
+
+  /** A client whose secret changes after the first read, as a single-user rotation does. */
+  function rotatingClient() {
+    const reads: string[] = [];
+    let current = PASSWORD;
+    return {
+      reads,
+      rotate: () => {
+        current = ROTATED;
+      },
+      client: {
+        send: async () => {
+          reads.push(current);
+          return { SecretString: JSON.stringify({ username: 'spur_app', password: current }) };
+        },
+      },
+    };
+  }
+  const refused = () =>
+    Object.assign(new Error('password authentication failed'), { code: '28P01' });
+
+  it('Q-692 invalidateDatabaseUrl makes the next call read the secret again', async () => {
+    const arn = newArn();
+    const { client, reads, rotate } = rotatingClient();
+    await databaseUrlFromSecret(arn, HOST, { client });
+    rotate();
+    expect(await databaseUrlFromSecret(arn, HOST, { client })).toContain(
+      encodeURIComponent(PASSWORD),
+    );
+    invalidateDatabaseUrl(arn, HOST, { client });
+    expect(await databaseUrlFromSecret(arn, HOST, { client })).toContain(ROTATED);
+    expect(reads).toEqual([PASSWORD, ROTATED]);
+  });
+
+  it('Q-692 on an authentication failure the pool is opened once more with the re-read secret', async () => {
+    const arn = newArn();
+    const { client, reads, rotate } = rotatingClient();
+    await databaseUrlFromSecret(arn, HOST, { client });
+    rotate();
+    const opened: string[] = [];
+    const pool = await openWithDatabaseSecret(
+      arn,
+      HOST,
+      async (url) => {
+        opened.push(decodeURIComponent(new URL(url).password));
+        if (!url.includes(ROTATED)) throw refused();
+        return { url };
+      },
+      { client },
+    );
+    expect(opened).toEqual([PASSWORD, ROTATED]);
+    expect(pool.url).toContain(ROTATED);
+    expect(reads).toEqual([PASSWORD, ROTATED]);
+  });
+
+  it('Q-692 a second refusal or any other failure is thrown, with one re-read at most', async () => {
+    const arn = newArn();
+    const { client, reads } = rotatingClient();
+    await expect(
+      openWithDatabaseSecret(
+        arn,
+        HOST,
+        async () => {
+          throw refused();
+        },
+        { client },
+      ),
+    ).rejects.toMatchObject({ code: '28P01' });
+    expect(reads).toHaveLength(2);
+    const other = newArn();
+    const second = rotatingClient();
+    await expect(
+      openWithDatabaseSecret(
+        other,
+        HOST,
+        async () => {
+          throw Object.assign(new Error('connect'), { code: 'ECONNREFUSED' });
+        },
+        { client: second.client },
+      ),
+    ).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+    expect(second.reads).toHaveLength(1);
+    expect(isDatabaseAuthFailure({ code: '28000' })).toBe(true);
+    expect(isDatabaseAuthFailure(null)).toBe(false);
   });
 });
