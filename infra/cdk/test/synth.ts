@@ -28,6 +28,9 @@ export interface SynthResult {
     readonly keys: Template;
     readonly network: Template;
     readonly storage: Template;
+    readonly data: Template;
+    readonly tracking: Template;
+    readonly search: Template;
   };
 }
 
@@ -55,6 +58,9 @@ export function synthEnvironment(name: EnvironmentName): SynthResult {
       keys: Template.fromStack(stacks.keys),
       network: Template.fromStack(stacks.network),
       storage: Template.fromStack(stacks.storage),
+      data: Template.fromStack(stacks.data),
+      tracking: Template.fromStack(stacks.tracking),
+      search: Template.fromStack(stacks.search),
     },
   };
   cache.set(name, result);

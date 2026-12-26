@@ -15,6 +15,21 @@ export const prod: EnvironmentConfigInput = {
     noncurrentVersionDays: 30,
   },
   consoleOrigins: ['https://console.spur.invalid'],
+  database: {
+    engineVersion: '17.9',
+    minCapacity: 1,
+    maxCapacity: 32,
+    // NFR-12: 35 days in prod; the schema refuses anything else.
+    backupRetentionDays: 35,
+  },
+  search: {
+    engineVersion: '3.7',
+    dataNodes: 3,
+    dataNodeInstanceType: 'r7g.large.search',
+    masterNodes: 3,
+    masterNodeInstanceType: 'm7g.large.search',
+    volumeSizeGiB: 100,
+  },
   deletionProtection: true,
   removalPolicy: 'retain',
 };

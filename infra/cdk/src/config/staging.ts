@@ -15,6 +15,18 @@ export const staging: EnvironmentConfigInput = {
     noncurrentVersionDays: 7,
   },
   consoleOrigins: ['https://console.staging.spur.invalid'],
+  database: {
+    engineVersion: '17.9',
+    minCapacity: 0.5,
+    maxCapacity: 8,
+    backupRetentionDays: 14,
+  },
+  search: {
+    engineVersion: '3.7',
+    dataNodes: 2,
+    dataNodeInstanceType: 'm7g.large.search',
+    volumeSizeGiB: 50,
+  },
   deletionProtection: true,
   removalPolicy: 'retain',
 };

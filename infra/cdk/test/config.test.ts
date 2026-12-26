@@ -121,3 +121,54 @@ describe('REQ-CON-003 environment config', () => {
     expect(loadEnvironmentConfig('staging').payloadBucketName).toBe('spur-staging-payloads');
   });
 });
+
+describe('WP-601b data store config', () => {
+  const withDatabase = (base: Record<string, unknown>, patch: Record<string, unknown>) => ({
+    ...base,
+    database: { ...(base.database as Record<string, unknown>), ...patch },
+  });
+  const withSearch = (base: Record<string, unknown>, patch: Record<string, unknown>) => ({
+    ...base,
+    search: { ...(base.search as Record<string, unknown>), ...patch },
+  });
+  const prodInput = () => structuredClone(ENVIRONMENTS.prod) as Record<string, unknown>;
+
+  it('NFR-12 AC3 prod backup retention other than 35 days fails naming database.backupRetentionDays', () => {
+    const config = withDatabase(prodInput(), { backupRetentionDays: 7 });
+    expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(
+      /database\.backupRetentionDays/,
+    );
+  });
+
+  it('REQ-CON-003 AC1 an engine version outside PostgreSQL 17 fails naming database.engineVersion', () => {
+    const config = withDatabase(valid(), { engineVersion: '16.4' });
+    expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/database\.engineVersion/);
+  });
+
+  it('REQ-CON-003 AC1 min capacity above max fails naming database.minCapacity', () => {
+    const config = withDatabase(valid(), { minCapacity: 8, maxCapacity: 4 });
+    expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/database\.minCapacity/);
+  });
+
+  it('NFR-07 AC6 data nodes not spread evenly over the AZs fail naming search.dataNodes', () => {
+    const config = withSearch(valid(), { dataNodes: 3 });
+    expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/search\.dataNodes/);
+  });
+
+  it('NFR-07 AC6 dedicated master nodes need both a count and a type', () => {
+    const config = withSearch(valid(), { masterNodes: 3 });
+    expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(
+      /search\.masterNodeInstanceType/,
+    );
+  });
+
+  it('NFR-07 AC6 more than three AZs fails naming search, since zone awareness spans at most three', () => {
+    const config = {
+      ...valid(),
+      availabilityZones: ['us-east-1a', 'us-east-1b', 'us-east-1c', 'us-east-1d'],
+      natGateways: 4,
+      search: { ...(valid().search as Record<string, unknown>), dataNodes: 4 },
+    };
+    expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/search/);
+  });
+});

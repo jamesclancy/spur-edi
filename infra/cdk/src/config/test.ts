@@ -18,6 +18,18 @@ export const test: EnvironmentConfigInput = {
   },
   // Placeholder until WP-603 sets the console domain; override with `-c consoleOrigin=`.
   consoleOrigins: ['https://console.test.spur.invalid'],
+  database: {
+    engineVersion: '17.9',
+    minCapacity: 0.5,
+    maxCapacity: 4,
+    backupRetentionDays: 7,
+  },
+  search: {
+    engineVersion: '3.7',
+    dataNodes: 2,
+    dataNodeInstanceType: 't3.medium.search',
+    volumeSizeGiB: 20,
+  },
   deletionProtection: false,
   removalPolicy: 'destroy',
 };
