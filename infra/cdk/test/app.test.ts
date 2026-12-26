@@ -26,7 +26,8 @@ function cfnResources(root: IConstruct): CfnResource[] {
 type TagList = { Key: string; Value: string }[] | Record<string, string>;
 
 function tagsOf(props: Record<string, unknown> | undefined): Record<string, string> {
-  const tags = (props?.Tags ?? props?.tags) as TagList | undefined;
+  // A Cognito user pool names its tag map UserPoolTags.
+  const tags = (props?.Tags ?? props?.tags ?? props?.UserPoolTags) as TagList | undefined;
   if (tags === undefined) return {};
   if (Array.isArray(tags)) return Object.fromEntries(tags.map((t) => [t.Key, t.Value]));
   return tags;
@@ -39,6 +40,7 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
     expect(assembly.stacks.map((s) => s.stackName).sort()).toEqual(
       [
         'keys',
+        'auth',
         'network',
         'storage',
         'data',
@@ -66,6 +68,7 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
     let checked = 0;
     const components = [
       'keys',
+      'auth',
       'network',
       'storage',
       'data',
@@ -75,6 +78,7 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
       'workers',
       'api',
       'inbound',
+      'observability',
     ] as const;
     for (const component of components) {
       const stack: Stack = stacks[component];
@@ -153,6 +157,7 @@ describe('ADR-008 Q-690 AC1 the app entry point', () => {
       };
       expect(manifest.missing ?? []).toEqual([]);
       for (const stack of [
+        'auth',
         'network',
         'data',
         'tracking',
@@ -162,6 +167,7 @@ describe('ADR-008 Q-690 AC1 the app entry point', () => {
         'edge',
         'web',
         'inbound',
+        'observability',
       ]) {
         expect(existsSync(join(outdir, `spur-${name}-${stack}.template.json`))).toBe(true);
       }
