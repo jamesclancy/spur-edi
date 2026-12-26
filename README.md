@@ -151,6 +151,6 @@ Gates (spec section 17) and where they run:
 | 7 Commit checks: commitlint on every commit and the PR title, no AI or bot attribution | | `commit checks` job |
 | 9 Marker comments name a work package or question id | `pnpm repo:check` | `verify (rest)` job |
 
-Exceptions need a reason per entry: licenses in `tools/repo-checks/license-exceptions.json`, osv findings in `tools/repo-checks/osv-exceptions.json`. Shared configuration lives in `packages/tsconfig` (TypeScript) and `packages/biome` (Biome and its GritQL plugin). Dependency updates come from Renovate (`renovate.json`).
+Exceptions need a reason per entry: licenses in `tools/repo-checks/license-exceptions.json`, osv findings in `tools/repo-checks/osv-exceptions.json`. Shared configuration lives in `packages/tsconfig` (TypeScript) and `packages/biome` (Biome and its GritQL plugin). Dependency updates come from Dependabot (`.github/dependabot.yml`), which waits 7 days after a release before proposing it (CR-045). Its PRs are not work packages: the spec owner reviews and merges them.
 
 Licensed under the [MIT License](LICENSE).

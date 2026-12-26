@@ -4,7 +4,7 @@ packages:
   - tools/*
   - infra/*
 
-# Shared versions for workspace packages; Renovate updates them in one place.
+# Shared versions for workspace packages; Dependabot updates them in one place.
 catalog:
   "@aws-sdk/client-dynamodb": 3.1194.0
   # Q-726: the API invokes the channel-test function (Q-725); adapters-aws only.
@@ -35,7 +35,7 @@ catalog:
   "@graphql-yoga/plugin-persisted-operations": 3.24.6
   # 7.56.2 and later depend on minimatch 10.1+, licensed BlueOak-1.0.0 (outside the section 17
   # allowlist); 7.56.1 pins minimatch 10.0.3 (ISC). Its minimatch and lodash are overridden below
-  # to clear osv advisories. Renovate must not move past it without review.
+  # to clear osv advisories. dependabot.yml ignores later releases.
   "@microsoft/api-extractor": 7.56.1
   "@monaco-editor/react": 4.7.0
   "@opensearch-project/opensearch": 3.10.0

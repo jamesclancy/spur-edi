@@ -1,6 +1,7 @@
 // Usage:
 //   node tools/repo-checks/src/cli/attribution-check.ts <revision-range>   e.g. origin/main..HEAD
 //   node tools/repo-checks/src/cli/attribution-check.ts --stdin            checks a PR title or body
+// SPUR_PR_AUTHOR: the PR author's login, set by CI in a PR (CR-045). Unset means no PR context.
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { checkCommitRange, checkText } from '../attribution-check.ts';
@@ -19,7 +20,8 @@ if (values.stdin) {
     process.stderr.write('attribution-check: pass a revision range (base..head) or --stdin\n');
     process.exit(2);
   }
-  problems = checkCommitRange(range, process.cwd()).flatMap((f) =>
+  const prAuthor = process.env.SPUR_PR_AUTHOR;
+  problems = checkCommitRange(range, process.cwd(), { prAuthor }).flatMap((f) =>
     f.problems.map((p) => `${f.sha.slice(0, 12)}: ${p}`),
   );
 }

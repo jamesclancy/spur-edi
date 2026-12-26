@@ -137,7 +137,7 @@ The object store is the [Versity S3 Gateway](https://github.com/versity/versityg
 
 ## Images
 
-Every image has a pinned version tag, checked by a test in `tools/stack-health`. `atmoz/sftp` publishes no version tags, so it is pinned to the digest of its `alpine` tag (SPEC-Q-017). `partner-simulator` is built locally as `spur-local/partner-simulator`; its Dockerfile pins the `node` base image by version and digest, checked by a test in `tools/partner-simulator`. Renovate proposes updates.
+Every image has a pinned version tag, checked by a test in `tools/stack-health`. `atmoz/sftp` publishes no version tags, so it is pinned to the digest of its `alpine` tag (SPEC-Q-017). `partner-simulator` is built locally as `spur-local/partner-simulator`; its Dockerfile pins the `node` base image by version and digest, checked by a test in `tools/partner-simulator`. Dependabot proposes updates after a 7-day cooldown (CR-045).
 
 ## Reset
 

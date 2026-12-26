@@ -40,7 +40,7 @@ Correctness is judged by tests the builders did not write for themselves: golden
 4. Contract checks.
 5. License allowlist: MIT, MIT-0, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, CC0-1.0, Unlicense, MPL-2.0 (unmodified), BlueOak-1.0.0 (Q-710). Anything else, including GPL, AGPL, LGPL, SSPL and unknown, fails. Every allowed license is compatible with releasing Spur under MIT; MPL-2.0 files keep their own license.
 6. osv-scanner: no high or critical findings without a recorded exception.
-7. Commit check: every commit message and the PR title pass commitlint (Conventional Commits); author and committer are the human account; no AI co-author trailers or AI attribution.
+7. Commit check: every commit message and the PR title pass commitlint (Conventional Commits); author and committer are the human account; no AI co-author trailers or AI attribution. CR-045: Dependabot's exact GitHub App identity (`dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>`) may author and commit dependency updates; commitlint skips its signed-off `deps` bump commits and its PR titles. Its commits still fail on AI trailers or attribution.
 8. Reviewer agent verdict that cites evidence (test names) for each acceptance criterion.
 9. No `TODO` without a work package or question id.
 
