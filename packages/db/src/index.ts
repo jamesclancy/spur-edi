@@ -20,3 +20,4 @@ export * from './repositories/rules.ts';
 export * from './seed.ts';
 export * from './seed-data.ts';
 export * from './tenant.ts';
+export * from './tenant-bootstrap.ts';
