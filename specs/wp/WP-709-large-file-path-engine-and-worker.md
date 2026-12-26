@@ -1,7 +1,6 @@
 # WP-709: Large-file path: the `large` queue in the engine and worker
 Phase: P7 · Packages: packages/ports (`queue.ts` per CR-044, queue contract suite), packages/domain (job schema comment only, if needed), packages/engine (receive routing, deliver routing, large-file cap), packages/adapters-local (memory and ElasticMQ queues), packages/adapters-aws (SQS queue URL for `large`), apps/worker (local consumer, new task entry `src/task/large.ts`), docker-compose (ElasticMQ queue config) · Depends on: WP-301, WP-301b, WP-302, WP-303, WP-307, WP-313, WP-604b, WP-306f
 Requirements: section 4 (size cap, "A Fargate path for large files is v1.1"); section 8 stage 1, physical jobs, REQ-ENG-002, REQ-ENG-003, REQ-ENG-008; NFR-06, NFR-08; ADR-007; CR-044
-Start condition: CR-044 has `Status: approved`. A builder that finds this unmet reports BLOCKED and stops; the factory's status script reads only WP ids, so it may list this package as ready.
 
 ## Goal
 Files above the Lambda cap and up to the large-file cap no longer fail. The ingest job stores them as

@@ -1,7 +1,6 @@
 # WP-720: Asynchronous bundle import
 Phase: P7 · Packages: apps/api (`sources/bundles.ts`, import runner seam, new `src/import-lambda.ts`), packages/adapters-aws (async invoke helper), infra/cdk (an `import` function in the application subnets with the API's database access), apps/cli (only if `spur config push` needs a longer wait) · Depends on: WP-719, WP-607, WP-602b, WP-604b
 Requirements: REQ-API-009; section 13 (`previewConfigImport`, `applyConfigImport` returns a run); section 4 (only the API and `migrate` reach Aurora); section 16 "Operations" (config promotion); Q-655 to Q-657, Q-726, Q-750; P7 backlog (`specs/backlog/P7.md`), entries of 2026-12-25: #317 review "move the bundle recompile out of the API request (asynchronous import), so large bundles never meet the gateway time limit"
-Start condition: Q-750 is answered. A builder that finds this unmet reports BLOCKED and stops; the factory's status script reads only WP ids, so it may list this package as ready.
 
 ## Goal
 `applyConfigImport` checks the diff hash, creates the import run and returns it at once; the recompile

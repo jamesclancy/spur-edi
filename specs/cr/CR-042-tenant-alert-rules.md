@@ -1,6 +1,6 @@
 # CR-042: Tenant alert rules: an API to set them, and delivery by email and webhook
 
-Raised by: Planner (P7), from Q-700 and the P7 backlog entry of 2026-12-25 (P6 plan, #325) · Date: 2026-12-26 · Status: proposed
+Raised by: Planner (P7), from Q-700 and the P7 backlog entry of 2026-12-25 (P6 plan, #325) · Date: 2026-12-26 · Status: approved
 Frozen contracts: `apps/api/schema.graphql` (alert rule types, one query, two mutations) and `packages/ports/src/config.ts` (`CompiledConfig.alertRules`). `packages/db/schema` does not change (`tenant.settings` is jsonb and `alertRuleSchema` already lives in `packages/domain`, not frozen). `packages/tracking/src/keys.ts` does not change (the throttle uses the existing state entry item, REQ-ST-001). `packages/grammar/schema` and `packages/mapping-sdk/index.d.ts` do not change.
 Blocks: WP-712 (alert rules API and snapshot) and WP-713 (alert evaluation and delivery), which start only after this CR is approved.
 Spec refs: section 16 "Observability" ("Tenant alert rules: email or webhook (for example Slack) on chosen error codes, partners or overdue acknowledgements"); section 4 (indexer, `Mailer`, `SecretStore`, `ConfigSnapshots`, REQ-ARC-006); section 7 (`tenant.settings`, state entry item); section 13; section 15 (role matrix, REQ-SEC-003, REQ-SEC-008, REQ-SEC-012); REQ-CH-004; REQ-ACK-004; Q-700; WP-605 "Out of scope"
@@ -140,4 +140,4 @@ Option A.
    namespace.
 
 ## Decision
-(pending)
+Approved by the spec owner (Clancy) on 2026-12-26.

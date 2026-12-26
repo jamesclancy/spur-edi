@@ -1,7 +1,6 @@
 # WP-712: Tenant alert rules: API, webhook secret and snapshot (CR-042)
 Phase: P7 · Packages: apps/api (`schema.graphql`, resolvers), packages/graphql (schema, resolvers, emitted SDL, mock), packages/ports (`config.ts` `CompiledConfig.alertRules`), packages/config-compiler (copy rules into the snapshot), packages/domain (limits on `alertRuleSchema`), apps/web (alert rules screen under admin) · Depends on: WP-012, WP-505, WP-512, WP-502
 Requirements: section 16 "Observability" (tenant alert rules); REQ-ARC-006, REQ-CH-004, REQ-SEC-003, REQ-SEC-008; section 15 role matrix; CR-042; Q-700; P7 backlog entry of 2026-12-25 (Q-700, P6 plan #325)
-Start condition: CR-042 has `Status: approved`. A builder that finds this unmet reports BLOCKED and stops; the factory's status script reads only WP ids, so it may list this package as ready.
 
 ## Goal
 Admins can read and set their tenant's alert rules and store a webhook URL per rule through the API, as

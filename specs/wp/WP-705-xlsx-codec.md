@@ -1,7 +1,6 @@
 # WP-705: Excel (`xlsx`) codec
-Phase: P7 · Packages: packages/edi-core (new `src/codecs/xlsx/`, one spreadsheet library dependency), packages/grammar-packs (sample and golden cases) · Depends on: WP-701, Q-743 (answered), WP-104, WP-110, WP-112
+Phase: P7 · Packages: packages/edi-core (new `src/codecs/xlsx/`, one spreadsheet library dependency), packages/grammar-packs (sample and golden cases) · Depends on: WP-701, WP-104, WP-110, WP-112
 Requirements: section 2 (`xlsx`, v1.1); REQ-GRM-004, REQ-GRM-006, REQ-GRM-009, REQ-GRM-014; CR-043; Q-743
-Start condition: Q-743 is answered. A builder that finds this unmet reports BLOCKED and stops; the factory's status script reads only WP ids, so it may list this package as ready.
 
 ## Goal
 An `EditypeCodec` for `xlsx` reads one worksheet of a workbook into records and writes a tree as a

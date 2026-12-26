@@ -1,7 +1,6 @@
 # WP-710: Spike: visual mapping on top of mapping scripts
 Phase: P7 · Packages: docs/spikes (new `visual-mapping.md`), tools/visual-mapping-spike (new, private, not published or deployed) · Depends on: WP-511, WP-528, WP-527, WP-206
 Requirements: section 18 ("a spike on visual mapping"); section 2 non-goals; section 10 (mapping scripts, SDK contract); section 14 (mapping studio); REQ-GRM-013, REQ-GRM-018; ADR-009; Q-747
-Start condition: Q-747 is answered. A builder that finds this unmet reports BLOCKED and stops; the factory's status script reads only WP ids, so it may list this package as ready.
 
 ## Goal
 A written report answers the questions of the decided Q-747: whether a visual mapping can be stored

@@ -1,6 +1,6 @@
 # CR-041: A per-tenant MFA policy, set through the API and enforced on every request
 
-Raised by: Planner (P7), from Q-699 and the P7 backlog entry of 2026-12-25 (P6 plan, #325) · Date: 2026-12-26 · Status: proposed
+Raised by: Planner (P7), from Q-699 and the P7 backlog entry of 2026-12-25 (P6 plan, #325) · Date: 2026-12-26 · Status: approved
 Frozen contracts: `apps/api/schema.graphql` (a field on `Tenant` and one mutation) and `packages/ports/src/auth.ts` (`Principal` gains an optional `mfa` flag). `packages/db/schema` does not change (`tenant.settings` is jsonb; `tenantSettingsSchema` is in `packages/domain`, not frozen). `packages/grammar/schema`, `packages/mapping-sdk/index.d.ts` and `packages/tracking/src/keys.ts` do not change.
 Blocks: WP-711 (per-tenant MFA policy), which starts only after this CR is approved.
 Spec refs: section 15 (REQ-SEC-002 "MFA policy per tenant", REQ-SEC-001, REQ-SEC-005, REQ-SEC-008, role matrix); section 13 (`me`, `Tenant`, REQ-API-002, REQ-API-003); section 7 (`tenant.settings`); section 14 (REQ-WEB-001); ADR-010 (Cognito, generic OIDC in code); CR-039 (access tokens reach the API); Q-699; WP-603b
@@ -115,4 +115,4 @@ Option A.
    cannot satisfy the policy and only federated users can.
 
 ## Decision
-(pending)
+Approved by the spec owner (Clancy) on 2026-12-26.

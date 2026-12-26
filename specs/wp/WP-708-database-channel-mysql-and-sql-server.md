@@ -1,7 +1,6 @@
 # WP-708: `database` channel dialects for MySQL and SQL Server
 Phase: P7 · Packages: packages/channels (`src/database/` dialects `mysql` and `mssql`, `mysql2` and `mssql` dependencies), docker-compose (a MySQL-compatible test service in the integration profile), packages/test-fixtures · Depends on: WP-707
 Requirements: section 11 (`database` row: mysql2, mssql drivers); REQ-CH-005, REQ-SEC-004, REQ-SEC-012; Q-746
-Start condition: Q-746 is answered. A builder that finds this unmet reports BLOCKED and stops; the factory's status script reads only WP ids, so it may list this package as ready.
 
 ## Goal
 The `database` channel's `dialect` setting accepts `mysql` and `mssql` besides `postgres`. Each dialect

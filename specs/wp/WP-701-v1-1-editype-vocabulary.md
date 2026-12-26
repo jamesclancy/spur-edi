@@ -1,7 +1,6 @@
 # WP-701: The v1.1 editype vocabulary in the contracts, domain, engine and console
-Phase: P7 · Packages: packages/grammar (schema, CHECKSUM, generated validator, typegen), packages/domain (`vocab.ts`), packages/mapping-sdk (`index.d.ts`, API report), packages/ports (`tracking.ts` `ControlNumberKey.standard`), packages/graphql (`Editype` enum mapping, emitted SDL), apps/api (`schema.graphql`), packages/engine (`sniff.ts`, editype switches), packages/edi-core (`CodecRegistry` message), apps/web (editype lists) · Depends on: CR-043 (approved), Q-740 to Q-744 (answered), WP-006, WP-007, WP-008, WP-102, WP-206, WP-303
+Phase: P7 · Packages: packages/grammar (schema, CHECKSUM, generated validator, typegen), packages/domain (`vocab.ts`), packages/mapping-sdk (`index.d.ts`, API report), packages/ports (`tracking.ts` `ControlNumberKey.standard`), packages/graphql (`Editype` enum mapping, emitted SDL), apps/api (`schema.graphql`), packages/engine (`sniff.ts`, editype switches), packages/edi-core (`CodecRegistry` message), apps/web (editype lists) · Depends on: WP-006, WP-007, WP-008, WP-102, WP-206, WP-303
 Requirements: section 2 capability catalogue (v1.1 editypes); REQ-GRM-001, REQ-GRM-013; section 8 stage 2 (sniffing); section 13 `Editype`; CR-043; Q-014 point 3
-Start condition: CR-043 has `Status: approved`, and Q-740 to Q-744 are answered. A builder that finds this unmet reports BLOCKED and stops; the factory's status script reads only WP ids, so it may list this package as ready.
 
 ## Goal
 The frozen contracts and the shared vocabulary know the four v1.1 editypes, exactly as CR-043 is
@@ -10,7 +9,7 @@ syntax properties, `Editype` has the new values in GraphQL, the SDK and the doma
 switches over editypes handles them. Until a codec is registered, a route, rule or parse that uses one
 of them is refused with `CONFIG_INVALID` ("no codec for editype ..."), so the codecs (WP-702 to WP-706)
 can land in any order. Sniffing recognises TRADACOMS, IDoc and xlsx inputs as CR-043 point 5 says.
-This package starts only after CR-043 is approved; its PR is the only one that edits the frozen files.
+CR-043 was approved on 2026-12-26; this package's PR is the only one that edits the frozen files.
 
 ## Inputs
 - CR-043 as approved (its Decision section), and the decided Q-740 to Q-744 for the syntax properties kept.

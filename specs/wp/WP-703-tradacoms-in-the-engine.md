@@ -1,7 +1,6 @@
 # WP-703: TRADACOMS in the engine: partner resolution, envelope profiles and control numbers
 Phase: P7 · Packages: packages/domain (`config/envelope.ts` TRADACOMS profile schema), packages/engine (`parse/partners.ts`, `parse/envelope.ts`, `envelope/write.ts`, `envelope/step.ts`, `flush/stage.ts`), packages/graphql (envelope profile validation message only), apps/web (schema-driven profile form fields only, if the form needs labels) · Depends on: WP-702, WP-701, WP-306, WP-306b, WP-306f, WP-303b, WP-502
 Requirements: section 12 (REQ-ENV-003, REQ-ENV-004, REQ-ENV-005, partner resolution); section 8 stages 2 and 4; REQ-ENG-040..047; CR-043 point 4; Q-741
-Start condition: Q-741 is answered. A builder that finds this unmet reports BLOCKED and stops; the factory's status script reads only WP ids, so it may list this package as ready.
 
 ## Goal
 TRADACOMS files flow end to end. On the way in, partners are resolved from the STX sender and

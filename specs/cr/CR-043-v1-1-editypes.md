@@ -1,6 +1,6 @@
 # CR-043: The v1.1 editypes `idoc`, `tradacoms`, `xlsx` and `template` in the frozen contracts
 
-Raised by: Planner (P7), from section 18 ("P7 (v1.1) adds the `idoc`, `tradacoms`, `xlsx` and `template` editypes") and Q-014 point 3 · Date: 2026-12-26 · Status: proposed
+Raised by: Planner (P7), from section 18 ("P7 (v1.1) adds the `idoc`, `tradacoms`, `xlsx` and `template` editypes") and Q-014 point 3 · Date: 2026-12-26 · Status: approved
 Frozen contracts: `packages/grammar/schema/grammar.v1.json` (and its `CHECKSUM`), `apps/api/schema.graphql` (`Editype`), `packages/mapping-sdk/index.d.ts` (`Editype`, and its API report), `packages/ports/src/tracking.ts` (`ControlNumberKey.standard`). `packages/db/schema` does not change (editype columns are `text`). `packages/tracking/src/keys.ts` does not change (it already takes `standard: string`).
 Blocks: WP-701 (applies this CR), and through it WP-702 to WP-706.
 Spec refs: section 2 capability catalogue (editypes in v1.1); section 9 (grammar document, per-editype extras, REQ-GRM-001, REQ-GRM-004 to REQ-GRM-010, REQ-GRM-012, REQ-GRM-014); section 8 stage 2 (`auto` sniffing); section 10 (SDK `Editype`); section 12 (envelope profiles, REQ-ENV-003 to REQ-ENV-005); section 13 (`Editype` enum); Q-014 point 3 (the union stays closed until v1.1); ADR-012; Q-740 to Q-744
@@ -95,4 +95,4 @@ otherwise.
 3. **Per-editype semantics:** Q-741 (TRADACOMS), Q-742 (IDoc), Q-743 (xlsx), Q-744 (template).
 
 ## Decision
-(pending)
+Approved by the spec owner (Clancy) on 2026-12-26.

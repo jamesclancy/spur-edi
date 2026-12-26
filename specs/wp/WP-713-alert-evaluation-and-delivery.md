@@ -1,7 +1,6 @@
 # WP-713: Tenant alert evaluation in the indexer and delivery by email and webhook (CR-042)
 Phase: P7 · Packages: apps/indexer (rule evaluation, throttle, senders), packages/engine (`metrics.ts` `AlertDeliveryFailures`; refuse script state writes to `sys.` namespaces if CR-042 open point 7 is approved), packages/channels (destination policy and an HTTPS client for webhooks, exported helper only), infra/cdk (indexer role: SES, alert webhook secrets) · Depends on: WP-712, WP-312, WP-604, WP-604b, WP-602, WP-531
 Requirements: section 16 "Observability" (tenant alert rules, metrics); section 4 (indexer in process and on Streams; `Mailer`, `SecretStore`, `ConfigSnapshots`); REQ-SEC-012, REQ-ACK-004, REQ-ST-001, REQ-CON-008; CR-042; Q-700
-Start condition: CR-042 has `Status: approved`. A builder that finds this unmet reports BLOCKED and stops; the factory's status script reads only WP ids, so it may list this package as ready.
 
 ## Goal
 The indexer evaluates each tenant's alert rules on the tracking changes it already receives, locally

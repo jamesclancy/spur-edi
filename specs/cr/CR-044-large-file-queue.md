@@ -1,6 +1,6 @@
 # CR-044: A `large` job queue for the Fargate path for large files
 
-Raised by: Planner (P7), from section 18 ("a Fargate path for large files"), section 4 ("A Fargate path for large files is v1.1") and ADR-007 · Date: 2026-12-26 · Status: proposed
+Raised by: Planner (P7), from section 18 ("a Fargate path for large files"), section 4 ("A Fargate path for large files is v1.1") and ADR-007 · Date: 2026-12-26 · Status: approved
 Frozen contracts: `packages/ports/src/queue.ts` (`QueueName` adds `large`). `apps/api/schema.graphql`, `packages/db/schema`, `packages/grammar/schema`, `packages/mapping-sdk/index.d.ts` and `packages/tracking/src/keys.ts` do not change.
 Blocks: WP-709 (large-file path in the engine and worker) and WP-709b (its infrastructure).
 Spec refs: section 4 "AWS topology" (size cap, functions, DLQs), "Local topology"; section 8 stage 1, physical jobs, REQ-ENG-002, REQ-ENG-003, REQ-ENG-008, REQ-ENG-009; section 16 NFR-06; section 2 "Serverless by default"; section 20 D-04 and the "Lambda limits for very large files" risk; ADR-007; CR-040 (merge batch `maxBytes`)
@@ -85,4 +85,4 @@ Option A.
    is unaffected. Suggested: no new latency target for large files.
 
 ## Decision
-(pending)
+Approved by the spec owner (Clancy) on 2026-12-26. Option A: a `large` queue and an EventBridge Pipe that runs one Fargate task per message.

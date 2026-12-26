@@ -1,7 +1,6 @@
 # WP-709b: Large-file path infrastructure: queue, EventBridge Pipe and Fargate task
 Phase: P7 · Packages: infra/cdk (workers stack: `large` queue and DLQ, Pipe, ECS cluster and Fargate task definition, worker container image asset, roles), apps/worker (Dockerfile for the task image) · Depends on: WP-709, WP-602, WP-601, WP-605
 Requirements: section 4 "AWS topology" (DLQ with `maxReceiveCount` 5, channel subnets for traffic to partners, NAT Elastic IPs); section 2 (serverless by default); REQ-SEC-011, REQ-SEC-012; section 16 alarms (any DLQ message); CR-044
-Start condition: CR-044 has `Status: approved`. A builder that finds this unmet reports BLOCKED and stops; the factory's status script reads only WP ids, so it may list this package as ready.
 
 ## Goal
 The workers stack synthesizes the large-file path of CR-044: a `large` SQS queue with its DLQ, an

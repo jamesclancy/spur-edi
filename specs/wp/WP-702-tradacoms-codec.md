@@ -1,20 +1,18 @@
 # WP-702: TRADACOMS codec: tokenizer, envelope scan and writer
-Phase: P7 · Packages: packages/edi-core (new `src/codecs/tradacoms/`), packages/grammar-packs (TRADACOMS sample and golden cases), packages/test-fixtures · Depends on: WP-701, Q-740 and Q-741 (answered), WP-102, WP-103, WP-108, WP-110, WP-112
+Phase: P7 · Packages: packages/edi-core (new `src/codecs/tradacoms/`), packages/grammar-packs (TRADACOMS sample and golden cases), packages/test-fixtures · Depends on: WP-701, WP-701b, WP-102, WP-103, WP-108, WP-110, WP-112
 Requirements: section 2 (`tradacoms`, v1.1); REQ-GRM-004, REQ-GRM-005, REQ-GRM-006, REQ-GRM-009, REQ-GRM-010, REQ-GRM-014; CR-043; Q-741
-Start condition: Q-740 and Q-741 are answered and the spec owner's TRADACOMS syntax text is in section 9. A builder that finds this unmet reports BLOCKED and stops; the factory's status script reads only WP ids, so it may list this package as ready.
 
 ## Goal
 An `EditypeCodec` for `tradacoms` tokenizes and writes TRADACOMS transmissions as the decided Q-741
-and the section 9 text written for Q-740 describe: STX..END transmissions, optional BAT..EOB batches as
+and the section 9 text of WP-701b describe: STX..END transmissions, optional BAT..EOB batches as
 functional groups, and MHD..MTR messages as documents, with the fixed separators, the release
 character and the `=` tag separator. `scanEnvelope` finds transmissions, batches and message
 boundaries without building trees, so the parse stage can chunk large files (REQ-ENG-008). The reader
 checks MTR segment counts and the END message count and reports mismatches as `ENVELOPE_INVALID`
-issues with the REQ-GRM-004 fields. Builders read only the syntax text the spec owner provides under
-Q-740.
+issues with the REQ-GRM-004 fields. Builders work from section 9 (WP-701b), and may read only the sources Q-740 names, for syntax only.
 
 ## Inputs
-- The decided Q-740 and Q-741, and the section 9 bullet the spec owner adds for TRADACOMS.
+- The decided Q-740 and Q-741, and the section 9 TRADACOMS subsection of WP-701b.
 - `packages/edi-core/src/codec.ts` (`EditypeCodec`, `InterchangeInfo`, `DocumentBoundary`), the EDIFACT codec as the closest structure (`src/codecs/edifact/`), `issue-log.ts`, `node-bound.ts`.
 - The golden and property suite harness of WP-112.
 

@@ -1,7 +1,6 @@
 # WP-707: The `database` channel with PostgreSQL: read rows as a JSON document, write rows
 Phase: P7 · Packages: packages/channels (new `src/database/` with a driver seam and the `pg` dialect), apps/worker (`src/aws.ts` and `src/local/channels.ts` registration), apps/api (`channel-registry.ts` registration), docker-compose (a `partnerdb` database and role for the twin, if the existing Postgres service is reused), packages/test-fixtures · Depends on: WP-401, WP-413, WP-414, WP-531, WP-604b, WP-310b
 Requirements: section 11 (`database` row; REQ-CH-002, REQ-CH-004, REQ-CH-005, REQ-CH-007, REQ-CH-011, REQ-CH-013); REQ-SEC-003, REQ-SEC-004, REQ-SEC-012; NFR-06; section 2 (`database` in v1.1); Q-745
-Start condition: Q-745 is answered. A builder that finds this unmet reports BLOCKED and stops; the factory's status script reads only WP ids, so it may list this package as ready.
 
 ## Goal
 Channels of type `database` read rows from a partner's PostgreSQL database as one JSON document per

@@ -1,7 +1,6 @@
 # WP-706: The `template` editype: render trees through a text template
-Phase: P7 · Packages: packages/edi-core (new `src/codecs/template/`), packages/grammar (template parse check at grammar validation), packages/engine (refuse `template` on inbound paths), packages/grammar-packs (sample and golden cases) · Depends on: WP-701, Q-744 (answered), WP-102, WP-110, WP-305
+Phase: P7 · Packages: packages/edi-core (new `src/codecs/template/`), packages/grammar (template parse check at grammar validation), packages/engine (refuse `template` on inbound paths), packages/grammar-packs (sample and golden cases) · Depends on: WP-701, WP-102, WP-110, WP-305
 Requirements: section 2 ("text templates", v1.1); section 9 (paths); REQ-GRM-004, REQ-GRM-009, REQ-GRM-010, REQ-GRM-013; CR-043; Q-744
-Start condition: Q-744 is answered. A builder that finds this unmet reports BLOCKED and stops; the factory's status script reads only WP ids, so it may list this package as ready.
 
 ## Goal
 Grammars with `editype: template` render a mapping's output tree as text through the template in

@@ -1,7 +1,6 @@
 # WP-711: Per-tenant MFA policy (CR-041)
 Phase: P7 · Packages: apps/api (`schema.graphql`, auth check, `setTenantMfaRequired` resolver), packages/ports (`auth.ts` `Principal.mfa`), packages/domain (`tenantSettingsSchema.mfaRequired`), packages/graphql (schema, resolver, emitted SDL, mock), packages/adapters-local (`token-oidc.ts` `amr` mapping), packages/adapters-aws (pre-token-generation handler), infra/cdk (trigger on the user pool), apps/web (MFA-required page, tenant setting toggle on the admin screen), compose identity twin config · Depends on: WP-603b, WP-532, WP-535, WP-505, WP-512
 Requirements: REQ-SEC-002, REQ-SEC-001, REQ-SEC-005, REQ-SEC-008; section 13; section 15 role matrix; CR-041; Q-699; P7 backlog entry of 2026-12-25 (Q-699, P6 plan #325)
-Start condition: CR-041 has `Status: approved`. A builder that finds this unmet reports BLOCKED and stops; the factory's status script reads only WP ids, so it may list this package as ready.
 
 ## Goal
 A tenant admin can require MFA for the tenant, and the API then refuses every user request scoped to
