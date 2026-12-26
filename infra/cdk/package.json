@@ -23,6 +23,7 @@
   "devDependencies": {
     "@biomejs/biome": "catalog:",
     "@spur/api": "workspace:*",
+    "@spur/engine": "workspace:*",
     "@spur/indexer": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@spur/worker": "workspace:*",

@@ -29,7 +29,7 @@ import {
   Source,
 } from 'aws-cdk-lib/aws-s3-deployment';
 import { Construct } from 'constructs';
-import { SECRETS_EXTENSION } from './spur-function.ts';
+import { OTEL_WRAPPER, SECRETS_EXTENSION, tracingOptions } from './spur-function.ts';
 
 /** Where the static assets sit in the bucket; CloudFront's S3 origin path. */
 export const ASSETS_PREFIX = '_assets';
@@ -62,6 +62,8 @@ export interface NextSiteProps {
   readonly memoryMiB: number;
   readonly timeoutSeconds: number;
   readonly logRetentionDays: number;
+  /** The ADOT layer of the server's traces (WP-605). */
+  readonly adotLayerArn: string;
   readonly removalPolicy: RemovalPolicy;
   /** The server's environment: names, URLs and ARNs only, never a secret value (Q-692). */
   readonly environment: Readonly<Record<string, string>>;
@@ -84,6 +86,8 @@ export interface NextSiteProps {
 export class NextSite extends Construct {
   readonly bucket: Bucket;
   readonly server: LambdaFunction;
+  /** The server function's fixed name, as a plain string (for the dashboard, WP-605). */
+  readonly serverFunctionName: string;
   readonly role: Role;
   readonly distribution: Distribution;
 
@@ -108,8 +112,9 @@ export class NextSite extends Construct {
       removalPolicy: props.removalPolicy,
     });
     logGroup.grantWrite(this.role);
+    this.serverFunctionName = `${props.name}-server`;
     this.server = new LambdaFunction(this, 'Server', {
-      functionName: `${props.name}-server`,
+      functionName: this.serverFunctionName,
       description: 'spur console: OpenNext server function',
       runtime: Runtime.NODEJS_24_X,
       architecture: Architecture.ARM_64,
@@ -121,7 +126,8 @@ export class NextSite extends Construct {
       logGroup,
       // Q-692 point 3: the session and OIDC secrets are read through the extension.
       paramsAndSecrets: SECRETS_EXTENSION,
-      environment: { ...props.environment },
+      environment: { ...props.environment, AWS_LAMBDA_EXEC_WRAPPER: OTEL_WRAPPER },
+      ...tracingOptions(this, props.adotLayerArn),
     });
     // Q-775: a public function URL. CloudFront origin access control signs requests to a function
     // URL, but then every POST must carry its body's SHA-256, which browsers do not send. So

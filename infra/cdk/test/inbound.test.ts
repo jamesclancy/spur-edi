@@ -143,8 +143,39 @@ describe.each(ENVIRONMENT_NAMES)('inbound stack (%s)', (env) => {
         'Allow sqs:SendMessage,sqs:GetQueueAttributes,sqs:GetQueueUrl on <process-queue-arn>',
         `Allow kms:Decrypt on <key-arn> if ${VIA('s3', 'sqs', 'dynamodb')}`,
         `Allow kms:GenerateDataKey on <key-arn> if ${VIA('s3', 'sqs')}`,
+        // WP-605: active tracing.
+        'Allow xray:PutTraceSegments,xray:PutTelemetryRecords on *',
       ].sort(),
     );
+  });
+
+  it('WP-605 both rules send what EventBridge cannot deliver to the inbound events DLQ, which only they may write', () => {
+    const t = template();
+    const dlq = resources(t, 'AWS::SQS::Queue').find(
+      ([, q]) => q.Properties.QueueName === `spur-${env}-inbound-events-dlq`,
+    );
+    expect(dlq).toBeDefined();
+    const [dlqId] = dlq as [string, Resource];
+    const rules = resources(t, 'AWS::Events::Rule');
+    expect(rules).toHaveLength(2);
+    for (const [, rule] of rules) {
+      const targets = rule.Properties.Targets as { DeadLetterConfig?: unknown }[];
+      expect(targets.map((x) => x.DeadLetterConfig)).toEqual([
+        { Arn: { 'Fn::GetAtt': [dlqId, 'Arn'] } },
+      ]);
+    }
+    const [, policy] = resources(t, 'AWS::SQS::QueuePolicy').find(([, p]) =>
+      JSON.stringify(p.Properties.Queues).includes(dlqId),
+    ) as [string, Resource];
+    const allows = (
+      policy.Properties.PolicyDocument as { Statement: Record<string, unknown>[] }
+    ).Statement.filter((x) => x.Effect === 'Allow');
+    expect(allows).toHaveLength(2);
+    for (const allow of allows) {
+      expect(allow.Principal).toEqual({ Service: 'events.amazonaws.com' });
+      expect(allow.Action).toBe('sqs:SendMessage');
+      expect(JSON.stringify(allow.Condition)).toMatch(/"ArnEquals":\{"aws:SourceArn":/);
+    }
   });
 
   it('Q-134 WP-602c AC6 a rule sends Object Created events for t/*/inbox/* in the payload bucket, and no other key, to job-ingest', () => {
@@ -259,7 +290,10 @@ describe.each(ENVIRONMENT_NAMES)('inbound stack (%s)', (env) => {
 
   it('REQ-SEC-011 WP-602c AC5 no Resource "*" and every role has a fixed name', () => {
     expect(wildcardResourceViolations(template())).toEqual([]);
-    expect(wildcardActions(template())).toEqual([]);
+    expect(wildcardActions(template())).toEqual([
+      'xray:PutTelemetryRecords',
+      'xray:PutTraceSegments',
+    ]);
     for (const [, role] of resources(template(), 'AWS::IAM::Role')) {
       expect(String(role.Properties.RoleName)).toMatch(new RegExp(`^spur-${env}-`));
     }
@@ -401,6 +435,12 @@ describe('SES receipt rules from config (WP-602c AC8)', () => {
       'Allow ses:SetActiveReceiptRuleSet on *',
     ]);
     expect(wildcardResourceViolations(t)).toEqual([]);
+    // WP-605: CDK's activation handler logs to a group with the configured retention.
+    const [, handler] = resources(t, 'AWS::Lambda::Function')[0] as [string, Resource];
+    const group = (handler.Properties.LoggingConfig as { LogGroup: { Ref: string } }).LogGroup.Ref;
+    expect(t.findResources('AWS::Logs::LogGroup')[group]?.Properties.RetentionInDays).toBe(
+      loadEnvironmentConfig('test').logRetentionDays,
+    );
   });
 
   it('REQ-SEC-004 WP-602c AC7 an old Transfer security policy is refused, and internal endpoints use the application subnets without addresses', () => {
