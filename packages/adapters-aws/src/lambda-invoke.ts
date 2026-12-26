@@ -20,9 +20,13 @@ export interface AwsLambdaInvokeOptions {
  * goes as UTF-8 JSON; `FunctionError` comes back when the function threw.
  */
 export function createAwsLambdaInvoke(options: AwsLambdaInvokeOptions): LambdaInvoke {
-  const client: LambdaSender =
+  return invokeWith(
     options.client ??
-    new LambdaClient({ region: options.region, maxAttempts: options.maxAttempts ?? 2 });
+      new LambdaClient({ region: options.region, maxAttempts: options.maxAttempts ?? 2 }),
+  );
+}
+
+function invokeWith(client: LambdaSender): LambdaInvoke {
   return async ({ functionName, payload }) => {
     const output = await client.send(
       new InvokeCommand({
@@ -36,4 +40,33 @@ export function createAwsLambdaInvoke(options: AwsLambdaInvokeOptions): LambdaIn
       ...(output.FunctionError === undefined ? {} : { functionError: output.FunctionError }),
     };
   };
+}
+
+export interface OperatorLambdaInvokeOptions {
+  /** The region; default the SDK's chain (AWS_REGION, the profile). */
+  region?: string;
+  /** A client to use instead of `operatorLambdaClient` (tests). */
+  client?: LambdaSender;
+}
+
+/**
+ * The client an operator command uses (WP-606b): the default credential and region chains of the
+ * person running it, and one attempt, so a slow answer never makes the function run twice.
+ */
+export function operatorLambdaClient(options: { region?: string }): LambdaClient {
+  return new LambdaClient({
+    maxAttempts: 1,
+    ...(options.region === undefined ? {} : { region: options.region }),
+  });
+}
+
+/**
+ * A synchronous `RequestResponse` invoke for operator commands such as `spur admin create-tenant`
+ * (Q-698), with the operator's own AWS credentials: who may invoke is the operator's IAM grant,
+ * not the application's.
+ */
+export function createOperatorLambdaInvoke(
+  options: OperatorLambdaInvokeOptions = {},
+): LambdaInvoke {
+  return invokeWith(options.client ?? operatorLambdaClient(options));
 }

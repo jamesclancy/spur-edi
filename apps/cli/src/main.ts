@@ -3,7 +3,7 @@ import type { GrammarSource } from '@spur/grammar';
 import type { ConnectRunTarget } from './run.ts';
 
 // `spur`, the command line (section 6 `apps/cli`): `spur mapping test`, `spur run` (WP-310) and
-// `spur config pull | diff | push` (WP-607).
+// `spur config pull | diff | push` (WP-607) and `spur admin create-tenant` (WP-606b).
 // Exit codes for CI (section 18): 0 when every case passes, 1 when a case fails or the mapping does
 // not compile, 2 for usage errors and a folder or fixture that cannot be read. `spur run` keeps the
 // same meanings: 0 ok, 1 the run ended in error, 2 usage.
@@ -11,6 +11,13 @@ import type { ConnectRunTarget } from './run.ts';
 export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
 export const EXIT_USAGE = 2;
+
+/** One synchronous Lambda invoke with the operator's AWS credentials (`spur admin`). */
+export type OperatorInvoke = (input: {
+  functionName: string;
+  payload: string;
+  region?: string;
+}) => Promise<{ payload: string; functionError?: string | undefined }>;
 
 export interface CliIo {
   stdout(text: string): void;
@@ -29,11 +36,14 @@ export interface CliIo {
   fetch?: (input: URL, init: RequestInit) => Promise<Response>;
   /** How `spur config push` waits between polls; defaults to setTimeout. */
   sleep?: (ms: number) => Promise<void>;
+  /** How `spur admin` invokes the migrate function; defaults to the AWS SDK (adapters-aws). */
+  operatorInvoke?: OperatorInvoke;
 }
 
 export const USAGE = `Usage: spur mapping test <dir> [--json] [--case <name>]
        spur run <routeCode> | --file <path> --channel <code> (spur run --help)
        spur config pull | diff | push ... (spur config --help)
+       spur admin create-tenant ... (spur admin --help)
 
 Runs the test cases of the mapping in <dir> and exits 0 when all pass.
 
@@ -98,6 +108,10 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
   if (group === 'config') {
     const { configCommand } = await import('./config/command.ts');
     return configCommand(command === undefined ? [] : [command, ...rest], io);
+  }
+  if (group === 'admin') {
+    const { adminCommand } = await import('./admin.ts');
+    return adminCommand(command === undefined ? [] : [command, ...rest], io);
   }
   io.stderr(`spur: unknown command ${[group, command].filter(Boolean).join(' ')}\n\n${USAGE}`);
   return EXIT_USAGE;

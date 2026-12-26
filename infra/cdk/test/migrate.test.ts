@@ -196,6 +196,40 @@ describe.each(ENVIRONMENT_NAMES)('migrate stack (%s)', (env) => {
     expect(wildcardResourceViolations(template())).toEqual([]);
   });
 
+  it('REQ-SEC-011 Q-698 WP-606b deliverable 4 the app adds no invoker of migrate: no permission, URL or invoke grant on it anywhere', () => {
+    const { templates } = synthEnvironment(env);
+    const invokeGrants: string[] = [];
+    for (const [stack, t] of Object.entries(templates)) {
+      for (const type of ['AWS::Lambda::Permission', 'AWS::Lambda::Url']) {
+        const onMigrate = resources(t, type).filter(([, r]) => /migrate/i.test(json(r.Properties)));
+        expect({ stack, type, onMigrate }).toEqual({ stack, type, onMigrate: [] });
+      }
+      for (const [, policy] of [
+        ...resources(t, 'AWS::IAM::Policy'),
+        ...resources(t, 'AWS::IAM::ManagedPolicy'),
+      ]) {
+        const doc = policy.Properties.PolicyDocument as { Statement: PolicyStatementJson[] };
+        for (const s of doc.Statement) {
+          const actions = asArray(s.Action);
+          if (!actions.some((a) => a === '*' || /^lambda:(\*|Invoke)/.test(a))) continue;
+          const target = json(s.Resource);
+          invokeGrants.push(target);
+          expect({ stack, target }).not.toEqual({
+            stack,
+            target: expect.stringMatching(/migrate/i),
+          });
+          expect(asArray(s.Resource)).not.toContain('*');
+        }
+      }
+    }
+    // The app's invoke grants: the API's on the connection test function (Q-726) and the
+    // scheduler's on housekeeping (section 16). A new one has to be added here on purpose.
+    for (const target of invokeGrants) {
+      expect(target).toMatch(/(ChannelTestFunction|HousekeepingFunction)[A-Za-z0-9]*"/);
+    }
+    expect(invokeGrants.length).toBeGreaterThan(0);
+  });
+
   it('section 16 REQ-DB-005 the migrate stack deploys before new code: it depends on no code stack, and workers, api and inbound depend on it', () => {
     const { stacks } = synthEnvironment(env);
     const names = (stack: Stack) => stack.dependencies.map((d) => d.stackName).sort();

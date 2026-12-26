@@ -1,6 +1,8 @@
 // Entry point of the `migrate` Lambda (WP-606, section 16): forward-only migrations as the owner
 // role, the spur_app password, and the search index template and ISM policy, before new code is
-// switched in. The deploy workflow invokes it with `{ "command": "migrate" }`.
+// switched in. The deploy workflow invokes it with `{ "command": "migrate" }`. An operator
+// invokes it with `{ "command": "create-tenant", ... }` to make a tenant and its first admin
+// (WP-606b, Q-698): `spur admin create-tenant`.
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
 import {
   awsAdapterEnvSchema,
@@ -13,12 +15,20 @@ import {
   openSearchTransport,
   type SearchBootstrapOptions,
 } from '@spur/adapters-aws';
-import type { Logger } from '@spur/adapters-local';
+import { type Logger, SystemClock } from '@spur/adapters-local';
 import {
+  type CreateTenantInput,
+  type CreateTenantResult,
   connectionConfigFor,
   createDbClient,
+  createTenantWithAdmin,
+  type Database,
+  databaseOn,
   type Migration,
+  maskEmail,
   migrateUp,
+  migrationStatus,
+  parseCreateTenantInput,
   type Queryable,
 } from '@spur/db';
 import { SpurError } from '@spur/domain';
@@ -82,14 +92,43 @@ function parseMigrateEnv(source: Record<string, string | undefined>): MigrateEnv
   return parsed.data;
 }
 
-const eventSchema = z
+const migrateEventSchema = z
   .object({ command: z.literal('migrate').default('migrate') })
   .strict()
   .optional();
 
+type MigrateEvent = { command: 'migrate' } | { command: 'create-tenant'; input: CreateTenantInput };
+
+/**
+ * The two commands (Q-698: no other is added). Checked before any secret is read; an error names
+ * fields only, never values (the email is personal data).
+ */
+function parseEvent(event: unknown): MigrateEvent {
+  if (
+    typeof event === 'object' &&
+    event !== null &&
+    (event as { command?: unknown }).command === 'create-tenant'
+  ) {
+    const { command: _, ...input } = event as Record<string, unknown>;
+    return { command: 'create-tenant', input: parseCreateTenantInput(input) };
+  }
+  const parsed = migrateEventSchema.safeParse(event ?? undefined);
+  if (parsed.success) return { command: 'migrate' };
+  const fields = parsed.error.issues.flatMap((i) =>
+    i.code === 'unrecognized_keys' ? i.keys : [i.path.join('.')],
+  );
+  throw new SpurError(
+    'CONFIG_INVALID',
+    'The migrate event takes { "command": "migrate" } or { "command": "create-tenant", ... }',
+    { details: { fields: [...new Set(fields)].sort() } },
+  );
+}
+
 /** One database session: the advisory lock and each migration's transaction need it. */
 export interface MigrateConnection {
   client: Queryable;
+  /** Drizzle on the same session, for the tenant bootstrap; set by `openMigrateConnection`. */
+  db?: Database;
   close(): Promise<void>;
 }
 
@@ -99,6 +138,17 @@ export interface MigrateResult {
   applied: string[];
   /** What the search bootstrap installed (REQ-SRCH-002). */
   search: { indexTemplate: string; ismPolicy: string };
+}
+
+/** What `create-tenant` returns (Q-698); `apiKey` only on the call that made it. */
+export interface CreateTenantCommandResult extends CreateTenantResult {
+  command: 'create-tenant';
+}
+
+/** The handler: `create-tenant` returns the bootstrap result, anything else the migrate one. */
+export interface MigrateHandler {
+  (event: { command: 'create-tenant' }): Promise<CreateTenantCommandResult>;
+  (event?: unknown): Promise<MigrateResult>;
 }
 
 export interface MigrateHandlerOptions {
@@ -112,7 +162,20 @@ export interface MigrateHandlerOptions {
   search?: SearchBootstrapOptions;
   /** The migrations; default the ones shipped next to the bundle (packages/db). */
   migrations?: Migration[];
+  /** The tenant bootstrap on the owner session; default `createTenantWithAdmin` (WP-606b). */
+  createTenant?: (
+    session: MigrateConnection,
+    input: CreateTenantInput,
+  ) => Promise<CreateTenantResult>;
 }
+
+/** `createTenantWithAdmin` on the session's Drizzle client. */
+const createTenantOnSession = (session: MigrateConnection, input: CreateTenantInput) => {
+  if (session.db === undefined) {
+    throw new SpurError('INTERNAL', 'The migrate session has no database client');
+  }
+  return createTenantWithAdmin(session.db, input, { clock: new SystemClock() });
+};
 
 /** One session from a pool of one, closed with the pool. */
 export async function openMigrateConnection(config: {
@@ -124,6 +187,7 @@ export async function openMigrateConnection(config: {
     const session = await db.pool.connect();
     return {
       client: session,
+      db: databaseOn(session),
       close: async () => {
         session.release();
         await db.close();
@@ -188,6 +252,14 @@ END $$`);
   const verifier = scramSha256Verifier(password);
   if (!VERIFIER.test(verifier)) throw new SpurError('INTERNAL', 'Bad password verifier');
   await client.query(`ALTER ROLE ${APP_ROLE} WITH LOGIN PASSWORD '${verifier}'`);
+  await checkAppRole(client);
+}
+
+/**
+ * Throws unless spur_app exists and cannot bypass row-level security, itself or through a role
+ * it is a member of (REQ-SEC-001). Reads only.
+ */
+async function checkAppRole(client: Queryable): Promise<void> {
   const { rows } = await client.query<{
     rolsuper: boolean;
     rolbypassrls: boolean;
@@ -230,7 +302,7 @@ function credentialsOf(url: string): { user: string; password: string } {
 export function createMigrateHandler(
   source: Record<string, string | undefined>,
   options: MigrateHandlerOptions = {},
-): (event: unknown) => Promise<MigrateResult> {
+): MigrateHandler {
   const env = parseMigrateEnv(source);
   const logger = options.logger ?? stdoutLog;
   const connect = options.connect ?? openMigrateConnection;
@@ -241,18 +313,55 @@ export function createMigrateHandler(
     sslRootCert: env.SPUR_DATABASE_CA_FILE,
   };
   let transport = options.transport;
+  const createTenant = options.createTenant ?? createTenantOnSession;
 
-  return async (event) => {
-    const parsed = eventSchema.safeParse(event ?? undefined);
-    if (!parsed.success) {
-      throw new SpurError(
-        'CONFIG_INVALID',
-        'The migrate event takes only { "command": "migrate" }',
-        {
-          details: { fields: [...new Set(parsed.error.issues.map((i) => i.path.join('.')))] },
-        },
-      );
+  /**
+   * `create-tenant` (WP-606b, Q-698): as the owner, over the same verify-full connection, once
+   * spur_app is checked and every shipped migration is applied. It sets no password and
+   * migrates nothing. The email is logged masked; the API key is returned, never logged.
+   */
+  const runCreateTenant = async (input: CreateTenantInput): Promise<CreateTenantCommandResult> => {
+    invalidateDatabaseUrl(env.SPUR_DATABASE_OWNER_SECRET_ARN, env.SPUR_DATABASE_HOST, urlOptions);
+    const ownerUrl = await databaseUrlFromSecret(
+      env.SPUR_DATABASE_OWNER_SECRET_ARN,
+      env.SPUR_DATABASE_HOST,
+      urlOptions,
+    );
+    const config = connectionConfigFor('aws', ownerUrl, 'SPUR_DATABASE_OWNER_SECRET_ARN');
+    logger.info('migrate.create_tenant.start', {
+      slug: input.slug,
+      adminEmail: maskEmail(input.adminEmail),
+      apiKeyRequested: input.apiKeyName !== undefined,
+    });
+    const session = await connect(config);
+    let result: CreateTenantResult;
+    try {
+      await checkAppRole(session.client);
+      const pending = (await migrationStatus(session.client, options.migrations))
+        .filter((m) => !m.applied)
+        .map((m) => m.id);
+      if (pending.length > 0) {
+        throw new SpurError('CONFLICT', 'Migrations are pending: run migrate first', {
+          details: { pending },
+        });
+      }
+      result = await createTenant(session, input);
+    } finally {
+      await session.close();
     }
+    logger.info('migrate.create_tenant.done', {
+      tenantId: result.tenantId,
+      slug: result.slug,
+      created: result.created,
+      adminAssigned: result.adminAssigned,
+      apiKeyCreated: result.apiKey !== undefined,
+    });
+    return { command: 'create-tenant', ...result };
+  };
+
+  const run = async (event: unknown): Promise<MigrateResult | CreateTenantCommandResult> => {
+    const parsed = parseEvent(event);
+    if (parsed.command === 'create-tenant') return runCreateTenant(parsed.input);
     const host = env.SPUR_DATABASE_HOST;
     // Read both secrets afresh each time: a warm container must not set an old app password.
     for (const arn of [env.SPUR_DATABASE_OWNER_SECRET_ARN, env.SPUR_DATABASE_APP_SECRET_ARN]) {
@@ -300,12 +409,13 @@ export function createMigrateHandler(
       search: { indexTemplate: INDEX_TEMPLATE_NAME, ismPolicy: ISM_POLICY_ID },
     };
   };
+  return run as MigrateHandler;
 }
 
-let entry: ((event: unknown) => Promise<MigrateResult>) | undefined;
+let entry: MigrateHandler | undefined;
 
 /** The Lambda handler: built from `process.env` on the first invocation of the container. */
-export const handler = (event: unknown): Promise<MigrateResult> => {
+export const handler = (event: unknown): Promise<MigrateResult | CreateTenantCommandResult> => {
   entry ??= createMigrateHandler(process.env);
   return entry(event);
 };
