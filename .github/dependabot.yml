@@ -1,0 +1,106 @@
+# Dependabot version updates (REQ-SEC-010 supply chain). Every ecosystem waits 7 days after a
+# release before proposing it (cooldown), so a compromised release has a week to be caught
+# and pulled first. Cooldown covers version updates only; security updates are not delayed.
+# The ignore rules mirror renovate.json and the pins explained in pnpm-workspace.yaml.
+version: 2
+updates:
+  - package-ecosystem: npm
+    # The pnpm workspace root: pnpm-lock.yaml and the catalog in pnpm-workspace.yaml.
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    commit-message:
+      prefix: chore
+      include: scope
+    ignore:
+      # Section 5: Node.js stays on the 24 LTS line, TypeScript on 5.x.
+      - dependency-name: "@types/node"
+        versions: [">=25"]
+      - dependency-name: typescript
+        versions: [">=6"]
+      # Later releases pull in BlueOak-1.0.0 minimatch, outside the section 17 license allowlist.
+      - dependency-name: "@microsoft/api-extractor"
+        versions: [">7.56.1"]
+    groups:
+      # A dependency joins the first group it matches; majors match none and stay separate.
+      aws-sdk:
+        patterns:
+          - "@aws-sdk/*"
+        update-types: [minor, patch]
+      aws-cdk:
+        patterns:
+          - aws-cdk
+          - aws-cdk-lib
+          - constructs
+        update-types: [minor, patch]
+      npm-minor-patch:
+        patterns:
+          - "*"
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    labels:
+      - dependencies
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions-minor-patch:
+        patterns:
+          - "*"
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    # The partner simulator image (node base image pinned by tag and digest).
+    directory: /tools/partner-simulator
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    labels:
+      - dependencies
+    commit-message:
+      prefix: chore
+      include: scope
+    ignore:
+      # Section 5: Node.js stays on the 24 LTS line.
+      - dependency-name: node
+        versions: [">=25"]
+
+  - package-ecosystem: docker-compose
+    # The local stack (ADR-001: pinned image tags).
+    directory: /docker
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    labels:
+      - dependencies
+    commit-message:
+      prefix: chore
+      include: scope
+    ignore:
+      # Built locally from tools/partner-simulator, not pulled from a registry.
+      - dependency-name: spur-local/partner-simulator
+    groups:
+      compose-images:
+        patterns:
+          - "*"
+        update-types: [minor, patch]
