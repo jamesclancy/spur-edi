@@ -87,6 +87,11 @@ try {
         // The mock API presigns payload URLs on this origin; the tests intercept them.
         SPUR_STORAGE_ORIGINS: 'https://payloads.mock.invalid',
         OIDC_ISSUER: `http://127.0.0.1:${oidc.getMappedPort(8080)}/spur-local`,
+        // WP-603b AC8: configured like the Cognito app client (infra/cdk auth stack): a
+        // confidential client with its scopes, code grant only; the callback and logout URLs
+        // follow from APP_URL as they do on the console domain.
+        OIDC_SCOPE: 'openid email profile',
+        OIDC_CLIENT_SECRET: randomBytes(24).toString('hex'),
         SESSION_SECRET: randomBytes(32).toString('hex'),
         // mock-oauth2-server issues one-hour tokens; refreshing within 3,590 s of expiry makes any
         // token older than 10 s due for refresh, so AC3 can watch a refresh happen.
