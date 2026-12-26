@@ -1,5 +1,6 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   fieldNameFor,
@@ -306,6 +307,73 @@ describe('REQ-WEB-009 SchemaForm', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     expect((screen.getByLabelText(/^Host/) as HTMLInputElement).value).toBe('h');
     expect(screen.getByLabelText(/^Host/).closest('fieldset')?.disabled).toBe(true);
+  });
+});
+
+/** Server HTML as the browser shows it before hydration: no React has run on it. */
+function serverRendered(node: React.ReactElement): HTMLElement {
+  const root = document.createElement('div');
+  root.innerHTML = renderToString(node);
+  return root;
+}
+
+const byName = (root: HTMLElement, name: string) =>
+  root.querySelector(`[name="${name}"]`) as HTMLInputElement | null;
+/** The option the server marked `selected` (happy-dom's `select.value` ignores it). */
+const chosen = (root: HTMLElement, name: string) =>
+  (root.querySelector(`select[name="${name}"] option[selected]`) as HTMLOptionElement | null)
+    ?.value;
+
+describe('REQ-WEB-009 server-rendered stored values', () => {
+  const stored = {
+    host: 'sftp.example.test',
+    port: 2222,
+    passive: false,
+    rename: false,
+    mode: 'ascii',
+    hostKeys: ['SHA256:abc'],
+    auth: { kind: 'oauth', url: 'https://idp.example.test' },
+    headers: { 'X-Trace': 'on' },
+    routes: [{ path: '/in' }],
+    extra: 5,
+  };
+
+  it('REQ-WEB-009 the server HTML carries every stored value before hydration', () => {
+    const root = serverRendered(<SchemaForm schema={settings} label="Settings" value={stored} />);
+    expect(byName(root, 'host')?.value).toBe('sftp.example.test');
+    expect(byName(root, 'port')?.value).toBe('2222');
+    expect(chosen(root, 'passive')).toBe('false');
+    expect((byName(root, 'rename') as HTMLInputElement).checked).toBe(false);
+    expect(chosen(root, 'mode')).toBe('ascii');
+    expect(byName(root, 'hostKeys.0.value')?.value).toBe('SHA256:abc');
+    expect(chosen(root, 'auth.kind')).toBe('oauth');
+    expect(byName(root, 'auth.url')?.value).toBe('https://idp.example.test');
+    expect(byName(root, 'headers.0.key')?.value).toBe('X-Trace');
+    expect(byName(root, 'headers.0.value')?.value).toBe('on');
+    expect(byName(root, 'routes.0.path')?.value).toBe('/in');
+    expect(byName(root, 'extra')?.value).toBe('5');
+  });
+
+  it('REQ-WEB-009 a boolean with a true default is checked in the server HTML', () => {
+    const root = serverRendered(<SchemaForm schema={settings} label="Settings" value={{}} />);
+    expect((byName(root, 'rename') as HTMLInputElement).checked).toBe(true);
+    expect(byName(root, 'host')?.value).toBe('');
+  });
+
+  it('REQ-CH-004 the server HTML never carries a stored secret', () => {
+    const secrets = secretFieldsSchema([{ name: 'password', required: true }]);
+    const html = renderToString(
+      <SchemaForm schema={secrets} label="Secret" value={{ password: 'stored-value' }} />,
+    );
+    expect(html).not.toContain('stored-value');
+  });
+
+  it('REQ-WEB-009 a row added after removing a stored row starts blank', async () => {
+    renderForm({ value: { host: 'h', hostKeys: ['SHA256:abc'] } });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Remove host keys 1' }));
+    await user.click(screen.getByRole('button', { name: 'Add host keys' }));
+    expect((screen.getByLabelText(/^Host keys 1/) as HTMLInputElement).value).toBe('');
   });
 });
 
