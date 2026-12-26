@@ -127,7 +127,8 @@ describe.each(ENVIRONMENT_NAMES)('storage stack (%s)', (name) => {
     const { Template } = await import('aws-cdk-lib/assertions');
     const { buildSpurApp } = await import('../src/app.ts');
     const custom = loadEnvironmentConfig(name, { payloadBucketName: `acme-${name}-payloads` });
-    const stacks = buildSpurApp(new App(), custom);
+    const { stubFunctionCode } = await import('./synth.ts');
+    const stacks = buildSpurApp(new App(), custom, { functionCode: stubFunctionCode });
     Template.fromStack(stacks.storage).hasResourceProperties('AWS::S3::Bucket', {
       BucketName: `acme-${name}-payloads`,
     });

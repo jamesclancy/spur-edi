@@ -1,11 +1,14 @@
-import { type App, Tags } from 'aws-cdk-lib';
+import { type App, AspectPriority, Aspects, Tags } from 'aws-cdk-lib';
 import type { EnvironmentConfig } from './config/index.ts';
+import { FunctionEnvironmentGuard } from './constructs/spur-function.ts';
+import type { FunctionCodeFactory } from './functions/bundle.ts';
 import { DataStack } from './stacks/data-stack.ts';
 import { KeysStack } from './stacks/keys-stack.ts';
 import { NetworkStack } from './stacks/network-stack.ts';
 import { SearchStack } from './stacks/search-stack.ts';
 import { StorageStack } from './stacks/storage-stack.ts';
 import { TrackingStack } from './stacks/tracking-stack.ts';
+import { WorkersStack } from './stacks/workers-stack.ts';
 
 /**
  * Context every spur app is built with. Cross-stack references stay strong (an export cannot be
@@ -22,13 +25,26 @@ export interface SpurStacks {
   readonly data: DataStack;
   readonly tracking: TrackingStack;
   readonly search: SearchStack;
+  readonly workers: WorkersStack;
+}
+
+export interface SpurAppOptions {
+  /**
+   * How function code is made: `bundledFunctionCode` (esbuild, what `bin/spur.ts` uses) or a stub
+   * asset in tests, so synth stays fast.
+   */
+  readonly functionCode: FunctionCodeFactory;
 }
 
 /**
  * Adds one environment's stacks to the app, named `spur-<env>-<stack>`. Every resource is
  * tagged `spur:env` and `spur:component` for cost allocation (NFR-10).
  */
-export function buildSpurApp(app: App, config: EnvironmentConfig): SpurStacks {
+export function buildSpurApp(
+  app: App,
+  config: EnvironmentConfig,
+  options: SpurAppOptions,
+): SpurStacks {
   const env = { account: config.account, region: config.region };
   const common = { env, config, terminationProtection: config.deletionProtection };
   const name = (stack: string) => `spur-${config.envName}-${stack}`;
@@ -66,10 +82,25 @@ export function buildSpurApp(app: App, config: EnvironmentConfig): SpurStacks {
     description: `spur ${config.envName}: OpenSearch domain`,
   });
 
-  const stacks: SpurStacks = { keys, network, storage, data, tracking, search };
+  const workers = new WorkersStack(app, name('workers'), {
+    ...common,
+    key: keys.key,
+    vpc: network.vpc,
+    channelSecurityGroup: network.securityGroups.channel,
+    payloadBucket: storage.payloadBucket,
+    trackingTable: tracking.table,
+    search,
+    functionCode: options.functionCode,
+    description: `spur ${config.envName}: job queues, job functions, scheduler and indexer`,
+  });
+
+  const stacks: SpurStacks = { keys, network, storage, data, tracking, search, workers };
   for (const [component, stack] of Object.entries(stacks)) {
     Tags.of(stack).add('spur:env', config.envName);
     Tags.of(stack).add('spur:component', component);
   }
+  // P6 note 3: no function in any stack of the app, present or added later, may turn off TLS
+  // checks or carry credentials. Read-only priority: it runs after every mutating aspect.
+  Aspects.of(app).add(new FunctionEnvironmentGuard(), { priority: AspectPriority.READONLY });
   return stacks;
 }

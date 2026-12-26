@@ -8,7 +8,7 @@ import { Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { buildSpurApp, SPUR_APP_CONTEXT } from '../src/app.ts';
 import { loadEnvironmentConfig } from '../src/config/index.ts';
-import { DUMMY_ACCOUNTS, ENVIRONMENT_NAMES, synthEnvironment } from './synth.ts';
+import { DUMMY_ACCOUNTS, ENVIRONMENT_NAMES, stubFunctionCode, synthEnvironment } from './synth.ts';
 
 type Resource = { Properties: Record<string, unknown>; DeletionPolicy?: string };
 
@@ -136,6 +136,7 @@ describe('REQ-TRK-001 CR-035 CR-036 AC5 the stack follows the definition', () =>
       const stacks = buildSpurApp(
         app,
         loadEnvironmentConfig('test', { account: DUMMY_ACCOUNTS.test }),
+        { functionCode: stubFunctionCode },
       );
       const table = Object.values(
         Template.fromStack(stacks.tracking).findResources('AWS::DynamoDB::Table'),

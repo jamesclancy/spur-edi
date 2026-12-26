@@ -7,7 +7,7 @@ import { AccountRootPrincipal, Role, ServicePrincipal } from 'aws-cdk-lib/aws-ia
 import { describe, expect, it } from 'vitest';
 import { buildSpurApp, SPUR_APP_CONTEXT } from '../src/app.ts';
 import { loadEnvironmentConfig } from '../src/config/index.ts';
-import { DUMMY_ACCOUNTS, ENVIRONMENT_NAMES, synthEnvironment } from './synth.ts';
+import { DUMMY_ACCOUNTS, ENVIRONMENT_NAMES, stubFunctionCode, synthEnvironment } from './synth.ts';
 
 type Resource = { Properties: Record<string, unknown>; DeletionPolicy?: string };
 type Statement = { Effect: string; Principal?: unknown; Condition?: unknown; Action: unknown };
@@ -103,7 +103,7 @@ describe('REQ-SEC-011 AC6 SearchStack.grantReadWrite', () => {
       context: { ...SPUR_APP_CONTEXT },
     });
     const config = loadEnvironmentConfig('test', { account: DUMMY_ACCOUNTS.test });
-    const stacks = buildSpurApp(app, config);
+    const stacks = buildSpurApp(app, config, { functionCode: stubFunctionCode });
     const later = new Stack(app, 'spur-test-later', {
       env: { account: config.account, region: config.region },
     });
@@ -115,14 +115,17 @@ describe('REQ-SEC-011 AC6 SearchStack.grantReadWrite', () => {
   }
 
   it('REQ-SEC-011 AC6 names the role in the access policy and grants it HTTP actions on the domain', () => {
-    const { stacks, later, role } = appWithRole('spur-test-indexer');
+    const { stacks, later, role } = appWithRole('spur-test-indexer-later');
     stacks.search.grantReadWrite(role);
     const domain = domainOf(Template.fromStack(stacks.search));
-    const statements = statementsOf(domain);
+    // The workers stack grants the indexer role; this test's role adds one more statement.
+    const statements = statementsOf(domain).filter((s) =>
+      JSON.stringify(s.Principal).includes(':role/spur-test-indexer-later'),
+    );
     expect(statements).toHaveLength(1);
     const statement = statements[0] as Statement;
     expect(statement.Effect).toBe('Allow');
-    expect(JSON.stringify(statement.Principal)).toContain(':role/spur-test-indexer');
+    expect(JSON.stringify(statement.Principal)).toContain(':role/spur-test-indexer-later');
     expect(hasWildcard(statement.Principal)).toBe(false);
     expect(statement.Action).toEqual(
       expect.arrayContaining(['es:ESHttpGet', 'es:ESHttpPost', 'es:ESHttpPut']),
@@ -147,6 +150,6 @@ describe('REQ-SEC-011 AC6 SearchStack.grantReadWrite', () => {
     });
     stacks.search.grantReadWrite(local);
     const domain = domainOf(Template.fromStack(stacks.search));
-    expect(JSON.stringify(statementsOf(domain)[0]?.Principal)).toContain('LocalRole');
+    expect(JSON.stringify(statementsOf(domain).map((s) => s.Principal))).toContain('LocalRole');
   });
 });

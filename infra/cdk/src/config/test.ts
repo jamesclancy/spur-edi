@@ -30,6 +30,20 @@ export const test: EnvironmentConfigInput = {
     dataNodeInstanceType: 't3.medium.search',
     volumeSizeGiB: 20,
   },
+  functions: {
+    pollChannel: { memoryMiB: 1024, timeoutSeconds: 300, reservedConcurrency: 5 },
+    process: { memoryMiB: 1024, timeoutSeconds: 300 },
+    flush: { memoryMiB: 1024, timeoutSeconds: 300 },
+    deliver: { memoryMiB: 1024, timeoutSeconds: 300, reservedConcurrency: 5 },
+    housekeeping: { memoryMiB: 512, timeoutSeconds: 300 },
+    indexer: { memoryMiB: 512, timeoutSeconds: 60 },
+    channelTest: { memoryMiB: 512, timeoutSeconds: 25 },
+  },
+  logRetentionDays: 30,
+  indexerStream: { batchSize: 100, maxBatchingWindowSeconds: 1, retryAttempts: 10 },
+  // Placeholders until WP-603 and WP-603b set the domain and Cognito (Q-730).
+  mailSender: 'noreply@test.spur.invalid',
+  oidc: { issuer: 'https://auth.test.spur.invalid', audience: 'spur-test' },
   deletionProtection: false,
   removalPolicy: 'destroy',
 };
