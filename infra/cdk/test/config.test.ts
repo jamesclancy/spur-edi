@@ -103,14 +103,23 @@ describe('REQ-CON-003 environment config', () => {
   it('REQ-CON-003 overrides replace account, region and AZs, and are validated too', () => {
     const config = loadEnvironmentConfig('test', {
       account: '123456789012',
-      region: 'eu-west-1',
-      availabilityZones: ['eu-west-1a', 'eu-west-1b'],
+      region: 'us-east-1',
+      availabilityZones: ['us-east-1c', 'us-east-1d'],
     });
     expect(config.account).toBe('123456789012');
-    expect(config.region).toBe('eu-west-1');
+    expect(config.availabilityZones).toEqual(['us-east-1c', 'us-east-1d']);
     expect(messageOf(() => loadEnvironmentConfig('test', { region: 'eu-west-1' }))).toMatch(
       /availabilityZones/,
     );
+    // SPEC-Q-777: the edge stacks need us-east-1 (CloudFront certificates, CLOUDFRONT web ACLs).
+    expect(
+      messageOf(() =>
+        loadEnvironmentConfig('test', {
+          region: 'eu-west-1',
+          availabilityZones: ['eu-west-1a', 'eu-west-1b'],
+        }),
+      ),
+    ).toMatch(/region: must be us-east-1/);
   });
 
   it('REQ-CON-003 an unknown environment name is refused', () => {

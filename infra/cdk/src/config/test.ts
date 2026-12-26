@@ -16,7 +16,7 @@ export const test: EnvironmentConfigInput = {
     archiveDays: 30,
     noncurrentVersionDays: 7,
   },
-  // Placeholder until WP-603 sets the console domain; override with `-c consoleOrigin=`.
+  // The console's origin (domains.console) must be in the list; override with `-c consoleOrigin=`.
   consoleOrigins: ['https://console.test.spur.invalid'],
   database: {
     engineVersion: '17.9',
@@ -41,6 +41,7 @@ export const test: EnvironmentConfigInput = {
     jobIngest: { memoryMiB: 1024, timeoutSeconds: 300 },
     api: { memoryMiB: 1024, timeoutSeconds: 29, provisionedConcurrency: 0 },
     inboundHttp: { memoryMiB: 1024, timeoutSeconds: 29 },
+    webServer: { memoryMiB: 1024, timeoutSeconds: 30 },
   },
   inbound: {
     transfer: {
@@ -55,9 +56,24 @@ export const test: EnvironmentConfigInput = {
   },
   logRetentionDays: 30,
   indexerStream: { batchSize: 100, maxBatchingWindowSeconds: 1, retryAttempts: 10 },
-  // Placeholders until WP-603 and WP-603b set the domain and Cognito (Q-730).
+  // Q-730: the sender is in the environment's zone (a placeholder until SPEC-Q-776 is answered);
+  // the OIDC issuer and audience stay placeholders until WP-603b sets them from Cognito.
   mailSender: 'noreply@test.spur.invalid',
   oidc: { issuer: 'https://auth.test.spur.invalid', audience: 'spur-test' },
+  // SPEC-Q-776: placeholders under the reserved .invalid domain until the spec owner names the
+  // real zone. consoleOrigins must include the console's origin.
+  domains: {
+    hostedZoneId: 'Z0000000000PLACEHOLDER',
+    zoneName: 'test.spur.invalid',
+    console: 'console.test.spur.invalid',
+    api: 'api.test.spur.invalid',
+  },
+  // Q-694 point 3: the documented defaults, spelt out.
+  edge: {
+    waf: { inboundPerPathLimit: 600, perIpLimit: 3000, evaluationWindowSeconds: 300 },
+    throttle: { rateLimit: 500, burstLimit: 1000 },
+  },
+  mtls: { domain: 'mtls.test.spur.invalid', truststoreKey: 'truststore.pem' },
   deletionProtection: false,
   removalPolicy: 'destroy',
 };

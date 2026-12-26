@@ -18,7 +18,13 @@ import {
   wildcardActions,
   wildcardResourceViolations,
 } from './iam.ts';
-import { DUMMY_ACCOUNTS, ENVIRONMENT_NAMES, stubFunctionCode, synthEnvironment } from './synth.ts';
+import {
+  DUMMY_ACCOUNTS,
+  ENVIRONMENT_NAMES,
+  stubFunctionCode,
+  stubWebCode,
+  synthEnvironment,
+} from './synth.ts';
 
 type Resource = { Type: string; Properties: Record<string, unknown> };
 
@@ -506,7 +512,10 @@ describe('Q-725 Q-726 WorkersStack.grantChannelTestInvoke', () => {
   it('Q-726 grants lambda:InvokeFunction on the connection test function only', () => {
     const app = new App({ context: { ...SPUR_APP_CONTEXT } });
     const config = loadEnvironmentConfig('test', { account: DUMMY_ACCOUNTS.test });
-    const stacks = buildSpurApp(app, config, { functionCode: stubFunctionCode });
+    const stacks = buildSpurApp(app, config, {
+      functionCode: stubFunctionCode,
+      webCode: stubWebCode,
+    });
     const api = new Stack(app, 'spur-test-api-probe', {
       env: { account: config.account, region: config.region },
     });
@@ -541,7 +550,10 @@ describe('P6 note 3 FunctionEnvironmentGuard', () => {
   const realApp = () => {
     const app = new App({ context: { ...SPUR_APP_CONTEXT } });
     const config = loadEnvironmentConfig('test', { account: DUMMY_ACCOUNTS.test });
-    const stacks = buildSpurApp(app, config, { functionCode: stubFunctionCode });
+    const stacks = buildSpurApp(app, config, {
+      functionCode: stubFunctionCode,
+      webCode: stubWebCode,
+    });
     const cfn = stacks.workers.functions.process.function.node.defaultChild as CfnResource;
     return { app, stacks, cfn };
   };
