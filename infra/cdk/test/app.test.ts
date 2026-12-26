@@ -52,6 +52,7 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
         'inbound',
         'edge',
         'web',
+        'observability',
       ]
         .map((stack) => `spur-${name}-${stack}`)
         .sort(),
@@ -77,6 +78,7 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
       'workers',
       'api',
       'inbound',
+      'observability',
     ] as const;
     for (const component of components) {
       const stack: Stack = stacks[component];
@@ -165,6 +167,7 @@ describe('ADR-008 Q-690 AC1 the app entry point', () => {
         'edge',
         'web',
         'inbound',
+        'observability',
       ]) {
         expect(existsSync(join(outdir, `spur-${name}-${stack}.template.json`))).toBe(true);
       }

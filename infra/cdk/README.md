@@ -11,7 +11,7 @@ Each environment gets stacks named `spur-<env>-<stack>`. Every resource is tagge
 
 | Stack | Contents |
 | --- | --- |
-| `keys` | The environment's customer-managed KMS key, rotation on, alias `alias/spur-<env>` (REQ-SEC-003). |
+| `keys` | The environment's customer-managed KMS key, rotation on, alias `alias/spur-<env>` (REQ-SEC-003). Its policy lets two services use it for one resource each, by encryption context: CloudWatch for the alarm topic, EventBridge for the inbound events DLQ (WP-605). |
 | `auth` | Cognito user pool `spur-<env>` (WP-603b, ADR-010): sign-in by email, email required and verified, optional TOTP MFA, its hosted domain, optional SAML or OIDC federation from config, and the console's confidential app client, whose secret goes into `spur/<env>/web/oidc-client`. See "Sign-in" below. |
 | `network` | One VPC across the configured AZs: public subnets with a NAT gateway and Elastic IP per AZ (REQ-ARC-004), `application` subnets (API, `migrate`), `channel` subnets (`poll-channel`, `job-deliver`) whose network ACL denies the VPC CIDR and the private and special-purpose ranges of REQ-SEC-012 (CR-038, Q-701), S3 and DynamoDB gateway endpoints, and security groups for later stacks. Outputs: `NatElasticIp<n>` and `EgressAddresses` (comma-separated, for `SPUR_EGRESS_ADDRESSES`). |
 | `storage` | The payload bucket `spur-<env>-payloads`: SSE-KMS with the environment key, TLS 1.2 only, versioned, public access blocked, CORS for presigned PUT and GET from the console, and lifecycle rules by the `spur-retention` object tag (Q-703). |
@@ -20,6 +20,15 @@ Each environment gets stacks named `spur-<env>-<stack>`. Every resource is tagge
 | `workers` | The job queues `spur-<env>-{ingest,process,flush,deliver}`, SSE-KMS with the environment key, each with a DLQ (`maxReceiveCount` 5, 14 days) and a visibility timeout six times its consumer's timeout. Functions `spur-<env>-<name>` (Node.js 24, arm64, esbuild ESM bundles, one fixed-name role each): `poll-channel` (ingest queue, Q-691) and `job-deliver` in the channel subnets with reserved concurrency; `job-process`, `job-flush`, `housekeeping` and `indexer` outside the VPC; `channel-test`, the API's connection test (Q-725), in the channel subnets. SQS sources use batch size 10 with `ReportBatchItemFailures`. Housekeeping runs every 15 minutes and daily from EventBridge Scheduler. The indexer reads the table stream (`TRIM_HORIZON`, bisect on error, bounded retries, on-failure DLQ) and is granted the domain through `SearchStack.grantReadWrite`. The poll schedule group `spur-<env>-polls` and its role, which may only send to the ingest queue (Q-289). `WorkersStack.grantChannelTestInvoke(role)` lets the API role (WP-602b) invoke `channel-test`. Exports the queue URLs and ARNs, DLQ ARNs, function names, the `channel-test` ARN, the schedule group and the scheduler role ARN. |
 | `api` | API Gateway HTTP API `spur-<env>-api` (payload format 2.0, JSON access logs to `/aws/apigateway/spur-<env>-api` without bodies or headers): `ANY /graphql`, `GET /healthz` and `GET /readyz` to `api`, `POST /inbound/{tenant}/{channel}` to `inbound-http` (REQ-API-010). Both functions run in the application subnets with the API security group (443 out, 5432 to RDS Proxy only, Q-701). `api` gets `SPUR_DATABASE_SECRET_ARN` (the application secret, the only database secret it may read) and `SPUR_DATABASE_HOST` (the RDS Proxy endpoint) instead of a URL (Q-692), `SPUR_ENV=production`, `SPUR_EGRESS_ADDRESSES` from the NAT Elastic IPs, the persisted-document manifest in its bundle, and `SPUR_CHANNEL_TEST_FUNCTION`; its role may manage schedules only in the poll group, pass only the poll scheduler role, read and write channel secrets, call the search domain and invoke `channel-test`. `inbound-http` refuses bodies over 4 MiB (Q-693) and needs no database. With `functions.api.provisionedConcurrency` above 0, API Gateway calls an alias with that provisioned concurrency (NFR-11). Outputs: the endpoint and API id, which WP-603 puts behind CloudFront and WAF (Q-694). |
 | `search` | OpenSearch Service domain `spur-<env>-search`: zone awareness across the AZs, encryption at rest with the environment key, node-to-node encryption, HTTPS only with a TLS 1.2 policy, fine-grained access control off. The public endpoint takes IAM-signed requests only; the resource policy names the roles passed to `SearchStack.grantReadWrite(role)` (a role from another stack needs a fixed `roleName`). The index template and ISM policy are installed by `migrate` (WP-606). |
+| `observability` | The alarm topic `spur-<env>-alarms` (SSE-KMS with the environment key; only this account's CloudWatch alarms may publish; email subscriptions from `observability.alarmEmails`), the section 16 alarms, each tagged `spur:alarm-id` with a runbook in `docs/runbooks/` (WP-605), and the dashboard `spur-<env>`. It names the other stacks' resources by their fixed names, so it imports only the key. |
+
+Every function the app runs (the ten in `workers`, `api` and `inbound`, and the console server)
+has active X-Ray tracing and the ADOT layer from `observability.adotLayerArn`, started through
+`AWS_LAMBDA_EXEC_WRAPPER=/opt/otel-handler`, so one inbound file is one trace across stages
+(section 16). Each role gets `xray:PutTraceSegments` and `xray:PutTelemetryRecords` on `*`, which
+have no resource-level permissions. CDK's deploy-time handlers (the console asset upload, the SES
+activation) are not traced (Q-811). Every function log group has `logRetentionDays`, and no
+log group has a subscription.
 
 Every function gets the `aws` adapter environment of `awsAdapterEnvSchema` (WP-604b) with
 `SPUR_RUNTIME=aws`, typed so a missing or misspelt variable fails to compile. Synth fails if any
@@ -37,7 +46,7 @@ Network ACLs do not filter traffic to Amazon DNS or to the instance metadata ser
 channel NACL does not block the metadata service. The control for that is that Lambda has no
 metadata service and no EC2 instance or container task runs in the VPC (Q-701 point 3).
 
-Later work packages add the observability stack (section 6).
+The inbound, edge, web and auth stacks are described in their source files.
 
 ## Synth
 
@@ -78,6 +87,10 @@ three environments with dummy account ids and checks them with `aws-cdk-lib/asse
 | `search.volumeSizeGiB` | gp3 volume per data node. |
 | `functions.<name>` | `memoryMiB` and `timeoutSeconds` per function; `reservedConcurrency` for `pollChannel` and `deliver`. `channelTest` times out within 25 s (the API waits for it); `api` and `inboundHttp` within 29 s (API Gateway's limit); `api.provisionedConcurrency` defaults to 0 (off). |
 | `logRetentionDays` | Retention of every function's log group (a CloudWatch Logs value). |
+| `observability.alarmEmails` | Email addresses subscribed to the alarm topic; default none. |
+| `observability.periodSeconds` | Period of the alarms whose window section 16 does not give (default 300). |
+| `observability.channelPollWindowSeconds` | Window in which three failed polls raise the alarm (default 3600, at most 10800: Metrics Insights reads three hours, REQ-CH-011). |
+| `observability.adotLayerArn` | The ADOT Node.js arm64 layer version, in the config's region (Q-811). |
 | `indexerStream` | The indexer's stream `batchSize`, `maxBatchingWindowSeconds` and `retryAttempts`. |
 | `channelAllowedNetworks` | Operator CIDRs channels may reach (`SPUR_CHANNEL_ALLOWED_NETWORKS`, REQ-SEC-012); default none. |
 | `mailSender` | `SPUR_SES_SENDER`; a placeholder until the real zone is set (Q-730, Q-776). |
@@ -157,7 +170,8 @@ The templates hold only `{{resolve:secretsmanager:...}}` references, and the fun
 values through the Parameters and Secrets extension. But CloudFormation resolves the references
 at deploy, so **the values are visible in plain text** to anyone who can read the distribution
 config (`cloudfront:GetDistributionConfig`) or the API web ACL (`wafv2:GetWebACL`), and in the
-CloudFront and WAF consoles. They are a second line, not credentials: the API still authenticates
+CloudFront and WAF consoles. WAF's sampled requests (`wafv2:GetSampledRequests`) record request
+headers, so they show the console marker too. They are a second line, not credentials: the API still authenticates
 every request, and the console marker only moves console traffic from the API's per-IP budget to
 the console web ACL's per-IP rule (keyed on the browser's address). Keep those read permissions to
 operators, and rotate after anyone who held them leaves or a value may have leaked.
@@ -167,8 +181,20 @@ refuses a good request for longer than a container refresh:
 
 1. Write a new value: `aws secretsmanager put-secret-value --secret-id spur/<env>/edge/origin
    --secret-string "$(openssl rand -hex 32)"` (likewise for the web secrets).
-2. `cdk deploy` the stack that sends it (`spur-<env>-edge` for both API values, `spur-<env>-web`
+2. `cdk deploy` the stack that sends it (deploy `web` before `edge`: the edge reads the marker) (`spur-<env>-edge` for both API values, `spur-<env>-web`
    for the console origin), so CloudFront and WAF pick up the new value.
 3. Publish a new version of each checking function, or update its configuration, to drop the cached
    value: `api` and `inbound-http` for the edge origin, `spur-<env>-web-server` for the web origin
    and the marker. Until then, requests are refused with 403 (origin) or counted per IP (marker).
+
+## Operations notes
+
+These notes need no procedure of their own, so they live here rather than in `docs/runbooks/`
+(WP-605).
+
+- **SES rule set activation.** With `inbound.ses.active`, the inbound stack activates its rule set
+  through a custom resource. Deleting that resource (turning `active` off, or deleting the stack)
+  calls `SetActiveReceiptRuleSet` without a name, which deactivates **whichever rule set is active
+  in the region**, even one another stack activated since. Re-activate the right set afterwards.
+- **Alarm topic.** Confirm each email subscription from the message SNS sends. Alarms publish only
+  while the key policy's CloudWatch statement and the topic policy stay as committed.

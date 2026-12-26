@@ -194,10 +194,12 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
 
   it('REQ-SEC-011 AC5 no Resource "*" except the allow-listed actions AWS requires', () => {
     expect(wildcardResourceViolations(template())).toEqual([]);
-    // The allow-listed actions this stack uses: Streams listing and Lambda VPC access.
+    // The allow-listed actions this stack uses: Streams listing, Lambda VPC access and X-Ray.
     expect(wildcardActions(template())).toEqual(
       [
         'dynamodb:ListStreams',
+        'xray:PutTelemetryRecords',
+        'xray:PutTraceSegments',
         'ec2:AssignPrivateIpAddresses',
         'ec2:CreateNetworkInterface',
         'ec2:DeleteNetworkInterface',
@@ -321,7 +323,7 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
     for (const s of statements) {
       for (const action of asArray(s.Action)) {
         expect(action).toMatch(
-          /^(es:ESHttp|dynamodb:(DescribeStream|GetRecords|GetShardIterator|ListStreams)$|sqs:|kms:|logs:)/,
+          /^(es:ESHttp|dynamodb:(DescribeStream|GetRecords|GetShardIterator|ListStreams)$|sqs:|kms:|logs:|xray:Put(TraceSegments|TelemetryRecords)$)/,
         );
       }
     }

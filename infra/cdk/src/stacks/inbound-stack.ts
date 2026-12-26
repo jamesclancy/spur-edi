@@ -13,6 +13,7 @@ import {
 } from 'aws-cdk-lib/aws-iam';
 import type { IKey } from 'aws-cdk-lib/aws-kms';
 import { SqsDestination } from 'aws-cdk-lib/aws-lambda-destinations';
+import { LogGroup, type RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import { CfnReceiptRule, CfnReceiptRuleSet } from 'aws-cdk-lib/aws-ses';
 import { CfnServer } from 'aws-cdk-lib/aws-transfer';
@@ -24,7 +25,7 @@ import {
 import type { Construct } from 'constructs';
 import { SpurFunction } from '../constructs/spur-function.ts';
 import type { FunctionCodeFactory, FunctionEntry } from '../functions/bundle.ts';
-import { removalPolicyOf, SpurStack, type SpurStackProps } from './common.ts';
+import { inboundEventsDlqName, removalPolicyOf, SpurStack, type SpurStackProps } from './common.ts';
 import {
   DLQ_RETENTION,
   encryptedQueue,
@@ -126,6 +127,14 @@ export class InboundStack extends SpurStack {
     // Sending to the process queue and the DLQ, reading and writing objects, reading the table.
     grantKey(role, this.keyRef, { decrypt: ['s3', 'sqs', 'dynamodb'], generate: ['s3', 'sqs'] });
 
+    // Events EventBridge could not deliver after its retries (24 hours) land here, alarmed
+    // (WP-605). The key policy lets EventBridge encrypt to this queue only.
+    const eventsDlq = encryptedQueue(this, 'InboundEventsDlq', this.keyRef.keyArn, {
+      queueName: inboundEventsDlqName(env),
+      retentionPeriod: DLQ_RETENTION,
+    });
+    const target = () => new LambdaFunction(fn, { deadLetterQueue: eventsDlq });
+
     // Inbox objects through EventBridge: a key segment after the tenant id cannot be filtered by
     // a plain S3 notification (deliverable 3).
     new Rule(this, 'InboxObjectCreated', {
@@ -139,13 +148,13 @@ export class InboundStack extends SpurStack {
           object: { key: Match.wildcard(INBOX_KEY_WILDCARD) },
         },
       },
-      targets: [new LambdaFunction(fn)],
+      targets: [target()],
     });
     new Rule(this, 'TransferAs2Events', {
       ruleName: `spur-${env}-transfer-as2-events`,
       description: 'Transfer Family AS2 payload, MDN and send-failure events to job-ingest',
       eventPattern: { source: ['aws.transfer'], detailType: [...AS2_DETAIL_TYPES] },
-      targets: [new LambdaFunction(fn)],
+      targets: [target()],
     });
 
     const transfer = this.createTransferServer(props);
@@ -373,6 +382,10 @@ export class InboundStack extends SpurStack {
         ]),
         role: activateRole,
         installLatestAwsSdk: false,
+        logGroup: new LogGroup(this, 'ActivateMailRuleSetLogs', {
+          retention: config.logRetentionDays as RetentionDays,
+          removalPolicy: removalPolicyOf(config),
+        }),
       });
       activate.node.addDependency(ruleSet);
     }
