@@ -1,9 +1,14 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type TableDefinition, TRACKING_TABLE } from '@spur/tracking';
+import { App } from 'aws-cdk-lib';
+import { Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
-import { ENVIRONMENT_NAMES, synthEnvironment } from './synth.ts';
+import { buildSpurApp, SPUR_APP_CONTEXT } from '../src/app.ts';
+import { loadEnvironmentConfig } from '../src/config/index.ts';
+import { DUMMY_ACCOUNTS, ENVIRONMENT_NAMES, synthEnvironment } from './synth.ts';
 
 type Resource = { Properties: Record<string, unknown>; DeletionPolicy?: string };
 
@@ -93,20 +98,6 @@ describe.each(ENVIRONMENT_NAMES)('tracking stack (%s)', (name) => {
     expect(actualTable()).toEqual(expectedFromDefinition());
   });
 
-  it('REQ-TRK-001 AC5 the comparison fails for a GSI the stack does not have', () => {
-    const extra: TableDefinition = {
-      ...TRACKING_TABLE,
-      indexes: [
-        ...TRACKING_TABLE.indexes,
-        {
-          ...(TRACKING_TABLE.indexes[0] as TableDefinition['indexes'][number]),
-          name: 'NEW' as never,
-        },
-      ],
-    };
-    expect(actualTable()).not.toEqual(expectedFromDefinition(extra));
-  });
-
   it('REQ-SEC-003 REQ-SEC-004 AC5 the table is encrypted with the environment key', () => {
     const [, resource] = table();
     const sse = resource.Properties.SSESpecification as Record<string, unknown>;
@@ -128,6 +119,41 @@ describe.each(ENVIRONMENT_NAMES)('tracking stack (%s)', (name) => {
     expect(outputs.TableName?.Export?.Name).toBe(`spur-${name}-tracking-table-name`);
     expect(outputs.TableArn?.Export?.Name).toBe(`spur-${name}-tracking-table-arn`);
     expect(outputs.StreamArn?.Export?.Name).toBe(`spur-${name}-tracking-stream-arn`);
+  });
+});
+
+describe('REQ-TRK-001 CR-035 CR-036 AC5 the stack follows the definition', () => {
+  it('REQ-TRK-001 AC5 a GSI added to TRACKING_TABLE appears in a fresh synth', () => {
+    const indexes = TRACKING_TABLE.indexes as TableDefinition['indexes'][number][];
+    const first = indexes[0] as TableDefinition['indexes'][number];
+    // A new index in packages/tracking, as CR-035 added GSI5; removed again in finally.
+    indexes.push({ ...first, name: 'GSI9' as never, partitionKey: 'GSI9PK', sortKey: 'GSI9SK' });
+    try {
+      const app = new App({
+        outdir: mkdtempSync(join(tmpdir(), 'b601b-gsi-')),
+        context: { ...SPUR_APP_CONTEXT },
+      });
+      const stacks = buildSpurApp(
+        app,
+        loadEnvironmentConfig('test', { account: DUMMY_ACCOUNTS.test }),
+      );
+      const table = Object.values(
+        Template.fromStack(stacks.tracking).findResources('AWS::DynamoDB::Table'),
+      )[0] as Resource;
+      const props = table.Properties;
+      const names = (props.GlobalSecondaryIndexes as { IndexName: string }[]).map(
+        (i) => i.IndexName,
+      );
+      expect(names).toContain('GSI9');
+      expect(names).toHaveLength(indexes.length);
+      expect(props.AttributeDefinitions).toContainEqual({
+        AttributeName: 'GSI9PK',
+        AttributeType: 'S',
+      });
+    } finally {
+      indexes.pop();
+    }
+    expect(TRACKING_TABLE.indexes.map((i) => i.name)).not.toContain('GSI9');
   });
 });
 

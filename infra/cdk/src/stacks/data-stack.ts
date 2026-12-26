@@ -1,5 +1,6 @@
 import { Aws, CfnOutput, Duration } from 'aws-cdk-lib';
 import { type ISecurityGroup, type IVpc, Port, SecurityGroup } from 'aws-cdk-lib/aws-ec2';
+import { Effect, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import { type IKey, Key } from 'aws-cdk-lib/aws-kms';
 import {
   AuroraPostgresEngineVersion,
@@ -12,7 +13,7 @@ import {
   ParameterGroup,
   ProxyTarget,
 } from 'aws-cdk-lib/aws-rds';
-import type { ISecret } from 'aws-cdk-lib/aws-secretsmanager';
+import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import type { Construct } from 'constructs';
 import { removalPolicyOf, SpurStack, type SpurStackProps } from './common.ts';
 import { DATABASE_PORT, SUBNET_GROUPS } from './network-stack.ts';
@@ -54,7 +55,7 @@ export class DataStack extends SpurStack {
   /** The cluster's group: admits only RDS Proxy and migrate (REQ-SEC-011, AC7). */
   readonly databaseSecurityGroup: SecurityGroup;
   readonly proxy: DatabaseProxy;
-  readonly ownerSecret: ISecret;
+  readonly ownerSecret: DatabaseSecret;
   readonly appSecret: DatabaseSecret;
   /** `arn:...:secret:spur/<env>/channels/*`, for the IAM policies of later stacks. */
   readonly channelSecretArnPattern: string;
@@ -95,17 +96,23 @@ export class DataStack extends SpurStack {
       parameters: { 'rds.force_ssl': '1' },
     });
 
+    // Q-692: the owner role's credentials, the cluster's master secret. Created here rather than
+    // by the cluster, so the secret itself (not only its attachment) takes the removal policy.
+    this.ownerSecret = new DatabaseSecret(this, 'OwnerSecret', {
+      username: DATABASE_ROLES.owner,
+      secretName: names.owner,
+      encryptionKey: key,
+      dbname: DATABASE_NAME,
+    });
+    this.ownerSecret.applyRemovalPolicy(removalPolicy);
+
     this.cluster = new DatabaseCluster(this, 'Cluster', {
       clusterIdentifier: `spur-${config.envName}-db`,
       engine,
       parameterGroup,
       defaultDatabaseName: DATABASE_NAME,
       port: DATABASE_PORT,
-      // Q-692: the master secret is the owner role's; Secrets Manager generates the password.
-      credentials: Credentials.fromGeneratedSecret(DATABASE_ROLES.owner, {
-        secretName: names.owner,
-        encryptionKey: key,
-      }),
+      credentials: Credentials.fromSecret(this.ownerSecret),
       storageEncrypted: true,
       storageEncryptionKey: key,
       serverlessV2MinCapacity: config.database.minCapacity,
@@ -130,11 +137,6 @@ export class DataStack extends SpurStack {
       deletionProtection: config.deletionProtection,
       removalPolicy,
     });
-    const ownerSecret = this.cluster.secret;
-    if (ownerSecret === undefined) throw new Error('the cluster has no master secret');
-    this.ownerSecret = ownerSecret;
-    this.ownerSecret.applyRemovalPolicy(removalPolicy);
-
     // Q-692: the application role's credentials. WP-606 sets the role's password from it.
     this.appSecret = new DatabaseSecret(this, 'AppSecret', {
       username: DATABASE_ROLES.app,
@@ -145,11 +147,32 @@ export class DataStack extends SpurStack {
     this.appSecret.applyRemovalPolicy(removalPolicy);
     this.appSecret.attach(this.cluster);
 
-    // RDS Proxy authenticates clients with the application secret only, and requires TLS.
+    // RDS Proxy authenticates clients with the application secret only, and requires TLS. The
+    // proxy is given the secret by ARN, without its key, so CDK adds no unconditioned
+    // kms:Decrypt on the environment key; the role may decrypt only through Secrets Manager and
+    // only for this secret (REQ-SEC-011).
+    const proxyRole = new Role(this, 'ProxyRole', {
+      assumedBy: new ServicePrincipal('rds.amazonaws.com'),
+      description: 'RDS Proxy: reads the application secret',
+    });
+    proxyRole.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['kms:Decrypt'],
+        resources: [key.keyArn],
+        conditions: {
+          StringEquals: {
+            'kms:ViaService': `secretsmanager.${config.region}.amazonaws.com`,
+            'kms:EncryptionContext:SecretARN': this.appSecret.secretArn,
+          },
+        },
+      }),
+    );
     this.proxy = new DatabaseProxy(this, 'Proxy', {
       dbProxyName: `spur-${config.envName}-db-proxy`,
       proxyTarget: ProxyTarget.fromCluster(this.cluster),
-      secrets: [this.appSecret],
+      role: proxyRole,
+      secrets: [Secret.fromSecretCompleteArn(this, 'AppSecretForProxy', this.appSecret.secretArn)],
       vpc,
       vpcSubnets: applicationSubnets,
       securityGroups: [props.proxySecurityGroup],

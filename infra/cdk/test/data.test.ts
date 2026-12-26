@@ -122,8 +122,11 @@ describe.each(ENVIRONMENT_NAMES)('data stack (%s)', (name) => {
     const policies = Object.values(data.findResources('AWS::IAM::Policy') as Resources);
     const statements = policies.flatMap(
       (p) =>
-        (p.Properties.PolicyDocument as { Statement: { Action: unknown; Resource: unknown }[] })
-          .Statement,
+        (
+          p.Properties.PolicyDocument as {
+            Statement: { Action: unknown; Resource: unknown; Condition?: unknown }[];
+          }
+        ).Statement,
     );
     const secretReads = statements.filter((s) =>
       JSON.stringify(s.Action).includes('secretsmanager:GetSecretValue'),
@@ -132,6 +135,35 @@ describe.each(ENVIRONMENT_NAMES)('data stack (%s)', (name) => {
     for (const s of secretReads) {
       expect(s.Resource).toEqual({ Ref: appSecretId });
       expect(JSON.stringify(s.Resource)).not.toContain(ownerSecretId);
+    }
+    // The environment key also encrypts the owner secret, payloads, the table and the domain:
+    // the proxy may decrypt only through Secrets Manager, and only the application secret.
+    const kms = statements.filter((s) => JSON.stringify(s.Action).includes('kms:'));
+    expect(kms.length).toBeGreaterThan(0);
+    for (const s of kms) {
+      expect(s.Action).toBe('kms:Decrypt');
+      expect(isEnvironmentKey(s.Resource, name)).toBe(true);
+      expect(s.Condition).toEqual({
+        StringEquals: {
+          'kms:ViaService': `secretsmanager.${config.region}.amazonaws.com`,
+          'kms:EncryptionContext:SecretARN': { Ref: appSecretId },
+        },
+      });
+    }
+  });
+
+  it('NFR-12 AC3 AC4 every secret is retained outside test', () => {
+    const { data } = synthEnvironment(name).templates;
+    const secrets = Object.values(
+      data.findResources('AWS::SecretsManager::Secret') as Record<
+        string,
+        Resource & { DeletionPolicy?: string; UpdateReplacePolicy?: string }
+      >,
+    );
+    expect(secrets).toHaveLength(2);
+    const policy = name === 'test' ? 'Delete' : 'Retain';
+    for (const secret of secrets) {
+      expect([secret.DeletionPolicy, secret.UpdateReplacePolicy]).toEqual([policy, policy]);
     }
   });
 
