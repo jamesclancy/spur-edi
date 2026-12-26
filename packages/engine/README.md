@@ -147,7 +147,10 @@ work is still queued (REQ-API-009). `actor` names who asked and goes into events
   does not stop the others. Their run is `open` until every root exists.
 - **Retry.** The artifact moves to the retry's run; a `RETRIED` event keeps the id of the old one, whose
   counts do not change. A document that failed to parse is parsed again; any other keeps its tree
-  (Q-279, open). An acknowledgement is sent again as it was built.
+  (Q-279, open). An acknowledgement is sent again as it was built. A merge batch's file that failed
+  at its flush (an override hook error, `SERIALIZE_INVALID`, `FILE_TOO_LARGE`) goes back to the
+  `flush` queue: its batch is still `flushing`, so the same members are written again with the
+  current configuration, and the numbers come from the range the merged file owns (WP-714).
 - **Objects of a retry.** Objects are written once, and the failed attempt may have stored some with an
   older configuration, so the keys of a retry have its run id: `<fileArtifactId>/<runId>/<chunkNo>.cdx`
   for a file or chunk, `<fileArtifactId>/<documentId>/<runId>.cdx` for a document, and
@@ -403,10 +406,16 @@ batch (see "Merge batches").
     (`MAPPING_ERROR`, `MAPPING_FAILED` with the tenant code, `MAPPING_TIMEOUT`, `MAPPING_MEMORY`,
     `FIELD_MISSING`) and `details { hookKind: 'envelopeOverride', mappingId, versionId, line, column }`.
     No control number is used up.
-  - Only for merge policy `none` (Q-388). A document whose leg merges and whose profile names a hook
-    ends `error` `CONFIG_INVALID` "envelope override hooks need merge policy none", with `legId` and
-    `profileId`; it never joins a batch. Generated 997, 999 and CONTRL documents run the hook like any
-    other; a TA1 never does.
+  - Merged files (Q-748): a document whose leg merges joins its batch without running the hook. The
+    flush job reads the profile at flush time and, if it names a hook, runs it once per batch on the
+    first member in member order, before any number is taken; its values apply to the whole
+    interchange. A hook error fails the merged file with the hook's code (the batch stays
+    `flushing`, its documents `ok`); fix the hook and retry the batch file with `retryArtifacts`. Each process job and each flush job that runs hooks opens one hook session and
+    always closes it. Generated 997, 999 and CONTRL documents run the hook like any other; a TA1
+    never does.
+  - The UNG addresses apply only when the EDIFACT profile has `groups`. Without it they are left out,
+    with a warning log line `envelope.override_ignored` naming the `field`, so an override never
+    switches UNG/UNE wrapping on (WP-714).
 
 ## Merge batches
 

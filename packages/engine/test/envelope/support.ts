@@ -285,14 +285,28 @@ ${body}
 export const overrideBundle = (code: string, body: string): Promise<CompiledMappingBundle> =>
   bundle(overrideSource(body), { id: code });
 
+/** Hook sessions: script sessions that ran a hook, opened and closed (WP-714 AC4). */
+export interface HookSessions {
+  opened: number;
+  closed: number;
+}
+
+/** What `withHookRuntime` adds to a world. */
+export interface HookCounts {
+  hookRuns: () => number;
+  hookSessions: () => HookSessions;
+}
+
 /**
  * The world with its stubbed mapping runtime kept for mappings and a real QuickJS runtime for hook
- * bundles, so that a hook's source runs as it would in production.
+ * bundles, so that a hook's source runs as it would in production. It counts hook runs, and the
+ * sessions that ran a hook as they are opened and closed.
  */
-export function withHookRuntime(world: World): World & { hookRuns: () => number } {
+export function withHookRuntime(world: World): World & HookCounts {
   const real = createQuickJsRuntime();
   const stub = world.adapters.scripts;
   let runs = 0;
+  const sessions: HookSessions = { opened: 0, closed: 0 };
   const scripts: ScriptRuntime = {
     async open(limits) {
       const mappings = await stub.open(limits);
@@ -301,18 +315,29 @@ export function withHookRuntime(world: World): World & { hookRuns: () => number 
         async run(script, input, host) {
           if (script.kind !== 'hook') return mappings.run(script, input, host);
           runs += 1;
-          hooks ??= real.open(limits);
+          if (hooks === undefined) {
+            sessions.opened += 1;
+            hooks = real.open(limits);
+          }
           return (await hooks).run(script, input, host);
         },
         async close() {
           await mappings.close();
-          if (hooks !== undefined) await (await hooks).close();
+          if (hooks === undefined) return;
+          sessions.closed += 1;
+          await (await hooks).close();
         },
       };
     },
   };
   const adapters = { ...world.adapters, scripts };
-  return { ...world, adapters, deps: { ...world.deps, adapters }, hookRuns: () => runs };
+  return {
+    ...world,
+    adapters,
+    deps: { ...world.deps, adapters },
+    hookRuns: () => runs,
+    hookSessions: () => ({ ...sessions }),
+  };
 }
 
 /**
@@ -323,7 +348,7 @@ export async function hookWorld(
   outputs: ScriptOutputDocument[],
   hooks: CompiledMappingBundle[],
   over: Partial<CompiledConfig> & { legs?: CompiledOutboundLeg[] } = {},
-): Promise<World & { hookRuns: () => number }> {
+): Promise<World & HookCounts> {
   const { codeLists = [], ...rest } = over;
   const world = await outboundWorld(outputs, rest);
   const config = await world.adapters.configSnapshots.current(TENANT);

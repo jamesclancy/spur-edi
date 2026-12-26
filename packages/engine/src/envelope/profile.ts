@@ -35,17 +35,6 @@ export function envelopeSettings(
   });
 }
 
-/** The highest profile layer that names the resolved `overrideHook` (CR-030 decision 4). */
-export function overrideHookProfileId(
-  config: Pick<CompiledConfig, 'envelopeProfiles'>,
-  leg: Pick<CompiledOutboundLeg, 'envelopeProfileId'>,
-  editype: EdiEditype,
-  toPartnerId: string,
-): string | undefined {
-  const layers = envelopeLayers(config, leg, editype, toPartnerId);
-  return layers.findLast((layer) => layer?.settings.overrideHook !== undefined)?.id;
-}
-
 /** The layers of `envelopeSettings`, lowest first; at least one is set. */
 function envelopeLayers(
   { envelopeProfiles }: Pick<CompiledConfig, 'envelopeProfiles'>,
@@ -90,11 +79,16 @@ export type OverrideRefusal = (
  * maps to, and the result must pass the complete settings schema. Control numbers, counts, dates,
  * times and the test indicator are not settings fields, so no address reaches them. `refuse` makes
  * the error for an address that is not listed or a value the schema refuses.
+ *
+ * WP-714: a value is never written into a part of the settings the profile does not have. The UNG
+ * addresses apply only when the EDIFACT profile has `groups`; otherwise each is left out and
+ * `ignored` is told its address, so that an override never switches UNG/UNE wrapping on.
  */
 export function overriddenSettings(
   settings: CompleteEnvelopeSettings,
   values: Readonly<Record<string, string>>,
   refuse: OverrideRefusal,
+  ignored: (address: string) => void = () => {},
 ): CompleteEnvelopeSettings {
   const entries = Object.entries(values);
   if (entries.length === 0) return settings;
@@ -112,9 +106,13 @@ export function overriddenSettings(
       );
     }
     const path = field.split('.');
-    setPath(changed, path, value);
+    if (!setPath(changed, path, value)) {
+      ignored(address);
+      continue;
+    }
     paths.push([address, path]);
   }
+  if (paths.length === 0) return settings;
   const parsed = completeEnvelopeSettingsSchema.safeParse(changed);
   if (parsed.success) return parsed.data;
   const issues = parsed.error.issues.map((i) => i.path.map(String));
@@ -128,17 +126,19 @@ export function overriddenSettings(
   );
 }
 
-/** Writes `value` at `path`, creating the objects on the way. */
-function setPath(target: Record<string, unknown>, path: readonly string[], value: string): void {
+/**
+ * Writes `value` at `path` and returns true, or returns false and writes nothing when an object on
+ * the way is missing: an override never adds a part, such as `groups`, the profile does not have.
+ */
+function setPath(target: Record<string, unknown>, path: readonly string[], value: string): boolean {
   let node = target;
   for (const key of path.slice(0, -1)) {
     const next = node[key];
-    const child: Record<string, unknown> =
-      typeof next === 'object' && next !== null ? (next as Record<string, unknown>) : {};
-    node[key] = child;
-    node = child;
+    if (typeof next !== 'object' || next === null) return false;
+    node = next as Record<string, unknown>;
   }
   node[path.at(-1) as string] = value;
+  return true;
 }
 
 /** One path starts with the other. */

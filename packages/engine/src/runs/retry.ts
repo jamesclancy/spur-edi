@@ -89,6 +89,11 @@ function restartOf(artifact: Artifact): { queue: QueueName; stage: Stage } {
   if (kind === 'file') {
     if (direction === 'in' && stage === 'received') return { queue: 'process', stage };
     if (direction === 'out' && stage === 'enveloped') return { queue: 'deliver', stage };
+    // WP-714: a merge batch's file that failed at its flush (an override hook error, Q-748;
+    // SERIALIZE_INVALID or FILE_TOO_LARGE, Q-282 point 5). Its batch stays `flushing`, so the
+    // flush runs again over the same members, with the current configuration and hook, and takes
+    // its numbers as one range owned by the merged file (CR-040), so a retry uses none twice.
+    if (direction === 'out' && stage === 'translated') return { queue: 'flush', stage };
   } else if (stage === 'received' || (stage === 'translated' && tree !== undefined)) {
     return { queue: 'process', stage };
   } else if (stage === 'parsed') {

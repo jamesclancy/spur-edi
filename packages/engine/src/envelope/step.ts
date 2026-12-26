@@ -22,14 +22,7 @@ import type {
 import { TA1_GRAMMAR } from '../acks/x12.ts';
 import { contentTypeOf } from '../content-types.ts';
 import { toArtifactError } from '../handler.ts';
-import {
-  findHookBundle,
-  HookError,
-  HookRunner,
-  hookDetails,
-  hookPartner,
-  isHookError,
-} from '../hooks/index.ts';
+import { HookRunner, hookPartner, isHookError } from '../hooks/index.ts';
 import { errorFields } from '../logging.ts';
 import { issueError } from '../parse/issues.ts';
 import { type EdiEditype, isEdi } from '../parse/plan.ts';
@@ -54,8 +47,9 @@ import {
   STANDARD_LEVELS,
   TRIAL_NUMBERS,
 } from './numbers.ts';
+import { overrideSettings } from './override.ts';
 import { PasswordCache } from './passwords.ts';
-import { envelopeSettings, overriddenSettings, overrideHookProfileId } from './profile.ts';
+import { envelopeSettings } from './profile.ts';
 import { writeEdifact, writeTa1, writeX12 } from './write.ts';
 
 const codecs = createCodecRegistry();
@@ -375,17 +369,13 @@ class EnvelopeStep implements DocumentStep {
     let settings = envelopeSettings(stage.config, leg, editype, toPartnerId);
     // SPEC-Q-274: point 6. The time the inbound file arrived, so a re-run gives the same bytes.
     const at = new Date(file.createdAt);
-    // SPEC-Q-388: a TA1 has its own writer and never runs the hook.
-    if (settings.overrideHook !== undefined && doc.grammar !== TA1_GRAMMAR) {
-      if (leg.mergePolicy.kind !== 'none') {
-        // SPEC-Q-388: point 1. The envelope is never written without the configured overrides.
-        throw new SpurError('CONFIG_INVALID', 'envelope override hooks need merge policy none', {
-          details: {
-            legId: leg.id,
-            profileId: overrideHookProfileId(stage.config, leg, editype, toPartnerId) ?? null,
-          },
-        });
-      }
+    // SPEC-Q-388: a TA1 has its own writer and never runs the hook. Q-748: for a merging leg the
+    // flush job runs it once per batch, so the document joins its batch without overrides.
+    if (
+      settings.overrideHook !== undefined &&
+      doc.grammar !== TA1_GRAMMAR &&
+      leg.mergePolicy.kind === 'none'
+    ) {
       settings = await this.#override(route, doc, settings, settings.overrideHook, at);
     }
     const numbered = { standard: editype, partnerId: toPartnerId, limits: controlLimits(settings) };
@@ -414,26 +404,26 @@ class EnvelopeStep implements DocumentStep {
   }
 
   /**
-   * Runs the profile's override hook on the document and writes its values into the settings
-   * (CR-030 decision 2, REQ-SCR-012). It runs before any number is allocated, so a failing hook
-   * uses none up (CR-030 decision 3, REQ-ENV-003). The clock is the envelope time and the seed the
-   * document's id, so a re-run gets the same values (REQ-SCR-009).
+   * Runs the profile's override hook on the document (CR-030 decision 2, REQ-SCR-012), before any
+   * number is allocated. The clock is the envelope time and the seed the document's id, so a re-run
+   * gets the same values (REQ-SCR-009).
    */
-  async #override(
+  #override(
     route: CompiledRoute,
     doc: OutboundDocument,
     settings: CompleteEnvelopeSettings,
     ref: HookReference,
     at: Date,
   ): Promise<CompleteEnvelopeSettings> {
-    const { stage } = this.#context;
-    const { config } = stage;
+    const { config, log } = this.#context.stage;
     const { id, fromPartnerId, toPartnerId, test = false } = doc.artifact;
     const { grammar } = doc.grammar;
-    const kind = 'envelopeOverride';
-    const values = await this.#runner().run({
+    return overrideSettings({
+      runner: this.#runner(),
+      config,
+      log,
+      settings,
       ref,
-      kind,
       // As a mapping sees its input: the message type of the grammar (section 8 stage 2).
       document: { editype: grammar.editype, messageType: grammar.messageType, tree: doc.tree },
       context: {
@@ -444,17 +434,8 @@ class EnvelopeStep implements DocumentStep {
         },
         envelope: { test },
       },
-      clock: { now: () => new Date(at) },
-      artifactId: id,
-      randomSeed: id,
-    });
-    return overriddenSettings(settings, values, (address, message, details = {}) => {
-      const bundle = findHookBundle(config, ref, kind);
-      return new HookError('MAPPING_ERROR', message, {
-        ...hookDetails(bundle, kind),
-        address,
-        ...details,
-      });
+      at,
+      documentId: id,
     });
   }
 }
