@@ -30,6 +30,9 @@ const MUTATION_ROLES: Record<string, Role | 'by-purpose'> = {
   upsertEnvelopeProfile: MATRIX.editConfig,
   upsertChannel: MATRIX.editConfig,
   setChannelSecret: MATRIX.secrets,
+  // CR-042 open point 4: admins set alert rules and their webhooks.
+  setAlertRules: MATRIX.access,
+  setAlertRuleWebhook: MATRIX.secrets,
   testChannel: MATRIX.editConfig,
   upsertRoute: MATRIX.editConfig,
   dryRunRoute: MATRIX.editConfig,

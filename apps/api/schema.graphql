@@ -129,6 +129,11 @@ enum UploadPurpose {
   CONFIG_BUNDLE
 }
 
+enum AlertNotifyKind {
+  EMAIL
+  WEBHOOK
+}
+
 input ChannelInput {
   id: ID
   code: String!
@@ -335,6 +340,15 @@ input CodeListInput {
   name: String!
   columns: [String!]!
   entries: [CodeListEntryInput!]
+}
+
+input AlertRuleInput {
+  name: String!
+  errorCodes: [String!]
+  partnerIds: [ID!]
+  ackOverdue: Boolean
+  notifyKind: AlertNotifyKind!
+  emailTo: [String!]
 }
 
 """A validation problem with mutation input (REQ-API-004)."""
@@ -927,6 +941,27 @@ type PresignedUpload {
   headers: JSON!
 }
 
+type AlertRule {
+  name: String!
+  errorCodes: [String!]
+  partnerIds: [ID!]
+  ackOverdue: Boolean!
+  notifyKind: AlertNotifyKind!
+
+  """Email recipients; empty for webhooks."""
+  emailTo: [String!]!
+
+  """
+  True when a webhook URL is stored. The URL is never returned (REQ-CH-004, REQ-SEC-003).
+  """
+  webhookSet: Boolean!
+}
+
+type AlertRulesPayload {
+  rules: [AlertRule!]
+  errors: [UserError!]!
+}
+
 type ArtifactEdge {
   node: Artifact!
   cursor: String!
@@ -1013,6 +1048,7 @@ type Query {
 
   """Counts from the search index (REQ-API-011)."""
   stats(from: DateTime!, to: DateTime!, bucket: StatsBucket!): Stats!
+  alertRules: [AlertRule!]!
 }
 
 type Mutation {
@@ -1050,4 +1086,14 @@ type Mutation {
   resetCounter(key: String!, value: Int!, confirm: String!): CounterPayload!
   createUpload(purpose: UploadPurpose!, filename: String!): PresignedUpload!
   submitInbound(channelId: ID!, uploadKey: String!): RunPayload!
+
+  """
+  Admin only. Replaces the tenant's alert rules; a webhook rule keeps its stored URL by name.
+  """
+  setAlertRules(rules: [AlertRuleInput!]!): AlertRulesPayload!
+
+  """
+  Admin only. Stores the webhook URL of the named rule in the SecretStore.
+  """
+  setAlertRuleWebhook(name: String!, url: String!): AlertRulesPayload!
 }
