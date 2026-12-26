@@ -396,6 +396,36 @@ export const CASES: ConformanceCase[] = [
     },
   },
   {
+    name: 'Q-770 an emitted document keeps the business reference set before its emit',
+    mapping: {
+      from: ORDERS,
+      to: ACME,
+      map(_inn, ctx) {
+        ctx.emit(ctx.newDoc());
+        ctx.setBusinessRef('PO-1');
+        ctx.emit(ctx.newDoc());
+        ctx.emit(ctx.newDoc());
+        ctx.setBusinessRef('PO-2');
+        ctx.emit(ctx.newDoc());
+        ctx.emit(ctx.newDoc(), { businessRef: 'OWN' });
+      },
+    },
+    document: orders(),
+    expected: {
+      outcome: ok,
+      outputs: [],
+      emitted: [
+        acmeTree([]),
+        { ...acmeTree([]), businessRef: 'PO-1' },
+        { ...acmeTree([]), businessRef: 'PO-1' },
+        { ...acmeTree([]), businessRef: 'PO-2' },
+        { ...acmeTree([]), businessRef: 'OWN' },
+      ],
+      chained: [],
+      businessRef: 'PO-2',
+    },
+  },
+  {
     name: 'AC6 map returning the input Doc returns its tree',
     mapping: {
       from: ORDERS,

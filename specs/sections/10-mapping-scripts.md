@@ -120,6 +120,8 @@ export type HookDef = OutboundFilenameHook | RouteFilterHook | EnvelopeOverrideH
 export function defineHook<H extends HookDef>(def: H): H;
 ```
 
+Business references: `setBusinessRef` sets the reference of the input document and of each document emitted after it, until it is called again; `emit` with `businessRef` overrides it for that document. Returned documents and those emitted before the first call take the last reference set (Q-770).
+
 Typed paths: `index.d.ts` also exports an empty `interface MessageTypes {}`. `Doc` and `DocNode` take an optional message-type parameter that defaults to `string`, and `MappingDef` passes its `from` and `to` message types to `map`. Grammar-generated types (REQ-GRM-013) augment `MessageTypes`, so wrong paths and fields fail type-checking. Without augmentation every signature is exactly as written above.
 
 ## Runtime requirements

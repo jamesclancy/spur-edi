@@ -140,6 +140,22 @@ describe('outputs', () => {
     ]);
   });
 
+  it('REQ-PRT-003 Q-770 each emitted document keeps the reference set before its emit', async () => {
+    const world = await bodyWorld(
+      `ctx.emit(order('W'));
+       ctx.setBusinessRef('A');
+       ctx.emit(order('X'));
+       ctx.emit(order('Y'));
+       ctx.setBusinessRef('B');
+       ctx.emit(order('Z'));
+       return order('R');`,
+    );
+    const { documents, outputs } = await translate(world, orders('1'));
+    expect(documents[0]?.businessRef).toBe('B');
+    // The returned document and the one emitted before any reference take the run's last one.
+    expect(outputs[0]?.map((o) => o.businessRef)).toEqual(['B', 'B', 'A', 'A', 'B']);
+  });
+
   it('REQ-PRT-003 AC9 a receiver that is no active partner fails the document', async () => {
     const world = await bodyWorld(`ctx.emit(order('X'), { toPartner: 'NOBODY' });`);
     const { documents, outputs } = await translate(world, orders('1'));
