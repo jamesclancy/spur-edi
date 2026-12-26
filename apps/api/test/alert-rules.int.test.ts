@@ -23,7 +23,14 @@ const { rows, snapshotVersion, auditCount, lastAudit } = probes(() => ctx);
 beforeAll(async () => {
   [ctx, aws] = await Promise.all([
     startConfigEnv(env, 'spur_wp712'),
-    startConfigEnv(env, 'spur_wp712aws', undefined, undefined, true),
+    startConfigEnv(
+      env,
+      'spur_wp712aws',
+      undefined,
+      // As under runtime `aws`: the REQ-SEC-012 destination policy is enforced.
+      { destinations: { enforce: true, allowedNetworks: [] } },
+      true,
+    ),
   ]);
 });
 afterAll(async () => {
@@ -171,6 +178,39 @@ describe('WP-712 AC4 https under runtime aws', () => {
     expect(ok.data.setAlertRuleWebhook.errors).toEqual([]);
     const local = await call(WEBHOOK, { name: 'Slack', url }, 'admin', ctx);
     expect(local.data.setAlertRuleWebhook.errors).toEqual([]);
+  });
+});
+
+describe('WP-712 AC4 literal webhook addresses under runtime aws', () => {
+  const literalHook = { ...hook, name: 'Literal' };
+  it.each([
+    ['the metadata address', 'https://169.254.169.254/latest/meta-data'],
+    ['a private IPv4 address', 'https://10.1.2.3/hook'],
+    ['the IPv6 loopback', 'https://[::1]/hook'],
+  ])('REQ-SEC-012 WP-712 AC4 %s is refused at save', async (_, url) => {
+    await call(SET, { rules: [literalHook] }, 'admin', aws);
+    const body = await call(WEBHOOK, { name: 'Literal', url }, 'admin', aws);
+    expect(body.data.setAlertRuleWebhook).toMatchObject({
+      rules: null,
+      errors: [{ field: ['url'], code: 'CONFIG_INVALID' }],
+    });
+    expect(JSON.stringify(body)).not.toContain(url);
+    const list = await call(LIST, {}, 'admin', aws);
+    expect(list.data.alertRules[0].webhookSet).toBe(false);
+  });
+
+  it('REQ-SEC-012 WP-712 AC4 a public host passes the save-time check', async () => {
+    await call(SET, { rules: [literalHook] }, 'admin', aws);
+    const url = 'https://hooks.slack.com/services/T0/B0/x';
+    const body = await call(WEBHOOK, { name: 'Literal', url }, 'admin', aws);
+    expect(body.data.setAlertRuleWebhook.errors).toEqual([]);
+    const literal = await call(
+      WEBHOOK,
+      { name: 'Literal', url: 'https://203.0.114.9/x' },
+      'admin',
+      aws,
+    );
+    expect(literal.data.setAlertRuleWebhook.errors).toEqual([]);
   });
 });
 

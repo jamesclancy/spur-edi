@@ -1,3 +1,4 @@
+import { type DestinationPolicy, httpOutDestinationIssues } from '@spur/channels';
 import { type TenantTx, validateJsonb, withTenant } from '@spur/db';
 import { tenant as tenantTable } from '@spur/db/schema';
 import { type AlertRule, newId, SpurError, tenantSettingsSchema } from '@spur/domain';
@@ -22,6 +23,11 @@ export interface AlertRulesDeps extends ConfigArea {
   secrets: SecretStore;
   /** Under runtime `aws` a webhook URL must be `https` (CR-042). */
   httpsOnly: boolean;
+  /**
+   * The REQ-SEC-012 destination policy (enforced under `aws`): a literal webhook address it
+   * refuses is refused at save, as for `http-out` channels. Off when absent.
+   */
+  destinations?: DestinationPolicy;
 }
 
 /**
@@ -100,6 +106,20 @@ export function databaseAlertRulesSource(
 
     async setWebhook(name, url, record) {
       if (deps.httpsOnly && new URL(url).protocol !== 'https:') return { errors: [httpsRequired] };
+      // The save-time check of CR-038 section 3; the connect-time check (DNS) is WP-713's.
+      const refused =
+        deps.destinations === undefined
+          ? []
+          : httpOutDestinationIssues(deps.destinations, { url, auth: { kind: 'none' } });
+      if (refused.length > 0) {
+        return {
+          errors: refused.map((issue) => ({
+            field: ['url'],
+            code: 'CONFIG_INVALID',
+            message: issue.message,
+          })),
+        };
+      }
       let ref = '';
       return changeConfig(
         deps,

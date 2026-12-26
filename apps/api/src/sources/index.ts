@@ -171,6 +171,7 @@ export function realSources(deps: {
     ...partners,
     secrets: deps.secrets,
     httpsOnly: deps.httpsWebhooksOnly ?? false,
+    ...(deps.destinations === undefined ? {} : { destinations: deps.destinations }),
   };
   const monitoring = { tracking: deps.tracking, search: deps.search, blobs: deps.blobs };
   const engine = deps.engine && {
