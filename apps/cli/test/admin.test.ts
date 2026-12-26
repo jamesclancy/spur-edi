@@ -84,6 +84,23 @@ describe('WP-606b spur admin create-tenant', () => {
     expect(h.calls[0]?.region).toBe('eu-west-1');
   });
 
+  it('Q-833 AC7 no admin and no key are reported on stderr, and it still exits 0', async () => {
+    const h = harness(ok({ created: false, adminAssigned: false }));
+    expect(await runCli([...FLAGS, '--api-key-name', 'holdout'], h.io)).toBe(0);
+    expect(h.err()).toMatch(/has an admin already/);
+    expect(h.err()).toMatch(/no API key was made/);
+  });
+
+  it('REQ-SEC-005 R2 an answer that fails its check after a key was asked for warns that a key may exist', async () => {
+    const h = harness(() => ({
+      payload: JSON.stringify({ command: 'create-tenant', apiKey: KEY }),
+    }));
+    expect(await runCli([...FLAGS, '--api-key-name', 'holdout'], h.io)).toBe(1);
+    expect(h.err()).toMatch(/API key named "holdout" may have been made; revoke it/);
+    expect(h.out()).toBe('');
+    expect(h.err()).not.toContain(KEY);
+  });
+
   it('Q-698 AC7 no admin is reported, with what to do, and still exits 0', async () => {
     const h = harness(ok({ created: false, adminAssigned: false }));
     expect(await runCli(FLAGS, h.io)).toBe(0);

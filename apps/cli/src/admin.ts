@@ -16,9 +16,9 @@ export const ADMIN_USAGE = `Usage: spur admin create-tenant --env <name> --slug 
 
 Creates the tenant <slug> in the environment <name> by invoking its spur-<name>-migrate
 function, with your AWS credentials (the default chain: AWS_PROFILE, environment, SSO).
-A repeat with the same slug changes nothing. The user with that verified email, once they
-have signed in, becomes the tenant's admin; with --api-key-name an admin API key is also
-made, and printed once, here, and never again.
+A repeat with the same slug changes nothing. While the tenant has no admin, the user with
+that verified email, once they have signed in, becomes its first admin; with --api-key-name
+an admin API key is also made on that call only, and printed once, here, and never again.
 
 Exit codes: 0 ok, 1 the request was refused, 2 usage error.
 
@@ -175,6 +175,12 @@ export async function adminCommand(argv: string[], io: CliIo): Promise<number> {
     io.stderr(
       'spur admin: the function answered with something other than a create-tenant result\n',
     );
+    if (args.input.apiKeyName !== undefined) {
+      // The answer may have carried a key that is now lost: it is never shown again.
+      io.stderr(
+        `spur admin: an API key named "${args.input.apiKeyName}" may have been made; revoke it in the console (Settings, API keys)\n`,
+      );
+    }
     return EXIT_FAILED;
   }
   const r = result.data;
@@ -188,12 +194,13 @@ export async function adminCommand(argv: string[], io: CliIo): Promise<number> {
   ];
   io.stdout(`${lines.join('\n')}\n`);
   if (!r.adminAssigned) {
+    // Q-833: only the first admin is assigned, by this command.
     io.stderr(
-      'spur admin: no admin was assigned: the user must have signed in once with that verified email; run the command again afterwards\n',
+      'spur admin: no admin was assigned: the tenant has an admin already, or no single user with that verified email has signed in (sign in once and run the command again)\n',
     );
-  }
-  if (args.input.apiKeyName !== undefined && r.apiKey === undefined) {
-    io.stderr('spur admin: no API key was made: it exists already or there is no admin\n');
+    if (args.input.apiKeyName !== undefined) {
+      io.stderr('spur admin: no API key was made: a key is made only with the first admin\n');
+    }
   }
   return EXIT_OK;
 }
