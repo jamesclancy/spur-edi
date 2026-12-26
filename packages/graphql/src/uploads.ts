@@ -51,7 +51,7 @@ export async function createStagedUpload(
     uploadKey,
     url,
     expiresAt: expiresAt.toISOString(),
-    headers: presignPutHeaders(meta),
+    headers: ctx.sources.uploads.headers?.(uploadKey, meta) ?? presignPutHeaders(meta),
   };
 }
 
