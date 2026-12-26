@@ -157,6 +157,58 @@ describe('AC2 Q-072 inviteUser and setRole', () => {
     });
   });
 
+  it('Q-833 REQ-SEC-008 the last admin demoting themselves gets a UserError and nothing is written', async () => {
+    const world = createMockWorld();
+    const before = JSON.stringify(world.memberships);
+    const audits = world.data[acme]?.auditEvents.length;
+    const r = await run(
+      `mutation ($id: ID!) {
+        setRole(userId: $id, role: OPERATOR) { membership { role } errors { field code message } }
+      }`,
+      { id: I.user[0] },
+      as('admin', world),
+    );
+    expect(r.errors).toBeUndefined();
+    expect(r.data?.setRole).toEqual({
+      membership: null,
+      errors: [
+        {
+          field: ['role'],
+          code: 'CONFIG_INVALID',
+          message: 'A tenant must keep at least one admin',
+        },
+      ],
+    });
+    expect(JSON.stringify(world.memberships)).toBe(before);
+    expect(world.data[acme]?.auditEvents).toHaveLength(audits as number);
+  });
+
+  it('Q-833 inviteUser cannot demote the last admin either', async () => {
+    const world = createMockWorld();
+    const r = await run(
+      `mutation { inviteUser(email: "ada@acme.example", role: VIEWER) { membership { role } errors { code } } }`,
+      {},
+      as('admin', world),
+    );
+    expect(r.data?.inviteUser).toEqual({ membership: null, errors: [{ code: 'CONFIG_INVALID' }] });
+  });
+
+  it('Q-833 with two admins one may be demoted', async () => {
+    const world = createMockWorld();
+    const promote = await run(
+      `mutation ($id: ID!) { setRole(userId: $id, role: ADMIN) { errors { code } } }`,
+      { id: I.user[1] },
+      as('admin', world),
+    );
+    expect(promote.data?.setRole.errors).toEqual([]);
+    const r = await run(
+      `mutation ($id: ID!) { setRole(userId: $id, role: VIEWER) { membership { role } errors { code } } }`,
+      { id: I.user[0] },
+      as('admin', world),
+    );
+    expect(r.data?.setRole).toEqual({ membership: { role: 'VIEWER' }, errors: [] });
+  });
+
   it('REQ-SEC-001 setRole for a user who is not a member is NOT_FOUND', async () => {
     const world = createMockWorld();
     const r = await run(

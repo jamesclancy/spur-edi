@@ -633,7 +633,8 @@ export interface AdminSource {
   /**
    * Adds the membership or changes its role (Q-072). `userId` names a user who exists;
    * `requireMember` makes it change only an existing membership (`setRole`). Returns null when
-   * `requireMember` is set and there is none.
+   * `requireMember` is set and there is none. Throws CONFIG_INVALID, changing nothing, when the
+   * change would leave the tenant without an admin (Q-833 follow-up).
    */
   setMembership(
     userId: string,

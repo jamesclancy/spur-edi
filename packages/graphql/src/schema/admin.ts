@@ -246,6 +246,24 @@ function configUploadKey(ctx: Pick<SpurContext, 'principal'>, key: string): stri
   }
 }
 
+/**
+ * Adds or changes a membership. A change that would leave the tenant without an admin is
+ * refused by the source, which writes nothing (Q-833 follow-up); it comes back as a UserError.
+ */
+async function changeMembership(
+  ctx: SpurContext,
+  userId: string,
+  role: Role,
+  options: { requireMember: boolean; action: string },
+): Promise<{ value: MembershipRec | null } | { membership: null; errors: UserErrorShape[] }> {
+  try {
+    return { value: await ctx.sources.admin.setMembership(userId, role, options, auditIn(ctx)) };
+  } catch (error) {
+    if (!isSpurError(error) || error.code !== 'CONFIG_INVALID') throw error;
+    return failed('membership', [{ field: ['role'], code: error.code, message: error.message }]);
+  }
+}
+
 builder.queryFields((t) => ({
   me: t.field({
     type: Me,
@@ -433,14 +451,13 @@ builder.mutationFields((t) => ({
               },
         ]);
       }
-      const membership = await ctx.sources.admin.setMembership(
-        ids[0] as string,
-        role,
-        { requireMember: false, action: 'inviteUser' },
-        auditIn(ctx),
-      );
-      if (membership === null) throw notFound('User', ids[0] as string);
-      return done('membership', membership);
+      const membership = await changeMembership(ctx, ids[0] as string, role, {
+        requireMember: false,
+        action: 'inviteUser',
+      });
+      if ('errors' in membership) return membership;
+      if (membership.value === null) throw notFound('User', ids[0] as string);
+      return done('membership', membership.value);
     },
   }),
   setRole: t.field({
@@ -448,15 +465,14 @@ builder.mutationFields((t) => ({
     type: MembershipPayload,
     args: { userId: t.arg.id({ required: true }), role: t.arg({ type: RoleEnum, required: true }) },
     resolve: async (_, { userId, role }, ctx) => {
-      const membership = await ctx.sources.admin.setMembership(
-        userId,
-        role,
-        { requireMember: true, action: 'setRole' },
-        auditIn(ctx),
-      );
+      const membership = await changeMembership(ctx, userId, role, {
+        requireMember: true,
+        action: 'setRole',
+      });
+      if ('errors' in membership) return membership;
       // SPEC-Q-213: setRole changes an existing membership only; adding one is inviteUser.
-      if (membership === null) throw notFound('Member', userId);
-      return done('membership', membership);
+      if (membership.value === null) throw notFound('Member', userId);
+      return done('membership', membership.value);
     },
   }),
   createApiKey: t.field({

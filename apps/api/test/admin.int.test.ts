@@ -278,6 +278,50 @@ describe('AC2 Q-072 setRole and inviteUser', () => {
     expect((await auditRows(T.acme, 'inviteUser')).at(-1)).toMatchObject({ before: null });
   });
 
+  it('Q-833 REQ-SEC-008 the last admin cannot demote themselves; nothing is written', async () => {
+    const admins = async () =>
+      (
+        await withTenant(owner.db, T.acme, (tx) =>
+          tx.execute(sql`SELECT user_id FROM membership WHERE role = 'admin'`),
+        )
+      ).rows.map((r) => r.user_id);
+    expect(await admins()).toEqual([U.admin]);
+    const setRoleAudits = (await auditRows(T.acme, 'setRole')).length;
+    const inviteAudits = (await auditRows(T.acme, 'inviteUser')).length;
+    const self = await gql(
+      yoga,
+      `mutation ($id: ID!) {
+        setRole(userId: $id, role: VIEWER) { membership { role } errors { field code message } }
+      }`,
+      await asUser('admin'),
+      { id: U.admin },
+    );
+    expect(self.body.errors).toBeUndefined();
+    expect(self.body.data.setRole).toEqual({
+      membership: null,
+      errors: [
+        {
+          field: ['role'],
+          code: 'CONFIG_INVALID',
+          message: 'A tenant must keep at least one admin',
+        },
+      ],
+    });
+    // inviteUser of an existing member changes the role too, so it is refused the same way.
+    const invite = await gql(
+      yoga,
+      'mutation { inviteUser(email: "admin@spur.local", role: OPERATOR) { membership { role } errors { code } } }',
+      await asUser('admin'),
+    );
+    expect(invite.body.data.inviteUser).toEqual({
+      membership: null,
+      errors: [{ code: 'CONFIG_INVALID' }],
+    });
+    expect(await admins()).toEqual([U.admin]);
+    expect(await auditRows(T.acme, 'setRole')).toHaveLength(setRoleAudits);
+    expect(await auditRows(T.acme, 'inviteUser')).toHaveLength(inviteAudits);
+  });
+
   it('REQ-SEC-001 setRole for a member of another tenant only is NOT_FOUND', async () => {
     const { body } = await gql(
       yoga,

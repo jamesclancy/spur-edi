@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { type ClockLike, newId, type PresignPutMetaLike } from '@spur/domain';
+import { type ClockLike, newId, type PresignPutMetaLike, SpurError } from '@spur/domain';
 import {
   apiKeyCreatedAudit,
   apiKeyRevokedAudit,
@@ -113,6 +113,11 @@ function mockAdminSource(
       if (tenantId === null) return null;
       const existing = mine().find((m) => m.userId === userId);
       if (existing === undefined && requireMember) return null;
+      // Q-833 follow-up: as the Postgres members repository, a tenant keeps an admin.
+      const admins = mine().filter((m) => m.role === 'admin');
+      if (existing?.role === 'admin' && role !== 'admin' && admins.length <= 1) {
+        throw new SpurError('CONFIG_INVALID', 'A tenant must keep at least one admin');
+      }
       const before = existing?.role ?? null;
       const membership = existing ?? { tenantId, userId, role };
       membership.role = role;

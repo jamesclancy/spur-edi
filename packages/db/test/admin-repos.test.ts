@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApiKeysRepository } from '../src/repositories/api-keys.ts';
 import { createAuditRepository } from '../src/repositories/audit.ts';
-import { createMembersRepository } from '../src/repositories/members.ts';
+import { createMembersRepository, LAST_ADMIN_MESSAGE } from '../src/repositories/members.ts';
 import { withTenant } from '../src/tenant.ts';
 import { fakeDb } from './fake-db.ts';
 
@@ -29,7 +29,7 @@ describe('WP-505 members repository', () => {
   });
 
   it('REQ-SEC-001 get, upsert and the email lookup', async () => {
-    const { db, sqlOf } = fakeDb([[[U, 'developer']], [], [{ id: U }]]);
+    const { db, sqlOf } = fakeDb([[[U, 'developer']], [[V]], [], [{ id: U }]]);
     const repo = createMembersRepository(db);
     await withTenant(db, T, async (tx) => {
       expect(await repo.get(tx, U)).toEqual({ userId: U, role: 'developer' });
@@ -38,9 +38,29 @@ describe('WP-505 members repository', () => {
     });
     expect(await repo.userIdsByEmail('a@b.test')).toEqual([U]);
     expect(sqlOf()[1]).toMatch(
+      /^select "user_id" from "membership" where \("membership"."tenant_id" = \$1 and "membership"."role" = \$2\) order by "membership"."user_id" asc for update$/,
+    );
+    expect(sqlOf()[2]).toMatch(
       /^insert into "membership" .* on conflict \("tenant_id","user_id"\) do update set "role" = \$4/,
     );
-    expect(sqlOf()[2]).toBe('SELECT id FROM spur_app_user_ids_by_email($1)');
+    expect(sqlOf()[3]).toBe('SELECT id FROM spur_app_user_ids_by_email($1)');
+  });
+
+  it('Q-833 REQ-SEC-001 upsert refuses to demote the last admin and writes nothing', async () => {
+    const { db, sqlOf } = fakeDb([[[U]]]);
+    const repo = createMembersRepository(db);
+    await expect(
+      withTenant(db, T, (tx) => repo.upsert(tx, T, { userId: U, role: 'operator' })),
+    ).rejects.toMatchObject({ code: 'CONFIG_INVALID', message: LAST_ADMIN_MESSAGE });
+    expect(sqlOf().some((q) => q.startsWith('insert'))).toBe(false);
+  });
+
+  it('Q-833 upsert to admin takes no lock', async () => {
+    const { db, sqlOf } = fakeDb([[]]);
+    const repo = createMembersRepository(db);
+    await withTenant(db, T, (tx) => repo.upsert(tx, T, { userId: U, role: 'admin' }));
+    expect(sqlOf()).toHaveLength(1);
+    expect(sqlOf()[0]).toMatch(/^insert into "membership"/);
   });
 
   it('CR-039 REQ-SEC-013 refreshProfile goes through the security-definer function', async () => {

@@ -1,5 +1,5 @@
-import { idSchema, type Role, roleSchema } from '@spur/domain';
-import { asc, eq, gt, sql } from 'drizzle-orm';
+import { idSchema, type Role, roleSchema, SpurError } from '@spur/domain';
+import { and, asc, eq, gt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { membership } from '../../schema/index.ts';
 import type { Database } from '../client.ts';
@@ -23,7 +23,10 @@ export interface MembersRepository {
   list(tx: TenantTx, first: number, afterUserId: string | null): Promise<MembersPage>;
   /** The membership of one user in the transaction's tenant, or null. */
   get(tx: TenantTx, userId: string): Promise<MemberRow | null>;
-  /** Adds the membership or changes its role. */
+  /**
+   * Adds the membership or changes its role. Refuses with CONFIG_INVALID, writing nothing, a
+   * change that would leave the tenant without an admin (Q-833 follow-up).
+   */
   upsert(tx: TenantTx, tenantId: string, row: MemberRow): Promise<void>;
   /**
    * Ids of the app_user rows with this email, across tenants (Q-072). Goes through the
@@ -37,6 +40,9 @@ export interface MembersRepository {
    */
   refreshProfile(oidcSubject: string, email: string, name: string): Promise<void>;
 }
+
+/** The message of the refusal to remove a tenant's last admin (Q-833 follow-up). */
+export const LAST_ADMIN_MESSAGE = 'A tenant must keep at least one admin';
 
 const memberRow = z
   .object({ userId: z.string(), role: roleSchema })
@@ -67,6 +73,21 @@ export function createMembersRepository(db: Database): MembersRepository {
       return row === undefined ? null : memberRow.parse(row);
     },
     async upsert(tx, tenantId, row) {
+      if (row.role !== 'admin') {
+        // Q-833 follow-up: a tenant must keep an admin, else `create-tenant` may assign one.
+        // The admin rows stay locked to the end of the transaction, so two concurrent
+        // demotions run one after the other and the second sees the first one's result.
+        const admins = await tx
+          .select({ userId: membership.userId })
+          .from(membership)
+          .where(and(eq(membership.tenantId, tenantId), eq(membership.role, 'admin')))
+          .orderBy(asc(membership.userId))
+          .for('update');
+        if (admins.some((a) => a.userId === row.userId) && admins.length <= 1) {
+          // SPEC-Q-865: CONFIG_INVALID, as no catalogue code names a refused role change.
+          throw new SpurError('CONFIG_INVALID', LAST_ADMIN_MESSAGE);
+        }
+      }
       await tx
         .insert(membership)
         .values({ tenantId, userId: row.userId, role: row.role })
