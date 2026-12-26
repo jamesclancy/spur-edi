@@ -1,6 +1,6 @@
 # Spur local stack (WP-002): every backing service Phase 0 to Phase 3 need.
 # DEVELOPMENT ONLY. Every credential default is a dev-only placeholder from docker/.env.example,
-# and every host port is bound to 127.0.0.1. Image tags are pinned (section 5); Renovate bumps them.
+# and every host port is bound to 127.0.0.1. Image tags are pinned (section 5); Dependabot bumps them.
 # Start with `pnpm stack:up`, check with `pnpm stack:health`. Ports and credentials: docker/README.md.
 name: ${COMPOSE_PROJECT_NAME:-spur-local}
 
