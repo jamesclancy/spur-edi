@@ -1,6 +1,9 @@
+import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
+import { COMMANDS, COMMANDS_USAGE, runCommand } from './commands.ts';
 import { type LoadOptions, parseLoadOptions } from './config.ts';
 import { formatLoadReport, type LoadDeps, runLoad } from './run.ts';
+import type { OpenedSearch, OpenedStores, TargetChoice } from './stores.ts';
 import { folderTarget } from './targets/folder.ts';
 import { httpTarget } from './targets/http.ts';
 import { s3Target } from './targets/s3.ts';
@@ -21,12 +24,15 @@ Sends synthetic partners' files at a target rate through a channel twin (NFR-02,
   --folder <dir>      folder channel: the watched folder
   --url <url>         http channel: the http-in channel URL; --api-key <key>
   --json              print the report as JSON
+  --summary <file>    write the report as the intake summary \`spur-load report\` reads
+                      (NFR-01 --steady, NFR-02 --burst; http channel)
 SFTP and S3 settings come from SPUR_LOAD_SFTP_HOST, SPUR_LOAD_SFTP_PORT, SPUR_LOAD_SFTP_USER,
 SPUR_LOAD_SFTP_PASSWORD, SPUR_LOAD_SFTP_DIR, SPUR_LOAD_SFTP_HOST_KEYS (comma-separated SHA-256
 host key fingerprints to pin; default the twin's dev-only keys), SPUR_LOAD_S3_ENDPOINT,
 SPUR_LOAD_S3_BUCKET, SPUR_LOAD_S3_PREFIX, SPUR_LOAD_S3_REGION, SPUR_LOAD_S3_ACCESS_KEY_ID and
 SPUR_LOAD_S3_SECRET_ACCESS_KEY; the defaults match docker/.env.example. Exit 1 on any send error.
-`;
+
+${COMMANDS_USAGE}`;
 
 export interface LoadCliIo {
   env: Record<string, string | undefined>;
@@ -34,6 +40,18 @@ export interface LoadCliIo {
   err(text: string): void;
   /** Opens the target; tests replace it. */
   openTarget?: (o: LoadOptions) => Promise<LoadTarget>;
+  /** The fetch of `spur-load queries`; tests replace it. */
+  fetch?: typeof fetch;
+  /** The search index of a staging command's target; tests replace it. */
+  openSearch?: (
+    choice: TargetChoice,
+    env: Record<string, string | undefined>,
+  ) => Promise<OpenedSearch>;
+  /** The tracking store and search index of a staging command's target; tests replace it. */
+  openStores?: (
+    choice: TargetChoice,
+    env: Record<string, string | undefined>,
+  ) => Promise<OpenedStores>;
   now: () => number;
   wallClock: () => Date;
   sleep: (ms: number) => Promise<void>;
@@ -88,6 +106,13 @@ export function openTarget(o: LoadOptions, wallClock: () => Date): Promise<LoadT
 
 /** `spur-load`; returns the exit code. */
 export async function main(argv: readonly string[], io: LoadCliIo): Promise<number> {
+  const [command, ...rest] = argv;
+  if (command !== undefined && Object.hasOwn(COMMANDS, command)) {
+    return runCommand(command, rest, {
+      ...io,
+      openTarget: io.openTarget ?? ((o) => openTarget(o, io.wallClock)),
+    });
+  }
   let values: Record<string, string | boolean | undefined>;
   try {
     values = parseArgs({
@@ -106,6 +131,7 @@ export async function main(argv: readonly string[], io: LoadCliIo): Promise<numb
         url: { type: 'string' },
         'api-key': { type: 'string' },
         json: { type: 'boolean' },
+        summary: { type: 'string' },
         help: { type: 'boolean', short: 'h' },
       },
     }).values;
@@ -155,7 +181,18 @@ export async function main(argv: readonly string[], io: LoadCliIo): Promise<numb
   }
   const deps: LoadDeps = { target, now: io.now, sleep: io.sleep };
   try {
+    const startedAt = io.wallClock().toISOString();
     const report = await runLoad(options, deps);
+    if (typeof values.summary === 'string') {
+      // The window to pass to `spur-load report --run` is startedAt/finishedAt and a margin.
+      const summary = {
+        kind: 'intake',
+        ...report,
+        startedAt,
+        finishedAt: io.wallClock().toISOString(),
+      };
+      await writeFile(values.summary, JSON.stringify(summary, null, 2));
+    }
     io.out(
       values.json === true ? `${JSON.stringify(report, null, 2)}\n` : formatLoadReport(report),
     );
