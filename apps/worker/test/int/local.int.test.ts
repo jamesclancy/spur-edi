@@ -191,23 +191,26 @@ describe('the large-file path on the compose stack (CR-044)', () => {
     await publishDemo(setup, { translationRules: [] });
     const worker = await startDemoWorker(setup, { publishSnapshots: async () => {} });
     const { tracking, queue } = worker.runtime.adapters;
-    const sent: { name: string; chunk: number | undefined }[] = [];
+    const sent: { name: string; chunk: number | undefined; artifactId: string }[] = [];
     const send = queue.send.bind(queue);
     queue.send = (async (name, jobs, opts) => {
       await send(name, jobs, opts);
-      sent.push(...jobs.map((j) => ({ name, chunk: j.chunk?.index })));
+      sent.push(...jobs.map((j) => ({ name, chunk: j.chunk?.index, artifactId: j.artifactId })));
     }) as JobQueue['send'];
 
     await dropSample(setup, 'many.edi', demoInterchange(count));
-    const [file] = await waitFor(async () => {
-      const found =
-        sent.length > 0 ? await indexedInboundFiles(worker.runtime.adapters.search) : [];
-      return found.length > 0 ? found : undefined;
+    // The search index is shared with the other tests, so the file is found by its large job.
+    const file = await waitFor(async () => {
+      const [first] = sent;
+      if (first === undefined) return undefined;
+      return (await tracking.getArtifact(TENANT, first.artifactId)) ?? undefined;
     }, 60_000);
-    // Over 1,500 tracking writes on DynamoDB Local: slow on a loaded machine.
+    // Over 1,500 tracking writes on DynamoDB Local: slow on a loaded machine, so poll gently.
     const run = await waitFor(async () => {
-      const at = await tracking.getRun(TENANT, file?.runId ?? '');
-      return at !== null && at.status !== 'running' ? at : undefined;
+      const at = await tracking.getRun(TENANT, file.runId);
+      if (at !== null && at.status !== 'running') return at;
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      return undefined;
     }, 300_000);
     expect(run.status).toBe('error');
     expect(await tracking.getRunCounts(TENANT, run.id)).toMatchObject({
@@ -215,14 +218,14 @@ describe('the large-file path on the compose stack (CR-044)', () => {
       ok: 1 + 2,
       error: count,
     });
-    expect(sent[0]).toEqual({ name: 'large', chunk: undefined });
-    expect(sent.filter((s) => s.chunk !== undefined)).toEqual([
+    expect(sent[0]).toMatchObject({ name: 'large', chunk: undefined });
+    expect(
+      sent.filter((s) => s.chunk !== undefined).map(({ name, chunk }) => ({ name, chunk })),
+    ).toEqual([
       { name: 'process', chunk: 0 },
       { name: 'process', chunk: 1 },
     ]);
-    const documents = (await lineage(tracking, file?.id ?? '')).filter(
-      (a) => a.kind === 'document',
-    );
+    const documents = (await lineage(tracking, file.id)).filter((a) => a.kind === 'document');
     expect(documents).toHaveLength(count);
     expect(new Set(documents.map((d) => d.id)).size).toBe(count);
   }, 420_000);
