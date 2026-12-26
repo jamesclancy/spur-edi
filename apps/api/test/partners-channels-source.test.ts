@@ -300,6 +300,26 @@ describe('WP-502 channels source', () => {
     expect(calls.publish).toBe(4);
   });
 
+  it('REQ-CH-004 REQ-SEC-003 WP-707 AC5 AC9 a database channel: identifiers checked, password never returned', async () => {
+    const { source, record, calls, rows } = channelsSetup();
+    const db = {
+      ...out,
+      code: 'PARTNER-DB',
+      type: 'database',
+      settings: { host: 'db.partner.test', database: 'erp', user: 'spur', table: 'orders' },
+    };
+    const bad = { ...db, settings: { ...db.settings, table: 'orders;drop' } };
+    expect(errorsOf(await source.upsert(bad, record))).toEqual([
+      'CONFIG_INVALID input.settings.table',
+    ]);
+    const made = ok(await source.upsert(db, record));
+    const password = 'database-password-never-returned';
+    const set = ok(await source.setSecret(made.id, { password, caCert: 'PEM' }, record));
+    expect(set.hasSecret).toBe(true);
+    const answers = [set, await source.getChannels([made.id]), await source.list('out'), rows];
+    expect(JSON.stringify([answers, calls.audit])).not.toContain(password);
+  });
+
   it('REQ-CH-011 CR-033 lastSuccessAt comes from the channel health entry', async () => {
     const tracking = createMemoryTrackingStore({ clock });
     const { source, record } = channelsSetup(tracking);
@@ -332,7 +352,9 @@ describe('WP-502 channels source', () => {
       })
         .types()
         .map((t) => t.type);
-    expect(types(false)).toEqual(expect.arrayContaining(['sftp', 'ftp', 's3', 'as2', 'imap']));
+    expect(types(false)).toEqual(
+      expect.arrayContaining(['sftp', 'ftp', 's3', 'as2', 'imap', 'database']),
+    );
     expect(types(false)).not.toContain('localdir');
     expect(types(true)).toContain('localdir');
   });

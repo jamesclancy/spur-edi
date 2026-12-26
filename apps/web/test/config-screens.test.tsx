@@ -120,7 +120,7 @@ function renderChannels(role: Role, channelSchemas = schemas.channels) {
 }
 
 describe('REQ-WEB-009 forms generated from settings schemas (AC1)', () => {
-  it('REQ-WEB-009 every registered channel type and direction gets a form with its fields', () => {
+  it('REQ-WEB-009 WP-707 AC10 every registered channel type and direction gets a form with its fields', () => {
     channelExports.added.clear();
     const generated = buildFormSchemas(createFormRegistry(), domain);
     // Every register function packages/channels exports ran and added channel types.
@@ -134,7 +134,15 @@ describe('REQ-WEB-009 forms generated from settings schemas (AC1)', () => {
     }
     const expected = [...channelExports.added.values()].flat().sort();
     expect(expected).toEqual(
-      expect.arrayContaining(['smtp:out', 'imap:in', 'pop3:in', 'ses-in:in']),
+      expect.arrayContaining([
+        'smtp:out',
+        'imap:in',
+        'pop3:in',
+        'ses-in:in',
+        // WP-707 AC10: the `database` channel's settings get a generated form too.
+        'database:in',
+        'database:out',
+      ]),
     );
     const forms = (s: typeof schemas) =>
       s.channels.map((c) => `${c.type}:${c.direction.toLowerCase()}`).sort();

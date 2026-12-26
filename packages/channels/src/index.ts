@@ -1,5 +1,6 @@
 export * from './as2/index.ts';
 export * from './common-settings.ts';
+export * from './database/index.ts';
 export * from './destination/index.ts';
 export * from './errors.ts';
 export * from './filename.ts';

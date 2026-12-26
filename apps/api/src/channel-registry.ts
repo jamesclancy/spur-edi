@@ -14,6 +14,7 @@ import {
   type DestinationResolver,
   LocalAs2Transport,
   registerAs2Channel,
+  registerDatabaseChannel,
   registerFtpChannels,
   registerHttpChannels,
   registerLocaldirChannel,
@@ -63,6 +64,7 @@ export function apiChannelRegistry(
   registerSftpChannel(registry, destinations);
   registerFtpChannels(registry, destinations);
   registerMailChannels(registry, destinations);
+  registerDatabaseChannel(registry, destinations);
   registerS3Channel(registry, options.s3);
   registerAs2Channel(registry, options.as2);
   if (options.localdir) registerLocaldirChannel(registry);

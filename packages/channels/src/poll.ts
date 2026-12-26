@@ -162,6 +162,8 @@ async function runPoll(
         skipped: (reason) => {
           result.skipped[reason]++;
         },
+        getValue: (name) => state.getValue(channel.id, name),
+        putValue: (name, value) => state.putValue(channel.id, name, value),
       },
     };
     listing = [];

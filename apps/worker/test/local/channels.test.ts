@@ -59,6 +59,21 @@ describe('WP-309e the local channel registry', () => {
     }
   });
 
+  it('Q-745 REQ-SEC-012 WP-707 AC6 database is registered for the loopback twin without TLS', () => {
+    const twin = {
+      host: '127.0.0.1',
+      database: 'partnerdb',
+      user: 'partner',
+      tls: false,
+      table: 'orders_in',
+    };
+    for (const runtime of ['local', 'memory'] as const) {
+      const registry = buildLocalChannelRegistry(runtime, unusedS3);
+      expect(registry.inbound('database')?.poll).toBeDefined();
+      expect(() => registry.parseSettings('database', 'out', twin)).not.toThrow();
+    }
+  });
+
   it('REQ-API-009 REQ-ARC-002 WP-309e AC5 an s3 route is pollable under local and refused under memory', async () => {
     const setup = await demoSetup();
     const { adapters } = await memoryRuntime(setup);

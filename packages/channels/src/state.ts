@@ -10,6 +10,7 @@ import { z } from 'zod';
 //   listing          { files: { <hash>: [size, mtime] } } previous poll's unsettled files
 //   health           { consecutiveFailures, lastSuccessAt, lastFailureAt, lastErrorCode }
 //   seen.<hash>      { size, modifiedAt }                 a file left on the remote
+//   value.<name>     { value }                            an adapter's own value (WP-707)
 // Remote ids are hashed (SHA-256, hex) before use in a key, because keys.ts rejects `#` (Q-025).
 
 export const CHANNEL_STATE_NAMESPACE_PREFIX = 'sys.channel.';
@@ -59,7 +60,16 @@ export interface ChannelStateStore {
   recordPollSuccess(channelId: string): Promise<ChannelHealth>;
   recordPollFailure(channelId: string, errorCode: string): Promise<ChannelHealth>;
   getHealth(channelId: string): Promise<ChannelHealth>;
+  /** An adapter's value kept between polls, such as the `database` watermark; undefined if none. */
+  getValue(channelId: string, name: string): Promise<unknown>;
+  putValue(channelId: string, name: string, value: unknown): Promise<void>;
 }
+
+const VALUE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const valueKey = (name: string): string => {
+  if (!VALUE_NAME.test(name)) throw new SpurError('INTERNAL', 'Invalid channel state value name');
+  return `value.${name}`;
+};
 
 /** Lower-case hex SHA-256 of a remote id, for use in state keys (Q-025). */
 export function remoteIdHash(remoteId: string): string {
@@ -77,6 +87,8 @@ const healthSchema = z.object({
   lastFailureAt: z.string().nullable(),
   lastErrorCode: z.string().nullable(),
 });
+
+const valueSchema = z.object({ value: z.unknown() });
 
 const EMPTY_HEALTH: ChannelHealth = {
   consecutiveFailures: 0,
@@ -230,6 +242,12 @@ export function createChannelStateStore(
       })),
     async getHealth(channelId) {
       return decode(healthSchema, await get(channelId, 'health')) ?? { ...EMPTY_HEALTH };
+    },
+    async getValue(channelId, name) {
+      return decode(valueSchema, await get(channelId, valueKey(name)))?.value;
+    },
+    async putValue(channelId, name, value) {
+      await update(channelId, valueKey(name), valueSchema, () => ({ value }));
     },
   };
 }

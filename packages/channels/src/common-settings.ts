@@ -13,8 +13,12 @@ export type IncludeFilter = z.infer<typeof includeFilterSchema>;
 
 export const POST_ACTIONS = ['delete', 'move', 'leave'] as const;
 export type PostAction = (typeof POST_ACTIONS)[number];
-/** Post-actions a type may add to its own schema: `markSeen` for `imap` (WP-406). */
-export type InboundPostAction = PostAction | 'markSeen';
+/**
+ * Post-actions a type may add to its own schema: `markSeen` for `imap` (WP-406), `none` and
+ * `update` for `database` (WP-707, Q-745).
+ */
+export const TYPE_POST_ACTIONS = ['markSeen', 'none', 'update'] as const;
+export type InboundPostAction = PostAction | (typeof TYPE_POST_ACTIONS)[number];
 
 /** What the receive stage does with a duplicate file (REQ-CH-003). SPEC-Q-254 */
 export const DUPLICATE_POLICIES = ['skip', 'error', 'allow'] as const;
@@ -105,7 +109,9 @@ export function inboundSettingsSchema<T extends z.ZodRawShape>(shape: T) {
 export const commonInboundSettingsSchema = z
   .object({
     ...commonInboundShape,
-    postAction: z.enum([...POST_ACTIONS, 'markSeen']).default(COMMON_INBOUND_DEFAULTS.postAction),
+    postAction: z
+      .enum([...POST_ACTIONS, ...TYPE_POST_ACTIONS])
+      .default(COMMON_INBOUND_DEFAULTS.postAction),
   })
   .superRefine(refineCommon) as unknown as z.ZodType<CommonInboundSettings>;
 
