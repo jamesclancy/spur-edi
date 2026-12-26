@@ -9,6 +9,8 @@ import {
   type DestinationResolver,
   destinationPolicyFor,
   type OutgoingFile,
+  S3_NEEDS_CREDENTIALS,
+  type S3ClientFactory,
   toChannelError,
 } from '@spur/channels';
 import type { CompiledChannel } from '@spur/ports';
@@ -117,8 +119,19 @@ describe('WP-604b AC4 the worker Lambda container under aws', () => {
     expect(error?.message).toBe(DESTINATION_REFUSED_MESSAGE);
   });
 
-  it('Q-704 AC6 s3 under the aws container needs credentials and refuses the payload bucket', async () => {
-    const built = container();
+  it('Q-704 AC6 s3 under the aws container needs credentials, builds no client and refuses the payload bucket', async () => {
+    // A recording factory: no SDK client exists, so nothing can reach AWS whatever credentials
+    // this machine has.
+    const configs: unknown[] = [];
+    const s3ClientFactory: S3ClientFactory = (config) => {
+      configs.push(config);
+      return { headBucket: async () => undefined } as unknown as ReturnType<S3ClientFactory>;
+    };
+    const built = buildLambdaContainer(AWS_ENV, {
+      log: { info() {}, warn() {}, error() {} },
+      s3ClientFactory,
+    }) as AwsLambdaContainer;
+    open.push(built);
     expect(() =>
       built.channels.parseSettings('s3', 'out', { bucket: 'spur-test-payloads' }),
     ).toThrow(expect.objectContaining({ code: 'CONFIG_INVALID' }));
@@ -129,6 +142,12 @@ describe('WP-604b AC4 the worker Lambda container under aws', () => {
       (e: unknown) => toChannelError(e),
     );
     expect(error?.code).toBe('CHANNEL_AUTH');
+    expect(error?.message).toBe(S3_NEEDS_CREDENTIALS);
+    expect(configs).toEqual([]);
+    // With the channel's own keys the factory gets exactly those, never the role.
+    const keys = { accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 'channel-key-704' };
+    expect((await adapter.test(settings, keys)).ok).toBe(true);
+    expect(configs).toEqual([{ region: 'us-east-1', forcePathStyle: false, credentials: keys }]);
   });
 });
 

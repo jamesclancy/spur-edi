@@ -112,6 +112,8 @@ export interface LambdaContainerOptions {
   log?: LogSink;
   metrics?: MetricsSink;
   resolve?: DestinationResolver;
+  /** The `s3` client factory of the `aws` registry; default the AWS SDK one (tests replace it). */
+  s3ClientFactory?: S3ClientFactory;
 }
 
 /**
@@ -146,6 +148,7 @@ export function buildLambdaContainer(
     sink,
     logger: log,
     ...(options.resolve === undefined ? {} : { resolve: options.resolve }),
+    ...(options.s3ClientFactory === undefined ? {} : { s3ClientFactory: options.s3ClientFactory }),
   });
   return {
     worker: createWorker(adapters, { channels, log, metrics }),
