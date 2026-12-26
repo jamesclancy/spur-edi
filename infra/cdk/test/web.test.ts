@@ -160,11 +160,11 @@ describe.each(ENVIRONMENT_NAMES)('web stack (%s)', (env) => {
     ]);
     expect(secrets.map(([, p]) => (p as { Name: string }).Name).sort()).toEqual([
       `spur/${env}/web/console-marker`,
-      `spur/${env}/web/oidc-client`,
       `spur/${env}/web/origin`,
       `spur/${env}/web/session`,
     ]);
     for (const [, p] of secrets) expect(json((p as { KmsKeyId: unknown }).KmsKeyId)).toMatch(/Key/);
+    // WP-603b: the OIDC client secret is the auth stack's, written from the app client.
     const vars = variables();
     expect(json(vars.SPUR_WEB_SESSION_SECRET_ARN)).toMatch(/SessionSecret/);
     expect(json(vars.SPUR_WEB_OIDC_CLIENT_SECRET_ARN)).toMatch(/OidcClientSecret/);

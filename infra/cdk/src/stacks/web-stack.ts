@@ -11,11 +11,12 @@ import {
 } from 'aws-cdk-lib/aws-route53';
 import { CloudFrontTarget } from 'aws-cdk-lib/aws-route53-targets';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
-import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
+import { type ISecret, Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import { CfnWebACL } from 'aws-cdk-lib/aws-wafv2';
 import type { Construct } from 'constructs';
 import type { EnvironmentConfig } from '../config/index.ts';
 import { NextSite, type NextSiteCode } from '../constructs/next-site.ts';
+import { type AuthStack, CONSOLE_OAUTH_SCOPES } from './auth-stack.ts';
 import { removalPolicyOf, SpurStack, type SpurStackProps } from './common.ts';
 import { ORIGIN_SECRET_HEADER, wafVisibility } from './edge-stack.ts';
 import { grantKey } from './grants.ts';
@@ -43,19 +44,22 @@ export function aliasRecords(
 export interface WebStackProps extends SpurStackProps {
   readonly key: IKey;
   readonly payloadBucket: IBucket;
+  /** The user pool and the console's app client (WP-603b). */
+  readonly auth: AuthStack;
   /** How the OpenNext output becomes CDK code (the build, or a stub in tests). */
   readonly webCode: () => NextSiteCode;
 }
 
 /**
- * The console (WP-603 deliverables 2 to 4): its OpenNext site on the console domain, and its two
+ * The console (WP-603 deliverables 2 to 4): its OpenNext site on the console domain, and its
  * secrets in Secrets Manager (`spur/<env>/web/*`, KMS-encrypted), which only the server function
- * reads, through the Parameters and Secrets extension (Q-692 point 3).
+ * reads, through the Parameters and Secrets extension (Q-692 point 3). The OIDC client secret is
+ * the auth stack's, written there from the Cognito app client (WP-603b).
  */
 export class WebStack extends SpurStack {
   readonly site: NextSite;
   readonly sessionSecret: Secret;
-  readonly oidcClientSecret: Secret;
+  readonly oidcClientSecret: ISecret;
   /** What CloudFront sends to the server function (Q-775); the console's proxy requires it. */
   readonly originSecret: Secret;
   /**
@@ -80,15 +84,8 @@ export class WebStack extends SpurStack {
       generateSecretString: { passwordLength: 64, excludePunctuation: true },
       removalPolicy,
     });
-    // WP-603b writes the Cognito app client's secret here; the generated value is a stand-in that
-    // the identity provider refuses.
-    this.oidcClientSecret = new Secret(this, 'OidcClientSecret', {
-      secretName: `spur/${config.envName}/web/oidc-client`,
-      description: `spur ${config.envName}: console OIDC client secret (set by WP-603b)`,
-      encryptionKey: key,
-      generateSecretString: { passwordLength: 48, excludePunctuation: true },
-      removalPolicy,
-    });
+    // In the auth stack beside the app client, so its value never crosses a stack (WP-603b AC5).
+    this.oidcClientSecret = props.auth.consoleClientSecret;
 
     const edgeSecret = (id: string, secretName: string, description: string) =>
       new Secret(this, id, {
@@ -133,9 +130,15 @@ export class WebStack extends SpurStack {
         // P6 note 1, Q-480: the payload bucket's regional virtual-hosted origin, for the CSP's
         // connect-src (presigned uploads and downloads).
         SPUR_STORAGE_ORIGINS: `https://${props.payloadBucket.bucketRegionalDomainName}`,
-        // WP-603b replaces these with the Cognito user pool's issuer and app client (Q-730).
-        OIDC_ISSUER: config.oidc.issuer,
-        OIDC_CLIENT_ID: config.oidc.audience,
+        // WP-603b: the user pool's issuer and the console's app client; the redirect is
+        // APP_URL/auth/callback, the client's callback URL. The client's scopes only: Cognito
+        // refuses the local default's offline_access.
+        OIDC_ISSUER: props.auth.issuer,
+        OIDC_CLIENT_ID: props.auth.clientId,
+        OIDC_SCOPE: CONSOLE_OAUTH_SCOPES.join(' '),
+        // Sign-out ends the Cognito session at <domain>/logout, whose logout_uri, the console's
+        // root, is the client's logout URL; the refresh token is revoked there too.
+        OIDC_HOSTED_DOMAIN: props.auth.hostedDomainUrl,
         // Q-692: ARNs only; the values are read through the extension at start.
         SPUR_WEB_SESSION_SECRET_ARN: this.sessionSecret.secretArn,
         SPUR_WEB_OIDC_CLIENT_SECRET_ARN: this.oidcClientSecret.secretArn,

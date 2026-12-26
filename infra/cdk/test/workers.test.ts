@@ -457,8 +457,10 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
         SPUR_AWS_REGION: config.region,
         SPUR_SECRETS_PREFIX: `spur/${env}/channels/`,
         SPUR_SES_SENDER: config.mailSender,
-        SPUR_OIDC_ISSUER: config.oidc.issuer,
       });
+      // WP-603b: the pool's issuer, from the auth stack (auth.test.ts follows the reference).
+      expect(JSON.stringify(variables.SPUR_OIDC_ISSUER)).toContain(`spur-${env}-auth:`);
+      expect(JSON.stringify(variables.SPUR_OIDC_AUDIENCE)).toContain(`spur-${env}-auth:`);
       for (const [key, value] of Object.entries(variables)) {
         expect(forbiddenEnvironmentVariable(key)).toBeUndefined();
         expect(JSON.stringify(value)).not.toMatch(/resolve:secretsmanager|SecretString/);

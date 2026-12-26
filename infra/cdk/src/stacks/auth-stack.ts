@@ -1,0 +1,235 @@
+import { CfnOutput, Duration, SecretValue } from 'aws-cdk-lib';
+import { Certificate, CertificateValidation } from 'aws-cdk-lib/aws-certificatemanager';
+import {
+  AccountRecovery,
+  type AttributeMapping,
+  type CfnUserPoolClient,
+  FeaturePlan,
+  Mfa,
+  OAuthScope,
+  ProviderAttribute,
+  StandardThreatProtectionMode,
+  UserPool,
+  type UserPoolClient,
+  UserPoolClientIdentityProvider,
+  type UserPoolDomain,
+  UserPoolIdentityProviderOidc,
+  UserPoolIdentityProviderSaml,
+  UserPoolIdentityProviderSamlMetadata,
+} from 'aws-cdk-lib/aws-cognito';
+import type { IKey } from 'aws-cdk-lib/aws-kms';
+import { ARecord, RecordTarget } from 'aws-cdk-lib/aws-route53';
+import { UserPoolDomainTarget } from 'aws-cdk-lib/aws-route53-targets';
+import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
+import type { Construct } from 'constructs';
+import type { EnvironmentConfig } from '../config/index.ts';
+import { type IdentityProviderConfig, missingEmailVerifiedMessage } from '../config/schema.ts';
+import { removalPolicyOf, SpurStack, type SpurStackProps } from './common.ts';
+import { hostedZoneOf } from './web-stack.ts';
+
+/**
+ * The console client's scopes (REQ-WEB-001). No `aws.cognito.signin.user.admin`, so its tokens
+ * cannot change user attributes such as `email`; no `offline_access`, which Cognito refuses
+ * (a code grant always returns a refresh token).
+ */
+export const CONSOLE_OAUTH_SCOPES = ['openid', 'email', 'profile'] as const;
+
+/**
+ * The console's callback (`apps/web/src/app/auth/callback`) and the logout target its
+ * `/auth/logout` route sends (`post_logout_redirect_uri`, the console's root).
+ */
+export function consoleClientUrls(config: EnvironmentConfig): {
+  callbackUrls: string[];
+  logoutUrls: string[];
+} {
+  const origin = `https://${config.domains.console}`;
+  return { callbackUrls: [`${origin}/auth/callback`], logoutUrls: [`${origin}/`] };
+}
+
+/**
+ * CR-039 option D: a federated provider maps `email` and `email_verified` only, each from the
+ * provider's own claim; without a verified-email claim it is refused, naming the provider.
+ */
+export function federatedAttributeMapping(provider: IdentityProviderConfig): AttributeMapping {
+  const { email, emailVerified } = provider.attributeMapping;
+  if (emailVerified === undefined) throw new Error(missingEmailVerifiedMessage(provider.name));
+  return {
+    email: ProviderAttribute.other(email),
+    emailVerified: ProviderAttribute.other(emailVerified),
+  };
+}
+
+const THREAT_PROTECTION = {
+  off: undefined,
+  audit: StandardThreatProtectionMode.AUDIT_ONLY,
+  enforced: StandardThreatProtectionMode.FULL_FUNCTION,
+} as const;
+
+export interface AuthStackProps extends SpurStackProps {
+  /** Encrypts the console client's secret (REQ-SEC-003). */
+  readonly key: IKey;
+}
+
+/**
+ * The Cognito user pool that issues the tokens the API and the console verify with generic OIDC
+ * (WP-603b, ADR-010), and the console's confidential app client. The client secret goes straight
+ * from the client into `spur/<env>/web/oidc-client`, which the console's loader reads (WP-603);
+ * it never appears in a template, an output or a function environment.
+ *
+ * Per-tenant MFA (CR-041, WP-711) adds a pre-token-generation trigger (event version 2, which
+ * customizes access tokens) to `userPool`; the pool stays on a feature plan that allows it.
+ */
+export class AuthStack extends SpurStack {
+  readonly userPool: UserPool;
+  readonly domain: UserPoolDomain;
+  readonly consoleClient: UserPoolClient;
+  readonly consoleClientSecret: Secret;
+  /** `SPUR_OIDC_ISSUER` and `OIDC_ISSUER`: the pool's issuer, whose discovery serves the JWKS. */
+  readonly issuer: string;
+  /** `SPUR_OIDC_AUDIENCE` and `OIDC_CLIENT_ID`: Cognito access tokens carry it as `client_id`. */
+  readonly clientId: string;
+  /**
+   * The hosted domain's origin (`OIDC_HOSTED_DOMAIN`): the console signs out at its `/logout` and
+   * revokes refresh tokens at its `/oauth2/revoke`, which Cognito's discovery does not publish.
+   */
+  readonly hostedDomainUrl: string;
+  /** `SPUR_OIDC_USERINFO_URI` (P6 note 4): the hosted domain's userinfo endpoint. */
+  readonly userinfoUri: string;
+
+  constructor(scope: Construct, id: string, props: AuthStackProps) {
+    super(scope, id, props);
+    const { config } = props;
+    const { auth } = config;
+    const removalPolicy = removalPolicyOf(config);
+    const name = `spur-${config.envName}`;
+    const password = auth.passwordPolicy;
+
+    this.userPool = new UserPool(this, 'UserPool', {
+      userPoolName: name,
+      signInAliases: { email: true },
+      signInCaseSensitive: false,
+      // AC7: administrators create users unless the config opens sign-up.
+      selfSignUpEnabled: auth.selfSignUp,
+      // AC1, CR-039 option D: email is required and confirmed by code before a self-registered
+      // account can sign in; a changed address stays unverified, and out of tokens, until
+      // confirmed. Q-815: admin-created users rely on the API's verified-email rule.
+      standardAttributes: { email: { required: true, mutable: true } },
+      autoVerify: { email: true },
+      keepOriginal: { email: true },
+      accountRecovery: AccountRecovery.EMAIL_ONLY,
+      passwordPolicy: {
+        minLength: password.minLength,
+        requireLowercase: password.requireLowercase,
+        requireUppercase: password.requireUppercase,
+        requireDigits: password.requireDigits,
+        requireSymbols: password.requireSymbols,
+        tempPasswordValidity: Duration.days(password.tempPasswordValidityDays),
+      },
+      // AC3, Q-699: any user may turn on TOTP; SMS and email codes are off.
+      mfa: Mfa.OPTIONAL,
+      mfaSecondFactor: { otp: true, sms: false, email: false },
+      featurePlan: auth.threatProtection === 'off' ? FeaturePlan.ESSENTIALS : FeaturePlan.PLUS,
+      ...(THREAT_PROTECTION[auth.threatProtection] === undefined
+        ? {}
+        : { standardThreatProtectionMode: THREAT_PROTECTION[auth.threatProtection] }),
+      deletionProtection: config.deletionProtection,
+      removalPolicy,
+    });
+
+    const providers = auth.identityProviders.map((provider) => this.addProvider(provider));
+
+    if ('prefix' in auth.domain) {
+      this.domain = this.userPool.addDomain('Domain', {
+        cognitoDomain: { domainPrefix: auth.domain.prefix },
+      });
+      this.hostedDomainUrl = `https://${auth.domain.prefix}.auth.${config.region}.amazoncognito.com`;
+    } else {
+      const domainName = auth.domain.customDomain;
+      const zone = hostedZoneOf(this, config);
+      // Q-777: the region is us-east-1, where Cognito's custom domains need their certificate.
+      const certificate = new Certificate(this, 'DomainCertificate', {
+        domainName,
+        validation: CertificateValidation.fromDns(zone),
+      });
+      this.domain = this.userPool.addDomain('Domain', {
+        customDomain: { domainName, certificate },
+      });
+      new ARecord(this, 'DomainA', {
+        zone,
+        recordName: domainName,
+        target: RecordTarget.fromAlias(new UserPoolDomainTarget(this.domain)),
+      });
+      this.hostedDomainUrl = `https://${domainName}`;
+    }
+    this.userinfoUri = `${this.hostedDomainUrl}/oauth2/userInfo`;
+
+    const { tokenValidity } = auth;
+    this.consoleClient = this.userPool.addClient('ConsoleClient', {
+      userPoolClientName: `${name}-console`,
+      generateSecret: true,
+      oAuth: {
+        flows: { authorizationCodeGrant: true },
+        scopes: CONSOLE_OAUTH_SCOPES.map((s) => OAuthScope.custom(s)),
+        ...consoleClientUrls(config),
+      },
+      supportedIdentityProviders: [
+        UserPoolClientIdentityProvider.COGNITO,
+        ...providers.map((p) => UserPoolClientIdentityProvider.custom(p.providerName)),
+      ],
+      preventUserExistenceErrors: true,
+      enableTokenRevocation: true,
+      accessTokenValidity: Duration.minutes(tokenValidity.accessTokenMinutes),
+      idTokenValidity: Duration.minutes(tokenValidity.idTokenMinutes),
+      refreshTokenValidity: Duration.days(tokenValidity.refreshTokenDays),
+    });
+    for (const provider of providers) this.consoleClient.node.addDependency(provider);
+    const cfnClient = this.consoleClient.node.defaultChild as CfnUserPoolClient;
+    // AC4: no password or SRP flow; the hosted pages and refresh only.
+    cfnClient.explicitAuthFlows = ['ALLOW_REFRESH_TOKEN_AUTH'];
+
+    // AC5: CloudFormation reads the attribute into the secret; the template holds a GetAtt only.
+    this.consoleClientSecret = new Secret(this, 'OidcClientSecret', {
+      secretName: `spur/${config.envName}/web/oidc-client`,
+      description: `spur ${config.envName}: the console's Cognito app client secret`,
+      encryptionKey: props.key,
+      secretStringValue: SecretValue.resourceAttribute(cfnClient.attrClientSecret),
+      removalPolicy,
+    });
+
+    this.issuer = `https://cognito-idp.${config.region}.amazonaws.com/${this.userPool.userPoolId}`;
+    this.clientId = this.consoleClient.userPoolClientId;
+
+    new CfnOutput(this, 'HostedDomain', {
+      value: this.hostedDomainUrl,
+      description: 'The hosted sign-in domain',
+    });
+  }
+
+  /** A SAML or OIDC provider from config (deliverable 2); none is added by default. */
+  private addProvider(
+    provider: IdentityProviderConfig,
+  ): UserPoolIdentityProviderOidc | UserPoolIdentityProviderSaml {
+    const attributeMapping = federatedAttributeMapping(provider);
+    const id = `Provider${provider.name.replace(/[^A-Za-z0-9]/g, '')}`;
+    if (provider.type === 'saml') {
+      return new UserPoolIdentityProviderSaml(this, id, {
+        userPool: this.userPool,
+        name: provider.name,
+        metadata: UserPoolIdentityProviderSamlMetadata.url(provider.metadataUrl),
+        attributeMapping,
+      });
+    }
+    return new UserPoolIdentityProviderOidc(this, id, {
+      userPool: this.userPool,
+      name: provider.name,
+      issuerUrl: provider.issuer,
+      clientId: provider.clientId,
+      // Created by the operator; resolved at deploy, never in the template.
+      clientSecret: SecretValue.secretsManager(
+        `spur/${this.config.envName}/auth/idp/${provider.name}`,
+      ).unsafeUnwrap(),
+      scopes: provider.scopes,
+      attributeMapping,
+    });
+  }
+}

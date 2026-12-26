@@ -42,6 +42,17 @@ afterEach(() => {
 });
 
 describe('R-06 console security headers', () => {
+  it('WP-603b REQ-WEB-002 form-action also allows the Cognito hosted domain, where sign-out redirects', async () => {
+    vi.stubEnv('OIDC_HOSTED_DOMAIN', 'https://spur-test.auth.us-east-1.amazoncognito.com');
+    const { proxy, request } = await loadProxy('http://localhost:3000');
+    const res = await proxy(await request('/t/acme/', signedIn));
+    const csp = directives(res.headers.get('content-security-policy'));
+    expect(csp.get('form-action')).toEqual([
+      "'self'",
+      'https://spur-test.auth.us-east-1.amazoncognito.com',
+    ]);
+  });
+
   it('R-06 a page response carries the CSP, X-Frame-Options, nosniff and Referrer-Policy', async () => {
     const { proxy, request } = await loadProxy('http://localhost:3000');
     const res = await proxy(await request('/t/acme/', signedIn));

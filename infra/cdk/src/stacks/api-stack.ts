@@ -21,6 +21,7 @@ import {
   type FunctionCodeFactory,
   type FunctionEntry,
 } from '../functions/bundle.ts';
+import type { AuthStack } from './auth-stack.ts';
 import { removalPolicyOf, SpurStack, type SpurStackProps } from './common.ts';
 import type { DataStack } from './data-stack.ts';
 import { type NetworkStack, SUBNET_GROUPS } from './network-stack.ts';
@@ -75,6 +76,7 @@ export interface ApiStackProps extends SpurStackProps {
   readonly data: DataStack;
   readonly search: SearchStack;
   readonly workers: WorkersStack;
+  readonly auth: AuthStack;
   readonly key: IKey;
   readonly functionCode: FunctionCodeFactory;
 }
@@ -138,6 +140,8 @@ export class ApiStack extends SpurStack {
           network.elasticIps.map((eip) => eip.ref),
         ),
         SPUR_PERSISTED_DOCUMENTS: AWS_PERSISTED_DOCUMENTS,
+        // P6 note 4, CR-039: the API reads verified emails from the pool's userinfo endpoint.
+        SPUR_OIDC_USERINFO_URI: props.auth.userinfoUri,
         // Q-725, Q-726: connection tests run in the channel subnets, not here.
         SPUR_CHANNEL_TEST_FUNCTION: workers.functions.channelTest.function.functionName,
       },

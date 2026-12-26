@@ -14,7 +14,12 @@ export function newNonce(): string {
  * presigned URLs only. Inline style attributes stay allowed because React server rendering, Monaco
  * and React Flow emit them; inline scripts need the nonce.
  */
-export function contentSecurityPolicy(nonce: string, storageOrigins: readonly string[]): string {
+export function contentSecurityPolicy(
+  nonce: string,
+  storageOrigins: readonly string[],
+  /** Where the sign-out form may be redirected: the Cognito hosted domain (WP-603b). */
+  signOutOrigins: readonly string[] = [],
+): string {
   return [
     "default-src 'self'",
     // No 'unsafe-eval' (Q-481): the grammar validator ships precompiled and Zod runs jitless in
@@ -28,7 +33,7 @@ export function contentSecurityPolicy(nonce: string, storageOrigins: readonly st
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",
-    "form-action 'self'",
+    ["form-action 'self'", ...signOutOrigins].join(' '),
     "frame-ancestors 'none'",
   ].join('; ');
 }

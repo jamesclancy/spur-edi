@@ -62,10 +62,19 @@ export const staging: EnvironmentConfigInput = {
     adotLayerArn: ADOT_LAYER_ARN,
   },
   indexerStream: { batchSize: 100, maxBatchingWindowSeconds: 1, retryAttempts: 10 },
-  // Q-730: the sender is in the environment's zone (a placeholder until the first deploy, Q-776);
-  // the OIDC issuer and audience stay placeholders until WP-603b sets them from Cognito.
+  // Q-730: the sender is in the environment's zone (a placeholder until the first deploy, Q-776).
   mailSender: 'noreply@staging.spur.invalid',
-  oidc: { issuer: 'https://auth.staging.spur.invalid', audience: 'spur-staging' },
+  // WP-603b: the Cognito user pool. SPUR_OIDC_* and the console's OIDC_* come from it (Q-730).
+  // The domain prefix is global to the region; the spec owner may change it before the first
+  // deploy (Q-776).
+  auth: {
+    selfSignUp: false,
+    domain: { prefix: 'spur-staging' },
+    threatProtection: 'audit',
+    // A shorter refresh than the 30-day default for an admin console (PR #350 review).
+    tokenValidity: { refreshTokenDays: 7 },
+    identityProviders: [],
+  },
   // Q-776: placeholders under the reserved .invalid domain until the spec owner names the
   // real zone. consoleOrigins must include the console's origin.
   domains: {

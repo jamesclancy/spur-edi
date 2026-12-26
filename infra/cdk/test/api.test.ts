@@ -216,7 +216,7 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
           ? value
           : key.endsWith('_ARN') || key.endsWith('_KMS_KEY_ID')
             ? 'arn:aws:service:us-east-1:111111111111:stand-in'
-            : key.endsWith('_URL')
+            : key.endsWith('_URL') || key === 'SPUR_OIDC_ISSUER'
               ? 'https://stand-in.example/q'
               : 'stand-in-name',
       ]),
@@ -226,9 +226,10 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
       SPUR_RUNTIME: 'aws',
       SPUR_ENV: 'production',
       SPUR_PERSISTED_DOCUMENTS: AWS_PERSISTED_DOCUMENTS,
-      SPUR_OIDC_ISSUER: config.oidc.issuer,
-      SPUR_OIDC_AUDIENCE: config.oidc.audience,
     });
+    // WP-603b: from the user pool (auth.test.ts follows the references).
+    expect(json(vars.SPUR_OIDC_ISSUER)).toContain(`spur-${env}-auth:`);
+    expect(json(vars.SPUR_OIDC_AUDIENCE)).toContain(`spur-${env}-auth:`);
     expect(json(vars.SPUR_CHANNEL_TEST_FUNCTION)).toMatch(/ChannelTest/);
     // WP-607 AC5: the web console's and the CLI's trusted documents, both loaded (REQ-API-006).
     expect(rendered.SPUR_PERSISTED_DOCUMENTS).toBe(

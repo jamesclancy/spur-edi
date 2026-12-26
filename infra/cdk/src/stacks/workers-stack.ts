@@ -23,6 +23,7 @@ import {
   type SpurFunctionEnvironment,
 } from '../constructs/spur-function.ts';
 import type { FunctionCodeFactory, FunctionEntry } from '../functions/bundle.ts';
+import type { AuthStack } from './auth-stack.ts';
 import { SpurStack, type SpurStackProps } from './common.ts';
 import { secretNames } from './data-stack.ts';
 import {
@@ -98,6 +99,8 @@ export interface WorkersStackProps extends SpurStackProps {
   readonly payloadBucket: IBucket;
   readonly trackingTable: ITable;
   readonly search: SearchStack;
+  /** The user pool whose issuer and client id every function gets (WP-603b). */
+  readonly auth: AuthStack;
   readonly functionCode: FunctionCodeFactory;
 }
 
@@ -197,8 +200,9 @@ export class WorkersStack extends SpurStack {
       SPUR_SCHEDULE_GROUP: this.pollScheduleGroupName,
       SPUR_SCHEDULER_ROLE_ARN: this.pollSchedulerRole.roleArn,
       SPUR_SES_SENDER: config.mailSender,
-      SPUR_OIDC_ISSUER: config.oidc.issuer,
-      SPUR_OIDC_AUDIENCE: config.oidc.audience,
+      // WP-603b, Q-730: the user pool's issuer and the console client, which the API checks.
+      SPUR_OIDC_ISSUER: props.auth.issuer,
+      SPUR_OIDC_AUDIENCE: props.auth.clientId,
       ...(config.channelAllowedNetworks.length === 0
         ? {}
         : { SPUR_CHANNEL_ALLOWED_NETWORKS: config.channelAllowedNetworks.join(',') }),
