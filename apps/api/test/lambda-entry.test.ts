@@ -1,6 +1,6 @@
 import { invalidateDatabaseUrl } from '@spur/adapters-aws';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type ApiLambdaOptions, createApiLambda } from '../src/lambda.ts';
+import { type ApiLambdaOptions, createApiLambda, READYZ_FAILURE_CACHE_MS } from '../src/lambda.ts';
 import type { HttpApiEventV2 } from '../src/lambda-adapter.ts';
 import { lambdaHandler } from '../src/lambda-adapter.ts';
 import { type Api, buildApi } from '../src/wiring.ts';
@@ -53,9 +53,12 @@ function fakeSecrets(password = () => PASSWORD) {
   };
 }
 
+/** The CloudFront origin header's value in these tests (Q-694); a stand-in, not a secret. */
+const ORIGIN = 'origin-header-stand-in-0123456789';
+
 const event = (path: string, method = 'GET'): HttpApiEventV2 => ({
   rawPath: path,
-  headers: {},
+  headers: { 'x-spur-origin-secret': ORIGIN },
   requestContext: { domainName: 'api.test.spur.invalid', http: { method } },
 });
 
@@ -72,6 +75,7 @@ describe('WP-602b Q-692 AC5 the api entry builds the database URL from the secre
     const secrets = fakeSecrets();
     const logger = captureLogger();
     const handler = createApiLambda(source, {
+      originSecret: async () => ORIGIN,
       logger,
       secrets,
       check: async () => {},
@@ -160,6 +164,7 @@ describe('WP-602b Q-692 a rotated database password', () => {
     const built: (Api & { close: ReturnType<typeof vi.fn> })[] = [];
     const sources: string[] = [];
     const handler = createApiLambda(awsEnv(arn), {
+      originSecret: async () => ORIGIN,
       secrets,
       check: async () => {},
       build: (input) => {
@@ -199,6 +204,7 @@ describe('WP-602b Q-692 a rotated database password', () => {
       .mockResolvedValue(undefined);
     const built: (Api & { close: ReturnType<typeof vi.fn> })[] = [];
     const handler = createApiLambda(awsEnv(arn), {
+      originSecret: async () => ORIGIN,
       secrets,
       check,
       build: () => {
@@ -243,7 +249,10 @@ describe('WP-602b REQ-API-010 AC8 health routes through createApiLambda', () => 
   const entry = (secrets: ReturnType<typeof fakeSecrets>, database: { up: boolean }) => {
     const logger = captureLogger();
     const build = vi.fn(() => fakeApi({ failure: null }));
+    const time = { ms: 0 };
     const handler = createApiLambda(awsEnv(nextArn()), {
+      originSecret: async () => ORIGIN,
+      clock: { now: () => new Date(time.ms) },
       logger,
       secrets,
       build,
@@ -252,7 +261,11 @@ describe('WP-602b REQ-API-010 AC8 health routes through createApiLambda', () => 
           throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
       },
     });
-    return { handler, build, logger };
+    /** Moves past the /readyz failure cache. */
+    const later = () => {
+      time.ms += READYZ_FAILURE_CACHE_MS;
+    };
+    return { handler, build, logger, later, time };
   };
 
   it('REQ-API-010 AC8 /healthz is 200 with the database down, and reads neither the secret nor the database', async () => {
@@ -263,16 +276,18 @@ describe('WP-602b REQ-API-010 AC8 health routes through createApiLambda', () => 
     expect(build).not.toHaveBeenCalled();
   });
 
-  it('REQ-API-010 AC8 /readyz is 503 while the pool cannot open, and 200 once it can; each request tries again', async () => {
+  it('REQ-API-010 AC8 /readyz is 503 while the pool cannot open, and 200 once it can; requests after the failure cache try again', async () => {
     const secrets = fakeSecrets();
     const database = { up: false };
-    const { handler, build, logger } = entry(secrets, database);
+    const { handler, build, logger, later } = entry(secrets, database);
     expect((await handler(event('/readyz'))).statusCode).toBe(503);
+    later();
     expect((await handler(event('/readyz'))).statusCode).toBe(503);
-    // The failure is not cached: both requests tried to open.
+    // The failure is kept only briefly: both requests tried to open.
     expect(build).toHaveBeenCalledTimes(2);
     expect((await handler(event('/healthz'))).statusCode).toBe(200);
     database.up = true;
+    later();
     expect((await handler(event('/readyz'))).statusCode).toBe(200);
     expect(build).toHaveBeenCalledTimes(3);
     expect(JSON.stringify(logger.lines)).not.toContain(PASSWORD);
@@ -283,10 +298,29 @@ describe('WP-602b REQ-API-010 AC8 health routes through createApiLambda', () => 
     secrets.send.mockRejectedValueOnce(
       Object.assign(new Error('denied'), { name: 'AccessDeniedException' }),
     );
-    const { handler, build } = entry(secrets, { up: true });
+    const { handler, build, later } = entry(secrets, { up: true });
     expect((await handler(event('/readyz'))).statusCode).toBe(503);
     expect(build).not.toHaveBeenCalled();
+    later();
     expect((await handler(event('/readyz'))).statusCode).toBe(200);
     expect(secrets.send).toHaveBeenCalledTimes(2);
+  });
+
+  it('WP-603 REQ-API-010 /readyz failures are cached briefly, and the log line carries the error code only', async () => {
+    const secrets = fakeSecrets();
+    const { handler, build, logger, time } = entry(secrets, { up: false });
+    expect((await handler(event('/readyz'))).statusCode).toBe(503);
+    time.ms += READYZ_FAILURE_CACHE_MS - 1;
+    expect((await handler(event('/readyz'))).statusCode).toBe(503);
+    expect((await handler(event('/readyz'))).statusCode).toBe(503);
+    // Inside the cache window neither the secret nor the database is asked again.
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(secrets.send).toHaveBeenCalledTimes(1);
+    expect(logger.lines.filter((line) => line.message === 'database.open_failed')).toEqual([
+      { message: 'database.open_failed', data: { code: 'ECONNREFUSED' } },
+    ]);
+    time.ms += 1;
+    expect((await handler(event('/readyz'))).statusCode).toBe(503);
+    expect(build).toHaveBeenCalledTimes(2);
   });
 });
