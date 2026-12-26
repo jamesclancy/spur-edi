@@ -17,6 +17,7 @@ import {
   destinationPolicyFor,
   type ReceiveSink,
   registerAs2Channel,
+  registerDatabaseChannel,
   registerFtpChannels,
   registerHttpChannels,
   registerMailChannels,
@@ -63,8 +64,8 @@ export interface AwsChannelRegistryOptions {
 
 /**
  * The channel types of the `aws` worker (WP-604b deliverable 4): `s3`, `sftp`, `ftp`, `ftps`,
- * `http-in` (settings only) and `http-out`, `smtp`, `imap`, `pop3`, `ses-in`, and `as2` on
- * Transfer Family, all with the destination policy of `awsDestinationPolicy`. No `localdir`: it
+ * `http-in` (settings only) and `http-out`, `smtp`, `imap`, `pop3`, `ses-in`, `database` (WP-707),
+ * and `as2` on Transfer Family, all with the destination policy of `awsDestinationPolicy`. No `localdir`: it
  * would read the function's own disk. `s3` channels use only their own credentials and never name
  * a deployment bucket (Q-704). The API's `aws` registry makes the same client choices (Q-666).
  */
@@ -84,6 +85,8 @@ export function buildAwsChannelRegistry(options: AwsChannelRegistryOptions): Cha
   registerSftpChannel(registry, destinations);
   registerFtpChannels(registry, destinations);
   registerMailChannels(registry, destinations);
+  // WP-707: verified TLS is required because the policy is enforced (REQ-SEC-004).
+  registerDatabaseChannel(registry, destinations);
   // Q-704: no endpoint override, credentials required, no deployment bucket.
   registerS3Channel(registry, {
     clientFactory: options.s3ClientFactory ?? createAwsS3ClientFactory(),
