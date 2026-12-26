@@ -93,7 +93,9 @@ export const MINIMAL_PRELUDE = `(function () {
         envelope: input.context.envelope,
         newDoc(target) { const t = target ?? mapping.to; return doc(t.editype, t.messageType, { rec: 'ROOT', f: {} }); },
         emit(d, opts) {
-          emitted.push(out(d, pick(opts, ['toPartner', 'businessRef', 'filenameHint'])));
+          const extra = pick(opts, ['toPartner', 'businessRef', 'filenameHint']);
+          if (extra.businessRef === undefined && businessRef !== undefined) extra.businessRef = businessRef; // SPEC-Q-770
+          emitted.push(out(d, extra));
           if (outputs.length + emitted.length > input.limits.maxOutputDocuments) {
             throw limit('The mapping produced more than ' + input.limits.maxOutputDocuments + ' output documents (limit maxOutputDocuments)');
           }
