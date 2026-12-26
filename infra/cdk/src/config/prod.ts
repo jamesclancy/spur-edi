@@ -30,6 +30,34 @@ export const prod: EnvironmentConfigInput = {
     masterNodeInstanceType: 'm7g.large.search',
     volumeSizeGiB: 100,
   },
+  functions: {
+    pollChannel: { memoryMiB: 1024, timeoutSeconds: 300, reservedConcurrency: 50 },
+    process: { memoryMiB: 1024, timeoutSeconds: 300 },
+    flush: { memoryMiB: 1024, timeoutSeconds: 300 },
+    deliver: { memoryMiB: 1024, timeoutSeconds: 300, reservedConcurrency: 50 },
+    housekeeping: { memoryMiB: 512, timeoutSeconds: 300 },
+    indexer: { memoryMiB: 512, timeoutSeconds: 60 },
+    channelTest: { memoryMiB: 512, timeoutSeconds: 25 },
+    jobIngest: { memoryMiB: 1024, timeoutSeconds: 300 },
+    api: { memoryMiB: 1024, timeoutSeconds: 29, provisionedConcurrency: 0 },
+    inboundHttp: { memoryMiB: 1024, timeoutSeconds: 29 },
+  },
+  inbound: {
+    transfer: {
+      protocols: ['SFTP', 'AS2'],
+      endpoint: 'internet-facing',
+      securityPolicy: 'TransferSecurityPolicy-2024-01',
+      // Partners connect from anywhere unless the operator narrows this.
+      ingressCidrs: ['0.0.0.0/0'],
+    },
+    // Inactive, no domain and no mailbox until WP-603 sets the mail domain.
+    ses: { active: false, domains: [], mailboxes: [] },
+  },
+  logRetentionDays: 365,
+  indexerStream: { batchSize: 100, maxBatchingWindowSeconds: 1, retryAttempts: 10 },
+  // Placeholders until WP-603 and WP-603b set the domain and Cognito (Q-730).
+  mailSender: 'noreply@spur.invalid',
+  oidc: { issuer: 'https://auth.spur.invalid', audience: 'spur-prod' },
   deletionProtection: true,
   removalPolicy: 'retain',
 };

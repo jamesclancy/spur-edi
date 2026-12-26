@@ -1,6 +1,7 @@
 import {
   type AwsAdapterSet,
   AwsAs2TransferTransport,
+  AwsS3ChannelClient,
   createAwsAdapters,
   createAwsS3ClientFactory,
   createChannelTestHandler,
@@ -21,16 +22,19 @@ import {
   registerMailChannels,
   registerS3Channel,
   registerSftpChannel,
+  type S3ChannelClient,
   type S3ClientFactory,
 } from '@spur/channels';
 import { createChannelSettingsRegistry } from '@spur/domain';
 import {
   createReceiveSink,
+  createRunFunctions,
   type LogSink,
   type MetricsSink,
   withAs2ObjectNames,
 } from '@spur/engine';
 import type { AdapterSet } from '@spur/ports';
+import { createReceiveEventHandler, type ReceiveEventOutcome } from './receive-event.ts';
 import { stdoutLog, stdoutMetrics } from './stdout.ts';
 import { buildWorker, createWorker, type Worker } from './worker.ts';
 
@@ -105,6 +109,8 @@ export interface AwsLambdaContainer extends LambdaContainer {
   adapters: AwsAdapterSet;
   /** The connection test the API invokes under `aws` (Q-725). */
   channelTest: (event: unknown) => Promise<ChannelTestResult>;
+  /** The `job-ingest` handler: pushed files and AS2 MDN events (WP-602c, Q-691). */
+  receiveEvent: (event: unknown) => Promise<ReceiveEventOutcome>;
   close(): void;
 }
 
@@ -114,6 +120,8 @@ export interface LambdaContainerOptions {
   resolve?: DestinationResolver;
   /** The `s3` client factory of the `aws` registry; default the AWS SDK one (tests replace it). */
   s3ClientFactory?: S3ClientFactory;
+  /** The payload bucket client of `job-ingest`; default the SDK one on the function's role. */
+  inboxClient?: S3ChannelClient;
 }
 
 /**
@@ -150,16 +158,35 @@ export function buildLambdaContainer(
     ...(options.resolve === undefined ? {} : { resolve: options.resolve }),
     ...(options.s3ClientFactory === undefined ? {} : { s3ClientFactory: options.s3ClientFactory }),
   });
+  // Q-704: pushed files are read with the function's own role, scoped by IAM to the inbox; no
+  // credentials and no endpoint, never a tenant's channel settings.
+  const ownInbox = new AwsS3ChannelClient({
+    region: adapters.env.SPUR_AWS_REGION,
+    forcePathStyle: false,
+  });
+  const runs = createRunFunctions({ adapters, channels, log, metrics });
   return {
     worker: createWorker(adapters, { channels, log, metrics }),
     channels,
     adapters,
+    receiveEvent: createReceiveEventHandler({
+      snapshots: { load: (tenantId) => adapters.configSnapshots.current(tenantId) },
+      sink: runs.eventSink,
+      inbox: options.inboxClient ?? ownInbox,
+      bucket: adapters.env.SPUR_S3_BUCKET,
+      tracking: adapters.tracking,
+      clock: adapters.clock,
+      log,
+    }),
     channelTest: createChannelTestHandler({
       registry: channels,
       secrets: adapters.secrets,
       clock: adapters.clock,
       logger: log,
     }),
-    close: () => adapters.close(),
+    close: () => {
+      ownInbox.destroy();
+      adapters.close();
+    },
   };
 }

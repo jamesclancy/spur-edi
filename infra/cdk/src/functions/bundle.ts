@@ -1,0 +1,185 @@
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, parse } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Code } from 'aws-cdk-lib/aws-lambda';
+import { buildSync } from 'esbuild';
+
+/** The repository root, from `infra/cdk/src/functions/`. */
+export const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
+
+/** The file the Lambda runtime loads: `dist/index.js`, ESM through the asset's package.json. */
+export const BUNDLE_HANDLER = 'dist/index.handler';
+
+export interface FunctionEntry {
+  /** The entry file, relative to the repository root. */
+  readonly path: string;
+  /** True when the entry runs mapping scripts, so the bundle needs the QuickJS sandbox files. */
+  readonly scriptSandbox: boolean;
+  /**
+   * Files copied into the asset beside the bundle, `from` relative to the repository root and
+   * `to` relative to the asset (the function's `/var/task`), such as the API's persisted-document
+   * manifest (REQ-API-006). A missing file fails the bundle.
+   */
+  readonly files?: readonly { readonly from: string; readonly to: string }[];
+}
+
+/** Makes a function's code from its entry: the esbuild bundle, or a stub in tests. */
+export type FunctionCodeFactory = (entry: FunctionEntry) => Code;
+
+/**
+ * Native addons that ssh2 loads inside try/catch and falls back from (cpu-features, its own
+ * sshcrypto.node). Left out of the bundle, they fail to load and ssh2 uses its JavaScript path.
+ */
+const OPTIONAL_NATIVE = ['cpu-features', '*.node'];
+
+/**
+ * CommonJS dependencies call `require` for Node built-ins and read `__dirname`; ESM output has
+ * neither. `require` is defined by the banner; the two free variables are renamed by `define`
+ * to the banner's names, so no bundled module's own binding can clash with them.
+ */
+const CJS_SHIM = [
+  "import { createRequire as __spurCreateRequire } from 'node:module';",
+  "import { fileURLToPath as __spurFileUrlToPath } from 'node:url';",
+  "import { dirname as __spurDirnameOf } from 'node:path';",
+  'const require = __spurCreateRequire(import.meta.url);',
+  'const __spurFilename = __spurFileUrlToPath(import.meta.url);',
+  'const __spurDirname = __spurDirnameOf(__spurFilename);',
+].join(' ');
+
+/** The root directory of the package that contains `file` (the nearest package.json). */
+function packageRootOf(file: string, name: string): string {
+  let dir = dirname(file);
+  while (dir !== parse(dir).root) {
+    try {
+      const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as {
+        name?: string;
+      };
+      if (manifest.name === name) return realpathSync(dir);
+    } catch {
+      // no package.json here; keep walking up
+    }
+    dir = dirname(dir);
+  }
+  throw new Error(`package ${name} not found above ${file}`);
+}
+
+/**
+ * The QuickJS sandbox needs two files next to the bundle (ADR-004, WP-202): the worker thread
+ * entry `worker.js`, which `createQuickJsRuntime` loads relative to its own module, and the
+ * WebAssembly binary, which it finds with `require.resolve` from `quickjs-emscripten`. The
+ * worker is bundled as a second entry; the two packages are copied into `node_modules`.
+ */
+function sandboxFiles(entryFile: string): { worker: string; packages: [string, string][] } {
+  const fromEntry = createRequire(entryFile);
+  const runtimeIndex = fromEntry.resolve('@spur/script-runtime');
+  const worker = join(dirname(runtimeIndex), 'sandbox', 'worker.js');
+  const quickjsMain = createRequire(runtimeIndex).resolve('quickjs-emscripten');
+  const quickjs = packageRootOf(quickjsMain, 'quickjs-emscripten');
+  const wasmName = '@jitl/quickjs-wasmfile-release-asyncify';
+  const wasm = packageRootOf(createRequire(quickjsMain).resolve(`${wasmName}/wasm`), wasmName);
+  return {
+    worker,
+    packages: [
+      ['quickjs-emscripten', quickjs],
+      [wasmName, wasm],
+    ],
+  };
+}
+
+/**
+ * Bundles one entry with esbuild into a new directory, offline (REQ-ARC-005): Node.js 24, ESM,
+ * every dependency inside the bundle (the AWS SDK too, so the deployed version is the tested
+ * one). Workspace packages resolve to their `dist`, so their build must have run.
+ *
+ * The asset's package.json makes `dist/*.js` ESM and is also the `../package.json` that
+ * ssh2-sftp-client reads its version from when it loads.
+ */
+export function bundleEntry(entry: FunctionEntry, outRoot?: string): string {
+  const entryFile = join(REPO_ROOT, entry.path);
+  // Before the directory is made, so a missing file leaves nothing in the temp dir.
+  checkEntryFiles(entry);
+  const assetDir = outRoot ?? mkdtempSync(join(tmpdir(), 'spur-lambda-'));
+  const sandbox = entry.scriptSandbox ? sandboxFiles(entryFile) : undefined;
+  buildSync({
+    entryPoints: { index: entryFile, ...(sandbox === undefined ? {} : { worker: sandbox.worker }) },
+    outdir: join(assetDir, 'dist'),
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node24',
+    external: OPTIONAL_NATIVE,
+    banner: { js: CJS_SHIM },
+    define: { __dirname: '__spurDirname', __filename: '__spurFilename' },
+    legalComments: 'none',
+    logLevel: 'error',
+    absWorkingDir: REPO_ROOT,
+  });
+  writeFileSync(
+    join(assetDir, 'package.json'),
+    `${JSON.stringify({ name: 'spur-function', version: '0.0.0', private: true, type: 'module' })}\n`,
+  );
+  copyEntryFiles(entry, assetDir);
+  for (const [name, source] of sandbox?.packages ?? []) {
+    const target = join(assetDir, 'node_modules', name);
+    mkdirSync(dirname(target), { recursive: true });
+    cpSync(source, target, { recursive: true, dereference: true, filter: isRuntimeFile });
+  }
+  return assetDir;
+}
+
+/** Copies an entry's `files` into its asset directory; a missing file is an error naming it. */
+export function copyEntryFiles(entry: FunctionEntry, assetDir: string, root = REPO_ROOT): void {
+  checkEntryFiles(entry, root);
+  for (const file of entry.files ?? []) {
+    const from = join(root, file.from);
+    const target = join(assetDir, file.to);
+    mkdirSync(dirname(target), { recursive: true });
+    cpSync(from, target);
+  }
+}
+
+function checkEntryFiles(entry: FunctionEntry, root = REPO_ROOT): void {
+  for (const file of entry.files ?? []) {
+    if (!existsSync(join(root, file.from))) {
+      throw new Error(`${entry.path}: ${file.from} is missing; build it before synth`);
+    }
+  }
+}
+
+/** Type declarations, source maps and READMEs are not needed at run time; licences stay. */
+export function isRuntimeFile(path: string): boolean {
+  return !/(\.d\.[cm]?ts|\.map)$|(^|[/\\])README[^/\\]*$/i.test(path);
+}
+
+/** One bundle per entry and process: every environment of one synth shares it. */
+const bundles = new Map<string, string>();
+
+/** The real function code: the esbuild bundle of the entry (WP-602 deliverable 2). */
+export const bundledFunctionCode: FunctionCodeFactory = (entry) => {
+  let dir = bundles.get(entry.path);
+  if (dir === undefined) {
+    dir = bundleEntry(entry);
+    bundles.set(entry.path, dir);
+  }
+  return Code.fromAsset(dir);
+};
+
+/**
+ * Deletes the bundle directories made in this process. Synth copies each asset into the cloud
+ * assembly, so `bin/spur.ts` calls this after `app.synth()` to leave nothing in the temp dir.
+ */
+export function removeBundles(): void {
+  for (const dir of bundles.values()) rmSync(dir, { recursive: true, force: true });
+  bundles.clear();
+}

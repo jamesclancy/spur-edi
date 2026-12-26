@@ -1,0 +1,469 @@
+import { INDEX_NAMES, type IndexName } from '@spur/tracking';
+import { Aws, CfnOutput, Duration } from 'aws-cdk-lib';
+import { type ITable, Table } from 'aws-cdk-lib/aws-dynamodb';
+import type { ISecurityGroup, IVpc } from 'aws-cdk-lib/aws-ec2';
+import {
+  Effect,
+  type IGrantable,
+  type IRole,
+  PolicyStatement,
+  Role,
+  ServicePrincipal,
+} from 'aws-cdk-lib/aws-iam';
+import { type IKey, Key } from 'aws-cdk-lib/aws-kms';
+import { StartingPosition } from 'aws-cdk-lib/aws-lambda';
+import { DynamoEventSource, SqsDlq, SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
+import type { IBucket } from 'aws-cdk-lib/aws-s3';
+import { CfnSchedule, CfnScheduleGroup } from 'aws-cdk-lib/aws-scheduler';
+import type { Queue, QueueProps } from 'aws-cdk-lib/aws-sqs';
+import type { Construct } from 'constructs';
+import {
+  type FunctionSize,
+  SpurFunction,
+  type SpurFunctionEnvironment,
+} from '../constructs/spur-function.ts';
+import type { FunctionCodeFactory, FunctionEntry } from '../functions/bundle.ts';
+import { SpurStack, type SpurStackProps } from './common.ts';
+import { secretNames } from './data-stack.ts';
+import {
+  DLQ_RETENTION,
+  encryptedQueue,
+  grantKey,
+  grantSend,
+  grantTable,
+  type KeyUse,
+} from './grants.ts';
+import { SUBNET_GROUPS } from './network-stack.ts';
+import type { SearchStack } from './search-stack.ts';
+
+/** The engine's job queues (section 4), in the order jobs flow. */
+export const JOB_QUEUES = ['ingest', 'process', 'flush', 'deliver'] as const;
+export type JobQueueName = (typeof JOB_QUEUES)[number];
+
+/** Section 4: a message goes to the queue's DLQ after five receives. */
+export const MAX_RECEIVE_COUNT = 5;
+/** At least six times the consumer's timeout, so a slow batch is not received twice. */
+export const VISIBILITY_TIMEOUT_FACTOR = 6;
+/** Section 4, NFR-09: ten messages per invocation, failures reported per message. */
+export const SQS_BATCH_SIZE = 10;
+/** Lambda's limit on an SQS event source's maximum concurrency (its minimum is 2). */
+const MAX_SQS_CONCURRENCY = 1000;
+
+/** Entry files of the functions, relative to the repository root. */
+export const FUNCTION_ENTRIES = {
+  // Q-691: `poll-channel` is the `ingest` queue consumer.
+  pollChannel: { path: 'apps/worker/src/lambda/poll-channel.ts', scriptSandbox: true },
+  process: { path: 'apps/worker/src/lambda/process.ts', scriptSandbox: true },
+  flush: { path: 'apps/worker/src/lambda/flush.ts', scriptSandbox: true },
+  deliver: { path: 'apps/worker/src/lambda/deliver.ts', scriptSandbox: true },
+  housekeeping: { path: 'apps/worker/src/lambda/housekeeping.ts', scriptSandbox: true },
+  indexer: { path: 'apps/indexer/src/lambda.ts', scriptSandbox: false },
+  channelTest: { path: 'apps/worker/src/lambda/channel-test.ts', scriptSandbox: true },
+} as const satisfies Record<string, FunctionEntry>;
+export type FunctionKey = keyof typeof FUNCTION_ENTRIES;
+
+/**
+ * The indexes housekeeping queries (WP-311), taken from `INDEX_NAMES` so no index name is typed
+ * here (REQ-TRK-001): GSI2 (acks due), GSI3 (expired leases) and GSI5 (both the queued and the
+ * merge-file families).
+ */
+export const HOUSEKEEPING_INDEXES: readonly IndexName[] = [
+  INDEX_NAMES[1],
+  INDEX_NAMES[2],
+  INDEX_NAMES[4],
+];
+
+/** Object actions of the S3 blob store; puts carry the retention tag (Q-703). */
+const OBJECT_ACTIONS = ['s3:GetObject', 's3:PutObject', 's3:PutObjectTagging', 's3:DeleteObject'];
+
+/** Engine stages read and write queues and objects, and read the table and channel secrets. */
+const ENGINE_KEY_USE: KeyUse = {
+  decrypt: ['sqs', 's3', 'dynamodb', 'secretsmanager'],
+  generate: ['sqs', 's3'],
+};
+
+/** The queues each engine stage sends jobs to (its own for delayed requeues). */
+const SENDS_TO = {
+  pollChannel: ['ingest', 'process'],
+  process: ['process', 'flush', 'deliver'],
+  flush: ['flush', 'deliver'],
+  // `http-out` with `storeResponse` receives the response into `process`.
+  deliver: ['deliver', 'process'],
+} as const satisfies Partial<Record<FunctionKey, readonly JobQueueName[]>>;
+
+export interface WorkersStackProps extends SpurStackProps {
+  readonly key: IKey;
+  readonly vpc: IVpc;
+  readonly channelSecurityGroup: ISecurityGroup;
+  readonly payloadBucket: IBucket;
+  readonly trackingTable: ITable;
+  readonly search: SearchStack;
+  readonly functionCode: FunctionCodeFactory;
+}
+
+const pascal = (name: string) =>
+  name.replace(/(^|-)([a-z0-9])/g, (_, __, c: string) => c.toUpperCase());
+
+/**
+ * The engine's queues and the functions that consume them (WP-602, section 4): four job queues
+ * with DLQs, `poll-channel` and `job-deliver` in the channel subnets, `job-process`, `job-flush`,
+ * `housekeeping` and `indexer` outside the VPC, the connection test function (Q-725), the poll
+ * schedule group with its execution role (Q-289), and one least-privilege role per function
+ * (REQ-SEC-011).
+ */
+export class WorkersStack extends SpurStack {
+  readonly queues: Record<JobQueueName, Queue>;
+  readonly deadLetterQueues: Record<JobQueueName | 'indexer', Queue>;
+  readonly functions: Record<FunctionKey, SpurFunction>;
+  /** The `aws` adapter environment every function gets; WP-602b gives the API the same. */
+  readonly adapterEnvironment: SpurFunctionEnvironment;
+  readonly pollScheduleGroupName: string;
+  /** EventBridge Scheduler's role for poll ticks; the API passes it (`iam:PassRole`, WP-602b). */
+  readonly pollSchedulerRole: Role;
+  private readonly key: IKey;
+  private readonly tableArn: string;
+  private readonly bucketArn: string;
+
+  constructor(scope: Construct, id: string, props: WorkersStackProps) {
+    super(scope, id, props);
+    const { config } = props;
+    const env = config.envName;
+    // By ARN, as in the data stack: grants go into these roles' policies, never the key policy.
+    this.key = Key.fromKeyArn(this, 'EnvironmentKey', props.key.keyArn);
+    this.tableArn = props.trackingTable.tableArn;
+    this.bucketArn = props.payloadBucket.bucketArn;
+    const sizes = config.functions;
+
+    // Queues, each visible for six times its consumer's timeout.
+    const consumerSizes: Record<JobQueueName, FunctionSize> = {
+      ingest: sizes.pollChannel,
+      process: sizes.process,
+      flush: sizes.flush,
+      deliver: sizes.deliver,
+    };
+    const dlq = (name: string) =>
+      this.encryptedQueue(`${pascal(name)}Dlq`, {
+        queueName: `spur-${env}-${name}-dlq`,
+        retentionPeriod: DLQ_RETENTION,
+      });
+    const deadLetterQueues = { indexer: dlq('indexer') } as Record<JobQueueName | 'indexer', Queue>;
+    const queues = {} as Record<JobQueueName, Queue>;
+    for (const name of JOB_QUEUES) {
+      deadLetterQueues[name] = dlq(name);
+      queues[name] = this.encryptedQueue(`${pascal(name)}Queue`, {
+        queueName: `spur-${env}-${name}`,
+        visibilityTimeout: Duration.seconds(
+          VISIBILITY_TIMEOUT_FACTOR * consumerSizes[name].timeoutSeconds,
+        ),
+        deadLetterQueue: { queue: deadLetterQueues[name], maxReceiveCount: MAX_RECEIVE_COUNT },
+      });
+    }
+    this.queues = queues;
+    this.deadLetterQueues = deadLetterQueues;
+
+    // The poll schedule group, and the role its schedules send ticks with (Q-289, AC8).
+    const pollGroup = new CfnScheduleGroup(this, 'PollScheduleGroup', {
+      name: `spur-${env}-polls`,
+    });
+    this.pollScheduleGroupName = pollGroup.ref;
+    this.pollSchedulerRole = this.schedulerRole(
+      'PollSchedulerRole',
+      `spur-${env}-poll-scheduler`,
+      `schedule/spur-${env}-polls/*`,
+    );
+    this.pollSchedulerRole.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['sqs:SendMessage'],
+        resources: [queues.ingest.queueArn],
+      }),
+    );
+    this.grantKey(this.pollSchedulerRole, { decrypt: ['sqs'], generate: ['sqs'] });
+
+    // The environment of the `aws` adapter set (WP-604b), the same for every function.
+    this.adapterEnvironment = {
+      SPUR_RUNTIME: 'aws',
+      SPUR_AWS_REGION: config.region,
+      SPUR_S3_BUCKET: props.payloadBucket.bucketName,
+      SPUR_SQS_INGEST_URL: queues.ingest.queueUrl,
+      SPUR_SQS_PROCESS_URL: queues.process.queueUrl,
+      SPUR_SQS_FLUSH_URL: queues.flush.queueUrl,
+      SPUR_SQS_DELIVER_URL: queues.deliver.queueUrl,
+      SPUR_SQS_INGEST_ARN: queues.ingest.queueArn,
+      SPUR_DYNAMODB_TABLE: props.trackingTable.tableName,
+      SPUR_OPENSEARCH_URL: `https://${props.search.domain.domainEndpoint}`,
+      SPUR_SECRETS_PREFIX: secretNames(env).channelPrefix,
+      SPUR_SECRETS_KMS_KEY_ID: this.key.keyArn,
+      SPUR_SCHEDULE_GROUP: this.pollScheduleGroupName,
+      SPUR_SCHEDULER_ROLE_ARN: this.pollSchedulerRole.roleArn,
+      SPUR_SES_SENDER: config.mailSender,
+      SPUR_OIDC_ISSUER: config.oidc.issuer,
+      SPUR_OIDC_AUDIENCE: config.oidc.audience,
+      ...(config.channelAllowedNetworks.length === 0
+        ? {}
+        : { SPUR_CHANNEL_ALLOWED_NETWORKS: config.channelAllowedNetworks.join(',') }),
+    };
+
+    // Functions: three in the channel subnets behind the fixed egress addresses (section 4).
+    const channelVpc = {
+      vpc: props.vpc,
+      subnetGroupName: SUBNET_GROUPS.channel,
+      securityGroups: [props.channelSecurityGroup],
+    };
+    const make = (
+      key: FunctionKey,
+      name: string,
+      description: string,
+      extra: { vpc?: typeof channelVpc; reservedConcurrency?: number } = {},
+    ) =>
+      new SpurFunction(this, pascal(key), {
+        config,
+        name,
+        description,
+        entry: FUNCTION_ENTRIES[key],
+        code: props.functionCode,
+        size: sizes[key],
+        environment: this.adapterEnvironment,
+        ...extra,
+      });
+    const functions: Record<FunctionKey, SpurFunction> = {
+      pollChannel: make('pollChannel', 'poll-channel', 'Polls inbound channels (ingest queue)', {
+        vpc: channelVpc,
+        reservedConcurrency: sizes.pollChannel.reservedConcurrency,
+      }),
+      process: make('process', 'job-process', 'Parses and translates documents'),
+      flush: make('flush', 'job-flush', 'Envelopes merged batches'),
+      deliver: make('deliver', 'job-deliver', 'Delivers files to partners', {
+        vpc: channelVpc,
+        reservedConcurrency: sizes.deliver.reservedConcurrency,
+      }),
+      housekeeping: make('housekeeping', 'housekeeping', 'Sweeps and safety nets (section 16)'),
+      indexer: make('indexer', 'indexer', 'Tracking table stream to OpenSearch'),
+      // Q-725: the API's connection test connects from here, behind the fixed egress addresses.
+      channelTest: make('channelTest', 'channel-test', 'Channel connection test (Q-725)', {
+        vpc: channelVpc,
+      }),
+    };
+    this.functions = functions;
+
+    // Queue consumers: batch size 10 with partial batch responses (section 4, NFR-09).
+    const consumers: Record<JobQueueName, SpurFunction> = {
+      ingest: functions.pollChannel,
+      process: functions.process,
+      flush: functions.flush,
+      deliver: functions.deliver,
+    };
+    // Functions with reserved concurrency also cap their pollers: a throttled batch would still
+    // count as a receive and reach the DLQ without failing (Lambda's maximum concurrency).
+    const maxConcurrency: Partial<Record<JobQueueName, number>> = {
+      ingest: Math.min(sizes.pollChannel.reservedConcurrency, MAX_SQS_CONCURRENCY),
+      deliver: Math.min(sizes.deliver.reservedConcurrency, MAX_SQS_CONCURRENCY),
+    };
+    for (const name of JOB_QUEUES) {
+      const cap = maxConcurrency[name];
+      consumers[name].function.addEventSource(
+        new SqsEventSource(queues[name], {
+          batchSize: SQS_BATCH_SIZE,
+          reportBatchItemFailures: true,
+          ...(cap === undefined ? {} : { maxConcurrency: cap }),
+        }),
+      );
+    }
+
+    // Engine stages: the table, `t/` objects, the queues each sends to, channel secrets.
+    for (const [key, targets] of Object.entries(SENDS_TO)) {
+      const role = functions[key as keyof typeof SENDS_TO].role;
+      this.grantTable(role, 'all');
+      this.grantObjects(role);
+      this.grantSecretsRead(role);
+      this.grantKey(role, ENGINE_KEY_USE);
+      for (const target of targets) this.grantSend(role, queues[target]);
+    }
+    // `as2` delivery goes through Transfer Family connectors (WP-604b).
+    functions.deliver.role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['transfer:StartFileTransfer', 'transfer:DescribeConnector'],
+        resources: [`arn:${Aws.PARTITION}:transfer:${this.region}:${this.account}:connector/*`],
+      }),
+    );
+
+    // Housekeeping: the table through GSI2, GSI3 and GSI5, and re-sends to every queue.
+    const housekeeping = functions.housekeeping;
+    this.grantTable(housekeeping.role, HOUSEKEEPING_INDEXES);
+    this.grantKey(housekeeping.role, { decrypt: ['sqs', 'dynamodb'], generate: ['sqs'] });
+    for (const name of JOB_QUEUES) this.grantSend(housekeeping.role, queues[name]);
+    const housekeepingScheduler = this.schedulerRole(
+      'HousekeepingSchedulerRole',
+      `spur-${env}-housekeeping-scheduler`,
+      `schedule/default/spur-${env}-housekeeping-*`,
+    );
+    housekeepingScheduler.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['lambda:InvokeFunction'],
+        resources: [housekeeping.function.functionArn],
+      }),
+    );
+    const schedule = (id: string, expression: string, kind: 'every15m' | 'daily') =>
+      new CfnSchedule(this, id, {
+        name: `spur-${env}-housekeeping-${kind}`,
+        description: `housekeeping ${kind} (section 16)`,
+        scheduleExpression: expression,
+        scheduleExpressionTimezone: 'UTC',
+        flexibleTimeWindow: { mode: 'OFF' },
+        target: {
+          arn: housekeeping.function.functionArn,
+          roleArn: housekeepingScheduler.roleArn,
+          input: JSON.stringify({ kind }),
+          retryPolicy: { maximumRetryAttempts: 2, maximumEventAgeInSeconds: 3600 },
+        },
+      });
+    schedule('HousekeepingEvery15m', 'rate(15 minutes)', 'every15m');
+    schedule('HousekeepingDaily', 'cron(30 3 * * ? *)', 'daily');
+
+    // Indexer: the table stream to OpenSearch (REQ-SRCH-001); failed batches to its DLQ.
+    const streamArn = props.trackingTable.tableStreamArn;
+    if (streamArn === undefined) throw new Error('the tracking table has no stream');
+    // Imported without its key, so the event source adds no grant to the key policy.
+    const stream = Table.fromTableAttributes(this, 'TrackingStream', {
+      tableArn: this.tableArn,
+      tableStreamArn: streamArn,
+    });
+    functions.indexer.function.addEventSource(
+      new DynamoEventSource(stream, {
+        startingPosition: StartingPosition.TRIM_HORIZON,
+        batchSize: config.indexerStream.batchSize,
+        maxBatchingWindow: Duration.seconds(config.indexerStream.maxBatchingWindowSeconds),
+        reportBatchItemFailures: true,
+        bisectBatchOnError: true,
+        retryAttempts: config.indexerStream.retryAttempts,
+        onFailure: new SqsDlq(deadLetterQueues.indexer),
+      }),
+    );
+    // The stream (through DynamoDB) and its on-failure DLQ.
+    this.grantKey(functions.indexer.role, { decrypt: ['dynamodb', 'sqs'], generate: ['sqs'] });
+    props.search.grantReadWrite(functions.indexer.role);
+
+    // The connection test reads channel secrets only (Q-725).
+    this.grantSecretsRead(functions.channelTest.role);
+    this.grantKey(functions.channelTest.role, { decrypt: ['secretsmanager'] });
+
+    this.addOutputs();
+  }
+
+  /**
+   * Q-725, Q-726: lets one role, the API's (WP-602b), invoke the connection test function and
+   * nothing else.
+   */
+  grantChannelTestInvoke(grantee: IGrantable): void {
+    grantee.grantPrincipal.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['lambda:InvokeFunction'],
+        resources: [this.functions.channelTest.function.functionArn],
+      }),
+    );
+  }
+
+  /** A role EventBridge Scheduler assumes only for this account's schedules matching `schedules`. */
+  private schedulerRole(id: string, roleName: string, schedules: string): Role {
+    return new Role(this, id, {
+      roleName,
+      assumedBy: new ServicePrincipal('scheduler.amazonaws.com', {
+        conditions: {
+          StringEquals: { 'aws:SourceAccount': this.account },
+          ArnLike: {
+            'aws:SourceArn': `arn:${Aws.PARTITION}:scheduler:${this.region}:${this.account}:${schedules}`,
+          },
+        },
+      }),
+    });
+  }
+
+  private encryptedQueue(id: string, props: QueueProps): Queue {
+    return encryptedQueue(this, id, this.key.keyArn, props);
+  }
+
+  // The grants below are also used by the api stack (WP-602b) for its own roles.
+  grantTable(
+    role: IRole,
+    indexes: 'all' | readonly IndexName[],
+    options: { readonly scan?: boolean } = {},
+  ): void {
+    grantTable(role, this.tableArn, indexes, options);
+  }
+
+  grantObjects(role: IRole): void {
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: OBJECT_ACTIONS,
+        resources: [`${this.bucketArn}/t/*`],
+      }),
+    );
+  }
+
+  grantSend(role: IRole, queue: Queue): void {
+    grantSend(role, queue);
+  }
+
+  grantSecretsRead(role: IRole): void {
+    const { channelPrefix } = secretNames(this.config.envName);
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['secretsmanager:GetSecretValue'],
+        resources: [
+          `arn:${Aws.PARTITION}:secretsmanager:${this.region}:${this.account}:secret:${channelPrefix}*`,
+        ],
+      }),
+    );
+  }
+
+  grantKey(role: IRole, use: KeyUse): void {
+    grantKey(role, { keyArn: this.key.keyArn, region: this.region }, use);
+  }
+
+  /** Queue URLs and ARNs, DLQ ARNs and function names, for WP-602b and WP-605 alarms. */
+  private addOutputs(): void {
+    const env = this.config.envName;
+    const output = (id: string, value: string, description: string, name: string) =>
+      new CfnOutput(this, id, { value, description, exportName: `spur-${env}-${name}` });
+    for (const name of JOB_QUEUES) {
+      const queue = this.queues[name];
+      output(`${pascal(name)}QueueUrl`, queue.queueUrl, `${name} queue URL`, `${name}-queue-url`);
+      output(`${pascal(name)}QueueArn`, queue.queueArn, `${name} queue ARN`, `${name}-queue-arn`);
+    }
+    for (const [name, queue] of Object.entries(this.deadLetterQueues)) {
+      output(`${pascal(name)}DlqArn`, queue.queueArn, `${name} DLQ ARN`, `${name}-dlq-arn`);
+    }
+    for (const fn of Object.values(this.functions)) {
+      const short = fn.functionName.slice(`spur-${env}-`.length);
+      output(
+        `${pascal(short)}FunctionName`,
+        fn.function.functionName,
+        `${short} function name`,
+        `${short}-function-name`,
+      );
+    }
+    output(
+      'ChannelTestFunctionArn',
+      this.functions.channelTest.function.functionArn,
+      'Connection test function, SPUR_CHANNEL_TEST_FUNCTION for the API (Q-725)',
+      'channel-test-function-arn',
+    );
+    output(
+      'PollScheduleGroupName',
+      this.pollScheduleGroupName,
+      'Poll schedule group',
+      'poll-schedule-group',
+    );
+    output(
+      'PollSchedulerRoleArn',
+      this.pollSchedulerRole.roleArn,
+      'Poll scheduler role (SPUR_SCHEDULER_ROLE_ARN)',
+      'poll-scheduler-role-arn',
+    );
+  }
+}

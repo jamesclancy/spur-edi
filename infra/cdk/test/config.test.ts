@@ -172,3 +172,32 @@ describe('WP-601b data store config', () => {
     expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/search/);
   });
 });
+
+describe('WP-602 function config', () => {
+  it('section 4 a channel-test timeout over 25 s fails naming functions.channelTest', () => {
+    const config = valid();
+    const functions = structuredClone(config.functions) as Record<string, Record<string, number>>;
+    (functions.channelTest as Record<string, number>).timeoutSeconds = 60;
+    config.functions = functions;
+    expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/functions\.channelTest/);
+  });
+
+  it('section 4 a reserved concurrency below 2 fails naming functions.deliver', () => {
+    const config = valid();
+    const functions = structuredClone(config.functions) as Record<string, Record<string, number>>;
+    (functions.deliver as Record<string, number>).reservedConcurrency = 1;
+    config.functions = functions;
+    expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/functions\.deliver/);
+  });
+
+  it('REQ-CON-003 a log retention CloudWatch does not accept fails naming logRetentionDays', () => {
+    const config = { ...valid(), logRetentionDays: 10 };
+    expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/logRetentionDays/);
+  });
+
+  it('REQ-SEC-012 channelAllowedNetworks defaults to none and refuses a non-CIDR', () => {
+    expect(loadEnvironmentConfig('test').channelAllowedNetworks).toEqual([]);
+    const config = { ...valid(), channelAllowedNetworks: ['not-a-cidr'] };
+    expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/channelAllowedNetworks/);
+  });
+});

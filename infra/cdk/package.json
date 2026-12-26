@@ -9,17 +9,22 @@
     "typecheck": "tsc -p tsconfig.json",
     "lint": "biome check .",
     "test": "vitest run",
-    "synth": "cdk synth --quiet"
+    "synth": "turbo run build --filter=@spur/infra-cdk^... --output-logs=errors-only && turbo run codegen --filter=@spur/web --output-logs=errors-only && cdk synth --quiet"
   },
   "dependencies": {
+    "@spur/adapters-aws": "workspace:*",
     "@spur/tracking": "workspace:*",
     "aws-cdk-lib": "catalog:",
     "constructs": "catalog:",
+    "esbuild": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
+    "@spur/api": "workspace:*",
+    "@spur/indexer": "workspace:*",
     "@spur/tsconfig": "workspace:*",
+    "@spur/worker": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "aws-cdk": "catalog:",

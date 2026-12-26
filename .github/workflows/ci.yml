@@ -70,8 +70,13 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # CR-045: the Dependabot skip applies only to PRs opened by dependabot[bot].
+          SPUR_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: pnpm exec commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
       - name: commitlint over the PR title
+        # CR-045: Dependabot titles repeat its commit header, which can pass 72 characters.
+        # Its commits are still linted above; the attribution checks still run.
+        if: github.event.pull_request.user.login != 'dependabot[bot]'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: printf '%s\n' "$PR_TITLE" | pnpm exec commitlint --verbose
@@ -79,6 +84,8 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # CR-045: the Dependabot identity is exempt only in PRs opened by dependabot[bot].
+          SPUR_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: node tools/repo-checks/src/cli/attribution-check.ts "$BASE_SHA..$HEAD_SHA"
       - name: attribution check over the PR title and body
         env:
