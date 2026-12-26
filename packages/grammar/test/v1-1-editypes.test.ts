@@ -106,7 +106,7 @@ describe('CR-043 v1.1 editypes in grammar.v1.json', () => {
     );
   });
 
-  it('REQ-GRM-002 CR-043 SPEC-Q-790 a template overlay may leave the template text to its base', () => {
+  it('REQ-GRM-002 CR-043 Q-790 a template overlay may leave the template text to its base', () => {
     const overlay = {
       grammar: 1,
       editype: 'template',
