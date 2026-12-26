@@ -1,8 +1,9 @@
 # Sample grammar: an IDoc flat file (record type version 40) with an invented, fictional basic
 # type ZZDEMO01. Original work (Q-740, Q-742, CR-043).
-# The data segments Z1HEAD and Z1ITEM, their fields and their values are invented. Nothing here
-# is taken from an SAP IDoc type definition. The control record is illustrative; the IDoc codec
-# (WP-704) and section 9 define its layout.
+# The data segments Z1HEAD, Z1ITEM and Z1NOTE, their fields and their values are invented. Nothing
+# here is taken from an SAP IDoc type definition. The grammar describes one IDoc: the codec (WP-704)
+# splits a file at each control record. The control record's columns come from the codec's layout
+# table (section 9, provisional under Q-826), so its fields here carry no positions.
 grammar: 1
 editype: idoc
 messageType: ZZDEMO01
@@ -11,7 +12,7 @@ extends: null
 title: Demo order (fictional IDoc basic type)
 description: |
   **Fictional** basic type for samples and tests only. It is not an SAP IDoc type. Each IDoc
-  starts with an `EDI_DC40` control record; the data segments `Z1HEAD` and `Z1ITEM` are
+  starts with an `EDI_DC40` control record; the data segments `Z1HEAD`, `Z1ITEM` and `Z1NOTE` are
   invented. Data segment field positions count from the start of the segment data area (Q-742).
 usage: optional
 notes: Spur ships no SAP IDoc type definitions; customers bring their own (Q-740).
@@ -19,33 +20,36 @@ seeAlso:
   - urn:spur:cr:043
 syntax:
   charset: UTF-8
-  recordId: { start: 1, length: 30 }
   decimalMark: "."
   strictness: { unknownRecord: error, length: error, mandatory: error, codes: warn }
 envelope: { kind: idoc, documentStart: EDI_DC40, documentEnd: EDI_DC40 }
 structure:
-  - group: IDOC
-    title: IDoc
-    description: One control record followed by the IDoc's data segments.
+  - { record: EDI_DC40, min: 1, max: 1 }
+  - { record: Z1HEAD, min: 1, max: 1 }
+  - group: LINES
+    title: Order line
+    description: An order line segment and the note segments under it.
     usage: required
-    example: "EDI_DC40 ... Z1HEAD ... Z1ITEM ..."
     min: 1
-    max: 99999
+    max: 9999
     children:
-      - { record: EDI_DC40, min: 1, max: 1 }
-      - { record: Z1HEAD, min: 1, max: 1 }
-      - { record: Z1ITEM, min: 1, max: 9999 }
+      - { record: Z1ITEM, min: 1, max: 1 }
+      - { record: Z1NOTE, max: 9 }
 records:
   EDI_DC40:
     title: Control record
-    description: Names the IDoc's basic type and its sender and receiver partners.
-    recordId: EDI_DC40
+    description: Names the IDoc's number, basic type, and its sender and receiver partners.
     fields:
-      - { id: TABNAM, title: Record name, type: AN, start: 1, length: 10, req: true }
-      - { id: DOCNUM, title: IDoc number, type: N, start: 11, length: 16, req: true }
-      - { id: IDOCTYP, title: Basic type, type: AN, start: 27, length: 30, req: true }
-      - { id: SNDPRN, title: Sender partner number, type: AN, start: 57, length: 10 }
-      - { id: RCVPRN, title: Receiver partner number, type: AN, start: 67, length: 10 }
+      - { id: DOCNUM, title: IDoc number, type: N, max: 16, req: true }
+      - { id: RCVPOR, title: Receiver port, type: AN, max: 10 }
+      - { id: RCVPRT, title: Receiver partner type, type: AN, max: 2 }
+      - { id: RCVPRN, title: Receiver partner number, type: AN, max: 10 }
+      - { id: SNDPOR, title: Sender port, type: AN, max: 10 }
+      - { id: SNDPRT, title: Sender partner type, type: AN, max: 2 }
+      - { id: SNDPRN, title: Sender partner number, type: AN, max: 10 }
+      - { id: MESTYP, title: Logical message type, type: AN, max: 6 }
+      - { id: IDOCTYP, title: Basic type, type: AN, max: 8, req: true }
+      - { id: CIMTYP, title: Extension, type: AN, max: 8 }
   Z1HEAD:
     title: Order header (invented)
     description: One per IDoc. Carries the invented order number and date.
@@ -68,7 +72,7 @@ records:
     description: One ordered item.
     recordId: Z1ITEM
     fields:
-      - { id: POSNR, title: Line number, type: N, start: 1, length: 6, req: true }
+      - { id: LINENO, title: Line number, type: N, start: 1, length: 6, req: true }
       - id: ITEM
         title: Item
         description: Item code and unit.
@@ -76,7 +80,7 @@ records:
         example: "ACME-42   EA "
         composite:
           - {
-              id: MATNR,
+              id: CODE,
               title: Item code,
               type: AN,
               start: 7,
@@ -86,3 +90,9 @@ records:
             }
           - { id: UNIT, title: Unit, type: AN, start: 17, length: 3, example: EA }
       - { id: QTY, title: Quantity, type: R, start: 20, length: 15, req: true }
+  Z1NOTE:
+    title: Line note (invented)
+    description: Free text about the order line above it.
+    recordId: Z1NOTE
+    fields:
+      - { id: TEXT, title: Note, type: AN, start: 1, length: 40, req: true }
