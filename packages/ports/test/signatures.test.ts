@@ -92,7 +92,7 @@ describe('REQ-ARC-001 section 4 port signatures', () => {
       (
         tenantId: string,
         id: string,
-        expect: { stage: Stage },
+        expect: { stage: Stage; countAttempt?: boolean },
         leaseSeconds: number,
       ) => Promise<Artifact | null>
     >();
