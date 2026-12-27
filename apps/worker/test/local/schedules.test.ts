@@ -198,3 +198,53 @@ describe('startLocalWorker stop on a shared runtime (WP-310d)', () => {
     expect(cronStore(adapters).list()).toEqual([]);
   });
 });
+
+describe('startLocalWorker after a partial schedule sync (WP-718)', () => {
+  it('REQ-CH-002 WP-718 AC1 a sync that fails after two schedules records both and stop() removes them', async () => {
+    const setup = await pollOnlySetup();
+    const runtime = await memoryRuntime(setup);
+    const store = cronStore(runtime.adapters);
+    const extra = ['01940000-0000-7000-8000-0000000000b1', '01940000-0000-7000-8000-0000000000b2'];
+    const upsert = store.upsert.bind(store);
+    vi.spyOn(store, 'upsert').mockImplementation(async (id, ...rest) => {
+      if (id === scheduleIdOf(TENANT, extra[1] ?? '')) throw new Error('scheduler down');
+      return upsert(id, ...rest);
+    });
+    const { log, lines } = recordingLog();
+    const worker = await startDemoWorker(setup, {
+      runtime,
+      log,
+      housekeeping: false,
+      publishSnapshots: async (adapters) => {
+        const config = polledConfig(setup, adapters, '*/1 * * * *');
+        const inbound = config.channels.find((c) => c.id === CHANNEL) ?? expect.unreachable();
+        await adapters.configSnapshots.publish(TENANT, {
+          ...config,
+          channels: [
+            ...config.channels,
+            ...extra.map((id, i) => ({ ...inbound, id, code: `in-x${i}`, name: id })),
+          ],
+        });
+      },
+    });
+    const added = [scheduleIdOf(TENANT, CHANNEL), scheduleIdOf(TENANT, extra[0] ?? '')];
+    expect(
+      store
+        .list()
+        .map((e) => e.id)
+        .sort(),
+    ).toEqual([...added].sort());
+    expect(lines.filter((l) => l.message === 'worker.schedules_failed')).toEqual([
+      {
+        level: 'warn',
+        message: 'worker.schedules_failed',
+        tenantId: TENANT,
+        errorName: 'Error',
+        code: 'INTERNAL',
+      },
+    ]);
+
+    await worker.stop();
+    expect(store.list()).toEqual([]);
+  });
+});

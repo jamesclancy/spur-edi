@@ -6,8 +6,8 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startLocalServer } from '@spur/api/src/node-adapter.ts';
-import { buildApi } from '@spur/api/src/wiring.ts';
+import { startLocalServer } from '@spur/api/node-adapter';
+import { buildApi } from '@spur/api/wiring';
 import {
   createDbClient,
   type DbClient,

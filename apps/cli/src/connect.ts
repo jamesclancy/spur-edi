@@ -8,22 +8,10 @@ import {
   localWorkerEnvSchema,
   prepareAs2StubRoot,
 } from '@spur/worker/local';
-import type { RunTarget } from './run.ts';
+import { type RunTarget, stderrWarnings } from './run.ts';
 
 // The run functions keep their logs to themselves: the command prints what the user needs.
 const quiet: LogSink = { info() {}, warn() {}, error() {} };
-
-/**
- * The warnings of connecting, one JSON line each on stderr, as the worker logs them. The fields
- * are the worker's own, which name variables and codes but never a path or a secret.
- */
-const stderrWarnings: LogSink = {
-  info() {},
-  warn: (message, data) => {
-    process.stderr.write(`${JSON.stringify({ level: 'warn', message, ...data })}\n`);
-  },
-  error() {},
-};
 
 export interface RunTargetOptions {
   /** A writable AS2 stub root (`prepareAs2StubRoot`); absent, an `as2`-fed route is refused. */
@@ -79,17 +67,27 @@ export async function localRunTarget(
   return runTargetOf(runtime, { as2StubRoot });
 }
 
+export interface ConnectDeps {
+  /** Default `buildLocalRuntime`; a test passes a runtime of its own. */
+  buildRuntime?: (env: Record<string, string | undefined>) => Promise<LocalRuntime>;
+}
+
+const localRuntime = (env: Record<string, string | undefined>): Promise<LocalRuntime> =>
+  buildLocalRuntime('local', env, { logger: quiet, startTimeoutMs: 10_000 });
+
 // SPEC-Q-280: `pnpm dev` only; a `dev:lite` worker cannot be reached from another process.
 /**
  * The local stack of `pnpm dev` (SPUR_RUNTIME=local, the WP-313 set with the in-process indexer),
  * from the environment. The worker that processes the run is the `pnpm dev` one: a
- * `pnpm dev:lite` worker keeps its queue in memory, out of reach of another process.
+ * `pnpm dev:lite` worker keeps its queue in memory, out of reach of another process. When a
+ * step after the runtime opened fails, the runtime is closed before the error is thrown.
  */
 export async function connectLocalStack(
   env: Record<string, string | undefined> = process.env,
-  log: LogSink = stderrWarnings,
+  log: LogSink = stderrWarnings((text) => process.stderr.write(text), false),
+  deps: ConnectDeps = {},
 ): Promise<RunTarget> {
-  const runtime = await buildLocalRuntime('local', env, { logger: quiet, startTimeoutMs: 10_000 });
+  const runtime = await (deps.buildRuntime ?? localRuntime)(env);
   try {
     return await localRunTarget(runtime, env, log);
   } catch (error) {

@@ -13,6 +13,8 @@ export default mergeConfig(
     resolve: { alias: [{ find: /^graphql$/, replacement: 'graphql/index.js' }] },
     test: {
       include: ['test/**/*.test.ts', 'test/**/*.test.tsx'],
+      // The console int test needs PostgreSQL: `test:int` runs it (vitest.int.config.ts).
+      exclude: ['test/**/*.int.test.ts'],
       env: { TZ: 'America/New_York' },
       coverage: {
         include: [

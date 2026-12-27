@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
 import { Readable } from 'node:stream';
 import { parseAwsAdapterEnv } from '@spur/adapters-aws';
-import { parseApiEnv } from '@spur/api/src/config.ts';
+import { parseApiEnv } from '@spur/api/config';
 import {
   type ChannelCtx,
   checkAddress,

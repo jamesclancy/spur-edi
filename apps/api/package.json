@@ -47,7 +47,12 @@
     "yaml": "catalog:"
   },
   "exports": {
+    "./auth": "./src/auth.ts",
+    "./config": "./src/config.ts",
     "./local-adapters": "./src/local-adapters.ts",
-    "./src/*": "./src/*"
+    "./mock-server": "./src/mock-server.ts",
+    "./node-adapter": "./src/node-adapter.ts",
+    "./persisted-documents": "./src/persisted-documents.ts",
+    "./wiring": "./src/wiring.ts"
   }
 }

@@ -4,8 +4,8 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startLocalServer } from '@spur/api/src/node-adapter.ts';
-import { buildApi } from '@spur/api/src/wiring.ts';
+import { startLocalServer } from '@spur/api/node-adapter';
+import { buildApi } from '@spur/api/wiring';
 import {
   createDbClient,
   type DbClient,

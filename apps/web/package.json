@@ -15,7 +15,7 @@
     "test": "vitest run",
     "test:e2e": "node e2e/run.ts",
     "e2e:journey": "E2E_STACK_PROJECT_PREFIX=spur-e2ej node e2e/stack-run.ts --grep @csv-json-journey",
-    "test:int": "node scripts/build-aws.ts"
+    "test:int": "node scripts/build-aws.ts && vitest run --config vitest.int.config.ts"
   },
   "dependencies": {
     "@monaco-editor/react": "catalog:",
@@ -46,10 +46,12 @@
     "@playwright/test": "catalog:",
     "@spur/api": "workspace:*",
     "@spur/channels": "workspace:*",
+    "@spur/db": "workspace:*",
     "@spur/graphql": "workspace:*",
     "@spur/mapping-sdk": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@tailwindcss/postcss": "catalog:",
+    "@testcontainers/postgresql": "catalog:",
     "@testing-library/dom": "catalog:",
     "@testing-library/react": "catalog:",
     "@testing-library/user-event": "catalog:",

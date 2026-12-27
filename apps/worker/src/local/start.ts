@@ -13,6 +13,7 @@ import {
   largeAttemptLimitFrom,
   type MetricsSink,
   type RunFunctions,
+  ScheduleSyncError,
   scheduleIdOf,
   syncSchedules,
 } from '@spur/engine';
@@ -119,7 +120,9 @@ function databasePublisher(env: LocalWorkerEnv, log: LogSink): SnapshotPublisher
  * too: `syncSchedules` skips a version it has applied already, and under `local` the tracking table
  * outlives the process, so a restart would find the version applied and register nothing.
  *
- * Returns the ids of the schedules it added, so `stop` can remove them from a shared runtime.
+ * Returns the ids of the schedules it added, so `stop` can remove them from a shared runtime. A
+ * sync that fails partway still counts: the schedules it added before failing are returned too
+ * (WP-718).
  */
 async function startSchedules(
   adapters: AdapterSet,
@@ -138,7 +141,11 @@ async function startSchedules(
       );
       ids.push(...result.upserted.map((channelId) => scheduleIdOf(tenantId, channelId)));
     } catch (error) {
-      log.warn('worker.schedules_failed', { tenantId, ...errorFields(error) });
+      const partial = error instanceof ScheduleSyncError ? error.partial.upserted : [];
+      ids.push(...partial.map((channelId) => scheduleIdOf(tenantId, channelId)));
+      // The fields of what failed, not of the wrapper, so the line reads as it did before WP-718.
+      const cause = error instanceof ScheduleSyncError ? error.cause : error;
+      log.warn('worker.schedules_failed', { tenantId, ...errorFields(cause) });
     }
   }
   return ids;
@@ -164,6 +171,11 @@ async function removeSchedules(
  * `SPUR_RUNTIME`, the job queues (`large` included, CR-044) through `JobConsumer` with the same handlers as the Lambda
  * entries (REQ-ARC-005), node-cron schedules, the housekeeping schedules (WP-311) and the event
  * sources of the snapshots' channels.
+ *
+ * Shared runtime caveat (WP-718): a schedule's id is `scheduleIdOf(tenant, channel)`, the same for
+ * every worker. Two workers serving one tenant on a shared runtime therefore share its schedules:
+ * the second start overwrites the first's, and whichever stops first removes them for both. Give
+ * each tenant to one worker (`SPUR_WORKER_TENANTS`); see apps/worker/README.md.
  */
 export async function startLocalWorker(
   source: Record<string, string | undefined>,

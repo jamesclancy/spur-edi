@@ -11,10 +11,10 @@ import {
   type LocalRuntime,
   startLocalWorker,
 } from '@spur/worker/local';
-import { beforeAll, describe, expect, it, onTestFinished } from 'vitest';
-import { localRunTarget } from '../src/connect.ts';
+import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { connectLocalStack, localRunTarget } from '../src/connect.ts';
 import { main } from '../src/main.ts';
-import type { RunTarget } from '../src/run.ts';
+import type { ConnectRunTarget, RunTarget } from '../src/run.ts';
 
 // WP-310d: `spur run` builds its channel registry with the AS2 stub folder of SPUR_AS2_STUB_DIR,
 // as the local worker of `pnpm dev` does.
@@ -102,7 +102,7 @@ async function dropOld(folder: string, name: string) {
   await utimes(path, past, past);
 }
 
-async function spur(args: string[], target: RunTarget) {
+async function spur(args: string[], target: RunTarget | ConnectRunTarget) {
   let out = '';
   let err = '';
   const code = await main(args, {
@@ -114,7 +114,7 @@ async function spur(args: string[], target: RunTarget) {
     },
     cwd: root,
     pollMs: 10,
-    connect: async () => target,
+    connect: typeof target === 'function' ? target : async () => target,
   });
   return { code, out, err };
 }
@@ -201,5 +201,80 @@ describe('spur run with the AS2 stub (WP-310d)', () => {
     });
     expect(result.err).toMatch(/did not start: CONFIG_INVALID/);
     expect(result.code).toBe(1);
+  });
+});
+
+describe('spur run warnings (WP-718)', () => {
+  /** A target on a runtime whose stub folder is missing, so connecting warns once. */
+  async function warningTarget() {
+    const { runtime, env, folders, dir } = await demoRuntime('localdir');
+    const stubEnv = { ...env, SPUR_AS2_STUB_DIR: join(dir, 'no-such-stub') };
+    await startWorker(runtime, stubEnv);
+    await dropOld(folders.inbound, 'orders.edi');
+    const connect: ConnectRunTarget = async (log) => ({
+      ...(await localRunTarget(runtime, stubEnv, log)),
+      close: async () => {},
+    });
+    return { connect, dir };
+  }
+
+  it('REQ-CON-008 WP-718 AC2 spur run prints a connect warning as one readable line on stderr', async () => {
+    const { connect, dir } = await warningTarget();
+    const result = await spur(['run', DEMO_CODES.route, '--tenant', TENANT, '--wait'], connect);
+    expect(result.err).toBe('warning: worker.as2_stub_unavailable (ENOENT)\n');
+    expect(result.err).not.toContain(dir);
+    expect(result.code).toBe(0);
+    expect(result.out).toMatch(/^run [0-9a-f-]{36} started\n/);
+  });
+
+  it('REQ-CON-008 WP-718 AC2 with --json spur run prints the warning as one JSON line', async () => {
+    const { connect, dir } = await warningTarget();
+    const result = await spur(['run', DEMO_CODES.route, '--tenant', TENANT, '--json'], connect);
+    expect(result.code).toBe(0);
+    const lines = result.err.split('\n');
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toBe('');
+    expect(JSON.parse(lines[0] ?? '')).toEqual({
+      level: 'warn',
+      message: 'worker.as2_stub_unavailable',
+      variable: 'SPUR_AS2_STUB_DIR',
+      code: 'ENOENT',
+    });
+    expect(result.err).not.toContain(dir);
+  });
+
+  it('REQ-CON-008 WP-718 AC2 a warning without a code is printed without the parentheses', async () => {
+    const { runtime, env } = await demoRuntime('localdir');
+    const target = await localRunTarget(runtime, env, quiet);
+    const result = await spur(['run', 'no-such-route', '--tenant', TENANT], async (log) => {
+      log.warn('worker.something_odd', {});
+      return { ...target, close: async () => {} };
+    });
+    expect(result.err.split('\n')[0]).toBe('warning: worker.something_odd');
+    expect(result.code).toBe(2);
+  });
+});
+
+describe('connectLocalStack (WP-718)', () => {
+  it('REQ-CON-008 WP-718 AC3 when a step after the runtime opened fails, the runtime is closed', async () => {
+    const { runtime, env } = await demoRuntime('localdir');
+    const close = vi.spyOn(runtime, 'close');
+    const buildRuntime = vi.fn(async () => runtime);
+    // An empty stub folder fails the worker's schema: the step after the runtime opened throws.
+    const error = await connectLocalStack({ ...env, SPUR_AS2_STUB_DIR: '' }, quiet, {
+      buildRuntime,
+    }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'CONFIG_INVALID' });
+    expect(buildRuntime).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('REQ-CON-008 WP-718 AC3 when connecting succeeds, the runtime stays open until the target closes', async () => {
+    const { runtime, env } = await demoRuntime('localdir');
+    const close = vi.spyOn(runtime, 'close');
+    const target = await connectLocalStack(env, quiet, { buildRuntime: async () => runtime });
+    expect(close).not.toHaveBeenCalled();
+    await target.close();
+    expect(close).toHaveBeenCalledTimes(1);
   });
 });

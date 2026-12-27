@@ -81,8 +81,8 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
  * over two thousand modules, at the start of every command, `spur mapping test` included.
  * `spur run` itself (with @spur/db) loads on demand for the same reason.
  */
-const connectOnDemand: ConnectRunTarget = async () =>
-  (await import('./connect.ts')).connectLocalStack();
+const connectOnDemand: ConnectRunTarget = async (warnings) =>
+  (await import('./connect.ts')).connectLocalStack(process.env, warnings);
 
 /**
  * Runs `spur` with its arguments (without `node` and the script) and returns the exit code.

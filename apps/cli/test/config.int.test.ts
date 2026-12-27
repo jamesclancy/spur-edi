@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { silentLogger } from '@spur/adapters-local';
-import { type Api, buildApi } from '@spur/api/src/wiring.ts';
+import { type Api, buildApi } from '@spur/api/wiring';
 import {
   createDbClient,
   type DbClient,

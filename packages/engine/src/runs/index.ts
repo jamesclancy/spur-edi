@@ -41,6 +41,7 @@ export {
   derivedId,
   SCHEDULES_STATE_NAMESPACE,
   type ScheduleSyncDeps,
+  ScheduleSyncError,
   type ScheduleSyncResult,
   scheduleIdOf,
   scheduleTarget,

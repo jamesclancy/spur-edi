@@ -648,6 +648,9 @@ importers:
       '@spur/channels':
         specifier: workspace:*
         version: link:../../packages/channels
+      '@spur/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@spur/graphql':
         specifier: workspace:*
         version: link:../../packages/graphql
@@ -660,6 +663,9 @@ importers:
       '@tailwindcss/postcss':
         specifier: 'catalog:'
         version: 4.3.5
+      '@testcontainers/postgresql':
+        specifier: 'catalog:'
+        version: 12.2.3(bare-buffer@3.7.4)
       '@testing-library/dom':
         specifier: 'catalog:'
         version: 10.4.2

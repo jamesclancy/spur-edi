@@ -2,15 +2,22 @@
 // and channel health.
 import { readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { MemoryScheduleStore } from '@spur/adapters-local';
 import {
   CHANNEL_POLL_FAILURES_METRIC,
   createChannelRegistry,
   createChannelStateStore,
   registerLocaldirChannel,
 } from '@spur/channels';
-import { createChannelSettingsRegistry } from '@spur/domain';
-import { describe, expect, it } from 'vitest';
-import { scheduleIdOf, scheduleTarget, syncSchedules, tickRunId } from '../../src/index.ts';
+import { createChannelSettingsRegistry, isSpurError, SpurError } from '@spur/domain';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  ScheduleSyncError,
+  scheduleIdOf,
+  scheduleTarget,
+  syncSchedules,
+  tickRunId,
+} from '../../src/index.ts';
 import { TENANT } from '../framework/support.ts';
 import { artifact, CHANNEL, interchange, ordersMessage, ROUTE } from '../parse/support.ts';
 import { SMALL } from '../receive/support.ts';
@@ -116,6 +123,72 @@ describe('WP-309b schedules', () => {
     };
     await Promise.all([syncSchedules(deps, TENANT, newer), syncSchedules(deps, TENANT, older)]);
     expect(world.schedules.list()).toMatchObject([{ cron: '2 * * * *' }]);
+  });
+});
+
+describe('WP-718 partial schedule sync', () => {
+  /** The world's snapshot with two more polled inbound channels, as a newer version. */
+  async function threeChannels(world: ScheduledWorld) {
+    const base = await world.adapters.configSnapshots.current(TENANT);
+    const extra = ['01940000-0000-7000-8000-0000000000b1', '01940000-0000-7000-8000-0000000000b2'];
+    const channels = [
+      world.channel,
+      ...extra.map((id, i) => ({ ...world.channel, id, code: `in-x${i}`, name: id })),
+    ];
+    // A new cron for the first channel, so all three are upserted.
+    const config = {
+      ...base,
+      version: base.version + 1,
+      channels: [
+        ...channels.map((c) => ({ ...c, scheduleCron: '1 * * * *' })),
+        ...base.channels.filter((c) => c.id !== CHANNEL),
+      ],
+    };
+    return { config, ids: channels.map((c) => c.id) };
+  }
+
+  it('WP-718 AC1 a sync that fails after two upserts reports both in the error', async () => {
+    const world = await scheduledWorld();
+    const { config, ids } = await threeChannels(world);
+    const schedules = new MemoryScheduleStore();
+    const upsert = schedules.upsert.bind(schedules);
+    vi.spyOn(schedules, 'upsert').mockImplementation(async (id, ...rest) => {
+      if (id === scheduleIdOf(TENANT, ids[2] ?? '')) {
+        throw new SpurError('CHANNEL_UNREACHABLE', 'scheduler down');
+      }
+      return upsert(id, ...rest);
+    });
+    const deps = { schedules, tracking: world.adapters.tracking, log: world.deps.log };
+    const error = await syncSchedules(deps, TENANT, config).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ScheduleSyncError);
+    if (!(error instanceof ScheduleSyncError)) return;
+    expect(error.partial).toEqual({ applied: false, upserted: ids.slice(0, 2), removed: [] });
+    // The cause's code is kept, so a caller that logs the code sees the same one as before.
+    expect(error.code).toBe('CHANNEL_UNREACHABLE');
+    expect(isSpurError(error.cause) && error.cause.message).toBe('scheduler down');
+    expect(schedules.list().map((e) => e.id)).toEqual(
+      ids.slice(0, 2).map((id) => scheduleIdOf(TENANT, id)),
+    );
+  });
+
+  it('WP-718 AC1 an error that is not a SpurError is reported as INTERNAL with the partial result', async () => {
+    const world = await scheduledWorld();
+    const { config, ids } = await threeChannels(world);
+    const deps = {
+      schedules: world.schedules,
+      tracking: {
+        getState: world.adapters.tracking.getState.bind(world.adapters.tracking),
+        putState: async () => {
+          throw new Error('database down');
+        },
+      },
+      log: world.deps.log,
+    };
+    const error = await syncSchedules(deps, TENANT, config).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ScheduleSyncError);
+    if (!(error instanceof ScheduleSyncError)) return;
+    expect(error.code).toBe('INTERNAL');
+    expect(error.partial.upserted).toEqual(ids);
   });
 });
 

@@ -15,8 +15,8 @@ import {
   parseLocalStackEnv,
 } from '@spur/adapters-aws';
 import { SystemClock } from '@spur/adapters-local';
-import { startLocalServer } from '@spur/api/src/node-adapter.ts';
-import { buildApi } from '@spur/api/src/wiring.ts';
+import { startLocalServer } from '@spur/api/node-adapter';
+import { buildApi } from '@spur/api/wiring';
 import { type S3ClientFactory, stubInboxFolder } from '@spur/channels';
 import { MemoryS3Server } from '@spur/channels/testing';
 import {

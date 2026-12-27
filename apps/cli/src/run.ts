@@ -5,7 +5,7 @@ import { basename, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { SEED_IDS } from '@spur/db';
 import { isSpurError } from '@spur/domain';
-import type { RunFunctions } from '@spur/engine';
+import type { LogSink, RunFunctions } from '@spur/engine';
 import type { ConfigSnapshots, Run, RunCounts, TrackingStore } from '@spur/ports';
 import { z } from 'zod';
 
@@ -16,8 +16,8 @@ export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
 export const EXIT_USAGE = 2;
 
-export const RUN_USAGE = `Usage: spur run <routeCode> [--tenant <slug | id>] [--wait]
-       spur run --file <path> --channel <code> [--tenant <slug | id>] [--wait]
+export const RUN_USAGE = `Usage: spur run <routeCode> [--tenant <slug | id>] [--wait] [--json]
+       spur run --file <path> --channel <code> [--tenant <slug | id>] [--wait] [--json]
 
 Starts a manual run on the local stack (pnpm dev) and prints its id. The first form polls the
 route's inbound channels now; the second receives one file on an inbound channel.
@@ -31,6 +31,7 @@ Options:
   --channel <code>      the inbound channel that receives it
   --wait                wait for the run to end and print its counts
   --timeout <seconds>   how long --wait waits; default 300
+  --json                print warnings on stderr as JSON lines
   -h, --help            show this help
 `;
 
@@ -42,7 +43,32 @@ export interface RunTarget {
   close(): Promise<void>;
 }
 
-export type ConnectRunTarget = () => Promise<RunTarget>;
+/** Connects to the stack; what is worth a warning while connecting goes to `warnings`. */
+export type ConnectRunTarget = (warnings: LogSink) => Promise<RunTarget>;
+
+/** A warning's code, when its fields carry one as a string. */
+const codeOf = (data: Record<string, unknown> | undefined): string | undefined =>
+  typeof data?.code === 'string' ? data.code : undefined;
+
+/**
+ * The warnings of connecting, on stderr (WP-718): one line `warning: <message> (<code>)` each, or
+ * with `json` one JSON line as the worker logs it. The fields are the worker's own, which name
+ * variables and codes but never a path or a secret.
+ */
+export function stderrWarnings(stderr: (text: string) => void, json: boolean): LogSink {
+  return {
+    info() {},
+    warn: (message, data) => {
+      if (json) {
+        stderr(`${JSON.stringify({ level: 'warn', message, ...data })}\n`);
+        return;
+      }
+      const code = codeOf(data);
+      stderr(`warning: ${message}${code === undefined ? '' : ` (${code})`}\n`);
+    },
+    error() {},
+  };
+}
 
 export interface RunIo {
   stdout(text: string): void;
@@ -62,6 +88,7 @@ interface Request {
   routeCode?: string | undefined;
   file?: { path: string; channel: string } | undefined;
   wait: boolean;
+  json: boolean;
   timeoutMs: number;
 }
 
@@ -84,7 +111,12 @@ function parseRequest(args: string[], cwd: string): Request | 'help' {
   if (!Number.isFinite(timeout) || timeout <= 0) {
     throw new UsageError('--timeout takes a positive number of seconds');
   }
-  const common = { tenantId, wait: values.wait ?? false, timeoutMs: timeout * 1000 };
+  const common = {
+    tenantId,
+    wait: values.wait ?? false,
+    json: values.json ?? false,
+    timeoutMs: timeout * 1000,
+  };
   if (values.file !== undefined) {
     if (positionals.length > 0) throw new UsageError('give a route code or --file, not both');
     if (values.channel === undefined) throw new UsageError('--file needs --channel <code>');
@@ -105,6 +137,7 @@ function parseRunArgs(args: string[]) {
       file: { type: 'string' },
       channel: { type: 'string' },
       wait: { type: 'boolean' },
+      json: { type: 'boolean' },
       timeout: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -185,7 +218,7 @@ export async function runCommand(
   }
   let target: RunTarget;
   try {
-    target = await connect();
+    target = await connect(stderrWarnings(io.stderr, request.json));
   } catch (error) {
     // Not a usage error: the stack is down or did not answer (the start check names the service).
     io.stderr(`spur: could not reach the local stack: ${reason(error)}\n`);

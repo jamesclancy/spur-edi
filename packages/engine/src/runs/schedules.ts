@@ -21,6 +21,10 @@ export function derivedId(name: string): string {
 /**
  * The schedule of one channel. EventBridge Scheduler names are at most 64 characters, so tenant and
  * channel go into one derived id.
+ *
+ * The id depends on tenant and channel only, not on who registered it: two local workers that serve
+ * the same tenant on one shared runtime register the same ids, so the second overwrites the first's
+ * schedules and the first `stop()` removes them for both (WP-718). Give each tenant one worker.
  */
 export const scheduleIdOf = (tenantId: string, channelId: string): string =>
   `poll-${derivedId(`schedule|${tenantId}|${channelId}`)}`;
@@ -86,19 +90,57 @@ const sameEntry = (a: Entry | undefined, b: Entry): boolean =>
   a !== undefined && a.cron === b.cron && a.timezone === b.timezone;
 
 /**
+ * A sync that failed partway (WP-718). `partial` names the schedules it had created, changed or
+ * removed before it failed, so a caller that must undo them (the local worker on a shared runtime)
+ * knows them. The code is the cause's, or `INTERNAL` when the cause is not a SpurError.
+ */
+export class ScheduleSyncError extends SpurError {
+  readonly partial: ScheduleSyncResult;
+
+  constructor(tenantId: string, partial: ScheduleSyncResult, cause: unknown) {
+    super(
+      isSpurError(cause) ? cause.code : 'INTERNAL',
+      isSpurError(cause) ? cause.message : 'The schedule sync failed',
+      { cause, details: { tenantId } },
+    );
+    this.partial = partial;
+  }
+}
+
+/**
  * Brings the schedule store in line with a config snapshot: one schedule per active inbound channel
  * with a cron, none for the others. Call it when a new snapshot version is seen. The schedules it
  * applied are kept in a state entry, because `ScheduleStore` cannot list them; an older version
  * than the one applied last changes nothing. Safe to repeat and to run in parallel.
+ *
+ * A failure is thrown as a `ScheduleSyncError` carrying what the sync had done until then.
  */
 export async function syncSchedules(
   deps: ScheduleSyncDeps,
   tenantId: string,
   config: CompiledConfig,
 ): Promise<ScheduleSyncResult> {
+  const result: ScheduleSyncResult = { applied: false, upserted: [], removed: [] };
+  try {
+    return await syncInto(deps, tenantId, config, result);
+  } catch (error) {
+    throw new ScheduleSyncError(
+      tenantId,
+      { applied: false, upserted: [...result.upserted], removed: [...result.removed] },
+      error,
+    );
+  }
+}
+
+/** `syncSchedules`, recording into `result` as it goes. */
+async function syncInto(
+  deps: ScheduleSyncDeps,
+  tenantId: string,
+  config: CompiledConfig,
+  result: ScheduleSyncResult,
+): Promise<ScheduleSyncResult> {
   const { tracking } = deps;
   const wanted = wantedSchedules(config);
-  const result: ScheduleSyncResult = { applied: false, upserted: [], removed: [] };
   for (let attempt = 0; attempt < SYNC_ATTEMPTS; attempt++) {
     const entry = await tracking.getState(tenantId, SCHEDULES_STATE_NAMESPACE, SCHEDULES_STATE_KEY);
     const before = entry === null ? undefined : decodeApplied(entry.value);

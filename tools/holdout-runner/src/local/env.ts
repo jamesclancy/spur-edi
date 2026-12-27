@@ -181,9 +181,9 @@ export async function inProcessApi(
     { startLocalServer },
     { tenantArtifactsWithEvents, tenantRuns, tenantChannelHealth, stackStartMs },
   ] = await Promise.all([
-    import('@spur/api/src/wiring.ts'),
-    import('@spur/api/src/local-adapters.ts'),
-    import('@spur/api/src/node-adapter.ts'),
+    import('@spur/api/wiring'),
+    import('@spur/api/local-adapters'),
+    import('@spur/api/node-adapter'),
     import('./worker.ts'),
   ]);
   const quiet = {

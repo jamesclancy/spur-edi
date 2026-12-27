@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createMockYoga } from '@spur/api/src/mock-server.ts';
+import { createMockYoga } from '@spur/api/mock-server';
 
 export interface RecordedRequest {
   authorization: string | null;

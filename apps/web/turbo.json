@@ -25,6 +25,9 @@
     },
     "test": {
       "dependsOn": ["^build", "codegen"]
+    },
+    "test:int": {
+      "dependsOn": ["^build", "codegen"]
     }
   }
 }
