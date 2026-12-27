@@ -25,6 +25,7 @@ import {
   DUMMY_ACCOUNTS,
   ENVIRONMENT_NAMES,
   stubFunctionCode,
+  stubTaskImage,
   stubWebCode,
   synthEnvironment,
 } from './synth.ts';
@@ -505,6 +506,7 @@ describe('NFR-11 provisioned concurrency for api', () => {
     const stacks = buildSpurApp(app, config, {
       functionCode: stubFunctionCode,
       webCode: stubWebCode,
+      taskImage: stubTaskImage,
     });
     const t = Template.fromStack(stacks.api);
     const [aliasId, alias] = resources(t, 'AWS::Lambda::Alias')[0] as [string, Resource];
@@ -540,6 +542,7 @@ describe('REQ-SEC-011 SearchStack.grantSearch is read-only', () => {
     const stacks = buildSpurApp(app, config, {
       functionCode: stubFunctionCode,
       webCode: stubWebCode,
+      taskImage: stubTaskImage,
     });
     stacks.search[grant](stacks.api.inboundHttp.role);
     return identityStatements(Template.fromStack(stacks.api))

@@ -14,6 +14,9 @@ export const WILDCARD_RESOURCE_ALLOW_LIST: Readonly<Record<string, string>> = {
   // Active tracing (WP-605): X-Ray's write actions have no resource-level permissions.
   'xray:PutTraceSegments': 'no resource-level permissions',
   'xray:PutTelemetryRecords': 'no resource-level permissions',
+  // The large task's execution role logs in to ECR to pull its image (WP-709b); the action has
+  // no resource-level permissions. The pull actions themselves name the repository.
+  'ecr:GetAuthorizationToken': 'no resource-level permissions',
   ...Object.fromEntries(
     VPC_ACCESS_ACTIONS.map((action) => [
       action,

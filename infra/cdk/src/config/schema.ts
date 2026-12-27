@@ -296,6 +296,65 @@ const functions = z.strictObject({
 });
 
 /**
+ * The lease a `large` job takes (`LARGE_LEASE_SECONDS` in packages/engine/src/large.ts, 4 hours).
+ * Nothing renews it, so the task must stop before it ends (#346 review).
+ */
+export const LARGE_LEASE_SECONDS = 4 * 60 * 60;
+/** The task's timeout leaves this much of the lease for the process to stop and its logs to flush. */
+export const LARGE_TASK_LEASE_MARGIN_SECONDS = 10 * 60;
+/** The Lambda cap (`SPUR_MAX_FILE_BYTES`'s default, NFR-06); the large-file cap must be above it. */
+export const LAMBDA_MAX_FILE_BYTES = 50 * 1024 * 1024;
+
+/** Fargate's memory choices for each CPU value (Linux), in MiB: min, max, step. */
+export const FARGATE_MEMORY: Readonly<Record<number, readonly [number, number, number]>> = {
+  256: [512, 2048, 512],
+  512: [1024, 4096, 1024],
+  1024: [2048, 8192, 1024],
+  2048: [4096, 16_384, 1024],
+  4096: [8192, 30_720, 1024],
+};
+
+/** Whether Fargate offers this CPU and memory pair. 256 CPU also allows 512 MiB steps. */
+export function isFargateSize(cpu: number, memoryMiB: number): boolean {
+  const range = FARGATE_MEMORY[cpu];
+  if (range === undefined) return false;
+  const [min, max, step] = range;
+  return memoryMiB >= min && memoryMiB <= max && (memoryMiB - min) % step === 0;
+}
+
+/**
+ * The large-file path (CR-044, WP-709b): the large-file cap every function gets as
+ * `SPUR_LARGE_FILE_MAX_BYTES`, and the size of the Fargate task that runs a `large` job.
+ */
+const largeFiles = z
+  .strictObject({
+    /** CR-044 open point 2: 2 GiB suggested; above the Lambda cap. */
+    maxFileBytes: z.number().int().gt(LAMBDA_MAX_FILE_BYTES),
+    task: z.strictObject({
+      /** CR-044 open point 4: 2 vCPU, 8 GiB and 50 GiB suggested. */
+      cpu: z.number().int(),
+      memoryMiB: z.number().int(),
+      /** Fargate allows 21 to 200 GiB of ephemeral storage. */
+      ephemeralStorageGiB: z.number().int().min(21).max(200),
+      /** The task is stopped after this long, inside the lease of its job. */
+      timeoutSeconds: z
+        .number()
+        .int()
+        .min(60)
+        .max(LARGE_LEASE_SECONDS - LARGE_TASK_LEASE_MARGIN_SECONDS),
+    }),
+  })
+  .superRefine((large, ctx) => {
+    if (!isFargateSize(large.task.cpu, large.task.memoryMiB)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['task', 'memoryMiB'],
+        message: `${large.task.cpu} CPU with ${large.task.memoryMiB} MiB is not a Fargate size`,
+      });
+    }
+  });
+
+/**
  * Transfer Family security policies with TLS 1.2 or later and modern SSH ciphers only (REQ-SEC-004).
  * Older policies, which allow CBC ciphers, SHA-1 MACs or TLS 1.0 and 1.1, are refused.
  */
@@ -456,6 +515,8 @@ export const environmentConfigSchema = z
     search,
     /** Lambda functions of the workers stack (WP-602). */
     functions,
+    /** The large-file queue's Fargate task and the large-file cap (WP-709b, CR-044). */
+    largeFiles,
     /** Retention of every function's log group. */
     logRetentionDays,
     indexerStream,

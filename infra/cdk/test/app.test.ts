@@ -107,19 +107,38 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
     expect(checked).toBeGreaterThan(10);
   });
 
-  it('Q-701 AC11 no EC2 instance or container task is defined in any subnet', () => {
+  it('Q-701 AC11 WP-709b no EC2 instance or container task is defined in any subnet, but the Fargate large task', () => {
     const { templates } = synthEnvironment(name);
     const forbidden = [
       'AWS::EC2::Instance',
       'AWS::EC2::LaunchTemplate',
       'AWS::AutoScaling::AutoScalingGroup',
-      'AWS::ECS::TaskDefinition',
       'AWS::ECS::Service',
+      'AWS::ECS::CapacityProvider',
       'AWS::Batch::ComputeEnvironment',
     ];
     for (const template of Object.values(templates)) {
       for (const type of forbidden) template.resourceCountIs(type, 0);
     }
+    // CR-044 puts one task in the channel subnets. It is Fargate only, which has no instance
+    // metadata service, so Q-701 point 3 still holds (SPEC-Q-917).
+    const tasks = Object.entries(templates).flatMap(([stack, t]) =>
+      Object.values(
+        t.findResources('AWS::ECS::TaskDefinition') as Record<
+          string,
+          { Properties: { Family: string; RequiresCompatibilities: string[] } }
+        >,
+      ).map((task) => ({ stack, ...task.Properties })),
+    );
+    expect(
+      tasks.map(({ stack, Family, RequiresCompatibilities }) => ({
+        stack,
+        Family,
+        RequiresCompatibilities,
+      })),
+    ).toEqual([
+      { stack: 'workers', Family: `spur-${name}-large`, RequiresCompatibilities: ['FARGATE'] },
+    ]);
   });
 
   it('NFR-12 stacks are termination-protected where the config asks for deletion protection', () => {

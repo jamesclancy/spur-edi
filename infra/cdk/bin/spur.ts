@@ -7,6 +7,7 @@ import { buildSpurApp, SPUR_APP_CONTEXT } from '../src/app.ts';
 import { EnvironmentConfigError, loadEnvironmentConfig } from '../src/config/index.ts';
 import { openNextCode } from '../src/constructs/next-site.ts';
 import { bundledFunctionCode, REPO_ROOT, removeBundles } from '../src/functions/bundle.ts';
+import { bundledTaskImage, removeTaskImageDirs } from '../src/functions/task-image.ts';
 
 const app = new App({ context: { ...SPUR_APP_CONTEXT } });
 const context = (key: string): string | undefined => {
@@ -27,6 +28,7 @@ try {
   });
   buildSpurApp(app, config, {
     functionCode: bundledFunctionCode,
+    taskImage: bundledTaskImage,
     // WP-603: `pnpm --filter @spur/web build:aws` writes it (the synth script runs it first);
     // SPUR_OPEN_NEXT_DIR points elsewhere, as the synth tests do with a stub.
     webCode: () =>
@@ -40,4 +42,5 @@ try {
 } finally {
   // The assets are now in the cloud assembly; the bundle directories are not needed.
   removeBundles();
+  removeTaskImageDirs();
 }

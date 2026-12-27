@@ -11,6 +11,7 @@ import {
   DUMMY_ACCOUNTS,
   ENVIRONMENT_NAMES,
   stubFunctionCode,
+  stubTaskImage,
   stubWebCode,
   synthEnvironment,
 } from './synth.ts';
@@ -112,6 +113,7 @@ describe('REQ-SEC-011 AC6 SearchStack.grantReadWrite', () => {
     const stacks = buildSpurApp(app, config, {
       functionCode: stubFunctionCode,
       webCode: stubWebCode,
+      taskImage: stubTaskImage,
     });
     const later = new Stack(app, 'spur-test-later', {
       env: { account: config.account, region: config.region },

@@ -3,6 +3,14 @@ import { Aws, CfnOutput, Duration } from 'aws-cdk-lib';
 import { type ITable, Table } from 'aws-cdk-lib/aws-dynamodb';
 import type { ISecurityGroup, IVpc } from 'aws-cdk-lib/aws-ec2';
 import {
+  Cluster,
+  CpuArchitecture,
+  FargateTaskDefinition,
+  LinuxParameters,
+  LogDrivers,
+  OperatingSystemFamily,
+} from 'aws-cdk-lib/aws-ecs';
+import {
   Effect,
   type IGrantable,
   type IRole,
@@ -13,6 +21,8 @@ import {
 import { type IKey, Key } from 'aws-cdk-lib/aws-kms';
 import { StartingPosition } from 'aws-cdk-lib/aws-lambda';
 import { DynamoEventSource, SqsDlq, SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
+import { LogGroup, type RetentionDays } from 'aws-cdk-lib/aws-logs';
+import { CfnPipe } from 'aws-cdk-lib/aws-pipes';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import { CfnSchedule, CfnScheduleGroup } from 'aws-cdk-lib/aws-scheduler';
 import type { Queue, QueueProps } from 'aws-cdk-lib/aws-sqs';
@@ -23,8 +33,14 @@ import {
   type SpurFunctionEnvironment,
 } from '../constructs/spur-function.ts';
 import type { FunctionCodeFactory, FunctionEntry } from '../functions/bundle.ts';
+import {
+  LARGE_TASK_ENTRY,
+  LARGE_TASK_INIT_PROCESS,
+  largeTaskCommand,
+  type TaskImageFactory,
+} from '../functions/task-image.ts';
 import type { AuthStack } from './auth-stack.ts';
-import { SpurStack, type SpurStackProps } from './common.ts';
+import { removalPolicyOf, SpurStack, type SpurStackProps } from './common.ts';
 import { secretNames } from './data-stack.ts';
 import {
   DLQ_RETENTION,
@@ -40,6 +56,14 @@ import type { SearchStack } from './search-stack.ts';
 /** The engine's job queues (section 4), in the order jobs flow. */
 export const JOB_QUEUES = ['ingest', 'process', 'flush', 'deliver'] as const;
 export type JobQueueName = (typeof JOB_QUEUES)[number];
+
+/** The `large` queue's container in the task definition, which the Pipe's overrides name. */
+export const LARGE_TASK_CONTAINER = 'large';
+/**
+ * The `large` queue's visibility timeout: the Pipe deletes a message once `RunTask` succeeds, so a
+ * message comes back only when starting the task failed; five such receives move it to the DLQ.
+ */
+const LARGE_VISIBILITY_TIMEOUT = Duration.minutes(5);
 
 /** Section 4: a message goes to the queue's DLQ after five receives. */
 export const MAX_RECEIVE_COUNT = 5;
@@ -92,6 +116,18 @@ const SENDS_TO = {
   deliver: ['deliver', 'process'],
 } as const satisfies Partial<Record<FunctionKey, readonly JobQueueName[]>>;
 
+/**
+ * The stages that send a job to `large` (CR-044, WP-709b deliverable 4): the receive sink in
+ * `poll-channel` (and `job-ingest`, in the inbound stack), and the `process` and `deliver`
+ * consumers, which pass on a job of a file above the Lambda cap that a retry, resend or sweep sent
+ * them (SPEC-Q-917).
+ */
+const SENDS_TO_LARGE = [
+  'pollChannel',
+  'process',
+  'deliver',
+] as const satisfies readonly (keyof typeof SENDS_TO)[];
+
 export interface WorkersStackProps extends SpurStackProps {
   readonly key: IKey;
   readonly vpc: IVpc;
@@ -102,7 +138,14 @@ export interface WorkersStackProps extends SpurStackProps {
   /** The user pool whose issuer and client id every function gets (WP-603b). */
   readonly auth: AuthStack;
   readonly functionCode: FunctionCodeFactory;
+  /** The `large` task's container image: the bundle with apps/worker/Dockerfile, or a stub. */
+  readonly taskImage: TaskImageFactory;
 }
+
+/** The `aws` adapter environment, plus the large-file cap every receive and the task share. */
+export type WorkersEnvironment = SpurFunctionEnvironment & {
+  readonly SPUR_LARGE_FILE_MAX_BYTES: string;
+};
 
 const pascal = (name: string) =>
   name.replace(/(^|-)([a-z0-9])/g, (_, __, c: string) => c.toUpperCase());
@@ -116,10 +159,12 @@ const pascal = (name: string) =>
  */
 export class WorkersStack extends SpurStack {
   readonly queues: Record<JobQueueName, Queue>;
-  readonly deadLetterQueues: Record<JobQueueName | 'indexer', Queue>;
+  /** CR-044: files above the Lambda cap; an EventBridge Pipe starts one Fargate task per message. */
+  readonly largeQueue: Queue;
+  readonly deadLetterQueues: Record<JobQueueName | 'indexer' | 'large', Queue>;
   readonly functions: Record<FunctionKey, SpurFunction>;
   /** The `aws` adapter environment every function gets; WP-602b gives the API the same. */
-  readonly adapterEnvironment: SpurFunctionEnvironment;
+  readonly adapterEnvironment: WorkersEnvironment;
   readonly pollScheduleGroupName: string;
   /** EventBridge Scheduler's role for poll ticks; the API passes it (`iam:PassRole`, WP-602b). */
   readonly pollSchedulerRole: Role;
@@ -149,7 +194,10 @@ export class WorkersStack extends SpurStack {
         queueName: `spur-${env}-${name}-dlq`,
         retentionPeriod: DLQ_RETENTION,
       });
-    const deadLetterQueues = { indexer: dlq('indexer') } as Record<JobQueueName | 'indexer', Queue>;
+    const deadLetterQueues = { indexer: dlq('indexer'), large: dlq('large') } as Record<
+      JobQueueName | 'indexer' | 'large',
+      Queue
+    >;
     const queues = {} as Record<JobQueueName, Queue>;
     for (const name of JOB_QUEUES) {
       deadLetterQueues[name] = dlq(name);
@@ -162,6 +210,11 @@ export class WorkersStack extends SpurStack {
       });
     }
     this.queues = queues;
+    this.largeQueue = this.encryptedQueue('LargeQueue', {
+      queueName: `spur-${env}-large`,
+      visibilityTimeout: LARGE_VISIBILITY_TIMEOUT,
+      deadLetterQueue: { queue: deadLetterQueues.large, maxReceiveCount: MAX_RECEIVE_COUNT },
+    });
     this.deadLetterQueues = deadLetterQueues;
 
     // The poll schedule group, and the role its schedules send ticks with (Q-289, AC8).
@@ -192,6 +245,10 @@ export class WorkersStack extends SpurStack {
       SPUR_SQS_PROCESS_URL: queues.process.queueUrl,
       SPUR_SQS_FLUSH_URL: queues.flush.queueUrl,
       SPUR_SQS_DELIVER_URL: queues.deliver.queueUrl,
+      // Q-800: on every function, which turns the large-file path on (`awsFileLimits`).
+      SPUR_SQS_LARGE_URL: this.largeQueue.queueUrl,
+      // CR-044: the same large-file cap wherever a file is received, routed or run (SPEC-Q-917).
+      SPUR_LARGE_FILE_MAX_BYTES: String(config.largeFiles.maxFileBytes),
       SPUR_SQS_INGEST_ARN: queues.ingest.queueArn,
       SPUR_DYNAMODB_TABLE: props.trackingTable.tableName,
       SPUR_OPENSEARCH_URL: `https://${props.search.domain.domainEndpoint}`,
@@ -284,14 +341,11 @@ export class WorkersStack extends SpurStack {
       this.grantKey(role, ENGINE_KEY_USE);
       for (const target of targets) this.grantSend(role, queues[target]);
     }
+    for (const key of SENDS_TO_LARGE) this.grantSend(functions[key].role, this.largeQueue);
     // `as2` delivery goes through Transfer Family connectors (WP-604b).
-    functions.deliver.role.addToPrincipalPolicy(
-      new PolicyStatement({
-        effect: Effect.ALLOW,
-        actions: ['transfer:StartFileTransfer', 'transfer:DescribeConnector'],
-        resources: [`arn:${Aws.PARTITION}:transfer:${this.region}:${this.account}:connector/*`],
-      }),
-    );
+    this.grantAs2Send(functions.deliver.role);
+
+    this.largeTask(props, channelVpc);
 
     // Housekeeping: the table through GSI2, GSI3 and GSI5, and re-sends to every queue.
     const housekeeping = functions.housekeeping;
@@ -359,6 +413,178 @@ export class WorkersStack extends SpurStack {
     this.grantKey(functions.channelTest.role, { decrypt: ['secretsmanager'] });
 
     this.addOutputs();
+  }
+
+  /**
+   * The large-file path (CR-044, WP-709b): an ECS cluster with no service and no capacity, an arm64
+   * Fargate task definition from the worker image in the channel subnets, and an EventBridge Pipe
+   * that starts one task per `large` message with its body as `SPUR_JOB` (section 2: nothing runs
+   * while no large file waits). The Pipe treats a message as done once the task starts; a failed
+   * task is retried by the queued sweep, capped by CR-048's attempt count (Q-800).
+   */
+  private largeTask(
+    props: WorkersStackProps,
+    network: { vpc: IVpc; subnetGroupName: string; securityGroups: ISecurityGroup[] },
+  ): void {
+    const { config } = props;
+    const env = config.envName;
+    const name = `spur-${env}-large`;
+    const size = config.largeFiles.task;
+    const cluster = new Cluster(this, 'LargeCluster', { clusterName: name, vpc: network.vpc });
+
+    // The data permissions of `job-process` and `job-deliver` together, and nothing else
+    // (REQ-SEC-011): the task runs both stages' handlers.
+    const taskRole = new Role(this, 'LargeTaskRole', {
+      roleName: `${name}-task`,
+      description: `${name}: the large task's role (job-process and job-deliver data access)`,
+      assumedBy: this.ecsTasksPrincipal(),
+    });
+    this.grantTable(taskRole, 'all');
+    this.grantObjects(taskRole);
+    this.grantSecretsRead(taskRole);
+    this.grantKey(taskRole, ENGINE_KEY_USE);
+    const sends = new Set<JobQueueName>([...SENDS_TO.process, ...SENDS_TO.deliver]);
+    for (const target of JOB_QUEUES.filter((q) => sends.has(q))) {
+      this.grantSend(taskRole, this.queues[target]);
+    }
+    this.grantSend(taskRole, this.largeQueue);
+    this.grantAs2Send(taskRole);
+
+    // Pulls the image and writes the log; CDK adds the ECR grants with the image.
+    const executionRole = new Role(this, 'LargeExecutionRole', {
+      roleName: `${name}-execution`,
+      description: `${name}: ECS task execution role (image pull, log)`,
+      assumedBy: this.ecsTasksPrincipal(),
+    });
+    const logGroup = new LogGroup(this, 'LargeLogs', {
+      logGroupName: `/aws/ecs/${name}`,
+      retention: config.logRetentionDays as RetentionDays,
+      removalPolicy: removalPolicyOf(config),
+    });
+
+    const taskDefinition = new FargateTaskDefinition(this, 'LargeTask', {
+      family: name,
+      cpu: size.cpu,
+      memoryLimitMiB: size.memoryMiB,
+      ephemeralStorageGiB: size.ephemeralStorageGiB,
+      runtimePlatform: {
+        cpuArchitecture: CpuArchitecture.ARM64,
+        operatingSystemFamily: OperatingSystemFamily.LINUX,
+      },
+      taskRole,
+      executionRole,
+    });
+    taskDefinition.addContainer('Large', {
+      containerName: LARGE_TASK_CONTAINER,
+      image: props.taskImage(LARGE_TASK_ENTRY),
+      essential: true,
+      // The task stops (SIGTERM) inside the lease of its job (`LARGE_LEASE_SECONDS`, #346 review).
+      command: largeTaskCommand(size.timeoutSeconds),
+      // An init process as PID 1, so the SIGTERM from `timeout` reaches node (#386 review).
+      linuxParameters: new LinuxParameters(this, 'LargeLinux', {
+        initProcessEnabled: LARGE_TASK_INIT_PROCESS,
+      }),
+      environment: { ...this.adapterEnvironment },
+      logging: LogDrivers.awsLogs({ logGroup, streamPrefix: 'large' }),
+    });
+
+    // The Pipe: reads `large` one message at a time and runs the task in the channel subnets.
+    const pipeArn = `arn:${Aws.PARTITION}:pipes:${this.region}:${this.account}:pipe/${name}`;
+    const pipeRole = new Role(this, 'LargePipeRole', {
+      roleName: `${name}-pipe`,
+      description: `${name}: EventBridge Pipe from the large queue to the large task`,
+      assumedBy: new ServicePrincipal('pipes.amazonaws.com', {
+        conditions: {
+          StringEquals: { 'aws:SourceAccount': this.account },
+          ArnLike: { 'aws:SourceArn': pipeArn },
+        },
+      }),
+    });
+    pipeRole.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: [
+          'sqs:ReceiveMessage',
+          'sqs:DeleteMessage',
+          'sqs:ChangeMessageVisibility',
+          'sqs:GetQueueAttributes',
+        ],
+        resources: [this.largeQueue.queueArn],
+      }),
+    );
+    this.grantKey(pipeRole, { decrypt: ['sqs'] });
+    pipeRole.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['ecs:RunTask'],
+        resources: [taskDefinition.taskDefinitionArn],
+        conditions: { ArnEquals: { 'ecs:cluster': cluster.clusterArn } },
+      }),
+    );
+    pipeRole.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['iam:PassRole'],
+        resources: [taskRole.roleArn, executionRole.roleArn],
+        conditions: { StringEquals: { 'iam:PassedToService': 'ecs-tasks.amazonaws.com' } },
+      }),
+    );
+    const subnets = network.vpc.selectSubnets({ subnetGroupName: network.subnetGroupName });
+    const pipe = new CfnPipe(this, 'LargePipe', {
+      name,
+      description: 'Starts one large-file task per large queue message (CR-044)',
+      desiredState: 'RUNNING',
+      roleArn: pipeRole.roleArn,
+      source: this.largeQueue.queueArn,
+      sourceParameters: { sqsQueueParameters: { batchSize: 1 } },
+      target: cluster.clusterArn,
+      targetParameters: {
+        ecsTaskParameters: {
+          taskDefinitionArn: taskDefinition.taskDefinitionArn,
+          launchType: 'FARGATE',
+          taskCount: 1,
+          networkConfiguration: {
+            awsvpcConfiguration: {
+              subnets: subnets.subnetIds,
+              securityGroups: network.securityGroups.map((g) => g.securityGroupId),
+              assignPublicIp: 'DISABLED',
+            },
+          },
+          overrides: {
+            containerOverrides: [
+              {
+                name: LARGE_TASK_CONTAINER,
+                // Dynamic path parameters of the one SQS record (batch size 1). Q-800
+                environment: [
+                  { name: 'SPUR_JOB', value: '$.body' },
+                  { name: 'SPUR_JOB_RECEIVE_COUNT', value: '$.attributes.ApproximateReceiveCount' },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    });
+    // The role's policy must exist before the Pipe starts reading.
+    pipe.node.addDependency(pipeRole);
+  }
+
+  /** ECS tasks of this account only. */
+  private ecsTasksPrincipal(): ServicePrincipal {
+    return new ServicePrincipal('ecs-tasks.amazonaws.com', {
+      conditions: { StringEquals: { 'aws:SourceAccount': this.account } },
+    });
+  }
+
+  /** `as2` delivery through Transfer Family connectors (WP-604b). */
+  private grantAs2Send(role: IRole): void {
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['transfer:StartFileTransfer', 'transfer:DescribeConnector'],
+        resources: [`arn:${Aws.PARTITION}:transfer:${this.region}:${this.account}:connector/*`],
+      }),
+    );
   }
 
   /**
@@ -481,8 +707,10 @@ export class WorkersStack extends SpurStack {
     const env = this.config.envName;
     const output = (id: string, value: string, description: string, name: string) =>
       new CfnOutput(this, id, { value, description, exportName: `spur-${env}-${name}` });
-    for (const name of JOB_QUEUES) {
-      const queue = this.queues[name];
+    for (const [name, queue] of [
+      ...JOB_QUEUES.map((q) => [q, this.queues[q]] as const),
+      ['large', this.largeQueue] as const,
+    ]) {
       output(`${pascal(name)}QueueUrl`, queue.queueUrl, `${name} queue URL`, `${name}-queue-url`);
       output(`${pascal(name)}QueueArn`, queue.queueArn, `${name} queue ARN`, `${name}-queue-arn`);
     }

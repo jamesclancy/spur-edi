@@ -28,6 +28,7 @@ import {
   DUMMY_ACCOUNTS,
   ENVIRONMENT_NAMES,
   stubFunctionCode,
+  stubTaskImage,
   stubWebCode,
   synthEnvironment,
 } from './synth.ts';
@@ -455,7 +456,11 @@ describe('P6 note 3 REQ-SEC-004 AC5 the guard refuses weak database TLS in any f
       const config = loadEnvironmentConfig('test', { account: DUMMY_ACCOUNTS.test });
       return {
         app,
-        stacks: buildSpurApp(app, config, { functionCode: stubFunctionCode, webCode: stubWebCode }),
+        stacks: buildSpurApp(app, config, {
+          functionCode: stubFunctionCode,
+          webCode: stubWebCode,
+          taskImage: stubTaskImage,
+        }),
       };
     };
     const bad = build();

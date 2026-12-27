@@ -54,6 +54,12 @@ export const staging: EnvironmentConfigInput = {
     // Inactive, no domain and no mailbox until WP-603 sets the mail domain.
     ses: { active: false, domains: [], mailboxes: [] },
   },
+  // CR-044 open points 2 and 4: a 2 GiB large-file cap; the task stops after 3.5 hours, inside
+  // the 4-hour lease of its job.
+  largeFiles: {
+    maxFileBytes: 2 * 1024 ** 3,
+    task: { cpu: 2048, memoryMiB: 8192, ephemeralStorageGiB: 50, timeoutSeconds: 12_600 },
+  },
   logRetentionDays: 90,
   observability: {
     // Subscribed by the operator; none committed.

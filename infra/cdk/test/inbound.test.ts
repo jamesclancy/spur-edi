@@ -22,6 +22,7 @@ import {
   DUMMY_ACCOUNTS,
   ENVIRONMENT_NAMES,
   stubFunctionCode,
+  stubTaskImage,
   stubWebCode,
   synthEnvironment,
 } from './synth.ts';
@@ -42,6 +43,7 @@ const IMPORTS: [RegExp, string][] = [
   [/^spur-\w+-keys:.*Key.*Arn/, '<key-arn>'],
   [/^spur-\w+-tracking:.*Arn/, '<table-arn>'],
   [/^spur-\w+-workers:.*ProcessQueue.*Arn/, '<process-queue-arn>'],
+  [/^spur-\w+-workers:.*LargeQueue.*Arn/, '<large-queue-arn>'],
 ];
 
 function text(value: unknown): string {
@@ -141,6 +143,8 @@ describe.each(ENVIRONMENT_NAMES)('inbound stack (%s)', (env) => {
         'Allow dynamodb:GetItem,dynamodb:PutItem,dynamodb:UpdateItem,dynamodb:DeleteItem,dynamodb:BatchWriteItem,dynamodb:ConditionCheckItem,dynamodb:Query on <table-arn>',
         'Allow dynamodb:Query on <table-arn>/index/*',
         'Allow sqs:SendMessage,sqs:GetQueueAttributes,sqs:GetQueueUrl on <process-queue-arn>',
+        // CR-044, WP-709b: a pushed file above the Lambda cap has its process job on `large`.
+        'Allow sqs:SendMessage,sqs:GetQueueAttributes,sqs:GetQueueUrl on <large-queue-arn>',
         `Allow kms:Decrypt on <key-arn> if ${VIA('s3', 'sqs', 'dynamodb')}`,
         `Allow kms:GenerateDataKey on <key-arn> if ${VIA('s3', 'sqs')}`,
         // WP-605: active tracing.
@@ -349,6 +353,7 @@ describe('SES receipt rules from config (WP-602c AC8)', () => {
     const stacks = buildSpurApp(app, config, {
       functionCode: stubFunctionCode,
       webCode: stubWebCode,
+      taskImage: stubTaskImage,
     });
     app.synth();
     return Template.fromStack(stacks.inbound);

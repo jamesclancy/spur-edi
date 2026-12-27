@@ -124,6 +124,8 @@ export class InboundStack extends SpurStack {
     this.grantObjects(role, ['s3:PutObject', 's3:PutObjectTagging'], JOB_INGEST_WRITES);
     grantTable(role, props.trackingTable.tableArn, 'all');
     grantSend(role, props.workers.queues.process);
+    // CR-044: a pushed file above the Lambda cap has its process job sent to `large`.
+    grantSend(role, props.workers.largeQueue);
     // Sending to the process queue and the DLQ, reading and writing objects, reading the table.
     grantKey(role, this.keyRef, { decrypt: ['s3', 'sqs', 'dynamodb'], generate: ['s3', 'sqs'] });
 

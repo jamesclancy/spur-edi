@@ -818,6 +818,9 @@ importers:
       aws-cdk:
         specifier: 'catalog:'
         version: 2.1152.0
+      testcontainers:
+        specifier: 'catalog:'
+        version: 12.2.3(bare-buffer@3.7.4)
       typescript:
         specifier: 'catalog:'
         version: 5.9.3

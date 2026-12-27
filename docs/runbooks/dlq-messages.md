@@ -1,16 +1,18 @@
 # A message is in a dead-letter queue
 
 `spur:alarm-id` = `dlq-messages`. One alarm per DLQ: `spur-<env>-dlq-messages-<queue>-dlq` for the
-`ingest`, `process`, `flush` and `deliver` job queues, `indexer` and `analytics` (stream batches),
-`job-ingest` (failed asynchronous invocations) and `inbound-events` (events EventBridge could not deliver to
-`job-ingest`). Fires on any visible message (`ApproximateNumberOfMessagesVisible` > 0). A missing metric is
-treated as missing: SQS stops reporting a queue after six idle hours, so an empty DLQ shows
-INSUFFICIENT_DATA, and the first message makes it report and fire.
+`ingest`, `process`, `flush` and `deliver` job queues, `large` (the large-file path, CR-044),
+`indexer` and `analytics` (stream batches), `job-ingest` (failed asynchronous invocations) and
+`inbound-events` (events EventBridge could not deliver to `job-ingest`). Fires on any visible
+message (`ApproximateNumberOfMessagesVisible` > 0). A missing metric is treated as missing: SQS
+stops reporting a queue after six idle hours, so an empty DLQ shows INSUFFICIENT_DATA, and the
+first message makes it report and fire.
 
 ## What it means
 
-Work was given up on after its retries: a job received five times, an indexer or analytics batch
-past its retry limit, a pushed file whose receive failed three times, or an inbox or AS2 event EventBridge could not
+Work was given up on after its retries: a job received five times, a `large` message whose
+Fargate task could not be started five times, an indexer or analytics batch past its retry limit,
+a pushed file whose receive failed three times, or an inbox or AS2 event EventBridge could not
 deliver for 24 hours. Nothing is lost while the message sits in the DLQ (14 days), but it is not
 being processed.
 
@@ -34,12 +36,22 @@ being processed.
   function's role lost `firehose:PutRecordBatch`. Its log lines carry `errorCodes` and counts.
 - `job-ingest`: an inbox key that does not decode (Q-769), or a tracking or S3 permission error.
 - `inbound-events`: `job-ingest` throttled or deleted, or its resource policy changed.
+- `large`: the EventBridge Pipe `spur-<env>-large` could not start the task. The Pipe deletes a
+  message once `RunTask` succeeds, so a message here never ran: Fargate capacity or ENI limits in
+  the channel subnets, the task definition or image missing (a failed deploy), or the Pipe role
+  `spur-<env>-large-pipe` lost `ecs:RunTask` or `iam:PassRole`. A task that started and then failed
+  never reaches this DLQ: the queued sweep retries its file, up to the attempt limit (CR-048).
 
 ## Actions
 
 - Fix the cause first (roll back, restore the dependency), then redrive:
   `aws sqs start-message-move-task --source-arn <dlq-arn>` moves messages back to the source queue
   for job queues. Jobs are idempotent (NFR-09), so a redrive does not duplicate artifacts.
+- `large`: check the Pipe in the EventBridge console (state and last error) and ECS stopped
+  tasks of cluster `spur-<env>-large` (`aws ecs list-tasks --desired-status STOPPED`); task logs are
+  in `/aws/ecs/spur-<env>-large`, filtered on `artifactId` or `traceId`. Once fixed, redrive
+  `spur-<env>-large-dlq` with `start-message-move-task`; a task that finds the job already done
+  takes no lease and exits 0 (REQ-ENG-003).
 - `indexer-dlq`: the messages describe stream shard ranges, not records, and cannot be redriven to
   a stream. Rebuild the affected tenants' index entries from the tracking table instead.
 - `analytics-dlq`: also shard ranges, which cannot be redriven. The analytics tables miss those

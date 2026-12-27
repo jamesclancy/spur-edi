@@ -261,12 +261,14 @@ export class ObservabilityStack extends SpurStack {
   }
 
   /**
-   * The queues with a DLQ alarm: the job queues', the indexer's, the analytics forwarder's
-   * (WP-609) and the edge's (section 4).
+   * The queues with a DLQ alarm: the job queues', the `large` queue's (WP-709b), the indexer's, the
+   * analytics forwarder's (WP-609) and the edge's (section 4).
    */
   private deadLetterQueues(): string[] {
     return [
       ...JOB_QUEUES.map((q) => this.name(`${q}-dlq`)),
+      // CR-044: a `large` message whose task could not be started five times (WP-709b).
+      this.name('large-dlq'),
       this.name('indexer-dlq'),
       this.name('analytics-dlq'),
       this.name('job-ingest-dlq'),

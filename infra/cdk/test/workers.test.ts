@@ -22,6 +22,7 @@ import {
   DUMMY_ACCOUNTS,
   ENVIRONMENT_NAMES,
   stubFunctionCode,
+  stubTaskImage,
   stubWebCode,
   synthEnvironment,
 } from './synth.ts';
@@ -198,6 +199,8 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
     expect(wildcardActions(template())).toEqual(
       [
         'dynamodb:ListStreams',
+        // The large task's execution role (WP-709b).
+        'ecr:GetAuthorizationToken',
         'xray:PutTelemetryRecords',
         'xray:PutTraceSegments',
         'ec2:AssignPrivateIpAddresses',
@@ -357,10 +360,12 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
 
   it('REQ-SEC-011 each role may send only to its own queues', () => {
     const expected: Record<string, string[]> = {
-      'poll-channel': ['ingest', 'process'],
-      'job-process': ['deliver', 'flush', 'process'],
+      'poll-channel': ['ingest', 'large', 'process'],
+      'job-process': ['deliver', 'flush', 'large', 'process'],
       'job-flush': ['deliver', 'flush'],
-      'job-deliver': ['deliver', 'process'],
+      'job-deliver': ['deliver', 'large', 'process'],
+      'large-task': ['deliver', 'flush', 'large', 'process'],
+      'large-pipe': [],
       housekeeping: ['deliver', 'flush', 'ingest', 'process'],
       indexer: ['indexer-dlq'],
       'channel-test': [],
@@ -590,6 +595,7 @@ describe('Q-725 Q-726 WorkersStack.grantChannelTestInvoke', () => {
     const stacks = buildSpurApp(app, config, {
       functionCode: stubFunctionCode,
       webCode: stubWebCode,
+      taskImage: stubTaskImage,
     });
     const api = new Stack(app, 'spur-test-api-probe', {
       env: { account: config.account, region: config.region },
@@ -628,6 +634,7 @@ describe('P6 note 3 FunctionEnvironmentGuard', () => {
     const stacks = buildSpurApp(app, config, {
       functionCode: stubFunctionCode,
       webCode: stubWebCode,
+      taskImage: stubTaskImage,
     });
     const cfn = stacks.workers.functions.process.function.node.defaultChild as CfnResource;
     return { app, stacks, cfn };

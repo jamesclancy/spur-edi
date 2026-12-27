@@ -3,6 +3,7 @@ import type { EnvironmentConfig } from './config/index.ts';
 import type { NextSiteCode } from './constructs/next-site.ts';
 import { FunctionEnvironmentGuard, SpurFunction } from './constructs/spur-function.ts';
 import type { FunctionCodeFactory } from './functions/bundle.ts';
+import type { TaskImageFactory } from './functions/task-image.ts';
 import { AnalyticsStack } from './stacks/analytics-stack.ts';
 import { ApiStack } from './stacks/api-stack.ts';
 import { AuthStack } from './stacks/auth-stack.ts';
@@ -53,6 +54,11 @@ export interface SpurAppOptions {
   readonly functionCode: FunctionCodeFactory;
   /** The console's OpenNext output (`openNextCode`, what `bin/spur.ts` uses) or a stub in tests. */
   readonly webCode: () => NextSiteCode;
+  /**
+   * The `large` task's image (WP-709b): `bundledTaskImage` (the bundle with apps/worker/Dockerfile,
+   * what `bin/spur.ts` uses) or a stub in tests, so synth needs no bundle.
+   */
+  readonly taskImage: TaskImageFactory;
 }
 
 /**
@@ -136,7 +142,8 @@ export function buildSpurApp(
     search,
     auth,
     functionCode: options.functionCode,
-    description: `spur ${config.envName}: job queues, job functions, scheduler and indexer`,
+    taskImage: options.taskImage,
+    description: `spur ${config.envName}: job queues, job functions, scheduler, indexer, large task`,
   });
 
   const api = new ApiStack(app, name('api'), {

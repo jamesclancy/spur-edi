@@ -9,6 +9,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "lint": "biome check .",
     "test": "vitest run",
+    "test:int": "vitest run --config vitest.int.config.ts",
     "synth": "turbo run build --filter=@spur/infra-cdk^... --output-logs=errors-only && pnpm --filter @spur/web build:aws && cdk synth --quiet"
   },
   "dependencies": {
@@ -30,6 +31,7 @@
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "aws-cdk": "catalog:",
+    "testcontainers": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

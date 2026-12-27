@@ -121,9 +121,10 @@ describe.each(ENVIRONMENT_NAMES)('observability stack (%s)', (env) => {
         `spur-${env}-analytics-dlq`,
         `spur-${env}-job-ingest-dlq`,
         `spur-${env}-inbound-events-dlq`,
+        `spur-${env}-large-dlq`,
       ]),
     );
-    expect(dlqs).toHaveLength(JOB_QUEUES.length + 4);
+    expect(dlqs).toHaveLength(JOB_QUEUES.length + 5);
     const alarmed = byId('dlq-messages').map(({ props }) => {
       expect(props).toMatchObject({
         Namespace: 'AWS/SQS',

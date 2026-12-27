@@ -2,7 +2,7 @@ import { Match } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { loadEnvironmentConfig } from '../src/config/index.ts';
 import { RETENTION_TAG_KEY } from '../src/stacks/storage-stack.ts';
-import { ENVIRONMENT_NAMES, synthEnvironment } from './synth.ts';
+import { ENVIRONMENT_NAMES, stubTaskImage, synthEnvironment } from './synth.ts';
 
 type Rule = {
   Id: string;
@@ -131,6 +131,7 @@ describe.each(ENVIRONMENT_NAMES)('storage stack (%s)', (name) => {
     const stacks = buildSpurApp(new App(), custom, {
       functionCode: stubFunctionCode,
       webCode: stubWebCode,
+      taskImage: stubTaskImage,
     });
     Template.fromStack(stacks.storage).hasResourceProperties('AWS::S3::Bucket', {
       BucketName: `acme-${name}-payloads`,

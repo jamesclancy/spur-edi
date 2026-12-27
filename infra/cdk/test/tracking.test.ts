@@ -12,6 +12,7 @@ import {
   DUMMY_ACCOUNTS,
   ENVIRONMENT_NAMES,
   stubFunctionCode,
+  stubTaskImage,
   stubWebCode,
   synthEnvironment,
 } from './synth.ts';
@@ -142,7 +143,7 @@ describe('REQ-TRK-001 CR-035 CR-036 AC5 the stack follows the definition', () =>
       const stacks = buildSpurApp(
         app,
         loadEnvironmentConfig('test', { account: DUMMY_ACCOUNTS.test }),
-        { functionCode: stubFunctionCode, webCode: stubWebCode },
+        { functionCode: stubFunctionCode, webCode: stubWebCode, taskImage: stubTaskImage },
       );
       const table = Object.values(
         Template.fromStack(stacks.tracking).findResources('AWS::DynamoDB::Table'),

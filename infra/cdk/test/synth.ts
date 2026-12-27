@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
+import { ContainerImage } from 'aws-cdk-lib/aws-ecs';
 import { Code } from 'aws-cdk-lib/aws-lambda';
 import { Source } from 'aws-cdk-lib/aws-s3-deployment';
 import type { CloudAssembly } from 'aws-cdk-lib/cx-api';
@@ -15,6 +16,7 @@ import {
 } from '../src/config/index.ts';
 import type { NextSiteCode } from '../src/constructs/next-site.ts';
 import type { FunctionCodeFactory, FunctionEntry } from '../src/functions/bundle.ts';
+import type { TaskImageFactory } from '../src/functions/task-image.ts';
 import { AuthStack } from '../src/stacks/auth-stack.ts';
 import { KeysStack } from '../src/stacks/keys-stack.ts';
 import { ObservabilityStack } from '../src/stacks/observability-stack.ts';
@@ -44,6 +46,7 @@ export function removeSynthDirs(): void {
   for (const dir of madeDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   stubDir = undefined;
   webStubDir = undefined;
+  taskStubDir = undefined;
   cache.clear();
 }
 
@@ -59,6 +62,20 @@ export const stubFunctionCode: FunctionCodeFactory = () => {
     writeFileSync(join(stubDir, 'dist', 'index.js'), 'export const handler = async () => {};\n');
   }
   return Code.fromAsset(stubDir);
+};
+
+let taskStubDir: string | undefined;
+
+/**
+ * A stub build context for the `large` task image (WP-709b): synth only fingerprints it. Never
+ * deployed: `bin/spur.ts` uses the bundle with apps/worker/Dockerfile (`bundledTaskImage`).
+ */
+export const stubTaskImage: TaskImageFactory = () => {
+  if (taskStubDir === undefined) {
+    taskStubDir = tempDir('b709b-task-stub-');
+    writeFileSync(join(taskStubDir, 'Dockerfile'), 'FROM scratch\n');
+  }
+  return ContainerImage.fromAsset(taskStubDir);
 };
 
 let webStubDir: string | undefined;
@@ -167,6 +184,7 @@ export function synthEnvironment(name: EnvironmentName): SynthResult {
       return stubFunctionCode(entry);
     },
     webCode: stubWebCode,
+    taskImage: stubTaskImage,
   });
   const assembly = app.synth();
   const result: SynthResult = {
