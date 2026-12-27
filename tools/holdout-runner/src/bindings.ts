@@ -25,7 +25,23 @@ export interface TwinTokens {
   agreementId?: string;
   /** Resolved for the scenario only; never printed (the report scrubber holds it). */
   password?: string;
+  /** The `s3` twin principal's keys, resolved as `password` is (CR-065 Amendment 1). */
+  accessKeyId?: string;
+  secretAccessKey?: string;
 }
+
+/** The tokens whose value is a secret the target resolves, and their field (CR-065). */
+export const SECRET_TOKENS = {
+  '{twin.password}': 'password',
+  '{twin.accessKeyId}': 'accessKeyId',
+  '{twin.secretAccessKey}': 'secretAccessKey',
+} as const satisfies Record<string, keyof TwinTokens>;
+
+export type SecretField = (typeof SECRET_TOKENS)[keyof typeof SECRET_TOKENS];
+
+/** The field of a secret token, or none for any other token. */
+export const secretFieldOf = (token: string): SecretField | undefined =>
+  (SECRET_TOKENS as Readonly<Record<string, SecretField>>)[token];
 
 /** A secret the target resolves when a scenario needs it (WP-608f deliverable 2). */
 export interface TwinSecret {
@@ -55,6 +71,8 @@ export interface TwinValues {
    */
   agreements?: boolean | undefined;
   password?: TwinSecret | undefined;
+  accessKeyId?: TwinSecret | undefined;
+  secretAccessKey?: TwinSecret | undefined;
 }
 
 const SERVER_TYPES = ['sftp', 'ftp', 'ftps', 'smtp', 'imap', 'pop3'];
@@ -78,6 +96,9 @@ export const TWIN_TOKEN_TYPES: Readonly<Record<string, readonly string[]>> = {
   '{twin.serverId}': ['as2'],
   '{twin.agreementId}': ['as2'],
   '{twin.password}': SERVER_TYPES,
+  // CR-065 Amendment 1: the keys of an `s3` channel, in its secret fields of the same name only.
+  '{twin.accessKeyId}': ['s3'],
+  '{twin.secretAccessKey}': ['s3'],
 };
 
 /** Tokens of one channel direction only (CR-065 section 1: `as2` (out), `as2` (in)). */
@@ -102,17 +123,17 @@ const FIELD: Readonly<Record<string, keyof TwinTokens>> = {
   '{twin.connectorId}': 'connectorId',
   '{twin.serverId}': 'serverId',
   '{twin.agreementId}': 'agreementId',
-  '{twin.password}': 'password',
+  ...SECRET_TOKENS,
 };
 
 /**
  * The tokens of one channel: the driver's (from the bundle settings) with the target's values
- * over them. `password` is the resolved secret, when the scenario needs it.
+ * over them. `secrets` are the resolved secrets the scenario needs.
  */
 export function mergeTwinTokens(
   base: TwinTokens,
   values: TwinValues | undefined,
-  password?: string,
+  secrets: Partial<Record<SecretField, string | undefined>> = {},
 ): TwinTokens {
   const out: TwinTokens = { ...base };
   if (values?.host !== undefined) out.host = values.host;
@@ -124,7 +145,10 @@ export function mergeTwinTokens(
   if (values?.region !== undefined) out.region = values.region;
   if (values?.connectorId !== undefined) out.connectorId = values.connectorId;
   if (values?.serverId !== undefined) out.serverId = values.serverId;
-  if (password !== undefined) out.password = password;
+  for (const field of Object.values(SECRET_TOKENS)) {
+    const value = secrets[field];
+    if (value !== undefined) out[field] = value;
+  }
   return out;
 }
 
@@ -135,10 +159,11 @@ export const runnerTwinTokens = (product: TwinTokens, values?: TwinValues): Twin
   ...(values?.runnerPort === undefined ? {} : { port: values.runnerPort }),
 });
 
-/** Whether `token` has a value: `{twin.password}` when the target has a secret for it. */
+/** Whether `token` has a value: a secret token when the target has a secret for it. */
 export function hasTokenValue(token: string, twin: TwinTokens, values?: TwinValues): boolean {
   if (token === '{scenario}') return true;
-  if (token === '{twin.password}') return values?.password !== undefined;
+  const secret = secretFieldOf(token);
+  if (secret !== undefined) return values?.[secret] !== undefined;
   // WP-608h: made by the scenario's setup, before its bindings are applied.
   if (token === '{twin.agreementId}' && values?.agreements === true) return true;
   const field = FIELD[token];

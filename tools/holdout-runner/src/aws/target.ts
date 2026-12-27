@@ -115,9 +115,21 @@ export function awsTwinValues(
     const values = entry(type);
     if (values !== undefined) out[type] = values;
   }
-  // WP-608g: the twin bucket and region of `s3` channels (CR-065 section 1).
+  // WP-608g: the twin bucket and region of `s3` channels (CR-065 section 1); WP-608i: the twin
+  // principal's keys as references (CR-065 Amendment 1).
   const s3 = config.twins.s3;
-  if (s3 !== undefined) out.s3 = { bucket: s3.bucket, region: s3.region };
+  if (s3 !== undefined) {
+    const key = (field: 'accessKeyId' | 'secretAccessKey') => {
+      const ref = s3[field];
+      return ref === undefined ? undefined : secretFrom(`twins.s3.${field}`, ref, env, checkout);
+    };
+    out.s3 = {
+      bucket: s3.bucket,
+      region: s3.region,
+      accessKeyId: key('accessKeyId'),
+      secretAccessKey: key('secretAccessKey'),
+    };
+  }
   // WP-608h: the `as2` ids (CR-065 section 1); the agreement is made per scenario.
   const as2 = config.twins.as2;
   if (as2 !== undefined) {
@@ -180,6 +192,20 @@ export function awsTwinDrivers(
         }),
   };
 }
+
+/**
+ * CR-065 Amendment 1 "Production guard": the `s3` twin key must be the twin principal's, never a
+ * temporary key (which needs a session token a channel cannot store) nor the operator's own.
+ */
+export const s3KeyIdGuard =
+  (env: Readonly<Record<string, string | undefined>>) =>
+  (accessKeyId: string): string | undefined => {
+    const operator = env.AWS_ACCESS_KEY_ID;
+    return accessKeyId.startsWith('ASIA') ||
+      (operator !== undefined && operator !== '' && accessKeyId === operator)
+      ? "twins.s3.accessKeyId: must be the twin principal's key, not temporary or the operator's"
+      : undefined;
+  };
 
 const roleKeySchema = z.object({
   createApiKey: z.object({ secret: z.string().nullish(), errors: userErrors }),
@@ -248,6 +274,7 @@ export function createAwsTarget(options: AwsTargetOptions): Target {
           ),
         }),
     twinValues,
+    checkS3AccessKeyId: s3KeyIdGuard(options.env ?? process.env),
     // WP-608f deliverable 5: each scenario tenant is closed down when its scenario ends.
     closeTenant: (tenant) => tenantCloser(client(tenant.key), tenant.key),
     createTenant,

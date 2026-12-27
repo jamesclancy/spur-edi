@@ -74,5 +74,11 @@ export function localTwinValues(
     smtp: { ca: mailCa },
     imap: mailbox,
     pop3: mailbox,
+    // CR-065 Amendment 1: the local S3 server's test credentials, which every local `s3` channel
+    // reaches; bucket and region stay the bundle's (WP-608g).
+    s3: {
+      accessKeyId: literal(v('SPUR_AWS_ACCESS_KEY_ID', 'devonlyaccesskey')),
+      secretAccessKey: literal(v('SPUR_AWS_SECRET_ACCESS_KEY', 'dev-only-secret-key')),
+    },
   };
 }

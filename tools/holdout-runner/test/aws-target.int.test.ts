@@ -55,6 +55,7 @@ import { createS3Driver } from '../src/local/twins/s3.ts';
 import { localWorkerStarter } from '../src/local/worker.ts';
 import type { Target } from '../src/target.ts';
 import { AS2, fakeTransfer } from './as2-stubs.ts';
+import { waitUntil, within } from './bounded-wait.ts';
 import { tempRoot } from './helpers.ts';
 
 // WP-608d AC1, the offline proof (Q-690): the `aws` target against the local API as a stand-in
@@ -781,12 +782,22 @@ describe('WP-608f twin tokens and tenant clean-up on the stand-in', () => {
     const exited = new Promise<number>((resolve) =>
       closeOnInterrupt(signals, () => wrapped.close(), resolve),
     );
-    const running = run(root, argv, wrapped).catch(() => undefined);
-    while (ready.length === 0) await new Promise((r) => setTimeout(r, 100));
+    // Review of #384: kept as is, so a rejected run reaches the wait below with its own error.
+    const running = run(root, argv, wrapped);
+    running.catch(() => {});
+    // WP-608i deliverable 7: a setup that fails before `open` returns fails here at once, with
+    // the run's symptoms, instead of waiting for vitest's timeout.
+    await waitUntil(
+      'the scenario tenant and its role key',
+      () => ready.length > 0,
+      running,
+      (r) => JSON.stringify(r.report.sets.flatMap((s: { failures: unknown[] }) => s.failures)),
+      60_000,
+    );
     listeners.shift()?.();
     // As the CLI does: `process.exit(130)` follows `target.close()` at once, so the tenant must be
     // closed down when `exited` resolves, while the scenario itself is still waiting on its budget.
-    expect(await exited).toBe(130);
+    expect(await within('the interrupt', exited, 30_000)).toBe(130);
     expect(made).toHaveLength(1);
     expect(roleKeys).toHaveLength(1);
     await closedDown(made[0]?.tenantId ?? '', [made[0]?.key ?? '', ...roleKeys]);
@@ -795,7 +806,15 @@ describe('WP-608f twin tokens and tenant clean-up on the stand-in', () => {
     );
     expect(revoked.length).toBe(2);
     expect(revoked.every((k) => k.revokedAt !== null)).toBe(true);
-    await running;
+    // Review of #384: the in-process run must also end after the interrupt. It usually ends within
+    // seconds, when a read fails on the revoked key; under load it has been seen not to end at all
+    // (a read in flight at the interrupt that never settles; see the PR's follow-ups), so the wait
+    // is bounded and named instead of running into vitest's timeout.
+    await within(
+      'the run after the interrupt',
+      running.catch(() => undefined),
+      45_000,
+    );
   });
 });
 
@@ -1014,13 +1033,16 @@ describe('WP-608g status faults, actions and reads on the stand-in', () => {
   const outFile = { kind: 'file', direction: 'out' };
 
   /** Format 2 scenarios of set D on the reads bundle, written outside the checkout. */
-  async function scenarios(manifests: Record<string, Record<string, unknown>>): Promise<string> {
+  async function scenarios(
+    manifests: Record<string, Record<string, unknown>>,
+    bundleBytes = readsBundle,
+  ): Promise<string> {
     const fixture = JSON.parse(await readFile(new URL('scenario.json', FIXTURE), 'utf8'));
     const root = await tempRoot();
     for (const [name, m] of Object.entries(manifests)) {
       const folder = join(root, 'sets', 'D', name);
       await cp(FIXTURE, folder, { recursive: true });
-      await writeFile(join(folder, 'bundle.zip'), readsBundle);
+      await writeFile(join(folder, 'bundle.zip'), bundleBytes);
       await writeFile(
         join(folder, 'scenario.json'),
         JSON.stringify({
@@ -1040,11 +1062,29 @@ describe('WP-608g status faults, actions and reads on the stand-in', () => {
     JSON.parse(await readFile(new URL('scenario.json', FIXTURE), 'utf8')).expect.outbound[0];
 
   const worker = () => localWorkerStarter({ env, db: app.db, log: silent, runtime });
-  const localTarget = () =>
+  /**
+   * WP-608i: a worker whose registry has the `s3` channel type, as staging's has: the shared
+   * memory runtime labelled `local`, its S3 inbox on the compose S3 server's twin bucket.
+   */
+  const s3Worker = () =>
+    localWorkerStarter({
+      env: {
+        ...env,
+        SPUR_S3_ENDPOINT: s3Endpoint(),
+        SPUR_S3_BUCKET: TWIN_BUCKET,
+        SPUR_AWS_ACCESS_KEY_ID: s3Credentials().accessKeyId,
+        SPUR_AWS_SECRET_ACCESS_KEY: s3Credentials().secretAccessKey,
+      },
+      db: app.db,
+      log: silent,
+      runtime: { ...runtime, runtime: 'local' },
+    });
+  const localTarget = (twinValues?: ReturnType<typeof localTwinValues>, startWorker = worker()) =>
     createLocalTarget({
       apiUrl,
       db: app.db,
-      startWorker: worker(),
+      startWorker,
+      ...(twinValues === undefined ? {} : { twinValues }),
       twins: {
         ...defaultTwinDrivers,
         ...httpTwinDrivers({ twinUrl: proxyUrl }),
@@ -1061,11 +1101,23 @@ describe('WP-608g status faults, actions and reads on the stand-in', () => {
     archives: { bucket: ARCHIVE_BUCKET, region: 'us-east-1' },
     twins: { sftp: {}, http: { url: '' }, s3: { bucket: TWIN_BUCKET, region: 'us-east-1' } },
   };
-  async function awsRun(root: string) {
+  /** WP-608i: `s3` adds the twin key references, `env` is where `{ env }` ones are read. */
+  async function awsRun(
+    root: string,
+    keys: {
+      s3?: Record<string, unknown>;
+      env?: Record<string, string>;
+      serve?: ReturnType<typeof worker>;
+    } = {},
+  ) {
     const config = {
       ...awsConfig,
       apiUrl: prodUrl,
-      twins: { ...awsConfig.twins, http: { url: proxyUrl } },
+      twins: {
+        ...awsConfig.twins,
+        http: { url: proxyUrl },
+        s3: { ...awsConfig.twins.s3, ...keys.s3 },
+      },
     };
     const file = join(await tempRoot(), 'stand-in.json');
     await writeFile(file, JSON.stringify(config));
@@ -1077,8 +1129,9 @@ describe('WP-608g status faults, actions and reads on the stand-in', () => {
         made.push({ tenantId: result.tenantId, key: result.apiKey ?? '' });
         return { payload: JSON.stringify({ command, ...result }) };
       },
-      serveTenant: worker(),
+      serveTenant: keys.serve ?? worker(),
       s3ClientFactory: standInS3,
+      ...(keys.env === undefined ? {} : { env: keys.env }),
     });
     return run(root, ['--target', 'aws', '--target-config', file], target);
   }
@@ -1269,6 +1322,132 @@ describe('WP-608g status faults, actions and reads on the stand-in', () => {
     const aws = await awsRun(root);
     expect(failures(aws)).toEqual({});
     clean(aws.printed);
+  });
+
+  /**
+   * WP-608i: acme's demo route with `demo-in` and `demo-out` as `s3` channels on the compose S3
+   * server, polled every second; exported, then acme's channels are put back.
+   */
+  async function s3DemoBundle(): Promise<Uint8Array> {
+    const connection = {
+      bucket: TWIN_BUCKET,
+      region: 'us-east-1',
+      endpoint: s3Endpoint(),
+      forcePathStyle: true,
+    };
+    const demo = {
+      in: { id: DEMO_IDS.channels.in, code: 'demo-in', name: 'demo-in', direction: 'IN' },
+      out: { id: DEMO_IDS.channels.out, code: 'demo-out', name: 'demo-out', direction: 'OUT' },
+    };
+    await upsert({
+      ...demo.in,
+      type: 's3',
+      settings: { ...connection, prefix: 'b608i/in/', minAgeSeconds: 0, postAction: 'delete' },
+      scheduleCron: '* * * * * *',
+    });
+    await upsert({ ...demo.out, type: 's3', settings: { ...connection, keyPrefix: 'b608i/out/' } });
+    const data = await asAcme<{ exportConfig: { bundle: { id: string } } }>(
+      'mutation { exportConfig(scope: { all: true }) { bundle { id } errors { code } } }',
+    );
+    const stream = await runtime.adapters.blobs.get(
+      `t/${SEED_IDS.tenants.acme}/bundles/${data.exportConfig.bundle.id}.zip`,
+    );
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(chunk as Buffer);
+    // The demo channels as readsDemoBundle leaves them.
+    const sftpConnection = {
+      host: sftp.getHost(),
+      port: sftp.getMappedPort(22),
+      username: SFTP_USER,
+      hostKeys: sftpHostKeys,
+    };
+    await upsert({
+      ...demo.in,
+      type: 'sftp',
+      settings: {
+        ...sftpConnection,
+        inboundPath: '/upload/in',
+        minAgeSeconds: 0,
+        postAction: 'delete',
+      },
+      scheduleCron: '* * * * * *',
+    });
+    await upsert({
+      ...demo.out,
+      type: 'sftp',
+      settings: { ...sftpConnection, outboundPath: '/upload/out' },
+    });
+    return Buffer.concat(chunks);
+  }
+
+  it('WP-608i AC7 Q-704 CR-065 Amendment 1 an inbound and an outbound s3 channel given the twin keys by token pass on aws (one env, one file reference) and on local; a wrong secret gives CHANNEL_AUTH', async () => {
+    const creds = s3Credentials();
+    const keys = { accessKeyId: '{twin.accessKeyId}', secretAccessKey: '{twin.secretAccessKey}' };
+    const bound = (prefix: string) => ({
+      bucket: '{twin.bucket}',
+      region: '{twin.region}',
+      ...(prefix === 'in' ? { prefix: '{scenario}/in/' } : { keyPrefix: '{scenario}/out/' }),
+    });
+    const keyed = {
+      secrets: { 'demo-in': keys, 'demo-out': keys },
+      channels: {
+        'demo-in': { settings: bound('in') },
+        'demo-out': { settings: bound('out') },
+      },
+    };
+    const authFailure = { channel: 'demo-in', errorCode: 'CHANNEL_AUTH' };
+    const steps = [{ do: 'drop', channel: 'demo-in', file: 'inbound/orders.edi' }];
+    const manifests = {
+      's3-keys': {
+        ...keyed,
+        steps,
+        expect: { outbound: [await outbound()] },
+        timeBudgetSeconds: 20,
+      },
+      // The poll of demo-in signs with the channel's keys: a wrong secret is CHANNEL_AUTH.
+      's3-keys-auth': {
+        ...keyed,
+        steps,
+        expect: { channels: [authFailure] },
+        timeBudgetSeconds: 20,
+      },
+    };
+    const root = await scenarios(manifests, await s3DemoBundle());
+    const secretFile = join(await tempRoot(), 's3-secret');
+    const reference = {
+      accessKeyId: { env: 'B608I_S3_KEY_ID' },
+      secretAccessKey: { file: secretFile },
+    };
+    const env = { B608I_S3_KEY_ID: creds.accessKeyId };
+    await writeFile(secretFile, `${creds.secretAccessKey}\n`);
+    const right = await awsRun(root, { s3: reference, env, serve: s3Worker() });
+    expect(failures(right)).toEqual({
+      's3-keys-auth': [expect.stringContaining('errorCode expected CHANNEL_AUTH, got none')],
+    });
+    await writeFile(secretFile, 'b608i-wrong-secret-access-key\n');
+    const wrong = await awsRun(root, { s3: reference, env, serve: s3Worker() });
+    expect(failures(wrong)).toEqual({
+      's3-keys': [expect.stringContaining('outbound')],
+    });
+    // The same scenarios on --target local, with the local S3 server's keys (Q-886).
+    const local = await run(
+      root,
+      [],
+      localTarget(
+        localTwinValues({
+          SPUR_AWS_ACCESS_KEY_ID: creds.accessKeyId,
+          SPUR_AWS_SECRET_ACCESS_KEY: creds.secretAccessKey,
+        }),
+        s3Worker(),
+      ),
+    );
+    expect(failures(local)).toEqual(failures(right));
+    for (const r of [right, wrong, local]) {
+      clean(r.printed);
+      for (const value of [creds.accessKeyId, creds.secretAccessKey, 'b608i-wrong-secret']) {
+        expect(r.printed).not.toContain(value);
+      }
+    }
   });
 });
 

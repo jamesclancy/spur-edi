@@ -4,6 +4,7 @@ import { readBundleArchive } from '@spur/domain';
 import {
   hasTokenValue,
   mergeTwinTokens,
+  secretFieldOf,
   settingsTokens,
   type TwinTokens,
   tokensIn,
@@ -146,8 +147,10 @@ export async function cannotRun(
     for (const token of [...used].sort()) {
       if (!hasTokenValue(token, twin, values)) {
         reasons.push(`channel ${code}: ${token} has no value on target ${profile.kind}`);
-      } else if (token === '{twin.password}') {
-        const problem = values?.password?.problem(root);
+      } else {
+        // Existence only (Q-885): the key id rules of CR-065 Amendment 1 are for `run`.
+        const secret = secretFieldOf(token);
+        const problem = secret === undefined ? undefined : values?.[secret]?.problem(root);
         if (problem !== undefined) reasons.push(`channel ${code}: ${problem}`);
       }
     }

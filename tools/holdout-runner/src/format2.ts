@@ -4,7 +4,7 @@
 import { API_KEY_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER } from '@spur/channels';
 import { findSecretKeys, tenantSettingsSchema } from '@spur/domain';
 import { z } from 'zod';
-import { TOKENS, tokensIn } from './bindings.ts';
+import { secretFieldOf, TOKENS, tokensIn } from './bindings.ts';
 import { MAX_ADVANCE_SECONDS } from './clock.ts';
 import {
   ACK_STATES,
@@ -485,10 +485,11 @@ function checkBindingTokens(node: unknown, path: PropertyKey[], ctx: z.Refinemen
         return;
       }
     }
+    const secret = tokens.find((t) => secretFieldOf(t) !== undefined);
     if (/[{}]/.test(node.replace(/\{[^{}]*\}/g, ''))) issue(ctx, path, 'unknown token');
-    // CR-065 section 1: the password goes in `secrets` only; host keys replace a whole list.
-    else if (tokens.includes('{twin.password}'))
-      issue(ctx, path, '{twin.password} is allowed in secrets only');
+    // CR-065 section 1 and Amendment 1: secret tokens go in `secrets` only; host keys replace a
+    // whole list.
+    else if (secret !== undefined) issue(ctx, path, `${secret} is allowed in secrets only`);
     else if (
       tokens.includes('{twin.hostKeys}') &&
       !(node === '{twin.hostKeys}' && path.at(-1) === 'hostKeys' && path.at(-2) === 'settings')
@@ -536,6 +537,9 @@ export function scenarioRoot(folder: string, scenario: string): string {
   return segments.slice(0, at + 1).join('/');
 }
 
+const SECRETS_RULE =
+  'a secrets value may be exactly {twin.password}, {twin.user} as username, or {twin.accessKeyId} or {twin.secretAccessKey} as the field of the same name, and nothing else';
+
 function crossFieldRules(m: Omit<Manifest2, never>, ctx: z.RefinementCtx): void {
   if (m.inbound !== undefined && m.steps !== undefined)
     issue(ctx, ['steps'], 'give inbound or steps, not both');
@@ -582,17 +586,31 @@ function crossFieldRules(m: Omit<Manifest2, never>, ctx: z.RefinementCtx): void 
   }
   // CR-065 section 1: a secret may be exactly `{twin.password}`, a literal, and nothing between.
   for (const [channel, fields] of Object.entries(m.secrets ?? {})) {
+    let misplaced = false;
     for (const [field, value] of Object.entries(fields)) {
       if (!TOKENS.some((t) => value.includes(t))) continue;
       // Q-891: mail user names are secret fields, so `{twin.user}` is allowed as `username`.
-      if (value === '{twin.password}' || (field === 'username' && value === '{twin.user}'))
+      // CR-065 Amendment 1: the s3 keys, each in the field of its own name.
+      if (
+        value === '{twin.password}' ||
+        (field === 'username' && value === '{twin.user}') ||
+        (field === 'accessKeyId' && value === '{twin.accessKeyId}') ||
+        (field === 'secretAccessKey' && value === '{twin.secretAccessKey}')
+      )
         continue;
+      issue(ctx, ['secrets', channel, field], SECRETS_RULE);
+      misplaced = true;
+    }
+    // CR-065 Amendment 1: the s3 adapter refuses half a pair (CONFIG_INVALID).
+    const keys = ['{twin.accessKeyId}', '{twin.secretAccessKey}'].filter((t) =>
+      Object.values(fields).includes(t),
+    );
+    if (!misplaced && keys.length === 1)
       issue(
         ctx,
-        ['secrets', channel, field],
-        'a secrets value may be exactly {twin.password} and nothing else',
+        ['secrets', channel],
+        'an s3 channel that uses {twin.accessKeyId} or {twin.secretAccessKey} uses both',
       );
-    }
   }
   for (const [channel, binding] of Object.entries(m.channels ?? {})) {
     const at = ['channels', channel];

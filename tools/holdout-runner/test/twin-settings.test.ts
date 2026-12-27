@@ -197,7 +197,8 @@ describe('WP-608f twin tokens (CR-065 section 1)', () => {
       'Scenario tok: invalid manifest (channels.in.settings.inboundPath: {twin.password} is allowed in secrets only)',
     );
     expect(await loadError(v2({ secrets: { in: { password: 'x-{twin.password}' } } }))).toBe(
-      'Scenario tok: invalid manifest (secrets.in.password: a secrets value may be exactly {twin.password} and nothing else)',
+      // WP-608i deliverable 3: the rule names the forms CR-065 Amendment 1 allows.
+      'Scenario tok: invalid manifest (secrets.in.password: a secrets value may be exactly {twin.password}, {twin.user} as username, or {twin.accessKeyId} or {twin.secretAccessKey} as the field of the same name, and nothing else)',
     );
     expect(
       await loadError(
@@ -281,6 +282,11 @@ describe('WP-608f twin tokens (CR-065 section 1)', () => {
       expect(values.sftp?.password?.resolve(root)).resolves.toBe(def('SPUR_SFTP_PASSWORD')),
       expect(values.ftp?.password?.resolve(root)).resolves.toBe(def('SPUR_FTP_PASSWORD')),
       expect(values.imap?.password?.resolve(root)).resolves.toBe(def('SPUR_GREENMAIL_PASSWORD')),
+      // WP-608i deliverable 6: the s3 twin's keys, CR-065 Amendment 1.
+      expect(values.s3?.accessKeyId?.resolve(root)).resolves.toBe(def('SPUR_AWS_ACCESS_KEY_ID')),
+      expect(values.s3?.secretAccessKey?.resolve(root)).resolves.toBe(
+        def('SPUR_AWS_SECRET_ACCESS_KEY'),
+      ),
       expect(
         localTwinValues({ SPUR_SFTP_PASSWORD: 'other' }).sftp?.password?.resolve(root),
       ).resolves.toBe('other'),

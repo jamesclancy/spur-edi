@@ -14,9 +14,9 @@ import { UsageError } from '../manifest.ts';
 // The `--target-config` file of `--target aws` (WP-608d deliverable 1): where the staging API,
 // the migrate function and the twins are. It holds no secret: AWS credentials come from the
 // operator's environment (the default chain), each scenario's API key from create-tenant
-// (Q-698), and a twin password only as a reference to a variable or a file (WP-608f, CR-065
-// section 5), so every object is strict and a literal secret or a field such as `apiKey` is
-// refused.
+// (Q-698), and a twin password or the s3 twin's keys only as a reference to a variable or a file
+// (WP-608f, CR-065 section 5 and Amendment 1), so every object is strict and a literal secret
+// or a field such as `apiKey` is refused.
 
 /** An https URL, or http to a loopback or compose endpoint (the offline stand-in, Q-690). */
 const endpoint = (what: string) =>
@@ -167,8 +167,18 @@ const configShape = z.strictObject({
       .optional(),
     ftp: z.strictObject(twinShape).optional(),
     ftps: z.strictObject({ ...twinShape, caCertificate: pem.optional() }).optional(),
-    /** The twin bucket of `s3` channels, `{twin.bucket}` and `{twin.region}` (WP-608g). */
-    s3: bucketShape.optional(),
+    /**
+     * The twin bucket of `s3` channels, `{twin.bucket}` and `{twin.region}` (WP-608g), and the
+     * keys of the IAM principal limited to it, `{twin.accessKeyId}` and `{twin.secretAccessKey}`,
+     * as references (CR-065 Amendment 1, WP-608i): both or neither.
+     */
+    s3: z
+      .strictObject({
+        ...bucketShape.shape,
+        accessKeyId: secretRef.optional(),
+        secretAccessKey: secretRef.optional(),
+      })
+      .optional(),
     /** The AS2 partner twin in Transfer Family (WP-608h). */
     as2: as2Shape.optional(),
     /** The partner-simulator HTTP twin of `http-in` and `http-out` channels. */
@@ -236,6 +246,11 @@ export const awsTargetConfigSchema = configShape.superRefine((config, ctx) => {
     if (bucket !== undefined && (PRODUCTION.test(bucket) || PRODUCTION_HOST.test(bucket))) {
       refuse([...path], 'names a production bucket; never production (Q-690)');
     }
+  }
+  // CR-065 Amendment 1: the s3 adapter refuses half a pair, so the config does too.
+  const s3 = config.twins.s3;
+  if (s3 !== undefined && (s3.accessKeyId === undefined) !== (s3.secretAccessKey === undefined)) {
+    refuse(['twins', 's3'], 'accessKeyId and secretAccessKey are given together or not at all');
   }
   const role = config.twins.as2?.accessRoleArn;
   if (role !== undefined && PRODUCTION.test(role.slice(role.indexOf(':role/') + 6))) {

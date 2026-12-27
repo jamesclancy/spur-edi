@@ -147,7 +147,7 @@ What else runs on this target (WP-608g, CR-065 sections 2, 3 and 6):
   (no endpoint). A channel bound to another bucket, or whose key prefix (or a folder) lacks the
   scenario token, fails the setup naming the channel, so scenarios never share or empty another's
   keys: bind it as `prefix: '{scenario}/in/'`. Staging's `s3` adapter requires the channel's own
-  credentials (Q-704), which a scenario cannot name by token yet.
+  credentials (Q-704): see "s3 channel keys" below.
 - **The `as2` twin** (WP-608h, CR-065 section 3) in Transfer Family, with `twins.as2`. Before the
   bindings, the runner makes an agreement on Spur's server (`{twin.agreementId}`) between the two
   profiles, whose base directory is the inbound channel's own inbox
@@ -167,22 +167,60 @@ Tenant settings, the other faults, `clock` and `housekeeping` steps, console jou
 its tenant is made, with a reason naming it. The offline proof is `test/aws-target.int.test.ts`,
 against the local API (a second instance in production mode for WP-608g).
 
-**Operator permissions (Q-884).** Beyond `lambda:InvokeFunction` on the migrate function: for the
-`s3` twin, `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:ListBucket` on the twin
-bucket; for archives, `s3:GetObject`, `s3:ListBucket` and `kms:Decrypt` on the payload bucket's
-archive prefix; for the `as2` twin, `s3:PutObject` and `s3:DeleteObject` on
-`<dropBucket>/<dropPrefix>*`, `s3:GetObject` and `s3:DeleteObject` on
-`<receivedBucket>/<receivedPrefix>*`, `s3:ListBucket` on both buckets with an `s3:prefix`
-condition on those prefixes, `transfer:StartFileTransfer` on the partner connector, and
-`transfer:CreateAgreement`, `transfer:DeleteAgreement` on Spur's server with `iam:PassRole` for the
-inbox access role under the condition `iam:PassedToService = transfer.amazonaws.com`. IAM cannot
-limit an agreement's base directory, so these rights let the operator point an agreement anywhere
-the inbox access role can write, every tenant's inbox included; the runner itself only ever builds
-the scenario tenant's own channel inbox, but the role is trusted with that reach (Q-884). A
-person provisions the twin bucket and its bucket policy for the staging worker role once per
-environment, and the `as2` partner side (profiles and certificates, both connectors, the partner
-AS2 server with its one agreement storing under the received prefix, the drop bucket the partner
-connector may read); the runner deploys nothing (Q-690, Q-884).
+**s3 channel keys (CR-065 Amendment 1, WP-608i).** An `s3` channel gets the keys of the IAM
+principal limited to the twin bucket by token, as the whole value of its secret fields of the same
+name, both or neither:
+
+```json
+"secrets": {
+  "s3-in": { "accessKeyId": "{twin.accessKeyId}", "secretAccessKey": "{twin.secretAccessKey}" }
+}
+```
+
+Either token anywhere else (`settings`, `prepare`, another field, mixed with text, a channel of
+another type, format 1 `secrets`) makes the scenario invalid (exit 2). On `aws` the values come
+from `twins.s3`, each a reference under the rules of `password` (an environment variable, or an
+absolute path outside the checkout and the scenario root, at most 64 KiB); both are given or
+neither, and a literal value is refused naming the field only:
+
+```yaml
+twins:
+  s3:
+    bucket: spur-staging-holdout-twin
+    region: eu-west-1
+    accessKeyId: { env: SPUR_HOLDOUT_S3_ACCESS_KEY_ID }
+    secretAccessKey: { file: /home/operator/.spur/holdout-s3-secret }
+```
+
+The runner resolves them for a scenario only after the `s3` twin's bucket rule has passed for the
+channel, and before its tenant is made. A key id that starts with `ASIA` (temporary: a channel
+cannot store a session token) or equals the runner's own `AWS_ACCESS_KEY_ID` fails the setup with
+`twins.s3.accessKeyId: must be the twin principal's key, not temporary or the operator's`.
+`spur-holdout check` checks only that the references resolve. On `--target local` the tokens are
+the local S3 server's test keys, `SPUR_AWS_ACCESS_KEY_ID` and `SPUR_AWS_SECRET_ACCESS_KEY` with the
+dev-only defaults of `docker/compose.yaml`. Neither value is ever printed; the access key id is
+treated as a secret too. The runner's own drops, reads and clean-up on the twin bucket keep the
+operator's credential chain.
+
+**Operator permissions (Q-884, as corrected by CR-065 Amendment 1).** Beyond
+`lambda:InvokeFunction` on the migrate function: for the `s3` twin, `s3:GetObject`,
+`s3:PutObject`, `s3:DeleteObject` and `s3:ListBucket` on the twin bucket; for archives,
+`s3:GetObject`, `s3:ListBucket` and `kms:Decrypt` on the payload bucket's archive prefix; for the
+`as2` twin, `s3:PutObject` and `s3:DeleteObject` on `<dropBucket>/<dropPrefix>*`, `s3:GetObject`
+and `s3:DeleteObject` on `<receivedBucket>/<receivedPrefix>*`, `s3:ListBucket` on both buckets with
+an `s3:prefix` condition on those prefixes, `transfer:StartFileTransfer` on the partner connector,
+and `transfer:CreateAgreement`, `transfer:DeleteAgreement` on Spur's server with `iam:PassRole` for
+the inbox access role under the condition `iam:PassedToService = transfer.amazonaws.com`. IAM
+cannot limit an agreement's base directory, so these rights let the operator point an agreement
+anywhere the inbox access role can write, every tenant's inbox included; the runner itself only
+ever builds the scenario tenant's own channel inbox, but the role is trusted with that reach
+(Q-884). Once per environment a person provisions the twin bucket (no bucket policy: the staging
+worker role gets nothing on it, Q-704) and the IAM user `spur-staging-holdout-s3-twin`, whose one
+inline policy allows `s3:ListBucket` on the bucket and `s3:GetObject`, `s3:PutObject` and
+`s3:DeleteObject` on its objects, and hands its access key to the operator out of band (G6-09; the
+key is deactivated after set D); and the `as2` partner side (profiles and certificates, both
+connectors, the partner AS2 server with its one agreement storing under the received prefix, the
+drop bucket the partner connector may read). The runner deploys nothing (Q-690, Q-884).
 
 **Clean-up.** When a scenario ends, passed, failed, failed at setup or interrupted with Ctrl-C,
 the runner closes its tenant down: every channel is set `active: false` with `upsertChannel`, so

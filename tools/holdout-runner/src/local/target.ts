@@ -18,6 +18,7 @@ import {
   mergeTwinTokens,
   replaceTokens,
   runnerTwinTokens,
+  type SecretField,
   settingsTokens,
   TokenError,
   type TwinTokens,
@@ -46,6 +47,7 @@ import { createApiClient, type Fetch, graphqlAnswer, refuseErrors, userErrors } 
 import { scopedArchiveStore } from './archives.ts';
 import { faultControl } from './fault-control.ts';
 import { type FaultProxy, startFaultProxy } from './fault-proxy.ts';
+import { resolveS3Keys } from './s3-keys.ts';
 import { type ScenarioStack, type StackOpener, scenarioToken } from './stack.ts';
 import {
   defaultTwinDrivers,
@@ -175,6 +177,8 @@ export interface LocalTargetOptions {
    * interrupted (the `aws` target, WP-608f deliverable 5). The local target has none.
    */
   closeTenant?: (tenant: ScenarioTenant) => TenantCloser;
+  /** The `aws` rules for a resolved `{twin.accessKeyId}` (CR-065 Amendment 1); none on local. */
+  checkS3AccessKeyId?: (accessKeyId: string) => string | undefined;
 }
 
 const channelsSchema = z.object({
@@ -412,6 +416,14 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     proxies: Map<string, FaultProxy>,
     holder: { closeDown?: () => Promise<string[]> },
   ): Promise<Session> {
+    // CR-065 Amendment 1: the s3 twin keys, before the tenant and after the bucket rule.
+    const s3Keys = await resolveS3Keys(setup, token, {
+      kind,
+      twins: twinDrivers,
+      values: twinValues,
+      register: (value) => scrubber.add(value),
+      checkAccessKeyId: options.checkS3AccessKeyId,
+    });
     let created: ScenarioTenant;
     try {
       const db = options.db;
@@ -492,13 +504,14 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       });
     }
     /** The twin tokens of a channel for the product and for the runner (CR-065, Q-881). */
-    const tokensOf = (channel: TwinChannel, password?: string) => {
+    const tokensOf = (channel: TwinChannel, resolved?: Partial<Record<SecretField, string>>) => {
       const values = twinValues[channel.type];
       const base = driverFor(channel.type)?.tokens?.(channel) ?? settingsTokens(channel.settings);
-      const product = mergeTwinTokens(base, values, password);
+      const product = mergeTwinTokens(base, values, resolved);
       return { product, runner: runnerTwinTokens(product, values) };
     };
-    // CR-065 section 1: `{twin.password}` (and a mail `{twin.user}`) in `secrets`, per channel.
+    // CR-065 section 1: `{twin.password}` (and a mail `{twin.user}`) in `secrets`, per channel;
+    // Amendment 1: the s3 keys resolved before the tenant.
     const secrets: Record<string, Record<string, string>> = {};
     const resolveSecrets = async (): Promise<void> => {
       for (const [code, fields] of Object.entries(setup.secrets)) {
@@ -507,12 +520,15 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
           secrets[code] = fields;
           continue;
         }
-        let password: string | undefined;
+        const resolved: Partial<Record<SecretField, string>> = { ...s3Keys.get(code) };
         if (Object.values(fields).includes('{twin.password}')) {
-          password = await twinValues[channel.type]?.password?.resolve(setup.root ?? '');
-          if (password !== undefined) scrubber.add(password);
+          const password = await twinValues[channel.type]?.password?.resolve(setup.root ?? '');
+          if (password !== undefined) {
+            scrubber.add(password);
+            resolved.password = password;
+          }
         }
-        const values = tokenValues(token, tokensOf(channel, password).product);
+        const values = tokenValues(token, tokensOf(channel, resolved).product);
         try {
           secrets[code] = replaceTokens(fields, values);
         } catch (error) {

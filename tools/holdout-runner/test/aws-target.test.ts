@@ -910,6 +910,168 @@ describe('WP-608f aws target: twin values, scrubber, clean-up and check', () => 
   });
 });
 
+// WP-608i: the CR-065 Amendment 1 `s3` credential tokens on the aws target.
+
+const KEY_ID = 'AKIAB608IDISTINCT01';
+const KEY_SECRET = 'B608i/Distinct+Secret-Key-0001';
+const KEY_SECRETS = {
+  secrets: { in: { accessKeyId: '{twin.accessKeyId}', secretAccessKey: '{twin.secretAccessKey}' } },
+  channels: {
+    in: {
+      settings: { bucket: '{twin.bucket}', region: '{twin.region}', prefix: '{scenario}/in/' },
+    },
+  },
+};
+const S3_TWIN = { bucket: 'spur-staging-holdout-twin', region: 'eu-west-1' };
+
+describe('WP-608i aws target: s3 credential tokens', () => {
+  /** A config with both keys: the id from a variable, the secret from a file outside both roots. */
+  async function keyed(secret = KEY_SECRET) {
+    const dir = await tempRoot();
+    await writeFile(join(dir, 'secret'), `${secret}\n`);
+    return configWith({
+      s3: {
+        ...S3_TWIN,
+        accessKeyId: { env: 'B608I_KEY_ID' },
+        secretAccessKey: { file: join(dir, 'secret') },
+      },
+    });
+  }
+  const s3Target =
+    (
+      remote: ReturnType<typeof fakeRemote>,
+      config: AwsTargetConfig,
+      env: Record<string, string>,
+      s3: () => TwinDriver = remote.memTwin,
+    ) =>
+    () =>
+      createAwsTarget({
+        config,
+        env,
+        invoke: remote.invoke,
+        fetch: remote.fetchFn,
+        twins: { mem: remote.memTwin, s3 },
+      });
+
+  it('WP-608i AC1 CR-065 Amendment 1 the channel secrets get the env and file values of twins.s3', async () => {
+    const remote = fakeRemote('s3');
+    const env = { B608I_KEY_ID: KEY_ID };
+    const config = await keyed();
+    const root = await tempRoot();
+    await writeTyped(root, 'keyed', 's3', v2(KEY_SECRETS));
+    const run = await cli(['run', '--scenarios', root], s3Target(remote, config, env), config, env);
+    expect(run.code, run.out).toBe(0);
+    const secrets = remote.calls
+      .filter((c) => c.op === 'HoldoutSecret')
+      .map((c) => c.body.variables);
+    expect(secrets).toEqual([
+      { id: 'c-in', secret: { accessKeyId: KEY_ID, secretAccessKey: KEY_SECRET } },
+    ]);
+  });
+
+  it('WP-608i AC4 CR-065 section 4 Q-885 no keys, an unset variable or a file inside the scenario root fails setup before create-tenant; check lists the same reasons with no call', async () => {
+    const remote = fakeRemote('s3');
+    const root = await tempRoot();
+    await writeFile(join(root, 'secret'), `${KEY_SECRET}\n`);
+    const cases: [string, AwsTargetConfig, string[]][] = [
+      [
+        'a-none',
+        configWith({ s3: S3_TWIN }),
+        [
+          'channel in: {twin.accessKeyId} has no value on target aws',
+          'channel in: {twin.secretAccessKey} has no value on target aws',
+        ],
+      ],
+      [
+        'b-unset',
+        configWith({
+          s3: {
+            ...S3_TWIN,
+            accessKeyId: { env: 'B608I_UNSET_VAR' },
+            secretAccessKey: { file: join(root, 'secret') },
+          },
+        }),
+        [
+          'channel in: twins.s3.accessKeyId: the variable B608I_UNSET_VAR is not set',
+          'channel in: twins.s3.secretAccessKey: the file is inside the scenario root',
+        ],
+      ],
+    ];
+    for (const [name, config, reasons] of cases) {
+      const scenarios = name === 'b-unset' ? root : await tempRoot();
+      await writeTyped(scenarios, name, 's3', v2(KEY_SECRETS));
+      const target = s3Target(remote, config, {});
+      const check = await cli(['check', '--scenarios', scenarios], target, config);
+      expect(check.out).toBe(
+        `A/${name}: ${reasons.join('; ')}\n1 of 1 scenarios cannot run on target aws\n`,
+      );
+      expect(check.code).toBe(1);
+      const run = await cli(['run', '--scenarios', scenarios], target, config);
+      expect(run.code).toBe(1);
+      expect(JSON.parse(run.report).sets[0].failures[0].symptoms).toEqual(
+        reasons.map((r) => `setup failed: ${r}`),
+      );
+    }
+    expect(remote.invokes).toEqual([]);
+    expect(remote.calls).toEqual([]);
+  });
+
+  it('WP-608i AC5 AC6 REQ-SEC-001 a temporary key id or the operator own fails setup before create-tenant; neither value is printed', async () => {
+    const printed = capturePrinted();
+    const remote = fakeRemote('s3');
+    const config = await keyed();
+    const root = await tempRoot();
+    await writeTyped(root, 'guarded', 's3', v2(KEY_SECRETS));
+    const temporary = 'ASIAB608ITEMPORARY01';
+    const outputs: string[] = [];
+    for (const env of [
+      { B608I_KEY_ID: temporary } as Record<string, string>,
+      { B608I_KEY_ID: KEY_ID, AWS_ACCESS_KEY_ID: KEY_ID },
+    ]) {
+      const target = s3Target(remote, config, env);
+      const run = await cli(['run', '--scenarios', root], target, config, env);
+      expect(run.code).toBe(1);
+      expect(run.out).toContain(
+        "guarded: setup failed: twins.s3.accessKeyId: must be the twin principal's key, not temporary or the operator's",
+      );
+      const check = await cli(['check', '--scenarios', root], target, config, env);
+      expect(check.code).toBe(0);
+      outputs.push(run.out, run.err, run.report, check.out, check.err);
+    }
+    expect(remote.invokes).toEqual([]);
+    const all = [...outputs, printed.join('')].join('\n');
+    for (const value of [temporary, KEY_ID, KEY_SECRET]) expect(all).not.toContain(value);
+  });
+
+  it('WP-608i AC6 REQ-SEC-001 an S3 error text quoting the access key id and the secret reaches no report, stdout or stderr of run and check', async () => {
+    const printed = capturePrinted();
+    const remote = fakeRemote('s3');
+    const env = { B608I_KEY_ID: KEY_ID };
+    const config = await keyed();
+    // As S3's InvalidAccessKeyId answer quotes the key id: only the scrubber stands in the way.
+    const leaky = (): TwinDriver => ({
+      ...remote.memTwin(),
+      prepare: async (_c, secrets) => {
+        throw new SetupError(
+          `channel in: InvalidAccessKeyId ${secrets.accessKeyId} with ${secrets.secretAccessKey}`,
+        );
+      },
+    });
+    const root = await tempRoot();
+    await writeTyped(root, 'quoted', 's3', v2(KEY_SECRETS));
+    const target = s3Target(remote, config, env, leaky);
+    const run = await cli(['run', '--scenarios', root], target, config, env);
+    const check = await cli(['check', '--scenarios', root], target, config, env);
+    expect(run.code).toBe(1);
+    expect(check.code).toBe(0);
+    expect(run.out).toContain(
+      'quoted: setup failed: channel in: InvalidAccessKeyId (secret) with (secret)',
+    );
+    const all = [run.out, run.err, run.report, check.out, check.err, printed.join('')].join('\n');
+    for (const value of [KEY_ID, KEY_SECRET]) expect(all).not.toContain(value);
+  });
+});
+
 // WP-608h: the `as2` twin through Transfer Family, with a fake helper and a memory S3 server.
 
 describe('WP-608h aws target: the as2 twin', () => {
