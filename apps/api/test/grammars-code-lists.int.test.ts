@@ -1,8 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { withTenant } from '@spur/db';
+import { createGrammarsRepository, withTenant } from '@spur/db';
 import { codeList, codeListEntry, grammar } from '@spur/db/schema';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { configPublisher } from '../src/sources/config-shared.ts';
+import { databaseGrammarsSource } from '../src/sources/grammars.ts';
 import {
   type ConfigEnv,
   codes,
@@ -329,6 +331,137 @@ describe('Q-245 a draft is never stranded by a later version', () => {
     const audit = await lastAudit(T.acme, 'publishGrammar', draft.grammar.id);
     expect(audit.before).toMatchObject({ version: 5 });
     expect(audit.after).toMatchObject({ version: 10 });
+  });
+});
+
+describe('WP-719 AC3 a tenant grammar never shadows a shared grammar it does not extend', () => {
+  /** A shared pack (tenant_id null) of `messageType` at `version`, written by the owner (Q-004). */
+  const sharedPack = async (messageType: string, version: number) => {
+    const [pack] = await rows(T.acme, sql`select body from grammar where id = ${shared.json}`);
+    const id = randomUUID();
+    await ctx.owner.db.insert(grammar).values({
+      id,
+      tenantId: null,
+      editype: 'json',
+      messageType,
+      version,
+      status: 'published',
+      extendsId: null,
+      body: { ...(pack?.body as Record<string, unknown>), messageType, version },
+      checksum: 'x',
+    });
+    return id;
+  };
+
+  /** A tenant draft of a new message type at version 1, extending another shared grammar. */
+  const draftAtOne = async (prefix: string) => {
+    const messageType = uniqueType(prefix);
+    const draft = await saveDraft({
+      editype: 'JSON',
+      messageType,
+      extendsId: shared.json,
+      body: overlayBody('draft'),
+    });
+    expect(draft.grammar.version).toBe(1);
+    return { messageType, id: draft.grammar.id };
+  };
+
+  it('WP-719 AC3 Q-877 a draft whose version a later shared pack holds is published at the next free version', async () => {
+    const { messageType, id } = await draftAtOne('shadow');
+    // A shared pack of the same name and version arrives after the draft was made.
+    await sharedPack(messageType, 1);
+    const r = await gql(yoga, PUBLISH, await as('developer'), { id });
+    expect(r.body.data.publishGrammar.errors).toEqual([]);
+    expect(r.body.data.publishGrammar.grammar).toMatchObject({
+      id,
+      status: 'PUBLISHED',
+      version: 2,
+    });
+    const [row] = await rows(
+      T.acme,
+      sql`select status, version, body->>'version' as body_version from grammar where id = ${id}`,
+    );
+    expect(row).toEqual({ status: 'published', version: 2, body_version: '2' });
+  });
+
+  it('WP-719 AC3 Q-877 saving such a draft again renumbers it to the next free version', async () => {
+    const { messageType, id } = await draftAtOne('resave');
+    const base = await sharedPack(messageType, 1);
+    // Extending the shared pack of its own name is now possible: the draft moves to version 2.
+    const saved = await saveDraft({
+      id,
+      editype: 'JSON',
+      messageType,
+      extendsId: base,
+      body: overlayBody('saved again'),
+    });
+    expect(saved.errors).toEqual([]);
+    expect(saved.grammar).toMatchObject({ id, version: 2, status: 'DRAFT', extends: { id: base } });
+  });
+
+  it('WP-719 AC3 Q-877 a shared pack that lands while the publish runs answers CONFLICT', async () => {
+    const { messageType, id } = await draftAtOne('race');
+    const repo = createGrammarsRepository();
+    let land = false;
+    const source = databaseGrammarsSource(
+      {
+        db: ctx.app.db,
+        // The pack commits right after the publish looked for another row at the draft's version.
+        grammars: {
+          ...repo,
+          list: async (tx, filter) => {
+            const found = await repo.list(tx, filter);
+            if (land) {
+              land = false;
+              await sharedPack(messageType, 1);
+            }
+            return found;
+          },
+        },
+        blobs: ctx.blobs,
+        clock: { now: () => new Date() },
+        publisher: configPublisher({
+          db: ctx.app.db,
+          snapshots: ctx.snapshots,
+          clock: { now: () => new Date() },
+        }),
+        codeLists: async () => [],
+      },
+      T.acme,
+    );
+    land = true;
+    const before = await snapshotVersion(T.acme);
+    expect(await source.publish(id, async () => {})).toEqual({
+      errors: [
+        {
+          field: ['id'],
+          code: 'CONFLICT',
+          message: `The shared grammar json/${messageType}@1 has this name and version, and the draft does not extend it`,
+        },
+      ],
+    });
+    const [row] = await rows(T.acme, sql`select status, version from grammar where id = ${id}`);
+    expect(row).toEqual({ status: 'draft', version: 1 });
+    expect(await snapshotVersion(T.acme)).toBe(before);
+  });
+
+  it('WP-719 AC3 a draft that extends the shared grammar of its name is published as before', async () => {
+    const messageType = uniqueType('extend');
+    const base = await sharedPack(messageType, 1);
+    const draft = await saveDraft({
+      editype: 'JSON',
+      messageType,
+      extendsId: base,
+      body: overlayBody('overlay'),
+    });
+    expect(draft.errors).toEqual([]);
+    const r = await gql(yoga, PUBLISH, await as('developer'), { id: draft.grammar.id });
+    expect(r.body.data.publishGrammar.errors).toEqual([]);
+    expect(r.body.data.publishGrammar.grammar).toMatchObject({
+      status: 'PUBLISHED',
+      version: 2,
+      extends: { id: base },
+    });
   });
 });
 

@@ -282,15 +282,17 @@ describe('WP-538 bundle recompile', () => {
     expect(withStoredVersions(same, target)).toBe(same);
   });
 
-  it('REQ-CON-008 REQ-API-008 AC8 the audit image of a mapping holds no source or script', () => {
+  it('REQ-CON-008 REQ-API-008 AC8 WP-719 AC4 the audit image of a mapping holds no source or script, only its digest and length', () => {
     const image = mapping('M1', [version(1, SOURCE), version(2, SOURCE, { compiledJs: null })]);
     const audited = mappingAuditImage(image);
+    const digest = { sourceSha256: sourceHash(SOURCE), sourceBytes: Buffer.byteLength(SOURCE) };
     expect(audited?.versions).toEqual([
       {
         version: 1,
         sdkVersion: '9.9.9',
         sourceHash: sourceHash(SOURCE),
         notes: null,
+        ...digest,
         compiled: true,
       },
       {
@@ -298,6 +300,7 @@ describe('WP-538 bundle recompile', () => {
         sdkVersion: '9.9.9',
         sourceHash: sourceHash(SOURCE),
         notes: null,
+        ...digest,
         compiled: false,
       },
     ]);

@@ -1,5 +1,6 @@
 import type { BundleEntities, BundleEntity, BundleMappingVersion } from '@spur/db';
 import { SpurError } from '@spur/domain';
+import { sourceDigest } from '@spur/graphql';
 import type { CompileResult } from '@spur/script-runtime';
 import { compileMappingSource } from './mappings.ts';
 
@@ -154,10 +155,13 @@ export function withStoredVersions(bundle: BundleEntities, target: BundleEntitie
 }
 
 /**
- * The audit image of an imported mapping: its versions without `source`, `compiledJs` and
- * `sourceMap`, which hold the mapping's code (REQ-CON-008, REQ-API-008); the source hash, SDK
- * version and whether it is compiled stay, as in the `saveMappingDraft` audit.
+ * The audit and preview image of a mapping (Q-749): its versions without `source`, `compiledJs`
+ * and `sourceMap`, which hold the mapping's code (REQ-CON-008, REQ-API-008). Each version carries
+ * the source's `sourceSha256` and `sourceBytes` instead; the source hash, SDK version and whether
+ * it is compiled stay, as in the `saveMappingDraft` audit. `previewConfigImport` lists mapping
+ * changes through this image and the diff hash is computed over it.
  */
+// Q-749
 export function mappingAuditImage(
   image: Record<string, unknown> | null,
 ): Record<string, unknown> | null {
@@ -165,8 +169,9 @@ export function mappingAuditImage(
   return {
     ...image,
     versions: (image.versions as BundleMappingVersion[]).map(
-      ({ source: _s, compiledJs, sourceMap: _m, ...v }) => ({
+      ({ source, compiledJs, sourceMap: _m, ...v }) => ({
         ...v,
+        ...sourceDigest(source),
         compiled: compiledJs !== null,
       }),
     ),

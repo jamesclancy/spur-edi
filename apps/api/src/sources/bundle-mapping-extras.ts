@@ -10,7 +10,7 @@ import {
   type TenantTx,
 } from '@spur/db';
 import { canonicalJson, isSpurError, SpurError } from '@spur/domain';
-import type { ConfigChangeRec } from '@spur/graphql';
+import { type BaseLogger, type ConfigChangeRec, sourceDigest } from '@spur/graphql';
 import type { BlobStore } from '@spur/ports';
 import { parseCtxFixture } from '@spur/script-runtime/test-bench';
 import { sameAuthoredVersion } from './bundle-recompile.ts';
@@ -86,6 +86,8 @@ function draftChange(mapping: string, v: BundleMappingVersion): ConfigChangeRec 
       status: 'draft',
       sdkVersion: v.sdkVersion,
       sourceHash: v.sourceHash,
+      // Q-749: the source as its digest and length, as in the mapping audit images.
+      ...sourceDigest(v.source),
       compiled: v.compiledJs !== null,
       notes: v.notes,
       // Covers compiled script and source map too, so any change gives another diff hash.
@@ -225,13 +227,16 @@ export async function planMappingExtras(
 /**
  * Stores the planned test files under their new keys (REQ-BLOB-001: one object per file, before
  * the rows that name them commit). A key that already holds the file, from an apply that lost a
- * race, is kept: keys are write-once.
+ * race, is kept: keys are write-once. Each key this call wrote is pushed to `stored` as soon as
+ * it is written, so a caller whose import fails, here or later, can delete exactly those with
+ * `deleteTestFiles` and never a key another apply wrote. Returns `stored`.
  */
 export async function storeTestFiles(
   blobs: Pick<BlobStore, 'put'>,
   tenantId: string,
   plan: ExtrasPlan,
-): Promise<void> {
+  stored: string[] = [],
+): Promise<string[]> {
   for (const c of plan.testCases) {
     for (const [key, bytes] of [
       [c.inputBlobKey, c.input],
@@ -243,9 +248,36 @@ export async function storeTestFiles(
           artifactId: c.id,
           contentType: 'application/octet-stream',
         });
+        stored.push(key);
       } catch (error) {
         if (!isSpurError(error) || error.code !== 'CONFLICT') throw error;
       }
     }
   }
+  return stored;
+}
+
+/**
+ * Deletes the test files of an import that rolled back (backlog #314 review), best effort: every
+ * key is tried, a failure is logged with the key and the error code only, never file content
+ * (REQ-CON-008), and the keys that could not be deleted are returned.
+ */
+export async function deleteTestFiles(
+  blobs: Pick<BlobStore, 'delete'>,
+  keys: readonly string[],
+  logger?: BaseLogger,
+): Promise<string[]> {
+  const undeleted: string[] = [];
+  for (const key of keys) {
+    try {
+      await blobs.delete(key);
+    } catch (error) {
+      undeleted.push(key);
+      logger?.warn('bundle import test file not deleted after rollback', {
+        key,
+        code: isSpurError(error) ? error.code : 'INTERNAL',
+      });
+    }
+  }
+  return undeleted;
 }

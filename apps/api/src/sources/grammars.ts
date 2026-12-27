@@ -240,10 +240,12 @@ export function databaseGrammarsSource(
           const identity = {
             editype: input.editype,
             messageType: input.messageType,
-            version: nextDraftVersion(
-              existing?.version ?? null,
-              await grammars.maxVersion(tx, input.editype, input.messageType),
-            ),
+            version: await draftVersion(tx, grammars, {
+              id: existing?.id ?? null,
+              editype: input.editype,
+              messageType: input.messageType,
+              version: existing?.version ?? null,
+            }),
           };
           if (base !== null && extendsOwnVersion(identity, base)) {
             refuse(['input', 'extendsId'], 'CONFIG_INVALID', SELF_VERSION);
@@ -324,15 +326,26 @@ export function databaseGrammarsSource(
             }
           }
           const before = toGrammarRec(row);
-          // SPEC-Q-245: a later version (a newer shared pack) that appeared after the draft was
-          // made renumbers the draft above it, so the draft is never stranded. The stored body
-          // is rewritten with the identity it is published under.
-          const version = nextDraftVersion(
-            row.version,
-            await grammars.maxVersion(tx, row.editype, row.messageType),
-          );
+          // SPEC-Q-245, Q-877: a later version, or another row at the draft's own version (a
+          // newer shared pack), that appeared after the draft was made renumbers the draft above
+          // it, so the draft is never stranded. The stored body is rewritten with the identity it
+          // is published under.
+          const version = await draftVersion(tx, grammars, row);
           if (base !== null && extendsOwnVersion({ ...row, version }, base)) {
             refuse(['id'], 'CONFIG_INVALID', SELF_VERSION);
+          }
+          // Backlog #302 review: tenant grammars are found before shared ones of the same name
+          // and version (REQ-GRM-002), so a tenant grammar published beside a shared one it does
+          // not extend would silently replace it for the tenant's documents.
+          // Q-877: the renumbering above moves such a draft; this only guards against a pack
+          // that lands while the publish runs.
+          const shadowed = await sharedAt(tx, { ...row, version }, grammars);
+          if (shadowed !== undefined && shadowed.id !== row.extendsId) {
+            refuse(
+              ['id'],
+              'CONFLICT',
+              `The shared grammar ${ref(shadowed)} has this name and version, and the draft does not extend it`,
+            );
           }
           const body = storedBody(row.body as Record<string, unknown>, { ...row, version }, base);
           const checksum = sha256Hex(canonicalJson(body));
@@ -421,6 +434,51 @@ export function databaseGrammarsSource(
       };
     },
   };
+}
+
+/**
+ * The version a tenant draft is saved or published under: `nextDraftVersion`, and above the
+ * highest version when another row already holds the draft's own number (Q-877), such as a shared
+ * pack of the same message type and version loaded after the draft was made. `maxVersion` counts
+ * the draft itself, so that case needs its own lookup.
+ */
+// Q-877
+async function draftVersion(
+  tx: TenantTx,
+  grammars: GrammarsRepository,
+  draft: Pick<GrammarRow, 'editype' | 'messageType'> & {
+    id: string | null;
+    version: number | null;
+  },
+): Promise<number> {
+  const max = await grammars.maxVersion(tx, draft.editype, draft.messageType);
+  const version = nextDraftVersion(draft.version, max);
+  if (draft.id === null || version !== draft.version) return version;
+  const rows = await grammars.list(tx, { editype: draft.editype, search: draft.messageType });
+  const taken = rows.some(
+    (g) => g.id !== draft.id && g.messageType === draft.messageType && g.version === version,
+  );
+  return taken ? max + 1 : version;
+}
+
+/**
+ * The shared grammar (`tenant_id` null) of the row's editype, message type and version, if any.
+ * The repository has no lookup by identity, so the editype's rows matching the message type are
+ * listed and filtered here.
+ */
+async function sharedAt(
+  tx: TenantTx,
+  row: Pick<GrammarRow, 'editype' | 'messageType' | 'version'>,
+  grammars: GrammarsRepository,
+): Promise<GrammarRow | undefined> {
+  const rows = await grammars.list(tx, { editype: row.editype, search: row.messageType });
+  return rows.find(
+    (g) =>
+      g.tenantId === null &&
+      g.editype === row.editype &&
+      g.messageType === row.messageType &&
+      g.version === row.version,
+  );
 }
 
 /** Refusal message of `extendsOwnVersion`. */

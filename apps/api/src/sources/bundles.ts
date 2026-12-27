@@ -1,4 +1,4 @@
-import type { DestinationPolicy } from '@spur/channels';
+import type { ChannelRegistry, DestinationPolicy } from '@spur/channels';
 import { compileTenantConfig, publishTenantConfig } from '@spur/config-compiler';
 import {
   applyConfigImport,
@@ -26,6 +26,7 @@ import {
 } from '@spur/domain';
 import {
   apiError,
+  type BaseLogger,
   BUNDLE_CONTENT_TYPE,
   type BundlesSource,
   bundleExportedAudit,
@@ -42,6 +43,7 @@ import {
 import type { BlobStore, Clock, ConfigSnapshots, TrackingStore } from '@spur/ports';
 import {
   DRAFT_CHANGE_TYPE,
+  deleteTestFiles,
   EMPTY_PLAN,
   ExtrasIds,
   type ExtrasPlan,
@@ -54,6 +56,7 @@ import {
   recompileBundleMappings,
   withStoredVersions,
 } from './bundle-recompile.ts';
+import { channelInputErrors } from './channels.ts';
 import { compiledRules, tieErrors } from './config-shared.ts';
 import { channelDestinationIssues } from './destinations.ts';
 import { TEST_FILE_MAX_BYTES } from './mappings.ts';
@@ -61,7 +64,8 @@ import { TEST_FILE_MAX_BYTES } from './mappings.ts';
 export interface BundlesDeps {
   db: Database;
   bundles: BundlesRepository;
-  blobs: Pick<BlobStore, 'put' | 'presignGet' | 'get'>;
+  /** `delete` removes the test files of an import that rolled back (backlog #314 review). */
+  blobs: Pick<BlobStore, 'put' | 'presignGet' | 'get' | 'delete'>;
   clock: Clock;
   /** Where an applied import publishes the tenant's next config snapshot (WP-012). */
   snapshots: ConfigSnapshots;
@@ -76,6 +80,14 @@ export interface BundlesDeps {
    * channel saved through `upsertChannel` would be (REQ-CH-013). Off when absent.
    */
   destinations?: DestinationPolicy;
+  /**
+   * The API's channel registry (WP-401): every bundle channel's settings are checked with the
+   * registered schema of its type and direction, as `upsertChannel` checks them (Q-587). Off when
+   * absent, as in unit tests of other paths.
+   */
+  registry?: ChannelRegistry;
+  /** Where a test file that could not be deleted after a rollback is reported, by key only. */
+  logger?: BaseLogger;
 }
 
 /** What an import does to the stores besides reading them. */
@@ -125,9 +137,9 @@ interface LoadedBundle {
   extras: BundleMappingExtras[];
 }
 interface ImportDiff {
-  /** Every change, as the preview lists it and the diff hash covers it. */
+  /** Every change, as the preview lists it and the diff hash covers it (Q-749: digests). */
   changes: ConfigChangeRec[];
-  /** The entity changes `applyConfigImport` writes. */
+  /** The entity changes `applyConfigImport` writes, mapping versions with their source. */
   entityChanges: ConfigChangeRec[];
   /** The drafts and test cases written after the entities (WP-537). */
   plan: ExtrasPlan;
@@ -147,7 +159,7 @@ class ImportTie extends Error {}
  * The save-time destination check of CR-038 section 3 on the channels of a bundle, as
  * `upsertChannel` applies it through the settings schemas (REQ-CH-013). The bundle is refused
  * with CONFIG_INVALID naming the channel code and the field, never the value (REQ-CON-008).
- * // SPEC-Q-587
+ * With a registry, `bundleChannelSettingsFault` runs the whole schema check as well (Q-587).
  */
 export function bundleChannelDestinationFault(
   policy: DestinationPolicy | undefined,
@@ -164,6 +176,49 @@ export function bundleChannelDestinationFault(
   }
   if (problems.length === 0) return undefined;
   return new SpurError('CONFIG_INVALID', problems.join('; '), { details: { problems } });
+}
+
+/**
+ * Q-587: the settings of each channel a bundle creates or updates, checked with the registered
+ * schema of its type and direction, and its filename template, as `upsertChannel` checks them.
+ * Refused with CONFIG_INVALID naming the channel code and each field, never a value
+ * (REQ-CON-008); preview answers it as BAD_USER_INPUT and apply as a CONFIG_INVALID UserError.
+ */
+export function bundleChannelSettingsFault(
+  registry: ChannelRegistry | undefined,
+  changes: readonly ConfigChangeRec[],
+): SpurError | undefined {
+  if (registry === undefined) return undefined;
+  const problems: string[] = [];
+  for (const change of changes) {
+    if (bundleTypeOf(change.entityType) !== 'channels') continue;
+    const after = change.after as Record<string, unknown> | null;
+    if (after === null || typeof after !== 'object') continue;
+    const input = {
+      type: after.type as string,
+      direction: after.direction as 'in' | 'out',
+      // Parsed with the base schema already; the type's own schema decides here.
+      settings: after.settings as Record<string, unknown>,
+      filenameTemplate: (after.filenameTemplate ?? null) as string | null,
+    };
+    for (const error of channelInputErrors(registry, input)) {
+      // `['input', 'settings', 'host']` names `settings.host` of the channel.
+      problems.push(
+        `channels ${change.code} ${(error.field ?? []).slice(1).join('.')}: ${error.message}`,
+      );
+    }
+  }
+  if (problems.length === 0) return undefined;
+  return new SpurError('CONFIG_INVALID', problems.join('; '), { details: { problems } });
+}
+
+/** What the run error adds when an import that stored test files rolled back. */
+export function rolledBackNote(stored: number, undeleted: number): string {
+  if (stored === 0) return 'the import was rolled back';
+  if (undeleted === 0) {
+    return `the import was rolled back and the ${stored} test files it stored were deleted`;
+  }
+  return `the import was rolled back; ${undeleted} of the ${stored} test files it stored could not be deleted`;
 }
 
 /** A bundle fault as the API returns it. */
@@ -291,6 +346,8 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
       const runId = newId(deps.clock);
       const startedAt = deps.clock.now();
       const extrasIds = new ExtrasIds(() => newId(deps.clock));
+      // The test file keys this apply stored, deleted again if the transaction rolls back.
+      const stored: string[] = [];
       let applied: number;
       try {
         if (loaded.extras.length > 0) {
@@ -299,7 +356,7 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
           // stale import stores none. The transaction plans again with the same ids and keys.
           const before = await withTenant(db, tenant(), (tx) => diffIn(tx, loaded, extrasIds));
           if (before.diffHash !== expectedDiffHash) return { stale: true };
-          await storeTestFiles(blobs, tenant(), before.plan);
+          await storeTestFiles(blobs, tenant(), before.plan, stored);
         }
         const outcome = await withTenant<{ stale: true } | { applied: number }>(
           db,
@@ -329,11 +386,23 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
             return { applied: written.length };
           },
         );
-        if ('stale' in outcome) return outcome;
+        if ('stale' in outcome) {
+          // The transaction wrote nothing, so the files stored for it are deleted as well.
+          if (stored.length === 0) return outcome;
+          const undeleted = await deleteTestFiles(blobs, stored, deps.logger);
+          return { ...outcome, rolledBack: rolledBackNote(stored.length, undeleted.length) };
+        }
         applied = outcome.applied;
       } catch (error) {
+        // Backlog #314 review: nothing names the stored test files once the transaction rolled
+        // back, so they are deleted, as far as the store allows.
+        const undeleted = await deleteTestFiles(blobs, stored, deps.logger);
         const invalid = asInvalid(error);
-        if (invalid !== null) return invalid;
+        if (invalid !== null) {
+          if (stored.length === 0) return invalid;
+          const note = rolledBackNote(stored.length, undeleted.length);
+          return { ...invalid, invalid: `${invalid.invalid}; ${note}` };
+        }
         throw error;
       }
       // WP-502 rule: one snapshot per mutation, after it commits.
@@ -390,6 +459,10 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
     // SPEC-Q-660: a version the target holds with the same source is compared as stored.
     const entities = withStoredVersions(loaded.entities, target.entities);
     const entityChanges = configDiff(entities, target.entities, loaded.manifest.scope);
+    // Q-587: checked with the diff, so preview and apply refuse the bundle whatever hash the
+    // apply names, and before any test file is stored.
+    const unfit = bundleChannelSettingsFault(deps.registry, entityChanges);
+    if (unfit !== undefined) throw unfit;
     const plan =
       loaded.extras.length === 0
         ? EMPTY_PLAN
@@ -401,9 +474,10 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
             blobs,
             ids: extrasIds,
           });
-    // WP-537: the drafts and test cases follow the entity changes; a bundle without them
-    // gives the same changes and hash as before.
-    const changes = plan.changes.length === 0 ? entityChanges : [...entityChanges, ...plan.changes];
+    // Q-749: the preview lists mapping versions by source digest, never source or script, and
+    // the hash covers what it lists. WP-537: the drafts and test cases follow the entity changes.
+    const listed = entityChanges.map(previewChange);
+    const changes = plan.changes.length === 0 ? listed : [...listed, ...plan.changes];
     return {
       changes,
       entityChanges,
@@ -495,6 +569,15 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
 }
 
 const same = <T>(value: T): T => value;
+
+/** A change as the preview lists it and the diff hash covers it (Q-749). */
+// Q-749
+function previewChange(change: ConfigChangeRec): ConfigChangeRec {
+  if (bundleTypeOf(change.entityType) !== 'mappings') return change;
+  const image = (v: unknown) =>
+    mappingAuditImage(v as Record<string, unknown> | null) as ConfigChangeRec['after'];
+  return { ...change, before: image(change.before), after: image(change.after) };
+}
 
 /** Created-by of mapping versions in the preview's trial apply, which is always rolled back. */
 const SYSTEM_ACTOR = '00000000-0000-0000-0000-000000000000';

@@ -706,6 +706,24 @@ describe('WP-536 admin resolvers (REQ-API-008, section 15)', () => {
     }
   });
 
+  it('WP-719 AC2 a stale apply that deleted its test files says so in the CONFLICT UserError', async () => {
+    const rolledBack = 'the import was rolled back and the 2 test files it stored were deleted';
+    for (const [answer, message] of [
+      [{ stale: true as const }, 'The configuration changed since the preview; preview again'],
+      [
+        { stale: true as const, rolledBack },
+        `The configuration changed since the preview; preview again; ${rolledBack}`,
+      ],
+    ] as const) {
+      const ctx = ctxOf('admin', { bundles: { applyImport: async () => answer } });
+      const result = await run(APPLY, { key: BUNDLE_KEY }, ctx);
+      expect(result.data?.applyConfigImport).toEqual({
+        run: null,
+        errors: [{ field: ['expectedDiffHash'], code: 'CONFLICT', message }],
+      });
+    }
+  });
+
   it('REQ-API-009 SPEC-Q-217 an import whose snapshot was not published returns the run and an INTERNAL UserError', async () => {
     const ctx = ctxOf('admin', {
       bundles: {

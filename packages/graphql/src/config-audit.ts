@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { AuditEntry } from './audit.ts';
 import type {
   CodeListEntryRec,
@@ -136,7 +137,20 @@ export function codeListImportAudit(
   };
 }
 
-/** A mapping's audit image: its fields, and the version a change wrote with its source text. */
+/**
+ * What an audit image or an import preview holds of a mapping source instead of its text
+ * (Q-749): the lower-case hex SHA-256 of its UTF-8 bytes and their number. The source itself
+ * stays in the immutable mapping version (REQ-API-008, REQ-CON-008).
+ */
+// Q-749
+export function sourceDigest(source: string): { sourceSha256: string; sourceBytes: number } {
+  return {
+    sourceSha256: createHash('sha256').update(source, 'utf8').digest('hex'),
+    sourceBytes: Buffer.byteLength(source, 'utf8'),
+  };
+}
+
+/** A mapping's audit image: its fields, and the version a change wrote with its source digest. */
 export function mappingImage(
   mapping: Pick<
     MappingRec,
@@ -163,8 +177,8 @@ export function mappingImage(
             sourceHash: version.sourceHash,
             sdkVersion: version.sdkVersion,
             notes: version.notes,
-            // REQ-API-008: drafts and publishes keep the mapping source in the audit image.
-            source: version.source,
+            // Q-749: the source as its digest and length, never its text.
+            ...sourceDigest(version.source),
           },
         }),
     ...extra,

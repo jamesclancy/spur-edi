@@ -97,6 +97,22 @@ const ids = {
 
 const PUBLISHED_SOURCE = 'export default () => {}';
 
+/** Channel settings that pass the registered schemas, as bundle import checks them (Q-587). */
+const AS2_IN_SETTINGS = {
+  agreementId: 'a-0123456789abcdef0',
+  serverId: 's-0123456789abcdef0',
+  localProfileId: 'p-0123456789abcdef0',
+  partnerProfileId: 'p-0123456789abcdef1',
+};
+const AS2_IN_SETTINGS_V2 = { ...AS2_IN_SETTINGS, partnerProfileId: 'p-0123456789abcdef2' };
+const sftpSettings = (host: string, direction: 'in' | 'out') => ({
+  host,
+  port: 22,
+  username: 'spur',
+  hostKeys: [`SHA256:${'A'.repeat(43)}`],
+  ...(direction === 'in' ? { inboundPath: '/in' } : { outboundPath: '/out' }),
+});
+
 /** Acme gets one of every configuration entity, a channel secret reference among them. */
 async function seedAcmeConfig(db: DbClient['db']) {
   const published = await compileMapping({
@@ -113,7 +129,7 @@ async function seedAcmeConfig(db: DbClient['db']) {
         name: 'AS2 in',
         direction: 'in',
         type: 'as2',
-        settings: { url: 'https://acme.example/as2' },
+        settings: AS2_IN_SETTINGS,
         secretRef: SECRET_REF,
         timezone: 'UTC',
         archive: false,
@@ -126,7 +142,7 @@ async function seedAcmeConfig(db: DbClient['db']) {
         name: 'SFTP out',
         direction: 'out',
         type: 'sftp',
-        settings: { host: 'sftp.example', port: 22 },
+        settings: sftpSettings('sftp.example', 'out'),
         secretRef: `${SECRET_REF}-out`,
         scheduleCron: '*/5 * * * *',
         timezone: 'Europe/Amsterdam',
@@ -709,7 +725,7 @@ describe('AC3 AC4 Q-076 updates keep target secrets and refuse a stale preview',
     // The source changes a channel and the EDIFACT profile.
     await withTenant(owner.db, T.acme, async (tx) => {
       await tx.execute(
-        sql`UPDATE channel SET settings = ${JSON.stringify({ url: 'https://acme.example/as2/v2' })}::jsonb WHERE id = ${ids.channelIn}`,
+        sql`UPDATE channel SET settings = ${JSON.stringify(AS2_IN_SETTINGS_V2)}::jsonb WHERE id = ${ids.channelIn}`,
       );
       await tx.execute(
         sql`UPDATE envelope_profile SET settings = settings || '{"syntaxIdentifier":"UNOB"}'::jsonb WHERE id = ${ids.edifactProfile}`,
@@ -777,7 +793,7 @@ describe('AC3 AC4 Q-076 updates keep target secrets and refuse a stale preview',
     );
     expect(ch).toEqual({
       secret_ref: CHANNEL_SECRET,
-      settings: { url: 'https://acme.example/as2/v2' },
+      settings: AS2_IN_SETTINGS_V2,
     });
     const [profile] = await rows(
       TARGET,
@@ -1335,7 +1351,7 @@ describe('WP-522b Q-338 bundles carry the acknowledgement leg by route code and 
         name: code,
         direction,
         type: 'sftp',
-        settings: { host: `${code.toLowerCase()}.example`, port: 22 },
+        settings: sftpSettings(`${code.toLowerCase()}.example`, direction),
         timezone: 'UTC',
         archive: false,
         active: true,

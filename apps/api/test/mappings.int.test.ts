@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createGrammarsRepository, createMappingsRepository, SEED_IDS, withTenant } from '@spur/db';
 import { mapping, translationRule } from '@spur/db/schema';
@@ -388,13 +388,18 @@ describe('AC10 REQ-ARC-006 snapshot publish of mappings', () => {
 });
 
 describe('AC11 REQ-API-008 mapping mutations write one audit event each', () => {
-  it('REQ-API-008 saveMappingDraft, upsertMappingTestCase and publishMapping, with the source in the after image', async () => {
+  it('REQ-API-008 WP-719 AC4 saveMappingDraft, upsertMappingTestCase and publishMapping, with the source digest and length, never the source (Q-749)', async () => {
     const saved = await save(draftInput());
     const id = saved.mapping?.id as string;
     expect(await auditCount(T.acme, 'saveMappingDraft', id)).toBe(1);
     const draftAudit = await lastAudit(T.acme, 'saveMappingDraft', id);
     expect(draftAudit.before).toBeNull();
-    expect(draftAudit.after).toMatchObject({ version: { status: 'draft', source: SOURCE } });
+    const digest = {
+      sourceSha256: createHash('sha256').update(SOURCE, 'utf8').digest('hex'),
+      sourceBytes: Buffer.byteLength(SOURCE, 'utf8'),
+    };
+    expect(draftAudit.after).toMatchObject({ version: { status: 'draft', ...digest } });
+    expect(draftAudit.after.version).not.toHaveProperty('source');
     const caseId = await addCase(id, 'pass');
     expect(await auditCount(T.acme, 'upsertMappingTestCase', caseId)).toBe(1);
     const caseAudit = await lastAudit(T.acme, 'upsertMappingTestCase', caseId);
@@ -406,7 +411,14 @@ describe('AC11 REQ-API-008 mapping mutations write one audit event each', () => 
     expect(await auditCount(T.acme, 'publishMapping', id)).toBe(1);
     const pub = await lastAudit(T.acme, 'publishMapping', id);
     expect(pub.before).toMatchObject({ currentVersionId: null, version: { status: 'draft' } });
-    expect(pub.after).toMatchObject({ version: { status: 'published', source: SOURCE } });
+    expect(pub.after).toMatchObject({ version: { status: 'published', ...digest } });
+    // No audit event of either mutation holds the mapping source anywhere.
+    const images = await rows(
+      T.acme,
+      sql`select before, after from audit_event where entity_id = ${id} and action in ('saveMappingDraft', 'publishMapping')`,
+    );
+    expect(images).toHaveLength(2);
+    expect(JSON.stringify(images)).not.toContain('checkOrderNumber');
   });
 });
 

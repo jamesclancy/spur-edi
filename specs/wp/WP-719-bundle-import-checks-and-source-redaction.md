@@ -21,7 +21,7 @@ decided 2026-12-26).
 ## Acceptance criteria
 - [ ] AC1 Importing a bundle whose channel settings miss a required field of its type is refused at preview and apply with a `UserError` naming the channel and field (Q-587).
 - [ ] AC2 An import that fails after storing test files leaves none of them in the blob store (memory and local S3 tests) and the run error says the import was rolled back (backlog #314 review).
-- [ ] AC3 Publishing a tenant grammar at a shared grammar's name and version without `extends` answers `CONFLICT`; with `extends` it is allowed as before (backlog #302 review).
+- [ ] AC3 Publishing a tenant grammar at a shared grammar's name and version without `extends` answers `CONFLICT`; with `extends` it is allowed as before (backlog #302 review). Q-877: a draft whose version another grammar row already holds (a shared pack of the same name and version loaded after the draft was made) is renumbered to the next free version on save and on publish, as Q-245 does; the `CONFLICT` stays only as a guard for a pack that lands while the publish runs.
 - [ ] AC4 No `audit_event` written by `saveMappingDraft`, `publishMapping` or an import, and no import preview, contains mapping source; each shows the digest and length (REQ-API-008, backlog #314 and #317).
 - [ ] AC5 An import preview made before this change cannot be applied after it (the diff hash differs) and answers the existing hash-mismatch error (Q-749 point 2).
 

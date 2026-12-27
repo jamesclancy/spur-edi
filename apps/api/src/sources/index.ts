@@ -56,7 +56,7 @@ import { type ScheduleSync, syncingSnapshots } from './schedules.ts';
 export function realSources(deps: {
   db: Database;
   tracking: TrackingStore;
-  blobs: Pick<BlobStore, 'put' | 'presignGet' | 'get'>;
+  blobs: Pick<BlobStore, 'put' | 'presignGet' | 'get' | 'delete'>;
   /** Artifact lists and dashboard statistics (WP-504, REQ-API-011). */
   search: Pick<SearchIndex, 'query' | 'aggregate'>;
   /** Config snapshots an applied import publishes to (WP-012). */
@@ -114,6 +114,9 @@ export function realSources(deps: {
     tracking: deps.tracking,
     sourceEnv: deps.sourceEnv ?? 'local',
     ...(deps.destinations === undefined ? {} : { destinations: deps.destinations }),
+    // Q-587: bundle channels are checked with the registered settings schemas.
+    registry: deps.channelRegistry,
+    ...(deps.logger ? { logger: deps.logger } : {}),
   };
   const publisher = configPublisher({ ...deps, snapshots });
   const codeListsRepo = createCodeListsRepository();

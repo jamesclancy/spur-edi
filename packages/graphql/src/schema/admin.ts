@@ -35,6 +35,9 @@ import {
 } from './common.ts';
 import { RunPayload } from './runs.ts';
 
+/** The UserError message of an apply whose diff changed since the preview. */
+const STALE_IMPORT = 'The configuration changed since the preview; preview again';
+
 const throwNotFound = (what: string, id: string): never => {
   throw notFound(what, id);
 };
@@ -401,7 +404,10 @@ builder.mutationFields((t) => ({
           {
             field: ['expectedDiffHash'],
             code: 'CONFLICT',
-            message: 'The configuration changed since the preview; preview again',
+            message:
+              result.rolledBack === undefined
+                ? STALE_IMPORT
+                : `${STALE_IMPORT}; ${result.rolledBack}`,
           },
         ]);
       }

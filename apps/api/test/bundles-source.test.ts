@@ -1,14 +1,27 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { createMemoryTrackingStore, MemoryBlobStore } from '@spur/adapters-local';
-import type { BundleEntities, BundlesRepository, Database, ImportChange } from '@spur/db';
-import { type BundleContent, buildBundleArchive, SpurError } from '@spur/domain';
-import type { AuditEntry } from '@spur/graphql';
+import {
+  type BundleEntities,
+  type BundlesRepository,
+  type Database,
+  type ImportChange,
+  parseBundleEntities,
+  splitMappingExtras,
+} from '@spur/db';
+import { type BundleContent, buildBundleArchive, readBundleArchive, SpurError } from '@spur/domain';
+import { type AuditEntry, configDiff, diffHashOf } from '@spur/graphql';
 import { sourceHash } from '@spur/script-runtime';
 import { describe, expect, it } from 'vitest';
-import { type ConfigImporter, databaseBundlesSource } from '../src/sources/bundles.ts';
-import { compileMappingSource } from '../src/sources/mappings.ts';
-import { clock, T, U } from './fakes.ts';
+import { deleteTestFiles } from '../src/sources/bundle-mapping-extras.ts';
+import { recompileBundleMappings } from '../src/sources/bundle-recompile.ts';
+import {
+  type ConfigImporter,
+  databaseBundlesSource,
+  rolledBackNote,
+} from '../src/sources/bundles.ts';
+import { compileMappingSource, TEST_FILE_MAX_BYTES } from '../src/sources/mappings.ts';
+import { captureLogger, clock, T, U } from './fakes.ts';
 
 // Unit tests of the WP-522 import paths of the Postgres bundles source over in-memory stores and
 // a stand-in importer; bundles.int.test.ts runs the same paths against Postgres.
@@ -331,7 +344,10 @@ describe('WP-538 bundles source: mapping scripts are recompiled', () => {
       sdkVersion: compiled.sdkVersion,
       sourceHash: compiled.sourceHash,
     };
-    expect(diff.changes[0]?.after).toMatchObject({ versions: [expected] });
+    // Q-749: the preview lists the version by its source digest; the writes carry the compile.
+    expect(diff.changes[0]?.after).toMatchObject({
+      versions: [{ sdkVersion: compiled.sdkVersion, sourceHash: compiled.sourceHash }],
+    });
     expect(JSON.stringify(diff.changes)).not.toContain('TAMPERED');
     const result = await s.source.applyImport(key, diff.diffHash, U.ada, s.record);
     expect('run' in result).toBe(true);
@@ -366,5 +382,86 @@ describe('WP-538 bundles source: mapping scripts are recompiled', () => {
     expect(await s.source.applyImport(key, 'h', U.ada, s.record)).toEqual(invalid);
     expect(s.calls).toMatchObject({ apply: [], compile: 0, publish: 0 });
     expect(s.audits).toEqual([]);
+  });
+});
+
+// WP-719 (Q-749): previews and import audits list mapping versions by source digest and length.
+describe('WP-719 bundles source: mapping source digests', () => {
+  const digest = {
+    sourceSha256: createHash('sha256').update(MAPPING_SOURCE, 'utf8').digest('hex'),
+    sourceBytes: Buffer.byteLength(MAPPING_SOURCE, 'utf8'),
+  };
+
+  it('WP-719 AC4 REQ-API-008 the preview and the import audit show the digest and length, never the source', async () => {
+    const s = setup();
+    const key = await s.stage(mappingArchive());
+    const diff = await s.source.previewImport(key);
+    if ('invalid' in diff) throw new Error(diff.invalid);
+    const after = diff.changes[0]?.after as { versions: Record<string, unknown>[] } | undefined;
+    const version = after?.versions[0];
+    expect(version).toMatchObject({ version: 1, compiled: true, ...digest });
+    for (const field of ['source', 'compiledJs', 'sourceMap']) {
+      expect(version).not.toHaveProperty(field);
+    }
+    expect(JSON.stringify(diff)).not.toContain('defineMapping');
+    expect(diff.diffHash).toBe(diffHashOf(diff.changes));
+    const result = await s.source.applyImport(key, diff.diffHash, U.ada, s.record);
+    expect('run' in result).toBe(true);
+    // The writes still carry the source; the audit entries do not.
+    expect(JSON.stringify(s.calls.apply)).toContain('defineMapping');
+    expect(s.audits[0]?.after).toMatchObject({ versions: [{ version: 1, ...digest }] });
+    expect(JSON.stringify(s.audits)).not.toContain('defineMapping');
+  });
+
+  it('WP-719 AC5 Q-749 point 2 a preview hashed over the source before this change is stale', async () => {
+    const s = setup();
+    const bytes = mappingArchive();
+    const key = await s.stage(bytes);
+    const diff = await s.source.previewImport(key);
+    if ('invalid' in diff) throw new Error(diff.invalid);
+    // The hash a preview made before WP-719 gave: over the changes with the versions' source.
+    const read = readBundleArchive(bytes);
+    if (!read.ok) throw new Error(read.message);
+    const entities = await recompileBundleMappings(
+      parseBundleEntities(read.content, { testFileMaxBytes: TEST_FILE_MAX_BYTES }),
+    );
+    const oldHash = diffHashOf(configDiff(splitMappingExtras(entities).core, empty(), 'all'));
+    expect(oldHash).not.toBe(diff.diffHash);
+    s.calls.apply.length = 0;
+    // The resolver answers `stale` with the existing CONFLICT UserError on expectedDiffHash.
+    expect(await s.source.applyImport(key, oldHash, U.ada, s.record)).toEqual({ stale: true });
+    expect(s.calls).toMatchObject({ apply: [], publish: 0 });
+    expect(s.audits).toEqual([]);
+  });
+});
+
+describe('WP-719 backlog #314 review test files of a rolled-back import', () => {
+  it('WP-719 AC2 deleteTestFiles tries every key and logs a failure with its key and code only', async () => {
+    const logger = captureLogger();
+    const deleted: string[] = [];
+    const blobs = {
+      delete: async (key: string) => {
+        if (key === 'k2') throw new SpurError('INTERNAL', 'store down');
+        deleted.push(key);
+      },
+    };
+    expect(await deleteTestFiles(blobs, ['k1', 'k2', 'k3'], logger)).toEqual(['k2']);
+    expect(deleted).toEqual(['k1', 'k3']);
+    expect(logger.lines).toEqual([
+      {
+        message: 'bundle import test file not deleted after rollback',
+        data: { key: 'k2', code: 'INTERNAL' },
+      },
+    ]);
+  });
+
+  it('WP-719 AC2 the run error says the import was rolled back and what became of its files', () => {
+    expect(rolledBackNote(4, 0)).toBe(
+      'the import was rolled back and the 4 test files it stored were deleted',
+    );
+    expect(rolledBackNote(4, 1)).toBe(
+      'the import was rolled back; 1 of the 4 test files it stored could not be deleted',
+    );
+    expect(rolledBackNote(0, 0)).toBe('the import was rolled back');
   });
 });

@@ -389,7 +389,7 @@ describe('WP-538 AC3 AC8 a source that does not compile refuses the bundle', () 
 });
 
 describe('WP-538 AC5 AC6 AC7 preview, hash and round trip', () => {
-  it('Q-217 REQ-API-009 AC5 an export from before the change previews with the hash main computes', async () => {
+  it('WP-719 AC5 Q-749 point 2 a preview hashed over the source, as before WP-719, cannot be applied; it answers the hash-mismatch error', async () => {
     const target = await emptyTenant();
     const read = readBundleArchive(exported);
     if (!read.ok) throw new Error(read.message);
@@ -399,12 +399,27 @@ describe('WP-538 AC5 AC6 AC7 preview, hash and round trip', () => {
     const empty = Object.fromEntries(
       Object.keys(core).map((k) => [k, []]),
     ) as unknown as BundleContent;
+    // The changes and hash a preview gave before WP-719: mapping versions with their source.
     const before = configDiff(core as unknown as BundleContent, empty, read.manifest.scope);
-    const diff = await importInto(target, exported);
-    // The hash covers every change, so equal hashes mean the same changes as on main.
+    const { key, body } = await preview(target, exported);
+    expect(body.errors).toBeUndefined();
+    const diff = body.data?.previewConfigImport as { diffHash: string; changes: Change[] };
     expect(before).toHaveLength(2);
     expect(diff.changes).toHaveLength(2);
-    expect(diff.diffHash).toBe(diffHashOf(before));
+    const oldHash = diffHashOf(before);
+    expect(diff.diffHash).not.toBe(oldHash);
+    expect(await apply(target, key, oldHash)).toEqual({
+      run: null,
+      errors: [
+        {
+          field: ['expectedDiffHash'],
+          code: 'CONFLICT',
+          message: 'The configuration changed since the preview; preview again',
+        },
+      ],
+    });
+    // A fresh preview's hash applies.
+    expect((await apply(target, key, diff.diffHash)).errors).toEqual([]);
   });
 
   it('Q-655 REQ-API-009 AC6 bundles differing only in compiled fields give the same changes and hash', async () => {

@@ -130,7 +130,13 @@ beforeAll(async () => {
       name: 'AS2 in',
       direction: 'in',
       type: 'as2',
-      settings: { url: 'https://acme.example/as2' },
+      // Settings the registered as2 schema accepts: bundle import checks them (Q-587, WP-719).
+      settings: {
+        agreementId: 'a-0123456789abcdef0',
+        serverId: 's-0123456789abcdef0',
+        localProfileId: 'p-0123456789abcdef0',
+        partnerProfileId: 'p-0123456789abcdef1',
+      },
       secretRef: SECRET_REF,
       timezone: 'UTC',
       archive: false,
