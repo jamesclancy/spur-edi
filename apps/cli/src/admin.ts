@@ -6,6 +6,8 @@ import type { CliIo, OperatorInvoke } from './main.ts';
 // `spur admin create-tenant` (WP-606b, Q-698): makes a tenant and its first admin in an AWS
 // environment through the `migrate` function, with the operator's own AWS credentials (the
 // default chain). Exit codes: 0 ok, 1 the request was refused, 2 usage.
+// `spur admin recompile-mappings` (WP-721) prints the function's stored-script check of a tenant
+// and exits 1 when a version differs (or the request was refused), 0 when none does.
 
 const EXIT_OK = 0;
 const EXIT_FAILED = 1;
@@ -13,6 +15,7 @@ const EXIT_USAGE = 2;
 
 export const ADMIN_USAGE = `Usage: spur admin create-tenant --env <name> --slug <slug> --name <name>
          --admin-email <email> [--api-key-name <name>] [--region <region>]
+       spur admin recompile-mappings --env <name> --tenant <id> [--region <region>]
 
 Creates the tenant <slug> in the environment <name> by invoking its spur-<name>-migrate
 function, with your AWS credentials (the default chain: AWS_PROFILE, environment, SSO).
@@ -30,6 +33,12 @@ Options:
   --api-key-name <name>   also make an admin API key with this name
   --region <region>       the AWS region; default from your AWS configuration
   -h, --help              show this help
+
+recompile-mappings compiles every mapping version of the tenant <id> again from its source
+and lists each version whose stored script differs; it changes no version. Exit codes:
+0 no version differs, 1 a version differs or the request was refused, 2 usage error.
+
+  --tenant <id>           the tenant id (a UUID)
 `;
 
 const OPTIONS = {
@@ -57,6 +66,29 @@ const resultSchema = z.object({
     .string()
     .regex(/^spur_[A-Za-z0-9_-]+$/)
     .optional(),
+});
+
+const RECOMPILE_OPTIONS = {
+  env: { type: 'string' },
+  tenant: { type: 'string' },
+  region: { type: 'string' },
+  help: { type: 'boolean', short: 'h' },
+} as const;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The `recompile-mappings` answer (WP-721); ids and reason codes only, never a source. */
+const recompileResultSchema = z.object({
+  command: z.literal('recompile-mappings'),
+  checked: z.number().int().nonnegative(),
+  differing: z.array(
+    z.object({
+      tenantId: z.uuid(),
+      mappingId: z.uuid(),
+      versionId: z.uuid(),
+      reason: z.string().regex(/^[a-z-]{1,40}$/),
+    }),
+  ),
 });
 
 /** A Lambda error answer: `errorMessage` is the function's message. */
@@ -115,6 +147,37 @@ function parse(argv: string[]) {
   return { help: false as const, env, region: values.region, input: input.data };
 }
 
+function parseRecompile(argv: string[]) {
+  let parsed: ReturnType<
+    typeof parseArgs<{ options: typeof RECOMPILE_OPTIONS; allowPositionals: true }>
+  >;
+  try {
+    parsed = parseArgs({
+      args: argv,
+      options: RECOMPILE_OPTIONS,
+      allowPositionals: true,
+      strict: true,
+    });
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error));
+  }
+  const { values, positionals } = parsed;
+  if (values.help) return { help: true as const };
+  if (positionals.length > 0) throw new UsageError(`unexpected argument ${positionals[0]}`);
+  const missing = (['env', 'tenant'] as const).filter((f) => values[f] === undefined);
+  if (missing.length > 0)
+    throw new UsageError(`missing ${missing.map((f) => `--${f}`).join(', ')}`);
+  const env = String(values.env);
+  if (!ENV_NAME.test(env)) throw new UsageError('--env must be a lower-case environment name');
+  // Q-920: a tenant is required.
+  const tenantId = String(values.tenant);
+  if (!UUID.test(tenantId)) throw new UsageError('--tenant must be a tenant id (a UUID)');
+  if (values.region !== undefined && !REGION.test(values.region)) {
+    throw new UsageError('--region must be an AWS region such as eu-west-1');
+  }
+  return { help: false as const, env, region: values.region, tenantId: tenantId.toLowerCase() };
+}
+
 /** Loads the AWS SDK only when a request is sent, never for usage or --help. */
 const defaultInvoke: OperatorInvoke = async ({ region, ...call }) => {
   const { createOperatorLambdaInvoke } = await import('@spur/adapters-aws');
@@ -127,6 +190,7 @@ export async function adminCommand(argv: string[], io: CliIo): Promise<number> {
     io.stdout(ADMIN_USAGE);
     return EXIT_OK;
   }
+  if (command === 'recompile-mappings') return recompileCommand(rest, io);
   if (command !== 'create-tenant') {
     return usage(io, command === undefined ? 'missing command' : `unknown command ${command}`);
   }
@@ -142,34 +206,13 @@ export async function adminCommand(argv: string[], io: CliIo): Promise<number> {
     return EXIT_OK;
   }
 
-  const invoke = io.operatorInvoke ?? defaultInvoke;
-  let answer: { payload: string; functionError?: string | undefined };
-  try {
-    answer = await invoke({
-      functionName: `spur-${args.env}-migrate`,
-      payload: JSON.stringify({ command: 'create-tenant', ...args.input }),
-      ...(args.region === undefined ? {} : { region: args.region }),
-    });
-  } catch (error) {
-    // The AWS API refused the call (no credentials, no permission, no such function).
-    const name = error instanceof Error ? error.name : 'Error';
-    const message = error instanceof Error ? error.message : String(error);
-    io.stderr(`spur admin: the invoke was refused: ${name}: ${oneLine(message)}\n`);
-    return EXIT_FAILED;
-  }
-
-  let body: unknown;
-  try {
-    body = JSON.parse(answer.payload);
-  } catch {
-    body = undefined;
-  }
-  if (answer.functionError !== undefined) {
-    const failure = functionErrorSchema.safeParse(body);
-    const reason = failure.success ? oneLine(failure.data.errorMessage) : answer.functionError;
-    io.stderr(`spur admin: create-tenant was refused: ${reason}\n`);
-    return EXIT_FAILED;
-  }
+  const body = await invokeMigrate(
+    io,
+    'create-tenant',
+    args,
+    JSON.stringify({ command: 'create-tenant', ...args.input }),
+  );
+  if (body === REFUSED) return EXIT_FAILED;
   const result = resultSchema.safeParse(body);
   if (!result.success) {
     io.stderr(
@@ -203,4 +246,84 @@ export async function adminCommand(argv: string[], io: CliIo): Promise<number> {
     }
   }
   return EXIT_OK;
+}
+
+/** The function answered with an error, or the call was refused; already reported. */
+const REFUSED = Symbol('refused');
+
+/** Invokes `spur-<env>-migrate` and returns its parsed answer, or REFUSED once reported. */
+async function invokeMigrate(
+  io: CliIo,
+  command: string,
+  args: { env: string; region?: string | undefined },
+  payload: string,
+): Promise<unknown> {
+  const invoke = io.operatorInvoke ?? defaultInvoke;
+  let answer: { payload: string; functionError?: string | undefined };
+  try {
+    answer = await invoke({
+      functionName: `spur-${args.env}-migrate`,
+      payload,
+      ...(args.region === undefined ? {} : { region: args.region }),
+    });
+  } catch (error) {
+    // The AWS API refused the call (no credentials, no permission, no such function).
+    const name = error instanceof Error ? error.name : 'Error';
+    const message = error instanceof Error ? error.message : String(error);
+    io.stderr(`spur admin: the invoke was refused: ${name}: ${oneLine(message)}\n`);
+    return REFUSED;
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(answer.payload);
+  } catch {
+    body = undefined;
+  }
+  if (answer.functionError !== undefined) {
+    const failure = functionErrorSchema.safeParse(body);
+    const reason = failure.success ? oneLine(failure.data.errorMessage) : answer.functionError;
+    io.stderr(`spur admin: ${command} was refused: ${reason}\n`);
+    return REFUSED;
+  }
+  return body;
+}
+
+/** `spur admin recompile-mappings` (WP-721 deliverable 2). */
+async function recompileCommand(argv: string[], io: CliIo): Promise<number> {
+  let args: ReturnType<typeof parseRecompile>;
+  try {
+    args = parseRecompile(argv);
+  } catch (error) {
+    if (error instanceof UsageError) return usage(io, error.message);
+    throw error;
+  }
+  if (args.help) {
+    io.stdout(ADMIN_USAGE);
+    return EXIT_OK;
+  }
+  const body = await invokeMigrate(
+    io,
+    'recompile-mappings',
+    args,
+    JSON.stringify({ command: 'recompile-mappings', tenantId: args.tenantId }),
+  );
+  if (body === REFUSED) return EXIT_FAILED;
+  const result = recompileResultSchema.safeParse(body);
+  if (!result.success) {
+    io.stderr(
+      'spur admin: the function answered with something other than a recompile-mappings result\n',
+    );
+    return EXIT_FAILED;
+  }
+  const { checked, differing } = result.data;
+  const lines = [
+    `checked: ${checked}`,
+    `differing: ${differing.length}`,
+    ...differing.map(
+      (d) =>
+        `tenantId=${d.tenantId} mappingId=${d.mappingId} versionId=${d.versionId} reason=${d.reason}`,
+    ),
+  ];
+  io.stdout(`${lines.join('\n')}\n`);
+  return differing.length === 0 ? EXIT_OK : EXIT_FAILED;
 }

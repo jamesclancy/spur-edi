@@ -170,3 +170,59 @@ describe('WP-606b spur admin create-tenant', () => {
     expect(h.out()).toBe(ADMIN_USAGE);
   });
 });
+
+const VERSION = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
+const MAPPING = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a6c';
+const RECOMPILE = ['admin', 'recompile-mappings', '--env', 'staging', '--tenant', TENANT];
+const report = (differing: Record<string, unknown>[]) => () => ({
+  payload: JSON.stringify({ command: 'recompile-mappings', checked: 4, differing }),
+});
+
+describe('WP-721 spur admin recompile-mappings', () => {
+  it('WP-721 AC2 exits 1 and prints the report when a version differs', async () => {
+    const h = harness(
+      report([
+        { tenantId: TENANT, mappingId: MAPPING, versionId: VERSION, reason: 'script-differs' },
+      ]),
+    );
+    expect(await runCli(RECOMPILE, h.io)).toBe(1);
+    expect(h.out()).toContain('checked: 4');
+    expect(h.out()).toContain('differing: 1');
+    expect(h.out()).toContain(
+      `tenantId=${TENANT} mappingId=${MAPPING} versionId=${VERSION} reason=script-differs`,
+    );
+    expect(h.calls[0]?.functionName).toBe('spur-staging-migrate');
+    expect(JSON.parse(h.calls[0]?.payload ?? '')).toEqual({
+      command: 'recompile-mappings',
+      tenantId: TENANT,
+    });
+  });
+
+  it('WP-721 AC2 exits 0 when no version differs', async () => {
+    const h = harness(report([]));
+    expect(await runCli(RECOMPILE, h.io)).toBe(0);
+    expect(h.out()).toContain('differing: 0');
+    expect(h.err()).toBe('');
+  });
+
+  it('WP-721 AC2 a refused invoke or an unexpected answer exits 1 with a message', async () => {
+    const refused = harness(() => ({
+      payload: JSON.stringify({ errorType: 'SpurError', errorMessage: 'No such tenant' }),
+      functionError: 'Unhandled',
+    }));
+    expect(await runCli(RECOMPILE, refused.io)).toBe(1);
+    expect(refused.err()).toContain('recompile-mappings was refused: No such tenant');
+    const odd = harness(() => ({ payload: '{"command":"migrate"}' }));
+    expect(await runCli(RECOMPILE, odd.io)).toBe(1);
+    expect(odd.err()).toContain('something other than a recompile-mappings result');
+  });
+
+  it('WP-721 Q-920 a missing or malformed --tenant is a usage error and nothing is invoked', async () => {
+    for (const args of [RECOMPILE.slice(0, 4), [...RECOMPILE.slice(0, 5), 'acme']]) {
+      const h = harness(report([]));
+      expect(await runCli(args, h.io)).toBe(2);
+      expect(h.err()).toContain('--tenant');
+      expect(h.calls).toEqual([]);
+    }
+  });
+});

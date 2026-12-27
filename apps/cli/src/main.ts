@@ -43,7 +43,7 @@ export interface CliIo {
 export const USAGE = `Usage: spur mapping test <dir> [--json] [--case <name>]
        spur run <routeCode> | --file <path> --channel <code> (spur run --help)
        spur config pull | diff | push ... (spur config --help)
-       spur admin create-tenant ... (spur admin --help)
+       spur admin create-tenant | recompile-mappings ... (spur admin --help)
 
 Runs the test cases of the mapping in <dir> and exits 0 when all pass.
 

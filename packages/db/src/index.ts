@@ -4,6 +4,7 @@ export * from './config-lock.ts';
 export * from './dev-seed.ts';
 export * from './identity.ts';
 export * from './jsonb.ts';
+export * from './mapping-recompile.ts';
 export * from './migrate.ts';
 export * from './repositories/api-keys.ts';
 export * from './repositories/audit.ts';

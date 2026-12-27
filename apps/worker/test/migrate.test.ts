@@ -6,8 +6,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OpenSearchTransport } from '@spur/adapters-aws';
-import type { CreateTenantInput, CreateTenantResult } from '@spur/db';
+import type { CreateTenantInput, CreateTenantResult, StoredMappingVersion } from '@spur/db';
 import { type Migration, sha256 } from '@spur/db';
+import { type CompileResult, SDK_VERSION } from '@spur/script-runtime';
 import { INDEX_TEMPLATE_NAME, ISM_POLICY_ID } from '@spur/search';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
@@ -16,6 +17,7 @@ import {
   type MigrateHandlerOptions,
   scramSha256Verifier,
 } from '../src/lambda/migrate.ts';
+import { type RecompileMappingsReport, recompileReason } from '../src/lambda/recompile-mappings.ts';
 
 const REGION = 'us-east-1';
 const OWNER_ARN = 'arn:aws:secretsmanager:us-east-1:111111111111:secret:spur/test/db/owner-AbCdEf';
@@ -476,5 +478,129 @@ describe('scramSha256Verifier (Q-692)', () => {
     expect(scramSha256Verifier('pencil', salt)).toBe(a);
     expect(scramSha256Verifier('pencil')).not.toBe(scramSha256Verifier('pencil'));
     expect(scramSha256Verifier('pencil', salt)).not.toBe(scramSha256Verifier('pencil2', salt));
+  });
+});
+
+const VERSION_ID = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
+const MAPPING_ID = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a6c';
+const SECRET_SOURCE = 'export default defineMapping(() => "b721-private-source")';
+
+/** The migrate handler with a recording check in place of the database one. */
+function recompileSetup(report: RecompileMappingsReport) {
+  const t = setup();
+  const calls: { tenantId: string; session: MigrateConnection }[] = [];
+  const handler = createMigrateHandler(t.env, {
+    ...t.options,
+    recompileMappings: async (session, tenantId) => {
+      calls.push({ tenantId, session });
+      return report;
+    },
+  });
+  return { ...t, calls, handler };
+}
+
+describe('migrate Lambda recompile-mappings command (WP-721 deliverable 1)', () => {
+  const differing = {
+    checked: 3,
+    differing: [
+      {
+        tenantId: TENANT_ID,
+        mappingId: MAPPING_ID,
+        versionId: VERSION_ID,
+        reason: 'script-differs',
+      },
+    ],
+  } satisfies RecompileMappingsReport;
+
+  it('WP-721 AC1 runs the check for the tenant on the owner session and returns the report', async () => {
+    const t = recompileSetup(differing);
+    await t.handler({ command: 'migrate' });
+    const before = t.database.statements.length;
+    const result = await t.handler({ command: 'recompile-mappings', tenantId: TENANT_ID });
+    expect(result).toEqual({ command: 'recompile-mappings', ...differing });
+    expect(t.calls.map((c) => c.tenantId)).toEqual([TENANT_ID]);
+    const mine = t.database.statements.slice(before);
+    expect(mine.some((s) => s.startsWith('ALTER ROLE'))).toBe(false);
+    expect(mine.some((s) => s.includes('pg_advisory_lock'))).toBe(false);
+    expect(new URL(t.database.connections.at(-1)?.connectionString ?? '').username).toBe(
+      'spur_owner',
+    );
+    expect(t.database.closed()).toBe(2);
+  });
+
+  it('WP-721 AC4 logs ids, counts and reasons only', async () => {
+    const t = recompileSetup(differing);
+    await t.handler({ command: 'migrate' });
+    await t.handler({ command: 'recompile-mappings', tenantId: TENANT_ID });
+    const logs = t.lines.join('\n');
+    expect(logs).toContain('migrate.recompile_mappings.done');
+    expect(logs).toContain(VERSION_ID);
+    expect(logs).toContain('script-differs');
+    expect(logs).not.toContain('b721-private-source');
+  });
+
+  it('WP-721 REQ-DB-007 recompile-mappings refuses with CONFLICT while migrations are pending', async () => {
+    const t = recompileSetup(differing);
+    await expect(
+      t.handler({ command: 'recompile-mappings', tenantId: TENANT_ID }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(t.calls).toEqual([]);
+  });
+
+  it.each<[string, Record<string, unknown>, string]>([
+    ['a missing tenant id', { command: 'recompile-mappings' }, 'tenantId'],
+    [
+      'a tenant id that is no UUID',
+      { command: 'recompile-mappings', tenantId: 'acme' },
+      'tenantId',
+    ],
+    ['an unknown field', { command: 'recompile-mappings', tenantId: TENANT_ID, dry: false }, 'dry'],
+  ])(
+    'WP-721 REQ-CON-003 %s is refused with CONFIG_INVALID before any secret is read',
+    async (_, event, field) => {
+      const t = recompileSetup(differing);
+      await expect(t.handler(event)).rejects.toMatchObject({
+        code: 'CONFIG_INVALID',
+        details: { fields: [field] },
+      });
+      expect(t.secrets.reads).toEqual([]);
+      expect(t.calls).toEqual([]);
+    },
+  );
+});
+
+describe('recompileReason (WP-721, REQ-SCR-001)', () => {
+  const stored = (fields: Partial<StoredMappingVersion> = {}): StoredMappingVersion => ({
+    id: VERSION_ID,
+    mappingId: MAPPING_ID,
+    version: 1,
+    status: 'published',
+    source: SECRET_SOURCE,
+    compiledJs: 'js',
+    sourceMap: 'map',
+    sdkVersion: SDK_VERSION,
+    sourceHash: 'hash',
+    ...fields,
+  });
+  const fresh: CompileResult = {
+    ok: true,
+    compiledJs: 'js',
+    sourceMap: 'map',
+    sdkVersion: SDK_VERSION,
+    sourceHash: 'hash',
+  } as CompileResult;
+  const failed: CompileResult = { ok: false, diagnostics: [] };
+
+  it.each<[string, StoredMappingVersion, CompileResult, string | null]>([
+    ['a matching version', stored(), fresh, null],
+    ['an altered script', stored({ compiledJs: 'js2' }), fresh, 'script-differs'],
+    ['an altered source map', stored({ sourceMap: 'map2' }), fresh, 'source-map-differs'],
+    ['another source hash', stored({ sourceHash: 'h2' }), fresh, 'source-hash-differs'],
+    ['another SDK version', stored({ sdkVersion: '0.0.1' }), fresh, 'sdk-version-differs'],
+    ['a script whose source no longer compiles', stored(), failed, 'compile-failed'],
+    ['no script for a source that compiles', stored({ compiledJs: null }), fresh, 'script-missing'],
+    ['a draft that did not compile and still does not', stored({ compiledJs: null }), failed, null],
+  ])('WP-721 AC1 %s', (_, version, result, reason) => {
+    expect(recompileReason(version, result)).toBe(reason);
   });
 });

@@ -2,7 +2,9 @@
 // role, the spur_app password, and the search index template and ISM policy, before new code is
 // switched in. The deploy workflow invokes it with `{ "command": "migrate" }`. An operator
 // invokes it with `{ "command": "create-tenant", ... }` to make a tenant and its first admin
-// (WP-606b, Q-698): `spur admin create-tenant`.
+// (WP-606b, Q-698): `spur admin create-tenant`. `{ "command": "recompile-mappings", "tenantId" }`
+// checks a tenant's stored mapping scripts against their sources (WP-721):
+// `spur admin recompile-mappings`.
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
 import {
   awsAdapterEnvSchema,
@@ -31,10 +33,11 @@ import {
   parseCreateTenantInput,
   type Queryable,
 } from '@spur/db';
-import { SpurError } from '@spur/domain';
+import { idSchema, SpurError } from '@spur/domain';
 import { INDEX_TEMPLATE_NAME, ISM_POLICY_ID } from '@spur/search';
 import { z } from 'zod';
 import { stdoutLog } from '../stdout.ts';
+import { type RecompileMappingsReport, recompileTenantMappings } from './recompile-mappings.ts';
 
 /** The application role the migrations grant to (packages/db, Q-692). */
 const APP_ROLE = 'spur_app';
@@ -97,31 +100,51 @@ const migrateEventSchema = z
   .strict()
   .optional();
 
-type MigrateEvent = { command: 'migrate' } | { command: 'create-tenant'; input: CreateTenantInput };
+/**
+ * `recompile-mappings` (WP-721). Q-920: the tenant is required. The owner role cannot list
+ * tenants through row-level security, so a check of every tenant needs a change outside WP-721.
+ */
+// Q-920
+const recompileEventSchema = z
+  .object({ command: z.literal('recompile-mappings'), tenantId: idSchema })
+  .strict();
+
+type MigrateEvent =
+  | { command: 'migrate' }
+  | { command: 'create-tenant'; input: CreateTenantInput }
+  | { command: 'recompile-mappings'; tenantId: string };
+
+/** CONFIG_INVALID naming the fields of a refused event, never their values. */
+function refusedEvent(issues: z.ZodError['issues']): SpurError {
+  const fields = issues.flatMap((i) =>
+    i.code === 'unrecognized_keys' ? i.keys : [i.path.join('.')],
+  );
+  return new SpurError(
+    'CONFIG_INVALID',
+    'The migrate event takes { "command": "migrate" }, { "command": "create-tenant", ... } or { "command": "recompile-mappings", "tenantId" }',
+    { details: { fields: [...new Set(fields)].sort() } },
+  );
+}
 
 /**
- * The two commands (Q-698: no other is added). Checked before any secret is read; an error names
- * fields only, never values (the email is personal data).
+ * The commands: Q-698's two and WP-721's `recompile-mappings`. Checked before any secret is read;
+ * an error names fields only, never values (the email is personal data).
  */
 function parseEvent(event: unknown): MigrateEvent {
-  if (
-    typeof event === 'object' &&
-    event !== null &&
-    (event as { command?: unknown }).command === 'create-tenant'
-  ) {
+  const command =
+    typeof event === 'object' && event !== null ? (event as { command?: unknown }).command : null;
+  if (command === 'create-tenant') {
     const { command: _, ...input } = event as Record<string, unknown>;
     return { command: 'create-tenant', input: parseCreateTenantInput(input) };
   }
+  if (command === 'recompile-mappings') {
+    const parsed = recompileEventSchema.safeParse(event);
+    if (!parsed.success) throw refusedEvent(parsed.error.issues);
+    return { command: 'recompile-mappings', tenantId: parsed.data.tenantId.toLowerCase() };
+  }
   const parsed = migrateEventSchema.safeParse(event ?? undefined);
   if (parsed.success) return { command: 'migrate' };
-  const fields = parsed.error.issues.flatMap((i) =>
-    i.code === 'unrecognized_keys' ? i.keys : [i.path.join('.')],
-  );
-  throw new SpurError(
-    'CONFIG_INVALID',
-    'The migrate event takes { "command": "migrate" } or { "command": "create-tenant", ... }',
-    { details: { fields: [...new Set(fields)].sort() } },
-  );
+  throw refusedEvent(parsed.error.issues);
 }
 
 /** One database session: the advisory lock and each migration's transaction need it. */
@@ -145,9 +168,15 @@ export interface CreateTenantCommandResult extends CreateTenantResult {
   command: 'create-tenant';
 }
 
-/** The handler: `create-tenant` returns the bootstrap result, anything else the migrate one. */
+/** What `recompile-mappings` returns (WP-721 deliverable 1): the versions that differ. */
+export interface RecompileMappingsCommandResult extends RecompileMappingsReport {
+  command: 'recompile-mappings';
+}
+
+/** The handler: each command returns its own result, anything else the migrate one. */
 export interface MigrateHandler {
   (event: { command: 'create-tenant' }): Promise<CreateTenantCommandResult>;
+  (event: { command: 'recompile-mappings' }): Promise<RecompileMappingsCommandResult>;
   (event?: unknown): Promise<MigrateResult>;
 }
 
@@ -167,6 +196,11 @@ export interface MigrateHandlerOptions {
     session: MigrateConnection,
     input: CreateTenantInput,
   ) => Promise<CreateTenantResult>;
+  /** The stored-script check on the owner session; default `recompileTenantMappings` (WP-721). */
+  recompileMappings?: (
+    session: MigrateConnection,
+    tenantId: string,
+  ) => Promise<RecompileMappingsReport>;
 }
 
 /** `createTenantWithAdmin` on the session's Drizzle client. */
@@ -175,6 +209,14 @@ const createTenantOnSession = (session: MigrateConnection, input: CreateTenantIn
     throw new SpurError('INTERNAL', 'The migrate session has no database client');
   }
   return createTenantWithAdmin(session.db, input, { clock: new SystemClock() });
+};
+
+/** `recompileTenantMappings` on the session's Drizzle client. */
+const recompileOnSession = (session: MigrateConnection, tenantId: string) => {
+  if (session.db === undefined) {
+    throw new SpurError('INTERNAL', 'The migrate session has no database client');
+  }
+  return recompileTenantMappings(session.db, tenantId, { clock: new SystemClock() });
 };
 
 /** One session from a pool of one, closed with the pool. */
@@ -314,13 +356,13 @@ export function createMigrateHandler(
   };
   let transport = options.transport;
   const createTenant = options.createTenant ?? createTenantOnSession;
+  const recompileMappings = options.recompileMappings ?? recompileOnSession;
 
   /**
-   * `create-tenant` (WP-606b, Q-698): as the owner, over the same verify-full connection, once
-   * spur_app is checked and every shipped migration is applied. It sets no password and
-   * migrates nothing. The email is logged masked; the API key is returned, never logged.
+   * The owner session of an operator command, once spur_app is checked and every shipped
+   * migration is applied (Q-698). It sets no password and migrates nothing.
    */
-  const runCreateTenant = async (input: CreateTenantInput): Promise<CreateTenantCommandResult> => {
+  const withOwnerSession = async <T>(fn: (session: MigrateConnection) => Promise<T>) => {
     invalidateDatabaseUrl(env.SPUR_DATABASE_OWNER_SECRET_ARN, env.SPUR_DATABASE_HOST, urlOptions);
     const ownerUrl = await databaseUrlFromSecret(
       env.SPUR_DATABASE_OWNER_SECRET_ARN,
@@ -328,13 +370,7 @@ export function createMigrateHandler(
       urlOptions,
     );
     const config = connectionConfigFor('aws', ownerUrl, 'SPUR_DATABASE_OWNER_SECRET_ARN');
-    logger.info('migrate.create_tenant.start', {
-      slug: input.slug,
-      adminEmail: maskEmail(input.adminEmail),
-      apiKeyRequested: input.apiKeyName !== undefined,
-    });
     const session = await connect(config);
-    let result: CreateTenantResult;
     try {
       await checkAppRole(session.client);
       const pending = (await migrationStatus(session.client, options.migrations))
@@ -345,10 +381,24 @@ export function createMigrateHandler(
           details: { pending },
         });
       }
-      result = await createTenant(session, input);
+      return await fn(session);
     } finally {
       await session.close();
     }
+  };
+
+  /**
+   * `create-tenant` (WP-606b, Q-698): as the owner, over the same verify-full connection, once
+   * spur_app is checked and every shipped migration is applied. It sets no password and
+   * migrates nothing. The email is logged masked; the API key is returned, never logged.
+   */
+  const runCreateTenant = async (input: CreateTenantInput): Promise<CreateTenantCommandResult> => {
+    logger.info('migrate.create_tenant.start', {
+      slug: input.slug,
+      adminEmail: maskEmail(input.adminEmail),
+      apiKeyRequested: input.apiKeyName !== undefined,
+    });
+    const result = await withOwnerSession((session) => createTenant(session, input));
     logger.info('migrate.create_tenant.done', {
       tenantId: result.tenantId,
       slug: result.slug,
@@ -359,9 +409,35 @@ export function createMigrateHandler(
     return { command: 'create-tenant', ...result };
   };
 
-  const run = async (event: unknown): Promise<MigrateResult | CreateTenantCommandResult> => {
+  /**
+   * `recompile-mappings` (WP-721): the stored-script check of one tenant, as the owner. It
+   * changes no version; the check is audited by the system actor. Logs carry ids, counts and
+   * reasons, never a source or script (REQ-CON-008).
+   */
+  const runRecompileMappings = async (
+    tenantId: string,
+  ): Promise<RecompileMappingsCommandResult> => {
+    logger.info('migrate.recompile_mappings.start', { tenantId });
+    const report = await withOwnerSession((session) => recompileMappings(session, tenantId));
+    logger.info('migrate.recompile_mappings.done', {
+      tenantId,
+      checked: report.checked,
+      differing: report.differing.length,
+      versions: report.differing.slice(0, 100).map((d) => ({
+        mappingId: d.mappingId,
+        versionId: d.versionId,
+        reason: d.reason,
+      })),
+    });
+    return { command: 'recompile-mappings', ...report };
+  };
+
+  const run = async (
+    event: unknown,
+  ): Promise<MigrateResult | CreateTenantCommandResult | RecompileMappingsCommandResult> => {
     const parsed = parseEvent(event);
     if (parsed.command === 'create-tenant') return runCreateTenant(parsed.input);
+    if (parsed.command === 'recompile-mappings') return runRecompileMappings(parsed.tenantId);
     const host = env.SPUR_DATABASE_HOST;
     // Read both secrets afresh each time: a warm container must not set an old app password.
     for (const arn of [env.SPUR_DATABASE_OWNER_SECRET_ARN, env.SPUR_DATABASE_APP_SECRET_ARN]) {
@@ -415,7 +491,9 @@ export function createMigrateHandler(
 let entry: MigrateHandler | undefined;
 
 /** The Lambda handler: built from `process.env` on the first invocation of the container. */
-export const handler = (event: unknown): Promise<MigrateResult | CreateTenantCommandResult> => {
+export const handler = (
+  event: unknown,
+): Promise<MigrateResult | CreateTenantCommandResult | RecompileMappingsCommandResult> => {
   entry ??= createMigrateHandler(process.env);
   return entry(event);
 };

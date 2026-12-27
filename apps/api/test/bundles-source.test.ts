@@ -545,6 +545,19 @@ describe('WP-538 bundles source: mapping scripts are recompiled', () => {
     expect(c.diffHash).not.toBe(a.diffHash);
   });
 
+  it('WP-721 AC3 Q-921 ConfigDiff has no warning field: a differing script adds no note to the preview', async () => {
+    const s = setup();
+    const diff = await s.source.previewImport(await s.stage(mappingArchive()));
+    if ('invalid' in diff) throw new Error(diff.invalid);
+    // The note is left out (deliverable 3): only the frozen ConfigDiff fields, and the change of
+    // the mapping lists its version by digest without any remark about the bundle's script.
+    expect(Object.keys(diff).sort()).toEqual(['changes', 'diffHash']);
+    expect(diff.changes).toHaveLength(1);
+    expect(Object.keys(diff.changes[0] ?? {}).sort()).toEqual(
+      ['action', 'after', 'before', 'code', 'entityType'].sort(),
+    );
+  });
+
   it('Q-656 AC3 a version that does not compile is invalid at preview and apply; nothing is written', async () => {
     const s = setup();
     const key = await s.stage(mappingArchive({}, 'export default {'));

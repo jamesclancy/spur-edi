@@ -1,6 +1,13 @@
 import { fileURLToPath } from 'node:url';
 import { openSearchTransport } from '@spur/adapters-aws';
-import { loadMigrations, tenantIdForSlug } from '@spur/db';
+import { SystemClock } from '@spur/adapters-local';
+import {
+  loadMigrations,
+  MAPPING_RECOMPILE_PAGE_SIZE,
+  recordMappingRecompileCheck,
+  tenantIdForSlug,
+} from '@spur/db';
+import { compileMapping } from '@spur/script-runtime';
 import { INDEX_TEMPLATE_NAME, ISM_POLICY_ID } from '@spur/search';
 import { describe, expect, inject, it } from 'vitest';
 // The containers' endpoints and PostgreSQL, provided by the global setups (vitest.int.config.ts).
@@ -12,6 +19,7 @@ import {
   type MigrateHandlerOptions,
   openMigrateConnection,
 } from '../../src/lambda/migrate.ts';
+import { recompileTenantMappings } from '../../src/lambda/recompile-mappings.ts';
 
 // WP-606 AC2: the migrate handler on the Testcontainers PostgreSQL and OpenSearch of the compose
 // images. The containers have no TLS, so the test's `connect` drops the URL's TLS settings; the
@@ -176,5 +184,203 @@ describe('migrate Lambda on PostgreSQL and OpenSearch (WP-606 AC2)', () => {
     expect(rows).toEqual([
       { slug: 'holdout-d-01', actor_id: '00000000-0000-0000-0000-000000000000' },
     ]);
+  });
+
+  it('WP-721 AC1 AC4 recompile-mappings reports the altered version only, changes no version and is audited', async () => {
+    const { db, handler } = await setup();
+    await handler({ command: 'migrate' });
+    const create = {
+      command: 'create-tenant',
+      slug: 'b721-recompile',
+      name: 'B721',
+      adminEmail: 'nobody@example.com',
+    } as const;
+    const { tenantId } = await handler(create);
+    const marker = 'b721-private-source-text';
+    const source = (n: number) =>
+      `import { defineMapping } from '@spur/mapping-sdk';\nexport default defineMapping((input) => ({ n: ${n}, m: '${marker}' }));\n`;
+    const mappingId = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a6c';
+    const ids = [1, 2, 3].map((n) => `0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5${n}`);
+    const tenantTx = async <T>(
+      fn: (c: Parameters<Parameters<typeof withClient>[1]>[0]) => Promise<T>,
+    ) =>
+      withClient(db.owner, async (c) => {
+        await c.query('BEGIN');
+        await c.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+        const out = await fn(c);
+        await c.query('COMMIT');
+        return out;
+      });
+    await tenantTx(async (c) => {
+      await c.query(
+        `INSERT INTO mapping (id, tenant_id, code, name, from_editype, from_message_type,
+           to_editype, to_message_type) VALUES ($1, $2, 'M1', 'M', 'json', 'in', 'json', 'out')`,
+        [mappingId, tenantId],
+      );
+      for (const [i, id] of ids.entries()) {
+        const compiled = await compileMapping({ entry: { path: 'mapping.ts', source: source(i) } });
+        if (!compiled.ok) throw new Error('the test source does not compile');
+        // Version 2's stored script was altered after it was stored.
+        const js =
+          i === 1 ? `${compiled.compiledJs}\nglobalThis.ALTERED = 1;` : compiled.compiledJs;
+        await c.query(
+          `INSERT INTO mapping_version (id, tenant_id, mapping_id, version, source, compiled_js,
+             source_map, sdk_version, source_hash, status, created_by, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())`,
+          [
+            id,
+            tenantId,
+            mappingId,
+            i + 1,
+            source(i),
+            js,
+            compiled.sourceMap,
+            compiled.sdkVersion,
+            compiled.sourceHash,
+            i === 2 ? 'draft' : 'published',
+            '00000000-0000-0000-0000-000000000000',
+          ],
+        );
+      }
+    });
+    const rowsNow = () =>
+      tenantTx(async (c) => {
+        const { rows } = await c.query('SELECT * FROM mapping_version ORDER BY id');
+        return rows;
+      });
+    const before = await rowsNow();
+
+    const result = await handler({ command: 'recompile-mappings', tenantId });
+    expect(result).toEqual({
+      command: 'recompile-mappings',
+      checked: 3,
+      differing: [{ tenantId, mappingId, versionId: ids[1], reason: 'script-differs' }],
+    });
+    expect(await rowsNow()).toEqual(before);
+
+    const audits = await tenantTx(async (c) => {
+      const { rows } = await c.query<{
+        action: string;
+        entity_id: string;
+        actor_id: string;
+        after: unknown;
+      }>(
+        `SELECT action, entity_id, actor_id, after FROM audit_event
+         WHERE action IN ('recompileMappings', 'flagMappingVersion') ORDER BY action`,
+      );
+      return rows;
+    });
+    const system = '00000000-0000-0000-0000-000000000000';
+    expect(audits).toEqual([
+      {
+        action: 'flagMappingVersion',
+        entity_id: ids[1],
+        actor_id: system,
+        after: { mappingId, version: 2, reason: 'script-differs' },
+      },
+      {
+        action: 'recompileMappings',
+        entity_id: tenantId,
+        actor_id: system,
+        after: { checked: 3, differing: 1 },
+      },
+    ]);
+    expect(JSON.stringify(audits)).not.toContain(marker);
+  });
+
+  it('WP-721 AC1 the check reads every version exactly once, in pages of 50', async () => {
+    const { db, handler } = await setup();
+    await handler({ command: 'migrate' });
+    const create = {
+      command: 'create-tenant',
+      slug: 'b721-pages',
+      name: 'B721 pages',
+      adminEmail: 'nobody@example.com',
+    } as const;
+    const { tenantId } = await handler(create);
+    const total = 2 * MAPPING_RECOMPILE_PAGE_SIZE + 1;
+    const mappingId = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7d';
+    await withClient(db.owner, async (c) => {
+      await c.query('BEGIN');
+      await c.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+      await c.query(
+        `INSERT INTO mapping (id, tenant_id, code, name, from_editype, from_message_type,
+           to_editype, to_message_type) VALUES ($1, $2, 'M1', 'M', 'json', 'in', 'json', 'out')`,
+        [mappingId, tenantId],
+      );
+      // Drafts with no script whose (fake) compile fails: each matches, so only reads count.
+      await c.query(
+        `INSERT INTO mapping_version (id, tenant_id, mapping_id, version, source, compiled_js,
+           source_map, sdk_version, source_hash, status, created_by, created_at)
+         SELECT gen_random_uuid(), $1, $2, n, 'source ' || n, NULL, NULL, '1', 'h', 'draft',
+           '00000000-0000-0000-0000-000000000000', now()
+         FROM generate_series(1, $3::int) AS n`,
+        [tenantId, mappingId, total],
+      );
+      await c.query('COMMIT');
+    });
+    const { host, port, database, password } = db.owner;
+    const session = await openMigrateConnection({
+      connectionString: `postgres://spur_owner:${encodeURIComponent(String(password))}@${host}:${port}/${database}`,
+    });
+    try {
+      const sessionDb = session.db;
+      if (sessionDb === undefined) throw new Error('no database client');
+      let transactions = 0;
+      const counted = {
+        transaction: ((fn: Parameters<typeof sessionDb.transaction>[0]) => {
+          transactions += 1;
+          return sessionDb.transaction(fn);
+        }) as typeof sessionDb.transaction,
+      };
+      const sources: string[] = [];
+      const report = await recompileTenantMappings(counted, tenantId, {
+        clock: new SystemClock(),
+        compile: async (source) => {
+          sources.push(source);
+          return { ok: false, diagnostics: [] };
+        },
+      });
+      expect(MAPPING_RECOMPILE_PAGE_SIZE).toBe(50);
+      expect(report).toEqual({ checked: total, differing: [] });
+      expect(sources).toHaveLength(total);
+      expect(new Set(sources).size).toBe(total);
+      // Three page reads (50, 50, 1) and the audit transaction.
+      expect(transactions).toBe(4);
+
+      // More flags than one statement's bind parameters allow (9 per row) still record.
+      const many = Array.from({ length: 7_500 }, (_, i) => ({
+        mappingId,
+        versionId: `0190a1b2-c3d4-7e5f-8a9b-${i.toString(16).padStart(12, '0')}`,
+        version: i + 1,
+        reason: 'script-differs' as const,
+      }));
+      await recordMappingRecompileCheck(
+        sessionDb,
+        tenantId,
+        { checked: many.length, flags: many },
+        { clock: new SystemClock() },
+      );
+      const flagged = await withClient(db.owner, async (c) => {
+        await c.query('BEGIN');
+        await c.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+        const { rows } = await c.query<{ n: string }>(
+          "SELECT count(*) AS n FROM audit_event WHERE action = 'flagMappingVersion'",
+        );
+        await c.query('ROLLBACK');
+        return Number(rows[0]?.n);
+      });
+      expect(flagged).toBe(many.length);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('WP-721 recompile-mappings refuses a tenant that does not exist with NOT_FOUND', async () => {
+    const { handler } = await setup();
+    await handler({ command: 'migrate' });
+    await expect(
+      handler({ command: 'recompile-mappings', tenantId: '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a8e' }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 });

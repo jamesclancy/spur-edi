@@ -141,7 +141,8 @@ async function recompiled(
       details: first === undefined ? {} : { line: first.line, column: first.column },
     });
   }
-  // Q-655
+  // Q-655. Q-921: no preview note for a bundle script that differs from this compile;
+  // `ConfigDiff` has no warning field (WP-721 deliverable 3) and the preview does not compile.
   return {
     ...v,
     compiledJs: result.compiledJs,
