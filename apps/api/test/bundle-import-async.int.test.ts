@@ -246,6 +246,59 @@ describe('WP-720 asynchronous bundle import (Q-750)', () => {
     expect(await rows(into.id, sql`select id from mapping where code = ${code}`)).toHaveLength(1);
   }, 60_000);
 
+  it('WP-720 AC3 two applies of the same upload and hash in the same millisecond start one import', async () => {
+    // CI run 52123665562: both applies passed the run check before either created the run and
+    // read the same clock millisecond, so both took the run as theirs and started the import;
+    // the second import found the diff applied and audited the run as a stale error. Here the
+    // clock stands still and both applies read the staged bundle before either goes on.
+    const into = await emptyTenant();
+    const code = `SAME-MS-${randomBytes(3).toString('hex')}`;
+    const key = await stage(
+      into.id,
+      'config_bundle',
+      archive({ mappings: [mapping(code, version(SOURCE, compiled))] }),
+    );
+    const diff = await preview(into, key);
+    const get = ctx.blobs.get.bind(ctx.blobs);
+    const now = ctx.clock.now;
+    let reads = 0;
+    let bothRead: () => void = () => {};
+    const together = new Promise<void>((resolve) => {
+      bothRead = resolve;
+    });
+    ctx.blobs.get = async (k, range) => {
+      if (k === key && ++reads <= 2) {
+        if (reads === 2) bothRead();
+        await together;
+      }
+      return get(k, range);
+    };
+    let one: Awaited<ReturnType<typeof apply>>;
+    let two: Awaited<ReturnType<typeof apply>>;
+    try {
+      const still = now();
+      ctx.clock.now = () => new Date(still);
+      [one, two] = await Promise.all([
+        apply(into, key, diff.diffHash),
+        apply(into, key, diff.diffHash),
+      ]);
+      ctx.clock.now = now;
+      expect(one.run?.id).toBeDefined();
+      expect(two.run?.id).toBe(one.run?.id);
+      const run = await finished(into, one.run?.id ?? '');
+      expect(run.status).toBe('OK');
+      // Each apply reads the bundle once, and each import once: a second import reads it again.
+      expect(reads).toBe(3);
+    } finally {
+      ctx.clock.now = now;
+      ctx.blobs.get = get;
+    }
+    const runId = one.run?.id ?? '';
+    expect(await auditCount(into.id, 'applyConfigImport', runId)).toBe(1);
+    expect((await failureAudit(into.id, runId)).map((a) => a.after.status)).not.toContain('error');
+    expect(await rows(into.id, sql`select id from mapping where code = ${code}`)).toHaveLength(1);
+  }, 60_000);
+
   it('WP-720 Q-750 a hash that differs from the bundle is refused at once and creates no run', async () => {
     const into = await emptyTenant();
     const key = await stage(

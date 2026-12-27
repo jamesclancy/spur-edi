@@ -45,6 +45,7 @@ import {
   type RunRec,
 } from '@spur/graphql';
 import type { BlobStore, Clock, ConfigSnapshots, Run, TrackingStore } from '@spur/ports';
+import { sql } from 'drizzle-orm';
 import {
   errorCodeOf,
   failImportRun,
@@ -392,14 +393,22 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
         throw error;
       }
       if (diffHash !== expectedDiffHash) return { stale: true };
-      const startedAt = deps.clock.now().toISOString();
-      const run = await deps.tracking.createRun(tenantId, {
-        id: runId,
-        trigger: 'manual',
-        startedAt,
+      // AC3: only the call that creates the run starts the import. Applies of one upload and hash
+      // are serialized on the run id: `createRun` returns the run another call created, and the
+      // start time cannot tell the two apart when both read the same millisecond.
+      const { run, created } = await withTenant(db, tenantId, async (tx) => {
+        await lockImportRun(tx, runId);
+        const found = await deps.tracking.getRun(tenantId, runId);
+        if (found !== null) return { run: found, created: false };
+        const startedAt = deps.clock.now().toISOString();
+        const fresh = await deps.tracking.createRun(tenantId, {
+          id: runId,
+          trigger: 'manual',
+          startedAt,
+        });
+        return { run: fresh, created: true };
       });
-      // A concurrent call with the same upload and hash created the run first and starts it.
-      if (run.startedAt !== startedAt) return { run: await runRecordOf(run), published: true };
+      if (!created) return { run: await runRecordOf(run), published: true };
       const job: ImportJob = { tenantId, runId, uploadKey, expectedDiffHash, actorId };
       let started: 'started' | 'done';
       try {
@@ -426,6 +435,15 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
       counts: await deps.tracking.getRunCounts(tenant(), run.id),
     };
   }
+}
+
+/** Namespace of the transaction lock that serializes the applies of one import run (AC3). */
+const IMPORT_RUN_LOCK_NAMESPACE = 'spur:config-bundle:import-run:';
+
+/** Holds the import run id until the transaction ends, so one apply at a time checks the run. */
+async function lockImportRun(tx: TenantTx, runId: string): Promise<void> {
+  const key = IMPORT_RUN_LOCK_NAMESPACE + runId.toLowerCase();
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
 }
 
 /** The outcome of one asynchronous import, before its run is completed. */

@@ -76,6 +76,8 @@ export interface ConfigEnv {
   yoga: ReturnType<typeof createApiServer>;
   /** Shared pack grammar ids by editype. */
   shared: Record<keyof typeof PACKS, string>;
+  /** The clock of every store and source; a test may replace `now` to hold time still. */
+  clock: { now: () => Date };
   close(): Promise<void>;
 }
 
@@ -195,6 +197,7 @@ export async function startConfigEnv(
     logger,
     yoga,
     shared,
+    clock,
     close: async () => {
       await app.close();
       await owner.close();
