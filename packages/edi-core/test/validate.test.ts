@@ -1,8 +1,16 @@
 import { ERROR_CODES } from '@spur/domain';
-import { parseFormat } from '@spur/grammar';
+import {
+  type EffectiveGrammar,
+  GrammarCache,
+  grammarSource,
+  loadGrammar,
+  parseFormat,
+  validateGrammar,
+} from '@spur/grammar';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  addPath,
   buildTree,
   type CodecGrammar,
   CodecRegistry,
@@ -12,6 +20,7 @@ import {
   describeIssue,
   type EditypeCodec,
   type FieldValue,
+  fixedCodec,
   formatIssue,
   hasErrors,
   ISSUE_KINDS,
@@ -23,10 +32,12 @@ import {
   type Node,
   parseDocument,
   type RecordToken,
+  removePath,
   serializeDocument,
   validateTree,
 } from '../src/index.ts';
 import { matchFormat } from '../src/validate/date-format.ts';
+import { fixedGrammar } from './fixed-grammar.ts';
 import { LENIENT, STRICT, VALID_HDR, validationGrammar, vtree } from './validation-grammar.ts';
 
 const codeLists = codeListLookup([
@@ -773,5 +784,231 @@ describe('property: generated valid trees', () => {
         expect(check(vtree(fields as Record<string, FieldValue>))).toEqual([]);
       }),
     );
+  });
+});
+
+describe('groups named like a record (WP-704 review)', () => {
+  const EDITYPES = [
+    'edifact',
+    'x12',
+    'xml',
+    'json',
+    'csv',
+    'fixed',
+    'raw',
+    'idoc',
+    'tradacoms',
+    'xlsx',
+    'template',
+  ] as const;
+
+  /** A grammar whose group LINE starts with the record LINE, as IDoc grammars do. */
+  const sameNameGrammar = (editype: (typeof EDITYPES)[number]): EffectiveGrammar =>
+    loadGrammar(
+      `${editype}/GTEST@1`,
+      grammarSource([
+        validateGrammar({
+          grammar: 1,
+          editype,
+          messageType: 'GTEST',
+          version: 1,
+          extends: null,
+          syntax: {
+            strictness: STRICT,
+            ...(editype === 'template' ? { template: 'x' } : {}),
+          },
+          structure: [
+            {
+              group: 'LINE',
+              max: 9,
+              children: [
+                { record: 'LINE', min: 1, max: 1 },
+                { record: 'NOTE', max: 1 },
+              ],
+            },
+          ],
+          records: {
+            LINE: { fields: [{ id: 'L1', type: 'N', req: true, max: 6, start: 1, length: 6 }] },
+            NOTE: { fields: [{ id: 'T1', type: 'AN', start: 1, length: 6 }] },
+          },
+        }),
+      ]),
+      new GrammarCache(),
+    ).compiled;
+
+  const lineTree = (line: Record<string, FieldValue>): Node => ({
+    rec: 'GTEST',
+    f: {},
+    c: [
+      {
+        rec: 'LINE',
+        f: {},
+        c: [
+          { rec: 'LINE', f: line },
+          { rec: 'NOTE', f: { T1: 'x' } },
+        ],
+      },
+    ],
+  });
+
+  for (const editype of EDITYPES) {
+    it(`REQ-GRM-004 ${editype}: a valid tree with a same-named group and record has no issues`, () => {
+      const grammar = sameNameGrammar(editype);
+      expect(check(lineTree({ L1: '10' }), grammar)).toEqual([]);
+      expect(check(lineTree({ L1: '10' }), grammar, 'serialize')).toEqual([]);
+    });
+
+    it(`REQ-GRM-004 ${editype}: the record inside a same-named group still reports field.missing`, () => {
+      const issue = only(check(lineTree({}), sameNameGrammar(editype)));
+      expect(issue).toMatchObject({
+        kind: 'field.missing',
+        recordId: 'LINE',
+        nodePath: 'LINE[1]/LINE[1]',
+        field: 'L1',
+      });
+    });
+  }
+
+  describe('a record named like a group that a script gave children (PR #360 review)', () => {
+    const scriptTree = (build: (root: Node) => void): Node => {
+      const root: Node = { rec: 'GTEST', f: {} };
+      build(root);
+      return root;
+    };
+    const misplaced = (recordId: string, nodePath: string) =>
+      expect.objectContaining({
+        code: 'SERIALIZE_INVALID',
+        kind: 'record.outOfOrder',
+        severity: 'error',
+        recordId,
+        nodePath,
+      });
+    const badL1 = (nodePath: string) =>
+      expect.objectContaining({ kind: 'field.badType', recordId: 'LINE', nodePath, field: 'L1' });
+
+    for (const editype of EDITYPES) {
+      const grammar = sameNameGrammar(editype);
+
+      it(`REQ-GRM-004 SPEC-Q-866 ${editype}: add('LINE', fields) then add('LINE/NOTE') checks the record`, () => {
+        const tree = scriptTree((root) => {
+          addPath(root, 'LINE', { L1: 'abc' });
+          addPath(root, 'LINE/NOTE', { T1: 'x' });
+        });
+        expect(check(tree, grammar)).toEqual([badL1('LINE[1]')]);
+        expect(check(tree, grammar, 'serialize')).toEqual([
+          badL1('LINE[1]'),
+          misplaced('NOTE', 'LINE[1]/NOTE[1]'),
+        ]);
+      });
+
+      it(`REQ-GRM-004 SPEC-Q-866 ${editype}: a LINE record with fields and an empty c is checked`, () => {
+        const tree: Node = { rec: 'GTEST', f: {}, c: [{ rec: 'LINE', f: { RT: 'LINE' }, c: [] }] };
+        const missing = expect.objectContaining({
+          kind: 'field.missing',
+          recordId: 'LINE',
+          nodePath: 'LINE[1]',
+          field: 'L1',
+        });
+        expect(check(tree, grammar)).toEqual([missing]);
+        expect(check(tree, grammar, 'serialize')).toEqual([missing, misplaced('LINE', 'LINE[1]')]);
+      });
+
+      it(`REQ-GRM-004 ${editype}: control, add('LINE/LINE', fields) reports the bad field only`, () => {
+        const tree = scriptTree((root) => addPath(root, 'LINE/LINE', { L1: 'abc' }));
+        expect(check(tree, grammar, 'serialize')).toEqual([badL1('LINE[1]/LINE[1]')]);
+      });
+
+      it(`REQ-GRM-004 SPEC-Q-866 ${editype}: a LINE record inside the LINE group with a child is checked`, () => {
+        const tree = scriptTree((root) => {
+          addPath(root, 'LINE/LINE', { L1: 'abc' });
+          addPath(root, 'LINE/LINE/NOTE');
+        });
+        expect(check(tree, grammar)).toEqual([badL1('LINE[1]/LINE[1]')]);
+        expect(check(tree, grammar, 'serialize')).toEqual([
+          badL1('LINE[1]/LINE[1]'),
+          misplaced('NOTE', 'LINE[1]/LINE[1]/NOTE[1]'),
+        ]);
+      });
+    }
+  });
+});
+
+describe('records with children in mapping output (PR #360 review)', () => {
+  const acme = fixedGrammar();
+  const fixedRegistry = new CodecRegistry().register(fixedCodec);
+  const validateFields = createFieldValidator({ codeLists });
+  /** HDR without its mandatory orderNumber and with an orderDate that breaks CCYYMMDD. */
+  const BAD_HDR = { recordType: 'HDR', orderDate: '2026-12-21' };
+  const LINE = { recordType: 'LIN', lineNumber: '1', item: 'WIDGET-9', quantity: '4' };
+
+  const scriptTree = (build: (root: Node) => void): Node => {
+    const root: Node = { rec: 'acme_order_v1', f: {} };
+    addPath(root, 'HDR', BAD_HDR);
+    build(root);
+    addPath(root, 'LINES/LIN', LINE);
+    return root;
+  };
+
+  const hdrIssues = [
+    expect.objectContaining({ kind: 'field.missing', nodePath: 'HDR[1]', field: 'orderNumber' }),
+    expect.objectContaining({ kind: 'field.badFormat', nodePath: 'HDR[1]', field: 'orderDate' }),
+  ];
+
+  it('REQ-GRM-004 a record with HDR/LIN added under it keeps its field checks', () => {
+    const tree = scriptTree((root) => addPath(root, 'HDR/LIN', LINE));
+    expect(check(tree, acme)).toEqual(hdrIssues);
+    const issues = check(tree, acme, 'serialize');
+    expect(issues).toEqual([
+      ...hdrIssues,
+      expect.objectContaining({
+        code: 'SERIALIZE_INVALID',
+        kind: 'record.outOfOrder',
+        severity: 'error',
+        recordId: 'LIN',
+        nodePath: 'HDR[1]/LIN[1]',
+      }),
+    ]);
+    const written = serializeDocument(tree, acme, { registry: fixedRegistry, validateFields });
+    expect(written.issues).toEqual(issues);
+  });
+
+  it('REQ-GRM-004 a record whose only child was removed keeps its field checks', () => {
+    const tree = scriptTree((root) => {
+      addPath(root, 'HDR/NOTE');
+      expect(removePath(root, 'HDR/NOTE')).toBe(1);
+    });
+    expect(tree.c?.[0]?.c).toEqual([]);
+    expect(check(tree, acme)).toEqual(hdrIssues);
+    const issues = check(tree, acme, 'serialize');
+    expect(issues).toEqual([
+      ...hdrIssues,
+      expect.objectContaining({
+        code: 'SERIALIZE_INVALID',
+        kind: 'record.outOfOrder',
+        severity: 'error',
+        recordId: 'HDR',
+        nodePath: 'HDR[1]',
+      }),
+    ]);
+    const written = serializeDocument(tree, acme, { registry: fixedRegistry, validateFields });
+    expect(written.issues).toEqual(issues);
+  });
+
+  it('REQ-GRM-004 children under a record are validated too', () => {
+    const tree = scriptTree((root) => addPath(root, 'HDR/LIN', { ...LINE, quantity: 'x' }));
+    expect(check(tree, acme)).toEqual([
+      ...hdrIssues,
+      expect.objectContaining({ kind: 'field.badType', nodePath: 'HDR[1]/LIN[1]' }),
+    ]);
+  });
+
+  it('REQ-GRM-004 a group instance of a group-only name is still walked as a group', () => {
+    expect(
+      check(
+        scriptTree(() => undefined),
+        acme,
+        'serialize',
+      ),
+    ).toEqual(hdrIssues);
   });
 });

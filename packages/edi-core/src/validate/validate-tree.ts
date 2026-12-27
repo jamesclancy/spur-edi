@@ -2,7 +2,13 @@
 // editype, after a codec has tokenized and the structure automaton has built the tree (section 9),
 // and again on output trees before they are written.
 import type { ErrorCode } from '@spur/domain';
-import type { EffectiveGrammar, Field, GrammarDocument, SubField } from '@spur/grammar';
+import type {
+  EffectiveGrammar,
+  Field,
+  GrammarDocument,
+  StructureSequence,
+  SubField,
+} from '@spur/grammar';
 import {
   createIssue,
   type Issue,
@@ -59,11 +65,14 @@ class TreeValidator {
   readonly #issues: Issue[] = [];
   readonly #lists = new Map<string, CodeListMembership | undefined>();
   readonly #missingLists = new Set<string>();
+  /** Group names the grammar's structure defines, at any depth. */
+  readonly #groups: ReadonlySet<string>;
 
   constructor(grammar: EffectiveGrammar, options: ValidateTreeOptions) {
     this.#grammar = grammar;
     this.#doc = grammar.grammar;
     this.#options = options;
+    this.#groups = groupNames(grammar.structure);
     const mark = this.#doc.syntax?.decimalMark === ',' ? ',' : '\\.';
     // SPEC-Q-126: sign is a leading minus only; the mark needs digits after it.
     this.#decimal = new RegExp(`^-?(?:\\d+(?:${mark}(\\d+))?|${mark}(\\d+))$`);
@@ -87,13 +96,59 @@ class TreeValidator {
 
   #node(node: Node, path: string): void {
     const def = this.#grammar.records.get(node.rec);
+    if (node.c !== undefined && (def === undefined || this.#isGroupInstance(node))) {
+      this.#container(node, path);
+      return;
+    }
     if (def !== undefined) {
       this.#record(node, path, def.fields ?? []);
-    } else if (node.c === undefined && this.#options.mode === 'serialize') {
+      if (node.c !== undefined) this.#recordChildren(node, node.c, path);
+    } else if (this.#options.mode === 'serialize') {
       // Parse mode: the tree builder has reported unknown records already.
       this.#emit('record.unknown', { recordId: node.rec }, this.#location(node, path));
     }
-    if (node.c !== undefined) this.#container(node, path);
+  }
+
+  /**
+   * Whether a node with `c` whose name is a record is a group instance. Q-029: group instances
+   * hold their children in `c` and have empty `f`, as the tree builder makes them. A group may
+   * share its name with a record (IDoc groups are named after their first segment), so for such a
+   * name a node with no fields is a group. A node with any field is a record that a mapping script
+   * gave children (`add('LINE', {...})` then `add('LINE/NOTE')`), so its fields are still checked.
+   * A record-only name is always a record (`add('HDR/LIN')`).
+   */
+  #isGroupInstance(node: Node): boolean {
+    return this.#groups.has(node.rec) && Object.keys(node.f).length === 0;
+  }
+
+  /**
+   * Children under a record: no codec builds them, and writers treat a node with `c` as a group,
+   * so the record would be dropped from the output without a word. SPEC-Q-866: in serialize mode
+   * each child, or the record itself when `c` is empty, is reported as `record.outOfOrder` (an
+   * error under any strictness); the children are still validated.
+   */
+  #recordChildren(node: Node, children: readonly Node[], path: string): void {
+    if (this.#options.mode === 'serialize') {
+      const misplaced = children.length === 0 ? [{ node, path }] : this.#paths(children, path);
+      for (const at of misplaced) {
+        this.#emit(
+          'record.outOfOrder',
+          { recordId: at.node.rec },
+          this.#location(at.node, at.path),
+        );
+      }
+    }
+    this.#container(node, path);
+  }
+
+  /** Node paths of `children` under `path`, numbered by `rec` as `#container` numbers them. */
+  #paths(children: readonly Node[], path: string): { node: Node; path: string }[] {
+    const seen = new Map<string, number>();
+    return children.map((child) => {
+      const n = (seen.get(child.rec) ?? 0) + 1;
+      seen.set(child.rec, n);
+      return { node: child, path: `${path}/${child.rec}[${n}]` };
+    });
   }
 
   #record(node: Node, path: string, fields: readonly Field[]): void {
@@ -264,6 +319,25 @@ class TreeValidator {
         : issue.code;
     this.#issues.push(code === issue.code ? issue : { ...issue, code });
   }
+}
+
+const GROUP_NAMES = new WeakMap<StructureSequence, ReadonlySet<string>>();
+
+/** Every group name in `structure`, cached per compiled grammar. Iterative, for deep nesting. */
+function groupNames(structure: StructureSequence): ReadonlySet<string> {
+  const cached = GROUP_NAMES.get(structure);
+  if (cached !== undefined) return cached;
+  const names = new Set<string>();
+  const stack: StructureSequence[] = [structure];
+  for (let seq = stack.pop(); seq !== undefined; seq = stack.pop()) {
+    for (const position of seq.positions) {
+      if (position.kind !== 'group') continue;
+      names.add(position.id);
+      if (position.children !== undefined) stack.push(position.children);
+    }
+  }
+  GROUP_NAMES.set(structure, names);
+  return names;
 }
 
 /** Repetitions 2..n of composites, stored under `C516[2]`, `C516[3]` (SPEC-Q-079), by field id. */
