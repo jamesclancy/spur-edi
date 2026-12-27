@@ -4,12 +4,13 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Runs the holdout scenarios of specs/holdout-format.md from a path outside this repository against the local stack, and later AWS staging, and prints a pass-rate report per set (WP-314).",
+  "description": "Runs the holdout scenarios of specs/holdout-format.md from a path outside this repository against the local stack or AWS staging (WP-608d), and prints a pass-rate report per set (WP-314).",
   "bin": {
     "spur-holdout": "./src/cli/spur-holdout.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
+    "manifest:update": "node scripts/update-manifest.ts",
     "test": "vitest run",
     "test:int": "vitest run --config vitest.int.config.ts"
   },
@@ -35,6 +36,7 @@
     "imapflow": "catalog:",
     "nodemailer": "catalog:",
     "ssh2-sftp-client": "catalog:",
+    "yaml": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

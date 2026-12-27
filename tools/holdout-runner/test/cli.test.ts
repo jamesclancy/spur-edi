@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type CliDeps, main } from '../src/cli.ts';
@@ -16,6 +16,12 @@ import {
   tempRoot,
   writeScenario,
 } from './helpers.ts';
+
+const STAGING_YAML = `apiUrl: https://api.staging.example.test/graphql
+migrate: { functionName: spur-staging-migrate, region: eu-west-1 }
+runnerEmail: holdout-runner@example.test
+twins: { sftp: {} }
+`;
 
 function deps(target: FakeTarget = fakeTarget(), env: Record<string, string> = {}) {
   const out: string[] = [];
@@ -284,7 +290,9 @@ describe('command line (format "Running")', () => {
     const root = await tempRoot();
     await writeScenario(root, 'orders');
     const ok = deps(fakeTarget(), { SPUR_HOLDOUT_DIR: root });
-    expect(await main(['run', '--target', 'aws'], ok.d)).toBe(0);
+    const config = join(await tempRoot(), 'staging.yaml');
+    await writeFile(config, STAGING_YAML);
+    expect(await main(['run', '--target', 'aws', '--target-config', config], ok.d)).toBe(0);
     expect(ok.names).toEqual(['aws']);
     expect(ok.target.events.at(-1)).toBe('target closed');
     const refused = deps(fakeTarget(), { SPUR_HOLDOUT_DIR: root });
@@ -307,5 +315,69 @@ describe('command line (format "Running")', () => {
     const reportFile = join(await tempRoot(), 'missing-dir', 'report.json');
     expect(await main(['run', '--scenarios', root, '--report', reportFile], d)).toBe(2);
     expect(err.join('')).toBe('spur-holdout: The report file could not be written\n');
+  });
+});
+
+describe('WP-608d --target aws options', () => {
+  it('WP-608d AC4 --target aws without --target-config, or with an invalid one, exits 2 naming the problem, before any target is built', async () => {
+    const root = await tempRoot();
+    await writeScenario(root, 'orders');
+    const missing = deps();
+    expect(await main(['run', '--scenarios', root, '--target', 'aws'], missing.d)).toBe(2);
+    expect(missing.err.join('')).toContain('--target aws needs --target-config <file>');
+    const dir = await tempRoot();
+    const invalid = join(dir, 'staging.yaml');
+    await writeFile(invalid, 'apiUrl: http://api.example.test/graphql\n');
+    const bad = deps();
+    const argv = ['run', '--scenarios', root, '--target', 'aws', '--target-config', invalid];
+    expect(await main(argv, bad.d)).toBe(2);
+    const message = bad.err.join('');
+    expect(message).toContain('Invalid target config');
+    expect(message).toContain('apiUrl');
+    expect(message).toContain('runnerEmail');
+    // A config for the local target is a usage error too.
+    const local = deps();
+    const config = join(dir, 'ok.yaml');
+    await writeFile(config, STAGING_YAML);
+    expect(await main(['run', '--scenarios', root, '--target-config', config], local.d)).toBe(2);
+    expect(local.err.join('')).toContain('--target-config applies to --target aws only');
+    for (const d of [missing, bad, local]) expect(d.names).toEqual([]);
+  });
+
+  it('WP-608d AC4 holdout format "Running" a scenario path inside the repository is still refused on --target aws', async () => {
+    const config = join(await tempRoot(), 'staging.yaml');
+    await writeFile(config, STAGING_YAML);
+    const inside = deps();
+    const argv = ['run', '--scenarios', join(checkoutRoot(), 'tools'), '--target', 'aws'];
+    expect(await main([...argv, '--target-config', config], inside.d)).toBe(2);
+    expect(inside.err.join('')).toContain('outside');
+    expect(inside.names).toEqual([]);
+  });
+
+  it('WP-608d AC5 section 17 the aws report names the target and lists failures by scenario and symptom only', async () => {
+    const root = await synthetic();
+    const config = join(await tempRoot(), 'staging.yaml');
+    await writeFile(config, STAGING_YAML);
+    const { d, out } = deps();
+    const argv = ['run', '--scenarios', root, '--target', 'aws', '--target-config', config];
+    expect(await main(argv, d)).toBe(1);
+    const text = out.join('');
+    expect(text).toContain('Holdout report (target aws)');
+    expect(text).toContain('orders-late: expected outbound file');
+    for (const leak of [SECRET_PAYLOAD, EXPECTED_VALUE, INBOUND, OUTPUT]) {
+      expect(text).not.toContain(leak);
+    }
+  });
+
+  it('WP-608d Q-690 a SPUR_ENV of production refuses the target config before any target is built', async () => {
+    const root = await tempRoot();
+    await writeScenario(root, 'orders');
+    const config = join(await tempRoot(), 'staging.yaml');
+    await writeFile(config, STAGING_YAML);
+    const refused = deps(fakeTarget(), { SPUR_ENV: 'production' });
+    const argv = ['run', '--scenarios', root, '--target', 'aws', '--target-config', config];
+    expect(await main(argv, refused.d)).toBe(2);
+    expect(refused.err.join('')).toContain('SPUR_ENV is production');
+    expect(refused.names).toEqual([]);
   });
 });

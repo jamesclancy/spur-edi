@@ -33,6 +33,43 @@ Ctrl-C: scenarios still starting are waited for and torn down, and no new scenar
 A scenario with `exclusive: true` (format 2) runs with no other scenario of the run at the same
 time.
 
+## The aws target (WP-608d)
+
+`--target aws --target-config <file>` runs the scenarios against a deployed staging environment,
+for Gate G6. Only a person with AWS credentials runs it (Q-690); no CI job does. The config file is
+YAML or JSON and holds no secret:
+
+```yaml
+env: staging                                   # or test; the default is staging
+apiUrl: https://api.staging.example.com/graphql
+# inboundUrl: https://in.staging.example.com   # base of /inbound/...; default the apiUrl origin
+migrate: { functionName: spur-staging-migrate, region: eu-west-1 }
+runnerEmail: holdout-runner@example.com        # signed in once on staging
+twins:
+  sftp: {}                                     # reached at the host the channel names
+  http: { url: https://twins.staging.example.com }
+  smtp: { apiUrl: https://mailpit.staging.example.com }
+  mailbox: { imaps: mail.staging.example.com:993 }
+```
+
+Never production (Q-690): as WP-608's load generator does, a config naming `spur-prod-` or
+`spur-production-` in the migrate function or in any URL or twin host is refused. The function
+must be a `spur-<env>-` one, and a set `SPUR_ENV` must equal `env`.
+
+For each scenario the runner invokes `create-tenant` on the migrate function once, with the
+operator's AWS credentials (the default chain, one attempt), a new slug, the runner user's email
+and a key name (Q-698). Only that first call on a new tenant makes a key (Q-833), so an answer
+without a key fails the scenario's setup and is never retried. The key stays in memory: it is
+never printed, logged or written to the report. The bundle is imported and channels are bound
+through GraphQL with that key, artifacts are read through `artifacts`, `artifact` and `trace`
+only, and keys for roles below admin are made by the admin with `createApiKey` when an `action`
+step needs one. The runner's own operations are sent as persisted documents listed in
+`persisted-documents.json` (`pnpm --filter @spur/holdout-runner manifest:update` rewrites it); the
+staging API loads that manifest when the environment is not prod (Q-867, WP-608c). Tenant settings, faults, `clock` and
+`housekeeping` steps, console journeys, runs, channel health, archives, and the `s3`, `as2` and
+`localdir` twins are not available on this target: a scenario that needs one fails with a symptom
+naming it. The offline proof is `test/aws-target.int.test.ts`, against the local API.
+
 ## Clock and housekeeping steps (WP-314o)
 
 Each scenario's API and worker run on a clock of their own: the system time plus the scenario's

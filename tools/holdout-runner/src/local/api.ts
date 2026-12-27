@@ -18,16 +18,28 @@ export function refuseErrors(operation: string, errors: z.infer<typeof userError
   }
 }
 
-export function createApiClient(url: string, apiKey: string, fetchFn: Fetch = fetch): ApiClient {
+/**
+ * `persisted` maps document text to its persisted id (REQ-API-006): a document in it is sent as
+ * `documentId` only, as the production API requires (WP-608d); any other as text.
+ */
+export function createApiClient(
+  url: string,
+  apiKey: string,
+  fetchFn: Fetch = fetch,
+  persisted?: ReadonlyMap<string, string>,
+): ApiClient {
   return {
     async request(query, variables, schema) {
       const operation = /(?:query|mutation)\s+(\w+)/.exec(query)?.[1] ?? 'request';
+      const documentId = persisted?.get(query);
       let response: Response;
       try {
         response = await fetchFn(url, {
           method: 'POST',
           headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-          body: JSON.stringify({ query, variables }),
+          body: JSON.stringify(
+            documentId === undefined ? { query, variables } : { documentId, variables },
+          ),
         });
       } catch {
         throw new SetupError(`the API did not answer ${operation}`);

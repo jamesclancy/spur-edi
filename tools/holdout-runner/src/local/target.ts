@@ -14,6 +14,7 @@ import { apiKey, membership, tenant } from '@spur/db/schema';
 import type { Artifact, Clock } from '@spur/ports';
 import { z } from 'zod';
 import { replaceTokens, TokenError, tokenValues } from '../bindings.ts';
+import { APPLY, BIND, CHANNELS, PREVIEW, RUN, SECRET, UPLOAD } from '../documents.ts';
 import { PROXY_TYPES } from '../faults.ts';
 import { isScenarioFolder, scenarioRoot } from '../format2.ts';
 import {
@@ -43,8 +44,28 @@ import {
   type TwinSecrets,
 } from './twins/index.ts';
 
-/** An artifact as the worker reads it, with its events when they were asked for (WP-314h). */
-export type WorkerArtifact = Artifact & { events?: EventView[] };
+/**
+ * An artifact as the worker reads it, or the API on the `aws` target (WP-608d): the fields the
+ * runner matches, with its events when they were asked for (WP-314h).
+ */
+export type WorkerArtifact = Pick<
+  Artifact,
+  | 'id'
+  | 'kind'
+  | 'direction'
+  | 'stage'
+  | 'status'
+  | 'ackState'
+  | 'ackDueAt'
+  | 'filename'
+  | 'messageType'
+  | 'businessRef'
+  | 'controlRef'
+  | 'channelId'
+> & {
+  error?: { code: string; tenantCode?: string | undefined } | undefined;
+  events?: EventView[];
+};
 
 /** A run as the worker reads it: the route by its code (WP-314h). */
 export type WorkerRun = RunView;
@@ -126,6 +147,13 @@ export interface LocalTargetOptions {
   twins?: TwinDrivers;
   /** Where the tenant's archive copies are (WP-314h). Without it `expect.archives` fails. */
   archives?: ArchiveStore;
+  /** The target's kind (default `local`); the `aws` target builds on this one (WP-608d). */
+  kind?: 'local' | 'aws';
+  /**
+   * Document text to persisted id (REQ-API-006): the runner's own operations are sent by id
+   * only (WP-608d). Without it every operation is sent as text.
+   */
+  persisted?: ReadonlyMap<string, string>;
   /** Starts a fault proxy to a twin (WP-314n). Default `startFaultProxy`. */
   faultProxy?: (target: { host: string; port: number }) => Promise<FaultProxy>;
 }
@@ -151,6 +179,8 @@ export interface ScenarioTenant {
   keys?: Partial<Record<Role, string>>;
   /** The tenant's slug, for console paths (WP-314m). */
   slug?: string;
+  /** Makes the key of a role that `keys` lacks, on first use (the `aws` target, WP-608d). */
+  roleKey?(role: Exclude<Role, 'admin'>): Promise<string>;
 }
 
 /** The seeded users the runner acts as, by the role their membership of each tenant gets. */
@@ -263,6 +293,7 @@ function sharedStack(options: LocalTargetOptions): StackOpener {
 export function createLocalTarget(options: LocalTargetOptions): Target {
   const fetchFn = options.fetch ?? fetch;
   const clock = options.clock ?? new SystemClock();
+  const kind = options.kind ?? 'local';
   const locations = locationClaims();
   const twinDrivers = options.twins ?? defaultTwinDrivers;
   const openStack = options.openStack ?? sharedStack(options);
@@ -275,7 +306,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
   const refuseClosed = (): SetupError =>
     new SetupError('the run was interrupted before the scenario started');
   return {
-    kind: 'local',
+    kind,
     async open(setup: ScenarioSetup): Promise<Session> {
       if (closed) throw refuseClosed();
       const token = scenarioToken(setup.name);
@@ -341,19 +372,19 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
               createScenarioTenant(db, n, clock, settings));
       if (create === undefined) throw new Error('no database');
       created = await create(setup.name, setup.tenantSettings ?? {});
-    } catch {
-      throw new SetupError('creating the scenario tenant failed');
+    } catch (error) {
+      throw new SetupError(
+        error instanceof SetupError
+          ? `creating the scenario tenant failed: ${error.message}`
+          : 'creating the scenario tenant failed',
+      );
     }
     const { tenantId } = created;
     const openedAt = clock.now();
-    const api = createApiClient(stack.apiUrl, created.key, fetchFn);
+    const api = createApiClient(stack.apiUrl, created.key, fetchFn, options.persisted);
     await applyBundle(api, setup.bundle, fetchFn, clock, options.applyTimeoutMs ?? 60_000);
 
-    const { channels: rows } = await api.request(
-      'query HoldoutChannels { channels { id code name direction type settings } }',
-      {},
-      channelsSchema,
-    );
+    const { channels: rows } = await api.request(CHANNELS, {}, channelsSchema);
     const channels = new Map<string, TwinChannel>();
     const rowOf = new Map(rows.map((row) => [row.code, row]));
     for (const row of rows) {
@@ -417,9 +448,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       const channel = channels.get(code);
       if (channel === undefined) throw new SetupError(`the bundle has no channel ${code}`);
       const { setChannelSecret } = await api.request(
-        `mutation HoldoutSecret($id: ID!, $secret: JSON!) {
-            setChannelSecret(channelId: $id, secret: $secret) { errors { code field } }
-          }`,
+        SECRET,
         { id: channel.id, secret },
         z.object({ setChannelSecret: z.object({ errors: userErrors }) }),
       );
@@ -440,7 +469,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         if (named) {
           // SPEC-Q-287 point 2: types without a driver yet (WP-314c to WP-314e).
           throw new SetupError(
-            `channel ${channel.code}: the local target has no twin for type ${channel.type} yet`,
+            `channel ${channel.code}: the ${kind} target has no twin for type ${channel.type} yet`,
           );
         }
         continue;
@@ -580,7 +609,10 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       apiBase: stack.apiBase,
       ...(created.slug === undefined ? {} : { tenantSlug: created.slug }),
       async graphql(role, query, variables) {
-        const key = role === 'admin' ? created.key : created.keys?.[role];
+        const key =
+          role === 'admin'
+            ? created.key
+            : (created.keys?.[role] ?? (await created.roleKey?.(role)));
         if (key === undefined) throw new SetupError(`the scenario tenant has no ${role} key`);
         return graphqlAnswer(stack.apiUrl, key, query, variables, fetchFn);
       },
@@ -800,9 +832,7 @@ async function bindChannels(
     if (binding.settings !== undefined) {
       const settings = { ...channel.settings, ...replace(binding.settings, productValues) };
       const { upsertChannel } = await api.request(
-        `mutation HoldoutBind($input: ChannelInput!) {
-          upsertChannel(input: $input) { channel { settings } errors { code field } }
-        }`,
+        BIND,
         {
           input: {
             id: channel.id,
@@ -945,9 +975,7 @@ async function applyBundle(
   timeoutMs: number,
 ): Promise<void> {
   const { createUpload } = await api.request(
-    `mutation HoldoutUpload {
-      createUpload(purpose: CONFIG_BUNDLE, filename: "bundle.zip") { uploadKey url headers }
-    }`,
+    UPLOAD,
     {},
     z.object({
       createUpload: z.object({
@@ -965,16 +993,12 @@ async function applyBundle(
   if (put === undefined || !put.ok) throw new SetupError('uploading the bundle failed');
 
   const { previewConfigImport } = await api.request(
-    'mutation HoldoutPreview($key: String!) { previewConfigImport(uploadKey: $key) { diffHash } }',
+    PREVIEW,
     { key: createUpload.uploadKey },
     z.object({ previewConfigImport: z.object({ diffHash: z.string() }) }),
   );
   const { applyConfigImport } = await api.request(
-    `mutation HoldoutApply($key: String!, $hash: String!) {
-      applyConfigImport(uploadKey: $key, expectedDiffHash: $hash) {
-        run { id status } errors { code field }
-      }
-    }`,
+    APPLY,
     { key: createUpload.uploadKey, hash: previewConfigImport.diffHash },
     z.object({ applyConfigImport: z.object({ run: runSchema.nullish(), errors: userErrors }) }),
   );
@@ -987,7 +1011,7 @@ async function applyBundle(
     if (clock.now().getTime() > until) throw new SetupError('the bundle import did not finish');
     await new Promise((resolve) => setTimeout(resolve, 200));
     const polled: { run?: z.infer<typeof runSchema> | null | undefined } = await api.request(
-      'query HoldoutRun($id: ID!) { run(id: $id) { id status } }',
+      RUN,
       { id: run.id },
       z.object({ run: runSchema.nullish() }),
     );
