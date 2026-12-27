@@ -25,7 +25,6 @@ import {
   type FlowWorld,
   filesIn,
   flowWorld,
-  push,
   pushAndWork,
   runOf,
   work,
@@ -195,7 +194,8 @@ describe('event runs', () => {
   it('CR-031 a refused duplicate ends its run', async () => {
     const world = await flowWorld();
     await pushAndWork(world, SMALL);
-    const duplicate = await push(world, SMALL);
+    // Q-896: refused by its process job, whose handler then checks the run.
+    const duplicate = await pushAndWork(world, SMALL);
     expect(duplicate).toMatchObject({ status: 'error', error: { code: 'DUPLICATE_FILE' } });
     expect(await runOf(world, duplicate.runId)).toMatchObject({
       status: 'error',

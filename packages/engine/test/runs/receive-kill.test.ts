@@ -5,8 +5,14 @@
 import { createHash } from 'node:crypto';
 import type { Artifact, CompiledChannel, NewInboundSeen } from '@spur/ports';
 import { describe, expect, it, vi } from 'vitest';
-import { REQUEUE_DELAY_SECONDS, STALE_QUEUED_SECONDS, sweepStaleQueued } from '../../src/index.ts';
-import { TENANT, type World } from '../framework/support.ts';
+import {
+  LEASE_SECONDS,
+  REQUEUE_DELAY_SECONDS,
+  STALE_QUEUED_SECONDS,
+  sweepExpiredLeases,
+  sweepStaleQueued,
+} from '../../src/index.ts';
+import { crashAfter, TENANT, type World } from '../framework/support.ts';
 import { artifact, CHANNEL, documentsOf, interchange, ordersMessage } from '../parse/support.ts';
 import { SMALL, THREE_CHUNKS } from '../receive/support.ts';
 import { publish } from '../translate/support.ts';
@@ -90,7 +96,7 @@ describe('a receive killed before its inbound-seen record (Q-862)', () => {
       counts: { pending: 0, error: 1 },
     });
 
-    // A third receipt is refused at the sink, as before.
+    // A third receipt is refused by its own process job (Q-896).
     const third = await pushAndWork(world, SMALL);
     expect(third).toMatchObject(duplicateOf(first));
     expect(await sentFiles(world)).toBe(1);
@@ -291,4 +297,125 @@ describe('operator retries and reprocesses of a received file (Q-862)', () => {
     expect(await reprocessed(world, first.id)).toMatchObject({ status: 'ok' });
     expect(await sentFiles(world)).toBe(2);
   });
+});
+
+/** Tracking calls a receive of a duplicate may die at, and whether it dies before or after one. */
+const DUPLICATE_KILLS = [
+  ['createArtifact', 'after'],
+  ['recordInboundSeen', 'after'],
+  ['transitionStatus', 'after'],
+  ['takeLease', 'after'],
+  ['completeStage', 'after'],
+  ['getRunCounts', 'before'],
+] as const;
+
+describe('a receive of a duplicate killed part way (Q-896)', () => {
+  /**
+   * Pushes `SMALL` again under a new event run, with the process dying at `method`: the call (and
+   * everything after it in this receive) never returns. Nothing receives into that run again, as
+   * for a folder watch or an http-in request, whose next attempt starts a run of its own.
+   */
+  async function killedDuplicate(
+    world: FlowWorld,
+    method: (typeof DUPLICATE_KILLS)[number][0],
+    when: 'before' | 'after',
+  ): Promise<Artifact> {
+    const { tracking } = world.adapters;
+    const create = tracking.createArtifact;
+    let created: Artifact | undefined;
+    tracking.createArtifact = async (...args) => {
+      created = await create.apply(tracking, args);
+      return created;
+    };
+    const original = tracking[method].bind(tracking) as (...args: unknown[]) => Promise<unknown>;
+    const spy = vi.spyOn(tracking, method);
+    (
+      spy as unknown as { mockImplementation(f: (...args: unknown[]) => unknown): void }
+    ).mockImplementation(async (...args: unknown[]) => {
+      if (when === 'after') await original(...args);
+      throw new Error('killed');
+    });
+    await push(world, SMALL).catch((error: unknown) => {
+      if (!(error instanceof Error) || error.message !== 'killed') throw error;
+    });
+    spy.mockRestore();
+    tracking.createArtifact = create;
+    if (created === undefined) throw new Error('the receive created no file');
+    return created;
+  }
+
+  it.each(
+    DUPLICATE_KILLS.flatMap(([method, when]) =>
+      (['error', 'skip'] as const).map((policy) => [policy, when, method] as const),
+    ),
+  )(
+    'Q-896 CR-031 NFR-09 REQ-CH-003 WP-608e under policy %s a duplicate whose receive dies %s %s still ends its run, and the documents go out once',
+    async (policy, when, method) => {
+      const world = await flowWorld();
+      await withDuplicatePolicy(world, policy);
+      const first = await pushAndWork(world, SMALL);
+      const again = await killedDuplicate(world, method, when);
+
+      // The jobs in flight, then the stuck-lease sweep and the queued safety net.
+      await work(world);
+      const { tracking, queue, clock } = world.adapters;
+      clock.advanceSeconds(LEASE_SECONDS + 1);
+      await sweepExpiredLeases({ tracking, queue, log: world.deps.log }, clock.now());
+      await netCatchesUp(world);
+
+      const run = await runOf(world, again.runId);
+      expect(run.status, `${method} ${when}`).not.toBe('running');
+      expect(run.counts).toMatchObject({ pending: 0 });
+      const root = await artifact(world, again.id);
+      expect(root).toMatchObject(
+        policy === 'error' ? duplicateOf(first) : { stage: 'received', status: 'discarded' },
+      );
+      expect(await documentsOf(world, root.id)).toEqual([]);
+      expect(await sentFiles(world)).toBe(1);
+    },
+  );
+
+  /** Tracking calls of the duplicate's process job, its refusal and its run check. */
+  const JOB_KILLS = [
+    'tracking.takeLease',
+    'tracking.getInboundSeen',
+    'tracking.completeStage',
+    'tracking.appendEvents',
+    'tracking.getRunCounts',
+    'tracking.completeRun',
+  ] as const;
+
+  it.each(
+    JOB_KILLS.flatMap((step) =>
+      (['error', 'skip'] as const).map((policy) => [policy, step] as const),
+    ),
+  )(
+    'Q-896 CR-031 NFR-09 REQ-CH-003 WP-608e under policy %s a duplicate whose process job dies after %s still ends its run, and the documents go out once',
+    async (policy, step) => {
+      const world = await flowWorld();
+      await withDuplicatePolicy(world, policy);
+      const first = await pushAndWork(world, SMALL);
+      const again = await push(world, SMALL);
+      expect(again).toMatchObject({ status: 'queued' });
+
+      // The process dies at `step` of the duplicate's job; its message comes back.
+      const { deps, calls } = crashAfter(world, step);
+      await work(world, deps).catch(() => undefined);
+      expect(calls, step).toContain(step);
+      await work(world);
+      const { tracking, queue, clock } = world.adapters;
+      clock.advanceSeconds(LEASE_SECONDS + 1);
+      await sweepExpiredLeases({ tracking, queue, log: world.deps.log }, clock.now());
+      await netCatchesUp(world);
+
+      const run = await runOf(world, again.runId);
+      expect(run.status, step).not.toBe('running');
+      expect(run.counts).toMatchObject({ pending: 0 });
+      expect(await artifact(world, again.id)).toMatchObject(
+        policy === 'error' ? duplicateOf(first) : { stage: 'received', status: 'discarded' },
+      );
+      expect(await documentsOf(world, again.id)).toEqual([]);
+      expect(await sentFiles(world)).toBe(1);
+    },
+  );
 });

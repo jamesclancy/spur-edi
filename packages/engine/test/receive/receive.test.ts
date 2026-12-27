@@ -11,6 +11,7 @@ import {
 } from '@spur/channels';
 import { createFakeInboundAdapter, FakeRemote } from '@spur/channels/testing';
 import { createChannelSettingsRegistry, SpurError } from '@spur/domain';
+import type { Artifact } from '@spur/ports';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createReceiveSink, DEFAULT_MAX_FILE_BYTES, maxFileBytesFrom } from '../../src/index.ts';
 import { sha256Hex } from '../../src/receive/objects.ts';
@@ -26,6 +27,7 @@ import {
   receiveWorld,
   run,
   SMALL,
+  THREE_CHUNKS,
 } from './support.ts';
 
 const CHOSEN = '01900000-0000-7000-8000-0000000000aa';
@@ -200,28 +202,77 @@ describe('duplicates', () => {
     return { first, ...(await receive(world, file, { on, runId: run(2) })) };
   }
 
-  it('REQ-CH-003 AC4 skip discards the duplicate with an info event and no process job', async () => {
+  /** The duplicate waits `queued` for its one process job, which refuses it (Q-862, Q-896). */
+  async function refused(file: Artifact): Promise<Artifact> {
+    expect(file).toMatchObject({ status: 'queued', stage: 'received' });
+    expect(world.batches).toEqual([[expect.objectContaining({ artifactId: file.id })]]);
+    await drainProcess(world);
+    expect(await documentsOf(world, file.id)).toEqual([]);
+    return artifact(world, file.id);
+  }
+
+  it('REQ-CH-003 AC4 Q-896 skip discards the duplicate with an info event, through its process job', async () => {
     const { first, artifact: file, duplicate } = await second({ duplicatePolicy: 'skip' });
     expect(duplicate).toBe(true);
-    expect(file).toMatchObject({ status: 'discarded', stage: 'received' });
+    expect(await refused(file)).toMatchObject({ status: 'discarded', stage: 'received' });
     expect(await events(world, file.id)).toMatchObject([
       { level: 'info', code: 'DUPLICATE_FILE', data: { firstArtifactId: first.id } },
     ]);
-    expect(world.batches).toEqual([]);
   });
 
-  it('REQ-CH-003 Q-254 AC4 error, the default, fails the duplicate with DUPLICATE_FILE', async () => {
+  it('REQ-CH-003 Q-254 AC4 Q-896 error, the default, fails the duplicate with DUPLICATE_FILE', async () => {
     const { first, artifact: file, duplicate } = await second({});
     expect(duplicate).toBe(true);
-    expect(file).toMatchObject({
+    expect(await refused(file)).toMatchObject({
       status: 'error',
       error: { code: 'DUPLICATE_FILE', details: { firstArtifactId: first.id } },
     });
     expect(await events(world, file.id)).toMatchObject([
       { level: 'error', code: 'DUPLICATE_FILE' },
     ]);
-    expect(world.batches).toEqual([]);
   });
+
+  it.each(['error', 'skip'] as const)(
+    'REQ-CH-003 NFR-09 Q-896 a duplicate of a file of three chunks (%s) gets one root job and no chunk jobs, and is refused',
+    async (duplicatePolicy) => {
+      const on = channel({ duplicatePolicy });
+      const config = await world.adapters.configSnapshots.current(TENANT);
+      await world.adapters.configSnapshots.publish(TENANT, {
+        ...config,
+        version: config.version + 1,
+        channels: [on],
+      });
+      const { artifact: first } = await receive(world, incoming(THREE_CHUNKS), {
+        on,
+        runId: run(1),
+      });
+      // The first receipt is cut into chunks, as every file of this size is.
+      expect(world.batches.flat().every((j) => j.chunk !== undefined)).toBe(true);
+      await drainProcess(world);
+      world.batches.length = 0;
+
+      const { artifact: file, duplicate } = await receive(world, incoming(THREE_CHUNKS), {
+        on,
+        runId: run(2),
+      });
+      expect(duplicate).toBe(true);
+      // Chunk jobs skip the process-stage duplicate check, so a chunked duplicate would go out again.
+      expect(world.batches).toEqual([
+        [expect.objectContaining({ artifactId: file.id, stage: 'received' })],
+      ]);
+      expect(world.batches.flat().some((j) => j.chunk !== undefined)).toBe(false);
+      await drainProcess(world);
+      expect(await artifact(world, file.id)).toMatchObject(
+        duplicatePolicy === 'error'
+          ? {
+              status: 'error',
+              error: { code: 'DUPLICATE_FILE', details: { firstArtifactId: first.id } },
+            }
+          : { status: 'discarded' },
+      );
+      expect((await world.adapters.tracking.listChildren(TENANT, file.id)).items).toEqual([]);
+    },
+  );
 
   it('REQ-CH-003 AC4 allow processes both files', async () => {
     const { first, artifact: file, duplicate } = await second({ duplicatePolicy: 'allow' });
@@ -262,32 +313,36 @@ describe('duplicates', () => {
   });
 
   it.each(['skip', 'error'] as const)(
-    'REQ-CH-003 a crash while a duplicate is settled (%s), then a re-run, settles it once',
+    'REQ-CH-003 Q-896 a crash while a duplicate is received (%s), then a re-run, refuses it once',
     async (duplicatePolicy) => {
       const on = channel({ duplicatePolicy });
+      // The process job reads the duplicate policy from the snapshot's channel (Q-862).
+      const config = await world.adapters.configSnapshots.current(TENANT);
+      await world.adapters.configSnapshots.publish(TENANT, {
+        ...config,
+        version: config.version + 1,
+        channels: [on],
+      });
       await receive(world, incoming(SMALL), { on, runId: run(1) });
       await drainProcess(world);
-      world.batches.length = 0;
-      const steps =
-        duplicatePolicy === 'skip'
-          ? (['tracking.recordInboundSeen', 'tracking.transitionStatus'] as const)
-          : ([
-              'tracking.recordInboundSeen',
-              'tracking.takeLease',
-              'tracking.completeStage',
-            ] as const);
+      const steps = ['tracking.recordInboundSeen', 'queue.send'] as const;
+      const ids: string[] = [];
       for (const [i, step] of steps.entries()) {
         const runId = run(10 + i);
         const { deps } = crashAfter(world, step);
         await receive(world, incoming(SMALL), { on, runId, deps }).catch(() => undefined);
         world.adapters.clock.advanceSeconds(2);
         const again = await receive(world, incoming(SMALL), { on, runId });
-        expect(again).toMatchObject({
-          duplicate: true,
-          artifact: { status: duplicatePolicy === 'skip' ? 'discarded' : 'error' },
-        });
+        expect(again).toMatchObject({ duplicate: true, artifact: { status: 'queued' } });
+        ids.push(again.artifact.id);
       }
-      expect(world.batches).toEqual([]);
+      await drainProcess(world);
+      for (const id of ids) {
+        expect(await artifact(world, id)).toMatchObject({
+          status: duplicatePolicy === 'skip' ? 'discarded' : 'error',
+        });
+        expect(await documentsOf(world, id)).toEqual([]);
+      }
     },
   );
 
@@ -297,8 +352,8 @@ describe('duplicates', () => {
     // The next poll is another run, so the file arrives as a new one.
     const { artifact: file, duplicate } = await receive(world, incoming(SMALL), { runId: run(2) });
     expect(duplicate).toBe(true);
-    const firstId = file.error?.details?.firstArtifactId as string;
     await drainProcess(world);
+    const firstId = (await artifact(world, file.id)).error?.details?.firstArtifactId as string;
     expect((await artifact(world, firstId)).status).toBe('ok');
     expect(await documentsOf(world, firstId)).toHaveLength(1);
   });

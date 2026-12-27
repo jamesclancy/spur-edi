@@ -1,6 +1,5 @@
 import {
   type CommonInboundSettings,
-  type DuplicatePolicy,
   type IncomingFile,
   idempotentArtifactId,
   parseCommonInboundSettings,
@@ -16,7 +15,7 @@ import { type CommitInput, commitStage } from '../commit.ts';
 import { LEASE_SECONDS } from '../handler.ts';
 import { sendJobs } from '../jobs.ts';
 import { fileLimitsOf, hasLargePath, isAboveLambdaCap } from '../large.ts';
-import { correlationOf, errorFields, withCorrelation } from '../logging.ts';
+import { correlationOf, withCorrelation } from '../logging.ts';
 import { createMetrics } from '../metrics.ts';
 import { inboundLegOf } from '../parse/config.ts';
 import { checkRun } from '../runs/complete.ts';
@@ -37,8 +36,6 @@ export interface ReceiveDeps
 }
 
 const DAY_SECONDS = 86_400;
-const DUPLICATE_MESSAGE =
-  'A file with the same name and content was received within the duplicate window';
 
 /**
  * The receive stage (section 8 stage 1) behind every channel (Q-051). The order is bytes, artifact,
@@ -175,8 +172,15 @@ const rootJob = ({ tenantId, id, runId }: Artifact, traceparent: string): Job =>
 });
 
 /**
- * Ends the receive: the duplicate policy, or the process jobs of the file. True when the file itself
- * is done, false when it waits for its process job.
+ * Ends the receive: the process jobs of the file. True when the file itself is done, false when it
+ * waits for its process job.
+ *
+ * A duplicate under policy `skip` or `error` is refused by its process job (`refuseDuplicate`,
+ * Q-862), not here. A refusal ends the file, and with it maybe the last work of its run, so the
+ * run's completion check (CR-031) must follow it in a job that is delivered again if the process
+ * dies in between. A receive that refused the file itself and then died before its own check left
+ * the run `running` for good: an event run of a folder watch or an http-in request is never
+ * received into again (SPEC-Q-896).
  */
 async function settle(
   receipt: Receipt,
@@ -186,14 +190,9 @@ async function settle(
   plan: () => StageOutcome | undefined,
 ): Promise<boolean> {
   const { adapters, job } = receipt;
-  if (firstId !== undefined) {
-    await resendQueued(receipt, firstId, limits);
-    if (duplicatePolicy !== 'allow') {
-      await refuse(receipt, duplicatePolicy, firstId);
-      return true;
-    }
-  }
-  const fanOut = plan();
+  if (firstId !== undefined) await resendQueued(receipt, firstId, limits);
+  // A duplicate to refuse is never cut into chunks: its process job refuses it before the fan-out.
+  const fanOut = firstId !== undefined && duplicatePolicy !== 'allow' ? undefined : plan();
   if (fanOut === undefined) {
     const queue = processQueueOf(receipt.artifact, limits, adapters.clock.now());
     await sendJobs(adapters.queue, queue, [job]);
@@ -223,39 +222,6 @@ async function resendQueued(
 /** `large` for a queued file above the Lambda cap (CR-044), `process` otherwise. */
 const processQueueOf = (file: Artifact, limits: FileLimits, now: Date): QueueName =>
   hasLargePath(limits) && isAboveLambdaCap(file, limits, now) ? 'large' : 'process';
-
-/** REQ-CH-003 `skip` and `error`: the duplicate ends here, with no process job. */
-async function refuse(
-  receipt: Receipt,
-  policy: Exclude<DuplicatePolicy, 'allow'>,
-  firstArtifactId: string,
-): Promise<void> {
-  const { adapters, artifact, log, metrics } = receipt;
-  const { tenantId, id, version } = artifact;
-  const code = 'DUPLICATE_FILE';
-  const details = { firstArtifactId };
-  if (policy === 'error') {
-    // The shortest lease: a run that dies before the next write must not block the re-run.
-    const error = { code, message: DUPLICATE_MESSAGE, details } as const;
-    await commitLeased(receipt, 1, { status: 'error', error });
-    metrics.emit('Errors', 1, { Code: code });
-    return;
-  }
-  await adapters.tracking.transitionStatus(tenantId, id, {
-    from: 'queued',
-    to: 'discarded',
-    expectVersion: version,
-  });
-  const at = adapters.clock.now().toISOString();
-  try {
-    await adapters.tracking.appendEvents(tenantId, id, [
-      { at, level: 'info', code, message: DUPLICATE_MESSAGE, data: details },
-    ]);
-  } catch (error) {
-    // As in `commitStage`: the file is settled, so failing the receive would repair nothing.
-    log.error('stage.events_lost', { ...errorFields(error), count: 1 });
-  }
-}
 
 /** Commits an outcome of the file itself. Without a lease, another run is at work on it. */
 async function commitLeased(

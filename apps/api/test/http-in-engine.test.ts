@@ -186,6 +186,28 @@ async function localApi(
   return { api, adapters, folder, post, sends, artifactOf };
 }
 
+/** Runs a worker on the API's adapters until `done` passes. */
+async function workUntil(adapters: Api['adapters'], done: () => Promise<void>): Promise<void> {
+  const stop = await adapters.consumer.start(
+    createEngineHandlers({
+      adapters,
+      channels: apiChannelRegistry({
+        ...offlineChannelClients,
+        clock: adapters.clock,
+        localdir: true,
+        destinations: { enforce: false, allowedNetworks: [] },
+      }),
+      log: captureLogger(),
+      metrics: () => {},
+    }),
+  );
+  try {
+    await vi.waitFor(done, { timeout: 10_000, interval: 20 });
+  } finally {
+    await stop();
+  }
+}
+
 /** Jobs sent per queue so far. */
 const jobsSent = (sends: { mock: { calls: unknown[][] } }) =>
   sends.mock.calls.map(([queue, jobs]) => [queue, (jobs as unknown[]).length]);
@@ -252,29 +274,32 @@ describe('WP-405c REQ-CH-008 section 8 "Event" http-in on the local API reaches 
     expect(jobsSent(sends)).toEqual([['process', 1]]);
   });
 
-  it('REQ-CH-003 AC3 a duplicate with a new key and policy skip is discarded', async () => {
-    const { post, artifactOf } = await localApi({ duplicatePolicy: 'skip' });
+  it('REQ-CH-003 AC3 Q-896 a duplicate with a new key and policy skip is discarded by its process job', async () => {
+    const { post, artifactOf, adapters } = await localApi({ duplicatePolicy: 'skip' });
     const first = await post(ORDERS, 'key-1');
     const second = await post(ORDERS, 'key-2');
     expect(second.status).toBe(202);
     expect(second.body.artifactId).not.toBe(first.body.artifactId);
-    expect(await artifactOf(second.body.artifactId)).toMatchObject({ status: 'discarded' });
-    expect(await artifactOf(first.body.artifactId)).toMatchObject({ status: 'queued' });
+    expect(await artifactOf(second.body.artifactId)).toMatchObject({ status: 'queued' });
+    await workUntil(adapters, async () =>
+      expect(await artifactOf(second.body.artifactId)).toMatchObject({ status: 'discarded' }),
+    );
+    expect(await artifactOf(first.body.artifactId)).toMatchObject({ status: 'ok' });
   });
 
-  it('REQ-CH-003 AC3 a duplicate with a new key and policy error fails with DUPLICATE_FILE', async () => {
+  it('REQ-CH-003 AC3 Q-896 a duplicate with a new key and policy error fails with DUPLICATE_FILE', async () => {
     const { post, artifactOf, adapters } = await localApi({ duplicatePolicy: 'error' });
     const first = await post(ORDERS, 'key-1');
     const second = await post(ORDERS, 'key-2');
     expect(second.status).toBe(202);
-    const duplicate = await artifactOf(second.body.artifactId);
-    expect(duplicate).toMatchObject({
+    const { runId } = await artifactOf(second.body.artifactId);
+    // A refused duplicate ends its own run (CR-031), from its process job's handler.
+    await workUntil(adapters, async () =>
+      expect(await adapters.tracking.getRun(TENANT, runId)).toMatchObject({ status: 'error' }),
+    );
+    expect(await artifactOf(second.body.artifactId)).toMatchObject({
       status: 'error',
       error: { code: 'DUPLICATE_FILE', details: { firstArtifactId: first.body.artifactId } },
-    });
-    // A refused duplicate ends its own run (CR-031).
-    expect(await adapters.tracking.getRun(TENANT, duplicate.runId)).toMatchObject({
-      status: 'error',
     });
   });
 
