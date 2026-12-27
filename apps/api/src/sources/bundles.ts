@@ -449,7 +449,7 @@ export const FAILED_IMPORT_REASON = 'The import failed on the server';
  * bundle, stores its test files, applies it in one tenant transaction under the import lock when
  * the diff still hashes to the expected value, audits it as the admin who applied it, publishes
  * one snapshot and completes the run, `ok` or `error`. The reason of an `error` goes to an audit
- * entry of the run and to the log (SPEC-Q-898); it names entities and fields, never content
+ * entry of the run and to the log (Q-898); it names entities and fields, never content
  * (REQ-CON-008). A run that is no longer running is left alone, so a repeated job does nothing.
  */
 export async function executeImport(deps: BundlesDeps, job: ImportJob): Promise<void> {
@@ -473,7 +473,7 @@ export async function executeImport(deps: BundlesDeps, job: ImportJob): Promise<
   }
   if (outcome.status === 'error') {
     deps.logger?.warn('bundle_import.refused', { runId, reason: outcome.reason });
-    // SPEC-Q-898: Run has no message field, so the reason is audited on the run.
+    // Q-898: Run has no message field, so the reason is audited on the run.
     await record(failedImportAudit(job, outcome.reason, outcome.code)).catch((error: unknown) => {
       deps.logger?.error('bundle_import.audit_failed', { runId, code: errorCodeOf(error) });
     });
@@ -610,7 +610,7 @@ function importSteps(deps: BundlesDeps, tenantId: string) {
       // WP-538, Q-655: every mapping version and draft is compiled from its source and carries
       // that compile from here on, so the diff, the hash and the writes never hold the bundle's
       // script. The import compiles, outside any transaction; preview and the apply request
-      // carry PENDING_COMPILE, whose images and hash are the same (SPEC-Q-897).
+      // carry PENDING_COMPILE, whose images and hash are the same (Q-897).
       const recompiled =
         mode === 'compile' ? await recompileBundleMappings(parsed) : withPendingCompile(parsed);
       const { core, extras } = splitMappingExtras(recompiled);
@@ -712,7 +712,7 @@ function importSteps(deps: BundlesDeps, tenantId: string) {
   }
 }
 
-/** The audit entry of an import whose run ended `error`, with the reason (SPEC-Q-898). */
+/** The audit entry of an import whose run ended `error`, with the reason (Q-898). */
 function failedImportAudit(job: ImportJob, reason: string, code = 'CONFIG_INVALID'): AuditEntry {
   return {
     action: 'applyConfigImport',

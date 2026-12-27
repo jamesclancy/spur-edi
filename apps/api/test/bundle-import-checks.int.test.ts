@@ -264,7 +264,7 @@ describe('WP-719 AC4 REQ-API-008 import previews and audits carry the source dig
 
 /**
  * WP-720: the bundles source over `deps` with the import awaited, and the audit rows it wrote;
- * the run's error reason is the last of them (SPEC-Q-898).
+ * the run's error reason is the last of them (Q-898).
  */
 function waitingSource(deps: BundlesDeps) {
   const audits: AuditRow[] = [];

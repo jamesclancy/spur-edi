@@ -644,7 +644,7 @@ type ApplyPayload = {
 /**
  * WP-720 (Q-750): a bundle fault the request finds (archive, parse, channel settings, hash) is a
  * CONFIG_INVALID UserError on `uploadKey`; one only the import finds (its writes) ends the run
- * ERROR with the reason audited on the run (SPEC-Q-898). Returns how many audit rows it added.
+ * ERROR with the reason audited on the run (Q-898). Returns how many audit rows it added.
  */
 async function expectApplyRefused(
   tenantId: string,

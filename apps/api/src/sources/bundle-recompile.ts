@@ -71,7 +71,7 @@ export const PENDING_COMPILE = '';
  * whenever every source compiles, because they never show the script or the map (Q-749, Q-897).
  * Throws CONFIG_INVALID for a bundle over the Q-657 limits, as the recompile does.
  */
-// SPEC-Q-897
+// Q-897
 export function withPendingCompile(entities: BundleEntities): BundleEntities {
   const mappings = entities.mappings as BundleMapping[];
   if (mappings.length === 0) return entities;

@@ -736,7 +736,7 @@ describe('AC7a AC7b ties that rule saves alone would miss (Q-262)', () => {
     );
     expect(applied.body.errors).toBeUndefined();
     // WP-720: the tie is found by the import after the answer; its run ends ERROR with the
-    // reason and code audited on the run (SPEC-Q-898), and nothing else changes.
+    // reason and code audited on the run (Q-898), and nothing else changes.
     const run = applied.body.data.applyConfigImport.run as { id: string; status: string };
     expect(run.status).toBe('ERROR');
     expect(applied.body.data.applyConfigImport.errors).toEqual([]);

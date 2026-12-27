@@ -378,7 +378,7 @@ describe('WP-538 AC3 AC8 a source that does not compile refuses the bundle', () 
       expect(result.errors).toEqual([]);
       expect(result.run).toMatchObject({ status: 'ERROR' });
       expect(await mappingCount(target.id)).toBe(0);
-      // SPEC-Q-898: the reason is audited on the run, naming the version, never the source.
+      // Q-898: the reason is audited on the run, naming the version, never the source.
       const audits = await rows(
         target.id,
         sql`select entity_id, after from audit_event where action = 'applyConfigImport'`,

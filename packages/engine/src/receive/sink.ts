@@ -180,7 +180,7 @@ const rootJob = ({ tenantId, id, runId }: Artifact, traceparent: string): Job =>
  * run's completion check (CR-031) must follow it in a job that is delivered again if the process
  * dies in between. A receive that refused the file itself and then died before its own check left
  * the run `running` for good: an event run of a folder watch or an http-in request is never
- * received into again (SPEC-Q-896).
+ * received into again (Q-896).
  */
 async function settle(
   receipt: Receipt,
