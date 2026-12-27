@@ -6,6 +6,7 @@ import { TestClock } from '@spur/adapters-local';
 import { createChannelSettingsRegistry, isSpurError, type SpurError } from '@spur/domain';
 import type { CompiledChannel } from '@spur/ports';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createAs2InboundAdapter, createAs2OutboundAdapter } from '../src/as2/index.ts';
 import {
   type ConnectTarget,
   checkAddress,
@@ -15,6 +16,7 @@ import {
   DestinationRefused,
   type DestinationResolver,
   destinationRefusalOf,
+  logDestinationRefused,
 } from '../src/destination/index.ts';
 import { ChannelFailure, toChannelError } from '../src/errors.ts';
 import { registerFtpChannels } from '../src/ftp/index.ts';
@@ -23,9 +25,16 @@ import { createHttpOutAdapter } from '../src/http-out/adapter.ts';
 import { httpOutSettingsSchema } from '../src/http-out/settings.ts';
 import { registerMailChannels } from '../src/mail/index.ts';
 import { type ChannelRegistry, createChannelRegistry } from '../src/registry.ts';
+import { createS3InboundAdapter, createS3OutboundAdapter } from '../src/s3/adapter.ts';
 import { registerSftpChannel } from '../src/sftp/index.ts';
 import { testChannel } from '../src/test-connection.ts';
-import type { ChannelCtx, OutgoingFile, Secrets } from '../src/types.ts';
+import type {
+  AnyInboundAdapter,
+  AnyOutboundAdapter,
+  ChannelCtx,
+  OutgoingFile,
+  Secrets,
+} from '../src/types.ts';
 import { createStaticSecretStore } from '../testing/index.ts';
 import { captureLogger, TENANT } from './helpers.ts';
 import { HttpTwin } from './http-twin.ts';
@@ -218,6 +227,24 @@ const REFUSED: [string, 'in' | 'out', Record<string, unknown>, Secrets][] = [
   ['http-out', 'out', { url: `https://${host}/partner/secret-path` }, {}],
 ];
 
+/** The host-based adapters of WP-716 deliverable 2, each direction it has a poll or send in. */
+const HOST_CASES: [string, 'in' | 'out', Record<string, unknown>, Secrets][] = [
+  ...REFUSED.filter(([type]) => type !== 'http-out'),
+  [
+    'sftp',
+    'out',
+    { host, username: 'spur', hostKeys: [`SHA256:${'A'.repeat(43)}`], outboundPath: '/out' },
+    { password: 'pw-secret' },
+  ],
+  ['ftp', 'in', { host, username: 'spur', inboundPath: '/in' }, { password: 'pw-secret' }],
+  [
+    'ftps',
+    'out',
+    { host, username: 'spur', outboundPath: '/out', tlsMode: 'explicit' },
+    { password: 'pw-secret' },
+  ],
+];
+
 describe('refusal log lines (WP-414)', () => {
   const lines = (logger: ReturnType<typeof captureLogger>, message: string) =>
     logger.lines.filter((l) => l.message === message).map((l) => l.data);
@@ -298,15 +325,17 @@ describe('refusal log lines (WP-414)', () => {
       },
     ]);
 
-    // The delivery itself refused: operation send, beside the existing http-out line.
+    // The delivery itself refused: operation send, one line and no http-out line (WP-716 AC3).
     const delivery = httpOutSettingsSchema.parse({ url: `https://${host}/partner/secret-path` });
     await adapter.send(ctx, file(), delivery, {}).catch(() => undefined);
+    expect(lines(logger, 'channel.destination-refused')).toHaveLength(2);
     expect(lines(logger, 'channel.destination-refused').at(-1)).toEqual({
       channelId: CHANNEL_ID,
       channelType: 'http-out',
       operation: 'send',
       reason: PRIVATE_REASON,
     });
+    expect(lines(logger, 'http-out.destination-refused')).toEqual([]);
     const written = JSON.stringify({ lines: logger.lines, error: (error as SpurError).toJSON() });
     for (const leak of [host, '10.0.0.5', 'secret-path', CLIENT_SECRET, 'PAYLOAD']) {
       expect(written).not.toContain(leak);
@@ -360,6 +389,138 @@ describe('refusal log lines (WP-414)', () => {
     } finally {
       await twin.close();
     }
+  });
+});
+
+// WP-716 AC3 (backlog #309): a refusal on the poll or send path of each adapter is one
+// `channel.destination-refused` line with the channel and the path, through the shared helper.
+describe('poll and send refusal log lines (WP-716)', () => {
+  const lines = (logger: ReturnType<typeof captureLogger>) =>
+    logger.lines.filter((l) => l.message === 'channel.destination-refused').map((l) => l.data);
+  const ctxFor = (type: string, direction: 'in' | 'out', logger: ChannelCtx['logger']) => ({
+    tenantId: TENANT,
+    channel: channel(type, direction, {}),
+    runId: '0190a8f0-0000-7000-8000-0000000000f6',
+    clock,
+    logger,
+    signal: new AbortController().signal,
+  });
+  const drain = async (files: AsyncIterable<unknown> | Iterable<unknown>): Promise<void> => {
+    for await (const _ of files) {
+      // listing only
+    }
+  };
+  const refuse = (): never => {
+    throw new DestinationRefused(PRIVATE_REASON);
+  };
+  const OWN = 'spur-own-bucket';
+  const s3Options = {
+    clientFactory: () => {
+      throw new Error('no client for a refused bucket');
+    },
+    deploymentBuckets: [OWN],
+  };
+  const s3 = { bucket: OWN, region: 'eu-west-1', prefix: 'in/', keyPrefix: 'out/' };
+  const as2 = { connectorId: 'c-0123456789abcdef0', mdnExpected: true };
+
+  /** `type direction adapter settings secrets` for each listed adapter (WP-716 deliverable 2). */
+  const CASES: [string, 'in' | 'out', () => AnyInboundAdapter | AnyOutboundAdapter, unknown][] = [
+    ...HOST_CASES.map(
+      ([type, direction, settings, secrets]) =>
+        [
+          type,
+          direction,
+          () => registry(ON).get(type, direction),
+          { s: registry(ON).parseSettings(type, direction, settings), secrets },
+        ] as [string, 'in' | 'out', () => AnyInboundAdapter | AnyOutboundAdapter, unknown],
+    ),
+    ['s3', 'in', () => createS3InboundAdapter(s3Options), { s: s3, secrets: {} }],
+    ['s3', 'out', () => createS3OutboundAdapter(s3Options), { s: s3, secrets: {} }],
+    [
+      'as2',
+      'in',
+      () =>
+        createAs2InboundAdapter({
+          inbox: { list: refuse, afterStore: refuse, check: refuse },
+        }),
+      { s: as2, secrets: {} },
+    ],
+    [
+      'as2',
+      'out',
+      () =>
+        createAs2OutboundAdapter({
+          transport: { startSend: refuse, describeConnector: refuse },
+          resolveObjectKey: refuse,
+        }),
+      { s: as2, secrets: {} },
+    ],
+  ];
+
+  it.each(CASES.map((c) => [`${c[0]} ${c[1] === 'in' ? 'poll' : 'send'}`, ...c] as const))(
+    'REQ-CON-008 REQ-SEC-012 WP-716 AC3 a refused %s logs one channel.destination-refused line',
+    async (_name, type, direction, make, input) => {
+      const { s, secrets } = input as { s: unknown; secrets: Secrets };
+      const logger = captureLogger();
+      const ctx = ctxFor(type, direction, logger);
+      const adapter = make();
+      const error = await (direction === 'in'
+        ? drain((adapter as AnyInboundAdapter).poll?.(ctx, s, secrets) ?? [])
+        : (adapter as AnyOutboundAdapter).send(ctx, file(), s, secrets)
+      ).catch((e: unknown) => e);
+      // s3 refuses the deployment's own buckets (Q-704); the others a private address.
+      const reason = type === 's3' ? 'deployment-bucket' : PRIVATE_REASON;
+      expect(destinationRefusalOf(error)?.reason).toBe(reason);
+      expect(lines(logger)).toEqual([
+        {
+          channelId: CHANNEL_ID,
+          channelType: type,
+          operation: direction === 'in' ? 'poll' : 'send',
+          reason,
+        },
+      ]);
+      const written = JSON.stringify(logger.lines);
+      for (const leak of [host, '10.0.0.5', 'pw-secret', 'PAYLOAD']) {
+        expect(written).not.toContain(leak);
+      }
+    },
+  );
+
+  it('REQ-CON-008 WP-716 AC3 a refusal seen again by the caller is still one line', async () => {
+    const logger = captureLogger();
+    const ctx = ctxFor('s3', 'out', logger);
+    const error = await createS3OutboundAdapter(s3Options)
+      .send(ctx, file(), s3 as never, {})
+      .catch((e: unknown) => e);
+    // A caller that logs the same refusal again, as testChannel does, adds no line.
+    logDestinationRefused(
+      { channelId: CHANNEL_ID, channelType: 's3', logger },
+      'send',
+      toChannelError(error),
+    );
+    expect(lines(logger)).toHaveLength(1);
+  });
+
+  it('REQ-CON-008 WP-716 AC3 a refusal under a partial context still reaches the caller', async () => {
+    // No channel and no logger: only what the s3 send itself reads before it connects.
+    const partial = { signal: new AbortController().signal, clock } as unknown as ChannelCtx;
+    const error = await createS3OutboundAdapter(s3Options)
+      .send(partial, file(), s3 as never, {})
+      .catch((e: unknown) => e);
+    expect(destinationRefusalOf(error)?.reason).toBe('deployment-bucket');
+  });
+
+  it('REQ-CON-008 WP-716 AC3 a failure other than a refusal logs no refusal line', async () => {
+    const logger = captureLogger();
+    const ctx = ctxFor('as2', 'out', logger);
+    const failing = createAs2OutboundAdapter({
+      transport: { startSend: refuse, describeConnector: refuse },
+      resolveObjectKey: async () => {
+        throw new ChannelFailure('connect');
+      },
+    });
+    await failing.send(ctx, file(), as2 as never, {}).catch(() => undefined);
+    expect(lines(logger)).toEqual([]);
   });
 });
 

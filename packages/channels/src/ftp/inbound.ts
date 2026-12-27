@@ -1,4 +1,5 @@
 import { PassThrough, type Readable, Writable } from 'node:stream';
+import { logPollRefusals } from '../destination/index.ts';
 import { isTempName } from '../filename.ts';
 import type { InboundChannelAdapter, IncomingFile, Secrets } from '../types.ts';
 import {
@@ -7,6 +8,7 @@ import {
   remoteJoin,
   toFtpChannelError,
   withFtpSession,
+  withPasvLog,
 } from './session.ts';
 import { FTP_SECRET_FIELDS, type FtpsInboundSettings } from './settings.ts';
 
@@ -74,10 +76,9 @@ export function createFtpInboundAdapter<S extends InboundSettings>(
     type,
     settings,
     secretFields: FTP_SECRET_FIELDS,
-    async *poll(_ctx, s, secrets) {
-      const entries = await withFtpSession(s, secrets, deps, (client) =>
-        client.list(s.inboundPath),
-      );
+    poll: logPollRefusals(async function* (ctx, s, secrets) {
+      const run = withPasvLog(deps, { channelId: ctx.channel.id, logger: ctx.logger });
+      const entries = await withFtpSession(s, secrets, run, (client) => client.list(s.inboundPath));
       for (const entry of entries) {
         if (!entry.isFile || isTempName(entry.name)) continue;
         const remoteId = remoteJoin(s.inboundPath, entry.name);
@@ -86,11 +87,11 @@ export function createFtpInboundAdapter<S extends InboundSettings>(
           name: entry.name,
           size: entry.size,
           ...(entry.modifiedAt === undefined ? {} : { modifiedAt: entry.modifiedAt }),
-          open: () => download(s, secrets, deps, remoteId),
+          open: () => download(s, secrets, run, remoteId),
         };
         yield file;
       }
-    },
+    }),
     async afterStore(file, s, secrets) {
       if (s.postAction === 'leave') return;
       await withFtpSession(s, secrets, deps, async (client) => {
@@ -100,8 +101,9 @@ export function createFtpInboundAdapter<S extends InboundSettings>(
         }
       });
     },
-    async test(s, secrets) {
-      await withFtpSession(s, secrets, deps, (client) => client.list(s.inboundPath));
+    async test(s, secrets, ctx) {
+      const run = withPasvLog(deps, ctx);
+      await withFtpSession(s, secrets, run, (client) => client.list(s.inboundPath));
       return { ...OK };
     },
   };

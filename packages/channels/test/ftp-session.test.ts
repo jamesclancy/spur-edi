@@ -1,15 +1,18 @@
 import { createServer, type Server, type Socket } from 'node:net';
 import type { PeerCertificate } from 'node:tls';
+import { Client } from 'basic-ftp';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ChannelFailure } from '../src/errors.ts';
 import {
   basicFtpClientFactory,
   CERT_PIN_MISMATCH,
+  type FtpClientFactory,
   ftpCommand,
   ftpsTlsOptions,
   openFtpSession,
   remoteJoin,
   toFtpChannelError,
+  withFtpSession,
 } from '../src/ftp/session.ts';
 import { StubFtpError, StubFtpServer } from './ftp-stub.ts';
 import { OFF } from './helpers.ts';
@@ -81,6 +84,28 @@ describe('ftp error mapping (REQ-CH-005)', () => {
     expect(toFtpChannelError(Object.assign(new Error('x'), { code: 'ECONNREFUSED' })).code).toBe(
       'CHANNEL_UNREACHABLE',
     );
+  });
+
+  it('REQ-CH-005 WP-716 AC4 a reset wrapped in a message-only basic-ftp error maps to CHANNEL_UNREACHABLE', () => {
+    for (const reason of [
+      'read ECONNRESET (control socket)',
+      'write EPIPE (control socket)',
+      'read ECONNABORTED (control socket)',
+      'Client is closed because read ECONNRESET (control socket)',
+    ]) {
+      const wrapped = new Error(
+        `None of the available transfer strategies work. Last error response was 'Error: ${reason}'.`,
+      );
+      expect(toFtpChannelError(wrapped)).toMatchObject({
+        code: 'CHANNEL_UNREACHABLE',
+        details: { failure: 'reset' },
+      });
+    }
+    // A wrapped failure that is not a cut stays INTERNAL.
+    const parse = new Error(
+      "None of the available transfer strategies work. Last error response was 'Error: Can't parse PASV response'.",
+    );
+    expect(toFtpChannelError(parse).code).toBe('INTERNAL');
   });
 
   it('REQ-CH-005 classified failures and unknown errors pass through toChannelError', () => {
@@ -272,4 +297,58 @@ describe('basic-ftp against local sockets (REQ-CH-005)', () => {
       ),
     ).rejects.toMatchObject({ code: 'CHANNEL_AUTH' });
   });
+
+  // WP-716 AC4 (backlog #309 run): the server cuts the control connection before the listing,
+  // with a FIN or a RST, either when the client asks for a data connection or while it is idle
+  // after the login. A real basic-ftp client against a scripted server, so the cut is exact.
+  const cutBeforeListing = (how: 'close' | 'reset', when: 'epsv' | 'idle') =>
+    listen((socket) => {
+      socket.on('error', () => {});
+      const cut = () => (how === 'reset' ? socket.resetAndDestroy() : socket.end());
+      let logins = 0;
+      let buffer = '';
+      socket.on('data', (chunk: Buffer) => {
+        buffer += chunk.toString('latin1');
+        for (let end = buffer.indexOf('\r\n'); end !== -1; end = buffer.indexOf('\r\n')) {
+          const line = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          const verb = (line.split(' ')[0] ?? '').toUpperCase();
+          if (verb === 'USER') socket.write('331 password please\r\n');
+          else if (verb === 'PASS') socket.write('230 logged in\r\n');
+          else if (verb === 'FEAT') socket.write('211 End\r\n');
+          else if (verb === 'EPSV' || verb === 'PASV' || verb === 'LIST') cut();
+          else if (verb === 'OPTS' && ++logins === 2 && when === 'idle') {
+            // The last command of the session setup: answer it, then cut while idle.
+            socket.write('200 ok\r\n', () => setTimeout(cut, 20));
+          } else socket.write('200 ok\r\n');
+        }
+      });
+      socket.write('220 ready\r\n');
+    });
+
+  // basic-ftp's own passive mode wraps the last failure in a message-only error; the
+  // ftp-drop integration test's client used it when it returned INTERNAL.
+  const defaultPassive: FtpClientFactory = (timeoutMs) => new Client(timeoutMs);
+  for (const [mode, factory] of [
+    ['checked', basicFtpClientFactory],
+    ['basic-ftp', defaultPassive],
+  ] as const) {
+    for (const how of ['close', 'reset'] as const) {
+      for (const when of ['epsv', 'idle'] as const) {
+        it(`REQ-CH-005 WP-716 AC4 ${mode} passive mode: a server ${how} ${when === 'epsv' ? 'on the data connection request' : 'while idle'} before the listing gives CHANNEL_UNREACHABLE`, async () => {
+          const port = await cutBeforeListing(how, when);
+          const error = await withFtpSession(
+            { ...settings, host: '127.0.0.1', port },
+            { password: 'x' },
+            { ...OFF, clientFactory: factory },
+            async (client) => {
+              if (when === 'idle') await new Promise((r) => setTimeout(r, 100));
+              return client.list('/in');
+            },
+          ).catch((e: unknown) => e);
+          expect(error).toMatchObject({ code: 'CHANNEL_UNREACHABLE' });
+        });
+      }
+    }
+  }
 });

@@ -388,12 +388,8 @@ export function createHttpOutAdapter(deps: HttpOutDeps): OutboundChannelAdapter<
         });
       } catch (error) {
         if (error instanceof DestinationRefused) {
-          // The reason code only: never the host, address or URL (REQ-CON-004, REQ-CON-008).
-          ctx.logger.warn('http-out.destination-refused', {
-            channelId: ctx.channel.id,
-            artifactId: file.artifactId,
-            reason: error.reason,
-          });
+          // One shared line with the reason code only, never the host, address or URL
+          // (REQ-CON-004, REQ-CON-008, WP-716).
           const mapped = toChannelError(error);
           logDestinationRefused(scope, 'send', mapped);
           throw mapped;

@@ -14,10 +14,13 @@ import {
 } from '../src/destination/index.ts';
 import { toChannelError } from '../src/errors.ts';
 import {
+  basicFtpClientFactory,
   createFtpChannelAdapters,
   ftpInboundSettingsSchema,
   ftpsInboundSettingsSchema,
   registerFtpChannels,
+  withFtpSession,
+  withPasvLog,
 } from '../src/ftp/index.ts';
 import { registerHttpChannels } from '../src/http-channels.ts';
 import { registerLocaldirChannel } from '../src/localdir/index.ts';
@@ -489,10 +492,47 @@ describe('FTP data connections (WP-413, CR-038 section 1)', () => {
     await Promise.all(stubs.splice(0).map((s) => s.close()));
   });
 
-  const listWith = async (pasvAddress: string) => {
+  const listWith = async (pasvAddress: string, host = 'loop.partner.test') => {
     const stub = await startFtpStub({ pasvAddress });
     stubs.push(stub);
     const { ftpInbound } = createFtpChannelAdapters({ destinations: LOOPBACK_ALLOWED, resolve });
+    const s = ftpInboundSettingsSchema.parse({
+      host,
+      port: stub.port,
+      username: 'spur',
+      inboundPath: '/in',
+      timeoutMs: 2_000,
+    });
+    const logger = captureLogger();
+    const ctx = { channelId: 'ch-ftp', channelType: 'ftp', logger };
+    return { stub, logger, run: () => ftpInbound.test(s, { password: 'pw' }, ctx) };
+  };
+  const ignored = (logger: ReturnType<typeof captureLogger>) =>
+    logger.lines.filter((l) => l.message === 'ftp.pasv_address_ignored');
+
+  // WP-716 (backlog #290, Q-914): a server behind NAT announces its private address in PASV.
+  // The data connection goes to the checked control address; the announced one is ignored.
+  it.each(['169.254.169.254', '10.0.0.5', '127.0.0.2'])(
+    'REQ-SEC-012 WP-716 AC1 a PASV answer naming the private address %s is ignored and the data connection goes to the control address',
+    async (address) => {
+      const { stub, logger, run } = await listWith(address);
+      await expect(run()).resolves.toMatchObject({ ok: true });
+      expect(stub.dataConnections()).toBe(1);
+      expect(ignored(logger)).toEqual([
+        { level: 'info', message: 'ftp.pasv_address_ignored', data: { channelId: 'ch-ftp' } },
+      ]);
+      expect(JSON.stringify(logger.lines)).not.toContain(address);
+    },
+  );
+
+  it('REQ-SEC-012 WP-716 AC1 two PASV transfers on one client log the ignored address once', async () => {
+    const stub = await startFtpStub({ pasvAddress: '10.0.0.5' });
+    stubs.push(stub);
+    const logger = captureLogger();
+    const deps = withPasvLog(
+      { destinations: LOOPBACK_ALLOWED, resolve, clientFactory: basicFtpClientFactory },
+      { channelId: 'ch-ftp', logger },
+    );
     const s = ftpInboundSettingsSchema.parse({
       host: 'loop.partner.test',
       port: stub.port,
@@ -500,22 +540,25 @@ describe('FTP data connections (WP-413, CR-038 section 1)', () => {
       inboundPath: '/in',
       timeoutMs: 2_000,
     });
-    return { stub, run: () => ftpInbound.test(s, { password: 'pw' }) };
-  };
+    await withFtpSession(s, { password: 'pw' }, deps, async (client) => {
+      await client.list('/in');
+      await client.list('/in');
+    });
+    expect(stub.dataConnections()).toBe(2);
+    expect(ignored(logger)).toHaveLength(1);
+  });
 
-  it.each(['169.254.169.254', '10.0.0.5', '127.0.0.2'])(
-    'REQ-SEC-012 a PASV answer naming the refused address %s gets no data connection and fails with CHANNEL_UNREACHABLE (AC3)',
-    async (address) => {
-      const { stub, run } = await listWith(address);
-      expect(answer(await failure(run()))).toBe(REFUSED);
-      expect(stub.dataConnections()).toBe(0);
-    },
-  );
+  it('REQ-SEC-012 WP-716 AC2 a control address that resolves to a private address is still refused', async () => {
+    const { stub, run } = await listWith('127.0.0.1', 'internal.partner.test');
+    expect(answer(await failure(run()))).toBe(REFUSED);
+    expect(stub.dataConnections()).toBe(0);
+  });
 
   it('REQ-SEC-012 a PASV answer naming the control address opens the data connection there (AC3)', async () => {
-    const { stub, run } = await listWith('127.0.0.1');
+    const { stub, logger, run } = await listWith('127.0.0.1');
     await expect(run()).resolves.toMatchObject({ ok: true });
     expect(stub.dataConnections()).toBe(1);
+    expect(ignored(logger)).toEqual([]);
   });
 
   it('REQ-SEC-012 a PASV answer naming another allowed address still connects only to the control address (AC3)', async () => {

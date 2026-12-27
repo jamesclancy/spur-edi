@@ -1,4 +1,4 @@
-import { withDestinationHost } from '../destination/index.ts';
+import { logSendRefusals, withDestinationHost } from '../destination/index.ts';
 import { tempName } from '../filename.ts';
 import { openSource, sendStep, throwIfStopped, tidyStep } from '../stop.ts';
 import type { OutboundChannelAdapter } from '../types.ts';
@@ -27,7 +27,7 @@ export function createSftpOutboundAdapter(
     settings: withDestinationHost(sftpOutboundSettingsSchema, options.destinations),
     secretFields: SFTP_SECRET_FIELDS,
     supportsRename: true,
-    async send(ctx, file, s, secrets) {
+    send: logSendRefusals(async (ctx, file, s, secrets) => {
       const { signal } = ctx;
       throwIfStopped(signal);
       const startedAt = ctx.clock.now();
@@ -75,7 +75,7 @@ export function createSftpOutboundAdapter(
       } finally {
         await session.end(signal);
       }
-    },
+    }),
     async test(s, secrets) {
       const session = await connect(s, secrets);
       try {

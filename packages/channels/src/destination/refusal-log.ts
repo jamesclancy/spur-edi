@@ -1,5 +1,5 @@
 import { channelFailureOf } from '../errors.ts';
-import type { ChannelLogger } from '../types.ts';
+import type { ChannelCtx, ChannelLogger } from '../types.ts';
 import { DestinationRefused } from './policy.ts';
 
 /** What a channel was doing when the destination policy refused the connection. */
@@ -45,4 +45,52 @@ export function logDestinationRefused(
     reason: refusal.reason,
   });
   return true;
+}
+
+/** Logs a refusal on the path of one poll or send, with the channel of `ctx` and its logger. */
+function logRefusalOf(ctx: ChannelCtx, operation: 'poll' | 'send', error: unknown): void {
+  // The scope is read only for a refusal, so other failures never touch `ctx.channel`.
+  if (destinationRefusalOf(error) === undefined) return;
+  try {
+    const scope = { channelId: ctx.channel.id, channelType: ctx.channel.type, logger: ctx.logger };
+    logDestinationRefused(scope, operation, error);
+  } catch {
+    // A partial context or a failing logger must never hide the refusal from the caller.
+  }
+}
+
+/**
+ * Wraps an adapter's `send` so a destination refusal on its path writes the shared
+ * `channel.destination-refused` line with operation `send` (WP-716). The error is rethrown
+ * unchanged.
+ */
+export function logSendRefusals<A extends unknown[], R>(
+  send: (ctx: ChannelCtx, ...rest: A) => Promise<R>,
+): (ctx: ChannelCtx, ...rest: A) => Promise<R> {
+  return async (ctx, ...rest) => {
+    try {
+      return await send(ctx, ...rest);
+    } catch (error) {
+      logRefusalOf(ctx, 'send', error);
+      throw error;
+    }
+  };
+}
+
+/**
+ * Wraps an adapter's `poll` so a destination refusal while it lists writes the shared
+ * `channel.destination-refused` line with operation `poll` (WP-716). The error is rethrown
+ * unchanged.
+ */
+export function logPollRefusals<A extends unknown[], T>(
+  poll: (ctx: ChannelCtx, ...rest: A) => AsyncIterable<T>,
+): (ctx: ChannelCtx, ...rest: A) => AsyncIterable<T> {
+  return async function* (ctx, ...rest) {
+    try {
+      yield* poll(ctx, ...rest);
+    } catch (error) {
+      logRefusalOf(ctx, 'poll', error);
+      throw error;
+    }
+  };
 }

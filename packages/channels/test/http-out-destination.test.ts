@@ -170,7 +170,7 @@ describe('http-out destination policy', () => {
     createHttpOutAdapter({ clock, destinations: ON, connect: { socketPath: '/tmp/x.sock' } });
   });
 
-  it('CR-038 REQ-CON-004 REQ-CON-008 a refusal never writes the host, address or URL (AC9)', async () => {
+  it('CR-038 REQ-CON-004 REQ-CON-008 a refusal never writes the host, address or URL (AC9, WP-716 AC3)', async () => {
     const adapter = createHttpOutAdapter({
       clock,
       destinations: ON,
@@ -187,12 +187,14 @@ describe('http-out destination policy', () => {
     for (const leak of [...refusedHosts, port, 'secret-path', 'partner.test', '10.0.0.5']) {
       expect(written).not.toContain(leak);
     }
-    expect(logger.lines.filter((l) => l.message === 'http-out.destination-refused')).toHaveLength(
-      refusedHosts.length,
-    );
-    expect(logger.lines.find((l) => l.message === 'http-out.destination-refused')?.data).toEqual({
+    // WP-716 AC3: one shared line per refused send, and no extra http-out line.
+    expect(logger.lines.filter((l) => l.message === 'http-out.destination-refused')).toEqual([]);
+    const refusals = logger.lines.filter((l) => l.message === 'channel.destination-refused');
+    expect(refusals).toHaveLength(refusedHosts.length);
+    expect(refusals[0]?.data).toEqual({
       channelId: OUT_CH,
-      artifactId: ARTIFACT,
+      channelType: 'http-out',
+      operation: 'send',
       reason: 'loopback',
     });
   });

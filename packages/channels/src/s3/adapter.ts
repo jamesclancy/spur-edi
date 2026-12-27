@@ -1,6 +1,7 @@
 import { SpurError } from '@spur/domain';
 import type { ZodType, z } from 'zod';
 import { DESTINATION_REFUSED_MESSAGE, DestinationRefused } from '../destination/policy.ts';
+import { logPollRefusals, logSendRefusals } from '../destination/refusal-log.ts';
 import { isTempName, tempName } from '../filename.ts';
 import { openSource, sendStep, throwIfStopped, tidyStep } from '../stop.ts';
 import type {
@@ -111,7 +112,7 @@ export function createS3InboundAdapter(
     type: S3_CHANNEL_TYPE,
     settings: withoutDeploymentBuckets(s3InboundSettingsSchema, options),
     secretFields: S3_SECRET_FIELDS,
-    async *poll(_ctx, s, secrets) {
+    poll: logPollRefusals(async function* (_ctx, s, secrets) {
       const client = connect(options, s, secrets);
       const objects = await client.list(s.bucket, normalizePrefix(s.prefix));
       for (const object of objects) {
@@ -126,7 +127,7 @@ export function createS3InboundAdapter(
         };
         yield file;
       }
-    },
+    }),
     async afterStore(file, s, secrets) {
       if (s.postAction === 'leave') return;
       const client = connect(options, s, secrets);
@@ -151,7 +152,7 @@ export function createS3OutboundAdapter(
     settings: withoutDeploymentBuckets(s3OutboundSettingsSchema, options),
     secretFields: S3_SECRET_FIELDS,
     supportsRename: true,
-    async send(ctx, file, s, secrets) {
+    send: logSendRefusals(async (ctx, file, s, secrets) => {
       const { signal } = ctx;
       throwIfStopped(signal);
       const startedAt = ctx.clock.now();
@@ -190,7 +191,7 @@ export function createS3OutboundAdapter(
         await put(finalKey);
       }
       return { ...receipt, bytes: file.size, completedAt: ctx.clock.now() };
-    },
+    }),
     async test(s, secrets) {
       await connect(options, s, secrets).headBucket(s.bucket);
       return { ...OK };

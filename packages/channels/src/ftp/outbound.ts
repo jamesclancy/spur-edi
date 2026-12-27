@@ -1,4 +1,5 @@
 import { pipeline, Transform } from 'node:stream';
+import { logSendRefusals } from '../destination/index.ts';
 import { tempName } from '../filename.ts';
 import { openSource, sendStep, throwIfStopped } from '../stop.ts';
 import type { OutboundChannelAdapter, Secrets, SendReceipt } from '../types.ts';
@@ -9,6 +10,7 @@ import {
   openFtpSession,
   remoteJoin,
   withFtpSession,
+  withPasvLog,
 } from './session.ts';
 import { FTP_SECRET_FIELDS, type FtpsOutboundSettings } from './settings.ts';
 
@@ -77,7 +79,7 @@ export function createFtpOutboundAdapter<S extends OutboundSettings>(
     settings,
     secretFields: FTP_SECRET_FIELDS,
     supportsRename: true,
-    async send(ctx, file, s, secrets) {
+    send: logSendRefusals(async (ctx, file, s, secrets) => {
       const { signal } = ctx;
       throwIfStopped(signal);
       const startedAt = ctx.clock.now();
@@ -85,7 +87,8 @@ export function createFtpOutboundAdapter<S extends OutboundSettings>(
       const target = s.supportsRename
         ? remoteJoin(s.outboundPath, tempName(file.filename))
         : finalPath;
-      const client = await sendStep(signal, () => openFtpSession(s, secrets, deps, signal), {
+      const run = withPasvLog(deps, { channelId: ctx.channel.id, logger: ctx.logger });
+      const client = await sendStep(signal, () => openFtpSession(s, secrets, run, signal), {
         discard: (late) => late.close(),
       });
       let started = false;
@@ -147,9 +150,10 @@ export function createFtpOutboundAdapter<S extends OutboundSettings>(
         if (signal.aborted && started) await removeStopped(s, secrets, target);
         throw error;
       }
-    },
-    async test(s, secrets) {
-      await withFtpSession(s, secrets, deps, (client) => client.list(s.outboundPath));
+    }),
+    async test(s, secrets, ctx) {
+      const run = withPasvLog(deps, ctx);
+      await withFtpSession(s, secrets, run, (client) => client.list(s.outboundPath));
       return { ...OK };
     },
   };

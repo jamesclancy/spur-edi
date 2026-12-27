@@ -1,4 +1,5 @@
 import { SpurError } from '@spur/domain';
+import { logPollRefusals } from '../destination/index.ts';
 import { parseInboxKey, type ReceiveS3ObjectDeps, receiveS3Object } from '../s3/event.ts';
 import type { ReceiveResult, ReceiveSink } from '../sink.ts';
 import type { InboundChannelAdapter, IncomingFile } from '../types.ts';
@@ -86,9 +87,9 @@ export function createAs2InboundAdapter(
     },
   };
   if (inbox !== undefined) {
-    adapter.poll = async function* (ctx, s) {
+    adapter.poll = logPollRefusals(async function* (ctx, s: As2InboundSettings) {
       yield* await inbox.list(ctx.tenantId, ctx.channel.id, s);
-    };
+    });
     adapter.afterStore = (file, s) => inbox.afterStore(file, s);
   }
   return adapter;

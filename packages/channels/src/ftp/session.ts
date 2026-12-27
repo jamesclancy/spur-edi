@@ -21,7 +21,7 @@ import {
 import { ChannelFailure, toChannelError } from '../errors.ts';
 import { throwIfStopped } from '../stop.ts';
 import { withTimeout } from '../test-connection.ts';
-import type { Secrets } from '../types.ts';
+import type { ChannelLogger, Secrets } from '../types.ts';
 import { controlPort, type FtpConnectionSettings, normalizeFingerprint } from './settings.ts';
 
 /** One entry of a remote listing. basic-ftp's `FileInfo` has this shape. */
@@ -53,8 +53,16 @@ export interface FtpClient {
   close(): void;
 }
 
-/** Makes one client; the policy is for the data connections the client opens itself. */
-export type FtpClientFactory = (timeoutMs: number, destinations: DestinationPolicy) => FtpClient;
+/**
+ * Makes one client; the policy is for the data connections the client opens itself.
+ * `onPasvAddressIgnored` is called when a PASV answer names another address than the control
+ * connection's, which the data connection then ignores (WP-716).
+ */
+export type FtpClientFactory = (
+  timeoutMs: number,
+  destinations: DestinationPolicy,
+  onPasvAddressIgnored?: () => void,
+) => FtpClient;
 
 /** The address of the control connection, which passed the policy when it was opened. */
 function controlAddress(ftp: FTPContext, policy: DestinationPolicy): string {
@@ -69,11 +77,15 @@ function controlAddress(ftp: FTPContext, policy: DestinationPolicy): string {
  * Passive mode behind the destination policy (REQ-SEC-012, CR-038 section 1 "FTP data
  * connections"). EPSV first, then PASV, as basic-ftp does; the first that works is kept. The
  * data connection always goes to the address of the control connection, which passed the policy
- * at connect. A PASV answer that names another address is refused when the policy refuses that
- * address, so no data connection is opened; one the policy allows is treated as a server behind
- * NAT and the control address is used, as basic-ftp does by default (never a third host).
+ * at connect. A PASV answer that names another address, such as the private address a server
+ * behind NAT announces, is ignored rather than checked: only its port is used, never a third
+ * host (WP-716, Q-914). `onIgnored` is called once per client when that happens.
  */
-export function checkedPassiveTransfer(policy: DestinationPolicy): TransferStrategy {
+export function checkedPassiveTransfer(
+  policy: DestinationPolicy,
+  onIgnored?: () => void,
+): TransferStrategy {
+  let reported = false;
   const epsv: TransferStrategy = async (ftp) => {
     const res = await ftp.request('EPSV');
     const port = parseEpsvResponse(res.message);
@@ -84,8 +96,11 @@ export function checkedPassiveTransfer(policy: DestinationPolicy): TransferStrat
     const res = await ftp.request('PASV');
     const named = parsePasvResponse(res.message);
     const control = controlAddress(ftp, policy);
-    // SPEC-Q-530: another address must pass the policy; the data still goes to the control address.
-    if (named.host !== control) assertAddressAllowed(policy, named.host);
+    // SPEC-Q-530, Q-914: the data goes to the control address whatever host PASV names.
+    if (named.host !== control && !reported) {
+      reported = true;
+      onIgnored?.();
+    }
     await connectForPassiveTransfer(control, named.port, ftp);
     return res;
   };
@@ -110,15 +125,34 @@ export function checkedPassiveTransfer(policy: DestinationPolicy): TransferStrat
 }
 
 /** Real clients: basic-ftp with the channel's timeout and the checked passive mode. */
-export const basicFtpClientFactory: FtpClientFactory = (timeoutMs, destinations) => {
+export const basicFtpClientFactory: FtpClientFactory = (timeoutMs, destinations, onIgnored) => {
   const client = new Client(timeoutMs);
-  client.prepareTransfer = checkedPassiveTransfer(destinations);
+  client.prepareTransfer = checkedPassiveTransfer(destinations, onIgnored);
   return client;
 };
 
 /** What opening a session needs: the client factory and the destination policy. */
 export interface FtpSessionDeps extends DestinationOptions {
   clientFactory: FtpClientFactory;
+  /** The channel whose log gets `ftp.pasv_address_ignored`; absent when no logger is known. */
+  log?: { channelId: string; logger: ChannelLogger } | undefined;
+}
+
+/**
+ * The deps of one operation of a channel, so an ignored PASV address is logged with the
+ * channel id only: no address, host or port (REQ-CON-008).
+ */
+export function withPasvLog(
+  deps: FtpSessionDeps,
+  log: { channelId: string; logger: ChannelLogger } | undefined,
+): FtpSessionDeps {
+  return log === undefined ? deps : { ...deps, log };
+}
+
+function pasvIgnoredLogger(deps: FtpSessionDeps): (() => void) | undefined {
+  const { log } = deps;
+  if (log === undefined) return undefined;
+  return () => log.logger.info('ftp.pasv_address_ignored', { channelId: log.channelId });
 }
 
 /** Node error code given to a certificate that passed chain validation but matches no pin. */
@@ -161,9 +195,11 @@ export type FtpStep = 'connect' | 'tls' | 'login' | 'command';
 
 const TIMEOUT_MESSAGE = /\bTimeout\b/;
 // basic-ftp reports a control connection the server closed in one of three ways: FIN seen,
-// socket error, or a close with neither (the last one was unclassified, so INTERNAL).
+// socket error, or a close with neither (the last one was unclassified, so INTERNAL). Its own
+// passive mode also wraps the last failure, a socket reset among them, in an error with only a
+// message (WP-716), so the Node reset codes are matched in the message too.
 const RESET_MESSAGE =
-  /Server sent FIN packet unexpectedly|Socket closed due to transmission error|Server closed connection unexpectedly/;
+  /Server sent FIN packet unexpectedly|Socket closed due to transmission error|Server closed connection unexpectedly|\b(?:ECONNRESET|ECONNABORTED|EPIPE)\b/;
 
 function classify(error: unknown, step: FtpStep): ChannelFailure | undefined {
   if (error instanceof ChannelFailure || !(error instanceof Error)) return undefined;
@@ -240,7 +276,11 @@ export async function openFtpSession(
       targets,
       s.timeoutMs,
       async (next, remainingMs) => {
-        const attempt = deps.clientFactory(s.timeoutMs, deps.destinations);
+        const onIgnored = pasvIgnoredLogger(deps);
+        const attempt =
+          onIgnored === undefined
+            ? deps.clientFactory(s.timeoutMs, deps.destinations)
+            : deps.clientFactory(s.timeoutMs, deps.destinations, onIgnored);
         client = attempt;
         try {
           // SPEC-Q-102 (answered, option 2): implicit TLS is proven by stubbed-client unit tests in v1.

@@ -2,6 +2,7 @@ import {
   connectEach,
   connectTargets,
   type DestinationOptions,
+  logPollRefusals,
   withDestinationHost,
 } from '../destination/index.ts';
 import { isTempName } from '../filename.ts';
@@ -70,7 +71,7 @@ export function createSftpInboundAdapter(
     type: 'sftp',
     settings: withDestinationHost(sftpInboundSettingsSchema, options.destinations),
     secretFields: SFTP_SECRET_FIELDS,
-    async *poll(_ctx, s, secrets) {
+    poll: logPollRefusals(async function* (_ctx, s, secrets) {
       const holder = createSessionHolder(() => connect(s, secrets), idleCloseMs);
       const entries = await holder.use((session) => session.list(s.inboundPath));
       for (const entry of entries) {
@@ -86,7 +87,7 @@ export function createSftpInboundAdapter(
         holders.set(file, holder);
         yield file;
       }
-    },
+    }),
     async afterStore(file, s, secrets) {
       if (s.postAction === 'leave') return;
       const holder = holders.get(file) ?? createSessionHolder(() => connect(s, secrets), 0);

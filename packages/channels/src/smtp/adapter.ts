@@ -7,6 +7,7 @@ import {
   connectEach,
   connectTargets,
   type DestinationOptions,
+  logSendRefusals,
   withDestinationHost,
 } from '../destination/index.ts';
 import { ChannelFailure, toChannelError } from '../errors.ts';
@@ -168,7 +169,7 @@ export function createSmtpOutboundAdapter(
     settings: withDestinationHost(smtpOutboundSettingsSchema, options.destinations),
     secretFields: SMTP_SECRET_FIELDS,
     supportsRename: false,
-    async send(ctx, file, s, secrets) {
+    send: logSendRefusals(async (ctx, file, s, secrets) => {
       const { signal } = ctx;
       throwIfStopped(signal);
       const startedAt = ctx.clock.now();
@@ -231,7 +232,7 @@ export function createSmtpOutboundAdapter(
         startedAt,
         completedAt: ctx.clock.now(),
       };
-    },
+    }),
     async test(s, secrets) {
       const targets = await targetsFor(s, secrets);
       try {

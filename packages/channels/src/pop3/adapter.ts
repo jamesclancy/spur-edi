@@ -4,6 +4,7 @@ import {
   connectEach,
   connectTargets,
   type DestinationOptions,
+  logPollRefusals,
   withDestinationHost,
 } from '../destination/index.ts';
 import { mailFiles, mailPartStored } from '../mail/inbound.ts';
@@ -85,7 +86,7 @@ export function createPop3InboundAdapter(
     type: POP3_CHANNEL_TYPE,
     settings: withDestinationHost(pop3InboundSettingsSchema, options.destinations),
     secretFields: MAIL_SECRET_FIELDS,
-    async *poll(ctx, s, secrets) {
+    poll: logPollRefusals(async function* (ctx, s, secrets) {
       const session = await open(s, secrets);
       try {
         const sizes = new Map((await session.list()).map((m) => [m.number, m.size]));
@@ -106,7 +107,7 @@ export function createPop3InboundAdapter(
       } finally {
         session.close();
       }
-    },
+    }),
     afterStore: (file) => mailPartStored(file),
     async test(s, secrets) {
       const session = await open(s, secrets);

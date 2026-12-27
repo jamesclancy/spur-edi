@@ -25,6 +25,8 @@ export { DESTINATION_RANGES, type DestinationRange, NAT64_PREFIX } from './range
 export {
   destinationRefusalOf,
   logDestinationRefused,
+  logPollRefusals,
+  logSendRefusals,
   type RefusalOperation,
   type RefusalScope,
 } from './refusal-log.ts';

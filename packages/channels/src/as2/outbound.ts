@@ -1,5 +1,6 @@
 import { SpurError } from '@spur/domain';
 import type { TrackingStore } from '@spur/ports';
+import { logSendRefusals } from '../destination/index.ts';
 import { toChannelError } from '../errors.ts';
 import { sendStep, throwIfStopped } from '../stop.ts';
 import type { ChannelCtx, OutboundChannelAdapter, OutgoingFile } from '../types.ts';
@@ -65,7 +66,7 @@ export function createAs2OutboundAdapter(
     settings: as2OutboundSettingsSchema,
     secretFields: AS2_SECRET_FIELDS,
     supportsRename: false,
-    async send(ctx, file, s) {
+    send: logSendRefusals(async (ctx, file, s) => {
       const { signal } = ctx;
       throwIfStopped(signal);
       const startedAt = ctx.clock.now();
@@ -105,7 +106,7 @@ export function createAs2OutboundAdapter(
         startedAt,
         completedAt: ctx.clock.now(),
       };
-    },
+    }),
     async test(s) {
       let info: Awaited<ReturnType<As2Transport['describeConnector']>>;
       try {

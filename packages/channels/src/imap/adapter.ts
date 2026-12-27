@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { inboundSettingsSchema } from '../common-settings.ts';
-import { type DestinationOptions, withDestinationHost } from '../destination/index.ts';
+import {
+  type DestinationOptions,
+  logPollRefusals,
+  withDestinationHost,
+} from '../destination/index.ts';
 import { type ListedMessage, mailFiles, mailPartStored } from '../mail/inbound.ts';
 import { MAIL_SECRET_FIELDS, mailConnectionShape, mailInboundShape } from '../mail/settings.ts';
 import type { InboundChannelAdapter, Secrets } from '../types.ts';
@@ -66,7 +70,7 @@ export function createImapInboundAdapter(
     type: IMAP_CHANNEL_TYPE,
     settings: withDestinationHost(imapInboundSettingsSchema, options.destinations),
     secretFields: MAIL_SECRET_FIELDS,
-    async *poll(ctx, s, secrets) {
+    poll: logPollRefusals(async function* (ctx, s, secrets) {
       const session = await connect(s, secrets);
       try {
         const found = await session.search({
@@ -91,7 +95,7 @@ export function createImapInboundAdapter(
       } finally {
         await session.close();
       }
-    },
+    }),
     afterStore: (file) => mailPartStored(file),
     async test(s, secrets) {
       const session = await connect(s, secrets);
