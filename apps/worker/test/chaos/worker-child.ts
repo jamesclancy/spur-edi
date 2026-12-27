@@ -135,10 +135,11 @@ tracking.completeStage = async (tenantId, id, result) => {
 };
 const createArtifact = tracking.createArtifact.bind(tracking);
 tracking.createArtifact = async (tenantId, artifact) => {
+  const root = artifact.kind === 'file' && artifact.direction === 'in';
+  // A kill after the store's write and before its answer leaves a root no `root` line names.
+  if (root) record({ op: 'root-intent', id: artifact.id, filename: artifact.filename });
   const created = await createArtifact(tenantId, artifact);
-  if (artifact.kind === 'file' && artifact.direction === 'in') {
-    record({ op: 'root', id: created.id, filename: created.filename });
-  }
+  if (root) record({ op: 'root', id: created.id, filename: created.filename });
   return created;
 };
 adapters.tracking = tracking;

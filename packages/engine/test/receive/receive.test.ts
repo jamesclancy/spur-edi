@@ -186,6 +186,14 @@ describe('duplicates', () => {
   /** Receives and processes a first file, then receives `file` as a new arrival. */
   async function second(settings: Record<string, unknown>, file = incoming(SMALL)) {
     const on = channel(settings);
+    // The process job reads the duplicate policy from the snapshot's channel (Q-862).
+    const { configSnapshots } = world.adapters;
+    const config = await configSnapshots.current(TENANT);
+    await configSnapshots.publish(TENANT, {
+      ...config,
+      version: config.version + 1,
+      channels: [on],
+    });
     const { artifact: first } = await receive(world, incoming(SMALL), { on, runId: run(1) });
     await drainProcess(world);
     world.batches.length = 0;

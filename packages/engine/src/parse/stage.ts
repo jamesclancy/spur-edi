@@ -39,6 +39,7 @@ import { firstFileId, keptEvents, retryRunOf } from './attempts.ts';
 import { findInboundLeg, GrammarLookup, type InboundLeg } from './config.ts';
 import { recordControlNumbers } from './control-numbers.ts';
 import { parseRange } from './document.ts';
+import { refuseDuplicate } from './duplicates.ts';
 import { planIdoc } from './idoc.ts';
 import { type IssueError, issueError, withDetailsRef } from './issues.ts';
 import { type EnvelopeIdentifiers, isEdi, type PlanInput, planEdi, planPlain } from './plan.ts';
@@ -156,6 +157,9 @@ export async function runProcess(
 
   const fields = { editype, routeId: route.id };
   if (chunk === undefined) {
+    // Q-862: a receive killed before its inbound-seen record left this file unchecked.
+    const refused = await refuseDuplicate(context, file, bytes);
+    if (refused !== undefined) return refused;
     const chunks = planChunks(bytes, editype);
     // The receive stage's fan-out again: the sweep, a retry or a reprocess sent the root's job.
     if (chunks.length > 1) return { ...fanOutChunks({ ...file, ...fields }, chunks), fields };

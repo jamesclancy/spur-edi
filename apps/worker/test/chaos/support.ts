@@ -283,6 +283,11 @@ export interface ChaosReport {
   jobs: number;
   repeats: number;
   roots: { id: string; filename: string }[];
+  /**
+   * Roots a process was about to create and named no further: created, if at all, by a process
+   * killed between the store's write and its answer (Q-862). Read with `createdIntents`.
+   */
+  intents: { id: string; filename: string }[];
   /** The clock offset the last process reached. */
   clockOffsetMs: number;
   /** Deletes of an inbound file, and how many of them came before its bytes were stored. */
@@ -297,6 +302,7 @@ export async function readReport(stack: ChaosStack): Promise<ChaosReport> {
     jobs: 0,
     repeats: 0,
     roots: [],
+    intents: [],
     clockOffsetMs: 0,
     sourcesRemoved: 0,
     removedBeforeStored: 0,
@@ -313,13 +319,28 @@ export async function readReport(stack: ChaosStack): Promise<ChaosReport> {
     if (r.op === 'root' && !report.roots.some((x) => x.id === r.id)) {
       report.roots.push({ id: String(r.id), filename: String(r.filename) });
     }
+    if (r.op === 'root-intent' && !report.intents.some((x) => x.id === r.id)) {
+      report.intents.push({ id: String(r.id), filename: String(r.filename) });
+    }
     if (r.op === 'clock') report.clockOffsetMs = Math.max(report.clockOffsetMs, Number(r.offsetMs));
     if (r.op === 'source-removed') {
       report.sourcesRemoved += 1;
       if (r.stored !== true) report.removedBeforeStored += 1;
     }
   }
+  report.intents = report.intents.filter((i) => !report.roots.some((x) => x.id === i.id));
   return report;
+}
+
+/** The intents of `report` whose root exists: roots of a process killed inside its create. */
+export async function createdIntents(
+  tracking: TrackingStore,
+  report: ChaosReport,
+): Promise<{ id: string; filename: string }[]> {
+  const found = await Promise.all(
+    report.intents.map(async (i) => ((await tracking.getArtifact(TENANT, i.id)) ? i : undefined)),
+  );
+  return found.filter((i) => i !== undefined);
 }
 
 /**

@@ -7,6 +7,7 @@ import {
   chaosFiles,
   chaosStack,
   countedStatuses,
+  createdIntents,
   deadLettered,
   dropFiles,
   expectedShapes,
@@ -87,10 +88,10 @@ async function inboundEmpty(stack: ChaosStack, stopped: () => boolean): Promise<
  * stops there; then a last process, never killed, finishes what the kills left.
  *
  * A round drops its file only once the restarted process has received the files a kill left in
- * the folder, so a kill never stops a second file's receive part way through: a receive killed
- * between its artifact and its inbound-seen record is processed twice (SPEC-Q-862, an engine
- * finding this suite does not cover). A round whose process stops on a leftover drops nothing;
- * its file goes to a later round or to the last process.
+ * the folder, so a kill rarely stops a second file's receive part way through. The engine no longer
+ * needs this (Q-862 is fixed in WP-608e, with memory-world tests), but rounds without the wait were
+ * flaky in WP-608e's runs: one run left a dead-lettered job (SPEC-Q-874). A round whose process
+ * stops on a leftover drops nothing; its file goes to a later round or to the last process.
  */
 async function killRounds(
   stack: ChaosStack,
@@ -146,10 +147,11 @@ async function killRounds(
   const last = await startWorker(stack, { clockOffsetMs });
   await dropFiles(stack, files.slice(dropped.length));
   const outcomes = await settle(last, async () => {
-    const { roots } = await readReport(stack);
-    const names = new Set(roots.map((r) => r.filename));
+    const report = await readReport(stack);
+    const names = new Set(report.roots.map((r) => r.filename));
     if (files.some((f) => !names.has(f.name))) return undefined;
-    return settledRoots(tracking, roots);
+    // A receive killed inside its create still counts in its run, refused or processed (Q-862).
+    return settledRoots(tracking, [...report.roots, ...(await createdIntents(tracking, report))]);
   }).catch(async (error: unknown) => {
     // What was left unsettled, for a run that times out.
     throw new Error(`${String(error)}: ${await unsettled(stack)}`);
