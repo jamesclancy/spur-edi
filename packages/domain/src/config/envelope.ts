@@ -312,6 +312,44 @@ const idocFields = {
 /** A complete IDoc profile, as resolved for serialization. */
 export const idocProfileSchema = z.strictObject(idocFields);
 
+/** The highest sender's transmission reference STX element 5 holds: `X(14)` (section 9). */
+export const TRADACOMS_TRANSMISSION_MAX = 99_999_999_999_999;
+
+const tradacomsText = (max: number) => z.string().min(1).max(max);
+
+/**
+ * Section 9 "TRADACOMS" and Q-741 point 3 (WP-703): the STX fields a profile sets. Element 5, the
+ * sender's transmission reference, comes from the counter `ctl:tradacoms:transmission:<partnerId>`;
+ * MHD message references run 1..n in each transmission without a counter (Q-825). The syntax has
+ * no test indicator; the leg's test flag selects the profile.
+ */
+const tradacomsFields = {
+  editype: z.literal('tradacoms'),
+  /** STX element 1, the syntax rules identifier `X(4)`, for example `ANA` or `ANAA`; version is 1. */
+  syntaxIdentifier: tradacomsText(4),
+  /** STX element 2: the sender's code (a location number) and name, at least one of the two. */
+  sender: z
+    .strictObject({ code: tradacomsText(14).optional(), name: tradacomsText(35).optional() })
+    .refine((s) => s.code !== undefined || s.name !== undefined, 'Set the code, the name or both'),
+  /** STX element 3: the receiver's code, required, and name. */
+  receiver: z.strictObject({ code: tradacomsText(14), name: tradacomsText(35).optional() }),
+  /** STX element 6, the receiver's transmission reference. */
+  receiverReference: tradacomsText(14).optional(),
+  /** STX element 7, the application reference. */
+  applicationReference: tradacomsText(14).optional(),
+  /** STX element 8, the transmission priority code. */
+  priority: z.string().length(1).optional(),
+  /** Wraps the messages of a transmission in one BAT..EOB batch; unset means no batch. */
+  batches: z.boolean().optional(),
+  /** Wrap-around limit of STX element 5 (REQ-ENV-003); unset means `TRADACOMS_TRANSMISSION_MAX`. */
+  controlNumberLimits: z
+    .strictObject({ transmission: limit(TRADACOMS_TRANSMISSION_MAX) })
+    .optional(),
+};
+
+/** A complete TRADACOMS profile, as resolved for serialization. */
+export const tradacomsProfileSchema = z.strictObject(tradacomsFields);
+
 /** A complete X12 profile, as resolved for serialization. */
 export const x12EnvelopeSettingsSchema = z.strictObject(x12Fields);
 /** A complete EDIFACT profile, as resolved for serialization. */
@@ -331,6 +369,7 @@ export const completeEnvelopeSettingsSchema = secretKeysFirst(
     x12EnvelopeSettingsSchema,
     edifactEnvelopeSettingsSchema,
     idocProfileSchema,
+    tradacomsProfileSchema,
   ]),
 );
 export type CompleteEnvelopeSettings = z.infer<typeof completeEnvelopeSettingsSchema>;
@@ -344,6 +383,7 @@ export const envelopeProfileSettingsSchema = secretKeysFirst(
     x12EnvelopeSettingsSchema.partial().required({ editype: true }),
     edifactEnvelopeSettingsSchema.partial().required({ editype: true }),
     idocProfileSchema.partial().required({ editype: true }),
+    tradacomsProfileSchema.partial().required({ editype: true }),
   ]),
 );
 export type EnvelopeProfileSettings = z.infer<typeof envelopeProfileSettingsSchema>;

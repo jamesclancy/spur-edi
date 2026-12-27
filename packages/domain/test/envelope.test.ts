@@ -5,6 +5,8 @@ import {
   envelopeProfileSettingsSchema,
   idocProfileSchema,
   resolveEnvelopeSettings,
+  TRADACOMS_TRANSMISSION_MAX,
+  tradacomsProfileSchema,
   x12EnvelopeSettingsSchema,
 } from '../src/config/envelope.ts';
 import { findSecretKeys } from '../src/config/secrets.ts';
@@ -427,6 +429,61 @@ describe('IDoc envelope profile (WP-704, section 9 "Envelope data")', () => {
     expect(completeEnvelopeSettingsSchema.parse(merged)).toEqual({
       ...IDOC,
       receiver: { port: 'P2', partnerType: 'KU', partnerNumber: 'BUYER' },
+    });
+  });
+});
+
+describe('TRADACOMS envelope profile (WP-703, Q-741 point 3)', () => {
+  const TRADACOMS = {
+    editype: 'tradacoms',
+    syntaxIdentifier: 'ANA',
+    sender: { code: '5012345000017', name: 'SPUR' },
+    receiver: { code: '5012345000024', name: 'DEMO BUYER' },
+  } as const;
+
+  it('REQ-ENV-005 WP-703 AC5 tradacomsProfileSchema accepts a complete profile with its options', () => {
+    expect(tradacomsProfileSchema.parse(TRADACOMS)).toEqual(TRADACOMS);
+    const full = {
+      ...TRADACOMS,
+      receiverReference: 'THEIRREF',
+      applicationReference: 'WIDGET',
+      priority: 'A',
+      batches: true,
+      controlNumberLimits: { transmission: 9999 },
+    };
+    expect(completeEnvelopeSettingsSchema.parse(full)).toEqual(full);
+  });
+
+  it('REQ-ENV-005 WP-703 AC7 each invalid field is refused at its path', () => {
+    const pathOf = (value: unknown) =>
+      completeEnvelopeSettingsSchema.safeParse(value).error?.issues.map((i) => i.path.join('.'));
+    expect(pathOf({ ...TRADACOMS, receiver: { code: 'X'.repeat(15) } })).toEqual(['receiver.code']);
+    expect(pathOf({ ...TRADACOMS, receiver: { name: 'DEMO' } })).toEqual(['receiver.code']);
+    expect(pathOf({ ...TRADACOMS, sender: {} })).toEqual(['sender']);
+    expect(pathOf({ ...TRADACOMS, syntaxIdentifier: 'ANAAA' })).toEqual(['syntaxIdentifier']);
+    expect(pathOf({ ...TRADACOMS, priority: 'AB' })).toEqual(['priority']);
+    expect(pathOf({ ...TRADACOMS, applicationReference: 'X'.repeat(15) })).toEqual([
+      'applicationReference',
+    ]);
+    const over = { transmission: TRADACOMS_TRANSMISSION_MAX + 1 };
+    expect(pathOf({ ...TRADACOMS, controlNumberLimits: over })).toEqual([
+      'controlNumberLimits.transmission',
+    ]);
+    expect(pathOf({ ...TRADACOMS, senderReference: '1' })).toEqual(['']);
+  });
+
+  it('REQ-ENV-005 WP-703 AC5 a partner override replaces only the fields it sets', () => {
+    const tenant = envelopeProfileSettingsSchema.parse({ ...TRADACOMS, applicationReference: 'A' });
+    const editype = envelopeProfileSettingsSchema.parse({ editype: 'tradacoms', batches: true });
+    const partner = envelopeProfileSettingsSchema.parse({
+      editype: 'tradacoms',
+      receiver: { code: '5099999000001' },
+    });
+    expect(resolveEnvelopeSettings(tenant, editype, partner)).toEqual({
+      ...TRADACOMS,
+      applicationReference: 'A',
+      batches: true,
+      receiver: { code: '5099999000001' },
     });
   });
 });

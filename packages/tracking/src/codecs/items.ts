@@ -328,7 +328,8 @@ export function decodeInboundSeen(item: Item): InboundSeen {
 
 export const controlNumberKeySchema = z.object({
   partnerId: textSchema,
-  standard: z.enum(['x12', 'edifact']),
+  // CR-043 point 4: TRADACOMS transmission references are control numbers too (WP-703).
+  standard: z.enum(['x12', 'edifact', 'tradacoms']),
   level: textSchema,
   direction: directionSchema,
   value: textSchema,

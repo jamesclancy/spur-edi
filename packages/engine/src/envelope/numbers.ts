@@ -2,6 +2,7 @@ import {
   type CompleteEnvelopeSettings,
   EDIFACT_CONTROL_NUMBER_MAX,
   IDOC_NUMBER_MAX,
+  TRADACOMS_TRANSMISSION_MAX,
   X12_CONTROL_NUMBER_MAX,
 } from '@spur/domain';
 import type { TrackingStore } from '@spur/ports';
@@ -19,6 +20,8 @@ const LEVELS = {
   unh: { limit: BigInt(EDIFACT_CONTROL_NUMBER_MAX), width: 1 },
   /** IDoc DOCNUM (Q-742 point 5); the codec fills it with zeros to 16 digits. */
   document: { limit: IDOC_NUMBER_MAX, width: 1 },
+  /** TRADACOMS STX element 5, the sender's transmission reference (WP-703, Q-741 point 4). */
+  transmission: { limit: BigInt(TRADACOMS_TRANSMISSION_MAX), width: 1 },
 } as const;
 
 export type ControlLevel = keyof typeof LEVELS;
@@ -28,7 +31,8 @@ export type ControlLimits = Readonly<Partial<Record<ControlLevel, number>>>;
 
 /** The wrap-around limits of resolved envelope settings; an unset level is left out. */
 export function controlLimits({ controlNumberLimits }: CompleteEnvelopeSettings): ControlLimits {
-  return controlNumberLimits ?? {};
+  // Each profile's limits are keyed by levels of its own standard.
+  return (controlNumberLimits ?? {}) as ControlLimits;
 }
 
 /** The levels of each standard, the interchange first. */
@@ -36,10 +40,14 @@ export const STANDARD_LEVELS = {
   x12: ['isa', 'gs', 'st'],
   edifact: ['unb', 'unh'],
   idoc: ['document'],
+  tradacoms: ['transmission'],
 } as const satisfies Record<EnvelopeStandard, readonly ControlLevel[]>;
 
-/** Standards with numbered envelopes: the EDI editypes and IDoc (`ctl:idoc:document:<partner>`). */
-export type EnvelopeStandard = EdiEditype | 'idoc';
+/**
+ * Standards with numbered envelopes: the EDI editypes, IDoc (`ctl:idoc:document:<partner>`) and
+ * TRADACOMS (`ctl:tradacoms:transmission:<partner>`; MHD references need no counter, Q-825).
+ */
+export type EnvelopeStandard = EdiEditype | 'idoc' | 'tradacoms';
 
 /**
  * A counter value as the element carries it: after the level's limit the number is 1 again, the

@@ -52,6 +52,12 @@ export type EdiEditype = 'edifact' | 'x12';
 export const isEdi = (editype: Editype): editype is EdiEditype =>
   editype === 'edifact' || editype === 'x12';
 
+/** Editypes whose inbound control numbers are recorded (REQ-ENV-004): EDIFACT, X12, TRADACOMS. */
+export type NumberedEditype = EdiEditype | 'tradacoms';
+
+export const isNumbered = (editype: Editype): editype is NumberedEditype =>
+  isEdi(editype) || editype === 'tradacoms';
+
 export interface PlanInput {
   /** The whole root file. */
   readonly bytes: Uint8Array;

@@ -1,5 +1,5 @@
 import { SpurError } from '@spur/domain';
-import type { Node, WriteResult } from '@spur/edi-core';
+import { createCodecRegistry, type Node, type WriteResult } from '@spur/edi-core';
 import type {
   CompiledConfig,
   CompiledOutboundLeg,
@@ -24,7 +24,13 @@ import {
 import { overrideSettings } from '../envelope/override.ts';
 import { PasswordCache } from '../envelope/passwords.ts';
 import { envelopeSettings } from '../envelope/profile.ts';
-import { type Content, functionalId, writeEdifact, writeX12Groups } from '../envelope/write.ts';
+import {
+  type Content,
+  functionalId,
+  writeEdifact,
+  writeTradacoms,
+  writeX12Groups,
+} from '../envelope/write.ts';
 import { toArtifactError } from '../handler.ts';
 import { HookRunner, hookPartner, isHookError } from '../hooks/index.ts';
 import { GrammarLookup } from '../parse/config.ts';
@@ -43,6 +49,8 @@ const NO_BATCH_DELAY_SECONDS = 30;
 const NO_BATCH_ATTEMPTS = 10;
 /** Member records read at the same time. */
 const READ_BATCH = 16;
+
+const codecs = createCodecRegistry();
 
 const recordSchema = z.union([
   z.object({
@@ -339,14 +347,14 @@ async function readRecords(
 }
 
 interface Merged extends WriteResult {
-  /** ISA13 or UNB 0020. */
+  /** ISA13, UNB 0020 or TRADACOMS STX element 5. */
   controlRef?: string;
   /** GS06 of each group of an X12 file (CR-034). */
   groupNumbers?: string[];
 }
 
 /**
- * One file for all documents: one interchange for EDI, a JSON array for JSON (Q-249). The time in
+ * One file for all documents: one interchange for EDI and TRADACOMS, a JSON array for JSON (Q-249). The time in
  * the envelope is when the batch's file was created, so a re-run writes the same bytes.
  *
  * Q-748: when the profile, read now, names an override hook, it runs once for the batch on its
@@ -371,7 +379,11 @@ async function writeMerged(
     );
     return { bytes: body, issues: [] };
   }
-  if (editype === undefined || !isEdi(editype) || messageType === undefined) {
+  if (
+    editype === undefined ||
+    !(isEdi(editype) || editype === 'tradacoms') ||
+    messageType === undefined
+  ) {
     throw new SpurError('CONFIG_INVALID', 'Documents of this editype cannot be merged', {
       details: { editype: editype ?? null },
     });
@@ -384,8 +396,24 @@ async function writeMerged(
     if (!('tree' in r)) throw new SpurError('INTERNAL', 'Damaged EDI member');
     return { tree: r.tree, grammar: recordedGrammar(grammars, editype, messageType, r.grammar) };
   });
-  let settings = envelopeSettings(config, leg, editype, toPartnerId);
   const at = new Date(artifact.createdAt);
+  if (editype === 'tradacoms') {
+    // WP-703: one transmission, one counter value for STX element 5; MHD references 1..n (Q-825).
+    const resolved = envelopeSettings(config, leg, editype, toPartnerId);
+    if (resolved.editype !== 'tradacoms') throw new SpurError('INTERNAL', 'Wrong profile editype');
+    const range = numbering(
+      adapters.tracking,
+      artifact.tenantId,
+      editype,
+      toPartnerId,
+      outputId,
+      controlLimits(resolved),
+    );
+    const reference = (await range('transmission', 1))(0);
+    const written = writeTradacoms(contents, resolved, reference, { at, registry: codecs });
+    return { ...written, controlRef: reference };
+  }
+  let settings = envelopeSettings(config, leg, editype, toPartnerId);
   const [first] = contents;
   const [firstMember] = members;
   if (settings.overrideHook !== undefined && first !== undefined && firstMember !== undefined) {
@@ -467,7 +495,7 @@ export { recordedGrammar as memberGrammar };
 function numbering(
   tracking: Pick<TrackingStore, 'allocateCounterRange'>,
   tenantId: string,
-  standard: 'x12' | 'edifact',
+  standard: 'x12' | 'edifact' | 'tradacoms',
   partnerId: string,
   fileId: string,
   limits: ControlLimits,

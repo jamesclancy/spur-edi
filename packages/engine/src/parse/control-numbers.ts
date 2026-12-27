@@ -3,9 +3,12 @@ import type { DocumentBoundary, InterchangeInfo } from '@spur/edi-core';
 import type { ControlNumberKey, NewArtifactEvent } from '@spur/ports';
 import type { StageContext } from '../types.ts';
 import { type EnvelopeFacts, envelopeFacts, type PartnerLookup } from './partners.ts';
-import type { DocumentPlan, EdiEditype } from './plan.ts';
+import type { DocumentPlan, EdiEditype, NumberedEditype } from './plan.ts';
 
-/** Interchange: UNB 0020, ISA13. Group: UNG 0048, GS06. Message: UNH 0062, ST02. */
+/**
+ * Interchange: UNB 0020, ISA13, TRADACOMS STX element 5. Group: UNG 0048, GS06. Message: UNH 0062,
+ * ST02.
+ */
 export type EnvelopeLevel = 'interchange' | 'group' | 'message';
 
 /** One control number of an inbound file. */
@@ -121,7 +124,7 @@ const MAX_LISTED = 20;
  */
 export async function recordControlNumbers(
   { adapters: { tracking }, job: { tenantId }, config, clock }: StageContext,
-  standard: EdiEditype,
+  standard: NumberedEditype,
   fileId: string,
   documents: readonly DocumentPlan[],
 ): Promise<RecordedNumbers> {

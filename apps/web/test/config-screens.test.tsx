@@ -161,8 +161,8 @@ describe('REQ-WEB-009 forms generated from settings schemas (AC1)', () => {
   });
 
   it('REQ-WEB-009 each envelope profile schema gets a form', () => {
-    // WP-704 adds the IDoc profile (section 9 "Envelope data").
-    expect(Object.keys(schemas.envelope).sort()).toEqual(['EDIFACT', 'IDOC', 'X12']);
+    // WP-704 adds the IDoc profile (section 9 "Envelope data"), WP-703 the TRADACOMS one.
+    expect(Object.keys(schemas.envelope).sort()).toEqual(['EDIFACT', 'IDOC', 'TRADACOMS', 'X12']);
     for (const [editype, schema] of Object.entries(schemas.envelope)) {
       render(<SchemaForm schema={schema} label={editype} />);
       const form = screen.getByRole('form', { name: editype });
@@ -606,11 +606,12 @@ describe('REQ-WEB-009 envelope profiles per partner and editype (AC1, AC4)', () 
     });
     const fresh = within(screen.getByRole('dialog'));
     expect(fresh.getByRole('form', { name: 'EDIFACT envelope profile' })).toBeTruthy();
-    // Only IDOC (WP-704) is still missing, so the add offers it and no second EDIFACT.
+    // Only IDOC (WP-704) and TRADACOMS (WP-703) are still missing, so the add offers them and no
+    // second EDIFACT.
     expect((fresh.getByLabelText('Editype') as HTMLSelectElement).value).toBe('IDOC');
     expect(
       [...(fresh.getByLabelText('Editype') as HTMLSelectElement).options].map((o) => o.value),
-    ).toEqual(['IDOC']);
+    ).toEqual(['IDOC', 'TRADACOMS']);
   });
 
   it('REQ-API-004 a settings UserError shows inline on the envelope profile field', async () => {
@@ -660,10 +661,14 @@ describe('WP-318 hook settings in the generated forms (AC10)', () => {
   });
 
   it('REQ-WEB-009 CR-030 Q-387 the X12 and EDIFACT envelope forms show overrideHook and overridableFields', () => {
-    // An IDoc profile has no override hook (WP-704).
-    expect(Object.keys(schemas.envelope.IDOC?.properties ?? {})).not.toContain('overrideHook');
+    // IDoc and TRADACOMS profiles have no override hook (WP-704, WP-703).
+    for (const editype of ['IDOC', 'TRADACOMS']) {
+      expect(Object.keys(schemas.envelope[editype]?.properties ?? {})).not.toContain(
+        'overrideHook',
+      );
+    }
     for (const [editype, schema] of Object.entries(schemas.envelope)) {
-      if (editype === 'IDOC') continue;
+      if (editype === 'IDOC' || editype === 'TRADACOMS') continue;
       expect(Object.keys(schema.properties ?? {})).toEqual(
         expect.arrayContaining(['overrideHook', 'overridableFields']),
       );

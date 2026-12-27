@@ -17,6 +17,7 @@ import type { ControlNumbers } from './numbers.ts';
 export type X12Settings = Extract<CompleteEnvelopeSettings, { editype: 'x12' }>;
 export type EdifactSettings = Extract<CompleteEnvelopeSettings, { editype: 'edifact' }>;
 export type IdocSettings = Extract<CompleteEnvelopeSettings, { editype: 'idoc' }>;
+export type TradacomsSettings = Extract<CompleteEnvelopeSettings, { editype: 'tradacoms' }>;
 export type Content = Pick<OutboundDocument, 'tree' | 'grammar'>;
 
 /** One X12 document in an interchange of its own (REQ-ENV-001). `at` is written in UTC. */
@@ -220,4 +221,65 @@ export function writeIdoc(
   };
   const control: Node = { rec: IDOC_CONTROL_RECORD, f };
   return serializeDocument({ ...tree, c: [control, ...rest] }, grammar, { registry });
+}
+
+/**
+ * Messages in one TRADACOMS transmission (WP-703, section 9 "TRADACOMS", Q-741 point 3): STX from
+ * the profile, `reference` from the counter as STX element 5, the messages in order, inside one
+ * BAT..EOB when the profile asks for it, and END. The codec numbers the MHD references 1..n and
+ * fills the MTR and END counts (Q-825), in place of what the mapping put there. `at` is written in
+ * UTC.
+ */
+export function writeTradacoms(
+  documents: readonly Content[],
+  settings: TradacomsSettings,
+  reference: string,
+  { at, registry }: { at: Date; registry: CodecRegistry },
+): WriteResult {
+  const [first] = documents;
+  if (first === undefined) throw new SpurError('INTERNAL', 'A transmission needs a document');
+  const issues = documents
+    .filter(({ tree }) => tree.c?.[0]?.rec !== 'MHD')
+    .map(
+      (): Issue => ({
+        code: 'SERIALIZE_INVALID',
+        severity: 'error',
+        message: 'A TRADACOMS document must start with MHD',
+      }),
+    );
+  if (issues.length > 0) return { bytes: new Uint8Array(), issues };
+  const digits = at.toISOString().replace(/\D/g, '');
+  const { syntaxIdentifier, sender, receiver, receiverReference, applicationReference } = settings;
+  const party = (code: string | undefined, name: string | undefined) => ({
+    ...(code === undefined ? {} : { '01': code }),
+    ...(name === undefined ? {} : { '02': name }),
+  });
+  // Keyed by position (`STX05`, component `01`), whatever names the document's grammar gives.
+  const stx: Node = {
+    rec: 'STX',
+    f: {
+      STX01: { '01': syntaxIdentifier, '02': '1' },
+      STX02: party(sender.code, sender.name),
+      STX03: party(receiver.code, receiver.name),
+      STX04: { '01': digits.slice(2, 8), '02': digits.slice(8, 14) },
+      STX05: reference,
+      ...(receiverReference === undefined ? {} : { STX06: receiverReference }),
+      ...(applicationReference === undefined ? {} : { STX07: applicationReference }),
+      ...(settings.priority === undefined ? {} : { STX08: settings.priority }),
+    },
+  };
+  // SPEC-Q-887: section 9 gives BAT and EOB no elements to write, so they are written empty.
+  const batch = (rec: 'BAT' | 'EOB'): Node[] => (settings.batches === true ? [{ rec, f: {} }] : []);
+  const transmission: Node = {
+    rec: first.grammar.grammar.messageType,
+    f: {},
+    c: [
+      stx,
+      ...batch('BAT'),
+      ...documents.map(({ tree }) => ({ ...tree, c: tree.c ?? [] })),
+      ...batch('EOB'),
+      { rec: 'END', f: {} },
+    ],
+  };
+  return serializeDocument(transmission, first.grammar, { registry });
 }

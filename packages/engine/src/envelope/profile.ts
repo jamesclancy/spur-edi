@@ -11,7 +11,7 @@ import type { EdiEditype } from '../parse/plan.ts';
 import type { EnvelopeStandard } from './numbers.ts';
 
 /** Settings of the EDI editypes, the only ones with an override hook. */
-export type EdiSettings = Exclude<CompleteEnvelopeSettings, { editype: 'idoc' }>;
+export type EdiSettings = Exclude<CompleteEnvelopeSettings, { editype: 'idoc' | 'tradacoms' }>;
 
 /**
  * The complete envelope settings for a receiver (REQ-ENV-005), or CONFIG_INVALID.

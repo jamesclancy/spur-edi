@@ -22,7 +22,7 @@ import { findInboundLeg, GrammarLookup, type InboundLeg } from './config.ts';
 import { recordControlNumbers } from './control-numbers.ts';
 import { parseRange } from './document.ts';
 import { type IssueError, issueError } from './issues.ts';
-import { type DocumentPlan, type EnvelopeIdentifiers, isEdi } from './plan.ts';
+import { type DocumentPlan, type EnvelopeIdentifiers, isNumbered } from './plan.ts';
 import { recordedGrammar } from './recorded-grammar.ts';
 import {
   appendTree,
@@ -298,7 +298,7 @@ async function inboundSource(
   const { tree, issues } = parseRange(bytes, found, registry, validateFields);
   const { messageType } = grammar.grammar;
   // The policy may have changed. The file's own numbers are no repeats (Q-278).
-  const recorded = isEdi(editype)
+  const recorded = isNumbered(editype)
     ? await recordControlNumbers(context, editype, await firstFileId(context, file), [found])
     : undefined;
   const duplicate = recorded?.errors.get(0);

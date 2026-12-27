@@ -302,6 +302,19 @@ describe('REQ-TRK-001 item codecs round-trip and set ttl', () => {
     expect(decodeConfigPointer(encodeConfigPointer(T, pointer))).toEqual(pointer);
   });
 
+  it('REQ-ENV-004 CR-043 WP-703 a TRADACOMS control number round-trips', () => {
+    const cn = {
+      partnerId: 'p',
+      standard: 'tradacoms' as const,
+      level: 'interchange',
+      direction: 'in' as const,
+      value: 'TX0001',
+      artifactId: A,
+    };
+    const item = encodeControlNumber(T, cn, NOW, DEFAULT_RETENTION);
+    expect(decodeControlNumber(item)).toEqual(cn);
+  });
+
   it('CR-040 REQ-TRK-002 merge batches carry bytes and members carry size', () => {
     const r = DEFAULT_RETENTION;
     const batch = {

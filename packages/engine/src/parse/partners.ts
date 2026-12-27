@@ -31,9 +31,10 @@ export interface EnvelopeFacts {
 export type PartyRole = 'sender' | 'receiver';
 
 export function envelopeFacts(
-  editype: 'edifact' | 'x12',
+  editype: 'edifact' | 'x12' | 'tradacoms',
   interchange: InterchangeInfo,
 ): EnvelopeFacts {
+  if (editype === 'tradacoms') return tradacomsFacts(interchange);
   return editype === 'x12' ? x12Facts(interchange) : edifactFacts(interchange);
 }
 
@@ -83,20 +84,51 @@ function x12Facts(interchange: InterchangeInfo): EnvelopeFacts {
   };
 }
 
+/**
+ * TRADACOMS (section 9, Q-741 point 6, WP-703): partners from the codes of STX elements 2 and 3,
+ * with no qualifier, and STX element 5, the sender's transmission reference, as the control number.
+ * Batches carry no number and the syntax has no test indicator.
+ */
+function tradacomsFacts({ header: { fields } }: InterchangeInfo): EnvelopeFacts {
+  const value = (element: string, component?: string): string | undefined => {
+    const found = fields[element];
+    if (typeof found === 'string')
+      return component === undefined || component === '01' ? found : undefined;
+    if (component === undefined || found === undefined || Array.isArray(found)) return undefined;
+    const part = (found as Record<string, unknown>)[component];
+    return typeof part === 'string' ? part : undefined;
+  };
+  // SPEC-Q-887: point 2. The codes carry no qualifier, so a partner's identifier has an empty one.
+  const parties = {
+    sender: party('STX02', value('STX02', '01')),
+    receiver: party('STX03', value('STX03', '01')),
+  };
+  return {
+    test: false,
+    parties: () => parties,
+    groupVersion: () => undefined,
+    controlNumber: value('STX05'),
+    groupNumber: () => undefined,
+  };
+}
+
 export interface ResolvedPartners {
   fromPartnerId?: string;
   toPartnerId?: string;
 }
 
+/** The standards whose envelopes name partners (REQ-PRT-001). */
+export type PartnerStandard = 'edifact' | 'x12' | 'idoc' | 'tradacoms';
+
 /** Finds partners by envelope identifier in the config snapshot (REQ-PRT-001). */
 export class PartnerLookup {
   readonly #byIdentifier = new Map<string, string>();
-  readonly #standard: 'edifact' | 'x12' | 'idoc';
+  readonly #standard: PartnerStandard;
   readonly #policy: UnknownPartnerPolicy;
 
   constructor(
     partners: readonly CompiledPartner[],
-    standard: 'edifact' | 'x12' | 'idoc',
+    standard: PartnerStandard,
     policy: UnknownPartnerPolicy,
   ) {
     this.#standard = standard;

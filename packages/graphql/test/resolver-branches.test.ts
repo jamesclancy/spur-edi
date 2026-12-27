@@ -527,6 +527,29 @@ describe('WP-536 grammar, code list, channel and partner resolvers (REQ-API-004)
     });
   });
 
+  it('REQ-CON-003 WP-703 AC7 a TRADACOMS profile with an invalid field is a UserError naming it', async () => {
+    const result = await run(
+      `mutation ($e: EnvelopeProfileInput!) {
+        upsertEnvelopeProfile(input: $e) { envelopeProfile { id } errors { field } }
+      }`,
+      {
+        e: {
+          editype: 'TRADACOMS',
+          settings: { editype: 'tradacoms', receiver: { code: '5'.repeat(15) }, priority: 'AB' },
+        },
+      },
+      ctxOf('developer'),
+    );
+    const payload = result.data?.upsertEnvelopeProfile;
+    expect(payload.envelopeProfile).toBeNull();
+    expect(payload.errors).toEqual(
+      expect.arrayContaining([
+        { field: ['input', 'settings', 'receiver', 'code'] },
+        { field: ['input', 'settings', 'priority'] },
+      ]),
+    );
+  });
+
   it('REQ-API-002 partner groups page with and without a search', async () => {
     const ctx = ctxOf('viewer');
     const all = await run(

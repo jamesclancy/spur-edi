@@ -42,7 +42,15 @@ import { parseRange } from './document.ts';
 import { refuseDuplicate } from './duplicates.ts';
 import { planIdoc } from './idoc.ts';
 import { type IssueError, issueError, withDetailsRef } from './issues.ts';
-import { type EnvelopeIdentifiers, isEdi, type PlanInput, planEdi, planPlain } from './plan.ts';
+import {
+  type EnvelopeIdentifiers,
+  isEdi,
+  isNumbered,
+  type PlanInput,
+  planEdi,
+  planPlain,
+} from './plan.ts';
+import { planTradacoms } from './tradacoms.ts';
 
 /** A document that parsed without errors, as the next step of the process job gets it. */
 export interface ParsedDocument {
@@ -248,7 +256,7 @@ export async function runProcess(
     });
   }
 
-  const recorded = isEdi(editype)
+  const recorded = isNumbered(editype)
     ? await recordControlNumbers(context, editype, await firstFileId(context, file), documents)
     : undefined;
 
@@ -352,6 +360,7 @@ export function planFile(input: PlanInput, editype: Editype): ReturnType<typeof 
   // file with CONFIG_INVALID naming the editype, before any grammar lookup (CR-043).
   input.registry.get(editype);
   if (editype === 'idoc') return planIdoc(input);
+  if (editype === 'tradacoms') return planTradacoms(input);
   return isEdi(editype) ? planEdi(input, editype) : planPlain(input, editype);
 }
 

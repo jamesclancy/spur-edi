@@ -44,7 +44,7 @@ import {
 import { overrideSettings } from './override.ts';
 import { PasswordCache } from './passwords.ts';
 import { type EdiSettings, envelopeSettings } from './profile.ts';
-import { writeEdifact, writeIdoc, writeTa1, writeX12 } from './write.ts';
+import { writeEdifact, writeIdoc, writeTa1, writeTradacoms, writeX12 } from './write.ts';
 
 const codecs = createCodecRegistry();
 
@@ -296,8 +296,10 @@ class EnvelopeStep implements DocumentStep {
     const { editype } = doc.grammar.grammar;
     const policy = leg.mergePolicy;
     if (policy.kind === 'none') throw new SpurError('INTERNAL', 'The leg does not merge');
-    if (!isEdi(editype) && editype !== 'json') {
-      // SPEC-Q-282: point 2. Only JSON has a form for several documents in one file (Q-249).
+    const enveloped = isEdi(editype) || editype === 'tradacoms';
+    if (!enveloped && editype !== 'json') {
+      // SPEC-Q-282: point 2. Only JSON and the enveloped editypes have a form for several documents
+      // in one file (Q-249); TRADACOMS since WP-703.
       throw new SpurError('CONFIG_INVALID', 'Documents of this editype cannot be merged', {
         details: { editype, legId: leg.id },
       });
@@ -320,11 +322,12 @@ class EnvelopeStep implements DocumentStep {
         details: { size, maxBytes, legId: leg.id },
       }));
     }
-    // EDI keeps the tree: the flush writes every document into one interchange with its numbers.
+    // EDI and TRADACOMS keep the tree: the flush writes every document into one interchange with
+    // its numbers.
     // It also names the grammar the document was written and checked with, which the flush writes
     // it with again: an acknowledgement's grammar is not the one named after its message type.
     const { messageType: grammarName, version } = doc.grammar.grammar;
-    const body: MergedRecord = isEdi(editype)
+    const body: MergedRecord = enveloped
       ? { tree: doc.tree, grammar: { messageType: grammarName, version } }
       : { base64: Buffer.from(written.bytes).toString('base64') };
     const record = cdx.append('output', artifact.id, body);
@@ -353,7 +356,7 @@ class EnvelopeStep implements DocumentStep {
     const { stage, file } = this.#context;
     const { toPartnerId, test = false } = doc.artifact;
     const { editype } = doc.grammar.grammar;
-    if (!isEdi(editype) && editype !== 'idoc') {
+    if (!isEdi(editype) && editype !== 'idoc' && editype !== 'tradacoms') {
       return { test, write: () => serializeDocument(doc.tree, doc.grammar, { registry: codecs }) };
     }
     if (toPartnerId === undefined) {
@@ -369,9 +372,23 @@ class EnvelopeStep implements DocumentStep {
         write: ({ document }) => writeIdoc(doc, resolved, document, codecs),
       };
     }
-    let settings: EdiSettings = resolved;
     // SPEC-Q-274: point 6. The time the inbound file arrived, so a re-run gives the same bytes.
     const at = new Date(file.createdAt);
+    if (resolved.editype === 'tradacoms') {
+      // WP-703: STX element 5 from `ctl:tradacoms:transmission:<partnerId>`; no override hook and
+      // no test indicator (Q-741 point 3).
+      return {
+        numbered: {
+          standard: 'tradacoms',
+          partnerId: toPartnerId,
+          limits: controlLimits(resolved),
+        },
+        test,
+        write: ({ transmission }) =>
+          writeTradacoms([doc], resolved, transmission, { at, registry: codecs }),
+      };
+    }
+    let settings: EdiSettings = resolved;
     // SPEC-Q-388: a TA1 has its own writer and never runs the hook. Q-748: for a merging leg the
     // flush job runs it once per batch, so the document joins its batch without overrides.
     if (

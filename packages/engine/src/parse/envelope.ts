@@ -9,10 +9,11 @@ import {
   type Issue,
   readIsa,
   tokenizeEdifact,
+  tokenizeTradacoms,
   tokenizeX12,
 } from '@spur/edi-core';
 import type { GrammarDocument } from '@spur/grammar';
-import type { EdiEditype } from './plan.ts';
+import type { NumberedEditype } from './plan.ts';
 
 /** Reads a segment by position only. */
 export const POSITIONAL: CodecGrammar = {
@@ -34,6 +35,9 @@ const X12_ENVELOPE: GrammarDocument = {
   syntax: { charset: 'ISO-8859-1' },
 };
 
+/** TRADACOMS envelope segments only: the outline holds no message content (WP-703). */
+const TRADACOMS_ENVELOPE: GrammarDocument = { ...X12_ENVELOPE, editype: 'tradacoms' };
+
 /**
  * The problems that fail the whole file (REQ-GRM-007, REQ-GRM-008): a broken envelope, and
  * unreadable segments outside every document. The scan reports no issues, so this is a tokenizer
@@ -43,14 +47,17 @@ const X12_ENVELOPE: GrammarDocument = {
  */
 export function fileIssues(
   bytes: Uint8Array,
-  editype: EdiEditype,
+  editype: NumberedEditype,
   interchanges: readonly InterchangeInfo[],
 ): Issue[] {
   const outline = outlineOf(bytes, editype, interchanges);
   const { issues, messages } =
     editype === 'edifact'
       ? tokenizeEdifact(outline.bytes, POSITIONAL)
-      : { issues: x12Issues(outline.bytes), messages: [] };
+      : {
+          issues: editype === 'x12' ? x12Issues(outline.bytes) : tradacomsIssues(outline.bytes),
+          messages: [],
+        };
   const errors = issues
     // The record cap: more than 499,999 messages reach it, and the checks go on past it.
     .filter((i) => i.severity === 'error' && i.code !== 'PARSE_STRUCTURE')
@@ -89,6 +96,16 @@ const broken = (message: string, offset: number): Issue => ({
   offset,
 });
 
+/**
+ * TRADACOMS (WP-703): the outline keeps each message's MHD reference, so the tokenizer checks the
+ * END count and the 1..n sequence (Q-825); segments outside every message are reported as well.
+ */
+function tradacomsIssues(bytes: Uint8Array): readonly Issue[] {
+  const tokens = tokenizeTradacoms(bytes, TRADACOMS_ENVELOPE);
+  for (const _ of tokens.records);
+  return tokens.issues;
+}
+
 function x12Issues(bytes: Uint8Array): readonly Issue[] {
   const tokens = tokenizeX12(bytes, X12_ENVELOPE);
   // Drained first: reading `issues` before that would keep every record.
@@ -115,7 +132,7 @@ interface Kept {
 
 function outlineOf(
   bytes: Uint8Array,
-  editype: EdiEditype,
+  editype: NumberedEditype,
   interchanges: readonly InterchangeInfo[],
 ): Outline {
   const parts: Uint8Array[] = [];
@@ -129,15 +146,20 @@ function outlineOf(
   };
   for (const interchange of interchanges) {
     const syntax =
-      editype === 'edifact' ? edifactSyntax(interchange) : x12Syntax(bytes, interchange);
+      editype === 'edifact'
+        ? edifactSyntax(interchange)
+        : editype === 'x12'
+          ? x12Syntax(bytes, interchange)
+          : TRADACOMS_SYNTAX;
     if (syntax === undefined) continue;
-    for (const { range } of interchange.documents) {
+    for (const document of interchange.documents) {
+      const { range } = document;
       const segments = countSegments(bytes, range, syntax);
       // A message without its UNT stays, so the tokenizer reports it.
       if (segments === undefined) continue;
       add(bytes.subarray(last.from, range.start));
       emptied.add(length);
-      add(syntax.empty);
+      add(syntax.empty(document));
       last = { at: length, from: range.end, lost: last.lost + segments - 2 };
       kept.push(last);
     }
@@ -182,8 +204,21 @@ interface Syntax {
   /** What a complete document's last segment starts with; the X12 scan lists only complete ones. */
   readonly trailer?: Uint8Array;
   /** A document with a header and a correct trailer, two segments, and nothing else. */
-  readonly empty: Uint8Array;
+  readonly empty: (document: DocumentBoundary) => Uint8Array;
 }
+
+/**
+ * TRADACOMS (section 9): fixed separators. An emptied message keeps its MHD reference, released
+ * again, for the sequence check (Q-825); the scan read it in ISO-8859-1.
+ */
+const TRADACOMS_SYNTAX: Syntax = {
+  unit: 1,
+  terminator: Buffer.from("'"),
+  release: Buffer.from('?'),
+  trailer: Buffer.from('MTR'),
+  empty: ({ reference = '' }) =>
+    Buffer.from(`MHD=${reference.replace(/['+:?=]/g, '?$&')}'MTR=2'`, 'latin1'),
+};
 
 /** Undefined when the syntax identifier or a separator does not fit: the tokenizer reports it. */
 function edifactSyntax(interchange: InterchangeInfo): Syntax | undefined {
@@ -202,7 +237,7 @@ function edifactSyntax(interchange: InterchangeInfo): Syntax | undefined {
     unit: charset === 'UNOY' ? 4 : 1,
     terminator,
     trailer,
-    empty,
+    empty: () => empty,
     ...(released && { release: released }),
   };
 }
@@ -214,7 +249,7 @@ function x12Syntax(bytes: Uint8Array, { range }: InterchangeInfo): Syntax | unde
   return {
     unit: 1,
     terminator: Buffer.from(s, 'latin1'),
-    empty: Buffer.from(`ST${e}X${e}1${s}SE${e}2${e}1${s}`, 'latin1'),
+    empty: () => Buffer.from(`ST${e}X${e}1${s}SE${e}2${e}1${s}`, 'latin1'),
   };
 }
 
