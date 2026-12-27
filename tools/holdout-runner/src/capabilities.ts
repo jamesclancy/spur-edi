@@ -114,7 +114,7 @@ export async function cannotRun(
   if (profile === undefined) return reasons;
   const bundle = await bundleChannels(scenario);
   const root = rootOf(scenario);
-  // WP-608h, SPEC-Q-907 point 2: a twin that makes one agreement per scenario serves one
+  // WP-608h, Q-907 point 2: a twin that makes one agreement per scenario serves one
   // inbound channel of its type; the second is refused before any tenant is made.
   const agreed = new Map<string, number>();
   for (const code of named) {

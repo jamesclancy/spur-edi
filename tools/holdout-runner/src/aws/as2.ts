@@ -31,7 +31,7 @@ const interrupted = (): SetupError =>
   new SetupError('the run was interrupted before the scenario started');
 
 /**
- * SPEC-Q-907 point 2: Spur's server routes an inbound AS2 message by its profile pair, so the
+ * Q-907 point 2: Spur's server routes an inbound AS2 message by its profile pair, so the
  * twin's scenarios hold one agreement at a time: a scenario with an inbound `as2` channel waits
  * for the one before it to end. Shared by the drivers of one target.
  */
@@ -81,7 +81,7 @@ const PATH_SAFE_ID = /^[A-Za-z0-9-]{1,64}$/;
 const baseName = (key: string): string => key.slice(key.lastIndexOf('/') + 1);
 
 /**
- * SPEC-Q-907 point 3: a file the partner twin received, not its record of the exchange: never a
+ * Q-907 point 3: a file the partner twin received, not its record of the exchange: never a
  * temporary name, an MDN (`.mdn`) or the stand-in stub's manifest. Transfer Family keeps its
  * status files under `processed/` and `failed/`, below the received prefix, which is listed top
  * level only.
@@ -125,7 +125,7 @@ export function createAwsAs2Driver(
   /** The scenario's agreement by inbound channel code. Never printed. */
   const agreements = new Map<string, string>();
   let unlock: (() => void) | undefined;
-  /** Received keys there at `prepare`: another scenario's or older (SPEC-Q-907 point 1). */
+  /** Received keys there at `prepare`: another scenario's or older (Q-907 point 1). */
   let before: ReadonlySet<string> | undefined;
   let released: Promise<string[]> | undefined;
 
@@ -158,7 +158,7 @@ export function createAwsAs2Driver(
     needsSecret: false,
     claimKey(channel) {
       // Inbound: the tenant's own inbox. Outbound: the partner twin's received prefix is shared
-      // by every scenario, so they take turns on it (SPEC-Q-907 point 1).
+      // by every scenario, so they take turns on it (Q-907 point 1).
       if (channel.direction === 'in') return `as2-agreement://${tenantId}/${channel.id}`;
       return `as2-received://${config.receivedBucket}/${config.receivedPrefix}`;
     },
@@ -166,7 +166,7 @@ export function createAwsAs2Driver(
       const inbound = channels.filter((c) => c.direction === 'in');
       const [channel, second] = inbound;
       if (channel === undefined) return;
-      // SPEC-Q-907 point 2: one agreement per scenario, so one inbound as2 channel.
+      // Q-907 point 2: one agreement per scenario, so one inbound as2 channel.
       if (second !== undefined) {
         throw twinError(second, 'one inbound as2 channel per scenario on target aws');
       }
