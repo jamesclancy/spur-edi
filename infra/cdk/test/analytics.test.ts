@@ -105,7 +105,10 @@ describe.each(ENVIRONMENT_NAMES)('analytics stack (%s)', (env) => {
   it('section 7 AC4 AC9 the Glue tables artifacts and artifact_events are Iceberg tables partitioned by tenant and day', () => {
     const [, db] = only(template(), 'AWS::Glue::Database');
     expect(db.Properties.DatabaseInput).toMatchObject({ Name: `spur_${env}_analytics` });
-    const tables = resources(template(), 'AWS::Glue::Table').map(([, t]) => t.Properties);
+    // The CUR table (WP-608c, cost.test.ts) is a Parquet table, not Iceberg.
+    const all = resources(template(), 'AWS::Glue::Table').map(([, t]) => t.Properties);
+    const tables = all.filter((t) => (t.TableInput as { Name: string }).Name !== 'cost_and_usage');
+    expect(all).toHaveLength(3);
     expect(tables.map((t) => (t.TableInput as { Name: string }).Name).sort()).toEqual([
       'artifact_events',
       'artifacts',

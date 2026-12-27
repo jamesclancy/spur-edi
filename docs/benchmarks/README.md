@@ -61,8 +61,8 @@ A local report says `Target: local` and `G6 evidence: no`.
 
 ### Staging (G6 evidence, run by a person with credentials, Q-690)
 
-These are steps of the G6 checklist (`docs/runbooks/g6-verification.md`, WP-608c); no CI job runs
-them. Every command that reaches AWS stores refuses to start without `--target aws --env staging
+These are step G6-10 of [the G6 checklist](../runbooks/g6-verification.md) (WP-608c); no CI job
+runs them. Every command that reaches AWS stores refuses to start without `--target aws --env staging
 --confirm`, and then only when every resource variable names a `spur-staging-…` resource:
 `SPUR_DYNAMODB_TABLE` is `spur-staging-tracking`, the bucket and queues start `spur-staging-`, and
 the search endpoint is the `spur-staging-search` domain. A production name (`spur-prod-…`) or
@@ -121,46 +121,9 @@ The runs are small (a handful of files, seconds to a few minutes) because the ma
 `SPUR_CHAOS_FILES=100` on the duplicate run passed in 155 seconds. The few-hundred-file scale of
 section 17 is the staging run below.
 
-### Staging (G6 checklist input, run by a person with credentials, Q-690)
+### Staging (G6 checklist, run by a person with credentials, Q-690)
 
-WP-608c folds these steps into the G6 checklist (`docs/runbooks/g6-verification.md`). Each lever
-needs `--env test|staging`; it refuses without `--confirm`, and `--dry-run` prints the exact AWS
-calls or requests it would make and makes none. Run the dry run first and keep its output.
-
-Run the levers with test or staging credentials only, never production credentials. The role
-needs no more than this (`packages/adapters-aws/src/chaos-levers.ts`):
-
-- Lambda: `lambda:GetFunctionConcurrency`, `lambda:PutFunctionConcurrency` and
-  `lambda:DeleteFunctionConcurrency` on `spur-<env>-poll-channel` and `spur-<env>-job-*` only.
-- SQS: `sqs:StartMessageMoveTask`, `sqs:ReceiveMessage`, `sqs:DeleteMessage` and
-  `sqs:GetQueueAttributes` on `spur-<env>-*-dlq`, and `sqs:SendMessage` on the source queues
-  `spur-<env>-{ingest,process,flush,deliver}` (with `kms:Decrypt` and `kms:GenerateDataKey` on
-  the queues' key).
-- `duplicate-file` uses the load runs' channel credentials (WP-608), not AWS calls, except on `s3`,
-  where it needs `s3:PutObject` on the inbox bucket.
-
-Every lever refuses `SPUR_ENV` naming another environment or production, and any resource variable
-that does not name a `spur-<env>-…` resource (WP-608's guard); `duplicate-file` on `s3` also
-needs `SPUR_LOAD_S3_BUCKET` to name a `spur-<env>-…` bucket.
-
-1. Start a steady intake (WP-608 step 2) on a tenant, so work is in flight during each lever. Use a
-   few hundred files over the run (section 17, Q-861).
-2. Throttle each job function in turn, mid-run:
-   `pnpm load chaos throttle --env staging --function <job-process|job-flush|job-deliver|poll-channel|job-ingest> --seconds 300 --confirm`.
-   It reads the function's reserved concurrency, sets 0, waits, then puts the value back (or removes
-   it when none was set), also after Ctrl-C; a second Ctrl-C during the restore is ignored. If the
-   restore fails it prints the exact `aws lambda put-function-concurrency` (or
-   `delete-function-concurrency`) command to run by hand. It refuses a function already at 0:
-   restore that one first, from `infra/cdk/src/config/staging.ts`.
-3. Send the same file twice on a channel:
-   `pnpm load chaos duplicate-file --env staging --channel http --url <http-in URL> --api-key <key> --confirm`
-   (sftp and s3 read the `SPUR_LOAD_*` variables of the load runs).
-4. Start the slow partner: `pnpm load chaos slow-partner --env staging --sim-url <partner simulator service URL> --confirm`
-   (the chaos persona, whose `slow-sftp` scenario is the slow partner).
-5. After the intake, if any DLQ holds messages, move them back and let them finish:
-   `pnpm load chaos redrive --env staging --queue <ingest|process|flush|deliver> --region <region> --account <id> --confirm`.
-6. Write the WP-608 report over the run's window and record, for the G6 report: the levers run and
-   their times, the dry-run output, the report's lineage counts (every accepted file sent, none
-   missing), the duplicate file's second copy refused as `DUPLICATE_FILE` (or skipped, per the
-   channel's duplicate policy), the DLQ depth after the redrive (0), and that each throttled
-   function's reserved concurrency is back at its configured value.
+The staging levers (throttling job functions, sending a file twice, the slow partner and the DLQ
+redrive), the role they need and what to record are steps G6-11 and G6-12 of
+[the G6 checklist](../runbooks/g6-verification.md#chaos-levers-on-staging-wp-608b), with the
+write-unit ceiling for `per-run` routes (Q-860).

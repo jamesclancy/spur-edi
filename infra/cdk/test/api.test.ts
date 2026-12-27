@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { awsAdapterEnvSchema } from '@spur/adapters-aws';
@@ -8,7 +8,13 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import { buildSpurApp, SPUR_APP_CONTEXT } from '../src/app.ts';
 import { loadEnvironmentConfig, parseEnvironmentConfig } from '../src/config/index.ts';
 import { forbiddenEnvironmentVariable } from '../src/constructs/spur-function.ts';
-import { AWS_PERSISTED_DOCUMENTS } from '../src/stacks/api-stack.ts';
+import { REPO_ROOT } from '../src/functions/bundle.ts';
+import {
+  AWS_PERSISTED_DOCUMENTS,
+  apiEntryFor,
+  HOLDOUT_RUNNER_DOCUMENTS,
+  persistedDocumentsFor,
+} from '../src/stacks/api-stack.ts';
 import {
   identityStatements,
   type PolicyStatementJson,
@@ -240,17 +246,52 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
     expect(rendered).toMatchObject({
       SPUR_RUNTIME: 'aws',
       SPUR_ENV: 'production',
-      SPUR_PERSISTED_DOCUMENTS: AWS_PERSISTED_DOCUMENTS,
+      SPUR_PERSISTED_DOCUMENTS: persistedDocumentsFor(env),
     });
     // WP-603b: from the user pool (auth.test.ts follows the references).
     expect(json(vars.SPUR_OIDC_ISSUER)).toContain(`spur-${env}-auth:`);
     expect(json(vars.SPUR_OIDC_AUDIENCE)).toContain(`spur-${env}-auth:`);
     expect(json(vars.SPUR_CHANNEL_TEST_FUNCTION)).toMatch(/ChannelTest/);
-    // WP-607 AC5: the web console's and the CLI's trusted documents, both loaded (REQ-API-006).
-    expect(rendered.SPUR_PERSISTED_DOCUMENTS).toBe(
-      '/var/task/persisted/web.json,/var/task/persisted/cli.json',
-    );
     expect(variables('inbound-http').SPUR_CHANNEL_TEST_FUNCTION).toBeUndefined();
+  });
+
+  it("WP-607 AC5 WP-608c AC9 Q-867 REQ-API-006 the api trusts the web and CLI manifests, plus the holdout runner's outside prod only", () => {
+    const listed = String(variables('api').SPUR_PERSISTED_DOCUMENTS).split(',');
+    const webAndCli = ['/var/task/persisted/web.json', '/var/task/persisted/cli.json'];
+    expect(listed).toEqual(
+      env === 'prod' ? webAndCli : [...webAndCli, '/var/task/persisted/holdout-runner.json'],
+    );
+    // The constant every environment shares stays the prod value.
+    expect(AWS_PERSISTED_DOCUMENTS).toBe(webAndCli.join(','));
+    expect(variables('inbound-http').SPUR_PERSISTED_DOCUMENTS).toBeUndefined();
+  });
+
+  it("WP-608c AC9 Q-867 the runner's manifest is bundled into the api outside prod only, and every manifest exists", () => {
+    const files = apiEntryFor(env).files.map((f) => f.from);
+    expect(files).toContain('apps/web/src/gql/persisted-documents.json');
+    expect(files).toContain('apps/cli/persisted-documents.json');
+    expect(files.includes(HOLDOUT_RUNNER_DOCUMENTS.from)).toBe(env !== 'prod');
+    expect(HOLDOUT_RUNNER_DOCUMENTS).toEqual({
+      from: 'tools/holdout-runner/persisted-documents.json',
+      to: 'persisted/holdout-runner.json',
+    });
+    // Each listed path is a copied file, so the API finds it at /var/task.
+    const copied = new Set(apiEntryFor(env).files.map((f) => `/var/task/${f.to}`));
+    for (const path of persistedDocumentsFor(env).split(',')) expect(copied.has(path)).toBe(true);
+    expect(existsSync(join(REPO_ROOT, HOLDOUT_RUNNER_DOCUMENTS.from))).toBe(true);
+  });
+
+  it("WP-608c AC9 Q-867 the synthesized api function is built from the entry that bundles the runner's manifest outside prod only", () => {
+    const apiEntries = synthEnvironment(env).entries.filter(
+      (e) => e.path === 'apps/api/src/lambda.ts',
+    );
+    expect(apiEntries).toHaveLength(1);
+    const copied = (apiEntries[0]?.files ?? []).map((f) => `/var/task/${f.to}`);
+    expect(copied.includes('/var/task/persisted/holdout-runner.json')).toBe(env !== 'prod');
+    // Every manifest the function's environment lists is copied into its bundle.
+    for (const path of String(variables('api').SPUR_PERSISTED_DOCUMENTS).split(',')) {
+      expect(copied).toContain(path);
+    }
   });
 
   it('Q-725 Q-726 only the api role may invoke the connection test function', () => {

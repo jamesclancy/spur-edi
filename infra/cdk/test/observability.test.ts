@@ -350,9 +350,12 @@ describe.each(ENVIRONMENT_NAMES)('observability stack (%s)', (env) => {
       result().templates.keys.findResources('AWS::KMS::Key') as Record<string, Resource>,
     )[0];
     const statements = ((key as Resource).Properties.KeyPolicy as { Statement: Props[] }).Statement;
-    const services = statements.filter(
-      (s) => (s.Principal as { Service?: string } | undefined)?.Service !== undefined,
-    );
+    // The CUR export service's statement are pinned in cost.test.ts (WP-608c).
+    const exportServices = ['bcm-data-exports.amazonaws.com'];
+    const services = statements.filter((s) => {
+      const service = (s.Principal as { Service?: string } | undefined)?.Service;
+      return service !== undefined && !exportServices.includes(service);
+    });
     const arn = (service: string, name: string) =>
       `arn:aws:${service}:${config.region}:${DUMMY_ACCOUNTS[env]}:${name}`;
     expect(renderJoins(services)).toEqual([

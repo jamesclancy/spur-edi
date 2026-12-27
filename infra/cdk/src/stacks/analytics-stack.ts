@@ -14,7 +14,8 @@ import { BlockPublicAccess, Bucket, BucketEncryption, ObjectOwnership } from 'aw
 import type { Construct } from 'constructs';
 import { SpurFunction } from '../constructs/spur-function.ts';
 import { type FunctionCodeFactory, REPO_ROOT } from '../functions/bundle.ts';
-import { removalPolicyOf, SpurStack, type SpurStackProps } from './common.ts';
+import { analyticsBucketName, removalPolicyOf, SpurStack, type SpurStackProps } from './common.ts';
+import { CostReport } from './cost-report.ts';
 import { DLQ_RETENTION, encryptedQueue, grantKey } from './grants.ts';
 
 /** The committed sample report; the workgroup's named query has the same text (AC6). */
@@ -62,7 +63,8 @@ export interface AnalyticsStackProps extends SpurStackProps {
  * Long-term analytics (WP-609, section 7, Q-696): the `analytics` function on the tracking
  * table's stream writes rows to a Data Firehose stream, whose Iceberg destination writes the
  * Glue tables `artifacts` and `artifact_events` on the analytics bucket; an Athena workgroup
- * queries them, with the committed sample report as a named query.
+ * queries them, with the committed sample report as a named query. The CUR 2.0 export and its
+ * table (WP-608c) share the bucket and the database.
  */
 export class AnalyticsStack extends SpurStack {
   readonly bucket: Bucket;
@@ -80,7 +82,7 @@ export class AnalyticsStack extends SpurStack {
     this.databaseName = `spur_${env}_analytics`;
 
     this.bucket = new Bucket(this, 'AnalyticsBucket', {
-      bucketName: `spur-${env}-analytics`,
+      bucketName: analyticsBucketName(env),
       encryption: BucketEncryption.KMS,
       encryptionKey: key,
       bucketKeyEnabled: true,
@@ -320,6 +322,14 @@ export class AnalyticsStack extends SpurStack {
         },
       },
     });
+    // NFR-10 (WP-608c): the CUR 2.0 export into this bucket and its Athena table.
+    const cost = new CostReport(this, 'CostReport', {
+      envName: env,
+      bucket: this.bucket,
+      databaseName: this.databaseName,
+    });
+    cost.node.addDependency(database);
+
     const query = new CfnNamedQuery(this, 'DailyDocumentsByPartner', {
       name: 'daily-documents-by-partner',
       description: 'Documents per tenant, partner and status for one day (WP-609)',

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { bundleEntry, copyEntryFiles, isRuntimeFile, REPO_ROOT } from '../src/functions/bundle.ts';
-import { API_FUNCTION_ENTRIES } from '../src/stacks/api-stack.ts';
+import { API_FUNCTION_ENTRIES, apiEntryFor } from '../src/stacks/api-stack.ts';
 import { RECEIVE_EVENT_ENTRY } from '../src/stacks/inbound-stack.ts';
 import { MIGRATE_FUNCTION_ENTRY } from '../src/stacks/migrate-stack.ts';
 import { FUNCTION_ENTRIES } from '../src/stacks/workers-stack.ts';
@@ -98,10 +98,14 @@ describe('REQ-ARC-005 AC11 function bundle', () => {
     }
   });
 
-  it('REQ-ARC-005 REQ-API-006 WP-607 AC5 bundles api with the web and CLI manifests and loads both handlers without AWS access', () => {
+  it('REQ-ARC-005 REQ-API-006 WP-607 AC5 WP-608c AC9 bundles api with the web, CLI and (staging) holdout runner manifests and loads both handlers without AWS access', () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'b602b-bundle-')));
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-    bundleEntry(API_FUNCTION_ENTRIES.api, join(dir, 'api'));
+    // Staging's entry: prod's files plus the runner's manifest (Q-867).
+    bundleEntry(apiEntryFor('staging'), join(dir, 'api'));
+    expect(readFileSync(join(dir, 'api', 'persisted', 'holdout-runner.json'), 'utf8')).toBe(
+      readFileSync(join(REPO_ROOT, 'tools/holdout-runner/persisted-documents.json'), 'utf8'),
+    );
     bundleEntry(API_FUNCTION_ENTRIES.inboundHttp, join(dir, 'inbound'));
     expect(existsSync(join(dir, 'api', 'persisted', 'web.json'))).toBe(true);
     expect(readFileSync(join(dir, 'api', 'persisted', 'cli.json'), 'utf8')).toBe(

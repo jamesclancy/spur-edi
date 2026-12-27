@@ -1,6 +1,7 @@
 import type { MetricName } from '@spur/engine';
 import { TRACKING_TABLE } from '@spur/tracking';
 import { Aws, Duration, Tags } from 'aws-cdk-lib';
+import { CfnBudget } from 'aws-cdk-lib/aws-budgets';
 import {
   Alarm,
   ComparisonOperator,
@@ -133,10 +134,12 @@ export class ObservabilityStack extends SpurStack {
       displayName: `spur ${env} alarms`,
       masterKey: Key.fromKeyArn(this, 'EnvironmentKey', props.key.keyArn),
     });
+    const budget = config.cost.monthlyBudgetUsd;
     new TopicPolicy(this, 'AlarmTopicPolicy', {
       topics: [this.topic],
       policyDocument: new PolicyDocument({
         statements: [
+          ...(budget === undefined ? [] : [this.budgetPublishStatement()]),
           new PolicyStatement({
             effect: Effect.ALLOW,
             principals: [new ServicePrincipal('cloudwatch.amazonaws.com')],
@@ -156,8 +159,50 @@ export class ObservabilityStack extends SpurStack {
       this.topic.addSubscription(new EmailSubscription(address));
     }
 
+    if (budget !== undefined) this.createBudget(budget);
     this.createAlarms(config.database.maxCapacity, config.observability.channelPollWindowSeconds);
     this.createDashboard();
+  }
+
+  /** AWS Budgets may publish this account's budget alerts to the topic (NFR-10). */
+  private budgetPublishStatement(): PolicyStatement {
+    return new PolicyStatement({
+      effect: Effect.ALLOW,
+      principals: [new ServicePrincipal('budgets.amazonaws.com')],
+      actions: ['sns:Publish'],
+      resources: [this.topic.topicArn],
+      conditions: {
+        StringEquals: { 'aws:SourceAccount': this.account },
+        ArnLike: { 'aws:SourceArn': `arn:${Aws.PARTITION}:budgets::${this.account}:budget/*` },
+      },
+    });
+  }
+
+  /**
+   * NFR-10 (WP-608c): the monthly cost of resources tagged with this environment, alarmed on the
+   * topic when the actual or forecast cost passes the configured amount. G6 fixes the amount.
+   */
+  private createBudget(monthlyUsd: number): void {
+    const notify = (notificationType: 'ACTUAL' | 'FORECASTED') => ({
+      notification: {
+        notificationType,
+        comparisonOperator: 'GREATER_THAN',
+        threshold: 100,
+        thresholdType: 'PERCENTAGE',
+      },
+      subscribers: [{ subscriptionType: 'SNS', address: this.topic.topicArn }],
+    });
+    new CfnBudget(this, 'CostBudget', {
+      budget: {
+        budgetName: this.name('monthly-cost'),
+        budgetType: 'COST',
+        timeUnit: 'MONTHLY',
+        budgetLimit: { amount: monthlyUsd, unit: 'USD' },
+        // The `spur:env` cost allocation tag, once activated (G6 checklist).
+        costFilters: { TagKeyValue: [`user:spur:env$${this.envName}`] },
+      },
+      notificationsWithSubscribers: [notify('ACTUAL'), notify('FORECASTED')],
+    });
   }
 
   private name(short: string): string {

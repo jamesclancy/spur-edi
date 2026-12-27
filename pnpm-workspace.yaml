@@ -6,6 +6,9 @@ packages:
 
 # Shared versions for workspace packages; Dependabot updates them in one place.
 catalog:
+  # WP-608c (Q-868): the cost report's Athena query and DocumentsParsed sum; adapters-aws only.
+  "@aws-sdk/client-athena": 3.1194.0
+  "@aws-sdk/client-cloudwatch": 3.1194.0
   "@aws-sdk/client-dynamodb": 3.1194.0
   # WP-609: the Firehose writer of the analytics forwarder; adapters-aws only.
   "@aws-sdk/client-firehose": 3.1194.0

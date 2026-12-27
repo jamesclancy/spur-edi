@@ -403,6 +403,14 @@ const analytics = z.strictObject({
   bytesScannedCutoffBytes: z.number().int().min(ATHENA_MIN_CUTOFF_BYTES),
 });
 
+/**
+ * NFR-10 (WP-608c): the monthly cost budget, alarmed on the alarm topic. Unset until G6 fixes the
+ * number from the load test; while unset no budget is created.
+ */
+const cost = z.strictObject({
+  monthlyBudgetUsd: z.number().positive().optional(),
+});
+
 /** CR-039 option D: why a federated provider without an `email_verified` mapping is refused. */
 export function missingEmailVerifiedMessage(provider: string): string {
   return (
@@ -450,6 +458,8 @@ export const environmentConfigSchema = z
     inbound,
     /** Alarm topic subscriptions, alarm periods and the ADOT layer (WP-605). */
     observability,
+    /** The cost budget (NFR-10, WP-608c). */
+    cost: cost.default({}),
     /**
      * Operator networks a channel may reach despite REQ-SEC-012 (`SPUR_CHANNEL_ALLOWED_NETWORKS`,
      * the same value for the API and the workers, P6 note 6).

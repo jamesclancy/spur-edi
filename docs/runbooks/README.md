@@ -37,10 +37,11 @@ Procedures that belong to no alarm, each on the runbook test's reasoned list:
 
 - [deploy.md](deploy.md): the tag-to-staging-to-prod deploy, migrate, and recovering a bad
   release (WP-606).
+- [g6-verification.md](g6-verification.md): the G6 checklist, every step that needs a real
+  account, with its command, owner, expected result and evidence (WP-608c, Q-690).
 
-`g6-verification.md` (WP-608c) and `control-number-gaps.md` (WP-715) are planned; each is linked
-here when its work package adds it. Notes that need no procedure stay in `infra/cdk/README.md`
-("Operations notes").
+`control-number-gaps.md` (WP-715) is planned; it is linked here when its work package adds it.
+Notes that need no procedure stay in `infra/cdk/README.md` ("Operations notes").
 
 ## Log queries
 

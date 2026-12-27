@@ -14,9 +14,10 @@ import {
   loadEnvironmentConfig,
 } from '../src/config/index.ts';
 import type { NextSiteCode } from '../src/constructs/next-site.ts';
-import type { FunctionCodeFactory } from '../src/functions/bundle.ts';
+import type { FunctionCodeFactory, FunctionEntry } from '../src/functions/bundle.ts';
 import { AuthStack } from '../src/stacks/auth-stack.ts';
 import { KeysStack } from '../src/stacks/keys-stack.ts';
+import { ObservabilityStack } from '../src/stacks/observability-stack.ts';
 
 export { ENVIRONMENT_NAMES };
 
@@ -31,7 +32,8 @@ let stubDir: string | undefined;
 
 /** Temp directories this module made: stub assets and cloud assemblies. */
 const madeDirs: string[] = [];
-const tempDir = (prefix: string): string => {
+/** A temp directory removed after the test file (stub assets, cloud assemblies). */
+export const tempDir = (prefix: string): string => {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   madeDirs.push(dir);
   return dir;
@@ -97,12 +99,32 @@ export function synthAuthStackWithStack(config: EnvironmentConfig): {
   return { template: Template.fromStack(stack), stack };
 }
 
+/** The keys and observability stacks alone, for a config variant (a budget threshold, WP-608c). */
+export function synthObservabilityStacks(config: EnvironmentConfig): {
+  keys: Template;
+  observability: Template;
+} {
+  const app = new App({ outdir: tempDir('b608c-obs-'), context: { ...SPUR_APP_CONTEXT } });
+  const env = { account: config.account, region: config.region };
+  const keys = new KeysStack(app, 'keys', { env, config });
+  const observability = new ObservabilityStack(app, 'observability', {
+    env,
+    config,
+    key: keys.key,
+    functionNames: [`spur-${config.envName}-api`],
+    searchDomainName: `spur-${config.envName}-search`,
+  });
+  return { keys: Template.fromStack(keys), observability: Template.fromStack(observability) };
+}
+
 export function synthAuthStack(config: EnvironmentConfig): Template {
   return synthAuthStackWithStack(config).template;
 }
 
 export interface SynthResult {
   readonly app: App;
+  /** Every entry the stacks asked the code factory for, in order (WP-608c AC9). */
+  readonly entries: readonly FunctionEntry[];
   readonly stacks: SpurStacks;
   readonly assembly: CloudAssembly;
   readonly templates: {
@@ -138,13 +160,18 @@ export function synthEnvironment(name: EnvironmentName): SynthResult {
     context: { ...SPUR_APP_CONTEXT },
   });
   const config = loadEnvironmentConfig(name, { account: DUMMY_ACCOUNTS[name] });
+  const entries: FunctionEntry[] = [];
   const stacks = buildSpurApp(app, config, {
-    functionCode: stubFunctionCode,
+    functionCode: (entry) => {
+      entries.push(entry);
+      return stubFunctionCode(entry);
+    },
     webCode: stubWebCode,
   });
   const assembly = app.synth();
   const result: SynthResult = {
     app,
+    entries,
     stacks,
     assembly,
     templates: {

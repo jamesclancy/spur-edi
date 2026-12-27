@@ -30,3 +30,12 @@ export const alarmTopicName = (env: string): string => `spur-${env}-alarms`;
 
 /** The DLQ of the inbound EventBridge rules' targets (WP-605); named in the key policy too. */
 export const inboundEventsDlqName = (env: string): string => `spur-${env}-inbound-events-dlq`;
+
+/** The analytics bucket (WP-609), which also holds the CUR export; named in the key policy too. */
+export const analyticsBucketName = (env: string): string => `spur-${env}-analytics`;
+
+/**
+ * The service that writes a CUR 2.0 data export into a bucket, as AWS's Data Exports bucket policy
+ * names it (WP-608c, Q-869).
+ */
+export const DATA_EXPORT_SERVICES = ['bcm-data-exports.amazonaws.com'] as const;

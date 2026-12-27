@@ -14,6 +14,7 @@ import type { IFunction } from 'aws-cdk-lib/aws-lambda';
 import { LogGroup, type RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import type { Construct } from 'constructs';
+import type { EnvironmentName } from '../config/index.ts';
 import { SpurFunction } from '../constructs/spur-function.ts';
 import {
   DATABASE_CA_FILE,
@@ -31,8 +32,25 @@ import type { WorkersStack } from './workers-stack.ts';
 /**
  * Where the API's persisted-document manifests sit in its bundle (`/var/task`, REQ-API-006): the
  * web console's and the `spur` CLI's (WP-607), comma-separated as `SPUR_PERSISTED_DOCUMENTS` reads them.
+ * Every environment shares this value, and prod uses only it (Q-867).
  */
 export const AWS_PERSISTED_DOCUMENTS = '/var/task/persisted/web.json,/var/task/persisted/cli.json';
+
+/** The holdout runner's operations (WP-608d), trusted outside prod only (Q-867). */
+export const HOLDOUT_RUNNER_DOCUMENTS = {
+  from: 'tools/holdout-runner/persisted-documents.json',
+  to: 'persisted/holdout-runner.json',
+} as const;
+
+/** True for every environment but prod: holdout set D runs on staging (Q-867). */
+const trustsHoldoutRunner = (env: EnvironmentName): boolean => env !== 'prod';
+
+/** `SPUR_PERSISTED_DOCUMENTS` of an environment's API (Q-867). */
+export function persistedDocumentsFor(env: EnvironmentName): string {
+  return trustsHoldoutRunner(env)
+    ? `${AWS_PERSISTED_DOCUMENTS},/var/task/${HOLDOUT_RUNNER_DOCUMENTS.to}`
+    : AWS_PERSISTED_DOCUMENTS;
+}
 
 /** Entry files of the API stack's functions, relative to the repository root. */
 export const API_FUNCTION_ENTRIES = {
@@ -51,6 +69,16 @@ export const API_FUNCTION_ENTRIES = {
   },
   inboundHttp: { path: 'apps/api/src/inbound-lambda.ts', scriptSandbox: true },
 } as const satisfies Record<string, FunctionEntry>;
+
+/** The api entry of an environment: the runner's manifest is copied in outside prod only (Q-867). */
+export function apiEntryFor(env: EnvironmentName): FunctionEntry & {
+  readonly files: readonly { readonly from: string; readonly to: string }[];
+} {
+  const api = API_FUNCTION_ENTRIES.api;
+  return trustsHoldoutRunner(env)
+    ? { ...api, files: [...api.files, HOLDOUT_RUNNER_DOCUMENTS] }
+    : api;
+}
 
 /**
  * One line of JSON per request (REQ-CON-008): no body, no header and nothing an authorizer or
@@ -120,7 +148,7 @@ export class ApiStack extends SpurStack {
       config,
       name: 'api',
       description: 'GraphQL API, /healthz and /readyz',
-      entry: API_FUNCTION_ENTRIES.api,
+      entry: apiEntryFor(config.envName),
       code: props.functionCode,
       size: config.functions.api,
       vpc,
@@ -139,7 +167,8 @@ export class ApiStack extends SpurStack {
           ',',
           network.elasticIps.map((eip) => eip.ref),
         ),
-        SPUR_PERSISTED_DOCUMENTS: AWS_PERSISTED_DOCUMENTS,
+        // Q-867: the holdout runner's manifest too, outside prod.
+        SPUR_PERSISTED_DOCUMENTS: persistedDocumentsFor(config.envName),
         // P6 note 4, CR-039: the API reads verified emails from the pool's userinfo endpoint.
         SPUR_OIDC_USERINFO_URI: props.auth.userinfoUri,
         // Q-725, Q-726: connection tests run in the channel subnets, not here.

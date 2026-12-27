@@ -1,0 +1,27 @@
+{
+  "name": "@spur/cost-report",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "spur-cost daily: cost per million documents from the CUR 2.0 export and the DocumentsParsed metric (WP-608c, NFR-10); human-run, never in CI (Q-690)",
+  "bin": {
+    "spur-cost": "./src/cli/spur-cost.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@spur/adapters-aws": "workspace:*",
+    "decimal.js": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@spur/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

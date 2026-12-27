@@ -13,6 +13,10 @@
     "./chaos": {
       "types": "./dist/chaos-levers.d.ts",
       "default": "./dist/chaos-levers.js"
+    },
+    "./cost": {
+      "types": "./dist/cost-queries.d.ts",
+      "default": "./dist/cost-queries.js"
     }
   },
   "files": [
@@ -26,6 +30,8 @@
     "test:aws": "node test/aws/run.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-athena": "catalog:",
+    "@aws-sdk/client-cloudwatch": "catalog:",
     "@aws-sdk/client-dynamodb": "catalog:",
     "@aws-sdk/client-firehose": "catalog:",
     "@aws-sdk/client-lambda": "catalog:",
