@@ -119,7 +119,7 @@ artifact back to `queued`. Deliver uses it for its backoff.
   the `inbound-http` entry's 4 MiB (Q-693, or the file cap if lower) before the body is read; then,
   as the body is read, the smaller of the channel's `maxBodyBytes` and the file cap. Each answers
   413 `FILE_TOO_LARGE`, so the sink never sees a body it would refuse. The API takes no large-file
-  path: an `http-in` file over the file cap is refused, not sent to `large` (SPEC-Q-875).
+  path: an `http-in` file over the file cap is refused, not sent to `large` (Q-875).
 
 - **Re-runs.** Without a caller's artifact id, the id is a UUIDv5 of the run, the channel and the
   remote id. The same run may therefore receive a file again, and goes on where it stopped. If the

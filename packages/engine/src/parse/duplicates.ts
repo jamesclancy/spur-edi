@@ -26,7 +26,7 @@ const DUPLICATE_MESSAGE =
  * - It names another file, written while this file was still within its window: this file is a
  *   duplicate, refused unless the policy is `allow`. A record written after this file's window
  *   names a later receipt that came once this file's own record had expired, so this file goes on
- *   (an operator retry or reprocess of an old file). SPEC-Q-873
+ *   (an operator retry or reprocess of an old file). Q-873
  */
 export async function refuseDuplicate(
   context: StageContext,
@@ -36,7 +36,7 @@ export async function refuseDuplicate(
   const { channelId, filename } = file;
   if (channelId === undefined || filename === undefined) return undefined;
   const { tracking } = context.adapters;
-  // SPEC-Q-872: the policy of the snapshot's channel now, the defaults when it is gone.
+  // Q-872: the policy of the snapshot's channel now, the defaults when it is gone.
   const channel = context.config.channels.find((c) => c.id === channelId);
   const { duplicatePolicy, duplicateWindowDays } = parseCommonInboundSettings(
     channel?.settings ?? {},

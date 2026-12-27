@@ -268,7 +268,7 @@ export function writeTradacoms(
       ...(settings.priority === undefined ? {} : { STX08: settings.priority }),
     },
   };
-  // SPEC-Q-887: section 9 gives BAT and EOB no elements to write, so they are written empty.
+  // Q-887: section 9 gives BAT and EOB no elements to write, so they are written empty.
   const batch = (rec: 'BAT' | 'EOB'): Node[] => (settings.batches === true ? [{ rec, f: {} }] : []);
   const transmission: Node = {
     rec: first.grammar.grammar.messageType,

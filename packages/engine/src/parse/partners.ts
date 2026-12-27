@@ -98,7 +98,7 @@ function tradacomsFacts({ header: { fields } }: InterchangeInfo): EnvelopeFacts 
     const part = (found as Record<string, unknown>)[component];
     return typeof part === 'string' ? part : undefined;
   };
-  // SPEC-Q-887: point 2. The codes carry no qualifier, so a partner's identifier has an empty one.
+  // Q-887: point 2. The codes carry no qualifier, so a partner's identifier has an empty one.
   const parties = {
     sender: party('STX02', value('STX02', '01')),
     receiver: party('STX03', value('STX03', '01')),

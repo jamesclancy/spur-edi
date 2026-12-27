@@ -120,7 +120,7 @@ export function buildApi(
 ): Api {
   const env = parseApiEnv(source);
   // NFR-06 (WP-715): the worker's file cap, read by the same parser, for http-in and uploads. No
-  // large-file cap: a file over it is refused, not sent to `large`. SPEC-Q-875
+  // large-file cap: a file over it is refused, not sent to `large`. Q-875
   const maxFileBytes = maxFileBytesFrom(source);
   // R-08, REQ-SEC-004: under `aws` verified TLS only; checked before anything is built.
   const connection = connectionConfigFor(env.SPUR_RUNTIME, env.SPUR_DATABASE_URL);
