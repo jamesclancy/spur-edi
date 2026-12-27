@@ -142,6 +142,8 @@ export interface SynthResult {
   readonly app: App;
   /** Every entry the stacks asked the code factory for, in order (WP-608c AC9). */
   readonly entries: readonly FunctionEntry[];
+  /** Every entry the stacks asked the task image factory for (WP-608k deliverable 4). */
+  readonly taskEntries: readonly FunctionEntry[];
   readonly stacks: SpurStacks;
   readonly assembly: CloudAssembly;
   readonly templates: {
@@ -178,18 +180,23 @@ export function synthEnvironment(name: EnvironmentName): SynthResult {
   });
   const config = loadEnvironmentConfig(name, { account: DUMMY_ACCOUNTS[name] });
   const entries: FunctionEntry[] = [];
+  const taskEntries: FunctionEntry[] = [];
   const stacks = buildSpurApp(app, config, {
     functionCode: (entry) => {
       entries.push(entry);
       return stubFunctionCode(entry);
     },
     webCode: stubWebCode,
-    taskImage: stubTaskImage,
+    taskImage: (entry) => {
+      taskEntries.push(entry);
+      return stubTaskImage(entry);
+    },
   });
   const assembly = app.synth();
   const result: SynthResult = {
     app,
     entries,
+    taskEntries,
     stacks,
     assembly,
     templates: {

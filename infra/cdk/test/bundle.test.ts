@@ -8,27 +8,7 @@ import { API_FUNCTION_ENTRIES, apiEntryFor } from '../src/stacks/api-stack.ts';
 import { RECEIVE_EVENT_ENTRY } from '../src/stacks/inbound-stack.ts';
 import { MIGRATE_FUNCTION_ENTRY } from '../src/stacks/migrate-stack.ts';
 import { FUNCTION_ENTRIES } from '../src/stacks/workers-stack.ts';
-
-/** A complete `aws` environment with placeholder values; nothing is called at load. */
-const AWS_ENV: Record<string, string> = {
-  SPUR_RUNTIME: 'aws',
-  SPUR_AWS_REGION: 'us-east-1',
-  SPUR_S3_BUCKET: 'spur-test-payloads',
-  SPUR_SQS_INGEST_URL: 'https://sqs.us-east-1.amazonaws.com/111111111111/spur-test-ingest',
-  SPUR_SQS_PROCESS_URL: 'https://sqs.us-east-1.amazonaws.com/111111111111/spur-test-process',
-  SPUR_SQS_FLUSH_URL: 'https://sqs.us-east-1.amazonaws.com/111111111111/spur-test-flush',
-  SPUR_SQS_DELIVER_URL: 'https://sqs.us-east-1.amazonaws.com/111111111111/spur-test-deliver',
-  SPUR_SQS_INGEST_ARN: 'arn:aws:sqs:us-east-1:111111111111:spur-test-ingest',
-  SPUR_DYNAMODB_TABLE: 'spur-test-tracking',
-  SPUR_OPENSEARCH_URL: 'https://search.spur.invalid',
-  SPUR_SECRETS_PREFIX: 'spur/test/channels/',
-  SPUR_SECRETS_KMS_KEY_ID: 'arn:aws:kms:us-east-1:111111111111:key/stand-in',
-  SPUR_SCHEDULE_GROUP: 'spur-test-polls',
-  SPUR_SCHEDULER_ROLE_ARN: 'arn:aws:iam::111111111111:role/spur-test-poll-scheduler',
-  SPUR_SES_SENDER: 'noreply@test.spur.invalid',
-  SPUR_OIDC_ISSUER: 'https://auth.test.spur.invalid',
-  SPUR_OIDC_AUDIENCE: 'spur-test',
-};
+import { AWS_ENV } from './bundle-env.ts';
 
 /** The probe the child runs: load the handler, then resolve the sandbox files as wasm.ts does. */
 const PROBE = `
@@ -154,6 +134,7 @@ describe('REQ-ARC-005 AC11 function bundle', () => {
     const entry = {
       path: 'x.ts',
       scriptSandbox: false,
+      compiles: false,
       files: [{ from: 'no/such.json', to: 'a.json' }],
     };
     expect(() => copyEntryFiles(entry, dir)).toThrow(/no\/such\.json is missing/);

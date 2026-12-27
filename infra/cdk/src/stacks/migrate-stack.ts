@@ -40,6 +40,8 @@ function migrationFiles(): { from: string; to: string }[] {
 export const MIGRATE_FUNCTION_ENTRY: FunctionEntry = {
   path: 'apps/worker/src/lambda/migrate.ts',
   scriptSandbox: false,
+  // WP-608k: WP-721's recompile-mappings compiles every stored version (bundle-recompile.ts).
+  compiles: true,
   files: [...migrationFiles(), DATABASE_CA_FILE],
 };
 

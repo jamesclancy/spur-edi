@@ -41,6 +41,7 @@ import type { WorkersStack } from './workers-stack.ts';
 export const RECEIVE_EVENT_ENTRY: FunctionEntry = {
   path: 'apps/worker/src/lambda/receive-event.ts',
   scriptSandbox: true,
+  compiles: false,
 };
 
 /** Lambda's own retries of a failed asynchronous invocation, before the on-failure queue. */

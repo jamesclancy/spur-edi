@@ -9,6 +9,7 @@ import { bundleEntry, type FunctionEntry, REPO_ROOT } from './bundle.ts';
 export const LARGE_TASK_ENTRY: FunctionEntry = {
   path: 'apps/worker/src/task/large.ts',
   scriptSandbox: true,
+  compiles: false,
 };
 
 /** The task image's Dockerfile, relative to the repository root. Its context is the bundle. */

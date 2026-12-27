@@ -13,10 +13,17 @@ import { LogGroup, LogStream, type RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { BlockPublicAccess, Bucket, BucketEncryption, ObjectOwnership } from 'aws-cdk-lib/aws-s3';
 import type { Construct } from 'constructs';
 import { SpurFunction } from '../constructs/spur-function.ts';
-import { type FunctionCodeFactory, REPO_ROOT } from '../functions/bundle.ts';
+import { type FunctionCodeFactory, type FunctionEntry, REPO_ROOT } from '../functions/bundle.ts';
 import { analyticsBucketName, removalPolicyOf, SpurStack, type SpurStackProps } from './common.ts';
 import { CostReport } from './cost-report.ts';
 import { DLQ_RETENTION, encryptedQueue, grantKey } from './grants.ts';
+
+/** The `analytics` forwarder's entry (WP-609). */
+export const ANALYTICS_FUNCTION_ENTRY: FunctionEntry = {
+  path: 'apps/indexer/src/analytics-lambda.ts',
+  scriptSandbox: false,
+  compiles: false,
+};
 
 /** The committed sample report; the workgroup's named query has the same text (AC6). */
 export const SAMPLE_QUERY_FILE = 'docs/analytics/daily-documents-by-partner.sql';
@@ -263,7 +270,7 @@ export class AnalyticsStack extends SpurStack {
       config,
       name: 'analytics',
       description: 'Tracking table stream to Data Firehose (WP-609)',
-      entry: { path: 'apps/indexer/src/analytics-lambda.ts', scriptSandbox: false },
+      entry: ANALYTICS_FUNCTION_ENTRY,
       code: props.functionCode,
       size: config.functions.analytics,
       environment: {

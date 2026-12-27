@@ -59,7 +59,13 @@ pnpm --filter @spur/infra-cdk synth -c env=prod
 `synth` first builds the workspace packages the functions import (their `dist`) and runs the web
 codegen, whose persisted-document manifest goes into the `api` bundle (REQ-API-006), then bundles
 each function entry with esbuild, offline. The QuickJS sandbox's worker file and WebAssembly
-binary are copied into each worker bundle. The templates land in `infra/cdk/cdk.out/`. `pnpm --filter @spur/infra-cdk test` synthesizes all
+binary are copied into each worker bundle. Only the functions that compile mapping scripts
+(`api`, `import` and `migrate`, the entries with `compiles: true`) ship esbuild: it refuses to run bundled,
+so it stays external and its package goes into the asset with the `@esbuild/linux-arm64` binary
+of the same version; every other bundle gets a stub that throws if a compile is ever attempted
+(WP-608k, Q-927). An x64 host has that binary package only because `pnpm-workspace.yaml` sets
+`supportedArchitectures` (`os: current, linux`, `cpu: current, arm64`, Q-926); without it the
+bundle fails with an error naming the package. The templates land in `infra/cdk/cdk.out/`. `pnpm --filter @spur/infra-cdk test` synthesizes all
 three environments with dummy account ids and checks them with `aws-cdk-lib/assertions`.
 
 ## Environment config

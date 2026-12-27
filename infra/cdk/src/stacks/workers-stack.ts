@@ -77,13 +77,25 @@ const MAX_SQS_CONCURRENCY = 1000;
 /** Entry files of the functions, relative to the repository root. */
 export const FUNCTION_ENTRIES = {
   // Q-691: `poll-channel` is the `ingest` queue consumer.
-  pollChannel: { path: 'apps/worker/src/lambda/poll-channel.ts', scriptSandbox: true },
-  process: { path: 'apps/worker/src/lambda/process.ts', scriptSandbox: true },
-  flush: { path: 'apps/worker/src/lambda/flush.ts', scriptSandbox: true },
-  deliver: { path: 'apps/worker/src/lambda/deliver.ts', scriptSandbox: true },
-  housekeeping: { path: 'apps/worker/src/lambda/housekeeping.ts', scriptSandbox: true },
-  indexer: { path: 'apps/indexer/src/lambda.ts', scriptSandbox: false },
-  channelTest: { path: 'apps/worker/src/lambda/channel-test.ts', scriptSandbox: true },
+  pollChannel: {
+    path: 'apps/worker/src/lambda/poll-channel.ts',
+    scriptSandbox: true,
+    compiles: false,
+  },
+  process: { path: 'apps/worker/src/lambda/process.ts', scriptSandbox: true, compiles: false },
+  flush: { path: 'apps/worker/src/lambda/flush.ts', scriptSandbox: true, compiles: false },
+  deliver: { path: 'apps/worker/src/lambda/deliver.ts', scriptSandbox: true, compiles: false },
+  housekeeping: {
+    path: 'apps/worker/src/lambda/housekeeping.ts',
+    scriptSandbox: true,
+    compiles: false,
+  },
+  indexer: { path: 'apps/indexer/src/lambda.ts', scriptSandbox: false, compiles: false },
+  channelTest: {
+    path: 'apps/worker/src/lambda/channel-test.ts',
+    scriptSandbox: true,
+    compiles: false,
+  },
 } as const satisfies Record<string, FunctionEntry>;
 export type FunctionKey = keyof typeof FUNCTION_ENTRIES;
 

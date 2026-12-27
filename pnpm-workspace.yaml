@@ -146,3 +146,14 @@ overrides:
   # in domutils 4.1.0+. mailparser reaches it through htmlparser2 10 (domutils ^3); Node 24 can
   # require() the ESM-only 4.x, and the @spur/channels email tests cover the parse path.
   "htmlparser2>domutils": 4.1.2
+
+# Q-926 (WP-608k): also install the linux-arm64 variants of packages with platform builds, so any
+# host has `@esbuild/linux-arm64` from the lockfile to copy into the arm64 Lambda bundles of the
+# functions that compile mappings, offline (REQ-ARC-005). The lockfile does not change.
+supportedArchitectures:
+  os:
+    - current
+    - linux
+  cpu:
+    - current
+    - arm64
