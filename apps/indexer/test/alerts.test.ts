@@ -13,7 +13,7 @@ import type { Artifact, ConfigSnapshots, TrackingStore } from '@spur/ports';
 import { makeConfig } from '@spur/ports/contract';
 import type { TrackingChangeRecord } from '@spur/search';
 import { keys } from '@spur/tracking';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   ALERT_DEADLINE_MS,
   ALERT_MAX_IN_FLIGHT,
@@ -443,17 +443,33 @@ describe('WP-713 review round 1: bounded evaluation time (CR-042, AC6)', () => {
 
   it('WP-713 AC6 the webhook is given an abort signal that the deadline fires', async () => {
     const signals: (AbortSignal | undefined)[] = [];
+    let reached!: () => void;
+    const posted = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
     const s = await ready([hookRule('hook', { partnerIds: [P] }, HOOK_REF)]);
     const webhooks = {
       postJson: (_u: string, _b: unknown, _t: number, signal?: AbortSignal) => {
         signals.push(signal);
+        reached();
         return new Promise<void>(() => {});
       },
     };
-    await createAlertEvaluator({ ...s.deps, webhooks, deadlineMs: 30 })([
+    // The deadline timer only fires when the test advances it, so a busy runner cannot let it fire
+    // before the webhook is called. Only the timers are faked; the memory stores use none.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // Runs even when the test times out on `posted`, so the next test gets real timers.
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const evaluation = createAlertEvaluator({ ...s.deps, webhooks, deadlineMs: 30 })([
       change(TENANT_A, failed('PARSE_SYNTAX')),
     ]);
+    await posted;
     expect(signals).toHaveLength(1);
+    expect(signals[0]?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(30);
+    await evaluation;
     expect(signals[0]?.aborted).toBe(true);
   });
 
