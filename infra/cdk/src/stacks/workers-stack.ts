@@ -120,7 +120,7 @@ const SENDS_TO = {
  * The stages that send a job to `large` (CR-044, WP-709b deliverable 4): the receive sink in
  * `poll-channel` (and `job-ingest`, in the inbound stack), and the `process` and `deliver`
  * consumers, which pass on a job of a file above the Lambda cap that a retry, resend or sweep sent
- * them (SPEC-Q-917).
+ * them (Q-917).
  */
 const SENDS_TO_LARGE = [
   'pollChannel',
@@ -247,7 +247,7 @@ export class WorkersStack extends SpurStack {
       SPUR_SQS_DELIVER_URL: queues.deliver.queueUrl,
       // Q-800: on every function, which turns the large-file path on (`awsFileLimits`).
       SPUR_SQS_LARGE_URL: this.largeQueue.queueUrl,
-      // CR-044: the same large-file cap wherever a file is received, routed or run (SPEC-Q-917).
+      // CR-044: the same large-file cap wherever a file is received, routed or run (Q-917).
       SPUR_LARGE_FILE_MAX_BYTES: String(config.largeFiles.maxFileBytes),
       SPUR_SQS_INGEST_ARN: queues.ingest.queueArn,
       SPUR_DYNAMODB_TABLE: props.trackingTable.tableName,

@@ -121,7 +121,7 @@ describe.each(ENVIRONMENT_NAMES)('CDK app (%s)', (name) => {
       for (const type of forbidden) template.resourceCountIs(type, 0);
     }
     // CR-044 puts one task in the channel subnets. It is Fargate only, which has no instance
-    // metadata service, so Q-701 point 3 still holds (SPEC-Q-917).
+    // metadata service, so Q-701 point 3 still holds (Q-917).
     const tasks = Object.entries(templates).flatMap(([stack, t]) =>
       Object.values(
         t.findResources('AWS::ECS::TaskDefinition') as Record<
