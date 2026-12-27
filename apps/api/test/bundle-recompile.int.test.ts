@@ -366,21 +366,33 @@ describe('WP-538 AC3 AC8 a source that does not compile refuses the bundle', () 
   ];
 
   it.each(cases)(
-    'Q-656 REQ-SCR-001 AC3 %s is CONFIG_INVALID at preview and apply; nothing is written',
+    'Q-656 REQ-SCR-001 AC3 WP-720 AC2 %s previews, then ends the apply run error naming it; nothing is written',
     async (_, edit, message) => {
       const target = await emptyTenant();
       const bytes = rebuilt(exported, ([m]) => edit(m as BundleMapping));
+      // WP-720 deliverable 4 (Q-750 point 2): the preview no longer compiles.
       const { key, body } = await preview(target, bytes);
-      expect(codes(body)).toEqual(['BAD_USER_INPUT']);
-      expect(body.errors?.[0]?.message).toMatch(message);
-      const result = await apply(target, key, 'any');
-      expect(result.run).toBeNull();
-      expect(result.errors).toEqual([
-        { field: ['uploadKey'], code: 'CONFIG_INVALID', message: expect.stringMatching(message) },
-      ]);
+      expect(body.errors).toBeUndefined();
+      const hash = body.data?.previewConfigImport.diffHash ?? '';
+      const result = await apply(target, key, hash);
+      expect(result.errors).toEqual([]);
+      expect(result.run).toMatchObject({ status: 'ERROR' });
       expect(await mappingCount(target.id)).toBe(0);
+      // SPEC-Q-898: the reason is audited on the run, naming the version, never the source.
+      const audits = await rows(
+        target.id,
+        sql`select entity_id, after from audit_event where action = 'applyConfigImport'`,
+      );
+      expect(audits).toEqual([
+        {
+          entity_id: result.run?.id,
+          after: expect.objectContaining({
+            status: 'error',
+            reason: expect.stringMatching(message),
+          }),
+        },
+      ]);
       // AC8: neither the message, the logs nor the audit log hold the source or the script.
-      expect(await auditText(target.id)).toBe('[]');
       const logged = JSON.stringify(ctx.logger.lines);
       expect(logged).not.toContain(SOURCE_MARKER);
       expect(logged).not.toContain(TAMPER_MARKER);

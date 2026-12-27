@@ -98,7 +98,7 @@ describe('REQ-ARC-005 AC11 function bundle', () => {
     }
   });
 
-  it('REQ-ARC-005 REQ-API-006 WP-607 AC5 WP-608c AC9 bundles api with the web, CLI and (staging) holdout runner manifests and loads both handlers without AWS access', () => {
+  it('REQ-ARC-005 REQ-API-006 WP-607 AC5 WP-608c AC9 bundles api with the web, CLI and (staging) holdout runner manifests and loads the api, inbound-http and import (WP-720) handlers without AWS access', () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'b602b-bundle-')));
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     // Staging's entry: prod's files plus the runner's manifest (Q-867).
@@ -107,11 +107,14 @@ describe('REQ-ARC-005 AC11 function bundle', () => {
       readFileSync(join(REPO_ROOT, 'tools/holdout-runner/persisted-documents.json'), 'utf8'),
     );
     bundleEntry(API_FUNCTION_ENTRIES.inboundHttp, join(dir, 'inbound'));
+    // WP-720: the import entry, with the database CA bundle.
+    bundleEntry(API_FUNCTION_ENTRIES.import, join(dir, 'import'));
+    expect(existsSync(join(dir, 'import', 'certs', 'database-ca.pem'))).toBe(true);
     expect(existsSync(join(dir, 'api', 'persisted', 'web.json'))).toBe(true);
     expect(readFileSync(join(dir, 'api', 'persisted', 'cli.json'), 'utf8')).toBe(
       readFileSync(join(REPO_ROOT, 'apps/cli/persisted-documents.json'), 'utf8'),
     );
-    for (const asset of ['api', 'inbound']) {
+    for (const asset of ['api', 'inbound', 'import']) {
       const output = execFileSync(process.execPath, ['--input-type=module', '-e', PROBE], {
         cwd: join(dir, asset),
         env: { PATH: process.env.PATH ?? '', AWS_EC2_METADATA_DISABLED: 'true', ...AWS_ENV },

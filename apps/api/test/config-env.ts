@@ -34,6 +34,7 @@ import { dbAuditWriter } from '../src/audit.ts';
 import { createAuthenticator } from '../src/auth.ts';
 import { apiChannelRegistry } from '../src/channel-registry.ts';
 import { createApiServer } from '../src/server.ts';
+import { inlineImportRunner } from '../src/sources/bundle-import-runner.ts';
 import { realSources } from '../src/sources/index.ts';
 import type { ScheduleSync } from '../src/sources/schedules.ts';
 import { captureLogger, offlineChannelClients } from './fakes.ts';
@@ -87,6 +88,11 @@ export async function startConfigEnv(
   },
   /** CR-042: alert webhook URLs must be https, as under runtime `aws`. */
   httpsWebhooksOnly = false,
+  /**
+   * WP-720: how `applyConfigImport` runs the import. Default `wait`, so a test reads the ended
+   * run in the answer; `after-response` is the local API's runner.
+   */
+  options: { imports?: 'wait' | 'after-response' } = {},
 ): Promise<ConfigEnv> {
   const clock = { now: () => new Date() };
   const database = `${prefix}_${randomBytes(6).toString('hex')}`;
@@ -169,6 +175,8 @@ export async function startConfigEnv(
       egressAddresses: ['203.0.113.7', '2001:db8::7'],
       ...(schedules === undefined ? {} : { schedules }),
       logger,
+      importRunner: (execute) =>
+        inlineImportRunner(execute, { wait: options.imports !== 'after-response', logger }),
     }),
     logger,
     ready: async () => true,

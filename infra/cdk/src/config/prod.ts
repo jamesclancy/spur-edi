@@ -42,6 +42,7 @@ export const prod: EnvironmentConfigInput = {
     jobIngest: { memoryMiB: 1024, timeoutSeconds: 300 },
     api: { memoryMiB: 1024, timeoutSeconds: 29, provisionedConcurrency: 0 },
     inboundHttp: { memoryMiB: 1024, timeoutSeconds: 29 },
+    import: { memoryMiB: 1024, timeoutSeconds: 600 },
     migrate: { memoryMiB: 512, timeoutSeconds: 600 },
     webServer: { memoryMiB: 1024, timeoutSeconds: 30 },
   },

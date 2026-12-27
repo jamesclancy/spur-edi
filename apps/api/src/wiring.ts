@@ -1,6 +1,7 @@
 import {
   type ChannelTester,
   createAwsAdapters,
+  createAwsLambdaEventInvoke,
   createAwsLambdaInvoke,
   createLambdaChannelTester,
   deploymentBucketsOf,
@@ -36,7 +37,13 @@ import { type ApiEnv, parseApiEnv } from './config.ts';
 import { createLocalApiAdapters, type LocalApiAdapterOptions } from './local-adapters.ts';
 import { loadPersistedDocuments } from './persisted-documents.ts';
 import { type ApiServer, createApiServer } from './server.ts';
-import { realSources } from './sources/index.ts';
+import {
+  type ImportExecutor,
+  type ImportRunner,
+  inlineImportRunner,
+  lambdaImportRunner,
+} from './sources/bundle-import-runner.ts';
+import { importExecutorFor, type RealSourcesDeps, realSources } from './sources/index.ts';
 import { scheduleSyncFor } from './sources/schedules.ts';
 
 export interface Api {
@@ -104,20 +111,34 @@ function awsChannelTester(
 }
 
 /**
- * Builds the API from the environment: adapters by `SPUR_RUNTIME` (REQ-ARC-002), the database
- * identity, audit and admin repositories, the OIDC verifier and userinfo client, the persisted-document manifests
- * and the Yoga instance.
+ * WP-720 (Q-750): under `aws` the import runs in the function named by `SPUR_IMPORT_FUNCTION`,
+ * invoked asynchronously; without it, in this function before `applyConfigImport` answers, as
+ * a Lambda may not run on after its response. Under `local` and `memory`, in this process after
+ * the response.
  */
-export function buildApi(
+export function importRunnerFor(
+  aws: { SPUR_AWS_REGION: string; SPUR_IMPORT_FUNCTION?: string | undefined } | undefined,
+  logger: Logger,
+): (execute: ImportExecutor) => ImportRunner {
+  if (aws === undefined) return (execute) => inlineImportRunner(execute, { logger });
+  const functionName = aws.SPUR_IMPORT_FUNCTION;
+  if (functionName === undefined) {
+    return (execute) => inlineImportRunner(execute, { wait: true, logger });
+  }
+  return () =>
+    lambdaImportRunner({
+      functionName,
+      invoke: createAwsLambdaEventInvoke({ region: aws.SPUR_AWS_REGION }),
+    });
+}
+
+/** What the API and the `import` function build alike from the environment. */
+function buildCore(
   source: Record<string, string | undefined>,
-  logger: Logger = stdoutLogger,
-  /**
-   * Built by the caller, as `startLocalApi` does; default `createAwsAdapters` under `aws` and
-   * `createAdapters` otherwise (WP-604b deliverable 3).
-   */
-  prebuilt?: LocalAdapterSet,
-  options: BuildApiOptions = {},
-): Api {
+  logger: Logger,
+  prebuilt: LocalAdapterSet | undefined,
+  options: BuildApiOptions,
+) {
   const env = parseApiEnv(source);
   // NFR-06 (WP-715): the worker's file cap, read by the same parser, for http-in and uploads. No
   // large-file cap: a file over it is refused, not sent to `large`. Q-875
@@ -166,6 +187,59 @@ export function buildApi(
     maxFileBytes,
   };
   const runs = createRunFunctions(engine);
+  // WP-502: partners and channels; WP-503: grammars, mappings and code lists; WP-505: members,
+  // keys, audit and counters; WP-522: config bundles; WP-504: artifacts, runs and stats.
+  const sources: RealSourcesDeps = {
+    db: db.db,
+    tracking: adapters.tracking,
+    blobs: adapters.blobs,
+    search: adapters.search,
+    snapshots: adapters.configSnapshots,
+    clock: adapters.clock,
+    sourceEnv: env.SPUR_ENV,
+    secrets: adapters.secrets,
+    // CR-042: under `aws` an alert webhook URL must be https.
+    httpsWebhooksOnly: env.SPUR_RUNTIME === 'aws',
+    channelRegistry,
+    destinations,
+    egressAddresses: env.SPUR_EGRESS_ADDRESSES,
+    // Q-704 and Q-725: under `aws`, no deployment bucket for `s3`, and the test runs elsewhere.
+    ...(aws === undefined
+      ? {}
+      : {
+          deploymentBuckets: deploymentBucketsOf(aws),
+          channelTester: options.channelTester ?? awsChannelTester(aws, logger),
+        }),
+    ...(schedules === undefined ? {} : { schedules }),
+    logger,
+    // WP-504b: the monitoring actions start runs through the WP-309 run functions.
+    engine: { ...engine, runs },
+    importRunner: importRunnerFor(aws, logger),
+  };
+  return { env, aws, adapters, db, engine, runs, sources };
+}
+
+/**
+ * Builds the API from the environment: adapters by `SPUR_RUNTIME` (REQ-ARC-002), the database
+ * identity, audit and admin repositories, the OIDC verifier and userinfo client, the persisted-document manifests
+ * and the Yoga instance.
+ */
+export function buildApi(
+  source: Record<string, string | undefined>,
+  logger: Logger = stdoutLogger,
+  /**
+   * Built by the caller, as `startLocalApi` does; default `createAwsAdapters` under `aws` and
+   * `createAdapters` otherwise (WP-604b deliverable 3).
+   */
+  prebuilt?: LocalAdapterSet,
+  options: BuildApiOptions = {},
+): Api {
+  const { env, aws, adapters, db, engine, runs, sources } = buildCore(
+    source,
+    logger,
+    prebuilt,
+    options,
+  );
   const repo = createIdentityRepository(db.db);
   const audit = createAuditRepository(db.db);
   const verifier = new OidcTokenVerifier({
@@ -196,34 +270,7 @@ export function buildApi(
     // Q-716: with retention tagging on, the console must also send the staging tag header.
     ...(aws?.SPUR_S3_RETENTION_TAGS ? { uploadHeaders: uploadHeadersFor(true) } : {}),
     auditWriter: dbAuditWriter(audit),
-    // WP-502: partners and channels; WP-503: grammars, mappings and code lists; WP-505: members,
-    // keys, audit and counters; WP-522: config bundles; WP-504: artifacts, runs and stats.
-    sources: realSources({
-      db: db.db,
-      tracking: adapters.tracking,
-      blobs: adapters.blobs,
-      search: adapters.search,
-      snapshots: adapters.configSnapshots,
-      clock: adapters.clock,
-      sourceEnv: env.SPUR_ENV,
-      secrets: adapters.secrets,
-      // CR-042: under `aws` an alert webhook URL must be https.
-      httpsWebhooksOnly: env.SPUR_RUNTIME === 'aws',
-      channelRegistry,
-      destinations,
-      egressAddresses: env.SPUR_EGRESS_ADDRESSES,
-      // Q-704 and Q-725: under `aws`, no deployment bucket for `s3`, and the test runs elsewhere.
-      ...(aws === undefined
-        ? {}
-        : {
-            deploymentBuckets: deploymentBucketsOf(aws),
-            channelTester: options.channelTester ?? awsChannelTester(aws, logger),
-          }),
-      ...(schedules === undefined ? {} : { schedules }),
-      logger,
-      // WP-504b: the monitoring actions start runs through the WP-309 run functions.
-      engine: { ...engine, runs },
-    }),
+    sources: realSources(sources),
     logger,
     // Adapters were constructed above, so readiness is the database answering.
     ready: async () => {
@@ -233,6 +280,28 @@ export function buildApi(
   });
   const inbound = createInboundHandler({ ...engine, runs });
   return { env, yoga, inbound, adapters, pool: db.pool, close: () => db.close() };
+}
+
+/** The `import` function's work (WP-720): one import job over the API's stores. */
+export interface ImportWorker {
+  runImport: ImportExecutor;
+  /** The database pool, so the entry can check it at start. */
+  pool: DbClient['pool'];
+  close(): Promise<void>;
+}
+
+/**
+ * Builds the `import` function's worker from the API's environment (WP-720 deliverable 2,
+ * Q-750): the same adapters, database access, channel registry and destination policy as the
+ * API, without the GraphQL server.
+ */
+export function buildImportWorker(
+  source: Record<string, string | undefined>,
+  logger: Logger = stdoutLogger,
+  prebuilt?: LocalAdapterSet,
+): ImportWorker {
+  const { db, sources } = buildCore(source, logger, prebuilt, {});
+  return { runImport: importExecutorFor(sources), pool: db.pool, close: () => db.close() };
 }
 
 /**

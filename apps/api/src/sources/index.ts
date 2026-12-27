@@ -26,9 +26,15 @@ import type {
   TrackingStore,
 } from '@spur/ports';
 import { createQuickJsRuntime } from '@spur/script-runtime';
+import { dbAuditWriter } from '../audit.ts';
 import { databaseAdminSource } from './admin.ts';
 import { databaseAlertRulesSource } from './alerts.ts';
-import { databaseBundlesSource } from './bundles.ts';
+import {
+  type ImportExecutor,
+  type ImportRunner,
+  inlineImportRunner,
+} from './bundle-import-runner.ts';
+import { type BundlesDeps, databaseBundlesSource, executeImport } from './bundles.ts';
 import { databaseChannelsSource } from './channels.ts';
 import { databaseCodeListsSource, tenantCodeLists } from './code-lists.ts';
 import { configPublisher } from './config-shared.ts';
@@ -53,7 +59,7 @@ import { type ScheduleSync, syncingSnapshots } from './schedules.ts';
  * WP-502: partners and channels; WP-502b: routes and translation rules; WP-504: artifacts, runs
  * and statistics). Areas left out stay on the mock world until their work package lands.
  */
-export function realSources(deps: {
+export interface RealSourcesDeps {
   db: Database;
   tracking: TrackingStore;
   blobs: Pick<BlobStore, 'put' | 'presignGet' | 'get' | 'delete'>;
@@ -94,18 +100,22 @@ export function realSources(deps: {
    * the mock world when absent.
    */
   engine?: ActionDeps;
-}): (principal: Principal) => Partial<Sources> {
-  const snapshots =
-    deps.schedules === undefined
-      ? deps.snapshots
-      : syncingSnapshots(deps.snapshots, deps.schedules, deps.logger);
-  const repos = {
-    db: deps.db,
-    members: createMembersRepository(deps.db),
-    apiKeys: createApiKeysRepository(),
-    audit: createAuditRepository(deps.db),
-  };
-  const bundles = {
+  /**
+   * WP-720 (Q-750): makes the runner `applyConfigImport` starts imports through, from the
+   * executor that runs one. Default: in this process after the response.
+   */
+  importRunner?: (execute: ImportExecutor) => ImportRunner;
+}
+
+/** The snapshots every config change publishes to, syncing poll schedules under `aws`. */
+const snapshotsOf = (deps: RealSourcesDeps): ConfigSnapshots =>
+  deps.schedules === undefined
+    ? deps.snapshots
+    : syncingSnapshots(deps.snapshots, deps.schedules, deps.logger);
+
+/** Config bundle import and export, as the API and the `import` function both run them. */
+function bundlesDepsOf(deps: RealSourcesDeps, snapshots: ConfigSnapshots): BundlesDeps {
+  return {
     db: deps.db,
     bundles: createBundlesRepository(),
     blobs: deps.blobs,
@@ -117,6 +127,35 @@ export function realSources(deps: {
     // Q-587: bundle channels are checked with the registered settings schemas.
     registry: deps.channelRegistry,
     ...(deps.logger ? { logger: deps.logger } : {}),
+    // WP-720: the asynchronous import audits as the admin who applied it.
+    audit: dbAuditWriter(createAuditRepository(deps.db)),
+  };
+}
+
+/**
+ * WP-720 (Q-750): runs one import job over the same stores as the API's bundles source; the
+ * `import` function's work, and the local runner's.
+ */
+export function importExecutorFor(deps: RealSourcesDeps): ImportExecutor {
+  const bundles = bundlesDepsOf(deps, snapshotsOf(deps));
+  return (job) => executeImport(bundles, job);
+}
+
+export function realSources(deps: RealSourcesDeps): (principal: Principal) => Partial<Sources> {
+  const snapshots = snapshotsOf(deps);
+  const repos = {
+    db: deps.db,
+    members: createMembersRepository(deps.db),
+    apiKeys: createApiKeysRepository(),
+    audit: createAuditRepository(deps.db),
+  };
+  const bundlesBase = bundlesDepsOf(deps, snapshots);
+  const execute: ImportExecutor = (job) => executeImport(bundlesBase, job);
+  const bundles: BundlesDeps = {
+    ...bundlesBase,
+    runner:
+      deps.importRunner?.(execute) ??
+      inlineImportRunner(execute, deps.logger ? { logger: deps.logger } : {}),
   };
   const publisher = configPublisher({ ...deps, snapshots });
   const codeListsRepo = createCodeListsRepository();

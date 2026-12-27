@@ -1,7 +1,7 @@
 import type { BundleEntities, BundleEntity, BundleMappingVersion } from '@spur/db';
 import { SpurError } from '@spur/domain';
 import { sourceDigest } from '@spur/graphql';
-import type { CompileResult } from '@spur/script-runtime';
+import { type CompileResult, SDK_VERSION, sourceHash } from '@spur/script-runtime';
 import { compileMappingSource } from './mappings.ts';
 
 // WP-538: an imported config bundle never brings in a mapping script of its own. Every mapping
@@ -35,8 +35,66 @@ export async function recompileBundleMappings(
 ): Promise<BundleEntities> {
   const mappings = entities.mappings as BundleMapping[];
   if (mappings.length === 0) return entities;
+  checkCompileLimits(mappings);
 
-  // Q-657: the limits are checked before the first compile.
+  const out: BundleEntity[] = [];
+  for (const m of mappings) {
+    const versions: BundleMappingVersion[] = [];
+    for (const v of m.versions) {
+      versions.push(await recompiled(compile, v, `mappings ${m.code} version ${v.version}`));
+    }
+    const next: BundleMapping = { ...m, versions };
+    if (m.draft !== undefined) {
+      next.draft = await recompiled(
+        compile,
+        m.draft,
+        `mappings ${m.code} draft version ${m.draft.version}`,
+      );
+    }
+    out.push(next);
+  }
+  return { ...entities, mappings: out };
+}
+
+/**
+ * The script of a version whose compile is still to come (WP-720, Q-750): the preview and the
+ * synchronous part of `applyConfigImport` stand it in for `compiledJs` and `sourceMap`. It is
+ * never stored: the asynchronous import replaces it by the real compile, or fails the run.
+ */
+export const PENDING_COMPILE = '';
+
+/**
+ * Returns `entities` with every mapping version and draft as a successful compile would leave
+ * it, without compiling (WP-720, Q-750 point 2): `sdkVersion` and `sourceHash` are the values
+ * the compile fills from the source, and `compiledJs` and `sourceMap` are PENDING_COMPILE. The
+ * preview images and the diff hash of the result equal those of `recompileBundleMappings`
+ * whenever every source compiles, because they never show the script or the map (Q-749, Q-897).
+ * Throws CONFIG_INVALID for a bundle over the Q-657 limits, as the recompile does.
+ */
+// SPEC-Q-897
+export function withPendingCompile(entities: BundleEntities): BundleEntities {
+  const mappings = entities.mappings as BundleMapping[];
+  if (mappings.length === 0) return entities;
+  checkCompileLimits(mappings);
+  const pending = (v: BundleMappingVersion): BundleMappingVersion => ({
+    ...v,
+    compiledJs: PENDING_COMPILE,
+    sourceMap: PENDING_COMPILE,
+    sdkVersion: SDK_VERSION,
+    sourceHash: sourceHash(v.source),
+  });
+  return {
+    ...entities,
+    mappings: mappings.map((m) => {
+      const next: BundleMapping = { ...m, versions: m.versions.map(pending) };
+      if (m.draft !== undefined) next.draft = pending(m.draft);
+      return next;
+    }),
+  };
+}
+
+/** Q-657: the limits, checked before the first compile. */
+function checkCompileLimits(mappings: readonly BundleMapping[]): void {
   let count = 0;
   let bytes = 0;
   for (const m of mappings) {
@@ -57,24 +115,6 @@ export async function recompileBundleMappings(
       `The bundle holds ${bytes} bytes of mapping source; the limit is ${BUNDLE_MAX_SOURCE_BYTES} bytes`,
     );
   }
-
-  const out: BundleEntity[] = [];
-  for (const m of mappings) {
-    const versions: BundleMappingVersion[] = [];
-    for (const v of m.versions) {
-      versions.push(await recompiled(compile, v, `mappings ${m.code} version ${v.version}`));
-    }
-    const next: BundleMapping = { ...m, versions };
-    if (m.draft !== undefined) {
-      next.draft = await recompiled(
-        compile,
-        m.draft,
-        `mappings ${m.code} draft version ${m.draft.version}`,
-      );
-    }
-    out.push(next);
-  }
-  return { ...entities, mappings: out };
 }
 
 const versionsOf = (m: BundleMapping): BundleMappingVersion[] =>

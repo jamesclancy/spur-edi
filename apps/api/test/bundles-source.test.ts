@@ -10,15 +10,21 @@ import {
   splitMappingExtras,
 } from '@spur/db';
 import { type BundleContent, buildBundleArchive, readBundleArchive, SpurError } from '@spur/domain';
-import { type AuditEntry, configDiff, diffHashOf } from '@spur/graphql';
+import { type AuditRow, configDiff, diffHashOf } from '@spur/graphql';
 import { sourceHash } from '@spur/script-runtime';
 import { describe, expect, it } from 'vitest';
+import { inlineImportRunner } from '../src/sources/bundle-import-runner.ts';
 import { deleteTestFiles } from '../src/sources/bundle-mapping-extras.ts';
 import { recompileBundleMappings } from '../src/sources/bundle-recompile.ts';
 import {
+  type BundlesDeps,
   type ConfigImporter,
   databaseBundlesSource,
+  executeImport,
+  FAILED_IMPORT_REASON,
   rolledBackNote,
+  STALE_IMPORT_REASON,
+  UNPUBLISHED_IMPORT_REASON,
 } from '../src/sources/bundles.ts';
 import { compileMappingSource, TEST_FILE_MAX_BYTES } from '../src/sources/mappings.ts';
 import { captureLogger, clock, T, U } from './fakes.ts';
@@ -64,7 +70,7 @@ const CHANNEL = {
   active: true,
 };
 
-function setup(target: BundleEntities = empty()) {
+function setup(target: BundleEntities = empty(), options: { onLock?: () => void } = {}) {
   const blobs = new MemoryBlobStore({ clock });
   const tracking = createMemoryTrackingStore({ clock });
   const calls = { apply: [] as ImportChange[][], compile: 0, publish: 0, order: [] as string[] };
@@ -87,6 +93,7 @@ function setup(target: BundleEntities = empty()) {
   const bundles = {
     lockImport: async () => {
       calls.order.push('lock');
+      options.onLock?.();
     },
     readConfig: async () => ({
       ok: true as const,
@@ -95,13 +102,30 @@ function setup(target: BundleEntities = empty()) {
       ids: Object.fromEntries(Object.keys(empty()).map((k) => [k, new Map()])),
     }),
   } as unknown as BundlesRepository;
-  const source = databaseBundlesSource(
-    { db, bundles, blobs, clock, tracking, sourceEnv: 'test', snapshots: {} as never, importer },
-    T.acme,
-  );
-  const audits: AuditEntry[] = [];
-  const record = async (entry: AuditEntry) => {
-    audits.push(entry);
+  // WP-720: the asynchronous import audits through the writer; the request's `record` is unused.
+  const audits: AuditRow[] = [];
+  const deps: BundlesDeps = {
+    db,
+    bundles,
+    blobs,
+    clock,
+    tracking,
+    sourceEnv: 'test',
+    snapshots: {} as never,
+    importer,
+    audit: {
+      write: async (row) => {
+        audits.push(row);
+      },
+    },
+  };
+  // Waits for the import, so each test reads the ended run in the answer.
+  const runner = inlineImportRunner((job) => executeImport(deps, job), { wait: true });
+  const source = databaseBundlesSource({ ...deps, runner }, T.acme);
+  const sourceWith = (over: Partial<BundlesDeps>) =>
+    databaseBundlesSource({ ...deps, runner, ...over }, T.acme);
+  const record = async () => {
+    throw new Error('the asynchronous import never audits through the request');
   };
   const stage = async (bytes: Uint8Array) => {
     const id = randomUUID();
@@ -115,7 +139,18 @@ function setup(target: BundleEntities = empty()) {
   const failPublish = (error: unknown) => {
     publishError = error;
   };
-  return { source, tracking, calls, audits, record, stage, failApply, failPublish };
+  return {
+    source,
+    sourceWith,
+    deps,
+    tracking,
+    calls,
+    audits,
+    record,
+    stage,
+    failApply,
+    failPublish,
+  };
 }
 
 const archive = (content: Partial<BundleContent>) =>
@@ -187,8 +222,9 @@ describe('WP-522 bundles source: apply', () => {
     s.calls.order.length = 0;
     const result = await s.source.applyImport(key, diff.diffHash, U.ada, s.record);
     if (!('run' in result)) throw new Error('expected a run');
-    // The import lock is taken before the diff is recomputed and checked.
-    expect(s.calls.order).toEqual(['lock', 'read']);
+    // WP-720: the request diffs once to check the hash; the import takes the lock before the
+    // diff is recomputed and checked again.
+    expect(s.calls.order).toEqual(['read', 'lock', 'read']);
     expect(result.published).toBe(true);
     expect(result.run).toMatchObject({
       trigger: 'manual',
@@ -205,6 +241,7 @@ describe('WP-522 bundles source: apply', () => {
     ]);
     expect(s.audits[2]).toMatchObject({
       entityId: result.run.id,
+      actorId: U.ada,
       after: { uploadKey: key, diffHash: diff.diffHash, changes: { create: 2 } },
     });
     expect(s.audits[0]?.after).toEqual(PARTNER);
@@ -218,13 +255,15 @@ describe('WP-522 bundles source: apply', () => {
     s.failPublish(new Error('snapshot store down'));
     const result = await s.source.applyImport(key, diff.diffHash, U.ada, s.record);
     if (!('run' in result)) throw new Error('expected a run');
-    expect(result).toMatchObject({
-      published: false,
-      run: { status: 'error', counts: { ok: 1, error: 0 } },
-    });
+    // WP-720: the publish failure ends the run `error`; the reason is audited on the run.
+    expect(result).toMatchObject({ run: { status: 'error', counts: { ok: 1, error: 0 } } });
     expect(await s.tracking.getRun(T.acme, result.run.id)).toMatchObject({ status: 'error' });
-    const summary = s.audits.find((a) => a.entityType === 'run');
+    const [summary, failure] = s.audits.filter((a) => a.entityType === 'run');
     expect(summary?.entityId).toBe(result.run.id);
+    expect(failure).toMatchObject({
+      entityId: result.run.id,
+      after: { status: 'error', reason: UNPUBLISHED_IMPORT_REASON },
+    });
   });
 
   it('REQ-SEC-003 SPEC-Q-217 a staged object over 64 MiB is refused while it streams', async () => {
@@ -273,13 +312,149 @@ describe('WP-522 bundles source: apply', () => {
     const diff = await s.source.previewImport(key);
     if ('invalid' in diff) throw new Error(diff.invalid);
     s.failApply(new SpurError('CONFIG_INVALID', 'partners RETAILCO: Invalid value'));
-    expect(await s.source.applyImport(key, diff.diffHash, U.ada, s.record)).toEqual({
-      invalid: 'partners RETAILCO: Invalid value',
-    });
+    // WP-720: the refusal comes from the import, after the answer: the run ends `error`.
+    const result = await s.source.applyImport(key, diff.diffHash, U.ada, s.record);
+    if (!('run' in result)) throw new Error('expected a run');
+    expect(result.run).toMatchObject({ status: 'error', counts: { ok: 0 } });
+    expect(s.audits).toEqual([
+      expect.objectContaining({
+        entityType: 'run',
+        entityId: result.run.id,
+        after: expect.objectContaining({ reason: 'partners RETAILCO: Invalid value' }),
+      }),
+    ]);
     expect(s.calls.publish).toBe(0);
     expect(await s.source.applyImport(`${key}x`, 'h', U.ada, s.record)).toEqual({
       invalid: 'Nothing was uploaded at this key',
     });
+  });
+
+  it('WP-720 REQ-API-004 an unexpected failure in the import ends the run error with a generic reason', async () => {
+    const s = setup();
+    const key = await s.stage(archive({ partners: [PARTNER] }));
+    const diff = await s.source.previewImport(key);
+    if ('invalid' in diff) throw new Error(diff.invalid);
+    s.failApply(new Error('connection reset with a secret detail'));
+    const result = await s.source.applyImport(key, diff.diffHash, U.ada, s.record);
+    if (!('run' in result)) throw new Error('expected a run');
+    expect(result.run.status).toBe('error');
+    expect(s.audits).toEqual([
+      expect.objectContaining({ after: expect.objectContaining({ reason: FAILED_IMPORT_REASON }) }),
+    ]);
+    expect(JSON.stringify(s.audits)).not.toContain('secret detail');
+  });
+
+  it('WP-720 AC3 the same upload and hash applied twice imports once and answers the first run', async () => {
+    const s = setup();
+    const key = await s.stage(archive({ partners: [PARTNER] }));
+    const diff = await s.source.previewImport(key);
+    if ('invalid' in diff) throw new Error(diff.invalid);
+    const first = await s.source.applyImport(key, diff.diffHash, U.ada, s.record);
+    const second = await s.source.applyImport(key, diff.diffHash, U.ada, s.record);
+    if (!('run' in first) || !('run' in second)) throw new Error('expected runs');
+    expect(second.run).toEqual(first.run);
+    expect(s.calls.publish).toBe(1);
+    expect(s.audits.filter((a) => a.entityType === 'run')).toHaveLength(1);
+  });
+
+  it('WP-720 a change between the answer and the import lock ends the run error as stale', async () => {
+    const target = empty();
+    const s = setup(target, {
+      // Another import commits a partner after the apply answered.
+      onLock: () => {
+        target.partners = [{ ...PARTNER, code: 'OTHER' }];
+      },
+    });
+    const key = await s.stage(archive({ partners: [PARTNER] }));
+    const diff = await s.source.previewImport(key);
+    if ('invalid' in diff) throw new Error(diff.invalid);
+    const result = await s.source.applyImport(key, diff.diffHash, U.ada, s.record);
+    if (!('run' in result)) throw new Error('expected a run');
+    expect(result.run.status).toBe('error');
+    expect(s.audits.map((a) => a.after?.reason)).toEqual([STALE_IMPORT_REASON]);
+    expect(s.calls).toMatchObject({ publish: 0 });
+  });
+
+  it('WP-720 an import job whose run has ended does nothing', async () => {
+    const s = setup();
+    const key = await s.stage(archive({ partners: [PARTNER] }));
+    const diff = await s.source.previewImport(key);
+    if ('invalid' in diff) throw new Error(diff.invalid);
+    const result = await s.source.applyImport(key, diff.diffHash, U.ada, s.record);
+    if (!('run' in result)) throw new Error('expected a run');
+    const job = {
+      tenantId: T.acme,
+      runId: result.run.id,
+      uploadKey: key,
+      expectedDiffHash: diff.diffHash,
+      actorId: U.ada,
+    };
+    await executeImport(s.deps, job);
+    await executeImport(s.deps, { ...job, runId: randomUUID() });
+    expect(s.calls.publish).toBe(1);
+  });
+
+  it('WP-720 a run whose import cannot start ends error and the failure is logged by code', async () => {
+    const s = setup();
+    const logger = captureLogger();
+    const source = s.sourceWith({
+      logger,
+      runner: {
+        start: async () => {
+          throw Object.assign(new Error('throttled with detail'), { code: 'TooManyRequests' });
+        },
+      },
+    });
+    const key = await s.stage(archive({ partners: [PARTNER] }));
+    const diff = await source.previewImport(key);
+    if ('invalid' in diff) throw new Error(diff.invalid);
+    const result = await source.applyImport(key, diff.diffHash, U.ada, s.record);
+    if (!('run' in result)) throw new Error('expected a run');
+    expect(result.run.status).toBe('error');
+    expect(JSON.stringify(logger.lines)).toContain('TooManyRequests');
+    expect(JSON.stringify(logger.lines)).not.toContain('detail');
+  });
+
+  it('WP-720 an audit write that fails is logged and the run still ends', async () => {
+    const s = setup();
+    const logger = captureLogger();
+    const deps: BundlesDeps = {
+      ...s.deps,
+      logger,
+      audit: {
+        write: async () => {
+          throw Object.assign(new Error('audit down'), { code: 'ECONNRESET' });
+        },
+      },
+    };
+    const source = databaseBundlesSource(
+      { ...deps, runner: inlineImportRunner((job) => executeImport(deps, job), { wait: true }) },
+      T.acme,
+    );
+    const key = await s.stage(archive({ partners: [PARTNER] }));
+    const diff = await source.previewImport(key);
+    if ('invalid' in diff) throw new Error(diff.invalid);
+    const result = await source.applyImport(key, diff.diffHash, U.ada, s.record);
+    if (!('run' in result)) throw new Error('expected a run');
+    // The summary audit fails inside the transaction, so the import fails; its failure audit
+    // fails as well and is logged by code.
+    expect(result.run.status).toBe('error');
+    expect(JSON.stringify(logger.lines)).toContain('bundle_import.audit_failed');
+  });
+
+  it('WP-720 with no audit writer the import still runs and ends its run', async () => {
+    const s = setup();
+    const { audit: _audit, ...deps } = s.deps;
+    const source = databaseBundlesSource(
+      { ...deps, runner: inlineImportRunner((job) => executeImport(deps, job), { wait: true }) },
+      T.acme,
+    );
+    const key = await s.stage(archive({ partners: [PARTNER] }));
+    const diff = await source.previewImport(key);
+    if ('invalid' in diff) throw new Error(diff.invalid);
+    const result = await source.applyImport(key, diff.diffHash, U.ada, s.record);
+    if (!('run' in result)) throw new Error('expected a run');
+    expect(result.run.status).toBe('ok');
   });
 
   it('Q-070 without a tenant import is FORBIDDEN', async () => {
@@ -378,10 +553,21 @@ describe('WP-538 bundles source: mapping scripts are recompiled', () => {
         /^mappings M1 version 1 does not compile at line 1 column \d+$/,
       ),
     };
-    expect(await s.source.previewImport(key)).toEqual(invalid);
-    expect(await s.source.applyImport(key, 'h', U.ada, s.record)).toEqual(invalid);
+    // WP-720 deliverable 4: the preview no longer compiles; the import's run reports the fault.
+    const diff = await s.source.previewImport(key);
+    if ('invalid' in diff) throw new Error(diff.invalid);
+    s.calls.apply.length = 0;
+    s.calls.compile = 0;
+    const result = await s.source.applyImport(key, diff.diffHash, U.ada, s.record);
+    if (!('run' in result)) throw new Error('expected a run');
+    expect(result.run.status).toBe('error');
     expect(s.calls).toMatchObject({ apply: [], compile: 0, publish: 0 });
-    expect(s.audits).toEqual([]);
+    expect(s.audits).toEqual([
+      expect.objectContaining({
+        entityId: result.run.id,
+        after: expect.objectContaining({ reason: invalid.invalid }),
+      }),
+    ]);
   });
 });
 

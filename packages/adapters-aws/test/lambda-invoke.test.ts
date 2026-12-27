@@ -1,6 +1,7 @@
 import { InvokeCommand } from '@aws-sdk/client-lambda';
 import { describe, expect, it } from 'vitest';
 import {
+  createAwsLambdaEventInvoke,
   createAwsLambdaInvoke,
   createOperatorLambdaInvoke,
   operatorLambdaClient,
@@ -43,6 +44,38 @@ describe('createAwsLambdaInvoke (Q-726)', () => {
 
   it('section 4 Q-726 the default client is built with the region only and sends nothing at build', () => {
     expect(typeof createAwsLambdaInvoke({ region: 'eu-west-1' })).toBe('function');
+  });
+});
+
+describe('createAwsLambdaEventInvoke (WP-720, Q-750)', () => {
+  it('WP-720 Q-750 sends one asynchronous Event invoke with the JSON payload', async () => {
+    const sent: InvokeCommand[] = [];
+    const invoke = createAwsLambdaEventInvoke({
+      region: 'eu-west-1',
+      client: {
+        send: async (command) => {
+          sent.push(command);
+          return { StatusCode: 202 };
+        },
+      },
+    });
+    await invoke({ functionName: 'spur-test-import', payload: '{"runId":"r"}' });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.input).toMatchObject({
+      FunctionName: 'spur-test-import',
+      InvocationType: 'Event',
+    });
+    expect(new TextDecoder().decode(sent[0]?.input.Payload as Uint8Array)).toBe('{"runId":"r"}');
+  });
+
+  it('WP-720 an invoke Lambda did not queue (status other than 202) throws INTERNAL', async () => {
+    const invoke = createAwsLambdaEventInvoke({
+      region: 'eu-west-1',
+      client: { send: async () => ({ StatusCode: 200 }) },
+    });
+    await expect(invoke({ functionName: 'f', payload: '{}' })).rejects.toMatchObject({
+      code: 'INTERNAL',
+    });
   });
 });
 

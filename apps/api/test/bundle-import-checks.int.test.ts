@@ -11,13 +11,21 @@ import { createMemoryTrackingStore, MemoryBlobStore } from '@spur/adapters-local
 import { createBundlesRepository, withTenant } from '@spur/db';
 import { channel } from '@spur/db/schema';
 import { type BundleContent, buildBundleArchive, isSpurError, SpurError } from '@spur/domain';
+import type { AuditRow } from '@spur/graphql';
 import type { BlobStore } from '@spur/ports';
 import { compileMapping } from '@spur/script-runtime';
 import { sql } from 'drizzle-orm';
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { parse } from 'yaml';
-import { configImporter, databaseBundlesSource } from '../src/sources/bundles.ts';
+import { inlineImportRunner } from '../src/sources/bundle-import-runner.ts';
+import {
+  type BundlesDeps,
+  configImporter,
+  databaseBundlesSource,
+  executeImport,
+  STALE_IMPORT_REASON,
+} from '../src/sources/bundles.ts';
 import { type ConfigEnv, codes, headersFor, probes, startConfigEnv, T, U } from './config-env.ts';
 import { captureLogger, gql } from './fakes.ts';
 
@@ -254,6 +262,25 @@ describe('WP-719 AC4 REQ-API-008 import previews and audits carry the source dig
   });
 });
 
+/**
+ * WP-720: the bundles source over `deps` with the import awaited, and the audit rows it wrote;
+ * the run's error reason is the last of them (SPEC-Q-898).
+ */
+function waitingSource(deps: BundlesDeps) {
+  const audits: AuditRow[] = [];
+  const full: BundlesDeps = {
+    ...deps,
+    audit: {
+      write: async (row) => {
+        audits.push(row);
+      },
+    },
+  };
+  const runner = inlineImportRunner((job) => executeImport(full, job), { wait: true });
+  return { source: databaseBundlesSource({ ...full, runner }, T.acme), audits };
+}
+const reasonOf = (audits: AuditRow[]) => audits.at(-1)?.after?.reason;
+
 /** `blobs`, with every test file key it stores recorded. */
 function recording(blobs: BlobStore) {
   const testKeys: string[] = [];
@@ -290,28 +317,25 @@ describe.each([
       const logger = captureLogger();
       let failCompile = false;
       const real = configImporter({ db: ctx.app.db, snapshots: ctx.snapshots, clock });
-      const source = databaseBundlesSource(
-        {
-          db: ctx.app.db,
-          bundles: createBundlesRepository(),
-          blobs: store,
-          clock,
-          snapshots: ctx.snapshots,
-          tracking: createMemoryTrackingStore({ clock }),
-          sourceEnv: 'test',
-          logger,
-          importer: {
-            ...real,
-            // Fails inside the transaction, after the test files were stored.
-            compile: async (tx, tenantId) => {
-              if (failCompile)
-                throw new SpurError('CONFIG_INVALID', 'The configuration does not compile');
-              return real.compile(tx, tenantId);
-            },
+      const { source, audits } = waitingSource({
+        db: ctx.app.db,
+        bundles: createBundlesRepository(),
+        blobs: store,
+        clock,
+        snapshots: ctx.snapshots,
+        tracking: createMemoryTrackingStore({ clock }),
+        sourceEnv: 'test',
+        logger,
+        importer: {
+          ...real,
+          // Fails inside the transaction, after the test files were stored.
+          compile: async (tx, tenantId) => {
+            if (failCompile)
+              throw new SpurError('CONFIG_INVALID', 'The configuration does not compile');
+            return real.compile(tx, tenantId);
           },
         },
-        T.acme,
-      );
+      });
       const code = uniqueCode('BENCH');
       const id = randomUUID();
       const key = `t/${T.acme}/uploads/config_bundle/${id}`;
@@ -325,14 +349,14 @@ describe.each([
       expect(testKeys).toEqual([]);
       failCompile = true;
       const result = await source.applyImport(key, preview.diffHash, U.admin, async () => {});
-      expect(result).toEqual({
-        invalid:
-          'The configuration does not compile; the import was rolled back and the 4 test files it stored were deleted',
-      });
+      expect(result).toMatchObject({ run: { status: 'error' } });
+      expect(reasonOf(audits)).toBe(
+        'The configuration does not compile; the import was rolled back and the 4 test files it stored were deleted',
+      );
       expect(testKeys).toHaveLength(4);
       for (const testKey of testKeys) expect(await exists(store, testKey)).toBe(false);
       expect(await rows(T.acme, sql`select id from mapping where code = ${code}`)).toEqual([]);
-      expect(logger.lines).toEqual([]);
+      expect(logger.lines.map((l) => l.message)).toEqual(['bundle_import.refused']);
     });
   },
 );
@@ -345,36 +369,33 @@ describe('WP-719 AC2 backlog #314 review an apply that goes stale inside the imp
     const channelCode = uniqueCode('SFTP');
     const mappingCode = uniqueCode('BENCH');
     let concurrent = false;
-    const source = databaseBundlesSource(
-      {
-        db: ctx.app.db,
-        bundles: {
-          ...repo,
-          // Another import commits the bundle's channel, under another name, after this apply
-          // stored its test files and before it takes the lock and plans again.
-          lockImport: async (tx, tenantId) => {
-            if (concurrent) {
-              await withTenant(ctx.owner.db, T.acme, (other) =>
-                other.insert(channel).values({
-                  id: randomUUID(),
-                  tenantId: T.acme,
-                  ...sftpOut(channelCode, SFTP_SETTINGS),
-                  name: 'Changed concurrently',
-                }),
-              );
-            }
-            return repo.lockImport(tx, tenantId);
-          },
+    const { source, audits } = waitingSource({
+      db: ctx.app.db,
+      bundles: {
+        ...repo,
+        // Another import commits the bundle's channel, under another name, after this apply
+        // stored its test files and before it takes the lock and plans again.
+        lockImport: async (tx, tenantId) => {
+          if (concurrent) {
+            await withTenant(ctx.owner.db, T.acme, (other) =>
+              other.insert(channel).values({
+                id: randomUUID(),
+                tenantId: T.acme,
+                ...sftpOut(channelCode, SFTP_SETTINGS),
+                name: 'Changed concurrently',
+              }),
+            );
+          }
+          return repo.lockImport(tx, tenantId);
         },
-        blobs: store,
-        clock,
-        snapshots: ctx.snapshots,
-        tracking: createMemoryTrackingStore({ clock }),
-        sourceEnv: 'test',
-        logger,
       },
-      T.acme,
-    );
+      blobs: store,
+      clock,
+      snapshots: ctx.snapshots,
+      tracking: createMemoryTrackingStore({ clock }),
+      sourceEnv: 'test',
+      logger,
+    });
     const id = randomUUID();
     const key = `t/${T.acme}/uploads/config_bundle/${id}`;
     const bundle = archive({
@@ -386,13 +407,14 @@ describe('WP-719 AC2 backlog #314 review an apply that goes stale inside the imp
     if ('invalid' in preview) throw new Error(preview.invalid);
     concurrent = true;
     const result = await source.applyImport(key, preview.diffHash, U.admin, async () => {});
-    expect(result).toEqual({
-      stale: true,
-      rolledBack: 'the import was rolled back and the 4 test files it stored were deleted',
-    });
+    // WP-720: the import finds the change under its lock; the run ends error and says so.
+    expect(result).toMatchObject({ run: { status: 'error' } });
+    expect(reasonOf(audits)).toBe(
+      `${STALE_IMPORT_REASON}; the import was rolled back and the 4 test files it stored were deleted`,
+    );
     expect(testKeys).toHaveLength(4);
     for (const testKey of testKeys) expect(await exists(store, testKey)).toBe(false);
     expect(await rows(T.acme, sql`select id from mapping where code = ${mappingCode}`)).toEqual([]);
-    expect(logger.lines).toEqual([]);
+    expect(logger.lines.map((l) => l.message)).toEqual(['bundle_import.refused']);
   });
 });

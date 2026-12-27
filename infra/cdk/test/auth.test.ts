@@ -279,8 +279,8 @@ describe.each(ENVIRONMENT_NAMES)('auth stack (%s)', (env) => {
         checked += 1;
       }
     }
-    // The seven workers, job-ingest, api and inbound-http.
-    expect(checked).toBe(10);
+    // The seven workers, job-ingest, api, inbound-http and import (WP-720).
+    expect(checked).toBe(11);
     const rendered = json(Object.values(templates).map((t) => t.toJSON()));
     expect(rendered).not.toMatch(/auth\.[a-z.]*spur\.invalid/);
   });

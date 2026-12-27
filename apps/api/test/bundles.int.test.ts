@@ -56,6 +56,7 @@ import { dbAuditWriter } from '../src/audit.ts';
 import { createAuthenticator } from '../src/auth.ts';
 import { apiChannelRegistry } from '../src/channel-registry.ts';
 import { createApiServer } from '../src/server.ts';
+import { inlineImportRunner } from '../src/sources/bundle-import-runner.ts';
 import { realSources } from '../src/sources/index.ts';
 import { MAPPING_ENTRY_PATH } from '../src/sources/mappings.ts';
 import { captureLogger, channelDeps, gql, offlineChannelClients } from './fakes.ts';
@@ -347,6 +348,8 @@ beforeAll(async () => {
       search: new MemorySearchIndex(),
       snapshots: new MemoryConfigSnapshots(),
       clock,
+      // WP-720: waits for the import, so a test reads the ended run in the answer.
+      importRunner: (execute) => inlineImportRunner(execute, { wait: true }),
     }),
     logger: captureLogger(),
     ready: async () => true,
@@ -634,6 +637,39 @@ async function configOf(tenantId: string) {
     mappings: read.entities.mappings.map(({ testCases: _t, ...m }) => m),
   };
 }
+type ApplyPayload = {
+  run: { id: string; status: string } | null;
+  errors: { field: string[]; code: string; message: string }[];
+};
+/**
+ * WP-720 (Q-750): a bundle fault the request finds (archive, parse, channel settings, hash) is a
+ * CONFIG_INVALID UserError on `uploadKey`; one only the import finds (its writes) ends the run
+ * ERROR with the reason audited on the run (SPEC-Q-898). Returns how many audit rows it added.
+ */
+async function expectApplyRefused(
+  tenantId: string,
+  payload: ApplyPayload,
+  message: string,
+): Promise<number> {
+  if (payload.run === null) {
+    expect(payload.errors).toEqual([
+      { field: ['uploadKey'], code: 'CONFIG_INVALID', message: expect.stringContaining(message) },
+    ]);
+    return 0;
+  }
+  expect(payload).toMatchObject({ run: { status: 'ERROR' }, errors: [] });
+  const audits = await rows(
+    tenantId,
+    sql`SELECT after FROM audit_event WHERE action = 'applyConfigImport' AND entity_id = ${payload.run.id}`,
+  );
+  expect(audits).toEqual([
+    {
+      after: expect.objectContaining({ status: 'error', reason: expect.stringContaining(message) }),
+    },
+  ]);
+  return 1;
+}
+
 const counts = (tenantId: string) =>
   rows(
     tenantId,
@@ -900,13 +936,8 @@ describe('Q-217 point 5 bad bundle content is a user error, never INTERNAL', () 
       { message: expect.stringContaining(message), extensions: { code: 'BAD_USER_INPUT' } },
     ]);
     const apply = await gql(yoga, APPLY, await asTarget(), { k: key, h: hash });
-    expect(apply.body.data.applyConfigImport).toEqual({
-      run: null,
-      errors: [
-        { field: ['uploadKey'], code: 'CONFIG_INVALID', message: expect.stringContaining(message) },
-      ],
-    });
-    expect(await counts(TARGET)).toEqual(before);
+    const added = await expectApplyRefused(TARGET, apply.body.data.applyConfigImport, message);
+    expect(await counts(TARGET)).toEqual({ ...before, audit: before.audit + added });
     expect(await configOf(TARGET)).toEqual(config);
   };
 
@@ -1509,18 +1540,11 @@ describe('WP-522b Q-338 bundles carry the acknowledgement leg by route code and 
       // The hash a preview would have given, so apply reaches its writes.
       const hash = diffHashOf(configDiff(entities, before, 'selected'));
       const apply = await gql(yoga, APPLY, await as(B), { k: key, h: hash });
-      expect(apply.body.data.applyConfigImport).toEqual({
-        run: null,
-        errors: [
-          {
-            field: ['uploadKey'],
-            code: 'CONFIG_INVALID',
-            message: expect.stringContaining(message),
-          },
-        ],
-      });
+      const added = await expectApplyRefused(B, apply.body.data.applyConfigImport, message);
       expect(await configOf(B)).toEqual(before);
-      expect(await rows(B, sql`SELECT count(*)::int AS n FROM audit_event`)).toEqual(audit);
+      expect(await rows(B, sql`SELECT count(*)::int AS n FROM audit_event`)).toEqual([
+        { n: (audit[0] as { n: number }).n + added },
+      ]);
     }
 
     it.each([
@@ -1753,9 +1777,7 @@ describe('WP-522b Q-338 bundles carry the acknowledgement leg by route code and 
       ]);
       const hash = diffHashOf(configDiff(entities, before, 'selected'));
       const apply = await gql(yoga, APPLY, await as(E), { k: bad, h: hash });
-      expect(apply.body.data.applyConfigImport.errors).toMatchObject([
-        { code: 'CONFIG_INVALID', message: expect.stringContaining(message) },
-      ]);
+      await expectApplyRefused(E, apply.body.data.applyConfigImport, message);
       expect(await configOf(E)).toEqual(before);
     });
   });

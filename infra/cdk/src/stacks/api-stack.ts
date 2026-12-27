@@ -68,6 +68,8 @@ export const API_FUNCTION_ENTRIES = {
     ],
   },
   inboundHttp: { path: 'apps/api/src/inbound-lambda.ts', scriptSandbox: true },
+  // WP-720 (Q-750): the config bundle import, with the API's code and database CA bundle.
+  import: { path: 'apps/api/src/import-lambda.ts', scriptSandbox: true, files: [DATABASE_CA_FILE] },
 } as const satisfies Record<string, FunctionEntry>;
 
 /** The api entry of an environment: the runner's manifest is copied in outside prod only (Q-867). */
@@ -114,12 +116,15 @@ export interface ApiStackProps extends SpurStackProps {
  * `/readyz`) and `inbound-http` (`POST /inbound/{tenant}/{channel}`, REQ-API-010), both in the
  * application subnets with the API security group, so they leave on 443 and reach the database
  * only through RDS Proxy (Q-701). CloudFront and WAF sit in front (the edge stack, WP-603, Q-694);
- * both functions refuse requests without CloudFront's origin header.
+ * both functions refuse requests without CloudFront's origin header. `import` (WP-720, Q-750)
+ * sits beside them with the API's database access and is invoked asynchronously by `api` only.
  */
 export class ApiStack extends SpurStack {
   readonly httpApi: HttpApi;
   readonly api: SpurFunction;
   readonly inboundHttp: SpurFunction;
+  /** WP-720 (Q-750): the config bundle import, invoked asynchronously by `api` only. */
+  readonly importFn: SpurFunction;
   /**
    * The value CloudFront sends as `x-spur-origin-secret` (Q-694): both functions refuse requests
    * without it, so the WAF in front cannot be bypassed through the execute-api endpoint.
@@ -143,6 +148,35 @@ export class ApiStack extends SpurStack {
     });
     // Read by the Parameters and Secrets extension (WP-603 AC6); an ARN, never the value.
     const origin = { SPUR_ORIGIN_SECRET_ARN: this.originSecret.secretArn };
+    // Q-692: the secret and the proxy, never a URL with the password.
+    const database = {
+      SPUR_DATABASE_SECRET_ARN: data.appSecret.secretArn,
+      SPUR_DATABASE_HOST: data.proxy.endpoint,
+      // P6 note 2: `sslrootcert` with `sslmode=verify-full`; never a TLS opt-out.
+      SPUR_DATABASE_CA_FILE: DATABASE_CA_PATH,
+    };
+
+    // WP-720 (Q-750): the API's code and database access, out of the API Gateway request.
+    this.importFn = new SpurFunction(this, 'Import', {
+      config,
+      name: 'import',
+      description: 'Config bundle import, invoked asynchronously by the API',
+      entry: API_FUNCTION_ENTRIES.import,
+      code: props.functionCode,
+      size: config.functions.import,
+      vpc,
+      environment: {
+        ...workers.adapterEnvironment,
+        SPUR_ENV: 'production',
+        ...database,
+        // The API's value, which its environment check asks for in production; the import
+        // serves no GraphQL documents and never reads the files.
+        SPUR_PERSISTED_DOCUMENTS: persistedDocumentsFor(config.envName),
+      },
+    });
+    // The import completes its run whatever happens inside it; an invocation that dies is not
+    // retried, as a retry could run an import that already committed a second time.
+    this.importFn.function.configureAsyncInvoke({ retryAttempts: 0 });
 
     this.api = new SpurFunction(this, 'Api', {
       config,
@@ -157,11 +191,7 @@ export class ApiStack extends SpurStack {
         ...workers.adapterEnvironment,
         ...origin,
         SPUR_ENV: 'production',
-        // Q-692: the secret and the proxy, never a URL with the password.
-        SPUR_DATABASE_SECRET_ARN: data.appSecret.secretArn,
-        SPUR_DATABASE_HOST: data.proxy.endpoint,
-        // P6 note 2: `sslrootcert` with `sslmode=verify-full`; never a TLS opt-out.
-        SPUR_DATABASE_CA_FILE: DATABASE_CA_PATH,
+        ...database,
         // REQ-ARC-004: the NAT Elastic IPs partners allowlist.
         SPUR_EGRESS_ADDRESSES: Fn.join(
           ',',
@@ -173,6 +203,8 @@ export class ApiStack extends SpurStack {
         SPUR_OIDC_USERINFO_URI: props.auth.userinfoUri,
         // Q-725, Q-726: connection tests run in the channel subnets, not here.
         SPUR_CHANNEL_TEST_FUNCTION: workers.functions.channelTest.function.functionName,
+        // WP-720, Q-750: `applyConfigImport` runs the import there.
+        SPUR_IMPORT_FUNCTION: this.importFn.function.functionName,
       },
     });
     this.inboundHttp = new SpurFunction(this, 'InboundHttp', {
@@ -194,6 +226,7 @@ export class ApiStack extends SpurStack {
 
     this.grantApi(props);
     this.grantInbound(props);
+    this.grantImport(props);
 
     this.httpApi = this.createHttpApi(this.apiTarget());
   }
@@ -209,9 +242,10 @@ export class ApiStack extends SpurStack {
    * The `api` role (REQ-SEC-011): the table (with Scan for counter lists, SPEC-Q-024), objects
    * under `t/`, the queues its runs start, channel secrets read and write, alert webhook secrets
    * write (Q-806), the application secret only among the database secrets, poll schedules in the
-   * poll group, the search domain and the connection test function.
+   * poll group, the search domain, the connection test function and the import function.
    */
-  private grantApi({ config, data, search, workers }: ApiStackProps): void {
+  private grantApi(props: ApiStackProps): void {
+    const { data, search, workers } = props;
     const role = this.api.role;
     workers.grantTable(role, 'all', { scan: true });
     workers.grantObjects(role);
@@ -246,7 +280,47 @@ export class ApiStack extends SpurStack {
       decrypt: ['sqs', 's3', 'dynamodb', 'secretsmanager'],
       generate: ['sqs', 's3', 'secretsmanager'],
     });
-    // Q-289: poll schedules in the poll group only, sent with the poll scheduler role only.
+    this.grantPollSchedules(role, props);
+    // Queries only: no index writes, no `_bulk` (the indexer writes).
+    search.grantSearch(role);
+    workers.grantChannelTestInvoke(role);
+    // WP-720 (Q-750, REQ-SEC-011): the API is the only principal that invokes the import.
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['lambda:InvokeFunction'],
+        resources: [this.importFn.function.functionArn],
+      }),
+    );
+  }
+
+  /**
+   * The `import` role (WP-720, REQ-SEC-011): runs on the table, objects under `t/` (the staged
+   * upload, test files, snapshots), the application secret only among the database secrets,
+   * and the poll schedules its snapshot publish keeps in step (Q-289). No queue, no channel
+   * secret, no search, no invoke.
+   */
+  private grantImport(props: ApiStackProps): void {
+    const { data, workers } = props;
+    const role = this.importFn.role;
+    workers.grantTable(role, 'all');
+    workers.grantObjects(role);
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['secretsmanager:GetSecretValue'],
+        resources: [data.appSecret.secretArn],
+      }),
+    );
+    workers.grantKey(role, {
+      decrypt: ['s3', 'dynamodb', 'secretsmanager'],
+      generate: ['s3'],
+    });
+    this.grantPollSchedules(role, props);
+  }
+
+  /** Q-289: poll schedules in the poll group only, sent with the poll scheduler role only. */
+  private grantPollSchedules(role: SpurFunction['role'], { config, workers }: ApiStackProps): void {
     role.addToPrincipalPolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
@@ -268,9 +342,6 @@ export class ApiStack extends SpurStack {
         conditions: { StringEquals: { 'iam:PassedToService': 'scheduler.amazonaws.com' } },
       }),
     );
-    // Queries only: no index writes, no `_bulk` (the indexer writes).
-    search.grantSearch(role);
-    workers.grantChannelTestInvoke(role);
   }
 
   /**

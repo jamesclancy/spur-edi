@@ -1,10 +1,16 @@
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
+import { SpurError } from '@spur/domain';
 import type { LambdaInvoke } from './channel-test.ts';
 
 /** The part of the SDK client the invoke uses; tests pass a recording fake. */
 export interface LambdaSender {
-  send(command: InvokeCommand): Promise<{ Payload?: Uint8Array; FunctionError?: string }>;
+  send(
+    command: InvokeCommand,
+  ): Promise<{ Payload?: Uint8Array; FunctionError?: string; StatusCode?: number }>;
 }
+
+/** One asynchronous Lambda invoke (`Event`): resolves once Lambda has queued the event. */
+export type LambdaEventInvoke = (input: { functionName: string; payload: string }) => Promise<void>;
 
 export interface AwsLambdaInvokeOptions {
   region: string;
@@ -24,6 +30,31 @@ export function createAwsLambdaInvoke(options: AwsLambdaInvokeOptions): LambdaIn
     options.client ??
       new LambdaClient({ region: options.region, maxAttempts: options.maxAttempts ?? 2 }),
   );
+}
+
+/**
+ * `LambdaEventInvoke` on the Lambda `Invoke` API (WP-720, Q-750, Q-726): one asynchronous `Event`
+ * call, with the region only. Lambda answers 202 once the event is queued; anything else throws
+ * INTERNAL, naming the status only.
+ */
+export function createAwsLambdaEventInvoke(options: AwsLambdaInvokeOptions): LambdaEventInvoke {
+  const client =
+    options.client ??
+    new LambdaClient({ region: options.region, maxAttempts: options.maxAttempts ?? 2 });
+  return async ({ functionName, payload }) => {
+    const output = await client.send(
+      new InvokeCommand({
+        FunctionName: functionName,
+        InvocationType: 'Event',
+        Payload: new TextEncoder().encode(payload),
+      }),
+    );
+    if (output.StatusCode !== 202) {
+      throw new SpurError('INTERNAL', 'Lambda did not queue the event', {
+        details: { statusCode: output.StatusCode ?? null },
+      });
+    }
+  };
 }
 
 function invokeWith(client: LambdaSender): LambdaInvoke {

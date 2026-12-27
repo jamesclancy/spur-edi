@@ -284,6 +284,11 @@ const functions = z.strictObject({
   }),
   /** `inbound-http` (WP-602b), also behind API Gateway. */
   inboundHttp: functionSize.extend({ timeoutSeconds: apiTimeout }),
+  /**
+   * `import` (WP-720, Q-750): the config bundle import the API invokes asynchronously, so it is
+   * not bound by API Gateway's 30 s; a bundle at the Q-657 limit compiles 1,000 mappings.
+   */
+  import: functionSize,
   /** `migrate` (WP-606): the deploy workflow waits for it before new code goes live. */
   migrate: functionSize,
   /** The console's OpenNext server function (WP-603), behind CloudFront (60 s origin timeout). */

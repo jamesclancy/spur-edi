@@ -90,8 +90,9 @@ function draftChange(mapping: string, v: BundleMappingVersion): ConfigChangeRec 
       ...sourceDigest(v.source),
       compiled: v.compiledJs !== null,
       notes: v.notes,
-      // Covers compiled script and source map too, so any change gives another diff hash.
-      contentSha256: sha256(canonicalJson(v)),
+      // Covers every field but the compiled script and source map, which the import fills from
+      // the source (Q-655) and the preview no longer computes (WP-720, Q-897).
+      contentSha256: sha256(canonicalJson({ ...v, compiledJs: null, sourceMap: null })),
     },
   };
 }

@@ -20,7 +20,7 @@ import {
 import { type Api, buildApi, stdoutLogger } from './wiring.ts';
 
 /** The variables that say where the database is, instead of `SPUR_DATABASE_URL` (Q-692). */
-const databaseEnvSchema = z.object({
+export const databaseEnvSchema = z.object({
   /** The application role's secret (`spur/<env>/db/app`), read once per container. */
   SPUR_DATABASE_SECRET_ARN: z.string().regex(/^arn:aws[a-z-]*:secretsmanager:/, 'Not a secret ARN'),
   /** The RDS Proxy endpoint: the API never connects to the cluster itself (section 4). */

@@ -1,5 +1,5 @@
-import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -18,7 +18,7 @@ import {
   withTenant,
 } from '@spur/db';
 import { apiKey, channel, membership, tenant } from '@spur/db/schema';
-import { readBundleArchive } from '@spur/domain';
+import { type BundleContent, buildBundleArchive, readBundleArchive } from '@spur/domain';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { runCli } from '../src/main.ts';
@@ -252,7 +252,7 @@ describe('WP-607 config promotion between two tenants on two local API instances
     expect(again.diffHash).toBe(firstDiff.diffHash);
   });
 
-  it('AC1 AC9 REQ-API-009 push with the hash applies, the run ends ok, and a second diff is empty', async () => {
+  it('AC1 AC9 WP-720 AC4 REQ-API-009 push with the hash applies, waits for the run to end ok, and a second diff is empty', async () => {
     const pushed = await spur(
       ['push', 'a.zip', '--expect-hash', firstDiff.diffHash],
       raw.target,
@@ -265,5 +265,55 @@ describe('WP-607 config promotion between two tenants on two local API instances
     expect((JSON.parse(after.stdout) as Diff).changes).toEqual([]);
     const text = await spur(['diff', 'a.zip'], raw.target, target());
     expect(text.stdout).toContain('No changes');
+  });
+});
+
+describe('WP-720 AC4 push waits for the asynchronous import run (Q-750)', () => {
+  it('WP-720 AC4 REQ-API-009 a bundle whose mapping does not compile previews, its run ends error and push exits 1', async () => {
+    const source = 'export default {\n  broken: (\n';
+    const content = {
+      partners: [],
+      partnerGroups: [],
+      envelopeProfiles: [],
+      channels: [],
+      routes: [],
+      rules: [],
+      grammars: [],
+      codeLists: [],
+      mappings: [
+        {
+          code: `BROKEN-${randomBytes(3).toString('hex')}`,
+          name: 'Does not compile',
+          fromEditype: 'json',
+          fromMessageType: 'acme_order_v1',
+          toEditype: 'json',
+          toMessageType: 'acme_order_v1',
+          currentVersion: 1,
+          versions: [
+            {
+              version: 1,
+              source,
+              compiledJs: null,
+              sourceMap: null,
+              sdkVersion: '0.0.0',
+              sourceHash: createHash('sha256').update(source, 'utf8').digest('hex'),
+              notes: null,
+            },
+          ],
+        },
+      ],
+    } as unknown as BundleContent;
+    const { bytes } = buildBundleArchive(content, {
+      bundleId: randomUUID(),
+      sourceTenant: 'source',
+      sourceEnv: 'test',
+      exportedAt: new Date().toISOString(),
+      scope: 'selected',
+    });
+    writeFileSync(join(dir, 'broken.zip'), bytes);
+    const pushed = await spur(['push', 'broken.zip', '--yes'], raw.target, instances[1]?.url ?? '');
+    expect(pushed.code).toBe(1);
+    // Deliverable 4: the preview no longer compiles, so the apply is accepted and its run fails.
+    expect(pushed.stdout).toMatch(/run \S+ accepted\nrun \S+ ended error\n$/);
   });
 });

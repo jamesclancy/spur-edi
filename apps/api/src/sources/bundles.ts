@@ -25,6 +25,8 @@ import {
   SpurError,
 } from '@spur/domain';
 import {
+  type AuditEntry,
+  type AuditWriter,
   apiError,
   type BaseLogger,
   BUNDLE_CONTENT_TYPE,
@@ -35,12 +37,22 @@ import {
   type ConfigBundleRec,
   type ConfigChangeRec,
   configDiff,
+  createAuditLog,
   diffHashOf,
   forbidden,
   type ImportInvalid,
+  type RecordAudit,
   type RunRec,
 } from '@spur/graphql';
-import type { BlobStore, Clock, ConfigSnapshots, TrackingStore } from '@spur/ports';
+import type { BlobStore, Clock, ConfigSnapshots, Run, TrackingStore } from '@spur/ports';
+import {
+  errorCodeOf,
+  failImportRun,
+  type ImportJob,
+  type ImportRunner,
+  importRunId,
+  inlineImportRunner,
+} from './bundle-import-runner.ts';
 import {
   DRAFT_CHANGE_TYPE,
   deleteTestFiles,
@@ -54,6 +66,7 @@ import {
 import {
   mappingAuditImage,
   recompileBundleMappings,
+  withPendingCompile,
   withStoredVersions,
 } from './bundle-recompile.ts';
 import { channelInputErrors } from './channels.ts';
@@ -70,7 +83,20 @@ export interface BundlesDeps {
   /** Where an applied import publishes the tenant's next config snapshot (WP-012). */
   snapshots: ConfigSnapshots;
   /** Where an applied import records its run (Q-076 point 3). */
-  tracking: Pick<TrackingStore, 'createRun' | 'addRunCounts' | 'completeRun'>;
+  tracking: Pick<
+    TrackingStore,
+    'createRun' | 'getRun' | 'getRunCounts' | 'addRunCounts' | 'completeRun'
+  >;
+  /**
+   * WP-720 (Q-750): where `applyConfigImport` starts the import once the hash checks out. When
+   * absent, in this process after the response (`inline-after-response`).
+   */
+  runner?: ImportRunner;
+  /**
+   * WP-720: the audit rows of the asynchronous import, which runs outside any request. When
+   * absent, the import writes no audit rows (unit tests of other paths).
+   */
+  audit?: AuditWriter;
   /** `SPUR_ENV` of this deployment, recorded as the bundle's `source_env`. */
   sourceEnv: string;
   /** The import's writes, compile check and publish; the real ones unless a test swaps them. */
@@ -261,7 +287,11 @@ const toBundle = (row: ConfigBundleRow): ConfigBundleRec => ({
  */
 export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null): BundlesSource {
   const { db, bundles, blobs, clock } = deps;
-  const importer = deps.importer ?? configImporter(deps);
+  const runner =
+    deps.runner ??
+    inlineImportRunner((job) => executeImport(deps, job), {
+      ...(deps.logger ? { logger: deps.logger } : {}),
+    });
   const tenant = (): string => {
     if (tenantId === null) throw forbidden('Choose a tenant first');
     return tenantId;
@@ -313,19 +343,21 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
       return blobs.presignGet(row.blobKey, ttlSeconds);
     },
     async previewImport(uploadKey) {
-      tenant();
-      const loaded = await load(uploadKey);
+      const steps = importSteps(deps, tenant());
+      // WP-720 deliverable 4 (Q-750 point 2): no recompile; apply's run reports compile faults.
+      const loaded = await steps.load(uploadKey, 'pending');
       if ('invalid' in loaded) return loaded;
       try {
         return await withTenant(db, tenant(), async (tx) => {
-          const diff = await diffIn(tx, loaded, new ExtrasIds(() => newId(deps.clock)));
+          const diff = await steps.diffIn(tx, loaded, new ExtrasIds(() => newId(deps.clock)));
           const { changes, diffHash } = diff;
           // A trial apply and compile, rolled back, so the preview reports what apply would
           // refuse (unknown references, invalid settings, a configuration that cannot compile).
-          // Its test case rows name keys that are never stored.
+          // Its test case rows name keys that are never stored, and its mapping versions hold
+          // PENDING_COMPILE, never stored either.
           await tx
             .transaction(async (trial) => {
-              await applyIn(trial, diff, deps.clock.now());
+              await steps.applyIn(trial, diff, deps.clock.now());
               throw new TrialRollback();
             })
             .catch((error: unknown) => {
@@ -339,90 +371,228 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
         throw error;
       }
     },
-    async applyImport(uploadKey, expectedDiffHash, actorId, record) {
-      tenant();
-      const loaded = await load(uploadKey);
+    // WP-720 (Q-750 point 1): the hash is checked and the run created here; the recompile and the
+    // import transaction run in `executeImport`, started through the runner.
+    async applyImport(uploadKey, expectedDiffHash, actorId) {
+      const tenantId = tenant();
+      // AC3: the same upload applied again with the same hash answers the first run.
+      const runId = importRunId(tenantId, uploadKey, expectedDiffHash);
+      const existing = await deps.tracking.getRun(tenantId, runId);
+      if (existing !== null) return { run: await runRecordOf(existing), published: true };
+      const steps = importSteps(deps, tenantId);
+      const loaded = await steps.load(uploadKey, 'pending');
       if ('invalid' in loaded) return loaded;
-      const runId = newId(deps.clock);
-      const startedAt = deps.clock.now();
-      const extrasIds = new ExtrasIds(() => newId(deps.clock));
-      // The test file keys this apply stored, deleted again if the transaction rolls back.
-      const stored: string[] = [];
-      let applied: number;
+      let diffHash: string;
       try {
-        if (loaded.extras.length > 0) {
-          // WP-537, REQ-BLOB-001: test files are stored before the transaction whose rows name
-          // them, and only for a bundle the preview's hash still describes, so a refused or
-          // stale import stores none. The transaction plans again with the same ids and keys.
-          const before = await withTenant(db, tenant(), (tx) => diffIn(tx, loaded, extrasIds));
-          if (before.diffHash !== expectedDiffHash) return { stale: true };
-          await storeTestFiles(blobs, tenant(), before.plan, stored);
-        }
-        const outcome = await withTenant<{ stale: true } | { applied: number }>(
-          db,
-          tenant(),
-          async (tx) => {
-            await bundles.lockImport(tx, tenant());
-            const diff = await diffIn(tx, loaded, extrasIds);
-            const { changes, diffHash } = diff;
-            if (diffHash !== expectedDiffHash) return { stale: true as const };
-            const written = await applyIn(tx, diff, startedAt, actorId);
-            for (const { change, entityId, table } of written) {
-              // REQ-CON-008: a mapping is audited without its source and scripts (WP-538).
-              const image =
-                bundleTypeOf(change.entityType) === 'mappings' ? mappingAuditImage : same;
-              await record(
-                {
-                  action: 'applyConfigImport',
-                  entityType: table,
-                  entityId,
-                  before: image(change.before as Record<string, unknown> | null),
-                  after: image(change.after as Record<string, unknown> | null),
-                },
-                tx,
-              );
-            }
-            await record(importAudit(runId, uploadKey, diffHash, loaded.manifest, changes), tx);
-            return { applied: written.length };
-          },
-        );
-        if ('stale' in outcome) {
-          // The transaction wrote nothing, so the files stored for it are deleted as well.
-          if (stored.length === 0) return outcome;
-          const undeleted = await deleteTestFiles(blobs, stored, deps.logger);
-          return { ...outcome, rolledBack: rolledBackNote(stored.length, undeleted.length) };
-        }
-        applied = outcome.applied;
+        const ids = new ExtrasIds(() => newId(deps.clock));
+        diffHash = (await withTenant(db, tenantId, (tx) => steps.diffIn(tx, loaded, ids))).diffHash;
       } catch (error) {
-        // Backlog #314 review: nothing names the stored test files once the transaction rolled
-        // back, so they are deleted, as far as the store allows.
-        const undeleted = await deleteTestFiles(blobs, stored, deps.logger);
         const invalid = asInvalid(error);
-        if (invalid !== null) {
-          if (stored.length === 0) return invalid;
-          const note = rolledBackNote(stored.length, undeleted.length);
-          return { ...invalid, invalid: `${invalid.invalid}; ${note}` };
-        }
+        if (invalid !== null) return invalid;
         throw error;
       }
-      // WP-502 rule: one snapshot per mutation, after it commits.
-      // SPEC-Q-217 (point 6): one snapshot per mutation, after it commits (the WP-502 rule). A
-      // publish that fails still records the run, as `error`, so the summary audit event names a
-      // run that exists; previewing (now empty) and applying again publishes.
-      let published = true;
+      if (diffHash !== expectedDiffHash) return { stale: true };
+      const startedAt = deps.clock.now().toISOString();
+      const run = await deps.tracking.createRun(tenantId, {
+        id: runId,
+        trigger: 'manual',
+        startedAt,
+      });
+      // A concurrent call with the same upload and hash created the run first and starts it.
+      if (run.startedAt !== startedAt) return { run: await runRecordOf(run), published: true };
+      const job: ImportJob = { tenantId, runId, uploadKey, expectedDiffHash, actorId };
+      let started: 'started' | 'done';
       try {
-        await importer.publish(tenant());
-      } catch {
-        published = false;
+        started = await runner.start(job);
+      } catch (error) {
+        deps.logger?.error('bundle_import.not_started', { runId, code: errorCodeOf(error) });
+        await failImportRun(deps.tracking, deps.clock, tenantId, runId);
+        started = 'done';
       }
-      const run = await completedRun(runId, startedAt, applied, published ? 'ok' : 'error');
-      return { run, published };
+      const current = started === 'done' ? await deps.tracking.getRun(tenantId, runId) : null;
+      return { run: await runRecordOf(current ?? run), published: true };
     },
   };
   return source;
 
-  /** Reads and checks the staged bundle; never trusts its content (REQ-SEC-003). */
-  async function load(uploadKey: string): Promise<LoadedBundle | ImportInvalid> {
+  async function runRecordOf(run: Run): Promise<RunRec> {
+    return {
+      id: run.id,
+      trigger: run.trigger,
+      status: run.status,
+      routeId: null,
+      startedAt: run.startedAt,
+      endedAt: run.endedAt ?? null,
+      counts: await deps.tracking.getRunCounts(tenant(), run.id),
+    };
+  }
+}
+
+/** The outcome of one asynchronous import, before its run is completed. */
+type ImportOutcome = { applied: number } & (
+  | { status: 'ok' }
+  /** `code` when the fault is not CONFIG_INVALID, such as AMBIGUOUS_TRANSLATION (Q-262). */
+  | { status: 'error'; reason: string; code?: string }
+);
+
+/** The run error of an import whose diff changed between the apply and the import lock. */
+export const STALE_IMPORT_REASON =
+  'The configuration changed since the preview; preview the bundle again';
+/** The run error of an import that committed but could not publish its snapshot (SPEC-Q-217). */
+export const UNPUBLISHED_IMPORT_REASON =
+  'The import was applied, but its configuration snapshot could not be published; preview and apply again to publish';
+/** The run error of an import that failed on the server; the cause is logged by code. */
+export const FAILED_IMPORT_REASON = 'The import failed on the server';
+
+/**
+ * The asynchronous part of `applyConfigImport` (WP-720, Q-750): loads and recompiles the staged
+ * bundle, stores its test files, applies it in one tenant transaction under the import lock when
+ * the diff still hashes to the expected value, audits it as the admin who applied it, publishes
+ * one snapshot and completes the run, `ok` or `error`. The reason of an `error` goes to an audit
+ * entry of the run and to the log (SPEC-Q-898); it names entities and fields, never content
+ * (REQ-CON-008). A run that is no longer running is left alone, so a repeated job does nothing.
+ */
+export async function executeImport(deps: BundlesDeps, job: ImportJob): Promise<void> {
+  const { tenantId, runId } = job;
+  const run = await deps.tracking.getRun(tenantId, runId);
+  if (run === null || run.status !== 'running') return;
+  const record: RecordAudit = (entry, tx) =>
+    deps.audit === undefined
+      ? Promise.resolve()
+      : createAuditLog({
+          principal: { kind: 'user', userId: job.actorId, tenantId, role: 'admin' },
+          clock: deps.clock,
+          writer: deps.audit,
+        }).record(entry, { tx });
+  let outcome: ImportOutcome;
+  try {
+    outcome = await importOnce(deps, job, record);
+  } catch (error) {
+    deps.logger?.error('bundle_import.failed', { runId, code: errorCodeOf(error) });
+    outcome = { status: 'error', applied: 0, reason: FAILED_IMPORT_REASON };
+  }
+  if (outcome.status === 'error') {
+    deps.logger?.warn('bundle_import.refused', { runId, reason: outcome.reason });
+    // SPEC-Q-898: Run has no message field, so the reason is audited on the run.
+    await record(failedImportAudit(job, outcome.reason, outcome.code)).catch((error: unknown) => {
+      deps.logger?.error('bundle_import.audit_failed', { runId, code: errorCodeOf(error) });
+    });
+  }
+  if (outcome.applied > 0) {
+    await deps.tracking.addRunCounts(tenantId, runId, 0, { ok: outcome.applied });
+  }
+  await deps.tracking.completeRun(tenantId, runId, {
+    status: outcome.status,
+    endedAt: deps.clock.now().toISOString(),
+  });
+}
+
+/** One import, as WP-719 applied it inside the request, with its faults as an outcome. */
+async function importOnce(
+  deps: BundlesDeps,
+  job: ImportJob,
+  record: RecordAudit,
+): Promise<ImportOutcome> {
+  const { tenantId, runId, uploadKey, expectedDiffHash, actorId } = job;
+  const { db, bundles, blobs } = deps;
+  const importer = deps.importer ?? configImporter(deps);
+  const steps = importSteps(deps, tenantId);
+  const loaded = await steps.load(uploadKey, 'compile');
+  if ('invalid' in loaded) return { status: 'error', applied: 0, reason: loaded.invalid };
+  const startedAt = deps.clock.now();
+  const extrasIds = new ExtrasIds(() => newId(deps.clock));
+  // The test file keys this import stored, deleted again if the transaction rolls back.
+  const stored: string[] = [];
+  let applied: number;
+  try {
+    if (loaded.extras.length > 0) {
+      // WP-537, REQ-BLOB-001: test files are stored before the transaction whose rows name
+      // them, and only for a bundle the preview's hash still describes, so a refused or
+      // stale import stores none. The transaction plans again with the same ids and keys.
+      const before = await withTenant(db, tenantId, (tx) => steps.diffIn(tx, loaded, extrasIds));
+      if (before.diffHash !== expectedDiffHash) {
+        return { status: 'error', applied: 0, reason: STALE_IMPORT_REASON };
+      }
+      await storeTestFiles(blobs, tenantId, before.plan, stored);
+    }
+    const outcome = await withTenant<{ stale: true } | { applied: number }>(
+      db,
+      tenantId,
+      async (tx) => {
+        await bundles.lockImport(tx, tenantId);
+        const diff = await steps.diffIn(tx, loaded, extrasIds);
+        const { changes, diffHash } = diff;
+        if (diffHash !== expectedDiffHash) return { stale: true as const };
+        const written = await steps.applyIn(tx, diff, startedAt, actorId);
+        for (const { change, entityId, table } of written) {
+          // REQ-CON-008: a mapping is audited without its source and scripts (WP-538).
+          const image = bundleTypeOf(change.entityType) === 'mappings' ? mappingAuditImage : same;
+          await record(
+            {
+              action: 'applyConfigImport',
+              entityType: table,
+              entityId,
+              before: image(change.before as Record<string, unknown> | null),
+              after: image(change.after as Record<string, unknown> | null),
+            },
+            tx,
+          );
+        }
+        await record(importAudit(runId, uploadKey, diffHash, loaded.manifest, changes), tx);
+        return { applied: written.length };
+      },
+    );
+    if ('stale' in outcome) {
+      // The transaction wrote nothing, so the files stored for it are deleted as well.
+      if (stored.length === 0) return { status: 'error', applied: 0, reason: STALE_IMPORT_REASON };
+      const undeleted = await deleteTestFiles(blobs, stored, deps.logger);
+      const note = rolledBackNote(stored.length, undeleted.length);
+      return { status: 'error', applied: 0, reason: `${STALE_IMPORT_REASON}; ${note}` };
+    }
+    applied = outcome.applied;
+  } catch (error) {
+    // Backlog #314 review: nothing names the stored test files once the transaction rolled
+    // back, so they are deleted, as far as the store allows.
+    const undeleted = await deleteTestFiles(blobs, stored, deps.logger);
+    const invalid = asInvalid(error);
+    if (invalid === null) throw error;
+    const reason =
+      stored.length === 0
+        ? invalid.invalid
+        : `${invalid.invalid}; ${rolledBackNote(stored.length, undeleted.length)}`;
+    return {
+      status: 'error',
+      applied: 0,
+      reason,
+      ...(invalid.code === undefined ? {} : { code: invalid.code }),
+    };
+  }
+  // WP-502 rule: one snapshot per mutation, after it commits.
+  // SPEC-Q-217 (point 6): one snapshot per import, after it commits. A publish that fails ends
+  // the run `error` for the audited import; previewing (now empty) and applying again publishes.
+  try {
+    await importer.publish(tenantId);
+  } catch (error) {
+    deps.logger?.error('bundle_import.publish_failed', { runId, code: errorCodeOf(error) });
+    return { status: 'error', applied, reason: UNPUBLISHED_IMPORT_REASON };
+  }
+  return { status: 'ok', applied };
+}
+
+/** The load, diff and writes of an import into one tenant, shared by preview, apply and import. */
+function importSteps(deps: BundlesDeps, tenantId: string) {
+  const { bundles, blobs } = deps;
+  const importer = deps.importer ?? configImporter(deps);
+  return { load, diffIn, applyIn };
+
+  /**
+   * Reads and checks the staged bundle; never trusts its content (REQ-SEC-003). `compile` runs
+   * the WP-538 recompile; `pending` only stands in for it (WP-720, Q-750 point 2).
+   */
+  async function load(
+    uploadKey: string,
+    mode: 'compile' | 'pending',
+  ): Promise<LoadedBundle | ImportInvalid> {
     let bytes: Uint8Array | null;
     try {
       bytes = await readAll(await blobs.get(uploadKey), BUNDLE_MAX_BYTES);
@@ -439,8 +609,10 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
       const parsed = parseBundleEntities(read.content, { testFileMaxBytes: TEST_FILE_MAX_BYTES });
       // WP-538, Q-655: every mapping version and draft is compiled from its source and carries
       // that compile from here on, so the diff, the hash and the writes never hold the bundle's
-      // script. Preview and apply both pass here, outside any transaction.
-      const recompiled = await recompileBundleMappings(parsed);
+      // script. The import compiles, outside any transaction; preview and the apply request
+      // carry PENDING_COMPILE, whose images and hash are the same (SPEC-Q-897).
+      const recompiled =
+        mode === 'compile' ? await recompileBundleMappings(parsed) : withPendingCompile(parsed);
       const { core, extras } = splitMappingExtras(recompiled);
       return { manifest: read.manifest, entities: core, extras };
     } catch (error) {
@@ -454,7 +626,7 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
     loaded: LoadedBundle,
     extrasIds: ExtrasIds,
   ): Promise<ImportDiff> {
-    const target = await bundles.readConfig(tx, tenant(), ALL);
+    const target = await bundles.readConfig(tx, tenantId, ALL);
     if (!target.ok) throw new Error('readConfig of the whole tenant reported missing ids');
     // SPEC-Q-660: a version the target holds with the same source is compared as stored.
     const entities = withStoredVersions(loaded.entities, target.entities);
@@ -467,7 +639,7 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
       loaded.extras.length === 0
         ? EMPTY_PLAN
         : await planMappingExtras(tx, {
-            tenantId: tenant(),
+            tenantId,
             bundleId: loaded.manifest.bundleId,
             extras: loaded.extras,
             target,
@@ -511,10 +683,10 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
       newId: () => newId(deps.clock),
       ...(diff.mappingIds.size === 0 ? {} : { mappingIds: diff.mappingIds }),
     };
-    const written = await importer.apply(tx, tenant(), ids, imports, options);
+    const written = await importer.apply(tx, tenantId, ids, imports, options);
     const extras =
-      plan.changes.length === 0 ? [] : await applyMappingExtras(tx, tenant(), ids, plan, options);
-    const compiled = compiledRules(await importer.compile(tx, tenant()));
+      plan.changes.length === 0 ? [] : await applyMappingExtras(tx, tenantId, ids, plan, options);
+    const compiled = compiledRules(await importer.compile(tx, tenantId));
     // Q-262: an import that would make two active rules tie is refused like any bad bundle.
     const ties = compiled === undefined ? [] : tieErrors(compiled, ['uploadKey']);
     if (ties.length > 0) throw new ImportTie(ties.map((t) => t.message).join('; '));
@@ -538,34 +710,22 @@ export function databaseBundlesSource(deps: BundlesDeps, tenantId: string | null
       })),
     ];
   }
+}
 
-  /** The import's run, created and completed at once (Q-076 point 3). */
-  async function completedRun(
-    runId: string,
-    startedAt: Date,
-    applied: number,
-    status: 'ok' | 'error',
-  ): Promise<RunRec> {
-    await deps.tracking.createRun(tenant(), {
-      id: runId,
-      trigger: 'manual',
-      startedAt: startedAt.toISOString(),
-    });
-    await deps.tracking.addRunCounts(tenant(), runId, 0, { ok: applied });
-    const run = await deps.tracking.completeRun(tenant(), runId, {
-      status,
-      endedAt: deps.clock.now().toISOString(),
-    });
-    return {
-      id: run.id,
-      trigger: run.trigger,
-      status: run.status,
-      routeId: null,
-      startedAt: run.startedAt,
-      endedAt: run.endedAt ?? null,
-      counts: { pending: 0, ok: applied, error: 0 },
-    };
-  }
+/** The audit entry of an import whose run ended `error`, with the reason (SPEC-Q-898). */
+function failedImportAudit(job: ImportJob, reason: string, code = 'CONFIG_INVALID'): AuditEntry {
+  return {
+    action: 'applyConfigImport',
+    entityType: 'run',
+    entityId: job.runId,
+    after: {
+      uploadKey: job.uploadKey,
+      diffHash: job.expectedDiffHash,
+      status: 'error',
+      code,
+      reason,
+    },
+  };
 }
 
 const same = <T>(value: T): T => value;

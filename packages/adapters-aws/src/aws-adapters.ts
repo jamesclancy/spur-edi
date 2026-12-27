@@ -103,6 +103,14 @@ export const awsAdapterEnvSchema = z.object({
     .regex(/^[A-Za-z0-9:_-]{1,170}$/, 'Not a Lambda function name or ARN')
     .optional(),
   /**
+   * The `import` function the API invokes asynchronously for `applyConfigImport` (WP-720, Q-750):
+   * a name or ARN. Without it the API runs the import itself before it answers.
+   */
+  SPUR_IMPORT_FUNCTION: z
+    .string()
+    .regex(/^[A-Za-z0-9:_-]{1,170}$/, 'Not a Lambda function name or ARN')
+    .optional(),
+  /**
    * The operator's allowed networks, comma-separated CIDRs: the same variable and parsing as the
    * API's (REQ-SEC-012, CR-038 open point 2, P6 note 6).
    */
@@ -171,6 +179,7 @@ export const awsChannelEnvSchema = awsAdapterEnvSchema.pick({
   SPUR_DEPLOYMENT_BUCKETS: true,
   SPUR_S3_RETENTION_TAGS: true,
   SPUR_CHANNEL_TEST_FUNCTION: true,
+  SPUR_IMPORT_FUNCTION: true,
 });
 export type AwsChannelEnv = z.infer<typeof awsChannelEnvSchema>;
 

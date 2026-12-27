@@ -691,7 +691,7 @@ describe('AC7a AC7b ties that rule saves alone would miss (Q-262)', () => {
     ]);
   });
 
-  it('AC7a importing a bundle that would make two rules tie is refused at preview and apply', async () => {
+  it('AC7a WP-720 importing a bundle that would make two rules tie is refused at preview and ends the apply run error', async () => {
     const [pc, pd] = [await newPartner(), await newPartner()];
     const g5 = await newGroup([pc]);
     const g6Code = `G-${randomUUID()}`;
@@ -730,14 +730,21 @@ describe('AC7a AC7b ties that rule saves alone would miss (Q-262)', () => {
     expect(refused.body.errors[0].message).toContain(r6.id);
     const applied = await gql(
       ctx.yoga,
-      `mutation ($k: String!, $h: String!) { applyConfigImport(uploadKey: $k, expectedDiffHash: $h) { run { id } errors { field code message } } }`,
+      `mutation ($k: String!, $h: String!) { applyConfigImport(uploadKey: $k, expectedDiffHash: $h) { run { id status } errors { field code message } } }`,
       await as('admin'),
       { k: key, h: diffHash },
     );
     expect(applied.body.errors).toBeUndefined();
-    expect(applied.body.data.applyConfigImport.run).toBeNull();
-    tieOf(applied.body.data.applyConfigImport.errors, ['uploadKey'], r5.id, r6.id);
-    expect(await marks()).toEqual(before);
+    // WP-720: the tie is found by the import after the answer; its run ends ERROR with the
+    // reason and code audited on the run (SPEC-Q-898), and nothing else changes.
+    const run = applied.body.data.applyConfigImport.run as { id: string; status: string };
+    expect(run.status).toBe('ERROR');
+    expect(applied.body.data.applyConfigImport.errors).toEqual([]);
+    const failure = await lastAudit(T.acme, 'applyConfigImport', run.id);
+    expect(failure.after).toMatchObject({ status: 'error', code: 'AMBIGUOUS_TRANSLATION' });
+    expect(failure.after.reason).toContain(r5.id);
+    expect(failure.after.reason).toContain(r6.id);
+    expect(await marks()).toEqual([before[0], (before[1] as number) + 1]);
     expect(
       await rows(T.acme, sql`select active from translation_rule where id = ${r6.id}`),
     ).toEqual([{ active: false }]);

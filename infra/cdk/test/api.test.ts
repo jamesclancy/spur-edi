@@ -294,14 +294,64 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
     }
   });
 
-  it('Q-725 Q-726 only the api role may invoke the connection test function', () => {
-    const invokes = (name: string) =>
-      withAction(name, 'lambda:').flatMap((s) => {
-        expect(s.Action).toBe('lambda:InvokeFunction');
-        return asArray(s.Resource).map(json);
-      });
-    expect(invokes('api')).toEqual([expect.stringMatching(/ChannelTest/)]);
+  const invokes = (name: string) =>
+    withAction(name, 'lambda:').flatMap((s) => {
+      expect(s.Action).toBe('lambda:InvokeFunction');
+      return asArray(s.Resource).map(json);
+    });
+
+  it('Q-725 Q-726 WP-720 the api role may invoke the connection test and import functions only', () => {
+    expect(invokes('api')).toEqual([
+      expect.stringMatching(/ChannelTest/),
+      expect.stringMatching(/Import/),
+    ]);
     expect(invokes('inbound-http')).toEqual([]);
+    expect(invokes('import')).toEqual([]);
+  });
+
+  it('WP-720 AC5 REQ-SEC-011 section 4 the import function sits in the application subnets, reaches RDS Proxy, and only the api role may invoke it', () => {
+    const vpc = fn('import')[1].Properties.VpcConfig as {
+      SubnetIds: unknown[];
+      SecurityGroupIds: unknown[];
+    };
+    expect(vpc.SubnetIds).toHaveLength(config.availabilityZones.length);
+    for (const subnet of vpc.SubnetIds) expect(json(subnet)).toMatch(/applicationSubnet/);
+    expect(json(vpc.SecurityGroupIds)).toContain('ApiSecurityGroup');
+    expect(json(vpc.SecurityGroupIds)).not.toMatch(/Channel|Migrate|Database/);
+    // The API's database access: the application secret and RDS Proxy, never the cluster.
+    const vars = variables('import');
+    for (const key of ['SPUR_DATABASE_SECRET_ARN', 'SPUR_DATABASE_HOST', 'SPUR_DATABASE_CA_FILE']) {
+      expect(vars[key]).toEqual(variables('api')[key]);
+    }
+    expect(json(vars.SPUR_DATABASE_HOST)).toMatch(/Proxy/);
+    const reads = withAction('import', 'secretsmanager:').flatMap((s) => asArray(s.Resource));
+    expect(reads.map(json)).toEqual([expect.stringMatching(/AppSecret/)]);
+    // The payload bucket: the staged upload is read under `t/`.
+    expect(json(withAction('import', 's3:'))).toMatch(/s3:GetObject/);
+    // The api invokes it asynchronously by name; no other role of any stack may, and no
+    // resource policy opens it to another principal.
+    expect(json(variables('api').SPUR_IMPORT_FUNCTION)).toMatch(/Import/);
+    const [importId] = fn('import');
+    const apiRole = roleId('api');
+    for (const t of Object.values(synthEnvironment(env).templates)) {
+      for (const [, policy] of resources(t, 'AWS::IAM::Policy')) {
+        const document = policy.Properties.PolicyDocument as { Statement: PolicyStatementJson[] };
+        for (const statement of document.Statement) {
+          if (!json(statement.Resource).includes(`"${importId}"`)) continue;
+          if (!asArray(statement.Action).some((a) => a.startsWith('lambda:'))) continue;
+          expect(json(policy.Properties.Roles)).toBe(json([{ Ref: apiRole }]));
+        }
+      }
+      expect(
+        resources(t, 'AWS::Lambda::Permission').filter(([, p]) =>
+          json(p.Properties.FunctionName).includes(importId),
+        ),
+      ).toEqual([]);
+    }
+    const [, invokeConfig] = resources(template(), 'AWS::Lambda::EventInvokeConfig')[0] ?? [];
+    expect(invokeConfig?.Properties).toMatchObject({ MaximumRetryAttempts: 0 });
+    // Not behind API Gateway, so not bound by its 30 s (Q-750).
+    expect(Number(fn('import')[1].Properties.Timeout)).toBe(config.functions.import.timeoutSeconds);
   });
 
   it('REQ-SEC-011 Q-289 AC9 the api role manages schedules only in the poll group and passes only the scheduler role', () => {
