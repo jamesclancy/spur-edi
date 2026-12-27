@@ -3,6 +3,7 @@ import type { EffectiveGrammar } from '@spur/grammar';
 import type { Artifact, CompiledConfig, CompiledOutboundLeg } from '@spur/ports';
 import type { GrammarLookup } from '../parse/config.ts';
 import { envelopeFacts } from '../parse/partners.ts';
+import { type RecordedGrammar, recordedGrammar } from '../parse/recorded-grammar.ts';
 import { registry } from '../parse/stage.ts';
 import { acknowledgementLeg, CONTRL_VERSION, legGone } from './generate.ts';
 import { TA1_GRAMMAR } from './x12.ts';
@@ -13,14 +14,17 @@ export const isAcknowledgement = (artifact: Artifact, file: Artifact): boolean =
 
 /**
  * What the envelope step needs to send a stored acknowledgement again: its leg in the current
- * settings of the partner, and the grammar the group it answers asks for.
+ * settings of the partner, and its grammar. The grammar is the one its record names (`named`,
+ * WP-715, SPEC-Q-540). Without a record, from before WP-715, it is looked up again: the grammar the
+ * group it answers asks for, read from the file's `bytes`. A TA1 has its built-in grammar.
  */
 export function acknowledgementSource(
   artifact: Artifact,
   file: Artifact,
-  bytes: Uint8Array,
+  bytes: Uint8Array | undefined,
   config: CompiledConfig,
   grammars: GrammarLookup,
+  named?: RecordedGrammar,
 ): { grammar: EffectiveGrammar; parentId: string; leg?: CompiledOutboundLeg } {
   const { id, messageType, toPartnerId, routeId } = artifact;
   const partner = config.partners.find((p) => p.id === toPartnerId);
@@ -34,11 +38,16 @@ export function acknowledgementSource(
   }
   const rest = { parentId: file.id, ...(leg === undefined ? {} : { leg }) };
   if (messageType === 'TA1') return { grammar: TA1_GRAMMAR, ...rest };
+  if (named !== undefined) {
+    const editype = artifact.editype ?? (messageType === 'CONTRL' ? 'edifact' : 'x12');
+    return { grammar: recordedGrammar(grammars, editype, messageType, named), ...rest };
+  }
   if (messageType === 'CONTRL') {
     const type = { type: messageType, version: CONTRL_VERSION };
     return { grammar: grammars.forEnvelope('edifact', type), ...rest };
   }
   // The same numbers as in `Acknowledger.run`: they make the ids.
+  if (bytes === undefined) throw new SpurError('INTERNAL', 'The file bytes are needed');
   let slot = 0;
   for (const interchange of registry.get('x12').scanEnvelope?.(bytes) ?? []) {
     for (const index of interchange.groups.keys()) {

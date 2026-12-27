@@ -142,6 +142,8 @@ export interface LambdaContainerOptions {
   s3ClientFactory?: S3ClientFactory;
   /** The payload bucket client of `job-ingest`; default the SDK one on the function's role. */
   inboxClient?: S3ChannelClient;
+  /** Outside `aws` only: the adapter set; default the one `SPUR_RUNTIME` names. Tests pass theirs. */
+  adapters?: AdapterSet;
 }
 
 /**
@@ -157,7 +159,8 @@ export function buildLambdaContainer(
   const metrics = options.metrics ?? stdoutMetrics;
   if (env.SPUR_RUNTIME !== 'aws') {
     const channels = createChannelRegistry(createChannelSettingsRegistry());
-    return { worker: buildWorker(env, { channels, log, metrics }), channels };
+    const worker = buildWorker(env, { channels, log, metrics }, options.adapters);
+    return { worker, channels };
   }
   const adapters = createAwsAdapters(env, { logger: log });
   const limits = awsFileLimits(env, adapters.env);

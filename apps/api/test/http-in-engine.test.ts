@@ -140,11 +140,14 @@ function config(folder: string, inSettings: Record<string, unknown>): CompiledCo
 }
 
 /** The local API on the memory adapter set, served on a random port. */
-async function localApi(inSettings: Record<string, unknown> = {}) {
+async function localApi(
+  inSettings: Record<string, unknown> = {},
+  env: Record<string, string> = {},
+) {
   const folder = await mkdtemp(join(tmpdir(), 'spur-wp405c-'));
   onTestFinished(() => rm(folder, { recursive: true, force: true }));
   const api: Api = await startLocalApi(
-    { SPUR_DATABASE_URL: DOWN, SPUR_RUNTIME: 'memory' },
+    { SPUR_DATABASE_URL: DOWN, SPUR_RUNTIME: 'memory', ...env },
     captureLogger(),
   );
   onTestFinished(() => api.close());
@@ -161,7 +164,7 @@ async function localApi(inSettings: Record<string, unknown> = {}) {
   onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const sends = vi.spyOn(adapters.queue, 'send');
-  const post = async (body: string, key?: string) => {
+  const post = async (body: string | ReadableStream<Uint8Array>, key?: string) => {
     const response = await fetch(`${base}/inbound/${TENANT}/${IN}?filename=orders.edi`, {
       method: 'POST',
       headers: {
@@ -170,7 +173,9 @@ async function localApi(inSettings: Record<string, unknown> = {}) {
         ...(key === undefined ? {} : { 'idempotency-key': key }),
       },
       body,
-    });
+      // A stream body is sent chunked, without a Content-Length.
+      ...(typeof body === 'string' ? {} : { duplex: 'half' }),
+    } as RequestInit);
     return { status: response.status, body: (await response.json()) as Record<string, unknown> };
   };
   const artifactOf = async (artifactId: unknown) => {
@@ -290,6 +295,28 @@ describe('WP-405c REQ-CH-008 section 8 "Event" http-in on the local API reaches 
     expect(reply.status).toBeGreaterThanOrEqual(500);
     expect(reply.status).toBeLessThan(600);
     expect(sends).not.toHaveBeenCalled();
+  });
+});
+
+describe('WP-715 NFR-06 SPUR_MAX_FILE_BYTES on the local API http-in', () => {
+  const size = Buffer.byteLength(ORDERS);
+  const chunked = (text: string) =>
+    new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(Buffer.from(text.slice(0, 10)));
+        c.enqueue(Buffer.from(text.slice(10)));
+        c.close();
+      },
+    });
+
+  it('NFR-06 AC5 a file just under the cap is 202; one just over is 413 FILE_TOO_LARGE with no job', async () => {
+    const { post, sends } = await localApi({}, { SPUR_MAX_FILE_BYTES: String(size + 1) });
+    expect((await post(ORDERS)).status).toBe(202);
+    const over = await post(`${ORDERS}\n\n`);
+    expect(over).toMatchObject({ status: 413, body: { error: { code: 'FILE_TOO_LARGE' } } });
+    const streamed = await post(chunked(`${ORDERS}\n\n`));
+    expect(streamed).toMatchObject({ status: 413, body: { error: { code: 'FILE_TOO_LARGE' } } });
+    expect(jobsSent(sends)).toEqual([['process', 1]]);
   });
 });
 

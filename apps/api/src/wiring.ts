@@ -23,7 +23,12 @@ import {
   createMembersRepository,
   type DbClient,
 } from '@spur/db';
-import { createRunFunctions, type ReceiveDeps, type RunFunctions } from '@spur/engine';
+import {
+  createRunFunctions,
+  maxFileBytesFrom,
+  type ReceiveDeps,
+  type RunFunctions,
+} from '@spur/engine';
 import { dbAuditWriter } from './audit.ts';
 import { createAuthenticator } from './auth.ts';
 import { apiChannelClients, apiChannelRegistry } from './channel-registry.ts';
@@ -114,6 +119,9 @@ export function buildApi(
   options: BuildApiOptions = {},
 ): Api {
   const env = parseApiEnv(source);
+  // NFR-06 (WP-715): the worker's file cap, read by the same parser, for http-in and uploads. No
+  // large-file cap: a file over it is refused, not sent to `large`. SPEC-Q-875
+  const maxFileBytes = maxFileBytesFrom(source);
   // R-08, REQ-SEC-004: under `aws` verified TLS only; checked before anything is built.
   const connection = connectionConfigFor(env.SPUR_RUNTIME, env.SPUR_DATABASE_URL);
   // The region, buckets and tagging the `aws` channel clients and uploads need (WP-604b).
@@ -150,7 +158,13 @@ export function buildApi(
     }),
   });
   // One set of run functions for the monitoring actions and `http-in` (WP-405c).
-  const engine = { adapters, channels: channelRegistry, log: logger, metrics: stdoutMetrics };
+  const engine = {
+    adapters,
+    channels: channelRegistry,
+    log: logger,
+    metrics: stdoutMetrics,
+    maxFileBytes,
+  };
   const runs = createRunFunctions(engine);
   const repo = createIdentityRepository(db.db);
   const audit = createAuditRepository(db.db);

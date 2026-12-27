@@ -112,6 +112,15 @@ artifact back to `queued`. Deliver uses it for its backoff.
 
 `receive` resolves after the last step. An error means the remote file must stay where it is.
 
+- **One file cap (NFR-06, WP-715).** Every worker entry and the API read `SPUR_MAX_FILE_BYTES` with
+  `maxFileBytesFrom(env)`. The worker passes it as `maxFileBytes` in the engine deps, which cap the
+  receive sink and, through `createEngineHandlers`, the flush stage (`createFlushStage`), so a merged
+  file over it ends in `FILE_TOO_LARGE` too. On `http-in` the caps apply in this order: under `aws`
+  the `inbound-http` entry's 4 MiB (Q-693, or the file cap if lower) before the body is read; then,
+  as the body is read, the smaller of the channel's `maxBodyBytes` and the file cap. Each answers
+  413 `FILE_TOO_LARGE`, so the sink never sees a body it would refuse. The API takes no large-file
+  path: an `http-in` file over the file cap is refused, not sent to `large` (SPEC-Q-875).
+
 - **Re-runs.** Without a caller's artifact id, the id is a UUIDv5 of the run, the channel and the
   remote id. The same run may therefore receive a file again, and goes on where it stopped. If the
   remote file has changed since, the receive fails with `CONFLICT`. So does a repeat of an id the

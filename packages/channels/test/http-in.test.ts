@@ -355,6 +355,18 @@ describe('http-in handler', () => {
     expect(h.sink.received).toHaveLength(1);
   });
 
+  it('NFR-06 WP-715 AC5 the file cap applies when it is below the channel maximum', async () => {
+    const handler = createHttpInHandler({ ...h.deps, maxFileBytes: 100 });
+    const over = await handler(apiRequest('x'.repeat(101)));
+    expect(over.status).toBe(413);
+    expect(((await over.json()) as { error: { code: string } }).error.code).toBe('FILE_TOO_LARGE');
+    expect((await handler(apiRequest('x'.repeat(100)))).status).toBe(202);
+    // Above the channel's maxBodyBytes (1024), the channel's limit stays the smaller one.
+    const roomy = createHttpInHandler({ ...h.deps, maxFileBytes: 4096 });
+    expect((await roomy(apiRequest('x'.repeat(1025)))).status).toBe(413);
+    expect(h.sink.received).toHaveLength(1);
+  });
+
   it('REQ-CH-008 a content type outside the allowed list gives 415', async () => {
     const response = await h.handler(apiRequest(BODY, { 'content-type': 'application/json' }));
     expect(response.status).toBe(415);

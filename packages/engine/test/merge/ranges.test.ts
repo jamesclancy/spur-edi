@@ -2,6 +2,7 @@
 // refuses a merged file above the configured file cap (NFR-06, Q-447).
 import { describe, expect, it } from 'vitest';
 import {
+  createEngineHandlers,
   createFlushStage,
   createQueueHandler,
   type EngineDeps,
@@ -373,5 +374,29 @@ describe('the file cap at the flush (NFR-06, Q-447)', () => {
     await pumpAll(world, handlers);
     const [file] = await deliveredFiles(world, delivered);
     expect(Buffer.byteLength(file?.text ?? '')).toBe(size);
+  });
+
+  it('WP-715 NFR-06 AC1 createEngineHandlers caps merged files at the deps file cap', async () => {
+    const make = () => [x12Order('A'), x12Order('B'), x12Order('C')];
+    const world = await mergeWorld({ kind: 'per-run' }, make);
+    const { job } = await oneFlushJob(world);
+    const fileId = (job as { artifactId: string }).artifactId;
+    // The cap the worker reads with `maxFileBytesFrom(env)` goes into the deps.
+    const { flush } = createEngineHandlers({ ...world.deps, maxFileBytes: 200 });
+    expect(await flush([received(job)])).toEqual([]);
+    expect(await world.adapters.tracking.getArtifact(TENANT, fileId)).toMatchObject({
+      status: 'error',
+      error: { code: 'FILE_TOO_LARGE', details: { maxBytes: 200 } },
+    });
+
+    // Without a cap in the deps, the 50 MB default: the same batch is written.
+    const open = await mergeWorld({ kind: 'per-run' }, make);
+    const { job: again } = await oneFlushJob(open);
+    expect(await createEngineHandlers(open.deps).flush([received(again)])).toEqual([]);
+    const written = (job: unknown) => (job as { artifactId: string }).artifactId;
+    expect(await open.adapters.tracking.getArtifact(TENANT, written(again))).toMatchObject({
+      status: 'ok',
+      stage: 'enveloped',
+    });
   });
 });

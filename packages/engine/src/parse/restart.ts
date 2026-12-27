@@ -1,4 +1,4 @@
-import { type Editype, SpurError } from '@spur/domain';
+import { SpurError } from '@spur/domain';
 import { codeListLookup, createFieldValidator, type Node } from '@spur/edi-core';
 import type { EffectiveGrammar } from '@spur/grammar';
 import type {
@@ -23,6 +23,7 @@ import { recordControlNumbers } from './control-numbers.ts';
 import { parseRange } from './document.ts';
 import { type IssueError, issueError } from './issues.ts';
 import { type DocumentPlan, type EnvelopeIdentifiers, isEdi } from './plan.ts';
+import { recordedGrammar } from './recorded-grammar.ts';
 import {
   appendTree,
   cdxPayload,
@@ -203,7 +204,8 @@ const storedGrammarSchema = z
 
 /**
  * SPEC-Q-540: the grammar the document's stored tree was checked with, from the record written
- * right after the tree (`appendGrammar`). Undefined for a tree stored before WP-324.
+ * right after the tree (`appendGrammar`). Undefined for a tree stored before WP-324, and for a
+ * generated acknowledgement's tree stored before WP-715.
  */
 async function storedGrammar({
   artifact,
@@ -217,31 +219,10 @@ async function storedGrammar({
 }
 
 /**
- * The grammar a retried document is written with (SPEC-Q-540, as the flush's `memberGrammar`): the
- * name and version stored with its tree; when the snapshot no longer holds that version, the newest
- * grammar of the name. A document stored before WP-324 names no grammar: it gets the one its message
- * type names, then for EDIFACT and X12 the one the envelope lookup finds for that type. The caller
- * checks the tree against the grammar again (SPEC-Q-282 point 5).
+ * The grammar a retried document is written with: the one stored with its tree, by the shared
+ * helper (SPEC-Q-540, WP-715). The caller checks the tree against it again (SPEC-Q-282 point 5).
  */
-export function documentGrammar(
-  grammars: GrammarLookup,
-  editype: Editype,
-  messageType: string | undefined,
-  named: StoredGrammar | undefined,
-): EffectiveGrammar {
-  if (named !== undefined) {
-    return (
-      grammars.at(editype, named.messageType, named.version) ??
-      grammars.get(editype, named.messageType)
-    );
-  }
-  const own = messageType === undefined ? undefined : grammars.find(editype, messageType);
-  if (own !== undefined) return own;
-  if (messageType !== undefined && (editype === 'edifact' || editype === 'x12')) {
-    return grammars.forEnvelope(editype, { type: messageType, version: undefined });
-  }
-  return grammars.get(editype, messageType);
-}
+export { recordedGrammar as documentGrammar };
 
 async function outputSource(
   context: StageContext,
@@ -255,13 +236,19 @@ async function outputSource(
   const grammars = new GrammarLookup(config);
   let sending: Pick<OutboundDocument, 'grammar' | 'leg' | 'parentId'>;
   if (isAcknowledgement(artifact, file)) {
-    if (file.blob === undefined) throw new SpurError('NOT_FOUND', 'The file has no stored bytes');
-    const bytes = await readAll(await adapters.blobs.get(file.blob.key));
-    sending = acknowledgementSource(artifact, file, bytes, config, grammars);
+    // WP-715: the grammar record written with the tree; without one, from before WP-715, the
+    // grammar is looked up again from the group the acknowledgement answers in the file's bytes.
+    const named = await storedGrammar(context);
+    let bytes: Uint8Array | undefined;
+    if (named === undefined) {
+      if (file.blob === undefined) throw new SpurError('NOT_FOUND', 'The file has no stored bytes');
+      bytes = await readAll(await adapters.blobs.get(file.blob.key));
+    }
+    sending = acknowledgementSource(artifact, file, bytes, config, grammars, named);
   } else {
     // SPEC-Q-540
     const named = await storedGrammar(context);
-    sending = { grammar: documentGrammar(grammars, editype, messageType, named) };
+    sending = { grammar: recordedGrammar(grammars, editype, messageType, named) };
   }
   // The grammar may have changed since the tree was checked.
   const error = issueError(validateFields(tree, sending.grammar, { mode: 'serialize' }));
@@ -304,7 +291,7 @@ async function inboundSource(
     const grammar =
       named === undefined
         ? found.grammar
-        : documentGrammar(input.grammars, editype, found.grammar.grammar.messageType, named);
+        : recordedGrammar(input.grammars, editype, found.grammar.grammar.messageType, named);
     return { tree: await storedTree(context), grammar, identifiers, single };
   }
   const { grammar } = found;

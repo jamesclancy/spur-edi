@@ -2,7 +2,7 @@ import type { JobHandler, QueueName } from '@spur/ports';
 import { createAckMatchStep } from './acks/match.ts';
 import { deliverStage } from './deliver/stage.ts';
 import { createEnvelopeStep } from './envelope/index.ts';
-import { flushStage } from './flush/index.ts';
+import { createFlushStage, type FlushOptions } from './flush/index.ts';
 import { createQueueHandler } from './handler.ts';
 import { largeDefinitions } from './large.ts';
 import { correlationOf, withCorrelation } from './logging.ts';
@@ -14,22 +14,38 @@ const ackMatch = createAckMatchStep();
 const translate = createTranslateStep();
 const envelope = createEnvelopeStep();
 
-/** Every stage of the engine. A stage package adds its definition here and nowhere else. */
-export const STAGE_DEFINITIONS: readonly StageDefinition[] = [
-  createProcessStage([ackMatch, translate, envelope]),
-  createDocumentStage('parsed', [translate, envelope]),
-  createDocumentStage('translated', [envelope]),
-  flushStage,
-  deliverStage,
-];
+/** Options of the stages that take any. */
+export interface StageOptions {
+  /** The flush stage's file cap (NFR-06); default 50 MB. */
+  flush?: FlushOptions;
+}
+
+/**
+ * Every stage of the engine. A stage package adds its definition here and nowhere else. The flush
+ * stage gets its options, so a merged file is capped like a received one (WP-715).
+ */
+export function stageDefinitions(options: StageOptions = {}): readonly StageDefinition[] {
+  return [
+    createProcessStage([ackMatch, translate, envelope]),
+    createDocumentStage('parsed', [translate, envelope]),
+    createDocumentStage('translated', [envelope]),
+    createFlushStage(options.flush),
+    deliverStage,
+  ];
+}
+
+/** Every stage of the engine with the default options. */
+export const STAGE_DEFINITIONS: readonly StageDefinition[] = stageDefinitions();
 
 /**
  * One handler per job queue. A queue no stage serves yet is reported once here, and its handler
- * fails every message with a log line, so nothing is lost.
+ * fails every message with a log line, so nothing is lost. Without `definitions`, the engine's
+ * stages with the flush stage capped at `deps.maxFileBytes`, the cap `maxFileBytesFrom(env)` reads
+ * for the receive sink (NFR-06, WP-715).
  */
 export function createEngineHandlers(
   deps: EngineDeps,
-  definitions: readonly StageDefinition[] = STAGE_DEFINITIONS,
+  definitions: readonly StageDefinition[] = engineStagesFor(deps),
 ): Record<QueueName, JobHandler> {
   // No job yet, so the correlation fields are null.
   const log = withCorrelation(deps.log, correlationOf(undefined));
@@ -49,4 +65,11 @@ export function createEngineHandlers(
     deliver: handler('deliver'),
     large: handler('large'),
   };
+}
+
+/** The engine's stages with the flush options the deps give. */
+function engineStagesFor({ maxFileBytes }: Pick<EngineDeps, 'maxFileBytes'>) {
+  return maxFileBytes === undefined
+    ? STAGE_DEFINITIONS
+    : stageDefinitions({ flush: { maxFileBytes } });
 }

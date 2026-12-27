@@ -43,6 +43,12 @@ export interface HttpInDeps {
   logger?: ChannelLogger;
   /** Path prefix in front of `/inbound/{tenant}/{channel}`, for example `/api`. Default none. */
   basePath?: string;
+  /**
+   * The largest file the receive sink takes (NFR-06, `SPUR_MAX_FILE_BYTES`). A body over it, or
+   * over the channel's `maxBodyBytes`, whichever is smaller, is 413 `FILE_TOO_LARGE` before the
+   * sink sees it (WP-715). Default: the channel's limit alone.
+   */
+  maxFileBytes?: number;
 }
 
 /** What the edge knows about the caller beyond the request itself (WP-603 terminates mTLS). */
@@ -245,7 +251,10 @@ export function createHttpInHandler(deps: HttpInDeps): HttpInHandler {
     if (key !== undefined && !IDEMPOTENCY_KEY.test(key)) {
       throw new Reply(400, 'CHANNEL_REJECTED', 'The Idempotency-Key header is malformed');
     }
-    const body = await readBody(request, settings.maxBodyBytes);
+    const body = await readBody(
+      request,
+      Math.min(settings.maxBodyBytes, deps.maxFileBytes ?? settings.maxBodyBytes),
+    );
     if (settings.auth === 'hmac') {
       const check = verifyHmac(request.headers, body, secret, deps.clock.now().getTime());
       if (check !== 'ok') {

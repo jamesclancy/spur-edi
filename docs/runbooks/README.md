@@ -39,8 +39,9 @@ Procedures that belong to no alarm, each on the runbook test's reasoned list:
   release (WP-606).
 - [g6-verification.md](g6-verification.md): the G6 checklist, every step that needs a real
   account, with its command, owner, expected result and evidence (WP-608c, Q-690).
+- [control-number-gaps.md](control-number-gaps.md): why a merged file that fails with
+  `FILE_TOO_LARGE` leaves a gap in a partner's control numbers, and how to close it (WP-715).
 
-`control-number-gaps.md` (WP-715) is planned; it is linked here when its work package adds it.
 Notes that need no procedure stay in `infra/cdk/README.md` ("Operations notes").
 
 ## Log queries

@@ -13,6 +13,7 @@ import {
 } from '@spur/channels';
 import { newId, SpurError } from '@spur/domain';
 import type { CompiledChannel } from '@spur/ports';
+import { fileLimitsOf } from '../large.ts';
 import type { RunContext } from './deps.ts';
 import { eventSink } from './receive.ts';
 
@@ -78,6 +79,8 @@ export function httpInHandler(
   const { configSnapshots, secrets, tracking, blobs, clock } = deps.adapters;
   return createHttpInHandler({
     ...options,
+    // NFR-06 (WP-715): a body the receive sink would refuse is refused as the channel refuses one.
+    maxFileBytes: fileLimitsOf(deps).largeFileMaxBytes,
     config: configSnapshots,
     secrets,
     sink,

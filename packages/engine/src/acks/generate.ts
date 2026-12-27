@@ -31,6 +31,7 @@ import type {
   RecordRef,
   StepOutcome,
 } from '../parse/stage.ts';
+import { appendGrammar } from '../parse/stage.ts';
 import { contrlTree } from './contrl.ts';
 import {
   type AckStatus,
@@ -380,6 +381,8 @@ class Acknowledger {
     try {
       made = make();
       record = cdx.append('output', base.id, made.tree);
+      // WP-715: as for a translated output (SPEC-Q-540), so a restart reads it (`acks/restart.ts`).
+      appendGrammar(cdx, base.id, made.grammar);
     } catch (error) {
       if (!isSpurError(error)) throw error;
       const artifact = { ...base, messageType: typeOf(settings) };

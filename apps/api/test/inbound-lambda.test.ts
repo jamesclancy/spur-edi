@@ -199,6 +199,58 @@ describe('WP-602b Q-693 NFR-06 AC6 the inbound-http body cap', () => {
   });
 });
 
+describe('WP-715 NFR-06 SPUR_MAX_FILE_BYTES on the inbound-http entry', () => {
+  const capped = async (cap: number) => {
+    const set = await adapters();
+    const put = vi.spyOn(set.blobs, 'put');
+    const send = vi.spyOn(set.queue, 'send');
+    const handler = createInboundLambda(
+      { ...AWS_ENV, SPUR_MAX_FILE_BYTES: String(cap) },
+      { adapters: set, logger: captureLogger(), originSecret: async () => ORIGIN },
+    );
+    return { handler, put, send };
+  };
+
+  it('NFR-06 AC5 a body just under the file cap is 202; one just over is 413 FILE_TOO_LARGE, not received', async () => {
+    const { handler, put, send } = await capped(1000);
+    expect((await handler(post(Buffer.alloc(999, 0x41)))).statusCode).toBe(202);
+    expect(send).toHaveBeenCalledTimes(1);
+    put.mockClear();
+    const over = await handler(post(Buffer.alloc(1001, 0x41)));
+    expect(over.statusCode).toBe(413);
+    expect(JSON.parse(over.body)).toMatchObject({ error: { code: 'FILE_TOO_LARGE' } });
+    expect(put).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('NFR-06 AC5 a body over the file cap without a Content-Length is 413 and not received', async () => {
+    const { handler, put } = await capped(1000);
+    const event = post(Buffer.alloc(1001, 0x41));
+    delete event.headers?.['content-length'];
+    const result = await handler(event);
+    expect(result.statusCode).toBe(413);
+    expect(JSON.parse(result.body)).toMatchObject({ error: { code: 'FILE_TOO_LARGE' } });
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('Q-693 NFR-06 AC5 a file cap above 4 MiB leaves the 4 MiB entry cap first', async () => {
+    const { handler, put } = await capped(AWS_INBOUND_BODY_CAP * 2);
+    const result = await handler(post(Buffer.alloc(AWS_INBOUND_BODY_CAP + 1, 0x41)));
+    expect(result.statusCode).toBe(413);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('NFR-06 AC5 a bad SPUR_MAX_FILE_BYTES fails the entry with CONFIG_INVALID', async () => {
+    const set = await adapters();
+    expect(() =>
+      createInboundLambda(
+        { ...AWS_ENV, SPUR_MAX_FILE_BYTES: '50MB' },
+        { adapters: set, logger: captureLogger(), originSecret: async () => ORIGIN },
+      ),
+    ).toThrow(expect.objectContaining({ code: 'CONFIG_INVALID' }));
+  });
+});
+
 describe('WP-602b REQ-ARC-005 REQ-CH-008 AC7 the inbound-http entry and the local mount', () => {
   it('REQ-ARC-005 REQ-CH-008 AC7 the same request gets the same 202 with the artifact id from both', async () => {
     const body = Buffer.from("UNB+UNOC:3+A:ZZ+B:ZZ+261226:1200+1'UNZ+0+1'");

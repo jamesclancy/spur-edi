@@ -5,6 +5,7 @@
 import { createAwsAdapters, deploymentBucketsOf, parseAwsAdapterEnv } from '@spur/adapters-aws';
 import type { Logger } from '@spur/adapters-local';
 import { destinationPolicyFor } from '@spur/channels';
+import { maxFileBytesFrom } from '@spur/engine';
 import type { AdapterSet } from '@spur/ports';
 import { z } from 'zod';
 import { apiChannelClients, apiChannelRegistry } from './channel-registry.ts';
@@ -21,7 +22,10 @@ import { createInboundHandler, stdoutLogger } from './wiring.ts';
 
 /**
  * Q-693: the largest body `inbound-http` accepts under `aws`, 4 MiB, so that a base64-encoded
- * body still fits Lambda's synchronous payload. A channel's smaller `maxBodyBytes` still applies.
+ * body still fits Lambda's synchronous payload. It applies first, before the body is read or any
+ * channel is looked up. Then the smaller of the channel's `maxBodyBytes` and the file cap
+ * (`SPUR_MAX_FILE_BYTES`, NFR-06) applies as the body is read (WP-715). A file cap below 4 MiB
+ * lowers this first check too.
  */
 export const AWS_INBOUND_BODY_CAP = 4 * 1024 * 1024;
 
@@ -67,9 +71,10 @@ function declaredLength(event: HttpApiEventV2): number | undefined {
 }
 
 /**
- * The `inbound-http` handler (WP-602b deliverable 3): a body over the Q-693 cap is answered with
- * 413 `FILE_TOO_LARGE` before it is read or decoded and before any channel lookup; anything else
- * goes to the same handler as the local mount, which applies the channel's own `maxBodyBytes`.
+ * The `inbound-http` handler (WP-602b deliverable 3): a body over the Q-693 cap, or over a lower
+ * file cap, is answered with 413 `FILE_TOO_LARGE` before it is read or decoded and before any
+ * channel lookup; anything else goes to the same handler as the local mount, which applies the
+ * smaller of the channel's own `maxBodyBytes` and the file cap (WP-715).
  */
 export function createInboundLambda(
   source: Record<string, string | undefined>,
@@ -77,6 +82,9 @@ export function createInboundLambda(
 ): (event: HttpApiEventV2) => Promise<HttpApiResultV2> {
   // Refuses an AWS endpoint override, as every `aws` entry does (section 4).
   const env = parseAwsAdapterEnv(source);
+  // NFR-06 (WP-715): the worker's file cap, by the same parser; CONFIG_INVALID on a bad value.
+  const maxFileBytes = maxFileBytesFrom(source);
+  const bodyCap = Math.min(AWS_INBOUND_BODY_CAP, maxFileBytes);
   const logger = options.logger ?? stdoutLogger;
   const adapters = options.adapters ?? createAwsAdapters(source, { logger });
   const channels = apiChannelRegistry({
@@ -101,6 +109,7 @@ export function createInboundLambda(
     metrics: (line) => {
       process.stdout.write(`${line}\n`);
     },
+    maxFileBytes,
   });
   const { SPUR_MTLS_DOMAIN: mtlsDomain } = mtlsEnvSchema.parse(source);
   /** A request API Gateway authenticated by mutual TLS on the mTLS domain (Q-694 point 2). */
@@ -111,8 +120,8 @@ export function createInboundLambda(
   const handle = async (event: HttpApiEventV2): Promise<HttpApiResultV2> => {
     // Q-693: refused before the body is read.
     const declared = declaredLength(event);
-    if (declared !== undefined && declared > AWS_INBOUND_BODY_CAP) return tooLarge();
-    if (bodyBytes(event) > AWS_INBOUND_BODY_CAP) return tooLarge();
+    if (declared !== undefined && declared > bodyCap) return tooLarge();
+    if (bodyBytes(event) > bodyCap) return tooLarge();
     // REQ-CH-008: the verified certificate subject is the http-in edge context; a request that
     // came through CloudFront has none, so a channel that requires mTLS refuses it.
     const clientIdentity = viaMtls(event) ? clientIdentityOf(event) : undefined;

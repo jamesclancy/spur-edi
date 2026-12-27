@@ -29,7 +29,10 @@ export interface WorkerOptions {
   metrics?: MetricsSink;
   /** Defaults to the stages registered in `packages/engine`; tests pass their own. */
   stages?: readonly StageDefinition[];
-  /** The size caps; `fileLimitsFrom(env)` reads them. Default: 50 MB and no large-file path. */
+  /**
+   * The size caps; `fileLimitsFrom(env)` reads them. Default: 50 MB and no large-file path. The
+   * receive sink and the flush stage take `maxFileBytes` (NFR-06, WP-715).
+   */
   limits?: FileLimits;
   /** Attempts of a `large` job (CR-048); `largeAttemptLimitFrom(env)` reads it. Default 3. */
   largeAttemptLimit?: number;
@@ -77,12 +80,15 @@ export function adaptersFor(env: Record<string, string | undefined>, log: LogSin
  * Builds the adapter set named by `SPUR_RUNTIME` and the worker over it (REQ-ARC-002). There is
  * no default: a worker that fell back to memory adapters would acknowledge jobs it cannot see.
  * Throws `CONFIG_INVALID` when the value is missing or unknown, or its environment is invalid.
+ * The size caps come from the environment (`fileLimitsFrom`), for the receive sink and the flush
+ * stage alike (NFR-06, WP-715). Tests may pass their own adapter set.
  */
 export function buildWorker(
   env: Record<string, string | undefined>,
   options: WorkerOptions,
+  adapters: AdapterSet = adaptersFor(env, options.log ?? stdoutLog),
 ): Worker {
-  return createWorker(adaptersFor(env, options.log ?? stdoutLog), {
+  return createWorker(adapters, {
     limits: fileLimitsFrom(env),
     largeAttemptLimit: largeAttemptLimitFrom(env),
     ...options,
