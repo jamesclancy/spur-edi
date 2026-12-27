@@ -1,6 +1,8 @@
 # Holdout scenario format
 
 > Approved by the spec owner on 2026-12-23, with the two outbound checks below added. Describes the format only, contains no scenarios.
+>
+> Amended by CR-065 (approved 2026-12-27; applied 2026-12-27), with the spec owner's decisions on Q-891 and Q-892 of the same day: twin values from the target, status faults, `s3` and `as2` twins and reads on `--target aws`, clean-up and the offline check.
 
 Spec refs: section 1 rule 4; section 17 "Holdout scenarios", "Phase gates"; section 3 "Config bundle"; WP-522 (bundle format); WP-314 (the runner); Q-253.
 
@@ -62,7 +64,7 @@ Holdout scenarios live in the separate `spur-holdout` repository, which only the
 | `tags` | yes | Exactly one of `critical` or `standard` (section 17). |
 | `description` | yes | One line. Shown in the report, so it must not quote payload content. |
 | `bundle` | yes | The config bundle, applied to a fresh tenant before the scenario runs. |
-| `secrets` | no | Values for channels whose secrets the bundle leaves out (bundles never carry secrets, REQ-DB-006). Only twin credentials belong here. |
+| `secrets` | no | Values for channels whose secrets the bundle leaves out (bundles never carry secrets, REQ-DB-006). Only twin credentials belong here. In format 2 a value may be exactly a twin token (see "Twin values from the target"). |
 | `inbound` | yes | Files to drop, in order. `channel` is an inbound channel code from the bundle. `name` is the remote file name (default: the file's base name). `afterSeconds` is a delay from the scenario start (default 0). |
 | `expect.outbound` | no | Files the twin of an outbound channel must hold when the scenario ends. `name` may be a glob (`*`, `?`) for names that carry generated values. `compare` is `byte` or `semantic`. |
 | `expect.extraOutbound` | no | Name globs, each with its `channel`, for outbound files that may appear without being listed in `expect.outbound`. Any other extra file fails the scenario (see "Outbound checks"). |
@@ -93,6 +95,53 @@ An inbound or outbound channel code in the manifest refers to a channel in the b
 
 The runner drops inbound files into the twin and reads outbound files from it.
 
+### Twins on `--target aws` (CR-065 section 3)
+
+On `--target aws`, the twins are those the target config names. Two rows gain an `aws` meaning:
+
+| Type | Drop (inbound) | Outbound read |
+| --- | --- | --- |
+| `s3` | Put at `<prefix><name>` in the twin bucket of the target config, with the operator's AWS credentials. | Objects under the outbound key prefix of the twin bucket. |
+| `as2` | The file is put in the twin's staging prefix and sent by the partner connector to the channel's server; before the first step the runner makes the agreement `{twin.agreementId}` that writes into the channel's inbox (REQ-CH-010), and deletes it when the scenario ends. | Files the partner twin's AS2 server stored under its received prefix for this scenario. |
+
+On `aws`, a drop, read or clean-up on `s3` touches only keys under a prefix that contains the scenario token, so scenarios never share or empty another's keys. Other rows keep their meaning.
+
+## Format 2 on the targets (CR-065)
+
+Format 2 is defined by CR-037 as approved. This section amends its section 5 (tokens) and choice 17, section 6 (twin rules, above), section 11 and decision point 5 (faults on `aws`), and section 13 (observations).
+
+### Twin values from the target (CR-065 section 1, Q-891)
+
+These tokens each name a value the target supplies for the channel's twin: on `local`, the compose twin's own values (Q-886); on `aws`, the target config's entry for the channel's type. They join `{scenario}` and `{twin.url}` of CR-037 section 5.
+
+| Token | Types | Value |
+| --- | --- | --- |
+| `{twin.host}`, `{twin.port}` | `sftp`, `ftp`, `ftps`, `s3`, `smtp`, `imap`, `pop3` | Host and port at which the product reaches the twin. On `aws`, from the target config; when the config gives none, the bundle's own value (Q-520). With a fault proxy active (local), the proxy. |
+| `{twin.user}` | `sftp`, `ftp`, `ftps`, `smtp`, `imap`, `pop3` | The twin account's user name. |
+| `{twin.hostKeys}` | `sftp` | The twin's host-key fingerprints. Allowed only as the whole value of `hostKeys`, which it replaces with a list. |
+| `{twin.ca}` | `ftps`, `smtp`, `imap`, `pop3` | The PEM CA certificate that signs the twin's TLS certificate (a public value), for `caCertificate`. |
+| `{twin.bucket}`, `{twin.region}` | `s3` | The twin bucket and its region. |
+| `{twin.connectorId}` | `as2` (out) | The Transfer Family connector that sends to the AS2 partner twin. |
+| `{twin.serverId}`, `{twin.agreementId}` | `as2` (in) | The server that receives from the partner twin, and the agreement the runner makes for this scenario's channel (see "Twins on `--target aws`"). |
+| `{twin.password}` | `sftp`, `ftp`, `ftps`, `smtp`, `imap`, `pop3` | The twin account's password. Allowed only in `secrets` (below). |
+
+Where tokens may appear:
+- `channels.<code>.settings` and `prepare`, with every token above but `{twin.password}`.
+- `secrets.<channel code>.<field>`, whose value may be exactly `{twin.password}` and nothing else, with one exception: in `smtp`, `imap` and `pop3` channels, whose user name is a secret field, `secrets.<code>.username` may be exactly `{twin.user}` (Q-891). That is the only other place a token may appear in a secret field. A value that mixes text and a token is refused.
+- Format 1 manifests may not use tokens in `secrets` (unknown-token rule, exit 2).
+
+A token outside its row's types, or `{twin.password}` outside `secrets`, is an invalid scenario (exit 2). A token the target has no value for fails the scenario's setup, before any tenant is made, with `channel <code>: <token> has no value on target <target>`. The report never shows a token's value.
+
+### Status faults on `--target aws` (CR-065 section 2)
+
+A `fault` step with `fault: channel`, `mode: status` (with `status`, and `times` or none for always) or `mode: clear`, on an `http-out` channel, is available on `--target aws`: the runner sets the behaviour of the staging HTTP twin on that channel's capture path, and clears it when the scenario ends, pass or fail. Every other `fault` step, and `clock` and `housekeeping` steps, stay local only and fail on `aws` with `step <n> (<do>): not available on target aws`. A status fault on a channel whose `url` is not on the configured HTTP twin fails the step.
+
+### Observations on `--target aws` (CR-065 section 6)
+
+- `expect.runs`: read through the API's `runs`.
+- `expect.channels`: `lastSuccess` from the channel's `lastSuccessAt`; `failures` and `errorCode` from the channel's `consecutiveFailures` and `lastErrorCode` (CR-065 decision point 2, option a).
+- `expect.archives`: read from the scenario tenant's archive prefix (`t/<tenantId>/archive/`) in the staging payload bucket with the operator's own AWS credentials, read-only (CR-065 decision point 3, option a).
+
 ## Outbound checks
 
 The runner makes these checks on every scenario:
@@ -122,6 +171,16 @@ A manifest may list extra ignored values per expected file with `ignore`, an arr
 - The runner takes the scenario root as an argument, `--scenarios <path>`, or from the `SPUR_HOLDOUT_DIR` environment variable. The path must be outside this repository; the runner refuses a path inside its own checkout.
 - `--set <A|B|C|D>` picks the set and `--target <local|aws>` the stack. `local` is the default; `aws` (staging) is for G6.
 - Each scenario runs in its own fresh tenant. Scenarios of one set may run in parallel; scenarios never share a tenant.
+- **Every target refuses before setup.** A scenario that needs something the target cannot offer fails before its tenant is made.
+- **Offline check.** `spur-holdout check --scenarios <path> [--set <id>] --target <local|aws> [--target-config <file>]` loads the scenarios and the config, and lists, one line per scenario the target cannot run, `<set>/<name>: <reason>`, then a count line. It makes no network call, creates no tenant and runs nothing. The reasons are those `run` would fail the scenario's setup with. Exit code 0 when every scenario can run, 1 when one cannot, 2 for usage errors or an invalid scenario.
+- **Clean-up on `aws`.** When a scenario ends, pass, fail or interrupted, the runner deactivates every channel of its tenant (`active: false`), clears its faults, deletes its agreements and twin keys, and revokes the tenant's API keys, the admin key last. A clean-up step that fails does not change the scenario's result; the report lists it by scenario name and what remained (Q-883).
+
+### Target config (CR-065 section 5, Q-892)
+
+Described for the scenario author; it is no manifest field. The `--target aws` config gives per twin type the values of "Twin values from the target", plus, for secrets, a reference: `{ "env": "<variable>" }` or `{ "file": "<absolute path>" }`. A literal secret in the config is refused (exit 2). The file must be outside the runner's checkout and outside the scenario root.
+
+- The `mailbox` entry serves `imap` and `pop3` channels. Its `port` is the port of `imap` channels; an optional `mailbox.pop3Port` is the port of `pop3` channels. Without it, a `pop3` channel's `{twin.port}` is the bundle's own (Q-520), as for any value the config leaves out (Q-892).
+- On `--target local`, which takes no config, `{twin.ca}` of an `ftps` channel comes from the PEM file that the `SPUR_HOLDOUT_FTPS_CA_FILE` environment variable names. Without it, that token has no value on `local`, and the scenario fails before its tenant is made (Q-892).
 
 ## Report
 
@@ -153,3 +212,10 @@ Exit code 0 when every chosen set meets its threshold, 1 otherwise, 2 for usage 
 10. Report format, failure symptom wording and exit codes 0, 1 and 2.
 11. An unexpected outbound file fails the scenario unless `expect.extraOutbound` allows it.
 12. Control numbers must not repeat, although the semantic compare ignores their values.
+
+Choices 13 to 18 are CR-037's (approved 2026-12-24). Added by CR-065 (approved 2026-12-27):
+
+19. Twin values come from the target; scenarios name them by token, and `secrets` may hold only `{twin.password}` as a token, or `{twin.user}` as the `username` of a mail channel (Q-891).
+20. Status faults on `http-out` run on `aws`; other faults stay local.
+21. On `aws`, each scenario's tenant is closed down when it ends: channels inactive, keys revoked.
+22. `spur-holdout check` reports, by scenario name and reason only, what a target cannot run.

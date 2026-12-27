@@ -1,6 +1,6 @@
 # CR-065: Holdout format for set D on `--target aws`: twin values, status faults, twins, reads and clean-up
 
-Raised by: Planner (P6, holdout runner) · Date: 2026-12-27 · Status: approved
+Raised by: Planner (P6, holdout runner) · Date: 2026-12-27 · Status: approved; applied to `specs/holdout-format.md` on 2026-12-27
 Changes: `specs/holdout-format.md` as amended by CR-037 (approved 2026-12-24): section 5 (tokens),
 section 6 (twin rules), section 11 and decision point 5 (faults on `aws`), section 13
 (observations), "Running". This CR proposes the text. It does not edit that file, which the spec
