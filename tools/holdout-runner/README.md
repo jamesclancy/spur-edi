@@ -45,6 +45,7 @@ apiUrl: https://api.staging.example.com/graphql
 # inboundUrl: https://in.staging.example.com   # base of /inbound/...; default the apiUrl origin
 migrate: { functionName: spur-staging-migrate, region: eu-west-1 }
 runnerEmail: holdout-runner@example.com        # signed in once on staging
+archives: { bucket: spur-staging-payload-123, region: eu-west-1 }   # expect.archives (WP-608g)
 twins:
   sftp:
     host: sftp.twins.internal                  # where the product reaches it ({twin.host})
@@ -57,7 +58,8 @@ twins:
   ftp: { host: ftp.twins.internal, username: holdout, password: { file: /home/me/.spur/ftp } }
   ftps: { host: ftp.twins.internal, username: holdout, password: { file: /home/me/.spur/ftp },
           caCertificate: "-----BEGIN CERTIFICATE-----..." }            # {twin.ca}, a public value
-  http: { url: https://twins.staging.example.com }
+  http: { url: https://twins.staging.example.com }   # http-in, http-out and status faults
+  s3: { bucket: spur-staging-twin, region: eu-west-1 }   # {twin.bucket}, {twin.region}
   smtp: { apiUrl: https://mailpit.staging.example.com, host: mail.twins.internal, port: 587 }
   mailbox:                                     # imap and pop3 channels
     imaps: mail.staging.example.com:993        # where this runner reads the mailboxes
@@ -84,6 +86,7 @@ targets:
 | `{twin.user}` | `sftp`, `ftp`, `ftps`, `smtp`, `imap`, `pop3` | settings; for mail types, whose user name is a secret field, exactly as `secrets.<code>.username` (Q-891) |
 | `{twin.hostKeys}` | `sftp` | the whole value of `settings.hostKeys`, which becomes a list |
 | `{twin.ca}` | `ftps`, `smtp`, `imap`, `pop3` | `settings.caCertificate` |
+| `{twin.bucket}`, `{twin.region}` | `s3` | `settings.bucket`, `settings.region`; on local the bundle's own (WP-608g) |
 | `{twin.password}` | `sftp`, `ftp`, `ftps`, `smtp`, `imap`, `pop3` | only as the whole value of a `secrets.<code>.<field>` |
 
 On `--target local` they take the compose stack's values (`src/local/twin-defaults.ts`, Q-886):
@@ -96,7 +99,8 @@ Host and port stay the bundle's. A token the target has no value for fails the s
 tenant is made: `channel <code>: <token> has no value on target <target>`.
 
 Never production (Q-690): as WP-608's load generator does, a config naming `spur-prod-` or
-`spur-production-` in the migrate function or in any URL or twin host is refused. The function
+`spur-production-` in the migrate function, in any URL or twin host, or in the `archives` or
+`twins.s3` bucket is refused. The function
 must be a `spur-<env>-` one, and a set `SPUR_ENV` must equal `env`.
 
 For each scenario the runner invokes `create-tenant` on the migrate function once, with the
@@ -106,13 +110,40 @@ without a key fails the scenario's setup and is never retried. The key stays in 
 never printed, logged or written to the report. The bundle is imported and channels are bound
 through GraphQL with that key, artifacts are read through `artifacts`, `artifact` and `trace`
 only, and keys for roles below admin are made by the admin with `createApiKey` when an `action`
-step needs one. The runner's own operations are sent as persisted documents listed in
-`persisted-documents.json` (`pnpm --filter @spur/holdout-runner manifest:update` rewrites it); the
-staging API loads that manifest when the environment is not prod (Q-867, WP-608c). Tenant settings, faults, `clock` and
-`housekeeping` steps, console journeys, runs, channel health, archives, and the `s3`, `as2` and
-`localdir` twins are not available on this target: a scenario that needs one fails before its
-tenant is made, with a reason naming it. The offline proof is `test/aws-target.int.test.ts`,
-against the local API.
+step needs one. Every operation the runner sends, the seven operator actions of `action` steps and
+their lookups included (Q-882, CR-065's recorded decision), is a persisted document listed in
+`persisted-documents.json` (`pnpm --filter @spur/holdout-runner manifest:update` rewrites it) and
+goes by id only; a document outside it is refused before any request. The staging API loads that
+manifest when the environment is not prod (Q-867, WP-608c), so it must be deployed with the
+current manifest before set D (G6-08).
+
+What else runs on this target (WP-608g, CR-065 sections 2, 3 and 6):
+
+- **Status faults.** A `fault` step with `fault: channel` and `mode: status` (or `clear`) on an
+  `http-out` channel sets the HTTP twin's answer on that channel's capture path (`twins.http`),
+  always or for the next `times` requests; every status fault ends with the scenario, pass or fail,
+  before the clean-up. A channel whose `url` is not on that twin fails the step.
+- **`expect.runs`** through `runs`, from one day before the scenario start; **`expect.channels`**
+  through `lastSuccessAt`, `consecutiveFailures` and `lastErrorCode` of `channels`.
+- **`expect.archives`** reads `t/<tenantId>/archive/<channelId>/` of the scenario's own tenant in
+  the `archives` bucket with the operator's credentials, read-only; any other key is refused before
+  S3 is asked. Without `archives` in the config, a scenario that reads archives cannot run.
+- **The `s3` twin** in the `twins.s3` bucket, signed with the operator's default credential chain
+  (no endpoint). A channel bound to another bucket, or whose key prefix (or a folder) lacks the
+  scenario token, fails the setup naming the channel, so scenarios never share or empty another's
+  keys: bind it as `prefix: '{scenario}/in/'`. Staging's `s3` adapter requires the channel's own
+  credentials (Q-704), which a scenario cannot name by token yet.
+
+Tenant settings, the other faults, `clock` and `housekeeping` steps, console journeys, and the
+`as2` and `localdir` twins are not available on this target: a scenario that needs one fails before
+its tenant is made, with a reason naming it. The offline proof is `test/aws-target.int.test.ts`,
+against the local API (a second instance in production mode for WP-608g).
+
+**Operator permissions (Q-884).** Beyond `lambda:InvokeFunction` on the migrate function: for the
+`s3` twin, `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:ListBucket` on the twin
+bucket; for archives, `s3:GetObject`, `s3:ListBucket` and `kms:Decrypt` on the payload bucket's
+archive prefix. A person provisions the twin bucket and its bucket policy for the staging worker
+role once per environment; the runner deploys nothing (Q-690).
 
 **Clean-up.** When a scenario ends, passed, failed, failed at setup or interrupted with Ctrl-C,
 the runner closes its tenant down: every channel is set `active: false` with `upsertChannel`, so
@@ -245,7 +276,7 @@ text, field values, URLs or accessibility node details.
 
 A console server adds about one `next start` process per running scenario with console steps.
 
-## Faults (`fault` steps, local target only)
+## Faults (`fault` steps; on `aws` status faults only)
 
 `fault` steps (CR-037 section 11, WP-314n) reach only the scenario's own stack and twins, and every
 fault ends when the scenario ends, whether it passed or not. On `--target aws` a fault step fails

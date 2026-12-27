@@ -3,8 +3,10 @@ import { createHash } from 'node:crypto';
 // The fixed GraphQL operations the runner sends (WP-314, WP-608d). Each is a persisted document
 // (REQ-API-006): the `aws` target sends its hash only, as the `spur` CLI does (WP-607), and
 // persisted-documents.json lists them. `pnpm --filter @spur/holdout-runner manifest:update`
-// rewrites that file after a change here; a unit test fails while they differ. Operation steps
-// of a scenario (CR-037 section 9) are its own documents and are sent as they are (Q-867).
+// rewrites that file after a change here; a unit test fails while they differ. The operator
+// actions of `action` steps (CR-037 section 9) are fixed runner operations too, here since
+// WP-608g: CR-065's recorded decision replaced Q-867 point 2, so no operation is sent as text on
+// `aws`, where a production-mode API accepts persisted documents only.
 
 export const UPLOAD = `mutation HoldoutUpload {
   createUpload(purpose: CONFIG_BUNDLE, filename: "bundle.zip") { uploadKey url headers }
@@ -21,8 +23,15 @@ export const APPLY = `mutation HoldoutApply($key: String!, $hash: String!) {
 
 export const RUN = 'query HoldoutRun($id: ID!) { run(id: $id) { id status } }';
 
-export const CHANNELS =
-  'query HoldoutChannels { channels { id code name direction type settings } }';
+/**
+ * The tenant's channels, with the health fields `expect.channels` reads (CR-065 decision point 2,
+ * WP-608g): `lastSuccessAt`, `consecutiveFailures`, `lastErrorCode`.
+ */
+export const CHANNELS = `query HoldoutChannels {
+  channels {
+    id code name direction type settings lastSuccessAt consecutiveFailures lastErrorCode
+  }
+}`;
 
 export const SECRET = `mutation HoldoutSecret($id: ID!, $secret: JSON!) {
   setChannelSecret(channelId: $id, secret: $secret) { errors { code field } }
@@ -72,6 +81,67 @@ export const REVOKE_KEY = `mutation HoldoutRevokeKey($id: ID!) {
   revokeApiKey(id: $id) { deletedId errors { code field } }
 }`;
 
+/** The tenant's runs from `from` on (REQ-API-011, CR-065 section 6): `expect.runs` on `aws`. */
+export const RUNS = `query HoldoutRuns($filter: RunFilter!, $after: String) {
+  runs(filter: $filter, first: 100, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    edges { node { trigger status route { code } } }
+  }
+}`;
+
+// The section 13 mutations of `action` steps (CR-037 section 9, Q-882: all seven), and the
+// lookups by code; each call still passes the API's role rules as the scenario's member.
+const ACTION_RUN = 'run { id status } errors { code }';
+
+export const ACTION_RETRY = `mutation HoldoutRetry($ids: [ID!]!) {
+  retryArtifacts(ids: $ids) { ${ACTION_RUN} }
+}`;
+
+export const ACTION_REPROCESS = `mutation HoldoutReprocess($ids: [ID!]!) {
+  reprocessArtifacts(ids: $ids) { ${ACTION_RUN} }
+}`;
+
+export const ACTION_RESEND = `mutation HoldoutResend($ids: [ID!]!, $channelId: ID) {
+  resendArtifacts(ids: $ids, channelId: $channelId) { ${ACTION_RUN} }
+}`;
+
+export const ACTION_DISCARD = `mutation HoldoutDiscard($ids: [ID!]!, $reason: String!) {
+  discardArtifacts(ids: $ids, reason: $reason) { affected errors { code } }
+}`;
+
+export const ACTION_RUN_ROUTE = `mutation HoldoutRunRoute($id: ID!) {
+  runRoute(routeId: $id) { ${ACTION_RUN} }
+}`;
+
+export const ACTION_PUBLISH = `mutation HoldoutPublish($id: ID!) {
+  publishMapping(mappingId: $id) { mapping { id } errors { code } }
+}`;
+
+export const ACTION_TEST_CHANNEL =
+  'mutation HoldoutTestChannel($id: ID!) { testChannel(id: $id) { ok errorCode } }';
+
+/** The run an action started, polled until it ends. */
+export const ACTION_RUN_POLL = 'query HoldoutActionRun($id: ID!) { run(id: $id) { id status } }';
+
+export const ROUTE_IDS = 'query HoldoutRoutes { routes { id code } }';
+export const MAPPING_IDS = 'query HoldoutMappings { mappings { id code } }';
+export const CHANNEL_IDS = 'query HoldoutChannelIds { channels { id code } }';
+
+/** The documents of `action` steps (WP-608g). */
+export const ACTION_DOCUMENTS: readonly string[] = [
+  ACTION_RETRY,
+  ACTION_REPROCESS,
+  ACTION_RESEND,
+  ACTION_DISCARD,
+  ACTION_RUN_ROUTE,
+  ACTION_PUBLISH,
+  ACTION_TEST_CHANNEL,
+  ACTION_RUN_POLL,
+  ROUTE_IDS,
+  MAPPING_IDS,
+  CHANNEL_IDS,
+];
+
 export const DOCUMENTS: readonly string[] = [
   UPLOAD,
   PREVIEW,
@@ -87,6 +157,8 @@ export const DOCUMENTS: readonly string[] = [
   CLEANUP_CHANNELS,
   API_KEYS,
   REVOKE_KEY,
+  RUNS,
+  ...ACTION_DOCUMENTS,
 ];
 
 /** `sha256:<hex>` of a document's text, the id the API's manifests are keyed by (Q-581). */

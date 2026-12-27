@@ -8,6 +8,7 @@ import {
   type TwinTokens,
   tokensIn,
 } from './bindings.ts';
+import { availableOnAws } from './faults.ts';
 import { FEATURES, type Feature, unsupported } from './features.ts';
 import type { Expect2 } from './format2.ts';
 import type { TwinChannel } from './local/twins/driver.ts';
@@ -19,10 +20,13 @@ import type { TargetProfile } from './target.ts';
 // fails a scenario with them before its tenant is made, and `spur-holdout check` prints them, so
 // the two never disagree (Q-885). The step code and the session keep their own guards.
 
-/** Steps the `aws` target does not offer (CR-037 decision point 5). */
-const AWS_LOCAL_STEPS = new Set(['fault', 'clock', 'housekeeping']);
-/** Expectations the `aws` target cannot read yet (Q-867 point 3; WP-608g adds them). */
-const AWS_NO_EXPECT = ['runs', 'channels', 'archives'] as const;
+/**
+ * Steps the `aws` target does not offer (CR-037 decision point 5); of `fault` steps it runs
+ * status faults on `http-out` channels (CR-065 section 2, WP-608g).
+ */
+const AWS_LOCAL_STEPS = new Set(['clock', 'housekeeping']);
+/** Expectations a target may be unable to read (`TargetProfile.unreadable`, WP-608g). */
+const READS = ['runs', 'channels', 'archives'] as const;
 
 /** The scenario root of a scenario folder (`<root>/sets/<set>/<name>`). */
 export const rootOf = (scenario: Scenario): string => dirname(dirname(dirname(scenario.folder)));
@@ -84,13 +88,21 @@ export async function cannotRun(
   const m = scenario.manifest;
   const reasons = unsupported(m, features).map((f) => `${f} is not supported by this runner yet`);
   if (m.format === 2 && target.kind === 'aws') {
+    const types = target.profile === undefined ? undefined : await bundleChannels(scenario);
     for (const [i, step] of (m.steps ?? []).entries()) {
-      if (AWS_LOCAL_STEPS.has(step.do)) {
+      const type =
+        step.do === 'fault' && step.fault === 'channel'
+          ? (types?.get(step.channel ?? '')?.type ?? (types === undefined ? undefined : ''))
+          : undefined;
+      if (AWS_LOCAL_STEPS.has(step.do) || (step.do === 'fault' && !availableOnAws(step, type))) {
         reasons.push(`step ${i + 1} (${step.do}): not available on target aws`);
       }
     }
-    for (const key of AWS_NO_EXPECT) {
-      if (observationsOf(scenario).some((e) => e[key] !== undefined)) {
+    for (const key of READS) {
+      if (
+        target.profile?.unreadable?.includes(key) === true &&
+        observationsOf(scenario).some((e) => e[key] !== undefined)
+      ) {
         reasons.push(`expect.${key}: not available on target aws`);
       }
     }

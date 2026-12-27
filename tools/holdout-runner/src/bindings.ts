@@ -13,6 +13,9 @@ export interface TwinTokens {
   user?: string;
   hostKeys?: readonly string[];
   ca?: string;
+  /** The `s3` twin bucket and its region (CR-065 section 1, WP-608g). */
+  bucket?: string;
+  region?: string;
   /** Resolved for the scenario only; never printed (the report scrubber holds it). */
   password?: string;
 }
@@ -35,6 +38,8 @@ export interface TwinValues {
   user?: string | undefined;
   hostKeys?: readonly string[] | undefined;
   ca?: string | undefined;
+  bucket?: string | undefined;
+  region?: string | undefined;
   password?: TwinSecret | undefined;
 }
 
@@ -53,6 +58,8 @@ export const TWIN_TOKEN_TYPES: Readonly<Record<string, readonly string[]>> = {
   '{twin.user}': SERVER_TYPES,
   '{twin.hostKeys}': ['sftp'],
   '{twin.ca}': ['ftps', 'smtp', 'imap', 'pop3'],
+  '{twin.bucket}': ['s3'],
+  '{twin.region}': ['s3'],
   '{twin.password}': SERVER_TYPES,
 };
 
@@ -66,6 +73,8 @@ const FIELD: Readonly<Record<string, keyof TwinTokens>> = {
   '{twin.user}': 'user',
   '{twin.hostKeys}': 'hostKeys',
   '{twin.ca}': 'ca',
+  '{twin.bucket}': 'bucket',
+  '{twin.region}': 'region',
   '{twin.password}': 'password',
 };
 
@@ -84,6 +93,8 @@ export function mergeTwinTokens(
   if (values?.user !== undefined) out.user = values.user;
   if (values?.hostKeys !== undefined) out.hostKeys = values.hostKeys;
   if (values?.ca !== undefined) out.ca = values.ca;
+  if (values?.bucket !== undefined) out.bucket = values.bucket;
+  if (values?.region !== undefined) out.region = values.region;
   if (password !== undefined) out.password = password;
   return out;
 }

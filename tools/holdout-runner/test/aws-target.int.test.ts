@@ -5,11 +5,19 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import type { LambdaInvoke } from '@spur/adapters-aws';
+import {
+  bootstrapBucket,
+  createAwsS3ClientFactory,
+  createLocalS3Client,
+  type LambdaInvoke,
+  parseLocalStackEnv,
+} from '@spur/adapters-aws';
 import { SystemClock } from '@spur/adapters-local';
 import { startLocalServer } from '@spur/api/src/node-adapter.ts';
 import { buildApi } from '@spur/api/src/wiring.ts';
+import type { S3ClientFactory } from '@spur/channels';
 import {
   createDbClient,
   createTenantWithAdmin,
@@ -24,6 +32,8 @@ import {
 } from '@spur/db';
 import { apiKey, appUser, channel } from '@spur/db/schema';
 import type { LogSink } from '@spur/engine';
+import { startSimulatorService } from '@spur/partner-simulator/src/service.ts';
+import { WebhookInbox } from '@spur/partner-simulator/src/webhook.ts';
 import { buildLocalRuntime, demoRouteInput, type LocalRuntime } from '@spur/worker/local';
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -33,10 +43,14 @@ import { migratedDatabase, type TestDatabase } from '../../../packages/db/test/h
 import { parseTargetConfig } from '../src/aws/config.ts';
 import { createAwsTarget } from '../src/aws/target.ts';
 import { closeOnInterrupt, main } from '../src/cli.ts';
+import { ROUTE_IDS } from '../src/documents.ts';
+import { folderArchiveStore } from '../src/local/archives.ts';
 import { createLocalTarget } from '../src/local/target.ts';
 import { localTwinValues } from '../src/local/twin-defaults.ts';
+import { httpTwinDrivers } from '../src/local/twins/http.ts';
 import { defaultTwinDrivers, mailTwinDrivers } from '../src/local/twins/index.ts';
 import { createMailboxDriver } from '../src/local/twins/mailbox.ts';
+import { createS3Driver } from '../src/local/twins/s3.ts';
 import { localWorkerStarter } from '../src/local/worker.ts';
 import type { Target } from '../src/target.ts';
 import { tempRoot } from './helpers.ts';
@@ -751,8 +765,9 @@ describe('WP-608f twin tokens and tenant clean-up on the stand-in', () => {
       scrub: target.scrub,
       async open(setup) {
         const session = await target.open(setup);
-        // A role key, as an operator action would make (CR-037 section 9).
-        const answer = await session.graphql?.('viewer', 'query B608fRoutes { routes { id } }', {});
+        // A role key, as an operator action would make (CR-037 section 9); WP-608g: with one of
+        // the runner's persisted action documents, as the aws target sends no other.
+        const answer = await session.graphql?.('viewer', ROUTE_IDS, {});
         expect(answer?.errors).toEqual([]);
         ready.push(...(await keysOf(session.tenantId)));
         return session;
@@ -788,3 +803,469 @@ async function keysOf(tenantId: string): Promise<string[]> {
     await withTenant(owner.db, tenantId, (tx) => tx.select({ id: apiKey.id }).from(apiKey))
   ).map((k) => k.id);
 }
+
+// WP-608g on the stand-in (Q-690): status faults on the HTTP twin, operator actions, runs,
+// channel health, archives and the `s3` twin on --target aws, against a second instance of the
+// stand-in API in production mode, which accepts the runner's persisted documents only
+// (REQ-API-006). The HTTP twin is the partner simulator in this process, behind a recording proxy
+// that counts the product's attempts; the `s3` twin is the compose S3 server, passed to the aws
+// target as its client factory, and the archive "bucket" is the stand-in's own blob folder.
+
+const TWIN_BUCKET = 'b608g-twin';
+const ARCHIVE_BUCKET = 'b608g-payload';
+
+describe('WP-608g status faults, actions and reads on the stand-in', () => {
+  let simulator: { port: number; close(): Promise<void> };
+  let proxy: Server;
+  let proxyUrl: string;
+  let prodApi: ReturnType<typeof buildApi>;
+  let prodServer: Server;
+  let prodUrl: string;
+  let readsBundle: Uint8Array;
+  /** The product's requests on capture paths, as the twin answered them. */
+  const attempts: { path: string; status: number }[] = [];
+  const s3Credentials = () => inject('s3Credentials');
+  const s3Endpoint = () => inject('s3Endpoint');
+  const realS3 = createAwsS3ClientFactory();
+  /** The compose S3 server, whatever the config says: the stand-in of the operator's chain. */
+  const localS3: S3ClientFactory = (c) =>
+    realS3({ ...c, endpoint: s3Endpoint(), forcePathStyle: true, credentials: s3Credentials() });
+
+  /** The aws target's S3 client: the archive bucket is the stand-in's blob folder. */
+  const standInS3: S3ClientFactory = (c) => {
+    const s3 = localS3(c);
+    const folder = folderArchiveStore(join(demoRoot, 'blobs'));
+    return {
+      list: async (bucket, prefix, limit) =>
+        bucket === ARCHIVE_BUCKET
+          ? (await folder.list(prefix)).map((key) => ({ key, size: 0, lastModified: new Date() }))
+          : s3.list(bucket, prefix, limit),
+      get: async (bucket, key) =>
+        bucket === ARCHIVE_BUCKET
+          ? Readable.from([Buffer.from(await folder.read(key))])
+          : s3.get(bucket, key),
+      put: (...args) => s3.put(...args),
+      copy: (...args) => s3.copy(...args),
+      delete: (...args) => s3.delete(...args),
+      head: (...args) => s3.head(...args),
+      headBucket: (...args) => s3.headBucket(...args),
+    };
+  };
+
+  beforeAll(async () => {
+    simulator = await startSimulatorService({
+      host: '127.0.0.1',
+      port: 0,
+      personas: [],
+      webhooks: new WebhookInbox(),
+      context: () => {
+        throw new Error('no persona runs here');
+      },
+    });
+    const sim = `http://127.0.0.1:${simulator.port}`;
+    proxy = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        const headers = Object.fromEntries(
+          Object.entries(req.headers).filter(
+            ([k, v]) => typeof v === 'string' && !['host', 'content-length'].includes(k),
+          ),
+        ) as Record<string, string>;
+        const body = chunks.length === 0 ? undefined : Buffer.concat(chunks);
+        fetch(`${sim}${req.url ?? '/'}`, { method: req.method ?? 'GET', headers, body })
+          .then(async (answer) => {
+            const path = new URL(req.url ?? '/', sim).pathname;
+            if (path.startsWith('/capture/')) attempts.push({ path, status: answer.status });
+            const bytes = Buffer.from(await answer.arrayBuffer());
+            const type = answer.headers.get('content-type');
+            res.writeHead(answer.status, type === null ? {} : { 'content-type': type }).end(bytes);
+          })
+          .catch(() => res.writeHead(502).end());
+      });
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+    proxyUrl = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+    // REQ-API-006: the staging API as it runs, persisted documents only.
+    prodApi = buildApi(
+      { ...env, PORT: '0', SPUR_ENV: 'production', SPUR_PERSISTED_DOCUMENTS: MANIFEST },
+      silent,
+      runtime.adapters,
+    );
+    prodServer = await startLocalServer({ graphql: prodApi.yoga, port: 0, host: '127.0.0.1' });
+    prodUrl = `http://127.0.0.1:${(prodServer.address() as AddressInfo).port}/graphql`;
+    const s3 = createLocalS3Client(
+      parseLocalStackEnv({
+        SPUR_S3_ENDPOINT: s3Endpoint(),
+        SPUR_AWS_ACCESS_KEY_ID: s3Credentials().accessKeyId,
+        SPUR_AWS_SECRET_ACCESS_KEY: s3Credentials().secretAccessKey,
+      }),
+    );
+    await bootstrapBucket(s3, TWIN_BUCKET);
+    s3.destroy();
+    readsBundle = await readsDemoBundle();
+  });
+
+  afterAll(async () => {
+    prodServer?.close();
+    await prodApi?.close();
+    proxy?.close();
+    await simulator?.close();
+    realS3.destroy();
+  });
+
+  async function upsert(input: Record<string, unknown>): Promise<string> {
+    const data = await asAcme<{ upsertChannel: { channel: { id: string }; errors: unknown[] } }>(
+      'mutation ($input: ChannelInput!) { upsertChannel(input: $input) { channel { id } errors { code field } } }',
+      { input },
+    );
+    expect(data.upsertChannel.errors, String(input.code)).toEqual([]);
+    return data.upsertChannel.channel.id;
+  }
+
+  /**
+   * acme's demo route with `demo-out` on the HTTP twin (three quick retries), `demo-in` archived,
+   * an sftp channel polled every second that only ever gets a wrong password, and an `s3` channel
+   * on the compose S3 server; exported, then acme's channels are put back.
+   */
+  async function readsDemoBundle(): Promise<Uint8Array> {
+    const connection = {
+      host: sftp.getHost(),
+      port: sftp.getMappedPort(22),
+      username: SFTP_USER,
+      hostKeys: sftpHostKeys,
+    };
+    const demoIn = {
+      id: DEMO_IDS.channels.in,
+      code: 'demo-in',
+      name: 'demo-in',
+      direction: 'IN',
+      type: 'sftp',
+      settings: {
+        ...connection,
+        inboundPath: '/upload/in',
+        minAgeSeconds: 0,
+        postAction: 'delete',
+      },
+      scheduleCron: '* * * * * *',
+    };
+    const demoOut = {
+      id: DEMO_IDS.channels.out,
+      code: 'demo-out',
+      name: 'demo-out',
+      direction: 'OUT',
+      type: 'sftp',
+      settings: { ...connection, outboundPath: '/upload/out' },
+    };
+    await upsert({ ...demoIn, archive: true });
+    await upsert({
+      ...demoOut,
+      type: 'http-out',
+      settings: { url: `${proxyUrl}/capture/b608g-bundle`, maxRetries: 3, retryDelaySeconds: 0 },
+    });
+    await upsert({
+      code: 'sftp-auth',
+      name: 'sftp-auth',
+      direction: 'IN',
+      type: 'sftp',
+      settings: { ...connection, inboundPath: '/upload/auth', minAgeSeconds: 0 },
+      scheduleCron: '* * * * * *',
+    });
+    await upsert({
+      code: 's3-in',
+      name: 's3-in',
+      direction: 'IN',
+      type: 's3',
+      settings: {
+        bucket: TWIN_BUCKET,
+        region: 'us-east-1',
+        endpoint: s3Endpoint(),
+        forcePathStyle: true,
+        prefix: 'b608g-bundle/',
+      },
+    });
+    // The whole configuration: the route needs its grammars, mapping and code lists too.
+    const data = await asAcme<{ exportConfig: { bundle: { id: string } } }>(
+      'mutation { exportConfig(scope: { all: true }) { bundle { id } errors { code } } }',
+    );
+    const stream = await runtime.adapters.blobs.get(
+      `t/${SEED_IDS.tenants.acme}/bundles/${data.exportConfig.bundle.id}.zip`,
+    );
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(chunk as Buffer);
+    await upsert(demoIn);
+    await upsert(demoOut);
+    return Buffer.concat(chunks);
+  }
+
+  const httpOut = { settings: { url: '{twin.url}/capture/{scenario}' } };
+  const secrets = { 'demo-in': { password: SFTP_PASSWORD } };
+  const drop = { do: 'drop', channel: 'demo-in', file: 'inbound/orders.edi' };
+  const status = (code: number, times?: number) => ({
+    do: 'fault',
+    fault: 'channel',
+    channel: 'demo-out',
+    mode: 'status',
+    status: code,
+    ...(times === undefined ? {} : { times }),
+  });
+  const outFile = { kind: 'file', direction: 'out' };
+
+  /** Format 2 scenarios of set D on the reads bundle, written outside the checkout. */
+  async function scenarios(manifests: Record<string, Record<string, unknown>>): Promise<string> {
+    const fixture = JSON.parse(await readFile(new URL('scenario.json', FIXTURE), 'utf8'));
+    const root = await tempRoot();
+    for (const [name, m] of Object.entries(manifests)) {
+      const folder = join(root, 'sets', 'D', name);
+      await cp(FIXTURE, folder, { recursive: true });
+      await writeFile(join(folder, 'bundle.zip'), readsBundle);
+      await writeFile(
+        join(folder, 'scenario.json'),
+        JSON.stringify({
+          format: 2,
+          set: 'D',
+          tags: ['critical'],
+          description: 'Synthetic WP-608g scenario.',
+          bundle: 'bundle.zip',
+          timeBudgetSeconds: fixture.timeBudgetSeconds,
+          ...m,
+        }),
+      );
+    }
+    return root;
+  }
+  const outbound = async () =>
+    JSON.parse(await readFile(new URL('scenario.json', FIXTURE), 'utf8')).expect.outbound[0];
+
+  const worker = () => localWorkerStarter({ env, db: app.db, log: silent, runtime });
+  const localTarget = () =>
+    createLocalTarget({
+      apiUrl,
+      db: app.db,
+      startWorker: worker(),
+      twins: {
+        ...defaultTwinDrivers,
+        ...httpTwinDrivers({ twinUrl: proxyUrl }),
+        s3: () =>
+          createS3Driver({ clientFactory: realS3, stack: { credentials: s3Credentials() } }),
+      },
+      archives: folderArchiveStore(join(demoRoot, 'blobs')),
+    });
+  const made: { tenantId: string; key: string }[] = [];
+  const awsConfig = {
+    apiUrl: '',
+    migrate: { functionName: 'spur-staging-migrate', region: 'eu-west-1' },
+    runnerEmail: RUNNER_EMAIL,
+    archives: { bucket: ARCHIVE_BUCKET, region: 'us-east-1' },
+    twins: { sftp: {}, http: { url: '' }, s3: { bucket: TWIN_BUCKET, region: 'us-east-1' } },
+  };
+  async function awsRun(root: string) {
+    const config = {
+      ...awsConfig,
+      apiUrl: prodUrl,
+      twins: { ...awsConfig.twins, http: { url: proxyUrl } },
+    };
+    const file = join(await tempRoot(), 'stand-in.json');
+    await writeFile(file, JSON.stringify(config));
+    const target = createAwsTarget({
+      config: parseTargetConfig(JSON.stringify(config)),
+      invoke: async ({ payload }) => {
+        const { command, ...input } = JSON.parse(payload);
+        const result = await createTenantWithAdmin(owner.db, input, { clock: new SystemClock() });
+        made.push({ tenantId: result.tenantId, key: result.apiKey ?? '' });
+        return { payload: JSON.stringify({ command, ...result }) };
+      },
+      serveTenant: worker(),
+      s3ClientFactory: standInS3,
+    });
+    return run(root, ['--target', 'aws', '--target-config', file], target);
+  }
+  const failures = (r: Awaited<ReturnType<typeof run>>) =>
+    Object.fromEntries(
+      r.report.sets[0].failures.map((f: { scenario: string; symptoms: string[] }) => [
+        f.scenario,
+        f.symptoms,
+      ]),
+    );
+  /** Section 17: no key, bucket, prefix, id or payload in what a run printed. */
+  function clean(printed: string) {
+    expect(printed).not.toContain('spur_');
+    for (const value of [
+      TWIN_BUCKET,
+      ARCHIVE_BUCKET,
+      SFTP_PASSWORD,
+      ...made.map((m) => m.tenantId),
+    ]) {
+      expect(printed).not.toContain(value);
+    }
+    expect(printed).not.toMatch(/PAYLOAD-|t\/[0-9a-f-]{36}\//);
+  }
+
+  it('WP-608g AC1 AC2 REQ-CH-009 CR-065 section 2 a 503 for two attempts recovers on the third, a final 400 ends in error with no further attempt; no behaviour is left after a pass or a failure', async () => {
+    const expected = await outbound();
+    const root = await scenarios({
+      'g-recover': {
+        secrets,
+        channels: { 'demo-out': httpOut },
+        steps: [status(503, 2), drop],
+        expect: { outbound: [expected] },
+      },
+      'g-reject': {
+        secrets,
+        channels: { 'demo-out': httpOut },
+        steps: [status(400), drop],
+        expect: { artifacts: [{ match: outFile, status: 'error' }] },
+      },
+      'g-reject-fails': {
+        secrets,
+        channels: { 'demo-out': httpOut },
+        steps: [status(400), drop],
+        expect: { outbound: [expected] },
+        timeBudgetSeconds: 10,
+      },
+    });
+    attempts.length = 0;
+    const aws = await awsRun(root);
+    expect(failures(aws)).toEqual({
+      'g-reject-fails': [expect.stringContaining('outbound')],
+    });
+    // REQ-CH-009: per scenario path, the statuses the twin answered the product with.
+    const byPath = new Map<string, number[]>();
+    for (const a of attempts) byPath.set(a.path, [...(byPath.get(a.path) ?? []), a.status]);
+    const answered = [...byPath.values()].map((s) => s.join(',')).sort();
+    expect(answered).toEqual(['400', '400', '503,503,200']);
+    // AC2: through the twin's control API, nothing is left on any path.
+    const left = await (await fetch(`${proxyUrl}/_captures/behaviour`)).json();
+    expect(left).toEqual({ behaviours: [] });
+    // The same scenarios on --target local give the same results.
+    const local = await run(root, [], localTarget());
+    expect(failures(local)).toEqual(failures(aws));
+    expect(await (await fetch(`${proxyUrl}/_captures/behaviour`)).json()).toEqual({
+      behaviours: [],
+    });
+    clean(aws.printed);
+  });
+
+  it('WP-608g AC4 AC5 AC6 AC7 AC8 REQ-API-011 REQ-CH-011 REQ-CH-012 runs, channel health (a refused login too), archives and the s3 twin give the same results on aws as on local', async () => {
+    const expected = await outbound();
+    const reads = {
+      'r-pass': {
+        secrets,
+        channels: { 'demo-out': httpOut },
+        steps: [drop],
+        expect: {
+          outbound: [expected],
+          runs: [{ match: { trigger: 'schedule', route: 'DEMO-ORDERS' }, status: 'ok' }],
+          channels: [{ channel: 'demo-in', failures: 0, lastSuccess: 'set' }],
+          archives: [{ channel: 'demo-in', name: 'orders.edi', count: 1 }],
+        },
+      },
+      'r-wrong': {
+        secrets,
+        channels: { 'demo-out': httpOut },
+        steps: [drop],
+        expect: {
+          outbound: [expected],
+          runs: [{ match: { trigger: 'resend' }, count: 1 }],
+          channels: [{ channel: 'demo-in', errorCode: 'CHANNEL_AUTH' }],
+          archives: [{ channel: 'demo-in', name: 'never-*' }],
+        },
+        timeBudgetSeconds: 15,
+      },
+      // REQ-CH-005, SPEC-Q-546: a pull channel whose login is refused, observed only.
+      'r-auth': {
+        secrets: { 'sftp-auth': { password: 'b608g-wrong-password' } },
+        steps: [
+          { do: 'wait', until: { channels: [{ channel: 'sftp-auth', failures: { min: 1 } }] } },
+        ],
+        expect: {
+          channels: [
+            {
+              channel: 'sftp-auth',
+              failures: { min: 1 },
+              lastSuccess: 'unset',
+              errorCode: 'CHANNEL_AUTH',
+            },
+          ],
+        },
+        timeBudgetSeconds: 30,
+      },
+      's3-drop': {
+        channels: {
+          's3-in': {
+            settings: {
+              bucket: '{twin.bucket}',
+              region: '{twin.region}',
+              prefix: '{scenario}/in/',
+            },
+          },
+        },
+        steps: [{ do: 'drop', channel: 's3-in', file: 'inbound/orders.edi' }],
+        expect: { remote: [{ channel: 's3-in', name: 'orders.edi', state: 'present' }] },
+        timeBudgetSeconds: 15,
+      },
+    };
+    const local = await run(await scenarios(reads), [], localTarget());
+    const shared = {
+      's3-shared': {
+        channels: { 's3-in': { settings: { bucket: '{twin.bucket}', prefix: 'shared/in/' } } },
+        steps: [{ do: 'drop', channel: 's3-in', file: 'inbound/orders.edi' }],
+        expect: { remote: [{ channel: 's3-in', name: 'orders.edi', state: 'present' }] },
+      },
+    };
+    const aws = await awsRun(await scenarios({ ...reads, ...shared }));
+    const symptoms = failures(local);
+    expect(Object.keys(symptoms)).toEqual(['r-wrong']);
+    expect(symptoms['r-wrong']).toEqual([
+      'archive entry 1 on channel demo-in: expected at least 1 match, got 0 within 15 s',
+      'run trigger=resend: expected 1 match, got 0 within 15 s',
+      'channel demo-in errorCode expected CHANNEL_AUTH, got none within 15 s',
+    ]);
+    // CR-065 section 3: on aws, a prefix without the scenario token fails setup naming the channel.
+    expect(failures(aws)).toEqual({
+      ...symptoms,
+      's3-shared': [expect.stringMatching(/^setup failed: channel s3-in: .*scenario token/)],
+    });
+    // Drops and clean-up touched only the scenario's own keys: nothing is left in the twin bucket.
+    expect(
+      await localS3({ region: 'us-east-1', forcePathStyle: true }).list(TWIN_BUCKET, ''),
+    ).toEqual([]);
+    clean(aws.printed);
+    clean(local.printed);
+  });
+
+  it('WP-608g AC3 REQ-API-006 REQ-API-009 Q-882 retry, resend, reprocess, runRoute and testChannel pass on aws against an API that accepts persisted documents only', async () => {
+    const root = await scenarios({
+      'a-actions': {
+        secrets,
+        channels: { 'demo-out': httpOut },
+        steps: [
+          status(400),
+          drop,
+          { do: 'wait', until: { artifacts: [{ match: outFile, status: 'error' }] } },
+          { do: 'fault', fault: 'channel', channel: 'demo-out', mode: 'clear' },
+          { do: 'action', action: 'retry', target: { match: outFile }, as: 'operator' },
+          { do: 'action', action: 'resend', target: { match: outFile } },
+          {
+            do: 'action',
+            action: 'reprocess',
+            target: { match: { kind: 'file', direction: 'in' } },
+          },
+          { do: 'action', action: 'runRoute', target: { route: 'DEMO-ORDERS' } },
+          { do: 'action', action: 'testChannel', target: { channel: 'demo-in' } },
+        ],
+        expect: {
+          // Retry, resend and reprocess each deliver once more.
+          extraOutbound: [{ channel: 'demo-out', name: '*' }],
+          runs: ['retry', 'resend', 'reprocess', 'manual'].map((trigger) => ({
+            match: { trigger },
+            status: 'ok',
+          })),
+        },
+      },
+    });
+    const aws = await awsRun(root);
+    expect(failures(aws)).toEqual({});
+    clean(aws.printed);
+  });
+});

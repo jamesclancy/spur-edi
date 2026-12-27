@@ -6,7 +6,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { type AwsTargetConfig, parseTargetConfig } from '../src/aws/config.ts';
 import { createAwsTarget } from '../src/aws/target.ts';
 import { main } from '../src/cli.ts';
-import { persistedManifest } from '../src/documents.ts';
+import { CHANNEL_IDS, persistedManifest } from '../src/documents.ts';
 import { FEATURES } from '../src/features.ts';
 import type { TwinDriver } from '../src/local/twins/driver.ts';
 import { SetupError } from '../src/target.ts';
@@ -183,7 +183,7 @@ function fakeRemote(channelType = 'mem') {
         roleKeys.push(`${tenant} ${secret}`);
         return { createApiKey: { secret, errors: [] } };
       },
-      HoldoutAction: () => ({ me: { ok: true } }),
+      HoldoutChannelIds: () => ({ channels: [{ id: 'c-in', code: 'in' }] }),
     };
     if (failing.cleanup && CLEANUP_OPS.includes(op)) {
       return Response.json({ errors: [{ extensions: { code: 'THROTTLED' } }] });
@@ -512,10 +512,10 @@ describe('WP-608d aws target', () => {
   it('WP-608d CR-037 section 9 an action as a role below admin uses a key the admin makes once for that role', async () => {
     const remote = fakeRemote();
     const session = await awsTarget(remote).open(setup());
-    const action = 'query HoldoutAction { me { ok } }';
+    // WP-608g: an action's documents are the runner's own persisted operations.
     for (let i = 0; i < 2; i++) {
-      expect(await session.graphql?.('operator', action, {})).toEqual({
-        data: { me: { ok: true } },
+      expect(await session.graphql?.('operator', CHANNEL_IDS, {})).toEqual({
+        data: { channels: [{ id: 'c-in', code: 'in' }] },
         errors: [],
       });
     }
@@ -523,7 +523,7 @@ describe('WP-608d aws target', () => {
     expect(made).toHaveLength(1);
     expect(made[0]?.body.variables).toMatchObject({ scopes: ['operator'] });
     // The action itself went with the operator key, not the admin key.
-    const sent = remote.calls.filter((c) => c.op === 'HoldoutAction');
+    const sent = remote.calls.filter((c) => c.op === 'HoldoutChannelIds');
     expect(sent).toHaveLength(2);
     await session.close();
   });
@@ -770,7 +770,7 @@ describe('WP-608f aws target: twin values, scrubber, clean-up and check', () => 
   it('WP-608f AC6 REQ-SEC-005 a scenario that ends closes its tenant down: channels inactive, role keys and then the admin key revoked', async () => {
     const remote = fakeRemote();
     const session = await awsTarget(remote).open(setup());
-    await session.graphql?.('operator', 'query HoldoutAction { me { ok } }', {});
+    await session.graphql?.('operator', CHANNEL_IDS, {});
     remote.calls.length = 0;
     expect(await session.close()).toEqual({ cleanup: [] });
     expect(remote.active.get(session.tenantId)).toEqual(new Set());
@@ -840,7 +840,8 @@ describe('WP-608f aws target: twin values, scrubber, clean-up and check', () => 
       root,
       'c-expect',
       'mem',
-      v2({ expect: { runs: [{ match: {}, status: 'ok' }] } }),
+      // WP-608g: runs and channels are read on aws; archives need `archives` in the config.
+      v2({ expect: { archives: [{ channel: 'in', name: '*' }] } }),
     );
     await writeTyped(
       root,
@@ -860,7 +861,7 @@ describe('WP-608f aws target: twin values, scrubber, clean-up and check', () => 
     const expected = [
       'A/a-feature: step capture is not supported by this runner yet',
       'A/b-step: step 2 (clock): not available on target aws',
-      'A/c-expect: expect.runs: not available on target aws',
+      'A/c-expect: expect.archives: not available on target aws',
       'A/d-tenant: tenant settings: not available on target aws',
       'A/e-type: channel in: the aws target has no twin for type as2 yet',
       'A/f-token: channel in: {twin.hostKeys} has no value on target aws',

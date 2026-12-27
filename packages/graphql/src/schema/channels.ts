@@ -34,6 +34,9 @@ export const Channel = builder.objectRef<ChannelRec>('Channel').implement({
     archive: t.exposeBoolean('archive'),
     active: t.exposeBoolean('active'),
     lastSuccessAt: t.expose('lastSuccessAt', { type: 'DateTime', nullable: true }),
+    // CR-065 decision point 2 (REQ-CH-011): the channel's health entry, as `lastSuccessAt`.
+    consecutiveFailures: t.int({ resolve: (c) => c.consecutiveFailures ?? 0 }),
+    lastErrorCode: t.string({ nullable: true, resolve: (c) => c.lastErrorCode ?? null }),
   }),
 });
 

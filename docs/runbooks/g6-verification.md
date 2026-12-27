@@ -106,10 +106,14 @@ Rules for every step:
 - **Who**: operator.
 - **Expected**: staging lists `/var/task/persisted/web.json`, `/var/task/persisted/cli.json` and
   `/var/task/persisted/holdout-runner.json`; prod lists only the first two
-  (`infra/cdk/test/api.test.ts` pins both). Run this before set D.
+  (`infra/cdk/test/api.test.ts` pins both). Run this before set D. The staging API must be deployed
+  from a commit whose `tools/holdout-runner/persisted-documents.json` is the runner's current one:
+  WP-608g added the operator actions, `runs` and the channel health fields, so an API deployed
+  before it refuses those documents (`BAD_USER_INPUT`) and set D's actions and reads fail. Compare
+  the deployed commit with the runner's (`git log -1 -- tools/holdout-runner/persisted-documents.json`).
 - **Evidence**: both outputs.
 
-### G6-09 Holdout set D on staging (WP-608d, WP-608f)
+### G6-09 Holdout set D on staging (WP-608d, WP-608f, WP-608g)
 
 - **Command**: first `spur-holdout check --scenarios <set D root> --set D --target aws --target-config staging-target.yaml`,
   which runs nothing and lists each scenario the target cannot run, with its reason. Fix the config
@@ -118,13 +122,17 @@ Rules for every step:
   (the config file is described in `tools/holdout-runner/README.md`, "The aws target"; it names
   twin passwords only as `{ env }` or `{ file }` references, so export the variables or place the
   files outside the checkout first). The runner user exists in the staging pool and has signed in
-  once; the twins the config names are deployed.
+  once; the twins the config names are deployed. For `s3` channels and archive reads (WP-608g,
+  Q-884), a person has provisioned the twin bucket (`twins.s3`) with a bucket policy for the
+  staging worker role, the config names the payload bucket as `archives`, and the operator's role
+  has the S3 and KMS permissions the runner README lists ("Operator permissions").
 - **Who**: operator (the holdout set's owner provides the scenarios; builders never see them).
 - **Expected**: 100% of critical scenarios and at least 98% overall pass (section 17 G6). A
   scenario that needs something `--target aws` cannot offer fails before its tenant is made, with
-  the reason `check` printed. Until WP-608g, set D holds no `action` steps; `--target aws` refuses
-  them before setup. G6-08 passed first: staging trusts `holdout-runner.json`, rebuilt
-  with the clean-up operations of WP-608f.
+  the reason `check` printed. Since WP-608g set D may hold `action` steps, status faults on
+  `http-out` channels, `expect.runs`, `expect.channels`, `expect.archives` and `s3` channels; the
+  runner clears every status fault on the HTTP twin when its scenario ends. G6-08 passed first:
+  staging trusts `holdout-runner.json`, rebuilt with the operations of WP-608f and WP-608g.
 - **Evidence**: the `check` output, `set-d.json` and the printed pass rates (failures by scenario
   and symptom only).
 - **Clean-up**: the runner closes each scenario tenant down itself when the scenario ends, also on

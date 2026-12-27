@@ -19,6 +19,7 @@ import { parseEdi, sniffEdi } from './compare/edi.ts';
 import type { GrammarBook } from './compare/grammars.ts';
 import { parseIgnore, picks } from './compare/ignore.ts';
 import type { ConsoleScenario } from './console/index.ts';
+import { availableOnAws } from './faults.ts';
 import { CAPTURE_IN_TEXT, CAPTURE_TOKEN, type Step } from './format2.ts';
 import type { Match } from './manifest.ts';
 import { needsEvents, observationSymptoms } from './observations.ts';
@@ -46,8 +47,10 @@ export interface StepEnv {
   grammars?: GrammarBook;
   /** The scenario's console, for `console` steps (WP-314m); absent when the run has none. */
   console?: ConsoleScenario;
-  /** The target's kind: `fault`, `clock` and `housekeeping` steps are local only (CR-037
-   * decision point 5). */
+  /**
+   * The target's kind: `clock` and `housekeeping` steps, and faults other than status faults on
+   * `http-out`, are local only (CR-037 decision point 5, CR-065 section 2).
+   */
   target?: 'local' | 'aws' | undefined;
 }
 
@@ -313,8 +316,9 @@ async function capture(
 
 /** Starts or clears a fault in the scenario's own stack (CR-037 section 11, WP-314n). */
 async function fault(env: StepEnv, step: StepOf<'fault'>): Promise<string | undefined> {
-  // CR-037 decision point 5: staging has no faults.
-  if (env.target === 'aws') return 'not available on target aws';
+  // CR-065 section 2: on staging, status faults on the HTTP twin only (the session checks the
+  // channel's type); every other fault stays local (CR-037 decision point 5).
+  if (env.target === 'aws' && !availableOnAws(step)) return 'not available on target aws';
   if (env.session.fault === undefined) return 'faults are not available on this target';
   try {
     await env.session.fault(step);

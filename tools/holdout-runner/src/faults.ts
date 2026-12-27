@@ -33,6 +33,19 @@ export interface BundleChannel {
   direction: string;
 }
 
+/**
+ * Whether `--target aws` runs a fault step (CR-065 section 2, WP-608g): `status` or `clear` on a
+ * channel fault, whose channel must be `http-out` (checked when its `type` is known). Every other
+ * fault stays local (CR-037 decision point 5).
+ */
+export function availableOnAws(step: FaultStep, type?: string): boolean {
+  return (
+    step.fault === 'channel' &&
+    (step.mode === 'status' || step.mode === 'clear') &&
+    (type === undefined || type === 'http-out')
+  );
+}
+
 const isChannelFault = (step: Step): step is ChannelFault =>
   step.do === 'fault' && step.fault === 'channel';
 

@@ -55,6 +55,7 @@ type Channel {
   hasSecret: Boolean!            # secrets are never returned (REQ-CH-004)
   scheduleCron: String, timezone: String, filenameTemplate: String, archive: Boolean!, active: Boolean!
   lastSuccessAt: DateTime        # REQ-CH-011
+  consecutiveFailures: Int!, lastErrorCode: String   # CR-065 decision point 2
 }
 input ChannelInput {
   id: ID, code: String!, name: String!, direction: Direction!, type: String!, settings: JSON!

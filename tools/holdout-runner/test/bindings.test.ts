@@ -662,8 +662,13 @@ describe('prepared folders and files (CR-037 section 5)', () => {
     await session.close();
     expect(await listAt(`in/${token}/`)).toEqual([]);
     expect(await listAt(`done/${token}/`)).toEqual([]);
-    // `{twin.host}` and `{twin.port}` of an s3 channel come from its endpoint.
-    expect(probe.tokens?.(channel)).toEqual({ host: 's3.twin.example', port: 7070 });
+    // `{twin.host}` and `{twin.port}` of an s3 channel come from its endpoint, and (WP-608g)
+    // `{twin.bucket}` from its bucket.
+    expect(probe.tokens?.(channel)).toEqual({
+      host: 's3.twin.example',
+      port: 7070,
+      bucket: 'partner-bucket',
+    });
   });
 
   it('WP-314g prepared folders on a twin without folders fail the setup naming the channel and type', async () => {

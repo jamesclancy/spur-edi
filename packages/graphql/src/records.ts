@@ -86,6 +86,12 @@ export interface ChannelRec {
   archive: boolean;
   active: boolean;
   lastSuccessAt: Time | null;
+  /**
+   * CR-065 decision point 2: from the same health entry as `lastSuccessAt`; 0 and null when the
+   * source has none (mocks, a channel never polled).
+   */
+  consecutiveFailures?: number;
+  lastErrorCode?: string | null;
 }
 
 export type RouteMode = 'translate' | 'passthrough';

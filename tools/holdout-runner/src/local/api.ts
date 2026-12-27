@@ -62,7 +62,9 @@ export function createApiClient(
 /**
  * Sends one operation and returns its answer as is: `data` and the codes of top-level errors
  * (REQ-API-004), for operator actions whose refusal is the expected outcome (CR-037 section 9).
- * Only a failed request or a body that is not GraphQL throws.
+ * Only a failed request or a body that is not GraphQL throws. With `persisted` (the `aws`
+ * target), the document is sent as its `documentId` only, and one the map lacks is refused before
+ * any request: the text path of Q-867 point 2 is gone (CR-065 recorded decision, WP-608g).
  */
 export async function graphqlAnswer(
   url: string,
@@ -70,14 +72,21 @@ export async function graphqlAnswer(
   query: string,
   variables: Record<string, unknown>,
   fetchFn: Fetch = fetch,
+  persisted?: ReadonlyMap<string, string>,
 ): Promise<GraphqlAnswer> {
   const operation = /(?:query|mutation)\s+(\w+)/.exec(query)?.[1] ?? 'request';
+  const documentId = persisted?.get(query);
+  if (persisted !== undefined && documentId === undefined) {
+    throw new SetupError(`${operation} is not a persisted document of the runner`);
+  }
   let body: { data?: unknown; errors?: { extensions?: { code?: unknown } }[] };
   try {
     const response = await fetchFn(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ query, variables }),
+      body: JSON.stringify(
+        documentId === undefined ? { query, variables } : { documentId, variables },
+      ),
     });
     body = (await response.json()) as typeof body;
   } catch {

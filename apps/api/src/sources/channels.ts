@@ -41,7 +41,10 @@ export interface ChannelsDeps extends ConfigArea {
   /** The policy the registry was built with (REQ-SEC-012); off when absent. */
   destinations?: DestinationPolicy;
   logger?: BaseLogger;
-  /** The Q-049 channel health entries, source of `lastSuccessAt` (CR-033); null when absent. */
+  /**
+   * The Q-049 channel health entries, source of `lastSuccessAt` (CR-033), `consecutiveFailures`
+   * and `lastErrorCode` (CR-065 decision point 2); none when absent.
+   */
   tracking?: TrackingStore;
   /** The deployment's own buckets, refused for `s3` channels under `aws` (Q-704). */
   deploymentBuckets?: readonly string[];
@@ -143,11 +146,18 @@ export function databaseChannelsSource(
   const inTenant = <T>(fn: (tx: TenantTx) => Promise<T>) =>
     withTenant(deps.db, tenantOf(tenantId), fn);
   const read = async (tx: TenantTx, id: string) => (await repo.getMany(tx, [id]))[0] ?? null;
-  // CR-033: `lastSuccessAt` comes from the channel's Q-049 health entry in the tracking store.
+  // CR-033, CR-065 decision point 2: the health fields come from the channel's Q-049 health
+  // entry in the tracking store, read under the request's tenant only (REQ-SEC-001).
   const withHealth = async (rec: ChannelRec): Promise<ChannelRec> => {
     if (deps.tracking === undefined) return rec;
     const state = createChannelStateStore(deps.tracking, clock, tenantOf(tenantId));
-    return { ...rec, lastSuccessAt: (await state.getHealth(rec.id)).lastSuccessAt };
+    const health = await state.getHealth(rec.id);
+    return {
+      ...rec,
+      lastSuccessAt: health.lastSuccessAt,
+      consecutiveFailures: health.consecutiveFailures,
+      lastErrorCode: health.lastErrorCode,
+    };
   };
   const healthOf = <T extends ChannelRec | null>(recs: T[]) =>
     Promise.all(recs.map((r) => (r === null ? r : withHealth(r)))) as Promise<T[]>;

@@ -70,6 +70,8 @@ export interface ConfigEnv {
   snapshots: MemoryConfigSnapshots;
   secrets: MemorySecretStore;
   remote: FakeRemote;
+  /** The tracking store behind the sources: channel health entries (WP-608g). */
+  tracking: ReturnType<typeof createMemoryTrackingStore>;
   logger: ReturnType<typeof captureLogger>;
   yoga: ReturnType<typeof createApiServer>;
   /** Shared pack grammar ids by editype. */
@@ -139,6 +141,7 @@ export async function startConfigEnv(
   const snapshots = new MemoryConfigSnapshots();
   const logger = captureLogger();
   const secrets = new MemorySecretStore({ logger });
+  const tracking = createMemoryTrackingStore({ clock });
   const channelRegistry = apiChannelRegistry({
     ...offlineChannelClients,
     clock,
@@ -163,7 +166,7 @@ export async function startConfigEnv(
     auditWriter: dbAuditWriter(createAuditRepository(app.db)),
     sources: realSources({
       db: app.db,
-      tracking: createMemoryTrackingStore({ clock }),
+      tracking,
       blobs,
       search: new MemorySearchIndex(),
       snapshots,
@@ -188,6 +191,7 @@ export async function startConfigEnv(
     snapshots,
     secrets,
     remote,
+    tracking,
     logger,
     yoga,
     shared,

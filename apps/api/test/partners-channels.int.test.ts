@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { SystemClock } from '@spur/adapters-local';
+import { createChannelStateStore } from '@spur/channels';
 import { SEED_IDS, withTenant } from '@spur/db';
 import {
   channel,
@@ -679,6 +681,45 @@ describe('AC11 REQ-SEC-001 REQ-DB-001 tenant A never reaches tenant B', () => {
       sql`select (select count(*) from partner) as partners, (select secret_ref from channel where id = ${B.channel}) as ref`,
     );
     expect(row).toEqual({ partners: '3', ref: null });
+  });
+});
+
+describe('WP-608g channel health fields (CR-065 decision point 2)', () => {
+  it('WP-608g AC5 REQ-CH-011 REQ-SEC-001 channels returns consecutiveFailures and lastErrorCode of the caller tenant only', async () => {
+    const created = await saved(E.channel, channelInput({ code: 'HEALTH-608G' }));
+    const read = 'query { channels { id consecutiveFailures lastErrorCode lastSuccessAt } }';
+    const health = async () => {
+      const data = (await query(read)) as { channels: { id: string }[] };
+      return { data, mine: data.channels.find((c) => c.id === created.id) };
+    };
+    // No health entry: 0 and null.
+    let { data, mine } = await health();
+    expect(mine).toEqual({
+      id: created.id,
+      consecutiveFailures: 0,
+      lastErrorCode: null,
+      lastSuccessAt: null,
+    });
+    // An entry of tenant B under the same channel id is not tenant A's (REQ-SEC-001).
+    const clock = new SystemClock();
+    await createChannelStateStore(ctx.tracking, clock, T.globex).recordPollFailure(
+      created.id,
+      'GLOBEX_ONLY',
+    );
+    ({ mine } = await health());
+    expect(mine).toMatchObject({ consecutiveFailures: 0, lastErrorCode: null });
+    const state = createChannelStateStore(ctx.tracking, clock, T.acme);
+    await state.recordPollFailure(created.id, 'CHANNEL_UNREACHABLE');
+    await state.recordPollFailure(created.id, 'CHANNEL_AUTH');
+    ({ data, mine } = await health());
+    expect(mine).toEqual({
+      id: created.id,
+      consecutiveFailures: 2,
+      lastErrorCode: 'CHANNEL_AUTH',
+      lastSuccessAt: null,
+    });
+    // Tenant B's own channel is not listed to A, with or without health.
+    expect(JSON.stringify(data)).not.toContain(B.channel);
   });
 });
 

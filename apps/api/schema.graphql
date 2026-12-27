@@ -383,6 +383,8 @@ type Channel {
   archive: Boolean!
   active: Boolean!
   lastSuccessAt: DateTime
+  consecutiveFailures: Int!
+  lastErrorCode: String
 }
 
 type ChannelPayload {

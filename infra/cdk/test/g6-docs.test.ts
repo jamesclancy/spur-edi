@@ -223,11 +223,12 @@ describe('WP-608c the G6 checklist', () => {
     expect(readme).toContain('(../runbooks/g6-verification.md');
   });
 
-  it('WP-608c AC12 Q-867 set D runs with --target aws --target-config, has no action steps, after the manifest check; WP-608e is merged first', () => {
+  it('WP-608c AC12 WP-608g set D runs with --target aws --target-config, may hold action steps, after the manifest check; WP-608e is merged first', () => {
     const [holdout] = stepNaming(/spur-holdout run/);
     expect(holdout?.body).toContain('--target aws --target-config');
     expect(holdout?.body).toContain('--set D');
-    expect(holdout?.body).toMatch(/no `action` steps/);
+    // WP-608g, CR-065 recorded decision: Q-867 point 2 no longer holds.
+    expect(holdout?.body).toMatch(/set D may hold `action` steps/);
     expect(holdout?.body).toContain('holdout-runner.json');
     expect(
       stepNaming(/WP-608e/)

@@ -1,21 +1,25 @@
 import type { LambdaInvoke } from '@spur/adapters-aws';
 import { SystemClock } from '@spur/adapters-local';
+import type { S3ClientFactory } from '@spur/channels';
 import type { Clock } from '@spur/ports';
 import { z } from 'zod';
 import type { TwinValues } from '../bindings.ts';
 import { PERSISTED, ROLE_KEY } from '../documents.ts';
 import { createApiClient, type Fetch, refuseErrors, userErrors } from '../local/api.ts';
+import { s3ArchiveStore } from '../local/archives.ts';
 import { createLocalTarget, type ScenarioTenant } from '../local/target.ts';
 import { createFtpDriver } from '../local/twins/ftp.ts';
 import { httpTwinDrivers } from '../local/twins/http.ts';
 import type { TwinDrivers } from '../local/twins/index.ts';
 import { createMailboxDriver } from '../local/twins/mailbox.ts';
+import { createS3Driver } from '../local/twins/s3.ts';
 import { createSftpDriver } from '../local/twins/sftp.ts';
 import { createSmtpDriver } from '../local/twins/smtp.ts';
 import { type Role, SetupError, type Target } from '../target.ts';
 import { apiArtifacts } from './artifacts.ts';
 import { tenantCloser } from './cleanup.ts';
 import type { AwsTargetConfig } from './config.ts';
+import { apiChannelHealth, apiRuns } from './reads.ts';
 import { secretFrom } from './secrets.ts';
 import { tenantCreator } from './tenant.ts';
 
@@ -49,7 +53,18 @@ export interface AwsTargetOptions {
   env?: Readonly<Record<string, string | undefined>>;
   /** The checkout secret files must stay out of; default the runner's own. */
   checkout?: string;
+  /**
+   * The S3 client of the `s3` twin and the archive reads (WP-608g): `createAwsS3ClientFactory`
+   * of `@spur/adapters-aws` on the operator's default credential chain; tests pass one for the
+   * local S3 server. Without it, an `s3` channel or an archive read fails the scenario.
+   */
+  s3ClientFactory?: S3ClientFactory;
 }
+
+/** The S3 client of a target built without one: every use fails the scenario, naming why. */
+const noS3Client: S3ClientFactory = () => {
+  throw new SetupError('the aws target has no S3 client');
+};
 
 /**
  * The CR-065 twin token values of the config by channel type (WP-608f deliverable 4): host and
@@ -83,6 +98,9 @@ export function awsTwinValues(
     const values = entry(type);
     if (values !== undefined) out[type] = values;
   }
+  // WP-608g: the twin bucket and region of `s3` channels (CR-065 section 1).
+  const s3 = config.twins.s3;
+  if (s3 !== undefined) out.s3 = { bucket: s3.bucket, region: s3.region };
   const mailbox = entry('mailbox');
   if (mailbox !== undefined) {
     out.imap = mailbox;
@@ -92,8 +110,12 @@ export function awsTwinValues(
 }
 
 /** The twin drivers of the kinds the config names, at its endpoints. */
-export function awsTwinDrivers(config: AwsTargetConfig, fetchFn?: Fetch): TwinDrivers {
-  const { sftp, ftp, ftps, http, smtp, mailbox } = config.twins;
+export function awsTwinDrivers(
+  config: AwsTargetConfig,
+  fetchFn?: Fetch,
+  s3ClientFactory: S3ClientFactory = noS3Client,
+): TwinDrivers {
+  const { sftp, ftp, ftps, http, smtp, mailbox, s3 } = config.twins;
   const box = mailbox === undefined ? undefined : { greenmailImaps: mailbox.imaps };
   return {
     ...(sftp === undefined ? {} : { sftp: () => createSftpDriver() }),
@@ -106,6 +128,16 @@ export function awsTwinDrivers(config: AwsTargetConfig, fetchFn?: Fetch): TwinDr
           ...(fetchFn === undefined ? {} : { fetch: fetchFn }),
         })),
     ...(smtp === undefined ? {} : { smtp: () => createSmtpDriver({ apiUrl: smtp.apiUrl }) }),
+    // CR-065 section 3: the twin bucket with the operator's credentials, scenario keys only.
+    ...(s3 === undefined
+      ? {}
+      : {
+          s3: (context) =>
+            createS3Driver({
+              clientFactory: s3ClientFactory,
+              remote: { bucket: s3.bucket, region: s3.region, scenario: context?.scenario ?? '' },
+            }),
+        }),
     ...(box === undefined
       ? {}
       : {
@@ -163,12 +195,24 @@ export function createAwsTarget(options: AwsTargetOptions): Target {
     };
   };
 
+  const s3Client = options.s3ClientFactory ?? noS3Client;
   const local = createLocalTarget({
     kind: 'aws',
     persisted: PERSISTED,
     fetch: fetchFn,
     clock,
-    twins: options.twins ?? awsTwinDrivers(config, options.fetch),
+    twins: options.twins ?? awsTwinDrivers(config, options.fetch, s3Client),
+    // CR-065 decision point 3: the payload bucket, read-only with the operator's credentials;
+    // the session limits every key to the scenario tenant's archive prefix of the channel.
+    ...(config.archives === undefined
+      ? {}
+      : {
+          archives: s3ArchiveStore(
+            s3Client,
+            { region: config.archives.region, forcePathStyle: false },
+            config.archives.bucket,
+          ),
+        }),
     twinValues,
     // WP-608f deliverable 5: each scenario tenant is closed down when its scenario ends.
     closeTenant: (tenant) => tenantCloser(client(tenant.key), tenant.key),
@@ -181,8 +225,12 @@ export function createAwsTarget(options: AwsTargetOptions): Target {
         const key = keys.get(tenantId);
         if (key === undefined) throw new SetupError('the scenario tenant has no key');
         const served = await options.serveTenant?.(tenantId);
+        const startedAt = clock.now().getTime();
         return {
-          artifacts: apiArtifacts(client(key), clock, clock.now().getTime()),
+          artifacts: apiArtifacts(client(key), clock, startedAt),
+          // CR-065 section 6: runs and channel health through the API, as `artifacts`.
+          runs: apiRuns(client(key), startedAt),
+          channelHealth: apiChannelHealth(client(key)),
           async stop() {
             keys.delete(tenantId);
             await served?.stop();
@@ -194,9 +242,16 @@ export function createAwsTarget(options: AwsTargetOptions): Target {
   });
   return {
     kind: 'aws',
-    ...(local.profile === undefined ? {} : { profile: local.profile }),
+    ...(local.profile === undefined
+      ? {}
+      : {
+          profile: {
+            ...local.profile,
+            unreadable: config.archives === undefined ? ['archives'] : [],
+          },
+        }),
     scrub: (text) => local.scrub?.(text) ?? text,
-    // CR-037 decision point 5: staging has no faults, so no fault proxy is started for them.
+    // CR-065 section 2: status faults on the HTTP twin only, which need no fault proxy.
     open: ({ faultChannels: _, ...setup }) => local.open(setup),
     close: () => local.close(),
   };
@@ -208,10 +263,14 @@ export async function awsTargetFromConfig(
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<Target> {
   // Loaded here only: the CLI's usage errors need no AWS SDK.
-  const { createOperatorLambdaInvoke } = await import('@spur/adapters-aws');
+  const { createAwsS3ClientFactory, createOperatorLambdaInvoke } = await import(
+    '@spur/adapters-aws'
+  );
   return createAwsTarget({
     config,
     env,
     invoke: createOperatorLambdaInvoke({ region: config.migrate.region }),
+    // WP-608g: no endpoint and no static keys, so the operator's default chain signs (Q-884).
+    s3ClientFactory: createAwsS3ClientFactory(),
   });
 }

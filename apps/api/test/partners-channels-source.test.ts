@@ -331,6 +331,24 @@ describe('WP-502 channels source', () => {
     expect((await source.list('out'))[0]?.lastSuccessAt).toBe(clock.now().toISOString());
   });
 
+  it('WP-608g AC5 REQ-CH-011 REQ-SEC-001 consecutiveFailures and lastErrorCode come from the health entry of the caller tenant', async () => {
+    const tracking = createMemoryTrackingStore({ clock });
+    const { source, record } = channelsSetup(tracking);
+    const made = ok(await source.upsert(out, record));
+    // Another tenant's entry under the same channel id is never read (REQ-SEC-001).
+    await createChannelStateStore(tracking, clock, T.globex).recordPollFailure(made.id, 'OTHER');
+    expect((await source.getChannels([made.id]))[0]).toMatchObject({
+      consecutiveFailures: 0,
+      lastErrorCode: null,
+    });
+    const state = createChannelStateStore(tracking, clock, T.acme);
+    await state.recordPollFailure(made.id, 'CHANNEL_UNREACHABLE');
+    await state.recordPollFailure(made.id, 'CHANNEL_AUTH');
+    const health = { consecutiveFailures: 2, lastErrorCode: 'CHANNEL_AUTH', lastSuccessAt: null };
+    expect((await source.getChannels([made.id]))[0]).toMatchObject(health);
+    expect((await source.list('out'))[0]).toMatchObject(health);
+  });
+
   it('REQ-SEC-003 a change that cannot be audited leaves the stored secret alone', async () => {
     const { source, record, secrets, rows } = channelsSetup();
     const { id } = ok(await source.upsert(out, record));

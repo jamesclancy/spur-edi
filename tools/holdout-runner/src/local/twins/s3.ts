@@ -25,10 +25,25 @@ export interface S3TwinStack {
   credentials: { accessKeyId: string; secretAccessKey: string };
 }
 
+/**
+ * The `s3` twin on `--target aws` (CR-065 section 3, WP-608g): the twin bucket of the target
+ * config, signed with the operator's default credential chain (no endpoint, no stack keys), and
+ * only keys under a prefix that holds the scenario token.
+ */
+export interface S3RemoteTwin {
+  /** The twin bucket and its region (`twins.s3` of the target config). */
+  bucket: string;
+  region: string;
+  /** The scenario token of the session: every prefix the twin touches must contain it. */
+  scenario: string;
+}
+
 export interface S3TwinOptions {
   /** `createAwsS3ClientFactory` from `@spur/adapters-aws`; unit tests pass a memory server's. */
   clientFactory: S3ClientFactory;
-  stack: S3TwinStack;
+  /** The local stack's keys; absent on `aws`, where `remote` is given instead. */
+  stack?: S3TwinStack;
+  remote?: S3RemoteTwin;
 }
 
 // The connection fields of section 11 row `s3`, with the defaults of the worker's s3 adapter, so
@@ -64,15 +79,32 @@ async function bytesOf(stream: Readable): Promise<Buffer> {
  * in progress (REQ-ENG-006). Failures name the channel only; the target's guard words them.
  */
 export function createS3Driver(options: S3TwinOptions): TwinDriver {
+  const { remote } = options;
   const locationOf = (channel: TwinChannel): S3Location => {
     const s = twinSettings(channel, settingsSchema);
+    const prefix = normalizePrefix((channel.direction === 'in' ? s.prefix : s.keyPrefix) ?? '');
+    if (remote !== undefined) {
+      // CR-065 section 3: the twin bucket only, and never a key another scenario could own.
+      if (s.bucket !== remote.bucket) {
+        throw twinError(channel, 'the bucket is not the twin bucket of the target config');
+      }
+      if (remote.scenario === '' || !prefix.includes(remote.scenario)) {
+        throw twinError(channel, 'the s3 key prefix must contain the scenario token on target aws');
+      }
+      return {
+        bucket: remote.bucket,
+        prefix,
+        config: { region: remote.region, forcePathStyle: false },
+      };
+    }
     // Without an endpoint the worker's channel goes to AWS itself; the twin never does.
     if (s.endpoint === undefined) {
       throw twinError(channel, 'the s3 twin needs the channel endpoint of the local S3 server');
     }
+    if (options.stack === undefined) throw twinError(channel, 'the s3 twin has no stack keys');
     return {
       bucket: s.bucket,
-      prefix: normalizePrefix((channel.direction === 'in' ? s.prefix : s.keyPrefix) ?? ''),
+      prefix,
       config: {
         region: s.region ?? 'us-east-1',
         endpoint: s.endpoint,
@@ -80,6 +112,15 @@ export function createS3Driver(options: S3TwinOptions): TwinDriver {
         credentials: options.stack.credentials,
       },
     };
+  };
+  /** On `aws`, a folder is a key prefix too: it must hold the scenario token (CR-065 section 3). */
+  const guardFolder = (channel: TwinChannel, folder: string): void => {
+    if (
+      remote !== undefined &&
+      (remote.scenario === '' || !normalizePrefix(folder).includes(remote.scenario))
+    ) {
+      throw twinError(channel, 'the s3 key prefix must contain the scenario token on target aws');
+    }
   };
   const clientOf = (l: S3Location): S3ChannelClient => options.clientFactory(l.config);
   const visibleKeys = async (client: S3ChannelClient, l: S3Location): Promise<string[]> =>
@@ -122,6 +163,7 @@ export function createS3Driver(options: S3TwinOptions): TwinDriver {
     },
     async listFolder(channel, _secrets, folder) {
       const l = locationOf(channel);
+      if (folder !== undefined) guardFolder(channel, folder);
       const at = folder === undefined ? l : { ...l, prefix: normalizePrefix(folder) };
       return (await visibleKeys(clientOf(at), at)).map(baseName).sort();
     },
@@ -133,10 +175,12 @@ export function createS3Driver(options: S3TwinOptions): TwinDriver {
         relocated(channel, channel.direction === 'in' ? 'prefix' : 'keyPrefix', folder),
       async exists(channel, _secrets, folder) {
         const l = locationOf(channel);
+        guardFolder(channel, folder);
         return (await clientOf(l).list(l.bucket, normalizePrefix(folder), 1)).length > 0;
       },
       async remove(channel, _secrets, folder) {
         const l = locationOf(channel);
+        guardFolder(channel, folder);
         const client = clientOf(l);
         const prefix = normalizePrefix(folder);
         if (prefix === '') return;
@@ -146,11 +190,21 @@ export function createS3Driver(options: S3TwinOptions): TwinDriver {
       },
     },
     tokens(channel) {
-      const { endpoint } = twinSettings(channel, settingsSchema);
-      if (endpoint === undefined || !URL.canParse(endpoint)) return {};
+      const { endpoint, bucket, region } = twinSettings(channel, settingsSchema);
+      // WP-608g: `{twin.bucket}` and `{twin.region}` are the bundle's own unless the target
+      // supplies them (Q-520, as host and port); on `aws` the config's (`twins.s3`).
+      const own = {
+        bucket: remote?.bucket ?? bucket,
+        ...(remote !== undefined
+          ? { region: remote.region }
+          : region === undefined
+            ? {}
+            : { region }),
+      };
+      if (endpoint === undefined || !URL.canParse(endpoint)) return own;
       const url = new URL(endpoint);
       const port = url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
-      return { host: url.hostname, port };
+      return { ...own, host: url.hostname, port };
     },
     async close() {},
   };

@@ -3,7 +3,7 @@
   "sha256:4a4ade0b603fdb44a27f4504e1278593b3c89200eac133ac817ca01160cf9bf5": "mutation HoldoutPreview($key: String!) { previewConfigImport(uploadKey: $key) { diffHash } }",
   "sha256:1ad86f20e720f9abd26b24a6e9748d8ef458ea6c49ddd881952c9e2d788f358b": "mutation HoldoutApply($key: String!, $hash: String!) {\n  applyConfigImport(uploadKey: $key, expectedDiffHash: $hash) {\n    run { id status } errors { code field }\n  }\n}",
   "sha256:01251d2abcf538fcecef77c33067cda3e460f15acac9475a0509ae6481346410": "query HoldoutRun($id: ID!) { run(id: $id) { id status } }",
-  "sha256:e32ab3de4c517dd10d04c00ef2ad443684778858e137f234e12ee5ad74037d78": "query HoldoutChannels { channels { id code name direction type settings } }",
+  "sha256:4b6462336b28886382072da87fd1ab73b312ef0c9b673877fb9d47b14ed8631f": "query HoldoutChannels {\n  channels {\n    id code name direction type settings lastSuccessAt consecutiveFailures lastErrorCode\n  }\n}",
   "sha256:9aa86d8ec4f99bd6402af848bb3d7505d9bf6ed300c83768b468e3f5b00e0171": "mutation HoldoutSecret($id: ID!, $secret: JSON!) {\n  setChannelSecret(channelId: $id, secret: $secret) { errors { code field } }\n}",
   "sha256:8b75682dc624030a9f7958887911579538211bcdc9fe54fff82beb2badb8b885": "mutation HoldoutBind($input: ChannelInput!) {\n  upsertChannel(input: $input) { channel { settings } errors { code field } }\n}",
   "sha256:9be2b00ddc4ced2a8b411bf10f23ad531e889a3438783204461ea01f87601092": "mutation HoldoutRoleKey($name: String!, $scopes: [String!]!) {\n  createApiKey(name: $name, scopes: $scopes) { secret errors { code field } }\n}",
@@ -12,5 +12,17 @@
   "sha256:75e499fbf168341a696c1c2704fc0529e0add6e8069a0dc2f8a09bb662fa2044": "query HoldoutTrace($id: ID!) {\n  trace(artifactId: $id) { nodes { id } }\n}",
   "sha256:64a26699fecab13f64025fc019b34c66aa8c836eaf8d0e3ef7104624ada670c1": "query HoldoutCleanupChannels {\n  channels { id code name direction type settings scheduleCron timezone filenameTemplate archive active }\n}",
   "sha256:85d50ac06e5a1c64096656aec7756b954fb9a2a0a14e98cc7fc390109e653093": "query HoldoutApiKeys { apiKeys { id name revokedAt } }",
-  "sha256:7781c0714fc3737dda8ce2115057e7a5df488ce8c71c12727417a9a3a7378df6": "mutation HoldoutRevokeKey($id: ID!) {\n  revokeApiKey(id: $id) { deletedId errors { code field } }\n}"
+  "sha256:7781c0714fc3737dda8ce2115057e7a5df488ce8c71c12727417a9a3a7378df6": "mutation HoldoutRevokeKey($id: ID!) {\n  revokeApiKey(id: $id) { deletedId errors { code field } }\n}",
+  "sha256:300ccdbd4573c1ad9bf01f23be7f1023885a2b0023b9968b31aebfd74203ccbd": "query HoldoutRuns($filter: RunFilter!, $after: String) {\n  runs(filter: $filter, first: 100, after: $after) {\n    pageInfo { hasNextPage endCursor }\n    edges { node { trigger status route { code } } }\n  }\n}",
+  "sha256:f4052434aada1127994080bc3256ab3d3b97c3ca7ae2dcf4a1c4c8b03d3f4c1f": "mutation HoldoutRetry($ids: [ID!]!) {\n  retryArtifacts(ids: $ids) { run { id status } errors { code } }\n}",
+  "sha256:21a980ce5d8466d03ef406fef93fb016db63237d9671918f6d54c80ac9364e9d": "mutation HoldoutReprocess($ids: [ID!]!) {\n  reprocessArtifacts(ids: $ids) { run { id status } errors { code } }\n}",
+  "sha256:bd117c4f7ab1dd6ad7563a285a461c2f93d24d5c4307fe438c7b5f6ed952f8c8": "mutation HoldoutResend($ids: [ID!]!, $channelId: ID) {\n  resendArtifacts(ids: $ids, channelId: $channelId) { run { id status } errors { code } }\n}",
+  "sha256:23e02b297eb4831fb42e8a94c057970d8f828d7bb2e4bde6f71e1cb2a4524fab": "mutation HoldoutDiscard($ids: [ID!]!, $reason: String!) {\n  discardArtifacts(ids: $ids, reason: $reason) { affected errors { code } }\n}",
+  "sha256:96cbb7d22a079771749b4b29ff663a79a3539760964fccb8b56651c0bf1f267c": "mutation HoldoutRunRoute($id: ID!) {\n  runRoute(routeId: $id) { run { id status } errors { code } }\n}",
+  "sha256:dea997b0aa9f7cd78a4532cd7125ad726c14070eb939f5bcaf82f0c9f73e673b": "mutation HoldoutPublish($id: ID!) {\n  publishMapping(mappingId: $id) { mapping { id } errors { code } }\n}",
+  "sha256:67366adfc3d652c1982eb4b4c1cf8b4af0890a75b26606b86564c793cd482e06": "mutation HoldoutTestChannel($id: ID!) { testChannel(id: $id) { ok errorCode } }",
+  "sha256:bddd345ae702d1b3eb19e7c3bb4176820dbbc19c848b8fa2a3652ffd6b5211bc": "query HoldoutActionRun($id: ID!) { run(id: $id) { id status } }",
+  "sha256:96b60ced1ea63e1c0ff70e9c5fa04b5a9a0f2503429780d47102952231a171d6": "query HoldoutRoutes { routes { id code } }",
+  "sha256:7075ea8a2eb842fa13b4850bb3f2bf87d596de20cffdc070cca93441210fa0dd": "query HoldoutMappings { mappings { id code } }",
+  "sha256:2f456ec2a60f8d499db6580e4cc1440db9eeb916da24db0ddf32a8b351dda063": "query HoldoutChannelIds { channels { id code } }"
 }

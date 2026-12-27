@@ -1,9 +1,23 @@
 // `action` steps (CR-037 section 9): an operator action through the section 13 mutations, as a
 // member of the scenario's tenant with a section 15 role, and the check of its outcome. Symptoms
 // name the step's action, role and outcome, and error codes; never an id, key, reason or message
-// (section 17 reporting rule, WP-314l AC7).
+// (section 17 reporting rule, WP-314l AC7). The documents are the runner's own persisted
+// operations (documents.ts, WP-608g), sent by id on `aws`.
 import { z } from 'zod';
 import { describeMatch, matches } from './checks.ts';
+import {
+  ACTION_DISCARD,
+  ACTION_PUBLISH,
+  ACTION_REPROCESS,
+  ACTION_RESEND,
+  ACTION_RETRY,
+  ACTION_RUN_POLL,
+  ACTION_RUN_ROUTE,
+  ACTION_TEST_CHANNEL,
+  CHANNEL_IDS,
+  MAPPING_IDS,
+  ROUTE_IDS,
+} from './documents.ts';
 import type { Step } from './format2.ts';
 import { type GraphqlAnswer, type Role, type Session, SetupError } from './target.ts';
 
@@ -39,63 +53,37 @@ const userErrors = z.array(z.object({ code: z.string() }));
 const run = z.object({ id: z.string(), status: z.string() });
 const runPayload = z.object({ run: run.nullish(), errors: userErrors });
 
-const RUN_FIELDS = 'run { id status } errors { code }';
-
-/** The section 13 mutation of each action, and the shape of its payload. */
+/** The section 13 mutation of each action (documents.ts), and the shape of its payload. */
 const MUTATIONS: Record<
   ActionName,
   { field: string; query: string; payload: z.ZodType<Record<string, unknown>> }
 > = {
-  retry: {
-    field: 'retryArtifacts',
-    query: `mutation HoldoutRetry($ids: [ID!]!) { retryArtifacts(ids: $ids) { ${RUN_FIELDS} } }`,
-    payload: runPayload,
-  },
-  reprocess: {
-    field: 'reprocessArtifacts',
-    query: `mutation HoldoutReprocess($ids: [ID!]!) {
-      reprocessArtifacts(ids: $ids) { ${RUN_FIELDS} }
-    }`,
-    payload: runPayload,
-  },
-  resend: {
-    field: 'resendArtifacts',
-    query: `mutation HoldoutResend($ids: [ID!]!, $channelId: ID) {
-      resendArtifacts(ids: $ids, channelId: $channelId) { ${RUN_FIELDS} }
-    }`,
-    payload: runPayload,
-  },
+  retry: { field: 'retryArtifacts', query: ACTION_RETRY, payload: runPayload },
+  reprocess: { field: 'reprocessArtifacts', query: ACTION_REPROCESS, payload: runPayload },
+  resend: { field: 'resendArtifacts', query: ACTION_RESEND, payload: runPayload },
   discard: {
     field: 'discardArtifacts',
-    query: `mutation HoldoutDiscard($ids: [ID!]!, $reason: String!) {
-      discardArtifacts(ids: $ids, reason: $reason) { affected errors { code } }
-    }`,
+    query: ACTION_DISCARD,
     payload: z.object({ affected: z.number(), errors: userErrors }),
   },
-  runRoute: {
-    field: 'runRoute',
-    query: `mutation HoldoutRunRoute($id: ID!) { runRoute(routeId: $id) { ${RUN_FIELDS} } }`,
-    payload: runPayload,
-  },
+  runRoute: { field: 'runRoute', query: ACTION_RUN_ROUTE, payload: runPayload },
   publishMapping: {
     field: 'publishMapping',
-    query: `mutation HoldoutPublish($id: ID!) {
-      publishMapping(mappingId: $id) { mapping { id } errors { code } }
-    }`,
+    query: ACTION_PUBLISH,
     payload: z.object({ errors: userErrors }),
   },
   testChannel: {
     field: 'testChannel',
-    query: `mutation HoldoutTestChannel($id: ID!) { testChannel(id: $id) { ok errorCode } }`,
+    query: ACTION_TEST_CHANNEL,
     payload: z.object({ ok: z.boolean(), errorCode: z.string().nullish() }),
   },
 };
 
 /** The configuration lists the runner reads to find a route, mapping or channel by code. */
 const LISTS = {
-  route: { query: 'query HoldoutRoutes { routes { id code } }', field: 'routes' },
-  mapping: { query: 'query HoldoutMappings { mappings { id code } }', field: 'mappings' },
-  channel: { query: 'query HoldoutChannelIds { channels { id code } }', field: 'channels' },
+  route: { query: ROUTE_IDS, field: 'routes' },
+  mapping: { query: MAPPING_IDS, field: 'mappings' },
+  channel: { query: CHANNEL_IDS, field: 'channels' },
 } as const;
 const listSchema = z.array(z.object({ id: z.string(), code: z.string() }));
 
@@ -171,11 +159,7 @@ async function finished(
       return { kind: 'unfinished', seconds: Math.round((env.now() - begun) / 100) / 10 };
     }
     await env.sleep(Math.max(0, Math.min(env.pollMs, env.deadline - env.now())));
-    const answer = await call(
-      'admin',
-      'query HoldoutActionRun($id: ID!) { run(id: $id) { id status } }',
-      { id: first.id },
-    );
+    const answer = await call('admin', ACTION_RUN_POLL, { id: first.id });
     const polled = run
       .nullish()
       .safeParse((answer.data as Record<string, unknown> | undefined)?.run);

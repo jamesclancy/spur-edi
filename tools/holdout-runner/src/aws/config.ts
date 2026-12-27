@@ -62,6 +62,14 @@ const secretRef = z.unknown().transform((v, ctx): { env: string } | { file: stri
   return z.NEVER;
 });
 
+/** An S3 bucket name (lower case, 3 to 63 characters) and an AWS region. */
+const bucketName = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/, 'an S3 bucket name such as spur-staging-twin');
+const region = z.string().regex(/^[a-z]{2}(-[a-z]+)+-\d$/, 'an AWS region such as eu-west-1');
+/** Where an S3 bucket is: read and written with the operator's default credentials (Q-884). */
+const bucketShape = z.strictObject({ bucket: bucketName, region });
+
 const host = z.string().regex(/^[A-Za-z0-9.-]{1,253}$/, 'a host name or IPv4 address');
 const port = z.number().int().min(1).max(65_535);
 export const pem = z
@@ -96,13 +104,18 @@ const configShape = z.strictObject({
     functionName: z
       .string()
       .regex(/^[A-Za-z0-9_-]{1,64}$/, 'a Lambda function name such as spur-staging-migrate'),
-    region: z.string().regex(/^[a-z]{2}(-[a-z]+)+-\d$/, 'an AWS region such as eu-west-1'),
+    region,
   }),
   /** The staging runner user's verified email; it becomes each scenario tenant's admin. */
   runnerEmail: z.email().max(254),
   /**
+   * The staging payload bucket, where `expect.archives` reads the scenario tenant's archive
+   * prefix only, read-only (CR-065 decision point 3, WP-608g). Without it archives cannot be read.
+   */
+  archives: bucketShape.optional(),
+  /**
    * Twin endpoints by kind. sftp, ftp and ftps twins are reached at the host the channel names;
-   * s3 and the AS2 stub are local twins only, so a scenario naming one fails its setup.
+   * the AS2 stub is a local twin only, so a scenario naming one fails its setup.
    */
   twins: z.strictObject({
     sftp: z
@@ -113,6 +126,8 @@ const configShape = z.strictObject({
       .optional(),
     ftp: z.strictObject(twinShape).optional(),
     ftps: z.strictObject({ ...twinShape, caCertificate: pem.optional() }).optional(),
+    /** The twin bucket of `s3` channels, `{twin.bucket}` and `{twin.region}` (WP-608g). */
+    s3: bucketShape.optional(),
     /** The partner-simulator HTTP twin of `http-in` and `http-out` channels. */
     http: z.strictObject({ url: endpoint('the partner simulator') }).optional(),
     /** Mailpit's API, where the runner reads `smtp` channels, and the SMTP server's values. */
@@ -165,6 +180,15 @@ export const awsTargetConfigSchema = configShape.superRefine((config, ctx) => {
       [['twins', type, 'host'], twin?.host],
       [['twins', type, 'runnerHost'], twin?.runnerHost],
     );
+  }
+  // WP-608g: the buckets the operator's credentials reach.
+  for (const [path, bucket] of [
+    [['archives', 'bucket'], config.archives?.bucket],
+    [['twins', 's3', 'bucket'], config.twins.s3?.bucket],
+  ] as const) {
+    if (bucket !== undefined && (PRODUCTION.test(bucket) || PRODUCTION_HOST.test(bucket))) {
+      refuse([...path], 'names a production bucket; never production (Q-690)');
+    }
   }
   for (const [path, value] of hosts) {
     if (value !== undefined && PRODUCTION_HOST.test(hostOf(value))) {

@@ -25,7 +25,7 @@ import {
   tokenValues,
 } from '../bindings.ts';
 import { APPLY, BIND, CHANNELS, PREVIEW, RUN, SECRET, UPLOAD } from '../documents.ts';
-import { PROXY_TYPES } from '../faults.ts';
+import { availableOnAws, PROXY_TYPES } from '../faults.ts';
 import { isScenarioFolder, scenarioRoot } from '../format2.ts';
 import { createScrubber } from '../report.ts';
 import {
@@ -43,6 +43,7 @@ import {
   type Target,
 } from '../target.ts';
 import { createApiClient, type Fetch, graphqlAnswer, refuseErrors, userErrors } from './api.ts';
+import { scopedArchiveStore } from './archives.ts';
 import { faultControl } from './fault-control.ts';
 import { type FaultProxy, startFaultProxy } from './fault-proxy.ts';
 import { type ScenarioStack, type StackOpener, scenarioToken } from './stack.ts';
@@ -708,7 +709,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
             : (created.keys?.[role] ?? (await created.roleKey?.(role)));
         if (key === undefined) throw new SetupError(`the scenario tenant has no ${role} key`);
         scrubber.add(key);
-        return graphqlAnswer(stack.apiUrl, key, query, variables, fetchFn);
+        return graphqlAnswer(stack.apiUrl, key, query, variables, fetchFn, options.persisted);
       },
       outboundChannels: [...channels.values()]
         .filter((c) => c.direction === 'out' && twins.has(c.code))
@@ -804,9 +805,10 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       async archives(code): Promise<ArchiveCopy[]> {
         const channel = channels.get(code);
         if (channel === undefined) throw new SetupError(`the bundle has no channel ${code}`);
-        const store = options.archives;
-        if (store === undefined) throw new SetupError('the target has no archive store');
+        if (options.archives === undefined) throw new SetupError('the target has no archive store');
         const base = `t/${tenantId}/archive/${channel.id}/`;
+        // CR-065 decision point 3: never a key outside this tenant's prefix of the channel.
+        const store = scopedArchiveStore(options.archives, base);
         const copies: ArchiveCopy[] = [];
         try {
           const until = new Date(clock.now().getTime() + advancedMs);
@@ -843,7 +845,14 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         }
         return guard(twin, 'list a folder', () => list(twin.channel, twin.secrets, at));
       },
-      fault: (step) => faults.apply(step),
+      async fault(step) {
+        // CR-065 section 2: `aws` runs status faults on an `http-out` channel's twin only.
+        const type = step.fault === 'channel' ? channels.get(step.channel ?? '')?.type : undefined;
+        if (kind === 'aws' && !availableOnAws(step, type ?? '')) {
+          throw new SetupError('not available on target aws');
+        }
+        await faults.apply(step);
+      },
       close() {
         sessionClosing ??= (async () => {
           let cleanup: string[] = [];

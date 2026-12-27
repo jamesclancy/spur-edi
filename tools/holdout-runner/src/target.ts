@@ -206,6 +206,8 @@ export interface TargetProfile {
   kind: 'local' | 'aws';
   twins: TwinDrivers;
   values: Readonly<Record<string, TwinValues>>;
+  /** Observations this target cannot read with its config (`aws` without `archives`, WP-608g). */
+  unreadable?: readonly ('runs' | 'channels' | 'archives')[];
 }
 
 /**
