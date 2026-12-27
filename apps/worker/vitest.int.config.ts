@@ -5,7 +5,7 @@ import { defineConfig } from 'vitest/config';
 // packages/adapters-aws; each test uses its own table, bucket and queues.
 export default defineConfig({
   test: {
-    include: ['test/int/**/*.int.test.ts'],
+    include: ['test/int/**/*.int.test.ts', 'test/chaos/**/*.int.test.ts'],
     globalSetup: [
       '../../packages/adapters-aws/test/global-setup.ts',
       // PostgreSQL for the dev seed test (test/int/dev-seed.int.test.ts).

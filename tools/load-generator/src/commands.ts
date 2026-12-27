@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ArtifactIndexDoc, Run, SearchIndex, TrackingStore } from '@spur/ports';
 import { z } from 'zod';
+import { chaosCommand } from './chaos/command.ts';
 import type { LoadCliIo } from './cli.ts';
 import { parseLoadOptions } from './config.ts';
 import { checkFileSize, type FileSizeResult } from './file-size.ts';
@@ -509,6 +510,7 @@ export const COMMANDS: Record<string, (argv: string[], io: LoadCliIo) => Promise
   report: reportCommand,
   'file-size': fileSizeCommand,
   queries: queriesCommand,
+  chaos: chaosCommand,
 };
 
 /** Runs a staging command; 2 for a usage error or a refusal. */

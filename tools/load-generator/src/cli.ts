@@ -1,5 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
+import type { ChaosAws } from '@spur/adapters-aws/chaos';
+import { CHAOS_USAGE } from './chaos/command.ts';
 import { COMMANDS, COMMANDS_USAGE, runCommand } from './commands.ts';
 import { type LoadOptions, parseLoadOptions } from './config.ts';
 import { formatLoadReport, type LoadDeps, runLoad } from './run.ts';
@@ -32,7 +34,7 @@ host key fingerprints to pin; default the twin's dev-only keys), SPUR_LOAD_S3_EN
 SPUR_LOAD_S3_BUCKET, SPUR_LOAD_S3_PREFIX, SPUR_LOAD_S3_REGION, SPUR_LOAD_S3_ACCESS_KEY_ID and
 SPUR_LOAD_S3_SECRET_ACCESS_KEY; the defaults match docker/.env.example. Exit 1 on any send error.
 
-${COMMANDS_USAGE}`;
+${COMMANDS_USAGE}${CHAOS_USAGE}`;
 
 export interface LoadCliIo {
   env: Record<string, string | undefined>;
@@ -52,12 +54,18 @@ export interface LoadCliIo {
     choice: TargetChoice,
     env: Record<string, string | undefined>,
   ) => Promise<OpenedStores>;
+  /** The AWS calls of `spur-load chaos` (WP-608b); tests replace them. */
+  openChaosAws?: (options: { region?: string }) => ChaosAws;
+  /** The wait of `spur-load chaos throttle`, ended by `signal`; tests replace it. */
+  sleepFor?: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** Where `spur-load chaos throttle` hears an interrupt; default SIGINT and SIGTERM. */
+  onInterrupt?: (onInterrupt: () => void) => () => void;
   now: () => number;
   wallClock: () => Date;
   sleep: (ms: number) => Promise<void>;
 }
 
-const FROM_ENV: Readonly<Record<string, string>> = {
+export const FROM_ENV: Readonly<Record<string, string>> = {
   sftpHost: 'SPUR_LOAD_SFTP_HOST',
   sftpPort: 'SPUR_LOAD_SFTP_PORT',
   sftpUser: 'SPUR_LOAD_SFTP_USER',

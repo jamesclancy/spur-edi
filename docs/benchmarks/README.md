@@ -99,3 +99,68 @@ API key.
 
 Only a report with `Target: aws (staging)` and `G6 evidence: yes` is G6 evidence. The report exits 1
 when any measured NFR fails.
+
+## Chaos tests (WP-608b)
+
+NFR-08 and NFR-09 under duplicate deliveries, killed workers and slow partners (section 17 "Load and
+chaos", Q-705). The proven part runs offline; the staging part is scripted levers a person runs. No
+product code has a fault flag, and nothing uses AWS Fault Injection Service (Q-705).
+
+### Offline suite (CI's integration lane)
+
+`pnpm --filter @spur/worker test:int` runs `apps/worker/test/chaos/` on the compose services:
+
+| Test | What it does | What it checks |
+| --- | --- | --- |
+| `duplicate.int.test.ts` | a worker process whose queue sends every job two or three times, and a clean run of the same files | the same outbound files, each once; no duplicated artifact id; exact run counts; no DLQ message; write units within REQ-TRK-002 plus one per repeated job (AC1, AC3) |
+| `killed.int.test.ts` | the worker process killed with SIGKILL at each kill point of receive (around the store, and after the receive commit before the source delete), process, flush and deliver, and started again with its clock past the killed leases; on the folder watch, and again on the scheduled poll (`poll.ts`, the path of AWS ingest) | every kill point taken; every file at its end state, as in a clean run; no inbound file removed before its bytes were stored; at least one re-receipt, refused only as `DUPLICATE_FILE` naming the first file; no DLQ message; write units within a clean run's plus, per kill, the largest file in flight (AC2, AC3) |
+| `twins.int.test.ts` | an HTTP twin and the SFTP twin (through a TCP proxy) that drop connections, refuse, then answer slowly | three failures per file on the 1, 5 and 15 minute steps of the backoff schedule, then every file sent once; no DLQ message (AC4) |
+
+The runs are small (a handful of files, seconds to a few minutes) because the machines are shared
+(Q-861). `SPUR_CHAOS_FILES` raises the file count of each run for a longer run by hand; in review,
+`SPUR_CHAOS_FILES=100` on the duplicate run passed in 155 seconds. The few-hundred-file scale of
+section 17 is the staging run below.
+
+### Staging (G6 checklist input, run by a person with credentials, Q-690)
+
+WP-608c folds these steps into the G6 checklist (`docs/runbooks/g6-verification.md`). Each lever
+needs `--env test|staging`; it refuses without `--confirm`, and `--dry-run` prints the exact AWS
+calls or requests it would make and makes none. Run the dry run first and keep its output.
+
+Run the levers with test or staging credentials only, never production credentials. The role
+needs no more than this (`packages/adapters-aws/src/chaos-levers.ts`):
+
+- Lambda: `lambda:GetFunctionConcurrency`, `lambda:PutFunctionConcurrency` and
+  `lambda:DeleteFunctionConcurrency` on `spur-<env>-poll-channel` and `spur-<env>-job-*` only.
+- SQS: `sqs:StartMessageMoveTask`, `sqs:ReceiveMessage`, `sqs:DeleteMessage` and
+  `sqs:GetQueueAttributes` on `spur-<env>-*-dlq`, and `sqs:SendMessage` on the source queues
+  `spur-<env>-{ingest,process,flush,deliver}` (with `kms:Decrypt` and `kms:GenerateDataKey` on
+  the queues' key).
+- `duplicate-file` uses the load runs' channel credentials (WP-608), not AWS calls, except on `s3`,
+  where it needs `s3:PutObject` on the inbox bucket.
+
+Every lever refuses `SPUR_ENV` naming another environment or production, and any resource variable
+that does not name a `spur-<env>-…` resource (WP-608's guard); `duplicate-file` on `s3` also
+needs `SPUR_LOAD_S3_BUCKET` to name a `spur-<env>-…` bucket.
+
+1. Start a steady intake (WP-608 step 2) on a tenant, so work is in flight during each lever. Use a
+   few hundred files over the run (section 17, Q-861).
+2. Throttle each job function in turn, mid-run:
+   `pnpm load chaos throttle --env staging --function <job-process|job-flush|job-deliver|poll-channel|job-ingest> --seconds 300 --confirm`.
+   It reads the function's reserved concurrency, sets 0, waits, then puts the value back (or removes
+   it when none was set), also after Ctrl-C; a second Ctrl-C during the restore is ignored. If the
+   restore fails it prints the exact `aws lambda put-function-concurrency` (or
+   `delete-function-concurrency`) command to run by hand. It refuses a function already at 0:
+   restore that one first, from `infra/cdk/src/config/staging.ts`.
+3. Send the same file twice on a channel:
+   `pnpm load chaos duplicate-file --env staging --channel http --url <http-in URL> --api-key <key> --confirm`
+   (sftp and s3 read the `SPUR_LOAD_*` variables of the load runs).
+4. Start the slow partner: `pnpm load chaos slow-partner --env staging --sim-url <partner simulator service URL> --confirm`
+   (the chaos persona, whose `slow-sftp` scenario is the slow partner).
+5. After the intake, if any DLQ holds messages, move them back and let them finish:
+   `pnpm load chaos redrive --env staging --queue <ingest|process|flush|deliver> --region <region> --account <id> --confirm`.
+6. Write the WP-608 report over the run's window and record, for the G6 report: the levers run and
+   their times, the dry-run output, the report's lineage counts (every accepted file sent, none
+   missing), the duplicate file's second copy refused as `DUPLICATE_FILE` (or skipped, per the
+   channel's duplicate policy), the DLQ depth after the redrive (0), and that each throttled
+   function's reserved concurrency is back at its configured value.

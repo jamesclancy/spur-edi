@@ -739,6 +739,9 @@ importers:
       '@spur/api':
         specifier: workspace:*
         version: link:../api
+      '@spur/tracking':
+        specifier: workspace:*
+        version: link:../../packages/tracking
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig

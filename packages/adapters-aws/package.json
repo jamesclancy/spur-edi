@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./chaos": {
+      "types": "./dist/chaos-levers.d.ts",
+      "default": "./dist/chaos-levers.js"
     }
   },
   "files": [

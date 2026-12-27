@@ -29,6 +29,7 @@
   },
   "devDependencies": {
     "@spur/api": "workspace:*",
+    "@spur/tracking": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
