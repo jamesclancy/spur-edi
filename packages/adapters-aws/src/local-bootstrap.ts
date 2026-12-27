@@ -49,12 +49,13 @@ async function queueExists(client: SQSClient, name: string): Promise<boolean> {
 
 /**
  * Creates each missing job queue with its `<name>-dlq` and redrive policy; existing queues are
- * left alone. Returns the names of the job queues it created.
+ * left alone. Returns the names of the job queues it created. `maxReceiveCount` is for tests that
+ * kill workers on purpose (the chaos suite, SPEC-Q-874); everything else keeps the default 5.
  */
 export async function bootstrapQueues(
   client: SQSClient,
   queueUrls: QueueUrls,
-  options: { visibilityTimeoutSeconds?: number } = {},
+  options: { visibilityTimeoutSeconds?: number; maxReceiveCount?: number } = {},
 ): Promise<string[]> {
   const created: string[] = [];
   for (const queue of configuredQueues(queueUrls)) {
@@ -71,7 +72,7 @@ export async function bootstrapQueues(
           VisibilityTimeout: String(options.visibilityTimeoutSeconds ?? 30),
           RedrivePolicy: JSON.stringify({
             deadLetterTargetArn: attributes.Attributes?.QueueArn,
-            maxReceiveCount: MAX_RECEIVES,
+            maxReceiveCount: options.maxReceiveCount ?? MAX_RECEIVES,
           }),
         },
       }),

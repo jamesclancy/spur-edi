@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  bootstrapQueues,
   createLocalSqsClient,
   localQueueUrls,
   parseLocalStackEnv,
@@ -15,6 +16,7 @@ import {
 } from '@spur/adapters-aws';
 import { DEMO_SAMPLE_ORDERS } from '@spur/db';
 import type { MergePolicy } from '@spur/domain';
+import { ATTEMPT_LIMIT } from '@spur/engine';
 import type { Artifact, JobHandler, QueueName, RunCounts, TrackingStore } from '@spur/ports';
 import { inject, onTestFinished } from 'vitest';
 import type {} from '../../../../packages/adapters-aws/test/global-setup.ts';
@@ -121,7 +123,27 @@ export interface StackOptions {
    * outlast it is delivered again uncounted.
    */
   visibilitySeconds?: number;
+  /**
+   * The queues' `maxReceiveCount`, default 5 (section 4). Only a test that kills workers on purpose
+   * raises it, to `receivesUnderKills` (SPEC-Q-874).
+   */
+  maxReceiveCount?: number;
 }
+
+/**
+ * SPEC-Q-874: the most receives one job message can take in a test that starts `processes` worker
+ * processes one after another, kills some and stops the rest, with no fault in the engine.
+ * - Each process leaves at most one receive of a message unanswered. A process takes one batch at
+ *   a time per queue and deletes it only once its handler has returned for all of it, so a kill or
+ *   a stop finds a message either in the batch in hand or in one receive on the wire, not both.
+ * - The engine answers every other receive: it fails a retryable stage for a redelivery at most
+ *   `ATTEMPT_LIMIT - 1` times and acks on the `ATTEMPT_LIMIT`th receive (receive counts that kills
+ *   raised only make it give up sooner), and a job that finds its work taken acks at once.
+ * So `processes + ATTEMPT_LIMIT` receives. With that `maxReceiveCount` a kill can never move a
+ * message to a dead-letter queue, while a job the engine keeps answering as failed (a lease or
+ * run-check error, which have no attempt limit) or never answers still gets there.
+ */
+export const receivesUnderKills = (processes: number): number => processes + ATTEMPT_LIMIT;
 
 /** Every two seconds, on the worker's clock (node-cron's seconds field). */
 const POLL_CRON = '*/2 * * * * *';
@@ -169,6 +191,19 @@ export async function chaosStack(options: StackOptions = {}): Promise<ChaosStack
     SPUR_MAX_FILE_BYTES: String(50 * 1024 * 1024),
     SPUR_LARGE_FILE_MAX_BYTES: String(50 * 1024 * 1024),
   };
+  if (options.maxReceiveCount !== undefined) {
+    // Before the runtime, whose own bootstrap leaves existing queues alone.
+    const sqsEnv = parseLocalStackEnv(env);
+    const client = createLocalSqsClient(sqsEnv);
+    try {
+      await bootstrapQueues(client, localQueueUrls(sqsEnv), {
+        visibilityTimeoutSeconds: Number(env.SPUR_QUEUE_VISIBILITY_SECONDS),
+        maxReceiveCount: options.maxReceiveCount,
+      });
+    } finally {
+      client.destroy();
+    }
+  }
   const runtime = await buildLocalRuntime('local', env, { logger: silentLog });
   onTestFinished(() => runtime.close());
   const input = {
@@ -459,29 +494,310 @@ export async function settle<T>(
   }, timeoutMs);
 }
 
-/** Job messages left in the stack's dead-letter queues; reading them removes them. */
-export async function deadLettered(stack: ChaosStack): Promise<number> {
+/** A job message found in one of the stack's dead-letter queues. */
+export interface DeadLetter {
+  queue: QueueName;
+  messageId: string;
+  stage: string;
+  artifactId: string;
+  /**
+   * `ApproximateReceiveCount` as the dead-letter queue reports it. ElasticMQ keeps the message id
+   * and the count of the source queue's receives, and adds this read: 6 for a message moved after
+   * five receives.
+   */
+  receiveCount: number;
+}
+
+/**
+ * The job messages in the stack's dead-letter queues. They are read and left in place (the reader
+ * answers each as failed), so a second read after their visibility timeout sees them again.
+ */
+export async function deadLettered(stack: Pick<ChaosStack, 'env'>): Promise<DeadLetter[]> {
   const env = parseLocalStackEnv(stack.env);
   const urls = localQueueUrls(env);
   const dlq = Object.fromEntries(
     Object.entries(urls).map(([q, url]) => [q, `${url}-dlq`]),
   ) as typeof urls;
   const client = createLocalSqsClient(env);
-  let count = 0;
+  const found = new Map<string, DeadLetter>();
   const consumer = new SqsJobConsumer({ client, queueUrls: dlq, waitTimeSeconds: 1 });
-  const handler: JobHandler = async (batch) => {
-    count += batch.length;
-    return [];
-  };
-  const handlers = Object.fromEntries(QUEUE_NAMES.map((q) => [q, handler])) as Record<
-    QueueName,
-    JobHandler
-  >;
+  const handlers = Object.fromEntries(
+    QUEUE_NAMES.map((queue) => [
+      queue,
+      (async (batch) => {
+        for (const { messageId, receiveCount, job } of batch) {
+          const { stage, artifactId } = job;
+          found.set(messageId, { queue, messageId, stage, artifactId, receiveCount });
+        }
+        return batch.map((j) => j.messageId);
+      }) satisfies JobHandler,
+    ]),
+  ) as Record<QueueName, JobHandler>;
   const stop = await consumer.start(handlers);
   await new Promise((resolve) => setTimeout(resolve, 2_500));
   await stop();
   client.destroy();
-  return count;
+  return [...found.values()];
+}
+
+/** How one receive of a job message ended, from the worker processes' report lines. */
+type ReceiveEnd = 'deleted' | 'failed' | 'killed' | 'unanswered';
+
+/** A dead-lettered message with how each of its receives ended. */
+export interface DeadLetterAccount extends DeadLetter {
+  /**
+   * Each receive of the message the report names, in order: deleted (or killed with its delete on
+   * the wire), answered as failed by its handler, left by a process the test killed, or left by a
+   * process that stopped on its own.
+   */
+  receives: ReceiveEnd[];
+  /**
+   * Receives of the message's queue whose messages the report cannot name: the process was killed
+   * while the receive was on the wire, or the receive failed or was aborted after the server may
+   * have handed messages out. Each could have been one more receive of this message.
+   */
+  unnamed: number;
+}
+
+/** A job message as the report names it, with how each of its receives ended. */
+export interface JobAccount {
+  queue: string;
+  messageId: string;
+  stage: string;
+  artifactId: string;
+  receives: ReceiveEnd[];
+}
+
+/** What the worker processes reported about the stack's job messages (SPEC-Q-874). */
+export interface JobLedger {
+  /** Each dead-lettered message given, with how each of its receives ended. */
+  accounts: DeadLetterAccount[];
+  /** Job messages sent and never deleted: still in a queue (visible or in flight) or a DLQ. */
+  unanswered: JobAccount[];
+  /** Job messages whose handler answered more than `ATTEMPT_LIMIT - 1` receives as failed. */
+  overRetried: JobAccount[];
+  /** The message whose receives kills ended most often, and how often. */
+  mostKilled: MostKilled | undefined;
+}
+
+/**
+ * SPEC-Q-874: what the worker processes reported (`worker-child.ts`, `sqs-*` lines) about every
+ * job message they sent and received. A receive by a process in `killed` that was neither deleted
+ * nor answered as failed ended in the kill.
+ * - `unanswered`: each message an engine sent must be deleted by a handler that answered it, so
+ *   none is left in a queue, visible or in flight, or in a DLQ. Schedule ticks are not named when
+ *   sent (they go through the runtime's own queue) and are not covered.
+ * - `overRetried`: the engine fails a receive for a retry at most `ATTEMPT_LIMIT - 1` times and
+ *   answers the next one; kills only make it give up sooner. A message failed more often than that
+ *   is retried past the attempt limit, or failed by a path with no limit (a lease or run-check
+ *   error), whatever the queues' `maxReceiveCount`.
+ */
+export async function readJobLedger(
+  stack: ChaosStack,
+  killed: ReadonlySet<number>,
+  letters: readonly DeadLetter[] = [],
+): Promise<JobLedger> {
+  const text = await readFile(reportFile(stack), 'utf8').catch(() => '');
+  type Receive = {
+    pid: number;
+    seq: number;
+    id: string;
+    queue: string;
+    stage: string;
+    artifactId: string;
+    deleted: boolean;
+    deleting: boolean;
+    failed: boolean;
+  };
+  const receives: Receive[] = [];
+  const sent = new Map<string, { queue: string; stage: string; artifactId: string }>();
+  const started = new Map<string, { pid: number; queue: string }>();
+  const ended = new Set<string>();
+  const lost: string[] = [];
+  const at = (pid: number, seq: number) => `${pid}/${seq}`;
+  const find = (pid: number, seq: number, id: string) =>
+    receives.find((r) => r.pid === pid && r.seq === seq && r.id === id);
+  for (const line of text.split('\n')) {
+    if (line === '') continue;
+    const r = JSON.parse(line) as Record<string, unknown>;
+    const pid = Number(r.pid);
+    const seq = Number(r.seq);
+    if (r.op === 'sqs-sent') {
+      for (const m of r.messages as { id: string; stage?: string; artifactId?: string }[]) {
+        sent.set(m.id, {
+          queue: String(r.queue),
+          stage: String(m.stage),
+          artifactId: String(m.artifactId),
+        });
+      }
+    }
+    if (r.op === 'sqs-receive-start') started.set(at(pid, seq), { pid, queue: String(r.queue) });
+    if (r.op === 'sqs-receive') {
+      ended.add(at(pid, seq));
+      for (const m of r.messages as { id: string; stage?: string; artifactId?: string }[]) {
+        receives.push({
+          pid,
+          seq,
+          id: m.id,
+          queue: String(r.queue),
+          stage: String(m.stage),
+          artifactId: String(m.artifactId),
+          deleted: false,
+          deleting: false,
+          failed: false,
+        });
+      }
+    }
+    if (r.op === 'sqs-receive-lost') {
+      ended.add(at(pid, seq));
+      lost.push(String(r.queue));
+    }
+    if (r.op === 'sqs-handled') {
+      for (const id of r.failed as string[]) {
+        const found = find(pid, seq, id);
+        if (found !== undefined) found.failed = true;
+      }
+    }
+    if (r.op === 'sqs-delete-start') {
+      for (const d of r.deleting as { seq: number; id: string }[]) {
+        const found = find(pid, d.seq, d.id);
+        if (found !== undefined) found.deleting = true;
+      }
+    }
+    if (r.op === 'sqs-deleted') {
+      for (const d of r.deleted as { seq: number; id: string }[]) {
+        const found = find(pid, d.seq, d.id);
+        if (found !== undefined) found.deleted = true;
+      }
+    }
+  }
+  const unnamedOf = (queue: string) =>
+    lost.filter((q) => q === queue).length +
+    [...started.entries()].filter(
+      ([key, s]) => s.queue === queue && !ended.has(key) && killed.has(s.pid),
+    ).length;
+  const endOf = (r: Receive): ReceiveEnd => {
+    if (r.deleted) return 'deleted';
+    if (r.failed) return 'failed';
+    // Answered, and killed with its delete on the wire: deleted or delivered again.
+    if (r.deleting && killed.has(r.pid)) return 'deleted';
+    return killed.has(r.pid) ? 'killed' : 'unanswered';
+  };
+  const accounts = letters.map((letter) => ({
+    ...letter,
+    receives: receives.filter((r) => r.id === letter.messageId).map(endOf),
+    unnamed: unnamedOf(letter.queue),
+  }));
+  const byMessage = new Map<string, MostKilled>();
+  for (const r of receives.filter((x) => endOf(x) === 'killed')) {
+    const seen = byMessage.get(r.id) ?? {
+      queue: r.queue,
+      stage: r.stage,
+      messageId: r.id,
+      killed: 0,
+    };
+    byMessage.set(r.id, { ...seen, killed: seen.killed + 1 });
+  }
+  const mostKilled = [...byMessage.values()].sort((a, b) => b.killed - a.killed)[0];
+  const jobOf = (messageId: string, job: { queue: string; stage: string; artifactId: string }) => ({
+    ...job,
+    messageId,
+    receives: receives.filter((r) => r.id === messageId).map(endOf),
+  });
+  const unanswered = [...sent.entries()]
+    .map(([id, job]) => jobOf(id, job))
+    .filter((j) => !j.receives.includes('deleted'));
+  const failedOf = new Map<string, Receive>();
+  const failures = new Map<string, number>();
+  for (const r of receives.filter((x) => x.failed)) {
+    failures.set(r.id, (failures.get(r.id) ?? 0) + 1);
+    failedOf.set(r.id, r);
+  }
+  const overRetried = [...failures.entries()]
+    .filter(([, n]) => n > ATTEMPT_LIMIT - 1)
+    .map(([id]) => {
+      const r = failedOf.get(id) as Receive;
+      return jobOf(
+        id,
+        sent.get(id) ?? { queue: r.queue, stage: r.stage, artifactId: r.artifactId },
+      );
+    });
+  return { accounts, unanswered, overRetried, mostKilled };
+}
+
+/**
+ * Waits, with the worker running, until every job message the processes sent has been answered
+ * (`readJobLedger`), then returns the ledger. On a timeout it throws, naming what is left. The
+ * bound covers a job that waits out its visibility timeout before its redelivery is answered.
+ */
+export async function drainJobs(
+  worker: ChaosWorker,
+  stack: ChaosStack,
+  killed: ReadonlySet<number>,
+): Promise<void> {
+  const visibilityMs = Number(stack.env.SPUR_QUEUE_VISIBILITY_SECONDS) * 1000;
+  await settle(
+    worker,
+    async () => ((await readJobLedger(stack, killed)).unanswered.length === 0 ? true : undefined),
+    2 * visibilityMs + 60_000,
+  ).catch(async (error: unknown) => {
+    const { unanswered } = await readJobLedger(stack, killed);
+    throw new Error(`${String(error)}: job messages never answered: ${JSON.stringify(unanswered)}`);
+  });
+}
+
+/** What became of the files that source-delete kills left in the inbound folder. */
+export interface SourceKills {
+  /** The file each source-delete kill left behind, in order. */
+  left: string[];
+  /** Of those, the files no later receive got as far as the duplicate check for. */
+  notReceivedAgain: string[];
+  /**
+   * Later receives of a file into the artifact it already had: the poll job of the killed
+   * process delivered again goes on in its run, and a run's root id is the same for every repeat
+   * (`receivedArtifactId`), so the file is not a new, refused root.
+   */
+  repeats: number;
+}
+
+/**
+ * A file a source-delete kill left behind must be received again by a later process: as a new
+ * root refused as a duplicate (REQ-CH-003), or, on the poll path, as a repeat of its own run.
+ */
+export async function sourceKills(stack: ChaosStack): Promise<SourceKills> {
+  const text = await readFile(reportFile(stack), 'utf8').catch(() => '');
+  const lines = text
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+  const left: { filename: string; at: number }[] = [];
+  const seenIds = new Set<string>();
+  let repeats = 0;
+  lines.forEach((r, at) => {
+    const point = r.point as { at?: string } | undefined;
+    if (r.op === 'trapped' && point?.at === 'source')
+      left.push({ filename: String(r.filename), at });
+    if (r.op === 'inbound-seen') {
+      const id = String(r.artifactId);
+      const after = left.some((l) => l.filename === r.filename && l.at < at);
+      if (after && seenIds.has(id)) repeats += 1;
+      seenIds.add(id);
+    }
+  });
+  const notReceivedAgain = left
+    .filter(({ filename, at }) =>
+      lines.every((r, i) => i <= at || r.op !== 'inbound-seen' || r.filename !== filename),
+    )
+    .map((l) => l.filename);
+  return { left: left.map((l) => l.filename), notReceivedAgain, repeats };
+}
+
+/** The message whose receives kills ended most often in a run, and how often. */
+export interface MostKilled {
+  queue: string;
+  stage: string;
+  messageId: string;
+  killed: number;
 }
 
 /** Runs `files` through one worker process to their end state: a clean run, or every job sent 2-3 times. */
@@ -500,11 +816,17 @@ export async function runFiles(
     if (roots.length < files.length) return undefined;
     return settledRoots(stack.runtime.adapters.tracking, roots);
   });
+  // Nothing is killed here: every job sent, repeats included, must be answered (SPEC-Q-874).
+  const none = new Set<number>();
+  await drainJobs(worker, stack, none);
   await worker.stop();
+  const ledger = await readJobLedger(stack, none);
   return {
     outcomes,
     outputs: await outboundHashes(stack),
     report: await readReport(stack),
     deadLettered: await deadLettered(stack),
+    unanswered: ledger.unanswered,
+    overRetried: ledger.overRetried,
   };
 }

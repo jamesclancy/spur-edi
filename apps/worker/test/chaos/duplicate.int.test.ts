@@ -29,7 +29,11 @@ describe('chaos: duplicate job deliveries (WP-608b)', () => {
     for (const r of [clean, twice]) {
       // One inbound file per file dropped: a repeated job never receives again.
       expect(r.report.roots).toHaveLength(files.length);
-      expect(r.deadLettered).toBe(0);
+      expect(r.deadLettered).toEqual([]);
+      // Every job sent, repeats included, was answered and deleted, none failed past the attempt
+      // limit (SPEC-Q-874).
+      expect(r.unanswered).toEqual([]);
+      expect(r.overRetried).toEqual([]);
       const byName = new Map(r.outcomes.map((o) => [o.root.filename, o]));
       for (const f of files) {
         const o = byName.get(f.name);

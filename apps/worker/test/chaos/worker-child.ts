@@ -15,14 +15,19 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
 import fsp from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
+import { basename } from 'node:path';
 import {
   createDocumentClient,
   createLocalDynamoClient,
+  createLocalSqsClient,
   DynamoItemTable,
+  localQueueUrls,
   parseLocalStackEnv,
+  SqsJobConsumer,
+  SqsJobQueue,
 } from '@spur/adapters-aws';
 import type { Stage } from '@spur/domain';
-import type { Clock, JobQueue, TrackingStore } from '@spur/ports';
+import type { Clock, JobHandler, JobQueue, QueueName, TrackingStore } from '@spur/ports';
 import { createTrackingStore, type ItemTable, WriteMeter } from '@spur/tracking';
 import { buildLocalRuntime, startLocalWorker } from '../../src/local/index.ts';
 import { CHAOS_CHILD_VARIABLE, childPlanSchema, type KillPoint } from './plan.ts';
@@ -63,7 +68,7 @@ fsp.unlink = async (path) => {
   if (name.startsWith(`${plan.inbound}/`)) {
     const ok = stored.has(sha(readFileSync(name)));
     // After the receive commit, before the source goes: a restart receives the file again.
-    if (ok) await trap({ at: 'source', when: 'delete' });
+    if (ok) await trap({ at: 'source', when: 'delete' }, { filename: basename(name) });
     record({ op: 'source-removed', stored: ok });
   }
   return unlink(path);
@@ -71,12 +76,16 @@ fsp.unlink = async (path) => {
 syncBuiltinESMExports();
 
 let trapped = 0;
-/** Stops here for good when `point` is the plan's kill point, after telling the test. */
-async function trap(point: KillPoint): Promise<void> {
+/**
+ * Stops here for good when `point` is the plan's kill point, after telling the test. The report
+ * names the point and `detail` (the file a source-delete kill left behind).
+ */
+async function trap(point: KillPoint, detail: Record<string, string> = {}): Promise<void> {
   const kill = plan.kill;
   if (kill === undefined || JSON.stringify(kill.point) !== JSON.stringify(point)) return;
   trapped += 1;
   if (trapped !== kill.nth) return;
+  record({ op: 'trapped', pid: process.pid, point, ...detail });
   process.send?.({ op: 'trapped' });
   await new Promise(() => {});
 }
@@ -142,6 +151,13 @@ tracking.createArtifact = async (tenantId, artifact) => {
   if (root) record({ op: 'root', id: created.id, filename: created.filename });
   return created;
 };
+// Each receive of a file that got as far as its duplicate check: a new root or a repeat of one.
+const recordInboundSeen = tracking.recordInboundSeen.bind(tracking);
+tracking.recordInboundSeen = async (tenantId, seen) => {
+  const result = await recordInboundSeen(tenantId, seen);
+  record({ op: 'inbound-seen', artifactId: seen.artifactId, filename: seen.filename });
+  return result;
+};
 adapters.tracking = tracking;
 
 const put = adapters.blobs.put.bind(adapters.blobs);
@@ -158,7 +174,104 @@ adapters.blobs.put = async (key, body, meta) => {
   return ref;
 };
 
-const inner: JobQueue = adapters.queue;
+// SPEC-Q-874: every job message sent, each receive of it, its handler's verdict and its delete,
+// by this process's pid, so the test can tell that every job was answered and which receives a
+// kill left without an answer. The worker's queue and consumer are the product `SqsJobQueue` and
+// `SqsJobConsumer` on a client of its own whose `send` reports what it sees; the handlers report
+// their failed ids. Ids, stages and receive counts only. Schedule ticks (the scheduled poll) go
+// through the runtime's own queue and are not named when sent.
+const sqs = createLocalSqsClient(stack);
+const queueUrls = localQueueUrls(stack);
+const queueOf = new Map(Object.entries(queueUrls).map(([name, url]) => [url, name]));
+/** The receive (`seq`) each delivered receipt handle came from, and its message id. */
+const receipts = new Map<string, { seq: number; id: string }>();
+/** The last receive of each queue: its loop hands that batch to the handler next. */
+const lastSeq = new Map<string, number>();
+let receiveSeq = 0;
+interface SqsCall {
+  constructor: { name: string };
+  input: Record<string, unknown>;
+}
+interface SqsMessage {
+  MessageId?: string;
+  ReceiptHandle?: string;
+  Body?: string;
+  Attributes?: Record<string, string>;
+}
+// The SDK's overloaded `send` is called here with the commands the consumer builds; only their
+// class names and plain `input` and output fields are read.
+const sqsSend = sqs.send.bind(sqs) as unknown as (
+  command: SqsCall,
+  options?: unknown,
+) => Promise<Record<string, unknown>>;
+const jobOf = (body: string | undefined): { artifactId?: string; stage?: string } => {
+  try {
+    const job = JSON.parse(body ?? '') as { artifactId?: unknown; stage?: unknown };
+    return { artifactId: String(job.artifactId), stage: String(job.stage) };
+  } catch {
+    return {};
+  }
+};
+(sqs as unknown as { send: typeof sqsSend }).send = async (command, options) => {
+  const kind = command.constructor.name;
+  const queue = queueOf.get(String(command.input.QueueUrl)) ?? 'unknown';
+  if (kind === 'ReceiveMessageCommand') {
+    const seq = ++receiveSeq;
+    record({ op: 'sqs-receive-start', pid: process.pid, queue, seq });
+    let out: Record<string, unknown>;
+    try {
+      out = await sqsSend(command, options);
+    } catch (error) {
+      // An aborted long poll (the worker stopping) may have taken messages it never returns.
+      record({ op: 'sqs-receive-lost', pid: process.pid, queue, seq });
+      throw error;
+    }
+    const messages = ((out.Messages as SqsMessage[] | undefined) ?? []).map((m) => {
+      const id = m.MessageId ?? '';
+      receipts.set(m.ReceiptHandle ?? '', { seq, id });
+      return {
+        id,
+        receiveCount: Number(m.Attributes?.ApproximateReceiveCount ?? 0),
+        ...jobOf(m.Body),
+      };
+    });
+    lastSeq.set(queue, seq);
+    record({ op: 'sqs-receive', pid: process.pid, queue, seq, messages });
+    return out;
+  }
+  if (kind === 'DeleteMessageBatchCommand') {
+    // A process killed with this delete on the wire may or may not have deleted these.
+    const entries = (command.input.Entries as { ReceiptHandle: string }[]) ?? [];
+    const deleting = entries.flatMap((e) => {
+      const r = receipts.get(e.ReceiptHandle);
+      return r === undefined ? [] : [r];
+    });
+    record({ op: 'sqs-delete-start', pid: process.pid, queue, deleting });
+  }
+  const out = await sqsSend(command, options);
+  if (kind === 'SendMessageBatchCommand') {
+    const entries = (command.input.Entries as { Id: string; MessageBody: string }[]) ?? [];
+    const bodies = new Map(entries.map((e) => [e.Id, e.MessageBody]));
+    const sent = ((out.Successful as { Id?: string; MessageId?: string }[] | undefined) ?? []).map(
+      (m) => ({ id: m.MessageId ?? '', ...jobOf(bodies.get(m.Id ?? '')) }),
+    );
+    record({ op: 'sqs-sent', pid: process.pid, queue, messages: sent });
+  }
+  if (kind === 'DeleteMessageBatchCommand') {
+    const entries = (command.input.Entries as { Id: string; ReceiptHandle: string }[]) ?? [];
+    const failed = new Set(((out.Failed as { Id?: string }[] | undefined) ?? []).map((f) => f.Id));
+    const deleted = entries
+      .filter((e) => !failed.has(e.Id))
+      .flatMap((e) => {
+        const r = receipts.get(e.ReceiptHandle);
+        return r === undefined ? [] : [r];
+      });
+    record({ op: 'sqs-deleted', pid: process.pid, queue, deleted });
+  }
+  return out;
+};
+// The engine's sends go through the same client, so each job message is named when it is sent.
+const inner: JobQueue = new SqsJobQueue({ client: sqs, queueUrls });
 const send = inner.send.bind(inner);
 let duplicated = 0;
 adapters.queue = {
@@ -171,6 +284,35 @@ adapters.queue = {
     record({ op: 'sent', count: jobs.length, repeats: (copies - 1) * jobs.length });
     await trap({ at: 'send', queue: name });
   },
+};
+
+const consumer = new SqsJobConsumer({
+  client: sqs,
+  queueUrls,
+  waitTimeSeconds: stack.SPUR_SQS_WAIT_SECONDS,
+});
+adapters.consumer = {
+  start: (handlers) =>
+    consumer.start(
+      Object.fromEntries(
+        Object.entries(handlers).map(([queue, handler]) => [
+          queue,
+          (async (batch) => {
+            const seq = lastSeq.get(queue) ?? 0;
+            let failed: string[];
+            try {
+              failed = await handler(batch);
+            } catch (error) {
+              failed = batch.map((j) => j.messageId);
+              record({ op: 'sqs-handled', pid: process.pid, queue, seq, failed });
+              throw error;
+            }
+            record({ op: 'sqs-handled', pid: process.pid, queue, seq, failed });
+            return failed;
+          }) satisfies JobHandler,
+        ]),
+      ) as Record<QueueName, JobHandler>,
+    ),
 };
 
 const worker = await startLocalWorker(plan.env, {

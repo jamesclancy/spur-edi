@@ -110,6 +110,11 @@ describe('local stack bootstrap', () => {
       deadLetterTargetArn: 'arn:dlq',
       maxReceiveCount: 5,
     });
+    // A chaos test's own stack (SPEC-Q-874).
+    sent.length = 0;
+    await bootstrapQueues(client, urls, { maxReceiveCount: 15 });
+    const chaos = sent.filter((c) => c instanceof CreateQueueCommand).map((c) => c.input);
+    expect(JSON.parse(chaos[1]?.Attributes?.RedrivePolicy ?? '').maxReceiveCount).toBe(15);
     await expect(
       bootstrapQueues(fake<SQSClient>(() => awsError('AccessDenied', 403)).client, urls),
     ).rejects.toThrow();
