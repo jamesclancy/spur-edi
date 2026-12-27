@@ -487,3 +487,45 @@ describe('TRADACOMS envelope profile (WP-703, Q-741 point 3)', () => {
     });
   });
 });
+
+describe('TRADACOMS file roles (WP-703b, Q-895)', () => {
+  const TRADACOMS = {
+    editype: 'tradacoms',
+    syntaxIdentifier: 'ANA',
+    sender: { code: '5012345000017' },
+    receiver: { code: '5012345000024' },
+  } as const;
+  const pathOf = (value: unknown) =>
+    completeEnvelopeSettingsSchema.safeParse(value).error?.issues.map((i) => i.path.join('.'));
+
+  it('REQ-ENV-005 WP-703b AC12 a profile names the header and trailer message types', () => {
+    const file = { header: 'WIDHDR_1', trailers: ['WIDVAT_1', 'WIDTLR_1'] };
+    expect(tradacomsProfileSchema.parse({ ...TRADACOMS, file })).toEqual({ ...TRADACOMS, file });
+    expect(tradacomsProfileSchema.parse({ ...TRADACOMS, file: {} }).file).toEqual({});
+  });
+
+  it('REQ-CON-003 WP-703b AC12 a repeated trailer, a trailer equal to the header or a malformed type is refused at its path', () => {
+    const file = (f: unknown) => pathOf({ ...TRADACOMS, file: f });
+    expect(file({ trailers: ['WIDTLR_1', 'WIDTLR_1'] })).toEqual(['file.trailers.1']);
+    expect(file({ header: 'WIDHDR_1', trailers: ['WIDHDR_1'] })).toEqual(['file.trailers.0']);
+    expect(file({ header: 'WIDHDR' })).toEqual(['file.header']);
+    expect(file({ header: 'WIDGETS_1' })).toEqual(['file.header']);
+    expect(file({ trailers: ['WIDTLR_12'] })).toEqual(['file.trailers.0']);
+    expect(file({ header: 'WIDHDR_1', extra: true })).toEqual(['file']);
+  });
+
+  it('REQ-ENV-005 WP-703b AC12 a partner override that sets file replaces the tenant default file whole', () => {
+    const tenant = envelopeProfileSettingsSchema.parse({
+      ...TRADACOMS,
+      file: { header: 'WIDHDR_1', trailers: ['WIDTLR_1'] },
+    });
+    const partner = envelopeProfileSettingsSchema.parse({
+      editype: 'tradacoms',
+      file: { trailers: ['WIDVAT_1'] },
+    });
+    expect(resolveEnvelopeSettings(tenant, null, partner)).toEqual({
+      ...TRADACOMS,
+      file: { trailers: ['WIDVAT_1'] },
+    });
+  });
+});

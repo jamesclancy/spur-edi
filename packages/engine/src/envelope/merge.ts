@@ -15,7 +15,8 @@ import type { MergeWrite } from '../types.ts';
 // Merge batches (section 8 stage 4, section 7 merge batch and merge member items, WP-306b).
 //
 // A merge key names what goes into one interchange: the leg, the receiving partner, the editype, the
-// message type and the test flag, plus the run for `per-run`. It is the UUIDv5 of those parts, so it
+// message type and the test flag, plus the run for `per-run`. For TRADACOMS the message type is left
+// out, so the header, detail and trailer messages of a file share a batch (WP-703b, Q-895). It is the UUIDv5 of those parts, so it
 // has a fixed length and no character of a part can reach the item key.
 //
 // A batch id is the UUIDv5 of the merge key, a slot and a generation. Everyone who opens a batch at
@@ -42,6 +43,10 @@ import type { MergeWrite } from '../types.ts';
 // the next generation. Joins that run at the same time each check the counts they read, so a batch
 // can end above its limits by what the others added in between (Q-447). If a join dies between the
 // close and the flush job, the lost-flush sweep sends the job once the batch file is overdue.
+//
+// The documents of one TRADACOMS file group (`MergeWrite.group`) join as a unit (WP-703b, Q-895
+// point 5): a group that does not fit the open batch closes it and goes to the next generation
+// whole. The envelope step fails a group that no batch could hold with FILE_TOO_LARGE first.
 
 /** Code of the event on a batch's file that names its batch. */
 export const MERGE_BATCH_EVENT_CODE = 'MERGE_BATCH';
@@ -89,17 +94,10 @@ export interface MergeKeyParts {
 export function mergeKeyOf(parts: MergeKeyParts): string {
   const { policy, legId, toPartnerId, editype, messageType, test, runId } = parts;
   const run = policy === 'per-run' ? runId : null;
+  // WP-703b: a TRADACOMS file holds messages of several types.
+  const type = editype === 'tradacoms' ? null : (messageType ?? null);
   return nameId(
-    JSON.stringify([
-      'merge-key',
-      policy,
-      legId,
-      toPartnerId ?? null,
-      editype,
-      messageType ?? null,
-      test,
-      run,
-    ]),
+    JSON.stringify(['merge-key', policy, legId, toPartnerId ?? null, editype, type, test, run]),
   );
 }
 
@@ -271,7 +269,9 @@ async function join(input: CommitInput, mergeKey: string, merges: MergeWrite[]):
   // The envelope step fails such a document first with FILE_TOO_LARGE, so one that gets here is a
   // bug (WP-325). No batch could ever hold it, and the loop below would open and close empty
   // batches without end, so it fails before any batch is written.
-  const tooLarge = merges.find((merge) => merge.size > maxBytes);
+  const tooLarge = unitsOf(merges).find(
+    (unit) => unit.length > maxDocuments || sizeOf(unit) > maxBytes,
+  )?.[0];
   if (tooLarge !== undefined) {
     throw new SpurError('INTERNAL', 'A document is larger than the merge batch cap', {
       details: { documentId: tooLarge.documentId, size: tooLarge.size, maxBytes },
@@ -313,15 +313,17 @@ async function join(input: CommitInput, mergeKey: string, merges: MergeWrite[]):
     if (found !== undefined) generation = found;
     const file = await ensureFile(input, mergeKey, batch, first);
 
-    // The documents that fit the counts read (CR-040 section 1), in input order.
+    // The documents that fit the counts read (CR-040 section 1), in input order; a TRADACOMS file
+    // group fits whole or not at all (WP-703b).
     let count = batch.memberCount;
     let bytes = batch.bytes;
     let fits = 0;
-    for (const merge of remaining) {
-      if (count + 1 > maxDocuments || bytes + merge.size > maxBytes) break;
-      count += 1;
-      bytes += merge.size;
-      fits += 1;
+    for (const unit of unitsOf(remaining)) {
+      const size = sizeOf(unit);
+      if (count + unit.length > maxDocuments || bytes + size > maxBytes) break;
+      count += unit.length;
+      bytes += size;
+      fits += unit.length;
     }
     const taken = remaining.slice(0, fits);
     const left = remaining.slice(fits);
@@ -338,6 +340,19 @@ async function join(input: CommitInput, mergeKey: string, merges: MergeWrite[]):
     );
   }
 }
+
+/** Runs of documents that join together: a TRADACOMS file group, else each document alone. */
+function unitsOf(merges: readonly MergeWrite[]): MergeWrite[][] {
+  const units: MergeWrite[][] = [];
+  for (const merge of merges) {
+    const last = units.at(-1);
+    if (merge.group !== undefined && last?.[0]?.group === merge.group) last.push(merge);
+    else units.push([merge]);
+  }
+  return units;
+}
+
+const sizeOf = (unit: readonly MergeWrite[]): number => unit.reduce((n, m) => n + m.size, 0);
 
 /** The generation of `batchId` in the slot, looked for from `from` on; undefined if not found. */
 function generationOf(

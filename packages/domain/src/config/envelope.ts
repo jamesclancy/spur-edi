@@ -317,6 +317,39 @@ export const TRADACOMS_TRANSMISSION_MAX = 99_999_999_999_999;
 
 const tradacomsText = (max: number) => z.string().min(1).max(max);
 
+/** An engine message type of TRADACOMS: MHD type `X(6)` and version `9(1)` joined by `_`. */
+const tradacomsMessageType = z
+  .string()
+  .regex(/^[A-Z0-9]{1,6}_[0-9]$/, 'A message type is up to 6 letters or digits, _ and a digit');
+
+/**
+ * WP-703b, Q-895 option A: the message types that open and close a file. Any other message type of
+ * a file group is a detail. `trailers` lists each type once, in the order they are written, and
+ * never the header.
+ */
+const tradacomsFile = z
+  .strictObject({
+    header: tradacomsMessageType.optional(),
+    trailers: z.array(tradacomsMessageType).max(20).optional(),
+  })
+  .superRefine(({ header, trailers = [] }, ctx) => {
+    trailers.forEach((type, i) => {
+      if (trailers.indexOf(type) !== i) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['trailers', i],
+          message: 'A trailer is listed twice',
+        });
+      } else if (type === header) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['trailers', i],
+          message: 'A trailer cannot be the header',
+        });
+      }
+    });
+  });
+
 /**
  * Section 9 "TRADACOMS" and Q-741 point 3 (WP-703): the STX fields a profile sets. Element 5, the
  * sender's transmission reference, comes from the counter `ctl:tradacoms:transmission:<partnerId>`;
@@ -341,6 +374,11 @@ const tradacomsFields = {
   priority: z.string().length(1).optional(),
   /** Wraps the messages of a transmission in one BAT..EOB batch; unset means no batch. */
   batches: z.boolean().optional(),
+  /**
+   * The header and trailer message types of a file (WP-703b, Q-895). Unset means a file is written
+   * in output order with no role checks. A layer that sets it replaces it whole (REQ-ENV-005).
+   */
+  file: tradacomsFile.optional(),
   /** Wrap-around limit of STX element 5 (REQ-ENV-003); unset means `TRADACOMS_TRANSMISSION_MAX`. */
   controlNumberLimits: z
     .strictObject({ transmission: limit(TRADACOMS_TRANSMISSION_MAX) })

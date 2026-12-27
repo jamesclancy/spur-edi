@@ -1,5 +1,5 @@
 import { SpurError } from '@spur/domain';
-import { createCodecRegistry, type Node, type WriteResult } from '@spur/edi-core';
+import type { Node, WriteResult } from '@spur/edi-core';
 import type {
   CompiledConfig,
   CompiledOutboundLeg,
@@ -12,6 +12,7 @@ import type {
 import { z } from 'zod';
 import { readCdxRecord } from '../cdx/index.ts';
 import { contentTypeOf } from '../content-types.ts';
+import { fileGroups } from '../envelope/files.ts';
 import { batchRefOf, isConflict, MAX_JOB_DELAY_SECONDS, mergedOutput } from '../envelope/merge.ts';
 import {
   type ControlLevel,
@@ -50,14 +51,27 @@ const NO_BATCH_ATTEMPTS = 10;
 /** Member records read at the same time. */
 const READ_BATCH = 16;
 
-const codecs = createCodecRegistry();
-
 const recordSchema = z.union([
   z.object({
     tree: z.custom<Node>((v) => typeof v === 'object' && v !== null),
     // Absent in a record written before the envelope step named the grammar.
     grammar: z
       .object({ messageType: z.string().min(1), version: z.number().int().positive() })
+      .optional(),
+    // WP-703b: a TRADACOMS member's file group; absent in a record written before it.
+    file: z
+      .object({
+        group: z.string().min(1),
+        size: z.number().int().positive(),
+        role: z.enum(['header', 'detail', 'trailer']),
+        index: z.number().int().nonnegative(),
+        order: z.number().int().nonnegative(),
+        sort: z.object({
+          createdAt: z.string(),
+          fileId: z.string(),
+          document: z.number().int().nonnegative(),
+        }),
+      })
       .optional(),
   }),
   z.object({ base64: z.base64() }),
@@ -401,6 +415,9 @@ async function writeMerged(
     // WP-703: one transmission, one counter value for STX element 5; MHD references 1..n (Q-825).
     const resolved = envelopeSettings(config, leg, editype, toPartnerId);
     if (resolved.editype !== 'tradacoms') throw new SpurError('INTERNAL', 'Wrong profile editype');
+    // WP-703b: the files in source order, each in the order the envelope step found.
+    const files = tradacomsFiles(members, records, contents);
+    if ('issues' in files) return files;
     const range = numbering(
       adapters.tracking,
       artifact.tenantId,
@@ -410,7 +427,7 @@ async function writeMerged(
       controlLimits(resolved),
     );
     const reference = (await range('transmission', 1))(0);
-    const written = writeTradacoms(contents, resolved, reference, { at, registry: codecs });
+    const written = writeTradacoms(files, resolved, reference, { at });
     return { ...written, controlRef: reference };
   }
   let settings = envelopeSettings(config, leg, editype, toPartnerId);
@@ -480,6 +497,65 @@ async function writeMerged(
   // SPEC-Q-274: point 7. A test document never goes out as production.
   const marked = { ...settings, testIndicator: settings.testIndicator || test };
   return { ...writeEdifact(documents, marked, unb, { at, passwords }), controlRef: unb };
+}
+
+/**
+ * The members of a TRADACOMS batch in transmission order (WP-703b, Q-895 point 5): file groups by
+ * their source (inbound file creation time, file id, input document index), then group, and each
+ * group's members in the order the envelope step found. A member whose record has no group (one
+ * written before WP-703b) is a group of its own, after the others, in document id order. A group
+ * with fewer members in the batch than it has is refused, so no incomplete file is sent.
+ */
+export function tradacomsFiles(
+  members: readonly MergeMember[],
+  records: readonly MergedRecord[],
+  contents: readonly Content[],
+): Content[] | WriteResult {
+  const entries = members.map((member, i) => {
+    const record = records[i];
+    const file = record !== undefined && 'tree' in record ? record.file : undefined;
+    return { member, file, content: contents[i] as Content };
+  });
+  const grouped = fileGroups(
+    entries.filter((e) => e.file !== undefined),
+    (e) => e.file?.group ?? '',
+  );
+  for (const { key, items } of grouped) {
+    const size = items[0]?.file?.size ?? 0;
+    if (items.length !== size) {
+      return {
+        bytes: new Uint8Array(),
+        issues: [
+          {
+            code: 'SERIALIZE_INVALID',
+            severity: 'error',
+            // Q-905
+            message: `A TRADACOMS file of ${size} documents has ${items.length} in the batch`,
+            field: key,
+          },
+        ],
+      };
+    }
+  }
+  const sortKey = (e: (typeof entries)[number]): string[] => {
+    const f = e.file;
+    if (f === undefined) return ['1', e.member.artifactId];
+    const document = String(f.sort.document).padStart(10, '0');
+    const order = String(f.order).padStart(10, '0');
+    return ['0', f.sort.createdAt, f.sort.fileId, document, f.group, order];
+  };
+  const compare = (a: string[], b: string[]): number => {
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      const x = a[i] ?? '';
+      const y = b[i] ?? '';
+      if (x !== y) return x < y ? -1 : 1;
+    }
+    return 0;
+  };
+  return entries
+    .map((e) => ({ e, key: sortKey(e) }))
+    .sort((a, b) => compare(a.key, b.key))
+    .map(({ e }) => e.content);
 }
 
 /** The grammar a member is written with: the record's, by the shared helper (SPEC-Q-540, WP-715). */

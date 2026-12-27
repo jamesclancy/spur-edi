@@ -1,9 +1,10 @@
 // Shared by the TRADACOMS tests (WP-703): an invented message type in a real envelope (Q-740),
 // partners with TRADACOMS location numbers, inbound transmissions and an outbound profile.
+import { readFileSync } from 'node:fs';
 import type { CompleteEnvelopeSettings } from '@spur/domain';
 import { type GrammarDocument, parseGrammar } from '@spur/grammar';
 import type { CompiledPartner, ScriptOutputDocument } from '@spur/ports';
-import { BUYER, PARTNERS } from './support.ts';
+import { BUYER, grammarRow, PARTNERS, parseFile, parseWorld } from './support.ts';
 
 /** An invented message type inside a real envelope (Q-740). */
 export const WIDGET: GrammarDocument = parseGrammar(
@@ -85,3 +86,64 @@ export const widgetOut = (code: string): ScriptOutputDocument => ({
     ],
   },
 });
+
+/** WP-703b: the invented header, detail and trailer grammars of grammar-packs (Q-740, Q-895). */
+export const FILE_GRAMMARS: Record<
+  'WIDHDR_1' | 'WIDGET_1' | 'WIDTLR_1' | 'WIDVAT_1',
+  GrammarDocument
+> = Object.fromEntries(
+  (['WIDHDR_1', 'WIDGET_1', 'WIDTLR_1', 'WIDVAT_1'] as const).map((type) => [
+    type,
+    parseGrammar(
+      readFileSync(
+        new URL(`../../../grammar-packs/golden/tradacoms-grammars/${type}.yaml`, import.meta.url),
+        'utf8',
+      ),
+      'yaml',
+    ),
+  ]),
+) as Record<'WIDHDR_1' | 'WIDGET_1' | 'WIDTLR_1' | 'WIDVAT_1', GrammarDocument>;
+
+/** A mapping's message of an invented type with one body record, numbers left for the writer. */
+export const fileOut = (
+  messageType: string,
+  rec: string,
+  f: Record<string, string>,
+): ScriptOutputDocument => {
+  const [code = '', version = ''] = messageType.split('_');
+  return {
+    editype: 'tradacoms',
+    messageType,
+    tree: {
+      rec: messageType,
+      f: {},
+      c: [
+        { rec: 'MHD', f: { msgRef: '99', type: { code, version } } },
+        { rec, f },
+        { rec: 'MTR', f: { count: '0' } },
+      ],
+    },
+  };
+};
+
+export const header = (ref: string) => fileOut('WIDHDR_1', 'WHH', { fileRef: ref });
+export const detail = (code: string) => fileOut('WIDGET_1', 'WID', { code });
+export const trailer = (code: string, total?: string) =>
+  fileOut('WIDTLR_1', 'WID', total === undefined ? { code } : { code, total });
+export const vat = (amount: string) => fileOut('WIDVAT_1', 'WVT', { rate: 'S', amount });
+
+/**
+ * Reads an outbound transmission through the inbound path; returns the documents' message types
+ * in file order, and throws if the file or any document has an error.
+ */
+export async function readBack(text: string): Promise<string[]> {
+  const grammars = [WIDGET, FILE_GRAMMARS.WIDHDR_1, FILE_GRAMMARS.WIDTLR_1, FILE_GRAMMARS.WIDVAT_1];
+  const reader = await parseWorld({
+    grammars: grammars.map((g) => grammarRow(g)),
+    partners: TRADACOMS_PARTNERS,
+  });
+  const { failed, file, documents } = await parseFile(reader, text);
+  const errors = [file, ...documents].filter((a) => a?.error !== undefined);
+  if (failed.length > 0 || errors.length > 0) throw new Error('The file does not read back');
+  return documents.map((d) => d.messageType ?? '');
+}

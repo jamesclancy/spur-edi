@@ -8,6 +8,7 @@ import {
   serializeDocument,
   type WriteResult,
   writeEdifactInterchange,
+  writeTradacomsTransmission,
   writeX12Interchange,
 } from '@spur/edi-core';
 import type { EffectiveGrammar } from '@spur/grammar';
@@ -224,20 +225,19 @@ export function writeIdoc(
 }
 
 /**
- * Messages in one TRADACOMS transmission (WP-703, section 9 "TRADACOMS", Q-741 point 3): STX from
- * the profile, `reference` from the counter as STX element 5, the messages in order, inside one
- * BAT..EOB when the profile asks for it, and END. The codec numbers the MHD references 1..n and
- * fills the MTR and END counts (Q-825), in place of what the mapping put there. `at` is written in
- * UTC.
+ * Messages in one TRADACOMS transmission (WP-703, WP-703b, section 9 "TRADACOMS", Q-741 point 3):
+ * STX from the profile, `reference` from the counter as STX element 5, the messages in the order
+ * given, each written with its own grammar (Q-895 point 3), inside one BAT..EOB when the profile
+ * asks for it, and END. The codec numbers the MHD references 1..n and fills the MTR and END counts
+ * (Q-825), in place of what the mapping put there. `at` is written in UTC.
  */
 export function writeTradacoms(
   documents: readonly Content[],
   settings: TradacomsSettings,
   reference: string,
-  { at, registry }: { at: Date; registry: CodecRegistry },
+  { at }: { at: Date },
 ): WriteResult {
-  const [first] = documents;
-  if (first === undefined) throw new SpurError('INTERNAL', 'A transmission needs a document');
+  if (documents.length === 0) throw new SpurError('INTERNAL', 'A transmission needs a document');
   const issues = documents
     .filter(({ tree }) => tree.c?.[0]?.rec !== 'MHD')
     .map(
@@ -254,7 +254,7 @@ export function writeTradacoms(
     ...(code === undefined ? {} : { '01': code }),
     ...(name === undefined ? {} : { '02': name }),
   });
-  // Keyed by position (`STX05`, component `01`), whatever names the document's grammar gives.
+  // Keyed by position (`STX05`, component `01`), whatever names the documents' grammars give.
   const stx: Node = {
     rec: 'STX',
     f: {
@@ -269,17 +269,8 @@ export function writeTradacoms(
     },
   };
   // Q-887: section 9 gives BAT and EOB no elements to write, so they are written empty.
-  const batch = (rec: 'BAT' | 'EOB'): Node[] => (settings.batches === true ? [{ rec, f: {} }] : []);
-  const transmission: Node = {
-    rec: first.grammar.grammar.messageType,
-    f: {},
-    c: [
-      stx,
-      ...batch('BAT'),
-      ...documents.map(({ tree }) => ({ ...tree, c: tree.c ?? [] })),
-      ...batch('EOB'),
-      { rec: 'END', f: {} },
-    ],
-  };
-  return serializeDocument(transmission, first.grammar, { registry });
+  return writeTradacomsTransmission(
+    { stx, batches: settings.batches },
+    documents.map(({ tree, grammar }) => ({ tree: { ...tree, c: tree.c ?? [] }, grammar })),
+  );
 }

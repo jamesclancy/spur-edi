@@ -137,6 +137,11 @@ export interface MergeWrite {
     routeId?: string;
     test: boolean;
   };
+  /**
+   * The TRADACOMS file group the document belongs to (WP-703b): the join adds a group's documents
+   * to one batch together.
+   */
+  group?: string;
 }
 
 /** Puts the leased artifact back to `queued` and sends its own job again after a delay. */

@@ -14,6 +14,11 @@ export {
   type TradacomsLimits,
   tokenizeTradacoms,
 } from './tokenizer.ts';
+export {
+  type TradacomsEnvelopeInput,
+  type TradacomsMessageInput,
+  writeTradacomsTransmission,
+} from './writer.ts';
 
 /**
  * The TRADACOMS codec. Writing emits the records of the tree, so BAT..EOB only when the tree holds

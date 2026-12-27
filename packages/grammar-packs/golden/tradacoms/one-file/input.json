@@ -1,0 +1,17 @@
+{
+  "stx": {
+    "STX01": { "01": "ANA", "02": "1" },
+    "STX02": { "01": "5012345000024", "02": "SPUR" },
+    "STX03": { "01": "5012345000017", "02": "BUYER CO" },
+    "STX04": { "01": "261227", "02": "090000" },
+    "STX05": "1",
+    "STX07": "WIDGET"
+  },
+  "messages": [
+    ["WIDHDR_1", "WHH", { "fileRef": "F1", "fileDate": "261227" }],
+    ["WIDGET_1", "WID", { "code": "F1-1", "qty": "1" }],
+    ["WIDGET_1", "WID", { "code": "F1-2", "qty": "2" }],
+    ["WIDGET_1", "WID", { "code": "F1-3", "qty": "3" }],
+    ["WIDTLR_1", "WID", { "code": "F1", "total": "3" }]
+  ]
+}

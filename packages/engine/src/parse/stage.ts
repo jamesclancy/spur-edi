@@ -60,6 +60,8 @@ export interface ParsedDocument {
   readonly grammar: EffectiveGrammar;
   readonly inbound: InboundLeg;
   readonly identifiers: EnvelopeIdentifiers;
+  /** The document's index in its received file; the source order of TRADACOMS files (WP-703b). */
+  readonly index?: number;
 }
 
 /**
@@ -296,7 +298,7 @@ export async function runProcess(
         // Passthrough routes skip translation (section 8 stage 2).
         const outbound: OutboundDocument[] =
           route.mode === 'passthrough' ? [{ artifact: child, tree, grammar }] : [];
-        const document = { artifact: child, tree, grammar, inbound, identifiers };
+        const document = { artifact: child, tree, grammar, inbound, identifiers, index };
         for (const step of steps) after.push(await step.run(document, outbound));
       }
       settled.push((ref) => {

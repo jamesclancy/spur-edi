@@ -1,4 +1,11 @@
-import { childId, type HookReference, isSpurError, mergeBatchCap, SpurError } from '@spur/domain';
+import {
+  childId,
+  type HookReference,
+  isSpurError,
+  type MergePolicy,
+  mergeBatchCap,
+  SpurError,
+} from '@spur/domain';
 import {
   createCodecRegistry,
   type Node,
@@ -29,7 +36,9 @@ import type {
   StepOutcome,
 } from '../parse/stage.ts';
 import type { MergeWrite } from '../types.ts';
+import { type FileMember, type FileRole, fileGroups, orderFile } from './files.ts';
 import { chooseOutboundLeg } from './leg.ts';
+import { nameId } from './merge.ts';
 import {
   allocateNumbers,
   type ControlLevel,
@@ -44,7 +53,14 @@ import {
 import { overrideSettings } from './override.ts';
 import { PasswordCache } from './passwords.ts';
 import { type EdiSettings, envelopeSettings } from './profile.ts';
-import { writeEdifact, writeIdoc, writeTa1, writeTradacoms, writeX12 } from './write.ts';
+import {
+  type TradacomsSettings,
+  writeEdifact,
+  writeIdoc,
+  writeTa1,
+  writeTradacoms,
+  writeX12,
+} from './write.ts';
 
 const codecs = createCodecRegistry();
 
@@ -85,8 +101,9 @@ class EnvelopeStep implements DocumentStep {
     this.#passwords = new PasswordCache(context.stage.adapters.secrets);
   }
 
-  run({ inbound: { route } }: ParsedDocument, outbound: OutboundDocument[]): Promise<Settle> {
-    return this.send(route, outbound);
+  run(parsed: ParsedDocument, outbound: OutboundDocument[]): Promise<Settle> {
+    const { artifact, inbound, index = 0 } = parsed;
+    return this.send(inbound.route, outbound, { documentId: artifact.id, index });
   }
 
   #runner(): HookRunner {
@@ -101,9 +118,30 @@ class EnvelopeStep implements DocumentStep {
     await hooks?.close();
   }
 
-  async send(route: CompiledRoute, outbound: readonly OutboundDocument[]): Promise<Settle> {
+  /**
+   * Envelopes the outbound documents of one translated input. TRADACOMS documents form a file
+   * group per receiving partner and test flag, and each group is one file (WP-703b, Q-895).
+   */
+  async send(
+    route: CompiledRoute,
+    outbound: readonly OutboundDocument[],
+    source?: FileSource,
+  ): Promise<Settle> {
     const settles: Settle[] = [];
-    for (const doc of outbound) settles.push(await this.#document(route, doc));
+    const tradacoms: Indexed[] = [];
+    for (const [index, doc] of outbound.entries()) {
+      if (doc.grammar.grammar.editype === 'tradacoms') tradacoms.push({ doc, index });
+      else settles.push(await this.#document(route, doc));
+    }
+    // Q-904: grouped by partner and test flag; `#files` refuses a group on several legs.
+    const groups = fileGroups(tradacoms, ({ doc: { artifact } }) =>
+      JSON.stringify([artifact.toPartnerId ?? null, artifact.test ?? false]),
+    );
+    for (const { key, items } of groups) {
+      const first = items[0]?.doc.artifact.id ?? '';
+      const group = nameId(JSON.stringify(['tradacoms-file', source?.documentId ?? first, key]));
+      settles.push(await this.#files(route, items, { group, source }));
+    }
     return (ref) => {
       const outcomes = settles.map((settle) => settle(ref));
       return {
@@ -125,20 +163,7 @@ class EnvelopeStep implements DocumentStep {
     } catch (cause) {
       return this.#failed(artifact, cause);
     }
-    if (leg === undefined) {
-      const { editype, messageType, toPartnerId, test = false } = artifact;
-      return fail(artifact, () => ({
-        code: 'NO_OUTBOUND_LEG',
-        message: 'No outbound leg of the route matches the document',
-        details: {
-          routeId: route.id,
-          editype,
-          messageType,
-          toPartnerId: toPartnerId ?? null,
-          test,
-        },
-      }));
-    }
+    if (leg === undefined) return noLeg(route, artifact);
     try {
       // A TA1 answers one interchange and is never merged. SPEC-Q-282: point 3.
       const merges = leg.mergePolicy.kind !== 'none' && doc.grammar !== TA1_GRAMMAR;
@@ -207,21 +232,31 @@ class EnvelopeStep implements DocumentStep {
     );
   }
 
-  async #file(
-    route: CompiledRoute,
-    doc: OutboundDocument,
+  #file(route: CompiledRoute, doc: OutboundDocument, leg: CompiledOutboundLeg): Promise<Settle> {
+    return this.#envelope(route, doc, leg).then((envelope) => this.#write([doc], leg, envelope));
+  }
+
+  /**
+   * One outbound file for the documents, in this order, and its deliver job. The file is the child
+   * of the first document; the others link to it.
+   */
+  async #write(
+    docs: readonly OutboundDocument[],
     leg: CompiledOutboundLeg,
+    envelope: Envelope,
   ): Promise<Settle> {
     const { stage, file: source, single, retryRunId, issues } = this.#context;
     const { tenantId } = stage.job;
+    const [doc] = docs as [OutboundDocument];
     const { artifact } = doc;
-    const envelope = await this.#envelope(route, doc, leg);
     // Written once without numbers of its own, so that a rejected document uses none up.
     let written = envelope.write(TRIAL_NUMBERS);
     const rejected = issueError(written.issues);
     if (rejected !== undefined) {
       const error = { ...rejected.error, code: 'SERIALIZE_INVALID' as const };
-      return fail(artifact, issues.add(artifact.id, { ...rejected, error }));
+      return all(
+        docs.map((d) => fail(d.artifact, issues.add(d.artifact.id, { ...rejected, error }))),
+      );
     }
 
     const id = childId(artifact.id, 'enveloped', 0);
@@ -276,12 +311,12 @@ class EnvelopeStep implements DocumentStep {
     const meta = { artifactId: id, contentType: contentTypeOf(editype) };
     return () => ({
       payloads: [{ key, body: bytes, meta }],
-      // The first parent written is the one the file records; the other only links to it.
-      children: [doc.parentId ?? [], artifact.id]
+      // The first parent written is the one the file records; the others only link to it.
+      children: [doc.parentId ?? [], ...docs.map((d) => d.artifact.id)]
         .flat()
         .map((parentId) => ({ parentId, artifacts: [file] })),
       jobs: [{ queue: 'deliver', artifactId: id, stage: 'enveloped' }],
-      finished: [artifact.id],
+      finished: docs.map((d) => d.artifact.id),
     });
   }
 
@@ -291,7 +326,7 @@ class EnvelopeStep implements DocumentStep {
     doc: OutboundDocument,
     leg: CompiledOutboundLeg,
   ): Promise<Settle> {
-    const { cdx, issues } = this.#context;
+    const { issues } = this.#context;
     const { artifact } = doc;
     const { editype } = doc.grammar.grammar;
     const policy = leg.mergePolicy;
@@ -322,30 +357,191 @@ class EnvelopeStep implements DocumentStep {
         details: { size, maxBytes, legId: leg.id },
       }));
     }
-    // EDI and TRADACOMS keep the tree: the flush writes every document into one interchange with
-    // its numbers.
-    // It also names the grammar the document was written and checked with, which the flush writes
-    // it with again: an acknowledgement's grammar is not the one named after its message type.
-    const { messageType: grammarName, version } = doc.grammar.grammar;
+    // EDI keeps the tree: the flush writes every document into one interchange with its numbers.
     const body: MergedRecord = enveloped
-      ? { tree: doc.tree, grammar: { messageType: grammarName, version } }
+      ? treeRecord(doc)
       : { base64: Buffer.from(written.bytes).toString('base64') };
-    const record = cdx.append('output', artifact.id, body);
-    const { messageType, toPartnerId, fromPartnerId, routeId } = artifact;
+    const merge = this.#mergeWrite(doc, leg, policy, size, envelope.test, body);
+    return (ref) => ({ merges: [merge(ref)], finished: [artifact.id] });
+  }
+
+  /** Appends the document's `output` record and returns its merge write. */
+  #mergeWrite(
+    { artifact }: OutboundDocument,
+    leg: CompiledOutboundLeg,
+    policy: Exclude<MergePolicy, { kind: 'none' }>,
+    size: number,
+    test: boolean,
+    body: MergedRecord,
+    group?: string,
+  ): (ref: RecordRef) => MergeWrite {
+    const record = this.#context.cdx.append('output', artifact.id, body);
+    const { editype, messageType, toPartnerId, fromPartnerId, routeId } = artifact;
+    if (editype === undefined)
+      throw new SpurError('INTERNAL', 'An outbound document has an editype');
     const merge: Omit<MergeWrite, 'ref'> = {
       documentId: artifact.id,
       size,
       leg: { id: leg.id, channelId: leg.channelId, mergePolicy: policy },
       file: {
         editype,
-        test: envelope.test,
+        test,
         ...(messageType === undefined ? {} : { messageType }),
         ...(toPartnerId === undefined ? {} : { toPartnerId }),
         ...(fromPartnerId === undefined ? {} : { fromPartnerId }),
         ...(routeId === undefined ? {} : { routeId }),
       },
+      ...(group === undefined ? {} : { group }),
     };
-    return (ref) => ({ merges: [{ ...merge, ref: ref(record) }], finished: [artifact.id] });
+    return (ref) => ({ ...merge, ref: ref(record) });
+  }
+
+  /**
+   * One TRADACOMS file group (WP-703b, Q-895 option A): every member must pick the same leg; the
+   * group is ordered and checked against the profile's `file` setting before any number is taken,
+   * then written as one transmission (merge `none`) or joins a merge batch as a unit.
+   */
+  async #files(
+    route: CompiledRoute,
+    members: readonly Indexed[],
+    { group, source }: { group: string; source: FileSource | undefined },
+  ): Promise<Settle> {
+    const docs = members.map((m) => m.doc);
+    const legs: (CompiledOutboundLeg | undefined)[] = [];
+    try {
+      for (const doc of docs) legs.push(await this.#leg(route, doc));
+    } catch (cause) {
+      return all(docs.map((d) => this.#failed(d.artifact, cause)));
+    }
+    const ids = [...new Set(legs.map((l) => l?.id ?? null))];
+    const [leg] = legs;
+    if (ids.length > 1 || leg === undefined) {
+      if (ids.length === 1) return all(docs.map((d) => noLeg(route, d.artifact)));
+      // Q-895: one file cannot leave by two legs.
+      return all(
+        docs.map((d) =>
+          fail(d.artifact, () => ({
+            code: 'CONFIG_INVALID',
+            message: 'The documents of one TRADACOMS file select different outbound legs',
+            details: { legs: ids },
+          })),
+        ),
+      );
+    }
+    try {
+      const { toPartnerId } = docs[0]?.artifact ?? {};
+      if (toPartnerId === undefined) {
+        throw new SpurError('PARTNER_UNKNOWN', 'An EDI document needs a receiving partner');
+      }
+      const settings = envelopeSettings(this.#context.stage.config, leg, 'tradacoms', toPartnerId);
+      if (settings.editype !== 'tradacoms')
+        throw new SpurError('INTERNAL', 'Wrong profile editype');
+      const { members: ordered, problem } = orderFile(
+        members,
+        (m) => m.doc.artifact.messageType ?? '',
+        settings.file,
+      );
+      if (problem !== undefined) {
+        // Q-895 point 6: no incomplete file is sent or merged, and no number is taken for it.
+        const message = `The TRADACOMS file has ${problem.problem === 'missing' ? 'no' : 'more than one'} message of type ${problem.messageType}`;
+        return all(
+          docs.map((d) =>
+            fail(d.artifact, () => ({
+              code: 'SERIALIZE_INVALID',
+              message,
+              details: { ...problem },
+            })),
+          ),
+        );
+      }
+      const policy = leg.mergePolicy;
+      if (policy.kind === 'none') {
+        const inOrder = ordered.map((m) => m.item.doc);
+        // SPEC-Q-274: point 6. The time the inbound file arrived, so a re-run gives the same bytes.
+        const at = new Date(this.#context.file.createdAt);
+        // WP-703: STX element 5 from `ctl:tradacoms:transmission:<partnerId>`; no override hook and
+        // no test indicator (Q-741 point 3).
+        return await this.#write(inOrder, leg, {
+          numbered: {
+            standard: 'tradacoms',
+            partnerId: toPartnerId,
+            limits: controlLimits(settings),
+          },
+          test: docs[0]?.artifact.test ?? false,
+          write: ({ transmission }) => writeTradacoms(inOrder, settings, transmission, { at }),
+        });
+      }
+      return this.#mergeFile(ordered, leg, policy, settings, { group, source });
+    } catch (cause) {
+      return all(docs.map((d) => this.#failed(d.artifact, cause)));
+    }
+  }
+
+  /**
+   * A TRADACOMS file group for its merge batch (WP-703b, Q-895 point 5): each member is checked
+   * as for a file of its own, the group must fit the batch caps on its own (CR-040), and each
+   * member's record carries the group, its role and place, and the group's source order.
+   */
+  #mergeFile(
+    ordered: readonly FileMember<Indexed>[],
+    leg: CompiledOutboundLeg,
+    policy: Exclude<MergePolicy, { kind: 'none' }>,
+    settings: TradacomsSettings,
+    { group, source }: { group: string; source: FileSource | undefined },
+  ): Settle {
+    const { issues, file } = this.#context;
+    const docs = ordered.map((m) => m.item.doc);
+    const at = new Date(file.createdAt);
+    const sizes: number[] = [];
+    for (const doc of docs) {
+      // The same check as for a file of its own, so that a rejected document never joins a batch.
+      const written = writeTradacoms([doc], settings, TRIAL_NUMBERS.transmission, { at });
+      const rejected = issueError(written.issues);
+      if (rejected !== undefined) {
+        const error = { ...rejected.error, code: 'SERIALIZE_INVALID' as const };
+        const own = issues.add(doc.artifact.id, { ...rejected, error });
+        // Q-895: the rest of the file would be incomplete, so it fails too.
+        return all(
+          docs.map((d) =>
+            d === doc
+              ? fail(d.artifact, own)
+              : fail(d.artifact, () => ({
+                  code: 'SERIALIZE_INVALID',
+                  message: 'Another message of the TRADACOMS file was refused',
+                  details: { documentId: doc.artifact.id },
+                })),
+          ),
+        );
+      }
+      sizes.push(written.bytes.length);
+    }
+    const size = sizes.reduce((a, b) => a + b, 0);
+    const { maxBytes, maxDocuments } = mergeBatchCap(policy);
+    if (size > maxBytes || docs.length > maxDocuments) {
+      // CR-040 section 1: a file that no batch can hold never joins one.
+      return all(
+        docs.map((d) =>
+          fail(d.artifact, () => ({
+            code: 'FILE_TOO_LARGE',
+            message: 'The TRADACOMS file is larger than the merge batch cap',
+            details: { size, maxBytes, documents: docs.length, maxDocuments, legId: leg.id },
+          })),
+        ),
+      );
+    }
+    const sort = { createdAt: file.createdAt, fileId: file.id, document: source?.index ?? 0 };
+    const test = docs[0]?.artifact.test ?? false;
+    const merges = ordered.map(({ item: { doc }, role, index, order }, i) => {
+      const body: MergedRecord = {
+        ...treeRecord(doc),
+        file: { group, size: docs.length, role, index, order, sort },
+      };
+      return this.#mergeWrite(doc, leg, policy, sizes[i] ?? 0, test, body, group);
+    });
+    return (ref) => ({
+      merges: merges.map((merge) => merge(ref)),
+      finished: docs.map((d) => d.artifact.id),
+    });
   }
 
   async #envelope(
@@ -375,18 +571,8 @@ class EnvelopeStep implements DocumentStep {
     // SPEC-Q-274: point 6. The time the inbound file arrived, so a re-run gives the same bytes.
     const at = new Date(file.createdAt);
     if (resolved.editype === 'tradacoms') {
-      // WP-703: STX element 5 from `ctl:tradacoms:transmission:<partnerId>`; no override hook and
-      // no test indicator (Q-741 point 3).
-      return {
-        numbered: {
-          standard: 'tradacoms',
-          partnerId: toPartnerId,
-          limits: controlLimits(resolved),
-        },
-        test,
-        write: ({ transmission }) =>
-          writeTradacoms([doc], resolved, transmission, { at, registry: codecs }),
-      };
+      // WP-703b: TRADACOMS documents are enveloped as file groups (`#files`).
+      throw new SpurError('INTERNAL', 'A TRADACOMS document is enveloped with its file');
     }
     let settings: EdiSettings = resolved;
     // SPEC-Q-388: a TA1 has its own writer and never runs the hook. Q-748: for a merging leg the
@@ -465,7 +651,61 @@ class EnvelopeStep implements DocumentStep {
  * version of its grammar, or the bytes of a document of another editype.
  */
 type MergedRecord =
-  { tree: Node; grammar: { messageType: string; version: number } } | { base64: string };
+  | { tree: Node; grammar: { messageType: string; version: number }; file?: MergedFile }
+  | { base64: string };
+
+/**
+ * What a TRADACOMS member's record says about its file (WP-703b, Q-895 point 5): the group, how
+ * many documents it has, the member's role, output index and place in the file, and the group's
+ * source order (inbound file creation time, inbound file id, input document index). The record is
+ * the engine's own; the merge member port does not change.
+ */
+export interface MergedFile {
+  group: string;
+  size: number;
+  role: FileRole;
+  index: number;
+  order: number;
+  sort: { createdAt: string; fileId: string; document: number };
+}
+
+/**
+ * The tree with the name and version of the grammar it was written and checked with, which the
+ * flush writes it with again: an acknowledgement's grammar is not the one named after its message
+ * type.
+ */
+function treeRecord({ tree, grammar }: OutboundDocument) {
+  const { messageType, version } = grammar.grammar;
+  return { tree, grammar: { messageType, version } };
+}
+
+/** Where the outbound documents come from: the translated input and its index in its file. */
+export interface FileSource {
+  documentId: string;
+  index: number;
+}
+
+/** An outbound document and its place among the outputs of its input. */
+interface Indexed {
+  doc: OutboundDocument;
+  index: number;
+}
+
+function all(settles: readonly Settle[]): Settle {
+  return (ref) => {
+    const outcomes = settles.map((settle) => settle(ref));
+    return { childResults: outcomes.flatMap((o) => o.childResults ?? []) };
+  };
+}
+
+function noLeg(route: CompiledRoute, artifact: NewArtifact): Settle {
+  const { editype, messageType, toPartnerId, test = false } = artifact;
+  return fail(artifact, () => ({
+    code: 'NO_OUTBOUND_LEG',
+    message: 'No outbound leg of the route matches the document',
+    details: { routeId: route.id, editype, messageType, toPartnerId: toPartnerId ?? null, test },
+  }));
+}
 
 const fail =
   ({ id, stage }: NewArtifact, error: () => ArtifactError): Settle =>

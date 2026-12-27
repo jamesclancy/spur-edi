@@ -1,0 +1,32 @@
+# Invented TRADACOMS-style file trailer message for the WP-703b file assembly tests (Q-740, Q-895).
+# Original work: the message type, its body segments, fields and values are fictional. Nothing
+# here is taken from a TRADACOMS message definition.
+grammar: 1
+editype: tradacoms
+messageType: WIDTLR_1
+version: 1
+title: Widget file trailer (fictional)
+syntax:
+  separators: { segment: "'", element: "+", component: ":", release: "?", tag: "=" }
+envelope: { kind: tradacoms, documentStart: MHD, documentEnd: MTR }
+structure:
+  - { record: MHD, min: 1, max: 1 }
+  - { record: WID, min: 1, max: 1 }
+  - { record: MTR, min: 1, max: 1 }
+records:
+  WID:
+    description: The detail's record id with a third position only the trailer grammar has.
+    fields:
+      - { id: code, type: AN, max: 14, req: true }
+      - { id: qty, type: N, max: 6 }
+      - { id: total, type: N, max: 10 }
+  MHD:
+    fields:
+      - { id: msgRef, type: N, max: 12, req: true }
+      - id: type
+        composite:
+          - { id: code, type: AN, max: 6, req: true }
+          - { id: version, type: N, max: 1, req: true }
+  MTR:
+    fields:
+      - { id: count, type: N, max: 10, req: true }
