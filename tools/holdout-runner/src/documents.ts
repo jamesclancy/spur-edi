@@ -60,6 +60,18 @@ export const TRACE = `query HoldoutTrace($id: ID!) {
   trace(artifactId: $id) { nodes { id } }
 }`;
 
+/** Every channel with the fields `upsertChannel` takes, to deactivate it as read (WP-608f). */
+export const CLEANUP_CHANNELS = `query HoldoutCleanupChannels {
+  channels { id code name direction type settings scheduleCron timezone filenameTemplate archive active }
+}`;
+
+/** The tenant's API keys, to revoke them when the scenario ends (WP-608f). */
+export const API_KEYS = 'query HoldoutApiKeys { apiKeys { id name revokedAt } }';
+
+export const REVOKE_KEY = `mutation HoldoutRevokeKey($id: ID!) {
+  revokeApiKey(id: $id) { deletedId errors { code field } }
+}`;
+
 export const DOCUMENTS: readonly string[] = [
   UPLOAD,
   PREVIEW,
@@ -72,6 +84,9 @@ export const DOCUMENTS: readonly string[] = [
   ARTIFACT_IDS,
   ARTIFACT,
   TRACE,
+  CLEANUP_CHANNELS,
+  API_KEYS,
+  REVOKE_KEY,
 ];
 
 /** `sha256:<hex>` of a document's text, the id the API's manifests are keyed by (Q-581). */

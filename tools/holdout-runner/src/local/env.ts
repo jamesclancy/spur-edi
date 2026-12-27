@@ -22,6 +22,7 @@ import {
   type WorkerControl,
 } from './stack.ts';
 import { type ArchiveStore, createLocalTarget } from './target.ts';
+import { localTwinValues } from './twin-defaults.ts';
 import { httpTwinDrivers } from './twins/http.ts';
 import { DEFAULT_HTTP_TWIN_URL } from './twins/http-out.ts';
 import { localTwinDrivers, mailTwinDrivers, type TwinDrivers } from './twins/index.ts';
@@ -329,9 +330,13 @@ export async function localTargetFromEnv(
       }),
       ...httpTwinDrivers({ twinUrl: parsed.data.SPUR_HOLDOUT_HTTP_TWIN_URL }),
     },
+    // WP-608f, Q-886: the CR-065 twin tokens take the compose stack's values.
+    twinValues: localTwinValues(env),
   });
   return {
     kind: 'local',
+    ...(target.profile === undefined ? {} : { profile: target.profile }),
+    scrub: (text) => target.scrub?.(text) ?? text,
     open: (setup) => target.open(setup),
     async close() {
       await target.close();

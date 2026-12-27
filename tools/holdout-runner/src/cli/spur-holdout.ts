@@ -34,7 +34,7 @@ process.exitCode = await main(process.argv.slice(2), {
   target: async (name, env, config) => {
     target =
       name === 'aws' && config !== undefined
-        ? await awsTargetFromConfig(config)
+        ? await awsTargetFromConfig(config, env)
         : await localTargetFromEnv(name, env);
     return target;
   },

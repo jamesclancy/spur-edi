@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { SystemClock } from '@spur/adapters-local';
 import type { Clock } from '@spur/ports';
+import { cannotRun, rootOf } from './capabilities.ts';
 import {
   artifactSymptoms,
   busy,
@@ -13,12 +14,18 @@ import { grammarBook } from './compare/grammars.ts';
 import type { ConsoleRunner, ConsoleScenario } from './console/index.ts';
 import { UsageError } from './errors.ts';
 import { faultChannels } from './faults.ts';
-import { FEATURES, type Feature, unsupported } from './features.ts';
+import type { Feature } from './features.ts';
 import type { Expect2 } from './format2.ts';
 import { insideFolder, type Scenario, type SetId } from './manifest.ts';
 import { needsEvents, type Observations, observationSymptoms } from './observations.ts';
 import { resolver, runSteps, safe } from './steps.ts';
-import type { ArtifactView, ChannelBinding, Session, Target } from './target.ts';
+import {
+  type ArtifactView,
+  type ChannelBinding,
+  cleanupOf,
+  type Session,
+  type Target,
+} from './target.ts';
 
 export interface ScenarioResult {
   name: string;
@@ -31,6 +38,8 @@ export interface ScenarioResult {
   symptoms: string[];
   /** The number of the step that failed, when one did (format 2, CR-037 section 15). */
   step?: number;
+  /** What remained of the tenant's clean-up on `aws` (WP-608f, Q-883); never changes `passed`. */
+  cleanup?: string[];
 }
 
 export interface RunOptions {
@@ -69,7 +78,7 @@ function observationsOf(scenario: Scenario): Partial<Expect2>[] {
 }
 
 /** Every channel code a manifest names, and those it only observes the health of (WP-314h). */
-function channelsOf(scenario: Scenario): { channels: string[]; observeOnly: string[] } {
+export function channelsOf(scenario: Scenario): { channels: string[]; observeOnly: string[] } {
   const m = scenario.manifest;
   const observations = observationsOf(scenario);
   const touched = new Set([
@@ -147,15 +156,24 @@ export async function runScenario(
   const pollMs = options.pollMs ?? 500;
   const pause = options.sleep ?? sleep;
   const m = scenario.manifest;
-  const result = (symptoms: string[], step?: number): ScenarioResult => ({
-    name: scenario.name,
-    description: m.description,
-    set: scenario.set,
-    critical: scenario.critical,
-    passed: symptoms.length === 0,
-    symptoms,
-    ...(step === undefined ? {} : { step }),
-  });
+  /** The last result made: the clean-up's remains are added to it when the session closes. */
+  let last: ScenarioResult | undefined;
+  const result = (symptoms: string[], step?: number): ScenarioResult => {
+    last = {
+      name: scenario.name,
+      description: m.description,
+      set: scenario.set,
+      critical: scenario.critical,
+      passed: symptoms.length === 0,
+      symptoms,
+      ...(step === undefined ? {} : { step }),
+    };
+    return last;
+  };
+  const withCleanup = (r: ScenarioResult, cleanup: string[] | undefined): ScenarioResult => {
+    if (cleanup !== undefined && cleanup.length > 0) r.cleanup = cleanup;
+    return r;
+  };
   const file = (rel: string) => readFile(insideFolder(scenario.folder, rel, scenario.name));
   let expected: Buffer[];
   try {
@@ -164,15 +182,16 @@ export async function runScenario(
     if (error instanceof UsageError) throw error;
     throw new UsageError(`Scenario ${scenario.name}: an expected outbound file cannot be read`);
   }
-  // CR-037 principles: a feature this build lacks fails the scenario, before any tenant exists.
-  const missing = unsupported(m, options.features ?? FEATURES);
-  if (missing.length > 0) {
-    return result(missing.map((f) => `setup failed: ${f} is not supported by this runner yet`));
-  }
-  // CR-037 decision point 6: tenant settings on staging wait for a G6 change.
-  if (m.format === 2 && m.tenant !== undefined && target.kind === 'aws') {
-    return result(['setup failed: tenant settings: not available on target aws']);
-  }
+  // CR-037 principles, CR-065 section 4: what the target cannot offer (a feature this build
+  // lacks, a step, a twin, a token value or a secret) fails the scenario before any tenant exists.
+  const named = channelsOf(scenario);
+  const reasons = await cannotRun(
+    scenario,
+    named.channels,
+    { kind: target.kind ?? 'local', profile: target.profile },
+    options.features,
+  );
+  if (reasons.length > 0) return result(reasons.map((r) => `setup failed: ${r}`));
   const steps = m.format === 2 ? m.steps : undefined;
   const settleMs = (m.format === 2 ? (m.settleSeconds ?? 0) : 0) * 1000;
   const captures = new Map<string, string>();
@@ -182,7 +201,6 @@ export async function runScenario(
   let bundle: Uint8Array | undefined;
   const grammars = grammarBook(() => bundle);
   let session: Session;
-  const named = channelsOf(scenario);
   try {
     bundle = await file(m.bundle);
     session = await target.open({
@@ -197,9 +215,10 @@ export async function runScenario(
         ? { bindings: await bindingsOf(m.channels, file) }
         : {}),
       ...(m.format === 2 && faultChannels(m).length > 0 ? { faultChannels: faultChannels(m) } : {}),
+      root: rootOf(scenario),
     });
   } catch (error) {
-    return result([`setup failed: ${safe(error)}`]);
+    return withCleanup(result([`setup failed: ${safe(error)}`]), cleanupOf(error));
   }
   /** Unmet expectations and the outbound match, read once. */
   const observations: Observations = m.format === 2 ? m.expect : {};
@@ -325,7 +344,8 @@ export async function runScenario(
   } finally {
     stop.abort();
     await consoleScenario?.close().catch(() => {});
-    await session.close().catch(() => {});
+    const closed = await session.close().catch(() => undefined);
+    if (last !== undefined) withCleanup(last, closed?.cleanup);
   }
 }
 

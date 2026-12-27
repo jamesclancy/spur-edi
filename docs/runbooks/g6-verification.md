@@ -109,36 +109,41 @@ Rules for every step:
   (`infra/cdk/test/api.test.ts` pins both). Run this before set D.
 - **Evidence**: both outputs.
 
-### G6-09 Holdout set D on staging (WP-608d)
+### G6-09 Holdout set D on staging (WP-608d, WP-608f)
 
-- **Command**: `spur-holdout run --scenarios <set D root> --set D --target aws --target-config staging-target.yaml --report set-d.json`
-  (the config file is described in `tools/holdout-runner/README.md`, "The aws target"; it holds no
-  secret). The runner user exists in the staging pool and has signed in once; the twins the
-  scenarios name are deployed.
+- **Command**: first `spur-holdout check --scenarios <set D root> --set D --target aws --target-config staging-target.yaml`,
+  which runs nothing and lists each scenario the target cannot run, with its reason. Fix the config
+  or the twins until it prints `0 of <n> scenarios cannot run on target aws`, then
+  `spur-holdout run --scenarios <set D root> --set D --target aws --target-config staging-target.yaml --report set-d.json`
+  (the config file is described in `tools/holdout-runner/README.md`, "The aws target"; it names
+  twin passwords only as `{ env }` or `{ file }` references, so export the variables or place the
+  files outside the checkout first). The runner user exists in the staging pool and has signed in
+  once; the twins the config names are deployed.
 - **Who**: operator (the holdout set's owner provides the scenarios; builders never see them).
-- **Expected**: 100% of critical scenarios and at least 98% overall pass (section 17 G6). Set D
-  holds no `action` steps (the spec owner, Q-867), so no scenario sends documents the staging API
-  does not trust; a scenario that needs a feature `--target aws` cannot offer fails with a symptom
-  naming it (Q-867 point 3). G6-08 passed first: staging trusts
-  `holdout-runner.json`.
-- **Evidence**: `set-d.json` and the printed pass rates (failures by scenario and symptom only).
-- **Clean-up** (after the run, the #361 follow-up): each scenario leaves a `holdout-*` tenant on
-  staging with a live "Holdout runner" admin key, plus any role keys its admin made.
-  1. Sign in to the staging console as the runner user (`runnerEmail` of the target config). It is
-     the admin of every `holdout-*` tenant, so its tenant switcher lists them all.
-  2. For each one, open `/t/<tenant>/admin/api-keys` and revoke every key. Record the tenant slugs
-     and the revoked key names.
-  3. Removing or archiving a tenant is not supported: no GraphQL mutation exists, and `migrate`
-     takes only `migrate` and `create-tenant` (Q-698). So close the runner user instead, which
-     leaves the tenants with no usable credential:
+- **Expected**: 100% of critical scenarios and at least 98% overall pass (section 17 G6). A
+  scenario that needs something `--target aws` cannot offer fails before its tenant is made, with
+  the reason `check` printed. Until WP-608g, set D holds no `action` steps; `--target aws` refuses
+  them before setup. G6-08 passed first: staging trusts `holdout-runner.json`, rebuilt
+  with the clean-up operations of WP-608f.
+- **Evidence**: the `check` output, `set-d.json` and the printed pass rates (failures by scenario
+  and symptom only).
+- **Clean-up**: the runner closes each scenario tenant down itself when the scenario ends, also on
+  Ctrl-C: its channels are inactive and its API keys revoked. What remains by hand:
+  1. Every line of the report's "Clean-up incomplete" section (`cleanup` in `set-d.json`). For each
+     scenario listed, sign in to the staging console as the runner user, open the scenario's
+     `holdout-*` tenant, switch off any channel still active and revoke any key still listed at
+     `/t/<tenant>/admin/api-keys`.
+  2. Removing or archiving a tenant is not supported: no GraphQL mutation exists, and `migrate`
+     takes only `migrate` and `create-tenant` (Q-698). So close the runner user, which leaves the
+     tenants with no usable credential:
      `aws cognito-idp admin-user-global-sign-out --user-pool-id <staging pool id> --username <runner email>`,
      then
      `aws cognito-idp admin-disable-user --user-pool-id <staging pool id> --username <runner email>`.
      Enable it again (`admin-enable-user`) only for a later set D run.
 
-  Evidence: the list of `holdout-*` tenants with every key revoked (the api-keys page shows none
-  active), and the `admin-get-user` output showing `Enabled: false`. An operator command that
-  removes `holdout-*` tenants is a follow-up.
+  Evidence: the report with no clean-up section (or each listed line handled), and the
+  `admin-get-user` output showing `Enabled: false`. An operator command that removes `holdout-*`
+  tenants is a follow-up.
 
 ### G6-10 NFR load runs on staging (WP-608)
 

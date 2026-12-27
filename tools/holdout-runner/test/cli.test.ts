@@ -308,6 +308,29 @@ describe('command line (format "Running")', () => {
     await expect(main(['run'], broken.d)).rejects.toThrow('boom');
   });
 
+  it('WP-608f AC3 a registered value is scrubbed from stderr and from an error that escapes main', async () => {
+    const root = await tempRoot();
+    await writeScenario(root, 'orders');
+    const value = 'Registered-Twin-Pw-9031';
+    const closing = (error: Error) => {
+      const target = fakeTarget();
+      target.scrub = (text) => text.replaceAll(value, '(secret)');
+      target.close = async () => {
+        throw error;
+      };
+      return deps(target, { SPUR_HOLDOUT_DIR: root });
+    };
+    const usage = closing(new UsageError(`twin refused ${value}`));
+    expect(await main(['run'], usage.d)).toBe(2);
+    expect(usage.err.join('')).toContain('twin refused (secret)');
+    expect(usage.err.join('')).not.toContain(value);
+    const escaping = closing(new Error(`twin refused ${value}`));
+    const thrown = await main(['run'], escaping.d).catch((error: Error) => error);
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toBe('twin refused (secret)');
+    expect((thrown as Error).stack).not.toContain(value);
+  });
+
   it('format a report file that cannot be written exits 2 with a clean message', async () => {
     const root = await tempRoot();
     await writeScenario(root, 'orders');

@@ -2,24 +2,114 @@
 // channel types each twin token applies to, and their replacement once a scenario's values are
 // known. Messages name rules and tokens, never a value.
 
-/** The values of one channel's twin tokens, from the driver of its type. */
+/**
+ * The values of one channel's twin tokens: from the driver of its type (the bundle's own host and
+ * port, Q-520, and the HTTP twin's URL), overlaid by what the target supplies (CR-065 section 1).
+ */
 export interface TwinTokens {
   host?: string;
   port?: number;
   url?: string;
+  user?: string;
+  hostKeys?: readonly string[];
+  ca?: string;
+  /** Resolved for the scenario only; never printed (the report scrubber holds it). */
+  password?: string;
 }
 
+/** A secret the target resolves when a scenario needs it (WP-608f deliverable 2). */
+export interface TwinSecret {
+  /** Why it cannot be resolved for a scenario under `root` (existence only, Q-885). */
+  problem(root: string): string | undefined;
+  /** The value; a SetupError naming the field (and variable) when it cannot be read. */
+  resolve(root: string): Promise<string>;
+}
+
+/** What a target supplies for the twin of one channel type (CR-065 sections 1 and 5). */
+export interface TwinValues {
+  host?: string | undefined;
+  port?: number | undefined;
+  /** Where the runner itself reaches the twin, when it differs from the product (Q-881). */
+  runnerHost?: string | undefined;
+  runnerPort?: number | undefined;
+  user?: string | undefined;
+  hostKeys?: readonly string[] | undefined;
+  ca?: string | undefined;
+  password?: TwinSecret | undefined;
+}
+
+const SERVER_TYPES = ['sftp', 'ftp', 'ftps', 'smtp', 'imap', 'pop3'];
+
 /**
- * The channel types whose twin each `{twin.*}` token can name. `{twin.url}` is the HTTP twin's
- * base URL, for `http-out` only (CR-037 section 5).
+ * The channel types whose twin each `{twin.*}` token can name (CR-037 section 5, CR-065 section 1).
+ * `{twin.url}` is the HTTP twin's base URL, for `http-out` only.
  */
 // SPEC-Q-520 point 1: `{twin.host}` and `{twin.port}` name the host and port of the channel's
-// twin as the bundle gives them, for the types whose twin the runner reaches at a host and port.
+// twin as the bundle gives them, unless the target supplies its own (CR-065 section 1).
 export const TWIN_TOKEN_TYPES: Readonly<Record<string, readonly string[]>> = {
-  '{twin.host}': ['sftp', 'ftp', 'ftps', 's3'],
-  '{twin.port}': ['sftp', 'ftp', 'ftps', 's3'],
+  '{twin.host}': [...SERVER_TYPES, 's3'],
+  '{twin.port}': [...SERVER_TYPES, 's3'],
   '{twin.url}': ['http-out'],
+  '{twin.user}': SERVER_TYPES,
+  '{twin.hostKeys}': ['sftp'],
+  '{twin.ca}': ['ftps', 'smtp', 'imap', 'pop3'],
+  '{twin.password}': SERVER_TYPES,
 };
+
+/** Every token of the token table, `{scenario}` first. */
+export const TOKENS: readonly string[] = ['{scenario}', ...Object.keys(TWIN_TOKEN_TYPES)];
+
+const FIELD: Readonly<Record<string, keyof TwinTokens>> = {
+  '{twin.host}': 'host',
+  '{twin.port}': 'port',
+  '{twin.url}': 'url',
+  '{twin.user}': 'user',
+  '{twin.hostKeys}': 'hostKeys',
+  '{twin.ca}': 'ca',
+  '{twin.password}': 'password',
+};
+
+/**
+ * The tokens of one channel: the driver's (from the bundle settings) with the target's values
+ * over them. `password` is the resolved secret, when the scenario needs it.
+ */
+export function mergeTwinTokens(
+  base: TwinTokens,
+  values: TwinValues | undefined,
+  password?: string,
+): TwinTokens {
+  const out: TwinTokens = { ...base };
+  if (values?.host !== undefined) out.host = values.host;
+  if (values?.port !== undefined) out.port = values.port;
+  if (values?.user !== undefined) out.user = values.user;
+  if (values?.hostKeys !== undefined) out.hostKeys = values.hostKeys;
+  if (values?.ca !== undefined) out.ca = values.ca;
+  if (password !== undefined) out.password = password;
+  return out;
+}
+
+/** The host and port the runner's own drivers use (Q-881): the runner's view when given. */
+export const runnerTwinTokens = (product: TwinTokens, values?: TwinValues): TwinTokens => ({
+  ...product,
+  ...(values?.runnerHost === undefined ? {} : { host: values.runnerHost }),
+  ...(values?.runnerPort === undefined ? {} : { port: values.runnerPort }),
+});
+
+/** Whether `token` has a value: `{twin.password}` when the target has a secret for it. */
+export function hasTokenValue(token: string, twin: TwinTokens, values?: TwinValues): boolean {
+  if (token === '{scenario}') return true;
+  if (token === '{twin.password}') return values?.password !== undefined;
+  const field = FIELD[token];
+  return field !== undefined && twin[field] !== undefined;
+}
+
+/** The bundle's own host and port of a channel whose driver gives no tokens. */
+export function settingsTokens(settings: Record<string, unknown>): TwinTokens {
+  return {
+    ...(typeof settings.host === 'string' ? { host: settings.host } : {}),
+    ...(typeof settings.port === 'number' ? { port: settings.port } : {}),
+  };
+}
 
 const TOKEN = /\{[^{}]*\}/g;
 
@@ -39,6 +129,8 @@ export function misplacedTwinTokens(value: unknown, type: string): string[] {
   return [...tokensIn(value)].filter((t) => TWIN_TOKEN_TYPES[t]?.includes(type) === false).sort();
 }
 
+export type TokenValue = string | number | readonly string[];
+
 /** A token the scenario has no value for; the message names the token only. */
 export class TokenError extends Error {
   override readonly name = 'TokenError';
@@ -46,10 +138,11 @@ export class TokenError extends Error {
 
 /**
  * Replaces the tokens of every string in `value` (CR-037 section 5). A string that is one token
- * whose value is a number becomes that number, so `"port": "{twin.port}"` stays a number.
+ * whose value is a number or a list becomes that value, so `"port": "{twin.port}"` stays a number
+ * and `"hostKeys": "{twin.hostKeys}"` becomes a list (CR-065 section 1).
  */
-export function replaceTokens<T>(value: T, values: Readonly<Record<string, string | number>>): T {
-  const lookup = (token: string): string | number => {
+export function replaceTokens<T>(value: T, values: Readonly<Record<string, TokenValue>>): T {
+  const lookup = (token: string): TokenValue => {
     const v = values[token];
     if (v === undefined) throw new TokenError(`${token} has no value for this channel`);
     return v;
@@ -58,7 +151,11 @@ export function replaceTokens<T>(value: T, values: Readonly<Record<string, strin
     if (typeof node === 'string') {
       const whole = node.match(TOKEN);
       if (whole?.length === 1 && whole[0] === node) return lookup(node);
-      return node.replace(TOKEN, (t) => String(lookup(t)));
+      return node.replace(TOKEN, (t) => {
+        const v = lookup(t);
+        if (Array.isArray(v)) throw new TokenError(`${t} must be the whole value`);
+        return String(v);
+      });
     }
     if (Array.isArray(node)) return node.map(visit);
     if (node !== null && typeof node === 'object') {
@@ -70,11 +167,11 @@ export function replaceTokens<T>(value: T, values: Readonly<Record<string, strin
 }
 
 /** The token values of one channel of a scenario. */
-export function tokenValues(scenario: string, twin: TwinTokens): Record<string, string | number> {
-  return {
-    '{scenario}': scenario,
-    ...(twin.host === undefined ? {} : { '{twin.host}': twin.host }),
-    ...(twin.port === undefined ? {} : { '{twin.port}': twin.port }),
-    ...(twin.url === undefined ? {} : { '{twin.url}': twin.url }),
-  };
+export function tokenValues(scenario: string, twin: TwinTokens): Record<string, TokenValue> {
+  const out: Record<string, TokenValue> = { '{scenario}': scenario };
+  for (const [token, field] of Object.entries(FIELD)) {
+    const v = twin[field];
+    if (v !== undefined) out[token] = v;
+  }
+  return out;
 }

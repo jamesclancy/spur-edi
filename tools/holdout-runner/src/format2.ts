@@ -4,7 +4,7 @@
 import { API_KEY_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER } from '@spur/channels';
 import { findSecretKeys, tenantSettingsSchema } from '@spur/domain';
 import { z } from 'zod';
-import { tokensIn } from './bindings.ts';
+import { TOKENS, tokensIn } from './bindings.ts';
 import { MAX_ADVANCE_SECONDS } from './clock.ts';
 import {
   ACK_STATES,
@@ -39,8 +39,8 @@ const code = z.string().min(1);
 export const CAPTURE_TOKEN = /^\{\{capture:([a-z0-9-]+)\}\}$/;
 /** Capture tokens inside a template file's text. */
 export const CAPTURE_IN_TEXT = /\{\{capture:([^}]*)\}\}/g;
-/** The binding tokens of CR-037 section 5, and only these. */
-export const BINDING_TOKENS = ['{scenario}', '{twin.host}', '{twin.port}', '{twin.url}'] as const;
+/** The binding tokens of CR-037 section 5 and CR-065 section 1, and only these. */
+export const BINDING_TOKENS: readonly string[] = TOKENS;
 
 // --- expectations (CR-037 sections 8, 13, 14) -------------------------------------------------
 
@@ -478,13 +478,22 @@ function checkMatchTokens(
 /** Checks that every `{...}` token in the strings of `node` is a CR-037 section 5 token. */
 function checkBindingTokens(node: unknown, path: PropertyKey[], ctx: z.RefinementCtx): void {
   if (typeof node === 'string') {
-    for (const token of node.match(/\{[^{}]*\}/g) ?? []) {
-      if (!(BINDING_TOKENS as readonly string[]).includes(token)) {
+    const tokens: string[] = node.match(/\{[^{}]*\}/g) ?? [];
+    for (const token of tokens) {
+      if (!BINDING_TOKENS.includes(token)) {
         issue(ctx, path, 'unknown token');
         return;
       }
     }
     if (/[{}]/.test(node.replace(/\{[^{}]*\}/g, ''))) issue(ctx, path, 'unknown token');
+    // CR-065 section 1: the password goes in `secrets` only; host keys replace a whole list.
+    else if (tokens.includes('{twin.password}'))
+      issue(ctx, path, '{twin.password} is allowed in secrets only');
+    else if (
+      tokens.includes('{twin.hostKeys}') &&
+      !(node === '{twin.hostKeys}' && path.at(-1) === 'hostKeys' && path.at(-2) === 'settings')
+    )
+      issue(ctx, path, '{twin.hostKeys} must be the whole value of hostKeys');
     return;
   }
   if (node === null || typeof node !== 'object') return;
@@ -570,6 +579,20 @@ function crossFieldRules(m: Omit<Manifest2, never>, ctx: z.RefinementCtx): void 
       // Review of #296: the scenario's own folder only, by the prepared folder rule (SPEC-Q-521).
       else if (!isScenarioFolder(r.folder)) issue(ctx, [...at, j, 'folder'], REMOTE_FOLDER_RULE);
     });
+  }
+  // CR-065 section 1: a secret may be exactly `{twin.password}`, a literal, and nothing between.
+  for (const [channel, fields] of Object.entries(m.secrets ?? {})) {
+    for (const [field, value] of Object.entries(fields)) {
+      if (!TOKENS.some((t) => value.includes(t))) continue;
+      // Q-891: mail user names are secret fields, so `{twin.user}` is allowed as `username`.
+      if (value === '{twin.password}' || (field === 'username' && value === '{twin.user}'))
+        continue;
+      issue(
+        ctx,
+        ['secrets', channel, field],
+        'a secrets value may be exactly {twin.password} and nothing else',
+      );
+    }
   }
   for (const [channel, binding] of Object.entries(m.channels ?? {})) {
     const at = ['channels', channel];

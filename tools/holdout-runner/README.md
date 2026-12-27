@@ -37,7 +37,7 @@ time.
 
 `--target aws --target-config <file>` runs the scenarios against a deployed staging environment,
 for Gate G6. Only a person with AWS credentials runs it (Q-690); no CI job does. The config file is
-YAML or JSON and holds no secret:
+YAML or JSON and holds no secret: a twin password is only a reference to where it is (WP-608f):
 
 ```yaml
 env: staging                                   # or test; the default is staging
@@ -46,11 +46,54 @@ apiUrl: https://api.staging.example.com/graphql
 migrate: { functionName: spur-staging-migrate, region: eu-west-1 }
 runnerEmail: holdout-runner@example.com        # signed in once on staging
 twins:
-  sftp: {}                                     # reached at the host the channel names
+  sftp:
+    host: sftp.twins.internal                  # where the product reaches it ({twin.host})
+    port: 22                                   # {twin.port}; both default to the bundle's (Q-520)
+    runnerHost: sftp.twins.example.com         # where this runner reaches it, when different (Q-881)
+    runnerPort: 2222
+    username: holdout                          # {twin.user}
+    password: { env: SPUR_TWIN_SFTP_PASSWORD } # {twin.password}
+    hostKeys: [SHA256:9PuOhIvr5IGXbGYxY9E8XP/VutZtzGFLqYZA6Qk92aM]   # {twin.hostKeys}
+  ftp: { host: ftp.twins.internal, username: holdout, password: { file: /home/me/.spur/ftp } }
+  ftps: { host: ftp.twins.internal, username: holdout, password: { file: /home/me/.spur/ftp },
+          caCertificate: "-----BEGIN CERTIFICATE-----..." }            # {twin.ca}, a public value
   http: { url: https://twins.staging.example.com }
-  smtp: { apiUrl: https://mailpit.staging.example.com }
-  mailbox: { imaps: mail.staging.example.com:993 }
+  smtp: { apiUrl: https://mailpit.staging.example.com, host: mail.twins.internal, port: 587 }
+  mailbox:                                     # imap and pop3 channels
+    imaps: mail.staging.example.com:993        # where this runner reads the mailboxes
+    host: mail.twins.internal
+    port: 993                                  # {twin.port} of imap channels
+    pop3Port: 995                              # {twin.port} of pop3 channels (Q-892)
+    username: holdout
+    password: { env: SPUR_TWIN_MAIL_PASSWORD }
 ```
+
+A secret reference is exactly `{ env: <NAME> }` or `{ file: <absolute path> }`; a literal value,
+a relative path or any other secret-named key is refused (exit 2) naming the field only. The
+variable must be set and not empty; the file must lie outside this checkout and outside the
+scenario root, be a regular file of at most 64 KiB, and is read as UTF-8 without one trailing
+newline. A secret is read only when a scenario needs it, held in memory for the run, and replaced
+with `(secret)` wherever it could reach the report, stdout or stderr, with every API key.
+
+Scenarios name these values by token (CR-065 section 1), so one scenario runs unchanged on both
+targets:
+
+| Token | Types | Where it may stand |
+| --- | --- | --- |
+| `{twin.host}`, `{twin.port}` | `sftp`, `ftp`, `ftps`, `smtp`, `imap`, `pop3`, `s3` | `channels.<code>.settings` |
+| `{twin.user}` | `sftp`, `ftp`, `ftps`, `smtp`, `imap`, `pop3` | settings; for mail types, whose user name is a secret field, exactly as `secrets.<code>.username` (Q-891) |
+| `{twin.hostKeys}` | `sftp` | the whole value of `settings.hostKeys`, which becomes a list |
+| `{twin.ca}` | `ftps`, `smtp`, `imap`, `pop3` | `settings.caCertificate` |
+| `{twin.password}` | `sftp`, `ftp`, `ftps`, `smtp`, `imap`, `pop3` | only as the whole value of a `secrets.<code>.<field>` |
+
+On `--target local` they take the compose stack's values (`src/local/twin-defaults.ts`, Q-886):
+`SPUR_SFTP_USER`/`SPUR_SFTP_PASSWORD`, `SPUR_FTP_USER`/`SPUR_FTP_PASSWORD`,
+`SPUR_GREENMAIL_USER`/`SPUR_GREENMAIL_PASSWORD` with their compose defaults, the fingerprints of
+`docker/sftp/dev-only-host-keys`, the CA of `docker/mail-tls`, and for `ftps` the PEM file
+`SPUR_HOLDOUT_FTPS_CA_FILE` names, since the compose FTP twin makes its own certificate (Q-892);
+a file that is not one PEM certificate of at most 64 KiB gives no value.
+Host and port stay the bundle's. A token the target has no value for fails the scenario before its
+tenant is made: `channel <code>: <token> has no value on target <target>`.
 
 Never production (Q-690): as WP-608's load generator does, a config naming `spur-prod-` or
 `spur-production-` in the migrate function or in any URL or twin host is refused. The function
@@ -67,8 +110,30 @@ step needs one. The runner's own operations are sent as persisted documents list
 `persisted-documents.json` (`pnpm --filter @spur/holdout-runner manifest:update` rewrites it); the
 staging API loads that manifest when the environment is not prod (Q-867, WP-608c). Tenant settings, faults, `clock` and
 `housekeeping` steps, console journeys, runs, channel health, archives, and the `s3`, `as2` and
-`localdir` twins are not available on this target: a scenario that needs one fails with a symptom
-naming it. The offline proof is `test/aws-target.int.test.ts`, against the local API.
+`localdir` twins are not available on this target: a scenario that needs one fails before its
+tenant is made, with a reason naming it. The offline proof is `test/aws-target.int.test.ts`,
+against the local API.
+
+**Clean-up.** When a scenario ends, passed, failed, failed at setup or interrupted with Ctrl-C,
+the runner closes its tenant down: every channel is set `active: false` with `upsertChannel`, so
+staging's worker stops polling it, the twins are emptied, and every API key of the tenant is
+revoked, role keys first and the admin key last. Each call is tried twice. A step that still fails
+does not change the scenario's result or the exit code; the report gains a clean-up section and a
+JSON `cleanup` list, one line per scenario, `<set>/<name>: clean-up incomplete: <what remained>`
+(counts and kinds only, Q-883). What stays for G6-09 is the empty `holdout-*` tenants, the runner
+user, and whatever those lines list.
+
+**`spur-holdout check`.** `spur-holdout check --scenarios <path> [--set <id>] --target <local|aws>
+[--target-config <file>]` loads the scenarios and the config and prints, without running
+anything, one line per scenario the target cannot run, `<set>/<name>: <reason>[; <reason>]`, then
+a count line. The reasons are the ones `run` fails the setup with, from the same code
+(`src/capabilities.ts`): features this build lacks, steps and expectations the target does not
+offer, channel types without a twin, tokens without a value, and secret references that do not
+resolve (the variable is unset, the file is missing, unreadable or in the wrong place). It makes no
+network or AWS call and creates no tenant, so it cannot see what only a run shows: a twin that
+refuses the login, a host that does not answer, or a staging API that does not trust a document
+(Q-885). Exit 0 when every scenario can run, 1 when one cannot, 2 for usage errors or an invalid
+scenario.
 
 ## Clock and housekeeping steps (WP-314o)
 

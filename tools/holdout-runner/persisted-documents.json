@@ -9,5 +9,8 @@
   "sha256:9be2b00ddc4ced2a8b411bf10f23ad531e889a3438783204461ea01f87601092": "mutation HoldoutRoleKey($name: String!, $scopes: [String!]!) {\n  createApiKey(name: $name, scopes: $scopes) { secret errors { code field } }\n}",
   "sha256:bad8781b4f19a8b74b36d29f60538638943c85017e686feb8d80b6b02cccd8da": "query HoldoutArtifactIds($filter: ArtifactFilter!, $after: String) {\n  artifacts(filter: $filter, first: 100, after: $after) {\n    pageInfo { hasNextPage endCursor }\n    edges { node { id } }\n  }\n}",
   "sha256:c15afbc51bdcdc0a092251f04e439bae7adca12534b9dd57593e3d9272d9c2a3": "query HoldoutArtifact($id: ID!, $events: Boolean!) {\n  artifact(id: $id) {\n    id kind direction stage status ackState ackDueAt filename messageType businessRef controlRef\n    channel { id }\n    error { code tenantCode }\n    events @include(if: $events) { level code data }\n  }\n}",
-  "sha256:75e499fbf168341a696c1c2704fc0529e0add6e8069a0dc2f8a09bb662fa2044": "query HoldoutTrace($id: ID!) {\n  trace(artifactId: $id) { nodes { id } }\n}"
+  "sha256:75e499fbf168341a696c1c2704fc0529e0add6e8069a0dc2f8a09bb662fa2044": "query HoldoutTrace($id: ID!) {\n  trace(artifactId: $id) { nodes { id } }\n}",
+  "sha256:64a26699fecab13f64025fc019b34c66aa8c836eaf8d0e3ef7104624ada670c1": "query HoldoutCleanupChannels {\n  channels { id code name direction type settings scheduleCron timezone filenameTemplate archive active }\n}",
+  "sha256:85d50ac06e5a1c64096656aec7756b954fb9a2a0a14e98cc7fc390109e653093": "query HoldoutApiKeys { apiKeys { id name revokedAt } }",
+  "sha256:7781c0714fc3737dda8ce2115057e7a5df488ce8c71c12727417a9a3a7378df6": "mutation HoldoutRevokeKey($id: ID!) {\n  revokeApiKey(id: $id) { deletedId errors { code field } }\n}"
 }

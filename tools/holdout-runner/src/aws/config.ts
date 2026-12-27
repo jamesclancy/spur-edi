@@ -1,4 +1,6 @@
 import { readFile } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
+import { hostKeyFingerprintSchema } from '@spur/channels';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 import { isLocalEndpoint } from '../local/endpoint.ts';
@@ -6,8 +8,10 @@ import { UsageError } from '../manifest.ts';
 
 // The `--target-config` file of `--target aws` (WP-608d deliverable 1): where the staging API,
 // the migrate function and the twins are. It holds no secret: AWS credentials come from the
-// operator's environment (the default chain) and each scenario's API key from create-tenant
-// (Q-698), so every object is strict and a field such as `apiKey` or `password` is refused.
+// operator's environment (the default chain), each scenario's API key from create-tenant
+// (Q-698), and a twin password only as a reference to a variable or a file (WP-608f, CR-065
+// section 5), so every object is strict and a literal secret or a field such as `apiKey` is
+// refused.
 
 /** An https URL, or http to a loopback or compose endpoint (the offline stand-in, Q-690). */
 const endpoint = (what: string) =>
@@ -40,8 +44,45 @@ const hostOf = (value: string): string => {
   return value.split(':')[0] ?? '';
 };
 
-/** A twin kind reached through the channel's own settings, as the scenario binds them. */
-const enabled = z.strictObject({});
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const SECRET_REF =
+  'a secret reference, { env: <NAME> } or { file: <absolute path> }, never a value';
+
+/** `{ env }` or `{ file }` (WP-608f deliverable 1); the message never echoes what was given. */
+const secretRef = z.unknown().transform((v, ctx): { env: string } | { file: string } => {
+  const o = (v ?? {}) as Record<string, unknown>;
+  const keys = typeof v === 'object' && v !== null && !Array.isArray(v) ? Object.keys(o) : [];
+  if (keys.length === 1 && typeof o.env === 'string' && ENV_NAME.test(o.env)) return { env: o.env };
+  if (keys.length === 1 && typeof o.file === 'string') {
+    if (isAbsolute(o.file)) return { file: o.file };
+    ctx.addIssue({ code: 'custom', message: 'a secret file must be an absolute path' });
+    return z.NEVER;
+  }
+  ctx.addIssue({ code: 'custom', message: SECRET_REF });
+  return z.NEVER;
+});
+
+const host = z.string().regex(/^[A-Za-z0-9.-]{1,253}$/, 'a host name or IPv4 address');
+const port = z.number().int().min(1).max(65_535);
+export const pem = z
+  .string()
+  .max(65_536)
+  .regex(/^-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\s*$/, {
+    error: 'a PEM certificate',
+  });
+
+/**
+ * One twin's values for the CR-065 tokens: where the product reaches it (`host`, `port`), where
+ * the runner does when that differs (Q-881), the account and its password reference.
+ */
+const twinShape = {
+  host: host.optional(),
+  port: port.optional(),
+  runnerHost: host.optional(),
+  runnerPort: port.optional(),
+  username: z.string().min(1).max(255).optional(),
+  password: secretRef.optional(),
+};
 
 const configShape = z.strictObject({
   /** The environment the runner targets: `staging` (default) or `test`; never production. */
@@ -64,16 +105,36 @@ const configShape = z.strictObject({
    * s3 and the AS2 stub are local twins only, so a scenario naming one fails its setup.
    */
   twins: z.strictObject({
-    sftp: enabled.optional(),
-    ftp: enabled.optional(),
-    ftps: enabled.optional(),
+    sftp: z
+      .strictObject({
+        ...twinShape,
+        hostKeys: z.array(hostKeyFingerprintSchema).min(1).max(16).optional(),
+      })
+      .optional(),
+    ftp: z.strictObject(twinShape).optional(),
+    ftps: z.strictObject({ ...twinShape, caCertificate: pem.optional() }).optional(),
     /** The partner-simulator HTTP twin of `http-in` and `http-out` channels. */
     http: z.strictObject({ url: endpoint('the partner simulator') }).optional(),
-    /** Mailpit's API, for `smtp` channels. */
-    smtp: z.strictObject({ apiUrl: endpoint('the Mailpit API') }).optional(),
-    /** `host:port` of the IMAPS endpoint of the mailboxes of `imap` and `pop3` channels. */
+    /** Mailpit's API, where the runner reads `smtp` channels, and the SMTP server's values. */
+    smtp: z
+      .strictObject({
+        apiUrl: endpoint('the Mailpit API'),
+        ...twinShape,
+        caCertificate: pem.optional(),
+      })
+      .optional(),
+    /**
+     * `host:port` of the IMAPS endpoint where the runner reads the mailboxes of `pop3` channels,
+     * and the mail server's values for `imap` (`port`) and `pop3` (`pop3Port`) channels.
+     */
     mailbox: z
-      .strictObject({ imaps: z.string().regex(/^[A-Za-z0-9.-]+:\d{1,5}$/, 'host:port') })
+      .strictObject({
+        imaps: z.string().regex(/^[A-Za-z0-9.-]+:\d{1,5}$/, 'host:port'),
+        ...twinShape,
+        // Q-892 point 1: one mail server has an IMAPS and a POP3S port.
+        pop3Port: port.optional(),
+        caCertificate: pem.optional(),
+      })
       .optional(),
   }),
 });
@@ -97,6 +158,14 @@ export const awsTargetConfigSchema = configShape.superRefine((config, ctx) => {
     [['twins', 'smtp', 'apiUrl'], config.twins.smtp?.apiUrl],
     [['twins', 'mailbox', 'imaps'], config.twins.mailbox?.imaps],
   ];
+  // WP-608f: every twin host the runner or the product would reach.
+  for (const type of ['sftp', 'ftp', 'ftps', 'smtp', 'mailbox'] as const) {
+    const twin = config.twins[type];
+    hosts.push(
+      [['twins', type, 'host'], twin?.host],
+      [['twins', type, 'runnerHost'], twin?.runnerHost],
+    );
+  }
   for (const [path, value] of hosts) {
     if (value !== undefined && PRODUCTION_HOST.test(hostOf(value))) {
       refuse(path, 'names a production host; never production (Q-690)');

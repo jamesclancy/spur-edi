@@ -2,7 +2,7 @@ import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 import { readBundleArchive } from '@spur/domain';
 import { z } from 'zod';
-import { misplacedTwinTokens } from './bindings.ts';
+import { misplacedTwinTokens, TOKENS } from './bindings.ts';
 import { parseIgnore } from './compare/ignore.ts';
 import { UsageError } from './errors.ts';
 import { faultProblems, faultSteps } from './faults.ts';
@@ -149,7 +149,7 @@ async function checkTemplates(m: Manifest2, folder: string, name: string): Promi
  * cannot be read is left to the setup, which refuses it.
  */
 async function checkChannels(m: Manifest2, folder: string, name: string): Promise<void> {
-  if (m.channels === undefined && faultSteps(m).length === 0) return;
+  if (m.channels === undefined && m.secrets === undefined && faultSteps(m).length === 0) return;
   const read = readBundleArchive(await readFile(insideFolder(folder, m.bundle, name)));
   if (!read.ok) return;
   const channels = new Map(
@@ -165,6 +165,14 @@ async function checkChannels(m: Manifest2, folder: string, name: string): Promis
     const misplaced = misplacedTwinTokens(binding, type);
     if (misplaced.length > 0) {
       throw invalid(`channels.${code}: ${misplaced.join(', ')} not available for type ${type}`);
+    }
+  }
+  // CR-065 section 1: a secret token fits its channel's type too.
+  for (const [code, fields] of Object.entries(m.secrets ?? {})) {
+    const type = channels.get(code)?.type;
+    const misplaced = type === undefined ? [] : misplacedTwinTokens(fields, type);
+    if (misplaced.length > 0) {
+      throw invalid(`secrets.${code}: ${misplaced.join(', ')} not available for type ${type}`);
     }
   }
   const problems = faultProblems(m, channels);
@@ -199,6 +207,15 @@ export async function loadScenario(folder: string, set: SetId): Promise<Scenario
     throw new UsageError(`Scenario ${name}: invalid manifest (${fields.join('; ')})`);
   }
   const manifest = parsed.data;
+  // CR-065 section 1: format 1 has no tokens in `secrets` (the unknown-token rule).
+  for (const [code, fields] of Object.entries(
+    manifest.format === 1 ? (manifest.secrets ?? {}) : {},
+  ))
+    for (const [field, value] of Object.entries(fields))
+      if (TOKENS.some((t) => value.includes(t)))
+        throw new UsageError(
+          `Scenario ${name}: invalid manifest (secrets.${code}.${field}: unknown token)`,
+        );
   if (manifest.set !== set) {
     throw new UsageError(`Scenario ${name}: set does not match its folder`);
   }

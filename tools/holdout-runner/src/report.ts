@@ -30,6 +30,37 @@ export interface Report {
   sets: SetReport[];
   /** Every chosen set meets its gate threshold. */
   passed: boolean;
+  /**
+   * Q-883: `<set>/<name>: clean-up incomplete: <what remained>` per scenario whose tenant was not
+   * closed down in full (counts and kinds only); absent when there is none. It changes no result.
+   */
+  cleanup?: string[];
+}
+
+/** Where the report sends the operator for what the runner could not close down. */
+const CLEANUP_NOTE =
+  'Clean-up incomplete: finish it by hand (docs/runbooks/g6-verification.md, G6-09)';
+
+/**
+ * The report scrubber (WP-608f deliverable 6): every value added, such as a resolved secret or
+ * an API key, is replaced with `(secret)` in text about to be printed or written. A second guard;
+ * no code path is meant to put a value there.
+ */
+export function createScrubber(): { add(value: string): void; scrub(text: string): string } {
+  const values = new Set<string>();
+  return {
+    add(value) {
+      // Too short a value would blank out ordinary words of the report.
+      if (value.length >= 4) values.add(value);
+    },
+    scrub(text) {
+      let out = text;
+      // Longest first, so a value inside another is not left half replaced.
+      for (const v of [...values].sort((a, b) => b.length - a.length))
+        out = out.replaceAll(v, '(secret)');
+      return out;
+    },
+  };
 }
 
 const rate = (passed: number, total: number): number =>
@@ -69,7 +100,17 @@ export function buildReport(results: readonly ScenarioResult[], target: string):
         })),
     };
   });
-  return { target, sets: reports, passed: reports.every((s) => s.meetsGate) };
+  const cleanup = results.flatMap((r) =>
+    (r.cleanup ?? []).length === 0
+      ? []
+      : [`${r.set}/${r.name}: clean-up incomplete: ${(r.cleanup ?? []).join(', ')}`],
+  );
+  return {
+    target,
+    sets: reports,
+    passed: reports.every((s) => s.meetsGate),
+    ...(cleanup.length === 0 ? {} : { cleanup }),
+  };
 }
 
 /**
@@ -90,6 +131,9 @@ export function formatReport(report: Report): string {
       lines.push(`  failed ${f.scenario} (${f.description})`);
       for (const symptom of f.symptoms) lines.push(`  ${f.scenario}: ${symptom}`);
     }
+  }
+  if (report.cleanup !== undefined) {
+    lines.push('', CLEANUP_NOTE, ...report.cleanup.map((line) => `  ${line}`));
   }
   lines.push(
     '',

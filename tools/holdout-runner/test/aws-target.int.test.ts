@@ -22,17 +22,21 @@ import {
   seedDemoRoute,
   withTenant,
 } from '@spur/db';
-import { apiKey, appUser } from '@spur/db/schema';
+import { apiKey, appUser, channel } from '@spur/db/schema';
 import type { LogSink } from '@spur/engine';
 import { buildLocalRuntime, demoRouteInput, type LocalRuntime } from '@spur/worker/local';
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import type {} from '../../../packages/channels/test/ftp-global-setup.ts';
 import type {} from '../../../packages/db/test/global-setup.ts';
 import { migratedDatabase, type TestDatabase } from '../../../packages/db/test/helpers.ts';
 import { parseTargetConfig } from '../src/aws/config.ts';
 import { createAwsTarget } from '../src/aws/target.ts';
-import { main } from '../src/cli.ts';
+import { closeOnInterrupt, main } from '../src/cli.ts';
 import { createLocalTarget } from '../src/local/target.ts';
+import { localTwinValues } from '../src/local/twin-defaults.ts';
+import { defaultTwinDrivers, mailTwinDrivers } from '../src/local/twins/index.ts';
+import { createMailboxDriver } from '../src/local/twins/mailbox.ts';
 import { localWorkerStarter } from '../src/local/worker.ts';
 import type { Target } from '../src/target.ts';
 import { tempRoot } from './helpers.ts';
@@ -50,6 +54,7 @@ const SFTP_USER = 'spur';
 const SFTP_PASSWORD = 'int-test-sftp-password';
 const MANIFEST = fileURLToPath(new URL('../persisted-documents.json', import.meta.url));
 const RUNNER_EMAIL = `holdout-runner-${randomUUID().slice(0, 8)}@example.test`;
+const SFTP_KEYS = new URL('../../../docker/sftp/dev-only-host-keys/', import.meta.url);
 
 let database: TestDatabase;
 let owner: DbClient;
@@ -63,6 +68,7 @@ let demoRoot: string;
 let env: Record<string, string>;
 let bundle: Uint8Array;
 let sftp: StartedTestContainer;
+let sftpHostKeys: string[];
 
 /** The atmoz/sftp image pinned in docker/compose.yaml, with its host key fingerprints. */
 async function startSftp(): Promise<{ container: StartedTestContainer; hostKeys: string[] }> {
@@ -71,6 +77,17 @@ async function startSftp(): Promise<{ container: StartedTestContainer; hostKeys:
   if (image === undefined) throw new Error('docker/compose.yaml has no sftp image');
   const container = await new GenericContainer(image)
     .withCommand([`${SFTP_USER}:${SFTP_PASSWORD}:1001::upload`])
+    // WP-608f: the committed dev-only host keys, as docker/compose.yaml installs them (Q-886).
+    .withCopyDirectoriesToContainer([
+      { source: fileURLToPath(SFTP_KEYS), target: '/spur-host-keys' },
+    ])
+    .withCopyFilesToContainer([
+      {
+        source: fileURLToPath(new URL('../install-host-keys.sh', SFTP_KEYS)),
+        target: '/etc/sftp.d/10-install-host-keys.sh',
+        mode: 0o755,
+      },
+    ])
     .withExposedPorts(22)
     .withWaitStrategy(Wait.forLogMessage(/Server listening on/))
     .start();
@@ -219,6 +236,7 @@ beforeAll(async () => {
   apiUrl = `http://127.0.0.1:${(apiServer.address() as AddressInfo).port}/graphql`;
   const started = await startSftp();
   sftp = started.container;
+  sftpHostKeys = started.hostKeys;
   bundle = await sftpDemoBundle(started.hostKeys);
 });
 
@@ -344,3 +362,429 @@ describe('WP-608d aws target against the local API stand-in', () => {
     expect(aws.printed).not.toContain('spur_');
   });
 });
+
+// WP-608f AC1 and AC6 on the stand-in: one scenario binds sftp, ftp, ftps, smtp, imap and pop3
+// channels through the CR-065 tokens only and runs unchanged on --target local (the compose
+// values, Q-886) and --target aws (the target config, one env and one file password); every
+// scenario tenant is closed down when its scenario ends, passed, failed or interrupted.
+
+const MAIL_TLS = new URL('../../../docker/mail-tls/', import.meta.url);
+const MAIL_CA = readFileSync(new URL('dev-only-ca.pem', MAIL_TLS), 'utf8');
+const MAIL_USER = 'spur';
+const MAIL_PASSWORD = 'int-test-mail-password';
+
+function composeImage(service: string): string {
+  const compose = readFileSync(new URL('../../../docker/compose.yaml', import.meta.url), 'utf8');
+  const image = new RegExp(`^ {2}${service}:\\n {4}image: (\\S+)$`, 'm').exec(compose)?.[1];
+  if (image === undefined) throw new Error(`docker/compose.yaml has no ${service} image`);
+  return image;
+}
+
+describe('WP-608f twin tokens and tenant clean-up on the stand-in', () => {
+  let mailpit: StartedTestContainer;
+  let greenmail: StartedTestContainer;
+  let twinBundle: Uint8Array;
+  /** The same channels with a host and port no twin listens on: only the config's values work. */
+  let placeholderBundle: Uint8Array;
+  let secretDir: string;
+  const tls = [{ source: fileURLToPath(MAIL_TLS), target: '/spur-mail-tls' }];
+  const ftp = () => inject('ftpTwin');
+  const mailpitApi = () => `http://${mailpit.getHost()}:${mailpit.getMappedPort(8025)}`;
+  const imaps = () => `${greenmail.getHost()}:${greenmail.getMappedPort(3993)}`;
+
+  beforeAll(async () => {
+    [mailpit, greenmail] = await Promise.all([
+      new GenericContainer(composeImage('mailpit'))
+        .withEnvironment({
+          MP_SMTP_AUTH_ACCEPT_ANY: 'true',
+          MP_SMTP_TLS_CERT: '/spur-mail-tls/dev-only-server.pem',
+          MP_SMTP_TLS_KEY: '/spur-mail-tls/dev-only-server-key.pem',
+          MP_SMTP_REQUIRE_STARTTLS: 'true',
+        })
+        .withCopyDirectoriesToContainer(tls)
+        .withExposedPorts(1025, 8025)
+        .withWaitStrategy(Wait.forHttp('/readyz', 8025))
+        .start(),
+      new GenericContainer(composeImage('greenmail'))
+        .withEnvironment({
+          GREENMAIL_OPTS: [
+            '-Dgreenmail.setup.test.imaps -Dgreenmail.setup.test.pop3s',
+            '-Dgreenmail.hostname=0.0.0.0',
+            '-Dgreenmail.tls.keystore.file=/spur-mail-tls/dev-only-server.p12',
+            '-Dgreenmail.tls.keystore.password=dev-only-greenmail-keystore',
+            `-Dgreenmail.users=${MAIL_USER}:${MAIL_PASSWORD}@spur.local`,
+          ].join(' '),
+        })
+        .withCopyDirectoriesToContainer(tls)
+        .withExposedPorts(3993, 3995)
+        .withStartupTimeout(180_000)
+        .start(),
+    ]);
+    const probe = createMailboxDriver({ greenmailImaps: imaps() });
+    const box = { id: 'p', code: 'p', direction: 'in' as const, type: 'pop3' };
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await probe.prepare(
+          { ...box, settings: { host: greenmail.getHost(), caCertificate: MAIL_CA } },
+          { username: MAIL_USER, password: MAIL_PASSWORD },
+        );
+        break;
+      } catch (error) {
+        if (attempt >= 60) throw error;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+    // acme's demo route on the SFTP twin, plus one channel of each other type, exported.
+    const f = ftp();
+    const mail = {
+      host: greenmail.getHost(),
+      security: 'tls',
+      caCertificate: MAIL_CA,
+      minAgeSeconds: 0,
+    };
+    const extra: [string, string, string, Record<string, unknown>][] = [
+      [
+        'ftp-in',
+        'IN',
+        'ftp',
+        { host: f.host, port: f.port, username: f.username, inboundPath: '/b608f-ftp' },
+      ],
+      [
+        'ftps-in',
+        'IN',
+        'ftps',
+        {
+          host: f.host,
+          port: f.port,
+          username: f.username,
+          tlsMode: 'explicit',
+          caCertificate: f.certificatePem,
+          inboundPath: '/b608f-ftps',
+        },
+      ],
+      ['imap-in', 'IN', 'imap', { ...mail, port: greenmail.getMappedPort(3993) }],
+      ['pop3-in', 'IN', 'pop3', { ...mail, port: greenmail.getMappedPort(3995) }],
+      [
+        'smtp-out',
+        'OUT',
+        'smtp',
+        {
+          host: mailpit.getHost(),
+          port: mailpit.getMappedPort(1025),
+          security: 'starttls',
+          caCertificate: MAIL_CA,
+          from: 'edi@spur.example',
+          to: ['b608f@partner.example'],
+          subject: 'Spur {artifactId}',
+        },
+      ],
+    ];
+    for (const [code, direction, type, settings] of extra) {
+      const data = await asAcme<{ upsertChannel: { errors: unknown[] } }>(
+        'mutation ($input: ChannelInput!) { upsertChannel(input: $input) { errors { code field } } }',
+        { input: { code, name: code, direction, type, settings } },
+      );
+      expect(data.upsertChannel.errors, code).toEqual([]);
+    }
+    twinBundle = await exported();
+    // WP-608f review: the aws run gets a bundle whose host and port differ from the config's.
+    const listed = await asAcme<{ channels: Record<string, unknown>[] }>(
+      '{ channels { id code name direction type settings scheduleCron timezone filenameTemplate archive active } }',
+    );
+    const codes = ['demo-in', 'demo-out', ...extra.map(([code]) => code)];
+    const originals = listed.channels.filter((c) => codes.includes(String(c.code)));
+    expect(originals).toHaveLength(codes.length);
+    const upsert = async (input: Record<string, unknown>) => {
+      const answer = await asAcme<{ upsertChannel: { errors: unknown[] } }>(
+        'mutation ($input: ChannelInput!) { upsertChannel(input: $input) { errors { code field } } }',
+        { input },
+      );
+      expect(answer.upsertChannel.errors, String(input.code)).toEqual([]);
+    };
+    for (const c of originals) {
+      const settings = c.settings as Record<string, unknown>;
+      await upsert({ ...c, settings: { ...settings, host: 'b608f-placeholder.invalid', port: 1 } });
+    }
+    placeholderBundle = await exported();
+    for (const c of originals) await upsert(c);
+    secretDir = await mkdtemp(join(tmpdir(), 'b608f-secrets-'));
+  });
+
+  /** acme's whole configuration as an exported bundle. */
+  async function exported(): Promise<Uint8Array> {
+    const data = await asAcme<{ exportConfig: { bundle: { id: string } } }>(
+      'mutation { exportConfig(scope: { all: true }) { bundle { id } errors { code } } }',
+    );
+    const stream = await runtime.adapters.blobs.get(
+      `t/${SEED_IDS.tenants.acme}/bundles/${data.exportConfig.bundle.id}.zip`,
+    );
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(chunk as Buffer);
+    return Buffer.concat(chunks);
+  }
+
+  afterAll(async () => {
+    await Promise.all([mailpit?.stop(), greenmail?.stop()]);
+    if (secretDir !== undefined) await rm(secretDir, { recursive: true, force: true });
+  });
+
+  /** Two scenarios that bind every channel through tokens only: one passes, one cannot. */
+  async function tokenSet(budget = 10, bundleBytes = twinBundle): Promise<string> {
+    const fixture = JSON.parse(await readFile(new URL('scenario.json', FIXTURE), 'utf8'));
+    const sftpBinding = {
+      host: '{twin.host}',
+      port: '{twin.port}',
+      username: '{twin.user}',
+      hostKeys: '{twin.hostKeys}',
+    };
+    const ftpBinding = { host: '{twin.host}', port: '{twin.port}', username: '{twin.user}' };
+    const mailBinding = { host: '{twin.host}', port: '{twin.port}', caCertificate: '{twin.ca}' };
+    const password = { password: '{twin.password}' };
+    const root = await tempRoot();
+    for (const name of ['twins-pass', 'twins-wrong']) {
+      const folder = join(root, 'sets', 'D', name);
+      await cp(FIXTURE, folder, { recursive: true });
+      await writeFile(join(folder, 'bundle.zip'), bundleBytes);
+      const outbound = fixture.expect.outbound[0];
+      await writeFile(
+        join(folder, 'scenario.json'),
+        JSON.stringify({
+          format: 2,
+          set: 'D',
+          tags: ['critical'],
+          description: 'Every twin bound by token.',
+          bundle: 'bundle.zip',
+          secrets: {
+            'demo-in': password,
+            'demo-out': password,
+            'ftp-in': password,
+            'ftps-in': password,
+            'imap-in': { username: '{twin.user}', ...password },
+            'pop3-in': { username: '{twin.user}', ...password },
+          },
+          channels: {
+            'demo-in': { settings: sftpBinding },
+            'demo-out': { settings: sftpBinding },
+            'ftp-in': { settings: ftpBinding },
+            'ftps-in': { settings: { ...ftpBinding, caCertificate: '{twin.ca}' } },
+            'imap-in': { settings: mailBinding },
+            'pop3-in': { settings: mailBinding },
+            'smtp-out': { settings: mailBinding },
+          },
+          steps: [{ do: 'drop', channel: 'demo-in', file: fixture.inbound[0].file }],
+          expect:
+            name === 'twins-pass'
+              ? { outbound: [outbound] }
+              : {
+                  outbound: [{ ...outbound, name: 'never-*.json' }],
+                  extraOutbound: [{ channel: 'demo-out', name: '*' }],
+                },
+          timeBudgetSeconds: name === 'twins-pass' ? fixture.timeBudgetSeconds : budget,
+        }),
+      );
+    }
+    return root;
+  }
+
+  /** The stand-in create-tenant, recording each tenant and its admin key. */
+  function standIn(made: { tenantId: string; key: string }[]): LambdaInvoke {
+    return async ({ payload }) => {
+      const { command, ...input } = JSON.parse(payload);
+      const result = await createTenantWithAdmin(owner.db, input, { clock: new SystemClock() });
+      made.push({ tenantId: result.tenantId, key: result.apiKey ?? '' });
+      return { payload: JSON.stringify({ command, ...result }) };
+    };
+  }
+
+  async function awsConfig() {
+    const f = ftp();
+    const ftpPassword = join(secretDir, 'ftp-password');
+    await writeFile(ftpPassword, `${f.password}\n`);
+    const ftpEntry = {
+      host: f.host,
+      port: f.port,
+      username: f.username,
+      password: { file: ftpPassword },
+    };
+    const config = {
+      apiUrl,
+      migrate: { functionName: 'spur-staging-migrate', region: 'eu-west-1' },
+      runnerEmail: RUNNER_EMAIL,
+      twins: {
+        sftp: {
+          host: sftp.getHost(),
+          port: sftp.getMappedPort(22),
+          runnerHost: '127.0.0.1',
+          username: SFTP_USER,
+          password: { env: 'B608F_SFTP_PASSWORD' },
+          hostKeys: sftpHostKeys,
+        },
+        ftp: ftpEntry,
+        ftps: { ...ftpEntry, caCertificate: f.certificatePem },
+        smtp: {
+          apiUrl: mailpitApi(),
+          host: mailpit.getHost(),
+          port: mailpit.getMappedPort(1025),
+          caCertificate: MAIL_CA,
+        },
+        mailbox: {
+          imaps: imaps(),
+          host: greenmail.getHost(),
+          port: greenmail.getMappedPort(3993),
+          pop3Port: greenmail.getMappedPort(3995),
+          username: MAIL_USER,
+          password: { env: 'B608F_MAIL_PASSWORD' },
+          caCertificate: MAIL_CA,
+        },
+      },
+    };
+    const env = { B608F_SFTP_PASSWORD: SFTP_PASSWORD, B608F_MAIL_PASSWORD: MAIL_PASSWORD };
+    const file = join(secretDir, 'target-config.json');
+    await writeFile(file, JSON.stringify(config));
+    const argv = ['--target', 'aws', '--target-config', file];
+    return { config: parseTargetConfig(JSON.stringify(config)), env, argv };
+  }
+
+  /** Every channel of the tenant inactive, and each key refused as unauthenticated. */
+  async function closedDown(tenantId: string, keys: string[]) {
+    const rows = await withTenant(owner.db, tenantId, (tx) =>
+      tx.select({ active: channel.active }).from(channel),
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => !r.active)).toBe(true);
+    for (const key of keys) {
+      const response = await fetch(apiUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+        body: JSON.stringify({ query: '{ channels { id } }' }),
+      });
+      const body = (await response.json()) as {
+        data?: unknown;
+        errors?: { extensions?: { code?: string } }[];
+      };
+      expect(body.errors?.[0]?.extensions?.code).toBe('UNAUTHENTICATED');
+    }
+  }
+
+  it('WP-608f AC1 AC6 CR-065 section 1 Q-886 REQ-SEC-005 a scenario binding six twin types by token only passes on --target local and --target aws; each aws tenant is closed down after a pass and a failure', async () => {
+    const root = await tokenSet();
+    const worker = localWorkerStarter({ env, db: app.db, log: silent, runtime });
+    const f = ftp();
+    const caFile = join(secretDir, 'ftps-ca.pem');
+    await writeFile(caFile, f.certificatePem);
+    const twins = {
+      ...defaultTwinDrivers,
+      ...mailTwinDrivers({ smtp: { apiUrl: mailpitApi() }, mailbox: { greenmailImaps: imaps() } }),
+    };
+    const local = await run(
+      root,
+      [],
+      createLocalTarget({
+        apiUrl,
+        db: app.db,
+        startWorker: worker,
+        twins,
+        twinValues: localTwinValues({
+          SPUR_SFTP_PASSWORD: SFTP_PASSWORD,
+          SPUR_FTP_USER: f.username,
+          SPUR_FTP_PASSWORD: f.password,
+          SPUR_GREENMAIL_PASSWORD: MAIL_PASSWORD,
+          SPUR_HOLDOUT_FTPS_CA_FILE: caFile,
+        }),
+      }),
+    );
+    const made: { tenantId: string; key: string }[] = [];
+    const { config, env: secrets, argv } = await awsConfig();
+    const aws = await run(
+      await tokenSet(10, placeholderBundle),
+      argv,
+      createAwsTarget({ config, env: secrets, invoke: standIn(made), serveTenant: worker }),
+    );
+    const outcome = (r: typeof local) =>
+      JSON.stringify(
+        r.report.sets[0].failures.map((x: { scenario: string; symptoms: string[] }) => [
+          x.scenario,
+          x.symptoms,
+        ]),
+      );
+    for (const r of [local, aws]) {
+      expect(r.report.sets[0], outcome(r)).toMatchObject({ total: 2, passed: 1 });
+      expect(r.report.sets[0].failures[0].scenario).toBe('twins-wrong');
+      for (const value of [SFTP_PASSWORD, MAIL_PASSWORD, f.password, ...made.map((m) => m.key)]) {
+        expect(r.printed).not.toContain(value);
+      }
+    }
+    expect(aws.report.cleanup).toBeUndefined();
+    expect(made).toHaveLength(2);
+    for (const { tenantId, key } of made) await closedDown(tenantId, [key]);
+  });
+
+  it('WP-608f AC6 REQ-SEC-005 a scenario interrupted with Ctrl-C has its channels deactivated and its admin and role keys revoked', async () => {
+    const root = await tokenSet(120, placeholderBundle);
+    await rm(join(root, 'sets', 'D', 'twins-pass'), { recursive: true });
+    const worker = localWorkerStarter({ env, db: app.db, log: silent, runtime });
+    const made: { tenantId: string; key: string }[] = [];
+    const { config, env: secrets, argv } = await awsConfig();
+    // The role key's secret, read from the createApiKey answer so the test can call with it.
+    const roleKeys: string[] = [];
+    const recording: typeof fetch = async (input, init) => {
+      const response = await fetch(input, init);
+      const answer = (await response
+        .clone()
+        .json()
+        .catch(() => ({}))) as { data?: { createApiKey?: { secret?: string | null } } };
+      const secret = answer.data?.createApiKey?.secret;
+      if (typeof secret === 'string') roleKeys.push(secret);
+      return response;
+    };
+    const target = createAwsTarget({
+      config,
+      env: secrets,
+      invoke: standIn(made),
+      serveTenant: worker,
+      fetch: recording,
+    });
+    const ready: string[] = [];
+    const wrapped: Target = {
+      kind: 'aws',
+      profile: target.profile,
+      scrub: target.scrub,
+      async open(setup) {
+        const session = await target.open(setup);
+        // A role key, as an operator action would make (CR-037 section 9).
+        const answer = await session.graphql?.('viewer', 'query B608fRoutes { routes { id } }', {});
+        expect(answer?.errors).toEqual([]);
+        ready.push(...(await keysOf(session.tenantId)));
+        return session;
+      },
+      close: () => target.close(),
+    };
+    const listeners: (() => void)[] = [];
+    const signals = { once: (_e: 'SIGINT', l: () => void) => listeners.push(l) };
+    const exited = new Promise<number>((resolve) =>
+      closeOnInterrupt(signals, () => wrapped.close(), resolve),
+    );
+    const running = run(root, argv, wrapped).catch(() => undefined);
+    while (ready.length === 0) await new Promise((r) => setTimeout(r, 100));
+    listeners.shift()?.();
+    // As the CLI does: `process.exit(130)` follows `target.close()` at once, so the tenant must be
+    // closed down when `exited` resolves, while the scenario itself is still waiting on its budget.
+    expect(await exited).toBe(130);
+    expect(made).toHaveLength(1);
+    expect(roleKeys).toHaveLength(1);
+    await closedDown(made[0]?.tenantId ?? '', [made[0]?.key ?? '', ...roleKeys]);
+    const revoked = await withTenant(owner.db, made[0]?.tenantId ?? '', (tx) =>
+      tx.select({ revokedAt: apiKey.revokedAt }).from(apiKey),
+    );
+    expect(revoked.length).toBe(2);
+    expect(revoked.every((k) => k.revokedAt !== null)).toBe(true);
+    await running;
+  });
+});
+
+/** The ids of a tenant's API keys (to count them; the keys themselves are never read). */
+async function keysOf(tenantId: string): Promise<string[]> {
+  return (
+    await withTenant(owner.db, tenantId, (tx) => tx.select({ id: apiKey.id }).from(apiKey))
+  ).map((k) => k.id);
+}

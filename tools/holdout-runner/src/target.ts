@@ -1,4 +1,6 @@
+import type { TwinValues } from './bindings.ts';
 import type { FaultStep } from './faults.ts';
+import type { TwinDrivers } from './local/twins/driver.ts';
 
 /** An outbound file a twin holds. */
 export interface OutboundFile {
@@ -101,6 +103,8 @@ export interface ScenarioSetup {
    * their `{twin.host}` and `{twin.port}` name it.
    */
   faultChannels?: string[];
+  /** The scenario root, which secret files must stay out of (WP-608f deliverable 2). */
+  root?: string;
 }
 
 /** One channel's binding and preparation (CR-037 section 5), files read from the scenario. */
@@ -185,7 +189,23 @@ export interface Session {
    * section 12, WP-314o). Absent on a target without it.
    */
   housekeeping?(): Promise<void>;
-  close(): Promise<void>;
+  /**
+   * Ends the scenario. On the `aws` target it closes the tenant down (WP-608f) and returns what
+   * remained, counts and kinds only (Q-883).
+   */
+  // biome-ignore lint/suspicious/noConfusingVoidType: a session without a clean-up returns nothing.
+  close(): Promise<void | { cleanup: string[] }>;
+}
+
+/**
+ * What a target can offer a scenario, read without opening anything (WP-608f deliverable 7): its
+ * twin drivers by channel type (their `tokens` give the bundle's own values) and the values it
+ * supplies per type.
+ */
+export interface TargetProfile {
+  kind: 'local' | 'aws';
+  twins: TwinDrivers;
+  values: Readonly<Record<string, TwinValues>>;
 }
 
 /**
@@ -196,6 +216,10 @@ export interface Session {
 export interface Target {
   /** Which stack this is; `aws` cannot take tenant settings yet (CR-037 decision point 6). */
   readonly kind?: 'local' | 'aws';
+  /** For the capability table (`capabilities.ts`); without it only features and steps count. */
+  readonly profile?: TargetProfile;
+  /** Replaces the run's secret values and keys in text about to be printed (WP-608f). */
+  scrub?(text: string): string;
   open(setup: ScenarioSetup): Promise<Session>;
   close(): Promise<void>;
 }
@@ -203,4 +227,18 @@ export interface Target {
 /** A setup failure whose message is safe for the report: no payload, values or secrets. */
 export class SetupError extends Error {
   override readonly name = 'SetupError';
+  /** What remained of the tenant's clean-up after the failed setup (WP-608f, Q-883). */
+  cleanup?: string[];
+}
+
+/**
+ * The clean-up remains a failed setup carries, whatever the error's type (WP-608f review): an
+ * unexpected error keeps them too, so the report still lists what to finish by hand.
+ */
+export function cleanupOf(error: unknown): string[] | undefined {
+  if (typeof error !== 'object' || error === null || !('cleanup' in error)) return undefined;
+  const { cleanup } = error;
+  return Array.isArray(cleanup) && cleanup.every((c) => typeof c === 'string')
+    ? cleanup
+    : undefined;
 }

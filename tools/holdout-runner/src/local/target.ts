@@ -13,10 +13,21 @@ import {
 import { apiKey, membership, tenant } from '@spur/db/schema';
 import type { Artifact, Clock } from '@spur/ports';
 import { z } from 'zod';
-import { replaceTokens, TokenError, tokenValues } from '../bindings.ts';
+import type { TenantCloser } from '../aws/cleanup.ts';
+import {
+  mergeTwinTokens,
+  replaceTokens,
+  runnerTwinTokens,
+  settingsTokens,
+  TokenError,
+  type TwinTokens,
+  type TwinValues,
+  tokenValues,
+} from '../bindings.ts';
 import { APPLY, BIND, CHANNELS, PREVIEW, RUN, SECRET, UPLOAD } from '../documents.ts';
 import { PROXY_TYPES } from '../faults.ts';
 import { isScenarioFolder, scenarioRoot } from '../format2.ts';
+import { createScrubber } from '../report.ts';
 import {
   type ArchiveCopy,
   type ArtifactView,
@@ -156,6 +167,13 @@ export interface LocalTargetOptions {
   persisted?: ReadonlyMap<string, string>;
   /** Starts a fault proxy to a twin (WP-314n). Default `startFaultProxy`. */
   faultProxy?: (target: { host: string; port: number }) => Promise<FaultProxy>;
+  /** What the target supplies for the CR-065 twin tokens, by channel type (WP-608f). */
+  twinValues?: Readonly<Record<string, TwinValues>>;
+  /**
+   * Closes a scenario tenant down when its scenario ends, passed, failed, failed at setup or
+   * interrupted (the `aws` target, WP-608f deliverable 5). The local target has none.
+   */
+  closeTenant?: (tenant: ScenarioTenant) => TenantCloser;
 }
 
 const channelsSchema = z.object({
@@ -297,6 +315,12 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
   const locations = locationClaims();
   const twinDrivers = options.twins ?? defaultTwinDrivers;
   const openStack = options.openStack ?? sharedStack(options);
+  const twinValues = options.twinValues ?? {};
+  /** WP-608f deliverable 6: the run's secret values and keys, kept out of what is printed. */
+  const scrubber = createScrubber();
+  /** Open sessions and sessions being set up, closed by `close` (the `aws` clean-up on Ctrl-C). */
+  const sessions = new Set<Session>();
+  const settingUp = new Set<Promise<unknown>>();
   /** Stacks not closed yet, for `close` after an interrupt (WP-314k AC4). */
   const live = new Set<ScenarioStack>();
   /** Stacks still opening: `close` waits for them, then closes them too (WP-314k AC4). */
@@ -307,6 +331,8 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     new SetupError('the run was interrupted before the scenario started');
   return {
     kind,
+    profile: { kind, twins: twinDrivers, values: twinValues },
+    scrub: (text) => scrubber.scrub(text),
     async open(setup: ScenarioSetup): Promise<Session> {
       if (closed) throw refuseClosed();
       const token = scenarioToken(setup.name);
@@ -337,18 +363,36 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       }
       // WP-314n: the session's fault proxies, closed with it or when its setup fails.
       const proxies = new Map<string, FaultProxy>();
-      try {
-        return await openSession(setup, stack, closeStack, token, proxies);
-      } catch (error) {
-        for (const proxy of proxies.values()) await proxy.close().catch(() => {});
-        await closeStack().catch(() => {});
-        throw error;
+      const holder: { closeDown?: () => Promise<string[]> } = {};
+      const flow = (async () => {
+        try {
+          return await openSession(setup, stack, closeStack, token, proxies, holder);
+        } catch (error) {
+          for (const proxy of proxies.values()) await proxy.close().catch(() => {});
+          await closeStack().catch(() => {});
+          // WP-608f: a tenant that exists is closed down when its setup fails, too.
+          const cleanup = await holder.closeDown?.().catch(() => undefined);
+          if (error instanceof Error && cleanup !== undefined && cleanup.length > 0) {
+            Object.assign(error, { cleanup });
+          }
+          throw error;
+        }
+      })();
+      if (options.closeTenant !== undefined) {
+        // Held until the setup and any clean-up after it end, so Ctrl-C waits for them.
+        const tracked = flow.catch(() => {});
+        settingUp.add(tracked);
+        void tracked.finally(() => settingUp.delete(tracked));
       }
+      return flow;
     },
     async close() {
       closed = true;
       // A stack that is opening joins `live` before its entry in `opening` settles.
       await Promise.all([...opening]);
+      // WP-608f: Ctrl-C on `aws` closes every scenario tenant down, also one still setting up.
+      await Promise.all([...settingUp]);
+      await Promise.all([...sessions].map((session) => session.close().catch(() => {})));
       await Promise.all([...live].map((s) => s.close().catch(() => {})));
       live.clear();
     },
@@ -360,6 +404,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     closeStack: () => Promise<void>,
     token: string,
     proxies: Map<string, FaultProxy>,
+    holder: { closeDown?: () => Promise<string[]> },
   ): Promise<Session> {
     let created: ScenarioTenant;
     try {
@@ -380,6 +425,22 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       );
     }
     const { tenantId } = created;
+    scrubber.add(created.key);
+    for (const key of Object.values(created.keys ?? {})) scrubber.add(key);
+    for (const fields of Object.values(setup.secrets))
+      for (const v of Object.values(fields)) scrubber.add(v);
+    // WP-608f deliverable 5: channels first, then the twins (`between`), then the keys.
+    const closer = options.closeTenant?.(created);
+    let closedDown: Promise<string[]> | undefined;
+    const closeDown = (between: () => Promise<void> = async () => {}): Promise<string[]> => {
+      closedDown ??= (async () => {
+        const left = (await closer?.channels()) ?? [];
+        await between();
+        return [...left, ...((await closer?.keys()) ?? [])];
+      })();
+      return closedDown;
+    };
+    if (closer !== undefined) holder.closeDown = closeDown;
     const openedAt = clock.now();
     const api = createApiClient(stack.apiUrl, created.key, fetchFn, options.persisted);
     await applyBundle(api, setup.bundle, fetchFn, clock, options.applyTimeoutMs ?? 60_000);
@@ -410,9 +471,41 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     const closeDrivers = async (): Promise<void> => {
       for (const driver of drivers.values()) await driver.close().catch(() => {});
     };
+    /** The twin tokens of a channel for the product and for the runner (CR-065, Q-881). */
+    const tokensOf = (channel: TwinChannel, password?: string) => {
+      const values = twinValues[channel.type];
+      const base = driverFor(channel.type)?.tokens?.(channel) ?? settingsTokens(channel.settings);
+      const product = mergeTwinTokens(base, values, password);
+      return { product, runner: runnerTwinTokens(product, values) };
+    };
+    // CR-065 section 1: `{twin.password}` (and a mail `{twin.user}`) in `secrets`, per channel.
+    const secrets: Record<string, Record<string, string>> = {};
+    const resolveSecrets = async (): Promise<void> => {
+      for (const [code, fields] of Object.entries(setup.secrets)) {
+        const channel = channels.get(code);
+        if (channel === undefined || !Object.values(fields).some((v) => v.startsWith('{twin.'))) {
+          secrets[code] = fields;
+          continue;
+        }
+        let password: string | undefined;
+        if (Object.values(fields).includes('{twin.password}')) {
+          password = await twinValues[channel.type]?.password?.resolve(setup.root ?? '');
+          if (password !== undefined) scrubber.add(password);
+        }
+        const values = tokenValues(token, tokensOf(channel, password).product);
+        try {
+          secrets[code] = replaceTokens(fields, values);
+        } catch (error) {
+          if (error instanceof TokenError)
+            throw new SetupError(`channel ${code}: ${error.message}`);
+          throw error;
+        }
+      }
+    };
 
     let bound: Map<string, BoundPrepare>;
     try {
+      await resolveSecrets();
       // WP-314n: a proxy before each faulted channel of a proxied type, to the twin the bundle names.
       for (const code of setup.faultChannels ?? []) {
         const channel = channels.get(code);
@@ -436,7 +529,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         setup.bindings ?? {},
         channels,
         rowOf,
-        driverFor,
+        tokensOf,
         token,
         proxies,
       );
@@ -444,7 +537,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       await closeDrivers();
       throw error;
     }
-    for (const [code, secret] of Object.entries(setup.secrets)) {
+    for (const [code, secret] of Object.entries(secrets)) {
       const channel = channels.get(code);
       if (channel === undefined) throw new SetupError(`the bundle has no channel ${code}`);
       const { setChannelSecret } = await api.request(
@@ -474,13 +567,13 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         }
         continue;
       }
-      const secrets = setup.secrets[channel.code];
+      const secret = secrets[channel.code];
       // SPEC-Q-395 point 2: an outbound channel the manifest does not name, and whose twin needs
       // a secret it does not give, is not read: the stack could not deliver to it either.
-      if (!named && driver.needsSecret && secrets === undefined) continue;
+      if (!named && driver.needsSecret && secret === undefined) continue;
       let key: string;
       try {
-        key = driver.claimKey(channel, secrets ?? {});
+        key = driver.claimKey(channel, secret ?? {});
       } catch (error) {
         if (!named) continue;
         throw error;
@@ -488,7 +581,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       twins.set(channel.code, {
         channel,
         driver,
-        secrets: secrets ?? {},
+        secrets: secret ?? {},
         key,
         // SPEC-Q-546: inbound only; an outbound twin is prepared and cleaned, since a route may
         // deliver to it.
@@ -593,7 +686,6 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       release();
       throw error;
     }
-    let sessionClosed = false;
     const faults = faultControl({
       stack,
       channels,
@@ -604,7 +696,8 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     /** How far `clock` steps moved the scenario's clock: archive keys carry its month (WP-541). */
     let advancedMs = 0;
     const housekeeping = stack.housekeeping?.bind(stack);
-    return {
+    let sessionClosing: Promise<{ cleanup: string[] } | undefined> | undefined;
+    const session: Session = {
       tenantId,
       apiBase: stack.apiBase,
       ...(created.slug === undefined ? {} : { tenantSlug: created.slug }),
@@ -614,6 +707,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
             ? created.key
             : (created.keys?.[role] ?? (await created.roleKey?.(role)));
         if (key === undefined) throw new SetupError(`the scenario tenant has no ${role} key`);
+        scrubber.add(key);
         return graphqlAnswer(stack.apiUrl, key, query, variables, fetchFn);
       },
       outboundChannels: [...channels.values()]
@@ -750,29 +844,37 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         return guard(twin, 'list a folder', () => list(twin.channel, twin.secrets, at));
       },
       fault: (step) => faults.apply(step),
-      async close() {
-        if (sessionClosed) return;
-        sessionClosed = true;
-        try {
-          // WP-314n: every fault ends with the scenario, before the worker stops.
-          await faults.end();
-          await worker.stop();
-          // The twins are the runner's: empty them so the next run starts clean, also when the
-          // scenario failed.
-          for (const twin of twins.values()) {
-            if (twin.observeOnly) continue;
-            await twin.driver.clean(twin.channel, twin.secrets).catch(() => {});
+      close() {
+        sessionClosing ??= (async () => {
+          let cleanup: string[] = [];
+          try {
+            // WP-314n: every fault ends with the scenario, before the worker stops.
+            await faults.end();
+            cleanup = await closeDown(async () => {
+              await worker.stop();
+              // The twins are the runner's: empty them so the next run starts clean, also when
+              // the scenario failed.
+              for (const twin of twins.values()) {
+                if (twin.observeOnly) continue;
+                await twin.driver.clean(twin.channel, twin.secrets).catch(() => {});
+              }
+              // WP-314g: prepared folders go too, with whatever the scenario left in them.
+              await removeFolders();
+            });
+          } finally {
+            await closeDrivers();
+            for (const proxy of proxies.values()) await proxy.close().catch(() => {});
+            release();
+            sessions.delete(session);
+            await closeStack();
           }
-          // WP-314g: prepared folders go too, with whatever the scenario left in them.
-          await removeFolders();
-        } finally {
-          await closeDrivers();
-          for (const proxy of proxies.values()) await proxy.close().catch(() => {});
-          release();
-          await closeStack();
-        }
+          return closer === undefined ? undefined : { cleanup };
+        })();
+        return sessionClosing;
       },
     };
+    if (options.closeTenant !== undefined) sessions.add(session);
+    return session;
   }
 }
 
@@ -801,7 +903,7 @@ async function bindChannels(
   bindings: Readonly<Record<string, ChannelBinding>>,
   channels: Map<string, TwinChannel>,
   rows: ReadonlyMap<string, { name?: string | undefined; direction: string }>,
-  driverFor: (type: string) => TwinDriver | undefined,
+  tokensOf: (channel: TwinChannel) => { product: TwinTokens; runner: TwinTokens },
   scenario: string,
   proxies: ReadonlyMap<string, { host: string; port: number }> = new Map(),
 ): Promise<Map<string, BoundPrepare>> {
@@ -812,15 +914,18 @@ async function bindChannels(
     if (channel === undefined || row === undefined) {
       throw new SetupError(`the bundle has no channel ${code}`);
     }
-    const twin = driverFor(channel.type)?.tokens?.(channel) ?? {};
-    const values = tokenValues(scenario, twin);
+    const { product, runner } = tokensOf(channel);
+    // Q-881: the runner's own drops and reads go to the twin where the runner reaches it.
+    const values = tokenValues(scenario, runner);
     // WP-314n: with a fault proxy, the product reaches the twin through it (CR-037 section 5);
     // the runner's own drops and reads still go to the twin, so a fault never stops them.
     const proxy = proxies.get(code);
-    const productValues =
-      proxy === undefined
-        ? values
-        : tokenValues(scenario, { ...twin, host: proxy.host, port: proxy.port });
+    const productValues = tokenValues(
+      scenario,
+      proxy === undefined ? product : { ...product, host: proxy.host, port: proxy.port },
+    );
+    const differs =
+      proxy !== undefined || runner.host !== product.host || runner.port !== product.port;
     const replace = <T>(value: T, by = values): T => {
       try {
         return replaceTokens(value, by);
@@ -857,10 +962,9 @@ async function bindChannels(
       if (upsertChannel.channel == null) {
         throw new SetupError(`channel ${code}: upsertChannel returned no channel`);
       }
-      channel.settings =
-        proxy === undefined
-          ? upsertChannel.channel.settings
-          : { ...upsertChannel.channel.settings, ...replace(binding.settings) };
+      channel.settings = differs
+        ? { ...upsertChannel.channel.settings, ...replace(binding.settings) }
+        : upsertChannel.channel.settings;
     }
     if (binding.prepare !== undefined) {
       const folders = replace(binding.prepare.folders);
