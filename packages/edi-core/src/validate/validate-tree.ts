@@ -102,7 +102,7 @@ class TreeValidator {
     }
     if (def !== undefined) {
       this.#record(node, path, def.fields ?? []);
-      if (node.c !== undefined) this.#recordChildren(node, node.c, path);
+      if (node.c !== undefined) this.#recordChildren(node, path);
     } else if (this.#options.mode === 'serialize') {
       // Parse mode: the tree builder has reported unknown records already.
       this.#emit('record.unknown', { recordId: node.rec }, this.#location(node, path));
@@ -123,32 +123,15 @@ class TreeValidator {
 
   /**
    * Children under a record: no codec builds them, and writers treat a node with `c` as a group,
-   * so the record would be dropped from the output without a word. SPEC-Q-866: in serialize mode
-   * each child, or the record itself when `c` is empty, is reported as `record.outOfOrder` (an
-   * error under any strictness); the children are still validated.
+   * so the record would be dropped from the output without a word. Q-866: in serialize mode the
+   * record is reported once as `record.hasChildren` (an error under any strictness), whether `c`
+   * holds children or is an empty list left by `remove()`; the children are still validated.
    */
-  #recordChildren(node: Node, children: readonly Node[], path: string): void {
+  #recordChildren(node: Node, path: string): void {
     if (this.#options.mode === 'serialize') {
-      const misplaced = children.length === 0 ? [{ node, path }] : this.#paths(children, path);
-      for (const at of misplaced) {
-        this.#emit(
-          'record.outOfOrder',
-          { recordId: at.node.rec },
-          this.#location(at.node, at.path),
-        );
-      }
+      this.#emit('record.hasChildren', { recordId: node.rec }, this.#location(node, path));
     }
     this.#container(node, path);
-  }
-
-  /** Node paths of `children` under `path`, numbered by `rec` as `#container` numbers them. */
-  #paths(children: readonly Node[], path: string): { node: Node; path: string }[] {
-    const seen = new Map<string, number>();
-    return children.map((child) => {
-      const n = (seen.get(child.rec) ?? 0) + 1;
-      seen.set(child.rec, n);
-      return { node: child, path: `${path}/${child.rec}[${n}]` };
-    });
   }
 
   #record(node: Node, path: string, fields: readonly Field[]): void {

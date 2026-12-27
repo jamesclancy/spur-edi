@@ -875,12 +875,12 @@ describe('groups named like a record (WP-704 review)', () => {
       build(root);
       return root;
     };
-    const misplaced = (recordId: string, nodePath: string) =>
+    const hasChildren = (nodePath: string) =>
       expect.objectContaining({
         code: 'SERIALIZE_INVALID',
-        kind: 'record.outOfOrder',
+        kind: 'record.hasChildren',
         severity: 'error',
-        recordId,
+        recordId: 'LINE',
         nodePath,
       });
     const badL1 = (nodePath: string) =>
@@ -889,7 +889,7 @@ describe('groups named like a record (WP-704 review)', () => {
     for (const editype of EDITYPES) {
       const grammar = sameNameGrammar(editype);
 
-      it(`REQ-GRM-004 SPEC-Q-866 ${editype}: add('LINE', fields) then add('LINE/NOTE') checks the record`, () => {
+      it(`REQ-GRM-004 Q-866 ${editype}: add('LINE', fields) then add('LINE/NOTE') checks the record`, () => {
         const tree = scriptTree((root) => {
           addPath(root, 'LINE', { L1: 'abc' });
           addPath(root, 'LINE/NOTE', { T1: 'x' });
@@ -897,11 +897,11 @@ describe('groups named like a record (WP-704 review)', () => {
         expect(check(tree, grammar)).toEqual([badL1('LINE[1]')]);
         expect(check(tree, grammar, 'serialize')).toEqual([
           badL1('LINE[1]'),
-          misplaced('NOTE', 'LINE[1]/NOTE[1]'),
+          hasChildren('LINE[1]'),
         ]);
       });
 
-      it(`REQ-GRM-004 SPEC-Q-866 ${editype}: a LINE record with fields and an empty c is checked`, () => {
+      it(`REQ-GRM-004 Q-866 ${editype}: a LINE record with fields and an empty c is checked`, () => {
         const tree: Node = { rec: 'GTEST', f: {}, c: [{ rec: 'LINE', f: { RT: 'LINE' }, c: [] }] };
         const missing = expect.objectContaining({
           kind: 'field.missing',
@@ -910,7 +910,7 @@ describe('groups named like a record (WP-704 review)', () => {
           field: 'L1',
         });
         expect(check(tree, grammar)).toEqual([missing]);
-        expect(check(tree, grammar, 'serialize')).toEqual([missing, misplaced('LINE', 'LINE[1]')]);
+        expect(check(tree, grammar, 'serialize')).toEqual([missing, hasChildren('LINE[1]')]);
       });
 
       it(`REQ-GRM-004 ${editype}: control, add('LINE/LINE', fields) reports the bad field only`, () => {
@@ -918,7 +918,7 @@ describe('groups named like a record (WP-704 review)', () => {
         expect(check(tree, grammar, 'serialize')).toEqual([badL1('LINE[1]/LINE[1]')]);
       });
 
-      it(`REQ-GRM-004 SPEC-Q-866 ${editype}: a LINE record inside the LINE group with a child is checked`, () => {
+      it(`REQ-GRM-004 Q-866 ${editype}: a LINE record inside the LINE group with a child is checked`, () => {
         const tree = scriptTree((root) => {
           addPath(root, 'LINE/LINE', { L1: 'abc' });
           addPath(root, 'LINE/LINE/NOTE');
@@ -926,7 +926,7 @@ describe('groups named like a record (WP-704 review)', () => {
         expect(check(tree, grammar)).toEqual([badL1('LINE[1]/LINE[1]')]);
         expect(check(tree, grammar, 'serialize')).toEqual([
           badL1('LINE[1]/LINE[1]'),
-          misplaced('NOTE', 'LINE[1]/LINE[1]/NOTE[1]'),
+          hasChildren('LINE[1]/LINE[1]'),
         ]);
       });
     }
@@ -954,7 +954,7 @@ describe('records with children in mapping output (PR #360 review)', () => {
     expect.objectContaining({ kind: 'field.badFormat', nodePath: 'HDR[1]', field: 'orderDate' }),
   ];
 
-  it('REQ-GRM-004 a record with HDR/LIN added under it keeps its field checks', () => {
+  it('REQ-GRM-004 Q-866 HDR/LIN added under a record: record.hasChildren, field checks kept', () => {
     const tree = scriptTree((root) => addPath(root, 'HDR/LIN', LINE));
     expect(check(tree, acme)).toEqual(hdrIssues);
     const issues = check(tree, acme, 'serialize');
@@ -962,17 +962,18 @@ describe('records with children in mapping output (PR #360 review)', () => {
       ...hdrIssues,
       expect.objectContaining({
         code: 'SERIALIZE_INVALID',
-        kind: 'record.outOfOrder',
+        kind: 'record.hasChildren',
         severity: 'error',
-        recordId: 'LIN',
-        nodePath: 'HDR[1]/LIN[1]',
+        message: 'Record HDR must not contain child records or an empty child list',
+        recordId: 'HDR',
+        nodePath: 'HDR[1]',
       }),
     ]);
     const written = serializeDocument(tree, acme, { registry: fixedRegistry, validateFields });
     expect(written.issues).toEqual(issues);
   });
 
-  it('REQ-GRM-004 a record whose only child was removed keeps its field checks', () => {
+  it('REQ-GRM-004 Q-866 a record whose only child was removed: record.hasChildren, checks kept', () => {
     const tree = scriptTree((root) => {
       addPath(root, 'HDR/NOTE');
       expect(removePath(root, 'HDR/NOTE')).toBe(1);
@@ -984,8 +985,9 @@ describe('records with children in mapping output (PR #360 review)', () => {
       ...hdrIssues,
       expect.objectContaining({
         code: 'SERIALIZE_INVALID',
-        kind: 'record.outOfOrder',
+        kind: 'record.hasChildren',
         severity: 'error',
+        message: 'Record HDR must not contain child records or an empty child list',
         recordId: 'HDR',
         nodePath: 'HDR[1]',
       }),

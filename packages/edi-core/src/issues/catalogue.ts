@@ -111,6 +111,13 @@ export const ISSUE_KINDS = {
     subject: 'record',
     message: (p) => `Record ${p.recordId} is out of order`,
   }),
+  // Q-866: a record node with `c`, even an empty one a mapping's remove() left behind. Writers
+  // treat any node with `c` as a group, so the record would be dropped from the output.
+  'record.hasChildren': kind<RecordParams>({
+    code: 'PARSE_STRUCTURE',
+    subject: 'record',
+    message: (p) => `Record ${p.recordId} must not contain child records or an empty child list`,
+  }),
   'record.tooMany': kind<RecordParams & { max: number }>({
     code: 'PARSE_STRUCTURE',
     subject: 'record',
