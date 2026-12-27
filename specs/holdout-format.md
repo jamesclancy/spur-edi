@@ -3,6 +3,8 @@
 > Approved by the spec owner on 2026-12-23, with the two outbound checks below added. Describes the format only, contains no scenarios.
 >
 > Amended by CR-065 (approved 2026-12-27; applied 2026-12-27), with the spec owner's decisions on Q-891 and Q-892 of the same day: twin values from the target, status faults, `s3` and `as2` twins and reads on `--target aws`, clean-up and the offline check.
+>
+> Amended by CR-065 Amendment 1 (approved 2026-12-27; applied 2026-12-27): `s3` credential tokens.
 
 Spec refs: section 1 rule 4; section 17 "Holdout scenarios", "Phase gates"; section 3 "Config bundle"; WP-522 (bundle format); WP-314 (the runner); Q-253.
 
@@ -110,7 +112,7 @@ On `aws`, a drop, read or clean-up on `s3` touches only keys under a prefix that
 
 Format 2 is defined by CR-037 as approved. This section amends its section 5 (tokens) and choice 17, section 6 (twin rules, above), section 11 and decision point 5 (faults on `aws`), and section 13 (observations).
 
-### Twin values from the target (CR-065 section 1, Q-891)
+### Twin values from the target (CR-065 section 1 and Amendment 1, Q-891)
 
 These tokens each name a value the target supplies for the channel's twin: on `local`, the compose twin's own values (Q-886); on `aws`, the target config's entry for the channel's type. They join `{scenario}` and `{twin.url}` of CR-037 section 5.
 
@@ -124,13 +126,14 @@ These tokens each name a value the target supplies for the channel's twin: on `l
 | `{twin.connectorId}` | `as2` (out) | The Transfer Family connector that sends to the AS2 partner twin. |
 | `{twin.serverId}`, `{twin.agreementId}` | `as2` (in) | The server that receives from the partner twin, and the agreement the runner makes for this scenario's channel (see "Twins on `--target aws`"). |
 | `{twin.password}` | `sftp`, `ftp`, `ftps`, `smtp`, `imap`, `pop3` | The twin account's password. Allowed only in `secrets` (below). |
+| `{twin.accessKeyId}`, `{twin.secretAccessKey}` | `s3` | The access key id and secret access key of the IAM principal whose access is limited to the twin bucket (CR-065 Amendment 1). Allowed only in `secrets` (below). |
 
 Where tokens may appear:
-- `channels.<code>.settings` and `prepare`, with every token above but `{twin.password}`.
-- `secrets.<channel code>.<field>`, whose value may be exactly `{twin.password}` and nothing else, with one exception: in `smtp`, `imap` and `pop3` channels, whose user name is a secret field, `secrets.<code>.username` may be exactly `{twin.user}` (Q-891). That is the only other place a token may appear in a secret field. A value that mixes text and a token is refused.
+- `channels.<code>.settings` and `prepare`, with every token above but `{twin.password}`, `{twin.accessKeyId}` and `{twin.secretAccessKey}`.
+- `secrets.<channel code>.<field>`, whose value may be exactly `{twin.password}` and nothing else, with one exception: in `smtp`, `imap` and `pop3` channels, whose user name is a secret field, `secrets.<code>.username` may be exactly `{twin.user}` (Q-891). In `s3` channels, `secrets.<code>.accessKeyId` may be exactly `{twin.accessKeyId}` and `secrets.<code>.secretAccessKey` exactly `{twin.secretAccessKey}`, each only in the field of its own name (CR-065 Amendment 1); an `s3` channel whose `secrets` use one of the two uses both. Those are the only other places a token may appear in a secret field. A value that mixes text and a token is refused.
 - Format 1 manifests may not use tokens in `secrets` (unknown-token rule, exit 2).
 
-A token outside its row's types, or `{twin.password}` outside `secrets`, is an invalid scenario (exit 2). A token the target has no value for fails the scenario's setup, before any tenant is made, with `channel <code>: <token> has no value on target <target>`. The report never shows a token's value.
+A token outside its row's types, or `{twin.password}`, `{twin.accessKeyId}` or `{twin.secretAccessKey}` outside the secret fields allowed above, is an invalid scenario (exit 2). A token the target has no value for fails the scenario's setup, before any tenant is made, with `channel <code>: <token> has no value on target <target>`. The report never shows a token's value.
 
 ### Status faults on `--target aws` (CR-065 section 2)
 
@@ -175,12 +178,14 @@ A manifest may list extra ignored values per expected file with `ignore`, an arr
 - **Offline check.** `spur-holdout check --scenarios <path> [--set <id>] --target <local|aws> [--target-config <file>]` loads the scenarios and the config, and lists, one line per scenario the target cannot run, `<set>/<name>: <reason>`, then a count line. It makes no network call, creates no tenant and runs nothing. The reasons are those `run` would fail the scenario's setup with. Exit code 0 when every scenario can run, 1 when one cannot, 2 for usage errors or an invalid scenario.
 - **Clean-up on `aws`.** When a scenario ends, pass, fail or interrupted, the runner deactivates every channel of its tenant (`active: false`), clears its faults, deletes its agreements and twin keys, and revokes the tenant's API keys, the admin key last. A clean-up step that fails does not change the scenario's result; the report lists it by scenario name and what remained (Q-883).
 
-### Target config (CR-065 section 5, Q-892)
+### Target config (CR-065 section 5 and Amendment 1, Q-892)
 
 Described for the scenario author; it is no manifest field. The `--target aws` config gives per twin type the values of "Twin values from the target", plus, for secrets, a reference: `{ "env": "<variable>" }` or `{ "file": "<absolute path>" }`. A literal secret in the config is refused (exit 2). The file must be outside the runner's checkout and outside the scenario root.
 
 - The `mailbox` entry serves `imap` and `pop3` channels. Its `port` is the port of `imap` channels; an optional `mailbox.pop3Port` is the port of `pop3` channels. Without it, a `pop3` channel's `{twin.port}` is the bundle's own (Q-520), as for any value the config leaves out (Q-892).
 - On `--target local`, which takes no config, `{twin.ca}` of an `ftps` channel comes from the PEM file that the `SPUR_HOLDOUT_FTPS_CA_FILE` environment variable names. Without it, that token has no value on `local`, and the scenario fails before its tenant is made (Q-892).
+- `twins.s3` may give `accessKeyId` and `secretAccessKey`, both or neither, each a secret reference under the rules above (a regular file of at most 64 KiB, read as UTF-8 with one trailing newline removed). They are the keys of an IAM principal whose only access is to the twin bucket, provisioned once per staging environment (`docs/runbooks/g6-verification.md` G6-09), and they go only into the secrets of `s3` channels bound to the twin bucket. The runner's own drops and reads on that bucket keep using the operator's credentials. On `--target aws` the access key id must not be a temporary key (`ASIA…`) or the operator's own `AWS_ACCESS_KEY_ID`; otherwise the scenario fails before its tenant is made, naming the field only. Both values are scrubbed from every report and log as `(secret)` (CR-065 Amendment 1).
+- On `--target local`, `{twin.accessKeyId}` and `{twin.secretAccessKey}` are the local S3 twin's test credentials, `SPUR_AWS_ACCESS_KEY_ID` and `SPUR_AWS_SECRET_ACCESS_KEY` with the dev-only defaults of `docker/compose.yaml` (CR-065 Amendment 1).
 
 ## Report
 
@@ -215,7 +220,7 @@ Exit code 0 when every chosen set meets its threshold, 1 otherwise, 2 for usage 
 
 Choices 13 to 18 are CR-037's (approved 2026-12-24). Added by CR-065 (approved 2026-12-27):
 
-19. Twin values come from the target; scenarios name them by token, and `secrets` may hold only `{twin.password}` as a token, or `{twin.user}` as the `username` of a mail channel (Q-891).
+19. Twin values come from the target; scenarios name them by token, and `secrets` may hold only `{twin.password}` as a token, `{twin.user}` as the `username` of a mail channel (Q-891), or `{twin.accessKeyId}` and `{twin.secretAccessKey}` as the fields of the same name of an `s3` channel (CR-065 Amendment 1).
 20. Status faults on `http-out` run on `aws`; other faults stay local.
 21. On `aws`, each scenario's tenant is closed down when it ends: channels inactive, keys revoked.
 22. `spur-holdout check` reports, by scenario name and reason only, what a target cannot run.

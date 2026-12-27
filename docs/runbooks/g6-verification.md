@@ -113,25 +113,65 @@ Rules for every step:
   the deployed commit with the runner's (`git log -1 -- tools/holdout-runner/persisted-documents.json`).
 - **Evidence**: both outputs.
 
-### G6-09 Holdout set D on staging (WP-608d, WP-608f, WP-608g)
+### G6-09 Holdout set D on staging (WP-608d, WP-608f, WP-608g, WP-608i)
 
 - **Command**: first `spur-holdout check --scenarios <set D root> --set D --target aws --target-config staging-target.yaml`,
   which runs nothing and lists each scenario the target cannot run, with its reason. Fix the config
   or the twins until it prints `0 of <n> scenarios cannot run on target aws`, then
   `spur-holdout run --scenarios <set D root> --set D --target aws --target-config staging-target.yaml --report set-d.json`
   (the config file is described in `tools/holdout-runner/README.md`, "The aws target"; it names
-  twin passwords only as `{ env }` or `{ file }` references, so export the variables or place the
-  files outside the checkout first). The runner user exists in the staging pool and has signed in
-  once; the twins the config names are deployed. For `s3` channels and archive reads (WP-608g,
-  Q-884), a person has provisioned the twin bucket (`twins.s3`) with a bucket policy for the
-  staging worker role, the config names the payload bucket as `archives`, and the operator's role
-  has the S3 and KMS permissions the runner README lists ("Operator permissions").
+  twin passwords and the `s3` twin keys only as `{ env }` or `{ file }` references, so export the
+  variables or place the files outside the checkout first). The runner user exists in the staging
+  pool and has signed in once; the twins the config names are deployed. For archive reads
+  (WP-608g, Q-884) the config names the payload bucket as `archives`, and the operator's role has
+  the S3 and KMS permissions the runner README lists ("Operator permissions"). For `s3` channels,
+  the twin bucket and its IAM user exist (below) and the config names the bucket and the user's key
+  in `twins.s3`.
+- **Precondition, `s3` twin credentials** (once per staging environment, by a person with IAM rights
+  in the staging account; CR-065 Amendment 1, Q-704, Q-884 as corrected). Staging's `s3` adapter
+  uses only a channel's own credentials, never the worker role, so the twin bucket has no bucket
+  policy for the worker role (delete one an earlier provisioning added:
+  `aws s3api delete-bucket-policy --bucket <twin bucket>`). Instead:
+  1. The twin bucket, for example `spur-staging-holdout-twin` (never a `spur-prod-` name), with
+     Block Public Access on and default encryption SSE-S3, so the twin user needs no KMS key:
+     `aws s3api create-bucket --bucket <twin bucket> --region <region> --create-bucket-configuration LocationConstraint=<region>`,
+     `aws s3api put-public-access-block --bucket <twin bucket> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true`
+     (in `us-east-1`, leave out `--create-bucket-configuration`).
+  2. The IAM user, limited to the twin bucket and nothing else (REQ-SEC-011):
+     `aws iam create-user --user-name spur-staging-holdout-s3-twin --tags Key=spur:env,Value=staging Key=spur:component,Value=holdout`,
+     then `aws iam put-user-policy --user-name spur-staging-holdout-s3-twin --policy-name twin-bucket-only --policy-document file://twin-bucket-only.json`
+     with this document (no console password, no other policy, no group):
+
+     ```json
+     {
+       "Version": "2012-10-17",
+       "Statement": [
+         { "Effect": "Allow", "Action": "s3:ListBucket",
+           "Resource": "arn:aws:s3:::<twin bucket>" },
+         { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+           "Resource": "arn:aws:s3:::<twin bucket>/*" }
+       ]
+     }
+     ```
+
+     These are the calls an `s3` channel makes: list and get to poll, put and copy to send,
+     delete for `postAction` and temporary keys. An IAM user, not a role, because a channel stores
+     only an access key id and a secret access key, with no session token.
+  3. One access key: `aws iam create-access-key --user-name spur-staging-holdout-s3-twin`. Hand
+     it to the operator out of band; the operator puts the id and the secret in environment
+     variables or files outside the checkout and names them as `twins.s3.accessKeyId` and
+     `twins.s3.secretAccessKey`. The runner refuses a temporary key (`ASIA…`) or the operator's own
+     key there, and scrubs both values from its reports.
+  Check: `aws iam list-attached-user-policies` and `aws iam list-groups-for-user` for the user list
+  none, `aws iam list-user-policies` prints only `twin-bucket-only`, and
+  `aws s3api get-bucket-policy --bucket <twin bucket>` answers `NoSuchBucketPolicy`.
 - **Who**: operator (the holdout set's owner provides the scenarios; builders never see them).
 - **Expected**: 100% of critical scenarios and at least 98% overall pass (section 17 G6). A
   scenario that needs something `--target aws` cannot offer fails before its tenant is made, with
   the reason `check` printed. Since WP-608g set D may hold `action` steps, status faults on
-  `http-out` channels, `expect.runs`, `expect.channels`, `expect.archives` and `s3` channels; the
-  runner clears every status fault on the HTTP twin when its scenario ends. G6-08 passed first:
+  `http-out` channels, `expect.runs`, `expect.channels`, `expect.archives` and `s3` channels, which
+  since WP-608i get the twin user's key through `{twin.accessKeyId}` and `{twin.secretAccessKey}`
+  (without it staging fails them with `CHANNEL_AUTH`, Q-704); the runner clears every status fault on the HTTP twin when its scenario ends. G6-08 passed first:
   staging trusts `holdout-runner.json`, rebuilt with the operations of WP-608f and WP-608g.
 - **Evidence**: the `check` output, `set-d.json` and the printed pass rates (failures by scenario
   and symptom only).
@@ -148,10 +188,16 @@ Rules for every step:
      then
      `aws cognito-idp admin-disable-user --user-pool-id <staging pool id> --username <runner email>`.
      Enable it again (`admin-enable-user`) only for a later set D run.
+  3. Deactivate the `s3` twin user's key, because copies of it stay in the closed-down scenario
+     tenants' secret stores:
+     `aws iam update-access-key --user-name spur-staging-holdout-s3-twin --access-key-id <id> --status Inactive`.
+     A later set D run makes a new key (step 3 of the precondition) and deletes the old one
+     (`aws iam delete-access-key`).
 
-  Evidence: the report with no clean-up section (or each listed line handled), and the
-  `admin-get-user` output showing `Enabled: false`. An operator command that removes `holdout-*`
-  tenants is a follow-up.
+  Evidence: the report with no clean-up section (or each listed line handled), the
+  `admin-get-user` output showing `Enabled: false`, and `aws iam list-access-keys` for the twin
+  user showing no `Active` key. An operator command that removes `holdout-*` tenants is a
+  follow-up.
 
 ### G6-10 NFR load runs on staging (WP-608)
 
