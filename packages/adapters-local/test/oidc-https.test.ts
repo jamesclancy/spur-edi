@@ -118,7 +118,9 @@ describe('WP-535 REQ-SEC-004 an https issuer never hands out an http endpoint', 
   it('REQ-SEC-004 an http jwks_uri is refused with INTERNAL and never fetched', async () => {
     endpointScheme = 'http';
     const verifier = new OidcTokenVerifier({ issuer: ISSUER, audience: AUDIENCE, clock });
-    expect(await failure(verifier.verifyIdentity(await bearer()))).toBe('INTERNAL:');
+    expect(await failure(verifier.verifyIdentity(await bearer()))).toBe(
+      'INTERNAL:jwks_uri_not_https',
+    );
     expect(paths()).toEqual(['/spur/.well-known/openid-configuration']);
   });
 

@@ -86,6 +86,33 @@ const invalid = (reason: string, cause?: unknown) =>
   // SPEC-Q-022: no authentication code in the catalogue yet; the API maps this to UNAUTHENTICATED.
   new SpurError('NOT_FOUND', 'Invalid bearer token', { details: { reason }, cause });
 
+type DiscoveryReason = 'redirect' | 'unreachable' | 'status' | 'document' | 'jwks_uri_not_https';
+
+const REASON_TEXT: Record<DiscoveryReason, string> = {
+  redirect: 'the discovery URL redirected, and redirects are refused',
+  unreachable: 'the discovery URL could not be fetched',
+  status: 'the discovery URL returned an error status',
+  document: 'the discovery document is invalid',
+  jwks_uri_not_https: 'the discovered jwks_uri is not https',
+};
+
+class DiscoveryFailure extends Error {
+  readonly reason: DiscoveryReason;
+  /** The HTTP status of a `status` failure: the number only, never the body or URL. */
+  readonly status: number | undefined;
+  constructor(reason: DiscoveryReason, cause?: unknown, status?: number) {
+    super(REASON_TEXT[reason], { cause });
+    this.reason = reason;
+    this.status = status;
+  }
+}
+
+/** Node's fetch rejects a refused redirect with a TypeError whose cause says so. */
+const isRedirectRefusal = (error: unknown): boolean =>
+  error instanceof TypeError &&
+  error.cause instanceof Error &&
+  error.cause.message === 'unexpected redirect';
+
 /**
  * Generic OIDC JWT verification (ADR-010): signature against the issuer's JWKS, `iss`,
  * `aud` or `client_id`, `exp`, `nbf`, and `token_use` when present. The same code serves the
@@ -156,7 +183,13 @@ export class OidcTokenVerifier implements IdentityVerifier {
   #keySource(): Promise<JWTVerifyGetKey> {
     this.#keys ??= this.#discover().catch((error: unknown) => {
       this.#keys = undefined;
-      throw new SpurError('INTERNAL', 'OIDC discovery failed', { cause: error });
+      const reason = error instanceof DiscoveryFailure ? error.reason : 'document';
+      const status = error instanceof DiscoveryFailure ? error.status : undefined;
+      // The reason is logged with the error; it names no URL, token or response content.
+      throw new SpurError('INTERNAL', `OIDC discovery failed: ${REASON_TEXT[reason]}`, {
+        details: status === undefined ? { reason } : { reason, status },
+        cause: error,
+      });
     });
     return this.#keys;
   }
@@ -165,12 +198,21 @@ export class OidcTokenVerifier implements IdentityVerifier {
     let uri = this.#config.jwksUri;
     if (uri === undefined) {
       const base = this.#config.issuer.replace(/\/$/, '');
-      const response = await fetch(`${base}/.well-known/openid-configuration`);
-      if (!response.ok) throw new Error(`discovery returned ${response.status}`);
+      let response: Response;
+      try {
+        // A redirect is refused, as by the userinfo client: the issuer's discovery document must
+        // be served at its own URL, not wherever a response points (WP-722, REQ-SEC-002).
+        response = await fetch(`${base}/.well-known/openid-configuration`, { redirect: 'error' });
+      } catch (error) {
+        throw new DiscoveryFailure(isRedirectRefusal(error) ? 'redirect' : 'unreachable', error);
+      }
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new DiscoveryFailure('status', undefined, response.status);
+      }
       uri = discoverySchema.parse(await response.json()).jwks_uri;
       // Refused before any key request: nothing is fetched from the downgraded URL.
-      if (leavesHttps(this.#config.issuer, uri))
-        throw new Error('discovered jwks_uri is not https');
+      if (leavesHttps(this.#config.issuer, uri)) throw new DiscoveryFailure('jwks_uri_not_https');
     }
     // jose caches the key set and refetches on an unknown kid, at most every 30 s.
     return createRemoteJWKSet(new URL(uri));

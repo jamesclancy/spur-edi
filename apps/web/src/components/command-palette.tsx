@@ -46,6 +46,9 @@ export function CommandPalette() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
+  // Set by the effect that listens for Ctrl-K: the server-rendered button shows before hydration,
+  // so e2e tests wait for this marker before pressing the shortcut (WP-722).
+  const [listening, setListening] = useState(false);
   const q = useDebounced(text.trim());
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -55,6 +58,7 @@ export function CommandPalette() {
       }
     };
     window.addEventListener('keydown', onKey);
+    setListening(true);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   const artifacts = useQuery({
@@ -98,6 +102,7 @@ export function CommandPalette() {
         variant="secondary"
         onClick={() => setOpen(true)}
         aria-keyshortcuts="Control+K Meta+K"
+        data-shortcuts={listening ? 'ready' : undefined}
       >
         Search <kbd className="text-xs text-fg-muted">Ctrl K</kbd>
       </Button>

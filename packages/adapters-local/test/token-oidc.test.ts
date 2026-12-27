@@ -117,11 +117,19 @@ describe('REQ-SEC-002 discovery and JWKS over HTTP (local server, random port)',
   let server: Server;
   let issuer: string;
   let jwksHits = 0;
+  let movedHits = 0;
 
   beforeAll(async () => {
     server = createServer((req, res) => {
       res.setHeader('content-type', 'application/json');
       if (req.url === '/spur-local/.well-known/openid-configuration') {
+        res.end(JSON.stringify({ issuer, jwks_uri: `${issuer}/jwks` }));
+      } else if (req.url === '/redirecting/.well-known/openid-configuration') {
+        res.statusCode = 302;
+        res.setHeader('location', '/moved/.well-known/openid-configuration');
+        res.end('{}');
+      } else if (req.url === '/moved/.well-known/openid-configuration') {
+        movedHits += 1;
         res.end(JSON.stringify({ issuer, jwks_uri: `${issuer}/jwks` }));
       } else if (req.url === '/spur-local/jwks') {
         jwksHits += 1;
@@ -156,5 +164,37 @@ describe('REQ-SEC-002 discovery and JWKS over HTTP (local server, random port)',
       clock,
     });
     expect(await rejection(await token({ aud: AUDIENCE }), broken)).toBe('INTERNAL');
+  });
+
+  it('WP-722 REQ-SEC-002 a discovery error status is logged as its number only', async () => {
+    const broken = new OidcTokenVerifier({
+      issuer: `${issuer}/missing`,
+      audience: AUDIENCE,
+      clock,
+    });
+    let caught: unknown;
+    try {
+      await broken.verifyIdentity(await token({ aud: AUDIENCE }));
+    } catch (error) {
+      caught = error;
+    }
+    expect(isSpurError(caught) && caught.details).toEqual({ reason: 'status', status: 404 });
+  });
+
+  it('WP-722 AC2 REQ-SEC-002 a discovery URL that redirects is refused and not followed', async () => {
+    const redirecting = new OidcTokenVerifier({
+      issuer: issuer.replace(/\/spur-local$/, '/redirecting'),
+      audience: AUDIENCE,
+      clock,
+    });
+    let caught: unknown;
+    try {
+      await redirecting.verifyIdentity(await token({ aud: AUDIENCE }));
+    } catch (error) {
+      caught = error;
+    }
+    expect(isSpurError(caught) && caught.code).toBe('INTERNAL');
+    expect(isSpurError(caught) && caught.details).toEqual({ reason: 'redirect' });
+    expect(movedHits).toBe(0);
   });
 });

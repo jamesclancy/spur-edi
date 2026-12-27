@@ -3,6 +3,7 @@ import type { Role } from '@spur/ui';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
+import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const nav = vi.hoisted(() => ({ search: '', push: vi.fn() }));
@@ -378,6 +379,23 @@ describe('command palette', () => {
       mappings: [],
       codeLists: [],
     });
+  });
+
+  it('WP-722 AC3 REQ-WEB-010 the server-rendered search button has no ready marker', () => {
+    const viewer: Role = 'VIEWER';
+    const html = renderToString(
+      <TenantProviders tenant="acme" role={viewer}>
+        <CommandPalette />
+      </TenantProviders>,
+    );
+    expect(html).toContain('aria-keyshortcuts="Control+K Meta+K"');
+    expect(html).not.toContain('data-shortcuts');
+  });
+
+  it('WP-722 AC3 REQ-WEB-010 the search button carries the ready marker once Ctrl-K is listened for', async () => {
+    renderAs('VIEWER', <CommandPalette />);
+    const button = screen.getByRole('button', { name: /Search/ });
+    await waitFor(() => expect(button.getAttribute('data-shortcuts')).toBe('ready'));
   });
 
   it('REQ-WEB-010 Ctrl-K opens the palette, a reference lists the artifact and Enter opens its trace', async () => {

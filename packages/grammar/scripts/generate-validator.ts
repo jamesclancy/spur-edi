@@ -41,10 +41,12 @@ export function validatorSource(schema: object = grammarSchema): string {
       esm: true,
       lines: true,
       // The same check as the runtime format, as code: the standalone module has no Ajv instance.
-      formats: _`{uri: {type: "string", validate: (v) => new RegExp(${URI_PATTERN.source}, ${URI_PATTERN.flags}).test(v)}}`,
+      // A RegExp validator is built once when the module loads and called as `.test(v)`, like the
+      // schema's other patterns (WP-722); the runtime format is the same RegExp.
+      formats: _`{uri: {type: "string", validate: new RegExp(${URI_PATTERN.source}, ${URI_PATTERN.flags})}}`,
     },
   });
-  ajv.addFormat('uri', { type: 'string', validate: (value: string) => URI_PATTERN.test(value) });
+  ajv.addFormat('uri', { type: 'string', validate: URI_PATTERN });
   // Node hands the CommonJS module to a default import; the function is also its `default`.
   let code = standalone.default(ajv, ajv.compile(schema));
   const helpers: string[] = [];

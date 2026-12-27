@@ -112,4 +112,32 @@ describe('WP-535 precompiled grammar validator', () => {
     expect(() => fresh.validateGrammar({ ...minimalBase, seeAlso: ['no uri'] })).toThrow();
     expect(compiled).toEqual([]);
   });
+
+  it('WP-722 AC4 REQ-GRM-001 the generated source builds the uri RegExp once, at module level', () => {
+    const uri = `new RegExp(${JSON.stringify(URI_PATTERN.source)}`;
+    const lines = committed.split('\n').filter((line) => line.includes(uri));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^const formats\d+ = /);
+    expect(lines[0]).not.toMatch(/=>/);
+  });
+
+  it('WP-722 AC4 REQ-GRM-001 validating uri values constructs no RegExp', () => {
+    const constructed: string[] = [];
+    const Spy = new Proxy(RegExp, {
+      construct(target, args: [string, string?]) {
+        constructed.push(String(args[0]));
+        return Reflect.construct(target, args);
+      },
+      apply(target, self, args: [string, string?]) {
+        constructed.push(String(args[0]));
+        return Reflect.apply(target, self, args);
+      },
+    });
+    vi.stubGlobal('RegExp', Spy);
+    const links = { ...minimalBase, seeAlso: ['https://a', 'urn:x:y', 'not a uri'] };
+    expect(precompiled(links)).toBe(false);
+    expect(precompiled.errors?.map((e) => e.instancePath)).toEqual(['/seeAlso/2']);
+    expect(precompiled({ ...minimalBase, seeAlso: ['https://a', 'urn:x:y'] })).toBe(true);
+    expect(constructed).toEqual([]);
+  });
 });

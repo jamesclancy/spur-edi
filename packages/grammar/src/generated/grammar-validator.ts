@@ -166,7 +166,7 @@ validate21.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 const schema38 = {"type":"object","properties":{"charset":{"type":"string","minLength":1},"separators":{"type":"object","properties":{"segment":{"$ref":"#/$defs/singleChar"},"element":{"$ref":"#/$defs/singleChar"},"component":{"$ref":"#/$defs/singleChar"},"repetition":{"$ref":"#/$defs/singleChar"},"release":{"$ref":"#/$defs/singleChar"},"tag":{"description":"TRADACOMS: the character between a segment tag and its first element (CR-043).","$ref":"#/$defs/singleChar"}},"additionalProperties":false},"decimalMark":{"enum":[".",","]},"strictness":{"type":"object","properties":{"unknownRecord":{"$ref":"#/$defs/strictnessLevel"},"length":{"$ref":"#/$defs/strictnessLevel"},"mandatory":{"$ref":"#/$defs/strictnessLevel"},"codes":{"$ref":"#/$defs/strictnessLevel"}},"additionalProperties":false},"recordIdColumn":{"description":"CSV: 1-based column that holds the record id.","type":"integer","minimum":1},"header":{"description":"CSV: the first line is a header row.","type":"boolean"},"quote":{"description":"CSV: quote character.","$ref":"#/$defs/singleChar"},"delimiter":{"description":"CSV: column delimiter.","$ref":"#/$defs/singleChar"},"recordId":{"description":"Fixed-width: where the record id sits in each line (1-based start).","type":"object","properties":{"start":{"type":"integer","minimum":1},"length":{"type":"integer","minimum":1}},"required":["start","length"],"additionalProperties":false},"root":{"description":"XML: name of the root element.","type":"string","minLength":1},"namespaces":{"description":"XML: namespace URI by prefix.","type":"object","additionalProperties":{"type":"string","format":"uri"}},"transactionSetId":{"description":"X12: the ST01 value of this grammar's transaction set.","type":"string","pattern":"^[A-Z0-9]{3}$"},"x12Version":{"description":"X12: the version this grammar describes (GS08 / ST03 family).","enum":["00401","00501"]},"sheet":{"description":"xlsx: the worksheet to read and write, a name (1 to 31 characters) or a 1-based index. Default: the first sheet (CR-043).","type":["string","integer"],"minLength":1,"maxLength":31,"minimum":1},"template":{"description":"template: the template text, at most 64 KiB (65,536 characters) (CR-043).","type":"string","maxLength":65536}},"additionalProperties":false};
 const schema39 = {"type":"string","minLength":1,"maxLength":1};
 const schema45 = {"enum":["error","warn"]};
-const formats0 = {uri: {type: "string", validate: (v) => new RegExp("^[A-Za-z][A-Za-z0-9+.-]*:\\S+$", "").test(v)}}.uri;
+const formats0 = {uri: {type: "string", validate: new RegExp("^[A-Za-z][A-Za-z0-9+.-]*:\\S+$", "")}}.uri;
 const pattern7 = new RegExp("^[A-Z0-9]{3}$", "u");
 
 function validate23(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -781,7 +781,7 @@ if(data22 && typeof data22 == "object" && !Array.isArray(data22)){
 for(const key4 in data22){
 let data23 = data22[key4];
 if(typeof data23 === "string"){
-if(!(formats0.validate(data23))){
+if(!(formats0.validate.test(data23))){
 const err49 = {instancePath:instancePath+"/namespaces/" + key4.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/namespaces/additionalProperties/format",keyword:"format",params:{format: "uri"},message:"must match format \""+"uri"+"\""};
 if(vErrors === null){
 vErrors = [err49];
@@ -1425,7 +1425,7 @@ const len1 = data13.length;
 for(let i1=0; i1<len1; i1++){
 let data14 = data13[i1];
 if(typeof data14 === "string"){
-if(!(formats0.validate(data14))){
+if(!(formats0.validate.test(data14))){
 const err24 = {instancePath:instancePath+"/seeAlso/" + i1,schemaPath:"#/$defs/seeAlso/items/format",keyword:"format",params:{format: "uri"},message:"must match format \""+"uri"+"\""};
 if(vErrors === null){
 vErrors = [err24];
@@ -2013,7 +2013,7 @@ const len0 = data19.length;
 for(let i0=0; i0<len0; i0++){
 let data20 = data19[i0];
 if(typeof data20 === "string"){
-if(!(formats0.validate(data20))){
+if(!(formats0.validate.test(data20))){
 const err36 = {instancePath:instancePath+"/seeAlso/" + i0,schemaPath:"#/$defs/seeAlso/items/format",keyword:"format",params:{format: "uri"},message:"must match format \""+"uri"+"\""};
 if(vErrors === null){
 vErrors = [err36];
@@ -2685,7 +2685,7 @@ const len1 = data22.length;
 for(let i1=0; i1<len1; i1++){
 let data23 = data22[i1];
 if(typeof data23 === "string"){
-if(!(formats0.validate(data23))){
+if(!(formats0.validate.test(data23))){
 const err41 = {instancePath:instancePath+"/seeAlso/" + i1,schemaPath:"#/$defs/seeAlso/items/format",keyword:"format",params:{format: "uri"},message:"must match format \""+"uri"+"\""};
 if(vErrors === null){
 vErrors = [err41];
@@ -2962,7 +2962,7 @@ const len1 = data8.length;
 for(let i1=0; i1<len1; i1++){
 let data9 = data8[i1];
 if(typeof data9 === "string"){
-if(!(formats0.validate(data9))){
+if(!(formats0.validate.test(data9))){
 const err11 = {instancePath:instancePath+"/seeAlso/" + i1,schemaPath:"#/$defs/seeAlso/items/format",keyword:"format",params:{format: "uri"},message:"must match format \""+"uri"+"\""};
 if(vErrors === null){
 vErrors = [err11];
@@ -3980,7 +3980,7 @@ const len3 = data31.length;
 for(let i3=0; i3<len3; i3++){
 let data32 = data31[i3];
 if(typeof data32 === "string"){
-if(!(formats0.validate(data32))){
+if(!(formats0.validate.test(data32))){
 const err53 = {instancePath:instancePath+"/seeAlso/" + i3,schemaPath:"#/$defs/seeAlso/items/format",keyword:"format",params:{format: "uri"},message:"must match format \""+"uri"+"\""};
 if(vErrors === null){
 vErrors = [err53];

@@ -1,8 +1,17 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { axeBlocking, signIn } from './helpers.ts';
 
 // The mock API's fixtures are dated 2026-12-21, so every URL carries an explicit window.
 const WINDOW = 'from=2026-12-21T00%3A00%3A00Z&to=2026-12-21T23%3A59%3A59Z';
+
+/**
+ * Waits until the palette listens for Ctrl-K (WP-722): the server-rendered button is visible
+ * before hydration, so a shortcut pressed then would be lost. The marker is set by the effect
+ * that adds the listener.
+ */
+async function paletteReady(page: Page): Promise<void> {
+  await page.locator('button[data-shortcuts="ready"]').waitFor();
+}
 
 test('REQ-WEB-005 a filter change updates the URL and the URL restores the same rows', async ({
   page,
@@ -136,6 +145,7 @@ test('REQ-WEB-010 Q-140 Ctrl-K finds artifacts and partners and Enter navigates'
 }) => {
   await signIn(page, '/t/acme/');
   await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
+  await paletteReady(page);
   await page.keyboard.press('Control+k');
   const input = page.getByRole('combobox');
   await input.fill('broken');
@@ -166,6 +176,7 @@ test('REQ-WEB-004 Q-151 a viewer finds a partner in the palette and opens its it
   // Ada is a viewer of globex in the mock API.
   await signIn(page, '/t/globex/');
   await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
+  await paletteReady(page);
   await page.keyboard.press('Control+k');
   await page.getByRole('combobox').fill('Globex Buyer');
   const partner = page.getByRole('option', { name: /GLOBEX · Globex Buyer/ });
@@ -187,6 +198,7 @@ for (const scheme of ['light', 'dark'] as const) {
       }
       await axeBlocking(page, path);
     }
+    await paletteReady(page);
     await page.keyboard.press('Control+k');
     await page.getByRole('combobox').fill('GLOBEX');
     await page.getByRole('option').first().waitFor();

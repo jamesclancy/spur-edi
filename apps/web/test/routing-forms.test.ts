@@ -149,6 +149,33 @@ describe('routing form choices (WP-515)', () => {
     expect(routeInput(values, c).outbound.map((l) => l.mergePolicy)).toEqual(policies);
   });
 
+  it('WP-722 AC1 REQ-WEB-009 CR-040 the list text shows the caps a leg sets and nothing else', () => {
+    const mb = 1024 * 1024;
+    expect(mergePolicyText({ kind: 'per-run', maxDocuments: 1000, maxBytes: 10 * mb })).toBe(
+      'per-run, up to 1,000 documents or 10 MB',
+    );
+    expect(mergePolicyText({ kind: 'window', windowSeconds: 300, maxDocuments: 1 })).toBe(
+      'window 300 s, up to 1 document',
+    );
+    expect(mergePolicyText({ kind: 'per-run', maxBytes: 512 * 1024 })).toBe(
+      'per-run, up to 512 KB',
+    );
+    expect(mergePolicyText({ kind: 'per-run', maxBytes: 1_000_001 })).toBe(
+      'per-run, up to 1,000,001 bytes',
+    );
+    expect(mergePolicyText({ kind: 'per-run', maxBytes: 1 })).toBe('per-run, up to 1 byte');
+    // At or above 1 MB but not a whole MB: KB, or bytes, never a rounded MB.
+    expect(mergePolicyText({ kind: 'per-run', maxBytes: 1.5 * mb })).toBe(
+      'per-run, up to 1,536 KB',
+    );
+    expect(mergePolicyText({ kind: 'per-run', maxBytes: mb + 1 })).toBe(
+      'per-run, up to 1,048,577 bytes',
+    );
+    expect(mergePolicyText({ kind: 'per-run' })).toBe('per-run');
+    expect(mergePolicyText({ kind: 'window', windowSeconds: 60 })).toBe('window 60 s');
+    expect(mergePolicyText({ kind: 'none' })).toBe('none');
+  });
+
   it('REQ-WEB-009 merge policy and schedule as list text', () => {
     expect(mergePolicyText({ kind: 'none' })).toBe('none');
     expect(mergePolicyText({ kind: 'per-run' })).toBe('per-run');

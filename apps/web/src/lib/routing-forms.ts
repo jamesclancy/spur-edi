@@ -352,9 +352,38 @@ export function routeInput(values: Values, c: RoutingChoices, id?: string): Rout
 
 /** A merge policy as one line: `none`, `per-run` or `window 300 s`. */
 export function mergePolicyText(policy: unknown): string {
-  const p = policy as { kind?: unknown; windowSeconds?: unknown } | null;
-  if (p?.kind === 'window') return `window ${String(p.windowSeconds)} s`;
-  return typeof p?.kind === 'string' ? p.kind : '';
+  const p = policy as {
+    kind?: unknown;
+    windowSeconds?: unknown;
+    maxDocuments?: unknown;
+    maxBytes?: unknown;
+  } | null;
+  const kind =
+    p?.kind === 'window'
+      ? `window ${String(p.windowSeconds)} s`
+      : typeof p?.kind === 'string'
+        ? p.kind
+        : '';
+  const caps = [
+    typeof p?.maxDocuments === 'number' ? count(p.maxDocuments, 'document', 'documents') : null,
+    typeof p?.maxBytes === 'number' ? bytesText(p.maxBytes) : null,
+  ].filter((c) => c !== null);
+  return caps.length > 0 ? `${kind}, up to ${caps.join(' or ')}` : kind;
+}
+
+const count = (n: number, one: string, many: string): string =>
+  `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
+
+/**
+ * A merge cap in bytes, exact: MB and KB are binary, as in CR-040's "40 MB" default
+ * (`MAX_MERGE_BYTES`), and a value that is not a whole number of either stays in bytes.
+ */
+function bytesText(n: number): string {
+  const KB = 1024;
+  const MB = KB * KB;
+  if (n >= MB && n % MB === 0) return `${(n / MB).toLocaleString('en')} MB`;
+  if (n >= KB && n % KB === 0) return `${(n / KB).toLocaleString('en')} KB`;
+  return count(n, 'byte', 'bytes');
 }
 
 /** The schedule of a route's inbound channels: cron and time zone, or event-driven. */
