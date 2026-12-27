@@ -113,7 +113,7 @@ Rules for every step:
   the deployed commit with the runner's (`git log -1 -- tools/holdout-runner/persisted-documents.json`).
 - **Evidence**: both outputs.
 
-### G6-09 Holdout set D on staging (WP-608d, WP-608f, WP-608g, WP-608i)
+### G6-09 Holdout set D on staging (WP-608d, WP-608f, WP-608g, WP-608h, WP-608i)
 
 - **Command**: first `spur-holdout check --scenarios <set D root> --set D --target aws --target-config staging-target.yaml`,
   which runs nothing and lists each scenario the target cannot run, with its reason. Fix the config
@@ -165,6 +165,13 @@ Rules for every step:
   Check: `aws iam list-attached-user-policies` and `aws iam list-groups-for-user` for the user list
   none, `aws iam list-user-policies` prints only `twin-bucket-only`, and
   `aws s3api get-bucket-policy --bucket <twin bucket>` answers `NoSuchBucketPolicy`.
+- **Precondition, `as2` partner twin** (once per staging environment; WP-608h, Q-884). A person
+  provisions the AS2 partner twin in Transfer Family: a partner profile and Spur's local profile
+  with their certificates, a partner connector that sends to Spur's AS2 server, Spur's connector
+  to a partner AS2 server whose one agreement stores what it receives under the received prefix
+  of the received bucket, and the drop bucket the partner connector reads. `twins.as2` of the
+  config names them, and the operator's role has the Transfer Family and `iam:PassRole`
+  permissions the runner README lists ("Operator permissions").
 - **Who**: operator (the holdout set's owner provides the scenarios; builders never see them).
 - **Expected**: 100% of critical scenarios and at least 98% overall pass (section 17 G6). A
   scenario that needs something `--target aws` cannot offer fails before its tenant is made, with
@@ -180,7 +187,10 @@ Rules for every step:
   1. Every line of the report's "Clean-up incomplete" section (`cleanup` in `set-d.json`). For each
      scenario listed, sign in to the staging console as the runner user, open the scenario's
      `holdout-*` tenant, switch off any channel still active and revoke any key still listed at
-     `/t/<tenant>/admin/api-keys`.
+     `/t/<tenant>/admin/api-keys`. For a line `<n> as2 agreement(s) not deleted`, list the
+     server's agreements (`aws transfer list-agreements --server-id <Spur's server>`) and delete
+     each whose description starts with `spur-holdout` (`aws transfer delete-agreement`): the
+     next scenario with an inbound `as2` channel cannot make its own while one is left.
   2. Removing or archiving a tenant is not supported: no GraphQL mutation exists, and `migrate`
      takes only `migrate` and `create-tenant` (Q-698). So close the runner user, which leaves the
      tenants with no usable credential:

@@ -328,6 +328,8 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
   const opening = new Set<Promise<unknown>>();
   /** Set by `close`: no stack opens after it, so a Ctrl-C leaves no queues behind. */
   let closed = false;
+  /** Aborted by `close`: drivers waiting in `setup` give up (WP-608h). */
+  const interrupt = new AbortController();
   const refuseClosed = (): SetupError =>
     new SetupError('the run was interrupted before the scenario started');
   return {
@@ -389,6 +391,9 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     },
     async close() {
       closed = true;
+      // WP-608h: a setup waiting for an open session's agreement fails now, or it and the
+      // `settingUp` wait below would wait for each other.
+      interrupt.abort();
       // A stack that is opening joins `live` before its entry in `opening` settles.
       await Promise.all([...opening]);
       // WP-608f: Ctrl-C on `aws` closes every scenario tenant down, also one still setting up.
@@ -426,6 +431,33 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       );
     }
     const { tenantId } = created;
+    // Twins of every channel the manifest names and every outbound channel (WP-314b).
+    const drivers = new Map<string, TwinDriver>();
+    const driverFor = (type: string): TwinDriver | undefined => {
+      let driver = drivers.get(type);
+      const factory = twinDrivers[type];
+      if (driver === undefined && factory !== undefined) {
+        driver = factory({
+          scenario: token,
+          tenantId,
+          apiBase: stack.apiBase,
+          signal: interrupt.signal,
+        });
+        drivers.set(type, driver);
+      }
+      return driver;
+    };
+    const closeDrivers = async (): Promise<void> => {
+      for (const driver of drivers.values()) await driver.close().catch(() => {});
+    };
+    /** WP-608h: what the drivers' `setup` made (the `as2` agreements), removed with the tenant. */
+    const releaseDrivers = async (): Promise<string[]> => {
+      const left: string[] = [];
+      for (const driver of drivers.values()) {
+        left.push(...((await driver.release?.().catch(() => ['twin clean-up incomplete'])) ?? []));
+      }
+      return left;
+    };
     scrubber.add(created.key);
     for (const key of Object.values(created.keys ?? {})) scrubber.add(key);
     for (const fields of Object.values(setup.secrets))
@@ -433,15 +465,16 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     // WP-608f deliverable 5: channels first, then the twins (`between`), then the keys.
     const closer = options.closeTenant?.(created);
     let closedDown: Promise<string[]> | undefined;
-    const closeDown = (between: () => Promise<void> = async () => {}): Promise<string[]> => {
+    const closeDown = (between: () => Promise<string[]> = releaseDrivers): Promise<string[]> => {
       closedDown ??= (async () => {
         const left = (await closer?.channels()) ?? [];
-        await between();
-        return [...left, ...((await closer?.keys()) ?? [])];
+        const twins = await between();
+        return [...left, ...twins, ...((await closer?.keys()) ?? [])];
       })();
       return closedDown;
     };
-    if (closer !== undefined) holder.closeDown = closeDown;
+    // WP-608h: also without a tenant closer, what the drivers made goes when the setup fails.
+    holder.closeDown = () => closeDown();
     const openedAt = clock.now();
     const api = createApiClient(stack.apiUrl, created.key, fetchFn, options.persisted);
     await applyBundle(api, setup.bundle, fetchFn, clock, options.applyTimeoutMs ?? 60_000);
@@ -458,20 +491,6 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         settings: row.settings,
       });
     }
-    // Twins of every channel the manifest names and every outbound channel (WP-314b).
-    const drivers = new Map<string, TwinDriver>();
-    const driverFor = (type: string): TwinDriver | undefined => {
-      let driver = drivers.get(type);
-      const factory = twinDrivers[type];
-      if (driver === undefined && factory !== undefined) {
-        driver = factory({ scenario: token, tenantId, apiBase: stack.apiBase });
-        drivers.set(type, driver);
-      }
-      return driver;
-    };
-    const closeDrivers = async (): Promise<void> => {
-      for (const driver of drivers.values()) await driver.close().catch(() => {});
-    };
     /** The twin tokens of a channel for the product and for the runner (CR-065, Q-881). */
     const tokensOf = (channel: TwinChannel, password?: string) => {
       const values = twinValues[channel.type];
@@ -506,6 +525,14 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
 
     let bound: Map<string, BoundPrepare>;
     try {
+      // WP-608h: what the named channels' twins make before the bindings (the `as2` agreement).
+      const named = new Map<string, TwinChannel[]>();
+      for (const code of setup.channels) {
+        const channel = channels.get(code);
+        if (channel !== undefined)
+          named.set(channel.type, [...(named.get(channel.type) ?? []), channel]);
+      }
+      for (const [type, list] of named) await driverFor(type)?.setup?.(list);
       await resolveSecrets();
       // WP-314n: a proxy before each faulted channel of a proxied type, to the twin the bundle names.
       for (const code of setup.faultChannels ?? []) {
@@ -869,6 +896,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
               }
               // WP-314g: prepared folders go too, with whatever the scenario left in them.
               await removeFolders();
+              return releaseDrivers();
             });
           } finally {
             await closeDrivers();

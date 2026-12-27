@@ -122,6 +122,14 @@ export function createAs2Driver(options: As2TwinOptions): TwinDriver {
       }
       before.delete(channel.code);
     },
+    // WP-608h: the as2 ids of CR-065 section 1 are the bundle's own on the local stub (Q-520).
+    tokens(channel) {
+      const own = (key: string) =>
+        typeof channel.settings[key] === 'string' ? { [key]: channel.settings[key] as string } : {};
+      return channel.direction === 'out'
+        ? own('connectorId')
+        : { ...own('serverId'), ...own('agreementId') };
+    },
     async close() {},
   };
 }

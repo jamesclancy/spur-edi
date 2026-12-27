@@ -162,9 +162,12 @@ async function checkChannels(m: Manifest2, folder: string, name: string): Promis
   for (const [code, binding] of Object.entries(m.channels ?? {})) {
     const type = channels.get(code)?.type;
     if (type === undefined) throw invalid(`channels.${code}: names no channel of the bundle`);
-    const misplaced = misplacedTwinTokens(binding, type);
+    const direction = channels.get(code)?.direction.toLowerCase();
+    const misplaced = misplacedTwinTokens(binding, type, direction);
     if (misplaced.length > 0) {
-      throw invalid(`channels.${code}: ${misplaced.join(', ')} not available for type ${type}`);
+      // WP-608h: the `as2` tokens fit one direction each (CR-065 section 1).
+      const of = type === 'as2' ? `type as2 (${direction})` : `type ${type}`;
+      throw invalid(`channels.${code}: ${misplaced.join(', ')} not available for ${of}`);
     }
   }
   // CR-065 section 1: a secret token fits its channel's type too.

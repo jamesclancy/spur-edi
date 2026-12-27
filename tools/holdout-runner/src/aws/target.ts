@@ -1,4 +1,4 @@
-import type { LambdaInvoke } from '@spur/adapters-aws';
+import type { As2TwinTransfer, LambdaInvoke } from '@spur/adapters-aws';
 import { SystemClock } from '@spur/adapters-local';
 import type { S3ClientFactory } from '@spur/channels';
 import type { Clock } from '@spur/ports';
@@ -17,6 +17,7 @@ import { createSftpDriver } from '../local/twins/sftp.ts';
 import { createSmtpDriver } from '../local/twins/smtp.ts';
 import { type Role, SetupError, type Target } from '../target.ts';
 import { apiArtifacts } from './artifacts.ts';
+import { agreementLock, createAwsAs2Driver } from './as2.ts';
 import { tenantCloser } from './cleanup.ts';
 import type { AwsTargetConfig } from './config.ts';
 import { apiChannelHealth, apiRuns } from './reads.ts';
@@ -59,7 +60,23 @@ export interface AwsTargetOptions {
    * local S3 server. Without it, an `s3` channel or an archive read fails the scenario.
    */
   s3ClientFactory?: S3ClientFactory;
+  /**
+   * The Transfer Family helper of the `as2` twin (WP-608h): `createAs2TwinTransfer` of
+   * `@spur/adapters-aws` with the operator's credentials; tests pass a fake. Without it, an `as2`
+   * channel fails the scenario.
+   */
+  as2Transfer?: As2TwinTransfer;
 }
+
+/** The Transfer helper of a target built without one: every use fails the scenario. */
+const noTransfer = (): never => {
+  throw new SetupError('the aws target has no Transfer Family client');
+};
+const noAs2Transfer: As2TwinTransfer = {
+  startTransfer: noTransfer,
+  createAgreement: noTransfer,
+  deleteAgreement: noTransfer,
+};
 
 /** The S3 client of a target built without one: every use fails the scenario, naming why. */
 const noS3Client: S3ClientFactory = () => {
@@ -101,6 +118,11 @@ export function awsTwinValues(
   // WP-608g: the twin bucket and region of `s3` channels (CR-065 section 1).
   const s3 = config.twins.s3;
   if (s3 !== undefined) out.s3 = { bucket: s3.bucket, region: s3.region };
+  // WP-608h: the `as2` ids (CR-065 section 1); the agreement is made per scenario.
+  const as2 = config.twins.as2;
+  if (as2 !== undefined) {
+    out.as2 = { connectorId: as2.spurConnectorId, serverId: as2.serverId, agreements: true };
+  }
   const mailbox = entry('mailbox');
   if (mailbox !== undefined) {
     out.imap = mailbox;
@@ -114,8 +136,10 @@ export function awsTwinDrivers(
   config: AwsTargetConfig,
   fetchFn?: Fetch,
   s3ClientFactory: S3ClientFactory = noS3Client,
+  as2Transfer: As2TwinTransfer = noAs2Transfer,
 ): TwinDrivers {
-  const { sftp, ftp, ftps, http, smtp, mailbox, s3 } = config.twins;
+  const { sftp, ftp, ftps, http, smtp, mailbox, s3, as2 } = config.twins;
+  const lock = agreementLock();
   const box = mailbox === undefined ? undefined : { greenmailImaps: mailbox.imaps };
   return {
     ...(sftp === undefined ? {} : { sftp: () => createSftpDriver() }),
@@ -137,6 +161,16 @@ export function awsTwinDrivers(
               clientFactory: s3ClientFactory,
               remote: { bucket: s3.bucket, region: s3.region, scenario: context?.scenario ?? '' },
             }),
+        }),
+    // CR-065 section 3: the AS2 partner twin in Transfer Family (WP-608h).
+    ...(as2 === undefined
+      ? {}
+      : {
+          as2: (context) =>
+            createAwsAs2Driver(
+              { config: as2, transfer: as2Transfer, clientFactory: s3ClientFactory, lock },
+              context,
+            ),
         }),
     ...(box === undefined
       ? {}
@@ -201,7 +235,7 @@ export function createAwsTarget(options: AwsTargetOptions): Target {
     persisted: PERSISTED,
     fetch: fetchFn,
     clock,
-    twins: options.twins ?? awsTwinDrivers(config, options.fetch, s3Client),
+    twins: options.twins ?? awsTwinDrivers(config, options.fetch, s3Client, options.as2Transfer),
     // CR-065 decision point 3: the payload bucket, read-only with the operator's credentials;
     // the session limits every key to the scenario tenant's archive prefix of the channel.
     ...(config.archives === undefined
@@ -263,14 +297,17 @@ export async function awsTargetFromConfig(
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<Target> {
   // Loaded here only: the CLI's usage errors need no AWS SDK.
-  const { createAwsS3ClientFactory, createOperatorLambdaInvoke } = await import(
-    '@spur/adapters-aws'
-  );
+  const { createAs2TwinTransfer, createAwsS3ClientFactory, createOperatorLambdaInvoke } =
+    await import('@spur/adapters-aws');
   return createAwsTarget({
     config,
     env,
     invoke: createOperatorLambdaInvoke({ region: config.migrate.region }),
     // WP-608g: no endpoint and no static keys, so the operator's default chain signs (Q-884).
     s3ClientFactory: createAwsS3ClientFactory(),
+    // WP-608h: Transfer Family with the operator's chain, in the as2 twin's region (Q-884).
+    ...(config.twins.as2 === undefined
+      ? {}
+      : { as2Transfer: createAs2TwinTransfer({ region: config.twins.as2.region }) }),
   });
 }

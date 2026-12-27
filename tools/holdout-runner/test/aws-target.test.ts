@@ -1,16 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { TestClock } from '@spur/adapters-local';
+import { MemoryS3Server } from '@spur/channels/testing';
 import { buildBundleArchive } from '@spur/domain';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { type AwsTargetConfig, parseTargetConfig } from '../src/aws/config.ts';
-import { createAwsTarget } from '../src/aws/target.ts';
+import { awsTwinDrivers, createAwsTarget } from '../src/aws/target.ts';
 import { main } from '../src/cli.ts';
 import { CHANNEL_IDS, persistedManifest } from '../src/documents.ts';
 import { FEATURES } from '../src/features.ts';
 import type { TwinDriver } from '../src/local/twins/driver.ts';
 import { SetupError } from '../src/target.ts';
-import { OUTPUT, tempRoot, v2, writeScenario } from './helpers.ts';
+import { AS2, fakeTransfer } from './as2-stubs.ts';
+import { OUTPUT, SECRET_PAYLOAD, tempRoot, v2, writeScenario } from './helpers.ts';
 
 // WP-608d: the `aws` target against a fake remote API (unit tests with a fake fetch): tenants
 // from create-tenant through the operator invoke, persisted documents, and artifact reads through
@@ -904,5 +907,383 @@ describe('WP-608f aws target: twin values, scrubber, clean-up and check', () => 
     ]) {
       expect(texts).toContain(op);
     }
+  });
+});
+
+// WP-608h: the `as2` twin through Transfer Family, with a fake helper and a memory S3 server.
+
+describe('WP-608h aws target: the as2 twin', () => {
+  const AS2_BINDING = {
+    channels: {
+      in: { settings: { serverId: '{twin.serverId}', agreementId: '{twin.agreementId}' } },
+    },
+  };
+
+  /** The fake remote with `in` of type `as2`: a transfer is received by its agreement's channel. */
+  function as2Remote() {
+    const remote = fakeRemote('as2');
+    const s3 = new MemoryS3Server({ clock: new TestClock('2026-12-27T10:00:00.000Z') });
+    for (const b of [AS2.dropBucket, AS2.receivedBucket]) s3.createBucket(b);
+    const transfer = fakeTransfer(async (paths, agreements) => {
+      // Spur's server writes into the inbox of the one live agreement; the remote processes it.
+      const [agreement] = agreements.values();
+      const tenantId = agreement?.baseDirectory.split('/')[3];
+      for (const path of paths) {
+        const key = path.slice(`/${AS2.dropBucket}/`.length);
+        const bytes = s3.readObject(AS2.dropBucket, key) ?? new Uint8Array();
+        const name = key.slice(key.lastIndexOf('/') + 1);
+        await remote
+          .memTwin({ tenantId })
+          .drop(
+            { id: 'c-in', code: 'in', direction: 'in', type: 'as2', settings: {} },
+            {},
+            name,
+            bytes,
+          );
+      }
+    });
+    const config = configWith({ as2: AS2 });
+    // The `out` channel is of type `mem`: the remote's twin, beside the config's `as2` twin.
+    const target = () =>
+      createAwsTarget({
+        config,
+        invoke: remote.invoke,
+        fetch: remote.fetchFn,
+        twins: {
+          ...awsTwinDrivers(config, remote.fetchFn, s3.factory, transfer),
+          mem: remote.memTwin,
+        },
+      });
+    return { remote, s3, transfer, config, target };
+  }
+
+  it('WP-608h AC1 AC5 REQ-CH-010 an as2 scenario binds the agreement made for it, passes or fails, and its agreement is deleted either way; no id, bucket, key or content is printed', async () => {
+    const printed = capturePrinted();
+    const { remote, s3, transfer, config, target } = as2Remote();
+    const root = await tempRoot();
+    await writeTyped(root, 'as2-pass', 'as2', v2(AS2_BINDING));
+    const failing = await writeTyped(root, 'as2-fail', 'as2', v2(AS2_BINDING));
+    await writeFile(join(failing, 'inbound', 'orders.edi'), 'FAIL');
+    const run = await cli(['run', '--scenarios', root], target, config);
+    const failures = JSON.parse(run.report).sets[0].failures.map(
+      (f: { scenario: string }) => f.scenario,
+    );
+    expect(failures).toEqual(['as2-fail']);
+    // One agreement and one transfer per scenario, each agreement bound and then deleted.
+    expect(transfer.transfers).toHaveLength(2);
+    for (const t of transfer.transfers) {
+      expect(t.connectorId).toBe(AS2.partnerConnectorId);
+      expect(t.paths).toEqual([expect.stringMatching(/^\/spur-staging-as2-drop\/drop\/as2-/)]);
+    }
+    expect(transfer.agreements.size).toBe(0);
+    expect(transfer.deletes).toBe(2);
+    const bound = remote.calls
+      .filter((c) => c.op === 'HoldoutBind')
+      .map((c) => (c.body.variables as { input: { settings?: unknown; active?: boolean } }).input)
+      .filter((input) => input.active === undefined)
+      .map((input) => input.settings as { serverId: string; agreementId: string });
+    expect(bound).toHaveLength(2);
+    expect(new Set(bound.map((b) => b.agreementId)).size).toBe(2);
+    for (const b of bound) {
+      expect(b.serverId).toBe(AS2.serverId);
+      expect(b.agreementId).toMatch(/^a-[0-9a-f]{17}$/);
+    }
+    // Both scenario tenants are closed down, and the drop keys are gone.
+    for (const tenantId of remote.tenants.keys()) {
+      expect(remote.active.get(tenantId)).toEqual(new Set());
+    }
+    expect(s3.keys(AS2.dropBucket)).toEqual([]);
+    // AC5: no Transfer Family id, bucket, key or content in what was printed or reported.
+    const all = [run.out, run.err, run.report, printed.join('')].join('\n');
+    for (const value of [
+      ...Object.values(AS2).filter((v) => v.length > 3 && v !== 'eu-west-1'),
+      ...bound.map((b) => b.agreementId),
+      'drop/as2-',
+      SECRET_PAYLOAD,
+    ]) {
+      expect(all).not.toContain(value);
+    }
+  });
+
+  it('WP-608h AC1 an interrupted as2 scenario has its agreement deleted and its tenant closed down', async () => {
+    const { remote, transfer, target } = as2Remote();
+    const t = target();
+    const session = await t.open({
+      name: 'as2-interrupted',
+      bundle: new Uint8Array([1]),
+      secrets: {},
+      channels: ['in'],
+      bindings: AS2_BINDING.channels,
+    });
+    expect(transfer.agreements.size).toBe(1);
+    // As the CLI does on Ctrl-C.
+    await t.close();
+    expect(transfer.agreements.size).toBe(0);
+    expect(remote.active.get(session.tenantId)).toEqual(new Set());
+  });
+
+  it('WP-608h AC1 a setup that fails after the agreement is made deletes it, and a delete that fails twice reaches the report', async () => {
+    const { remote, s3, transfer, config } = as2Remote();
+    transfer.failing.delete = true;
+    // The outbound twin refuses its location: the setup fails after the agreement is made.
+    const target = () =>
+      createAwsTarget({
+        config,
+        invoke: remote.invoke,
+        fetch: remote.fetchFn,
+        twins: {
+          ...awsTwinDrivers(config, remote.fetchFn, s3.factory, transfer),
+          mem: (context) => ({
+            ...remote.memTwin(context),
+            prepare: async () => {
+              throw new SetupError('channel out: login refused');
+            },
+          }),
+        },
+      });
+    const root = await tempRoot();
+    await writeTyped(root, 'as2-left', 'as2', v2(AS2_BINDING));
+    const run = await cli(['run', '--scenarios', root], target, config);
+    expect(run.code).toBe(1);
+    expect(transfer.deletes).toBe(2);
+    expect(JSON.parse(run.report).cleanup).toEqual([
+      'A/as2-left: clean-up incomplete: 1 as2 agreement not deleted',
+    ]);
+  });
+
+  it('WP-608h AC6 Q-690 check lists an as2 scenario as not runnable without twins.as2 and runnable with it, with no network or AWS call', async () => {
+    const remote = fakeRemote('as2');
+    const transfer = fakeTransfer();
+    const root = await tempRoot();
+    await writeTyped(root, 'as2-bound', 'as2', v2(AS2_BINDING));
+    const without = () =>
+      createAwsTarget({
+        config: CONFIG,
+        invoke: remote.invoke,
+        fetch: remote.fetchFn,
+        twins: { mem: remote.memTwin },
+      });
+    const absent = await cli(['check', '--scenarios', root], without, CONFIG);
+    expect(absent.out).toBe(
+      'A/as2-bound: channel in: the aws target has no twin for type as2 yet\n1 of 1 scenarios cannot run on target aws\n',
+    );
+    expect(absent.code).toBe(1);
+    const config = configWith({ as2: AS2 });
+    const withAs2 = () =>
+      createAwsTarget({
+        config,
+        invoke: remote.invoke,
+        fetch: remote.fetchFn,
+        twins: {
+          ...awsTwinDrivers(config, remote.fetchFn, undefined, transfer),
+          mem: remote.memTwin,
+        },
+      });
+    const present = await cli(['check', '--scenarios', root], withAs2, config);
+    expect(present).toMatchObject({ code: 0, out: '0 of 1 scenarios cannot run on target aws\n' });
+    expect(remote.invokes).toEqual([]);
+    expect(remote.calls).toEqual([]);
+    expect(transfer.agreements.size + transfer.transfers.length + transfer.deletes).toBe(0);
+  });
+
+  it('WP-608h CR-065 section 1 the as2 tokens fit their direction: {twin.connectorId} on an inbound channel is an invalid scenario', async () => {
+    const remote = fakeRemote('as2');
+    const config = configWith({ as2: AS2 });
+    const root = await tempRoot();
+    await writeTyped(
+      root,
+      'as2-wrong-way',
+      'as2',
+      v2({ channels: { in: { settings: { connectorId: '{twin.connectorId}' } } } }),
+    );
+    const target = () => createAwsTarget({ config, invoke: remote.invoke, fetch: remote.fetchFn });
+    const check = await cli(['check', '--scenarios', root], target, config);
+    expect(check.code).toBe(2);
+    expect(check.err).toContain('channels.in: {twin.connectorId} not available for type as2 (in)');
+  });
+
+  it('WP-608h AC1 Q-883 an agreement that cannot be deleted after a pass reaches the report; the result stays a pass', async () => {
+    const { transfer, target, config } = as2Remote();
+    transfer.failing.delete = true;
+    const root = await tempRoot();
+    await writeTyped(root, 'as2-pass', 'as2', v2(AS2_BINDING));
+    const run = await cli(['run', '--scenarios', root], target, config);
+    expect(run.code).toBe(0);
+    expect(transfer.deletes).toBe(2);
+    const line = 'A/as2-pass: clean-up incomplete: 1 as2 agreement not deleted';
+    expect(JSON.parse(run.report)).toMatchObject({ passed: true, cleanup: [line] });
+    expect(run.out).toContain(line);
+  });
+
+  it('WP-608h AC1 review of #383 Ctrl-C with --concurrency 2 and two inbound as2 scenarios closes promptly: the waiting one gives up, every agreement is deleted, both tenants are closed down', async () => {
+    const { remote, transfer, target, config } = as2Remote();
+    const root = await tempRoot();
+    // Expectations that never hold: each scenario stays open until its budget ends.
+    const never = {
+      ...AS2_BINDING,
+      expect: {
+        outbound: [
+          {
+            channel: 'out',
+            name: 'never-*.json',
+            file: 'expected/order.json',
+            compare: 'semantic',
+          },
+        ],
+      },
+      timeBudgetSeconds: 3,
+    };
+    await writeTyped(root, 'as2-a', 'as2', v2(never));
+    await writeTyped(root, 'as2-b', 'as2', v2(never));
+    const configFile = join(await tempRoot(), 'staging.json');
+    await writeFile(configFile, JSON.stringify(config));
+    const said: string[] = [];
+    const t = target();
+    const reportFile = join(await tempRoot(), 'report.json');
+    const running = main(
+      [
+        'run',
+        '--scenarios',
+        root,
+        '--concurrency',
+        '2',
+        '--target',
+        'aws',
+        '--target-config',
+        configFile,
+        '--report',
+        reportFile,
+      ],
+      {
+        env: {},
+        out: (x) => void said.push(x),
+        err: (x) => void said.push(x),
+        target: async () => t,
+        run: { pollMs: 10 },
+      },
+    );
+    // Both tenants exist and one agreement is held: the other scenario waits for it.
+    for (let i = 0; i < 200 && (remote.invokes.length < 2 || transfer.agreements.size < 1); i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(remote.invokes, said.join('')).toHaveLength(2);
+    expect(transfer.agreements.size).toBe(1);
+    await new Promise((r) => setTimeout(r, 50));
+    // As the CLI's first Ctrl-C does.
+    const started = Date.now();
+    const closed = await Promise.race([
+      t.close().then(() => 'closed'),
+      new Promise((r) => setTimeout(() => r('hung'), 2000)),
+    ]);
+    expect(closed).toBe('closed');
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(transfer.agreements.size).toBe(0);
+    // The waiting scenario never made one.
+    expect(transfer.deletes).toBe(1);
+    for (const tenantId of remote.tenants.keys()) {
+      expect(remote.active.get(tenantId)).toEqual(new Set());
+      expect(remote.revoked.has(remote.tenants.get(tenantId)?.key ?? '')).toBe(true);
+    }
+    await running;
+  });
+
+  it('WP-608h CR-065 section 4 SPEC-Q-907 a scenario with two inbound as2 channels is refused before setup, and check lists it', async () => {
+    const remote = fakeRemote('as2');
+    const config = configWith({ as2: AS2 });
+    const root = await tempRoot();
+    const folder = await writeScenario(
+      root,
+      'as2-two-in',
+      v2({
+        steps: [
+          { do: 'drop', channel: 'in', file: 'inbound/orders.edi' },
+          { do: 'drop', channel: 'in2', file: 'inbound/orders.edi' },
+        ],
+      }),
+    );
+    const channel = (code: string, type: string, direction: string) => ({
+      code,
+      type,
+      name: code,
+      direction,
+      settings: {},
+    });
+    const none = { partners: [], partnerGroups: [], envelopeProfiles: [], routes: [], rules: [] };
+    const bundle = buildBundleArchive(
+      {
+        ...none,
+        grammars: [],
+        mappings: [],
+        codeLists: [],
+        channels: [
+          channel('in', 'as2', 'in'),
+          channel('in2', 'as2', 'in'),
+          channel('out', 'mem', 'out'),
+        ],
+      },
+      {
+        bundleId: '0190a8f0-0000-7000-8000-000000000004',
+        sourceTenant: 't',
+        sourceEnv: 'dev',
+        exportedAt: '2026-12-27T00:00:00.000Z',
+        scope: 'all',
+      },
+    ).bytes;
+    await writeFile(join(folder, 'bundle.zip'), bundle);
+    const target = () =>
+      createAwsTarget({
+        config,
+        invoke: remote.invoke,
+        fetch: remote.fetchFn,
+        twins: { ...awsTwinDrivers(config, remote.fetchFn), mem: remote.memTwin },
+      });
+    const reason = 'channel in2: one inbound as2 channel per scenario on target aws';
+    const check = await cli(['check', '--scenarios', root], target, config);
+    expect(check.out).toBe(`A/as2-two-in: ${reason}\n1 of 1 scenarios cannot run on target aws\n`);
+    expect(check.code).toBe(1);
+    const run = await cli(['run', '--scenarios', root], target, config);
+    expect(run.out).toContain(`as2-two-in: setup failed: ${reason}`);
+    expect(remote.invokes).toEqual([]);
+  });
+
+  it('WP-608h CR-065 section 1 {twin.serverId} and {twin.agreementId} on an outbound as2 channel are invalid', async () => {
+    const remote = fakeRemote('mem');
+    const config = configWith({ as2: AS2 });
+    const root = await tempRoot();
+    const folder = await writeScenario(
+      root,
+      'as2-out-wrong-way',
+      v2({ channels: { out: { settings: { serverId: '{twin.serverId}' } } } }),
+    );
+    await writeFile(
+      join(folder, 'bundle.zip'),
+      buildBundleArchive(
+        {
+          partners: [],
+          partnerGroups: [],
+          envelopeProfiles: [],
+          routes: [],
+          rules: [],
+          grammars: [],
+          mappings: [],
+          codeLists: [],
+          channels: [
+            { code: 'in', type: 'mem', name: 'in', direction: 'in', settings: {} },
+            { code: 'out', type: 'as2', name: 'out', direction: 'out', settings: {} },
+          ],
+        },
+        {
+          bundleId: '0190a8f0-0000-7000-8000-000000000005',
+          sourceTenant: 't',
+          sourceEnv: 'dev',
+          exportedAt: '2026-12-27T00:00:00.000Z',
+          scope: 'all',
+        },
+      ).bytes,
+    );
+    const target = () => createAwsTarget({ config, invoke: remote.invoke, fetch: remote.fetchFn });
+    const check = await cli(['check', '--scenarios', root], target, config);
+    expect(check.code).toBe(2);
+    expect(check.err).toContain('channels.out: {twin.serverId} not available for type as2 (out)');
   });
 });

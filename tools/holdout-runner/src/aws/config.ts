@@ -1,6 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
-import { hostKeyFingerprintSchema } from '@spur/channels';
+import {
+  as2ConnectorIdSchema,
+  as2ProfileIdSchema,
+  as2ServerIdSchema,
+  hostKeyFingerprintSchema,
+} from '@spur/channels';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 import { isLocalEndpoint } from '../local/endpoint.ts';
@@ -70,6 +75,42 @@ const region = z.string().regex(/^[a-z]{2}(-[a-z]+)+-\d$/, 'an AWS region such a
 /** Where an S3 bucket is: read and written with the operator's default credentials (Q-884). */
 const bucketShape = z.strictObject({ bucket: bucketName, region });
 
+/** An S3 key prefix: empty, or relative segments ending in `/`, never `..`. */
+const keyPrefix = z
+  .string()
+  .max(512)
+  .regex(/^(?:[A-Za-z0-9!_.*'()-]+\/)*$/, 'a key prefix such as holdout/drop/')
+  .refine((v) => !v.split('/').includes('..'), { error: 'a key prefix without ..' });
+
+/**
+ * The `as2` twin (WP-608h, CR-065 section 3, Q-884): Spur's AS2 server and the partner side a
+ * human provisions once per environment. Ids only; Transfer Family holds the certificates.
+ */
+const as2Shape = z.strictObject({
+  region,
+  /** Spur's Transfer Family server: `{twin.serverId}`, where scenario agreements are made. */
+  serverId: as2ServerIdSchema,
+  /** The partner twin's connector that sends to Spur's server (inbound drops). */
+  partnerConnectorId: as2ConnectorIdSchema,
+  /** Spur's connector to the partner twin's AS2 server: `{twin.connectorId}`. */
+  spurConnectorId: as2ConnectorIdSchema,
+  /** The profiles of each scenario agreement: Spur's own station and the partner twin's. */
+  localProfileId: as2ProfileIdSchema,
+  partnerProfileId: as2ProfileIdSchema,
+  /** The inbox access role agreements write with (`spur-<env>-transfer-access`). */
+  accessRoleArn: z
+    .string()
+    .regex(/^arn:aws[a-z-]*:iam::\d{12}:role\/[A-Za-z0-9+=,.@_/-]{1,512}$/, 'an IAM role ARN'),
+  /** The payload bucket that holds the tenants' inboxes (`t/<tenantId>/inbox/<channelId>/`). */
+  inboxBucket: bucketName,
+  /** Where the runner puts inbound files for the partner connector to send. */
+  dropBucket: bucketName,
+  dropPrefix: keyPrefix.default(''),
+  /** Where the partner twin's AS2 server stores what Spur sends it. */
+  receivedBucket: bucketName,
+  receivedPrefix: keyPrefix.default(''),
+});
+
 const host = z.string().regex(/^[A-Za-z0-9.-]{1,253}$/, 'a host name or IPv4 address');
 const port = z.number().int().min(1).max(65_535);
 export const pem = z
@@ -115,7 +156,7 @@ const configShape = z.strictObject({
   archives: bucketShape.optional(),
   /**
    * Twin endpoints by kind. sftp, ftp and ftps twins are reached at the host the channel names;
-   * the AS2 stub is a local twin only, so a scenario naming one fails its setup.
+   * without `as2`, a scenario naming an `as2` channel fails its setup (WP-608h).
    */
   twins: z.strictObject({
     sftp: z
@@ -128,6 +169,8 @@ const configShape = z.strictObject({
     ftps: z.strictObject({ ...twinShape, caCertificate: pem.optional() }).optional(),
     /** The twin bucket of `s3` channels, `{twin.bucket}` and `{twin.region}` (WP-608g). */
     s3: bucketShape.optional(),
+    /** The AS2 partner twin in Transfer Family (WP-608h). */
+    as2: as2Shape.optional(),
     /** The partner-simulator HTTP twin of `http-in` and `http-out` channels. */
     http: z.strictObject({ url: endpoint('the partner simulator') }).optional(),
     /** Mailpit's API, where the runner reads `smtp` channels, and the SMTP server's values. */
@@ -185,10 +228,18 @@ export const awsTargetConfigSchema = configShape.superRefine((config, ctx) => {
   for (const [path, bucket] of [
     [['archives', 'bucket'], config.archives?.bucket],
     [['twins', 's3', 'bucket'], config.twins.s3?.bucket],
+    // WP-608h: the as2 twin's buckets.
+    [['twins', 'as2', 'inboxBucket'], config.twins.as2?.inboxBucket],
+    [['twins', 'as2', 'dropBucket'], config.twins.as2?.dropBucket],
+    [['twins', 'as2', 'receivedBucket'], config.twins.as2?.receivedBucket],
   ] as const) {
     if (bucket !== undefined && (PRODUCTION.test(bucket) || PRODUCTION_HOST.test(bucket))) {
       refuse([...path], 'names a production bucket; never production (Q-690)');
     }
+  }
+  const role = config.twins.as2?.accessRoleArn;
+  if (role !== undefined && PRODUCTION.test(role.slice(role.indexOf(':role/') + 6))) {
+    refuse(['twins', 'as2', 'accessRoleArn'], 'names a production role; never production (Q-690)');
   }
   for (const [path, value] of hosts) {
     if (value !== undefined && PRODUCTION_HOST.test(hostOf(value))) {

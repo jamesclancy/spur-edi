@@ -113,6 +113,21 @@ export async function cannotRun(
   if (profile === undefined) return reasons;
   const bundle = await bundleChannels(scenario);
   const root = rootOf(scenario);
+  // WP-608h, SPEC-Q-907 point 2: a twin that makes one agreement per scenario serves one
+  // inbound channel of its type; the second is refused before any tenant is made.
+  const agreed = new Map<string, number>();
+  for (const code of named) {
+    const channel = bundle.get(code);
+    if (channel === undefined || channel.direction !== 'in') continue;
+    if (profile.values[channel.type]?.agreements !== true) continue;
+    const seen = (agreed.get(channel.type) ?? 0) + 1;
+    agreed.set(channel.type, seen);
+    if (seen > 1) {
+      reasons.push(
+        `channel ${code}: one inbound ${channel.type} channel per scenario on target ${profile.kind}`,
+      );
+    }
+  }
   for (const code of named) {
     const channel = bundle.get(code);
     if (channel === undefined) continue;

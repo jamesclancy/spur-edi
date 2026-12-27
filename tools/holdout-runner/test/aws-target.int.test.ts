@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -17,7 +17,8 @@ import {
 import { SystemClock } from '@spur/adapters-local';
 import { startLocalServer } from '@spur/api/src/node-adapter.ts';
 import { buildApi } from '@spur/api/src/wiring.ts';
-import type { S3ClientFactory } from '@spur/channels';
+import { type S3ClientFactory, stubInboxFolder } from '@spur/channels';
+import { MemoryS3Server } from '@spur/channels/testing';
 import {
   createDbClient,
   createTenantWithAdmin,
@@ -53,6 +54,7 @@ import { createMailboxDriver } from '../src/local/twins/mailbox.ts';
 import { createS3Driver } from '../src/local/twins/s3.ts';
 import { localWorkerStarter } from '../src/local/worker.ts';
 import type { Target } from '../src/target.ts';
+import { AS2, fakeTransfer } from './as2-stubs.ts';
 import { tempRoot } from './helpers.ts';
 
 // WP-608d AC1, the offline proof (Q-690): the `aws` target against the local API as a stand-in
@@ -1267,5 +1269,225 @@ describe('WP-608g status faults, actions and reads on the stand-in', () => {
     const aws = await awsRun(root);
     expect(failures(aws)).toEqual({});
     clean(aws.printed);
+  });
+});
+
+describe('WP-608h the as2 twin on the stand-in', () => {
+  const PROFILES = { localProfileId: AS2.localProfileId, partnerProfileId: AS2.partnerProfileId };
+  let stubRoot: string;
+  let as2Bundle: Uint8Array;
+  const drops = new MemoryS3Server({ clock: new SystemClock() });
+  drops.createBucket(AS2.dropBucket);
+
+  async function upsert(input: Record<string, unknown>): Promise<void> {
+    const data = await asAcme<{ upsertChannel: { errors: unknown[] } }>(
+      'mutation ($input: ChannelInput!) { upsertChannel(input: $input) { errors { code field } } }',
+      { input },
+    );
+    expect(data.upsertChannel.errors, String(input.code)).toEqual([]);
+  }
+
+  /** acme's demo route between two `as2` channels, exported; its sftp channels are put back. */
+  async function as2DemoBundle(): Promise<Uint8Array> {
+    const connection = {
+      host: sftp.getHost(),
+      port: sftp.getMappedPort(22),
+      username: SFTP_USER,
+      hostKeys: sftpHostKeys,
+    };
+    const demoIn = { id: DEMO_IDS.channels.in, code: 'demo-in', name: 'demo-in', direction: 'IN' };
+    const demoOut = {
+      id: DEMO_IDS.channels.out,
+      code: 'demo-out',
+      name: 'demo-out',
+      direction: 'OUT',
+    };
+    await upsert({
+      ...demoIn,
+      type: 'as2',
+      // The bundle's own ids: the scenario binds the twin's over them.
+      settings: {
+        agreementId: 'a-0123456789abcdef0',
+        serverId: 's-0123456789abcdef9',
+        ...PROFILES,
+        minAgeSeconds: 0,
+        postAction: 'delete',
+      },
+      scheduleCron: '* * * * * *',
+    });
+    await upsert({
+      ...demoOut,
+      type: 'as2',
+      settings: { connectorId: 'c-0123456789abcdef9', ...PROFILES },
+    });
+    const data = await asAcme<{ exportConfig: { bundle: { id: string } } }>(
+      'mutation { exportConfig(scope: { all: true }) { bundle { id } errors { code } } }',
+    );
+    const stream = await runtime.adapters.blobs.get(
+      `t/${SEED_IDS.tenants.acme}/bundles/${data.exportConfig.bundle.id}.zip`,
+    );
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(chunk as Buffer);
+    await upsert({
+      ...demoIn,
+      type: 'sftp',
+      settings: {
+        ...connection,
+        inboundPath: '/upload/in',
+        minAgeSeconds: 0,
+        postAction: 'delete',
+      },
+      scheduleCron: '* * * * * *',
+    });
+    await upsert({
+      ...demoOut,
+      type: 'sftp',
+      settings: { ...connection, outboundPath: '/upload/out' },
+    });
+    return Buffer.concat(chunks);
+  }
+
+  /**
+   * The operator's S3 client: the drop bucket in memory, and the received bucket as the
+   * stand-in worker's AS2 stub outbox of Spur's connector, each complete send's files directly
+   * under the received prefix (the stub's manifest too, which the twin must leave out).
+   */
+  const as2S3: S3ClientFactory = (config) => {
+    const memory = drops.factory(config);
+    const files = new Map<string, string>();
+    const outbox = () => join(stubRoot, 'outbox', AS2.spurConnectorId);
+    const received = async (prefix: string) => {
+      const out: { key: string; size: number; lastModified: Date }[] = [];
+      for (const transfer of await readdir(outbox()).catch((): string[] => [])) {
+        const names = await readdir(join(outbox(), transfer)).catch((): string[] => []);
+        if (!names.includes('manifest.json')) continue;
+        for (const name of names) {
+          files.set(`${prefix}${name}`, join(outbox(), transfer, name));
+          out.push({ key: `${prefix}${name}`, size: 0, lastModified: new Date() });
+        }
+      }
+      return out;
+    };
+    const path = (key: string) => {
+      const file = files.get(key);
+      if (file === undefined) throw new Error('no such received key');
+      return file;
+    };
+    return {
+      ...memory,
+      list: (bucket, prefix, limit) =>
+        bucket === AS2.receivedBucket ? received(prefix) : memory.list(bucket, prefix, limit),
+      get: async (bucket, key) =>
+        bucket === AS2.receivedBucket
+          ? Readable.from([await readFile(path(key))])
+          : memory.get(bucket, key),
+      delete: async (bucket, key) =>
+        bucket === AS2.receivedBucket ? rm(path(key), { force: true }) : memory.delete(bucket, key),
+    };
+  };
+
+  /** The partner connector and Spur's server: the dropped file lands in the agreement's inbox. */
+  const transfer = fakeTransfer(async (paths, agreements) => {
+    const [agreement] = agreements.values();
+    if (agreement === undefined) throw new Error('no agreement');
+    const channelId = agreement.baseDirectory.slice(agreement.baseDirectory.lastIndexOf('/') + 1);
+    const inbox = stubInboxFolder(stubRoot, channelId);
+    await mkdir(inbox, { recursive: true });
+    for (const p of paths) {
+      const key = p.slice(`/${AS2.dropBucket}/`.length);
+      const name = key.slice(key.lastIndexOf('/') + 1);
+      const bytes = drops.readObject(AS2.dropBucket, key) ?? new Uint8Array();
+      await writeFile(join(inbox, `.${name}.spur-tmp`), bytes);
+      await rename(join(inbox, `.${name}.spur-tmp`), join(inbox, name));
+    }
+  });
+
+  beforeAll(async () => {
+    stubRoot = await mkdtemp(join(tmpdir(), 'spur-holdout-as2-'));
+    as2Bundle = await as2DemoBundle();
+  });
+
+  afterAll(async () => {
+    if (stubRoot !== undefined) await rm(stubRoot, { recursive: true, force: true });
+  });
+
+  it('WP-608h AC3 AC5 REQ-CH-010 an inbound and an outbound as2 channel bound by {twin.serverId}, {twin.agreementId} and {twin.connectorId} pass on --target aws; the agreement and the scenario keys are gone after', async () => {
+    const fixture = JSON.parse(await readFile(new URL('scenario.json', FIXTURE), 'utf8'));
+    const root = await tempRoot();
+    const folder = join(root, 'sets', 'D', 'as2-orders');
+    await cp(FIXTURE, folder, { recursive: true });
+    await writeFile(join(folder, 'bundle.zip'), as2Bundle);
+    await writeFile(
+      join(folder, 'scenario.json'),
+      JSON.stringify({
+        format: 2,
+        set: 'D',
+        tags: ['critical'],
+        description: 'Synthetic WP-608h scenario.',
+        bundle: 'bundle.zip',
+        timeBudgetSeconds: fixture.timeBudgetSeconds,
+        channels: {
+          'demo-in': {
+            settings: { serverId: '{twin.serverId}', agreementId: '{twin.agreementId}' },
+          },
+          'demo-out': { settings: { connectorId: '{twin.connectorId}' } },
+        },
+        steps: [{ do: 'drop', channel: 'demo-in', file: 'inbound/orders.edi' }],
+        expect: { outbound: fixture.expect.outbound, artifacts: fixture.expect.artifacts },
+      }),
+    );
+    const config = {
+      apiUrl,
+      migrate: { functionName: 'spur-staging-migrate', region: 'eu-west-1' },
+      runnerEmail: RUNNER_EMAIL,
+      twins: { as2: AS2 },
+    };
+    const file = join(await tempRoot(), 'stand-in.json');
+    await writeFile(file, JSON.stringify(config));
+    const made: string[] = [];
+    const target = createAwsTarget({
+      config: parseTargetConfig(JSON.stringify(config)),
+      invoke: async ({ payload }) => {
+        const { command, ...input } = JSON.parse(payload);
+        const result = await createTenantWithAdmin(owner.db, input, { clock: new SystemClock() });
+        made.push(result.tenantId);
+        return { payload: JSON.stringify({ command, ...result }) };
+      },
+      serveTenant: localWorkerStarter({
+        env: { ...env, SPUR_AS2_STUB_DIR: stubRoot },
+        db: app.db,
+        log: silent,
+        runtime,
+      }),
+      s3ClientFactory: as2S3,
+      as2Transfer: transfer,
+    });
+    const result = await run(root, ['--target', 'aws', '--target-config', file], target);
+    if (result.code !== 0) console.error(JSON.stringify(result.report.sets[0]?.failures));
+    expect(result.report.sets[0]).toMatchObject({ set: 'D', total: 1, passed: 1, failures: [] });
+    expect(result.code).toBe(0);
+    // One transfer on the partner connector; the agreement was made and deleted.
+    expect(transfer.transfers.map((t) => t.connectorId)).toEqual([AS2.partnerConnectorId]);
+    expect(transfer.agreements.size).toBe(0);
+    expect(transfer.deletes).toBe(1);
+    // The scenario's drop key and received file are gone; the stub's manifest is not the twin's.
+    expect(drops.keys(AS2.dropBucket)).toEqual([]);
+    const outbox = join(stubRoot, 'outbox', AS2.spurConnectorId);
+    for (const t of await readdir(outbox)) {
+      expect(await readdir(join(outbox, t))).toEqual(['manifest.json']);
+    }
+    // AC5: no Transfer Family id, bucket, key, tenant or content in what was printed.
+    for (const value of [
+      AS2.serverId,
+      AS2.spurConnectorId,
+      AS2.partnerConnectorId,
+      AS2.dropBucket,
+      AS2.receivedBucket,
+      AS2.inboxBucket,
+      ...made,
+    ]) {
+      expect(result.printed).not.toContain(value);
+    }
+    expect(result.printed).not.toMatch(/a-[0-9a-f]{17}|PAYLOAD-|drop\/as2-/);
   });
 });

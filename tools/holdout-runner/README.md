@@ -68,6 +68,19 @@ twins:
     pop3Port: 995                              # {twin.port} of pop3 channels (Q-892)
     username: holdout
     password: { env: SPUR_TWIN_MAIL_PASSWORD }
+  as2:                                         # the AS2 partner twin (WP-608h); ids only
+    region: eu-west-1
+    serverId: s-0123456789abcdef0              # Spur's server: {twin.serverId}
+    partnerConnectorId: c-0123456789abcdef1    # partner twin to Spur (inbound drops)
+    spurConnectorId: c-0123456789abcdef2       # Spur to the partner twin: {twin.connectorId}
+    localProfileId: p-0123456789abcdef3        # the profiles of each scenario agreement
+    partnerProfileId: p-0123456789abcdef4
+    accessRoleArn: arn:aws:iam::123456789012:role/spur-staging-transfer-access
+    inboxBucket: spur-staging-payload-123      # holds t/<tenantId>/inbox/<channelId>/
+    dropBucket: spur-staging-as2-twin          # what the partner connector sends
+    dropPrefix: drop/
+    receivedBucket: spur-staging-as2-twin      # what the partner twin's AS2 server stores
+    receivedPrefix: received/
 ```
 
 A secret reference is exactly `{ env: <NAME> }` or `{ file: <absolute path> }`; a literal value,
@@ -87,6 +100,8 @@ targets:
 | `{twin.hostKeys}` | `sftp` | the whole value of `settings.hostKeys`, which becomes a list |
 | `{twin.ca}` | `ftps`, `smtp`, `imap`, `pop3` | `settings.caCertificate` |
 | `{twin.bucket}`, `{twin.region}` | `s3` | `settings.bucket`, `settings.region`; on local the bundle's own (WP-608g) |
+| `{twin.connectorId}` | `as2` (out) | `settings.connectorId`; on local the bundle's own (WP-608h) |
+| `{twin.serverId}`, `{twin.agreementId}` | `as2` (in) | `settings.serverId`, `settings.agreementId`; the agreement is made for the scenario; on local the bundle's own |
 | `{twin.password}` | `sftp`, `ftp`, `ftps`, `smtp`, `imap`, `pop3` | only as the whole value of a `secrets.<code>.<field>` |
 
 On `--target local` they take the compose stack's values (`src/local/twin-defaults.ts`, Q-886):
@@ -99,8 +114,8 @@ Host and port stay the bundle's. A token the target has no value for fails the s
 tenant is made: `channel <code>: <token> has no value on target <target>`.
 
 Never production (Q-690): as WP-608's load generator does, a config naming `spur-prod-` or
-`spur-production-` in the migrate function, in any URL or twin host, or in the `archives` or
-`twins.s3` bucket is refused. The function
+`spur-production-` in the migrate function, in any URL or twin host, in the `archives`, `twins.s3`
+or `twins.as2` buckets, or in the `twins.as2` access role is refused. The function
 must be a `spur-<env>-` one, and a set `SPUR_ENV` must equal `env`.
 
 For each scenario the runner invokes `create-tenant` on the migrate function once, with the
@@ -133,17 +148,41 @@ What else runs on this target (WP-608g, CR-065 sections 2, 3 and 6):
   scenario token, fails the setup naming the channel, so scenarios never share or empty another's
   keys: bind it as `prefix: '{scenario}/in/'`. Staging's `s3` adapter requires the channel's own
   credentials (Q-704), which a scenario cannot name by token yet.
+- **The `as2` twin** (WP-608h, CR-065 section 3) in Transfer Family, with `twins.as2`. Before the
+  bindings, the runner makes an agreement on Spur's server (`{twin.agreementId}`) between the two
+  profiles, whose base directory is the inbound channel's own inbox
+  `/<inboxBucket>/t/<tenantId>/inbox/<channelId>` and whose description is
+  `spur-holdout <scenario token>`. A drop is put at `<dropPrefix><scenario token>/<name>` in the
+  drop bucket and sent by the partner connector. An outbound read lists the files directly under
+  `<receivedPrefix>` that were not there when the scenario prepared, never `.mdn` files, the stub's
+  `manifest.json` or temporary names (SPEC-Q-907). When the scenario ends the agreement, the
+  scenario's drop keys and its received files are deleted; an agreement that cannot be deleted
+  after two tries is a clean-up line. Spur's server routes an inbound message by its profile pair,
+  so scenarios with an inbound `as2` channel hold the agreement one at a time, and scenarios with
+  an outbound `as2` channel take turns on the received prefix; one scenario may have one inbound
+  `as2` channel. MDN faults stay local only (CR-065 section 2).
 
-Tenant settings, the other faults, `clock` and `housekeeping` steps, console journeys, and the
-`as2` and `localdir` twins are not available on this target: a scenario that needs one fails before
+Tenant settings, the other faults, `clock` and `housekeeping` steps, console journeys, the
+`localdir` twin and, without `twins.as2`, the `as2` twin are not available on this target: a scenario that needs one fails before
 its tenant is made, with a reason naming it. The offline proof is `test/aws-target.int.test.ts`,
 against the local API (a second instance in production mode for WP-608g).
 
 **Operator permissions (Q-884).** Beyond `lambda:InvokeFunction` on the migrate function: for the
 `s3` twin, `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:ListBucket` on the twin
 bucket; for archives, `s3:GetObject`, `s3:ListBucket` and `kms:Decrypt` on the payload bucket's
-archive prefix. A person provisions the twin bucket and its bucket policy for the staging worker
-role once per environment; the runner deploys nothing (Q-690).
+archive prefix; for the `as2` twin, `s3:PutObject` and `s3:DeleteObject` on
+`<dropBucket>/<dropPrefix>*`, `s3:GetObject` and `s3:DeleteObject` on
+`<receivedBucket>/<receivedPrefix>*`, `s3:ListBucket` on both buckets with an `s3:prefix`
+condition on those prefixes, `transfer:StartFileTransfer` on the partner connector, and
+`transfer:CreateAgreement`, `transfer:DeleteAgreement` on Spur's server with `iam:PassRole` for the
+inbox access role under the condition `iam:PassedToService = transfer.amazonaws.com`. IAM cannot
+limit an agreement's base directory, so these rights let the operator point an agreement anywhere
+the inbox access role can write, every tenant's inbox included; the runner itself only ever builds
+the scenario tenant's own channel inbox, but the role is trusted with that reach (Q-884). A
+person provisions the twin bucket and its bucket policy for the staging worker role once per
+environment, and the `as2` partner side (profiles and certificates, both connectors, the partner
+AS2 server with its one agreement storing under the received prefix, the drop bucket the partner
+connector may read); the runner deploys nothing (Q-690, Q-884).
 
 **Clean-up.** When a scenario ends, passed, failed, failed at setup or interrupted with Ctrl-C,
 the runner closes its tenant down: every channel is set `active: false` with `upsertChannel`, so

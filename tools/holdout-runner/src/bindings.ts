@@ -16,6 +16,13 @@ export interface TwinTokens {
   /** The `s3` twin bucket and its region (CR-065 section 1, WP-608g). */
   bucket?: string;
   region?: string;
+  /**
+   * The `as2` twin's Transfer Family ids (CR-065 section 1, WP-608h): the connector that sends to
+   * the partner twin, the server that receives from it, and the scenario's own agreement.
+   */
+  connectorId?: string;
+  serverId?: string;
+  agreementId?: string;
   /** Resolved for the scenario only; never printed (the report scrubber holds it). */
   password?: string;
 }
@@ -40,6 +47,13 @@ export interface TwinValues {
   ca?: string | undefined;
   bucket?: string | undefined;
   region?: string | undefined;
+  connectorId?: string | undefined;
+  serverId?: string | undefined;
+  /**
+   * True when the twin makes an agreement per scenario (`{twin.agreementId}`, WP-608h): its id
+   * exists only once the scenario's setup has made it.
+   */
+  agreements?: boolean | undefined;
   password?: TwinSecret | undefined;
 }
 
@@ -60,7 +74,17 @@ export const TWIN_TOKEN_TYPES: Readonly<Record<string, readonly string[]>> = {
   '{twin.ca}': ['ftps', 'smtp', 'imap', 'pop3'],
   '{twin.bucket}': ['s3'],
   '{twin.region}': ['s3'],
+  '{twin.connectorId}': ['as2'],
+  '{twin.serverId}': ['as2'],
+  '{twin.agreementId}': ['as2'],
   '{twin.password}': SERVER_TYPES,
+};
+
+/** Tokens of one channel direction only (CR-065 section 1: `as2` (out), `as2` (in)). */
+export const TWIN_TOKEN_DIRECTION: Readonly<Record<string, 'in' | 'out'>> = {
+  '{twin.connectorId}': 'out',
+  '{twin.serverId}': 'in',
+  '{twin.agreementId}': 'in',
 };
 
 /** Every token of the token table, `{scenario}` first. */
@@ -75,6 +99,9 @@ const FIELD: Readonly<Record<string, keyof TwinTokens>> = {
   '{twin.ca}': 'ca',
   '{twin.bucket}': 'bucket',
   '{twin.region}': 'region',
+  '{twin.connectorId}': 'connectorId',
+  '{twin.serverId}': 'serverId',
+  '{twin.agreementId}': 'agreementId',
   '{twin.password}': 'password',
 };
 
@@ -95,6 +122,8 @@ export function mergeTwinTokens(
   if (values?.ca !== undefined) out.ca = values.ca;
   if (values?.bucket !== undefined) out.bucket = values.bucket;
   if (values?.region !== undefined) out.region = values.region;
+  if (values?.connectorId !== undefined) out.connectorId = values.connectorId;
+  if (values?.serverId !== undefined) out.serverId = values.serverId;
   if (password !== undefined) out.password = password;
   return out;
 }
@@ -110,6 +139,8 @@ export const runnerTwinTokens = (product: TwinTokens, values?: TwinValues): Twin
 export function hasTokenValue(token: string, twin: TwinTokens, values?: TwinValues): boolean {
   if (token === '{scenario}') return true;
   if (token === '{twin.password}') return values?.password !== undefined;
+  // WP-608h: made by the scenario's setup, before its bindings are applied.
+  if (token === '{twin.agreementId}' && values?.agreements === true) return true;
   const field = FIELD[token];
   return field !== undefined && twin[field] !== undefined;
 }
@@ -135,9 +166,18 @@ export function tokensIn(value: unknown): Set<string> {
   return out;
 }
 
-/** The `{twin.*}` tokens of `value` that a channel of `type` cannot have. */
-export function misplacedTwinTokens(value: unknown, type: string): string[] {
-  return [...tokensIn(value)].filter((t) => TWIN_TOKEN_TYPES[t]?.includes(type) === false).sort();
+/** The `{twin.*}` tokens of `value` that a channel of `type` (and `direction`) cannot have. */
+export function misplacedTwinTokens(value: unknown, type: string, direction?: string): string[] {
+  const way = direction?.toLowerCase();
+  return [...tokensIn(value)]
+    .filter(
+      (t) =>
+        TWIN_TOKEN_TYPES[t]?.includes(type) === false ||
+        (way !== undefined &&
+          TWIN_TOKEN_DIRECTION[t] !== undefined &&
+          TWIN_TOKEN_DIRECTION[t] !== way),
+    )
+    .sort();
 }
 
 export type TokenValue = string | number | readonly string[];

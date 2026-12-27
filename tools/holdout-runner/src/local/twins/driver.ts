@@ -76,6 +76,18 @@ export interface TwinDriver {
   tokens?(channel: TwinChannel): TwinTokens;
   /** `status` channel faults (CR-037 section 11, WP-314n), for twins that answer HTTP. */
   readonly statusFault?: StatusFault;
+  /**
+   * Makes what the scenario's channels of this type need before their bindings are applied,
+   * given the channels of the type the manifest names (WP-608h: the `as2` agreement whose id is
+   * `{twin.agreementId}`). A failure is a `SetupError` naming the channel only.
+   */
+  setup?(channels: readonly TwinChannel[]): Promise<void>;
+  /**
+   * Removes what `setup` made, when the scenario ends on pass, fail or interrupt, or its setup
+   * fails (the WP-608f clean-up). Never throws; returns what remained, counts and kinds only
+   * (Q-883). Calling it again returns the first answer.
+   */
+  release?(): Promise<string[]>;
 }
 
 /** How a twin that answers HTTP serves a `status` fault on one channel's path (WP-408c). */
@@ -116,6 +128,11 @@ export interface TwinDriverContext {
   tenantId?: string | undefined;
   /** Base URL of the scenario's own API instance, where `http-in` drops go (CR-037 section 4). */
   apiBase?: string | undefined;
+  /**
+   * Aborted when the target closes (Ctrl-C): a driver waiting in `setup` for something another
+   * scenario holds gives up, so the close never waits on itself (WP-608h review of #383).
+   */
+  signal?: AbortSignal | undefined;
 }
 
 /** Makes the driver of one type for one session. */
