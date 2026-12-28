@@ -119,6 +119,8 @@ catalog:
   typescript: 5.9.3
   undici: 8.14.1
   uuid: 14.0.3
+  # WP-710: dev server of the private visual mapping spike only; already in the lockfile via vitest.
+  vite: 8.4.5
   vitest: 5.1.2
   yaml: 2.9.1
   zod: 4.6.7

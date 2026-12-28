@@ -291,6 +291,9 @@ catalogs:
     uuid:
       specifier: 14.0.3
       version: 14.0.3
+    vite:
+      specifier: 8.4.5
+      version: 8.4.5
     vitest:
       specifier: 5.1.2
       version: 5.1.2
@@ -2063,6 +2066,54 @@ importers:
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
+
+  tools/visual-mapping-spike:
+    devDependencies:
+      '@spur/grammar':
+        specifier: workspace:*
+        version: link:../../packages/grammar
+      '@spur/grammar-packs':
+        specifier: workspace:*
+        version: link:../../packages/grammar-packs
+      '@spur/script-runtime':
+        specifier: workspace:*
+        version: link:../../packages/script-runtime
+      '@spur/test-fixtures':
+        specifier: workspace:*
+        version: link:../../packages/test-fixtures
+      '@spur/tsconfig':
+        specifier: workspace:*
+        version: link:../../packages/tsconfig
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.5
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.2.18
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.2.7(@types/react@19.2.18)
+      '@vitest/coverage-v8':
+        specifier: 'catalog:'
+        version: 5.1.2(vitest@5.1.2)
+      '@xyflow/react':
+        specifier: 'catalog:'
+        version: 13.1.0(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      react:
+        specifier: 'catalog:'
+        version: 19.2.9
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.2.9(react@19.2.9)
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.5(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.16)(yaml@2.9.1)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@24.19.5)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.4.5(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.16)(yaml@2.9.1))
 
 packages:
 
