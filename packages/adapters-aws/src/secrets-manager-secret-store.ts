@@ -1,5 +1,6 @@
 import {
   CreateSecretCommand,
+  DeleteSecretCommand,
   GetSecretValueCommand,
   PutSecretValueCommand,
   type SecretsManagerClient,
@@ -14,6 +15,23 @@ import { awsErrorInfo, classifyAwsError } from './aws-errors.ts';
 const CHANNEL_REF_PREFIX = 'channel/';
 /** Q-806: alert webhook URLs, `alert/<tenant>/<id>`, under their own secret name prefix. */
 const ALERT_REF_PREFIX = 'alert/';
+
+/**
+ * CR-088 open point 1: the shortest recovery window Secrets Manager allows. Deletion is never
+ * forced, so a secret deleted by mistake can be restored for this many days.
+ */
+export const SECRET_RECOVERY_WINDOW_DAYS = 7;
+
+/**
+ * True for the answer to a request on a secret that is scheduled for deletion. Secrets Manager
+ * gives no own error name for it, only `InvalidRequestException` with this message; the message
+ * is matched here and never logged or copied into an error.
+ */
+function isMarkedForDeletion(error: unknown): boolean {
+  if (awsErrorInfo(error).name !== 'InvalidRequestException') return false;
+  const message = (error as { message?: unknown }).message;
+  return typeof message === 'string' && /marked (for )?delet/i.test(message);
+}
 
 /** Lower-case words joined by single `-` or `/`, as the local secret stores accept. */
 const refSchema = z
@@ -92,7 +110,8 @@ export class SecretsManagerSecretStore implements SecretStore {
     try {
       text = (await this.#client.send(new GetSecretValueCommand({ SecretId }))).SecretString;
     } catch (error) {
-      if (awsErrorInfo(error).name === 'ResourceNotFoundException') {
+      // CR-088: a secret scheduled for deletion is unreadable at once, as if it were gone.
+      if (awsErrorInfo(error).name === 'ResourceNotFoundException' || isMarkedForDeletion(error)) {
         this.#logger.warn('secret.unknown_ref', { ref });
         throw new SpurError('NOT_FOUND', 'Unknown secret ref', { details: { ref } });
       }
@@ -126,6 +145,26 @@ export class SecretsManagerSecretStore implements SecretStore {
     }
     this.#logger.info('secret.written', { ref });
     return ref;
+  }
+
+  /**
+   * CR-088: schedules the secret for deletion with the shortest recovery window, never with
+   * force delete. An unknown ref, or one already scheduled for deletion, is a no-op.
+   */
+  async delete(ref: string): Promise<void> {
+    const SecretId = this.secretName(ref);
+    try {
+      await this.#client.send(
+        new DeleteSecretCommand({ SecretId, RecoveryWindowInDays: SECRET_RECOVERY_WINDOW_DAYS }),
+      );
+    } catch (error) {
+      if (awsErrorInfo(error).name === 'ResourceNotFoundException' || isMarkedForDeletion(error)) {
+        this.#logger.info('secret.delete_unknown', { ref });
+        return;
+      }
+      throw this.#failure('delete', ref, error);
+    }
+    this.#logger.info('secret.deleted', { ref });
   }
 
   /** Writes a new version; creates the secret, encrypted with the configured key, if absent. */

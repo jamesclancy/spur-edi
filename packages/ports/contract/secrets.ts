@@ -49,9 +49,39 @@ export function describeSecretStore(
       await expectSpurError(h.store.put('Channel X!', SECRET), 'CONFIG_INVALID');
     });
 
+    it('CR-088 delete then get fails with SpurError NOT_FOUND', async () => {
+      await h.store.put('channel/acme-ftp', SECRET);
+      await h.store.delete('channel/acme-ftp');
+      await expectSpurError(h.store.get('channel/acme-ftp'), 'NOT_FOUND');
+    });
+
+    it('CR-088 deleting twice and deleting an unknown ref succeed', async () => {
+      await h.store.put('channel/acme-ftp', SECRET);
+      await expect(h.store.delete('channel/acme-ftp')).resolves.toBeUndefined();
+      await expect(h.store.delete('channel/acme-ftp')).resolves.toBeUndefined();
+      await expect(h.store.delete('channel/never-written')).resolves.toBeUndefined();
+      await expectSpurError(h.store.get('channel/acme-ftp'), 'NOT_FOUND');
+    });
+
+    it("CR-088 REQ-SEC-003 deleting one tenant's ref leaves another tenant's ref in place", async () => {
+      await h.store.put('channel/tenant-a/c1', SECRET);
+      await h.store.put('channel/tenant-b/c1', { token: 'tenant-b-token' });
+      await h.store.delete('channel/tenant-a/c1');
+      await expectSpurError(h.store.get('channel/tenant-a/c1'), 'NOT_FOUND');
+      expect(await h.store.get('channel/tenant-b/c1')).toEqual({ token: 'tenant-b-token' });
+    });
+
+    it('CR-088 REQ-CON-003 delete of an invalid ref fails with CONFIG_INVALID', async () => {
+      await expectSpurError(h.store.delete(''), 'CONFIG_INVALID');
+      await expectSpurError(h.store.delete('Channel X!'), 'CONFIG_INVALID');
+      await expectSpurError(h.store.delete('channel/../x'), 'CONFIG_INVALID');
+    });
+
     it('REQ-DB-006 no adapter log line contains a secret value', async () => {
       await h.store.put('channel/acme-ftp', SECRET);
       await h.store.get('channel/acme-ftp');
+      await h.store.delete('channel/acme-ftp');
+      await h.store.delete('channel/acme-ftp');
       await h.store.get('channel/unknown').catch(() => undefined);
       await h.store
         .put('channel/x', { port: 22 } as unknown as Record<string, string>)

@@ -1,5 +1,6 @@
 import {
   CreateSecretCommand,
+  DeleteSecretCommand,
   GetSecretValueCommand,
   PutSecretValueCommand,
   type SecretsManagerClient,
@@ -202,6 +203,76 @@ describe('SecretsManagerSecretStore (WP-604)', () => {
       expect(() => new SecretsManagerSecretStore({ client, ...options })).toThrow(
         expect.objectContaining({ code: 'CONFIG_INVALID' }),
       );
+    }
+  });
+});
+
+/** What Secrets Manager answers for a secret already scheduled for deletion. */
+const markedForDeletion = () =>
+  Object.assign(
+    new Error("You can't perform this operation on the secret because it was marked for deletion."),
+    { name: 'InvalidRequestException', $metadata: { httpStatusCode: 400 } },
+  );
+
+describe('SecretsManagerSecretStore.delete (WP-802, CR-088)', () => {
+  it('WP-802 AC2 schedules deletion with the 7-day recovery window and never force deletes', async () => {
+    const { store, sent, lines } = storeWith(() => ({}), 'spur/test/alerts/');
+    await expect(store.delete('channel/acme/c1')).resolves.toBeUndefined();
+    await expect(store.delete('alert/acme/r1')).resolves.toBeUndefined();
+    expect(sent).toHaveLength(2);
+    for (const command of sent) expect(command).toBeInstanceOf(DeleteSecretCommand);
+    expect(sent.map((c) => (c as DeleteSecretCommand).input)).toEqual([
+      { SecretId: 'spur/test/channels/acme/c1', RecoveryWindowInDays: 7 },
+      { SecretId: 'spur/test/alerts/acme/r1', RecoveryWindowInDays: 7 },
+    ]);
+    for (const command of sent) {
+      expect((command as DeleteSecretCommand).input).not.toHaveProperty(
+        'ForceDeleteWithoutRecovery',
+      );
+    }
+    expect(lines.map((l) => JSON.parse(l).message)).toEqual(['secret.deleted', 'secret.deleted']);
+  });
+
+  it('WP-802 AC1 CR-088 deleting an unknown ref or one already scheduled for deletion is a no-op', async () => {
+    for (const failure of [awsError('ResourceNotFoundException', 400), markedForDeletion()]) {
+      const { store, sent } = storeWith(() => failure);
+      await expect(store.delete('channel/acme/c1')).resolves.toBeUndefined();
+      expect(sent).toHaveLength(1);
+    }
+  });
+
+  it('WP-802 AC1 CR-088 get of a secret scheduled for deletion is NOT_FOUND', async () => {
+    const { store } = storeWith(() => markedForDeletion());
+    await expectSpurError(store.get('channel/acme/c1'), 'NOT_FOUND');
+  });
+
+  it('WP-802 AC2 an InvalidRequestException that is not about deletion is still an error', async () => {
+    const { store } = storeWith(() => awsError('InvalidRequestException', 400));
+    await expectSpurError(store.delete('channel/acme/c1'), 'CONFIG_INVALID');
+    await expectSpurError(store.get('channel/acme/c1'), 'CONFIG_INVALID');
+  });
+
+  it('WP-802 REQ-SEC-003 a ref outside the prefixes is CONFIG_INVALID and sends nothing', async () => {
+    const { store, sent } = storeWith(() => ({}));
+    for (const ref of ['db/app', 'alert/acme/r1', 'arn:aws:secretsmanager:x', '../db', '']) {
+      await expectSpurError(store.delete(ref), 'CONFIG_INVALID');
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it('WP-802 REQ-SEC-003 REQ-CON-008 failed deletes are classified and never echo a value', async () => {
+    const cases: [Error, string, boolean][] = [
+      [awsError('AccessDeniedException', 400), 'INTERNAL', true],
+      [awsError('ThrottlingException', 400), 'INTERNAL', true],
+      [awsError('InternalServiceError', 500), 'INTERNAL', true],
+    ];
+    for (const [failure, code, retryable] of cases) {
+      const { store, lines } = storeWith(() => failure);
+      const error = await store.delete('channel/acme/c1').catch((e: unknown) => e);
+      expect(error, failure.name).toMatchObject({ code, retryable });
+      const text = await errorText(store.delete('channel/acme/c1'));
+      for (const seen of [text, ...lines]) expect(seen).not.toContain(SECRET.password);
+      expect(lines.some((l) => JSON.parse(l).message === 'secret.failed')).toBe(true);
     }
   });
 });

@@ -107,5 +107,8 @@ export function createStaticSecretStore(
       store.set(ref, { ...value });
       return ref;
     },
+    async delete(ref) {
+      store.delete(ref);
+    },
   };
 }

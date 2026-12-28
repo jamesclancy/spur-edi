@@ -5,7 +5,11 @@ import {
   type AlertRulesSource,
   alertRulesAudit,
   alertWebhookAudit,
+  type BaseLogger,
+  type DroppedWebhook,
+  deleteDroppedWebhookSecrets,
   keepWebhookRefs,
+  silentLogger,
   type UserErrorShape,
 } from '@spur/graphql';
 import type { SecretStore } from '@spur/ports';
@@ -28,6 +32,8 @@ export interface AlertRulesDeps extends ConfigArea {
    * refuses is refused at save, as for `http-out` channels. Off when absent.
    */
   destinations?: DestinationPolicy;
+  /** Failed deletes of removed rules' webhook secrets are logged here (WP-802). */
+  logger?: BaseLogger;
 }
 
 /** Replaces the rules only; the row is locked, so a concurrent `mfaRequired` change is kept. */
@@ -63,8 +69,8 @@ export function databaseAlertRulesSource(
       }),
 
     async set(next, record) {
-      let dropped: string[] = [];
-      return changeConfig(
+      let dropped: DroppedWebhook[] = [];
+      const result = await changeConfig(
         deps,
         tenantId,
         async (tx) => {
@@ -75,13 +81,19 @@ export function databaseAlertRulesSource(
           await record(alertRulesAudit(tenantKey(), before, kept.rules), tx);
           return kept.rules;
         },
-        {
-          field: ['rules'],
-          // Q-805: the SecretStore port cannot delete, so a removed rule's URL is replaced
-          // by an empty value. Last, so a refused change leaves every URL in place.
-          beforeCommit: () => Promise.all(dropped.map((ref) => deps.secrets.put(ref, {}))),
-        },
+        { field: ['rules'] },
       );
+      // WP-802 (CR-088): after the commit, so a refused change leaves every URL in place and a
+      // failed delete never fails the change.
+      if ('ok' in result) {
+        await deleteDroppedWebhookSecrets(
+          deps.secrets,
+          tenantKey(),
+          dropped,
+          deps.logger ?? silentLogger,
+        );
+      }
+      return result;
     },
 
     async setWebhook(name, url, record) {

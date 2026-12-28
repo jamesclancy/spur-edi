@@ -270,10 +270,16 @@ export class ApiStack extends SpurStack {
       }),
     );
     // Q-806: alert webhook URLs are written (`setAlertRuleWebhook`), never read, by the API.
+    // WP-802 (CR-088): `setAlertRules` deletes the URL of a removed rule, scheduled with the
+    // 7-day recovery window; the adapter never force deletes.
     role.addToPrincipalPolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
-        actions: ['secretsmanager:CreateSecret', 'secretsmanager:PutSecretValue'],
+        actions: [
+          'secretsmanager:CreateSecret',
+          'secretsmanager:PutSecretValue',
+          'secretsmanager:DeleteSecret',
+        ],
         resources: [data.alertSecretArnPattern],
       }),
     );

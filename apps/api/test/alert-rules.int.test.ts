@@ -1,6 +1,6 @@
 import { tenant } from '@spur/db/schema';
 import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import {
   type ConfigEnv,
   codes,
@@ -110,7 +110,7 @@ describe('WP-712 AC2 invalid rules', () => {
 });
 
 describe('WP-712 AC3 webhook URLs', () => {
-  it('REQ-CH-004 REQ-SEC-003 WP-712 AC3 the URL is only in the SecretStore', async () => {
+  it('REQ-CH-004 REQ-SEC-003 WP-712 AC3 WP-802 AC3 the URL is only in the SecretStore', async () => {
     await call(SET, { rules: [email, hook] });
     const url = 'https://hooks.example.com/services/T0/B0/secret-part-712';
     const set = await call(WEBHOOK, { name: 'Slack', url });
@@ -130,7 +130,8 @@ describe('WP-712 AC3 webhook URLs', () => {
     expect(kept.data.setAlertRules.rules[0].webhookSet).toBe(true);
     expect(await ctx.secrets.get(ref as string)).toEqual({ url });
     await call(SET, { rules: [email] });
-    expect(await ctx.secrets.get(ref as string)).toEqual({});
+    // WP-802 AC3 (CR-088): the secret is deleted, not overwritten.
+    await expect(ctx.secrets.get(ref as string)).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
     const events = await rows(T.acme, sql`select * from audit_event`);
     for (const seen of [
@@ -156,6 +157,69 @@ describe('WP-712 AC3 webhook URLs', () => {
       const body = await call(WEBHOOK, { name, url });
       expect(body.data.setAlertRuleWebhook.errors).toMatchObject([{ field: ['name'], code }]);
     }
+  });
+});
+
+describe('WP-802 secret clean-up of removed webhook rules', () => {
+  const url = 'https://hooks.example.com/services/T0/B0/secret-part-802';
+  const refOfRule = async (name: string) => {
+    const rule = (await ctx.snapshots.current(T.acme)).alertRules.find((r) => r.name === name);
+    return (rule?.notify.kind === 'webhook' ? rule.notify.urlSecretRef : undefined) as string;
+  };
+
+  it('WP-802 AC4 a failing delete leaves the rules saved and logs one line with the rule name', async () => {
+    await call(SET, { rules: [email, hook] });
+    await call(WEBHOOK, { name: 'Slack', url });
+    const ref = await refOfRule('Slack');
+    const version = await snapshotVersion(T.acme);
+    const failing = vi
+      .spyOn(ctx.secrets, 'delete')
+      .mockRejectedValueOnce(new Error(`Secrets Manager echoed ${url}`));
+    const from = ctx.logger.lines.length;
+    try {
+      const body = await call(SET, { rules: [email] });
+      expect(body.data.setAlertRules.errors).toEqual([]);
+      expect(body.data.setAlertRules.rules.map((r: { name: string }) => r.name)).toEqual(['Mail']);
+    } finally {
+      failing.mockRestore();
+    }
+    expect(await snapshotVersion(T.acme)).toBe(version + 1);
+    expect((await storedSettings()).alertRules).toEqual([
+      {
+        name: 'Mail',
+        on: { ackOverdue: true },
+        notify: { kind: 'email', to: ['ops@example.com'] },
+      },
+    ]);
+    const failed = ctx.logger.lines
+      .slice(from)
+      .filter((l) => l.message === 'alert.webhook_secret_delete_failed');
+    expect(failed).toHaveLength(1);
+    expect(failed[0]?.data).toMatchObject({ tenantId: T.acme, rule: 'Slack', ref });
+    expect(JSON.stringify(ctx.logger.lines)).not.toContain('secret-part-802');
+    // The secret is left for a later clean-up; nothing else was lost.
+    expect(await ctx.secrets.get(ref)).toEqual({ url });
+  });
+
+  it('WP-802 AC3 REQ-SEC-003 a removed rule never deletes a ref outside its tenant', async () => {
+    const foreign = `alert/${T.globex}/0190a000-0000-7000-8000-0000000008f2`;
+    await ctx.secrets.put(foreign, { url: 'https://hooks.example.com/globex' });
+    // A tampered row: Acme's rule names a ref of tenant Globex.
+    await rows(
+      T.acme,
+      sql`update ${tenant} set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{alertRules}', ${JSON.stringify(
+        [
+          {
+            name: 'Slack',
+            on: { errorCodes: ['CHANNEL_AUTH'] },
+            notify: { kind: 'webhook', urlSecretRef: foreign },
+          },
+        ],
+      )}::jsonb)`,
+    );
+    const body = await call(SET, { rules: [email] });
+    expect(body.data.setAlertRules.errors).toEqual([]);
+    expect(await ctx.secrets.get(foreign)).toEqual({ url: 'https://hooks.example.com/globex' });
   });
 });
 

@@ -165,6 +165,8 @@ describe('REQ-ARC-001 section 4 port signatures', () => {
     expectTypeOf<SecretStore['put']>().toEqualTypeOf<
       (ref: string, value: Record<string, string>) => Promise<string>
     >();
+    // CR-088
+    expectTypeOf<SecretStore['delete']>().toEqualTypeOf<(ref: string) => Promise<void>>();
   });
 
   it('REQ-ARC-001 Clock, Mailer and TokenVerifier', () => {

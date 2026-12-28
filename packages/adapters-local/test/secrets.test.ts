@@ -35,6 +35,24 @@ describe('REQ-DB-006 .env.local SecretStore', () => {
     expect(await store.get('channel/quote')).toEqual({ password: "o'neil" });
   });
 
+  it('WP-802 AC1 delete removes only the ref line and keeps every other line', async () => {
+    const path = join(dir, '.env.local');
+    await writeFile(path, 'OTHER=1\n# comment\n');
+    const store = new EnvFileSecretStore({ path });
+    await store.put('channel/acme-ftp', { password: 'a' });
+    await store.put('channel/acme-ftp-2', { password: 'b' });
+    await Promise.all([store.delete('channel/acme-ftp'), store.put('channel/other', { k: 'v' })]);
+    expect(await readFile(path, 'utf8')).toBe(
+      `OTHER=1\n# comment\nSPUR_SECRET_CHANNEL__ACME_FTP_2='{"password":"b"}'\n` +
+        `SPUR_SECRET_CHANNEL__OTHER='{"k":"v"}'\n`,
+    );
+    await store.delete('channel/unknown');
+    await store.delete('channel/acme-ftp-2');
+    expect(await readFile(path, 'utf8')).toBe(
+      `OTHER=1\n# comment\nSPUR_SECRET_CHANNEL__OTHER='{"k":"v"}'\n`,
+    );
+  });
+
   it('REQ-DB-006 concurrent puts in one process keep every ref', async () => {
     const path = join(dir, '.env.local');
     const store = new EnvFileSecretStore({ path });

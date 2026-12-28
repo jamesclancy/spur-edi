@@ -204,7 +204,11 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
       withAction(name, 'secretsmanager:').filter((s) => json(s.Resource).includes('/alerts/'));
     const api = alertStatements('api');
     expect(api.map((s) => asArray(s.Action).sort())).toEqual([
-      ['secretsmanager:CreateSecret', 'secretsmanager:PutSecretValue'],
+      [
+        'secretsmanager:CreateSecret',
+        'secretsmanager:DeleteSecret',
+        'secretsmanager:PutSecretValue',
+      ],
     ]);
     const resources = asArray(api[0]?.Resource).map(json);
     expect(resources).toHaveLength(1);
@@ -212,6 +216,35 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
     // Exactly one wildcard, at the end of the alert prefix.
     expect(resources[0]?.split('*')).toHaveLength(2);
     expect(alertStatements('inbound-http')).toEqual([]);
+  });
+
+  it('WP-802 CR-088 REQ-SEC-011 only the api role may delete secrets, and only under spur/<env>/alerts/', () => {
+    const deletes = (action: string) =>
+      action === 'secretsmanager:DeleteSecret' ||
+      action === '*' ||
+      (action.startsWith('secretsmanager:') && action.includes('*'));
+    const found = Object.entries(synthEnvironment(env).templates).flatMap(([stack, t]) =>
+      identityStatements(t as Template)
+        .filter(({ statement }) => statement.Effect === 'Allow')
+        .filter(({ statement }) => asArray(statement.Action).some(deletes))
+        .map((entry) => ({ stack, ...entry })),
+    );
+    expect(found).toHaveLength(1);
+    const [only] = found;
+    expect(only?.stack).toBe('api');
+    // The one statement is the api role's alert statement, attached to no other role.
+    const policy = template().findResources('AWS::IAM::Policy')[only?.id ?? ''] as Resource;
+    expect(asArray(policy.Properties.Roles as unknown[]).map(json)).toEqual([
+      json({ Ref: roleId('api') }),
+    ]);
+    expect(asArray(only?.statement.Action)).toContain('secretsmanager:DeleteSecret');
+    const resources = asArray(only?.statement.Resource).map(json);
+    expect(resources).toHaveLength(1);
+    expect(resources[0]).toMatch(new RegExp(`:secret:spur/${env}/alerts/\\*"`));
+    expect(resources[0]?.split('*')).toHaveLength(2);
+    expect(
+      withAction('inbound-http', 'secretsmanager:').flatMap((s) => asArray(s.Action)),
+    ).not.toContain('secretsmanager:DeleteSecret');
   });
 
   it('REQ-ARC-004 AC4 SPUR_EGRESS_ADDRESSES lists exactly the NAT Elastic IPs of the network stack', () => {

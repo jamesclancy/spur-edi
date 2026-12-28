@@ -60,6 +60,13 @@ export class MemorySecretStore implements SecretStore {
     this.#logger.info('secret.written', { ref: parsedRef });
     return parsedRef;
   }
+
+  /** CR-088: an unknown ref is a no-op. */
+  async delete(ref: string): Promise<void> {
+    const parsedRef = parseRef(ref);
+    const existed = this.#values.delete(parsedRef);
+    this.#logger.info(existed ? 'secret.deleted' : 'secret.delete_unknown', { ref: parsedRef });
+  }
 }
 
 /** `channel/acme-ftp` becomes `SPUR_SECRET_CHANNEL__ACME_FTP`; the mapping is one-to-one. */
@@ -110,18 +117,42 @@ export class EnvFileSecretStore implements SecretStore {
     return write;
   }
 
+  /** CR-088: removes the ref's line; an unknown ref is a no-op and leaves the file as it is. */
+  async delete(ref: string): Promise<void> {
+    const name = secretEnvName(ref);
+    const remove = this.#writes.then(() => this.#remove(ref, name));
+    this.#writes = remove.catch(() => undefined);
+    return remove;
+  }
+
   async #write(ref: string, name: string, parsed: Record<string, string>): Promise<string> {
     // JSON escapes keep the value on one line; `'` becomes \u0027 so single quotes stay balanced.
     const line = `${name}='${JSON.stringify(parsed).replaceAll("'", '\\u0027')}'`;
     const lines = (await this.#read()).split('\n').filter((l) => !l.startsWith(`${name}=`));
     while (lines.length > 0 && lines.at(-1) === '') lines.pop();
     lines.push(line, '');
+    await this.#replace(lines);
+    this.#logger.info('secret.written', { ref });
+    return parseRef(ref);
+  }
+
+  async #remove(ref: string, name: string): Promise<void> {
+    const lines = (await this.#read()).split('\n');
+    const kept = lines.filter((l) => !l.startsWith(`${name}=`));
+    if (kept.length === lines.length) {
+      this.#logger.info('secret.delete_unknown', { ref });
+      return;
+    }
+    await this.#replace(kept);
+    this.#logger.info('secret.deleted', { ref });
+  }
+
+  /** Writes the whole file through a temporary file and a rename, so readers never see half. */
+  async #replace(lines: string[]): Promise<void> {
     await mkdir(dirname(this.path), { recursive: true });
     const temporary = `${this.path}.${process.pid}.${randomUUID()}.tmp`;
     await writeFile(temporary, lines.join('\n'), { mode: 0o600 });
     await rename(temporary, this.path);
-    this.#logger.info('secret.written', { ref });
-    return parseRef(ref);
   }
 
   async #read(): Promise<string> {

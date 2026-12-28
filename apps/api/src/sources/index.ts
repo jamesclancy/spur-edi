@@ -214,6 +214,7 @@ export function realSources(deps: RealSourcesDeps): (principal: Principal) => Pa
     secrets: deps.secrets,
     httpsOnly: deps.httpsWebhooksOnly ?? false,
     ...(deps.destinations === undefined ? {} : { destinations: deps.destinations }),
+    ...(deps.logger ? { logger: deps.logger } : {}),
   };
   const monitoring = { tracking: deps.tracking, search: deps.search, blobs: deps.blobs };
   const engine = deps.engine && {
