@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
@@ -804,6 +804,56 @@ describe('WP-314m console server', () => {
     await expect(startConsoleServer({ apiUrl: 'x', env: {}, dir })).rejects.toThrow(
       'the web console is not built',
     );
+  });
+
+  /** A "built web app" whose `next start` listens on its port and never answers a request. */
+  async function silentWebApp(): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), 'spur-holdout-web-'));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    await mkdir(join(dir, '.next'), { recursive: true });
+    await writeFile(join(dir, '.next', 'BUILD_ID'), 'b717');
+    await writeFile(join(dir, 'package.json'), '{"name":"silent-web","private":true}');
+    const bin = join(dir, 'node_modules', 'next', 'dist', 'bin');
+    await mkdir(bin, { recursive: true });
+    await writeFile(join(dir, 'node_modules', 'next', 'package.json'), '{"name":"next"}');
+    await writeFile(
+      join(bin, 'next.js'),
+      [
+        "const { createServer } = require('node:net');",
+        "const port = Number(process.argv[process.argv.indexOf('--port') + 1]);",
+        '// Takes each connection and never writes to it.',
+        'const held = [];',
+        "createServer((socket) => held.push(socket)).listen(port, '127.0.0.1');",
+        '// Never outlives a test that went wrong.',
+        'setTimeout(() => process.exit(0), 30_000);',
+      ].join('\n'),
+    );
+    return dir;
+  }
+
+  it('WP-717 AC3 a console server that never answers fails readiness within the configured deadline', async () => {
+    const dir = await silentWebApp();
+    const started = performance.now();
+    await expect(startConsoleServer({ apiUrl: 'x', env: {}, dir, startMs: 1_500 })).rejects.toThrow(
+      'the console server did not start in time',
+    );
+    // The deadline, plus one bounded readiness request and the stop at most.
+    expect(performance.now() - started).toBeLessThan(8_000);
+  });
+
+  it('WP-717 AC3 a console server that fails to spawn rejects at once', async () => {
+    const dir = await silentWebApp();
+    const started = performance.now();
+    await expect(
+      startConsoleServer({
+        apiUrl: 'x',
+        env: {},
+        dir,
+        startMs: 60_000,
+        node: join(dir, 'no-such-node'),
+      }),
+    ).rejects.toThrow('the console server could not be started');
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it('WP-314m each role signs in as its seeded user (packages/db seed, mock-oauth2-server)', () => {

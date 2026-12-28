@@ -657,6 +657,8 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     // WP-314g: prepared folders, each on its channel's twin, moved there by the driver.
     const folders: { twin: Twin; folder: string; at: TwinChannel; key: string }[] = [];
     try {
+      /** WP-717 (review of #288): the `{scenario}` folder each twin location is prepared by. */
+      const roots = new Map<string, string>();
       for (const [code, prepare] of bound) {
         const twin = twinOf(code);
         const { folders: support } = twin.driver;
@@ -666,6 +668,20 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         for (const folder of prepare.folders) {
           const at = (support as TwinFolders).at(twin.channel, folder);
           folders.push({ twin, folder, at, key: twin.driver.claimKey(at, twin.secrets) });
+          // Two channels whose folders share a `{scenario}` folder on one twin would each make
+          // it: refused here, before anything is made, naming both channels.
+          const root = scenarioRoot(folder, token);
+          const rootKey = twin.driver.claimKey(
+            (support as TwinFolders).at(twin.channel, root),
+            twin.secrets,
+          );
+          const other = roots.get(rootKey);
+          if (other !== undefined && other !== code) {
+            throw new SetupError(
+              `channels ${other} and ${code} both prepare the folder ${root.replaceAll(token, '{scenario}')}`,
+            );
+          }
+          roots.set(rootKey, code);
         }
       }
     } catch (error) {

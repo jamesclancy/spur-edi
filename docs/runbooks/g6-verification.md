@@ -127,6 +127,12 @@ Rules for every step:
   the S3 and KMS permissions the runner README lists ("Operator permissions"). For `s3` channels,
   the twin bucket and its IAM user exist (below) and the config names the bucket and the user's key
   in `twins.s3`.
+- **Precondition, partner simulator version** (WP-717). The staging HTTP twin runs a partner
+  simulator that includes WP-717: it takes `?path=` on `/_captures/behaviour`, and the runner sets
+  every status fault on the channel's exact path with it. An older simulator answers `400`, and
+  each set-D status fault fails with `channel <code>: the HTTP twin refused an exact-path status
+  fault (the partner simulator may predate WP-717)`. Redeploy the simulator from main first; the
+  runner has no prefix fallback.
 - **Precondition, `s3` twin credentials** (once per staging environment, by a person with IAM rights
   in the staging account; CR-065 Amendment 1, Q-704, Q-884 as corrected). Staging's `s3` adapter
   uses only a channel's own credentials, never the worker role, so the twin bucket has no bucket

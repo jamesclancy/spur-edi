@@ -36,7 +36,7 @@ export interface ServiceOptions {
   webhooks: WebhookInbox;
   /** The HTTP capture area's store (WP-408b); default a store with the default bounds. */
   captures?: CaptureStore;
-  /** How the capture area answers, by path prefix (WP-408c); default an empty table. */
+  /** How the capture area answers, by path prefix or exact path; default an empty table. */
   behaviours?: BehaviourTable;
   /** A context for one run with this seed. */
   context(seed: string): SimContext;
@@ -85,9 +85,19 @@ const captureQuerySchema = z
     since,
   }));
 
-const behaviourQuerySchema = z.strictObject({
-  prefix: z.string().startsWith(CAPTURE_PREFIX).max(4096).default(CAPTURE_PREFIX),
-});
+/**
+ * `PUT` and `DELETE /_captures/behaviour` query: `prefix` (default `/capture/`) or the one exact
+ * `path` (WP-717, as the read-back takes), never both.
+ */
+const behaviourQuerySchema = z
+  .strictObject({
+    prefix: z.string().startsWith(CAPTURE_PREFIX).max(4096).optional(),
+    path: z.string().startsWith(CAPTURE_PREFIX).max(4096).optional(),
+  })
+  .refine((q) => q.prefix === undefined || q.path === undefined)
+  .transform(({ prefix, path }) => ({
+    match: path === undefined ? (prefix ?? CAPTURE_PREFIX) : { path },
+  }));
 
 /**
  * `PUT /_captures/behaviour` body (WP-408c); every field has the normal answer's default.
@@ -116,7 +126,8 @@ const send = (res: ServerResponse, status: number, body: unknown): void => {
  * personas' webhook paths (FlatFile Inc's `http-out` target), and `POST /runs` to run personas
  * once and return the report. One run at a time. Any `POST` or `PUT` under `/capture/` is
  * recorded in memory and read back under `/_captures` (WP-408b, an `http-out` twin for any
- * partner URL); `/_captures/behaviour` sets how it answers under a prefix (WP-408c). Nothing here logs bodies or header values.
+ * partner URL); `/_captures/behaviour` sets how it answers under a prefix (WP-408c) or on one
+ * exact path (WP-717). Nothing here logs bodies or header values.
  */
 export async function startSimulatorService(options: ServiceOptions): Promise<SimulatorService> {
   const now = options.now ?? systemClock.now;
@@ -200,7 +211,7 @@ export async function startSimulatorService(options: ServiceOptions): Promise<Si
     });
   }
 
-  /** The behaviours API: set, list and end how the capture area answers under a prefix. */
+  /** The behaviours API: set, list and end how the capture area answers (prefix or path). */
   async function behaviour(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     if (req.method !== 'GET' && req.method !== 'PUT' && req.method !== 'DELETE') {
       res.setHeader('allow', 'GET, PUT, DELETE');
@@ -209,8 +220,8 @@ export async function startSimulatorService(options: ServiceOptions): Promise<Si
     if (req.method === 'GET') return send(res, 200, { behaviours: behaviours.list() });
     const query = behaviourQuerySchema.safeParse(Object.fromEntries(url.searchParams));
     if (!query.success) return send(res, 400, { error: 'invalid behaviour query' });
-    const { prefix } = query.data;
-    if (req.method === 'DELETE') return send(res, 200, { deleted: behaviours.delete(prefix) });
+    const { match } = query.data;
+    if (req.method === 'DELETE') return send(res, 200, { deleted: behaviours.delete(match) });
     let json: unknown;
     try {
       json = JSON.parse((await readBody(req)).toString('utf8'));
@@ -220,10 +231,11 @@ export async function startSimulatorService(options: ServiceOptions): Promise<Si
     }
     const parsed = behaviourSchema.safeParse(json);
     if (!parsed.success) return send(res, 400, { error: 'invalid behaviour' });
-    if (!behaviours.set(prefix, parsed.data)) {
+    if (!behaviours.set(match, parsed.data)) {
       return send(res, 409, { error: 'too many behaviours' });
     }
-    return send(res, 200, { prefix, ...parsed.data });
+    const at = typeof match === 'string' ? { prefix: match } : { path: match.path };
+    return send(res, 200, { ...at, ...parsed.data });
   }
 
   /** The read-back API: list, read one body, delete by prefix or exact path. */

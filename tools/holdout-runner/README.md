@@ -135,9 +135,11 @@ current manifest before set D (G6-08).
 What else runs on this target (WP-608g, CR-065 sections 2, 3 and 6):
 
 - **Status faults.** A `fault` step with `fault: channel` and `mode: status` (or `clear`) on an
-  `http-out` channel sets the HTTP twin's answer on that channel's capture path (`twins.http`),
-  always or for the next `times` requests; every status fault ends with the scenario, pass or fail,
-  before the clean-up. A channel whose `url` is not on that twin fails the step.
+  `http-out` channel sets the HTTP twin's answer on that channel's exact capture path only
+  (`twins.http`; a channel on a longer path is not faulted, WP-717), always or for the next `times`
+  requests; every status fault ends with the scenario, pass or fail, before the clean-up. A channel
+  whose `url` is not on that twin fails the step. The twin's partner simulator must include WP-717
+  (`?path=` behaviours); an older one answers `400` and the step fails saying so.
 - **`expect.runs`** through `runs`, from one day before the scenario start; **`expect.channels`**
   through `lastSuccessAt`, `consecutiveFailures` and `lastErrorCode` of `channels`.
 - **`expect.archives`** reads `t/<tenantId>/archive/<channelId>/` of the scenario's own tenant in
@@ -381,8 +383,8 @@ with `step <n> (fault): not available on target aws`.
   drops each connection once `afterBytes` bytes have passed it; `clear` lets everything through.
   Offered for `sftp` and `s3`; on `ftp`, `ftps`, `smtp`, `imap` and `pop3` a channel fault is an
   invalid scenario with the reason (Q-591), and `localdir` has none.
-- `status` on an `http-out` channel sets a WP-408c behaviour on the channel's path of the HTTP twin
-  (`times` requests, or all until `clear`). Requests the twin answered with anything but `2xx` are
+- `status` on an `http-out` channel sets a WP-408c behaviour on exactly the channel's path of the
+  HTTP twin, never on longer paths below it (WP-717) (`times` requests, or all until `clear`). Requests the twin answered with anything but `2xx` are
   attempts, not outbound files: the runner reads only the deliveries.
 - `mdn` on an outbound `as2` channel sets the MDN the AS2 stub reports for the next sends of its
   connector, in the scenario's worker only (Q-590), kept across a worker restart.

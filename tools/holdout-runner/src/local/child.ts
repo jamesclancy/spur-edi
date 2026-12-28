@@ -1,6 +1,7 @@
 import { type ChildProcess, fork } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import type { ChannelHealth, StubMdnMode } from '@spur/channels';
+import { isSpurError } from '@spur/domain';
 import type { Job, QueueName } from '@spur/ports';
 import { z } from 'zod';
 import type { Hold } from '../clock.ts';
@@ -51,6 +52,36 @@ export const AS2_MDN_VARIABLE = 'SPUR_HOLDOUT_AS2_MDN';
  * never by the product (CR-037 decision point 2).
  */
 export const CLOCK_OFFSET_VARIABLE = 'SPUR_HOLDOUT_CLOCK_OFFSET_MS';
+
+/** A short identifier only: a code with any other text is left out of the log. */
+const CODE = /^[A-Za-z0-9_.-]{1,40}$/;
+
+/** The `code` of an error (pg's SQLSTATE, Node's errno name), or of its cause (drizzle wraps). */
+function codeOf(error: unknown): string | undefined {
+  for (let at = error, depth = 0; at instanceof Error && depth < 2; at = at.cause, depth++) {
+    const code = (at as { code?: unknown }).code;
+    if (typeof code === 'string' && CODE.test(code)) return code;
+  }
+  return undefined;
+}
+
+/**
+ * The log fields of a failure in the worker child: the catalogue code of a Spur error, else the
+ * error's name and its driver `code` when it has one (WP-717, review of #305). Never the message:
+ * it can quote configuration values or payload.
+ */
+export function failureOf(error: unknown): { error: string; code?: string } {
+  if (isSpurError(error)) return { error: error.code };
+  if (!(error instanceof Error)) return { error: 'unknown' };
+  const code = codeOf(error);
+  return code === undefined ? { error: error.name } : { error: error.name, code };
+}
+
+/** The failure as one short reason for the runner's messages, for example `Error ECONNREFUSED`. */
+export function reasonOf(error: unknown): string {
+  const { error: name, code } = failureOf(error);
+  return code === undefined ? name : `${name} ${code}`;
+}
 
 const QUEUES = ['ingest', 'process', 'flush', 'deliver'] as const satisfies readonly QueueName[];
 

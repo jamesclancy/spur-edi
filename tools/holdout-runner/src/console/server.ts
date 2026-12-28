@@ -52,7 +52,12 @@ export interface ConsoleServerOptions {
   dir?: string;
   /** How long the server may take to answer. Default 90 s. */
   startMs?: number;
+  /** The Node executable that runs `next start`; default this process's. */
+  node?: string;
 }
+
+/** The longest one readiness request may wait for an answer (WP-717). */
+const PROBE_MS = 2_000;
 
 /** The environment `next start` gets: nothing of the runner's but what the console needs. */
 export function consoleEnv(
@@ -76,7 +81,8 @@ export function consoleEnv(
 }
 
 async function stop(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return;
+  // Never spawned (no pid), or gone already.
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
   child.kill('SIGTERM');
   const timer = setTimeout(() => child.kill('SIGKILL'), 5_000);
@@ -98,27 +104,48 @@ export async function startConsoleServer(options: ConsoleServerOptions): Promise
   const next = createRequire(join(dir, 'package.json')).resolve('next/dist/bin/next');
   const port = await freePort();
   const child = spawn(
-    process.execPath,
+    options.node ?? process.execPath,
     [next, 'start', '--port', String(port), '--hostname', '127.0.0.1'],
     { cwd: dir, env: consoleEnv(options, port), stdio: 'ignore' },
   );
+  // WP-717 (review of #304): a child that cannot be spawned fails the start at once.
+  const spawnFailed = new Promise<never>((_, reject) => {
+    child.once('error', () => reject(new SetupError('the console server could not be started')));
+  });
+  spawnFailed.catch(() => {});
   const stopAll = () => stop(child);
   const base = `http://127.0.0.1:${port}`;
   const deadline = performance.now() + (options.startMs ?? 90_000);
-  for (;;) {
-    if (child.exitCode !== null || child.signalCode !== null) {
-      throw new SetupError('the console server exited while starting');
+  try {
+    for (;;) {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        throw new SetupError('the console server exited while starting');
+      }
+      // Each request is bounded, so a server that takes connections and never answers still
+      // meets the overall deadline.
+      const left = Math.max(1, Math.ceil(Math.min(PROBE_MS, deadline - performance.now())));
+      const up = await Promise.race([
+        fetch(`${base}/auth/login`, {
+          redirect: 'manual',
+          signal: AbortSignal.timeout(left),
+        }).then(
+          async (r) => {
+            await r.arrayBuffer().catch(() => undefined);
+            return r.status < 500;
+          },
+          () => false,
+        ),
+        spawnFailed,
+      ]);
+      if (up) break;
+      if (performance.now() >= deadline) {
+        throw new SetupError('the console server did not start in time');
+      }
+      await Promise.race([new Promise((r) => setTimeout(r, 250)), spawnFailed]);
     }
-    const up = await fetch(`${base}/auth/login`, { redirect: 'manual' }).then(
-      (r) => r.status < 500,
-      () => false,
-    );
-    if (up) break;
-    if (performance.now() >= deadline) {
-      await stopAll();
-      throw new SetupError('the console server did not start in time');
-    }
-    await new Promise((r) => setTimeout(r, 250));
+  } catch (error) {
+    await stopAll();
+    throw error;
   }
   let closing: Promise<void> | undefined;
   return {

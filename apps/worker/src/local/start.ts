@@ -1,6 +1,6 @@
 import { createAwsS3ClientFactory, parseLocalStackEnv } from '@spur/adapters-aws';
 import { createMemoryTrackingStore } from '@spur/adapters-local';
-import type { ReceiveSink } from '@spur/channels';
+import type { ReceiveSink, StubMdnMode } from '@spur/channels';
 import { compileTenantConfig } from '@spur/config-compiler';
 import { createDbClient } from '@spur/db';
 import { SpurError } from '@spur/domain';
@@ -58,6 +58,13 @@ export interface LocalWorkerOptions {
    * in-process callers only: no environment variable sets it.
    */
   clock?: Clock;
+  /**
+   * The MDN the AS2 folder stub reports for each send, by connector id (Q-590, CR-037 section 11
+   * `mdn` faults); default positive. Called at each send that expects an MDN, so a caller may
+   * change its answer while the worker runs. For in-process callers only: no environment variable
+   * sets it.
+   */
+  as2MdnMode?: (connectorId: string) => StubMdnMode;
 }
 
 /** Runs a housekeeping pass now (CR-037 decision point 2). */
@@ -220,6 +227,7 @@ export async function startLocalWorker(
       as2StubRoot,
       sink,
       logger: log,
+      ...(options.as2MdnMode === undefined ? {} : { as2MdnMode: options.as2MdnMode }),
     });
     let inbox: InboxBucket | undefined;
     if (runtime.runtime === 'local') {

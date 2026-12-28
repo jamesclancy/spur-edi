@@ -154,6 +154,51 @@ describe('WP-310b local worker twin channels', () => {
     });
   });
 
+  it('REQ-ACK-005 Q-590 WP-717 AC2 the as2MdnMode option sets the stub MDN of each connector', async () => {
+    const stubRoot = await tempDir('spur-as2-stub-');
+    const setup = await demoSetup({ SPUR_AS2_STUB_DIR: stubRoot });
+    const asked: string[] = [];
+    const worker = await startDemoWorker(setup, {
+      as2MdnMode: (connectorId) => {
+        asked.push(connectorId);
+        return 'negative';
+      },
+      publishSnapshots: async (adapters) => {
+        const config = demoConfig(setup.input, adapters.clock);
+        await adapters.configSnapshots.publish(
+          TENANT,
+          demoWith(config, {
+            [DEMO_IDS.channels.out]: { type: 'as2', settings: AS2_OUT },
+          }),
+        );
+      },
+    });
+    const { tracking } = worker.runtime.adapters;
+    await dropSample(setup);
+
+    const outbox = join(stubRoot, 'outbox', CONNECTOR);
+    const [transfer] = await waitFor(async () => {
+      const found = await readdir(outbox).catch(() => []);
+      const sent = [];
+      for (const t of found) {
+        if ((await readdir(join(outbox, t))).includes(AS2_STUB_MANIFEST)) sent.push(t);
+      }
+      return sent.length > 0 ? sent : undefined;
+    });
+    const manifest = JSON.parse(
+      await readFile(join(outbox, transfer ?? '', AS2_STUB_MANIFEST), 'utf8'),
+    ) as As2StubManifest;
+    expect(manifest).toMatchObject({ connectorId: CONNECTOR, mdn: 'negative' });
+    expect(asked).toEqual([CONNECTOR]);
+    const mdns = await waitFor(async () => {
+      const page = await tracking.listEvents(TENANT, manifest.artifactId, { limit: 100 });
+      const found = page.items.filter((e) => e.code === 'CHANNEL_REJECTED');
+      return found.length > 0 ? found : undefined;
+    });
+    expect(mdns).toHaveLength(1);
+    expect(mdns[0]).toMatchObject({ level: 'error', data: { mdnStatus: 'negative' } });
+  });
+
   it('section 8 WP-310b AC3 a file in the stub inbox of an as2 channel is received once under an event run', async () => {
     const stubRoot = await tempDir('spur-as2-stub-');
     const setup = await demoSetup({ SPUR_AS2_STUB_DIR: stubRoot });

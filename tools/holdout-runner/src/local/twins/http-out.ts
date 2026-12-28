@@ -92,8 +92,9 @@ export function createHttpOutDriver(options: HttpOutTwinOptions): TwinDriver {
   const basePath = base.pathname.replace(/\/+$/, '');
   const capturePrefix = `${basePath}/capture/`;
   const api = `${base.origin}${basePath}/_captures`;
+  // WP-717: on exactly the channel's path, as captures are read (WP-408d).
   const behaviourOf = (channel: TwinChannel) =>
-    `${api}/behaviour?prefix=${encodeURIComponent(pathOf(channel))}`;
+    `${api}/behaviour?path=${encodeURIComponent(pathOf(channel))}`;
 
   const pathOf = (channel: TwinChannel): string => {
     const { url } = twinSettings(channel, settingsSchema);
@@ -110,7 +111,17 @@ export function createHttpOutDriver(options: HttpOutTwinOptions): TwinDriver {
   };
 
   /** One call to the read-back API; any failure names the step only, never the URL. */
-  async function call(channel: TwinChannel, what: string, url: string, init?: RequestInit) {
+  /** WP-717: a simulator before WP-717 refuses `?path=` on its behaviours API with `400`. */
+  const OLD_TWIN =
+    'the HTTP twin refused an exact-path status fault (the partner simulator may predate WP-717)';
+
+  async function call(
+    channel: TwinChannel,
+    what: string,
+    url: string,
+    init?: RequestInit,
+    on400?: string,
+  ) {
     let response: Response;
     try {
       response = await fetchFn(url, init);
@@ -119,6 +130,7 @@ export function createHttpOutDriver(options: HttpOutTwinOptions): TwinDriver {
     }
     if (!response.ok) {
       await response.arrayBuffer().catch(() => undefined);
+      if (response.status === 400 && on400 !== undefined) throw twinError(channel, on400);
       throw twinError(channel, `the HTTP twin failed to ${what}`);
     }
     return response;
@@ -168,18 +180,30 @@ export function createHttpOutDriver(options: HttpOutTwinOptions): TwinDriver {
         method: 'DELETE',
       });
     },
-    // CR-037 section 11: `status` faults on the channel's path, through the WP-408c behaviours.
-    // A behaviour takes every path the channel's path is a prefix of (WP-408c matches by prefix).
+    // CR-037 section 11: `status` faults on the channel's path, through the WP-408c behaviours,
+    // set on that exact path (WP-717): a channel on a longer path (`/capture/a/b`) is not faulted.
     statusFault: {
       async set(channel, status, times) {
-        await call(channel, 'set a status fault', behaviourOf(channel), {
-          method: 'PUT',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ status, times: times ?? null }),
-        });
+        await call(
+          channel,
+          'set a status fault',
+          behaviourOf(channel),
+          {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ status, times: times ?? null }),
+          },
+          OLD_TWIN,
+        );
       },
       async clear(channel) {
-        await call(channel, 'clear a status fault', behaviourOf(channel), { method: 'DELETE' });
+        await call(
+          channel,
+          'clear a status fault',
+          behaviourOf(channel),
+          { method: 'DELETE' },
+          OLD_TWIN,
+        );
       },
     },
     // CR-037 section 5: `{twin.url}` is the twin's base URL; channels bind `url` below it.

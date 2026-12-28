@@ -1,7 +1,7 @@
-import { type ChannelHealth, createChannelStateStore } from '@spur/channels';
+import { type ChannelHealth, createChannelStateStore, type StubMdnMode } from '@spur/channels';
 import { publishTenantConfig } from '@spur/config-compiler';
 import type { Database } from '@spur/db';
-import { type LogSink, scheduleIdOf } from '@spur/engine';
+import type { LogSink } from '@spur/engine';
 import type {
   AdapterSet,
   Artifact,
@@ -9,7 +9,6 @@ import type {
   Clock,
   ConfigSnapshots,
   JobQueue,
-  ScheduleStore,
   SearchIndex,
   TrackingStore,
 } from '@spur/ports';
@@ -35,6 +34,8 @@ export interface WorkerStarterOptions {
   runtime?: LocalRuntime;
   /** Ignored with `runtime`. */
   control?: WorkerControl;
+  /** WP-314n `mdn` faults: the AS2 stub's MDN by connector id (Q-590, WP-717). */
+  as2MdnMode?: (connectorId: string) => StubMdnMode;
 }
 
 /** The runtime of a controlled worker: built here, so it is closed here too. */
@@ -231,32 +232,6 @@ export async function tenantChannelHealth(
   return out;
 }
 
-/** The part of the runtime that `removeTenantSchedules` reads and changes. */
-export interface TenantScheduleDeps {
-  schedules: Pick<ScheduleStore, 'remove'>;
-  configSnapshots: {
-    current(tenantId: string): Promise<{ channels: readonly { id: string; direction: string }[] }>;
-  };
-}
-
-/**
- * Removes the poll schedules of a tenant's inbound channels. `startLocalWorker` adds them to the
- * runtime's scheduler, and its `stop` closes the scheduler only with a runtime it owns. On a shared
- * runtime a finished scenario's channels would keep polling every tick and take the ingest slots
- * from the next scenario's worker (WP-314b: the last scenario of a run was never polled).
- */
-export async function removeTenantSchedules(
-  adapters: TenantScheduleDeps,
-  tenantId: string,
-): Promise<void> {
-  const config = await adapters.configSnapshots.current(tenantId);
-  for (const channel of config.channels) {
-    if (channel.direction === 'in') {
-      await adapters.schedules.remove(scheduleIdOf(tenantId, channel.id));
-    }
-  }
-}
-
 /**
  * WP-608j: publishes the finished tenant's snapshot without its inbound channels. A poll tick of
  * the tenant still in the shared ingest queue (queued, or in flight and redelivered after the
@@ -281,9 +256,7 @@ export async function retireInboundChannels(
  * carry their secret references; the handlers are those of `pnpm dev` (REQ-ARC-005).
  */
 export function localWorkerStarter(options: WorkerStarterOptions) {
-  return async (
-    tenantId: string,
-  ): Promise<TenantWorker & { adapters: Pick<AdapterSet, 'tracking' | 'clock'> }> => {
+  return async (tenantId: string): Promise<TenantWorker> => {
     const control = options.runtime === undefined ? options.control : undefined;
     const owned =
       control === undefined ? undefined : await controlledRuntime(options, control, tenantId);
@@ -296,6 +269,7 @@ export function localWorkerStarter(options: WorkerStarterOptions) {
           log: options.log,
           metrics: () => {},
           ...(runtime === undefined ? {} : { runtime }),
+          ...(options.as2MdnMode === undefined ? {} : { as2MdnMode: options.as2MdnMode }),
           publishSnapshots: async (adapters, tenants) => {
             for (const id of tenants) {
               await publishTenantConfig(
@@ -315,9 +289,8 @@ export function localWorkerStarter(options: WorkerStarterOptions) {
     return {
       async stop() {
         try {
-          // A shared runtime outlives the worker, and so would the tenant's schedules.
+          // The worker's own stop removes its poll schedules from a shared runtime (WP-310d).
           if (options.runtime !== undefined) {
-            await removeTenantSchedules(worker.runtime.adapters, tenantId);
             await retireInboundChannels(worker.runtime.adapters, tenantId);
           }
         } finally {
@@ -338,8 +311,6 @@ export function localWorkerStarter(options: WorkerStarterOptions) {
       housekeeping: async () => {
         await worker.housekeeping.every15m();
       },
-      // WP-314n: the stores an `mdn` fault records the stub's MDN with (as2-mdn.ts).
-      adapters: worker.runtime.adapters,
     };
   };
 }

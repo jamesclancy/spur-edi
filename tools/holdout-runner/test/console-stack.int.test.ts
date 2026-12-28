@@ -19,6 +19,7 @@ import {
   withTenant,
 } from '@spur/db';
 import { apiKey } from '@spur/db/schema';
+import { type BundleContent, buildBundleArchive, readBundleArchive } from '@spur/domain';
 import type { LogSink } from '@spur/engine';
 import { buildLocalRuntime, demoRouteInput, type LocalRuntime } from '@spur/worker/local';
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
@@ -159,70 +160,37 @@ async function writeScenario(
 
 type Call = (role: Role, query: string, v: Record<string, unknown>) => Promise<GraphqlAnswer>;
 
-/** Uploads one file as the tenant's admin, as the studio's test-case dialog does. */
-async function upload(call: Call, purpose: string, file: URL | Buffer): Promise<string> {
-  const answer = await call(
-    'admin',
-    `mutation HoldoutUpload($purpose: UploadPurpose!, $filename: String!) {
-      createUpload(purpose: $purpose, filename: $filename) { uploadKey url headers }
-    }`,
-    { purpose, filename: 'case' },
-  );
-  const { uploadKey, url, headers } = (
-    answer.data as {
-      createUpload: { uploadKey: string; url: string; headers: Record<string, string> };
-    }
-  ).createUpload;
-  const body = file instanceof URL ? await readFile(file) : file;
-  const put = await fetch(url, { method: 'PUT', headers, body: new Uint8Array(body) });
-  if (!put.ok) throw new Error(`upload failed (${put.status})`);
-  return uploadKey;
-}
-
 /**
- * SPEC-Q-582: a bundle carries test-case metadata without files, and a journey has no upload
- * item, so the scenario tenant's mapping gets a passing test case here, before the journey.
+ * WP-717 (backlog #314): the exported bundle with a passing test case of the demo mapping, input
+ * and expected bytes in it (WP-537), so the scenario tenant can publish without an override.
  */
-async function addTestCase(call: Call): Promise<void> {
-  const list = await call('admin', 'query { mappings { id code } }', {});
-  const mapping = (list.data as { mappings: { id: string; code: string }[] }).mappings.find(
-    (m) => m.code === 'DEMO-ORDERS-JSON',
-  );
-  const upsert = async (expected: Buffer): Promise<void> => {
-    const answer = await call(
-      'admin',
-      `mutation HoldoutCase($input: MappingTestCaseInput!) {
-        upsertMappingTestCase(input: $input) { testCase { id } errors { code } }
-      }`,
-      {
-        input: {
-          mappingId: mapping?.id,
-          name: 'Sample order',
-          inputUploadKey: await upload(
-            call,
-            'MAPPING_TEST_INPUT',
-            new URL('inbound/orders.edi', FIXTURES),
-          ),
-          expectedUploadKey: await upload(call, 'MAPPING_TEST_EXPECTED', expected),
-          ctxFixture: { partners: { from: { code: 'RETAILCO' } } },
-        },
-      },
-    );
-    const payload = (
-      answer.data as
-        | { upsertMappingTestCase?: { testCase: { id: string } | null; errors: unknown[] } }
-        | undefined
-    )?.upsertMappingTestCase;
-    if (answer.errors.length > 0 || payload?.errors.length !== 0 || !payload.testCase) {
-      throw new Error(`adding the test case failed: ${JSON.stringify(answer)}`);
-    }
-  };
+async function withTestCase(bundle: Uint8Array): Promise<Uint8Array> {
+  const read = readBundleArchive(bundle);
+  if (!read.ok) throw new Error(read.message);
   // The expected output as the test bench compares it: the fixture, with quantities as written.
   const expected = (await readFile(new URL('expected/order.json', FIXTURES), 'utf8')).replace(
     '"quantity": 12.0',
     '"quantity": 12',
   );
-  await upsert(Buffer.from(expected));
+  const testCase = {
+    name: 'Sample order',
+    ctxFixture: { partners: { from: { code: 'RETAILCO' } } },
+    input: (await readFile(new URL('inbound/orders.edi', FIXTURES))).toString('base64'),
+    expected: Buffer.from(expected).toString('base64'),
+  };
+  const mappings = read.content.mappings.map((m) =>
+    m.code === 'DEMO-ORDERS-JSON' ? { ...m, testCases: [testCase] } : m,
+  );
+  expect(mappings).not.toEqual(read.content.mappings);
+  const { manifest } = read;
+  const content: BundleContent = { ...read.content, mappings };
+  return buildBundleArchive(content, {
+    bundleId: randomUUID(),
+    sourceTenant: manifest.sourceTenant,
+    sourceEnv: manifest.sourceEnv,
+    exportedAt: manifest.exportedAt,
+    scope: manifest.scope,
+  }).bytes;
 }
 
 const drop = { do: 'drop', channel: 'demo-in', file: 'inbound/orders.edi' };
@@ -349,7 +317,7 @@ describe('WP-314m console journeys on the local stack', () => {
       expect: { artifacts: [{ match: outFile, count: 1, status: 'error' }] },
     });
     // AC3: a developer saves a draft and publishes it in the mapping studio; the next file is sent.
-    await writeScenario(root, 'console-publish', bundle, {
+    await writeScenario(root, 'console-publish', await withTestCase(bundle), {
       steps: [
         {
           do: 'console',
@@ -394,10 +362,9 @@ describe('WP-314m console journeys on the local stack', () => {
     const target: Target = {
       async open(setup) {
         const session = await local.open(setup);
-        if (setup.name === 'console-publish') {
-          publishCall = session.graphql;
-          if (publishCall !== undefined) await addTestCase(publishCall);
-        } else if (setup.name !== 'console-missing-button') await chmod(outboundFolder, 0o555);
+        // The publish scenario's test case comes from its bundle (WP-537, backlog #314).
+        if (setup.name === 'console-publish') publishCall = session.graphql;
+        else if (setup.name !== 'console-missing-button') await chmod(outboundFolder, 0o555);
         return {
           ...session,
           close: async () => {

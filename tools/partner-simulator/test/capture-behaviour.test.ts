@@ -87,6 +87,51 @@ describe('capture area behaviours (WP-408c)', () => {
     });
   });
 
+  it('WP-717 AC5 REQ-CH-009 a behaviour on the exact path /a does not apply to /a/b or /ab', async () => {
+    const s = await service();
+    const at = (path: string, behaviour: unknown) =>
+      call(s.url, `/_captures/behaviour?path=${path}`, 'PUT', JSON.stringify(behaviour));
+    const set = await at('/capture/x/a', { status: 503 });
+    expect(status(set)).toBe(200);
+    expect(json(set)).toEqual({
+      path: '/capture/x/a',
+      status: 503,
+      times: null,
+      delayMs: 0,
+      drop: false,
+    });
+    expect(status(await call(s.url, '/capture/x/a/b', 'POST', 'x'))).toBe(200);
+    expect(status(await call(s.url, '/capture/x/ab', 'POST', 'x'))).toBe(200);
+    expect(status(await call(s.url, '/capture/x/a', 'POST', 'x'))).toBe(503);
+    // An exact path wins over a prefix that also takes it; the prefix still takes the rest.
+    await setBehaviour(s.url, '/capture/x/', { status: 500 });
+    expect(status(await call(s.url, '/capture/x/a', 'POST', 'x'))).toBe(503);
+    expect(status(await call(s.url, '/capture/x/a/b', 'POST', 'x'))).toBe(500);
+    expect(json(await call(s.url, '/_captures/behaviour', 'GET'))).toEqual({
+      behaviours: [
+        { prefix: '/capture/x/', status: 500, times: null, delayMs: 0, drop: false },
+        { path: '/capture/x/a', status: 503, times: null, delayMs: 0, drop: false },
+      ],
+    });
+    // DELETE by path ends only that behaviour; prefix and path together are refused.
+    expect(json(await call(s.url, '/_captures/behaviour?path=/capture/x/a', 'DELETE'))).toEqual({
+      deleted: true,
+    });
+    expect(status(await call(s.url, '/capture/x/a', 'POST', 'x'))).toBe(500);
+    expect(
+      status(
+        await call(s.url, '/_captures/behaviour?path=/capture/x/a&prefix=/capture/x/', 'PUT', '{}'),
+      ),
+    ).toBe(400);
+    expect(status(await at('/webhooks/a', { status: 500 }))).toBe(400);
+    // A times-limited exact behaviour ends by itself.
+    const table = new BehaviourTable();
+    table.set({ path: '/capture/t' }, { status: 503, times: 1, delayMs: 0, drop: false });
+    expect(table.take('/capture/t/u')).toBeUndefined();
+    expect(table.take('/capture/t')?.status).toBe(503);
+    expect(table.take('/capture/t')).toBeUndefined();
+  });
+
   it('AC1 the behaviours API rejects bad prefixes, bodies and methods', async () => {
     const s = await service();
     expect(status(await setBehaviour(s.url, '/webhooks/', { status: 500 }))).toBe(400);

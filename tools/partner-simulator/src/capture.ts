@@ -150,8 +150,8 @@ export const MAX_BEHAVIOUR_DELAY_MS = 300_000;
 export const MAX_BEHAVIOURS = 1000;
 
 /**
- * How the capture area answers requests under a prefix (WP-408c, CR-037 section 11 `status`
- * faults): wait `delayMs`, then drop the connection or answer `status`, for the next `times`
+ * How the capture area answers requests under a prefix or on one path (WP-408c, WP-717, CR-037
+ * section 11 `status` faults): wait `delayMs`, then drop the connection or answer `status`, for the next `times`
  * requests (`null`: until deleted). The request is captured either way.
  */
 export interface Behaviour {
@@ -161,62 +161,83 @@ export interface Behaviour {
   drop: boolean;
 }
 
-/** One behaviour as listed: its prefix and the requests it still applies to. */
-export type BehaviourEntry = Behaviour & { prefix: string };
+/**
+ * One behaviour as listed: its prefix, or its one exact path (WP-717), and the requests it still
+ * applies to.
+ */
+export type BehaviourEntry = Behaviour & ({ prefix: string } | { path: string });
 
 /** What a request under a behaviour gets: the behaviour's answer, or the normal one. */
 export type Answer = Pick<Behaviour, 'status' | 'delayMs' | 'drop'>;
 
-/** The capture area's behaviours by path prefix; the longest matching prefix applies. */
+/**
+ * The capture area's behaviours, each on a path prefix (WP-408c) or on one exact path (WP-717,
+ * as `CaptureMatch` takes captures): a behaviour on `{ path: '/capture/a' }` does not apply to
+ * `/capture/a/b`. A request takes the behaviour on its exact path first, else the one with the
+ * longest prefix it falls under.
+ */
 export class BehaviourTable {
   readonly #byPrefix = new Map<string, Behaviour>();
+  readonly #byPath = new Map<string, Behaviour>();
 
-  /** Sets (or replaces) the behaviour for `prefix`; `false` when the table is full. */
-  set(prefix: string, behaviour: Behaviour): boolean {
-    if (!this.#byPrefix.has(prefix) && this.#byPrefix.size >= MAX_BEHAVIOURS) return false;
-    this.#byPrefix.set(prefix, { ...behaviour });
+  #mapOf(match: CaptureMatch): [Map<string, Behaviour>, string] {
+    return typeof match === 'string' ? [this.#byPrefix, match] : [this.#byPath, match.path];
+  }
+
+  /** Sets (or replaces) the behaviour for `match`; `false` when the table is full. */
+  set(match: CaptureMatch, behaviour: Behaviour): boolean {
+    const [map, key] = this.#mapOf(match);
+    if (!map.has(key) && this.#byPrefix.size + this.#byPath.size >= MAX_BEHAVIOURS) return false;
+    map.set(key, { ...behaviour });
     return true;
   }
 
-  /** Ends the behaviour for exactly `prefix` at once; `true` when there was one. */
-  delete(prefix: string): boolean {
-    return this.#byPrefix.delete(prefix);
+  /** Ends the behaviour for exactly `match` at once; `true` when there was one. */
+  delete(match: CaptureMatch): boolean {
+    const [map, key] = this.#mapOf(match);
+    return map.delete(key);
   }
 
   list(): BehaviourEntry[] {
-    return [...this.#byPrefix].map(([prefix, b]) => ({ prefix, ...b }));
+    return [
+      ...[...this.#byPrefix].map(([prefix, b]) => ({ prefix, ...b })),
+      ...[...this.#byPath].map(([path, b]) => ({ path, ...b })),
+    ];
   }
 
-  /** The longest prefix with a behaviour that `path` falls under. */
-  #match(path: string): string | undefined {
+  /** The behaviour `path` takes and where it is held: its exact path, else its longest prefix. */
+  #match(path: string): [Map<string, Behaviour>, string] | undefined {
+    if (this.#byPath.has(path)) return [this.#byPath, path];
     let match: string | undefined;
     for (const prefix of this.#byPrefix.keys()) {
       if (path.startsWith(prefix) && (match === undefined || prefix.length > match.length)) {
         match = prefix;
       }
     }
-    return match;
+    return match === undefined ? undefined : [this.#byPrefix, match];
   }
 
   /** The answer `take(path)` would give, without counting the request. */
   peek(path: string): Answer | undefined {
     const match = this.#match(path);
-    const behaviour = match === undefined ? undefined : this.#byPrefix.get(match);
+    const behaviour = match?.[0].get(match[1]);
     if (!behaviour) return undefined;
     return { status: behaviour.status, delayMs: behaviour.delayMs, drop: behaviour.drop };
   }
 
   /**
-   * The answer for one request to `path`, counting it against the longest matching behaviour;
-   * a behaviour whose `times` runs out ends by itself. `undefined`: answer normally.
+   * The answer for one request to `path`, counting it against the behaviour it takes; a
+   * behaviour whose `times` runs out ends by itself. `undefined`: answer normally.
    */
   take(path: string): Answer | undefined {
     const match = this.#match(path);
-    const behaviour = match === undefined ? undefined : this.#byPrefix.get(match);
-    if (match === undefined || !behaviour) return undefined;
+    if (match === undefined) return undefined;
+    const [map, key] = match;
+    const behaviour = map.get(key);
+    if (!behaviour) return undefined;
     if (behaviour.times !== null) {
       behaviour.times -= 1;
-      if (behaviour.times <= 0) this.#byPrefix.delete(match);
+      if (behaviour.times <= 0) map.delete(key);
     }
     return { status: behaviour.status, delayMs: behaviour.delayMs, drop: behaviour.drop };
   }

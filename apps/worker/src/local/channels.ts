@@ -21,6 +21,7 @@ import {
   registerS3Channel,
   registerSftpChannel,
   type S3ClientFactory,
+  type StubMdnMode,
 } from '@spur/channels';
 import { createChannelSettingsRegistry, SpurError } from '@spur/domain';
 import { withAs2ObjectNames } from '@spur/engine';
@@ -35,6 +36,8 @@ export interface LocalChannelOptions {
   /** The receive sink of `http-out` with `storeResponse`. */
   sink?: ReceiveSink;
   logger?: ChannelLogger;
+  /** The MDN the AS2 stub reports for a send by connector id; default positive (Q-590). */
+  as2MdnMode?: (connectorId: string) => StubMdnMode;
 }
 
 const silent: ChannelLogger = { info() {}, warn() {}, error() {} };
@@ -96,6 +99,7 @@ export function buildLocalChannelRegistry(
       logger,
       // REQ-ACK-005: the stub's synthetic MDN is recorded on the outbound file artifact.
       mdnEvents: { tracking: adapters.tracking, clock, logger },
+      ...(options.as2MdnMode === undefined ? {} : { mdn: options.as2MdnMode }),
     });
     registerAs2Channel(registry, {
       transport: withAs2ObjectNames(stub),

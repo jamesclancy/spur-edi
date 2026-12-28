@@ -10,7 +10,7 @@ import { WebhookInbox } from '@spur/partner-simulator/src/webhook.ts';
 import type { Artifact } from '@spur/ports';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { FEATURES } from '../src/features.ts';
-import { installMdnOverride } from '../src/local/as2-mdn.ts';
+import { mdnModeOf } from '../src/local/as2-mdn.ts';
 import { spawnWorker } from '../src/local/child.ts';
 import { type FaultProxy, startFaultProxy } from '../src/local/fault-proxy.ts';
 import { type ApiInstance, type StackParts, stackOpener } from '../src/local/stack.ts';
@@ -705,6 +705,58 @@ describe('status faults on the http-out twin (WP-314n deliverable 3, WP-408c)', 
     await driver.clean(other, {});
   });
 
+  it('WP-717 AC5 REQ-CH-009 a status fault on /a does not apply to /a/b, nor /a to a channel on /ab', async () => {
+    const base = await simulator();
+    const driver = createHttpOutDriver({ twinUrl: base });
+    const on = (code: string, path: string): TwinChannel => ({
+      id: code,
+      code,
+      direction: 'out',
+      type: 'http-out',
+      settings: { url: `${base}/capture/exact/${path}` },
+    });
+    const [a, below, beside] = [on('a', 'a'), on('below', 'a/b'), on('beside', 'ab')];
+    await driver.statusFault?.set(a, 503);
+    const post = (channel: TwinChannel) =>
+      fetch(String(channel.settings.url), { method: 'POST', body: 'x' }).then((r) => r.status);
+    expect(await post(below)).toBe(200);
+    expect(await post(beside)).toBe(200);
+    expect(await post(a)).toBe(503);
+    // A fault on the longer path leaves the shorter one alone, and each clears only its own.
+    await driver.statusFault?.set(below, 400);
+    expect([await post(a), await post(below)]).toEqual([503, 400]);
+    await driver.statusFault?.clear(a);
+    expect([await post(a), await post(below)]).toEqual([200, 400]);
+    await driver.statusFault?.clear(below);
+    expect(await post(below)).toBe(200);
+    await fetch(`${base}/_captures?prefix=${encodeURIComponent('/capture/exact/')}`, {
+      method: 'DELETE',
+    });
+  });
+
+  it('WP-717 a partner simulator that predates WP-717 refuses ?path= with 400: the step says so, with no prefix fallback', async () => {
+    const urls: string[] = [];
+    const driver = createHttpOutDriver({
+      twinUrl: 'http://twin.test',
+      fetch: async (url) => {
+        urls.push(String(url));
+        return Response.json({ error: 'invalid behaviour query' }, { status: 400 });
+      },
+    });
+    const channel: TwinChannel = {
+      id: 'c1',
+      code: 'post',
+      direction: 'out',
+      type: 'http-out',
+      settings: { url: 'http://twin.test/capture/old/a' },
+    };
+    const refused =
+      'channel post: the HTTP twin refused an exact-path status fault (the partner simulator may predate WP-717)';
+    await expect(driver.statusFault?.set(channel, 503)).rejects.toThrow(refused);
+    await expect(driver.statusFault?.clear(channel)).rejects.toThrow(refused);
+    expect(urls.every((u) => u.includes('behaviour?path=') && !u.includes('prefix'))).toBe(true);
+  });
+
   it('WP-314n every status fault ends when the session closes, also when the scenario failed', async () => {
     const base = await simulator();
     const channel: ApiChannel = {
@@ -758,7 +810,7 @@ const CONNECTOR = 'c-0123456789abcdef0';
 const OUT_KEY = `t/${TENANT}/out/2026/12/25/0001/${ARTIFACT}`;
 
 describe('mdn faults on the AS2 stub (WP-314n deliverable 3)', () => {
-  it('WP-314n AC5 REQ-ACK-005 SPEC-Q-590 with mdn negative a send records one error CHANNEL_REJECTED event on the file, which stays sent; other connectors keep the stub answer', async () => {
+  it('WP-314n AC5 WP-717 AC2 REQ-ACK-005 Q-590 with mdn negative a send records one error CHANNEL_REJECTED event on the file, which stays sent; other connectors keep the stub answer', async () => {
     const clock = new TestClock('2026-12-25T10:00:00.000Z');
     const stubRoot = await mkdtemp(join(tmpdir(), 'spur-holdout-as2-'));
     onTestFinished(() => rm(stubRoot, { recursive: true, force: true }));
@@ -766,6 +818,7 @@ describe('mdn faults on the AS2 stub (WP-314n deliverable 3)', () => {
     const blobs = new MemoryBlobStore({ clock });
     const warnings: string[] = [];
     const logger = { info() {}, warn: (event: string) => void warnings.push(event), error() {} };
+    const startSend = LocalAs2Transport.prototype.startSend;
     await blobs.put(OUT_KEY, Buffer.from('UNB+...'), {
       tenantId: TENANT,
       artifactId: ARTIFACT,
@@ -782,14 +835,14 @@ describe('mdn faults on the AS2 stub (WP-314n deliverable 3)', () => {
       blob: { key: OUT_KEY },
     });
     let modes: Record<string, 'negative' | 'none'> = { [CONNECTOR]: 'negative' };
-    const uninstall = installMdnOverride(() => modes, Promise.resolve({ tracking, clock }), logger);
-    onTestFinished(uninstall);
+    // Q-590: the modes reach the stub as the worker's `as2MdnMode` option (`mdn` of the stub).
     const transport = new LocalAs2Transport({
       stubRoot,
       blobs,
       clock,
       logger,
       mdnEvents: { tracking, clock, logger },
+      mdn: mdnModeOf(() => modes),
     });
     const hints = {
       tenantId: TENANT,
@@ -828,11 +881,12 @@ describe('mdn faults on the AS2 stub (WP-314n deliverable 3)', () => {
     expect(after).toHaveLength(2);
     expect(after[1]).toMatchObject({ level: 'info', data: { mdnStatus: 'positive' } });
 
-    // A send that expects no MDN cannot take the fault: a warning says so.
-    expect(warnings).toEqual([]);
+    // A send that expects no MDN cannot take the fault.
     modes = { [CONNECTOR]: 'negative' };
     await transport.startSend(CONNECTOR, OUT_KEY, { ...hints, mdnExpected: false });
     expect((await tracking.listEvents(TENANT, ARTIFACT)).items).toHaveLength(2);
-    expect(warnings).toEqual(['holdout.as2_mdn_fault_unused']);
+    expect(warnings).toEqual([]);
+    // The stub's own send method is never patched.
+    expect(LocalAs2Transport.prototype.startSend).toBe(startSend);
   });
 });

@@ -808,6 +808,61 @@ describe('prepared folders are the scenario own (review of #286)', () => {
     expect(api.events.some((e) => e.startsWith('worker'))).toBe(false);
   });
 
+  it('WP-717 AC1 two channels on one twin preparing an overlapping {scenario} folder are refused before anything is made, naming both and the folder', async () => {
+    const root = await tempRoot();
+    const api = fakeApi([
+      {
+        id: 'c1',
+        code: 'a',
+        direction: 'IN',
+        type: 'localdir',
+        settings: { folder: join(root, 'a') },
+      },
+      {
+        id: 'c2',
+        code: 'b',
+        direction: 'IN',
+        type: 'localdir',
+        settings: { folder: join(root, 'b') },
+      },
+    ]);
+    const target = createLocalTarget(api.options(defaultTwinDrivers));
+    const shared = join(root, 'shared-{scenario}');
+    const error = await target
+      .open({
+        name: 'overlap',
+        bundle: Buffer.from('zip'),
+        secrets: {},
+        channels: ['a', 'b'],
+        bindings: {
+          a: prepareOf([join(shared, 'x')]),
+          b: prepareOf([join(root, 'own-{scenario}'), join(shared, 'y')]),
+        },
+      })
+      .then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+    expect(error).toBeInstanceOf(SetupError);
+    expect((error as Error).message).toBe(`channels a and b both prepare the folder ${shared}`);
+    // Refused before any folder was made, and before the worker.
+    expect((await readdir(root)).filter((f) => /^(shared|own)-/.test(f))).toEqual([]);
+    expect(api.events.some((e) => e.startsWith('worker'))).toBe(false);
+
+    // The same folder on one channel, or folders that do not overlap, are fine.
+    const session = await target.open({
+      name: 'apart',
+      bundle: Buffer.from('zip'),
+      secrets: {},
+      channels: ['a', 'b'],
+      bindings: {
+        a: prepareOf([join(shared, 'x'), join(shared, 'z')]),
+        b: prepareOf([join(root, 'own-{scenario}', 'y')]),
+      },
+    });
+    await session.close();
+  });
+
   it('WP-314g sftp: a prepared folder that already exists fails the setup and is left as it was, even when empty', async () => {
     const remote = new MemoryRemote();
     const api = fakeApi([
