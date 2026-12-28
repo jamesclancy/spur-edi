@@ -10,6 +10,7 @@ spur/
     worker/               job handlers: lambda entry per job queue, local.ts runs all + scheduler
     indexer/              tracking-change consumer: Streams entry and in-process entry
     cli/                  `spur` CLI: run routes, test mappings, push and pull config
+    mcp/                  MCP server (P8): stdio and hosted streamable HTTP entry points, a client of the GraphQL API
   packages/
     domain/               ids, error codes, artifact state machine, Zod config schemas. No I/O.
     ports/                interfaces from section 4 in src/ (FROZEN after Phase 0); shared contract suites in contract/
@@ -27,6 +28,7 @@ spur/
     graphql/              Pothos builder, types, resolvers, auth scopes
     adapters-aws/         S3, SQS, DynamoDB, OpenSearch, EventBridge Scheduler, Secrets Manager, SES, Cognito; endpoint overrides point S3, SQS and DynamoDB at the local containers
     adapters-local/       folder blob store, memory queue, memory tracking and search, node-cron, env secrets (no AWS SDK)
+    mapping-graph/        mapping script to graph parser and printer for the visual view (P8); used by apps/web only, no I/O
     ui/                   shared React components and design tokens
     test-fixtures/        sample payloads, golden trees and outputs
     tsconfig/ biome/      shared configs

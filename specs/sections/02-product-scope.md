@@ -23,6 +23,14 @@ Spur v1 MUST provide the capabilities below. Each maps to a feature defined late
 | Retry failures, resend outputs, reprocess inputs | Scheduled and event runs, retry, resend, reprocess | P3 |
 | Promote configuration from test to production | Config bundles: export, diff, import, promote between environments | P6 |
 | Run at high volume | Design point 10 million documents a day, peaks of 1,000 a second (section 16) | P6 |
+| Start new grammars from the product: customer-supplied X12 definitions and more EDIFACT releases (P8 backlog, entry 1) | `spur grammar import-x12`, a console "New grammar" action with X12 import, more UN/EDIFACT directory packs (REQ-GRM-020, REQ-GRM-021) | P8 |
+| Onboard the next partner like the last one (P8 backlog, entry 2) | Clone partners, channels and routes; a guided "new partner from a model partner" flow; a go-live checklist (REQ-WEB-012, REQ-WEB-013) | P8 |
+| Retire configuration and people (P8 backlog, entry 3) | Archive and restore with a where-used check; remove a member (REQ-API-012, REQ-API-013) | P8 |
+| Manage access (P8 backlog, entry 4) | Email invitations, partner-scoped memberships, tenant-managed single sign-on (REQ-SEC-014 to REQ-SEC-016) | P8 |
+| Validate or translate a document on request (P8 backlog, entry 5) | Synchronous validate and translate endpoints (REQ-API-015) | P8 |
+| Tell tenant systems about document events (P8 backlog, entry 6) | Signed event webhooks carrying metadata only (REQ-API-016, REQ-SEC-017) | P8 |
+| Map without writing code (P8 backlog, entry 7; v1.2) | A visual view of the mapping studio over the same script (REQ-WEB-015) | P8 |
+| Let AI assistants work with Spur on a tenant's behalf (P8 backlog, entry 8) | An MCP server over the GraphQL API, local and hosted (REQ-MCP-001 to REQ-MCP-010) | P8 |
 
 ## Further goals
 
@@ -38,7 +46,7 @@ Spur v1 MUST provide the capabilities below. Each maps to a feature defined late
 
 - Writing an AS2 server; AS2 uses AWS Transfer Family.
 - Operating a VAN.
-- A visual drag-and-drop mapper; v1 is script-first.
+- A visual drag-and-drop mapper; v1 is script-first. v1.2 (P8) adds a visual view over the mapping script, which stays the only stored form (REQ-WEB-015).
 - Bundling licensed X12 implementation guides.
 - Real-time push to the browser; the UI polls.
 - Multi-region active-active deployment.

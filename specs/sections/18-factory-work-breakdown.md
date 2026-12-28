@@ -9,6 +9,7 @@ flowchart TB
   G0 --> P4["P4 Channels and digital twins"] --> G4{{"G4 holdout B"}}
   G0 --> P5["P5 API and console, mock API first"] --> G5{{"G5 holdout C"}}
   G3 --> G4 --> G5 --> P6["P6 AWS deployment and hardening"] --> G6{{"G6 holdout D, load, security: v1.0"}} --> P7["P7 v1.1"]
+  P7 --> P8["P8 v1.2: access, webhooks, sync API, onboarding, visual mapper, MCP"] --> G7{{"G7 holdout E, P8 security: v1.2"}}
 ```
 
 Core, channels and console start together after G0, and the console builds against the mock API until the engine lands. Gates G3, G4 and G5 close in that order, then everything converges on AWS for G6.
@@ -110,3 +111,50 @@ The planner expands each row into `specs/wp/WP-xxx.md` using the template in sec
 | WP-610 | Script runtime on Lambda: REQ-SCR-014 benchmark and D-05 decision (Q-251) | 602, 604 | `tools/script-bench` run on a 1,024 MB arm64 Lambda in the test account; report committed; D-05 decided; if the budget is missed, the isolated-vm adapter passes the escape suite and the benchmark; the sandbox escape suite and script-runtime timing tests verified stable under load (WP-207 review follow-ups: 200 ms CPU-budget cases, the AC4 "no reply to a bridge call" sighting) |
 
 P7 (v1.1) adds the `idoc`, `tradacoms`, `xlsx` and `template` editypes, the `database` channel, a Fargate path for large files, and a spike on visual mapping.
+
+P8 (v1.2) builds the eight features of `specs/backlog/P8.md`, decided by the spec owner on 2026-12-27 and 2026-12-28: X12 import and more EDIFACT directories, partner onboarding, archive and member removal, access management (email invitations, partner-scoped memberships, tenant identity providers), a synchronous validate and translate API, event webhooks, a visual mapper over mapping scripts (from the WP-710 spike), and an MCP server. Planning started before G6 closed; P8 work packages that change AWS infrastructure build on the P6 packages they name. Security-critical packages come first and the features build in parallel lanes: access (WP-801 to WP-810), webhooks (WP-811 to WP-814), MCP (WP-815 to WP-820, WP-839, WP-840), synchronous API (WP-821), archive (WP-822, WP-823), grammars (WP-824 to WP-826), onboarding (WP-827 to WP-829) and the visual mapper (WP-830 to WP-836). The spec owner decided questions Q-954 to Q-970 and change requests CR-087 to CR-093 on 2026-12-28; CR-094 (MCP payload access) was approved the same day. Gate G7 (section 17) closes the phase.
+
+| WP | Work package | Depends on | Minimum acceptance criteria |
+| --- | --- | --- | --- |
+| **P8** | **v1.2** |  |  |
+| WP-801 | Rate limits per API key and per user (Q-960) | 501, 513, 517, 604b, 010 | Over the limit: `RATE_LIMITED` with retry time; keys counted apart; fail open on store failure |
+| WP-802 | `SecretStore.delete` and secret clean-up (CR-088) | 003, 604, 712 | Contract suite passes for every adapter; removed alert rules leave no secret |
+| WP-803 | Remove a member (CR-087) | 505, 512, 533 | Last admin kept; removed user and their keys refused at once; audited |
+| WP-804 | Email invitations: store, API, email (CR-089, Q-965) | 505, 532, 604, 604b, 803 | Hashed single-use 7-day token; accept needs matching verified email; same answer for every bad token |
+| WP-805 | Email invitations in the console | 804, 512, 535 | Invite, pending list, accept page with safe return path; journey with Mailpit |
+| WP-806 | Partner-scoped memberships: contracts, auth, monitoring (CR-090, Q-966) | 501, 504, 504b, 011, 505, 604 | Scope applied in search, stats, trace and actions; out-of-scope ids answer as another tenant's |
+| WP-807 | Partner-scoped memberships: config paths, `setMemberScope`, cross-scope suite | 806, 502, 502b, 503, 505, 804 | Every schema field classified; scoped keys never exceed their creator |
+| WP-808 | Partner-scoped memberships in the console | 807, 805 | Scope editor; scoped navigation; journey |
+| WP-809 | Tenant identity providers: port, adapters, API, domain verification (CR-091, Q-967) | 603b, 604, 604b, 505, 711 | Client secret never stored; DNS TXT verification; one tenant per verified domain |
+| WP-810 | Tenant identity providers: sign-in discovery, tenant binding, console | 809, 804, 506, 535, 711 | A tenant provider's users reach that tenant only; invitations refuse other tenants' providers |
+| WP-811 | Webhook subscriptions, URLs, signing secrets, snapshot (CR-092, Q-961, Q-962) | 802, 712, 012, 505 | URL and secret never returned after creation; snapshot carries subscriptions |
+| WP-812 | Webhook events from the tracking stream and the `webhook` queue (CR-092) | 811, 312, 713, 301, 313 | One job per subscription per stream batch; stable event ids; no payload fields |
+| WP-813 | Webhook delivery: signing, destination policy, retries, log, CDK | 812, 412, 531, 602, 605 | Reference verifier accepts; RFC 6890 ranges refused; 24-hour retries; 7-day log |
+| WP-814 | Webhooks in the console | 813, 512 | Manage subscriptions, secret shown once, delivery log |
+| WP-815 | MCP tool-call audit in the API (Q-959) | 513, 517, 505 | One audit entry per tool call; no arguments stored |
+| WP-816 | MCP server: stdio, auth, manifest, first read tools (ADR-013, Q-954, Q-957, Q-958) | 815, 801, 517, 607, 504 | Licence and osv pass; persisted operations only; no payload field outside payload tools; no tenant input |
+| WP-817 | MCP server: remaining read tools, resources, local tools | 816, 205, 516, 530 | Backlog read use cases covered; local tools confined to a root folder |
+| WP-818 | MCP server: write tools with human confirmation (Q-955) | 817, 504b, 801, 815 | Retry, reprocess, resend only after elicitation; Operator and above |
+| WP-819 | MCP server: hosted streamable HTTP with OAuth (Q-956) | 817, 818, 603b, 711 | Wrong issuer, audience, ID tokens and keys refused; session bound to one tenant |
+| WP-820 | MCP server: hosted infrastructure, WAF, alarms | 819, 602b, 603, 605, 606 | Off by default; role without data access; WAF and runbook |
+| WP-821 | Synchronous validate and translate (Q-963) | 801, 504c, 602b, 503 | Answers in the response; nothing tracked or stored; 1 MiB, 10 s and rate limits |
+| WP-822 | Archive, restore and where-used (CR-087, Q-964) | 502, 502b, 503, 012, 522, 719 | Refused while referenced; out of lists and snapshot; traces still resolve |
+| WP-823 | Archive and restore in the console | 822, 509, 515, 523 | Where-used dialog; "Show archived" filter; pickers exclude archived |
+| WP-824 | `spur grammar import-x12` | 114, 120, 205 | Valid grammar YAML from invented templates; problems by row; CLI exit codes |
+| WP-825 | Console "New grammar" with X12 import in the browser | 824, 510, 516 | Blank, copy and import; template never uploaded |
+| WP-826 | More UN/EDIFACT directories, loaded per message (Q-969) | 111, 102 | New pack valid with manifest; cold start reads no new pack file |
+| WP-827 | Clone partners, channels and routes (Q-968) | 509, 515, 530 | No secret or write-only field copied (property test) |
+| WP-828 | New partner from a model partner | 827, 823, 502b, 504c | Resumable steps; archive what was created; secret hand-off for Admins |
+| WP-829 | Partner go-live checklist | 509, 514, 539, 504 | Four items from existing queries, each linking to its fix |
+| WP-830 | Visual mapper 1: mapping graph library (Q-970) | 710, 207, 206, 527 | Parenthesis gaps fixed; generate-and-compare property with no behaviour difference |
+| WP-831 | Visual mapper 2: span-preserving printer | 830 | Unedited script prints byte-identical; comments kept |
+| WP-832 | Visual mapper 3: grammar trees as handles | 830, 511, 206, 528 | Same docs as the code view; required markers; filter editor |
+| WP-833 | Visual mapper 4: canvas, part 1 | 830, 832 | Drag a field onto a field adds a compiling write step in order |
+| WP-834 | Visual mapper 5: canvas, part 2 | 833 | Function, guard and code nodes per the coverage table |
+| WP-835 | Visual mapper 6: studio integration | 831, 834, 528 | Code and Visual tabs over one draft; no diff on unchanged save; viewer read-only |
+| WP-836 | Visual mapper 7: keyboard, accessibility, journeys | 835 | Section 10 example built by keyboard and published; axe clean |
+| WP-837 | Holdout runner support for set E: webhooks and synchronous calls (CR-093) | 813, 821, 314f, 314i, 314m | Webhook expectations with signature checks; `sync` steps |
+| WP-837b | Holdout runner support for set E: the `mcp` step (CR-093) | 837, 818, 819, 840 | Scripted MCP client: tool results, role and elicitation refusals, no payload with the setting off, one audit entry per call |
+| WP-838 | P8 security review, G7 checklist and report | 801 to 837, 837b, 839, 840 | Every G7 item mapped to evidence; no open high or critical finding; Gate G7 |
+| WP-839 | MCP payload access: tenant setting, enforcement, audit, console (CR-094, Q-957) | 816, 815, 711, 513 | Off by default; refused unless on and Operator or above; every read audited; off takes effect at once |
+| WP-840 | MCP payload tools behind the tenant setting | 839, 817 | Trees and file contents up to 256 KiB, marked as data; no presigned URL to the model |

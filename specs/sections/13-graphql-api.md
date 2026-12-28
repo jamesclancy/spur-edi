@@ -13,9 +13,36 @@ One GraphQL endpoint serves the web console and the CLI; payload bytes never tra
 - REQ-API-007 DataLoader for every relation, depth limit 10, cost limit per operation.
 - REQ-API-008 Every mutation writes an `audit_event` with before and after values, secrets redacted.
 - REQ-API-009 Long operations (run route, bulk retry, reprocess, resend, config import) return a `Run` at once; clients poll `run(id)`.
-- REQ-API-010 Non-GraphQL endpoints: `POST /inbound/{tenant}/{channel}` (http-in, raw body), `GET /healthz`, `GET /readyz`.
+- REQ-API-010 Non-GraphQL endpoints: `POST /inbound/{tenant}/{channel}` (http-in, raw body), `GET /healthz`, `GET /readyz`; from P8 also the synchronous endpoints of REQ-API-015.
 
 * REQ-API-011 `artifacts` and `stats` read the search index. `artifact(id)`, `trace` and every action read and write the tracking store, so detail pages and actions see current state while the index catches up.
+
+
+### P8 additions (from the P8 backlog)
+
+These P8 requirements follow the spec owner's decisions of 2026-12-28 on Q-954 to Q-970 and CR-087 to CR-093. CR-094 (the MCP payload setting, Q-957) was approved the same day.
+
+- REQ-API-012 Archive (entry 3, CR-087): channels, routes, translation rules, partners, partner groups, envelope profiles, grammars, mappings and code lists can be archived and restored by a Developer or Admin. An archived item is left out of list queries unless `includeArchived` is true, out of pickers, and out of the config snapshot; artifacts, traces and audit entries that name it still resolve. Archiving is refused with a `UserError` (code `IN_USE`) while an active item refers to it, and the answer lists the referring items; the `usages` query gives the same list before the user tries. Every archive and restore is audited (REQ-API-008) and publishes a snapshot.
+- REQ-API-013 Member removal (entry 3, CR-087): `removeMember` deletes a membership, refuses to remove the last admin (the same rule as `setRole`), is audited, and takes effect on the removed user's next request. API keys the removed member created stop working at once (Q-071).
+- REQ-API-014 Rate limits (entries 5 and 8): requests are counted per API key, and per user and tenant, in fixed one-minute windows. Over the limit the GraphQL API answers `RATE_LIMITED` with a `retryAfterSeconds` extension, and the REST endpoints answer `429` with `Retry-After`. The limits are deployment settings with defaults from Q-960; counting never logs or stores request content.
+- REQ-API-015 Synchronous validate and translate (entry 5, Q-963): `POST /sync/{tenant}/validate` parses and validates a body against a named grammar and returns the validation issues; `POST /sync/{tenant}/translate` resolves the translation for the body as a route's dry run does (`dryRunRoute`) and returns the outputs or the issues. Both take an API key or a user token, follow the role matrix (section 15), refuse bodies over the Q-963 size limit with `413`, run within the Q-963 time limit, create no artifact, commit no counter or state write, and keep no payload. As in a dry run, counters and mapping state start empty (Q-291), so the outputs carry placeholder numbers and are for checking, not for sending. Each call is counted in metrics and the rate limit (REQ-API-014).
+- REQ-API-016 Event webhooks (entry 6, CR-092, Q-961, Q-962): an Admin subscribes tenant URLs to document events (`received`, `translated`, `sent`, `acknowledged`, `failed`), optionally filtered by partner and message type. Events carry metadata only (artifact id, kind, direction, partner codes, message type, business and control refs, state, error code, time), never payload content or secrets. Deliveries are batched per subscription, signed (REQ-SEC-017), retried with backoff for up to 24 hours, delivered at least once and possibly out of order, and recorded in a delivery log kept 7 days. A failing subscription never delays processing or indexing.
+- REQ-API-017 Invitations (entry 4, CR-089): `inviteUser` for an email that matches no user creates an invitation and sends an email with a single-use link (REQ-SEC-014). Admins list and revoke pending invitations; accepting one creates the membership with the invited role and scope.
+
+### MCP server (from the P8 backlog, entry 8)
+
+The MCP server (`apps/mcp`) lets AI assistants call Spur. It is a client of this API, not a second API: it holds no business logic and no database or AWS access of its own.
+
+- REQ-MCP-001 Transports: stdio for local use beside the CLI, and streamable HTTP for a hosted server (Q-956). The protocol version is pinned, and the server refuses clients that negotiate another.
+- REQ-MCP-002 Authentication (Q-954): the stdio server uses the caller's API key (`SPUR_API_KEY`, `SPUR_API_URL`, as the CLI does); the hosted server accepts only OAuth access tokens from the deployment's identity provider (ADR-010), checked for issuer, audience and expiry, so the tenant MFA policy applies (REQ-SEC-002). Neither takes a credential from tool input.
+- REQ-MCP-003 Tenant scoping: every tool call is a GraphQL request made with the caller's credential, so the API builds the `Principal` and applies REQ-SEC-001, the role matrix and REQ-API-003 unchanged. No tool takes a tenant id; a hosted session is bound to one tenant when it starts.
+- REQ-MCP-004 Operations: the server sends only persisted operations from its own manifest, which the API loads beside the web and CLI manifests (REQ-API-006). Payload fields (`tree`, `downloadUrl`, `ParseResult.tree`, test case download URLs) appear only in the operations of payload tools, and the API resolves them on an MCP request only when the tenant has turned on MCP payload access and the role is Operator or above (REQ-MCP-010). A contract test fails the build if any operation can reach a payload field without that check (Q-957, CR-094).
+- REQ-MCP-005 Read tools page like the API (50 by default, 200 at most) and return only the fields a tool documents.
+- REQ-MCP-006 Partner-controlled text (file names, business and control refs, validation messages, error details) is returned inside a marked data block, never as instruction text, and tool descriptions say so.
+- REQ-MCP-007 Write tools (Q-955) are limited to retry, reprocess and resend, need the Operator role or above, and run only after the human confirms the exact call through the client (MCP elicitation). A client without that capability gets the tool refused. Config, secrets, users, API keys, discard and run route are never tools.
+- REQ-MCP-008 Audit (Q-959): every tool call writes one `audit_event` (action `mcp.tool_call`, the tool name, the principal, the outcome, never arguments that hold partner text), in addition to the mutation audit of write tools.
+- REQ-MCP-009 Rate limits: tool calls count against REQ-API-014; the hosted server also limits calls per session.
+- REQ-MCP-010 Payload content (artifact trees, file contents, parse results) is returned through the MCP server only when the tenant's `mcpPayloadAccess` setting is on (off by default) and only to Operator and above (Q-957, CR-094). The API enforces this on every request it identifies as an MCP request (MCP headers, an MCP manifest document, or a token of the MCP app client), so the hosted server never relies on its client. Each payload read is audited like a download (REQ-SEC-008); at most 256 KiB of payload text is returned per tool result; presigned URLs are never passed to the model; turning the setting off takes effect on the next request.
 
 ## Schema outline
 

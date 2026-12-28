@@ -15,6 +15,17 @@ The console is a Next.js 16 App Router app that talks only to the GraphQL API. I
 - REQ-WEB-009 Channel and envelope forms are generated from the Zod settings schemas (converted to JSON Schema), so a new channel type needs no new form code.
 - REQ-WEB-010 A command palette (Cmd/Ctrl-K) searches artifacts by business reference, control number and filename, and jumps to any config item.
 
+P8 additions (from the P8 backlog):
+
+These P8 requirements follow the spec owner's decisions of 2026-12-28 on Q-954 to Q-970 and CR-087 to CR-093. CR-094 (the MCP payload setting, Q-957) was approved the same day.
+
+- REQ-WEB-011 The grammar list has a "New grammar" action: blank, copy of an existing grammar, or import of an X12 template in the browser (REQ-GRM-020). Developer and Admin only.
+- REQ-WEB-012 Partners, channels and routes have a "Clone" action that opens the create form filled from the source item, with codes, names, identifiers and hosts cleared for the user to enter and secrets never copied. A guided "New partner from a model partner" flow creates the partner, its identifiers, envelope profile, channels, route legs and translation rules from an existing partner in a fixed order with existing mutations, shows each step's result, and can resume or archive what it created after a failed step (Q-968). A Developer finishes everything except channel secrets, which the flow hands to an Admin.
+- REQ-WEB-013 A partner's go-live checklist shows, from existing queries: each of its channels with a recent success (`Channel.lastSuccessAt`), an inbound test document from it parsed and translated without error, at least one test document exchanged in each direction its routes use, and no route leg still sending with the test indicator. Each item links to the screen that fixes it.
+- REQ-WEB-014 Config screens offer archive and restore (REQ-API-012), show the where-used list before archiving, and have a "Show archived" filter. Users and keys show pending invitations and a remove-member action.
+- REQ-WEB-015 Visual view (v1.2, from the WP-710 spike): the mapping studio has Code and Visual tabs over one draft. The Visual tab parses the script into an ordered graph in the browser and prints changes back into the script; untouched steps keep their source text and comments. Constructs the canvas cannot show are read-only code nodes edited only in the Code tab. Hooks and `@lib` modules stay code. Viewers see the canvas read-only. The canvas is fully usable from the keyboard (REQ-WEB-007).
+- REQ-WEB-016 MCP payload access (Q-957, CR-094): the tenant security settings, beside the MFA policy, have an Admin-only toggle for MCP payload access, off by default. Turning it on needs a confirmation that states that document contents, which can hold personal and commercial data, will be sent to the assistant's model provider, outside the tenant's control.
+
 ## Screens
 
 | Screen | Path under `/t/[tenant]` | Purpose | Key actions | Minimum role |
@@ -38,6 +49,9 @@ The console is a Next.js 16 App Router app that talks only to the GraphQL API. I
 | Config bundles | `/admin/bundles` | Promotion between environments | Export, upload, preview diff, apply | Admin |
 | Audit log | `/admin/audit` | Who changed what | Filter, export | Admin |
 | Alert rules | `/admin/alert-rules` | Tenant alert rules (section 16, CR-042) | Add, edit, remove; set or replace a webhook URL, never shown | Admin |
+| Webhooks | `/admin/webhooks` | Event webhook subscriptions and their delivery log (P8, REQ-API-016) | Add, edit, archive; rotate the signing secret (shown once); send a test event | Admin |
+| Sign-in | `/admin/sign-in` | The tenant's own identity provider and email domains (P8, REQ-SEC-016) | Add or replace a SAML or OIDC provider, verify a domain, turn on | Admin |
+| Invitation | `/invite/[token]` (outside tenant scope) | Accept an invitation (P8, REQ-SEC-014) | Sign in, accept | Signed-in user |
 
 Config screens (Partners, Channels, Routes, Translations, Grammars, Mapping studio, Code lists) open for every role and appear in every role's navigation. Below Developer they are read-only: create, edit, save, parse, test, publish, secret and reset controls are hidden (REQ-WEB-004), and the API enforces every check (Q-151, Q-147).
 

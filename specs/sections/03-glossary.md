@@ -30,3 +30,9 @@ These terms are used with exactly these meanings in code, UI and docs.
 | Config bundle | Exported, versioned snapshot of a tenant’s configuration, grammars and mappings. Secrets excluded. |
 | Holdout scenario | End-to-end test kept away from builder agents, used to judge a phase. |
 | Digital twin | A simulated partner or server used in tests. |
+| Archived | A configuration item hidden from lists, pickers and the config snapshot, kept for traces and restorable (P8, REQ-API-012). Not the same as inactive. |
+| Invitation | A pending membership sent by email, accepted by signing in with the invited, verified email (P8, REQ-SEC-014). |
+| Membership scope | The partners a scoped member may see and act on; an unscoped membership covers the whole tenant (P8, REQ-SEC-015). |
+| Webhook subscription | A tenant URL that receives signed, metadata-only document events (P8, REQ-API-016). |
+| MCP server | The Model Context Protocol server through which AI assistants call Spur as a tenant principal (P8, REQ-MCP-001). |
+| Visual view | The canvas view of a mapping in the mapping studio, parsed from and printed back into the script (P8, REQ-WEB-015). |

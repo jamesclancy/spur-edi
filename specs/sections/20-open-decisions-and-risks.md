@@ -32,6 +32,12 @@ Each decision below has a default that this spec already assumes, so the factory
 | Partners require fixed source IPs | Polling and delivery blocked | NAT Elastic IPs per environment, shown in the UI |
 | EDIFACT directory parsing edge cases | Wrong grammars generated | Importer golden tests across several directory releases |
 | Spec drift during the build | Agents build to stale requirements | Change-request process; spec versioned in the repo; gate reports list open requests |
+| Prompt injection through the MCP server (P8): partner-controlled text reaches an assistant | An assistant acts on a partner's text | Data marking (REQ-MCP-006); write tools only after a human confirms (REQ-MCP-007); no config or secret tools |
+| Payload content sent to an assistant's model provider (P8, Q-957) | Personal and commercial data leaves the tenant's control | Off by default; Admin opt-in with a warning; Operator and above only; enforced by the API; every read audited; size limit (REQ-MCP-010) |
+| A scoped membership leaks another partner's documents (P8) | Data exposure inside a tenant | Scope applied in queries, not after; cross-scope suite on every path (REQ-SEC-015); scoped roles limited to Operator and Viewer |
+| A tenant's identity provider asserts someone else's email (P8) | Account takeover across tenants | Users of a tenant provider reach that tenant only; invitations refuse other tenants' providers (REQ-SEC-014, REQ-SEC-016) |
+| Webhook volume at 10 million documents a day (P8) | Queue cost, slow receivers | Events batched per subscription, filters, retries bounded to 24 hours (REQ-API-016) |
+| The visual view changes a mapping's behaviour on save (P8) | Wrong outputs after a visual edit | Span-preserving printer, generate-and-compare property test, compile and test cases unchanged (REQ-WEB-015) |
 
 ## Sources
 
