@@ -135,8 +135,9 @@ export function sameSeparators(a: EdifactSeparators, b: EdifactSeparators): bool
 /**
  * Bounds on untrusted input. A segment, element count, component count or repetition count past
  * them is `PARSE_SYNTAX` and the segment is skipped, so a hostile file cannot make the tokenizer
- * build unbounded strings or arrays. `maxRecords` keeps every tree within `MAX_TREE_NODES`: each
- * record adds at most one node plus one per group level it opens.
+ * build unbounded strings or arrays. `maxRecords` keeps every tree within `maxNodes`, which is
+ * `MAX_TREE_NODES` unless a lower cap is given: each record adds at most one node plus one per
+ * group level it opens.
  */
 export const EDIFACT_LIMITS = Object.freeze({
   /** Bytes in one segment, terminator included. */
@@ -147,9 +148,10 @@ export const EDIFACT_LIMITS = Object.freeze({
   maxComponents: 999,
   /** Repetitions of one element. */
   maxRepetitions: MAX_FIELD_REPEAT,
-  /** Records one input may yield under `grammar`. */
-  maxRecords(grammar: CodecGrammar): number {
-    return Math.floor((MAX_TREE_NODES - 1) / (1 + groupDepth(grammar.grammar.structure ?? [])));
+  /** Records one input may yield under `grammar`; `maxNodes` may only lower the tree cap. */
+  maxRecords(grammar: CodecGrammar, maxNodes = MAX_TREE_NODES): number {
+    const cap = Math.min(maxNodes, MAX_TREE_NODES);
+    return Math.floor((cap - 1) / (1 + groupDepth(grammar.grammar.structure ?? [])));
   },
 });
 

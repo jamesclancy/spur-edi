@@ -1,13 +1,20 @@
 // Splitting, trees, chunks and re-runs of the parse step.
 import { readFileSync } from 'node:fs';
 import { childId, type JobChunk } from '@spur/domain';
-import { MAX_TREE_NODES, type Node, parseDocument } from '@spur/edi-core';
+import {
+  createEdifactCodec,
+  edifactCodec,
+  MAX_TREE_NODES,
+  type Node,
+  parseDocument,
+} from '@spur/edi-core';
 import type { GrammarDocument } from '@spur/grammar';
 import type { Artifact } from '@spur/ports';
 import { parseDocuments } from '@spur/script-runtime/test-bench';
 import { fixturesRoot } from '@spur/test-fixtures';
 import { describe, expect, it, vi } from 'vitest';
 import { LEASE_SECONDS, type ProcessStep, planChunks, readCdxIndex } from '../../src/index.ts';
+import { registry as stageRegistry } from '../../src/parse/stage.ts';
 import { readAll } from '../../src/read-all.ts';
 import { COMMIT_STEPS, crashAfter, RUN, TENANT, type World } from '../framework/support.ts';
 import {
@@ -136,21 +143,41 @@ describe('splitting', () => {
   );
 
   it('REQ-GRM-005 Q-218 Q-191 AC5 the node cap counts one document, and fails only that document', async () => {
-    const world = await parseWorld();
-    // Each line is two records in a group: three nodes.
-    const lines = 3_600;
-    const fitting = Array.from({ length: 100 }, (_, i) => ordersMessage(`${i + 1}`, lines));
-    expect(fitting.length * lines * 3).toBeGreaterThan(MAX_TREE_NODES);
-    const tooLarge = ordersMessage('101', 250_001);
-    const { file, documents } = await parseAsOneChunk(world, interchange([...fitting, tooLarge]));
-    expect(file.status).toBe('ok');
-    expect(documents.slice(0, 100).every((d) => d.status === 'queued')).toBe(true);
-    expect(documents).toHaveLength(101);
-    expect(documents[100]).toMatchObject({
-      status: 'error',
-      error: { code: 'PARSE_STRUCTURE', message: expect.stringContaining('the rest is not read') },
-    });
-  }, 120_000);
+    // The parse stage's own registry, with an EDIFACT codec capped at `cap` nodes instead of
+    // MAX_TREE_NODES: the same cap check and per-document parse, without a 25 MB input.
+    const cap = 2_000;
+    const capped = createEdifactCodec({ maxNodes: cap });
+    const get = stageRegistry.get.bind(stageRegistry);
+    const spy = vi
+      .spyOn(stageRegistry, 'get')
+      .mockImplementation((editype) => (editype === 'edifact' ? capped : get(editype)));
+    try {
+      const world = await parseWorld();
+      // Each line is two records in a group: three nodes.
+      const lines = 100;
+      const fitting = Array.from({ length: 100 }, (_, i) => ordersMessage(`${i + 1}`, lines));
+      expect(fitting.length * lines * 3).toBeGreaterThan(cap);
+      const tooLarge = ordersMessage('101', cap);
+      const { file, documents } = await parseAsOneChunk(world, interchange([...fitting, tooLarge]));
+      expect(file.status).toBe('ok');
+      expect(documents.slice(0, 100).every((d) => d.status === 'queued')).toBe(true);
+      expect(documents).toHaveLength(101);
+      expect(documents[100]).toMatchObject({
+        status: 'error',
+        error: {
+          code: 'PARSE_STRUCTURE',
+          message: expect.stringContaining('the rest is not read'),
+        },
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('REQ-GRM-005 Q-191 the parse stage reads EDIFACT with the default node cap', () => {
+    expect(MAX_TREE_NODES).toBe(1_000_000);
+    expect(stageRegistry.get('edifact')).toBe(edifactCodec);
+  });
 
   it('REQ-BLOB-004 Q-265 a job of more than 500 documents fails as a whole', async () => {
     const world = await parseWorld({ leg: { messageType: 'acme_order_v1' } });

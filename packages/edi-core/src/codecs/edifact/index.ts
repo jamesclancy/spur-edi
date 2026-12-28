@@ -93,7 +93,11 @@ export interface EdifactTokenizeResult extends TokenizeResult {
  * `interchanges` and `messages` are envelope lists: see `EdifactTokenizeResult` for their
  * lifetime and how to copy them (the input must stay unchanged; `snapshotEdifactEnvelope`).
  */
-export function tokenizeEdifact(input: Uint8Array, grammar: CodecGrammar): EdifactTokenizeResult {
+export function tokenizeEdifact(
+  input: Uint8Array,
+  grammar: CodecGrammar,
+  limits: EdifactCodecOptions = {},
+): EdifactTokenizeResult {
   const log = new IssueLog();
   const decoded = decodeInput(input, grammar, log.issues);
   const initial = decoded.interchange ? EDIFACT_DEFAULT_SEPARATORS : grammarSeparators(grammar);
@@ -105,7 +109,7 @@ export function tokenizeEdifact(input: Uint8Array, grammar: CodecGrammar): Edifa
     decoded.syntaxId,
     envelopeBudget(input.length),
   );
-  const max = EDIFACT_LIMITS.maxRecords(grammar);
+  const max = EDIFACT_LIMITS.maxRecords(grammar, limits.maxNodes);
   let count = 0;
   // Records and the interchange and group headers count against the record cap, and what the
   // envelope checker keeps against its budget. Past either, the envelope checks go on but nothing
@@ -570,15 +574,21 @@ export function edifactHeaderFrom(info: EdifactInterchangeInfo): EdifactIntercha
   };
 }
 
+export interface EdifactCodecOptions {
+  /** Most nodes one tokenize's tree may hold, root included; `MAX_TREE_NODES` at most. */
+  readonly maxNodes?: number;
+}
+
 /**
  * The EDIFACT codec. `scanEnvelope` is `scanEdifactEnvelope` (WP-113). `write` produces one
  * message (UNH..UNT) with the grammar's separators and charset and the UNT count filled;
- * `writeEdifactInterchange` wraps messages in an envelope.
+ * `writeEdifactInterchange` wraps messages in an envelope. `maxNodes` may only lower the node cap;
+ * tests use it to reach the cap with small inputs.
  */
-export function createEdifactCodec(): EditypeCodec {
+export function createEdifactCodec(options: EdifactCodecOptions = {}): EditypeCodec {
   return {
     editype: 'edifact',
-    tokenize: tokenizeEdifact,
+    tokenize: (input, grammar) => tokenizeEdifact(input, grammar, options),
     scanEnvelope: scanEdifactEnvelope,
     write(tree: Node, grammar: CodecGrammar): WriteResult {
       const writer = new SegmentWriter(

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CodecRegistry,
   createCodecRegistry,
+  createEdifactCodec,
   EDIFACT_DEFAULT_SEPARATORS,
   EDIFACT_LIMITS,
   type EdifactInterchangeHeader,
@@ -13,6 +14,7 @@ import {
   edifactHeaderFrom,
   type Issue,
   MAX_EDIFACT_ISSUES,
+  MAX_TREE_NODES,
   type Node,
   parseDocument,
   parseEdifactInterchange,
@@ -696,6 +698,18 @@ describe('edge cases', () => {
     for (const _ of result.records) n++;
     expect(n).toBe(max);
   }, 60_000);
+
+  it('REQ-GRM-004 Q-183 a codec built with a lower node cap stops at it, and never above the default', () => {
+    const max = EDIFACT_LIMITS.maxRecords(grammar, 1_000);
+    expect(max).toBeLessThan(1_000);
+    expect(EDIFACT_LIMITS.maxRecords(grammar, 10 * MAX_TREE_NODES)).toBe(
+      EDIFACT_LIMITS.maxRecords(grammar),
+    );
+    const input = latin1(`UNH+1+ORDERS'${"FTX'".repeat(max)}`);
+    const result = createEdifactCodec({ maxNodes: 1_000 }).tokenize(input, grammar);
+    expect(result.issues.filter((i) => i.code === 'PARSE_STRUCTURE')).toHaveLength(1);
+    expect([...result.records]).toHaveLength(max);
+  });
 
   it('REQ-GRM-009 a grammar charset outside the table counts bytes through the encoding', () => {
     const g = ordersGrammar({ syntax: { charset: 'windows-1252' } });
